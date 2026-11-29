@@ -1,0 +1,102 @@
+/* The study scene's widgets (Widgets.tsx): quiet cards over the scene's
+   canvas. Still: no CSS animation or transition anywhere
+   (scripts/check-no-css-animation.mjs), and nothing here is ever clicked
+   (the desktop's icons are above the whole scene). */
+
+#widgets {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.widget {
+  position: absolute;
+  transform-origin: top left;
+  box-sizing: border-box;
+  min-width: 140px;
+  max-width: 300px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--surface-1) 70%, transparent);
+  color: var(--text-hi);
+  font-family: var(--font-ui);
+  font-size: var(--t-sm);
+  line-height: 1.35;
+}
+
+.widget.stale {
+  opacity: 0.55;
+}
+
+.widget .mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.widget-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  color: var(--text-mid);
+}
+
+.widget-title {
+  font-family: var(--font-display);
+  font-size: var(--t-h3);
+  color: var(--text-hi);
+}
+
+.widget-small {
+  font-size: var(--t-xs);
+  color: var(--text-lo);
+}
+
+.clock-time {
+  font-size: var(--t-display);
+  line-height: 1.1;
+}
+
+.clock-date {
+  color: var(--text-mid);
+}
+
+.weather-now {
+  font-size: var(--t-h1);
+}
+
+.weather-summary {
+  color: var(--text-mid);
+  margin-bottom: 4px;
+}
+
+.widget[data-widget="desk"] {
+  width: 300px;
+}
+
+.desk-at {
+  margin-left: auto;
+}
+
+.desk-asked,
+.desk-answered {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.desk-asked {
+  -webkit-line-clamp: 2;
+  color: var(--text-mid);
+  font-style: italic;
+  margin-bottom: 4px;
+}
+
+.desk-answered {
+  -webkit-line-clamp: 4;
+}
+
+.desk-empty {
+  color: var(--text-lo);
+}

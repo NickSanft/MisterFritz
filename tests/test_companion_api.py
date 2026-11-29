@@ -1485,6 +1485,20 @@ class TestWidgets(CompanionTest):
         self.turn(ws, "w3")
         self.assertEqual(widgets._LAST, {})
 
+    def test_something_said_as_the_bubble_counts_it(self):
+        # Whether a reply said something is the bubble's call, by its white
+        # space, not Python's: NEL alone is something to it, spaces aren't.
+        ws, _ = self.desk()
+        self.subscribe(ws, "desk")
+        self.widget(ws, "desk")
+        self.use(FakeAskStuff(deltas=("   ",)))
+        self.turn(ws, "w8")
+        self.assertEqual(widgets._LAST, {})
+        nel = chr(0x85)
+        self.use(FakeAskStuff(deltas=(nel,)))
+        self.turn(ws, "w9")
+        self.assertTrue(wait_for(lambda: [e.answered for e in widgets._LAST.values()] == [nel]))
+
     def test_not_after_one_interrupted(self):
         gate = threading.Event()
         self.use(FakeAskStuff(deltas=("one ", "two ", "three"), gate=gate, pause_after=1))

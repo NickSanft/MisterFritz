@@ -15,6 +15,7 @@
  * or fades, the loop runs faster, and slows again once it has.
  */
 import "../divora/tokens.css";
+import "../divora/fonts.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -22,12 +23,17 @@ import { PacedLoop } from "../avatar/PacedLoop";
 import { POWER_EVENT, afterAsking, fetchDisplayOn, parseDisplay } from "../avatar/run";
 import { watchTheme } from "../divora/theme";
 import { COMPANION_STATUS_EVENT, parseCompanionStatus } from "../shared/link";
+import { GET_SETTINGS_CMD, SETTINGS_EVENT } from "../shared/settings";
 import { glowAt, paint, rampOf, type Ramp } from "./backdrop";
 import { NODES, drawCircle, inkOf, makeGlyphs, nodeAngles, openArc, radiusFor, type Ink } from "./circle";
-import { Freshness, NOW_CMD, SEEN_EVENT, STATUS_CMD, parseSeen } from "./feed";
+import { Freshness, NOW_CMD, SEEN_EVENT, STATUS_CMD, delayOf, parseSeen } from "./feed";
 import { FRITZ_CMD, FRITZ_EVENT, Follow, parsePlace } from "./follow";
 import { TILE, grainOf, noiseTile, type Grain } from "./grain";
 import { COVERED_CMD, COVERED_EVENT, SCENE_FPS, SceneRun } from "./scene";
+import { SCREEN_CMD, SCREEN_EVENT, parseScreen } from "./screen";
+import { WIDGETS, savedLayout, type WidgetName } from "./widgets/layout";
+import { mountWidgets } from "./widgets/mount";
+import { CLOCK_FORMAT_CMD, parseClockFormat, untilNextMinute } from "./widgets/text";
 
 /** Frames a second while the circle is on its way after him, or fading. */
 const MOVING_FPS = 30;
@@ -64,6 +70,7 @@ let snapNext = false;
 const glyphs = makeGlyphs();
 const follow = new Follow();
 const fresh = new Freshness();
+const widgets = mountWidgets(document.getElementById("widgets") as HTMLElement);
 
 const loop = new PacedLoop((dt) => run.tick(dt), SCENE_FPS);
 const run = new SceneRun((t, dt) => {
@@ -127,7 +134,7 @@ function watchStale(): void {
   if (staleTimer !== null) clearTimeout(staleTimer);
   staleTimer = null;
   const left = fresh.untilStale(performance.now());
-  if (left !== null) staleTimer = setTimeout(() => run.redraw(), left + 50);
+  if (left !== null) staleTimer = setTimeout(() => run.redraw(), delayOf(left + 50));
 }
 
 // For the live checks, as the avatar's page has its own: what the scene is
@@ -146,7 +153,47 @@ function watchStale(): void {
   circle: { x: follow.x, y: follow.y, size: follow.size, presence: follow.presence },
   lit: NODES.filter((n) => fresh.lit(n, performance.now(), online)),
   grain: grainOn && grain !== null,
+  cards: [...document.querySelectorAll<HTMLElement>(".widget")].map((e) => {
+    const r = e.getBoundingClientRect();
+    return { name: e.dataset.widget, stale: e.classList.contains("stale"), text: e.textContent,
+             x: r.left, y: r.top, width: r.width, height: r.height };
+  }),
 });
+
+const isWidget = (name: string): name is WidgetName => (WIDGETS as readonly string[]).includes(name);
+
+/** Each card's freshness now, again when the soonest fresh one goes
+ * stale (a timer: no event says so). */
+let litTimer: ReturnType<typeof setTimeout> | null = null;
+function refreshLit(): void {
+  if (litTimer !== null) clearTimeout(litTimer);
+  litTimer = null;
+  const now = performance.now();
+  widgets.setLit(Object.fromEntries(WIDGETS.map((n) => [n, fresh.lit(n, now, online)])));
+  const left = fresh.untilStale(now);
+  if (left !== null) litTimer = setTimeout(refreshLit, delayOf(left + 50));
+}
+
+/** The clock card's time, brought up to date now and again as each minute
+ * turns (by the brain's time, kept since its last word). */
+let clockTimer: ReturnType<typeof setTimeout> | null = null;
+function tickClock(): void {
+  if (clockTimer !== null) clearTimeout(clockTimer);
+  clockTimer = null;
+  const at = widgets.clockAt();
+  const payload = widgets.clockPayload() as { now?: unknown; zone?: unknown } | undefined;
+  const now = performance.now();
+  widgets.setTick(now);
+  if (at === null || typeof payload?.now !== "string" || typeof payload.zone !== "string") return;
+  clockTimer = setTimeout(tickClock, untilNextMinute({ now: payload.now, zone: payload.zone }, now - at));
+}
+
+/** A widget heard `ageMs` ago, at the page's `now`. */
+function heard(name: string, payload: unknown, ageMs: number, now: number): void {
+  if (!isWidget(name)) return;
+  widgets.hear(name, payload, now - ageMs);
+  if (name === "clock") tickClock();
+}
 
 /** The grain's noise as a pattern, one noise pixel to a device pixel. */
 function makePattern(c: CanvasRenderingContext2D, scale: number): CanvasPattern | null {
@@ -176,6 +223,7 @@ function fit(): void {
   size = { width, height };
   // The shell's pixels are the monitor's own: devicePixelRatio, uncapped.
   follow.setScale(window.devicePixelRatio || 1);
+  widgets.setView(window.devicePixelRatio || 1, height);
   pattern = makePattern(ctx, dpr);
   run.redraw();
 }
@@ -294,6 +342,7 @@ async function boot(): Promise<void> {
     if (!s) return;
     linkEvents += 1;
     online = s.link === "online";
+    refreshLit();
     redrawSoon();
   });
   const link = await asked(STATUS_CMD, () => linkEvents, (v) => parseCompanionStatus(v) ?? undefined);
@@ -301,7 +350,10 @@ async function boot(): Promise<void> {
   await me.listen<unknown>(SEEN_EVENT, (e) => {
     const s = parseSeen(e.payload);
     if (!s) return;
-    fresh.hear(s, performance.now());
+    const now = performance.now();
+    fresh.hear(s, now);
+    heard(s.name, s.payload, s.ageMs, now);
+    refreshLit();
     redrawSoon();
   });
   try {
@@ -309,12 +361,39 @@ async function boot(): Promise<void> {
     const at = performance.now();
     if (Array.isArray(all)) for (const item of all) {
       const s = parseSeen(item);
-      // Each kept unless an event since was newer (Freshness.hear).
-      if (s) fresh.hear(s, at);
+      // Each kept unless an event since was newer (Freshness.hear and the
+      // cards both keep the newer).
+      if (s) {
+        fresh.hear(s, at);
+        heard(s.name, s.payload, s.ageMs, at);
+      }
     }
   } catch {
     // A plain browser: none.
   }
+  refreshLit();
+
+  // How the owner writes the time (Windows' Regional format), asked once
+  // as the scene starts; the widgets' places (settings.widgetLayout); and
+  // this monitor: they are drawn on the primary one only.
+  const format = await asked(CLOCK_FORMAT_CMD, () => 0, parseClockFormat);
+  if (format !== undefined) widgets.setFormat(format);
+  let settingsEvents = 0;
+  await listen<unknown>(SETTINGS_EVENT, (e) => {
+    settingsEvents += 1;
+    widgets.setSaved(savedLayout(e.payload));
+  });
+  const settings = await asked(GET_SETTINGS_CMD, () => settingsEvents, (v) => (v === undefined ? undefined : v));
+  if (settings !== undefined) widgets.setSaved(savedLayout(settings));
+  let screenEvents = 0;
+  await me.listen<unknown>(SCREEN_EVENT, (e) => {
+    const s = parseScreen(e.payload);
+    if (s === undefined) return;
+    screenEvents += 1;
+    widgets.setScreen(s);
+  });
+  const screen = await asked(SCREEN_CMD, () => screenEvents, parseScreen);
+  if (screen !== undefined) widgets.setScreen(screen);
   run.redraw();
 }
 

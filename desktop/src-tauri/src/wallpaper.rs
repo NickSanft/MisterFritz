@@ -35,8 +35,10 @@
 //! the controller flashes, is a page pause here: a monitor covered by
 //! another app's fullscreen window, or every monitor while the session is
 //! locked, is told so (`wallpaper:covered`) and its page stops drawing;
-//! nothing is hidden, so nothing flashes. No gift, buddy, casting or
-//! hit-rect code.
+//! nothing is hidden, so nothing flashes. The slots take the first four
+//! monitors in Windows' order, as Lorraine's did, but for the primary,
+//! which always has one ([`slotted`]): the widgets are drawn on it alone.
+//! No gift, buddy, casting or hit-rect code.
 //!
 //! Fritz's place (the study circle's core, plan 14 PR 12's second commit):
 //! each look, where he stands, as his window's middle at the height of his
@@ -70,6 +72,9 @@ pub const COVERED_EVENT: &str = "wallpaper:covered";
 /// To one wallpaper window: where Fritz is on its monitor ([`Fritz`]), or
 /// `null` when he isn't on it.
 pub const FRITZ_EVENT: &str = "wallpaper:fritz";
+/// To one wallpaper window: its monitor ([`Screen`]): whether it is the
+/// primary (the widgets are drawn there, PR 13) and its work area.
+pub const SCREEN_EVENT: &str = "wallpaper:screen";
 /// The top of his window kept for his bubble (src/avatar/framing.ts).
 pub const HEADROOM: f64 = 0.28;
 const PAGE: &str = "wallpaper.html";
@@ -220,6 +225,39 @@ pub struct Fritz {
     pub shown: bool,
 }
 
+/// A monitor as its page needs it: whether it is the primary, and its work
+/// area (the monitor less the taskbar) in physical pixels from the
+/// monitor's corner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Screen {
+    pub primary: bool,
+    pub work: Area,
+}
+
+/// A rectangle from a monitor's corner, in physical pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Area {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// The page's view of monitor `m`. Pure.
+pub fn screen_of(m: &workerw::Monitor) -> Screen {
+    Screen {
+        primary: m.primary,
+        work: Area {
+            x: m.work.left - m.bounds.left,
+            y: m.work.top - m.bounds.top,
+            width: m.work.width(),
+            height: m.work.height(),
+        },
+    }
+}
+
 /// His core on the screen, for his window at `at`: its middle, at the
 /// height of the middle of what is below the bubble's room. Pure.
 pub fn core_of(at: Bounds) -> (i32, i32) {
@@ -258,6 +296,8 @@ struct Slot {
     covered: bool,
     /// Where its page was last told Fritz is.
     fritz: Option<Fritz>,
+    /// What its page was last told of its monitor.
+    screen: Option<Screen>,
     /// The layer is known to be missing, and that was said in the log.
     waiting_said: bool,
 }
@@ -275,6 +315,7 @@ impl Slot {
         failures: 0,
         covered: false,
         fritz: None,
+        screen: None,
         waiting_said: false,
     };
 
@@ -431,7 +472,7 @@ pub fn resumed() {
 fn look(app: &AppHandle, ticked: bool) {
     let (on, theme) = crate::settings::peek(|s| (s.wallpaper.on, s.theme.clone()));
     crate::host::set_backdrop(backdrop(&theme));
-    let monitors = if on { workerw::monitors() } else { Vec::new() };
+    let monitors = if on { slotted(workerw::monitors()) } else { Vec::new() };
     // Progman is asked only while the scene is wanted.
     let layer = if on { workerw::layer(ticked) } else { None };
     let forced = FORCE.swap(false, Ordering::SeqCst);
@@ -482,7 +523,22 @@ fn look(app: &AppHandle, ticked: bool) {
         }
         tell_covered(app, i, want, locked);
         tell_fritz(app, i, want.and_then(|g| fritz_on(g.bounds, standing, shown)));
+        tell_screen(app, i, monitors.get(i).map(screen_of));
     }
+}
+
+/// The monitors the slots are built for: Windows' order, which doesn't
+/// promise the primary first, but with the primary among the first
+/// MAX_SLOTS, since the widgets are drawn on it alone. Past them, it takes
+/// the last slot's place. Pure.
+fn slotted(mut monitors: Vec<workerw::Monitor>) -> Vec<workerw::Monitor> {
+    if let Some(at) = monitors.iter().position(|m| m.primary) {
+        if at >= MAX_SLOTS {
+            let primary = monitors.remove(at);
+            monitors.insert(MAX_SLOTS - 1, primary);
+        }
+    }
+    monitors
 }
 
 /// Take `step` for slot `i`; whether to plan the slot again at once.
@@ -805,19 +861,50 @@ fn tell_fritz(app: &AppHandle, i: usize, now: Option<Fritz>) {
 /// it is homed and was told otherwise; noted as told. Pure but for the
 /// slot.
 fn to_tell(s: &mut Slot, now: Option<Fritz>) -> Option<String> {
-    match (&s.label, s.homed) {
-        (Some(l), true) if s.fritz != now => {
-            s.fritz = now;
+    news(&s.label, s.homed, &mut s.fritz, now)
+}
+
+/// The label to tell `now` to, if a homed page with `label` was told
+/// `kept` and `now` differs; noted as told. Pure.
+fn news<T: PartialEq>(label: &Option<String>, homed: bool, kept: &mut Option<T>, now: Option<T>) -> Option<String> {
+    match (label, homed) {
+        (Some(l), true) if *kept != now => {
+            *kept = now;
             Some(l.clone())
         }
         _ => None,
     }
 }
 
+/// Tell a homed slot's page about its monitor, when that changed (a
+/// taskbar moved, a new primary).
+fn tell_screen(app: &AppHandle, i: usize, now: Option<Screen>) {
+    let label = {
+        let mut all = slots();
+        let s = &mut all[i];
+        match news(&s.label, s.homed, &mut s.screen, now) {
+            Some(l) => l,
+            None => return,
+        }
+    };
+    let _ = app.emit_to(label.as_str(), SCREEN_EVENT, now);
+}
+
+/// The slot whose window is `label`, if any. Pure.
+fn slot_of<'a>(slots: &'a [Slot], label: &str) -> Option<&'a Slot> {
+    slots.iter().find(|s| s.label.as_deref() == Some(label))
+}
+
+/// For `wallpaper_screen`: the window `label`'s monitor (none for a window
+/// the watch doesn't know, or before it was told).
+pub fn screen_for(label: &str) -> Option<Screen> {
+    slot_of(&*slots(), label).and_then(|s| s.screen)
+}
+
 /// For `wallpaper_fritz`: where Fritz is on the window `label`'s monitor
 /// (none for a window the watch doesn't know, or before it was told).
 pub fn fritz_for(label: &str) -> Option<Fritz> {
-    slots().iter().find(|s| s.label.as_deref() == Some(label)).and_then(|s| s.fritz)
+    slot_of(&*slots(), label).and_then(|s| s.fritz)
 }
 
 /// Every study scene window's label now.
@@ -1007,17 +1094,75 @@ mod tests {
 
     #[test]
     fn a_page_is_told_his_place_once_homed_and_on_each_change() {
-        let f = Some(Fritz { x: 1, y: 2, size: 3, shown: true });
+        let here = Fritz { x: 1, y: 2, size: 3, shown: true };
+        let f = Some(here);
         let mut s = Slot { label: Some(label(0, 1)), ..Slot::EMPTY };
         assert_eq!(to_tell(&mut s, f), None, "not homed yet");
         assert_eq!(s.fritz, None);
         s.homed = true;
         assert_eq!(to_tell(&mut s, f), Some(label(0, 1)));
         assert_eq!(to_tell(&mut s, f), None, "the same place twice");
-        let hidden = Some(Fritz { shown: false, ..f.unwrap() });
+        let hidden = Some(Fritz { shown: false, ..here });
         assert_eq!(to_tell(&mut s, hidden), Some(label(0, 1)), "hidden is news");
         assert_eq!(to_tell(&mut s, None), Some(label(0, 1)), "gone to another monitor is news");
         assert_eq!(s.fritz, None);
+    }
+
+    #[test]
+    fn a_page_knows_its_monitor_from_its_corner() {
+        let m = workerw::Monitor {
+            bounds: Bounds { left: -1920, top: 0, right: 0, bottom: 1080 },
+            work: Bounds { left: -1920, top: 0, right: 0, bottom: 1032 },
+            dpi: 96,
+            primary: false,
+        };
+        assert_eq!(screen_of(&m), Screen { primary: false, work: Area { x: 0, y: 0, width: 1920, height: 1032 } });
+        let top_bar = workerw::Monitor {
+            bounds: Bounds { left: 0, top: 0, right: 2560, bottom: 1440 },
+            work: Bounds { left: 0, top: 48, right: 2560, bottom: 1440 },
+            dpi: 144,
+            primary: true,
+        };
+        assert_eq!(screen_of(&top_bar).work, Area { x: 0, y: 48, width: 2560, height: 1392 });
+        assert!(screen_of(&top_bar).primary);
+        let wire = serde_json::to_value(screen_of(&top_bar)).unwrap();
+        assert_eq!(wire, serde_json::json!({"primary": true, "work": {"x": 0, "y": 48, "width": 2560, "height": 1392}}));
+        // Told once homed and on each change, as his place is.
+        let mut s = Slot { label: Some(label(0, 1)), homed: true, ..Slot::EMPTY };
+        let now = Some(screen_of(&m));
+        assert_eq!(news(&s.label, s.homed, &mut s.screen, now), Some(label(0, 1)));
+        assert_eq!(news(&s.label, s.homed, &mut s.screen, now), None);
+        assert_eq!(screen_for(&label(9, 9)), None);
+        // Each window is told its own monitor, not the first known.
+        let other = Slot { label: Some(label(1, 1)), homed: true, screen: Some(screen_of(&top_bar)), ..Slot::EMPTY };
+        let unknown = Slot { label: Some(label(2, 1)), ..Slot::EMPTY };
+        let all = [s, other, unknown];
+        assert_eq!(slot_of(&all, &label(1, 1)).and_then(|s| s.screen), Some(screen_of(&top_bar)));
+        assert_eq!(slot_of(&all, &label(0, 1)).and_then(|s| s.screen), Some(screen_of(&m)));
+        assert!(slot_of(&all, &label(2, 1)).is_some_and(|s| s.screen.is_none()));
+        assert!(slot_of(&all, &label(3, 1)).is_none());
+    }
+
+    #[test]
+    fn the_primary_always_has_a_slot() {
+        let at = |i: i32, primary: bool| workerw::Monitor {
+            bounds: Bounds { left: i * 100, top: 0, right: i * 100 + 100, bottom: 100 },
+            work: Bounds { left: i * 100, top: 0, right: i * 100 + 100, bottom: 90 },
+            dpi: 96,
+            primary,
+        };
+        let lefts = |ms: &[workerw::Monitor]| ms.iter().map(|m| m.bounds.left / 100).collect::<Vec<_>>();
+        // Listed sixth, it takes the fourth slot; the rest keep Windows' order.
+        let six: Vec<_> = (0..6).map(|i| at(i, i == 5)).collect();
+        let got = slotted(six);
+        assert_eq!(lefts(&got), [0, 1, 2, 5, 3, 4]);
+        assert!(got[MAX_SLOTS - 1].primary);
+        // Fifth, the same.
+        assert_eq!(lefts(&slotted((0..5).map(|i| at(i, i == 4)).collect())), [0, 1, 2, 4, 3]);
+        // Among the four already, or none primary: Windows' order.
+        assert_eq!(lefts(&slotted((0..6).map(|i| at(i, i == 3)).collect())), [0, 1, 2, 3, 4, 5]);
+        assert_eq!(lefts(&slotted((0..6).map(|i| at(i, false)).collect())), [0, 1, 2, 3, 4, 5]);
+        assert!(slotted(Vec::new()).is_empty());
     }
 
     #[test]
@@ -1106,7 +1251,9 @@ mod tests {
         let mut s =
             Slot { gen: 4, label: Some("x".into()), host: 9, homed: true, covered: true, failures: 2, ..Slot::EMPTY };
         s.fritz = Some(Fritz { x: 0, y: 0, size: 1, shown: true });
+        s.screen = Some(Screen { primary: true, work: Area { x: 0, y: 0, width: 1, height: 1 } });
         s.clear();
+        assert_eq!(s.screen, None, "a new page is told its monitor afresh");
         assert_eq!(s.gen, 5, "a homing for what was taken down is ignored");
         assert_eq!(s.fritz, None, "a new page is told afresh");
         assert_eq!(s.failures, 2, "how its builds have gone is kept");

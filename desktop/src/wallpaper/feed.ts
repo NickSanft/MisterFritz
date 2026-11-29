@@ -12,11 +12,13 @@ export const NOW_CMD = "widgets_now";
 /** The brain's link now, for a page that starts after its last word. */
 export const STATUS_CMD = "companion_status";
 
-/** A widget as the shell passes it on (its payload is PR 13's). */
+/** A widget as the shell passes it on: its payload is checked by the
+ * card that shows it (protocol.ts `isWidgetPayload`). */
 export interface Seen {
   name: string;
   ttlS: number;
   ageMs: number;
+  payload: unknown;
 }
 
 function obj(v: unknown): Record<string, unknown> | null {
@@ -29,7 +31,7 @@ const whole = (v: unknown): v is number => typeof v === "number" && Number.isSaf
 export function parseSeen(v: unknown): Seen | null {
   const o = obj(v);
   if (!o || typeof o.name !== "string" || o.name === "" || !whole(o.ttlS) || !whole(o.ageMs)) return null;
-  return { name: o.name, ttlS: o.ttlS, ageMs: o.ageMs };
+  return { name: o.name, ttlS: o.ttlS, ageMs: o.ageMs, payload: o.payload };
 }
 
 /** What was heard of each widget, by the page's clock (milliseconds). */
@@ -52,7 +54,8 @@ export class Freshness {
     return h.ttlS === 0 || now - h.at < h.ttlS * 1000;
   }
 
-  /** How long until a widget fresh at `now` stops being, in milliseconds:
+  /** How long until a widget fresh at `now` stops being, in milliseconds
+   * (for a timer: delayOf):
    * the soonest; null when none will (none fresh with a ttl). */
   untilStale(now: number): number | null {
     let soonest: number | null = null;
@@ -63,4 +66,14 @@ export class Freshness {
     }
     return soonest;
   }
+}
+
+/** The longest a timer can wait: Chromium keeps its delay in 32 bits,
+ * and fires a longer one at once. */
+export const MAX_DELAY_MS = 2 ** 31 - 1;
+
+/** `ms` as a timer's delay: never longer than a timer can wait (a
+ * widget held for weeks would otherwise wake it at once, forever). */
+export function delayOf(ms: number): number {
+  return Math.min(ms, MAX_DELAY_MS);
 }

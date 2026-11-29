@@ -1,0 +1,87 @@
+/**
+ * Where each widget sits on the primary monitor's study scene. The saved
+ * layout (`settings.widgetLayout`, by widget name) gives each widget's
+ * top-left corner as a share of the monitor's work area (the monitor less
+ * the taskbar), in percent, and a scale; a widget with no saved place has
+ * a default, down the left side, away from Fritz's corner. The size of
+ * everything follows the monitor's height as well (`uiScale`): on one
+ * taller than 960 CSS pixels a widget is the same share of it as on one of
+ * 960, up to 2.2 times its size (2112 pixels); on a shorter one it keeps
+ * its size, and the defaults leave room for each card down to a 480-pixel
+ * work area.
+ *
+ * The anchoring is the plumbing of LorraineAtelier's wallpaper.ts
+ * `applyWidgetLayout` (the owner's own app, at d62b7ec): left and top in
+ * percent, scaled from the top-left corner. Fritz's widgets, defaults and
+ * bounds are his own.
+ */
+import type { Area } from "../screen";
+
+/** The widgets drawn, in the order they are laid out by default. */
+export const WIDGETS = ["clock", "weather", "desk"] as const;
+export type WidgetName = (typeof WIDGETS)[number];
+
+export interface Place {
+  /** The top-left corner, in percent of the work area's width and height. */
+  x: number;
+  y: number;
+  /** On top of the monitor's own scale. */
+  scale: number;
+}
+
+/** Where each sits until the owner moves it: far enough apart that the
+ * cards don't meet on a short screen (layout.test.ts). */
+export const DEFAULTS: Readonly<Record<WidgetName, Place>> = {
+  clock: { x: 3, y: 3, scale: 1 },
+  weather: { x: 3, y: 22, scale: 1 },
+  desk: { x: 3, y: 50, scale: 1 },
+};
+
+export const MIN_SCALE = 0.5;
+export const MAX_SCALE = 2.5;
+
+const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+
+/** The saved places in a settings payload, by name; widgets it doesn't
+ * name, or names badly, are left out (and sit at their defaults). */
+export function savedLayout(settings: unknown): Partial<Record<WidgetName, Place>> {
+  const s = settings as { widgetLayout?: unknown } | null;
+  const map = s && typeof s === "object" ? s.widgetLayout : undefined;
+  if (!map || typeof map !== "object" || Array.isArray(map)) return {};
+  const out: Partial<Record<WidgetName, Place>> = {};
+  for (const name of WIDGETS) {
+    const p = (map as Record<string, unknown>)[name] as Record<string, unknown> | undefined;
+    if (!p || typeof p !== "object") continue;
+    const { x, y, scale } = p;
+    if (typeof x !== "number" || typeof y !== "number" || typeof scale !== "number") continue;
+    if (![x, y, scale].every(Number.isFinite)) continue;
+    out[name] = { x, y, scale };
+  }
+  return out;
+}
+
+/** Where widget `name` sits: its saved place, kept on the work area (its
+ * corner from 0 to 99 percent, its scale within bounds), else its
+ * default. Pure. */
+export function placeOf(name: WidgetName, saved: Partial<Record<WidgetName, Place>>): Place {
+  const p = saved[name] ?? DEFAULTS[name];
+  return { x: clamp(p.x, 0, 99), y: clamp(p.y, 0, 99), scale: clamp(p.scale, MIN_SCALE, MAX_SCALE) };
+}
+
+/** The monitor's own scale for a page `height` CSS pixels tall: 1 up to
+ * 960, then with the height, to at most 2.2 (Lorraine's numbers). Pure. */
+export function uiScale(height: number): number {
+  return Number.isFinite(height) ? clamp(height / 960, 1, 2.2) : 1;
+}
+
+/** Where on the page a widget at `place` goes, in CSS pixels, for a work
+ * area in physical ones and the page's `dpr`: its left and top, and its
+ * scale. Pure. */
+export function cssPlace(place: Place, work: Area, dpr: number, pageHeight: number): { left: number; top: number; scale: number } {
+  const d = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+  return {
+    left: (work.x + (work.width * place.x) / 100) / d,
+    top: (work.y + (work.height * place.y) / 100) / d,
+    scale: place.scale * uiScale(pageHeight),
+  };
+}

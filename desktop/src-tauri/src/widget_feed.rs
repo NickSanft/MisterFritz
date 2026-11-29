@@ -7,7 +7,7 @@
 //! window.
 //!
 //! The study circle reads only whether each is fresh (its threads are lit
-//! while it is); the payloads are kept for PR 13's widgets. Only the
+//! while it is); the widgets' cards read the payloads. Only the
 //! avatar's page may hand one in; a name is a widget's (lower case, 32
 //! characters at most), a payload a JSON object of 64 KiB at most, and no
 //! more than eight are kept, the brain's own limit on a subscription.

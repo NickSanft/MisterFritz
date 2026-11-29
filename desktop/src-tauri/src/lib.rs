@@ -29,6 +29,7 @@ mod overlay_windows;
 mod popup;
 mod power;
 mod prompt;
+mod region;
 mod settings;
 mod tray;
 mod tts_phonemize;
@@ -595,6 +596,29 @@ async fn wallpaper_fritz(webview: tauri::Webview) -> Result<Option<wallpaper::Fr
         return Err("only the study scene asks that".to_owned());
     }
     Ok(wallpaper::fritz_for(label))
+}
+
+/// The calling study scene's monitor (whether it is the primary, and its
+/// work area): for a page that starts after the last `wallpaper:screen`.
+/// Only a wallpaper window is answered.
+#[tauri::command]
+async fn wallpaper_screen(webview: tauri::Webview) -> Result<Option<wallpaper::Screen>, String> {
+    let label = webview.label();
+    if !wallpaper::is_wallpaper(label) {
+        return Err("only the study scene asks that".to_owned());
+    }
+    Ok(wallpaper::screen_for(label))
+}
+
+/// How the owner writes the time (Windows' Regional format, and its 12- or
+/// 24-hour clock), for the study scene's clock: WebView2 knows only its own
+/// language. Only a wallpaper window is answered.
+#[tauri::command]
+async fn wallpaper_clock(webview: tauri::Webview) -> Result<region::ClockFormat, String> {
+    if !wallpaper::is_wallpaper(webview.label()) {
+        return Err("only the study scene asks that".to_owned());
+    }
+    Ok(region::clock_format())
 }
 
 /// A widget the brain sent the avatar's page: kept, and passed on to the
@@ -1401,6 +1425,8 @@ pub fn run() {
             power_display,
             wallpaper_covered,
             wallpaper_fritz,
+            wallpaper_screen,
+            wallpaper_clock,
             companion_widget,
             widgets_now,
             cursor_now,
@@ -1587,7 +1613,8 @@ mod tests {
         assert_eq!(events["wallpaperCovered"], crate::wallpaper::COVERED_EVENT);
         assert_eq!(events["wallpaperFritz"], crate::wallpaper::FRITZ_EVENT);
         assert_eq!(events["widgetSeen"], crate::widget_feed::SEEN_EVENT);
-        assert_eq!(events.len(), 19, "an event with no Rust half: {events:?}");
+        assert_eq!(events["wallpaperScreen"], crate::wallpaper::SCREEN_EVENT);
+        assert_eq!(events.len(), 20, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();

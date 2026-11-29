@@ -1,8 +1,8 @@
 """The desk's widgets (plan 14 PR 14): what the brain feeds a desk that
 subscribes, each made by plain Python, never the model.
 
-- clock: the brain's time and zone (SCHEDULE_TIMEZONE), every CLOCK_EVERY_S.
-  The desk ticks the seconds itself.
+- clock: the brain's time, to the millisecond, and zone (SCHEDULE_TIMEZONE),
+  every CLOCK_EVERY_S. The desk keeps it between, turning the minutes itself.
 - weather: Open-Meteo's now and today at WEATHER_LATITUDE and
   WEATHER_LONGITUDE (no key): one fetch every WEATHER_EVERY_S however many
   desks ask, or every RETRY_S while fetches fail, by one fetch they share (a
@@ -11,7 +11,8 @@ subscribes, each made by plain Python, never the model.
   fetch is logged once until one works again. Sent with the time it has left
   of its TTL_S, so a desk can tell an old one.
 - desk: the last exchange at a desk of the identity since the brain started
-  (record_exchange), at subscribe and after each turn that ends whole (not
+  (record_exchange), his answer as plain text (plain: Markdown's marks taken
+  off, as the desk's bubble takes them off), at subscribe and after each turn that ends whole (not
   cut short, something said); gone with the
   identity's conversation (forget, from privacy.forget_conversation), and a
   turn that was under way when it was forgotten leaves no exchange behind.
@@ -24,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -84,7 +86,9 @@ def next_in(name: str) -> float:
 def clock_payload(now: datetime | None = None) -> ClockPayload:
     zone = fritz_utils.SCHEDULE_TIMEZONE
     at = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo(zone))
-    return ClockPayload(now=at.isoformat(timespec="seconds"), zone=zone)
+    # To the millisecond: the desk turns its minute from this, and a time
+    # cut to the second would turn it up to a second late.
+    return ClockPayload(now=at.isoformat(timespec="milliseconds"), zone=zone)
 
 
 # ── weather ──────────────────────────────────────────────────────────────────
@@ -243,8 +247,127 @@ def _changed(identity: str) -> None:
             logger.exception("widgets: a desk watcher failed")
 
 
+# Markdown's marks, as the desktop app's bubble takes them off (bubble.ts
+# plainText, rule for rule). A code fence (an opening line of three
+# backticks or tildes or more and a language, nothing after, perhaps after
+# a list item's marker, which stays; closed, as CommonMark closes one, only
+# by its character alone, as many or more) loses its own lines, and what is
+# between them is code, kept as written. An indented fence is a list
+# item's, and ends with the item (a line indented less). A fence never
+# closed is none: its line goes and what follows is read as text. Indented
+# code (four spaces) isn't read as code here. On any other line, code (a run of
+# backticks closed by a run of the same length, neither touching another
+# backtick: "```ollama ps```" on a line of its own is code, a lone "```" in
+# a sentence is neither) is set aside first, so what is in it keeps every
+# character; then headings' hashes, a link's address (its words kept), bold
+# and italic go; then the code is put back without its backticks (and one
+# space of padding each side). What only looks like a mark ("2 * 3",
+# snake_case, C#) stays.
+_OPENER = re.compile(r"([ \t]*(?:(?:[-*+]|[0-9]+[.)])[ \t]+)?)(`{3,}|~{3,})([^\n]*)")
+_CLOSER = re.compile(r"[ \t]*(`{3,}|~{3,})[ \t\r]*")
+_BLANK = re.compile(r"[ \t\r]*")
+_CODE = re.compile(r"(?<!`)(`+)(?!`)([^\n]+?)(?<!`)\1(?!`)")
+# JavaScript's white space (its \s, and what trim() takes off), which the
+# bubble goes by: Python's \s takes U+001C-U+001F and U+0085 too, and not
+# U+FEFF.
+_SPACE = "".join(map(chr, (0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0xA0, 0x1680, *range(0x2000, 0x200B),
+                          0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF)))
+_S = "[^" + re.escape(_SPACE) + "]"
+_SPACES = re.compile("[" + re.escape(_SPACE) + "]+")
+_MARKS = (
+    (re.compile(r"^[ \t]{0,3}#{1,6}[ \t]+"), ""),
+    # A link's words hold no "[", and its address one level of brackets
+    # ("Mars_(planet)") and no more: each "[" and "(" is then tried once,
+    # not to the line's end (a long line of them would take seconds on the
+    # event loop).
+    (re.compile(r"!?\[([^\[\]\n]*)\]\((?:[^()\n]|\([^()\n]*\))*\)"), r"\1"),
+    (re.compile(r"\*\*(?=" + _S + r")([^*\n]*?" + _S + r")\*\*"), r"\1"),
+    (re.compile(r"__(?=" + _S + r")([^_\n]*?" + _S + r")__"), r"\1"),
+    # JavaScript's \w is ASCII only.
+    (re.compile(r"(^|[^*A-Za-z0-9_])\*(?=" + _S + r")([^*\n]*?" + _S + r")\*(?![*A-Za-z0-9_])"), r"\1\2"),
+)
+# Where a code span waits while the marks around it go: its number between
+# two characters of Unicode's private use area, which no reply holds.
+_OPEN, _CLOSE = chr(0xE000), chr(0xE001)
+_KEPT = re.compile(_OPEN + r"([0-9]+)" + _CLOSE)
+
+
+def _unmark(line: str) -> str:
+    for pattern, replacement in _MARKS:
+        line = pattern.sub(replacement, line)
+    return line
+
+
+def _code_of(code: str) -> str:
+    """A code span's words, a space of padding taken off each end when both
+    ends have one and it isn't all spaces (`` `x` ``)."""
+    return code[1:-1] if len(code) >= 2 and code[0] == " " and code[-1] == " " and code.strip(" ") else code
+
+
+def _plain_line(line: str) -> str:
+    """A line outside a fence as text (a line holding the private
+    characters itself, which none does, has its marks taken off around the
+    code instead)."""
+    if _OPEN in line or _CLOSE in line:
+        return _CODE.sub(lambda code: _code_of(code.group(2)), _unmark(line))
+    kept: list[str] = []
+
+    def keep(code: re.Match) -> str:
+        kept.append(_code_of(code.group(2)))
+        return f"{_OPEN}{len(kept) - 1}{_CLOSE}"
+
+    return _KEPT.sub(lambda at: kept[int(at.group(1))], _unmark(_CODE.sub(keep, line)))
+
+
+def plain(text: str) -> str:
+    """`text` as the desk's bubble shows it: Markdown's marks taken off,
+    the words, emoji and line breaks kept, and code as it was written.
+    Done before _cut runs the lines together, since a fence or a heading
+    is known by its line."""
+    lines = text.split("\n")
+    # The most backticks, and the most tildes, of any closing line from each
+    # line on: a fence opens only where a line will close it.
+    ticks = [0] * (len(lines) + 1)
+    tildes = [0] * (len(lines) + 1)
+    for i in range(len(lines) - 1, -1, -1):
+        close = _CLOSER.fullmatch(lines[i])
+        run = close.group(1) if close else ""
+        ticks[i] = max(ticks[i + 1], len(run) if run.startswith("`") else 0)
+        tildes[i] = max(tildes[i + 1], len(run) if run.startswith("~") else 0)
+    # The open fence: its character, its length, and the column it opened
+    # at. Indented, it is a list item's, and a line indented less (the next
+    # item) ends the item and the fence with it.
+    fence: tuple[str, int, int] | None = None
+    out: list[str] = []
+    for i, line in enumerate(lines):
+        if fence:
+            mark, length, column = fence
+            close = _CLOSER.fullmatch(line)
+            if close and close.group(1)[0] == mark and len(close.group(1)) >= length:
+                fence = None
+                continue
+            if column == 0 or _BLANK.fullmatch(line) or len(line) - len(line.lstrip(" \t")) >= column:
+                out.append(line)
+                continue
+            fence = None
+        opener = _OPENER.fullmatch(line)
+        if opener and not (opener.group(2)[0] == "`" and "`" in opener.group(3)):
+            run = opener.group(2)
+            if (ticks if run[0] == "`" else tildes)[i + 1] >= len(run):
+                fence = (run[0], len(run), len(opener.group(1)))
+            # A list item's marker stays; the fence's line goes.
+            marker = opener.group(1).rstrip(" \t")
+            if marker.strip(" \t"):
+                out.append(marker)
+            continue
+        out.append(_plain_line(line))
+    return "\n".join(out)
+
+
 def _cut(text: str, limit: int) -> str:
-    text = " ".join(text.split())
+    # Run together on JavaScript's white space, as the bubble trims it, so
+    # what is nothing there (a BOM alone) is nothing here.
+    text = " ".join(part for part in _SPACES.split(text) if part)
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
@@ -255,10 +378,15 @@ def generation(identity: str) -> int:
 
 def record_exchange(identity: str, asked: str, answered: str, mood: str | None,
                     since: int | None = None) -> DeskExchange | None:
-    """The identity's last desk exchange is now this one; or, when it has
-    been forgotten since `since` (its generation when the turn began),
-    nothing: that conversation is gone, and so is this."""
-    exchange = DeskExchange(asked=_cut(asked, ASKED_MAX_CHARS), answered=_cut(answered, ANSWERED_MAX_CHARS),
+    """The identity's last desk exchange is now this one; or nothing when
+    nothing of the answer is left as plain text (an empty fence, an image
+    alone: the bubble said nothing either, and the last stands), or when it
+    has been forgotten since `since` (its generation when the turn began):
+    that conversation is gone, and so is this."""
+    answered = _cut(plain(answered), ANSWERED_MAX_CHARS)
+    if not answered:
+        return None
+    exchange = DeskExchange(asked=_cut(asked, ASKED_MAX_CHARS), answered=answered,
                             mood=mood, at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
     with _DESK_LOCK:
         if since is not None and since != generation(identity):

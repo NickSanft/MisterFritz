@@ -47,6 +47,8 @@ const FALLBACK_LOOKS: u32 = 10;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Monitor {
     pub bounds: Bounds,
+    /// The monitor less the taskbar and any other docked bar (`rcWork`).
+    pub work: Bounds,
     pub dpi: u32,
     pub primary: bool,
 }
@@ -203,8 +205,9 @@ pub fn client_origin(parent: isize) -> Option<(i32, i32)> {
         .then_some((p.x, p.y))
 }
 
-/// Every monitor, in Windows' order, which is the slots' order. If Windows
-/// lists none, the virtual screen as one primary at 96 DPI, as Lorraine did.
+/// Every monitor, in Windows' order: the slots' order, but for the primary,
+/// which `wallpaper::slotted` keeps among them. If Windows lists none, the
+/// virtual screen as one primary at 96 DPI, as Lorraine did.
 pub fn monitors() -> Vec<Monitor> {
     unsafe extern "system" fn each(mon: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
         // SAFETY: `data` is the Vec below, alive for the whole enumeration.
@@ -219,8 +222,10 @@ pub fn monitors() -> Vec<Monitor> {
             // SAFETY: as above, and two out-pointers.
             let _ = unsafe { GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &raw mut dx, &raw mut dy) };
             let r = info.rcMonitor;
+            let w = info.rcWork;
             out.push(Monitor {
                 bounds: Bounds { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
+                work: Bounds { left: w.left, top: w.top, right: w.right, bottom: w.bottom },
                 dpi: dx.max(48),
                 primary: info.dwFlags & MONITORINFOF_PRIMARY != 0,
             });
@@ -243,6 +248,7 @@ pub fn monitors() -> Vec<Monitor> {
         };
         out.push(Monitor {
             bounds: Bounds { left: x, top: y, right: x + w, bottom: y + h },
+            work: Bounds { left: x, top: y, right: x + w, bottom: y + h },
             dpi: 96,
             primary: true,
         });
@@ -300,6 +306,9 @@ mod tests {
         assert!(!all.is_empty());
         for m in &all {
             assert!(m.bounds.width() > 0 && m.bounds.height() > 0, "{m:?}");
+            let w = m.work;
+            assert!(w.left >= m.bounds.left && w.top >= m.bounds.top && w.right <= m.bounds.right
+                    && w.bottom <= m.bounds.bottom && w.width() > 0 && w.height() > 0, "{m:?}");
             assert!(m.dpi >= 48, "{m:?}");
         }
         assert!(all.iter().filter(|m| m.primary).count() <= 1);

@@ -35,14 +35,16 @@ class TestTheClock(unittest.TestCase):
         at = datetime(2026, 11, 27, 3, 15, 30, tzinfo=timezone.utc)
         with patch.object(fritz_utils, "SCHEDULE_TIMEZONE", "America/Chicago"):
             p = widgets.clock_payload(at)
-        self.assertEqual(p, ClockPayload(now="2026-11-26T21:15:30-06:00", zone="America/Chicago"))
+        self.assertEqual(p, ClockPayload(now="2026-11-26T21:15:30.000-06:00", zone="America/Chicago"))
         with patch.object(fritz_utils, "SCHEDULE_TIMEZONE", "UTC"):
-            self.assertEqual(widgets.clock_payload(at).now, "2026-11-27T03:15:30+00:00")
+            self.assertEqual(widgets.clock_payload(at).now, "2026-11-27T03:15:30.000+00:00")
+            # To the millisecond, cut (not rounded): never ahead of the time.
+            self.assertEqual(widgets.clock_payload(at.replace(microsecond=999_999)).now, "2026-11-27T03:15:30.999+00:00")
 
     def test_by_default_now(self):
         before = datetime.now(timezone.utc)
         p = widgets.clock_payload()
-        self.assertGreaterEqual(datetime.fromisoformat(p.now), before.replace(microsecond=0))
+        self.assertGreaterEqual(datetime.fromisoformat(p.now), before.replace(microsecond=before.microsecond // 1000 * 1000))
 
 
 class TestTheWeather(unittest.TestCase):
@@ -254,6 +256,91 @@ class TestHisDesk(unittest.TestCase):
 
     def test_none_yet(self):
         self.assertEqual(widgets.desk_payload("desktop-x"), DeskPayload(last=None))
+
+    def test_his_answer_as_plain_text_as_the_bubble_shows_it(self):
+        # bubble.test.ts's plainText cases, rule for rule.
+        for md, want in (
+            ("**Good** evening, *sir*.", "Good evening, sir."),
+            ("__Very__ well.", "Very well."),
+            ("Run `ollama ps` now.", "Run ollama ps now."),
+            ("## Today\nRain, then sun \u2600\ufe0f", "Today\nRain, then sun \u2600\ufe0f"),
+            ("See [the forecast](https://example.com/x).", "See the forecast."),
+            ("```python\nprint(1)\n```\nDone.", "print(1)\nDone."),
+            ("Line one\n\nLine two", "Line one\n\nLine two"),
+            ("2 * 3 * 4", "2 * 3 * 4"),
+            ("snake_case_name", "snake_case_name"),
+            ("snake*case*name", "snake*case*name"),
+            ("Try:\n```ollama ps```", "Try:\nollama ps"),
+            ("Use ``a`b`` here", "Use a`b here"),
+            ("Wrap it in triple backticks (```) to format it.", "Wrap it in triple backticks (```) to format it."),
+            ("x ```` y and ``foo```", "x ```` y and ``foo```"),
+            # A fence closes only on backticks alone, as many or more: the
+            # block shows the fences inside it, as written.
+            ("````markdown\n```python\nprint(__name__)\n```\n````\nDone.", "```python\nprint(__name__)\n```\nDone."),
+            ("To open a block, write:\n````\n```python\n````\nThen **close** it.", "To open a block, write:\n```python\nThen close it."),
+            ("```python\n**x**\n```python\n**y**\n```\nDone.", "**x**\n```python\n**y**\nDone."),
+            # A list item's fence: its marker stays.
+            ("1. ```bash\n   rm -f *.tmp\n   ```\n2. Then **restart** Fritz.", "1.\n   rm -f *.tmp\n2. Then restart Fritz."),
+            ("- ```bash\n  ollama ps\n  ```\n- And **that** is all.", "-\n  ollama ps\n- And that is all."),
+            # Code's padding: a space each side, when both have one.
+            ("Wrap it like `` `this` ``, sir.", "Wrap it like `this`, sir."),
+            ("Type a backtick (`` ` ``) here.", "Type a backtick (`) here."),
+            ("Spaces: `  ` and ` a`.", "Spaces:    and  a."),
+            # Code keeps every character: its marks are no marks.
+            ("Define `__init__` on the class.", "Define __init__ on the class."),
+            ("Delete the `*.tmp` files and the `*.log` files.", "Delete the *.tmp files and the *.log files."),
+            ("`**` raises and `**kwargs` gathers.", "** raises and **kwargs gathers."),
+            ("```python\ndef __init__(self):\n    **x\n```\nDone.", "def __init__(self):\n    **x\nDone."),
+            ("**see `x`** and [`y`](https://a.example)", "see x and y"),
+            # A fence never closed is none: what follows is text.
+            ("Open\n```\n**not code**", "Open\nnot code"),
+            ("1. Run this: ```bash\n   ollama ps\n   ```\n2. Then **restart** Fritz.",
+             "1. Run this: ```bash\n   ollama ps\n2. Then restart Fritz."),
+            ("1. ```bash\n   ollama ps\n2. Then **restart** Fritz.", "1.\n   ollama ps\n2. Then restart Fritz."),
+            # A ~~~ fence is a fence: a ``` in it is code.
+            ("To open one, type:\n~~~\n```python\n~~~\nThen **close** it.", "To open one, type:\n```python\nThen close it."),
+            ("To open a block, type:\n~~~\n```python\n~~~\nWrite your **code**, then close it with:\n~~~\n```\n~~~\nThat is **all**.",
+             "To open a block, type:\n```python\nWrite your code, then close it with:\n```\nThat is all."),
+            ("~~~\n**not code**", "not code"),
+            # Only its own character closes a fence: no ~~~ closes, so it is none.
+            ("~~~\n**a**\n```\n```", "a"),
+            # A list item's fence ends with the item.
+            ("1. Run this: ```bash\n   ollama ps\n   ```\n2. Then **restart** Fritz:\n   ```bash\n   fritz restart\n   ```\n3. **Done**.",
+             "1. Run this: ```bash\n   ollama ps\n2. Then restart Fritz:\n   fritz restart\n3. Done."),
+            ("1. ```bash\n   a **b**\n\n   **c**\n   ```\n2. **d**", "1.\n   a **b**\n\n   **c**\n2. d"),
+            # A link's words hold no "[", its address one level of brackets.
+            ("[a [b](https://x.example) c", "[a b c"),
+            ("[Mars](https://en.wikipedia.org/wiki/Mars_(planet)) is red", "Mars is red"),
+            ("#hashtag and C#", "#hashtag and C#"),
+            ("a**b", "a**b"),
+            ("**unclosed", "**unclosed"),
+            # JavaScript's \w is ASCII: an accented letter is no word to it.
+            ("caf\u00e9*s* and *\u00e9t\u00e9*", "caf\u00e9s and \u00e9t\u00e9"),
+        ):
+            self.assertEqual(widgets.plain(md), want, md)
+        # A reply holding the private characters a code span waits behind
+        # (none does) is taken as it comes, never with code put in their place.
+        odd = "a" + chr(0xE000) + "0" + chr(0xE001) + " `b`"
+        self.assertEqual(widgets.plain(odd), "a" + chr(0xE000) + "0" + chr(0xE001) + " b")
+        # JavaScript's white space, not Python's: a BOM is space to the
+        # bubble; NEL and the separators U+001C-U+001F aren't.
+        bom, nel, us = chr(0xFEFF), chr(0x85), chr(0x1F)
+        self.assertEqual(widgets.plain("**" + bom + "Note:** keep it"), "**" + bom + "Note:** keep it")
+        self.assertEqual(widgets.plain("__a" + nel + "__ b"), "a" + nel + " b")
+        self.assertEqual(widgets.plain("**done" + us + "** sir"), "done" + us + " sir")
+        # Taken off before the lines are run together, so a fence at the
+        # start doesn't take the whole answer with it.
+        widgets.record_exchange("desktop-x", "the **code**?", "```python\nprint(1)\n```\n**Done**, [sir](https://x.example).", None)
+        last = widgets.desk_payload("desktop-x").last
+        self.assertEqual((last.asked, last.answered), ("the **code**?", "print(1) Done, sir."))
+
+    def test_nothing_left_once_plain_is_no_exchange(self):
+        widgets.record_exchange("desktop-x", "q", "A.", None)
+        for nothing in ("```\n```", "``` ```", "![](https://x.example/y.png)", "```python\n```", chr(0xFEFF)):
+            self.assertIsNone(widgets.record_exchange("desktop-x", "q2", nothing, None), ascii(nothing))
+        self.assertEqual(widgets.desk_payload("desktop-x").last.answered, "A.")
+        # What the bubble shows (NEL isn't space to it) is something.
+        self.assertEqual(widgets.record_exchange("desktop-x", "q3", chr(0x85), None).answered, chr(0x85))
 
     def test_the_last_exchange_cut_short_with_its_mood(self):
         widgets.record_exchange("desktop-x", "what time  is\nit", "A quarter past nine, sir.", "dry")

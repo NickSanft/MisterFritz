@@ -21,7 +21,8 @@
     "pttLevel": "ptt:level",
     "wallpaperCovered": "wallpaper:covered",
     "wallpaperFritz": "wallpaper:fritz",
-    "widgetSeen": "widget:seen"
+    "widgetSeen": "widget:seen",
+    "wallpaperScreen": "wallpaper:screen"
   },
   "hotkeys": {
     "arrange": "avatar:arrange"
@@ -220,6 +221,14 @@
     },
     "wallpaperFritz": {
       "name": "wallpaper_fritz",
+      "args": []
+    },
+    "wallpaperScreen": {
+      "name": "wallpaper_screen",
+      "args": []
+    },
+    "wallpaperClock": {
+      "name": "wallpaper_clock",
       "args": []
     },
     "companionWidget": {

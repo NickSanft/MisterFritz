@@ -11,7 +11,7 @@ and a mouse hook that makes his body his to click. That is Phase 1 of the
 build plan, its CI job (PR 7) included. Voice (Phase 2) is under way: PR 8
 gives him ears (push-to-talk, below), which stay shut until his brain can
 hear. Phase 3 has begun: his study scene is drawn behind your desktop's
-icons (*The study scene*, below); the widgets come after. Spike 0 proved the window
+icons (*The study scene*, below), with the brain's widgets on it. Spike 0 proved the window
 ([docs/SPIKE0.md](docs/SPIKE0.md)), and its table is PR 2's acceptance.
 
 ## What it keeps, and where
@@ -388,8 +388,25 @@ that offers them, it asks for all three, and hands each that comes to the
 shell, which passes it on to the scene and keeps the newest of each for a
 page that starts later. Asking for the weather has the brain fetch it from
 Open-Meteo about every quarter hour while the desk is connected (one fetch,
-whoever asks). Nothing of them is shown yet beyond the threads: the
-widgets themselves are PR 13's.
+whoever asks).
+
+On the primary monitor, the widgets themselves sit on the scene
+([`src/wallpaper/widgets/`](src/wallpaper/widgets)): the clock (the brain's
+time in its zone, hours and minutes, kept between its once-a-minute word,
+written as Windows' Region settings write it: its regional format, its
+12- or 24-hour clock and the hour's leading zero (in the digits 0-9; a
+format with its own digits keeps them as it writes them), read as the
+scene starts), the weather (now, what it
+feels like, today's high and low, the wind) and his desk (the last
+question and answer at a desk of yours, and when, by the clock). Each is a
+quiet card: a faint panel in your mood's
+surface, its title in the theme's display face, times and figures in its
+monospace. A card shows once its widget has said something, and dims while
+what it says isn't fresh, as its thread does. They sit down the left of
+the screen until you move them; where each sits is kept in
+`widgetLayout`, as a share of the screen less the taskbar, and they grow
+with a tall monitor. Nothing on them moves, and nothing takes a click.
+
 
 How it gets there ([`wallpaper.rs`](src-tauri/src/wallpaper.rs), plumbing from
 Lorraine): each monitor's page lives in a hidden window of its own. The

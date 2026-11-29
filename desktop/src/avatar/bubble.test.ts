@@ -362,6 +362,57 @@ describe("the reply as plain text", () => {
   it("leaves what only looks like a mark", () => {
     expect(plainText("2 * 3 * 4")).toBe("2 * 3 * 4");
     expect(plainText("snake_case_name")).toBe("snake_case_name");
+    expect(plainText("snake*case*name")).toBe("snake*case*name");
+    expect(plainText("Try:\n```ollama ps```")).toBe("Try:\nollama ps");
+    expect(plainText("Use ``a`b`` here")).toBe("Use a`b here");
+    expect(plainText("Wrap it in triple backticks (```) to format it.")).toBe("Wrap it in triple backticks (```) to format it.");
+    expect(plainText("x ```` y and ``foo```")).toBe("x ```` y and ``foo```");
+    // A fence closes only on backticks alone, as many or more: the block
+    // shows the fences inside it, as written.
+    expect(plainText("````markdown\n```python\nprint(__name__)\n```\n````\nDone.")).toBe("```python\nprint(__name__)\n```\nDone.");
+    expect(plainText("To open a block, write:\n````\n```python\n````\nThen **close** it.")).toBe("To open a block, write:\n```python\nThen close it.");
+    expect(plainText("```python\n**x**\n```python\n**y**\n```\nDone.")).toBe("**x**\n```python\n**y**\nDone.");
+    // A list item's fence: its marker stays.
+    expect(plainText("1. ```bash\n   rm -f *.tmp\n   ```\n2. Then **restart** Fritz.")).toBe("1.\n   rm -f *.tmp\n2. Then restart Fritz.");
+    expect(plainText("- ```bash\n  ollama ps\n  ```\n- And **that** is all.")).toBe("-\n  ollama ps\n- And that is all.");
+    // Code's padding: a space each side, when both have one.
+    expect(plainText("Wrap it like `` `this` ``, sir.")).toBe("Wrap it like `this`, sir.");
+    expect(plainText("Type a backtick (`` ` ``) here.")).toBe("Type a backtick (`) here.");
+    expect(plainText("Spaces: `  ` and ` a`.")).toBe("Spaces:    and  a.");
+    // Code keeps every character: its marks are no marks.
+    expect(plainText("Define `__init__` on the class.")).toBe("Define __init__ on the class.");
+    expect(plainText("Delete the `*.tmp` files and the `*.log` files.")).toBe("Delete the *.tmp files and the *.log files.");
+    expect(plainText("`**` raises and `**kwargs` gathers.")).toBe("** raises and **kwargs gathers.");
+    expect(plainText("```python\ndef __init__(self):\n    **x\n```\nDone.")).toBe("def __init__(self):\n    **x\nDone.");
+    expect(plainText("**see `x`** and [`y`](https://a.example)")).toBe("see x and y");
+    // A fence never closed is none: what follows is text.
+    expect(plainText("Open\n```\n**not code**")).toBe("Open\nnot code");
+    expect(plainText("1. Run this: ```bash\n   ollama ps\n   ```\n2. Then **restart** Fritz.")).toBe("1. Run this: ```bash\n   ollama ps\n2. Then restart Fritz.");
+    expect(plainText("1. ```bash\n   ollama ps\n2. Then **restart** Fritz.")).toBe("1.\n   ollama ps\n2. Then restart Fritz.");
+    // A ~~~ fence is a fence: a ``` in it is code.
+    expect(plainText("To open one, type:\n~~~\n```python\n~~~\nThen **close** it.")).toBe("To open one, type:\n```python\nThen close it.");
+    expect(plainText("To open a block, type:\n~~~\n```python\n~~~\nWrite your **code**, then close it with:\n~~~\n```\n~~~\nThat is **all**."))
+      .toBe("To open a block, type:\n```python\nWrite your code, then close it with:\n```\nThat is all.");
+    expect(plainText("~~~\n**not code**")).toBe("not code");
+    // Only its own character closes a fence: no ~~~ closes, so it is none.
+    expect(plainText("~~~\n**a**\n```\n```")).toBe("a");
+    // A list item's fence ends with the item.
+    expect(plainText("1. Run this: ```bash\n   ollama ps\n   ```\n2. Then **restart** Fritz:\n   ```bash\n   fritz restart\n   ```\n3. **Done**."))
+      .toBe("1. Run this: ```bash\n   ollama ps\n2. Then restart Fritz:\n   fritz restart\n3. Done.");
+    expect(plainText("1. ```bash\n   a **b**\n\n   **c**\n   ```\n2. **d**")).toBe("1.\n   a **b**\n\n   **c**\n2. d");
+    // A link's words hold no "[", its address one level of brackets.
+    expect(plainText("[a [b](https://x.example) c")).toBe("[a b c");
+    expect(plainText("[Mars](https://en.wikipedia.org/wiki/Mars_(planet)) is red")).toBe("Mars is red");
+    // A reply holding the private characters a code span waits behind
+    // (none does) is taken as it comes, never with code put in their place.
+    const [open, close] = [String.fromCharCode(0xe000), String.fromCharCode(0xe001)];
+    expect(plainText(`a${open}0${close} \`b\``)).toBe(`a${open}0${close} b`);
+    // JavaScript's white space, which the brain's port goes by: a BOM is
+    // space; NEL and the separators U+001C-U+001F aren't.
+    const [bom, nel, us] = [String.fromCharCode(0xfeff), String.fromCharCode(0x85), String.fromCharCode(0x1f)];
+    expect(plainText(`**${bom}Note:** keep it`)).toBe(`**${bom}Note:** keep it`);
+    expect(plainText(`__a${nel}__ b`)).toBe(`a${nel} b`);
+    expect(plainText(`**done${us}** sir`)).toBe(`done${us} sir`);
     expect(plainText("#hashtag and C#")).toBe("#hashtag and C#");
     expect(plainText("a**b")).toBe("a**b");
     expect(plainText("**unclosed")).toBe("**unclosed");

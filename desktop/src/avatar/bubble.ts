@@ -198,20 +198,112 @@ export class BubbleClock {
   }
 }
 
-/**
- * The reply as the bubble shows it: Markdown's marks taken off (bold,
- * italic, code, headings, links, code fences), the words, emoji and line
- * breaks kept. The text is only ever set as text, never as markup.
- */
-export function plainText(s: string): string {
-  return s
-    .replace(/^[ \t]*```[^\n]*$\n?/gm, "")
-    .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, "")
-    .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, "$1")
+/** A code fence's opening line: three backticks or tildes or more and a
+ * language (a backtick fence's holding no backtick), nothing after; after
+ * a list item's marker, if any ("1. ```bash"). */
+const OPENER = /^([ \t]*(?:(?:[-*+]|[0-9]+[.)])[ \t]+)?)(`{3,}|~{3,})([^\n]*)$/;
+/** A fence's closing line: its character alone (CommonMark closes a fence
+ * only so, with as many as opened it or more). */
+const CLOSER = /^[ \t]*(`{3,}|~{3,})[ \t\r]*$/;
+/** A line of nothing but white space, which a list item's code goes on
+ * through. */
+const BLANK = /^[ \t\r]*$/;
+/** Code: a run of backticks closed by a run of the same length, neither
+ * run touching another backtick (a lone "```" in a sentence is no code). */
+const CODE = /(?<!`)(`+)(?!`)([^\n]+?)(?<!`)\1(?!`)/g;
+/** Where a code span waits while the marks around it are taken off: its
+ * number between two characters of Unicode's private use area, which no
+ * reply holds. */
+const OPEN = String.fromCharCode(0xe000);
+const CLOSE = String.fromCharCode(0xe001);
+const KEPT = new RegExp(`${OPEN}(\\d+)${CLOSE}`, "g");
+
+/** The marks of a line outside a fence, other than code. */
+function unmark(line: string): string {
+  return line
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+/, "")
+    .replace(/!?\[([^[\]\n]*)\]\((?:[^()\n]|\([^()\n]*\))*\)/g, "$1")
     .replace(/\*\*(?=\S)([^*\n]*?\S)\*\*/g, "$1")
     .replace(/__(?=\S)([^_\n]*?\S)__/g, "$1")
-    .replace(/(^|[^*\w])\*(?=\S)([^*\n]*?\S)\*(?![*\w])/g, "$1$2")
-    .replace(/`([^`\n]+)`/g, "$1");
+    .replace(/(^|[^*\w])\*(?=\S)([^*\n]*?\S)\*(?![*\w])/g, "$1$2");
+}
+
+/** A code span's words: a space taken off each end when both ends have
+ * one and it isn't all spaces, as Markdown writes code that begins or ends
+ * with a backtick (`` `x` ``). */
+function codeOf(code: string): string {
+  return code.length >= 2 && code.startsWith(" ") && code.endsWith(" ") && /[^ ]/.test(code) ? code.slice(1, -1) : code;
+}
+
+/** A line outside a fence as text: its code spans set aside first, so
+ * what is in them ("`__init__`", "`*.tmp`") keeps every character, then
+ * the other marks taken off, then the code put back without its
+ * backticks. A line holding the private characters itself (none does)
+ * has its marks taken off around the code instead. */
+function plainLine(line: string): string {
+  const code = (_all: string, _run: string, c: string): string => codeOf(c);
+  if (line.includes(OPEN) || line.includes(CLOSE)) return unmark(line).replace(CODE, code);
+  const kept: string[] = [];
+  const set = line.replace(CODE, (_all, _run: string, c: string) => `${OPEN}${kept.push(codeOf(c)) - 1}${CLOSE}`);
+  return unmark(set).replace(KEPT, (_all, i: string) => kept[Number(i)] ?? "");
+}
+
+/**
+ * The reply as the bubble shows it: Markdown's marks taken off (bold,
+ * italic, headings, links, code's backticks, code fences' own lines), the
+ * words, emoji and line breaks kept, and code (in a fenced block, of
+ * backticks or tildes, or in backticks) as it was written. A fence closes
+ * as CommonMark closes one, so a block may show fences of its own; an
+ * indented fence is a list item's, and ends with the item (a line indented
+ * less); an opener after a list item's marker keeps the marker. A fence
+ * that is never closed is none: its line goes and what follows is read as
+ * text. Indented code (four spaces) isn't read as code here. The text is
+ * only ever set as text, never as markup. The brain's widgets.plain is this, rule for rule, for his
+ * desk's card.
+ */
+export function plainText(s: string): string {
+  const lines = s.split("\n");
+  // The most backticks, and the most tildes, of any closing line from each
+  // line on: a fence opens only where a line will close it.
+  const ticks = new Array<number>(lines.length + 1).fill(0);
+  const tildes = new Array<number>(lines.length + 1).fill(0);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const run = CLOSER.exec(lines[i]!)?.[1] ?? "";
+    ticks[i] = Math.max(ticks[i + 1]!, run.startsWith("`") ? run.length : 0);
+    tildes[i] = Math.max(tildes[i + 1]!, run.startsWith("~") ? run.length : 0);
+  }
+  // The open fence: its character, its length, and the column it opened
+  // at. Indented, it is a list item's, and a line indented less (the next
+  // item) ends the item and the fence with it.
+  let fence: { mark: string; length: number; column: number } | null = null;
+  const out: string[] = [];
+  lines.forEach((line, i) => {
+    if (fence) {
+      const run = CLOSER.exec(line)?.[1];
+      if (run && run[0] === fence.mark && run.length >= fence.length) {
+        fence = null;
+        return;
+      }
+      if (fence.column === 0 || BLANK.test(line) || /^[ \t]*/.exec(line)![0].length >= fence.column) {
+        out.push(line);
+        return;
+      }
+      fence = null;
+    }
+    const open = OPENER.exec(line);
+    if (open && !(open[2]![0] === "`" && open[3]!.includes("`"))) {
+      const run = open[2]!;
+      if ((run[0] === "`" ? ticks : tildes)[i + 1]! >= run.length) {
+        fence = { mark: run[0]!, length: run.length, column: open[1]!.length };
+      }
+      // A list item's marker stays; the fence's line goes.
+      const marker = open[1]!.trimEnd();
+      if (marker.trim()) out.push(marker);
+      return;
+    }
+    out.push(plainLine(line));
+  });
+  return out.join("\n");
 }
 
 /** Characters as a reader counts them (code points, so an emoji is one). */

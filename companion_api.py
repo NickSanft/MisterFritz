@@ -659,8 +659,10 @@ async def _run_turn(session: _Session, turn: _Turn, text: str, source: MessageSo
         # call_soon_threadsafe before it returned, so they are ahead of this.
         session.send(Done(turn_id=turn.turn_id, text=reply, images=images, interrupted=interrupted))
         # His desk's last exchange, for every desk of the identity that shows
-        # it: only a turn that ended whole, with something said.
-        if not interrupted and reply.strip():
+        # it: only a turn that ended whole, with something said (whether
+        # there is, record_exchange decides, by the bubble's own white space:
+        # Python's strip() takes characters the bubble shows).
+        if not interrupted and reply:
             widgets.record_exchange(session.identity, text, reply, turn.mood, since=turn.desk_since)
     finally:
         # Cleared in the same step as the frames are queued, so the client's

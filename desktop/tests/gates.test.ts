@@ -237,8 +237,11 @@ describe("what the study scene loads", () => {
     }
   });
 
-  it("loads only the tokens, and none of the avatar's or the control window's look", () => {
-    expect(rel(r.css)).toEqual(["src/divora/tokens.css"]);
+  it("loads the tokens, the fonts and its widgets' stylesheet, none of the avatar's or the control window's look", () => {
+    // The tokens, the fonts the widgets' type roles need, and the widgets'
+    // own stylesheet: never the control window's components.css (it
+    // animates).
+    expect(rel(r.css)).toEqual(["src/divora/fonts.css", "src/divora/tokens.css", "src/wallpaper/widgets/widgets.css"]);
     const code = rel(r.code);
     expect(code.some((f: string) => f.startsWith("src/control/"))).toBe(false);
     expect(code).not.toContain("src/avatar/main.ts");

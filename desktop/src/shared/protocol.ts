@@ -223,8 +223,9 @@ export interface Pong {
 // ── Widget payloads ─────────────────────────────────────────────────────────
 
 /**
- * The brain's time: `now` in ISO 8601 with its zone's offset, and the
- * zone's IANA name (SCHEDULE_TIMEZONE). The desk ticks the seconds itself.
+ * The brain's time: `now` in ISO 8601, to the millisecond, with its
+ * zone's offset, and the zone's IANA name (SCHEDULE_TIMEZONE). The desk
+ * keeps it between, turning the minutes itself.
  */
 export interface ClockPayload {
   now: string;
@@ -252,8 +253,9 @@ export interface WeatherPayload {
 }
 
 /**
- * One question and its answer, each cut to its first few hundred
- * characters, his mood for it, and when it ended (ISO 8601, UTC).
+ * One question and its answer (as plain text, Markdown's marks taken
+ * off), each cut to its first few hundred characters, his mood for it,
+ * and when it ended (ISO 8601, UTC).
  */
 export interface DeskExchange {
   asked: string;
