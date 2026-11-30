@@ -13,6 +13,9 @@
   position: absolute;
   transform-origin: top left;
   box-sizing: border-box;
+  /* Its own width wherever it is put: a card near the page's right edge
+     would otherwise be squeezed, and its words wrap. */
+  width: max-content;
   min-width: 140px;
   max-width: 300px;
   padding: 12px 14px;

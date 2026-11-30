@@ -1,12 +1,15 @@
 /**
  * The control window (tray > Settings…): his brain, where Fritz is, his
- * keys, how the house looks, his model, and diagnostics; or, at the first
- * run (no token yet) and from About, the first-run wizard in their place.
+ * keys, how the house looks, where his widgets sit, his model, and
+ * diagnostics; or, at the first run (no token yet) and from About, the
+ * first-run wizard in their place.
  * Plan 14 spreads it across PRs 2-4 and 8: Voice comes with PR 8.
  *
  * What it shows comes from the shell (status events, settings:changed,
  * companion:status and a fresh read whenever the window is focused); what
- * it says comes from view.ts, which is tested.
+ * it says comes from view.ts, which is tested. Layout's sizes, asked for as
+ * it opens and heard as they change, are the plumbing of LorraineAtelier's
+ * control.ts (the owner's own app, at d62b7ec; in docs/LIFTED.md).
  */
 import { createSignal, For, Match, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -14,10 +17,11 @@ import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { STATUS_EVENT, parseStatus, type AvatarStatus } from "../avatar/status";
 import {
-  COMPANION_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, WIZARD, arrange, avatarModel, avatarStatus,
-  companionConnect, companionSay, companionStatus, controlOpening, getSettings, getTokenPresent, hotkeysBound,
-  mouseHookStatus, openFolder, parseCompanionStatus, parseHookStatus, parseSettings, reloadModel, setHotkey, setParked,
-  setSetting, setToken, type ControlSettings, type HookStatus, type HotkeyAction, type HotkeysBound, type ModelInfo,
+  COMPANION_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, WIDGET_SIZES_EVENT, WIZARD, arrange,
+  avatarModel, avatarStatus, companionConnect, companionSay, companionStatus, controlOpening, getSettings,
+  getTokenPresent, hotkeysBound, mouseHookStatus, openFolder, parseCompanionStatus, parseHookStatus, parseLayoutView,
+  parseSettings, placeWidget, reloadModel, setHotkey, setParked, setSetting, setToken, unplaceWidget, widgetLayoutView,
+  type ControlSettings, type HookStatus, type HotkeyAction, type HotkeysBound, type LayoutView, type ModelInfo,
 } from "./api";
 import type { LinkStatus } from "../shared/companion";
 import { afterAsking } from "../shared/asking";
@@ -28,6 +32,7 @@ import { Row, Section } from "./layout";
 import { Appearance } from "./sections/Appearance";
 import { Brain } from "./sections/Brain";
 import { Hotkeys, type HotkeysProps } from "./sections/Hotkeys";
+import { Layout } from "./sections/Layout";
 import { ModelRows, type ModelRowsProps } from "./sections/Model";
 import type { BrainProps } from "./sections/Brain";
 import { CLICKS_DESC, hookLine, orPress, standing } from "./view";
@@ -53,6 +58,17 @@ export function App(): JSX.Element {
     const heard = hookEvents;
     void mouseHookStatus().then((h) => {
       if (h && heard === hookEvents) setHook(h);
+    }, () => {});
+  };
+  /** The primary monitor and the scene's cards, for Layout: read with the
+   * rest, and kept up to date by the shell's word as the cards or the
+   * primary monitor change. */
+  const [layoutView, setLayoutView] = createSignal<LayoutView | null>(null);
+  let sizesEvents = 0;
+  const readLayout = (): void => {
+    const heard = sizesEvents;
+    void widgetLayoutView().then((v) => {
+      if (v && heard === sizesEvents) setLayoutView(v);
     }, () => {});
   };
   /** The first run, shown in place of the sections; null until the shell
@@ -104,6 +120,7 @@ export function App(): JSX.Element {
       setProblem(`Couldn't ${ASKING}: ${typeof e === "string" ? e : String(e)}`);
     }
     readHook();
+    readLayout();
   };
 
   const unlisten: Promise<UnlistenFn>[] = [];
@@ -130,6 +147,15 @@ export function App(): JSX.Element {
       if (!h) return;
       hookEvents += 1;
       setHook(h);
+    }));
+    // What Layout shows changed, as the study scene's report found it: its
+    // cards' sizes, or the primary monitor. (With no scene to report, the
+    // window's own look on focus finds a changed monitor.)
+    unlisten.push(listen<unknown>(WIDGET_SIZES_EVENT, (e) => {
+      const v = parseLayoutView(e.payload);
+      if (!v) return;
+      sizesEvents += 1;
+      setLayoutView(v);
     }));
     // The avatar's page says where the brain's link stands, on every change.
     unlisten.push(listen<unknown>(COMPANION_STATUS_EVENT, (e) => {
@@ -316,6 +342,14 @@ export function App(): JSX.Element {
               wallpaper={settings()?.wallpaper.on ?? null}
               lessMotion={lessMotion()}
               set={(path, value) => void set(path, value, "change that")}
+            />
+
+            <Layout
+              saved={settings()?.widgetLayout ?? null}
+              view={layoutView()}
+              sceneOn={settings()?.wallpaper.on ?? null}
+              place={(name, p) => attempt("place that card", async () => took(await placeWidget(name, p)))}
+              reset={(name) => attempt("put that card back", async () => took(await unplaceWidget(name)))}
             />
 
             <Section

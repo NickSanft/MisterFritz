@@ -407,6 +407,31 @@ the screen until you move them; where each sits is kept in
 `widgetLayout`, as a share of the screen less the taskbar, and they grow
 with a tall monitor. Nothing on them moves, and nothing takes a click.
 
+You move them in Settings › Layout
+([`sections/Layout.tsx`](src/control/sections/Layout.tsx), plumbing from
+Lorraine): a small copy of your main screen less its taskbar, with a chip
+for each card at its card's size (the scene measures its cards and says,
+[`measure.ts`](src/wallpaper/widgets/measure.ts) and
+[`widget_layout.rs`](src-tauri/src/widget_layout.rs); a card not drawn yet
+is shown at its usual size on that screen). Press a chip to choose it (or
+Space or Enter on it) and drag it, or move it with the arrow keys (Shift
+for five steps); the *Across* and *Down* sliders put the chosen card
+without a drag, and the size slider draws it from half to two and a half
+times its size, on top of the screen's own scale; *Put back* returns it
+to where it sat at first. A change shows at once and is saved a moment
+after the last (at once when you let go of a drag or a slider, or put a
+card back), one save at a time, and the scene moves the card when it
+hears the settings. A card moved or sized there is kept on the screen at
+the larger of its size then and its usual one (his desk's at its
+tallest, so it stays there whatever he says; the clock's and the
+weather's at their widest usual words, though longer ones can still
+widen them), and is never sized past the screen; a place saved by hand
+need only have its corner from 0 to 99% across and down. The places are set
+only through Settings › Layout's own commands (`place_widget`,
+`unplace_widget`), which check them; `set_setting` refuses
+`widgetLayout`. With the study scene off, the cards aren't drawn, and
+where you put them is kept for when it is on.
+
 
 How it gets there ([`wallpaper.rs`](src-tauri/src/wallpaper.rs), plumbing from
 Lorraine): each monitor's page lives in a hidden window of its own. The

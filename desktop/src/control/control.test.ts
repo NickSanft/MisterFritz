@@ -5,8 +5,8 @@ import {
 } from "../avatar/status";
 import {
   CMD, COMPANION_STATUS_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
-  SETTINGS_EVENT, WIZARD, args, parseCompanionStatus, parseHookStatus, parseHotkeysBound, parseModelInfo, parseOpening,
-  parseSection, parseSettings, type HookStatus, type ModelInfo,
+  SETTINGS_EVENT, WIDGET_SIZES_EVENT, WIZARD, args, parseCompanionStatus, parseHookStatus, parseHotkeysBound,
+  parseLayoutView, parseModelInfo, parseOpening, parseSection, parseSettings, type HookStatus, type ModelInfo,
 } from "./api";
 import {
   CLICKS_DESC, HOTKEY_DOES, PTT_MUTED_LINE, connectionLines, hookLine, hotkeyLine, identityLine, megabytes, modelLines,
@@ -97,6 +97,54 @@ describe("the control window's wire", () => {
     for (const s of SECTIONS) expect(parseOpening(s)).toBe(s);
     for (const bad of [null, "", "Wizard", "wizards", 1, {}]) expect(parseOpening(bad)).toBeNull();
     expect(parseSection("wizard"), "not a section").toBeNull();
+  });
+
+  /** Settings › Layout places the scene's widgets by their own commands,
+   * and hears how big the scene draws them. */
+  it("places the widgets by the shell's commands, and hears their sizes", () => {
+    const c = fixture.commands;
+    expect(CMD.placeWidget).toBe(c.placeWidget.name);
+    expect(Object.keys(args.placeWidget("desk", { x: 1, y: 2, scale: 1.5 }))).toEqual(c.placeWidget.args);
+    expect(args.placeWidget("desk", { x: 1, y: 2, scale: 1.5 })).toEqual({ name: "desk", x: 1, y: 2, scale: 1.5 });
+    expect(CMD.unplaceWidget).toBe(c.unplaceWidget.name);
+    expect(Object.keys(args.unplaceWidget("clock"))).toEqual(c.unplaceWidget.args);
+    expect(CMD.widgetLayoutView).toBe(c.widgetLayoutView.name);
+    expect(c.widgetLayoutView.args).toEqual([]);
+    expect(WIDGET_SIZES_EVENT).toBe(fixture.events.widgetSizes);
+    // The scene's own command is the scene's, not this window's.
+    expect(Object.values(CMD)).not.toContain(c.widgetSizesSeen.name);
+  });
+
+  it("reads the layout's view strictly", () => {
+    const sample = fixture.layoutViewSample;
+    expect(parseLayoutView(sample)).toEqual(sample);
+    expect(parseLayoutView({ work: null, page: null, sizes: {} })).toEqual({ work: null, page: null, sizes: {} });
+    for (const bad of [
+      null, [], {}, { work: null, page: null }, { sizes: {} }, { ...sample, extra: 1 },
+      { work: sample.work, sizes: {} },
+      { ...sample, page: null },
+      { ...sample, work: null },
+      { ...sample, page: { height: 1200 } },
+      { ...sample, page: { height: 1200, dpr: 0 } },
+      { ...sample, page: { height: Number.POSITIVE_INFINITY, dpr: 2 } },
+      { ...sample, page: { height: 1200, dpr: 2, x: 1 } },
+      { ...sample, work: { width: 0, height: 10 } },
+      { ...sample, work: { width: 10.5, height: 10 } },
+      { ...sample, work: { width: 10, height: 0 } },
+      { ...sample, work: { width: 10, height: 2.5 } },
+      { ...sample, work: { width: 10 } },
+      { ...sample, work: { width: 10, height: 10, x: 0 } },
+      { ...sample, sizes: null },
+      { ...sample, sizes: { dock: { w: 1, h: 1 } } },
+      { ...sample, sizes: { clock: { w: 0, h: 1 } } },
+      { ...sample, sizes: { clock: { w: 1, h: 100.5 } } },
+      { ...sample, sizes: { clock: { w: Number.NaN, h: 1 } } },
+      { ...sample, sizes: { clock: { w: 1 } } },
+      { ...sample, sizes: { clock: { w: 1, h: 1, x: 1 } } },
+      { ...sample, sizes: { clock: [1, 1] } },
+    ]) {
+      expect(parseLayoutView(bad), JSON.stringify(bad)).toBeNull();
+    }
   });
 
   /** The brain's link: the window saves the token and asks for the link,
@@ -210,6 +258,7 @@ describe("the control window's wire", () => {
     audio: { inputDevice: null, outputDevice: null, muted: false, ttsVoice: "bm_george" },
     diagnostics: { foregroundLog: false },
     wallpaper: { on: true },
+    widgetLayout: { desk: { x: 40, y: 12.5, scale: 1.25, vertical: false } },
     theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false },
   };
 
@@ -222,6 +271,7 @@ describe("the control window's wire", () => {
       diagnostics: { foregroundLog: false },
       theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false },
       wallpaper: { on: true },
+      widgetLayout: { desk: { x: 40, y: 12.5, scale: 1.25 } },
     });
     const { prompt: _p, ...noPrompt } = settings.hotkeys;
     expect(parseSettings({ ...settings, hotkeys: noPrompt })).toBeNull();
@@ -245,6 +295,15 @@ describe("the control window's wire", () => {
     expect(parseSettings({ ...settings, wallpaper: { on: "yes" } })).toBeNull();
     const { wallpaper: _w, ...noWallpaper } = settings;
     expect(parseSettings(noWallpaper)).toBeNull();
+    // The widgets' places: as the scene reads them, a bad one left out.
+    const { widgetLayout: _l, ...noLayout } = settings;
+    expect(parseSettings(noLayout)).toBeNull();
+    for (const bad of [null, [], "here"]) expect(parseSettings({ ...settings, widgetLayout: bad }), String(bad)).toBeNull();
+    expect(parseSettings({ ...settings, widgetLayout: {} })?.widgetLayout).toEqual({});
+    expect(parseSettings({
+      ...settings,
+      widgetLayout: { clock: { x: "3", y: 3, scale: 1 }, weather: { x: 5, y: 6, scale: 2 }, dock: { x: 1, y: 1, scale: 1 } },
+    })?.widgetLayout).toEqual({ weather: { x: 5, y: 6, scale: 2 } });
     expect(parseSettings({ ...settings, audio: { ...settings.audio, muted: true } })?.audio.muted).toBe(true);
     expect(parseSettings({ ...settings, audio: { ...settings.audio, muted: "yes" } })).toBeNull();
     const { muted: _m, ...noMuted } = settings.audio;
@@ -556,6 +615,23 @@ describe("what Settings › Hotkeys says", () => {
       if (contrast(token("--text-lo", selectors), s2) < 4.5) loFails += 1;
     }
     expect(loFails, "--text-lo fails in every mood, which is why it changed").toBe(Object.keys(COMBOS).length);
+  });
+
+  /** Each row's line saying what it is for (Layout's say what its sliders
+   * and Put back do; its hint, how to use the copy, is its own line):
+   * --text-mid on the panel, AA in every mood, where --text-lo was not. */
+  it("the rows' lines are AA in every mood", () => {
+    const css = readFileSync(fileURLToPath(new URL("./control.css", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
+    const at = css.indexOf("\n.row-desc {");
+    expect(at).toBeGreaterThan(0);
+    expect(css.slice(at, css.indexOf("}", at))).toContain("color: var(--text-mid);");
+    let loFails = 0;
+    for (const [name, selectors] of Object.entries(COMBOS)) {
+      const s1 = token("--surface-1", selectors);
+      expect(contrast(token("--text-mid", selectors), s1), `row line on ${name}`).toBeGreaterThanOrEqual(4.5);
+      if (contrast(token("--text-lo", selectors), s1) < 4.5) loFails += 1;
+    }
+    expect(loFails, "--text-lo fails in all but one mood, which is why it changed").toBe(Object.keys(COMBOS).length - 1);
   });
 
   /** The first run's words: its step line in --text-mid (not the

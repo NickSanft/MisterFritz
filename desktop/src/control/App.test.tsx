@@ -19,6 +19,7 @@ const SETTINGS = {
   audio: { inputDevice: null, outputDevice: null, muted: false, ttsVoice: "bm_george" },
   diagnostics: { foregroundLog: false },
   wallpaper: { on: true },
+  widgetLayout: {},
   theme: fixture.themeDefaults,
 };
 /** The mouse hook out while he is hidden, and in. */
@@ -54,6 +55,7 @@ beforeEach(() => {
     hotkeys_bound: () => ({ prompt: "Ctrl+Alt+F", arrange: "Ctrl+Alt+A", park: "Ctrl+Alt+H", ptt: "Ctrl+Alt+V" }),
     control_opening: () => null,
     mouse_hook_status: () => HOOK_OUT,
+    widget_layout_view: () => fixture.layoutViewSample,
     "plugin:event|listen": (a) => {
       const event = a.event as string;
       listeners.set(event, [...(listeners.get(event) ?? []), a.handler as number]);
@@ -368,6 +370,52 @@ describe("the first run in the control window", () => {
     fireEvent.click([...model.querySelectorAll("button")].find((b) => b.textContent === "Load")!);
     await waitFor(() => expect(asked("reload_model")).toHaveLength(2));
     expect(asked("open_folder")).toHaveLength(2);
+  });
+
+  it("places the widgets through the shell, and hears how big the scene draws them", async () => {
+    answers.place_widget = (a) => ({
+      ...SETTINGS,
+      widgetLayout: { [a.name as string]: { x: a.x, y: a.y, scale: a.scale, vertical: false } },
+    });
+    answers.unplace_widget = () => SETTINGS;
+    const view = render(() => <App />);
+    const chip = () => view.container.querySelector<HTMLButtonElement>('section#layout .layout-chip[data-widget="desk"]')!;
+    await waitFor(() => expect(chip().disabled).toBe(false));
+    expect(asked("widget_layout_view")).toHaveLength(1);
+    await waitFor(() => expect(chip().style.width).toBe(`${fixture.layoutViewSample.sizes.desk.w}%`));
+    // The scene's word: it draws his desk at another size.
+    emit(fixture.events.widgetSizes, { work: { width: 1920, height: 1032 }, page: { height: 1080, dpr: 1 }, sizes: { desk: { w: 20, h: 10 } } });
+    await waitFor(() => expect(chip().style.width).toBe("20%"));
+    // Something that isn't a view is no word at all.
+    emit(fixture.events.widgetSizes, { work: "wide", page: null, sizes: {} });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(chip().style.width).toBe("20%");
+    // Moved, it is saved through place_widget, and the settings after it are taken.
+    fireEvent.keyDown(chip(), { key: "ArrowRight" });
+    await waitFor(() => expect(asked("place_widget")).toHaveLength(1));
+    expect(asked("place_widget")[0]!.args).toEqual({ name: "desk", x: 4, y: 50, scale: 1 });
+    await waitFor(() => expect(view.getByRole("button", { name: /^Put back / })).not.toBeDisabled());
+    expect(chip().style.getPropertyValue("--x")).toBe("4%");
+    // Put back, through unplace_widget.
+    fireEvent.click(view.getByRole("button", { name: /^Put back / }));
+    await waitFor(() => expect(asked("unplace_widget").map((c) => c.args)).toEqual([{ name: "desk" }]));
+    await waitFor(() => expect(chip().style.getPropertyValue("--x")).toBe("3%"));
+    // The window comes forward: asked again.
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(asked("widget_layout_view")).toHaveLength(2));
+  });
+
+  it("says a card the shell won't place in the window's banner, and puts it back", async () => {
+    answers.place_widget = () => {
+      throw "the clock's x 100 isn't from 0 to 99";
+    };
+    const view = render(() => <App />);
+    const chip = () => view.container.querySelector<HTMLButtonElement>('section#layout .layout-chip[data-widget="clock"]')!;
+    await waitFor(() => expect(chip().disabled).toBe(false));
+    fireEvent.keyDown(chip(), { key: "ArrowDown" });
+    expect(chip().style.getPropertyValue("--y")).toBe("4%");
+    await waitFor(() => expect(view.getByRole("alert")).toHaveTextContent("Couldn't place that card: the clock's x 100"));
+    await waitFor(() => expect(chip().style.getPropertyValue("--y")).toBe("3%"));
   });
 
   it("About's Replay opens it again, at its first step", async () => {

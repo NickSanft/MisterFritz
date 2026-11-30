@@ -9,6 +9,10 @@
 //! turns it on, `diagnostics\foreground.log`. A VRoid export at
 //! `avatar\fritz.vrm`, or wherever `avatar.vrmPath` says, replaces the
 //! committed placeholder.
+//!
+//! The study scene's widget layout commands (`place_widget`,
+//! `unplace_widget`, `widget_sizes_seen`, `widget_layout_view`) follow
+//! LorraineAtelier's (the owner's own app; in docs/LIFTED.md).
 
 mod audio_in;
 mod avatar_state;
@@ -36,6 +40,7 @@ mod tts_phonemize;
 mod tts_tokens;
 mod wallpaper;
 mod widget_feed;
+mod widget_layout;
 mod windows_ext;
 mod workerw;
 
@@ -507,12 +512,21 @@ async fn set_setting(
 /// Why a window may not set the hotkeys with `set_setting`.
 const HOTKEYS_ELSEWHERE: &str = "Hotkeys are set in Settings › Hotkeys, which binds them as it saves them.";
 
+/// Why a window may not place the widgets with `set_setting`.
+const LAYOUT_ELSEWHERE: &str = "The widgets are placed in Settings › Layout, which checks where they go.";
+
 /// What a window may not set by its path: the hotkeys, which `set_hotkey`
 /// binds as it saves them (one saved by its path alone would wait for the
-/// next start, unchecked). The shell's own `change_setting` is unaffected.
+/// next start, unchecked); and the widgets' places, which `place_widget`
+/// and `unplace_widget` keep on the screen (by its path, a place already
+/// saved could be set to anything with the same keys). The shell's own
+/// `change_setting` is unaffected.
 fn window_may_set(path: &str) -> Result<(), String> {
-    if path == "hotkeys" || path.starts_with("hotkeys.") {
+    let under = |group: &str| path == group || path.strip_prefix(group).is_some_and(|rest| rest.starts_with('.'));
+    if under("hotkeys") {
         Err(HOTKEYS_ELSEWHERE.to_owned())
+    } else if under("widgetLayout") {
+        Err(LAYOUT_ELSEWHERE.to_owned())
     } else {
         Ok(())
     }
@@ -646,6 +660,67 @@ async fn widgets_now() -> Vec<widget_feed::Seen> {
     widget_feed::now()
 }
 
+/// Put one of the study scene's widgets somewhere (Settings › Layout): its
+/// top-left corner in percent of the primary monitor's work area, and its
+/// own scale. Checked and saved; every window hears the settings after it,
+/// the scene's pages among them, which move the card. Only Settings places
+/// them.
+#[tauri::command]
+async fn place_widget(
+    app: AppHandle,
+    webview: tauri::Webview,
+    name: String,
+    x: f64,
+    y: f64,
+    scale: f64,
+) -> Result<Settings, String> {
+    from_the_control(webview.label())?;
+    settings::place_widget(&name, x, y, scale, |after| {
+        let _ = app.emit(SETTINGS_EVENT, after);
+    })
+}
+
+/// Put one of the study scene's widgets back where it sat at first, at its
+/// first size (Settings › Layout's Put back). Only Settings does.
+#[tauri::command]
+async fn unplace_widget(app: AppHandle, webview: tauri::Webview, name: String) -> Result<Settings, String> {
+    from_the_control(webview.label())?;
+    settings::unplace_widget(&name, |after| {
+        let _ = app.emit(SETTINGS_EVENT, after);
+    })
+}
+
+/// How big the primary monitor's study scene draws each widget's card, and
+/// the screen it measured them on: checked, kept, and passed on to Settings
+/// (`widget:sizes`) when what it shows, with the primary monitor as it is
+/// now, isn't what it was last told. Only that page is heard: the cards are
+/// drawn there alone.
+#[tauri::command]
+async fn widget_sizes_seen(
+    app: AppHandle,
+    webview: tauri::Webview,
+    sizes: widget_layout::Sizes,
+    screen: widget_layout::Measured,
+) -> Result<(), String> {
+    let label = webview.label();
+    if !wallpaper::is_wallpaper(label) {
+        return Err("only the study scene says that".to_owned());
+    }
+    if !wallpaper::screen_for(label).is_some_and(|s| s.primary) {
+        return Err("only the primary monitor's study scene draws the widgets".to_owned());
+    }
+    widget_layout::keep(label, sizes, screen, |view| {
+        let _ = app.emit_to(CONTROL_LABEL, widget_layout::SIZES_EVENT, view);
+    })
+}
+
+/// What Settings › Layout shows: the primary monitor's work area and page,
+/// and the widgets' cards as the study scene last measured them there.
+#[tauri::command]
+async fn widget_layout_view() -> widget_layout::View {
+    widget_layout::look()
+}
+
 /// The cursor now: for a page that starts after the last `cursor` event
 /// (sent only on a move, so a still cursor would otherwise never be looked
 /// at). Where it is even while he is parked or the display is off, so the
@@ -667,7 +742,8 @@ pub const RELOAD_EVENT: &str = "avatar:reload";
 /// `wizard`, at the first run.
 const SHOW_SETTINGS_ENV: &str = "FRITZ_SHOW_SETTINGS";
 /// The control window's sections, by the ids its page gives them, in order.
-pub const CONTROL_SECTIONS: [&str; 7] = ["brain", "fritz", "hotkeys", "appearance", "model", "diagnostics", "about"];
+pub const CONTROL_SECTIONS: [&str; 8] =
+    ["brain", "fritz", "hotkeys", "appearance", "layout", "model", "diagnostics", "about"];
 /// What `control_opening` answers for the first run, which takes the
 /// control window's place of its sections.
 pub const CONTROL_WIZARD: &str = "wizard";
@@ -1429,6 +1505,10 @@ pub fn run() {
             wallpaper_clock,
             companion_widget,
             widgets_now,
+            place_widget,
+            unplace_widget,
+            widget_sizes_seen,
+            widget_layout_view,
             cursor_now,
             set_parked,
             avatar_model,
@@ -1614,7 +1694,8 @@ mod tests {
         assert_eq!(events["wallpaperFritz"], crate::wallpaper::FRITZ_EVENT);
         assert_eq!(events["widgetSeen"], crate::widget_feed::SEEN_EVENT);
         assert_eq!(events["wallpaperScreen"], crate::wallpaper::SCREEN_EVENT);
-        assert_eq!(events.len(), 20, "an event with no Rust half: {events:?}");
+        assert_eq!(events["widgetSizes"], crate::widget_layout::SIZES_EVENT);
+        assert_eq!(events.len(), 21, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -2035,14 +2116,38 @@ mod tests {
         for path in ["hotkeys", "hotkeys.prompt", "hotkeys.arrange", "hotkeys.park", "hotkeys.ptt"] {
             assert_eq!(super::window_may_set(path), Err(super::HOTKEYS_ELSEWHERE.to_owned()), "{path}");
         }
-        for path in ["avatar.lookatCursor", "theme.mood", "hotkeysExtra", "diagnostics.foregroundLog"] {
+        // Nor the widgets' places, which Settings › Layout keeps on the screen.
+        for path in ["widgetLayout", "widgetLayout.clock", "widgetLayout.desk.scale"] {
+            assert_eq!(super::window_may_set(path), Err(super::LAYOUT_ELSEWHERE.to_owned()), "{path}");
+        }
+        for path in ["avatar.lookatCursor", "theme.mood", "hotkeysExtra", "diagnostics.foregroundLog", "widgetLayoutX", "wallpaper.on"] {
             assert_eq!(super::window_may_set(path), Ok(()), "{path}");
         }
+        assert_eq!(first_line("set_setting"), "window_may_set(&path)?;");
+    }
+
+    /// The first line of command `name`'s body.
+    fn first_line(name: &str) -> String {
         let src = include_str!("lib.rs").replace("\r\n", "\n");
-        let at = src.find("async fn set_setting(").unwrap();
+        let at = src.find(&format!("async fn {name}(")).unwrap();
         let body = &src[at + src[at..].find('{').unwrap() + 1..];
-        let first = body.lines().map(str::trim).find(|l| !l.is_empty()).unwrap();
-        assert_eq!(first, "window_may_set(&path)?;");
+        body.lines().map(str::trim).find(|l| !l.is_empty()).unwrap().to_owned()
+    }
+
+    /// Only Settings places the widgets, and only the primary monitor's
+    /// study scene says how big it draws them, which only Settings hears.
+    #[test]
+    fn only_settings_places_the_widgets() {
+        assert_eq!(first_line("place_widget"), "from_the_control(webview.label())?;");
+        assert_eq!(first_line("unplace_widget"), "from_the_control(webview.label())?;");
+        let src = include_str!("lib.rs").replace("\r\n", "\n");
+        let at = src.find("async fn widget_sizes_seen(").unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        let wallpaper = body.find("if !wallpaper::is_wallpaper(label) {").expect("a study scene's");
+        let primary = body.find("if !wallpaper::screen_for(label).is_some_and(|s| s.primary) {").expect("the primary's");
+        let kept = body.find("widget_layout::keep(label, sizes, screen, |view| {").expect("kept");
+        assert!(wallpaper < primary && primary < kept, "checked before it is kept");
+        assert!(body.contains("app.emit_to(CONTROL_LABEL, widget_layout::SIZES_EVENT, view)"), "to Settings alone");
     }
 
     #[test]

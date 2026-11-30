@@ -134,9 +134,11 @@ input {
   font-weight: 600;
 }
 
+/* In --text-mid, not --text-lo: at 12.5 px on the panel --text-lo is under
+   4.5:1 in all but one mood, and these lines say how a row works. */
 .row-desc {
   margin-top: 2px;
-  color: var(--text-lo);
+  color: var(--text-mid);
   font-size: var(--t-sm);
   overflow-wrap: anywhere;
 }
@@ -364,4 +366,147 @@ input {
 
 .wizard-spacer {
   flex: 1;
+}
+
+/* Settings › Layout (sections/Layout.tsx): a small copy of the main
+   screen's work area, a chip for each of the study scene's cards. */
+.layout-editor {
+  padding: var(--s4);
+  border-bottom: 1px solid var(--line);
+}
+
+/* Clipped, never scrolled: a chip hanging past an edge, focused, would
+   otherwise scroll the copy under every chip. Its frame, and each chip's
+   edge, in the mid text colour: the screen's edge and each card's are
+   what the copy shows. */
+.layout-copy {
+  position: relative;
+  max-width: 100%;
+  margin: 0 auto;
+  overflow: clip;
+  border: 1px solid var(--text-mid);
+  /* Square, as a screen is. */
+  border-radius: 0;
+  background: var(--bg);
+}
+
+/* A chip with the focus lights the frame too: one put by hand nearly past
+   an edge shows too little of itself for its own ring. */
+.layout-copy:has(.layout-chip:focus-visible) {
+  outline: 2px solid var(--text-hi);
+  outline-offset: 2px;
+}
+
+.layout-copy.off {
+  opacity: 0.5;
+}
+
+/* At its card's corner (--x, --y). */
+.layout-chip {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  box-sizing: border-box;
+  display: flex;
+  /* Centred while the name fits, its start kept when it doesn't. */
+  align-items: safe center;
+  justify-content: safe center;
+  min-width: 0;
+  padding: 0 2px;
+  overflow: hidden;
+  border: 1px solid var(--text-mid);
+  border-radius: 2px;
+  /* The accent's tint over the screen's colour, opaque: a chip over another
+     hides the one below, never prints its name over the other's. */
+  background: linear-gradient(var(--accent-bg), var(--accent-bg)), var(--bg);
+  color: var(--text-hi);
+  font-family: var(--font-ui);
+  font-size: var(--t-micro);
+  white-space: nowrap;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+/* The chosen card: a border in the text's own colour, which stands out
+   from the others in every theme, mood and accent, and bold words. */
+.layout-chip.chosen {
+  border: 2px solid var(--text-hi);
+  font-weight: 700;
+}
+
+.layout-chip.dragging {
+  cursor: grabbing;
+}
+
+/* Inside the chip, so the copy's edge never clips it, and apart from the
+   chosen chip's border. */
+.layout-chip:focus-visible {
+  outline: 2px dashed var(--text-hi);
+  outline-offset: -5px;
+}
+
+.layout-chip:disabled {
+  cursor: default;
+}
+
+@media (forced-colors: active) {
+  .layout-chip {
+    border-color: ButtonText;
+  }
+
+  .layout-chip.chosen {
+    border: 3px solid Highlight;
+  }
+
+  .layout-chip:focus-visible {
+    outline-color: CanvasText;
+    outline-offset: -6px;
+  }
+}
+
+.layout-hint {
+  margin: var(--s2) 0 0;
+  color: var(--text-mid);
+  font-size: var(--t-xs);
+  text-align: center;
+}
+
+.layout-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.layout-slider {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+/* In the text's own colour: the accent is too faint for a slider's thumb
+   on the light theme's panel. */
+.layout-slider input[type="range"] {
+  width: 160px;
+  accent-color: var(--text-hi);
+}
+
+/* Waiting for the settings: not a thing to take hold of yet. */
+.layout-slider input[type="range"]:disabled {
+  cursor: default;
+}
+
+.layout-slider-name {
+  min-width: 6ch;
+  color: var(--text-mid);
+  font-size: var(--t-sm);
+}
+
+.layout-slider span:last-child {
+  /* The longest words, "99.9% across", so the slider never moves under
+     the pointer as its words lengthen. */
+  min-width: 12ch;
+  text-align: right;
+  color: var(--text-mid);
+  font-size: var(--t-sm);
 }

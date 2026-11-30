@@ -8,6 +8,8 @@ import { parseStatus, type AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
 import { parseCompanionStatus } from "../shared/link";
 import { SETTINGS_EVENT, parseBrain, parseTheme, type Brain, type Theme } from "../shared/settings";
+import { WIDGETS, savedLayout, type Place, type WidgetName } from "../wallpaper/widgets/layout";
+import type { Size, Sizes } from "../wallpaper/widgets/measure";
 
 export const CMD = {
   getSettings: "get_settings",
@@ -27,6 +29,9 @@ export const CMD = {
   setHotkey: "set_hotkey",
   hotkeysBound: "hotkeys_bound",
   mouseHookStatus: "mouse_hook_status",
+  placeWidget: "place_widget",
+  unplaceWidget: "unplace_widget",
+  widgetLayoutView: "widget_layout_view",
 } as const;
 
 /** The actions a key may be set for, in the order Settings shows them
@@ -51,12 +56,15 @@ export const LOADED_EVENT = "avatar:loaded";
 export { COMPANION_STATUS_EVENT } from "../shared/link";
 /** The mouse hook went in or out, was put back or failed: its status. */
 export const HOOK_STATUS_EVENT = "hook:status";
+/** What Layout shows changed, as the study scene's report found it (its
+ * cards' sizes, or the primary monitor): the layout's view, anew. */
+export const WIDGET_SIZES_EVENT = "widget:sizes";
 
 export type Folder = "logs" | "avatar";
 
 /** The window's sections, by their ids, in order: what `control_opening`
  * may answer (the shell's CONTROL_SECTIONS; the fixture holds both). */
-export const SECTIONS = ["brain", "fritz", "hotkeys", "appearance", "model", "diagnostics", "about"] as const;
+export const SECTIONS = ["brain", "fritz", "hotkeys", "appearance", "layout", "model", "diagnostics", "about"] as const;
 export type SectionId = (typeof SECTIONS)[number];
 
 export function parseSection(v: unknown): SectionId | null {
@@ -84,6 +92,9 @@ export interface ControlSettings {
   theme: Theme;
   /** The study scene behind the icons. */
   wallpaper: { on: boolean };
+  /** Where Settings › Layout has put the scene's widgets: a widget it
+   * hasn't (or a place the scene can't read) isn't here. */
+  widgetLayout: Partial<Record<WidgetName, Place>>;
 }
 
 export interface ModelInfo {
@@ -113,9 +124,10 @@ export function parseSettings(v: unknown): ControlSettings | null {
   const audio = obj(o?.audio);
   const diagnostics = obj(o?.diagnostics);
   const wallpaper = obj(o?.wallpaper);
+  const layout = obj(o?.widgetLayout);
   const theme = parseTheme(o?.theme);
   const brain = parseBrain(o?.brain);
-  if (!brain || !avatar || !hotkeys || !audio || !diagnostics || !wallpaper || !theme) return null;
+  if (!brain || !avatar || !hotkeys || !audio || !diagnostics || !wallpaper || !layout || !theme) return null;
   if (typeof avatar.lookatCursor !== "boolean" || typeof avatar.clicks !== "boolean") return null;
   if (avatar.vrmPath !== null && typeof avatar.vrmPath !== "string") return null;
   if (!HOTKEY_ACTIONS.every((a) => typeof hotkeys[a] === "string")) return null;
@@ -130,6 +142,7 @@ export function parseSettings(v: unknown): ControlSettings | null {
     diagnostics: { foregroundLog: diagnostics.foregroundLog },
     theme,
     wallpaper: { on: wallpaper.on },
+    widgetLayout: savedLayout(o),
   };
 }
 
@@ -204,6 +217,55 @@ export function parseHotkeysBound(v: unknown): HotkeysBound | null {
   return Object.fromEntries(HOTKEY_ACTIONS.map((a) => [a, o[a] as string | null])) as HotkeysBound;
 }
 
+/** What Settings › Layout shows (`widget_layout_view`, and `widget:sizes`
+ * when the scene's report finds it changed: its cards' sizes, or the
+ * primary monitor). */
+export interface LayoutView {
+  /** The primary monitor's work area, in physical pixels: the copy's
+   * shape. Null when Windows names no monitor with an area. */
+  work: { width: number; height: number } | null;
+  /** The primary monitor's study scene page: its height in CSS pixels
+   * and its scale. Null when the work area is. */
+  page: { height: number; dpr: number } | null;
+  /** Each card the scene draws, as it last measured it. */
+  sizes: Sizes;
+}
+
+const SIZE_KEYS = ["h", "w"].join();
+
+/** The layout's view, or null when it isn't one: a work area of whole
+ * pixels and its page (or neither), and each size a widget's, its width
+ * and height above 0 and at most 100 percent. */
+export function parseLayoutView(v: unknown): LayoutView | null {
+  const o = obj(v);
+  if (!o || Object.keys(o).sort().join() !== ["page", "sizes", "work"].join()) return null;
+  if ((o.work === null) !== (o.page === null)) return null;
+  let work: LayoutView["work"] = null;
+  let page: LayoutView["page"] = null;
+  if (o.work !== null) {
+    const w = obj(o.work);
+    const p = obj(o.page);
+    if (!w || Object.keys(w).sort().join() !== ["height", "width"].join()) return null;
+    if (!p || Object.keys(p).sort().join() !== ["dpr", "height"].join()) return null;
+    const whole = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n > 0;
+    const above = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
+    if (!whole(w.width) || !whole(w.height) || !above(p.height) || !above(p.dpr)) return null;
+    work = { width: w.width, height: w.height };
+    page = { height: p.height, dpr: p.dpr };
+  }
+  const sizes = obj(o.sizes);
+  if (!sizes) return null;
+  const out: Sizes = {};
+  for (const [name, s] of Object.entries(sizes)) {
+    const size = obj(s);
+    if (!(WIDGETS as readonly string[]).includes(name) || !size || Object.keys(size).sort().join() !== SIZE_KEYS) return null;
+    const within = (n: unknown): n is number => typeof n === "number" && n > 0 && n <= 100;
+    if (!within(size.w) || !within(size.h)) return null;
+    out[name as WidgetName] = { w: size.w, h: size.h } satisfies Size;
+  }
+  return { work, page, sizes: out };
+}
+
 /** The argument objects, by the keys the shell's commands take. */
 export const args = {
   setSetting: (path: string, value: unknown) => ({ path, value }),
@@ -213,7 +275,25 @@ export const args = {
   setToken: (token: string) => ({ token }),
   companionSay: (text: string) => ({ text }),
   setHotkey: (action: HotkeyAction, accelerator: string) => ({ action, accelerator }),
+  placeWidget: (name: WidgetName, p: Place) => ({ name, x: p.x, y: p.y, scale: p.scale }),
+  unplaceWidget: (name: WidgetName) => ({ name }),
 };
+
+/** Put a widget's card at `p` on the study scene, and save it: the
+ * settings after it, or the shell's refusal. */
+export async function placeWidget(name: WidgetName, p: Place): Promise<ControlSettings | null> {
+  return parseSettings(await invoke<unknown>(CMD.placeWidget, args.placeWidget(name, p)));
+}
+
+/** Put a widget's card back where it sat at first, at its first size. */
+export async function unplaceWidget(name: WidgetName): Promise<ControlSettings | null> {
+  return parseSettings(await invoke<unknown>(CMD.unplaceWidget, args.unplaceWidget(name)));
+}
+
+/** The primary monitor's work area, and the cards' sizes, now. */
+export async function widgetLayoutView(): Promise<LayoutView | null> {
+  return parseLayoutView(await invoke<unknown>(CMD.widgetLayoutView));
+}
 
 /** Bind a key to an action and save it: the settings after it, or the
  * shell's refusal (the old key still working). */

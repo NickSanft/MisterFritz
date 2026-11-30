@@ -9,7 +9,7 @@
  * while what it says isn't fresh (the study circle's thread for it is
  * dark then too).
  */
-import { For, Show, type JSX } from "solid-js";
+import { For, Show, onCleanup, type JSX } from "solid-js";
 import { isWidgetPayload, type WidgetPayloads } from "../../shared/protocol";
 import { Sigil } from "../../divora/sigils/Sigil";
 import type { Screen } from "../screen";
@@ -34,6 +34,9 @@ export interface WidgetsProps {
   height: number;
   /** How the owner writes the time. */
   format: ClockFormat;
+  /** Told of each card as it is drawn, and with null as it goes, so its
+   * size can be measured for Settings › Layout. */
+  cardAt?: (name: WidgetName, card: HTMLElement | null) => void;
 }
 
 /** `name`'s payload, when it has one the protocol says is its. */
@@ -47,8 +50,10 @@ function Card(props: { name: WidgetName; widgets: WidgetsProps; children: JSX.El
     const w = props.widgets;
     return cssPlace(placeOf(props.name, w.saved), w.screen!.work, w.dpr, w.height);
   };
+  onCleanup(() => props.widgets.cardAt?.(props.name, null));
   return (
     <div
+      ref={(card) => props.widgets.cardAt?.(props.name, card)}
       class="widget"
       classList={{ stale: props.widgets.lit[props.name] !== true }}
       data-widget={props.name}

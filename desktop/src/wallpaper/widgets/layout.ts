@@ -37,8 +37,12 @@ export const DEFAULTS: Readonly<Record<WidgetName, Place>> = {
   desk: { x: 3, y: 50, scale: 1 },
 };
 
+/** A widget's own scale, on top of the monitor's: at least and at most. */
 export const MIN_SCALE = 0.5;
 export const MAX_SCALE = 2.5;
+/** How far across or down the work area a corner may be, in percent:
+ * never past 99, so some of the card is on the screen. */
+export const PLACE_MAX = 99;
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
@@ -65,7 +69,7 @@ export function savedLayout(settings: unknown): Partial<Record<WidgetName, Place
  * default. Pure. */
 export function placeOf(name: WidgetName, saved: Partial<Record<WidgetName, Place>>): Place {
   const p = saved[name] ?? DEFAULTS[name];
-  return { x: clamp(p.x, 0, 99), y: clamp(p.y, 0, 99), scale: clamp(p.scale, MIN_SCALE, MAX_SCALE) };
+  return { x: clamp(p.x, 0, PLACE_MAX), y: clamp(p.y, 0, PLACE_MAX), scale: clamp(p.scale, MIN_SCALE, MAX_SCALE) };
 }
 
 /** The monitor's own scale for a page `height` CSS pixels tall: 1 up to

@@ -1,11 +1,16 @@
 /**
  * The widgets' state on the page, and their cards mounted over the scene.
  * main.ts feeds the state from the shell's events; the cards follow it.
+ * On the primary monitor, the cards' sizes go to `report` (for Settings ›
+ * Layout) as they are drawn and whenever they change size: the measuring
+ * and reporting are the plumbing of LorraineAtelier's `reportWidgetSizes`
+ * (the owner's own app, at d62b7ec; in docs/LIFTED.md).
  */
-import { createSignal } from "solid-js";
+import { createEffect, createSignal, on } from "solid-js";
 import { render } from "solid-js/web";
 import type { Screen } from "../screen";
-import type { Place, WidgetName } from "./layout";
+import { placeOf, uiScale, type Place, type WidgetName } from "./layout";
+import { measuredOn, sameScreen, sameSizes, sizeOf, type Measured, type Sizes } from "./measure";
 import type { ClockFormat } from "./text";
 import { Widgets, type Heard } from "./Widgets";
 
@@ -22,8 +27,24 @@ export interface WidgetState {
   clockPayload(): unknown;
 }
 
-/** Mount the cards in `el`; their state's setters. */
-export function mountWidgets(el: HTMLElement): WidgetState {
+/** A card's box before its scale, in CSS pixels: as drawn, less the
+ * `scale` it is drawn at (to the fraction of a pixel, wherever it is put;
+ * offsetWidth is a whole pixel, snapped to its place), or its offset box
+ * where nothing is drawn (a test's page). */
+export function boxOf(card: HTMLElement, scale: number): { width: number; height: number } {
+  const r = card.getBoundingClientRect();
+  if (r.width > 0 && r.height > 0 && Number.isFinite(scale) && scale > 0) {
+    return { width: r.width / scale, height: r.height / scale };
+  }
+  return { width: card.offsetWidth, height: card.offsetHeight };
+}
+
+/** Mount the cards in `el`; their state's setters. `report` hears the
+ * cards' sizes on the primary monitor, and the screen they were measured
+ * on, each time either says something new: one report at a time, so the
+ * shell keeps them in the order made; one that fails is sent again at the
+ * next change. */
+export function mountWidgets(el: HTMLElement, report?: (sizes: Sizes, on: Measured) => Promise<unknown>): WidgetState {
   const [screen, setScreen] = createSignal<Screen | null>(null);
   const [saved, setSaved] = createSignal<Partial<Record<WidgetName, Place>>>({});
   const [heard, setHeard] = createSignal<Partial<Record<WidgetName, Heard>>>({});
@@ -31,8 +52,73 @@ export function mountWidgets(el: HTMLElement): WidgetState {
   const [tick, setTick] = createSignal(0);
   const [view, setView] = createSignal({ dpr: 1, height: 0 });
   const [format, setFormat] = createSignal<ClockFormat>({});
-  render(
-    () => (
+
+  // The cards drawn now, watched for their size: their words, the fonts
+  // arriving, the monitor's scale. Their place and scale aren't sizes.
+  const cards = new Map<WidgetName, HTMLElement>();
+  /** A report: the sizes, and the screen they were measured on, which the
+   * shell keeps with them (and shows them only while it is the primary's). */
+  interface Report {
+    sizes: Sizes;
+    on: Measured;
+  }
+  const same = (a: Report, b: Report): boolean => sameScreen(a.on, b.on) && sameSizes(a.sizes, b.sizes);
+  /** The last report sent; null when the next must be sent whatever it says. */
+  let last: Report | null = null;
+  /** The newest report made while one is out, sent once it is answered. */
+  let next: Report | null = null;
+  let out = false;
+  const send = (r: Report): void => {
+    out = true;
+    last = r;
+    report!(r.sizes, r.on)
+      .catch(() => {
+        if (last === r) last = null;
+      })
+      .finally(() => {
+        out = false;
+        const n = next;
+        next = null;
+        if (n && !(last && same(last, n))) send(n);
+      });
+  };
+  const measure = (): void => {
+    const s = screen();
+    if (!report || !s?.primary) {
+      last = null;
+      next = null;
+      return;
+    }
+    const v = view();
+    const sizes: Sizes = {};
+    for (const [name, card] of cards) {
+      const size = sizeOf(boxOf(card, placeOf(name, saved()).scale * uiScale(v.height)), s.work, v.dpr, v.height);
+      if (size) sizes[name] = size;
+    }
+    const r: Report = { sizes, on: measuredOn(s.work, v.dpr, v.height) };
+    if (out) next = r;
+    else if (!last || !same(last, r)) send(r);
+  };
+  const resized = report && typeof ResizeObserver === "function" ? new ResizeObserver(() => measure()) : null;
+  const cardAt = (name: WidgetName, card: HTMLElement | null): void => {
+    const was = cards.get(name);
+    if (was === card) return;
+    if (was) resized?.unobserve(was);
+    if (card) {
+      cards.set(name, card);
+      // Its first size comes from the observer once it is laid out.
+      resized?.observe(card);
+    } else {
+      cards.delete(name);
+      measure();
+    }
+  };
+
+  render(() => {
+    // Another monitor, a new scale or work area: the same cards are
+    // another share of the screen.
+    createEffect(on([screen, view], measure, { defer: true }));
+    return (
       <Widgets
         screen={screen()}
         saved={saved()}
@@ -42,10 +128,10 @@ export function mountWidgets(el: HTMLElement): WidgetState {
         dpr={view().dpr}
         height={view().height}
         format={format()}
+        cardAt={cardAt}
       />
-    ),
-    el,
-  );
+    );
+  }, el);
   return {
     setScreen,
     setSaved,

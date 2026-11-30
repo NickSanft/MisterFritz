@@ -3,7 +3,8 @@
 //! window's first `get_settings` sees them) and saved on every change.
 //!
 //! The store is plumbing from LorraineAtelier (the owner's own app), and of
-//! its fields only `WidgetPos`: a `OnceLock<Mutex<…>>`, the path from
+//! its fields only `WidgetPos`, with her setting and clearing of a widget's
+//! place (`place_widget`, `unplace_widget`): a `OnceLock<Mutex<…>>`, the path from
 //! `%APPDATA%` rather than an `AppHandle`, serde defaults so an old file
 //! still loads, and a file that doesn't parse set aside rather than lost.
 //! Fixed on the way:
@@ -809,6 +810,76 @@ pub fn set(path: &str, value: Value, announce: impl FnOnce(&Settings)) -> Result
     Ok(after)
 }
 
+/// The study scene's widgets, which Settings › Layout places by name (the
+/// scene's `WIDGETS`, src/wallpaper/widgets/layout.ts; the fixture's
+/// `widgetLayout` holds both).
+pub const WIDGETS: [&str; 3] = ["clock", "weather", "desk"];
+/// How far across or down the work area a widget's top-left corner may be
+/// put, in percent: never past 99, so some of the card is on the screen.
+pub const PLACE_MAX: f64 = 99.0;
+/// A widget's own scale, on top of the monitor's: at least and at most.
+pub const SCALE_MIN: f64 = 0.5;
+pub const SCALE_MAX: f64 = 2.5;
+
+fn no_widget(name: &str) -> String {
+    format!("there is no widget {}", shown(name))
+}
+
+/// What is wrong with putting widget `name`'s top-left corner at `x`, `y`
+/// (percent of the work area) and drawing it at `scale`, if anything.
+pub fn place_problem(name: &str, x: f64, y: f64, scale: f64) -> Option<String> {
+    if !WIDGETS.contains(&name) {
+        return Some(no_widget(name));
+    }
+    for (what, v, lo, hi) in [
+        ("x", x, 0.0, PLACE_MAX),
+        ("y", y, 0.0, PLACE_MAX),
+        ("scale", scale, SCALE_MIN, SCALE_MAX),
+    ] {
+        if !(lo..=hi).contains(&v) {
+            return Some(format!("the {name}'s {what} {v} isn't from {lo} to {hi}"));
+        }
+    }
+    None
+}
+
+/// Put widget `name`'s top-left corner at `x`, `y` (percent of the primary
+/// monitor's work area) and draw it at `scale` (Settings › Layout): checked,
+/// then saved as `set` saves, under its lock, `announce` running before the
+/// next change may start. A `vertical` set by hand (Lorraine's field, which
+/// Fritz's widgets don't read) is kept.
+pub fn place_widget(
+    name: &str,
+    x: f64,
+    y: f64,
+    scale: f64,
+    announce: impl FnOnce(&Settings),
+) -> Result<Settings, String> {
+    if let Some(why) = place_problem(name, x, y, scale) {
+        return Err(why);
+    }
+    let _saving = saving();
+    let ((), after) = apply(|s| {
+        let vertical = s.widget_layout.get(name).is_some_and(|w| w.vertical);
+        s.widget_layout.insert(name.to_owned(), WidgetPos { x, y, scale, vertical });
+    });
+    announce(&after);
+    Ok(after)
+}
+
+/// Put widget `name` back where it sat at first, at its first size
+/// (Settings › Layout's Put back): its saved place forgotten, as `set`
+/// saves.
+pub fn unplace_widget(name: &str, announce: impl FnOnce(&Settings)) -> Result<Settings, String> {
+    if !WIDGETS.contains(&name) {
+        return Err(no_widget(name));
+    }
+    let _saving = saving();
+    let (_, after) = apply(|s| s.widget_layout.remove(name));
+    announce(&after);
+    Ok(after)
+}
+
 /// `current` with `path` set to `value`, checked; the store is not touched.
 pub fn with_value(current: &Settings, path: &str, value: Value) -> Result<Settings, String> {
     if let Some(kept) = READ_ONLY.iter().find(|r| {
@@ -940,6 +1011,70 @@ mod tests {
         assert!(!turned.wallpaper.on);
         assert!(with_value(&turned, "wallpaper.on", Value::Bool(true)).unwrap().wallpaper.on);
         assert!(with_value(&turned, "wallpaper.on", Value::from("yes")).is_err());
+    }
+
+    /// Settings › Layout places a widget, and puts it back: checked, saved,
+    /// and announced once each; a refusal changes and announces nothing.
+    #[test]
+    fn a_widget_is_placed_and_put_back() {
+        let _one = serial();
+        let d = dir("place");
+        load_from(&d);
+        let mut heard = Vec::new();
+        let after = place_widget("desk", 40.0, 12.5, 1.25, |s| heard.push(s.widget_layout.clone())).unwrap();
+        let desk = WidgetPos { x: 40.0, y: 12.5, scale: 1.25, vertical: false };
+        assert_eq!(after.widget_layout["desk"], desk);
+        assert_eq!(heard, vec![after.widget_layout.clone()], "announced once, as saved");
+        assert_eq!(get(), after);
+        assert_eq!(read(&d.join(FILE)).0.widget_layout["desk"], desk, "saved");
+        // The bounds are kept to, ends included.
+        place_widget("clock", 0.0, PLACE_MAX, SCALE_MIN, |_| {}).unwrap();
+        place_widget("clock", PLACE_MAX, 0.0, SCALE_MAX, |_| {}).unwrap();
+        for (name, x, y, scale) in [
+            ("dock", 1.0, 1.0, 1.0),
+            ("Clock", 1.0, 1.0, 1.0),
+            ("", 1.0, 1.0, 1.0),
+            ("clock", -0.1, 1.0, 1.0),
+            ("clock", 99.1, 1.0, 1.0),
+            ("clock", 1.0, -0.1, 1.0),
+            ("clock", 1.0, 99.1, 1.0),
+            ("clock", 1.0, 1.0, 0.49),
+            ("clock", 1.0, 1.0, 2.51),
+            ("clock", f64::NAN, 1.0, 1.0),
+            ("clock", 1.0, f64::INFINITY, 1.0),
+            ("clock", 1.0, 1.0, f64::NAN),
+        ] {
+            let before = get();
+            let refused = place_widget(name, x, y, scale, |_| panic!("a refusal announced"));
+            assert!(refused.is_err(), "{name:?} {x} {y} {scale}");
+            assert_eq!(get(), before, "{name:?} {x} {y} {scale}");
+        }
+        assert!(place_problem("weather", 1.0, 1.0, 3.0).unwrap().contains("scale 3"));
+        // A hand-set `vertical` is kept.
+        update(|s| s.widget_layout.get_mut("desk").unwrap().vertical = true);
+        assert!(place_widget("desk", 1.0, 2.0, 1.0, |_| {}).unwrap().widget_layout["desk"].vertical);
+        // Put back: that one forgotten, the others kept, and saved.
+        let mut told = 0;
+        let after = unplace_widget("desk", |_| told += 1).unwrap();
+        assert_eq!(told, 1);
+        assert!(!after.widget_layout.contains_key("desk") && after.widget_layout.contains_key("clock"));
+        assert!(!read(&d.join(FILE)).0.widget_layout.contains_key("desk"), "saved");
+        // One with no place is put back as well (nothing to forget).
+        assert_eq!(unplace_widget("desk", |_| {}).unwrap(), after);
+        assert!(unplace_widget("dock", |_| panic!("a refusal announced")).is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// The scene's widgets and their bounds are the pages' (layout.ts).
+    #[test]
+    fn the_widgets_and_their_bounds_are_the_fixtures() {
+        let fixture: Value = serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
+        let want = &fixture["widgetLayout"];
+        let names: Vec<&str> = want["widgets"].as_array().unwrap().iter().map(|n| n.as_str().unwrap()).collect();
+        assert_eq!(names, WIDGETS.to_vec());
+        assert_eq!(want["placeMax"].as_f64(), Some(PLACE_MAX));
+        assert_eq!(want["scaleMin"].as_f64(), Some(SCALE_MIN));
+        assert_eq!(want["scaleMax"].as_f64(), Some(SCALE_MAX));
     }
 
     /// The pages read the theme with these defaults in mind (theme.ts,

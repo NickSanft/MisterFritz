@@ -22,7 +22,8 @@
     "wallpaperCovered": "wallpaper:covered",
     "wallpaperFritz": "wallpaper:fritz",
     "widgetSeen": "widget:seen",
-    "wallpaperScreen": "wallpaper:screen"
+    "wallpaperScreen": "wallpaper:screen",
+    "widgetSizes": "widget:sizes"
   },
   "hotkeys": {
     "arrange": "avatar:arrange"
@@ -239,6 +240,32 @@
       "name": "widgets_now",
       "args": []
     },
+    "placeWidget": {
+      "name": "place_widget",
+      "args": [
+        "name",
+        "x",
+        "y",
+        "scale"
+      ]
+    },
+    "unplaceWidget": {
+      "name": "unplace_widget",
+      "args": [
+        "name"
+      ]
+    },
+    "widgetSizesSeen": {
+      "name": "widget_sizes_seen",
+      "args": [
+        "sizes",
+        "screen"
+      ]
+    },
+    "widgetLayoutView": {
+      "name": "widget_layout_view",
+      "args": []
+    },
     "cursorNow": {
       "name": "cursor_now",
       "args": []
@@ -426,10 +453,47 @@
     "fritz",
     "hotkeys",
     "appearance",
+    "layout",
     "model",
     "diagnostics",
     "about"
   ],
+  "widgetLayout": {
+    "widgets": [
+      "clock",
+      "weather",
+      "desk"
+    ],
+    "placeMax": 99,
+    "scaleMin": 0.5,
+    "scaleMax": 2.5
+  },
+  "measuredSample": {
+    "width": 3840,
+    "height": 2352,
+    "pageHeight": 1200.0,
+    "dpr": 2.0
+  },
+  "layoutViewSample": {
+    "work": {
+      "width": 3840,
+      "height": 2352
+    },
+    "page": {
+      "height": 1200.0,
+      "dpr": 2.0
+    },
+    "sizes": {
+      "clock": {
+        "w": 4.5,
+        "h": 8.25
+      },
+      "desk": {
+        "w": 9.75,
+        "h": 13.5
+      }
+    }
+  },
   "companionConfigKeys": [
     "clientId",
     "clientName",

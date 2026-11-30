@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mountWidgets } from "./mount";
+import { boxOf, mountWidgets } from "./mount";
 
 const CLOCK = { now: "2026-11-29T21:41:07-06:00", zone: "America/Chicago" };
 
@@ -33,5 +33,283 @@ describe("the widgets' state on the page", () => {
     expect(el.querySelector<HTMLElement>(".widget")!.style.left).toBe("960px");
     w.setScreen({ primary: false, work: { x: 0, y: 0, width: 1920, height: 1080 } });
     expect(el.querySelectorAll(".widget")).toHaveLength(0);
+  });
+});
+
+/** A ResizeObserver the test drives, and cards of set sizes (jsdom lays
+ * nothing out). */
+function watched() {
+  const observed = new Set<Element>();
+  let fire = () => {};
+  class FakeObserver {
+    constructor(cb: () => void) {
+      fire = cb;
+    }
+    observe(e: Element) {
+      observed.add(e);
+    }
+    unobserve(e: Element) {
+      observed.delete(e);
+    }
+    disconnect() {}
+  }
+  const was = (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
+  (globalThis as { ResizeObserver?: unknown }).ResizeObserver = FakeObserver;
+  const sizes: Record<string, [number, number]> = { clock: [150, 80], weather: [210, 120], desk: [300, 140] };
+  let reads = 0;
+  const size = (el: HTMLElement, i: 0 | 1) => {
+    reads += 1;
+    return sizes[el.dataset.widget ?? ""]?.[i] ?? 0;
+  };
+  const ow = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
+  const oh = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+  Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get() { return size(this, 0); } });
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get() { return size(this, 1); } });
+  return {
+    observed,
+    sizes,
+    fire: () => fire(),
+    reads: () => reads,
+    restore() {
+      (globalThis as { ResizeObserver?: unknown }).ResizeObserver = was;
+      if (ow) Object.defineProperty(HTMLElement.prototype, "offsetWidth", ow);
+      if (oh) Object.defineProperty(HTMLElement.prototype, "offsetHeight", oh);
+    },
+  };
+}
+
+const WORK = { x: 0, y: 0, width: 1920, height: 1032 };
+
+/** Let a report be answered. */
+const answered = async () => {
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+};
+
+describe("the cards' sizes, for Settings › Layout", () => {
+  it("are each card's drawn box less its scale, to the fraction of a pixel", () => {
+    const card = document.createElement("div");
+    Object.defineProperty(card, "offsetWidth", { value: 220 });
+    Object.defineProperty(card, "offsetHeight", { value: 80 });
+    card.getBoundingClientRect = () => ({ width: 441.2, height: 160.55 }) as DOMRect;
+    expect(boxOf(card, 2)).toEqual({ width: 220.6, height: 80.275 });
+    // Nothing drawn (or no scale): its offset box.
+    expect(boxOf(card, 0)).toEqual({ width: 220, height: 80 });
+    expect(boxOf(card, Number.NaN)).toEqual({ width: 220, height: 80 });
+    card.getBoundingClientRect = () => ({ width: 0, height: 0 }) as DOMRect;
+    expect(boxOf(card, 2)).toEqual({ width: 220, height: 80 });
+  });
+
+  it("are measured at the scale each card is drawn at", async () => {
+    const t = watched();
+    const was = HTMLElement.prototype.getBoundingClientRect;
+    // Each card drawn at its scale: the clock at 2 and the monitor's 1.125,
+    // a third of a pixel past its whole width.
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      const k = this.dataset.widget === "clock" ? 2 * 1.125 : 1;
+      return { width: (150 + 1 / 3) * k, height: 80 * k } as DOMRect;
+    };
+    try {
+      const told: unknown[] = [];
+      const el = document.createElement("div");
+      const w = mountWidgets(el, async (s) => told.push(s));
+      w.setSaved({ clock: { x: 3, y: 3, scale: 2 } });
+      w.hear("clock", CLOCK, 0);
+      w.setView(1, 1080);
+      w.setScreen({ primary: true, work: WORK });
+      expect(told).toEqual([{ clock: { w: 8.81, h: 8.72 } }]);
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = was;
+      t.restore();
+    }
+  });
+
+  it("are measured at the scale a card is drawn at now, not the one it was drawn at first", async () => {
+    const t = watched();
+    const was = HTMLElement.prototype.getBoundingClientRect;
+    // Each card drawn at its transform's scale now (150 by 80 before it).
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      const k = Number(/scale\(([^)]+)\)/.exec(this.style.transform)?.[1] ?? 1);
+      return { width: 150 * k, height: 80 * k } as DOMRect;
+    };
+    try {
+      const told: unknown[] = [];
+      const el = document.createElement("div");
+      const w = mountWidgets(el, async (s) => told.push(s));
+      w.hear("clock", CLOCK, 0);
+      w.setView(1, 1080);
+      w.setScreen({ primary: true, work: WORK });
+      expect(told).toEqual([{ clock: { w: 8.79, h: 8.72 } }]);
+      await answered();
+      // Sized up after it was drawn: the same card, no new size.
+      w.setSaved({ clock: { x: 3, y: 3, scale: 2 } });
+      t.fire();
+      await answered();
+      expect(told).toHaveLength(1);
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = was;
+      t.restore();
+    }
+  });
+
+  it("are told from the primary monitor, as they are drawn and as they change", async () => {
+    const t = watched();
+    try {
+      const told: unknown[] = [];
+      const el = document.createElement("div");
+      const w = mountWidgets(el, async (s) => told.push(s));
+      w.hear("clock", CLOCK, 0);
+      w.setView(1, 1080);
+      w.setScreen({ primary: true, work: WORK });
+      // Drawn: watched, and its size said (1080 tall: the monitor's scale is 1.125).
+      expect(t.observed.size).toBe(1);
+      expect(told).toEqual([{ clock: { w: 8.79, h: 8.72 } }]);
+      await answered();
+      // The observer's word with nothing new: nothing said.
+      t.fire();
+      expect(told).toHaveLength(1);
+      // Its words grew it.
+      t.sizes.clock = [180, 80];
+      t.fire();
+      expect(told.at(-1)).toEqual({ clock: { w: 10.55, h: 8.72 } });
+      await answered();
+      // At 200%: the same card, twice the share of the same pixels.
+      w.setView(2, 1080);
+      expect(told.at(-1)).toEqual({ clock: { w: 21.09, h: 17.44 } });
+      await answered();
+      // A place or scale isn't a size.
+      const n = told.length;
+      w.setSaved({ clock: { x: 50, y: 50, scale: 2 } });
+      t.fire();
+      expect(told).toHaveLength(n);
+      // Another card drawn: both said.
+      w.hear("desk", { last: null }, 0);
+      t.fire();
+      expect(told.at(-1)).toEqual({ clock: { w: 21.09, h: 17.44 }, desk: { w: 35.16, h: 30.52 } });
+      expect(t.observed.size).toBe(2);
+      await answered();
+      // A card that goes (its widget's newest word is no payload of its
+      // own): said at once, without it.
+      w.hear("desk", { last: "not an exchange" }, 1);
+      expect(t.observed.size).toBe(1);
+      expect(told.at(-1)).toEqual({ clock: { w: 21.09, h: 17.44 } });
+      await answered();
+      w.hear("desk", { last: null }, 2);
+      t.fire();
+      await answered();
+      // No longer the primary: nothing is drawn, watched or said.
+      const before = told.length;
+      w.setScreen({ primary: false, work: WORK });
+      expect(t.observed.size).toBe(0);
+      expect(told).toHaveLength(before);
+      // The primary again: said again, though it is what was said before.
+      w.setScreen({ primary: true, work: WORK });
+      expect(told.at(-1)).toEqual({ clock: { w: 21.09, h: 17.44 }, desk: { w: 35.16, h: 30.52 } });
+      expect(told).toHaveLength(before + 1);
+    } finally {
+      t.restore();
+    }
+  });
+
+  it("are told one at a time, the newest once the one out is answered", async () => {
+    const t = watched();
+    try {
+      const told: unknown[] = [];
+      const answers: (() => void)[] = [];
+      const el = document.createElement("div");
+      const w = mountWidgets(el, (s) => {
+        told.push(s);
+        return new Promise<void>((r) => answers.push(r));
+      });
+      w.hear("clock", CLOCK, 0);
+      w.setView(1, 1080);
+      w.setScreen({ primary: true, work: WORK });
+      expect(told).toHaveLength(1);
+      // Two changes while it is out: neither sent yet.
+      t.sizes.clock = [170, 80];
+      t.fire();
+      t.sizes.clock = [180, 80];
+      t.fire();
+      expect(told).toHaveLength(1);
+      answers[0]!();
+      await answered();
+      expect(told, "only the newest, after").toEqual([{ clock: { w: 8.79, h: 8.72 } }, { clock: { w: 10.55, h: 8.72 } }]);
+      // A change back to what is out is nothing new once it is answered.
+      t.sizes.clock = [170, 80];
+      t.fire();
+      t.sizes.clock = [180, 80];
+      t.fire();
+      answers[1]!();
+      await answered();
+      expect(told).toHaveLength(2);
+    } finally {
+      t.restore();
+    }
+  });
+
+  it("are told again when the screen they are measured on changes, with no card drawn", async () => {
+    const t = watched();
+    try {
+      const told: unknown[] = [];
+      const screens: unknown[] = [];
+      const el = document.createElement("div");
+      const w = mountWidgets(el, async (s, on) => {
+        told.push(s);
+        screens.push(on);
+      });
+      w.setView(1, 1080);
+      w.setScreen({ primary: true, work: WORK });
+      expect(told).toEqual([{}]);
+      // With the screen it was measured on, for the shell to keep it by.
+      expect(screens).toEqual([{ width: 1920, height: 1032, pageHeight: 1080, dpr: 1 }]);
+      await answered();
+      // The taskbar moves: the same nothing, on another work area.
+      w.setScreen({ primary: true, work: { ...WORK, height: 1000 } });
+      expect(told).toEqual([{}, {}]);
+      expect(screens[1]).toEqual({ width: 1920, height: 1000, pageHeight: 1080, dpr: 1 });
+      await answered();
+      w.setScreen({ primary: true, work: { ...WORK, height: 1000 } });
+      expect(told, "the same screen again: nothing new").toHaveLength(2);
+    } finally {
+      t.restore();
+    }
+  });
+
+  it("are told again after a report the shell didn't take", async () => {
+    const t = watched();
+    try {
+      let n = 0;
+      const el = document.createElement("div");
+      const w = mountWidgets(el, () => (n += 1) === 1 ? Promise.reject(new Error("not yet")) : Promise.resolve());
+      w.hear("clock", CLOCK, 0);
+      w.setView(1, 1080);
+      w.setScreen({ primary: true, work: WORK });
+      expect(n).toBe(1);
+      await answered();
+      t.fire();
+      expect(n, "the same sizes, sent again").toBe(2);
+      await answered();
+      t.fire();
+      expect(n, "taken: not again").toBe(2);
+    } finally {
+      t.restore();
+    }
+  });
+
+  it("are never measured without a report to send", () => {
+    const t = watched();
+    try {
+      const el = document.createElement("div");
+      const w = mountWidgets(el);
+      w.hear("clock", CLOCK, 0);
+      w.setScreen({ primary: true, work: WORK });
+      w.setView(2, 1080);
+      expect(el.querySelectorAll(".widget")).toHaveLength(1);
+      expect(t.observed.size, "not watched").toBe(0);
+      t.fire();
+      w.hear("clock", undefined, 1);
+      expect(t.reads(), "nothing measured").toBe(0);
+    } finally {
+      t.restore();
+    }
   });
 });

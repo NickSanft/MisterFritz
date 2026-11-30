@@ -32,6 +32,7 @@ import { TILE, grainOf, noiseTile, type Grain } from "./grain";
 import { COVERED_CMD, COVERED_EVENT, SCENE_FPS, SceneRun } from "./scene";
 import { SCREEN_CMD, SCREEN_EVENT, parseScreen } from "./screen";
 import { WIDGETS, savedLayout, type WidgetName } from "./widgets/layout";
+import { SIZES_CMD, sizesArgs } from "./widgets/measure";
 import { mountWidgets } from "./widgets/mount";
 import { CLOCK_FORMAT_CMD, parseClockFormat, untilNextMinute } from "./widgets/text";
 
@@ -70,7 +71,9 @@ let snapNext = false;
 const glyphs = makeGlyphs();
 const follow = new Follow();
 const fresh = new Freshness();
-const widgets = mountWidgets(document.getElementById("widgets") as HTMLElement);
+// On the primary monitor, the cards' sizes go to Settings › Layout.
+const widgets = mountWidgets(document.getElementById("widgets") as HTMLElement, (sizes, on) =>
+  invoke(SIZES_CMD, sizesArgs(sizes, on)));
 
 const loop = new PacedLoop((dt) => run.tick(dt), SCENE_FPS);
 const run = new SceneRun((t, dt) => {
