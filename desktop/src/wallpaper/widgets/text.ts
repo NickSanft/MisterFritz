@@ -137,3 +137,21 @@ export function deskText(p: DeskPayload, fmt: ClockFormat = {}, zone?: string): 
   const at = hoursAndMinutes(when, fmt, zone) ?? hoursAndMinutes(when, fmt);
   return { asked: last.asked, answered: last.answered, at };
 }
+
+export interface DeskNoteText {
+  /** What the card says before the note: "Note", and when he left it as
+   * the owner writes the time, if that can be read. */
+  label: string;
+  text: string;
+}
+
+/** The note he left himself on his desk (the brain's desk_note tool), as
+ * the card says it, its time in `zone` as deskText's; null when there is
+ * none. */
+export function deskNoteText(p: DeskPayload, fmt: ClockFormat = {}, zone?: string): DeskNoteText | null {
+  const note = p.note;
+  if (!note) return null;
+  const when = new Date(Date.parse(note.at));
+  const at = hoursAndMinutes(when, fmt, zone) ?? hoursAndMinutes(when, fmt);
+  return { label: at ? `Note, ${at}` : "Note", text: note.text };
+}

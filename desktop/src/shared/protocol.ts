@@ -265,11 +265,23 @@ export interface DeskExchange {
 }
 
 /**
+ * A note he left himself on the desk (the owner's desk_note tool): one
+ * line of plain text, cut to its first eighty or so characters, and when
+ * he left it (ISO 8601, UTC).
+ */
+export interface DeskNote {
+  text: string;
+  at: string;
+}
+
+/**
  * His desk: the last exchange at a desk of this identity since the
- * brain started, or none yet.
+ * brain started, or none yet; and the note he left himself there, or
+ * none.
  */
 export interface DeskPayload {
   last: DeskExchange | null;
+  note: DeskNote | null;
 }
 
 /** Each widget's payload, by its name (a Widget frame's `name`). */
@@ -353,7 +365,7 @@ export function isServerFrame(x: unknown): x is ServerFrame {
 const PAYLOAD_CHECKS: ReadonlyMap<string, Check> = new Map<string, Check>([
   ["clock", shape({ now: str, zone: str })],
   ["weather", shape({ temperature: num, feels_like: num, high: num, low: num, unit: oneOf(["F", "C"]), code: int, summary: str, wind: num, wind_unit: oneOf(["mph", "km/h"]), is_day: bool, observed_at: str })],
-  ["desk", shape({ last: orNull(shape({ asked: str, answered: str, mood: orNull(oneOf(MOOD_NAME_VALUES)), at: str })) })],
+  ["desk", shape({ last: orNull(shape({ asked: str, answered: str, mood: orNull(oneOf(MOOD_NAME_VALUES)), at: str })), note: orNull(shape({ text: str, at: str })) })],
 ]);
 
 /** Whether `payload` is widget `name`'s, every field there, of its type.

@@ -14,7 +14,7 @@ import { isWidgetPayload, type WidgetPayloads } from "../../shared/protocol";
 import { Sigil } from "../../divora/sigils/Sigil";
 import type { Screen } from "../screen";
 import { WIDGETS, cssPlace, placeOf, type Place, type WidgetName } from "./layout";
-import { clockText, deskText, weatherText, type ClockFormat } from "./text";
+import { clockText, deskNoteText, deskText, weatherText, type ClockFormat } from "./text";
 import "./widgets.css";
 
 /** A widget's newest payload, and when it came by the page's clock (ms). */
@@ -108,9 +108,14 @@ function Weather(props: { widgets: WidgetsProps }): JSX.Element {
 
 function Desk(props: { widgets: WidgetsProps }): JSX.Element {
   const desk = () => payloadOf(props.widgets, "desk");
+  const zone = () => payloadOf(props.widgets, "clock")?.zone;
   const text = () => {
     const p = desk();
-    return p ? deskText(p, props.widgets.format, payloadOf(props.widgets, "clock")?.zone) : null;
+    return p ? deskText(p, props.widgets.format, zone()) : null;
+  };
+  const note = () => {
+    const p = desk();
+    return p ? deskNoteText(p, props.widgets.format, zone()) : null;
   };
   return (
     <Show when={desk()}>
@@ -126,6 +131,13 @@ function Desk(props: { widgets: WidgetsProps }): JSX.Element {
               <div class="desk-asked">{t().asked}</div>
               <div class="desk-answered">{t().answered}</div>
             </>
+          )}
+        </Show>
+        <Show when={note()}>
+          {(n) => (
+            <div class="desk-note">
+              <span class="mono">{n().label}</span> {n().text}
+            </div>
           )}
         </Show>
       </Card>

@@ -122,6 +122,38 @@ def call_with_recovery(model: str, fn: Callable[..., T], /, *args: Any, **kwargs
     return fn(*args, **kwargs)
 
 
+# What Ollama says when it can't read a tool call the model wrote, the call
+# as written in it ("error parsing tool call: raw='{...}', err=..."): its
+# arguments, which are the person's words (a desk note, a memory), and which
+# every surface would log and audit with the error.
+TOOL_CALL_UNREAD = "error parsing tool call"
+_RAW = "raw="
+_ERR = ", err="
+
+
+def without_the_call(error: ollama.ResponseError) -> ollama.ResponseError:
+    """`error` with the tool call Ollama couldn't read taken out of it (its
+    length kept), or `error` itself when it holds none."""
+    text = str(getattr(error, "error", "") or "")
+    if TOOL_CALL_UNREAD not in text or _RAW not in text:
+        return error
+    start = text.index(_RAW) + len(_RAW)
+    end = text.rfind(_ERR)
+    if end < start:
+        end = len(text)
+    kept = f"{text[:start]}<{end - start} characters, not kept>{text[end:]}"
+    return ollama.ResponseError(kept, getattr(error, "status_code", -1))
+
+
+def _raise_without_the_call(error: ollama.ResponseError):
+    """Raise `error` (being handled), without the call it may hold: a new
+    error then, not chained to the one with the call in it."""
+    quiet = without_the_call(error)
+    if quiet is error:
+        raise error
+    raise quiet from None
+
+
 class RecoveringChatOllama(ChatOllama):
     """ChatOllama that asks once more when Ollama's runner crashes loading
     the model.
@@ -141,9 +173,13 @@ class RecoveringChatOllama(ChatOllama):
             return
         except ollama.ResponseError as e:
             if started or not is_runner_crash(e):
-                raise
+                _raise_without_the_call(e)
             recover(self.model, e)
-        yield from super()._create_chat_stream(messages, stop, **kwargs)
+        # The one retry: its error is the caller's, without the call too.
+        try:
+            yield from super()._create_chat_stream(messages, stop, **kwargs)
+        except ollama.ResponseError as e:
+            _raise_without_the_call(e)
 
     async def _acreate_chat_stream(self, messages, stop=None, **kwargs):
         import asyncio
@@ -156,7 +192,10 @@ class RecoveringChatOllama(ChatOllama):
             return
         except ollama.ResponseError as e:
             if started or not is_runner_crash(e):
-                raise
+                _raise_without_the_call(e)
             await asyncio.to_thread(recover, self.model, e)
-        async for part in super()._acreate_chat_stream(messages, stop, **kwargs):
-            yield part
+        try:
+            async for part in super()._acreate_chat_stream(messages, stop, **kwargs):
+                yield part
+        except ollama.ResponseError as e:
+            _raise_without_the_call(e)

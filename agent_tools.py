@@ -31,6 +31,7 @@ from fritz_utils import (
 from observability import METRICS, time_tool
 from ollama_recovery import call_with_recovery
 from storage import get_default_chroma_store
+import widgets
 
 logger = logging.getLogger(__name__)
 
@@ -572,6 +573,45 @@ def make_schedule_message_tool(user_id: str, channel_id: int, schedule_manager) 
             return f"Failed to schedule: {e}"
 
     return schedule_message
+
+
+def make_desk_note_tool(user_id: str) -> BaseTool:
+    """Return a tool that leaves Fritz's note to himself on `user_id`'s desk
+    (widgets.leave_note): a line on the desk widget's card, in memory only,
+    gone with the conversation. The executor offers it to the owner alone
+    (mister_fritz._per_user_tools). A turn's `desk_since` (its desk's
+    generation as it began, in its metadata) keeps a turn under way when the
+    conversation is forgotten from leaving one behind. The note's words are
+    never logged, here or by the agent's failure log (mister_fritz's
+    _WORDS_TOOLS)."""
+
+    @tool
+    def desk_note(note: str, config: RunnableConfig) -> str:
+        """Leave yourself a short note on your desk, the card on your owner's desktop: what you
+        are in the middle of, or something to keep in view. It stays until you change it, the
+        brain restarts, or the owner has everything you said with them forgotten (/forget, or
+        the admin panel's Forget); the web chat's New conversation leaves it. A new note
+        replaces the one there; an empty note takes it away.
+
+        Args:
+            note: One short line of plain text; past 80 characters it is cut.
+        """
+        if not user_id:
+            # As schedule_message: every surface resolves an identity first,
+            # so an empty one is a wiring fault.
+            logger.warning("desk_note called with no caller identity; refusing")
+            return "I can't leave a note: I don't know whose desk it is."
+        since = ((config or {}).get("metadata") or {}).get("desk_since")
+        with time_tool("desk_note"):
+            try:
+                left = widgets.leave_note(user_id, note, since=since)
+            except widgets.Forgotten:
+                return "This conversation was forgotten as you wrote it; no note is left on the desk."
+        if left is None:
+            return "There is no note on your desk now."
+        return f"Left on your desk: {left.text}"
+
+    return desk_note
 
 
 def get_conversation_tools_description(

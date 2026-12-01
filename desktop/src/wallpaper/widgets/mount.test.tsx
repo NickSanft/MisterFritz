@@ -182,7 +182,7 @@ describe("the cards' sizes, for Settings › Layout", () => {
       t.fire();
       expect(told).toHaveLength(n);
       // Another card drawn: both said.
-      w.hear("desk", { last: null }, 0);
+      w.hear("desk", { last: null, note: null }, 0);
       t.fire();
       expect(told.at(-1)).toEqual({ clock: { w: 21.09, h: 17.44 }, desk: { w: 35.16, h: 30.52 } });
       expect(t.observed.size).toBe(2);
@@ -193,7 +193,7 @@ describe("the cards' sizes, for Settings › Layout", () => {
       expect(t.observed.size).toBe(1);
       expect(told.at(-1)).toEqual({ clock: { w: 21.09, h: 17.44 } });
       await answered();
-      w.hear("desk", { last: null }, 2);
+      w.hear("desk", { last: null, note: null }, 2);
       t.fire();
       await answered();
       // No longer the primary: nothing is drawn, watched or said.

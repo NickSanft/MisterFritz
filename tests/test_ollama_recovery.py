@@ -17,6 +17,7 @@ from ollama_recovery import (
     call_with_recovery,
     is_runner_crash,
     make_room,
+    without_the_call,
 )
 
 CRASH_TEXT = (
@@ -248,6 +249,102 @@ class TheChatModelRecovers(unittest.TestCase):
             reply = asyncio.run(self.llm.ainvoke([HumanMessage("hello")]))
         self.assertEqual(reply.content, "Good evening.")
         self.assertEqual(self.fake.unloaded, ["mxbai-embed-large:latest"])
+
+
+UNREAD = ("error parsing tool call: raw='{\"note\":\"He said \"ring Dr Patel re the biopsy\"\"}', "
+          "err=invalid character 'r' after object key:value pair")
+
+
+class AToolCallOllamaCouldNotRead(unittest.TestCase):
+    """Ollama's error for a tool call it couldn't read holds the call as the
+    model wrote it, the person's words in its arguments; every surface logs
+    and audits the error's text, so the call is taken out of it."""
+
+    def test_the_call_is_taken_out_its_length_and_the_reason_kept(self):
+        quiet = without_the_call(ollama.ResponseError(UNREAD, 500))
+        self.assertNotIn("Patel", str(quiet))
+        self.assertIn("error parsing tool call: raw=<", str(quiet))
+        self.assertIn("characters, not kept>, err=invalid character", str(quiet))
+        self.assertEqual(quiet.status_code, 500)
+        # Ollama sends it as JSON; the client unwraps it.
+        quiet = without_the_call(ollama.ResponseError('{"error": "error parsing tool call: raw=\'{x}\'"}', 500))
+        self.assertNotIn("{x}", str(quiet))
+
+    def test_other_errors_are_left_as_they_are(self):
+        for e in (crash(), ollama.ResponseError("model 'x' not found", 404)):
+            self.assertIs(without_the_call(e), e)
+
+    def test_the_chat_model_raises_it_without_the_call(self):
+        llm = RecoveringChatOllama(model="gpt-oss")
+        answers = [ollama.ResponseError(UNREAD, 500)]
+
+        def chat(**params):
+            raise answers.pop(0)
+
+        llm._client = types.SimpleNamespace(chat=chat)
+        with self.assertRaises(ollama.ResponseError) as raised:
+            llm.invoke([HumanMessage("hello")])
+        self.assertNotIn("Patel", str(raised.exception))
+        self.assertIsNone(raised.exception.__cause__)
+        self.assertTrue(raised.exception.__suppress_context__, "the original, with the call, is not chained")
+
+    def test_on_the_retry_after_a_crash_too(self):
+        """The first turn after a reload is often a crash and a retry: the
+        retry's error goes without the call as well."""
+        fake = FakeOllama("mxbai-embed-large:latest", "gpt-oss:latest")
+        with patch.object(ollama_recovery, "_client", return_value=fake), \
+                self.assertLogs("ollama_recovery", "WARNING"):
+            answers = [crash(), ollama.ResponseError(UNREAD, 500)]
+            llm = RecoveringChatOllama(model="gpt-oss")
+
+            def chat(**params):
+                raise answers.pop(0)
+
+            llm._client = types.SimpleNamespace(chat=chat)
+            with self.assertRaises(ollama.ResponseError) as raised:
+                llm.invoke([HumanMessage("hello")])
+            self.assertNotIn("Patel", str(raised.exception))
+            self.assertTrue(raised.exception.__suppress_context__)
+            self.assertEqual(answers, [], "it was the retry's")
+
+            answers = [crash(), ollama.ResponseError(UNREAD, 500)]
+            llm = RecoveringChatOllama(model="gpt-oss")
+
+            async def achat(**params):
+                raise answers.pop(0)
+
+            llm._async_client = types.SimpleNamespace(chat=achat)
+            with self.assertRaises(ollama.ResponseError) as raised:
+                asyncio.run(llm.ainvoke([HumanMessage("hello")]))
+            self.assertNotIn("Patel", str(raised.exception))
+            self.assertEqual(answers, [], "it was the retry's")
+
+    def test_after_words_went_out_too(self):
+        """A model thinks out loud before its call: an error after the first
+        chunk is not retried, and goes without the call."""
+        llm = RecoveringChatOllama(model="gpt-oss")
+
+        def chat(**params):
+            def stream():
+                yield _chunk("Let me see. ")
+                raise ollama.ResponseError(UNREAD, 500)
+            return stream()
+
+        llm._client = types.SimpleNamespace(chat=chat)
+        with self.assertRaises(ollama.ResponseError) as raised:
+            list(llm.stream([HumanMessage("hello")]))
+        self.assertNotIn("Patel", str(raised.exception))
+
+    def test_async_too(self):
+        llm = RecoveringChatOllama(model="gpt-oss")
+
+        async def achat(**params):
+            raise ollama.ResponseError(UNREAD, 500)
+
+        llm._async_client = types.SimpleNamespace(chat=achat)
+        with self.assertRaises(ollama.ResponseError) as raised:
+            asyncio.run(llm.ainvoke([HumanMessage("hello")]))
+        self.assertNotIn("Patel", str(raised.exception))
 
 
 class TheBrainUsesIt(unittest.TestCase):

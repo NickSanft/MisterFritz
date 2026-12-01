@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import fixtures from "../../shared/protocol.fixtures.json";
 import wire from "../../avatar/wire.fixture.json";
 import { isWidgetPayload, type ClockPayload, type DeskPayload, type WeatherPayload } from "../../shared/protocol";
-import { CLOCK_FORMAT_CMD, clockText, deskText, parseClockFormat, untilNextMinute, weatherText } from "./text";
+import { CLOCK_FORMAT_CMD, clockText, deskNoteText, deskText, parseClockFormat, untilNextMinute, weatherText } from "./text";
 
 const CLOCK: ClockPayload = { now: "2026-11-29T21:41:07-06:00", zone: "America/Chicago" };
 
@@ -97,7 +97,7 @@ describe("the weather's words", () => {
 
 describe("his desk's words", () => {
   it("are the last exchange and when it ended, or none yet", () => {
-    const p: DeskPayload = { last: { asked: "What's on?", answered: "Nothing, sir.", mood: "dry", at: "2026-11-29T21:12:00Z" } };
+    const p: DeskPayload = { last: { asked: "What's on?", answered: "Nothing, sir.", mood: "dry", at: "2026-11-29T21:12:00Z" }, note: null };
     const t = deskText(p, { locale: "en-US" }, "UTC");
     expect(t?.asked).toBe("What's on?");
     expect(t?.answered).toBe("Nothing, sir.");
@@ -108,9 +108,21 @@ describe("his desk's words", () => {
     // A zone this browser doesn't know, or none: the page's own.
     expect(deskText(p, { locale: "en-US" }, "Mars/Olympus")?.at).toMatch(/^\d{1,2}:\d{2} [AP]M$/);
     expect(deskText(p, { locale: "en-US" })?.at).toMatch(/^\d{1,2}:\d{2} [AP]M$/);
-    expect(deskText({ last: null })).toBeNull();
-    expect(deskText({ last: { ...p.last!, at: "later" } })?.at).toBeNull();
-    expect(deskText({ last: { ...p.last!, at: "later" } }, { locale: "en-US" }, "UTC")?.at).toBeNull();
+    expect(deskText({ last: null, note: null })).toBeNull();
+    expect(deskText({ last: { ...p.last!, at: "later" }, note: null })?.at).toBeNull();
+    expect(deskText({ last: { ...p.last!, at: "later" }, note: null }, { locale: "en-US" }, "UTC")?.at).toBeNull();
+  });
+
+  it("end with his note and when he left it, or none", () => {
+    const p: DeskPayload = { last: null, note: { text: "Mind the kettle at four.", at: "2026-11-29T21:20:00Z" } };
+    expect(deskNoteText(p, { locale: "en-US" }, "UTC")).toEqual({ label: "Note, 9:20 PM", text: "Mind the kettle at four." });
+    // In the clock's zone, as the owner writes the time.
+    expect(deskNoteText(p, { locale: "en-US", hour12: false }, "America/Chicago")?.label).toBe("Note, 15:20");
+    // A zone this browser doesn't know: the page's own.
+    expect(deskNoteText(p, { locale: "en-US" }, "Mars/Olympus")?.label).toMatch(/^Note, \d{1,2}:\d{2} [AP]M$/);
+    // A time it can't read: the note alone.
+    expect(deskNoteText({ ...p, note: { ...p.note!, at: "later" } }, { locale: "en-US" }, "UTC")).toEqual({ label: "Note", text: "Mind the kettle at four." });
+    expect(deskNoteText({ last: null, note: null })).toBeNull();
   });
 });
 
@@ -121,7 +133,10 @@ describe("the brain's own samples", () => {
       expect(isWidgetPayload(name as "clock", payload), why).toBe(true);
       if (name === "clock") expect(clockText(payload as ClockPayload, 0), why).not.toBeNull();
       if (name === "weather") expect(weatherText(payload as WeatherPayload).now, why).toMatch(/°[FC]$/);
-      if (name === "desk") expect(() => deskText(payload as DeskPayload), why).not.toThrow();
+      if (name === "desk") {
+        expect(() => deskText(payload as DeskPayload), why).not.toThrow();
+        expect(() => deskNoteText(payload as DeskPayload), why).not.toThrow();
+      }
     }
     expect(new Set(valid.map((v) => v.name))).toEqual(new Set(["clock", "weather", "desk"]));
   });

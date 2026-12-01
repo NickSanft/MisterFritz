@@ -16,6 +16,9 @@ subscribes, each made by plain Python, never the model.
   cut short, something said); gone with the
   identity's conversation (forget, from privacy.forget_conversation), and a
   turn that was under way when it was forgotten leaves no exchange behind.
+  Beside it, the one-line note he left himself there (leave_note, from the
+  owner's desk_note tool), kept the same way: in memory only, gone with the
+  conversation, never left by a turn under way when it was forgotten.
   Each change is told to every watcher (companion_api, which sends it on).
 
 companion_api runs the feed (next_in says when to offer a widget again);
@@ -34,7 +37,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 import fritz_utils
-from companion_protocol import WIDGET_PAYLOADS, ClockPayload, DeskExchange, DeskPayload, WeatherPayload
+from companion_protocol import WIDGET_PAYLOADS, ClockPayload, DeskExchange, DeskNote, DeskPayload, WeatherPayload
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +62,8 @@ TIMED = ("clock", "weather")
 
 ASKED_MAX_CHARS = 200
 ANSWERED_MAX_CHARS = 400
+# His note: a short line, which the card shows whole, on three lines at most.
+NOTE_MAX_CHARS = 80
 
 # The WMO weather codes Open-Meteo reports, in words.
 WMO = {
@@ -221,21 +226,24 @@ WEATHER = _Weather()
 # ── desk ─────────────────────────────────────────────────────────────────────
 
 _LAST: dict[str, DeskExchange] = {}
+# The note he left himself on each identity's desk.
+_NOTES: dict[str, DeskNote] = {}
 # How many times each identity's desk has been forgotten: a turn notes it as
-# it begins, and records nothing if it has moved by the time it ends.
+# it begins, and records nothing (no exchange, no note) if it has moved by
+# the time it would.
 _FORGOTTEN: dict[str, int] = {}
-# Held over a record's check and its store, and over a forget, which come
-# from different threads (the companion's loop; a forget's caller): either
-# the forget comes first and the record is dropped, or the record does and
-# the forget takes it away. And over telling the watchers, so a desk hears
-# them in that order too.
+# Held over a record's (or a note's) check and its store, and over a
+# forget, which come from different threads (the companion's loop, a tool's,
+# a forget's caller): either the forget comes first and the record is
+# dropped, or the record does and the forget takes it away. And over telling
+# the watchers, so a desk hears them in that order too.
 _DESK_LOCK = threading.Lock()
-# Told the identity whenever its desk exchange changes.
+# Told the identity whenever its desk (its exchange or its note) changes.
 _WATCHERS: list = []
 
 
 def watch(callback) -> None:
-    """`callback(identity)` whenever an identity's desk exchange changes."""
+    """`callback(identity)` whenever an identity's desk changes."""
     _WATCHERS.append(callback)
 
 
@@ -372,7 +380,8 @@ def _cut(text: str, limit: int) -> str:
 
 
 def generation(identity: str) -> int:
-    """The identity's forgettings so far, for record_exchange's `since`."""
+    """The identity's forgettings so far, for record_exchange's and
+    leave_note's `since`."""
     return _FORGOTTEN.get(identity, 0)
 
 
@@ -396,16 +405,53 @@ def record_exchange(identity: str, asked: str, answered: str, mood: str | None,
     return exchange
 
 
+class Forgotten(Exception):
+    """The identity's desk was forgotten while the turn leaving a note on
+    it was under way: that conversation is gone, and the note goes with it."""
+
+
+def note_line(text: str) -> str:
+    """`text` as his note says it: plain text (Markdown's marks off, as the
+    exchange's answer), on one line, cut to NOTE_MAX_CHARS."""
+    return _cut(plain(text), NOTE_MAX_CHARS)
+
+
+def leave_note(identity: str, text: str, since: int | None = None) -> DeskNote | None:
+    """The note on the identity's desk is now `text` (as note_line says it),
+    left now; or, when nothing of it is left (an empty note), there is none.
+    Returns the note now there. Raises Forgotten, and leaves the desk as it
+    is, when it has been forgotten since `since` (its generation when the
+    turn began)."""
+    line = note_line(text)
+    note = DeskNote(text=line, at=datetime.now(timezone.utc).isoformat(timespec="seconds")) if line else None
+    with _DESK_LOCK:
+        if since is not None and since != generation(identity):
+            raise Forgotten(identity)
+        if note is not None:
+            _NOTES[identity] = note
+        elif _NOTES.pop(identity, None) is None:
+            return None
+        _changed(identity)
+    return note
+
+
+def note_of(identity: str) -> DeskNote | None:
+    """The note on the identity's desk, if any."""
+    return _NOTES.get(identity)
+
+
 def desk_payload(identity: str) -> DeskPayload:
-    return DeskPayload(last=_LAST.get(identity))
+    return DeskPayload(last=_LAST.get(identity), note=_NOTES.get(identity))
 
 
 def forget(identity: str) -> None:
-    """The identity's desk exchange gone (its conversation forgotten), and
-    any turn under way for it leaves none behind."""
+    """The identity's desk exchange and note gone (its conversation
+    forgotten), and any turn under way for it leaves neither behind."""
     with _DESK_LOCK:
         _FORGOTTEN[identity] = generation(identity) + 1
-        if _LAST.pop(identity, None) is not None:
+        had_last = _LAST.pop(identity, None) is not None
+        had_note = _NOTES.pop(identity, None) is not None
+        if had_last or had_note:
             _changed(identity)
 
 

@@ -31,9 +31,11 @@ front of this route.
 
 Identity: the client's id becomes `desktop-<id>`, which IDENTITY_LINKS may link
 one hop to another identity, the owner's Discord one say, whose memories,
-profile and name then follow. No turn here is checked for an admin's rights
-today, but the id is the client's own claim, so whoever holds the token can be
-any desk, and a desk linked to the owner is the owner.
+profile and name then follow. No turn here is checked for an admin's rights,
+but the owner's turns are offered the owner's tools (desk_note: see
+mister_fritz._per_user_tools), and the id is the client's own claim, so
+whoever holds the token can be any desk, and a desk linked to the owner is
+the owner.
 The desk keeps a thread of its own, `<identity>#desktop`, whatever
 THREADS_PER_CHANNEL says (plan 14, Q7).
 
@@ -76,9 +78,11 @@ before; none stops them. A name the brain doesn't feed is let be. Each named
 widget is sent at once, the timed ones again on their cadence (clock every
 minute, weather every quarter hour, or every two minutes while its fetch
 fails), each by a task of its own, so the clock never waits on the weather,
-all gone with the session; `desk` (the identity's last exchange at a desk) is
-sent at once and again to every desk of the identity that wants it after each
-turn that ends whole, unless the conversation was forgotten meanwhile.
+all gone with the session; `desk` (the identity's last exchange at a desk,
+and the note he left himself there) is sent at once and again to every desk
+of the identity that wants it after each turn that ends whole, unless the
+conversation was forgotten meanwhile, and whenever the note changes or is
+forgotten, from whatever thread (widgets.watch).
 
 Reminders (PR 14): a schedule that fires is sent, after its Discord channel,
 to every desk connected as its owner (scheduler.CompanionSink), as a

@@ -83,10 +83,14 @@
 }
 
 .desk-asked,
-.desk-answered {
+.desk-answered,
+.desk-note {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  /* A long word (an address, a path, a snake_case name) breaks where it
+     must, rather than running past the card's edge, unseen. */
+  overflow-wrap: anywhere;
 }
 
 .desk-asked {
@@ -102,4 +106,15 @@
 
 .desk-empty {
   color: var(--text-lo);
+}
+
+/* The note he left himself, under the exchange: its 80 characters and its
+   label ("Note, 10:20 PM") take about two lines at 11 pixels, so three
+   leave room for wide letters and the words' wrapping. Its label is in
+   its colour too (--text-lo is under 4.5:1 at this size). */
+.desk-note {
+  -webkit-line-clamp: 3;
+  margin-top: 6px;
+  font-size: var(--t-xs);
+  color: var(--text-mid);
 }

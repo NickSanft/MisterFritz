@@ -398,7 +398,9 @@ written as Windows' Region settings write it: its regional format, its
 format with its own digits keeps them as it writes them), read as the
 scene starts), the weather (now, what it
 feels like, today's high and low, the wind) and his desk (the last
-question and answer at a desk of yours, and when, by the clock). Each is a
+question and answer at a desk of yours, and when, by the clock; under it,
+the note he left himself there with his `desk_note` tool, and when, on
+three lines at most). Each is a
 quiet card: a faint panel in your mood's
 surface, its title in the theme's display face, times and figures in its
 monospace. A card shows once its widget has said something, and dims while
@@ -423,7 +425,9 @@ after the last (at once when you let go of a drag or a slider, or put a
 card back), one save at a time, and the scene moves the card when it
 hears the settings. A card moved or sized there is kept on the screen at
 the larger of its size then and its usual one (his desk's at its
-tallest, so it stays there whatever he says; the clock's and the
+tallest, note and all, so it stays there whatever he says; a desk put
+low down before his note came, so that a note now runs past the bottom,
+needs moving once; the clock's and the
 weather's at their widest usual words, though longer ones can still
 widen them), and is never sized past the screen; a place saved by hand
 need only have its corner from 0 to 99% across and down. The places are set

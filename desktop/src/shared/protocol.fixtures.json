@@ -1836,6 +1836,10 @@
             "answered": "A quarter past nine, sir.",
             "mood": "dry",
             "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
           }
         }
       },
@@ -1843,7 +1847,11 @@
         "why": "desk with last null",
         "name": "desk",
         "payload": {
-          "last": null
+          "last": null,
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
+          }
         }
       },
       {
@@ -1855,6 +1863,10 @@
             "answered": "A quarter past nine, sir.",
             "mood": null,
             "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
           }
         }
       },
@@ -1867,6 +1879,10 @@
             "answered": "A quarter past nine, sir.",
             "mood": "pleased",
             "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
           }
         }
       },
@@ -1879,6 +1895,10 @@
             "answered": "A quarter past nine, sir.",
             "mood": "alarmed",
             "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
           }
         }
       },
@@ -1891,7 +1911,24 @@
             "answered": "A quarter past nine, sir.",
             "mood": "weary",
             "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
           }
+        }
+      },
+      {
+        "why": "desk with note null",
+        "name": "desk",
+        "payload": {
+          "last": {
+            "asked": "what time is it",
+            "answered": "A quarter past nine, sir.",
+            "mood": "dry",
+            "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": null
         }
       }
     ],
@@ -2592,13 +2629,22 @@
       {
         "why": "desk: without last",
         "name": "desk",
-        "payload": {}
+        "payload": {
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
+          }
+        }
       },
       {
         "why": "desk: last: a string for an object",
         "name": "desk",
         "payload": {
-          "last": "x"
+          "last": "x",
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
+          }
         }
       },
       {
@@ -2609,6 +2655,10 @@
             "answered": "A quarter past nine, sir.",
             "mood": "dry",
             "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
           }
         }
       },
@@ -2621,6 +2671,10 @@
             "answered": "A quarter past nine, sir.",
             "mood": "dry",
             "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
           }
         }
       },
@@ -2633,6 +2687,10 @@
             "answered": "A quarter past nine, sir.",
             "mood": "dry",
             "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
           }
         }
       },
@@ -2644,6 +2702,10 @@
             "asked": "what time is it",
             "mood": "dry",
             "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
           }
         }
       },
@@ -2656,6 +2718,10 @@
             "answered": null,
             "mood": "dry",
             "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
           }
         }
       },
@@ -2668,6 +2734,10 @@
             "answered": 1,
             "mood": "dry",
             "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
           }
         }
       },
@@ -2679,6 +2749,10 @@
             "asked": "what time is it",
             "answered": "A quarter past nine, sir.",
             "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
           }
         }
       },
@@ -2691,6 +2765,10 @@
             "answered": "A quarter past nine, sir.",
             "mood": "nonsense",
             "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
           }
         }
       },
@@ -2703,6 +2781,10 @@
             "answered": "A quarter past nine, sir.",
             "mood": 1,
             "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
           }
         }
       },
@@ -2714,6 +2796,10 @@
             "asked": "what time is it",
             "answered": "A quarter past nine, sir.",
             "mood": "dry"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
           }
         }
       },
@@ -2726,6 +2812,10 @@
             "answered": "A quarter past nine, sir.",
             "mood": "dry",
             "at": null
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
           }
         }
       },
@@ -2737,6 +2827,129 @@
             "asked": "what time is it",
             "answered": "A quarter past nine, sir.",
             "mood": "dry",
+            "at": 1
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
+          }
+        }
+      },
+      {
+        "why": "desk: without note",
+        "name": "desk",
+        "payload": {
+          "last": {
+            "asked": "what time is it",
+            "answered": "A quarter past nine, sir.",
+            "mood": "dry",
+            "at": "2026-11-27T03:15:00+00:00"
+          }
+        }
+      },
+      {
+        "why": "desk: note: a string for an object",
+        "name": "desk",
+        "payload": {
+          "last": {
+            "asked": "what time is it",
+            "answered": "A quarter past nine, sir.",
+            "mood": "dry",
+            "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": "x"
+        }
+      },
+      {
+        "why": "desk: without note.text",
+        "name": "desk",
+        "payload": {
+          "last": {
+            "asked": "what time is it",
+            "answered": "A quarter past nine, sir.",
+            "mood": "dry",
+            "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "at": "2026-11-27T03:20:00+00:00"
+          }
+        }
+      },
+      {
+        "why": "desk: note.text: null where null isn't allowed",
+        "name": "desk",
+        "payload": {
+          "last": {
+            "asked": "what time is it",
+            "answered": "A quarter past nine, sir.",
+            "mood": "dry",
+            "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": null,
+            "at": "2026-11-27T03:20:00+00:00"
+          }
+        }
+      },
+      {
+        "why": "desk: note.text: a number for a string",
+        "name": "desk",
+        "payload": {
+          "last": {
+            "asked": "what time is it",
+            "answered": "A quarter past nine, sir.",
+            "mood": "dry",
+            "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": 1,
+            "at": "2026-11-27T03:20:00+00:00"
+          }
+        }
+      },
+      {
+        "why": "desk: without note.at",
+        "name": "desk",
+        "payload": {
+          "last": {
+            "asked": "what time is it",
+            "answered": "A quarter past nine, sir.",
+            "mood": "dry",
+            "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four."
+          }
+        }
+      },
+      {
+        "why": "desk: note.at: null where null isn't allowed",
+        "name": "desk",
+        "payload": {
+          "last": {
+            "asked": "what time is it",
+            "answered": "A quarter past nine, sir.",
+            "mood": "dry",
+            "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": null
+          }
+        }
+      },
+      {
+        "why": "desk: note.at: a number for a string",
+        "name": "desk",
+        "payload": {
+          "last": {
+            "asked": "what time is it",
+            "answered": "A quarter past nine, sir.",
+            "mood": "dry",
+            "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
             "at": 1
           }
         }
@@ -2751,6 +2964,10 @@
               "answered": "A quarter past nine, sir.",
               "mood": "dry",
               "at": "2026-11-27T03:15:00+00:00"
+            },
+            "note": {
+              "text": "Mind the kettle at four.",
+              "at": "2026-11-27T03:20:00+00:00"
             }
           }
         ]

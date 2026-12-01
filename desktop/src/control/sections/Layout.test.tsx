@@ -270,16 +270,16 @@ describe("Settings › Layout", () => {
   it("keeps a card on the copy as it is moved or sized, at the larger of its size and its usual one", async () => {
     // His desk is drawn 9.75% by 13.5% at scale 1 (the fixture's sizes),
     // but kept on the screen at its usual size there, at its tallest:
-    // 300 by 159 CSS pixels, 19.53% by 16.9%. So no further than 80.4%
-    // across and 83.1% down.
+    // 300 by 210 CSS pixels, 19.53% by 22.32%. So no further than 80.4%
+    // across and 77.6% down.
     const t = setup();
     const desk = t.chip("desk");
     desk.dispatchEvent(pointer("pointerdown", onCopy(DEFAULTS.desk.x + 1, DEFAULTS.desk.y + 1)));
     desk.dispatchEvent(pointer("pointermove", onCopy(120, 140)));
-    expect(at(desk)).toMatchObject({ left: "80.4%", top: "83.1%" });
+    expect(at(desk)).toMatchObject({ left: "80.4%", top: "77.6%" });
     desk.dispatchEvent(pointer("pointerup", onCopy(120, 140)));
-    expect(t.asked.map((a) => a.place)).toEqual([{ x: 80.4, y: 83.1, scale: 1 }]);
-    t.setSaved({ desk: { x: 80.4, y: 83.1, scale: 1 } });
+    expect(t.asked.map((a) => a.place)).toEqual([{ x: 80.4, y: 77.6, scale: 1 }]);
+    t.setSaved({ desk: { x: 80.4, y: 77.6, scale: 1 } });
     t.asked[0]!.answer(true);
     await settle();
     // Its Across slider ends there too.
@@ -287,7 +287,7 @@ describe("Settings › Layout", () => {
     expect(across.max).toBe("80.4");
     // Bigger, it is drawn in as far as it must be.
     fireEvent.input(t.getByRole("slider", { name: "Size of his desk" }), { target: { value: "2" } });
-    expect(at(desk)).toMatchObject({ left: "60.9%", top: "66.2%" });
+    expect(at(desk)).toMatchObject({ left: "60.9%", top: "55.3%" });
     expect(across.max).toBe("60.9");
     // The arrow keys stop at the edges.
     fireEvent.keyDown(desk, { key: "ArrowRight", shiftKey: true });

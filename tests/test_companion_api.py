@@ -1389,7 +1389,7 @@ class TestWidgets(CompanionTest):
 
     def setUp(self):
         super().setUp()
-        for d in (widgets._LAST, widgets._FORGOTTEN):
+        for d in (widgets._LAST, widgets._NOTES, widgets._FORGOTTEN):
             self.stack.enter_context(patch.dict(d, clear=True))
         self.weather = MagicMock()
 
@@ -1417,7 +1417,7 @@ class TestWidgets(CompanionTest):
         while len(got) < 3:
             f = self.widget(ws)
             got[f["name"]] = f
-        self.assertEqual(got["desk"], {"type": "widget", "name": "desk", "payload": {"last": None}, "ttl_s": 0})
+        self.assertEqual(got["desk"], {"type": "widget", "name": "desk", "payload": {"last": None, "note": None}, "ttl_s": 0})
         clock = got["clock"]["payload"]
         self.assertEqual((clock["zone"], got["clock"]["ttl_s"]), ("UTC", 120))
         self.assertTrue(clock["now"].endswith("+00:00"))
@@ -1609,6 +1609,29 @@ class TestWidgets(CompanionTest):
         self.assertEqual(self.widget(b, "desk")["payload"]["last"]["asked"], "good evening")
         self.subscribe(other, "clock")
         self.assertEqual(self.widget(other)["name"], "clock", "another identity's desk isn't told")
+
+    def test_a_note_left_from_any_thread_reaches_every_desk_of_the_identity(self):
+        """desk_note runs in a tool's thread, on any surface's turn (Discord,
+        the web chat, a desk): the note is sent at once to every desk of the
+        identity that wants his desk, and to no other."""
+        client = self.client(COMPANION_MAX_CLIENTS=3)
+        a, _ = self.desk(client)
+        b, _ = self.desk(client)
+        other, _ = self.desk(client, client={"id": "other-pc", "name": "Other", "caps": ["text"]})
+        for ws in (a, b, other):
+            self.subscribe(ws, "desk")
+            self.widget(ws, "desk")
+        t = threading.Thread(target=widgets.leave_note, args=("desktop-nick-pc", "Mind the kettle at four."))
+        t.start()
+        t.join()
+        for ws in (a, b):
+            note = self.widget(ws, "desk")["payload"]["note"]
+            self.assertEqual(note["text"], "Mind the kettle at four.")
+        self.subscribe(other, "clock")
+        self.assertEqual(self.widget(other)["name"], "clock", "another identity's desk isn't told")
+        # Forgotten with the conversation, and said so.
+        widgets.forget("desktop-nick-pc")
+        self.assertIsNone(self.widget(a, "desk")["payload"]["note"])
 
     def test_a_desk_gone_takes_its_feed_with_it(self):
         ws, _ = self.desk()

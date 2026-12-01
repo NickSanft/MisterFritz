@@ -106,6 +106,8 @@ SAMPLE_BY_MODEL = {
     ("DeskExchange", "asked"): "what time is it",
     ("DeskExchange", "answered"): "A quarter past nine, sir.",
     ("DeskExchange", "at"): "2026-11-27T03:15:00+00:00",
+    ("DeskNote", "text"): "Mind the kettle at four.",
+    ("DeskNote", "at"): "2026-11-27T03:20:00+00:00",
 }
 
 

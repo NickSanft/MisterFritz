@@ -21,9 +21,9 @@ describe("the widgets laid out", () => {
     // Each card's height at scale 1 in CSS pixels, from widgets.css and
     // tokens.css (jsdom lays nothing out; the live check measures them),
     // his desk's at its tallest: the question at its two lines, the answer
-    // at its four. Below 960 pixels a card keeps its size while the gaps
+    // at its four, his note at its three. Below 960 pixels a card keeps its size while the gaps
     // shrink with the screen; above, both grow together.
-    const TALL: Record<WidgetName, number> = { clock: 81, weather: 122, desk: 159 };
+    const TALL: Record<WidgetName, number> = { clock: 81, weather: 122, desk: 210 };
     for (const work of [480, 569, 720, 912]) {
       for (let i = 1; i < WIDGETS.length; i++) {
         const above = WIDGETS[i - 1]!;

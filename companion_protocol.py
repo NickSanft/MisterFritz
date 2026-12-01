@@ -257,10 +257,20 @@ class DeskExchange(BaseModel):
     at: str
 
 
+class DeskNote(BaseModel):
+    """A note he left himself on the desk (the owner's desk_note tool): one
+    line of plain text, cut to its first eighty or so characters, and when
+    he left it (ISO 8601, UTC)."""
+    text: str
+    at: str
+
+
 class DeskPayload(BaseModel):
     """His desk: the last exchange at a desk of this identity since the
-    brain started, or none yet."""
+    brain started, or none yet; and the note he left himself there, or
+    none."""
     last: DeskExchange | None
+    note: DeskNote | None
 
 
 WIDGET_PAYLOADS: dict[str, type[BaseModel]] = {

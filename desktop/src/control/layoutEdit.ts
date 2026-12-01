@@ -26,12 +26,13 @@ import { sizeOf, type Size } from "../wallpaper/widgets/measure";
  * layout.test.ts's). The clock at a 12-hour "10:00 PM" (eight Space Mono
  * glyphs at 34 pixels, and its padding); the weather with a three-figure
  * temperature and a two-figure wind; his desk at its tallest, its question
- * at two lines and his answer at four (its width is fixed). Words longer
+ * at two lines, his answer at four and his note at three (its width is
+ * fixed). Words longer
  * than these can still widen a card. */
 export const USUAL_PX: Readonly<Record<WidgetName, { width: number; height: number }>> = {
   clock: { width: 200, height: 81 },
   weather: { width: 260, height: 122 },
-  desk: { width: 300, height: 159 },
+  desk: { width: 300, height: 210 },
 };
 
 /** The copy's shape until Windows says: a 16:10 screen. */

@@ -7,6 +7,7 @@ wrapped in a try/except in the source, so it won't fail. The DB and chroma
 directory creation are lightweight and acceptable in a test environment.
 """
 import json
+import logging
 import pathlib
 import re
 import unittest
@@ -432,6 +433,64 @@ class TestTheOneShotReminderBelongsToWhoeverAskedForIt(unittest.TestCase):
         self.assertEqual(len(calls), 1, "expected exactly one call site")
         self.assertEqual([getattr(arg, "id", None) for arg in calls[0].args],
                          ["user_id", "channel_id", "schedule_manager"])
+
+
+class TestHisDeskNote(unittest.TestCase):
+    """PR 13: desk_note leaves his note on the caller's desk (the executor
+    offers it to the owner alone), never one a forgotten conversation's turn
+    would leave, and never logs its words."""
+
+    OWNER = "discord-1"
+
+    def setUp(self):
+        import widgets
+        self.widgets = widgets
+        for d in (widgets._LAST, widgets._NOTES, widgets._FORGOTTEN):
+            p = patch.dict(d, clear=True)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _leave(self, note, user_id=OWNER, since=None):
+        tool = agent_tools.make_desk_note_tool(user_id)
+        return tool.invoke({"note": note}, config={"metadata": {"desk_since": since}})
+
+    def test_it_leaves_the_note_on_the_callers_desk_and_says_what_it_left(self):
+        reply = self._leave("**Mind** the kettle\nat four.")
+        self.assertEqual(self.widgets.note_of(self.OWNER).text, "Mind the kettle at four.")
+        self.assertEqual(reply, "Left on your desk: Mind the kettle at four.")
+        self.assertIsNone(self.widgets.note_of("discord-2"))
+
+    def test_an_empty_note_takes_it_away(self):
+        self._leave("n")
+        self.assertEqual(self._leave(""), "There is no note on your desk now.")
+        self.assertIsNone(self.widgets.note_of(self.OWNER))
+
+    def test_a_turn_under_way_when_it_was_forgotten_leaves_none(self):
+        since = self.widgets.generation(self.OWNER)
+        self.widgets.forget(self.OWNER)
+        reply = self._leave("n", since=since)
+        self.assertIn("forgotten", reply)
+        self.assertIsNone(self.widgets.note_of(self.OWNER))
+        # A turn begun since leaves one.
+        self._leave("n", since=self.widgets.generation(self.OWNER))
+        self.assertIsNotNone(self.widgets.note_of(self.OWNER))
+
+    def test_an_unidentified_caller_leaves_nothing(self):
+        reply = self._leave("n", user_id="")
+        self.assertIn("don't know whose desk", reply)
+        self.assertEqual(self.widgets._NOTES, {})
+
+    def test_the_model_sees_the_note_alone_and_its_limit(self):
+        tool = agent_tools.make_desk_note_tool(self.OWNER)
+        self.assertEqual(set(tool.args), {"note"})
+        self.assertIn(f"{self.widgets.NOTE_MAX_CHARS} characters", tool.description)
+
+    def test_its_words_are_never_logged(self):
+        with self.assertLogs(level="DEBUG") as logs:
+            logging.getLogger("tests").debug("start")
+            self._leave("a very private kettle")
+            self._leave("a very private kettle", user_id="")
+        self.assertNotIn("private kettle", "\n".join(logs.output))
 
 
 if __name__ == "__main__":

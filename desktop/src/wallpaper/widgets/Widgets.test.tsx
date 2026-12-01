@@ -10,7 +10,10 @@ const WEATHER = {
   temperature: 51.3, feels_like: 47.9, high: 58.1, low: 39.2, unit: "F", code: 2, summary: "Partly cloudy",
   wind: 7.4, wind_unit: "mph", is_day: true, observed_at: "2026-11-29T15:15-06:00",
 };
-const DESK = { last: { asked: "What's on tonight?", answered: "Nothing at all, sir.", mood: "dry", at: "2026-11-29T21:12:00Z" } };
+const DESK = {
+  last: { asked: "What's on tonight?", answered: "Nothing at all, sir.", mood: "dry", at: "2026-11-29T21:12:00Z" },
+  note: null,
+};
 
 function props(more: Partial<WidgetsProps> = {}): WidgetsProps {
   return {
@@ -93,8 +96,33 @@ describe("the widgets on the scene", () => {
   });
 
   it("say so when nothing has been asked at a desk yet", () => {
-    const { container } = render(() => <Widgets {...props({ heard: { desk: { payload: { last: null }, at: 0 } } })} />);
+    const { container } = render(() => <Widgets {...props({ heard: { desk: { payload: { last: null, note: null }, at: 0 } } })} />);
     expect(card(container, "desk")?.textContent).toContain("Nothing asked at a desk yet.");
+    expect(card(container, "desk")?.querySelector(".desk-note")).toBeNull();
+  });
+
+  it("show the note he left himself on his desk, under the exchange, by the clock's time", () => {
+    const note = { text: "Mind the kettle at four.", at: "2026-11-29T21:20:00Z" };
+    // The clock in Kathmandu, 5:45 ahead of UTC (no machine's own zone, so
+    // the card's wiring of the clock's zone shows): 21:20 UTC is 3:05 AM.
+    const clock = { now: "2026-11-30T03:26:07+05:45", zone: "Asia/Kathmandu" };
+    const heard = { clock: { payload: clock, at: 0 }, desk: { payload: { ...DESK, note }, at: 0 } };
+    const { container } = render(() => <Widgets {...props({ heard })} />);
+    const line = card(container, "desk")?.querySelector(".desk-note");
+    expect(line?.textContent).toBe("Note, 3:05 AM Mind the kettle at four.");
+    // Its label in the note's own colour, not the small print's (--text-lo
+    // is under 4.5:1 at this size), in the monospace times are in.
+    const label = line?.querySelector("span");
+    expect(label?.textContent).toBe("Note, 3:05 AM");
+    expect([...(label?.classList ?? [])]).toEqual(["mono"]);
+    // In the owner's own format, as the clock and the exchange are.
+    const own = render(() => <Widgets {...props({ heard, format: { locale: "en-US", hour12: false } })} />);
+    expect(card(own.container, "desk")?.querySelector(".desk-note span")?.textContent).toBe("Note, 03:05");
+    expect(line?.previousElementSibling?.classList.contains("desk-answered")).toBe(true);
+    // With nothing asked yet, the note still shows.
+    const alone = render(() => <Widgets {...props({ heard: { desk: { payload: { last: null, note }, at: 0 } } })} />);
+    expect(card(alone.container, "desk")?.textContent).toContain("Nothing asked at a desk yet.");
+    expect(card(alone.container, "desk")?.querySelector(".desk-note")?.textContent).toMatch(/^Note, \d{1,2}:\d{2} [AP]M Mind the kettle at four\.$/);
   });
 
   it("sit at their saved places, scaled with the monitor", () => {

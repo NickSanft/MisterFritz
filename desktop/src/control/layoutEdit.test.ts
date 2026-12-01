@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { MAX_SCALE, MIN_SCALE, PLACE_MAX } from "../wallpaper/widgets/layout";
 import { sizeOf } from "../wallpaper/widgets/measure";
 import {
@@ -44,8 +46,36 @@ describe("Settings › Layout's arithmetic", () => {
     expect(roomOf("clock", big)).toEqual({ w: 30, h: usual.h });
     // Unmeasured, its usual size; his desk's usual is its tallest.
     expect(roomOf("desk", { ...big, sizes: {} })).toEqual(sizeAt("desk", { ...big, sizes: {} }));
-    expect(USUAL_PX.desk.height).toBe(159);
+    expect(USUAL_PX.desk.height).toBe(210);
     expect(roomOf("weather", null)).toEqual(sizeAt("weather", null));
+  });
+
+  it("has his desk's usual height from its card's lines at their most", () => {
+    // widgets.css (jsdom lays nothing out): a 1-pixel border and 12 pixels
+    // of padding top and bottom; the head (--t-h3, 16 pixels) and 6 below
+    // it; the question at two lines and the answer at four (--t-sm, 12.5),
+    // 4 between; the note at three (--t-xs, 11), 6 above it; lines at 1.35.
+    const css = readFileSync(join(process.cwd(), "src", "wallpaper", "widgets", "widgets.css"), "utf8");
+    // Every rule whose selector list ends with it, together: `.desk-note {`
+    // and the shared `.desk-asked,\n.desk-answered,\n.desk-note {` for
+    // .desk-note; `.desk-answered {` alone for .desk-answered.
+    const rule = (sel: string): string =>
+      [...css.matchAll(new RegExp(`(?:^|\\n)${sel.replace(".", "\\.")} \\{([^}]*)\\}`, "g"))].map((m) => m[1]).join("\n");
+    expect(rule(".widget")).toMatch(/padding: 12px 14px;[\s\S]*border: 1px solid[\s\S]*font-size: var\(--t-sm\);\s*line-height: 1\.35;/);
+    expect(rule(".widget-head")).toMatch(/margin-bottom: 6px;/);
+    expect(rule(".widget-title")).toMatch(/font-size: var\(--t-h3\);/);
+    expect(rule(".desk-asked")).toMatch(/-webkit-line-clamp: 2;[\s\S]*margin-bottom: 4px;/);
+    expect(rule(".desk-answered")).toMatch(/-webkit-line-clamp: 4;/);
+    // A long word breaks rather than running wide, so the clamps hold.
+    for (const sel of [".desk-asked", ".desk-answered", ".desk-note"]) {
+      expect(css, sel).toMatch(new RegExp(`${sel.replace(".", "\\.")}[,\\s][^{]*\\{[^}]*overflow-wrap: anywhere;`));
+    }
+    expect(rule(".desk-note")).toMatch(/-webkit-line-clamp: 3;[\s\S]*margin-top: 6px;\s*font-size: var\(--t-xs\);/);
+    const tokens = readFileSync(join(process.cwd(), "src", "divora", "tokens.css"), "utf8");
+    for (const [t, px] of [["h3", 16], ["sm", 12.5], ["xs", 11]] as const) expect(tokens).toContain(`--t-${t}: ${px}px;`);
+    const line = 1.35;
+    const tallest = 2 * 1 + 2 * 12 + 16 * line + 6 + 2 * 12.5 * line + 4 + 4 * 12.5 * line + 6 + 3 * 11 * line;
+    expect(USUAL_PX.desk.height).toBe(Math.ceil(tallest));
   });
 
   it("never sizes a card past the screen", () => {

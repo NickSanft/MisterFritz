@@ -246,7 +246,7 @@ class TestTheWeather(unittest.TestCase):
 
 class TestHisDesk(unittest.TestCase):
     def setUp(self):
-        for d in (widgets._LAST, widgets._FORGOTTEN):
+        for d in (widgets._LAST, widgets._NOTES, widgets._FORGOTTEN):
             p = patch.dict(d, clear=True)
             p.start()
             self.addCleanup(p.stop)
@@ -255,7 +255,7 @@ class TestHisDesk(unittest.TestCase):
         self.addCleanup(widgets._WATCHERS.remove, self.told.append)
 
     def test_none_yet(self):
-        self.assertEqual(widgets.desk_payload("desktop-x"), DeskPayload(last=None))
+        self.assertEqual(widgets.desk_payload("desktop-x"), DeskPayload(last=None, note=None))
 
     def test_his_answer_as_plain_text_as_the_bubble_shows_it(self):
         # bubble.test.ts's plainText cases, rule for rule.
@@ -407,6 +407,97 @@ class TestHisDesk(unittest.TestCase):
         with self.assertLogs(widgets.logger, logging.ERROR):
             widgets.record_exchange("desktop-x", "q", "a", None)
         self.assertEqual(widgets.desk_payload("desktop-x").last.asked, "q")
+
+
+class TestHisNote(unittest.TestCase):
+    """PR 13: the note he leaves himself on the identity's desk (the owner's
+    desk_note tool), kept as the last exchange is: in memory, told to every
+    watcher, gone with the conversation."""
+
+    def setUp(self):
+        for d in (widgets._LAST, widgets._NOTES, widgets._FORGOTTEN):
+            p = patch.dict(d, clear=True)
+            p.start()
+            self.addCleanup(p.stop)
+        self.told = []
+        widgets.watch(self.told.append)
+        self.addCleanup(widgets._WATCHERS.remove, self.told.append)
+
+    def test_a_note_is_one_short_line_of_plain_text_and_when(self):
+        note = widgets.leave_note("desktop-x", "**Mind** the\n  kettle   at *four*.")
+        self.assertEqual(note.text, "Mind the kettle at four.")
+        self.assertTrue(note.at.endswith("+00:00"), note.at)
+        self.assertEqual(widgets.desk_payload("desktop-x").note, note)
+        self.assertEqual(widgets.note_of("desktop-x"), note)
+        self.assertEqual(self.told, ["desktop-x"])
+        long = widgets.leave_note("desktop-x", "word " * 40).text
+        self.assertEqual(len(long), widgets.NOTE_MAX_CHARS)
+        self.assertTrue(long.endswith("…"))
+        self.assertNotIn("\n", widgets.note_line("a\n\nb"))
+
+    def test_a_new_note_replaces_the_old_and_an_empty_one_takes_it_away(self):
+        widgets.leave_note("desktop-x", "first")
+        widgets.leave_note("desktop-x", "second")
+        self.assertEqual(widgets.note_of("desktop-x").text, "second")
+        # Nothing left of it as plain text is no note.
+        self.assertIsNone(widgets.leave_note("desktop-x", "```\n```\n \t"))
+        self.assertIsNone(widgets.desk_payload("desktop-x").note)
+        self.assertEqual(self.told, ["desktop-x"] * 3)
+        # None there to take away: nobody told.
+        self.assertIsNone(widgets.leave_note("desktop-x", ""))
+        self.assertEqual(len(self.told), 3)
+
+    def test_each_identity_its_own(self):
+        widgets.leave_note("desktop-x", "mine")
+        self.assertIsNone(widgets.note_of("desktop-y"))
+        self.assertIsNone(widgets.desk_payload("desktop-y").note)
+
+    def test_beside_the_last_exchange_and_forgotten_with_it(self):
+        widgets.record_exchange("desktop-x", "q", "a", None)
+        widgets.leave_note("desktop-x", "n")
+        self.assertEqual(widgets.desk_payload("desktop-x").last.asked, "q")
+        del self.told[:]
+        widgets.forget("desktop-x")
+        self.assertEqual(widgets.desk_payload("desktop-x"), DeskPayload(last=None, note=None))
+        self.assertEqual(self.told, ["desktop-x"], "told once")
+        # A note alone is forgotten too, and told.
+        widgets.leave_note("desktop-x", "n")
+        widgets.forget("desktop-x")
+        self.assertIsNone(widgets.note_of("desktop-x"))
+        self.assertEqual(self.told, ["desktop-x"] * 3)
+
+    def test_a_turn_under_way_when_it_was_forgotten_leaves_no_note(self):
+        widgets.leave_note("desktop-x", "kept")
+        since = widgets.generation("desktop-x")
+        widgets.forget("desktop-x")
+        del self.told[:]
+        for text in ("new", ""):
+            with self.assertRaises(widgets.Forgotten):
+                widgets.leave_note("desktop-x", text, since=since)
+        self.assertIsNone(widgets.note_of("desktop-x"))
+        self.assertEqual(self.told, [], "nobody told of it")
+        # A turn begun after the forget leaves one; each identity counts its own.
+        self.assertIsNotNone(widgets.leave_note("desktop-x", "n", since=widgets.generation("desktop-x")))
+        self.assertIsNotNone(widgets.leave_note("desktop-y", "n", since=0))
+
+    def test_a_note_holds_the_lock_as_a_record_does(self):
+        held, told = [], []
+        real = widgets.generation
+
+        def noting(identity):
+            held.append(widgets._DESK_LOCK.locked())
+            return real(identity)
+
+        def watcher(identity):
+            told.append(widgets._DESK_LOCK.locked())
+
+        widgets.watch(watcher)
+        self.addCleanup(widgets._WATCHERS.remove, watcher)
+        with patch.object(widgets, "generation", noting):
+            widgets.leave_note("desktop-x", "n", since=0)
+            widgets.leave_note("desktop-x", "", since=0)
+        self.assertEqual(held, [True, True])
+        self.assertEqual(told, [True, True])
 
 
 class TestWhatEachHolds(unittest.TestCase):

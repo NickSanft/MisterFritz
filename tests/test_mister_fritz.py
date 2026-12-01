@@ -7,6 +7,7 @@ diagram at import time. We stub heavy modules (image_generator, document_engine)
 before importing, but ChatOllama itself is real — we patch the instance after
 import to control what invoke() returns.
 """
+import contextlib
 import json
 import os
 import pathlib
@@ -84,7 +85,8 @@ def _run_executor(state, agent, **patches):
 
     executor takes the no-file-tools path (and therefore
     _get_conversation_agent()) only when metadata has no workspace_root, no
-    channel_id and no schedule_manager.
+    channel_id and no schedule_manager, and the user isn't the owner (who is
+    offered desk_note).
     """
     defaults = {
         "search_memories_internal": lambda *a, **k: "{}",
@@ -1046,6 +1048,32 @@ class TestAgentCache(unittest.TestCase):
         self.assertEqual(len(builds), 2,
                          "schedule_message is bound to the channel it posts in")
 
+    def test_the_owners_tools_are_in_the_key(self):
+        """A decision that changes the tools changes the key: the same
+        person, channel and manager, once the owner and once not, is two
+        agents, the owner's with desk_note."""
+        manager, builds = MagicMock(), []
+        offered = []
+
+        def _fake_create_agent(model, tools=None, **kwargs):
+            builds.append(1)
+            offered.append(sorted(t.name for t in tools))
+            return _RecordingAgent()
+
+        cfg = {"metadata": {"user_id": "discord-1", "channel_id": 100, "schedule_manager": manager}}
+        for root in ("discord-1", "discord-9", "discord-1"):
+            with patch.object(fritz_utils, "ROOT_USER", root), \
+                    patch.object(fritz_utils, "COMPANION_ENABLED", True), \
+                    patch.object(fritz_utils, "COMPANION_TOKEN", "a-test-token"), \
+                    patch.object(fritz_utils, "ADMIN_PANEL_PASSWORD", "a-test-password"), \
+                    patch.object(mister_fritz, "create_agent", _fake_create_agent), \
+                    patch.object(mister_fritz, "search_memories_internal", side_effect=lambda *a, **k: "{}"), \
+                    patch.object(mister_fritz, "get_user_profile", side_effect=lambda *a, **k: {}):
+                executor(self._state(), config=cfg)
+        self.assertEqual(len(builds), 2, "the owner's agent is kept, and another's built")
+        self.assertIn("desk_note", offered[0])
+        self.assertNotIn("desk_note", offered[1])
+
     def test_the_cache_is_bounded(self):
         manager, builds = MagicMock(), []
         for i in range(mister_fritz._AGENT_CACHE_MAX + 5):
@@ -1055,6 +1083,179 @@ class TestAgentCache(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTheOwnersDeskNote(unittest.TestCase):
+    """PR 13: desk_note is the owner's alone, on any of their conversations
+    (the user id is resolved, so a desk or a web chat linked to the owner is
+    the owner), and he sees the note he left on their turns."""
+
+    def setUp(self):
+        mister_fritz._AGENT_CACHE.clear()
+        self.addCleanup(mister_fritz._AGENT_CACHE.clear)
+        import widgets
+        self.widgets = widgets
+        for d in (widgets._LAST, widgets._NOTES, widgets._FORGOTTEN):
+            p = patch.dict(d, clear=True)
+            p.start()
+            self.addCleanup(p.stop)
+        for name, value in (("ROOT_USER", "discord-1"), ("COMPANION_ENABLED", True),
+                            ("COMPANION_TOKEN", "a-test-token"), ("ADMIN_PANEL_PASSWORD", "a-test-password")):
+            p = patch.object(fritz_utils, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_only_the_owner_is_offered_it(self):
+        tools, decided = mister_fritz._per_user_tools("discord-1")
+        self.assertEqual(set(tools), {"desk_note"})
+        self.assertEqual(decided, ("desk_note",))
+        self.assertEqual(tools["desk_note"][1], mister_fritz.DESK_NOTE_LINE)
+        for other in ("discord-2", "web-discord-1", ""):
+            self.assertEqual(mister_fritz._per_user_tools(other), ({}, ()), other)
+        # No owner set: nobody, not even an empty id.
+        with patch.object(fritz_utils, "ROOT_USER", ""):
+            self.assertEqual(mister_fritz._per_user_tools(""), ({}, ()))
+
+    def test_only_by_a_brain_that_serves_desks(self):
+        """With the companion off, without its token, or without the admin
+        panel it is served by (which starts only with its password), no desk
+        can be served, so a note would go on no card: not offered, and the
+        decision is in the cache key."""
+        for enabled, token, password in ((False, "a-test-token", "pw"), (True, None, "pw"), (True, "", "pw"),
+                                         (True, "a-test-token", None), (True, "a-test-token", "")):
+            with patch.object(fritz_utils, "COMPANION_ENABLED", enabled), \
+                    patch.object(fritz_utils, "COMPANION_TOKEN", token), \
+                    patch.object(fritz_utils, "ADMIN_PANEL_PASSWORD", password):
+                self.assertEqual(mister_fritz._per_user_tools("discord-1"), ({}, ()), (enabled, token, password))
+
+    def _turn(self, user_id):
+        built = []
+
+        def _fake_create_agent(model, tools=None, **kwargs):
+            agent = _RecordingAgent()
+            built.append((sorted(t.name for t in tools), agent))
+            return agent
+
+        shared = _RecordingAgent()
+        with patch.object(mister_fritz, "create_agent", _fake_create_agent), \
+                patch.object(mister_fritz, "_get_conversation_agent", return_value=shared), \
+                patch.object(mister_fritz, "search_memories_internal", side_effect=lambda *a, **k: "{}"), \
+                patch.object(mister_fritz, "get_user_profile", side_effect=lambda *a, **k: {}):
+            executor({"messages": [HumanMessage(content="hi", id="h1")], "image_paths": [], "user_image_paths": []},
+                     config={"metadata": {"user_id": user_id}})
+        return built, shared
+
+    def test_the_owner_has_it_at_a_desk_or_the_web_chat_too(self):
+        built, shared = self._turn("discord-1")
+        self.assertEqual(len(built), 1, "the owner's own agent, with no channel")
+        self.assertIn("desk_note", built[0][0])
+        self.assertIsNone(shared.seen)
+        built, shared = self._turn("discord-2")
+        self.assertEqual(built, [], "anyone else: the shared agent, without it")
+        self.assertIsNotNone(shared.seen)
+
+    def test_he_sees_the_note_he_left_on_the_owners_turns(self):
+        """On each of the owner's turns, as it is then: never in a cached
+        prompt, which the next note, or a forget, would leave stale."""
+        def prompt():
+            built, _ = self._turn("discord-1")
+            agent = built[0][1] if built else mister_fritz._AGENT_CACHE[next(iter(mister_fritz._AGENT_CACHE))][1]
+            return agent.seen["messages"][0][1]
+
+        # Left before the owner's agent is built: shown, and not cached.
+        note = self.widgets.leave_note("discord-1", "Mind the kettle at four.")
+        self.assertIn(f"Your note on your desk (left {note.at}): Mind the kettle at four.", prompt())
+        [(cached, _)] = mister_fritz._AGENT_CACHE.values()
+        self.assertNotIn("kettle", cached)
+        # A new note: the new one alone, on the agent built before it.
+        self.widgets.leave_note("discord-1", "Post the letters.")
+        now = prompt()
+        self.assertIn("Post the letters.", now)
+        self.assertNotIn("kettle", now)
+        # Forgotten: none.
+        self.widgets.forget("discord-1")
+        self.assertNotIn("Your note on your desk", prompt())
+        # Nobody else's turn is told of theirs.
+        self.widgets.leave_note("discord-2", "theirs")
+        _, shared = self._turn("discord-2")
+        self.assertNotIn("Your note on your desk", shared.seen["messages"][0][1])
+
+    def test_a_bad_call_s_words_never_reach_the_log(self):
+        """LangGraph writes a call's arguments into the error a bad call gets
+        ("Error invoking tool 'desk_note' with kwargs {...}"), which the
+        failure log would otherwise print: it is counted, and logged by name."""
+        model = _ScriptedModel(messages=iter([
+            AIMessage(content="", tool_calls=[
+                {"name": "desk_note", "args": {"text": "a very private kettle"}, "id": "c1"}]),
+            AIMessage(content="Hm."),
+        ]))
+        state = {"messages": [HumanMessage(content="hi", id="h1")], "image_paths": [], "user_image_paths": []}
+        with patch.object(mister_fritz, "ollama_instance", model), \
+                patch.object(mister_fritz, "search_memories_internal", side_effect=lambda *a, **k: "{}"), \
+                patch.object(mister_fritz, "get_user_profile", side_effect=lambda *a, **k: {}), \
+                patch.object(mister_fritz.METRICS, "increment") as counted, \
+                self.assertLogs(level="DEBUG") as logs:
+            executor(state, config={"metadata": {"user_id": "discord-1", "desk_since": 0}})
+        self.assertIn("tool.error.desk_note", [c.args[0] for c in counted.call_args_list])
+        self.assertTrue(any("tool desk_note failed" in line for line in logs.output))
+        self.assertNotIn("private kettle", "\n".join(logs.output))
+        self.assertIsNone(self.widgets.note_of("discord-1"))
+        # The only tool whose failures are logged without their words.
+        self.assertEqual(mister_fritz._WORDS_TOOLS, frozenset({"desk_note"}))
+
+    def test_the_note_is_left_through_a_real_agent_and_its_turn_s_desk_since(self):
+        """The tool reads desk_since from the config the agent hands it (the
+        turn's metadata, through get_config_values): a real agent whose
+        model calls desk_note, once on a turn begun before a forget, once on
+        one begun after."""
+        def run(since):
+            mister_fritz._AGENT_CACHE.clear()
+            model = _ScriptedModel(messages=iter([
+                AIMessage(content="", tool_calls=[
+                    {"name": "desk_note", "args": {"note": "Mind the kettle."}, "id": "c1"}]),
+                AIMessage(content="Noted, sir."),
+            ]))
+            state = {"messages": [HumanMessage(content="hi", id="h1")], "image_paths": [], "user_image_paths": []}
+            with patch.object(mister_fritz, "ollama_instance", model), \
+                    patch.object(mister_fritz, "search_memories_internal", side_effect=lambda *a, **k: "{}"), \
+                    patch.object(mister_fritz, "get_user_profile", side_effect=lambda *a, **k: {}):
+                executor(state, config={"metadata": {"user_id": "discord-1", "desk_since": since}})
+
+        self.widgets.forget("discord-1")
+        run(since=0)
+        self.assertIsNone(self.widgets.note_of("discord-1"), "begun before the forget: none left")
+        run(since=1)
+        self.assertEqual(self.widgets.note_of("discord-1").text, "Mind the kettle.")
+
+    def test_a_turn_notes_its_desk_once_it_holds_its_thread(self):
+        """desk_since: the resolved identity's forgettings once the turn holds
+        its thread's gate, so a forget that held the thread first is behind
+        it (its note may be left on the fresh conversation), and one that
+        comes while it runs keeps its note from being left."""
+        self.widgets.forget("discord-1")
+        captured = {}
+        real_gate = mister_fritz.one_turn_at_a_time
+
+        @contextlib.contextmanager
+        def gate_after_a_forget(*a, **k):
+            # A forget that held the thread while the turn waited for it.
+            self.widgets.forget("discord-1")
+            with real_gate(*a, **k):
+                yield
+
+        def _fake_stream(payload, config, **_kw):
+            # What the stream is handed, as it is handed it.
+            captured["since"] = config["metadata"]["desk_since"]
+            return iter(())
+
+        with patch.object(fritz_utils, "IDENTITY_LINKS", {"desktop-pc": "discord-1"}), \
+                patch.object(mister_fritz, "one_turn_at_a_time", gate_after_a_forget), \
+                patch.object(mister_fritz.app, "stream", side_effect=_fake_stream), \
+                patch.object(mister_fritz.app, "get_state") as get_state:
+            get_state.return_value = MagicMock(values={"messages": []})
+            mister_fritz.ask_stuff("hello", mister_fritz.MessageSource.LOCAL, "desktop-pc")
+        # The resolved identity's, counted after the forget it waited behind.
+        self.assertEqual(captured["since"], 2)
 
 
 class TestMemoryCapFillsTheBudget(unittest.TestCase):

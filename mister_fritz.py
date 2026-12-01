@@ -43,6 +43,7 @@ from agent_tools import (
     get_current_time_internal,
     get_user_profile,
     make_cancel_reminder_tool,
+    make_desk_note_tool,
     make_list_schedules_tool,
     make_schedule_message_tool,
     search_memories_internal,
@@ -65,8 +66,10 @@ from fritz_utils import (
     split_user_id,
     thread_id_for,
 )
+import fritz_utils
 import identity_store
 import mood_tags
+import widgets
 from observability import METRICS, init_logging
 
 EXECUTOR_NODE = "executor"
@@ -524,6 +527,7 @@ TOOL_NOTICES = {
     "schedule_message": "⏳ Entering that in the diary.",
     "list_my_schedules": "📔 Reviewing your engagements.",
     "cancel_reminder": "✂️ Striking that from the diary.",
+    "desk_note": "📌 Seeing to the note on my desk.",
     "list_directory": "🗂️ Surveying the workspace.",
     "read_file": "📖 Reading the file.",
     "write_file": "✒️ Setting it down in writing.",
@@ -846,6 +850,33 @@ class _QuietDeliberateStops(logging.Filter):
 logging.getLogger("langchain_core.callbacks.manager").addFilter(_QuietDeliberateStops())
 
 
+DESK_NOTE_LINE = ("Leave yourself a short note on your desk, the card on your owner's desktop, "
+                  "or take it away with an empty note.")
+
+
+def _per_user_tools(user_id: str) -> tuple[dict[str, tuple[BaseTool, str]], tuple]:
+    """The tools only some people are offered, and what was decided for
+    them: the agent cache key's part, as a decision that changes the tools
+    must change the key. The one place such tools are given (the owner's
+    others, and plans/15-guild-wars-2.md's, join it here).
+
+    desk_note is the owner's alone, and only from a brain set to serve
+    desks (the companion on, with its token, and the admin panel it is
+    served by, which starts only with its password): with none, a note
+    would go on no card. The settings are all it goes by: main_telegram.py
+    and the Docker Compose bot, which serve no desk, aren't told apart.
+    `user_id` is already resolved (ask_stuff follows IDENTITY_LINKS), so a
+    desk or a web chat linked to the owner is the owner, with no second hop
+    taken. The settings are read now, not at import, so tests can set
+    them."""
+    tools: dict[str, tuple[BaseTool, str]] = {}
+    serves_desks = (fritz_utils.COMPANION_ENABLED and bool(fritz_utils.COMPANION_TOKEN)
+                    and bool(fritz_utils.ADMIN_PANEL_PASSWORD))
+    if user_id and user_id == fritz_utils.ROOT_USER and serves_desks:
+        tools["desk_note"] = (make_desk_note_tool(user_id), DESK_NOTE_LINE)
+    return tools, tuple(tools)
+
+
 def executor(state: EnhancedState, config: RunnableConfig):
     """Run the ReAct agent over the conversation window and stream the reply.
 
@@ -879,6 +910,8 @@ def executor(state: EnhancedState, config: RunnableConfig):
             make_cancel_reminder_tool(user_id, schedule_manager),
             "Cancel a scheduled task or reminder by its ID.",
         )
+    per_user, decided = _per_user_tools(user_id)
+    extra_tools.update(per_user)
 
     if include_file_tools or extra_tools:
         # Memoised on the tool-set identity. Discord passes channel_id AND
@@ -893,8 +926,10 @@ def executor(state: EnhancedState, config: RunnableConfig):
         # user_id, so those MUST be in the key or one person would inherit
         # another's schedule tools. schedule_manager is keyed by identity
         # because it is a process singleton; the cached closures hold a strong
-        # reference to it, so its id cannot be recycled underneath us.
-        cache_key = (include_file_tools, channel_id, user_id, id(schedule_manager))
+        # reference to it, so its id cannot be recycled underneath us. And
+        # what _per_user_tools decided, so a change in who is offered what
+        # (the owner, say) is never served a tool set built before it.
+        cache_key = (include_file_tools, channel_id, user_id, id(schedule_manager), decided)
         with _AGENT_CACHE_LOCK:
             cached = _AGENT_CACHE.get(cache_key)
         if cached is None:
@@ -998,6 +1033,14 @@ def executor(state: EnhancedState, config: RunnableConfig):
                 logger.debug("Injected user profile for %s (relationship: %s)", user_id, rel)
     except Exception as e:
         logger.warning("Profile injection failed (non-fatal): %s", e)
+
+    # His note on the desk, on the turns that may change it (desk_note's), so
+    # he can see what he left there: the tool's call is never kept with the
+    # conversation. Per turn, never in the cached prompt.
+    if "desk_note" in per_user:
+        note = widgets.note_of(user_id)
+        if note is not None:
+            system_prompt = system_prompt + f"\n\nYour note on your desk (left {note.at}): {note.text}"
 
     notified_tools: set = set()
 
@@ -1243,6 +1286,8 @@ def ask_stuff(
             "schedule_manager": schedule_manager,
             "cancel_event": cancel_event,
             "turn_flags": turn_flags,
+            # Its desk's forgettings as it begins (set inside the gate below).
+            "desk_since": None,
         }
     }
     inputs = {
@@ -1266,6 +1311,13 @@ def ask_stuff(
         # when the stream opens and writes as it goes, so the read and the
         # write have to be inside the same gate to be one turn.
         with one_turn_at_a_time(thread_id_clean, may_wait=may_wait, cancel_event=cancel_event):
+            # Its desk's forgettings as it begins, read once it holds its
+            # thread: a forget that held the thread before it is behind it
+            # (it runs on the fresh conversation, and may leave a note), and
+            # one that comes while it runs keeps a note its desk_note would
+            # leave after (a thread the forget doesn't wait for, or a tool
+            # still running once the turn is stopped) from being left.
+            config["metadata"]["desk_since"] = widgets.generation(user_id_clean)
             for s in app.stream(inputs, config=config, stream_mode="values"):
                 final_state = s
                 # pretty_print writes to stdout. It used to fire on every
@@ -1365,6 +1417,12 @@ def _is_transient(exc: BaseException) -> bool:
 _MENTIONS_A_PATH = re.compile(r"[A-Za-z]:[\\/]|/[^\s]*/|\\\\")
 
 
+# Tools whose arguments are words never logged (desk_note's note): a failure
+# of one is counted and logged by name, never with its error's content, which
+# for a bad call is LangGraph's "Error invoking tool ... with kwargs {...}".
+_WORDS_TOOLS = frozenset({"desk_note"})
+
+
 class _ToolFailuresAreVisible(AgentMiddleware):
     """Count and log every tool call that came back an error, however it failed.
 
@@ -1384,7 +1442,12 @@ class _ToolFailuresAreVisible(AgentMiddleware):
             # "tool." prefix: observability mirrors exactly these into
             # Prometheus (observability.py:104-112).
             METRICS.increment(f"tool.error.{name}")
-            logger.warning("tool %s failed; the turn continues: %s", name, result.content)
+            if name in _WORDS_TOOLS:
+                # LangGraph writes a bad call's arguments into its error.
+                logger.warning("tool %s failed; the turn continues (its %d characters, which may hold "
+                               "its arguments, not logged)", name, len(str(result.content)))
+            else:
+                logger.warning("tool %s failed; the turn continues: %s", name, result.content)
         return result
 
     def wrap_tool_call(self, request, handler):
