@@ -34,6 +34,7 @@ This file is the integration layer: what to build once, what collides with what,
 
 [14. Desktop companion](14-desktop-companion.md) — Fritz gets a body: a VRM avatar in a Tauri 2 overlay talking to the brain over a new `/companion` WebSocket (text in Phase 1, push-to-talk voice in Phase 2), then Lorraine-style live wallpaper and widgets (Phase 3), read-only Gmail/Calendar/Drive through `workspace-mcp` gated to `ROOT_USER` (Phase 4), and a second device over the same protocol (Phase 5). Phase 1 is gated on a one-day overlay spike because of Lorraine's foreground-stealing finding. The overlay lifts DivoraVoice's shipped `overlay_machine`/`overlay_windows` and the chrome adopts DivoraVoice's design system (tokens, moods, sigils, components), with Fritz's house look as the `ink` mood. Decisions 28–34 proposed. The execution-level companion is [14-desktop-companion-build.md](14-desktop-companion-build.md).
 
+[15. Guild Wars 2](15-guild-wars-2.md) — the owner's 2019 GW2 Discord bot, brought in as an opt-in feature gated on each user's own API key: four coarse tools and a `/gw2` group (Discord cannot hide commands per user, so the data commands only say how to opt in), registration only through Discord's modal or a host command, Fernet-encrypted keys with the secret outside the data directory, and GW2 tools and GW2 history only in private contexts. Feasible, size L, seven slices plus an optional eighth; G1 (pasted keys never reach the chat or the logs) is worth shipping on its own. Waits for PR 13. Decisions 35–39 proposed.
 
 ---
 

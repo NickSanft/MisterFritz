@@ -1,0 +1,775 @@
+# 15. Guild Wars 2: opt-in, behind the user's own API key
+
+[← back to index](README.md) · [decisions](DECISIONS.md)
+
+_Planned 29 November 2026._
+
+**How it was made.**
+- **Feasibility.** A 9-agent workflow:
+  - Five readers: the owner's 2019 bot (`NickSanft/GW2DiscordBot` at `master`, 1bf4227), the live GW2 API v2, and Fritz's tools, surfaces, and storage and privacy.
+  - One synthesizer.
+  - Three adversarial checkers: codebase accuracy, GW2 API accuracy and key security. Their 40 findings were folded into a first draft of this plan.
+- **Plan review.** Four more checkers read that draft: citations, API facts and sources, an attempt to break the gate, and completeness against the 40 earlier findings. Their 71 findings are folded in here. The largest were re-verified by hand.
+
+**Verified against.** File:line references are checked against `fb77712` (2026-11-29). GW2 API behaviour was probed live, without a real key, on 2026-11-29. Nothing has been run with a real key; § Experiments lists what that must settle.
+
+> **Read this first.** Four things shape everything below.
+> 1. **The owner's own setup has no Discord.** The brain runs as `main_local.py` (web chat and desk), which never runs beside `main_discord.py` (`main_local.py:11-15`). A Discord-only registration would leave GW2 dead on the owner's own machine, so v1 also has a host-side way in (§ Key handling).
+> 2. **A GW2 key leaks today the moment anyone types one.** It is checkpointed, logged at DEBUG, mined for memories, shown on the desk card, and carried by the relay, `/tell`, `/schedule add` and `/voice`. The guard against that (G1) ships first and is worth having without GW2. One more leak is only latent: discord.py would log raw gateway payloads at DEBUG if its logger followed `LOG_LEVEL`, and its own log handler sits outside any filter Fritz installs.
+> 3. **One thread per identity.** With `THREADS_PER_CHANNEL` off (the default), a GW2 answer given in a DM is replayed to the model on the user's next guild @mention. Withholding the tools is not enough; the gate must also withhold that history (§ The gate).
+> 4. **Wait for PR 13 to finish.** PR 13's desk_note commit and plan 14's PR 15 (`owner_only_tools`) claim the same spot in the executor (`mister_fritz.py:868-897`). All three should go through one per-user tool helper. Re-cite every line here once PR 13 lands.
+
+---
+
+## Goal
+
+Bring the useful half of the 2019 GW2 Discord bot into Fritz under one rule from the owner: **it is opt-in, and Fritz shows the GW2 commands and runs GW2 tools only for a user who has given Fritz their GW2 API key.**
+
+For everyone else Fritz behaves exactly as now:
+- no GW2 tools and no GW2 text in the prompt;
+- no GW2 line in `/help` or in the `/forget all` copy;
+- `/gw2` data commands that do nothing but say how to opt in. Discord cannot hide them; see § Discord.
+
+There is one deliberate exception for everyone: **a GW2 API key or subtoken pasted into any chat path is refused** (G1).
+
+## Verdict
+
+**Feasible. Size L: seven small PRs (G1–G7), five new top-level modules, plus G8 if asked.**
+
+The gate is the cheap part. The executor already builds per-user closure tools and caches agents on exactly what they capture (`mister_fritz.py:868-897`). Callers with no extra tools stay on the shared agent and `CACHED_SYSTEM_PROMPT` (`:918-920`, `:1324-1328`). So "only after the key" comes down to:
+- a store read per turn;
+- one more element in the cache key;
+- a history filter;
+- a new `surface` and `private` pair on `ask_stuff`, so the gate knows where a turn came from.
+
+`MessageSource` cannot provide that pair: the web chat sends `DISCORD_TEXT_AND_IMAGE` whenever images are attached (`admin_panel.py:1036`), and the scheduler sends `LOCAL` (`scheduler.py:254`).
+
+The expensive part is keeping the key out of Fritz's text pipeline, logs and error paths. That costs about as much as the GW2 features themselves.
+
+Two limits to be honest about:
+- **Discord cannot hide slash commands per user.** The closest acceptable UX is a visible `/gw2` group whose data commands answer "register first" (§ Discord).
+- **The item-name index.** GW2 has no search by item name, so Fritz needs a local index of 74,527 items.
+
+---
+
+## Current state (verified)
+
+### The 2019 bot
+
+- **Size and style.** 43 commands (`GWBotMain.py`: 42 `@bot.group`, 1 `@bot.command`). The README lists 42; `achievements` exists only in code. It is discord.py 1.x prefix-command code (`!gw2 …`).
+- **Nothing to keep but the command ideas.**
+  - Keys are stored in plaintext sqlite (`DataBaseUtils.py:27-28`).
+  - The key is sent in the URL on every call (`WebUtils.py:76-79`).
+  - Keys are registered in whatever channel the user typed in, and the message is never deleted (`GWBotMain.py:355-366`).
+  - tokeninfo is printed to stdout (`WebUtils.py:515`, `:669`), and its `id` field is the first half of the key.
+  - Scopes are never checked.
+  - The item-name DB build loses its last chunk and matches names to ids by position (`GWBotSetup.py:22-31`).
+  - The coins→gems branch divides a gem count by 10000 (`WebUtils.py:657-664`). 100,000 copper buys about 20 gems at current rates (21 on 2026-11-29), not "0.002".
+- **No LICENSE, all commits are the owner's.** Reuse is moot.
+
+### The GW2 API today (sources in Appendix B)
+
+- **Auth.** `Authorization: Bearer <key>` or `?access_token=`; both work [A2][A3]. Fritz uses the header only.
+- **Key shape.** 72 characters: 64 hex digits in the pattern 8-4-4-4-20-4-4-4-12 (two GUIDs joined). Case-insensitive: a lowercase key of that shape is treated as well-formed. tokeninfo `id` is the first 36 characters [A6][A12]. Subtokens are three-part JWTs (`eyJ….eyJ….…`) whose payload carries a `permissions` list [A5].
+- **Scopes.** `account` (always), `builds`, `characters`, `guilds`, `inventories`, `progression`, `pvp`, `tradingpost`, `unlocks`, `wallet`, `wvw`. They are fixed when the key is created, and everything is read-only. Deleting the key at account.arena.net/applications revokes it at once [A3].
+- **Status codes.** The 400 and 401 rows were probed live on 2026-11-29; the 403 row is from arenanet/api-cdi#654 (2019) and needs the real-key probe.
+
+  | Request | Status | Body |
+  |---|---|---|
+  | Well-formed but unknown or deleted key | **400** | `invalid key` |
+  | Malformed or missing key | **401** | `Invalid access token`; `Unauthorized` on newer endpoints such as the Wizard's Vault and the legendary armory |
+  | Valid key without the scope | **403** | `requires scope <x>` [A12] |
+  | Some accounts, on every key | 400 | `ErrBadData` [A11] |
+  | Too-small gem or coin exchange amounts | 400 | `too few gems` / `too few coins` |
+  | Zero or negative exchange amounts | 400 | `ErrBadParam` |
+
+  Valid keys sometimes get "invalid key" at random, and ArenaNet's advice is to "keep retrying the key at a later time or in intervals instead of just marking it as invalid" [A4].
+- **tokeninfo** returns `id` (**the first half of the key**), `name` (unescaped, may hold HTML or JS), `permissions` and `type` (`APIKey` or `Subtoken`) [A6]. Only `permissions` and `type` may be kept.
+- **The account** has a persistent GUID `id`; the wiki says not to key on `name` [A7]. `world` is now only the legacy home world [A3]. Schema 2024-07-20 moved `wvw_rank` to `wvw.rank` and added `wvw.team_id` [A10]. A team id is not in `/v2/worlds` (404); it resolves only through `/v2/wvw/matches/overview?world=<team_id>` [A2].
+- **Dailies.**
+  - `/v2/achievements/daily` returns 503 "API not active" and is `active:false` in the route index [A1][A2].
+  - The generic dailies became the Wizard's Vault: `/v2/account/wizardsvault/{daily,weekly,special}`, which need **account + progression** [A8]. Those endpoints refresh only after the player logs in and are cached for 60 minutes [A11], so they are "as of your last login".
+  - Some category dailies are still public with a `tomorrow` list, via `/v2/achievements/categories` [A2][A13]: 88 Daily Fractals, 321 Daily End of Dragons, 475 Daily Raid Bounties (and the Living World ones, 238, 243, 330).
+  - **Festival daily categories come back all year**, with today and tomorrow lists and no "active" marker. Halloween (79) and Wintersday (98) both answered on 2026-11-29. So do weekly and bonus lists (262–282, 365, 367, 423, 464). Only an explicit allowlist is safe.
+  - Daily AP still exists (Daily Completionist [A13]), as `daily_ap` and `monthly_ap` on `/v2/account` (progression) [A7].
+- **Hero points are not available.** `/v2/characters/:id/heropoints` has returned `[]` for every character since End of Dragons, according to the wiki's API-bug note and gw2-api#56 [A9][A11].
+- **Scopes by endpoint** [A9]:
+
+  | Endpoint | Scopes needed |
+  |---|---|
+  | Equipment | builds + characters + inventories |
+  | Legendary armory | unlocks + inventories |
+  | Shared inventory slots | inventories |
+  | Character bags | characters + inventories (`/v2/characters?ids=all` includes them) |
+  | Home cats and nodes | progression + unlocks |
+
+- **No item-name search.** `/v2/items?search=` and `?name=` are ignored [A2].
+  - **Index size:** 74,527 ids in 373 pages at `page_size=200`. About 6 MB over the wire (gzip, which httpx asks for by default) and about 67 MB of JSON uncompressed, handled one 200-item page at a time.
+  - **Tradeable items:** the `/v2/commerce/prices` id list (28,009 items, one request).
+  - **Collection totals:** read `X-Result-Total` from `?page=0&page_size=1`.
+- **Rate limit: per IP, burst 300, refill 5/s** [A4][A15], despite the `X-Rate-Limit-Limit: 600` header. Every user and the index job share one bucket.
+- **Schema.** Pin `?v=2025-08-29T01:00:00.000Z`, the latest in `/v2.json`, as a query parameter. The `X-Schema-Version` header has an open CDN caching bug [A11]. Enums can grow without a schema bump [A4].
+- **No library to adopt.** PyPI `gw2api` is 1.1.4 from 2017; `therealbill/gw2-mcp` is Go and AGPL-3.0 [A16]. A small `httpx` client is the right call; Fritz has httpx 0.28.1.
+
+### Where Fritz would take it
+
+- **Tools.**
+  - The default set is 10 tools at about 1,900 schema tokens (`fritz_utils.py:135-137`).
+  - Per-user closures (the schedule factories, `agent_tools.py:498-574`) are added only when `channel_id` and `schedule_manager` are both present (`mister_fritz.py:868-881`). Today that means only Discord messages.
+  - The cache key is `(include_file_tools, channel_id, user_id, id(schedule_manager))` (`:897`), in a FIFO of 64 (`:1452-1453`) that is never cleared on `/forget`.
+  - `skills/` is merged after `extra_tools`, so a skill would replace a closure of the same name (`agent_tools.py:597-599`).
+- **History.**
+  - `THREADS_PER_CHANNEL` defaults to off (`fritz_utils.py:673`), and `thread_id_for` then returns the bare identity (`:1005-1006`). One LangGraph thread therefore holds a user's DMs, guild @mentions, `/voice`, scheduled jobs and any linked web chat.
+  - The executor replays the history window to the model on every turn (`mister_fritz.py:1004-1013`).
+- **Identity.**
+  - `ask_stuff` resolves `IDENTITY_LINKS` once (`mister_fritz.py:1207`) and puts the resolved id in `metadata` (`:1235`), which reaches `agent_config` and every callback (`:1036`).
+  - `resolve_identity` is one hop (`fritz_utils.py:826-829`).
+  - Two surfaces already arrive resolved and so take a second hop under a chain: the web chat (`admin_panel.py:683`, then `:1207`) and reminders booked in conversation. `validate_config` already warns about both (`fritz_utils.py:946-981`).
+  - `forget_all` deliberately does **not** resolve: each operation resolves at its own entry (`privacy.py:398-401`, `forget_alias` at `:425-431`), and `export_user_data` likewise (`:443-446`).
+- **Surfaces.**
+
+  | Surface | `ask_stuff` call | Private? | Identity proven by |
+  |---|---|---|---|
+  | Discord message | `main_discord.py:559-568`; DMs at `:454` | DM yes, guild no | Discord |
+  | Discord `/voice` | `bot_commands.py:984-988` | no (plays in a guild voice channel, or posts the audio to the channel) | Discord |
+  | Telegram | `main_telegram.py:58-61`, `:88-91` | private chat yes | Telegram |
+  | Web chat | `admin_panel.py:1063-1074` | per session | **a shared password and a typed name** (`admin_panel.py:655-660`) |
+  | Desk | `companion_api.py:803` | yes | `COMPANION_TOKEN` |
+  | Scheduler | `scheduler.py:253-262`, as the schedule's creator | depends on where it posts | the creator's earlier turn |
+
+- **Slash commands.**
+  - `tree.sync()` runs globally on every `on_ready` (`main_discord.py:325-335`). A sync failure is only printed (`:334-335`).
+  - Groups set `contexts` and `installs` on the Group, because subcommands drop them (`bot_commands.py:1198-1211`, `:1460-1465`).
+  - `/help` is static and ephemeral (`:908-939`).
+  - The ephemeral guard to copy is `_require_admin` (`:349-364`).
+  - Discord caps descriptions at 100 characters, and discord.py does not check explicit ones. `/forget all`'s description is already 85 (`:784`).
+  - The docs test finds groups by AST (`tests/test_docs_match_the_code.py:133-159`), and the README slash table must list each group (`:177-186`).
+- **Logging.**
+  - `init_logging` puts one handler on root (`observability.py:82-90`).
+  - `client.run(DISCORD_BOT_TOKEN)` passes no `log_handler` (`main_discord.py:635`). discord.py then gives the `discord` logger its own handler at INFO (venv `discord/client.py:920-926`, `discord/utils.py:1380-1392`). That keeps `gateway.py:509`'s DEBUG payload dump off today, but writes every `discord.*` record through a handler no root filter sees.
+  - uvicorn keeps its own logging config (`admin_panel.py:1638-1647`).
+  - `_JsonFormatter` formats `exc_info` itself (`observability.py:64-65`).
+- **Storage.**
+  - `fritz.db` runs in WAL mode (`workspace_store.py:33`), and a lazy `_init_db` is the house style (`:27-42`).
+  - `cryptography` 46.0.3 is pinned (`requirements.txt:124`) but arrives only transitively, through `msoffcrypto-tool` (`pyproject.toml:60`) and unstructured → unstructured-client (`requirements.txt:383-384`). `keyring` is not installed.
+  - Every new top-level module must be in `py-modules` (`pyproject.toml:184`, `tests/test_packaging.py:223-233`).
+  - `brain_lock` locks only the Chroma store (`brain_lock.py:76-101`), because embedded Chroma is unsafe from two processes.
+- **Settings.**
+  - The house pattern is `RELAY_ENABLED` (`fritz_utils.py:281`) and `COMPANION_ENABLED` (`:346`), checked in `validate_config` (`:1203`).
+  - Settings are declared in one batch ahead of the code, each with a "does nothing yet" warning until it is live. See `GOOGLE_MCP_ENABLED`, defined at `fritz_utils.py:364`, with the rationale at `:331-345` and the warning at `:1408-1413`.
+  - Every setting needs a README row and a `.env.example` line (`tests/test_docs_match_the_code.py:95-113`). The scan treats any SCREAMING_CASE first argument or `os.environ` subscript in a top-level module as a setting (`:27`, `:45-62`), except the `NOT_SETTINGS` list (`:29-34`).
+  - `load_dotenv()` reads the repo-root `.env` (`fritz_utils.py:14`), which compose also uses (`docker-compose.yml:18`).
+  - `tests/test_deployment_state.py` lists mounted state in `STATE_PATHS` (`:38-47`) and unmounted state as comments, with reasons (`:60-65`).
+- **Tests that pin interfaces G-slices touch.**
+  - `tests/test_companion_api.py:241-248` holds `FakeAskStuff` to `ask_stuff`'s exact signature.
+  - Three tests pin `forget_all`'s result keys: `tests/test_privacy.py:402-416`, `tests/test_relay_privacy.py:865-897`, and `tests/test_bot_commands.py:939-942` (through `_forget_all_report`, which reads `result[key]`, `bot_commands.py:300-320`).
+  - `tests/test_discord_commands.py:390`, `:481` assert one `add_cog`.
+- **CI.** It runs the Python suite on ubuntu only (`.github/workflows/ci.yml:31`); the Windows job builds the desktop app (`:105-112`). `tests/conftest.py:73-80` sandboxes only env-configured paths.
+- **Privacy.**
+  - `forget_all` operations: `privacy.py:402-413`.
+  - `export_user_data` sections: `:456-463`.
+  - `/forget all` copy: `bot_commands.py:281-291`, `:792-803`; description `:784`.
+  - The admin page's delete-all confirmation lists the data kinds too (`admin_templates/user_detail.html:142`).
+  - `/export` sends the whole dict as JSON (`bot_commands.py:814-817`).
+
+### How a GW2 key would leak today
+
+Each row names the slice that closes it.
+
+| # | Path | Evidence | Closed by |
+|---|---|---|---|
+| 1 | A key pasted into a turn is checkpointed as a HumanMessage | `mister_fritz.py:1254-1257` | G1 |
+| 2 | …logged at DEBUG as the prompt, and pretty-printed | `:1228`, `:1273-1276` | G1 |
+| 3 | …sent to memory extraction (cut at 600 characters, so a 72-character key survives), and `save_memory` is a default tool | `:1311-1312`, `agent_tools.py:139-158`, `:592` | G1 |
+| 4 | …recorded on the desk card | `companion_api.py:666` | G1 |
+| 5 | A relayed DM reply (typed, or through the [Reply] form) and a `/tell` body are stored and handed to another person without reaching `ask_stuff` | both relay paths go through `relay_router._answer_relay` (`relay_router.py:152`, `:157`, `:803`); `relay_store.py:183`; `/tell` `bot_commands.py:1213-1221`, `:1252` | G1 |
+| 6 | A `/schedule add` prompt and description are stored, echoed, and listed back. The prompt is also shown to the model by `list_my_schedules` and replayed into `ask_stuff` on every fire | `bot_commands.py:610-642`, `:663-668`; `agent_tools.py:515`; `scheduler.py:253-254` | G1 |
+| 7 | `/voice` posts the user's text into the channel ("Playing voice for: '…'") after a public defer | `bot_commands.py:970`, `:1013` | G1 |
+| 8 | `discord.*` records go through discord.py's own handler, uvicorn's through its own, and JSON logs format exceptions themselves. A root filter sees none of them. And if anyone lowers the `discord` logger, `gateway.py:509` dumps every raw payload, the modal submit included | `main_discord.py:635`; venv `discord/client.py:920-926`; `admin_panel.py:1638-1647`; `observability.py:64-65` | G1 |
+| 9 | A key in a URL is logged by httpx at INFO and copied into `raise_for_status` text | venv `httpx/_client.py:1025`, `httpx/_models.py:809-816` | G2 |
+| 10 | Exception text lands in the admin overview, the model, the logs, Discord replies, the audit log and channel posts | `observability.py:124-128`, `:146-147`; `mister_fritz.py:1387`, `:1415-1417`; `bot_adapters.py:161-162`; `companion_api.py:809-811`; `admin_panel.py:1094-1095`; `scheduler.py:268` | G2 |
+| 11 | The audit log writes every field verbatim; `tool.*` names become Prometheus labels | `observability.py:350-356`, `:111-112` | G2 |
+| 12 | The obvious places for an encryption secret, next to `fritz.db` or in `.env`, are both the repo root, inside the OneDrive-synced Documents folder | `fritz_utils.py:14`, `:73`, `:451`; `.gitignore:9`, `:162` | G2 |
+| 13 | The web chat's name is self-asserted, so a web name linked to a registered identity would hand that key to anyone with the chat password | `admin_panel.py:655-683` | G5 |
+| 14 | A registered user's GW2 data could be posted publicly: through tools in a guild channel, `/voice` or a scheduled channel post, **or through replayed history** on the shared thread | `mister_fritz.py:857-866`, `:1004-1013`; `fritz_utils.py:1005-1006`; `scheduler.py:226-278` | G5 |
+
+---
+
+## Design
+
+### What carries over
+
+43 commands become **four tools and about 12 `/gw2` subcommands**. Per command, see Appendix A. The model is gpt-oss-20b, and the repo already notes it "gets arguments wrong far more often than tools break" (`mister_fritz.py:1376-1378`). A small set with strict enums is the point.
+
+| Group | Old commands | New home | Scopes |
+|---|---|---|---|
+| Account | accountinfo, name, fractals, wvw, world, dailyap | `gw2_account("summary")`, `/gw2 account` | account; progression for fractal level, `wvw.rank` and daily AP |
+| Characters | characters, equip | `gw2_account("characters" \| "equipment", character=)`, `/gw2 characters`, `/gw2 equip` | characters; equipment needs builds + characters + inventories |
+| Find an item | findall, bank, materials, inventory, item | `gw2_find_item(name)`, `/gw2 find` | each location on its own scopes (§ Tools) |
+| Wallet | wallet, currencies | `gw2_wallet(currency)`, `/gw2 wallet` | wallet |
+| Prices | price, coins, gems | `gw2_prices(...)`, `/gw2 price`, `/gw2 exchange` | public, but still gated |
+| Collections | dyes, skins, minis, gliders, mailcarriers, finishers, outfits, recipes, titles, nodes, cats | `gw2_account("unlocks", kind=)`, `/gw2 unlocks` | unlocks (+progression for nodes and cats) |
+| Progress | mastery | `gw2_account("progress")` | progression |
+| Dailies | dailies | `gw2_account("vault")`, `/gw2 vault` | account + progression; the allowlisted category dailies are public |
+| Key | register, permissions | `/gw2 register`, `/gw2 status`, `/gw2 forget`; never tools | — |
+| Dropped | achievements, hp, continents, races, professions, dungeons, raids, cathint, quaggans, wiki | — | a bare count; hero points return `[]`; static trivia; novelty; `search_web` covers the wiki |
+
+### The gate
+
+**One helper, three gates.** GW2 tools join the per-user tool assembly that desk_note (PR 13 commit 3) and `owner_only_tools` (plan 14 PR 15, `14-desktop-companion-build.md:467`) also use. Whichever lands first creates the helper. GW2 tools are offered on a turn only when **all** of these hold:
+
+1. `GW2_ENABLED` is on, and the user's `gw2_keys` row is `active` with a `secret_id` that matches the loaded secret. Fail closed: a missing or rotated secret means no tools.
+2. **The surface allows it.** Discord, Telegram, the desk and the scheduler do. The web chat does only with `GW2_WEB_ENABLED`, because its identity is not proven (leak #13). An unknown surface never does.
+3. **The context is private, or `GW2_IN_PUBLIC` is on.**
+   - Private: a Discord DM, a Telegram private chat, the desk, the web chat.
+   - Not private: a guild channel, `/voice` (it posts into the channel), a scheduled job unless every sink ready for it is a DM or a desk.
+
+`ask_stuff` gains keyword arguments `surface: str | None = None` and `private: bool = False`. Each adapter sets them, and they are copied into `metadata`. The defaults fail closed. `MessageSource` is left alone (see the Verdict).
+
+```python
+# inside the shared per-user helper, called from the executor
+gw2 = None
+try:
+    if fritz_utils.GW2_ENABLED and user_id:
+        row = gw2_store.status(user_id)                    # resolved id; no decrypt
+        if row and row.usable(secret_box.current_id()) and gw2_tools.gate(surface, private):
+            added = gw2_tools.make_gw2_tools(user_id, row.permissions)
+            tools.update(added)
+            gw2 = (row.rev, frozenset(added))
+except Exception:
+    METRICS.increment("gw2.gate_failed")                   # no tools, never a failed turn
+    gw2 = None
+cache_key = (include_file_tools, channel_id, user_id, id(schedule_manager), gw2)
+```
+
+**The cache key holds every gate's outcome.** The repo's rule is that the key holds exactly what the closures capture (`mister_fritz.py:891-896`).
+- The factory captures `permissions`, which `rev` stands for. The tool names are in the key too, so the helper's contribution is a tuple of what it decided.
+- A denied gate gives `None`, which is exactly the no-GW2 key. That keeps a private agent from serving a public turn on surfaces with no `channel_id` (the desk, the scheduler, Telegram, `/voice`).
+- **Invariant for every future gate in the helper:** a decision that changes the tool set must change the key.
+
+**`rev` is monotonic and lives in the database.** It comes from a one-row `gw2_meta(next_rev)` counter, bumped in the same transaction as every `set`, `forget` and `mark_rejected`. A per-row counter would restart after forget-then-register and hit the stale cached agent. The host command is another process, so the counter cannot live in memory. Tool bodies also re-read `status()` when called, so a forget is honoured inside a cached agent.
+
+**History follows the gate.** On every turn where the GW2 gate is closed (not registered, surface not allowed, or not private), the executor drops two kinds of message from the history window before it builds the model's input:
+- every AIMessage marked `additional_kwargs["gw2"] = True`;
+- the HumanMessage just before each one.
+
+That keeps a DM wallet answer out of the next guild @mention on the same thread (leak #14). The marked messages stay in the checkpoint, and `/forget conversation` clears them.
+
+**No public-context hint.** An earlier draft added a turn note for registered users in public channels ("offer to answer in a DM"). It is dropped: Fritz saying that in a guild would tell the channel who has linked a GW2 account.
+
+**Never deliver GW2 through `skills/`.** The loader is process-global and merged into every tool set (`agent_tools.py:461-493`). G5 also guards `get_conversation_tools_description` so that a skill can never replace a same-named extra tool.
+
+### Discord
+
+Discord does not let a bot hide a slash command from one user. Per-command permission overwrites need a Bearer token from a user, not a bot token [D1]. So:
+
+- **One group, `/gw2`**, declared like `relay`: `contexts` and `installs` on the Group, description "Guild Wars 2 — opt in with /gw2 register". About 12 subcommands, under the 25 cap. The group description is how unregistered users discover the feature.
+- **`/gw2 register`, `status` and `forget` always work.** Every data subcommand starts with `if not await _require_gw2(interaction): return`, modelled on `_require_admin`. Without a key it replies ephemerally: "Register your key first with /gw2 register." Avoid the `CheckFailure` route, whose generic copy says "not available to you. One does have standards." (`bot_commands.py:110-113`).
+- **`/help` is per-user, but only once registered.** A user with a row sees a "Guild Wars 2" field. A user without one sees `/help` exactly as today.
+- **Replies are ephemeral by default**, with a `share:` option. Character names get autocomplete from a 10-minute per-user cache, because autocomplete has 3 s and cannot defer (`bot_commands.py:1490-1495`).
+- **Conditional cog.** It is added with the same `get_cog` reconnect guard as `main_discord.py:309-311`, only when `GW2_ENABLED` is on.
+- **Strict hide, not for v1.** A role-restricted `/gw2` with Fritz granting the role would make opt-in public: roles are visible to the whole guild. It also needs Manage Roles and works in guilds only.
+
+### Other surfaces
+
+- **Telegram.** No command layer today (`main_telegram.py:115-116`). Tools gate through the executor once the Telegram id is linked to a registered identity, in private chats only. Per-chat command menus (`setMyCommands` with `BotCommandScopeChat` [T1]) are G8. **No Telegram registration:** it would mean a key typed into a chat.
+- **Web chat.** No registration, ever, on a self-asserted identity. A linked key is used only with `GW2_WEB_ENABLED`, and `validate_config` warns when it is on, naming `CHAT_PASSWORD` as the only proof of who is typing. Real per-user web auth is DECISIONS #2's invite tokens.
+- **Desk.** Tools come through its link (the desk passes its own unresolved id, `companion_api.py:803`). It is the owner's main surface. v1 registers through the host command; a token-gated Settings form is G8.
+- **Scheduler.** It runs as the schedule's creator (`scheduler.py:226-233`, `:251-262`), subject to the private-context rule.
+
+### Key handling
+
+**Two ways in, both of which prove who is registering:**
+
+1. **Discord: `/gw2 register` opens a Modal.**
+   - `send_modal` must be the first response, with no defer before it.
+   - One `TextInput` with `min_length=72`, `max_length=100` (`discord/ui/text_input.py:125-126`). Exactly 72 would cut a paste that has a leading space.
+   - On submit: strip whitespace, apply the strict case-insensitive key regex, `defer(ephemeral=True, thinking=True)`, validate, store, then reply ephemerally with the account name, the scopes granted and the scopes missing. **Never echo the key.** API keys only in v1; subtokens are not accepted.
+2. **Host: `python gw2_store.py register <identity>`** (and `status`, `forget`, and `probe`; see § Experiments).
+   - It reads the key with `getpass`, so it is never echoed or put in shell history.
+   - Shell access to the host is the strongest proof of identity Fritz has. It is how a `main_local` deployment registers.
+   - **Safe beside a running brain:**
+     - It `chdir`s to its own directory before importing `fritz_utils` (`DB_NAME` is CWD-relative, `fritz_utils.py:73`).
+     - It opens the database with `mode=rw`, never creating one, and prints the absolute path it used.
+     - It imports only `fritz_utils`, `secret_box`, `gw2_client` and `gw2_store`: never Chroma, `storage` or `document_engine`. An import test pins that.
+     - `forget` calls `gw2_store.forget` only, not `privacy.forget_all`.
+   - The running brain sees the new `rev` on its next turn.
+
+**Validation**, the same for both:
+1. The regex, with no network call.
+2. `GET /v2/tokeninfo?v=…` with the Bearer header. Accept only `type == "APIKey"` with `account` in `permissions`. On 400 `invalid key`, retry once after 2 s before refusing [A4].
+3. `GET /v2/account`: keep `id` (the GUID) and `name`.
+4. Scopes:
+   - Required: `account`.
+   - Recommended: `characters`, `inventories`, `progression`, `unlocks`, `wallet`, and `builds` for equipment. Name any that are missing.
+   - Warn about granted scopes Fritz never uses (`tradingpost`, `pvp`, `guilds`, `wvw`), and suggest a dedicated "Mister Fritz" key with only what it needs.
+   - Scopes are fixed when a key is made, so adding one later means a new key and a fresh registration.
+5. **Never keep tokeninfo `id`** (half the key) or `name` (unescaped). Keep `permissions` and `type` only.
+
+**Storage: `gw2_store.py`, table `gw2_keys` in `fritz.db`,** plus `gw2_meta(next_rev)`. Lazy `_init_db` on the first write only; nothing creates the tables while `GW2_ENABLED` is off.
+
+| Column | Holds |
+|---|---|
+| `user_id` (PK) | The resolved identity |
+| `typed_id` | The id as typed, matched like relay's `_mine` rule (`relay_store.py:809-821`) |
+| `ciphertext` | Fernet token of `{"owner": user_id, "key": raw}`. Decrypting checks `owner` |
+| `secret_id` | Which secret encrypted it (first 8 hex of the secret's sha256) |
+| `key_hint` | Last 4 characters |
+| `account_guid`, `account_name` | From `/v2/account` |
+| `permissions` | JSON list |
+| `status` | `active` or `rejected` |
+| `rev` | From `gw2_meta`; part of the agent cache key |
+| `fail_count`, `first_fail_at` | For the re-check policy below |
+| `created_at`, `updated_at`, `checked_at` | Timestamps |
+
+**Who resolves:**
+- `register`, `status`, `_require_gw2` and `/help` resolve once at their entry.
+- `forget_gw2` and `export_gw2` are privacy entry points: like `forget_alias`, they take the unresolved id and resolve once themselves. They match `user_id = resolved OR typed_id = typed`. `/gw2 forget`, the host `forget` and `forget_all` all pass the unresolved id.
+- `status()` and `key_for()` take an id that is already resolved (the executor's).
+- Tests cover a chained link (A→B, B→C) on every one of these.
+
+**The secret (`secret_box.py`, Fernet):**
+- **Precedence.** `GW2_KEY_SECRET` from the environment when set and non-empty (containers). Otherwise, on Windows, the DPAPI file. Otherwise none, and GW2 stays off with `validate_config` saying why.
+- **Containers.** Set `GW2_KEY_SECRET` through the k8s Secret (`infra/k8s/secret.yaml`) or the host environment, not in compose's `environment:` block (compose already reads `.env` through `env_file`).
+  - `.env.example` comments it "containers only; never in a `.env` beside `DB_NAME` or under a synced folder".
+  - `validate_config` warns when it is set in the repo's `.env`.
+  - Any string works: the Fernet key is derived as urlsafe-base64(sha256(secret)), and `validate_config` warns under 32 characters.
+  - `execute_command` children never see it (their env is an allowlist, `file_tools.py:399-418`).
+- **Windows, locally.** A random secret, stored **DPAPI-protected** (`CryptProtectData` through `ctypes`, bound to the Windows user, no new dependency) at `%LOCALAPPDATA%\MisterFritz\gw2-secret.bin`. That is outside the synced repo and every workspace.
+  - **Path:** a module attribute, not a setting. `LOCALAPPDATA` joins `NOT_SETTINGS` (`tests/test_docs_match_the_code.py:29-34`) with the reason "the OS per-user folder, not a knob". `tests/conftest.py` points the attribute into its sandbox, and a test asserts the suite never resolves the real path.
+  - **Classification:** the file is listed in `tests/test_deployment_state.py`'s not-mounted comments (`:60-65`): Windows only, while containers use `GW2_KEY_SECRET`. Not in `STATE_PATHS`, whose entries must be mounted and importable from `fritz_utils`.
+  - **Created once:** with `O_CREAT|O_EXCL`, re-read on `EEXIST`, so the brain and the host command can never mint two.
+  - **Never cached as missing:** `secret_box` caches only a successful load and re-reads the file while it holds none. So a secret made by the host command is seen by the running brain on its next turn.
+- **A lost secret** (a new Windows profile, a reinstall) leaves rows nobody can decrypt. When no row decrypts with the loadable secret, a registration may mint a new one. It does so in the same transaction that marks those rows `rejected` and bumps their `rev`, with an audit line. Never otherwise.
+- **Threat model, written down.** This protects copies of the database: backups, a synced folder, `read_file` on `fritz.db`. It does not protect against code running as the bot's own Windows user. Any admin with a workspace can run `python` through `execute_command`, which is not confined to the workspace (`fritz_utils.py:533-537`) and inherits `LOCALAPPDATA` (`:545-549`). That is enough to read both files and call DPAPI. GW2 keys are read-only, so a stolen key exposes account data but cannot move items or gold [A3].
+
+**Rotation and removal:**
+- Every `gw2_store` connection sets `PRAGMA secure_delete=ON`.
+- **Registering again** validates, replaces the row, bumps `rev`, and then checkpoints as below, so the old key's ciphertext does not linger in freed pages.
+- **`/gw2 forget`** and the host `forget`:
+  1. `DELETE`.
+  2. `PRAGMA wal_checkpoint(TRUNCATE)`. Read its `busy` column (as `scheduler.py:546-548` does) and retry briefly. If another connection keeps it busy, record `gw2.forget.wal_busy` and do not claim the WAL is clean.
+  3. The reply says that deleting the key at account.arena.net/applications is the only real revocation, because a backup plus the secret can recover it.
+- **A data call that gets 400 `invalid key`** keeps the row `active` and records the failure. While failing, tools answer "ArenaNet isn't accepting your key just now".
+  - Tokeninfo is re-checked with backoff on later turns: 1 min, 10 min, 1 h, 6 h.
+  - Only failures spanning at least 24 h set `rejected`, bump `rev` and tell the user once.
+  - The ciphertext is kept, so a later success restores `active` without re-registering [A4].
+- **A 403 `requires scope X`** comes back as a sentence naming X.
+- **400 `ErrBadData`** gets "ArenaNet's API is failing for this account; try a new key later", and never counts as a failure.
+
+**`/forget` and `/export`:**
+- **`forget_all`** always returns a `gw2_key_dropped` entry, `True` only if a row was deleted. `forget_gw2` touches nothing when the table does not exist.
+- **`_forget_all_report`** renders the GW2 line through `.get` and only when the value is `True`. The `/forget all` warning names GW2 only for a user with a row. The three fixtures that pin the result keys are updated (§ Current state).
+- **The `/forget all` description** is global, fixed at sync. It names GW2 only when `GW2_ENABLED` is on, stays at 100 characters or fewer (for example "…workspace, relays, GW2 key (blocks kept)"), and a test asserts the length.
+- **The admin delete-all confirmation** (`admin_templates/user_detail.html:142`) follows the same row rule.
+- **`export_user_data` gains a `gw2` section:** registered, key hint, permissions, status, account name, account GUID, dates. It never holds the key, the ciphertext or tokeninfo `id`. An export that quietly omits held data misleads its reader (`privacy.py:473-475`). Masking happens **in the store**, because `/export` sends the whole dict as JSON.
+
+### Leak paths: the mitigations
+
+The numbers refer to the table in § Current state.
+
+- **#1–#7, pasted keys (G1).** `fritz_utils.secret_shaped(text)` recognises two shapes:
+  - **a GW2 key,** case-insensitive, with whitespace allowed only next to the hyphens, never inside a hex run. So two ordinary UUIDs separated by a space do not match.
+  - **a GW2 subtoken:** a three-part JWT whose middle segment decodes to JSON with a `permissions` list of GW2 scope names. Other JWTs, which are routine in coding help, pass.
+
+  **Where it runs:**
+  - at the top of `ask_stuff`, before the DEBUG line;
+  - in the companion before `record_exchange`;
+  - in `relay_router._answer_relay`, which covers both the typed reply and the [Reply] form;
+  - in `/tell`;
+  - in `/schedule add`, on the prompt and the description;
+  - in `/voice`, before its defer, with an ephemeral refusal.
+
+  **What it does:** returns a fixed reply without running the model, checkpointing or extracting: *"That looks like a Guild Wars 2 API key, sir. I have not kept it. Please delete it at account.arena.net/applications and make a new one."* The `/gw2 register` pointer is added in G4, once the command exists.
+
+  **In a guild channel:** try `message.delete()` when Fritz has Manage Messages, only on a strict, whitespace-free match, and say whether it worked.
+
+  **Never auto-register a pasted key.** Screenshots are not covered.
+- **#8, logging (G1).**
+  - **Redact at record creation:** a `logging.setLogRecordFactory` wrapper masks the key pattern and any `eyJ….….…` token in the formatted message (`msg` set, `args` cleared) and stores a masked `exc_text`. Every handler then sees masked records: root's, uvicorn's and any library's. `_JsonFormatter` uses `exc_text` when present. False positives here cost nothing, so all JWTs are masked.
+  - **Make discord log only through root:** `client.run(DISCORD_BOT_TOKEN, log_handler=None)`.
+  - **Pin `discord.gateway`, `discord.http` and `httpx` at INFO or above** in `init_logging`, whatever `LOG_LEVEL` says. Those pins become load-bearing once discord inherits root's level.
+- **#9, keys in URLs (G2).** Bearer header only, set per request and never as a client default. Never call `raise_for_status`.
+- **#10, exception text (G2).** Map responses by status plus body (§ HTTP) to Fritz's own fixed-text exceptions, raised `from None`. Never raise `ValueError` carrying request detail. Let timeouts and transport errors propagate, so `ToolRetryMiddleware` retries them (`mister_fritz.py:1357-1358`).
+- **#11, audit and metrics (G2).** GW2 audit lines carry only event, user, scope count and result. Metric names are fixed (`gw2.*`); never an account, user or URL in a label.
+- **#12, the secret's location (G2).** As in § Key handling.
+- **#13, web identity (G5).** `GW2_WEB_ENABLED`, off by default.
+- **#14, public contexts and history (G5).** The private-context gate and the history filter.
+- **Tool arguments.** No `key`, `token` or `user_id` parameter on any tool. `key_for(user_id)` is called inside the body, never at build time, because cached agents outlive `/forget`. The key never goes into `metadata` or the cache key.
+- **Checkpoints.** Inner tool messages are not checkpointed; the executor returns only the final AIMessage (`mister_fritz.py:1124-1127`). G5 pins that with a sentinel test.
+
+### Memory
+
+Extraction is one of three ways into Chroma:
+- extraction itself;
+- the summariser, which feeds the checkpointed transcript, GW2 answers included, to `add_memory` and the profile (`mister_fritz.py:300-327`, `:460-496`);
+- `save_memory`, which the model can call in the same turn.
+
+The proposed default (owner question 7):
+1. The executor sets `_TurnFlags.gw2_ran` from its own ToolMessage scan (`:1113-1119`), the way `interrupted` is set (`:1093-1095`). A cached closure cannot set per-turn flags.
+2. Extraction is skipped on those turns.
+3. The returned AIMessage carries `additional_kwargs["gw2"] = True`. `summarize_conversation` filters flagged AIMessages out of its snapshot (`mister_fritz.py:473`) before `_summarize_and_profile` sees them. The same flag drives the history filter (§ The gate).
+4. `save_memory` stays: "remember my main is a necromancer" is the user's choice.
+5. `/gw2 forget` says plainly what it does not touch.
+
+### Tools
+
+`make_gw2_tools(user_id, permissions)` and `gate(surface, private)` live in `gw2_tools.py`, with `user_id` first like the schedule factories. Each tool:
+- uses `@tool(parse_docstring=True)` with `Literal` enums;
+- is wrapped in `time_tool("gw2_…")`;
+- gets a `TOOL_NOTICES` entry (`mister_fritz.py:515-533`).
+
+| Tool | Signature | Offered when | Notes |
+|---|---|---|---|
+| `gw2_account` | `(what: Literal["summary","characters","equipment","vault","progress","unlocks"], character: str = "", kind: Literal["dyes","skins","minis","gliders","mailcarriers","finishers","outfits","recipes","titles","nodes","cats"] \| None = None)` | always (once registered) | See the section list below |
+| `gw2_find_item` | `(name: str)` | `inventories` | Index lookup (up to 10 ids), then one flat set of calls, each location on its own scopes (below). Locations it skipped are named |
+| `gw2_wallet` | `(currency: str = "")` | `wallet` | Non-zero balances, the top 10 plus any named currency; copper shown as `12g 34s 56c` |
+| `gw2_prices` | `(item: str = "", gold_to_gems: int = 0, gems_to_gold: int = 0)` | always (once registered) | Batched `commerce/prices?ids=` plus `commerce/exchange/*`. Amounts ≤ 0 are refused before any call; "too few" answers say so; the coins maths is fixed |
+
+**`gw2_account` sections.** Each checks its own scopes **at call time** and names any that are missing instead of failing.
+- **`summary`:** daily AP left, and the WvW matchup colour from `wvw/matches/overview?world=<team_id>`, never the raw team id.
+- **`vault`:** the Wizard's Vault (account + progression), labelled "as of your last login; up to an hour old". Plus today's and tomorrow's dailies from an **allowlist** of categories (88, 321, 475; Living World optional), pinned by a test. Festival categories are left out until there is a signal that a festival is running.
+- **`progress`:** mastery points (progression).
+- **`unlocks`:** "1,234 of 10,689 skins" from `X-Result-Total`.
+- Character names are URL-encoded.
+
+**`gw2_find_item` locations and their scopes:**
+- bank, materials and shared slots: inventories;
+- bags: characters + inventories, via `characters?ids=all`;
+- equipped gear: builds + characters + inventories;
+- legendary armory: unlocks + inventories.
+
+**Cost.** About 0.8–1k schema tokens, for registered users only. One tool per old command would cost 8–9.5k.
+
+**Output.** Summarised in Python:
+- ids resolved to names, counts aggregated;
+- "…and N more" when trimming;
+- a hard cap of 3,000 characters as a module constant, not a setting. The middleware truncates nothing today (`mister_fritz.py:1443-1447`).
+
+### HTTP client, rate limit, caches
+
+- **`gw2_client.py`.** A synchronous `httpx.Client` shaped like `_HTTP_CLIENT` (`agent_tools.py:40-44`). Tools run on pool threads; slash commands go through `run_blocking`.
+  - `?v=2025-08-29T01:00:00.000Z` on every call.
+  - `ids=` in batches of at most 200; `page_size` from 1 to 200.
+  - **Status mapping:**
+
+    | Response | Means |
+    |---|---|
+    | 400 `invalid key` | key not recognised (re-check policy) |
+    | **any 401** | key not recognised, whatever the body |
+    | 400 `ErrBadData` | ArenaNet failing for this account |
+    | 403 `requires scope X` | X missing, parsed from the text |
+    | 400 `too few gems` / `too few coins` | amount too small to exchange |
+    | 400 `ErrBadParam` on `commerce/exchange` | invalid amount |
+    | any other 400 | a client bug, logged with fixed text |
+    | 206 | a partial result |
+    | 404 | all ids invalid |
+    | 429, 502, 504, and any 503 other than `API not active` | retry once, with backoff |
+    | 503 `API not active` | the endpoint is disabled; do not retry |
+
+- **Rate limit.** One process-wide, thread-safe token bucket at 250 burst and 4/s, under ArenaNet's 300 and 5/s. The index job takes at most 2/s and yields to interactive calls.
+- **Item index (`gw2_items.py`).** Table `gw2_items(id, name, tradeable)` in `fritz.db`, about 2–3 MB.
+  - **The brain owns the job.** It starts or resumes at brain startup when `GW2_ENABLED` is on and any usable row exists, and lazily on the first `gw2_find_item` or `gw2_prices` call while the index is incomplete. Never from registration, which may happen in the short-lived host command.
+  - **Size:** 373 pages, about 6 MB over the wire, about 3 minutes at 2/s.
+  - **Refresh:** when the `/v2/build` id changes, diff the `/v2/items` id list and fetch only new ids in batches of 200.
+  - **Tradeable:** membership in the `/v2/commerce/prices` id list.
+  - **Ranking:** exact, then prefix, then substring; tradeable first.
+  - Misses are filled through `items?ids=`.
+- **Process caches.** `currencies?ids=all` (79) and collection totals for 24 h; prices for 120 s (their `Cache-Control`).
+- **Per-user cache.** Only the character-name list, for autocomplete, for 10 minutes; dropped on register and forget.
+
+---
+
+## Prerequisites
+
+### P0: PR 13 is complete. (no code)
+
+Wait for Settings › Layout and desk_note to land, then re-cite every line in this plan. They move `mister_fritz.py:868-897`, `privacy.py:402-413` and `bot_commands.py:281-291`.
+
+### P1: one per-user tool helper. (XS, whoever is first)
+
+desk_note, `owner_only_tools` and GW2 share a single helper in the executor. Its cache-key contribution is a tuple of every gate's outcome (§ The gate). If PR 13 commit 3 creates it, G5 extends it; otherwise G5 creates it and plan 14 PR 15 extends it.
+
+## The PR sequence
+
+Each slice is one commit, or a few, to master, reviewed before push.
+
+### G1: keys never reach the chat or the logs (S–M). Useful on its own.
+
+- **Files:**
+  - `fritz_utils.py`: `secret_shaped`.
+  - `mister_fritz.py`: the `ask_stuff` short-circuit, before `:1228`.
+  - `companion_api.py`: skip `record_exchange`.
+  - `relay_router.py`: `_answer_relay`.
+  - `bot_commands.py`: `/tell`, `/schedule add` (prompt and description), and `/voice` before its defer.
+  - `main_discord.py`: delete the guild message when permitted; `client.run(…, log_handler=None)`.
+  - `observability.py`: the record factory, the logger pins, `_JsonFormatter` using `exc_text`.
+- **Copy:** generic, with no `/gw2` yet.
+- **Tests:**
+  - `tests/test_mister_fritz.py`: a sentinel writes no HumanMessage, calls no extraction, leaves no DEBUG line.
+  - `tests/test_companion_api.py`: no desk card.
+  - `tests/test_relay_router.py` (typed reply), `tests/test_relay_buttons.py` ([Reply] form), `tests/test_tell_command.py`: refused, nothing reserved, no DM sent.
+  - `tests/test_bot_commands.py`: `/schedule add` and `/voice` refused, with no non-ephemeral send.
+  - `tests/test_discord_commands.py`: a key-shaped guild mention is deleted when permitted, and the reply says whether.
+  - `tests/test_observability.py`:
+    - under `LOG_LEVEL=DEBUG` and `LOG_FORMAT=json`, a sentinel in a `discord.*` record, a uvicorn record and an exception's text comes out masked;
+    - a `discord.gateway` DEBUG record is dropped;
+    - the run call passes `log_handler=None`.
+  - Matching: lowercase, spaced-at-hyphens and fenced keys are caught; two space-separated UUIDs and a non-GW2 JWT pass.
+
+### G2: the client, the secret box and the settings (M). No visible change.
+
+- **Files:**
+  - New `gw2_client.py` and `secret_box.py`.
+  - `fritz_utils.py`: **all four settings in one batch**: `GW2_ENABLED`, `GW2_KEY_SECRET`, `GW2_IN_PUBLIC`, `GW2_WEB_ENABLED`. Each gets a "does nothing yet" warning until its slice; `GW2_KEY_SECRET` also gets the length and `.env` warnings, and an empty value counts as unset.
+  - `pyproject.toml`: `cryptography>=46` declared directly; both modules in `py-modules`.
+  - README settings rows and `.env.example` lines for all four.
+  - `infra/k8s/secret.yaml`.
+  - `tests/test_docs_match_the_code.py`: `LOCALAPPDATA` in `NOT_SETTINGS`.
+  - `tests/test_deployment_state.py`: the not-mounted comment.
+  - `tests/conftest.py`: the sandboxed secret path.
+- **Tests** (`tests/test_gw2_client.py`, with `httpx.MockTransport` and the real status/body pairs):
+  - the Bearer header is present; no `access_token` in any URL; `v=` is pinned;
+  - batching; every row of the status mapping, including a 503 with another body;
+  - the token bucket;
+  - the sentinel is absent from caplog at DEBUG and from `last_error`.
+- **Tests** (`tests/test_secret_box.py`):
+  - a round trip; a wrong secret gives `None`;
+  - a box that started empty sees a file another process wrote;
+  - `O_EXCL` creation;
+  - a lost secret with rows present mints a new one only together with marking those rows rejected;
+  - the real path is never touched;
+  - a Windows-only DPAPI round trip against the sandbox path (skipped on CI's ubuntu, run locally).
+
+### G3: the store and privacy (S–M).
+
+- **Files:**
+  - New `gw2_store.py` (with its host `__main__` stubbed for G4), with `gw2_meta`.
+  - `privacy.py`: `forget_gw2`, `export_gw2`, as entry points that resolve.
+  - `bot_commands.py`: `_forget_all_report`, the warning, the description.
+  - `admin_templates/user_detail.html:142`.
+  - `pyproject.toml`: `py-modules`.
+- **Tests:**
+  - `tests/test_gw2_store.py`: `rev` is monotonic across forget and re-register; `secure_delete` is on every connection; no tables while the flag is off; chained links.
+  - `tests/test_privacy.py`:
+    - a named refusal; a masked export that includes the account name and GUID;
+    - after forget, the sentinel ciphertext is gone from both `fritz.db` and `fritz.db-wal`;
+    - a reader held open during forget reports the busy path;
+    - `/forget all` from alias A, where A→B and the row was registered as B, deletes the row.
+  - The three `forget_all` fixtures updated (§ Current state).
+  - A description-length test.
+  - No GW2 copy for a user with no row.
+
+### G4: registration (M). `GW2_ENABLED` and `GW2_KEY_SECRET` go live here.
+
+- **Files:**
+  - `bot_commands.py`: a GW2 cog with `/gw2 register|status|forget`, the modal, `_require_gw2`, and `/help`'s field for registered users.
+  - `main_discord.py`: a conditional `add_cog` near `:309-311`.
+  - `gw2_store.py`: the host `register|status|forget|probe` (cwd, `mode=rw`, import allowlist).
+  - README slash table and a short "Guild Wars 2" section.
+  - G1's copy gains the `/gw2 register` pointer.
+- **Tests:**
+  - `tests/test_bot_commands.py`: the modal is the first response; whitespace is stripped; a bad key stores no row; 400 is retried once; missing scopes are named; the key appears in no sent text; `/gw2 forget` passes the unresolved id; `_require_gw2` and `/help` work through a linked identity; an unregistered `/help` is unchanged.
+  - `tests/test_discord_commands.py`: `:390` and `:481` stay as the flag-off case. New flag-on variants, with the GW2 cog patched like `FritzCommands`, assert each cog is awaited once across reconnects.
+  - Host command, with `getpass` patched: registers while the brain's `secret_box` is already imported and empty, and the next `status()` and `usable()` succeed; refuses to create a database; imports no Chroma.
+
+### G5: the gate, the history filter and the account-side tools (M). `GW2_IN_PUBLIC` and `GW2_WEB_ENABLED` go live here.
+
+- **Files:**
+  - `mister_fritz.py`:
+    - `ask_stuff(surface=, private=)`;
+    - the helper's GW2 part, under one `try`;
+    - the gate outcome in the cache key;
+    - the history filter;
+    - `TOOL_NOTICES`;
+    - `_TurnFlags.gw2_ran`;
+    - the summary snapshot filter.
+  - Each adapter sets `surface` and `private`: `main_discord.py`, `bot_commands.py` (`/voice`), `main_telegram.py`, `admin_panel.py`, `companion_api.py`, and `scheduler.py` (private only when every ready sink is a DM or a desk).
+  - `fritz_utils.validate_config`: the `GW2_WEB_ENABLED` warning naming `CHAT_PASSWORD`; the "does nothing yet" warnings removed.
+  - New `gw2_tools.py`: `gate`, the summarisers, `gw2_account`, `gw2_wallet`.
+  - `agent_tools.py`: the collision guard.
+  - `pyproject.toml`: `py-modules`.
+  - `tests/test_companion_api.py`: `FakeAskStuff` gains `surface=None, private=False`.
+- **Tests,** in the style of `TestAgentCache`:
+  - no `gw2_` text in `CACHED_SYSTEM_PROMPT` or `conversation_tools`;
+  - register shows the tools on the next turn and forget hides them;
+  - re-register with more scopes, and register → forget → register with different scopes: the new tool set works on the next turn;
+  - two users in one channel never share tools;
+  - the same identity with `channel_id=None` alternating a desk turn and a scheduler turn to a guild channel gets different tool sets;
+  - a guild channel, `/voice`, a web caller with the flag off and an unknown surface get no tools;
+  - **a DM GW2 turn followed by a guild turn on the same identity: the guild turn's model input holds none of the GW2 output**;
+  - a fault anywhere in the GW2 part gives no tools and no failed turn;
+  - no schema field named key, token or user_id;
+  - output stays under the cap; a 403 gives the scope sentence;
+  - a GW2 turn calls no `extract_memories_background`, and flagged replies stay out of the summary;
+  - the desk route passes `surface="desk", private=True`;
+  - an AST pin on the helper's call site;
+  - **the sentinel block:** with a fake key behind 400, 401, 403, 429, 5xx and a timeout, neither it nor its first 36 characters appears in caplog, `last_error`, `audit.log`, the scheduler's channel text (`scheduler.py:266-268`), the checkpoint, Chroma or the desk card.
+
+### G6: items and prices (M).
+
+- **Files:**
+  - New `gw2_items.py`: the index and its job.
+  - The job's start hook: brain startup in `main_discord.py` and `main_local.py`, and lazily from the tools.
+  - `gw2_tools.py`: `gw2_find_item`, `gw2_prices`.
+  - `pyproject.toml`.
+- **Tests:**
+  - the job under 206, 429 and partial pages; resuming; the build-change diff; started by the brain, not by registration;
+  - ranking;
+  - per-location scope gating, with skipped locations named;
+  - the old coins→gems maths;
+  - amounts ≤ 0 refused; "too few" mapped.
+
+### G7: the `/gw2` data subcommands (M).
+
+- **What:** `account`, `characters`, `equip`, `find`, `wallet`, `price`, `exchange`, `vault`, `unlocks` (`kind` as a choice), reusing the G5/G6 summarisers. Ephemeral by default with `share:`; character autocomplete.
+- **Files:** `bot_commands.py`, `README.md`.
+- **Tests:** without a key, the ephemeral "register first"; a missing scope is named; nothing goes over Discord's limits (embed fields 1,024; chunking through `split_into_chunks`).
+
+### G8: later, only if asked.
+
+- A desk **Settings › Guild Wars 2** form: a token-gated companion frame, generated to TS.
+- Telegram per-chat command menus (`setMyCommands` [T1]).
+- Subtoken mode.
+
+## What not to build
+
+- **No tool per old command,** and no GW2 through `skills/`.
+- **No registration on a surface that cannot prove identity:** the web chat, or a key typed into any chat (Telegram included).
+- **No auto-registration of a pasted key,** even a valid one.
+- **No role-based "hiding"** on Discord, and no public-context hint: both make opt-in public.
+- **No hero points:** the endpoint returns `[]`.
+- **No festival dailies** without a signal that the festival is running.
+- **No wiki scraper.** `search_web` and `scrape_web` exist, and the wiki returned 503 and 403 to scripts for a whole day.
+- **No import of keys from the 2019 bot's `guildwars.db`.** Opting in means asking again.
+- **No subtoken mode in v1.** A subtoken lasts at most a year, and deleting the parent kills it. Whether one can mint a longer-lived child is undocumented [A5]. Storing one buys little over a dedicated narrow key and adds an expiry to manage.
+
+## Risks, ranked
+
+1. **The key leaking through a text path nobody listed.** G1's guard, the record factory and the fixed-text errors are load-bearing. A key typed into Discord or Telegram has already reached their servers, and in a guild it is public until deleted.
+2. **Secret management.** A lost DPAPI file orphans every key; users register again. The lost-secret rule keeps that possible.
+3. **Tool choice by the 20B model.** A wrong `what=` or invented arguments. Four tools with strict enums; the G5 live session asks real questions.
+4. **Shapes not yet seen with a real key:** equipment at the pinned schema, the Wizard's Vault account endpoints (also stale until login, [A11]), the 403 body text, bags in `characters?ids=all`.
+5. **Index cost.** 373 requests from the shared per-IP bucket on first start, then a diff per game build.
+6. **Schema drift.** Pinned `v=`; enums can still grow.
+7. **Random "invalid key" answers** [A4]. Mitigated by the 24-hour re-check policy, which never deletes the ciphertext.
+8. **Discord friction.** Everyone sees `/gw2`.
+9. **ArenaNet terms.** API use is governed by ArenaNet's Content and Website Terms of Use [A14]. No rule found on how third parties store keys. Low risk for a self-hosted bot.
+
+## Open questions for the owner
+
+Each has a recommended default; the defaults are what this plan is written to.
+
+1. **How does your own setup register a key?** `main_local` has no Discord. **Default: the host command (G4) now, a desk Settings form later (G8).**
+2. **May GW2 tools answer in public guild channels** (an @mention, `/voice`, a scheduled post to a channel)? **Default: no.** DMs, private Telegram chats, the desk; `GW2_IN_PUBLIC` to change it.
+3. **Gate the public lookups (prices, gem exchange, category dailies) behind registration too?** **Default: yes.** It is the literal request, and it keeps everyone else's prompt GW2-free.
+4. **May the web chat use a linked key?** **Default: no** (`GW2_WEB_ENABLED` off), because a web name is typed, not proven.
+5. **Where does the encryption secret live?** **Default: Fernet; `GW2_KEY_SECRET` in containers; a DPAPI-protected file in `%LOCALAPPDATA%` on Windows.** Nothing beside `fritz.db` or in `.env`.
+6. **Item index: mirror the full list, or search only what the user owns?** **Default: mirror**, started by the brain (about 3 minutes, about 6 MB), then diffed per build.
+7. **GW2 facts in memory:** skip extraction on GW2 turns and keep GW2 answers out of summaries? **Default: yes to both.** `save_memory` stays.
+8. **What happens to a pasted key?** **Default: short-circuit for everyone,** with the "delete it at ArenaNet" copy, and delete the message in a guild when Fritz has Manage Messages.
+9. **Two live runs with your own dedicated key?** One `python gw2_store.py probe` after G4, which prints only field names and types, never values. One session of real questions after G5. You enter the key yourself; Claude never handles it. **Default: yes, those two.**
+10. **Import keys from the 2019 bot?** **Default: no.**
+
+### Experiments, not questions
+
+The G4 probe settles four things:
+- the equipment and Wizard's Vault shapes at the pinned schema;
+- the 403 body text for a missing scope;
+- that `characters?ids=all` carries bags;
+- the collection endpoints' totals against `X-Result-Total`.
+
+The G5 session checks the model's tool choice on a handful of real questions.
+
+## Decisions to record (proposed for `DECISIONS.md`, continuing from 34)
+
+**35. Guild Wars 2 is opt-in per identity, gated on that identity's validated API key.** Without one, nothing GW2 reaches the model, `/help` or the `/forget` copy, and the `/gw2` data commands only say how to opt in. `GW2_ENABLED` defaults to false. The one exception that applies to everyone: a pasted GW2 key or subtoken is refused. *(owner request, 2026-11-29)*
+
+**36. A GW2 key is entered only where identity is proven**: Discord's modal or the host command (later, the desk's token-gated form). It is never accepted from chat. A GW2-key-shaped string in any chat path is refused and never stored. *(proposed)*
+
+**37. GW2 tools, and GW2 answers in history, reach the model only in private contexts by default.** Private means DMs, private Telegram chats, the desk, and scheduled jobs whose every sink is a DM or a desk. Never the web chat unless `GW2_WEB_ENABLED`. *(proposed)*
+
+**38. Keys are stored encrypted with Fernet, the secret outside the data directory and `.env`**: env in containers, DPAPI on Windows. Fritz never holds tokeninfo `id`. *(proposed)*
+
+**39. Four coarse GW2 tools, not one per old command**, each checking its own scopes when called. *(proposed)*
+
+---
+
+## Appendix A: the 43 old commands
+
+| Command | Endpoint(s) | Key | Disposition |
+|---|---|---|---|
+| accountinfo, name | account | yes | `gw2_account("summary")`. Drop guild GUIDs; never dump raw |
+| fractals, wvw | account (progression) | yes | summary: `fractal_level`, `wvw.rank` |
+| world | account (+ `wvw/matches/overview?world=<team_id>`) | yes | summary: the matchup colour. Not `/v2/worlds`, which 404s a team id |
+| dailyap | account (progression) | yes | summary: daily AP left from `daily_ap` and `monthly_ap` |
+| achievements | account/achievements | yes | drop (a bare count) |
+| characters | characters | yes | `gw2_account("characters")` |
+| equip | characters/:id/equipment | yes | `gw2_account("equipment")`. Names via batched `items?ids=`, not the stale DB that crashed on misses |
+| findall, bank, materials, inventory | bank, materials, characters, per-character inventory | yes | `gw2_find_item`. Adds shared slots, equipped gear, legendary armory |
+| item | local DB only | no | the shared index (`gw2_items`) |
+| wallet | account/wallet | yes | `gw2_wallet`. The old `all` (79 rows, over 2,000 characters) never sent |
+| currencies | local DB | no | the wallet's cached name lookup |
+| price | commerce/prices ×30 | no | `gw2_prices`, one batched call |
+| coins, gems | commerce/exchange/* | no | `gw2_prices`. The coins maths fixed; small amounts mapped |
+| dyes, skins, minis, gliders, mailcarriers, finishers, outfits, recipes, titles | account/* + totals | yes | `gw2_account("unlocks", kind=)`. Totals from `X-Result-Total` |
+| nodes, cats | account/home/* | yes | unlocks (+progression) |
+| mastery | account/mastery/points, account/masteries | yes | `gw2_account("progress")`. Summarised (the old reply went over 2,000 characters) |
+| hp | per-character heropoints | yes | drop: the endpoint has returned `[]` since End of Dragons [A9][A11] |
+| dailies | achievements/daily (dead) | no | `gw2_account("vault")` plus allowlisted category dailies |
+| permissions | tokeninfo | yes | `/gw2 status` |
+| register | tokeninfo | — | `/gw2 register` (modal) or the host command |
+| continents, races, professions, dungeons, raids | static | no | drop |
+| cathint, quaggans | static | no | drop (quaggans also lost its last chunk) |
+| wiki | HTML scrape | no | drop (`search_web`) |
+
+## Appendix B: sources
+
+Checked 2026-11-29 unless noted.
+
+- **[A1]** https://api.guildwars2.com/v2.json?v=latest: the route index (184 routes, 77 of them `auth:true`; `achievements/daily` `active:false`).
+- **[A2]** Live probes of https://api.guildwars2.com/v2/… with no key or a fake one:
+  - tokeninfo 400/401 as tabled, and the exchange 400s;
+  - `achievements/daily` 503 `API not active`;
+  - `achievements/categories` lists festival dailies with `tomorrow` in November;
+  - `wizardsvault` 200;
+  - `exchange/coins?quantity=100000` gives `quantity` 21 (moves with the market);
+  - `items` `X-Result-Total: 74527`, 373 pages;
+  - `X-Rate-Limit-Limit: 600`;
+  - `?search=` and `?name=` ignored;
+  - `worlds?ids=<team id>` 404.
+- **[A3]** https://wiki.guildwars2.com/wiki/API:API_key (scopes, read-only, revocation, `world` as the legacy home world)
+- **[A4]** https://web.archive.org/web/20260309033204/https://wiki.guildwars2.com/wiki/API:Best_practices
+- **[A5]** https://web.archive.org/web/20251116051149/https://wiki.guildwars2.com/wiki/API:2/createsubtoken
+- **[A6]** https://web.archive.org/web/20251114203442/https://wiki.guildwars2.com/wiki/API:2/tokeninfo
+- **[A7]** https://web.archive.org/web/20251115075604/https://wiki.guildwars2.com/wiki/API:2/account
+- **[A8]** Wizard's Vault scopes:
+  - https://web.archive.org/web/20260310010258/https://wiki.guildwars2.com/wiki/API:2/account/wizardsvault/daily
+  - https://web.archive.org/web/20260311121220/https://wiki.guildwars2.com/wiki/API:2/account/wizardsvault/weekly
+  - https://web.archive.org/web/20251012053120/https://wiki.guildwars2.com/wiki/API:2/account/wizardsvault/special
+- **[A9]** Scopes per endpoint:
+  - https://web.archive.org/web/20260226210021/https://wiki.guildwars2.com/wiki/API:2/characters/:id/equipment
+  - https://web.archive.org/web/20260216173910/https://wiki.guildwars2.com/wiki/API:2/account/legendaryarmory
+  - https://web.archive.org/web/20260227111219/https://wiki.guildwars2.com/wiki/API:2/characters
+  - https://wiki.guildwars2.com/wiki/API:2/characters/:id/inventory
+  - https://wiki.guildwars2.com/wiki/API:2/account/inventory
+  - https://wiki.guildwars2.com/wiki/API:2/account/home/cats
+  - https://web.archive.org/web/20251114230603/https://wiki.guildwars2.com/wiki/API:2/characters/:id/heropoints (its API-bug note: always `[]`)
+- **[A10]** https://web.archive.org/web/20260701013654/https://wiki.guildwars2.com/wiki/API:Changelog (schema 2024-07-20)
+- **[A11]** Issues in gw2-api/issues:
+  - https://github.com/gw2-api/issues/issues/106: `X-Schema-Version` CDN bug.
+  - https://github.com/gw2-api/issues/issues/85: `ErrBadData`; keys "start working again randomly".
+  - https://github.com/gw2-api/issues/issues/122: `wizardsvault` missing from the index.
+  - https://github.com/gw2-api/issues/issues/126 and https://github.com/gw2-api/issues/issues/129: Wizard's Vault account data stale until login, cached 60 min.
+  - https://github.com/gw2-api/issues/issues/56: heropoints empty.
+- **[A12]** https://github.com/arenanet/api-cdi/issues/654: the status matrix (400 deleted or unknown key, 401 malformed, 403 `requires scope`)
+- **[A13]** https://www.guildwars2.com/en-gb/news/discover-the-wonders-within-the-wizards-vault-in-guild-wars-2-secrets-of-the-obscure/
+- **[A14]** https://web.archive.org/web/20251115175317/https://wiki.guildwars2.com/wiki/API:Terms_of_Use
+- **[A15]** https://blishhud.com/docs/modules/guides/gw2api/
+- **[A16]** https://pypi.org/project/gw2api/ (1.1.4, 2017-07-09); https://github.com/therealbill/gw2-mcp (Go, AGPL-3.0)
+- **[D1]** https://github.com/discord/discord-api-docs/blob/main/developers/interactions/application-commands.mdx: permission overwrites need a Bearer token; subcommands are listed at the top level; guild commands are not in DMs.
+- **[T1]** https://core.telegram.org/bots/api#setmycommands
+
+## Appendix C: index entry for `plans/README.md`
+
+> [15. Guild Wars 2](15-guild-wars-2.md) — the owner's 2019 GW2 Discord bot, brought in as an opt-in feature gated on each user's own API key: four coarse tools and a `/gw2` group (Discord cannot hide commands per user, so the data commands only say how to opt in), registration only through Discord's modal or a host command, Fernet-encrypted keys with the secret outside the data directory, and GW2 tools and GW2 history only in private contexts. Feasible, size L, seven slices plus an optional eighth; G1 (pasted keys never reach the chat or the logs) is worth shipping on its own. Waits for PR 13. Decisions 35–39 proposed.
