@@ -364,3 +364,32 @@ class TestTheParsersAreNotHandedUnboundedInput(unittest.TestCase):
         removed rather than tuned, which would leave nothing."""
         import fritz_utils
         self.assertGreaterEqual(fritz_utils.DOC_MAX_FILE_MB, 50)
+
+
+class TestTheRagWordsStayOffTheConsole(unittest.TestCase):
+    """A search's question and its answer may be built from what a turn read
+    of the owner's mail (google_mcp): printed to the console at every log
+    level they were not; now only the brain's DEBUG lines hold them."""
+
+    def test_the_answer_and_the_rewritten_question_are_not_printed(self):
+        import contextlib
+        import io
+        doc = types.SimpleNamespace(metadata={"source": "a.txt"}, page_content="context")
+        chain = MagicMock()
+        chain.stream.return_value = iter(["Dr Patel ", "writes."])
+        rewriter = MagicMock()
+        rewriter.invoke.return_value = "what did Dr Patel write"
+        out = io.StringIO()
+        with patch.object(document_engine, "rag_chain", chain), \
+                patch.object(document_engine, "rewriter_chain", rewriter), \
+                contextlib.redirect_stdout(out), \
+                self.assertLogs(document_engine.logger, "DEBUG") as logs:
+            said = document_engine.generate_rag({"question": "mail", "documents": [doc]})
+            asked = document_engine.transform_query({"question": "mail", "documents": []})
+        self.assertEqual(said["generation"], "Dr Patel writes.")
+        self.assertEqual(asked["question"], "what did Dr Patel write")
+        self.assertNotIn("Patel", out.getvalue())
+        # In the log, at DEBUG alone.
+        logged = [r for r in logs.records if "Patel" in r.getMessage()]
+        self.assertEqual(len(logged), 2)
+        self.assertEqual({r.levelname for r in logged}, {"DEBUG"})

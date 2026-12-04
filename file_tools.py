@@ -550,6 +550,11 @@ def execute_command(config: RunnableConfig, command: str, timeout: int = 30) -> 
     Returns:
         The combined stdout and stderr output from the command.
     """
+    # A command can send anything anywhere: not after the owner's mail was
+    # read this turn.
+    import google_mcp
+    if google_mcp.read_this_turn(config):
+        return google_mcp.NOT_AFTER_READING
     workspace = _get_workspace(config)
     user_id, workspace_root = _audit_identity(config)
 

@@ -423,9 +423,8 @@ python-multipart==0.0.32
 nh3>=0.3,<0.4
 zstandard==0.25.0
 # Plan 14 PR 15: the owner's Google, read-only, through an MCP server
-# (google_mcp.py). langchain-mcp-adapters needs mcp 1.x; the rest is what
-# mcp 1.30 adds to this set (its others are pinned above).
-langchain-mcp-adapters==0.3.2
+# (google_mcp.py): mcp's client, and what mcp 1.30 adds to this set (its
+# others are pinned above).
 mcp==1.30.0
 PyJWT==2.15.1
 sse-starlette==3.7.1

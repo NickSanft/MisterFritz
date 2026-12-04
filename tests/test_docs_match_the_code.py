@@ -31,6 +31,7 @@ NOT_SETTINGS = {
     "COMMIT": "a SQL statement passed to sqlite3",
     "ROLLBACK": "likewise",
     "PATH": "the OS variable the exec scrub always forces through, not a knob",
+    "APPDATA": "Windows' own folder for programs' settings: GOOGLE_MCP_CREDENTIALS_DIR's default is in it",
     "RGB": "a PIL image mode",
 }
 

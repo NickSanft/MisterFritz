@@ -13,6 +13,7 @@ from admin_panel import start_admin_panel
 from bot_adapters import fritz_error, run_blocking, split_into_chunks  # noqa: F401 — split_into_chunks re-exported for tests
 from bot_commands import FritzCommands, handle_tree_error
 import brain_lock
+import google_mcp
 from fritz_utils import (
     CHROMA_DB_PATH,
     DISCORD_BOT_TOKEN,
@@ -42,8 +43,13 @@ class StreamingMessageHandler:
     """Manages incremental Discord message updates with rate limiting."""
 
     def __init__(self, message: discord.Message, loop: asyncio.AbstractEventLoop,
-                 min_update_interval: float = DISCORD_STREAM_MIN_INTERVAL):
+                 min_update_interval: float = DISCORD_STREAM_MIN_INTERVAL, quiet_links: bool = False):
         self.message = message
+        # Sent and edited without link previews (google_mcp.quiet_links): a
+        # preview is Discord fetching a URL the reply holds. Nothing passed
+        # otherwise, as before.
+        self.quiet_edit = {"suppress": True} if quiet_links else {}
+        self.quiet_send = {"suppress_embeds": True} if quiet_links else {}
         self.loop = loop
         self.min_update_interval = min_update_interval
         self.current_text = ""
@@ -128,7 +134,7 @@ class StreamingMessageHandler:
                 if time_since_last < self.min_update_interval:
                     await asyncio.sleep(self.min_update_interval - time_since_last)
                 try:
-                    await self.message.edit(content=rendered)
+                    await self.message.edit(content=rendered, **self.quiet_edit)
                     self.current_text = body
                     self.current_rendered = rendered
                     self.last_update_time = time.time()
@@ -175,7 +181,7 @@ class StreamingMessageHandler:
         chunks = split_into_chunks(final_text) or [final_text]
         try:
             try:
-                await self.message.edit(content=chunks[0])
+                await self.message.edit(content=chunks[0], **self.quiet_edit)
             except (discord.NotFound, discord.Forbidden) as e:
                 # The placeholder is gone — usually because somebody deleted
                 # it mid-reply. The answer still exists and the channel is
@@ -184,9 +190,9 @@ class StreamingMessageHandler:
                 logger.warning("Placeholder unusable (%s); sending the reply "
                                "to the channel instead", type(e).__name__)
                 self.gave_up = True
-                await self.message.channel.send(chunks[0])
+                await self.message.channel.send(chunks[0], **self.quiet_send)
             for chunk in chunks[1:]:
-                await self.message.channel.send(chunk)
+                await self.message.channel.send(chunk, **self.quiet_send)
             if files:
                 await self.message.channel.send(files=files)
         except discord.errors.HTTPException as e:
@@ -515,7 +521,10 @@ async def on_message(ctx):
                         voice_text = voice_text or heard
                     if voice_text and not message_clean:
                         message_clean = voice_text
-                    logger.info("Voice text: %r", heard)
+                    # How much at INFO, the words only at DEBUG (as stt's
+                    # own): they are the speaker's, and may ask for his mail.
+                    logger.info("Voice text: %s", "unreadable" if heard is None else f"{len(heard)} characters")
+                    logger.debug("Voice text: %r", heard)
                 except Exception as e:
                     METRICS.record_error("attachment_audio", e)
                     logger.warning("Error handling audio attachment: %s", e)
@@ -544,7 +553,7 @@ async def on_message(ctx):
     else:
         status_msg = await ctx.channel.send("✍️ *Mister Fritz is thinking...*")
 
-    streaming_handler = StreamingMessageHandler(status_msg, loop)
+    streaming_handler = StreamingMessageHandler(status_msg, loop, quiet_links=google_mcp.quiet_links(user_id))
     streaming_callback = make_streaming_callback(streaming_handler, loop)
 
     def progress_callback(message: str):
@@ -631,5 +640,8 @@ if __name__ == '__main__':
     except brain_lock.BrainBusy as e:
         logger.error("%s", e)
         sys.exit(1)
+    # The owner's Google (read-only), loaded on a thread of its own: nothing
+    # unless GOOGLE_MCP_ENABLED.
+    google_mcp.start()
     start_metrics_server()
     client.run(DISCORD_BOT_TOKEN)

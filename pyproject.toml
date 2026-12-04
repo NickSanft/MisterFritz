@@ -35,8 +35,9 @@ dependencies = [
     "langchain-ollama>=1.1",
     "langchain-text-splitters>=1.1.2",
     # The owner's Google, read-only, through workspace-mcp (google_mcp.py,
-    # plan 14 PR 15); it needs mcp 1.x.
-    "langchain-mcp-adapters>=0.3.2",
+    # plan 14 PR 15): the MCP client, driven directly, as langchain-mcp-adapters
+    # can't keep the server's stderr out of the brain's log.
+    "mcp>=1.30,<2",
     "langgraph>=1.2.11",          # what langchain 1.4 requires
     "langgraph-checkpoint-sqlite>=3.1.1",
     # Lower bound: the first INSTALLABLE release whose telemetry client cannot
@@ -198,6 +199,7 @@ py-modules = [
     "document_engine",
     "file_tools",
     "fritz_utils",
+    "google_mcp",
     "identity_store",
     "image_generator",
     "main_discord",

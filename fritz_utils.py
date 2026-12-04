@@ -334,13 +334,12 @@ CHAT_COOKIE_SECURE: bool = os.environ.get("CHAT_COOKIE_SECURE", "").lower() in (
 # rather than plumbing. COMPANION_ENABLED, COMPANION_TOKEN and
 # COMPANION_MAX_CLIENTS are live since PR 1, and COMPANION_TTS since PR 9:
 # companion_api and admin_panel read them at call time. COMPANION_TTS's "xtts"
-# is not built, and validate_config says so when it is chosen. The rest are
-# still RESERVED, and validate_config says so whenever one is set, as it does
+# is not built, and validate_config says so when it is chosen. COMPANION_BIND
+# is still RESERVED, and validate_config says so whenever it is set, as it does
 # for RELAY_AGENT_TOOL_ENABLED: believing a capability is live is the failure
-# mode. What makes each one real:
+# mode. What makes it real:
 #   COMPANION_BIND       Phase 5, a second device (until then /companion is
 #                        served with the panel, on 127.0.0.1)
-#   GOOGLE_MCP_ENABLED   PR 15
 # The checks that are about safety rather than capability run whatever is
 # built: see validate_config.
 COMPANION_ENABLED: bool = os.environ.get("COMPANION_ENABLED", "false").lower() in ("1", "true", "yes")
@@ -361,7 +360,27 @@ COMPANION_MAX_CLIENTS: int = _at_least_one("COMPANION_MAX_CLIENTS", "2")
 # app voices the sentences companion_api sends it), "xtts" (the brain, with
 # the /voice engine: not built yet) or "off" (nothing spoken).
 COMPANION_TTS: str = os.environ.get("COMPANION_TTS", "local").strip().lower()
+# Read-only Gmail, Drive and Calendar for ROOT_USER alone (plan 14, PR 15:
+# google_mcp.py), through workspace-mcp, an MCP server the brain starts as it
+# starts. Read at call time by google_mcp, so tests can set them.
 GOOGLE_MCP_ENABLED: bool = os.environ.get("GOOGLE_MCP_ENABLED", "false").lower() in ("1", "true", "yes")
+# The program that runs workspace-mcp: uvx (which fetches the pinned version
+# itself), or the path of a workspace-mcp installed with pip.
+GOOGLE_MCP_COMMAND: str = os.environ.get("GOOGLE_MCP_COMMAND", "uvx").strip() or "uvx"
+# The owner's Google address. workspace-mcp asks for it on every call;
+# google_mcp gives it, so the model is never told it.
+GOOGLE_USER_EMAIL: str | None = os.environ.get("GOOGLE_USER_EMAIL", "").strip() or None
+# The OAuth client the owner makes for workspace-mcp in Google Cloud (PR 16),
+# handed to the server alone.
+GOOGLE_OAUTH_CLIENT_ID: str | None = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "").strip() or None
+GOOGLE_OAUTH_CLIENT_SECRET: str | None = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "").strip() or None
+# Where workspace-mcp keeps the tokens it is given at sign-in, and its log:
+# beside the desktop app's own settings (%APPDATA%\com.divora.fritz\google)
+# unless set. Never inside the repository.
+GOOGLE_MCP_CREDENTIALS_DIR: str = (
+    os.environ.get("GOOGLE_MCP_CREDENTIALS_DIR", "").strip()
+    or os.path.join(os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config"),
+                    "com.divora.fritz", "google"))
 
 _COMPANION_TTS_MODES = frozenset({"local", "xtts", "off"})
 # Comfortably out of reach of guessing; secrets.token_urlsafe(32) gives 43.
@@ -1405,11 +1424,17 @@ def _validate_companion_knobs() -> None:
             "built (plan 14, PR 9 left it for later), so the desk is sent no "
             "speech at all. Use local to have the desk voice its replies."
         )
-    if GOOGLE_MCP_ENABLED:
+    if GOOGLE_MCP_ENABLED and not GOOGLE_USER_EMAIL:
         log.warning(
-            "GOOGLE_MCP_ENABLED=true does nothing yet: the Google integration is "
-            "not built (plan 14, PR 15), and no code reads this setting. Nothing "
-            "is connected to Gmail, Drive or Calendar."
+            "GOOGLE_MCP_ENABLED is true but GOOGLE_USER_EMAIL is not set: "
+            "workspace-mcp asks for the Google address on every call, so Fritz's "
+            "Google tools will fail until it is."
+        )
+    if GOOGLE_MCP_ENABLED and not (GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET):
+        log.warning(
+            "GOOGLE_MCP_ENABLED is true but GOOGLE_OAUTH_CLIENT_ID or "
+            "GOOGLE_OAUTH_CLIENT_SECRET is not set: Google can't be signed in to "
+            "until the OAuth client is made (plan 14, PR 16)."
         )
 
 

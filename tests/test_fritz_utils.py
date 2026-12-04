@@ -468,25 +468,67 @@ class TestAKnobThatGatesNothingSaysSo(unittest.TestCase):
         self.assertNotIn("Ships off; turn on only", section)
 
 
+class TestGoogleKnobs(unittest.TestCase):
+    """Plan 14 PR 15: the owner's Google, read-only. Each knob is read by
+    google_mcp at call time, documented in README's own table and in
+    .env.example, and off unless set."""
+
+    KNOBS = ("GOOGLE_MCP_ENABLED", "GOOGLE_MCP_COMMAND", "GOOGLE_USER_EMAIL", "GOOGLE_OAUTH_CLIENT_ID",
+             "GOOGLE_OAUTH_CLIENT_SECRET", "GOOGLE_MCP_CREDENTIALS_DIR")
+    REPO = pathlib.Path(__file__).resolve().parents[1]
+
+    def test_the_shipped_defaults(self):
+        src = (self.REPO / "fritz_utils.py").read_text(encoding="utf-8")
+        for expected in ('os.environ.get("GOOGLE_MCP_ENABLED", "false")',
+                         'os.environ.get("GOOGLE_MCP_COMMAND", "uvx").strip() or "uvx"',
+                         'os.environ.get("GOOGLE_USER_EMAIL", "").strip() or None',
+                         '"com.divora.fritz", "google"'):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, src)
+
+    def test_read_by_google_mcp_at_call_time(self):
+        import ast
+        tree = ast.parse((self.REPO / "google_mcp.py").read_text(encoding="utf-8"))
+        read = {node.attr for node in ast.walk(tree)
+                if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                and node.value.id == "fritz_utils"}
+        self.assertLessEqual(set(self.KNOBS), read)
+
+    def test_documented_in_their_own_table_and_in_env_example(self):
+        readme = (self.REPO / "README.md").read_text(encoding="utf-8")
+        section = readme[readme.index("### Google, read-only\n"):]
+        section = section[:section.index("\n### ", 1)]
+        self.assertEqual(re.findall(r"^\| `([A-Z_]+)` \|", section, flags=re.M), list(self.KNOBS))
+        self.assertNotIn("Reserved", section)
+        env = (self.REPO / ".env.example").read_text(encoding="utf-8")
+        block = env[env.index("Google, read-only, yours alone"):]
+        block = block[:block.index("\n\n")]
+        self.assertEqual(re.findall(r"^# ([A-Z_]+)=", block, flags=re.M), list(self.KNOBS))
+        self.assertNotIn("RESERVED", block)
+
+
 class TestDesktopCompanionKnobs(unittest.TestCase):
-    """Plan 14: six knobs, declared by P4 ahead of the code that reads them.
+    """Plan 14: the desktop companion's knobs, declared by P4 ahead of the
+    code that reads them.
 
     Three refusals hold whatever is built, because each describes a
     configuration no build should allow. PR 1 made three knobs live and PR 9
-    a fourth, COMPANION_TTS, whose unbuilt xtts says so. The rest follow the
+    a fourth, COMPANION_TTS, whose unbuilt xtts says so. The last follows the
     RELAY_AGENT_TOOL_ENABLED convention: a knob nothing reads says so, and a
     scan of the tree keeps that true, as another keeps the live ones read.
+    (GOOGLE_MCP_ENABLED, reserved here until PR 15, has its own class above.)
     """
 
     LIVE = ("COMPANION_ENABLED", "COMPANION_TOKEN", "COMPANION_MAX_CLIENTS", "COMPANION_TTS")
-    RESERVED = ("COMPANION_BIND", "GOOGLE_MCP_ENABLED")
+    RESERVED = ("COMPANION_BIND",)
     TOKEN = "t" * 43
 
     def _patched(self, **knobs):
         values = {"DISCORD_BOT_TOKEN": "x", "ROOT_USER": "discord-1", "ADMIN_USERS": frozenset(),
                   "_CLAMPED_KNOBS": [], "RELAY_AGENT_TOOL_ENABLED": False, "ADMIN_PANEL_PASSWORD": "pw",
                   "COMPANION_ENABLED": False, "COMPANION_TOKEN": None, "COMPANION_BIND": "127.0.0.1",
-                  "COMPANION_MAX_CLIENTS": 2, "COMPANION_TTS": "local", "GOOGLE_MCP_ENABLED": False}
+                  "COMPANION_MAX_CLIENTS": 2, "COMPANION_TTS": "local", "GOOGLE_MCP_ENABLED": False,
+                  "GOOGLE_USER_EMAIL": None, "GOOGLE_OAUTH_CLIENT_ID": None, "GOOGLE_OAUTH_CLIENT_SECRET": None}
         values.update(knobs)
         stack = contextlib.ExitStack()
         for name, value in values.items():
@@ -713,10 +755,16 @@ class TestDesktopCompanionKnobs(unittest.TestCase):
         with self._patched(COMPANION_BIND="100.64.0.7"):
             self.assertEqual(admin_panel.server_config(app=None, port=0).host, "127.0.0.1")
 
-    def test_google_says_nothing_is_connected(self):
+    def test_google_says_what_it_still_needs(self):
+        """PR 15: on, without the address every call is made for, or without
+        the OAuth client sign-in needs, it says so; with both, nothing."""
         said = self._warnings(GOOGLE_MCP_ENABLED=True)
-        self.assertIn("GOOGLE_MCP_ENABLED", said)
-        self.assertIn("Nothing is connected", said)
+        self.assertIn("GOOGLE_USER_EMAIL is not set", said)
+        self.assertIn("GOOGLE_OAUTH_CLIENT_ID or GOOGLE_OAUTH_CLIENT_SECRET is not set", said)
+        said = self._logged(GOOGLE_MCP_ENABLED=True, GOOGLE_USER_EMAIL="owner@example.com",
+                            GOOGLE_OAUTH_CLIENT_ID="id", GOOGLE_OAUTH_CLIENT_SECRET="secret")
+        self.assertNotIn("GOOGLE", said)
+        self.assertNotIn("GOOGLE", self._logged(GOOGLE_MCP_ENABLED=False))
 
     @staticmethod
     def _readers(knob):
@@ -760,7 +808,7 @@ class TestDesktopCompanionKnobs(unittest.TestCase):
         `# KNOB=` line."""
         repo = pathlib.Path(__file__).resolve().parents[1]
         env = (repo / ".env.example").read_text(encoding="utf-8")
-        lines = env[env.index("Desktop companion and Google"):].splitlines()[1:]
+        lines = env[env.index("Desktop companion (plan 14)"):].splitlines()[1:]
         blocks, current = {}, []
         for line in lines:
             knob = re.match(r"# ([A-Z_]+)=", line)
@@ -797,7 +845,7 @@ class TestDesktopCompanionKnobs(unittest.TestCase):
                 else:
                     self.assertNotIn("Reserved", row)
         # The section's own sentence counts the live ones off the top of the table.
-        section = readme[readme.index("### Desktop companion and Google"):]
+        section = readme[readme.index("### Desktop companion settings\n"):]
         section = section[:section.index("\n### ", 1)]
         words = section.replace("three", "3").replace("four", "4")
         self.assertIn(f"The first {len(self.LIVE)} are live", words)

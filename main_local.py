@@ -210,6 +210,11 @@ def main(argv: list[str] | None = None) -> int:
     # say it was serving while every message hung.
     import mister_fritz  # noqa: F401
 
+    # The owner's Google (read-only), loaded on a thread of its own: nothing
+    # unless GOOGLE_MCP_ENABLED.
+    import google_mcp
+    google_mcp.start()
+
     # Built for its store, never started: see the module docstring.
     from scheduler import ScheduleManager
     schedules = ScheduleManager(None)

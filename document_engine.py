@@ -695,12 +695,11 @@ def generate_rag(state):
     print(f"   - Streaming response from {THINKING_OLLAMA_MODEL}...")
     generation = ""
 
-    # Stream the answer
+    # Stream the answer. Its words only at DEBUG, as the question's: they
+    # may be built from what a turn read of the owner's mail (google_mcp).
     for chunk in rag_chain.stream({"context": full_context_string, "question": question}):
-        print(chunk, end="", flush=True)
         generation += chunk
-
-    print("\n")
+    logger.debug("RAG answer: %r", generation)
 
     # Return generation AND pass the documents through
     return {"generation": generation, "documents": documents}
@@ -712,7 +711,7 @@ def transform_query(state):
     documents = state["documents"]
     loop_step = state.get("loop_step", 0)
     better_question = rewriter_chain.invoke({"question": question})
-    print(f"   - Rewritten: {better_question}")
+    logger.debug("RAG question rewritten: %r", better_question)
     return {"documents": documents, "question": better_question, "loop_step": loop_step + 1}
 
 

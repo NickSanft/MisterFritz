@@ -46,6 +46,12 @@ class TTSEngine:
         # pool, so serialise here rather than trusting every caller to.
         self._synth_lock = threading.Lock()
 
+        # coqui-tts logs the text it speaks (its synthesizer's "Input: ...")
+        # at INFO, and a reply spoken may be what he read of the owner's mail:
+        # its lines only when the brain logs at DEBUG.
+        if not logging.getLogger().isEnabledFor(logging.DEBUG):
+            logging.getLogger(TTS.__module__.partition(".")[0]).setLevel(logging.WARNING)
+
         logger.info(f"Initializing TTS on device: {self.device}")
         try:
             self.tts = TTS(self.model_name).to(self.device)
@@ -101,7 +107,10 @@ class TTSEngine:
             logger.info(f"Cached file found: {output_path}")
             return str(output_path)
 
-        logger.info(f"Generating audio for: '{message[:30]}...'")
+        # How much at INFO, the words only at DEBUG: they may be what he read
+        # of the owner's mail.
+        logger.info("Generating audio for %d characters", len(message))
+        logger.debug("Generating audio for: %r", message[:30])
 
         try:
             # XTTS specific logic for voice cloning vs standard speaker

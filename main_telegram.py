@@ -9,7 +9,13 @@ import tempfile
 from telegram import Update
 from telegram.ext import Application, MessageHandler, filters
 
+try:
+    from telegram import LinkPreviewOptions
+except ImportError:  # python-telegram-bot before 20.8
+    LinkPreviewOptions = None
+
 import brain_lock
+import google_mcp
 from fritz_utils import (
     CHROMA_DB_PATH,
     TELEGRAM_BOT_TOKEN,
@@ -41,6 +47,17 @@ def _identity(update: Update) -> tuple[str, str]:
     return user_id, name
 
 
+def _reply_options(user_id: str) -> dict:
+    """No link preview on the owner's turns while Google is on, loaded yet
+    or not (google_mcp.quiet_links): a preview is Telegram fetching a URL the
+    reply holds."""
+    if not google_mcp.quiet_links(user_id):
+        return {}
+    if LinkPreviewOptions is not None:
+        return {"link_preview_options": LinkPreviewOptions(is_disabled=True)}
+    return {"disable_web_page_preview": True}
+
+
 def _chat_key(update: Update) -> str | None:
     chat = getattr(update, "effective_chat", None)
     return str(chat.id) if chat is not None and chat.id is not None else None
@@ -62,7 +79,7 @@ async def handle_text(update: Update, context) -> None:
     )
     reply = response_data.get("text") or "I appear to have misplaced my thoughts."
     # Telegram max message length is 4096 characters
-    await update.message.reply_text(reply[:4096])
+    await update.message.reply_text(reply[:4096], **_reply_options(user_id))
 
 
 async def handle_voice(update: Update, context) -> None:
@@ -91,7 +108,7 @@ async def handle_voice(update: Update, context) -> None:
             ),
         )
         reply = response_data.get("text") or "Most peculiar — I have no response."
-        await update.message.reply_text(reply[:4096])
+        await update.message.reply_text(reply[:4096], **_reply_options(user_id))
     finally:
         if os.path.exists(ogg_path):
             os.remove(ogg_path)
@@ -110,6 +127,9 @@ def main():
     except brain_lock.BrainBusy as e:
         logger.error("%s", e)
         sys.exit(1)
+    # The owner's Google (read-only), loaded on a thread of its own: nothing
+    # unless GOOGLE_MCP_ENABLED.
+    google_mcp.start()
     start_metrics_server()
     app = Application.builder().token(TELEGRAM_BOT_TOKEN).build()
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))

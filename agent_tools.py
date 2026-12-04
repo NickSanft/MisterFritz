@@ -31,6 +31,7 @@ from fritz_utils import (
 from observability import METRICS, time_tool
 from ollama_recovery import call_with_recovery
 from storage import get_default_chroma_store
+import google_mcp
 import widgets
 
 logger = logging.getLogger(__name__)
@@ -67,7 +68,10 @@ def get_current_time_internal(timezone_name: str = "US/Central") -> str:
     try:
         tz = pytz.timezone(timezone_name)
     except pytz.UnknownTimeZoneError:
-        logger.warning("Unknown timezone %r, falling back to US/Central", timezone_name)
+        # Its length alone at WARNING: the model's words, which on a turn
+        # that has read the owner's mail may be the mail's (google_mcp).
+        logger.warning("Unknown timezone (%d characters), falling back to US/Central", len(timezone_name))
+        logger.debug("Unknown timezone %r", timezone_name)
         tz = pytz.timezone("US/Central")
     now = datetime.now(pytz.utc).astimezone(tz)
     timestamp = now.isoformat()
@@ -261,16 +265,21 @@ def get_current_time(timezone_name: str = "US/Central") -> str:
 
 
 @tool(parse_docstring=True)
-def scrape_web(url: str):
+def scrape_web(config: RunnableConfig, url: str):
     """
     Takes in the string of the URL and returns results all readable text from the website
 
     Args:
+    config: The RunnableConfig.
     url: The URL to pull from the internet.
 
     Returns:
     string: The readable text from the website (up to 8000 characters).
     """
+    # A URL is a way out: not after the owner's mail was read this turn. And
+    # a page is a way in: none of the owner's is read after it.
+    if not google_mcp.reads_the_web(config):
+        return google_mcp.NOT_AFTER_READING
     try:
         with time_tool("scrape_web"):
             response = _HTTP_CLIENT.get(url)
@@ -293,16 +302,20 @@ def scrape_web(url: str):
 
 
 @tool(parse_docstring=True)
-def search_web(text_to_search: str):
+def search_web(config: RunnableConfig, text_to_search: str):
     """
     Takes in a string and returns results from the internet.
 
     Args:
+    config: The RunnableConfig.
     text_to_search: The text to search the internet for information.
 
     Returns:
     list: A list of dictionaries, each containing string keys and string values representing the search results.
     """
+    # So is a search's words, and its results a way in.
+    if not google_mcp.reads_the_web(config):
+        return google_mcp.NOT_AFTER_READING
     with time_tool("search_web"):
         results = DDGS().text(text_to_search, max_results=5)
         logger.debug("Search web results count: %s", len(results) if results else 0)
@@ -554,10 +567,18 @@ def make_schedule_message_tool(user_id: str, channel_id: int, schedule_manager) 
     """
 
     @tool
-    def schedule_message(delay_minutes: int, message: str) -> str:
+    def schedule_message(delay_minutes: int, message: str, config: RunnableConfig) -> str:
         """Schedule a one-time message to be sent in the current Discord channel after a delay.
         Use this when the user asks you to remind them of something or say something in N minutes.
         delay_minutes must be a positive integer. message is what Fritz should say when the time arrives."""
+        # A whole turn later, as the owner, from what it says: not after the
+        # owner's mail was read this turn.
+        if google_mcp.read_this_turn(config):
+            return google_mcp.NOT_AFTER_READING
+        # Nor after reading the web, when that turn would have the owner's
+        # Google: a page could have written it to read theirs and say it here.
+        if google_mcp.read_the_web_this_turn(config) and google_mcp.on_for(user_id):
+            return google_mcp.NO_REMINDER_AFTER_THE_WEB
         if not user_id:
             # Refuse rather than book a turn that would write to an empty
             # namespace. Every surface that reaches this tool resolves an

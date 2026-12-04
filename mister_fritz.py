@@ -67,6 +67,7 @@ from fritz_utils import (
     thread_id_for,
 )
 import fritz_utils
+import google_mcp
 import identity_store
 import mood_tags
 import widgets
@@ -794,6 +795,13 @@ class _TurnFlags:
 
     def __init__(self) -> None:
         self.interrupted = False
+        # A tool read the owner's own mail, files or diary (google_mcp):
+        # what it says isn't anyone's word here, so the tools that would
+        # send something out refuse for the rest of the turn.
+        self.untrusted = False
+        # A tool read the web (google_mcp.reads_the_web): the owner's own
+        # isn't read for the rest of the turn.
+        self.read_the_web = False
 
 
 class _StopWhenCancelled(BaseCallbackHandler):
@@ -868,12 +876,19 @@ def _per_user_tools(user_id: str) -> tuple[dict[str, tuple[BaseTool, str]], tupl
     `user_id` is already resolved (ask_stuff follows IDENTITY_LINKS), so a
     desk or a web chat linked to the owner is the owner, with no second hop
     taken. The settings are read now, not at import, so tests can set
-    them."""
+    them.
+
+    Google's tools (google_mcp, read-only) are the owner's alone too, once
+    they are loaded: their names are in what was decided, so the owner's
+    agent is built again when they come."""
     tools: dict[str, tuple[BaseTool, str]] = {}
+    owner = bool(user_id) and user_id == fritz_utils.ROOT_USER
     serves_desks = (fritz_utils.COMPANION_ENABLED and bool(fritz_utils.COMPANION_TOKEN)
                     and bool(fritz_utils.ADMIN_PANEL_PASSWORD))
-    if user_id and user_id == fritz_utils.ROOT_USER and serves_desks:
+    if owner and serves_desks:
         tools["desk_note"] = (make_desk_note_tool(user_id), DESK_NOTE_LINE)
+    if owner:
+        tools.update(google_mcp.tools())
     return tools, tuple(tools)
 
 
@@ -1105,8 +1120,12 @@ def executor(state: EnhancedState, config: RunnableConfig):
                         if progress_callback:
                             for tool_call in latest.tool_calls:
                                 tool_name = tool_call.get('name', '')
-                                if tool_name in TOOL_NOTICES and tool_name not in notified_tools:
-                                    progress_callback(TOOL_NOTICES[tool_name])
+                                # A Google notice only for a tool this turn
+                                # was offered: never to anyone else.
+                                said = TOOL_NOTICES.get(tool_name) or (
+                                    google_mcp.notice(tool_name) if tool_name in per_user else None)
+                                if said and tool_name not in notified_tools:
+                                    progress_callback(said)
                                     notified_tools.add(tool_name)
                 continue
 
@@ -1417,10 +1436,30 @@ def _is_transient(exc: BaseException) -> bool:
 _MENTIONS_A_PATH = re.compile(r"[A-Za-z]:[\\/]|/[^\s]*/|\\\\")
 
 
-# Tools whose arguments are words never logged (desk_note's note): a failure
-# of one is counted and logged by name, never with its error's content, which
-# for a bad call is LangGraph's "Error invoking tool ... with kwargs {...}".
+# Tools whose arguments are words never logged (desk_note's note; and every
+# Google tool's, whose arguments are the owner's searches and whose errors may
+# quote the owner's mail): a failure of one is logged by name (a Google
+# tool's counted as Google's, by no name of its own), never with its error's
+# content, which for a bad call is LangGraph's "Error invoking tool ... with
+# kwargs {...}".
 _WORDS_TOOLS = frozenset({"desk_note"})
+
+
+def _words_tool(name: str) -> bool:
+    """Whether tool `name`'s failures are logged by its name alone: its own
+    words are private, or the turn has read the owner's Google, after which
+    any tool's arguments may hold what it read."""
+    return name in _WORDS_TOOLS or google_mcp.is_tool(name) or _read_google_this_turn()
+
+
+def _read_google_this_turn() -> bool:
+    """google_mcp.read_this_turn for the turn running now (its config is the
+    tool node's, as the tool calls' own); False outside a run."""
+    try:
+        from langgraph.config import get_config
+        return google_mcp.read_this_turn(get_config())
+    except RuntimeError:
+        return False
 
 
 class _ToolFailuresAreVisible(AgentMiddleware):
@@ -1441,8 +1480,10 @@ class _ToolFailuresAreVisible(AgentMiddleware):
             name = request.tool.name if request.tool else request.tool_call["name"]
             # "tool." prefix: observability mirrors exactly these into
             # Prometheus (observability.py:104-112).
-            METRICS.increment(f"tool.error.{name}")
-            if name in _WORDS_TOOLS:
+            # A Google tool's by no name of its own: which of the owner's
+            # ran isn't the metrics' to show.
+            METRICS.increment("tool.error.google" if google_mcp.is_tool(name) else f"tool.error.{name}")
+            if _words_tool(name):
                 # LangGraph writes a bad call's arguments into its error.
                 logger.warning("tool %s failed; the turn continues (its %d characters, which may hold "
                                "its arguments, not logged)", name, len(str(result.content)))
@@ -1472,10 +1513,16 @@ def _tool_error_message(exc: BaseException, request) -> str:
     exception can carry an absolute path, a query or a token in its message,
     and the model's context — replayed every turn, summarised into Chroma, and
     quoted back to the person — is no place for any of that. The full detail,
-    with a traceback, goes to the log.
+    with a traceback, goes to the log; for a tool whose words are never
+    logged (_words_tool), its exception's type alone.
     """
     name = request.tool.name if request.tool else request.tool_call["name"]
-    logger.warning("tool %s raised; the turn continues", name, exc_info=exc)
+    if _words_tool(name):
+        # Its words (a note, the owner's search, Google's answer) never: the
+        # exception's type alone.
+        logger.warning("tool %s raised %s; the turn continues", name, type(exc).__name__)
+    else:
+        logger.warning("tool %s raised; the turn continues", name, exc_info=exc)
     if isinstance(exc, ValueError) and not _MENTIONS_A_PATH.search(str(exc)):
         return f"{name} refused that: {exc}"
     return (f"{name} failed with {type(exc).__name__}. Tell the person it did not "

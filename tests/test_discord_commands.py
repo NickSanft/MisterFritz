@@ -811,6 +811,16 @@ class TestAVoiceNoteThatCouldNotBeReadSaysSo(unittest.IsolatedAsyncioTestCase):
         asked.assert_called_once()
         self.assertEqual(asked.call_args.args[0], "what is the time")
 
+    async def test_a_clips_words_are_logged_only_at_debug(self):
+        """How much was heard at INFO, as stt logs it: the words are the
+        speaker's, and may ask for his mail."""
+        ctx = self._message()
+        with self.assertLogs(main_discord.logger, "DEBUG") as logs:
+            await self._on_message(ctx, heard="read me the mail from the clinic")
+        info = [r.getMessage() for r in logs.records if r.levelname == "INFO" and "Voice text" in r.getMessage()]
+        self.assertEqual(info, ["Voice text: 32 characters"])
+        self.assertNotIn("clinic", "\n".join(r.getMessage() for r in logs.records if r.levelno > 10))
+
     async def test_an_unreadable_clip_alongside_text_still_answers_the_text(self):
         """There is still a message to answer, and interrupting it to report
         the attachment would be worse than answering what was legible."""

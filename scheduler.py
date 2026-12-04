@@ -129,9 +129,14 @@ class DiscordChannelSink:
         chunks = [text[i:i + _DISCORD_MAX_CHARS] for i in range(0, len(text), _DISCORD_MAX_CHARS)]
         if not chunks:
             return False
-        await self.status.edit(content=chunks[0])
+        # The owner's turn, with Google on, may have read their mail: no
+        # link previews, which would have Discord fetch a URL it holds
+        # (google_mcp.quiet_links). Nothing passed otherwise, as before.
+        import google_mcp
+        quiet = google_mcp.quiet_links(identity)
+        await self.status.edit(content=chunks[0], **({"suppress": True} if quiet else {}))
         for chunk in chunks[1:]:
-            await self.channel.send(chunk)
+            await self.channel.send(chunk, **({"suppress_embeds": True} if quiet else {}))
         return True
 
 
