@@ -154,5 +154,59 @@ class TestValidateDiscordToken(unittest.TestCase):
         self.assertIsNone(result)
 
 
+class TestGoogleStep(unittest.TestCase):
+    """--google: the owner's Google, read-only (plan 14 PR 16)."""
+
+    def test_it_runs_the_google_step_alone(self):
+        with patch.object(fritz_setup.sys, "argv", ["setup.py", "--google"]), \
+                patch.object(fritz_setup, "google_setup") as google, \
+                patch.object(fritz_setup, "check_python") as wizard:
+            fritz_setup.main()
+        google.assert_called_once_with()
+        wizard.assert_not_called()
+
+    def test_settings_in_env_are_kept_or_asked_for(self):
+        existing = {"GOOGLE_USER_EMAIL": "owner@example.com", "GOOGLE_OAUTH_CLIENT_ID": "id"}
+        with patch.object(fritz_setup, "confirm", side_effect=[True, False]) as kept, \
+                patch.object(fritz_setup, "prompt", side_effect=["new-id", "secret"]) as asked:
+            values = fritz_setup.gather_google_settings(existing)
+        self.assertEqual(values, {"GOOGLE_USER_EMAIL": "owner@example.com", "GOOGLE_OAUTH_CLIENT_ID": "new-id",
+                                  "GOOGLE_OAUTH_CLIENT_SECRET": "secret"})
+        self.assertEqual(kept.call_count, 2, "asked to keep only what is there")
+        # Nothing in .env is shown back as a default.
+        for call in asked.call_args_list:
+            self.assertEqual((len(call.args), call.kwargs), (1, {}))
+
+    def test_settings_written_then_the_sign_in_run(self):
+        """In production confirmed: the settings and GOOGLE_MCP_ENABLED to
+        .env, then the brain's sign-in, its answer said either way."""
+        import types
+        settings = {"GOOGLE_USER_EMAIL": "owner@example.com", "GOOGLE_OAUTH_CLIENT_ID": "id",
+                    "GOOGLE_OAUTH_CLIENT_SECRET": "secret"}
+        for signed, said in ((True, "success"), (False, "err")):
+            fake = types.SimpleNamespace(sign_in=lambda say: signed, SIGN_IN_WAIT_S=300.0,
+                                         credentials_dir=lambda: "folder")
+            with patch.object(fritz_setup, "confirm", side_effect=[True, True]), \
+                    patch.object(fritz_setup, "parse_env", return_value={"ROOT_USER": "r"}), \
+                    patch.object(fritz_setup, "gather_google_settings", return_value=settings), \
+                    patch.object(fritz_setup, "write_env") as written, \
+                    patch.dict(fritz_setup.sys.modules, {"google_mcp": fake}), \
+                    patch.dict(os.environ, {}, clear=False), \
+                    patch.object(fritz_setup, "success") as good, patch.object(fritz_setup, "err") as bad:
+                fritz_setup.google_setup()
+                self.assertEqual(os.environ["GOOGLE_OAUTH_CLIENT_ID"], "id")
+            written.assert_called_once_with({"ROOT_USER": "r", **settings, "GOOGLE_MCP_ENABLED": "true"})
+            (good if said == "success" else bad).assert_called_once()
+            (bad if said == "success" else good).assert_not_called()
+
+    def test_not_in_production_and_not_going_on_stops_before_anything(self):
+        with patch.object(fritz_setup, "confirm", side_effect=[False, False]), \
+                patch.object(fritz_setup, "write_env") as written, \
+                patch.object(fritz_setup, "parse_env") as read:
+            fritz_setup.google_setup()
+        written.assert_not_called()
+        read.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

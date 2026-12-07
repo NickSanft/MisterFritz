@@ -44,8 +44,8 @@ What the wrapping does:
   and any link taken out), and caps what comes back, as scrape_web caps a
   page, with no reading on past it (READ_ON).
 
-Withheld from the model: start_google_auth (signing in is the setup's, PR
-16, not his to begin), the two tools that save a mail's attachment or a
+Withheld from the model: start_google_auth (signing in is the owner's, at
+their keyboard: sign_in, from scripts/setup.py --google), the two tools that save a mail's attachment or a
 Drive file to disk, get_gmail_message_content's full export (`full`,
 which saves the whole message), which is always off, and a mail's raw
 source, refused (body_format "raw", REFUSED; a saved mail read from Drive
@@ -123,6 +123,14 @@ SCRUB_MAX_CHARS = 25 * RESULT_MAX_CHARS
 SERVER_LOG = "workspace-mcp.log"
 SERVER_DEBUG_LOG = "mcp_server_debug.log"
 SERVER_LOG_MAX_BYTES = 1_000_000
+# workspace-mcp's sign-in callback (sign_in): never its default 8000, which
+# is the brain's metrics. Google lets a Desktop app client answer to any
+# port on localhost.
+SIGN_IN_PORT = 8765
+# How long a sign-in waits for the owner to finish it in the browser, and
+# how often it looks.
+SIGN_IN_WAIT_S = 300.0
+SIGN_IN_POLL_S = 1.0
 # After Google asks for a sign-in again, how long no call is made unless the
 # owner signs in (a passing failure to refresh the tokens says the same).
 SIGN_IN_PAUSE_S = 1800.0
@@ -136,7 +144,7 @@ PASSED_ENV = ("PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC
               "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "LANG", "LC_ALL")
 
 NOT_SIGNED_IN = ("Google isn't signed in for the owner's address (GOOGLE_USER_EMAIL) yet: the owner "
-                 "signs in on the brain's computer first. Nothing was read.")
+                 "signs in on the brain's computer first (python scripts/setup.py --google). Nothing was read.")
 SIGN_IN_AGAIN = ("Google wants the owner to sign in again, on the brain's computer. Nothing was read, "
                  "and nothing more will be asked of Google for half an hour, or until then.")
 NOT_RAW = ("A mail's raw source isn't read: it can hold the owner's address in ways past counting. Nothing "
@@ -191,12 +199,14 @@ def credentials_dir() -> str:
     return os.path.abspath(os.path.expanduser(os.path.expandvars(fritz_utils.GOOGLE_MCP_CREDENTIALS_DIR)))
 
 
-def server_command() -> tuple[str, list[str]]:
+def server_command(signing_in: bool = False) -> tuple[str, list[str]]:
     """The program that runs workspace-mcp (%VAR%, $VAR and ~ expanded, as
-    .env.example writes a venv's), and its arguments."""
+    .env.example writes a venv's), and its arguments; signing in (sign_in),
+    with start_google_auth not withheld."""
     program = os.path.expanduser(os.path.expandvars(fritz_utils.GOOGLE_MCP_COMMAND))
+    withheld = [t for t in WITHHELD if not (signing_in and t == "start_google_auth")]
     args = ["--single-user", "--transport", "stdio", "--read-only", "--tools", *SERVICES,
-            "--disabled-tools", *WITHHELD]
+            "--disabled-tools", *withheld]
     # Its name, by either separator (a Windows path read on any system).
     if os.path.splitext(re.split(r"[\\/]", program)[-1])[0].lower() == "uvx":
         args = [PACKAGE, *args]
@@ -212,6 +222,8 @@ def server_env() -> dict[str, str]:
     env["WORKSPACE_MCP_LOG_DIR"] = where
     # Anything it would save (an export, an attachment) stays in its folder.
     env["WORKSPACE_ATTACHMENT_DIR"] = os.path.join(where, "attachments")
+    # Its sign-in's callback, never on its default 8000, the brain's metrics.
+    env["WORKSPACE_MCP_PORT"] = str(SIGN_IN_PORT)
     env["MCP_SINGLE_USER_MODE"] = "1"
     for name, value in (("GOOGLE_OAUTH_CLIENT_ID", fritz_utils.GOOGLE_OAUTH_CLIENT_ID),
                         ("GOOGLE_OAUTH_CLIENT_SECRET", fritz_utils.GOOGLE_OAUTH_CLIENT_SECRET),
@@ -306,13 +318,13 @@ def _server_log():
 
 
 @contextlib.asynccontextmanager
-async def _session():
+async def _session(signing_in: bool = False):
     """A session with a workspace-mcp of its own, ended (and the server with
     it) as the block is left; the server's stderr to its own log."""
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
-    program, args = server_command()
+    program, args = server_command(signing_in)
     where = credentials_dir()
     with _server_log() as errlog:
         params = StdioServerParameters(command=program, args=args, env=server_env(), cwd=where)
@@ -337,6 +349,46 @@ async def _list_tools() -> list:
 async def _call(name: str, args: dict):
     async with _session() as session:
         return await session.call_tool(name, args)
+
+
+def sign_in(say=print, wait_s: float = SIGN_IN_WAIT_S) -> bool:
+    """The owner's first sign-in (scripts/setup.py --google, at the owner's
+    keyboard): a workspace-mcp of its own, with start_google_auth, which
+    opens Google's consent page in a browser (`say` is given its words and
+    the link, for one it couldn't open) and waits on SIGN_IN_PORT for
+    Google's answer; kept running until the owner's tokens are written, or
+    `wait_s`. Whether they were."""
+    if not (fritz_utils.GOOGLE_USER_EMAIL and fritz_utils.GOOGLE_OAUTH_CLIENT_ID
+            and fritz_utils.GOOGLE_OAUTH_CLIENT_SECRET):
+        say("Google's sign-in needs GOOGLE_USER_EMAIL, GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET.")
+        return False
+    try:
+        return _on_the_loop(_sign_in(say, _tokens_changed_at(), wait_s), wait_s + LOAD_TIMEOUT_S)
+    except Exception as e:
+        # The owner's own console: what went wrong, said whole (workspace-mcp
+        # not found, never answering).
+        say(f"workspace-mcp couldn't be run for the sign-in: {type(e).__name__}: {e}")
+        return False
+
+
+async def _sign_in(say, before: float | None, wait_s: float) -> bool:
+    async with _session(signing_in=True) as session:
+        started = await session.call_tool("start_google_auth", {"service_name": "Google",
+                                                                EMAIL_ARG: fritz_utils.GOOGLE_USER_EMAIL})
+        said = _text(started.content)
+        say(said)
+        # Its sign-in begun is its "ACTION REQUIRED" (an error it gives as
+        # words: "**Error:** ...", a port already taken among them).
+        if started.isError or SIGN_IN_WANTED[0] not in said:
+            return False
+        waited = 0.0
+        while waited < wait_s:
+            written = _tokens_changed_at()
+            if written is not None and written != before:
+                return True
+            await asyncio.sleep(SIGN_IN_POLL_S)
+            waited += SIGN_IN_POLL_S
+    return False
 
 
 def _text(content) -> str:

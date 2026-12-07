@@ -315,7 +315,7 @@ For the desktop app of [plan 14](plans/14-desktop-companion.md); [Desktop compan
 
 ### Google, read-only
 
-Fritz reading your Gmail, Drive and Google Calendar ([Google, read-only, yours alone](#google-read-only-yours-alone)). Signing in to Google is the next step (plan 14, PR 16); until then the tools are offered but make no call. With `GOOGLE_MCP_ENABLED` on, Fritz warns at startup while `GOOGLE_USER_EMAIL` or the OAuth client is missing.
+Fritz reading your Gmail, Drive and Google Calendar ([Google, read-only, yours alone](#google-read-only-yours-alone)). Sign in with `python scripts/setup.py --google` ([Signing in](#signing-in-to-google)); until then the tools are offered but make no call. With `GOOGLE_MCP_ENABLED` on, Fritz warns at startup while `GOOGLE_USER_EMAIL` or the OAuth client is missing.
 
 | Variable | Default | Description |
 |---|---|---|
@@ -795,7 +795,17 @@ With `GOOGLE_MCP_ENABLED` (plan 14, PR 15), Fritz can read your Gmail, your Driv
 - **What is logged:** that a Google tool ran and how long it took, in the brain's log (not its metrics, which `/health` shows anyone on Discord: there a failed one is counted as Google's, by no tool's name); never what it was asked or what it read (a failed call is logged by its name alone), though at `LOG_LEVEL=DEBUG` the brain's own debug lines may hold what a turn asked and was answered (a Discord voice note's words and a spoken `/voice` reply's among them: at INFO, only how long they were). Once a turn has read your Google, any tool that fails in it is logged by its name alone, as its arguments may hold what was read. workspace-mcp writes its own log, and what it says as it runs, to `workspace-mcp.log` and its own debug log (`mcp_server_debug.log`) in `GOOGLE_MCP_CREDENTIALS_DIR`, never into the brain's, each begun afresh once past 1 MB; those hold your address and what was asked, so keep the folder yours.
 - **What it is handed:** only what a program needs to run on this machine and its own settings (the OAuth client, your address, its folder), never the brain's tokens or passwords.
 
-Signing in is the next step (plan 14, PR 16): a Google Cloud project, an OAuth client of type *Desktop app*, the Gmail, Drive and Calendar APIs on, and the consent screen's publishing status set to *In production* (left in *Testing*, Google's refresh token expires every 7 days). Until then the tools are offered on your turns but make no call, and say so: a call without your tokens would have workspace-mcp open a browser on this computer for a sign-in it can't finish. If Google asks for a sign-in again later (or a refresh of its tokens fails in passing), he says so too, and makes no call for half an hour, or until you have signed in. A file he can't read (a folder, a Form, one whose owner turned downloads off) is just that, and isn't taken for a sign-in. One call is made at a time.
+### Signing in to Google
+
+In [Google Cloud](https://console.cloud.google.com), in a project of your own: enable the Gmail, Google Calendar and Google Drive APIs; give the OAuth consent screen (External) the scopes `gmail.readonly`, `calendar.readonly` and `drive.readonly`; set its publishing status to *In production* (left in *Testing*, Google's sign-in lasts 7 days and his Google stops each week; an unverified-app warning at sign-in is expected for an app of your own); and make an OAuth client ID of type *Desktop app*. Then, on the brain's computer, with its requirements installed:
+
+```
+python scripts/setup.py --google
+```
+
+It walks you through those steps, asks for your address and the client's ID and secret (kept in `.env`; `GOOGLE_MCP_ENABLED` too, if you say so), and opens a browser on Google's consent page; sign in and allow it within five minutes. Google answers to workspace-mcp on `localhost:8765` (never its default 8000, the brain's metrics; if 8765 is taken, the first free of the four after it). Your tokens are kept in `GOOGLE_MCP_CREDENTIALS_DIR`, never in `.env`. Restart the brain, and his Google tools are yours.
+
+Until you have signed in, the tools are offered on your turns but make no call, and say so: a call without your tokens would have workspace-mcp open a browser on this computer for a sign-in it can't finish. If Google asks for a sign-in again later (or a refresh of its tokens fails in passing), he says so too, and makes no call for half an hour, or until you have signed in. A file he can't read (a folder, a Form, one whose owner turned downloads off) is just that, and isn't taken for a sign-in. One call is made at a time.
 
 ---
 

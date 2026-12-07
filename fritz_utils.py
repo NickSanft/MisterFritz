@@ -1434,7 +1434,7 @@ def _validate_companion_knobs() -> None:
         log.warning(
             "GOOGLE_MCP_ENABLED is true but GOOGLE_OAUTH_CLIENT_ID or "
             "GOOGLE_OAUTH_CLIENT_SECRET is not set: Google can't be signed in to "
-            "until the OAuth client is made (plan 14, PR 16)."
+            "until the OAuth client is made (python scripts/setup.py --google)."
         )
 
 

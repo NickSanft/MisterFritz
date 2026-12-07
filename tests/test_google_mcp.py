@@ -7,6 +7,7 @@ isError).
 """
 import asyncio
 import base64
+import contextlib
 import os
 import shutil
 import subprocess
@@ -145,7 +146,7 @@ class TheServer(_Loaded):
         self.assertLessEqual(set(env), set(google_mcp.PASSED_ENV) | {
             "USER_GOOGLE_EMAIL", "GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET",
             "WORKSPACE_MCP_CREDENTIALS_DIR", "WORKSPACE_MCP_LOG_DIR", "WORKSPACE_ATTACHMENT_DIR",
-            "MCP_SINGLE_USER_MODE"})
+            "MCP_SINGLE_USER_MODE", "WORKSPACE_MCP_PORT"})
 
     def test_its_folder_is_absolute_for_it_and_the_brain_alike(self):
         with patch.object(fritz_utils, "GOOGLE_MCP_CREDENTIALS_DIR", os.path.join("~", "g")):
@@ -259,6 +260,91 @@ class TheServer(_Loaded):
             asyncio.run(use())
         with open(log, encoding="utf-8") as f:
             self.assertEqual(f.read(), "new\n")
+
+
+class SigningIn(_Loaded):
+    """scripts/setup.py --google: a workspace-mcp of its own, with
+    start_google_auth, kept until the owner's tokens are written."""
+
+    def setUp(self):
+        super().setUp()
+        self.opened, self.asked, self.said = [], [], []
+        self.reply = answer("**ACTION REQUIRED: Google Authentication Needed for Google**\n"
+                            "Authorization URL: https://accounts.google.com/o/oauth2/auth?x")
+        self.signs_in = True
+        p = patch.object(google_mcp, "SIGN_IN_POLL_S", 0.01)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _session(self, signing_in=False):
+        test = self
+
+        class Session:
+            async def call_tool(self, name, args):
+                test.asked.append((name, args))
+                if test.signs_in:
+                    # The owner, in the browser: Google answers, tokens written.
+                    test.sign_in()
+                return test.reply
+
+        @contextlib.asynccontextmanager
+        async def session():
+            self.opened.append(signing_in)
+            yield Session()
+
+        return session()
+
+    def run_sign_in(self, wait_s=1.0):
+        with patch.object(google_mcp, "_session", self._session):
+            return google_mcp.sign_in(say=self.said.append, wait_s=wait_s)
+
+    def test_its_callback_is_never_on_the_brains_metrics_port(self):
+        self.assertEqual(google_mcp.server_env()["WORKSPACE_MCP_PORT"], "8765")
+        self.assertNotEqual(google_mcp.SIGN_IN_PORT, 8000)
+
+    def test_only_signing_in_has_start_google_auth(self):
+        self.assertIn("start_google_auth", google_mcp.server_command()[1])
+        self.assertEqual(google_mcp.server_command()[1].count("start_google_auth"), 1)
+        signing = google_mcp.server_command(signing_in=True)[1]
+        self.assertNotIn("start_google_auth", signing)
+        self.assertIn("get_gmail_attachment_content", signing, "the rest still withheld")
+
+    def test_signed_in_once_the_tokens_are_written(self):
+        self.assertTrue(self.run_sign_in())
+        self.assertEqual(self.opened, [True])
+        self.assertEqual(self.asked, [("start_google_auth", {"service_name": "Google", "user_google_email": ADDRESS})])
+        self.assertIn("Authorization URL", self.said[0], "the owner is given the link")
+
+    def test_not_signed_in_while_the_owner_never_finishes(self):
+        self.signs_in = False
+        self.assertFalse(self.run_sign_in(wait_s=0.1))
+        # Tokens there before, and not written anew: still not.
+        self.sign_in()
+        self.assertFalse(self.run_sign_in(wait_s=0.1))
+
+    def test_its_own_words_for_an_error_end_it_at_once(self):
+        self.reply = answer("**Error:** Cannot initiate OAuth flow - callback server unavailable (port 8765 in use)")
+        self.signs_in = False
+        started = google_mcp.time.monotonic()
+        self.assertFalse(self.run_sign_in(wait_s=30))
+        self.assertLess(google_mcp.time.monotonic() - started, 5)
+        self.assertIn("port 8765 in use", self.said[0])
+
+    def test_a_server_that_cannot_be_run_is_said_not_raised(self):
+        @contextlib.asynccontextmanager
+        async def missing(signing_in=False):
+            raise FileNotFoundError("uvx")
+            yield
+
+        with patch.object(google_mcp, "_session", missing):
+            self.assertFalse(google_mcp.sign_in(say=self.said.append, wait_s=0.1))
+        self.assertIn("FileNotFoundError", self.said[0])
+
+    def test_nothing_is_started_without_the_address_and_client(self):
+        for name in ("GOOGLE_USER_EMAIL", "GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"):
+            with patch.object(fritz_utils, name, None):
+                self.assertFalse(self.run_sign_in())
+        self.assertEqual(self.opened, [])
 
 
 class Loading(_Loaded):

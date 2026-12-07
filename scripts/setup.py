@@ -15,6 +15,12 @@ What it does:
   4. Prompts for a Discord bot token, validates it against the Discord API.
   5. Prompts for the bot owner's Discord username.
   6. Writes a complete .env file (backing up any existing one).
+
+    python scripts/setup.py --google
+
+does instead the owner's Google, read-only (plan 14 PR 16): the steps in
+Google Cloud, its settings in .env, and the first sign-in (it needs the
+brain's requirements installed).
 """
 from __future__ import annotations
 
@@ -359,7 +365,73 @@ def cuda_hint() -> None:
 
 # ── Main flow ────────────────────────────────────────────────────────────────
 
+# ── --google: the owner's Google, read-only (plan 14 PR 16) ─────────────────
+
+GOOGLE_STEPS = (
+    "In Google Cloud (https://console.cloud.google.com), in a project of your own:",
+    "  1. APIs & Services > Library: enable the Gmail, Google Calendar and Google Drive APIs.",
+    "  2. OAuth consent screen: External, with the scopes gmail.readonly, calendar.readonly",
+    "     and drive.readonly.",
+    "  3. Its Publishing status: In production. Left in Testing, Google's sign-in lasts",
+    "     7 days and Fritz's Google stops each week. (An unverified-app warning at sign-in",
+    "     is expected for an app of your own.)",
+    "  4. Credentials > Create credentials > OAuth client ID, of type Desktop app.",
+)
+# The settings the sign-in needs, and what each is asked as.
+GOOGLE_SETTINGS = (
+    ("GOOGLE_USER_EMAIL", "Your Google address"),
+    ("GOOGLE_OAUTH_CLIENT_ID", "The Desktop app client's ID"),
+    ("GOOGLE_OAUTH_CLIENT_SECRET", "The Desktop app client's secret"),
+)
+
+
+def gather_google_settings(existing: dict[str, str]) -> dict[str, str]:
+    """GOOGLE_SETTINGS, each kept from .env or asked for (none echoed back)."""
+    values = {}
+    for name, question in GOOGLE_SETTINGS:
+        if existing.get(name) and confirm(f"{name} is in .env. Keep it?", default=True):
+            values[name] = existing[name]
+        else:
+            values[name] = prompt(question)
+    return values
+
+
+def google_setup() -> None:
+    """The steps in Google Cloud, the settings in .env, and the first
+    sign-in, at this computer's browser (google_mcp.sign_in)."""
+    section("Google, read-only")
+    for line in GOOGLE_STEPS:
+        print(line)
+    print()
+    if not confirm("Is its publishing status In production?", default=False):
+        warn("Left in Testing, the sign-in lasts 7 days. Set it to In production, then run this again.")
+        if not confirm("Sign in anyway?", default=False):
+            return
+    existing = parse_env(ENV_PATH)
+    values = gather_google_settings(existing)
+    on = confirm("Turn Fritz's Google on (GOOGLE_MCP_ENABLED)?", default=True)
+    write_env({**existing, **values, "GOOGLE_MCP_ENABLED": "true" if on else "false"})
+    # The brain's settings are read from the environment before .env.
+    os.environ.update(values)
+    sys.path.insert(0, str(REPO_ROOT))
+    import google_mcp
+
+    section("Signing in")
+    info("A browser opens on Google's consent page (or open the link below). Sign in, allow it,")
+    info(f"and come back: this waits {google_mcp.SIGN_IN_WAIT_S / 60:.0f} minutes for it.")
+    if google_mcp.sign_in(say=print):
+        success(f"Signed in. Fritz's tokens are in {google_mcp.credentials_dir()}.")
+        if on:
+            info("Restart the brain for his Google tools.")
+    else:
+        err("Not signed in: no tokens were written (the settings above are in .env). "
+            "Run `python scripts/setup.py --google` again.")
+
+
 def main() -> None:
+    if "--google" in sys.argv[1:]:
+        google_setup()
+        return
     print(_c("1", "Mister Fritz — setup wizard"))
     print("Press Ctrl+C at any time to abort.")
 
