@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { WIDGET_NAMES } from "../shared/protocol";
+import { WIDGETS } from "./widgets/layout";
 import {
   GLYPH_PATHS, NODES, NODE_R, TICKS, drawCircle, inkOf, makeGlyphs, nodeAngles, nodeAt, openArc, radiusFor,
   type CircleFrame, type CirclePainter, type Ink,
@@ -81,8 +82,9 @@ describe("the ring", () => {
 });
 
 describe("the nodes", () => {
-  it("are the brain's widgets", () => {
-    expect([...NODES].sort()).toEqual([...WIDGET_NAMES].sort());
+  it("are the brain's widgets, each one the scene draws", () => {
+    for (const name of NODES) expect(WIDGET_NAMES).toContain(name);
+    expect([...NODES].sort()).toEqual([...WIDGETS].sort());
   });
 
   it("spread evenly, centred on the open stretch, at their gap when there is room", () => {

@@ -13,6 +13,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import types
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -146,7 +148,7 @@ class TheServer(_Loaded):
         self.assertLessEqual(set(env), set(google_mcp.PASSED_ENV) | {
             "USER_GOOGLE_EMAIL", "GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET",
             "WORKSPACE_MCP_CREDENTIALS_DIR", "WORKSPACE_MCP_LOG_DIR", "WORKSPACE_ATTACHMENT_DIR",
-            "MCP_SINGLE_USER_MODE", "WORKSPACE_MCP_PORT"})
+            "MCP_SINGLE_USER_MODE", "WORKSPACE_MCP_PORT", "BROWSER"})
 
     def test_its_folder_is_absolute_for_it_and_the_brain_alike(self):
         with patch.object(fritz_utils, "GOOGLE_MCP_CREDENTIALS_DIR", os.path.join("~", "g")):
@@ -189,8 +191,8 @@ class TheServer(_Loaded):
             async def __aexit__(self, *exc):
                 return False
 
-        async def use():
-            async with google_mcp._session() as session:
+        async def use(signing_in=False):
+            async with google_mcp._session(signing_in) as session:
                 return session.initialized
 
         with patch("mcp.client.stdio.stdio_client", Transport), patch("mcp.ClientSession", Client):
@@ -206,6 +208,33 @@ class TheServer(_Loaded):
             asyncio.run(use())
         with open(os.path.join(self.folder, google_mcp.SERVER_LOG), encoding="utf-8") as log:
             self.assertEqual(log.read(), "the server's own line\n" * 2)
+        # A browser that opens nothing, but for signing in (the owner's own).
+        self.assertEqual(params.env["BROWSER"], google_mcp.no_browser())
+        with patch("mcp.client.stdio.stdio_client", Transport), patch("mcp.ClientSession", Client):
+            asyncio.run(use(signing_in=True))
+        self.assertNotIn("BROWSER", given["params"].env)
+        self.assertEqual(given["params"].args, google_mcp.server_command(signing_in=True)[1])
+
+    def test_no_server_but_the_sign_ins_can_open_a_browser(self):
+        """workspace-mcp opens a sign-in page (webbrowser.open) whenever its
+        tokens won't do: Python's webbrowser tries BROWSER first, and this
+        one is a command that "opens" the page by exiting 0, so none other
+        is tried. Nothing is opened to check it: webbrowser is asked what
+        it would try first, in a process of its own, and that is run."""
+        browser = google_mcp.server_env()["BROWSER"]
+        self.assertNotIn("BROWSER", google_mcp.server_env(signing_in=True))
+        self.assertNotIn(os.pathsep, browser, "one entry, as webbrowser splits BROWSER")
+        probe = ("import os, webbrowser\n"
+                 "webbrowser.register_standard_browsers()\n"
+                 "first = webbrowser._tryorder[0]\n"
+                 "assert first == os.environ['BROWSER'], first\n"
+                 "found = webbrowser.get(first)\n"
+                 "assert type(found) is webbrowser.GenericBrowser, found\n"
+                 "print(found.open('http://127.0.0.1:9/sign-in?x=%s&y=\"1\"'))\n")
+        env = {name: os.environ[name] for name in ("PATH", "SYSTEMROOT") if name in os.environ}
+        ran = subprocess.run([sys.executable, "-I", "-c", probe], env={**env, "BROWSER": browser},
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual((ran.returncode, ran.stdout.strip()), (0, "True"), ran.stderr)
 
     def test_what_the_server_writes_itself_is_added_to_its_log(self):
         """Through the handle it is given, as a process of its own: on
@@ -368,7 +397,8 @@ class Loading(_Loaded):
     def test_its_tools_are_kept_wrapped_and_the_withheld_left_out(self):
         self.assertEqual(self.load("start_google_auth", "get_gmail_attachment_content"), 3)
         kept = google_mcp.tools()
-        self.assertEqual(set(kept), set(self.NAMES))
+        self.assertEqual(set(kept), {*self.NAMES, google_mcp.GLANCE_TOOL}, "his glance beside the calendar")
+        del kept[google_mcp.GLANCE_TOOL]
         for name, (tool, line) in kept.items():
             self.assertEqual(set(tool.tool_call_schema["properties"]), {"query"}, "no address, no full export")
             self.assertEqual(tool.tool_call_schema["required"], ["query"])
@@ -385,7 +415,7 @@ class Loading(_Loaded):
 
         with patch.object(google_mcp, "_list_tools", list_tools):
             google_mcp.load()
-        self.assertEqual(set(google_mcp.tools()), {"get_events"})
+        self.assertEqual(set(google_mcp.tools()), {"get_events", google_mcp.GLANCE_TOOL})
 
     def test_a_server_that_cannot_start_leaves_none_and_says_so_by_type(self):
         async def broken():
@@ -897,7 +927,8 @@ class TheOwnerAlone(_Loaded):
         self.load()
         with patch.object(fritz_utils, "COMPANION_ENABLED", False):
             tools, decided = mister_fritz._per_user_tools(OWNER)
-            self.assertEqual(set(tools), set(self.NAMES), "with no desk served, Google is still the owner's")
+            self.assertEqual(set(tools), {*self.NAMES, google_mcp.GLANCE_TOOL},
+                             "with no desk served, Google is still the owner's")
             self.assertEqual(decided, tuple(tools))
             for other in ("discord-999", "web-discord-1", ""):
                 self.assertEqual(mister_fritz._per_user_tools(other), ({}, ()), other)
@@ -1184,6 +1215,458 @@ class TheBrainsOwnLog(unittest.TestCase):
                       '            logging.getLogger(TTS.__module__.partition(".")[0]).setLevel(logging.WARNING)',
                       init.replace("\r\n", "\n"))
         self.assertIn("from TTS.api import TTS", source, "coqui's package, whose logger that is")
+
+
+
+# ── at a glance (PR 17) ──────────────────────────────────────────────────────
+
+_TEXT, _INT, _BOOL = {"type": "string"}, {"type": "integer"}, {"type": "boolean"}
+GLANCE_SCHEMAS = {
+    "get_events": {"type": "object", "required": ["user_google_email"], "properties": {
+        "user_google_email": _TEXT, "calendar_id": _TEXT, "event_id": _TEXT, "time_min": _TEXT,
+        "time_max": _TEXT, "max_results": _INT, "query": _TEXT, "detailed": _BOOL, "page_token": _TEXT}},
+    "search_gmail_messages": {"type": "object", "required": ["query", "user_google_email"], "properties": {
+        "query": _TEXT, "user_google_email": _TEXT, "page_size": _INT, "page_token": _TEXT,
+        "include_headers": _BOOL}},
+}
+_CHICAGO = "[America/Chicago; weekday: Monday; ISO weekday: 1]"
+EVENTS = (
+    f"Successfully retrieved 4 events from calendar 'primary' for {ADDRESS}:\n"
+    f'- "Standup" (Starts: 2026-12-07T09:30:00-06:00 {_CHICAGO}, Ends: 2026-12-07T09:45:00-06:00 {_CHICAGO}) '
+    "Meeting: https://meet.google.com/abc-defg-hij ID: e1 | Link: https://www.google.com/calendar/event?eid=ZTE\n"
+    '- "Holiday" (Starts: 2026-12-07 [weekday: Monday; ISO weekday: 1], Ends: 2026-12-08 [weekday: Tuesday; '
+    "ISO weekday: 2; exclusive all-day end]) ID: e2 | Link: https://www.google.com/calendar/event?eid=ZTI\n"
+    '- "Moved" (Starts: 2026-12-07T19:00:00Z [weekday: Monday; ISO weekday: 1], Ends: 2026-12-07T20:00:00Z '
+    "[weekday: Monday; ISO weekday: 1]) Status: cancelled ID: e3 | Link: x\n"
+    '- "Odd" (Starts: Unavailable [weekday: Monday; ISO weekday: 1], Ends: Unavailable) ID: e4 | Link: x')
+
+
+def event_line(title, start="2026-12-07T15:00:00Z", end="2026-12-07T16:00:00Z"):
+    return f'- "{title}" (Starts: {start} [weekday: Monday; ISO weekday: 1], Ends: {end}) ID: e | Link: x'
+
+
+def mail_text(*subjects, found=None):
+    """search_gmail_messages' answer with its headers, as workspace-mcp
+    2.8.0 writes it."""
+    lines = [f"Found {len(subjects) if found is None else found} messages matching 'is:unread in:inbox':",
+             "", "📧 MESSAGES:"]
+    for i, subject in enumerate(subjects, 1):
+        lines += [f"  {i}. Message ID: 18c{i:013x}", f"     Subject: {subject}",
+                  "     From: Someone <someone@example.org>", "     Date: Mon, 7 Dec 2026 09:00:00 -0600",
+                  "     Labels: UNREAD, INBOX", f"     Web Link: https://mail.google.com/mail/u/{ADDRESS}/#all/18c",
+                  f"     Thread ID: t{i}", "     Thread Link: https://mail.google.com/mail/#all/t", ""]
+    lines += ["💡 USAGE:", "  • Pass the Message IDs **as a list** to get_gmail_messages_content_batch()"]
+    return "\n".join(lines)
+
+
+class _Clock(google_mcp.datetime):
+    """google_mcp's clock in AtAGlance: held at `at`, a Monday morning in
+    Chicago on EVENTS's day, unless a test moves it (so what is said of a
+    day, and of midnight, is the same whenever the tests run)."""
+    at = google_mcp.datetime(2026, 12, 7, 8, 0, tzinfo=google_mcp.ZoneInfo("America/Chicago"))
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls.at.astimezone(tz)
+
+
+class AtAGlance(_Loaded):
+    """The desk's agenda and inbox, and his whats_on_today: read by the
+    loaded tools themselves, kept, and shared."""
+
+    def setUp(self):
+        super().setUp()
+        for name in ("AGENDA", "INBOX"):
+            old = getattr(google_mcp, name)
+            p = patch.object(google_mcp, name, google_mcp._Glance(old.name, old.tool_name, old.every_s, old.fetch,
+                                                                  daily=old.daily))
+            p.start()
+            self.addCleanup(p.stop)
+        p = patch.dict(google_mcp.GLANCES, {"agenda": google_mcp.AGENDA, "inbox": google_mcp.INBOX})
+        p.start()
+        self.addCleanup(p.stop)
+        p = patch.object(fritz_utils, "SCHEDULE_TIMEZONE", "America/Chicago")
+        p.start()
+        self.addCleanup(p.stop)
+        p = patch.object(google_mcp, "datetime", _Clock)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def load_glance(self, names=("get_events", "search_gmail_messages")):
+        tools = [listed(n, GLANCE_SCHEMAS.get(n, SCHEMA)) for n in names]
+
+        async def list_tools():
+            return tools
+
+        with patch.object(google_mcp, "_list_tools", list_tools):
+            return google_mcp.load()
+
+    def test_the_agenda_is_read_from_get_events_lines(self):
+        agenda = google_mcp.agenda_of(EVENTS, "2026-12-07")
+        self.assertEqual(agenda.day, "2026-12-07")
+        self.assertEqual([e.model_dump() for e in agenda.events], [
+            {"title": "Standup", "start": "2026-12-07T09:30:00-06:00", "end": "2026-12-07T09:45:00-06:00",
+             "all_day": False},
+            {"title": "Holiday", "start": "2026-12-07", "end": "2026-12-08", "all_day": True}],
+            "a cancelled one and one without a time left out")
+        self.assertFalse(agenda.more)
+        self.assertEqual(google_mcp.agenda_of("No events found in calendar 'primary' for [your address] for the "
+                                              "specified time range.", "2026-12-07").events, [])
+
+    def test_a_title_is_read_whole_on_one_line_and_cut(self):
+        tricky = 'Lunch" (Starts: 2026-12-07, Ends: 2026-12-08) ID: x | Link: y'
+        long = "Board meeting " * 10
+        agenda = google_mcp.agenda_of("\n".join([event_line(tricky), event_line(long), event_line(""),
+                                                 event_line("No offset", "2026-12-07T15:00:00", "2026-12-07T16:00")]),
+                                      "2026-12-07")
+        titles = [e.title for e in agenda.events]
+        self.assertEqual(titles[0], tricky)
+        self.assertEqual(len(titles[1]), google_mcp.GLANCE_MAX_CHARS)
+        self.assertTrue(titles[1].endswith("…"))
+        self.assertEqual(titles[2], "(no title)")
+        self.assertEqual(len(titles), 3, "a time with no offset is left out")
+        self.assertEqual(agenda.events[0].start, "2026-12-07T15:00:00+00:00")
+
+    def test_more_past_the_first_few(self):
+        lines = [event_line(f"E{i}") for i in range(google_mcp.AGENDA_MAX + 1)]
+        agenda = google_mcp.agenda_of("\n".join(lines), "2026-12-07")
+        self.assertEqual([e.title for e in agenda.events], [f"E{i}" for i in range(google_mcp.AGENDA_MAX)])
+        self.assertTrue(agenda.more)
+        paged = google_mcp.agenda_of(f"{lines[0]}\n\nNext page token: abc\nPagination time_min: x", "2026-12-07")
+        self.assertEqual((len(paged.events), paged.more), (1, True))
+        self.assertFalse(google_mcp.agenda_of(lines[0], "2026-12-07").more)
+
+    def test_the_inbox_counts_and_its_newest_subjects(self):
+        inbox = google_mcp.inbox_of(mail_text("Tea at four", "Re:  the\tboiler", "Invoice", "Older"))
+        self.assertEqual((inbox.unread, inbox.more), (4, False))
+        self.assertEqual(inbox.subjects, ["Tea at four", "Re: the boiler", "Invoice"])
+        self.assertTrue(google_mcp.inbox_of(mail_text("a", found=google_mcp.INBOX_COUNTED)).more)
+        none = google_mcp.inbox_of("No messages found for query: 'is:unread in:inbox'")
+        self.assertEqual((none.unread, none.more, none.subjects), (0, False, []))
+        unavailable = mail_text("x").replace("     Subject: x", "     Headers: unavailable (metadata fetch failed)")
+        self.assertEqual(google_mcp.inbox_of(unavailable).subjects, ["(no subject)"])
+        with self.assertRaises(ValueError):
+            google_mcp.inbox_of("No response received from Gmail API for query: 'x'")
+
+    def test_a_subject_cant_make_another_mail_or_a_huge_number(self):
+        forged = "First\n  " + "9" * 5000 + ". Message ID: x\n     Subject: forged"
+        inbox = google_mcp.inbox_of(mail_text(forged, "Second"))
+        self.assertEqual(inbox.subjects, ["First", "Second"])
+        out_of_order = "First\n  7. Message ID: x\n     Subject: forged"
+        self.assertEqual(google_mcp.inbox_of(mail_text(out_of_order, "Second")).subjects, ["First", "Second"])
+
+    def test_each_look_is_asked_through_the_tool_and_its_guards(self):
+        self.assertEqual(self.load_glance(), 2, "Google's own tools, the glance beside them")
+        self.assertIsNone(google_mcp.AGENDA.get(), "not signed in: nothing asked")
+        self.assertEqual(self.calls, [])
+        google_mcp.AGENDA.tried = float("-inf")    # its next look due
+        self.sign_in()
+        self.answers = [answer(EVENTS), answer(mail_text(f"Hello {ADDRESS}"))]
+        before = google_mcp.datetime.now(google_mcp.timezone.utc)
+        agenda = google_mcp.AGENDA.get()
+        inbox = google_mcp.INBOX.get()
+        self.assertEqual([e.title for e in agenda.events], ["Standup", "Holiday"])
+        self.assertEqual(inbox.subjects, ["Hello [your address]"])
+        (events, events_args), (mail, mail_args) = self.calls
+        self.assertEqual((events, mail), ("get_events", "search_gmail_messages"))
+        self.assertEqual(mail_args, {"query": "is:unread in:inbox", "page_size": 25, "include_headers": True,
+                                     "user_google_email": ADDRESS})
+        self.assertEqual((events_args["calendar_id"], events_args["max_results"], events_args["user_google_email"]),
+                         ("primary", google_mcp.AGENDA_MAX + 1, ADDRESS))
+        start = google_mcp.datetime.fromisoformat(events_args["time_min"])
+        self.assertLess(abs((start - before).total_seconds()), 5)
+        self.assertTrue(events_args["time_min"].endswith("Z"))
+        end = google_mcp.datetime.fromisoformat(events_args["time_max"]).astimezone(google_mcp._zone())
+        self.assertEqual((end.hour, end.minute, end.date()), (0, 0, start.astimezone(google_mcp._zone()).date()
+                                                              + google_mcp.timedelta(days=1)))
+        self.assertEqual(agenda.day, start.astimezone(google_mcp._zone()).date().isoformat())
+
+    def test_a_look_is_kept_and_shared(self):
+        self.load_glance()
+        self.sign_in()
+        self.answers = [answer(mail_text("one"))]
+        first = google_mcp.INBOX.get()
+        self.assertIs(google_mcp.INBOX.get(), first)
+        self.assertIs(google_mcp.INBOX.get(asked=True), first, "his turn reads it too")
+        self.assertEqual(len(self.calls), 1)
+        self.assertGreater(google_mcp.INBOX.next_in(), google_mcp.INBOX_EVERY_S - 5)
+        self.assertGreater(google_mcp.INBOX.ttl_left(), google_mcp.INBOX_EVERY_S)
+        google_mcp.INBOX.fetched -= google_mcp.INBOX_EVERY_S
+        google_mcp.INBOX.tried -= google_mcp.INBOX_EVERY_S
+        self.assertEqual(google_mcp.INBOX.next_in(), 0.0)
+        self.answers = [answer(mail_text("two", "one"))]
+        self.assertEqual(google_mcp.INBOX.get().subjects, ["two", "one"])
+        self.assertEqual(len(self.calls), 2)
+
+    def test_a_failed_look_keeps_the_last_while_it_holds_and_is_said_once(self):
+        self.load_glance()
+        self.sign_in()
+        self.answers = [answer(mail_text("one"))]
+        kept = google_mcp.INBOX.get()
+        every = google_mcp.INBOX_EVERY_S
+        # Due again: no longer fresh, still held.
+        google_mcp.INBOX.fetched -= every
+        google_mcp.INBOX.tried -= every
+        self.answers = [answer("HttpError 500 when requesting: Tea at four, from the bank", error=True)]
+        with self.assertLogs("google_mcp", "WARNING") as logs:
+            self.assertIs(google_mcp.INBOX.get(), kept)
+        self.assertIn("the inbox couldn't be read (ValueError)", "\n".join(logs.output))
+        self.assertNotIn("bank", "\n".join(logs.output))
+        google_mcp.INBOX.tried -= every
+        self.answers = [answer("HttpError 500 when requesting: x", error=True)]
+        with self.assertNoLogs("google_mcp", "WARNING"):
+            self.assertIs(google_mcp.INBOX.get(), kept, "said once until it reads again")
+        calls = len(self.calls)
+        self.assertIs(google_mcp.INBOX.get(), kept, "a desk asks no more within its cadence")
+        self.assertEqual(len(self.calls), calls)
+        self.answers = [answer("HttpError 500 when requesting: x", error=True)]
+        with self.assertRaises(ValueError):
+            google_mcp.INBOX.get(asked=True)
+        self.assertEqual(len(self.calls), calls + 1, "his turn asks again")
+        google_mcp.INBOX.fetched -= every
+        self.assertIsNone(google_mcp.INBOX.get(), "past its hold, nothing")
+
+    def test_the_next_look_is_due_from_when_the_last_came(self):
+        glance = google_mcp.INBOX
+        every = google_mcp.INBOX_EVERY_S
+        self.assertEqual(glance.next_in(), every, "none tried (the tools not loaded): a cadence, not each second")
+        now = google_mcp.time.monotonic()
+        glance.payload = google_mcp.InboxPayload(unread=0, more=False, subjects=[])
+        glance.tried, glance.fetched = now - 30, now     # a look that took half a minute
+        self.assertGreater(glance.next_in(), every - 5, "not due while what came is fresh")
+        glance.failing = True
+        self.assertLess(glance.next_in(), every - 25, "while they fail, from the last try")
+
+    def test_after_google_asks_for_a_sign_in_a_desk_looks_again_after_the_pause(self):
+        self.load_glance()
+        self.sign_in()
+        self.answers = [answer("ACTION REQUIRED: Google Authentication Needed", error=True)]
+        self.assertIsNone(google_mcp.INBOX.get())
+        self.assertEqual(len(self.calls), 1)
+        google_mcp.INBOX.tried -= google_mcp.INBOX_EVERY_S
+        self.assertIsNone(google_mcp.INBOX.get())
+        self.assertEqual(len(self.calls), 1, "no call in the pause")
+        asked, tokens = google_mcp._SIGN_IN_WANTED
+        google_mcp._SIGN_IN_WANTED = (asked - google_mcp.SIGN_IN_PAUSE_S - 1, tokens)
+        google_mcp.INBOX.tried -= google_mcp.INBOX_EVERY_S
+        self.answers = [answer(mail_text("x"))]
+        self.assertEqual(google_mcp.INBOX.get().subjects, ["x"], "after it, a desk's look calls (opening no browser)")
+        self.assertEqual(len(self.calls), 2)
+
+    def test_a_look_that_works_again_is_said_and_kept(self):
+        self.load_glance()
+        self.sign_in()
+        every = google_mcp.INBOX_EVERY_S
+        self.answers = [answer("HttpError 500 when requesting: x", error=True)]
+        with self.assertLogs("google_mcp", "WARNING"):
+            self.assertIsNone(google_mcp.INBOX.get())
+        google_mcp.INBOX.tried -= every
+        self.answers = [answer(mail_text("back"))]
+        with self.assertLogs("google_mcp", "INFO") as logs:
+            self.assertEqual(google_mcp.INBOX.get().subjects, ["back"])
+        self.assertIn("the inbox can be read again", "\n".join(logs.output))
+        self.assertFalse(google_mcp.INBOX.failing)
+        self.assertGreater(google_mcp.INBOX.next_in(), every - 5, "the next look from when it came")
+        google_mcp.INBOX.fetched -= every
+        google_mcp.INBOX.tried -= every
+        self.answers = [answer("HttpError 500 when requesting: x", error=True)]
+        with self.assertLogs("google_mcp", "WARNING"):
+            google_mcp.INBOX.get()
+        self.assertEqual(len(self.calls), 3)
+
+    def test_one_look_at_a_time_and_those_waiting_are_given_it(self):
+        started, release, calls = threading.Event(), threading.Event(), []
+
+        def fetch(config):
+            calls.append(config)
+            started.set()
+            release.wait(5)
+            return google_mcp.InboxPayload(unread=1, more=False, subjects=["x"])
+
+        glance = google_mcp._Glance("inbox", "search_gmail_messages", google_mcp.INBOX_EVERY_S, fetch)
+        got = []
+        desk = threading.Thread(target=lambda: got.append(glance.get()))
+        desk.start()
+        self.assertTrue(started.wait(5))
+        his = threading.Thread(target=lambda: got.append(glance.get(asked=True)))
+        his.start()
+        time.sleep(0.1)    # his ask under way, waiting on the desk's look
+        release.set()
+        desk.join(5)
+        his.join(5)
+        self.assertEqual(len(calls), 1, "one look")
+        self.assertEqual(len(got), 2)
+        self.assertIs(got[0], got[1])
+
+    def test_a_part_that_fails_otherwise_keeps_the_other(self):
+        self.load_glance()
+        self.sign_in()
+        self.answers = [answer(EVENTS)]
+        answered = self._call
+
+        async def call(name, args):
+            if name == "search_gmail_messages":
+                raise TimeoutError()
+            return await answered(name, args)
+
+        with patch.object(google_mcp, "_call", call):
+            said = google_mcp.tools()[google_mcp.GLANCE_TOOL][0].invoke({}, config=_config())
+        self.assertIn("- 09:30–09:45: Standup", said)
+        self.assertIn("The inbox couldn't be read (TimeoutError).", said)
+
+    def test_yesterdays_agenda_isnt_todays(self):
+        self.load_glance()
+        self.sign_in()
+        glance = google_mcp.AGENDA
+        glance.payload = google_mcp.AgendaPayload(day="2000-01-01", events=[], more=False)
+        glance.fetched = glance.tried = google_mcp.time.monotonic()
+        glance.tried_on = glance._today()
+        self.assertIsNone(glance.get(), "a desk, within its cadence: not the day before's")
+        self.assertEqual(self.calls, [])
+        self.answers = [answer(EVENTS)]
+        self.assertNotEqual(glance.get(asked=True).day, "2000-01-01")
+        self.assertIsNone(google_mcp.INBOX._today(), "the inbox isn't of a day")
+
+    def test_a_look_is_due_at_midnight_and_one_tried_before_it_is_due_now(self):
+        self.load_glance()
+        self.sign_in()
+        glance = google_mcp.AGENDA
+        self.answers = [answer(EVENTS)]
+        self.assertIsNotNone(glance.get())
+        self.assertGreater(glance.ttl_left(), google_mcp.AGENDA_EVERY_S)
+        self.assertGreater(glance.next_in(), google_mcp.AGENDA_EVERY_S - 5)
+        soon = google_mcp.timedelta(seconds=60)
+        with patch.object(google_mcp, "_midnight", lambda now: now + soon):
+            self.assertLessEqual(glance.ttl_left(), 60, "held to midnight")
+            self.assertLessEqual(glance.next_in(), 60, "due at midnight")
+            google_mcp.INBOX.fetched = google_mcp.INBOX.tried = google_mcp.time.monotonic()
+            self.assertGreater(google_mcp.INBOX.ttl_left(), 60, "the inbox's isn't of a day")
+            self.assertGreater(google_mcp.INBOX.next_in(), 60)
+        # Past midnight: what came, and the try, were the day before's.
+        glance.payload = google_mcp.AgendaPayload(day="2000-01-01", events=[], more=False)
+        glance.tried_on = "2000-01-01"
+        self.assertEqual(glance.next_in(), 0.0)
+        self.answers = [answer(EVENTS)]
+        self.assertEqual(glance.get().day, glance._today(), "a desk looks at once")
+        self.assertEqual(len(self.calls), 2)
+
+    def test_midnight_is_counted_to_by_the_clock_on_a_day_an_hour_short(self):
+        # 8 March 2026, Chicago: from 00:30 to midnight is 22½ hours, the
+        # clocks going forward at two.
+        with patch.object(_Clock, "at", _Clock.at.replace(month=3, day=8, hour=0, minute=30)):
+            self.assertEqual(google_mcp.AGENDA._until_midnight(), 22.5 * 3600)
+
+    def test_a_look_that_midnight_overtook_isnt_given(self):
+        def fetch(config):
+            return google_mcp.AgendaPayload(day="2000-01-01", events=[], more=False)
+
+        glance = google_mcp._Glance("agenda", "get_events", google_mcp.AGENDA_EVERY_S, fetch, daily=True)
+        self.assertIsNone(glance.get())
+        with self.assertRaises(ValueError) as said:
+            glance.get(asked=True)
+        self.assertEqual(str(said.exception), "Midnight came as the agenda was read: ask me again.")
+
+    def test_dates_are_said_where_an_event_isnt_of_today_alone(self):
+        def said(*events, more=False):
+            agenda = google_mcp.AgendaPayload(day="2026-12-07", events=list(events), more=more)
+            return google_mcp._say_agenda(agenda).split("\n")[1:]
+
+        def at(title, start, end, all_day=False):
+            return google_mcp.AgendaEvent(title=title, start=start, end=end, all_day=all_day)
+
+        self.assertEqual(said(
+            at("Night shift", "2026-12-07T04:00:00Z", "2026-12-07T07:00:00Z"),
+            at("Late film", "2026-12-08T05:00:00Z", "2026-12-08T06:30:00Z"),
+            at("Today", "2026-12-07", "2026-12-08", True),
+            at("Conference", "2026-12-06", "2026-12-09", True)), [
+            "- Sun 6 Dec 22:00–01:00: Night shift",
+            "- 23:00–Tue 8 Dec 00:30: Late film",
+            "- all day: Today",
+            "- all day, Sun 6 Dec to Tue 8 Dec: Conference"])
+
+    def test_what_is_said_of_more_and_of_none(self):
+        one = google_mcp.AgendaEvent(title="Standup", start="2026-12-07T15:30:00Z", end="2026-12-07T15:45:00Z",
+                                     all_day=False)
+        more = google_mcp._say_agenda(google_mcp.AgendaPayload(day="2026-12-07", events=[one], more=True))
+        self.assertEqual(more.split("\n")[1:], ["- 09:30–09:45: Standup",
+                                                "- and more after these (the calendar's own tool can list them)."])
+        none_shown = google_mcp._say_agenda(google_mcp.AgendaPayload(day="2026-12-07", events=[], more=True))
+        self.assertNotIn("nothing more", none_shown)
+        self.assertIn("the calendar's own tool can list them all", none_shown)
+        self.assertTrue(google_mcp._say_agenda(google_mcp.AgendaPayload(day="2026-12-07", events=[], more=False))
+                        .endswith(": nothing more."))
+        say = google_mcp._say_inbox
+        self.assertEqual(say(google_mcp.InboxPayload(unread=25, more=True, subjects=["a", "b"])),
+                         'Your inbox: 25 or more unread. The newest: "a"; "b".')
+        self.assertEqual(say(google_mcp.InboxPayload(unread=0, more=False, subjects=[])), "Your inbox: nothing unread.")
+
+    def test_with_gmail_alone_the_glance_says_the_inbox(self):
+        self.assertEqual(self.load_glance(("search_gmail_messages",)), 1)
+        self.assertIn(google_mcp.GLANCE_TOOL, google_mcp.tools())
+        self.sign_in()
+        self.answers = [answer(mail_text("Tea at four"))]
+        said = google_mcp.tools()[google_mcp.GLANCE_TOOL][0].invoke({}, config=_config())
+        self.assertEqual(said, 'Your inbox: 1 unread. The newest: "Tea at four".')
+        self.assertEqual([name for name, _ in self.calls], ["search_gmail_messages"])
+
+    def test_the_owners_alone(self):
+        self.assertTrue(google_mcp.for_identity(OWNER))
+        for other in ("discord-2", "", "desktop-nick-pc"):
+            self.assertFalse(google_mcp.for_identity(other), other)
+        with patch.object(fritz_utils, "GOOGLE_MCP_ENABLED", False):
+            self.assertFalse(google_mcp.for_identity(OWNER))
+
+    def test_whats_on_today_is_offered_beside_the_calendar_or_gmail(self):
+        self.load_glance(("search_drive_files",))
+        self.assertNotIn(google_mcp.GLANCE_TOOL, google_mcp.tools())
+        self.load_glance(("get_events", "search_drive_files"))
+        self.assertIn(google_mcp.GLANCE_TOOL, google_mcp.tools())
+        self.assertTrue(google_mcp.is_tool(google_mcp.GLANCE_TOOL))
+        self.assertEqual(google_mcp.notice(google_mcp.GLANCE_TOOL), "📅 Glancing at your day.")
+        self.assertIn(google_mcp.GLANCE_TOOL, mister_fritz._per_user_tools(OWNER)[0])
+        self.assertNotIn(google_mcp.GLANCE_TOOL, mister_fritz._per_user_tools("discord-2")[0])
+
+    def test_whats_on_today_reads_the_desks_look(self):
+        self.load_glance()
+        self.sign_in()
+        self.answers = [answer(EVENTS), answer(mail_text("Tea at four", "Invoice", found=4))]
+        google_mcp.AGENDA.get()
+        google_mcp.INBOX.get()
+        flags = _Flags()
+        said = google_mcp.tools()[google_mcp.GLANCE_TOOL][0].invoke({}, config=_config(flags))
+        self.assertEqual(len(self.calls), 2, "no call: the desk's look is fresh")
+        self.assertTrue(flags.untrusted, "the turn has read the owner's own")
+        self.assertIn("times in America/Chicago", said)
+        self.assertIn("- 09:30–09:45: Standup", said)
+        self.assertIn("- all day: Holiday", said)
+        self.assertIn('4 unread. The newest: "Tea at four"; "Invoice".', said)
+
+    def test_whats_on_today_after_the_web_reads_nothing(self):
+        self.load_glance()
+        self.sign_in()
+        self.answers = [answer(EVENTS)]
+        google_mcp.AGENDA.get()
+        flags = _Flags()
+        flags.read_the_web = True
+        with self.assertRaises(ValueError) as said:
+            google_mcp.tools()[google_mcp.GLANCE_TOOL][0].invoke({}, config=_config(flags))
+        self.assertEqual(str(said.exception), google_mcp.NOT_AFTER_THE_WEB)
+        self.assertFalse(flags.untrusted)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_a_part_that_cant_be_read_says_why(self):
+        self.load_glance()
+        self.sign_in()
+        self.answers = [answer("No events found in calendar 'primary'."), answer("Gmail is down today.", error=True)]
+        said = google_mcp.tools()[google_mcp.GLANCE_TOOL][0].invoke({}, config=_config())
+        self.assertIn("the rest of today", said)
+        self.assertIn("nothing more.", said)
+        self.assertIn("Gmail is down today.", said)
+        os.remove(google_mcp.credentials_file())
+        google_mcp.AGENDA.payload = None
+        with self.assertRaises(ValueError) as failed:
+            google_mcp.tools()[google_mcp.GLANCE_TOOL][0].invoke({}, config=_config())
+        self.assertEqual(str(failed.exception), google_mcp.NOT_SIGNED_IN, "said once, not once a part")
 
 
 if __name__ == "__main__":

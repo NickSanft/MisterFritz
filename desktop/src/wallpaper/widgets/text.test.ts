@@ -138,6 +138,6 @@ describe("the brain's own samples", () => {
         expect(() => deskNoteText(payload as DeskPayload), why).not.toThrow();
       }
     }
-    expect(new Set(valid.map((v) => v.name))).toEqual(new Set(["clock", "weather", "desk"]));
+    expect(new Set(valid.map((v) => v.name))).toEqual(new Set(["clock", "weather", "desk", "agenda", "inbox"]));
   });
 });

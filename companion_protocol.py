@@ -273,10 +273,43 @@ class DeskPayload(BaseModel):
     note: DeskNote | None
 
 
+class AgendaEvent(BaseModel):
+    """One event on the owner's calendar: its title (cut to its first
+    eighty or so characters), and its start and end, ISO 8601: a time with
+    its offset, or a date for an all-day event (`all_day`), whose end is the
+    day after its last."""
+    title: str
+    start: str
+    end: str
+    all_day: bool
+
+
+class AgendaPayload(BaseModel):
+    """The rest of today on the owner's primary calendar (PR 17): from the
+    brain's now (an event under way too) to midnight in its zone, on `day`
+    (YYYY-MM-DD there); the first few events in order, and whether there
+    are `more` after them. Fed to the owner's desks alone."""
+    day: str
+    events: list[AgendaEvent]
+    more: bool
+
+
+class InboxPayload(BaseModel):
+    """The owner's unread mail in their inbox (PR 17): how many, counted to
+    twenty-five (`more`: that many or more), and the newest few subjects,
+    newest first, each cut to its first eighty or so characters. Fed to the
+    owner's desks alone."""
+    unread: int
+    more: bool
+    subjects: list[str]
+
+
 WIDGET_PAYLOADS: dict[str, type[BaseModel]] = {
     "clock": ClockPayload,
     "weather": WeatherPayload,
     "desk": DeskPayload,
+    "agenda": AgendaPayload,
+    "inbox": InboxPayload,
 }
 
 

@@ -1930,6 +1930,33 @@
           },
           "note": null
         }
+      },
+      {
+        "why": "agenda",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "events": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "more": true
+        }
+      },
+      {
+        "why": "inbox",
+        "name": "inbox",
+        "payload": {
+          "unread": 1,
+          "more": true,
+          "subjects": [
+            "subjects"
+          ]
+        }
       }
     ],
     "invalid": [
@@ -2969,6 +2996,329 @@
               "text": "Mind the kettle at four.",
               "at": "2026-11-27T03:20:00+00:00"
             }
+          }
+        ]
+      },
+      {
+        "why": "agenda: without day",
+        "name": "agenda",
+        "payload": {
+          "events": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "more": true
+        }
+      },
+      {
+        "why": "agenda: day: null where null isn't allowed",
+        "name": "agenda",
+        "payload": {
+          "day": null,
+          "events": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "more": true
+        }
+      },
+      {
+        "why": "agenda: day: a number for a string",
+        "name": "agenda",
+        "payload": {
+          "day": 1,
+          "events": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "more": true
+        }
+      },
+      {
+        "why": "agenda: without events",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "more": true
+        }
+      },
+      {
+        "why": "agenda: events: null where null isn't allowed",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "events": null,
+          "more": true
+        }
+      },
+      {
+        "why": "agenda: events: a string for a list",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "events": "x",
+          "more": true
+        }
+      },
+      {
+        "why": "agenda: events: a list holding null where null isn't allowed",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "events": [
+            null
+          ],
+          "more": true
+        }
+      },
+      {
+        "why": "agenda: events: a list holding a string for an object",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "events": [
+            "x"
+          ],
+          "more": true
+        }
+      },
+      {
+        "why": "agenda: without more",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "events": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ]
+        }
+      },
+      {
+        "why": "agenda: more: null where null isn't allowed",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "events": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "more": null
+        }
+      },
+      {
+        "why": "agenda: more: a string for a bool",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "events": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "more": "true"
+        }
+      },
+      {
+        "why": "agenda: more: a number for a bool",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "events": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "more": 1
+        }
+      },
+      {
+        "why": "agenda: not an object",
+        "name": "agenda",
+        "payload": [
+          {
+            "day": "day",
+            "events": [
+              {
+                "title": "title",
+                "start": "start",
+                "end": "end",
+                "all_day": true
+              }
+            ],
+            "more": true
+          }
+        ]
+      },
+      {
+        "why": "inbox: without unread",
+        "name": "inbox",
+        "payload": {
+          "more": true,
+          "subjects": [
+            "subjects"
+          ]
+        }
+      },
+      {
+        "why": "inbox: unread: null where null isn't allowed",
+        "name": "inbox",
+        "payload": {
+          "unread": null,
+          "more": true,
+          "subjects": [
+            "subjects"
+          ]
+        }
+      },
+      {
+        "why": "inbox: unread: a string for an int",
+        "name": "inbox",
+        "payload": {
+          "unread": "1",
+          "more": true,
+          "subjects": [
+            "subjects"
+          ]
+        }
+      },
+      {
+        "why": "inbox: unread: a fraction for an int",
+        "name": "inbox",
+        "payload": {
+          "unread": 1.5,
+          "more": true,
+          "subjects": [
+            "subjects"
+          ]
+        }
+      },
+      {
+        "why": "inbox: without more",
+        "name": "inbox",
+        "payload": {
+          "unread": 1,
+          "subjects": [
+            "subjects"
+          ]
+        }
+      },
+      {
+        "why": "inbox: more: null where null isn't allowed",
+        "name": "inbox",
+        "payload": {
+          "unread": 1,
+          "more": null,
+          "subjects": [
+            "subjects"
+          ]
+        }
+      },
+      {
+        "why": "inbox: more: a string for a bool",
+        "name": "inbox",
+        "payload": {
+          "unread": 1,
+          "more": "true",
+          "subjects": [
+            "subjects"
+          ]
+        }
+      },
+      {
+        "why": "inbox: more: a number for a bool",
+        "name": "inbox",
+        "payload": {
+          "unread": 1,
+          "more": 1,
+          "subjects": [
+            "subjects"
+          ]
+        }
+      },
+      {
+        "why": "inbox: without subjects",
+        "name": "inbox",
+        "payload": {
+          "unread": 1,
+          "more": true
+        }
+      },
+      {
+        "why": "inbox: subjects: null where null isn't allowed",
+        "name": "inbox",
+        "payload": {
+          "unread": 1,
+          "more": true,
+          "subjects": null
+        }
+      },
+      {
+        "why": "inbox: subjects: a string for a list",
+        "name": "inbox",
+        "payload": {
+          "unread": 1,
+          "more": true,
+          "subjects": "x"
+        }
+      },
+      {
+        "why": "inbox: subjects: a list holding null where null isn't allowed",
+        "name": "inbox",
+        "payload": {
+          "unread": 1,
+          "more": true,
+          "subjects": [
+            null
+          ]
+        }
+      },
+      {
+        "why": "inbox: subjects: a list holding a number for a string",
+        "name": "inbox",
+        "payload": {
+          "unread": 1,
+          "more": true,
+          "subjects": [
+            1
+          ]
+        }
+      },
+      {
+        "why": "inbox: not an object",
+        "name": "inbox",
+        "payload": [
+          {
+            "unread": 1,
+            "more": true,
+            "subjects": [
+              "subjects"
+            ]
           }
         ]
       }

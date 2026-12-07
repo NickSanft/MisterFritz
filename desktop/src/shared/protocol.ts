@@ -284,17 +284,58 @@ export interface DeskPayload {
   note: DeskNote | null;
 }
 
+/**
+ * One event on the owner's calendar: its title (cut to its first
+ * eighty or so characters), and its start and end, ISO 8601: a time with
+ * its offset, or a date for an all-day event (`all_day`), whose end is the
+ * day after its last.
+ */
+export interface AgendaEvent {
+  title: string;
+  start: string;
+  end: string;
+  all_day: boolean;
+}
+
+/**
+ * The rest of today on the owner's primary calendar (PR 17): from the
+ * brain's now (an event under way too) to midnight in its zone, on `day`
+ * (YYYY-MM-DD there); the first few events in order, and whether there
+ * are `more` after them. Fed to the owner's desks alone.
+ */
+export interface AgendaPayload {
+  day: string;
+  events: AgendaEvent[];
+  more: boolean;
+}
+
+/**
+ * The owner's unread mail in their inbox (PR 17): how many, counted to
+ * twenty-five (`more`: that many or more), and the newest few subjects,
+ * newest first, each cut to its first eighty or so characters. Fed to the
+ * owner's desks alone.
+ */
+export interface InboxPayload {
+  unread: number;
+  more: boolean;
+  subjects: string[];
+}
+
 /** Each widget's payload, by its name (a Widget frame's `name`). */
 export interface WidgetPayloads {
   clock: ClockPayload;
   weather: WeatherPayload;
   desk: DeskPayload;
+  agenda: AgendaPayload;
+  inbox: InboxPayload;
 }
 /** Every widget the server may feed. */
 export const WIDGET_NAMES = [
   "clock",
   "weather",
   "desk",
+  "agenda",
+  "inbox",
 ] as const satisfies readonly (keyof WidgetPayloads)[];
 
 export type ClientFrame = Hello | Say | AudioEnd | Cancel | Subscribe | Ping | Pong;
@@ -366,6 +407,8 @@ const PAYLOAD_CHECKS: ReadonlyMap<string, Check> = new Map<string, Check>([
   ["clock", shape({ now: str, zone: str })],
   ["weather", shape({ temperature: num, feels_like: num, high: num, low: num, unit: oneOf(["F", "C"]), code: int, summary: str, wind: num, wind_unit: oneOf(["mph", "km/h"]), is_day: bool, observed_at: str })],
   ["desk", shape({ last: orNull(shape({ asked: str, answered: str, mood: orNull(oneOf(MOOD_NAME_VALUES)), at: str })), note: orNull(shape({ text: str, at: str })) })],
+  ["agenda", shape({ day: str, events: listOf(shape({ title: str, start: str, end: str, all_day: bool })), more: bool })],
+  ["inbox", shape({ unread: int, more: bool, subjects: listOf(str) })],
 ]);
 
 /** Whether `payload` is widget `name`'s, every field there, of its type.

@@ -11,11 +11,12 @@ import json
 import logging
 import unittest
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import fritz_utils
+import google_mcp
 import widgets
-from companion_protocol import WIDGET_PAYLOADS, ClockPayload, DeskPayload, WeatherPayload
+from companion_protocol import WIDGET_PAYLOADS, ClockPayload, DeskPayload, InboxPayload, WeatherPayload
 
 # What Open-Meteo answers for weather_params(), trimmed to what is read.
 OPEN_METEO_ANSWER = {
@@ -505,17 +506,17 @@ class TestWhatEachHolds(unittest.TestCase):
         weather = widgets.parse_weather(OPEN_METEO_ANSWER)
         with patch.object(widgets.WEATHER, "get", AsyncMock(return_value=weather)), \
                 patch.object(widgets.WEATHER, "ttl_left", lambda: 1234):
-            for name in widgets.WIDGETS:
+            for name in widgets.WIDGETS - set(widgets.OWNERS):
                 payload, ttl = run(widgets.widget(name, "desktop-x"))
                 self.assertIsInstance(payload, WIDGET_PAYLOADS[name], name)
                 self.assertEqual(ttl, 1234 if name == "weather" else widgets.TTL_S[name])
         with patch.object(widgets.WEATHER, "get", AsyncMock(return_value=None)):
             self.assertIsNone(run(widgets.widget("weather", "desktop-x")))
-        self.assertIsNone(run(widgets.widget("agenda", "desktop-x")))
+        self.assertIsNone(run(widgets.widget("nowplaying", "desktop-x")))
 
     def test_the_brain_feeds_what_the_protocol_lists(self):
         self.assertEqual(widgets.WIDGETS, set(WIDGET_PAYLOADS))
-        self.assertEqual(widgets.WIDGETS, {"clock", "weather", "desk"})
+        self.assertEqual(widgets.WIDGETS, {"clock", "weather", "desk", "agenda", "inbox"})
         self.assertEqual(set(widgets.TTL_S), widgets.WIDGETS)
         self.assertLessEqual(set(widgets.TIMED), widgets.WIDGETS)
 
@@ -524,6 +525,53 @@ class TestWhatEachHolds(unittest.TestCase):
             self.assertEqual((widgets.next_in("clock"), widgets.next_in("weather")), (60.0, 900.0))
             with patch.object(widgets.WEATHER, "next_in", lambda: 7.5):
                 self.assertEqual(widgets.next_in("weather"), 7.5)
+
+
+class TestTheOwnersGlances(unittest.TestCase):
+    """PR 17: the agenda and the inbox, google_mcp's glances, fed to the
+    owner's desks alone."""
+
+    def setUp(self):
+        for name, value in (("GOOGLE_MCP_ENABLED", True), ("ROOT_USER", "discord-1")):
+            p = patch.object(fritz_utils, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.inbox = InboxPayload(unread=2, more=False, subjects=["Tea", "Invoice"])
+        self.glance = MagicMock()
+        self.glance.loaded.return_value = True
+        self.glance.get.return_value = self.inbox
+        self.glance.ttl_left.return_value = 200
+        self.glance.next_in.return_value = 30.0
+        p = patch.dict(google_mcp.GLANCES, {"inbox": self.glance, "agenda": self.glance})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_fed_to_the_owners_desks_alone(self):
+        self.assertTrue(widgets.fed_to("inbox", "discord-1"))
+        self.assertTrue(widgets.fed_to("clock", "desktop-x"))
+        for name in widgets.OWNERS:
+            self.assertFalse(widgets.fed_to(name, "desktop-x"))
+        with patch.object(fritz_utils, "GOOGLE_MCP_ENABLED", False):
+            self.assertFalse(widgets.fed_to("agenda", "discord-1"))
+
+    def test_the_owner_is_given_the_glance_and_what_it_has_left(self):
+        self.assertEqual(run(widgets.widget("inbox", "discord-1")), (self.inbox, 200))
+        self.glance.get.assert_called_once_with()
+
+    def test_another_desk_is_given_nothing_and_nothing_is_read(self):
+        self.assertIsNone(run(widgets.widget("inbox", "desktop-x")))
+        self.glance.get.assert_not_called()
+
+    def test_nothing_before_the_tools_load_or_while_none_can_be_had(self):
+        self.glance.loaded.return_value = False
+        self.assertIsNone(run(widgets.widget("agenda", "discord-1")))
+        self.glance.get.assert_not_called()
+        self.glance.loaded.return_value = True
+        self.glance.get.return_value = None
+        self.assertIsNone(run(widgets.widget("agenda", "discord-1")))
+
+    def test_offered_again_just_after_the_next_look_is_due(self):
+        self.assertEqual(widgets.next_in("inbox"), 30.0 + widgets.SLACK_S)
 
 
 if __name__ == "__main__":

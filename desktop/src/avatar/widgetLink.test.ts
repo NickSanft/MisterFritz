@@ -3,6 +3,7 @@ import fixture from "./wire.fixture.json";
 import protocolFixtures from "../shared/protocol.fixtures.json";
 import { CompanionClient, subscribeFrame, type SocketLike } from "../shared/companion";
 import { WIDGET_NAMES } from "../shared/protocol";
+import { WIDGETS } from "../wallpaper/widgets/layout";
 import { WANTED, WIDGET_CMD, linkWidgets, type Handed } from "./widgetLink";
 
 class FakeSocket implements SocketLike {
@@ -54,9 +55,10 @@ function harness() {
 }
 
 describe("the widgets, for the study scene", () => {
-  it("are every widget the brain feeds, asked for by name", () => {
-    expect([...WANTED]).toEqual([...WIDGET_NAMES]);
+  it("are the widgets the scene draws, asked for by name", () => {
+    expect([...WANTED]).toEqual([...WIDGETS]);
     expect([...WANTED].sort()).toEqual(["clock", "desk", "weather"]);
+    for (const name of WANTED) expect(WIDGET_NAMES).toContain(name);
     expect(WIDGET_CMD).toBe(fixture.commands.companionWidget.name);
     expect(fixture.commands.companionWidget.args).toEqual(["name", "ttlS", "payload"]);
     const valid = protocolFixtures.client.valid.subscribe as { type: string; widgets: string[] };
@@ -67,7 +69,7 @@ describe("the widgets, for the study scene", () => {
     const h = harness();
     const s = h.connect(["text", "widgets"]);
     expect(s.sent.filter((f) => (f as { type: string }).type === "subscribe"))
-      .toEqual([{ type: "subscribe", widgets: [...WIDGET_NAMES] }]);
+      .toEqual([{ type: "subscribe", widgets: [...WANTED] }]);
     // Connected again: a new session asks again.
     h.client.reconnectNow();
     const again = h.sockets[h.sockets.length - 1]!;

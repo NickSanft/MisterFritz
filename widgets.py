@@ -20,6 +20,13 @@ subscribes, each made by plain Python, never the model.
   owner's desk_note tool), kept the same way: in memory only, gone with the
   conversation, never left by a turn under way when it was forgotten.
   Each change is told to every watcher (companion_api, which sends it on).
+- agenda and inbox (PR 17): the rest of today on the owner's calendar, and
+  their unread mail (how many, the newest subjects): google_mcp's glances,
+  read by its loaded tools themselves (never the model), a desk's look at
+  most every five minutes and every two, and kept, so his whats_on_today
+  reads the same (his own ask looks whenever none is fresh). Fed to the owner's desks alone (fed_to), with Google on; while
+  Google can't be read (not loaded, not signed in, a failure), the last
+  that came while it holds, then nothing.
 
 companion_api runs the feed (next_in says when to offer a widget again);
 this module only says what each widget holds (widget).
@@ -37,6 +44,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 import fritz_utils
+import google_mcp
 from companion_protocol import WIDGET_PAYLOADS, ClockPayload, DeskExchange, DeskNote, DeskPayload, WeatherPayload
 
 logger = logging.getLogger(__name__)
@@ -53,12 +61,16 @@ SLACK_S = 1.0
 WEATHER_TIMEOUT_S = 10.0
 OPEN_METEO = "https://api.open-meteo.com/v1/forecast"
 
-# How long each widget's news holds, in seconds (0: until the next).
-TTL_S = {"clock": 120, "weather": 1800, "desk": 0}
+# How long each widget's news holds, in seconds (0: until the next); the
+# weather's and Google's are sent with what they have left of it.
+TTL_S = {"clock": 120, "weather": 1800, "desk": 0,
+         "agenda": int(2 * google_mcp.AGENDA_EVERY_S), "inbox": int(2 * google_mcp.INBOX_EVERY_S)}
 # Every widget the brain feeds (the protocol's list), those fed on a
 # cadence, and the one fed on events.
 WIDGETS = frozenset(WIDGET_PAYLOADS)
-TIMED = ("clock", "weather")
+TIMED = ("clock", "weather", "agenda", "inbox")
+# The owner's alone (fed_to).
+OWNERS = ("agenda", "inbox")
 
 ASKED_MAX_CHARS = 200
 ANSWERED_MAX_CHARS = 400
@@ -82,8 +94,18 @@ WMO = {
 
 def next_in(name: str) -> float:
     """How long until a timed widget is offered again: the clock every
-    minute, the weather every quarter hour, or sooner while fetches fail."""
+    minute, the weather every quarter hour, or sooner while fetches fail,
+    and Google's just after their next look is due."""
+    if name in OWNERS:
+        return google_mcp.GLANCES[name].next_in() + SLACK_S
     return CLOCK_EVERY_S if name == "clock" else WEATHER.next_in()
+
+
+def fed_to(name: str, identity: str) -> bool:
+    """Whether widget `name` is fed to a desk of `identity` (resolved, as a
+    desk's is): the agenda and the inbox to the owner's alone, with Google
+    on; the rest to every desk."""
+    return name not in OWNERS or google_mcp.for_identity(identity)
 
 
 # ── clock ────────────────────────────────────────────────────────────────────
@@ -465,4 +487,11 @@ async def widget(name: str, identity: str):
         return None if weather is None else (weather, WEATHER.ttl_left())
     if name == "desk":
         return desk_payload(identity), TTL_S["desk"]
+    if name in OWNERS and fed_to(name, identity):
+        glance = google_mcp.GLANCES[name]
+        if not glance.loaded():
+            return None
+        # On a thread: a look waits on Google (and on any other call).
+        payload = await asyncio.to_thread(glance.get)
+        return None if payload is None else (payload, glance.ttl_left())
     return None

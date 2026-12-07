@@ -82,7 +82,10 @@ all gone with the session; `desk` (the identity's last exchange at a desk,
 and the note he left himself there) is sent at once and again to every desk
 of the identity that wants it after each turn that ends whole, unless the
 conversation was forgotten meanwhile, and whenever the note changes or is
-forgotten, from whatever thread (widgets.watch).
+forgotten, from whatever thread (widgets.watch). `agenda` and `inbox` (PR
+17: the owner's Google, at a glance) are fed to the owner's desks alone,
+with Google on, just after each look at Google is due (every five minutes
+and every two); asked for by another desk, they are let be.
 
 Reminders (PR 14): a schedule that fires is sent, after its Discord channel,
 to every desk connected as its owner (scheduler.CompanionSink), as a
@@ -509,6 +512,8 @@ def _subscribe(session: _Session, names: list[str]) -> None:
     session.widgets = frozenset(wanted)
     _stop_feed(session)
     for name in wanted:
+        if not widgets.fed_to(name, session.identity):
+            continue    # the owner's (the agenda, the inbox) to another desk
         feed = _tick(session, name) if name in widgets.TIMED else _send_widget(session, name)
         session.feed.append(asyncio.create_task(feed))
 

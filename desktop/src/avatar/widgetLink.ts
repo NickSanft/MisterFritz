@@ -8,15 +8,18 @@
  *
  * Clock, weather and desk (the owner's call): asking for weather has the
  * brain fetch it from Open-Meteo about every quarter hour while this desk
- * is connected.
+ * is connected. It asks for what the scene draws, and no more: a widget
+ * asked for costs the brain its fetch (the owner's agenda and inbox, PR 17,
+ * a look at Google every few minutes) whether it is drawn or not.
  */
 import { invoke } from "@tauri-apps/api/core";
 import type { CompanionClient } from "../shared/companion";
-import { WIDGET_NAMES } from "../shared/protocol";
+import { WIDGETS } from "../wallpaper/widgets/layout";
 
 export const WIDGET_CMD = "companion_widget";
-/** What this desk asks for: every widget the brain feeds. */
-export const WANTED: readonly string[] = WIDGET_NAMES;
+/** What this desk asks for: the widgets its scene draws (each one the
+ * brain feeds: layout.test.ts). */
+export const WANTED: readonly string[] = WIDGETS;
 
 /** A widget as the shell takes it. */
 export interface Handed {

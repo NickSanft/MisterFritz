@@ -4,7 +4,7 @@ import { DEFAULTS, MAX_SCALE, MIN_SCALE, WIDGETS, cssPlace, placeOf, savedLayout
 
 describe("the widgets laid out", () => {
   it("are the brain's widgets", () => {
-    expect([...WIDGETS].sort()).toEqual([...WIDGET_NAMES].sort());
+    for (const name of WIDGETS) expect(WIDGET_NAMES).toContain(name);
   });
 
   it("sit down the left by default, apart, away from his corner", () => {

@@ -37,8 +37,11 @@ What the wrapping does:
 - it makes no call before the owner has signed in (signed_in), and, after
   Google has asked for a sign-in again (_asks_for_sign_in: not a file that
   can't be read), none for SIGN_IN_PAUSE_S or until the tokens change: each
-  would have workspace-mcp open a browser on this computer for a sign-in
-  that can't finish (its process ends with the call).
+  would only be told to sign in again. Nor does any call but sign_in's
+  open a browser: workspace-mcp opens one for a sign-in whenever its tokens
+  won't do, and every other server is given a BROWSER that opens nothing
+  (no_browser), as its sign-in page would come up on this computer with
+  nobody there, and couldn't finish (its process ends with the call).
   One call at a time, so a model step asking for several starts one;
 - it says Google's own errors to the model as a ValueError's (the address
   and any link taken out), and caps what comes back, as scrape_web caps a
@@ -68,14 +71,19 @@ import functools
 import logging
 import os
 import re
+import shlex
+import sys
 import threading
 import time
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import unquote
+from zoneinfo import ZoneInfo
 
 from langchain_core.runnables import RunnableConfig
-from langchain_core.tools import BaseTool
+from langchain_core.tools import BaseTool, tool
 
 import fritz_utils
+from companion_protocol import AgendaEvent, AgendaPayload, InboxPayload
 from observability import METRICS
 
 logger = logging.getLogger(__name__)
@@ -178,6 +186,7 @@ NOTICES = (
     ("calendar", "📅 Consulting your diary."),
     ("event", "📅 Consulting your diary."),
     ("freebusy", "📅 Consulting your diary."),
+    ("today", "📅 Glancing at your day."),
 )
 
 _TOOLS: dict[str, tuple[BaseTool, str]] = {}
@@ -213,10 +222,27 @@ def server_command(signing_in: bool = False) -> tuple[str, list[str]]:
     return program, args
 
 
-def server_env() -> dict[str, str]:
+def no_browser() -> str:
+    """A BROWSER (Python's webbrowser, which workspace-mcp opens a sign-in
+    page with, reads it first) that opens nothing: this Python, windowless
+    where it can be (pythonw), running nothing; it exits 0, so the page
+    counts as opened and no other browser is tried. Quoted as webbrowser
+    splits it (shlex's, whose single quotes keep a Windows path's
+    backslashes)."""
+    program = sys.executable
+    windowless = os.path.join(os.path.dirname(program), "pythonw.exe")
+    if os.name == "nt" and os.path.isfile(windowless):
+        program = windowless
+    return f"{shlex.quote(program)} -c '' %s"
+
+
+def server_env(signing_in: bool = False) -> dict[str, str]:
     """The server's whole environment: PASSED_ENV's names from the brain's,
-    and its own settings."""
+    and its own settings; a BROWSER that opens nothing unless it is for
+    signing in (sign_in)."""
     env = {name: os.environ[name] for name in PASSED_ENV if os.environ.get(name)}
+    if not signing_in:
+        env["BROWSER"] = no_browser()
     where = credentials_dir()
     env["WORKSPACE_MCP_CREDENTIALS_DIR"] = where
     env["WORKSPACE_MCP_LOG_DIR"] = where
@@ -327,7 +353,7 @@ async def _session(signing_in: bool = False):
     program, args = server_command(signing_in)
     where = credentials_dir()
     with _server_log() as errlog:
-        params = StdioServerParameters(command=program, args=args, env=server_env(), cwd=where)
+        params = StdioServerParameters(command=program, args=args, env=server_env(signing_in), cwd=where)
         async with stdio_client(params, errlog=errlog) as (read, write), ClientSession(read, write) as session:
             await session.initialize()
             yield session
@@ -722,12 +748,16 @@ def load() -> int:
                        type(e).__name__)
         return 0
     wrapped = {t.name: (_wrap(t), _line(t)) for t in listed if t.name not in WITHHELD}
+    google = len(wrapped)
+    # His glance at the day, beside them, when either it reads is there.
+    if any(glance.tool_name in wrapped for glance in GLANCES.values()):
+        wrapped[GLANCE_TOOL] = (_glance_tool(), GLANCE_LINE)
     with _LOCK:
         _TOOLS.clear()
         _TOOLS.update(wrapped)
-    logger.info("google_mcp: %d read-only Google tools, for ROOT_USER alone%s", len(wrapped),
+    logger.info("google_mcp: %d read-only Google tools, for ROOT_USER alone%s", google,
                 "" if signed_in() else " (not signed in yet)")
-    return len(wrapped)
+    return google
 
 
 def start() -> None:
@@ -824,3 +854,327 @@ def notice(name: str) -> str | None:
         if word in name:
             return said
     return "📇 Consulting your Google."
+
+
+# ── at a glance: the rest of today's diary, and the unread post (PR 17) ─────
+#
+# The desk's agenda and inbox widgets, and his whats_on_today, read these.
+# Each is fetched by a loaded tool itself (its _run, so through every guard
+# above: no call before a sign-in or in a sign-in pause, one call at a time,
+# the address taken out of what comes back), and kept: a desk, another desk,
+# or his turn asking within AGENDA_EVERY_S or INBOX_EVERY_S of the last that
+# came is given it, with no call. A desk's ask looks at most that often
+# (from the last try, whether it came or not); his turn's looks whenever
+# none is fresh. The agenda is of a day: the one before midnight isn't
+# given after it, and a look is due at midnight.
+
+AGENDA_EVERY_S = 300.0
+INBOX_EVERY_S = 120.0
+# The events kept, and the unread mail's subjects kept.
+AGENDA_MAX = 5
+INBOX_SHOWN = 3
+# The unread mail is counted to this (one search's page, its headers read
+# for each): past it, "25 or more".
+INBOX_COUNTED = 25
+INBOX_QUERY = "is:unread in:inbox"
+# A title or a subject is cut to this.
+GLANCE_MAX_CHARS = 80
+GLANCE_TOOL = "whats_on_today"
+GLANCE_LINE = ("What is left on the owner's calendar today, and their unread mail (how many, the newest "
+               "subjects), from a look a few minutes old at most (the owner's Google, read-only)")
+
+# workspace-mcp 2.8.0's words (gcalendar/calendar_tools.py get_events, its
+# basic lines; gmail/gmail_tools.py _format_gmail_results_plain). A title is
+# taken to the last `" (Starts: ` of its line, so one holding those words
+# itself is still read whole. A mail is known by its number, in order, so a
+# subject can't add one out of turn; one whose subject holds a line break
+# (a header's encoded word can) and the next mail's number and a subject
+# after it can still show its words in the next mail's place: the text
+# can't tell them apart, and it is only which words are shown (a mail's
+# subject is its sender's to write, and nothing is done with it).
+_EVENT = re.compile(r'^- "(.*)" \(Starts: (\S+)(?: \[[^\]\n]*\])?, Ends: (\S+)(?: \[[^\]\n]*\])?\)(.*)$', re.M)
+_FOUND = re.compile(r"\AFound (\d{1,6}) messages matching ")
+_NO_MAIL = "No messages found for query"
+_MAIL = re.compile(r"^  (\d{1,4})\. Message ID: [^\n]*\n     (?:Subject: ([^\n]*)|Headers: unavailable)", re.M)
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+_RUNS = re.compile(r"\s+")
+
+
+def _glance_text(text: str) -> str:
+    """A title or a subject on one line, cut to GLANCE_MAX_CHARS."""
+    text = _RUNS.sub(" ", text).strip()
+    return text if len(text) <= GLANCE_MAX_CHARS else text[: GLANCE_MAX_CHARS - 1].rstrip() + "…"
+
+
+def _zone() -> ZoneInfo:
+    return ZoneInfo(fritz_utils.SCHEDULE_TIMEZONE)
+
+
+def _utc(at: datetime) -> str:
+    return at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _read(name: str, args: dict, config) -> str:
+    """Loaded tool `name`'s answer to `args`, through its guards: on his
+    turn, with its flags (so it marks the turn, and refuses after the web),
+    else with none. ValueError, in words fit for him, when it can't be."""
+    found = tools().get(name)
+    if found is None:
+        raise ValueError(f"Google's {name} isn't loaded, so that part can't be read.")
+    flags = ((config or {}).get("metadata") or {}).get("turn_flags")
+    return found[0]._run({"metadata": {"turn_flags": flags}}, **args)
+
+
+def agenda_of(text: str, day: str) -> AgendaPayload:
+    """get_events' answer as the agenda: its events in order, cancelled ones
+    and ones without a time left out, AGENDA_MAX at most."""
+    events = []
+    for title, start, end, rest in _EVENT.findall(text):
+        if rest.startswith(" Status: cancelled"):
+            continue
+        all_day = bool(_DAY.fullmatch(start))
+        try:
+            if all_day:
+                date.fromisoformat(start)
+                date.fromisoformat(end)
+            else:
+                starts, ends = datetime.fromisoformat(start), datetime.fromisoformat(end)
+                if starts.tzinfo is None or ends.tzinfo is None:
+                    continue    # a time with no offset is no time anywhere
+                start, end = starts.isoformat(), ends.isoformat()
+        except ValueError:
+            continue
+        events.append(AgendaEvent(title=_glance_text(title) or "(no title)", start=start, end=end,
+                                  all_day=all_day))
+    return AgendaPayload(day=day, events=events[:AGENDA_MAX],
+                         more=len(events) > AGENDA_MAX or "\nNext page token:" in text)
+
+
+def inbox_of(text: str) -> InboxPayload:
+    """search_gmail_messages' answer (with its headers) as the inbox: how
+    many came (to INBOX_COUNTED) and the first INBOX_SHOWN subjects, in its
+    order (the newest first). ValueError for an answer of another shape."""
+    if text.startswith(_NO_MAIL):
+        return InboxPayload(unread=0, more=False, subjects=[])
+    found = _FOUND.match(text)
+    if found is None:
+        raise ValueError("Gmail's answer wasn't a list of mail.")
+    subjects, wanted = [], 1
+    for number, subject in _MAIL.findall(text):
+        if int(number) != wanted:
+            continue
+        subjects.append(_glance_text(subject) or "(no subject)")
+        wanted += 1
+        if wanted > INBOX_SHOWN:
+            break
+    unread = int(found.group(1))
+    return InboxPayload(unread=unread, more=unread >= INBOX_COUNTED, subjects=subjects)
+
+
+def _midnight(now: datetime) -> datetime:
+    """The midnight that ends `now`'s day, in its zone."""
+    return datetime.combine(now.date() + timedelta(days=1), datetime.min.time(), tzinfo=now.tzinfo)
+
+
+def _fetch_agenda(config) -> AgendaPayload:
+    """The rest of today on the owner's primary calendar: from now (an event
+    under way too) to midnight in the brain's zone (SCHEDULE_TIMEZONE).
+    Listed as Google lists them, so a meeting the owner has declined is
+    among them, as Google's calendar shows one (telling it apart would
+    need each event's details, its description among them: long, and the
+    sender's to write)."""
+    now = datetime.now(_zone())
+    text = _read("get_events", {"calendar_id": "primary", "time_min": _utc(now), "time_max": _utc(_midnight(now)),
+                                "max_results": AGENDA_MAX + 1}, config)
+    return agenda_of(text, now.date().isoformat())
+
+
+def _fetch_inbox(config) -> InboxPayload:
+    text = _read("search_gmail_messages", {"query": INBOX_QUERY, "page_size": INBOX_COUNTED,
+                                           "include_headers": True}, config)
+    return inbox_of(text)
+
+
+class _Glance:
+    """One glance, shared by all who ask: one fetch at a time (an asker
+    meanwhile waits for it), the last that came kept, and given while it is
+    fresh (fetched within `every_s`, and, for one of a day, of today)."""
+
+    def __init__(self, name: str, tool_name: str, every_s: float, fetch, daily: bool = False) -> None:
+        self.name, self.tool_name, self.every_s, self.fetch = name, tool_name, every_s, fetch
+        self.daily = daily
+        self.payload = None
+        self.fetched = float("-inf")
+        self.tried = float("-inf")
+        # The day of the last try (one of a day's).
+        self.tried_on = None
+        self.failing = False
+        self.lock = threading.Lock()
+
+    def loaded(self) -> bool:
+        return is_tool(self.tool_name)
+
+    def _today(self) -> str | None:
+        """Today in the brain's zone, for a glance of a day; None for another."""
+        return datetime.now(_zone()).date().isoformat() if self.daily else None
+
+    def _of_today(self, payload) -> bool:
+        return getattr(payload, "day", None) == self._today()
+
+    def _until_midnight(self) -> float:
+        """The seconds to midnight in the brain's zone, for a glance of a
+        day (its last is of the day before after it); none for another. By
+        their instants, so a day that gains or loses an hour is its length."""
+        if not self.daily:
+            return float("inf")
+        now = datetime.now(_zone())
+        return max(0.0, _midnight(now).timestamp() - now.timestamp())
+
+    def _held(self):
+        """The last that came, while it holds (twice every_s) and is of today."""
+        payload = self.payload
+        if payload is None or time.monotonic() - self.fetched >= 2 * self.every_s:
+            return None
+        return payload if self._of_today(payload) else None
+
+    def ttl_left(self) -> int:
+        """The seconds the last that came has left to hold (to midnight at
+        most, for one of a day), at least one."""
+        left = min(2 * self.every_s - (time.monotonic() - self.fetched), self._until_midnight())
+        return int(left) if left > 1 else 1
+
+    def next_in(self) -> float:
+        """How long until another look is due: every_s after the last that
+        came (when it came, not when its look began, which may have waited
+        on Google, or on another call, for seconds), or after the last try
+        while they fail; every_s when none has been tried (the tools not
+        loaded yet, or not at all). For one of a day, at midnight at the
+        latest, and now if the last was tried on a day gone."""
+        if self.tried == float("-inf"):
+            return self.every_s
+        if self.tried_on != self._today():
+            return 0.0
+        due = self.fetched if self.payload is not None and not self.failing else self.tried
+        return min(max(0.0, due + self.every_s - time.monotonic()), self._until_midnight())
+
+    def get(self, config=None, *, asked: bool = False):
+        """The glance. A desk's ask (`asked` False) is given the last that
+        came while it is fresh, else one fetched now unless one was tried
+        within every_s (on the same day, for one of a day), else the last
+        while it holds, or None. His turn's (`asked` True) fetches whenever
+        none is fresh, and a failure raises as the tool's call did (a
+        ValueError's words are fit for him)."""
+        with self.lock:
+            today = self._today()
+            if self.payload is not None and time.monotonic() - self.fetched < self.every_s \
+                    and self._of_today(self.payload):
+                return self.payload
+            if not asked and time.monotonic() - self.tried < self.every_s and self.tried_on == today:
+                return self._held()
+            self.tried, self.tried_on = time.monotonic(), today
+            try:
+                payload = self.fetch(config)
+            except Exception as e:
+                # By its type alone: Google's words may quote the mail.
+                if not self.failing:
+                    logger.warning("google_mcp: the %s couldn't be read (%s); tried again in %d minutes",
+                                   self.name, type(e).__name__, int(self.every_s // 60))
+                self.failing = True
+                if asked:
+                    raise
+                return self._held()
+            if self.failing:
+                logger.info("google_mcp: the %s can be read again", self.name)
+            self.payload, self.fetched, self.failing = payload, time.monotonic(), False
+            if not self._of_today(payload):
+                # Midnight came as it was read: the day before's.
+                if asked:
+                    raise ValueError(f"Midnight came as the {self.name} was read: ask me again.")
+                return None
+            return payload
+
+
+AGENDA = _Glance("agenda", "get_events", AGENDA_EVERY_S, _fetch_agenda, daily=True)
+INBOX = _Glance("inbox", "search_gmail_messages", INBOX_EVERY_S, _fetch_inbox)
+GLANCES = {"agenda": AGENDA, "inbox": INBOX}
+
+
+def for_identity(identity: str) -> bool:
+    """Whether a desk of `identity` (already resolved, as a desk's is) is
+    the owner's, with Google on: the agenda and the inbox are theirs alone."""
+    return fritz_utils.GOOGLE_MCP_ENABLED and bool(identity) and identity == fritz_utils.ROOT_USER
+
+
+def _date(d: date) -> str:
+    return f"{d:%a} {d.day} {d:%b}"
+
+
+def _when(event: AgendaEvent, zone: ZoneInfo, day: str) -> str:
+    """An event's time in `zone`, its date said where it isn't `day` (one
+    begun before it, or ending after it)."""
+    today = date.fromisoformat(day)
+    if event.all_day:
+        # Google's end is the day after the last.
+        first, last = date.fromisoformat(event.start), date.fromisoformat(event.end) - timedelta(days=1)
+        return "all day" if first == last == today else f"all day, {_date(first)} to {_date(last)}"
+    start, end = (datetime.fromisoformat(t).astimezone(zone) for t in (event.start, event.end))
+    said = [f"{t:%H:%M}" if t.date() == today else f"{_date(t.date())} {t:%H:%M}" for t in (start, end)]
+    return "–".join(said)
+
+
+def _say_agenda(agenda: AgendaPayload) -> str:
+    zone = _zone()
+    head = f"Your diary, the rest of today ({agenda.day}, times in {zone.key}):"
+    if not agenda.events:
+        if agenda.more:
+            return f"{head} none to show from the first few (the calendar's own tool can list them all)."
+        return f"{head} nothing more."
+    lines = [head, *(f"- {_when(e, zone, agenda.day)}: {e.title}" for e in agenda.events)]
+    if agenda.more:
+        lines.append("- and more after these (the calendar's own tool can list them).")
+    return "\n".join(lines)
+
+
+def _say_inbox(inbox: InboxPayload) -> str:
+    if not inbox.unread:
+        return "Your inbox: nothing unread."
+    count = f"{inbox.unread} or more" if inbox.more else str(inbox.unread)
+    newest = "; ".join(f'"{s}"' for s in inbox.subjects)
+    return f"Your inbox: {count} unread. The newest: {newest}."
+
+
+def _glance(config) -> str:
+    """whats_on_today's answer: each loaded glance said, fresh or fetched
+    now; a part that can't be read says why, and if none can, ValueError."""
+    flags = ((config or {}).get("metadata") or {}).get("turn_flags")
+    # Before the cache is looked at: what it holds is the owner's own.
+    if not _reads_the_owners(flags):
+        raise ValueError(NOT_AFTER_THE_WEB)
+    said, failed = [], []
+    for glance, say in ((AGENDA, _say_agenda), (INBOX, _say_inbox)):
+        if not glance.loaded():
+            continue
+        try:
+            said.append(say(glance.get(config, asked=True)))
+        except ValueError as e:
+            if str(e) not in failed:
+                failed.append(str(e))
+        except Exception as e:
+            # A call that timed out, or a server that failed to start: said
+            # by its type, as the agent would say it, and the other kept.
+            failed.append(f"The {glance.name} couldn't be read ({type(e).__name__}).")
+    if not said:
+        raise ValueError("\n".join(failed) or "Neither the calendar nor Gmail is loaded.")
+    return "\n\n".join([*said, *failed])
+
+
+def _glance_tool() -> BaseTool:
+    @tool(GLANCE_TOOL)
+    def whats_on_today(config: RunnableConfig) -> str:
+        """What is left on the owner's calendar today and their unread mail: how many, and the
+        newest few subjects. It reads the look the owner's desk took a few minutes ago at most
+        (or takes one now), so use it first when the owner asks what is on their day or
+        whether they have mail; the calendar and Gmail tools are for anything more."""
+        return _glance(config)
+
+    return whats_on_today

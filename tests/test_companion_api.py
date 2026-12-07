@@ -39,11 +39,12 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 import admin_panel
 import companion_api
 import fritz_utils
+import google_mcp
 import identity_store
 import mister_fritz
 import stt
 import widgets
-from companion_protocol import WeatherPayload
+from companion_protocol import InboxPayload, WeatherPayload
 from fritz_utils import MessageSource
 
 # Before any test patches it.
@@ -1433,10 +1434,37 @@ class TestWidgets(CompanionTest):
 
     def test_a_widget_it_doesnt_feed_is_let_be(self):
         ws, _ = self.desk()
-        self.subscribe(ws, "agenda", "clock", "clock")
+        self.subscribe(ws, "nowplaying", "clock", "clock")
         self.assertEqual(self.widget(ws)["name"], "clock")
         session = next(iter(companion_api._SESSIONS))
         self.assertEqual(session.widgets, frozenset({"clock"}))
+
+    def test_the_owners_glances_go_to_the_owners_desks_alone(self):
+        """PR 17: the agenda and the inbox to a desk that is the owner's,
+        with Google on; another desk asking is fed neither, nor read for."""
+        for name, value in (("GOOGLE_MCP_ENABLED", True), ("ROOT_USER", "discord-1")):
+            self.stack.enter_context(patch.object(fritz_utils, name, value))
+        inbox = MagicMock()
+        inbox.loaded.return_value = True
+        inbox.get.return_value = InboxPayload(unread=3, more=False, subjects=["Tea"])
+        inbox.ttl_left.return_value = 200
+        inbox.next_in.return_value = 0.0
+        self.stack.enter_context(patch.dict(google_mcp.GLANCES, {"inbox": inbox}))
+        other, _ = self.desk(client={"id": "other-pc", "name": "Other", "caps": ["text"]})
+        self.subscribe(other, "inbox", "clock")
+        self.assertEqual(self.widget(other)["name"], "clock")
+        session = next(s for s in companion_api._SESSIONS if s.identity == "desktop-other-pc")
+        self.assertEqual(len(session.feed), 1, "no feed for the inbox")
+        inbox.get.assert_not_called()
+        self.stack.enter_context(patch.dict(fritz_utils.IDENTITY_LINKS, {"desktop-nick-pc": "discord-1"}))
+        ws, welcome = self.desk()
+        self.assertEqual(welcome["identity"], "discord-1")
+        self.subscribe(ws, "inbox")
+        self.assertEqual(self.widget(ws, "inbox"), {"type": "widget", "name": "inbox", "ttl_s": 200, "payload": {
+            "unread": 3, "more": False, "subjects": ["Tea"]}})
+        # And again just after its next look is due (here at once, and
+        # SLACK_S past it).
+        self.assertEqual(self.widget(ws, "inbox")["name"], "inbox")
 
     def test_no_weather_to_be_had_sends_none(self):
         async def none():
