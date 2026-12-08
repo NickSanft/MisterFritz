@@ -18,9 +18,11 @@ from fritz_utils import (
     CHROMA_DB_PATH,
     DISCORD_BOT_TOKEN,
     DISCORD_STREAM_MIN_INTERVAL,
+    PASTED_KEY_REPLY,
     MessageSource,
     canonical_user_id,
     safe_user_token,
+    secret_shaped,
     validate_config,
 )
 import identity_store
@@ -209,6 +211,39 @@ def _cleanup_temp_files(paths: list[str], request_id: str) -> None:
         except Exception as e:
             METRICS.record_error("cleanup_error", e)
             logger.warning("Error cleaning up %s: %s", path, e)
+
+
+# Said after PASTED_KEY_REPLY in a guild channel, where the key is in front of
+# everyone until the message goes.
+KEY_MESSAGE_DELETED = "I have removed your message from the channel."
+KEY_MESSAGE_KEPT = "Do delete your message from the channel as well."
+
+
+async def _refuse_pasted_key(ctx) -> None:
+    """Answer a message holding a GW2 key (secret_shaped) instead of the turn.
+
+    In a guild channel the message is deleted when Fritz may (Manage Messages)
+    and it holds the key whole, with no white space in it: a key broken across
+    lines is likelier something else. The answer says whether it went. A DM
+    is the sender's own, and Discord lets no bot delete it.
+    """
+    METRICS.increment("pasted_key_refused")
+    reply = PASTED_KEY_REPLY
+    if ctx.guild is not None:
+        deleted = False
+        if secret_shaped(ctx.content, whole=True):
+            me = ctx.guild.me
+            if me is not None and ctx.channel.permissions_for(me).manage_messages:
+                try:
+                    await ctx.delete()
+                    deleted = True
+                except discord.HTTPException as e:
+                    # Forbidden (an override on the channel) or NotFound
+                    # (deleted already). Only the type: the message is the key.
+                    logger.warning("Could not delete a message holding a GW2 key: %s", type(e).__name__)
+        reply += " " + (KEY_MESSAGE_DELETED if deleted else KEY_MESSAGE_KEPT)
+    # channel.send, not reply: a reply to a deleted message is refused.
+    await ctx.channel.send(reply)
 
 
 command_prefix = "$"
@@ -471,6 +506,12 @@ async def on_message(ctx):
     # building a roster of people who had not interacted with it at all.
     identity_store.record(user_id, author, "discord")
 
+    # A GW2 key is answered here and goes no further: not to the agent (which
+    # refuses it too), and not through the attachments below.
+    if secret_shaped(ctx.content):
+        await _refuse_pasted_key(ctx)
+        return
+
     METRICS.increment("discord_messages")
     request_id = str(uuid.uuid4())[:8]
     logger.info("Incoming message %s from %s", request_id, author)
@@ -644,4 +685,9 @@ if __name__ == '__main__':
     # unless GOOGLE_MCP_ENABLED.
     google_mcp.start()
     start_metrics_server()
-    client.run(DISCORD_BOT_TOKEN)
+    # log_handler=None: discord.py would otherwise give its loggers a handler
+    # of their own, which writes each record a second time, in its own format
+    # and never as JSON. Its records go only through root's handler instead,
+    # masked as they are made (init_logging's record factory). That also skips
+    # discord.py's INFO level on them: init_logging's QUIET_LOGGERS holds it.
+    client.run(DISCORD_BOT_TOKEN, log_handler=None)

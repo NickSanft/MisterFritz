@@ -497,6 +497,31 @@ class TestALapsedExchange(ReplyTestCase):
         self.dm_channel.send.assert_not_awaited()
 
 
+class TestAPastedKeyIsNeverCarried(ReplyTestCase):
+    """plans/15-guild-wars-2.md G1: a reply holding a GW2 key goes nowhere and
+    is kept nowhere, and the replier is told to replace the key, even when the
+    exchange has lapsed."""
+
+    KEY = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
+
+    async def test_an_open_exchange(self):
+        dm = await self.relayed()
+        ctx = self.reply_to(dm, f"here you go: {self.KEY}")
+        self.assertIs(await self.route(ctx), True)
+        self.assertEqual(self.said(ctx), relay_router.PASTED_KEY)
+        self.dm_channel.send.assert_not_awaited()
+        [original] = self.rows()                    # no reply was reserved
+        self.assertNotIn(self.KEY, str(original))
+
+    async def test_a_lapsed_one(self):
+        dm = await self.relayed()
+        TestALapsedExchange.lapse(self, "closed")
+        ctx = self.reply_to(dm, self.KEY.lower())
+        self.assertIs(await self.route(ctx), True)
+        self.assertEqual(self.said(ctx), relay_router.PASTED_KEY)
+        self.dm_channel.send.assert_not_awaited()
+
+
 class TestTheReplierIsToldWhatHappened(ReplyTestCase):
     """The failure copy goes to the person who just replied. They are the only
     one in the room; the original sender cannot see any of it."""

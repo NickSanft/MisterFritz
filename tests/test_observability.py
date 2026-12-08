@@ -673,6 +673,160 @@ class TestLoggingIsInitialisedOnce(unittest.TestCase):
         self.assertEqual(len(logging.getLogger().handlers), 1)
 
 
+# Made up, in a Guild Wars 2 API key's shape (plans/15-guild-wars-2.md, G1).
+_GW2_KEY = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
+_JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0MiJ9.c2lnbmF0dXJl"
+
+
+class _Kept(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.DEBUG)
+        self.records = []
+
+    def emit(self, record):
+        self.records.append(record)
+
+
+class TestEveryRecordIsMasked(unittest.TestCase):
+    """G1: a key or a token never reaches a log line, whichever logger made
+    the record and whichever handler writes it: discord.py's, uvicorn's own,
+    and the JSON formatter's tracebacks too."""
+
+    def setUp(self):
+        saved = logging.getLogRecordFactory()
+        self.addCleanup(logging.setLogRecordFactory, saved)
+        logging.setLogRecordFactory(logging.LogRecord)
+        observability._install_record_masking()
+
+    def _logger(self, name):
+        logger = logging.getLogger(name)
+        kept = _Kept()
+        saved = (logger.level, logger.propagate)
+        logger.addHandler(kept)
+        logger.setLevel(logging.DEBUG)
+        logger.propagate = False
+
+        def restore():
+            logger.removeHandler(kept)
+            logger.level, logger.propagate = saved
+        self.addCleanup(restore)
+        return logger, kept
+
+    def _json(self, record):
+        return json.loads(observability._JsonFormatter().format(record))
+
+    def test_a_message_from_any_logger(self):
+        for name in ("discord.client", "uvicorn.error", "fritz.anything"):
+            with self.subTest(name=name):
+                logger, kept = self._logger(name)
+                logger.debug("payload %s and %s", {"value": _GW2_KEY}, _JWT)
+                [record] = kept.records
+                line = self._json(record)["msg"]
+                self.assertNotIn(_GW2_KEY, line)
+                self.assertNotIn(_JWT, line)
+                self.assertIn("[redacted]", line)
+                self.assertIn("payload", line)
+
+    def test_a_traceback(self):
+        logger, kept = self._logger("fritz.failing")
+        try:
+            raise ValueError(f"ArenaNet said no to {_GW2_KEY}")
+        except ValueError:
+            logger.exception("the call failed")
+        [record] = kept.records
+        for exc in (self._json(record)["exc"], logging.Formatter().format(record)):
+            self.assertNotIn(_GW2_KEY, exc)
+            self.assertIn("[redacted]", exc)
+            self.assertIn("ValueError", exc)
+
+    def test_a_clean_record_is_left_as_it_was_made(self):
+        logger, kept = self._logger("fritz.clean")
+        try:
+            raise KeyError("nothing secret")
+        except KeyError:
+            logger.exception("removed %d rows", 3)
+        [record] = kept.records
+        self.assertEqual((record.msg, record.args), ("removed %d rows", (3,)))
+        self.assertIsNone(record.exc_text)
+
+    def test_it_never_fails_a_log_call(self):
+        logger, kept = self._logger("fritz.careless")
+        logger.info("%d rows", "not a number")     # the factory cannot format it
+        [record] = kept.records
+        self.assertEqual(record.msg, "%d rows")
+
+    def test_its_stack(self):
+        make = logging.getLogRecordFactory()
+        record = make("fritz.stack", logging.INFO, __file__, 1, "here", (), None, None,
+                      f"Stack (most recent call last):{chr(10)}  call({_GW2_KEY!r})")
+        self.assertNotIn(_GW2_KEY, record.stack_info)
+        self.assertIn("[redacted]", record.stack_info)
+
+    def test_installed_once(self):
+        first = logging.getLogRecordFactory()
+        observability._install_record_masking()
+        self.assertIs(logging.getLogRecordFactory(), first)
+
+    def test_init_logging_installs_it_even_after_someone_else_set_up_logging(self):
+        logging.setLogRecordFactory(logging.LogRecord)
+        root = logging.getLogger()
+        someone_elses = _Kept()
+        root.addHandler(someone_elses)
+        self.addCleanup(root.removeHandler, someone_elses)
+        observability.init_logging()
+        self.assertTrue(getattr(logging.getLogRecordFactory(), "masks_secrets", False))
+
+
+class TestTheChattiestLoggersStayQuiet(unittest.TestCase):
+    """At DEBUG discord.py writes every raw gateway payload (a modal's fields
+    among them), every request and every interaction token, and httpcore
+    every response's headers. At INFO httpx writes every URL it fetches."""
+
+    def setUp(self):
+        for name in observability.QUIET_LOGGERS:
+            logger = logging.getLogger(name)
+            self.addCleanup(logger.setLevel, logger.level)
+            # As if nothing had set them: importing the brain already has.
+            logger.setLevel(logging.NOTSET)
+
+    def test_debug_is_dropped_whatever_log_level_says(self):
+        with patch.dict(os.environ, {"LOG_LEVEL": "DEBUG"}):
+            observability.init_logging()
+        for name in ("discord.gateway", "discord.http", "discord.webhook.async_",
+                     "httpcore.http11"):
+            with self.subTest(name=name):
+                self.assertFalse(logging.getLogger(name).isEnabledFor(logging.DEBUG))
+                self.assertTrue(logging.getLogger(name).isEnabledFor(logging.INFO))
+
+    def test_no_url_httpx_fetches_is_logged(self):
+        with patch.dict(os.environ, {"LOG_LEVEL": "DEBUG"}):
+            observability.init_logging()
+        self.assertFalse(logging.getLogger("httpx").isEnabledFor(logging.INFO))
+        self.assertTrue(logging.getLogger("httpx").isEnabledFor(logging.WARNING))
+
+    def test_a_quieter_level_is_kept(self):
+        observability._quiet(logging.ERROR)
+        for name in ("discord.gateway", "httpcore.http11", "httpx"):
+            with self.subTest(name=name):
+                self.assertFalse(logging.getLogger(name).isEnabledFor(logging.WARNING))
+
+
+class TestDiscordLogsThroughRoot(unittest.TestCase):
+    """client.run's default gives discord.py's loggers a handler of their own."""
+
+    def test_the_run_call_passes_no_log_handler(self):
+        import ast
+        tree = ast.parse(Path(observability.__file__).with_name("main_discord.py").read_text(encoding="utf-8"))
+        runs = [node for node in ast.walk(tree)
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "run" and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "client"]
+        self.assertEqual(len(runs), 1)
+        [keyword] = [k for k in runs[0].keywords if k.arg == "log_handler"]
+        self.assertIsInstance(keyword.value, ast.Constant)
+        self.assertIsNone(keyword.value.value)
+
+
 class TestAnAuditLineThatCannotBeEncoded(unittest.TestCase):
     """audit_log is the record /forget and /export leave behind, and it is
     best-effort by design: it must never raise into a deletion that already

@@ -68,6 +68,8 @@ NO_WORDS = ("There were no words in that to carry, so I have carried nothing. "
             "I relay words, not parcels.")
 UNREACHABLE = ("I have no way to reach whoever sent that. "
                + relay_format.NOTHING_SENT)
+# A GW2 key is never carried to anyone, nor kept for the row.
+PASTED_KEY = fritz_utils.PASTED_KEY_REPLY + " " + relay_format.NOTHING_SENT
 OWN_COPY = ("That is your own copy of what you sent, so a reply to it reaches no "
             "one. Their answer, if they send one, arrives here as a new message, "
             "and you can reply to that.")
@@ -130,6 +132,8 @@ async def try_route_reply(client, ctx) -> bool:
         # an answer meant for someone else. Anything else is the agent's.
         kind = relay_format.relay_kind(getattr(reference, "resolved", None),
                                        getattr(client, "user", None))
+        if kind in ("relay", "receipt") and await _refused_key(ctx.content, partial(_say, ctx)):
+            return True
         if kind == "relay":
             await _say(ctx, LAPSED)
             return True
@@ -154,6 +158,19 @@ async def try_route_reply(client, ctx) -> bool:
     return True
 
 
+async def _refused_key(body, say) -> bool:
+    """Whether `body` held a key; if so, its sender is told to replace it.
+
+    Asked before every answer a reply to a relay can get, lapsed, own copy
+    and relaying off among them, so whoever pasted one is always told.
+    """
+    if not fritz_utils.secret_shaped(body):
+        return False
+    METRICS.increment("pasted_key_refused")
+    await say(PASTED_KEY)
+    return True
+
+
 async def _answer_relay(client, row: dict, replier, body: str, say, *,
                         attachments=()) -> None:
     """Carry `body` back along `row`, or say why not. `replier` has already
@@ -163,6 +180,10 @@ async def _answer_relay(client, row: dict, replier, body: str, say, *,
     disagree about what is still open, what counts as words, or where an
     answer goes. `say` answers the person in front of us and never raises.
     """
+    # First, whatever else: a key is never carried, and whoever pasted one
+    # is told to replace it even when the exchange has lapsed.
+    if await _refused_key(body, say):
+        return
     if not _is_open(row):
         # Deliberately NOT falling through. The reply would otherwise become a
         # Fritz conversation turn containing a message meant for someone else.
@@ -777,6 +798,8 @@ async def _submit_reply(interaction, relay_id: str, words: str) -> None:
     await interaction.response.defer(ephemeral=True, thinking=True)
     say = partial(_tell, interaction)
     METRICS.increment("relay.button.reply_sent")
+    if await _refused_key(words, say):
+        return
     if not fritz_utils.RELAY_ENABLED:
         await say(RELAY_OFF)
         return

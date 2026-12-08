@@ -1260,7 +1260,23 @@ def ask_stuff(
     is True. A turn still queued behind another when it is cancelled never
     runs: its text is empty and nothing is recorded. See _StopWhenCancelled for
     what can and cannot be stopped.
+
+    A prompt holding a Guild Wars 2 API key or subtoken (secret_shaped) is
+    answered with PASTED_KEY_REPLY at once: no model, no checkpoint, no
+    memory, no log line of it. Every caller that keeps or shows the prompt
+    itself asks first as well.
     """
+    if fritz_utils.secret_shaped(base_prompt):
+        # First, before anything reads or records the prompt: the debug line
+        # below, the checkpoint the turn writes and the memory it extracts
+        # would each keep the key.
+        METRICS.increment("pasted_key_refused")
+        return {
+            "text": fritz_utils.PASTED_KEY_REPLY,
+            "image_paths": [],
+            "timestamp": get_current_time_internal(),
+            "interrupted": False,
+        }
     # No transformation here any more. `user_id` arrives canonical from the
     # adapter (canonical_user_id at the boundary), and is passed VERBATIM to
     # the Chroma namespace, the LangGraph thread and every store. The old

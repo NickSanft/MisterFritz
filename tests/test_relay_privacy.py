@@ -1044,6 +1044,26 @@ class TestAReplyToAGoneRelay(ReplyTestCase):
         self.assertEqual(self.said(ctx), relay_router.OWN_COPY)
         self.client.create_dm.assert_not_awaited()
 
+    async def test_a_pasted_key_is_named_even_with_nothing_to_carry_it(self):
+        """plans/15-guild-wars-2.md G1: whoever pasted one is told to
+        replace it, on a lapsed relay and on their own copy alike."""
+        key = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
+        ctx = await self.a_relay_then(lambda: privacy.forget_relay(RECIPIENT))
+        ctx.content = f"here you go: {key}"
+        self.assertTrue(await self.route(ctx))
+        self.assertEqual(self.said(ctx), relay_router.PASTED_KEY)
+        interaction = self.interaction()
+        await self.tell(interaction)
+        copy = MagicMock()
+        copy.id = 616161616161616161
+        ctx = self.reply_to(copy, f"here you go: {key}", author_id=SENDER_SNOWFLAKE)
+        ctx.reference.resolved = self.as_discord_has_it(
+            interaction.user.send.await_args.kwargs["embed"])
+        self.assertTrue(await self.route(ctx))
+        self.assertEqual(self.said(ctx), relay_router.PASTED_KEY)
+        self.dm_channel.send.assert_not_awaited()
+        self.client.create_dm.assert_not_awaited()
+
     async def test_the_same_footer_from_anyone_else_is_the_agents(self):
         """The footer text is forgeable; only Fritz's own message counts."""
         ctx = await self.a_relay_then(lambda: privacy.forget_relay(RECIPIENT))

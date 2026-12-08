@@ -1600,6 +1600,19 @@ class TestWidgets(CompanionTest):
         self.assertTrue(next(f for f in frames if f["type"] == "done")["interrupted"])
         self.assertEqual(widgets._LAST, {})
 
+    def test_never_one_that_pasted_a_key(self):
+        # plans/15-guild-wars-2.md G1: the card is on every desk of the
+        # identity, so a message holding a GW2 key is never on it, whatever
+        # the turn answered.
+        key = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
+        ws, _ = self.desk()
+        self.subscribe(ws, "desk")
+        self.widget(ws, "desk")
+        self.use(FakeAskStuff())
+        frames = self.turn(ws, "w10", text=f"here it is: {key}")
+        self.assertEqual(next(f for f in frames if f["type"] == "done")["text"], "Good evening, sir.")
+        self.assertEqual(widgets._LAST, {})
+
     def test_the_clock_never_waits_on_the_weather(self):
         async def slow():
             await asyncio.sleep(5)

@@ -535,6 +535,17 @@ Each slice is one commit, or a few, to master, reviewed before push.
     - the run call passes `log_handler=None`.
   - Matching: lowercase, spaced-at-hyphens and fenced keys are caught; two space-separated UUIDs and a non-GW2 JWT pass.
 
+*As built (G1).*
+- `fritz_utils.secret_shaped(text, *, whole=False)` and `PASTED_KEY_REPLY`. `whole=True` counts only a key with no white space in it (and a subtoken): what a guild message must hold before Fritz deletes it. A subtoken is a JWT whose payload has a non-empty `permissions` list made only of GW2 scope names. The key pattern has no edges: a key with more hex run into it (pasted twice, or beside a word that starts a-f) still counts.
+- `fritz_utils.mask_secrets` is the log mask: every key, spaced or not, and every JWT, ArenaNet's or not, become `[redacted]`. observability imports it inside `init_logging`, not at module scope, because fritz_utils reads `.env` on import.
+- `ask_stuff` refuses first, before it resolves the identity or records the display name, and returns the usual dict (`interrupted` False).
+- The relay checks the key before every other answer a reply can get (lapsed, gone, the sender's own copy, relaying off), so whoever pasted one is always told to replace it; `relay_router.PASTED_KEY` adds "Nothing was sent." `/tell` checks it straight after its ephemeral defer. `/schedule add` refuses ephemerally and makes no schedule. `/voice` refuses before its public defer.
+- `main_discord.on_message` answers after the mention or DM gate and before the attachments, so no image or clip is saved and no turn runs. It names the delete failure by type only. A DM gets the refusal alone: Discord lets no bot delete a user's DM.
+- The level pins are floors, wider than #8 asked: the whole `discord` tree at INFO (discord.py's own setup held it there, and `discord.webhook` logs each interaction token at DEBUG), `httpcore` at INFO, and `httpx` at WARNING, since it logs every URL at INFO (a Telegram bot token among them).
+- `init_logging` installs the record factory and the level pins even when logging was set up before (pytest, or a host app), and only then returns early. The factory changes a record only when masking changes something; a record it cannot format is left as it was made.
+- `/gen` and `/lore` are not refused: neither keeps nor echoes its text, and their INFO log lines are masked.
+- Pasted-key refusals count as `pasted_key_refused`, a counter `/health` does not list.
+
 ### G2: the client, the secret box and the settings (M). No visible change.
 
 - **Files:**

@@ -672,8 +672,9 @@ async def _run_turn(session: _Session, turn: _Turn, text: str, source: MessageSo
         # His desk's last exchange, for every desk of the identity that shows
         # it: only a turn that ended whole, with something said (whether
         # there is, record_exchange decides, by the bubble's own white space:
-        # Python's strip() takes characters the bubble shows).
-        if not interrupted and reply:
+        # Python's strip() takes characters the bubble shows). Never one that
+        # pasted a GW2 key: the card would show it on every desk.
+        if not interrupted and reply and not fritz_utils.secret_shaped(text):
             widgets.record_exchange(session.identity, text, reply, turn.mood, since=turn.desk_since)
     finally:
         # Cleared in the same step as the frames are queued, so the client's

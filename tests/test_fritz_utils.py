@@ -852,3 +852,86 @@ class TestDesktopCompanionKnobs(unittest.TestCase):
         rows = re.findall(r"^\| `([A-Z_]+)` \|", section, flags=re.M)
         self.assertEqual(rows[:len(self.LIVE)], list(self.LIVE))
         self.assertEqual(sorted(rows[len(self.LIVE):]), sorted(self.RESERVED))
+
+
+def _jwt_part(obj) -> str:
+    import base64
+    return base64.urlsafe_b64encode(json.dumps(obj).encode()).decode().rstrip("=")
+
+
+# Made up, in a Guild Wars 2 API key's shape: 8-4-4-4-20-4-4-4-12 hex.
+_KEY = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
+_UUID = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
+_HEADER = _jwt_part({"alg": "HS256"})
+_SUBTOKEN = f"{_HEADER}.{_jwt_part({'permissions': ['account', 'wallet'], 'exp': 1})}.c2lnbmF0dXJl"
+_OTHER_JWT = f"{_HEADER}.{_jwt_part({'sub': '42', 'permissions': ['admin']})}.c2lnbmF0dXJl"
+
+
+class TestSecretShaped(unittest.TestCase):
+    """plans/15-guild-wars-2.md G1: what every chat path refuses."""
+
+    def test_a_key_anywhere_in_a_message(self):
+        self.assertEqual(len(_KEY), 72)
+        for text in (_KEY, _KEY.lower(), f"here: {_KEY}.", f"```{chr(10)}{_KEY}{chr(10)}```",
+                     f"`{_KEY}`", f"key={_KEY}&x"):
+            with self.subTest(text=text):
+                self.assertTrue(fu.secret_shaped(text))
+                self.assertTrue(fu.secret_shaped(text, whole=True))
+
+    def test_white_space_only_beside_a_hyphen(self):
+        for spaced in (_KEY.replace("-", " - "), _KEY.replace("-", "-" + chr(10)),
+                       _KEY.replace("-6071", chr(9) + "-6071")):
+            with self.subTest(spaced=spaced):
+                self.assertTrue(fu.secret_shaped(spaced))
+                # Too loose to delete a guild message for.
+                self.assertFalse(fu.secret_shaped(spaced, whole=True))
+        # Inside a run, it is not a key at all.
+        broken = _KEY[:40] + " " + _KEY[40:]
+        self.assertFalse(fu.secret_shaped(broken))
+
+    def test_two_uuids_are_not_a_key(self):
+        for text in (f"{_UUID} {_UUID}", f"{_UUID}{chr(10)}{_UUID}", f"{_UUID}-{_UUID}", _UUID):
+            with self.subTest(text=text):
+                self.assertFalse(fu.secret_shaped(text))
+
+    def test_even_with_more_hex_run_into_it(self):
+        # Pasted twice, or with a word that starts a-f run into it.
+        for text in (_KEY + _KEY, "F" + _KEY, _KEY + "0", "codeword" + _KEY,
+                     _KEY + "and thanks"):
+            with self.subTest(text=text):
+                self.assertTrue(fu.secret_shaped(text))
+                self.assertTrue(fu.secret_shaped(text, whole=True))
+
+    def test_arenanets_subtokens_and_no_other_jwt(self):
+        self.assertTrue(fu.secret_shaped(f"token {_SUBTOKEN} please"))
+        self.assertTrue(fu.secret_shaped(_SUBTOKEN, whole=True))
+        for other in (_OTHER_JWT, f"{_HEADER}.{_jwt_part({'sub': '1'})}.sig",
+                      f"{_HEADER}.{_jwt_part({'permissions': []})}.sig",
+                      f"{_HEADER}.{_jwt_part({'permissions': ['account', 'admin']})}.sig",
+                      f"{_HEADER}.eyJub3QganNvbg.sig"):
+            with self.subTest(other=other):
+                self.assertFalse(fu.secret_shaped(other))
+        # A payload the pattern lets through begins '{"'; the reader alone
+        # can be handed one that is not an object.
+        self.assertFalse(fu._gw2_subtoken(_jwt_part(["account"])))
+
+    def test_nothing_is_nothing(self):
+        for text in ("", None, 42, "an ordinary message"):
+            with self.subTest(text=text):
+                self.assertFalse(fu.secret_shaped(text))
+
+
+class TestMaskSecrets(unittest.TestCase):
+    """For log lines: every key, spaced or not, and every JWT, ArenaNet's or not."""
+
+    def test_masks_keys_and_every_jwt(self):
+        masked = fu.mask_secrets(f"a {_KEY} b {_KEY.replace('-', ' - ')} c {_OTHER_JWT} d {_SUBTOKEN} e")
+        self.assertEqual(masked, "a [redacted] b [redacted] c [redacted] d [redacted] e")
+
+    def test_a_key_pasted_twice(self):
+        self.assertEqual(fu.mask_secrets(_KEY + _KEY), "[redacted][redacted]")
+        self.assertEqual(fu.mask_secrets("F" + _KEY + "0"), "F[redacted]0")
+
+    def test_leaves_the_rest(self):
+        text = f"uuid {_UUID} and 1234 and eyJ alone"
+        self.assertEqual(fu.mask_secrets(text), text)

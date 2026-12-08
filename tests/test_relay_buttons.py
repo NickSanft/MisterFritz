@@ -590,6 +590,15 @@ class TestTheFormComesBack(ButtonTestCase):
         self.assertEqual(self.told(interaction), relay_router.NO_WORDS)
         self.dm_channel.send.assert_not_awaited()
 
+    async def test_a_pasted_key_is_never_carried(self):
+        """plans/15-guild-wars-2.md G1, through the form as through a reply."""
+        _, _, rid, _ = await self.relayed_with_view()
+        key = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
+        interaction = await self.submit(rid, f"my key, as asked: {key}")
+        self.assertEqual(self.told(interaction), relay_router.PASTED_KEY)
+        self.dm_channel.send.assert_not_awaited()
+        self.assertEqual([row["id"] for row in self.rows()], [rid])   # no reply reserved
+
     async def test_everything_is_checked_again_when_it_comes_back(self):
         """The form can sit open for minutes while the relay lapses."""
         _, _, rid, _ = await self.relayed_with_view()
@@ -690,6 +699,19 @@ class TestTheFormComesBack(ButtonTestCase):
             interaction = await self.submit(rid, "hello")
         self.assertEqual(self.told(interaction), relay_router.RELAY_OFF)
         self.client.create_dm.assert_not_awaited()
+
+    async def test_a_pasted_key_is_named_even_with_nothing_to_carry_it(self):
+        """plans/15-guild-wars-2.md G1: whoever pasted one is told to
+        replace it, with the relay off or the exchange gone as well."""
+        key = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
+        _, _, rid, _ = await self.relayed_with_view()
+        with patch.object(fritz_utils, "RELAY_ENABLED", False):
+            interaction = await self.submit(rid, f"my key: {key}")
+        self.assertEqual(self.told(interaction), relay_router.PASTED_KEY)
+        privacy.forget_relay(SENDER)
+        interaction = await self.submit(rid, f"my key: {key}")
+        self.assertEqual(self.told(interaction), relay_router.PASTED_KEY)
+        self.dm_channel.send.assert_not_awaited()
 
     async def test_an_unforeseen_failure_is_still_answered(self):
         _, _, rid, _ = await self.relayed_with_view()

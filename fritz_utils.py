@@ -1,3 +1,4 @@
+import base64
 import functools
 import ipaddress
 import json
@@ -1054,6 +1055,89 @@ def is_admin(user_id: str | None, display_name: str | None = None) -> bool:
         if display_name in ADMIN_USERS and not is_canonical_user_id(display_name):
             return True
     return False
+
+# ---------------------------------------------------------------------------
+# Secrets pasted into a chat (plans/15-guild-wars-2.md, G1)
+# ---------------------------------------------------------------------------
+
+# A Guild Wars 2 API key: 72 characters, two GUIDs joined, so 64 hex digits in
+# runs of 8-4-4-4-20-4-4-4-12. ArenaNet reads it case-insensitively. White
+# space is allowed beside a hyphen, where a paste or a chat client can break a
+# line, and never inside a run: two ordinary UUIDs with a space between them
+# (12 hex, space, 8 hex) are not a key, because a key's fifth run is 20 long.
+# No edges: a key with more hex run into it (pasted twice, or beside a word
+# that starts a-f) is still the key, and a false positive costs a refusal.
+_GW2_KEY_RUNS = (8, 4, 4, 4, 20, 4, 4, 4, 12)
+
+
+def _gw2_key_pattern(beside_hyphen: str) -> re.Pattern:
+    return re.compile((beside_hyphen + "-" + beside_hyphen).join(
+        "[0-9A-Fa-f]{%d}" % n for n in _GW2_KEY_RUNS))
+
+
+GW2_KEY_PATTERN = _gw2_key_pattern(r"\s*")
+# Only a key with nothing between its runs but hyphens: what a guild message
+# must hold before Fritz deletes it.
+GW2_KEY_WHOLE = _gw2_key_pattern("")
+
+# A JSON Web Token: header and payload are base64url JSON objects, so each
+# begins "eyJ" ('{"'). ArenaNet's subtokens are these, and their payload holds
+# the key's `permissions`. Log lines mask every one of them (mask_secrets);
+# a chat refuses only ArenaNet's, since others are routine in coding help.
+_JWT = re.compile(r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]*[.](eyJ[A-Za-z0-9_-]*)[.][A-Za-z0-9_-]*")
+
+# Every scope an ArenaNet key or subtoken can carry.
+GW2_SCOPES = frozenset({
+    "account", "builds", "characters", "guilds", "inventories", "progression",
+    "pvp", "tradingpost", "unlocks", "wallet", "wvw",
+})
+
+# What Fritz says, on every chat path, to a message holding one, instead of
+# answering it: nothing of the message is kept, answered or passed on.
+PASTED_KEY_REPLY = (
+    "That looks like a Guild Wars 2 API key, sir. I have not kept it. Please "
+    "delete it at account.arena.net/applications and make a new one."
+)
+
+
+def _gw2_subtoken(payload_b64: str) -> bool:
+    """Whether a JWT payload is ArenaNet's: a `permissions` list of GW2 scopes."""
+    try:
+        padded = payload_b64 + "=" * (-len(payload_b64) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded))
+    except (ValueError, TypeError):
+        return False
+    permissions = payload.get("permissions") if isinstance(payload, dict) else None
+    return (isinstance(permissions, list) and bool(permissions)
+            and all(isinstance(p, str) and p in GW2_SCOPES for p in permissions))
+
+
+def secret_shaped(text, *, whole: bool = False) -> bool:
+    """Whether `text` holds a Guild Wars 2 API key or subtoken.
+
+    Every chat path asks before it keeps, answers or passes on a message: a
+    key in a turn would be checkpointed, logged, mined for memories and shown
+    on the desk, and a relayed or scheduled one handed to someone else. With
+    `whole`, only a key with no white space in it counts (and a subtoken,
+    which has none): enough to delete a guild message for.
+    """
+    if not isinstance(text, str) or not text:
+        return False
+    if (GW2_KEY_WHOLE if whole else GW2_KEY_PATTERN).search(text):
+        return True
+    return any(_gw2_subtoken(m.group(1)) for m in _JWT.finditer(text))
+
+
+_MASKED = "[redacted]"
+
+
+def mask_secrets(text: str) -> str:
+    """`text` with every GW2 key and every JWT, ArenaNet's or not, masked.
+
+    For log lines (observability.init_logging): a false positive there costs
+    nothing, so it masks more than secret_shaped refuses.
+    """
+    return _JWT.sub(_MASKED, GW2_KEY_PATTERN.sub(_MASKED, text))
 
 # ---------------------------------------------------------------------------
 # FFmpeg — prefer system install; fall back to bundled Windows executables

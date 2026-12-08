@@ -248,6 +248,17 @@ class TestAuthorLine(TellTestCase):
 
 
 class TestRefusals(TellTestCase):
+    async def test_a_pasted_key_is_never_carried(self):
+        """plans/15-guild-wars-2.md G1: nothing reserved, nothing sent, and
+        the sender is told to replace the key."""
+        key = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
+        interaction, recipient = await self.tell(message=f"use mine: {key}")
+        self.assertEqual(self.reply(interaction),
+                         fritz_utils.PASTED_KEY_REPLY + " " + relay_format.NOTHING_SENT)
+        recipient.send.assert_not_awaited()
+        self.assertEqual(self.rows(), [])
+        self.assertNotIn(key, json.dumps(self.audit_events()))
+
     async def test_closed_dms_read_exactly_like_a_block(self):
         """The property /relay block exists to protect: "has X blocked me"
         must be unanswerable. Equality of the two strings, not two literals."""

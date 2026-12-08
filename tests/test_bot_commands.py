@@ -171,6 +171,47 @@ class TestScheduleAddOpenToAll(unittest.IsolatedAsyncioTestCase):
         self.assertIn("max 10", args[0])
 
 
+# Made up, in a Guild Wars 2 API key's shape (plans/15-guild-wars-2.md, G1).
+_GW2_KEY = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
+
+
+class TestAPastedKeyIsRefused(unittest.IsolatedAsyncioTestCase):
+    """G1: a schedule keeps its prompt and description, lists them back and
+    replays the prompt every run; /voice says its text back to the channel.
+    A GW2 key in either is refused, privately, before anything is kept."""
+
+    def _only_said(self, interaction) -> str:
+        interaction.response.send_message.assert_awaited_once()
+        call = interaction.response.send_message.await_args
+        self.assertIs(call.kwargs.get("ephemeral"), True)
+        interaction.response.defer.assert_not_awaited()
+        interaction.followup.send.assert_not_awaited()
+        interaction.channel.send.assert_not_awaited()
+        return call.args[0]
+
+    async def test_schedule_add_keeps_neither(self):
+        for prompt, description in ((f"check {_GW2_KEY}", None), ("hello", _GW2_KEY.lower())):
+            with self.subTest(prompt=prompt, description=description):
+                manager = MagicMock()
+                cog = _make_cog(schedule_manager=manager)
+                interaction = _fake_interaction("someone")
+                await cog.schedule_add.callback(cog, interaction, every="1h",
+                                                prompt=prompt, description=description)
+                said = self._only_said(interaction)
+                self.assertTrue(said.startswith(fritz_utils.PASTED_KEY_REPLY))
+                self.assertNotIn(_GW2_KEY.lower(), said.lower())
+                manager.add_schedule.assert_not_called()
+
+    async def test_voice_before_its_public_defer(self):
+        cog = _make_cog()
+        interaction = _fake_interaction("someone")
+        with unittest.mock.patch("bot_commands.ask_stuff") as ask:
+            await cog.voice_slash.callback(cog, interaction, message=f"read this: {_GW2_KEY}")
+        self.assertEqual(self._only_said(interaction), fritz_utils.PASTED_KEY_REPLY)
+        ask.assert_not_called()
+        cog.sayer.generate_speech.assert_not_called()
+
+
 class TestScheduleRemoveOpenToAll(unittest.IsolatedAsyncioTestCase):
     """Phase 7c: any user can remove their own schedules. The scheduler
     enforces per-user ownership via remove_schedule's PermissionError."""

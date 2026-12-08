@@ -994,6 +994,45 @@ class TestAskStuffIdentity(unittest.TestCase):
         self.assertEqual(config["configurable"]["thread_id"], "discord-1")
 
 
+# Made up, in a Guild Wars 2 API key's shape (plans/15-guild-wars-2.md, G1).
+_GW2_KEY = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
+
+
+class TestAPastedKeyGoesNoFurther(unittest.TestCase):
+    """A prompt holding a GW2 key is answered at once, and nothing keeps it:
+    no turn runs (so no checkpoint), no memory is extracted, no line is
+    logged, not even the prompt at DEBUG."""
+
+    def _ask(self, text):
+        streamed = []
+
+        def _fake_stream(payload, config, **_kw):
+            streamed.append(payload)
+            return iter(())
+
+        with patch.object(mister_fritz.app, "stream", side_effect=_fake_stream), \
+             patch.object(mister_fritz, "extract_memories_background") as extract, \
+             patch.object(mister_fritz.identity_store, "record") as record:
+            result = mister_fritz.ask_stuff(
+                text, mister_fritz.MessageSource.DISCORD_TEXT, "discord-1",
+                display_name="nick")
+        return result, streamed, extract, record
+
+    def test_the_turn_never_runs(self):
+        with self.assertNoLogs("mister_fritz", level="DEBUG"):
+            result, streamed, extract, record = self._ask(f"my key is {_GW2_KEY} thanks")
+        self.assertEqual(result["text"], mister_fritz.fritz_utils.PASTED_KEY_REPLY)
+        self.assertEqual((result["image_paths"], result["interrupted"]), ([], False))
+        self.assertEqual(streamed, [])
+        extract.assert_not_called()
+        record.assert_not_called()
+
+    def test_any_other_prompt_still_runs(self):
+        result, streamed, extract, _ = self._ask("my key is lost, sadly")
+        self.assertEqual(len(streamed), 1)
+        self.assertNotEqual(result["text"], mister_fritz.fritz_utils.PASTED_KEY_REPLY)
+
+
 
 
 class TestAgentCache(unittest.TestCase):

@@ -621,6 +621,13 @@ class FritzCommands(commands.Cog):
         description: Optional[str] = None,
     ):
         METRICS.increment("discord_commands.schedule_add")
+        if fritz_utils.secret_shaped(prompt) or fritz_utils.secret_shaped(description):
+            # A schedule keeps both, lists them back and replays the prompt
+            # to Fritz on every run.
+            METRICS.increment("pasted_key_refused")
+            await interaction.response.send_message(
+                fritz_utils.PASTED_KEY_REPLY + " No schedule was made.", ephemeral=True)
+            return
         if self.schedule_manager is None:
             await interaction.response.send_message(
                 "Scheduler is not available.", ephemeral=True
@@ -967,6 +974,12 @@ class FritzCommands(commands.Cog):
     @app_commands.command(name="voice", description="Generate audio from text")
     @app_commands.describe(message="The text you want the bot to say")
     async def voice_slash(self, interaction: discord.Interaction, message: str):
+        if fritz_utils.secret_shaped(message):
+            # Before the defer, which is public, so this answer can be
+            # private: /voice says its text back to the channel.
+            METRICS.increment("pasted_key_refused")
+            await interaction.response.send_message(fritz_utils.PASTED_KEY_REPLY, ephemeral=True)
+            return
         await interaction.response.defer(thinking=True)
         if self.sayer is None:
             # Core-only install: the [voice] extra is not present, so there is
@@ -1233,6 +1246,11 @@ class FritzCommands(commands.Cog):
         # measured from the same start. See _REFUSAL_WINDOW_SEC.
         deadline = _refusal_deadline()
 
+        if fritz_utils.secret_shaped(message):
+            # Before anything is reserved or sent: a key is never carried.
+            METRICS.increment("pasted_key_refused")
+            await _answer(interaction, fritz_utils.PASTED_KEY_REPLY + " " + _NOTHING_SENT)
+            return
         if interaction.guild_id is None or not interaction.is_guild_integration():
             await _answer(interaction,
                           "I carry messages between members of a server I have been "

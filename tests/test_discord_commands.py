@@ -828,3 +828,74 @@ class TestAVoiceNoteThatCouldNotBeReadSaysSo(unittest.IsolatedAsyncioTestCase):
         asked = await self._on_message(ctx, heard=None)
         asked.assert_called_once()
         self.assertEqual(asked.call_args.args[0], "and what about this")
+
+
+class TestAGuildMessageHoldingAKey(unittest.IsolatedAsyncioTestCase):
+    """plans/15-guild-wars-2.md G1. A key in a guild channel is in front of
+    everyone until the message goes: Fritz deletes it when he may and it holds
+    the key whole, says whether he did, and never runs the turn."""
+
+    KEY = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
+
+    def _message(self, content, *, guild=True, may_delete=True, delete_fails=None):
+        ctx = MagicMock()
+        ctx.content = ctx.clean_content = content
+        ctx.author = MagicMock()
+        ctx.author.id = 4242
+        ctx.author.display_name = "Nick"
+        ctx.channel = MagicMock()
+        ctx.channel.send = AsyncMock()
+        ctx.channel.permissions_for = MagicMock(
+            return_value=MagicMock(manage_messages=may_delete))
+        ctx.guild = MagicMock() if guild else None
+        ctx.delete = AsyncMock(side_effect=delete_fails)
+        ctx.attachments = []
+        return ctx
+
+    async def _on_message(self, ctx):
+        client = TestAVoiceNoteThatCouldNotBeReadSaysSo._client()
+        with patch.object(main_discord, "client", client), \
+                patch.object(main_discord, "run_blocking", AsyncMock()) as ran, \
+                patch.object(main_discord.identity_store, "record", MagicMock()):
+            await main_discord.on_message(ctx)
+        ran.assert_not_awaited()            # no turn, no attachment, nothing
+        ctx.channel.send.assert_awaited_once()
+        return ctx.channel.send.await_args.args[0]
+
+    async def test_deleted_when_he_may(self):
+        ctx = self._message(f"<@1> my key is {self.KEY}")
+        said = await self._on_message(ctx)
+        ctx.delete.assert_awaited_once()
+        self.assertEqual(said, f"{main_discord.PASTED_KEY_REPLY} {main_discord.KEY_MESSAGE_DELETED}")
+
+    async def test_kept_without_manage_messages_and_he_says_so(self):
+        ctx = self._message(f"<@1> {self.KEY}", may_delete=False)
+        said = await self._on_message(ctx)
+        ctx.delete.assert_not_awaited()
+        self.assertEqual(said, f"{main_discord.PASTED_KEY_REPLY} {main_discord.KEY_MESSAGE_KEPT}")
+
+    async def test_a_failed_delete_says_so_and_logs_no_key(self):
+        failure = discord.Forbidden(MagicMock(status=403, reason="Forbidden"), {"code": 50013, "message": self.KEY})
+        ctx = self._message(f"<@1> {self.KEY}", delete_fails=failure)
+        with self.assertLogs("main_discord", "WARNING") as logs:
+            said = await self._on_message(ctx)
+        self.assertTrue(said.endswith(main_discord.KEY_MESSAGE_KEPT))
+        self.assertNotIn(self.KEY, " ".join(logs.output))
+        # Its type alone, not a mask's leftovers: Discord's text is not ours.
+        self.assertEqual([r.getMessage() for r in logs.records],
+                         ["Could not delete a message holding a GW2 key: Forbidden"])
+
+    async def test_a_spaced_key_is_refused_but_not_deleted(self):
+        ctx = self._message(f"<@1> {self.KEY.replace('-', ' - ')}")
+        said = await self._on_message(ctx)
+        ctx.delete.assert_not_awaited()
+        self.assertTrue(said.endswith(main_discord.KEY_MESSAGE_KEPT))
+
+    async def test_in_a_dm_only_the_refusal(self):
+        ctx = self._message(self.KEY, guild=False)
+        ctx.channel = MagicMock(spec=discord.DMChannel)
+        ctx.channel.send = AsyncMock()
+        with patch.object(main_discord.relay_router, "try_route_reply", AsyncMock(return_value=False)):
+            said = await self._on_message(ctx)
+        ctx.delete.assert_not_awaited()
+        self.assertEqual(said, main_discord.PASTED_KEY_REPLY)

@@ -436,7 +436,7 @@ See [Direct-message relay](#direct-message-relay) for what the feature does.
 |---|---|---|
 | `METRICS_HOST` | `127.0.0.1` | Interface the metrics/health server binds. Both endpoints are unauthenticated, so the default keeps them off the network. The Docker image sets `0.0.0.0` — Prometheus and the Kubernetes probes cannot reach a loopback listener inside a container. |
 | `METRICS_PORT` | `8000` | Port for `/metrics` and `/health`. |
-| `LOG_LEVEL` | `INFO` | Root log level. An unrecognised value falls back to `INFO`. |
+| `LOG_LEVEL` | `INFO` | Root log level. An unrecognised value falls back to `INFO`. Whatever it says, the `discord` and `httpcore` loggers never go below `INFO` (at `DEBUG` they write raw gateway payloads, interaction tokens and response headers), and `httpx` never below `WARNING` (at `INFO` it writes every URL it fetches, a Telegram bot token among them). |
 | `LOG_FORMAT` | — | Set `json` for single-line JSON records, which is what the container runs on. |
 | `AUDIT_LOG_PATH` | `audit.log` | Append-only NDJSON audit log. Captures `/forget`, `/export`, admin-panel mutations, and every file-tool write, edit and shell exec. |
 | `AUDIT_LOG_MAX_BYTES` | `5242880` | Size-based rotation threshold. There is no "off": `0` or a non-number falls back to the default, because unbounded growth is what this prevents. |
@@ -620,6 +620,12 @@ The bot exposes a metrics server on port `8000` (configurable via `METRICS_PORT`
 | `GET :8000/metrics` | Prometheus text format |
 
 > Both endpoints are unauthenticated, which is why the listener binds localhost by default — it used to bind every interface with no way to change it. Nothing anybody wrote is in there, but it is a readable map of what the bot is doing and how often it fails. Set `METRICS_HOST` only where something off-host has to reach them; the Docker image already sets `0.0.0.0`, because Prometheus scrapes across the compose network and the Kubernetes probes reach `/health` on the pod IP, neither of which can see a listener inside the container's loopback.
+
+### Keys pasted into a chat
+
+A Guild Wars 2 API key, or one of ArenaNet's subtokens, pasted into any chat is answered with a refusal and kept nowhere. That covers a Discord message or DM, a relayed reply, `/tell`, `/schedule add`, `/voice`, Telegram, the web chat and the desk. No turn runs, so nothing is checkpointed, remembered, relayed, scheduled or shown on the desk, and Fritz asks for the key to be deleted at account.arena.net/applications. In a guild channel he also deletes the message when he has Manage Messages and the key is whole, and says whether he did.
+
+Every log record, whichever library made it, has such keys and every JSON Web Token masked as `[redacted]` before any handler sees it, and discord.py logs through the root handler like everything else.
 
 ### Available Prometheus metrics
 

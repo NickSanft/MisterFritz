@@ -61,8 +61,10 @@ class _JsonFormatter(logging.Formatter):
             "logger": record.name,
             "msg": record.getMessage(),
         }
-        if record.exc_info:
-            payload["exc"] = self.formatException(record.exc_info)
+        # exc_text first: the record factory leaves a masked one there when
+        # the traceback held a secret (_mask_record).
+        if record.exc_text or record.exc_info:
+            payload["exc"] = record.exc_text or self.formatException(record.exc_info)
         if record.stack_info:
             payload["stack"] = self.formatStack(record.stack_info)
         return json.dumps(payload)
@@ -70,17 +72,86 @@ class _JsonFormatter(logging.Formatter):
 
 # ── Logging initialisation ────────────────────────────────────────────────────
 
+# Loggers held at a floor whatever LOG_LEVEL says (at LOG_LEVEL when that is
+# higher), so a secret never reaches the log through them:
+# - discord, the whole tree. discord.py's own log setup held it at INFO, and
+#   main_discord skips that setup. At DEBUG it writes every raw gateway
+#   payload (a modal's fields among them), every request, and every
+#   interaction token (in the URL of each response to a slash command).
+# - httpcore: at DEBUG, every connection and every response's headers.
+# - httpx: at INFO, every URL it fetches; a Telegram bot token is in one.
+QUIET_LOGGERS = {"discord": logging.INFO, "httpcore": logging.INFO,
+                 "httpx": logging.WARNING}
+
+
+def _mask_record(record: logging.LogRecord, mask) -> None:
+    """Mask `record`'s secrets in place: its message, traceback and stack."""
+    message = record.getMessage()
+    masked = mask(message)
+    if masked != message:
+        # The message formatted and masked, with no args left to format it
+        # again: a '%' the mask leaves is then only a character.
+        record.msg, record.args = masked, None
+    if record.exc_info and not record.exc_text:
+        text = logging.Formatter().formatException(record.exc_info)
+        masked = mask(text)
+        if masked != text:
+            # Every formatter uses exc_text when there is one (the standard
+            # one, and _JsonFormatter), instead of formatting exc_info.
+            record.exc_text = masked
+    if record.stack_info:
+        record.stack_info = mask(record.stack_info)
+
+
+def _install_record_masking() -> None:
+    """Mask secrets in every log record as it is made, once per process.
+
+    A record factory, not a filter or a formatter: every record passes it,
+    whichever logger made it and whichever handler writes it (root's,
+    uvicorn's own, a library's). The masking is fritz_utils.mask_secrets: a
+    Guild Wars 2 key, and any JSON Web Token. Masking never fails a log call;
+    a record it cannot mask is left as it was made.
+    """
+    current = logging.getLogRecordFactory()
+    if getattr(current, "masks_secrets", False):
+        return
+    from fritz_utils import mask_secrets   # not at import: fritz_utils reads .env
+
+    def factory(*args, **kwargs):
+        record = current(*args, **kwargs)
+        try:
+            _mask_record(record, mask_secrets)
+        except Exception:
+            pass
+        return record
+
+    factory.masks_secrets = True
+    logging.setLogRecordFactory(factory)
+
+
+def _quiet(level: int) -> None:
+    """Hold each of QUIET_LOGGERS at its floor, or at `level` when higher."""
+    for name, floor in QUIET_LOGGERS.items():
+        logging.getLogger(name).setLevel(max(level, floor))
+
+
 def init_logging() -> None:
     """Initialise application-wide logging once.
 
     Set LOG_LEVEL env var to control verbosity (default INFO).
     Set LOG_FORMAT=json to emit structured JSON — useful in containers / Loki.
+
+    Secrets are masked in every record (_install_record_masking), and
+    QUIET_LOGGERS never go below their floors, even when logging was set up
+    before.
     """
+    level_name = os.getenv("LOG_LEVEL", "INFO").upper()
+    level = getattr(logging, level_name, logging.INFO)
+    _install_record_masking()
+    _quiet(level)
     root = logging.getLogger()
     if root.handlers:
         return
-    level_name = os.getenv("LOG_LEVEL", "INFO").upper()
-    level = getattr(logging, level_name, logging.INFO)
     handler = logging.StreamHandler()
     if os.getenv("LOG_FORMAT", "").lower() == "json":
         handler.setFormatter(_JsonFormatter())
