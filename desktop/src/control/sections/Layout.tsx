@@ -10,8 +10,9 @@
  * or a card put back (`place_widget`, `unplace_widget`), one save at a
  * time, in the order made; the scene moves the card when it hears the
  * settings. A card moved or sized here is kept on the screen at the larger
- * of its size now and its usual one (his desk's usual is its tallest, the
- * clock's and the weather's their widest usual words), so it stays there
+ * of its size now and its usual one (his desk's, the agenda's and the
+ * inbox's usual are their tallest, the clock's and the weather's their
+ * widest usual words), so it stays there
  * as its words change (only words longer than those still widen the clock
  * or the weather), and is never sized past the screen.
  *
@@ -30,8 +31,9 @@
  * sliders put the chosen card across and down (no drag needed, and a screen
  * reader's own keys work them, a percent a press as the chips' do); a chip showing less of itself on the copy
  * lies over one showing more; a card moved or sized here is kept on the
- * screen at the larger of its size and its usual one (his desk's at its
- * tallest); none of her widgets or her dock's orientation.
+ * screen at the larger of its size and its usual one (his desk's, the
+ * agenda's and the inbox's at their tallest); none of her widgets or her
+ * dock's orientation.
  */
 import { createRenderEffect, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
 import { DEFAULTS, MIN_SCALE, WIDGETS, placeOf, type Place, type WidgetName } from "../../wallpaper/widgets/layout";
@@ -59,12 +61,15 @@ export const SCALE_STEP = 0.01;
  * leaves room for the rows below it. */
 const COPY_MAX_PX = 300;
 
-/** Each card's name on its chip: the titles the scene gives the weather
- * and his desk, and the clock's own (its card has none). */
+/** Each card's name on its chip: the titles the scene gives the weather,
+ * his desk, the agenda and the inbox, and the clock's own (its card has
+ * none). */
 export const CARD_NAMES: Readonly<Record<WidgetName, string>> = {
   clock: "Clock",
   weather: "Weather",
   desk: "His desk",
+  agenda: "Agenda",
+  inbox: "Inbox",
 };
 
 /** Each card in a sentence. */
@@ -72,6 +77,8 @@ const THE: Readonly<Record<WidgetName, string>> = {
   clock: "the clock",
   weather: "the weather",
   desk: "his desk",
+  agenda: "your agenda",
+  inbox: "your inbox",
 };
 
 const HINT_ID = "layout-hint";
@@ -398,7 +405,7 @@ export function Layout(props: LayoutProps): JSX.Element {
       sigil="screen"
       eyebrow="Layout"
       title="Where his widgets sit"
-      desc="The clock, the weather and his desk, on the study scene of your main screen."
+      desc="The clock, the weather, his desk, and your agenda and inbox (on your own desk, with Google on), on the study scene of your main screen."
     >
       <div class="layout-editor">
         <div

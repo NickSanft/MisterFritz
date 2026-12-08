@@ -14,6 +14,20 @@ const DESK = {
   last: { asked: "What's on tonight?", answered: "Nothing at all, sir.", mood: "dry", at: "2026-11-29T21:12:00Z" },
   note: null,
 };
+// Monday 7 December 2026, 10 AM in Chicago.
+const MORNING = { now: "2026-12-07T10:00:00-06:00", zone: "America/Chicago" };
+const AGENDA = {
+  day: "2026-12-07",
+  events: [
+    { title: "Standup", start: "2026-12-07T09:30:00-06:00", end: "2026-12-07T09:45:00-06:00", all_day: false },
+    { title: "Design review", start: "2026-12-07T09:50:00-06:00", end: "2026-12-07T10:30:00-06:00", all_day: false },
+    { title: "Holiday", start: "2026-12-07", end: "2026-12-08", all_day: true },
+    { title: "Lunch with Sam", start: "2026-12-07T18:00:00Z", end: "2026-12-07T19:00:00Z", all_day: false },
+  ],
+  more: false,
+};
+const INBOX = { unread: 4, more: false, subjects: ["Tea at four", "Invoice 1042", "Re: the boiler"] };
+const cells = (c: HTMLElement) => [...card(c, "agenda")!.querySelectorAll(".agenda-list > span")].map((s) => s.textContent);
 
 function props(more: Partial<WidgetsProps> = {}): WidgetsProps {
   return {
@@ -134,6 +148,80 @@ describe("the widgets on the scene", () => {
     expect(w.style.left).toBe("1280px");
     expect(w.style.top).toBe(`${(72 + 2328 * 0.25) / 1.5}px`);
     expect(w.style.transform).toBe(`scale(${1.5 * (1600 / 960)})`);
+  });
+
+  it("show the owner's agenda: what is left of today, by the clock's time", () => {
+    const heard = { clock: { payload: MORNING, at: 0 }, agenda: { payload: AGENDA, at: 0 } };
+    const { container } = render(() => <Widgets {...props({ heard, lit: { clock: true, agenda: true } })} />);
+    const agenda = card(container, "agenda")!;
+    expect(agenda.querySelector(".widget-title")?.textContent).toBe("Agenda");
+    expect(agenda.querySelector(".widget-head svg")).not.toBeNull();
+    // The standup ended at 9:45; the review is under way.
+    expect(cells(container)).toEqual(["now", "Design review", "all day", "Holiday", "12:00 PM", "Lunch with Sam"]);
+    expect(agenda.querySelector(".agenda-when")?.classList.contains("mono")).toBe(true);
+    expect(agenda.querySelector(".agenda-more")).toBeNull();
+    expect(agenda.querySelector(".agenda-empty")).toBeNull();
+    expect(agenda.classList.contains("stale")).toBe(false);
+  });
+
+  it("leave an event off the agenda once it has ended, by the minute the clock keeps", () => {
+    const heard = { clock: { payload: MORNING, at: 0 }, agenda: { payload: AGENDA, at: 0 } };
+    // An hour on: the review ended at 10:30.
+    const { container } = render(() => <Widgets {...props({ heard, tick: 60 * 60_000 })} />);
+    expect(cells(container)).toEqual(["all day", "Holiday", "12:00 PM", "Lunch with Sam"]);
+  });
+
+  it("write the agenda's times as the owner does, in the clock's zone", () => {
+    // Kathmandu, 5:45 ahead of UTC: the same moment, 9:45 PM there.
+    const clock = { now: "2026-12-07T21:45:00+05:45", zone: "Asia/Kathmandu" };
+    const heard = { clock: { payload: clock, at: 0 }, agenda: { payload: AGENDA, at: 0 } };
+    const { container } = render(() => <Widgets {...props({ heard, format: { locale: "en-US", hour12: false } })} />);
+    expect(cells(container)).toEqual(["now", "Design review", "all day", "Holiday", "23:45", "Lunch with Sam"]);
+  });
+
+  it("say when the agenda has more than these, or nothing more", () => {
+    const more = { clock: { payload: MORNING, at: 0 }, agenda: { payload: { ...AGENDA, more: true }, at: 0 } };
+    const shown = render(() => <Widgets {...props({ heard: more })} />);
+    expect(card(shown.container, "agenda")?.querySelector(".agenda-more")?.textContent).toBe("and more today");
+    const empty = { clock: { payload: MORNING, at: 0 }, agenda: { payload: { ...AGENDA, events: [] }, at: 0 } };
+    const none = render(() => <Widgets {...props({ heard: empty })} />);
+    expect(card(none.container, "agenda")?.querySelector(".agenda-empty")?.textContent).toBe("Nothing more today.");
+    expect(card(none.container, "agenda")?.querySelector(".agenda-list")).toBeNull();
+    expect(card(none.container, "agenda")?.querySelector(".agenda-more")).toBeNull();
+  });
+
+  it("show the owner's unread post: how many, and the newest subjects", () => {
+    const { container } = render(() => <Widgets {...props({ heard: { inbox: { payload: INBOX, at: 0 } }, lit: { inbox: true } })} />);
+    const inbox = card(container, "inbox")!;
+    expect(inbox.querySelector(".widget-title")?.textContent).toBe("Inbox");
+    // Its count in its head, in the monospace figures are in.
+    const count = inbox.querySelector(".widget-head .inbox-count");
+    expect(count?.textContent).toBe("4 unread");
+    expect(count?.classList.contains("mono")).toBe(true);
+    expect([...inbox.querySelectorAll(".inbox-subject")].map((s) => s.textContent)).toEqual(INBOX.subjects);
+    expect(inbox.classList.contains("stale")).toBe(false);
+    const full = render(() => <Widgets {...props({ heard: { inbox: { payload: { ...INBOX, unread: 25, more: true }, at: 0 } } })} />);
+    expect(card(full.container, "inbox")?.querySelector(".inbox-count")?.textContent).toBe("25+ unread");
+    const none = render(() => <Widgets {...props({ heard: { inbox: { payload: { unread: 0, more: false, subjects: [] }, at: 0 } } })} />);
+    expect(card(none.container, "inbox")?.querySelector(".inbox-empty")?.textContent).toBe("Nothing unread.");
+    expect(card(none.container, "inbox")?.querySelector(".inbox-count")).toBeNull();
+  });
+
+  it("draw the owner's cards only once the brain has fed them, and dim them as the rest", () => {
+    const unfed = render(() => <Widgets {...props()} />);
+    expect(card(unfed.container, "agenda")).toBeNull();
+    expect(card(unfed.container, "inbox")).toBeNull();
+    const heard = { clock: { payload: MORNING, at: 0 }, agenda: { payload: AGENDA, at: 0 }, inbox: { payload: INBOX, at: 0 } };
+    const { container } = render(() => <Widgets {...props({ heard, lit: { clock: true } })} />);
+    expect(card(container, "agenda")!.classList.contains("stale")).toBe(true);
+    expect(card(container, "inbox")!.classList.contains("stale")).toBe(true);
+  });
+
+  it("show the agenda as it came before the clock has spoken", () => {
+    const { container } = render(() => <Widgets {...props({ heard: { agenda: { payload: AGENDA, at: 0 } } })} />);
+    const agenda = card(container, "agenda")!;
+    expect(agenda.querySelector(".agenda-empty")).toBeNull();
+    expect([...agenda.querySelectorAll(".agenda-title")].map((s) => s.textContent)).toEqual(AGENDA.events.map((e) => e.title));
   });
 
   it("tick the clock on with the page's time", () => {

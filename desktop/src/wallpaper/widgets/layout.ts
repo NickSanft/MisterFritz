@@ -3,12 +3,19 @@
  * layout (`settings.widgetLayout`, by widget name) gives each widget's
  * top-left corner as a share of the monitor's work area (the monitor less
  * the taskbar), in percent, and a scale; a widget with no saved place has
- * a default, down the left side, away from Fritz's corner. The size of
+ * a default, in two columns at the left, away from Fritz's corner: the
+ * clock, the weather and his desk down the first, the owner's agenda and
+ * inbox down the second. The size of
  * everything follows the monitor's height as well (`uiScale`): on one
  * taller than 960 CSS pixels a widget is the same share of it as on one of
  * 960, up to 2.2 times its size (2112 pixels); on a shorter one it keeps
- * its size, and the defaults leave room for each card down to a 480-pixel
- * work area.
+ * its size, and the defaults leave room for each card down a column to a
+ * 480-pixel work area. On a landscape screen 1280 CSS pixels wide or more
+ * they keep every card apart, on the screen, and clear of Fritz at his
+ * first spot and of his circle's nodes. On a narrower one (1920x1080 at
+ * 175%, 1366x768 at 125%) there is no room for two columns, him and his
+ * circle, nor on one on its side (a card is sized by the screen's height):
+ * the owner moves them in Settings › Layout.
  *
  * The anchoring is the plumbing of LorraineAtelier's wallpaper.ts
  * `applyWidgetLayout` (the owner's own app, at d62b7ec): left and top in
@@ -17,8 +24,9 @@
  */
 import type { Area } from "../screen";
 
-/** The widgets drawn, in the order they are laid out by default. */
-export const WIDGETS = ["clock", "weather", "desk"] as const;
+/** The widgets drawn, in the protocol's order, which the shell's list
+ * keeps too (settings.rs; wire.fixture.json holds both). */
+export const WIDGETS = ["clock", "weather", "desk", "agenda", "inbox"] as const;
 export type WidgetName = (typeof WIDGETS)[number];
 
 export interface Place {
@@ -30,11 +38,14 @@ export interface Place {
 }
 
 /** Where each sits until the owner moves it: far enough apart that the
- * cards don't meet on a short screen (layout.test.ts). */
+ * cards don't meet on a short screen, and clear of him and his circle on
+ * a landscape one 1280 CSS pixels wide (layout.test.ts). */
 export const DEFAULTS: Readonly<Record<WidgetName, Place>> = {
   clock: { x: 3, y: 3, scale: 1 },
   weather: { x: 3, y: 22, scale: 1 },
   desk: { x: 3, y: 50, scale: 1 },
+  agenda: { x: 30, y: 3, scale: 1 },
+  inbox: { x: 30, y: 38, scale: 1 },
 };
 
 /** A widget's own scale, on top of the monitor's: at least and at most. */

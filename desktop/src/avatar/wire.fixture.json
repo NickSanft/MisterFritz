@@ -462,7 +462,9 @@
     "widgets": [
       "clock",
       "weather",
-      "desk"
+      "desk",
+      "agenda",
+      "inbox"
     ],
     "placeMax": 99,
     "scaleMin": 0.5,

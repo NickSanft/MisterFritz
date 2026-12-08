@@ -25,7 +25,7 @@ import { watchTheme } from "../divora/theme";
 import { COMPANION_STATUS_EVENT, parseCompanionStatus } from "../shared/link";
 import { GET_SETTINGS_CMD, SETTINGS_EVENT } from "../shared/settings";
 import { glowAt, paint, rampOf, type Ramp } from "./backdrop";
-import { NODES, drawCircle, inkOf, makeGlyphs, nodeAngles, openArc, radiusFor, type Ink } from "./circle";
+import { NODES, drawCircle, inkOf, makeGlyphs, nodeAngles, nodesShown, openArc, radiusFor, type Ink } from "./circle";
 import { Freshness, NOW_CMD, SEEN_EVENT, STATUS_CMD, delayOf, parseSeen } from "./feed";
 import { FRITZ_CMD, FRITZ_EVENT, Follow, parsePlace } from "./follow";
 import { TILE, grainOf, noiseTile, type Grain } from "./grain";
@@ -106,7 +106,8 @@ const run = new SceneRun((t, dt) => {
 function drawStudyCircle(c: CanvasRenderingContext2D, k: Ink, t: number, looping: boolean): void {
   const r = radiusFor(follow.size);
   const arc = openArc(follow.x, follow.y, r, size.width, size.height) ?? [-Math.PI, Math.PI];
-  const angles = nodeAngles(NODES.length, arc);
+  const shown = nodesShown((n) => fresh.known(n));
+  const angles = nodeAngles(shown.length, arc);
   const now = performance.now();
   drawCircle(c, {
     x: follow.x,
@@ -115,7 +116,7 @@ function drawStudyCircle(c: CanvasRenderingContext2D, k: Ink, t: number, looping
     presence: follow.presence,
     spin: (t / SPIN_S) * Math.PI * 2,
     spark: looping ? t / SPARK_S : null,
-    nodes: NODES.map((name, i) => ({ name, angle: angles[i]!, lit: fresh.lit(name, now, online) })),
+    nodes: shown.map((name, i) => ({ name, angle: angles[i]!, lit: fresh.lit(name, now, online) })),
   }, k, glyphs);
 }
 
@@ -178,7 +179,8 @@ function refreshLit(): void {
 }
 
 /** The clock card's time, brought up to date now and again as each minute
- * turns (by the brain's time, kept since its last word). */
+ * turns (by the brain's time, kept since its last word); the agenda's
+ * events go as they end by the same minute. */
 let clockTimer: ReturnType<typeof setTimeout> | null = null;
 function tickClock(): void {
   if (clockTimer !== null) clearTimeout(clockTimer);

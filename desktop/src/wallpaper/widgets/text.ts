@@ -6,10 +6,12 @@
  * owner writes them: Windows' Regional format, its 12- or 24-hour clock
  * and its hour's digits, which the shell reads (`wallpaper_clock`), since
  * WebView2 knows
- * only its own language. His desk's time is in the clock's zone, so the
- * two cards agree. Pure: the caller passes the clock.
+ * only its own language. His desk's times and the owner's agenda are in the
+ * clock's zone, so the cards agree, and the agenda keeps to the clock's
+ * time between its looks, an event left off once it has ended. Pure: the
+ * caller passes the clock.
  */
-import type { ClockPayload, DeskPayload, WeatherPayload } from "../../shared/protocol";
+import type { AgendaPayload, ClockPayload, DeskPayload, InboxPayload, WeatherPayload } from "../../shared/protocol";
 
 /** The shell's word on how the owner writes the time. */
 export const CLOCK_FORMAT_CMD = "wallpaper_clock";
@@ -154,4 +156,90 @@ export function deskNoteText(p: DeskPayload, fmt: ClockFormat = {}, zone?: strin
   const when = new Date(Date.parse(note.at));
   const at = hoursAndMinutes(when, fmt, zone) ?? hoursAndMinutes(when, fmt);
   return { label: at ? `Note, ${at}` : "Note", text: note.text };
+}
+
+/** The day `when` is in `zone` (the page's own when absent), as
+ * YYYY-MM-DD; null when the zone can't be read, or `when` is no time. */
+function dayIn(when: number, zone?: string): string | null {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      ...(zone === undefined ? {} : { timeZone: zone }),
+    }).formatToParts(new Date(when));
+    const part = (type: string): string | undefined => parts.find((p) => p.type === type)?.value;
+    const [y, m, d] = [part("year"), part("month"), part("day")];
+    return y && m && d ? `${y}-${m}-${d}` : null;
+  } catch {
+    return null;
+  }
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export interface AgendaRow {
+  /** "all day", "now" for one under way, or when it starts. */
+  when: string;
+  title: string;
+}
+
+export interface AgendaText {
+  rows: AgendaRow[];
+  /** Whether there are more than these (a line saying so under them). */
+  more: boolean;
+  /** What the card says when there are no rows; null when there are. */
+  empty: string | null;
+}
+
+/** The owner's agenda as the card says it at `now` (the brain's time, in
+ * milliseconds; null before the clock has spoken, when every event is
+ * said as it came): the events not yet ended, in the brain's order, each
+ * at its start in `zone` as `fmt` writes the time ("now" once it has
+ * begun, "all day" for one of the whole day); nothing of another day's
+ * agenda. Never throws on what it can't read: an event it can't is left
+ * out. */
+export function agendaText(p: AgendaPayload, now: number | null, fmt: ClockFormat = {}, zone?: string): AgendaText {
+  const today = now === null ? null : dayIn(now, zone);
+  if (today !== null && p.day !== today) return { rows: [], more: false, empty: "Today's isn't in yet." };
+  const rows: AgendaRow[] = [];
+  for (const e of p.events) {
+    if (e.all_day) {
+      if (!DAY.test(e.start) || !DAY.test(e.end)) continue;
+      // Google's end is the day after the last.
+      if (today !== null && e.end <= today) continue;
+      rows.push({ when: "all day", title: e.title });
+      continue;
+    }
+    const start = Date.parse(e.start);
+    const end = Date.parse(e.end);
+    if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+    if (now !== null && end <= now) continue;
+    if (now !== null && start <= now) {
+      rows.push({ when: "now", title: e.title });
+      continue;
+    }
+    const when = new Date(start);
+    const at = hoursAndMinutes(when, fmt, zone) ?? hoursAndMinutes(when, fmt);
+    if (at !== null) rows.push({ when: at, title: e.title });
+  }
+  if (rows.length > 0) return { rows, more: p.more, empty: null };
+  return { rows, more: p.more, empty: p.more ? "More later today." : "Nothing more today." };
+}
+
+export interface InboxText {
+  /** How many are unread ("3 unread", "25+ unread"); null for none. */
+  count: string | null;
+  /** The newest few's subjects, newest first. */
+  subjects: string[];
+  /** What the card says when nothing is unread; null otherwise. */
+  empty: string | null;
+}
+
+/** The owner's unread post as the card says it: how many (the brain counts
+ * to 25, and says when there are as many or more), and the newest three
+ * subjects. */
+export function inboxText(p: InboxPayload): InboxText {
+  if (!(p.unread > 0)) return { count: null, subjects: [], empty: "Nothing unread." };
+  return { count: `${p.unread}${p.more ? "+" : ""} unread`, subjects: p.subjects.slice(0, 3), empty: null };
 }

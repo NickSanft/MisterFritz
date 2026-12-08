@@ -813,7 +813,7 @@ pub fn set(path: &str, value: Value, announce: impl FnOnce(&Settings)) -> Result
 /// The study scene's widgets, which Settings › Layout places by name (the
 /// scene's `WIDGETS`, src/wallpaper/widgets/layout.ts; the fixture's
 /// `widgetLayout` holds both).
-pub const WIDGETS: [&str; 3] = ["clock", "weather", "desk"];
+pub const WIDGETS: [&str; 5] = ["clock", "weather", "desk", "agenda", "inbox"];
 /// How far across or down the work area a widget's top-left corner may be
 /// put, in percent: never past 99, so some of the card is on the screen.
 pub const PLACE_MAX: f64 = 99.0;
@@ -1027,6 +1027,11 @@ mod tests {
         assert_eq!(heard, vec![after.widget_layout.clone()], "announced once, as saved");
         assert_eq!(get(), after);
         assert_eq!(read(&d.join(FILE)).0.widget_layout["desk"], desk, "saved");
+        // The owner's agenda and inbox are placed as the rest are.
+        for name in ["agenda", "inbox"] {
+            let placed = place_widget(name, 28.0, 3.0, 1.0, |_| {}).unwrap();
+            assert_eq!(placed.widget_layout[name], WidgetPos { x: 28.0, y: 3.0, scale: 1.0, vertical: false });
+        }
         // The bounds are kept to, ends included.
         place_widget("clock", 0.0, PLACE_MAX, SCALE_MIN, |_| {}).unwrap();
         place_widget("clock", PLACE_MAX, 0.0, SCALE_MAX, |_| {}).unwrap();

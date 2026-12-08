@@ -2,8 +2,9 @@
  * The study circle (plan 14, PR 12): the desk's spell circle, drawn behind
  * the icons around Fritz. His place is its core; a faint outer ring with
  * small ticks turns about it, very slowly; the brain's widgets (clock,
- * weather, his desk) sit on the ring as sigil-nodes, each on a thread from
- * the core that is lit while the widget's data is fresh. Faint, like a
+ * weather, his desk, and the owner's agenda and inbox once the brain has
+ * fed them) sit on the ring as sigil-nodes, each on a thread from the core
+ * that is lit while the widget's data is fresh. Faint, like a
  * watermark (the owner's call): the lit threads are the brightest thing in
  * it, and still soft. It fades out while he is hidden.
  *
@@ -40,8 +41,20 @@ export function inkOf(style: Pick<CSSStyleDeclaration, "getPropertyValue">): Ink
 }
 
 /** The widgets on the ring, in the order they sit along it. */
-export const NODES = ["clock", "weather", "desk"] as const;
+export const NODES = ["clock", "agenda", "inbox", "weather", "desk"] as const;
 export type NodeName = (typeof NODES)[number];
+
+/** The nodes drawn only once the brain has fed them: the owner's, which
+ * it feeds only to the owner's desks with Google on (elsewhere they would
+ * sit dark for good). Once heard, a node stays until the app restarts, as
+ * the shell keeps every widget's last: nothing says one has gone. */
+export const ONCE_HEARD: readonly NodeName[] = ["agenda", "inbox"];
+
+/** The nodes to draw, in their order, `heard` saying whether the brain
+ * has fed a widget yet. Pure. */
+export function nodesShown(heard: (name: NodeName) => boolean): NodeName[] {
+  return NODES.filter((n) => !ONCE_HEARD.includes(n) || heard(n));
+}
 
 /** The ring's radius for Fritz `size` tall (CSS pixels): a little more than
  * half his window's height, within bounds a small or huge window can't
@@ -266,9 +279,10 @@ export function drawCircle(ctx: CirclePainter, f: CircleFrame, ink: Ink, glyphs:
 }
 
 /** The nodes' sigils as SVG path data, in the 24-unit box of
- * src/divora/sigils/Sigil.tsx: its own `weather` and `desk`, every path as
- * it is there (its circle and its rounded rectangle written as paths), and
- * a clock of the scene's own, since the set has none. Stroked as the set
+ * src/divora/sigils/Sigil.tsx: its own `calendar` (the agenda's), `inbox`,
+ * `weather` and `desk`, every path as it is there (its circles and its
+ * rounded rectangles written as paths), and a clock of the scene's own,
+ * since the set has none. Stroked as the set
  * strokes them, 1.5 wide with round ends and corners. */
 export const GLYPH_PATHS: Readonly<Record<NodeName, { stroke: string[]; fill: string[] }>> = {
   clock: {
@@ -289,6 +303,21 @@ export const GLYPH_PATHS: Readonly<Record<NodeName, { stroke: string[]; fill: st
       "M14.1 8.5 H15.9 A0.6 0.6 0 0 1 16.5 9.1 V12.9 A0.6 0.6 0 0 1 15.9 13.5 H14.1 A0.6 0.6 0 0 1 13.5 12.9 V9.1 A0.6 0.6 0 0 1 14.1 8.5 Z",
     ],
     fill: ["M15 3.5 C16.3 5 16.3 6.3 15 7 C13.7 6.3 13.7 5 15 3.5 Z"],
+  },
+  agenda: {
+    stroke: [
+      "M6.5 5.5 H17.5 A2.5 2.5 0 0 1 20 8 V17.5 A2.5 2.5 0 0 1 17.5 20 H6.5 A2.5 2.5 0 0 1 4 17.5 V8 A2.5 2.5 0 0 1 6.5 5.5 Z",
+      "M4 10 H20 M8.5 3.5 V7 M15.5 3.5 V7",
+    ],
+    fill: ["M13.4 15 A1.4 1.4 0 1 1 10.6 15 A1.4 1.4 0 1 1 13.4 15 Z"],
+  },
+  inbox: {
+    stroke: [
+      "M6.5 7.5 L4 13.5 V18.5 A1.5 1.5 0 0 0 5.5 20 H18.5 A1.5 1.5 0 0 0 20 18.5 V13.5 L17.5 7.5",
+      "M4 13.5 H8.5 L10 15.5 H14 L15.5 13.5 H20",
+      "M12 3.5 V11 M9.5 8.5 L12 11 L14.5 8.5",
+    ],
+    fill: [],
   },
 };
 

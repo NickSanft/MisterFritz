@@ -46,6 +46,11 @@ export class Freshness {
     if (!was || at >= was.at) this.heard.set(s.name, { ttlS: s.ttlS, at });
   }
 
+  /** Whether widget `name` has been heard at all. */
+  known(name: string): boolean {
+    return this.heard.has(name);
+  }
+
   /** Whether widget `name` is fresh at `now`, the link `online`. */
   lit(name: string, now: number, online: boolean): boolean {
     if (!online) return false;

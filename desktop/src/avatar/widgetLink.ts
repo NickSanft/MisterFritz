@@ -6,11 +6,14 @@
  * to the scene's windows and keeps the newest of each. One connection per
  * device, as the plan chose, not one per window.
  *
- * Clock, weather and desk (the owner's call): asking for weather has the
- * brain fetch it from Open-Meteo about every quarter hour while this desk
- * is connected. It asks for what the scene draws, and no more: a widget
- * asked for costs the brain its fetch (the owner's agenda and inbox, PR 17,
- * a look at Google every few minutes) whether it is drawn or not.
+ * The clock, the weather and his desk (the owner's call), and the owner's
+ * agenda and inbox (PR 17): asking for weather has the brain fetch it from
+ * Open-Meteo about every quarter hour while this desk is connected, and
+ * asking for the agenda and the inbox has it look at the owner's Google
+ * every five minutes and every two (one look however many of the owner's
+ * desks ask; the brain feeds them to no other desk, nor with Google off).
+ * It asks for what the scene draws, and no more: a widget asked for costs
+ * the brain its fetch whether it is drawn or not.
  */
 import { invoke } from "@tauri-apps/api/core";
 import type { CompanionClient } from "../shared/companion";

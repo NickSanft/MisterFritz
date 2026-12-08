@@ -368,10 +368,12 @@ On the monitor Fritz stands on, his study circle is drawn around him
 ([`circle.ts`](src/wallpaper/circle.ts)), faint, like a watermark: a thin
 ring with small ticks that turns once in fifteen minutes (at Rich; slower
 at Ambient, still at Functional), his place as its core, and the brain's
-widgets (clock, weather, his desk) as small sigils on the ring, each on a
-thread from the core. A thread is lit while its widget's news is fresh
-(the clock for two minutes, the weather for its half hour, his desk until
-the next exchange) and the brain is connected, and dotted while it isn't;
+widgets (clock, weather, his desk, and your agenda and inbox once the
+brain has sent them) as small sigils on the ring, each on a thread from
+the core. A thread is lit while its widget's news is fresh (the clock for
+two minutes, the weather for its half hour, his desk until the next
+exchange, the agenda for ten minutes and the inbox for four) and the brain
+is connected, and dotted while it isn't;
 a spark runs along a lit one. The nodes sit on the part of the ring that
 is on the screen. The circle follows him when you move him (a quarter of a
 second behind, the loop running faster while it catches up, the shell
@@ -384,11 +386,16 @@ banding a big dark gradient can show.
 
 The widgets come from the brain over the one connection his window holds
 ([`widgetLink.ts`](src/avatar/widgetLink.ts)): on each welcome from a brain
-that offers them, it asks for all three, and hands each that comes to the
+that offers them, it asks for all five, and hands each that comes to the
 shell, which passes it on to the scene and keeps the newest of each for a
 page that starts later. Asking for the weather has the brain fetch it from
 Open-Meteo about every quarter hour while the desk is connected (one fetch,
-whoever asks).
+whoever asks). The agenda and the inbox come to your own desks alone, with
+Google on (the brain's README, *Google, read-only, yours alone*); asking
+for them has the brain read your calendar at most every five minutes and
+your inbox every two while one of your desks is connected, the scene shown
+or not (one read, whoever asks, and his own *what's on today* reads the
+same).
 
 On the primary monitor, the widgets themselves sit on the scene
 ([`src/wallpaper/widgets/`](src/wallpaper/widgets)): the clock (the brain's
@@ -400,12 +407,26 @@ scene starts), the weather (now, what it
 feels like, today's high and low, the wind) and his desk (the last
 question and answer at a desk of yours, and when, by the clock; under it,
 the note he left himself there with his `desk_note` tool, and when, on
-three lines at most). Each is a
+three lines at most), and on your own desk with Google on, your agenda
+(what is left of today on your calendar, by the brain's clock: an event
+under way as *now*, a day's as *all day*, the rest at their start in the
+brain's zone, written as the clock is; five at most, then *and more
+today*; from midnight until the new day's comes, *Today's isn't in yet.*)
+and your inbox (how many are unread, *25+* at twenty-five or more, and
+the newest three subjects, each on its line). A desk that has had them
+keeps the last it had, dimmed, once the brain stops sending them (Google
+turned off, or the desk linked to someone else, and the brain started
+again) until the app starts again. Each is a
 quiet card: a faint panel in your mood's
 surface, its title in the theme's display face, times and figures in its
 monospace. A card shows once its widget has said something, and dims while
-what it says isn't fresh, as its thread does. They sit down the left of
-the screen until you move them; where each sits is kept in
+what it says isn't fresh, as its thread does. They sit in two columns at
+the left of the screen until you move them (the clock, the weather and his
+desk down the first, your agenda and inbox down the second, apart and
+clear of him and his circle at his first spot on a landscape main screen
+1280 CSS pixels wide or more; on a narrower one, such as 1920x1080 at 175%
+or 1366x768 at 125%, or one on its side, move them where you want them);
+where each sits is kept in
 `widgetLayout`, as a share of the screen less the taskbar, and they grow
 with a tall monitor. Nothing on them moves, and nothing takes a click.
 
@@ -427,7 +448,8 @@ hears the settings. A card moved or sized there is kept on the screen at
 the larger of its size then and its usual one (his desk's at its
 tallest, note and all, so it stays there whatever he says; a desk put
 low down before his note came, so that a note now runs past the bottom,
-needs moving once; the clock's and the
+needs moving once; the agenda's and the inbox's at their fullest, five
+events and a line saying there are more, three subjects; the clock's and the
 weather's at their widest usual words, though longer ones can still
 widen them), and is never sized past the screen; a place saved by hand
 need only have its corner from 0 to 99% across and down. The places are set

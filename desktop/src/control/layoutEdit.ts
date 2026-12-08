@@ -26,13 +26,16 @@ import { sizeOf, type Size } from "../wallpaper/widgets/measure";
  * layout.test.ts's). The clock at a 12-hour "10:00 PM" (eight Space Mono
  * glyphs at 34 pixels, and its padding); the weather with a three-figure
  * temperature and a two-figure wind; his desk at its tallest, its question
- * at two lines, his answer at four and his note at three (its width is
- * fixed). Words longer
- * than these can still widen a card. */
+ * at two lines, his answer at four and his note at three; the agenda at
+ * its five events and its line saying there are more; the inbox at its
+ * three subjects (the last three each as wide as his desk, fixed). Words
+ * longer than these can still widen the clock or the weather. */
 export const USUAL_PX: Readonly<Record<WidgetName, { width: number; height: number }>> = {
   clock: { width: 200, height: 81 },
   weather: { width: 260, height: 122 },
   desk: { width: 300, height: 210 },
+  agenda: { width: 300, height: 157 },
+  inbox: { width: 300, height: 105 },
 };
 
 /** The copy's shape until Windows says: a 16:10 screen. */
@@ -59,8 +62,9 @@ export function sizeAt(name: WidgetName, view: LayoutView | null): Size {
 /** The room widget `name`'s card takes at scale 1, which a card moved or
  * sized here is kept on the screen by: the larger of its size now and its
  * usual size, so a card put against an edge stays on the screen as its
- * words change (his desk's usual is its tallest, and its width fixed; words
- * longer than the usual ones can still widen the clock or the weather). */
+ * words change (his desk's, the agenda's and the inbox's usual are their
+ * tallest, and their widths fixed; words longer than the usual ones can
+ * still widen the clock or the weather). */
 export function roomOf(name: WidgetName, view: LayoutView | null): Size {
   const now = sizeAt(name, view);
   const usual = sizeAt(name, view && { ...view, sizes: {} });

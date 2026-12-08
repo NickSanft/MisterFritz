@@ -1,11 +1,13 @@
 /**
  * The widgets on the primary monitor's study scene (plan 14, PR 13): the
- * brain's clock, weather and his desk, each a quiet card (the owner's
- * call): a faint panel in the mood's surface, a title in the display face
- * (used nowhere else), times and figures in the data monospace. Still:
- * nothing here animates or takes input (the icons above it get every
- * click); a card's words change when the brain's do, and the clock's once
- * a minute. A card is drawn once its widget has said something, and dims
+ * brain's clock, weather and his desk, and (PR 17) the owner's agenda and
+ * inbox, which the brain feeds only to the owner's desks with Google on;
+ * each a quiet card (the owner's call): a faint panel in the mood's
+ * surface, a title in the display face (used nowhere else), times and
+ * figures in the data monospace. Still: nothing here animates or takes
+ * input (the icons above it get every click); a card's words change when
+ * the brain's do, and the clock's and the agenda's once a minute (an event
+ * left off once it has ended). A card is drawn once its widget has said something, and dims
  * while what it says isn't fresh (the study circle's thread for it is
  * dark then too).
  */
@@ -14,7 +16,7 @@ import { isWidgetPayload, type WidgetPayloads } from "../../shared/protocol";
 import { Sigil } from "../../divora/sigils/Sigil";
 import type { Screen } from "../screen";
 import { WIDGETS, cssPlace, placeOf, type Place, type WidgetName } from "./layout";
-import { clockText, deskNoteText, deskText, weatherText, type ClockFormat } from "./text";
+import { agendaText, clockText, deskNoteText, deskText, inboxText, weatherText, type ClockFormat } from "./text";
 import "./widgets.css";
 
 /** A widget's newest payload, and when it came by the page's clock (ms). */
@@ -28,7 +30,8 @@ export interface WidgetsProps {
   saved: Partial<Record<WidgetName, Place>>;
   heard: Partial<Record<WidgetName, Heard>>;
   lit: Partial<Record<WidgetName, boolean>>;
-  /** The page's clock when the clock card was last brought up to date. */
+  /** The page's clock when the clock card (and the agenda's) was last
+   * brought up to date. */
   tick: number;
   dpr: number;
   height: number;
@@ -145,10 +148,80 @@ function Desk(props: { widgets: WidgetsProps }): JSX.Element {
   );
 }
 
+/** Now by the brain's clock, kept since its last word (as the clock card
+ * keeps it), in milliseconds; null before it has spoken. */
+function brainNow(w: WidgetsProps): number | null {
+  const p = payloadOf(w, "clock");
+  const h = w.heard.clock;
+  if (!p || !h) return null;
+  const at = Date.parse(p.now);
+  return Number.isFinite(at) ? at + Math.max(0, w.tick - h.at) : null;
+}
+
+function Agenda(props: { widgets: WidgetsProps }): JSX.Element {
+  const text = () => {
+    const p = payloadOf(props.widgets, "agenda");
+    const zone = payloadOf(props.widgets, "clock")?.zone;
+    return p ? agendaText(p, brainNow(props.widgets), props.widgets.format, zone) : null;
+  };
+  return (
+    <Show when={text()}>
+      {(t) => (
+        <Card name="agenda" widgets={props.widgets}>
+          <div class="widget-head">
+            <Sigil name="calendar" size={16} />
+            <span class="widget-title">Agenda</span>
+          </div>
+          <Show when={t().empty}>{(e) => <div class="agenda-empty">{e()}</div>}</Show>
+          <Show when={t().rows.length > 0}>
+            <div class="agenda-list">
+              <For each={t().rows}>
+                {(row) => (
+                  <>
+                    <span class="agenda-when mono">{row.when}</span>
+                    <span class="agenda-title">{row.title}</span>
+                  </>
+                )}
+              </For>
+            </div>
+            <Show when={t().more}>
+              <div class="agenda-more widget-small">and more today</div>
+            </Show>
+          </Show>
+        </Card>
+      )}
+    </Show>
+  );
+}
+
+function Inbox(props: { widgets: WidgetsProps }): JSX.Element {
+  const text = () => {
+    const p = payloadOf(props.widgets, "inbox");
+    return p ? inboxText(p) : null;
+  };
+  return (
+    <Show when={text()}>
+      {(t) => (
+        <Card name="inbox" widgets={props.widgets}>
+          <div class="widget-head">
+            <Sigil name="inbox" size={16} />
+            <span class="widget-title">Inbox</span>
+            <Show when={t().count}>{(c) => <span class="mono inbox-count">{c()}</span>}</Show>
+          </div>
+          <Show when={t().empty}>{(e) => <div class="inbox-empty">{e()}</div>}</Show>
+          <For each={t().subjects}>{(s) => <div class="inbox-subject">{s}</div>}</For>
+        </Card>
+      )}
+    </Show>
+  );
+}
+
 const CARDS: Record<WidgetName, (props: { widgets: WidgetsProps }) => JSX.Element> = {
   clock: Clock,
   weather: Weather,
   desk: Desk,
+  agenda: Agenda,
+  inbox: Inbox,
 };
 
 /** Every widget's card, on the primary monitor only. */

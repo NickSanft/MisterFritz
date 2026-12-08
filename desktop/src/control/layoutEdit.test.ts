@@ -78,6 +78,26 @@ describe("Settings › Layout's arithmetic", () => {
     expect(USUAL_PX.desk.height).toBe(Math.ceil(tallest));
   });
 
+  it("has the agenda's and the inbox's usual sizes from their cards' lines at their most", () => {
+    // widgets.css, as his desk's: a 1-pixel border, 12 pixels of padding
+    // top and bottom, and the head (--t-h3, 16 pixels) and 6 below it; the
+    // agenda's five events a line each (--t-sm, 12.5), and 4 above its
+    // line saying there are more (.widget-small, --t-xs, 11); the inbox's
+    // three subjects a line each, its count in its head; both as wide as
+    // his desk, a long title or subject cut short on its line.
+    const css = readFileSync(join(process.cwd(), "src", "wallpaper", "widgets", "widgets.css"), "utf8");
+    const rule = (sel: string): string =>
+      [...css.matchAll(new RegExp(`(?:^|\\n)${sel.replace(".", "\\.")} \\{([^}]*)\\}`, "g"))].map((m) => m[1]).join("\n");
+    expect(css).toMatch(/\.widget\[data-widget="agenda"\],\s*\.widget\[data-widget="inbox"\] \{\s*width: 300px;\s*\}/);
+    expect(css).toMatch(/\.agenda-title,\s*\.inbox-subject \{\s*white-space: nowrap;\s*overflow: hidden;\s*text-overflow: ellipsis;\s*\}/);
+    expect(rule(".agenda-more")).toMatch(/margin-top: 4px;/);
+    expect(rule(".widget-small")).toMatch(/font-size: var\(--t-xs\);/);
+    const line = 1.35;
+    const head = 2 * 1 + 2 * 12 + 16 * line + 6;
+    expect(USUAL_PX.agenda).toEqual({ width: 300, height: Math.ceil(head + 5 * 12.5 * line + 4 + 11 * line) });
+    expect(USUAL_PX.inbox).toEqual({ width: 300, height: Math.ceil(head + 3 * 12.5 * line) });
+  });
+
   it("never sizes a card past the screen", () => {
     // His desk on a portrait 1080x1920 at 100%: 300 CSS pixels at the
     // monitor's scale of 2 is 55.56% of the width.

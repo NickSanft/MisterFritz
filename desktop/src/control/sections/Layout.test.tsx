@@ -85,6 +85,10 @@ describe("Settings › Layout", () => {
     expect(t.chip("clock").textContent).toBe(CARD_NAMES.clock);
     expect(t.chip("weather").textContent).toBe("Weather");
     expect(t.chip("desk").textContent).toBe("His desk");
+    expect(t.chip("agenda").textContent).toBe("Agenda");
+    expect(t.chip("inbox").textContent).toBe("Inbox");
+    // The agenda and the inbox at their defaults, in the second column.
+    expect([at(t.chip("agenda")).left, at(t.chip("inbox")).left]).toEqual([`${DEFAULTS.agenda.x}%`, `${DEFAULTS.inbox.x}%`]);
     // The clock at its default, at the size the scene measured.
     expect(at(t.chip("clock"))).toEqual({
       left: `${DEFAULTS.clock.x}%`, top: `${DEFAULTS.clock.y}%`, width: `${sample.sizes.clock.w}%`, height: `${sample.sizes.clock.h}%`,
@@ -113,7 +117,7 @@ describe("Settings › Layout", () => {
   it("waits for the settings", () => {
     const t = setup({ saved: null, sceneOn: null });
     expect(t.queryByText("The study scene is off"), "not before it is known").toBeNull();
-    for (const n of ["clock", "weather", "desk"] as const) expect(t.chip(n).disabled, n).toBe(true);
+    for (const n of ["clock", "weather", "desk", "agenda", "inbox"] as const) expect(t.chip(n).disabled, n).toBe(true);
     const sliders = t.getAllByRole("slider");
     expect(sliders).toHaveLength(3);
     for (const s of sliders) expect(s.hasAttribute("disabled")).toBe(true);

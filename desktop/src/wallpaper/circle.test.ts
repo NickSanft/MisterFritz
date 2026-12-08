@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import { WIDGET_NAMES } from "../shared/protocol";
 import { WIDGETS } from "./widgets/layout";
 import {
-  GLYPH_PATHS, NODES, NODE_R, TICKS, drawCircle, inkOf, makeGlyphs, nodeAngles, nodeAt, openArc, radiusFor,
+  GLYPH_PATHS, NODES, NODE_R, ONCE_HEARD, TICKS, drawCircle, inkOf, makeGlyphs, nodeAngles, nodeAt, nodesShown, openArc,
+  radiusFor,
   type CircleFrame, type CirclePainter, type Ink,
 } from "./circle";
 
@@ -52,7 +53,7 @@ describe("the ring", () => {
     const dir = { x: Math.cos(mid), y: Math.sin(mid) };
     expect(dir.x).toBeLessThan(0);
     expect(dir.y).toBeLessThan(0);
-    for (const a of nodeAngles(3, arc)) {
+    for (const a of nodeAngles(NODES.length, arc)) {
       const p = nodeAt({ x: 1750, y: 900, r: 400 }, a);
       expect(p.x).toBeGreaterThanOrEqual(24);
       expect(p.x).toBeLessThanOrEqual(1920 - 24);
@@ -85,6 +86,20 @@ describe("the nodes", () => {
   it("are the brain's widgets, each one the scene draws", () => {
     for (const name of NODES) expect(WIDGET_NAMES).toContain(name);
     expect([...NODES].sort()).toEqual([...WIDGETS].sort());
+  });
+
+  it("are the owner's agenda and inbox only once the brain has fed them", () => {
+    expect([...ONCE_HEARD].sort()).toEqual(["agenda", "inbox"]);
+    expect(nodesShown(() => false)).toEqual(["clock", "weather", "desk"]);
+    expect(nodesShown(() => true)).toEqual([...NODES]);
+    expect(nodesShown((n) => n === "inbox")).toEqual(["clock", "inbox", "weather", "desk"]);
+    // The scene draws those alone, spread over the ring as if no others
+    // were (the page itself isn't run here).
+    const main = readFileSync(path.join(here, "main.ts"), "utf8");
+    const draw = main.slice(main.indexOf("function drawStudyCircle"));
+    expect(draw).toContain("const shown = nodesShown((n) => fresh.known(n));");
+    expect(draw).toContain("const angles = nodeAngles(shown.length, arc);");
+    expect(draw).toContain("nodes: shown.map((name, i) =>");
   });
 
   it("spread evenly, centred on the open stretch, at their gap when there is room", () => {
@@ -222,7 +237,7 @@ describe("drawing the circle", () => {
       return d as unknown as Path2D;
     });
     drawCircle(c, frame(), INK, glyphs);
-    expect(made).toHaveLength(4); // three strokes, the desk's flame
+    expect(made).toHaveLength(7); // five strokes, the desk's flame, the calendar's day
     const sigilStrokes = c.ops.filter((o) => o.op === "stroke" && o.width === 1.5);
     expect(sigilStrokes).toHaveLength(3);
     for (const o of sigilStrokes) expect([o.cap, o.join]).toEqual(["round", "round"]);
@@ -235,12 +250,18 @@ describe("drawing the circle", () => {
 });
 
 describe("the sigils", () => {
-  it("are Sigil.tsx's own weather and desk, path for path", () => {
+  it("are Sigil.tsx's own calendar, inbox, weather and desk, path for path", () => {
     const sigils = readFileSync(path.join(here, "..", "divora", "sigils", "Sigil.tsx"), "utf8");
     for (const d of [GLYPH_PATHS.weather.stroke[1]!, GLYPH_PATHS.weather.stroke[2]!, GLYPH_PATHS.desk.stroke[0]!,
-                     GLYPH_PATHS.desk.fill[0]!]) {
+                     GLYPH_PATHS.desk.fill[0]!, GLYPH_PATHS.agenda.stroke[1]!, ...GLYPH_PATHS.inbox.stroke]) {
       expect(sigils).toContain(`d="${d}"`);
     }
+    // The calendar's page and its day, written as paths.
+    expect(sigils).toContain('<rect x="4" y="5.5" width="16" height="14.5" rx="2.5" />');
+    expect(GLYPH_PATHS.agenda.stroke[0]).toBe(
+      "M6.5 5.5 H17.5 A2.5 2.5 0 0 1 20 8 V17.5 A2.5 2.5 0 0 1 17.5 20 H6.5 A2.5 2.5 0 0 1 4 17.5 V8 A2.5 2.5 0 0 1 6.5 5.5 Z");
+    expect(sigils).toContain('<circle cx="12" cy="15" r="1.4" fill="currentColor" stroke="none" />');
+    expect(GLYPH_PATHS.agenda.fill).toEqual(["M13.4 15 A1.4 1.4 0 1 1 10.6 15 A1.4 1.4 0 1 1 13.4 15 Z"]);
     // Its circle and rectangle, written as paths.
     expect(sigils).toContain('<circle cx="7.5" cy="7.5" r="2.6" />');
     expect(sigils).toContain('<rect x="13.5" y="8.5" width="3" height="5" rx="0.6" />');

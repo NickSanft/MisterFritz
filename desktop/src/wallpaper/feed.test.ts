@@ -32,6 +32,20 @@ describe("which widgets are fresh", () => {
     expect(f.lit("weather", 2_000, true)).toBe(false);
   });
 
+  it("knows which it has heard at all, fresh or not", () => {
+    const f = new Freshness();
+    expect(f.known("agenda")).toBe(false);
+    f.hear({ name: "agenda", ttlS: 600, ageMs: 0, payload: {} }, 0);
+    expect(f.known("agenda")).toBe(true);
+    expect(f.lit("agenda", 600_000, true)).toBe(false);
+    expect(f.known("agenda"), "stale, still heard").toBe(true);
+    expect(f.known("inbox")).toBe(false);
+    // One already stale when it came.
+    f.hear({ name: "inbox", ttlS: 240, ageMs: 300_000, payload: {} }, 0);
+    expect(f.lit("inbox", 0, true)).toBe(false);
+    expect(f.known("inbox")).toBe(true);
+  });
+
   it("holds one with no ttl until the next", () => {
     const f = new Freshness();
     f.hear({ name: "desk", ttlS: 0, ageMs: 0, payload: {} }, 0);

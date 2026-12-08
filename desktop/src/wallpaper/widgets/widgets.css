@@ -118,3 +118,43 @@
   font-size: var(--t-xs);
   color: var(--text-mid);
 }
+
+/* The owner's agenda and inbox (PR 17), as wide as his desk: a line an
+   event or a mail, a long title or subject cut short on it, so neither
+   card grows past its five events and a line saying there are more, or
+   its three subjects. */
+.widget[data-widget="agenda"],
+.widget[data-widget="inbox"] {
+  width: 300px;
+}
+
+/* The events' times in a column of their own, the titles beside them. */
+.agenda-list {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 10px;
+}
+
+.agenda-when {
+  color: var(--text-mid);
+}
+
+.agenda-title,
+.inbox-subject {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agenda-more {
+  margin-top: 4px;
+}
+
+.inbox-count {
+  margin-left: auto;
+}
+
+.agenda-empty,
+.inbox-empty {
+  color: var(--text-mid);
+}

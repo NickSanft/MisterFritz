@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import fixtures from "../../shared/protocol.fixtures.json";
 import wire from "../../avatar/wire.fixture.json";
-import { isWidgetPayload, type ClockPayload, type DeskPayload, type WeatherPayload } from "../../shared/protocol";
-import { CLOCK_FORMAT_CMD, clockText, deskNoteText, deskText, parseClockFormat, untilNextMinute, weatherText } from "./text";
+import {
+  isWidgetPayload, type AgendaPayload, type ClockPayload, type DeskPayload, type InboxPayload, type WeatherPayload,
+} from "../../shared/protocol";
+import {
+  CLOCK_FORMAT_CMD, agendaText, clockText, deskNoteText, deskText, inboxText, parseClockFormat, untilNextMinute, weatherText,
+} from "./text";
 
 const CLOCK: ClockPayload = { now: "2026-11-29T21:41:07-06:00", zone: "America/Chicago" };
 
@@ -126,6 +130,106 @@ describe("his desk's words", () => {
   });
 });
 
+// Monday 7 December 2026, 10 AM in Chicago.
+const MORNING = Date.parse("2026-12-07T10:00:00-06:00");
+const CHICAGO = "America/Chicago";
+const AGENDA: AgendaPayload = {
+  day: "2026-12-07",
+  events: [
+    { title: "Standup", start: "2026-12-07T09:30:00-06:00", end: "2026-12-07T09:45:00-06:00", all_day: false },
+    { title: "Design review", start: "2026-12-07T09:50:00-06:00", end: "2026-12-07T10:30:00-06:00", all_day: false },
+    { title: "Holiday", start: "2026-12-07", end: "2026-12-08", all_day: true },
+    { title: "Conference", start: "2026-12-06", end: "2026-12-09", all_day: true },
+    // Google's own offset, not the clock's zone: noon in Chicago.
+    { title: "Lunch with Sam", start: "2026-12-07T18:00:00Z", end: "2026-12-07T19:00:00Z", all_day: false },
+  ],
+  more: false,
+};
+
+describe("the agenda's words", () => {
+  it("are what is left of today, each event at its start in the clock's zone", () => {
+    expect(agendaText(AGENDA, MORNING, { locale: "en-US" }, CHICAGO)).toEqual({
+      rows: [
+        { when: "now", title: "Design review" },
+        { when: "all day", title: "Holiday" },
+        { when: "all day", title: "Conference" },
+        { when: "12:00 PM", title: "Lunch with Sam" },
+      ],
+      more: false,
+      empty: null,
+    });
+    // As the owner writes the time, in another zone (Kathmandu is 5:45
+    // ahead of UTC, still the 7th there at 9:45 PM).
+    const kathmandu = agendaText(AGENDA, MORNING, { locale: "en-US", hour12: false }, "Asia/Kathmandu");
+    expect(kathmandu.rows.at(-1)).toEqual({ when: "23:45", title: "Lunch with Sam" });
+  });
+
+  it("leave an event off once it has ended, a day's on the day after its last", () => {
+    // Ten to ten, as the review starts: under way, the standup ended.
+    const starting = agendaText(AGENDA, MORNING - 10 * 60_000, { locale: "en-US" }, CHICAGO);
+    expect(starting.rows.slice(0, 1)).toEqual([{ when: "now", title: "Design review" }]);
+    // Half past ten, as it ends: ended.
+    const later = agendaText(AGENDA, MORNING + 30 * 60_000, { locale: "en-US" }, CHICAGO);
+    expect(later.rows.map((r) => r.title)).toEqual(["Holiday", "Conference", "Lunch with Sam"]);
+    // The next day's agenda, its first minutes: the conference's last day
+    // is the 8th, the holiday's the 7th.
+    const tomorrow = { ...AGENDA, day: "2026-12-08" };
+    const midnight = Date.parse("2026-12-08T00:05:00-06:00");
+    expect(agendaText(tomorrow, midnight, {}, CHICAGO).rows).toEqual([{ when: "all day", title: "Conference" }]);
+  });
+
+  it("say nothing of another day's agenda", () => {
+    const after = Date.parse("2026-12-08T00:01:00-06:00");
+    expect(agendaText(AGENDA, after, {}, CHICAGO)).toEqual({ rows: [], more: false, empty: "Today's isn't in yet." });
+    // The day in the clock's zone, not the page's: 4 PM UTC on the 7th is
+    // already the 8th in Tokyo.
+    const afternoon = Date.parse("2026-12-07T16:00:00Z");
+    expect(agendaText(AGENDA, afternoon, {}, "Asia/Tokyo").empty).toBe("Today's isn't in yet.");
+    expect(agendaText(AGENDA, afternoon, {}, CHICAGO).empty).toBeNull();
+  });
+
+  it("are every event as it came before the clock has spoken", () => {
+    const rows = agendaText(AGENDA, null, { locale: "en-US" }, CHICAGO).rows;
+    expect(rows.map((r) => r.when)).toEqual(["9:30 AM", "9:50 AM", "all day", "all day", "12:00 PM"]);
+  });
+
+  it("say when there are more, or none", () => {
+    expect(agendaText({ ...AGENDA, more: true }, MORNING, {}, CHICAGO).more).toBe(true);
+    const none = { day: "2026-12-07", events: [], more: false };
+    expect(agendaText(none, MORNING, {}, CHICAGO)).toEqual({ rows: [], more: false, empty: "Nothing more today." });
+    expect(agendaText({ ...none, more: true }, MORNING, {}, CHICAGO).empty).toBe("More later today.");
+    // Those shown all ended, more to come past them.
+    const ended = { ...AGENDA, events: AGENDA.events.slice(0, 1), more: true };
+    expect(agendaText(ended, MORNING, {}, CHICAGO)).toEqual({ rows: [], more: true, empty: "More later today." });
+  });
+
+  it("leave out what can't be read, and never throw", () => {
+    const odd: AgendaPayload = {
+      day: "2026-12-07",
+      events: [
+        { title: "No time", start: "soon", end: "later", all_day: false },
+        // Begun, with an end it can't read: not "now" for ever.
+        { title: "No end", start: "2026-12-07T09:00:00-06:00", end: "later", all_day: false },
+        { title: "No day", start: "today", end: "tomorrow", all_day: true },
+        { title: "Kept", start: "2026-12-07T21:00:00Z", end: "2026-12-07T22:00:00Z", all_day: false },
+      ],
+      more: false,
+    };
+    expect(agendaText(odd, MORNING, { locale: "en-US" }, CHICAGO).rows).toEqual([{ when: "3:00 PM", title: "Kept" }]);
+    // A zone this browser doesn't know: no day to keep to, the page's own times.
+    expect(agendaText(odd, MORNING, { locale: "en-US" }, "Mars/Olympus").rows.map((r) => r.title)).toEqual(["Kept"]);
+  });
+});
+
+describe("the inbox's words", () => {
+  it("are how many are unread, and the newest three subjects", () => {
+    const p: InboxPayload = { unread: 4, more: false, subjects: ["Tea at four", "Invoice 1042", "Re: the boiler", "Older"] };
+    expect(inboxText(p)).toEqual({ count: "4 unread", subjects: ["Tea at four", "Invoice 1042", "Re: the boiler"], empty: null });
+    expect(inboxText({ unread: 25, more: true, subjects: ["a"] }).count).toBe("25+ unread");
+    expect(inboxText({ unread: 0, more: false, subjects: [] })).toEqual({ count: null, subjects: [], empty: "Nothing unread." });
+  });
+});
+
 describe("the brain's own samples", () => {
   it("are what the cards read", () => {
     const valid = fixtures.widgets.valid as { why: string; name: string; payload: unknown }[];
@@ -137,6 +241,12 @@ describe("the brain's own samples", () => {
         expect(() => deskText(payload as DeskPayload), why).not.toThrow();
         expect(() => deskNoteText(payload as DeskPayload), why).not.toThrow();
       }
+      if (name === "agenda") {
+        for (const now of [null, Date.parse(CLOCK.now)]) {
+          expect(() => agendaText(payload as AgendaPayload, now, {}, CLOCK.zone), why).not.toThrow();
+        }
+      }
+      if (name === "inbox") expect(() => inboxText(payload as InboxPayload), why).not.toThrow();
     }
     expect(new Set(valid.map((v) => v.name))).toEqual(new Set(["clock", "weather", "desk", "agenda", "inbox"]));
   });
