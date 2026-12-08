@@ -95,7 +95,8 @@ WMO = {
 def next_in(name: str) -> float:
     """How long until a timed widget is offered again: the clock every
     minute, the weather every quarter hour, or sooner while fetches fail,
-    and Google's just after their next look is due."""
+    and Google's just after their next look is due (within seconds while
+    Google's tools are being loaded)."""
     if name in OWNERS:
         return google_mcp.GLANCES[name].next_in() + SLACK_S
     return CLOCK_EVERY_S if name == "clock" else WEATHER.next_in()

@@ -1489,6 +1489,42 @@ class TestWidgets(CompanionTest):
         # SLACK_S past it).
         self.assertEqual(self.widget(ws, "inbox")["name"], "inbox")
 
+    def test_a_desk_come_before_googles_tools_is_fed_once_they_are(self):
+        """PR 17: a desk connects as the brain starts, before Google's tools
+        are loaded; its inbox comes within seconds of them, not a whole
+        cadence (two minutes) on."""
+        for name, value in (("GOOGLE_MCP_ENABLED", True), ("ROOT_USER", "discord-1")):
+            self.stack.enter_context(patch.object(fritz_utils, name, value))
+        self.stack.enter_context(patch.dict(fritz_utils.IDENTITY_LINKS, {"desktop-nick-pc": "discord-1"}))
+        fetched = []
+
+        def fetch(config):
+            fetched.append(True)
+            return InboxPayload(unread=1, more=False, subjects=["Tea"])
+
+        inbox = google_mcp._Glance("inbox", "search_gmail_messages", google_mcp.INBOX_EVERY_S, fetch)
+        looked = []
+        loaded = inbox.loaded
+
+        def counted():
+            looked.append(True)
+            return loaded()
+
+        inbox.loaded = counted
+        self.stack.enter_context(patch.dict(google_mcp.GLANCES, {"inbox": inbox}))
+        self.stack.enter_context(patch.dict(google_mcp._TOOLS, clear=True))
+        self.stack.enter_context(patch.object(google_mcp, "_LOADING", True))
+        self.stack.enter_context(patch.object(google_mcp, "LOADING_POLL_S", 0.05))
+        ws, _ = self.desk()
+        self.subscribe(ws, "inbox")
+        self.assertEqual(self.fed(ws)[0], ["inbox"])
+        self.assertTrue(wait_for(lambda: len(looked) >= 3), "looked again within seconds, while they load")
+        self.assertEqual(fetched, [], "a look then is only whether they are: no call")
+        google_mcp._TOOLS["search_gmail_messages"] = (MagicMock(), "Searches mail.")
+        self.assertEqual(self.widget(ws, "inbox", timeout=5.0)["payload"],
+                         {"unread": 1, "more": False, "subjects": ["Tea"]})
+        self.assertEqual(len(fetched), 1)
+
     def test_no_weather_to_be_had_sends_none(self):
         async def none():
             return None

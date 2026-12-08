@@ -72,7 +72,7 @@ class _Loaded(unittest.TestCase):
             p = patch.object(fritz_utils, name, value)
             p.start()
             self.addCleanup(p.stop)
-        for name, value in (("_STARTED", False), ("_SIGN_IN_WANTED", None)):
+        for name, value in (("_STARTED", False), ("_LOADING", False), ("_SIGN_IN_WANTED", None)):
             p = patch.object(google_mcp, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -393,6 +393,7 @@ class Loading(_Loaded):
         self.assertEqual(started, [])
         thread.assert_not_called()
         self.assertEqual(google_mcp.tools(), {})
+        self.assertFalse(google_mcp.loading(), "none to wait for")
 
     def test_its_tools_are_kept_wrapped_and_the_withheld_left_out(self):
         self.assertEqual(self.load("start_google_auth", "get_gmail_attachment_content"), 3)
@@ -447,6 +448,32 @@ class Loading(_Loaded):
             google_mcp.start()
         self.assertEqual(started, [("google-mcp-load", True)])
         load.assert_called_once_with()
+        self.assertFalse(google_mcp.loading(), "ended with its load")
+
+    def test_loading_from_its_start_until_its_load_ends_however_it_ends(self):
+        """PR 17: a desk's glance looks again within seconds while it is
+        (a desk connects as the brain starts, before the tools are loaded)."""
+        threads, seen = [], []
+
+        class Later:
+            def __init__(self, target, name, daemon):
+                threads.append(target)
+
+            def start(self):
+                pass
+
+        def load():
+            seen.append(google_mcp.loading())
+            raise RuntimeError("never answering")
+
+        self.assertFalse(google_mcp.loading(), "none begun")
+        with patch.object(google_mcp.threading, "Thread", Later), patch.object(google_mcp, "load", load):
+            google_mcp.start()
+            self.assertTrue(google_mcp.loading(), "from start, before its thread has run")
+            with self.assertRaises(RuntimeError):
+                threads[0]()
+        self.assertEqual(seen, [True], "while it loads")
+        self.assertFalse(google_mcp.loading(), "ended, by a raise too")
 
 
 class TheWrappedTool(_Loaded):
@@ -1436,6 +1463,25 @@ class AtAGlance(_Loaded):
         self.assertGreater(glance.next_in(), every - 5, "not due while what came is fresh")
         glance.failing = True
         self.assertLess(glance.next_in(), every - 25, "while they fail, from the last try")
+
+    def test_while_the_tools_load_a_desk_looks_again_within_seconds(self):
+        """PR 17: a desk connects as the brain starts, before Google's tools
+        are loaded: its first look comes within seconds of theirs, not a
+        whole cadence on."""
+        self.assertLessEqual(google_mcp.LOADING_POLL_S, 5)
+        for glance in google_mcp.GLANCES.values():
+            with patch.object(google_mcp, "_LOADING", True):
+                self.assertEqual(glance.next_in(), google_mcp.LOADING_POLL_S)
+            self.assertEqual(glance.next_in(), glance.every_s, "not loaded at all: its cadence")
+        self.load_glance()
+        for glance in google_mcp.GLANCES.values():
+            self.assertEqual(glance.next_in(), google_mcp.LOADING_POLL_S,
+                             "loaded since its last ask (the load ended between them): at once, near enough")
+        glance = google_mcp.INBOX
+        glance.payload = google_mcp.InboxPayload(unread=0, more=False, subjects=[])
+        glance.tried = glance.fetched = google_mcp.time.monotonic()
+        with patch.object(google_mcp, "_LOADING", True):
+            self.assertGreater(glance.next_in(), glance.every_s - 5, "once it has looked, its cadence")
 
     def test_after_google_asks_for_a_sign_in_a_desk_looks_again_after_the_pause(self):
         self.load_glance()

@@ -193,6 +193,8 @@ _TOOLS: dict[str, tuple[BaseTool, str]] = {}
 _LOCK = threading.Lock()
 _LOOP: asyncio.AbstractEventLoop | None = None
 _STARTED = False
+# Whether start's load is under way (begun, not yet ended): loading.
+_LOADING = False
 # When Google last asked for a sign-in, and the tokens' modification time
 # then: no call is made for SIGN_IN_PAUSE_S, or until they change.
 _SIGN_IN_WANTED: tuple[float, float | None] | None = None
@@ -763,14 +765,31 @@ def load() -> int:
 def start() -> None:
     """Load Google's tools on a thread of their own, once, so the brain
     starts without waiting for them; nothing when GOOGLE_MCP_ENABLED is off."""
-    global _STARTED
+    global _STARTED, _LOADING
     if not fritz_utils.GOOGLE_MCP_ENABLED:
         return
     with _LOCK:
         if _STARTED:
             return
-        _STARTED = True
-    threading.Thread(target=load, name="google-mcp-load", daemon=True).start()
+        _STARTED = _LOADING = True
+    threading.Thread(target=_load_then_done, name="google-mcp-load", daemon=True).start()
+
+
+def _load_then_done() -> None:
+    """start's load, on its thread; loading ends with it, however it ends."""
+    global _LOADING
+    try:
+        load()
+    finally:
+        with _LOCK:
+            _LOADING = False
+
+
+def loading() -> bool:
+    """Whether Google's tools are being loaded: start's load begun and not
+    yet ended (the brain's first seconds; LOAD_TIMEOUT_S at most)."""
+    with _LOCK:
+        return _LOADING
 
 
 def tools() -> dict[str, tuple[BaseTool, str]]:
@@ -870,6 +889,11 @@ def notice(name: str) -> str | None:
 
 AGENDA_EVERY_S = 300.0
 INBOX_EVERY_S = 120.0
+# How soon a desk's glance is due again while Google's tools are being
+# loaded (loading; the desk's feed adds its SLACK_S): a desk connects as the
+# brain starts, before they are, and would otherwise wait a whole cadence
+# for its first. A look then is only whether they are loaded yet: no call.
+LOADING_POLL_S = 2.0
 # The events kept, and the unread mail's subjects kept.
 AGENDA_MAX = 5
 INBOX_SHOWN = 3
@@ -1047,11 +1071,15 @@ class _Glance:
         """How long until another look is due: every_s after the last that
         came (when it came, not when its look began, which may have waited
         on Google, or on another call, for seconds), or after the last try
-        while they fail; every_s when none has been tried (the tools not
-        loaded yet, or not at all). For one of a day, at midnight at the
-        latest, and now if the last was tried on a day gone."""
+        while they fail. When none has been tried (the tools not loaded
+        when a desk last asked): LOADING_POLL_S while they are being loaded,
+        or once they are, else every_s (not loaded at all). For one of a
+        day, at midnight at the latest, and now if the last was tried on a
+        day gone."""
         if self.tried == float("-inf"):
-            return self.every_s
+            # loading() first: its load puts the tools in before it ends, so
+            # a load that ends between the two is seen by the second.
+            return LOADING_POLL_S if loading() or self.loaded() else self.every_s
         if self.tried_on != self._today():
             return 0.0
         due = self.fetched if self.payload is not None and not self.failing else self.tried
