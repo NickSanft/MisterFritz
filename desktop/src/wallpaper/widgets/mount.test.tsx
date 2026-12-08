@@ -18,6 +18,31 @@ describe("the widgets' state on the page", () => {
     expect(w.clockAt()).toBe(6_000);
   });
 
+  it("lets go of one the brain no longer feeds: its card goes, and no word of it from before comes back", () => {
+    const el = document.createElement("div");
+    const w = mountWidgets(el);
+    w.setScreen({ primary: true, work: { x: 0, y: 0, width: 1920, height: 1080 } });
+    w.setView(1, 1080);
+    const INBOX = { unread: 2, more: false, subjects: ["Tea", "Post"] };
+    w.hear("inbox", INBOX, 1_000);
+    w.hear("clock", CLOCK, 1_000);
+    const drawn = () => [...el.querySelectorAll<HTMLElement>(".widget")].map((c) => c.dataset.widget).sort();
+    expect(drawn()).toEqual(["clock", "inbox"]);
+    w.forget("inbox", 2_000);
+    expect(drawn()).toEqual(["clock"]);
+    // widgets_now's late answer, with what the shell kept before.
+    w.hear("inbox", INBOX, 1_500);
+    expect(drawn()).toEqual(["clock"]);
+    // Fed again since.
+    w.hear("inbox", INBOX, 2_500);
+    expect(drawn()).toEqual(["clock", "inbox"]);
+    // The clock let go of too, and one never heard.
+    w.forget("clock", 3_000);
+    w.forget("agenda", 3_000);
+    expect(w.clockAt()).toBeNull();
+    expect(drawn()).toEqual(["inbox"]);
+  });
+
   it("draws the cards it is told of, on the primary monitor", () => {
     const el = document.createElement("div");
     const w = mountWidgets(el);

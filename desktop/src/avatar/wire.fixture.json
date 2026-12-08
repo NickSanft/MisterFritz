@@ -22,6 +22,7 @@
     "wallpaperCovered": "wallpaper:covered",
     "wallpaperFritz": "wallpaper:fritz",
     "widgetSeen": "widget:seen",
+    "widgetGone": "widget:gone",
     "wallpaperScreen": "wallpaper:screen",
     "widgetSizes": "widget:sizes"
   },
@@ -235,6 +236,10 @@
     "companionWidget": {
       "name": "companion_widget",
       "args": ["name", "ttlS", "payload"]
+    },
+    "companionWidgetsFed": {
+      "name": "companion_widgets_fed",
+      "args": ["names"]
     },
     "widgetsNow": {
       "name": "widgets_now",

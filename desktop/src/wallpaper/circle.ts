@@ -46,12 +46,12 @@ export type NodeName = (typeof NODES)[number];
 
 /** The nodes drawn only once the brain has fed them: the owner's, which
  * it feeds only to the owner's desks with Google on (elsewhere they would
- * sit dark for good). Once heard, a node stays until the app restarts, as
- * the shell keeps every widget's last: nothing says one has gone. */
+ * sit dark for good). Once heard, a node stays until the brain says it
+ * no longer feeds this desk its widget (`widget:gone`). */
 export const ONCE_HEARD: readonly NodeName[] = ["agenda", "inbox"];
 
 /** The nodes to draw, in their order, `heard` saying whether the brain
- * has fed a widget yet. Pure. */
+ * has fed a widget, and not let go of it since (`widget:gone`). Pure. */
 export function nodesShown(heard: (name: NodeName) => boolean): NodeName[] {
   return NODES.filter((n) => !ONCE_HEARD.includes(n) || heard(n));
 }

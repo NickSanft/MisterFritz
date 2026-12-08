@@ -182,6 +182,13 @@ class TestTheServerFrames(unittest.TestCase):
         with self.assertRaises(ValidationError):
             cp.Reminder.model_validate({"schedule_id": 7, "text": "Tea."}, strict=True)
 
+    def test_fed_names_the_widgets_a_desk_is_fed(self):
+        frame = cp.parse_server_frame(json.dumps({"type": "fed", "widgets": ["clock", "desk"]}))
+        self.assertEqual((type(frame), frame.widgets), (cp.Fed, ["clock", "desk"]))
+        self.assertEqual(cp.parse_server_frame(json.dumps({"type": "fed", "widgets": []})).widgets, [])
+        with self.assertRaises(ValidationError):
+            cp.parse_server_frame(json.dumps({"type": "fed"}))
+
     def test_a_mood_must_be_one_of_his(self):
         for mood in ("dry", "pleased", "alarmed", "weary"):
             frame = cp.parse_server_frame(json.dumps({"type": "mood", "turn_id": "t1", "mood": mood}))
@@ -201,7 +208,7 @@ class TestTheUnions(unittest.TestCase):
     def test_every_frame_model_is_in_a_union(self):
         listed = union_members(cp.ClientFrame) | union_members(cp.ServerFrame)
         self.assertEqual(sorted(m.__name__ for m in self.FRAMES - listed), [])
-        self.assertEqual(len(self.FRAMES), 19)
+        self.assertEqual(len(self.FRAMES), 20)
 
     def test_ping_and_pong_go_both_ways(self):
         """The server pings and the client mirrors it (§ 2.2)."""

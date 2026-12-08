@@ -26,6 +26,10 @@ Where this differs from the plan's sketch, and why:
   widget's payload has a model of its own (WIDGET_PAYLOADS), generated to
   TypeScript; the Widget frame carries it as an object. ttl_s 0 means it
   holds until the next (PR 14).
+- Each subscribe is answered with fed (PR 17): the widgets of those asked
+  for that the server feeds this client, so a desk lets go of any other it
+  was fed before (the owner's agenda and inbox, once Google is off or the
+  desk is someone else's). A client that doesn't know the frame ignores it.
 
 Most models are declared ahead of the server code that sends or reads them,
 so the generated types are whole from the start. Which frames the server
@@ -219,6 +223,16 @@ class Widget(BaseModel):
     ttl_s: int
 
 
+class Fed(BaseModel):
+    """In answer to each subscribe, before any widget of it (PR 17): the
+    widgets of those asked for that the server feeds this client, in the
+    order asked. Any other it was fed before, it won't be: the owner's
+    agenda and inbox to a desk not the owner's or with Google off, or a
+    widget this server doesn't feed."""
+    type: Literal["fed"] = "fed"
+    widgets: list[str]
+
+
 # ── widget payloads (PR 14) ──────────────────────────────────────────────────
 
 class ClockPayload(BaseModel):
@@ -326,7 +340,7 @@ class Reminder(BaseModel):
 ClientFrame = Annotated[Union[Hello, Say, AudioEnd, Cancel, Subscribe, Ping, Pong],
                         Field(discriminator="type")]
 ServerFrame = Annotated[Union[Welcome, State, Stt, Token, Mood, Progress, Speech, Speak, Done,
-                              Error, Widget, Reminder, Ping, Pong],
+                              Error, Widget, Fed, Reminder, Ping, Pong],
                         Field(discriminator="type")]
 
 _CLIENT_FRAME: TypeAdapter = TypeAdapter(ClientFrame)

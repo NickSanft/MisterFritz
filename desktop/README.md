@@ -388,7 +388,9 @@ The widgets come from the brain over the one connection his window holds
 ([`widgetLink.ts`](src/avatar/widgetLink.ts)): on each welcome from a brain
 that offers them, it asks for all five, and hands each that comes to the
 shell, which passes it on to the scene and keeps the newest of each for a
-page that starts later. Asking for the weather has the brain fetch it from
+page that starts later. The brain answers each ask with the widgets it
+feeds this desk, and the shell lets go of any other it kept, its card and
+its node on the circle with it. Asking for the weather has the brain fetch it from
 Open-Meteo about every quarter hour while the desk is connected (one fetch,
 whoever asks). The agenda and the inbox come to your own desks alone, with
 Google on (the brain's README, *Google, read-only, yours alone*); asking
@@ -413,10 +415,10 @@ under way as *now*, a day's as *all day*, the rest at their start in the
 brain's zone, written as the clock is; five at most, then *and more
 today*; from midnight until the new day's comes, *Today's isn't in yet.*)
 and your inbox (how many are unread, *25+* at twenty-five or more, and
-the newest three subjects, each on its line). A desk that has had them
-keeps the last it had, dimmed, once the brain stops sending them (Google
-turned off, or the desk linked to someone else, and the brain started
-again) until the app starts again. Each is a
+the newest three subjects, each on its line). They go from a desk when
+the brain no longer sends them (Google turned off, or the desk linked to
+someone else, and the brain started again): it says so as the desk
+connects. Each is a
 quiet card: a faint panel in your mood's
 surface, its title in the theme's display face, times and figures in its
 monospace. A card shows once its widget has said something, and dims while

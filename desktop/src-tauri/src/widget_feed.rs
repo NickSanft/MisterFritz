@@ -4,7 +4,11 @@
 //! passes it on to the study scene's windows (`widget:seen`), keeping the
 //! newest of each for a page that starts later (`widgets_now`). One
 //! connection to the brain per device, as the plan chose, not one per
-//! window.
+//! window. The brain answers each subscribe with the widgets it feeds this
+//! desk (PR 17), which the page hands here too (`companion_widgets_fed`):
+//! any other kept is let go of, and the scene's windows told which
+//! (`widget:gone`), so the owner's agenda and inbox don't stay on a desk
+//! once Google is off or the desk is someone else's.
 //!
 //! The study circle reads only whether each is fresh (its threads are lit
 //! while it is); the widgets' cards read the payloads. Only the
@@ -21,6 +25,8 @@ use serde_json::Value;
 
 /// To each study scene window, one widget as it comes.
 pub const SEEN_EVENT: &str = "widget:seen";
+/// To each study scene window, the widgets let go of, by name.
+pub const GONE_EVENT: &str = "widget:gone";
 /// The most kept: the brain's `WIDGETS_MAX`.
 pub const MAX_WIDGETS: usize = 8;
 /// The largest payload kept, as JSON.
@@ -84,6 +90,20 @@ pub fn keep(name: &str, ttl_s: u32, payload: Value) -> Result<Seen, String> {
     }
     all.insert(name.to_owned(), Kept { ttl_s, at: Instant::now(), payload: payload.clone() });
     Ok(Seen { name: name.to_owned(), ttl_s, age_ms: 0, payload })
+}
+
+/// Let go of every widget kept but those named in `fed` (what the brain
+/// feeds this desk now); the names let go of, in order.
+pub fn keep_only(fed: &[String]) -> Vec<String> {
+    keep_only_in(&mut feed(), fed)
+}
+
+fn keep_only_in(all: &mut BTreeMap<String, Kept>, fed: &[String]) -> Vec<String> {
+    let gone: Vec<String> = all.keys().filter(|name| !fed.contains(name)).cloned().collect();
+    for name in &gone {
+        all.remove(name);
+    }
+    gone
 }
 
 /// Every widget kept, with its age at `now`.
@@ -155,5 +175,20 @@ mod tests {
         let mut keys: Vec<&str> = wire.as_object().unwrap().keys().map(String::as_str).collect();
         keys.sort_unstable();
         assert_eq!(keys, ["ageMs", "name", "payload", "ttlS"]);
+    }
+
+    #[test]
+    fn all_but_the_widgets_fed_are_let_go_of() {
+        // A map of its own: the feed is the process's, and other tests' own.
+        let kept = |p: Value| Kept { ttl_s: 0, at: Instant::now(), payload: p };
+        let mut all: BTreeMap<String, Kept> =
+            ["inbox", "clock", "agenda", "desk"].iter().map(|n| ((*n).to_owned(), kept(json!({"n": n})))).collect();
+        let fed: Vec<String> = ["clock", "desk", "weather"].iter().map(|n| (*n).to_owned()).collect();
+        assert_eq!(keep_only_in(&mut all, &fed), ["agenda", "inbox"]);
+        assert_eq!(all.keys().collect::<Vec<_>>(), ["clock", "desk"]);
+        assert_eq!(all["desk"].payload, json!({"n": "desk"}), "what is fed is kept as it was");
+        assert_eq!(keep_only_in(&mut all, &fed), Vec::<String>::new(), "nothing more to let go of");
+        assert_eq!(keep_only_in(&mut all, &[]), ["clock", "desk"]);
+        assert!(all.is_empty());
     }
 }

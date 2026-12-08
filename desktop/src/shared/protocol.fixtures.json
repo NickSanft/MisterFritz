@@ -285,6 +285,16 @@
         }
       },
       {
+        "why": "fed",
+        "frame": {
+          "type": "fed",
+          "widgets": [
+            "clock",
+            "weather"
+          ]
+        }
+      },
+      {
         "why": "reminder",
         "frame": {
           "type": "reminder",
@@ -1521,6 +1531,44 @@
             "temp_c": 11
           },
           "ttl_s": 1.5
+        }
+      },
+      {
+        "why": "fed without widgets",
+        "frame": {
+          "type": "fed"
+        }
+      },
+      {
+        "why": "fed.widgets: null where null isn't allowed",
+        "frame": {
+          "type": "fed",
+          "widgets": null
+        }
+      },
+      {
+        "why": "fed.widgets: a string for a list",
+        "frame": {
+          "type": "fed",
+          "widgets": "x"
+        }
+      },
+      {
+        "why": "fed.widgets: a list holding null where null isn't allowed",
+        "frame": {
+          "type": "fed",
+          "widgets": [
+            null
+          ]
+        }
+      },
+      {
+        "why": "fed.widgets: a list holding a number for a string",
+        "frame": {
+          "type": "fed",
+          "widgets": [
+            1
+          ]
         }
       },
       {

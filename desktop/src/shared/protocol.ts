@@ -194,6 +194,18 @@ export interface Widget {
 }
 
 /**
+ * In answer to each subscribe, before any widget of it (PR 17): the
+ * widgets of those asked for that the server feeds this client, in the
+ * order asked. Any other it was fed before, it won't be: the owner's
+ * agenda and inbox to a desk not the owner's or with Google off, or a
+ * widget this server doesn't feed.
+ */
+export interface Fed {
+  type: "fed";
+  widgets: string[];
+}
+
+/**
  * A schedule of this desk's identity has fired (PR 14): its 8-character
  * id (the one /schedule list shows, or the one Fritz gave for a one-shot
  * reminder) and what Fritz said, also posted to its Discord channel when it
@@ -339,7 +351,7 @@ export const WIDGET_NAMES = [
 ] as const satisfies readonly (keyof WidgetPayloads)[];
 
 export type ClientFrame = Hello | Say | AudioEnd | Cancel | Subscribe | Ping | Pong;
-export type ServerFrame = Welcome | State | Stt | Token | MoodFrame | Progress | Speech | Speak | Done | ErrorFrame | Widget | Reminder | Ping | Pong;
+export type ServerFrame = Welcome | State | Stt | Token | MoodFrame | Progress | Speech | Speak | Done | ErrorFrame | Widget | Fed | Reminder | Ping | Pong;
 
 /** Every `type` the server sends. */
 export const SERVER_FRAME_TYPES = [
@@ -354,6 +366,7 @@ export const SERVER_FRAME_TYPES = [
   "done",
   "error",
   "widget",
+  "fed",
   "reminder",
   "ping",
   "pong",
@@ -388,6 +401,7 @@ const SERVER_CHECKS: ReadonlyMap<string, Check> = new Map<string, Check>([
   ["done", shape({ type: oneOf(["done"]), turn_id: str, text: str, images: listOf(str), interrupted: bool })],
   ["error", shape({ type: oneOf(["error"]), turn_id: orNull(str), code: oneOf(ERROR_CODE_VALUES), text: str })],
   ["widget", shape({ type: oneOf(["widget"]), name: str, payload: isObj, ttl_s: int })],
+  ["fed", shape({ type: oneOf(["fed"]), widgets: listOf(str) })],
   ["reminder", shape({ type: oneOf(["reminder"]), schedule_id: str, text: str })],
   ["ping", shape({ type: oneOf(["ping"]), t: int })],
   ["pong", shape({ type: oneOf(["pong"]), t: int })],

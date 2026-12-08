@@ -1,11 +1,17 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
 import { COMPANION_STATUS_EVENT } from "../shared/link";
-import { Freshness, MAX_DELAY_MS, NOW_CMD, SEEN_EVENT, STATUS_CMD, delayOf, parseSeen } from "./feed";
+import { Freshness, GONE_EVENT, MAX_DELAY_MS, NOW_CMD, SEEN_EVENT, STATUS_CMD, delayOf, parseGone, parseSeen } from "./feed";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
 
 describe("the widgets as the shell passes them on", () => {
   it("are the shell's wire", () => {
     expect(SEEN_EVENT).toBe(fixture.events.widgetSeen);
+    expect(GONE_EVENT).toBe(fixture.events.widgetGone);
     expect(NOW_CMD).toBe(fixture.commands.widgetsNow.name);
     expect(STATUS_CMD).toBe(fixture.commands.companionStatus.name);
     expect(COMPANION_STATUS_EVENT).toBe(fixture.events.companionStatus);
@@ -44,6 +50,40 @@ describe("which widgets are fresh", () => {
     f.hear({ name: "inbox", ttlS: 240, ageMs: 300_000, payload: {} }, 0);
     expect(f.lit("inbox", 0, true)).toBe(false);
     expect(f.known("inbox")).toBe(true);
+  });
+
+  it("lets go of one the brain no longer feeds, and of no word of it from before", () => {
+    const f = new Freshness();
+    f.hear({ name: "inbox", ttlS: 240, ageMs: 0, payload: {} }, 1_000);
+    f.hear({ name: "clock", ttlS: 120, ageMs: 0, payload: {} }, 1_000);
+    f.forget("inbox", 2_000);
+    expect([f.known("inbox"), f.lit("inbox", 2_000, true)]).toEqual([false, false]);
+    expect(f.known("clock"), "the others kept").toBe(true);
+    expect(f.untilStale(2_000)).toBe(119_000);
+    // widgets_now's late answer, with what the shell kept before.
+    f.hear({ name: "inbox", ttlS: 240, ageMs: 1_500, payload: {} }, 3_000);
+    expect(f.known("inbox")).toBe(false);
+    // Fed again since.
+    f.hear({ name: "inbox", ttlS: 240, ageMs: 0, payload: {} }, 4_000);
+    expect(f.lit("inbox", 4_000, true)).toBe(true);
+    // One let go of that was never heard.
+    f.forget("agenda", 5_000);
+    expect(f.known("agenda")).toBe(false);
+  });
+
+  it("are let go of by name, as the shell says", () => {
+    expect(parseGone(["agenda", "inbox"])).toEqual(["agenda", "inbox"]);
+    expect(parseGone([])).toEqual([]);
+    for (const bad of [null, "agenda", { names: ["agenda"] }, ["agenda", 1]]) expect(parseGone(bad), String(bad)).toBeNull();
+    // The scene lets go of each, its card and its node (the page itself
+    // isn't run here).
+    const main = readFileSync(path.join(here, "main.ts"), "utf8");
+    const gone = main.slice(main.indexOf("me.listen<unknown>(GONE_EVENT"), main.indexOf("me.listen<unknown>(SEEN_EVENT"));
+    expect(gone).toContain("const names = parseGone(e.payload);");
+    expect(gone).toContain("fresh.forget(name, now);");
+    expect(gone).toContain("if (isWidget(name)) widgets.forget(name, now);");
+    expect(gone).toContain("refreshLit();");
+    expect(gone).toContain("redrawSoon();");
   });
 
   it("holds one with no ttl until the next", () => {

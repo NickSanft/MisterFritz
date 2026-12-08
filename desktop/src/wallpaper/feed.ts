@@ -4,10 +4,12 @@
  * and keeps the newest of each for a page that starts later
  * (`widgets_now`, each with its age); a widget holds for its `ttlS`
  * seconds (0: until the next), and none is fresh while the brain's link
- * isn't online.
+ * isn't online. One the brain no longer feeds this desk is let go of
+ * (`widget:gone`).
  */
 
 export const SEEN_EVENT = "widget:seen";
+export const GONE_EVENT = "widget:gone";
 export const NOW_CMD = "widgets_now";
 /** The brain's link now, for a page that starts after its last word. */
 export const STATUS_CMD = "companion_status";
@@ -34,19 +36,37 @@ export function parseSeen(v: unknown): Seen | null {
   return { name: o.name, ttlS: o.ttlS, ageMs: o.ageMs, payload: o.payload };
 }
 
+/** A `widget:gone`: the names let go of; null when it isn't one. */
+export function parseGone(v: unknown): string[] | null {
+  return Array.isArray(v) && v.every((n) => typeof n === "string") ? (v as string[]) : null;
+}
+
 /** What was heard of each widget, by the page's clock (milliseconds). */
 export class Freshness {
   private heard = new Map<string, { ttlS: number; at: number }>();
+  /** When each widget let go of was, by the page's clock. */
+  private gone = new Map<string, number>();
 
   /** `s` heard at `now`: kept unless what is kept already came later (a
-   * late answer to `widgets_now` never undoes a newer event). */
+   * late answer to `widgets_now` never undoes a newer event), or it came
+   * before the widget was let go of (one the shell kept then). */
   hear(s: Seen, now: number): void {
     const at = now - s.ageMs;
+    const left = this.gone.get(s.name);
+    if (left !== undefined && at < left) return;
     const was = this.heard.get(s.name);
     if (!was || at >= was.at) this.heard.set(s.name, { ttlS: s.ttlS, at });
   }
 
-  /** Whether widget `name` has been heard at all. */
+  /** Widget `name` let go of at `now` (the brain no longer feeds this
+   * desk it): unheard, until it is heard again after `now`. */
+  forget(name: string, now: number): void {
+    this.heard.delete(name);
+    this.gone.set(name, now);
+  }
+
+  /** Whether widget `name` has been heard, fresh or not, and not let go of
+   * since (`forget`). */
   known(name: string): boolean {
     return this.heard.has(name);
   }

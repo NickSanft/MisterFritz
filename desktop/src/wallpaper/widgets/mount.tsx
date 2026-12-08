@@ -18,6 +18,9 @@ export interface WidgetState {
   setScreen(s: Screen | null): void;
   setSaved(s: Partial<Record<WidgetName, Place>>): void;
   hear(name: WidgetName, payload: unknown, at: number): void;
+  /** Widget `name` let go of at `at`: its card goes, and a word of it
+   * from before then is not heard. */
+  forget(name: WidgetName, at: number): void;
   setLit(l: Partial<Record<WidgetName, boolean>>): void;
   setTick(t: number): void;
   setView(dpr: number, height: number): void;
@@ -48,6 +51,7 @@ export function mountWidgets(el: HTMLElement, report?: (sizes: Sizes, on: Measur
   const [screen, setScreen] = createSignal<Screen | null>(null);
   const [saved, setSaved] = createSignal<Partial<Record<WidgetName, Place>>>({});
   const [heard, setHeard] = createSignal<Partial<Record<WidgetName, Heard>>>({});
+  const gone = new Map<WidgetName, number>();
   const [lit, setLit] = createSignal<Partial<Record<WidgetName, boolean>>>({});
   const [tick, setTick] = createSignal(0);
   const [view, setView] = createSignal({ dpr: 1, height: 0 });
@@ -135,8 +139,22 @@ export function mountWidgets(el: HTMLElement, report?: (sizes: Sizes, on: Measur
   return {
     setScreen,
     setSaved,
-    // The newer kept: a late answer never undoes an event.
-    hear: (name, payload, at) => setHeard((h) => (h[name] && h[name]!.at > at ? h : { ...h, [name]: { payload, at } })),
+    // The newer kept: a late answer never undoes an event, nor brings
+    // back one let go of since.
+    hear: (name, payload, at) => {
+      const left = gone.get(name);
+      if (left !== undefined && at < left) return;
+      setHeard((h) => (h[name] && h[name]!.at > at ? h : { ...h, [name]: { payload, at } }));
+    },
+    forget: (name, at) => {
+      gone.set(name, at);
+      setHeard((h) => {
+        if (!(name in h)) return h;
+        const rest = { ...h };
+        delete rest[name];
+        return rest;
+      });
+    },
     setLit,
     setTick,
     setView: (dpr, height) => setView({ dpr, height }),

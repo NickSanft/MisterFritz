@@ -1411,6 +1411,16 @@ class TestWidgets(CompanionTest):
             if f["type"] == "widget" and (name is None or f["name"] == name):
                 return f
 
+    def fed(self, ws, timeout=10.0):
+        """The next fed frame's widgets, and the frames before it."""
+        end = time.monotonic() + timeout
+        before = []
+        while True:
+            f = receive(ws, max(0.1, end - time.monotonic()))
+            if f["type"] == "fed":
+                return f["widgets"], before
+            before.append(f)
+
     def test_each_named_widget_comes_at_once(self):
         ws, _ = self.desk()
         self.subscribe(ws, "desk", "clock", "weather")
@@ -1432,6 +1442,17 @@ class TestWidgets(CompanionTest):
             times = [self.widget(ws, "clock") for _ in range(3)]
         self.assertEqual(len(times), 3)
 
+    def test_each_ask_is_answered_first_with_what_it_is_fed(self):
+        """PR 17: before any widget of it, the desk is told which it is
+        fed, in the order asked, so it can let go of the rest."""
+        ws, _ = self.desk()
+        self.subscribe(ws, "desk", "nowplaying", "clock", "desk")
+        fed, before = self.fed(ws)
+        self.assertEqual(fed, ["desk", "clock"])
+        self.assertNotIn("widget", [f["type"] for f in before])
+        self.subscribe(ws)
+        self.assertEqual(self.fed(ws)[0], [])
+
     def test_a_widget_it_doesnt_feed_is_let_be(self):
         ws, _ = self.desk()
         self.subscribe(ws, "nowplaying", "clock", "clock")
@@ -1452,6 +1473,7 @@ class TestWidgets(CompanionTest):
         self.stack.enter_context(patch.dict(google_mcp.GLANCES, {"inbox": inbox}))
         other, _ = self.desk(client={"id": "other-pc", "name": "Other", "caps": ["text"]})
         self.subscribe(other, "inbox", "clock")
+        self.assertEqual(self.fed(other)[0], ["clock"], "told it isn't fed the inbox")
         self.assertEqual(self.widget(other)["name"], "clock")
         session = next(s for s in companion_api._SESSIONS if s.identity == "desktop-other-pc")
         self.assertEqual(len(session.feed), 1, "no feed for the inbox")
@@ -1460,6 +1482,7 @@ class TestWidgets(CompanionTest):
         ws, welcome = self.desk()
         self.assertEqual(welcome["identity"], "discord-1")
         self.subscribe(ws, "inbox")
+        self.assertEqual(self.fed(ws)[0], ["inbox"])
         self.assertEqual(self.widget(ws, "inbox"), {"type": "widget", "name": "inbox", "ttl_s": 200, "payload": {
             "unread": 3, "more": False, "subjects": ["Tea"]}})
         # And again just after its next look is due (here at once, and

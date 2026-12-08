@@ -4,7 +4,7 @@ import protocolFixtures from "../shared/protocol.fixtures.json";
 import { CompanionClient, subscribeFrame, type SocketLike } from "../shared/companion";
 import { WIDGET_NAMES } from "../shared/protocol";
 import { WIDGETS } from "../wallpaper/widgets/layout";
-import { WANTED, WIDGET_CMD, linkWidgets, type Handed } from "./widgetLink";
+import { FED_CMD, WANTED, WIDGET_CMD, linkWidgets, type Handed } from "./widgetLink";
 
 class FakeSocket implements SocketLike {
   sent: unknown[] = [];
@@ -43,7 +43,8 @@ function harness() {
     wallNow: () => 0,
   });
   const handed: Handed[] = [];
-  const off = linkWidgets(client, { hand: async (w) => void handed.push(w) });
+  const fed: string[][] = [];
+  const off = linkWidgets(client, { hand: async (w) => void handed.push(w), fed: async (names) => void fed.push(names) });
   const connect = (caps: string[]) => {
     client.configure({ url: "ws://127.0.0.1:8001/companion", token: "t".repeat(43), client: { id: "desk", name: "Desk" } });
     const s = sockets[sockets.length - 1]!;
@@ -51,7 +52,7 @@ function harness() {
     s.frame({ ...sample("welcome"), server_caps: caps });
     return s;
   };
-  return { client, connect, handed, off, sockets };
+  return { client, connect, fed, handed, off, sockets };
 }
 
 describe("the widgets, for the study scene", () => {
@@ -61,6 +62,8 @@ describe("the widgets, for the study scene", () => {
     for (const name of WANTED) expect(WIDGET_NAMES).toContain(name);
     expect(WIDGET_CMD).toBe(fixture.commands.companionWidget.name);
     expect(fixture.commands.companionWidget.args).toEqual(["name", "ttlS", "payload"]);
+    expect(FED_CMD).toBe(fixture.commands.companionWidgetsFed.name);
+    expect(fixture.commands.companionWidgetsFed.args).toEqual(["names"]);
     const valid = protocolFixtures.client.valid.subscribe as { type: string; widgets: string[] };
     expect(subscribeFrame(valid.widgets)).toEqual(valid);
   });
@@ -107,5 +110,22 @@ describe("the widgets, for the study scene", () => {
     h.off();
     s.frame({ type: "widget", name: "clock", payload: {}, ttl_s: 120 });
     expect(h.handed).toHaveLength(2);
+  });
+
+  it("are told to the shell as the brain answers which it feeds this desk", () => {
+    const h = harness();
+    const s = h.connect(["text", "widgets"]);
+    // The brain's own sample, then an answer without the owner's.
+    s.frame(sample("fed"));
+    s.frame({ type: "fed", widgets: ["clock", "weather", "desk"] });
+    s.frame({ type: "fed", widgets: [] });
+    expect(h.fed).toEqual([sample("fed").widgets, ["clock", "weather", "desk"], []]);
+    // One it can't read is let be.
+    s.frame({ type: "fed", widgets: "clock" });
+    s.frame({ type: "fed" });
+    expect(h.fed).toHaveLength(3);
+    h.off();
+    s.frame({ type: "fed", widgets: ["clock"] });
+    expect(h.fed).toHaveLength(3);
   });
 });

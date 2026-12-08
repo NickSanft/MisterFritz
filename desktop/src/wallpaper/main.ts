@@ -26,7 +26,7 @@ import { COMPANION_STATUS_EVENT, parseCompanionStatus } from "../shared/link";
 import { GET_SETTINGS_CMD, SETTINGS_EVENT } from "../shared/settings";
 import { glowAt, paint, rampOf, type Ramp } from "./backdrop";
 import { NODES, drawCircle, inkOf, makeGlyphs, nodeAngles, nodesShown, openArc, radiusFor, type Ink } from "./circle";
-import { Freshness, NOW_CMD, SEEN_EVENT, STATUS_CMD, delayOf, parseSeen } from "./feed";
+import { Freshness, GONE_EVENT, NOW_CMD, SEEN_EVENT, STATUS_CMD, delayOf, parseGone, parseSeen } from "./feed";
 import { FRITZ_CMD, FRITZ_EVENT, Follow, parsePlace } from "./follow";
 import { TILE, grainOf, noiseTile, type Grain } from "./grain";
 import { COVERED_CMD, COVERED_EVENT, SCENE_FPS, SceneRun } from "./scene";
@@ -352,6 +352,18 @@ async function boot(): Promise<void> {
   });
   const link = await asked(STATUS_CMD, () => linkEvents, (v) => parseCompanionStatus(v) ?? undefined);
   if (link) online = link.link === "online";
+  // One the brain no longer feeds this desk: its card and node go.
+  await me.listen<unknown>(GONE_EVENT, (e) => {
+    const names = parseGone(e.payload);
+    if (!names) return;
+    const now = performance.now();
+    for (const name of names) {
+      fresh.forget(name, now);
+      if (isWidget(name)) widgets.forget(name, now);
+    }
+    refreshLit();
+    redrawSoon();
+  });
   await me.listen<unknown>(SEEN_EVENT, (e) => {
     const s = parseSeen(e.payload);
     if (!s) return;

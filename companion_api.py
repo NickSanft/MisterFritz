@@ -118,7 +118,7 @@ from bot_adapters import fritz_error, run_blocking
 import widgets
 from companion_protocol import (CLOSE_BAD_FRAME, CLOSE_BAD_TOKEN, CLOSE_FULL, CLOSE_GONE_QUIET,
                                 CLOSE_NO_HELLO, CLOSE_UNSUPPORTED, PROTOCOL_VERSION, AudioEnd, BadFrame,
-                                Cancel, Done, Error, Hello, Mood, Ping, Pong, Progress, Say, Speak,
+                                Cancel, Done, Error, Fed, Hello, Mood, Ping, Pong, Progress, Say, Speak,
                                 Reminder, State, Stt, Subscribe, Token, Welcome, Widget,
                                 parse_client_frame)
 from fritz_utils import MessageSource, canonical_user_id, resolve_identity
@@ -504,16 +504,18 @@ _TURN_ID_SCAN_CHARS = 1024
 
 def _subscribe(session: _Session, names: list[str]) -> None:
     """The widgets `session` asked for, in place of any before: the feed is
-    started again for them, or stopped for none."""
+    started again for them, or stopped for none. The desk is told first
+    which of them it is fed (Fed), so it lets go of any other it had."""
     wanted = [n for n in dict.fromkeys(names) if n in widgets.WIDGETS]
     if len(wanted) < len(set(names)):
         logger.info("companion: %s asked for widgets this brain doesn't feed: %d let be",
                     session.canonical_id, len(set(names)) - len(wanted))
     session.widgets = frozenset(wanted)
     _stop_feed(session)
-    for name in wanted:
-        if not widgets.fed_to(name, session.identity):
-            continue    # the owner's (the agenda, the inbox) to another desk
+    # The owner's (the agenda, the inbox) to the owner's desks alone.
+    fed = [n for n in wanted if widgets.fed_to(n, session.identity)]
+    session.send(Fed(widgets=fed))
+    for name in fed:
         feed = _tick(session, name) if name in widgets.TIMED else _send_widget(session, name)
         session.feed.append(asyncio.create_task(feed))
 

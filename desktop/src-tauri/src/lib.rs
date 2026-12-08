@@ -653,6 +653,21 @@ async fn companion_widget(
     Ok(())
 }
 
+/// The widgets the brain feeds this desk now, its answer to the avatar
+/// page's subscribe: every other kept is let go of, and the study scene's
+/// windows are told which (`widget:gone`). Only his page says so.
+#[tauri::command]
+async fn companion_widgets_fed(app: AppHandle, webview: tauri::Webview, names: Vec<String>) -> Result<(), String> {
+    from_the_avatar(webview.label())?;
+    let gone = widget_feed::keep_only(&names);
+    if !gone.is_empty() {
+        for label in wallpaper::labels() {
+            let _ = app.emit_to(label.as_str(), widget_feed::GONE_EVENT, &gone);
+        }
+    }
+    Ok(())
+}
+
 /// Every widget heard so far, with its age: for a study scene page that
 /// starts after them.
 #[tauri::command]
@@ -1504,6 +1519,7 @@ pub fn run() {
             wallpaper_screen,
             wallpaper_clock,
             companion_widget,
+            companion_widgets_fed,
             widgets_now,
             place_widget,
             unplace_widget,
@@ -1693,9 +1709,10 @@ mod tests {
         assert_eq!(events["wallpaperCovered"], crate::wallpaper::COVERED_EVENT);
         assert_eq!(events["wallpaperFritz"], crate::wallpaper::FRITZ_EVENT);
         assert_eq!(events["widgetSeen"], crate::widget_feed::SEEN_EVENT);
+        assert_eq!(events["widgetGone"], crate::widget_feed::GONE_EVENT);
         assert_eq!(events["wallpaperScreen"], crate::wallpaper::SCREEN_EVENT);
         assert_eq!(events["widgetSizes"], crate::widget_layout::SIZES_EVENT);
-        assert_eq!(events.len(), 21, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 22, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
