@@ -11,13 +11,31 @@ _Planned 29 November 2026._
   - Three adversarial checkers: codebase accuracy, GW2 API accuracy and key security. Their 40 findings were folded into a first draft of this plan.
 - **Plan review.** Four more checkers read that draft: citations, API facts and sources, an attempt to break the gate, and completeness against the 40 earlier findings. Their 71 findings are folded in here. The largest were re-verified by hand.
 
-**Verified against.** File:line references are checked against `fb77712` (2026-11-29). GW2 API behaviour was probed live, without a real key, on 2026-11-29. Nothing has been run with a real key; § Experiments lists what that must settle.
+**Verified against.** File:line references were checked against `fb77712` (2026-11-29) and re-cited against `67c4496` (2026-12-08; § Re-checked against master). GW2 API behaviour was probed live, without a real key, on 2026-11-29. Nothing has been run with a real key; § Experiments lists what that must settle.
 
 > **Read this first.** Four things shape everything below.
 > 1. **The owner's own setup has no Discord.** The brain runs as `main_local.py` (web chat and desk), which never runs beside `main_discord.py` (`main_local.py:11-15`). A Discord-only registration would leave GW2 dead on the owner's own machine, so v1 also has a host-side way in (§ Key handling).
 > 2. **A GW2 key leaks today the moment anyone types one.** It is checkpointed, logged at DEBUG, mined for memories, shown on the desk card, and carried by the relay, `/tell`, `/schedule add` and `/voice`. The guard against that (G1) ships first and is worth having without GW2. One more leak is only latent: discord.py would log raw gateway payloads at DEBUG if its logger followed `LOG_LEVEL`, and its own log handler sits outside any filter Fritz installs.
 > 3. **One thread per identity.** With `THREADS_PER_CHANNEL` off (the default), a GW2 answer given in a DM is replayed to the model on the user's next guild @mention. Withholding the tools is not enough; the gate must also withhold that history (§ The gate).
-> 4. **Wait for PR 13 to finish.** PR 13's desk_note commit and plan 14's PR 15 (`owner_only_tools`) claim the same spot in the executor (`mister_fritz.py:868-897`). All three should go through one per-user tool helper. Re-cite every line here once PR 13 lands.
+> 4. **One per-user tool helper.** PR 13's desk_note and plan 14's Google tools (PR 15) landed first and made it: `_per_user_tools` (`mister_fritz.py:865-892`), whose names are already in the agent cache key (`:947`). GW2 joins it (§ Re-checked against master).
+
+---
+
+## Re-checked against master (2026-12-08)
+
+Every file:line was re-cited against `67c4496`. 91 references had moved; each correction was checked against the line it names. Since `fb77712`, PR 13's last two commits, plan 14's PRs 15–17 and the `.env.bak*` ignore have landed. What changed beyond line numbers, and what each slice does about it, superseding the text below where they differ:
+
+- **The per-user tool helper exists, so P0 and P1 are done.** It is `_per_user_tools(user_id)` (`mister_fritz.py:865-892`), made for desk_note and extended with Google's tools; no `owner_only_tools` exists. It returns `(tools, decided)`, and `decided`, the tool names, is already the cache key's fifth element (`:947`). **G5** widens it to `_per_user_tools(user_id, *, surface=None, private=False)` and puts the GW2 part in its own `try` after Google's, so a GW2 fault never drops desk_note or Google. The outcome folds into `decided` as the GW2 tool names plus `("gw2", rev)`, with `tools.update(...)` the `try`'s last statement. A closed gate adds nothing, so the key is exactly today's. This replaces the sketch in § The gate, and the helper's docstring ("the settings are all it goes by") changes with it.
+- **The helper is surface-blind today.** desk_note and Google's tools reach every owner turn: a guild @mention, `/voice`, a scheduled post to a guild channel, a Telegram group and the web chat. G5's `surface`/`private` plumbing is all new, and GW2 is the first gate to use it. It does not change Google's gating.
+- **Tools can set per-turn flags.** Google's tools set `turn_flags.untrusted` and `read_the_web` from inside cached tools, through `config["metadata"]["turn_flags"]` (`google_mcp.py:591-624`, `:835-844`). **G5:** each GW2 tool takes `config` and sets `turn_flags.gw2_ran` before it calls ArenaNet, instead of the executor scanning ToolMessages (§ Memory, step 1). The reply is marked `gw2` in both the whole and the interrupted branch (`mister_fritz.py:1183-1189`).
+- **desk_note is a way around the history filter.** On every owner turn with desks served, the note goes into the system prompt (`mister_fritz.py:1055-1058`), outside the history. A private GW2 turn could leave GW2 data in it for a guild turn to read. **G5:** desk_note refuses on a turn where `gw2_ran` is set, the way `schedule_message` refuses after a Google read. The DM-then-guild test covers the note.
+- **`time_tool` would tell anyone that GW2 is used.** `/health`, open to every Discord user, lists every `tool.*` latency and the last error's name (`bot_commands.py:883-906`). Google logs its call times instead (`google_mcp.py:629-631`) and counts its errors as `tool.error.google` (`mister_fritz.py:1485`). **G5/G6:** no `time_tool("gw2_…")`. Durations are logged at INFO, the fixed `gw2.*` counters stay (`/health` does not list them), errors count as `tool.error.gw2`, and a test checks that `/health` shows no `gw2` text.
+- **The "a URL is a way out" rule.** After a Google read the repo refuses every tool that sends model-chosen text off the machine (`google_mcp.NOT_AFTER_READING`). GW2's `character=` goes into a URL path. **G5** sends only a character name found in the account's own character list (the 10-minute cache), so nothing model-chosen leaves. Item names never leave, since they go through the local index.
+- **Leak #10 has a mechanism to reuse.** `_words_tool` (`mister_fritz.py:1445-1452`) logs a failed tool by name and length only. **G2** makes GW2's fixed-text errors `ValueError` subclasses, so the model gets the sentence (`:1526-1527`). They are raised `from None`, with no path-like `/x/` text (`_MENTIONS_A_PATH`, `:1436`). **G5** adds the GW2 tools to `_words_tool`; its pin at `tests/test_mister_fritz.py:1204` changes.
+- **All three entry points start background jobs.** Google's loader starts from `main_discord.py:643-645`, `main_telegram.py:130-132` and `main_local.py:213-216`. **G6** starts the item index the same way from all three, modelled on `google_mcp.start`.
+- **Settings.** `GOOGLE_MCP_ENABLED` is live now, so § Current state's example of a "does nothing yet" setting is `COMPANION_BIND` (`fritz_utils.py:357`, warning at `:1413-1420`). **G2** also pins the four GW2 settings in `tests/conftest.py`'s loop (`:98-106`), so a developer's `.env` cannot change test outcomes. New modules go into `py-modules` in alphabetical order (`pyproject.toml:188-226`).
+- **The secret's folder.** Google's tokens live in `%APPDATA%\com.divora.fritz\google` (`fritz_utils.py:380-383`). The GW2 secret goes beside the app's other files, in Local rather than Roaming: `%LOCALAPPDATA%\com.divora.fritz\gw2-secret.bin`. `validate_config`'s `.env` warning also covers `.env.bak*`, the copies `setup.py --google` leaves beside `.env` (`scripts/setup.py:317-320`). The threat model names workspace-mcp as another process running as the bot's own user.
+- **Dependencies.** `cryptography` now also arrives through `mcp` (`pyjwt[crypto]`). G2 still declares it directly. `pywin32` arrives through `mcp` on Windows, but DPAPI stays on `ctypes`.
 
 ---
 
@@ -36,13 +54,13 @@ There is one deliberate exception for everyone: **a GW2 API key or subtoken past
 
 **Feasible. Size L: seven small PRs (G1–G7), five new top-level modules, plus G8 if asked.**
 
-The gate is the cheap part. The executor already builds per-user closure tools and caches agents on exactly what they capture (`mister_fritz.py:868-897`). Callers with no extra tools stay on the shared agent and `CACHED_SYSTEM_PROMPT` (`:918-920`, `:1324-1328`). So "only after the key" comes down to:
+The gate is the cheap part. The executor already builds per-user closure tools and caches agents on exactly what they capture (`mister_fritz.py:914-947`). Callers with no extra tools stay on the shared agent and `CACHED_SYSTEM_PROMPT` (`:969-970`, `:1395-1399`). So "only after the key" comes down to:
 - a store read per turn;
 - one more element in the cache key;
 - a history filter;
 - a new `surface` and `private` pair on `ask_stuff`, so the gate knows where a turn came from.
 
-`MessageSource` cannot provide that pair: the web chat sends `DISCORD_TEXT_AND_IMAGE` whenever images are attached (`admin_panel.py:1036`), and the scheduler sends `LOCAL` (`scheduler.py:254`).
+`MessageSource` cannot provide that pair: the web chat sends `DISCORD_TEXT_AND_IMAGE` whenever images are attached (`admin_panel.py:1036`), and the scheduler sends `LOCAL` (`scheduler.py:259`).
 
 The expensive part is keeping the key out of Fritz's text pipeline, logs and error paths. That costs about as much as the GW2 features themselves.
 
@@ -115,56 +133,56 @@ Two limits to be honest about:
 
 - **Tools.**
   - The default set is 10 tools at about 1,900 schema tokens (`fritz_utils.py:135-137`).
-  - Per-user closures (the schedule factories, `agent_tools.py:498-574`) are added only when `channel_id` and `schedule_manager` are both present (`mister_fritz.py:868-881`). Today that means only Discord messages.
-  - The cache key is `(include_file_tools, channel_id, user_id, id(schedule_manager))` (`:897`), in a FIFO of 64 (`:1452-1453`) that is never cleared on `/forget`.
-  - `skills/` is merged after `extra_tools`, so a skill would replace a closure of the same name (`agent_tools.py:597-599`).
+  - Per-user closures (the schedule factories, `agent_tools.py:512-596`) are added only when `channel_id` and `schedule_manager` are both present (`mister_fritz.py:914-927`). Today that means only Discord messages.
+  - The cache key is `(include_file_tools, channel_id, user_id, id(schedule_manager))` (`:947`), in a FIFO of 64 (`:1562-1563`) that is never cleared on `/forget`.
+  - `skills/` is merged after `extra_tools`, so a skill would replace a closure of the same name (`agent_tools.py:658-660`).
 - **History.**
-  - `THREADS_PER_CHANNEL` defaults to off (`fritz_utils.py:673`), and `thread_id_for` then returns the bare identity (`:1005-1006`). One LangGraph thread therefore holds a user's DMs, guild @mentions, `/voice`, scheduled jobs and any linked web chat.
-  - The executor replays the history window to the model on every turn (`mister_fritz.py:1004-1013`).
+  - `THREADS_PER_CHANNEL` defaults to off (`fritz_utils.py:692`), and `thread_id_for` then returns the bare identity (`:1024-1025`). One LangGraph thread therefore holds a user's DMs, guild @mentions, `/voice`, scheduled jobs and any linked web chat.
+  - The executor replays the history window to the model on every turn (`mister_fritz.py:1062-1071`).
 - **Identity.**
-  - `ask_stuff` resolves `IDENTITY_LINKS` once (`mister_fritz.py:1207`) and puts the resolved id in `metadata` (`:1235`), which reaches `agent_config` and every callback (`:1036`).
-  - `resolve_identity` is one hop (`fritz_utils.py:826-829`).
-  - Two surfaces already arrive resolved and so take a second hop under a chain: the web chat (`admin_panel.py:683`, then `:1207`) and reminders booked in conversation. `validate_config` already warns about both (`fritz_utils.py:946-981`).
+  - `ask_stuff` resolves `IDENTITY_LINKS` once (`mister_fritz.py:1269`) and puts the resolved id in `metadata` (`:1297`), which reaches `agent_config` and every callback (`:1094`).
+  - `resolve_identity` is one hop (`fritz_utils.py:845-848`).
+  - Two surfaces already arrive resolved and so take a second hop under a chain: the web chat (`admin_panel.py:683`, then `:1269`) and reminders booked in conversation. `validate_config` already warns about both (`fritz_utils.py:965-1000`).
   - `forget_all` deliberately does **not** resolve: each operation resolves at its own entry (`privacy.py:398-401`, `forget_alias` at `:425-431`), and `export_user_data` likewise (`:443-446`).
 - **Surfaces.**
 
   | Surface | `ask_stuff` call | Private? | Identity proven by |
   |---|---|---|---|
-  | Discord message | `main_discord.py:559-568`; DMs at `:454` | DM yes, guild no | Discord |
+  | Discord message | `main_discord.py:568-577`; DMs at `:460` | DM yes, guild no | Discord |
   | Discord `/voice` | `bot_commands.py:984-988` | no (plays in a guild voice channel, or posts the audio to the channel) | Discord |
-  | Telegram | `main_telegram.py:58-61`, `:88-91` | private chat yes | Telegram |
+  | Telegram | `main_telegram.py:75-78`, `:105-108` | private chat yes | Telegram |
   | Web chat | `admin_panel.py:1063-1074` | per session | **a shared password and a typed name** (`admin_panel.py:655-660`) |
-  | Desk | `companion_api.py:803` | yes | `COMPANION_TOKEN` |
-  | Scheduler | `scheduler.py:253-262`, as the schedule's creator | depends on where it posts | the creator's earlier turn |
+  | Desk | `companion_api.py:814` | yes | `COMPANION_TOKEN` |
+  | Scheduler | `scheduler.py:258-267`, as the schedule's creator | depends on where it posts | the creator's earlier turn |
 
 - **Slash commands.**
-  - `tree.sync()` runs globally on every `on_ready` (`main_discord.py:325-335`). A sync failure is only printed (`:334-335`).
+  - `tree.sync()` runs globally on every `on_ready` (`main_discord.py:331-341`). A sync failure is only printed (`:340-341`).
   - Groups set `contexts` and `installs` on the Group, because subcommands drop them (`bot_commands.py:1198-1211`, `:1460-1465`).
   - `/help` is static and ephemeral (`:908-939`).
   - The ephemeral guard to copy is `_require_admin` (`:349-364`).
   - Discord caps descriptions at 100 characters, and discord.py does not check explicit ones. `/forget all`'s description is already 85 (`:784`).
-  - The docs test finds groups by AST (`tests/test_docs_match_the_code.py:133-159`), and the README slash table must list each group (`:177-186`).
+  - The docs test finds groups by AST (`tests/test_docs_match_the_code.py:134-160`), and the README slash table must list each group (`:178-187`).
 - **Logging.**
   - `init_logging` puts one handler on root (`observability.py:82-90`).
-  - `client.run(DISCORD_BOT_TOKEN)` passes no `log_handler` (`main_discord.py:635`). discord.py then gives the `discord` logger its own handler at INFO (venv `discord/client.py:920-926`, `discord/utils.py:1380-1392`). That keeps `gateway.py:509`'s DEBUG payload dump off today, but writes every `discord.*` record through a handler no root filter sees.
+  - `client.run(DISCORD_BOT_TOKEN)` passes no `log_handler` (`main_discord.py:647`). discord.py then gives the `discord` logger its own handler at INFO (venv `discord/client.py:920-926`, `discord/utils.py:1380-1392`). That keeps `gateway.py:509`'s DEBUG payload dump off today, but writes every `discord.*` record through a handler no root filter sees.
   - uvicorn keeps its own logging config (`admin_panel.py:1638-1647`).
   - `_JsonFormatter` formats `exc_info` itself (`observability.py:64-65`).
 - **Storage.**
   - `fritz.db` runs in WAL mode (`workspace_store.py:33`), and a lazy `_init_db` is the house style (`:27-42`).
-  - `cryptography` 46.0.3 is pinned (`requirements.txt:124`) but arrives only transitively, through `msoffcrypto-tool` (`pyproject.toml:60`) and unstructured → unstructured-client (`requirements.txt:383-384`). `keyring` is not installed.
-  - Every new top-level module must be in `py-modules` (`pyproject.toml:184`, `tests/test_packaging.py:223-233`).
-  - `brain_lock` locks only the Chroma store (`brain_lock.py:76-101`), because embedded Chroma is unsafe from two processes.
+  - `cryptography` 46.0.3 is pinned (`requirements.txt:124`) but arrives only transitively, through `msoffcrypto-tool` (`pyproject.toml:64`) and unstructured → unstructured-client (`requirements.txt:383-384`). `keyring` is not installed.
+  - Every new top-level module must be in `py-modules` (`pyproject.toml:188`, `tests/test_packaging.py:223-233`).
+  - `brain_lock` locks only the Chroma store (`brain_lock.py:78-105`), because embedded Chroma is unsafe from two processes.
 - **Settings.**
-  - The house pattern is `RELAY_ENABLED` (`fritz_utils.py:281`) and `COMPANION_ENABLED` (`:346`), checked in `validate_config` (`:1203`).
-  - Settings are declared in one batch ahead of the code, each with a "does nothing yet" warning until it is live. See `GOOGLE_MCP_ENABLED`, defined at `fritz_utils.py:364`, with the rationale at `:331-345` and the warning at `:1408-1413`.
-  - Every setting needs a README row and a `.env.example` line (`tests/test_docs_match_the_code.py:95-113`). The scan treats any SCREAMING_CASE first argument or `os.environ` subscript in a top-level module as a setting (`:27`, `:45-62`), except the `NOT_SETTINGS` list (`:29-34`).
+  - The house pattern is `RELAY_ENABLED` (`fritz_utils.py:281`) and `COMPANION_ENABLED` (`:345`), checked in `validate_config` (`:1222`).
+  - Settings are declared in one batch ahead of the code, each with a "does nothing yet" warning until it is live. See `GOOGLE_MCP_ENABLED`, defined at `fritz_utils.py:366`, with the rationale at `:331-344` and the warning at `:1408-1413`.
+  - Every setting needs a README row and a `.env.example` line (`tests/test_docs_match_the_code.py:96-114`). The scan treats any SCREAMING_CASE first argument or `os.environ` subscript in a top-level module as a setting (`:27`, `:46-62`), except the `NOT_SETTINGS` list (`:29-36`).
   - `load_dotenv()` reads the repo-root `.env` (`fritz_utils.py:14`), which compose also uses (`docker-compose.yml:18`).
   - `tests/test_deployment_state.py` lists mounted state in `STATE_PATHS` (`:38-47`) and unmounted state as comments, with reasons (`:60-65`).
 - **Tests that pin interfaces G-slices touch.**
-  - `tests/test_companion_api.py:241-248` holds `FakeAskStuff` to `ask_stuff`'s exact signature.
-  - Three tests pin `forget_all`'s result keys: `tests/test_privacy.py:402-416`, `tests/test_relay_privacy.py:865-897`, and `tests/test_bot_commands.py:939-942` (through `_forget_all_report`, which reads `result[key]`, `bot_commands.py:300-320`).
+  - `tests/test_companion_api.py:242-249` holds `FakeAskStuff` to `ask_stuff`'s exact signature.
+  - Three tests pin `forget_all`'s result keys: `tests/test_privacy.py:406-420`, `tests/test_relay_privacy.py:866-897`, and `tests/test_bot_commands.py:940-942` (through `_forget_all_report`, which reads `result[key]`, `bot_commands.py:300-320`).
   - `tests/test_discord_commands.py:390`, `:481` assert one `add_cog`.
-- **CI.** It runs the Python suite on ubuntu only (`.github/workflows/ci.yml:31`); the Windows job builds the desktop app (`:105-112`). `tests/conftest.py:73-80` sandboxes only env-configured paths.
+- **CI.** It runs the Python suite on ubuntu only (`.github/workflows/ci.yml:31`); the Windows job builds the desktop app (`:105-112`). `tests/conftest.py:72-84` sandboxes only env-configured paths.
 - **Privacy.**
   - `forget_all` operations: `privacy.py:402-413`.
   - `export_user_data` sections: `:456-463`.
@@ -178,20 +196,20 @@ Each row names the slice that closes it.
 
 | # | Path | Evidence | Closed by |
 |---|---|---|---|
-| 1 | A key pasted into a turn is checkpointed as a HumanMessage | `mister_fritz.py:1254-1257` | G1 |
-| 2 | …logged at DEBUG as the prompt, and pretty-printed | `:1228`, `:1273-1276` | G1 |
-| 3 | …sent to memory extraction (cut at 600 characters, so a 72-character key survives), and `save_memory` is a default tool | `:1311-1312`, `agent_tools.py:139-158`, `:592` | G1 |
-| 4 | …recorded on the desk card | `companion_api.py:666` | G1 |
+| 1 | A key pasted into a turn is checkpointed as a HumanMessage | `mister_fritz.py:1318-1321` | G1 |
+| 2 | …logged at DEBUG as the prompt, and pretty-printed | `:1290`, `:1344-1347` | G1 |
+| 3 | …sent to memory extraction (cut at 600 characters, so a 72-character key survives), and `save_memory` is a default tool | `:1382-1383`, `agent_tools.py:144-163`, `:653` | G1 |
+| 4 | …recorded on the desk card | `companion_api.py:677` | G1 |
 | 5 | A relayed DM reply (typed, or through the [Reply] form) and a `/tell` body are stored and handed to another person without reaching `ask_stuff` | both relay paths go through `relay_router._answer_relay` (`relay_router.py:152`, `:157`, `:803`); `relay_store.py:183`; `/tell` `bot_commands.py:1213-1221`, `:1252` | G1 |
-| 6 | A `/schedule add` prompt and description are stored, echoed, and listed back. The prompt is also shown to the model by `list_my_schedules` and replayed into `ask_stuff` on every fire | `bot_commands.py:610-642`, `:663-668`; `agent_tools.py:515`; `scheduler.py:253-254` | G1 |
+| 6 | A `/schedule add` prompt and description are stored, echoed, and listed back. The prompt is also shown to the model by `list_my_schedules` and replayed into `ask_stuff` on every fire | `bot_commands.py:610-642`, `:663-668`; `agent_tools.py:529`; `scheduler.py:258-259` | G1 |
 | 7 | `/voice` posts the user's text into the channel ("Playing voice for: '…'") after a public defer | `bot_commands.py:970`, `:1013` | G1 |
-| 8 | `discord.*` records go through discord.py's own handler, uvicorn's through its own, and JSON logs format exceptions themselves. A root filter sees none of them. And if anyone lowers the `discord` logger, `gateway.py:509` dumps every raw payload, the modal submit included | `main_discord.py:635`; venv `discord/client.py:920-926`; `admin_panel.py:1638-1647`; `observability.py:64-65` | G1 |
+| 8 | `discord.*` records go through discord.py's own handler, uvicorn's through its own, and JSON logs format exceptions themselves. A root filter sees none of them. And if anyone lowers the `discord` logger, `gateway.py:509` dumps every raw payload, the modal submit included | `main_discord.py:647`; venv `discord/client.py:920-926`; `admin_panel.py:1638-1647`; `observability.py:64-65` | G1 |
 | 9 | A key in a URL is logged by httpx at INFO and copied into `raise_for_status` text | venv `httpx/_client.py:1025`, `httpx/_models.py:809-816` | G2 |
-| 10 | Exception text lands in the admin overview, the model, the logs, Discord replies, the audit log and channel posts | `observability.py:124-128`, `:146-147`; `mister_fritz.py:1387`, `:1415-1417`; `bot_adapters.py:161-162`; `companion_api.py:809-811`; `admin_panel.py:1094-1095`; `scheduler.py:268` | G2 |
+| 10 | Exception text lands in the admin overview, the model, the logs, Discord replies, the audit log and channel posts | `observability.py:124-128`, `:146-147`; `mister_fritz.py:1491`, `:1525-1527`; `bot_adapters.py:161-162`; `companion_api.py:820-822`; `admin_panel.py:1094-1095`; `scheduler.py:273` | G2 |
 | 11 | The audit log writes every field verbatim; `tool.*` names become Prometheus labels | `observability.py:350-356`, `:111-112` | G2 |
-| 12 | The obvious places for an encryption secret, next to `fritz.db` or in `.env`, are both the repo root, inside the OneDrive-synced Documents folder | `fritz_utils.py:14`, `:73`, `:451`; `.gitignore:9`, `:162` | G2 |
+| 12 | The obvious places for an encryption secret, next to `fritz.db` or in `.env`, are both the repo root, inside the OneDrive-synced Documents folder | `fritz_utils.py:14`, `:73`, `:470`; `.gitignore:9`, `:164` | G2 |
 | 13 | The web chat's name is self-asserted, so a web name linked to a registered identity would hand that key to anyone with the chat password | `admin_panel.py:655-683` | G5 |
-| 14 | A registered user's GW2 data could be posted publicly: through tools in a guild channel, `/voice` or a scheduled channel post, **or through replayed history** on the shared thread | `mister_fritz.py:857-866`, `:1004-1013`; `fritz_utils.py:1005-1006`; `scheduler.py:226-278` | G5 |
+| 14 | A registered user's GW2 data could be posted publicly: through tools in a guild channel, `/voice` or a scheduled channel post, **or through replayed history** on the shared thread | `mister_fritz.py:903-912`, `:1062-1071`; `fritz_utils.py:1024-1025`; `scheduler.py:231-283` | G5 |
 
 ---
 
@@ -199,7 +217,7 @@ Each row names the slice that closes it.
 
 ### What carries over
 
-43 commands become **four tools and about 12 `/gw2` subcommands**. Per command, see Appendix A. The model is gpt-oss-20b, and the repo already notes it "gets arguments wrong far more often than tools break" (`mister_fritz.py:1376-1378`). A small set with strict enums is the point.
+43 commands become **four tools and about 12 `/gw2` subcommands**. Per command, see Appendix A. The model is gpt-oss-20b, and the repo already notes it "gets arguments wrong far more often than tools break" (`mister_fritz.py:1473-1475`). A small set with strict enums is the point.
 
 | Group | Old commands | New home | Scopes |
 |---|---|---|---|
@@ -242,7 +260,7 @@ except Exception:
 cache_key = (include_file_tools, channel_id, user_id, id(schedule_manager), gw2)
 ```
 
-**The cache key holds every gate's outcome.** The repo's rule is that the key holds exactly what the closures capture (`mister_fritz.py:891-896`).
+**The cache key holds every gate's outcome.** The repo's rule is that the key holds exactly what the closures capture (`mister_fritz.py:939-946`).
 - The factory captures `permissions`, which `rev` stands for. The tool names are in the key too, so the helper's contribution is a tuple of what it decided.
 - A denied gate gives `None`, which is exactly the no-GW2 key. That keeps a private agent from serving a public turn on surfaces with no `channel_id` (the desk, the scheduler, Telegram, `/voice`).
 - **Invariant for every future gate in the helper:** a decision that changes the tool set must change the key.
@@ -257,7 +275,7 @@ That keeps a DM wallet answer out of the next guild @mention on the same thread 
 
 **No public-context hint.** An earlier draft added a turn note for registered users in public channels ("offer to answer in a DM"). It is dropped: Fritz saying that in a guild would tell the channel who has linked a GW2 account.
 
-**Never deliver GW2 through `skills/`.** The loader is process-global and merged into every tool set (`agent_tools.py:461-493`). G5 also guards `get_conversation_tools_description` so that a skill can never replace a same-named extra tool.
+**Never deliver GW2 through `skills/`.** The loader is process-global and merged into every tool set (`agent_tools.py:475-507`). G5 also guards `get_conversation_tools_description` so that a skill can never replace a same-named extra tool.
 
 ### Discord
 
@@ -267,15 +285,15 @@ Discord does not let a bot hide a slash command from one user. Per-command permi
 - **`/gw2 register`, `status` and `forget` always work.** Every data subcommand starts with `if not await _require_gw2(interaction): return`, modelled on `_require_admin`. Without a key it replies ephemerally: "Register your key first with /gw2 register." Avoid the `CheckFailure` route, whose generic copy says "not available to you. One does have standards." (`bot_commands.py:110-113`).
 - **`/help` is per-user, but only once registered.** A user with a row sees a "Guild Wars 2" field. A user without one sees `/help` exactly as today.
 - **Replies are ephemeral by default**, with a `share:` option. Character names get autocomplete from a 10-minute per-user cache, because autocomplete has 3 s and cannot defer (`bot_commands.py:1490-1495`).
-- **Conditional cog.** It is added with the same `get_cog` reconnect guard as `main_discord.py:309-311`, only when `GW2_ENABLED` is on.
+- **Conditional cog.** It is added with the same `get_cog` reconnect guard as `main_discord.py:315-317`, only when `GW2_ENABLED` is on.
 - **Strict hide, not for v1.** A role-restricted `/gw2` with Fritz granting the role would make opt-in public: roles are visible to the whole guild. It also needs Manage Roles and works in guilds only.
 
 ### Other surfaces
 
-- **Telegram.** No command layer today (`main_telegram.py:115-116`). Tools gate through the executor once the Telegram id is linked to a registered identity, in private chats only. Per-chat command menus (`setMyCommands` with `BotCommandScopeChat` [T1]) are G8. **No Telegram registration:** it would mean a key typed into a chat.
+- **Telegram.** No command layer today (`main_telegram.py:135-136`). Tools gate through the executor once the Telegram id is linked to a registered identity, in private chats only. Per-chat command menus (`setMyCommands` with `BotCommandScopeChat` [T1]) are G8. **No Telegram registration:** it would mean a key typed into a chat.
 - **Web chat.** No registration, ever, on a self-asserted identity. A linked key is used only with `GW2_WEB_ENABLED`, and `validate_config` warns when it is on, naming `CHAT_PASSWORD` as the only proof of who is typing. Real per-user web auth is DECISIONS #2's invite tokens.
-- **Desk.** Tools come through its link (the desk passes its own unresolved id, `companion_api.py:803`). It is the owner's main surface. v1 registers through the host command; a token-gated Settings form is G8.
-- **Scheduler.** It runs as the schedule's creator (`scheduler.py:226-233`, `:251-262`), subject to the private-context rule.
+- **Desk.** Tools come through its link (the desk passes its own unresolved id, `companion_api.py:814`). It is the owner's main surface. v1 registers through the host command; a token-gated Settings form is G8.
+- **Scheduler.** It runs as the schedule's creator (`scheduler.py:231-238`, `:256-267`), subject to the private-context rule.
 
 ### Key handling
 
@@ -336,19 +354,19 @@ Discord does not let a bot hide a slash command from one user. Per-command permi
   - Any string works: the Fernet key is derived as urlsafe-base64(sha256(secret)), and `validate_config` warns under 32 characters.
   - `execute_command` children never see it (their env is an allowlist, `file_tools.py:399-418`).
 - **Windows, locally.** A random secret, stored **DPAPI-protected** (`CryptProtectData` through `ctypes`, bound to the Windows user, no new dependency) at `%LOCALAPPDATA%\MisterFritz\gw2-secret.bin`. That is outside the synced repo and every workspace.
-  - **Path:** a module attribute, not a setting. `LOCALAPPDATA` joins `NOT_SETTINGS` (`tests/test_docs_match_the_code.py:29-34`) with the reason "the OS per-user folder, not a knob". `tests/conftest.py` points the attribute into its sandbox, and a test asserts the suite never resolves the real path.
+  - **Path:** a module attribute, not a setting. `LOCALAPPDATA` joins `NOT_SETTINGS` (`tests/test_docs_match_the_code.py:29-35`) with the reason "the OS per-user folder, not a knob". `tests/conftest.py` points the attribute into its sandbox, and a test asserts the suite never resolves the real path.
   - **Classification:** the file is listed in `tests/test_deployment_state.py`'s not-mounted comments (`:60-65`): Windows only, while containers use `GW2_KEY_SECRET`. Not in `STATE_PATHS`, whose entries must be mounted and importable from `fritz_utils`.
   - **Created once:** with `O_CREAT|O_EXCL`, re-read on `EEXIST`, so the brain and the host command can never mint two.
   - **Never cached as missing:** `secret_box` caches only a successful load and re-reads the file while it holds none. So a secret made by the host command is seen by the running brain on its next turn.
 - **A lost secret** (a new Windows profile, a reinstall) leaves rows nobody can decrypt. When no row decrypts with the loadable secret, a registration may mint a new one. It does so in the same transaction that marks those rows `rejected` and bumps their `rev`, with an audit line. Never otherwise.
-- **Threat model, written down.** This protects copies of the database: backups, a synced folder, `read_file` on `fritz.db`. It does not protect against code running as the bot's own Windows user. Any admin with a workspace can run `python` through `execute_command`, which is not confined to the workspace (`fritz_utils.py:533-537`) and inherits `LOCALAPPDATA` (`:545-549`). That is enough to read both files and call DPAPI. GW2 keys are read-only, so a stolen key exposes account data but cannot move items or gold [A3].
+- **Threat model, written down.** This protects copies of the database: backups, a synced folder, `read_file` on `fritz.db`. It does not protect against code running as the bot's own Windows user. Any admin with a workspace can run `python` through `execute_command`, which is not confined to the workspace (`fritz_utils.py:552-556`) and inherits `LOCALAPPDATA` (`:564-568`). That is enough to read both files and call DPAPI. GW2 keys are read-only, so a stolen key exposes account data but cannot move items or gold [A3].
 
 **Rotation and removal:**
 - Every `gw2_store` connection sets `PRAGMA secure_delete=ON`.
 - **Registering again** validates, replaces the row, bumps `rev`, and then checkpoints as below, so the old key's ciphertext does not linger in freed pages.
 - **`/gw2 forget`** and the host `forget`:
   1. `DELETE`.
-  2. `PRAGMA wal_checkpoint(TRUNCATE)`. Read its `busy` column (as `scheduler.py:546-548` does) and retry briefly. If another connection keeps it busy, record `gw2.forget.wal_busy` and do not claim the WAL is clean.
+  2. `PRAGMA wal_checkpoint(TRUNCATE)`. Read its `busy` column (as `scheduler.py:551-553` does) and retry briefly. If another connection keeps it busy, record `gw2.forget.wal_busy` and do not claim the WAL is clean.
   3. The reply says that deleting the key at account.arena.net/applications is the only real revocation, because a backup plus the secret can recover it.
 - **A data call that gets 400 `invalid key`** keeps the row `active` and records the failure. While failing, tools answer "ArenaNet isn't accepting your key just now".
   - Tokeninfo is re-checked with backoff on later turns: 1 min, 10 min, 1 h, 6 h.
@@ -390,25 +408,25 @@ The numbers refer to the table in § Current state.
   - **Make discord log only through root:** `client.run(DISCORD_BOT_TOKEN, log_handler=None)`.
   - **Pin `discord.gateway`, `discord.http` and `httpx` at INFO or above** in `init_logging`, whatever `LOG_LEVEL` says. Those pins become load-bearing once discord inherits root's level.
 - **#9, keys in URLs (G2).** Bearer header only, set per request and never as a client default. Never call `raise_for_status`.
-- **#10, exception text (G2).** Map responses by status plus body (§ HTTP) to Fritz's own fixed-text exceptions, raised `from None`. Never raise `ValueError` carrying request detail. Let timeouts and transport errors propagate, so `ToolRetryMiddleware` retries them (`mister_fritz.py:1357-1358`).
+- **#10, exception text (G2).** Map responses by status plus body (§ HTTP) to Fritz's own fixed-text exceptions, raised `from None`. Never raise `ValueError` carrying request detail. Let timeouts and transport errors propagate, so `ToolRetryMiddleware` retries them (`mister_fritz.py:1428-1429`).
 - **#11, audit and metrics (G2).** GW2 audit lines carry only event, user, scope count and result. Metric names are fixed (`gw2.*`); never an account, user or URL in a label.
 - **#12, the secret's location (G2).** As in § Key handling.
 - **#13, web identity (G5).** `GW2_WEB_ENABLED`, off by default.
 - **#14, public contexts and history (G5).** The private-context gate and the history filter.
 - **Tool arguments.** No `key`, `token` or `user_id` parameter on any tool. `key_for(user_id)` is called inside the body, never at build time, because cached agents outlive `/forget`. The key never goes into `metadata` or the cache key.
-- **Checkpoints.** Inner tool messages are not checkpointed; the executor returns only the final AIMessage (`mister_fritz.py:1124-1127`). G5 pins that with a sentinel test.
+- **Checkpoints.** Inner tool messages are not checkpointed; the executor returns only the final AIMessage (`mister_fritz.py:1186-1189`). G5 pins that with a sentinel test.
 
 ### Memory
 
 Extraction is one of three ways into Chroma:
 - extraction itself;
-- the summariser, which feeds the checkpointed transcript, GW2 answers included, to `add_memory` and the profile (`mister_fritz.py:300-327`, `:460-496`);
+- the summariser, which feeds the checkpointed transcript, GW2 answers included, to `add_memory` and the profile (`mister_fritz.py:306-332`, `:464-500`);
 - `save_memory`, which the model can call in the same turn.
 
 The proposed default (owner question 7):
-1. The executor sets `_TurnFlags.gw2_ran` from its own ToolMessage scan (`:1113-1119`), the way `interrupted` is set (`:1093-1095`). A cached closure cannot set per-turn flags.
+1. The executor sets `_TurnFlags.gw2_ran` from its own ToolMessage scan (`:1175-1181`), the way `interrupted` is set (`:1155-1157`). A cached closure cannot set per-turn flags.
 2. Extraction is skipped on those turns.
-3. The returned AIMessage carries `additional_kwargs["gw2"] = True`. `summarize_conversation` filters flagged AIMessages out of its snapshot (`mister_fritz.py:473`) before `_summarize_and_profile` sees them. The same flag drives the history filter (§ The gate).
+3. The returned AIMessage carries `additional_kwargs["gw2"] = True`. `summarize_conversation` filters flagged AIMessages out of its snapshot (`mister_fritz.py:477`) before `_summarize_and_profile` sees them. The same flag drives the history filter (§ The gate).
 4. `save_memory` stays: "remember my main is a necromancer" is the user's choice.
 5. `/gw2 forget` says plainly what it does not touch.
 
@@ -417,7 +435,7 @@ The proposed default (owner question 7):
 `make_gw2_tools(user_id, permissions)` and `gate(surface, private)` live in `gw2_tools.py`, with `user_id` first like the schedule factories. Each tool:
 - uses `@tool(parse_docstring=True)` with `Literal` enums;
 - is wrapped in `time_tool("gw2_…")`;
-- gets a `TOOL_NOTICES` entry (`mister_fritz.py:515-533`).
+- gets a `TOOL_NOTICES` entry (`mister_fritz.py:519-538`).
 
 | Tool | Signature | Offered when | Notes |
 |---|---|---|---|
@@ -444,11 +462,11 @@ The proposed default (owner question 7):
 **Output.** Summarised in Python:
 - ids resolved to names, counts aggregated;
 - "…and N more" when trimming;
-- a hard cap of 3,000 characters as a module constant, not a setting. The middleware truncates nothing today (`mister_fritz.py:1443-1447`).
+- a hard cap of 3,000 characters as a module constant, not a setting. The middleware truncates nothing today (`mister_fritz.py:1553-1557`).
 
 ### HTTP client, rate limit, caches
 
-- **`gw2_client.py`.** A synchronous `httpx.Client` shaped like `_HTTP_CLIENT` (`agent_tools.py:40-44`). Tools run on pool threads; slash commands go through `run_blocking`.
+- **`gw2_client.py`.** A synchronous `httpx.Client` shaped like `_HTTP_CLIENT` (`agent_tools.py:42-46`). Tools run on pool threads; slash commands go through `run_blocking`.
   - `?v=2025-08-29T01:00:00.000Z` on every call.
   - `ids=` in batches of at most 200; `page_size` from 1 to 200.
   - **Status mapping:**
@@ -482,13 +500,13 @@ The proposed default (owner question 7):
 
 ## Prerequisites
 
-### P0: PR 13 is complete. (no code)
+### P0: PR 13 is complete. (no code) *Done.*
 
-Wait for Settings › Layout and desk_note to land, then re-cite every line in this plan. They move `mister_fritz.py:868-897`, `privacy.py:402-413` and `bot_commands.py:281-291`.
+PR 13 landed, and every line in this plan was re-cited on 2026-12-08. Only `mister_fritz.py`'s block moved (now `:914-947`); `privacy.py` and `bot_commands.py` are unchanged since `fb77712`.
 
-### P1: one per-user tool helper. (XS, whoever is first)
+### P1: one per-user tool helper. *Done.*
 
-desk_note, `owner_only_tools` and GW2 share a single helper in the executor. Its cache-key contribution is a tuple of every gate's outcome (§ The gate). If PR 13 commit 3 creates it, G5 extends it; otherwise G5 creates it and plan 14 PR 15 extends it.
+PR 13 commit 3 made it for desk_note, and plan 14 PR 15 added Google's tools: `_per_user_tools` (`mister_fritz.py:865-892`). Its cache-key contribution, `decided`, is today the tool names; G5 adds the GW2 outcome to it (§ Re-checked against master).
 
 ## The PR sequence
 
@@ -498,7 +516,7 @@ Each slice is one commit, or a few, to master, reviewed before push.
 
 - **Files:**
   - `fritz_utils.py`: `secret_shaped`.
-  - `mister_fritz.py`: the `ask_stuff` short-circuit, before `:1228`.
+  - `mister_fritz.py`: the `ask_stuff` short-circuit, before `:1290`.
   - `companion_api.py`: skip `record_exchange`.
   - `relay_router.py`: `_answer_relay`.
   - `bot_commands.py`: `/tell`, `/schedule add` (prompt and description), and `/voice` before its defer.
@@ -564,7 +582,7 @@ Each slice is one commit, or a few, to master, reviewed before push.
 
 - **Files:**
   - `bot_commands.py`: a GW2 cog with `/gw2 register|status|forget`, the modal, `_require_gw2`, and `/help`'s field for registered users.
-  - `main_discord.py`: a conditional `add_cog` near `:309-311`.
+  - `main_discord.py`: a conditional `add_cog` near `:315-317`.
   - `gw2_store.py`: the host `register|status|forget|probe` (cwd, `mode=rw`, import allowlist).
   - README slash table and a short "Guild Wars 2" section.
   - G1's copy gains the `/gw2 register` pointer.
@@ -604,7 +622,7 @@ Each slice is one commit, or a few, to master, reviewed before push.
   - a GW2 turn calls no `extract_memories_background`, and flagged replies stay out of the summary;
   - the desk route passes `surface="desk", private=True`;
   - an AST pin on the helper's call site;
-  - **the sentinel block:** with a fake key behind 400, 401, 403, 429, 5xx and a timeout, neither it nor its first 36 characters appears in caplog, `last_error`, `audit.log`, the scheduler's channel text (`scheduler.py:266-268`), the checkpoint, Chroma or the desk card.
+  - **the sentinel block:** with a fake key behind 400, 401, 403, 429, 5xx and a timeout, neither it nor its first 36 characters appears in caplog, `last_error`, `audit.log`, the scheduler's channel text (`scheduler.py:271-273`), the checkpoint, Chroma or the desk card.
 
 ### G6: items and prices (M).
 
@@ -670,6 +688,8 @@ Each has a recommended default; the defaults are what this plan is written to.
 8. **What happens to a pasted key?** **Default: short-circuit for everyone,** with the "delete it at ArenaNet" copy, and delete the message in a guild when Fritz has Manage Messages.
 9. **Two live runs with your own dedicated key?** One `python gw2_store.py probe` after G4, which prints only field names and types, never values. One session of real questions after G5. You enter the key yourself; Claude never handles it. **Default: yes, those two.**
 10. **Import keys from the 2019 bot?** **Default: no.**
+
+*Answered 2026-12-08.* The owner asked for the plan to be built, and the defaults stand for 1–8 and 10. For 9, the owner gave a dedicated key for testing in their user environment (`GW_API_KEY`). Probes read it from there, send it only in the `Authorization` header, and never print it or its first half.
 
 ### Experiments, not questions
 
@@ -772,4 +792,4 @@ Checked 2026-11-29 unless noted.
 
 ## Appendix C: index entry for `plans/README.md`
 
-> [15. Guild Wars 2](15-guild-wars-2.md) — the owner's 2019 GW2 Discord bot, brought in as an opt-in feature gated on each user's own API key: four coarse tools and a `/gw2` group (Discord cannot hide commands per user, so the data commands only say how to opt in), registration only through Discord's modal or a host command, Fernet-encrypted keys with the secret outside the data directory, and GW2 tools and GW2 history only in private contexts. Feasible, size L, seven slices plus an optional eighth; G1 (pasted keys never reach the chat or the logs) is worth shipping on its own. Waits for PR 13. Decisions 35–39 proposed.
+> [15. Guild Wars 2](15-guild-wars-2.md) — the owner's 2019 GW2 Discord bot, brought in as an opt-in feature gated on each user's own API key: four coarse tools and a `/gw2` group (Discord cannot hide commands per user, so the data commands only say how to opt in), registration only through Discord's modal or a host command, Fernet-encrypted keys with the secret outside the data directory, and GW2 tools and GW2 history only in private contexts. Feasible, size L, seven slices plus an optional eighth; G1 (pasted keys never reach the chat or the logs) is worth shipping on its own. PR 13 has landed, and the plan was re-cited against master on 2026-12-08. Decisions 35–39 proposed.
