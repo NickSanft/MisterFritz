@@ -764,6 +764,26 @@ Each slice is one commit, or a few, to master, reviewed before push.
   - The desk and the web chat are private.
   - An AST test pins every `ask_stuff` call's `surface` and `private`.
 
+*As built (G5, commit 2: `gw2_account`).*
+- **One tool, offered with every usable key** (every key has `account`). Each part checks its own permissions when called and names any the key lacks, sending nothing:
+  - `summary` needs `account`; `characters` needs `characters`; `equipment` needs `builds`, `characters` and `inventories`; `vault` and `progress` need `progression`; `unlocks` needs `unlocks`, and nodes and cats also `progression`.
+  - `vault` without `progression` gives the public dailies after the scope sentence (`_answer`'s `public=`), and the key is not claimed.
+  - Asked for every collection, `unlocks` leaves out nodes and cats when the key lacks `progression`, and says so.
+  - `work` now gets the key's permissions as well (`work(key, taken, granted)`), and every part calls `taken()` right after its first keyed answer.
+  - **A part may send the key many times** (up to eleven for every collection). Review found two holes this opened in the refusal policy, both fixed in `_answer`. A refusal after the call's own success is counted from the state that success left (`fail_count` 0), not from the row first read. And a successful call forgets refusals again at its end, so one another call counted meanwhile is forgotten too.
+  - **Public lookups are extras**, as the WvW matchup was from the start. If ArenaNet cannot list the dailies, the vault answer (or the missing-permission sentence) ends "ArenaNet could not list the public dailies just now." If it cannot count a collection, that count is shown without "of N". Nothing failed is kept. Review found the first version lost the whole answer instead, and a timeout made `ToolRetryMiddleware` send the key nine times.
+- **`summary`:** the account's name, when it was made and hours played, its expansions (unknown ones spelled out from ArenaNet's token, letters and digits only), the commander tag, a count of guilds (never their ids), and, with `progression`, fractal level, WvW rank and daily achievement points out of `AP_CAP` (15,000, daily and the retired monthly together).
+  - Without `progression` ArenaNet leaves those fields out, and the summary names the permission.
+  - **The matchup** is asked for by `wvw.team_id` with no key: the colour whose `worlds` or `all_worlds` holds the team, and the region and tier from the match id. A 404 says the team is not in a match; team 0 says there is no team; any other failure leaves the line out. Live on 2026-12-09 the owner's account had team 0, and `?world=0` answers 404.
+- **`characters`:** `characters?ids=all`, most played first, the first `CHARACTERS_SHOWN` (20). Live, 14 characters took about 5 s, since ArenaNet sends whole characters.
+- **`equipment`:** the name is matched against `/v2/characters`: the whole name first, ignoring case, then the only one that holds the words; several are offered back, none lists the account's characters. The name is URL-encoded as one segment, and gw2_client logs only `/v2/characters`.
+  - Worn now means `location` `Equipped` or `EquippedFromLegendaryArmory` (`Armory` waits in another tab).
+  - Names come from public `/v2/items` and `/v2/itemstats`, batched, in the game's slot order, with upgrades named and infusions counted. Live, about 8 s.
+- **`vault`:** daily, weekly and special, "as of your last login (up to an hour old)": each objective's progress or claimed, at most `VAULT_LISTED` (12) a part; special as counts. Then today's and tomorrow's dailies of `DAILY_CATEGORIES` (88, 321, 475) only. Live, about 2,600 characters.
+  - An answer is kept for the whole UTC day only when it lists something, names every daily it lists, and comes at least `DAILIES_SETTLE_S` (10 minutes) after 00:00 UTC, which covers a clock running a little ahead or an answer lagging the reset. Any other answer is kept `DAILIES_RETRY_S` (5 minutes). Review found the first version kept an empty or partial answer all day.
+- **`progress`:** mastery points by region, and tracks complete, under way and not started. `/v2/account/masteries`' `level` is the last level trained, counted from 0: checked live against the points spent. Track names and level counts are public, kept a day.
+- **`unlocks`:** the account's list against the game's `X-Result-Total` (page size 1, no key, kept a day; no total is not kept).
+
 ### G6: items and prices (M).
 
 - **Files:**

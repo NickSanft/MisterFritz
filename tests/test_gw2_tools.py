@@ -9,6 +9,7 @@ import logging
 import pathlib
 import sqlite3
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import httpx
@@ -212,13 +213,675 @@ class TestTheWallet(GW2Case):
         self.save()
         tool = self.wallet()
         self.assertEqual(set(tool.args), {"currency"})
-        self.assertEqual(set(gw2_tools.NAMES), {"gw2_wallet"})
+        self.assertEqual(set(gw2_tools.NAMES), {"gw2_account", "gw2_wallet"})
 
     def test_offered_only_with_the_wallet_permission(self):
-        self.assertEqual(gw2_tools.make_gw2_tools("discord-1", ("account", "characters")), {})
+        self.assertEqual(set(gw2_tools.make_gw2_tools("discord-1", ("account", "characters"))), {"gw2_account"})
         made = gw2_tools.make_gw2_tools("discord-1", ("account", "wallet"))
-        self.assertEqual(set(made), {"gw2_wallet"})
+        self.assertEqual(set(made), {"gw2_account", "gw2_wallet"})
         self.assertEqual(made["gw2_wallet"][1], gw2_tools.WALLET_LINE)
+        self.assertEqual(made["gw2_account"][1], gw2_tools.ACCOUNT_LINE)
+
+
+_ALL = ("account", "builds", "characters", "inventories", "progression", "unlocks", "wallet")
+_GUILD_ID = "4BBB52AA-D768-4FC6-8EDE-C299F2822F0F"
+_ACCOUNT_DATA = {
+    "id": "00000000-1111-2222-3333-444444444444", "name": "Zojja.1234", "age": 1234 * 3600 + 59,
+    "created": "2019-05-01T12:00:00Z", "world": 1001, "commander": True, "guilds": [_GUILD_ID, "x"],
+    "guild_leader": [_GUILD_ID], "access": ["GuildWars2", "HeartOfThorns", "PathOfFire", "Brand<New>Thing", 5],
+    "fractal_level": 100, "wvw": {"rank": 1234, "team_id": 11005}, "daily_ap": 12000, "monthly_ap": 345}
+_MATCH = {"id": "1-3", "worlds": {"red": 11005, "blue": 11002, "green": 11003},
+          "all_worlds": {"red": [11005], "blue": [11002], "green": [11003]}}
+
+
+def _character(name, age_h, level=80, race="Asura", profession="Engineer"):
+    return {"name": name, "age": age_h * 3600, "level": level, "race": race, "profession": profession,
+            "bags": [{"id": 1, "size": 20, "inventory": [None]}]}
+
+
+_EQUIPMENT = {"equipment": [
+    {"id": 101, "slot": "Helm", "location": "Equipped", "tabs": [1], "stats": {"id": 161, "attributes": {}},
+     "upgrades": [201], "infusions": [301, 302]},
+    {"id": 102, "slot": "WeaponA1", "location": "EquippedFromLegendaryArmory", "tabs": [1, 2], "upgrades": [202]},
+    {"id": 103, "slot": "Coat", "location": "Armory", "tabs": [2]},
+    {"id": 104, "slot": "Boots", "location": "Equipped", "tabs": [1]},
+    {"id": 105, "location": "Equipped", "count": 1},
+    {"id": "106", "slot": "Gloves", "location": "Equipped"},
+    {"id": 107, "slot": "Future<Slot>", "location": "Equipped"},
+]}
+_ITEMS = [{"id": 101, "name": "Perfected Envoy Helmet"}, {"id": 102, "name": "Twilight"},
+          {"id": 201, "name": "Superior Rune of the Scholar"}, {"id": 202, "name": "Superior Sigil of Force"},
+          {"id": 107, "name": "Gizmo"}, {"id": 103, "name": "Never Shown"}]
+_VAULT_DAILY = {"meta_progress_current": 2, "meta_progress_complete": 4, "meta_reward_claimed": False,
+                "objectives": [
+                    {"id": 1, "title": "Complete 5 events", "track": "PvE", "acclaim": 10,
+                     "progress_current": 5, "progress_complete": 5, "claimed": True},
+                    {"id": 2, "title": "Win a PvP match", "track": "PvP", "acclaim": 10,
+                     "progress_current": 1, "progress_complete": 1, "claimed": False},
+                    {"id": 3, "title": "Gather 1000 things", "track": "PvE", "acclaim": 10,
+                     "progress_current": 250, "progress_complete": 1000, "claimed": False},
+                    {"id": 4, "title": "", "track": "PvE"}, "junk"]}
+_VAULT_WEEKLY = {"meta_progress_current": 9, "meta_progress_complete": 6, "meta_reward_claimed": True,
+                 "objectives": [{"id": 9, "title": "Weekly thing", "track": "WvW",
+                                 "progress_current": 3, "progress_complete": 3, "claimed": True}]}
+_VAULT_SPECIAL = {"objectives": [{"id": 20 + i, "title": f"Special {i}", "track": "PvE", "progress_current": i,
+                                  "progress_complete": 2, "claimed": i == 2} for i in range(4)]}
+_CATEGORIES = [
+    {"id": 321, "name": "Daily End of Dragons", "achievements": [{"id": 7001}], "tomorrow": [{"id": 7002}]},
+    {"id": 88, "name": "Daily Fractals", "achievements": [{"id": 6001}, {"id": 6002}], "tomorrow": [6003]},
+    {"id": 79, "name": "Daily Halloween", "achievements": [{"id": 9001}], "tomorrow": [{"id": 9001}]}]
+_ACHIEVEMENTS = [{"id": 6001, "name": "Daily Tier 4 Nightmare"}, {"id": 6002, "name": "Daily Recommended Fractal—Scale 5"},
+                 {"id": 6003, "name": "Daily Tier 4 Aquatic Ruins"}, {"id": 7001, "name": "Daily Echovald Wilds Forager"},
+                 {"id": 7002, "name": "Wandering Cantha"}, {"id": 9001, "name": "Daily Mad King's Lab"}]
+_MASTERY_POINTS = {"totals": [{"region": "Central Tyria", "earned": 80, "spent": 75},
+                              {"region": "Heart of Thorns", "earned": 60, "spent": 60}, {"region": "x"}],
+                   "unlocked": [1, 2]}
+_MASTERIES_HELD = [{"id": 1, "level": 4}, {"id": 2, "level": 2}, {"id": 3, "level": 0}, {"id": 99, "level": 1},
+                   {"id": 4, "level": -1}]
+_MASTERIES_PUBLIC = [{"id": i, "name": name, "order": order, "region": "Tyria", "levels": [{}] * levels}
+                     for i, name, order, levels in ((1, "Exalted Lore", 1, 5), (2, "Gliding", 2, 6),
+                                                    (3, "Skyscale", 3, 6), (4, "Jade Bots", 4, 3),
+                                                    (5, "Fishing", 5, 3))]
+
+
+class AccountCase(GW2Case):
+    """A key with every permission gw2_account's parts need, and the public
+    names asked for afresh."""
+
+    def setUp(self):
+        super().setUp()
+        self.utc = [datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)]
+        for target, name, value in ((gw2_tools, "_DAILIES", None), (gw2_tools, "_MASTERIES", None),
+                                    (gw2_tools, "_TOTALS", {}), (gw2_tools, "_utc_now", lambda: self.utc[0])):
+            patcher = patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.answer("/v2/account", _ok(_ACCOUNT_DATA))
+        self.answer("/v2/wvw/matches/overview", _ok(_MATCH))
+        self.answer("/v2/achievements/categories", _ok(_CATEGORIES))
+        self.answer("/v2/achievements", _ok(_ACHIEVEMENTS))
+
+    def account(self, user="discord-1"):
+        row = gw2_store.status(user)
+        return gw2_tools.make_gw2_tools(user, row.permissions)["gw2_account"][0]
+
+    def ask(self, what, flags=None, **args):
+        return self.call(self.account(), flags, what=what, **args)
+
+    def sent_to(self, path) -> list[httpx.Request]:
+        return [r for r in self.requests if r.url.path == path]
+
+
+class TestTheAccountSummary(AccountCase):
+
+    def test_what_it_says(self):
+        self.save(permissions=_ALL)
+        flags = _Flags()
+        said = self.ask("summary", flags)
+        self.assertEqual(said, "\n".join([
+            "Account: Zojja.1234",
+            "Age: made 2019-05-01, 1,234 hours played",
+            "Has: the core game, Heart of Thorns, Path of Fire, Brand New Thing",
+            "Commander tag: yes",
+            "Guilds: 2",
+            "Fractal level: 100",
+            "WvW rank: 1,234",
+            "Daily achievement points: 12,345 of the 15,000 cap earned, 2,655 left.",
+            "WvW: your team is Red in North America tier 3 this week."]))
+        self.assertTrue(flags.gw2_ran)
+        # Never a guild's or the account's id; the matchup is public, asked
+        # for by the team, with no key.
+        self.assertNotIn(_GUILD_ID, said)
+        self.assertNotIn(_ACCOUNT_DATA["id"], said)
+        [match] = self.sent_to("/v2/wvw/matches/overview")
+        self.assertEqual(match.url.params["world"], "11005")
+        self.assertNotIn("Authorization", match.headers)
+        self.assertEqual(self.keys_sent(), [f"Bearer {_KEY}"])
+
+    def test_the_matchup_found_in_all_worlds_or_not_at_all(self):
+        self.save(permissions=_ALL)
+        for match, line in (
+                ({"id": "2-1", "worlds": {"red": 1, "blue": 2, "green": 3}, "all_worlds": {"green": [9, 11005]}},
+                 "WvW: your team is Green in Europe tier 1 this week."),
+                ({"id": "odd", "worlds": {"blue": 11005}}, "WvW: your team is Blue this week."),
+                ({"id": "1-1", "worlds": {"red": 1}}, None), ({"worlds": "junk", "all_worlds": []}, None),
+                ("junk", None)):
+            with self.subTest(match=match):
+                self.answer("/v2/wvw/matches/overview", _ok(match))
+                said = self.ask("summary")
+                if line:
+                    self.assertTrue(said.endswith("\n" + line), said)
+                else:
+                    self.assertNotIn("WvW: your", said)
+                    self.assertTrue(said.endswith("cap earned, 2,655 left."), said)
+
+    def test_no_match_or_no_team(self):
+        self.save(permissions=_ALL)
+        self.answer("/v2/wvw/matches/overview", _refused(404, "world not currently in a match"))
+        self.assertTrue(self.ask("summary").endswith("\nWvW: your team is not in a match just now."))
+        for failing in (httpx.Response(500, json={}), httpx.ReadTimeout("timed out"), _refused(400, "nope")):
+            with self.subTest(failing=type(failing).__name__):
+                self.answer("/v2/wvw/matches/overview", failing)
+                said = self.ask("summary")
+                self.assertTrue(said.endswith("2,655 left."), said)
+        asked = self.asked("/v2/wvw/matches/overview")
+        for team in (0, None, "11005", True):
+            with self.subTest(team=team):
+                self.answer("/v2/account", _ok({**_ACCOUNT_DATA, "wvw": {"rank": 5, "team_id": team}}))
+                said = self.ask("summary")
+                if team == 0:
+                    self.assertTrue(said.endswith("\nWvW: no team just now."))
+                else:
+                    self.assertNotIn("WvW: ", said.replace("WvW rank", ""))
+        self.assertEqual(self.asked("/v2/wvw/matches/overview"), asked)
+
+    def test_without_progression(self):
+        """ArenaNet leaves those fields out; the summary names the permission."""
+        self.save(permissions=("account",))
+        bare = {k: v for k, v in _ACCOUNT_DATA.items() if k not in ("fractal_level", "daily_ap", "monthly_ap")}
+        self.answer("/v2/account", _ok({**bare, "wvw": {"team_id": 11005}}))
+        said = self.ask("summary")
+        self.assertIn("Fractal level, WvW rank and daily achievement points need the progression permission, "
+                      "which your key lacks.", said)
+        self.assertNotIn("Fractal level:", said)
+        self.assertNotIn("WvW rank:", said)
+        self.assertIn("WvW: your team is Red", said)
+
+    def test_the_cap_reached(self):
+        self.save(permissions=_ALL)
+        for daily, monthly in ((15000, 0), (14000, 1500), (14999, None)):
+            with self.subTest(daily=daily, monthly=monthly):
+                self.answer("/v2/account", _ok({**_ACCOUNT_DATA, "daily_ap": daily, "monthly_ap": monthly}))
+                said = self.ask("summary")
+                if daily + (monthly or 0) >= 15000:
+                    self.assertIn(f"{daily + monthly:,} of the 15,000 cap earned, so dailies give no more.", said)
+                else:
+                    self.assertIn("14,999 of the 15,000 cap earned, 1 left.", said)
+
+    def test_odd_answers_are_left_out(self):
+        self.save(permissions=_ALL)
+        self.answer("/v2/account", _ok({"name": " Zoj\nja.1234 ", "age": -3600, "created": "yesterday",
+                                        "access": "GuildWars2", "commander": "yes", "guilds": 3,
+                                        "daily_ap": True, "fractal_level": 1.5, "wvw": []}))
+        self.assertEqual(self.ask("summary"), "Account: Zoj ja.1234")
+        self.answer("/v2/account", _ok([]))
+        self.assertEqual(self.ask("summary"), "Fractal level, WvW rank and daily achievement points need the "
+                                              "progression permission, which your key lacks.")
+
+
+class TestTheCharacters(AccountCase):
+
+    def test_most_played_first(self):
+        self.save(permissions=_ALL)
+        self.answer("/v2/characters", _ok([_character("Ana", 10), _character("Zojja Two", 900, 80, "Human", "Necromancer"),
+                                           _character("New\nOne", 0, 2, "Charr<b>", None), {"name": ""}, "junk"]))
+        said = self.ask("characters")
+        self.assertEqual(said, "\n".join(["Your 3 characters, most played first:",
+                                          "- Zojja Two: level 80 Human Necromancer, 900 hours played",
+                                          "- Ana: level 80 Asura Engineer, 10 hours played",
+                                          "- New One: level 2 Charrb, 0 hours played"]))
+        [asked] = self.sent_to("/v2/characters")
+        self.assertEqual(asked.url.params["ids"], "all")
+
+    def test_a_long_name_is_cut(self):
+        self.save(permissions=_ALL)
+        self.answer("/v2/characters", _ok([_character("Z" * 45, 1)]))
+        self.assertIn("\n- " + "Z" * 40 + ": level 80", self.ask("characters"))
+
+    def test_none_one_and_many(self):
+        self.save(permissions=_ALL)
+        self.answer("/v2/characters", _ok([]))
+        self.assertEqual(self.ask("characters"), "You have no characters.")
+        self.answer("/v2/characters", _ok([{"name": "Solo"}]))
+        self.assertEqual(self.ask("characters"), "Your 1 character, most played first:\n- Solo: a character")
+        self.answer("/v2/characters", _ok([_character(f"C{i:02d}", i) for i in range(25)]))
+        said = self.ask("characters")
+        self.assertIn("- C24:", said)
+        self.assertNotIn("- C04:", said)
+        self.assertTrue(said.endswith("\n…and 5 more."))
+
+    def test_needs_the_characters_permission(self):
+        self.save(permissions=("account",))
+        self.assertEqual(self.ask("characters"), str(gw2_client.ScopeMissing(("characters",))))
+        self.assertEqual(self.keys_sent(), [])
+
+
+class TestWhatOneWears(AccountCase):
+
+    def setUp(self):
+        super().setUp()
+        self.answer("/v2/characters", _ok(["Zojja Two", "Ana", "Anabel"]))
+        self.answer("/v2/characters/Zojja Two/equipment", _ok(_EQUIPMENT))
+        self.answer("/v2/items", _ok(_ITEMS))
+        self.answer("/v2/itemstats", _ok([{"id": 161, "name": "Berserker's"}]))
+
+    def test_what_is_worn_now_in_the_game_s_order(self):
+        self.save(permissions=_ALL)
+        said = self.ask("equipment", character="zojja two")
+        self.assertEqual(said, "\n".join([
+            "What Zojja Two wears now:",
+            "Weapon set 1, main hand: Twilight with Superior Sigil of Force",
+            "Head: Perfected Envoy Helmet (Berserker's) with Superior Rune of the Scholar, 2 infusions",
+            "Feet: an item ArenaNet does not name",
+            "Future Slot: Gizmo"]))
+        # The name goes in the path, encoded, and nowhere else.
+        [asked] = self.sent_to("/v2/characters/Zojja Two/equipment")
+        self.assertIn(b"/v2/characters/Zojja%20Two/equipment", asked.url.raw_path)
+        self.assertEqual(self.sent_to("/v2/items")[0].url.params["ids"], "101,102,104,107,201,202")
+        self.assertEqual(self.sent_to("/v2/itemstats")[0].url.params["ids"], "161")
+        for request in self.sent_to("/v2/items") + self.sent_to("/v2/itemstats"):
+            self.assertNotIn("Authorization", request.headers)
+
+    def test_which_character(self):
+        self.save(permissions=_ALL)
+        self.assertEqual(self.ask("equipment"), "Which character? Yours are: Zojja Two, Ana, Anabel.")
+        self.assertEqual(self.ask("equipment", character="Zed"),
+                         "You have no character called 'Zed'. Yours are: Zojja Two, Ana, Anabel.")
+        self.assertEqual(self.ask("equipment", character="an"), "Which of these? Ana, Anabel.")
+        # The whole name first, then the only one that holds it.
+        self.answer("/v2/characters/Ana/equipment", _ok({"equipment": []}))
+        self.assertEqual(self.ask("equipment", character=" ANA "), "Ana wears nothing ArenaNet lists.")
+        self.assertTrue(self.ask("equipment", character="two").startswith("What Zojja Two wears now:"))
+        self.assertEqual(self.asked("/v2/characters/Anabel/equipment"), 0)
+
+    def test_a_name_is_one_segment_whatever_it_holds(self):
+        self.save(permissions=_ALL)
+        self.answer("/v2/characters", _ok(["Who?/x"]))
+        self.answer("/v2/characters/Who?/x/equipment", _ok({"equipment": []}))
+        self.assertEqual(self.ask("equipment", character="who"), "Who?/x wears nothing ArenaNet lists.")
+        [asked] = self.sent_to("/v2/characters/Who?/x/equipment")
+        self.assertTrue(asked.url.raw_path.startswith(b"/v2/characters/Who%3F%2Fx/equipment?"), asked.url.raw_path)
+        self.assertEqual(set(asked.url.params), {"v"})
+
+    def test_needs_builds_characters_and_inventories(self):
+        self.save(permissions=("account", "characters"))
+        self.assertEqual(self.ask("equipment", character="Ana"),
+                         str(gw2_client.ScopeMissing(("builds", "inventories"))))
+        self.assertEqual(self.keys_sent(), [])
+
+    def test_the_name_reaches_no_log_line(self):
+        self.save(permissions=_ALL)
+        records: list[logging.LogRecord] = []
+        handler = logging.Handler(logging.DEBUG)
+        handler.emit = records.append
+        root = logging.getLogger()
+        root.addHandler(handler)
+        before = root.level
+        root.setLevel(logging.DEBUG)
+        try:
+            self.ask("equipment", character="Zojja Two")
+            self.answer("/v2/characters/Zojja Two/equipment", _refused(400, "no such character"))
+            with self.assertRaises(gw2_client.Refused):
+                self.ask("equipment", character="Zojja Two")
+        finally:
+            root.setLevel(before)
+            root.removeHandler(handler)
+        logged = "\n".join(r.getMessage() for r in records)
+        self.assertIn("/v2/characters", logged)
+        self.assertNotIn("Zojja", logged)
+
+
+class TestTheVault(AccountCase):
+
+    def setUp(self):
+        super().setUp()
+        self.answer("/v2/account/wizardsvault/daily", _ok(_VAULT_DAILY))
+        self.answer("/v2/account/wizardsvault/weekly", _ok(_VAULT_WEEKLY))
+        self.answer("/v2/account/wizardsvault/special", _ok(_VAULT_SPECIAL))
+
+    def test_as_of_the_last_login_then_the_public_dailies(self):
+        self.save(permissions=_ALL)
+        said = self.ask("vault")
+        self.assertEqual(said, "\n".join([
+            "The Wizard's Vault, as of your last login (up to an hour old):",
+            "Daily: 2 of 3 done; 2 of 4 toward its reward, not claimed yet.",
+            "- Complete 5 events (PvE): claimed",
+            "- Win a PvP match (PvP): done",
+            "- Gather 1000 things (PvE): 250 of 1,000",
+            "Weekly: 1 of 1 done; 6 of 6 toward its reward, claimed.",
+            "- Weekly thing (WvW): claimed",
+            "Special: 2 of 4 done, 1 claimed.",
+            "Today's and tomorrow's public dailies:",
+            "Daily Fractals, today: Daily Tier 4 Nightmare; Daily Recommended Fractal—Scale 5",
+            "Daily End of Dragons, today: Daily Echovald Wilds Forager",
+            "Daily Fractals, tomorrow: Daily Tier 4 Aquatic Ruins",
+            "Daily End of Dragons, tomorrow: Wandering Cantha"]))
+        self.assertEqual(len(self.keys_sent()), 3)
+
+    def test_taken_before_a_later_part_fails(self):
+        self.save(permissions=_ALL)
+        gw2_store.refused("discord-1", gw2_store.status("discord-1"))
+        self.at("2026-12-09T12:01:00+00:00")
+        self.answer("/v2/account/wizardsvault/weekly", httpx.Response(500, json={}))
+        with self.assertRaises(gw2_client.Unavailable):
+            self.ask("vault")
+        self.assertEqual(gw2_store.status("discord-1").fail_count, 0)
+
+    def test_only_the_allowlisted_categories(self):
+        """Festival categories are listed all year, so only these are asked
+        for, and one sent anyway is left out."""
+        self.assertEqual(gw2_tools.DAILY_CATEGORIES, (88, 321, 475))
+        self.save(permissions=_ALL)
+        said = self.ask("vault")
+        [asked] = self.sent_to("/v2/achievements/categories")
+        self.assertEqual(asked.url.params["ids"], "88,321,475")
+        self.assertNotIn("Authorization", asked.headers)
+        self.assertNotIn("Halloween", said)
+        self.assertNotIn("Mad King", said)
+        self.assertNotIn("9001", self.sent_to("/v2/achievements")[0].url.params["ids"])
+
+    def test_asked_for_once_a_utc_day(self):
+        self.save(permissions=_ALL)
+        self.ask("vault")
+        self.ask("vault")
+        self.assertEqual(self.asked("/v2/achievements/categories"), 1)
+        self.assertIsNone(gw2_tools._DAILIES[1])            # whole, and settled: all day
+        self.utc[0] = datetime(2026, 12, 10, 0, 20, tzinfo=timezone.utc)
+        self.ask("vault")
+        self.assertEqual(self.asked("/v2/achievements/categories"), 2)
+
+    def test_kept_a_few_minutes_when_not_whole_or_just_after_the_reset(self):
+        """An empty answer, one naming fewer than it lists, or any in the first
+        minutes after 00:00 UTC is asked for again after DAILIES_RETRY_S."""
+        self.save(permissions=_ALL)
+        cases = (("empty", lambda: self.answer("/v2/achievements/categories", _ok([]))),
+                 ("a name missing", lambda: self.answer("/v2/achievements", _ok(_ACHIEVEMENTS[1:]))),
+                 ("just after the reset", lambda: self.utc.__setitem__(0, datetime(2026, 12, 9, 0, 9, 59,
+                                                                                    tzinfo=timezone.utc))))
+        for name, arrange in cases:
+            with self.subTest(case=name):
+                gw2_tools._DAILIES = None
+                self.answer("/v2/achievements/categories", _ok(_CATEGORIES))
+                self.answer("/v2/achievements", _ok(_ACHIEVEMENTS))
+                self.utc[0] = datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)
+                arrange()
+                asked = self.asked("/v2/achievements/categories")
+                self.ask("vault")
+                self.ask("vault")
+                self.assertEqual(self.asked("/v2/achievements/categories"), asked + 1)
+                expires = gw2_tools._DAILIES[1]
+                self.assertIsNotNone(expires)
+                with patch.object(gw2_tools.time, "monotonic", return_value=expires + 0.001):
+                    self.ask("vault")
+                self.assertEqual(self.asked("/v2/achievements/categories"), asked + 2)
+        self.assertEqual(gw2_tools.DAILIES_SETTLE_S, 600)
+        self.assertEqual(gw2_tools.DAILIES_RETRY_S, 300)
+
+    def test_the_dailies_are_an_extra(self):
+        """ArenaNet failing to list them costs that line alone: the Vault, or
+        the missing permission, is still said, and nothing failed is kept."""
+        failures = (("categories 500", "/v2/achievements/categories", httpx.Response(500, json={})),
+                    ("categories off", "/v2/achievements/categories", _refused(503, "API not active")),
+                    ("names off", "/v2/achievements", _refused(503, "API not active")),
+                    ("a timeout", "/v2/achievements/categories", httpx.ReadTimeout("timed out")))
+        for permissions in (_ALL, ("account",)):
+            for name, path, failing in failures:
+                with self.subTest(permissions=permissions, failure=name):
+                    self.save(permissions=permissions)
+                    gw2_tools._DAILIES = None
+                    self.answer("/v2/achievements/categories", _ok(_CATEGORIES))
+                    self.answer("/v2/achievements", _ok(_ACHIEVEMENTS))
+                    self.answer(path, failing)
+                    sent = len(self.keys_sent())
+                    said = self.ask("vault")
+                    self.assertTrue(said.endswith("\nArenaNet could not list the public dailies just now."), said)
+                    if permissions == _ALL:
+                        self.assertTrue(said.startswith("The Wizard's Vault, as of your last login"), said)
+                        self.assertIn("\nSpecial: 2 of 4 done, 1 claimed.\n", said)
+                        self.assertEqual(len(self.keys_sent()), sent + 3)
+                    else:
+                        self.assertEqual(said, str(gw2_client.ScopeMissing(("progression",)))
+                                         + "\nArenaNet could not list the public dailies just now.")
+                        self.assertEqual(len(self.keys_sent()), sent)
+                    self.assertIsNone(gw2_tools._DAILIES)
+
+    def test_without_progression_the_public_dailies_alone(self):
+        self.save(permissions=("account",))
+        said = self.ask("vault")
+        self.assertTrue(said.startswith(str(gw2_client.ScopeMissing(("progression",)))
+                                        + "\nToday's and tomorrow's public dailies:\nDaily Fractals, today:"), said)
+        self.assertEqual(self.keys_sent(), [])
+        self.answer("/v2/achievements/categories", _ok([]))
+        gw2_tools._DAILIES = None
+        self.assertTrue(self.ask("vault").endswith("\nArenaNet lists no public dailies just now."))
+
+    def test_odd_answers(self):
+        self.save(permissions=_ALL)
+        self.answer("/v2/account/wizardsvault/daily", _ok([]))
+        self.answer("/v2/account/wizardsvault/weekly", _ok({"objectives": "junk", "meta_progress_current": 1,
+                                                            "meta_progress_complete": 2, "meta_reward_claimed": "yes"}))
+        self.answer("/v2/account/wizardsvault/special", _ok({"objectives": [{"title": "T", "claimed": "yes"}]}))
+        self.answer("/v2/achievements/categories", _ok([{"id": 88, "name": None, "achievements": [6001, "x", {"id": "6002"}],
+                                                         "tomorrow": "junk"}, {"id": "321"}, "junk"]))
+        said = self.ask("vault")
+        self.assertIn("\nDaily: 0 of 0 done.\nWeekly: 0 of 0 done; 1 of 2 toward its reward, not claimed yet.\n"
+                      "Special: 0 of 1 done, 0 claimed.\n", said)
+        self.assertTrue(said.endswith("\nDailies, today: Daily Tier 4 Nightmare"), said)
+
+
+class TestTheMasteries(AccountCase):
+
+    def setUp(self):
+        super().setUp()
+        self.answer("/v2/account/mastery/points", _ok(_MASTERY_POINTS))
+        self.answer("/v2/account/masteries", _ok(_MASTERIES_HELD))
+        self.answer("/v2/masteries", _ok(_MASTERIES_PUBLIC))
+
+    def test_points_and_tracks(self):
+        """ArenaNet's level is the last one trained, counted from 0 (checked
+        against the points spent, 2026-12-09)."""
+        self.save(permissions=_ALL)
+        self.assertEqual(self.ask("progress"), "\n".join([
+            "Mastery points, by region:",
+            "- Central Tyria: 80 earned, 75 spent, 5 to spend",
+            "- Heart of Thorns: 60 earned, 60 spent",
+            "Mastery tracks: 1 complete, 2 under way, 2 not started.",
+            "- Gliding: 3 of 6 levels",
+            "- Skyscale: 1 of 6 levels"]))
+
+    def test_the_public_tracks_once_a_day(self):
+        self.save(permissions=_ALL)
+        self.ask("progress")
+        self.ask("progress")
+        self.assertEqual(self.asked("/v2/masteries"), 1)
+        with patch.object(gw2_tools.time, "monotonic", return_value=gw2_tools._MASTERIES[0] + 24 * 3600):
+            self.ask("progress")
+        self.assertEqual(self.asked("/v2/masteries"), 2)
+        self.answer("/v2/masteries", _ok([{"id": 1, "name": "No levels", "levels": []}]))
+        gw2_tools._MASTERIES = None
+        with self.assertRaises(gw2_client.Unavailable):
+            self.ask("progress")
+
+    def test_taken_before_the_public_names_fail(self):
+        self.save(permissions=_ALL)
+        gw2_store.refused("discord-1", gw2_store.status("discord-1"))
+        self.at("2026-12-09T12:01:00+00:00")
+        self.answer("/v2/masteries", httpx.Response(500, json={}))
+        with self.assertRaises(gw2_client.Unavailable):
+            self.ask("progress")
+        self.assertEqual(gw2_store.status("discord-1").fail_count, 0)
+
+    def test_many_under_way_and_none_held(self):
+        self.save(permissions=_ALL)
+        self.answer("/v2/masteries", _ok([{"id": i, "name": f"T{i:02d}", "order": i, "levels": [{}] * 9}
+                                          for i in range(20)]))
+        self.answer("/v2/account/masteries", _ok([{"id": i, "level": 1} for i in range(20)]))
+        said = self.ask("progress")
+        self.assertIn("- T11: 2 of 9 levels", said)
+        self.assertNotIn("T12", said)
+        self.assertTrue(said.endswith("\n…and 8 more under way."))
+        self.answer("/v2/account/mastery/points", _ok({}))
+        self.answer("/v2/account/masteries", _ok({}))
+        gw2_tools._MASTERIES = None
+        self.assertEqual(self.ask("progress"), "ArenaNet lists no mastery points for you.\n"
+                                               "Mastery tracks: 0 complete, 0 under way, 20 not started.")
+
+    def test_needs_progression(self):
+        self.save(permissions=("account", "unlocks"))
+        self.assertEqual(self.ask("progress"), str(gw2_client.ScopeMissing(("progression",))))
+        self.assertEqual(self.keys_sent(), [])
+
+
+class TestTheUnlocks(AccountCase):
+
+    def setUp(self):
+        super().setUp()
+        for kind, (mine, everyone, _, _) in gw2_tools.UNLOCKS.items():
+            self.answer(mine, _ok(list(range(len(kind)))))
+            self.answer(everyone, _ok([0], **{"X-Result-Total": str(1000 * len(kind))}))
+
+    def test_one_collection(self):
+        self.save(permissions=_ALL)
+        self.assertEqual(self.ask("unlocks", kind="skins"), "Skins: 5 of 5,000")
+        [total] = self.sent_to("/v2/skins")
+        self.assertEqual((total.url.params["page"], total.url.params["page_size"]), ("0", "1"))
+        self.assertNotIn("Authorization", total.headers)
+
+    def test_all_of_them(self):
+        self.save(permissions=_ALL)
+        self.assertEqual(self.ask("unlocks"), "\n".join([
+            "Dyes: 4 of 4,000", "Skins: 5 of 5,000", "Miniatures: 5 of 5,000", "Glider skins: 7 of 7,000",
+            "Mail carriers: 12 of 12,000", "Finishers: 9 of 9,000", "Outfits: 7 of 7,000", "Recipes: 7 of 7,000",
+            "Titles: 6 of 6,000", "Home instance nodes: 5 of 5,000", "Home instance cats: 4 of 4,000"]))
+        self.assertEqual(len(self.keys_sent()), 11)
+
+    def test_nodes_and_cats_need_progression_too(self):
+        self.save(permissions=("account", "unlocks"))
+        said = self.ask("unlocks")
+        self.assertTrue(said.endswith("\nTitles: 6 of 6,000\nHome instance nodes and home instance cats need the "
+                                      "progression permission, which your key lacks."), said)
+        self.assertEqual(self.asked("/v2/account/home/nodes") + self.asked("/v2/account/home/cats"), 0)
+        sent = len(self.keys_sent())
+        for kind in ("nodes", "cats"):
+            self.assertEqual(self.ask("unlocks", kind=kind), str(gw2_client.ScopeMissing(("progression",))))
+        self.assertEqual(self.ask("unlocks", kind="dyes"), "Dyes: 4 of 4,000")
+        self.assertEqual(len(self.keys_sent()), sent + 1)
+        self.save(permissions=("account", "progression"))
+        self.assertEqual(self.ask("unlocks", kind="cats"), str(gw2_client.ScopeMissing(("unlocks",))))
+
+    def test_the_totals_once_a_day_and_none_when_arenanet_gives_none(self):
+        self.save(permissions=_ALL)
+        self.ask("unlocks", kind="dyes")
+        self.ask("unlocks", kind="dyes")
+        self.assertEqual(self.asked("/v2/colors"), 1)
+        with patch.object(gw2_tools.time, "monotonic", return_value=gw2_tools._TOTALS["/v2/colors"][0] + 24 * 3600):
+            self.ask("unlocks", kind="dyes")
+        self.assertEqual(self.asked("/v2/colors"), 2)
+        for header in ({}, {"X-Result-Total": "lots"}, {"X-Result-Total": "0"}):
+            with self.subTest(header=header):
+                gw2_tools._TOTALS.clear()
+                self.answer("/v2/colors", _ok([0], **header))
+                self.answer("/v2/account/dyes", _ok({"not": "a list"}))
+                self.assertEqual(self.ask("unlocks", kind="dyes"), "Dyes: 0")
+        # No total is not kept: the next call asks again.
+        gw2_tools._TOTALS.clear()
+        self.answer("/v2/colors", _ok([0]))
+        self.ask("unlocks", kind="dyes")
+        asked = self.asked("/v2/colors")
+        self.ask("unlocks", kind="dyes")
+        self.assertEqual(self.asked("/v2/colors"), asked + 1)
+
+    def test_a_total_is_an_extra(self):
+        """ArenaNet failing to count a collection costs its "of N" alone, and
+        is asked again next time."""
+        self.save(permissions=_ALL)
+        for failing in (_refused(503, "API not active"), httpx.Response(500, json={}), httpx.ReadTimeout("timed out")):
+            with self.subTest(failing=type(failing).__name__):
+                self.answer("/v2/home/cats", failing)
+                said = self.ask("unlocks")
+                self.assertTrue(said.startswith("Dyes: 4 of 4,000\n"), said)
+                self.assertTrue(said.endswith("\nHome instance cats: 4"), said)
+                self.assertNotIn("/v2/home/cats", gw2_tools._TOTALS)
+
+
+class TestTheAccountTool(AccountCase):
+
+    def test_its_schema_takes_no_key_token_or_user(self):
+        self.save(permissions=_ALL)
+        tool = self.account()
+        self.assertEqual(set(tool.args), {"what", "character", "kind"})
+        self.assertEqual(tool.args["what"]["enum"],
+                         ["summary", "characters", "equipment", "vault", "progress", "unlocks"])
+        self.assertEqual(set(gw2_tools._SECTIONS), set(tool.args["what"]["enum"]))
+        kinds = next(option["enum"] for option in tool.args["kind"]["anyOf"] if "enum" in option)
+        self.assertEqual(kinds, list(gw2_tools.UNLOCKS))
+        with self.assertRaises(Exception):
+            self.ask("everything")
+
+    def test_every_part_looks_again_and_forgives(self):
+        """Through _answer: a refused key between tries sends nothing; a part
+        ArenaNet answers forgets the refusals."""
+        self.answer("/v2/characters", _ok(["Ana"]))
+        self.answer("/v2/characters/Ana/equipment", _ok({"equipment": []}))
+        self.answer("/v2/account/wizardsvault/daily", _ok({}))
+        self.answer("/v2/account/wizardsvault/weekly", _ok({}))
+        self.answer("/v2/account/wizardsvault/special", _ok({}))
+        self.answer("/v2/account/mastery/points", _ok({}))
+        self.answer("/v2/account/masteries", _ok([]))
+        self.answer("/v2/masteries", _ok(_MASTERIES_PUBLIC))
+        self.answer("/v2/account/skins", _ok([]))
+        self.answer("/v2/skins", _ok([], **{"X-Result-Total": "10"}))
+        for what, args in (("summary", {}), ("characters", {}), ("equipment", {"character": "Ana"}),
+                           ("vault", {}), ("progress", {}), ("unlocks", {"kind": "skins"})):
+            with self.subTest(what=what):
+                self.save(permissions=_ALL)
+                tool = self.account()                # as a cached agent holds it
+                self.at("2026-12-09T12:00:00+00:00")
+                gw2_store.refused("discord-1", gw2_store.status("discord-1"))
+                sent = len(self.keys_sent())
+                self.assertEqual(self.call(tool, what=what, **args), gw2_tools.NOT_TAKEN)
+                self.assertEqual(len(self.keys_sent()), sent)
+                self.at("2026-12-09T12:01:00+00:00")
+                self.assertNotEqual(self.call(tool, what=what, **args), gw2_tools.NOT_TAKEN)
+                self.assertEqual(gw2_store.status("discord-1").fail_count, 0)
+                gw2_store.forget("discord-1")
+                self.assertEqual(self.call(tool, what=what, **args), gw2_tools.NO_KEY)
+
+    def test_each_has_a_notice(self):
+        for name in gw2_tools.NAMES:
+            self.assertIn(name, mister_fritz.TOOL_NOTICES)
+
+    def test_never_past_the_cap(self):
+        self.save(permissions=_ALL)
+        self.answer("/v2/characters", _ok([_character("N" * 19 + f"{i:02d}", i) for i in range(60)]))
+        with patch.object(gw2_tools, "CHARACTERS_SHOWN", 60):
+            said = self.ask("characters")
+        self.assertLessEqual(len(said), gw2_tools.MAX_CHARS)
+        self.assertTrue(said.endswith(gw2_tools._CUT))
+
+    def test_a_refusal_partway_counts(self):
+        self.save(permissions=_ALL)
+        self.answer("/v2/account/mastery/points", _ok({}))
+        self.answer("/v2/account/masteries", _refused(400, "invalid key"))
+        self.assertEqual(self.ask("progress"), gw2_tools.NOT_TAKEN)
+        self.assertEqual(gw2_store.status("discord-1").fail_count, 1)
+
+    def test_a_refusal_after_its_own_success_counts(self):
+        """With refusals before, the part's first answer forgets them; a
+        refusal after it starts a new run, not lost to the row first read."""
+        self.save(permissions=_ALL)
+        gw2_store.refused("discord-1", gw2_store.status("discord-1"))
+        self.at("2026-12-09T12:01:00+00:00")
+        self.answer("/v2/account/mastery/points", _ok({}))
+        self.answer("/v2/account/masteries", _refused(400, "invalid key"))
+        self.assertEqual(self.ask("progress"), gw2_tools.NOT_TAKEN)
+        row = gw2_store.status("discord-1")
+        self.assertEqual((row.fail_count, row.first_fail_at), (1, "2026-12-09T12:01:00+00:00"))
+
+    def test_a_refusal_counted_meanwhile_is_forgotten(self):
+        """Another call's refusal lands between this call's keyed answers:
+        ArenaNet took every request of this one, so it is forgotten."""
+        self.save(permissions=_ALL)
+        self.answer("/v2/account/mastery/points", _ok({}))
+        self.answer("/v2/account/masteries", _ok([]))
+
+        def meanwhile():
+            gw2_store.refused("discord-1", gw2_store.status("discord-1"))
+            return {1: ("Exalted Lore", 5, 1)}
+
+        with patch.object(gw2_tools, "_masteries", side_effect=meanwhile):
+            self.assertTrue(self.ask("progress").startswith("ArenaNet lists no mastery points"))
+        self.assertEqual(gw2_store.status("discord-1").fail_count, 0)
 
 
 class TestEachCallLooksAgain(GW2Case):
@@ -613,7 +1276,7 @@ class TestTheGateInTheExecutor(_ExecutorCase):
         rebuilt, _, _ = self.offered(**_DM)
         self.assertEqual(rebuilt, first)
         [key] = [k for k in mister_fritz._AGENT_CACHE if k[2] == "discord-1" and len(k[4]) > 1][-1:]
-        self.assertEqual(key[4], ("gw2_wallet", ("gw2", gw2_store.status("discord-1").rev)))
+        self.assertEqual(key[4], ("gw2_account", "gw2_wallet", ("gw2", gw2_store.status("discord-1").rev)))
 
     def test_two_people_in_one_channel_never_share(self):
         self.save()
@@ -667,7 +1330,7 @@ class TestTheGateInTheExecutor(_ExecutorCase):
                 patch.object(fritz_utils, "COMPANION_TOKEN", "a-test-token"), \
                 patch.object(fritz_utils, "ADMIN_PANEL_PASSWORD", "a-test-password"):
             self.assertEqual(set(mister_fritz._per_user_tools("discord-1", surface="desk", private=True)[0]),
-                             {"desk_note", "gw2_wallet"})
+                             {"desk_note", "gw2_account", "gw2_wallet"})
             for broken in ((gw2_store, "status"), (gw2_store, "usable"), (gw2_tools, "make_gw2_tools"),
                            (gw2_tools, "gate")):
                 with self.subTest(broken=broken[1]), \
@@ -690,7 +1353,7 @@ class TestTheGateInTheExecutor(_ExecutorCase):
         self.assertEqual(mister_fritz._per_user_tools("discord-1", **_GUILD), ({}, ()))
         self.assertEqual(mister_fritz._per_user_tools("discord-1"), ({}, ()))
         tools, decided = mister_fritz._per_user_tools("discord-1", **_DM)
-        self.assertEqual(decided, ("gw2_wallet", ("gw2", gw2_store.status("discord-1").rev)))
+        self.assertEqual(decided, ("gw2_account", "gw2_wallet", ("gw2", gw2_store.status("discord-1").rev)))
         self.assertTrue(mister_fritz._gw2_open(decided))
         self.assertFalse(mister_fritz._gw2_open(("desk_note",)))
 

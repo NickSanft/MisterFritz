@@ -532,6 +532,7 @@ TOOL_NOTICES = {
     "list_my_schedules": "📔 Reviewing your engagements.",
     "cancel_reminder": "✂️ Striking that from the diary.",
     "desk_note": "📌 Seeing to the note on my desk.",
+    "gw2_account": "🗺️ Looking over your Guild Wars 2 account.",
     "gw2_wallet": "💰 Counting your Guild Wars 2 purse.",
     "list_directory": "🗂️ Surveying the workspace.",
     "read_file": "📖 Reading the file.",

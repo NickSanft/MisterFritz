@@ -536,7 +536,7 @@ The agent-facing version of this ("tell Alice I'll be late", with the model choo
 
 ## Guild Wars 2 accounts
 
-With `GW2_ENABLED=true`, anyone can give Fritz their own Guild Wars 2 API key, and nobody else's account is ever touched ([plan 15](plans/15-guild-wars-2.md)). Then Fritz can answer questions about your account; today, your wallet.
+With `GW2_ENABLED=true`, anyone can give Fritz their own Guild Wars 2 API key, and nobody else's account is ever touched ([plan 15](plans/15-guild-wars-2.md)). Then Fritz can answer questions about your account; today, your wallet and your account itself.
 
 - **Where a key goes in.** Only where Fritz knows who is typing: `/gw2 register` opens a form only you see, and on the host, `python gw2_store.py register <identity>` asks for it without showing it. A key typed into any chat is refused and kept nowhere ([Keys pasted into a chat](#keys-pasted-into-a-chat)).
 - **What is checked.** Fritz asks ArenaNet whose key it is, and takes only an API key with the `account` permission. He names the permissions it lacks that his tools will use (`characters`, `inventories`, `builds`, `progression`, `unlocks`, `wallet`) and any it has that he never uses. Permissions are fixed when a key is made, so a key made just for him is the safer one.
@@ -544,6 +544,13 @@ With `GW2_ENABLED=true`, anyone can give Fritz their own Guild Wars 2 API key, a
 - **Deleting it.** `/gw2 forget`, `/forget all` and the host's `forget` delete Fritz's copy, but only deleting the key at account.arena.net/applications revokes it: a backup and the secret could still recover it.
 - **The host command** runs beside the brain on the same `fritz.db`, never makes one, and imports nothing that opens Chroma or a model. `status` and `forget` work the same way; `probe` prints the shapes of a few account endpoints (field names and types, never values), for building Fritz's tools.
 - **Where Fritz uses it.** Only for you, and only where nobody else reads the answer: a DM, a private Telegram chat, the desk, or a reminder that goes only to those. Not in a guild channel, `/voice`, a Telegram group or a reminder posted to a channel (unless `GW2_IN_PUBLIC`), and not in the web chat, whose name is only typed (unless `GW2_WEB_ENABLED`). Where it can't, Fritz is offered no Guild Wars 2 tools and is shown none of your earlier Guild Wars 2 answers, even on the same conversation, and the web chat's page shows none of them either. In private he is shown an answer for the next two messages only, which is enough for "and karma?"; after that he asks Guild Wars 2 again. He extracts nothing into his memory of you from those messages, leaves them out of his summaries, and leaves no desk note or reminder during them. His `save_memory` tool is still offered there, so he can remember what you ask him to, and may save something himself; `/forget` removes it.
+- **What he can look up.** Each needs its permission, and he says which one your key lacks:
+  - your wallet (`wallet`);
+  - a summary: expansions, hours played, fractal level, WvW rank and this week's matchup colour, and how many of the 15,000 daily achievement points are left (`account`, and `progression` for the last few);
+  - your characters, most played first, and what one wears now (`characters`; equipment also `builds` and `inventories`);
+  - the Wizard's Vault as of your last login, and today's and tomorrow's fractal, End of Dragons and raid-bounty dailies (`progression`; the dailies are public, so he gives them even without it);
+  - mastery points and tracks (`progression`);
+  - how much of each collection you have unlocked: dyes, skins, minis, gliders, mail carriers, finishers, outfits, recipes, titles, home nodes and cats (`unlocks`; nodes and cats also `progression`).
 - **When ArenaNet stops taking it.** ArenaNet sometimes refuses a good key for a while, so Fritz tries it again after a minute, ten minutes, an hour, then every six hours, whenever you next ask. He stops using it only after a run of at least five refusals through a day, saying so once. Asking for its status then puts it to ArenaNet again.
 
 ---
