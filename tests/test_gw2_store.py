@@ -1,17 +1,27 @@
-"""gw2_store: plans/15-guild-wars-2.md, G3.
+"""gw2_store: plans/15-guild-wars-2.md, G3 and G4.
 
 A database of each test's own. The secret is the environment's unless a test
 is about the file one, which runs with secret_box's DPAPI stood in for by the
 same reversible fake test_secret_box uses.
 """
+import contextlib
+import io
 import json
 import os
+import pathlib
+import shutil
 import sqlite3
+import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+
+import httpx
 
 import fritz_utils
+import gw2_client
 import gw2_store
 import secret_box
 from observability import METRICS
@@ -534,12 +544,559 @@ class TestALostSecret(StoreCase):
         self.assertFalse({"gw2_keys", "gw2_meta"} & self.tables())
 
 
-class TestTheHostCommandWaitsForG4(unittest.TestCase):
-    def test_it_says_so(self):
-        with open(gw2_store.__file__, encoding="utf-8") as f:
-            source = f.read()
-        self.assertIn('if __name__ == "__main__":', source)
-        self.assertIn("plan 15's G4", source.split('if __name__ == "__main__":', 1)[1])
+_GUID = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"
+# What tokeninfo calls the key's id (its first half) and name: neither is kept.
+_TOKEN_NAME = "TOKENNAMEsentinel"
+
+
+def _tokeninfo(permissions=("account", "characters", "wallet", "pvp"), kind="APIKey", key=_KEY):
+    return httpx.Response(200, json={"id": key[:36], "name": _TOKEN_NAME,
+                                     "permissions": list(permissions), "type": kind})
+
+
+def _account(**override):
+    body = {"id": _GUID, "name": "Zojja.1234", "age": 1, "world": 1001, "guilds": [],
+            "created": "2012-08-28T00:00:00Z", "access": ["GuildWars2"], **override}
+    return httpx.Response(200, json=body)
+
+
+def _refused(status, text):
+    return httpx.Response(status, json={"text": text})
+
+
+class ArenaNetCase(StoreCase):
+    """A store, and ArenaNet behind httpx.MockTransport: each path answers
+    from its own queue, the last answer repeating."""
+
+    def setUp(self):
+        super().setUp()
+        self.requests: list[httpx.Request] = []
+        self.routes: dict[str, list] = {}
+        self.waits: list[float] = []
+        self.audited: list[tuple] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            self.requests.append(request)
+            queue = self.routes.get(request.url.path)
+            if not queue:
+                return httpx.Response(404, json={"text": "no such endpoint"})
+            answer = queue.pop(0) if len(queue) > 1 else queue[0]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        client = httpx.Client(base_url=gw2_client.BASE_URL, transport=httpx.MockTransport(handler),
+                              follow_redirects=False)
+        self.addCleanup(client.close)
+        for target, name, value in (
+                (gw2_client, "_CLIENT", client), (gw2_client, "_BUCKET", gw2_client.TokenBucket(10_000, 1000.0)),
+                (gw2_client, "_wait", self.waits.append), (gw2_store, "_wait", self.waits.append),
+                (gw2_store, "audit_log", lambda event, **fields: self.audited.append((event, fields)))):
+            patcher = patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def answer(self, path, *answers):
+        self.routes[path] = list(answers)
+
+    def asked(self, path) -> int:
+        return sum(1 for r in self.requests if r.url.path == path)
+
+    def arenanet_knows(self, permissions=("account", "characters", "wallet", "pvp"), **account):
+        self.answer("/v2/tokeninfo", _tokeninfo(permissions))
+        self.answer("/v2/account", _account(**account))
+
+
+class TestRegistering(ArenaNetCase):
+    """G4's validation: the same for Discord's form and the host command."""
+
+    def test_a_good_key_is_kept_and_described(self):
+        self.arenanet_knows()
+        done = gw2_store.register("discord-1", f"  {_KEY}\n")
+        self.assertEqual(done.row.permissions, ("account", "characters", "pvp", "wallet"))
+        self.assertEqual((done.row.account_guid, done.row.account_name, done.row.key_hint),
+                         (_GUID, "Zojja.1234", "E8F9"))
+        self.assertEqual(done.missing, ("inventories", "builds", "progression", "unlocks"))
+        self.assertEqual(done.unused, ("pvp",))
+        self.assertEqual(gw2_store.key_for("discord-1"), _KEY)
+        said = gw2_store.describe(done, again="/gw2 register")
+        for line in ("I have your key for Zojja.1234, ending in E8F9. It allows account, "
+                     "characters, pvp and wallet.",
+                     "It lacks inventories (your bank, materials and bags), builds (what your "
+                     "characters wear), progression (achievements, masteries and the Wizard's "
+                     "Vault) and unlocks (skins, dyes and the rest of your unlocks). Permissions "
+                     "are fixed when a key is made: to add one, make a new key and register it "
+                     "with /gw2 register.",
+                     "It also allows pvp, which I never use. A key made just for me, with only "
+                     "what I need, is the safer thing to give me.",
+                     "Only deleting it at account.arena.net/applications revokes it."):
+            self.assertIn(line, said.split("\n"))
+        self.assertNotIn(_KEY[:36], said)
+
+    def test_tokeninfos_id_and_name_are_never_kept(self):
+        self.arenanet_knows()
+        idle = self.hold_the_database_open()
+        gw2_store.register("discord-1", _KEY)
+        held = self.files()
+        for never in (_KEY[:36], _KEY[:36].lower(), _TOKEN_NAME, _KEY):
+            self.assertNotIn(never.encode(), held)
+        idle.close()
+
+    def test_white_space_anywhere_is_dropped(self):
+        self.arenanet_knows()
+        gw2_store.register("discord-1", _KEY.replace("-", " -\n"))
+        self.assertEqual(gw2_store.key_for("discord-1"), _KEY)
+
+    def test_a_key_only_ever_in_a_header(self):
+        self.arenanet_knows()
+        gw2_store.register("discord-1", _KEY)
+        self.assertEqual([r.url.path for r in self.requests], ["/v2/tokeninfo", "/v2/account"])
+        for request in self.requests:
+            self.assertEqual(request.headers["Authorization"], f"Bearer {_KEY}")
+            self.assertNotIn(_KEY[:8], str(request.url))
+
+    def test_not_a_key_asks_nobody_and_keeps_nothing(self):
+        for bad in ("", "nope", _KEY[:-1], _KEY + "0", _KEY.replace("A", "G"), None, 42):
+            with self.subTest(bad=bad), self.assertRaises(gw2_client.NotAKey):
+                gw2_store.register("discord-1", bad)
+        self.assertEqual(self.requests, [])
+        self.assertEqual(self.tables(), set())
+
+    def test_invalid_key_is_asked_again_once_after_two_seconds(self):
+        """ArenaNet says it of valid keys at random."""
+        self.answer("/v2/tokeninfo", _refused(400, "Invalid key"), _tokeninfo())
+        self.answer("/v2/account", _account())
+        gw2_store.register("discord-1", _KEY)
+        self.assertEqual(self.waits, [gw2_store.INVALID_KEY_RETRY_S])
+        self.assertEqual(gw2_store.INVALID_KEY_RETRY_S, 2.0)
+        self.assertEqual(self.asked("/v2/tokeninfo"), 2)
+
+    def test_invalid_twice_is_refused_and_keeps_nothing(self):
+        self.answer("/v2/tokeninfo", _refused(400, "invalid key"))
+        before = METRICS.snapshot()["counters"].get("gw2.register.refused", 0)
+        with self.assertRaises(gw2_client.KeyNotAccepted):
+            gw2_store.register("discord-1", _KEY)
+        self.assertEqual(self.asked("/v2/tokeninfo"), 2)
+        self.assertEqual(self.asked("/v2/account"), 0)
+        self.assertEqual(self.tables(), set())
+        self.assertEqual(METRICS.snapshot()["counters"]["gw2.register.refused"], before + 1)
+        self.assertEqual(self.audited, [("gw2_register_refused",
+                                         {"user_id": "discord-1", "result": "KeyNotAccepted"})])
+
+    def test_a_401_is_not_asked_again(self):
+        self.answer("/v2/tokeninfo", _refused(401, "whatever"))
+        with self.assertRaises(gw2_client.KeyNotAccepted):
+            gw2_store.register("discord-1", _KEY)
+        self.assertEqual((self.asked("/v2/tokeninfo"), self.waits), (1, []))
+
+    def test_only_an_api_key(self):
+        self.answer("/v2/tokeninfo", _tokeninfo(kind="Subtoken"))
+        with self.assertRaises(gw2_store.NotAnAPIKey):
+            gw2_store.register("discord-1", _KEY)
+        self.assertEqual(self.asked("/v2/account"), 0)
+
+    def test_without_the_account_permission(self):
+        self.answer("/v2/tokeninfo", _tokeninfo(("wallet", "characters")))
+        with self.assertRaises(gw2_store.NoAccountPermission) as caught:
+            gw2_store.register("discord-1", _KEY)
+        self.assertIn("account permission", str(caught.exception))
+        self.assertEqual(self.asked("/v2/account"), 0)
+        self.assertEqual(self.tables(), set())
+
+    def test_an_odd_answer_is_not_kept(self):
+        for tokeninfo, account in (
+                (httpx.Response(200, json=[]), _account()),
+                (httpx.Response(200, json={"type": "APIKey", "permissions": "account"}), _account()),
+                (_tokeninfo(), _account(id=None)),
+                (_tokeninfo(), _account(id="not-a-guid")),
+                (_tokeninfo(), _account(name="")),
+                (_tokeninfo(), _account(name="Zojja\n.1234")),
+                (_tokeninfo(), _account(name="Z" * 65)),
+                (_tokeninfo(), httpx.Response(200, json=["Zojja.1234"]))):
+            with self.subTest(tokeninfo=tokeninfo.content, account=account.content):
+                self.answer("/v2/tokeninfo", tokeninfo)
+                self.answer("/v2/account", account)
+                with self.assertRaises(gw2_client.GW2Error):
+                    gw2_store.register("discord-1", _KEY)
+        self.assertEqual(self.tables(), set())
+
+    def test_a_new_scope_name_is_left_out(self):
+        self.arenanet_knows(("account", "wallet", "newscope"))
+        self.assertEqual(gw2_store.register("discord-1", _KEY).row.permissions, ("account", "wallet"))
+
+    def test_a_timeout_is_unavailable_in_fixed_words(self):
+        self.answer("/v2/tokeninfo", httpx.ConnectTimeout("timed out reaching https://api.guildwars2.com/v2/tokeninfo"))
+        with self.assertRaises(gw2_client.Unavailable) as caught:
+            gw2_store.register("discord-1", _KEY)
+        self.assertNotIn("http", str(caught.exception))
+        # from None: a traceback shows no URL either.
+        self.assertTrue(caught.exception.__suppress_context__)
+
+    def test_off_refuses_before_anything(self):
+        with patch.object(fritz_utils, "GW2_ENABLED", False), self.assertRaises(RuntimeError):
+            gw2_store.register("discord-1", _KEY)
+        self.assertEqual(self.requests, [])
+
+    def test_an_id_no_surface_presents_is_refused_before_anything(self):
+        """Kept under such a spelling, a key would be nobody's: /gw2 status,
+        forget and /forget all match ids character for character."""
+        for odd in ("", "Discord-1", "desktop-NICK-PC", "local-1", "discord-zojja"):
+            with self.subTest(odd=odd), self.assertRaises(ValueError):
+                gw2_store.register(odd, _KEY)
+        self.assertEqual((self.requests, self.tables()), ([], set()))
+
+    def test_with_nowhere_safe_to_keep_it_nobody_is_asked(self):
+        with patch.object(fritz_utils, "GW2_KEY_SECRET", None), patch.object(secret_box, "_WINDOWS", False), \
+                self.assertRaises(gw2_store.NowhereSafe) as caught:
+            gw2_store.register("discord-1", _KEY)
+        self.assertEqual(self.requests, [])
+        self.assertIn("GW2_KEY_SECRET", str(caught.exception))
+        self.assertEqual(self.tables(), set())
+
+    def test_windows_refusing_a_new_secret_is_nowhere_safe(self):
+        self.arenanet_knows()
+        with patch.object(fritz_utils, "GW2_KEY_SECRET", None), \
+                patch.object(secret_box, "_protect", lambda raw: None), \
+                self.assertRaises(gw2_store.NowhereSafe):
+            gw2_store.register("discord-1", _KEY)
+
+    def test_registering_again_replaces_it(self):
+        self.arenanet_knows()
+        first = gw2_store.register("discord-1", _KEY).row
+        self.answer("/v2/tokeninfo", _tokeninfo(("account", "wallet"), key=_KEY2))
+        second = gw2_store.register("discord-1", _KEY2).row
+        self.assertEqual(gw2_store.key_for("discord-1"), _KEY2)
+        self.assertGreater(second.rev, first.rev)
+        self.assertEqual(second.permissions, ("account", "wallet"))
+
+    def test_it_resolves_once_and_keeps_the_id_as_typed(self):
+        self.arenanet_knows()
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "discord-9", "discord-9": "discord-7"}):
+            row = gw2_store.register("discord-1", _KEY).row
+        self.assertEqual((row.user_id, row.typed_id), ("discord-9", "discord-1"))
+        self.assertEqual(self.audited, [("gw2_registered",
+                                         {"user_id": "discord-9", "scopes": 4, "result": "ok"})])
+        self.answer("/v2/tokeninfo", _refused(401, "nope"))
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "discord-9"}),                 self.assertRaises(gw2_client.KeyNotAccepted):
+            gw2_store.register("discord-1", _KEY)
+        self.assertEqual(self.audited[-1], ("gw2_register_refused",
+                                            {"user_id": "discord-9", "result": "KeyNotAccepted"}))
+
+    def test_forgetting_is_audited_only_when_a_key_goes(self):
+        self.arenanet_knows()
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "discord-9"}):
+            gw2_store.register("discord-1", _KEY)
+            self.audited.clear()
+            gw2_store.forget("discord-1")
+            gw2_store.forget("discord-1")
+        self.assertEqual(self.audited, [("gw2_key_forgotten", {"user_id": "discord-9", "result": "dropped"})])
+
+    def test_audit_and_metrics_say_no_key(self):
+        self.arenanet_knows()
+        before = METRICS.snapshot()["counters"].get("gw2.register.ok", 0)
+        gw2_store.register("discord-1", _KEY)
+        self.assertEqual(METRICS.snapshot()["counters"]["gw2.register.ok"], before + 1)
+        self.assertNotIn(_KEY[:8], json.dumps(self.audited))
+
+
+class TestDescribing(StoreCase):
+
+    def test_a_shown_name_goes_through_shown(self):
+        row = self.save(account_name="Zo_jja.1234")
+        done = gw2_store.Registered(row, (), ())
+        said = gw2_store.describe(done, again="x", shown=lambda name: f"<{name}>")
+        self.assertIn("I have your key for <Zo_jja.1234>, ending in E8F9.", said)
+        self.assertNotIn("It lacks", said)
+        self.assertNotIn("never use", said)
+        self.assertIn("<Zo_jja.1234>", gw2_store.describe_row(row, user_id="discord-1", again="x",
+                                                             shown=lambda n: f"<{n}>"))
+
+    def test_status(self):
+        self.assertEqual(gw2_store.describe_row(None, user_id="discord-1", again="/gw2 register"),
+                         "I hold no Guild Wars 2 key of yours. /gw2 register gives me one.")
+        row = self.save(permissions=("account", "wallet"))
+        said = gw2_store.describe_row(gw2_store.status("discord-1"), user_id="discord-1", again="/gw2 register")
+        self.assertTrue(said.startswith(f"Your key for Zojja.1234, ending in E8F9, registered {row.created_at[:10]}. "
+                                        "It allows account and wallet."), said)
+        self.assertIn("It lacks characters, inventories, builds, progression and unlocks.", said)
+        self.assertIn("account.arena.net/applications", said)
+        self.assertNotIn("no longer", said)
+        self.assertNotIn(_KEY[:36], said)
+
+    def test_status_of_a_key_it_can_no_longer_use(self):
+        self.save(permissions=sorted(fritz_utils.GW2_SCOPES))
+        with patch.object(secret_box, "current_id", return_value="another"):
+            said = gw2_store.describe_row(gw2_store.status("discord-1"), user_id="discord-1",
+                                          again="/gw2 register")
+        self.assertIn("I can no longer use it. Register it again, or a new one, with /gw2 register.", said)
+        self.assertNotIn("It lacks", said)
+
+    def test_status_of_a_key_kept_under_another_id(self):
+        """Registered before a link was added: forget() and /export reach
+        that row, so status shows it too, as a key no turn uses."""
+        self.assertIsNone(gw2_store.status_of("discord-1"))       # no table yet
+        self.save(typed="discord-1", permissions=sorted(fritz_utils.GW2_SCOPES))
+        self.assertIsNone(gw2_store.status_of(""))
+        self.assertIsNone(gw2_store.status_of("discord-5"))
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "discord-9"}):
+            self.assertIsNone(gw2_store.status("discord-9"))
+            row = gw2_store.status_of("discord-1")
+            self.assertEqual(row.user_id, "discord-1")
+            said = gw2_store.describe_row(row, user_id="discord-9", again="/gw2 register")
+            self.assertIn("ending in E8F9", said)
+            self.assertIn("I can no longer use it. Register it again, or a new one, with /gw2 register.", said)
+            # The caller's own row, once there is one, is the one shown.
+            self.save(typed="discord-9", key=_KEY2)
+            self.assertEqual(gw2_store.status_of("discord-1").user_id, "discord-9")
+
+    def test_forgetting(self):
+        self.assertEqual(gw2_store.describe_forget(gw2_store.Forgot(False, True)),
+                         "I hold no Guild Wars 2 key of yours.")
+        gone = gw2_store.describe_forget(gw2_store.Forgot(True, True))
+        self.assertEqual(gone, "I have deleted your Guild Wars 2 key. Only deleting it at "
+                               "account.arena.net/applications revokes it.")
+        self.assertIn("journal", gw2_store.describe_forget(gw2_store.Forgot(True, False)))
+        self.assertNotIn("journal", gone)
+
+    def test_usable(self):
+        self.assertFalse(gw2_store.usable(None))
+        row = self.save()
+        self.assertTrue(gw2_store.usable(row))
+        with patch.object(secret_box, "current_id", return_value=None):
+            self.assertFalse(gw2_store.usable(row))
+
+
+class TestTheHostCommand(ArenaNetCase):
+    """`python gw2_store.py register|status|forget|probe <identity>`, run beside
+    the brain: the same fritz.db, never a new one, and never the key on screen."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(os.chdir, os.getcwd())
+        for name, value in (("_HERE", self.folder), ("_MUST_EXIST", False)):
+            patcher = patch.object(gw2_store, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        # Relative, as DB_NAME is: the host command must find it from its own
+        # folder, wherever it was started from.
+        relative = patch.object(fritz_utils, "SCHEDULE_DB", "fritz.db")
+        relative.start()
+        self.addCleanup(relative.stop)
+        self.typed: list[str] = []
+
+    def make_the_database(self):
+        conn = sqlite3.connect(self.db)
+        conn.execute("CREATE TABLE schedules (id TEXT)")
+        conn.close()
+
+    def run_it(self, *argv, typed=_KEY):
+        out = io.StringIO()
+        prompt = MagicMock(side_effect=lambda text: self.typed.append(text) or typed)
+        self.elsewhere = tempfile.mkdtemp(prefix="fritz-elsewhere-")
+        os.chdir(self.elsewhere)
+        with patch("getpass.getpass", prompt), contextlib.redirect_stdout(out):
+            code = gw2_store._main(list(argv))
+        return code, out.getvalue()
+
+    def test_register_keeps_a_key_it_never_shows(self):
+        self.make_the_database()
+        self.arenanet_knows()
+        code, said = self.run_it("register", "discord-1")
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.typed, ["Guild Wars 2 API key (it is not shown): "])
+        self.assertIn(f"Database: {self.db}\n", said)
+        self.assertIn("I have your key for Zojja.1234, ending in E8F9.", said)
+        self.assertIn("python gw2_store.py register", said)
+        self.assertNotIn(_KEY[:36], said)
+        self.assertEqual(gw2_store.key_for("discord-1"), _KEY)
+        self.assertEqual(os.listdir(self.elsewhere), [])
+        self.assertTrue(gw2_store._MUST_EXIST)          # mode=rw, for every connection after
+
+    def test_it_never_makes_a_database(self):
+        self.arenanet_knows()
+        for command in ("register", "status", "forget", "probe"):
+            with self.subTest(command=command):
+                code, said = self.run_it(command, "discord-1")
+                self.assertEqual(code, 1)
+                self.assertIn("There is no database at", said)
+                self.assertFalse(os.path.exists(self.db))
+        self.assertEqual((self.typed, self.requests), ([], []))
+
+    def test_the_store_opens_fritz_db_only_if_it_is_there(self):
+        with patch.object(gw2_store, "_MUST_EXIST", True), patch.object(fritz_utils, "SCHEDULE_DB", self.db), \
+                self.assertRaises(sqlite3.OperationalError):
+            self.save()
+        self.assertFalse(os.path.exists(self.db))
+
+    def test_beside_a_brain_whose_secret_box_holds_none_yet(self):
+        """The host makes the secret; the brain, which looked and found none,
+        sees it on its next turn."""
+        self.make_the_database()
+        self.arenanet_knows()
+        with patch.object(fritz_utils, "GW2_KEY_SECRET", None):
+            self.assertIsNone(secret_box.current())             # the brain, before
+            code, said = self.run_it("register", "discord-1")
+            self.assertEqual(code, 0, said)
+            with patch.object(secret_box, "_BOX", None):         # the brain, after
+                row = gw2_store.status("discord-1")
+                self.assertTrue(gw2_store.usable(row))
+                self.assertEqual(gw2_store.key_for("discord-1"), _KEY)
+
+    def test_a_refusal_is_said_in_fixed_words(self):
+        self.make_the_database()
+        self.answer("/v2/tokeninfo", _refused(400, "invalid key"))
+        code, said = self.run_it("register", "discord-1")
+        self.assertEqual(code, 1)
+        self.assertIn(gw2_client.KeyNotAccepted.words, said)
+        self.assertEqual(gw2_store.status("discord-1"), None)
+
+    def test_off_it_asks_for_no_key(self):
+        self.make_the_database()
+        with patch.object(fritz_utils, "GW2_ENABLED", False):
+            code, said = self.run_it("register", "discord-1")
+        self.assertEqual(code, 1)
+        self.assertIn("GW2_ENABLED is off", said)
+        self.assertEqual((self.typed, self.requests), ([], []))
+
+    def test_not_an_identity(self):
+        self.make_the_database()
+        for odd in ("nobody", "discord-", "-1", "Discord-1", "desktop-NICK-PC", "local-1"):
+            for command in ("register", "status", "forget", "probe"):
+                with self.subTest(odd=odd, command=command):
+                    code, said = self.run_it(command, odd)
+                    self.assertEqual(code, 2)
+                    self.assertIn("is not an identity of Fritz's", said)
+        self.assertIn("is not a desk's identity", self.run_it("status", "desktop-NICK-PC")[1])
+        self.assertIn("the platform is lower case", self.run_it("status", "Discord-1")[1])
+        self.assertIn("a platform no surface uses", self.run_it("status", "local-1")[1])
+        self.assertEqual((self.typed, self.requests), ([], []))
+
+    def test_status_shows_a_key_kept_under_another_id(self):
+        self.make_the_database()
+        self.arenanet_knows()
+        self.assertEqual(self.run_it("register", "discord-1")[0], 0)
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "discord-9"}):
+            code, said = self.run_it("status", "discord-1")
+        self.assertEqual(code, 0, said)
+        self.assertIn("ending in E8F9", said)
+        self.assertIn("I can no longer use it.", said)
+
+    def test_a_link_is_named_and_followed(self):
+        self.make_the_database()
+        self.arenanet_knows()
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "discord-9"}):
+            code, said = self.run_it("register", "discord-1")
+            self.assertIn("discord-1 is linked to discord-9 (IDENTITY_LINKS): the key is discord-9's.", said)
+            self.assertIsNotNone(gw2_store.status("discord-9"))
+            self.assertIn("ending in E8F9", self.run_it("status", "discord-1")[1])
+            code, said = self.run_it("probe", "discord-1")
+            self.assertEqual(code, 0, said)
+            self.assertIn("permissions: account, characters, pvp, wallet", said)
+
+    def test_status_and_forget(self):
+        self.make_the_database()
+        self.arenanet_knows()
+        self.run_it("register", "discord-1")
+        code, said = self.run_it("status", "discord-1")
+        self.assertEqual(code, 0)
+        self.assertIn("Your key for Zojja.1234, ending in E8F9", said)
+        forgotten = []
+        real = gw2_store.forget
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "discord-9"}), \
+                patch.object(gw2_store, "forget", lambda typed: forgotten.append(typed) or real(typed)):
+            code, said = self.run_it("forget", "discord-1")
+        self.assertEqual(forgotten, ["discord-1"])                   # as typed, unresolved
+        self.assertIn("I have deleted your Guild Wars 2 key.", said)
+        self.assertIsNone(gw2_store.status("discord-1"))
+        self.assertIn("I hold no Guild Wars 2 key of yours.", self.run_it("status", "discord-1")[1])
+        self.assertEqual(self.typed, ["Guild Wars 2 API key (it is not shown): "])
+
+    def test_probe_says_shapes_never_values(self):
+        self.make_the_database()
+        self.arenanet_knows(("account", "characters", "inventories", "wallet"))
+        self.run_it("register", "discord-1")
+        self.answer("/v2/tokeninfo", _tokeninfo(("account", "characters", "inventories", "wallet")))
+        self.answer("/v2/account", _account(name="ACCOUNTsentinel.1234"))
+        self.answer("/v2/characters", httpx.Response(200, json=[
+            {"name": "CHARsentinel", "level": 80, "bags": [{"id": 8932, "size": 20, "inventory": [None, {"id": 1, "count": 2}]}],
+             "equipment": [{"id": 3, "slot": "Helm"}], "Odd Key Sentinel": "x"}]))
+        self.answer("/v2/account/wallet", httpx.Response(200, json=[{"id": 1, "value": 987654}]))
+        self.answer("/v2/skins", httpx.Response(200, json=[1, 2, 3], headers={"X-Result-Total": "3"}))
+        self.answer("/v2/pvp/stats", _refused(403, "requires scope pvp"))
+        code, said = self.run_it("probe", "discord-1")
+        self.assertEqual(code, 0, said)
+        for never in ("CHARsentinel", "ACCOUNTsentinel", _TOKEN_NAME, "987654", "Helm", "Odd Key", _KEY[:8]):
+            self.assertNotIn(never, said)
+        self.assertIn("permissions: account, characters, inventories, wallet", said)
+        self.assertIn("characters carry bags: True", said)
+        self.assertIn("characters (ids=all): [{<key>: str, bags: [{id: int, inventory: [{count: int, id: int} | null], "
+                      "size: int}], equipment: [{id: int, slot: str}], level: int, name: str}]", said)
+        self.assertIn("skins: 3 ids, X-Result-Total 3", said)
+        self.assertIn("403 for pvp: read as missing pvp", said)
+        self.assertIn("vault: daily: NotFound", said)
+
+    def test_probe_wants_a_registered_key(self):
+        self.make_the_database()
+        code, said = self.run_it("probe", "discord-1")
+        self.assertEqual(code, 1)
+        self.assertIn("There is no usable key for discord-1", said)
+        self.assertEqual(self.requests, [])
+
+    def test_it_imports_nothing_heavy(self):
+        """It runs beside the brain, so nothing that opens Chroma, a model or
+        Discord, and nothing of the brain's own."""
+        repo = pathlib.Path(__file__).resolve().parents[1]
+        code = textwrap.dedent("""
+            import runpy, sys
+            sys.argv = ["gw2_store.py", "--help"]
+            try:
+                runpy.run_path("gw2_store.py", run_name="__main__")
+            except SystemExit:
+                pass
+            heavy = ("chromadb", "langchain", "langchain_core", "langgraph", "mister_fritz",
+                     "document_engine", "storage", "discord", "torch", "agent_tools", "scheduler",
+                     "privacy", "bot_commands")
+            print(sorted({m.split(".")[0] for m in sys.modules} & set(heavy)))
+        """)
+        proc = subprocess.run([sys.executable, "-c", code], cwd=repo, capture_output=True,
+                              text=True, timeout=120)
+        self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
+        lines = proc.stdout.strip().splitlines()
+        self.assertIn("register", proc.stdout)
+        self.assertEqual(lines[-1], "[]")
+
+    def test_it_is_in_its_own_folder_before_fritz_utils_is_imported(self):
+        """Importing fritz_utils reads config.json and may write
+        .chat_cookie_secret in the working directory: the brain's, not the
+        folder the command was typed in."""
+        repo = pathlib.Path(__file__).resolve().parents[1]
+        started_in = tempfile.mkdtemp(prefix="fritz-typed-here-")
+        self.addCleanup(shutil.rmtree, started_in, True)
+        code = textwrap.dedent(f"""
+            import importlib.abc, json, os, runpy, sys
+            sys.path.insert(0, {str(repo)!r})       # as `python gw2_store.py` puts it
+            seen = []
+
+            class Watch(importlib.abc.MetaPathFinder):
+                def find_spec(self, name, path, target=None):
+                    if name == "fritz_utils" and not seen:
+                        seen.append(os.getcwd())
+                    return None
+
+            sys.meta_path.insert(0, Watch())
+            sys.argv = ["gw2_store.py", "--help"]
+            try:
+                runpy.run_path({str(repo / "gw2_store.py")!r}, run_name="__main__")
+            except SystemExit:
+                pass
+            print(json.dumps(seen))
+        """)
+        proc = subprocess.run([sys.executable, "-c", code], cwd=started_in, capture_output=True,
+                              text=True, timeout=120)
+        self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
+        [where] = json.loads(proc.stdout.strip().splitlines()[-1])
+        self.assertTrue(os.path.samefile(where, repo), where)
+        self.assertEqual(os.listdir(started_in), [])
 
 
 if __name__ == "__main__":

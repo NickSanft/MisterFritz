@@ -18,6 +18,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | File Operations | Sandboxed file read/write/edit/search in a workspace of your own (`/workspace enable`); running programs is for admins only |
 | Scheduled tasks | Recurring prompts and one-shot reminders via `/schedule`, delivered in the channel they were set in, and to your desktop app when it is connected |
 | Direct-message relay | `/tell @user` carries your exact words to another member by DM, attributed to you; they can reply through Fritz, or refuse with `/relay block`. Off by default — see [Direct-message relay](#direct-message-relay) |
+| Guild Wars 2 | Opt in with your own API key, in a private form (`/gw2 register`) or on the host. Off by default — see [Guild Wars 2 accounts](#guild-wars-2-accounts) |
 | Desktop companion | Fritz as a figure on your Windows desktop, asked from a prompt and answering in a bubble, talking to this brain over `/companion` — see [Desktop companion](#desktop-companion) |
 | Card Game | Built-in deck system with success/failure mechanics for tabletop-style play |
 | Observability | Prometheus metrics on `:8000/metrics`, health on `:8000/health`, pre-built Grafana dashboard |
@@ -51,6 +52,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | `/tell <member> <message>` | Carry your exact words to that member by DM, attributed to you. On unless `RELAY_ENABLED=false` |
 | `/relay block <member>` / `block-everyone` | Refuse messages relayed to you, from one person or from everyone |
 | `/relay unblock <member>` / `status` / `forget-blocks` | Manage whom you are refusing |
+| `/gw2 register` / `status` / `forget` | Give Fritz your Guild Wars 2 API key in a form only you see, see what he holds, or delete it. Only while `GW2_ENABLED` is on |
 
 Direct messages or `@mentions` trigger the full agent with all tools.
 Attach images or Discord voice messages — Fritz can analyze both.
@@ -328,12 +330,12 @@ Fritz reading your Gmail, Drive and Google Calendar ([Google, read-only, yours a
 
 ### Guild Wars 2
 
-For [plan 15](plans/15-guild-wars-2.md): Guild Wars 2, for those who give Fritz their own API key and no one else. Nobody can register a key yet, so all four are **reserved**, and Fritz warns at startup if you set one. `GW2_ENABLED` already does one thing: `/forget all` names the Guild Wars 2 key in its description. `/forget all` and `/export` already cover a key, for whoever has one. A key pasted into a chat is already refused ([Keys pasted into a chat](#keys-pasted-into-a-chat)).
+For [plan 15](plans/15-guild-wars-2.md): Guild Wars 2, for those who give Fritz their own API key and no one else ([Guild Wars 2 accounts](#guild-wars-2-accounts)). The last two are **reserved** until Fritz's Guild Wars 2 tools arrive (G5), and Fritz warns at startup if you set one.
 
 | Variable | Default | Description |
 |---|---|---|
-| `GW2_ENABLED` | `false` | Reserved (plan 15, G4). Guild Wars 2 tools and `/gw2`, for users who have registered their own API key. Until then, it only adds the key to `/forget all`'s description. |
-| `GW2_KEY_SECRET` | — | Reserved (plan 15, G4). The secret that seals registered keys at rest, for containers: at least 32 characters, set in the container's or the host's environment, never in a `.env` beside the database (Fritz warns if it finds it in one, or in a `.env.bak*`). Unset on Windows, Fritz keeps a random one of its own, DPAPI-protected, in `%LOCALAPPDATA%\com.divora.fritz\gw2-secret.bin`. |
+| `GW2_ENABLED` | `false` | `/gw2` on Discord and the host command, for users to register their own API key; `/forget all`'s description then names the key. Fritz's Guild Wars 2 tools follow in G5. |
+| `GW2_KEY_SECRET` | — | The secret that seals registered keys at rest, for containers: at least 32 characters, set in the container's or the host's environment, never in a `.env` beside the database (Fritz warns if it finds it in one, or in a `.env.bak*`). Unset on Windows, Fritz keeps a random one of its own, DPAPI-protected, in `%LOCALAPPDATA%\com.divora.fritz\gw2-secret.bin`. Elsewhere, without it, every registration is refused before the key is sent anywhere, and Fritz says so at startup. |
 | `GW2_IN_PUBLIC` | `false` | Reserved (plan 15, G5). Lets Guild Wars 2 tools answer where others can read it: a guild channel, `/voice`, a scheduled post to a channel. |
 | `GW2_WEB_ENABLED` | `false` | Reserved (plan 15, G5). Lets the web chat use a linked key. A web chat's name is typed, not proven, so anyone with `CHAT_PASSWORD` could use it. |
 
@@ -532,6 +534,18 @@ The agent-facing version of this ("tell Alice I'll be late", with the model choo
 
 ---
 
+## Guild Wars 2 accounts
+
+With `GW2_ENABLED=true`, anyone can give Fritz their own Guild Wars 2 API key, and nobody else's account is ever touched ([plan 15](plans/15-guild-wars-2.md)). Fritz's tools for asking about your account follow in G5; today a key can be registered, seen and deleted.
+
+- **Where a key goes in.** Only where Fritz knows who is typing: `/gw2 register` opens a form only you see, and on the host, `python gw2_store.py register <identity>` asks for it without showing it. A key typed into any chat is refused and kept nowhere ([Keys pasted into a chat](#keys-pasted-into-a-chat)).
+- **What is checked.** Fritz asks ArenaNet whose key it is, and takes only an API key with the `account` permission. He names the permissions it lacks that his tools will use (`characters`, `inventories`, `builds`, `progression`, `unlocks`, `wallet`) and any it has that he never uses. Permissions are fixed when a key is made, so a key made just for him is the safer one.
+- **What is kept.** The key sealed by `GW2_KEY_SECRET` (or Windows' own secret), its last four characters, the account's name and id, and its permissions. Never the key in the clear, and never the half of it ArenaNet's `tokeninfo` calls its id.
+- **Deleting it.** `/gw2 forget`, `/forget all` and the host's `forget` delete Fritz's copy, but only deleting the key at account.arena.net/applications revokes it: a backup and the secret could still recover it.
+- **The host command** runs beside the brain on the same `fritz.db`, never makes one, and imports nothing that opens Chroma or a model. `status` and `forget` work the same way; `probe` prints the shapes of a few account endpoints (field names and types, never values), for building Fritz's tools.
+
+---
+
 ## Architecture
 
 ```
@@ -634,7 +648,7 @@ The bot exposes a metrics server on port `8000` (configurable via `METRICS_PORT`
 
 ### Keys pasted into a chat
 
-A Guild Wars 2 API key, or one of ArenaNet's subtokens, pasted into any chat is answered with a refusal and kept nowhere. That covers a Discord message or DM, a relayed reply, `/tell`, `/schedule add`, `/voice`, Telegram, the web chat and the desk. No turn runs, so nothing is checkpointed, remembered, relayed, scheduled or shown on the desk, and Fritz asks for the key to be deleted at account.arena.net/applications. In a guild channel he also deletes the message when he has Manage Messages and the key is whole, and says whether he did.
+A Guild Wars 2 API key, or one of ArenaNet's subtokens, pasted into any chat is answered with a refusal and kept nowhere. That covers a Discord message or DM, a relayed reply, `/tell`, `/schedule add`, `/voice`, Telegram, the web chat and the desk. No turn runs, so nothing is checkpointed, remembered, relayed, scheduled or shown on the desk, and Fritz asks for the key to be deleted at account.arena.net/applications. In a guild channel he also deletes the message when he has Manage Messages and the key is whole, and says whether he did. On Discord, while `GW2_ENABLED` is on, he points at `/gw2 register`, the private way to give him a key.
 
 Every log record, whichever library made it, has such keys and every JSON Web Token masked as `[redacted]` before any handler sees it, and discord.py logs through the root handler like everything else.
 

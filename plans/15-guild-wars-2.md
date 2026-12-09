@@ -651,6 +651,42 @@ Each slice is one commit, or a few, to master, reviewed before push.
   - `tests/test_discord_commands.py`: `:390` and `:481` stay as the flag-off case. New flag-on variants, with the GW2 cog patched like `FritzCommands`, assert each cog is awaited once across reconnects.
   - Host command, with `getpass` patched: registers while the brain's `secret_box` is already imported and empty, and the next `status()` and `usable()` succeed; refuses to create a database; imports no Chroma.
 
+*As built (G4).*
+- **Registration is one function, `gw2_store.register(typed_id, key)`,** for Discord's form and the host command alike.
+  - **Order:** the flag; whether a key could be kept at all (`secret_box.can_keep()`, so off Windows without `GW2_KEY_SECRET` nothing is sent to ArenaNet); the shape, with white space dropped anywhere; `tokeninfo`, asked again once after 2 s on a 400 "invalid key" but never on a 401; `account`; then `save`.
+  - **What is accepted:** only `type == "APIKey"` with `account` in its permissions. Scope names Fritz does not know are left out, not refused.
+  - **What is kept of `tokeninfo`:** only `permissions` (not `id` or `name`), and a test scans both database files for them.
+  - **The account's answer is checked:** a GUID, and a name of 1–64 characters with no control characters. A timeout becomes `Unavailable`, raised `from None`.
+  - **Audit and metrics:** `gw2_registered` (user, scope count, result), `gw2_register_refused` (user, the error's class name) and `gw2_key_forgotten`, plus `gw2.register.ok` and `gw2.register.refused`.
+  - **The reply copy is the store's** (`describe`, `describe_row`, `describe_forget`), so Discord and the host say the same thing. Only the command for registering again differs, and Discord escapes the account name's markdown.
+- **`/gw2` is its own cog, `GW2Commands`.** `main_discord` adds it only while `GW2_ENABLED` is on, with the same `get_cog` guard as `FritzCommands`, inside a `try` so a failure costs only `/gw2`.
+  - `register` sends the form as its first response.
+  - The form drops white space and checks the shape before deferring, so a bad paste is answered at once and nothing is asked.
+  - `status` and `forget` defer first, and both pass the id as presented. `status` reads `gw2_store.status_of`, which prefers the caller's resolved row. It also finds a key kept under the id as typed, which `forget` and `/export` reach too. That happens when a key was registered before a link changed. Such a key is shown as one Fritz can no longer use, since `status` and `key_for` (what a turn uses) look only at the resolved id.
+  - `discord.ui.Modal.on_error` is overridden, so a failure logs a type name, not a traceback.
+  - **The form times out after 15 minutes.** discord.py's default is never, so a form closed unsent would stay in its store for good. `on_error` also calls `stop()`, as a submit that returns does, so a failed submit does not keep the typed key waiting there.
+  - A form sent after its timeout, or after the bot restarts, gets Discord's own "Something went wrong", and nothing is kept. The relay's persistent-form handling was not copied for this.
+- **`_require_gw2(interaction)`** returns the caller's row only while its key is usable, and otherwise answers at whichever stage the interaction is in. G7's data commands will call it after their defer.
+- **`/help`'s Guild Wars 2 field** appears only while the flag is on and `gw2_store.held` finds a key of the caller's: on the resolved id, or kept under the id as typed. It waits at most 1.5 s, the same bound as `/forget all`'s warning, because `/help` is the first response.
+- **The pasted-key pointer** is `fritz_utils.with_gw2_pointer()`, used only on Discord's paths: a guild or DM message (after the deletion note), `/voice`, `/schedule add`, `/tell` and the relay. Telegram, the web chat and the desk keep G1's copy, since `/gw2` is Discord's.
+- **`validate_config`:**
+  - `GW2_ENABLED`'s "until G4" warning is gone. In its place, a warning when it is on off Windows without `GW2_KEY_SECRET`, where every registration is refused.
+  - `GW2_KEY_SECRET` left the "does nothing yet" loop.
+- **The host command** (`python gw2_store.py register|status|forget|probe <identity>`):
+  - **Run as a script, it changes to its own folder before importing `fritz_utils`,** as the plan asks. That import reads `config.json` and may write `.chat_cookie_secret` in the working directory. Review caught a first version that changed folder only in `_main`, which left a new secret wherever the command was typed. `_main` changes folder again for in-process callers. A subprocess test watches the import and checks which folder it happens in.
+  - It sets `_MUST_EXIST`, so every connection opens `mode=rw`, and refuses before asking for a key when `fritz.db` is missing.
+  - **It refuses an identity no surface presents,** as `register()` itself does. A key kept under one would be reached by nobody, `/forget all` included. The check is `fritz_utils.identity_problem`: links' stricter check plus `local-`. It catches `Discord-1`, `desktop-NICK-PC`, a Discord username and `local-1`.
+  - It names a link it follows.
+  - A subprocess test pins what `python gw2_store.py` imports: none of Chroma, LangChain, the brain, `discord` or `torch`.
+- **`tests/test_docs_match_the_code.py`** read a command name only up to its first digit, so `/gw2` was taken for `/gw`. The pattern now allows digits.
+- **The probe,** run twice on 2026-12-09 with the owner's test key (the second time after its printer learned to merge list elements):
+  - **Bags:** `characters?ids=all` carries them, each `{id, size, inventory: [item | null]}`.
+  - **Equipment:** `equipment` entries carry `slot`, `location`, `tabs`, `stats {id, attributes}`, `upgrades`, `infusions`, `skin` and `dyes`. Each `equipment_tabs` entry holds its own `equipment`, an `equipment_pvp`, `is_active`, `name` and `tab`. `build_tabs` holds each build's skills, specializations and legends.
+  - **Wizard's Vault:** `account/wizardsvault/daily` and `weekly` give `meta_progress_*`, `meta_reward_*` and `objectives[{id, title, track, acclaim, progress_current, progress_complete, claimed}]`; `special` gives `objectives` only.
+  - **Collection totals:** `X-Result-Total` equalled the id list's length for all eleven: skins 10,809, colors 643, minis 995, gliders 148, mailcarriers 16, finishers 70, outfits 137, recipes 13,431, titles 510, home/nodes 57, home/cats 35.
+  - **The 403 text:** not seen, because the test key has every permission. A narrower key would not show it either. The probe prints how G2's client reads a 403 (the permissions it names, or the error's class), never ArenaNet's own words. G2's subtoken run already saw one read as missing `wallet`.
+  - **Also seen:** `account` carries `wvw.team_id`, which `summary` needs.
+
 ### G5: the gate, the history filter and the account-side tools (M). `GW2_IN_PUBLIC` and `GW2_WEB_ENABLED` go live here.
 
 - **Files:**

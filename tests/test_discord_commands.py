@@ -335,6 +335,7 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
         self.scheduler = MagicMock()
         self.cog = MagicMock()
         self.cog.sayer = MagicMock(name="already-held-engine")
+        self.gw2_cog = MagicMock(name="gw2-cog")
 
         # A real registry rather than a bare mock: on_ready asks get_cog
         # whether it has already registered, so a client that always answers
@@ -343,7 +344,7 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
         self.cogs = {}
 
         async def _add_cog(cog, **kwargs):
-            self.cogs["FritzCommands"] = cog
+            self.cogs["GW2Commands" if cog is self.gw2_cog else "FritzCommands"] = cog
 
         self.client.add_cog = AsyncMock(side_effect=_add_cog)
         self.client.get_cog = MagicMock(side_effect=lambda name: self.cogs.get(name))
@@ -367,6 +368,7 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
             "start_admin_panel": MagicMock(),
             "prewarm_models": MagicMock(),
             "FritzCommands": MagicMock(return_value=self.cog),
+            "GW2Commands": MagicMock(return_value=self.gw2_cog),
         }
         for name, value in replacements.items():
             patcher = patch.object(main_discord, name, value)
@@ -390,6 +392,45 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
         self.client.add_cog.assert_awaited_once_with(self.cog)
         self.assertIs(self.client.tree.on_error, main_discord.handle_tree_error)
         self.client.tree.sync.assert_awaited_once()
+
+
+class TestTheGuildWars2Cog(OnReadyCase):
+    """plans/15-guild-wars-2.md, G4: /gw2 is there only while GW2_ENABLED is
+    on, added once however many times the gateway reconnects, and never at
+    the cost of the boot. Off, the assertions above (one add_cog) are the
+    test of it."""
+
+    async def test_on_it_is_added_once_across_reconnects(self):
+        with patch.object(main_discord.fritz_utils, "GW2_ENABLED", True),                 self._loading_tts({"return_value": MagicMock()}):
+            for _ in range(3):
+                await main_discord.on_ready()
+        self.assertEqual([call.args[0] for call in self.client.add_cog.await_args_list],
+                         [self.cog, self.gw2_cog])
+        self.assertEqual((main_discord.FritzCommands.call_count, main_discord.GW2Commands.call_count), (1, 1))
+        main_discord.GW2Commands.assert_called_once_with(self.client)
+        self.assertIs(self.cogs["GW2Commands"], self.gw2_cog)
+        self.assertEqual(self.client.tree.sync.await_count, 3)
+
+    async def test_off_it_is_never_made(self):
+        with self._loading_tts({"return_value": MagicMock()}):
+            for _ in range(2):
+                await main_discord.on_ready()
+        main_discord.GW2Commands.assert_not_called()
+        self.client.add_cog.assert_awaited_once_with(self.cog)
+
+    async def test_a_failure_to_add_it_costs_nothing_else(self):
+        async def _add_cog(cog, **kwargs):
+            if cog is self.gw2_cog:
+                raise discord.ClientException("Cog named 'GW2Commands' already loaded")
+            self.cogs["FritzCommands"] = cog
+
+        self.client.add_cog.side_effect = _add_cog
+        with patch.object(main_discord.fritz_utils, "GW2_ENABLED", True),                 self._loading_tts({"return_value": MagicMock()}),                 self.assertLogs("main_discord", "ERROR") as logs:
+            await main_discord.on_ready()
+        self.assertIn("The /gw2 commands could not be added", logs.output[0])
+        self.assertIs(self.client.tree.on_error, main_discord.handle_tree_error)
+        self.client.tree.sync.assert_awaited_once()
+        main_discord.start_admin_panel.assert_called_once()
 
 
 class TestABrokenVoiceExtraDoesNotTakeTheBootWithIt(OnReadyCase):
@@ -867,6 +908,13 @@ class TestAGuildMessageHoldingAKey(unittest.IsolatedAsyncioTestCase):
         said = await self._on_message(ctx)
         ctx.delete.assert_awaited_once()
         self.assertEqual(said, f"{main_discord.PASTED_KEY_REPLY} {main_discord.KEY_MESSAGE_DELETED}")
+
+    async def test_with_gw2_on_it_points_at_gw2_register_last(self):
+        """G4. After what happened to the message, which matters more."""
+        with patch.object(main_discord.fritz_utils, "GW2_ENABLED", True):
+            said = await self._on_message(self._message(f"<@1> my key is {self.KEY}"))
+        self.assertEqual(said, f"{main_discord.PASTED_KEY_REPLY} {main_discord.KEY_MESSAGE_DELETED} "
+                               f"{main_discord.fritz_utils.GW2_REGISTER_POINTER}")
 
     async def test_kept_without_manage_messages_and_he_says_so(self):
         ctx = self._message(f"<@1> {self.KEY}", may_delete=False)

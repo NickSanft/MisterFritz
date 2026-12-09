@@ -126,6 +126,29 @@ class TestWhereTheSecretComesFrom(BoxTestCase):
                              os.path.join(local, "com.divora.fritz", "gw2-secret.bin"))
 
 
+class TestWhetherAKeyCouldBeKept(BoxTestCase):
+    """can_keep(): asked before a key is sent to ArenaNet (G4)."""
+
+    def test_windows_can_always_make_one(self):
+        self.assertTrue(secret_box.can_keep())
+        self.assertFalse(os.path.exists(self.path))         # asking makes nothing
+
+    def test_elsewhere_only_with_the_environment(self):
+        with patch.object(secret_box, "_WINDOWS", False):
+            self.assertFalse(secret_box.can_keep())
+            with patch.object(secret_box.fritz_utils, "GW2_KEY_SECRET", "c" * 40):
+                self.assertTrue(secret_box.can_keep())
+
+    def test_a_secret_that_loads_is_enough(self):
+        self.another_process_writes()
+        with patch.object(secret_box, "_WINDOWS", False):
+            # current() reads the file only on Windows; a box already held counts.
+            self.assertFalse(secret_box.can_keep())
+        self.assertTrue(secret_box.can_keep())
+        with patch.object(secret_box, "_WINDOWS", False):
+            self.assertTrue(secret_box.can_keep())
+
+
 class TestTheSuiteIsSandboxed(unittest.TestCase):
 
     def test_conftest_moved_the_secret(self):

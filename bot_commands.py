@@ -37,6 +37,7 @@ import identity_store
 # agent_tools.generate_image already does.
 from mister_fritz import ask_stuff
 from observability import METRICS, audit_log, get_health_snapshot
+import gw2_client
 import gw2_store
 import privacy
 from scheduler import when as schedule_when
@@ -299,6 +300,8 @@ _GW2_MAYBE = f"• your Guild Wars 2 API key, if I hold one. {_GW2_REVOKE}\n"
 # How long /forget all's prompt waits to learn whether there is a key, of the
 # three seconds Discord gives a first response.
 _GW2_HELD_WAIT_S = 1.5
+# How long /gw2 register's form waits to be sent: the relay's form's span.
+_GW2_FORM_TIMEOUT_S = 15 * 60
 
 
 def _forget_all_description(gw2: bool) -> str:
@@ -389,6 +392,120 @@ async def _require_admin(interaction: discord.Interaction) -> bool:
         "You do not have permission to use this command.", ephemeral=True
     )
     return False
+
+
+# ── Guild Wars 2 (plans/15-guild-wars-2.md, G4) ───────────────────────────────
+
+_GW2_REGISTER = "/gw2 register"
+_GW2_NOT_A_KEY = ("That is not a Guild Wars 2 API key. Make one at account.arena.net/applications "
+                  "and paste it whole.")
+_GW2_FAILED = "I could not do that just now. Try again shortly."
+# /help's field, for somebody who has registered a key, and only for them.
+_GW2_HELP = (
+    "\u2022 `/gw2 status` \u2014 the key I hold for you, and what it allows\n"
+    "\u2022 `/gw2 register` \u2014 replace it, with one that allows more\n"
+    "\u2022 `/gw2 forget` \u2014 delete it"
+)
+
+
+def _gw2_row(user_id: str) -> tuple:
+    """On a pool thread: a resolved id's row, and whether its key is usable."""
+    row = gw2_store.status(user_id)
+    return row, gw2_store.usable(row)
+
+
+async def _gw2_say(interaction: discord.Interaction, text: str) -> None:
+    """An ephemeral answer at whichever stage the interaction is in, never
+    letting a failure to send it escape."""
+    try:
+        if interaction.response.is_done():
+            await interaction.followup.send(text, ephemeral=True)
+        else:
+            await interaction.response.send_message(text, ephemeral=True)
+    except Exception as e:
+        logger.warning("could not deliver a /gw2 answer: %s", type(e).__name__)
+
+
+async def _require_gw2(interaction: discord.Interaction):
+    """The gate on /gw2's data subcommands, modelled on _require_admin: the
+    caller's row while its key is usable, or None once they have been told
+    why not. Not a CheckFailure, whose copy says the command is not theirs.
+
+    Call it after the command's defer: the store is read on the pool, which
+    model turns can keep busy past Discord's three seconds.
+    """
+    user_id = fritz_utils.resolve_identity(_identity(interaction))
+    try:
+        row, ready = await run_blocking(_gw2_row, user_id)
+    except Exception as e:
+        logger.warning("could not look for a GW2 key: %s", type(e).__name__)
+        await _gw2_say(interaction, "I could not look for your key just now. Try again shortly.")
+        return None
+    if ready:
+        return row
+    await _gw2_say(interaction, f"Register your key first with {_GW2_REGISTER}." if row is None else
+                   f"I can no longer use your key. Register it again, or a new one, with {_GW2_REGISTER}.")
+    return None
+
+
+async def _gw2_registered(interaction: discord.Interaction) -> bool:
+    """Whether /help should show its Guild Wars 2 field: only to somebody with
+    a key, and only while that can be read in time, /help being the first
+    response. Not knowing shows /help as everybody else sees it."""
+    if not fritz_utils.GW2_ENABLED:
+        return False
+    # As presented: held() resolves it once and also finds a key kept under
+    # the id as typed, which /gw2 status and forget reach too.
+    typed = canonical_user_id("discord", interaction.user.id)
+    try:
+        return bool(await asyncio.wait_for(run_blocking(gw2_store.held, typed), _GW2_HELD_WAIT_S))
+    except Exception as e:
+        logger.info("could not look for a GW2 key for /help: %s", type(e).__name__)
+        return False
+
+
+class _GW2KeyForm(discord.ui.Modal, title="Your Guild Wars 2 API key"):
+    """The one place on Discord a key is typed: a form only its sender sees.
+    Never said back, never logged: on submit it is checked and kept, or not."""
+
+    key = discord.ui.TextInput(
+        label="API key, from account.arena.net/applications",
+        placeholder="Paste it whole. I show only its last four characters.",
+        # A key is 72 characters; a paste can bring a space with it.
+        min_length=72, max_length=100)
+
+    def __init__(self) -> None:
+        # Not discord.py's default of never: a form closed unsent would stay
+        # in its store for good. A form sent after this, or after a restart,
+        # gets Discord's own "Something went wrong" and nothing is kept.
+        super().__init__(timeout=_GW2_FORM_TIMEOUT_S)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        key = "".join(self.key.value.split())
+        if not fritz_utils.GW2_KEY_WHOLE.fullmatch(key):
+            await interaction.response.send_message(_GW2_NOT_A_KEY, ephemeral=True)
+            return
+        # ArenaNet is asked twice, three times on a retry: past three seconds.
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        typed = _identity(interaction)
+        try:
+            done = await run_blocking(gw2_store.register, typed, key)
+        except gw2_client.GW2Error as e:
+            said = str(e)
+        except Exception as e:
+            logger.warning("a GW2 registration failed: %s", type(e).__name__)
+            said = _GW2_FAILED
+        else:
+            said = gw2_store.describe(done, again=_GW2_REGISTER, shown=discord.utils.escape_markdown)
+        await _gw2_say(interaction, said)
+
+    async def on_error(self, interaction: discord.Interaction, error: Exception) -> None:
+        # Not discord.py's own, which logs the whole traceback. Stopped, as a
+        # submit that returns is: otherwise the form, typed key and all,
+        # would wait in discord.py's store until its timeout.
+        self.stop()
+        logger.warning("the GW2 key form failed: %s", type(error).__name__)
+        await _gw2_say(interaction, _GW2_FAILED)
 
 
 # ── Direct-message relay helpers ──────────────────────────────────────────────
@@ -653,7 +770,8 @@ class FritzCommands(commands.Cog):
             # to Fritz on every run.
             METRICS.increment("pasted_key_refused")
             await interaction.response.send_message(
-                fritz_utils.PASTED_KEY_REPLY + " No schedule was made.", ephemeral=True)
+                fritz_utils.with_gw2_pointer(fritz_utils.PASTED_KEY_REPLY + " No schedule was made."),
+                ephemeral=True)
             return
         if self.schedule_manager is None:
             await interaction.response.send_message(
@@ -981,6 +1099,8 @@ class FritzCommands(commands.Cog):
             "• `/health` · `/about`\n"
             "• `/workspace <path>` — admin only"
         ), inline=False)
+        if await _gw2_registered(interaction):
+            embed.add_field(name="Guild Wars 2", value=_GW2_HELP, inline=False)
         embed.set_footer(text="Run /about for version and storage details.")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
@@ -1017,7 +1137,8 @@ class FritzCommands(commands.Cog):
             # Before the defer, which is public, so this answer can be
             # private: /voice says its text back to the channel.
             METRICS.increment("pasted_key_refused")
-            await interaction.response.send_message(fritz_utils.PASTED_KEY_REPLY, ephemeral=True)
+            await interaction.response.send_message(
+                fritz_utils.with_gw2_pointer(fritz_utils.PASTED_KEY_REPLY), ephemeral=True)
             return
         await interaction.response.defer(thinking=True)
         if self.sayer is None:
@@ -1288,7 +1409,8 @@ class FritzCommands(commands.Cog):
         if fritz_utils.secret_shaped(message):
             # Before anything is reserved or sent: a key is never carried.
             METRICS.increment("pasted_key_refused")
-            await _answer(interaction, fritz_utils.PASTED_KEY_REPLY + " " + _NOTHING_SENT)
+            await _answer(interaction, fritz_utils.with_gw2_pointer(
+                fritz_utils.PASTED_KEY_REPLY + " " + _NOTHING_SENT))
             return
         if interaction.guild_id is None or not interaction.is_guild_integration():
             await _answer(interaction,
@@ -1711,3 +1833,66 @@ class FritzCommands(commands.Cog):
             return
         await self._block(interaction, me, _relay_sender(row),
                           row["shown_as"] or "the sender of that message")
+
+
+class GW2Commands(commands.Cog):
+    """/gw2: Guild Wars 2, for those who register their own API key (plans/
+    15-guild-wars-2.md). main_discord adds it only while GW2_ENABLED is on.
+
+    Discord cannot hide a command from one user, so everybody sees /gw2; its
+    description is how somebody finds out how to opt in. register, status and
+    forget work for anyone. Every answer is ephemeral, and none says the key:
+    only its last four characters.
+    """
+
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+
+    async def cog_app_command_error(self, interaction: discord.Interaction,
+                                    error: app_commands.AppCommandError) -> None:
+        await handle_app_command_error(interaction, error)
+
+    gw2 = app_commands.Group(
+        name="gw2",
+        description="Guild Wars 2 \u2014 opt in with /gw2 register",
+        allowed_contexts=app_commands.AppCommandContext(guild=True, dm_channel=True),
+        allowed_installs=app_commands.AppInstallationType(guild=True),
+    )
+
+    @gw2.command(name="register", description="Give me your Guild Wars 2 API key, in a form only you see")
+    async def gw2_register(self, interaction: discord.Interaction):
+        METRICS.increment("discord_commands.gw2.register")
+        # The form must be the first response: Discord refuses one after a defer.
+        await interaction.response.send_modal(_GW2KeyForm())
+
+    @gw2.command(name="status", description="See the Guild Wars 2 key I hold for you")
+    async def gw2_status(self, interaction: discord.Interaction):
+        METRICS.increment("discord_commands.gw2.status")
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        # As presented to the store, which resolves it once and also finds a
+        # key kept under the id as typed; resolved once here to tell whether
+        # the row is the one a turn would use.
+        typed = _identity(interaction)
+        try:
+            row = await run_blocking(gw2_store.status_of, typed)
+        except Exception as e:
+            logger.warning("/gw2 status could not read the store: %s", type(e).__name__)
+            await _gw2_say(interaction, _GW2_FAILED)
+            return
+        await _gw2_say(interaction, gw2_store.describe_row(
+            row, user_id=fritz_utils.resolve_identity(typed), again=_GW2_REGISTER,
+            shown=discord.utils.escape_markdown))
+
+    @gw2.command(name="forget", description="Delete the Guild Wars 2 key I hold for you")
+    async def gw2_forget(self, interaction: discord.Interaction):
+        METRICS.increment("discord_commands.gw2.forget")
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            # As presented, unresolved: the store resolves it once, and also
+            # matches the id as typed, as /forget all does.
+            done = await run_blocking(gw2_store.forget, _identity(interaction))
+        except Exception as e:
+            logger.warning("/gw2 forget could not reach the store: %s", type(e).__name__)
+            await _gw2_say(interaction, _GW2_FAILED)
+            return
+        await _gw2_say(interaction, gw2_store.describe_forget(done))

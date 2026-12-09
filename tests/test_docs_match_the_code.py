@@ -167,9 +167,11 @@ class TestEveryCommandIsDocumented(unittest.TestCase):
             with self.subTest(command=expected):
                 self.assertIn(expected, registered)
 
+    # A command's name may hold a digit (/gw2): without one in the class,
+    # /gw2 read as /gw, and was never found.
     def test_each_one_appears_in_the_readme(self):
         readme = (REPO / "README.md").read_text(encoding="utf-8")
-        mentioned = set(re.findall(r"`/([a-z_-]+)", readme))
+        mentioned = set(re.findall(r"`/([a-z0-9_-]+)", readme))
         for name in sorted(self._registered()):
             with self.subTest(command=name):
                 self.assertIn(name, mentioned,
@@ -182,7 +184,7 @@ class TestEveryCommandIsDocumented(unittest.TestCase):
         readme = (REPO / "README.md").read_text(encoding="utf-8")
         table = readme[readme.index("## Discord Slash Commands"):
                        readme.index("## System Requirements")]
-        listed = set(re.findall(r"`/([a-z_-]+)", table))
+        listed = set(re.findall(r"`/([a-z0-9_-]+)", table))
         for name in sorted(self._registered()):
             with self.subTest(command=name):
                 self.assertIn(name, listed)

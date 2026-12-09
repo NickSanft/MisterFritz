@@ -167,7 +167,7 @@ async def _refused_key(body, say) -> bool:
     if not fritz_utils.secret_shaped(body):
         return False
     METRICS.increment("pasted_key_refused")
-    await say(PASTED_KEY)
+    await say(fritz_utils.with_gw2_pointer(PASTED_KEY))
     return True
 
 

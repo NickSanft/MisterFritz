@@ -521,6 +521,14 @@ class TestAPastedKeyIsNeverCarried(ReplyTestCase):
         self.assertEqual(self.said(ctx), relay_router.PASTED_KEY)
         self.dm_channel.send.assert_not_awaited()
 
+    async def test_with_gw2_on_it_points_at_gw2_register(self):
+        dm = await self.relayed()
+        ctx = self.reply_to(dm, self.KEY)
+        with patch.object(relay_router.fritz_utils, "GW2_ENABLED", True):
+            self.assertIs(await self.route(ctx), True)
+        self.assertEqual(self.said(ctx), f"{relay_router.PASTED_KEY} {relay_router.fritz_utils.GW2_REGISTER_POINTER}")
+        self.dm_channel.send.assert_not_awaited()
+
 
 class TestTheReplierIsToldWhatHappened(ReplyTestCase):
     """The failure copy goes to the person who just replied. They are the only

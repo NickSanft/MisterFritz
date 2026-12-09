@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import socket
+import sys
 from enum import Enum
 
 from dotenv import dotenv_values, load_dotenv
@@ -387,11 +388,11 @@ GOOGLE_MCP_CREDENTIALS_DIR: str = (
 # Declared in one batch by G2, ahead of the code that reads them, like plan
 # 14's. Each is RESERVED until its slice, and validate_config says so whenever
 # one is set:
-#   GW2_ENABLED, GW2_KEY_SECRET      G4, registration
+#   GW2_ENABLED, GW2_KEY_SECRET      G4, registration (live)
 #   GW2_IN_PUBLIC, GW2_WEB_ENABLED   G5, the gate
-# Guild Wars 2 for those who give Fritz their own API key, and no one else.
-# Read since G3, by gw2_store (which keeps no key while it is off) and by
-# /forget all's description; registration (G4) is what makes it do anything.
+# Guild Wars 2 for those who give Fritz their own API key, and no one else:
+# /gw2 on Discord and the host command register one (G4). Off, the store keeps
+# no key and /gw2 is not there.
 GW2_ENABLED: bool = os.environ.get("GW2_ENABLED", "false").lower() in ("1", "true", "yes")
 # The secret that seals those keys at rest (secret_box), for containers. Unset,
 # Windows keeps a random one of its own, DPAPI-protected, in %LOCALAPPDATA%.
@@ -944,6 +945,17 @@ def _as_a_whole_pc_name(plat: str, value: str) -> str:
     return f"; if {said_identity(value)} is the PC's whole name, its desk is desktop-{client_id}"
 
 
+def identity_problem(value: str) -> str | None:
+    """Why no surface ever presents `value` as somebody's identity, in the
+    operator's words; None if one could. For anything that stores under an id
+    an operator typed (gw2_store's host command): what is kept under a
+    spelling no surface makes is reached by nobody, /forget all included."""
+    why = _never_an_identity(value)
+    if why is None and split_user_id(value)[0] == "local":
+        return _LOCAL_IS_NOBODY
+    return why
+
+
 # Read here, below what reading uses.
 IDENTITY_LINKS, _IDENTITY_LINKS_MISREAD = _read_identity_links(os.environ.get("IDENTITY_LINKS", ""))
 
@@ -1144,6 +1156,16 @@ PASTED_KEY_REPLY = (
     "That looks like a Guild Wars 2 API key, sir. I have not kept it. Please "
     "delete it at account.arena.net/applications and make a new one."
 )
+# Said after it on Discord while GW2_ENABLED is on (G4): the way to give Fritz
+# a key that is not a chat message. Only Discord has /gw2.
+GW2_REGISTER_POINTER = ("To let me see your account, make a new key and give it to me "
+                        "privately with /gw2 register.")
+
+
+def with_gw2_pointer(reply: str) -> str:
+    """A Discord refusal of a pasted key, with GW2_REGISTER_POINTER while
+    GW2_ENABLED is on."""
+    return reply + (" " + GW2_REGISTER_POINTER if GW2_ENABLED else "")
 
 
 def _gw2_subtoken(payload_b64: str) -> bool:
@@ -1568,14 +1590,13 @@ def _validate_companion_knobs() -> None:
         )
 
     # Plan 15's, ahead of the slices that read them.
-    if GW2_ENABLED:
+    if GW2_ENABLED and not GW2_KEY_SECRET and sys.platform != "win32":
         log.warning(
-            "GW2_ENABLED is set, but nobody can register a Guild Wars 2 key until "
-            "plan 15's G4: until then it only names the key in /forget all's "
-            "description, and the store would keep one if anything gave it one."
+            "GW2_ENABLED is on, but there is nowhere to keep a Guild Wars 2 key: set "
+            "GW2_KEY_SECRET (only Windows keeps a secret of its own). Until then every "
+            "registration is refused before the key is sent anywhere."
         )
-    for knob, on, slice_ in (("GW2_KEY_SECRET", bool(GW2_KEY_SECRET), "G4, registration"),
-                             ("GW2_IN_PUBLIC", GW2_IN_PUBLIC, "G5, the gate"),
+    for knob, on, slice_ in (("GW2_IN_PUBLIC", GW2_IN_PUBLIC, "G5, the gate"),
                              ("GW2_WEB_ENABLED", GW2_WEB_ENABLED, "G5, the gate")):
         if on:
             log.warning(

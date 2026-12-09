@@ -259,6 +259,14 @@ class TestRefusals(TellTestCase):
         self.assertEqual(self.rows(), [])
         self.assertNotIn(key, json.dumps(self.audit_events()))
 
+    async def test_with_gw2_on_it_points_at_gw2_register(self):
+        key = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
+        with patch.object(fritz_utils, "GW2_ENABLED", True):
+            interaction, recipient = await self.tell(message=key)
+        self.assertEqual(self.reply(interaction), f"{fritz_utils.PASTED_KEY_REPLY} {relay_format.NOTHING_SENT} "
+                                                  f"{fritz_utils.GW2_REGISTER_POINTER}")
+        recipient.send.assert_not_awaited()
+
     async def test_closed_dms_read_exactly_like_a_block(self):
         """The property /relay block exists to protect: "has X blocked me"
         must be unanswerable. Equality of the two strings, not two literals."""

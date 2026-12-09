@@ -9,6 +9,8 @@ so we exercise the underlying callback (the .callback attribute) directly with
 a fake Interaction object. That sidesteps the need for a live Discord client.
 """
 import asyncio
+import logging
+import sqlite3
 import threading
 import time
 import unittest
@@ -19,9 +21,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import discord  # noqa: E402
 import fritz_utils  # noqa: E402
+import gw2_client  # noqa: E402
+import gw2_store  # noqa: E402
+import httpx  # noqa: E402
 import privacy  # noqa: E402  - for PrivacyOperationFailed
 import bot_commands  # noqa: E402
 from bot_commands import FritzCommands, _require_admin  # noqa: E402
+from test_gw2_store import ArenaNetCase, _KEY, _account, _refused, _tokeninfo  # noqa: E402
 
 
 ROOT_NAME = "root_test_user"
@@ -29,6 +35,8 @@ ROOT_NAME = "root_test_user"
 # the canonical id a command stores is predictable.
 FAKE_USER_ID = 424242
 FAKE_IDENTITY = "discord-424242"
+# Links two deep: a site that resolves twice reaches discord-10, which holds nothing.
+_CHAIN = {FAKE_IDENTITY: "discord-9", "discord-9": "discord-10"}
 
 
 def _fake_interaction(username: str, user_id: int = FAKE_USER_ID) -> MagicMock:
@@ -210,6 +218,20 @@ class TestAPastedKeyIsRefused(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self._only_said(interaction), fritz_utils.PASTED_KEY_REPLY)
         ask.assert_not_called()
         cog.sayer.generate_speech.assert_not_called()
+
+    async def test_with_gw2_on_each_points_at_gw2_register(self):
+        """G4: the way to give Fritz a key that is not a chat message."""
+        with patch.object(fritz_utils, "GW2_ENABLED", True):
+            cog = _make_cog(schedule_manager=MagicMock())
+            interaction = _fake_interaction("someone")
+            await cog.voice_slash.callback(cog, interaction, message=_GW2_KEY)
+            self.assertEqual(self._only_said(interaction),
+                             f"{fritz_utils.PASTED_KEY_REPLY} {fritz_utils.GW2_REGISTER_POINTER}")
+            interaction = _fake_interaction("someone")
+            await cog.schedule_add.callback(cog, interaction, every="1h", prompt=_GW2_KEY, description=None)
+            self.assertEqual(self._only_said(interaction), f"{fritz_utils.PASTED_KEY_REPLY} No schedule was "
+                                                           f"made. {fritz_utils.GW2_REGISTER_POINTER}")
+        self.assertIn("/gw2 register", fritz_utils.GW2_REGISTER_POINTER)
 
 
 class TestScheduleRemoveOpenToAll(unittest.IsolatedAsyncioTestCase):
@@ -862,6 +884,219 @@ class TestPrivacyWorkRunsOffTheLoop(unittest.IsolatedAsyncioTestCase):
                                         fake_forget):
             await cog.forget_memories_slash.callback(cog, interaction)
         self.assertNotEqual(seen["thread"], loop_thread)
+
+
+
+class TestGuildWars2Registration(ArenaNetCase, unittest.IsolatedAsyncioTestCase):
+    """plans/15-guild-wars-2.md, G4: /gw2 register, status and forget, the key
+    form, _require_gw2 and /help's field. A real store of the test's own, and
+    ArenaNet behind httpx.MockTransport."""
+
+    def gw2_cog(self):
+        return bot_commands.GW2Commands(MagicMock())
+
+    async def submit(self, typed: str) -> MagicMock:
+        form = bot_commands._GW2KeyForm()
+        form.key = MagicMock(value=typed)
+        interaction = _fake_interaction("someone")
+        await form.on_submit(interaction)
+        return interaction
+
+    @staticmethod
+    def sent(interaction) -> list[str]:
+        return ([c.args[0] for c in interaction.response.send_message.await_args_list]
+                + [c.args[0] for c in interaction.followup.send.await_args_list])
+
+    async def test_the_group_and_its_form(self):
+        # async: discord.py builds a form only inside a running loop.
+        cog = self.gw2_cog()
+        self.assertEqual(cog.gw2.name, "gw2")
+        self.assertIn("/gw2 register", cog.gw2.description)
+        self.assertEqual({c.name for c in cog.gw2.commands}, {"register", "status", "forget"})
+        for command in (cog.gw2, *cog.gw2.commands):
+            self.assertLessEqual(len(command.description), 100)
+        form = bot_commands._GW2KeyForm()
+        self.assertEqual((form.key.min_length, form.key.max_length), (72, 100))
+        self.assertLessEqual(len(form.key.label), 45)
+        self.assertLessEqual(len(form.title), 45)
+
+    async def test_the_form_does_not_wait_forever(self):
+        """discord.py keeps a form until it is sent, stopped or timed out:
+        never, by default, for a form closed unsent or one whose submit
+        failed, typed key and all."""
+        form = bot_commands._GW2KeyForm()
+        self.assertEqual(form.timeout, bot_commands._GW2_FORM_TIMEOUT_S)
+        self.assertLessEqual(form.timeout, 15 * 60)
+        interaction = _fake_interaction("someone")
+        interaction.response.is_done = MagicMock(return_value=False)
+        self.assertFalse(form.is_finished())
+        with self.assertLogs("bot_commands", "WARNING") as logs:
+            await form.on_error(interaction, OSError("C:\\fritz.db"))
+        self.assertTrue(form.is_finished())
+        self.assertEqual([r.getMessage() for r in logs.records], ["the GW2 key form failed: OSError"])
+        self.assertEqual(self.sent(interaction), [bot_commands._GW2_FAILED])
+
+    async def test_register_opens_the_form_as_its_first_response(self):
+        cog = self.gw2_cog()
+        interaction = _fake_interaction("someone")
+        interaction.response.send_modal = AsyncMock()
+        await cog.gw2_register.callback(cog, interaction)
+        [call] = interaction.response.send_modal.await_args_list
+        self.assertIsInstance(call.args[0], bot_commands._GW2KeyForm)
+        interaction.response.defer.assert_not_awaited()
+        interaction.response.send_message.assert_not_awaited()
+
+    async def test_a_key_end_to_end(self):
+        """Its white space dropped; a 400 asked again once; the missing
+        permissions named; the account's name safe for markdown; and the key
+        in nothing sent, nothing logged."""
+        self.answer("/v2/tokeninfo", _refused(400, "invalid key"), _tokeninfo(("account", "wallet")))
+        self.answer("/v2/account", _account(name="Zo_jja.1234"))
+        records = []
+        handler = logging.Handler(logging.DEBUG)
+        handler.emit = records.append
+        logging.getLogger().addHandler(handler)
+        self.addCleanup(logging.getLogger().removeHandler, handler)
+        interaction = await self.submit(f"  {_KEY.replace('-', ' -')} \n")
+        interaction.response.defer.assert_awaited_once_with(ephemeral=True, thinking=True)
+        [said] = self.sent(interaction)
+        self.assertIs(interaction.followup.send.await_args.kwargs["ephemeral"], True)
+        self.assertIn("I have your key for Zo\\_jja.1234, ending in E8F9.", said)
+        self.assertIn("It lacks characters (your characters), inventories", said)
+        self.assertIn("register it with /gw2 register.", said)
+        self.assertEqual(self.asked("/v2/tokeninfo"), 2)
+        self.assertEqual(gw2_store.key_for(FAKE_IDENTITY), _KEY)
+        for text in [said] + [r.getMessage() for r in records]:
+            self.assertNotIn(_KEY[:36].lower(), text.lower())
+
+    async def test_a_bad_key_asks_nobody_and_keeps_nothing(self):
+        for typed in ("x" * 72, _KEY[:-1] + "G", f"{_KEY} {_KEY}"):
+            with self.subTest(typed=typed):
+                interaction = await self.submit(typed)
+                interaction.response.send_message.assert_awaited_once_with(
+                    bot_commands._GW2_NOT_A_KEY, ephemeral=True)
+                interaction.response.defer.assert_not_awaited()
+        self.assertEqual((self.requests, self.tables()), ([], set()))
+
+    async def test_a_refusal_is_said_in_its_own_words(self):
+        self.answer("/v2/tokeninfo", _tokeninfo(("wallet",)))
+        interaction = await self.submit(_KEY)
+        self.assertEqual(self.sent(interaction), [gw2_store.NoAccountPermission.words])
+        self.assertEqual(self.tables(), set())
+
+    async def test_anything_else_is_said_in_fixed_words(self):
+        def broken(typed_id, key):
+            raise OSError(f"C:\\fritz\\fritz.db {key}")
+        with patch.object(gw2_store, "register", broken), \
+                self.assertLogs("bot_commands", "WARNING") as logs:
+            interaction = await self.submit(_KEY)
+        self.assertEqual(self.sent(interaction), [bot_commands._GW2_FAILED])
+        self.assertEqual([r.getMessage() for r in logs.records], ["a GW2 registration failed: OSError"])
+
+    async def test_status_resolves_the_caller_once(self):
+        cog = self.gw2_cog()
+        interaction = _fake_interaction("someone")
+        await cog.gw2_status.callback(cog, interaction)
+        self.assertEqual(self.sent(interaction),
+                         ["I hold no Guild Wars 2 key of yours. /gw2 register gives me one."])
+        with patch.dict(fritz_utils.IDENTITY_LINKS, _CHAIN):
+            self.save(typed=FAKE_IDENTITY)                   # kept for discord-9
+            interaction = _fake_interaction("someone")
+            await cog.gw2_status.callback(cog, interaction)
+        interaction.response.defer.assert_awaited_once_with(ephemeral=True, thinking=True)
+        [said] = self.sent(interaction)
+        self.assertIn("Your key for Zojja.1234, ending in E8F9", said)
+        self.assertNotIn("no longer", said)
+        self.assertNotIn(_KEY[:36], said)
+
+    async def test_status_shows_a_key_kept_under_another_id(self):
+        self.save(typed=FAKE_IDENTITY)                       # before the link
+        cog = self.gw2_cog()
+        interaction = _fake_interaction("someone")
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {FAKE_IDENTITY: "discord-9"}):
+            await cog.gw2_status.callback(cog, interaction)
+        [said] = self.sent(interaction)
+        self.assertIn("ending in E8F9", said)
+        self.assertIn("I can no longer use it.", said)
+
+    async def test_forget_passes_the_id_as_presented(self):
+        self.save(typed="discord-9")
+        asked = []
+        real = gw2_store.forget
+        cog = self.gw2_cog()
+        interaction = _fake_interaction("someone")
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {FAKE_IDENTITY: "discord-9"}), \
+                patch.object(gw2_store, "forget", lambda typed: asked.append(typed) or real(typed)):
+            await cog.gw2_forget.callback(cog, interaction)
+        self.assertEqual(asked, [FAKE_IDENTITY])
+        [said] = self.sent(interaction)
+        self.assertTrue(said.startswith("I have deleted your Guild Wars 2 key."), said)
+        self.assertIsNone(gw2_store.status("discord-9"))
+
+    async def require(self, *, done=True):
+        interaction = _fake_interaction("someone")
+        interaction.response.is_done = MagicMock(return_value=done)
+        return await bot_commands._require_gw2(interaction), self.sent(interaction)
+
+    async def test_require_gw2_through_a_link(self):
+        with patch.dict(fritz_utils.IDENTITY_LINKS, _CHAIN):
+            self.save(typed=FAKE_IDENTITY)                   # kept for discord-9
+            row, said = await self.require()
+        self.assertEqual((row.user_id, said), ("discord-9", []))
+        for done in (True, False):
+            with self.subTest(after_a_defer=done):
+                row, said = await self.require(done=done)
+                self.assertIsNone(row)
+                self.assertEqual(said, ["Register your key first with /gw2 register."])
+
+    async def test_require_gw2_refuses_a_key_it_cannot_use(self):
+        self.save(typed=FAKE_IDENTITY)
+        with patch.object(gw2_store.secret_box, "current_id", return_value="another"):
+            row, said = await self.require()
+        self.assertIsNone(row)
+        self.assertEqual(said, ["I can no longer use your key. Register it again, or a new one, "
+                                "with /gw2 register."])
+        with patch.object(gw2_store, "status", side_effect=sqlite3.OperationalError("locked")):
+            row, said = await self.require()
+        self.assertEqual((row, said), (None, ["I could not look for your key just now. Try again shortly."]))
+
+    async def help_fields(self) -> list[str]:
+        cog = _make_cog()
+        interaction = _fake_interaction("someone")
+        await cog.help_slash.callback(cog, interaction)
+        embed = interaction.response.send_message.await_args.kwargs["embed"]
+        return [field.name for field in embed.fields]
+
+    async def test_help_names_it_only_to_somebody_with_a_key(self):
+        everybody = await self.help_fields()
+        self.assertNotIn("Guild Wars 2", everybody)
+        with patch.dict(fritz_utils.IDENTITY_LINKS, _CHAIN):
+            self.save(typed=FAKE_IDENTITY)                   # kept for discord-9
+            self.assertEqual(await self.help_fields(), everybody + ["Guild Wars 2"])
+            asked = []
+            with patch.object(fritz_utils, "GW2_ENABLED", False), \
+                    patch.object(gw2_store, "held", lambda typed: asked.append(typed)):
+                self.assertEqual(await self.help_fields(), everybody)
+            self.assertEqual(asked, [])
+        # The link gone, the key is still under the id as typed: theirs to
+        # see with /gw2 status and delete with /gw2 forget.
+        self.assertEqual(await self.help_fields(), everybody + ["Guild Wars 2"])
+
+    async def test_help_does_not_wait_on_a_full_pool(self):
+        self.save(typed=FAKE_IDENTITY)
+        release = threading.Event()
+        self.addCleanup(release.set)
+        real = gw2_store.held
+
+        def stuck(typed):
+            release.wait(10)
+            return real(typed)
+
+        started = time.monotonic()
+        with patch.object(gw2_store, "held", stuck), patch.object(bot_commands, "_GW2_HELD_WAIT_S", 0.05):
+            fields = await self.help_fields()
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertNotIn("Guild Wars 2", fields)
 
 
 if __name__ == "__main__":

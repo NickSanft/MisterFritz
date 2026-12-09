@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 import unittest
-from unittest.mock import mock_open, patch
+from unittest.mock import MagicMock, mock_open, patch
 
 import fritz_utils as fu
 
@@ -884,8 +884,8 @@ class TestGuildWars2Knobs(unittest.TestCase):
 
     def test_each_one_set_says_it_does_nothing_yet(self):
         for knob, slice_ in self.KNOBS.items():
-            if knob == "GW2_ENABLED":
-                continue
+            if slice_ == "G4":
+                continue            # live since G4
             with self.subTest(knob=knob):
                 said = self._warnings(**{knob: self.SECRET if knob == "GW2_KEY_SECRET" else True})
                 self.assertIn(f"{knob} is set but does nothing yet", said)
@@ -951,30 +951,46 @@ class TestGuildWars2Knobs(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
         self.assertEqual(json.loads(proc.stdout.strip().splitlines()[-1]), [False, None, False, False])
 
-    def test_enabled_says_what_it_does_until_registration(self):
-        """G3 reads it, so "does nothing yet" would be the lie: it names the
-        key in /forget all's description, and the store keeps none while off."""
-        said = self._warnings(GW2_ENABLED=True)
-        self.assertIn("GW2_ENABLED is set, but nobody can register a Guild Wars 2 key until "
-                      "plan 15's G4", said)
-        self.assertIn("/forget all's description", said)
-        self.assertNotIn("GW2_ENABLED is set but does nothing yet", said)
-        for other in self.KNOBS:
-            if other != "GW2_ENABLED":
-                self.assertNotIn(f"{other} is set", said)
+    def test_the_g4_ones_are_live_and_quiet(self):
+        """GW2_ENABLED and GW2_KEY_SECRET do what they say since G4, so
+        neither warns that it does nothing."""
+        with patch.object(fu, "sys", MagicMock(platform="win32")):
+            said = self._logged(GW2_ENABLED=True, GW2_KEY_SECRET=self.SECRET)
+        self.assertNotIn("GW2", said)
+
+    def test_on_with_nowhere_to_keep_a_key_says_so(self):
+        """Off Windows, without GW2_KEY_SECRET, every registration is refused:
+        the operator hears why at startup rather than from a user."""
+        for platform, secret, enabled, warned in (("linux", None, True, True),
+                                                  ("linux", "x" * 40, True, False),
+                                                  ("win32", None, True, False),
+                                                  ("linux", None, False, False)):
+            with self.subTest(platform=platform, secret=bool(secret), enabled=enabled),                     patch.object(fu, "sys", MagicMock(platform=platform)):
+                said = self._logged(GW2_ENABLED=enabled, GW2_KEY_SECRET=secret)
+                self.assertEqual("there is nowhere to keep a Guild Wars 2 key" in said, warned, said)
+                if warned:
+                    self.assertIn("set GW2_KEY_SECRET", said)
+
+    def test_the_pointer_follows_the_flag(self):
+        reply = "Refused."
+        self.assertEqual(fu.with_gw2_pointer(reply), reply)
+        with patch.object(fu, "GW2_ENABLED", True):
+            self.assertEqual(fu.with_gw2_pointer(reply), f"{reply} {fu.GW2_REGISTER_POINTER}")
+        self.assertIn("privately with /gw2 register", fu.GW2_REGISTER_POINTER)
 
     def test_who_reads_them(self):
-        """The warnings' claim. secret_box reads the secret; G3's store and
-        /forget all's description read GW2_ENABLED; only the store calls
-        secret_box, and nothing calls the store's save() until G4."""
-        allowed = {"GW2_ENABLED": ("bot_commands.py:", "gw2_store.py:"),
-                   "GW2_KEY_SECRET": ("secret_box.py:",)}
+        """The warnings' claim. secret_box reads the secret, and the store
+        names it when there is none; the store, /gw2's commands and the cog's
+        boot read GW2_ENABLED; only the store calls secret_box, and nothing
+        outside it calls save(): registration is register()."""
+        allowed = {"GW2_ENABLED": ("bot_commands.py:", "gw2_store.py:", "main_discord.py:"),
+                   "GW2_KEY_SECRET": ("secret_box.py:", "gw2_store.py:")}
         for knob in self.KNOBS:
             with self.subTest(knob=knob):
                 readers = TestDesktopCompanionKnobs._readers(knob)
                 self.assertEqual([r for r in readers if not r.startswith(allowed.get(knob, ("\0",)))], [])
         self.assertEqual(sorted({r.split(":")[0] for r in TestDesktopCompanionKnobs._readers("GW2_ENABLED")}),
-                         ["bot_commands.py", "gw2_store.py"])
+                         ["bot_commands.py", "gw2_store.py", "main_discord.py"])
         callers = [r for r in TestDesktopCompanionKnobs._readers("secret_box")
                    if not r.startswith(("secret_box.py:", "gw2_store.py:"))]
         self.assertEqual(callers, [])

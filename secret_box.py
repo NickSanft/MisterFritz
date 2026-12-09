@@ -177,6 +177,13 @@ def current() -> Box | None:
         return _BOX
 
 
+def can_keep() -> bool:
+    """Whether a key could be sealed now: a secret loads, or this is Windows,
+    where mint() can make one. Asked before ArenaNet is, so a key that could
+    not be kept is not sent anywhere first."""
+    return current() is not None or _WINDOWS
+
+
 def current_id() -> str | None:
     """The id of the secret in use (what a row's secret_id must match), or
     None when no secret loads."""

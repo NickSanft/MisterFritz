@@ -1,4 +1,4 @@
-"""Guild Wars 2 keys at rest (plans/15-guild-wars-2.md, G3).
+"""Guild Wars 2 keys at rest, and registering one (plans/15-guild-wars-2.md, G3, G4).
 
 One row per person in fritz.db's `gw2_keys`, holding the key sealed by
 secret_box and never in the clear, and a one-row `gw2_meta` counter that
@@ -28,6 +28,16 @@ gives every change its `rev`.
   gw2.forget.wal_busy.
 - **A Row never holds the ciphertext,** so one can be logged or shown. Only
   key_for() reads it, and only it opens it.
+- **Registering (G4)** is the same wherever it starts, Discord's form or the
+  host command below: register() checks the key's shape, asks ArenaNet whose
+  it is (tokeninfo, then account), and keeps it. Of tokeninfo it keeps only
+  the permissions: never its `id`, which is half the key, nor its `name`.
+
+Run as a script, this is the host command, for a setup with no Discord and
+for the owner: `python gw2_store.py register|status|forget|probe <identity>`.
+It reads a key with getpass, so it is never echoed or kept in a shell's
+history, opens fritz.db only if it is there (mode=rw), and imports nothing
+past this module, fritz_utils, secret_box, gw2_client and observability.
 """
 from __future__ import annotations
 
@@ -35,16 +45,27 @@ import contextlib
 import json
 import logging
 import os
+import pathlib
+import re
 import sqlite3
 import sys
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-import fritz_utils
-import secret_box
-from fritz_utils import resolve_identity
-from observability import METRICS, audit_log
+import httpx
+
+if __name__ == "__main__":
+    # Before fritz_utils: importing it reads config.json and may write
+    # .chat_cookie_secret, both in the working directory, which must be the
+    # brain's (where fritz.db is) and not wherever the command was typed.
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))
+
+import fritz_utils  # noqa: E402
+import gw2_client  # noqa: E402
+import secret_box  # noqa: E402
+from fritz_utils import resolve_identity  # noqa: E402
+from observability import METRICS, audit_log  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +77,9 @@ REJECTED = "rejected"
 _CHECKPOINT_TRIES = 3
 _CHECKPOINT_BUSY_MS = 200
 _CHECKPOINT_PAUSE_S = 0.1
+# Set by the host command: fritz.db must already be there. The brain's own
+# connections may make it, as every other store's do.
+_MUST_EXIST = False
 
 
 
@@ -148,7 +172,13 @@ def _connect():
     Autocommit (isolation_level=None): the writes below say BEGIN IMMEDIATE
     themselves, so the read that decides and the write it decides are one.
     """
-    conn = sqlite3.connect(fritz_utils.SCHEDULE_DB, isolation_level=None)
+    if _MUST_EXIST:
+        # mode=rw: SQLite opens the file only if it is there, and never makes
+        # an empty one beside whatever the brain uses.
+        uri = pathlib.Path(os.path.abspath(fritz_utils.SCHEDULE_DB)).as_uri() + "?mode=rw"
+        conn = sqlite3.connect(uri, uri=True, isolation_level=None)
+    else:
+        conn = sqlite3.connect(fritz_utils.SCHEDULE_DB, isolation_level=None)
     try:
         conn.execute("PRAGMA secure_delete=ON")
         yield conn
@@ -315,6 +345,23 @@ def status(user_id: str) -> Row | None:
     return _row(found) if found else None
 
 
+def status_of(typed_id: str) -> Row | None:
+    """The row /gw2 status describes to the person presenting `typed_id`:
+    their resolved id's, or else one kept under an id they no longer resolve
+    to (a link changed after they registered). forget() and /export reach
+    that one too, so a status that hid it would say no key is held while one
+    is. Only status() and key_for() decide what a turn may use."""
+    if not typed_id:
+        return None
+    where, params = _theirs(typed_id)
+    with _existing() as conn:
+        if conn is None:
+            return None
+        found = conn.execute(f"SELECT {_COLUMNS} FROM gw2_keys WHERE {where} "
+                             "ORDER BY user_id = ? DESC LIMIT 1", (*params, params[0])).fetchone()
+    return _row(found) if found else None
+
+
 def key_for(user_id: str) -> str | None:
     """The key itself, for one request, or None unless its row is usable.
 
@@ -338,6 +385,11 @@ def key_for(user_id: str) -> str | None:
     if state != ACTIVE or secret_id != box.id:
         return None
     return box.open(ciphertext, user_id)
+
+
+def usable(row: Row | None) -> bool:
+    """Whether key_for() would open `row`'s key now."""
+    return row is not None and row.usable(secret_box.current_id())
 
 
 def _theirs(typed_id: str) -> tuple[str, tuple]:
@@ -375,6 +427,8 @@ def forget(typed_id: str) -> Forgot:
                 _take_rev(conn)
                 _rebuild(conn)
         clean = _checkpoint(conn)
+    if dropped:
+        audit_log("gw2_key_forgotten", user_id=resolve_identity(typed_id), result="dropped")
     if not clean:
         METRICS.increment("gw2.forget.wal_busy")
         logger.warning("gw2: a reader kept the WAL from being truncated after a forget; "
@@ -405,6 +459,359 @@ def export(typed_id: str) -> dict:
     }
 
 
+# ── Registering a key (G4) ─────────────────────────────────────────────────
+
+# What Fritz's tools will use, each named by what it shows. `account` is not
+# here: no key without it is taken.
+RECOMMENDED = {
+    "characters": "your characters",
+    "inventories": "your bank, materials and bags",
+    "builds": "what your characters wear",
+    "progression": "achievements, masteries and the Wizard's Vault",
+    "unlocks": "skins, dyes and the rest of your unlocks",
+    "wallet": "your wallet",
+}
+# Granted by some keys, used by nothing of Fritz's.
+UNUSED = ("guilds", "pvp", "tradingpost", "wvw")
+# Before the one retry of a tokeninfo that says "invalid key": ArenaNet says
+# it of valid keys at random.
+INVALID_KEY_RETRY_S = 2.0
+_wait = time.sleep
+# What /v2/account's answer must look like before it is kept and shown.
+_GUID = re.compile(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}")
+_ACCOUNT_NAME = re.compile(r"[^\x00-\x1f\x7f]{1,64}")
+
+
+class NotAnAPIKey(gw2_client.GW2Error):
+    words = ("That is not an API key. I take only an API key, made at "
+             "account.arena.net/applications.")
+
+
+class NoAccountPermission(gw2_client.GW2Error):
+    words = ("That key lacks the account permission, which I need to know whose key it is. "
+             "Make one with it at account.arena.net/applications.")
+
+
+class NowhereSafe(gw2_client.GW2Error):
+    words = ("I have nowhere safe to keep a key on this host: whoever runs me must set "
+             "GW2_KEY_SECRET first.")
+
+
+@dataclass(frozen=True)
+class Registered:
+    """What register() kept, and what to tell its owner about it."""
+
+    row: Row
+    missing: tuple[str, ...]     # recommended permissions the key lacks
+    unused: tuple[str, ...]      # permissions it has that nothing here uses
+
+
+def _plain(key) -> str:
+    """The key without white space: a paste may carry some, a key has none."""
+    return "".join(key.split()) if isinstance(key, str) else ""
+
+
+def validate(key: str) -> tuple[str, str, tuple[str, ...]]:
+    """(account GUID, account name, permissions) for a key ArenaNet accepts.
+
+    Raises a gw2_client.GW2Error, in words fit to show, for anything else.
+    Only an API key with the account permission is taken.
+    """
+    key = _plain(key)
+    if not fritz_utils.GW2_KEY_WHOLE.fullmatch(key):
+        raise gw2_client.NotAKey()
+    for attempt in (1, 2):
+        try:
+            info = gw2_client.get("/v2/tokeninfo", key=key).data
+            break
+        except gw2_client.KeyNotAccepted as e:
+            if attempt == 2 or e.status != 400:
+                raise
+            _wait(INVALID_KEY_RETRY_S)
+    # Of tokeninfo, only these two: its id is half the key, and its name is
+    # whatever its owner typed.
+    if not isinstance(info, dict) or info.get("type") != "APIKey":
+        raise NotAnAPIKey()
+    granted = info.get("permissions")
+    if not isinstance(granted, list):
+        raise gw2_client.Unavailable()
+    scopes = tuple(sorted({p for p in granted if isinstance(p, str) and p in fritz_utils.GW2_SCOPES}))
+    if "account" not in scopes:
+        raise NoAccountPermission()
+    account = gw2_client.get("/v2/account", key=key).data
+    guid = account.get("id") if isinstance(account, dict) else None
+    name = account.get("name") if isinstance(account, dict) else None
+    if not (isinstance(guid, str) and _GUID.fullmatch(guid)
+            and isinstance(name, str) and _ACCOUNT_NAME.fullmatch(name)):
+        raise gw2_client.Unavailable()
+    return guid, name, scopes
+
+
+def register(typed_id: str, key: str) -> Registered:
+    """Check `key` with ArenaNet and keep it for the person presenting
+    `typed_id`, replacing any they had. Raises a gw2_client.GW2Error, in
+    words fit to show, when it is not kept; RuntimeError while GW2_ENABLED
+    is off."""
+    if not fritz_utils.GW2_ENABLED:
+        raise RuntimeError("Guild Wars 2 is off (GW2_ENABLED)")
+    if not typed_id or fritz_utils.identity_problem(typed_id):
+        # Kept under a spelling no surface makes, a key would be nobody's:
+        # not even /forget all would reach it.
+        raise ValueError("an identity a surface presents is required")
+    try:
+        # Before ArenaNet is asked: a key that cannot be kept is not checked.
+        if not secret_box.can_keep():
+            raise NowhereSafe()
+        try:
+            guid, name, scopes = validate(key)
+        except httpx.HTTPError:
+            # A timeout or a dropped connection, never with its URL.
+            raise gw2_client.Unavailable() from None
+        try:
+            row = save(typed_id, _plain(key), account_guid=guid, account_name=name,
+                       permissions=scopes)
+        except secret_box.NoSecret:
+            raise NowhereSafe() from None
+    except gw2_client.GW2Error as e:
+        METRICS.increment("gw2.register.refused")
+        audit_log("gw2_register_refused", user_id=resolve_identity(typed_id),
+                  result=type(e).__name__)
+        raise
+    METRICS.increment("gw2.register.ok")
+    audit_log("gw2_registered", user_id=row.user_id, scopes=len(scopes), result="ok")
+    return Registered(row, tuple(s for s in RECOMMENDED if s not in scopes),
+                      tuple(s for s in UNUSED if s in scopes))
+
+
+def _listed(words) -> str:
+    words = list(words)
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+_REVOKE = "Only deleting it at account.arena.net/applications revokes it."
+
+
+def describe(done: Registered, *, again: str, shown=str) -> str:
+    """What register() did, for the person who asked: never the key, only its
+    last four characters. `again` is how they register (a command), `shown`
+    makes the account's name safe where it is shown (Discord's markdown)."""
+    row = done.row
+    lines = [f"I have your key for {shown(row.account_name)}, ending in {row.key_hint}. "
+             f"It allows {_listed(row.permissions)}."]
+    if done.missing:
+        lines.append("It lacks " + _listed(f"{s} ({RECOMMENDED[s]})" for s in done.missing)
+                     + ". Permissions are fixed when a key is made: to add one, make a new key "
+                     f"and register it with {again}.")
+    if done.unused:
+        lines.append(f"It also allows {_listed(done.unused)}, which I never use. A key made "
+                     "just for me, with only what I need, is the safer thing to give me.")
+    lines.append(_REVOKE)
+    return "\n".join(lines)
+
+
+def describe_row(row: Row | None, *, user_id: str, again: str, shown=str) -> str:
+    """A person's key as /gw2 status and the host's status show it: `row`
+    from status_of(), `user_id` the caller resolved. A row kept under another
+    id is one no turn uses, said like a key whose secret is gone."""
+    if row is None:
+        return f"I hold no Guild Wars 2 key of yours. {again} gives me one."
+    lines = [f"Your key for {shown(row.account_name)}, ending in {row.key_hint}, "
+             f"registered {row.created_at[:10]}. It allows {_listed(row.permissions)}."]
+    if usable(row) and row.user_id == user_id:
+        missing = [s for s in RECOMMENDED if s not in row.permissions]
+        if missing:
+            lines.append(f"It lacks {_listed(missing)}.")
+    else:
+        lines.append(f"I can no longer use it. Register it again, or a new one, with {again}.")
+    lines.append(_REVOKE)
+    return "\n".join(lines)
+
+
+def describe_forget(done: Forgot) -> str:
+    """What forget() did, for the person who asked."""
+    if not done.dropped:
+        return "I hold no Guild Wars 2 key of yours."
+    said = f"I have deleted your Guild Wars 2 key. {_REVOKE}"
+    if not done.wal_clean:
+        said += (" A trace of it may stay in my database's journal until its nightly "
+                 "tidy-up.")
+    return said
+
+
+# ── The host command (G4) ──────────────────────────────────────────────────
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_HOST_REGISTER = "python gw2_store.py register"
+# What the probe asks for by name: collections whose size "1,234 of 10,689"
+# would come from X-Result-Total, and the parts of an account G5 will read.
+_PROBE_COLLECTIONS = ("skins", "colors", "minis", "gliders", "mailcarriers", "finishers",
+                      "outfits", "recipes", "titles", "home/nodes", "home/cats")
+_PROBE_SHAPES = (("tokeninfo", "/v2/tokeninfo", None),
+                 ("account", "/v2/account", None),
+                 ("characters (ids=all)", "/v2/characters", {"ids": "all"}),
+                 ("wallet", "/v2/account/wallet", None),
+                 ("vault: daily", "/v2/account/wizardsvault/daily", None),
+                 ("vault: weekly", "/v2/account/wizardsvault/weekly", None),
+                 ("vault: special", "/v2/account/wizardsvault/special", None),
+                 ("legendary armory", "/v2/account/legendaryarmory", None))
+# A request for each permission a key may lack, for the 403 it gets.
+_PROBE_SCOPED = (("pvp", "/v2/pvp/stats"), ("tradingpost", "/v2/commerce/transactions/current/buys"),
+                 ("wallet", "/v2/account/wallet"), ("unlocks", "/v2/account/skins"),
+                 ("progression", "/v2/account/achievements"), ("inventories", "/v2/account/bank"),
+                 ("characters", "/v2/characters"))
+_FIELD = re.compile(r"[a-z_][a-z0-9_]{0,40}")
+
+
+def _shape(value, depth: int = 0) -> str:
+    """What `value` is made of, field names and types, and never a value: a
+    key that is not plainly a field name is shown as <key>. The elements of a
+    list are merged into one shape, so forty bags read as one bag."""
+    if depth > 8:
+        return "..."
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, (int, float)):
+        return type(value).__name__
+    if isinstance(value, str):
+        return "str"
+    if isinstance(value, list):
+        return "[" + _union(value, depth + 1) + "]" if value else "[]"
+    if isinstance(value, dict):
+        return _merged([value], depth)
+    return type(value).__name__
+
+
+def _union(values: list, depth: int) -> str:
+    """One shape for many values: objects merged field by field, lists'
+    elements pooled, anything else by type."""
+    dicts = [v for v in values if isinstance(v, dict)]
+    pooled = [x for v in values if isinstance(v, list) for x in v]
+    kinds = [_merged(dicts, depth)] if dicts else []
+    if any(isinstance(v, list) for v in values):
+        kinds.append("[" + _union(pooled, depth + 1) + "]" if pooled else "[]")
+    kinds += [_shape(v, depth) for v in values if not isinstance(v, (dict, list))]
+    return " | ".join(dict.fromkeys(kinds))
+
+
+def _merged(dicts: list, depth: int) -> str:
+    fields: dict = {}
+    for d in dicts:
+        for k, v in d.items():
+            name = k if isinstance(k, str) and _FIELD.fullmatch(k) else "<key>"
+            fields.setdefault(name, []).append(v)
+    return "{" + ", ".join(f"{name}: {_union(fields[name], depth + 1)}" for name in sorted(fields)) + "}"
+
+
+def probe(key: str, out=print) -> None:
+    """The plan's experiments (§ Experiments), with a real key: shapes at the
+    pinned schema, collection sizes against X-Result-Total, and the 403 for a
+    missing permission. Says field names, types, counts of public collections
+    and how G2's client reads that 403 (the permissions it names, or the
+    error's class), never ArenaNet's own words nor a value of the account's."""
+    scopes = ()
+    for label, path, params in _PROBE_SHAPES:
+        try:
+            data = gw2_client.get(path, key=key, params=params).data
+        except gw2_client.GW2Error as e:
+            out(f"{label}: {type(e).__name__}: {e}")
+            continue
+        except httpx.HTTPError as e:
+            out(f"{label}: {type(e).__name__}")
+            continue
+        if path == "/v2/tokeninfo" and isinstance(data, dict):
+            scopes = tuple(p for p in data.get("permissions") or () if p in fritz_utils.GW2_SCOPES)
+            out(f"permissions: {', '.join(sorted(scopes))}")
+        if path == "/v2/characters" and isinstance(data, list):
+            out(f"characters carry bags: {any(isinstance(c, dict) and 'bags' in c for c in data)}")
+        out(f"{label}: {_shape(data)}")
+    for name in _PROBE_COLLECTIONS:
+        path = f"/v2/{name}"
+        try:
+            ids = gw2_client.get(path).data
+            total = gw2_client.total(path)
+        except (gw2_client.GW2Error, httpx.HTTPError) as e:
+            out(f"{name}: {type(e).__name__}")
+            continue
+        out(f"{name}: {len(ids) if isinstance(ids, list) else '?'} ids, X-Result-Total {total}")
+    lacking = [(scope, path) for scope, path in _PROBE_SCOPED if scope not in scopes]
+    if not lacking:
+        out("403: the key has every permission asked about, so there is none to see")
+    for scope, path in lacking[:1]:
+        try:
+            gw2_client.get(path, key=key)
+            out(f"403 for {scope}: none; the request was answered")
+        except gw2_client.ScopeMissing as e:
+            out(f"403 for {scope}: read as missing {', '.join(e.scopes) or 'nothing named'}")
+        except (gw2_client.GW2Error, httpx.HTTPError) as e:
+            out(f"403 for {scope}: {type(e).__name__}")
+
+
+def _main(argv: list[str]) -> int:
+    import argparse
+    import getpass
+
+    parser = argparse.ArgumentParser(
+        prog="python gw2_store.py",
+        description="Guild Wars 2 keys, on this host. Run it beside the brain; it uses the "
+                    "same fritz.db and never makes one.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, what in (("register", "check a key with ArenaNet and keep it (asked for, never shown)"),
+                       ("status", "show the key kept for someone, without the key"),
+                       ("forget", "delete the key kept for someone"),
+                       ("probe", "the plan's experiments with someone's kept key: shapes only")):
+        commands.add_parser(name, help=what).add_argument(
+            "identity", help="who, as Fritz knows them: discord-<id>, telegram-<id>, desktop-<name>")
+    args = parser.parse_args(argv)
+
+    global _MUST_EXIST
+    _MUST_EXIST = True
+    # DB_NAME is relative to the working directory, and the brain runs from
+    # here: the same fritz.db, wherever this is started from. Run as a
+    # script, this already happened before fritz_utils was imported.
+    os.chdir(_HERE)
+    db = os.path.abspath(fritz_utils.SCHEDULE_DB)
+    why = fritz_utils.identity_problem(args.identity)
+    if why:
+        # Stricter than <platform>-<id>: a key kept for Discord-1 or
+        # desktop-NICK-PC is one no surface reaches, /forget all included.
+        print(f"{fritz_utils.said_identity(args.identity)} {why}. It is not an identity of Fritz's: "
+              "they look like discord-<id>, telegram-<id> or desktop-<name>.")
+        return 2
+    if not os.path.exists(db):
+        print(f"There is no database at {db}. Start Fritz once, or set DB_NAME as he has it.")
+        return 1
+    print(f"Database: {db}")
+    resolved = resolve_identity(args.identity)
+    if resolved != args.identity:
+        print(f"{args.identity} is linked to {resolved} (IDENTITY_LINKS): the key is {resolved}'s.")
+
+    if args.command == "register":
+        if not fritz_utils.GW2_ENABLED:
+            print("GW2_ENABLED is off, so no key is kept. Turn it on where Fritz reads his settings.")
+            return 1
+        key = getpass.getpass("Guild Wars 2 API key (it is not shown): ")
+        try:
+            done = register(args.identity, key)
+        except gw2_client.GW2Error as e:
+            print(e)
+            return 1
+        print(describe(done, again=_HOST_REGISTER))
+        return 0
+    if args.command == "status":
+        print(describe_row(status_of(args.identity), user_id=resolved, again=_HOST_REGISTER))
+        return 0
+    if args.command == "forget":
+        print(describe_forget(forget(args.identity)))
+        return 0
+    key = key_for(resolved)
+    if key is None:
+        print(f"There is no usable key for {resolved}. Register one first: {_HOST_REGISTER}.")
+        return 1
+    probe(key)
+    return 0
+
+
 if __name__ == "__main__":
-    sys.exit("gw2_store's host commands (register, status, forget, probe) arrive with "
-             "plan 15's G4.")
+    sys.exit(_main(sys.argv[1:]))

@@ -11,8 +11,9 @@ from discord.ext import commands
 
 from admin_panel import start_admin_panel
 from bot_adapters import fritz_error, run_blocking, split_into_chunks  # noqa: F401 — split_into_chunks re-exported for tests
-from bot_commands import FritzCommands, handle_tree_error
+from bot_commands import FritzCommands, GW2Commands, handle_tree_error
 import brain_lock
+import fritz_utils
 import google_mcp
 from fritz_utils import (
     CHROMA_DB_PATH,
@@ -20,6 +21,7 @@ from fritz_utils import (
     DISCORD_STREAM_MIN_INTERVAL,
     PASTED_KEY_REPLY,
     MessageSource,
+    with_gw2_pointer,
     canonical_user_id,
     safe_user_token,
     secret_shaped,
@@ -243,7 +245,7 @@ async def _refuse_pasted_key(ctx) -> None:
                     logger.warning("Could not delete a message holding a GW2 key: %s", type(e).__name__)
         reply += " " + (KEY_MESSAGE_DELETED if deleted else KEY_MESSAGE_KEPT)
     # channel.send, not reply: a reply to a deleted message is refused.
-    await ctx.channel.send(reply)
+    await ctx.channel.send(with_gw2_pointer(reply))
 
 
 command_prefix = "$"
@@ -358,6 +360,15 @@ async def on_ready():
         # engine finally came up.
         cog.sayer = sayer
         logger.info("TTS engine attached to the command cog that was already registered")
+    if fritz_utils.GW2_ENABLED and client.get_cog("GW2Commands") is None:
+        # /gw2 (plan 15, G4) is there only while Guild Wars 2 is on, and the
+        # sync below takes it away again once it is off. Guarded like the cog
+        # above, and never at the cost of the boot: without it, the rest of
+        # Fritz is whole.
+        try:
+            await client.add_cog(GW2Commands(client))
+        except Exception:
+            logger.exception("The /gw2 commands could not be added; everything else starts normally.")
     # Backstop for app-command failures raised OUTSIDE the cog (e.g. a stale
     # sync producing CommandNotFound), which the cog hook never sees. It
     # must skip commands that have their own handler - discord.py calls both.
