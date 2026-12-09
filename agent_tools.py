@@ -32,6 +32,7 @@ from observability import METRICS, time_tool
 from ollama_recovery import call_with_recovery
 from storage import get_default_chroma_store
 import google_mcp
+import gw2_tools
 import widgets
 
 logger = logging.getLogger(__name__)
@@ -470,6 +471,8 @@ def analyze_image(config: RunnableConfig, question: str = "What is in this image
 
 _SKILLS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skills")
 _skills_cache: dict | None = None
+# Skill tools already warned about, so the warning comes once, not per agent.
+_SKILLS_REFUSED: set[str] = set()
 
 
 def _load_skills() -> dict:
@@ -579,6 +582,11 @@ def make_schedule_message_tool(user_id: str, channel_id: int, schedule_manager) 
         # Google: a page could have written it to read theirs and say it here.
         if google_mcp.read_the_web_this_turn(config) and google_mcp.on_for(user_id):
             return google_mcp.NO_REMINDER_AFTER_THE_WEB
+        # Nor on a turn with Guild Wars 2 in it: the reminder's words run as a
+        # turn of their own, unmarked, so what they repeat would be kept in
+        # the history a guild @mention is shown, and remembered.
+        if gw2_tools.in_this_turn(config):
+            return GW2_NO_REMINDER
         if not user_id:
             # Refuse rather than book a turn that would write to an empty
             # namespace. Every surface that reaches this tool resolves an
@@ -594,6 +602,13 @@ def make_schedule_message_tool(user_id: str, channel_id: int, schedule_manager) 
             return f"Failed to schedule: {e}"
 
     return schedule_message
+
+
+GW2_NO_NOTE = ("Not while Guild Wars 2 is in our conversation: the note is shown where your "
+               "account is not. No note is left; ask me again a couple of messages from now.")
+GW2_NO_REMINDER = ("Not while Guild Wars 2 is in our conversation: the reminder is a turn of its "
+                   "own later, kept and remembered where your account is not. Nothing is "
+                   "scheduled; ask me again a couple of messages from now.")
 
 
 def make_desk_note_tool(user_id: str) -> BaseTool:
@@ -622,6 +637,11 @@ def make_desk_note_tool(user_id: str) -> BaseTool:
             # so an empty one is a wiring fault.
             logger.warning("desk_note called with no caller identity; refusing")
             return "I can't leave a note: I don't know whose desk it is."
+        # The note is shown on every one of the owner's turns, a guild
+        # @mention among them, outside the history Guild Wars 2's answers are
+        # kept out of: none is written on a turn that had one.
+        if gw2_tools.in_this_turn(config):
+            return GW2_NO_NOTE
         since = ((config or {}).get("metadata") or {}).get("desk_since")
         with time_tool("desk_note"):
             try:
@@ -657,7 +677,17 @@ def get_conversation_tools_description(
     }
     if extra_tools:
         tools.update(extra_tools)
-    tools.update(_load_skills())
+    for name, entry in _load_skills().items():
+        # A skill is offered to everyone (plans/15-guild-wars-2.md): it never
+        # takes the place of a tool made for this caller, nor brings Guild
+        # Wars 2 to people who have not opted in.
+        if (extra_tools and name in extra_tools) or name.startswith("gw2_"):
+            if name not in _SKILLS_REFUSED:
+                _SKILLS_REFUSED.add(name)
+                logger.warning("The skill tool %s is not offered: the name is taken by "
+                               "Fritz's own, or is Guild Wars 2's", name)
+            continue
+        tools[name] = entry
     if include_file_tools:
         tools.update(get_file_tools_description())
     return tools

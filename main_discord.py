@@ -627,6 +627,10 @@ async def on_message(ctx):
             schedule_manager,
             display_name=author,
             channel_key=str(ctx.channel.id),
+            # Only the person asking reads a DM's reply; everyone in the
+            # channel reads a guild one's (gw2_tools.gate).
+            surface="discord",
+            private=isinstance(channel, discord.DMChannel),
         )
         METRICS.record_latency("ask_stuff", time.time() - start_time)
     except Exception as e:

@@ -1019,6 +1019,32 @@ class TestGuildWars2Registration(ArenaNetCase, unittest.IsolatedAsyncioTestCase)
         self.assertIn("ending in E8F9", said)
         self.assertIn("I can no longer use it.", said)
 
+    async def test_status_puts_a_key_refused_for_a_day_to_arenanet_again(self):
+        """G5: asked for its status, a key rejected after a day of
+        ArenaNet's refusals is put to it once more, as the resolved id's."""
+        with patch.dict(fritz_utils.IDENTITY_LINKS, _CHAIN):
+            self.save(typed=FAKE_IDENTITY)                   # kept for discord-9
+            conn = sqlite3.connect(self.db)
+            conn.execute("UPDATE gw2_keys SET status = 'rejected', fail_count = 5, "
+                         "first_fail_at = '2026-12-01T00:00:00+00:00'")
+            conn.commit()
+            conn.close()
+            cog = self.gw2_cog()
+            self.answer("/v2/tokeninfo", _refused(400, "invalid key"))
+            interaction = _fake_interaction("someone")
+            await cog.gw2_status.callback(cog, interaction)
+            [said] = self.sent(interaction)
+            self.assertIn("ArenaNet has refused it since 2026-12-01.", said)
+            self.assertIn("I can no longer use it.", said)
+            self.answer("/v2/tokeninfo", _tokeninfo())
+            interaction = _fake_interaction("someone")
+            await cog.gw2_status.callback(cog, interaction)
+            [said] = self.sent(interaction)
+            self.assertTrue(said.startswith(gw2_store.TAKEN_BACK + "\nYour key for Zojja.1234"), said)
+            self.assertTrue(gw2_store.usable(gw2_store.status("discord-9")))
+        self.assertEqual(self.asked("/v2/tokeninfo"), 2)
+        self.assertNotIn(_KEY[:36], said)
+
     async def test_forget_passes_the_id_as_presented(self):
         self.save(typed="discord-9")
         asked = []

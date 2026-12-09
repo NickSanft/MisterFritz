@@ -58,6 +58,13 @@ def _reply_options(user_id: str) -> dict:
     return {"disable_web_page_preview": True}
 
 
+def _private(update: Update) -> bool:
+    """Whether only the person asking reads the reply: a private chat, not a
+    group (gw2_tools.gate)."""
+    chat = getattr(update, "effective_chat", None)
+    return getattr(chat, "type", None) == "private"
+
+
 def _chat_key(update: Update) -> str | None:
     chat = getattr(update, "effective_chat", None)
     return str(chat.id) if chat is not None and chat.id is not None else None
@@ -75,6 +82,7 @@ async def handle_text(update: Update, context) -> None:
         lambda: ask_stuff(
             text, MessageSource.TELEGRAM_TEXT, user_id,
             display_name=display, channel_key=channel_key,
+            surface="telegram", private=_private(update),
         ),
     )
     reply = response_data.get("text") or "I appear to have misplaced my thoughts."
@@ -105,6 +113,7 @@ async def handle_voice(update: Update, context) -> None:
             lambda: ask_stuff(
                 text, MessageSource.TELEGRAM_VOICE, user_id,
                 display_name=display, channel_key=channel_key,
+                surface="telegram", private=_private(update),
             ),
         )
         reply = response_data.get("text") or "Most peculiar — I have no response."

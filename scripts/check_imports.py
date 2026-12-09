@@ -44,6 +44,7 @@ CORE = [
     "file_tools",
     "fritz_utils",
     "gw2_store",
+    "gw2_tools",
     "identity_store",
     "main_discord",
     "migrate_db",

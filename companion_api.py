@@ -817,7 +817,8 @@ def _ask(session: _Session, turn: _Turn, text: str, source: MessageSource) -> tu
                            streaming_callback=streaming_callback,
                            thread_id=session.thread_id,
                            cancel_event=turn.cancel,
-                           mood_callback=mood_callback)
+                           mood_callback=mood_callback,
+                           surface="desk", private=True)
     except Exception as e:
         audit_log("companion_turn", user_id=session.identity, client=session.canonical_id,
                   chars=len(text), result="error", error=str(e))

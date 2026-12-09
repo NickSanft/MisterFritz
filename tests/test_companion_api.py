@@ -81,7 +81,7 @@ class FakeAskStuff:
     def __call__(self, base_prompt, source, user_id, progress_callback=None, streaming_callback=None,
                  user_image_paths=None, workspace_root=None, channel_id=None, schedule_manager=None, *,
                  thread_id=None, display_name=None, channel_key=None, may_wait=False, cancel_event=None,
-                 mood_callback=None):
+                 mood_callback=None, surface=None, private=False):
         self.calls.append({k: v for k, v in locals().items() if k != "self"})
         # The mood first: a reply may name one and then fail.
         if self.mood is not None and mood_callback:
@@ -527,6 +527,8 @@ class TestTurns(CompanionTest):
                           "desktop-nick-pc#desktop"))
         self.assertIsNone(call["display_name"])
         self.assertIsInstance(call["cancel_event"], threading.Event)
+        # Only its owner reads a desk (plans/15-guild-wars-2.md, G5).
+        self.assertEqual((call["surface"], call["private"]), ("desk", True))
         self.audit.assert_any_call("companion_turn", user_id="desktop-nick-pc", client="desktop-nick-pc",
                                    chars=12, result="ok", reply_chars=18, images=0, seconds=ANY)
 
@@ -1113,7 +1115,7 @@ class ScriptedAskStuff(FakeAskStuff):
     def __call__(self, base_prompt, source, user_id, progress_callback=None, streaming_callback=None,
                  user_image_paths=None, workspace_root=None, channel_id=None, schedule_manager=None, *,
                  thread_id=None, display_name=None, channel_key=None, may_wait=False, cancel_event=None,
-                 mood_callback=None):
+                 mood_callback=None, surface=None, private=False):
         self.calls.append({"base_prompt": base_prompt, "source": source})
         said = ""
         for delta, restart in self.script:
@@ -1219,7 +1221,7 @@ class TestSpokenReplies(CompanionTest):
             def __call__(self, base_prompt, source, user_id, progress_callback=None, streaming_callback=None,
                          user_image_paths=None, workspace_root=None, channel_id=None, schedule_manager=None, *,
                          thread_id=None, display_name=None, channel_key=None, may_wait=False, cancel_event=None,
-                         mood_callback=None):
+                         mood_callback=None, surface=None, private=False):
                 said = ""
                 for i, (delta, restart) in enumerate(self.script):
                     said = delta if restart else said + delta

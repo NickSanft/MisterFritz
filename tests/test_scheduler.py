@@ -636,6 +636,55 @@ class TestTheZoneItWasMadeIn(unittest.TestCase):
                          "every `0 9 * * *` (the host's zone)", "a zone this host can't load isn't the one it fires in")
 
 
+class TestAReminderSaysWhetherItIsPrivate(RunTaskCase):
+    """plans/15-guild-wars-2.md, G5: a scheduled turn is private only when
+    every sink that may deliver it is: a DM, or a desk. Guild Wars 2's gate
+    goes by it."""
+
+    async def turn(self, channel=None, *, gone=False, desks=0):
+        import discord
+        import companion_api
+        manager, module = self._manager()
+        if gone:
+            manager.bot.get_channel.return_value = None
+            manager.bot.fetch_channel = AsyncMock(side_effect=self._discord_error(discord.NotFound, 404))
+        else:
+            sent_channel, _ = self._channel()
+            if channel is not None:
+                channel.send = sent_channel.send
+            manager.bot.get_channel.return_value = channel or sent_channel
+        with patch.object(companion_api, "desks_of", lambda identity: desks), \
+                patch.object(companion_api, "deliver_reminder", lambda identity, text, sid: desks), \
+                (self.assertLogs("scheduler", level="WARNING") if gone
+                 else self.assertNoLogs("scheduler", level="ERROR")):
+            ask = await self._run(manager, module)
+        return ask.call_args.kwargs
+
+    async def test_a_guild_channel_is_not(self):
+        said = await self.turn()
+        self.assertEqual((said["surface"], said["private"]), ("scheduler", False))
+        said = await self.turn(desks=1)
+        self.assertIs(said["private"], False, "the desk too, but the channel is everyone's")
+
+    async def test_a_dm_or_a_desk_alone_is(self):
+        import discord
+        said = await self.turn(MagicMock(spec=discord.DMChannel), desks=1)
+        self.assertEqual((said["surface"], said["private"]), ("scheduler", True))
+        said = await self.turn(gone=True, desks=1)       # the channel is gone: warned of
+        self.assertIs(said["private"], True)
+
+    def test_each_sink_says(self):
+        import discord
+        import scheduler
+        sink = scheduler.DiscordChannelSink(MagicMock(), 1)
+        self.assertFalse(sink.private, "not ready, no channel: not private")
+        sink.channel = MagicMock(spec=discord.TextChannel)
+        self.assertFalse(sink.private)
+        sink.channel = MagicMock(spec=discord.DMChannel)
+        self.assertTrue(sink.private)
+        self.assertIs(scheduler.CompanionSink.private, True)
+
+
 class TestAReminderGoesWhereverItCan(RunTaskCase):
     """Plan 14 PR 14: through each sink that can take it, the Discord channel
     first (as before), then every desk connected as its owner."""

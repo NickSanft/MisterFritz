@@ -87,9 +87,11 @@ def when(schedule: dict) -> str:
 class DeliverySink(Protocol):
     """Somewhere a reminder can go (plan 14 PR 14). `ready` says whether it
     can take this one now (and gets ready for it: Discord's placeholder);
-    `deliver` hands it the answer, and says whether it went."""
+    `deliver` hands it the answer, and says whether it went. `private`, once
+    ready, says whether only the schedule's owner reads it there."""
 
     name: str
+    private: bool
 
     async def ready(self, identity: str, schedule_id: str) -> bool: ...
 
@@ -107,6 +109,11 @@ class DiscordChannelSink:
         self.bot, self.channel_id = bot, channel_id
         self.channel = None
         self.status = None
+
+    @property
+    def private(self) -> bool:
+        """A DM: only its owner reads it. A guild channel is everyone's."""
+        return isinstance(self.channel, discord.DMChannel)
 
     async def ready(self, identity: str, schedule_id: str) -> bool:
         if self.bot is None:
@@ -148,6 +155,7 @@ class CompanionSink:
 
     name = "desk"
     late = True
+    private = True
 
     async def ready(self, identity: str, schedule_id: str) -> bool:
         import companion_api
@@ -247,6 +255,10 @@ class ScheduleManager:
                            "connected) — skipping", schedule_id, channel_id)
             return
 
+        # Private only when everywhere it may go is: Guild Wars 2's gate
+        # (gw2_tools.gate) goes by it.
+        private = all(getattr(s, "private", False) is True
+                      for s in sinks if s in ready or getattr(s, "late", False))
         loop = asyncio.get_running_loop()
         try:
             # A cron job has no live user object, which is exactly why the
@@ -265,6 +277,7 @@ class ScheduleManager:
                     # lost. A schedule fires once per period, so this cannot
                     # pile up.
                     may_wait=True,
+                    surface="scheduler", private=private,
                 ),
             )
             text = response_data.get("text") or "No response generated."

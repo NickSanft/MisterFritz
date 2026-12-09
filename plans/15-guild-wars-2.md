@@ -720,6 +720,50 @@ Each slice is one commit, or a few, to master, reviewed before push.
   - an AST pin on the helper's call site;
   - **the sentinel block:** with a fake key behind 400, 401, 403, 429, 5xx and a timeout, neither it nor its first 36 characters appears in caplog, `last_error`, `audit.log`, the scheduler's channel text (`scheduler.py:271-273`), the checkpoint, Chroma or the desk card.
 
+*As built (G5, commit 1: the gate, the history filter and `gw2_wallet`).* `gw2_account` follows in commit 2.
+- **The gate has two halves.**
+  - `gw2_tools.gate(surface, private)` goes by where the turn came from. Discord, Telegram, the desk and the scheduler count. The web chat counts only with `GW2_WEB_ENABLED`, and never through `GW2_IN_PUBLIC` alone. Any other surface, or none, never counts. Then the turn must be private (`private is True` itself, not merely truthy), unless `GW2_IN_PUBLIC` is on.
+  - `mister_fritz._per_user_tools` adds the key's half: `GW2_ENABLED`, then a row `gw2_store.usable` accepts. It runs in a `try` of its own. A fault there is counted as `gw2.gate_failed`, warned of by its type name, and the turn goes on without Guild Wars 2; `desk_note` is kept.
+- **The cache key.** With the gate closed, the decided tuple is what it was before G5, so nobody without GW2 has an agent rebuilt. With it open, it gains the tools' names and `("gw2", rev)`. Every change to a key takes a new rev, so a forget, a replacement, a rejection or a taking-back each builds a new agent.
+- **Each call looks again.** `_answer` marks `turn_flags.gw2_ran` first, then re-reads the row, checks the permissions, claims its try (`take_try`) and calls `key_for`. A cached agent therefore never sends a forgotten, replaced or rejected key.
+- **Where the answers go.**
+  - On a turn the gate is closed to, the history window drops every marked reply and the question just before it (`_without_gw2`).
+  - **A second mark, not in the plan: `gw2_seen`.** It goes on a reply whose turn was shown a `gw2` reply in its window (the gate open), since that reply may repeat it. It is filtered like `gw2`.
+  - **An answer is shown for `GW2_FOLLOW_UPS` (2) turns after it, and no more.** Then it, the replies that saw it and their questions are hidden, and the next turn is an ordinary one: unmarked, summarised and remembered. Follow-ups still work, since the model can call a tool again, which starts a new trail.
+    - Review caught two first versions. One showed a `gw2_seen` reply alone, once its answer was out of the window or trimmed away by a summary: that turn went unmarked, so a figure it repeated reached memory, the desk note and the next guild turn. The other kept an answer in view until the 30-message trim: every turn in between lost its memory and summary, refused reminders and desk notes, and after the trim the model was shown nothing at all.
+    - Counting `gw2_seen` as in view would have marked a DM conversation for good, since each marked reply marks the next.
+    - What it costs: the turn after the trail is not shown its last two exchanges, nor is a turn right after a trim that came within the trail.
+  - A `gw2_seen` reply is still shown only beside a `gw2` one, should the token window part them.
+  - A turn cut short is marked too.
+  - The summary's snapshot is always filtered.
+  - No memory is extracted from a turn with `gw2_ran` or `gw2_in_view`.
+  - `desk_note` refuses on such a turn (`gw2_tools.in_this_turn`), since the note is shown on every one of the owner's turns.
+  - So does `schedule_message` (`GW2_NO_REMINDER`). The reminder's words run later as a turn of their own, unmarked, so what they repeat would be kept, remembered and shown to a guild turn. Review caught this.
+  - `save_memory` stays, as decided (open question 7): what the person asks Fritz to remember is theirs to choose. Review found that its description tells the model to save facts on its own, so on such a turn it may save a GW2 figure unasked, and memory reaches every context. The README now says so, and the owner is asked whether it should refuse there too.
+  - **The web chat's page** shows none of a linked thread's GW2 answers unless `GW2_WEB_ENABLED`, since its turns are shown none. Review caught that the page still showed them.
+  - The checkpoint holds only the reply, never the tool's output, because the executor returns the reply alone. Chroma holds only extracted memories, and those are skipped.
+- **Skills.** A skill tool may no longer take the place of a tool made for the caller (`desk_note`), nor bring a `gw2_*` name. Each refused name is warned of once.
+- **Errors and timing.** GW2 tools are words tools: a failure is logged by name and counted as `tool.error.gw2`. A call's duration goes to the log at INFO, not to METRICS, so `/health`'s latencies hold no `gw2`.
+- **When ArenaNet refuses a key** (this differs from the plan, which retried `tokeninfo`):
+  - The next data call is itself the retry. It waits 1 min, 10 min, 1 h, then 6 h after the last try; between tries the key is not sent at all.
+  - **Calls made together** (a model may call two tools at once) send a due try once: `take_try` claims it by moving `checked_at` on, under the `fail_count` and `checked_at` the call read. `refused` counts a refusal only while `fail_count` is as the call read it, and a success forgets every refusal of its rev. Review caught both.
+  - **A run of refusals rejects the key:** at least five (`REJECT_AFTER_TRIES`, once through the backoff and one more), spanning a day. A day without a try starts a new run, so two refusals days apart, which may be ArenaNet's random ones, never reject a key. Review caught a first version that rejected on the second refusal of any two a day apart. The row becomes REJECTED with a new rev, the audit line is `gw2_key_rejected`, and the call that ends the run says so once (`REJECTED_NOW`). The ciphertext stays.
+  - `/gw2 status` and the host `status` put a rejected key to `tokeninfo` once more (`ask_again`). Only a key under the secret that loads qualifies. If ArenaNet takes it, it is ACTIVE again with a new rev, the audit line is `gw2_key_taken_back`, and the reply begins with `TAKEN_BACK`.
+  - A success forgets the refusals, but only for the rev the call read. It counts as soon as ArenaNet answers the keyed request (`taken`), so the public names failing after it do not leave them standing (found by review).
+  - `describe_row` says since when ArenaNet has refused the key.
+- **`gw2_wallet`.**
+  - Currency names come from the public `/v2/currencies?ids=all`, kept for a day and cut to 60 characters.
+  - Coin is shown as gold, silver and copper.
+  - A currency asked for by name is matched on the whole name first. Otherwise the tool lists up to three whose names hold the words, in the game's order. One held at zero is still named.
+  - Unasked, it lists the ten held first in ArenaNet's `order`, then "…and N more".
+  - The reply is capped at `MAX_CHARS`. A 403 becomes the scope sentence. Any other refusal is raised in gw2_client's fixed words, and a timeout is left to `ToolRetryMiddleware`.
+- **Where a turn came from.**
+  - The scheduler's turn is private only when every sink that is ready, or may deliver late, is private: a DM channel, or the desk.
+  - `/voice` is never private.
+  - Telegram's turns are private in a private chat only.
+  - The desk and the web chat are private.
+  - An AST test pins every `ask_stuff` call's `surface` and `private`.
+
 ### G6: items and prices (M).
 
 - **Files:**

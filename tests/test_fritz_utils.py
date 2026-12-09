@@ -882,19 +882,19 @@ class TestGuildWars2Knobs(unittest.TestCase):
                          (False, None, False, False))
         self.assertNotIn("GW2", self._logged())
 
-    def test_each_one_set_says_it_does_nothing_yet(self):
-        for knob, slice_ in self.KNOBS.items():
-            if slice_ == "G4":
-                continue            # live since G4
+    def test_none_says_it_does_nothing_yet(self):
+        """All four are live since G5. Of the gate's two, only the web chat's
+        is warned about, naming the one thing that proves who is typing
+        there."""
+        for knob in self.KNOBS:
             with self.subTest(knob=knob):
-                said = self._warnings(**{knob: self.SECRET if knob == "GW2_KEY_SECRET" else True})
-                self.assertIn(f"{knob} is set but does nothing yet", said)
-                self.assertIn(f"plan 15, {slice_}", said)
-                self.assertIn("no code reads this setting", said)
-                for other in self.KNOBS:
-                    if other != knob:
-                        self.assertNotIn(f"{other} is set", said)
+                said = self._logged(**{knob: self.SECRET if knob == "GW2_KEY_SECRET" else True})
+                self.assertNotIn("does nothing yet", said)
                 self.assertNotIn(self.SECRET, said)
+        said = self._warnings(GW2_WEB_ENABLED=True)
+        self.assertIn("GW2_WEB_ENABLED is on", said)
+        self.assertIn("CHAT_PASSWORD is the only proof of who is typing", said)
+        self.assertNotIn("GW2", self._logged(GW2_IN_PUBLIC=True))
 
     def test_a_short_secret_is_named_by_its_length_alone(self):
         said = self._warnings(GW2_KEY_SECRET="hunter2")
@@ -979,18 +979,21 @@ class TestGuildWars2Knobs(unittest.TestCase):
         self.assertIn("privately with /gw2 register", fu.GW2_REGISTER_POINTER)
 
     def test_who_reads_them(self):
-        """The warnings' claim. secret_box reads the secret, and the store
-        names it when there is none; the store, /gw2's commands and the cog's
-        boot read GW2_ENABLED; only the store calls secret_box, and nothing
-        outside it calls save(): registration is register()."""
-        allowed = {"GW2_ENABLED": ("bot_commands.py:", "gw2_store.py:", "main_discord.py:"),
-                   "GW2_KEY_SECRET": ("secret_box.py:", "gw2_store.py:")}
+        """secret_box reads the secret, and the store names it when there is
+        none; the store, /gw2's commands, the cog's boot and the executor's
+        tool helper read GW2_ENABLED; only the gate reads the other two; only
+        the store calls secret_box, and nothing outside it calls save():
+        registration is register()."""
+        allowed = {"GW2_ENABLED": ("bot_commands.py:", "gw2_store.py:", "main_discord.py:", "mister_fritz.py:"),
+                   "GW2_KEY_SECRET": ("secret_box.py:", "gw2_store.py:"),
+                   "GW2_IN_PUBLIC": ("gw2_tools.py:",), "GW2_WEB_ENABLED": ("gw2_tools.py:",)}
         for knob in self.KNOBS:
             with self.subTest(knob=knob):
                 readers = TestDesktopCompanionKnobs._readers(knob)
-                self.assertEqual([r for r in readers if not r.startswith(allowed.get(knob, ("\0",)))], [])
+                self.assertTrue(readers)
+                self.assertEqual([r for r in readers if not r.startswith(allowed[knob])], [])
         self.assertEqual(sorted({r.split(":")[0] for r in TestDesktopCompanionKnobs._readers("GW2_ENABLED")}),
-                         ["bot_commands.py", "gw2_store.py", "main_discord.py"])
+                         ["bot_commands.py", "gw2_store.py", "main_discord.py", "mister_fritz.py"])
         callers = [r for r in TestDesktopCompanionKnobs._readers("secret_box")
                    if not r.startswith(("secret_box.py:", "gw2_store.py:"))]
         self.assertEqual(callers, [])

@@ -392,6 +392,138 @@ def usable(row: Row | None) -> bool:
     return row is not None and row.usable(secret_box.current_id())
 
 
+# ── When ArenaNet stops taking a key (G5) ──────────────────────────────────
+# ArenaNet says "invalid key" of valid keys at random, and asks that a key be
+# tried again later rather than given up on [A4]. So a refusal only counts: a
+# refused key is tried again after a minute, ten minutes, an hour, then every
+# six hours (as often as it is asked for, and no more). It is marked rejected,
+# with a new rev so no turn is offered its tools after, only by a run of
+# refusals: at least REJECT_AFTER_TRIES of them, spanning a day, with no day
+# between two. Its ciphertext stays: asked for its status, Fritz puts it to
+# ArenaNet again (ask_again).
+RETRY_AFTER_S = (60, 10 * 60, 60 * 60, 6 * 60 * 60)
+REJECT_AFTER_S = 24 * 60 * 60
+# Once through the backoff, and one more.
+REJECT_AFTER_TRIES = len(RETRY_AFTER_S) + 1
+
+
+def _seconds_between(earlier: str, later: str) -> float:
+    return (datetime.fromisoformat(later) - datetime.fromisoformat(earlier)).total_seconds()
+
+
+def may_try(row: Row, *, now: str | None = None) -> bool:
+    """Whether a call may use `row`'s key now: always, unless ArenaNet has been
+    refusing it and its next try is not due."""
+    if not row.fail_count:
+        return True
+    wait = RETRY_AFTER_S[min(row.fail_count, len(RETRY_AFTER_S)) - 1]
+    return _seconds_between(row.checked_at, now or _now()) >= wait
+
+
+def take_try(row: Row) -> bool:
+    """may_try, for a call about to send the key. While ArenaNet refuses it,
+    the try that is due is also claimed, by moving checked_at on under the
+    fail_count and checked_at the call read: of calls made together (a model
+    may call two tools at once), one sends it and the rest are told it is
+    not taken."""
+    if not row.fail_count:
+        return True
+    now = _now()
+    if not may_try(row, now=now):
+        return False
+    with _existing() as conn:
+        if conn is None:
+            return False
+        claimed = conn.execute(
+            "UPDATE gw2_keys SET checked_at = ? WHERE user_id = ? AND rev = ? AND status = ? "
+            "AND fail_count = ? AND checked_at = ?",
+            (now, row.user_id, row.rev, ACTIVE, row.fail_count, row.checked_at))
+        return claimed.rowcount == 1
+
+
+def refused(user_id: str, row: Row) -> str | None:
+    """Count ArenaNet's refusal of the key a call used (KeyNotAccepted), read
+    as `row`.
+
+    REJECTED when it ends a run of refusals (see above): the row is marked,
+    with a new rev. ACTIVE while the key is still tried. None when the row is
+    no longer as the call read it (forgotten, replaced, marked, or a refusal
+    of a call made at the same time already counted): nothing changes.
+    """
+    now = _now()
+    with _existing() as conn:
+        if conn is None:
+            return None
+        with _immediate(conn):
+            found = conn.execute(
+                "SELECT first_fail_at FROM gw2_keys WHERE user_id = ? AND rev = ? AND status = ? "
+                "AND fail_count = ?", (user_id, row.rev, ACTIVE, row.fail_count)).fetchone()
+            if found is None:
+                return None
+            first, tries = found[0], row.fail_count + 1
+            # A day without a try ends a run: this refusal starts another.
+            if first is None or _seconds_between(row.checked_at, now) >= REJECT_AFTER_S:
+                first, tries = now, 1
+            if tries >= REJECT_AFTER_TRIES and _seconds_between(first, now) >= REJECT_AFTER_S:
+                conn.execute("UPDATE gw2_keys SET status = ?, rev = ?, fail_count = ?, first_fail_at = ?, "
+                             "checked_at = ?, updated_at = ? WHERE user_id = ?",
+                             (REJECTED, _take_rev(conn), tries, first, now, now, user_id))
+                state = REJECTED
+            else:
+                conn.execute("UPDATE gw2_keys SET fail_count = ?, first_fail_at = ?, checked_at = ? "
+                             "WHERE user_id = ?", (tries, first, now, user_id))
+                state = ACTIVE
+    METRICS.increment("gw2.key.refused")
+    if state == REJECTED:
+        METRICS.increment("gw2.key.rejected")
+        audit_log("gw2_key_rejected", user_id=user_id, result="refused_for_a_day")
+    return state
+
+
+def accepted(user_id: str, rev: int) -> None:
+    """A call went through: any refusals of the key at `rev` are forgotten,
+    those of a call made at the same time among them."""
+    with _existing() as conn:
+        if conn is not None:
+            conn.execute("UPDATE gw2_keys SET fail_count = 0, first_fail_at = NULL, checked_at = ? "
+                         "WHERE user_id = ? AND rev = ? AND fail_count > 0", (_now(), user_id, rev))
+
+
+def ask_again(user_id: str) -> bool:
+    """For a status: a key rejected after a day of refusals is put to ArenaNet
+    once more (tokeninfo), and used again, with a new rev, if it is taken.
+    Only such a key, under the secret that loads: one whose secret was lost
+    opens for nobody. True when it was taken back."""
+    row = status(user_id)
+    box = secret_box.current()
+    if (row is None or row.status != REJECTED or row.first_fail_at is None
+            or box is None or row.secret_id != box.id):
+        return False
+    with _existing() as conn:
+        found = conn.execute("SELECT ciphertext FROM gw2_keys WHERE user_id = ? AND rev = ?",
+                             (user_id, row.rev)).fetchone() if conn is not None else None
+    key = box.open(found[0], user_id) if found else None
+    if key is None:
+        return False
+    try:
+        gw2_client.get("/v2/tokeninfo", key=key)
+    except (gw2_client.GW2Error, httpx.HTTPError):
+        return False
+    now = _now()
+    with _existing() as conn:
+        if conn is None:
+            return False
+        with _immediate(conn):
+            if conn.execute("SELECT 1 FROM gw2_keys WHERE user_id = ? AND rev = ? AND status = ?",
+                            (user_id, row.rev, REJECTED)).fetchone() is None:
+                return False
+            conn.execute("UPDATE gw2_keys SET status = ?, rev = ?, fail_count = 0, first_fail_at = NULL, "
+                         "checked_at = ?, updated_at = ? WHERE user_id = ?",
+                         (ACTIVE, _take_rev(conn), now, now, user_id))
+    audit_log("gw2_key_taken_back", user_id=user_id, result="ok")
+    return True
+
+
 def _theirs(typed_id: str) -> tuple[str, tuple]:
     """Rows of the person presenting `typed_id`: resolved once, or as typed."""
     return "(user_id = ? OR typed_id = ?)", (resolve_identity(typed_id), typed_id)
@@ -589,6 +721,8 @@ def _listed(words) -> str:
 
 
 _REVOKE = "Only deleting it at account.arena.net/applications revokes it."
+# Said ahead of a status when ask_again() took a key back.
+TAKEN_BACK = "ArenaNet takes your key again, so I am using it again."
 
 
 def describe(done: Registered, *, again: str, shown=str) -> str:
@@ -621,7 +755,12 @@ def describe_row(row: Row | None, *, user_id: str, again: str, shown=str) -> str
         missing = [s for s in RECOMMENDED if s not in row.permissions]
         if missing:
             lines.append(f"It lacks {_listed(missing)}.")
+        if row.fail_count and row.first_fail_at:
+            lines.append(f"ArenaNet has refused it since {row.first_fail_at[:10]}. I try it again "
+                         "now and then, and stop using it after a day of that.")
     else:
+        if row.status == REJECTED and row.first_fail_at:
+            lines.append(f"ArenaNet has refused it since {row.first_fail_at[:10]}.")
         lines.append(f"I can no longer use it. Register it again, or a new one, with {again}.")
     lines.append(_REVOKE)
     return "\n".join(lines)
@@ -800,6 +939,8 @@ def _main(argv: list[str]) -> int:
         print(describe(done, again=_HOST_REGISTER))
         return 0
     if args.command == "status":
+        if ask_again(resolved):
+            print(TAKEN_BACK)
         print(describe_row(status_of(args.identity), user_id=resolved, again=_HOST_REGISTER))
         return 0
     if args.command == "forget":

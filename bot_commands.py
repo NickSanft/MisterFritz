@@ -1158,6 +1158,9 @@ class FritzCommands(commands.Cog):
                     ask_stuff, message, MessageSource.DISCORD_VOICE, _identity(interaction),
                     display_name=_display(interaction),
                     channel_key=str(interaction.channel_id) if interaction.channel_id else None,
+                    # Never private: the reply is spoken, or posted to the
+                    # channel (gw2_tools.gate).
+                    surface="discord", private=False,
                 )
                 original_response = response_data["text"]
             # Outside the agent timer, and the synthesis is timed separately:
@@ -1873,15 +1876,18 @@ class GW2Commands(commands.Cog):
         # key kept under the id as typed; resolved once here to tell whether
         # the row is the one a turn would use.
         typed = _identity(interaction)
+        resolved = fritz_utils.resolve_identity(typed)
         try:
+            # A key ArenaNet refused for a day is put to it once more first.
+            taken_back = await run_blocking(gw2_store.ask_again, resolved)
             row = await run_blocking(gw2_store.status_of, typed)
         except Exception as e:
             logger.warning("/gw2 status could not read the store: %s", type(e).__name__)
             await _gw2_say(interaction, _GW2_FAILED)
             return
-        await _gw2_say(interaction, gw2_store.describe_row(
-            row, user_id=fritz_utils.resolve_identity(typed), again=_GW2_REGISTER,
-            shown=discord.utils.escape_markdown))
+        said = gw2_store.describe_row(row, user_id=resolved, again=_GW2_REGISTER,
+                                      shown=discord.utils.escape_markdown)
+        await _gw2_say(interaction, f"{gw2_store.TAKEN_BACK}\n{said}" if taken_back else said)
 
     @gw2.command(name="forget", description="Delete the Guild Wars 2 key I hold for you")
     async def gw2_forget(self, interaction: discord.Interaction):

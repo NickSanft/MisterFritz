@@ -68,6 +68,8 @@ from fritz_utils import (
 )
 import fritz_utils
 import google_mcp
+import gw2_store
+import gw2_tools
 import identity_store
 import mood_tags
 import widgets
@@ -474,7 +476,8 @@ def summarize_conversation(state: EnhancedState, config: RunnableConfig):
     metadata = config.get("metadata", {})
     user_id = metadata.get("user_id")
     # Snapshot before the trim — the worker must not race the state update.
-    snapshot = list(state["messages"])
+    # Without Guild Wars 2: the summary is read back in every context.
+    snapshot = _without_gw2(list(state["messages"]))
 
     if SUMMARIZE_ASYNC:
         key = user_id or "(anonymous)"
@@ -529,6 +532,7 @@ TOOL_NOTICES = {
     "list_my_schedules": "📔 Reviewing your engagements.",
     "cancel_reminder": "✂️ Striking that from the diary.",
     "desk_note": "📌 Seeing to the note on my desk.",
+    "gw2_wallet": "💰 Counting your Guild Wars 2 purse.",
     "list_directory": "🗂️ Surveying the workspace.",
     "read_file": "📖 Reading the file.",
     "write_file": "✒️ Setting it down in writing.",
@@ -802,6 +806,13 @@ class _TurnFlags:
         # A tool read the web (google_mcp.reads_the_web): the owner's own
         # isn't read for the rest of the turn.
         self.read_the_web = False
+        # A Guild Wars 2 tool ran (gw2_tools): the reply is marked "gw2",
+        # and no memory is extracted from the turn.
+        self.gw2_ran = False
+        # The model was shown a reply marked "gw2" (the gate open, the answer
+        # in the history window): this reply is marked "gw2_seen", as it may
+        # repeat that answer, and no memory is extracted from the turn.
+        self.gw2_in_view = False
 
 
 class _StopWhenCancelled(BaseCallbackHandler):
@@ -862,11 +873,16 @@ DESK_NOTE_LINE = ("Leave yourself a short note on your desk, the card on your ow
                   "or take it away with an empty note.")
 
 
-def _per_user_tools(user_id: str) -> tuple[dict[str, tuple[BaseTool, str]], tuple]:
+# What _per_user_tools adds to what it decided when the Guild Wars 2 gate is
+# open: (GW2_GATE, the key's rev).
+GW2_GATE = "gw2"
+
+
+def _per_user_tools(user_id: str, *, surface: str | None = None,
+                    private: bool = False) -> tuple[dict[str, tuple[BaseTool, str]], tuple]:
     """The tools only some people are offered, and what was decided for
     them: the agent cache key's part, as a decision that changes the tools
-    must change the key. The one place such tools are given (the owner's
-    others, and plans/15-guild-wars-2.md's, join it here).
+    must change the key. The one place such tools are given.
 
     desk_note is the owner's alone, and only from a brain set to serve
     desks (the companion on, with its token, and the admin panel it is
@@ -880,7 +896,14 @@ def _per_user_tools(user_id: str) -> tuple[dict[str, tuple[BaseTool, str]], tupl
 
     Google's tools (google_mcp, read-only) are the owner's alone too, once
     they are loaded: their names are in what was decided, so the owner's
-    agent is built again when they come."""
+    agent is built again when they come.
+
+    Guild Wars 2's (plans/15-guild-wars-2.md, gw2_tools) are anyone's who has
+    a usable key of their own, on a turn whose `surface` and `private`
+    (ask_stuff's) gw2_tools.gate allows. Open, the gate adds its tools' names
+    and (GW2_GATE, the key's rev) to what was decided; every change to a key
+    takes a new rev. Closed, it adds nothing, so the key is the one a person
+    without GW2 has. In a try of its own: a fault costs GW2 alone."""
     tools: dict[str, tuple[BaseTool, str]] = {}
     owner = bool(user_id) and user_id == fritz_utils.ROOT_USER
     serves_desks = (fritz_utils.COMPANION_ENABLED and bool(fritz_utils.COMPANION_TOKEN)
@@ -889,7 +912,60 @@ def _per_user_tools(user_id: str) -> tuple[dict[str, tuple[BaseTool, str]], tupl
         tools["desk_note"] = (make_desk_note_tool(user_id), DESK_NOTE_LINE)
     if owner:
         tools.update(google_mcp.tools())
-    return tools, tuple(tools)
+    decided = tuple(tools)
+    try:
+        if fritz_utils.GW2_ENABLED and user_id and gw2_tools.gate(surface, private):
+            row = gw2_store.status(user_id)
+            if gw2_store.usable(row):
+                added = gw2_tools.make_gw2_tools(user_id, row.permissions)
+                opened = (*added, (GW2_GATE, row.rev))
+                tools.update(added)
+                decided += opened
+    except Exception as e:
+        METRICS.increment("gw2.gate_failed")
+        logger.warning("gw2: the gate failed (%s); no Guild Wars 2 this turn", type(e).__name__)
+    return tools, decided
+
+
+def _gw2_open(decided: tuple) -> bool:
+    """Whether _per_user_tools opened the Guild Wars 2 gate."""
+    return any(isinstance(d, tuple) and d[:1] == (GW2_GATE,) for d in decided)
+
+
+# How the executor marks a reply (additional_kwargs): "gw2" when a Guild Wars
+# 2 tool ran on its turn, "gw2_seen" when its turn was shown such a reply.
+_GW2_MARKS = ("gw2", "gw2_seen")
+# How many turns after a Guild Wars 2 answer are shown it (the gate open):
+# enough for "and karma?", and a tool can always be asked again. Past them,
+# it and the replies that saw it are shown no more, so the turns after are
+# kept, summarised and remembered as any others, and not marked for good.
+GW2_FOLLOW_UPS = 2
+
+
+def _marked(msg, marks=_GW2_MARKS) -> bool:
+    said = getattr(msg, "additional_kwargs", None) or {}
+    return any(said.get(mark) is True for mark in marks)
+
+
+def _gw2_recent(messages: list) -> bool:
+    """Whether a reply marked "gw2" is among the last GW2_FOLLOW_UPS."""
+    replies = [m for m in messages if isinstance(m, AIMessage)][-GW2_FOLLOW_UPS:]
+    return any(_marked(m, ("gw2",)) for m in replies)
+
+
+def _without_gw2(messages: list) -> list:
+    """The conversation without Guild Wars 2 in it: every reply marked
+    (_GW2_MARKS), and the HumanMessage just before each, the question it
+    answered. For a turn the GW2 gate is closed to, and for the summary,
+    which every context reads back through memory. The checkpoint keeps
+    them; /forget conversation clears them."""
+    dropped: set[int] = set()
+    for i, msg in enumerate(messages):
+        if isinstance(msg, AIMessage) and _marked(msg):
+            dropped.add(i)
+            if i and isinstance(messages[i - 1], HumanMessage):
+                dropped.add(i - 1)
+    return [msg for i, msg in enumerate(messages) if i not in dropped] if dropped else messages
 
 
 def executor(state: EnhancedState, config: RunnableConfig):
@@ -925,8 +1001,15 @@ def executor(state: EnhancedState, config: RunnableConfig):
             make_cancel_reminder_tool(user_id, schedule_manager),
             "Cancel a scheduled task or reminder by its ID.",
         )
-    per_user, decided = _per_user_tools(user_id)
+    per_user, decided = _per_user_tools(user_id, surface=metadata.get("surface"),
+                                        private=metadata.get("private") is True)
     extra_tools.update(per_user)
+    gw2_open = _gw2_open(decided)
+    # ask_stuff's, which it reads back once the turn is done; a turn run
+    # without one (a test, say) has its own, so the tools always mark one.
+    turn_flags = metadata.get("turn_flags")
+    if turn_flags is None:
+        turn_flags = _TurnFlags()
 
     if include_file_tools or extra_tools:
         # Memoised on the tool-set identity. Discord passes channel_id AND
@@ -1059,7 +1142,22 @@ def executor(state: EnhancedState, config: RunnableConfig):
 
     notified_tools: set = set()
 
-    history = _history_window(messages)
+    # Guild Wars 2 answers follow the gate (plans/15-guild-wars-2.md): on a
+    # turn it is closed to (no usable key, a surface it won't serve, a public
+    # context), the model is shown none, so one given in a DM never reaches
+    # a guild @mention on the same thread. Open, for GW2_FOLLOW_UPS turns,
+    # and a turn shown one is marked as having seen it ("gw2_seen"). A reply
+    # marked so is shown only beside an answer it could have seen: once that
+    # answer is out of the window (or trimmed), a turn shown the reply alone
+    # would go unmarked, and pass on whatever it repeats; so then none is.
+    if not gw2_open or not _gw2_recent(messages):
+        history = _history_window(_without_gw2(messages))
+    else:
+        history = _history_window(messages)
+        if any(isinstance(m, AIMessage) and _marked(m, ("gw2",)) for m in history):
+            turn_flags.gw2_in_view = True
+        elif any(isinstance(m, AIMessage) and _marked(m) for m in history):
+            history = _history_window(_without_gw2(messages))
     if history:
         # history[-1] IS the current user turn — ask_stuff appended it before
         # the graph ran — so no separate ("user", ...) entry is needed, and
@@ -1092,6 +1190,8 @@ def executor(state: EnhancedState, config: RunnableConfig):
     stream_modes = ["values", "messages"] if streams else ["values"]
 
     agent_config = get_config_values(config)
+    if agent_config["metadata"].get("turn_flags") is not turn_flags:
+        agent_config["metadata"] = {**agent_config["metadata"], "turn_flags": turn_flags}
     if cancel_event is not None:
         agent_config["callbacks"] = [_StopWhenCancelled(cancel_event)]
 
@@ -1152,9 +1252,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
         shown = (mood_tags.strip_leading(s)[1] for s in segments.values())
         spoken = "\n\n".join(s for s in shown if s.strip())
         resp = f"{spoken.rstrip()}{INTERRUPTED_MARK}".strip()
-        turn_flags = metadata.get("turn_flags")
-        if turn_flags is not None:
-            turn_flags.interrupted = True
+        turn_flags.interrupted = True
     else:
         resp = final_state["messages"][-1].content if final_state and "messages" in final_state else ""
         # What is checkpointed, and so what Discord, the web chat and the
@@ -1183,8 +1281,15 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # Bare strings are coerced to HumanMessage by the add_messages reducer,
     # which makes the checkpointed transcript an unbroken run of user turns
     # (and mislabels every reply in the /chat history renderer). Tag it.
+    # Marked when Guild Wars 2 was in the turn, whole or cut short, for the
+    # history filter and the summary (_without_gw2).
+    said = {"ts": _now_iso()}
+    if turn_flags.gw2_ran:
+        said["gw2"] = True
+    elif turn_flags.gw2_in_view:
+        said["gw2_seen"] = True
     return {
-        "messages": [AIMessage(content=resp, additional_kwargs={"ts": _now_iso()})],
+        "messages": [AIMessage(content=resp, additional_kwargs=said)],
         "image_paths": image_paths,
     }
 
@@ -1222,6 +1327,8 @@ def ask_stuff(
     may_wait: bool = False,
     cancel_event: threading.Event | None = None,
     mood_callback=None,
+    surface: str | None = None,
+    private: bool = False,
 ) -> dict:
     """Process user input and return structured output with text and attachments.
 
@@ -1265,6 +1372,12 @@ def ask_stuff(
     answered with PASTED_KEY_REPLY at once: no model, no checkpoint, no
     memory, no log line of it. Every caller that keeps or shows the prompt
     itself asks first as well.
+
+    `surface` ("discord", "telegram", "desk", "scheduler", "web") and
+    `private` say where the turn came from and whether only the person asking
+    will read the reply: Guild Wars 2's gate goes by them (gw2_tools.gate).
+    MessageSource can't say either (the web chat sends a Discord source with
+    images). Every caller sets them; the defaults fail closed.
     """
     if fritz_utils.secret_shaped(base_prompt):
         # First, before anything reads or records the prompt: the debug line
@@ -1321,6 +1434,8 @@ def ask_stuff(
             "schedule_manager": schedule_manager,
             "cancel_event": cancel_event,
             "turn_flags": turn_flags,
+            "surface": surface,
+            "private": private is True,
             # Its desk's forgettings as it begins (set inside the gate below).
             "desk_since": None,
         }
@@ -1395,7 +1510,10 @@ def ask_stuff(
 
     # Fire-and-forget: extract memorable facts from this turn in the background.
     # Not from a reply cut short: half a sentence is not a thing Fritz learned.
-    if final_text and base_prompt and not turn_flags.interrupted:
+    # Nor from a turn Guild Wars 2 was in: what it says of an account is not
+    # for every context that memory reaches.
+    if (final_text and base_prompt and not turn_flags.interrupted
+            and not (turn_flags.gw2_ran or turn_flags.gw2_in_view)):
         extract_memories_background(user_id_clean, base_prompt, final_text)
 
     return {
@@ -1452,12 +1570,13 @@ def _is_transient(exc: BaseException) -> bool:
 _MENTIONS_A_PATH = re.compile(r"[A-Za-z]:[\\/]|/[^\s]*/|\\\\")
 
 
-# Tools whose arguments are words never logged (desk_note's note; and every
+# Tools whose arguments are words never logged (desk_note's note; every
 # Google tool's, whose arguments are the owner's searches and whose errors may
-# quote the owner's mail): a failure of one is logged by name (a Google
-# tool's counted as Google's, by no name of its own), never with its error's
-# content, which for a bad call is LangGraph's "Error invoking tool ... with
-# kwargs {...}".
+# quote the owner's mail; and every Guild Wars 2 tool's, which name a
+# person's characters): a failure of one is logged by name (a Google or GW2
+# tool's counted as Google's or GW2's, by no name of its own), never with its
+# error's content, which for a bad call is LangGraph's "Error invoking tool
+# ... with kwargs {...}".
 _WORDS_TOOLS = frozenset({"desk_note"})
 
 
@@ -1465,7 +1584,8 @@ def _words_tool(name: str) -> bool:
     """Whether tool `name`'s failures are logged by its name alone: its own
     words are private, or the turn has read the owner's Google, after which
     any tool's arguments may hold what it read."""
-    return name in _WORDS_TOOLS or google_mcp.is_tool(name) or _read_google_this_turn()
+    return (name in _WORDS_TOOLS or google_mcp.is_tool(name) or gw2_tools.is_tool(name)
+            or _read_google_this_turn())
 
 
 def _read_google_this_turn() -> bool:
@@ -1498,7 +1618,10 @@ class _ToolFailuresAreVisible(AgentMiddleware):
             # Prometheus (observability.py:104-112).
             # A Google tool's by no name of its own: which of the owner's
             # ran isn't the metrics' to show.
-            METRICS.increment("tool.error.google" if google_mcp.is_tool(name) else f"tool.error.{name}")
+            # Nor a Guild Wars 2 tool's: whose account it is isn't theirs either.
+            METRICS.increment("tool.error.google" if google_mcp.is_tool(name)
+                              else "tool.error.gw2" if gw2_tools.is_tool(name)
+                              else f"tool.error.{name}")
             if _words_tool(name):
                 # LangGraph writes a bad call's arguments into its error.
                 logger.warning("tool %s failed; the turn continues (its %d characters, which may hold "

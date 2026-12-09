@@ -981,6 +981,30 @@ class TestTheHostCommand(ArenaNetCase):
         self.assertIn("ending in E8F9", said)
         self.assertIn("I can no longer use it.", said)
 
+    def test_status_puts_a_key_refused_for_a_day_to_arenanet_again(self):
+        """G5: a key rejected after a day of ArenaNet's refusals is asked
+        about once more, and used again if it is taken."""
+        self.make_the_database()
+        self.arenanet_knows()
+        self.assertEqual(self.run_it("register", "discord-1")[0], 0)
+        conn = sqlite3.connect(self.db)
+        conn.execute("UPDATE gw2_keys SET status = 'rejected', fail_count = 5, "
+                     "first_fail_at = '2026-12-01T00:00:00+00:00'")
+        conn.commit()
+        conn.close()
+        self.answer("/v2/tokeninfo", _refused(400, "invalid key"))
+        code, said = self.run_it("status", "discord-1")
+        self.assertEqual(code, 0, said)
+        self.assertNotIn(gw2_store.TAKEN_BACK, said)
+        self.assertIn("ArenaNet has refused it since 2026-12-01.", said)
+        self.assertIn("I can no longer use it.", said)
+        self.answer("/v2/tokeninfo", _tokeninfo())
+        code, said = self.run_it("status", "discord-1")
+        self.assertIn(gw2_store.TAKEN_BACK + "\nYour key for Zojja.1234", said)
+        self.assertNotIn("no longer", said)
+        self.assertNotIn(_KEY[:36], said)
+        self.assertTrue(gw2_store.usable(gw2_store.status("discord-1")))
+
     def test_a_link_is_named_and_followed(self):
         self.make_the_database()
         self.arenanet_knows()

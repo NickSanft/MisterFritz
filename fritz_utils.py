@@ -386,10 +386,9 @@ GOOGLE_MCP_CREDENTIALS_DIR: str = (
 
 # ── Guild Wars 2 (plan 15) ─────────────────────────────────────────────────
 # Declared in one batch by G2, ahead of the code that reads them, like plan
-# 14's. Each is RESERVED until its slice, and validate_config says so whenever
-# one is set:
-#   GW2_ENABLED, GW2_KEY_SECRET      G4, registration (live)
-#   GW2_IN_PUBLIC, GW2_WEB_ENABLED   G5, the gate
+# 14's; all four are live:
+#   GW2_ENABLED, GW2_KEY_SECRET      G4, registration
+#   GW2_IN_PUBLIC, GW2_WEB_ENABLED   G5, the gate (gw2_tools.gate)
 # Guild Wars 2 for those who give Fritz their own API key, and no one else:
 # /gw2 on Discord and the host command register one (G4). Off, the store keeps
 # no key and /gw2 is not there.
@@ -400,7 +399,8 @@ GW2_ENABLED: bool = os.environ.get("GW2_ENABLED", "false").lower() in ("1", "tru
 # synced folder. Empty counts as unset.
 GW2_KEY_SECRET: str | None = os.environ.get("GW2_KEY_SECRET", "").strip() or None
 # Whether GW2 tools may answer where others can read it (a guild channel,
-# /voice, a scheduled post to a channel).
+# /voice, a Telegram group, a scheduled post to a channel), and GW2 answers be
+# shown to the model there.
 GW2_IN_PUBLIC: bool = os.environ.get("GW2_IN_PUBLIC", "false").lower() in ("1", "true", "yes")
 # Whether the web chat may use a linked key: its name is typed, not proven.
 GW2_WEB_ENABLED: bool = os.environ.get("GW2_WEB_ENABLED", "false").lower() in ("1", "true", "yes")
@@ -1596,14 +1596,12 @@ def _validate_companion_knobs() -> None:
             "GW2_KEY_SECRET (only Windows keeps a secret of its own). Until then every "
             "registration is refused before the key is sent anywhere."
         )
-    for knob, on, slice_ in (("GW2_IN_PUBLIC", GW2_IN_PUBLIC, "G5, the gate"),
-                             ("GW2_WEB_ENABLED", GW2_WEB_ENABLED, "G5, the gate")):
-        if on:
-            log.warning(
-                "%s is set but does nothing yet: Guild Wars 2 is not built past its "
-                "client (plan 15, %s), and no code reads this setting. It is reserved "
-                "so the switch exists before the capability does.", knob, slice_,
-            )
+    if GW2_WEB_ENABLED:
+        log.warning(
+            "GW2_WEB_ENABLED is on: the web chat may use a Guild Wars 2 key linked to "
+            "the name typed there. CHAT_PASSWORD is the only proof of who is typing, so "
+            "anyone who has it can read the account of every name linked to a key."
+        )
     if GW2_KEY_SECRET and len(GW2_KEY_SECRET) < _GW2_KEY_SECRET_MIN_CHARS:
         log.warning(
             "GW2_KEY_SECRET is %d characters long. Under %d, it can be guessed from a "

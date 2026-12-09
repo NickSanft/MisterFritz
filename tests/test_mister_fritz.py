@@ -1239,7 +1239,9 @@ class TestTheOwnersDeskNote(unittest.TestCase):
         self.assertTrue(any("tool desk_note failed" in line for line in logs.output))
         self.assertNotIn("private kettle", "\n".join(logs.output))
         self.assertIsNone(self.widgets.note_of("discord-1"))
-        # The only tool whose failures are logged without their words.
+        # The only one of Fritz's own tools whose failures are logged without
+        # their words; Google's and Guild Wars 2's are found by name
+        # (google_mcp.is_tool, gw2_tools.is_tool; test_gw2_tools.TestTheFailureLog).
         self.assertEqual(mister_fritz._WORDS_TOOLS, frozenset({"desk_note"}))
 
     def test_the_note_is_left_through_a_real_agent_and_its_turn_s_desk_since(self):

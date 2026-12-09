@@ -882,13 +882,20 @@ def _load_chat_history(user_id: str, limit: int = 40) -> list[dict]:
         return []
     try:
         # Lazy import — same reasoning as in chat_send.
-        from mister_fritz import app as agent_app, get_config_values
+        import gw2_tools
+        from mister_fritz import _without_gw2, app as agent_app, get_config_values
         thread_id = _chat_thread_id(user_id)
         if not thread_id:
             return []
         config = get_config_values({"metadata": {"user_id": thread_id, "thread_id": thread_id}})
         snapshot = agent_app.get_state(config)
         messages = (snapshot.values or {}).get("messages", []) if snapshot else []
+        # A thread linked to another surface's (IDENTITY_LINKS) may hold
+        # Guild Wars 2 answers given there. The web chat's name is typed, not
+        # proven: unless GW2_WEB_ENABLED, its page shows none of them, as its
+        # turns are shown none (plans/15-guild-wars-2.md, G5).
+        if not gw2_tools.gate("web", True):
+            messages = _without_gw2(list(messages))
     except Exception as e:
         logger.debug("Could not load chat history for %s: %s", user_id, e)
         return []
@@ -1071,6 +1078,9 @@ async def chat_stream(request: Request) -> Response:
                 thread_id=_chat_thread_id(identity),
                 display_name=user,
                 cancel_event=cancel_event,
+                # A session of its own, but a name only typed: Guild Wars 2
+                # only with GW2_WEB_ENABLED (gw2_tools.gate).
+                surface="web", private=True,
             )
             reply = response_data.get("text") if isinstance(response_data, dict) else str(response_data)
             image_paths = response_data.get("image_paths", []) if isinstance(response_data, dict) else []
