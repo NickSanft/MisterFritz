@@ -204,15 +204,39 @@ def coins(copper: int) -> str:
     return f"{silver}s {copper}c" if silver else f"{copper}c"
 
 
+# What people call coin, which no currency is named: gold, silver and copper
+# are its denominations. The live session (G5) asked for "gold", and was told
+# the game had none. In the singular: plurals are made singular first.
+COIN_WORDS = frozenset({"gold", "silver", "copper", "money", "gold coin", "silver coin", "copper coin",
+                        "gold piece"})
+
+
+def _unplural(word: str) -> str:
+    """Without a final s, but never from three letters or fewer."""
+    return word[:-1] if word.endswith("s") and len(word) > 3 else word
+
+
 def _named(asked: str, names: dict) -> list[int]:
-    """The currencies `asked` names: by their whole name, else a few whose
-    name holds it."""
+    """The currencies `asked` names: by their whole name or as coin, then
+    so in the singular ("laurels", "trader's keys", then "badges of honor",
+    "gold coins"), else a few whose name holds one of those."""
     want = " ".join(asked.split()).casefold()
-    exact = [cid for cid, (name, _) in names.items() if name.casefold() == want]
-    if exact:
-        return exact
-    return sorted((cid for cid, (name, _) in names.items() if want in name.casefold()),
-                  key=lambda cid: names[cid][1])[:3]
+    forms = [want]
+    for form in (_unplural(want), " ".join(_unplural(w) for w in want.split(" "))):
+        if form not in forms:
+            forms.append(form)
+    for form in forms:
+        exact = [cid for cid, (name, _) in names.items() if name.casefold() == form]
+        if exact:
+            return exact
+        if form in COIN_WORDS:
+            return [COIN]
+    for form in forms:
+        held = sorted((cid for cid, (name, _) in names.items() if form in name.casefold()),
+                      key=lambda cid: names[cid][1])[:3]
+        if held:
+            return held
+    return []
 
 
 def _wallet(key: str, currency: str, taken=lambda: None) -> str:
@@ -280,7 +304,10 @@ def _whole(value) -> int | None:
 
 def _hours(seconds) -> str:
     seconds = _whole(seconds)
-    return "" if seconds is None or seconds < 0 else f"{seconds // 3600:,} hours"
+    if seconds is None or seconds < 0:
+        return ""
+    hours = seconds // 3600
+    return f"{hours:,} hour{'' if hours == 1 else 's'}"
 
 
 def _word(token) -> str:
@@ -381,7 +408,9 @@ def _characters(key: str, taken) -> str:
     lines = [f"Your {len(found)} character{'s' if len(found) != 1 else ''}, most played first:"]
     for c in found[:CHARACTERS_SHOWN]:
         level = _whole(c.get("level"))
-        what = " ".join(bit for bit in (f"level {level}" if level is not None else "",
+        # Given, so the model need not guess a pronoun (it did, live).
+        gender = c.get("gender").lower() if c.get("gender") in ("Male", "Female") else ""
+        what = " ".join(bit for bit in (f"level {level}" if level is not None else "", gender,
                                          _word(c.get("race")), _word(c.get("profession"))) if bit)
         played = _hours(c.get("age"))
         lines.append(f"- {_tidy(c['name'], 40)}: {what or 'a character'}" + (f", {played} played" if played else ""))
@@ -556,8 +585,12 @@ def _vault(key: str, taken) -> str:
         now, needed = _whole(part.get("meta_progress_current")), _whole(part.get("meta_progress_complete"))
         head = f"{period.capitalize()}: {finished} of {len(objectives)} done"
         if now is not None and needed is not None:
+            # Read live as "reward slots" when it said "N of M toward its
+            # reward": the reward is one, and M objectives earn it. "Counted",
+            # not "done": whether ArenaNet counts an objective when it is done
+            # or when it is claimed is unknown, and the two counts may differ.
             reward = "claimed" if part.get("meta_reward_claimed") is True else "not claimed yet"
-            head += f"; {min(now, needed)} of {needed} toward its reward, {reward}"
+            head += f". The {period} reward needs {needed} objectives, {min(now, needed)} counted so far: {reward}"
         lines.append(head + ".")
         for o in objectives[:VAULT_LISTED]:
             track = _word(o.get("track"))
@@ -696,9 +729,9 @@ def _make_account(user_id: str) -> BaseTool:
 
         Args:
             config: The RunnableConfig.
-            what: "summary" (expansions, hours, fractal level, WvW, daily achievement points), "characters", "equipment" (what one character wears), "vault" (the Wizard's Vault and the day's dailies), "progress" (masteries) or "unlocks" (how much of a collection).
+            what: "summary" (expansions, hours, fractal level, WvW, daily achievement points), "characters", "equipment" (what one character wears), "vault" (the Wizard's Vault, and today's and tomorrow's daily fractals, End of Dragons dailies and raid bounties, from ArenaNet itself: ask this, not the web, for them), "progress" (masteries) or "unlocks" (how much of a collection).
             character: For "equipment": the character's name.
-            kind: For "unlocks": which collection; leave it out for all of them.
+            kind: For "unlocks": the collection asked about, such as "skins" for skins; leave it out only to count every collection.
         """
         needs = _SECTIONS[what]
         if what == "unlocks" and kind in UNLOCKS:
@@ -724,7 +757,8 @@ def _make_account(user_id: str) -> BaseTool:
 
 
 ACCOUNT_LINE = ("The person's own Guild Wars 2 account: a summary, characters and what one wears, the "
-                "Wizard's Vault and dailies, masteries, and unlocked collections.")
+                "Wizard's Vault and the daily fractals, End of Dragons dailies and raid bounties, masteries, "
+                "and unlocked collections.")
 
 
 def make_gw2_tools(user_id: str, permissions) -> dict[str, tuple[BaseTool, str]]:

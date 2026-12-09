@@ -168,6 +168,54 @@ class TestTheWallet(GW2Case):
                         said)
         self.assertNotIn("Shard of C", said)
 
+    def test_coin_by_what_people_call_it(self):
+        """Live, "gold" was told the game had no such currency."""
+        self.save()
+        tool = self.wallet()
+        for asked in ("gold", " GOLD ", "Gold  coins", "gold coin", "golds", "gold pieces", "silver", "silver coins",
+                      "copper", "Copper Coin", "money", "coins", "coin"):
+            said = self.call(tool, currency=asked)
+            self.assertTrue(said.startswith("Coin: 123g 45s 67c\nAlso in your wallet:\nKarma: 50,000"), (asked, said))
+        # Only the whole word: "golden" is no denomination.
+        self.assertTrue(self.call(tool, currency="golden").startswith("Guild Wars 2 has no currency called 'golden'."))
+
+    def test_a_currency_named_like_coin_is_that_currency(self):
+        self.answer("/v2/currencies", _ok(_CURRENCIES + [{"id": 60, "name": "Gold", "order": 400}]))
+        self.save()
+        self.assertTrue(self.call(self.wallet(), currency="gold").startswith("Gold: 0\nAlso in your wallet:"))
+
+    def test_in_the_plural(self):
+        self.answer("/v2/currencies", _ok(_CURRENCIES + [
+            {"id": 50, "name": "Gemstone", "order": 200}, {"id": 51, "name": "Spirit Shard", "order": 5},
+            {"id": 52, "name": "Glass", "order": 6}, {"id": 57, "name": "Glass Shard", "order": 20},
+            {"id": 53, "name": "Badge of Honor", "order": 7},
+            {"id": 54, "name": "Proof of Heroics", "order": 8}, {"id": 55, "name": "Trader's Key", "order": 9},
+            {"id": 56, "name": "Ursus Oblige", "order": 10}]))
+        self.save()
+        tool = self.wallet()
+        for asked, first in (("laurels", "Laurel: 0"), ("Spirit Shards", "Spirit Shard: 0"),
+                             # The last word's s alone, as well as every
+                             # word's, which makes "trader'" and "ursu".
+                             ("trader's keys", "Trader's Key: 0"), ("ursus obliges", "Ursus Oblige: 0"),
+                             # Then every word's.
+                             ("badges  of honor", "Badge of Honor: 0"), ("proofs of heroics", "Proof of Heroics: 0"),
+                             # The singular whole name before the plural inside another's.
+                             ("gems", "Gem: 12"), ("Gemstones", "Gemstone: 0"),
+                             # A whole name that ends in s is that name.
+                             # Not "glas" first, which "Glass Shard" holds too.
+                             ("glass", "Glass: 0\nAlso in your wallet:"),
+                             # Then inside a name, in the singular too.
+                             ("shards", "Spirit Shard: 0"), ("magics", "Volatile Magic: 7")):
+            said = self.call(tool, currency=asked)
+            self.assertTrue(said.startswith(first + "\n"), (asked, said))
+        self.assertIn("\nUnbound Magic: 0\n", self.call(tool, currency="magics"))
+        # Only a final s is dropped ("lauren" is no laurel), and never from
+        # three letters or fewer: "ins" is not the "in" of "Coin", nor "es"
+        # the "e" in many names.
+        for asked in ("lauren", "ins", "es"):
+            self.assertTrue(self.call(tool, currency=asked).startswith(f"Guild Wars 2 has no currency called '{asked}'."),
+                            asked)
+
     def test_empty(self):
         self.answer("/v2/account/wallet", _ok([{"id": 1, "value": 0}]))
         self.save()
@@ -234,8 +282,8 @@ _MATCH = {"id": "1-3", "worlds": {"red": 11005, "blue": 11002, "green": 11003},
           "all_worlds": {"red": [11005], "blue": [11002], "green": [11003]}}
 
 
-def _character(name, age_h, level=80, race="Asura", profession="Engineer"):
-    return {"name": name, "age": age_h * 3600, "level": level, "race": race, "profession": profession,
+def _character(name, age_h, level=80, race="Asura", profession="Engineer", **more):
+    return {"name": name, "age": age_h * 3600, "level": level, "race": race, "profession": profession, **more,
             "bags": [{"id": 1, "size": 20, "inventory": [None]}]}
 
 
@@ -423,6 +471,20 @@ class TestTheCharacters(AccountCase):
         [asked] = self.sent_to("/v2/characters")
         self.assertEqual(asked.url.params["ids"], "all")
 
+    def test_the_gender_when_arenanet_gives_one_it_knows(self):
+        """So the model need not guess a pronoun: it did, live."""
+        self.save(permissions=_ALL)
+        self.answer("/v2/characters", _ok([
+            _character("Ana", 5, gender="Female"), _character("Bo", 4, gender="Male"),
+            _character("Cy", 3, gender="female"), _character("Di", 2, gender="Other<b>"),
+            _character("Ed", 1, gender=["Male"])]))
+        self.assertEqual(self.ask("characters").splitlines()[1:], [
+            "- Ana: level 80 female Asura Engineer, 5 hours played",
+            "- Bo: level 80 male Asura Engineer, 4 hours played",
+            "- Cy: level 80 Asura Engineer, 3 hours played",
+            "- Di: level 80 Asura Engineer, 2 hours played",
+            "- Ed: level 80 Asura Engineer, 1 hour played"])
+
     def test_a_long_name_is_cut(self):
         self.save(permissions=_ALL)
         self.answer("/v2/characters", _ok([_character("Z" * 45, 1)]))
@@ -534,11 +596,11 @@ class TestTheVault(AccountCase):
         said = self.ask("vault")
         self.assertEqual(said, "\n".join([
             "The Wizard's Vault, as of your last login (up to an hour old):",
-            "Daily: 2 of 3 done; 2 of 4 toward its reward, not claimed yet.",
+            "Daily: 2 of 3 done. The daily reward needs 4 objectives, 2 counted so far: not claimed yet.",
             "- Complete 5 events (PvE): claimed",
             "- Win a PvP match (PvP): done",
             "- Gather 1000 things (PvE): 250 of 1,000",
-            "Weekly: 1 of 1 done; 6 of 6 toward its reward, claimed.",
+            "Weekly: 1 of 1 done. The weekly reward needs 6 objectives, 6 counted so far: claimed.",
             "- Weekly thing (WvW): claimed",
             "Special: 2 of 4 done, 1 claimed.",
             "Today's and tomorrow's public dailies:",
@@ -654,7 +716,8 @@ class TestTheVault(AccountCase):
         self.answer("/v2/achievements/categories", _ok([{"id": 88, "name": None, "achievements": [6001, "x", {"id": "6002"}],
                                                          "tomorrow": "junk"}, {"id": "321"}, "junk"]))
         said = self.ask("vault")
-        self.assertIn("\nDaily: 0 of 0 done.\nWeekly: 0 of 0 done; 1 of 2 toward its reward, not claimed yet.\n"
+        self.assertIn("\nDaily: 0 of 0 done.\nWeekly: 0 of 0 done. The weekly reward needs 2 objectives, 1 counted so far: "
+                      "not claimed yet.\n"
                       "Special: 0 of 1 done, 0 claimed.\n", said)
         self.assertTrue(said.endswith("\nDailies, today: Daily Tier 4 Nightmare"), said)
 
@@ -807,6 +870,18 @@ class TestTheAccountTool(AccountCase):
         self.assertEqual(kinds, list(gw2_tools.UNLOCKS))
         with self.assertRaises(Exception):
             self.ask("everything")
+
+    def test_it_says_where_the_dailies_are(self):
+        """Live, the model searched the web for the daily fractals first,
+        and asked for every collection when only skins were wanted."""
+        self.save(permissions=_ALL)
+        tool = self.account()
+        what, kind = tool.args["what"]["description"], tool.args["kind"]["description"]
+        for words in ("daily fractals", "End of Dragons dailies", "raid bounties", "not the web"):
+            self.assertIn(words, what)
+        self.assertIn('"skins" for skins', kind)
+        self.assertIn("only to count every collection", kind)
+        self.assertIn("daily fractals, End of Dragons dailies and raid bounties", gw2_tools.ACCOUNT_LINE)
 
     def test_every_part_looks_again_and_forgives(self):
         """Through _answer: a refused key between tries sends nothing; a part

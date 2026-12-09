@@ -784,6 +784,43 @@ Each slice is one commit, or a few, to master, reviewed before push.
 - **`progress`:** mastery points by region, and tracks complete, under way and not started. `/v2/account/masteries`' `level` is the last level trained, counted from 0: checked live against the points spent. Track names and level counts are public, kept a day.
 - **`unlocks`:** the account's list against the game's `X-Result-Total` (page size 1, no key, kept a day; no total is not kept).
 
+*The G5 live session (2026-12-09, the owner's go-ahead).* The setup:
+- It used the real `ask_stuff`, agent and system prompt over gpt-oss, with the owner's test key registered in a sandbox store.
+- The surface was Discord with `private` set.
+- The other tools were stubbed as unavailable, except time, dice and the calculator.
+
+Twelve questions were asked in one thread, since `THREADS_PER_CHANNEL` is off. The answers took 1–19 s each; the first one included loading the model.
+- **Tool choice: every answer came from the right tool and part**, with two lapses on the way, listed below (a web search first, and no `kind`).
+  - Each part was chosen for its question: summary, characters, equipment, vault, progress and unlocks, plus the wallet twice.
+  - The character's name was given in lower case and matched.
+  - The follow-up "And minis?" became `kind="minis"`.
+  - "What time is it?" called no GW2 tool.
+  - "What's my character wearing?" right after the equipment answer was answered from that answer, which was still in view (`GW2_FOLLOW_UPS`).
+- **Faithful.** Every figure and every item, daily and track name in the replies was in the tool's output.
+- **The gate and the history filter held.** In a guild channel (`private=False`), two turns after a wallet answer, no GW2 tool was offered and no figure appeared. Fritz said he had no way to see the wallet, and offered to look it up from an account name, which he cannot do: nothing GW2 reaches the model there, by design.
+- **What it found to fix:**
+  - **"Gold" is not a currency.** `gw2_wallet(currency="gold")` answered "Guild Wars 2 has no currency called 'gold'", and Fritz told the owner the game has no gold before giving the coin.
+  - **The dailies went to the web first.** For "today's daily fractals" the model called `search_web` twice before `gw2_account(what="vault")`. The tool's description does not say that it lists the daily fractals, End of Dragons dailies and raid bounties.
+  - **Unlocks without `kind`.** "How many skins?" asked for every collection instead of `kind="skins"`: 11 keyed requests on every such ask, and the first time 11 public totals as well, which are then kept a day.
+  - **The vault's reward wording was misread.** "4 of 4 toward its reward, claimed" became "4 of 4 reward slots claimed".
+  - **An invented pronoun.** The characters answer said "her"; the line gives no gender.
+
+*As built (G5, commit 3: what the live session found).*
+- **Currencies by the names people use.**
+  - The name as asked comes first: an exact currency name, then `COIN_WORDS`, which name Coin (gold, silver, copper, money, gold coin, silver coin, copper coin, gold piece).
+  - Then the same two checks in the singular: first the whole name without its final s ("laurels", "trader's keys"), then every word without its own ("badges of honor", "gold coins"). No word of three letters or fewer loses its s.
+  - Only after all of those, a few names that hold any of these forms.
+  - Review found "gold coin", "golds" and "silver coins" still told there was no such currency, because the coin words were checked only as asked.
+  - Checked against ArenaNet's 79 real currencies: each resolves to itself as written, in lower case and with an s added. The one exception is the two currencies both named "Gaeting Crystal", which are both listed.
+- **The tool's words.**
+  - `what`'s "vault" and `ACCOUNT_LINE` now name the daily fractals, End of Dragons dailies and raid bounties. The "vault" description also says to ask the tool for them, not the web.
+  - `kind` says to name the collection asked about.
+- **The vault's reward.** It now reads "The daily reward needs 4 objectives, 4 counted so far: claimed."
+  - It says "counted", not "done". Whether ArenaNet counts an objective toward the reward when it is done or when it is claimed is unknown, and the live data fits both.
+  - Review found that a first wording, "takes 4 done: 2 so far", would contradict the objectives listed as done if ArenaNet counts claims.
+- **Characters.** Each gives its gender when ArenaNet says Male or Female; any other value is left out.
+- **Hours.** One hour is "1 hour".
+
 ### G6: items and prices (M).
 
 - **Files:**
