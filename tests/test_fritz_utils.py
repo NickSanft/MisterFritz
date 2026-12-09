@@ -854,6 +854,114 @@ class TestDesktopCompanionKnobs(unittest.TestCase):
         self.assertEqual(sorted(rows[len(self.LIVE):]), sorted(self.RESERVED))
 
 
+class TestGuildWars2Knobs(unittest.TestCase):
+    """plans/15-guild-wars-2.md, G2: four settings declared ahead of the
+    slices that read them, each saying so when set; and the secret, which
+    is warned about when short or kept beside the database it protects."""
+
+    _patched = TestDesktopCompanionKnobs._patched
+    _warnings = TestDesktopCompanionKnobs._warnings
+    _logged = TestDesktopCompanionKnobs._logged
+    KNOBS = {"GW2_ENABLED": "G4", "GW2_KEY_SECRET": "G4", "GW2_IN_PUBLIC": "G5", "GW2_WEB_ENABLED": "G5"}
+    SECRET = "SeCrEt" * 7
+
+    def setUp(self):
+        # A folder of the test's own for .env: never a developer's.
+        import tempfile
+        self.folder = tempfile.mkdtemp(prefix="fritz-dotenv-")
+        patcher = patch.object(fu, "_DOTENV_DIR", self.folder)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def write(self, name: str, text: str) -> None:
+        with open(os.path.join(self.folder, name), "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def test_off_by_default_and_silent(self):
+        self.assertEqual((fu.GW2_ENABLED, fu.GW2_KEY_SECRET, fu.GW2_IN_PUBLIC, fu.GW2_WEB_ENABLED),
+                         (False, None, False, False))
+        self.assertNotIn("GW2", self._logged())
+
+    def test_each_one_set_says_it_does_nothing_yet(self):
+        for knob, slice_ in self.KNOBS.items():
+            with self.subTest(knob=knob):
+                said = self._warnings(**{knob: self.SECRET if knob == "GW2_KEY_SECRET" else True})
+                self.assertIn(f"{knob} is set but does nothing yet", said)
+                self.assertIn(f"plan 15, {slice_}", said)
+                self.assertIn("no code reads this setting", said)
+                for other in self.KNOBS:
+                    if other != knob:
+                        self.assertNotIn(f"{other} is set", said)
+                self.assertNotIn(self.SECRET, said)
+
+    def test_a_short_secret_is_named_by_its_length_alone(self):
+        said = self._warnings(GW2_KEY_SECRET="hunter2")
+        self.assertIn("GW2_KEY_SECRET is 7 characters long", said)
+        self.assertNotIn("hunter2", said)
+        self.assertIn("is 31 characters long", self._warnings(GW2_KEY_SECRET="x" * 31))
+        self.assertNotIn("characters long", self._logged(GW2_KEY_SECRET="x" * 32))
+
+    def test_one_kept_in_a_dotenv_is_named_by_the_file(self):
+        """setup.py's backups hold what .env held; .env.example is no .env."""
+        for name in (".env", ".env.bak.1796747071", ".env.example"):
+            self.write(name, f"ROOT_USER=discord-1\nGW2_KEY_SECRET={self.SECRET}\n")
+        said = self._warnings(GW2_KEY_SECRET=self.SECRET)
+        self.assertIn("GW2_KEY_SECRET is set in .env and .env.bak.1796747071, beside the database", said)
+        self.assertNotIn(".env.example", said)
+        self.assertNotIn(self.SECRET, said)
+
+    def test_a_dotenv_without_it_is_not_named(self):
+        self.write(".env", "GW2_KEY_SECRET=\nGW2_ENABLED=true\n")
+        self.write(".env.bak.1", "# GW2_KEY_SECRET=commented out\n")
+        self.assertNotIn("is set in", self._logged(GW2_KEY_SECRET=self.SECRET))
+        # Unset, the files are not even read.
+        self.write(".env", f"GW2_KEY_SECRET={self.SECRET}\n")
+        self.assertNotIn("is set in", self._logged())
+
+    def test_values_are_parsed_as_the_environment_gives_them(self):
+        repo = pathlib.Path(__file__).resolve().parents[1]
+        probe = ("import fritz_utils as f, json\n"
+                 "print(json.dumps([f.GW2_ENABLED, f.GW2_KEY_SECRET, f.GW2_IN_PUBLIC, f.GW2_WEB_ENABLED]))")
+
+        def parse(**env):
+            full = {**os.environ, "DISCORD_BOT_TOKEN": "x", "ROOT_USER": "discord-1", **env}
+            proc = subprocess.run([sys.executable, "-c", probe], cwd=repo, env=full,
+                                  capture_output=True, text=True, timeout=120)
+            self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
+            return json.loads(proc.stdout.strip().splitlines()[-1])
+
+        self.assertEqual(parse(GW2_ENABLED="TRUE", GW2_KEY_SECRET="  padded  ", GW2_IN_PUBLIC="1",
+                               GW2_WEB_ENABLED="yes"), [True, "padded", True, True])
+        self.assertEqual(parse(GW2_ENABLED="no", GW2_KEY_SECRET="   ", GW2_IN_PUBLIC="false",
+                               GW2_WEB_ENABLED=""), [False, None, False, False])
+
+    def test_unset_they_are_off(self):
+        """Their defaults, with none of them in the environment (conftest pins
+        them) and no .env read (a developer's might set them)."""
+        repo = pathlib.Path(__file__).resolve().parents[1]
+        probe = ("import dotenv\ndotenv.load_dotenv = lambda *a, **k: False\n"
+                 "import fritz_utils as f, json\n"
+                 "print(json.dumps([f.GW2_ENABLED, f.GW2_KEY_SECRET, f.GW2_IN_PUBLIC, f.GW2_WEB_ENABLED]))")
+        env = {k: v for k, v in os.environ.items() if k not in self.KNOBS}
+        env.update(DISCORD_BOT_TOKEN="x", ROOT_USER="discord-1")
+        proc = subprocess.run([sys.executable, "-c", probe], cwd=repo, env=env,
+                              capture_output=True, text=True, timeout=120)
+        self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
+        self.assertEqual(json.loads(proc.stdout.strip().splitlines()[-1]), [False, None, False, False])
+
+    def test_nothing_reads_them_yet_but_the_box(self):
+        """The warnings' claim. secret_box reads the secret, and nothing calls
+        secret_box until G4."""
+        for knob in self.KNOBS:
+            with self.subTest(knob=knob):
+                readers = TestDesktopCompanionKnobs._readers(knob)
+                allowed = ("secret_box.py:",) if knob == "GW2_KEY_SECRET" else ()
+                self.assertEqual([r for r in readers if not r.startswith(allowed or ("\0",))], [])
+        callers = [r for r in TestDesktopCompanionKnobs._readers("secret_box")
+                   if not r.startswith("secret_box.py:")]
+        self.assertEqual(callers, [])
+
+
 def _jwt_part(obj) -> str:
     import base64
     return base64.urlsafe_b64encode(json.dumps(obj).encode()).decode().rstrip("=")

@@ -32,6 +32,7 @@ NOT_SETTINGS = {
     "ROLLBACK": "likewise",
     "PATH": "the OS variable the exec scrub always forces through, not a knob",
     "APPDATA": "Windows' own folder for programs' settings: GOOGLE_MCP_CREDENTIALS_DIR's default is in it",
+    "LOCALAPPDATA": "the OS per-user folder, not a knob: secret_box keeps the Guild Wars 2 secret in it",
     "RGB": "a PIL image mode",
 }
 

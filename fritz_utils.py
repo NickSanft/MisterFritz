@@ -9,7 +9,7 @@ import shutil
 import socket
 from enum import Enum
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 # Load .env file if present (silently ignored when absent)
 load_dotenv()
@@ -382,6 +382,50 @@ GOOGLE_MCP_CREDENTIALS_DIR: str = (
     os.environ.get("GOOGLE_MCP_CREDENTIALS_DIR", "").strip()
     or os.path.join(os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config"),
                     "com.divora.fritz", "google"))
+
+# ── Guild Wars 2 (plan 15) ─────────────────────────────────────────────────
+# Declared in one batch by G2, ahead of the code that reads them, like plan
+# 14's. Each is RESERVED until its slice, and validate_config says so whenever
+# one is set:
+#   GW2_ENABLED, GW2_KEY_SECRET      G4, registration
+#   GW2_IN_PUBLIC, GW2_WEB_ENABLED   G5, the gate
+# Guild Wars 2 for those who give Fritz their own API key, and no one else.
+GW2_ENABLED: bool = os.environ.get("GW2_ENABLED", "false").lower() in ("1", "true", "yes")
+# The secret that seals those keys at rest (secret_box), for containers. Unset,
+# Windows keeps a random one of its own, DPAPI-protected, in %LOCALAPPDATA%.
+# Never in a .env: that sits beside fritz.db, which it protects, often in a
+# synced folder. Empty counts as unset.
+GW2_KEY_SECRET: str | None = os.environ.get("GW2_KEY_SECRET", "").strip() or None
+# Whether GW2 tools may answer where others can read it (a guild channel,
+# /voice, a scheduled post to a channel).
+GW2_IN_PUBLIC: bool = os.environ.get("GW2_IN_PUBLIC", "false").lower() in ("1", "true", "yes")
+# Whether the web chat may use a linked key: its name is typed, not proven.
+GW2_WEB_ENABLED: bool = os.environ.get("GW2_WEB_ENABLED", "false").lower() in ("1", "true", "yes")
+
+# Under this, GW2_KEY_SECRET is warned about: a password-length secret is
+# guessable from a copy of the database.
+_GW2_KEY_SECRET_MIN_CHARS = 32
+# Where load_dotenv finds .env: beside this module.
+_DOTENV_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def _dotenvs_setting(name: str) -> list[str]:
+    """The .env beside this module, and setup.py's .env.bak* copies of it,
+    that give `name` a value: by file name, never with the value."""
+    try:
+        files = sorted(f for f in os.listdir(_DOTENV_DIR) if f == ".env" or f.startswith(".env.bak"))
+    except OSError:
+        return []
+    found = []
+    for file in files:
+        try:
+            value = dotenv_values(os.path.join(_DOTENV_DIR, file)).get(name)
+        except Exception:
+            continue
+        if value and value.strip():
+            found.append(file)
+    return found
+
 
 _COMPANION_TTS_MODES = frozenset({"local", "xtts", "off"})
 # Comfortably out of reach of guessing; secrets.token_urlsafe(32) gives 43.
@@ -1520,6 +1564,34 @@ def _validate_companion_knobs() -> None:
             "GOOGLE_OAUTH_CLIENT_SECRET is not set: Google can't be signed in to "
             "until the OAuth client is made (python scripts/setup.py --google)."
         )
+
+    # Plan 15's, ahead of the slices that read them.
+    for knob, on, slice_ in (("GW2_ENABLED", GW2_ENABLED, "G4, registration"),
+                             ("GW2_KEY_SECRET", bool(GW2_KEY_SECRET), "G4, registration"),
+                             ("GW2_IN_PUBLIC", GW2_IN_PUBLIC, "G5, the gate"),
+                             ("GW2_WEB_ENABLED", GW2_WEB_ENABLED, "G5, the gate")):
+        if on:
+            log.warning(
+                "%s is set but does nothing yet: Guild Wars 2 is not built past its "
+                "client (plan 15, %s), and no code reads this setting. It is reserved "
+                "so the switch exists before the capability does.", knob, slice_,
+            )
+    if GW2_KEY_SECRET and len(GW2_KEY_SECRET) < _GW2_KEY_SECRET_MIN_CHARS:
+        log.warning(
+            "GW2_KEY_SECRET is %d characters long. Under %d, it can be guessed from a "
+            "copy of the database, which is all it protects against; "
+            "python -c \"import secrets; print(secrets.token_urlsafe(32))\" makes one.",
+            len(GW2_KEY_SECRET), _GW2_KEY_SECRET_MIN_CHARS,
+        )
+    if GW2_KEY_SECRET:
+        holders = _dotenvs_setting("GW2_KEY_SECRET")
+        if holders:
+            log.warning(
+                "GW2_KEY_SECRET is set in %s, beside the database it protects, and "
+                "often in a synced folder: a copy of one is then a copy of both. Set "
+                "it in the container's or the host's environment instead.",
+                " and ".join(holders),
+            )
 
 
 # ---------------------------------------------------------------------------

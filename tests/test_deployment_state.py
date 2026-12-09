@@ -63,6 +63,11 @@ NOT_STATE = {"FFMPEG_PATH", "FFPROBE_PATH"}
 #   it would mean binding a single file that does not exist yet, which is the
 #   trap this whole test file exists to prevent. For a container the answer is
 #   to set the secret explicitly; .env.example says so.
+#
+#   gw2-secret.bin - secret_box's, in %LOCALAPPDATA%\com.divora.fritz, and on
+#   Windows only, DPAPI-protected for one Windows user: it could not move to
+#   another machine if it were mounted. A container sets GW2_KEY_SECRET
+#   instead (plans/15-guild-wars-2.md, G2).
 
 
 def _resolved(env: dict) -> dict:

@@ -50,6 +50,9 @@ dependencies = [
     "typing_extensions>=4.15",
     # tools
     "httpx>=0.28",                 # plain client: no http2, no socks extras
+    # Guild Wars 2 keys sealed at rest (secret_box.py, plan 15). It arrived
+    # only through other packages before; declared now that Fritz imports it.
+    "cryptography>=46",
     "beautifulsoup4>=4.14",
     "ddgs>=9.10",
     "pytz>=2025.2",
@@ -200,6 +203,7 @@ py-modules = [
     "file_tools",
     "fritz_utils",
     "google_mcp",
+    "gw2_client",
     "identity_store",
     "image_generator",
     "main_discord",
@@ -218,6 +222,7 @@ py-modules = [
     "relay_router",
     "relay_store",
     "scheduler",
+    "secret_box",
     "storage",
     "stt",
     "tts",

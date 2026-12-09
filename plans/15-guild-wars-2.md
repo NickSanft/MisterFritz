@@ -570,6 +570,25 @@ Each slice is one commit, or a few, to master, reviewed before push.
   - the real path is never touched;
   - a Windows-only DPAPI round trip against the sandbox path (skipped on CI's ubuntu, run locally).
 
+*As built (G2).*
+- **`secret_box`.**
+  - The file is `%LOCALAPPDATA%\com.divora.fritz\gw2-secret.bin` (§ Re-checked). Its DPAPI protection carries entropy of Fritz's own, so another program of the same user's cannot open it without that.
+  - The Fernet key and the `secret_id` come from the secret through two labelled hashes, not one sha256. The plan's version would have put 32 bits of the key itself in every row.
+  - `mint(before)` is the lost-secret rule. It makes a secret only when none loads. `before(new_id)` (the store's marking, G3/G4) runs first, so a failure makes nothing. A secret that loads is returned without calling it.
+  - Another process's secret made since the look is refused (`FileExistsError`), never re-read, so the caller's transaction rolls back. A file that does not open is moved aside to `gw2-secret.bin.unreadable`, never overwritten. The new file is written whole and fsynced before `mint` returns, so a crash never leaves committed rows relying on a secret the disk lost; a short write leaves no file.
+- **`gw2_client`.**
+  - The errors are `NotAKey`, `KeyNotAccepted(status)`, `AccountFailing`, `ScopeMissing(scopes)`, `TooFew`, `BadAmount`, `NotFound`, `Disabled`, `Unavailable` and `Refused`, all `GW2Error(ValueError)` with fixed words and no slash.
+  - `ScopeMissing` repeats only words that are GW2 scope names. Any other 400 or 403 is `Refused`, logged by status and the path's first two segments (`/v2/characters`, never a name).
+  - A key with anything but `[A-Za-z0-9._-]` is refused before a request.
+  - Redirects are not followed. A 5xx other than the busy ones, and an answer that is not JSON, are `Unavailable`, unretried.
+  - The process caches (currencies, totals, prices) wait for the tools that use them (G5, G6), and so does the index job's slower lane (G6).
+- **The settings.** `GW2_KEY_SECRET`'s `.env` warning reads the `.env` beside `fritz_utils` and its `.env.bak*` copies (never `.env.example`) and names the files, never the value. conftest moves `secret_box.SECRET_PATH` into the sandbox with a session fixture, after collection, so it imports nothing early.
+- **Live (2026-12-09, the owner's test key, two runs).**
+  - tokeninfo holds `id`, `name`, `permissions` and `type`. The test key is an `APIKey` with all eleven scopes.
+  - `/v2/account` at the pinned schema has `wvw` (an object; no `wvw_rank`), `daily_ap`, `monthly_ap` and `fractal_level`.
+  - A five-minute subtoken with only `account` got a 403 on `/v2/account/wallet` that maps to `ScopeMissing(("wallet",))`, which settles the 403 row's body.
+  - `/v2/skins` reports 10,809 through `X-Result-Total`.
+
 ### G3: the store and privacy (S–M).
 
 - **Files:**

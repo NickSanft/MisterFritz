@@ -102,7 +102,11 @@ for _name, _default in (("COMPANION_ENABLED", "false"), ("COMPANION_TOKEN", ""),
                         # the weather at its default place (never fetched in
                         # a test: widgets' fetch is replaced wherever it runs).
                         ("SCHEDULE_TIMEZONE", "UTC"), ("WEATHER_LATITUDE", "35.85"),
-                        ("WEATHER_LONGITUDE", "-86.39"), ("WEATHER_UNIT", "fahrenheit")):
+                        ("WEATHER_LONGITUDE", "-86.39"), ("WEATHER_UNIT", "fahrenheit"),
+                        # Plan 15's. GW2_KEY_SECRET gets "", read as unset,
+                        # for COMPANION_TOKEN's reason.
+                        ("GW2_ENABLED", "false"), ("GW2_KEY_SECRET", ""),
+                        ("GW2_IN_PUBLIC", "false"), ("GW2_WEB_ENABLED", "false")):
     os.environ[_name] = _default
 # IDENTITY_LINKS likewise, and for a second reason: a link is not only words
 # validate_config may warn about. The owner's real one (their desk linked to
@@ -144,3 +148,18 @@ _ensure_mock("tts")
 _document_engine = _ensure_mock("document_engine")
 if isinstance(_document_engine, MagicMock):
     _document_engine.SUPPORTED_EXTENSIONS = (".docx", ".pdf", ".xlsx", ".csv", ".txt", ".md")
+
+
+# ---------------------------------------------------------------------------
+# The Guild Wars 2 secret (secret_box) is kept in %LOCALAPPDATA%, not under a
+# setting, so no environment variable above can move it. Pointed into the
+# sandbox before any test runs (after collection, so importing secret_box here
+# imports nothing a test module has not already), and the suite never reads or
+# makes the real one.
+# ---------------------------------------------------------------------------
+
+@pytest.fixture(autouse=True, scope="session")
+def _gw2_secret_in_the_sandbox():
+    import secret_box
+    secret_box.SECRET_PATH = os.path.join(_SANDBOX, "gw2", "gw2-secret.bin")
+    yield
