@@ -387,6 +387,36 @@ def export_relay(user_id: str) -> dict:
         return empty
 
 
+def forget_gw2(user_id: str) -> bool:
+    """Forget this person's Guild Wars 2 key, if Fritz holds one.
+
+    Touches nothing, the tables included, when GW2 has never been used. It
+    does not revoke the key: only account.arena.net/applications does.
+    """
+    # NOT resolved here: gw2_store resolves exactly once and also matches the
+    # id as typed, as relay_store does; see forget_relay.
+    if not user_id:
+        return False
+    import gw2_store
+    try:
+        return gw2_store.forget(user_id).dropped
+    except Exception as e:
+        raise _failed("forget_gw2", user_id, e) from e
+
+
+def export_gw2(user_id: str) -> dict:
+    """What Fritz holds about this person's Guild Wars 2 key: never the key."""
+    # NOT resolved here: gw2_store resolves once; see forget_gw2.
+    empty = {"registered": False, "keys": []}
+    if not user_id:
+        return empty
+    import gw2_store
+    try:
+        return gw2_store.export(user_id)
+    except Exception as e:
+        raise _failed("export_gw2", user_id, e) from e
+
+
 def forget_all(user_id: str, schedule_manager: Any = None) -> dict:
     """Run every forget_* op and report counts back.
 
@@ -410,6 +440,9 @@ def forget_all(user_id: str, schedule_manager: Any = None) -> dict:
         # Messages this person sent or received through the relay. NOT their
         # relay blocks: see forget_relay.
         ("relays", 0, lambda: forget_relay(user_id)),
+        # True only when a key was deleted: the report and the warning name
+        # Guild Wars 2 only to somebody who registered a key.
+        ("gw2_key_dropped", False, lambda: forget_gw2(user_id)),
     )
     result: dict = {}
     failed: list[str] = []
@@ -460,6 +493,7 @@ def export_user_data(user_id: str, schedule_manager: Any = None) -> dict:
          lambda: count_conversation_checkpoints(user_id)),
         ("workspace_path", None, lambda: get_workspace_for_export(user_id)),
         ("relays", {}, lambda: export_relay(user_id)),
+        ("gw2", {"registered": False, "keys": []}, lambda: export_gw2(user_id)),
     )
     data: dict = {
         "user_id": resolved,

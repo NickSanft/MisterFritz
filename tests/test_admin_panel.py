@@ -305,6 +305,22 @@ class TestUserDetailPage(unittest.TestCase):
         self.assertIn("morning", r.text)  # schedule description rendered
         self.assertIn("7", r.text)         # checkpoint count rendered
 
+    def test_forget_everything_names_a_gw2_key_only_when_one_is_held(self):
+        """plans/15-guild-wars-2.md, G3: the confirmation lists what goes."""
+        client = _build_client(schedule_manager=MagicMock())
+        base = {"user_id": "alice", "memories": [], "schedules": [], "conversation_checkpoint_count": 0,
+                "workspace_path": None}
+        for gw2, named in ((None, False), ({"registered": False, "keys": []}, False),
+                           ({"registered": True, "keys": [{"key_ends_in": "E8F9"}]}, True)):
+            with self.subTest(gw2=gw2):
+                data = dict(base, **({"gw2": gw2} if gw2 is not None else {}))
+                with patch.object(privacy, "export_user_data", return_value=data):
+                    page = client.get("/users/alice", headers=_auth_header()).text
+                confirm = page.split('action="/users/alice/forget"', 1)[1].split(">", 1)[0]
+                self.assertIn("(memories, conversation, schedules, workspace", confirm)
+                self.assertEqual("Guild Wars 2 key" in confirm, named)
+                self.assertNotIn("E8F9", page)
+
     def test_a_crons_zone_on_the_users_page(self):
         """Plan 14 PR 14: as /schedule list says it."""
         client = _build_client(schedule_manager=MagicMock())

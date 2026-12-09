@@ -37,6 +37,7 @@ import identity_store
 # agent_tools.generate_image already does.
 from mister_fritz import ask_stuff
 from observability import METRICS, audit_log, get_health_snapshot
+import gw2_store
 import privacy
 from scheduler import when as schedule_when
 import relay_format
@@ -290,6 +291,26 @@ _FORGET_ALL_LINES = (
     ("relays", "forget_relay", "relayed messages, sent and received", str),
 )
 
+# Deleting a Guild Wars 2 key here never revokes it: a backup and the secret
+# still recover it. Every line that says it goes says this too.
+_GW2_REVOKE = "Only deleting it at account.arena.net/applications revokes it."
+_GW2_HELD = f"• your Guild Wars 2 API key. {_GW2_REVOKE}\n"
+_GW2_MAYBE = f"• your Guild Wars 2 API key, if I hold one. {_GW2_REVOKE}\n"
+# How long /forget all's prompt waits to learn whether there is a key, of the
+# three seconds Discord gives a first response.
+_GW2_HELD_WAIT_S = 1.5
+
+
+def _forget_all_description(gw2: bool) -> str:
+    """/forget all's description. Global and fixed when commands sync, so it
+    names Guild Wars 2 only where GW2 is on. Discord refuses one over 100
+    characters, and discord.py does not check."""
+    if gw2:
+        return ("Delete your memories, conversation, schedules, workspace, relays and "
+                "GW2 key (blocks are kept)")
+    return "Delete your memories, conversation, schedules, workspace and relays (blocks are kept)"
+
+
 _FORGET_FAILED = (
     "I could not complete that just now — the store refused, and I will not "
     "report a deletion I did not make. Nothing has been lost; do try again, and "
@@ -314,6 +335,12 @@ def _forget_all_report(result: dict) -> str:
         value = ("could NOT be removed" if operation in refused
                  else render(result[key]))
         lines.append(f"\u2022 {label}: {value}\n")
+    # Named only to somebody who registered a key, or when its store refused
+    # and Fritz cannot say whether they had one. Nobody else hears of it.
+    if "forget_gw2" in refused:
+        lines.append("\u2022 your Guild Wars 2 key, if I hold one: could NOT be removed\n")
+    elif result.get("gw2_key_dropped") is True:
+        lines.append(f"\u2022 your Guild Wars 2 key: forgotten. {_GW2_REVOKE}\n")
     header = ("\u2705 Removed:\n" if not refused else
               "\u26a0\ufe0f Partly removed. One or more stores refused, and I "
               "will not pretend otherwise:\n")
@@ -788,11 +815,22 @@ class FritzCommands(commands.Cog):
 
     @forget.command(
         name="all",
-        description="Delete your memories, conversation, schedules, workspace and relays (blocks are kept)",
+        description=_forget_all_description(fritz_utils.GW2_ENABLED),
     )
     async def forget_all_slash(self, interaction: discord.Interaction):
         METRICS.increment("discord_commands.forget.all")
         user_id = _identity(interaction)
+        # Guild Wars 2 is named only to somebody who registered a key. When
+        # that cannot be read in time it is named as a maybe: a line too many
+        # costs nothing, and a key deleted unannounced is what must not happen.
+        # In time, because this is the interaction's first response, due in
+        # three seconds, and the pool it waits on can be full of model turns.
+        try:
+            held = await asyncio.wait_for(run_blocking(gw2_store.held, user_id), _GW2_HELD_WAIT_S)
+            gw2 = _GW2_HELD if held else ""
+        except Exception as e:
+            logger.info("could not look for a GW2 key before /forget all: %s", type(e).__name__)
+            gw2 = _GW2_MAYBE
         # Two-step confirmation: present a confirm/cancel view to the user.
         view = _ForgetConfirmView(user_id, self.schedule_manager, origin=interaction)
         await interaction.response.send_message(
@@ -804,6 +842,7 @@ class FritzCommands(commands.Cog):
             "\u2022 the name I know you by\n"
             "\u2022 every message relayed to or from you, as I hold it. What was "
             "delivered stays in the Discord DMs it went to: I cannot unsend it\n"
+            + gw2 +
             "\n" + _RELAY_KEPT + "\n"
             "\n" + _BLOCKS_KEPT + "\n"
             "\nClick **Confirm** within 30 seconds to proceed.",

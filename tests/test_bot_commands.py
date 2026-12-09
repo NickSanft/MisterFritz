@@ -974,13 +974,93 @@ class TestTheDestructiveCommandsAreAcknowledgedFirst(unittest.IsolatedAsyncioTes
                 self.assertIs(interaction.followup.send.await_args.kwargs["ephemeral"], True)
 
 
+class TestForgetAllAndGuildWars2(unittest.IsolatedAsyncioTestCase):
+    """plans/15-guild-wars-2.md, G3: /forget all names a Guild Wars 2 key only
+    to somebody who registered one, and says deleting it is not revoking it."""
+
+    RESULT = {"memories": 0, "conversation_rows": 0, "schedules": 0, "workspace_dropped": False,
+              "alias_dropped": False, "relays": 0, "gw2_key_dropped": False, "failed": []}
+
+    def test_the_report_names_it_only_when_it_went(self):
+        for value in (False, None, "yes", 1):
+            with self.subTest(value=value):
+                self.assertNotIn("Guild Wars", bot_commands._forget_all_report(dict(self.RESULT, gw2_key_dropped=value)))
+        without = dict(self.RESULT)
+        del without["gw2_key_dropped"]
+        self.assertNotIn("Guild Wars", bot_commands._forget_all_report(without))
+        report = bot_commands._forget_all_report(dict(self.RESULT, gw2_key_dropped=True))
+        self.assertIn("• your Guild Wars 2 key: forgotten. Only deleting it at "
+                      "account.arena.net/applications revokes it.\n", report)
+        self.assertTrue(report.startswith("✅ Removed:"))
+
+    def test_a_refusal_is_named_as_a_maybe(self):
+        report = bot_commands._forget_all_report(dict(self.RESULT, failed=["forget_gw2"]))
+        self.assertIn("• your Guild Wars 2 key, if I hold one: could NOT be removed\n", report)
+        self.assertIn("Partly removed", report)
+        self.assertNotIn("forgotten.", report)
+
+    async def prompt(self, held):
+        cog = _make_cog()
+        interaction = _fake_interaction("someone")
+        with patch.object(bot_commands.gw2_store, "held", held):
+            await cog.forget_all_slash.callback(cog, interaction)
+        return interaction.response.send_message.await_args.args[0]
+
+    async def test_the_warning_names_it_only_to_a_holder(self):
+        asked = []
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {FAKE_IDENTITY: "discord-9"}):
+            said = await self.prompt(lambda user_id: asked.append(user_id) or True)
+        self.assertEqual(asked, [FAKE_IDENTITY])                      # as presented, unresolved
+        self.assertIn(bot_commands._GW2_HELD, said)
+        self.assertIn("account.arena.net/applications", said)
+        self.assertLess(said.index("I cannot unsend it"), said.index("Guild Wars 2"))
+        self.assertLess(said.index("Guild Wars 2"), said.index("Click **Confirm**"))
+        self.assertNotIn("Guild Wars", await self.prompt(lambda user_id: False))
+
+    async def test_a_warning_that_cannot_look_names_it_as_a_maybe(self):
+        def broken(user_id):
+            raise OSError("disk")
+        said = await self.prompt(broken)
+        self.assertIn(bot_commands._GW2_MAYBE, said)
+        self.assertIn("if I hold one", said)
+
+    async def test_a_full_pool_does_not_hold_up_the_first_response(self):
+        """The prompt is the interaction's first response, due in three
+        seconds, and the pool held() waits on can be full of model turns."""
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def stuck(user_id):
+            release.wait(10)
+            return True
+
+        started = time.monotonic()
+        with patch.object(bot_commands, "_GW2_HELD_WAIT_S", 0.05):
+            said = await self.prompt(stuck)
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertIn(bot_commands._GW2_MAYBE, said)
+        self.assertLess(bot_commands._GW2_HELD_WAIT_S, 3)
+
+    def test_the_description_fits_and_names_gw2_only_when_on(self):
+        off, on = bot_commands._forget_all_description(False), bot_commands._forget_all_description(True)
+        self.assertEqual(off, "Delete your memories, conversation, schedules, workspace and relays "
+                              "(blocks are kept)")
+        self.assertNotIn("GW2", off)
+        self.assertIn("GW2 key", on)
+        for text in (off, on):
+            self.assertLessEqual(len(text), 100, text)
+        command = next(c for c in FritzCommands.forget.commands if c.name == "all")
+        self.assertEqual(command.description, bot_commands._forget_all_description(fritz_utils.GW2_ENABLED))
+        self.assertEqual(command.description, off)                    # conftest pins GW2_ENABLED off
+
+
 class TestForgetAllAnswersThePressItWasGiven(unittest.IsolatedAsyncioTestCase):
     """The longest of them: Chroma deletes, checkpoint rows, the workspace
     drop, the alias drop and the relay purge."""
 
     RESULT = {"memories": 3, "conversation_rows": 1, "schedules": 2,
               "workspace_dropped": True, "alias_dropped": True, "relays": 0,
-              "relay_bodies_scrubbed": 0}
+              "relay_bodies_scrubbed": 0, "gw2_key_dropped": False}
 
     def _view(self):
         view = bot_commands._ForgetConfirmView(FAKE_IDENTITY, MagicMock())

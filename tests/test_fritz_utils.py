@@ -884,6 +884,8 @@ class TestGuildWars2Knobs(unittest.TestCase):
 
     def test_each_one_set_says_it_does_nothing_yet(self):
         for knob, slice_ in self.KNOBS.items():
+            if knob == "GW2_ENABLED":
+                continue
             with self.subTest(knob=knob):
                 said = self._warnings(**{knob: self.SECRET if knob == "GW2_KEY_SECRET" else True})
                 self.assertIn(f"{knob} is set but does nothing yet", said)
@@ -949,17 +951,34 @@ class TestGuildWars2Knobs(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
         self.assertEqual(json.loads(proc.stdout.strip().splitlines()[-1]), [False, None, False, False])
 
-    def test_nothing_reads_them_yet_but_the_box(self):
-        """The warnings' claim. secret_box reads the secret, and nothing calls
-        secret_box until G4."""
+    def test_enabled_says_what_it_does_until_registration(self):
+        """G3 reads it, so "does nothing yet" would be the lie: it names the
+        key in /forget all's description, and the store keeps none while off."""
+        said = self._warnings(GW2_ENABLED=True)
+        self.assertIn("GW2_ENABLED is set, but nobody can register a Guild Wars 2 key until "
+                      "plan 15's G4", said)
+        self.assertIn("/forget all's description", said)
+        self.assertNotIn("GW2_ENABLED is set but does nothing yet", said)
+        for other in self.KNOBS:
+            if other != "GW2_ENABLED":
+                self.assertNotIn(f"{other} is set", said)
+
+    def test_who_reads_them(self):
+        """The warnings' claim. secret_box reads the secret; G3's store and
+        /forget all's description read GW2_ENABLED; only the store calls
+        secret_box, and nothing calls the store's save() until G4."""
+        allowed = {"GW2_ENABLED": ("bot_commands.py:", "gw2_store.py:"),
+                   "GW2_KEY_SECRET": ("secret_box.py:",)}
         for knob in self.KNOBS:
             with self.subTest(knob=knob):
                 readers = TestDesktopCompanionKnobs._readers(knob)
-                allowed = ("secret_box.py:",) if knob == "GW2_KEY_SECRET" else ()
-                self.assertEqual([r for r in readers if not r.startswith(allowed or ("\0",))], [])
+                self.assertEqual([r for r in readers if not r.startswith(allowed.get(knob, ("\0",)))], [])
+        self.assertEqual(sorted({r.split(":")[0] for r in TestDesktopCompanionKnobs._readers("GW2_ENABLED")}),
+                         ["bot_commands.py", "gw2_store.py"])
         callers = [r for r in TestDesktopCompanionKnobs._readers("secret_box")
-                   if not r.startswith("secret_box.py:")]
+                   if not r.startswith(("secret_box.py:", "gw2_store.py:"))]
         self.assertEqual(callers, [])
+        self.assertEqual(TestDesktopCompanionKnobs._readers("gw2_store.save"), [])
 
 
 def _jwt_part(obj) -> str:

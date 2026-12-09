@@ -608,6 +608,36 @@ Each slice is one commit, or a few, to master, reviewed before push.
   - A description-length test.
   - No GW2 copy for a user with no row.
 
+*As built (G3).*
+- **`gw2_store`'s functions:**
+  - `save(typed_id, key, *, account_guid, account_name, permissions)`, which G4's registration calls;
+  - `status(user_id)` and `key_for(user_id)`, on resolved ids;
+  - `held`, `forget` and `export`, on the id as presented.
+
+  `save` resolves the typed id once itself, so no caller can resolve it twice. `mark_rejected` and the failure columns' upkeep wait for G5's re-check policy; the columns exist now, so no `ALTER` comes later.
+- **Nothing creates the tables but `save`.** It refuses while `GW2_ENABLED` is off and creates them inside its first write's transaction. Every reader checks that the file and the table exist first, so `/forget all` and `/export` never create either.
+- **What `save` does in one `BEGIN IMMEDIATE`:**
+  - It runs `secret_box.mint` when no secret loads. Its `before` marks every active row under another secret `rejected` with a new `rev`.
+  - It deletes this person's row under an id they no longer resolve to (`typed_id` matches, `user_id` does not).
+  - It writes the row.
+
+  The `gw2_secret_replaced` audit line follows the commit, so it never records a marking that was rolled back. `save` also checks the key's shape (`GW2_KEY_WHOLE`) and that the permissions are scope names, and refuses anything else with words that hold neither.
+- **Every connection sets `secure_delete`, and that is not enough.** It zeroes a deleted cell and every freed page, but not the unused space inside a page still in use, where a B-tree rebalance leaves old copies of cells. Review reproduced a forgotten key's ciphertext surviving in `fritz.db` once about 40 keys spanned several pages. So `forget`, and a `save` that replaces a key, rebuild the table in the same transaction: the live rows go into a new table and the old one is dropped, which frees and zeroes every page that ever held them. Two 40-person churn tests, one of forgets and one of replaced keys, scan both files for every dead ciphertext after each step. Their seeds were found by turning the rebuild off, so neither path's rebuild can stand in for the other's. Then they run `wal_checkpoint(TRUNCATE)` with a 200 ms busy timeout, three tries. A busy one gives `Forgot(dropped, wal_clean=False)`, counts `gw2.forget.wal_busy` (or `gw2.save.wal_busy`), and logs a warning that names nobody.
+- **`rev` comes from `gw2_meta`.** A `forget` that deleted something takes one too.
+- **`Row` never holds the ciphertext,** so one can be logged. `usable(secret_id)` fails closed on `None`.
+- **What `/export` shows:** `gw2: {registered, keys: [...]}`, one entry per matching row (a link added after registering can make two). Each entry holds `key_ends_in`, `permissions`, `status`, `account_name`, `account_guid`, `registered_at`, `updated_at`, `checked_at`, `failures` and `failing_since`.
+- **`/forget all`:**
+  - **The warning** asks `gw2_store.held` off the event loop, waiting at most 1.5 s, since it comes before the interaction's first response and the shared pool can be full of model turns. When that cannot be read in time, it names the key as a maybe ("if I hold one").
+  - **The report** names the key when `gw2_key_dropped is True`, or as a maybe when `forget_gw2` refused.
+  - **Both** say that only account.arena.net/applications revokes it.
+  - **The description** is `_forget_all_description(GW2_ENABLED)`, 94 characters when on.
+- **The admin page's confirmation** adds "Guild Wars 2 key" when `data.gw2.registered`.
+- **`GW2_ENABLED` is read from G3 on,** by the store and the description. Its startup warning now says what it does until G4, instead of "does nothing yet".
+- **`gw2_store` and `secret_box` joined `scripts/check_imports.py`'s core list.** A boot reaches both through `bot_commands`.
+- **`gw2_keys` is deliberately not in `migrate_identity`'s targets.** Its rows postdate canonical ids. Rewriting `user_id` would also break the seal's owner check, so the key would stop opening.
+- **The busy-reader test** lives in `tests/test_gw2_store.py`, at the store's level, and `tests/test_privacy.py` covers the rest of the plan's list.
+- **The file tests hold an idle connection open,** as the brain's checkpointer does. When the last connection closes, SQLite checkpoints and deletes the WAL by itself, which would hide a missing checkpoint.
+
 ### G4: registration (M). `GW2_ENABLED` and `GW2_KEY_SECRET` go live here.
 
 - **Files:**

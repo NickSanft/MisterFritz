@@ -139,7 +139,7 @@
         <tr><th>Schedules</th><td>{{ data.schedules | length }}</td></tr>
     </table>
     <form method="post" action="/users/{{ user_id | urlencode }}/forget" style="margin-top: 1rem;"
-          data-confirm="Permanently delete ALL data for {{ who }} (memories, conversation, schedules, workspace)? This cannot be undone.">
+          data-confirm="Permanently delete ALL data for {{ who }} (memories, conversation, schedules, workspace{% if data.gw2 and data.gw2.registered %}, Guild Wars 2 key{% endif %})? This cannot be undone.">
         <button type="submit" class="danger">Forget everything about {{ who }}</button>
     </form>
 </div>

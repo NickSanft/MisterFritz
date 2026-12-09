@@ -43,6 +43,7 @@ CORE = [
     "document_engine",
     "file_tools",
     "fritz_utils",
+    "gw2_store",
     "identity_store",
     "main_discord",
     "migrate_db",
@@ -54,6 +55,7 @@ CORE = [
     "prewarm",
     "privacy",
     "scheduler",
+    "secret_box",
     "storage",
     "workspace_store",
 ]

@@ -390,6 +390,8 @@ GOOGLE_MCP_CREDENTIALS_DIR: str = (
 #   GW2_ENABLED, GW2_KEY_SECRET      G4, registration
 #   GW2_IN_PUBLIC, GW2_WEB_ENABLED   G5, the gate
 # Guild Wars 2 for those who give Fritz their own API key, and no one else.
+# Read since G3, by gw2_store (which keeps no key while it is off) and by
+# /forget all's description; registration (G4) is what makes it do anything.
 GW2_ENABLED: bool = os.environ.get("GW2_ENABLED", "false").lower() in ("1", "true", "yes")
 # The secret that seals those keys at rest (secret_box), for containers. Unset,
 # Windows keeps a random one of its own, DPAPI-protected, in %LOCALAPPDATA%.
@@ -1566,8 +1568,13 @@ def _validate_companion_knobs() -> None:
         )
 
     # Plan 15's, ahead of the slices that read them.
-    for knob, on, slice_ in (("GW2_ENABLED", GW2_ENABLED, "G4, registration"),
-                             ("GW2_KEY_SECRET", bool(GW2_KEY_SECRET), "G4, registration"),
+    if GW2_ENABLED:
+        log.warning(
+            "GW2_ENABLED is set, but nobody can register a Guild Wars 2 key until "
+            "plan 15's G4: until then it only names the key in /forget all's "
+            "description, and the store would keep one if anything gave it one."
+        )
+    for knob, on, slice_ in (("GW2_KEY_SECRET", bool(GW2_KEY_SECRET), "G4, registration"),
                              ("GW2_IN_PUBLIC", GW2_IN_PUBLIC, "G5, the gate"),
                              ("GW2_WEB_ENABLED", GW2_WEB_ENABLED, "G5, the gate")):
         if on:

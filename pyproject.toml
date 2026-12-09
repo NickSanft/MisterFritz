@@ -204,6 +204,7 @@ py-modules = [
     "fritz_utils",
     "google_mcp",
     "gw2_client",
+    "gw2_store",
     "identity_store",
     "image_generator",
     "main_discord",

@@ -400,7 +400,8 @@ class TestForgetAll(unittest.TestCase):
              patch.object(self.privacy, "forget_conversation", return_value=5), \
              patch.object(self.privacy, "forget_workspace", return_value=True), \
              patch.object(self.privacy, "forget_alias", return_value=True), \
-             patch.object(self.privacy, "forget_relay", return_value=4):
+             patch.object(self.privacy, "forget_relay", return_value=4), \
+             patch.object(self.privacy, "forget_gw2", return_value=True):
             result = self.privacy.forget_all("alice", manager)
 
         self.assertEqual(result, {
@@ -418,6 +419,9 @@ class TestForgetAll(unittest.TestCase):
             # purpose: a new store that forget_all forgets to report is the
             # exact under-report alias_dropped already was.
             "relays": 4,
+            # A Guild Wars 2 key: True only when one was deleted, so the
+            # report names GW2 to nobody who never registered one.
+            "gw2_key_dropped": True,
         })
 
 
@@ -544,6 +548,8 @@ class TestNothingStoredIsNotTheSameAsTheStoreFailing(PrivacyCase):
         ("forget_workspace", "workspace_store.remove"),
         ("get_workspace_for_export", "workspace_store.get"),
         ("forget_alias", "identity_store.forget"),
+        ("forget_gw2", "gw2_store.forget"),
+        ("export_gw2", "gw2_store.export"),
     )
 
     def test_each_operation_raises_rather_than_returning_a_neutral_value(self):
@@ -645,6 +651,109 @@ class TestTheAggregatesStayBestEffort(PrivacyCase):
                             get_workspace_for_export=MagicMock(return_value=None),
                             export_relay=MagicMock(return_value={})):
             self.assertEqual(self.privacy.export_user_data("discord-1", None)["failed"], [])
+
+
+class TestGuildWars2(PrivacyCase):
+    """plans/15-guild-wars-2.md, G3: forget_gw2 and export_gw2, through the
+    real store in a database of the test's own."""
+
+    def setUp(self):
+        super().setUp()
+        from test_gw2_store import StoreCase
+        self.store = StoreCase("save")
+        self.store.setUp()
+        self.addCleanup(self.store.doCleanups)
+        self.others = patch.multiple(
+            self.privacy, forget_memories=MagicMock(return_value=0),
+            forget_conversation=MagicMock(return_value=0), forget_workspace=MagicMock(return_value=False),
+            forget_alias=MagicMock(return_value=False), forget_relay=MagicMock(return_value=0),
+            export_memories=MagicMock(return_value=[]), export_schedules=MagicMock(return_value=[]),
+            count_conversation_checkpoints=MagicMock(return_value=0),
+            get_workspace_for_export=MagicMock(return_value=None), export_relay=MagicMock(return_value={}))
+        self.others.start()
+        self.addCleanup(self.others.stop)
+
+    def forget_all(self, user_id="discord-1"):
+        return self.privacy.forget_all(user_id, MagicMock(remove_all_for_user=MagicMock(return_value=0)))
+
+    def files(self) -> bytes:
+        held = b""
+        for path in (self.store.db, self.store.db + "-wal"):
+            if os.path.exists(path):
+                with open(path, "rb") as f:
+                    held += f.read()
+        return held
+
+    def test_forget_all_drops_the_key_from_the_file_and_the_wal(self):
+        from test_gw2_store import _ACCOUNT
+        self.store.save(account_name="SentinelAccount.9876")
+        ciphertext = self.store.column("SELECT ciphertext FROM gw2_keys")[0]
+        self.store.hold_the_database_open()                       # as the brain does
+        self.assertIn(ciphertext.encode(), self.files())          # it was there to find
+        result = self.forget_all()
+        self.assertIs(result["gw2_key_dropped"], True)
+        self.assertEqual(result["failed"], [])
+        held = self.files()
+        for gone in (ciphertext, "SentinelAccount.9876", _ACCOUNT["account_guid"]):
+            self.assertNotIn(gone.encode(), held)
+
+    def test_nobody_without_a_key_is_told_of_one(self):
+        self.assertIs(self.forget_all()["gw2_key_dropped"], False)
+        self.store.save(typed="discord-2")
+        self.assertIs(self.forget_all()["gw2_key_dropped"], False)
+        self.assertTrue(self.store.column("SELECT user_id FROM gw2_keys"))
+
+    def test_the_alias_forgets_the_key_its_link_registered(self):
+        """/forget all from A, where A->B and the key was registered as B."""
+        self.store.save(typed="discord-2")
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "discord-2"}):
+            self.assertIs(self.forget_all("discord-1")["gw2_key_dropped"], True)
+        self.assertEqual(self.store.column("SELECT COUNT(*) FROM gw2_keys"), [0])
+
+    def test_a_chain_is_followed_one_hop(self):
+        """A->B, B->C: A's key was filed under B, C's under C. Resolving twice
+        would reach C's instead, and leave A's behind."""
+        from test_gw2_store import _KEY2
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "discord-2", "discord-2": "discord-3"}):
+            self.store.save(typed="discord-1")
+            self.store.save(typed="discord-3", key=_KEY2)
+            self.assertEqual([k["key_ends_in"] for k in self.privacy.export_gw2("discord-1")["keys"]], ["E8F9"])
+            self.assertIs(self.forget_all("discord-1")["gw2_key_dropped"], True)
+        self.assertEqual(self.store.column("SELECT user_id FROM gw2_keys"), ["discord-3"])
+
+    def test_the_export_masks_the_key_and_names_the_account(self):
+        from test_gw2_store import _ACCOUNT, _KEY
+        self.store.save()
+        data = self.privacy.export_user_data("discord-1", None)
+        self.assertEqual(data["failed"], [])
+        (entry,) = data["gw2"]["keys"]
+        self.assertTrue(data["gw2"]["registered"])
+        self.assertEqual((entry["account_name"], entry["account_guid"], entry["key_ends_in"]),
+                         (_ACCOUNT["account_name"], _ACCOUNT["account_guid"], "E8F9"))
+        import json
+        written = json.dumps(data, default=str).lower()
+        for never in (_KEY, _KEY[:36], self.store.column("SELECT ciphertext FROM gw2_keys")[0]):
+            self.assertNotIn(never.lower(), written)
+
+    def test_an_export_without_a_key_says_so(self):
+        self.assertEqual(self.privacy.export_user_data("discord-1", None)["gw2"],
+                         {"registered": False, "keys": []})
+
+    def test_a_refusal_is_named_not_counted_as_nothing(self):
+        self.store.save()
+        with patch("gw2_store.forget", side_effect=sqlite3.OperationalError("database is locked")):
+            result = self.forget_all()
+        self.assertEqual(result["failed"], ["forget_gw2"])
+        self.assertIs(result["gw2_key_dropped"], False)
+        with patch("gw2_store.export", side_effect=sqlite3.OperationalError("database is locked")):
+            data = self.privacy.export_user_data("discord-1", None)
+        self.assertEqual(data["failed"], ["export_gw2"])
+        self.assertEqual(data["gw2"], {"registered": False, "keys": []})
+
+    def test_no_tables_are_made_by_asking(self):
+        self.forget_all()
+        self.privacy.export_user_data("discord-1", None)
+        self.assertFalse({"gw2_keys", "gw2_meta"} & self.store.tables())
 
 
 if __name__ == "__main__":

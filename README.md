@@ -328,11 +328,11 @@ Fritz reading your Gmail, Drive and Google Calendar ([Google, read-only, yours a
 
 ### Guild Wars 2
 
-For [plan 15](plans/15-guild-wars-2.md): Guild Wars 2, for those who give Fritz their own API key and no one else. It is not built past its client yet, so all four are **reserved**: each does nothing, and Fritz warns at startup if you set one. A key pasted into a chat is already refused ([Keys pasted into a chat](#keys-pasted-into-a-chat)).
+For [plan 15](plans/15-guild-wars-2.md): Guild Wars 2, for those who give Fritz their own API key and no one else. Nobody can register a key yet, so all four are **reserved**, and Fritz warns at startup if you set one. `GW2_ENABLED` already does one thing: `/forget all` names the Guild Wars 2 key in its description. `/forget all` and `/export` already cover a key, for whoever has one. A key pasted into a chat is already refused ([Keys pasted into a chat](#keys-pasted-into-a-chat)).
 
 | Variable | Default | Description |
 |---|---|---|
-| `GW2_ENABLED` | `false` | Reserved (plan 15, G4). Guild Wars 2 tools and `/gw2`, for users who have registered their own API key. |
+| `GW2_ENABLED` | `false` | Reserved (plan 15, G4). Guild Wars 2 tools and `/gw2`, for users who have registered their own API key. Until then, it only adds the key to `/forget all`'s description. |
 | `GW2_KEY_SECRET` | — | Reserved (plan 15, G4). The secret that seals registered keys at rest, for containers: at least 32 characters, set in the container's or the host's environment, never in a `.env` beside the database (Fritz warns if it finds it in one, or in a `.env.bak*`). Unset on Windows, Fritz keeps a random one of its own, DPAPI-protected, in `%LOCALAPPDATA%\com.divora.fritz\gw2-secret.bin`. |
 | `GW2_IN_PUBLIC` | `false` | Reserved (plan 15, G5). Lets Guild Wars 2 tools answer where others can read it: a guild channel, `/voice`, a scheduled post to a channel. |
 | `GW2_WEB_ENABLED` | `false` | Reserved (plan 15, G5). Lets the web chat use a linked key. A web chat's name is typed, not proven, so anyone with `CHAT_PASSWORD` could use it. |
