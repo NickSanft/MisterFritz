@@ -980,11 +980,12 @@ class TestGuildWars2Knobs(unittest.TestCase):
 
     def test_who_reads_them(self):
         """secret_box reads the secret, and the store names it when there is
-        none; the store, /gw2's commands, the cog's boot and the executor's
-        tool helper read GW2_ENABLED; only the gate reads the other two; only
-        the store calls secret_box, and nothing outside it calls save():
-        registration is register()."""
-        allowed = {"GW2_ENABLED": ("bot_commands.py:", "gw2_store.py:", "main_discord.py:", "mister_fritz.py:"),
+        none; the store, /gw2's commands, the cog's boot, the executor's
+        tool helper and the item index's job read GW2_ENABLED; only the gate
+        reads the other two; only the store calls secret_box, and nothing
+        outside it calls save(): registration is register()."""
+        allowed = {"GW2_ENABLED": ("bot_commands.py:", "gw2_items.py:", "gw2_store.py:", "main_discord.py:",
+                                   "mister_fritz.py:"),
                    "GW2_KEY_SECRET": ("secret_box.py:", "gw2_store.py:"),
                    "GW2_IN_PUBLIC": ("gw2_tools.py:",), "GW2_WEB_ENABLED": ("gw2_tools.py:",)}
         for knob in self.KNOBS:
@@ -993,7 +994,7 @@ class TestGuildWars2Knobs(unittest.TestCase):
                 self.assertTrue(readers)
                 self.assertEqual([r for r in readers if not r.startswith(allowed[knob])], [])
         self.assertEqual(sorted({r.split(":")[0] for r in TestDesktopCompanionKnobs._readers("GW2_ENABLED")}),
-                         ["bot_commands.py", "gw2_store.py", "main_discord.py", "mister_fritz.py"])
+                         ["bot_commands.py", "gw2_items.py", "gw2_store.py", "main_discord.py", "mister_fritz.py"])
         callers = [r for r in TestDesktopCompanionKnobs._readers("secret_box")
                    if not r.startswith(("secret_box.py:", "gw2_store.py:"))]
         self.assertEqual(callers, [])

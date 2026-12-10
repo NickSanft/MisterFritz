@@ -10,7 +10,9 @@
   none has a path in it. A timeout or a dropped connection is left as it is,
   for ToolRetryMiddleware to try again.
 - One token bucket for the whole process, under ArenaNet's limit, which is per
-  IP: every user and the item index share it.
+  IP: every user and the item index share it. The index's job (gw2_items)
+  takes a slower lane, and leaves a reserve in the shared bucket for
+  everyone else's calls.
 """
 from __future__ import annotations
 
@@ -37,6 +39,11 @@ MAX_IDS = 200
 # under it.
 BURST = 250
 RATE = 4.0
+# The item index's job (gw2_items) goes slower, and second: at most JOB_RATE
+# a second, and only while the shared bucket still holds JOB_RESERVE for
+# everyone's own calls, which never wait on it.
+JOB_RATE = 2.0
+JOB_RESERVE = 100
 # Before the one retry of a busy answer (429, 502, 504, and a 503 that is not
 # a part of the API turned off).
 RETRY_AFTER_S = 1.0
@@ -149,20 +156,22 @@ class TokenBucket:
         self._at = clock()
         self._lock = threading.Lock()
 
-    def take(self) -> None:
+    def take(self, reserve: int = 0) -> None:
+        """One call's token, once one is left over and above `reserve`."""
         while True:
             with self._lock:
                 now = self._clock()
                 self._tokens = min(float(self.burst), self._tokens + (now - self._at) * self.rate)
                 self._at = now
-                if self._tokens >= 1:
+                if self._tokens >= 1 + reserve:
                     self._tokens -= 1
                     return
-                wait = (1 - self._tokens) / self.rate
+                wait = (1 + reserve - self._tokens) / self.rate
             self._sleep(wait)
 
 
 _BUCKET = TokenBucket(BURST, RATE)
+_JOB_BUCKET = TokenBucket(1, JOB_RATE)
 
 
 def quote_segment(name: str) -> str:
@@ -226,10 +235,19 @@ def _total(response: httpx.Response) -> int | None:
         return None
 
 
-def get(path: str, *, key: str | None = None, params: dict | None = None) -> Answer:
+def _take(background: bool) -> None:
+    if background:
+        _JOB_BUCKET.take()
+        _BUCKET.take(JOB_RESERVE)
+    else:
+        _BUCKET.take()
+
+
+def get(path: str, *, key: str | None = None, params: dict | None = None, background: bool = False) -> Answer:
     """GET `path` (/v2/account), with `key` in the Authorization header when
     given, at the pinned schema. Raises a GW2Error for any answer but a
-    result; a timeout or a dropped connection propagates as httpx's own."""
+    result; a timeout or a dropped connection propagates as httpx's own.
+    `background` is the item index's job: the slower lane, second."""
     query = dict(params or {})
     if "access_token" in query:
         raise TypeError("a key never goes in a URL")
@@ -240,7 +258,7 @@ def get(path: str, *, key: str | None = None, params: dict | None = None) -> Ans
             raise NotAKey()
         headers = {"Authorization": f"Bearer {key}"}
     for attempt in (1, 2):
-        _BUCKET.take()
+        _take(background)
         started = time.monotonic()
         response = _CLIENT.get(path, params=query, headers=headers)
         status = response.status_code
@@ -260,7 +278,7 @@ def get(path: str, *, key: str | None = None, params: dict | None = None) -> Ans
     raise AssertionError("unreachable")
 
 
-def get_many(path: str, ids, *, key: str | None = None) -> list:
+def get_many(path: str, ids, *, key: str | None = None, background: bool = False) -> list:
     """Every object among `ids` that ArenaNet knows, asked for MAX_IDS at a
     time. One it does not know is left out (206), as is a whole batch of them
     (404)."""
@@ -268,7 +286,8 @@ def get_many(path: str, ids, *, key: str | None = None) -> list:
     found: list = []
     for start in range(0, len(wanted), MAX_IDS):
         try:
-            answer = get(path, key=key, params={"ids": ",".join(wanted[start:start + MAX_IDS])})
+            answer = get(path, key=key, params={"ids": ",".join(wanted[start:start + MAX_IDS])},
+                         background=background)
         except NotFound:
             continue
         if isinstance(answer.data, list):

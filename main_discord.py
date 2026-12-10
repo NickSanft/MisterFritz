@@ -15,6 +15,7 @@ from bot_commands import FritzCommands, GW2Commands, handle_tree_error
 import brain_lock
 import fritz_utils
 import google_mcp
+import gw2_items
 from fritz_utils import (
     CHROMA_DB_PATH,
     DISCORD_BOT_TOKEN,
@@ -699,6 +700,9 @@ if __name__ == '__main__':
     # The owner's Google (read-only), loaded on a thread of its own: nothing
     # unless GOOGLE_MCP_ENABLED.
     google_mcp.start()
+    # Guild Wars 2's item index, built or brought up to date on a thread of
+    # its own: nothing unless GW2_ENABLED and somebody has a key.
+    gw2_items.start()
     start_metrics_server()
     # log_handler=None: discord.py would otherwise give its loggers a handler
     # of their own, which writes each record a second time, in its own format

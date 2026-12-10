@@ -215,6 +215,11 @@ def main(argv: list[str] | None = None) -> int:
     import google_mcp
     google_mcp.start()
 
+    # Guild Wars 2's item index, built or brought up to date on a thread of
+    # its own: nothing unless GW2_ENABLED and somebody has a key.
+    import gw2_items
+    gw2_items.start()
+
     # Built for its store, never started: see the module docstring.
     from scheduler import ScheduleManager
     schedules = ScheduleManager(None)

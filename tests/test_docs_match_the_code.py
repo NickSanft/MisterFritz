@@ -34,6 +34,7 @@ NOT_SETTINGS = {
     "APPDATA": "Windows' own folder for programs' settings: GOOGLE_MCP_CREDENTIALS_DIR's default is in it",
     "LOCALAPPDATA": "the OS per-user folder, not a knob: secret_box keeps the Guild Wars 2 secret in it",
     "RGB": "a PIL image mode",
+    "NFKD": "a Unicode normalisation form: gw2_items folds item names with it",
 }
 
 # Documented, but read by a dependency rather than by this code. Both are real

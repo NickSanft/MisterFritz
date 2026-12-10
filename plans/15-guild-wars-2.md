@@ -855,6 +855,36 @@ Twelve questions were asked in one thread, since `THREADS_PER_CHANNEL` is off. T
   - the old coins→gems maths;
   - amounts ≤ 0 refused; "too few" mapped.
 
+*As built (G6, commit 1: the item index and its job).* G6 is two commits. This first one is the index; the tools that use it come in the second.
+- **`gw2_items.py`** holds two tables in `fritz.db`:
+  - `gw2_items(id, name, folded, tradeable, fetched_at)`. `folded` is the name in lower case, on one line and without accents, for searching. Names are cut at `NAME_MAX` (100).
+  - `gw2_items_meta`, one row: the build the index was last completed for, and when.
+  - `gw2_items_skipped`: the items ArenaNet lists but would not give, even alone.
+- **One run (`refresh`):**
+  - It asks `/v2/build`. When the index is current, that is all. Otherwise it asks ArenaNet's id list and drops the ids no longer listed. It fetches the ids the index lacks, and those it fetched `NAMES_AFTER_S` (a week) ago or more, `MAX_IDS` at a time. Last, it sets `tradeable` from the `/v2/commerce/prices` id list.
+  - The first build is the same diff, against an empty index: about 375 requests. The plan said pages; the id list makes building, resuming and refreshing one path.
+  - Names a week old. The plan fetched only new ids, so an item ArenaNet renamed kept its old name for good. Its new name could not be found, and `names()` gave the old one. The weekly renewal costs about 375 requests a week, on the slower lane.
+  - A run that stops part way keeps every batch it wrote, so the next run asks only for the rest.
+  - An id ArenaNet lists but cannot give (a 206, or a 404 for a whole batch) is left out, and asked for again on the next listing.
+  - A batch ArenaNet does not give is halved, down to the one item behind it. "Does not give" means a 5xx, even after the client's one retry, or an answer that is not JSON. At the end of the run, each such item is asked for alone once more, and an item a passing outage caught is kept then. When one still fails, up to `WITNESSES` (3) items held and not in doubt are asked for, one at a time. If ArenaNet gives one, the endpoint is up: the item is skipped (`skipped`, and a warning in the log), remembered in `gw2_items_skipped`, kept out of the batches after that, and asked for alone at each listing until ArenaNet gives it. If it gives none, or nothing is held to ask, ArenaNet is down and the run stops. So does a run past `FAILED_MAX` (24) failed batches. A run that stops remembers the items it got down to first, so the next run gets further. A held item whose renewal fails keeps its last name meanwhile. One such item costs about 18 more requests the first time in a full batch of 200 (about ten in a small update's), and two at each listing after; more when ArenaNet answers busy, since the client asks each again once.
+  - Review rounds shaped this. Without the halving, one item ArenaNet always failed stopped every later id from being indexed, and the index never completed. The first halving skipped items a short outage caught and still completed the run. With eleven or more failing items it never completed, since each was halved down to again on every run. And an outage of the items endpoint alone, through the lone asks of a small update, recorded the run complete without its new items. The last lone ask, the remembered table and the witnesses close all three.
+  - An empty id list is an answer gone wrong: the run fails, and never completes an index of nothing. An empty trading-post list leaves the flags as they were.
+- **When a run lists again:**
+  - when `/v2/build`'s id differs from the one recorded;
+  - or when the last completion is `REFRESH_AFTER_S` (a day) old. The plan had only the build. Nobody had checked that ArenaNet still updates `/v2/build`, and a listing with nothing new costs two requests.
+  - Without a usable build id, every run lists.
+- **The slower lane** (`gw2_client`). A job request takes from `_JOB_BUCKET` (`JOB_RATE`, 2/s), then from the shared bucket only while it holds more than `JOB_RESERVE` (100 of 250). Everyone else's calls take from the shared bucket alone. So the job never takes the last 100 of the allowance.
+- **Starting it:**
+  - `start()` runs at the brain's start, after `google_mcp.start()` in `main_discord.py`, `main_telegram.py` and `main_local.py`. It runs only while `GW2_ENABLED` is on, and its thread checks `gw2_store.any_usable()` first (an active key under the secret that loads).
+  - `kick()` is for the tools (commit 2). It starts a run when `/v2/build` was last asked `BUILD_CHECK_S` (an hour) ago or more, or never in this process; or when the index is incomplete or a day old. Not while a run is going, nor within `RETRY_AFTER_S` (10 minutes) of a failed one. A running brain thus finds a game update within the hour of somebody asking, at one request an hour. Without it, the build was only asked at the brain's start and once a day (review).
+  - One run at a time. A failure is logged by its type alone.
+  - Registering a key never starts it, since `gw2_store` does not import the module.
+- **`search(name)`:**
+  - The order is the exact name, then the start of a name, then anywhere in one. Each tier tries the name as asked, then in the singular: the whole name, then every word of four letters or more. Within a tier, a match as asked comes first, then tradeable items, then the shortest names. At most `FOUND_MAX` (10).
+  - The singular is tried in every tier, not only when nothing matches as asked. Otherwise "mystic coins" found only the Pile of Mystic Coins, never the Mystic Coin (review).
+  - It ignores case and accents. `%`, `_` and `\` are matched as letters.
+- **`names(ids)`** answers from the index. It asks ArenaNet for any id it lacks (on the interactive lane, with no key), and does not keep it. Only a listing knows whether an item trades: an item kept by `names()` was shown as not tradeable until the next one (review).
+
 ### G7: the `/gw2` data subcommands (M).
 
 - **What:** `account`, `characters`, `equip`, `find`, `wallet`, `price`, `exchange`, `vault`, `unlocks` (`kind` as a choice), reusing the G5/G6 summarisers. Ephemeral by default with `share:`; character autocomplete.

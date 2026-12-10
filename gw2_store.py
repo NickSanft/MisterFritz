@@ -392,6 +392,19 @@ def usable(row: Row | None) -> bool:
     return row is not None and row.usable(secret_box.current_id())
 
 
+def any_usable() -> bool:
+    """Whether anyone's key could be opened now: the item index's job runs
+    only then (gw2_items.start). Creates nothing."""
+    current = secret_box.current_id()
+    if current is None:
+        return False
+    with _existing() as conn:
+        if conn is None:
+            return False
+        return conn.execute("SELECT 1 FROM gw2_keys WHERE status = ? AND secret_id = ? LIMIT 1",
+                            (ACTIVE, current)).fetchone() is not None
+
+
 # ── When ArenaNet stops taking a key (G5) ──────────────────────────────────
 # ArenaNet says "invalid key" of valid keys at random, and asks that a key be
 # tried again later rather than given up on [A4]. So a refusal only counts: a

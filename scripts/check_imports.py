@@ -43,6 +43,7 @@ CORE = [
     "document_engine",
     "file_tools",
     "fritz_utils",
+    "gw2_items",
     "gw2_store",
     "gw2_tools",
     "identity_store",

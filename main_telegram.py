@@ -16,6 +16,7 @@ except ImportError:  # python-telegram-bot before 20.8
 
 import brain_lock
 import google_mcp
+import gw2_items
 from fritz_utils import (
     CHROMA_DB_PATH,
     TELEGRAM_BOT_TOKEN,
@@ -139,6 +140,9 @@ def main():
     # The owner's Google (read-only), loaded on a thread of its own: nothing
     # unless GOOGLE_MCP_ENABLED.
     google_mcp.start()
+    # Guild Wars 2's item index, built or brought up to date on a thread of
+    # its own: nothing unless GW2_ENABLED and somebody has a key.
+    gw2_items.start()
     start_metrics_server()
     app = Application.builder().token(TELEGRAM_BOT_TOKEN).build()
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
