@@ -153,7 +153,13 @@ class TestTheWallet(GW2Case):
         self.assertTrue(said.startswith("Your wallet, in the game's order:\nToken 24: 25\nToken 23: 24\n"), said)
         self.assertIn("Token 15: 16", said)
         self.assertNotIn("Token 14", said)
-        self.assertTrue(said.endswith("…and 15 more."))
+        # Live, one missing from the list was taken for none.
+        self.assertTrue(said.endswith("\n…and 15 more, not shown: one missing here may still be held, so ask for it "
+                                      "by name."), said)
+        # So too after one asked about.
+        self.assertTrue(self.call(self.wallet(), currency="token 00").endswith("…and 14 more, not shown: one missing "
+                                                                              "here may still be held, so ask for it "
+                                                                              "by name."))
 
     def test_by_whole_name_first_then_at_most_three(self):
         self.answer("/v2/currencies", _ok(_CURRENCIES + [
@@ -215,6 +221,66 @@ class TestTheWallet(GW2Case):
         for asked in ("lauren", "ins", "es"):
             self.assertTrue(self.call(tool, currency=asked).startswith(f"Guild Wars 2 has no currency called '{asked}'."),
                             asked)
+
+    def test_several_asked_about_together(self):
+        """Live, "laurels and badges of honor" was one question, and the
+        model asked the wallet for neither."""
+        self.answer("/v2/currencies", _ok(_CURRENCIES + [{"id": 53, "name": "Badge of Honor", "order": 7}]))
+        self.save()
+        tool = self.wallet()
+        for asked in ("laurels, badges of honor", "Laurels and Badges of Honor", "laurel; badge of honor",
+                      "laurels & badges of honor", "laurels,badges of honor", "laurels AND badges of honor",
+                      "laurels, and badges of honor"):
+            said = self.call(tool, currency=asked)
+            self.assertTrue(said.startswith("Laurel: 0\nBadge of Honor: 0\nAlso in your wallet:\nCoin: 123g 45s 67c\n"),
+                            (asked, said))
+        # In the order asked, and each once.
+        self.assertEqual(self.call(tool, currency="karma, laurels, Karma"),
+                         "Karma: 50,000\nLaurel: 0\nAlso in your wallet:\nCoin: 123g 45s 67c\nGem: 12\nVolatile Magic: 7")
+        self.assertTrue(self.call(tool, currency="gold and silver").startswith("Coin: 123g 45s 67c\nAlso in your "
+                                                                              "wallet:\nKarma: 50,000\n"))
+        # One that names nothing is said so, and the others still answered.
+        said = self.call(tool, currency="laurels, unicorns and karma")
+        self.assertTrue(said.startswith("Guild Wars 2 has no currency called 'unicorns'.\nLaurel: 0\nKarma: 50,000\n"
+                                        "Also in your wallet:\nCoin:"), said)
+        # Separators alone ask about nothing.
+        self.assertTrue(self.call(tool, currency=" , and ;").startswith("Your wallet, in the game's order:\n"))
+
+    def test_a_name_that_holds_and_is_that_name(self):
+        # "Salt" too, which "salt and pepper" split in two would name first.
+        self.answer("/v2/currencies", _ok(_CURRENCIES + [{"id": 58, "name": "Candy Corn", "order": 30},
+                                                        {"id": 59, "name": "Salt and Pepper", "order": 31},
+                                                        {"id": 60, "name": "Salt", "order": 29}]))
+        self.save()
+        tool = self.wallet()
+        for asked in ("salt and pepper", "Salt  AND Peppers"):
+            self.assertTrue(self.call(tool, currency=asked).startswith("Salt and Pepper: 0\nAlso in your wallet:"),
+                            asked)
+        # Only the word "and": not the "and" of "candy".
+        self.assertTrue(self.call(tool, currency="candy corn, karma").startswith("Candy Corn: 0\nKarma: 50,000\n"
+                                                                                "Also in your wallet:"))
+
+    def test_at_most_six_together(self):
+        self.save()
+        tool = self.wallet()
+        six = "karma, laurel, gem, coin, volatile magic, unbound magic"
+        held = "Karma: 50,000\nLaurel: 0\nGem: 12\nCoin: 123g 45s 67c\nVolatile Magic: 7\nUnbound Magic: 0"
+        self.assertEqual(self.call(tool, currency=six), held)
+        self.assertEqual(self.call(tool, currency=six + ", karma, glory"),
+                         "Only the first 6 names asked about were looked up: ask again for the rest.\n" + held)
+        # Each name cut to the cap, and what is asked as a whole too.
+        said = self.call(tool, currency="x" * 70 + ", karma")
+        self.assertTrue(said.startswith(f"Guild Wars 2 has no currency called '{'x' * 60}'.\nKarma: 50,000\n"), said)
+        said = self.call(tool, currency="karma, " + "y" * 300)
+        self.assertTrue(said.startswith(f"Guild Wars 2 has no currency called '{'y' * 60}'.\nKarma: 50,000\n"), said)
+        # Past 200 characters nothing more is asked about: not karma here.
+        said = self.call(tool, currency="y" * 198 + ", karma")
+        self.assertTrue(said.startswith(f"Guild Wars 2 has no currency called '{'y' * 60}'.\nYour wallet, in the "
+                                        "game's order:\n"), said)
+
+    def test_it_says_it_takes_several(self):
+        self.save()
+        self.assertIn('"laurels, badges of honor"', self.wallet().args["currency"]["description"])
 
     def test_empty(self):
         self.answer("/v2/account/wallet", _ok([{"id": 1, "value": 0}]))
@@ -1761,7 +1827,35 @@ class TestTheWebChatPage(unittest.TestCase):
 class TestNothingCarriedOutOfIt(unittest.TestCase):
     """The desk note is shown on every one of the owner's turns, a guild one
     among them; a reminder's words run as a turn of their own, unmarked and
-    remembered. Neither is made on a turn Guild Wars 2 was in."""
+    remembered; a memory is searched on any turn. None is made on a turn
+    Guild Wars 2 was in."""
+
+    def test_no_memory_saved(self):
+        """Live, the model wrote an account's figures into a save_memory call
+        unasked; the owner chose that it refuse then."""
+        def save(fact, flags):
+            return agent_tools.save_memory.invoke({"fact": fact},
+                                                  config={"metadata": {"user_id": "discord-1", "turn_flags": flags}})
+
+        with patch.object(agent_tools, "add_memory", return_value="Memory saved.") as add:
+            for name in ("gw2_ran", "gw2_in_view"):
+                flags = mister_fritz._TurnFlags()
+                setattr(flags, name, True)
+                self.assertEqual(save("Has 12 gems.", flags), agent_tools.GW2_NO_MEMORY)
+            add.assert_not_called()
+            self.assertEqual(save("Likes tea.", mister_fritz._TurnFlags()), "Memory saved.")
+            add.assert_called_once_with("discord-1", "fact_likes_tea.", "Likes tea.")
+            # A turn without flags, as before.
+            self.assertEqual(save("Likes jam.", None), "Memory saved.")
+        self.assertIn("Nothing is saved", agent_tools.GW2_NO_MEMORY)
+
+    def test_each_says_when_to_ask_again(self):
+        """An answer is shown for the two turns after it, so the third is
+        the first that saves: "a couple of messages from now", said on the
+        GW2 turn itself, was one short."""
+        self.assertEqual(mister_fritz.GW2_FOLLOW_UPS, 2)
+        for said in (agent_tools.GW2_NO_MEMORY, agent_tools.GW2_NO_NOTE, agent_tools.GW2_NO_REMINDER):
+            self.assertTrue(said.endswith("; ask me again once two messages have passed without Guild Wars 2."), said)
 
     def test_no_reminder(self):
         manager = MagicMock()

@@ -390,6 +390,13 @@ def search_memories(config: RunnableConfig, query: str):
         return search_memories_internal(config, query)
 
 
+# "Two messages": a Guild Wars 2 answer stays in view for the GW2_FOLLOW_UPS
+# (2) turns after it (mister_fritz), so a third is the first that saves.
+GW2_NO_MEMORY = ("Not while Guild Wars 2 is in our conversation: what I remember reaches places "
+                 "your account does not. Nothing is saved; ask me again once two messages have passed "
+                 "without Guild Wars 2.")
+
+
 @tool(parse_docstring=True)
 def save_memory(config: RunnableConfig, fact: str):
     """Save an important fact, preference, or detail about the user for future conversations.
@@ -406,6 +413,12 @@ def save_memory(config: RunnableConfig, fact: str):
     Returns:
         string: Confirmation that the memory was saved.
     """
+    # Nor on a turn with Guild Wars 2 in it: memory reaches every context, a
+    # guild @mention among them, as extraction's skip already says. The live
+    # re-run (G5) had the model save an account's figures unasked; the owner
+    # chose that it refuse here (plans/15-guild-wars-2.md, question 7).
+    if gw2_tools.in_this_turn(config):
+        return GW2_NO_MEMORY
     with time_tool("save_memory"):
         user_id = config.get("metadata", {}).get("user_id", "unknown")
         key = f"fact_{fact[:50].replace(' ', '_').lower()}"
@@ -605,10 +618,11 @@ def make_schedule_message_tool(user_id: str, channel_id: int, schedule_manager) 
 
 
 GW2_NO_NOTE = ("Not while Guild Wars 2 is in our conversation: the note is shown where your "
-               "account is not. No note is left; ask me again a couple of messages from now.")
+               "account is not. No note is left; ask me again once two messages have passed without "
+               "Guild Wars 2.")
 GW2_NO_REMINDER = ("Not while Guild Wars 2 is in our conversation: the reminder is a turn of its "
                    "own later, kept and remembered where your account is not. Nothing is "
-                   "scheduled; ask me again a couple of messages from now.")
+                   "scheduled; ask me again once two messages have passed without Guild Wars 2.")
 
 
 def make_desk_note_tool(user_id: str) -> BaseTool:

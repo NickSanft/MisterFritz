@@ -86,9 +86,9 @@ def _flags(config):
 
 def in_this_turn(config) -> bool:
     """Whether Guild Wars 2 is in this turn: a tool of it ran, or the model
-    was shown an answer of one (turn_flags.gw2_ran, gw2_in_view). desk_note
-    and schedule_message refuse then: a note is shown, and a reminder runs,
-    on turns the gate is closed to."""
+    was shown an answer of one (turn_flags.gw2_ran, gw2_in_view). desk_note,
+    schedule_message and save_memory refuse then: a note is shown, a reminder
+    runs, and a memory is searched, on turns the gate is closed to."""
     flags = _flags(config)
     return getattr(flags, "gw2_ran", False) is True or getattr(flags, "gw2_in_view", False) is True
 
@@ -193,6 +193,16 @@ def _currencies() -> dict[int, tuple[str, int]]:
 
 COIN = 1            # the currency id of gold, silver and copper
 WALLET_SHOWN = 10   # currencies listed when none is asked about
+WALLET_ASKED = 6    # names one call may ask about together
+# What one call may ask about, in characters: several names, each then cut
+# to _NAME_MAX.
+_ASKED_MAX = 200
+# Between names asked about together: "laurels, badges of honor", "karma and
+# laurels". The live re-run (G5) asked for two in one question.
+_BETWEEN = re.compile(r"\s*(?:[,;&]|\band\b)\s*", re.IGNORECASE)
+# After the first WALLET_SHOWN, said so that one missing from the list is
+# not taken for none: the live re-run was told "no badges of honor" that way.
+_MORE = "…and {} more, not shown: one missing here may still be held, so ask for it by name."
 
 
 def coins(copper: int) -> str:
@@ -216,22 +226,38 @@ def _unplural(word: str) -> str:
     return word[:-1] if word.endswith("s") and len(word) > 3 else word
 
 
-def _named(asked: str, names: dict) -> list[int]:
-    """The currencies `asked` names: by their whole name or as coin, then
-    so in the singular ("laurels", "trader's keys", then "badges of honor",
-    "gold coins"), else a few whose name holds one of those."""
+def _forms(asked: str) -> list[str]:
+    """`asked` as asked, then in the singular: the whole name without its
+    final s ("trader's keys"), then every word without its own ("badges of
+    honor")."""
     want = " ".join(asked.split()).casefold()
     forms = [want]
     for form in (_unplural(want), " ".join(_unplural(w) for w in want.split(" "))):
         if form not in forms:
             forms.append(form)
-    for form in forms:
+    return forms
+
+
+def _exactly(asked: str, names: dict) -> list[int]:
+    """The currencies `asked` names by their whole name or as coin, as asked
+    or in the singular."""
+    for form in _forms(asked):
         exact = [cid for cid, (name, _) in names.items() if name.casefold() == form]
         if exact:
             return exact
         if form in COIN_WORDS:
             return [COIN]
-    for form in forms:
+    return []
+
+
+def _named(asked: str, names: dict) -> list[int]:
+    """The currencies `asked` names: by their whole name or as coin, then
+    so in the singular ("laurels", "trader's keys", then "badges of honor",
+    "gold coins"), else a few whose name holds one of those."""
+    exact = _exactly(asked, names)
+    if exact:
+        return exact
+    for form in _forms(asked):
         held = sorted((cid for cid, (name, _) in names.items() if form in name.casefold()),
                       key=lambda cid: names[cid][1])[:3]
         if held:
@@ -255,10 +281,17 @@ def _wallet(key: str, currency: str, taken=lambda: None) -> str:
         return f"{name}: {coins(value) if cid == COIN else f'{value:,}'}"
 
     lines: list[str] = []
-    asked = " ".join(currency.split())[:_NAME_MAX] if isinstance(currency, str) else ""
-    named = _named(asked, names) if asked else []
-    if asked and not named:
-        lines.append(f"Guild Wars 2 has no currency called {asked!r}.")
+    asked = " ".join(currency.split())[:_ASKED_MAX] if isinstance(currency, str) else ""
+    # One name, or several together, unless the whole is one name.
+    parts = [asked] if _exactly(asked, names) else [part[:_NAME_MAX] for part in _BETWEEN.split(asked) if part]
+    named: list[int] = []
+    for part in parts[:WALLET_ASKED]:
+        found = _named(part, names)
+        if not found:
+            lines.append(f"Guild Wars 2 has no currency called {part!r}.")
+        named += [cid for cid in found if cid not in named]
+    if len(parts) > WALLET_ASKED:
+        lines.append(f"Only the first {WALLET_ASKED} names asked about were looked up: ask again for the rest.")
     lines += [line(cid) for cid in named]
     held_ids = sorted((cid for cid, value in amounts.items() if value and cid not in named),
                       key=lambda cid: (names.get(cid, ("", 1 << 20))[1], cid))
@@ -268,7 +301,7 @@ def _wallet(key: str, currency: str, taken=lambda: None) -> str:
         lines.append("Also in your wallet:" if named else "Your wallet, in the game's order:")
         lines += [line(cid) for cid in held_ids[:WALLET_SHOWN]]
         if len(held_ids) > WALLET_SHOWN:
-            lines.append(f"…and {len(held_ids) - WALLET_SHOWN} more.")
+            lines.append(_MORE.format(len(held_ids) - WALLET_SHOWN))
     return "\n".join(lines)
 
 
@@ -279,7 +312,7 @@ def _make_wallet(user_id: str) -> BaseTool:
 
         Args:
             config: The RunnableConfig.
-            currency: One currency to ask about by name, such as "Karma"; leave it empty for the main ones.
+            currency: The currency or currencies asked about, by name, such as "Karma" or "laurels, badges of honor"; leave it empty for the main ones.
         """
         return _answer(user_id, config, "gw2_wallet", ("wallet",), lambda key, taken, _: _wallet(key, currency, taken))
 

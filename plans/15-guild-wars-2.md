@@ -427,7 +427,7 @@ The proposed default (owner question 7):
 1. The executor sets `_TurnFlags.gw2_ran` from its own ToolMessage scan (`:1175-1181`), the way `interrupted` is set (`:1155-1157`). A cached closure cannot set per-turn flags.
 2. Extraction is skipped on those turns.
 3. The returned AIMessage carries `additional_kwargs["gw2"] = True`. `summarize_conversation` filters flagged AIMessages out of its snapshot (`mister_fritz.py:477`) before `_summarize_and_profile` sees them. The same flag drives the history filter (§ The gate).
-4. `save_memory` stays: "remember my main is a necromancer" is the user's choice.
+4. `save_memory` stays: "remember my main is a necromancer" is the user's choice. *Changed after the G5 live re-run: it refuses on GW2 turns (G5, commit 4).*
 5. `/gw2 forget` says plainly what it does not touch.
 
 ### Tools
@@ -739,7 +739,7 @@ Each slice is one commit, or a few, to master, reviewed before push.
   - No memory is extracted from a turn with `gw2_ran` or `gw2_in_view`.
   - `desk_note` refuses on such a turn (`gw2_tools.in_this_turn`), since the note is shown on every one of the owner's turns.
   - So does `schedule_message` (`GW2_NO_REMINDER`). The reminder's words run later as a turn of their own, unmarked, so what they repeat would be kept, remembered and shown to a guild turn. Review caught this.
-  - `save_memory` stays, as decided (open question 7): what the person asks Fritz to remember is theirs to choose. Review found that its description tells the model to save facts on its own, so on such a turn it may save a GW2 figure unasked, and memory reaches every context. The README now says so, and the owner is asked whether it should refuse there too.
+  - `save_memory` stays, as decided (open question 7): what the person asks Fritz to remember is theirs to choose. Review found that its description tells the model to save facts on its own, so on such a turn it may save a GW2 figure unasked, and memory reaches every context. The README now says so, and the owner is asked whether it should refuse there too. *The owner chose that it should, after the live re-run (G5, commit 4).*
   - **The web chat's page** shows none of a linked thread's GW2 answers unless `GW2_WEB_ENABLED`, since its turns are shown none. Review caught that the page still showed them.
   - The checkpoint holds only the reply, never the tool's output, because the executor returns the reply alone. Chroma holds only extracted memories, and those are skipped.
 - **Skills.** A skill tool may no longer take the place of a tool made for the caller (`desk_note`), nor bring a `gw2_*` name. Each refused name is warned of once.
@@ -821,6 +821,26 @@ Twelve questions were asked in one thread, since `THREADS_PER_CHANNEL` is off. T
 - **Characters.** Each gives its gender when ArenaNet says Male or Female; any other value is left out.
 - **Hours.** One hour is "1 hour".
 
+*The G5 live re-run (2026-12-09, the owner's go-ahead).* The same setup asked the five questions commit 3 changed.
+- **Fixed:**
+  - "Today's daily fractals" called `gw2_account(what="vault")` first, with no web search.
+  - "How many skins?" became `kind="skins"`.
+  - "How much gold?" became `gw2_wallet(currency="Gold")`, which answered with the coin.
+  - The vault and characters answers were faithful. No pronoun was used, so the gender line was not put to the test.
+- **The gold turn failed** after its tool call: gpt-oss wrote a second call Ollama could not read ("error parsing tool call"). `ollama_recovery` already keeps the call's text out of the error. This is the model, not GW2.
+- **What it found to fix:**
+  - **"How many laurels and badges of honor do I have?"** The model called the wallet once, with "gold", and said the owner had no badges of honor. The wallet lists only its first `WALLET_SHOWN` currencies and "…and 35 more", and the model took one missing from the list for none. `currency` took one name only.
+  - **`save_memory` unasked.** The characters reply ended with a `save_memory` call written into the text: the character names and hours. Nothing was saved, since it was only text, but it showed the risk question 7 left open.
+
+*As built (G5, commit 4: what the live re-run found).*
+- **Several currencies in one call.**
+  - `currency` takes names separated by commas, semicolons, "&" or "and" ("laurels, badges of honor"), at most `WALLET_ASKED` (6). The tool says when it dropped the rest.
+  - A whole name is tried first, so a currency whose name holds "and" is still that currency.
+  - Each part is resolved as before and named once. A part that names nothing gets its own sentence.
+- **The list says it is partial.** Past the first `WALLET_SHOWN` it says "…and N more, not shown: one missing here may still be held, so ask for it by name".
+- **`save_memory` refuses on a GW2 turn** (`gw2_tools.in_this_turn`, as `desk_note` and `schedule_message` do) with `GW2_NO_MEMORY`. The owner chose this after the re-run, which changes question 7's default. A "remember …" said on a GW2 turn, or in the two messages after one, is not saved.
+- **When to ask again.** All three refusals now say "ask me again once two messages have passed without Guild Wars 2". Review found that "a couple of messages from now" was one short when said on the GW2 turn itself, because the answer stays in view for `GW2_FOLLOW_UPS` (2) turns after it.
+
 ### G6: items and prices (M).
 
 - **Files:**
@@ -881,7 +901,7 @@ Each has a recommended default; the defaults are what this plan is written to.
 4. **May the web chat use a linked key?** **Default: no** (`GW2_WEB_ENABLED` off), because a web name is typed, not proven.
 5. **Where does the encryption secret live?** **Default: Fernet; `GW2_KEY_SECRET` in containers; a DPAPI-protected file in `%LOCALAPPDATA%` on Windows.** Nothing beside `fritz.db` or in `.env`.
 6. **Item index: mirror the full list, or search only what the user owns?** **Default: mirror**, started by the brain (about 3 minutes, about 6 MB), then diffed per build.
-7. **GW2 facts in memory:** skip extraction on GW2 turns and keep GW2 answers out of summaries? **Default: yes to both.** `save_memory` stays.
+7. **GW2 facts in memory:** skip extraction on GW2 turns and keep GW2 answers out of summaries? **Default: yes to both.** `save_memory` stays. *Changed by the owner after the G5 live re-run: `save_memory` refuses on GW2 turns too (G5, commit 4).*
 8. **What happens to a pasted key?** **Default: short-circuit for everyone,** with the "delete it at ArenaNet" copy, and delete the message in a guild when Fritz has Manage Messages.
 9. **Two live runs with your own dedicated key?** One `python gw2_store.py probe` after G4, which prints only field names and types, never values. One session of real questions after G5. You enter the key yourself; Claude never handles it. **Default: yes, those two.**
 10. **Import keys from the 2019 bot?** **Default: no.**
