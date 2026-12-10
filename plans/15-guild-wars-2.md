@@ -885,6 +885,31 @@ Twelve questions were asked in one thread, since `THREADS_PER_CHANNEL` is off. T
   - It ignores case and accents. `%`, `_` and `\` are matched as letters.
 - **`names(ids)`** answers from the index. It asks ArenaNet for any id it lacks (on the interactive lane, with no key), and does not keep it. Only a listing knows whether an item trades: an item kept by `names()` was shown as not tradeable until the next one (review).
 
+*As built (G6, commit 2: `gw2_prices` and `gw2_find_item`).*
+- **Who is offered them.** `gw2_prices` goes to every usable key: it is public, but gated (open question 3). `gw2_find_item` needs `inventories`.
+- **Both find items through the index** (`gw2_items.search`), best first, and call `kick()` first, so a question builds an index the brain's start did not, and a running brain finds a game update within the hour.
+  - An index never completed: a name it lacks gets "still putting together the list"; what it found comes with a note that other items may match.
+  - A complete one: "I know of no Guild Wars 2 item called …". It does not say the game has none, since an item new since the last listing is not in it yet.
+  - A `kick()` that raises is logged by its type, and the answer goes on.
+- **`gw2_prices` sends no key** (`_public`). The turn is marked and the row read again, as for any GW2 tool, but no try is claimed. So prices work while ArenaNet refuses the key, and they never count or forgive a refusal.
+  - Up to `PRICES_SHOWN` (5) matches, in the search's order, from one `commerce/prices?ids=` request: the lowest listing and the highest buy order, each a unit's price, with how many. Any item not listed is "not on the Trading Post". The answer decides this, not the index's `tradeable` flag, which can be a day old. When more match, the model is told so, and to ask by the whole name. It is not told how many, since the search stops at `FOUND_MAX` (10): review caught a first version that said "…and 5 more" of a name dozens of items hold.
+  - Prices are kept for `PRICES_TTL_S` (120 s, ArenaNet's own `Cache-Control`), and so is "not listed". Old entries are dropped at each call.
+  - **The exchange.** `gold_to_gems` is in whole gold, sent to `exchange/coins` as copper (× 10,000). The quantity that comes back is gems. `gems_to_gold` goes to `exchange/gems`, and comes back in copper. The 2019 bot divided the gems by 10,000 instead.
+  - **Amounts.** 0 is the default and means "not asked". The plan said "≤ 0 refused", but 0 has to mean none, so below 0, or above `EXCHANGE_MAX` (100,000, whose copper fits ArenaNet's numbers), is refused before any request.
+  - **What ArenaNet answers.** "Too few", or a quantity of 0, is a sentence. `ErrBadParam` is raised in `BadAmount`'s fixed words, and an answer with no rate as `Unavailable`.
+- **`gw2_find_item`.** `_answer` gains `first`, which runs after the permission check and before the key is claimed. Here it is the index lookup, so a name the index lacks sends nothing and claims no try.
+  - At most five keyed requests, one per place: bank, materials, shared inventory, `characters?ids=all` (bags and gear together), legendary armory.
+  - **Permissions.** Each place is asked for only with the permissions it needs. The others are named as "Not searched: … (needs the X permission)", and so is a place ArenaNet answers 403.
+  - **What counts.** A bag counts as being in its character's bags. Gear counts when `Equipped` or `Armory` (another equipment tab). A legendary from the armory is counted once, in the armory, worn or not.
+  - **Slotted items.** A rune, sigil or infusion in a slot's `upgrades` or `infusions` is counted where that item is, as "…, slotted into gear". Review found the first version counted none, so someone asking where their infusions were was told they held none.
+  - **Slotted into gear from the legendary armory**, an item is named with the character's gear, "not counted", and is not "held nowhere". Whether the armory keeps one infusion per piece or one per character and equipment tab is not known here, so a count could be wrong either way. The fix round's review found the first fix left this out without a word, and endgame players keep their infusions there.
+  - **A legendary rune, sigil or infusion** is counted once, in the armory, and only named where it is slotted: the armory lends it to every piece it fills, so counting each slot told someone with one sigil in six pieces they had seven (the second fix round's review). Which items those are comes from the public `/v2/legendaryarmory` list, asked for only when something asked about is slotted somewhere, and kept a day. It needs no `unlocks`. If ArenaNet cannot give the list, slotted items are counted where they are, as before, and it is asked again next time.
+  - **Long answers** are cut in their item lines, never in the lines that say a place went unread, was not searched, or holds nothing (`_fitted`). Before, the cap cut the end of the answer, and with it those. The cut falls between whole lines: the third fix round's review found a cut part way through a line could show "Ana's bags: 12" for 12,345, and that an answer of exactly `MAX_CHARS` was cut though it fit.
+  - **A place ArenaNet cannot show** is named, and the rest are answered. This covers a 5xx, an answer that is not JSON, a part turned off, a 404, any other refusal, a timeout or a dropped connection.
+  - **When ArenaNet can show no place,** the first error is raised. A call ArenaNet never answered then forgives no refusal of the key, and a timeout still reaches `ToolRetryMiddleware`. A refused key, and `ErrBadData`, are raised as for any call.
+  - Up to `PLACES_SHOWN` (8) places for each item. Items held nowhere searched are named together.
+  - **Not in the plan, and not searched:** the Trading Post's delivery box and listings, guild storage and the wardrobe. The README says so.
+
 ### G7: the `/gw2` data subcommands (M).
 
 - **What:** `account`, `characters`, `equip`, `find`, `wallet`, `price`, `exchange`, `vault`, `unlocks` (`kind` as a choice), reusing the G5/G6 summarisers. Ephemeral by default with `share:`; character autocomplete.

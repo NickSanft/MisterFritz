@@ -1,4 +1,5 @@
-"""Guild Wars 2's tools, and who is offered them (plans/15-guild-wars-2.md, G5).
+"""Guild Wars 2's tools, and who is offered them (plans/15-guild-wars-2.md, G5
+and G6).
 
 - **The gate.** gate(surface, private) is the half that goes by where a turn
   came from. mister_fritz._per_user_tools adds the other half: a usable key of
@@ -20,6 +21,11 @@
   ArenaNet's refusals are in fixed words (gw2_client), with a missing
   permission named. How long a call took goes to the log, never to METRICS'
   tool latencies, which /health shows anyone on Discord.
+- **Items by name** (G6) come from gw2_items' index, which a call starts
+  building when it is due. gw2_prices sends no key, so it neither claims
+  nor opens one (_public). gw2_find_item asks each place only with the
+  permissions it needs and names the others; a name the index lacks sends
+  nothing.
 """
 from __future__ import annotations
 
@@ -37,6 +43,7 @@ from langchain_core.tools import BaseTool, tool
 
 import fritz_utils
 import gw2_client
+import gw2_items
 import gw2_store
 
 logger = logging.getLogger(__name__)
@@ -47,7 +54,7 @@ SURFACES = frozenset({"discord", "telegram", "desk", "scheduler"})
 WEB = "web"
 
 # Every tool this module makes.
-NAMES = frozenset({"gw2_account", "gw2_wallet"})
+NAMES = frozenset({"gw2_account", "gw2_wallet", "gw2_prices", "gw2_find_item"})
 
 # The most a tool tells the model, in characters.
 MAX_CHARS = 3000
@@ -99,13 +106,15 @@ def _capped(text: str) -> str:
     return text[:MAX_CHARS - len(_CUT)].rstrip() + _CUT
 
 
-def _answer(user_id: str, config, name: str, needs: tuple[str, ...], work, *, public=None) -> str:
+def _answer(user_id: str, config, name: str, needs: tuple[str, ...], work, *, public=None, first=None) -> str:
     """One call of a tool: the turn marked, the row read again, the
     permissions `needs` checked, then `work(key, taken, granted)`, whose
     summary is returned. `work` calls taken() once ArenaNet answers a keyed
     request; `granted` is the key's permissions. With `needs` missing, a
     `public()` part, if any, follows the sentence naming them, and the key
-    is not sent.
+    is not sent. `first()`, if any, runs before the key is claimed: what it
+    returns, unless None, is the answer, and the key is not sent (an item
+    nobody has heard of, say).
 
     ArenaNet's refusal of the key is counted (gw2_store.refused), and between
     tries the key is not sent at all: of calls made together while it is
@@ -124,6 +133,10 @@ def _answer(user_id: str, config, name: str, needs: tuple[str, ...], work, *, pu
     if missing:
         said = str(gw2_client.ScopeMissing(missing))
         return said if public is None else _capped(f"{said}\n{public()}")
+    if first is not None:
+        said = first()
+        if said is not None:
+            return _capped(said)
     if not gw2_store.take_try(row):
         return NOT_TAKEN
     key = gw2_store.key_for(user_id)
@@ -155,6 +168,23 @@ def _answer(user_id: str, config, name: str, needs: tuple[str, ...], work, *, pu
     # times, and ArenaNet took each, so a refusal another call counted
     # meanwhile is forgotten too.
     gw2_store.accepted(user_id, row.rev)
+    return _capped(said)
+
+
+def _public(user_id: str, config, name: str, work) -> str:
+    """One call of a tool that sends no key (gw2_prices): the turn marked
+    and the row read again, as for any, then `work()`. The key is neither
+    claimed nor opened, so ArenaNet's refusals of it play no part."""
+    flags = _flags(config)
+    if flags is not None:
+        flags.gw2_ran = True
+    if not gw2_store.usable(gw2_store.status(user_id)):
+        return NO_KEY
+    started = time.monotonic()
+    try:
+        said = work()
+    finally:
+        logger.info("gw2: %s ran in %.1f s", name, time.monotonic() - started)
     return _capped(said)
 
 
@@ -794,6 +824,367 @@ ACCOUNT_LINE = ("The person's own Guild Wars 2 account: a summary, characters an
                 "and unlocked collections.")
 
 
+# ── Items, by name (gw2_items' index) ────────────────────────────────────────
+
+# Said of a name an index never yet completed lacks.
+INDEX_BUILDING = ("I am still putting together Guild Wars 2's list of item names, which takes a few minutes "
+                  "the first time: ask again shortly.")
+# Said beside what such an index found.
+INDEX_PARTIAL = "My list of item names is not complete yet, so other items may match as well."
+
+
+def _items(name) -> tuple[list[gw2_items.Item], list[str]]:
+    """The items `name` names, best first (gw2_items.search), and what to say
+    beside them; with none, what to say instead. Starts the index's job when
+    it is due (gw2_items.kick), so the first call builds an index the
+    brain's start did not, and a running brain finds a game update within
+    the hour."""
+    asked = _tidy(name, gw2_items.NAME_MAX)
+    if not asked:
+        return [], ["Which item? Give its name."]
+    try:
+        gw2_items.kick()
+    except Exception as e:  # noqa: BLE001 - the job not starting costs this answer nothing
+        logger.warning("gw2: the item index's job did not start (%s)", type(e).__name__)
+    found = gw2_items.search(asked)
+    if gw2_items.ready():
+        return found, [] if found else [f"I know of no Guild Wars 2 item called {asked!r}."]
+    return found, [INDEX_PARTIAL] if found else [INDEX_BUILDING]
+
+
+def _count(n: int, thing: str) -> str:
+    return f"{n:,} {thing}{'' if n == 1 else 's'}"
+
+
+def _and(words: list[str]) -> str:
+    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
+
+
+# ── gw2_prices ───────────────────────────────────────────────────────────────
+
+PRICES_TTL_S = 120      # the Cache-Control ArenaNet sends with prices
+PRICES_SHOWN = 5        # items a call gives prices for
+# Gold, or gems, one call may exchange: the copper fits ArenaNet's numbers.
+EXCHANGE_MAX = 100_000
+COPPER_PER_GOLD = 10_000
+# (when fetched (monotonic), the entry, or None for an item not listed)
+_PRICES: dict[int, tuple[float, dict | None]] = {}
+_PRICES_LOCK = threading.Lock()
+
+
+def _prices(ids: list[int]) -> dict[int, dict]:
+    """The Trading Post's prices of `ids`, by id; an item it does not list
+    is left out. Public, and each, listed or not, kept PRICES_TTL_S."""
+    now = time.monotonic()
+    with _PRICES_LOCK:
+        for old in [i for i, (at, _) in _PRICES.items() if now - at >= PRICES_TTL_S]:
+            del _PRICES[old]
+        kept = {i: _PRICES[i][1] for i in ids if i in _PRICES}
+    wanted = [i for i in ids if i not in kept]
+    if wanted:
+        got = {e["id"]: e for e in gw2_client.get_many("/v2/commerce/prices", wanted)
+               if isinstance(e, dict) and _whole(e.get("id")) in wanted}
+        at = time.monotonic()
+        with _PRICES_LOCK:
+            for i in wanted:
+                _PRICES[i] = (at, got.get(i))
+                kept[i] = got.get(i)
+    return {i: entry for i, entry in kept.items() if entry is not None}
+
+
+def _positive(value) -> int | None:
+    value = _whole(value)
+    return value if value is not None and value > 0 else None
+
+
+def _price_line(name: str, entry: dict) -> str:
+    """An item's lowest listing and highest buy order, each a unit's, and
+    how many."""
+    def side(which):
+        part = entry.get(which) if isinstance(entry.get(which), dict) else {}
+        price, many = _positive(part.get("unit_price")), _positive(part.get("quantity"))
+        return (price, many) if price and many else None
+
+    sells, buys = side("sells"), side("buys")
+    selling = f"sells from {coins(sells[0])} each ({sells[1]:,} listed)" if sells else "nobody is selling it"
+    buying = f"buy orders up to {coins(buys[0])} each ({buys[1]:,} wanted)" if buys else "no buy orders"
+    return f"{name}: {selling}; {buying}."
+
+
+def _rate(path: str, quantity: int) -> tuple[int, int] | None:
+    """(what `quantity` exchanges for, at what a gem) at the gem exchange
+    now; None when ArenaNet says it is too few."""
+    try:
+        data = gw2_client.get(path, params={"quantity": quantity}).data
+    except gw2_client.TooFew:
+        return None
+    data = data if isinstance(data, dict) else {}
+    got, per = _whole(data.get("quantity")), _positive(data.get("coins_per_gem"))
+    if got is None or per is None:
+        raise gw2_client.Unavailable()
+    return (got, per) if got > 0 else None
+
+
+def _gems_for(gold: int) -> str:
+    # ArenaNet's quantity is copper: the 2019 bot divided gems by 10,000.
+    rate = _rate("/v2/commerce/exchange/coins", gold * COPPER_PER_GOLD)
+    if rate is None:
+        return f"ArenaNet will not exchange as little as {gold:,} gold."
+    return f"Buying gems with {gold:,} gold gets {_count(rate[0], 'gem')} now, at {coins(rate[1])} a gem."
+
+
+def _gold_for(gems: int) -> str:
+    rate = _rate("/v2/commerce/exchange/gems", gems)
+    if rate is None:
+        return f"ArenaNet will not exchange as few as {_count(gems, 'gem')}."
+    return f"Selling {_count(gems, 'gem')} gets {coins(rate[0])} now, at {coins(rate[1])} a gem."
+
+
+def _priced(item, gold_to_gems, gems_to_gold) -> str:
+    lines: list[str] = []
+    asked = _tidy(item, gw2_items.NAME_MAX)
+    if asked:
+        found, notes = _items(asked)
+        shown = found[:PRICES_SHOWN]
+        prices = _prices([i.id for i in shown]) if shown else {}
+        lines += [_price_line(i.name, prices[i.id]) if i.id in prices else f"{i.name}: not on the Trading Post."
+                  for i in shown]
+        if len(found) > PRICES_SHOWN:
+            # Not how many: the search stops at gw2_items.FOUND_MAX.
+            lines.append("Other items match too: ask by the whole name for one of them.")
+        lines += notes
+    for amount, unit, answer in ((gold_to_gems, "gold", _gems_for), (gems_to_gold, "gems", _gold_for)):
+        if amount == 0:
+            continue
+        # Refused before ArenaNet is asked anything.
+        if _whole(amount) is None or not 0 < amount <= EXCHANGE_MAX:
+            lines.append(f"An amount to exchange is a whole number of {unit}, from 1 to {EXCHANGE_MAX:,}.")
+            continue
+        lines.append(answer(amount))
+    return "\n".join(lines) or "Name an item, or an amount of gold or gems to exchange."
+
+
+def _make_prices(user_id: str) -> BaseTool:
+    @tool(parse_docstring=True)
+    def gw2_prices(config: RunnableConfig, item: str = "", gold_to_gems: int = 0, gems_to_gold: int = 0) -> str:
+        """Guild Wars 2's Trading Post prices for an item, and what gold and gems exchange for now.
+
+        Args:
+            config: The RunnableConfig.
+            item: The item's name, such as "Mystic Coin"; leave it empty to ask only about the gem exchange.
+            gold_to_gems: Gold to change into gems, in whole gold, such as 100; 0 for none.
+            gems_to_gold: Gems to change into gold, such as 400; 0 for none.
+        """
+        return _public(user_id, config, "gw2_prices", lambda: _priced(item, gold_to_gems, gems_to_gold))
+
+    return gw2_prices
+
+
+PRICES_LINE = "Guild Wars 2 Trading Post prices of items, and the gem exchange: gold to gems and gems to gold."
+
+
+# ── gw2_find_item ────────────────────────────────────────────────────────────
+
+PLACES_SHOWN = 8    # places listed for one item
+# After a place: a rune, sigil or infusion slotted into an item there.
+SLOTTED = ", slotted into gear"
+# Gear a character holds itself, worn or in another equipment tab: a piece
+# from the legendary armory is counted there.
+_OWN_GEAR = frozenset({"Equipped", "Armory"})
+# Gear from the legendary armory: what is slotted into it is named, not
+# counted, as the armory may share it between characters and tabs. So is a
+# legendary rune, sigil or infusion slotted anywhere: the armory holds one,
+# however much gear it fills.
+_ARMORY_GEAR = frozenset({"EquippedFromLegendaryArmory", "LegendaryArmory"})
+_SHARED = "slotted into gear, not counted (the legendary armory may share it between characters and gear): "
+# (when fetched (monotonic), every item the legendary armory can hold)
+_ARMORY_ITEMS: tuple[float, frozenset[int]] | None = None
+_ARMORY_ITEMS_LOCK = threading.Lock()
+
+
+def _armory_items() -> frozenset[int]:
+    """Every item the legendary armory can hold (/v2/legendaryarmory): public,
+    and asked for at most once a day. An extra: when ArenaNet cannot say,
+    none, and it is asked again next time."""
+    global _ARMORY_ITEMS
+    with _ARMORY_ITEMS_LOCK:
+        if _ARMORY_ITEMS is not None and time.monotonic() - _ARMORY_ITEMS[0] < _NAMES_TTL_S:
+            return _ARMORY_ITEMS[1]
+    try:
+        data = gw2_client.get("/v2/legendaryarmory").data
+    except (gw2_client.GW2Error, httpx.HTTPError):
+        return frozenset()
+    ids = frozenset(i for i in data if _whole(i) is not None) if isinstance(data, list) else frozenset()
+    if ids:
+        with _ARMORY_ITEMS_LOCK:
+            _ARMORY_ITEMS = (time.monotonic(), ids)
+    return ids
+
+
+def _needs(called: str, scopes) -> str:
+    if not scopes:
+        return f"{called} (needs a permission your key lacks)"
+    return f"{called} (needs the {' and '.join(scopes)} permission{'s' if len(scopes) > 1 else ''})"
+
+
+def _add(held: dict[int, dict[str, int]], item_id: int, place: str, count: int) -> None:
+    places = held[item_id]
+    places[place] = places.get(place, 0) + count
+
+
+def _tally(slots, place: str, held: dict[int, dict[str, int]]) -> None:
+    """What `slots` (ArenaNet's: {id, count, upgrades, infusions}, or null)
+    hold of the items in `held`, counted into held[id][place]. An upgrade
+    or infusion slotted into one is counted apart, at place + SLOTTED."""
+    for slot in slots if isinstance(slots, list) else ():
+        if not isinstance(slot, dict):
+            continue
+        count = _whole(slot.get("count", 1))
+        if _whole(slot.get("id")) in held and count is not None and count > 0:
+            _add(held, slot["id"], place, count)
+        for kind in ("upgrades", "infusions"):
+            for inner in slot.get(kind) if isinstance(slot.get(kind), list) else ():
+                if _whole(inner) in held:
+                    _add(held, inner, f"{place}{SLOTTED}", 1)
+
+
+def _on_characters(data, wearing: bool, held: dict[int, dict[str, int]], shared: dict[int, list[str]]) -> None:
+    """Bags, and with `wearing` gear, of every character, into `held`; whose
+    gear from the legendary armory has an item slotted into it, into
+    `shared`."""
+    for c in data if isinstance(data, list) else ():
+        name = _tidy(c.get("name"), 40) if isinstance(c, dict) else ""
+        if not name:
+            continue
+        bags = [b for b in c.get("bags") or () if isinstance(b, dict)] if isinstance(c.get("bags"), list) else []
+        _tally(bags, f"{name}'s bags", held)        # a bag itself
+        for bag in bags:
+            _tally(bag.get("inventory"), f"{name}'s bags", held)
+        if wearing and isinstance(c.get("equipment"), list):
+            _tally([e for e in c["equipment"] if isinstance(e, dict) and e.get("location") in _OWN_GEAR],
+                   f"{name}'s equipment", held)
+            for e in c["equipment"]:
+                if not isinstance(e, dict) or e.get("location") not in _ARMORY_GEAR:
+                    continue
+                for kind in ("upgrades", "infusions"):
+                    for inner in e.get(kind) if isinstance(e.get(kind), list) else ():
+                        where = f"{name}'s gear from the legendary armory"
+                        if _whole(inner) in held and where not in shared.setdefault(inner, []):
+                            shared[inner].append(where)
+
+
+def _find(key: str, found: list, notes: list[str], granted: frozenset, taken) -> str:
+    """Where `found` are held: each place asked for only with the permissions
+    it needs, and the rest named. A place ArenaNet cannot show is named too;
+    when it can show none, its first error is raised."""
+    held: dict[int, dict[str, int]] = {i.id: {} for i in found}
+    shared: dict[int, list[str]] = {}
+    lacking: list[str] = []
+    failed: list[str] = []
+    errors: list[Exception] = []
+    answered: list[bool] = []
+
+    def look(called: str, needs: tuple[str, ...], path: str, read, params=None) -> None:
+        missing = [scope for scope in needs if scope not in granted]
+        if missing:
+            lacking.append(_needs(called, missing))
+            return
+        try:
+            data = gw2_client.get(path, key=key, params=params).data
+        except gw2_client.ScopeMissing as e:
+            lacking.append(_needs(called, e.scopes))
+            return
+        except (gw2_client.Unavailable, gw2_client.Disabled, gw2_client.NotFound, gw2_client.Refused,
+                httpx.HTTPError) as e:
+            failed.append(called)
+            errors.append(e)
+            return
+        taken()
+        answered.append(True)
+        read(data)
+
+    look("your bank", (), "/v2/account/bank", lambda d: _tally(d, "Bank", held))
+    look("your material storage", (), "/v2/account/materials", lambda d: _tally(d, "Material storage", held))
+    look("your shared inventory slots", (), "/v2/account/inventory",
+         lambda d: _tally(d, "Shared inventory slots", held))
+    gear_lacks = [scope for scope in ("builds", "characters") if scope not in granted]
+    look("your characters' bags" if gear_lacks else "your characters' bags and gear", ("characters",),
+         "/v2/characters", lambda d: _on_characters(d, not gear_lacks, held, shared), params={"ids": "all"})
+    if gear_lacks:
+        lacking.append(_needs("what your characters wear", gear_lacks))
+    look("your legendary armory", ("unlocks",), "/v2/account/legendaryarmory",
+         lambda d: _tally(d, "Legendary armory", held))
+    if not answered and errors:
+        raise errors[0]
+    slotted = {i for i, places in held.items() if any(place.endswith(SLOTTED) for place in places)}
+    for i in (slotted & _armory_items()) if slotted else ():
+        for place in [place for place in held[i] if place.endswith(SLOTTED)]:
+            del held[i][place]
+            shared.setdefault(i, []).append(place[:-len(SLOTTED)])   # each place is held's once
+
+    lines: list[str] = []
+    for item in found:
+        places = list(held[item.id].items())
+        if places:
+            lines.append(f"{item.name}: {sum(count for _, count in places):,} in all")
+            lines += [f"- {place}: {count:,}" for place, count in places[:PLACES_SHOWN]]
+            if len(places) > PLACES_SHOWN:
+                lines.append(f"- …and {len(places) - PLACES_SHOWN} more places")
+        if shared.get(item.id):
+            lines.append(f"{'- Also ' if places else f'{item.name}: '}{_SHARED}{', '.join(shared[item.id])}")
+    after: list[str] = []
+    nowhere = [item.name for item in found if not held[item.id] and not shared.get(item.id)]
+    if nowhere:
+        after.append(("Held nowhere searched: " if lines else "None of these is held anywhere searched: ")
+                     + ", ".join(nowhere) + ".")
+    after += notes
+    if lacking:
+        after.append("Not searched: " + "; ".join(lacking) + ".")
+    if failed:
+        after.append(f"ArenaNet could not show {_and(failed)} just now, so "
+                     f"{'it was' if len(failed) == 1 else 'they were'} not searched.")
+    return _fitted(lines, after)
+
+
+def _fitted(lines: list[str], after: list[str]) -> str:
+    """`lines`, then `after`, in MAX_CHARS. When too long, `lines` lose their
+    last whole lines, never part of one, which could show a count cut short;
+    `after`, which says what went unread, is kept whole."""
+    said, tail = "\n".join(lines), "\n".join(after)
+    keep = MAX_CHARS - (len(tail) + 1 if tail else 0)
+    if said and len(said) > keep:
+        at = said.rfind("\n", 0, max(0, keep - len(_CUT) + 1))
+        said = said[:at].rstrip() + _CUT if at > 0 else _CUT.lstrip()
+    return "\n".join(part for part in (said, tail) if part)
+
+
+def _make_find(user_id: str) -> BaseTool:
+    @tool(parse_docstring=True)
+    def gw2_find_item(config: RunnableConfig, name: str) -> str:
+        """Where the person's own Guild Wars 2 items are, and how many: the bank, material storage, shared inventory slots, characters' bags and gear, and the legendary armory.
+
+        Args:
+            config: The RunnableConfig.
+            name: The item's name, such as "Mystic Coin" or "ectoplasm".
+        """
+        looked: list = []
+
+        def first():
+            # The index, before the key is claimed: a name it lacks sends nothing.
+            found, notes = _items(name)
+            looked.append((found, notes))
+            return None if found else "\n".join(notes)
+
+        return _answer(user_id, config, "gw2_find_item", ("inventories",),
+                       lambda key, taken, granted: _find(key, *looked[0], granted, taken), first=first)
+
+    return gw2_find_item
+
+
+FIND_LINE = ("Where the person's own Guild Wars 2 items are: the bank, material storage, bags, gear and the "
+             "legendary armory.")
+
+
 def make_gw2_tools(user_id: str, permissions) -> dict[str, tuple[BaseTool, str]]:
     """The tools a person with a usable key is offered, each only with the
     permissions it needs. `user_id` is resolved, as the executor's is."""
@@ -803,4 +1194,9 @@ def make_gw2_tools(user_id: str, permissions) -> dict[str, tuple[BaseTool, str]]
     tools: dict[str, tuple[BaseTool, str]] = {"gw2_account": (_make_account(user_id), ACCOUNT_LINE)}
     if "wallet" in granted:
         tools["gw2_wallet"] = (_make_wallet(user_id), WALLET_LINE)
+    # Public, but offered only to a person with a key (plans/15, open
+    # question 3): it keeps everyone else's prompt free of Guild Wars 2.
+    tools["gw2_prices"] = (_make_prices(user_id), PRICES_LINE)
+    if "inventories" in granted:
+        tools["gw2_find_item"] = (_make_find(user_id), FIND_LINE)
     return tools

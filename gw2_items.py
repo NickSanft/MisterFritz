@@ -8,8 +8,8 @@ few MB, all of it public.
 
 - **The brain owns the job.** start() runs it on a thread of its own at the
   brain's start (main_discord, main_telegram, main_local), when GW2_ENABLED
-  is on and somebody has a usable key. kick() runs it from a tool (G6's
-  second commit wires the tools in). Never from
+  is on and somebody has a usable key. kick() runs it from the tools that
+  name items (gw2_prices, gw2_find_item) when it is due. Never from
   registering a key, which may happen in the host command, a process that
   lives for seconds.
 - **What a run asks.** /v2/build. When that says the index is current, that

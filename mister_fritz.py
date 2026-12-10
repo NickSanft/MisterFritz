@@ -534,6 +534,8 @@ TOOL_NOTICES = {
     "desk_note": "📌 Seeing to the note on my desk.",
     "gw2_account": "🗺️ Looking over your Guild Wars 2 account.",
     "gw2_wallet": "💰 Counting your Guild Wars 2 purse.",
+    "gw2_prices": "⚖️ Enquiring at the Trading Post.",
+    "gw2_find_item": "🧳 Searching your Guild Wars 2 storage and bags.",
     "list_directory": "🗂️ Surveying the workspace.",
     "read_file": "📖 Reading the file.",
     "write_file": "✒️ Setting it down in writing.",

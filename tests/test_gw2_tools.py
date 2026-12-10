@@ -327,12 +327,13 @@ class TestTheWallet(GW2Case):
         self.save()
         tool = self.wallet()
         self.assertEqual(set(tool.args), {"currency"})
-        self.assertEqual(set(gw2_tools.NAMES), {"gw2_account", "gw2_wallet"})
+        self.assertEqual(set(gw2_tools.NAMES), {"gw2_account", "gw2_wallet", "gw2_prices", "gw2_find_item"})
 
     def test_offered_only_with_the_wallet_permission(self):
-        self.assertEqual(set(gw2_tools.make_gw2_tools("discord-1", ("account", "characters"))), {"gw2_account"})
+        self.assertEqual(set(gw2_tools.make_gw2_tools("discord-1", ("account", "characters"))),
+                         {"gw2_account", "gw2_prices"})
         made = gw2_tools.make_gw2_tools("discord-1", ("account", "wallet"))
-        self.assertEqual(set(made), {"gw2_account", "gw2_wallet"})
+        self.assertEqual(set(made), {"gw2_account", "gw2_wallet", "gw2_prices"})
         self.assertEqual(made["gw2_wallet"][1], gw2_tools.WALLET_LINE)
         self.assertEqual(made["gw2_account"][1], gw2_tools.ACCOUNT_LINE)
 
@@ -1417,7 +1418,8 @@ class TestTheGateInTheExecutor(_ExecutorCase):
         rebuilt, _, _ = self.offered(**_DM)
         self.assertEqual(rebuilt, first)
         [key] = [k for k in mister_fritz._AGENT_CACHE if k[2] == "discord-1" and len(k[4]) > 1][-1:]
-        self.assertEqual(key[4], ("gw2_account", "gw2_wallet", ("gw2", gw2_store.status("discord-1").rev)))
+        self.assertEqual(key[4], ("gw2_account", "gw2_wallet", "gw2_prices",
+                                  ("gw2", gw2_store.status("discord-1").rev)))
 
     def test_two_people_in_one_channel_never_share(self):
         self.save()
@@ -1471,7 +1473,7 @@ class TestTheGateInTheExecutor(_ExecutorCase):
                 patch.object(fritz_utils, "COMPANION_TOKEN", "a-test-token"), \
                 patch.object(fritz_utils, "ADMIN_PANEL_PASSWORD", "a-test-password"):
             self.assertEqual(set(mister_fritz._per_user_tools("discord-1", surface="desk", private=True)[0]),
-                             {"desk_note", "gw2_account", "gw2_wallet"})
+                             {"desk_note", "gw2_account", "gw2_wallet", "gw2_prices"})
             for broken in ((gw2_store, "status"), (gw2_store, "usable"), (gw2_tools, "make_gw2_tools"),
                            (gw2_tools, "gate")):
                 with self.subTest(broken=broken[1]), \
@@ -1494,7 +1496,8 @@ class TestTheGateInTheExecutor(_ExecutorCase):
         self.assertEqual(mister_fritz._per_user_tools("discord-1", **_GUILD), ({}, ()))
         self.assertEqual(mister_fritz._per_user_tools("discord-1"), ({}, ()))
         tools, decided = mister_fritz._per_user_tools("discord-1", **_DM)
-        self.assertEqual(decided, ("gw2_account", "gw2_wallet", ("gw2", gw2_store.status("discord-1").rev)))
+        self.assertEqual(decided, ("gw2_account", "gw2_wallet", "gw2_prices",
+                                   ("gw2", gw2_store.status("discord-1").rev)))
         self.assertTrue(mister_fritz._gw2_open(decided))
         self.assertFalse(mister_fritz._gw2_open(("desk_note",)))
 
