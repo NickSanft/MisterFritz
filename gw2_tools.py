@@ -335,6 +335,11 @@ def _wallet(key: str, currency: str, taken=lambda: None) -> str:
     return "\n".join(lines)
 
 
+def wallet(user_id: str, config, currency: str = "", *, called: str = "gw2_wallet") -> str:
+    """The wallet, for gw2_wallet and /gw2 wallet."""
+    return _answer(user_id, config, called, ("wallet",), lambda key, taken, _: _wallet(key, currency, taken))
+
+
 def _make_wallet(user_id: str) -> BaseTool:
     @tool(parse_docstring=True)
     def gw2_wallet(config: RunnableConfig, currency: str = "") -> str:
@@ -344,7 +349,7 @@ def _make_wallet(user_id: str) -> BaseTool:
             config: The RunnableConfig.
             currency: The currency or currencies asked about, by name, such as "Karma" or "laurels, badges of honor"; leave it empty for the main ones.
         """
-        return _answer(user_id, config, "gw2_wallet", ("wallet",), lambda key, taken, _: _wallet(key, currency, taken))
+        return wallet(user_id, config, currency)
 
     return gw2_wallet
 
@@ -783,6 +788,29 @@ _KINDS = Literal["dyes", "skins", "minis", "gliders", "mailcarriers", "finishers
                  "nodes", "cats"]
 
 
+def account(user_id: str, config, what: str, character: str = "", kind: str | None = None, *,
+            called: str = "gw2_account") -> str:
+    """One part of the account (_SECTIONS), for gw2_account and /gw2's commands."""
+    needs = _SECTIONS[what]
+    if what == "unlocks" and kind in UNLOCKS:
+        needs = needs + UNLOCKS[kind][2]
+
+    def work(key, taken, granted):
+        if what == "summary":
+            return _summary(key, taken)
+        if what == "characters":
+            return _characters(key, taken)
+        if what == "equipment":
+            return _equipment(key, character, taken)
+        if what == "vault":
+            return _vault(key, taken)
+        if what == "progress":
+            return _progress(key, taken)
+        return _unlocks(key, kind, granted, taken)
+
+    return _answer(user_id, config, called, needs, work, public=_public_dailies if what == "vault" else None)
+
+
 def _make_account(user_id: str) -> BaseTool:
     @tool(parse_docstring=True)
     def gw2_account(config: RunnableConfig,
@@ -796,25 +824,7 @@ def _make_account(user_id: str) -> BaseTool:
             character: For "equipment": the character's name.
             kind: For "unlocks": the collection asked about, such as "skins" for skins; leave it out only to count every collection.
         """
-        needs = _SECTIONS[what]
-        if what == "unlocks" and kind in UNLOCKS:
-            needs = needs + UNLOCKS[kind][2]
-
-        def work(key, taken, granted):
-            if what == "summary":
-                return _summary(key, taken)
-            if what == "characters":
-                return _characters(key, taken)
-            if what == "equipment":
-                return _equipment(key, character, taken)
-            if what == "vault":
-                return _vault(key, taken)
-            if what == "progress":
-                return _progress(key, taken)
-            return _unlocks(key, kind, granted, taken)
-
-        return _answer(user_id, config, "gw2_account", needs, work,
-                       public=_public_dailies if what == "vault" else None)
+        return account(user_id, config, what, character, kind)
 
     return gw2_account
 
@@ -964,6 +974,12 @@ def _priced(item, gold_to_gems, gems_to_gold) -> str:
     return "\n".join(lines) or "Name an item, or an amount of gold or gems to exchange."
 
 
+def prices(user_id: str, config, item: str = "", gold_to_gems: int = 0, gems_to_gold: int = 0, *,
+           called: str = "gw2_prices") -> str:
+    """Prices and the gem exchange, for gw2_prices and /gw2 price and exchange."""
+    return _public(user_id, config, called, lambda: _priced(item, gold_to_gems, gems_to_gold))
+
+
 def _make_prices(user_id: str) -> BaseTool:
     @tool(parse_docstring=True)
     def gw2_prices(config: RunnableConfig, item: str = "", gold_to_gems: int = 0, gems_to_gold: int = 0) -> str:
@@ -975,7 +991,7 @@ def _make_prices(user_id: str) -> BaseTool:
             gold_to_gems: Gold to change into gems, in whole gold, such as 100; 0 for none.
             gems_to_gold: Gems to change into gold, such as 400; 0 for none.
         """
-        return _public(user_id, config, "gw2_prices", lambda: _priced(item, gold_to_gems, gems_to_gold))
+        return prices(user_id, config, item, gold_to_gems, gems_to_gold)
 
     return gw2_prices
 
@@ -1158,6 +1174,20 @@ def _fitted(lines: list[str], after: list[str]) -> str:
     return "\n".join(part for part in (said, tail) if part)
 
 
+def find_item(user_id: str, config, name: str, *, called: str = "gw2_find_item") -> str:
+    """Where an item is, for gw2_find_item and /gw2 find."""
+    looked: list = []
+
+    def first():
+        # The index, before the key is claimed: a name it lacks sends nothing.
+        found, notes = _items(name)
+        looked.append((found, notes))
+        return None if found else "\n".join(notes)
+
+    return _answer(user_id, config, called, ("inventories",),
+                   lambda key, taken, granted: _find(key, *looked[0], granted, taken), first=first)
+
+
 def _make_find(user_id: str) -> BaseTool:
     @tool(parse_docstring=True)
     def gw2_find_item(config: RunnableConfig, name: str) -> str:
@@ -1167,22 +1197,80 @@ def _make_find(user_id: str) -> BaseTool:
             config: The RunnableConfig.
             name: The item's name, such as "Mystic Coin" or "ectoplasm".
         """
-        looked: list = []
-
-        def first():
-            # The index, before the key is claimed: a name it lacks sends nothing.
-            found, notes = _items(name)
-            looked.append((found, notes))
-            return None if found else "\n".join(notes)
-
-        return _answer(user_id, config, "gw2_find_item", ("inventories",),
-                       lambda key, taken, granted: _find(key, *looked[0], granted, taken), first=first)
+        return find_item(user_id, config, name)
 
     return gw2_find_item
 
 
 FIND_LINE = ("Where the person's own Guild Wars 2 items are: the bank, material storage, bags, gear and the "
              "legendary armory.")
+
+
+# ── Character names, for /gw2 equip's autocomplete ──────────────────────────
+
+CHARACTERS_KEPT_S = 600     # how long names are kept (plans/15: ten minutes)
+CHARACTERS_RETRY_S = 60     # between asks for one person's names
+# user_id: (when (monotonic), the rev of the key they came with, the names)
+_KNOWN: dict[str, tuple[float, int, tuple[str, ...]]] = {}
+# user_id: when their names were last asked for (monotonic)
+_ASKED: dict[str, float] = {}
+_KNOWN_LOCK = threading.Lock()
+
+
+def known_characters(user_id: str, rev: int | None) -> tuple[str, ...] | None:
+    """The names of `user_id`'s characters kept for their key at `rev`,
+    asking nobody: None when none are. With rev None (no usable key), or
+    another rev, what is kept is dropped. So is anyone's that is old."""
+    now = time.monotonic()
+    with _KNOWN_LOCK:
+        for who in [who for who, kept in _KNOWN.items() if now - kept[0] >= CHARACTERS_KEPT_S]:
+            del _KNOWN[who]
+        kept = _KNOWN.get(user_id)
+        if kept is not None and kept[1] != rev:      # no rev is None
+            del _KNOWN[user_id]
+            return None
+        return kept[2] if kept is not None else None
+
+
+def forget_characters(user_id: str) -> None:
+    with _KNOWN_LOCK:
+        _KNOWN.pop(user_id, None)
+        _ASKED.pop(user_id, None)
+
+
+def learn_characters(user_id: str) -> None:
+    """On a pool thread: `user_id`'s character names asked of ArenaNet, as
+    any call is (_answer: the permission, the key's tries), and kept for
+    known_characters. At most once a CHARACTERS_RETRY_S for one person,
+    whatever came of it, so typing a name sends no request a keystroke."""
+    now = time.monotonic()
+    with _KNOWN_LOCK:
+        for who in [who for who, when in _ASKED.items() if now - when >= CHARACTERS_RETRY_S]:
+            del _ASKED[who]
+        if user_id in _ASKED:
+            return
+        _ASKED[user_id] = now
+    row = gw2_store.status(user_id)
+    # Only a key with no refusals counting: one ArenaNet is refusing is left
+    # to a command, whose refusal can end the run and say so once to the
+    # person (REJECTED_NOW); this ask's would say it to nobody (the review).
+    # _answer checks the rest.
+    if row is None or row.fail_count:
+        return
+
+    def work(key, taken, _):
+        data = gw2_client.get("/v2/characters", key=key).data
+        taken()
+        tidied = (_tidy(name, 40) for name in data) if isinstance(data, list) else ()
+        names = tuple(dict.fromkeys(name for name in tidied if name))
+        with _KNOWN_LOCK:
+            _KNOWN[user_id] = (time.monotonic(), row.rev, names)
+        return ""
+
+    try:
+        _answer(user_id, None, "gw2 character names", ("characters",), work)
+    except Exception as e:  # noqa: BLE001 - autocomplete does without
+        logger.info("gw2: could not list characters for autocomplete (%s)", type(e).__name__)
 
 
 def make_gw2_tools(user_id: str, permissions) -> dict[str, tuple[BaseTool, str]]:

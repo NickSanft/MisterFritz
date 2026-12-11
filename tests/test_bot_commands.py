@@ -912,7 +912,9 @@ class TestGuildWars2Registration(ArenaNetCase, unittest.IsolatedAsyncioTestCase)
         cog = self.gw2_cog()
         self.assertEqual(cog.gw2.name, "gw2")
         self.assertIn("/gw2 register", cog.gw2.description)
-        self.assertEqual({c.name for c in cog.gw2.commands}, {"register", "status", "forget"})
+        self.assertEqual({c.name for c in cog.gw2.commands},
+                         {"register", "status", "forget", "account", "characters", "equip", "masteries", "vault",
+                          "unlocks", "wallet", "find", "price", "exchange"})     # the data commands: G7
         for command in (cog.gw2, *cog.gw2.commands):
             self.assertLessEqual(len(command.description), 100)
         form = bot_commands._GW2KeyForm()

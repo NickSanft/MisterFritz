@@ -10,6 +10,7 @@ import time
 from typing import Optional
 
 import discord
+import httpx
 from discord import app_commands
 from discord.ext import commands
 
@@ -39,6 +40,7 @@ from mister_fritz import ask_stuff
 from observability import METRICS, audit_log, get_health_snapshot
 import gw2_client
 import gw2_store
+import gw2_tools
 import privacy
 from scheduler import when as schedule_when
 import relay_format
@@ -400,8 +402,15 @@ _GW2_REGISTER = "/gw2 register"
 _GW2_NOT_A_KEY = ("That is not a Guild Wars 2 API key. Make one at account.arena.net/applications "
                   "and paste it whole.")
 _GW2_FAILED = "I could not do that just now. Try again shortly."
+_GW2_SLOW = "ArenaNet did not answer just now. Try again shortly."
+_GW2_SHARE = "Show the answer to everyone here, not only to you"
+# How long /gw2 equip's autocomplete waits for character names it has to ask
+# for: Discord drops an answer after three seconds.
+_GW2_NAMES_WAIT_S = 2.0
 # /help's field, for somebody who has registered a key, and only for them.
 _GW2_HELP = (
+    "\u2022 `/gw2 account`, `characters`, `equip`, `masteries`, `vault`, `unlocks`, `wallet`, `find`, "
+    "`price`, `exchange` \u2014 your account and the Trading Post, shown only to you unless you `share`\n"
     "\u2022 `/gw2 status` \u2014 the key I hold for you, and what it allows\n"
     "\u2022 `/gw2 register` \u2014 replace it, with one that allows more\n"
     "\u2022 `/gw2 forget` \u2014 delete it"
@@ -424,6 +433,37 @@ async def _gw2_say(interaction: discord.Interaction, text: str) -> None:
             await interaction.response.send_message(text, ephemeral=True)
     except Exception as e:
         logger.warning("could not deliver a /gw2 answer: %s", type(e).__name__)
+
+
+def _gw2_made_safe(text: str) -> str:
+    """A /gw2 answer fit to send: it can say back what the person typed, and
+    shared, a typed [link](...) would be Fritz's. So its markdown is escaped
+    and every '[' with it: escape_markdown escapes a link's first '[' only,
+    with one greedy match a line, which left a second or nested link live.
+    Control and format characters go too (relay's plain), line by line."""
+    return "\n".join("\\[".join(discord.utils.escape_markdown(part) for part in _plain(line).split("["))
+                     for line in text.split("\n"))
+
+
+async def _gw2_send(interaction: discord.Interaction, text: str, share: bool) -> None:
+    """A /gw2 data command's answer, made safe, in pieces Discord takes, to
+    the person alone unless they chose to share it, never letting a failure
+    to send it escape. No mentions, and no previews of a typed address."""
+    try:
+        for chunk in split_into_chunks(_gw2_made_safe(text)) or [_GW2_FAILED]:
+            await interaction.followup.send(chunk, ephemeral=not share, suppress_embeds=True,
+                                            allowed_mentions=discord.AllowedMentions.none())
+    except Exception as e:
+        logger.warning("could not deliver a /gw2 answer: %s", type(e).__name__)
+
+
+async def _gw2_learn_characters(user_id: str) -> None:
+    """For /gw2 equip's autocomplete: the caller's character names, asked
+    for on the pool, for a later keystroke to offer."""
+    try:
+        await run_blocking(gw2_tools.learn_characters, user_id)
+    except Exception as e:
+        logger.info("could not list GW2 characters: %s", type(e).__name__)
 
 
 async def _require_gw2(interaction: discord.Interaction):
@@ -1844,12 +1884,17 @@ class GW2Commands(commands.Cog):
 
     Discord cannot hide a command from one user, so everybody sees /gw2; its
     description is how somebody finds out how to opt in. register, status and
-    forget work for anyone. Every answer is ephemeral, and none says the key:
-    only its last four characters.
+    forget work for anyone; the data commands (G7) only for somebody with a
+    usable key. Every answer is ephemeral, but a data command's when its
+    caller chooses `share`, and none says the key: only its last four
+    characters.
     """
 
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        # Autocomplete's asks for character names, by resolved id, held till
+        # they finish: a keystroke while one is under way waits on it.
+        self._learning: dict[str, asyncio.Task] = {}
 
     async def cog_app_command_error(self, interaction: discord.Interaction,
                                     error: app_commands.AppCommandError) -> None:
@@ -1896,9 +1941,145 @@ class GW2Commands(commands.Cog):
         try:
             # As presented, unresolved: the store resolves it once, and also
             # matches the id as typed, as /forget all does.
-            done = await run_blocking(gw2_store.forget, _identity(interaction))
+            typed = _identity(interaction)
+            done = await run_blocking(gw2_store.forget, typed)
         except Exception as e:
             logger.warning("/gw2 forget could not reach the store: %s", type(e).__name__)
             await _gw2_say(interaction, _GW2_FAILED)
             return
+        gw2_tools.forget_characters(fritz_utils.resolve_identity(typed))
         await _gw2_say(interaction, gw2_store.describe_forget(done))
+
+    # ── The data commands (G7): what the GW2 tools tell the model ───────────
+
+    async def _data(self, interaction: discord.Interaction, share: bool, called: str, run) -> None:
+        """One data command: deferred, to the person alone unless `share`;
+        their key checked (_require_gw2); then `run(user_id)` on the pool,
+        the summary a GW2 tool gives the model (gw2_tools), sent as it is.
+        A refusal ArenaNet gives is said in its fixed words."""
+        METRICS.increment(f"discord_commands.gw2.{called}")
+        await interaction.response.defer(ephemeral=not share, thinking=True)
+        row = await _require_gw2(interaction)
+        if row is None:
+            return
+        try:
+            said = await run_blocking(run, row.user_id)
+        except gw2_client.GW2Error as e:
+            said = str(e)
+        except httpx.HTTPError:
+            said = _GW2_SLOW
+        except Exception as e:
+            logger.warning("/gw2 %s failed: %s", called, type(e).__name__)
+            said = _GW2_FAILED
+        await _gw2_send(interaction, said, share)
+
+    @gw2.command(name="account", description="Your Guild Wars 2 account: expansions, hours played, fractals, WvW, daily AP")
+    @app_commands.describe(share=_GW2_SHARE)
+    async def gw2_account(self, interaction: discord.Interaction, share: bool = False):
+        await self._data(interaction, share, "account",
+                         lambda user: gw2_tools.account(user, None, "summary", called="/gw2 account"))
+
+    @gw2.command(name="characters", description="Your Guild Wars 2 characters, most played first")
+    @app_commands.describe(share=_GW2_SHARE)
+    async def gw2_characters(self, interaction: discord.Interaction, share: bool = False):
+        await self._data(interaction, share, "characters",
+                         lambda user: gw2_tools.account(user, None, "characters", called="/gw2 characters"))
+
+    @gw2.command(name="equip", description="What one of your Guild Wars 2 characters wears")
+    @app_commands.describe(character="The character's name", share=_GW2_SHARE)
+    async def gw2_equip(self, interaction: discord.Interaction, character: app_commands.Range[str, 1, 40],
+                        share: bool = False):
+        await self._data(interaction, share, "equip",
+                         lambda user: gw2_tools.account(user, None, "equipment", character, called="/gw2 equip"))
+
+    @gw2_equip.autocomplete("character")
+    async def _gw2_equip_character(self, interaction: discord.Interaction,
+                                   current: str) -> list[app_commands.Choice[str]]:
+        # Kept names, read on the event loop as relay's are: autocomplete
+        # cannot defer and has three seconds, and the pool can be full of
+        # model turns for minutes. With none kept, they are asked for on the
+        # pool and waited for up to _GW2_NAMES_WAIT_S: Discord asks once as
+        # the option is reached, and a list empty then stayed empty until
+        # the person typed (the owner's check). Slower, a later keystroke
+        # has them. canonical_user_id, not _identity, which writes to the
+        # alias table.
+        user_id = fritz_utils.resolve_identity(canonical_user_id("discord", interaction.user.id))
+        try:
+            row = gw2_store.status(user_id)
+            ready = gw2_store.usable(row)
+        except Exception as e:
+            logger.info("could not look for a GW2 key to offer characters: %s", type(e).__name__)
+            return []
+        names = gw2_tools.known_characters(user_id, row.rev if ready else None)
+        if names is None:
+            if not ready:
+                return []
+            task = self._learning.get(user_id)
+            if task is None:
+                task = asyncio.get_running_loop().create_task(_gw2_learn_characters(user_id))
+                self._learning[user_id] = task
+                task.add_done_callback(lambda done: self._learning.pop(user_id, None))
+            try:
+                # Shielded: a keystroke that stops waiting leaves the ask be.
+                await asyncio.wait_for(asyncio.shield(task), _GW2_NAMES_WAIT_S)
+            except asyncio.TimeoutError:
+                return []
+            names = gw2_tools.known_characters(user_id, row.rev) or ()    # None: the ask failed
+        needle = (current or "").casefold()
+        return [app_commands.Choice(name=name, value=name) for name in names if needle in name.casefold()][:25]
+
+    @gw2.command(name="masteries", description="Your Guild Wars 2 mastery points, and the tracks under way")
+    @app_commands.describe(share=_GW2_SHARE)
+    async def gw2_masteries(self, interaction: discord.Interaction, share: bool = False):
+        await self._data(interaction, share, "masteries",
+                         lambda user: gw2_tools.account(user, None, "progress", called="/gw2 masteries"))
+
+    @gw2.command(name="vault", description="Your Wizard's Vault, and the daily fractals, End of Dragons dailies and bounties")
+    @app_commands.describe(share=_GW2_SHARE)
+    async def gw2_vault(self, interaction: discord.Interaction, share: bool = False):
+        await self._data(interaction, share, "vault",
+                         lambda user: gw2_tools.account(user, None, "vault", called="/gw2 vault"))
+
+    @gw2.command(name="unlocks", description="How much of a Guild Wars 2 collection you have unlocked")
+    @app_commands.describe(kind="The collection; leave it out for every one", share=_GW2_SHARE)
+    @app_commands.choices(kind=[app_commands.Choice(name=called, value=kind)
+                                for kind, (_, _, _, called) in gw2_tools.UNLOCKS.items()])
+    async def gw2_unlocks(self, interaction: discord.Interaction, kind: Optional[app_commands.Choice[str]] = None,
+                          share: bool = False):
+        chosen = kind.value if kind is not None else None
+        await self._data(interaction, share, "unlocks",
+                         lambda user: gw2_tools.account(user, None, "unlocks", kind=chosen, called="/gw2 unlocks"))
+
+    @gw2.command(name="wallet", description="What is in your Guild Wars 2 wallet")
+    @app_commands.describe(currency="A currency, or several, such as \"karma, laurels\"; leave it out for the main ones",
+                           share=_GW2_SHARE)
+    async def gw2_wallet(self, interaction: discord.Interaction,
+                         currency: Optional[app_commands.Range[str, 1, 200]] = None, share: bool = False):
+        await self._data(interaction, share, "wallet",
+                         lambda user: gw2_tools.wallet(user, None, currency or "", called="/gw2 wallet"))
+
+    @gw2.command(name="find", description="Where your Guild Wars 2 items are, and how many")
+    @app_commands.describe(item="The item's name, such as \"Mystic Coin\"", share=_GW2_SHARE)
+    async def gw2_find(self, interaction: discord.Interaction, item: app_commands.Range[str, 1, 100],
+                       share: bool = False):
+        await self._data(interaction, share, "find",
+                         lambda user: gw2_tools.find_item(user, None, item, called="/gw2 find"))
+
+    @gw2.command(name="price", description="An item's Guild Wars 2 Trading Post prices")
+    @app_commands.describe(item="The item's name, such as \"Mystic Coin\"", share=_GW2_SHARE)
+    async def gw2_price(self, interaction: discord.Interaction, item: app_commands.Range[str, 1, 100],
+                        share: bool = False):
+        await self._data(interaction, share, "price",
+                         lambda user: gw2_tools.prices(user, None, item, called="/gw2 price"))
+
+    @gw2.command(name="exchange", description="What gold or gems exchange for now")
+    @app_commands.describe(gold="Gold to change into gems", gems="Gems to change into gold", share=_GW2_SHARE)
+    async def gw2_exchange(self, interaction: discord.Interaction,
+                           gold: Optional[app_commands.Range[int, 1, gw2_tools.EXCHANGE_MAX]] = None,
+                           gems: Optional[app_commands.Range[int, 1, gw2_tools.EXCHANGE_MAX]] = None,
+                           share: bool = False):
+        def run(user):
+            if not gold and not gems:
+                return "Give an amount of gold, or of gems, to exchange."
+            return gw2_tools.prices(user, None, "", gold or 0, gems or 0, called="/gw2 exchange")
+        await self._data(interaction, share, "exchange", run)

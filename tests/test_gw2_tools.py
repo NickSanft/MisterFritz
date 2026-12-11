@@ -307,7 +307,9 @@ class TestTheWallet(GW2Case):
         self.call(tool)
         self.call(tool)
         self.assertEqual(self.asked("/v2/currencies"), 1)
-        with patch.object(gw2_tools.time, "monotonic", return_value=gw2_tools._CURRENCIES[0] + 24 * 3600):
+        # A second past the day: kept + 24 h can round to under a day when the
+        # two straddle a power of two, as a machine up 12 to 36 hours makes them.
+        with patch.object(gw2_tools.time, "monotonic", return_value=gw2_tools._CURRENCIES[0] + 24 * 3600 + 1):
             self.call(tool)
         self.assertEqual(self.asked("/v2/currencies"), 2)
 
@@ -814,7 +816,7 @@ class TestTheMasteries(AccountCase):
         self.ask("progress")
         self.ask("progress")
         self.assertEqual(self.asked("/v2/masteries"), 1)
-        with patch.object(gw2_tools.time, "monotonic", return_value=gw2_tools._MASTERIES[0] + 24 * 3600):
+        with patch.object(gw2_tools.time, "monotonic", return_value=gw2_tools._MASTERIES[0] + 24 * 3600 + 1):
             self.ask("progress")
         self.assertEqual(self.asked("/v2/masteries"), 2)
         self.answer("/v2/masteries", _ok([{"id": 1, "name": "No levels", "levels": []}]))
@@ -894,7 +896,7 @@ class TestTheUnlocks(AccountCase):
         self.ask("unlocks", kind="dyes")
         self.ask("unlocks", kind="dyes")
         self.assertEqual(self.asked("/v2/colors"), 1)
-        with patch.object(gw2_tools.time, "monotonic", return_value=gw2_tools._TOTALS["/v2/colors"][0] + 24 * 3600):
+        with patch.object(gw2_tools.time, "monotonic", return_value=gw2_tools._TOTALS["/v2/colors"][0] + 24 * 3600 + 1):
             self.ask("unlocks", kind="dyes")
         self.assertEqual(self.asked("/v2/colors"), 2)
         for header in ({}, {"X-Result-Total": "lots"}, {"X-Result-Total": "0"}):

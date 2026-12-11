@@ -1,0 +1,460 @@
+"""/gw2's data commands: plans/15-guild-wars-2.md, G7.
+
+A store of each test's own, ArenaNet behind httpx.MockTransport, and an item
+index written into fritz.db (test_gw2_item_tools.ItemToolsCase). Each command
+is called as Discord would, through its callback, on a fake interaction.
+"""
+import asyncio
+import logging
+import re
+import threading
+import unittest
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import discord
+import httpx
+
+import bot_commands
+import fritz_utils
+import gw2_client
+import gw2_store
+import gw2_tools
+
+from test_bot_commands import FAKE_IDENTITY, _CHAIN, _fake_interaction  # noqa: E402
+from test_gw2_item_tools import ItemToolsCase, _price  # noqa: E402
+import test_gw2_tools  # noqa: E402  (its run of refusals; a class imported would run twice)
+from test_gw2_tools import _character, _ok, _refused  # noqa: E402
+
+_ALL = ("account", "builds", "characters", "inventories", "progression", "unlocks", "wallet")
+# Each data command, the arguments it is called with here, and what it runs:
+# (the gw2_tools function, its arguments after user_id and config).
+_COMMANDS = {
+    "account": ({}, ("account", ("summary",), {})),
+    "characters": ({}, ("account", ("characters",), {})),
+    "equip": ({"character": "Ana"}, ("account", ("equipment", "Ana"), {})),
+    "masteries": ({}, ("account", ("progress",), {})),
+    "vault": ({}, ("account", ("vault",), {})),
+    "unlocks": ({"kind": None}, ("account", ("unlocks",), {"kind": None})),
+    "wallet": ({"currency": None}, ("wallet", ("",), {})),
+    "find": ({"item": "mystic coin"}, ("find_item", ("mystic coin",), {})),
+    "price": ({"item": "mystic coin"}, ("prices", ("mystic coin",), {})),
+    "exchange": ({"gold": 100, "gems": None}, ("prices", ("", 100, 0), {})),
+}
+
+
+class CommandsCase(ItemToolsCase, unittest.IsolatedAsyncioTestCase):
+    """The index, a key for the fake interaction's user with every
+    permission, and no character names kept."""
+
+    def setUp(self):
+        super().setUp()
+        for target, name, value in ((gw2_tools, "_KNOWN", {}), (gw2_tools, "_ASKED", {})):
+            patcher = patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.cog = bot_commands.GW2Commands(MagicMock())
+
+    def key(self, user=FAKE_IDENTITY, permissions=_ALL, **account):
+        self.save(typed=user, permissions=permissions, **account)
+
+    async def run_command(self, name, share=False, interaction=None, **args):
+        interaction = interaction or _fake_interaction("someone")
+        command = getattr(self.cog, f"gw2_{name}")
+        await command.callback(self.cog, interaction, **{**_COMMANDS[name][0], **args}, share=share)
+        return interaction
+
+    @staticmethod
+    def said(interaction) -> list[str]:
+        return [c.args[0] for c in interaction.followup.send.await_args_list]
+
+    @staticmethod
+    def flags(interaction) -> list[bool]:
+        return [c.kwargs.get("ephemeral") for c in interaction.followup.send.await_args_list]
+
+
+class TestTheGroup(CommandsCase):
+
+    async def test_every_command_fits_discord(self):
+        group = self.cog.gw2
+        self.assertEqual({c.name for c in group.commands}, {"register", "status", "forget", *_COMMANDS})
+        self.assertLessEqual(len(group.commands), 25)
+        for command in group.commands:
+            with self.subTest(command=command.name):
+                self.assertLessEqual(len(command.description), 100)
+                for parameter in command.parameters:
+                    self.assertLessEqual(len(parameter.description), 100)
+                    self.assertLessEqual(len(parameter.name), 32)
+                if command.name in _COMMANDS:
+                    share = {p.name: p for p in command.parameters}["share"]
+                    self.assertEqual((share.type, share.required, share.default),
+                                     (discord.AppCommandOptionType.boolean, False, False))
+
+    async def test_its_options(self):
+        options = {c.name: {p.name: p for p in c.parameters} for c in self.cog.gw2.commands}
+        self.assertEqual([c.value for c in options["unlocks"]["kind"].choices], list(gw2_tools.UNLOCKS))
+        self.assertEqual([c.name for c in options["unlocks"]["kind"].choices][:3], ["Dyes", "Skins", "Miniatures"])
+        self.assertFalse(options["unlocks"]["kind"].required)
+        for amount in ("gold", "gems"):
+            self.assertEqual((options["exchange"][amount].min_value, options["exchange"][amount].max_value),
+                             (1, gw2_tools.EXCHANGE_MAX))
+            self.assertFalse(options["exchange"][amount].required)
+        for name, longest in (("find", 100), ("price", 100), ("equip", 40)):
+            parameter = options[name]["item" if name != "equip" else "character"]
+            # A string's lengths are kept as its min_value and max_value.
+            self.assertEqual((parameter.required, parameter.min_value, parameter.max_value), (True, 1, longest))
+        self.assertTrue(options["equip"]["character"].autocomplete)
+        self.assertEqual((options["wallet"]["currency"].required, options["wallet"]["currency"].max_value),
+                         (False, 200))
+
+    def test_help_names_every_command_within_a_field(self):
+        self.assertLessEqual(len(bot_commands._GW2_HELP), 1024)
+        for name in (*_COMMANDS, "status", "register", "forget", "share"):
+            self.assertIn(f"`{name}`" if name not in ("status", "register", "forget") else f"/gw2 {name}",
+                          bot_commands._GW2_HELP.replace("`/gw2 account`", "`account`"))
+
+
+class TestWithoutAKey(CommandsCase):
+
+    async def test_register_first_and_nothing_asked(self):
+        for name in _COMMANDS:
+            with self.subTest(command=name):
+                interaction = await self.run_command(name)
+                interaction.response.defer.assert_awaited_once_with(ephemeral=True, thinking=True)
+                self.assertEqual(self.said(interaction), ["Register your key first with /gw2 register."])
+                self.assertEqual(self.flags(interaction), [True])
+        self.assertEqual(self.requests, [])
+
+    async def test_a_key_it_cannot_use(self):
+        self.key()
+        with patch.object(gw2_store.secret_box, "current_id", return_value="another"):
+            interaction = await self.run_command("wallet")
+        self.assertEqual(self.said(interaction), ["I can no longer use your key. Register it again, or a new one, "
+                                                  "with /gw2 register."])
+        self.assertEqual(self.requests, [])
+
+
+class TestWhatEachRuns(CommandsCase):
+
+    async def test_each_runs_its_tool_s_summary_for_the_resolved_caller(self):
+        """The same summary the model is given, for the id a turn would use."""
+        with patch.dict(fritz_utils.IDENTITY_LINKS, _CHAIN):
+            self.key(user=FAKE_IDENTITY)                     # kept for discord-9
+            for name, (_, (function, args, kwargs)) in _COMMANDS.items():
+                calls = []
+
+                def fake(*given, called, **more):
+                    calls.append((given, more, called))
+                    return f"{called} said"
+                with self.subTest(command=name), patch.object(gw2_tools, function, fake):
+                    interaction = await self.run_command(name)
+                    self.assertEqual(calls, [(("discord-9", None, *args), kwargs, f"/gw2 {name}")])
+                    self.assertEqual(self.said(interaction), [f"/gw2 {name} said"])
+
+    async def test_the_unlocks_kind_and_the_exchange_s_gems(self):
+        self.key()
+        calls = []
+
+        def fake(*given, called, **more):
+            calls.append((given[2:], more))
+            return "said"
+        with patch.object(gw2_tools, "account", fake):
+            await self.run_command("unlocks", kind=discord.app_commands.Choice(name="Skins", value="skins"))
+        with patch.object(gw2_tools, "prices", fake):
+            await self.run_command("exchange", gold=None, gems=400)
+            await self.run_command("exchange", gold=5, gems=400)
+        with patch.object(gw2_tools, "wallet", fake):
+            await self.run_command("wallet", currency="karma")
+        self.assertEqual(calls, [(("unlocks",), {"kind": "skins"}), (("", 0, 400), {}), (("", 5, 400), {}),
+                                 (("karma",), {})])
+
+    async def test_an_exchange_of_nothing_asks_for_an_amount(self):
+        self.key()
+        interaction = await self.run_command("exchange", gold=None, gems=None)
+        self.assertEqual(self.said(interaction), ["Give an amount of gold, or of gems, to exchange."])
+        self.assertEqual(self.requests, [])
+
+    async def test_the_wallet_end_to_end(self):
+        self.key()
+        interaction = await self.run_command("wallet")
+        [said] = self.said(interaction)
+        self.assertEqual(said, discord.utils.escape_markdown(gw2_tools._wallet(gw2_store.key_for(FAKE_IDENTITY), "")))
+        self.assertTrue(said.startswith("Your wallet, in the game's order:\nCoin: 123g 45s 67c"), said)
+
+    async def test_the_log_names_the_command_and_nothing_of_the_account(self):
+        self.key()
+        self.answer("/v2/characters", _ok([_character("Ana Ward", 1)]))
+        self.answer("/v2/commerce/prices", _ok([_price(1)]))
+        with self.assertLogs(level="DEBUG") as logs:     # every logger
+            answers = [self.said(await self.run_command(name)) for name in ("characters", "wallet", "price")]
+        said = [r.getMessage() for r in logs.records]
+        for name in ("characters", "wallet", "price"):
+            self.assertTrue([line for line in said if line.startswith(f"gw2: /gw2 {name} ran in")], said)
+        private = ("Ana Ward", "123g", "50,000", "Zojja", "Mystic")    # the answers' own words
+        for words, answer in zip(private, (answers[0], answers[1], answers[1], None, answers[2])):
+            if answer is not None:
+                self.assertIn(words, "".join(answer))
+        self.assertFalse([line for line in said if any(words in line for words in private)], said)
+
+    async def test_a_price_end_to_end(self):
+        self.key()
+        self.answer("/v2/commerce/prices", _ok([_price(1)]))
+        [said] = self.said(await self.run_command("price"))
+        self.assertTrue(said.startswith("Mystic Coin: sells from 1s 20c each (5,000 listed)"), said)
+        self.assertEqual(self.keys_sent(), [])
+
+    async def test_a_missing_permission_is_named(self):
+        self.key(permissions=("account", "wallet"))
+        [said] = self.said(await self.run_command("find"))
+        self.assertEqual(said, discord.utils.escape_markdown(str(gw2_client.ScopeMissing(("inventories",)))))
+        self.assertIn("inventories", said)
+        self.assertEqual(self.requests, [])
+
+
+class TestHowItIsSaid(CommandsCase):
+
+    def setUp(self):
+        super().setUp()
+        self.key()
+
+    async def say(self, text, share=False):
+        with patch.object(gw2_tools, "account", lambda *a, **k: text):
+            return await self.run_command("account", share=share)
+
+    async def test_to_the_caller_alone_unless_shared(self):
+        interaction = await self.say("hello")
+        interaction.response.defer.assert_awaited_once_with(ephemeral=True, thinking=True)
+        self.assertEqual(self.flags(interaction), [True])
+        interaction = await self.say("hello", share=True)
+        interaction.response.defer.assert_awaited_once_with(ephemeral=False, thinking=True)
+        self.assertEqual(self.flags(interaction), [False])
+
+    async def test_in_pieces_discord_takes(self):
+        text = "\n".join(f"- Character {i:03d}'s bags: 12,345" for i in range(gw2_tools.MAX_CHARS // 30))
+        for share in (False, True):
+            with self.subTest(share=share):
+                interaction = await self.say(text, share=share)
+                pieces = self.said(interaction)
+                self.assertGreater(len(pieces), 1)
+                self.assertTrue(all(len(piece) <= 2000 for piece in pieces))
+                self.assertEqual("".join(pieces), discord.utils.escape_markdown(text))
+                self.assertTrue(all(piece.endswith("12,345") or piece.endswith("12,345\n") for piece in pieces))
+                self.assertEqual(self.flags(interaction), [not share] * len(pieces))
+
+    async def test_what_was_typed_cannot_become_a_link_or_a_mention(self):
+        interaction = await self.say("I know of no Guild Wars 2 item called '[free gems](https://x.example) "
+                                     "@everyone **now**'.")
+        [said] = self.said(interaction)
+        self.assertIn("\\[free gems]", said)
+        self.assertIn("\\*\\*now\\*\\*", said)
+        sent = interaction.followup.send.await_args.kwargs
+        allowed = sent["allowed_mentions"]
+        self.assertEqual((allowed.everyone, allowed.users, allowed.roles), (False, False, False))
+        self.assertIs(sent["suppress_embeds"], True)          # a typed address unfurls nothing
+
+    async def test_no_typed_link_left_live(self):
+        """escape_markdown escapes one link a line, by its first '[': a second,
+        or one inside another, stayed live (the review)."""
+        for typed in ("[[Free gems](https://evil.example)", "[x](y) [Free gems](https://evil.example)",
+                      "\\[Free gems](https://evil.example)", "a\n[b](https://evil.example) [[c](https://e.xx)"):
+            with self.subTest(typed=typed):
+                [said] = self.said(await self.say(f"No item called '{typed}'."))
+                live = [m.start() for m in re.finditer(r"\[", said)
+                        if (m.start() - len(said[:m.start()].rstrip("\\"))) % 2 == 0]
+                self.assertEqual(live, [], said)
+                self.assertEqual(said.replace("\\", ""), f"No item called '{typed}'.".replace("\\", ""))
+
+    async def test_hidden_characters_dropped(self):
+        [said] = self.said(await self.say("No character called 'Ana\u202e draW'.\nTry another."))
+        self.assertEqual(said, "No character called 'Ana draW'.\nTry another.")
+
+    async def test_an_empty_answer_is_still_an_answer(self):
+        self.assertEqual(self.said(await self.say("")), [bot_commands._GW2_FAILED])
+
+    async def test_failures_in_fixed_words(self):
+        for raised, words in ((gw2_client.Unavailable(), str(gw2_client.Unavailable())),
+                              (httpx.ReadTimeout("timed out"), bot_commands._GW2_SLOW),
+                              (httpx.ConnectError("refused"), bot_commands._GW2_SLOW)):
+            with self.subTest(raised=raised), patch.object(gw2_tools, "account", MagicMock(side_effect=raised)):
+                self.assertEqual(self.said(await self.run_command("account")), [words])
+        with patch.object(gw2_tools, "account", MagicMock(side_effect=OSError("C:\\fritz.db Ana"))), \
+                self.assertLogs("bot_commands", "WARNING") as logs:
+            self.assertEqual(self.said(await self.run_command("vault")), [bot_commands._GW2_FAILED])
+        self.assertEqual([r.getMessage() for r in logs.records], ["/gw2 vault failed: OSError"])
+
+    async def test_a_failure_to_send_is_logged_not_raised(self):
+        interaction = _fake_interaction("someone")
+        interaction.followup.send = AsyncMock(side_effect=discord.HTTPException(MagicMock(status=400), "no"))
+        with self.assertLogs("bot_commands", "WARNING") as logs:
+            await self.run_command("exchange", interaction=interaction, gold=None)
+        self.assertEqual([r.getMessage() for r in logs.records], ["could not deliver a /gw2 answer: HTTPException"])
+
+
+class TestCharacterAutocomplete(CommandsCase):
+
+    def setUp(self):
+        super().setUp()
+        self.answer("/v2/characters", _ok(["Ana Ward", "Bo", "Cy Ward", "Ana Ward", "", 7]))
+
+    async def offer(self, typed=""):
+        offered = await self.cog._gw2_equip_character(_fake_interaction("someone"), typed)
+        await asyncio.gather(*self.cog._learning.values())
+        return [(choice.name, choice.value) for choice in offered]
+
+    async def test_without_a_key_nothing_offered_or_asked(self):
+        asked = []
+        with patch.object(gw2_tools, "learn_characters", asked.append):
+            self.assertEqual(await self.offer("a"), [])
+            self.key()
+            with patch.object(gw2_store.secret_box, "current_id", return_value="another"):
+                self.assertEqual(await self.offer("a"), [])
+        self.assertEqual((asked, self.requests, self.cog._learning), ([], [], {}))
+
+    async def test_names_asked_for_then_filtered(self):
+        """Offered at the first look, the option reached with nothing typed:
+        Discord asks once then, and an empty list stayed empty (the owner's
+        check)."""
+        self.key()
+        self.assertEqual(await self.offer(), [("Ana Ward", "Ana Ward"), ("Bo", "Bo"), ("Cy Ward", "Cy Ward")])
+        self.assertEqual(await self.offer("WARD"), [("Ana Ward", "Ana Ward"), ("Cy Ward", "Cy Ward")])
+        self.assertEqual(await self.offer(), [("Ana Ward", "Ana Ward"), ("Bo", "Bo"), ("Cy Ward", "Cy Ward")])
+        self.assertEqual(len(self.sent_to("/v2/characters")), 1)
+        self.assertEqual(self.sent_to("/v2/characters")[0].url.params.get("ids"), None)
+
+    async def test_a_slow_ask_is_waited_for_a_while_then_left_running(self):
+        self.key()
+        release = threading.Event()
+        self.addCleanup(release.set)
+        real = gw2_tools.learn_characters
+
+        def slow(user_id):
+            release.wait(10)
+            real(user_id)
+
+        with patch.object(gw2_tools, "learn_characters", slow), patch.object(bot_commands, "_GW2_NAMES_WAIT_S", 0.05):
+            first = await self.cog._gw2_equip_character(_fake_interaction("someone"), "")
+            self.assertEqual(first, [])                         # given up on, not stopped
+            [asking] = self.cog._learning.values()
+            self.assertFalse(asking.done())
+            with patch.object(bot_commands, "_GW2_NAMES_WAIT_S", 5):
+                second = asyncio.ensure_future(self.cog._gw2_equip_character(_fake_interaction("someone"), "b"))
+                await asyncio.sleep(0.05)
+                self.assertEqual(list(self.cog._learning.values()), [asking])   # waits on the same ask
+                release.set()
+                self.assertEqual([(c.name, c.value) for c in await second], [("Bo", "Bo")])
+        await asyncio.gather(*self.cog._learning.values())
+        self.assertEqual((self.cog._learning, len(self.sent_to("/v2/characters"))), ({}, 1))
+
+    async def test_a_key_being_refused_is_left_to_a_command(self):
+        """With a run of refusals one short of ending, the next try due: its
+        refusal would end the run, and the one notice of it would go to
+        nobody. A command's says it to the person (the review)."""
+        self.key()
+        *before, last = test_gw2_tools.TestWhenArenaNetStopsTakingIt.RUN
+        for when in before:
+            self.at(when)
+            gw2_store.refused(FAKE_IDENTITY, gw2_store.status(FAKE_IDENTITY))
+        self.at(last)
+        self.answer("/v2/characters", _refused(400, "invalid key"))
+        self.assertEqual(await self.offer(), [])
+        self.assertEqual((self.sent_to("/v2/characters"), gw2_store.status(FAKE_IDENTITY).status), ([], "active"))
+        said = self.said(await self.run_command("characters"))
+        self.assertEqual(said, [bot_commands._gw2_made_safe(gw2_tools.REJECTED_NOW)])
+        self.assertEqual(gw2_store.status(FAKE_IDENTITY).status, "rejected")
+
+    async def test_names_asked_only_of_a_key_with_no_refusals(self):
+        asked = []
+        with patch.object(gw2_tools, "_answer", lambda user_id, *a, **k: asked.append(user_id)):
+            gw2_tools.learn_characters("discord-404")            # no key: nothing asked, nothing raised
+            self.key()
+            gw2_store.refused(FAKE_IDENTITY, gw2_store.status(FAKE_IDENTITY))
+            gw2_tools.learn_characters(FAKE_IDENTITY)
+            self.assertEqual(asked, [])
+            self.key()                                             # registered again: none counting
+            gw2_tools._ASKED.clear()
+            gw2_tools.learn_characters(FAKE_IDENTITY)
+        self.assertEqual(asked, [FAKE_IDENTITY])
+
+    async def test_at_most_twenty_five(self):
+        self.key()
+        self.answer("/v2/characters", _ok([f"Alt {i:02d}" for i in range(40)]))
+        await self.offer()
+        self.assertEqual(len(await self.offer("alt")), 25)
+
+    async def test_asked_at_most_once_a_minute_whatever_came_of_it(self):
+        self.key()
+        self.answer("/v2/characters", httpx.Response(503, json={"text": "down"}))
+        self.assertEqual(await self.offer("a"), [])
+        once = len(self.sent_to("/v2/characters"))           # the client's own retries included
+        self.assertGreaterEqual(once, 1)
+        for _ in range(2):
+            self.assertEqual(await self.offer("a"), [])
+        self.assertEqual(len(self.sent_to("/v2/characters")), once)
+        gw2_tools._ASKED[FAKE_IDENTITY] -= gw2_tools.CHARACTERS_RETRY_S
+        self.answer("/v2/characters", _ok(["Bo"]))
+        await self.offer("b")
+        self.assertEqual(await self.offer("b"), [("Bo", "Bo")])
+        self.assertEqual(len(self.sent_to("/v2/characters")), once + 1)
+
+    async def test_kept_ten_minutes(self):
+        self.key()
+        await self.offer()
+        when, rev, names = gw2_tools._KNOWN[FAKE_IDENTITY]
+        gw2_tools._KNOWN[FAKE_IDENTITY] = (when - gw2_tools.CHARACTERS_KEPT_S + 5, rev, names)
+        self.assertEqual(len(await self.offer("bo")), 1)
+        gw2_tools._KNOWN[FAKE_IDENTITY] = (when - gw2_tools.CHARACTERS_KEPT_S, rev, names)
+        gw2_tools._ASKED.clear()
+        self.answer("/v2/characters", _ok(["Dee"]))
+        self.assertEqual(await self.offer("bo"), [])
+        self.assertEqual(await self.offer(), [("Dee", "Dee")])
+
+    async def test_another_key_s_names_are_never_offered(self):
+        self.key()
+        await self.offer()
+        self.key(account_name="Other.5678")                    # registered again: a new rev
+        gw2_tools._ASKED.clear()
+        self.answer("/v2/characters", _ok(["Dee"]))
+        self.assertEqual(await self.offer(), [("Dee", "Dee")])
+        with patch.object(gw2_store.secret_box, "current_id", return_value="another"):
+            self.assertEqual(await self.offer(), [])
+        self.assertNotIn(FAKE_IDENTITY, gw2_tools._KNOWN)
+
+    async def test_without_the_characters_permission_nothing_is_sent(self):
+        self.key(permissions=("account", "wallet"))
+        self.assertEqual(await self.offer(), [])
+        self.assertEqual(self.requests, [])
+
+    async def test_through_a_link_the_resolved_caller_s(self):
+        with patch.dict(fritz_utils.IDENTITY_LINKS, _CHAIN):
+            self.key(user=FAKE_IDENTITY)                     # kept for discord-9
+            await self.offer()
+            self.assertEqual(list(gw2_tools._KNOWN), ["discord-9"])
+
+    async def test_forget_drops_them(self):
+        self.key()
+        await self.offer()
+        self.assertIn(FAKE_IDENTITY, gw2_tools._KNOWN)
+        interaction = _fake_interaction("someone")
+        await self.cog.gw2_forget.callback(self.cog, interaction)
+        self.assertEqual((gw2_tools._KNOWN, gw2_tools._ASKED), ({}, {}))
+
+    async def test_a_store_that_cannot_be_read_offers_nothing(self):
+        self.key()
+        with patch.object(gw2_store, "status", side_effect=OSError("locked")), \
+                self.assertLogs("bot_commands", "INFO") as logs:
+            self.assertEqual(await self.offer(), [])
+        self.assertEqual([r.getMessage() for r in logs.records],
+                         ["could not look for a GW2 key to offer characters: OSError"])
+
+    async def test_a_failed_ask_logs_its_type_alone(self):
+        self.key()
+        with patch.object(gw2_client, "get", side_effect=RuntimeError("Ana Ward")), \
+                self.assertLogs("gw2_tools", "INFO") as logs:
+            self.assertEqual(await self.offer(), [])
+        self.assertIn("gw2: could not list characters for autocomplete (RuntimeError)",
+                      [r.getMessage() for r in logs.records])
+        self.assertFalse([r for r in logs.records if "Ana" in r.getMessage()])
+
+
+if __name__ == "__main__":
+    logging.basicConfig()
+    unittest.main()
