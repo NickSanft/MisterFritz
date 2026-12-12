@@ -1,7 +1,7 @@
 /**
  * The control window (tray > Settings…): his brain, where Fritz is, his
- * keys, how the house looks, where his widgets sit, his model, and
- * diagnostics; or, at the first run (no token yet) and from About, the
+ * keys, how the house looks, where his widgets sit, his model, your Guild
+ * Wars 2 key (plan 15 G8), and diagnostics; or, at the first run (no token yet) and from About, the
  * first-run wizard in their place.
  * Plan 14 spreads it across PRs 2-4 and 8: Voice comes with PR 8.
  *
@@ -18,7 +18,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { STATUS_EVENT, parseStatus, type AvatarStatus } from "../avatar/status";
 import {
   COMPANION_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, WIDGET_SIZES_EVENT, WIZARD, arrange,
-  avatarModel, avatarStatus, companionConnect, companionSay, companionStatus, controlOpening, getSettings,
+  avatarModel, avatarStatus, companionConnect, companionSay, companionStatus, controlOpening, getSettings, gw2Ask,
   getTokenPresent, hotkeysBound, mouseHookStatus, openFolder, parseCompanionStatus, parseHookStatus, parseLayoutView,
   parseSettings, placeWidget, reloadModel, setHotkey, setParked, setSetting, setToken, unplaceWidget, widgetLayoutView,
   type ControlSettings, type HookStatus, type HotkeyAction, type HotkeysBound, type LayoutView, type ModelInfo,
@@ -31,6 +31,7 @@ import { reducedMotion } from "../divora/theme";
 import { Row, Section } from "./layout";
 import { Appearance } from "./sections/Appearance";
 import { Brain } from "./sections/Brain";
+import { Gw2 } from "./sections/Gw2";
 import { Hotkeys, type HotkeysProps } from "./sections/Hotkeys";
 import { Layout } from "./sections/Layout";
 import { ModelRows, type ModelRowsProps } from "./sections/Model";
@@ -361,6 +362,17 @@ export function App(): JSX.Element {
             >
               <ModelRows {...modelProps()} />
             </Section>
+
+            <Gw2
+              url={settings()?.brain.url ?? null}
+              link={link()}
+              ask={(action, key) =>
+                gw2Ask(action, key).then(
+                  (ok) => ({ ok }),
+                  (e: unknown) => ({ why: typeof e === "string" ? e : String(e) }),
+                )
+              }
+            />
 
             <Section id="diagnostics" sigil="search" eyebrow="Diagnostics" title="If something goes wrong" desc="Everything stays on this PC.">
               <Row title="Fritz's logs" desc="startup.log and crash.log, this run's log, and the settings.">

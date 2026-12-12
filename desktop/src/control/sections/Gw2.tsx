@@ -1,0 +1,157 @@
+/**
+ * Settings › Guild Wars 2 (plan 15 G8): the API key he reads the owner's
+ * Guild Wars 2 account with. Each request goes to his brain through his
+ * window (the shell's `gw2_ask`); a key goes only over a private link, a
+ * brain on this PC or wss://, so the form never offers to send one
+ * elsewhere (and his page refuses it there too). The field is cleared once
+ * a key is sent, whatever the answer: nothing of it is kept here. What he
+ * holds is asked once he's connected, each time he connects again, and is
+ * what each answer says.
+ */
+import { createEffect, createMemo, createSignal, on, type JSX } from "solid-js";
+import { privateUrl, type LinkStatus } from "../../shared/companion";
+import { GW2_KEY_MAX, type Gw2Action } from "../../shared/protocol";
+import type { Gw2Answer } from "../api";
+import { Row, Section } from "../layout";
+
+/** A Guild Wars 2 API key, its white space aside: 8-4-4-4-20-4-4-4-12 hex
+ * digits (the brain's fritz_utils.GW2_KEY_WHOLE). */
+export const GW2_KEY_SHAPE =
+  /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{20}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/;
+
+/** Whether what was typed is a key, once a paste's white space is out. */
+export const looksLikeAKey = (typed: string): boolean =>
+  typed.length <= GW2_KEY_MAX && GW2_KEY_SHAPE.test(typed.replace(/\s+/g, ""));
+
+/** What came of a request: the brain's answer, or the shell's refusal. */
+export type Gw2Result = { ok: Gw2Answer } | { why: string };
+
+export interface Gw2Props {
+  /** `brain.url` in the settings; null before they are read. */
+  url: string | null;
+  link: LinkStatus | null;
+  ask(action: Gw2Action, key?: string): Promise<Gw2Result>;
+}
+
+export function Gw2(props: Gw2Props): JSX.Element {
+  const [key, setKey] = createSignal("");
+  const [busy, setBusy] = createSignal(false);
+  const [answer, setAnswer] = createSignal<Gw2Answer | null>(null);
+  const [why, setWhy] = createSignal<string | null>(null);
+
+  // A memo: Settings hands over a new link object on each focus and each
+  // report, and only his connecting again should ask what he holds.
+  const online = createMemo(() => props.link?.link === "online");
+  const privateLink = () => props.url !== null && privateUrl(props.url);
+  /** Off on his brain, once it has said so. */
+  const off = () => answer()?.enabled === false;
+  /** No key goes from here: off on his brain, or a link that isn't private. */
+  const fieldDisabled = createMemo(() => off() || (props.url !== null && !privateLink()));
+  const registrable = () => online() && privateLink() && !off() && looksLikeAKey(key()) && !busy();
+  const forgettable = () => online() && !off() && answer()?.held !== false && !busy();
+
+  const run = async (action: Gw2Action, k?: string): Promise<void> => {
+    if (busy()) return;
+    setBusy(true);
+    setWhy(null);
+    try {
+      const got = await props.ask(action, k);
+      if ("ok" in got) setAnswer(got.ok);
+      else setWhy(got.why);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const register = async (): Promise<void> => {
+    if (!registrable()) return;
+    const k = key();
+    // Cleared before it is sent: whatever comes back, it isn't kept here.
+    setKey("");
+    await run("register", k);
+  };
+
+  // What he holds, once he's connected, and each time he connects again.
+  createEffect(
+    on(online, (now) => {
+      if (now) void run("status");
+    }),
+  );
+
+  // A key typed before the field was disabled isn't kept there: a disabled
+  // field can't be cleared by hand, and Enter would send it once enabled.
+  createEffect(
+    on(fieldDisabled, (disabled) => {
+      if (disabled) setKey("");
+    }),
+  );
+
+  const heldDesc = () => {
+    const said = answer();
+    if (said) return said.text;
+    if (busy()) return "Asking him…";
+    return online() ? "Press Check to ask him." : "Once he's connected, he'll say.";
+  };
+  const keyDesc = () => {
+    if (off()) return "Guild Wars 2 is off on his brain (GW2_ENABLED), so he takes no key.";
+    if (props.url !== null && !privateLink()) {
+      return "His brain is on another machine and the link isn't encrypted (wss://), so a key isn't sent from here. Register it on Discord with /gw2 register instead.";
+    }
+    return "Make one at account.arena.net/applications and paste it whole. It goes to his brain and is cleared from here at once.";
+  };
+
+  return (
+    <Section
+      id="gw2"
+      sigil="shield"
+      eyebrow="Guild Wars 2"
+      title="Your account, when you ask"
+      desc="With an API key of yours, he reads your Guild Wars 2 account when you ask about it. The key stays with his brain: only its last four characters are ever shown."
+    >
+      <Row title="What he holds" desc={heldDesc()} alert={why()}>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          disabled={!online() || busy()}
+          aria-busy={busy() || undefined}
+          onClick={() => void run("status")}
+        >
+          Check
+        </button>
+      </Row>
+      <Row title="Give him a key" desc={keyDesc()}>
+        <div class="row-line">
+          <input
+            type="password"
+            class="field mono gw2-key"
+            value={key()}
+            placeholder="Paste your API key"
+            aria-label="Your Guild Wars 2 API key"
+            maxLength={GW2_KEY_MAX}
+            spellcheck={false}
+            autocomplete="off"
+            disabled={fieldDisabled()}
+            onInput={(e) => setKey(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void register();
+              }
+            }}
+          />
+          <button type="button" class="btn btn-secondary" disabled={!registrable()} onClick={() => void register()}>
+            Register
+          </button>
+        </div>
+      </Row>
+      <Row
+        title="Forget it"
+        desc="He deletes the key he holds. Only deleting it at account.arena.net/applications revokes it."
+      >
+        <button type="button" class="btn btn-danger" disabled={!forgettable()} onClick={() => void run("forget")}>
+          Forget
+        </button>
+      </Row>
+    </Section>
+  );
+}

@@ -12,6 +12,7 @@
     "companionStatus": "companion:status",
     "companionConfig": "companion:config",
     "companionSay": "companion:say",
+    "companionGw2": "companion:gw2",
     "hookStatus": "hook:status",
     "promptWaiting": "prompt:waiting",
     "pttListening": "ptt:listening",
@@ -354,6 +355,14 @@
       "name": "companion_said",
       "args": ["id", "sent"]
     },
+    "gw2Ask": {
+      "name": "gw2_ask",
+      "args": ["action", "key"]
+    },
+    "companionGw2Answer": {
+      "name": "companion_gw2_answer",
+      "args": ["id", "answer"]
+    },
     "pttTake": {
       "name": "ptt_take",
       "args": ["id"]
@@ -460,6 +469,7 @@
     "appearance",
     "layout",
     "model",
+    "gw2",
     "diagnostics",
     "about"
   ],

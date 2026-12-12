@@ -932,6 +932,12 @@ Twelve questions were asked in one thread, since `THREADS_PER_CHANNEL` is off. T
 - Telegram per-chat command menus (`setMyCommands` [T1]).
 - Subtoken mode.
 
+*As built (G8, December 2026).* The owner asked for the desk form alone; Telegram's menus and subtoken mode stay for later. Two commits, the brain's then the desk's.
+- **The frames** (`8edb9e5`). A client `gw2` {`ask_id`, `action` register, status or forget, `key` with register alone, `GW2_KEY_MAX` 100} and a server `gw2_said` {`ask_id`, `text`, `enabled`, `held`}. `companion_api` answers on the pool, one at a time per desk, for the desk's own id as typed, as `/gw2 register`, `status` and `forget` hand the store theirs: a desk linked by `IDENTITY_LINKS` finds its primary's key. It is no turn: nothing reaches the model, the history or a desk's card. A failure is said in Discord's fixed words, logged by its type alone. A malformed `gw2` is refused under its `ask_id`.
+- **No new capability in the welcome.** An older desk checks `server_caps` against the values it knows and would drop a welcome naming `gw2`. The form asks for status instead: `enabled` says whether Guild Wars 2 is on there, and an older brain's refusal naming no frame (or no answer) says it has no form.
+- **A key only over a private link.** The desk sends one only to a brain on this PC or over `wss://` (`privateUrl`), and the brain takes one only over TLS or from the loopback, as a backstop: a port forwarder makes every peer look local to it, and by the time it refuses, the key has crossed the network, so its refusal says to replace it.
+- **The desk.** Settings › Guild Wars 2 asks the shell (`gw2_ask`, from the control window alone), which hands it to his page (`companion:gw2`), which holds the session; the page answers once (`companion_gw2_answer`) with the brain's words, or why there are none: not sent (offline, not private), refused, a brain without the form, the link dropped, or no answer in 70 seconds. The shell waits 75. The field is a password field, cleared as soon as a key is sent; Register waits for a key's shape; Forget has no confirmation, as `/gw2 forget` has none; what he holds is asked each time he connects.
+
 ## What not to build
 
 - **No tool per old command,** and no GW2 through `skills/`.

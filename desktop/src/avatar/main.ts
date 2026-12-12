@@ -71,6 +71,7 @@ import {
   takeClip,
   takeSay,
 } from "./companionLink";
+import { GW2_EVENT, linkGw2 } from "./gw2Link";
 import { linkWidgets } from "./widgetLink";
 import { BubbleClock, anchorAbove, charCount, plainText } from "./bubble";
 import { createBubble } from "./BubbleView";
@@ -527,6 +528,10 @@ async function main(): Promise<void> {
       if (done === "late") console.warn("avatar: the shell had stopped waiting for a turn, so it wasn't asked");
     });
   });
+  // Settings › Guild Wars 2 (G8), by the same bridge: the shell waits for
+  // the page's answer, and the key is never kept here.
+  const gw2 = linkGw2(companion);
+  await listen<unknown>(GW2_EVENT, (e) => gw2.ask(e.payload));
   void startCompanion(companion);
   linkWidgets(companion);
   await listen(RELOAD_EVENT, () => void load());

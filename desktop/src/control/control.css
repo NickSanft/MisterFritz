@@ -193,6 +193,15 @@ input {
   width: 280px;
 }
 
+.gw2-key {
+  width: 280px;
+}
+
+/* His answer keeps its lines: the key, what it lacks, how to revoke it. */
+#gw2 .row-desc {
+  white-space: pre-line;
+}
+
 /* Not usable yet, but kept where the focus can be (Ask, while he isn't
    connected): a reconnect never drops the focus from it. */
 .field[aria-disabled="true"] {

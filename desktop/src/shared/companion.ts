@@ -25,6 +25,11 @@
  *   avatar page on each welcome whose brain offers them
  *   (src/avatar/widgetLink.ts).
  *
+ * - Settings › Guild Wars 2 (`gw2`, plan 15 G8) goes to any brain online;
+ *   a key, only over a private link (`privateUrl`: wss://, or a brain on
+ *   this PC), so it never crosses a network in the clear. The brain checks
+ *   too, but by then a key would have crossed it.
+ *
  * Retrying while offline isn't animation: it runs on the clock, not the
  * paced loop.
  */
@@ -38,6 +43,8 @@ import {
   type AudioEnd,
   type Cancel,
   type Cap,
+  type Gw2,
+  type Gw2Action,
   type Hello,
   type Ping,
   type Pong,
@@ -153,6 +160,36 @@ export const audioEndFrame = (turnId: string): AudioEnd => ({ type: "audio_end",
 export const subscribeFrame = (widgets: readonly string[]): Subscribe => ({ type: "subscribe", widgets: [...widgets] });
 export const pingFrame = (t: number): Ping => ({ type: "ping", t });
 export const pongFrame = (t: number): Pong => ({ type: "pong", t });
+export const gw2Frame = (askId: string, action: Gw2Action, key?: string): Gw2 =>
+  key === undefined ? { type: "gw2", ask_id: askId, action } : { type: "gw2", ask_id: askId, action, key };
+
+/** Whether `url`'s brain is on this PC: a loopback host (localhost, 127.x,
+ * ::1). Settings › Brain says so ("On-device"). */
+export function onThisPc(url: string): boolean {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  if (host.startsWith("[") && host.endsWith("]")) host = host.slice(1, -1);
+  return host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127(\.\d{1,3}){3}$/.test(host);
+}
+
+/** Whether a secret may go to `url`'s brain: over TLS (wss://), or to this
+ * PC, where it crosses no network. */
+export function privateUrl(url: string): boolean {
+  let scheme: string;
+  try {
+    scheme = new URL(url).protocol;
+  } catch {
+    return false;
+  }
+  return scheme === "wss:" || onThisPc(url);
+}
+
+/** What became of a `gw2` asked of the client: sent, or why not. */
+export type Gw2Sent = "sent" | "offline" | "not_private" | "bad";
 
 /** `text` as a `say` may carry it: trimmed, and 1 to SAY_MAX_CHARS
  * characters (code points, as the brain counts them); else null. Trimmed of
@@ -304,6 +341,17 @@ export class CompanionClient {
   subscribe(widgets: readonly string[]): boolean {
     if (!this.online() || !this.current.serverCaps.includes("widgets")) return false;
     return this.send(subscribeFrame(widgets));
+  }
+
+  /** Settings › Guild Wars 2: ask the brain to register `key` (register
+   * only), or to say or forget the key it holds; it answers with a
+   * `gw2_said` under `askId`. A key goes only over a private link
+   * (`privateUrl` of the brain's address), whatever the brain would say. */
+  gw2(askId: string, action: Gw2Action, key?: string): Gw2Sent {
+    if (!TURN_ID_PATTERN.test(askId) || (action === "register") !== (key !== undefined)) return "bad";
+    if (!this.online()) return "offline";
+    if (key !== undefined && !(this.config !== null && privateUrl(this.config.url))) return "not_private";
+    return this.send(gw2Frame(askId, action, key)) ? "sent" : "offline";
   }
 
   /** Stop a turn (the brain ends it with `done`, interrupted). */

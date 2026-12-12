@@ -56,6 +56,8 @@ beforeEach(() => {
     control_opening: () => null,
     mouse_hook_status: () => HOOK_OUT,
     widget_layout_view: () => fixture.layoutViewSample,
+    // Settings › Guild Wars 2 asks what he holds once he's online.
+    gw2_ask: () => ({ text: "I hold no Guild Wars 2 key of yours.", enabled: true, held: false }),
     "plugin:event|listen": (a) => {
       const event = a.event as string;
       listeners.set(event, [...(listeners.get(event) ?? []), a.handler as number]);

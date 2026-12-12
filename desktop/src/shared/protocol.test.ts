@@ -11,7 +11,7 @@ import {
   CLIENT_ID_PATTERN, SERVER_FRAME_TYPES, TURN_ID_PATTERN, WIDGET_NAMES, isServerFrame, isWidgetPayload,
   type WidgetPayloads,
 } from "./protocol";
-import { CAPS, audioEndFrame, cancelFrame, helloFrame, pingFrame, pongFrame, sayFrame } from "./companion";
+import { CAPS, audioEndFrame, cancelFrame, gw2Frame, helloFrame, pingFrame, pongFrame, sayFrame } from "./companion";
 
 /** Each key's JSON type, recursively: what a frame looks like on the wire. */
 function shapeOf(v: unknown): unknown {
@@ -74,6 +74,7 @@ describe("the frames the client sends", () => {
     expect(shapeOf(cancelFrame(id))).toEqual(shapeOf(valid.cancel));
     expect(shapeOf(pingFrame(1))).toEqual(shapeOf(valid.ping));
     expect(shapeOf(pongFrame(1))).toEqual(shapeOf(valid.pong));
+    expect(shapeOf(gw2Frame("gw2-1", "register", "k"))).toEqual(shapeOf(valid.gw2));
   });
 
   it("say what they are", () => {
@@ -88,6 +89,10 @@ describe("the frames the client sends", () => {
     expect(audioEndFrame(id)).toEqual({ ...fixtures.client.valid.audio_end, turn_id: id });
     expect(sayFrame(id, "hi")).toEqual({ type: "say", turn_id: id, text: "hi" });
     expect(pongFrame(42)).toEqual({ type: "pong", t: 42 });
+    // A key only with register: the brain refuses one anywhere else.
+    expect(gw2Frame("gw2-1", "status")).toEqual({ type: "gw2", ask_id: "gw2-1", action: "status" });
+    expect(gw2Frame("gw2-2", "register", "k")).toEqual({ type: "gw2", ask_id: "gw2-2", action: "register", key: "k" });
+    expect("key" in gw2Frame("gw2-3", "forget")).toBe(false);
   });
 
   it("use ids the brain accepts", () => {

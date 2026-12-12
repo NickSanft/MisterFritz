@@ -5,7 +5,7 @@ import {
 } from "../avatar/status";
 import {
   CMD, COMPANION_STATUS_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
-  SETTINGS_EVENT, WIDGET_SIZES_EVENT, WIZARD, args, parseCompanionStatus, parseHookStatus, parseHotkeysBound,
+  SETTINGS_EVENT, WIDGET_SIZES_EVENT, WIZARD, args, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound,
   parseLayoutView, parseModelInfo, parseOpening, parseSection, parseSettings, type HookStatus, type ModelInfo,
 } from "./api";
 import {
@@ -161,6 +161,11 @@ describe("the control window's wire", () => {
     expect(CMD.companionConnect).toBe(c.companionConnect.name);
     expect(CMD.companionSay).toBe(c.companionSay.name);
     expect(Object.keys(args.companionSay("good evening"))).toEqual(c.companionSay.args);
+    // Settings › Guild Wars 2 (G8): the key goes as null when there is none.
+    expect(CMD.gw2Ask).toBe(c.gw2Ask.name);
+    expect(Object.keys(args.gw2Ask("status"))).toEqual(c.gw2Ask.args);
+    expect(args.gw2Ask("status")).toEqual({ action: "status", key: null });
+    expect(args.gw2Ask("register", "k")).toEqual({ action: "register", key: "k" });
     expect(c.companionConnect.args).toEqual([]);
     expect(Object.values(CMD)).not.toContain(c.companionConfig.name);
     expect(COMPANION_STATUS_EVENT).toBe(fixture.events.companionStatus);
@@ -657,6 +662,17 @@ describe("what Settings › Hotkeys says", () => {
       expect(contrast(t("--text-mid"), t("--surface-1")), `rail on ${name}`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(t("--text-mid"), t("--surface-3")), `number on ${name}`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(t("--text-hi"), t("--surface-3")), `tick on ${name}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
+describe("Settings › Guild Wars 2's answer", () => {
+  it("is the brain's words, whether it's on, and whether a key is held", () => {
+    expect(parseGw2Answer({ text: "t", enabled: true, held: true })).toEqual({ text: "t", enabled: true, held: true });
+    expect(parseGw2Answer({ text: "t", enabled: false, held: null })).toEqual({ text: "t", enabled: false, held: null });
+    for (const bad of [null, "t", [], {}, { text: "t", enabled: true }, { text: 1, enabled: true, held: true },
+      { text: "t", enabled: "yes", held: true }, { text: "t", enabled: true, held: "no" }]) {
+      expect(parseGw2Answer(bad), JSON.stringify(bad)).toBeNull();
     }
   });
 });

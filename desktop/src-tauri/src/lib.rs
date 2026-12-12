@@ -81,6 +81,11 @@ pub const COMPANION_CONFIG_EVENT: &str = "companion:config";
 /// (`companion_take`), asks it only if the shell still waits for it, and
 /// answers `companion_said` with whether it went on.
 pub const COMPANION_SAY_EVENT: &str = "companion:say";
+/// Sent to the avatar's page with `{id, action, key?}`: Settings › Guild
+/// Wars 2 asks the brain to register a key, or to say or forget the one it
+/// holds (plan 15 G8). The page sends it on and answers
+/// `companion_gw2_answer` once, with the brain's words or why there are none.
+pub const COMPANION_GW2_EVENT: &str = "companion:gw2";
 /// Sent to the avatar's page with `{press}`, from the ears' own thread, as
 /// push-to-talk opens the microphone for the brain: he is listening. Each
 /// press for the brain is numbered, and its outcome (`ptt:nothing` or
@@ -757,8 +762,8 @@ pub const RELOAD_EVENT: &str = "avatar:reload";
 /// `wizard`, at the first run.
 const SHOW_SETTINGS_ENV: &str = "FRITZ_SHOW_SETTINGS";
 /// The control window's sections, by the ids its page gives them, in order.
-pub const CONTROL_SECTIONS: [&str; 8] =
-    ["brain", "fritz", "hotkeys", "appearance", "layout", "model", "diagnostics", "about"];
+pub const CONTROL_SECTIONS: [&str; 9] =
+    ["brain", "fritz", "hotkeys", "appearance", "layout", "model", "gw2", "diagnostics", "about"];
 /// What `control_opening` answers for the first run, which takes the
 /// control window's place of its sections.
 pub const CONTROL_WIZARD: &str = "wizard";
@@ -1377,6 +1382,167 @@ async fn companion_said(webview: tauri::Webview, id: u64, sent: bool) -> Result<
     Ok(())
 }
 
+// ── Settings › Guild Wars 2 (plan 15 G8) ────────────────────────────────
+
+/// The longest key Settings sends: the protocol's GW2_KEY_MAX (held to
+/// protocol.ts by a test). A key is 72 characters; a paste brings white
+/// space, which the brain takes out.
+const GW2_KEY_MAX: usize = 100;
+/// How long Settings › Guild Wars 2 waits for his page: the page waits 70
+/// seconds for the brain, which asks ArenaNet.
+const GW2_WAIT: Duration = Duration::from_secs(75);
+/// How long an answer his page sent as that wait ended is given to arrive.
+const GW2_LATE: Duration = Duration::from_secs(2);
+/// No answer: a key may have been kept meanwhile, so never "try again".
+const GW2_UNSURE: &str = "His brain didn't answer in time. Press Check to see what he holds before registering again.";
+
+/// The brain's answer, for Settings: its words, whether Guild Wars 2 is on
+/// there, and whether it holds a key for this desk now (None: it couldn't
+/// tell).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+struct Gw2Said {
+    text: String,
+    enabled: bool,
+    held: Option<bool>,
+}
+
+type Gw2Waiting = (u64, mpsc::Sender<serde_json::Value>);
+
+/// Settings' requests waiting for his page's answer, by their number.
+static GW2_ASKS: Mutex<Vec<Gw2Waiting>> = Mutex::new(Vec::new());
+static GW2_NUMBER: AtomicU64 = AtomicU64::new(0);
+
+fn gw2_asks() -> MutexGuard<'static, Vec<Gw2Waiting>> {
+    GW2_ASKS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A number for the next request, and where his page's answer arrives.
+fn await_gw2() -> (u64, mpsc::Receiver<serde_json::Value>) {
+    let id = GW2_NUMBER.fetch_add(1, Ordering::SeqCst) + 1;
+    let (tx, rx) = mpsc::channel();
+    gw2_asks().push((id, tx));
+    (id, rx)
+}
+
+/// Request `id` off the list; where its answer went, if it was there.
+fn stop_awaiting_gw2(id: u64) -> Option<mpsc::Sender<serde_json::Value>> {
+    let mut all = gw2_asks();
+    let at = all.iter().position(|(n, _)| *n == id)?;
+    Some(all.swap_remove(at).1)
+}
+
+/// His page's answer to request `id`, waited for `wait` (blocking). When
+/// the wait ends, the request comes off the list then and there; if his page
+/// had already taken it off, its answer is on its way, and is given `late`
+/// more to arrive, rather than lost in between.
+fn wait_for_gw2(id: u64, answer: &mpsc::Receiver<serde_json::Value>, wait: Duration, late: Duration) -> Option<serde_json::Value> {
+    answer.recv_timeout(wait).ok().or_else(|| match stop_awaiting_gw2(id) {
+        Some(_) => None,
+        None => answer.recv_timeout(late).ok(),
+    })
+}
+
+/// Why Settings may not ask this, or None: an action of the protocol's,
+/// and a key with register alone, of a key's size.
+fn gw2_refusal(action: &str, key: Option<&str>) -> Option<&'static str> {
+    match (action, key) {
+        ("register", Some(k)) if k.trim().is_empty() => Some("There's no key to register."),
+        ("register", Some(k)) if k.chars().count() > GW2_KEY_MAX => Some("That's longer than a Guild Wars 2 key."),
+        ("register", Some(_)) | ("status" | "forget", None) => None,
+        ("register", None) => Some("There's no key to register."),
+        ("status" | "forget", Some(_)) => Some("Only registering takes a key."),
+        _ => Some("Settings asked something his brain doesn't know."),
+    }
+}
+
+/// What `companion:gw2` carries: the request's number, its action, and the
+/// key as typed (register only).
+fn gw2_payload(id: u64, action: &str, key: Option<&str>) -> serde_json::Value {
+    match key {
+        Some(k) => serde_json::json!({ "id": id, "action": action, "key": k }),
+        None => serde_json::json!({ "id": id, "action": action }),
+    }
+}
+
+/// What his page's answer means for Settings: the brain's words, or why
+/// there are none (gw2Link.ts's refusals).
+fn gw2_outcome(answer: &serde_json::Value) -> Result<Gw2Said, &'static str> {
+    if let Some(why) = answer.get("refused") {
+        return Err(match why.as_str() {
+            Some("offline") => companion::NOT_CONNECTED,
+            Some("not_private") => {
+                "His brain is on another machine and the link isn't encrypted (wss://), so the key wasn't sent. Register it on Discord with /gw2 register instead."
+            }
+            Some("unsupported") => "His brain doesn't know this form yet: update it, or register the key on Discord with /gw2 register.",
+            Some("dropped") => "The link to his brain dropped before it answered. Press Check to see what he holds before registering again.",
+            Some("silent") => GW2_UNSURE,
+            _ => "His brain couldn't read that request.",
+        });
+    }
+    let text = answer.get("text").and_then(serde_json::Value::as_str);
+    let enabled = answer.get("enabled").and_then(serde_json::Value::as_bool);
+    match (text, enabled, answer.get("held")) {
+        (Some(text), Some(enabled), Some(held)) if held.is_null() || held.is_boolean() => {
+            Ok(Gw2Said { text: text.to_owned(), enabled, held: held.as_bool() })
+        }
+        _ => Err("His window's answer didn't make sense."),
+    }
+}
+
+/// Settings › Guild Wars 2: register a key, or see or forget the one his
+/// brain holds for this desk, through the avatar's page (it holds the
+/// session). Refused, with why, when his window is closed or the link isn't
+/// online. Logs the action and whether it was answered, never the key nor
+/// the answer's words (they name the account).
+#[tauri::command]
+async fn gw2_ask(app: AppHandle, webview: tauri::Webview, action: String, key: Option<String>) -> Result<Gw2Said, String> {
+    from_the_control(webview.label())?;
+    if let Some(why) = gw2_refusal(&action, key.as_deref()) {
+        return Err(why.to_owned());
+    }
+    let avatar = overlay_windows::status(&app);
+    if !avatar.open || avatar.phase == overlay_machine::PhaseName::Closing {
+        return Err("His window is closed: show him first.".to_owned());
+    }
+    if companion::current(token_present()).link != companion::Link::Online {
+        return Err(companion::NOT_CONNECTED.to_owned());
+    }
+    let (id, answer) = await_gw2();
+    let payload = gw2_payload(id, &action, key.as_deref());
+    drop(key);
+    if let Err(e) = app.emit_to(OVERLAY_LABEL, COMPANION_GW2_EVENT, payload) {
+        stop_awaiting_gw2(id);
+        return Err(format!("Couldn't reach his window: {e}"));
+    }
+    let heard = tauri::async_runtime::spawn_blocking(move || wait_for_gw2(id, &answer, GW2_WAIT, GW2_LATE))
+        .await
+        .ok()
+        .flatten();
+    // Off the list already, unless the blocking task itself failed.
+    stop_awaiting_gw2(id);
+    let outcome = heard.as_ref().map_or(Err(GW2_UNSURE), gw2_outcome);
+    match &outcome {
+        Ok(_) => tracing::info!("Settings › Guild Wars 2: {action} answered"),
+        Err(why) => tracing::warn!("Settings › Guild Wars 2: {action} not answered: {why}"),
+    }
+    outcome.map_err(str::to_owned)
+}
+
+/// The avatar's page says what became of Settings' request `id`.
+#[tauri::command]
+async fn companion_gw2_answer(webview: tauri::Webview, id: u64, answer: serde_json::Value) -> Result<(), String> {
+    from_the_avatar(webview.label())?;
+    match stop_awaiting_gw2(id) {
+        Some(waiting) => {
+            if waiting.send(answer).is_err() {
+                tracing::warn!(id, "his page answered a Guild Wars 2 request as its wait ended");
+            }
+        }
+        None => tracing::warn!(id, "his page answered a Guild Wars 2 request after its wait"),
+    }
+    Ok(())
+}
+
 /// The avatar's page takes clip `id` (`ptt:clip`): its PCM16 bytes, raw
 /// (an ArrayBuffer on the page's side), or why not when it isn't waiting
 /// (taken, replaced by a newer one, or waited too long).
@@ -1543,6 +1709,8 @@ pub fn run() {
             companion_say,
             companion_take,
             companion_said,
+            gw2_ask,
+            companion_gw2_answer,
             ptt_take,
             ptt_sent,
             tts_ready,
@@ -1699,6 +1867,7 @@ mod tests {
         assert_eq!(events["companionStatus"], super::COMPANION_STATUS_EVENT);
         assert_eq!(events["companionConfig"], super::COMPANION_CONFIG_EVENT);
         assert_eq!(events["companionSay"], super::COMPANION_SAY_EVENT);
+        assert_eq!(events["companionGw2"], super::COMPANION_GW2_EVENT);
         assert_eq!(events["hookStatus"], crate::hook::STATUS_EVENT);
         assert_eq!(events["promptWaiting"], crate::prompt::WAITING_EVENT);
         assert_eq!(events["pttListening"], super::PTT_LISTENING_EVENT);
@@ -1712,7 +1881,7 @@ mod tests {
         assert_eq!(events["widgetGone"], crate::widget_feed::GONE_EVENT);
         assert_eq!(events["wallpaperScreen"], crate::wallpaper::SCREEN_EVENT);
         assert_eq!(events["widgetSizes"], crate::widget_layout::SIZES_EVENT);
-        assert_eq!(events.len(), 22, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 23, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -2633,6 +2802,93 @@ mod tests {
     fn a_turns_length_is_the_protocols() {
         let ts = include_str!("../../src/shared/protocol.ts");
         assert!(ts.contains(&format!("export const SAY_MAX_CHARS = {};", crate::companion::SAY_MAX_CHARS)));
+    }
+
+    /// Settings › Guild Wars 2: what may be asked, as the protocol takes it.
+    #[test]
+    fn a_gw2_request_is_one_the_protocol_takes() {
+        let ts = include_str!("../../src/shared/protocol.ts");
+        assert!(ts.contains(&format!("export const GW2_KEY_MAX = {};", super::GW2_KEY_MAX)));
+        assert!(ts.contains(r#"export type Gw2Action = "register" | "status" | "forget";"#));
+        let key = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9";
+        for (action, key, why) in [
+            ("register", Some(key), None),
+            ("register", Some(&*format!(" {key} ")), None),
+            ("register", Some(&*"x".repeat(100)), None),
+            ("status", None, None),
+            ("forget", None, None),
+            ("register", Some(&*"x".repeat(101)), Some("That's longer than a Guild Wars 2 key.")),
+            ("register", Some(" \n "), Some("There's no key to register.")),
+            ("register", None, Some("There's no key to register.")),
+            ("status", Some(key), Some("Only registering takes a key.")),
+            ("forget", Some(""), Some("Only registering takes a key.")),
+            ("Register", Some(key), Some("Settings asked something his brain doesn't know.")),
+            ("delete", None, Some("Settings asked something his brain doesn't know.")),
+        ] {
+            assert_eq!(super::gw2_refusal(action, key), why, "{action} {key:?}");
+        }
+        assert_eq!(super::gw2_payload(3, "status", None), serde_json::json!({ "id": 3, "action": "status" }));
+        assert_eq!(super::gw2_payload(4, "register", Some(key)),
+                   serde_json::json!({ "id": 4, "action": "register", "key": key }));
+    }
+
+    /// His page's answer, in Settings' words: the brain's, or why there are none.
+    #[test]
+    fn a_gw2_answer_in_settings_words() {
+        use serde_json::json;
+        let said = |text: &str, enabled, held| super::Gw2Said { text: text.to_owned(), enabled, held };
+        assert_eq!(super::gw2_outcome(&json!({ "text": "t", "enabled": true, "held": true })), Ok(said("t", true, Some(true))));
+        assert_eq!(super::gw2_outcome(&json!({ "text": "t", "enabled": false, "held": null })), Ok(said("t", false, None)));
+        assert_eq!(super::gw2_outcome(&json!({ "refused": "offline" })), Err(crate::companion::NOT_CONNECTED));
+        assert_eq!(super::gw2_outcome(&json!({ "refused": "silent" })), Err(super::GW2_UNSURE));
+        for why in ["not_private", "unsupported", "dropped", "bad_frame", "bad", "nonsense"] {
+            let words = super::gw2_outcome(&json!({ "refused": why })).unwrap_err();
+            assert!(!words.is_empty(), "{why}");
+        }
+        assert!(super::gw2_outcome(&json!({ "refused": "not_private" })).unwrap_err().contains("wasn't sent"));
+        assert!(super::gw2_outcome(&json!({ "refused": "dropped" })).unwrap_err().contains("Check"));
+        for broken in [json!({}), json!({ "text": "t", "enabled": true }), json!({ "text": "t", "enabled": "yes", "held": true }),
+                       json!({ "text": 1, "enabled": true, "held": true }), json!({ "text": "t", "enabled": true, "held": "no" })] {
+            assert_eq!(super::gw2_outcome(&broken), Err("His window's answer didn't make sense."), "{broken}");
+        }
+        // What Settings is sent: the three, as protocol.ts's Gw2Said has them.
+        assert_eq!(serde_json::to_value(said("t", true, None)).unwrap(), json!({ "text": "t", "enabled": true, "held": null }));
+    }
+
+    #[test]
+    fn a_gw2_request_is_answered_once() {
+        let (a, answer_a) = super::await_gw2();
+        let (b, _answer_b) = super::await_gw2();
+        assert!(b > a, "numbered in turn");
+        super::stop_awaiting_gw2(a).unwrap().send(serde_json::json!({ "refused": "silent" })).unwrap();
+        assert_eq!(answer_a.recv().unwrap(), serde_json::json!({ "refused": "silent" }));
+        assert!(super::stop_awaiting_gw2(a).is_none(), "answered once");
+        assert!(super::stop_awaiting_gw2(b).is_some());
+        assert!(super::stop_awaiting_gw2(b).is_none());
+    }
+
+    #[test]
+    fn a_gw2_answer_sent_as_the_wait_ends_isnt_lost() {
+        use std::time::Duration;
+        let short = Duration::from_millis(20);
+        // Unanswered: off the list when the wait ends, so a later answer
+        // finds nothing to send to.
+        let (id, answer) = super::await_gw2();
+        assert_eq!(super::wait_for_gw2(id, &answer, short, Duration::from_secs(5)), None);
+        assert!(super::stop_awaiting_gw2(id).is_none(), "off the list");
+        // His page took it off the list just before the wait ended, and its
+        // answer comes just after.
+        let (id, answer) = super::await_gw2();
+        let tx = super::stop_awaiting_gw2(id).unwrap();
+        let late = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            tx.send(serde_json::json!({ "refused": "silent" })).unwrap();
+        });
+        assert_eq!(
+            super::wait_for_gw2(id, &answer, short, Duration::from_secs(5)),
+            Some(serde_json::json!({ "refused": "silent" }))
+        );
+        late.join().unwrap();
     }
 
     #[test]

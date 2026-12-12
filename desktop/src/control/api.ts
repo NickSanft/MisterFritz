@@ -7,6 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { parseStatus, type AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
 import { parseCompanionStatus } from "../shared/link";
+import type { Gw2Action } from "../shared/protocol";
 import { SETTINGS_EVENT, parseBrain, parseTheme, type Brain, type Theme } from "../shared/settings";
 import { WIDGETS, savedLayout, type Place, type WidgetName } from "../wallpaper/widgets/layout";
 import type { Size, Sizes } from "../wallpaper/widgets/measure";
@@ -26,6 +27,7 @@ export const CMD = {
   companionStatus: "companion_status",
   companionConnect: "companion_connect",
   companionSay: "companion_say",
+  gw2Ask: "gw2_ask",
   setHotkey: "set_hotkey",
   hotkeysBound: "hotkeys_bound",
   mouseHookStatus: "mouse_hook_status",
@@ -64,7 +66,7 @@ export type Folder = "logs" | "avatar";
 
 /** The window's sections, by their ids, in order: what `control_opening`
  * may answer (the shell's CONTROL_SECTIONS; the fixture holds both). */
-export const SECTIONS = ["brain", "fritz", "hotkeys", "appearance", "layout", "model", "diagnostics", "about"] as const;
+export const SECTIONS = ["brain", "fritz", "hotkeys", "appearance", "layout", "model", "gw2", "diagnostics", "about"] as const;
 export type SectionId = (typeof SECTIONS)[number];
 
 export function parseSection(v: unknown): SectionId | null {
@@ -274,6 +276,7 @@ export const args = {
   mode: (mode: "arrange" | "locked") => ({ mode }),
   setToken: (token: string) => ({ token }),
   companionSay: (text: string) => ({ text }),
+  gw2Ask: (action: Gw2Action, key?: string) => ({ action, key: key ?? null }),
   setHotkey: (action: HotkeyAction, accelerator: string) => ({ action, accelerator }),
   placeWidget: (name: WidgetName, p: Place) => ({ name, x: p.x, y: p.y, scale: p.scale }),
   unplaceWidget: (name: WidgetName) => ({ name }),
@@ -375,4 +378,31 @@ export async function companionConnect(): Promise<void> {
  * closed, not connected). */
 export async function companionSay(text: string): Promise<void> {
   await invoke(CMD.companionSay, args.companionSay(text));
+}
+
+/** The brain's answer to Settings › Guild Wars 2: its words, whether Guild
+ * Wars 2 is on there, and whether it holds a key for this desk now (null:
+ * it couldn't tell). */
+export interface Gw2Answer {
+  text: string;
+  enabled: boolean;
+  held: boolean | null;
+}
+
+/** The shell's `gw2_ask` answer, or null when it isn't one. */
+export function parseGw2Answer(v: unknown): Gw2Answer | null {
+  const o = obj(v);
+  if (!o || typeof o.text !== "string" || typeof o.enabled !== "boolean") return null;
+  if (!(o.held === null || typeof o.held === "boolean")) return null;
+  return { text: o.text, enabled: o.enabled, held: o.held };
+}
+
+/** Ask the brain, through his window, to register `key` (register only),
+ * or to say or forget the key it holds. The shell's refusal says why not
+ * (his window closed, not connected, no answer in time, a key that may
+ * not cross the network). */
+export async function gw2Ask(action: Gw2Action, key?: string): Promise<Gw2Answer> {
+  const answer = parseGw2Answer(await invoke<unknown>(CMD.gw2Ask, args.gw2Ask(action, key)));
+  if (answer === null) throw "His brain's answer didn't make sense.";
+  return answer;
 }

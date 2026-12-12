@@ -6,6 +6,10 @@ import type { AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
 import type { HookStatus, HotkeyAction, ModelInfo } from "./api";
 
+/** Whether the brain's address is this PC (a loopback host): shared/companion's,
+ * beside privateUrl, which Settings › Guild Wars 2 asks. */
+export { onThisPc } from "../shared/companion";
+
 /** What Settings › Fritz › Clicks on him says the switch does. */
 export const CLICKS_DESC =
   "Double-click him to ask him something; right-click him for his menu. A click on his body is his and never reaches the window behind; around him, clicks go through. While he's on screen, Fritz watches the mouse buttons across the desktop to tell a click on him from one beside him. He keeps no record of where you click.";
@@ -195,14 +199,3 @@ export function identityLine(s: LinkStatus | null): string | null {
   return s.threadId ? `${who}, in the thread ${s.threadId}.` : `${who}.`;
 }
 
-/** Whether the brain's address is this PC (a loopback host). */
-export function onThisPc(url: string): boolean {
-  let host: string;
-  try {
-    host = new URL(url).hostname.toLowerCase();
-  } catch {
-    return false;
-  }
-  if (host.startsWith("[") && host.endsWith("]")) host = host.slice(1, -1);
-  return host === "localhost" || host.endsWith(".localhost") || host === "::1" || /^127(\.\d{1,3}){3}$/.test(host);
-}

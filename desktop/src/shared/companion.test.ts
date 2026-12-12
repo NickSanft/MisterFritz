@@ -17,6 +17,8 @@ import {
   WELCOME_TIMEOUT_MS,
   backoffDelay,
   closeReason,
+  onThisPc,
+  privateUrl,
   sayable,
   type CompanionConfig,
   type LinkStatus,
@@ -608,5 +610,73 @@ describe("sending a clip", () => {
     };
     expect(h.client.sendAudio(new ArrayBuffer(4))).toBeNull();
     expect(frames, "no audio_end after a clip that didn't go").toEqual([]);
+  });
+});
+
+describe("Settings › Guild Wars 2 (gw2)", () => {
+  const KEY = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9";
+
+  /** Online to a brain at `url`. */
+  function at(url: string) {
+    const h = harness();
+    h.client.configure({ ...CONFIG, url });
+    h.last().open();
+    h.last().frame(WELCOME);
+    expect(h.client.status.link).toBe("online");
+    return { h, s: h.last() };
+  }
+
+  it("asks a brain on this PC anything, a key and all", () => {
+    const { h, s } = at("ws://127.0.0.1:8001/companion");
+    expect(h.client.gw2("gw2-1", "status")).toBe("sent");
+    expect(s.sent.at(-1)).toEqual({ type: "gw2", ask_id: "gw2-1", action: "status" });
+    expect(h.client.gw2("gw2-2", "register", KEY)).toBe("sent");
+    expect(s.sent.at(-1)).toEqual({ type: "gw2", ask_id: "gw2-2", action: "register", key: KEY });
+    expect(h.client.gw2("gw2-3", "forget")).toBe("sent");
+  });
+
+  it("sends a key over TLS, but never across a network in the clear", () => {
+    const tls = at("wss://brain.example.net/companion");
+    expect(tls.h.client.gw2("gw2-1", "register", KEY)).toBe("sent");
+    for (const url of ["ws://192.168.1.20:8001/companion", "ws://brain.example.net/companion", "ws://10.0.0.2/companion"]) {
+      const { h, s } = at(url);
+      const before = s.sent.length;
+      expect(h.client.gw2("gw2-1", "register", KEY), url).toBe("not_private");
+      expect(s.sent, "nothing went").toHaveLength(before);
+      // Anything else may go: there is no secret in it.
+      expect(h.client.gw2("gw2-2", "status"), url).toBe("sent");
+    }
+  });
+
+  it("goes nowhere offline", () => {
+    const h = harness();
+    expect(h.client.gw2("gw2-1", "status")).toBe("offline");
+    h.client.configure(CONFIG);
+    h.last().open();
+    expect(h.client.gw2("gw2-1", "register", KEY)).toBe("offline");
+    expect(h.last().sent.filter((f) => f.type === "gw2")).toEqual([]);
+  });
+
+  it("refuses what the brain would", () => {
+    const { h, s } = at("ws://127.0.0.1:8001/companion");
+    const before = s.sent.length;
+    expect(h.client.gw2("not an id!", "status")).toBe("bad");
+    expect(h.client.gw2("x".repeat(65), "status")).toBe("bad");
+    expect(h.client.gw2("gw2-1", "register")).toBe("bad");
+    expect(h.client.gw2("gw2-1", "status", KEY)).toBe("bad");
+    expect(s.sent).toHaveLength(before);
+  });
+
+  it("knows a private link from its address", () => {
+    for (const url of ["ws://127.0.0.1:8001/companion", "ws://127.9.9.9/x", "ws://localhost:8001/companion",
+      "ws://[::1]:8001/companion", "ws://fritz.localhost/x", "wss://192.168.1.20/companion", "wss://brain.example.net/x"]) {
+      expect(privateUrl(url), url).toBe(true);
+    }
+    for (const url of ["ws://192.168.1.20:8001/companion", "ws://[fe80::1]/x", "ws://localhost.example.net/x",
+      "ws://127.0.0.1.example.net/x", "http://brain.example.net/x", "not a url", ""]) {
+      expect(privateUrl(url), url).toBe(false);
+    }
+    expect(onThisPc("wss://brain.example.net/x"), "TLS isn't this PC").toBe(false);
+    expect(onThisPc("ws://[::1]:8001/companion")).toBe(true);
   });
 });

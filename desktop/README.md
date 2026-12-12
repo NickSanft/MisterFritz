@@ -157,6 +157,17 @@ to the desk; the conversation and files don't, and no reminder can be set
 there), and what an unlinked desk leaves behind, so link the desk before you
 talk to him there.
 
+Settings › Guild Wars 2 gives the brain your Guild Wars 2 API key, shows
+the one it holds (only its last four characters), or deletes it, for the
+desk's identity: for you, once the desk is linked to you, so a key you
+registered on Discord shows there too. It asks through his window, as Ask
+does, and is no turn: nothing of it reaches his bubble, his memory or his
+desk. A key goes only to a brain on this PC or over `wss://`; the field is
+cleared as soon as it is sent. With `GW2_ENABLED` off on the brain, the
+section says so and takes no key. The root README's
+[Guild Wars 2 accounts](../README.md#guild-wars-2-accounts) says what is
+kept and where Fritz uses it.
+
 A new `brain.clientId` is a new desk to the brain, and an unlinked one.
 What an unlinked desk learned stays under its old id. What a linked one
 learned is under your identity: put the new id on the desk's side of its
