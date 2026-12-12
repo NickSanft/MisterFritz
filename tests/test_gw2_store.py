@@ -545,6 +545,148 @@ class TestALostSecret(StoreCase):
         self.assertFalse({"gw2_keys", "gw2_meta"} & self.tables())
 
 
+class TestMoving(StoreCase):
+    """move(): a key registered under an alias before its link, made the
+    identity's it is linked to (merge_identity.py)."""
+
+    def setUp(self):
+        super().setUp()
+        self.audited: list[tuple] = []
+        patcher = patch.object(gw2_store, "audit_log",
+                               lambda event, **fields: self.audited.append((event, fields)))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def link(self):
+        patcher = patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "web-alice"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_only_along_a_link(self):
+        self.save()
+        for alias, primary in (("discord-1", "web-alice"), ("discord-1", "discord-1"), ("", "web-alice")):
+            with self.subTest(alias=alias, primary=primary), self.assertRaises(ValueError):
+                gw2_store.move(alias, primary)
+        self.link()
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"web-alice": "discord-3"}), self.assertRaises(ValueError):
+            gw2_store.move("discord-1", "web-alice")
+        with self.assertRaises(ValueError):
+            gw2_store.move("discord-1", "web-alice", keep="both")
+        self.assertEqual(self.column("SELECT user_id FROM gw2_keys"), ["discord-1"])
+        self.assertEqual(self.audited, [])
+
+    def test_nothing_there(self):
+        self.link()
+        self.assertEqual(gw2_store.move("discord-1", "web-alice"), gw2_store.Moved(gw2_store.MOVE_NOTHING, True))
+        self.assertFalse(os.path.exists(self.db))
+        self.save(typed="discord-2")
+        self.assertEqual(gw2_store.move("discord-1", "web-alice").outcome, gw2_store.MOVE_NOTHING)
+        self.assertEqual(self.audited, [])
+
+    def test_it_opens_for_the_primary_alone(self):
+        old = self.save()
+        self.link()
+        self.assertEqual(gw2_store.move("discord-1", "web-alice"), gw2_store.Moved(gw2_store.MOVE_MOVED, True))
+        self.assertEqual(gw2_store.key_for("web-alice"), _KEY)
+        self.assertIsNone(gw2_store.status("discord-1"))
+        stored = self.column("SELECT ciphertext FROM gw2_keys")[0]
+        self.assertIsNone(secret_box.current().open(stored, "discord-1"))
+        moved = gw2_store.status("web-alice")
+        self.assertEqual(moved.secret_id, secret_box.current_id())
+        self.assertGreater(moved.rev, old.rev)
+        self.assertEqual(self.audited, [("gw2_key_moved", {"user_id": "web-alice", "from_user_id": "discord-1",
+                                                           "result": gw2_store.MOVE_MOVED})])
+
+    def test_everything_but_the_owner_and_the_rev_goes_with_it(self):
+        self.save()
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("UPDATE gw2_keys SET status = 'rejected', fail_count = 2, "
+                         "first_fail_at = '2026-12-01T00:00:00+00:00', checked_at = '2026-12-02T00:00:00+00:00', "
+                         "created_at = '2026-11-01T00:00:00+00:00'")
+        old = gw2_store.status("discord-1")
+        self.link()
+        gw2_store.move("discord-1", "web-alice")
+        moved = gw2_store.status("web-alice")
+        kept = ("typed_id", "secret_id", "key_hint", "account_guid", "account_name", "permissions", "status",
+                "fail_count", "first_fail_at", "created_at", "checked_at")
+        self.assertEqual({f: getattr(moved, f) for f in kept}, {f: getattr(old, f) for f in kept})
+        self.assertGreater(moved.updated_at, old.updated_at)
+
+    def test_the_alias_still_forgets_it(self):
+        self.save()
+        self.link()
+        gw2_store.move("discord-1", "web-alice")
+        self.assertTrue(gw2_store.held("discord-1"))
+        self.assertTrue(gw2_store.forget("discord-1").dropped)
+        self.assertEqual(self.column("SELECT COUNT(*) FROM gw2_keys"), [0])
+
+    def test_the_old_ciphertext_leaves_the_file_and_the_wal(self):
+        self.save()
+        old = self.column("SELECT ciphertext FROM gw2_keys")[0]
+        self.hold_the_database_open()
+        self.link()
+        self.assertTrue(gw2_store.move("discord-1", "web-alice").wal_clean)
+        self.assertEqual(os.path.getsize(self.db + "-wal"), 0)
+        self.assertNotIn(old.encode(), self.files())
+
+    def test_a_reader_holding_the_wal_is_reported(self):
+        self.save()
+        reader = sqlite3.connect(self.db)
+        self.addCleanup(reader.close)
+        reader.execute("BEGIN")
+        reader.execute("SELECT COUNT(*) FROM gw2_keys").fetchone()
+        busy = METRICS.snapshot()["counters"].get("gw2.move.wal_busy", 0)
+        self.link()
+        self.assertEqual(gw2_store.move("discord-1", "web-alice"), gw2_store.Moved(gw2_store.MOVE_MOVED, False))
+        self.assertEqual(METRICS.snapshot()["counters"]["gw2.move.wal_busy"], busy + 1)
+
+    def test_both_held_and_nobody_said(self):
+        self.save()
+        self.save(typed="web-alice", key=_KEY2)
+        before = self.column("SELECT ciphertext || user_id || rev FROM gw2_keys ORDER BY user_id")
+        self.link()
+        self.assertEqual(gw2_store.move("discord-1", "web-alice").outcome, gw2_store.MOVE_BOTH)
+        self.assertEqual(self.column("SELECT ciphertext || user_id || rev FROM gw2_keys ORDER BY user_id"), before)
+
+    def test_both_held_and_the_primarys_kept(self):
+        self.save()
+        mine = self.save(typed="web-alice", key=_KEY2)
+        self.link()
+        self.assertEqual(gw2_store.move("discord-1", "web-alice", keep="primary"),
+                         gw2_store.Moved(gw2_store.MOVE_KEPT_PRIMARY, True))
+        self.assertEqual(gw2_store.key_for("web-alice"), _KEY2)
+        self.assertEqual(gw2_store.status("web-alice"), mine)
+        self.assertEqual(self.column("SELECT user_id FROM gw2_keys"), ["web-alice"])
+
+    def test_both_held_and_the_aliass_kept(self):
+        self.save()
+        self.save(typed="web-alice", key=_KEY2)
+        old = self.column("SELECT ciphertext FROM gw2_keys WHERE user_id = 'web-alice'")[0]
+        self.link()
+        self.assertEqual(gw2_store.move("discord-1", "web-alice", keep="alias").outcome, gw2_store.MOVE_REPLACED)
+        self.assertEqual(gw2_store.key_for("web-alice"), _KEY)
+        self.assertEqual(self.column("SELECT user_id FROM gw2_keys"), ["web-alice"])
+        self.assertNotIn(old.encode(), self.files())
+
+    def test_one_sealed_under_another_secret_is_left(self):
+        with patch.object(fritz_utils, "GW2_KEY_SECRET", "t" * 40), patch.object(secret_box, "_BOX", None):
+            self.save()
+        before = self.column("SELECT ciphertext || user_id || rev FROM gw2_keys")
+        self.link()
+        self.assertEqual(gw2_store.move("discord-1", "web-alice").outcome, gw2_store.MOVE_UNOPENABLE)
+        self.assertEqual(self.column("SELECT ciphertext || user_id || rev FROM gw2_keys"), before)
+
+    def test_never_a_new_secret(self):
+        self.save()
+        self.link()
+        with patch.object(fritz_utils, "GW2_KEY_SECRET", None), patch.object(secret_box, "_BOX", None), \
+                patch.object(secret_box, "mint", side_effect=AssertionError("minted")), \
+                self.assertRaises(secret_box.NoSecret):
+            gw2_store.move("discord-1", "web-alice")
+        self.assertEqual(self.column("SELECT user_id FROM gw2_keys"), ["discord-1"])
+        self.assertFalse(os.path.exists(self.secret_path))
+
+
 _GUID = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"
 # What tokeninfo calls the key's id (its first half) and name: neither is kept.
 _TOKEN_NAME = "TOKENNAMEsentinel"

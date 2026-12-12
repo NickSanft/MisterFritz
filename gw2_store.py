@@ -640,6 +640,147 @@ def forget(typed_id: str) -> Forgot:
     return Forgot(dropped, clean)
 
 
+# What move() did with the key under an alias.
+MOVE_NOTHING = "nothing"            # no key under the alias
+MOVE_MOVED = "moved"                # the alias's key is the primary's now
+MOVE_REPLACED = "replaced"          # ...and the primary's own was deleted for it
+MOVE_KEPT_PRIMARY = "kept_primary"  # the primary's kept, the alias's deleted
+MOVE_BOTH = "both"                  # each has one and nobody said which: nothing changed
+MOVE_UNOPENABLE = "unopenable"      # sealed under another secret: left as it is
+MOVE_NOT_THEIRS = "not_theirs"      # filed under the alias through a link since gone: left
+MOVE_KEEP = ("primary", "alias")
+
+
+@dataclass(frozen=True)
+class Moved:
+    """What move() did: one of the MOVE_ outcomes, and whether the WAL that
+    held the old ciphertext was truncated (as Forgot's `wal_clean`)."""
+
+    outcome: str
+    wal_clean: bool
+
+
+MOVE_UNKNOWN = "unknown"            # plan_move: a key, and no secret here to tell whether it opens
+# Raised by plan_move and move, for merge_identity, which calls nothing of
+# secret_box's itself: only this store does.
+NoSecret = secret_box.NoSecret
+
+
+def plan_move(alias: str, primary: str) -> tuple[str, str, bool | None]:
+    """What move() would find, for merge_identity's report: the key filed
+    under each id ("none", "usable", "rejected", "unopenable", MOVE_UNKNOWN
+    for the primary's when no secret loads, or MOVE_NOT_THEIRS: filed there
+    through a link that no longer holds, so another person's), and, when
+    both hold their own, whether it is the same account. Opens nothing.
+    Raises secret_box.NoSecret when the alias holds its own key and no
+    secret loads: whether it opens cannot be told, and a key that does
+    would be called one nothing can open."""
+    with _existing() as conn:
+        if conn is None:
+            return "none", "none", None
+        found = [conn.execute("SELECT secret_id, status, account_guid, typed_id FROM gw2_keys WHERE user_id = ?",
+                              (user_id,)).fetchone() for user_id in (alias, primary)]
+    # status()'s rule, as it will stand once the alias's is the primary's.
+    own = [row is not None and resolve_identity(row[3]) == primary for row in found]
+    current = secret_box.current_id()
+    if own[0] and current is None:
+        raise secret_box.NoSecret("no Guild Wars 2 secret loads here, so no key can be opened")
+
+    def state(row, theirs: bool) -> str:
+        if row is None:
+            return "none"
+        if not theirs:
+            return MOVE_NOT_THEIRS
+        if current is None:
+            return MOVE_UNKNOWN
+        if row[0] != current:
+            return MOVE_UNOPENABLE
+        return "usable" if row[1] == ACTIVE else "rejected"
+
+    same = found[0][2] == found[1][2] if all(own) else None
+    return state(found[0], own[0]), state(found[1], own[1]), same
+
+
+def move(alias: str, primary: str, *, keep: str | None = None) -> Moved:
+    """The key kept under `alias`, made `primary`'s: for an identity linked
+    to another after it registered (merge_identity.py). A row under the
+    alias is read by nobody once IDENTITY_LINKS sends it to the primary.
+
+    Not an UPDATE of user_id: a key is sealed for its owner, and opens for
+    nobody else. It is opened for the alias and sealed again for the
+    primary, under the secret that loads; never a new secret, which would
+    mark every other key rejected. Its state goes with it (status, refusals
+    counted, when it was registered, typed_id, so the alias's own /gw2 forget
+    still reaches it), under a new rev. When both hold a key, `keep` says
+    which stays ("primary" or "alias"); without it nothing changes. One
+    sealed under another secret is left: nobody can open it, and its owner
+    can forget it. So is one filed under the alias through a link since
+    gone (MOVE_NOT_THEIRS): it is whoever typed it's. A primary's place
+    held by such a key is never cleared for the alias's: ValueError.
+
+    Only while `alias` resolves to `primary` here, so the key never lands
+    where no surface looks. Raises ValueError otherwise, and
+    secret_box.NoSecret when no secret loads.
+    """
+    if not alias or not primary or alias == primary:
+        raise ValueError("an alias and the identity it is linked to are required")
+    if resolve_identity(alias) != primary or resolve_identity(primary) != primary:
+        raise ValueError("IDENTITY_LINKS does not link the alias straight to that identity")
+    if keep is not None and keep not in MOVE_KEEP:
+        raise ValueError("keep is 'primary' or 'alias'")
+    with _existing() as conn:
+        if conn is None:
+            return Moved(MOVE_NOTHING, True)
+        with _immediate(conn):
+            # Read from the file again inside the transaction, as save() does.
+            box = secret_box.current(fresh=True)
+            if box is None:
+                raise secret_box.NoSecret("no Guild Wars 2 secret loads here, so no key can be opened")
+            theirs = conn.execute(f"SELECT {_ALL_COLUMNS} FROM gw2_keys WHERE user_id = ?",
+                                  (alias,)).fetchone()
+            mine = conn.execute("SELECT typed_id FROM gw2_keys WHERE user_id = ?", (primary,)).fetchone()
+            # plan_move's rule: a row moves, or counts, only while its link holds.
+            not_theirs = theirs is not None and resolve_identity(theirs[2]) != primary
+            if not not_theirs and theirs is not None and mine is not None \
+                    and resolve_identity(mine[0]) != primary:
+                raise ValueError("the primary's place holds a key registered through a link that no "
+                                 "longer holds: another person's")
+            key = None if theirs is None or not_theirs else box.open(theirs[0], alias)
+            if not_theirs:
+                outcome = MOVE_NOT_THEIRS
+            elif theirs is None:
+                outcome = MOVE_NOTHING
+            elif key is None:
+                outcome = MOVE_UNOPENABLE
+            elif mine is not None and keep is None:
+                outcome = MOVE_BOTH
+            elif mine is not None and keep == "primary":
+                conn.execute("DELETE FROM gw2_keys WHERE user_id = ?", (alias,))
+                _rebuild(conn)
+                outcome = MOVE_KEPT_PRIMARY
+            else:
+                sealed = box.seal(primary, key)
+                if box.open(sealed, primary) != key:      # never write what will not open
+                    raise RuntimeError("the key did not open again once sealed")
+                row = _row(theirs[1:])
+                conn.execute("DELETE FROM gw2_keys WHERE user_id IN (?, ?)", (alias, primary))
+                conn.execute(
+                    f"INSERT INTO gw2_keys ({_ALL_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (sealed, primary, row.typed_id, box.id, row.key_hint, row.account_guid,
+                     row.account_name, json.dumps(list(row.permissions)), row.status, _take_rev(conn),
+                     row.fail_count, row.first_fail_at, row.created_at, _now(), row.checked_at))
+                _rebuild(conn)
+                outcome = MOVE_REPLACED if mine is not None else MOVE_MOVED
+            key = None
+        clean = _checkpoint(conn) if outcome in (MOVE_MOVED, MOVE_REPLACED, MOVE_KEPT_PRIMARY) else True
+    # After the commit, as save()'s: never a line for a move that rolled back.
+    if outcome != MOVE_NOTHING:
+        audit_log("gw2_key_moved", user_id=primary, from_user_id=alias, result=outcome)
+    if not clean:
+        METRICS.increment("gw2.move.wal_busy")
+    return Moved(outcome, clean)
+
+
 def export(typed_id: str) -> dict:
     """What /export shows: everything held but the key, its ciphertext and
     the half of it tokeninfo calls `id`, which is never kept at all."""

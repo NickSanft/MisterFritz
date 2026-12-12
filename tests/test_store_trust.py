@@ -326,6 +326,7 @@ class TestTheWiringIsThere(unittest.TestCase):
         ("document_engine.py", "initialize_vectorstore"),
         ("migrate_identity.py", "survey_chroma"),
         ("migrate_identity.py", "rewrite_chroma"),
+        ("merge_identity.py", "_collection"),
     ]
 
     @staticmethod
@@ -350,7 +351,7 @@ class TestTheWiringIsThere(unittest.TestCase):
                     "embedder would be obeyed there")
 
     def test_no_other_place_opens_a_collection_unguarded(self):
-        """If a fifth caller appears, this is the test that notices."""
+        """If another caller appears, this is the test that notices."""
         guarded = {(module, name) for module, name in self.WRITERS}
         for path in sorted(REPO.glob("*.py")):
             tree = ast.parse(path.read_text(encoding="utf-8"))

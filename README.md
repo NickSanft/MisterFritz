@@ -300,7 +300,7 @@ All settings can be set as environment variables or in a `.env` file. `.env.exam
 | `ADMIN_USERS` | — | Comma-separated additional admin identities, same canonical form. Anyone listed gets the same powers as `ROOT_USER`. |
 | `THREADS_PER_CHANNEL` | `false` | One conversation thread per channel instead of one per person. Turning it on branches every existing conversation — see [Identity](#identity). |
 | `ADMIN_LEGACY_NAME_MATCH` | `false` | Also match `ROOT_USER`/`ADMIN_USERS` against display names. Compatibility shim only; with it on, taking your username takes your admin rights. |
-| `IDENTITY_LINKS` | — | `web-alice=discord-123,desktop-nick-pc=discord-123` — treat one identity as another, so what Fritz remembers of you follows you across surfaces (the web chat shares the conversation too while `THREADS_PER_CHANNEL` is off; a desk keeps its own). All on one line. Checked at startup, which says what it read — see [Desktop companion](#desktop-companion). |
+| `IDENTITY_LINKS` | — | `web-alice=discord-123,desktop-nick-pc=discord-123` — treat one identity as another, so what Fritz remembers of you follows you across surfaces (the web chat shares the conversation too while `THREADS_PER_CHANNEL` is off; a desk keeps its own). All on one line. Checked at startup, which says what it read — see [Desktop companion](#desktop-companion). What an alias kept before its link stays under it until [`merge_identity.py`](#linking-an-identity-you-already-used) moves it. |
 | `ADMIN_PANEL_PASSWORD` | — | Set to enable the web admin panel. Leave unset to disable. |
 | `ADMIN_PANEL_PORT` | `8001` | Port for the admin panel. Bound to `127.0.0.1` only — use SSH port forwarding for remote access. |
 
@@ -506,6 +506,24 @@ python migrate_identity.py --map divora=discord-123456789 --apply
 `--apply` writes `identity_migration_<timestamp>.json` *before* touching anything; pass it back via `--reverse` to undo the run exactly. A second `--apply` is a no-op. It refuses to run if any discovered key is unmapped, rather than leaving the stores half-migrated.
 
 Then set `ROOT_USER` to the canonical form in `.env` — **before restarting, or you lose admin commands**. Get your numeric Discord id by enabling Developer Mode and right-clicking your name → Copy User ID.
+
+### Linking an identity you already used
+
+`IDENTITY_LINKS` changes where Fritz looks from its next start, not where things are: what he kept under an alias before it was linked (its memories, its conversation, the relay blocks it placed, its Guild Wars 2 key) stays under it, unread. `/forget` and `/export` on that surface reach only what they match by the id as typed (the relay's messages, the Guild Wars 2 key), not the memories or the conversation. `merge_identity.py` moves it, once. Add the link first, stop Fritz, then:
+
+```bash
+python merge_identity.py discord-123456789
+python merge_identity.py discord-123456789 --apply --backup <a new folder>
+```
+
+The first says what it found, in counts, and changes nothing of yours (it takes the lock a brain takes, and opening the memory store may tidy its own files). The second copies the databases and the memory store into the new folder (keep it outside a synced folder), then moves:
+
+- **Memories** keep their vectors (Ollama need not run); the alias's profile becomes yours, or is merged into yours (lists joined, your answers kept where both have one, the interactions added up).
+- **Conversations** take your identity's name with the same channel suffix. One never lands on one that holds a conversation: the alias's is kept beside yours, at `<you>#was-<alias>`, where `/forget` and `/export` reach it and nothing reads it. `--alias-conversation-live` does the opposite and sets yours aside at `<thread>#before-<alias>`.
+- **Relay blocks** the alias placed, and the relay's resolved sender and recipient, bind as yours. Blocks others placed on the alias stay: the relay resolves both ends.
+- **The Guild Wars 2 key** is opened as the alias's and sealed again as yours, with its status and when it was registered; never under a new secret. When you both have one, `--gw2-keep primary` or `--gw2-keep alias` says which stays; the other is deleted here, not revoked at ArenaNet. One filed under either through a link that no longer holds is another person's: it never moves, and it is never deleted to make room.
+
+Schedules made with `/schedule add` and the Discord workspace stay under the Discord id, where those commands look, and `audit.log` is left as it was but for a line about the key. It runs with Fritz stopped (it takes the same lock a brain does), and running it again finishes a run that stopped part way and otherwise does nothing.
 
 ### Per-channel threads
 
@@ -823,7 +841,7 @@ What the link does, and what it does not:
 - **The conversation does not.** The desk always has a thread of its own (`<identity>#desktop`), whatever `THREADS_PER_CHANNEL` says. What was said on one surface reaches the other only as what he remembered of it. Two desks linked to one identity share one desk conversation.
 - **No files or commands at the desk, and no reminders set there.** A desk turn has the tools every conversation has (the time, the web, the document store, his memories, pictures, dice, and any skills installed) and no others, but for `desk_note` at a desk linked to you, the owner (see [Widgets](#widgets)), your Google's read-only tools once they are on ([Google, read-only, yours alone](#google-read-only-yours-alone)), and the Guild Wars 2 tools at a desk whose identity has a key ([Guild Wars 2 accounts](#guild-wars-2-accounts)): no workspace, no `execute_command`, no schedules, whoever the desk is linked to. Your reminders do come to a desk linked to you (see [Widgets](#widgets)).
 - **`/forget` covers it.** `/forget conversation` and `/forget all` from Discord, and *Forget everything about …* on your page in the admin panel, clear the desk's conversation with the rest. The desk has no way to forget or export by itself.
-- **What an unlinked desk learned stays behind.** A link changes where the desk reads and writes; it moves nothing. Memories and conversation from before the link stay under `desktop-<id>`, unread, and nothing reaches them while the link stands. If you mean to link a desk, link it before you use it.
+- **What an unlinked desk learned stays behind.** A link changes where the desk reads and writes; it moves nothing. Memories and conversation from before the link stay under `desktop-<id>`, unread, and nothing reaches them while the link stands, until [`merge_identity.py`](#linking-an-identity-you-already-used) moves them. If you mean to link a desk, link it before you use it.
 
 In the admin panel the desk keeps a row of its own on *Users*, under the PC's name, marked *treated as* the identity it is linked to. Its memories are counted on that identity's row, and nothing can be forgotten from its own page.
 
