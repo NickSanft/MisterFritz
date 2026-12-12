@@ -222,6 +222,17 @@ class TestMintingOne(BoxTestCase):
         with patch.object(secret_box, "_BOX", None):
             self.assertEqual(secret_box.current_id(), box.id)
 
+    def test_one_moved_aside_never_replaces_an_earlier_one(self):
+        os.makedirs(os.path.dirname(self.path))
+        for name, held in ((".unreadable", b"the first profile's"), ("", b"the second profile's")):
+            with open(self.path + name, "wb") as f:
+                f.write(held)
+        with self.assertLogs("secret_box", "WARNING"):
+            secret_box.mint(lambda new_id: None)
+        for name, held in ((".unreadable", b"the first profile's"), (".unreadable.1", b"the second profile's")):
+            with open(self.path + name, "rb") as f:
+                self.assertEqual(f.read(), held)
+
     def test_on_disk_before_the_rows_relying_on_it_are_committed(self):
         flushed = []
         real_fsync = os.fsync
@@ -275,3 +286,46 @@ class TestDpapi(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTakingOneBack(BoxTestCase):
+
+    def test_the_one_just_made(self):
+        box = secret_box.mint(lambda new_id: None)
+        with self.assertLogs("secret_box", "WARNING"):
+            secret_box.unmint(box.id)
+        self.assertFalse(os.path.exists(self.path))
+        self.assertIsNone(secret_box.current())
+
+    def test_never_another(self):
+        box = secret_box.mint(lambda new_id: None)
+        with self.assertNoLogs("secret_box", "WARNING"):
+            secret_box.unmint("another")
+        self.assertIs(secret_box._BOX, box)
+        self.assertEqual(secret_box.current_id(), box.id)
+        self.assertTrue(os.path.exists(self.path))
+        # Nor a file another process wrote since, whatever this one holds.
+        written = self.another_process_writes(b"\x0d" * 32)
+        with self.assertLogs("secret_box", "WARNING"):
+            secret_box.unmint(box.id)
+        with patch.object(secret_box, "_BOX", None):
+            self.assertEqual(secret_box.current_id(), written.id)
+
+
+class TestReadAgainBeforeAWrite(BoxTestCase):
+
+    def test_a_secret_another_process_took_back_is_not_used(self):
+        box = secret_box.mint(lambda new_id: None)
+        os.remove(self.path)                                   # unmint, in another process
+        self.assertIs(secret_box.current(), box)               # what a reader keeps
+        self.assertIsNone(secret_box.current(fresh=True))
+        written = self.another_process_writes(b"\x0e" * 32)
+        self.assertEqual(secret_box.current(fresh=True).id, written.id)
+
+    def test_the_environment_s_is_never_read_again(self):
+        with patch.object(secret_box.fritz_utils, "GW2_KEY_SECRET", "e" * 40), \
+                patch.object(secret_box, "_load", side_effect=AssertionError("read again")):
+            patcher = patch.object(secret_box, "_BOX", secret_box.Box(b"e" * 40))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+            self.assertIsNotNone(secret_box.current(fresh=True))

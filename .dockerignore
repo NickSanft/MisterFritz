@@ -20,6 +20,8 @@ __pycache__
 
 # Secrets — never bake credentials into the image
 .env
+# scripts/setup.py's copies of it hold the same secrets.
+.env.bak*
 config.json
 
 # Tests and dev tooling

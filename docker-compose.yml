@@ -21,6 +21,10 @@ services:
       # On Linux add --add-host=host.docker.internal:host-gateway to docker run,
       # or set OLLAMA_HOST=http://172.17.0.1:11434 in your .env file.
       - OLLAMA_HOST=${OLLAMA_HOST:-http://host.docker.internal:11434}
+      # Guild Wars 2's secret, from the shell that runs compose (export it
+      # there), never from .env: beside fritz.db, a copy of one is a copy of
+      # both. Unset, it reaches the container unset.
+      - GW2_KEY_SECRET
       # Everything the bot WRITES goes under /app/data, which is the one bind
       # mount below. Without these three the files landed on the container's
       # writable layer and `docker compose down`, a rebuild or any image update

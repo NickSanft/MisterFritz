@@ -1079,6 +1079,24 @@ class TestMaskSecrets(unittest.TestCase):
         self.assertEqual(fu.mask_secrets(_KEY + _KEY), "[redacted][redacted]")
         self.assertEqual(fu.mask_secrets("F" + _KEY + "0"), "F[redacted]0")
 
+    def test_a_key_broken_beside_a_hyphen_as_a_repr_or_json_shows_it(self):
+        for gap in ("\n", "\t", "\xa0", "\u2028"):
+            with self.subTest(gap=repr(gap)):
+                self.assertEqual(fu.mask_secrets(repr(_KEY.replace("-", gap + "-"))), "'[redacted]'")
+                self.assertEqual(fu.mask_secrets(json.dumps(_KEY.replace("-", "-" + gap))), '"[redacted]"')
+
+    def test_a_jwt_run_into_a_word_or_another(self):
+        self.assertEqual(fu.mask_secrets("Bearer" + _OTHER_JWT), "Bearer[redacted]")
+        self.assertEqual(fu.mask_secrets(_OTHER_JWT + _SUBTOKEN), "[redacted][redacted]")
+        self.assertTrue(fu.secret_shaped("token" + _SUBTOKEN))
+        self.assertTrue(fu.secret_shaped(_OTHER_JWT + _SUBTOKEN))
+
+    def test_a_payload_nested_too_deep_is_no_subtoken(self):
+        import base64
+        deep = base64.urlsafe_b64encode(b"[" * 100_000).decode().rstrip("=")
+        self.assertFalse(fu._gw2_subtoken(deep))
+        self.assertFalse(fu.secret_shaped(f"eyJhbGciOiJIUzI1NiJ9.eyJ{deep}.sig"))
+
     def test_leaves_the_rest(self):
         text = f"uuid {_UUID} and 1234 and eyJ alone"
         self.assertEqual(fu.mask_secrets(text), text)

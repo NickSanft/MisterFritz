@@ -697,6 +697,17 @@ class TestGuildWars2(PrivacyCase):
         for gone in (ciphertext, "SentinelAccount.9876", _ACCOUNT["account_guid"]):
             self.assertNotIn(gone.encode(), held)
 
+    def test_a_trace_a_reader_kept_is_reported(self):
+        import gw2_store
+        self.store.save()
+        with patch.object(gw2_store, "_checkpoint", return_value=False):
+            result = self.forget_all()
+        self.assertIs(result["gw2_key_dropped"], True)
+        self.assertIs(result["gw2_key_trace"], True)
+        self.store.save()
+        self.assertNotIn("gw2_key_trace", self.forget_all())
+        self.assertNotIn("gw2_key_trace", self.forget_all())          # nothing to forget, nothing traced
+
     def test_nobody_without_a_key_is_told_of_one(self):
         self.assertIs(self.forget_all()["gw2_key_dropped"], False)
         self.store.save(typed="discord-2")

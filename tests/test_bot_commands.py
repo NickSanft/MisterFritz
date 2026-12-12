@@ -1061,31 +1061,36 @@ class TestGuildWars2Registration(ArenaNetCase, unittest.IsolatedAsyncioTestCase)
         self.assertTrue(said.startswith("I have deleted your Guild Wars 2 key."), said)
         self.assertIsNone(gw2_store.status("discord-9"))
 
-    async def require(self, *, done=True):
+    def require(self):
+        """The gate, which sends nothing itself: (row, [why not])."""
         interaction = _fake_interaction("someone")
-        interaction.response.is_done = MagicMock(return_value=done)
-        return await bot_commands._require_gw2(interaction), self.sent(interaction)
+        row, why = bot_commands._gw2_gate(interaction)
+        self.assertEqual(self.sent(interaction), [])
+        return row, [why] if why else []
 
-    async def test_require_gw2_through_a_link(self):
+    def test_the_gate_through_a_link(self):
         with patch.dict(fritz_utils.IDENTITY_LINKS, _CHAIN):
             self.save(typed=FAKE_IDENTITY)                   # kept for discord-9
-            row, said = await self.require()
+            row, said = self.require()
         self.assertEqual((row.user_id, said), ("discord-9", []))
-        for done in (True, False):
-            with self.subTest(after_a_defer=done):
-                row, said = await self.require(done=done)
-                self.assertIsNone(row)
-                self.assertEqual(said, ["Register your key first with /gw2 register."])
+        # The link gone, the key is the id as typed's alone (status_of):
+        # one it can no longer use, never "register first".
+        row, said = self.require()
+        self.assertIsNone(row)
+        self.assertEqual(said, ["I can no longer use your key. Register it again, or a new one, "
+                                "with /gw2 register."])
+        gw2_store.forget(FAKE_IDENTITY)
+        self.assertEqual(self.require(), (None, ["Register your key first with /gw2 register."]))
 
-    async def test_require_gw2_refuses_a_key_it_cannot_use(self):
+    def test_the_gate_refuses_a_key_it_cannot_use(self):
         self.save(typed=FAKE_IDENTITY)
         with patch.object(gw2_store.secret_box, "current_id", return_value="another"):
-            row, said = await self.require()
+            row, said = self.require()
         self.assertIsNone(row)
         self.assertEqual(said, ["I can no longer use your key. Register it again, or a new one, "
                                 "with /gw2 register."])
         with patch.object(gw2_store, "status", side_effect=sqlite3.OperationalError("locked")):
-            row, said = await self.require()
+            row, said = self.require()
         self.assertEqual((row, said), (None, ["I could not look for your key just now. Try again shortly."]))
 
     async def help_fields(self) -> list[str]:
@@ -1255,6 +1260,10 @@ class TestForgetAllAndGuildWars2(unittest.IsolatedAsyncioTestCase):
         self.assertIn("• your Guild Wars 2 key: forgotten. Only deleting it at "
                       "account.arena.net/applications revokes it.\n", report)
         self.assertTrue(report.startswith("✅ Removed:"))
+        self.assertNotIn("journal", report)
+        traced = bot_commands._forget_all_report(dict(self.RESULT, gw2_key_dropped=True, gw2_key_trace=True))
+        self.assertIn("revokes it. A trace of it may stay in my database files for a while, until SQLite "
+                      "next copies its journal back into them.\n", traced)
 
     def test_a_refusal_is_named_as_a_maybe(self):
         report = bot_commands._forget_all_report(dict(self.RESULT, failed=["forget_gw2"]))

@@ -230,7 +230,7 @@ class TestTheChecksThemselves(unittest.TestCase):
 
     def test_the_command_surface_check_builds_every_command(self):
         detail = preflight.check_the_command_surface_builds()
-        for expected in ("tell", "relay", "schedule", "forget", "workspace"):
+        for expected in ("tell", "relay", "schedule", "forget", "workspace", "gw2"):
             with self.subTest(command=expected):
                 self.assertIn(expected, detail)
 

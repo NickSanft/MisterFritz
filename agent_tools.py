@@ -281,6 +281,10 @@ def scrape_web(config: RunnableConfig, url: str):
     # a page is a way in: none of the owner's is read after it.
     if not google_mcp.reads_the_web(config):
         return google_mcp.NOT_AFTER_READING
+    # Nor with a Guild Wars 2 account in view: a page can ask for its figures
+    # in a URL as well as the owner's mail.
+    if gw2_tools.in_this_turn(config):
+        return GW2_NO_WEB
     try:
         with time_tool("scrape_web"):
             response = _HTTP_CLIENT.get(url)
@@ -317,6 +321,8 @@ def search_web(config: RunnableConfig, text_to_search: str):
     # So is a search's words, and its results a way in.
     if not google_mcp.reads_the_web(config):
         return google_mcp.NOT_AFTER_READING
+    if gw2_tools.in_this_turn(config):
+        return GW2_NO_WEB
     with time_tool("search_web"):
         results = DDGS().text(text_to_search, max_results=5)
         logger.debug("Search web results count: %s", len(results) if results else 0)
@@ -392,6 +398,9 @@ def search_memories(config: RunnableConfig, query: str):
 
 # "Two messages": a Guild Wars 2 answer stays in view for the GW2_FOLLOW_UPS
 # (2) turns after it (mister_fritz), so a third is the first that saves.
+GW2_NO_WEB = ("Not while your Guild Wars 2 account is in our conversation: an address or a search "
+              "is a way for what it shows to leave. Nothing was sent; ask me again once two messages "
+              "have passed without Guild Wars 2.")
 GW2_NO_MEMORY = ("Not while Guild Wars 2 is in our conversation: what I remember reaches places "
                  "your account does not. Nothing is saved; ask me again once two messages have passed "
                  "without Guild Wars 2.")
@@ -695,7 +704,10 @@ def get_conversation_tools_description(
         # A skill is offered to everyone (plans/15-guild-wars-2.md): it never
         # takes the place of a tool made for this caller, nor brings Guild
         # Wars 2 to people who have not opted in.
-        if (extra_tools and name in extra_tools) or name.startswith("gw2_"):
+        # By the dict key and by the tool's own name, which the agent uses.
+        named = getattr(entry[0], "name", None) if isinstance(entry, tuple) and entry else None
+        names = {name} | ({named} if isinstance(named, str) else set())
+        if (extra_tools and names & set(extra_tools)) or any(n.startswith("gw2_") for n in names):
             if name not in _SKILLS_REFUSED:
                 _SKILLS_REFUSED.add(name)
                 logger.warning("The skill tool %s is not offered: the name is taken by "

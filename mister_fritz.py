@@ -479,7 +479,11 @@ def summarize_conversation(state: EnhancedState, config: RunnableConfig):
     # Without Guild Wars 2: the summary is read back in every context.
     snapshot = _without_gw2(list(state["messages"]))
 
-    if SUMMARIZE_ASYNC:
+    if not snapshot:
+        # A thread that is all Guild Wars 2: nothing to summarise, and a
+        # summary of nothing would still be saved as a memory.
+        METRICS.increment("summarize_skipped_empty")
+    elif SUMMARIZE_ASYNC:
         key = user_id or "(anonymous)"
         with _summarize_lock:
             already_running = key in _summarize_inflight
@@ -1585,20 +1589,23 @@ _WORDS_TOOLS = frozenset({"desk_note"})
 
 def _words_tool(name: str) -> bool:
     """Whether tool `name`'s failures are logged by its name alone: its own
-    words are private, or the turn has read the owner's Google, after which
-    any tool's arguments may hold what it read."""
+    words are private, or the turn has read the owner's Google or a Guild
+    Wars 2 account (or has one in view), after which any tool's arguments may
+    hold what it read."""
     return (name in _WORDS_TOOLS or google_mcp.is_tool(name) or gw2_tools.is_tool(name)
-            or _read_google_this_turn())
+            or _read_private_this_turn())
 
 
-def _read_google_this_turn() -> bool:
-    """google_mcp.read_this_turn for the turn running now (its config is the
-    tool node's, as the tool calls' own); False outside a run."""
+def _read_private_this_turn() -> bool:
+    """google_mcp.read_this_turn or gw2_tools.in_this_turn for the turn
+    running now (its config is the tool node's, as the tool calls' own);
+    False outside a run."""
     try:
         from langgraph.config import get_config
-        return google_mcp.read_this_turn(get_config())
+        config = get_config()
     except RuntimeError:
         return False
+    return google_mcp.read_this_turn(config) or gw2_tools.in_this_turn(config)
 
 
 class _ToolFailuresAreVisible(AgentMiddleware):

@@ -132,6 +132,12 @@ class Unavailable(GW2Error):
     words = "ArenaNet's API isn't answering just now. Try again shortly."
 
 
+class Busy(Unavailable):
+    """A 429 still there after the one retry: ArenaNet asking for less, not a
+    broken answer. Said the same; the item index stops for it rather than
+    taking an item for broken."""
+
+
 class Refused(GW2Error):
     """Any other 400 or 403: a request Fritz should not have made."""
 
@@ -223,7 +229,9 @@ def _error(status: int, text: str, path: str) -> GW2Error:
         return NotFound()
     if status == 503 and text == "api not active":
         return Disabled()
-    if status < 500 and status != 429:
+    if status == 429:
+        return Busy()
+    if status < 500:
         logger.warning("gw2: %s answered %d", _endpoint(path), status)
     return Unavailable()
 

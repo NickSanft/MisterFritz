@@ -933,6 +933,39 @@ class TestAGuildMessageHoldingAKey(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r.getMessage() for r in logs.records],
                          ["Could not delete a message holding a GW2 key: Forbidden"])
 
+    async def test_a_message_gone_already_is_said_so(self):
+        gone = discord.NotFound(MagicMock(status=404, reason="Not Found"), {"code": 10008, "message": "Unknown"})
+        said = await self._on_message(self._message(f"<@1> {self.KEY}", delete_fails=gone))
+        self.assertEqual(said, f"{main_discord.PASTED_KEY_REPLY} {main_discord.KEY_MESSAGE_GONE}")
+
+    async def test_the_network_failing_still_answers(self):
+        for failure in (OSError("connection reset"), asyncio.TimeoutError()):
+            with self.subTest(failure=type(failure).__name__):
+                with self.assertLogs("main_discord", "WARNING") as logs:
+                    said = await self._on_message(self._message(f"<@1> {self.KEY}", delete_fails=failure))
+                self.assertTrue(said.endswith(main_discord.KEY_MESSAGE_KEPT))
+                self.assertEqual([r.getMessage() for r in logs.records],
+                                 [f"Could not delete a message holding a GW2 key: {type(failure).__name__}"])
+
+    async def test_a_dollar_command_holding_a_key_never_runs(self):
+        ctx = self._message(f"$ping {self.KEY}")
+        client = TestAVoiceNoteThatCouldNotBeReadSaysSo._client()
+        client.get_command = MagicMock(return_value=object())
+        client.process_commands = AsyncMock()
+        with patch.object(main_discord, "client", client), \
+                patch.object(main_discord.identity_store, "record", MagicMock()):
+            await main_discord.on_message(ctx)
+        client.process_commands.assert_not_awaited()
+        self.assertTrue(ctx.channel.send.await_args.args[0].startswith(main_discord.PASTED_KEY_REPLY))
+        ctx = self._message("$ping")
+        with patch.object(main_discord, "client", client):
+            await main_discord.on_message(ctx)
+        client.process_commands.assert_awaited_once_with(ctx)
+
+    def test_no_help_command_to_say_a_key_back(self):
+        self.assertIsNone(main_discord.client.help_command)
+        self.assertIsNone(main_discord.client.get_command("help"))
+
     async def test_a_spaced_key_is_refused_but_not_deleted(self):
         ctx = self._message(f"<@1> {self.KEY.replace('-', ' - ')}")
         said = await self._on_message(ctx)

@@ -5,6 +5,7 @@ is about the file one, which runs with secret_box's DPAPI stood in for by the
 same reversible fake test_secret_box uses.
 """
 import contextlib
+import dataclasses
 import io
 import json
 import os
@@ -854,8 +855,12 @@ class TestDescribing(StoreCase):
                          "I hold no Guild Wars 2 key of yours.")
         gone = gw2_store.describe_forget(gw2_store.Forgot(True, True))
         self.assertEqual(gone, "I have deleted your Guild Wars 2 key. Only deleting it at "
-                               "account.arena.net/applications revokes it.")
-        self.assertIn("journal", gw2_store.describe_forget(gw2_store.Forgot(True, False)))
+                               "account.arena.net/applications revokes it. What I told you from it "
+                               "before stays in our conversation until that is forgotten too "
+                               "(/forget conversation on Discord).")
+        traced = gw2_store.describe_forget(gw2_store.Forgot(True, False))
+        self.assertEqual(traced, gone + " A trace of it may stay in my database files for a while, until "
+                                        "SQLite next copies its journal back into them.")
         self.assertNotIn("journal", gone)
 
     def test_usable(self):
@@ -906,11 +911,25 @@ class TestTheHostCommand(ArenaNetCase):
         self.assertEqual(self.typed, ["Guild Wars 2 API key (it is not shown): "])
         self.assertIn(f"Database: {self.db}\n", said)
         self.assertIn("I have your key for Zojja.1234, ending in E8F9.", said)
-        self.assertIn("python gw2_store.py register", said)
+        self.assertIn("python gw2_store.py register discord-1", said)
         self.assertNotIn(_KEY[:36], said)
         self.assertEqual(gw2_store.key_for("discord-1"), _KEY)
         self.assertEqual(os.listdir(self.elsewhere), [])
         self.assertTrue(gw2_store._MUST_EXIST)          # mode=rw, for every connection after
+
+    def test_register_makes_no_secret_where_fritz_s_does_not_load(self):
+        self.make_the_database()
+        self.arenanet_knows()
+        self.assertEqual(self.run_it("register", "discord-1")[0], 0)
+        # Another Windows account, or GW2_KEY_SECRET unset here.
+        with patch.object(fritz_utils, "GW2_KEY_SECRET", None), patch.object(secret_box, "_BOX", None):
+            sent = len(self.requests)
+            code, said = self.run_it("register", "discord-2")
+            self.assertFalse(os.path.exists(self.secret_path))
+        self.assertEqual(code, 1, said)
+        self.assertIn("does not load here", said)
+        self.assertEqual(len(self.requests), sent)                     # the key was never sent
+        self.assertEqual(gw2_store.status("discord-1").status, "active")
 
     def test_it_never_makes_a_database(self):
         self.arenanet_knows()
@@ -1125,3 +1144,139 @@ class TestTheHostCommand(ArenaNetCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestALinkThatNoLongerHolds(StoreCase):
+    """A key registered through a link is the primary's only while the link
+    still holds; changed or taken away, it is the id as typed's alone."""
+
+    def test_the_primary_uses_it_only_while_the_link_holds(self):
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "discord-9"}):
+            self.save(typed="discord-1")
+            self.assertEqual(gw2_store.status("discord-9").typed_id, "discord-1")
+            self.assertEqual(gw2_store.key_for("discord-9"), _KEY)
+        for links in ({"discord-1": "discord-8"}, {}):
+            with self.subTest(links=links), patch.dict(fritz_utils.IDENTITY_LINKS, links, clear=True):
+                self.assertIsNone(gw2_store.status("discord-9"))
+                self.assertIsNone(gw2_store.key_for("discord-9"))
+        # Not the primary's to see, export or forget either: the account is
+        # the one who typed it's.
+        self.assertIsNone(gw2_store.status_of("discord-9"))
+        self.assertFalse(gw2_store.held("discord-9"))
+        self.assertEqual(gw2_store.export("discord-9"), {"registered": False, "keys": []})
+        self.assertFalse(gw2_store.forget("discord-9").dropped)
+        # Still the id as typed's to see, export and delete, and said to be unusable.
+        row = gw2_store.status_of("discord-1")
+        self.assertEqual(row.user_id, "discord-9")
+        self.assertTrue(gw2_store.held("discord-1"))
+        self.assertEqual(len(gw2_store.export("discord-1")["keys"]), 1)
+        self.assertIn("I can no longer use it.", gw2_store.describe_row(row, user_id="discord-9", again="x"))
+        self.assertTrue(gw2_store.forget("discord-1").dropped)
+
+    def test_the_primary_registering_replaces_it_and_says_so(self):
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "discord-9"}):
+            self.save(typed="discord-1")
+        with patch.object(gw2_store, "audit_log") as audit, self.assertLogs("gw2_store", "WARNING"):
+            self.save(typed="discord-9", key=_KEY2)
+        audit.assert_any_call("gw2_unlinked_key_replaced", user_id="discord-9", typed_id="discord-1")
+        self.assertEqual(gw2_store.key_for("discord-9"), _KEY2)
+        with patch.object(gw2_store, "audit_log") as audit:
+            self.save(typed="discord-9")                       # its own: nothing to say
+        self.assertNotIn("gw2_unlinked_key_replaced", [c.args[0] for c in audit.call_args_list])
+
+
+class TestTheFullReviewsStoreFixes(ArenaNetCase):
+
+    def test_forgetting_nothing_never_checkpoints(self):
+        self.save()
+        with patch.object(gw2_store, "_checkpoint", side_effect=AssertionError("checkpointed")):
+            self.assertEqual(gw2_store.forget("discord-2"), gw2_store.Forgot(False, True))
+
+    def test_a_row_s_repr_leaves_out_the_account(self):
+        row = self.save(account_name="NAMEsentinel.1234", account_guid=_GUID)
+        self.assertNotIn("NAMEsentinel", repr(row))
+        self.assertNotIn(_GUID, repr(row))
+        self.assertIn("discord-1", repr(row))
+
+    def test_a_clock_set_back_makes_a_try_due(self):
+        row = dataclasses.replace(self.save(), fail_count=1, checked_at="2026-12-10T12:00:00+00:00")
+        self.assertTrue(gw2_store.may_try(row, now="2026-12-10T11:00:00+00:00"))       # an hour back
+        self.assertFalse(gw2_store.may_try(row, now="2026-12-10T12:00:01+00:00"))      # a second after
+        self.assertTrue(gw2_store.may_try(row, now="2026-12-11T12:00:00+00:00"))
+
+    def test_arenanet_is_blamed_only_under_the_secret_it_refused(self):
+        row = dataclasses.replace(self.save(), status="rejected", fail_count=5,
+                                  first_fail_at="2026-12-01T00:00:00+00:00")
+        said = gw2_store.describe_row(row, user_id="discord-1", again="/gw2 register")
+        self.assertIn("ArenaNet has refused it since 2026-12-01.", said)
+        with patch.object(secret_box, "current_id", return_value="another"):
+            said = gw2_store.describe_row(row, user_id="discord-1", again="/gw2 register")
+        self.assertNotIn("ArenaNet", said)
+        self.assertIn("I can no longer use it.", said)
+
+    def test_an_account_name_with_a_control_or_format_character_is_refused(self):
+        for name in ("Zojja\x1b[2J.1234", "Zojja\u202e.1234", "Zojja\x85.1234", "Zojja\u200b.1234",
+                     "", "z" * 65):
+            with self.subTest(name=name):
+                self.arenanet_knows(name=name)
+                with self.assertRaises(gw2_client.Unavailable):
+                    gw2_store.validate(_KEY)
+        self.arenanet_knows(name="Zöjja Ünicode.1234")
+        self.assertEqual(gw2_store.validate(_KEY)[1], "Zöjja Ünicode.1234")
+
+    def test_a_busy_reader_after_a_replacement_is_logged(self):
+        self.save()
+        with patch.object(gw2_store, "_checkpoint", return_value=False), \
+                self.assertLogs("gw2_store", "WARNING") as logs:
+            self.save(key=_KEY2)
+        self.assertIn("after a key was replaced", "\n".join(logs.output))
+        self.assertNotIn(_KEY2[:8], "\n".join(logs.output))
+
+
+class TestASecretMadeForASaveThatRolledBack(StoreCase):
+
+    secret = None
+
+    def test_is_taken_back_before_the_lock_is_let_go(self):
+        """Taken back inside the transaction: no writer waiting on the lock
+        can seal under it in the gap."""
+        self.save()
+        self.lose_the_secret()
+        order = []
+        real_unmint, real_execute, real_connect = secret_box.unmint, sqlite3.Connection.execute, sqlite3.connect
+
+        class Tracing(sqlite3.Connection):
+            def execute(self, sql, *args):
+                if sql == "ROLLBACK":
+                    order.append("rollback")
+                return real_execute(self, sql, *args)
+
+        with patch.object(secret_box, "unmint", lambda made: order.append("unmint") or real_unmint(made)), \
+                patch.object(gw2_store, "_rebuild", side_effect=sqlite3.OperationalError("disk I/O error")), \
+                patch.object(gw2_store.sqlite3, "connect",
+                             lambda *a, **k: real_connect(*a, factory=Tracing, **k)), \
+                self.assertRaises(sqlite3.OperationalError), self.assertLogs("secret_box", "WARNING"):
+            self.save(key=_KEY2)
+        self.assertEqual(order, ["unmint", "rollback"])
+
+    def test_one_another_process_took_back_is_never_sealed_under(self):
+        made = self.save()
+        os.remove(self.secret_path)                            # its unmint, in another process
+        self.assertEqual(secret_box.current_id(), made.secret_id)      # still what this one holds
+        new = self.save(typed="discord-2", key=_KEY2)
+        self.assertNotEqual(new.secret_id, made.secret_id)
+        self.assertTrue(os.path.exists(self.secret_path))
+
+    def test_is_taken_back_and_its_marks_with_it(self):
+        old = self.save()
+        self.lose_the_secret()
+        with patch.object(gw2_store, "_rebuild", side_effect=sqlite3.OperationalError("disk I/O error")), \
+                self.assertRaises(sqlite3.OperationalError), self.assertLogs("secret_box", "WARNING"):
+            self.save(key=_KEY2)
+        self.assertFalse(os.path.exists(self.secret_path))
+        self.assertIsNone(secret_box.current())
+        self.assertEqual(gw2_store.status("discord-1"), old)          # unmarked, as the rollback left it
+        # The next save makes one and marks the old row then.
+        new = self.save(typed="discord-2", key=_KEY2)
+        self.assertEqual(gw2_store.status("discord-1").status, "rejected")
+        self.assertEqual(new.secret_id, secret_box.current_id())

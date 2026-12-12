@@ -145,8 +145,11 @@ def main():
     gw2_items.start()
     start_metrics_server()
     app = Application.builder().token(TELEGRAM_BOT_TOKEN).build()
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
-    app.add_handler(MessageHandler(filters.VOICE, handle_voice))
+    # New messages only: from v20 these filters also match an edit and a
+    # channel post, which carry no update.message (nor, a post, any user),
+    # and the handlers crashed on both.
+    app.add_handler(MessageHandler(filters.UpdateType.MESSAGE & filters.TEXT & ~filters.COMMAND, handle_text))
+    app.add_handler(MessageHandler(filters.UpdateType.MESSAGE & filters.VOICE, handle_voice))
     logger.info("Telegram bot starting")
     app.run_polling()
 

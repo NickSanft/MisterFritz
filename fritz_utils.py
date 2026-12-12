@@ -1137,12 +1137,19 @@ GW2_KEY_PATTERN = _gw2_key_pattern(r"\s*")
 # Only a key with nothing between its runs but hyphens: what a guild message
 # must hold before Fritz deletes it.
 GW2_KEY_WHOLE = _gw2_key_pattern("")
+# What the log masks: also a break beside a hyphen as a repr or JSON shows it
+# (\n, \t, \xa0, \u00a0), once a record formats the text with %r.
+_GW2_KEY_LOGGED = _gw2_key_pattern(r"(?:\s|\\[nrtfv]|\\x[0-9A-Fa-f]{2}|\\u[0-9A-Fa-f]{4})*")
 
 # A JSON Web Token: header and payload are base64url JSON objects, so each
 # begins "eyJ" ('{"'). ArenaNet's subtokens are these, and their payload holds
 # the key's `permissions`. Log lines mask every one of them (mask_secrets);
 # a chat refuses only ArenaNet's, since others are routine in coding help.
-_JWT = re.compile(r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]*[.](eyJ[A-Za-z0-9_-]*)[.][A-Za-z0-9_-]*")
+# No left edge, as the key has none: one glued to a word is still refused.
+# The signature stops where another token starts, so one pasted twice is two
+# matches, never one that swallows the second's header and leaves the rest.
+_JWT = re.compile(r"eyJ[A-Za-z0-9_-]*[.](eyJ[A-Za-z0-9_-]*)[.]"
+                  r"[A-Za-z0-9_-]*?(?=eyJ[A-Za-z0-9_-]*[.]eyJ|[^A-Za-z0-9_-]|$)")
 
 # Every scope an ArenaNet key or subtoken can carry.
 GW2_SCOPES = frozenset({
@@ -1154,7 +1161,8 @@ GW2_SCOPES = frozenset({
 # answering it: nothing of the message is kept, answered or passed on.
 PASTED_KEY_REPLY = (
     "That looks like a Guild Wars 2 API key, sir. I have not kept it. Please "
-    "delete it at account.arena.net/applications and make a new one."
+    "delete it at account.arena.net/applications and make a new one (for a "
+    "subtoken, delete the key it was made from)."
 )
 # Said after it on Discord while GW2_ENABLED is on (G4): the way to give Fritz
 # a key that is not a chat message. Only Discord has /gw2.
@@ -1173,7 +1181,9 @@ def _gw2_subtoken(payload_b64: str) -> bool:
     try:
         padded = payload_b64 + "=" * (-len(payload_b64) % 4)
         payload = json.loads(base64.urlsafe_b64decode(padded))
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
+        # RecursionError: a payload nested thousands deep, as companion_protocol
+        # reads it too. Not ArenaNet's, and never an error on a chat path.
         return False
     permissions = payload.get("permissions") if isinstance(payload, dict) else None
     return (isinstance(permissions, list) and bool(permissions)
@@ -1205,7 +1215,7 @@ def mask_secrets(text: str) -> str:
     For log lines (observability.init_logging): a false positive there costs
     nothing, so it masks more than secret_shaped refuses.
     """
-    return _JWT.sub(_MASKED, GW2_KEY_PATTERN.sub(_MASKED, text))
+    return _JWT.sub(_MASKED, _GW2_KEY_LOGGED.sub(_MASKED, text))
 
 # ---------------------------------------------------------------------------
 # FFmpeg — prefer system install; fall back to bundled Windows executables
@@ -1589,7 +1599,7 @@ def _validate_companion_knobs() -> None:
             "until the OAuth client is made (python scripts/setup.py --google)."
         )
 
-    # Plan 15's, ahead of the slices that read them.
+    # Plan 15's: Guild Wars 2.
     if GW2_ENABLED and not GW2_KEY_SECRET and sys.platform != "win32":
         log.warning(
             "GW2_ENABLED is on, but there is nowhere to keep a Guild Wars 2 key: set "

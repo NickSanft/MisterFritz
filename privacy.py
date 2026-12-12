@@ -387,11 +387,14 @@ def export_relay(user_id: str) -> dict:
         return empty
 
 
-def forget_gw2(user_id: str) -> bool:
+def forget_gw2(user_id: str, report: dict | None = None) -> bool:
     """Forget this person's Guild Wars 2 key, if Fritz holds one.
 
     Touches nothing, the tables included, when GW2 has never been used. It
-    does not revoke the key: only account.arena.net/applications does.
+    does not revoke the key: only account.arena.net/applications does. A
+    `report` gets gw2_key_trace=True when a reader kept a trace of the key in
+    the database files for now, which the person is then told, as /gw2
+    forget tells them.
     """
     # NOT resolved here: gw2_store resolves exactly once and also matches the
     # id as typed, as relay_store does; see forget_relay.
@@ -399,9 +402,12 @@ def forget_gw2(user_id: str) -> bool:
         return False
     import gw2_store
     try:
-        return gw2_store.forget(user_id).dropped
+        done = gw2_store.forget(user_id)
     except Exception as e:
         raise _failed("forget_gw2", user_id, e) from e
+    if report is not None and done.dropped and not done.wal_clean:
+        report["gw2_key_trace"] = True
+    return done.dropped
 
 
 def export_gw2(user_id: str) -> dict:
@@ -442,7 +448,7 @@ def forget_all(user_id: str, schedule_manager: Any = None) -> dict:
         ("relays", 0, lambda: forget_relay(user_id)),
         # True only when a key was deleted: the report and the warning name
         # Guild Wars 2 only to somebody who registered a key.
-        ("gw2_key_dropped", False, lambda: forget_gw2(user_id)),
+        ("gw2_key_dropped", False, lambda: forget_gw2(user_id, result)),
     )
     result: dict = {}
     failed: list[str] = []

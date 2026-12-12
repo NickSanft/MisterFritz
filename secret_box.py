@@ -165,9 +165,17 @@ def _load() -> Box | None:
     return _from_file()
 
 
-def current() -> Box | None:
-    """The box keys are sealed with, or None when no secret loads."""
+def current(*, fresh: bool = False) -> Box | None:
+    """The box keys are sealed with, or None when no secret loads.
+
+    `fresh`, for a write about to seal under it: a box read from the file
+    is read from it again, as another process may have taken it back
+    (unmint) since. GW2_KEY_SECRET's is never re-read: it cannot change."""
     global _BOX
+    if fresh and not fritz_utils.GW2_KEY_SECRET:
+        with _LOCK:
+            _BOX = _load()
+            return _BOX
     box = _BOX
     if box is not None:
         return box
@@ -191,15 +199,37 @@ def current_id() -> str | None:
     return box.id if box is not None else None
 
 
+def unmint(box_id: str) -> None:
+    """Take back the secret mint() made as `box_id`, for a store whose
+    transaction rolled back after it: no row is sealed under it, and the rows
+    `before` marked are unmarked by that rollback, so with it kept they would
+    stay "active" for good, sealed under a secret gone. Without it, the next
+    registration makes one again and marks them. Leaves any other secret."""
+    global _BOX
+    with _LOCK:
+        if _BOX is None or _BOX.id != box_id:
+            return
+        found = _from_file()
+        if found is not None and found.id == box_id:
+            os.remove(SECRET_PATH)
+        _BOX = None
+        logger.warning("The Guild Wars 2 secret just made (%s) was taken back: what it was "
+                       "made for was not kept.", box_id)
+
+
 def _write(blob: bytes) -> None:
     """The protected secret, to a SECRET_PATH that holds none: created with
     O_EXCL, so two processes can never both make one. One there that does not
-    open is moved aside first, never overwritten."""
+    open is moved aside first, to the first free .unreadable name, never over
+    an earlier one: each may open again where its profile comes back."""
     os.makedirs(os.path.dirname(SECRET_PATH), exist_ok=True)
     if os.path.exists(SECRET_PATH):
         if _from_file() is not None:
             raise FileExistsError("another process made the Guild Wars 2 secret just now")
-        os.replace(SECRET_PATH, SECRET_PATH + ".unreadable")
+        aside, n = SECRET_PATH + ".unreadable", 1
+        while os.path.exists(aside):
+            aside, n = f"{SECRET_PATH}.unreadable.{n}", n + 1
+        os.replace(SECRET_PATH, aside)
     fd = os.open(SECRET_PATH, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
     try:
         if os.write(fd, blob) != len(blob):

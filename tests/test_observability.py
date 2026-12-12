@@ -793,7 +793,7 @@ class TestTheChattiestLoggersStayQuiet(unittest.TestCase):
         with patch.dict(os.environ, {"LOG_LEVEL": "DEBUG"}):
             observability.init_logging()
         for name in ("discord.gateway", "discord.http", "discord.webhook.async_",
-                     "httpcore.http11"):
+                     "httpcore.http11", "telegram.ext.Application", "telegram._bot"):
             with self.subTest(name=name):
                 self.assertFalse(logging.getLogger(name).isEnabledFor(logging.DEBUG))
                 self.assertTrue(logging.getLogger(name).isEnabledFor(logging.INFO))

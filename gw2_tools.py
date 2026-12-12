@@ -29,6 +29,7 @@ and G6).
 """
 from __future__ import annotations
 
+import collections
 import dataclasses
 import logging
 import re
@@ -62,14 +63,15 @@ _CUT = "\n…and more, cut short."
 
 # Said when a call finds no key it may use: forgotten, replaced or rejected
 # since the agent was built.
-NO_KEY = "There is no usable Guild Wars 2 key of yours here now. /gw2 status says why."
+NO_KEY = ("There is no usable Guild Wars 2 key of yours here now. /gw2 status on Discord, or "
+          "python gw2_store.py status <your identity> on my host, says why.")
 # Said while ArenaNet refuses the key, between tries.
 NOT_TAKEN = ("ArenaNet isn't accepting your key just now. I shall try it again later; if you "
              "deleted it, register a new one.")
 # Said once, by the call whose refusal makes a day of them.
 REJECTED_NOW = ("ArenaNet has refused your key for a day now, so I have stopped using it. Asking "
-                "for its status (/gw2 status on Discord, or python gw2_store.py status on my "
-                "host) puts it to ArenaNet again; or make a new key at "
+                "for its status (/gw2 status on Discord, or python gw2_store.py status <your "
+                "identity> on my host) puts it to ArenaNet again; or make a new key at "
                 "account.arena.net/applications and register that.")
 
 
@@ -101,9 +103,14 @@ def in_this_turn(config) -> bool:
 
 
 def _capped(text: str) -> str:
+    """`text` in MAX_CHARS: cut, when too long, after its last whole line or
+    "; "-joined part that fits, never part way through one, which could show
+    a name or a number cut short as if whole (as _fitted)."""
     if len(text) <= MAX_CHARS:
         return text
-    return text[:MAX_CHARS - len(_CUT)].rstrip() + _CUT
+    keep = MAX_CHARS - len(_CUT)
+    at = max(text.rfind("\n", 0, keep + 1), text.rfind("; ", 0, keep + 1))
+    return (text[:at] if at > 0 else text[:keep]).rstrip() + _CUT
 
 
 def _answer(user_id: str, config, name: str, needs: tuple[str, ...], work, *, public=None, first=None) -> str:
@@ -422,7 +429,7 @@ def _matchup(team: int) -> str:
     return f"WvW: your team is {colour.capitalize()}{tier} this week."
 
 
-def _summary(key: str, taken) -> str:
+def _summary(key: str, taken, granted: frozenset) -> str:
     data = gw2_client.get("/v2/account", key=key).data
     taken()
     account = data if isinstance(data, dict) else {}
@@ -443,7 +450,7 @@ def _summary(key: str, taken) -> str:
     if isinstance(account.get("guilds"), list):
         lines.append(f"Guilds: {len(account['guilds'])}")
     wvw = account.get("wvw") if isinstance(account.get("wvw"), dict) else {}
-    if "daily_ap" not in account:
+    if "progression" not in granted:
         lines.append("Fractal level, WvW rank and daily achievement points need the progression permission, "
                      "which your key lacks.")
     else:
@@ -531,9 +538,11 @@ def _names_of(path: str, ids) -> dict[int, str]:
     return found
 
 
-def _equipment(key: str, character: str, taken) -> str:
+def _equipment(key: str, character: str, taken, shared: bool = False) -> str:
     name, said = _which_character(key, _tidy(character, 40), taken)
     if name is None:
+        if shared:
+            raise PrivateAnswer(said)
         return said
     data = gw2_client.get(f"/v2/characters/{gw2_client.quote_segment(name)}/equipment", key=key).data
     entries = data.get("equipment") if isinstance(data, dict) else None
@@ -768,7 +777,9 @@ def _unlocks(key: str, kind: str | None, granted: frozenset, taken) -> str:
             continue
         held = gw2_client.get(mine, key=key).data
         taken()
-        have = len(held) if isinstance(held, list) else 0
+        # Finishers include ones with charges left (permanent: false): not unlocked.
+        have = len([h for h in held if not (isinstance(h, dict) and h.get("permanent") is False)]
+                   ) if isinstance(held, list) else 0
         total = _total(everyone)
         lines.append(f"{called}: {have:,}" + (f" of {total:,}" if total else ""))
     if lacking:
@@ -788,20 +799,28 @@ _KINDS = Literal["dyes", "skins", "minis", "gliders", "mailcarriers", "finishers
                  "nodes", "cats"]
 
 
+class PrivateAnswer(Exception):
+    """An answer for the person alone, whoever else was to see it: /gw2
+    equip shared, when the name it was given matches not one character, says
+    which characters there are."""
+
+
 def account(user_id: str, config, what: str, character: str = "", kind: str | None = None, *,
-            called: str = "gw2_account") -> str:
-    """One part of the account (_SECTIONS), for gw2_account and /gw2's commands."""
+            called: str = "gw2_account", shared: bool = False) -> str:
+    """One part of the account (_SECTIONS), for gw2_account and /gw2's
+    commands. `shared`: for others to see too, so equipment raises
+    PrivateAnswer rather than list the characters."""
     needs = _SECTIONS[what]
     if what == "unlocks" and kind in UNLOCKS:
         needs = needs + UNLOCKS[kind][2]
 
     def work(key, taken, granted):
         if what == "summary":
-            return _summary(key, taken)
+            return _summary(key, taken, granted)
         if what == "characters":
             return _characters(key, taken)
         if what == "equipment":
-            return _equipment(key, character, taken)
+            return _equipment(key, character, taken, shared)
         if what == "vault":
             return _vault(key, taken)
         if what == "progress":
@@ -843,12 +862,13 @@ INDEX_BUILDING = ("I am still putting together Guild Wars 2's list of item names
 INDEX_PARTIAL = "My list of item names is not complete yet, so other items may match as well."
 
 
-def _items(name) -> tuple[list[gw2_items.Item], list[str]]:
-    """The items `name` names, best first (gw2_items.search), and what to say
-    beside them; with none, what to say instead. Starts the index's job when
-    it is due (gw2_items.kick), so the first call builds an index the
-    brain's start did not, and a running brain finds a game update within
-    the hour."""
+def _items(name, *, say_more: bool = False) -> tuple[list[gw2_items.Item], list[str]]:
+    """The items `name` names, best first (gw2_items.search), at most
+    gw2_items.FOUND_MAX, and what to say beside them; with none, what to say
+    instead; with `say_more`, that more match when they do. Starts the
+    index's job when it is due (gw2_items.kick), so the first call builds an
+    index the brain's start did not, and a running brain finds a game update
+    within the hour."""
     asked = _tidy(name, gw2_items.NAME_MAX)
     if not asked:
         return [], ["Which item? Give its name."]
@@ -856,10 +876,18 @@ def _items(name) -> tuple[list[gw2_items.Item], list[str]]:
         gw2_items.kick()
     except Exception as e:  # noqa: BLE001 - the job not starting costs this answer nothing
         logger.warning("gw2: the item index's job did not start (%s)", type(e).__name__)
-    found = gw2_items.search(asked)
+    found = gw2_items.search(asked, gw2_items.FOUND_MAX + 1)
+    more = len(found) > gw2_items.FOUND_MAX
+    found = found[:gw2_items.FOUND_MAX]
+    # Items ArenaNet gives one name, told apart: an answer about each would
+    # otherwise say "held" and "held nowhere" of the same name.
+    named = collections.Counter(i.name for i in found)
+    found = [dataclasses.replace(i, name=f"{i.name} (item {i.id})") if named[i.name] > 1 else i for i in found]
+    notes = [f"Other items match too, and only these {len(found)} were searched: ask by the whole name "
+             "for another."] if say_more and more else []
     if gw2_items.ready():
-        return found, [] if found else [f"I know of no Guild Wars 2 item called {asked!r}."]
-    return found, [INDEX_PARTIAL] if found else [INDEX_BUILDING]
+        return found, notes if found else [f"I know of no Guild Wars 2 item called {asked!r}."]
+    return found, notes + [INDEX_PARTIAL] if found else [INDEX_BUILDING]
 
 
 def _count(n: int, thing: str) -> str:
@@ -1180,7 +1208,7 @@ def find_item(user_id: str, config, name: str, *, called: str = "gw2_find_item")
 
     def first():
         # The index, before the key is claimed: a name it lacks sends nothing.
-        found, notes = _items(name)
+        found, notes = _items(name, say_more=True)
         looked.append((found, notes))
         return None if found else "\n".join(notes)
 

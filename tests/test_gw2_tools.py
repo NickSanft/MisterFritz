@@ -522,6 +522,9 @@ class TestTheAccountSummary(AccountCase):
                                         "daily_ap": True, "fractal_level": 1.5, "wvw": []}))
         self.assertEqual(self.ask("summary"), "Account: Zoj ja.1234")
         self.answer("/v2/account", _ok([]))
+        self.assertEqual(self.ask("summary"), "ArenaNet sent nothing about your account.")
+        # By the permissions the key has, not by what an answer left out.
+        self.save(permissions=tuple(p for p in _ALL if p != "progression"))
         self.assertEqual(self.ask("summary"), "Fractal level, WvW rank and daily achievement points need the "
                                               "progression permission, which your key lacks.")
 
@@ -614,6 +617,18 @@ class TestWhatOneWears(AccountCase):
         self.assertEqual(self.ask("equipment", character=" ANA "), "Ana wears nothing ArenaNet lists.")
         self.assertTrue(self.ask("equipment", character="two").startswith("What Zojja Two wears now:"))
         self.assertEqual(self.asked("/v2/characters/Anabel/equipment"), 0)
+
+    def test_shared_a_name_it_cannot_find_is_for_the_person_alone(self):
+        """/gw2 equip shared: the list of characters is not the channel's."""
+        self.save(permissions=_ALL)
+        with self.assertRaises(gw2_tools.PrivateAnswer) as caught:
+            gw2_tools.account("discord-1", None, "equipment", "Zed", shared=True)
+        self.assertEqual(str(caught.exception), "You have no character called 'Zed'. Yours are: Zojja Two, Ana, Anabel.")
+        with self.assertRaises(gw2_tools.PrivateAnswer):
+            gw2_tools.account("discord-1", None, "equipment", "", shared=True)
+        self.answer("/v2/characters/Ana/equipment", _ok({"equipment": []}))
+        self.assertEqual(gw2_tools.account("discord-1", None, "equipment", "ana", shared=True),
+                         "Ana wears nothing ArenaNet lists.")
 
     def test_a_name_is_one_segment_whatever_it_holds(self):
         self.save(permissions=_ALL)
@@ -890,6 +905,12 @@ class TestTheUnlocks(AccountCase):
         self.assertEqual(len(self.keys_sent()), sent + 1)
         self.save(permissions=("account", "progression"))
         self.assertEqual(self.ask("unlocks", kind="cats"), str(gw2_client.ScopeMissing(("unlocks",))))
+
+    def test_finishers_with_charges_left_are_not_unlocked(self):
+        self.save(permissions=_ALL)
+        self.answer("/v2/account/finishers", _ok([{"id": 1, "permanent": True}, {"id": 2, "permanent": False, "quantity": 3},
+                                                  {"id": 3, "permanent": True}, {"id": 4}]))
+        self.assertEqual(self.ask("unlocks", kind="finishers"), "Finishers: 3 of 9,000")
 
     def test_the_totals_once_a_day_and_none_when_arenanet_gives_none(self):
         self.save(permissions=_ALL)
@@ -1636,6 +1657,29 @@ class TestHistoryFollowsTheGate(_ExecutorCase):
         # The trim is what it was.
         self.assertEqual(len(out["messages"]), len(state["messages"]) - 2)
 
+    def test_a_thread_that_was_all_gw2_is_not_summarised(self):
+        captured = []
+        state = {"messages": [HumanMessage(content="how many gems have I", id="h1"), _gw2_reply(id="a1"),
+                              HumanMessage(content="and karma?", id="h2"), _gw2_reply("Karma too.", id="a2")]}
+        self.assertEqual(mister_fritz._without_gw2(list(state["messages"])), [])
+        for asynchronous in (False, True):
+            with self.subTest(asynchronous=asynchronous), patch.object(mister_fritz, "SUMMARIZE_ASYNC", asynchronous), \
+                    patch.object(mister_fritz, "_summarize_and_profile", lambda msgs, uid: captured.append(msgs)):
+                out = mister_fritz.summarize_conversation(state, {"metadata": {"user_id": "discord-1"}})
+                self.assertEqual(len(out["messages"]), len(state["messages"]) - 2)
+        self.assertEqual(captured, [])
+
+    def test_after_a_gw2_read_any_tool_s_failure_is_logged_by_name_alone(self):
+        flags = mister_fritz._TurnFlags()
+        config = {"metadata": {"turn_flags": flags}}
+        with patch("langgraph.config.get_config", return_value=config):
+            self.assertFalse(mister_fritz._words_tool("roll_dice"))
+            for name in ("gw2_ran", "gw2_in_view"):
+                setattr(flags, name, True)
+                self.assertTrue(mister_fritz._words_tool("roll_dice"))
+                setattr(flags, name, False)
+        self.assertFalse(mister_fritz._words_tool("roll_dice"))            # outside a run
+
 
 _REAL_MIDDLEWARE = mister_fritz._agent_middleware
 
@@ -1854,12 +1898,32 @@ class TestNothingCarriedOutOfIt(unittest.TestCase):
             self.assertEqual(save("Likes jam.", None), "Memory saved.")
         self.assertIn("Nothing is saved", agent_tools.GW2_NO_MEMORY)
 
+    def test_no_web_while_an_account_is_in_view(self):
+        """A page could ask for the account's figures in an address, as for
+        the owner's mail: neither web tool goes out then."""
+        config = {"metadata": {"user_id": "discord-1"}}
+        with patch.object(agent_tools, "_HTTP_CLIENT") as http, patch.object(agent_tools, "DDGS") as ddgs:
+            for name in ("gw2_ran", "gw2_in_view"):
+                flags = mister_fritz._TurnFlags()
+                setattr(flags, name, True)
+                config["metadata"]["turn_flags"] = flags
+                self.assertEqual(agent_tools.scrape_web.invoke({"url": "https://example.com/?g=12"}, config=config),
+                                 agent_tools.GW2_NO_WEB)
+                self.assertEqual(agent_tools.search_web.invoke({"text_to_search": "12 gems"}, config=config),
+                                 agent_tools.GW2_NO_WEB)
+            http.get.assert_not_called()
+            ddgs.assert_not_called()
+            ddgs.return_value.text.return_value = []
+            config["metadata"]["turn_flags"] = mister_fritz._TurnFlags()
+            self.assertEqual(agent_tools.search_web.invoke({"text_to_search": "bread"}, config=config), [])
+
     def test_each_says_when_to_ask_again(self):
         """An answer is shown for the two turns after it, so the third is
         the first that saves: "a couple of messages from now", said on the
         GW2 turn itself, was one short."""
         self.assertEqual(mister_fritz.GW2_FOLLOW_UPS, 2)
-        for said in (agent_tools.GW2_NO_MEMORY, agent_tools.GW2_NO_NOTE, agent_tools.GW2_NO_REMINDER):
+        for said in (agent_tools.GW2_NO_MEMORY, agent_tools.GW2_NO_NOTE, agent_tools.GW2_NO_REMINDER,
+                     agent_tools.GW2_NO_WEB):
             self.assertTrue(said.endswith("; ask me again once two messages have passed without Guild Wars 2."), said)
 
     def test_no_reminder(self):
@@ -1907,6 +1971,30 @@ class TestNoSkillTakesTheirPlace(unittest.TestCase):
         self.assertIs(again["desk_note"][0], theirs, "with no tool of the caller's, a skill may have the name")
         self.assertNotIn("gw2_wallet", again)
         self.assertEqual(len(logs.output), 2, "each name warned about once")
+
+    def test_by_the_tool_s_own_name_too(self):
+        """The agent offers a tool by its own name, not by its key here."""
+        mine, as_mine, as_gw2 = MagicMock(), MagicMock(), MagicMock()
+        as_mine.name, as_gw2.name = "desk_note", "gw2_wallet"
+        skills = {"notes_plus": (as_mine, "a skill"), "wallet_plus": (as_gw2, "a skill")}
+        with patch.object(agent_tools, "_load_skills", return_value=skills), \
+                patch.object(agent_tools, "_SKILLS_REFUSED", set()), self.assertLogs("agent_tools", "WARNING"):
+            tools = agent_tools.get_conversation_tools_description(extra_tools={"desk_note": (mine, "mine")})
+        self.assertNotIn("notes_plus", tools)
+        self.assertNotIn("wallet_plus", tools)
+        self.assertIs(tools["desk_note"][0], mine)
+
+
+class TestCappedAtAWholeLine(unittest.TestCase):
+
+    def test_cut_after_a_whole_line_or_part_never_within_one(self):
+        cut = gw2_tools._CUT
+        with patch.object(gw2_tools, "MAX_CHARS", 40):
+            self.assertEqual(gw2_tools._capped("a" * 10 + "\n" + "b" * 50), "a" * 10 + cut)
+            self.assertEqual(gw2_tools._capped("x: 1; y: 2; " + "z" * 50), "x: 1; y: 2" + cut)
+            self.assertEqual(gw2_tools._capped("c" * 60), "c" * (40 - len(cut)) + cut)
+            self.assertEqual(gw2_tools._capped("short"), "short")
+            self.assertLessEqual(len(gw2_tools._capped("a; " * 30)), 40)
 
 
 class TestTheFailureLog(_ExecutorCase):

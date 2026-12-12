@@ -26,8 +26,9 @@ gives every change its `rev`.
   fritz.db-wal. A reader holding an old snapshot can stop the checkpoint:
   forget() then says so, never claims the files are clean, and counts
   gw2.forget.wal_busy.
-- **A Row never holds the ciphertext,** so one can be logged or shown. Only
-  key_for() reads it, and only it opens it.
+- **A Row never holds the ciphertext,** and its repr leaves out the account
+  name and GUID, which must not reach a log either. Only key_for() reads the
+  ciphertext, and only it opens it.
 - **Registering (G4)** is the same wherever it starts, Discord's form or the
   host command below: register() checks the key's shape, asks ArenaNet whose
   it is (tokeninfo, then account), and keeps it. Of tokeninfo it keeps only
@@ -50,7 +51,8 @@ import re
 import sqlite3
 import sys
 import time
-from dataclasses import dataclass
+import unicodedata
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 import httpx
@@ -128,8 +130,8 @@ class Row:
     typed_id: str
     secret_id: str
     key_hint: str
-    account_guid: str
-    account_name: str
+    account_guid: str = field(repr=False)
+    account_name: str = field(repr=False)
     permissions: tuple[str, ...]
     status: str
     rev: int
@@ -204,15 +206,32 @@ def _existing():
 
 
 @contextlib.contextmanager
-def _immediate(conn: sqlite3.Connection):
-    """One write transaction, taken before the first read."""
+def _immediate(conn: sqlite3.Connection, on_rollback=None):
+    """One write transaction, taken before the first read. `on_rollback`
+    runs when it does not commit, before the ROLLBACK, so while the write
+    lock still keeps every other writer out."""
     conn.execute("BEGIN IMMEDIATE")
     try:
         yield
     except BaseException:
-        conn.execute("ROLLBACK")
+        _undo(conn, on_rollback)
         raise
-    conn.execute("COMMIT")
+    try:
+        conn.execute("COMMIT")
+    except BaseException:
+        _undo(conn, on_rollback)
+        raise
+
+
+def _undo(conn: sqlite3.Connection, on_rollback) -> None:
+    try:
+        if on_rollback is not None:
+            on_rollback()
+    finally:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass        # rolled back already: a failed COMMIT can do that itself
 
 
 def _take_rev(conn: sqlite3.Connection) -> int:
@@ -291,16 +310,25 @@ def save(typed_id: str, key: str, *, account_guid: str, account_name: str,
     with _connect() as conn:
         # Outside the transaction: SQLite cannot change the journal there.
         conn.execute("PRAGMA journal_mode=WAL")
-        with _immediate(conn):
+        # A secret mint() makes for this save is taken back if it does not
+        # commit (secret_box.unmint), before the ROLLBACK: no other writer can
+        # seal under it in between.
+        with _immediate(conn, on_rollback=lambda: [secret_box.unmint(made) for made, _ in replaced]):
             for statement in _SCHEMA:
                 conn.execute(statement)
-            box = secret_box.current()
+            # Checked against the file again, inside the transaction: another
+            # process may have taken back the secret this one read.
+            box = secret_box.current(fresh=True)
             if box is None:
                 box = secret_box.mint(
                     lambda new_id: replaced.append((new_id, _reject_all_but(conn, new_id, now))))
             rev = _take_rev(conn)
-            replacing = conn.execute("SELECT 1 FROM gw2_keys WHERE user_id = ?",
-                                     (user_id,)).fetchone() is not None
+            there = conn.execute("SELECT typed_id FROM gw2_keys WHERE user_id = ?", (user_id,)).fetchone()
+            replacing = there is not None
+            # Filed here through a link that no longer holds: another
+            # person's (status_of shows it to them, unusable). Replaced, and
+            # the audit log says so.
+            unlinked = there[0] if there and there[0] != typed_id and resolve_identity(there[0]) != user_id else None
             # This person's row under an id they no longer resolve to: the key
             # it holds is the one being replaced.
             replacing |= conn.execute("DELETE FROM gw2_keys WHERE typed_id = ? AND user_id != ?",
@@ -327,14 +355,25 @@ def save(typed_id: str, key: str, *, account_guid: str, account_name: str,
                                (user_id,)).fetchone()
         if not _checkpoint(conn):
             METRICS.increment("gw2.save.wal_busy")
+            if replacing:
+                logger.warning("gw2: a reader kept the WAL from being truncated after a key was "
+                               "replaced; a later checkpoint will finish it")
     # After the commit, so the line never records a marking that rolled back.
     for secret_id, rejected in replaced:
         audit_log("gw2_secret_replaced", secret_id=secret_id, rejected=rejected)
+    if unlinked:
+        logger.warning("gw2: a key registered through a link that no longer holds was replaced")
+        audit_log("gw2_unlinked_key_replaced", user_id=user_id, typed_id=unlinked)
     return _row(row)
 
 
 def status(user_id: str) -> Row | None:
-    """This resolved id's row, or None. Opens nothing."""
+    """This resolved id's row, or None. Opens nothing.
+
+    Only while the link that filed it still holds: a row registered as A
+    through a link A->B is B's only while A resolves to B. Changed or taken
+    away, the link leaves it A's alone (_their_ids: status_of, held, forget,
+    export), and B has no key."""
     if not user_id:
         return None
     with _existing() as conn:
@@ -342,7 +381,10 @@ def status(user_id: str) -> Row | None:
             return None
         found = conn.execute(f"SELECT {_COLUMNS} FROM gw2_keys WHERE user_id = ?",
                              (user_id,)).fetchone()
-    return _row(found) if found else None
+    if not found:
+        return None
+    row = _row(found)
+    return row if resolve_identity(row.typed_id) == row.user_id else None
 
 
 def status_of(typed_id: str) -> Row | None:
@@ -353,12 +395,12 @@ def status_of(typed_id: str) -> Row | None:
     is. Only status() and key_for() decide what a turn may use."""
     if not typed_id:
         return None
-    where, params = _theirs(typed_id)
     with _existing() as conn:
         if conn is None:
             return None
-        found = conn.execute(f"SELECT {_COLUMNS} FROM gw2_keys WHERE {where} "
-                             "ORDER BY user_id = ? DESC LIMIT 1", (*params, params[0])).fetchone()
+        ids = _their_ids(conn, typed_id)
+        found = conn.execute(f"SELECT {_COLUMNS} FROM gw2_keys WHERE user_id = ?",
+                             (ids[0],)).fetchone() if ids else None
     return _row(found) if found else None
 
 
@@ -377,12 +419,13 @@ def key_for(user_id: str) -> str | None:
         if conn is None:
             return None
         found = conn.execute(
-            "SELECT ciphertext, secret_id, status FROM gw2_keys WHERE user_id = ?",
+            "SELECT ciphertext, secret_id, status, typed_id FROM gw2_keys WHERE user_id = ?",
             (user_id,)).fetchone()
     if not found:
         return None
-    ciphertext, secret_id, state = found
-    if state != ACTIVE or secret_id != box.id:
+    ciphertext, secret_id, state, typed_id = found
+    # As status(): only while the link that filed it still holds.
+    if state != ACTIVE or secret_id != box.id or resolve_identity(typed_id) != user_id:
         return None
     return box.open(ciphertext, user_id)
 
@@ -430,7 +473,9 @@ def may_try(row: Row, *, now: str | None = None) -> bool:
     if not row.fail_count:
         return True
     wait = RETRY_AFTER_S[min(row.fail_count, len(RETRY_AFTER_S)) - 1]
-    return _seconds_between(row.checked_at, now or _now()) >= wait
+    elapsed = _seconds_between(row.checked_at, now or _now())
+    # A last try in the future is a clock set back since: due, not hours off.
+    return elapsed < 0 or elapsed >= wait
 
 
 def take_try(row: Row) -> bool:
@@ -538,20 +583,32 @@ def ask_again(user_id: str) -> bool:
 
 
 def _theirs(typed_id: str) -> tuple[str, tuple]:
-    """Rows of the person presenting `typed_id`: resolved once, or as typed."""
+    """Where a row of the person presenting `typed_id` may be: under their
+    resolved id, or typed by them. _their_ids says which are."""
     return "(user_id = ? OR typed_id = ?)", (resolve_identity(typed_id), typed_id)
+
+
+def _their_ids(conn: sqlite3.Connection, typed_id: str) -> list[str]:
+    """The user_ids of this person's rows, theirs first: one they typed, or
+    one filed under them while the link that filed it still holds (status()'s
+    rule). A row filed under them through a link since taken away or changed
+    is the one who typed it's: its account is not theirs to see or forget."""
+    where, params = _theirs(typed_id)
+    resolved = params[0]
+    ids = [user_id for user_id, typed in conn.execute(f"SELECT user_id, typed_id FROM gw2_keys WHERE {where}",
+                                                      params)
+           if typed == typed_id or resolve_identity(typed) == user_id]
+    return sorted(ids, key=lambda user_id: user_id != resolved)
 
 
 def held(typed_id: str) -> bool:
     """Whether this person has a key here, for copy that names it only then."""
     if not typed_id:
         return False
-    where, params = _theirs(typed_id)
     with _existing() as conn:
         if conn is None:
             return False
-        return conn.execute(f"SELECT 1 FROM gw2_keys WHERE {where} LIMIT 1",
-                            params).fetchone() is not None
+        return bool(_their_ids(conn, typed_id))
 
 
 def forget(typed_id: str) -> Forgot:
@@ -562,22 +619,24 @@ def forget(typed_id: str) -> Forgot:
     """
     if not typed_id:
         return Forgot(False, True)
-    where, params = _theirs(typed_id)
     with _existing() as conn:
         if conn is None:
             return Forgot(False, True)
         with _immediate(conn):
-            dropped = conn.execute(f"DELETE FROM gw2_keys WHERE {where}", params).rowcount > 0
+            ids = _their_ids(conn, typed_id)
+            dropped = bool(ids) and conn.execute(
+                f"DELETE FROM gw2_keys WHERE user_id IN ({', '.join('?' for _ in ids)})", ids).rowcount > 0
             if dropped:
                 _take_rev(conn)
                 _rebuild(conn)
-        clean = _checkpoint(conn)
+        # Only after a key went: a busy reader is no news otherwise.
+        clean = _checkpoint(conn) if dropped else True
     if dropped:
         audit_log("gw2_key_forgotten", user_id=resolve_identity(typed_id), result="dropped")
     if not clean:
         METRICS.increment("gw2.forget.wal_busy")
         logger.warning("gw2: a reader kept the WAL from being truncated after a forget; "
-                       "the nightly checkpoint will finish it")
+                       "a later checkpoint will finish it")
     return Forgot(dropped, clean)
 
 
@@ -587,12 +646,13 @@ def export(typed_id: str) -> dict:
     empty = {"registered": False, "keys": []}
     if not typed_id:
         return empty
-    where, params = _theirs(typed_id)
     with _existing() as conn:
         if conn is None:
             return empty
+        ids = _their_ids(conn, typed_id)
         rows = [_row(found) for found in conn.execute(
-            f"SELECT {_COLUMNS} FROM gw2_keys WHERE {where} ORDER BY created_at", params)]
+            f"SELECT {_COLUMNS} FROM gw2_keys WHERE user_id IN ({', '.join('?' for _ in ids)}) "
+            "ORDER BY created_at", ids)] if ids else []
     return {
         "registered": bool(rows),
         "keys": [{"key_ends_in": row.key_hint, "permissions": list(row.permissions),
@@ -624,7 +684,13 @@ INVALID_KEY_RETRY_S = 2.0
 _wait = time.sleep
 # What /v2/account's answer must look like before it is kept and shown.
 _GUID = re.compile(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}")
-_ACCOUNT_NAME = re.compile(r"[^\x00-\x1f\x7f]{1,64}")
+
+
+def _account_name_ok(name) -> bool:
+    """1-64 characters with no control or format character: C0, DEL, C1, a
+    bidi override and the like would reach the host's terminal raw."""
+    return (isinstance(name, str) and 1 <= len(name) <= 64
+            and not any(unicodedata.category(c)[0] == "C" for c in name))
 
 
 class NotAnAPIKey(gw2_client.GW2Error):
@@ -640,6 +706,19 @@ class NoAccountPermission(gw2_client.GW2Error):
 class NowhereSafe(gw2_client.GW2Error):
     words = ("I have nowhere safe to keep a key on this host: whoever runs me must set "
              "GW2_KEY_SECRET first.")
+
+
+class NotWhereFritzRuns(gw2_client.GW2Error):
+    words = ("The secret Fritz keeps keys under does not load here, though keys are kept "
+             "under it. Run this as Fritz runs (the same Windows account, and his "
+             "GW2_KEY_SECRET if he has one), or register on Discord. A new secret made "
+             "here would make every kept key unusable.")
+
+
+def _any_active() -> bool:
+    with _existing() as conn:
+        return conn is not None and conn.execute(
+            "SELECT 1 FROM gw2_keys WHERE status = ? LIMIT 1", (ACTIVE,)).fetchone() is not None
 
 
 @dataclass(frozen=True)
@@ -687,7 +766,7 @@ def validate(key: str) -> tuple[str, str, tuple[str, ...]]:
     guid = account.get("id") if isinstance(account, dict) else None
     name = account.get("name") if isinstance(account, dict) else None
     if not (isinstance(guid, str) and _GUID.fullmatch(guid)
-            and isinstance(name, str) and _ACCOUNT_NAME.fullmatch(name)):
+            and _account_name_ok(name)):
         raise gw2_client.Unavailable()
     return guid, name, scopes
 
@@ -707,6 +786,11 @@ def register(typed_id: str, key: str) -> Registered:
         # Before ArenaNet is asked: a key that cannot be kept is not checked.
         if not secret_box.can_keep():
             raise NowhereSafe()
+        if _MUST_EXIST and secret_box.current() is None and _any_active():
+            # The host command, in a process the brain's secret does not load
+            # in (another Windows account, or GW2_KEY_SECRET unset here):
+            # minting would mark every key the brain still opens rejected.
+            raise NotWhereFritzRuns()
         try:
             guid, name, scopes = validate(key)
         except httpx.HTTPError:
@@ -764,7 +848,7 @@ def describe_row(row: Row | None, *, user_id: str, again: str, shown=str) -> str
         return f"I hold no Guild Wars 2 key of yours. {again} gives me one."
     lines = [f"Your key for {shown(row.account_name)}, ending in {row.key_hint}, "
              f"registered {row.created_at[:10]}. It allows {_listed(row.permissions)}."]
-    if usable(row) and row.user_id == user_id:
+    if usable(row) and row.user_id == user_id and resolve_identity(row.typed_id) == row.user_id:
         missing = [s for s in RECOMMENDED if s not in row.permissions]
         if missing:
             lines.append(f"It lacks {_listed(missing)}.")
@@ -772,7 +856,8 @@ def describe_row(row: Row | None, *, user_id: str, again: str, shown=str) -> str
             lines.append(f"ArenaNet has refused it since {row.first_fail_at[:10]}. I try it again "
                          "now and then, and stop using it after a day of that.")
     else:
-        if row.status == REJECTED and row.first_fail_at:
+        if row.status == REJECTED and row.first_fail_at and row.secret_id == secret_box.current_id():
+            # Not when its secret is gone: that, not ArenaNet, is why.
             lines.append(f"ArenaNet has refused it since {row.first_fail_at[:10]}.")
         lines.append(f"I can no longer use it. Register it again, or a new one, with {again}.")
     lines.append(_REVOKE)
@@ -783,17 +868,21 @@ def describe_forget(done: Forgot) -> str:
     """What forget() did, for the person who asked."""
     if not done.dropped:
         return "I hold no Guild Wars 2 key of yours."
-    said = f"I have deleted your Guild Wars 2 key. {_REVOKE}"
+    said = (f"I have deleted your Guild Wars 2 key. {_REVOKE} What I told you from it before stays "
+            "in our conversation until that is forgotten too (/forget conversation on Discord).")
     if not done.wal_clean:
-        said += (" A trace of it may stay in my database's journal until its nightly "
-                 "tidy-up.")
+        said += (" A trace of it may stay in my database files for a while, until SQLite next "
+                 "copies its journal back into them.")
     return said
 
 
 # ── The host command (G4) ──────────────────────────────────────────────────
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-_HOST_REGISTER = "python gw2_store.py register"
+
+
+def _host_register(identity: str) -> str:
+    return f"python gw2_store.py register {identity}"
 # What the probe asks for by name: collections whose size "1,234 of 10,689"
 # would come from X-Result-Total, and the parts of an account G5 will read.
 _PROBE_COLLECTIONS = ("skins", "colors", "minis", "gliders", "mailcarriers", "finishers",
@@ -949,19 +1038,19 @@ def _main(argv: list[str]) -> int:
         except gw2_client.GW2Error as e:
             print(e)
             return 1
-        print(describe(done, again=_HOST_REGISTER))
+        print(describe(done, again=_host_register(args.identity)))
         return 0
     if args.command == "status":
         if ask_again(resolved):
             print(TAKEN_BACK)
-        print(describe_row(status_of(args.identity), user_id=resolved, again=_HOST_REGISTER))
+        print(describe_row(status_of(args.identity), user_id=resolved, again=_host_register(args.identity)))
         return 0
     if args.command == "forget":
         print(describe_forget(forget(args.identity)))
         return 0
     key = key_for(resolved)
     if key is None:
-        print(f"There is no usable key for {resolved}. Register one first: {_HOST_REGISTER}.")
+        print(f"There is no usable key for {resolved}. Register one first: {_host_register(args.identity)}.")
         return 1
     probe(key)
     return 0

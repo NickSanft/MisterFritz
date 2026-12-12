@@ -694,7 +694,7 @@ class TestSearching(ItemsCase):
     def test_at_most_found_max(self):
         self.assertEqual(len(self.found("i")), 8)
         with patch.object(gw2_items, "FOUND_MAX", 3):
-            self.assertEqual(len(self.found("i", limit=50)), 3)
+            self.assertEqual(len(self.found("i", limit=50)), 4)     # one past, to tell "more match"
             self.assertEqual(len(self.found("i")), 3)
         self.assertEqual(len(self.found("i", limit=2)), 2)
         self.assertEqual(len(self.found("i", limit=0)), 1)
@@ -815,3 +815,61 @@ class TestTheSlowerLane(unittest.TestCase):
 if __name__ == "__main__":
     logging.basicConfig()
     unittest.main()
+
+
+class TestWhatTheFullReviewFoundInTheJob(ItemsCase):
+
+    def test_a_lingering_rate_limit_stops_the_run_and_skips_nothing(self):
+        self.answer_batches(lambda ids: True, lambda: httpx.Response(429, json={"text": "too many requests"}))
+        with self.assertRaises(gw2_client.Busy):
+            gw2_items.refresh()
+        self.assertEqual(self.skipped(), [])
+        self.assertEqual(self.arenanet.asked("/v2/items", with_ids=True), 2)      # the batch and its one retry
+        self.assertEqual(self.rows("SELECT completed_at FROM gw2_items_meta"), [(None,)])
+
+    def test_a_listing_cut_short_removes_nothing(self):
+        gw2_items.refresh()
+        held = self.held()
+        self.arenanet.items = {i: n for i, n in self.arenanet.items.items() if i <= 200}     # 250 of 450 gone
+        self.arenanet.build += 1
+        with self.assertRaises(gw2_client.Unavailable):
+            gw2_items.refresh()
+        self.assertEqual(self.held(), held)
+        self.arenanet.items = {i: f"Item {i}" for i in range(1, 301)}                         # 150 gone: real
+        self.assertEqual(gw2_items.refresh().removed, 150)
+
+    def test_the_same_long_drop_twice_is_believed(self):
+        """ArenaNet really dropping that many must not stop the index for good."""
+        gw2_items.refresh()
+        self.arenanet.items = {i: n for i, n in self.arenanet.items.items() if i <= 200}
+        self.arenanet.build += 1
+        with self.assertRaises(gw2_client.Unavailable), self.assertLogs("gw2_items", "WARNING"):
+            gw2_items.refresh()
+        self.assertEqual(gw2_items.refresh().removed, 250)
+        self.assertEqual(len(self.held()), 200)
+
+    def test_every_batch_left_out_is_never_a_complete_index(self):
+        self.answer_batches(lambda ids: True, lambda: httpx.Response(200, json=[]))
+        with self.assertRaises(gw2_client.Unavailable):
+            gw2_items.refresh()
+        self.assertEqual(self.rows("SELECT completed_at FROM gw2_items_meta"), [(None,)])
+
+    def test_odd_data_stops_the_job_and_it_waits(self):
+        odd = UnicodeEncodeError("utf-8", "\ud800", 0, 1, "surrogates not allowed")
+        with patch.object(gw2_items, "refresh", side_effect=odd), self.assertLogs("gw2_items", "WARNING") as logs:
+            gw2_items._run()
+        self.assertIsNotNone(gw2_items._FAILED_AT)
+        self.assertFalse(gw2_items._RUNNING)
+        self.assertIn("UnicodeEncodeError", "\n".join(logs.output))
+        self.assertNotIn("ud800", "\n".join(logs.output))
+
+    def test_a_lingering_429_is_busy_and_said_as_any_outage(self):
+        self.arenanet.script = [("/v2/build", 429), ("/v2/build", 429)]
+        with self.assertRaises(gw2_client.Busy) as caught:
+            gw2_client.get("/v2/build")
+        self.assertIsInstance(caught.exception, gw2_client.Unavailable)
+        self.assertEqual(str(caught.exception), str(gw2_client.Unavailable()))
+        self.arenanet.script = [("/v2/build", 503)] * 3
+        with self.assertRaises(gw2_client.Unavailable) as caught:
+            gw2_client.get("/v2/build")
+        self.assertNotIsInstance(caught.exception, gw2_client.Busy)

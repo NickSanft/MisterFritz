@@ -219,6 +219,7 @@ def _cleanup_temp_files(paths: list[str], request_id: str) -> None:
 # Said after PASTED_KEY_REPLY in a guild channel, where the key is in front of
 # everyone until the message goes.
 KEY_MESSAGE_DELETED = "I have removed your message from the channel."
+KEY_MESSAGE_GONE = "Your message is gone from the channel already."
 KEY_MESSAGE_KEPT = "Do delete your message from the channel as well."
 
 
@@ -233,18 +234,23 @@ async def _refuse_pasted_key(ctx) -> None:
     METRICS.increment("pasted_key_refused")
     reply = PASTED_KEY_REPLY
     if ctx.guild is not None:
-        deleted = False
+        said = KEY_MESSAGE_KEPT
         if secret_shaped(ctx.content, whole=True):
             me = ctx.guild.me
             if me is not None and ctx.channel.permissions_for(me).manage_messages:
                 try:
                     await ctx.delete()
-                    deleted = True
-                except discord.HTTPException as e:
-                    # Forbidden (an override on the channel) or NotFound
-                    # (deleted already). Only the type: the message is the key.
+                    said = KEY_MESSAGE_DELETED
+                except discord.NotFound:
+                    # Deleted already: by its sender, or by another bot that
+                    # scrubs keys, as many on GW2 servers do.
+                    said = KEY_MESSAGE_GONE
+                except (discord.HTTPException, OSError, asyncio.TimeoutError) as e:
+                    # Forbidden (an override on the channel), or the network:
+                    # either way the person is still told. Only the type: the
+                    # message is the key.
                     logger.warning("Could not delete a message holding a GW2 key: %s", type(e).__name__)
-        reply += " " + (KEY_MESSAGE_DELETED if deleted else KEY_MESSAGE_KEPT)
+        reply += " " + said
     # channel.send, not reply: a reply to a deleted message is refused.
     await ctx.channel.send(with_gw2_pointer(reply))
 
@@ -252,7 +258,9 @@ async def _refuse_pasted_key(ctx) -> None:
 command_prefix = "$"
 intents = discord.Intents.default()
 intents.message_content = True
-client = commands.Bot(command_prefix=command_prefix, intents=intents)
+# No help command: there are no prefix commands for it to list, and its
+# "No command called ..." said back whatever followed $help, a key included.
+client = commands.Bot(command_prefix=command_prefix, intents=intents, help_command=None)
 
 # The relayed DM's buttons. Registered HERE, at import, and not beside add_cog
 # in on_ready as plan 12 first said. on_ready loads TTS (~17 s) before add_cog,
@@ -487,6 +495,10 @@ async def on_message(ctx):
         # believing they had answered.
         invoked = ctx.content[len(command_prefix):].split(" ", 1)[0]
         if client.get_command(invoked):
+            if secret_shaped(ctx.content):
+                # Before any command runs: one could say its text back.
+                await _refuse_pasted_key(ctx)
+                return
             await client.process_commands(ctx)
             return
 

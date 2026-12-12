@@ -289,6 +289,23 @@ class TestFindingAnItem(ItemToolsCase):
         self.assertEqual(len(self.keys_sent()), 5)
         self.assertEqual(self.kicked, [True])
 
+    def test_items_of_one_name_are_told_apart(self):
+        self.index({1: "Mystic Coin", 70: "Gift of Twilight", 71: "Gift of Twilight"})
+        said = self.find("gift of twilight")
+        self.assertEqual(said, "None of these is held anywhere searched: Gift of Twilight (item 70), "
+                               "Gift of Twilight (item 71).")
+        self.assertEqual(self.find("mystic coin").splitlines()[0], "Mystic Coin: 1,236 in all")
+
+    def test_says_when_more_match_than_it_searched(self):
+        self.index({i: f"Bolt Piece {i}" for i in range(100, 100 + gw2_items.FOUND_MAX + 2)})
+        said = self.find("bolt piece")
+        self.assertIn(f"Other items match too, and only these {gw2_items.FOUND_MAX} were searched: ask by the "
+                      "whole name for another.", said)
+        self.assertNotIn("Other items", self.find("mystic coin"))
+        # Exactly as many as are searched: none other.
+        self.index({i: f"Bolt Piece {i}" for i in range(100, 100 + gw2_items.FOUND_MAX)})
+        self.assertNotIn("Other items", self.find("bolt piece"))
+
     def test_gear_worn_or_in_another_tab_and_the_legendary_armory(self):
         self.assertEqual(self.find("envoy"), "Envoy Coat: 1 in all\n- Ana's equipment: 1\n"
                                              "Envoy Helmet: 1 in all\n- Ana's equipment: 1")
@@ -353,8 +370,9 @@ class TestFindingAnItem(ItemToolsCase):
             f"Legendary Sigil of Force: {gw2_tools._SHARED}Bank, Ana's equipment\n"))
 
     def test_the_armory_s_list_is_an_extra(self):
-        """When ArenaNet cannot list what the armory holds, slotted items are
-        counted where they are, and it is asked again next time."""
+        """When ArenaNet cannot list which items the armory can hold (its
+        public list), slotted items are counted where they are, and it is
+        asked again next time."""
         self.answer("/v2/characters", _ok([_ana(equipment=[{"id": 30, "location": "Equipped", "upgrades": [50]}])]))
         for answer in (httpx.Response(500, json={}), _ok([]), _ok({"x": 1}), httpx.ReadTimeout("timed out")):
             self.answer("/v2/legendaryarmory", answer)

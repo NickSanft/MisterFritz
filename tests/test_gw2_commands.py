@@ -31,7 +31,7 @@ _ALL = ("account", "builds", "characters", "inventories", "progression", "unlock
 _COMMANDS = {
     "account": ({}, ("account", ("summary",), {})),
     "characters": ({}, ("account", ("characters",), {})),
-    "equip": ({"character": "Ana"}, ("account", ("equipment", "Ana"), {})),
+    "equip": ({"character": "Ana"}, ("account", ("equipment", "Ana"), {"shared": False})),
     "masteries": ({}, ("account", ("progress",), {})),
     "vault": ({}, ("account", ("vault",), {})),
     "unlocks": ({"kind": None}, ("account", ("unlocks",), {"kind": None})),
@@ -118,8 +118,9 @@ class TestWithoutAKey(CommandsCase):
     async def test_register_first_and_nothing_asked(self):
         for name in _COMMANDS:
             with self.subTest(command=name):
-                interaction = await self.run_command(name)
-                interaction.response.defer.assert_awaited_once_with(ephemeral=True, thinking=True)
+                interaction = await self.run_command(name, share=True)
+                # Refused before the defer: to the person alone, shared or not.
+                interaction.response.defer.assert_not_awaited()
                 self.assertEqual(self.said(interaction), ["Register your key first with /gw2 register."])
                 self.assertEqual(self.flags(interaction), [True])
         self.assertEqual(self.requests, [])
@@ -131,6 +132,54 @@ class TestWithoutAKey(CommandsCase):
         self.assertEqual(self.said(interaction), ["I can no longer use your key. Register it again, or a new one, "
                                                   "with /gw2 register."])
         self.assertEqual(self.requests, [])
+
+
+class TestBeforeAnythingRuns(CommandsCase):
+
+    async def test_a_key_typed_into_a_box_is_refused_and_never_said_back(self):
+        self.key()
+        key = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
+        for name, box in (("equip", "character"), ("wallet", "currency"), ("find", "item"), ("price", "item")):
+            with self.subTest(command=name):
+                interaction = await self.run_command(name, share=True, **{box: f"mine is {key}"})
+                interaction.response.defer.assert_not_awaited()
+                said = self.said(interaction)
+                self.assertEqual(said, [fritz_utils.with_gw2_pointer(fritz_utils.PASTED_KEY_REPLY)])
+                self.assertEqual(self.flags(interaction), [True])
+        self.assertEqual(self.requests, [])
+
+    async def test_one_at_a_time_for_each_person(self):
+        self.key()
+        started, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+
+        def slow(*args, **kwargs):
+            started.set()
+            release.wait(10)
+            return "Done."
+
+        with patch.object(gw2_tools, "wallet", slow):
+            first = asyncio.ensure_future(self.run_command("wallet"))
+            while not started.is_set():
+                await asyncio.sleep(0.01)
+            second = await self.run_command("wallet")
+            self.assertEqual(self.said(second), [bot_commands._GW2_ONE_AT_A_TIME])
+            second.response.defer.assert_not_awaited()
+            release.set()
+            done = await first
+        self.assertEqual(self.said(done), ["Done."])
+        self.assertEqual(self.cog._gw2_running, set())
+
+    async def test_shared_a_name_it_cannot_find_goes_to_the_person_alone(self):
+        self.key()
+        with patch.object(gw2_tools, "account",
+                          side_effect=gw2_tools.PrivateAnswer("You have no character called 'Zed'. Yours are: Ana.")):
+            interaction = await self.run_command("equip", share=True, character="Zed")
+        interaction.response.defer.assert_awaited_once_with(ephemeral=False, thinking=True)
+        self.assertEqual(self.said(interaction), [bot_commands._GW2_ANSWERED_ALONE,
+                                                  "You have no character called 'Zed'. Yours are: Ana."])
+        self.assertEqual(self.flags(interaction), [False, True])
+        self.assertEqual(self.cog._gw2_running, set())
 
 
 class TestWhatEachRuns(CommandsCase):

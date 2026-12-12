@@ -54,8 +54,6 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-import httpx
-
 import fritz_utils
 import gw2_client
 import gw2_store
@@ -82,6 +80,9 @@ WITNESSES = 3
 NAME_MAX = 100
 # The most items search() gives.
 FOUND_MAX = 10
+# Items a listing may drop at once before it is taken for one cut short:
+# this many, or a twentieth of the index if more.
+GONE_MAX = 200
 # Ids asked of the index in one statement: under SQLite's bound-parameter limit.
 _IN_MAX = 500
 
@@ -107,6 +108,9 @@ _SCHEMA = (
 _LOCK = threading.Lock()
 _RUNNING = False
 _FAILED_AT: float | None = None
+# The last listing taken for one cut short (refresh): the same one again is
+# believed.
+_DOUBTED: tuple | None = None
 _CHECKED_AT: float | None = None
 
 
@@ -252,6 +256,8 @@ def _still_up(witnesses: list[int]) -> None:
     for item_id in witnesses:
         try:
             gw2_client.get_many("/v2/items", [item_id], background=True)
+        except gw2_client.Busy:
+            raise
         except gw2_client.Unavailable:
             continue
         return
@@ -275,6 +281,10 @@ def _fetch(conn: sqlite3.Connection, wanted: list[int], alone: list[int]) -> tup
             batch = stack.pop()
             try:
                 entries = gw2_client.get_many("/v2/items", batch, background=True)
+            except gw2_client.Busy:
+                # Rate limited: no batch is to blame, so none is halved and
+                # no item skipped. The run stops and is tried again later.
+                raise
             except gw2_client.Unavailable:
                 failed += 1
                 if failed > FAILED_MAX:
@@ -294,6 +304,8 @@ def _fetch(conn: sqlite3.Connection, wanted: list[int], alone: list[int]) -> tup
         for item_id in sorted(doubtful):
             try:
                 entries = gw2_client.get_many("/v2/items", [item_id], background=True)
+            except gw2_client.Busy:
+                raise
             except gw2_client.Unavailable:
                 _still_up(_witnesses(conn, doubtful))
                 skipped.append(item_id)
@@ -335,6 +347,19 @@ def refresh() -> Refreshed:
             # complete index of nothing.
             raise gw2_client.Unavailable()
         have = {item_id for (item_id,) in conn.execute("SELECT id FROM gw2_items")}
+        global _DOUBTED
+        if len(have - listed) > max(GONE_MAX, len(have) // 20):
+            # Taken for a list cut short, not a game that dropped this many
+            # items: the index is left as it is, never emptied by it. Unless
+            # the same list comes again at the next run: a game that did drop
+            # them is believed then, and the index never sticks.
+            seen = (build, len(listed), hash(frozenset(listed)))
+            if seen != _DOUBTED:
+                _DOUBTED = seen
+                logger.warning("gw2 items: ArenaNet's list leaves out %d items the index holds; taken for "
+                               "one cut short unless the next run gets the same", len(have - listed))
+                raise gw2_client.Unavailable()
+        _DOUBTED = None
         stale = {item_id for (item_id,) in conn.execute("SELECT id FROM gw2_items WHERE fetched_at < ?",
                                                         (time.time() - NAMES_AFTER_S,))}
         new = listed - have
@@ -355,8 +380,11 @@ def refresh() -> Refreshed:
                 conn.executemany("INSERT OR IGNORE INTO gw2_tradeable (id) VALUES (?)", [(i,) for i in tradeable])
                 conn.execute("UPDATE gw2_items SET tradeable = id IN (SELECT id FROM gw2_tradeable)")
                 conn.execute("DELETE FROM gw2_tradeable")
+            held = conn.execute("SELECT COUNT(*) FROM gw2_items").fetchone()[0]
+            if not held:
+                # Every batch left out: never a complete index of nothing.
+                raise gw2_client.Unavailable()
             conn.execute("UPDATE gw2_items_meta SET build = ?, completed_at = ? WHERE id = 1", (build, _now()))
-        held = conn.execute("SELECT COUNT(*) FROM gw2_items").fetchone()[0]
     return Refreshed(listed=True, added=len(kept & new), renewed=len(kept - new), removed=len(gone),
                      skipped=len(skipped), tradeable=len(tradeable), held=held)
 
@@ -376,7 +404,7 @@ def _run() -> None:
         with _LOCK:
             _FAILED_AT = None
             _CHECKED_AT = time.monotonic()
-    except (gw2_client.GW2Error, httpx.HTTPError, sqlite3.Error) as e:
+    except Exception as e:  # noqa: BLE001 - odd data too (a lone surrogate, an id past 64 bits)
         # The error's type alone: nothing of a request belongs in the log.
         logger.warning("gw2 items: the index job stopped (%s); it will run again later", type(e).__name__)
         with _LOCK:
@@ -478,14 +506,16 @@ def _like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def search(name: str, limit: int = FOUND_MAX) -> list[Item]:
+def search(name: str, limit: int | None = None) -> list[Item]:
     """Items named `name`: exactly, then by the start of their name, then
     anywhere in it; in each, as asked before in the singular, then tradeable
     first, then the shortest. Asks ArenaNet nothing."""
     asked = fold(name) if isinstance(name, str) else ""
     if not asked:
         return []
-    limit = max(1, min(FOUND_MAX, limit))
+    # FOUND_MAX unless asked for more, and never more than one past it: how a
+    # caller tells "these are all" from "more match".
+    limit = FOUND_MAX if limit is None else max(1, min(FOUND_MAX + 1, limit))
     best: dict[int, tuple] = {}
     with _existing() as conn:
         if conn is None:
