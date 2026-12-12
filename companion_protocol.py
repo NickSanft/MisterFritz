@@ -30,6 +30,16 @@ Where this differs from the plan's sketch, and why:
   for that the server feeds this client, so a desk lets go of any other it
   was fed before (the owner's agenda and inbox, once Google is off or the
   desk is someone else's). A client that doesn't know the frame ignores it.
+- gw2 and gw2_said (plan 15 G8) are Settings › Guild Wars 2: register a
+  key, see the one held, or forget it, answered under the same ask_id.
+  They are not turns: nothing reaches the model, the history or a desk's
+  card. A key is at most GW2_KEY_MAX characters (72, and white space a
+  paste brings) and comes only with register; it is never logged, since
+  a refusal's reason never quotes the input (_reason). A malformed gw2
+  is refused under its ask_id (as a broken say is under its turn_id), so
+  the desk can tell which request it was; a brain older than G8 refuses
+  it with no id, and a desk takes that, or no answer, as "no Guild Wars 2
+  form here".
 
 Most models are declared ahead of the server code that sends or reads them,
 so the generated types are whole from the start. Which frames the server
@@ -40,7 +50,7 @@ from __future__ import annotations
 import json
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, Field, StringConstraints, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, StringConstraints, TypeAdapter, ValidationError, model_validator
 
 PROTOCOL_VERSION = 1
 
@@ -66,6 +76,11 @@ ErrorCode = Literal["busy", "bad_frame", "turn_failed", "stt_failed", "not_allow
 MoodName = Literal["dry", "pleased", "alarmed", "weary"]
 # The most widgets one subscribe may name.
 WIDGETS_MAX = 8
+# What Settings › Guild Wars 2 asks of the brain (G8).
+Gw2Action = Literal["register", "status", "forget"]
+# A GW2 key is 72 characters; a paste may bring white space with it (as
+# Discord's form allows).
+GW2_KEY_MAX = 100
 
 
 # ── client → server ──────────────────────────────────────────────────────────
@@ -108,6 +123,22 @@ class Subscribe(BaseModel):
     none stops the feed. A name the server doesn't feed is let be."""
     type: Literal["subscribe"] = "subscribe"
     widgets: list[str] = Field(max_length=WIDGETS_MAX)
+
+
+class Gw2(BaseModel):
+    """Settings › Guild Wars 2 (G8): register `key` (register only, and
+    then required), or see or forget the key held for this desk's
+    identity. Answered by a gw2_said with the same ask_id."""
+    type: Literal["gw2"] = "gw2"
+    ask_id: TurnId
+    action: Gw2Action
+    key: str | None = Field(default=None, max_length=GW2_KEY_MAX)
+
+    @model_validator(mode="after")
+    def _key_with_register_only(self) -> "Gw2":
+        if (self.action == "register") != (self.key is not None):
+            raise ValueError("a key comes with register, and only with register")
+        return self
 
 
 class Ping(BaseModel):
@@ -233,6 +264,19 @@ class Fed(BaseModel):
     widgets: list[str]
 
 
+class Gw2Said(BaseModel):
+    """The brain's answer to a gw2, in Fritz's words, fit to show: what it
+    kept or refused, the key it holds (only its last four characters), or
+    what it deleted. `enabled` is whether Guild Wars 2 is on there; `held`,
+    whether it keeps a key for this identity now (null when it couldn't
+    tell)."""
+    type: Literal["gw2_said"] = "gw2_said"
+    ask_id: str
+    text: str
+    enabled: bool
+    held: bool | None
+
+
 # ── widget payloads (PR 14) ──────────────────────────────────────────────────
 
 class ClockPayload(BaseModel):
@@ -337,10 +381,10 @@ class Reminder(BaseModel):
     text: str
 
 
-ClientFrame = Annotated[Union[Hello, Say, AudioEnd, Cancel, Subscribe, Ping, Pong],
+ClientFrame = Annotated[Union[Hello, Say, AudioEnd, Cancel, Subscribe, Gw2, Ping, Pong],
                         Field(discriminator="type")]
 ServerFrame = Annotated[Union[Welcome, State, Stt, Token, Mood, Progress, Speech, Speak, Done,
-                              Error, Widget, Fed, Reminder, Ping, Pong],
+                              Error, Widget, Fed, Reminder, Gw2Said, Ping, Pong],
                         Field(discriminator="type")]
 
 _CLIENT_FRAME: TypeAdapter = TypeAdapter(ClientFrame)
@@ -361,7 +405,7 @@ class BadFrame(ValueError):
         self.turn_id = turn_id
 
 
-def parse_client_frame(raw: str | bytes) -> Hello | Say | AudioEnd | Cancel | Subscribe | Ping | Pong:
+def parse_client_frame(raw: str | bytes) -> Hello | Say | AudioEnd | Cancel | Subscribe | Gw2 | Ping | Pong:
     """One client frame from its JSON, or BadFrame."""
     try:
         return _CLIENT_FRAME.validate_json(raw)
@@ -383,8 +427,11 @@ def _reason(error: ValidationError) -> str:
 
 
 def _turn_id_of(raw: str | bytes) -> str | None:
+    """The frame's own turn_id when well formed; a gw2's ask_id stands in
+    for it."""
     try:
-        candidate = json.loads(raw).get("turn_id")
+        obj = json.loads(raw)
+        candidate = obj.get("ask_id") if obj.get("type") == "gw2" else obj.get("turn_id")
         return _TURN_ID.validate_python(candidate, strict=True)
     except (ValueError, TypeError, AttributeError, RecursionError, ValidationError):
         return None

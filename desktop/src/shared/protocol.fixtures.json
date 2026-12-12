@@ -303,6 +303,26 @@
         }
       },
       {
+        "why": "gw2_said",
+        "frame": {
+          "type": "gw2_said",
+          "ask_id": "gw2-1",
+          "text": "I hold no Guild Wars 2 key of yours.",
+          "enabled": true,
+          "held": true
+        }
+      },
+      {
+        "why": "gw2_said with held null",
+        "frame": {
+          "type": "gw2_said",
+          "ask_id": "gw2-1",
+          "text": "I hold no Guild Wars 2 key of yours.",
+          "enabled": true,
+          "held": null
+        }
+      },
+      {
         "why": "ping",
         "frame": {
           "type": "ping",
@@ -1618,6 +1638,132 @@
         }
       },
       {
+        "why": "gw2_said without ask_id",
+        "frame": {
+          "type": "gw2_said",
+          "text": "I hold no Guild Wars 2 key of yours.",
+          "enabled": true,
+          "held": true
+        }
+      },
+      {
+        "why": "gw2_said.ask_id: null where null isn't allowed",
+        "frame": {
+          "type": "gw2_said",
+          "ask_id": null,
+          "text": "I hold no Guild Wars 2 key of yours.",
+          "enabled": true,
+          "held": true
+        }
+      },
+      {
+        "why": "gw2_said.ask_id: a number for a string",
+        "frame": {
+          "type": "gw2_said",
+          "ask_id": 1,
+          "text": "I hold no Guild Wars 2 key of yours.",
+          "enabled": true,
+          "held": true
+        }
+      },
+      {
+        "why": "gw2_said without text",
+        "frame": {
+          "type": "gw2_said",
+          "ask_id": "gw2-1",
+          "enabled": true,
+          "held": true
+        }
+      },
+      {
+        "why": "gw2_said.text: null where null isn't allowed",
+        "frame": {
+          "type": "gw2_said",
+          "ask_id": "gw2-1",
+          "text": null,
+          "enabled": true,
+          "held": true
+        }
+      },
+      {
+        "why": "gw2_said.text: a number for a string",
+        "frame": {
+          "type": "gw2_said",
+          "ask_id": "gw2-1",
+          "text": 1,
+          "enabled": true,
+          "held": true
+        }
+      },
+      {
+        "why": "gw2_said without enabled",
+        "frame": {
+          "type": "gw2_said",
+          "ask_id": "gw2-1",
+          "text": "I hold no Guild Wars 2 key of yours.",
+          "held": true
+        }
+      },
+      {
+        "why": "gw2_said.enabled: null where null isn't allowed",
+        "frame": {
+          "type": "gw2_said",
+          "ask_id": "gw2-1",
+          "text": "I hold no Guild Wars 2 key of yours.",
+          "enabled": null,
+          "held": true
+        }
+      },
+      {
+        "why": "gw2_said.enabled: a string for a bool",
+        "frame": {
+          "type": "gw2_said",
+          "ask_id": "gw2-1",
+          "text": "I hold no Guild Wars 2 key of yours.",
+          "enabled": "true",
+          "held": true
+        }
+      },
+      {
+        "why": "gw2_said.enabled: a number for a bool",
+        "frame": {
+          "type": "gw2_said",
+          "ask_id": "gw2-1",
+          "text": "I hold no Guild Wars 2 key of yours.",
+          "enabled": 1,
+          "held": true
+        }
+      },
+      {
+        "why": "gw2_said without held",
+        "frame": {
+          "type": "gw2_said",
+          "ask_id": "gw2-1",
+          "text": "I hold no Guild Wars 2 key of yours.",
+          "enabled": true
+        }
+      },
+      {
+        "why": "gw2_said.held: a string for a bool",
+        "frame": {
+          "type": "gw2_said",
+          "ask_id": "gw2-1",
+          "text": "I hold no Guild Wars 2 key of yours.",
+          "enabled": true,
+          "held": "true"
+        }
+      },
+      {
+        "why": "gw2_said.held: a number for a bool",
+        "frame": {
+          "type": "gw2_said",
+          "ask_id": "gw2-1",
+          "text": "I hold no Guild Wars 2 key of yours.",
+          "enabled": true,
+          "held": 1
+        }
+      },
+      {
         "why": "ping without t",
         "frame": {
           "type": "ping"
@@ -1803,6 +1949,12 @@
         "widgets": [
           "weather"
         ]
+      },
+      "gw2": {
+        "type": "gw2",
+        "ask_id": "gw2-1",
+        "action": "register",
+        "key": "a-pasted-key"
       },
       "ping": {
         "type": "ping",

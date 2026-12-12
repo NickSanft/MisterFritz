@@ -14,6 +14,8 @@ export const SAY_MAX_CHARS = 8000;
 export const CLIENT_NAME_MAX_CHARS = 64;
 /** The most widgets one subscribe may name. */
 export const WIDGETS_MAX = 8;
+/** The longest key a gw2 register may carry: 72 characters, and white space a paste brings. */
+export const GW2_KEY_MAX = 100;
 
 /** The codes the server closes a session with. */
 export const CLOSE = {
@@ -33,6 +35,8 @@ export type ErrorCode = "busy" | "bad_frame" | "turn_failed" | "stt_failed" | "n
 export const ERROR_CODE_VALUES: readonly ErrorCode[] = ["busy", "bad_frame", "turn_failed", "stt_failed", "not_allowed", "internal"];
 export type MoodName = "dry" | "pleased" | "alarmed" | "weary";
 export const MOOD_NAME_VALUES: readonly MoodName[] = ["dry", "pleased", "alarmed", "weary"];
+export type Gw2Action = "register" | "status" | "forget";
+export const GW2_ACTION_VALUES: readonly Gw2Action[] = ["register", "status", "forget"];
 
 // ── Client to server ────────────────────────────────────────────────────────
 
@@ -78,6 +82,18 @@ export interface Cancel {
 export interface Subscribe {
   type: "subscribe";
   widgets: string[];
+}
+
+/**
+ * Settings › Guild Wars 2 (G8): register `key` (register only, and
+ * then required), or see or forget the key held for this desk's
+ * identity. Answered by a gw2_said with the same ask_id.
+ */
+export interface Gw2 {
+  type: "gw2";
+  ask_id: string;
+  action: Gw2Action;
+  key?: string | null;
 }
 
 // ── Server to client ────────────────────────────────────────────────────────
@@ -217,6 +233,21 @@ export interface Reminder {
   text: string;
 }
 
+/**
+ * The brain's answer to a gw2, in Fritz's words, fit to show: what it
+ * kept or refused, the key it holds (only its last four characters), or
+ * what it deleted. `enabled` is whether Guild Wars 2 is on there; `held`,
+ * whether it keeps a key for this identity now (null when it couldn't
+ * tell).
+ */
+export interface Gw2Said {
+  type: "gw2_said";
+  ask_id: string;
+  text: string;
+  enabled: boolean;
+  held: boolean | null;
+}
+
 // ── Both ways: either side pings, and the other answers ─────────────────────
 
 /**
@@ -350,8 +381,8 @@ export const WIDGET_NAMES = [
   "inbox",
 ] as const satisfies readonly (keyof WidgetPayloads)[];
 
-export type ClientFrame = Hello | Say | AudioEnd | Cancel | Subscribe | Ping | Pong;
-export type ServerFrame = Welcome | State | Stt | Token | MoodFrame | Progress | Speech | Speak | Done | ErrorFrame | Widget | Fed | Reminder | Ping | Pong;
+export type ClientFrame = Hello | Say | AudioEnd | Cancel | Subscribe | Gw2 | Ping | Pong;
+export type ServerFrame = Welcome | State | Stt | Token | MoodFrame | Progress | Speech | Speak | Done | ErrorFrame | Widget | Fed | Reminder | Gw2Said | Ping | Pong;
 
 /** Every `type` the server sends. */
 export const SERVER_FRAME_TYPES = [
@@ -368,6 +399,7 @@ export const SERVER_FRAME_TYPES = [
   "widget",
   "fed",
   "reminder",
+  "gw2_said",
   "ping",
   "pong",
 ] as const satisfies readonly ServerFrame["type"][];
@@ -403,6 +435,7 @@ const SERVER_CHECKS: ReadonlyMap<string, Check> = new Map<string, Check>([
   ["widget", shape({ type: oneOf(["widget"]), name: str, payload: isObj, ttl_s: int })],
   ["fed", shape({ type: oneOf(["fed"]), widgets: listOf(str) })],
   ["reminder", shape({ type: oneOf(["reminder"]), schedule_id: str, text: str })],
+  ["gw2_said", shape({ type: oneOf(["gw2_said"]), ask_id: str, text: str, enabled: bool, held: orNull(bool) })],
   ["ping", shape({ type: oneOf(["ping"]), t: int })],
   ["pong", shape({ type: oneOf(["pong"]), t: int })],
 ]);

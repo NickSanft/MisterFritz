@@ -48,6 +48,7 @@ class TestTheClientFrames(unittest.TestCase):
             ({"type": "audio_end", "turn_id": UUID}, cp.AudioEnd),
             ({"type": "cancel", "turn_id": UUID}, cp.Cancel),
             ({"type": "subscribe", "widgets": ["clock", "weather"]}, cp.Subscribe),
+            ({"type": "gw2", "ask_id": "gw2-1", "action": "status"}, cp.Gw2),
             ({"type": "ping", "t": 1731370000123}, cp.Ping),
             ({"type": "pong", "t": 1731370000123}, cp.Pong),
         ):
@@ -92,6 +93,80 @@ class TestTheClientFrames(unittest.TestCase):
         for bad in ("", "   ", "\n\t", "x" * 8001):
             with self.subTest(length=len(bad)), self.assertRaises(ValidationError):
                 cp.Say(turn_id="t", text=bad)
+
+
+class TestTheGw2Frames(unittest.TestCase):
+    """Settings › Guild Wars 2 (plan 15 G8): a key comes with register, only
+    with register, and is never echoed by a refusal."""
+
+    KEY = "0" * 8 + "-" + "1" * 4 + "-" + "2" * 4 + "-" + "3" * 4 + "-" + "4" * 20 + "-" + "5" * 4 \
+        + "-" + "6" * 4 + "-" + "7" * 4 + "-" + "8" * 12
+
+    def gw2(self, **fields) -> str:
+        return json.dumps({"type": "gw2", "ask_id": "gw2-1", **fields})
+
+    def test_register_carries_the_key(self):
+        frame = parse_client_frame(self.gw2(action="register", key=self.KEY))
+        self.assertEqual((frame.action, frame.key), ("register", self.KEY))
+
+    def test_status_and_forget_carry_none(self):
+        for action in ("status", "forget"):
+            with self.subTest(action=action):
+                self.assertIsNone(parse_client_frame(self.gw2(action=action)).key)
+
+    def leaks(self, text: str) -> bool:
+        """Any eight characters of the key in `text`: a part is a leak too."""
+        return any(self.KEY[i:i + 8] in text for i in range(len(self.KEY) - 7))
+
+    def test_a_key_only_with_register(self):
+        for fields in ({"action": "register"}, {"action": "register", "key": None},
+                       {"action": "status", "key": self.KEY}, {"action": "forget", "key": ""}):
+            with self.subTest(fields=fields), self.assertRaises(BadFrame) as caught:
+                parse_client_frame(self.gw2(**fields))
+            self.assertFalse(self.leaks(str(caught.exception)), str(caught.exception))
+
+    def test_a_broken_gw2_is_refused_under_its_ask_id(self):
+        with self.assertRaises(BadFrame) as caught:
+            parse_client_frame(self.gw2(action="status", key=self.KEY))
+        self.assertEqual(caught.exception.turn_id, "gw2-1")
+        for ask_id in ("a b", None, 7):
+            with self.subTest(ask_id=ask_id), self.assertRaises(BadFrame) as caught:
+                parse_client_frame(json.dumps({"type": "gw2", "ask_id": ask_id, "action": "x"}))
+            self.assertIsNone(caught.exception.turn_id)
+        # Only a gw2's ask_id: any other frame's is nothing.
+        with self.assertRaises(BadFrame) as caught:
+            parse_client_frame(json.dumps({"type": "cancel", "ask_id": "gw2-1"}))
+        self.assertIsNone(caught.exception.turn_id)
+
+    def test_an_action_the_protocol_names(self):
+        for action in ("Register", "delete", "", None):
+            with self.subTest(action=action), self.assertRaises(BadFrame):
+                parse_client_frame(self.gw2(action=action))
+
+    def test_the_key_is_bounded_and_never_echoed(self):
+        self.assertEqual(cp.GW2_KEY_MAX, 100)
+        parse_client_frame(self.gw2(action="register", key="x" * cp.GW2_KEY_MAX))
+        long = self.KEY + " " * (cp.GW2_KEY_MAX - len(self.KEY) + 1)
+        with self.assertRaises(BadFrame) as caught:
+            parse_client_frame(self.gw2(action="register", key=long))
+        self.assertFalse(self.leaks(str(caught.exception)), str(caught.exception))
+        self.assertIn("key", str(caught.exception))
+
+    def test_the_ask_id_is_a_turn_ids_shape(self):
+        for ask_id in ("", "a b", "x" * 65, None):
+            with self.subTest(ask_id=ask_id), self.assertRaises(BadFrame):
+                parse_client_frame(json.dumps({"type": "gw2", "ask_id": ask_id, "action": "status"}))
+
+    def test_the_answer(self):
+        said = cp.Gw2Said(ask_id="gw2-1", text="I hold no Guild Wars 2 key of yours.", enabled=True,
+                          held=None)
+        wire = json.loads(said.model_dump_json())
+        self.assertEqual(wire, {"type": "gw2_said", "ask_id": "gw2-1",
+                                "text": "I hold no Guild Wars 2 key of yours.", "enabled": True,
+                                "held": None})
+        self.assertEqual(parse_server_frame(said.model_dump_json()), said)
+        with self.assertRaises(ValidationError):
+            cp.Gw2Said(ask_id="gw2-1", text="x", enabled=True)   # held must be said, null or not
 
 
 class TestBadFrames(unittest.TestCase):
@@ -208,7 +283,7 @@ class TestTheUnions(unittest.TestCase):
     def test_every_frame_model_is_in_a_union(self):
         listed = union_members(cp.ClientFrame) | union_members(cp.ServerFrame)
         self.assertEqual(sorted(m.__name__ for m in self.FRAMES - listed), [])
-        self.assertEqual(len(self.FRAMES), 20)
+        self.assertEqual(len(self.FRAMES), 22)
 
     def test_ping_and_pong_go_both_ways(self):
         """The server pings and the client mirrors it (§ 2.2)."""

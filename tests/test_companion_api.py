@@ -26,6 +26,7 @@ import threading
 import time
 import unittest
 import wave
+from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock, patch
 
 from langchain.agents import create_agent
@@ -40,6 +41,9 @@ import admin_panel
 import companion_api
 import fritz_utils
 import google_mcp
+import gw2_client
+import gw2_store
+import gw2_tools
 import identity_store
 import mister_fritz
 import stt
@@ -1888,6 +1892,210 @@ class TestOverARealSocket(CompanionTest):
                     self.assertEqual(json.loads(socket.recv(timeout=10))["type"], "ping")
         self.assertEqual(caught.exception.rcvd.code, 4000)
         self.assertTrue(wait_for(lambda: not companion_api._SESSIONS))
+
+
+class TestTheGw2Form(CompanionTest):
+    """Settings › Guild Wars 2 (plan 15 G8): a gw2 asks the store as
+    Discord's /gw2 commands do, for the desk's own id; it is not a turn, a
+    key comes only over a private link, and it is never logged."""
+
+    KEY = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
+    DESK = "desktop-nick-pc"
+
+    def setUp(self):
+        super().setUp()
+        self.store = MagicMock()
+        self.store.TAKEN_BACK = gw2_store.TAKEN_BACK
+        self.store.status_of.return_value = None
+        self.store.ask_again.return_value = False
+        self.store.describe_row.return_value = "status said"
+        self.store.describe.return_value = "registered said"
+        self.store.describe_forget.return_value = "forgot said"
+        self.stack.enter_context(patch.object(companion_api, "gw2_store", self.store))
+        self.forget_characters = self.stack.enter_context(patch.object(gw2_tools, "forget_characters"))
+        self.stack.enter_context(patch.object(fritz_utils, "GW2_ENABLED", True))
+
+    def local(self, **knobs) -> TestClient:
+        """A client on the brain's own machine."""
+        return TestClient(self.stack.enter_context(companion_app(**knobs)), client=("127.0.0.1", 50000))
+
+    def ask(self, ws, action, key=None, ask_id="gw2-1") -> dict:
+        frame = {"type": "gw2", "ask_id": ask_id, "action": action}
+        if key is not None:
+            frame["key"] = key
+        ws.send_json(frame)
+        return receive(ws)
+
+    def said(self, text, held, ask_id="gw2-1", enabled=True) -> dict:
+        return {"type": "gw2_said", "ask_id": ask_id, "text": text, "enabled": enabled, "held": held}
+
+    def leaks(self, lines) -> list:
+        """The lines holding any eight characters of the key: a part is a leak too."""
+        return [line for line in map(str, lines)
+                if any(self.KEY[i:i + 8] in line for i in range(len(self.KEY) - 7))]
+
+    def test_status_for_the_desks_own_id(self):
+        ws, _ = self.desk()
+        self.assertEqual(self.ask(ws, "status"), self.said("status said", False))
+        self.store.ask_again.assert_called_once_with(self.DESK)
+        self.store.status_of.assert_called_once_with(self.DESK)
+        self.store.describe_row.assert_called_once_with(None, user_id=self.DESK,
+                                                        again=companion_api.GW2_AGAIN)
+
+    def test_status_of_a_linked_desk(self):
+        """Presented as typed, resolved once: the key may be the primary's."""
+        row = object()
+        self.store.status_of.return_value = row
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {self.DESK: "discord-1"}):
+            ws, _ = self.desk()
+            self.assertEqual(self.ask(ws, "status"), self.said("status said", True))
+        self.store.ask_again.assert_called_once_with("discord-1")
+        self.store.status_of.assert_called_once_with(self.DESK)
+        self.store.describe_row.assert_called_once_with(row, user_id="discord-1",
+                                                        again=companion_api.GW2_AGAIN)
+
+    def test_a_key_taken_back_is_said_first(self):
+        self.store.ask_again.return_value = True
+        self.store.status_of.return_value = object()
+        ws, _ = self.desk()
+        self.assertEqual(self.ask(ws, "status"),
+                         self.said(f"{gw2_store.TAKEN_BACK}\nstatus said", True))
+
+    def test_register_on_the_brains_machine(self):
+        ws, _ = self.desk(self.local())
+        self.assertEqual(self.ask(ws, "register", self.KEY), self.said("registered said", True))
+        self.store.register.assert_called_once_with(self.DESK, self.KEY)
+        self.store.describe.assert_called_once_with(self.store.register.return_value,
+                                                    again=companion_api.GW2_AGAIN)
+
+    def test_a_linked_desk_registers_as_typed(self):
+        """The store resolves the id itself, and files the key under the
+        primary while it keeps the id it was given as typed."""
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {self.DESK: "discord-1"}):
+            ws, _ = self.desk(self.local())
+            self.assertEqual(self.ask(ws, "register", self.KEY), self.said("registered said", True))
+        self.store.register.assert_called_once_with(self.DESK, self.KEY)
+
+    def test_register_over_tls(self):
+        client = TestClient(self.stack.enter_context(companion_app()))
+        # A whole URL: the TestClient makes a relative one ws://.
+        ws = self.stack.enter_context(client.websocket_connect("wss://testserver/companion"))
+        ws.send_json(hello())
+        self.assertEqual(receive(ws)["type"], "welcome")
+        self.assertEqual(self.ask(ws, "register", self.KEY), self.said("registered said", True))
+        self.store.register.assert_called_once_with(self.DESK, self.KEY)
+
+    def test_a_key_over_a_plain_network_link_is_never_taken(self):
+        ws, _ = self.desk()     # the TestClient's peer is "testclient", over ws://
+        self.store.status_of.return_value = object()
+        self.assertEqual(self.ask(ws, "register", self.KEY),
+                         self.said(companion_api._COPY_GW2_NOT_PRIVATE, True))
+        self.store.register.assert_not_called()
+        self.audit.assert_any_call("gw2_register_refused", user_id=self.DESK, client=self.DESK,
+                                   result="NotPrivate")
+        self.assertEqual(self.leaks(self.audit.call_args_list), [])
+
+    def test_arenanets_refusal_in_its_own_words(self):
+        self.store.register.side_effect = gw2_client.NotAKey()
+        ws, _ = self.desk(self.local())
+        self.assertEqual(self.ask(ws, "register", self.KEY), self.said(str(gw2_client.NotAKey()), False))
+        self.store.describe.assert_not_called()
+
+    def test_forget(self):
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {self.DESK: "discord-1"}):
+            ws, _ = self.desk()
+            self.assertEqual(self.ask(ws, "forget"), self.said("forgot said", False))
+        self.store.forget.assert_called_once_with(self.DESK)
+        self.store.describe_forget.assert_called_once_with(self.store.forget.return_value)
+        self.forget_characters.assert_called_once_with("discord-1")
+        self.store.status_of.assert_called_once_with(self.DESK)
+
+    def test_with_guild_wars_off_nothing_is_asked(self):
+        with patch.object(fritz_utils, "GW2_ENABLED", False):
+            ws, _ = self.desk(self.local())
+            for action, key in (("status", None), ("register", self.KEY), ("forget", None)):
+                with self.subTest(action=action):
+                    self.assertEqual(self.ask(ws, action, key),
+                                     self.said(companion_api._COPY_GW2_OFF, None, enabled=False))
+        self.assertEqual(self.store.method_calls, [])
+        self.forget_characters.assert_not_called()
+
+    def test_one_at_a_time(self):
+        gate, inside = threading.Event(), threading.Event()
+        self.addCleanup(gate.set)
+
+        def slow(_typed):
+            inside.set()
+            gate.wait(10)
+            return None
+        self.store.status_of.side_effect = slow
+        ws, _ = self.desk()
+        ws.send_json({"type": "gw2", "ask_id": "gw2-1", "action": "status"})
+        self.assertTrue(inside.wait(5))
+        self.assertEqual(self.ask(ws, "forget", ask_id="gw2-2"),
+                         self.said(companion_api._COPY_GW2_BUSY, None, ask_id="gw2-2"))
+        self.store.forget.assert_not_called()
+        gate.set()
+        self.assertEqual(receive(ws), self.said("status said", False))
+        self.store.status_of.side_effect = None
+        self.assertEqual(self.ask(ws, "forget", ask_id="gw2-3"), self.said("forgot said", False, "gw2-3"))
+
+    def test_a_failure_in_fixed_words_and_never_the_key_in_a_log(self):
+        self.store.register.side_effect = RuntimeError(self.KEY)
+        ws, _ = self.desk(self.local())
+        with self.assertLogs(level="DEBUG") as logs:
+            answer = self.ask(ws, "register", self.KEY)
+        self.assertEqual(answer, self.said(companion_api._COPY_GW2_FAILED, None))
+        self.assertTrue(any("RuntimeError" in line for line in logs.output), logs.output)
+        self.assertEqual(self.leaks(logs.output), [], "the key reached a log")
+        self.assertEqual(self.leaks(self.audit.call_args_list), [], "the key reached the audit")
+        # The busy flag went with the failure.
+        self.assertEqual(self.ask(ws, "status", ask_id="gw2-2"), self.said("status said", False, "gw2-2"))
+
+    def test_a_broken_gw2_is_a_bad_frame_that_never_quotes_the_key(self):
+        ws, _ = self.desk()
+        with self.assertLogs(level="DEBUG") as logs:
+            ws.send_json({"type": "gw2", "ask_id": "gw2-1", "action": "status", "key": self.KEY})
+            error = receive(ws)
+        self.assertEqual((error["type"], error["turn_id"], error["code"]), ("error", "gw2-1", "bad_frame"))
+        self.assertEqual(self.leaks(logs.output), [], "the key reached a log")
+        self.assertEqual(self.leaks([error]), [])
+        self.assertEqual(self.store.method_calls, [])
+
+    def test_it_is_not_a_turn(self):
+        ws, _ = self.desk()
+        with patch.object(widgets, "record_exchange") as record:
+            self.assertEqual(self.ask(ws, "status"), self.said("status said", False))
+            self.assertEqual(self.fake.calls, [])
+            record.assert_not_called()
+            # A turn after it goes as ever.
+            frames = self.turn(ws)
+        self.assertEqual(frames[-1], {"type": "state", "turn_id": "t1", "state": "idle"})
+        self.assertNotIn("status said", json.dumps(record.call_args_list))
+
+
+class TestAPrivateLink(unittest.TestCase):
+    """A key may come over TLS, or from the brain's own machine."""
+
+    def link(self, host, scheme="ws"):
+        return companion_api._private_link(SimpleNamespace(
+            url=SimpleNamespace(scheme=scheme), client=None if host is None else SimpleNamespace(host=host)))
+
+    def test_the_loopback(self):
+        for host in ("127.0.0.1", "127.8.9.10", "::1", "::ffff:127.0.0.1"):
+            with self.subTest(host=host):
+                self.assertTrue(self.link(host))
+
+    def test_anything_else_over_ws(self):
+        for host in ("192.168.1.20", "10.0.0.2", "::ffff:192.168.1.20", "fe80::1", "testclient", "", None,
+                     "localhost"):
+            with self.subTest(host=host):
+                self.assertFalse(self.link(host))
+
+    def test_tls_from_anywhere(self):
+        for host in ("192.168.1.20", None):
+            with self.subTest(host=host):
+                self.assertTrue(self.link(host, scheme="wss"))
 
 
 if __name__ == "__main__":

@@ -57,7 +57,7 @@ FIXTURES_FILE = "protocol.fixtures.json"
 
 # The module's own Literal aliases, emitted as named types.
 ALIASES = {"Cap": cp.Cap, "TurnState": cp.TurnState, "ErrorCode": cp.ErrorCode,
-           "MoodName": cp.MoodName}
+           "MoodName": cp.MoodName, "Gw2Action": cp.Gw2Action}
 # A TypeScript name for a model whose own would shadow a global (Error) or be
 # taken for another module's type (settings.ts's Mood, the colours).
 RENAMED = {"Error": "ErrorFrame", "Mood": "MoodFrame"}
@@ -99,6 +99,10 @@ SAMPLE_BY_MODEL = {
     ("Widget", "ttl_s"): 600,
     ("Reminder", "schedule_id"): "3f9c2a1b",
     ("Fed", "widgets"): ["clock", "weather"],
+    ("Gw2", "ask_id"): "gw2-1",
+    ("Gw2", "key"): "a-pasted-key",
+    ("Gw2Said", "ask_id"): "gw2-1",
+    ("Gw2Said", "text"): "I hold no Guild Wars 2 key of yours.",
     ("ClockPayload", "now"): "2026-11-26T21:15:00-06:00",
     ("ClockPayload", "zone"): "America/Chicago",
     ("WeatherPayload", "code"): 2,
@@ -311,6 +315,8 @@ def render_ts() -> str:
         f"export const CLIENT_NAME_MAX_CHARS = {field_max_length(cp.ClientInfo, 'name')};",
         "/** The most widgets one subscribe may name. */",
         f"export const WIDGETS_MAX = {cp.WIDGETS_MAX};",
+        "/** The longest key a gw2 register may carry: 72 characters, and white space a paste brings. */",
+        f"export const GW2_KEY_MAX = {field_max_length(cp.Gw2, 'key')};",
         "",
         "/** The codes the server closes a session with. */",
         "export const CLOSE = {",

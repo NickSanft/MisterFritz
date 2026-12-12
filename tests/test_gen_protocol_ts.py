@@ -103,6 +103,7 @@ class TestWhatIsGenerated(unittest.TestCase):
         self.assertIn("export const TURN_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;", self.ts)
         self.assertIn("export const CLIENT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;", self.ts)
         self.assertIn("export const SAY_MAX_CHARS = 8000;", self.ts)
+        self.assertIn("export const GW2_KEY_MAX = 100;", self.ts)
         self.assertIn("export const CLIENT_NAME_MAX_CHARS = 64;", self.ts)
         for key, const in gen.CLOSE_NAMES.items():
             self.assertIn(f"  {key}: {getattr(cp, const)},", self.ts)

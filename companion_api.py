@@ -91,12 +91,24 @@ Reminders (PR 14): a schedule that fires is sent, after its Discord channel,
 to every desk connected as its owner (scheduler.CompanionSink), as a
 `reminder` frame with its id and what Fritz said; from the scheduler's loop
 to each session's own.
+
+Settings › Guild Wars 2 (plan 15 G8): a `gw2` registers a key, or sees or
+forgets the one held, for the desk's own id as typed, as Discord's /gw2
+register, status and forget hand the store theirs (so a desk linked by
+IDENTITY_LINKS finds its primary's key). It is answered by a `gw2_said`, on
+the pool and one at a time per desk, and is not a turn: nothing reaches
+the model, the history or a desk's card. A key is taken only over a
+private link, TLS or the brain's own machine (the desk checks its own
+address first; this is the backstop), and is never logged; a failure is
+said in Discord's fixed words and logged by its type alone. A malformed
+gw2 is a bad_frame error under its ask_id.
 """
 from __future__ import annotations
 
 import asyncio
 import base64
 import importlib.util
+import ipaddress
 import json
 import logging
 import os
@@ -113,13 +125,15 @@ from starlette.websockets import WebSocket
 
 import companion_tts
 import fritz_utils
+import gw2_client
+import gw2_store
 import identity_store
 from bot_adapters import fritz_error, run_blocking
 import widgets
 from companion_protocol import (CLOSE_BAD_FRAME, CLOSE_BAD_TOKEN, CLOSE_FULL, CLOSE_GONE_QUIET,
                                 CLOSE_NO_HELLO, CLOSE_UNSUPPORTED, PROTOCOL_VERSION, AudioEnd, BadFrame,
-                                Cancel, Done, Error, Fed, Hello, Mood, Ping, Pong, Progress, Say, Speak,
-                                Reminder, State, Stt, Subscribe, Token, Welcome, Widget,
+                                Cancel, Done, Error, Fed, Gw2, Gw2Said, Hello, Mood, Ping, Pong, Progress,
+                                Say, Speak, Reminder, State, Stt, Subscribe, Token, Welcome, Widget,
                                 parse_client_frame)
 from fritz_utils import MessageSource, canonical_user_id, resolve_identity
 from observability import audit_log
@@ -256,6 +270,10 @@ class _Session:
         # The widgets it asked for (`subscribe`), and the tasks feeding them.
         self.widgets: frozenset[str] = frozenset()
         self.feed: list[asyncio.Task] = []
+        # Settings › Guild Wars 2 (G8): whether a key may come over this
+        # connection, and whether a request of its is still being answered.
+        self.private = _private_link(ws)
+        self.gw2_busy = False
 
     def send(self, frame) -> None:
         """Queue a frame for the sender task. On the event loop only."""
@@ -493,6 +511,8 @@ def _dispatch(session: _Session, raw: str) -> None:
         _end_clip(session, frame)
     elif isinstance(frame, Subscribe):
         _subscribe(session, frame.widgets)
+    elif isinstance(frame, Gw2):
+        _gw2(session, frame)
     else:   # a second hello
         logger.warning("companion: %s sent %s mid-session", session.canonical_id, frame.type)
         session.send(Error(code="bad_frame", text=_COPY_BAD_FRAME))
@@ -545,6 +565,97 @@ async def _send_widget(session: _Session, name: str) -> None:
     if got is not None:
         payload, ttl_s = got
         session.send(Widget(name=name, payload=payload.model_dump(mode="json"), ttl_s=ttl_s))
+
+
+# ── Settings › Guild Wars 2 (plan 15 G8) ─────────────────────────────────────
+
+# How a key is registered again, as the form's answers say it.
+GW2_AGAIN = "Settings › Guild Wars 2"
+_COPY_GW2_OFF = "Guild Wars 2 is off on my side (GW2_ENABLED), so I keep no key here."
+_COPY_GW2_BUSY = "One moment: I am still at your last Guild Wars 2 request."
+_COPY_GW2_NOT_PRIVATE = ("I take a key only over a private link: from a desk on the machine I run "
+                         "on, or over wss://. This one came over an open network, so I sent it "
+                         "nowhere and kept nothing. To be safe, delete it at "
+                         "account.arena.net/applications and make a new one.")
+# Discord's words for the same (bot_commands._GW2_FAILED).
+_COPY_GW2_FAILED = "I could not do that just now. Try again shortly."
+
+
+def _private_link(ws: WebSocket) -> bool:
+    """Whether a GW2 key may come over this connection: TLS, or a desk on
+    the brain's own machine (the loopback), where it crosses no network.
+
+    A backstop: the desk checks its own address before it sends a key, since
+    by the time the brain refuses one it has crossed the network. Anything
+    that forwards a port to the brain's loopback (portproxy, ssh -L, a proxy
+    without TLS) makes every peer look local here, so the desk's check is the
+    one that counts there."""
+    if ws.url.scheme == "wss":
+        return True
+    host = ws.client.host if ws.client else None
+    try:
+        address = ipaddress.ip_address(host or "")
+    except ValueError:
+        return False
+    return (getattr(address, "ipv4_mapped", None) or address).is_loopback
+
+
+def _gw2(session: _Session, frame: Gw2) -> None:
+    """Settings › Guild Wars 2 asks something: answered on the pool, one at a
+    time per desk, since registering asks ArenaNet."""
+    if session.gw2_busy:
+        session.send(Gw2Said(ask_id=frame.ask_id, text=_COPY_GW2_BUSY,
+                             enabled=fritz_utils.GW2_ENABLED, held=None))
+        return
+    session.gw2_busy = True
+    task = asyncio.create_task(_run_gw2(session, frame))
+    _TURN_TASKS.add(task)
+    task.add_done_callback(_TURN_TASKS.discard)
+
+
+async def _run_gw2(session: _Session, frame: Gw2) -> None:
+    try:
+        text, held = await run_blocking(_gw2_answer, session.canonical_id, frame.action, frame.key,
+                                        session.private)
+    except Exception as e:
+        # By its type alone: what failed may have been handed the key.
+        logger.warning("companion: a GW2 %s from %s failed: %s", frame.action, session.canonical_id,
+                       type(e).__name__)
+        text, held = _COPY_GW2_FAILED, None
+    finally:
+        session.gw2_busy = False
+    session.send(Gw2Said(ask_id=frame.ask_id, text=text, enabled=fritz_utils.GW2_ENABLED, held=held))
+
+
+def _gw2_answer(typed: str, action: str, key: str | None, private: bool) -> tuple[str, bool | None]:
+    """What the form is told, and whether a key is held for `typed` after it.
+    `typed` is the desk's own id, unresolved, as Discord hands the store its
+    user's: the store resolves it once, and finds a key kept under either."""
+    if not fritz_utils.GW2_ENABLED:
+        return _COPY_GW2_OFF, None
+    resolved = resolve_identity(typed)
+    if action == "status":
+        # A key ArenaNet refused for a day is put to it once more first.
+        taken_back = gw2_store.ask_again(resolved)
+        row = gw2_store.status_of(typed)
+        said = gw2_store.describe_row(row, user_id=resolved, again=GW2_AGAIN)
+        return (f"{gw2_store.TAKEN_BACK}\n{said}" if taken_back else said), row is not None
+    if action == "forget":
+        import gw2_tools   # LangChain at import: only when a key is forgotten
+        done = gw2_store.forget(typed)
+        gw2_tools.forget_characters(resolved)
+        return gw2_store.describe_forget(done), gw2_store.status_of(typed) is not None
+    if not private:
+        audit_log("gw2_register_refused", user_id=resolved, client=typed, result="NotPrivate")
+        said = _COPY_GW2_NOT_PRIVATE
+    else:
+        try:
+            done = gw2_store.register(typed, key or "")
+        except gw2_client.GW2Error as e:
+            said = str(e)
+        else:
+            return gw2_store.describe(done, again=GW2_AGAIN), True
+    return said, gw2_store.status_of(typed) is not None
 
 
 def _desk_changed(identity: str) -> None:
