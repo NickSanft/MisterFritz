@@ -1,5 +1,5 @@
 """Guild Wars 2's tools, and who is offered them (plans/15-guild-wars-2.md, G5
-and G6).
+and G6; plans/16, L2).
 
 - **The gate.** gate(surface, private) is the half that goes by where a turn
   came from. mister_fritz._per_user_tools adds the other half: a usable key of
@@ -26,6 +26,12 @@ and G6).
   nor opens one (_public). gw2_find_item asks each place only with the
   permissions it needs and names the others; a name the index lacks sends
   nothing.
+- **Legendaries** (plans/16-gw2-legendary-planner.md, L2): gw2_legendary
+  finds the name in the recipe data (gw2_forge) and builds its tree
+  (gw2_legendary) before the key is claimed, so a name it can't plan sends
+  nothing. Then what the account holds (_holdings, gw2_find_item's places),
+  its wallet, and the recipes it knows when one has to be learned, are
+  netted against the tree. A legendary armory copy is never an ingredient.
 """
 from __future__ import annotations
 
@@ -44,7 +50,9 @@ from langchain_core.tools import BaseTool, tool
 
 import fritz_utils
 import gw2_client
+import gw2_forge
 import gw2_items
+import gw2_legendary
 import gw2_store
 
 logger = logging.getLogger(__name__)
@@ -55,7 +63,7 @@ SURFACES = frozenset({"discord", "telegram", "desk", "scheduler"})
 WEB = "web"
 
 # Every tool this module makes.
-NAMES = frozenset({"gw2_account", "gw2_wallet", "gw2_prices", "gw2_find_item"})
+NAMES = frozenset({"gw2_account", "gw2_wallet", "gw2_prices", "gw2_find_item", "gw2_legendary"})
 
 # The most a tool tells the model, in characters.
 MAX_CHARS = 3000
@@ -1041,28 +1049,37 @@ _OWN_GEAR = frozenset({"Equipped", "Armory"})
 # however much gear it fills.
 _ARMORY_GEAR = frozenset({"EquippedFromLegendaryArmory", "LegendaryArmory"})
 _SHARED = "slotted into gear, not counted (the legendary armory may share it between characters and gear): "
-# (when fetched (monotonic), every item the legendary armory can hold)
-_ARMORY_ITEMS: tuple[float, frozenset[int]] | None = None
+# The place /v2/account/legendaryarmory's items are counted at.
+ARMORY_PLACE = "Legendary armory"
+# (when fetched (monotonic), every item the legendary armory can hold: how
+# many of it)
+_ARMORY_ITEMS: tuple[float, dict[int, int]] | None = None
 _ARMORY_ITEMS_LOCK = threading.Lock()
 
 
-def _armory_items() -> frozenset[int]:
-    """Every item the legendary armory can hold (/v2/legendaryarmory): public,
-    and asked for at most once a day. An extra: when ArenaNet cannot say,
-    none, and it is asked again next time."""
+def _armory() -> dict[int, int]:
+    """Every item the legendary armory can hold, and how many of it (two of
+    a ring or a one-handed weapon): /v2/legendaryarmory, public, and asked
+    for at most once a day. An extra: when ArenaNet cannot say, none, and it
+    is asked again next time."""
     global _ARMORY_ITEMS
     with _ARMORY_ITEMS_LOCK:
         if _ARMORY_ITEMS is not None and time.monotonic() - _ARMORY_ITEMS[0] < _NAMES_TTL_S:
             return _ARMORY_ITEMS[1]
     try:
-        data = gw2_client.get("/v2/legendaryarmory").data
+        data = gw2_client.get("/v2/legendaryarmory", params={"ids": "all"}).data
     except (gw2_client.GW2Error, httpx.HTTPError):
-        return frozenset()
-    ids = frozenset(i for i in data if _whole(i) is not None) if isinstance(data, list) else frozenset()
-    if ids:
+        return {}
+    most = {e["id"]: _positive(e.get("max_count")) or 1 for e in data if isinstance(e, dict)
+            and _whole(e.get("id")) is not None} if isinstance(data, list) else {}
+    if most:
         with _ARMORY_ITEMS_LOCK:
-            _ARMORY_ITEMS = (time.monotonic(), ids)
-    return ids
+            _ARMORY_ITEMS = (time.monotonic(), most)
+    return most
+
+
+def _armory_items() -> frozenset[int]:
+    return frozenset(_armory())
 
 
 def _needs(called: str, scopes) -> str:
@@ -1117,55 +1134,87 @@ def _on_characters(data, wearing: bool, held: dict[int, dict[str, int]], shared:
                             shared[inner].append(where)
 
 
-def _find(key: str, found: list, notes: list[str], granted: frozenset, taken) -> str:
-    """Where `found` are held: each place asked for only with the permissions
-    it needs, and the rest named. A place ArenaNet cannot show is named too;
-    when it can show none, its first error is raised."""
-    held: dict[int, dict[str, int]] = {i.id: {} for i in found}
-    shared: dict[int, list[str]] = {}
-    lacking: list[str] = []
-    failed: list[str] = []
-    errors: list[Exception] = []
-    answered: list[bool] = []
+class _Reads:
+    """What one call reads of an account, and what it could not: a place a
+    permission is missing for (`lacking`), or one ArenaNet failed to show
+    (`failed`, with its error)."""
 
-    def look(called: str, needs: tuple[str, ...], path: str, read, params=None) -> None:
-        missing = [scope for scope in needs if scope not in granted]
+    def __init__(self, key: str, granted: frozenset, taken):
+        self.key, self.granted, self.taken = key, granted, taken
+        self.lacking: list[str] = []
+        self.failed: list[str] = []
+        self.errors: list[Exception] = []
+        self.answered = False
+
+    def look(self, called: str, needs: tuple[str, ...], path: str, read, params=None) -> bool:
+        """ArenaNet's answer at `path`, given to `read`, asked only with the
+        permissions `needs`; when it can't be, or `read` returns False (an
+        answer it can make nothing of), `called` is named instead. Whether
+        it was read."""
+        missing = [scope for scope in needs if scope not in self.granted]
         if missing:
-            lacking.append(_needs(called, missing))
-            return
+            self.lacking.append(_needs(called, missing))
+            return False
         try:
-            data = gw2_client.get(path, key=key, params=params).data
+            data = gw2_client.get(path, key=self.key, params=params).data
         except gw2_client.ScopeMissing as e:
-            lacking.append(_needs(called, e.scopes))
-            return
+            self.lacking.append(_needs(called, e.scopes))
+            return False
         except (gw2_client.Unavailable, gw2_client.Disabled, gw2_client.NotFound, gw2_client.Refused,
                 httpx.HTTPError) as e:
-            failed.append(called)
-            errors.append(e)
-            return
-        taken()
-        answered.append(True)
-        read(data)
+            self.failed.append(called)
+            self.errors.append(e)
+            return False
+        self.taken()
+        self.answered = True
+        if read(data) is False:      # an answer `read` can make nothing of
+            self.failed.append(called)
+            return False
+        return True
 
-    look("your bank", (), "/v2/account/bank", lambda d: _tally(d, "Bank", held))
-    look("your material storage", (), "/v2/account/materials", lambda d: _tally(d, "Material storage", held))
-    look("your shared inventory slots", (), "/v2/account/inventory",
-         lambda d: _tally(d, "Shared inventory slots", held))
-    gear_lacks = [scope for scope in ("builds", "characters") if scope not in granted]
-    look("your characters' bags" if gear_lacks else "your characters' bags and gear", ("characters",),
-         "/v2/characters", lambda d: _on_characters(d, not gear_lacks, held, shared), params={"ids": "all"})
+    def unread(self) -> list[str]:
+        """What was not searched, and why."""
+        said = []
+        if self.lacking:
+            said.append("Not searched: " + "; ".join(self.lacking) + ".")
+        if self.failed:
+            said.append(f"ArenaNet could not show {_and(self.failed)} just now, so "
+                        f"{'it was' if len(self.failed) == 1 else 'they were'} not searched.")
+        return said
+
+
+def _holdings(reads: _Reads, ids) -> tuple[dict[int, dict[str, int]], dict[int, list[str]]]:
+    """Where `ids` are held, place by place, and what of them is slotted
+    into gear the legendary armory may share: each place asked for only with
+    the permissions it needs (_Reads.look). When ArenaNet can show none,
+    its first error is raised."""
+    held: dict[int, dict[str, int]] = {i: {} for i in ids}
+    shared: dict[int, list[str]] = {}
+    reads.look("your bank", (), "/v2/account/bank", lambda d: _tally(d, "Bank", held))
+    reads.look("your material storage", (), "/v2/account/materials", lambda d: _tally(d, "Material storage", held))
+    reads.look("your shared inventory slots", (), "/v2/account/inventory",
+               lambda d: _tally(d, "Shared inventory slots", held))
+    gear_lacks = [scope for scope in ("builds", "characters") if scope not in reads.granted]
+    reads.look("your characters' bags" if gear_lacks else "your characters' bags and gear", ("characters",),
+               "/v2/characters", lambda d: _on_characters(d, not gear_lacks, held, shared), params={"ids": "all"})
     if gear_lacks:
-        lacking.append(_needs("what your characters wear", gear_lacks))
-    look("your legendary armory", ("unlocks",), "/v2/account/legendaryarmory",
-         lambda d: _tally(d, "Legendary armory", held))
-    if not answered and errors:
-        raise errors[0]
+        reads.lacking.append(_needs("what your characters wear", gear_lacks))
+    reads.look("your legendary armory", ("unlocks",), "/v2/account/legendaryarmory",
+               lambda d: _tally(d, ARMORY_PLACE, held))
+    if not reads.answered and reads.errors:
+        raise reads.errors[0]
     slotted = {i for i, places in held.items() if any(place.endswith(SLOTTED) for place in places)}
     for i in (slotted & _armory_items()) if slotted else ():
         for place in [place for place in held[i] if place.endswith(SLOTTED)]:
             del held[i][place]
             shared.setdefault(i, []).append(place[:-len(SLOTTED)])   # each place is held's once
+    return held, shared
 
+
+def _find(key: str, found: list, notes: list[str], granted: frozenset, taken) -> str:
+    """Where `found` are held (_holdings), and what was not searched."""
+    reads = _Reads(key, granted, taken)
+    held, shared = _holdings(reads, [i.id for i in found])
     lines: list[str] = []
     for item in found:
         places = list(held[item.id].items())
@@ -1182,11 +1231,7 @@ def _find(key: str, found: list, notes: list[str], granted: frozenset, taken) ->
         after.append(("Held nowhere searched: " if lines else "None of these is held anywhere searched: ")
                      + ", ".join(nowhere) + ".")
     after += notes
-    if lacking:
-        after.append("Not searched: " + "; ".join(lacking) + ".")
-    if failed:
-        after.append(f"ArenaNet could not show {_and(failed)} just now, so "
-                     f"{'it was' if len(failed) == 1 else 'they were'} not searched.")
+    after += reads.unread()
     return _fitted(lines, after)
 
 
@@ -1232,6 +1277,263 @@ def _make_find(user_id: str) -> BaseTool:
 
 FIND_LINE = ("Where the person's own Guild Wars 2 items are: the bank, material storage, bags, gear and the "
              "legendary armory.")
+
+
+# ── gw2_legendary (plans/16, L2) ─────────────────────────────────────────────
+
+LEGENDARY_CHOICES = 8   # names listed when a name matches several legendaries
+# Said when gw2_data/forge.json is missing or breaks a rule (gw2_forge).
+FORGE_BROKEN = ("My recipe data for legendaries can't be read just now, so I can't plan one; my host's log "
+                "says why.")
+_HOW = {"forge": "Mystic Forge", "vendor": "bought", "container": "opened"}
+# How a loop's cut item is got the other way: "or bought with …".
+_ALSO = {"craft": "crafted from", "forge": "forged from", "vendor": "bought with", "container": "opened from"}
+UNUSED_SHOWN = 5    # copies named that can't go into a recipe
+ROUGH_NOTE = "\"About\": a Mystic Forge result that is random, counted at its average."
+
+
+def _day(when) -> str:
+    return f"{when.day} {when:%B %Y}"
+
+
+def _no_legendary(forge: gw2_forge.Forge, asked: str) -> str:
+    """Said of a name the recipe data has no legendary for: newer than the
+    data, when the item index and the legendary armory say so."""
+    found, _ = _items(asked)
+    newer = [i.name for i in found if i.id in _armory_items() - forge.targets]
+    if newer:
+        return (f"{newer[0]} is in the legendary armory, but newer than my recipe data "
+                f"({_day(forge.retrieved)}): scripts/build_gw2_forge.py on my host brings that up to date.")
+    return f"My recipe data ({_day(forge.retrieved)}) has no legendary called {asked!r}."
+
+
+def _legendary_target(name) -> tuple[str | None, tuple | None]:
+    """(None, (the recipe data, the tree)) for the one legendary `name`
+    names, which it can plan; else (what to say, None). Nobody is sent a
+    key, and the account is not read."""
+    asked = _tidy(name, gw2_items.NAME_MAX)
+    if not asked:
+        return "Which legendary? Give its name.", None
+    try:
+        forge = gw2_forge.load()
+    except gw2_forge.ForgeDataError as e:
+        logger.warning("gw2: the legendary recipe data can't be used: %s", e)
+        return FORGE_BROKEN, None
+    ids = gw2_legendary.match(forge, asked)
+    names = list(dict.fromkeys(forge.name(i) or f"item {i}" for i in ids))
+    if not names:
+        return _no_legendary(forge, asked), None
+    if len(names) > 1:
+        shown = names[:LEGENDARY_CHOICES]
+        rest = f", and {len(names) - len(shown)} more" if len(names) > len(shown) else ""
+        return f"Several legendaries match: {', '.join(shown)}{rest}. Ask by the whole name.", None
+    placed = [i for i in ids if i not in forge.unreached]
+    if not placed:
+        return (f"I can't plan {names[0]}: my recipe data, from {_day(forge.retrieved)}, has no recipe, vendor "
+                "or container for it."), None
+    if len(placed) > 1:
+        return f"{len(placed)} legendaries are called {names[0]}, and I can't tell them apart yet.", None
+    return None, (forge, gw2_legendary.tree(forge, placed[0]))
+
+
+def _part(forge: gw2_forge.Forge, key) -> str:
+    kind, i = key
+    return (forge.items if kind == "Item" else forge.currencies).get(i) or f"{kind.lower()} {i}"
+
+
+def _many(key, count) -> str:
+    """A count of `key`: coins in gold, silver and copper."""
+    return coins(gw2_legendary.whole(count)) if key == ("Currency", COIN) else f"{gw2_legendary.whole(count):,}"
+
+
+def _amount(forge: gw2_forge.Forge, key, count, rough: bool) -> str:
+    many = _many(key, count)
+    return f"{'about ' if rough else ''}{many if key == ('Currency', COIN) else f'{many} {_part(forge, key)}'}"
+
+
+def _learnable(recipe) -> bool:
+    """A crafting recipe the account has to learn before it can be made:
+    ArenaNet's, whose id /v2/account/recipes lists once it is learned."""
+    return "LearnedFromItem" in recipe.flags and recipe.recipe_id is not None
+
+
+def _how(recipe) -> str:
+    if recipe.source == "craft":
+        return f"{'/'.join(recipe.disciplines)} {recipe.rating}" if recipe.disciplines and recipe.rating else "crafted"
+    return _HOW[recipe.source]
+
+
+def _plan_lines(forge, tree, plan, *, wallet: bool, learned, unused: list[str], armory=None
+                ) -> tuple[list[str], list[str]]:
+    """What `plan` leaves to do, as lines, then what comes after them. The
+    lines: what is held toward it; currencies (`wallet`: whether it was
+    read), then items, still to get; and what is still to make, first to
+    last, each recipe still to learn marked (`learned`, when read). The
+    short lists come first, so a long answer is cut in what is to make.
+    After: copies `unused` because they can't go into a recipe, the
+    "about" note, and the data's date. `armory`: (held there, most it
+    holds), when one is held there already."""
+    name = _part(forge, tree.root)
+    lines = [f"Your legendary armory holds {armory[0]} of {armory[1]} {name}. What another takes, beyond what "
+             "you hold:" if armory else f"What {name} takes, beyond what you hold:"]
+    parts = [k for k in tree.order if k in tree.recipes and plan.took.get(k, 0) > 0]
+    if parts:
+        lines.append("Held toward it: " + ", ".join(_amount(forge, k, plan.took[k], False) for k in parts) + ".")
+    for kind, heading in (("Currency", "Currencies still to get:" if wallet
+                           else "Currencies it takes (your wallet was not read):"),
+                          ("Item", "Still to get:")):
+        short = sorted((k for k in tree.order if k[0] == kind and k not in tree.recipes and plan.left(k) > 0),
+                       key=lambda k: _part(forge, k))
+        if short:
+            lines.append(heading)
+        for k in short:
+            line = f"- {_amount(forge, k, plan.left(k), k in plan.rough)}"
+            if plan.took.get(k, 0) > 0:
+                line += f" ({_many(k, plan.wanted[k])} needed, {_many(k, plan.took[k])} held)"
+            route = forge.route(k[1]) if kind == "Item" else None
+            if k in tree.cut and route is not None:
+                # A loop's other half: the item it trades for is not walked.
+                line += f", or {_ALSO[route.source]} {_and([_part(forge, (i.kind, i.id)) for i in route.ingredients])}"
+            elif kind == "Item" and route is None and k[1] not in forge.stored:
+                line += ", no recipe I know of"
+            lines.append(line)
+    made = [k for k in reversed(tree.order) if k in plan.goes]
+    if made:
+        lines.append("To make, first to last:")
+    for k in made:
+        recipe = tree.recipes[k]
+        line = f"- {_amount(forge, k, plan.left(k), k in plan.rough)}: {_how(recipe)}"
+        if recipe.count != 1:
+            loose = k in plan.rough or not recipe.guaranteed
+            line += f", {'about ' if loose else ''}{_count(plan.goes[k], 'time')}"
+        if learned is not None and _learnable(recipe) and recipe.recipe_id not in learned:
+            line += ", recipe not learned yet"
+        lines.append(line)
+    after = []
+    if unused:
+        shown = unused[:UNUSED_SHOWN]
+        more = f", and {len(unused) - len(shown)} more" if len(unused) > len(shown) else ""
+        after.append(f"Not counted, as they can't go into a recipe: {', '.join(shown)}{more}.")
+    # Whatever is rough is so because a random recipe above it is made.
+    if any(not tree.recipes[k].guaranteed for k in made):
+        after.append(ROUGH_NOTE)
+    after.append(f"From my recipe data of {_day(forge.retrieved)}: the Guild Wars 2 Wiki's contributors "
+                 "(GFDL 1.3) and ArenaNet.")
+    return lines, after
+
+
+def _into(pool: dict, key, count) -> None:
+    pool[key] = pool.get(key, 0) + count
+
+
+def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree) -> str:
+    """How far the account is from `tree`'s target: what it holds of every
+    item in the tree, outside the legendary armory and gear slots (an
+    armory copy is never an ingredient), and in its wallet, netted
+    (gw2_legendary.net). The armory says only whether the target is owned,
+    and how many more it may hold (a second ring, say). Recipes known are
+    read only when one still to make has to be learned."""
+    keys = set(tree.order)
+    ids = {i for kind, i in keys if kind == "Item"}
+    if ("Currency", gw2_legendary.INSIGHT) in keys:
+        ids.update(gw2_legendary.INSIGHT_ITEMS)
+    held, _ = _holdings(reads, ids)
+    pool: dict = {}
+    for i, places in held.items():
+        count = sum(n for place, n in places.items() if place != ARMORY_PLACE and not place.endswith(SLOTTED))
+        if count:
+            _into(pool, gw2_legendary.key_of("Item", i), count)
+    name = _part(forge, tree.root)
+    owned = held[tree.target].get(ARMORY_PLACE, 0)
+    most = _armory().get(tree.target, 1) if owned else 1
+    if owned >= most:
+        return _fitted([f"{name} is yours already: it is in your legendary armory."
+                        + (f" It holds {owned} of {most}, as many as it can." if most > 1 else "")], reads.unread())
+    if pool.get(tree.root):
+        return _fitted([f"You hold {name} already."
+                        + (f" Your legendary armory holds {owned} of {most}." if owned else "")], reads.unread())
+
+    def wallet(data) -> bool:
+        if not isinstance(data, list):
+            return False
+        for entry in data:
+            if isinstance(entry, dict) and _whole(entry.get("id")) is not None and _positive(entry.get("value")):
+                _into(pool, ("Currency", entry["id"]), entry["value"])
+        return True
+
+    read = (not any(kind == "Currency" for kind, _ in keys)
+            or reads.look("your wallet", ("wallet",), "/v2/account/wallet", wallet))
+    plan = gw2_legendary.net(tree, pool)
+    learned = None
+    if any(_learnable(tree.recipes[k]) for k in plan.goes):
+        known: set[int] = set()
+
+        def recipes(data) -> bool:
+            if not isinstance(data, list):
+                return False
+            known.update(i for i in data if _whole(i) is not None)
+            return True
+
+        if reads.look("which recipes you know", ("unlocks",), "/v2/account/recipes", recipes):
+            learned = frozenset(known)
+    unused = []
+    for k in tree.order:
+        if k[0] != "Item" or k == tree.root or plan.left(k) <= 0:
+            continue
+        places = held.get(k[1], {})
+        if places.get(ARMORY_PLACE):
+            unused.append(f"{_part(forge, k)} (your legendary armory)")
+        if any(place.endswith(SLOTTED) for place in places):
+            unused.append(f"{_part(forge, k)} (slotted into gear)")
+    lines, after = _plan_lines(forge, tree, plan, wallet=read, learned=learned, unused=unused,
+                               armory=(owned, most) if owned else None)
+    return _fitted(lines, after + reads.unread())
+
+
+def legendary(user_id: str, config, name: str, *, called: str = "gw2_legendary") -> str:
+    """How far one is from a legendary, for gw2_legendary and /gw2 legendary."""
+    chosen: list = []
+
+    def first():
+        # The recipe data, before the key is claimed: a name it can't plan
+        # sends nothing.
+        said, found = _legendary_target(name)
+        chosen.append(found)
+        return said
+
+    return _answer(user_id, config, called, ("inventories",),
+                   lambda key, taken, granted: _legendary(_Reads(key, granted, taken), *chosen[0]), first=first)
+
+
+def legendary_names(typed: str) -> list[str]:
+    """For /gw2 legendary's autocomplete: the legendaries the recipe data can
+    plan whose names hold every word of `typed`, by name. Nobody is asked
+    anything."""
+    try:
+        forge = gw2_forge.load()
+    except gw2_forge.ForgeDataError:
+        return []
+    words = gw2_legendary.fold(typed or "").split()
+    names = {forge.name(i) for i in forge.targets if i not in forge.unreached}
+    return sorted(n for n in names if n and all(word in gw2_legendary.fold(n) for word in words))
+
+
+def _make_legendary(user_id: str) -> BaseTool:
+    @tool(parse_docstring=True)
+    def gw2_legendary(config: RunnableConfig, name: str) -> str:
+        """How far the person is from a Guild Wars 2 legendary: what they hold toward it, what is still to make, in order, and the materials and currencies still to get.
+
+        Args:
+            config: The RunnableConfig.
+            name: The legendary's name, such as "Twilight", "Aurene's Insight" or "Perfected Envoy Helmet".
+        """
+        return legendary(user_id, config, name)
+
+    return gw2_legendary
+
+
+LEGENDARY_LINE = ("How far the person is from a Guild Wars 2 legendary (a weapon, an armor piece or another): "
+                  "what they hold toward it, what is still to make, and what is still to get.")
 
 
 # ── Character names, for /gw2 equip's autocomplete ──────────────────────────
@@ -1315,4 +1617,5 @@ def make_gw2_tools(user_id: str, permissions) -> dict[str, tuple[BaseTool, str]]
     tools["gw2_prices"] = (_make_prices(user_id), PRICES_LINE)
     if "inventories" in granted:
         tools["gw2_find_item"] = (_make_find(user_id), FIND_LINE)
+        tools["gw2_legendary"] = (_make_legendary(user_id), LEGENDARY_LINE)
     return tools

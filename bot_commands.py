@@ -417,7 +417,8 @@ _GW2_DATA_AT_ONCE = max(1, fritz_utils.BLOCKING_POOL_SIZE // 4)
 # /help's field, for somebody who has registered a key, and only for them.
 _GW2_HELP = (
     "\u2022 `/gw2 account`, `characters`, `equip`, `masteries`, `vault`, `unlocks`, `wallet`, `find`, "
-    "`price`, `exchange` \u2014 your account and the Trading Post, shown only to you unless you `share`\n"
+    "`price`, `exchange`, `legendary` \u2014 your account, the Trading Post and how far you are from a "
+    "legendary, shown only to you unless you `share`\n"
     "\u2022 `/gw2 status` \u2014 the key I hold for you, and what it allows\n"
     "\u2022 `/gw2 register` \u2014 replace it, with one that allows more\n"
     "\u2022 `/gw2 forget` \u2014 delete it"
@@ -2114,3 +2115,22 @@ class GW2Commands(commands.Cog):
                 return "Give an amount of gold, or of gems, to exchange."
             return gw2_tools.prices(user, None, "", gold or 0, gems or 0, called="/gw2 exchange")
         await self._data(interaction, share, "exchange", run)
+
+    @gw2.command(name="legendary", description="How far you are from a Guild Wars 2 legendary, and what is still short")
+    @app_commands.describe(item="The legendary's name, such as \"Twilight\"", share=_GW2_SHARE)
+    async def gw2_legendary(self, interaction: discord.Interaction, item: app_commands.Range[str, 1, 100],
+                            share: bool = False):
+        await self._data(interaction, share, "legendary",
+                         lambda user: gw2_tools.legendary(user, None, item, called="/gw2 legendary"), item)
+
+    @gw2_legendary.autocomplete("item")
+    async def _gw2_legendary_item(self, interaction: discord.Interaction,
+                                  current: str) -> list[app_commands.Choice[str]]:
+        # The names come from the recipe data on disk (gw2_forge, read again
+        # only when the file changes): no key, and nobody asked anything.
+        try:
+            names = gw2_tools.legendary_names(current)
+        except Exception as e:
+            logger.info("could not list legendaries to offer: %s", type(e).__name__)
+            return []
+        return [app_commands.Choice(name=name, value=name) for name in names[:25]]

@@ -231,6 +231,19 @@ If question 1 waits on the wiki's administrators, L2 is built first, against a h
 - The armory as ownership only; the wallet; recipes still to learn.
 - The answer's layout and budget.
 
+**As built (13 December 2026).**
+- `gw2_legendary.py` is the planner, with no requests of its own: the name, the tree and the netting. `gw2_tools` reads the account and says the answer.
+- **The name** is matched against the data file's own targets, not the item index: the whole name first, else every word typed inside one, ignoring case, accents and apostrophes. A name several legendaries share is listed back. One the file couldn't place (Selachimorpha, Eikasia) is said so. A name the file lacks is checked against the index and the live legendary armory, so a legendary newer than the data is named as such, with the script that brings it up to date. All of this happens before the key is claimed, so a name it can't plan sends nothing.
+- **No `weight` argument yet.** The only names that cover several pieces are Selachimorpha and Eikasia, and neither is in the data's trees, so the weight waits for L4's sets.
+- **No recipe requests, no `gw2_recipes` cache.** L1's file holds ArenaNet's crafting recipes with their ids and flags, so the tree is built from the file alone.
+- **The tree** follows each item's route. Where routes loop (the WvW emblems, the Grandmaster Mark boxes and shards), the item the loop comes back to is a leaf, so the one first needed is the one to get, and the answer names the other half of the trade ("or bought with Box of Grandmaster Marks"). The data's deepest tree is 7 levels and the largest 168 items.
+- **Netting** is by level, as designed. A count is rounded up once, forgiving float error (31 clovers at 0.31 is 100 goes, not 101). Everything below a random result is marked "about".
+- **Holdings.** `_find`'s reads became `_Reads` and `_holdings`, which `/gw2 find` and the planner share. A legendary armory copy, or anything slotted into gear, is never an ingredient, and the answer names any it left out. Legendary Insight's two old items count as its wallet currency. The wallet is read only when the tree costs a currency, and known recipes only when one still to make has to be learned. An answer ArenaNet gives that isn't a list is named as not read, never taken as "none".
+- **The armory** says whether the target is owned, and how many it holds (`/v2/legendaryarmory`'s `max_count`, public, cached a day beside the list `/gw2 find` already kept): one ring of two plans the second.
+- **`get_many`'s variant isn't needed yet.** Every read here is a single request, each named when it fails. L4's prices are where a batch could fail part way.
+- **The answer:** held parts; currencies still to get (headed differently when the wallet wasn't read); items still to get (marked when no recipe is known); what is still to make, first to last, each recipe not yet learned marked on its line; then copies not counted, what was not searched, and the data's date and credit. It fits plan 15's budget: the short lists come first, so a long answer loses the end of the list to make, never a shortfall or a note. (The review found a separate "recipes to learn" line could run to 850 characters and push whole sections out.)
+- **`/gw2 legendary`** takes an item name, with autocomplete from the file's placed targets. It is private by default like the other data commands.
+
 ### L3: collections and achievements (S–M).
 
 - The legendary achievements index (public), linked to items through the data file.

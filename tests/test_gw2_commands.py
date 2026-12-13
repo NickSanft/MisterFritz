@@ -39,6 +39,7 @@ _COMMANDS = {
     "find": ({"item": "mystic coin"}, ("find_item", ("mystic coin",), {})),
     "price": ({"item": "mystic coin"}, ("prices", ("mystic coin",), {})),
     "exchange": ({"gold": 100, "gems": None}, ("prices", ("", 100, 0), {})),
+    "legendary": ({"item": "twilight"}, ("legendary", ("twilight",), {})),    # plans/16, L2
 }
 
 
@@ -98,11 +99,12 @@ class TestTheGroup(CommandsCase):
             self.assertEqual((options["exchange"][amount].min_value, options["exchange"][amount].max_value),
                              (1, gw2_tools.EXCHANGE_MAX))
             self.assertFalse(options["exchange"][amount].required)
-        for name, longest in (("find", 100), ("price", 100), ("equip", 40)):
+        for name, longest in (("find", 100), ("price", 100), ("legendary", 100), ("equip", 40)):
             parameter = options[name]["item" if name != "equip" else "character"]
             # A string's lengths are kept as its min_value and max_value.
             self.assertEqual((parameter.required, parameter.min_value, parameter.max_value), (True, 1, longest))
         self.assertTrue(options["equip"]["character"].autocomplete)
+        self.assertTrue(options["legendary"]["item"].autocomplete)
         self.assertEqual((options["wallet"]["currency"].required, options["wallet"]["currency"].max_value),
                          (False, 200))
 
@@ -139,7 +141,8 @@ class TestBeforeAnythingRuns(CommandsCase):
     async def test_a_key_typed_into_a_box_is_refused_and_never_said_back(self):
         self.key()
         key = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
-        for name, box in (("equip", "character"), ("wallet", "currency"), ("find", "item"), ("price", "item")):
+        for name, box in (("equip", "character"), ("wallet", "currency"), ("find", "item"), ("price", "item"),
+                          ("legendary", "item")):
             with self.subTest(command=name):
                 interaction = await self.run_command(name, share=True, **{box: f"mine is {key}"})
                 interaction.response.defer.assert_not_awaited()
@@ -336,6 +339,37 @@ class TestHowItIsSaid(CommandsCase):
         with self.assertLogs("bot_commands", "WARNING") as logs:
             await self.run_command("exchange", interaction=interaction, gold=None)
         self.assertEqual([r.getMessage() for r in logs.records], ["could not deliver a /gw2 answer: HTTPException"])
+
+
+class TestLegendaryAutocomplete(CommandsCase):
+    """/gw2 legendary offers the names the recipe data can plan, asking
+    nobody anything (plans/16, L2)."""
+
+    async def offer(self, typed):
+        offered = await self.cog._gw2_legendary_item(_fake_interaction("someone"), typed)
+        return [(choice.name, choice.value) for choice in offered]
+
+    async def test_the_names_it_can_plan(self):
+        asked = []
+        with patch.object(gw2_tools, "legendary_names", lambda typed: asked.append(typed) or ["Sunrise", "Twilight"]):
+            self.assertEqual(await self.offer("t"), [("Sunrise", "Sunrise"), ("Twilight", "Twilight")])
+        self.assertEqual(asked, ["t"])
+        with patch.object(gw2_tools, "legendary_names", lambda typed: [f"Name {i:02d}" for i in range(30)]):
+            offered = await self.offer("")
+        self.assertEqual(len(offered), 25)
+        self.assertEqual(offered[-1], ("Name 24", "Name 24"))
+        self.assertEqual(self.requests, [])
+
+    async def test_a_failure_offers_nothing(self):
+        def broken(typed):
+            raise OSError("disk")
+
+        with patch.object(gw2_tools, "legendary_names", broken), self.assertLogs("bot_commands", "INFO") as logs:
+            self.assertEqual(await self.offer("t"), [])
+        self.assertEqual([r.getMessage() for r in logs.records], ["could not list legendaries to offer: OSError"])
+
+    async def test_from_the_real_data(self):
+        self.assertIn(("Twilight", "Twilight"), await self.offer("twilight"))
 
 
 class TestCharacterAutocomplete(CommandsCase):

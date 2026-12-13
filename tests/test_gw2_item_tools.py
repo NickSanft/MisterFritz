@@ -272,7 +272,7 @@ class TestFindingAnItem(ItemToolsCase):
         self.answer("/v2/account/inventory", _ok([None, {"id": 1, "count": 1}]))
         self.answer("/v2/characters", _ok([_ana()]))
         self.answer("/v2/account/legendaryarmory", _ok([{"id": 32, "count": 1}, {"id": 33, "count": 2}]))
-        self.answer("/v2/legendaryarmory", _ok([32, 33, 50, 51]))
+        self.answer("/v2/legendaryarmory", _ok([{"id": i, "max_count": 1} for i in (32, 33, 50, 51)]))
 
     def find(self, name, flags=None):
         return self.call(self.tool("gw2_find_item"), flags, name=name)
@@ -359,6 +359,7 @@ class TestFindingAnItem(ItemToolsCase):
         self.assertEqual(self.find("legendary sigil"), expected)
         self.assertEqual(len(self.sent_to("/v2/legendaryarmory")), 1)
         self.assertEqual(self.sent_to("/v2/legendaryarmory")[0].headers.get("Authorization"), None)
+        self.assertEqual(self.sent_to("/v2/legendaryarmory")[0].url.params["ids"], "all")
         at, ids = gw2_tools._ARMORY_ITEMS
         gw2_tools._ARMORY_ITEMS = (at - gw2_tools._NAMES_TTL_S, ids)
         self.assertEqual(self.find("legendary sigil"), expected)
@@ -374,12 +375,13 @@ class TestFindingAnItem(ItemToolsCase):
         public list), slotted items are counted where they are, and it is
         asked again next time."""
         self.answer("/v2/characters", _ok([_ana(equipment=[{"id": 30, "location": "Equipped", "upgrades": [50]}])]))
-        for answer in (httpx.Response(500, json={}), _ok([]), _ok({"x": 1}), httpx.ReadTimeout("timed out")):
+        for answer in (httpx.Response(500, json={}), _ok([]), _ok({"x": 1}), _ok([50, {"id": "50"}]),
+                       httpx.ReadTimeout("timed out")):
             self.answer("/v2/legendaryarmory", answer)
             with self.subTest(answer=answer):
                 self.assertEqual(self.find("legendary sigil"),
                                  "Legendary Sigil of Force: 1 in all\n- Ana's equipment, slotted into gear: 1")
-        self.assertEqual(len(self.sent_to("/v2/legendaryarmory")), 4)
+        self.assertEqual(len(self.sent_to("/v2/legendaryarmory")), 5)
         self.assertIsNone(gw2_tools._ARMORY_ITEMS)
         # Not asked at all when nothing asked about is slotted anywhere.
         self.requests.clear()
