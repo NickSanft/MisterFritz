@@ -174,7 +174,7 @@ class TestNothingUntilAKey(StoreCase):
         self.assertIsNone(gw2_store.key_for("discord-1"))
         self.assertFalse(gw2_store.held("discord-1"))
         self.assertEqual(gw2_store.forget("discord-1"), gw2_store.Forgot(False, True))
-        self.assertEqual(gw2_store.export("discord-1"), {"registered": False, "keys": []})
+        self.assertEqual(gw2_store.export("discord-1"), {"registered": False, "keys": [], "goals": []})
 
     def test_with_no_database(self):
         self.readers_find_nothing()
@@ -201,7 +201,7 @@ class TestNothingUntilAKey(StoreCase):
         self.assertIsNone(gw2_store.key_for(""))
         self.assertFalse(gw2_store.held(""))
         self.assertEqual(gw2_store.forget(""), gw2_store.Forgot(False, True))
-        self.assertEqual(gw2_store.export(""), {"registered": False, "keys": []})
+        self.assertEqual(gw2_store.export(""), {"registered": False, "keys": [], "goals": []})
         self.assertEqual(len(self.column("SELECT user_id FROM gw2_keys")), 1)
 
 
@@ -1305,7 +1305,7 @@ class TestALinkThatNoLongerHolds(StoreCase):
         # the one who typed it's.
         self.assertIsNone(gw2_store.status_of("discord-9"))
         self.assertFalse(gw2_store.held("discord-9"))
-        self.assertEqual(gw2_store.export("discord-9"), {"registered": False, "keys": []})
+        self.assertEqual(gw2_store.export("discord-9"), {"registered": False, "keys": [], "goals": []})
         self.assertFalse(gw2_store.forget("discord-9").dropped)
         # Still the id as typed's to see, export and delete, and said to be unusable.
         row = gw2_store.status_of("discord-1")
@@ -1422,3 +1422,339 @@ class TestASecretMadeForASaveThatRolledBack(StoreCase):
         new = self.save(typed="discord-2", key=_KEY2)
         self.assertEqual(gw2_store.status("discord-1").status, "rejected")
         self.assertEqual(new.secret_id, secret_box.current_id())
+
+
+class TestTheGoal(StoreCase):
+    """plans/16, L5: the goal saved beside a key, under the key's rules."""
+
+    def goals(self) -> list[tuple]:
+        conn = sqlite3.connect(self.db)
+        try:
+            return conn.execute("SELECT user_id, typed_id, name, weight FROM gw2_goals ORDER BY user_id").fetchall()
+        finally:
+            conn.close()
+
+    def test_nothing_until_a_key(self):
+        self.assertIsNone(gw2_store.set_goal("discord-1", "Twilight"))
+        self.assertFalse(os.path.exists(self.db))
+        self.save(typed="discord-2")
+        self.assertIsNone(gw2_store.set_goal("discord-1", "Twilight"))
+        # Readers make nothing, and do without a table from before L5.
+        self.assertIsNone(gw2_store.goal("discord-2"))
+        self.assertFalse(gw2_store.clear_goal("discord-2"))
+        self.assertEqual(gw2_store.forget("discord-3"), gw2_store.Forgot(False, True))
+        self.assertEqual(gw2_store.export("discord-2")["goals"], [])
+        self.assertNotIn("gw2_goals", self.tables())
+        self.link_and_move_with_no_goals()
+
+    def link_and_move_with_no_goals(self):
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-2": "web-alice"}):
+            self.assertEqual(gw2_store.move("discord-2", "web-alice").outcome, gw2_store.MOVE_MOVED)
+        self.assertNotIn("gw2_goals", self.tables())
+
+    def test_kept_beside_a_key_of_theirs(self):
+        self.save()
+        kept = gw2_store.set_goal("discord-1", "  Twilight ")
+        self.assertEqual((kept.name, kept.weight), ("Twilight", None))
+        self.assertEqual(gw2_store.goal("discord-1"), kept)
+        self.assertIsNone(gw2_store.goal("discord-2"))
+        self.assertIsNone(gw2_store.goal(""))
+        self.assertEqual(self.goals(), [("discord-1", "discord-1", "Twilight", None)])
+        again = gw2_store.set_goal("discord-1", "Obsidian", "heavy")
+        self.assertEqual(gw2_store.goal("discord-1"), again)
+        self.assertEqual(self.goals(), [("discord-1", "discord-1", "Obsidian", "heavy")])
+        self.assertIsNone(gw2_store.set_goal("discord-2", "Twilight"))
+
+    def test_out_of_shape(self):
+        self.save()
+        with patch.object(fritz_utils, "GW2_ENABLED", False), self.assertRaises(RuntimeError):
+            gw2_store.set_goal("discord-1", "Twilight")
+        for user, name, weight in (("", "Twilight", None), ("discord-1", "", None), ("discord-1", "   ", None),
+                                   ("discord-1", None, None), ("discord-1", "x" * 101, None),
+                                   ("discord-1", "Obsidian", "Heavy"), ("discord-1", "Obsidian", "")):
+            with self.subTest(user=user, name=name, weight=weight), self.assertRaises(ValueError):
+                gw2_store.set_goal(user, name, weight)
+        self.assertEqual(gw2_store.set_goal("discord-1", " " + "x" * 100 + " ").name, "x" * 100)
+        with self.assertRaises(ValueError):
+            gw2_store._their_ids(None, "discord-1", "gw2_keys_rebuilt")
+
+    def test_under_the_key_s_link(self):
+        links = patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "web-alice"})
+        links.start()
+        self.save()
+        self.assertIsNone(gw2_store.set_goal("discord-1", "Twilight"))       # the resolved id's, not the typed
+        gw2_store.set_goal("web-alice", "Twilight")
+        self.assertEqual(self.goals(), [("web-alice", "discord-1", "Twilight", None)])
+        self.assertEqual(gw2_store.goal("web-alice").name, "Twilight")
+        links.stop()
+        # The link gone: the one who typed it holds it, as the key.
+        self.assertIsNone(gw2_store.goal("web-alice"))
+        self.assertIsNone(gw2_store.set_goal("web-alice", "Sunrise"))
+        self.assertEqual(gw2_store.export("web-alice")["goals"], [])
+        self.assertEqual([g["name"] for g in gw2_store.export("discord-1")["goals"]], ["Twilight"])
+        self.assertFalse(gw2_store.clear_goal("web-alice"))
+        self.assertTrue(gw2_store.clear_goal("discord-1"))
+        self.assertEqual(self.goals(), [])
+
+    def test_cleared_by_resolved_or_typed_id(self):
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "web-alice"}):
+            self.save()
+            for who in ("web-alice", "discord-1"):
+                with self.subTest(who=who):
+                    gw2_store.set_goal("web-alice", "Twilight")
+                    self.assertTrue(gw2_store.clear_goal(who))
+                    self.assertFalse(gw2_store.clear_goal(who))
+                    self.assertIsNone(gw2_store.goal("web-alice"))
+        self.assertFalse(gw2_store.clear_goal(""))
+        self.assertIsNotNone(gw2_store.status_of("discord-1"))      # the key stays
+
+    def test_forget_takes_it_from_the_files(self):
+        self.save()
+        self.save(typed="discord-2", key=_KEY2)
+        gw2_store.set_goal("discord-2", "Sunrise")
+        gw2_store.set_goal("discord-1", "Zzyzx Unforgettable Blade")
+        self.assertEqual(gw2_store.forget("discord-1"), gw2_store.Forgot(True, True, True))
+        self.assertNotIn(b"Zzyzx Unforgettable Blade", self.files())
+        self.assertEqual(self.goals(), [("discord-2", "discord-2", "Sunrise", None)])
+        self.assertEqual(gw2_store.forget("discord-1"), gw2_store.Forgot(False, True))
+
+    def test_a_goal_with_no_key_is_forgotten_too(self):
+        self.save()
+        gw2_store.set_goal("discord-1", "Twilight")
+        conn = sqlite3.connect(self.db)
+        try:
+            conn.execute("DELETE FROM gw2_keys")
+            conn.commit()
+        finally:
+            conn.close()
+        idle = self.hold_the_database_open()
+        idle.execute("BEGIN")
+        idle.execute("SELECT COUNT(*) FROM gw2_goals").fetchone()
+        done = gw2_store.forget("discord-1")
+        idle.execute("COMMIT")
+        self.assertEqual((done.dropped, done.goal), (False, True))
+        self.assertFalse(done.wal_clean)        # checkpointed after a goal alone too
+        self.assertEqual(gw2_store.describe_forget(done),
+                         "I hold no Guild Wars 2 key of yours. I have deleted the goal you saved.")
+
+    def test_said_when_forgotten(self):
+        self.assertIn("I have deleted your Guild Wars 2 key and the goal you saved. ",
+                      gw2_store.describe_forget(gw2_store.Forgot(True, True, True)))
+        self.assertIn("I have deleted your Guild Wars 2 key. ", gw2_store.describe_forget(gw2_store.Forgot(True, True)))
+        self.assertEqual(gw2_store.describe_forget(gw2_store.Forgot(False, True)), "I hold no Guild Wars 2 key of yours.")
+
+    def test_replaced_or_cleared_it_is_rebuilt_away(self):
+        self.save()
+        rebuilt = []
+        real = gw2_store._rebuild_goals
+        with patch.object(gw2_store, "_rebuild_goals", lambda conn: rebuilt.append(1) or real(conn)):
+            gw2_store.set_goal("discord-1", "Twilight")
+            self.assertEqual(rebuilt, [])
+            gw2_store.set_goal("discord-1", "Sunrise")
+            self.assertEqual(rebuilt, [1])
+            gw2_store.clear_goal("discord-1")
+            self.assertEqual(rebuilt, [1, 1])
+        self.assertEqual(self.goals(), [])
+        self.assertIn("idx_gw2_goals_typed",
+                      self.column("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'gw2_goals'"))
+        self.assertNotIn("gw2_goals_rebuilt", self.tables())
+
+    def test_a_key_registered_again_takes_its_goal_along(self):
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "web-alice"}):
+            self.save()
+            gw2_store.set_goal("web-alice", "Twilight")
+            self.save(typed="web-alice", key=_KEY2)
+            self.assertEqual(self.goals(), [("web-alice", "web-alice", "Twilight", None)])
+        # The link gone, the goal is still the key's.
+        self.assertEqual(gw2_store.goal("web-alice").name, "Twilight")
+        self.assertEqual([g["name"] for g in gw2_store.export("web-alice")["goals"]], ["Twilight"])
+        self.assertTrue(gw2_store.clear_goal("web-alice"))
+
+    def test_a_goal_left_behind_comes_with_the_key(self):
+        self.save()
+        gw2_store.set_goal("discord-1", "Twilight")
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "web-alice"}):
+            self.save(key=_KEY2)            # registered again, now linked: the old key goes
+            self.assertEqual(self.column("SELECT user_id FROM gw2_keys"), ["web-alice"])
+            self.assertEqual(self.goals(), [("web-alice", "discord-1", "Twilight", None)])
+            self.assertEqual(gw2_store.goal("web-alice").name, "Twilight")
+            self.assertEqual(len(gw2_store.export("discord-1")["goals"]), 1)
+
+    def test_the_primary_s_own_goal_wins_over_one_left_behind(self):
+        self.save(typed="web-alice", key=_KEY2)
+        gw2_store.set_goal("web-alice", "Sunrise")
+        self.save()
+        gw2_store.set_goal("discord-1", "Twilight")
+        rebuilt = []
+        real = gw2_store._rebuild_goals
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "web-alice"}), \
+                patch.object(gw2_store, "_rebuild_goals", lambda conn: rebuilt.append(1) or real(conn)):
+            self.save()
+            self.assertEqual(self.goals(), [("web-alice", "discord-1", "Sunrise", None)])
+            self.assertEqual(gw2_store.goal("web-alice").name, "Sunrise")
+        self.assertEqual(rebuilt, [1])
+
+    def test_of_two_left_behind_the_newest_comes(self):
+        self.save()
+        gw2_store.set_goal("discord-1", "Twilight")
+        conn = sqlite3.connect(self.db)
+        try:
+            conn.execute("INSERT INTO gw2_goals VALUES ('discord-8', 'discord-1', 'Sunrise', NULL, '2000-01-01')")
+            conn.commit()
+        finally:
+            conn.close()
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "web-alice"}):
+            self.save(key=_KEY2)
+            self.assertEqual(self.goals(), [("web-alice", "discord-1", "Twilight", None)])
+
+    def test_another_person_s_goal_stays_when_a_key_is_registered(self):
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "web-alice"}):
+            self.save()
+            gw2_store.set_goal("web-alice", "Twilight")
+        self.save(typed="web-alice", key=_KEY2)     # through no link: the old key was another's
+        self.assertEqual(self.goals(), [("web-alice", "discord-1", "Twilight", None)])
+        self.assertIsNone(gw2_store.goal("web-alice"))
+        self.assertEqual([g["name"] for g in gw2_store.export("discord-1")["goals"]], ["Twilight"])
+        with self.assertLogs("gw2_store", "WARNING") as logs:
+            gw2_store.set_goal("web-alice", "Sunrise")
+        self.assertEqual([r.getMessage() for r in logs.records],
+                         ["gw2: a goal saved through a link that no longer holds was replaced"])
+        self.assertEqual(self.goals(), [("web-alice", "web-alice", "Sunrise", None)])
+        with self.assertNoLogs("gw2_store", "WARNING"):
+            gw2_store.set_goal("web-alice", "Twilight")
+
+    def test_cleared_by_a_resolved_id_once(self):
+        self.assertFalse(gw2_store.clear_goal_of("web-alice"))
+        self.save(typed="discord-3", key=_KEY2)
+        self.assertFalse(gw2_store.clear_goal_of("discord-3"))       # no table yet
+        gw2_store.set_goal("discord-3", "Sunrise")
+        conn = sqlite3.connect(self.db)
+        try:
+            conn.execute("INSERT INTO gw2_goals VALUES ('web-alice', 'discord-1', 'Twilight', NULL, 'then')")
+            conn.commit()
+        finally:
+            conn.close()
+        # A chain, A -> B -> C: A's turn runs as B, and only B's goal goes.
+        rebuilt = []
+        real = gw2_store._rebuild_goals
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "web-alice", "web-alice": "discord-3"}), \
+                patch.object(gw2_store, "_rebuild_goals", lambda conn: rebuilt.append(1) or real(conn)):
+            self.assertTrue(gw2_store.clear_goal_of("web-alice"))
+            self.assertFalse(gw2_store.clear_goal_of("web-alice"))
+        self.assertEqual(rebuilt, [1])
+        self.assertEqual(self.goals(), [("discord-3", "discord-3", "Sunrise", None)])
+        # Only by goal()'s rule: one filed through a link since gone is not theirs.
+        conn = sqlite3.connect(self.db)
+        try:
+            conn.execute("INSERT INTO gw2_goals VALUES ('web-alice', 'discord-1', 'Twilight', NULL, 'then')")
+            conn.commit()
+        finally:
+            conn.close()
+        self.assertFalse(gw2_store.clear_goal_of("web-alice"))
+        self.assertFalse(gw2_store.clear_goal_of(""))
+        self.assertEqual(len(self.goals()), 2)
+
+    def test_exported(self):
+        self.save()
+        kept = gw2_store.set_goal("discord-1", "Obsidian", "light")
+        self.assertEqual(gw2_store.export("discord-1")["goals"],
+                         [{"name": "Obsidian", "weight": "light", "set_at": kept.set_at}])
+        self.assertEqual(gw2_store.export("discord-2")["goals"], [])
+
+
+class TestMovingTheGoal(StoreCase):
+    """move() takes the goal where the key goes."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = patch.object(gw2_store, "audit_log", lambda event, **fields: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def goals(self) -> dict:
+        conn = sqlite3.connect(self.db)
+        try:
+            return {user: (typed, name) for user, typed, name in
+                    conn.execute("SELECT user_id, typed_id, name FROM gw2_goals")}
+        finally:
+            conn.close()
+
+    def both(self, alias_goal="Twilight", primary_goal="Sunrise"):
+        self.save()
+        self.save(typed="web-alice", key=_KEY2)
+        if primary_goal:
+            gw2_store.set_goal("web-alice", primary_goal)
+        if alias_goal:
+            gw2_store.set_goal("discord-1", alias_goal)
+        patcher = patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "web-alice"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_with_the_key(self):
+        self.save()
+        gw2_store.set_goal("discord-1", "Twilight")
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "web-alice"}):
+            self.assertEqual(gw2_store.move("discord-1", "web-alice").outcome, gw2_store.MOVE_MOVED)
+            self.assertEqual(gw2_store.goal("web-alice").name, "Twilight")
+            self.assertIsNone(gw2_store.goal("discord-1"))
+        self.assertEqual(self.goals(), {"web-alice": ("discord-1", "Twilight")})
+
+    def test_the_kept_key_s_goal(self):
+        for keep, outcome, left in (("alias", gw2_store.MOVE_REPLACED, "Twilight"),
+                                    ("primary", gw2_store.MOVE_KEPT_PRIMARY, "Sunrise")):
+            with self.subTest(keep=keep):
+                self.setUp()
+                self.both()
+                rebuilt = []
+                real = gw2_store._rebuild_goals
+                with patch.object(gw2_store, "_rebuild_goals", lambda conn: rebuilt.append(1) or real(conn)):
+                    self.assertEqual(gw2_store.move("discord-1", "web-alice", keep=keep).outcome, outcome)
+                self.assertEqual(rebuilt, [1])      # two goals made one: the other's rebuilt away
+                self.assertEqual(gw2_store.goal("web-alice").name, left)
+                self.assertEqual(len(self.goals()), 1)
+                self.assertNotIn(b"Sunrise" if left == "Twilight" else b"Twilight", self.files())
+
+    def test_else_the_other_s(self):
+        for keep, alias_goal, primary_goal, left in (("primary", "Twilight", None, ("discord-1", "Twilight")),
+                                                     ("alias", None, "Sunrise", ("web-alice", "Sunrise"))):
+            with self.subTest(keep=keep):
+                self.setUp()
+                self.both(alias_goal, primary_goal)
+                gw2_store.move("discord-1", "web-alice", keep=keep)
+                self.assertEqual(self.goals(), {"web-alice": left})
+
+    def test_none_moves_when_the_key_does_not(self):
+        self.both()
+        self.assertEqual(gw2_store.move("discord-1", "web-alice").outcome, gw2_store.MOVE_BOTH)
+        self.assertEqual(self.goals(), {"discord-1": ("discord-1", "Twilight"), "web-alice": ("web-alice", "Sunrise")})
+
+    def test_another_person_s_is_never_cleared(self):
+        self.save()
+        gw2_store.set_goal("discord-1", "Twilight")
+        conn = sqlite3.connect(self.db)
+        try:
+            # Under the primary, filed through a link since gone: another person's.
+            conn.execute("INSERT INTO gw2_goals (user_id, typed_id, name, weight, set_at) "
+                         "VALUES ('web-alice', 'discord-9', 'Sunrise', NULL, 'then')")
+            # And one under the alias that is not the alias's own.
+            conn.commit()
+        finally:
+            conn.close()
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "web-alice"}):
+            self.assertEqual(gw2_store.move("discord-1", "web-alice").outcome, gw2_store.MOVE_MOVED)
+        self.assertEqual(self.goals(), {"discord-1": ("discord-1", "Twilight"),
+                                        "web-alice": ("discord-9", "Sunrise")})
+
+    def test_a_goal_under_the_alias_not_its_own_stays(self):
+        self.save()
+        conn = sqlite3.connect(self.db)
+        try:
+            conn.execute("CREATE TABLE gw2_goals (user_id TEXT PRIMARY KEY, typed_id TEXT NOT NULL, "
+                         "name TEXT NOT NULL, weight TEXT, set_at TEXT NOT NULL)")
+            conn.execute("INSERT INTO gw2_goals VALUES ('discord-1', 'discord-9', 'Sunrise', NULL, 'then')")
+            conn.commit()
+        finally:
+            conn.close()
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-1": "web-alice"}):
+            gw2_store.move("discord-1", "web-alice")
+        self.assertEqual(self.goals(), {"discord-1": ("discord-9", "Sunrise")})

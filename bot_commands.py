@@ -419,10 +419,26 @@ _GW2_HELP = (
     "\u2022 `/gw2 account`, `characters`, `equip`, `masteries`, `vault`, `unlocks`, `wallet`, `find`, "
     "`price`, `exchange`, `legendary` \u2014 your account, the Trading Post and how far you are from a "
     "legendary, shown only to you unless you `share`\n"
+    "\u2022 `/gw2 goal set`, `/gw2 goal clear` \u2014 the legendary I keep in mind for you, which "
+    "`/gw2 legendary` answers for when you name none\n"
     "\u2022 `/gw2 status` \u2014 the key I hold for you, and what it allows\n"
     "\u2022 `/gw2 register` \u2014 replace it, with one that allows more\n"
-    "\u2022 `/gw2 forget` \u2014 delete it"
+    "\u2022 `/gw2 forget` \u2014 delete it, and your goal"
 )
+# An armor set's weights, for /gw2 legendary and /gw2 goal set.
+_GW2_WEIGHTS = [app_commands.Choice(name=w, value=w.lower()) for w in ("Light", "Medium", "Heavy")]
+
+
+def _gw2_legendary_choices(current: str) -> list[app_commands.Choice[str]]:
+    """/gw2 legendary's and /gw2 goal set's autocomplete. The names come from
+    the recipe data on disk (gw2_forge, read again only when the file
+    changes): no key, and nobody asked anything."""
+    try:
+        names = gw2_tools.legendary_names(current)
+    except Exception as e:
+        logger.info("could not list legendaries to offer: %s", type(e).__name__)
+        return []
+    return [app_commands.Choice(name=name, value=name) for name in names[:25]]
 
 
 async def _gw2_say(interaction: discord.Interaction, text: str) -> None:
@@ -1945,7 +1961,7 @@ class GW2Commands(commands.Cog):
                                       shown=discord.utils.escape_markdown)
         await _gw2_say(interaction, f"{gw2_store.TAKEN_BACK}\n{said}" if taken_back else said)
 
-    @gw2.command(name="forget", description="Delete the Guild Wars 2 key I hold for you")
+    @gw2.command(name="forget", description="Delete the Guild Wars 2 key, and any goal, I hold for you")
     async def gw2_forget(self, interaction: discord.Interaction):
         METRICS.increment("discord_commands.gw2.forget")
         await interaction.response.defer(ephemeral=True, thinking=True)
@@ -2116,11 +2132,13 @@ class GW2Commands(commands.Cog):
             return gw2_tools.prices(user, None, "", gold or 0, gems or 0, called="/gw2 exchange")
         await self._data(interaction, share, "exchange", run)
 
-    @gw2.command(name="legendary", description="How far you are from a Guild Wars 2 legendary, and what is still short")
-    @app_commands.describe(item="The legendary's name, such as \"Twilight\", or an armor set's",
+    @gw2.command(name="legendary",
+                 description="How far you are from a Guild Wars 2 legendary, or your goal, and what is still short")
+    @app_commands.describe(item="The legendary's name, such as \"Twilight\", or an armor set's; none for your goal",
                            weight="An armor set's weight", share=_GW2_SHARE)
-    @app_commands.choices(weight=[app_commands.Choice(name=w, value=w.lower()) for w in ("Light", "Medium", "Heavy")])
-    async def gw2_legendary(self, interaction: discord.Interaction, item: app_commands.Range[str, 1, 100],
+    @app_commands.choices(weight=_GW2_WEIGHTS)
+    async def gw2_legendary(self, interaction: discord.Interaction,
+                            item: Optional[app_commands.Range[str, 1, 100]] = None,
                             weight: Optional[app_commands.Choice[str]] = None, share: bool = False):
         chosen = weight.value if weight is not None else None
         await self._data(interaction, share, "legendary",
@@ -2129,11 +2147,38 @@ class GW2Commands(commands.Cog):
     @gw2_legendary.autocomplete("item")
     async def _gw2_legendary_item(self, interaction: discord.Interaction,
                                   current: str) -> list[app_commands.Choice[str]]:
-        # The names come from the recipe data on disk (gw2_forge, read again
-        # only when the file changes): no key, and nobody asked anything.
+        return _gw2_legendary_choices(current)
+
+    # ── The saved goal (plans/16, L5) ────────────────────────────────────
+
+    goal = app_commands.Group(name="goal", parent=gw2,
+                              description="The legendary I keep in mind for you, for /gw2 legendary with no name")
+
+    @goal.command(name="set", description="Keep a Guild Wars 2 legendary, or armor set, in mind as your goal")
+    @app_commands.describe(item="The legendary's name, such as \"Twilight\", or an armor set's",
+                           weight="An armor set's weight")
+    @app_commands.choices(weight=_GW2_WEIGHTS)
+    async def gw2_goal_set(self, interaction: discord.Interaction, item: app_commands.Range[str, 1, 100],
+                           weight: Optional[app_commands.Choice[str]] = None):
+        chosen = weight.value if weight is not None else None
+        await self._data(interaction, False, "goal_set",
+                         lambda user: gw2_tools.goal(user, None, item, chosen, called="/gw2 goal set"), item)
+
+    @gw2_goal_set.autocomplete("item")
+    async def _gw2_goal_item(self, interaction: discord.Interaction,
+                             current: str) -> list[app_commands.Choice[str]]:
+        return _gw2_legendary_choices(current)
+
+    @goal.command(name="clear", description="Delete the Guild Wars 2 goal I keep for you")
+    async def gw2_goal_clear(self, interaction: discord.Interaction):
+        # For anyone, a key or none, as /gw2 forget is.
+        METRICS.increment("discord_commands.gw2.goal_clear")
+        await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            names = gw2_tools.legendary_names(current)
+            # As presented: the store resolves it, and matches it as typed.
+            dropped = await run_blocking(gw2_store.clear_goal, _identity(interaction))
         except Exception as e:
-            logger.info("could not list legendaries to offer: %s", type(e).__name__)
-            return []
-        return [app_commands.Choice(name=name, value=name) for name in names[:25]]
+            logger.warning("/gw2 goal clear could not reach the store: %s", type(e).__name__)
+            await _gw2_say(interaction, _GW2_FAILED)
+            return
+        await _gw2_say(interaction, gw2_tools.GOAL_CLEARED if dropped else gw2_tools.NO_GOAL_SAVED)

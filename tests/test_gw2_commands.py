@@ -77,9 +77,14 @@ class TestTheGroup(CommandsCase):
 
     async def test_every_command_fits_discord(self):
         group = self.cog.gw2
-        self.assertEqual({c.name for c in group.commands}, {"register", "status", "forget", *_COMMANDS})
+        self.assertEqual({c.name for c in group.commands}, {"register", "status", "forget", "goal", *_COMMANDS})
+        self.assertEqual({c.name for c in self.cog.goal.commands}, {"set", "clear"})
+        self.assertIs(self.cog.goal.parent, group)
         self.assertLessEqual(len(group.commands), 25)
-        for command in group.commands:
+        self.assertLessEqual(len(self.cog.goal.description), 100)
+        for command in [*group.commands, *self.cog.goal.commands]:
+            if isinstance(command, discord.app_commands.Group):
+                continue
             with self.subTest(command=command.name):
                 self.assertLessEqual(len(command.description), 100)
                 for parameter in command.parameters:
@@ -91,7 +96,9 @@ class TestTheGroup(CommandsCase):
                                      (discord.AppCommandOptionType.boolean, False, False))
 
     async def test_its_options(self):
-        options = {c.name: {p.name: p for p in c.parameters} for c in self.cog.gw2.commands}
+        options = {c.name: {p.name: p for p in c.parameters}
+                   for c in [*self.cog.gw2.commands, *self.cog.goal.commands]
+                   if not isinstance(c, discord.app_commands.Group)}
         self.assertEqual([c.value for c in options["unlocks"]["kind"].choices], list(gw2_tools.UNLOCKS))
         self.assertEqual([c.name for c in options["unlocks"]["kind"].choices][:3], ["Dyes", "Skins", "Miniatures"])
         self.assertFalse(options["unlocks"]["kind"].required)
@@ -99,15 +106,18 @@ class TestTheGroup(CommandsCase):
             self.assertEqual((options["exchange"][amount].min_value, options["exchange"][amount].max_value),
                              (1, gw2_tools.EXCHANGE_MAX))
             self.assertFalse(options["exchange"][amount].required)
-        for name, longest in (("find", 100), ("price", 100), ("legendary", 100), ("equip", 40)):
+        for name, longest, required in (("find", 100, True), ("price", 100, True), ("legendary", 100, False),
+                                        ("set", 100, True), ("equip", 40, True)):
             parameter = options[name]["item" if name != "equip" else "character"]
             # A string's lengths are kept as its min_value and max_value.
-            self.assertEqual((parameter.required, parameter.min_value, parameter.max_value), (True, 1, longest))
+            self.assertEqual((parameter.required, parameter.min_value, parameter.max_value), (required, 1, longest))
         self.assertTrue(options["equip"]["character"].autocomplete)
-        self.assertTrue(options["legendary"]["item"].autocomplete)
-        self.assertEqual([(c.name, c.value) for c in options["legendary"]["weight"].choices],
-                         [("Light", "light"), ("Medium", "medium"), ("Heavy", "heavy")])
-        self.assertFalse(options["legendary"]["weight"].required)
+        for name in ("legendary", "set"):
+            self.assertTrue(options[name]["item"].autocomplete)
+            self.assertEqual([(c.name, c.value) for c in options[name]["weight"].choices],
+                             [("Light", "light"), ("Medium", "medium"), ("Heavy", "heavy")])
+            self.assertFalse(options[name]["weight"].required)
+        self.assertEqual((set(options["set"]), set(options["clear"])), ({"item", "weight"}, set()))
         self.assertEqual((options["wallet"]["currency"].required, options["wallet"]["currency"].max_value),
                          (False, 200))
 
@@ -116,6 +126,8 @@ class TestTheGroup(CommandsCase):
         for name in (*_COMMANDS, "status", "register", "forget", "share"):
             self.assertIn(f"`{name}`" if name not in ("status", "register", "forget") else f"/gw2 {name}",
                           bot_commands._GW2_HELP.replace("`/gw2 account`", "`account`"))
+        for name in ("goal set", "goal clear"):
+            self.assertIn(f"`/gw2 {name}`", bot_commands._GW2_HELP)
 
 
 class TestWithoutAKey(CommandsCase):
@@ -216,6 +228,10 @@ class TestWhatEachRuns(CommandsCase):
             await self.run_command("legendary", item="perfected envoy",
                                    weight=discord.app_commands.Choice(name="Heavy", value="heavy"))
         self.assertEqual(calls, [("perfected envoy", "heavy")])
+        calls.clear()
+        with patch.object(gw2_tools, "legendary", fake):
+            await self.run_command("legendary", item=None)
+        self.assertEqual(calls, [(None, None)])
 
     async def test_the_unlocks_kind_and_the_exchange_s_gems(self):
         self.key()
@@ -551,6 +567,91 @@ class TestCharacterAutocomplete(CommandsCase):
         self.assertIn("gw2: could not list characters for autocomplete (RuntimeError)",
                       [r.getMessage() for r in logs.records])
         self.assertFalse([r for r in logs.records if "Ana" in r.getMessage()])
+
+
+class TestTheGoalCommands(CommandsCase):
+    """/gw2 goal set and clear (plans/16, L5)."""
+
+    async def test_set_runs_the_goal_to_the_person_alone(self):
+        self.key()
+        calls = []
+
+        def fake(*given, called, **more):
+            calls.append((given[0], given[1:], called, more))
+            return "kept"
+        interaction = _fake_interaction("someone")
+        with patch.object(gw2_tools, "goal", fake):
+            await self.cog.gw2_goal_set.callback(self.cog, interaction, item="perfected envoy",
+                                                 weight=discord.app_commands.Choice(name="Heavy", value="heavy"))
+            await self.cog.gw2_goal_set.callback(self.cog, interaction, item="twilight")
+        resolved = fritz_utils.resolve_identity(FAKE_IDENTITY)
+        self.assertEqual(calls, [(resolved, (None, "perfected envoy", "heavy"), "/gw2 goal set", {}),
+                                 (resolved, (None, "twilight", None), "/gw2 goal set", {})])
+        self.assertEqual(self.said(interaction), ["kept", "kept"])
+        self.assertEqual(self.flags(interaction), [True, True])
+        interaction.response.defer.assert_awaited_with(ephemeral=True, thinking=True)
+
+    async def test_set_saves_it_for_real(self):
+        self.key()
+        interaction = _fake_interaction("someone")
+        with patch.object(gw2_tools.gw2_forge, "load", lambda path=None: test_gw2_legendary_forge()):
+            await self.cog.gw2_goal_set.callback(self.cog, interaction, item="sunblade")
+        self.assertTrue(self.said(interaction)[0].startswith("I shall keep Sunblade in mind"))
+        self.assertEqual(gw2_store.goal(fritz_utils.resolve_identity(FAKE_IDENTITY)).name, "Sunblade")
+        self.assertEqual(self.requests, [])
+
+    async def test_set_without_a_key(self):
+        interaction = _fake_interaction("someone")
+        await self.cog.gw2_goal_set.callback(self.cog, interaction, item="twilight")
+        self.assertEqual(self.said(interaction), ["Register your key first with /gw2 register."])
+        self.assertEqual(self.requests, [])
+
+    async def test_set_refuses_a_pasted_key(self):
+        self.key()
+        interaction = _fake_interaction("someone")
+        await self.cog.gw2_goal_set.callback(self.cog, interaction, item=test_gw2_tools._KEY)
+        self.assertIn("API key", self.said(interaction)[0])
+        self.assertIsNone(gw2_store.goal(fritz_utils.resolve_identity(FAKE_IDENTITY)))
+
+    async def test_clear(self):
+        interaction = _fake_interaction("someone")
+        await self.cog.gw2_goal_clear.callback(self.cog, interaction)
+        self.key()
+        gw2_store.set_goal(fritz_utils.resolve_identity(FAKE_IDENTITY), "Twilight")
+        await self.cog.gw2_goal_clear.callback(self.cog, interaction)
+        await self.cog.gw2_goal_clear.callback(self.cog, interaction)
+        self.assertEqual(self.said(interaction), [gw2_tools.NO_GOAL_SAVED, gw2_tools.GOAL_CLEARED,
+                                                  gw2_tools.NO_GOAL_SAVED])
+        self.assertEqual(self.flags(interaction), [True, True, True])
+        self.assertIsNone(gw2_store.goal(fritz_utils.resolve_identity(FAKE_IDENTITY)))
+        self.assertEqual(self.requests, [])
+
+    async def test_clear_needs_no_usable_key(self):
+        self.key()
+        gw2_store.set_goal(fritz_utils.resolve_identity(FAKE_IDENTITY), "Twilight")
+        interaction = _fake_interaction("someone")
+        with patch.object(gw2_store.secret_box, "current_id", return_value="another"):
+            await self.cog.gw2_goal_clear.callback(self.cog, interaction)
+        self.assertEqual(self.said(interaction), [gw2_tools.GOAL_CLEARED])
+
+    async def test_clear_when_the_store_fails(self):
+        interaction = _fake_interaction("someone")
+        with patch.object(gw2_store, "clear_goal", side_effect=OSError("disk")), \
+                self.assertLogs("bot_commands", "WARNING") as logs:
+            await self.cog.gw2_goal_clear.callback(self.cog, interaction)
+        self.assertEqual(self.said(interaction), [bot_commands._GW2_FAILED])
+        self.assertEqual([r.getMessage() for r in logs.records],
+                         ["/gw2 goal clear could not reach the store: OSError"])
+
+    async def test_set_offers_the_legendaries(self):
+        with patch.object(gw2_tools, "legendary_names", lambda typed: ["Sunrise", "Twilight"]):
+            offered = await self.cog._gw2_goal_item(_fake_interaction("someone"), "t")
+        self.assertEqual([(c.name, c.value) for c in offered], [("Sunrise", "Sunrise"), ("Twilight", "Twilight")])
+
+
+def test_gw2_legendary_forge():
+    import test_gw2_legendary
+    return test_gw2_legendary.FORGE
 
 
 if __name__ == "__main__":

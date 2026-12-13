@@ -42,7 +42,8 @@ What moves, and how:
     GW2 key       gw2_store.move: opened for the alias, sealed for the
                   primary. When both have a key, --gw2-keep says which stays.
                   One no secret here opens is left, and said; with no secret
-                  loading at all, the run is refused.
+                  loading at all, the run is refused. The goal saved beside
+                  it goes with it (the kept key's, when both have one).
     store         The unused key-value table, as migrate_identity does.
 
 Left as they are: schedules made with /schedule add and the Discord

@@ -277,6 +277,13 @@ If question 1 waits on the wiki's administrators, L2 is built first, against a h
 - "How far am I?" with no name then answers for that goal.
 - Covered by `/forget gw2` and `/export`, and kept under the same identity rules as the key.
 
+**As built (13 December 2026).**
+- **The goal is a name, not ids:** the legendary's whole name, or an armor set's and its weight, saved only once the planner can plan it, so asking again by that name finds it first. A set chosen by fragments ("heavy dawn guard armor") is kept as "Dawn Guard", heavy. Data that can no longer plan it says so when asked, as it would of the name typed.
+- **The same rules as the key, by riding on it.** A goal is set only beside a key of the person's own, and is filed under that key's resolved id and the id it was typed with. So the turn reads it as it reads the key (only while the link that filed it holds), `/gw2 forget`, `/forget all` and `/export` reach it as they reach the key, and `merge_identity` moves it with the key: when both ids hold one, the goal of the key that stays, or else the other's. It is not a secret, but a dropped or replaced one is rebuilt out of the table as a key is, and forgetting truncates the WAL. A key registered again keeps the goal, filed again with the id it was registered from, so a later link change can't part them; a goal left beside a key that registering again drops (the person's, from before a link) comes along, unless they have one there already. Setting a goal over another person's, left by a link since gone, replaces it and logs that, as registering does of a key. The table is made by the first goal, so a database from before L5 has none, and every reader does without.
+- **Asking Fritz** is a `gw2_goal` tool (save, say, or delete), offered with `gw2_legendary` (the inventories permission); it answers before any key is claimed, so it sends none, and clears by the turn's id, already resolved. `gw2_legendary` with no name answers for the goal, with the goal's own weight.
+- **Discord:** `/gw2 goal set` (a name with autocomplete, and a weight) and `/gw2 goal clear`, which, like `/gw2 forget`, works without a usable key. `/gw2 legendary`'s name is now optional. The desk's Guild Wars 2 form has no legendary command, so the desk sets and asks through Fritz.
+- `/forget all` names Guild Wars 2 only when a key went, as before: a goal with no key under it is deleted without a line. That can happen only after a link changed.
+
 ## What not to build
 
 - **No runtime wiki access**, and no fallback to `search_web` for recipes: an unknown part is named, not guessed.

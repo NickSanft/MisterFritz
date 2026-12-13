@@ -1,4 +1,5 @@
-"""Guild Wars 2 keys at rest, and registering one (plans/15-guild-wars-2.md, G3, G4).
+"""Guild Wars 2 keys at rest, and registering one (plans/15-guild-wars-2.md, G3, G4),
+and the goal saved beside one (plans/16-gw2-legendary-planner.md, L5).
 
 One row per person in fritz.db's `gw2_keys`, holding the key sealed by
 secret_box and never in the clear, and a one-row `gw2_meta` counter that
@@ -33,6 +34,16 @@ gives every change its `rev`.
   host command below: register() checks the key's shape, asks ArenaNet whose
   it is (tokeninfo, then account), and keeps it. Of tokeninfo it keeps only
   the permissions: never its `id`, which is half the key, nor its `name`.
+- **A saved goal (L5)** is a row of `gw2_goals`: the legendary, or armor set
+  and its weight, that somebody asked Fritz to keep in mind, by its whole
+  name. Not a secret, but kept under the key's rules: set_goal() files it
+  only beside a key of theirs, under that key's user_id and typed_id, and
+  save() files it again with the key (_refile_goal), so goal() reads it as
+  status() reads the key, forget() and export() reach it as they reach the
+  key, and move() takes it along. Dropped or replaced, it
+  is rebuilt away as a key is (_rebuild_goals); only forget() also
+  truncates the WAL. The first set_goal() makes the table, so a database
+  from before L5 has none, and every reader does without it.
 
 Run as a script, this is the host command, for a setup with no Discord and
 for the owner: `python gw2_store.py register|status|forget|probe <identity>`.
@@ -149,12 +160,14 @@ class Row:
 
 @dataclass(frozen=True)
 class Forgot:
-    """What forget() did. `wal_clean` is False when a reader kept the WAL from
-    being checkpointed and truncated: until the next checkpoint, the old
-    ciphertext may still be in fritz.db or fritz.db-wal."""
+    """What forget() did. `dropped`: a key was deleted. `wal_clean` is False
+    when a reader kept the WAL from being checkpointed and truncated: until
+    the next checkpoint, the old ciphertext may still be in fritz.db or
+    fritz.db-wal."""
 
     dropped: bool
     wal_clean: bool
+    goal: bool = False      # a saved goal was deleted too
 
 
 def _now() -> str:
@@ -349,6 +362,7 @@ def save(typed_id: str, key: str, *, account_guid: str, account_name: str,
                        checked_at = excluded.checked_at""",
                 (user_id, typed_id, box.seal(user_id, key), box.id, key[-4:], account_guid,
                  account_name, json.dumps(scopes), ACTIVE, rev, now, now, now))
+            _refile_goal(conn, user_id, typed_id)
             if replacing:
                 _rebuild(conn)
             row = conn.execute(f"SELECT {_COLUMNS} FROM gw2_keys WHERE user_id = ?",
@@ -588,14 +602,17 @@ def _theirs(typed_id: str) -> tuple[str, tuple]:
     return "(user_id = ? OR typed_id = ?)", (resolve_identity(typed_id), typed_id)
 
 
-def _their_ids(conn: sqlite3.Connection, typed_id: str) -> list[str]:
-    """The user_ids of this person's rows, theirs first: one they typed, or
-    one filed under them while the link that filed it still holds (status()'s
-    rule). A row filed under them through a link since taken away or changed
-    is the one who typed it's: its account is not theirs to see or forget."""
+def _their_ids(conn: sqlite3.Connection, typed_id: str, table: str = "gw2_keys") -> list[str]:
+    """The user_ids of this person's rows in `table` (gw2_keys or
+    gw2_goals), theirs first: one they typed, or one filed under them while
+    the link that filed it still holds (status()'s rule). A row filed under
+    them through a link since taken away or changed is the one who typed
+    it's: its account is not theirs to see or forget."""
+    if table not in ("gw2_keys", _GOALS):
+        raise ValueError(f"not a table of this store: {table}")
     where, params = _theirs(typed_id)
     resolved = params[0]
-    ids = [user_id for user_id, typed in conn.execute(f"SELECT user_id, typed_id FROM gw2_keys WHERE {where}",
+    ids = [user_id for user_id, typed in conn.execute(f"SELECT user_id, typed_id FROM {table} WHERE {where}",
                                                       params)
            if typed == typed_id or resolve_identity(typed) == user_id]
     return sorted(ids, key=lambda user_id: user_id != resolved)
@@ -612,7 +629,8 @@ def held(typed_id: str) -> bool:
 
 
 def forget(typed_id: str) -> Forgot:
-    """Delete this person's key, then truncate the WAL that held it.
+    """Delete this person's key, and the goal saved beside it, then truncate
+    the WAL that held them.
 
     Deleting here does not revoke the key: a backup and the secret still
     recover it. Only account.arena.net/applications does, and the reply says so.
@@ -629,15 +647,16 @@ def forget(typed_id: str) -> Forgot:
             if dropped:
                 _take_rev(conn)
                 _rebuild(conn)
-        # Only after a key went: a busy reader is no news otherwise.
-        clean = _checkpoint(conn) if dropped else True
+            goal = _drop_goals(conn, typed_id)
+        # Only after something went: a busy reader is no news otherwise.
+        clean = _checkpoint(conn) if dropped or goal else True
     if dropped:
         audit_log("gw2_key_forgotten", user_id=resolve_identity(typed_id), result="dropped")
     if not clean:
         METRICS.increment("gw2.forget.wal_busy")
         logger.warning("gw2: a reader kept the WAL from being truncated after a forget; "
                        "a later checkpoint will finish it")
-    return Forgot(dropped, clean)
+    return Forgot(dropped, clean, goal)
 
 
 # What move() did with the key under an alias.
@@ -716,7 +735,8 @@ def move(alias: str, primary: str, *, keep: str | None = None) -> Moved:
     sealed under another secret is left: nobody can open it, and its owner
     can forget it. So is one filed under the alias through a link since
     gone (MOVE_NOT_THEIRS): it is whoever typed it's. A primary's place
-    held by such a key is never cleared for the alias's: ValueError.
+    held by such a key is never cleared for the alias's: ValueError. A goal
+    saved beside a key goes where the key does (_move_goal).
 
     Only while `alias` resolves to `primary` here, so the key never lands
     where no surface looks. Raises ValueError otherwise, and
@@ -757,6 +777,7 @@ def move(alias: str, primary: str, *, keep: str | None = None) -> Moved:
             elif mine is not None and keep == "primary":
                 conn.execute("DELETE FROM gw2_keys WHERE user_id = ?", (alias,))
                 _rebuild(conn)
+                _move_goal(conn, alias, primary, kept=primary)
                 outcome = MOVE_KEPT_PRIMARY
             else:
                 sealed = box.seal(primary, key)
@@ -770,6 +791,7 @@ def move(alias: str, primary: str, *, keep: str | None = None) -> Moved:
                      row.account_name, json.dumps(list(row.permissions)), row.status, _take_rev(conn),
                      row.fail_count, row.first_fail_at, row.created_at, _now(), row.checked_at))
                 _rebuild(conn)
+                _move_goal(conn, alias, primary, kept=alias)
                 outcome = MOVE_REPLACED if mine is not None else MOVE_MOVED
             key = None
         clean = _checkpoint(conn) if outcome in (MOVE_MOVED, MOVE_REPLACED, MOVE_KEPT_PRIMARY) else True
@@ -783,8 +805,9 @@ def move(alias: str, primary: str, *, keep: str | None = None) -> Moved:
 
 def export(typed_id: str) -> dict:
     """What /export shows: everything held but the key, its ciphertext and
-    the half of it tokeninfo calls `id`, which is never kept at all."""
-    empty = {"registered": False, "keys": []}
+    the half of it tokeninfo calls `id`, which is never kept at all; and the
+    goal saved beside it."""
+    empty = {"registered": False, "keys": [], "goals": []}
     if not typed_id:
         return empty
     with _existing() as conn:
@@ -794,6 +817,10 @@ def export(typed_id: str) -> dict:
         rows = [_row(found) for found in conn.execute(
             f"SELECT {_COLUMNS} FROM gw2_keys WHERE user_id IN ({', '.join('?' for _ in ids)}) "
             "ORDER BY created_at", ids)] if ids else []
+        goal_ids = _their_ids(conn, typed_id, _GOALS) if _goals_exist(conn) else []
+        goals = conn.execute(
+            f"SELECT name, weight, set_at FROM {_GOALS} WHERE user_id IN ({', '.join('?' for _ in goal_ids)}) "
+            "ORDER BY set_at", goal_ids).fetchall() if goal_ids else []
     return {
         "registered": bool(rows),
         "keys": [{"key_ends_in": row.key_hint, "permissions": list(row.permissions),
@@ -802,7 +829,193 @@ def export(typed_id: str) -> dict:
                   "updated_at": row.updated_at, "checked_at": row.checked_at,
                   "failures": row.fail_count, "failing_since": row.first_fail_at}
                  for row in rows],
+        "goals": [{"name": name, "weight": weight, "set_at": set_at} for name, weight, set_at in goals],
     }
+
+
+# ── The saved goal (plans/16, L5) ──────────────────────────────────────────
+
+GOAL_NAME_MAX = 100
+GOAL_WEIGHTS = ("light", "medium", "heavy")
+_GOALS = "gw2_goals"
+_GOAL_COLUMNS = "user_id, typed_id, name, weight, set_at"
+_GOALS_TYPED_INDEX = f"CREATE INDEX IF NOT EXISTS idx_gw2_goals_typed ON {_GOALS}(typed_id)"
+
+
+def _goals_table(name: str) -> str:
+    return f"""CREATE TABLE IF NOT EXISTS {name} (
+        user_id  TEXT PRIMARY KEY,
+        typed_id TEXT NOT NULL,
+        name     TEXT NOT NULL,
+        weight   TEXT CHECK (weight IN ('light', 'medium', 'heavy')),
+        set_at   TEXT NOT NULL
+    )"""
+
+
+@dataclass(frozen=True)
+class Goal:
+    """A saved goal: a legendary's whole name, or an armor set's and its
+    weight (lower case; None for anything else), and when it was set."""
+
+    name: str
+    weight: str | None
+    set_at: str
+
+
+def _goals_exist(conn: sqlite3.Connection) -> bool:
+    return bool(conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?",
+                             (_GOALS,)).fetchone()[0])
+
+
+def _rebuild_goals(conn: sqlite3.Connection) -> None:
+    """_rebuild's, for gw2_goals."""
+    conn.execute(f"DROP TABLE IF EXISTS {_GOALS}_rebuilt")
+    conn.execute(_goals_table(f"{_GOALS}_rebuilt"))
+    conn.execute(f"INSERT INTO {_GOALS}_rebuilt ({_GOAL_COLUMNS}) SELECT {_GOAL_COLUMNS} FROM {_GOALS}")
+    conn.execute(f"DROP TABLE {_GOALS}")
+    conn.execute(f"ALTER TABLE {_GOALS}_rebuilt RENAME TO {_GOALS}")
+    conn.execute(_GOALS_TYPED_INDEX)
+
+
+def _drop_goals(conn: sqlite3.Connection, typed_id: str) -> bool:
+    """Delete the goals of the person presenting `typed_id` (_their_ids),
+    inside the caller's transaction. Whether there were any."""
+    ids = _their_ids(conn, typed_id, _GOALS) if _goals_exist(conn) else []
+    if not ids:
+        return False
+    conn.execute(f"DELETE FROM {_GOALS} WHERE user_id IN ({', '.join('?' for _ in ids)})", ids)
+    _rebuild_goals(conn)
+    return True
+
+
+def _move_goal(conn: sqlite3.Connection, alias: str, primary: str, *, kept: str) -> None:
+    """In move()'s transaction, once the key under `kept` (the alias or the
+    primary) is the one that stays: the goal under the alias made the
+    primary's, unless `kept` is the primary and it has a goal of its own,
+    which then stays and the alias's goes. Only a goal theirs by status()'s
+    rule, as it stands once the move is done, counts. One under the primary
+    filed through a link since gone is another person's: then nothing
+    moves, and the alias's own forget() still reaches what it holds."""
+    if not _goals_exist(conn):
+        return
+    found = {who: conn.execute(f"SELECT typed_id, name, weight, set_at FROM {_GOALS} WHERE user_id = ?",
+                               (who,)).fetchone() for who in (alias, primary)}
+    theirs = {who: row for who, row in found.items() if row is not None and resolve_identity(row[0]) == primary}
+    if alias not in theirs or (found[primary] is not None and primary not in theirs):
+        return
+    winner = theirs.get(kept) or theirs[alias]
+    conn.execute(f"DELETE FROM {_GOALS} WHERE user_id IN ({', '.join('?' for _ in theirs)})", list(theirs))
+    conn.execute(f"INSERT INTO {_GOALS} ({_GOAL_COLUMNS}) VALUES (?, ?, ?, ?, ?)", (primary, *winner))
+    if len(theirs) > 1:
+        _rebuild_goals(conn)
+
+
+def _refile_goal(conn: sqlite3.Connection, user_id: str, typed_id: str) -> None:
+    """In save()'s transaction, once the key under `user_id` is `typed_id`'s:
+    the goal beside it filed with `typed_id` too, as set_goal() would file
+    it now, so it goes on following the key when a link changes later. A
+    goal of theirs left under another id, beside a key save() just dropped
+    (typed by them, the link since changed), comes along when none of
+    theirs is here, and is dropped otherwise. One here filed through a link
+    since gone is another person's, and is left as it is."""
+    if not _goals_exist(conn):
+        return
+    here = conn.execute(f"SELECT typed_id FROM {_GOALS} WHERE user_id = ?", (user_id,)).fetchone()
+    if here is not None and here[0] != typed_id and resolve_identity(here[0]) != user_id:
+        return
+    away = [found for (found,) in conn.execute(
+        f"SELECT user_id FROM {_GOALS} WHERE typed_id = ? AND user_id != ? ORDER BY set_at DESC",
+        (typed_id, user_id))]
+    if here is None and away:
+        conn.execute(f"UPDATE {_GOALS} SET user_id = ? WHERE user_id = ?", (user_id, away.pop(0)))
+    if away:
+        conn.execute(f"DELETE FROM {_GOALS} WHERE user_id IN ({', '.join('?' for _ in away)})", away)
+        _rebuild_goals(conn)
+    conn.execute(f"UPDATE {_GOALS} SET typed_id = ? WHERE user_id = ?", (typed_id, user_id))
+
+
+def set_goal(user_id: str, name: str, weight: str | None = None) -> Goal | None:
+    """Keep `name`, and an armor set's `weight`, as this resolved id's goal,
+    replacing theirs: None when they hold no key here (status()'s rule),
+    whose typed_id the goal is filed with. One filed here through a link
+    since gone, another person's, is replaced too, and the log says so, as
+    save() does of a key. The caller checks the name
+    (gw2_tools saves one it can plan, by its whole name). Raises
+    RuntimeError while GW2_ENABLED is off, ValueError for an empty id, or
+    a name or weight out of shape."""
+    if not fritz_utils.GW2_ENABLED:
+        raise RuntimeError("Guild Wars 2 is off (GW2_ENABLED)")
+    if not user_id:
+        raise ValueError("an identity is required")
+    if not isinstance(name, str) or not name.strip() or len(name.strip()) > GOAL_NAME_MAX:
+        raise ValueError("a goal is a legendary's name")
+    if weight is not None and weight not in GOAL_WEIGHTS:
+        raise ValueError("a weight is light, medium or heavy")
+    name, now = name.strip(), _now()
+    with _existing() as conn:
+        if conn is None:
+            return None
+        with _immediate(conn):
+            key = conn.execute("SELECT typed_id FROM gw2_keys WHERE user_id = ?", (user_id,)).fetchone()
+            if key is None or resolve_identity(key[0]) != user_id:
+                return None
+            conn.execute(_goals_table(_GOALS))
+            conn.execute(_GOALS_TYPED_INDEX)
+            there = conn.execute(f"SELECT typed_id FROM {_GOALS} WHERE user_id = ?", (user_id,)).fetchone()
+            unlinked = there is not None and resolve_identity(there[0]) != user_id
+            conn.execute(f"DELETE FROM {_GOALS} WHERE user_id = ?", (user_id,))
+            conn.execute(f"INSERT INTO {_GOALS} ({_GOAL_COLUMNS}) VALUES (?, ?, ?, ?, ?)",
+                         (user_id, key[0], name, weight, now))
+            if there is not None:
+                _rebuild_goals(conn)
+    if unlinked:
+        logger.warning("gw2: a goal saved through a link that no longer holds was replaced")
+    return Goal(name, weight, now)
+
+
+def goal(user_id: str) -> Goal | None:
+    """This resolved id's goal, by status()'s rule: only while the link that
+    filed it still holds. Creates nothing."""
+    if not user_id:
+        return None
+    with _existing() as conn:
+        if conn is None or not _goals_exist(conn):
+            return None
+        found = conn.execute(f"SELECT typed_id, name, weight, set_at FROM {_GOALS} WHERE user_id = ?",
+                             (user_id,)).fetchone()
+    if found is None or resolve_identity(found[0]) != user_id:
+        return None
+    return Goal(*found[1:])
+
+
+def clear_goal_of(user_id: str) -> bool:
+    """This resolved id's goal deleted, by goal()'s rule, for a caller that
+    holds the id resolved already (gw2_tools): clear_goal() would resolve
+    it a second time. Whether there was one."""
+    if not user_id:
+        return False
+    with _existing() as conn:
+        if conn is None or not _goals_exist(conn):
+            return False
+        with _immediate(conn):
+            found = conn.execute(f"SELECT typed_id FROM {_GOALS} WHERE user_id = ?", (user_id,)).fetchone()
+            if found is None or resolve_identity(found[0]) != user_id:
+                return False
+            conn.execute(f"DELETE FROM {_GOALS} WHERE user_id = ?", (user_id,))
+            _rebuild_goals(conn)
+    return True
+
+
+def clear_goal(typed_id: str) -> bool:
+    """Delete the goal of the person presenting `typed_id`, found as forget()
+    finds a key; with or without a key. Whether there was one."""
+    if not typed_id:
+        return False
+    with _existing() as conn:
+        if conn is None:
+            return False
+        with _immediate(conn):
+            return _drop_goals(conn, typed_id)
 
 
 # ── Registering a key (G4) ─────────────────────────────────────────────────
@@ -1008,9 +1221,10 @@ def describe_row(row: Row | None, *, user_id: str, again: str, shown=str) -> str
 def describe_forget(done: Forgot) -> str:
     """What forget() did, for the person who asked."""
     if not done.dropped:
-        return "I hold no Guild Wars 2 key of yours."
-    said = (f"I have deleted your Guild Wars 2 key. {_REVOKE} What I told you from it before stays "
-            "in our conversation until that is forgotten too (/forget conversation on Discord).")
+        return "I hold no Guild Wars 2 key of yours." + (" I have deleted the goal you saved." if done.goal else "")
+    said = (f"I have deleted your Guild Wars 2 key{' and the goal you saved' if done.goal else ''}. {_REVOKE} "
+            "What I told you from it before stays in our conversation until that is forgotten too "
+            "(/forget conversation on Discord).")
     if not done.wal_clean:
         said += (" A trace of it may stay in my database files for a while, until SQLite next "
                  "copies its journal back into them.")

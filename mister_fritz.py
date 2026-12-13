@@ -541,6 +541,7 @@ TOOL_NOTICES = {
     "gw2_prices": "⚖️ Enquiring at the Trading Post.",
     "gw2_find_item": "🧳 Searching your Guild Wars 2 storage and bags.",
     "gw2_legendary": "🗡️ Reckoning how far you are from that legendary.",
+    "gw2_goal": "🎯 Seeing to your Guild Wars 2 goal.",
     "list_directory": "🗂️ Surveying the workspace.",
     "read_file": "📖 Reading the file.",
     "write_file": "✒️ Setting it down in writing.",

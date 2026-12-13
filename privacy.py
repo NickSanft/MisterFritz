@@ -388,7 +388,8 @@ def export_relay(user_id: str) -> dict:
 
 
 def forget_gw2(user_id: str, report: dict | None = None) -> bool:
-    """Forget this person's Guild Wars 2 key, if Fritz holds one.
+    """Forget this person's Guild Wars 2 key, if Fritz holds one, and the goal
+    saved beside it (plans/16, L5). True only when a key went.
 
     Touches nothing, the tables included, when GW2 has never been used. It
     does not revoke the key: only account.arena.net/applications does. A
@@ -411,9 +412,10 @@ def forget_gw2(user_id: str, report: dict | None = None) -> bool:
 
 
 def export_gw2(user_id: str) -> dict:
-    """What Fritz holds about this person's Guild Wars 2 key: never the key."""
+    """What Fritz holds about this person's Guild Wars 2 key, never the key,
+    and the goal saved beside it."""
     # NOT resolved here: gw2_store resolves once; see forget_gw2.
-    empty = {"registered": False, "keys": []}
+    empty = {"registered": False, "keys": [], "goals": []}
     if not user_id:
         return empty
     import gw2_store
@@ -499,7 +501,7 @@ def export_user_data(user_id: str, schedule_manager: Any = None) -> dict:
          lambda: count_conversation_checkpoints(user_id)),
         ("workspace_path", None, lambda: get_workspace_for_export(user_id)),
         ("relays", {}, lambda: export_relay(user_id)),
-        ("gw2", {"registered": False, "keys": []}, lambda: export_gw2(user_id)),
+        ("gw2", {"registered": False, "keys": [], "goals": []}, lambda: export_gw2(user_id)),
     )
     data: dict = {
         "user_id": resolved,

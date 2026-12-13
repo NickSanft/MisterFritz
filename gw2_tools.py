@@ -1,5 +1,5 @@
 """Guild Wars 2's tools, and who is offered them (plans/15-guild-wars-2.md, G5
-and G6; plans/16, L2 to L4).
+and G6; plans/16, L2 to L5).
 
 - **The gate.** gate(surface, private) is the half that goes by where a turn
   came from. mister_fritz._per_user_tools adds the other half: a usable key of
@@ -41,6 +41,10 @@ and G6; plans/16, L2 to L4).
   make one tree, so a material counts once. What is still to get is priced
   at the trading post's lowest listings, as an estimate that names what
   it doesn't sell.
+- **A saved goal** (L5): gw2_goal keeps a legendary or set gw2_legendary
+  can plan, by its whole name (gw2_store.set_goal), for somebody
+  gw2_legendary serves; gw2_legendary with no name answers for it. Neither
+  sends a key for it.
 """
 from __future__ import annotations
 
@@ -51,7 +55,7 @@ import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Literal
+from typing import Literal, NamedTuple
 
 import httpx
 from langchain_core.runnables import RunnableConfig
@@ -72,7 +76,7 @@ SURFACES = frozenset({"discord", "telegram", "desk", "scheduler"})
 WEB = "web"
 
 # Every tool this module makes.
-NAMES = frozenset({"gw2_account", "gw2_wallet", "gw2_prices", "gw2_find_item", "gw2_legendary"})
+NAMES = frozenset({"gw2_account", "gw2_wallet", "gw2_prices", "gw2_find_item", "gw2_legendary", "gw2_goal"})
 
 # The most a tool tells the model, in characters.
 MAX_CHARS = 3000
@@ -1291,7 +1295,7 @@ FIND_LINE = ("Where the person's own Guild Wars 2 items are: the bank, material 
              "legendary armory.")
 
 
-# ── gw2_legendary (plans/16, L2 to L4) ───────────────────────────────────────
+# ── gw2_legendary and gw2_goal (plans/16, L2 to L5) ─────────────────────────
 
 LEGENDARY_CHOICES = 8   # names listed when a name matches several legendaries
 # Said when gw2_data/forge.json is missing or breaks a rule (gw2_forge).
@@ -1515,8 +1519,19 @@ def _set_words(asked: str) -> tuple[str, str | None]:
     return " ".join(kept), weight
 
 
+class _Target(NamedTuple):
+    """What _legendary_target found: the recipe data, the tree, a set's
+    title, and what it is saved as (gw2_store.set_goal): its whole name,
+    and a set's weight."""
+
+    forge: gw2_forge.Forge
+    tree: gw2_legendary.Tree
+    title: str | None
+    goal: tuple[str, str | None]
+
+
 def _legendary_set(forge: gw2_forge.Forge, pieces, asked: str, weight,
-                   matched: list[int]) -> tuple[str | None, tuple | None]:
+                   matched: list[int]) -> tuple[str | None, _Target | None]:
     """As _legendary_target, for the armor set `asked` names among
     `pieces`: by its whole name, else by every word, when every target
     the name `matched` is in the sets it names (so "Mist" still lists a
@@ -1544,13 +1559,14 @@ def _legendary_set(forge: gw2_forge.Forge, pieces, asked: str, weight,
     if stuck:
         return (f"I can't plan the {picked.lower()} {name} set: my recipe data, from {_day(forge.retrieved)}, has no "
                 f"recipe, vendor or container for {_and(stuck)}."), None
-    return None, (forge, gw2_legendary.tree(forge, *ids), f"the {picked.lower()} {name} set")
+    return None, _Target(forge, gw2_legendary.tree(forge, *ids), f"the {picked.lower()} {name} set",
+                         (name, picked.lower()))
 
 
-def _legendary_target(name, weight=None) -> tuple[str | None, tuple | None]:
-    """(None, (the recipe data, the tree[, the set's title])) for the one
-    legendary, or armor set with `weight`, that `name` names, which it can
-    plan; else (what to say, None). A weight in the name ("Obsidian
+def _legendary_target(name, weight=None) -> tuple[str | None, _Target | None]:
+    """(None, the _Target) for the one legendary, or armor set with
+    `weight`, that `name` names, which it can plan; else (what to say,
+    None). A weight in the name ("Obsidian
     Heavy") serves when `weight` is not given. Nobody is sent a key, and
     the account is not read: for a set, ArenaNet's public item details
     are."""
@@ -1589,7 +1605,7 @@ def _legendary_target(name, weight=None) -> tuple[str | None, tuple | None]:
                 "or container for it."), None
     if len(placed) > 1:
         return f"{len(placed)} legendaries are called {names[0]}, and I can't tell them apart yet.", None
-    return None, (forge, gw2_legendary.tree(forge, placed[0]))
+    return None, _Target(forge, gw2_legendary.tree(forge, placed[0]), None, (names[0], None))
 
 
 def _part(forge: gw2_forge.Forge, key) -> str:
@@ -1824,20 +1840,69 @@ def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree, title: str | None = 
     return _fitted(lines, after + reads.unread())
 
 
-def legendary(user_id: str, config, name: str, weight: str | None = None, *, called: str = "gw2_legendary") -> str:
+# Said by gw2_goal and /gw2 goal.
+NO_GOAL_SAVED = "You have no Guild Wars 2 goal saved."
+GOAL_CLEARED = "I have deleted the Guild Wars 2 goal you saved."
+# Said when gw2_legendary is given no name, and no goal is saved.
+NO_GOAL = ("Which legendary? Give its name, or save one as your goal (/gw2 goal set on Discord) and I'll "
+           "answer for it when you name none.")
+
+
+def _goal_shown(kept: gw2_store.Goal) -> str:
+    return f"the {kept.weight} {kept.name} set" if kept.weight else kept.name
+
+
+def legendary(user_id: str, config, name: str | None, weight: str | None = None, *,
+              called: str = "gw2_legendary") -> str:
     """How far one is from a legendary, or an armor set of `weight`, for
-    gw2_legendary and /gw2 legendary."""
+    gw2_legendary and /gw2 legendary: with no name, from the goal saved
+    (gw2_store.goal)."""
     chosen: list = []
 
     def first():
         # The recipe data, before the key is claimed: a name it can't plan
         # sends no key.
-        said, found = _legendary_target(name, weight)
+        asked, of = name, weight
+        if not _tidy(name):
+            kept = gw2_store.goal(user_id)
+            if kept is None:
+                return NO_GOAL
+            asked, of = kept.name, kept.weight
+        said, found = _legendary_target(asked, of)
         chosen.append(found)
         return said
 
-    return _answer(user_id, config, called, ("inventories",),
-                   lambda key, taken, granted: _legendary(_Reads(key, granted, taken), *chosen[0]), first=first)
+    def work(key, taken, granted):
+        found = chosen[0]
+        return _legendary(_Reads(key, granted, taken), found.forge, found.tree, found.title)
+
+    return _answer(user_id, config, called, ("inventories",), work, first=first)
+
+
+def goal(user_id: str, config, name: str | None = None, weight: str | None = None, *, clear: bool = False,
+         called: str = "gw2_goal") -> str:
+    """The person's saved goal, for gw2_goal and /gw2 goal set: with
+    `name`, the legendary, or armor set of `weight`, it names saved by its
+    whole name, once it can be planned; with `clear`, deleted; with
+    neither, said. Only for somebody gw2_legendary serves (_answer: a
+    usable key with inventories), and no key is sent."""
+    def first():
+        if clear:
+            return GOAL_CLEARED if gw2_store.clear_goal_of(user_id) else NO_GOAL_SAVED
+        if not _tidy(name):
+            kept = gw2_store.goal(user_id)
+            return f"Your Guild Wars 2 goal is {_goal_shown(kept)}." if kept is not None else NO_GOAL_SAVED
+        said, found = _legendary_target(name, weight)
+        if said is not None:
+            return said
+        kept = gw2_store.set_goal(user_id, *found.goal)
+        if kept is None:
+            return NO_KEY
+        return (f"I shall keep {_goal_shown(kept)} in mind as your goal. Ask how far you are from your goal, "
+                "or use /gw2 legendary without a name, and I'll answer for it.")
+
+    # first() always answers, so the key is never claimed.
+    return _answer(user_id, config, called, ("inventories",), lambda key, taken, granted: NO_KEY, first=first)
 
 
 def legendary_names(typed: str) -> list[str]:
@@ -1859,13 +1924,13 @@ def legendary_names(typed: str) -> list[str]:
 
 def _make_legendary(user_id: str) -> BaseTool:
     @tool(parse_docstring=True)
-    def gw2_legendary(config: RunnableConfig, name: str,
+    def gw2_legendary(config: RunnableConfig, name: str | None = None,
                       weight: Literal["light", "medium", "heavy"] | None = None) -> str:
         """How far the person is from a Guild Wars 2 legendary, or a legendary armor set: what they hold toward it, what is still to make, in order, the materials and currencies still to get and roughly what they cost on the trading post, and the collections still open on the way.
 
         Args:
             config: The RunnableConfig.
-            name: The legendary's name, such as "Twilight", "Aurene's Insight" or "Perfected Envoy Helmet", or an armor set's, such as "Perfected Envoy".
+            name: The legendary's name, such as "Twilight", "Aurene's Insight" or "Perfected Envoy Helmet", or an armor set's, such as "Perfected Envoy". Leave it out when they ask about their goal, or how far they are, without naming one: their saved goal is used.
             weight: An armor set's weight class. Ask the person for it, never guess.
         """
         return legendary(user_id, config, name, weight)
@@ -1873,9 +1938,28 @@ def _make_legendary(user_id: str) -> BaseTool:
     return gw2_legendary
 
 
+def _make_goal(user_id: str) -> BaseTool:
+    @tool(parse_docstring=True)
+    def gw2_goal(config: RunnableConfig, name: str | None = None,
+                 weight: Literal["light", "medium", "heavy"] | None = None, clear: bool = False) -> str:
+        """The person's saved Guild Wars 2 goal: a legendary, or legendary armor set, that gw2_legendary answers for when they ask how far they are without naming one. With a name, saves it in place of any other; with clear, deletes it; with neither, says what it is. Save one only when they ask you to keep it in mind or make it their goal.
+
+        Args:
+            config: The RunnableConfig.
+            name: The legendary's or armor set's name, as gw2_legendary takes it.
+            weight: An armor set's weight class. Ask the person for it, never guess.
+            clear: Delete their goal.
+        """
+        return goal(user_id, config, name, weight, clear=clear)
+
+    return gw2_goal
+
+
 LEGENDARY_LINE = ("How far the person is from a Guild Wars 2 legendary (a weapon, an armor piece or set, or "
-                  "another): what they hold toward it, what is still to make, what is still to get and roughly "
-                  "its cost, and the collections on the way.")
+                  "another), or from their saved goal: what they hold toward it, what is still to make, what is "
+                  "still to get and roughly its cost, and the collections on the way.")
+GOAL_LINE = ("The person's saved Guild Wars 2 goal, a legendary or armor set: save it, say it, or delete it. "
+             "gw2_legendary answers for it when they name none.")
 
 
 # ── Character names, for /gw2 equip's autocomplete ──────────────────────────
@@ -1960,4 +2044,5 @@ def make_gw2_tools(user_id: str, permissions) -> dict[str, tuple[BaseTool, str]]
     if "inventories" in granted:
         tools["gw2_find_item"] = (_make_find(user_id), FIND_LINE)
         tools["gw2_legendary"] = (_make_legendary(user_id), LEGENDARY_LINE)
+        tools["gw2_goal"] = (_make_goal(user_id), GOAL_LINE)
     return tools

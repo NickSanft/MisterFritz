@@ -139,9 +139,10 @@ class TestEveryCommandIsDocumented(unittest.TestCase):
         tree = ast.parse(source)
         names = set()
         for node in ast.walk(tree):
-            # app_commands.Group(name="relay", ...) at class scope
+            # app_commands.Group(name="relay", ...) at class scope; not a
+            # subgroup (parent=gw2), whose name is no top-level command
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
-                    and node.func.attr == "Group":
+                    and node.func.attr == "Group" and not any(k.arg == "parent" for k in node.keywords):
                 for keyword in node.keywords:
                     if keyword.arg == "name" and isinstance(keyword.value, ast.Constant):
                         names.add(keyword.value.value)

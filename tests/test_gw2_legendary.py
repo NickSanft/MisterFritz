@@ -542,7 +542,8 @@ class TestANameItCannotPlan(LegendaryCase):
         self.assertTrue(self.said("sunblade shard").startswith("My recipe data"))
 
     def test_no_name(self):
-        self.assertEqual(self.said("   "), "Which legendary? Give its name.")
+        # And no goal saved (L5).
+        self.assertEqual(self.said("   "), gw2_tools.NO_GOAL)
         self.assertEqual(self.requests, [])
 
     def test_recipe_data_it_cannot_read(self):
@@ -955,6 +956,7 @@ class TestTheTool(LegendaryCase):
         made = gw2_tools.make_gw2_tools("discord-1", ("account", "inventories"))
         self.assertEqual(made["gw2_legendary"][1], gw2_tools.LEGENDARY_LINE)
         self.assertEqual(set(made["gw2_legendary"][0].args), {"name", "weight"})
+        self.assertIn("gw2_goal", made)
         self.assertEqual(made["gw2_legendary"][0].args["weight"]["anyOf"][0]["enum"], ["light", "medium", "heavy"])
         self.assertIn("gw2_legendary", gw2_tools.NAMES)
         self.assertIn("gw2_legendary", mister_fritz.TOOL_NOTICES)
@@ -1307,6 +1309,119 @@ class TestTheRealData(unittest.TestCase):
                for k in gw2_legendary.tree(self.forge, t).cut}
         self.assertLessEqual(cut, {"Emblem of the Conqueror", "Emblem of the Avenger", "Grandmaster Mark Shard",
                                    "Box of Grandmaster Marks"})
+
+
+class TestTheGoal(LegendaryCase):
+    """plans/16, L5: a legendary kept in mind, which gw2_legendary answers
+    for when it is given no name."""
+
+    def goal(self, flags=None, **args):
+        return self.call(self.tool("gw2_goal"), flags, **args)
+
+    def test_saved_by_its_whole_name_and_answered_for(self):
+        flags = _Flags()
+        self.assertEqual(self.goal(flags, name="  sunblade "),
+                         "I shall keep Sunblade in mind as your goal. Ask how far you are from your goal, or use "
+                         "/gw2 legendary without a name, and I'll answer for it.")
+        self.assertTrue(flags.gw2_ran)
+        self.assertEqual((self.requests, self.keys_sent()), ([], []))
+        kept = gw2_store.goal("discord-1")
+        self.assertEqual((kept.name, kept.weight), ("Sunblade", None))
+        self.assertEqual(self.goal(), "Your Guild Wars 2 goal is Sunblade.")
+        self.assertEqual(self.requests, [])
+        named = self.plan("Sunblade")
+        self.assertTrue(named.startswith("What Sunblade takes"))
+        for unnamed in (None, "", "   "):
+            with self.subTest(name=unnamed):
+                self.assertEqual(self.plan(unnamed), named)
+        # A weight given with no name is the goal's, not this.
+        self.assertEqual(self.plan(None, weight="heavy"), named)
+
+    def test_one_at_a_time(self):
+        self.goal(name="sunblade")
+        self.goal(name="banner")
+        self.assertEqual(self.goal(), "Your Guild Wars 2 goal is Banner.")
+        self.assertTrue(self.plan(None).startswith("What Banner takes"))
+
+    def test_a_name_it_cannot_plan_is_not_saved(self):
+        for name, said in (("blade", "Several legendaries match: Sunblade, Sunblade Reborn, Twinblade. Ask by the "
+                                     "whole name."),
+                           ("unplaced", None), ("twinblade", None), ("sunblade reborn", None),
+                           ("nothing like it", None)):
+            with self.subTest(name=name):
+                answer = self.goal(name=name)
+                self.assertEqual(answer, said or self.plan(name))
+                self.assertIsNone(gw2_store.goal("discord-1"))
+        self.assertEqual(self.keys_sent(), [])
+
+    def test_none_saved(self):
+        self.assertEqual(self.goal(), gw2_tools.NO_GOAL_SAVED)
+        self.assertEqual(self.goal(clear=True), gw2_tools.NO_GOAL_SAVED)
+        self.assertEqual(self.plan(None), gw2_tools.NO_GOAL)
+        self.assertEqual(self.requests, [])
+
+    def test_cleared(self):
+        self.goal(name="sunblade")
+        # clear wins over a name given with it.
+        self.assertEqual(self.goal(name="twinblade", clear=True), gw2_tools.GOAL_CLEARED)
+        self.assertIsNone(gw2_store.goal("discord-1"))
+        self.assertEqual(self.plan(None), gw2_tools.NO_GOAL)
+
+    def test_cleared_by_the_resolved_id_once(self):
+        # The tool's id is resolved already: clear_goal would resolve it again.
+        asked = []
+        with patch.object(gw2_store, "clear_goal_of", lambda user: asked.append(user) or True):
+            self.assertEqual(self.goal(clear=True), gw2_tools.GOAL_CLEARED)
+        self.assertEqual(asked, ["discord-1"])
+
+    def test_a_goal_it_can_no_longer_plan(self):
+        gw2_store.set_goal("discord-1", "Gone Blade")
+        self.assertEqual(self.goal(), "Your Guild Wars 2 goal is Gone Blade.")
+        self.assertEqual(self.plan(None), self.plan("Gone Blade"))
+        self.assertEqual(self.keys_sent(), [])
+
+    def test_only_for_somebody_gw2_legendary_serves(self):
+        self.save(permissions=("account", "wallet"))
+        self.assertNotIn("gw2_goal", gw2_tools.make_gw2_tools("discord-1", ("account", "wallet")))
+        tool = gw2_tools._make_goal("discord-1")
+        for args in ({"name": "sunblade"}, {}, {"clear": True}):
+            with self.subTest(args=args):
+                self.assertEqual(self.call(tool, **args), str(gw2_client.ScopeMissing(("inventories",))))
+        self.assertIsNone(gw2_store.goal("discord-1"))
+        gw2_store.forget("discord-1")
+        self.assertEqual(self.call(tool, name="sunblade"), gw2_tools.NO_KEY)
+        self.assertEqual(self.requests, [])
+
+    def test_a_key_gone_before_it_is_kept(self):
+        with patch.object(gw2_store, "set_goal", return_value=None):
+            self.assertEqual(self.goal(name="sunblade"), gw2_tools.NO_KEY)
+
+    def test_the_tool(self):
+        made = gw2_tools.make_gw2_tools("discord-1", ("account", "inventories"))
+        self.assertEqual(made["gw2_goal"][1], gw2_tools.GOAL_LINE)
+        self.assertEqual(set(made["gw2_goal"][0].args), {"name", "weight", "clear"})
+        self.assertEqual(made["gw2_goal"][0].args["weight"]["anyOf"][0]["enum"], ["light", "medium", "heavy"])
+        self.assertIn("gw2_goal", gw2_tools.NAMES)
+        self.assertIn("gw2_goal", mister_fritz.TOOL_NOTICES)
+        self.assertNotIn("name", made["gw2_legendary"][0].tool_call_schema.model_json_schema().get("required", []))
+
+
+class TestASetAsTheGoal(SetsCase):
+
+    def test_kept_with_its_weight(self):
+        self.assertEqual(self.call(self.tool("gw2_goal"), name="dawn guard"),
+                         "Dawn Guard armor comes in light and heavy: ask again with its weight.")
+        self.assertIsNone(gw2_store.goal("discord-1"))
+        self.assertTrue(self.call(self.tool("gw2_goal"), name="dawn guard", weight="light").startswith(
+            "I shall keep the light Dawn Guard set in mind as your goal."))
+        self.assertEqual(gw2_store.goal("discord-1").weight, "light")
+        self.assertTrue(self.call(self.tool("gw2_goal"), name="heavy dawn guard armor").startswith(
+            "I shall keep the heavy Dawn Guard set in mind as your goal."))
+        kept = gw2_store.goal("discord-1")
+        self.assertEqual((kept.name, kept.weight), ("Dawn Guard", "heavy"))
+        self.assertEqual(self.call(self.tool("gw2_goal")), "Your Guild Wars 2 goal is the heavy Dawn Guard set.")
+        self.assertEqual(self.plan(None), self.plan("dawn guard", weight="heavy"))
+        self.assertTrue(self.plan(None).startswith("What the heavy Dawn Guard set takes"))
 
 
 if __name__ == "__main__":

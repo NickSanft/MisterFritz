@@ -748,7 +748,9 @@ class TestGuildWars2(PrivacyCase):
 
     def test_an_export_without_a_key_says_so(self):
         self.assertEqual(self.privacy.export_user_data("discord-1", None)["gw2"],
-                         {"registered": False, "keys": []})
+                         {"registered": False, "keys": [], "goals": []})
+        # Nobody: the store is not asked.
+        self.assertEqual(self.privacy.export_gw2(""), {"registered": False, "keys": [], "goals": []})
 
     def test_a_refusal_is_named_not_counted_as_nothing(self):
         self.store.save()
@@ -759,7 +761,7 @@ class TestGuildWars2(PrivacyCase):
         with patch("gw2_store.export", side_effect=sqlite3.OperationalError("database is locked")):
             data = self.privacy.export_user_data("discord-1", None)
         self.assertEqual(data["failed"], ["export_gw2"])
-        self.assertEqual(data["gw2"], {"registered": False, "keys": []})
+        self.assertEqual(data["gw2"], {"registered": False, "keys": [], "goals": []})
 
     def test_no_tables_are_made_by_asking(self):
         self.forget_all()
