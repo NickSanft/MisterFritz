@@ -125,8 +125,8 @@ gw2efficiency's crafting libraries (MIT, now unpublished) keep one recipe per it
 
 Two places, for each item in a tree:
 
-1. **ArenaNet's crafting recipes** (`/v2/recipes/search`, `/v2/recipes`). Asked for on demand, only for items in a tree, and cached in a `gw2_recipes` table beside the item index. The cache is dropped when the game build changes **or a day has passed**, as the index is, since the build has stalled before.
-2. **A data file in the repo, `data/gw2_forge.json`**, built by a script a person runs (`scripts/build_gw2_forge.py`). It holds, for the items reachable from the armory:
+1. **ArenaNet's crafting recipes** (`/v2/recipes/search`, `/v2/recipes`). *As built (L1):* the build script asks for them as it walks and stores them in the data file, with their recipe ids, so a tree needs no recipe requests at runtime. L2 may still ask ArenaNet for a recipe the file lacks.
+2. **A data file in the repo, `gw2_data/forge.json`**, built by a script a person runs (`scripts/build_gw2_forge.py`). It holds, for the items reachable from the armory:
    - the **Mystic Forge recipes**;
    - the **vendor bundles** (an item bought for items and currencies);
    - the **container edges** (a forge result or a reward that is a container, and what it gives);
@@ -134,11 +134,11 @@ Two places, for each item in a tree:
    - the **sets** (each set's pieces by id and weight class) and the **achievement links** (§ Collections);
    - the stored materials to **expand** (§ Where a tree stops).
 
-   Each recipe has typed ingredients (`Item` or `Currency`; one that appears in two slots is summed, never keyed over), an output count, and its source. A random result has `guaranteed: false` and its expected count. Where an item has more than one recipe, the file marks the one the planner follows (the wiki's first, unless set by hand) and keeps the others, so an answer can say "or Gift of Desert Mastery". The script checks every id at ArenaNet's `/v2/items`, lists any armory item it could not reach, and records the source, its licence and the date. Where its data may come from is question 1, reopened (§ Open questions).
+   Each recipe has typed ingredients (`Item` or `Currency`; one that appears in two slots is summed, never keyed over), an output count, and its source. A random result has `guaranteed: false` and its expected count. Where an item has more than one recipe, the file marks the one the planner follows (the wiki's first, unless set by hand) and keeps the others, so an answer can say "or Gift of Desert Mastery". The script checks every id at ArenaNet's `/v2/items`, lists any armory item it could not reach, and records the source, its licence and the date. *As built (L1):* the data comes from the wiki's article pages, which its robots.txt allows (question 1, settled). The sets, the achievement links and the named leaves (achievements, reward tracks) are not in L1's file; L3 and L4 add them.
 
 **Fritz never contacts the wiki.** That keeps plan 15's "no wiki scraper" rule: the script is a developer's tool, like `merge_identity.py`, not something Fritz runs. Anything neither place covers is a leaf the answer names as "get it some other way". It is never guessed.
 
-**The file's licence.** Built from the wiki, it is GFDL 1.3, kept apart from the code: `data/gw2_forge.json` beside `data/GW2_FORGE_LICENSE` (the GFDL's text), crediting the Guild Wars 2 Wiki's contributors with the source and the date, and carrying ArenaNet's notice.
+**The file's licence.** Built from the wiki, it is GFDL 1.3, kept apart from the code: `gw2_data/forge.json` beside `gw2_data/LICENSE` (the GFDL's text), crediting the Guild Wars 2 Wiki's contributors with the source and the date, and carrying ArenaNet's notice.
 
 **Where a tree stops.** An item with a place in material storage (`/v2/materials`, public, cached daily) is a leaf: Fritz counts it and never expands it, **unless the data file lists it to expand**: Mystic Clover, and the time-gated ascended materials (Deldrimor Steel Ingot, Spiritwood Plank, Elonian Leather Square, Bolt of Damask). The rule still keeps out the promotion recipes, which use a higher tier to make more of it, and the runestones' vendor loop. A salvage edge, or a container a collection gives, is not followed: that item is a leaf the answer names with where it comes from (a Gen 1 precursor's collections, for one). A target that comes out of a container (Ancora, Selachimorpha) starts from the container. A recipe that leads back into its own branch is cut there, and a depth limit (10) stops anything else.
 
@@ -209,11 +209,19 @@ The experiments are done (§ Second pass):
 ### L1: the forge data (M). No visible change.
 
 - `scripts/build_gw2_forge.py`: a person runs it, from the source question 1 settles. From the wiki, it walks the trees a level at a time: one query per level, by output ids in OR batches of 20 to 50, two seconds apart, with `maxlag`, backing off on a 503 or a Retry-After. It keeps only what is reachable from the armory, resolves names without ids through `Has game id`, checks every id at ArenaNet, lists any armory item it could not reach, and writes the data with its source, licence and date.
-- `data/gw2_forge.json` and `data/GW2_FORGE_LICENSE`, committed.
+- `gw2_data/forge.json` and `gw2_data/LICENSE`, committed. (Not `data/`: that is the running bot's own folder, gitignored and mounted over by docker-compose and Kubernetes.)
 - `gw2_forge.py`, the loader: typed ingredients summed by id, at most four in a forge recipe, whole ids, no recipe that makes itself, one marked route per item; a broken file refused as a whole.
 - Tests on a small fixture.
 
 If question 1 waits on the wiki's administrators, L2 is built first, against a hand-written fixture, and goes live with L1.
+
+**As built (12 December 2026).** Question 1 was settled the other way (§ Open questions): the script reads only the wiki's article pages (`/wiki/<Title>`), which robots.txt allows, never `api.php` or `index.php`.
+- `scripts/build_gw2_forge.py` is a standalone developer's tool: the standard library and Beautiful Soup, no project imports, and never a key. It reads one page every 4 seconds and one ArenaNet request a second, with a generic user agent. It backs off on a 429 or a 5xx (Retry-After, else 30 seconds doubling, never more than 5 minutes), gives up after four tries, and stops on any other refusal. ArenaNet's stray 404s are asked again, then stop the run, rather than being taken as "no recipe". It stops past 3,000 pages. It keeps each page it read for a week, in a folder outside the repo, so an interrupted run picks up where it stopped and a later update reads what is current.
+- **The walk.** From each armory item, it walks only each item's route: ArenaNet's crafting recipe, else the page's first Mystic Forge box for that item, else the first vendor cost, else a container that always gives it. The other recipes are kept and their ingredients named, but not walked. A stored material is a leaf without a page read, unless it is on the expand list. Each page has to name the item it was read for (the infobox's item id or chat link, never a skill's), or nothing on it is used: titles can share a name. WvW and PvP armor shares one page across its exotic, ascended and legendary variants. Their ids come from the page's variants table, the legendary's forge box is the one headed "(legendary)", and only the vendor rows of that variant count. A greyed-out vendor ("currently unavailable") is no route, so Gift of Battle is a leaf. "10 for 1 Spirit Shard" is a bundle of ten. Clovers use the wiki's own average box (0.31 a combine), marked not guaranteed.
+- **The file.** Every id is checked at ArenaNet, which also names the items. A recipe that makes itself, a forge recipe of more than four ingredients, or an ingredient with no item page is dropped and named. Crafting comes first as the route, then the forge, a vendor, a container. The file lists each armory item it covers, and those it could not place with why. One recipe to a line, so an update reads as a diff.
+- **Updating it.** Run again when a legendary lands. Only the armory items the file lacks, or couldn't place, are walked. An item the file only named is walked when a new tree needs it, and what the file has recipes for is kept as it is. `--refresh` reads everything again into a new file; with `--only`, those trees are read again and merged in. Every file goes through the loader's own checks before it is written.
+- `gw2_forge.py` checks the file and refuses it whole, as planned. It is not yet imported at boot, so it joins `scripts/check_imports.py`'s list in L2.
+- Not in L1's file: sets, achievement links and named leaves (L3, L4).
 
 ### L2: trees and holdings (M). The tool and `/gw2 legendary` go live, for weapons and single armor pieces.
 
@@ -251,7 +259,7 @@ If question 1 waits on the wiki's administrators, L2 is built first, against a h
 
 ## Risks, ranked
 
-1. **The wiki's robots.txt disallows its API.** A script run by hand a few times a year is not a crawler, but it is against the letter of that file. Question 1 decides; asking the wiki's administrators first is the default.
+1. **The wiki's robots.txt disallows its API.** *Settled:* the script reads only article pages, which it allows, one every 4 seconds, and only when a person runs it.
 2. **The forge data goes stale or is wrong.** A new legendary or a changed recipe. Answers name the data's date, the build script is re-run when a legendary lands and lists any armory item it can't reach, and the loader refuses a broken file.
 3. **A failed batch undercounts.** ArenaNet's random 404s would make the planner say something is missing that is held. The holdings reader names any batch it could not read.
 4. **The GFDL is copyleft.** The data file stays GFDL, with its licence text and credit, apart from the code.
@@ -265,13 +273,14 @@ Each has a recommended default; this plan is written to the defaults.
 
 1. **Where do Mystic Forge recipes come from?** *Reopened by the second pass:* the wiki's licence allows a committed copy (GFDL 1.3), but its robots.txt disallows `api.php` to every client, and no other source both allows a copy and is complete. Fritz never contacts the wiki, whichever is chosen.
    - **Default: ask the wiki's administrators first**, on their noticeboard or Discord: a message the owner sends (Claude drafts it) about a developer's script, run by hand after game releases, a few dozen batched queries two seconds apart. With their yes, the script as planned; meanwhile L2 is built against a hand-written fixture.
+   - *Settled 2026-12-12:* the owner asked instead for a slow first read of the article pages robots.txt allows, cached in the repo and updated when asked. That is what L1 built. The message to the administrators stays optional.
    - A hand-written file for the legendary trees alone, checked id by id at the API, with no wiki requests: no outside dependency, but a few hundred recipes to write and keep current.
    - Starting from gw2-visualizer's GFDL file: quick, but it depends on a third party whose weekly job queries the same API.
 2. **What does the first version cover?** **Default: legendary weapons (every generation) and legendary armor (every set),** as asked. Trinkets, backpacks, runes, sigils and relics later.
 3. **Saved goals?** **Default: later (L5);** the first version answers "how far from X?" each time.
 4. **When is it built?** **Default: after G8 (the desk's Guild Wars 2 form),** as first planned, then the PR 17 follow-ups.
 5. **A cost estimate for what is short?** **Default: yes,** from trading-post buy prices, labelled as an estimate.
-6. **The data file's licence.** Built from the wiki, it has to be GFDL 1.3. **Default: yes, kept apart from the code** in `data/`, with the licence text and credit (the repo has no licence file of its own).
+6. **The data file's licence.** Built from the wiki, it has to be GFDL 1.3. **Default: yes, kept apart from the code** in `gw2_data/`, with the licence text and credit (the repo has no licence file of its own).
 
 *Answered 2026-12-12.* The owner chose the defaults for 1–4: a script-built forge file, weapons and armor first, saved goals later, and built after G8. Question 5 was not asked; its default stands. If L0 finds that the wiki's licence does not allow a committed copy, question 1 goes back to the owner before L1. *Second pass, the same day:* the licence allows it but the wiki's robots.txt does not, so question 1 is back with the owner, with question 6 beside it.
 
