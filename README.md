@@ -442,6 +442,7 @@ See [Direct-message relay](#direct-message-relay) for what the feature does.
 | `WHISPER_LANGUAGE` | — | Force a language (e.g. `en`) to skip auto-detection. Blank auto-detects. |
 | `WHISPER_BEAM_SIZE` | `5` | Higher is more accurate and slower. |
 | `WHISPER_INITIAL_PROMPT` | see `.env.example` | Seeds transcription with context, which helps with proper nouns and domain vocabulary. |
+| `WHISPER_VAD_FILTER` | `true` | Voice activity detection: what holds no speech is passed over before Whisper decodes it, so a clip of a quiet room comes back quickly. `false` has Whisper decode every clip. |
 | `FFMPEG_PATH` | auto-detected | Override the FFmpeg binary path. |
 | `FFPROBE_PATH` | auto-detected | Override the ffprobe binary path. |
 

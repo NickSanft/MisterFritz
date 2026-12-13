@@ -16,6 +16,7 @@ from fritz_utils import (
     WHISPER_INITIAL_PROMPT,
     WHISPER_LANGUAGE,
     WHISPER_MODEL,
+    WHISPER_VAD_FILTER,
 )
 from observability import METRICS
 
@@ -26,6 +27,7 @@ AudioSegment.ffprobe = FFPROBE_PATH
 logger = logging.getLogger(__name__)
 
 _whisper_model = None  # lazy-loaded singleton
+_vad_unusable = False  # set once Whisper's voice activity filter fails to load
 
 _TARGET_DBFS = -20.0      # normalise clips to this loudness level
 _SILENCE_THRESH_OFFSET = -16  # dB below clip dBFS → silence threshold
@@ -68,6 +70,25 @@ def _preprocess(audio: AudioSegment) -> AudioSegment:
     return audio
 
 
+def _transcribe_with(model, wav_path: str, kwargs: dict):
+    """model.transcribe, and without the voice activity filter, from then on,
+    if the filter can't load: faster-whisper's Silero needs onnxruntime, and
+    without it every clip failed, while the desk was still offered audio-in."""
+    global _vad_unusable
+    try:
+        return model.transcribe(wav_path, **kwargs)
+    except RuntimeError as e:
+        if not kwargs.get("vad_filter") or "onnxruntime" not in str(e):
+            raise
+        _vad_unusable = True
+        logger.warning(
+            "Whisper's voice activity filter can't load (%s). Clips are heard "
+            "without it from now on, a silent one slowly: install onnxruntime, "
+            "or set WHISPER_VAD_FILTER=false.", e,
+        )
+        return model.transcribe(wav_path, **{**kwargs, "vad_filter": False})
+
+
 def transcribe(audio_file_path: str) -> str | None:
     """
     Convert an audio file to text using local faster-whisper.
@@ -90,11 +111,14 @@ def transcribe(audio_file_path: str) -> str | None:
         kwargs = dict(
             beam_size=WHISPER_BEAM_SIZE,
             initial_prompt=WHISPER_INITIAL_PROMPT,
+            # What Silero hears no speech in is passed over, not decoded: a
+            # clip of a quiet room comes back "" quickly (see fritz_utils).
+            vad_filter=WHISPER_VAD_FILTER and not _vad_unusable,
         )
         if WHISPER_LANGUAGE:
             kwargs["language"] = WHISPER_LANGUAGE
 
-        segments, info = model.transcribe(wav_path, **kwargs)
+        segments, info = _transcribe_with(model, wav_path, kwargs)
         text = " ".join(seg.text for seg in segments).strip()
         # How much was heard at INFO, and the words only at DEBUG: they are
         # the speaker's. (main_discord logs a Discord voice note's so too.)

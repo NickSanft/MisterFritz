@@ -573,7 +573,9 @@ class TestDesktopCompanionKnobs(unittest.TestCase):
                          'os.environ.get("COMPANION_BIND", "127.0.0.1")',
                          '_at_least_one("COMPANION_MAX_CLIENTS", "2")',
                          'os.environ.get("COMPANION_TTS", "local")',
-                         'os.environ.get("GOOGLE_MCP_ENABLED", "false")'):
+                         'os.environ.get("GOOGLE_MCP_ENABLED", "false")',
+                         # On unless turned off: a silent clip is passed over.
+                         'os.environ.get("WHISPER_VAD_FILTER", "true")'):
             with self.subTest(expected=expected):
                 self.assertIn(expected, src)
 

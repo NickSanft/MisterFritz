@@ -62,10 +62,12 @@ class TestTranscribe(unittest.TestCase):
     def setUp(self):
         import stt
         stt._whisper_model = None
+        stt._vad_unusable = False
 
     def tearDown(self):
         import stt
         stt._whisper_model = None
+        stt._vad_unusable = False
 
     # ------------------------------------------------------------------
     # Happy path
@@ -415,6 +417,65 @@ class TestTranscribe(unittest.TestCase):
 
         _, kwargs = mock_model.transcribe.call_args
         self.assertEqual(kwargs.get("initial_prompt"), prompt)
+
+    def test_vad_filter_forwarded(self):
+        """WHISPER_VAD_FILTER is forwarded as vad_filter, on or off: on, a
+        clip of a quiet room is passed over rather than decoded."""
+        for on in (True, False):
+            with self.subTest(on=on):
+                stub, mock_model, _ = _make_faster_whisper_stub("test")
+                audio = _make_audio_mock()
+                with patch.dict(sys.modules, {"faster_whisper": stub}), \
+                     patch("stt.AudioSegment.from_file", return_value=audio), \
+                     patch("stt.detect_nonsilent", return_value=[[0, 1000]]), \
+                     patch("stt.WHISPER_VAD_FILTER", on), \
+                     patch("stt._whisper_model", None):
+                    import stt
+                    stt.transcribe("audio.ogg")
+                _, kwargs = mock_model.transcribe.call_args
+                self.assertIs(kwargs.get("vad_filter"), on)
+
+    def _heard(self, mock_model, stub):
+        audio = _make_audio_mock()
+        with patch.dict(sys.modules, {"faster_whisper": stub}), \
+             patch("stt.AudioSegment.from_file", return_value=audio), \
+             patch("stt.detect_nonsilent", return_value=[[0, 1000]]), \
+             patch("stt.WHISPER_VAD_FILTER", True):
+            import stt
+            return stt.transcribe("audio.ogg")
+
+    def test_heard_without_the_filter_from_then_on_when_it_cannot_load(self):
+        """faster-whisper raises this before a segment when onnxruntime is
+        missing or won't load: every clip failed, though audio-in was offered."""
+        stub, mock_model, _ = _make_faster_whisper_stub("hello")
+        heard = mock_model.transcribe.return_value
+        mock_model.transcribe.side_effect = [
+            RuntimeError("Applying the VAD filter requires the onnxruntime package"), heard, heard]
+        import stt
+        with self.assertLogs(stt.logger, "WARNING") as logs:
+            self.assertEqual(self._heard(mock_model, stub), "hello")
+        self.assertIn("WHISPER_VAD_FILTER=false", logs.output[0])
+        self.assertEqual([c.kwargs["vad_filter"] for c in mock_model.transcribe.call_args_list], [True, False])
+        self.assertEqual(self._heard(mock_model, stub), "hello")
+        self.assertEqual([c.kwargs["vad_filter"] for c in mock_model.transcribe.call_args_list],
+                         [True, False, False], "not tried again")
+
+    def test_any_other_failure_is_still_a_failure(self):
+        for error, vad in ((RuntimeError("CUDA failed"), True),
+                           (RuntimeError("requires the onnxruntime package"), False)):
+            with self.subTest(error=str(error), vad=vad):
+                stub, mock_model, _ = _make_faster_whisper_stub("hello")
+                mock_model.transcribe.side_effect = error
+                audio = _make_audio_mock()
+                with patch.dict(sys.modules, {"faster_whisper": stub}), \
+                     patch("stt.AudioSegment.from_file", return_value=audio), \
+                     patch("stt.detect_nonsilent", return_value=[[0, 1000]]), \
+                     patch("stt.WHISPER_VAD_FILTER", vad), \
+                     patch("stt._whisper_model", None):
+                    import stt
+                    self.assertIsNone(stt.transcribe("audio.ogg"))
+                self.assertEqual(mock_model.transcribe.call_count, 1)
+                self.assertFalse(stt._vad_unusable)
 
 
 if __name__ == "__main__":
