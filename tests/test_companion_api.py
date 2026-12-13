@@ -235,10 +235,24 @@ class CompanionTest(unittest.TestCase):
         ws.send_json({"type": "say", "turn_id": turn_id, "text": text})
         return self.until_idle(ws, turn_id)
 
-    def until_idle(self, ws, turn_id) -> list[dict]:
-        frames = []
-        while not frames or frames[-1] != {"type": "state", "turn_id": turn_id, "state": "idle"}:
+    def until_idle(self, ws, turn_id, frames=()) -> list[dict]:
+        """`frames`, then what comes, up to `turn_id` going idle."""
+        frames = list(frames)
+        while {"type": "state", "turn_id": turn_id, "state": "idle"} not in frames:
             frames.append(receive(ws))
+        return frames
+
+    def cancel(self, ws, turn_id) -> list[dict]:
+        """Cancel `turn_id` and wait till the brain has read the cancel:
+        frames are handled in order, so the pong to a ping sent after it
+        means it was. Returns what came before the pong. A test that opens
+        a turn's gate straight after sending a cancel can otherwise let
+        the turn finish first, uninterrupted (CI, 13 December 2026)."""
+        ws.send_json({"type": "cancel", "turn_id": turn_id})
+        ws.send_json({"type": "ping", "t": 99})
+        frames = []
+        while (frame := receive(ws)) != {"type": "pong", "t": 99}:
+            frames.append(frame)
         return frames
 
 
@@ -1082,9 +1096,9 @@ class TestTheAudioTurn(CompanionTest):
         self.assertTrue(self.transcribe.in_flight.wait(10))
         ws.send_json({"type": "say", "turn_id": "t2", "text": "and another"})
         self.assertEqual((receive(ws)["code"]), "busy", "one turn at a time, heard or thought")
-        ws.send_json({"type": "cancel", "turn_id": "a1"})
+        early = self.cancel(ws, "a1")
         gate.set()
-        frames = self.until_idle(ws, "a1")
+        frames = self.until_idle(ws, "a1", early)
         self.assertEqual(frames, [{"type": "done", "turn_id": "a1", "text": "", "images": [], "interrupted": True},
                                   {"type": "state", "turn_id": "a1", "state": "idle"}])
         self.assertEqual(self.fake.calls, [])
@@ -1209,9 +1223,9 @@ class TestSpokenReplies(CompanionTest):
         ws.send_bytes(SECOND)
         ws.send_json({"type": "audio_end", "turn_id": "a1"})
         self.assertTrue(self.fake.in_flight.wait(10))
-        ws.send_json({"type": "cancel", "turn_id": "a1"})
+        early = self.cancel(ws, "a1")
         gate.set()
-        frames = self.until_idle(ws, "a1")
+        frames = self.until_idle(ws, "a1", early)
         self.assertEqual(self.spoken(frames), [(0, "Good evening, sir.", False)], "no tail, and no final")
         done = next(f for f in frames if f["type"] == "done")
         self.assertTrue(done["interrupted"])
@@ -1326,9 +1340,9 @@ class TestHisMood(CompanionTest):
         ws, _ = self.desk()
         ws.send_json({"type": "say", "turn_id": "m3", "text": "go on"})
         self.assertTrue(self.fake.in_flight.wait(10))
-        ws.send_json({"type": "cancel", "turn_id": "m3"})
+        early = self.cancel(ws, "m3")
         gate.set()
-        frames = self.until_idle(ws, "m3")
+        frames = self.until_idle(ws, "m3", early)
         kinds = [f["type"] for f in frames]
         self.assertTrue(frames[kinds.index("done")]["interrupted"])
         self.assertLess(kinds.index("mood"), kinds.index("token"))
@@ -1600,9 +1614,9 @@ class TestWidgets(CompanionTest):
         self.widget(ws, "desk")
         ws.send_json({"type": "say", "turn_id": "w6", "text": "go on"})
         self.assertTrue(self.fake.in_flight.wait(10))
-        ws.send_json({"type": "cancel", "turn_id": "w6"})
+        early = self.cancel(ws, "w6")
         gate.set()
-        frames = self.until_idle(ws, "w6")
+        frames = self.until_idle(ws, "w6", early)
         self.assertTrue(next(f for f in frames if f["type"] == "done")["interrupted"])
         self.assertEqual(widgets._LAST, {})
 

@@ -882,8 +882,9 @@ class TheWrappedTool(_Loaded):
             self.tool().invoke({"query": "x"}, config=_config())
         self.assertFalse(google_mcp.signed_in())
         # Half an hour on, a call is made again (a refresh may have failed in
-        # passing).
-        later = google_mcp.time.monotonic() + google_mcp.SIGN_IN_PAUSE_S
+        # passing). A second past it: read in the same clock tick as the
+        # refusal, (t + 1800.0) - t can round below 1800.
+        later = google_mcp.time.monotonic() + google_mcp.SIGN_IN_PAUSE_S + 1
         with patch.object(google_mcp.time, "monotonic", return_value=later):
             self.assertTrue(google_mcp.signed_in())
             self.tool().invoke({"query": "x"}, config=_config())
