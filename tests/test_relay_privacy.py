@@ -21,7 +21,7 @@ import sqlite3
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import discord
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -294,7 +294,9 @@ class TestResolvedExactlyOnce(RelayPrivacyTestCase):
 
     def test_under_chained_links_forget_all_acts_on_the_next_hop_only(self):
         """Resolving in forget_all AND in each operation was two hops: /forget
-        all from A deleted C's workspace, among everything else."""
+        all from A deleted C's workspace, among everything else. One hop, and
+        then A itself, where Discord's /schedule add and /workspace enable
+        store (test_privacy.TestAForgetReachesTheAccountThatAsked)."""
         import workspace_store
         with patch.object(fritz_utils, "IDENTITY_LINKS", CHAINED), \
              patch.object(workspace_store, "remove", return_value=True) as remove, \
@@ -304,8 +306,9 @@ class TestResolvedExactlyOnce(RelayPrivacyTestCase):
             manager = MagicMock()
             manager.remove_all_for_user.return_value = 0
             privacy.forget_all(ACCOUNT_A, manager)
-        remove.assert_called_once_with(ACCOUNT_B)
-        manager.remove_all_for_user.assert_called_once_with(ACCOUNT_B)
+        self.assertEqual(remove.call_args_list, [call(ACCOUNT_B), call(ACCOUNT_A)])
+        self.assertEqual(manager.remove_all_for_user.call_args_list,
+                         [call(ACCOUNT_B), call(ACCOUNT_A)])
 
     def test_export_user_data_hands_every_store_the_id_as_given(self):
         stores = dict(export_memories=[], export_schedules=[],

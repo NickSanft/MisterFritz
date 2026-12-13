@@ -46,6 +46,35 @@ def _failed(operation: str, user_id: str, cause: BaseException) -> PrivacyOperat
     return PrivacyOperationFailed(operation, cause)
 
 
+def _reached_by(user_id: str) -> list[str]:
+    """Whose data a forget asked for as `user_id` removes: the identity
+    IDENTITY_LINKS treats it as, and then the account itself.
+
+    Resolving alone missed what is stored under the account as given.
+    Discord's /schedule add and /workspace enable store under the id that ran
+    them, and so does the name _identity records, all before anything
+    resolves; and whatever an account said before it was linked stays under
+    its own id. A /forget from a linked alt removed its main account's
+    schedules, reported success, and left the alt's own running.
+    relay_store._mine matches both for the same reason.
+
+    Not the ids of the identities linked TO `user_id`. The link says the alt
+    is the main account, not the other way round: the main account is never
+    shown what the alt made (/schedule list and /workspace status read the
+    id that ran them), and the link is the operator's configuration, which
+    can be wrong, while a forget cannot be undone. What the brain keeps for
+    an identity linked to this one is kept under this one's id, though, so
+    it goes with it: in a chain (c=b, b=a) a forget from b removes the
+    memories and conversation c has made since the link, and in a ring
+    (a=b, b=a) a forget from a removes b's. The startup check warns about
+    both.
+    """
+    if not user_id:
+        return []
+    resolved = resolve_identity(user_id)
+    return [resolved] if resolved == user_id else [resolved, user_id]
+
+
 def _sanitise_thread_id(user_id: str) -> str:
     """Thread id for an identity.
 
@@ -73,17 +102,19 @@ def forget_memories(user_id: str) -> int:
     # these functions and nowhere else, so an IDENTITY_LINKS alias was
     # honoured when forgetting memories but ignored when forgetting the
     # conversation, schedules or workspace — a /forget that reported
-    # success while leaving most of the person behind.
-    user_id = resolve_identity(user_id) if user_id else user_id
-    if not user_id:
+    # success while leaving most of the person behind. The account as
+    # given is forgotten too: see _reached_by.
+    identities = _reached_by(user_id)
+    if not identities:
         return 0
     # Lazy import: ChromaStore boots embeddings on first construction, and
     # we go through the singleton so the cost is paid once per process.
     from storage import get_default_chroma_store
     try:
-        return get_default_chroma_store().delete_namespace((str(user_id),))
+        store = get_default_chroma_store()
+        return sum(store.delete_namespace((str(identity),)) for identity in identities)
     except Exception as e:
-        raise _failed("forget_memories", user_id, e) from e
+        raise _failed("forget_memories", ", ".join(identities), e) from e
 
 
 def export_memories(user_id: str) -> list[dict]:
@@ -156,11 +187,12 @@ def forget_conversation(user_id: str, thread_id: str | None = None) -> int:
     # these functions and nowhere else, so an IDENTITY_LINKS alias was
     # honoured when forgetting memories but ignored when forgetting the
     # conversation, schedules or workspace — a /forget that reported
-    # success while leaving most of the person behind.
-    user_id = resolve_identity(user_id) if user_id else user_id
+    # success while leaving most of the person behind. Swept for the
+    # account as given too: see _reached_by.
+    identities = _reached_by(user_id)
+    user_id = identities[0] if identities else user_id
     if not user_id and not thread_id:
         return 0
-    sweep_channels = False
     if thread_id:
         # Used verbatim. It used to be re-stripped here, which was a fourth
         # place an id could be quietly altered — and a strip that removes one
@@ -168,41 +200,44 @@ def forget_conversation(user_id: str, thread_id: str | None = None) -> int:
         # "delete a different thread". The SQL is parameterised, so passing it
         # through is safe; a malformed thread id now matches zero rows, which
         # is visible, rather than silently retargeting.
-        pass
+        targets = [(thread_id, False, "thread_id = ?", (thread_id,))]
     else:
-        thread_id = _sanitise_thread_id(user_id)
-        sweep_channels = True
-    if not thread_id:
+        targets = [(t, True, *_sweep_where(t))
+                   for t in map(_sanitise_thread_id, identities) if t]
+    if not targets:
         return 0
-    if sweep_channels:
-        where, params = _sweep_where(thread_id)
-    else:
-        where = "thread_id = ?"
-        params = (thread_id,)
     # The desk widget's copy of the last desk exchange goes too (plan 14 PR
-    # 14): with the identity's whole conversation, or with its desk thread.
-    desk_of = user_id if sweep_channels else (
-        thread_id[: -len("#desktop")] if thread_id.endswith("#desktop") else None)
+    # 14): with each identity's whole conversation, or with its desk thread.
+    if thread_id:
+        desks = [thread_id[: -len("#desktop")]] if thread_id.endswith("#desktop") else []
+    else:
+        desks = identities
     try:
-        with _no_turn_in_flight(_threads_to_forget(thread_id, sweep_channels, where, params)):
-            if desk_of:
+        # Every gate at once, in one sorted list, so two forgets whose lists
+        # overlap still take them in the same order (see _no_turn_in_flight).
+        threads = sorted({t for target in targets for t in _threads_to_forget(*target)})
+        with _no_turn_in_flight(threads):
+            if desks:
                 import widgets
-                widgets.forget(desk_of)
+                for desk in desks:
+                    widgets.forget(desk)
             with sqlite3.connect(CHAT_DB_NAME) as conn:
-                cur1 = conn.execute(
-                    f"DELETE FROM checkpoints WHERE {where}", params,
-                )
-                cur2 = conn.execute(
-                    f"DELETE FROM writes WHERE {where}", params,
-                )
+                removed = 0
+                for _thread, _sweep, where, params in targets:
+                    removed += conn.execute(
+                        f"DELETE FROM checkpoints WHERE {where}", params,
+                    ).rowcount
+                    removed += conn.execute(
+                        f"DELETE FROM writes WHERE {where}", params,
+                    ).rowcount
                 conn.commit()
-                return cur1.rowcount + cur2.rowcount
+                return removed
     except sqlite3.OperationalError as e:
         # Tables may not exist yet on a fresh deployment — that's fine.
         logger.debug("forget_conversation: no checkpoint tables yet (%s)", e)
         return 0
     except Exception as e:
-        raise _failed("forget_conversation", user_id, e) from e
+        raise _failed("forget_conversation", ", ".join(identities) or user_id, e) from e
 
 
 def _threads_to_forget(thread_id: str, sweep_channels: bool, where: str, params: tuple) -> list[str]:
@@ -264,7 +299,10 @@ def count_conversation_checkpoints(user_id: str) -> int:
     try:
         with sqlite3.connect(CHAT_DB_NAME) as conn:
             # The same sweep as forget_conversation, so /export's count
-            # matches what /forget conversation would actually remove.
+            # matches what /forget conversation would actually remove, for
+            # the identity this resolves to. For a linked account /forget
+            # also sweeps the account's own threads (_reached_by), and this
+            # does not count those.
             where, params = _sweep_where(thread_id)
             (count,) = conn.execute(
                 f"SELECT COUNT(*) FROM checkpoints WHERE {where}", params,
@@ -282,19 +320,23 @@ def count_conversation_checkpoints(user_id: str) -> int:
 # ── Schedules (APScheduler-backed) ───────────────────────────────────────────
 
 def forget_schedules(user_id: str, schedule_manager: Any) -> int:
-    """Bulk-delete every schedule belonging to user_id."""
+    """Bulk-delete every schedule belonging to user_id.
+
+    Including those kept under the account as given, which is where
+    Discord's /schedule add puts them: see _reached_by.
+    """
     # Resolved HERE, at the entry point. It used to happen inside two of
     # these functions and nowhere else, so an IDENTITY_LINKS alias was
     # honoured when forgetting memories but ignored when forgetting the
     # conversation, schedules or workspace — a /forget that reported
     # success while leaving most of the person behind.
-    user_id = resolve_identity(user_id) if user_id else user_id
-    if not user_id or schedule_manager is None:
+    identities = _reached_by(user_id)
+    if not identities or schedule_manager is None:
         return 0
     try:
-        return schedule_manager.remove_all_for_user(user_id)
+        return sum(schedule_manager.remove_all_for_user(identity) for identity in identities)
     except Exception as e:
-        raise _failed("forget_schedules", user_id, e) from e
+        raise _failed("forget_schedules", ", ".join(identities), e) from e
 
 
 def export_schedules(user_id: str, schedule_manager: Any) -> list[dict]:
@@ -316,20 +358,26 @@ def export_schedules(user_id: str, schedule_manager: Any) -> list[dict]:
 # ── Workspace registration ──────────────────────────────────────────────────
 
 def forget_workspace(user_id: str) -> bool:
-    """Drop the user's workspace registration. Files on disk are kept."""
+    """Drop the user's workspace registration. Files on disk are kept.
+
+    Including the one kept under the account as given, which is where
+    Discord's /workspace enable puts it: see _reached_by.
+    """
     # Resolved HERE, at the entry point. It used to happen inside two of
     # these functions and nowhere else, so an IDENTITY_LINKS alias was
     # honoured when forgetting memories but ignored when forgetting the
     # conversation, schedules or workspace — a /forget that reported
     # success while leaving most of the person behind.
-    user_id = resolve_identity(user_id) if user_id else user_id
-    if not user_id:
+    identities = _reached_by(user_id)
+    if not identities:
         return False
     import workspace_store
     try:
-        return workspace_store.remove(user_id)
+        # A list, not any() over a generator: every one is removed, not
+        # only those up to the first that had a row.
+        return any([workspace_store.remove(identity) for identity in identities])
     except Exception as e:
-        raise _failed("forget_workspace", user_id, e) from e
+        raise _failed("forget_workspace", ", ".join(identities), e) from e
 
 
 def get_workspace_for_export(user_id: str) -> Optional[str]:
@@ -465,20 +513,25 @@ def forget_all(user_id: str, schedule_manager: Any = None) -> dict:
 
 
 def forget_alias(user_id: str) -> bool:
-    """Drop the identity → display-name mapping."""
+    """Drop the identity → display-name mapping.
+
+    Including the name recorded under the account as given, which is where
+    every Discord slash command records it: see _reached_by.
+    """
     # Resolved HERE, at the entry point. It used to happen inside two of
     # these functions and nowhere else, so an IDENTITY_LINKS alias was
     # honoured when forgetting memories but ignored when forgetting the
     # conversation, schedules or workspace — a /forget that reported
     # success while leaving most of the person behind.
-    user_id = resolve_identity(user_id) if user_id else user_id
-    if not user_id:
+    identities = _reached_by(user_id)
+    if not identities:
         return False
     import identity_store
     try:
-        return identity_store.forget(user_id)
+        # A list, as in forget_workspace: every name goes.
+        return any([identity_store.forget(identity) for identity in identities])
     except Exception as e:
-        raise _failed("forget_alias", user_id, e) from e
+        raise _failed("forget_alias", ", ".join(identities), e) from e
 
 
 def export_user_data(user_id: str, schedule_manager: Any = None) -> dict:

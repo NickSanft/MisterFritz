@@ -510,7 +510,7 @@ Then set `ROOT_USER` to the canonical form in `.env` — **before restarting, or
 
 ### Linking an identity you already used
 
-`IDENTITY_LINKS` changes where Fritz looks from its next start, not where things are: what he kept under an alias before it was linked (its memories, its conversation, the relay blocks it placed, its Guild Wars 2 key) stays under it, unread. `/forget` and `/export` on that surface reach only what they match by the id as typed (the relay's messages, the Guild Wars 2 key), not the memories or the conversation. `merge_identity.py` moves it, once. Add the link first, stop Fritz, then:
+`IDENTITY_LINKS` changes where Fritz looks from its next start, not where things are: what he kept under an alias before it was linked (its memories, its conversation, the relay blocks it placed, its Guild Wars 2 key) stays under it, unread. `/export` on that surface shows only what it matches by the id as typed (the relay's messages, the Guild Wars 2 key), not the memories or the conversation. A `/forget` run from a linked Discord account does remove them, with its schedules, workspace and name, as well as the primary's; a desk or a web login has no `/forget` of its own. `merge_identity.py` moves it, once. Add the link first, stop Fritz, then:
 
 ```bash
 python merge_identity.py discord-123456789

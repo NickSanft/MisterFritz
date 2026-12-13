@@ -4,10 +4,12 @@ One-time move: what Fritz keeps under an alias, into the identity it is linked t
 IDENTITY_LINKS makes one identity another's alias (alias=primary). From the
 next start every surface the alias speaks on reads and writes as the primary,
 and what Fritz kept under the alias before the link stays where it was: read
-by no surface. /forget all and /export from that surface still match some
-of it by the id as typed (the relay's messages, a Guild Wars 2 key), but not
-the memories, the profile or the conversation, which are filed under the
-primary from then on. This moves it, for an identity that was used before it
+by no surface. /export from that surface still shows only what it matches
+by the id as typed (the relay's messages, a Guild Wars 2 key), not the
+memories, the profile or the conversation, which are filed under the
+primary from then on. A /forget all run from a linked Discord account
+removes those too (privacy._reached_by); a desk or a web login has no
+/forget of its own. This moves it, for an identity that was used before it
 was linked (a Discord account linked to the identity a desk already uses,
 say).
 

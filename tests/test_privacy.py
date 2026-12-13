@@ -4,13 +4,14 @@ Tests for the /forget and /export deletion + export helpers in privacy.py.
 We exercise each forget_* function with mocked back-end stores so the tests
 don't require a live Chroma or an APScheduler instance.
 """
+import contextlib
 import importlib
 import os
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import fritz_utils
 
@@ -146,13 +147,18 @@ class TestForgetMemoriesPunctuatedId(unittest.TestCase):
 
     def test_a_linked_identity_is_resolved_before_deleting(self):
         # IDENTITY_LINKS folds web-alice into discord-1, so her memories live
-        # under discord-1 and that is what must be deleted.
+        # under discord-1 and that is what must be deleted — first. Then
+        # web-alice's own, which holds whatever she said before the link
+        # (TestAForgetReachesTheAccountThatAsked).
         import fritz_utils
-        with patch.object(fritz_utils, "IDENTITY_LINKS", {"web-alice": "discord-1"}):
-            self.assertEqual(
-                self._namespace_used_by(self.privacy.forget_memories, "web-alice"),
-                ("discord-1",),
-            )
+        self.storage.reset_default_chroma_store_for_tests()
+        store = MagicMock()
+        store.delete_namespace.return_value = 1
+        with patch.object(fritz_utils, "IDENTITY_LINKS", {"web-alice": "discord-1"}), \
+             patch("storage.ChromaStore", return_value=store):
+            self.privacy.forget_memories("web-alice")
+        self.assertEqual([c.args[0] for c in store.delete_namespace.call_args_list],
+                         [("discord-1",), ("web-alice",)])
 
 
 class TestForgetConversation(unittest.TestCase):
@@ -511,7 +517,10 @@ class TestIdentityIsResolvedEverywhere(unittest.TestCase):
         manager.remove_all_for_user.return_value = 0
         with patch.dict(fritz_utils.IDENTITY_LINKS, self.LINKS, clear=False):
             self.privacy.forget_schedules("web-nick", manager)
-        manager.remove_all_for_user.assert_called_once_with("discord-1")
+        # The resolved id, and then the account itself, where Discord's
+        # /schedule add stores (TestAForgetReachesTheAccountThatAsked).
+        self.assertEqual(manager.remove_all_for_user.call_args_list,
+                         [call("discord-1"), call("web-nick")])
 
     def test_an_unlinked_identity_is_unchanged(self):
         manager = MagicMock()
@@ -767,6 +776,206 @@ class TestGuildWars2(PrivacyCase):
         self.forget_all()
         self.privacy.export_user_data("discord-1", None)
         self.assertFalse({"gw2_keys", "gw2_meta"} & self.store.tables())
+
+class TestAForgetReachesTheAccountThatAsked(PrivacyCase):
+    """IDENTITY_LINKS=discord-2=discord-1: an alt, linked to a main account.
+
+    Discord's /schedule add and /workspace enable store under the account that
+    ran them, and _identity records that account's name under it too, all
+    before anything is resolved. Each forget resolved first and looked only
+    under discord-1, so a /forget run from discord-2 reported success and left
+    what discord-2 had made, and its schedules went on firing. So did anything
+    stored under discord-2 before the link was made.
+
+    The real stores, on one throwaway fritz.db, so what is asserted is what a
+    later /schedule list or /workspace status would find.
+    """
+
+    ALT, MAIN = "discord-2", "discord-1"
+
+    def setUp(self):
+        super().setUp()
+        import identity_store
+        import scheduler
+        import workspace_store
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        self.tmp = stack.enter_context(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))
+        db = os.path.join(self.tmp, "fritz.db")
+        for module in (scheduler, workspace_store, identity_store):
+            stack.enter_context(patch.object(module, "SCHEDULE_DB", db))
+        for module in (workspace_store, identity_store):
+            stack.enter_context(patch.object(module, "_INITIALISED", False))
+        stack.enter_context(patch.object(identity_store, "_NAME_CACHE", {}))
+        stack.enter_context(patch.object(self.privacy, "CHAT_DB_NAME",
+                                         os.path.join(self.tmp, "chat.db")))
+        stack.enter_context(patch.dict(fritz_utils.IDENTITY_LINKS, {self.ALT: self.MAIN}))
+        self.manager = scheduler.ScheduleManager(MagicMock())
+        self.manager.scheduler = MagicMock()   # no APScheduler thread
+        self.identity_store = identity_store
+        self.workspace_store = workspace_store
+
+    def schedule(self, user_id):
+        """What /schedule add does, with the id _identity gives it."""
+        return self.manager.add_schedule(user_id=user_id, channel_id=1, guild_id=None,
+                                         prompt=f"remind {user_id}", schedule_expr="1d")
+
+    def workspace(self, user_id):
+        path = os.path.join(self.tmp, user_id)
+        os.makedirs(path)
+        self.workspace_store.set_path(user_id, path)
+
+    def name(self, user_id):
+        """The name recorded under user_id itself, or "" if there is none.
+        Not display_name, which falls back to the id's bare part."""
+        names = {a["user_id"]: a["display_name"] for a in self.identity_store.list_all()}
+        return names.get(user_id, "")
+
+    def test_forget_schedules_from_the_alt_cancels_the_alts_own(self):
+        self.schedule(self.ALT)
+        self.schedule(self.MAIN)
+        self.assertEqual(self.privacy.forget_schedules(self.ALT, self.manager), 2)
+        self.assertEqual(self.manager.list_schedules(self.ALT), [])
+        self.assertEqual(self.manager.list_schedules(self.MAIN), [])
+
+    def test_forget_workspace_from_the_alt_drops_the_alts_own(self):
+        self.workspace(self.ALT)
+        self.assertTrue(self.privacy.forget_workspace(self.ALT))
+        self.assertIsNone(self.workspace_store.get(self.ALT))
+
+    def test_forget_alias_from_the_alt_drops_the_name_it_recorded(self):
+        self.identity_store.record(self.ALT, "Alt", "discord")
+        self.assertTrue(self.privacy.forget_alias(self.ALT))
+        self.assertEqual(self.name(self.ALT), "")
+
+    def test_forget_memories_from_the_alt_deletes_both_namespaces(self):
+        store = MagicMock()
+        store.delete_namespace.return_value = 1
+        with patch("storage.get_default_chroma_store", return_value=store):
+            self.assertEqual(self.privacy.forget_memories(self.ALT), 2)
+        self.assertEqual([c.args[0] for c in store.delete_namespace.call_args_list],
+                         [(self.MAIN,), (self.ALT,)])
+
+    def test_forget_conversation_from_the_alt_sweeps_both_threads(self):
+        with sqlite3.connect(self.privacy.CHAT_DB_NAME) as c:
+            c.execute("CREATE TABLE checkpoints (thread_id TEXT, blob TEXT)")
+            c.execute("CREATE TABLE writes (thread_id TEXT, blob TEXT)")
+            c.executemany("INSERT INTO checkpoints VALUES (?, 'x')",
+                          [(self.MAIN,), (self.ALT,), (f"{self.ALT}#111",), ("discord-20",)])
+        self.assertEqual(self.privacy.forget_conversation(self.ALT), 3)
+        with sqlite3.connect(self.privacy.CHAT_DB_NAME) as c:
+            left = [r[0] for r in c.execute("SELECT thread_id FROM checkpoints")]
+        self.assertEqual(left, ["discord-20"])
+
+    def test_a_forget_from_the_alt_waits_on_both_accounts_threads_in_order(self):
+        """A turn in flight on either account's threads would write its
+        conversation back after the delete, so every gate is taken, in
+        one sorted list (see _no_turn_in_flight)."""
+        held = []
+
+        def gates(threads):
+            held.append(list(threads))
+            return contextlib.nullcontext()
+
+        in_flight = [f"{self.ALT}#9", f"{self.MAIN}#7", "discord-3"]
+        with patch.object(self.privacy, "_no_turn_in_flight", gates), \
+             patch.object(self.privacy, "_brain_threads_in_flight", return_value=in_flight):
+            self.privacy.forget_conversation(self.ALT)
+        self.assertEqual(held, [[self.MAIN, f"{self.MAIN}#7", self.ALT, f"{self.ALT}#9"]])
+
+    def test_a_refusal_names_every_id_the_forget_acted_on(self):
+        store = MagicMock()
+        store.delete_namespace.side_effect = RuntimeError("refused")
+        with patch("storage.get_default_chroma_store", return_value=store), \
+             self.assertLogs(self.privacy.logger, "WARNING") as logs, \
+             self.assertRaises(self.privacy.PrivacyOperationFailed):
+            self.privacy.forget_memories(self.ALT)
+        self.assertIn(f"forget_memories failed for {self.MAIN}, {self.ALT}:", logs.output[0])
+
+    def test_forget_alias_from_the_alt_drops_both_names(self):
+        """Each goes, not only those up to the first that was there."""
+        self.identity_store.record(self.MAIN, "Main", "discord")
+        self.identity_store.record(self.ALT, "Alt", "discord")
+        self.assertTrue(self.privacy.forget_alias(self.ALT))
+        self.assertEqual((self.name(self.MAIN), self.name(self.ALT)), ("", ""))
+
+    def test_the_desk_widget_goes_for_both_from_the_alt_and_for_one_from_the_main(self):
+        """The desk's last exchange and note go with each conversation the
+        forget sweeps (plan 14 PR 14), so with both from the alt; from the
+        main account, only its own. A desk keeps them under the identity it
+        resolves to, so one is under the alt only in a chain: a desk linked
+        to the alt (a link is one hop)."""
+        import widgets
+        self.addCleanup(widgets._LAST.clear)
+        self.addCleanup(widgets._NOTES.clear)
+        desk = "desktop-pc"
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {desk: self.ALT}):
+            self.assertEqual(fritz_utils.resolve_identity(desk), self.ALT)
+        for asked, gone in ((self.MAIN, {self.MAIN}), (self.ALT, {self.MAIN, self.ALT})):
+            for who in (self.MAIN, self.ALT, "discord-3"):
+                widgets.record_exchange(who, "q", "a", None)
+                widgets.leave_note(who, "n")
+            self.privacy.forget_conversation(asked)
+            for who in (self.MAIN, self.ALT, "discord-3"):
+                payload = widgets.desk_payload(who)
+                self.assertEqual((payload.last is None, payload.note is None),
+                                 (who in gone, who in gone), (asked, who))
+
+    def test_forget_all_from_the_alt_leaves_nothing_under_the_alts_own_id(self):
+        self.schedule(self.ALT)
+        self.workspace(self.ALT)
+        self.identity_store.record(self.ALT, "Alt", "discord")
+        with patch("storage.get_default_chroma_store", return_value=MagicMock()), \
+             patch.object(self.privacy, "forget_relay", return_value=0):
+            result = self.privacy.forget_all(self.ALT, self.manager)
+        self.assertEqual((result["failed"], result["schedules"]), ([], 1))
+        self.assertEqual(self.manager.list_schedules(self.ALT), [])
+        self.assertIsNone(self.workspace_store.get(self.ALT))
+        self.assertEqual(self.name(self.ALT), "")
+
+    def test_a_forget_from_the_main_account_does_not_reach_the_alt(self):
+        """The link says discord-2 is discord-1, not the other way round. The
+        main account is never shown what the alt made (its /schedule list and
+        /workspace status read its own id), and the link is the operator's
+        configuration, so a forget from discord-1 cannot be what removes it."""
+        self.schedule(self.ALT)
+        self.workspace(self.ALT)
+        self.identity_store.record(self.ALT, "Alt", "discord")
+        with patch("storage.get_default_chroma_store", return_value=MagicMock()), \
+             patch.object(self.privacy, "forget_relay", return_value=0):
+            self.privacy.forget_all(self.MAIN, self.manager)
+        self.assertEqual(len(self.manager.list_schedules(self.ALT)), 1)
+        self.assertIsNotNone(self.workspace_store.get(self.ALT))
+        self.assertEqual(self.name(self.ALT), "Alt")
+
+    def test_a_chained_link_reaches_one_hop_and_no_further(self):
+        """discord-3=discord-2, discord-2=discord-1: discord-3 is treated as
+        discord-2, so its forget reaches discord-2 and itself, never
+        discord-1, which is the second hop resolve_identity does not take."""
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-3": self.ALT}):
+            for user_id in ("discord-3", self.ALT, self.MAIN):
+                self.schedule(user_id)
+            self.assertEqual(self.privacy.forget_schedules("discord-3", self.manager), 2)
+        self.assertEqual(len(self.manager.list_schedules(self.MAIN)), 1)
+        self.assertEqual(self.manager.list_schedules(self.ALT), [])
+        self.assertEqual(self.manager.list_schedules("discord-3"), [])
+
+    def test_from_the_middle_of_a_chain_it_takes_what_is_kept_under_its_id(self):
+        """discord-3=discord-2, discord-2=discord-1, forgotten from discord-2.
+        What the brain kept for discord-3 since the link is under discord-2
+        (discord-3 resolves there), so it goes with discord-2's own; what
+        discord-3's /schedule add stored under discord-3 does not."""
+        store = MagicMock()
+        store.delete_namespace.return_value = 1
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-3": self.ALT}):
+            for user_id in ("discord-3", self.ALT, self.MAIN):
+                self.schedule(user_id)
+            self.assertEqual(self.privacy.forget_schedules(self.ALT, self.manager), 2)
+            with patch("storage.get_default_chroma_store", return_value=store):
+                self.privacy.forget_memories(self.ALT)
+        self.assertEqual(len(self.manager.list_schedules("discord-3")), 1)
+        self.assertEqual([c.args[0] for c in store.delete_namespace.call_args_list],
+                         [(self.MAIN,), (self.ALT,)])
 
 
 if __name__ == "__main__":

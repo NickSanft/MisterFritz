@@ -8,8 +8,9 @@
 
 {% if linked_to %}
 {# IDENTITY_LINKS treats this identity as another. Every read and every delete
-   through privacy follows the link, so nothing here is read or forgotten that
-   way: its memories and conversations are the other one's. #}
+   through privacy follows the link (a forget acts on the id as given as well),
+   so nothing here is read or forgotten that way: its memories and
+   conversations are the other one's. #}
 <div class="card">
     <h2>{{ who }}</h2>
     <table>
@@ -69,7 +70,8 @@
         What <code>{{ user_id }}</code> says and remembers is <code>{{ linked_to }}</code>'s: its
         memories and conversations are on <a href="/users/{{ linked_to | urlencode }}">that page</a>,
         and so is Forget. Nothing can be forgotten from here. Whatever <code>{{ user_id }}</code>
-        said before it was linked is kept, unread, for as long as the link stays.
+        said before it was linked is kept, unread, for as long as the link stays{% if forgets_itself %},
+        unless a /forget run from it on Discord removes it{% endif %}.
     </p>
     {% endif %}
 </div>
@@ -84,7 +86,8 @@
         them, not the one it is treated as, so these are not on <code>{{ linked_to }}</code>'s page
         and its Forget does not remove them. A schedule here still runs, as
         <code>{{ linked_to }}</code>, and a workspace here is still used when this account talks to
-        Fritz on Discord.
+        Fritz on Discord.{% if forgets_itself %} A /forget all run from this account on Discord
+        removes them.{% endif %}
     </p>
     {% if own_workspace %}
     <table>

@@ -499,6 +499,12 @@ class TestALinkedIdentityIsNotItsOwnPerson(unittest.TestCase):
         self.assertIn(f"<h2>Kept under <code>{alt}</code> itself</h2>", card)
         self.assertIn(f"so these are not on <code>{self.OWNER}</code>'s page and its Forget does not remove them. "
                       f"A schedule here still runs, as <code>{self.OWNER}</code>", card)
+        # Its own /forget reaches them (privacy._reached_by); a desk has none,
+        # and its page still says only "for as long as the link stays."
+        self.assertIn("talks to Fritz on Discord. A /forget all run from this account on Discord removes them.",
+                      card)
+        self.assertIn(f"Whatever <code>{alt}</code> said before it was linked is kept, unread, for as long as the "
+                      "link stays, unless a /forget run from it on Discord removes it.", card)
         self.assertIn('<th>Workspace</th><td><code>/w/alt</code> <span class="muted">(this page cannot disable '
                       'it while the link stays: take the link out, then disable it here)</span>', card)
         self.assertIn("<td><code>s77</code></td> <td><code>0 9 * * *</code> "

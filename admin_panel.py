@@ -294,7 +294,8 @@ def _collect_users(schedule_manager) -> list[str]:
 def _linked_to(user_id: str) -> str | None:
     """Who IDENTITY_LINKS treats `user_id` as, if not as itself.
 
-    Every privacy function follows the link before it reads or deletes, so
+    Every privacy function follows the link before it reads or deletes (a
+    forget acts on the id as given as well: privacy._reached_by), so
     whatever is asked for a linked identity is answered for the other one. A
     desk has a row of its own here (its handshake records the PC's name), and
     linked to its owner that row was the owner's memories and schedules under
@@ -383,6 +384,10 @@ def _linked_context(user_id: str, linked_to: str, schedule_manager) -> dict:
         "linked_to_page": "/" not in linked_to,
         "own_schedules": schedules,
         "own_workspace": workspace,
+        # Discord is the one surface with a /forget of its own, and a
+        # /forget reaches what the account keeps under its own id as well
+        # as what the link reaches (privacy._reached_by).
+        "forgets_itself": split_user_id(user_id)[0] == "discord",
     }
 
 
