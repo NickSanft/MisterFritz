@@ -1935,6 +1935,86 @@ class TestATurnThatHitsItsBoundEndsInWords(unittest.TestCase):
             calls, reply = self._streamed("Let me try that again, sir.")
         self.assertEqual([a for _d, a, _r in calls][-1], reply)
 
+    class _ToolsThenLooping:
+        """A turn's own messages, as the agent's last values before the bound:
+        `before` from the history window, the turn's question, then `turn`.
+        Each of `streamed` is streamed as its own segment first."""
+
+        def __init__(self, turn, before=(), streamed=()):
+            self.turn, self.before, self.streamed = list(turn), list(before), list(streamed)
+
+        def stream(self, inputs, config=None, stream_mode=None):
+            from langgraph.errors import GraphRecursionError
+            for i, said in enumerate(self.streamed):
+                yield ("messages", (_chunk(said, f"s{i}"), {}))
+            yield ("values", {"messages": [*self.before, HumanMessage(content="do the thing"), *self.turn]})
+            raise GraphRecursionError("Recursion limit of 40 reached")
+
+    @staticmethod
+    def _call(name, n):
+        return AIMessage(content="", tool_calls=[{"name": name, "args": {}, "id": f"c{n}"}])
+
+    def _bounded(self, agent):
+        state = {"messages": [HumanMessage(content="do the thing", id="h1")],
+                 "image_paths": [], "user_image_paths": []}
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            return _run_executor(state, agent)["messages"][-1].content
+
+    def test_never_a_tools_raw_output(self):
+        """At AGENT_RECURSION_LIMIT the last message is a tool's: the reply
+        was its raw output and the note (PR 9's live check)."""
+        raw = '{"results": [{"url": "https://example.com", "snippet": "raw"}]}'
+        reply = self._bounded(self._ToolsThenLooping([
+            AIMessage(content="Let me look that up.", tool_calls=[{"name": "search_web", "args": {}, "id": "c0"}]),
+            ToolMessage(content=raw, name="search_web", tool_call_id="c0"),
+            AIMessage(content="One more try, sir.", tool_calls=[{"name": "search_web", "args": {}, "id": "c1"}]),
+            self._call("search_web", 2),
+            ToolMessage(content=raw, name="search_web", tool_call_id="c2"),
+        ]))
+        self.assertNotIn("results", reply)
+        self.assertTrue(reply.startswith("One more try, sir.\n\n"), reply)
+        self.assertIn("round in circles", reply)
+        self.assertNotIn("Let me look that up.", reply, "the last thing said, not every preamble")
+
+    def test_only_this_turns_words_without_their_mood(self):
+        # Nothing said in this turn: the note alone, never an answer from
+        # before the question.
+        reply = self._bounded(self._ToolsThenLooping(
+            [self._call("search_web", 0), ToolMessage(content="raw", name="search_web", tool_call_id="c0")],
+            before=[HumanMessage(content="and yesterday?"), AIMessage(content="An answer from yesterday.")]))
+        self.assertTrue(reply.startswith("I found myself going round in circles"), reply)
+        reply = self._bounded(self._ToolsThenLooping([
+            AIMessage(content="[mood:joy] Splendid, let me see.", tool_calls=[{"name": "x", "args": {}, "id": "c0"}]),
+            ToolMessage(content="raw", name="x", tool_call_id="c0")]))
+        self.assertTrue(reply.startswith("Splendid, let me see.\n\n"), reply)
+        # A part that was only a tag shows nothing, here or in the stream.
+        reply = self._bounded(self._ToolsThenLooping([
+            AIMessage(content="Let me see.", tool_calls=[{"name": "x", "args": {}, "id": "c0"}]),
+            ToolMessage(content="raw", name="x", tool_call_id="c0"),
+            AIMessage(content="[mood:joy]", tool_calls=[{"name": "x", "args": {}, "id": "c1"}]),
+            ToolMessage(content="raw", name="x", tool_call_id="c1")]))
+        self.assertTrue(reply.startswith("I found myself going round in circles"), reply)
+
+    def test_the_reply_is_what_the_stream_ended_on(self):
+        calls = []
+        state = {"messages": [HumanMessage(content="do the thing", id="h1")],
+                 "image_paths": [], "user_image_paths": []}
+        metadata = {"user_id": "tester", "streaming_callback": lambda d, a, r: calls.append((d, a, r))}
+        agent = self._ToolsThenLooping([
+            AIMessage(content="Let me look.", tool_calls=[{"name": "x", "args": {}, "id": "c0"}]),
+            ToolMessage(content="raw", name="x", tool_call_id="c0"),
+            AIMessage(content="Once more.", tool_calls=[{"name": "x", "args": {}, "id": "c1"}]),
+            ToolMessage(content="raw", name="x", tool_call_id="c1"),
+            self._call("x", 2), ToolMessage(content="raw", name="x", tool_call_id="c2"),
+        ], streamed=["Let me look.", "Once more."])
+        with patch.object(mister_fritz, "_get_conversation_agent", return_value=agent), \
+             patch.object(mister_fritz, "search_memories_internal", return_value="{}"), \
+             patch.object(mister_fritz, "get_user_profile", return_value={}), \
+             self.assertLogs(mister_fritz.logger, "WARNING"):
+            reply = executor(state, config={"metadata": metadata})["messages"][-1].content
+        self.assertEqual(calls[-1][1], reply)
+        self.assertTrue(reply.startswith("Once more.\n\n"), reply)
+
     def test_a_turn_that_does_not_hit_it_says_nothing_about_circles(self):
         state = {"messages": [HumanMessage(content="hello", id="h1")],
                  "image_paths": [], "user_image_paths": []}

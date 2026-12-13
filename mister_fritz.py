@@ -788,6 +788,27 @@ def _until_the_bound(stream, on_bound):
         on_bound()
 
 
+def _last_said(messages) -> str:
+    """What the model last wrote in this turn (after the turn's own
+    HumanMessage), without its leading mood tag: never a tool's output.
+
+    For a turn stopped at its super-step bound, whose last message is a
+    tool's output or a call for one, so taking messages[-1] as the reply
+    handed the person a tool's raw result (a search's JSON, say). It is what
+    the stream's current segment showed, too (its ends trimmed): a tool
+    call's empty text starts no segment there, and a part that was only a
+    tag shows nothing.
+    """
+    start = next((i + 1 for i in range(len(messages) - 1, -1, -1)
+                  if isinstance(messages[i], HumanMessage)), 0)
+    for msg in reversed(messages[start:]):
+        if isinstance(msg, AIMessage):
+            text = _chunk_text(msg)
+            if text:
+                return mood_tags.strip_leading(text)[1].strip()
+    return ""
+
+
 # What a reply cut short carries into the checkpoint, so the summariser and the
 # history window do not take it for something Fritz finished saying.
 INTERRUPTED_MARK = " [interrupted]"
@@ -1273,7 +1294,11 @@ def executor(state: EnhancedState, config: RunnableConfig):
         logger.warning("a turn hit the %d-super-step bound", AGENT_RECURSION_LIMIT)
         stopped = ("I found myself going round in circles with my own tools, so I "
                    "stopped. Do ask again, more narrowly if you can.")
-        resp = f"{resp.rstrip()}\n\n{stopped}" if str(resp).strip() else stopped
+        # The turn ends on a tool's output or a call for one, not an answer:
+        # the reply is what the model last said, as the stream showed it
+        # (its ends trimmed).
+        said = _last_said(final_state["messages"]) if final_state and "messages" in final_state else ""
+        resp = f"{said}\n\n{stopped}" if said else stopped
         # Streamed as well, or a spoken turn's voice stops on the last
         # preamble ("Let me try that again") and never says why.
         emitter.end_with(stopped)
