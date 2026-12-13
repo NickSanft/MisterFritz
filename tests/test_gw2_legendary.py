@@ -1,5 +1,5 @@
 """gw2_legendary and the gw2_legendary tool: plans/16-gw2-legendary-planner.md,
-L2 and L3 (the collections on the way). A small recipe file of our own (gw2_forge.parse, so it keeps the file's
+L2 to L4 (the collections on the way, armor sets and the cost). A small recipe file of our own (gw2_forge.parse, so it keeps the file's
 rules): first the tree and the netting alone, then the tool, with ArenaNet
 behind httpx.MockTransport (test_gw2_item_tools.ItemToolsCase).
 """
@@ -201,6 +201,20 @@ class TestNetting(unittest.TestCase):
         plan = gw2_legendary.net(self.tree, {(IT, 1): 2})
         self.assertEqual((plan.goes, plan.wanted, plan.took), ({}, {(IT, 1): 1}, {(IT, 1): 1}))
 
+    def test_a_set_is_one_tree_with_a_root_for_each_piece(self):
+        tree = gw2_legendary.tree(SETS, 41, 42, 41)
+        self.assertEqual((tree.target, tree.others, tree.roots), (41, (42,), ((IT, 41), (IT, 42))))
+        self.assertEqual(tree.order[:2], ((IT, 41), (IT, 42)))
+        plan = gw2_legendary.net(tree, {(IT, 47): 1})
+        self.assertEqual((plan.wanted[(IT, 47)], plan.took[(IT, 47)], plan.wanted[(IT, 10)]), (2, 1, 10))
+        self.assertEqual((gw2_legendary.tree(SETS, 41).roots, gw2_legendary.tree(SETS, 41).others), (((IT, 41),), ()))
+
+    def test_a_root_another_needs_comes_after_it(self):
+        tree = gw2_legendary.tree(FORGE, 2, 1)
+        self.assertEqual(len(tree.order), len(set(tree.order)))
+        self.assertLess(tree.order.index((IT, 1)), tree.order.index((IT, 2)))
+        self.assertEqual(gw2_legendary.net(tree, {}).wanted[(IT, 2)], 2)
+
     def test_a_count_is_rounded_up_once_float_error_forgiven(self):
         for count, rounded in ((31 / 0.31, 100), (100.2, 101), (3, 3), (0.5, 1), (2.0000000001, 2)):
             self.assertEqual(gw2_legendary.whole(count), rounded, count)
@@ -220,7 +234,7 @@ class LegendaryCase(ItemToolsCase):
         super().setUp()
         self.forge = FORGE
         for target, name, value in ((gw2_forge, "load", lambda path=None: self.forge),
-                                    (gw2_tools, "_COLLECTIONS", None)):
+                                    (gw2_tools, "_COLLECTIONS", None), (gw2_tools, "_ARMOR", None)):
             patcher = patch.object(target, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -231,9 +245,10 @@ class LegendaryCase(ItemToolsCase):
                      "/v2/account/legendaryarmory", "/v2/account/wallet", "/v2/account/recipes"):
             self.answer(path, _ok([]))
         self.answer("/v2/legendaryarmory", _armory(1, 5, 6, 7, 30, 31))
+        self.answer("/v2/commerce/prices", _ok([]))
 
-    def plan(self, name, flags=None):
-        return self.call(self.tool("gw2_legendary"), flags, name=name)
+    def plan(self, name, flags=None, **more):
+        return self.call(self.tool("gw2_legendary"), flags, name=name, **more)
 
     def paths(self) -> list[str]:
         return [r.url.path for r in self.requests]
@@ -271,7 +286,7 @@ class TestThePlan(LegendaryCase):
             SOURCE])
         self.assertTrue(flags.gw2_ran)
         self.assertEqual(self.paths(), [*_ACCOUNT_READS, "/v2/account/wallet", "/v2/account/recipes",
-                                        "/v2/achievements/categories"])
+                                        "/v2/commerce/prices", "/v2/achievements/categories"])
         self.assertEqual(self.sent_to("/v2/characters")[0].url.params["ids"], "all")
         self.assertEqual(len(self.keys_sent()), 7)
 
@@ -375,7 +390,7 @@ class TestThePlan(LegendaryCase):
 
     def test_no_wallet_read_when_nothing_costs_a_currency(self):
         self.plan("banner")
-        self.assertEqual(self.paths(), [*_ACCOUNT_READS, "/v2/achievements/categories"])
+        self.assertEqual(self.paths(), [*_ACCOUNT_READS, "/v2/commerce/prices", "/v2/achievements/categories"])
 
     def test_a_loop_s_item_is_still_to_get(self):
         self.assertEqual(self.plan("Banner").splitlines(), [
@@ -459,7 +474,7 @@ class TestWhatWasNotRead(LegendaryCase):
         self.assertEqual(said[-1], "Not searched: your legendary armory (needs the unlocks permission); your wallet "
                                    "(needs the wallet permission); which recipes you know (needs the unlocks "
                                    "permission).")
-        self.assertEqual(self.paths(), [*_ACCOUNT_READS[:4], "/v2/achievements/categories"])
+        self.assertEqual(self.paths(), [*_ACCOUNT_READS[:4], "/v2/commerce/prices", "/v2/achievements/categories"])
 
     def test_a_read_arenanet_fails_is_named(self):
         self.answer("/v2/account/wallet", httpx.Response(500, json={}))
@@ -642,6 +657,11 @@ class TestTheLinks(unittest.TestCase):
                         _achievement(2, "Sunblade I: A Self", 1, rewards=(55,), bits=[{"type": "Item", "id": 55}])])
         self.assertEqual(_linked(FORGE, 1, mine), {"Sunblade": ["Sunblade I: A Self", "Sunblade I: B Other"]})
 
+    def test_a_set_has_no_series(self):
+        mine = _parsed([_achievement(1, "Dawn Guard Helm: The Forging", 1)])
+        self.assertEqual(_linked(SETS, 41, mine), {"Dawn Guard Helm": ["Dawn Guard Helm: The Forging"]})
+        self.assertEqual(gw2_legendary.links(SETS, gw2_legendary.tree(SETS, 41, 42), mine), {})
+
     def test_a_title_counts_from_a_member_its_reward_places(self):
         mine = _parsed([_achievement(1, "Sunblade I: The Device", 1),
                         _achievement(2, "Sunblade III: Dawnblade", 1, rewards=(3,))])
@@ -737,8 +757,8 @@ class TestTheCollections(CollectionsCase):
             "- Sunblade II: The Perfected Daysword (for Dawnblade): 0 of 2 done.",
             "- Sunblade III: Dawnblade (for Dawnblade): 0 of 1 done."])
         self.assertEqual(said[-1], SOURCE)
-        self.assertEqual(self.paths()[-5:], ["/v2/account/recipes", "/v2/achievements/categories", "/v2/achievements",
-                                             "/v2/account/achievements", "/v2/items"])
+        self.assertEqual(self.paths()[-6:], ["/v2/account/recipes", "/v2/commerce/prices", "/v2/achievements/categories",
+                                             "/v2/achievements", "/v2/account/achievements", "/v2/items"])
         for path in ("/v2/achievements/categories", "/v2/achievements", "/v2/items"):
             self.assertIsNone(self.sent_to(path)[0].headers.get("Authorization"), path)
         self.assertEqual(self.sent_to("/v2/account/achievements")[0].url.params.get("ids"), None)
@@ -930,11 +950,12 @@ class TestTheIndex(CollectionsCase):
 
 class TestTheTool(LegendaryCase):
 
-    def test_offered_with_inventories_and_takes_only_a_name(self):
+    def test_offered_with_inventories_and_takes_a_name_and_a_weight(self):
         self.assertNotIn("gw2_legendary", gw2_tools.make_gw2_tools("discord-1", ("account", "wallet")))
         made = gw2_tools.make_gw2_tools("discord-1", ("account", "inventories"))
         self.assertEqual(made["gw2_legendary"][1], gw2_tools.LEGENDARY_LINE)
-        self.assertEqual(set(made["gw2_legendary"][0].args), {"name"})
+        self.assertEqual(set(made["gw2_legendary"][0].args), {"name", "weight"})
+        self.assertEqual(made["gw2_legendary"][0].args["weight"]["anyOf"][0]["enum"], ["light", "medium", "heavy"])
         self.assertIn("gw2_legendary", gw2_tools.NAMES)
         self.assertIn("gw2_legendary", mister_fritz.TOOL_NOTICES)
 
@@ -956,6 +977,271 @@ class TestTheTool(LegendaryCase):
         with patch.object(gw2_forge, "load", broken):
             self.assertEqual(gw2_tools.legendary_names("sun"), [])
         self.assertEqual(self.requests, [])
+
+
+# Armor (plans/16, L4), id: (name, weight, slot). 43, a coat, is "Sublime",
+# in its set all the same; 81 is aquatic, in no set; 82 is medium's one piece.
+_PIECES = {
+    41: ("Dawn Guard Helm", "Heavy", "Helm"), 42: ("Dawn Guard Pauldrons", "Heavy", "Shoulders"),
+    43: ("Sublime Dawn Guard Breastplate", "Heavy", "Coat"), 44: ("Dawn Guard Gauntlets", "Heavy", "Gloves"),
+    45: ("Dawn Guard Tassets", "Heavy", "Leggings"), 46: ("Dawn Guard Greaves", "Heavy", "Boots"),
+    51: ("Mistforged Dawn Guard Helm", "Heavy", "Helm"), 52: ("Mistforged Dawn Guard Pauldrons", "Heavy", "Shoulders"),
+    53: ("Mistforged Dawn Guard Breastplate", "Heavy", "Coat"), 54: ("Mistforged Dawn Guard Gauntlets", "Heavy", "Gloves"),
+    55: ("Mistforged Dawn Guard Tassets", "Heavy", "Leggings"), 56: ("Mistforged Dawn Guard Greaves", "Heavy", "Boots"),
+    61: ("Dawn Guard Cowl", "Light", "Helm"), 62: ("Dawn Guard Mantle", "Light", "Shoulders"),
+    63: ("Dawn Guard Vestments", "Light", "Coat"), 64: ("Dawn Guard Gloves", "Light", "Gloves"),
+    65: ("Dawn Guard Pants", "Light", "Leggings"), 66: ("Dawn Guard Shoes", "Light", "Boots"),
+    71: ("Dusk Light Crown", "Light", "Helm"), 72: ("Dusk Light Mantle", "Light", "Shoulders"),
+    73: ("Dusk Light Regalia", "Light", "Coat"), 74: ("Dusk Light Gloves", "Light", "Gloves"),
+    75: ("Dusk Light Pants", "Light", "Leggings"), 76: ("Dusk Light Shoes", "Light", "Boots"),
+    81: ("Aquahelm of the Tide", "Heavy", "HelmAquatic"), 82: ("Lone Mask", "Medium", "Helm"),
+}
+
+
+def _with_armor(data):
+    for i, (name, _, _) in _PIECES.items():
+        data["items"][str(i)] = name
+        data["targets"].append(i)
+        data["recipes"].append({"output": i, "source": "forge", "count": 1, "route": True,
+                                "ingredients": [_item(47, 1), _item(10, 5)]})
+    data["items"]["47"] = "Gift of the Guard"
+    data["stored"].append(47)
+
+
+SETS = _changed(_with_armor)
+_DETAILS = ([{"id": i, "type": "Armor", "details": {"type": slot, "weight_class": weight}}
+             for i, (_, weight, slot) in _PIECES.items()]
+            + [{"id": i, "type": "Weapon", "details": {"type": "Sword"}} for i in PLAN["targets"]])
+
+
+def _pieces(*ids):
+    return [gw2_legendary.Piece(i, _PIECES[i][1], _PIECES[i][2]) for i in ids]
+
+
+class TestTheSets(unittest.TestCase):
+
+    def test_by_name_then_weight_each_in_the_slots_order(self):
+        pieces = [*_pieces(*reversed(list(_PIECES))), gw2_legendary.Piece(999, "Heavy", "Helm"),  # 999: no name
+                  gw2_legendary.Piece(61, "Heavy", "HelmAquatic")]  # an aquatic helm with the set's words: in none
+        self.assertEqual(gw2_legendary.sets(SETS, pieces), {
+            "Dawn Guard": {"Heavy": (41, 42, 43, 44, 45, 46), "Light": (61, 62, 63, 64, 65, 66)},
+            "Mistforged Dawn Guard": {"Heavy": (51, 52, 53, 54, 55, 56)},
+            "Dusk": {"Light": (71, 72, 73, 74, 75, 76)}})
+
+    def test_a_slot_short_or_doubled_makes_no_set(self):
+        short = gw2_legendary.sets(SETS, [p for p in _pieces(*_PIECES) if p.id != 44])
+        self.assertEqual((set(short), set(short["Dawn Guard"])), ({"Dawn Guard", "Mistforged Dawn Guard", "Dusk"},
+                                                                  {"Light"}))
+        doubled = gw2_legendary.sets(SETS, [*_pieces(*_PIECES), gw2_legendary.Piece(61, "Heavy", "Helm")])
+        self.assertEqual(set(doubled["Dawn Guard"]), {"Light"})
+
+    def test_a_name_in_two_weights_is_one_set(self):
+        def shout(data):
+            _with_armor(data)
+            for i in range(61, 67):
+                data["items"][str(i)] = data["items"][str(i)].replace("Dawn Guard", "DAWN GUARD")
+        found = gw2_legendary.sets(_changed(shout), _pieces(*_PIECES))
+        self.assertEqual(found["DAWN GUARD"], {"Light": (61, 62, 63, 64, 65, 66), "Heavy": (41, 42, 43, 44, 45, 46)})
+        self.assertNotIn("Dawn Guard", found)
+
+
+class SetsCase(LegendaryCase):
+    """SETS as the recipe data, and ArenaNet's details of its targets."""
+
+    def setUp(self):
+        super().setUp()
+        self.forge = SETS
+        self.answer("/v2/items", _ok(_DETAILS))
+
+
+class TestASet(SetsCase):
+
+    def test_its_weight_is_asked_for_and_nothing_of_the_account_read(self):
+        self.assertEqual(self.plan("dawn guard"), "Dawn Guard armor comes in light and heavy: ask again with its weight.")
+        self.assertEqual(self.paths(), ["/v2/items"])
+        self.assertEqual(self.sent_to("/v2/items")[0].url.params["ids"], ",".join(map(str, sorted(SETS.targets))))
+        self.assertEqual(self.plan("dawn guard", weight="medium"),
+                         "Dawn Guard armor comes in light and heavy: ask again with its weight.")
+        self.assertEqual(self.paths(), ["/v2/items"])
+
+    def test_the_whole_name_wins_and_several_are_named(self):
+        said, found = gw2_tools._legendary_target("dawn guard", " Heavy ")
+        self.assertEqual((said, found[1].roots, found[2]),
+                         (None, tuple((IT, i) for i in range(41, 47)), "the heavy Dawn Guard set"))
+        # Every word, not any: "guard" alone is in both.
+        self.assertEqual(gw2_tools._legendary_target("guard mistforged", "heavy")[1][2],
+                         "the heavy Mistforged Dawn Guard set")
+        self.assertEqual(self.plan("guard", weight="heavy"),
+                         "Several armor sets match: Dawn Guard, Mistforged Dawn Guard. Ask by the whole name.")
+        with patch.object(gw2_tools, "LEGENDARY_CHOICES", 1):
+            self.assertEqual(self.plan("guard"), "Several armor sets match: Dawn Guard, and 1 more. Ask by the whole "
+                                                 "name.")
+
+    def test_planned_from_one_pool(self):
+        self.answer("/v2/account/bank", _ok([{"id": 47, "count": 3}, {"id": 42, "count": 1}]))
+        self.answer("/v2/account/legendaryarmory", _ok([{"id": 44, "count": 1}]))
+        self.assertEqual(self.plan("Dawn Guard", weight="heavy").splitlines(), [
+            "What the heavy Dawn Guard set takes, beyond what you hold:",
+            "Already yours: Dawn Guard Pauldrons (held), Dawn Guard Gauntlets (your legendary armory).",
+            "Still to get:",
+            "- 1 Gift of the Guard (4 needed, 3 held)",
+            "- 20 Ore",
+            "To make, first to last:",
+            "- 1 Dawn Guard Greaves: Mystic Forge",
+            "- 1 Dawn Guard Tassets: Mystic Forge",
+            "- 1 Sublime Dawn Guard Breastplate: Mystic Forge",
+            "- 1 Dawn Guard Helm: Mystic Forge",
+            SOURCE])
+        self.assertEqual(self.paths(), ["/v2/items", *_ACCOUNT_READS, "/v2/commerce/prices",
+                                        "/v2/achievements/categories"])
+
+    def test_one_piece_left_and_none(self):
+        self.answer("/v2/account/legendaryarmory", _ok([{"id": i, "count": 1} for i in range(41, 46)]))
+        said = self.plan("Dawn Guard", weight="heavy").splitlines()
+        self.assertEqual(said[:2], ["What the heavy Dawn Guard set takes, beyond what you hold:",
+                                    "Already yours: Dawn Guard Helm (your legendary armory), Dawn Guard Pauldrons "
+                                    "(your legendary armory), Sublime Dawn Guard Breastplate (your legendary armory), "
+                                    "Dawn Guard Gauntlets (your legendary armory), Dawn Guard Tassets (your legendary "
+                                    "armory)."])
+        self.assertIn("- 1 Dawn Guard Greaves: Mystic Forge", said)
+        self.answer("/v2/account/bank", _ok([{"id": 46, "count": 1}]))
+        self.assertEqual(self.plan("Dawn Guard", weight="heavy"),
+                         "The heavy Dawn Guard set is yours already: Dawn Guard Helm (your legendary armory), Dawn "
+                         "Guard Pauldrons (your legendary armory), Sublime Dawn Guard Breastplate (your legendary "
+                         "armory), Dawn Guard Gauntlets (your legendary armory), Dawn Guard Tassets (your legendary "
+                         "armory), Dawn Guard Greaves (held).")
+
+    def test_a_piece_it_cannot_plan(self):
+        def stuck(data):
+            _with_armor(data)
+            data["unreached"]["46"] = "no recipe, vendor or container the walk could read"
+            data["recipes"] = [r for r in data["recipes"] if r["output"] != 46]
+        self.forge = _changed(stuck)
+        self.assertEqual(self.plan("dawn guard", weight="heavy"),
+                         "I can't plan the heavy Dawn Guard set: my recipe data, from 12 December 2026, has no "
+                         "recipe, vendor or container for Dawn Guard Greaves.")
+
+    def test_the_pieces_unread_are_said_and_not_kept(self):
+        for answer in (httpx.Response(500, json={}), _ok(_DETAILS[1:]), _ok("nonsense")):
+            with self.subTest(answer=answer):
+                self.answer("/v2/items", answer)
+                said = self.plan("dawn guard")
+                self.assertTrue(said.startswith("Several legendaries match: Dawn Guard Cowl, "), said)
+                self.assertTrue(said.endswith(f"Ask by the whole name. {gw2_tools.ARMOR_UNREAD}"), said)
+                self.assertIsNone(gw2_tools._ARMOR)
+        self.assertEqual(self.plan("dawn guard armor"), "My recipe data (12 December 2026) has no legendary called "
+                                                        f"'dawn guard armor'. {gw2_tools.ARMOR_UNREAD}")
+
+    def test_a_weight_or_armor_in_the_name(self):
+        for name, weight, title in (("the heavy Dawn Guard armor", None, "the heavy Dawn Guard set"),
+                                    ("the legendary Dawn Guard armour set", "heavy", "the heavy Dawn Guard set"),
+                                    ("Dusk Light", None, "the light Dusk set"),
+                                    ("Dawn Guard Light", "heavy", "the heavy Dawn Guard set"),
+                                    ("Dawn Guard heavy light", None, "the heavy Dawn Guard set")):
+            with self.subTest(name=name, weight=weight):
+                said, found = gw2_tools._legendary_target(name, weight)
+                self.assertEqual((said, found[2]), (None, title))
+        self.assertEqual(self.plan("heavy armor"), "My recipe data (12 December 2026) has no legendary called "
+                                                   "'heavy armor'.")
+
+    def test_a_fragment_that_matches_more_than_sets_lists_them(self):
+        # "e" is in the Mistforged set's name alone, but also in weapons and in pieces of no set.
+        self.assertTrue(self.plan("e").startswith("Several legendaries match: "))
+        self.assertEqual(len(self.sent_to("/v2/items")), 1)
+
+    def test_the_cost_of_a_set_with_no_currency(self):
+        self.answer("/v2/commerce/prices", _ok([{"id": 47, "sells": {"unit_price": 100, "quantity": 9}},
+                                                {"id": 10, "sells": {"unit_price": 3, "quantity": 99}}]))
+        said = self.plan("dawn guard", weight="heavy").splitlines()
+        self.assertEqual(said[said.index("- 30 Ore") + 1],
+                         "At the trading post's lowest listings now, the items still to get come to about 6s 90c.")
+
+    def test_the_pieces_kept_a_day(self):
+        self.answer("/v2/items", _ok([*_DETAILS, 7, {"id": "41", "type": "Armor"},
+                                      {"id": 999, "type": "Armor", "details": {"weight_class": "Heavy"}}]))
+        self.plan("dawn guard")
+        self.plan("dawn guard")
+        self.assertEqual(len(self.sent_to("/v2/items")), 1)
+        self.assertIn(gw2_legendary.Piece(999, "Heavy", ""), gw2_tools._ARMOR[1])
+        later = time.monotonic() + gw2_tools._NAMES_TTL_S + 1
+        with patch.object(gw2_tools.time, "monotonic", return_value=later):
+            self.plan("dawn guard")
+        self.assertEqual(len(self.sent_to("/v2/items")), 2)
+
+    def test_asked_only_when_six_could_make_a_set(self):
+        self.assertTrue(self.plan("blade").startswith("Several legendaries match"))   # four
+        self.plan("Dawn Guard Helm")                                                  # one, by its whole name
+        self.assertEqual(self.sent_to("/v2/items"), [])
+        self.assertTrue(self.plan("es").startswith("Several legendaries match"))      # seven, and no set's
+        self.assertEqual(len(self.sent_to("/v2/items")), 1)
+
+    def test_set_names_offered_once_their_pieces_are_kept(self):
+        dusk = ["Dusk Light Crown", "Dusk Light Gloves", "Dusk Light Mantle", "Dusk Light Pants", "Dusk Light Regalia",
+                "Dusk Light Shoes"]
+        self.assertEqual(gw2_tools.legendary_names("dusk"), dusk)
+        self.assertEqual(self.plan("dusk"), "Dusk armor comes in light: ask again with its weight.")
+        self.assertEqual(gw2_tools.legendary_names("dusk"), ["Dusk", *dusk])
+        later = time.monotonic() + gw2_tools._NAMES_TTL_S + 1
+        with patch.object(gw2_tools.time, "monotonic", return_value=later):
+            self.assertEqual(gw2_tools.legendary_names("dusk"), dusk)
+        self.assertEqual(len(self.requests), 1)
+
+
+class TestTheCost(LegendaryCase):
+
+    PRICED = [{"id": 12, "buys": {"unit_price": 40, "quantity": 5}, "sells": {"unit_price": 50, "quantity": 100}},
+              {"id": 10, "buys": {"unit_price": 2, "quantity": 9}, "sells": {"unit_price": 3, "quantity": 9999}},
+              {"id": 13, "buys": {"unit_price": 900, "quantity": 1}, "sells": {"unit_price": 1000, "quantity": 0}}]
+
+    def cost(self) -> str:
+        said = self.plan("sunblade").splitlines()
+        return said[said.index("- 1 Spirit of Dawn, no recipe I know of") + 1]
+
+    def test_what_is_still_to_get_at_the_lowest_listings(self):
+        # About 33 Coin of the Realm at 50, about 433 Ore at 3.
+        self.answer("/v2/commerce/prices", _ok(self.PRICED))
+        self.assertEqual(self.cost(), "At the trading post's lowest listings now, the items still to get come to "
+                                      "about 29s 49c, leaving out what it doesn't sell (Gift of Battle, Spirit of "
+                                      "Dawn) and the currencies above.")
+        self.assertEqual(self.sent_to("/v2/commerce/prices")[0].url.params["ids"], "12,14,10,13")
+
+    def test_all_of_it_sold(self):
+        self.answer("/v2/commerce/prices", _ok([*self.PRICED[:2], {"id": 13, "sells": {"unit_price": 1, "quantity": 1}},
+                                                {"id": 14, "sells": {"unit_price": 2, "quantity": 1}}]))
+        self.assertEqual(self.cost(), "At the trading post's lowest listings now, the items still to get come to "
+                                      "about 29s 52c, leaving out the currencies above.")
+        # Every currency held: none left out.
+        self.answer("/v2/account/wallet", _ok([{"id": 1, "value": 50000}, {"id": 23, "value": 301},
+                                               {"id": 70, "value": 5}]))
+        self.assertEqual(self.cost(), "At the trading post's lowest listings now, the items still to get come to "
+                                      "about 29s 52c.")
+
+    def test_a_few_it_doesn_t_sell_named(self):
+        self.answer("/v2/commerce/prices", _ok([self.PRICED[1]]))
+        with patch.object(gw2_tools, "UNSOLD_SHOWN", 2):
+            self.assertEqual(self.cost(), "At the trading post's lowest listings now, the items still to get come "
+                                          "to about 12s 99c, leaving out what it doesn't sell (Coin of the Realm, "
+                                          "Gift of Battle, and 1 more) and the currencies above.")
+
+    def test_none_of_it_sold_is_not_said(self):
+        self.answer("/v2/commerce/prices", _ok([self.PRICED[2]]))
+        self.assertNotIn("trading post", self.plan("sunblade"))
+
+    def test_a_count_not_whole_is_priced_rounded_up(self):
+        plan = gw2_legendary.Plan(wanted={(IT, 10): 2.5}, took={}, goes={}, rough=frozenset())
+        self.answer("/v2/commerce/prices", _ok([self.PRICED[1]]))
+        self.assertEqual(gw2_tools._cost_lines(FORGE, gw2_legendary.tree(FORGE, 10), plan),
+                         ["At the trading post's lowest listings now, the items still to get come to about 9c."])
+
+    def test_the_prices_unread(self):
+        self.answer("/v2/commerce/prices", httpx.Response(500, json={}))
+        self.assertEqual(self.cost(), gw2_tools.COST_UNREAD)
+
+    def test_nothing_to_get_nothing_asked(self):
+        self.answer("/v2/account/bank", _ok([{"id": 2, "count": 1}, {"id": 3, "count": 1}, {"id": 4, "count": 1},
+                                             {"id": 10, "count": 100}]))
+        self.plan("sunblade")
+        self.assertEqual(self.sent_to("/v2/commerce/prices"), [])
 
 
 class TestTheRealData(unittest.TestCase):

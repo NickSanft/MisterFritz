@@ -2117,11 +2117,14 @@ class GW2Commands(commands.Cog):
         await self._data(interaction, share, "exchange", run)
 
     @gw2.command(name="legendary", description="How far you are from a Guild Wars 2 legendary, and what is still short")
-    @app_commands.describe(item="The legendary's name, such as \"Twilight\"", share=_GW2_SHARE)
+    @app_commands.describe(item="The legendary's name, such as \"Twilight\", or an armor set's",
+                           weight="An armor set's weight", share=_GW2_SHARE)
+    @app_commands.choices(weight=[app_commands.Choice(name=w, value=w.lower()) for w in ("Light", "Medium", "Heavy")])
     async def gw2_legendary(self, interaction: discord.Interaction, item: app_commands.Range[str, 1, 100],
-                            share: bool = False):
+                            weight: Optional[app_commands.Choice[str]] = None, share: bool = False):
+        chosen = weight.value if weight is not None else None
         await self._data(interaction, share, "legendary",
-                         lambda user: gw2_tools.legendary(user, None, item, called="/gw2 legendary"), item)
+                         lambda user: gw2_tools.legendary(user, None, item, chosen, called="/gw2 legendary"), item)
 
     @gw2_legendary.autocomplete("item")
     async def _gw2_legendary_item(self, interaction: discord.Interaction,

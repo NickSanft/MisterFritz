@@ -39,7 +39,7 @@ _COMMANDS = {
     "find": ({"item": "mystic coin"}, ("find_item", ("mystic coin",), {})),
     "price": ({"item": "mystic coin"}, ("prices", ("mystic coin",), {})),
     "exchange": ({"gold": 100, "gems": None}, ("prices", ("", 100, 0), {})),
-    "legendary": ({"item": "twilight"}, ("legendary", ("twilight",), {})),    # plans/16, L2
+    "legendary": ({"item": "twilight", "weight": None}, ("legendary", ("twilight", None), {})),  # plans/16
 }
 
 
@@ -105,6 +105,9 @@ class TestTheGroup(CommandsCase):
             self.assertEqual((parameter.required, parameter.min_value, parameter.max_value), (True, 1, longest))
         self.assertTrue(options["equip"]["character"].autocomplete)
         self.assertTrue(options["legendary"]["item"].autocomplete)
+        self.assertEqual([(c.name, c.value) for c in options["legendary"]["weight"].choices],
+                         [("Light", "light"), ("Medium", "medium"), ("Heavy", "heavy")])
+        self.assertFalse(options["legendary"]["weight"].required)
         self.assertEqual((options["wallet"]["currency"].required, options["wallet"]["currency"].max_value),
                          (False, 200))
 
@@ -201,6 +204,18 @@ class TestWhatEachRuns(CommandsCase):
                     interaction = await self.run_command(name)
                     self.assertEqual(calls, [(("discord-9", None, *args), kwargs, f"/gw2 {name}")])
                     self.assertEqual(self.said(interaction), [f"/gw2 {name} said"])
+
+    async def test_the_legendary_s_weight(self):
+        self.key()
+        calls = []
+
+        def fake(*given, called, **more):
+            calls.append(given[2:])
+            return "said"
+        with patch.object(gw2_tools, "legendary", fake):
+            await self.run_command("legendary", item="perfected envoy",
+                                   weight=discord.app_commands.Choice(name="Heavy", value="heavy"))
+        self.assertEqual(calls, [("perfected envoy", "heavy")])
 
     async def test_the_unlocks_kind_and_the_exchange_s_gems(self):
         self.key()

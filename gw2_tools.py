@@ -1,5 +1,5 @@
 """Guild Wars 2's tools, and who is offered them (plans/15-guild-wars-2.md, G5
-and G6; plans/16, L2 and L3).
+and G6; plans/16, L2 to L4).
 
 - **The gate.** gate(surface, private) is the half that goes by where a turn
   came from. mister_fritz._per_user_tools adds the other half: a usable key of
@@ -26,15 +26,21 @@ and G6; plans/16, L2 and L3).
   nor opens one (_public). gw2_find_item asks each place only with the
   permissions it needs and names the others; a name the index lacks sends
   nothing.
-- **Legendaries** (plans/16-gw2-legendary-planner.md, L2 and L3): gw2_legendary
+- **Legendaries** (plans/16-gw2-legendary-planner.md, L2 to L4): gw2_legendary
   finds the name in the recipe data (gw2_forge) and builds its tree
   (gw2_legendary) before the key is claimed, so a name it can't plan sends
-  nothing. Then what the account holds (_holdings, gw2_find_item's places),
-  its wallet, and the recipes it knows when one has to be learned, are
-  netted against the tree. A legendary armory copy is never an ingredient.
+  no key (a name of six pieces or more may ask ArenaNet's public item
+  details, for the armor sets). Then what the account holds (_holdings,
+  gw2_find_item's places), its wallet, and the recipes it knows when one
+  has to be learned, are netted against the tree. A legendary armory copy
+  is never an ingredient.
   The legendary collections (public, kept a day) that lead to a part still
   short are listed with the account's progress (the progression
-  permission): done is never held.
+  permission): done is never held. An armor set, a name and a weight, is
+  found from ArenaNet's item details (public, kept a day): its six pieces
+  make one tree, so a material counts once. What is still to get is priced
+  at the trading post's lowest listings, as an estimate that names what
+  it doesn't sell.
 """
 from __future__ import annotations
 
@@ -946,15 +952,18 @@ def _positive(value) -> int | None:
     return value if value is not None and value > 0 else None
 
 
+def _side(entry: dict, which: str) -> tuple[int, int] | None:
+    """(a unit's price, how many) on one side of an item's prices: "sells",
+    its lowest listing, or "buys", its highest buy order; None for none."""
+    part = entry.get(which) if isinstance(entry.get(which), dict) else {}
+    price, many = _positive(part.get("unit_price")), _positive(part.get("quantity"))
+    return (price, many) if price and many else None
+
+
 def _price_line(name: str, entry: dict) -> str:
     """An item's lowest listing and highest buy order, each a unit's, and
     how many."""
-    def side(which):
-        part = entry.get(which) if isinstance(entry.get(which), dict) else {}
-        price, many = _positive(part.get("unit_price")), _positive(part.get("quantity"))
-        return (price, many) if price and many else None
-
-    sells, buys = side("sells"), side("buys")
+    sells, buys = _side(entry, "sells"), _side(entry, "buys")
     selling = f"sells from {coins(sells[0])} each ({sells[1]:,} listed)" if sells else "nobody is selling it"
     buying = f"buy orders up to {coins(buys[0])} each ({buys[1]:,} wanted)" if buys else "no buy orders"
     return f"{name}: {selling}; {buying}."
@@ -1282,7 +1291,7 @@ FIND_LINE = ("Where the person's own Guild Wars 2 items are: the bank, material 
              "legendary armory.")
 
 
-# ── gw2_legendary (plans/16, L2 and L3) ──────────────────────────────────────
+# ── gw2_legendary (plans/16, L2 to L4) ───────────────────────────────────────
 
 LEGENDARY_CHOICES = 8   # names listed when a name matches several legendaries
 # Said when gw2_data/forge.json is missing or breaks a rule (gw2_forge).
@@ -1309,6 +1318,13 @@ COLLECTIONS_SOME = "ArenaNet could not list every legendary collection just now,
 # (kept until (monotonic), the achievements, whether that is all of them)
 _COLLECTIONS: tuple[float, tuple[gw2_legendary.Achievement, ...], bool] | None = None
 _COLLECTIONS_LOCK = threading.Lock()
+UNSOLD_SHOWN = 5    # items named that the trading post doesn't sell
+COST_UNREAD = "The trading post's prices couldn't be read just now, so there's no estimate of what the rest costs."
+ARMOR_UNREAD = ("ArenaNet couldn't give me the legendary armor's weights just now, so I couldn't look for an "
+                "armor set by that name.")
+# (kept until (monotonic), the legendary armor's pieces)
+_ARMOR: tuple[float, tuple[gw2_legendary.Piece, ...]] | None = None
+_ARMOR_LOCK = threading.Lock()
 
 
 def _clipped(text) -> str:
@@ -1449,10 +1465,95 @@ def _no_legendary(forge: gw2_forge.Forge, asked: str) -> str:
     return f"My recipe data ({_day(forge.retrieved)}) has no legendary called {asked!r}."
 
 
-def _legendary_target(name) -> tuple[str | None, tuple | None]:
-    """(None, (the recipe data, the tree)) for the one legendary `name`
-    names, which it can plan; else (what to say, None). Nobody is sent a
-    key, and the account is not read."""
+def _armor(forge: gw2_forge.Forge) -> tuple[gw2_legendary.Piece, ...] | None:
+    """The recipe data's legendary armor, each piece with its weight and
+    slot, from ArenaNet's item details: public, and kept a day. None when
+    it could not give every target's details just now (nothing is kept)."""
+    global _ARMOR
+    with _ARMOR_LOCK:
+        if _ARMOR is not None and time.monotonic() < _ARMOR[0]:
+            return _ARMOR[1]
+    targets = sorted(forge.targets)
+    try:
+        answered = gw2_client.get_many("/v2/items", targets)
+    except (gw2_client.GW2Error, httpx.HTTPError):
+        return None
+    named: set[int] = set()
+    pieces = []
+    for entry in answered:
+        i = _whole(entry.get("id")) if isinstance(entry, dict) else None
+        if i is None:
+            continue
+        named.add(i)
+        details = entry.get("details") if isinstance(entry.get("details"), dict) else {}
+        slot = details.get("type")
+        if entry.get("type") == "Armor" and details.get("weight_class") in gw2_legendary.WEIGHTS:
+            pieces.append(gw2_legendary.Piece(i, details["weight_class"], slot if isinstance(slot, str) else ""))
+    if not named >= set(targets):
+        return None
+    found = tuple(pieces)
+    with _ARMOR_LOCK:
+        _ARMOR = (time.monotonic() + _NAMES_TTL_S, found)
+    return found
+
+
+# Words that only say a name is an armor set: "the legendary … armor set".
+_SET_FILLER = {"the", "legendary", "armor", "armour", "set"}
+
+
+def _set_words(asked: str) -> tuple[str, str | None]:
+    """`asked` less the words that only say it is an armor set, or its
+    weight; and the weight it names, if any."""
+    kept, weight = [], None
+    for word in asked.split():
+        folded = gw2_legendary.fold(word)
+        named = next((w for w in gw2_legendary.WEIGHTS if gw2_legendary.fold(w) == folded), None)
+        if named is not None:
+            weight = weight or named
+        elif folded not in _SET_FILLER:
+            kept.append(word)
+    return " ".join(kept), weight
+
+
+def _legendary_set(forge: gw2_forge.Forge, pieces, asked: str, weight,
+                   matched: list[int]) -> tuple[str | None, tuple | None]:
+    """As _legendary_target, for the armor set `asked` names among
+    `pieces`: by its whole name, else by every word, when every target
+    the name `matched` is in the sets it names (so "Mist" still lists a
+    weapon it matches). (None, None) when it names none. A weight not
+    given is asked for, never assumed."""
+    found = gw2_legendary.sets(forge, pieces)
+    words = " ".join(gw2_legendary.fold(asked).split())
+    chosen = [n for n in sorted(found) if gw2_legendary.fold(n) == words]
+    if not chosen:
+        chosen = [n for n in sorted(found) if all(w in gw2_legendary.fold(n) for w in words.split())]
+        within = {i for n in chosen for ids in found[n].values() for i in ids}
+        if not set(matched) <= within:  # none chosen holds nothing, and so stops here too
+            return None, None
+    if len(chosen) > 1:
+        shown = chosen[:LEGENDARY_CHOICES]
+        rest = f", and {len(chosen) - len(shown)} more" if len(chosen) > len(shown) else ""
+        return f"Several armor sets match: {', '.join(shown)}{rest}. Ask by the whole name.", None
+    name = chosen[0]
+    weights = [w for w in gw2_legendary.WEIGHTS if w in found[name]]
+    picked = next((w for w in weights if w.casefold() == _tidy(weight).casefold()), None) if weight else None
+    if picked is None:
+        return f"{name} armor comes in {_and([w.lower() for w in weights])}: ask again with its weight.", None
+    ids = found[name][picked]
+    stuck = [_part(forge, ("Item", i)) for i in ids if i in forge.unreached]
+    if stuck:
+        return (f"I can't plan the {picked.lower()} {name} set: my recipe data, from {_day(forge.retrieved)}, has no "
+                f"recipe, vendor or container for {_and(stuck)}."), None
+    return None, (forge, gw2_legendary.tree(forge, *ids), f"the {picked.lower()} {name} set")
+
+
+def _legendary_target(name, weight=None) -> tuple[str | None, tuple | None]:
+    """(None, (the recipe data, the tree[, the set's title])) for the one
+    legendary, or armor set with `weight`, that `name` names, which it can
+    plan; else (what to say, None). A weight in the name ("Obsidian
+    Heavy") serves when `weight` is not given. Nobody is sent a key, and
+    the account is not read: for a set, ArenaNet's public item details
+    are."""
     asked = _tidy(name, gw2_items.NAME_MAX)
     if not asked:
         return "Which legendary? Give its name.", None
@@ -1463,12 +1564,25 @@ def _legendary_target(name) -> tuple[str | None, tuple | None]:
         return FORGE_BROKEN, None
     ids = gw2_legendary.match(forge, asked)
     names = list(dict.fromkeys(forge.name(i) or f"item {i}" for i in ids))
+    note = ""
+    if len(names) != 1:
+        # A set's name is in each of its pieces' names: six at least.
+        bare, named = _set_words(asked)
+        matched = gw2_legendary.match(forge, bare)
+        if len(matched) >= len(gw2_legendary.SLOTS):
+            pieces = _armor(forge)
+            if pieces is None:
+                note = f" {ARMOR_UNREAD}"
+            else:
+                said, found = _legendary_set(forge, pieces, bare, weight or named, matched)
+                if said is not None or found is not None:
+                    return said, found
     if not names:
-        return _no_legendary(forge, asked), None
+        return _no_legendary(forge, asked) + note, None
     if len(names) > 1:
         shown = names[:LEGENDARY_CHOICES]
         rest = f", and {len(names) - len(shown)} more" if len(names) > len(shown) else ""
-        return f"Several legendaries match: {', '.join(shown)}{rest}. Ask by the whole name.", None
+        return f"Several legendaries match: {', '.join(shown)}{rest}. Ask by the whole name.{note}", None
     placed = [i for i in ids if i not in forge.unreached]
     if not placed:
         return (f"I can't plan {names[0]}: my recipe data, from {_day(forge.retrieved)}, has no recipe, vendor "
@@ -1506,19 +1620,21 @@ def _how(recipe) -> str:
 
 
 def _plan_lines(forge, tree, plan, *, wallet: bool, learned, unused: list[str], armory=None,
-                collections: list[str] = ()) -> tuple[list[str], list[str]]:
+                collections: list[str] = (), costs: list[str] = (),
+                title: str | None = None) -> tuple[list[str], list[str]]:
     """What `plan` leaves to do, as lines, then what comes after them. The
     lines: what is held toward it; currencies (`wallet`: whether it was
-    read), then items, still to get; the `collections` on the way (lines
-    of their own); and what is still to make, first to last, each recipe
-    still to learn marked (`learned`, when read). The short lists come
-    first, so a long answer is cut in what is to make.
+    read), then items, still to get, and their `costs`; the `collections`
+    on the way (lines of their own); and what is still to make, first to
+    last, each recipe still to learn marked (`learned`, when read). The
+    short lists come first, so a long answer is cut in what is to make.
+    `title`: what it is called, when not its root's name (a set).
     After: copies `unused` because they can't go into a recipe, the
     "about" note, and the data's date. `armory`: (held there, most it
     holds), when one is held there already."""
     name = _part(forge, tree.root)
     lines = [f"Your legendary armory holds {armory[0]} of {armory[1]} {name}. What another takes, beyond what "
-             "you hold:" if armory else f"What {name} takes, beyond what you hold:"]
+             "you hold:" if armory else f"What {title or name} takes, beyond what you hold:"]
     parts = [k for k in tree.order if k in tree.recipes and plan.took.get(k, 0) > 0]
     if parts:
         lines.append("Held toward it: " + ", ".join(_amount(forge, k, plan.took[k], False) for k in parts) + ".")
@@ -1540,6 +1656,7 @@ def _plan_lines(forge, tree, plan, *, wallet: bool, learned, unused: list[str], 
             elif kind == "Item" and route is None and k[1] not in forge.stored:
                 line += ", no recipe I know of"
             lines.append(line)
+    lines.extend(costs)
     lines.extend(collections)
     made = [k for k in reversed(tree.order) if k in plan.goes]
     if made:
@@ -1566,18 +1683,54 @@ def _plan_lines(forge, tree, plan, *, wallet: bool, learned, unused: list[str], 
     return lines, after
 
 
+def _cost_lines(forge, tree, plan) -> list[str]:
+    """What the items still to get come to at the trading post's lowest
+    listings now: an estimate, leaving out by name what it doesn't sell
+    (account bound, or nobody selling), and saying the currencies are not
+    in it. Nothing, when it sells none of them: ArenaNet drops a whole
+    batch of prices at random."""
+    short = sorted((k for k in tree.order if k[0] == "Item" and k not in tree.recipes and plan.left(k) > 0),
+                   key=lambda k: _part(forge, k))
+    if not short:
+        return []
+    try:
+        prices = _prices([i for _, i in short])
+    except (gw2_client.GW2Error, httpx.HTTPError):
+        return [COST_UNREAD]
+    total, unsold = 0, []
+    for k in short:
+        sells = _side(prices[k[1]], "sells") if k[1] in prices else None
+        if sells is None:
+            unsold.append(_part(forge, k))
+        else:
+            total += gw2_legendary.whole(plan.left(k)) * sells[0]
+    if not total:
+        return []
+    out = []
+    if unsold:
+        shown = unsold[:UNSOLD_SHOWN]
+        more = f", and {len(unsold) - len(shown)} more" if len(unsold) > len(shown) else ""
+        out.append(f"what it doesn't sell ({', '.join(shown)}{more})")
+    if any(k[0] == "Currency" and plan.left(k) > 0 for k in tree.order):
+        out.append("the currencies above")
+    line = f"At the trading post's lowest listings now, the items still to get come to about {coins(total)}"
+    return [line + (f", leaving out {' and '.join(out)}." if out else ".")]
+
+
 def _into(pool: dict, key, count) -> None:
     pool[key] = pool.get(key, 0) + count
 
 
-def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree) -> str:
+def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree, title: str | None = None) -> str:
     """How far the account is from `tree`'s target: what it holds of every
     item in the tree, outside the legendary armory and gear slots (an
     armory copy is never an ingredient), and in its wallet, netted
     (gw2_legendary.net). The armory says only whether the target is owned,
     and how many more it may hold (a second ring, say). Recipes known are
     read only when one still to make has to be learned, and achievement
-    progress only when a collection leads to a part still short."""
+    progress only when a collection leads to a part still short.
+    A set (`title`): a piece held, or in the armory, is done, and the rest
+    are planned together."""
     keys = set(tree.order)
     ids = {i for kind, i in keys if kind == "Item"}
     if ("Currency", gw2_legendary.INSIGHT) in keys:
@@ -1588,6 +1741,19 @@ def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree) -> str:
         count = sum(n for place, n in places.items() if place != ARMORY_PLACE and not place.endswith(SLOTTED))
         if count:
             _into(pool, gw2_legendary.key_of("Item", i), count)
+    done: list[str] = []
+    if tree.others:
+        left = []
+        for root in tree.roots:
+            if held[root[1]].get(ARMORY_PLACE):
+                done.append(f"{_part(forge, root)} (your legendary armory)")
+            elif pool.get(root):
+                done.append(f"{_part(forge, root)} (held)")
+            else:
+                left.append(root[1])
+        if not left:
+            return _fitted([f"{title[:1].upper()}{title[1:]} is yours already: {', '.join(done)}."], reads.unread())
+        tree = gw2_legendary.tree(forge, *left)
     name = _part(forge, tree.root)
     owned = held[tree.target].get(ARMORY_PLACE, 0)
     most = _armory().get(tree.target, 1) if owned else 1
@@ -1623,13 +1789,14 @@ def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree) -> str:
             learned = frozenset(known)
     unused = []
     for k in tree.order:
-        if k[0] != "Item" or k == tree.root or plan.left(k) <= 0:
+        if k[0] != "Item" or k in tree.roots or plan.left(k) <= 0:
             continue
         places = held.get(k[1], {})
         if places.get(ARMORY_PLACE):
             unused.append(f"{_part(forge, k)} (your legendary armory)")
         if any(place.endswith(SLOTTED) for place in places):
             unused.append(f"{_part(forge, k)} (slotted into gear)")
+    costs = _cost_lines(forge, tree, plan)
     achievements, whole = _collections()
     shown = {k: a for k, a in gw2_legendary.links(forge, tree, achievements).items() if plan.left(k) > 0}
     collections: list[str] = []
@@ -1648,20 +1815,24 @@ def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree) -> str:
                                    account)
         collections = _collection_lines(forge, tree, shown, progress if read_progress else None)
     lines, after = _plan_lines(forge, tree, plan, wallet=read, learned=learned, unused=unused,
-                               armory=(owned, most) if owned else None, collections=collections)
+                               armory=(owned, most) if owned else None, collections=collections, costs=costs,
+                               title=title)
+    if done:
+        lines.insert(1, f"Already yours: {', '.join(done)}.")
     if not whole:
         after.insert(-1, COLLECTIONS_SOME if achievements else COLLECTIONS_NONE)
     return _fitted(lines, after + reads.unread())
 
 
-def legendary(user_id: str, config, name: str, *, called: str = "gw2_legendary") -> str:
-    """How far one is from a legendary, for gw2_legendary and /gw2 legendary."""
+def legendary(user_id: str, config, name: str, weight: str | None = None, *, called: str = "gw2_legendary") -> str:
+    """How far one is from a legendary, or an armor set of `weight`, for
+    gw2_legendary and /gw2 legendary."""
     chosen: list = []
 
     def first():
         # The recipe data, before the key is claimed: a name it can't plan
-        # sends nothing.
-        said, found = _legendary_target(name)
+        # sends no key.
+        said, found = _legendary_target(name, weight)
         chosen.append(found)
         return said
 
@@ -1671,34 +1842,40 @@ def legendary(user_id: str, config, name: str, *, called: str = "gw2_legendary")
 
 def legendary_names(typed: str) -> list[str]:
     """For /gw2 legendary's autocomplete: the legendaries the recipe data can
-    plan whose names hold every word of `typed`, by name. Nobody is asked
-    anything."""
+    plan, and the armor sets once their pieces are kept (_armor), whose
+    names hold every word of `typed`, by name. Nobody is asked anything."""
     try:
         forge = gw2_forge.load()
     except gw2_forge.ForgeDataError:
         return []
     words = gw2_legendary.fold(typed or "").split()
     names = {forge.name(i) for i in forge.targets if i not in forge.unreached}
+    with _ARMOR_LOCK:
+        armor = _ARMOR[1] if _ARMOR is not None and time.monotonic() < _ARMOR[0] else None
+    if armor is not None:
+        names.update(gw2_legendary.sets(forge, armor))
     return sorted(n for n in names if n and all(word in gw2_legendary.fold(n) for word in words))
 
 
 def _make_legendary(user_id: str) -> BaseTool:
     @tool(parse_docstring=True)
-    def gw2_legendary(config: RunnableConfig, name: str) -> str:
-        """How far the person is from a Guild Wars 2 legendary: what they hold toward it, what is still to make, in order, the materials and currencies still to get, and the collections still open on the way.
+    def gw2_legendary(config: RunnableConfig, name: str,
+                      weight: Literal["light", "medium", "heavy"] | None = None) -> str:
+        """How far the person is from a Guild Wars 2 legendary, or a legendary armor set: what they hold toward it, what is still to make, in order, the materials and currencies still to get and roughly what they cost on the trading post, and the collections still open on the way.
 
         Args:
             config: The RunnableConfig.
-            name: The legendary's name, such as "Twilight", "Aurene's Insight" or "Perfected Envoy Helmet".
+            name: The legendary's name, such as "Twilight", "Aurene's Insight" or "Perfected Envoy Helmet", or an armor set's, such as "Perfected Envoy".
+            weight: An armor set's weight class. Ask the person for it, never guess.
         """
-        return legendary(user_id, config, name)
+        return legendary(user_id, config, name, weight)
 
     return gw2_legendary
 
 
-LEGENDARY_LINE = ("How far the person is from a Guild Wars 2 legendary (a weapon, an armor piece or another): "
-                  "what they hold toward it, what is still to make, what is still to get, and the collections "
-                  "on the way.")
+LEGENDARY_LINE = ("How far the person is from a Guild Wars 2 legendary (a weapon, an armor piece or set, or "
+                  "another): what they hold toward it, what is still to make, what is still to get and roughly "
+                  "its cost, and the collections on the way.")
 
 
 # ── Character names, for /gw2 equip's autocomplete ──────────────────────────

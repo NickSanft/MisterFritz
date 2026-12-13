@@ -14,6 +14,8 @@ anything: gw2_tools reads the account, calls this, and says the answer.
   emblem for the other, say), the item the loop comes back to is a leaf:
   the one first needed is the one to get. Past DEPTH_MAX, an item is a leaf
   too.
+- **A set** (plans/16, L4) is one tree with a root for each piece: a
+  material two pieces need is counted once, from one pool.
 - **Netting, by level**: each item is taken after everything that needs it.
   Its demand is what they ask for, summed; it takes what is held, up to
   that; what is left, divided by its recipe's output and rounded up once,
@@ -38,7 +40,7 @@ import math
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import Mapping
+from typing import Iterable, Mapping
 
 import gw2_forge
 
@@ -91,15 +93,21 @@ class Tree:
     recipes: Mapping[Key, gw2_forge.Recipe]  # the items made, by their route
     needs: Mapping[Key, tuple[tuple[Key, int | float], ...]]  # each made item's ingredients, summed
     cut: frozenset[Key]  # items a loop came back to, made leaves
+    others: tuple[int, ...] = ()  # a set's other pieces, after target
 
     @property
     def root(self) -> Key:
         return ("Item", self.target)
 
+    @property
+    def roots(self) -> tuple[Key, ...]:
+        return tuple(("Item", i) for i in (self.target, *self.others))
 
-def tree(forge: gw2_forge.Forge, target: int) -> Tree:
-    """`target`'s tree, its loops cut and its depth limited."""
-    root: Key = ("Item", target)
+
+def tree(forge: gw2_forge.Forge, target: int, *others: int) -> Tree:
+    """`target`'s tree, its loops cut and its depth limited; with `others`,
+    a set's: one tree with a root for each piece."""
+    roots: list[Key] = [("Item", i) for i in dict.fromkeys((target, *others))]
     needs: dict[Key, dict[Key, int | float]] = {}
     recipes: dict[Key, gw2_forge.Recipe] = {}
     state: dict[Key, bool] = {}  # True while under way, False once done
@@ -121,7 +129,9 @@ def tree(forge: gw2_forge.Forge, target: int) -> Tree:
                     visit(child, depth + 1)
         state[key] = False
 
-    visit(root, 0)
+    for root in roots:
+        if root not in state:
+            visit(root, 0)
 
     def under(key: Key) -> dict[Key, int | float]:
         return {} if key in cut else needs.get(key, {})
@@ -129,7 +139,7 @@ def tree(forge: gw2_forge.Forge, target: int) -> Tree:
     # Kahn's order over what is still reached once the loops are cut: every
     # cycle holds an edge back to an item under way, and that item's own
     # edges are gone.
-    reached, stack = {root}, [root]
+    reached, stack = set(roots), list(roots)
     while stack:
         for child in under(stack.pop()):
             if child not in reached:
@@ -137,7 +147,7 @@ def tree(forge: gw2_forge.Forge, target: int) -> Tree:
                 stack.append(child)
     waiting = collections.Counter(child for key in reached for child in under(key))
     order: list[Key] = []
-    ready = collections.deque([root])
+    ready = collections.deque(root for root in roots if not waiting[root])
     while ready:
         key = ready.popleft()
         order.append(key)
@@ -147,7 +157,8 @@ def tree(forge: gw2_forge.Forge, target: int) -> Tree:
                 ready.append(child)
     made = {key: recipe for key, recipe in recipes.items() if key in reached and key not in cut}
     return Tree(target=target, order=tuple(order), recipes=made,
-                needs={key: tuple(needs[key].items()) for key in made}, cut=frozenset(cut))
+                needs={key: tuple(needs[key].items()) for key in made}, cut=frozenset(cut),
+                others=tuple(i for _, i in roots[1:]))
 
 
 @dataclass(frozen=True)
@@ -168,9 +179,9 @@ def whole(count: int | float) -> int:
 
 
 def net(tree: Tree, held: Mapping[Key, int | float]) -> Plan:
-    """What it takes to make one of `tree`'s target, `held` taken off by
-    level (the module's docstring)."""
-    wanted: dict[Key, int | float] = {tree.root: 1}
+    """What it takes to make one of each of `tree`'s roots, `held` taken
+    off by level (the module's docstring)."""
+    wanted: dict[Key, int | float] = dict.fromkeys(tree.roots, 1)
     took: dict[Key, int | float] = {}
     goes: dict[Key, int] = {}
     rough: set[Key] = set()
@@ -216,12 +227,12 @@ def links(forge: gw2_forge.Forge, tree: Tree, achievements) -> dict[Key, list[Ac
       2. as a sub-collection, whose reward is a step of another collection,
          wherever that one goes;
       3. in the target's series, the part a title in the series names (the
-         first in the tree's order), else the target.
+         first in the tree's order), else the target. A set has no series.
     Each part's in name order, each followed by its own sub-collections."""
     achievements = list(achievements)
     place = {k: n for n, k in enumerate(tree.order)}
     titled = {fold(forge.name(i)): ("Item", i) for kind, i in tree.order if kind == "Item"}
-    target = fold(forge.name(tree.target))
+    target = None if tree.others else fold(forge.name(tree.target))
     rewarded: dict[int, Key] = {}
     series: set[int] = set()
     named: list[Key] = []
@@ -281,3 +292,44 @@ def links(forge: gw2_forge.Forge, tree: Tree, achievements) -> dict[Key, list[Ac
 
 def _by_name(a: Achievement) -> tuple[str, int]:
     return a.name, a.id
+
+
+SLOTS = ("Helm", "Shoulders", "Coat", "Gloves", "Leggings", "Boots")  # ArenaNet's, in a set's order
+WEIGHTS = ("Light", "Medium", "Heavy")
+
+
+@dataclass(frozen=True)
+class Piece:
+    """A legendary armor piece, by ArenaNet's item details."""
+    id: int
+    weight: str  # one of WEIGHTS
+    slot: str  # one of SLOTS, or another (an aquatic helm), in no set
+
+
+def sets(forge: gw2_forge.Forge, pieces: Iterable[Piece]) -> dict[str, dict[str, tuple[int, ...]]]:
+    """The armor sets among `pieces`: by name, then weight, each set's
+    pieces in SLOTS' order. A piece's set is named by the words of its name
+    that the names in every slot of its weight hold, less the weight's own
+    word: "Obsidian Heavy Helmet" is in Obsidian's heavy set, and "Sublime
+    Mistforged Triumphant Hero's Breastplate" in Mistforged Triumphant
+    Hero's. Pieces short of a slot, or with two in one, make no set."""
+    pieces = list(pieces)
+    found: dict[str, dict[str, tuple[int, ...]]] = {}
+    names: dict[str, str] = {}  # folded: as said
+    for weight in WEIGHTS:
+        mine = [p for p in pieces if p.weight == weight and p.slot in SLOTS and forge.name(p.id)]
+        held = [{fold(w) for p in mine if p.slot == slot for w in forge.name(p.id).split()} for slot in SLOTS]
+        common = set.intersection(*held)
+        groups: dict[str, list[Piece]] = {}
+        for p in mine:
+            words = [w for w in forge.name(p.id).split() if fold(w) in common and fold(w) not in _WEIGHT_WORDS]
+            if words:
+                said = names.setdefault(fold(" ".join(words)), " ".join(words))
+                groups.setdefault(said, []).append(p)
+        for said, group in groups.items():
+            if sorted(p.slot for p in group) == sorted(SLOTS):
+                found.setdefault(said, {})[weight] = tuple(p.id for p in sorted(group, key=lambda p: SLOTS.index(p.slot)))
+    return found
+
+
+_WEIGHT_WORDS = {fold(w) for w in WEIGHTS}
