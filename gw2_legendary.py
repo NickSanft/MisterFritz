@@ -23,6 +23,13 @@ anything: gw2_tools reads the account, calls this, and says the answer.
   below it rough.
 - **Legendary Insight** is one pool: wallet currency 70 and its two old
   items (plans/16, § Counting what is held).
+- **Collections** (plans/16, L3) lead to a part of the tree (links): one
+  whose reward is in the tree, to that part; a sub-collection, whose reward
+  is a step of another, wherever that one goes; else one in the target's
+  own series, "Twilight II: The Perfected Nightsword", to the part a title
+  in the series names (Dusk, the precursor), or to the target when none
+  does. Progress is never a holding: a collection that is done leaves its
+  part short until the part itself is held.
 """
 from __future__ import annotations
 
@@ -44,6 +51,9 @@ INSIGHT = 70
 INSIGHT_ITEMS = (77302, 98327)
 
 Key = tuple[str, int]  # ("Item", id) or ("Currency", id)
+
+# "Twilight II: The Perfected Nightsword": the series, its number, the title.
+SERIES = re.compile(r"(.+?)(?: (?:I|II|III|IV|V|VI|VII|VIII|IX|X))?: (.+)")
 
 
 def key_of(kind: str, id: int) -> Key:
@@ -179,3 +189,95 @@ def net(tree: Tree, held: Mapping[Key, int | float]) -> Plan:
             if loose:
                 rough.add(child)
     return Plan(wanted=wanted, took=took, goes=goes, rough=frozenset(rough))
+
+
+@dataclass(frozen=True)
+class Step:
+    """One of an achievement's bits: a thing to do, collect or unlock."""
+    kind: str  # "Text", "Item", "Skin" or "Minipet"
+    id: int | None
+    text: str  # "" when ArenaNet gives none
+
+
+@dataclass(frozen=True)
+class Achievement:
+    id: int
+    name: str
+    most: int  # what finishing it takes: its last tier's count
+    rewards: frozenset[int]  # the items it gives
+    steps: tuple[Step, ...]
+    repeatable: bool = False
+
+
+def links(forge: gw2_forge.Forge, tree: Tree, achievements) -> dict[Key, list[Achievement]]:
+    """Which of `achievements` lead to which part of `tree`, each to one,
+    by the first rule that places it:
+      1. the part it rewards (the first in the tree's order, when several);
+      2. as a sub-collection, whose reward is a step of another collection,
+         wherever that one goes;
+      3. in the target's series, the part a title in the series names (the
+         first in the tree's order), else the target.
+    Each part's in name order, each followed by its own sub-collections."""
+    achievements = list(achievements)
+    place = {k: n for n, k in enumerate(tree.order)}
+    titled = {fold(forge.name(i)): ("Item", i) for kind, i in tree.order if kind == "Item"}
+    target = fold(forge.name(tree.target))
+    rewarded: dict[int, Key] = {}
+    series: set[int] = set()
+    named: list[Key] = []
+    holder: dict[int, Achievement] = {}  # by item: the collection it is a step of (of two, the lower id)
+    for a in achievements:
+        parts = [("Item", i) for i in a.rewards if ("Item", i) in place]
+        if parts:
+            rewarded[a.id] = min(parts, key=place.__getitem__)
+        found = SERIES.fullmatch(a.name)
+        if found and fold(found.group(1)) == target:
+            series.add(a.id)
+            if fold(found.group(2)) in titled:
+                named.append(titled[fold(found.group(2))])
+    for a in sorted(achievements, key=lambda a: a.id):
+        for s in a.steps:
+            if s.kind == "Item" and s.id is not None:
+                holder.setdefault(s.id, a)
+    lead = min(named, key=place.__getitem__) if named else tree.root
+    parent = {a.id: p for a in achievements
+              if (p := next((holder[i] for i in sorted(a.rewards) if i in holder and holder[i].id != a.id), None))}
+
+    def where(a: Achievement, seen: frozenset[int]) -> Key | None:
+        if a.id in rewarded:
+            return rewarded[a.id]
+        up = parent.get(a.id)
+        if up is not None and up.id not in seen:
+            found = where(up, seen | {a.id})
+            if found is not None:
+                return found
+        return lead if a.id in series else None
+
+    part = {a.id: k for a in achievements if (k := where(a, frozenset())) is not None}
+    under: dict[int, list[Achievement]] = {}
+    for a in achievements:
+        up = parent.get(a.id)
+        if a.id in part and up is not None and part.get(up.id) == part[a.id]:
+            under.setdefault(up.id, []).append(a)
+    linked: dict[Key, list[Achievement]] = {}
+    put: set[int] = set()
+
+    def place_with_its_own(a: Achievement) -> None:
+        put.add(a.id)
+        linked.setdefault(part[a.id], []).append(a)
+        for child in sorted(under.get(a.id, ()), key=_by_name):
+            if child.id not in put:
+                place_with_its_own(child)
+
+    within = {child.id for children in under.values() for child in children}
+    for a in sorted((a for a in achievements if a.id in part and a.id not in within), key=_by_name):
+        place_with_its_own(a)
+    # Sub-collections of each other, none on top: still said, at the end.
+    for a in sorted((a for a in achievements if a.id in part), key=_by_name):
+        if a.id not in put:
+            place_with_its_own(a)
+    return linked
+
+
+def _by_name(a: Achievement) -> tuple[str, int]:
+    return a.name, a.id

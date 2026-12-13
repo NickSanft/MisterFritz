@@ -1,11 +1,12 @@
 """gw2_legendary and the gw2_legendary tool: plans/16-gw2-legendary-planner.md,
-L2. A small recipe file of our own (gw2_forge.parse, so it keeps the file's
+L2 and L3 (the collections on the way). A small recipe file of our own (gw2_forge.parse, so it keeps the file's
 rules): first the tree and the netting alone, then the tool, with ArenaNet
 behind httpx.MockTransport (test_gw2_item_tools.ItemToolsCase).
 """
 import copy
 import datetime
 import logging
+import time
 import unittest
 from unittest.mock import patch
 
@@ -218,10 +219,14 @@ class LegendaryCase(ItemToolsCase):
     def setUp(self):
         super().setUp()
         self.forge = FORGE
-        patcher = patch.object(gw2_forge, "load", lambda path=None: self.forge)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.save(permissions=("account", "builds", "characters", "inventories", "unlocks", "wallet"))
+        for target, name, value in ((gw2_forge, "load", lambda path=None: self.forge),
+                                    (gw2_tools, "_COLLECTIONS", None)):
+            patcher = patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.save(permissions=("account", "builds", "characters", "inventories", "progression", "unlocks", "wallet"))
+        self.answer("/v2/achievements/categories", _ok([{"id": c, "achievements": []}
+                                                         for c in gw2_tools.LEGENDARY_CATEGORIES]))
         for path in ("/v2/account/bank", "/v2/account/materials", "/v2/account/inventory", "/v2/characters",
                      "/v2/account/legendaryarmory", "/v2/account/wallet", "/v2/account/recipes"):
             self.answer(path, _ok([]))
@@ -265,7 +270,8 @@ class TestThePlan(LegendaryCase):
             gw2_tools.ROUGH_NOTE,
             SOURCE])
         self.assertTrue(flags.gw2_ran)
-        self.assertEqual(self.paths(), [*_ACCOUNT_READS, "/v2/account/wallet", "/v2/account/recipes"])
+        self.assertEqual(self.paths(), [*_ACCOUNT_READS, "/v2/account/wallet", "/v2/account/recipes",
+                                        "/v2/achievements/categories"])
         self.assertEqual(self.sent_to("/v2/characters")[0].url.params["ids"], "all")
         self.assertEqual(len(self.keys_sent()), 7)
 
@@ -369,7 +375,7 @@ class TestThePlan(LegendaryCase):
 
     def test_no_wallet_read_when_nothing_costs_a_currency(self):
         self.plan("banner")
-        self.assertEqual(self.paths(), _ACCOUNT_READS)
+        self.assertEqual(self.paths(), [*_ACCOUNT_READS, "/v2/achievements/categories"])
 
     def test_a_loop_s_item_is_still_to_get(self):
         self.assertEqual(self.plan("Banner").splitlines(), [
@@ -453,7 +459,7 @@ class TestWhatWasNotRead(LegendaryCase):
         self.assertEqual(said[-1], "Not searched: your legendary armory (needs the unlocks permission); your wallet "
                                    "(needs the wallet permission); which recipes you know (needs the unlocks "
                                    "permission).")
-        self.assertEqual(self.paths(), _ACCOUNT_READS[:4])
+        self.assertEqual(self.paths(), [*_ACCOUNT_READS[:4], "/v2/achievements/categories"])
 
     def test_a_read_arenanet_fails_is_named(self):
         self.answer("/v2/account/wallet", httpx.Response(500, json={}))
@@ -539,6 +545,389 @@ class TestANameItCannotPlan(LegendaryCase):
         self.assertEqual(self.call(tool, name="sunblade"), gw2_tools.NO_KEY)
 
 
+def _achievement(i, name, most, *, rewards=(), bits=None, flags=("Permanent",)):
+    entry = {"id": i, "name": name, "type": "ItemSet", "flags": list(flags),
+             "tiers": [{"count": 1, "points": 5}, {"count": most, "points": 5}],
+             "rewards": [{"type": "Title", "id": 9}] + [{"type": "Item", "id": r, "count": 1} for r in rewards]}
+    if bits is not None:
+        entry["bits"] = bits
+    return entry
+
+
+# Sunblade's series: I to III lead to Dawnblade, which III names; IV rewards
+# Gift of Sun, so it leads there. Envoy leads nowhere in Sunblade's tree, and
+# Banner's own (repeatable) leads to Banner, no title naming a part.
+ACHIEVEMENTS = [
+    _achievement(101, "Sunblade I: The Experimental Daysword", 4, rewards=(900,), bits=[
+        {"type": "Text", "text": "Burn a heart."}, {"type": "Item", "id": 800, "text": "Find the ember."},
+        {"type": "Item", "id": 801}, {"type": "Text", "text": "Light the torch."}]),
+    _achievement(102, "Sunblade II: The Perfected Daysword", 2, bits=[{"type": "Skin", "id": 700},
+                                                                       {"type": "Minipet", "id": 600}]),
+    _achievement(103, "Sunblade III: Dawnblade", 1, rewards=(901,)),
+    _achievement(104, "Sunblade IV: The Sun", 1, rewards=(3,)),
+    _achievement(105, "Envoy Armor I: Experimental Armor", 18, rewards=(902,)),
+    _achievement(106, "Banner: Raid Victories", 25, flags=("Permanent", "Repeatable")),
+]
+CATEGORIES = [{"id": 114, "achievements": [{"id": 101}, {"id": 102}, {"id": 103}, {"id": 104}]},
+              {"id": 125, "achievements": [105, 106, True, "107"]},
+              *({"id": c, "achievements": []} for c in (118, 173, 316, 441, 453))]
+
+
+def _linked(forge, target, achievements):
+    tree = gw2_legendary.tree(forge, target)
+    return {gw2_tools._part(forge, k): [a.name for a in v]
+            for k, v in gw2_legendary.links(forge, tree, achievements).items()}
+
+
+def _parsed(entries=ACHIEVEMENTS):
+    return [gw2_tools._achievement(e) for e in entries]
+
+
+class TestTheLinks(unittest.TestCase):
+
+    def test_a_reward_in_the_tree_else_the_series(self):
+        self.assertEqual(_linked(FORGE, 1, _parsed()), {
+            "Gift of Sun": ["Sunblade IV: The Sun"],
+            "Dawnblade": ["Sunblade I: The Experimental Daysword", "Sunblade II: The Perfected Daysword",
+                          "Sunblade III: Dawnblade"]})
+        self.assertEqual(_linked(FORGE, 30, _parsed()), {"Banner": ["Banner: Raid Victories"]})
+
+    def test_a_series_no_title_of_which_names_a_part_leads_to_the_target(self):
+        mine = _parsed([_achievement(1, "Sunblade I: Something Else", 1), _achievement(2, "Sunblade: Kills", 9)])
+        self.assertEqual(_linked(FORGE, 1, mine), {"Sunblade": ["Sunblade I: Something Else", "Sunblade: Kills"]})
+
+    def test_the_part_first_in_the_tree_s_order(self):
+        """A reward of two parts, and titles naming two: the part nearer the
+        target (the precursor, not what it is made from)."""
+        mine = _parsed([_achievement(1, "Prize", 1, rewards=(13, 2)), _achievement(2, "Sunblade I: Spirit of Dawn", 1),
+                        _achievement(3, "Sunblade II: Dawnblade", 1)])
+        self.assertEqual(_linked(FORGE, 1, mine), {"Dawnblade": ["Prize", "Sunblade I: Spirit of Dawn",
+                                                                 "Sunblade II: Dawnblade"]})
+
+    def test_a_sub_collection_goes_where_its_collection_goes(self):
+        """Its reward is a step of the other: after it, whatever its name or
+        series says."""
+        family = _achievement(1, "Sunblade IV: A Family", 2, rewards=(3,), bits=[{"type": "Item", "id": 50},
+                                                                                  {"type": "Item", "id": 51}])
+        hunt = _achievement(2, "Sunblade I: The Hunt", 1, bits=[{"type": "Item", "id": 52}])
+        mine = _parsed([family, hunt, _achievement(3, "Sunblade III: Dawnblade", 1),
+                        _achievement(4, "Sunblade IV: Baby Book", 1, rewards=(51,)),       # Family's: not Dawnblade
+                        _achievement(5, "A Tour", 1, rewards=(50,)),                       # no series: still Family's
+                        _achievement(6, "Sunblade I: A Journal", 1, rewards=(52,)),        # the Hunt's, after it
+                        _achievement(7, "Elsewhere", 1, rewards=(99,), bits=[{"type": "Item", "id": 53}]),
+                        _achievement(8, "Of Elsewhere", 1, rewards=(53,)),                 # leads nowhere
+                        _achievement(9, "Itself", 1, rewards=(54,), bits=[{"type": "Item", "id": 54}]),
+                        _achievement(10, "Sunblade I: Aside", 1, rewards=(53,))])           # its series, then
+        self.assertEqual(_linked(FORGE, 1, mine), {
+            "Gift of Sun": ["Sunblade IV: A Family", "A Tour", "Sunblade IV: Baby Book"],
+            "Dawnblade": ["Sunblade I: Aside", "Sunblade I: The Hunt", "Sunblade I: A Journal",
+                          "Sunblade III: Dawnblade"]})
+
+    def test_sub_collections_of_each_other(self):
+        mine = _parsed([_achievement(1, "Sunblade I: B", 1, rewards=(60,), bits=[{"type": "Item", "id": 61}]),
+                        _achievement(2, "Sunblade II: A", 1, rewards=(61,), bits=[{"type": "Item", "id": 60}])])
+        self.assertEqual(_linked(FORGE, 1, mine), {"Sunblade": ["Sunblade I: B", "Sunblade II: A"]})
+
+    def test_a_sub_collection_by_an_item_step_of_the_lower_id(self):
+        # 53 is an item step of 2 and 1: 1's, the lower id. 54 is a skin step, no reward's.
+        mine = _parsed([_achievement(2, "Elsewhere", 1, bits=[{"type": "Item", "id": 53}]),
+                        _achievement(1, "Sunblade I: The Hunt", 1, bits=[{"type": "Item", "id": 53},
+                                                                         {"type": "Skin", "id": 54}]),
+                        _achievement(3, "A Journal", 1, rewards=(53,)),
+                        _achievement(4, "A Sketch", 1, rewards=(54,))])
+        self.assertEqual(_linked(FORGE, 1, mine), {"Sunblade": ["Sunblade I: The Hunt", "A Journal"]})
+
+    def test_a_collection_whose_reward_is_its_own_step_is_no_sub_collection(self):
+        mine = _parsed([_achievement(1, "Sunblade I: B Other", 1),
+                        _achievement(2, "Sunblade I: A Self", 1, rewards=(55,), bits=[{"type": "Item", "id": 55}])])
+        self.assertEqual(_linked(FORGE, 1, mine), {"Sunblade": ["Sunblade I: A Self", "Sunblade I: B Other"]})
+
+    def test_a_title_counts_from_a_member_its_reward_places(self):
+        mine = _parsed([_achievement(1, "Sunblade I: The Device", 1),
+                        _achievement(2, "Sunblade III: Dawnblade", 1, rewards=(3,))])
+        self.assertEqual(_linked(FORGE, 1, mine), {"Dawnblade": ["Sunblade I: The Device"],
+                                                   "Gift of Sun": ["Sunblade III: Dawnblade"]})
+
+    def test_only_the_target_s_own_series(self):
+        mine = _parsed([_achievement(1, "Sunblade Reborn I: Dawnblade", 1), _achievement(2, "Legendary: Sunblade", 1),
+                        _achievement(3, "Sunblade", 1), _achievement(4, "SUNBLADE II: dawnblade", 1),
+                        _achievement(5, "Sunblade ii: Dawnblade", 1)])    # ArenaNet's numerals are capitals
+        self.assertEqual(_linked(FORGE, 1, mine), {"Dawnblade": ["SUNBLADE II: dawnblade"]})
+
+    def test_the_series_pattern(self):
+        for name, series, title in (("Twilight II: The Perfected Nightsword", "Twilight", "The Perfected Nightsword"),
+                                    ("The Moot I: The Experimental Mace", "The Moot", "The Experimental Mace"),
+                                    ("Klobjarne Geirr: Journey of the Claw", "Klobjarne Geirr", "Journey of the Claw"),
+                                    ("Chuka and Champawat X: Tigris", "Chuka and Champawat", "Tigris"),
+                                    ("Envoy Armor II: Refined Armor", "Envoy Armor", "Refined Armor")):
+            with self.subTest(name=name):
+                self.assertEqual(gw2_legendary.SERIES.fullmatch(name).groups(), (series, title))
+        self.assertIsNone(gw2_legendary.SERIES.fullmatch("Legendary Ring Owner"))
+
+    def test_an_achievement_it_can_use(self):
+        good = gw2_tools._achievement(ACHIEVEMENTS[0])
+        self.assertEqual((good.id, good.name, good.most, good.rewards), (101, "Sunblade I: The Experimental Daysword",
+                                                                          4, frozenset({900})))
+        self.assertEqual(good.steps[2], gw2_legendary.Step("Item", 801, ""))
+        for broken in ({"id": True, "name": "X", "tiers": [{"count": 1}]}, {"id": 1, "name": " ", "tiers": [{"count": 1}]},
+                       {"id": 1, "name": "X", "tiers": []}, {"id": 1, "name": "X", "tiers": [{"count": 0}, 5]},
+                       {"id": 1, "name": "X"}, {"id": 1, "name": "X", "tiers": {"count": 1}}, [1]):
+            with self.subTest(broken=broken):
+                self.assertIsNone(gw2_tools._achievement(broken))
+        odd = gw2_tools._achievement({"id": 1, "name": "X", "tiers": [{"count": 4}, {"count": 2}, {"count": True}],
+                                      "rewards": [{"type": "Item", "id": "2"}, 3, {"type": "Item", "id": 4}],
+                                      "bits": [5, {"type": 7, "id": True, "text": "A  b"}]})
+        self.assertEqual((odd.most, odd.rewards), (4, frozenset({4})))
+        # A bit it can't read keeps its place: the account counts by index.
+        self.assertEqual(odd.steps, (gw2_legendary.Step("", None, ""), gw2_legendary.Step("", None, "A b")))
+        self.assertEqual(gw2_tools._achievement({"id": 1, "name": "X", "tiers": [{"count": 1}], "bits": {}}).steps, ())
+        self.assertEqual(odd.repeatable, False)
+        for flags, repeatable in ((["Permanent", "Repeatable"], True), ("Repeatable", False), (None, False)):
+            entry = {"id": 1, "name": "X", "tiers": [{"count": 9.5}, {"count": 2}], "flags": flags}
+            with self.subTest(flags=flags):
+                self.assertEqual(gw2_tools._achievement(entry).repeatable, repeatable)
+                self.assertEqual(gw2_tools._achievement(entry).most, 2)
+        # A step's words are kept whole, to STEP_KEEP: they are cut when said.
+        long = gw2_tools._achievement({"id": 1, "name": "X", "tiers": [{"count": 1}],
+                                       "bits": [{"type": "Text", "text": "w " * 300}]})
+        self.assertEqual(len(long.steps[0].text), gw2_tools.STEP_KEEP)
+
+    def test_a_long_step_is_cut_at_a_word(self):
+        words = "Take the Sextant, Astrolabe and Star Charts to the Durmand Priory " * 3
+        cut = gw2_tools._clipped(words)
+        self.assertLessEqual(len(cut), gw2_tools.STEP_MAX + 1)
+        self.assertEqual(cut, words[:gw2_tools.STEP_MAX].rsplit(" ", 1)[0].rstrip(" ,") + "…")
+        self.assertTrue(words.startswith(cut[:-1]))
+        self.assertEqual(gw2_tools._clipped("x" * 150), "x" * gw2_tools.STEP_MAX + "…")
+        self.assertEqual(gw2_tools._clipped("Ends, at the limit. " + "y" * 200), "Ends, at the limit…")
+        exact = "z" * gw2_tools.STEP_MAX
+        self.assertEqual(gw2_tools._clipped(f" {exact} "), exact)
+        self.assertEqual(gw2_tools._clipped(None), "")
+
+
+class CollectionsCase(LegendaryCase):
+
+    def setUp(self):
+        super().setUp()
+        self.answer("/v2/achievements/categories", _ok(CATEGORIES))
+        self.answer("/v2/achievements", _ok(ACHIEVEMENTS))
+        self.answer("/v2/account/achievements", _ok([{"id": 101, "current": 1, "max": 4, "bits": [0, True]},
+                                                      {"id": 104, "done": True}, {"id": "102"}, {"done": True}, 7]))
+        self.answer("/v2/items", _ok([{"id": 800, "name": "Ember"}, {"id": 801, "name": "Ember Core"}]))
+        self.answer("/v2/skins", _ok([{"id": 700, "name": "Sun Skin"}]))
+        self.answer("/v2/minis", _ok([{"id": 600, "name": "Mini Sun"}]))
+
+    def section(self, said=None):
+        lines = (said if said is not None else self.plan("Sunblade")).splitlines()
+        start = lines.index(next(line for line in lines if line.startswith("Collections on the way")))
+        return lines[start:lines.index("To make, first to last:")]
+
+
+class TestTheCollections(CollectionsCase):
+
+    def test_with_the_account_s_progress(self):
+        said = self.plan("Sunblade").splitlines()
+        self.assertEqual(said[said.index("- 1 Spirit of Dawn, no recipe I know of") + 1:
+                              said.index("To make, first to last:")], [
+            "Collections on the way:",
+            "- Sunblade IV: The Sun (for Gift of Sun): done, but Gift of Sun isn't held (it may have gone into an "
+            "earlier craft).",
+            "- Sunblade I: The Experimental Daysword (for Dawnblade): 1 of 4 done. Next: Ember: Find the ember; "
+            "Ember Core; and 1 more.",
+            "- Sunblade II: The Perfected Daysword (for Dawnblade): 0 of 2 done.",
+            "- Sunblade III: Dawnblade (for Dawnblade): 0 of 1 done."])
+        self.assertEqual(said[-1], SOURCE)
+        self.assertEqual(self.paths()[-5:], ["/v2/account/recipes", "/v2/achievements/categories", "/v2/achievements",
+                                             "/v2/account/achievements", "/v2/items"])
+        for path in ("/v2/achievements/categories", "/v2/achievements", "/v2/items"):
+            self.assertIsNone(self.sent_to(path)[0].headers.get("Authorization"), path)
+        self.assertEqual(self.sent_to("/v2/account/achievements")[0].url.params.get("ids"), None)
+        self.assertEqual(self.sent_to("/v2/achievements")[0].url.params["ids"], "101,102,103,104,105,106")
+        self.assertEqual(self.sent_to("/v2/items")[0].url.params["ids"], "800,801")
+        # In name order, whatever order ArenaNet lists them in.
+        gw2_tools._COLLECTIONS = None
+        self.answer("/v2/achievements", _ok(ACHIEVEMENTS[::-1]))
+        self.assertEqual(self.plan("Sunblade").splitlines(), said)
+
+    def test_a_series_done_is_not_a_part_held(self):
+        self.answer("/v2/account/achievements", _ok([{"id": i, "done": True} for i in (101, 102, 103)]))
+        self.assertEqual(self.section()[2:], ["- Sunblade I: The Experimental Daysword (for Dawnblade): done.",
+                                             "- Sunblade II: The Perfected Daysword (for Dawnblade): done.",
+                                             "- Sunblade III: Dawnblade (for Dawnblade): done."])
+
+    def test_the_first_open_one_of_a_part_names_its_next_steps(self):
+        self.answer("/v2/account/achievements", _ok([{"id": 101, "done": True}, {"id": 102, "current": 0}]))
+        self.assertEqual(self.section()[3], "- Sunblade II: The Perfected Daysword (for Dawnblade): 0 of 2 done. "
+                                            "Next: Sun Skin; Mini Sun.")
+        # None of its steps can be named: no "Next".
+        self.answer("/v2/skins", httpx.Response(500, json={}))
+        self.answer("/v2/minis", _ok([]))
+        self.assertEqual(self.section()[3], "- Sunblade II: The Perfected Daysword (for Dawnblade): 0 of 2 done.")
+        # Nothing done: every step left, those past STEPS_SHOWN counted, and
+        # only the steps said named.
+        self.answer("/v2/account/achievements", _ok([]))
+        self.requests.clear()
+        self.assertEqual(self.section()[2], "- Sunblade I: The Experimental Daysword (for Dawnblade): 0 of 4 done. "
+                                            "Next: Burn a heart; Ember: Find the ember; and 2 more.")
+        self.assertEqual(self.sent_to("/v2/items")[0].url.params["ids"], "800")
+
+    def test_a_step_it_can_t_name_is_counted_not_said(self):
+        self.answer("/v2/items", httpx.Response(500, json={}))
+        self.assertEqual(self.section()[2], "- Sunblade I: The Experimental Daysword (for Dawnblade): 1 of 4 done. "
+                                            "Next: Find the ember; Light the torch; and 1 more.")
+        self.answer("/v2/items", _ok([{"id": 801, "name": " "}, {"id": True, "name": "X"}]))
+        self.assertTrue(self.section()[2].endswith("Next: Find the ember; Light the torch; and 1 more."))
+
+    def test_its_numbers(self):
+        self.answer("/v2/account/achievements", _ok([{"id": 101, "current": 7, "max": 5, "bits": 5},
+                                                     {"id": 102, "current": True, "max": 0},
+                                                     {"id": 103, "done": 1}, {"id": 104, "done": "true"}]))
+        section = self.section()
+        self.assertEqual(section[1], "- Sunblade IV: The Sun (for Gift of Sun): 0 of 1 done.")
+        self.assertTrue(section[2].startswith("- Sunblade I: The Experimental Daysword (for Dawnblade): 5 of 5 done. "
+                                              "Next: Burn a heart; Ember: Find the ember;"))
+        self.assertEqual(section[3:], ["- Sunblade II: The Perfected Daysword (for Dawnblade): 0 of 2 done.",
+                                       "- Sunblade III: Dawnblade (for Dawnblade): 0 of 1 done."])
+
+    def test_a_part_held_shows_none_of_its_own(self):
+        self.answer("/v2/account/bank", _ok([{"id": 2, "count": 1}]))
+        self.assertEqual(self.section(), ["Collections on the way:", "- Sunblade IV: The Sun (for Gift of Sun): done, "
+                                          "but Gift of Sun isn't held (it may have gone into an earlier craft)."])
+        # None left to show: progress isn't read at all.
+        self.answer("/v2/account/bank", _ok([{"id": 2, "count": 1}, {"id": 3, "count": 1}]))
+        self.requests.clear()
+        self.assertNotIn("Collections", self.plan("Sunblade"))
+        self.assertNotIn("/v2/account/achievements", self.paths())
+
+    def test_banner_s_own_repeats(self):
+        said = self.plan("Banner").splitlines()
+        self.assertIn("Collections on the way:", said)
+        self.assertIn("- Banner: Raid Victories (for Banner): 0 of 25 done; it repeats.", said)
+        for repeated, words in ((2, ", finished 2 times so far"), (1, ", finished 1 time so far"), (True, ""),
+                                (0, "")):
+            self.answer("/v2/account/achievements", _ok([{"id": 106, "done": True, "current": 25, "max": 25,
+                                                         "repeated": repeated}]))
+            with self.subTest(repeated=repeated):
+                self.assertIn(f"- Banner: Raid Victories (for Banner): 25 of 25 done; it repeats{words}.",
+                              self.plan("Banner").splitlines())
+        # Done, a repeatable still names its next steps: here one of words alone, with an id.
+        self.answer("/v2/achievements", _ok([*ACHIEVEMENTS[:5], {**ACHIEVEMENTS[5], "bits": [
+            {"type": "Text", "id": 7, "text": "Win a raid."}]}]))
+        self.answer("/v2/account/achievements", _ok([{"id": 106, "done": True, "current": 25, "max": 25}]))
+        with patch.object(gw2_tools, "_COLLECTIONS", None):
+            said = self.plan("Banner").splitlines()
+        self.assertIn("- Banner: Raid Victories (for Banner): 25 of 25 done; it repeats. Next: Win a raid.", said)
+
+    def test_a_step_said_by_its_name_then_its_words_cut_at_a_word(self):
+        long = "Take the sextant and the astrolabe to the Durmand Priory, then read the star charts there " * 2
+        mine = [{**ACHIEVEMENTS[0], "bits": [{"type": "Item", "id": 800, "text": long}]}, *ACHIEVEMENTS[1:]]
+        self.answer("/v2/achievements", _ok(mine))
+        self.answer("/v2/account/achievements", _ok([]))
+        line = self.section()[2]
+        step = line.split("Next: ", 1)[1]
+        self.assertEqual(step, gw2_tools._clipped("Ember: " + long) + ".")
+        self.assertTrue(step.startswith("Ember: Take the sextant"))
+        self.assertTrue(step.endswith("….") and len(step) <= gw2_tools.STEP_MAX + 2)
+
+    def test_a_sub_collection_follows_its_own(self):
+        notes = _achievement(107, "Sunblade I: Hunter's Notes", 2, rewards=(801,))
+        self.answer("/v2/achievements/categories", _ok([{"id": 114, "achievements": [101, 102, 103, 104, 107]},
+                                                        *CATEGORIES[1:]]))
+        self.answer("/v2/achievements", _ok([*ACHIEVEMENTS, notes]))
+        self.assertEqual([line.split(" (for")[0] for line in self.section()[1:]], [
+            "- Sunblade IV: The Sun", "- Sunblade I: The Experimental Daysword", "- Sunblade I: Hunter's Notes",
+            "- Sunblade II: The Perfected Daysword", "- Sunblade III: Dawnblade"])
+
+
+class TestTheProgressNotRead(CollectionsCase):
+
+    def test_without_the_progression_permission(self):
+        self.save(permissions=("account", "builds", "characters", "inventories", "unlocks", "wallet"))
+        said = self.plan("Sunblade")
+        self.assertEqual(self.section(said), [
+            "Collections on the way (your progress was not read):",
+            "- Sunblade IV: The Sun (for Gift of Sun)",
+            "- Sunblade I: The Experimental Daysword (for Dawnblade)",
+            "- Sunblade II: The Perfected Daysword (for Dawnblade)",
+            "- Sunblade III: Dawnblade (for Dawnblade)"])
+        self.assertEqual(said.splitlines()[-1], "Not searched: your achievement progress (needs the progression "
+                                                "permission).")
+        self.assertNotIn("/v2/account/achievements", self.paths())
+        self.assertNotIn("/v2/items", self.paths())
+
+    def test_a_failed_or_unreadable_answer(self):
+        for answer in (httpx.Response(500, json={}), _ok({"id": 101}), httpx.ReadTimeout("slow")):
+            self.answer("/v2/account/achievements", answer)
+            with self.subTest(answer=answer):
+                said = self.plan("Sunblade")
+                self.assertEqual(self.section(said)[0], "Collections on the way (your progress was not read):")
+                self.assertEqual(said.splitlines()[-1], "ArenaNet could not show your achievement progress just now, "
+                                                        "so it was not searched.")
+
+
+class TestTheIndex(CollectionsCase):
+
+    def test_kept_a_day(self):
+        self.plan("Sunblade")
+        self.plan("Sunblade")
+        self.assertEqual(len(self.sent_to("/v2/achievements/categories")), 1)
+        self.assertEqual(self.sent_to("/v2/achievements/categories")[0].url.params["ids"],
+                         "114,118,125,173,316,441,453")
+        until, found, whole = gw2_tools._COLLECTIONS
+        self.assertTrue(whole)
+        self.assertAlmostEqual(until - time.monotonic(), gw2_tools._NAMES_TTL_S, delta=60)
+        gw2_tools._COLLECTIONS = (time.monotonic() - 1, found, whole)
+        self.plan("Sunblade")
+        self.assertEqual(len(self.sent_to("/v2/achievements/categories")), 2)
+
+    def test_one_missing_is_said_and_asked_again_soon(self):
+        self.answer("/v2/achievements", _ok(ACHIEVEMENTS[1:]))
+        said = self.plan("Sunblade").splitlines()
+        self.assertEqual(said[-2:], [gw2_tools.COLLECTIONS_SOME, SOURCE])
+        self.assertNotIn("- Sunblade I: The Experimental Daysword", "\n".join(said))
+        until, _, whole = gw2_tools._COLLECTIONS
+        self.assertFalse(whole)
+        self.assertAlmostEqual(until - time.monotonic(), gw2_tools.COLLECTIONS_RETRY_S, delta=60)
+        # One answered but unusable is not missing.
+        gw2_tools._COLLECTIONS = None
+        self.answer("/v2/achievements", _ok([*ACHIEVEMENTS[1:], {"id": 101, "name": "Broken"}]))
+        self.assertNotIn(gw2_tools.COLLECTIONS_SOME, self.plan("Sunblade"))
+        # Nor is one a category lists in a shape it can't read.
+        self.assertNotIn(gw2_tools.COLLECTIONS_SOME, self.plan("Sunblade"))
+
+    def test_a_category_missing(self):
+        self.answer("/v2/achievements/categories", _ok(CATEGORIES[1:]))
+        said = self.plan("Sunblade").splitlines()
+        self.assertEqual(said[-2], gw2_tools.COLLECTIONS_SOME)
+        self.assertIn("- Banner: Raid Victories (for Banner): 0 of 25 done; it repeats.", self.plan("Banner").splitlines())
+
+    def test_none_listed(self):
+        for answer in (httpx.Response(500, json={}), httpx.ReadTimeout("slow")):
+            gw2_tools._COLLECTIONS = None
+            self.answer("/v2/achievements/categories", answer)
+            with self.subTest(answer=answer):
+                said = self.plan("Sunblade").splitlines()
+                self.assertEqual(said[-2:], [gw2_tools.COLLECTIONS_NONE, SOURCE])
+                self.assertNotIn("Collections on the way:", said)
+                self.assertIsNone(gw2_tools._COLLECTIONS)   # asked again next time
+        for answer in (_ok({"id": 114}), _ok([5, {"id": 999, "achievements": [101]}])):
+            gw2_tools._COLLECTIONS = None
+            self.answer("/v2/achievements/categories", answer)
+            with self.subTest(answer=answer):
+                self.assertEqual(self.plan("Sunblade").splitlines()[-2], gw2_tools.COLLECTIONS_NONE)
+        self.answer("/v2/achievements/categories", _ok(CATEGORIES))
+        gw2_tools._COLLECTIONS = None
+        self.answer("/v2/achievements", httpx.Response(500, json={}))
+        self.assertEqual(self.plan("Sunblade").splitlines()[-2], gw2_tools.COLLECTIONS_NONE)
+
+    def test_a_batch_arenanet_drops(self):
+        """ArenaNet's random 404: get_many leaves the batch out, so the index
+        lacks them all, and says so."""
+        self.answer("/v2/achievements", httpx.Response(404, json={"text": "all ids provided are invalid"}))
+        said = self.plan("Sunblade").splitlines()
+        self.assertEqual(said[-2], gw2_tools.COLLECTIONS_NONE)
+
+
 class TestTheTool(LegendaryCase):
 
     def test_offered_with_inventories_and_takes_only_a_name(self):
@@ -596,6 +985,34 @@ class TestTheRealData(unittest.TestCase):
         self.assertEqual(plan.wanted[clover], 2 * 77)
         self.assertEqual(plan.goes[clover], 497)   # 154 at 0.31 a go
         self.assertIn((IT, 19721), plan.rough)      # ectoplasm, below the clovers
+
+    def test_each_series_leads_to_its_precursor(self):
+        """Names and rewards as ArenaNet gave them on 13 December 2026."""
+        def linked(name, *achievements):
+            [target] = [i for i in gw2_legendary.match(self.forge, name) if self.forge.name(i) == name]
+            return _linked(self.forge, target, [gw2_legendary.Achievement(n, a, 1, frozenset(r), ())
+                                                for n, (a, r) in enumerate(achievements)])
+        self.assertEqual(linked("Twilight", ("Twilight I: The Experimental Nightsword", {74838}),
+                                ("Twilight III: Dusk", {76511})),
+                         {"Dusk": ["Twilight I: The Experimental Nightsword", "Twilight III: Dusk"]})
+        self.assertEqual(linked("Astralaria", ("Astralaria I: The Device", {74236}),
+                                ("Astralaria III: The Mechanism", {73885}), ("Astralaria IV: The Cosmos", {72083})),
+                         {"The Mechanism": ["Astralaria I: The Device", "Astralaria III: The Mechanism"],
+                          "Gift of the Cosmos": ["Astralaria IV: The Cosmos"]})
+        gift = next(i for i, n in self.forge.items.items() if n == "Gift of Family")
+        family = gw2_legendary.Achievement(2974, "Chuka and Champawat IV: A Nontraditional Family", 9,
+                                           frozenset({gift}), (gw2_legendary.Step("Item", 78246, ""),))
+        book = gw2_legendary.Achievement(2913, "Chuka and Champawat IV: Baby Book", 15, frozenset({78246}), ())
+        tigris = gw2_legendary.Achievement(2922, "Chuka and Champawat III: Tigris", 20, frozenset({78480}), ())
+        [chuka] = gw2_legendary.match(self.forge, "Chuka and Champawat")
+        self.assertEqual({gw2_tools._part(self.forge, k): [a.name for a in v] for k, v in gw2_legendary.links(
+            self.forge, gw2_legendary.tree(self.forge, chuka), [book, tigris, family]).items()},
+            {"Gift of Family": ["Chuka and Champawat IV: A Nontraditional Family", "Chuka and Champawat IV: Baby Book"],
+             "Tigris": ["Chuka and Champawat III: Tigris"]})
+        self.assertEqual(linked("Klobjarne Geirr", ("Klobjarne Geirr: Journey of the Claw", ()),
+                                ("Klobjarne Geirr: Janthir Spear Kills", {103766})),
+                         {"Klobjarne Geirr": ["Klobjarne Geirr: Journey of the Claw"],
+                          "Memory of the Bearkin's Hunts": ["Klobjarne Geirr: Janthir Spear Kills"]})
 
     def test_its_loops_are_cut_at_the_item_first_needed(self):
         tree = gw2_legendary.tree(self.forge, 30689)

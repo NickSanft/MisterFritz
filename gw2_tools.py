@@ -1,5 +1,5 @@
 """Guild Wars 2's tools, and who is offered them (plans/15-guild-wars-2.md, G5
-and G6; plans/16, L2).
+and G6; plans/16, L2 and L3).
 
 - **The gate.** gate(surface, private) is the half that goes by where a turn
   came from. mister_fritz._per_user_tools adds the other half: a usable key of
@@ -26,12 +26,15 @@ and G6; plans/16, L2).
   nor opens one (_public). gw2_find_item asks each place only with the
   permissions it needs and names the others; a name the index lacks sends
   nothing.
-- **Legendaries** (plans/16-gw2-legendary-planner.md, L2): gw2_legendary
+- **Legendaries** (plans/16-gw2-legendary-planner.md, L2 and L3): gw2_legendary
   finds the name in the recipe data (gw2_forge) and builds its tree
   (gw2_legendary) before the key is claimed, so a name it can't plan sends
   nothing. Then what the account holds (_holdings, gw2_find_item's places),
   its wallet, and the recipes it knows when one has to be learned, are
   netted against the tree. A legendary armory copy is never an ingredient.
+  The legendary collections (public, kept a day) that lead to a part still
+  short are listed with the account's progress (the progression
+  permission): done is never held.
 """
 from __future__ import annotations
 
@@ -1279,7 +1282,7 @@ FIND_LINE = ("Where the person's own Guild Wars 2 items are: the bank, material 
              "legendary armory.")
 
 
-# ── gw2_legendary (plans/16, L2) ─────────────────────────────────────────────
+# ── gw2_legendary (plans/16, L2 and L3) ──────────────────────────────────────
 
 LEGENDARY_CHOICES = 8   # names listed when a name matches several legendaries
 # Said when gw2_data/forge.json is missing or breaks a rule (gw2_forge).
@@ -1290,6 +1293,145 @@ _HOW = {"forge": "Mystic Forge", "vendor": "bought", "container": "opened"}
 _ALSO = {"craft": "crafted from", "forge": "forged from", "vendor": "bought with", "container": "opened from"}
 UNUSED_SHOWN = 5    # copies named that can't go into a recipe
 ROUGH_NOTE = "\"About\": a Mystic Forge result that is random, counted at its average."
+# The achievement categories that hold the legendary collections (plans/16,
+# § What was verified): weapons, backpacks, armor, trinkets, Aurene's facets,
+# the Janthir spear and the Orrax backpack.
+LEGENDARY_CATEGORIES = (114, 118, 125, 173, 316, 441, 453)
+STEPS_SHOWN = 2             # steps still to do named, for a part's first open collection
+STEP_MAX = 100              # past this, a step is cut, at a word
+STEP_KEEP = 400             # a step's words kept, before they are cut to say
+COLLECTIONS_RETRY_S = 300   # before an index that lacks some is asked for again
+# Where a step with no words of its own is named.
+_STEP_NAMES = {"Item": "/v2/items", "Skin": "/v2/skins", "Minipet": "/v2/minis"}
+COLLECTIONS_NONE = ("ArenaNet could not list the legendary collections just now, so I couldn't check for any "
+                    "on the way.")
+COLLECTIONS_SOME = "ArenaNet could not list every legendary collection just now, so one on the way may be missing."
+# (kept until (monotonic), the achievements, whether that is all of them)
+_COLLECTIONS: tuple[float, tuple[gw2_legendary.Achievement, ...], bool] | None = None
+_COLLECTIONS_LOCK = threading.Lock()
+
+
+def _clipped(text) -> str:
+    """A step as said, on one line, cut at the last whole word that fits
+    STEP_MAX, with an ellipsis."""
+    text = " ".join(text.split()) if isinstance(text, str) else ""
+    if len(text) <= STEP_MAX:
+        return text
+    return text[:STEP_MAX].rsplit(" ", 1)[0].rstrip(" ,;:.") + "…"
+
+
+def _achievement(entry) -> gw2_legendary.Achievement | None:
+    """One of /v2/achievements' answers, or None when it can't be used. A
+    bit it can't read stays in its place, as an unnamed step: the account
+    counts bits by their index."""
+    if not isinstance(entry, dict) or _whole(entry.get("id")) is None or not _tidy(entry.get("name")):
+        return None
+    tiers = entry.get("tiers")
+    most = max((_positive(i.get("count")) or 0 for i in tiers if isinstance(i, dict)), default=0) \
+        if isinstance(tiers, list) else 0
+    if not most:
+        return None
+    rewards = entry.get("rewards")
+    items = frozenset(r["id"] for r in rewards if isinstance(r, dict) and r.get("type") == "Item"
+                      and _whole(r.get("id")) is not None) if isinstance(rewards, list) else frozenset()
+    bits = entry.get("bits")
+    steps = tuple(gw2_legendary.Step(b["type"] if isinstance(b.get("type"), str) else "", _whole(b.get("id")),
+                                     _tidy(b.get("text"), STEP_KEEP))
+                  if isinstance(b, dict) else gw2_legendary.Step("", None, "")
+                  for b in bits) if isinstance(bits, list) else ()
+    flags = entry.get("flags")
+    repeatable = isinstance(flags, list) and "Repeatable" in flags
+    return gw2_legendary.Achievement(entry["id"], _tidy(entry["name"]), most, items, steps, repeatable)
+
+
+def _collections() -> tuple[tuple[gw2_legendary.Achievement, ...], bool]:
+    """The achievements of LEGENDARY_CATEGORIES (public), and whether that
+    is all of them: kept a day when it is, and a few minutes when it isn't
+    (ArenaNet's random 404s drop a whole batch). When ArenaNet can't say,
+    none, and it is asked again next time."""
+    global _COLLECTIONS
+    with _COLLECTIONS_LOCK:
+        if _COLLECTIONS is not None and time.monotonic() < _COLLECTIONS[0]:
+            return _COLLECTIONS[1], _COLLECTIONS[2]
+    try:
+        data = gw2_client.get("/v2/achievements/categories",
+                              params={"ids": ",".join(map(str, LEGENDARY_CATEGORIES))}).data
+        categories = [c for c in data if isinstance(c, dict) and _whole(c.get("id")) in LEGENDARY_CATEGORIES] \
+            if isinstance(data, list) else []
+        listed = list(dict.fromkeys(
+            i for c in categories if isinstance(c.get("achievements"), list) for a in c["achievements"]
+            if (i := _whole(a.get("id") if isinstance(a, dict) else a)) is not None))
+        answered = gw2_client.get_many("/v2/achievements", listed)
+    except (gw2_client.GW2Error, httpx.HTTPError):
+        return (), False
+    found = tuple(a for a in map(_achievement, answered) if a is not None)
+    named = {e["id"] for e in answered if isinstance(e, dict) and _whole(e.get("id")) is not None}
+    whole = {c["id"] for c in categories} == set(LEGENDARY_CATEGORIES) and named >= set(listed)
+    with _COLLECTIONS_LOCK:
+        _COLLECTIONS = (time.monotonic() + (_NAMES_TTL_S if whole else COLLECTIONS_RETRY_S), found, whole)
+    return found, whole
+
+
+def _collection_lines(forge, tree, shown: dict, progress: dict | None) -> list[str]:
+    """The collections `shown` lead to their parts, in links' order, the
+    parts first to last; with what `progress` (the account's, by
+    achievement, or None when unread) says of each. A part's first
+    collection still open names its next steps: an item, skin or mini by
+    its name, then the step's own words. A repeatable one is never done."""
+    place = {k: n for n, k in enumerate(tree.order)}
+    rows = []   # (part, achievement, the account's entry, the steps left, or None)
+    for k in sorted(shown, key=place.__getitem__, reverse=True):
+        first = True
+        for a in shown[k]:
+            entry = progress.get(a.id, {}) if progress is not None else None
+            left = None
+            if entry is not None and (a.repeatable or entry.get("done") is not True) and first:
+                first = False
+                bits = entry.get("bits")
+                done = {b for b in bits if _whole(b) is not None} if isinstance(bits, list) else set()
+                left = [s for n, s in enumerate(a.steps) if n not in done]
+            rows.append((k, a, entry, left))
+    wanted: dict[str, set[int]] = {}
+    for _, _, _, left in rows:
+        for s in (left or [])[:STEPS_SHOWN]:
+            if s.kind in _STEP_NAMES and s.id is not None:
+                wanted.setdefault(s.kind, set()).add(s.id)
+    names: dict[tuple[str, int], str] = {}
+    for kind, ids in wanted.items():
+        try:
+            names.update(((kind, i), n) for i, n in _names_of(_STEP_NAMES[kind], ids).items())
+        except (gw2_client.GW2Error, httpx.HTTPError):
+            pass    # an extra: the step is said by its words alone
+
+    def said_of(step) -> str:
+        name, words = names.get((step.kind, step.id)), step.text.rstrip(".")
+        return _clipped(f"{name}: {words}" if name and words else name or words)
+
+    lines = ["Collections on the way:" if progress is not None
+             else "Collections on the way (your progress was not read):"]
+    for k, a, entry, left in rows:
+        part = _part(forge, k)
+        line = f"- {a.name} (for {part})"
+        if entry is None:
+            lines.append(line)
+            continue
+        if entry.get("done") is True and not a.repeatable:
+            # Two ledgers: done is not held.
+            lines.append(line + (f": done, but {part} isn't held (it may have gone into an earlier craft)."
+                                 if k[1] in a.rewards else ": done."))
+            continue
+        most = _positive(entry.get("max")) or a.most
+        line += f": {min(_positive(entry.get('current')) or 0, most):,} of {most:,} done"
+        if a.repeatable:
+            again = _positive(entry.get("repeated"))
+            line += "; it repeats" + (f", finished {_count(again, 'time')} so far" if again else "")
+        if left:
+            said = [words for s in left if (words := said_of(s))][:STEPS_SHOWN]
+            if said:
+                more = len(left) - len(said)
+                line += ". Next: " + "; ".join(said) + (f"; and {more} more" if more else "")
+        lines.append(line + ".")
+    return lines
 
 
 def _day(when) -> str:
@@ -1363,13 +1505,14 @@ def _how(recipe) -> str:
     return _HOW[recipe.source]
 
 
-def _plan_lines(forge, tree, plan, *, wallet: bool, learned, unused: list[str], armory=None
-                ) -> tuple[list[str], list[str]]:
+def _plan_lines(forge, tree, plan, *, wallet: bool, learned, unused: list[str], armory=None,
+                collections: list[str] = ()) -> tuple[list[str], list[str]]:
     """What `plan` leaves to do, as lines, then what comes after them. The
     lines: what is held toward it; currencies (`wallet`: whether it was
-    read), then items, still to get; and what is still to make, first to
-    last, each recipe still to learn marked (`learned`, when read). The
-    short lists come first, so a long answer is cut in what is to make.
+    read), then items, still to get; the `collections` on the way (lines
+    of their own); and what is still to make, first to last, each recipe
+    still to learn marked (`learned`, when read). The short lists come
+    first, so a long answer is cut in what is to make.
     After: copies `unused` because they can't go into a recipe, the
     "about" note, and the data's date. `armory`: (held there, most it
     holds), when one is held there already."""
@@ -1397,6 +1540,7 @@ def _plan_lines(forge, tree, plan, *, wallet: bool, learned, unused: list[str], 
             elif kind == "Item" and route is None and k[1] not in forge.stored:
                 line += ", no recipe I know of"
             lines.append(line)
+    lines.extend(collections)
     made = [k for k in reversed(tree.order) if k in plan.goes]
     if made:
         lines.append("To make, first to last:")
@@ -1432,7 +1576,8 @@ def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree) -> str:
     armory copy is never an ingredient), and in its wallet, netted
     (gw2_legendary.net). The armory says only whether the target is owned,
     and how many more it may hold (a second ring, say). Recipes known are
-    read only when one still to make has to be learned."""
+    read only when one still to make has to be learned, and achievement
+    progress only when a collection leads to a part still short."""
     keys = set(tree.order)
     ids = {i for kind, i in keys if kind == "Item"}
     if ("Currency", gw2_legendary.INSIGHT) in keys:
@@ -1485,8 +1630,27 @@ def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree) -> str:
             unused.append(f"{_part(forge, k)} (your legendary armory)")
         if any(place.endswith(SLOTTED) for place in places):
             unused.append(f"{_part(forge, k)} (slotted into gear)")
+    achievements, whole = _collections()
+    shown = {k: a for k, a in gw2_legendary.links(forge, tree, achievements).items() if plan.left(k) > 0}
+    collections: list[str] = []
+    if shown:
+        progress: dict[int, dict] = {}
+
+        def account(data) -> bool:
+            if not isinstance(data, list):
+                return False
+            progress.update((e["id"], e) for e in data if isinstance(e, dict) and _whole(e.get("id")) is not None)
+            return True
+
+        # The whole list, not ?ids=: ArenaNet answers 404 both for ids with
+        # no progress yet and at random (its issue 141).
+        read_progress = reads.look("your achievement progress", ("progression",), "/v2/account/achievements",
+                                   account)
+        collections = _collection_lines(forge, tree, shown, progress if read_progress else None)
     lines, after = _plan_lines(forge, tree, plan, wallet=read, learned=learned, unused=unused,
-                               armory=(owned, most) if owned else None)
+                               armory=(owned, most) if owned else None, collections=collections)
+    if not whole:
+        after.insert(-1, COLLECTIONS_SOME if achievements else COLLECTIONS_NONE)
     return _fitted(lines, after + reads.unread())
 
 
@@ -1521,7 +1685,7 @@ def legendary_names(typed: str) -> list[str]:
 def _make_legendary(user_id: str) -> BaseTool:
     @tool(parse_docstring=True)
     def gw2_legendary(config: RunnableConfig, name: str) -> str:
-        """How far the person is from a Guild Wars 2 legendary: what they hold toward it, what is still to make, in order, and the materials and currencies still to get.
+        """How far the person is from a Guild Wars 2 legendary: what they hold toward it, what is still to make, in order, the materials and currencies still to get, and the collections still open on the way.
 
         Args:
             config: The RunnableConfig.
@@ -1533,7 +1697,8 @@ def _make_legendary(user_id: str) -> BaseTool:
 
 
 LEGENDARY_LINE = ("How far the person is from a Guild Wars 2 legendary (a weapon, an armor piece or another): "
-                  "what they hold toward it, what is still to make, and what is still to get.")
+                  "what they hold toward it, what is still to make, what is still to get, and the collections "
+                  "on the way.")
 
 
 # ── Character names, for /gw2 equip's autocomplete ──────────────────────────
