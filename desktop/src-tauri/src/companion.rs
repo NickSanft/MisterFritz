@@ -25,19 +25,42 @@ pub const REPORT_TEXT_MAX_CHARS: usize = 120;
 /// The longest wait kept from the page's report, in seconds.
 pub const RETRY_MAX_S: u32 = 3600;
 
-/// A token as the owner pastes it: trimmed, and without the `COMPANION_TOKEN=`
-/// and quotes of a line copied from the brain's `.env`. Anything else is
-/// refused, never mended: the brain compares it exactly, nothing trimmed.
+/// A token as the owner pastes it: trimmed, and a line copied from the
+/// brain's `.env` read as the brain's python-dotenv reads it, so the token is
+/// the one the brain holds. Its `COMPANION_TOKEN=` goes (spaces either side
+/// of the `=`, and an `export ` before it, as dotenv allows), and so do the
+/// value's quotes and a comment after it: `# ...` after a closing quote, or
+/// after a space when unquoted (`abc#def` is one token, as it is to dotenv).
+/// Anything else is refused, never mended: the brain compares it exactly. So
+/// is what dotenv would read otherwise than as written (quotes that don't
+/// close as it needs, a backslash inside them, a `${` it would expand), and a
+/// token that would not read back as itself: the saved token is read with
+/// this same reading, since a hand edit of the file may be the .env's line.
 pub fn token_from(pasted: &str) -> Result<String, String> {
-    let mut t = pasted.trim();
-    if let Some(rest) = t.strip_prefix("COMPANION_TOKEN=") {
-        t = rest.trim();
+    let t = value_of(pasted)?;
+    if value_of(&t).as_deref() != Ok(t.as_str()) {
+        return Err("The token is itself quoted, or a COMPANION_TOKEN= line: paste the token alone.".to_owned());
     }
-    for q in ['"', '\''] {
-        if t.len() >= 2 && t.starts_with(q) && t.ends_with(q) {
-            t = &t[1..t.len() - 1];
-            break;
-        }
+    Ok(t)
+}
+
+/// The token a pasted line gives, as token_from reads it, checked.
+fn value_of(pasted: &str) -> Result<String, String> {
+    let mut t = pasted.trim();
+    if let Some(value) = setting_value(t) {
+        t = value;
+    }
+    let quoted = t.starts_with(['"', '\'']);
+    t = if quoted {
+        unquoted(t).ok_or("The token's quotes don't close as the brain's .env reads them.")?
+    } else {
+        without_comment(t)
+    };
+    if quoted && t.contains('\\') {
+        return Err("The token has a backslash inside its quotes, which the brain's .env reads as an escape.".to_owned());
+    }
+    if t.contains("${") {
+        return Err("The token has \"${\" in it, which the brain's .env reads as a variable.".to_owned());
     }
     if t.is_empty() {
         return Err("The token is empty: paste COMPANION_TOKEN from the brain's .env.".to_owned());
@@ -52,6 +75,43 @@ pub fn token_from(pasted: &str) -> Result<String, String> {
         return Err(format!("The token is longer than {TOKEN_MAX_CHARS} characters."));
     }
     Ok(t.to_owned())
+}
+
+/// The value of a `COMPANION_TOKEN` line, trimmed: `[export ]COMPANION_TOKEN
+/// = value`, spaces or tabs either side of the `=`. None for anything else.
+fn setting_value(line: &str) -> Option<&str> {
+    let blank = [' ', '\t'];
+    let line = match line.strip_prefix("export") {
+        Some(rest) if rest.starts_with(blank) => rest.trim_start_matches(blank),
+        _ => line,
+    };
+    let rest = line.strip_prefix("COMPANION_TOKEN")?;
+    Some(rest.trim_start_matches(blank).strip_prefix('=')?.trim())
+}
+
+/// What a quoted value holds (`t` begins with its quote): from that quote to
+/// the next of the same, when nothing but a comment follows (dotenv drops it,
+/// any blank but a line's end before it, or none). None otherwise, a lone
+/// quote included.
+fn unquoted(t: &str) -> Option<&str> {
+    let q = t.chars().next()?;
+    let close = 1 + t[1..].find(q)?;
+    let after = t[close + 1..].trim_start_matches(|c: char| c.is_whitespace() && !matches!(c, '\n' | '\r'));
+    (after.is_empty() || after.starts_with('#')).then(|| &t[1..close])
+}
+
+/// An unquoted value without the comment after it: cut at the first `#`
+/// with a space before it, the spaces trimmed, as dotenv drops `\s+#.*`.
+/// A `#` with no space before it is part of the value.
+fn without_comment(t: &str) -> &str {
+    let mut after_blank = false;
+    for (i, c) in t.char_indices() {
+        if c == '#' && after_blank {
+            return t[..i].trim_end();
+        }
+        after_blank = c.is_whitespace();
+    }
+    t
 }
 
 /// The token in `dir`, if there is one that reads as a token.
@@ -316,6 +376,21 @@ mod tests {
             format!("COMPANION_TOKEN=\"{t}\""),
             format!("'{t}'"),
             format!(" COMPANION_TOKEN= {t} "),
+            // Read as the brain's python-dotenv reads the line (each of these
+            // gives the brain this token: checked against python-dotenv 1.2.1).
+            format!("COMPANION_TOKEN={t}  # the desk's"),
+            format!("COMPANION_TOKEN={t} #"),
+            format!("COMPANION_TOKEN={t}\t# a tab before"),
+            format!("COMPANION_TOKEN=\"{t}\" # quoted, then a comment"),
+            format!("COMPANION_TOKEN=\"{t}\"# no space before it"),
+            format!("COMPANION_TOKEN='{t}'   # say \"hi\""),
+            format!("COMPANION_TOKEN=\"{t}\" # say \"hi\": the next quote closes it"),
+            format!("COMPANION_TOKEN=\"{t}\"\t# a tab after the quote"),
+            format!("COMPANION_TOKEN = {t} # spaced"),
+            format!("COMPANION_TOKEN\t=\t{t}"),
+            format!("export COMPANION_TOKEN={t} # exported"),
+            format!("export\tCOMPANION_TOKEN={t}"),
+            format!("{t} # the value alone, with its comment"),
         ] {
             assert_eq!(token_from(&pasted).as_deref(), Ok(t.as_str()), "{pasted:?}");
         }
@@ -333,8 +408,45 @@ mod tests {
         }
         assert!(token_from(&"x".repeat(TOKEN_MAX_CHARS)).is_ok());
         assert!(token_from(&"x".repeat(TOKEN_MAX_CHARS + 1)).unwrap_err().contains("longer"));
-        // A lone quote is part of the token, not a wrapping.
-        assert_eq!(token_from("\"abc").as_deref(), Ok("\"abc"));
+        // A `#` with no space before it is the token's, as it is dotenv's.
+        assert_eq!(token_from("COMPANION_TOKEN=abc#def").as_deref(), Ok("abc#def"));
+        assert_eq!(token_from("abc# def").unwrap_err(), token_from("a b").unwrap_err());
+        // Quoted, a space inside is the token's, and refused as one.
+        for bad in ["COMPANION_TOKEN=\"abc # def\"", "COMPANION_TOKEN=abc def # c"] {
+            assert!(token_from(bad).unwrap_err().contains("space"), "{bad:?}");
+        }
+        // Any blank but a line's end before a comment after the quote.
+        assert_eq!(token_from("COMPANION_TOKEN=\"abc\"\u{a0}# c").as_deref(), Ok("abc"));
+        assert_eq!(token_from("COMPANION_TOKEN=\"abc\"\u{3000}# c").as_deref(), Ok("abc"));
+        // Quotes that don't close as dotenv needs give the brain no token,
+        // or another: refused, never read as a token with its quotes on.
+        for bad in ["\"abc", "\"abc\" def", "\"abc\"def", "COMPANION_TOKEN=\" # c",
+                    "COMPANION_TOKEN=\"abc\"\n# c", "'abc\""] {
+            assert!(token_from(bad).unwrap_err().contains("quotes don't close"), "{bad:?}");
+        }
+        // What dotenv reads otherwise than as written.
+        for (bad, says) in [
+            ("COMPANION_TOKEN=\"abc\\\" # c\"", "backslash"),
+            ("COMPANION_TOKEN=\"ab\\\\cd\"", "backslash"),
+            ("'ab\\cd'", "backslash"),
+            ("COMPANION_TOKEN=abc${X}", "variable"),
+            ("COMPANION_TOKEN='abc${X}'", "variable"),
+        ] {
+            assert!(token_from(bad).unwrap_err().contains(says), "{bad:?}");
+        }
+        assert_eq!(token_from("ab\\cd$e").as_deref(), Ok("ab\\cd$e"), "unquoted, a backslash is the token's");
+        // A token that would read back otherwise once saved (read_token reads
+        // the file as a pasted line, for a hand edit).
+        for bad in ["COMPANION_TOKEN='\"abc\"#x'", "COMPANION_TOKEN=\"'abc'\"", "COMPANION_TOKEN=COMPANION_TOKEN=abc"] {
+            assert!(token_from(bad).unwrap_err().contains("paste the token alone"), "{bad:?}");
+        }
+        // Only a quote opens a quoted value: a token beginning and ending
+        // with the same letter is whole.
+        assert_eq!(token_from("abca").as_deref(), Ok("abca"));
+        assert_eq!(token_from("COMPANION_TOKEN=abc# #x").as_deref(), Ok("abc#"));
+        // Only the setting's own name, and only `export` and a blank before it.
+        assert_eq!(token_from("COMPANION_TOKENS=abc").as_deref(), Ok("COMPANION_TOKENS=abc"));
+        assert_eq!(token_from("exportCOMPANION_TOKEN=abc").as_deref(), Ok("exportCOMPANION_TOKEN=abc"));
     }
 
     fn dir(name: &str) -> std::path::PathBuf {
