@@ -51,7 +51,7 @@ describe("his voice's link to the shell", () => {
       const got = await speakSentence("x", vi.fn(async () => bad));
       expect(got, String(bad)).toEqual({ why: "his voice gave back no sound" });
     }
-    const words = "his voice isn't installed (no onnxruntime.dll): run desktop/scripts/fetch_voice.py";
+    const words = "his voice isn't installed (no onnxruntime.dll): fetch it in Settings › Voice";
     expect(await speakSentence("x", vi.fn(async () => Promise.reject(words)))).toEqual({ why: words });
     for (const odd of [new Error("boom"), "", "  ", undefined]) {
       expect(await speakSentence("x", vi.fn(async () => Promise.reject(odd)))).toEqual({ why: "his voice failed" });

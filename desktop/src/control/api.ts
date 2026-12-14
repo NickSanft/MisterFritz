@@ -33,6 +33,8 @@ export const CMD = {
   mouseHookStatus: "mouse_hook_status",
   autostartStatus: "autostart_status",
   setAutostart: "set_autostart",
+  voiceStatus: "voice_status",
+  fetchVoice: "fetch_voice",
   placeWidget: "place_widget",
   unplaceWidget: "unplace_widget",
   widgetLayoutView: "widget_layout_view",
@@ -63,12 +65,15 @@ export const HOOK_STATUS_EVENT = "hook:status";
 /** What Layout shows changed, as the study scene's report found it (its
  * cards' sizes, or the primary monitor): the layout's view, anew. */
 export const WIDGET_SIZES_EVENT = "widget:sizes";
+/** A fetch of his voice moved on (each new file and each MB), or ended:
+ * the voice's status, anew. */
+export const VOICE_STATUS_EVENT = "voice:status";
 
 export type Folder = "logs" | "avatar";
 
 /** The window's sections, by their ids, in order: what `control_opening`
  * may answer (the shell's CONTROL_SECTIONS; the fixture holds both). */
-export const SECTIONS = ["brain", "fritz", "hotkeys", "appearance", "layout", "model", "gw2", "diagnostics", "about"] as const;
+export const SECTIONS = ["brain", "fritz", "hotkeys", "voice", "appearance", "layout", "model", "gw2", "diagnostics", "about"] as const;
 export type SectionId = (typeof SECTIONS)[number];
 
 export function parseSection(v: unknown): SectionId | null {
@@ -194,6 +199,49 @@ export function parseAutostart(v: unknown): AutostartStatus | null {
   if (!(AUTOSTART_STATES as readonly unknown[]).includes(o.state)) return null;
   if (o.target !== null && typeof o.target !== "string") return null;
   return { state: o.state as AutostartState, target: o.target };
+}
+
+/** How far a fetch of his voice is: the file being fetched (empty while
+ * the files already there are looked at), and the bytes fetched so far of
+ * those this fetch fetches. */
+export interface VoiceProgress {
+  file: string;
+  got: number;
+  of: number;
+}
+
+/** His voice, as `voice_status` reports it (the shell's voice_fetch::
+ * Status): whether its files are all in his folder, those that aren't, a
+ * fetch under way, why the last one failed, and what a fetch from nothing
+ * fetches, in bytes. */
+export interface VoiceStatus {
+  installed: boolean;
+  missing: string[];
+  fetching: VoiceProgress | null;
+  failed: string | null;
+  size: number;
+}
+
+const count = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+
+function parseVoiceProgress(v: unknown): VoiceProgress | null {
+  const o = obj(v);
+  if (!o || Object.keys(o).sort().join() !== "file,got,of") return null;
+  if (typeof o.file !== "string" || !count(o.got) || !count(o.of)) return null;
+  return { file: o.file, got: o.got, of: o.of };
+}
+
+/** The shell's word on his voice, or null when it isn't one: exactly its
+ * keys, each of its kind. */
+export function parseVoiceStatus(v: unknown): VoiceStatus | null {
+  const o = obj(v);
+  if (!o || Object.keys(o).sort().join() !== "failed,fetching,installed,missing,size") return null;
+  if (typeof o.installed !== "boolean" || !count(o.size)) return null;
+  if (!Array.isArray(o.missing) || !o.missing.every((m) => typeof m === "string")) return null;
+  if (o.failed !== null && typeof o.failed !== "string") return null;
+  const fetching = o.fetching === null ? null : parseVoiceProgress(o.fetching);
+  if (o.fetching !== null && !fetching) return null;
+  return { installed: o.installed, missing: [...(o.missing as string[])], fetching, failed: o.failed, size: o.size };
 }
 
 /** The mouse hook, as `mouse_hook_status` reports it: in or out and why,
@@ -349,6 +397,17 @@ export async function autostartStatus(): Promise<AutostartStatus | null> {
  * refusal. */
 export async function setAutostart(on: boolean): Promise<AutostartStatus | null> {
   return parseAutostart(await invoke<unknown>(CMD.setAutostart, args.setAutostart(on)));
+}
+
+/** His voice now: whether it is there, and any fetch. */
+export async function voiceStatus(): Promise<VoiceStatus | null> {
+  return parseVoiceStatus(await invoke<unknown>(CMD.voiceStatus));
+}
+
+/** Fetch his voice: the status as the fetch starts (it goes on in the
+ * shell, told by VOICE_STATUS_EVENT), or the shell's refusal. */
+export async function fetchVoice(): Promise<VoiceStatus | null> {
+  return parseVoiceStatus(await invoke<unknown>(CMD.fetchVoice));
 }
 
 export async function getSettings(): Promise<ControlSettings | null> {

@@ -23,7 +23,8 @@ import { voiceReady } from "./voiceLink";
 
 export const CONFIG_CMD = "companion_config";
 export const REPORT_CMD = "companion_report";
-/** The token was saved, or Reconnect pressed: ask for the config again. */
+/** The token was saved, Reconnect pressed, or his voice fetched: ask for
+ * the config again, and whether he speaks. */
 export const CONFIG_EVENT = "companion:config";
 /** The shell's bridge for a turn: `{text, id}` to say to the brain (from
  * Settings › Brain's Ask, or the prompt). The page takes it first
@@ -286,8 +287,9 @@ export interface LinkDeps {
   report(s: LinkStatus): Promise<void>;
   onConfig(cb: () => void): Promise<unknown>;
   onSettings(cb: (settings: unknown) => void): Promise<unknown>;
-  /** Whether his voice is installed (asked once, at the start: files
-   * fetched later count from the next start). Absent: it isn't. */
+  /** Whether his voice is installed: asked at the start, and again with
+   * each config event (Settings › Voice says one once it has fetched it).
+   * Absent: it isn't. */
   voiceReady?(): Promise<boolean>;
 }
 
@@ -309,8 +311,10 @@ const tauriDeps = (): LinkDeps => ({
  * once listening; the first config is asked for without waiting. */
 export async function startCompanion(client: CompanionClient, deps: LinkDeps = tauriDeps()): Promise<void> {
   client.onLink(oneAtATime(deps.report));
-  // Asked at once, and waited for only by the first config.
-  const speaks = deps.voiceReady ? deps.voiceReady().catch(() => false) : Promise.resolve(false);
+  // Asked at once, and waited for only by the first config; asked again
+  // with each config event.
+  const askVoice = () => (deps.voiceReady ? deps.voiceReady().catch(() => false) : Promise.resolve(false));
+  let speaks = askVoice();
   // The `brain` settings the client was last configured from, to tell a
   // change to them from a change to anything else.
   let brain: string | null = null;
@@ -320,6 +324,7 @@ export async function startCompanion(client: CompanionClient, deps: LinkDeps = t
   let asked = 0;
   const refresh = async (again: boolean): Promise<void> => {
     const mine = ++asked;
+    if (again) speaks = askVoice();
     let answer: unknown;
     try {
       answer = await deps.ask();

@@ -31,6 +31,9 @@ const HOOK_IN = { ...HOOK_OUT, installed: true, why: null, events: 812, presses:
 const AUTOSTART_OFF = { state: "off", target: null };
 const EXE = "C:\\Users\\owner\\AppData\\Local\\Mister Fritz\\mister-fritz-desktop.exe";
 const AUTOSTART_ON = { state: "on", target: EXE };
+/** His voice not here, and here. */
+const VOICE_NONE = { installed: false, missing: ["onnxruntime.dll"], fetching: null, failed: null, size: 121_758_895 };
+const VOICE_THERE = { ...VOICE_NONE, installed: true, missing: [] };
 const MODEL = {
   from: "folder", path: "C:\\data\\avatar\\fritz.vrm", found: false, bytes: null, tooBig: false,
   wearing: "placeholder", loadError: null, changed: false,
@@ -59,6 +62,7 @@ beforeEach(() => {
     control_opening: () => null,
     mouse_hook_status: () => HOOK_OUT,
     autostart_status: () => AUTOSTART_OFF,
+    voice_status: () => VOICE_NONE,
     widget_layout_view: () => fixture.layoutViewSample,
     // Settings › Guild Wars 2 asks what he holds once he's online.
     gw2_ask: () => ({ text: "I hold no Guild Wars 2 key of yours.", enabled: true, held: false }),
@@ -512,5 +516,79 @@ describe("the first run in the control window", () => {
     fireEvent.click(view.getByRole("button", { name: "Replay" }));
     expect(wizard(view)).not.toBeNull();
     expect(heading(view)).toBe("Connect his brain");
+  });
+
+  it("fetches his voice through the shell, and follows the fetch by its word", async () => {
+    answers.fetch_voice = () => ({ ...VOICE_NONE, fetching: { file: "", got: 0, of: 0 } });
+    const view = render(() => <App />);
+    const button = () => view.getByRole("button", { name: "Fetch his voice" });
+    await waitFor(() => expect(button()).toBeEnabled());
+    fireEvent.click(button());
+    await waitFor(() => expect(button()).toBeDisabled());
+    expect(asked("fetch_voice").map((c) => c.args)).toEqual([{}]);
+    expect(view.getByText("Looking at what is here already…")).toBeInTheDocument();
+    emit("voice:status", { ...VOICE_NONE, fetching: { file: "onnxruntime.dll", got: 6_500_000, of: 13_026_427 } });
+    await waitFor(() => expect(view.getByText("Fetching onnxruntime.dll: 6.5 MB of 13.0 MB.")).toBeInTheDocument());
+    // Something that isn't a status is no word at all.
+    emit("voice:status", { installed: "maybe" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(view.getByText("Fetching onnxruntime.dll: 6.5 MB of 13.0 MB.")).toBeInTheDocument();
+    emit("voice:status", VOICE_THERE);
+    await waitFor(() => expect(view.getByText("Here. He speaks his answers to what you ask him aloud.")).toBeInTheDocument());
+    expect(view.queryByRole("button", { name: /Fetch/ })).toBeNull();
+  });
+
+  it("a fetch's first answer, come after the shell's word, can't undo it", async () => {
+    let answer: (v: unknown) => void = () => {};
+    answers.fetch_voice = () => new Promise((r) => (answer = r));
+    const view = render(() => <App />);
+    const button = () => view.getByRole("button", { name: /Fetch/ });
+    await waitFor(() => expect(button()).toBeEnabled());
+    fireEvent.click(button());
+    await waitFor(() => expect(asked("fetch_voice")).toHaveLength(1));
+    // The fetch failed at once, and said so before the command answered.
+    emit("voice:status", { ...VOICE_NONE, failed: "the network: no route" });
+    await waitFor(() => expect(button()).toHaveTextContent("Fetch again"));
+    answer({ ...VOICE_NONE, fetching: { file: "", got: 0, of: 0 } });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(button()).toBeEnabled();
+    expect(view.getByText("The last fetch stopped: the network: no route")).toBeInTheDocument();
+  });
+
+  it("a read sent before the shell's word can't undo it", async () => {
+    let answer: (v: unknown) => void = () => {};
+    const view = render(() => <App />);
+    await waitFor(() => expect(view.getByRole("button", { name: "Fetch his voice" })).toBeEnabled());
+    answers.voice_status = () => new Promise((r) => (answer = r));
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(asked("voice_status")).toHaveLength(2));
+    emit("voice:status", VOICE_THERE);
+    await waitFor(() => expect(view.getByText("Here. He speaks his answers to what you ask him aloud.")).toBeInTheDocument());
+    answer(VOICE_NONE);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(view.getByText("Here. He speaks his answers to what you ask him aloud.")).toBeInTheDocument();
+  });
+
+  it("says on its row when the shell won't fetch, or can't tell, until it can", async () => {
+    answers.voice_status = () => {
+      throw "the folder can't be read";
+    };
+    answers.fetch_voice = () => {
+      throw "his voice is already being fetched";
+    };
+    const view = render(() => <App />);
+    const row = () => view.getByText("His voice", { selector: ".row-title" }).closest(".row")!;
+    await waitFor(() => expect(row().querySelector("[role=alert]")).toHaveTextContent(
+      "Couldn't tell whether his voice is here: the folder can't be read",
+    ));
+    expect(view.queryByRole("button", { name: /Fetch/ })).toBeNull();
+    answers.voice_status = () => VOICE_NONE;
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(row().querySelector("[role=alert]")).toBeNull());
+    fireEvent.click(view.getByRole("button", { name: "Fetch his voice" }));
+    await waitFor(() => expect(row().querySelector("[role=alert]")).toHaveTextContent(
+      "Couldn't fetch his voice: his voice is already being fetched",
+    ));
+    expect(view.container.querySelector(".problem")).toBeNull();
   });
 });

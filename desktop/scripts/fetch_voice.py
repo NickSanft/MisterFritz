@@ -6,7 +6,9 @@
     python desktop/scripts/fetch_voice.py --check      # are they all there, and right? (no network)
 
 The desktop app's `kokoro_tts.rs` speaks with what this puts there, and
-says "not installed" until it has. About 122 MB is fetched, once:
+says "not installed" until it has. The app can fetch them itself (Settings ›
+Voice, plan 17 PR 21); this is for a desk built from the repo. Both read
+the same pins, `desktop/voice-assets.json`. About 122 MB is fetched, once:
 
 - Kokoro (the model, its config and DivoraVoice's pack of seven voices) and
   espeak-ng 1.52.0 (its program, its library and its data), from the
@@ -16,7 +18,7 @@ says "not installed" until it has. About 122 MB is fetched, once:
   1.26.0 wheel (the version DivoraVoice's Kokoro was checked against on the
   CPU). Only the DLL is kept; nothing of the wheel is installed or run.
 
-Every file is checked against the size and SHA-256 written here before it is
+Every file is checked against the size and SHA-256 pinned there before it is
 kept (written beside it as `<name>.part`, then renamed), and one already
 there and right is not fetched again. Nothing fetched is run: espeak-ng's
 data is unpacked from its zip (every path in it checked to stay inside
@@ -32,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import shutil
 import sys
@@ -40,35 +43,30 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO, Callable
 
-RELEASE = "https://github.com/NickSanft/DivoraVoiceMod/releases/download/voice-assets-v2/"
+# The pins, beside this folder: the shell reads the same file.
+PINS_FILE = Path(__file__).resolve().parent.parent / "voice-assets.json"
+PINS = json.loads(PINS_FILE.read_text(encoding="utf-8"))
+
+RELEASE: str = PINS["release"]
 
 # (name, bytes, sha256), as GitHub's release lists them.
-FILES = (
-    ("kokoro-v1.0.int8.onnx", 92_361_271, "6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb"),
-    ("voices-divora.bin", 3_655_785, "7af093e89dfa847f05608115983366989ade8e4a24d3b3c6c2edb8f532341578"),
-    ("kokoro-config.json", 2_351, "5abb01e2403b072bf03d04fde160443e209d7a0dad49a423be15196b9b43c17f"),
-    ("espeak-ng.exe", 27_136, "3080ec3822c1b266ef557c710bc79a97d20a7ab133a34bac308b81ab0afc733e"),
-    ("libespeak-ng.dll", 477_184, "e737572df0a35a32b7bd444537c661c1c916b13b0b91351030c7f1d531307beb"),
-)
+FILES: tuple[tuple[str, int, str], ...] = tuple((f["name"], f["size"], f["sha256"]) for f in PINS["files"])
 
 # Unpacked to espeak-ng-data\, which must then hold phontab.
-ESPEAK_DATA = ("espeak-ng-data.zip", 12_208_741, "fcdcbc1972ac225d8201db77124f32a2d3a32807ac9c9203d7ea16a82f901b04")
-ESPEAK_DIR = "espeak-ng-data"
-ESPEAK_NEEDS = "phontab"
+_ESPEAK = PINS["espeakData"]
+ESPEAK_DATA: tuple[str, int, str] = (_ESPEAK["zip"], _ESPEAK["size"], _ESPEAK["sha256"])
+ESPEAK_DIR: str = _ESPEAK["dir"]
+ESPEAK_NEEDS: str = _ESPEAK["needs"]
 # Which zip the data came from, beside it, so --check and a second run know.
-ESPEAK_FROM = ".from-zip"
+ESPEAK_FROM: str = _ESPEAK["marker"]
 
-WHEEL = (
-    "https://files.pythonhosted.org/packages/44/fc/026d0a7162b9c2153dac292baea9e027c42304dc1d9dc6f8ff5b4cfbaedd/"
-    "onnxruntime-1.26.0-cp312-cp312-win_amd64.whl",
-    13_026_427,
-    "a26374dc7fbcaae593601086b242120e13f2310558df0991da6dd8b8fac00414",
-)
-WHEEL_DLL = "onnxruntime/capi/onnxruntime.dll"
-RUNTIME = "onnxruntime.dll"
+_RUNTIME = PINS["runtime"]
+WHEEL: tuple[str, int, str] = (_RUNTIME["wheel"], _RUNTIME["size"], _RUNTIME["sha256"])
+WHEEL_DLL: str = _RUNTIME["member"]
+RUNTIME: str = _RUNTIME["name"]
 # The DLL as the wheel holds it (16,783,672 bytes). It needs Microsoft's
 # Visual C++ runtime (MSVCP140, VCRUNTIME140), which Windows apps install.
-RUNTIME_SHA256 = "efa14dc0f3e8d6e4fc7ce0b9b5aa70d6e27deec908af05c1fa9a37270f57460b"
+RUNTIME_SHA256: str = _RUNTIME["nameSha256"]
 
 CHUNK = 1 << 20
 USER_AGENT = "fritz-fetch-voice/1"

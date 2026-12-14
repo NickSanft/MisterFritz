@@ -39,6 +39,7 @@ mod settings;
 mod tray;
 mod tts_phonemize;
 mod tts_tokens;
+mod voice_fetch;
 mod wallpaper;
 mod widget_feed;
 mod widget_layout;
@@ -502,6 +503,41 @@ async fn set_autostart(webview: tauri::Webview, on: bool) -> Result<autostart::S
     Ok(status)
 }
 
+/// Settings › Voice: whether his voice is in his folder (the files
+/// kokoro_tts checks: nothing is hashed or loaded), and how a fetch stands
+/// (voice_fetch.rs).
+#[tauri::command]
+async fn voice_status() -> voice_fetch::Status {
+    voice_fetch::fetches().status(&kokoro_tts::dir())
+}
+
+/// Settings › Voice's *Fetch his voice*: his voice's files fetched into his
+/// folder on a thread of its own, each checked against its pin before it is
+/// kept (voice_fetch.rs). Settings hears how it goes; once he can speak
+/// where he couldn't, the avatar's page is told to ask again, so the link
+/// offers to voice his answers. Only Fritz's Settings.
+#[tauri::command]
+async fn fetch_voice(app: AppHandle, webview: tauri::Webview) -> Result<voice_fetch::Status, String> {
+    from_the_control(webview.label())?;
+    let pins = voice_fetch::pins()?.clone();
+    let tell = app.clone();
+    let status = voice_fetch::fetches().start(
+        &kokoro_tts::dir(),
+        pins,
+        voice_fetch::winhttp(),
+        move |s| {
+            let _ = tell.emit_to(CONTROL_LABEL, voice_fetch::STATUS_EVENT, s);
+        },
+        move |speaks| {
+            if speaks {
+                let _ = app.emit_to(OVERLAY_LABEL, COMPANION_CONFIG_EVENT, ());
+            }
+        },
+    )?;
+    tracing::info!("voice: fetching");
+    Ok(status)
+}
+
 /// Set one setting by its camelCase path, from a window or the tray: every
 /// window hears the result, in the order the changes were made, and the
 /// tray's Appearance ticks follow a change to the theme (moved in place,
@@ -784,8 +820,8 @@ pub const RELOAD_EVENT: &str = "avatar:reload";
 /// `wizard`, at the first run.
 const SHOW_SETTINGS_ENV: &str = "FRITZ_SHOW_SETTINGS";
 /// The control window's sections, by the ids its page gives them, in order.
-pub const CONTROL_SECTIONS: [&str; 9] =
-    ["brain", "fritz", "hotkeys", "appearance", "layout", "model", "gw2", "diagnostics", "about"];
+pub const CONTROL_SECTIONS: [&str; 10] =
+    ["brain", "fritz", "hotkeys", "voice", "appearance", "layout", "model", "gw2", "diagnostics", "about"];
 /// What `control_opening` answers for the first run, which takes the
 /// control window's place of its sections.
 pub const CONTROL_WIZARD: &str = "wizard";
@@ -1577,8 +1613,9 @@ async fn ptt_take(webview: tauri::Webview, id: u64) -> Result<tauri::ipc::Respon
 }
 
 /// Whether his voice's files are in his folder (Kokoro, espeak-ng and ONNX
-/// Runtime, as `scripts/fetch_voice.py` puts them there), for his page to
-/// say in its hello whether he speaks. Files only: nothing is loaded.
+/// Runtime, as Settings › Voice or `scripts/fetch_voice.py` puts them
+/// there), for his page to say in its hello whether he speaks. Files only:
+/// nothing is loaded.
 #[tauri::command]
 async fn tts_ready(webview: tauri::Webview) -> Result<bool, String> {
     from_the_avatar(webview.label())?;
@@ -1739,6 +1776,8 @@ pub fn run() {
             ptt_sent,
             tts_ready,
             tts_synthesize,
+            voice_status,
+            fetch_voice,
             prompt_say,
             prompt_close,
             prompt_ready
@@ -1914,7 +1953,8 @@ mod tests {
         assert_eq!(events["widgetGone"], crate::widget_feed::GONE_EVENT);
         assert_eq!(events["wallpaperScreen"], crate::wallpaper::SCREEN_EVENT);
         assert_eq!(events["widgetSizes"], crate::widget_layout::SIZES_EVENT);
-        assert_eq!(events.len(), 23, "an event with no Rust half: {events:?}");
+        assert_eq!(events["voiceStatus"], crate::voice_fetch::STATUS_EVENT);
+        assert_eq!(events.len(), 24, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -2325,6 +2365,16 @@ mod tests {
     fn only_the_control_window_starts_him_with_windows() {
         let all = include_str!("lib.rs").replace("\r\n", "\n");
         let cmd = &all[all.find("async fn set_autostart(").unwrap()..];
+        let body = &cmd[cmd.find("{\n").unwrap() + 2..];
+        assert!(body.starts_with("    from_the_control(webview.label())?;\n"), "{}", &body[..80]);
+    }
+
+    /// Only Settings fetches his voice: the check is `fetch_voice`'s first
+    /// line, before anything is started.
+    #[test]
+    fn only_the_control_window_fetches_his_voice() {
+        let all = include_str!("lib.rs").replace("\r\n", "\n");
+        let cmd = &all[all.find("async fn fetch_voice(").unwrap()..];
         let body = &cmd[cmd.find("{\n").unwrap() + 2..];
         assert!(body.starts_with("    from_the_control(webview.label())?;\n"), "{}", &body[..80]);
     }

@@ -5,12 +5,13 @@ import {
 } from "../avatar/status";
 import {
   AUTOSTART_STATES, CMD, COMPANION_STATUS_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
-  SETTINGS_EVENT, WIDGET_SIZES_EVENT, WIZARD, args, parseAutostart, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound,
-  parseLayoutView, parseModelInfo, parseOpening, parseSection, parseSettings, type HookStatus, type ModelInfo,
+  SETTINGS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIZARD, args, parseAutostart, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound,
+  parseLayoutView, parseModelInfo, parseOpening, parseSection, parseSettings, parseVoiceStatus, type HookStatus, type ModelInfo,
+  type VoiceStatus,
 } from "./api";
 import {
-  AUTOSTART_DOES, CLICKS_DESC, HOTKEY_DOES, PTT_MUTED_LINE, autostartLine, connectionLines, hookLine, hotkeyLine, identityLine, megabytes, modelLines,
-  onThisPc, orPress, standing, winNamed,
+  AUTOSTART_DOES, CLICKS_DESC, HOTKEY_DOES, PTT_MUTED_LINE, autostartLine, bytesLine, connectionLines, hookLine, hotkeyLine, identityLine, megabytes,
+  modelLines, onThisPc, orPress, standing, voiceLine, winNamed,
 } from "./view";
 import { COMBOS, contrast, token } from "../shared/testContrast";
 import { readFileSync } from "node:fs";
@@ -282,6 +283,41 @@ describe("the control window's wire", () => {
     }
   });
 
+  /** Settings › Voice: read with `voice_status`, fetched with
+   * `fetch_voice`, and told by `voice:status`, strictly. */
+  it("reads and fetches his voice by the shell's commands, strictly", () => {
+    const c = fixture.commands;
+    expect(CMD.voiceStatus).toBe(c.voiceStatus.name);
+    expect(c.voiceStatus.args).toEqual([]);
+    expect(CMD.fetchVoice).toBe(c.fetchVoice.name);
+    expect(c.fetchVoice.args).toEqual([]);
+    expect(VOICE_STATUS_EVENT).toBe(fixture.events.voiceStatus);
+    const there: VoiceStatus = { installed: true, missing: [], fetching: null, failed: null, size: 121_758_895 };
+    expect(parseVoiceStatus(there)).toEqual(there);
+    const going = { ...there, installed: false, missing: ["onnxruntime.dll"], fetching: { file: "kokoro-config.json", got: 5, of: 9 } };
+    expect(parseVoiceStatus(going)).toEqual(going);
+    expect(parseVoiceStatus({ ...there, failed: "a: b" })).toEqual({ ...there, failed: "a: b" });
+    for (const bad of [
+      null,
+      [],
+      { ...there, installed: "yes" },
+      { ...there, missing: "onnxruntime.dll" },
+      { ...there, missing: [3] },
+      { ...there, failed: 1 },
+      { ...there, size: -1 },
+      { ...there, size: 1.5 },
+      { ...there, fetching: { file: "x", got: 1 } },
+      { ...there, fetching: { file: 3, got: 1, of: 2 } },
+      { ...there, fetching: { file: "x", got: -1, of: 2 } },
+      { ...there, fetching: { file: "x", got: 1, of: 2, extra: 1 } },
+      { ...there, fetching: "x" },
+      { ...there, extra: 1 },
+      { installed: true, missing: [], fetching: null, failed: null },
+    ]) {
+      expect(parseVoiceStatus(bad), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
   it("asks only for the folders the shell opens", () => {
     for (const which of ["logs", "avatar"] as const) expect(fixture.folders).toContain(args.openFolder(which).which);
   });
@@ -390,6 +426,26 @@ describe("what the control window says", () => {
     expect(arranging.canArrange).toBe(false);
     expect(arranging.offerShow).toBe(false);
     expect(arranging.line).toContain("Esc");
+  });
+
+  it("whether his voice is here, and a fetch's progress", () => {
+    const none: VoiceStatus = { installed: false, missing: ["a", "b", "c"], fetching: null, failed: null, size: 121_758_895 };
+    expect(voiceLine(null)).toBe("Not known yet.");
+    expect(voiceLine(none)).toBe(
+      "Not here yet. Fetching it takes about 121.8 MB from GitHub and PyPI, once, and every file is checked before it is kept.",
+    );
+    expect(voiceLine({ ...none, missing: ["onnxruntime.dll"] })).toMatch(/^Not here yet \(onnxruntime\.dll is missing\)\. /);
+    expect(voiceLine({ ...none, missing: ["a.dll", "b.exe"] })).toMatch(/^Not here yet \(a\.dll and b\.exe are missing\)\. /);
+    expect(voiceLine({ ...none, installed: true, missing: [] })).toBe("Here. He speaks his answers to what you ask him aloud.");
+    expect(voiceLine({ ...none, fetching: { file: "", got: 0, of: 0 } })).toBe("Looking at what is here already…");
+    expect(voiceLine({ ...none, fetching: { file: "kokoro-v1.0.int8.onnx", got: 41_200_000, of: 121_758_895 } })).toBe(
+      "Fetching kokoro-v1.0.int8.onnx: 41.2 MB of 121.8 MB.",
+    );
+    // A fetch under way says so even over what is there.
+    expect(voiceLine({ ...none, installed: true, fetching: { file: "x", got: 2_351, of: 2_351 } })).toBe("Fetching x: 2.4 KB of 2.4 KB.");
+    expect(bytesLine(99_999)).toBe("100.0 KB");
+    expect(bytesLine(100_000)).toBe("0.1 MB");
+    expect(bytesLine(0)).toBe("0.0 KB");
   });
 
   it("which model he wears", () => {

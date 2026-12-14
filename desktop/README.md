@@ -27,7 +27,7 @@ opens it):
 | `logs\fritz.log` | This run's detailed log, started afresh each run |
 | `diagnostics\foreground.log` | Spike 0's foreground logger, **off** unless `diagnostics.foregroundLog` is `true` (read at start): it writes other apps' window titles |
 | `avatar\fritz.vrm` | The owner's model, if there is one (or `avatar.vrmPath`) |
-| `tts\` | His voice (Kokoro, espeak-ng, ONNX Runtime), about 137 MB (122 MB fetched), once [`scripts/fetch_voice.py`](scripts/fetch_voice.py) has put it there (*His voice*) |
+| `tts\` | His voice (Kokoro, espeak-ng, ONNX Runtime), about 137 MB (122 MB fetched), once Settings › Voice or [`scripts/fetch_voice.py`](scripts/fetch_voice.py) has put it there (*His voice*) |
 
 The hotkeys are `hotkeys.arrange` (Ctrl+Alt+A), `hotkeys.park`
 (Ctrl+Alt+H), `hotkeys.prompt` (Ctrl+Alt+F) and push-to-talk's
@@ -304,7 +304,8 @@ from a game. Nothing he says is logged, only how long it was and how long it
 took.
 
 His page plays it ([`speech.ts`](src/avatar/speech.ts)): his hello offers to
-voice what he says (`speak-local`) once his voice is there at his start, so
+voice what he says (`speak-local`) once his voice is there (looked at when he
+starts, and again after a fetch in Settings, a token saved or Reconnect), so
 the brain sends a spoken question's answer a sentence at a time, and each is
 spoken by the shell in turn and played as it comes, after the one before,
 while the rest is still being written. Push-to-talk pressed, a question
@@ -329,22 +330,35 @@ when an app passes no arguments of its own. Should his audio still not play
 drops the rest of the turn and says so once in his page's console, rather
 than holding the bubble up for a voice nobody hears.
 
-His voice isn't in the repo or the build. Fetch it once, about 122 MB, with
-the Python of the brain's environment (or any Python 3.10 or later; it uses
-the standard library only):
+His voice isn't in the repo or the installer. Fetch it once, about 122 MB:
+Settings › Voice shows whether it is there and offers *Fetch his voice*
+while it isn't. A fetch shows which file it is on and how far it has got,
+and if it stops, it names the file and why, and offers *Fetch again*; once
+it ends well he speaks from the next answer, without a restart. From the
+repo, the same files can be fetched with the Python of the brain's
+environment instead (or any Python 3.10 or later; it uses the standard
+library only):
 
 ```powershell
 python desktop\scripts\fetch_voice.py
 ```
 
-It puts everything in `%APPDATA%\com.divora.fritz\tts\`: Kokoro's model,
-its config and DivoraVoice's pack of seven voices, and espeak-ng 1.52.0 (its
-program, library and data), from DivoraVoice's `voice-assets-v2` release,
-and ONNX Runtime's CPU build, `onnxruntime.dll`, out of PyPI's onnxruntime
-1.26.0 wheel. Each file is checked against the size and SHA-256 pinned in
-the script before it is kept, a file already there and right isn't fetched
-again, and nothing fetched is run; `--check` says whether they are all
-there and right, without the network. ONNX Runtime needs Microsoft's Visual
+Either puts everything in `%APPDATA%\com.divora.fritz\tts\`: Kokoro's
+model, its config and DivoraVoice's pack of seven voices, and espeak-ng
+1.52.0 (its program, library and data), from DivoraVoice's
+`voice-assets-v2` release on GitHub, and ONNX Runtime's CPU build,
+`onnxruntime.dll`, out of PyPI's onnxruntime 1.26.0 wheel. Each file is
+checked against the size and SHA-256 pinned in
+[`voice-assets.json`](voice-assets.json), which both read, before it is
+kept: it is written as a `.part` and renamed only once right, espeak-ng's
+data is unpacked beside the old (every path checked to stay inside its
+folder) and swapped in whole, and a file already there and right isn't
+fetched again. Nothing fetched is run by the fetch; the shell later runs
+espeak-ng and loads ONNX Runtime from these files, which is why each is
+pinned. The app's fetch ([`voice_fetch.rs`](src-tauri/src/voice_fetch.rs))
+uses Windows' own WinHTTP, so the system's proxy settings apply, and
+follows a redirect only to another https address; the script's `--check`
+says whether they are all there and right, without the network. ONNX Runtime needs Microsoft's Visual
 C++ runtime, which most Windows PCs have. Until it is all there, the log's
 `voice: not installed` line names what is missing. ONNX Runtime is opened
 only from that folder, by its full path (Windows keeps an older one of its
@@ -358,7 +372,8 @@ its data are GPL-3.0, run as a program of its own and never linked (source:
 [github.com/espeak-ng/espeak-ng](https://github.com/espeak-ng/espeak-ng));
 ONNX Runtime is MIT. The app's crates for it are `ort` 2.0.0-rc.12 with
 `load-dynamic` (nothing downloaded at build time), which also brings in
-`ndarray`.
+`ndarray`; the fetch adds `sha2` and `miniz_oxide`, which tauri already
+brought in.
 
 ## His face
 

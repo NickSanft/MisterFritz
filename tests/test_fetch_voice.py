@@ -4,6 +4,7 @@ stands in for the network, and the pinned files for fakes of their own."""
 import hashlib
 import importlib.util
 import io
+import json
 import re
 import unittest
 import zipfile
@@ -14,6 +15,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "desktop" / "scripts" / "fetch_voice.py"
 SHELL = ROOT / "desktop" / "src-tauri" / "src" / "kokoro_tts.rs"
+FETCHER = ROOT / "desktop" / "src-tauri" / "src" / "voice_fetch.rs"
+PINS = ROOT / "desktop" / "voice-assets.json"
 
 spec = importlib.util.spec_from_file_location("fetch_voice", SCRIPT)
 fv = importlib.util.module_from_spec(spec)
@@ -212,6 +215,22 @@ class TestThePinnedFiles(unittest.TestCase):
             self.assertRegex(digest, r"^[0-9a-f]{64}$")
         self.assertRegex(fv.RUNTIME_SHA256, r"^[0-9a-f]{64}$")
         self.assertTrue(all(u.startswith("https://") for u in (fv.RELEASE, fv.WHEEL[0])))
+
+    def test_the_script_and_the_shell_read_one_pins_file(self):
+        """desktop/voice-assets.json, so the two can't drift: the script holds
+        no size or digest of its own, and the shell builds the file in."""
+        self.assertEqual(fv.PINS_FILE, PINS)
+        pins = json.loads(PINS.read_text(encoding="utf-8"))
+        self.assertEqual(fv.FILES, tuple((f["name"], f["size"], f["sha256"]) for f in pins["files"]))
+        self.assertEqual(fv.ESPEAK_DATA[2], pins["espeakData"]["sha256"])
+        self.assertEqual(fv.RUNTIME_SHA256, pins["runtime"]["nameSha256"])
+        script = SCRIPT.read_text(encoding="utf-8")
+        self.assertIsNone(re.search(r"[0-9a-f]{64}", script), "a digest left in the script")
+        sizes = [f["size"] for f in pins["files"]] + [pins["espeakData"]["size"], pins["runtime"]["size"]]
+        for size in sizes:
+            self.assertNotIn(f"{size:_}", script, "a size left in the script")
+            self.assertNotIn(str(size), script, "a size left in the script")
+        self.assertIn('include_str!("../../voice-assets.json")', FETCHER.read_text(encoding="utf-8"))
 
     def test_every_file_the_shell_needs_is_fetched(self):
         shell = SHELL.read_text(encoding="utf-8")

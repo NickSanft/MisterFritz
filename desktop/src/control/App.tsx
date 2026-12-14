@@ -1,7 +1,7 @@
 /**
  * The control window (tray > Settings…): his brain, where Fritz is, his
- * keys, how the house looks, where his widgets sit, his model, your Guild
- * Wars 2 key (plan 15 G8), and diagnostics; or, at the first run (no token yet) and from About, the
+ * keys, his voice (plan 17 PR 21), how the house looks, where his widgets
+ * sit, his model, your Guild Wars 2 key (plan 15 G8), and diagnostics; or, at the first run (no token yet) and from About, the
  * first-run wizard in their place.
  * Plan 14 spreads it across PRs 2-4 and 8: Voice comes with PR 8.
  *
@@ -17,11 +17,12 @@ import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { STATUS_EVENT, parseStatus, type AvatarStatus } from "../avatar/status";
 import {
-  COMPANION_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, WIDGET_SIZES_EVENT, WIZARD, arrange,
-  autostartStatus, avatarModel, avatarStatus, companionConnect, companionSay, companionStatus, controlOpening, getSettings, gw2Ask,
+  COMPANION_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIZARD, arrange,
+  autostartStatus, avatarModel, avatarStatus, companionConnect, companionSay, companionStatus, controlOpening, fetchVoice, getSettings, gw2Ask,
   getTokenPresent, hotkeysBound, mouseHookStatus, openFolder, parseCompanionStatus, parseHookStatus, parseLayoutView,
-  parseSettings, placeWidget, reloadModel, setAutostart, setHotkey, setParked, setSetting, setToken, unplaceWidget,
-  widgetLayoutView, type AutostartStatus, type ControlSettings, type HookStatus, type HotkeyAction, type HotkeysBound, type LayoutView, type ModelInfo,
+  parseSettings, parseVoiceStatus, placeWidget, reloadModel, setAutostart, setHotkey, setParked, setSetting, setToken, unplaceWidget,
+  voiceStatus, widgetLayoutView, type AutostartStatus, type ControlSettings, type HookStatus, type HotkeyAction, type HotkeysBound, type LayoutView,
+  type ModelInfo, type VoiceStatus,
 } from "./api";
 import type { LinkStatus } from "../shared/companion";
 import { afterAsking } from "../shared/asking";
@@ -36,6 +37,7 @@ import { Gw2 } from "./sections/Gw2";
 import { Hotkeys, type HotkeysProps } from "./sections/Hotkeys";
 import { Layout } from "./sections/Layout";
 import { ModelRows, type ModelRowsProps } from "./sections/Model";
+import { Voice, type VoiceProps } from "./sections/Voice";
 import type { BrainProps } from "./sections/Brain";
 import { CLICKS_DESC, hookLine, orPress, standing } from "./view";
 import { Wizard } from "./Wizard";
@@ -87,6 +89,32 @@ export function App(): JSX.Element {
         setAutostartNow(a);
       }
     }),
+  });
+  /** His voice, for Settings › Voice: read with the rest, and kept up to
+   * date by the shell's word as a fetch goes and when it ends. */
+  const [voice, setVoice] = createSignal<VoiceStatus | null>(null);
+  /** Why the last read failed, or the fetch was refused. */
+  const [voiceUnread, setVoiceUnread] = createSignal<string | null>(null);
+  /** The shell's word heard, counted, so an answer sent before it (the
+   * fetch's first status, or a read) can't undo it. */
+  let voiceEvents = 0;
+  const readVoice = (): void => {
+    const heard = voiceEvents;
+    void voiceStatus().then((v) => {
+      setVoiceUnread(null);
+      if (v && heard === voiceEvents) setVoice(v);
+    }, (e) => setVoiceUnread(`Couldn't tell whether his voice is here: ${typeof e === "string" ? e : String(e)}`));
+  };
+  const voiceProps = (): VoiceProps => ({
+    status: voice(),
+    unread: voiceUnread(),
+    fetch: () => {
+      setVoiceUnread(null);
+      const heard = voiceEvents;
+      void fetchVoice().then((v) => {
+        if (v && heard === voiceEvents) setVoice(v);
+      }, (e) => setVoiceUnread(`Couldn't fetch his voice: ${typeof e === "string" ? e : String(e)}`));
+    },
   });
   /** The primary monitor and the scene's cards, for Layout: read with the
    * rest, and kept up to date by the shell's word as the cards or the
@@ -150,6 +178,7 @@ export function App(): JSX.Element {
     readHook();
     readLayout();
     readAutostart();
+    readVoice();
   };
 
   const unlisten: Promise<UnlistenFn>[] = [];
@@ -185,6 +214,14 @@ export function App(): JSX.Element {
       if (!v) return;
       sizesEvents += 1;
       setLayoutView(v);
+    }));
+    // A fetch of his voice moved on, or ended.
+    unlisten.push(listen<unknown>(VOICE_STATUS_EVENT, (e) => {
+      const v = parseVoiceStatus(e.payload);
+      if (!v) return;
+      voiceEvents += 1;
+      setVoiceUnread(null);
+      setVoice(v);
     }));
     // The avatar's page says where the brain's link stands, on every change.
     unlisten.push(listen<unknown>(COMPANION_STATUS_EVENT, (e) => {
@@ -367,6 +404,8 @@ export function App(): JSX.Element {
             </Section>
 
             <Hotkeys {...hotkeysProps()} />
+
+            <Voice {...voiceProps()} />
 
             <Appearance
               theme={settings()?.theme ?? null}

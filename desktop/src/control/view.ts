@@ -4,7 +4,7 @@
  */
 import type { AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
-import type { AutostartStatus, HookStatus, HotkeyAction, ModelInfo } from "./api";
+import type { AutostartStatus, HookStatus, HotkeyAction, ModelInfo, VoiceStatus } from "./api";
 
 /** Whether the brain's address is this PC (a loopback host): shared/companion's,
  * beside privateUrl, which Settings › Guild Wars 2 asks. */
@@ -24,6 +24,30 @@ export function autostartLine(s: AutostartStatus | null): string {
   if (s?.state === "offInTaskManager") return "Turned off in Task Manager's Startup apps: turn it back on there.";
   if (s?.state === "on" && s.target) return `${AUTOSTART_DOES} It starts ${s.target}.`;
   return AUTOSTART_DOES;
+}
+
+/** Bytes as a person reads them, in thousands: 2.4 KB, 92.4 MB, as
+ * fetch_voice.py and the READMEs say his voice's sizes (megabytes() is in
+ * 1024s, as Windows shows a file). */
+export function bytesLine(n: number): string {
+  return n >= 100_000 ? `${(n / 1e6).toFixed(1)} MB` : `${(n / 1e3).toFixed(1)} KB`;
+}
+
+/** Settings › Voice: a fetch's progress, or whether his voice is here, or
+ * what a fetch would fetch (naming what is missing when it is a file or
+ * two). */
+export function voiceLine(s: VoiceStatus | null): string {
+  if (!s) return "Not known yet.";
+  const f = s.fetching;
+  if (f) {
+    return f.file === ""
+      ? "Looking at what is here already…"
+      : `Fetching ${f.file}: ${bytesLine(f.got)} of ${bytesLine(f.of)}.`;
+  }
+  if (s.installed) return "Here. He speaks his answers to what you ask him aloud.";
+  const [a, b] = s.missing;
+  const which = s.missing.length === 1 ? ` (${a} is missing)` : s.missing.length === 2 ? ` (${a} and ${b} are missing)` : "";
+  return `Not here yet${which}. Fetching it takes about ${bytesLine(s.size)} from GitHub and PyPI, once, and every file is checked before it is kept.`;
 }
 
 /** Settings › Diagnostics › The mouse hook: in or out and why, how quick

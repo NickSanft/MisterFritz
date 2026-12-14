@@ -38,6 +38,11 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 # ("ndarray/std"); Fritz's own code passes tensors as a shape and a slice,
 # so ndarray can go if a later ort stops forcing it.
 ort = { version = "=2.0.0-rc.12", default-features = false, features = ["load-dynamic", "std", "api-24"] }
+# His voice fetched by the desk itself (voice_fetch.rs, plan 17 PR 21): the
+# pinned SHA-256s, and the deflated entries of the two zips. Both were
+# already in Cargo.lock (tauri's own), so nothing new is fetched or built.
+sha2 = "0.10"
+miniz_oxide = "0.8"
 
 [features]
 # Serve the embedded frontend (../dist) instead of the dev server. `tauri build`
@@ -49,7 +54,8 @@ custom-protocol = ["tauri/custom-protocol"]
 # The audio ones are his ears (audio_in.rs, WASAPI): features of this crate,
 # so nothing more is downloaded (the owner's call for PR 8). Starting with
 # Windows (autostart.rs) adds Win32_Storage_FileSystem (reading a
-# shortcut's exe) and Win32_System_Registry (Task Manager's switch).
+# shortcut's exe) and Win32_System_Registry (Task Manager's switch). His
+# voice's fetch (voice_fetch.rs) adds Win32_Networking_WinHttp.
 windows = { version = "0.61", features = [
   "Win32_Devices_FunctionDiscovery",
   "Win32_Foundation",
@@ -57,6 +63,7 @@ windows = { version = "0.61", features = [
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
   "Win32_Media_Audio",
+  "Win32_Networking_WinHttp",
   "Win32_Security",
   "Win32_Storage_FileSystem",
   "Win32_System_Com",

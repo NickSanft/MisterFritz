@@ -131,7 +131,7 @@ describe("the companion link", () => {
     expect(client.reconnects).toBe(0);
   });
 
-  it("offers to voice what he says only when his voice is installed, asked once", async () => {
+  it("offers to voice what he says only when his voice is installed, asked at the start and with each config event", async () => {
     const cases: [(() => Promise<boolean>) | undefined, boolean][] = [
       [async () => true, true],
       [async () => false, false],
@@ -156,8 +156,29 @@ describe("the companion link", () => {
       shell.asks[1]!.resolve(SHELL);
       await settle();
       expect(client.configured.at(-1)?.speaks).toBe(speaks);
-      if (ready) expect(asked, "once, at the start").toBe(1);
+      if (ready) expect(asked, "at the start and with the event").toBe(2);
+      // A change to anything but the brain asks nothing.
+      shell.settings({ theme: "dark" });
+      await settle();
+      if (ready) expect(asked).toBe(2);
     }
+  });
+
+  it("speaks from the config event after his voice is fetched, connecting again", async () => {
+    const client = fakeClient();
+    const shell = fakeShell();
+    let installed = false;
+    shell.deps.voiceReady = async () => installed;
+    await startCompanion(client as unknown as CompanionClient, shell.deps);
+    shell.asks[0]!.resolve(SHELL);
+    await settle();
+    expect(client.configured.map((c) => c?.speaks)).toEqual([false]);
+    installed = true;
+    shell.config();
+    shell.asks[1]!.resolve(SHELL);
+    await settle();
+    expect(client.configured.map((c) => c?.speaks)).toEqual([false, true]);
+    expect(client.reconnects, "a new config connects anew by itself").toBe(0);
   });
 
   it("the first config waits for the answer on his voice", async () => {

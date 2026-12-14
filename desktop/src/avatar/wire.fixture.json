@@ -25,7 +25,8 @@
     "widgetSeen": "widget:seen",
     "widgetGone": "widget:gone",
     "wallpaperScreen": "wallpaper:screen",
-    "widgetSizes": "widget:sizes"
+    "widgetSizes": "widget:sizes",
+    "voiceStatus": "voice:status"
   },
   "hotkeys": {
     "arrange": "avatar:arrange"
@@ -222,6 +223,14 @@
     "setAutostart": {
       "name": "set_autostart",
       "args": ["on"]
+    },
+    "voiceStatus": {
+      "name": "voice_status",
+      "args": []
+    },
+    "fetchVoice": {
+      "name": "fetch_voice",
+      "args": []
     },
     "powerDisplay": {
       "name": "power_display",
@@ -475,6 +484,7 @@
     "brain",
     "fritz",
     "hotkeys",
+    "voice",
     "appearance",
     "layout",
     "model",

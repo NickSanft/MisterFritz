@@ -1,0 +1,27 @@
+{
+  "about": "His voice's files: where each comes from, its size in bytes and its SHA-256. Read by scripts/fetch_voice.py and by the shell (src-tauri/src/voice_fetch.rs), so the two always fetch and check the same files. Every file the shell later runs or loads is pinned here.",
+  "release": "https://github.com/NickSanft/DivoraVoiceMod/releases/download/voice-assets-v2/",
+  "files": [
+    { "name": "kokoro-v1.0.int8.onnx", "size": 92361271, "sha256": "6e742170d309016e5891a994e1ce1559c702a2ccd0075e67ef7157974f6406cb" },
+    { "name": "voices-divora.bin", "size": 3655785, "sha256": "7af093e89dfa847f05608115983366989ade8e4a24d3b3c6c2edb8f532341578" },
+    { "name": "kokoro-config.json", "size": 2351, "sha256": "5abb01e2403b072bf03d04fde160443e209d7a0dad49a423be15196b9b43c17f" },
+    { "name": "espeak-ng.exe", "size": 27136, "sha256": "3080ec3822c1b266ef557c710bc79a97d20a7ab133a34bac308b81ab0afc733e" },
+    { "name": "libespeak-ng.dll", "size": 477184, "sha256": "e737572df0a35a32b7bd444537c661c1c916b13b0b91351030c7f1d531307beb" }
+  ],
+  "espeakData": {
+    "zip": "espeak-ng-data.zip",
+    "size": 12208741,
+    "sha256": "fcdcbc1972ac225d8201db77124f32a2d3a32807ac9c9203d7ea16a82f901b04",
+    "dir": "espeak-ng-data",
+    "needs": "phontab",
+    "marker": ".from-zip"
+  },
+  "runtime": {
+    "wheel": "https://files.pythonhosted.org/packages/44/fc/026d0a7162b9c2153dac292baea9e027c42304dc1d9dc6f8ff5b4cfbaedd/onnxruntime-1.26.0-cp312-cp312-win_amd64.whl",
+    "size": 13026427,
+    "sha256": "a26374dc7fbcaae593601086b242120e13f2310558df0991da6dd8b8fac00414",
+    "member": "onnxruntime/capi/onnxruntime.dll",
+    "name": "onnxruntime.dll",
+    "nameSha256": "efa14dc0f3e8d6e4fc7ce0b9b5aa70d6e27deec908af05c1fa9a37270f57460b"
+  }
+}

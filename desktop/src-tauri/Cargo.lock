@@ -1795,9 +1795,11 @@ dependencies = [
 name = "mister-fritz-desktop"
 version = "0.5.0"
 dependencies = [
+ "miniz_oxide",
  "ort",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-global-shortcut",

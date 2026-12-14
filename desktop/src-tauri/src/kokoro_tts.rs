@@ -1,7 +1,8 @@
 // Lifted in part from DivoraVoiceMod (MIT, Copyright (c) 2026 Divora Contributors),
 // divora-core/src/tts/kokoro.rs and divora-core/src/tts/mod.rs at 62ed6a5. See desktop/LICENSES/DivoraVoiceMod.txt.
 //! His voice (plan 14, PR 10): Kokoro on the CPU, from the files
-//! `scripts/fetch_voice.py` puts in `%APPDATA%\com.divora.fritz\tts\`.
+//! Settings › Voice fetches (voice_fetch.rs), or `scripts/fetch_voice.py`,
+//! into `%APPDATA%\com.divora.fritz\tts\`.
 //!
 //! Text → espeak-ng IPA (`tts_phonemize`) → Kokoro's token ids
 //! (`tts_tokens`) → Kokoro's ONNX model with the voice's style vector → mono
@@ -82,7 +83,8 @@ pub const PRESET_VOICES: &[(&str, &str, &str)] = &[
 /// Why he can't speak a line.
 #[derive(Debug)]
 pub enum TtsError {
-    /// These files aren't in the folder yet (fetch_voice.py puts them there).
+    /// These files aren't in the folder yet (Settings › Voice fetches them,
+    /// or fetch_voice.py).
     NotInstalled(Vec<&'static str>),
     /// Nothing in the text to say.
     EmptyText,
@@ -100,7 +102,7 @@ impl fmt::Display for TtsError {
         match self {
             Self::NotInstalled(missing) => write!(
                 f,
-                "his voice isn't installed (no {}): run desktop/scripts/fetch_voice.py",
+                "his voice isn't installed (no {}): fetch it in Settings › Voice",
                 missing.join(", ")
             ),
             Self::EmptyText => write!(f, "nothing to say"),
@@ -136,7 +138,8 @@ impl Assets {
         Self { dir: dir.to_path_buf() }
     }
 
-    /// The files that aren't there, by the name fetch_voice.py gives them.
+    /// The files that aren't there, by the name voice_fetch.rs and
+    /// fetch_voice.py give them (voice_fetch.rs's tests hold the pins to it).
     /// Files only: nothing is opened or loaded.
     #[must_use]
     pub fn missing(&self) -> Vec<&'static str> {
@@ -750,17 +753,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// The fetcher's list is the shell's: every file the shell needs is one
-    /// fetch_voice.py fetches or unpacks.
-    #[test]
-    fn the_fetcher_fetches_every_file_the_shell_needs() {
-        let fetcher = include_str!("../../scripts/fetch_voice.py");
-        for name in [MODEL_FILE, VOICES_FILE, CONFIG_FILE, RUNTIME_FILE, "espeak-ng.exe", "libespeak-ng.dll"] {
-            assert!(fetcher.contains(&format!("\"{name}\"")), "{name}");
-        }
-        assert!(fetcher.contains("\"espeak-ng-data.zip\"") && fetcher.contains("phontab"));
-    }
-
     #[test]
     fn missing_files_say_so_before_anything_is_loaded() {
         let d = scratch("missing");
@@ -846,7 +838,7 @@ mod tests {
         let e = TtsError::NotInstalled(vec!["onnxruntime.dll", "espeak-ng.exe"]);
         assert_eq!(
             e.to_string(),
-            "his voice isn't installed (no onnxruntime.dll, espeak-ng.exe): run desktop/scripts/fetch_voice.py"
+            "his voice isn't installed (no onnxruntime.dll, espeak-ng.exe): fetch it in Settings › Voice"
         );
         assert!(TtsError::TooLong(2001).to_string().contains("2001"));
     }
