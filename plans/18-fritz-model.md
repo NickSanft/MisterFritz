@@ -296,7 +296,7 @@ The face does need four code changes (M3):
   - `fritz.vrm` and the clips are all rights reserved. `desktop/LICENSES/fritz-model.txt` names the three parts;
   - the file's VRM meta says the same: avatar permission for the author only, no redistribution, no modification, credited as the owner chooses (the owner's answer 1);
   - the glyphs are stroke data in `design/`, never geometry written into a script. The MIT sigils from DivoraVoiceMod can sit beside GPL code with their notice kept, and the add-on (MIT or GPL-3.0) adds no constraint.
-  - A vitest checks the SPDX line on every `desktop/model/**/*.py` and its absence under `design/`.
+  - A test checks the SPDX line on every `desktop/model/**/*.py` and its absence under `design/` (pytest, as the scripts are Python: `tests/test_model_build.py` and `tests/test_model_sheet.py`).
 - **How the scripts model him.** Box-modelled from one proportion table, the way low-poly characters are built by hand:
   - **the proportion table** (in `design/`): a head unit of 1.9 m ÷ 8.5, then heights, widths and lengths for every landmark, each with a ±2% tolerance;
   - **the armature** from the same table, in an exact T-pose with the fingers spread a little, mapped through `vrm1.humanoid.human_bones.<bone>.node.bone_name`, with `humanoid.pose` set to `restPositionPose`;
@@ -503,7 +503,7 @@ When an act says `place` with a card:
 **C0 needs none of that:** the 2-D model sheet from the proportion table can be drawn and shown before anything is installed.
 
 - **M1, the pipeline spike (model, M).** A block-out script builds:
-  - his proportions, in grey: a mannequin from the proportion table (Blender's Skin modifier over the joints);
+  - his proportions, in grey: a mannequin from the proportion table, lofted as rings over the joints (as built: plain geometry, so CI tests it without Blender);
   - the humanoid armature, with one pair of helper bones and weights written from the table;
   - one glyph ring with UV rotation and an `aa` bind;
   - all exported headless, by the command and checks in § How he is built.

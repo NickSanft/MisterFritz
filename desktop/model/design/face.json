@@ -1,0 +1,25 @@
+{
+  "about": "Fritz's glyph face, as data the generic build scripts read (plan 18, The glyph face). M1 draws the outer ring only. A mark is strokes in a 24-unit cell (y up), each a polyline with its alpha; the ring repeats one mark round a band, each turned to face outward. Sizes: discRadius in metres; band in UV units from the disc's centre (0.5 is its edge). All rights reserved: see NOTICE.",
+  "discRadius": 0.046,
+  "texture": 512,
+  "ring": {
+    "marks": 12,
+    "band": [0.27, 0.42],
+    "periodSeconds": 40,
+    "clockwise": true
+  },
+  "mark": {
+    "cell": 24,
+    "stroke": 1.5,
+    "lines": [
+      {"alpha": 1.0, "points": [[12, 3], [12, 21]]},
+      {"alpha": 1.0, "points": [[6, 15], [12, 21], [18, 15]]},
+      {"alpha": 0.55, "points": [[7, 8], [17, 8]]}
+    ]
+  },
+  "glow": 0.6,
+  "binds": {
+    "aa": {"scale": 0.85},
+    "happy": {"glow": 0.9}
+  }
+}

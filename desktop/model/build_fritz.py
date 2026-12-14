@@ -1,0 +1,336 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Nick Sanft
+"""Build Fritz's VRM headless, in Blender 5.2.5 with the VRM add-on 4.10.5
+(plan 18, How he is built). M1's block-out: a grey mannequin lofted from the
+proportion table, the humanoid armature with a pair of helper bones, and one
+glyph ring that turns, with an `aa` and a `happy` bind.
+
+Run it through run.py, which keeps Blender's arguments in the safe order.
+Its own arguments, after Blender's "--":
+  --addon-dir DIR    the folder holding io_scene_vrm (run.py passes it)
+  --out FILE         write the VRM here
+  --check FILE       build into a temporary file, and compare it with FILE
+                     through the add-on's vrm_diff at its tolerance, and
+                     its images byte for byte (vrm_diff doesn't read them)
+  --save-blend FILE  also save the .blend, to export from Blender's window
+  --fail             stop before exporting (proves a failed build exits 1)
+  --omit-bone NAME   leave a humanoid bone unassigned (proves validation
+                     refuses, with its own message); any other name is
+                     refused before building
+
+Any failure raises, so Blender exits 1. Nothing takes its order from a set:
+Blender's Python ignores PYTHONHASHSEED, and two builds must match.
+"""
+
+import argparse
+import json
+import logging
+import struct
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+
+import addon_utils
+import bpy
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import fritz_glyphs  # noqa: E402
+import fritz_rig  # noqa: E402
+
+BLENDER = (5, 2, 5)
+ADDON = "4.10.5"
+TOLERANCE = 0.00055     # vrm_diff's float tolerance, as the add-on's own tests use
+
+
+def arguments(argv):
+    argv = argv[argv.index("--") + 1:] if "--" in argv else []
+    p = argparse.ArgumentParser(prog="build_fritz.py", allow_abbrev=False)
+    p.add_argument("--addon-dir", type=Path, required=True)
+    where = p.add_mutually_exclusive_group(required=True)
+    where.add_argument("--out", type=Path)
+    where.add_argument("--check", type=Path)
+    p.add_argument("--save-blend", type=Path)
+    p.add_argument("--fail", action="store_true")
+    p.add_argument("--omit-bone")
+    return p.parse_args(argv)
+
+
+def pinned(addon_dir):
+    """Refuse any Blender but 5.2.5 and any add-on but 4.10.5."""
+    if tuple(bpy.app.version) != BLENDER:
+        raise RuntimeError(f"this needs Blender {'.'.join(map(str, BLENDER))}, not {bpy.app.version_string}")
+    manifest = addon_dir / "io_scene_vrm" / "blender_manifest.toml"
+    version = tomllib.loads(manifest.read_text(encoding="utf-8")).get("version")
+    if version != ADDON:
+        raise RuntimeError(f"this needs the VRM add-on {ADDON}, not {version} ({manifest})")
+
+
+def enable_addon(addon_dir):
+    """As the add-on's own tests do: on sys.path, enabled, then an empty
+    scene. --factory-startup keeps any installed copy out."""
+    sys.path.insert(0, str(addon_dir))
+
+    def failed(error):
+        raise RuntimeError(f"the VRM add-on would not enable: {error}") from error
+
+    if addon_utils.enable("io_scene_vrm", default_set=True, handle_error=failed) is None:
+        raise RuntimeError("the VRM add-on would not enable")
+    bpy.ops.wm.read_homefile(use_empty=True)
+
+
+# --- Blender data ----------------------------------------------------------
+
+def blender_xyz(p):
+    """glTF (y up, +z forward) to Blender (z up, -y forward)."""
+    return (p[0], -p[2], p[1])
+
+
+def linear(hex_colour):
+    """An sRGB hex colour as linear RGB, as Blender's colour values are."""
+    out = []
+    for i in (1, 3, 5):
+        c = int(hex_colour[i:i + 2], 16) / 255
+        out.append(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
+    return tuple(out)
+
+
+def snake(name):
+    return "".join("_" + c.lower() if c.isupper() else c for c in name)
+
+
+def link(obj):
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def make_armature(table, omit):
+    data = bpy.data.armatures.new("Armature")
+    arm = link(bpy.data.objects.new("Armature", data))
+    bpy.context.view_layer.objects.active = arm
+    arm.select_set(True)
+    bones = fritz_rig.bones(table)
+    bpy.ops.object.mode_set(mode="EDIT")
+    for b in bones:
+        eb = data.edit_bones.new(b["name"])
+        eb.head, eb.tail, eb.roll = blender_xyz(b["head"]), blender_xyz(b["tail"]), 0.0
+    for b in bones:
+        if b["parent"]:
+            data.edit_bones[b["name"]].parent = data.edit_bones[b["parent"]]
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    for helper, source, share in fritz_rig.helpers():
+        c = arm.pose.bones[helper].constraints.new("COPY_ROTATION")
+        c.target, c.subtarget = arm, source
+        c.mix_mode, c.owner_space, c.target_space = "ADD", "LOCAL", "LOCAL"
+        c.use_x = c.use_y = c.use_z = True
+        c.influence = share
+
+    ext = data.vrm_addon_extension
+    ext.spec_version = "1.0"
+    humanoid = ext.vrm1.humanoid
+    humanoid.human_bones.initial_automatic_bone_assignment = False
+    for b in bones:
+        if b["humanoid"] and b["name"] != omit:
+            getattr(humanoid.human_bones, snake(b["name"])).node.bone_name = b["name"]
+    humanoid.pose = "restPositionPose"
+    return arm
+
+
+def mtoon(name, base, shade, glow=0.0):
+    """An MToon material. Its glow is set every time: the add-on's default
+    emissive is white, which would light up anything left at it."""
+    m = bpy.data.materials.new(name)
+    mt = m.vrm_addon_extension.mtoon1
+    mt.enabled = True
+    mt.pbr_metallic_roughness.base_color_factor = (*linear(base), 1.0)
+    mt.emissive_factor = (glow, glow, glow)
+    mt.extensions.vrmc_materials_mtoon.shade_color_factor = linear(shade)
+    mt.extensions.vrmc_materials_mtoon.outline_width_mode = "none"
+    return m
+
+
+def skinned(name, arm, verts, faces, weights, material, uvs=None):
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([blender_xyz(v) for v in verts], [], faces, shade_flat=False)
+    if uvs is not None:
+        layer = mesh.uv_layers.new(name="UVMap")
+        for loop in mesh.loops:
+            layer.data[loop.index].uv = uvs[loop.vertex_index]
+    mesh.materials.append(material)
+    mesh.update()
+    obj = link(bpy.data.objects.new(name, mesh))
+    obj.parent = arm
+    obj.modifiers.new("Armature", "ARMATURE").object = arm
+    groups = {}
+    for i, w in enumerate(weights):
+        for bone, value in w.items():
+            groups.setdefault(bone, {}).setdefault(value, []).append(i)
+    for bone in sorted(groups):
+        vg = obj.vertex_groups.new(name=bone)
+        for value in sorted(groups[bone]):
+            vg.add(groups[bone][value], value, "REPLACE")
+    return obj
+
+
+def glyph_image(face):
+    n = face["texture"]
+    grey = fritz_glyphs.ring_texture(face)
+    img = bpy.data.images.new("GlyphRing", n, n, alpha=False)
+    rgba = []
+    for g in grey:
+        rgba += (g, g, g, 1.0)
+    img.pixels.foreach_set(rgba)
+    img.pack()
+    return img
+
+
+def build(table, face, palette, meta, omit):
+    arm = make_armature(table, omit)
+
+    verts, faces, weights = fritz_rig.body(table)
+    skinned("Body", arm, verts, faces, weights, mtoon("Mannequin", palette["mannequin"], palette["mannequinShade"]))
+
+    glyph = mtoon("GlyphRing", palette["glyphBase"], palette["glyphBase"], face["glow"])
+    mt = glyph.vrm_addon_extension.mtoon1
+    mt.emissive_texture.index.source = glyph_image(face)
+    mt.extensions.vrmc_materials_mtoon.uv_animation_rotation_speed_factor = fritz_glyphs.turn_speed(face)
+    dverts, dfaces, duvs = fritz_rig.disc(table, face)
+    skinned("GlyphRing", arm, dverts, dfaces, [{"head": 1.0}] * len(dverts), glyph, duvs)
+
+    preset = arm.data.vrm_addon_extension.vrm1.expressions.preset
+    bind = preset.aa.texture_transform_binds.add()
+    bind.material = glyph
+    bind.scale, bind.offset = fritz_glyphs.centred(face["binds"]["aa"]["scale"])
+    glow = face["binds"]["happy"]["glow"]
+    bind = preset.happy.material_color_binds.add()
+    bind.material, bind.type, bind.target_value = glyph, "emissionColor", (glow, glow, glow, 1.0)
+
+    m = arm.data.vrm_addon_extension.vrm1.meta
+    m.vrm_name, m.version, m.copyright_information = meta["name"], meta["version"], meta["copyright"]
+    for author in meta["authors"]:
+        m.authors.add().value = author
+    m.avatar_permission = meta["avatarPermission"]
+    m.commercial_usage = meta["commercialUsage"]
+    m.credit_notation = meta["creditNotation"]
+    m.allow_redistribution = meta["allowRedistribution"]
+    m.modification = meta["modification"]
+    print(f"Built: {len(verts) + len(dverts)} vertices, {len(arm.data.bones)} bones.", flush=True)
+    return arm
+
+
+# --- checks and export --------------------------------------------------------
+
+class Heard(logging.Handler):
+    """What the add-on says while validating and exporting. The validator
+    logs each fatal finding as "  - <message>", among a good deal of
+    bone-search chatter; the findings are kept for the error raised.
+
+    The add-on adds no handler of its own: its warnings reach stderr through
+    logging's last resort, which stops once any handler is attached. So
+    while this one listens it prints them itself, unless something else
+    already would (echo)."""
+
+    MARK = "]   - "
+
+    def __init__(self, echo):
+        super().__init__(logging.WARNING)
+        self.echo = echo
+        self.findings = []
+
+    def emit(self, record):
+        line = record.getMessage()
+        if self.echo:
+            print(line, file=sys.stderr, flush=True)
+        if self.MARK in line:
+            self.findings.append(line.split(self.MARK, 1)[1])
+
+
+def finished(result, what, heard=None):
+    if result != {"FINISHED"}:
+        said = ("\n".join(f"- {f}" for f in heard.findings) if heard and heard.findings
+                else "(no findings logged: see the add-on's lines above)")
+        raise RuntimeError(f"{what} returned {sorted(result)}:\n{said}")
+
+
+def export(arm, out):
+    logger = logging.getLogger("io_scene_vrm")
+    heard = Heard(echo=not logger.hasHandlers())
+    logger.addHandler(heard)
+    try:
+        finished(bpy.ops.vrm.model_validate(show_successful_message=False, armature_object_name=arm.name),
+                 "vrm.model_validate", heard)
+        finished(bpy.ops.export_scene.vrm(filepath=str(out), armature_object_name=arm.name),
+                 "export_scene.vrm", heard)
+    finally:
+        logger.removeHandler(heard)
+    data = out.read_bytes()
+    if data[:4] != b"glTF":
+        raise RuntimeError(f"{out} is not a binary glTF")
+    return data
+
+
+def images(glb):
+    """Each embedded image's bytes, in order. vrm_diff compares the glTF
+    JSON and the accessors, not image data, so --check compares these too."""
+    if glb[:4] != b"glTF":
+        raise RuntimeError("not a binary glTF")
+    length, kind = struct.unpack_from("<II", glb, 12)
+    if kind != 0x4E4F534A:
+        raise RuntimeError("a binary glTF's first chunk must be its JSON")
+    doc = json.loads(glb[20:20 + length])
+    at = 20 + length
+    binary = b""
+    if at + 8 <= len(glb):
+        size, kind = struct.unpack_from("<II", glb, at)
+        if kind == 0x004E4942:
+            binary = glb[at + 8:at + 8 + size]
+    out = []
+    for image in doc.get("images", []):
+        view = doc["bufferViews"][image["bufferView"]]
+        start = view.get("byteOffset", 0)
+        out.append(binary[start:start + view["byteLength"]])
+    return out
+
+
+def same_images(old, new):
+    """A list of how the two files' images differ, empty when they match."""
+    a, b = images(old), images(new)
+    if len(a) != len(b):
+        return [f"{len(a)} images, now {len(b)}"]
+    return [f"image {i} differs ({len(x)} bytes, now {len(y)})" for i, (x, y) in enumerate(zip(a, b)) if x != y]
+
+
+def main(argv):
+    args = arguments(argv)
+    pinned(args.addon_dir)
+    table, face, palette, meta = (fritz_rig.load(f"{name}.json") for name in ("proportions", "face", "palette", "meta"))
+    if args.omit_bone is not None:
+        humanoid = [b["name"] for b in fritz_rig.bones(table) if b["humanoid"]]
+        if args.omit_bone not in humanoid:
+            raise RuntimeError(f"--omit-bone {args.omit_bone}: no humanoid bone of that name "
+                               f"(they are {', '.join(humanoid)})")
+    enable_addon(args.addon_dir)
+    arm = build(table, face, palette, meta, args.omit_bone)
+    if args.save_blend:
+        bpy.ops.wm.save_as_mainfile(filepath=str(args.save_blend), check_existing=False)
+    if args.fail:
+        raise RuntimeError("stopped before exporting, as asked (--fail)")
+    if args.out:
+        data = export(arm, args.out)
+        print(f"Wrote {args.out} ({len(data)} bytes).", flush=True)
+        return
+    from io_scene_vrm.importer.vrm_diff import vrm_diff
+    with tempfile.TemporaryDirectory() as tmp:
+        data = export(arm, Path(tmp) / "fritz.vrm")
+    old = args.check.read_bytes()
+    differences = vrm_diff(old, data, TOLERANCE) + same_images(old, data)
+    if differences:
+        raise RuntimeError(f"the build differs from {args.check}:\n" + "\n".join(differences[:40]))
+    print(f"Same as {args.check}, within {TOLERANCE}, and its images byte for byte.", flush=True)
+
+
+if __name__ == "__main__":     # as Blender's --python runs it; tests import it
+    main(sys.argv)

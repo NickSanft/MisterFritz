@@ -709,6 +709,11 @@ python desktop\scripts\model_sheet.py --out $env:TEMP\fritz-sheet.svg
 Pictures of him stay out of the repo, so the script refuses to write one
 inside it.
 
+His body itself is built by scripts run headless in Blender 5.2.5 with the
+VRM add-on 4.10.5: [`model/README.md`](model/README.md) says where to put
+the two tools and how to build him. So far it's a grey block-out (plan 18's
+M1), built and checked by hand; the app still wears the placeholder.
+
 ## Where things come from
 
 [docs/LIFTED.md](docs/LIFTED.md) lists every file lifted from DivoraVoiceMod

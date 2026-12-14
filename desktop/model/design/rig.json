@@ -1,0 +1,41 @@
+{
+  "about": "Fritz's rig on his landmarks, as data the generic build scripts read (plan 18, How the scripts model him). bones: each humanoid bone of his left side and the middle, as [name, head point, tail point, parent]; his right mirrors the left. Points are the table's landmarks, plus crown (the top of his head) and clavicleL/R (at the neck's edge, level with the shoulder). helpers: [bone, share], a copy of the bone turning by that share of its turn, both sides. ringWeights: how each landmark's ring is shared among the bones meeting there (his right mirrors the left). tPoseArm: the arm's landmarks from the shoulder out, straightened along x for the T-pose. All rights reserved: see NOTICE.",
+  "bones": [
+    ["hips", "hips", "waist", null],
+    ["spine", "waist", "ribs", "hips"],
+    ["chest", "ribs", "chest", "spine"],
+    ["upperChest", "chest", "neckBase", "chest"],
+    ["neck", "neckBase", "neckTop", "upperChest"],
+    ["head", "neckTop", "crown", "neck"],
+    ["leftShoulder", "clavicleL", "shoulderL", "upperChest"],
+    ["leftUpperArm", "shoulderL", "elbowL", "leftShoulder"],
+    ["leftLowerArm", "elbowL", "wristL", "leftUpperArm"],
+    ["leftHand", "wristL", "knucklesL", "leftLowerArm"],
+    ["leftUpperLeg", "hipL", "kneeL", "hips"],
+    ["leftLowerLeg", "kneeL", "ankleL", "leftUpperLeg"],
+    ["leftFoot", "ankleL", "toeL", "leftLowerLeg"]
+  ],
+  "helpers": [["leftLowerArm", 0.5]],
+  "ringWeights": {
+    "neckTop": {"neck": 1.0},
+    "neckBase": {"neck": 0.5, "upperChest": 0.5},
+    "upperChest": {"upperChest": 1.0},
+    "chest": {"upperChest": 0.5, "chest": 0.5},
+    "ribs": {"chest": 0.5, "spine": 0.5},
+    "waist": {"spine": 0.5, "hips": 0.5},
+    "hips": {"hips": 1.0},
+    "crotch": {"hips": 1.0},
+    "shoulderL": {"leftShoulder": 0.5, "leftUpperArm": 0.5},
+    "elbowL": {"leftUpperArm": 0.25, "leftLowerArmHelper": 0.5, "leftLowerArm": 0.25},
+    "wristL": {"leftLowerArm": 0.5, "leftHand": 0.5},
+    "knucklesL": {"leftHand": 1.0},
+    "fingertipsL": {"leftHand": 1.0},
+    "hipL": {"hips": 0.5, "leftUpperLeg": 0.5},
+    "kneeL": {"leftUpperLeg": 0.5, "leftLowerLeg": 0.5},
+    "calfL": {"leftLowerLeg": 1.0},
+    "ankleL": {"leftLowerLeg": 0.5, "leftFoot": 0.5},
+    "heelL": {"leftFoot": 1.0},
+    "toeL": {"leftFoot": 1.0}
+  },
+  "tPoseArm": ["shoulderL", "elbowL", "wristL", "knucklesL", "fingertipsL"]
+}
