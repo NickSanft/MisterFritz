@@ -175,6 +175,17 @@ class TestTheCommand(unittest.TestCase):
             self.assertEqual(cmd[cmd.index("--python") + 1], str(MODEL / "build_fritz.py"))
             self.assertEqual(cmd[-4:], ["--addon-dir", str(addon), "--check", "f.vrm"])
 
+    def test_it_runs_the_review(self):
+        with TemporaryDirectory() as d:
+            blender, addon = self.tools(d)
+            with mock.patch.object(run.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)) as ran:
+                code = run.main(["--blender", str(blender), "--addon-dir", str(addon), "--script", "review.py",
+                                 "--out-dir", "o"])
+            self.assertEqual(code, 1)
+            cmd = ran.call_args.args[0]
+            self.assertEqual(cmd[cmd.index("--python") + 1], str(MODEL / "review.py"))
+            self.assertEqual(cmd[-4:], ["--addon-dir", str(addon), "--out-dir", "o"])
+
     def refused(self, *argv):
         err = io.StringIO()
         with mock.patch.object(run.subprocess, "run") as ran, redirect_stderr(err):

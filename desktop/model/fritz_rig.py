@@ -121,6 +121,12 @@ def frame(tangent):
 
 # --- landmarks -------------------------------------------------------------
 
+def landmarks(table):
+    """Every landmark where the table puts it, arms down, his right mirrored
+    from his left. Values are [x, y, z, rx, rz]."""
+    return _mirrored({name: list(j) for name, j in table["joints"].items()})
+
+
 def t_pose(table):
     """Every landmark, his right mirrored from his left, with each arm
     straightened out sideways at the shoulder's height: the VRM rest pose.
@@ -131,6 +137,10 @@ def t_pose(table):
         length = _length(_sub(table["joints"][name][:3], table["joints"][prev][:3]))
         x += length
         js[name][:3] = [x, y, z]
+    return _mirrored(js)
+
+
+def _mirrored(js):
     out = {}
     for name, j in js.items():
         out[name] = j
@@ -153,10 +163,11 @@ def point(name, js, table):
 
 # --- the rig ---------------------------------------------------------------
 
-def bones(table):
+def bones(table, straight=True):
     """Every bone, his left then his right, then the helpers: name, head,
-    tail, parent, and whether it is a VRM humanoid bone."""
-    js = t_pose(table)
+    tail, parent, and whether it is a VRM humanoid bone. In the T-pose, or
+    (straight=False) with his arms where the table puts them."""
+    js = t_pose(table) if straight else landmarks(table)
     left = [(n, h, t, p) for n, h, t, p in RIG]
     right = [(mirror_bone(n), mirror_joint(h), mirror_joint(t), p and mirror_bone(p))
              for n, h, t, p in RIG if n.startswith("left")]

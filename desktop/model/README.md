@@ -6,7 +6,8 @@ what makes him Fritz, as data the scripts read.
 
 Where things stand: **M1, the block-out.** A grey mannequin lofted from the
 proportion table, the VRM humanoid armature with a pair of helper bones at
-the elbows, and one glyph ring that turns, with an `aa` and a `happy` bind.
+the elbows, and one glyph ring that turns, with an `aa` and a `happy` bind;
+and the review that measures and renders him.
 His clothes, hands and face come in M2 and M3.
 
 ## What's here
@@ -19,6 +20,11 @@ His clothes, hands and face come in M2 and M3.
   his design: it reads them from `design/rig.json`.
 - `fritz_glyphs.py`: the glyph ring's texture, drawn from stroke data. No
   Blender either.
+- `review.py`: runs inside Blender too. Builds him, poses him, renders
+  him and writes `metrics.json` (below).
+- `fritz_review.py`: what the review works out from what it reads, as
+  plain Python, so CI tests it. It reads the model sheet's own drawing
+  (`desktop/scripts/model_sheet.py`) for the table's outline.
 - `run.py`: runs a build script in the pinned Blender, headless, with
   Blender's arguments in the safe order. Standard library only.
 - `design/`: his proportions, rig, face, palette and the VRM file's meta.
@@ -103,6 +109,59 @@ itself, and the file keeps that mapping.
 
 `run.py` exits with Blender's exit code: 0 for a good build, 1 when the build
 raised. It exits 2 when Blender or the add-on isn't where it looks.
+
+## Reviewing him
+
+Numbers first, then pictures, then the owner's eye (plan 18, Checking his
+look). From the repo's root:
+
+```powershell
+python desktop\model\run.py --script review.py --out-dir $env:TEMP\fritz-review
+```
+
+`review.py` builds him as `build_fritz.py` does, then:
+
+1. measures what the build holds: triangles, materials, texture size,
+   draw calls, influences, shape keys, skinning, open edges on his closed
+   parts, and every landmark ring's width and depth;
+2. renders his front in the T-pose to measure his chest and waist, which
+   his arms hide at rest (the frame cuts off his outstretched arms, so
+   this one isn't kept as a picture);
+3. stands him in his rest pose, his arms turned from the T-pose to where
+   the table puts them, and checks his parts for faces that cross, his
+   shoulders for the girth they keep, and his knee ring's height;
+4. renders him orthographic from the front, his right side, behind and
+   three-quarters (`front.png`, `side.png`, `back.png`,
+   `three-quarter.png`), 800 × 1600 pixels over 2 m, with a guide at every
+   head unit;
+5. reads his silhouettes from the renders' alpha, so they don't depend on
+   the engine, and compares them with the table's outline as the model
+   sheet draws it (intersection over union);
+6. writes `metrics.json` with every gate, prints them, and exits 1 when
+   one fails.
+
+The gates: a height of 1.85–1.95 m and the table's within its tolerance;
+heads tall, shoulders, chest, waist, hips, crotch, fingertips and knee
+within the table's tolerance of the sheet's numbers; every ring's width
+and depth within the table's tolerance; each outlined view's IoU at least
+0.92; at most 30,000 triangles, 12 materials, 1024² textures and 32 draw
+calls; no vertex with more than 4 influences or weights not summing to 1,
+no shape keys, nothing unskinned, no open edges, no crossing faces (faces
+meeting at a corner cross when they share a line over 1 mm); each
+shoulder keeping at least 0.9 of its T-pose girth at rest.
+
+`--engine` picks the renderer: `auto` (the default) tries Workbench, which
+needs the logged-in desktop's GPU, and falls back to Cycles on the CPU,
+lit by an even white world, when Workbench fails or renders nothing. A
+render with nothing in it is an error, never a reading.
+`--out-dir` must be outside the repo: pictures of him stay out of it.
+`fritz_review.py` holds everything the review works out from what it
+reads, so CI tests it (`tests/test_model_review.py`).
+
+His bow, reading and snap poses join the review with his clips. On the M1
+block-out every gate passes but the shoulders: lowering his arms shrinks
+each shoulder ring to 0.88 of its T-pose girth, the collapse M2's helper
+bones at the shoulders are for.
 
 ### If headless export ever fails
 

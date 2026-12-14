@@ -26,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 
 # The build scripts, by their path in this folder. The rest of its Python
 # is library code, which Blender would run to no effect and exit 0.
-SCRIPTS = ("build_fritz.py",)
+SCRIPTS = ("build_fritz.py", "review.py")
 
 
 def programs():
