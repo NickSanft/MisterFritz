@@ -17,7 +17,8 @@ and G6; plans/16, L2 to L5).
   ArenaNet anything. The executor then marks the reply, which keeps it out of
   every turn the gate is closed to, out of the summaries, and out of the
   memories extracted from the turn.
-- **What the model is told** is a summary made here, at most MAX_CHARS.
+- **What the model is told** is a summary made here, at most MAX_CHARS
+  (a legendary's plan, LEGENDARY_MAX_CHARS).
   ArenaNet's refusals are in fixed words (gw2_client), with a missing
   permission named. How long a call took goes to the log, never to METRICS'
   tool latencies, which /health shows anyone on Discord.
@@ -80,6 +81,11 @@ NAMES = frozenset({"gw2_account", "gw2_wallet", "gw2_prices", "gw2_find_item", "
 
 # The most a tool tells the model, in characters.
 MAX_CHARS = 3000
+# A legendary's plan, for the model and /gw2 legendary alike (Discord takes it
+# in several messages): planned from nothing, 35 of the data's 198 ran past
+# MAX_CHARS, the longest to about 5,300 before its prices and collections.
+# As much as a mail or a page gives the model (google_mcp, SCRAPE_MAX_CHARS).
+LEGENDARY_MAX_CHARS = 8000
 _CUT = "\n…and more, cut short."
 
 # Said when a call finds no key it may use: forgotten, replaced or rejected
@@ -123,18 +129,21 @@ def in_this_turn(config) -> bool:
     return getattr(flags, "gw2_ran", False) is True or getattr(flags, "gw2_in_view", False) is True
 
 
-def _capped(text: str) -> str:
-    """`text` in MAX_CHARS: cut, when too long, after its last whole line or
-    "; "-joined part that fits, never part way through one, which could show
-    a name or a number cut short as if whole (as _fitted)."""
-    if len(text) <= MAX_CHARS:
+def _capped(text: str, most: int | None = None) -> str:
+    """`text` in `most` characters (MAX_CHARS): cut, when too long, after its
+    last whole line or "; "-joined part that fits, never part way through
+    one, which could show a name or a number cut short as if whole (as
+    _fitted)."""
+    most = MAX_CHARS if most is None else most
+    if len(text) <= most:
         return text
-    keep = MAX_CHARS - len(_CUT)
+    keep = most - len(_CUT)
     at = max(text.rfind("\n", 0, keep + 1), text.rfind("; ", 0, keep + 1))
     return (text[:at] if at > 0 else text[:keep]).rstrip() + _CUT
 
 
-def _answer(user_id: str, config, name: str, needs: tuple[str, ...], work, *, public=None, first=None) -> str:
+def _answer(user_id: str, config, name: str, needs: tuple[str, ...], work, *, public=None, first=None,
+            most: int | None = None) -> str:
     """One call of a tool: the turn marked, the row read again, the
     permissions `needs` checked, then `work(key, taken, granted)`, whose
     summary is returned. `work` calls taken() once ArenaNet answers a keyed
@@ -142,7 +151,8 @@ def _answer(user_id: str, config, name: str, needs: tuple[str, ...], work, *, pu
     `public()` part, if any, follows the sentence naming them, and the key
     is not sent. `first()`, if any, runs before the key is claimed: what it
     returns, unless None, is the answer, and the key is not sent (an item
-    nobody has heard of, say).
+    nobody has heard of, say). What it says is cut to `most` characters
+    (MAX_CHARS).
 
     ArenaNet's refusal of the key is counted (gw2_store.refused), and between
     tries the key is not sent at all: of calls made together while it is
@@ -160,11 +170,11 @@ def _answer(user_id: str, config, name: str, needs: tuple[str, ...], work, *, pu
     missing = tuple(scope for scope in needs if scope not in row.permissions)
     if missing:
         said = str(gw2_client.ScopeMissing(missing))
-        return said if public is None else _capped(f"{said}\n{public()}")
+        return said if public is None else _capped(f"{said}\n{public()}", most)
     if first is not None:
         said = first()
         if said is not None:
-            return _capped(said)
+            return _capped(said, most)
     if not gw2_store.take_try(row):
         return NOT_TAKEN
     key = gw2_store.key_for(user_id)
@@ -196,7 +206,7 @@ def _answer(user_id: str, config, name: str, needs: tuple[str, ...], work, *, pu
     # times, and ArenaNet took each, so a refusal another call counted
     # meanwhile is forgotten too.
     gw2_store.accepted(user_id, row.rev)
-    return _capped(said)
+    return _capped(said, most)
 
 
 def _public(user_id: str, config, name: str, work) -> str:
@@ -1251,16 +1261,50 @@ def _find(key: str, found: list, notes: list[str], granted: frozenset, taken) ->
     return _fitted(lines, after)
 
 
-def _fitted(lines: list[str], after: list[str]) -> str:
-    """`lines`, then `after`, in MAX_CHARS. When too long, `lines` lose their
-    last whole lines, never part of one, which could show a count cut short;
-    `after`, which says what went unread, is kept whole."""
+def _fitted(lines: list[str], after: list[str], most: int | None = None) -> str:
+    """`lines`, then `after`, in `most` characters (MAX_CHARS). When too
+    long, `lines` lose their last whole lines, never part of one, which could
+    show a count cut short; `after`, which says what went unread, is kept
+    whole."""
+    most = MAX_CHARS if most is None else most
     said, tail = "\n".join(lines), "\n".join(after)
-    keep = MAX_CHARS - (len(tail) + 1 if tail else 0)
+    keep = most - (len(tail) + 1 if tail else 0)
     if said and len(said) > keep:
         at = said.rfind("\n", 0, max(0, keep - len(_CUT) + 1))
         said = said[:at].rstrip() + _CUT if at > 0 else _CUT.lstrip()
     return "\n".join(part for part in (said, tail) if part)
+
+
+MAKE_HEADING = "Still to make, first to last:"
+
+
+def _between(left_out: int) -> str:
+    return f"- …{_count(left_out, 'more step')} between these, left out to fit"
+
+
+def _plan_fitted(lines: list[str], after: list[str], most: int | None = None, last: int = 1) -> str:
+    """A plan in `most` characters (LEGENDARY_MAX_CHARS). Too long, it
+    leaves out steps from the middle of what is still to make, the fewest
+    that fit, and says how many: the first step (the next to do) stays, and
+    the `last` steps (each piece's own Mystic Forge, last in the tree's
+    order), with as many before them as after the first, or one more. Only
+    when leaving out all the others is not enough is it cut from its end
+    (_fitted)."""
+    most = LEGENDARY_MAX_CHARS if most is None else most
+    tail = "\n".join(after)
+    room = most - (len(tail) + 1 if tail else 0)          # as _fitted counts it
+    if len("\n".join(lines)) <= room or MAKE_HEADING not in lines:
+        return _fitted(lines, after, most)
+    at = lines.index(MAKE_HEADING) + 1
+    head, steps = lines[:at], lines[at:]
+    last = max(1, min(last, len(steps) - 1))
+    for left_out in range(1, len(steps) - last):
+        kept = len(steps) - left_out
+        back = max(last, kept - kept // 2)
+        tried = head + steps[:kept - back] + [_between(left_out)] + steps[len(steps) - back:]
+        if len("\n".join(tried)) <= room:
+            return _fitted(tried, after, most)
+    return _fitted(lines, after, most)
 
 
 def find_item(user_id: str, config, name: str, *, called: str = "gw2_find_item") -> str:
@@ -1680,7 +1724,7 @@ def _plan_lines(forge, tree, plan, *, wallet: bool, learned, unused: list[str], 
     lines.extend(collections)
     made = [k for k in reversed(tree.order) if k in plan.goes]
     if made:
-        lines.append("Still to make, first to last:")
+        lines.append(MAKE_HEADING)
     for k in made:
         recipe = tree.recipes[k]
         line = f"- {_amount(forge, k, plan.left(k), k in plan.rough)}: {_how(recipe)}"
@@ -1772,17 +1816,20 @@ def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree, title: str | None = 
             else:
                 left.append(root[1])
         if not left:
-            return _fitted([f"{title[:1].upper()}{title[1:]} is yours already: {', '.join(done)}."], reads.unread())
+            return _fitted([f"{title[:1].upper()}{title[1:]} is yours already: {', '.join(done)}."], reads.unread(),
+                           LEGENDARY_MAX_CHARS)
         tree = gw2_legendary.tree(forge, *left)
     name = _part(forge, tree.root)
     owned = held[tree.target].get(ARMORY_PLACE, 0)
     most = _armory().get(tree.target, 1) if owned else 1
     if owned >= most:
         return _fitted([f"{name} is yours already: it is in your legendary armory."
-                        + (f" It holds {owned} of {most}, as many as it can." if most > 1 else "")], reads.unread())
+                        + (f" It holds {owned} of {most}, as many as it can." if most > 1 else "")], reads.unread(),
+                           LEGENDARY_MAX_CHARS)
     if pool.get(tree.root):
         return _fitted([f"You hold {name} already."
-                        + (f" Your legendary armory holds {owned} of {most}." if owned else "")], reads.unread())
+                        + (f" Your legendary armory holds {owned} of {most}." if owned else "")], reads.unread(),
+                           LEGENDARY_MAX_CHARS)
 
     def wallet(data) -> bool:
         if not isinstance(data, list):
@@ -1841,7 +1888,7 @@ def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree, title: str | None = 
         lines.insert(1, f"Already yours: {', '.join(done)}.")
     if not whole:
         after.insert(-1, COLLECTIONS_SOME if achievements else COLLECTIONS_NONE)
-    return _fitted(lines, after + reads.unread())
+    return _plan_fitted(lines, after + reads.unread(), last=len(tree.roots))
 
 
 # Said by gw2_goal and /gw2 goal.
@@ -1880,7 +1927,7 @@ def legendary(user_id: str, config, name: str | None, weight: str | None = None,
         found = chosen[0]
         return _legendary(_Reads(key, granted, taken), found.forge, found.tree, found.title)
 
-    return _answer(user_id, config, called, ("inventories",), work, first=first)
+    return _answer(user_id, config, called, ("inventories",), work, first=first, most=LEGENDARY_MAX_CHARS)
 
 
 def goal(user_id: str, config, name: str | None = None, weight: str | None = None, *, clear: bool = False,

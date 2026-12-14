@@ -962,10 +962,30 @@ class TestTheTool(LegendaryCase):
         self.assertIn("gw2_legendary", mister_fritz.TOOL_NOTICES)
 
     def test_never_past_the_cap_and_what_comes_after_is_kept(self):
-        with patch.object(gw2_tools, "MAX_CHARS", 300):
+        with patch.object(gw2_tools, "LEGENDARY_MAX_CHARS", 300):
             said = self.plan("sunblade")
         self.assertLessEqual(len(said), 300)
         self.assertTrue(said.endswith(f"{gw2_tools._CUT}\n{gw2_tools.ROUGH_NOTE}\n{SOURCE}"), said)
+
+    def test_a_plan_has_a_cap_of_its_own(self):
+        """Other tools' MAX_CHARS is not a plan's."""
+        whole = self.plan("sunblade")
+        with patch.object(gw2_tools, "MAX_CHARS", 300):
+            self.assertEqual(self.plan("sunblade"), whole)
+        self.assertGreater(len(whole), 300)
+        self.assertNotIn(gw2_tools._CUT, whole)
+
+    def test_too_long_the_middle_steps_go_first(self):
+        whole = self.plan("sunblade")
+        made = whole.splitlines()[whole.splitlines().index(gw2_tools.MAKE_HEADING) + 1:-2]
+        with patch.object(gw2_tools, "LEGENDARY_MAX_CHARS", len(whole) - 1):
+            said = self.plan("sunblade").splitlines()
+        self.assertIn(gw2_tools.MAKE_HEADING, said)
+        self.assertEqual(said[-3], made[-1])         # the legendary's own step
+        self.assertIn(made[0], said)                  # the next to do
+        # Its line is longer than a short step, so one left out may not do.
+        self.assertTrue(any(ln.endswith("between these, left out to fit") for ln in said), said)
+        self.assertNotIn(gw2_tools._CUT.strip(), "\n".join(said))
 
     def test_names_for_autocomplete(self):
         self.assertEqual(gw2_tools.legendary_names(""), ["Banner", "Sunblade", "Twinblade"])
@@ -1096,6 +1116,21 @@ class TestASet(SetsCase):
             SOURCE])
         self.assertEqual(self.paths(), ["/v2/items", *_ACCOUNT_READS, "/v2/commerce/prices",
                                         "/v2/achievements/categories"])
+
+    def test_too_long_each_piece_left_to_make_keeps_its_step(self):
+        """The cut is told how many of the last steps are pieces: those not
+        yet the person's."""
+        seen = []
+        real = gw2_tools._plan_fitted
+
+        def spy(lines, after, most=None, last=1):
+            seen.append(last)
+            return real(lines, after, most, last)
+        with patch.object(gw2_tools, "_plan_fitted", spy):
+            self.plan("Dawn Guard", weight="heavy")
+            self.answer("/v2/account/legendaryarmory", _ok([{"id": 44, "count": 1}, {"id": 45, "count": 1}]))
+            self.plan("Dawn Guard", weight="heavy")
+        self.assertEqual(seen, [6, 4])
 
     def test_one_piece_left_and_none(self):
         self.answer("/v2/account/legendaryarmory", _ok([{"id": i, "count": 1} for i in range(41, 46)]))
@@ -1254,6 +1289,99 @@ class TestEachStepSaysWhatToDo(unittest.TestCase):
                                            "vendor": "buy with", "container": "open"})
 
 
+class TestAPlanTooLong(unittest.TestCase):
+    """_plan_fitted: steps go from the middle of what is still to make, the
+    fewest that fit, the later ones kept by one more."""
+
+    HEAD = ["What X takes, beyond what you hold:", "Still to get:", "- 5 Ore"]
+    AFTER = ["From my recipe data."]
+
+    def plan(self, n=10):
+        steps = [f"- {i} Part {i:02d}: buy" for i in range(1, n + 1)]
+        return self.HEAD + [gw2_tools.MAKE_HEADING] + steps, steps
+
+    def size(self, lines):
+        return len("\n".join(lines + self.AFTER))
+
+    def test_whole_when_it_fits(self):
+        lines, _ = self.plan()
+        self.assertEqual(gw2_tools._plan_fitted(lines, self.AFTER, self.size(lines)),
+                         "\n".join(lines + self.AFTER))
+
+    def test_the_fewest_from_the_middle(self):
+        lines, steps = self.plan()
+        for short in (1, 40, 70):          # all but the first and the last save 88
+            most = self.size(lines) - short
+            with self.subTest(most=most):
+                said = gw2_tools._plan_fitted(lines, self.AFTER, most)
+                self.assertLessEqual(len(said), most)
+                got = said.splitlines()
+                self.assertEqual(got[:4], self.HEAD + [gw2_tools.MAKE_HEADING])
+                self.assertEqual(got[-1], self.AFTER[0])
+                [between] = [ln for ln in got if "left out to fit" in ln]
+                gone = int(between.split("…")[1].split()[0])
+                kept = got[4:-1]
+                at = kept.index(between)
+                self.assertEqual(kept[:at], steps[:at])
+                self.assertEqual(kept[at + 1:], steps[len(steps) - len(kept[at + 1:]):])
+                self.assertEqual(at + 1 + gone + len(kept[at + 1:]), len(steps) + 1)
+                self.assertIn(len(kept[at + 1:]) - at, (0, 1))          # the later ones by one more
+                # One fewer gone would not have fitted.
+                front = (len(steps) - gone + 1) // 2
+                fewer = self.HEAD + [gw2_tools.MAKE_HEADING] + steps[:front] + [gw2_tools._between(gone - 1)] \
+                    + steps[front + gone - 1:]
+                if gone > 1:
+                    self.assertGreater(self.size(fewer), most)
+
+    def test_a_cut_that_fits_exactly_is_taken(self):
+        lines, steps = self.plan()
+        front = (len(steps) - 3) // 2
+        tried = self.HEAD + [gw2_tools.MAKE_HEADING] + steps[:front] + [gw2_tools._between(3)] + steps[front + 3:]
+        self.assertEqual(gw2_tools._plan_fitted(lines, self.AFTER, self.size(tried)),
+                         "\n".join(tried + self.AFTER))
+
+    def test_one_step_or_many(self):
+        self.assertEqual(gw2_tools._between(1), "- …1 more step between these, left out to fit")
+        self.assertEqual(gw2_tools._between(12), "- …12 more steps between these, left out to fit")
+
+    def test_the_first_and_the_last_always_stay(self):
+        lines, steps = self.plan()
+        least = self.HEAD + [gw2_tools.MAKE_HEADING, steps[0], gw2_tools._between(len(steps) - 2), steps[-1]]
+        self.assertEqual(gw2_tools._plan_fitted(lines, self.AFTER, self.size(least)), "\n".join(least + self.AFTER))
+        # Shorter than that, it is cut from its end.
+        most = self.size(least) - 1
+        said = gw2_tools._plan_fitted(lines, self.AFTER, most)
+        self.assertEqual(said, gw2_tools._fitted(lines, self.AFTER, most))
+        self.assertTrue(said.endswith(f"{gw2_tools._CUT}\n{self.AFTER[0]}"), said)
+
+    def test_each_piece_s_own_last_step_stays(self):
+        """A set's pieces are its last steps: none goes in the cut."""
+        lines, steps = self.plan(12)
+        least = self.HEAD + [gw2_tools.MAKE_HEADING, steps[0], gw2_tools._between(7)] + steps[-4:]
+        for most in (self.size(lines) - 1, self.size(lines) - 40, self.size(least)):
+            with self.subTest(most=most):
+                said = gw2_tools._plan_fitted(lines, self.AFTER, most, last=4).splitlines()
+                self.assertTrue(any("left out to fit" in ln for ln in said), said)
+                self.assertEqual(said[-5:-1], steps[-4:])
+                self.assertEqual(said[4], steps[0])
+        self.assertEqual(gw2_tools._plan_fitted(lines, self.AFTER, self.size(least), last=4),
+                         "\n".join(least + self.AFTER))
+        # Cut gently, the rest are still split evenly, the later by one more.
+        said = gw2_tools._plan_fitted(lines, self.AFTER, self.size(lines) - 1, last=4).splitlines()[4:-1]
+        [at] = [i for i, ln in enumerate(said) if "left out to fit" in ln]
+        self.assertEqual(said[:at], steps[:at])
+        self.assertEqual(len(said) - 1 - at - at, 1)
+
+    def test_two_steps_too_long_are_cut_from_their_end(self):
+        lines, steps = self.plan(2)
+        most = self.size(lines) - 1
+        self.assertEqual(gw2_tools._plan_fitted(lines, self.AFTER, most), gw2_tools._fitted(lines, self.AFTER, most))
+
+    def test_with_nothing_to_make_as_ever(self):
+        lines = self.HEAD + [f"- {i} Ore" for i in range(40)]
+        self.assertEqual(gw2_tools._plan_fitted(lines, self.AFTER, 200), gw2_tools._fitted(lines, self.AFTER, 200))
+
+
 class TestTheRealData(unittest.TestCase):
     """gw2_data/forge.json, planned from nothing: every target it places has
     a tree that ends, and a few known ones look as the game makes them."""
@@ -1334,6 +1462,62 @@ class TestTheRealData(unittest.TestCase):
         held, made = said({clover: 52, (IT, reality): 1})
         self.assertEqual(held, ["Held toward it: 1 Gift of Reality, 52 Mystic Clover."])
         self.assertFalse(any("Gift of Reality" in ln for ln in made))
+
+    # The longest a price line can be: the most it leaves out by name.
+    COST = [f"At the trading post's lowest listings now, the items still to get come to about 9,999g 99s 99c, "
+            f"leaving out what it doesn't sell ({', '.join(['Gift of a Long Name'] * gw2_tools.UNSOLD_SHOWN)}, "
+            f"and 12 more) and the currencies above."]
+
+    def answer(self, *targets, title=None):
+        tree = gw2_legendary.tree(self.forge, *targets)
+        lines, after = gw2_tools._plan_lines(self.forge, tree, gw2_legendary.net(tree, {}), wallet=True,
+                                             learned=frozenset(), unused=[], costs=self.COST, title=title)
+        return tree, lines, after
+
+    def test_every_plan_fits_whole_and_cut_keeps_its_first_and_last_step(self):
+        """Planned from nothing, every recipe not learned, and the longest
+        price line: every one fits LEGENDARY_MAX_CHARS, with room for its
+        collections. Held to the old 3,000, each cut keeps its next step and
+        the legendary's own."""
+        cut = 0
+        for target in self.forge.targets - set(self.forge.unreached):
+            with self.subTest(target=target):
+                _, lines, after = self.answer(target)
+                whole = "\n".join(lines + after)
+                self.assertLessEqual(len(whole), gw2_tools.LEGENDARY_MAX_CHARS - 1500)
+                self.assertEqual(gw2_tools._plan_fitted(lines, after), whole)
+                short = gw2_tools._plan_fitted(lines, after, 3000)
+                self.assertLessEqual(len(short), 3000)
+                if gw2_tools._CUT.strip() in short:    # its lists alone too long for the least cut
+                    self.assertEqual(short, gw2_tools._fitted(lines, after, 3000))
+                elif short != whole:
+                    cut += 1
+                    first = lines[lines.index(gw2_tools.MAKE_HEADING) + 1]
+                    self.assertIn(first, short.splitlines())
+                    self.assertIn(lines[-1], short.splitlines())
+        self.assertGreater(cut, 20)
+
+    def test_a_set_fits_and_each_piece_s_last_step_stays(self):
+        """A set by its pieces' names (ArenaNet names the sets themselves):
+        whole in LEGENDARY_MAX_CHARS, and, cut hard, still each piece's own
+        Mystic Forge."""
+        pieces = [t for t in self.forge.targets - set(self.forge.unreached)
+                  if self.forge.name(t).startswith("Obsidian Heavy")]
+        self.assertEqual(len(pieces), 6)
+        tree, lines, after = self.answer(*pieces, title="the Obsidian heavy set")
+        self.assertLessEqual(len("\n".join(lines + after)), gw2_tools.LEGENDARY_MAX_CHARS - 1500)
+        self.assertEqual(len(tree.roots), 6)
+        at = lines.index(gw2_tools.MAKE_HEADING) + 1
+        steps = lines[at:]
+        least = lines[:at] + [steps[0], gw2_tools._between(len(steps) - 7)] + steps[-6:]
+        short = gw2_tools._plan_fitted(lines, after, len("\n".join(least + after)) + 20,
+                                       last=len(tree.roots)).splitlines()
+        self.assertIn(gw2_tools._between(len(steps) - 7), short)
+        finals = lines[-6:]
+        self.assertEqual(sorted(ln.split(":")[0] for ln in finals),
+                         sorted(f"- 1 {self.forge.name(p)}" for p in pieces))
+        for ln in finals:
+            self.assertIn(ln, short)
 
     def test_its_loops_are_cut_at_the_item_first_needed(self):
         tree = gw2_legendary.tree(self.forge, 30689)

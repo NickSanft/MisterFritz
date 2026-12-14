@@ -323,6 +323,19 @@ class TestHowItIsSaid(CommandsCase):
                 self.assertTrue(all(piece.endswith("12,345") or piece.endswith("12,345\n") for piece in pieces))
                 self.assertEqual(self.flags(interaction), [not share] * len(pieces))
 
+    async def test_a_legendary_s_whole_plan_in_several(self):
+        """/gw2 legendary sends all of a plan up to its own cap, past the
+        3,000 of the others, in pieces Discord takes."""
+        self.key()
+        text = "\n".join(f"- {i} Part {i:03d}: Mystic Forge" for i in range(gw2_tools.LEGENDARY_MAX_CHARS // 30))
+        self.assertGreater(len(text), 2 * gw2_tools.MAX_CHARS)
+        with patch.object(gw2_tools, "legendary", lambda *given, called, **more: text):
+            interaction = await self.run_command("legendary", item="sunblade")
+        pieces = self.said(interaction)
+        self.assertGreaterEqual(len(pieces), 4)
+        self.assertTrue(all(len(piece) <= 2000 for piece in pieces))
+        self.assertEqual("".join(pieces), discord.utils.escape_markdown(text))
+
     async def test_what_was_typed_cannot_become_a_link_or_a_mention(self):
         interaction = await self.say("I know of no Guild Wars 2 item called '[free gems](https://x.example) "
                                      "@everyone **now**'.")
