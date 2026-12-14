@@ -25,7 +25,7 @@ import { watchTheme } from "../divora/theme";
 import { COMPANION_STATUS_EVENT, parseCompanionStatus } from "../shared/link";
 import { GET_SETTINGS_CMD, SETTINGS_EVENT } from "../shared/settings";
 import { glowAt, paint, rampOf, type Ramp } from "./backdrop";
-import { NODES, drawCircle, inkOf, makeGlyphs, nodeAngles, nodesShown, openArc, radiusFor, type Ink } from "./circle";
+import { NODES, drawCircle, inkOf, makeGlyphs, nodeAngles, nodeArc, nodesShown, radiusFor, type Ink } from "./circle";
 import { Freshness, GONE_EVENT, NOW_CMD, SEEN_EVENT, STATUS_CMD, delayOf, parseGone, parseSeen } from "./feed";
 import { FRITZ_CMD, FRITZ_EVENT, Follow, parsePlace } from "./follow";
 import { TILE, grainOf, noiseTile, type Grain } from "./grain";
@@ -71,9 +71,10 @@ let snapNext = false;
 const glyphs = makeGlyphs();
 const follow = new Follow();
 const fresh = new Freshness();
-// On the primary monitor, the cards' sizes go to Settings › Layout.
+// On the primary monitor, the cards' sizes go to Settings › Layout, and
+// the circle's nodes keep clear of the cards as they come and move.
 const widgets = mountWidgets(document.getElementById("widgets") as HTMLElement, (sizes, on) =>
-  invoke(SIZES_CMD, sizesArgs(sizes, on)));
+  invoke(SIZES_CMD, sizesArgs(sizes, on)), () => redrawSoon());
 
 const loop = new PacedLoop((dt) => run.tick(dt), SCENE_FPS);
 const run = new SceneRun((t, dt) => {
@@ -105,8 +106,9 @@ const run = new SceneRun((t, dt) => {
 /** The circle around Fritz now, at scene time `t`. */
 function drawStudyCircle(c: CanvasRenderingContext2D, k: Ink, t: number, looping: boolean): void {
   const r = radiusFor(follow.size);
-  const arc = openArc(follow.x, follow.y, r, size.width, size.height) ?? [-Math.PI, Math.PI];
   const shown = nodesShown((n) => fresh.known(n));
+  const arc = nodeArc(follow.x, follow.y, r, size.width, size.height, widgets.boxes(), shown.length)
+    ?? [-Math.PI, Math.PI];
   const angles = nodeAngles(shown.length, arc);
   const now = performance.now();
   drawCircle(c, {

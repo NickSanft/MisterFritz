@@ -8,6 +8,7 @@
  */
 import { createEffect, createSignal, on } from "solid-js";
 import { render } from "solid-js/web";
+import type { Box } from "../circle";
 import type { Screen } from "../screen";
 import { placeOf, uiScale, type Place, type WidgetName } from "./layout";
 import { measuredOn, sameScreen, sameSizes, sizeOf, type Measured, type Sizes } from "./measure";
@@ -28,6 +29,9 @@ export interface WidgetState {
   /** When the clock was last heard, by the page's clock; null before. */
   clockAt(): number | null;
   clockPayload(): unknown;
+  /** The cards drawn now, as boxes on the page (CSS pixels, as drawn, at
+   * their scale); none that isn't laid out. For the circle's nodes. */
+  boxes(): Box[];
 }
 
 /** A card's box before its scale, in CSS pixels: as drawn, less the
@@ -46,8 +50,13 @@ export function boxOf(card: HTMLElement, scale: number): { width: number; height
  * cards' sizes on the primary monitor, and the screen they were measured
  * on, each time either says something new: one report at a time, so the
  * shell keeps them in the order made; one that fails is sent again at the
- * next change. */
-export function mountWidgets(el: HTMLElement, report?: (sizes: Sizes, on: Measured) => Promise<unknown>): WidgetState {
+ * next change. `moved` is told whenever a card may have come, gone, or
+ * changed its size or place (the circle keeps its nodes clear of them). */
+export function mountWidgets(
+  el: HTMLElement,
+  report?: (sizes: Sizes, on: Measured) => Promise<unknown>,
+  moved?: () => void,
+): WidgetState {
   const [screen, setScreen] = createSignal<Screen | null>(null);
   const [saved, setSaved] = createSignal<Partial<Record<WidgetName, Place>>>({});
   const [heard, setHeard] = createSignal<Partial<Record<WidgetName, Heard>>>({});
@@ -103,7 +112,12 @@ export function mountWidgets(el: HTMLElement, report?: (sizes: Sizes, on: Measur
     if (out) next = r;
     else if (!last || !same(last, r)) send(r);
   };
-  const resized = report && typeof ResizeObserver === "function" ? new ResizeObserver(() => measure()) : null;
+  const resized = (report || moved) && typeof ResizeObserver === "function"
+    ? new ResizeObserver(() => {
+      measure();
+      moved?.();
+    })
+    : null;
   const cardAt = (name: WidgetName, card: HTMLElement | null): void => {
     const was = cards.get(name);
     if (was === card) return;
@@ -115,6 +129,7 @@ export function mountWidgets(el: HTMLElement, report?: (sizes: Sizes, on: Measur
     } else {
       cards.delete(name);
       measure();
+      moved?.();
     }
   };
 
@@ -122,6 +137,8 @@ export function mountWidgets(el: HTMLElement, report?: (sizes: Sizes, on: Measur
     // Another monitor, a new scale or work area: the same cards are
     // another share of the screen.
     createEffect(on([screen, view], measure, { defer: true }));
+    // Moved, or another share of the screen: the nodes clear them anew.
+    if (moved) createEffect(on([screen, view, saved], () => moved(), { defer: true }));
     return (
       <Widgets
         screen={screen()}
@@ -161,5 +178,13 @@ export function mountWidgets(el: HTMLElement, report?: (sizes: Sizes, on: Measur
     setFormat,
     clockAt: () => heard().clock?.at ?? null,
     clockPayload: () => heard().clock?.payload,
+    boxes: () => {
+      const out: Box[] = [];
+      for (const card of cards.values()) {
+        const r = card.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) out.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+      }
+      return out;
+    },
   };
 }

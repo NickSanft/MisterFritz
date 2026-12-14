@@ -338,3 +338,55 @@ describe("the cards' sizes, for Settings › Layout", () => {
     }
   });
 });
+
+describe("the cards' boxes, for the circle's nodes", () => {
+  it("are each card drawn, as laid out on the page, and none that isn't", () => {
+    const el = document.createElement("div");
+    const w = mountWidgets(el);
+    expect(w.boxes()).toEqual([]);
+    w.hear("clock", CLOCK, 0);
+    w.hear("weather", { now: {}, today: {} }, 0);
+    w.setScreen({ primary: true, work: WORK });
+    w.setView(1, 1080);
+    const cards = [...el.querySelectorAll<HTMLElement>(".widget")];
+    expect(cards.length).toBeGreaterThan(0);
+    const clock = el.querySelector<HTMLElement>('[data-widget="clock"]')!;
+    clock.getBoundingClientRect = () => ({ left: 10, top: 20, right: 160, bottom: 100, width: 150, height: 80 }) as DOMRect;
+    // The rest aren't laid out (jsdom's zero box).
+    expect(w.boxes()).toEqual([{ left: 10, top: 20, right: 160, bottom: 100 }]);
+    clock.getBoundingClientRect = () => ({ left: 10, top: 20, right: 10, bottom: 100, width: 0, height: 80 }) as DOMRect;
+    expect(w.boxes()).toEqual([]);
+    clock.getBoundingClientRect = () => ({ left: 10, top: 20, right: 160, bottom: 20, width: 150, height: 0 }) as DOMRect;
+    expect(w.boxes()).toEqual([]);
+    // Off the primary monitor, none drawn.
+    clock.getBoundingClientRect = () => ({ left: 10, top: 20, right: 160, bottom: 100, width: 150, height: 80 }) as DOMRect;
+    w.setScreen({ primary: false, work: WORK });
+    expect(w.boxes()).toEqual([]);
+  });
+
+  it("are said to have moved as a card comes, goes, grows, or is put elsewhere", () => {
+    const t = watched();
+    try {
+      let moves = 0;
+      const el = document.createElement("div");
+      const w = mountWidgets(el, undefined, () => void (moves += 1));
+      w.hear("clock", CLOCK, 0);
+      w.setView(1, 1080);
+      expect(moves, "the view").toBe(1);
+      w.setScreen({ primary: true, work: WORK });
+      expect(moves, "the screen").toBe(2);
+      expect(t.observed.size, "watched for its size").toBe(1);
+      t.fire();
+      expect(moves, "it grew").toBe(3);
+      w.setSaved({ clock: { x: 40, y: 40, scale: 1 } });
+      expect(moves, "put elsewhere").toBe(4);
+      w.forget("clock", 1);
+      expect(el.querySelectorAll(".widget")).toHaveLength(0);
+      expect(moves, "gone").toBeGreaterThanOrEqual(5);
+      // With no report, nothing is measured for one.
+      expect(t.reads(), "nothing measured").toBe(0);
+    } finally {
+      t.restore();
+    }
+  });
+});

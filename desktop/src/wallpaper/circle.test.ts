@@ -5,9 +5,9 @@ import { describe, expect, it } from "vitest";
 import { WIDGET_NAMES } from "../shared/protocol";
 import { WIDGETS } from "./widgets/layout";
 import {
-  GLYPH_PATHS, NODES, NODE_R, ONCE_HEARD, TICKS, drawCircle, inkOf, makeGlyphs, nodeAngles, nodeAt, nodesShown, openArc,
-  radiusFor,
-  type CircleFrame, type CirclePainter, type Ink,
+  CARD_CLEARANCE, GLYPH_PATHS, NODES, NODES_APART, NODE_R, ONCE_HEARD, TICKS, drawCircle, inkOf, makeGlyphs, nodeAngles,
+  nodeArc, nodeAt, nodesFit, nodesShown, openArc, radiusFor,
+  type Box, type CircleFrame, type CirclePainter, type Ink,
 } from "./circle";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -100,6 +100,10 @@ describe("the nodes", () => {
     expect(draw).toContain("const shown = nodesShown((n) => fresh.known(n));");
     expect(draw).toContain("const angles = nodeAngles(shown.length, arc);");
     expect(draw).toContain("nodes: shown.map((name, i) =>");
+    // On a stretch clear of the cards drawn now, for as many as are shown,
+    // and drawn again as the cards come and move.
+    expect(draw).toContain("nodeArc(follow.x, follow.y, r, size.width, size.height, widgets.boxes(), shown.length)");
+    expect(main).toMatch(/const widgets = mountWidgets\([^;]*, \(\) => redrawSoon\(\)\);/);
   });
 
   it("spread evenly, centred on the open stretch, at their gap when there is room", () => {
@@ -267,5 +271,110 @@ describe("the sigils", () => {
     expect(sigils).toContain('<rect x="13.5" y="8.5" width="3" height="5" rx="0.6" />');
     expect(GLYPH_PATHS.desk.stroke[1]).toContain("A0.6 0.6");
     expect(sigils).toContain('stroke-linecap="round" stroke-linejoin="round"');
+  });
+});
+
+describe("the nodes, clear of the cards", () => {
+  /** Whether a node centred at `p` keeps CARD_CLEARANCE from every card. */
+  const clearOf = (p: { x: number; y: number }, cards: Box[]) =>
+    cards.every((b) => p.x <= b.left - CARD_CLEARANCE || p.x >= b.right + CARD_CLEARANCE
+      || p.y <= b.top - CARD_CLEARANCE || p.y >= b.bottom + CARD_CLEARANCE);
+  const at = (cx: number, cy: number, r: number, arc: [number, number], n: number) =>
+    nodeAngles(n, arc).map((a) => nodeAt({ x: cx, y: cy, r }, a));
+
+  it("keep a card's clearance from it, and no more", () => {
+    expect(CARD_CLEARANCE).toBe(NODE_R + 6);
+    // The ring's top is at (960, 240): a card just above it, then just over.
+    const above = (bottom: number): Box[] => [{ left: 900, top: 100, right: 1020, bottom }];
+    expect(openArc(960, 540, 300, 1920, 1080, 24, above(240 - CARD_CLEARANCE - 2))).toEqual([-Math.PI, Math.PI]);
+    expect(openArc(960, 540, 300, 1920, 1080, 24, above(240 - CARD_CLEARANCE + 2))).not.toEqual([-Math.PI, Math.PI]);
+    // Its other three points: (1260, 540), (960, 840) and (660, 540).
+    const off = (d: number) => CARD_CLEARANCE + d;
+    const sides = (d: number): Box[][] => [
+      [{ left: 1260 + off(d), top: 500, right: 1400, bottom: 580 }],
+      [{ left: 900, top: 840 + off(d), right: 1020, bottom: 1000 }],
+      [{ left: 500, top: 500, right: 660 - off(d), bottom: 580 }],
+    ];
+    for (const cards of sides(2)) expect(openArc(960, 540, 300, 1920, 1080, 24, cards), JSON.stringify(cards)).toEqual([-Math.PI, Math.PI]);
+    for (const cards of sides(-2)) expect(openArc(960, 540, 300, 1920, 1080, 24, cards), JSON.stringify(cards)).not.toEqual([-Math.PI, Math.PI]);
+    // (inside the ring, below where its curve comes within the clearance)
+    expect(openArc(960, 540, 300, 1920, 1080, 24, [{ left: 900, top: 270, right: 1020, bottom: 400 }]))
+      .toEqual([-Math.PI, Math.PI]);
+  });
+
+  it("go on the longest stretch clear of the cards, and every one is clear", () => {
+    // 1366x768 at 125% (1093x614): him at his first spot, the cards beside.
+    const cards: Box[] = [
+      { left: 33, top: 18, right: 300, bottom: 130 },
+      { left: 33, top: 135, right: 300, bottom: 250 },
+      { left: 33, top: 307, right: 333, bottom: 450 },
+      { left: 328, top: 18, right: 628, bottom: 175 },
+      { left: 328, top: 233, right: 628, bottom: 338 },
+    ];
+    const [cx, cy, r] = [890, 420, 300];
+    const arc = nodeArc(cx, cy, r, 1093, 614, cards, 5)!;
+    expect(arc).not.toEqual(openArc(cx, cy, r, 1093, 614));
+    for (const p of at(cx, cy, r, arc, 5)) {
+      expect(clearOf(p, cards), JSON.stringify(p)).toBe(true);
+      expect(p.x).toBeGreaterThanOrEqual(24);
+      expect(p.y).toBeGreaterThanOrEqual(24);
+      expect(p.x).toBeLessThanOrEqual(1093 - 24);
+      expect(p.y).toBeLessThanOrEqual(614 - 24);
+    }
+    // The page's own stretch put some of them under a card.
+    expect(at(cx, cy, r, openArc(cx, cy, r, 1093, 614)!, 5).every((p) => clearOf(p, cards))).toBe(false);
+  });
+
+  it("stay where they are while every one is clear of the cards", () => {
+    // The whole ring on the page: the nodes gather above him and to his
+    // left. A card at his left, near no node though it nears the ring.
+    const page = openArc(960, 540, 300, 1920, 1080)!;
+    const card: Box = { left: 400, top: 480, right: 644, bottom: 600 };
+    expect(openArc(960, 540, 300, 1920, 1080, 24, [card])).not.toEqual(page);
+    expect(at(960, 540, 300, page, 5).every((p) => clearOf(p, [card]))).toBe(true);
+    expect(nodeArc(960, 540, 300, 1920, 1080, [card], 5)).toEqual(page);
+    // One over where a node sits moves them all clear of it.
+    const over = at(960, 540, 300, page, 5)[2]!;
+    const on: Box = { left: over.x - 20, top: over.y - 20, right: over.x + 20, bottom: over.y + 20 };
+    const moved = nodeArc(960, 540, 300, 1920, 1080, [card, on], 5)!;
+    expect(moved).not.toEqual(page);
+    expect(at(960, 540, 300, moved, 5).every((p) => clearOf(p, [card, on]))).toBe(true);
+  });
+
+  it("go where they went before when there are no cards", () => {
+    for (const [cx, cy] of [[960, 540], [1750, 900], [100, 540]] as const) {
+      expect(nodeArc(cx, cy, 300, 1920, 1080, [], 5)).toEqual(openArc(cx, cy, 300, 1920, 1080));
+    }
+    expect(nodeArc(-5000, -5000, 200, 1920, 1080, [{ left: 0, top: 0, right: 10, bottom: 10 }], 5)).toBeNull();
+  });
+
+  it("go on the page's stretch, under the cards, when the clear one can't hold them apart", () => {
+    // Cards everywhere but a slot about the ring's rightmost point.
+    const cards: Box[] = [
+      { left: 0, top: 0, right: 1920, bottom: 500 },
+      { left: 0, top: 580, right: 1920, bottom: 1080 },
+      { left: 0, top: 0, right: 1200, bottom: 1080 },
+    ];
+    const page = openArc(960, 540, 300, 1920, 1080)!;
+    const right = (arc: [number, number]) => Math.cos((arc[0] + arc[1]) / 2) > 0.99 && arc[1] - arc[0] < 0.2;
+    expect(right(nodeArc(960, 540, 300, 1920, 1080, cards, 1)!)).toBe(true);
+    expect(right(nodeArc(960, 540, 300, 1920, 1080, cards, 2)!)).toBe(true);
+    expect(nodeArc(960, 540, 300, 1920, 1080, cards, 3)).toEqual(page);
+    expect(nodeArc(960, 540, 300, 1920, 1080, cards, 5)).toEqual(page);
+    // None of the ring clear: the page's stretch too.
+    expect(nodeArc(960, 540, 300, 1920, 1080, [{ left: 0, top: 0, right: 1920, bottom: 1080 }], 5)).toEqual(page);
+  });
+
+  it("fit when no two come nearer than their edges and a little more", () => {
+    expect(NODES_APART).toBe(4);
+    // Two on a ring of 300: 0.087 rad apart is 26.09 px between centres,
+    // 0.086 is 25.79; two radii and the room between are 26.
+    expect(nodesFit(2, [0, 0.087], 300)).toBe(true);
+    expect(nodesFit(2, [0, 0.086], 300)).toBe(false);
+    expect(nodesFit(1, [0, 0], 120)).toBe(true);
+    expect(nodesFit(0, [0, 0], 120)).toBe(true);
+    expect(nodesFit(5, [-Math.PI, Math.PI], 120)).toBe(true);
+    expect(nodesFit(5, [0, 0.42 * 4], 120)).toBe(true);
+    expect(nodesFit(5, [0, 0.3], 300)).toBe(false);
   });
 });

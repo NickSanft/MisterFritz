@@ -386,7 +386,8 @@ two minutes, the weather for its half hour, his desk until the next
 exchange, the agenda for ten minutes and the inbox for four) and the brain
 is connected, and dotted while it isn't;
 a spark runs along a lit one. The nodes sit on the part of the ring that
-is on the screen. The circle follows him when you move him (a quarter of a
+is on the screen, and clear of the widgets' cards when that has room for
+them (below). The circle follows him when you move him (a quarter of a
 second behind, the loop running faster while it catches up, the shell
 looking again no oftener than every 33 ms while he is dragged), fades while
 he is hidden, and goes with him to another monitor; the others show the
@@ -441,6 +442,10 @@ desk down the first, your agenda and inbox down the second, apart and
 clear of him and his circle at his first spot on a landscape main screen
 1280 CSS pixels wide or more; on a narrower one, such as 1920x1080 at 175%
 or 1366x768 at 125%, or one on its side, move them where you want them);
+wherever the cards are, his circle keeps its nodes clear of them: where
+they would be with no cards while that is clear, else on a stretch of the
+ring clear of the cards, as long as one has room for them all apart (else
+where they would be, some under a card's glass);
 where each sits is kept in
 `widgetLayout`, as a share of the screen less the taskbar, and they grow
 with a tall monitor. Nothing on them moves, and nothing takes a click.

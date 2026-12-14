@@ -4,7 +4,8 @@
  * small ticks turns about it, very slowly; the brain's widgets (clock,
  * weather, his desk, and the owner's agenda and inbox once the brain has
  * fed them) sit on the ring as sigil-nodes, each on a thread from the core
- * that is lit while the widget's data is fresh. Faint, like a
+ * that is lit while the widget's data is fresh, on a stretch of the ring
+ * clear of the cards when it has the room. Faint, like a
  * watermark (the owner's call): the lit threads are the brightest thing in
  * it, and still soft. It fades out while he is hidden.
  *
@@ -67,20 +68,39 @@ export function radiusFor(size: number): number {
 /** How far in from the page's edge a node must sit to be seen whole. */
 export const NODE_MARGIN = 24;
 
+/** A card on the page as drawn, in CSS pixels: what the nodes keep clear
+ * of. */
+export interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 const TAU = Math.PI * 2;
+
+/** Whether a node centred at (`x`, `y`) comes nearer any of `cards` than
+ * CARD_CLEARANCE. Pure. */
+function nearACard(x: number, y: number, cards: readonly Box[]): boolean {
+  const c = CARD_CLEARANCE;
+  return cards.some((b) => x > b.left - c && x < b.right + c && y > b.top - c && y < b.bottom + c);
+}
 
 /** The longest run of the ring, as [from, to] in radians (canvas angles,
  * y down, `to` > `from`), whose points are inside a `width` × `height`
- * page by `margin`: where the nodes can go. The whole ring, if all of it
- * is in; null if none of it is. Pure. */
+ * page by `margin`, and no nearer any of `cards` than CARD_CLEARANCE:
+ * where the nodes can go. The whole ring, if all of it is; null if none
+ * of it is. Pure. */
 export function openArc(
   cx: number, cy: number, r: number, width: number, height: number, margin = NODE_MARGIN,
+  cards: readonly Box[] = [],
 ): [number, number] | null {
   const STEPS = 360;
   const inside = (k: number): boolean => {
     const a = (k / STEPS) * TAU;
     const x = cx + r * Math.cos(a);
     const y = cy + r * Math.sin(a);
+    if (nearACard(x, y, cards)) return false;
     return x >= margin && x <= width - margin && y >= margin && y <= height - margin;
   };
   const ins = Array.from({ length: STEPS }, (_, k) => inside(k));
@@ -116,6 +136,39 @@ export function nodeAngles(n: number, arc: [number, number], gap = 0.42): number
   const mid = whole ? -Math.PI * 0.6 : (from + to) / 2;
   if (n === 1) return [mid];
   return Array.from({ length: n }, (_, i) => mid - span / 2 + (span * i) / (n - 1));
+}
+
+/** Whether `n` nodes spread on `arc` as nodeAngles spreads them sit apart
+ * on a ring of radius `r`: each no nearer the next than NODES_APART
+ * between their edges. Pure. */
+export function nodesFit(n: number, arc: [number, number], r: number): boolean {
+  const a = nodeAngles(n, arc);
+  for (let i = 1; i < a.length; i++) {
+    if (2 * r * Math.sin((a[i]! - a[i - 1]!) / 2) < 2 * NODE_R + NODES_APART) return false;
+  }
+  return true;
+}
+
+/** Where the nodes go on a ring of radius `r` about (`cx`, `cy`): the
+ * longest stretch on the page, as if there were no cards, while `n` nodes
+ * there are all clear of the cards (so a card near no node moves none);
+ * else the longest stretch on the page and clear of every card, when `n`
+ * nodes fit on it apart; else the page's again (on a small screen, cards
+ * around him can leave no room for them, and a node under a card's glass
+ * beats nodes heaped on each other). Null when none of the ring is on the
+ * page. Pure. */
+export function nodeArc(
+  cx: number, cy: number, r: number, width: number, height: number, cards: readonly Box[], n: number,
+): [number, number] | null {
+  const page = openArc(cx, cy, r, width, height);
+  if (page === null) return null;
+  const clearOf = nodeAngles(n, page).every((a) => {
+    const p = nodeAt({ x: cx, y: cy, r }, a);
+    return !nearACard(p.x, p.y, cards);
+  });
+  if (clearOf) return page;
+  const clear = openArc(cx, cy, r, width, height, NODE_MARGIN, cards);
+  return clear !== null && nodesFit(n, clear, r) ? clear : page;
 }
 
 /** What a frame of the circle shows. */
@@ -163,6 +216,11 @@ export type Glyphs = (name: NodeName) => { stroke: Path2D; fill: Path2D | null }
 
 /** A node's radius, and its glyph's size within it. */
 export const NODE_R = 11;
+/** How near a card's edge a node's centre may come: the node clear of it,
+ * and a little more. */
+export const CARD_CLEARANCE = NODE_R + 6;
+/** The least room between two nodes' edges on the ring. */
+export const NODES_APART = 4;
 const GLYPH_SCALE = 0.62;
 /** How many ticks ring the circle, and every how many is a long one. */
 export const TICKS = 72;

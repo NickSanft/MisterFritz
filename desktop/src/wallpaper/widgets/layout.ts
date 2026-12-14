@@ -15,7 +15,9 @@
  * first spot and of his circle's nodes. On a narrower one (1920x1080 at
  * 175%, 1366x768 at 125%) there is no room for two columns, him and his
  * circle, nor on one on its side (a card is sized by the screen's height):
- * the owner moves them in Settings › Layout.
+ * the circle's nodes go on a stretch of the ring clear of the cards when
+ * they fit there (circle.ts `nodeArc`), and the owner moves the cards off
+ * him in Settings › Layout.
  *
  * The anchoring is the plumbing of LorraineAtelier's wallpaper.ts
  * `applyWidgetLayout` (the owner's own app, at d62b7ec): left and top in
