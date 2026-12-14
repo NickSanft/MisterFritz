@@ -391,5 +391,68 @@ class TestTheReadmeDescribesThePipelineThatExists(unittest.TestCase):
         self.assertNotIn("Full canary pipeline simulation", _prose(self.readme))
 
 
+# What the walkthrough puts in italics that is not the desk's own words.
+NOT_THE_DESKS = {
+    "Unattended mode": "Tailscale's setting, on Tailscale's own menu",
+}
+
+
+class TestTheAnotherPCWalkthroughIsTheDesks(unittest.TestCase):
+    """A walkthrough is followed word for word, on a PC with no repo to read,
+    so a label it names that the desk no longer shows strands whoever follows
+    it. Each *label* in it is a string the desk's page has, each Settings ›
+    section one the desk lists and shows by that name, and the log line it
+    quotes the brain's."""
+
+    @classmethod
+    def setUpClass(cls):
+        readme = (REPO / "README.md").read_text(encoding="utf-8")
+        start = re.search(r"^### Another PC, step by step$", readme, re.MULTILINE)
+        assert start, "the walkthrough's heading is gone"
+        rest = readme[start.end():]
+        cls.section = rest[:re.search(r"^#", rest, re.MULTILINE).start()]
+        cls.desk = "\n".join(
+            f.read_text(encoding="utf-8")
+            for f in sorted((REPO / "desktop" / "src").rglob("*"))
+            if f.suffix in {".ts", ".tsx"} and ".test." not in f.name)
+
+    def test_its_labels_are_the_desks(self):
+        labels = set(re.findall(r"(?<!\*)\*([^*\n]+)\*(?!\*)", self.section))
+        self.assertLessEqual(
+            {"Connect his brain", "Where his brain is", "Connect",
+             "Fetch his voice", "Who he is to it"}, labels,
+            "the steps no longer name the desk's labels this reads")
+        # A screen reader's label isn't the one on the screen.
+        shown = re.sub(r'aria-?[Ll]abel="[^"]*"', "", self.desk)
+        for label in sorted(labels - set(NOT_THE_DESKS)):
+            with self.subTest(label=label):
+                self.assertIn(f'"{label}"', shown,
+                              f"the walkthrough names *{label}*, which the "
+                              "desk doesn't show")
+
+    def test_its_settings_sections_are_the_desks(self):
+        api = (REPO / "desktop/src/control/api.ts").read_text(encoding="utf-8")
+        listed = re.search(r"export const SECTIONS = \[([^\]]*)\]", api)
+        self.assertIsNotNone(listed, "api.ts no longer lists SECTIONS")
+        shown = set(re.findall(r'"(\w+)"', listed.group(1)))
+        named = set(re.findall(r"Settings › (\w+)", self.section))
+        self.assertLessEqual({"Brain", "Voice"}, named)
+        for name in sorted(named):
+            with self.subTest(section=name):
+                self.assertIn(name.lower(), shown)
+                # The name the window shows, which needn't be the id (gw2's
+                # is "Guild Wars 2").
+                self.assertIn(f'eyebrow="{name}"', self.desk)
+
+    def test_the_log_line_it_quotes_is_the_brains(self):
+        said = re.search(r"`Desktop companion also at (\S+) \(COMPANION_BIND\)`",
+                         self.section)
+        self.assertIsNotNone(said, "the walkthrough no longer quotes the log")
+        self.assertRegex(said.group(1), r"^ws://[\d.]+:8001/companion$")
+        brain = (REPO / "companion_bind.py").read_text(encoding="utf-8")
+        self.assertIn('"Desktop companion also at %s (COMPANION_BIND)"', brain)
+        self.assertIn('return f"ws://', brain, "url() no longer gives a ws:// address")
+
+
 if __name__ == "__main__":                    # pragma: no cover
     unittest.main()

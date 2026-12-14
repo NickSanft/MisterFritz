@@ -869,6 +869,8 @@ The Python jobs add `python scripts/gen_protocol_ts.py --check` after `ruff`. No
 
 **Phase 4.** "What's on my calendar tomorrow?" answers from Google at the desk; agenda widget refreshes without a turn; a non-owner Discord user asking the same gets a refusal and the audit log shows no Google tool call.
 
+**Phase 5** ([plan 17](17-desktop-phase-5.md); two PCs on one tailnet, the brain on the first with `COMPANION_BIND`, both desks linked to the owner with *Start with Windows* on, as the README's *Another PC, step by step* sets them up). (1) Fritz starts with Windows on both PCs, parked or shown as he was left, with nothing focused, and still does after an upgrade, once the new version has started once. (2) From the second PC, "good evening" streams back, and the first PC's desk widget shows the exchange. (3) Push-to-talk from the second PC is answered aloud there. (4) From the second PC, `http://<brain's Tailscale IP>:8001/` is a 404, and the panel still opens on `127.0.0.1` at the brain's PC. (5) Start the brain with Tailscale disconnected: loopback works. Connect Tailscale on the brain's PC: within 90 seconds the second desk connects (the brain tries its address every 30 seconds, the desk the brain every 30 at most). Disconnect and reconnect Tailscale: it comes back, with no restart of the brain.
+
 ---
 
 ## 7. Decision defaults applied by this plan (flip here, not in code)

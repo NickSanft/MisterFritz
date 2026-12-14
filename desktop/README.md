@@ -172,7 +172,9 @@ He connects to the brain's `/companion` WebSocket at `brain.url`
 (`ws://127.0.0.1:8001/companion`, the admin panel's port), with the brain's
 `COMPANION_TOKEN`: start the brain with `COMPANION_ENABLED=true` and a
 `COMPANION_TOKEN` of 32 characters or more in its `.env`, then paste the
-token into Settings › Brain and press *Connect*. Until there is a token,
+token into Settings › Brain and press *Connect*. For a brain on another PC
+(over Tailscale), see the repository README's [Another PC, step by
+step](../README.md#another-pc-step-by-step). Until there is a token,
 Settings shows at every start with the first run in place of its sections:
 four steps (connect his brain, choose his look, learn his keys, summon him),
 with *Skip setup* at every step and *Summon Fritz* at the last, which brings
