@@ -274,12 +274,12 @@ class TestThePlan(LegendaryCase):
             "- 1 Gift of Battle, no recipe I know of",
             "- about 433 Ore",
             "- 1 Spirit of Dawn, no recipe I know of",
-            "To make, first to last:",
-            "- 10 Philosopher's Stone: bought, 1 time",
-            "- 1 Bloodstone: bought",
+            "Still to make, first to last:",
+            "- 10 Philosopher's Stone: buy, 1 time",
+            "- 1 Bloodstone: buy",
             "- 10 Clover: Mystic Forge, about 33 times",
             "- 1 Gift of Mastery: Mystic Forge",
-            "- 1 Gift of Sun: bought",
+            "- 1 Gift of Sun: buy",
             "- 1 Dawnblade: Weaponsmith 500",
             "- 1 Sunblade: Mystic Forge",
             gw2_tools.ROUGH_NOTE,
@@ -312,10 +312,10 @@ class TestThePlan(LegendaryCase):
             "- 1 Legendary Insight (5 needed, 4 held)",
             "Still to get:",
             "- 1 Spirit of Dawn, no recipe I know of",
-            "To make, first to last:",
-            "- 2 Philosopher's Stone: bought, 1 time",
+            "Still to make, first to last:",
+            "- 2 Philosopher's Stone: buy, 1 time",
             "- 10 Clover: Mystic Forge, about 33 times",
-            "- 1 Gift of Sun: bought",
+            "- 1 Gift of Sun: buy",
             "- 1 Dawnblade: Weaponsmith 500, recipe not learned yet",
             "- 1 Sunblade: Mystic Forge",
             "Not counted, as they can't go into a recipe: Dawnblade (your legendary armory), Philosopher's Stone "
@@ -382,7 +382,7 @@ class TestThePlan(LegendaryCase):
     def test_about_carries_down_and_to_the_times(self):
         self.forge = _changed(lambda d: d["recipes"][4]["ingredients"].append(_item(16, 6)))
         said = self.plan("Sunblade").splitlines()
-        self.assertIn("- about 208 Philosopher's Stone: bought, about 21 times", said)
+        self.assertIn("- about 208 Philosopher's Stone: buy, about 21 times", said)
         self.assertIn("- about 321 Spirit Shard", said)
 
     def test_a_day_is_said_in_full(self):
@@ -395,22 +395,22 @@ class TestThePlan(LegendaryCase):
     def test_a_loop_s_item_is_still_to_get(self):
         self.assertEqual(self.plan("Banner").splitlines(), [
             "What Banner takes, beyond what you hold:", "Still to get:",
-            "- 10 Emblem of the Avenger, or bought with Emblem of the Conqueror",
-            "To make, first to last:", "- 1 Banner: Mystic Forge", SOURCE])
+            "- 10 Emblem of the Avenger, or buy with Emblem of the Conqueror",
+            "Still to make, first to last:", "- 1 Banner: Mystic Forge", SOURCE])
 
     def test_how_a_crafting_recipe_without_its_details_is_said(self):
         recipe = gw2_forge.Recipe(output=2, source="craft", count=1, ingredients=(), route=True, recipe_id=1,
                                   disciplines=(), rating=500)
-        self.assertEqual(gw2_tools._how(recipe), "crafted")
+        self.assertEqual(gw2_tools._how(recipe), "craft")
         self.assertEqual(gw2_tools._how(gw2_forge.Recipe(output=2, source="craft", count=1, ingredients=(),
                                                          route=True, recipe_id=1, disciplines=("A", "B"),
-                                                         rating=0)), "crafted")
+                                                         rating=0)), "craft")
         self.assertEqual(gw2_tools._how(gw2_forge.Recipe(output=2, source="craft", count=1, ingredients=(),
                                                          route=True, recipe_id=1, disciplines=("Armorsmith",
                                                                                                "Tailor"),
                                                          rating=400)), "Armorsmith/Tailor 400")
         self.assertEqual(gw2_tools._how(gw2_forge.Recipe(output=2, source="container", count=1, ingredients=(),
-                                                         route=True)), "opened")
+                                                         route=True)), "open its container")
 
 
 class TestTheTargetHeld(LegendaryCase):
@@ -741,7 +741,7 @@ class CollectionsCase(LegendaryCase):
     def section(self, said=None):
         lines = (said if said is not None else self.plan("Sunblade")).splitlines()
         start = lines.index(next(line for line in lines if line.startswith("Collections on the way")))
-        return lines[start:lines.index("To make, first to last:")]
+        return lines[start:lines.index("Still to make, first to last:")]
 
 
 class TestTheCollections(CollectionsCase):
@@ -749,7 +749,7 @@ class TestTheCollections(CollectionsCase):
     def test_with_the_account_s_progress(self):
         said = self.plan("Sunblade").splitlines()
         self.assertEqual(said[said.index("- 1 Spirit of Dawn, no recipe I know of") + 1:
-                              said.index("To make, first to last:")], [
+                              said.index("Still to make, first to last:")], [
             "Collections on the way:",
             "- Sunblade IV: The Sun (for Gift of Sun): done, but Gift of Sun isn't held (it may have gone into an "
             "earlier craft).",
@@ -1088,7 +1088,7 @@ class TestASet(SetsCase):
             "Still to get:",
             "- 1 Gift of the Guard (4 needed, 3 held)",
             "- 20 Ore",
-            "To make, first to last:",
+            "Still to make, first to last:",
             "- 1 Dawn Guard Greaves: Mystic Forge",
             "- 1 Dawn Guard Tassets: Mystic Forge",
             "- 1 Sublime Dawn Guard Breastplate: Mystic Forge",
@@ -1246,6 +1246,14 @@ class TestTheCost(LegendaryCase):
         self.assertEqual(self.sent_to("/v2/commerce/prices"), [])
 
 
+class TestEachStepSaysWhatToDo(unittest.TestCase):
+    """The other way round a loop is put as what to do, never as done."""
+
+    def test_the_other_way(self):
+        self.assertEqual(gw2_tools._ALSO, {"craft": "craft from", "forge": "forge from",
+                                           "vendor": "buy with", "container": "open"})
+
+
 class TestTheRealData(unittest.TestCase):
     """gw2_data/forge.json, planned from nothing: every target it places has
     a tree that ends, and a few known ones look as the game makes them."""
@@ -1301,6 +1309,31 @@ class TestTheRealData(unittest.TestCase):
                                 ("Klobjarne Geirr: Janthir Spear Kills", {103766})),
                          {"Klobjarne Geirr": ["Klobjarne Geirr: Journey of the Claw"],
                           "Memory of the Bearkin's Hunts": ["Klobjarne Geirr: Janthir Spear Kills"]})
+
+    def test_what_is_still_to_make_says_what_to_do(self):
+        """A player who held other parts, but no Gift of Reality, was told
+        "1 Gift of Reality: bought" (a vendor's), and Fritz said it back as
+        his. Held, it is named as held, and not to make."""
+        [stars] = [i for i in gw2_legendary.match(self.forge, "Wages of Stars")
+                   if self.forge.name(i) == "Wages of Stars"]
+        tree = gw2_legendary.tree(self.forge, stars)
+        reality = next(i for i, n in self.forge.items.items() if n == "Gift of Reality")
+        clover = (IT, 19675)
+        self.assertIn(clover, tree.order)
+
+        def said(held):
+            lines, _ = gw2_tools._plan_lines(self.forge, tree, gw2_legendary.net(tree, held), wallet=True,
+                                             learned=None, unused=[])
+            made = lines[lines.index("Still to make, first to last:") + 1:]
+            return [ln for ln in lines if ln.startswith("Held toward it")], made
+
+        held, made = said({clover: 52})
+        self.assertEqual(held, ["Held toward it: 52 Mystic Clover."])
+        self.assertIn("- 1 Gift of Reality: buy", made)
+        self.assertIn("- 1 Wages of Stars: Mystic Forge", made)
+        held, made = said({clover: 52, (IT, reality): 1})
+        self.assertEqual(held, ["Held toward it: 1 Gift of Reality, 52 Mystic Clover."])
+        self.assertFalse(any("Gift of Reality" in ln for ln in made))
 
     def test_its_loops_are_cut_at_the_item_first_needed(self):
         tree = gw2_legendary.tree(self.forge, 30689)

@@ -1301,9 +1301,13 @@ LEGENDARY_CHOICES = 8   # names listed when a name matches several legendaries
 # Said when gw2_data/forge.json is missing or breaks a rule (gw2_forge).
 FORGE_BROKEN = ("My recipe data for legendaries can't be read just now, so I can't plan one; my host's log "
                 "says why.")
-_HOW = {"forge": "Mystic Forge", "vendor": "bought", "container": "opened"}
-# How a loop's cut item is got the other way: "or bought with …".
-_ALSO = {"craft": "crafted from", "forge": "forged from", "vendor": "bought with", "container": "opened from"}
+# How each step still to make is done: where, or what to do, never a word
+# that reads as done ("bought" was taken for the person's own purchase, and
+# said back so). Short, as a long answer loses its last steps (_fitted).
+_HOW = {"forge": "Mystic Forge", "vendor": "buy", "container": "open its container"}
+# How a loop's cut item is got the other way, whatever its count: "or buy
+# with …".
+_ALSO = {"craft": "craft from", "forge": "forge from", "vendor": "buy with", "container": "open"}
 UNUSED_SHOWN = 5    # copies named that can't go into a recipe
 ROUGH_NOTE = "\"About\": a Mystic Forge result that is random, counted at its average."
 # The achievement categories that hold the legendary collections (plans/16,
@@ -1631,7 +1635,7 @@ def _learnable(recipe) -> bool:
 
 def _how(recipe) -> str:
     if recipe.source == "craft":
-        return f"{'/'.join(recipe.disciplines)} {recipe.rating}" if recipe.disciplines and recipe.rating else "crafted"
+        return f"{'/'.join(recipe.disciplines)} {recipe.rating}" if recipe.disciplines and recipe.rating else "craft"
     return _HOW[recipe.source]
 
 
@@ -1676,7 +1680,7 @@ def _plan_lines(forge, tree, plan, *, wallet: bool, learned, unused: list[str], 
     lines.extend(collections)
     made = [k for k in reversed(tree.order) if k in plan.goes]
     if made:
-        lines.append("To make, first to last:")
+        lines.append("Still to make, first to last:")
     for k in made:
         recipe = tree.recipes[k]
         line = f"- {_amount(forge, k, plan.left(k), k in plan.rough)}: {_how(recipe)}"
