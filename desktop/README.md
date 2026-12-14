@@ -692,6 +692,23 @@ byte for byte. The owner's real model (plan 14 P6, a VRoid export) is never
 committed; drop it at `%APPDATA%\com.divora.fritz\avatar\fritz.vrm` (or point
 `avatar.vrmPath` at it) and it is used instead.
 
+## His own body (plan 18, under way)
+
+[Plan 18](../plans/18-fritz-model.md) builds Fritz a body of his own, the
+eldritch butler, by scripts. It starts from his proportion table,
+[`model/design/proportions.json`](model/design/proportions.json): 1.9 m and
+eight and a half heads tall, every joint's place and girth. Like everything
+in `model/design/`, it is his design data, all rights reserved
+([its NOTICE](model/design/NOTICE)). The model sheet draws it, front, side
+and back, to check his proportions before any modelling:
+
+```powershell
+python desktop\scripts\model_sheet.py --out $env:TEMP\fritz-sheet.svg
+```
+
+Pictures of him stay out of the repo, so the script refuses to write one
+inside it.
+
 ## Where things come from
 
 [docs/LIFTED.md](docs/LIFTED.md) lists every file lifted from DivoraVoiceMod

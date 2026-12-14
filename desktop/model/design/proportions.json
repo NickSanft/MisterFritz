@@ -1,0 +1,65 @@
+{
+  "about": "Fritz's proportion table (plan 18): what the model sheet (desktop/scripts/model_sheet.py) draws, and what desktop/model's scripts will build him to. Metres, on glTF's axes as VRM 1.0 uses them: y up, x to his left, z forward (he faces +z); the floor at y = 0, and z = 0 under his ankles. A joint is [x, y, z, rx, rz]: where it is, and his half-width there seen from the front (rx) and his half-depth seen from the side (rz). A joint whose name ends in L is his left, mirrored for his right. A chain is drawn joint to joint; a joint that isn't on the centre line is rounded off by its radii, reaching up and down by the lesser of them. His hands rest turned to his thighs, so they are narrow from the front and broad from the side. The built model may differ from any length here by the tolerance. All rights reserved: see NOTICE.",
+  "height": 1.9,
+  "heads": 8.5,
+  "tolerance": 0.02,
+  "head": {
+    "top": 1.9,
+    "chin": 1.6765,
+    "widest": 1.8,
+    "z": 0.012,
+    "width": 0.15,
+    "chinWidth": 0.116,
+    "depth": 0.19,
+    "chinDepth": 0.16
+  },
+  "hollow": {
+    "y": 1.775,
+    "width": 0.1,
+    "height": 0.13,
+    "inset": 0.014
+  },
+  "joints": {
+    "neckTop": [0, 1.7, -0.015, 0.045, 0.05],
+    "neckBase": [0, 1.55, -0.012, 0.055, 0.06],
+    "upperChest": [0, 1.5, 0.0, 0.15, 0.1],
+    "chest": [0, 1.42, 0.01, 0.158, 0.106],
+    "ribs": [0, 1.32, 0.004, 0.138, 0.097],
+    "waist": [0, 1.235, -0.004, 0.12, 0.088],
+    "hips": [0, 1.045, -0.014, 0.15, 0.106],
+    "crotch": [0, 0.935, -0.006, 0.115, 0.09],
+    "shoulderL": [0.172, 1.528, -0.012, 0.046, 0.048],
+    "elbowL": [0.203, 1.178, -0.028, 0.036, 0.038],
+    "wristL": [0.22, 0.888, 0.004, 0.022, 0.029],
+    "knucklesL": [0.224, 0.78, 0.01, 0.016, 0.042],
+    "fingertipsL": [0.224, 0.68, 0.014, 0.012, 0.03],
+    "hipL": [0.085, 0.995, -0.006, 0.07, 0.084],
+    "kneeL": [0.08, 0.53, 0.01, 0.045, 0.05],
+    "calfL": [0.079, 0.4, -0.014, 0.049, 0.056],
+    "ankleL": [0.078, 0.08, 0.0, 0.03, 0.033],
+    "heelL": [0.078, 0.032, -0.05, 0.034, 0.032],
+    "toeL": [0.084, 0.022, 0.212, 0.042, 0.022]
+  },
+  "chains": [
+    ["neckTop", "neckBase", "upperChest", "chest", "ribs", "waist", "hips", "crotch"],
+    ["neckBase", "shoulderL"],
+    ["shoulderL", "elbowL", "wristL", "knucklesL", "fingertipsL"],
+    ["hipL", "kneeL", "calfL", "ankleL", "heelL"],
+    ["ankleL", "toeL"]
+  ],
+  "garment": {
+    "collar": 1.628,
+    "vestSides": 0.108,
+    "vestPoints": 0.012,
+    "vestPoint": 1.185,
+    "cutaway": 1.235,
+    "tailsHem": 0.548,
+    "tailsWidth": 0.13,
+    "vent": 0.004,
+    "tailsBack": -0.118,
+    "tailsHemFront": -0.058,
+    "sleeve": 0.935,
+    "cuff": 0.905,
+    "buttons": {"x": 0.058, "y": [1.4, 1.335, 1.27], "radius": 0.009}
+  }
+}

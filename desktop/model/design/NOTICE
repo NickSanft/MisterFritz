@@ -1,0 +1,13 @@
+Mister Fritz: his design data
+
+Copyright (c) 2026 Nick Sanft. All rights reserved.
+
+Everything in this folder is what makes Fritz himself: his proportions,
+and, as plan 18 adds them, his garments' profiles, his palette, his
+glyphs' strokes and his clips' key poses. None of it is licensed for
+reuse, redistribution or modification.
+
+The scripts that read it (desktop/scripts/model_sheet.py, and from plan
+18's M1 the Blender scripts in desktop/model/) are generic and hold none of
+it. Running them gives you no right to this data, nor to the model they
+build from it (plans/18-fritz-model.md, the owner's answer 6).
