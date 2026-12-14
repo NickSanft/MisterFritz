@@ -1927,6 +1927,7 @@ class TestTheGw2Form(CompanionTest):
         self.store.describe_forget.return_value = "forgot said"
         self.stack.enter_context(patch.object(companion_api, "gw2_store", self.store))
         self.forget_characters = self.stack.enter_context(patch.object(gw2_tools, "forget_characters"))
+        self.forget_asked = self.stack.enter_context(patch.object(gw2_tools, "forget_asked"))
         self.stack.enter_context(patch.object(fritz_utils, "GW2_ENABLED", True))
 
     def local(self, **knobs) -> TestClient:
@@ -2022,6 +2023,7 @@ class TestTheGw2Form(CompanionTest):
         self.store.forget.assert_called_once_with(self.DESK)
         self.store.describe_forget.assert_called_once_with(self.store.forget.return_value)
         self.forget_characters.assert_called_once_with("discord-1")
+        self.forget_asked.assert_called_once_with("discord-1")       # the /gw2 command kept for chat
         self.store.status_of.assert_called_once_with(self.DESK)
 
     def test_with_guild_wars_off_nothing_is_asked(self):
@@ -2033,6 +2035,7 @@ class TestTheGw2Form(CompanionTest):
                                      self.said(companion_api._COPY_GW2_OFF, None, enabled=False))
         self.assertEqual(self.store.method_calls, [])
         self.forget_characters.assert_not_called()
+        self.forget_asked.assert_not_called()
 
     def test_one_at_a_time(self):
         gate, inside = threading.Event(), threading.Event()

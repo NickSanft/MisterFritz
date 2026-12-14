@@ -1172,6 +1172,16 @@ def executor(state: EnhancedState, config: RunnableConfig):
         if note is not None:
             system_prompt = system_prompt + f"\n\nYour note on your desk (left {note.at}): {note.text}"
 
+    # A /gw2 command they ran just before (gw2_tools.note_asked), whose
+    # answer he never saw: "this legendary" is that one, not one their
+    # profile names. Only on a turn of theirs (a reminder firing is not
+    # them speaking) the gate is open to, and only that one; never kept
+    # with the conversation.
+    if gw2_open and metadata.get("surface") != "scheduler":
+        asked = gw2_tools.take_asked(user_id)
+        if asked:
+            system_prompt = system_prompt + f"\n\n{asked}"
+
     notified_tools: set = set()
 
     # Guild Wars 2 answers follow the gate (plans/15-guild-wars-2.md): on a

@@ -1201,7 +1201,30 @@ class TestASet(SetsCase):
                 said, found = gw2_tools._legendary_target(name, weight)
                 self.assertEqual((said, found[2]), (None, title))
         self.assertEqual(self.plan("heavy armor"), "My recipe data (12 December 2026) has no legendary called "
-                                                   "'heavy armor'.")
+                                                   f"'heavy armor'. {self.SETS_SAID}")
+
+    SETS_SAID = "The legendary armor sets I can plan: Dawn Guard, Dusk and Mistforged Dawn Guard."
+
+    def test_a_set_it_has_no_name_for_is_told_the_sets_it_has(self):
+        """Asked for "the legendary PvP set", Fritz offered three sets of his
+        own making. A name that says it is an armor set, or gives a weight,
+        and names none, is told the sets there are, by ArenaNet's details;
+        a name that says neither is told no more, and nothing is asked."""
+        for name in ("The legendary PvP set", "PvP armour", "PvP armor-set", "pvp medium", "heavy pvp"):
+            with self.subTest(name=name):
+                self.assertEqual(self.plan(name), "My recipe data (12 December 2026) has no legendary called "
+                                                  f"{name!r}. {self.SETS_SAID}")
+        gw2_tools._ARMOR = None
+        self.requests.clear()
+        for name in ("the legendary PvP", "Moonblade"):
+            with self.subTest(name=name):
+                self.assertEqual(self.plan(name), f"My recipe data (12 December 2026) has no legendary called {name!r}.")
+        self.assertEqual(self.sent_to("/v2/items"), [])
+
+    def test_the_sets_unread_are_said(self):
+        self.answer("/v2/items", httpx.Response(500, json={}))
+        self.assertEqual(self.plan("the legendary PvP set"), "My recipe data (12 December 2026) has no legendary called "
+                                                             f"'the legendary PvP set'. {gw2_tools.ARMOR_UNREAD}")
 
     def test_a_fragment_that_matches_more_than_sets_lists_them(self):
         # "e" is in the Mistforged set's name alone, but also in weapons and in pieces of no set.

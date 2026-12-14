@@ -1554,6 +1554,24 @@ def _armor(forge: gw2_forge.Forge) -> tuple[gw2_legendary.Piece, ...] | None:
 _SET_FILLER = {"the", "legendary", "armor", "armour", "set"}
 
 
+def _sets_named(forge: gw2_forge.Forge, asked: str) -> str:
+    """Said after a name that says it is an armor set, or gives a weight,
+    when the recipe data has nothing by it: the sets it has, by ArenaNet's
+    item details. Asked for "the legendary PvP set", Fritz offered sets
+    of his own making; the set's name was there to give."""
+    words = set(gw2_legendary.fold(asked).split())
+    if not words & (_SET_SAID | {gw2_legendary.fold(w) for w in gw2_legendary.WEIGHTS}):
+        return ""
+    pieces = _armor(forge)
+    if pieces is None:
+        return f" {ARMOR_UNREAD}"
+    found = sorted(gw2_legendary.sets(forge, pieces))
+    return f" The legendary armor sets I can plan: {_and(found)}." if found else ""
+
+
+_SET_SAID = {"armor", "armour", "set"}
+
+
 def _set_words(asked: str) -> tuple[str, str | None]:
     """`asked` less the words that only say it is an armor set, or its
     weight; and the weight it names, if any."""
@@ -1643,7 +1661,7 @@ def _legendary_target(name, weight=None) -> tuple[str | None, _Target | None]:
                 if said is not None or found is not None:
                     return said, found
     if not names:
-        return _no_legendary(forge, asked) + note, None
+        return _no_legendary(forge, asked) + (note or _sets_named(forge, asked)), None
     if len(names) > 1:
         shown = names[:LEGENDARY_CHOICES]
         rest = f", and {len(names) - len(shown)} more" if len(names) > len(shown) else ""
@@ -2041,8 +2059,67 @@ GAME_RULE = ("Guild Wars 2: what you say of the game comes from these gw2 tools,
              "search_web or scrape_web, never from memory. Never make up an item, a recipe, a requirement, where "
              "something comes from, or a game mode such as PvP. If a gw2 tool says your call was wrong, call it "
              "again with that put right; if it asks for a weight or a fuller name, ask the person; if it says "
-             "ArenaNet or its data can't answer now, tell the person so. Asked how to get something none of them "
+             "ArenaNet or its data can't answer now, tell the person so. Not sure which one they mean, call the "
+             "tool with their own words and offer only names it gives. Asked how to get something none of them "
              "say, say that you don't know, and that the Guild Wars 2 Wiki will.")
+
+
+# ── What they just asked with /gw2, for their next chat turn ────────────────
+# A player ran /gw2 legendary for Wages of Stars, then asked in chat for a
+# plan for "this legendary". The answer had never been shown to Fritz (slash
+# commands don't enter the conversation), so the one legendary he had was a
+# PvP armor set in their profile, from another chat, and he planned that.
+# So a /gw2 data command (bot_commands._data) is kept, in this process, for
+# the person's next chat turn in the next ASKED_KEPT_S whose Guild Wars 2
+# gate is open, not a reminder's (mister_fritz's executor): its system
+# prompt says what they ran, and the note is gone. Only what they typed of the game is kept
+# (a legendary's, an item's name), never what their key would tell; it is
+# never stored with the conversation; and /forget conversation, /gw2 forget
+# and /gw2 goal clear drop it.
+
+ASKED_KEPT_S = 600
+# user_id: (when (monotonic), the command, what it was about)
+_LAST_ASKED: dict[str, tuple[float, str, str]] = {}
+_LAST_ASKED_LOCK = threading.Lock()
+
+
+def note_asked(user_id: str, command: str, about: str | None = None, weight: str | None = None, *,
+               goal: bool = False) -> None:
+    """`user_id` ran `command` ("/gw2 legendary"): about a legendary or item
+    they named (`about`, on one line, cut at NAME_MAX), or their saved
+    `goal`, and an armor set's `weight`. Kept in place of what they ran
+    before."""
+    named = " ".join((about or "").split())[:gw2_items.NAME_MAX]
+    said = f" for “{named}”" if named else " for their saved goal" if goal else ""
+    worn = " ".join((weight or "").split())[:gw2_items.NAME_MAX]
+    said += f" ({worn})" if worn else ""
+    with _LAST_ASKED_LOCK:
+        _LAST_ASKED[user_id] = (time.monotonic(), command, said)
+
+
+def take_asked(user_id: str) -> str | None:
+    """What `user_id` ran with /gw2 in the last ASKED_KEPT_S, for the system
+    prompt of their turn now, and no other: once taken, it is gone. None
+    when they ran none. Anyone's older is dropped."""
+    now = time.monotonic()
+    with _LAST_ASKED_LOCK:
+        for who in [who for who, kept in _LAST_ASKED.items() if now - kept[0] >= ASKED_KEPT_S]:
+            del _LAST_ASKED[who]
+        kept = _LAST_ASKED.pop(user_id, None)
+    if kept is None:
+        return None
+    when, command, said = kept
+    minutes = int((now - when) // 60)
+    ago = f"{minutes} minute{'' if minutes == 1 else 's'} ago" if minutes else "less than a minute ago"
+    return (f"Guild Wars 2: {ago}, just before this, they ran {command}{said}. You weren't shown its "
+            "answer. If they now speak of something without naming it (\"this legendary\", \"it\"), they "
+            "mean that: ask your gw2 tools rather than guess.")
+
+
+def forget_asked(user_id: str) -> None:
+    """Drops what `user_id` last ran, if it is kept."""
+    with _LAST_ASKED_LOCK:
+        _LAST_ASKED.pop(user_id, None)
 
 
 # ── Character names, for /gw2 equip's autocomplete ──────────────────────────

@@ -582,6 +582,61 @@ class TestCharacterAutocomplete(CommandsCase):
         self.assertFalse([r for r in logs.records if "Ana" in r.getMessage()])
 
 
+class TestWhatTheyRanIsKept(CommandsCase):
+    """For their next chat turn (gw2_tools.note_asked): the answer never
+    enters the conversation, so "this legendary" in chat had nothing to
+    name but a set in their profile."""
+
+    def setUp(self):
+        super().setUp()
+        gw2_tools._LAST_ASKED.clear()
+        self.addCleanup(gw2_tools._LAST_ASKED.clear)
+
+    async def test_each_command_for_the_id_a_turn_uses_with_only_what_it_was_about(self):
+        about = {"find": " for “mystic coin”.", "price": " for “mystic coin”.", "legendary": " for “twilight”."}
+        with patch.dict(fritz_utils.IDENTITY_LINKS, _CHAIN):
+            self.key(user=FAKE_IDENTITY)                     # kept for discord-9
+            for name, (_, (function, _, _)) in _COMMANDS.items():
+                with self.subTest(command=name), patch.object(gw2_tools, function, lambda *a, **k: "said"):
+                    await self.run_command(name)
+                    self.assertIn(f" they ran /gw2 {name}{about.get(name, '.')} You weren't",
+                                  gw2_tools.take_asked("discord-9"))
+            with patch.object(gw2_tools, "account", lambda *a, **k: "said"):
+                await self.run_command("equip", character="Ana")
+            self.assertNotIn("Ana", gw2_tools.take_asked("discord-9"))         # what their key would tell: never
+            with patch.object(gw2_tools, "legendary", lambda *a, **k: "said"):
+                await self.run_command("legendary", item="perfected envoy",
+                                       weight=discord.app_commands.Choice(name="Heavy", value="heavy"))
+                self.assertIn("ran /gw2 legendary for “perfected envoy” (heavy).", gw2_tools.take_asked("discord-9"))
+                await self.run_command("legendary", item=None,
+                                       weight=discord.app_commands.Choice(name="Heavy", value="heavy"))
+                self.assertIn("ran /gw2 legendary for their saved goal (heavy).", gw2_tools.take_asked("discord-9"))
+            with patch.object(gw2_tools, "goal", lambda *a, **k: "kept"):
+                await self.cog.gw2_goal_set.callback(self.cog, _fake_interaction("someone"), item="obsidian",
+                                                     weight=discord.app_commands.Choice(name="Light", value="light"))
+            self.assertIn("ran /gw2 goal set for “obsidian” (light).", gw2_tools.take_asked("discord-9"))
+
+    async def test_nothing_kept_when_it_never_ran(self):
+        await self.run_command("legendary")                                    # no key
+        self.key()
+        await self.run_command("legendary", item=test_gw2_tools._KEY)          # a key pasted in
+        self.cog._gw2_running.add(fritz_utils.resolve_identity(FAKE_IDENTITY))  # one already running
+        await self.run_command("legendary")
+        self.assertEqual(gw2_tools._LAST_ASKED, {})
+
+    async def test_gw2_forget_and_goal_clear_drop_it(self):
+        """A goal just cleared is not to be set again from the note of its
+        setting; nor a forgotten key's command told."""
+        resolved = fritz_utils.resolve_identity(FAKE_IDENTITY)
+        for clear in (self.cog.gw2_goal_clear, self.cog.gw2_forget):
+            with self.subTest(command=clear.name):
+                gw2_tools.note_asked(resolved, "/gw2 goal set", "obsidian")
+                gw2_tools.note_asked("discord-2", "/gw2 goal set", "obsidian")
+                await clear.callback(self.cog, _fake_interaction("someone"))
+                self.assertIsNone(gw2_tools.take_asked(resolved))
+                self.assertIsNotNone(gw2_tools.take_asked("discord-2"), "another's is kept")
+
+
 class TestTheGoalCommands(CommandsCase):
     """/gw2 goal set and clear (plans/16, L5)."""
 

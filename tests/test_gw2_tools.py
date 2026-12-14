@@ -1402,6 +1402,73 @@ _DM = {"surface": "discord", "private": True}
 _GUILD = {"surface": "discord", "private": False}
 
 
+class TestWhatTheyJustAsked(unittest.TestCase):
+    """A /gw2 command, kept for the person's next chat turn: a player ran
+    /gw2 legendary for Wages of Stars, asked in chat for a plan for "this
+    legendary", and was given one for a PvP armor set in their profile."""
+
+    def setUp(self):
+        gw2_tools._LAST_ASKED.clear()
+        self.addCleanup(gw2_tools._LAST_ASKED.clear)
+        self.now = 1000.0
+        patcher = patch.object(gw2_tools.time, "monotonic", side_effect=lambda: self.now)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_what_they_ran_and_what_this_means_once(self):
+        self.assertIsNone(gw2_tools.take_asked("discord-1"))
+        gw2_tools.note_asked("discord-1", "/gw2 legendary", "Wages of Stars")
+        self.assertEqual(gw2_tools.take_asked("discord-1"),
+                         "Guild Wars 2: less than a minute ago, just before this, they ran /gw2 legendary for "
+                         "“Wages of Stars”. You weren't shown its answer. If they now speak of something without "
+                         "naming it (\"this legendary\", \"it\"), they mean that: ask your gw2 tools rather than "
+                         "guess.")
+        self.assertIsNone(gw2_tools.take_asked("discord-1"))          # taken: no other turn is told
+
+    def test_said_with_its_labels(self):
+        for args, kwargs, said in ((("/gw2 goal set", "Obsidian", "medium"), {}, "/gw2 goal set for “Obsidian” (medium)."),
+                                   (("/gw2 legendary", None, "heavy"), {"goal": True}, "/gw2 legendary for their saved "
+                                                                                       "goal (heavy)."),
+                                   (("/gw2 legendary", "Twilight"), {"goal": True}, "/gw2 legendary for “Twilight”."),
+                                   (("/gw2 account",), {}, "/gw2 account. You weren't"),
+                                   (("/gw2 find", "  Mystic\n  Clover "), {}, "/gw2 find for “Mystic Clover”."),
+                                   (("/gw2 price", "x" * 300), {}, f"/gw2 price for “{'x' * gw2_tools.gw2_items.NAME_MAX}”."),
+                                   (("/gw2 price", "   "), {}, "/gw2 price. You weren't")):
+            with self.subTest(args=args, kwargs=kwargs):
+                gw2_tools.note_asked("discord-1", *args, **kwargs)
+                taken = gw2_tools.take_asked("discord-1")
+                self.assertIn(f" they ran {said}", taken)
+                self.assertNotIn("\n", taken)
+
+    def test_each_persons_own_and_only_the_last(self):
+        gw2_tools.note_asked("discord-1", "/gw2 legendary", "Twilight")
+        gw2_tools.note_asked("discord-2", "/gw2 price", "Mystic Clover")
+        gw2_tools.note_asked("discord-1", "/gw2 legendary", "Sunrise")
+        self.assertNotIn("Twilight", gw2_tools.take_asked("discord-1"))
+        self.assertIn("“Mystic Clover”", gw2_tools.take_asked("discord-2"))
+        gw2_tools.note_asked("discord-1", "/gw2 legendary", "Twilight")
+        gw2_tools.note_asked("discord-2", "/gw2 legendary", "Sunrise")
+        gw2_tools.forget_asked("discord-1")
+        self.assertIsNone(gw2_tools.take_asked("discord-1"))
+        self.assertIsNotNone(gw2_tools.take_asked("discord-2"))
+        gw2_tools.forget_asked("discord-9")      # nobody's: nothing happens
+
+    def test_how_long_ago_and_kept_no_longer(self):
+        for seconds, said in ((59, "less than a minute ago"), (60, "1 minute ago"), (119, "1 minute ago"),
+                              (300, "5 minutes ago"), (gw2_tools.ASKED_KEPT_S - 1, "9 minutes ago")):
+            self.now = 1000.0
+            gw2_tools.note_asked("discord-1", "/gw2 legendary", "Twilight")
+            self.now = 1000.0 + seconds
+            self.assertTrue(gw2_tools.take_asked("discord-1").startswith(f"Guild Wars 2: {said}, just"), seconds)
+        self.now = 1000.0
+        gw2_tools.note_asked("discord-1", "/gw2 legendary", "Twilight")
+        gw2_tools.note_asked("discord-2", "/gw2 account")
+        self.now = 1000.0 + gw2_tools.ASKED_KEPT_S
+        gw2_tools.note_asked("discord-3", "/gw2 account")
+        self.assertIsNone(gw2_tools.take_asked("discord-1"))
+        self.assertEqual(list(gw2_tools._LAST_ASKED), ["discord-3"])     # anyone's old is dropped
+
+
 class TestTheGameRule(unittest.TestCase):
     """Never make the game up: said once to anyone offered the tools."""
 
@@ -1421,13 +1488,45 @@ class TestTheGameRule(unittest.TestCase):
         rule = gw2_tools.GAME_RULE
         for words in ("never from memory", "Never make up", "game mode such as PvP", "says your call was wrong",
                       "asks for a weight or a fuller name, ask the person", "ArenaNet", "tell the person so",
-                      "Guild Wars 2 Wiki"):
+                      "call the tool with their own words and offer only names it gives", "Guild Wars 2 Wiki"):
             self.assertIn(words, rule)
         for name in ("search_web", "scrape_web"):
             self.assertIn(name, rule)
             self.assertIn(name, {t.name for t in mister_fritz.conversation_tools})
         self.assertNotIn("never answer without", rule)
         self.assertIn("ArenaNet", gw2_client.Unavailable.words)      # what it is told when ArenaNet is down
+
+
+class TestWhatTheyJustAskedInTheExecutor(_ExecutorCase):
+    """gw2_tools.note_asked, in the system prompt of the person's next turn
+    the gate is open to, and of no other turn; never kept with the
+    conversation."""
+
+    def setUp(self):
+        super().setUp()
+        gw2_tools._LAST_ASKED.clear()
+        self.addCleanup(gw2_tools._LAST_ASKED.clear)
+
+    def system(self, **metadata) -> str:
+        _, agent, out = self.offered(**metadata)
+        self.out = out
+        [(role, prompt)] = [m for m in agent.seen["messages"] if isinstance(m, tuple) and m[0] == "system"]
+        return prompt
+
+    def test_on_the_next_turn_the_gate_is_open_to_and_no_other(self):
+        gw2_tools.note_asked("discord-1", "/gw2 legendary", "Wages of Stars")
+        self.assertNotIn("Wages of Stars", self.system(**_DM))          # no key: closed, and kept
+        self.save()
+        self.assertNotIn("Wages of Stars", self.system(**_GUILD))       # a guild channel: closed, and kept
+        self.assertNotIn("Wages of Stars", self.system(surface="scheduler", private=True))   # a reminder: kept
+        prompt = self.system(**_DM)
+        self.assertIn("\n\nGuild Wars 2: less than a minute ago, just before this, they ran /gw2 legendary for "
+                      "“Wages of Stars”. You weren't shown its answer.", prompt)
+        self.assertNotIn("Wages of Stars", repr(self.out))              # nothing of it kept with the turn
+        self.assertNotIn("Wages of Stars", self.system(**_DM))          # once
+        gw2_tools.note_asked("discord-2", "/gw2 legendary", "Twilight")
+        self.assertNotIn("Twilight", self.system(**_DM))                # another's
+        self.assertNotIn("Wages of Stars", mister_fritz.CACHED_SYSTEM_PROMPT)
 
 
 class TestTheGateInTheExecutor(_ExecutorCase):

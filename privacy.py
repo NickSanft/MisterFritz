@@ -221,6 +221,12 @@ def forget_conversation(user_id: str, thread_id: str | None = None) -> int:
                 import widgets
                 for desk in desks:
                     widgets.forget(desk)
+            if not thread_id:
+                # The /gw2 command kept for their next chat turn goes with
+                # the whole conversation (gw2_tools.note_asked).
+                import gw2_tools
+                for identity in identities:
+                    gw2_tools.forget_asked(identity)
             with sqlite3.connect(CHAT_DB_NAME) as conn:
                 removed = 0
                 for _thread, _sweep, where, params in targets:

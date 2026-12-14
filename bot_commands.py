@@ -1975,17 +1975,22 @@ class GW2Commands(commands.Cog):
             await _gw2_say(interaction, _GW2_FAILED)
             return
         gw2_tools.forget_characters(fritz_utils.resolve_identity(typed))
+        gw2_tools.forget_asked(fritz_utils.resolve_identity(typed))
         await _gw2_say(interaction, gw2_store.describe_forget(done))
 
     # ── The data commands (G7): what the GW2 tools tell the model ───────────
 
-    async def _data(self, interaction: discord.Interaction, share: bool, called: str, run, *typed: str) -> None:
+    async def _data(self, interaction: discord.Interaction, share: bool, called: str, run, *typed: str,
+                    about: str | None = None, weight: str | None = None, goal: bool = False) -> None:
         """One data command: what was `typed` refused if it holds a key (the
         answer can say it back, and shared, to the channel); the key checked
         (_gw2_gate); then deferred, to the person alone unless `share`, and
         `run(user_id)` on the pool, the summary a GW2 tool gives the model
         (gw2_tools), sent as it is. A refusal ArenaNet gives is said in its
-        fixed words."""
+        fixed words. What they ran is kept for their next chat turn
+        (gw2_tools.note_asked), with the legendary or item it was `about`
+        and a set's `weight`, or their saved `goal`: the answer never
+        enters the conversation."""
         METRICS.increment(f"discord_commands.gw2.{called}")
         if any(fritz_utils.secret_shaped(text) for text in typed if text):
             await _gw2_say(interaction, fritz_utils.with_gw2_pointer(fritz_utils.PASTED_KEY_REPLY))
@@ -1998,6 +2003,7 @@ class GW2Commands(commands.Cog):
             await _gw2_say(interaction, _GW2_ONE_AT_A_TIME)
             return
         self._gw2_running.add(row.user_id)
+        gw2_tools.note_asked(row.user_id, f"/gw2 {called.replace('_', ' ')}", about, weight, goal=goal)
         try:
             await interaction.response.defer(ephemeral=not share, thinking=True)
             async with self._gw2_slots:      # waits on the event loop, not on a pool thread
@@ -2111,14 +2117,14 @@ class GW2Commands(commands.Cog):
     async def gw2_find(self, interaction: discord.Interaction, item: app_commands.Range[str, 1, 100],
                        share: bool = False):
         await self._data(interaction, share, "find",
-                         lambda user: gw2_tools.find_item(user, None, item, called="/gw2 find"), item)
+                         lambda user: gw2_tools.find_item(user, None, item, called="/gw2 find"), item, about=item)
 
     @gw2.command(name="price", description="An item's Guild Wars 2 Trading Post prices")
     @app_commands.describe(item="The item's name, such as \"Mystic Coin\"", share=_GW2_SHARE)
     async def gw2_price(self, interaction: discord.Interaction, item: app_commands.Range[str, 1, 100],
                         share: bool = False):
         await self._data(interaction, share, "price",
-                         lambda user: gw2_tools.prices(user, None, item, called="/gw2 price"), item)
+                         lambda user: gw2_tools.prices(user, None, item, called="/gw2 price"), item, about=item)
 
     @gw2.command(name="exchange", description="What gold or gems exchange for now")
     @app_commands.describe(gold="Gold to change into gems", gems="Gems to change into gold", share=_GW2_SHARE)
@@ -2142,7 +2148,8 @@ class GW2Commands(commands.Cog):
                             weight: Optional[app_commands.Choice[str]] = None, share: bool = False):
         chosen = weight.value if weight is not None else None
         await self._data(interaction, share, "legendary",
-                         lambda user: gw2_tools.legendary(user, None, item, chosen, called="/gw2 legendary"), item)
+                         lambda user: gw2_tools.legendary(user, None, item, chosen, called="/gw2 legendary"), item,
+                         about=item, weight=chosen, goal=not item)
 
     @gw2_legendary.autocomplete("item")
     async def _gw2_legendary_item(self, interaction: discord.Interaction,
@@ -2162,7 +2169,8 @@ class GW2Commands(commands.Cog):
                            weight: Optional[app_commands.Choice[str]] = None):
         chosen = weight.value if weight is not None else None
         await self._data(interaction, False, "goal_set",
-                         lambda user: gw2_tools.goal(user, None, item, chosen, called="/gw2 goal set"), item)
+                         lambda user: gw2_tools.goal(user, None, item, chosen, called="/gw2 goal set"), item,
+                         about=item, weight=chosen)
 
     @gw2_goal_set.autocomplete("item")
     async def _gw2_goal_item(self, interaction: discord.Interaction,
@@ -2181,4 +2189,6 @@ class GW2Commands(commands.Cog):
             logger.warning("/gw2 goal clear could not reach the store: %s", type(e).__name__)
             await _gw2_say(interaction, _GW2_FAILED)
             return
+        # A goal set just before is not to be set again from its note.
+        gw2_tools.forget_asked(fritz_utils.resolve_identity(_identity(interaction)))
         await _gw2_say(interaction, gw2_tools.GOAL_CLEARED if dropped else gw2_tools.NO_GOAL_SAVED)

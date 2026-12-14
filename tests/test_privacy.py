@@ -221,6 +221,20 @@ class TestForgetConversation(unittest.TestCase):
             self.assertIsNotNone(widgets.desk_payload("bob").last, "another's is kept")
             self.assertIsNotNone(widgets.desk_payload("bob").note, "another's is kept")
 
+    def test_the_gw2_command_kept_for_their_chat_goes_with_it(self):
+        """gw2_tools.note_asked: with the identity's whole conversation, not
+        with one thread of it (a desk or web thread starting afresh)."""
+        import gw2_tools
+        self.addCleanup(gw2_tools._LAST_ASKED.clear)
+        for forget, gone in ((lambda: self.privacy.forget_conversation("alice"), True),
+                             (lambda: self.privacy.forget_conversation("alice", thread_id="alice#desktop"), False),
+                             (lambda: self.privacy.forget_conversation("alice", thread_id="web-alice"), False)):
+            for who in ("alice", "bob"):
+                gw2_tools.note_asked(who, "/gw2 legendary", "Twilight")
+            forget()
+            self.assertEqual(gw2_tools.take_asked("alice") is None, gone)
+            self.assertIsNotNone(gw2_tools.take_asked("bob"), "another's is kept")
+
     def test_returns_zero_when_no_rows_match(self):
         count = self.privacy.forget_conversation("nobody")
         self.assertEqual(count, 0)

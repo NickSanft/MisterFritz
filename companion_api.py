@@ -644,6 +644,7 @@ def _gw2_answer(typed: str, action: str, key: str | None, private: bool) -> tupl
         import gw2_tools   # LangChain at import: only when a key is forgotten
         done = gw2_store.forget(typed)
         gw2_tools.forget_characters(resolved)
+        gw2_tools.forget_asked(resolved)
         return gw2_store.describe_forget(done), gw2_store.status_of(typed) is not None
     if not private:
         audit_log("gw2_register_refused", user_id=resolved, client=typed, result="NotPrivate")
