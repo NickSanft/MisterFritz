@@ -720,6 +720,30 @@ class TestTheDesktopJobBuildsWhatTheReadmeSays(unittest.TestCase):
         self.assertLess(autocrlf, checkout)
 
 
+class TestTheDesktopVersionIsOne(unittest.TestCase):
+    """The installer and Settings' About line take the version from
+    tauri.conf.json, the shell's log from Cargo.toml, and package.json says
+    it too; desktop/README.md names the installer. Starting with Windows comes back
+    after an upgrade only when the version changed, so the three move
+    together, and the README with them."""
+
+    DESKTOP = REPO / "desktop"
+
+    def test_the_versions_agree_and_the_readme_names_the_installer(self):
+        conf = json.loads((self.DESKTOP / "src-tauri/tauri.conf.json").read_text(encoding="utf-8"))
+        package = json.loads((self.DESKTOP / "package.json").read_text(encoding="utf-8"))
+        manifest = (self.DESKTOP / "src-tauri/Cargo.toml").read_text(encoding="utf-8")
+        [crate] = re.findall(r'^\[package\][^\[]*?^version\s*=\s*"([^"]+)"', manifest, re.M | re.S)
+        lock = (self.DESKTOP / "src-tauri/Cargo.lock").read_text(encoding="utf-8")
+        [locked] = re.findall(r'^name = "mister-fritz-desktop"\r?\nversion = "([^"]+)"', lock, re.M)
+        version = conf["version"]
+        self.assertRegex(version, r"^\d+\.\d+\.\d+$")
+        self.assertEqual({package["version"], crate, locked}, {version})
+        readme = (self.DESKTOP / "README.md").read_text(encoding="utf-8")
+        named = set(re.findall(r"Mister Fritz_([0-9.]+)_x64-setup\.exe", readme))
+        self.assertEqual(named, {version}, "the README names the installer by another version")
+        self.assertEqual(conf["productName"], "Mister Fritz")
+
 
 if __name__ == "__main__":                    # pragma: no cover
     unittest.main()

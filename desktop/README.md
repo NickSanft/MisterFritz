@@ -128,6 +128,44 @@ install moved) is pointed at the exe starting; one pointing at another exe
 that is still there, such as a build run from another folder, is left
 alone.
 
+## Installing
+
+The installer (`Mister Fritz_0.5.0_x64-setup.exe`, built as *Build* says)
+installs Fritz for you alone, with no administrator: into
+`%LOCALAPPDATA%\Mister Fritz`, with a Start menu shortcut and an entry in
+Settings › Apps › Installed apps. WebView2, which he is drawn in, comes
+with Windows 11. Its last page offers a desktop shortcut and to start him,
+both ticked. Quit Fritz first: the installer and the uninstaller each find
+a running Fritz and ask to close him, and OK ends him at once.
+
+**Upgrading**: run the new version's installer over the old one. For a
+newer version it offers to uninstall the old one first, and does by
+default: the old version's uninstaller opens. Leave *Delete the
+application data* unticked there and click *Uninstall* (ticked, it deletes
+what he keeps, as below). What he keeps (*What it keeps, and where*) then
+stays. Let the installer start him at the end, or start him once yourself:
+*Start with Windows* comes back at the new version's first start, not
+before.
+
+**Uninstalling** (Installed apps, or `uninstall.exe` in his folder)
+removes the program, its shortcuts, and the Startup folder's shortcut if it
+starts this install. Everything in `%APPDATA%\com.divora.fritz` stays
+(settings, the token, his voice, his logs, your model in `avatar\`) unless
+you tick *Delete the application data* on the uninstaller's first page (it
+starts unticked). Ticked, it deletes that whole folder, your model
+included, so copy that out first, and `%LOCALAPPDATA%\com.divora.fritz`,
+his windows' WebView2 data.
+
+**Smart App Control** (Windows 11: Windows Security › App & browser
+control) blocks unsigned programs it doesn't know, with no exception to
+add, so on a PC where it is on the installer and Fritz's exe are likely
+blocked. The choices are a signed build (Phase 5 ships unsigned for now:
+[plan 17](../plans/17-desktop-phase-5.md), question 4), building him from
+the repo on that PC (*Build*), or turning Smart App Control off: a
+security setting that is yours to decide on, so read Microsoft's current
+word on turning it back on first. Microsoft Defender may also take an
+unsigned build for malware (*Build* says what to do).
+
 ## His brain
 
 He connects to the brain's `/companion` WebSocket at `brain.url`
@@ -530,7 +568,20 @@ pnpm build                                     # checks, type-checks and bundles
 cargo build --release --locked --features custom-protocol --manifest-path src-tauri/Cargo.toml
 ```
 
-The app is `src-tauri/target/release/mister-fritz-desktop.exe`.
+The app is `src-tauri/target/release/mister-fritz-desktop.exe`. For the
+installer (*Installing*, above), one command does both and bundles it:
+
+```powershell
+pnpm tauri build                               # the same build, then the installer
+```
+
+It is `src-tauri/target/release/bundle/nsis/Mister Fritz_0.5.0_x64-setup.exe`
+(the version is `tauri.conf.json`'s, kept the same in `package.json` and
+`Cargo.toml`). The first time, the CLI's bundler downloads NSIS 3.11 and
+its `nsis_tauri_utils` plugin (0.5.3) from Tauri's own GitHub releases,
+checks each against the hash pinned in the CLI, and keeps them in
+`%LOCALAPPDATA%\tauri` for every build after. CI checks and tests the
+shell but builds no installer.
 
 - **Always pass `--features custom-protocol`** to any `cargo build` or
   `cargo test` you run yourself. Without it the exe is rebuilt as a dev build
@@ -551,9 +602,15 @@ The app is `src-tauri/target/release/mister-fritz-desktop.exe`.
 - **Smart App Control** (Windows 11) blocks the Tauri CLI's unsigned native
   module on some machines, so `pnpm tauri build` fails with "An Application
   Control policy has blocked this file". The two commands above are what it
-  runs, minus the installer, and need no CLI.
-- **Microsoft Defender may take a fresh build for malware.** The exe is
-  unsigned, and Defender's machine-learning detection (a name ending in
+  runs, minus the installer, and need no CLI. For the installer, the same
+  CLI can be built from source, so no prebuilt module of its own runs:
+  `cargo install tauri-cli --version 2.11.5 --locked` (its crates are a
+  download of their own), then `cargo tauri build` from `desktop/`. Its
+  bundler still runs the NSIS it downloads (`makensis.exe`), which Smart
+  App Control may block the same way, and the installer it makes loads
+  the downloaded `nsis_tauri_utils.dll`; this route is untried.
+- **Microsoft Defender may take a fresh build for malware.** The exe and
+  the installer are unsigned, and Defender's machine-learning detection (a name ending in
   `!ml`) can quarantine one. If a build vanishes, or won't start, look in
   Windows Security › Virus & threat protection › *Protection history*.
   *Restore* puts the exe back, but Defender may find it again; *Allow on
@@ -562,8 +619,9 @@ The app is `src-tauri/target/release/mister-fritz-desktop.exe`.
   submission page (microsoft.com/wdsi/filesubmission). A submission
   Microsoft clears covers that one file, by its SHA-256 (`Get-FileHash`
   shows it), so every rebuild is a new file to Defender and may be flagged
-  again. Signing the exe might help, though Microsoft doesn't promise it
-  ends this; plan 14's risk table leaves it to consider in Phase 5.
+  again. Signing might help, though it doesn't stop these detections (a
+  signed app has been flagged too); Phase 5 ships unsigned for now
+  ([plan 17](../plans/17-desktop-phase-5.md), question 4).
 
 `pnpm build` refuses an avatar, prompt or study-scene page that could
 animate outside its paced loop. `scripts/check-paced.mjs` reads our own
