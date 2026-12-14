@@ -147,6 +147,20 @@ describe("a VRM 0.x export", () => {
       expect(shoulder.y - hand.y, side).toBeGreaterThan(0.3);
     }
   });
+
+  it("starts its springs where it stands, so they hang still as it loads", async () => {
+    // three-vrm takes the springs' start before rotateVRM0 turns a 0.x model
+    // round: untaken again, they whipped 135° through it in eight frames.
+    for (const model of [asVrm0(bytes(), [], { springs: true }), bytes()]) {
+      const { vrm } = await VrmActor.load(model);
+      const joints = [...vrm.springBoneManager!.joints];
+      expect(joints.length).toBeGreaterThan(0);
+      const start = joints.map((j) => j.bone.quaternion.clone());
+      for (let n = 0; n < 8; n++) vrm.update(1 / 30);
+      const moved = Math.max(...joints.map((j, i) => (j.bone.quaternion.angleTo(start[i]) * 180) / Math.PI));
+      expect(moved, `metaVersion ${vrm.meta.metaVersion}`).toBeLessThan(2);
+    }
+  });
 });
 
 describe("the placeholder's licence", () => {

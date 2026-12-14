@@ -30,17 +30,82 @@ export const VROID0_GROUPS: readonly Vrm0Group[] = [
   { presetName: "unknown", name: "Surprised" },
 ];
 
+/** A VRM 1.0 spring collider, sphere or capsule, as the placeholder has. */
+interface Collider1 {
+  node: number;
+  shape: { sphere?: { offset: number[]; radius: number }; capsule?: { offset: number[]; radius: number; tail: number[] } };
+}
+
+interface Joint1 {
+  node: number;
+  hitRadius: number;
+  stiffness: number;
+  gravityPower: number;
+  gravityDir: number[];
+  dragForce: number;
+  extensions?: Record<string, unknown>;
+}
+
+interface Spring1 {
+  name: string;
+  joints: Joint1[];
+  colliderGroups?: number[];
+  center?: number;
+}
+
+/** What a 0.x bone group says once for all its bones. */
+const SAID_ONCE = ["hitRadius", "stiffness", "gravityPower", "gravityDir", "dragForce"] as const;
+
+/** VRMC_springBone's springs as VRM 0.x's secondaryAnimation: each spring a
+ * bone group from its first joint (0.x takes every bone below the root),
+ * with that joint's settings, which must be every moving joint's (the last
+ * is only the tip, whose settings three-vrm never reads); each collider a
+ * group of its node's spheres, a capsule as spheres at its two ends and
+ * middle; z negated, as three-vrm turns a 0.x offset's z back. A spring
+ * with a center, or a joint with an extension such as a limit, is refused:
+ * this copy carries neither. */
+export function vrm0Springs(ext: { colliders: Collider1[]; colliderGroups: { colliders: number[] }[]; springs: Spring1[] }) {
+  const v = (a: number[]) => ({ x: a[0], y: a[1], z: -a[2] });
+  const colliderGroups = ext.colliders.map((c) => {
+    const s = c.shape.sphere ?? c.shape.capsule!;
+    const ends = c.shape.capsule
+      ? [s.offset, s.offset.map((o, i) => (o + c.shape.capsule!.tail[i]) / 2), c.shape.capsule.tail]
+      : [s.offset];
+    return { node: c.node, colliders: ends.map((e) => ({ offset: v(e), radius: s.radius })) };
+  });
+  const boneGroups = ext.springs.map((s) => {
+    const [j] = s.joints;
+    if (s.center !== undefined) throw new Error(`spring ${s.name}: a center, which this copy doesn't carry`);
+    for (const k of s.joints.slice(0, -1)) {
+      if (k.extensions !== undefined) {
+        throw new Error(`spring ${s.name}: a joint's extensions, which this copy doesn't carry`);
+      }
+      if (SAID_ONCE.some((key) => JSON.stringify(k[key]) !== JSON.stringify(j[key]))) {
+        throw new Error(`spring ${s.name}: its joints' settings differ, which 0.x can't say`);
+      }
+    }
+    return {
+      comment: s.name, bones: [j.node], stiffiness: j.stiffness, gravityPower: j.gravityPower,
+      gravityDir: { x: j.gravityDir[0], y: j.gravityDir[1], z: j.gravityDir[2] }, dragForce: j.dragForce,
+      hitRadius: j.hitRadius, colliderGroups: (s.colliderGroups ?? []).flatMap((g) => ext.colliderGroups[g].colliders),
+    };
+  });
+  return { boneGroups, colliderGroups };
+}
+
 /** The placeholder's GLB rewritten as a VRM 0.x export would arrive: the
  * `VRM` extension instead of `VRMC_vrm`, and the model facing -Z (the whole
  * scene turned half round about Y), as VRoid's "VRM 0.0" export does. Its
- * blend shape groups are `groups` (none, unless given). */
-export function asVrm0(glb: ArrayBuffer, groups: readonly Vrm0Group[] = []): ArrayBuffer {
+ * blend shape groups are `groups` (none, unless given); its springs are
+ * dropped unless `springs` (vrm0Springs). */
+export function asVrm0(glb: ArrayBuffer, groups: readonly Vrm0Group[] = [], { springs = false } = {}): ArrayBuffer {
   const view = new DataView(glb);
   const jsonLength = view.getUint32(12, true);
   const json = JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, jsonLength)));
   const binAt = 20 + jsonLength;
   const bin = new Uint8Array(glb, binAt + 8, view.getUint32(binAt, true));
   const humanBones = json.extensions.VRMC_vrm.humanoid.humanBones as Record<string, { node: number }>;
+  const secondaryAnimation = springs ? vrm0Springs(json.extensions.VRMC_springBone) : { boneGroups: [], colliderGroups: [] };
   json.extensions = {
     VRM: {
       specVersion: "0.0",
@@ -48,7 +113,7 @@ export function asVrm0(glb: ArrayBuffer, groups: readonly Vrm0Group[] = []): Arr
       humanoid: { humanBones: Object.entries(humanBones).map(([bone, b]) => ({ bone, node: b.node, useDefaultValues: true })) },
       blendShapeMaster: { blendShapeGroups: groups.map((g) => ({ ...g, binds: [], materialValues: [], isBinary: false })) },
       firstPerson: { firstPersonBone: humanBones.head.node, meshAnnotations: [], lookAtTypeName: "BlendShape" },
-      secondaryAnimation: { boneGroups: [], colliderGroups: [] },
+      secondaryAnimation,
       materialProperties: [],
     },
   };

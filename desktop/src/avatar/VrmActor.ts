@@ -152,6 +152,12 @@ export class VrmActor {
     VRMUtils.removeUnnecessaryVertices(gltf.scene);
     VRMUtils.combineSkeletons(gltf.scene);
     VRMUtils.rotateVRM0(vrm);
+    // three-vrm takes where each spring starts as it parses, before a 0.x
+    // model is turned round: its springs started behind it and whipped
+    // through it (135° in the first quarter second). Taken again here, from
+    // where it stands; a 1.0 model's are unchanged.
+    vrm.scene.updateMatrixWorld(true);
+    vrm.springBoneManager?.setInitState();
     // Skinned meshes keep their bind-pose bounds; posed limbs would be culled.
     vrm.scene.traverse((o) => {
       o.frustumCulled = false;
