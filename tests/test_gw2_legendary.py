@@ -961,6 +961,28 @@ class TestTheTool(LegendaryCase):
         self.assertIn("gw2_legendary", gw2_tools.NAMES)
         self.assertIn("gw2_legendary", mister_fritz.TOOL_NOTICES)
 
+    def test_a_weight_it_cannot_use_is_none_never_a_refused_call(self):
+        """A weight of "not applicable" was refused once, and the model
+        made its answer up rather than call again."""
+        seen = []
+        made = gw2_tools.make_gw2_tools("discord-1", ("account", "inventories"))
+        with patch.object(gw2_tools, "legendary", lambda user, config, name, weight: seen.append(weight) or "said"), \
+                patch.object(gw2_tools, "goal", lambda user, config, name, weight, clear: seen.append(weight) or "said"):
+            for tool_name in ("gw2_legendary", "gw2_goal"):
+                tool = made[tool_name][0]
+                for said, meant in (("not applicable", None), ("none", None), ("", None), (None, None), (3, None),
+                                    (["heavy"], None), ("light or heavy", None), ("heavy", "heavy"),
+                                    (" Heavy ", "heavy"), ("Heavy armor", "heavy"), ("Light-weight", "light"),
+                                    ("MEDIUM", "medium"), ("(heavy)", "heavy"), ("heavy.", "heavy"),
+                                    ("not heavy", None), ("non-heavy", None), ("no weight", None)):
+                    with self.subTest(tool=tool_name, weight=said):
+                        seen.clear()
+                        self.assertEqual(tool.invoke({"name": "Sunblade", "weight": said}), "said")
+                        self.assertEqual(seen, [meant])
+                # Still offered as the three.
+                self.assertEqual(tool.tool_call_schema.model_json_schema()["properties"]["weight"]["anyOf"][0]["enum"],
+                                 ["light", "medium", "heavy"])
+
     def test_never_past_the_cap_and_what_comes_after_is_kept(self):
         with patch.object(gw2_tools, "LEGENDARY_MAX_CHARS", 300):
             said = self.plan("sunblade")

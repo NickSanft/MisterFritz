@@ -56,9 +56,10 @@ import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Literal, NamedTuple
+from typing import Annotated, Literal, NamedTuple
 
 import httpx
+from pydantic import BeforeValidator
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, tool
 
@@ -1973,10 +1974,28 @@ def legendary_names(typed: str) -> list[str]:
     return sorted(n for n in names if n and all(word in gw2_legendary.fold(n) for word in words))
 
 
+def _loose_weight(said) -> str | None:
+    """An armor weight the model gave, as "light", "medium" or "heavy" (any
+    case, or a word of a phrase: "Heavy armor", "(heavy)"), else None: no
+    weight, never a refused call. "not applicable" was refused once, and
+    the model made up its answer rather than call again. Two weights, or a
+    "not", are none."""
+    if not isinstance(said, str):
+        return None
+    words = set(re.findall(r"[a-z]+", said.casefold()))
+    found = words & set(_WEIGHT_NAMES)
+    return found.pop() if len(found) == 1 and not words & _NOT else None
+
+
+_WEIGHT_NAMES = ("light", "medium", "heavy")
+_NOT = frozenset({"not", "no", "non", "never"})
+# Offered as the three, taken loosely (_loose_weight).
+_Weight = Annotated[Literal["light", "medium", "heavy"] | None, BeforeValidator(_loose_weight)]
+
+
 def _make_legendary(user_id: str) -> BaseTool:
     @tool(parse_docstring=True)
-    def gw2_legendary(config: RunnableConfig, name: str | None = None,
-                      weight: Literal["light", "medium", "heavy"] | None = None) -> str:
+    def gw2_legendary(config: RunnableConfig, name: str | None = None, weight: _Weight = None) -> str:
         """How far the person is from a Guild Wars 2 legendary, or a legendary armor set: what they hold toward it, what is still to make, in order, the materials and currencies still to get and roughly what they cost on the trading post, and the collections still open on the way.
 
         Args:
@@ -1991,8 +2010,8 @@ def _make_legendary(user_id: str) -> BaseTool:
 
 def _make_goal(user_id: str) -> BaseTool:
     @tool(parse_docstring=True)
-    def gw2_goal(config: RunnableConfig, name: str | None = None,
-                 weight: Literal["light", "medium", "heavy"] | None = None, clear: bool = False) -> str:
+    def gw2_goal(config: RunnableConfig, name: str | None = None, weight: _Weight = None,
+                 clear: bool = False) -> str:
         """The person's saved Guild Wars 2 goal: a legendary, or legendary armor set, that gw2_legendary answers for when they ask how far they are without naming one. With a name, saves it in place of any other; with clear, deletes it; with neither, says what it is. Save one only when they ask you to keep it in mind or make it their goal.
 
         Args:
@@ -2011,6 +2030,19 @@ LEGENDARY_LINE = ("How far the person is from a Guild Wars 2 legendary (a weapon
                   "still to get and roughly its cost, and the collections on the way.")
 GOAL_LINE = ("The person's saved Guild Wars 2 goal, a legendary or armor set: save it, say it, or delete it. "
              "gw2_legendary answers for it when they name none.")
+# Said once in the system prompt to anyone offered these tools: asked how
+# close he was to Wages of Stars, a player was told it was a sword that
+# took "200 Wages of Stars", then given a plan of "PvP duels" and "PvP
+# Helm Parts", after a call the model never tried again. Calling again is
+# only for a call that was wrong: ArenaNet down, or the index building,
+# is said to the person, never called through (each is retried already),
+# and a weight or a fuller name is the person's to give.
+GAME_RULE = ("Guild Wars 2: what you say of the game comes from these gw2 tools, or from a page you read with "
+             "search_web or scrape_web, never from memory. Never make up an item, a recipe, a requirement, where "
+             "something comes from, or a game mode such as PvP. If a gw2 tool says your call was wrong, call it "
+             "again with that put right; if it asks for a weight or a fuller name, ask the person; if it says "
+             "ArenaNet or its data can't answer now, tell the person so. Asked how to get something none of them "
+             "say, say that you don't know, and that the Guild Wars 2 Wiki will.")
 
 
 # ── Character names, for /gw2 equip's autocomplete ──────────────────────────

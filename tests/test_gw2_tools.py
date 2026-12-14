@@ -1402,6 +1402,34 @@ _DM = {"surface": "discord", "private": True}
 _GUILD = {"surface": "discord", "private": False}
 
 
+class TestTheGameRule(unittest.TestCase):
+    """Never make the game up: said once to anyone offered the tools."""
+
+    def test_said_once_with_the_tools_and_never_without(self):
+        for permissions in (("account",), ("account", "wallet", "inventories")):
+            with self.subTest(permissions=permissions):
+                prompt = mister_fritz.get_system_description(gw2_tools.make_gw2_tools("discord-1", permissions))
+                self.assertEqual(prompt.count(gw2_tools.GAME_RULE), 1)
+        self.assertNotIn(gw2_tools.GAME_RULE, mister_fritz.get_system_description({}))
+        self.assertNotIn(gw2_tools.GAME_RULE, mister_fritz.CACHED_SYSTEM_PROMPT)
+
+    def test_its_wording(self):
+        """Never made up; called again only when the call was wrong, never
+        through ArenaNet's outage or for a weight the person must give
+        (the planner asks "ask again with its weight"); the web tools'
+        pages count."""
+        rule = gw2_tools.GAME_RULE
+        for words in ("never from memory", "Never make up", "game mode such as PvP", "says your call was wrong",
+                      "asks for a weight or a fuller name, ask the person", "ArenaNet", "tell the person so",
+                      "Guild Wars 2 Wiki"):
+            self.assertIn(words, rule)
+        for name in ("search_web", "scrape_web"):
+            self.assertIn(name, rule)
+            self.assertIn(name, {t.name for t in mister_fritz.conversation_tools})
+        self.assertNotIn("never answer without", rule)
+        self.assertIn("ArenaNet", gw2_client.Unavailable.words)      # what it is told when ArenaNet is down
+
+
 class TestTheGateInTheExecutor(_ExecutorCase):
 
     def test_no_gw2_in_anybody_s_prompt(self):
@@ -2025,38 +2053,39 @@ class TestTheFailureLog(_ExecutorCase):
 
 
 class TestTheRejectedArgument(unittest.TestCase):
-    """The warning names what gw2_legendary's schema rejected, never a value."""
+    """The warning names what a gw2 tool's schema rejected, never a value."""
 
     def logged(self, args, tool=None):
         request = MagicMock()
-        request.tool = gw2_tools._make_legendary("discord-1") if tool is None else tool
-        request.tool.name = "gw2_legendary"
-        request.tool_call = {"name": "gw2_legendary", "args": args, "id": "c1"}
-        result = ToolMessage(content=f"Error invoking tool 'gw2_legendary' with kwargs {args}",
+        request.tool = gw2_tools._make_goal("discord-1") if tool is None else tool
+        request.tool.name = "gw2_goal"
+        request.tool_call = {"name": "gw2_goal", "args": args, "id": "c1"}
+        result = ToolMessage(content=f"Error invoking tool 'gw2_goal' with kwargs {args}",
                              tool_call_id="c1", status="error")
         with self.assertLogs(mister_fritz.logger, "WARNING") as logs, patch.object(mister_fritz.METRICS, "increment"):
             mister_fritz._ToolFailuresAreVisible()._record(request, result)
         [line] = logs.output
-        self.assertIn("tool gw2_legendary failed", line)
+        self.assertIn("tool gw2_goal failed", line)
         return line
 
-    def test_a_weight_it_doesnt_take(self):
-        for weight in ("Heavy", "", "none"):
-            with self.subTest(weight=weight):
-                line = self.logged({"name": "Zojja's Ascension", "weight": weight})
-                self.assertTrue(line.endswith("not logged; rejected: weight (literal_error))"), line)
+    def test_a_value_it_doesnt_take(self):
+        for clear, code in (("sometimes", "bool_parsing"), ("Zojja", "bool_parsing"), ([1], "bool_type")):
+            with self.subTest(clear=clear):
+                line = self.logged({"name": "Zojja's Ascension", "clear": clear})
+                self.assertTrue(line.endswith(f"not logged; rejected: clear ({code}))"), line)
                 self.assertNotIn("Zojja", line)
-                if weight:
-                    self.assertNotIn(weight, line)
+                self.assertNotIn("sometimes", line)
 
     def test_a_name_that_isnt_words(self):
-        line = self.logged({"name": ["Zojja's Ascension"], "weight": 3})
-        self.assertIn("rejected: name (string_type), weight (literal_error))", line)
+        line = self.logged({"name": ["Zojja's Ascension"], "weight": 3, "clear": "sometimes"})
+        self.assertIn("rejected: name (string_type), clear (bool_parsing))", line)
         self.assertNotIn("Zojja", line)
 
     def test_nothing_named_when_its_arguments_pass(self):
-        """The tool itself raised: nothing of the call was wrong."""
-        for args in ({"name": "Zojja's Ascension", "weight": "heavy"}, {}, {"name": "x", "Zojja's key": 1}):
+        """The tool itself raised: nothing of the call was wrong. A weight
+        it cannot use is none (gw2_tools._loose_weight), never rejected."""
+        for args in ({"name": "Zojja's Ascension", "weight": "heavy"}, {}, {"name": "x", "Zojja's key": 1},
+                     {"name": "Zojja's Ascension", "weight": "not applicable"}, {"weight": 3}):
             with self.subTest(args=args):
                 line = self.logged(args)
                 self.assertTrue(line.endswith("not logged)"), line)

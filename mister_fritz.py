@@ -126,14 +126,16 @@ Relationship levels (adjust tone accordingly when a User profile is provided):
 
 
 def get_system_description(tools: dict[str, tuple[BaseTool, str]]) -> str:
-    """Build the system prompt, listing available tools."""
+    """Build the system prompt, listing available tools, and Guild Wars 2's
+    rule once for anyone offered its tools."""
     tool_descriptions = "".join(
         [f"    {name}: {tup[1]}\n" for name, tup in tools.items()]
     )
+    rule = f"{gw2_tools.GAME_RULE}\n" if gw2_tools.NAMES & tools.keys() else ""
     return f"""
 {FRITZ_CHARACTER}
 Tools:
-{tool_descriptions}
+{tool_descriptions}{rule}
     """
 
 
@@ -1639,8 +1641,8 @@ _REJECTED_AT_MOST = 4
 
 
 def _rejected(request) -> str:
-    """Which of a bad call's arguments its tool rejected, and why: "weight
-    (literal_error)", by the schema's own field names and pydantic's error
+    """Which of a bad call's arguments its tool rejected, and why: "clear
+    (bool_parsing)", by the schema's own field names and pydantic's error
     codes, so nothing the model wrote (a value, an argument the tool doesn't
     take) reaches the log. Checked as the tool checks it, against its
     args_schema (BaseTool._parse_input), leaving out the arguments LangGraph
