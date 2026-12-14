@@ -338,7 +338,16 @@ mod tests {
         let d = std::env::temp_dir().join(format!("fritz-autostart-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        d
+        long(&d)
+    }
+
+    /// `p` by its long name. A shortcut gives its exe back by the long name,
+    /// and the temp folder may be named by a short one (CI's is under
+    /// `C:\Users\RUNNER~1`).
+    fn long(p: &Path) -> PathBuf {
+        let full = std::fs::canonicalize(p).unwrap();
+        let s = full.to_str().unwrap();
+        PathBuf::from(s.strip_prefix(r"\\?\").unwrap_or(s))
     }
 
     /// A stand-in for an exe: any file will do, nothing is run.
@@ -536,7 +545,8 @@ mod tests {
     fn the_uninstallers_hook_deletes_this_shortcut_after_its_check() {
         let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         assert_eq!(conf["bundle"]["windows"]["nsis"]["installerHooks"], "windows/hooks.nsh");
-        let hooks = include_str!("../windows/hooks.nsh");
+        // As committed: a checkout may turn its line ends into CRLF.
+        let hooks = include_str!("../windows/hooks.nsh").replace("\r\n", "\n");
         let at = hooks.find("!macro NSIS_HOOK_POSTUNINSTALL").expect("a post-uninstall hook");
         let body = &hooks[at..at + hooks[at..].find("!macroend").unwrap()];
         let lnk = format!("\"$SMSTARTUP\\{SHORTCUT}\"");
