@@ -38,6 +38,8 @@ This file is the integration layer: what to build once, what collides with what,
 
 [16. Guild Wars 2: legendary planner](16-gw2-legendary-planner.md) — how far an account is from a legendary weapon or armor set: a recipe tree from ArenaNet's crafting recipes plus a committed Mystic Forge data file (the API has none), netted against what the account holds (reusing `/gw2 find`'s count), with the collections and achievements left and an estimate of the tradeable shortfall. One gated tool and a `/gw2 legendary` subcommand; five slices (L1–L5) after one decision (where the forge data may come from, since the wiki's robots.txt disallows its API), built after G8. Decisions 40–44 proposed.
 
+[17. Desktop companion, Phase 5](17-desktop-phase-5.md) — hardening and the second device: Fritz starts with Windows (a Startup-folder shortcut, put back after an upgrade), installs per user (NSIS), and is reached from a second Windows PC over Tailscale (`COMPANION_BIND`: `/companion` alone on the brain's Tailscale address, on the panel's loop, bound whenever Tailscale is up), with the desk fetching its own voice so the second PC needs no repo. Android and proactive notices stay gated. PRs 18–22, one spike and one gated PR.
+
 ---
 
 ## A discovery that reframes item 1
