@@ -30,7 +30,7 @@ from langchain.agents.middleware import (
     ToolErrorMiddleware,
     ToolRetryMiddleware,
 )
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.constants import END, START
 from langgraph.errors import GraphRecursionError
@@ -1635,6 +1635,49 @@ def _read_private_this_turn() -> bool:
     return google_mcp.read_this_turn(config) or gw2_tools.in_this_turn(config)
 
 
+_REJECTED_AT_MOST = 4
+
+
+def _rejected(request) -> str:
+    """Which of a bad call's arguments its tool rejected, and why: "weight
+    (literal_error)", by the schema's own field names and pydantic's error
+    codes, so nothing the model wrote (a value, an argument the tool doesn't
+    take) reaches the log. Checked as the tool checks it, against its
+    args_schema (BaseTool._parse_input), leaving out the arguments LangGraph
+    injects, as its own error does (tool_node._filter_validation_errors).
+    Empty when the arguments pass (the tool itself raised) or the schema is
+    no pydantic model (an MCP tool's JSON schema). Never raises: it only adds
+    to a log line."""
+    try:
+        tool = request.tool
+        args = request.tool_call.get("args")
+        schema = getattr(tool, "args_schema", None)
+        if not (isinstance(schema, type) and issubclass(schema, BaseModel) and isinstance(args, dict)):
+            return ""
+        offered = tool.tool_call_schema          # what the model sees: no injected arguments
+        own = (offered if isinstance(offered, type) and issubclass(offered, BaseModel) else schema).model_fields
+        named = {}                                # its offered fields, by name or alias
+        for field, info in schema.model_fields.items():
+            if field in own:
+                for said in (field, info.alias, info.validation_alias):
+                    if isinstance(said, str):
+                        named[said] = field
+        try:
+            schema.model_validate(args)
+            return ""
+        except ValidationError as error:
+            found = []
+            for e in error.errors(include_url=False, include_context=False, include_input=False):
+                head = e["loc"][0] if e["loc"] else None
+                if head in schema.model_fields and head not in own:
+                    continue                          # injected, as LangGraph leaves out
+                found.append(f"{named.get(head, 'another argument')} ({e['type']})")
+        found = list(dict.fromkeys(found))
+        return ", ".join(found[:_REJECTED_AT_MOST] + (["…"] if len(found) > _REJECTED_AT_MOST else []))
+    except Exception:
+        return ""
+
+
 class _ToolFailuresAreVisible(AgentMiddleware):
     """Count and log every tool call that came back an error, however it failed.
 
@@ -1660,9 +1703,12 @@ class _ToolFailuresAreVisible(AgentMiddleware):
                               else "tool.error.gw2" if gw2_tools.is_tool(name)
                               else f"tool.error.{name}")
             if _words_tool(name):
-                # LangGraph writes a bad call's arguments into its error.
+                # LangGraph writes a bad call's arguments into its error: which
+                # it rejected, and why, without them.
+                rejected = _rejected(request)
                 logger.warning("tool %s failed; the turn continues (its %d characters, which may hold "
-                               "its arguments, not logged)", name, len(str(result.content)))
+                               "its arguments, not logged%s)", name, len(str(result.content)),
+                               f"; rejected: {rejected}" if rejected else "")
             else:
                 logger.warning("tool %s failed; the turn continues: %s", name, result.content)
         return result

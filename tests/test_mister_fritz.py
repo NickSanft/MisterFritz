@@ -2020,3 +2020,119 @@ class TestATurnThatHitsItsBoundEndsInWords(unittest.TestCase):
                  "image_paths": [], "user_image_paths": []}
         out = _run_executor(state, _RecordingAgent(reply="Good day."))
         self.assertNotIn("circles", out["messages"][-1].content)
+
+
+class TestWhatABadCallsLogNames(unittest.TestCase):
+    """_rejected names what the tool itself rejects (its args_schema, which
+    LangGraph's tool node calls it with) in its schema's own words: field
+    names and pydantic's codes, never a value or a key the model made up.
+    Each case is checked against tool.invoke, which the tool node calls."""
+
+    @staticmethod
+    def named(t, args):
+        request = MagicMock()
+        request.tool = t
+        request.tool_call = {"name": t.name, "args": args, "id": "c1"}
+        return mister_fritz._rejected(request)
+
+    @staticmethod
+    def strict():
+        from pydantic import BaseModel, ConfigDict, Field, field_validator
+        from langchain_core.tools import StructuredTool
+
+        class Args(BaseModel):
+            model_config = ConfigDict(extra="forbid")
+            q: str
+            start: str = Field("", alias="from")
+
+            @field_validator("q")
+            @classmethod
+            def not_twice(cls, value):
+                if value == "xx":
+                    raise ValueError("not that")
+                return value
+
+        def lookup(q: str, start: str = "") -> str:
+            raise RuntimeError("the body ran")
+
+        return StructuredTool.from_function(lookup, name="lookup", description="Look it up.", args_schema=Args)
+
+    def test_what_the_tool_rejects_is_named(self):
+        from pydantic import ValidationError
+        t = self.strict()
+        for args, said in (({"q": "a", "Zojja's key": "Zojja's words"}, "another argument (extra_forbidden)"),
+                           ({"q": "xx"}, "q (value_error)"),
+                           ({"q": "a", "from": 5}, "start (string_type)"),
+                           ({}, "q (missing)"),
+                           ({"q": 1, "from": 2}, "q (string_type), start (string_type)")):
+            with self.subTest(args=args):
+                with self.assertRaises(ValidationError):
+                    t.invoke(args)
+                self.assertEqual(self.named(t, args), said)
+
+    def test_a_call_the_tool_takes_names_nothing(self):
+        """Its schema coerces what a stricter copy would refuse: the body ran."""
+        from pydantic import BaseModel, ConfigDict
+        from langchain_core.tools import StructuredTool
+
+        class Args(BaseModel):
+            model_config = ConfigDict(coerce_numbers_to_str=True)
+            q: str
+
+        def lookup(q: str) -> str:
+            raise RuntimeError("the body ran")
+
+        t = StructuredTool.from_function(lookup, name="lookup", description="Look it up.", args_schema=Args)
+        with self.assertRaisesRegex(RuntimeError, "the body ran"):
+            t.invoke({"q": 5})
+        self.assertEqual(self.named(t, {"q": 5}), "")
+        self.assertEqual(self.named(self.strict(), {"q": "a", "from": "b"}), "")
+
+    def test_injected_arguments_are_left_out(self):
+        """LangGraph fills these in; the model never gives them."""
+        from typing import Annotated
+        from langchain_core.runnables import RunnableConfig
+        from langchain_core.tools import InjectedToolCallId
+
+        @tool
+        def look(q: int, config: RunnableConfig, call: Annotated[str, InjectedToolCallId]) -> str:
+            """Look."""
+            return ""
+
+        self.assertEqual(self.named(look, {"q": "many"}), "q (int_parsing)")
+        self.assertEqual(self.named(look, {"q": 3}), "")
+
+    def test_repeats_are_told_once_and_only_a_few(self):
+        @tool
+        def add(nums: list[int]) -> str:
+            """Add."""
+            return ""
+
+        @tool
+        def six(a: int, b: int, c: int, d: int, e: int, f: int) -> str:
+            """Six."""
+            return ""
+
+        self.assertEqual(self.named(add, {"nums": ["x"] * 7}), "nums (int_parsing)")
+        self.assertEqual(self.named(six, {}), "a (missing), b (missing), c (missing), d (missing), …")
+
+    def test_it_never_raises(self):
+        from pydantic import BaseModel, ValidationError
+
+        class Need(BaseModel):
+            x: int
+
+        try:
+            Need.model_validate({})
+        except ValidationError as error:
+            invalid = error
+        for raised in (invalid, RuntimeError("no")):
+            with self.subTest(raised=type(raised).__name__):
+                broken = MagicMock()
+                type(broken).args_schema = property(lambda self, e=raised: (_ for _ in ()).throw(e))
+                self.assertEqual(self.named(broken, {"x": 1}), "")
+        request = MagicMock()
+        request.tool = None
+        self.assertEqual(mister_fritz._rejected(request), "")
+        request.tool, request.tool_call = self.strict(), {"args": "not a dict"}
+        self.assertEqual(mister_fritz._rejected(request), "")

@@ -2017,9 +2017,59 @@ class TestTheFailureLog(_ExecutorCase):
         names = [c.args[0] for c in counted.call_args_list]
         self.assertIn("tool.error.gw2", names)
         self.assertNotIn("tool.error.gw2_wallet", names)
-        self.assertTrue(any("tool gw2_wallet failed" in line for line in logs.output))
+        [line] = [line for line in logs.output if "tool gw2_wallet failed" in line]
+        # What its schema rejected, and why, without the value.
+        self.assertIn("rejected: currency (string_type)", line)
         self.assertNotIn("Zojja", "\n".join(logs.output))
         self.assertTrue(mister_fritz._words_tool("gw2_wallet"))
+
+
+class TestTheRejectedArgument(unittest.TestCase):
+    """The warning names what gw2_legendary's schema rejected, never a value."""
+
+    def logged(self, args, tool=None):
+        request = MagicMock()
+        request.tool = gw2_tools._make_legendary("discord-1") if tool is None else tool
+        request.tool.name = "gw2_legendary"
+        request.tool_call = {"name": "gw2_legendary", "args": args, "id": "c1"}
+        result = ToolMessage(content=f"Error invoking tool 'gw2_legendary' with kwargs {args}",
+                             tool_call_id="c1", status="error")
+        with self.assertLogs(mister_fritz.logger, "WARNING") as logs, patch.object(mister_fritz.METRICS, "increment"):
+            mister_fritz._ToolFailuresAreVisible()._record(request, result)
+        [line] = logs.output
+        self.assertIn("tool gw2_legendary failed", line)
+        return line
+
+    def test_a_weight_it_doesnt_take(self):
+        for weight in ("Heavy", "", "none"):
+            with self.subTest(weight=weight):
+                line = self.logged({"name": "Zojja's Ascension", "weight": weight})
+                self.assertTrue(line.endswith("not logged; rejected: weight (literal_error))"), line)
+                self.assertNotIn("Zojja", line)
+                if weight:
+                    self.assertNotIn(weight, line)
+
+    def test_a_name_that_isnt_words(self):
+        line = self.logged({"name": ["Zojja's Ascension"], "weight": 3})
+        self.assertIn("rejected: name (string_type), weight (literal_error))", line)
+        self.assertNotIn("Zojja", line)
+
+    def test_nothing_named_when_its_arguments_pass(self):
+        """The tool itself raised: nothing of the call was wrong."""
+        for args in ({"name": "Zojja's Ascension", "weight": "heavy"}, {}, {"name": "x", "Zojja's key": 1}):
+            with self.subTest(args=args):
+                line = self.logged(args)
+                self.assertTrue(line.endswith("not logged)"), line)
+                self.assertNotIn("Zojja", line)
+
+    def test_a_tool_without_a_schema_to_check(self):
+        for tool in (MagicMock(args_schema={"type": "object"}), MagicMock(args_schema=None)):
+            with self.subTest(tool=tool):
+                self.assertTrue(self.logged({"weight": "Heavy"}, tool=tool).endswith("not logged)"))
+        broken = MagicMock()
+        type(broken).args_schema = property(lambda self: (_ for _ in ()).throw(RuntimeError("no")))
+        self.assertTrue(self.logged({"weight": "Heavy"}, tool=broken).endswith("not logged)"))
+
 
 
 class TestEveryCallerSaysWhereItIs(unittest.TestCase):
