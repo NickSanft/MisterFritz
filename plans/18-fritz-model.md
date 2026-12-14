@@ -4,6 +4,8 @@
 
 _Written 13 December 2026, from an interview with the owner that day and four research passes: the avatar's code, his window and the study scene, the house style, and how to build a VRM and its animations. It comes after plan 17's PR 21 and PR 22 (the owner's order). Its slices are M1–M8 (M for model). Plan 14's build conventions hold (build plan § 0): tests and mutants in scratch, one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol. Facts from outside the tree were checked the same day against the sources listed at the end._
 
+_Second pass, 14 December 2026. The owner took every default in the open questions. Five more research passes then worked out how to handle each risk: experiments in node against the installed three 0.187 and three-vrm 3.5.5 (190 tests, kept in scratch, none in the repo), and reads of the VRM add-on's source and CI, Blender's source, three.js, Chromium and Microsoft's Win32 documentation. Their answers are folded into the design, the slices and § Risks, which now says for each risk how it is handled, what checks it, and what to fall back to. Claims that could not be checked are marked unverified._
+
 ---
 
 ## Goal
@@ -144,10 +146,12 @@ He also bows, fidgets, listens, and answers moods with his body.
   - has a scripting API (`bpy.ops.export_scene.vrm`; the humanoid map under `vrm_addon_extension.vrm1.humanoid`);
   - covers MToon 1.0, and spring bones with extended colliders and limits;
   - exports VRM Animation (`.vrma`).
-- **Headless.** Blender runs scripts without its window (`-b -P script.py --python-exit-code 1`). Whether the add-on's export works that way is not documented: M1 proves it.
+- **Headless.** Blender runs scripts without its window. The add-on's own CI does exactly this on Windows: it unzips portable Blender 5.2.0 and runs `blender.exe --background -noaudio --python-exit-code 1 --python …`, and its tests require `export_scene.vrm` and `export_scene.vrma` to return `{'FINISHED'}`. All 14 jobs were green at the v4.10.5 commit, Windows on Blender 5.2, 4.5 and 4.2 included (checked 14 December).
+  - **Order matters.** Blender runs its arguments in the order given, and `-P` reads the exit-code setting when it runs (`creator_args.cc`, checked). So `--python-exit-code 1` must come before `--python`; placed after it, a failed build exits 0.
+  - **A refused export is not an error.** When the add-on's validator finds a fatal problem, the export returns `{'CANCELLED'}` without raising. The script must check the result itself.
 - **Without Blender.** `bpy-vrm-format` on PyPI gives the same API on the `bpy` module. But `bpy` 5.3.1 is Python 3.13 only, and about 1.3 GB.
 - Neither Blender nor VRoid Studio is installed on the owner's PC.
-- **Blender's licence and scripts: unconfirmed.** The plan's reviewer read Blender's licence FAQ as treating distributed scripts that use its Python API as GPL. What is made with Blender (the exported model) is the maker's. blender.org refused automated reads on 13 December 2026 (a bot check), so this is for the owner to confirm (open question 6).
+- **Blender's licence and scripts.** Blender's own repository has asked that published scripts be GPL-compatible since 2017 (commit 2d5935a9c0: such scripts "now are officially required to be compliant with GNU GPL"). Its manual says the GPL applies to Blender, not to the artwork made with it, so the exported model is the maker's. blender.org's licence page still refused automated reads on 14 December (a bot check), so the owner reads it before M2 (the owner's answer 6). Not legal advice.
 - **The placeholder's generator is no route.** `make_placeholder_vrm.py` (standard library, CC0, 585 lines) writes rigid box and ellipsoid parts with no UVs and no textures. Good as a fixture; not a way to make a real model.
 
 **The glyph face fits VRM 1.0 with no new shader.**
@@ -171,7 +175,10 @@ He also bows, fidgets, listens, and answers moods with his body.
   - a look-at target.
   - Only the first animation in a file is read, and non-humanoid nodes are not covered.
 - **`@pixiv/three-vrm-animation` 3.6.1.** `VRMAnimationLoaderPlugin` and `createVRMAnimationClip` make a clip, played by an `AnimationMixer` on `vrm.scene`, with `mixer.update(dt)` before `vrm.update(dt)`.
-- **Versions.** three-vrm 3.6.0 also added `VRMC_springBone_limit`. Adding the animation package beside three-vrm 3.5.5 would likely duplicate `three-vrm-core`, so both move to 3.6.x together.
+- **Versions.** three-vrm 3.6.0 also added `VRMC_springBone_limit`.
+  - `@pixiv/three-vrm-animation` 3.6.1 pins `@pixiv/three-vrm-core` at exactly 3.6.1 (checked on npm). Beside three-vrm 3.5.5 it would install a second core, and the types would likely clash. So both move to 3.6.1 together, pinned exactly.
+  - From 3.5.5 to 3.6.1 the source changed only in the spring bones (the limits) and in WebGPU's MToon. Core, the loader, the WebGL MToon, node constraints and the animation package are unchanged; the shipped bundles agree.
+  - `package.json` has `"@pixiv/three-vrm": "^3.5.5"` today, so any lockfile rebuild would move to 3.6.1 silently.
 - **Motion sources:**
   - Mixamo's raw files may not be redistributed (Adobe's FAQ), so none go in the public repo.
   - CMU's licence says nothing about commercial use.
@@ -211,6 +218,13 @@ A style brief that the scripts build to, and that the renders are reviewed again
   - **Hands:** white shirt cuffs show at the wrist. White gloves, in `#ECE7F8` (the house's text-hi, not pure white).
   - **Below:** black trousers, and black shoes with a faint shine.
 - **Outline and rim.** Outlines near-black and rims black, so `setTint`'s 35% lean and its fresnel rim work as they do today.
+- **What reads at his size.** In his 340×640 window he stands about 420 logical px tall: some 4.5 mm of him to a pixel. A finger is 4–8 px wide and a button 5–9 px. Folds and stitching vanish at that size. What reads is the silhouette, blocks of flat colour, layers the outlines can show, and pose, and those are what scripts do well.
+- **Authoring rules that keep him cheap to draw** (free, and checked by `fritzModel.test.ts`):
+  - the clothes are the body: no hidden body under them, and no hidden surfaces (shirt under vest under coat) left in;
+  - outlines on the outer shells only. MToon draws each outlined part twice, skinning and all;
+  - no outline on the glyph discs, props, spectral hands or buttons. A prop collapsed by its morph but still outlined would leave a speck at his hand;
+  - no morph targets on the body, which cost on every vertex of their mesh;
+  - props as meshes of their own.
 - **Wisps.** Thin smoke at the cuffs and the coat's hem, in the accent's colour at low alpha. A few at rest at rich motion; a burst when he hops.
 - **Living tails.** Spring bones, plus a slow drift of their own at rich motion: their gravity direction wanders a few degrees over tens of seconds, so they seem to breathe. At ambient and functional they are plain springs. three-vrm exposes each joint's settings; M6 confirms this works.
 - **Spectral hands.** A second pair of gloves, see-through and glowing in the accent, that appear for chores.
@@ -244,7 +258,13 @@ His expressions are bound to the glyphs, under the names the code already drives
 
 The face does need four code changes (M3):
 - the gaze starts at the file's `lookAt.offsetFromHeadBone` instead of `EYES_ABOVE_HEAD`;
-- **the accent multiplies the glow.** The glyph emissive is authored in greyscale, and the moods' binds brighten or dim that grey. After `vrm.update`, a new channel in `setTint` multiplies each glyph material's emissive by `--indigo`. Replacing the colour instead would erase the binds. M1 proves this exact order;
+- **the accent multiplies the glow.** The glyph emissive is authored in greyscale, and the moods' binds brighten or dim that grey. Replacing the colour instead would erase the binds. Settled by experiment (exact over 1,000 frames, two moods at once, and a theme change mid-run), with four rules:
+  - only materials named `Glyph…` (the build names them) are touched, so the owner's VRoid emissives are left alone;
+  - the constructor keeps each glyph material's own emissive before any update. Kept later, a first `setTint` during a mood would keep a brightened value;
+  - `setTint` sets each glyph material to its own emissive × the accent (`--indigo`, as a linear colour);
+  - the glyph materials an `emissionColor` bind owns are multiplied by the accent again every tick, right after `vrm.update`, beside today's rim and outline re-lay. Unbound ones are only ever set in `setTint`, so nothing compounds.
+  - `setTint` ends with one `expressionManager.update()` and that re-lay, so the frame `fit()` draws straight after dressing shows the mood. Today's bound rims have the same one-frame gap, which this closes too.
+  - **Each glyph material is used by exactly one mesh part.** three-vrm's VRM 1.0 loader collects materials by walking the scene and doesn't drop duplicates, so a shared material gets each bind twice: in the experiment, a mood at 1 reached 1.4 instead of 0.9, and a doubled scale bind would knock `aa` off centre;
 - a mood eases in over 330 ms instead of 300 (`IN_MS` in `face.ts`), for every model;
 - each glyph material turns at its authored speed times the motion factor. At functional motion the rings stand still, while blink, speech and moods still show, as the face does today.
 
@@ -253,12 +273,40 @@ The face does need four code changes (M3):
 - **`desktop/model/` holds the Python scripts for Blender.**
   - `build_fritz.py` and its helpers: body, clothes, head and face, glyph texture, rig and weights, springs, expressions, props.
   - One script per clip, under `anims/`.
-  - A `README.md` saying how to run them: `blender -b -P desktop/model/build_fritz.py --python-exit-code 1 -- --out …`.
-  - The Blender and add-on versions are pinned in the script, which refuses any others.
+  - `review.py`: the renders and the numbers that gate an export (below).
+  - **`design/` holds what makes him Fritz, as data:** the proportion table (`params`), the garment profiles, the palette, the glyphs' strokes and the clips' key poses. The scripts are generic builders that read it. This split is what lets the scripts be GPL while his design stays reserved (the owner's answer 6).
+  - A `README.md` saying how to run them.
+- **Pinned tools, outside OneDrive:**
+  - Blender 5.2.5 LTS (supported to July 2028), from the portable zip `blender-5.2.5-windows-x64.zip` (387 MiB, sha256 `1fad54a676c3bb08fdcb5a2ae1eaaf02f8c492af02bd5ca292bcdbb28b6bb29a`), unpacked to `%LOCALAPPDATA%\Programs\blender-5.2.5\` with an empty `portable\` folder beside `blender.exe`, so it keeps no settings anywhere else.
+  - The add-on's release zip `VRM_Addon_for_Blender-Extension-4_10_5.zip` (1.6 MB, sha256 `5f0dd6a277f33961cc453ca401d36ae99272f6bcd06994e8c375d2b922b44bf1`), unzipped beside it. It is a copy of the add-on's `src/io_scene_vrm`.
+  - `desktop/model/README.md` repeats the hashes, and both downloads are checked against them.
+- **The command,** in this order:
+  `blender.exe --background --factory-startup -noaudio --offline-mode --disable-autoexec --python-exit-code 1 --python desktop\model\build_fritz.py -- --addon-dir … --out …`, then check the exit code.
+- **What the build script does,** raising on any failure:
+  1. refuses any Blender but 5.2.5, and any add-on but 4.10.5 (read from its `blender_manifest.toml`);
+  2. puts the add-on folder on `sys.path` and enables it with `addon_enable(module="io_scene_vrm")`, then `read_homefile(use_empty=True)`, as the add-on's own tests do. `--factory-startup` keeps any installed copy out;
+  3. builds him, keeping every exported mesh visible (the exporter skips hidden ones);
+  4. requires `vrm.model_validate` and then `export_scene.vrm` to return `{'FINISHED'}`, and the file to start with `glTF`;
+  5. the clip scripts do the same with `export_scene.vrma`.
+  - **`--check`** rebuilds into scratch and compares with the committed file through the add-on's own `vrm_diff` at its tolerance (0.00055). Reproducible within that tolerance, not byte for byte: Blender's Python ignores `PYTHONHASHSEED`, so nothing may take its order from a set.
 - **Output, committed:** `desktop/public/fritz.vrm` (his body) and `desktop/public/anims/*.vrma` (his clips).
-  - The repo is public with no licence, so the model and clips are all rights reserved, and `desktop/LICENSES/fritz-model.txt` says so.
-  - The file's VRM meta says the same: avatar permission for the author only, no redistribution, no modification, credited as the owner chooses (open question 1).
-  - The scripts' own licence waits on open question 6 (Blender and GPL).
+- **Licences** (the owner's answer 6):
+  - every script starts `# SPDX-License-Identifier: GPL-3.0-or-later` with a copyright line, and `desktop/model/COPYING` holds the GPL text;
+  - `desktop/model/design/` is all rights reserved, with a `NOTICE` saying so, and nothing in it carries the SPDX line;
+  - `fritz.vrm` and the clips are all rights reserved. `desktop/LICENSES/fritz-model.txt` names the three parts;
+  - the file's VRM meta says the same: avatar permission for the author only, no redistribution, no modification, credited as the owner chooses (the owner's answer 1);
+  - the glyphs are stroke data in `design/`, never geometry written into a script. The MIT sigils from DivoraVoiceMod can sit beside GPL code with their notice kept, and the add-on (MIT or GPL-3.0) adds no constraint.
+  - A vitest checks the SPDX line on every `desktop/model/**/*.py` and its absence under `design/`.
+- **How the scripts model him.** Box-modelled from one proportion table, the way low-poly characters are built by hand:
+  - **the proportion table** (in `design/`): a head unit of 1.9 m ÷ 8.5, then heights, widths and lengths for every landmark, each with a ±2% tolerance;
+  - **the armature** from the same table, in an exact T-pose with the fingers spread a little, mapped through `vrm1.humanoid.human_bones.<bone>.node.bone_name`, with `humanoid.pose` set to `restPositionPose`;
+  - **helper bones** at the shoulders and elbows: a copy of the upper or lower arm, turning half as far through a Copy Rotation constraint (`ADD`, local to local, influence 0.5). The add-on exports that as a VRM rotation constraint, and three-vrm 3.5.5 already runs those inside `vrm.update`, after expressions and before springs (both checked in source). It is the standard fix for joints that collapse, at no desk cost. M1 proves the round trip;
+  - **a closed cage, then one level of subdivision:** the torso as superellipse rings, with arms, legs and neck extruded from patches of its faces so the joins are all quads; an egg-shaped head with the hollow inset into its front; fingers extruded from the palm. Each ring is rescaled over three passes until the subdivided mesh meets the table;
+  - **clothing as geometry steps,** which is what reads as cloth in toon style: the vest's V inset, the coat's front edge standing proud, the cutaway at the waist, lapels shrink-wrapped onto the chest, the tails as solidified strips, buttons placed by ray cast, and sharp edges only at garment borders;
+  - **one palette atlas** (256² base and shade), each part's UVs collapsed onto its swatch;
+  - **weights written on the cage** from the table (each ring tagged with its two bones and a blend), which the subdivision smooths. Overlays (lapels, buttons) take their weights by Data Transfer; props are wholly on their hand bone. Then clean, limit to 4 influences, normalise. Automatic weights run on a copy only, as a cross-check;
+  - **no cloth simulation and no third-party base mesh.** Folds are invisible at his size and cost triangles, and a borrowed mesh breaks this plan's rule.
+  - **A seam for an artist.** `build_fritz.py --piece coat=…` takes an imported part in place of a generated one, so an artist could remodel only the coat or the hands while the scripts keep the rig, weights, face, springs and export (risk 1's fallback).
 - **Load order** (M2):
   1. `avatar.vrmPath`, or `fritz.vrm` in app data: the owner's override, as now;
   2. then `desktop/public/fritz.vrm`;
@@ -274,34 +322,64 @@ The face does need four code changes (M3):
   - springs with colliders;
   - the placeholder's shape checks (2–6 hit boxes, arms under 0.6 of the width, nothing over his head), which the tails, props and hands could break;
   - at most 30k triangles (the sample has 27k), at most 12 materials, and textures no bigger than 1024². Vitest runs in node, where GLTFLoader can't decode images, so texture sizes are read from the GLB's own bytes;
-  - a file of at most 6 MB. The installer bundles `public/`, so it grows by as much.
-  - A second test parses each committed `.vrma` against the model and checks it stays inside the rest box.
+  - a file of at most 6 MB. The installer bundles `public/`, so it grows by as much;
+  - a height of 1.85–1.95 m; at most 4 influences per vertex, normalised; at least 4 node constraints (the helper bones);
+  - at most 32 draw calls (geometry groups, outlines included); no outlined material on the glyph discs, props or spectral hands; no morph targets on the body's meshes;
+  - within each expression, each (material, type) pair and each texture-bind material appears once; glyph emissives are grey (r = g = b); each glyph material is used by one mesh part;
+  - every mesh is skinned, and with every prop expression at 0 his precise rest box equals his box without props to within 1 mm.
+  - **A second test plays each committed `.vrma` on the model,** at 10 Hz plus its first and last frame, and projects his triangles through the page's own camera (340×640, the same framing). Every corner must stay inside the window's sides, less a pad, and below the bubble's headroom. Each clip's reach is recorded in `acts.ts`. Each clip's first and last keys must be within 1° of his rest, and no clip may carry `blink`, `aa`, mood or look-at tracks: the actor drives those itself.
   - CI never runs Blender.
-- **Checking his look.** Two kinds of picture, both in the scratch folder and never committed:
-  - Blender's own quick renders, while building;
-  - the truth: a dev-only viewer page, `desktop/model/viewer.html`, on the Vite dev server. It loads the file with the app's own three-vrm and MToon. In the browser pane it shows front, side, back and three-quarter stills, and plays clips.
-  - It stays out of the build with no config change (`vite.config.ts` lists its inputs explicitly), and out of `check-paced.mjs`'s pages.
-  - The owner reviews those stills at each slice.
+- **Checking his look.** Numbers first, then pictures, then the owner's eye.
+  - **`review.py`** (run headless) renders orthographic front, side, back and three-quarter views with head-unit guide lines, in his rest pose and in a bow, reading and a snap. Silhouettes come from the alpha channel, so they don't depend on the render engine.
+  - It writes `metrics.json`, which gates the export: height and head count, every ring's width against the table, the hem, knee and fingertip heights, the budgets above, no non-manifold edges on closed parts, no self-intersection in the rest pose, the shoulder ring at rest keeping at least 0.9 of its T-pose girth, and each silhouette matching the table's outline (intersection over union at least 0.92).
+  - Workbench renders need a GPU context, which a logged-in desktop has. Whether EEVEE renders headless on Windows in 5.x is unverified; Cycles on the CPU always works and is the fallback.
+  - **The truth:** a dev-only viewer page, `desktop/model/viewer.html`, on the Vite dev server. It loads the file with the app's own three-vrm and MToon. In the browser pane it shows stills from every side, at desk scale (420 and 850 px tall) and with each accent, and plays clips. It stays out of the build with no config change (`vite.config.ts` lists its inputs explicitly), and out of `check-paced.mjs`'s pages.
+  - **The owner's checkpoints:**
+    - **C0,** before Blender is installed: a 2-D model sheet (front, side, back) drawn from the proportion table and shown in the browser pane. Proportions are cheapest to change here;
+    - **C1:** the grey mannequin's silhouettes, with the numbers;
+    - **C2:** clothed, in flat black only. The brief's own test: does he read as a butler;
+    - **C3:** a flat-colour turnaround, and the hands close up in four poses;
+    - **C4:** the viewer's stills at desk scale, with the deformation poses;
+    - **C5:** the last pass, after the owner's fixes.
+  - Every picture stays in the scratch folder and is never committed.
 
 ### His animations
 
 - **Clips** are keyed by bpy scripts and exported as VRMA, so they are reproducible and the repo's own.
   - Each is short (0.6–3 s), and starts and ends near his rest pose.
   - Any glow a clip changes (the conjuring flare, the spectral hands appearing) eases over at least 330 ms; the clip scripts enforce it.
-  - Each stays inside his rest frame, because the window frames him at rest and the hit shape is measured at rest. The build measures each clip's reach against the rest box, and CI checks it again (the `.vrma` test above).
+  - **The limit is his window, not his rest box.** At 340×640 he has 0.398 of his height free on each side. Measured on the placeholder, a 35° bow and a reach 45° down both leave the rest hit shape yet stay inside the window, while an arm straight out leaves the window by 28 px. So each clip is checked in screen space (the `.vrma` test above), with about 5% spare for springs and tails, which CI doesn't simulate.
+  - At run time the director skips a clip whose recorded reach is wider than the window allows now, which covers a window narrowed in Arrange.
+  - **The hit shape stays the rest shape.** It is not measured again during clips (4.6 ms at 30k triangles, plus the IPC), and poses are not unioned into it, which would catch clicks beside him at rest. A hand reaching outside it lets clicks through, which is harmless.
 - **Runtime** (M4):
-  - three-vrm and `@pixiv/three-vrm-animation` move to 3.6.x together.
-  - `VrmActor` gets an `AnimationMixer`.
-  - **Breath and look become offsets.** Today they set rotations outright, so run after the mixer they would overwrite a clip: the bow, weary's dropped shoulders, the listening lean. Instead:
-    - each tick, every bone the playing clip doesn't bind goes back to its rest rotation, so offsets never pile up;
-    - breath and look are then added on top of whatever pose is there;
-    - a clip can claim a bone (the head while he reads, say), and the gaze's share on it fades out while claimed.
-  - Each tick runs, in order:
-    1. `mixer.update(dt)`, with unbound bones reset to rest;
-    2. the procedural offsets: breath, look, and the head's share of the gaze;
-    3. `vrm.update(dt)`, then the glyph tint.
+  - three-vrm and `@pixiv/three-vrm-animation` are both at 3.6.1 by then (M2's first commit).
+  - `VrmActor` gets an `AnimationMixer` on `vrm.scene`, in the normal blend mode.
+  - **Breath and look become offsets.** Today they set rotations outright, so run after the mixer they would overwrite a clip: the bow, weary's dropped shoulders, the listening lean. The experiments found four traps in the obvious ways to do it:
+    - three's mixer writes a bone only when its value changes from the last tick, so resetting bones to rest before `mixer.update` makes a held pose snap to rest (a held 8° lean read 0° from its fourth frame);
+    - offsets laid on after the mixer and never taken off compound on a hold;
+    - `resetNormalizedPose()` resets to the T-pose, not his arms-down rest;
+    - and the mixer keeps each bone's value at `play()` to fade back to. Called between ticks, that value includes the gaze's turn, and the head jumped 12° → 22° on the first faded frame.
+  - **So each tick runs, in order** (measured: his idle matches today's to within 3.4e-6° over 60 s, on the VRM 1.0 and 0.x rigs; a held lean stays exactly 8°; 0.014 ms a tick):
+    1. every humanoid bone goes back to the base kept last tick, which takes last tick's offsets off. A held clip value survives, since the mixer leaves it alone;
+    2. clips the director asked for since the last tick start now, so the mixer keeps their un-offset values to fade back to. The director's `play()` only queues;
+    3. `mixer.update(dt)`;
+    4. a clip near its end fades out over 0.25 s, and one that has finished is stopped. Nothing writes its bones: three hands back only the bones no other clip still plays;
+    5. each bone's base is kept;
+    6. the gaze's free share of the head is 1 minus the weight of any playing clip that claims it. Claims are declared per act in `acts.ts`, not guessed from tracks: the exporter keys every bone that isn't at identity, so every clip keys his lowered arms;
+    7. the offsets go on in each bone's own frame: breath on the chest, upper chest, shoulders and the head's nod; sway on the hips (× motion); gaze pitch, yaw and tilt on the head (× the free share). The product equals today's Euler angles exactly;
+    8. blink, mouth and face, then `vrm.update(dt)`, then the glyph tint.
+  - Rest means his arms-down rotations, kept once right after `restPose()`.
   - Clips crossfade in and out of the procedural rest over 0.25 s.
-  - The mixer and the effects are disposed with the old model on `avatar:reload`.
+  - **No look-at track in a clip.** `createVRMAnimationClip` adds a look-at proxy to `vrm.scene` if one is missing, and a look-at track would fight the cursor gaze. The clip scripts refuse one.
+  - On `avatar:reload`, `mixer.stopAllAction()` and `mixer.uncacheRoot(vrm.scene)`, and the effects are disposed with the old model.
+  - **Fallback:** additive clips (`makeClipAdditive`) through the same eight steps, if clip rests can't be kept matched to `ARM_DOWN` and `FOREARM_BEND`.
+  - **`bounds()` returns the rest box kept in the constructor,** instead of relying on three caching each skinned mesh's box as it does today.
+  - **Relaxed fingers.** VRM keeps a T-pose with straight fingers, and `restPose()` never curls them. It gains a light curl (about 10°, 15° and 10° along each finger, thumbs untouched), skipping bones a model lacks. That reaches every model, the owner's VRoid sample included.
+- **Pace** (M4). He draws at 15 fps when nothing moves fast, and 30 otherwise.
+  - Frames per second and canvas pixels are the big levers on his GPU cost; triangles and materials are small ones (risk 4).
+  - A pure `paceFor()` in `src/avatar/pace.ts`, tested like `state.ts`, returns 30 while any of these hold: a turn in flight, the bubble shown, a clip playing or fading, an effect alive, a blink, the mouth open, a mood easing, the gaze not yet settled, or Arrange. It keeps 30 for 1.5 s after the last of them, so springs settle, and returns 15 otherwise. `PacedLoop.setFps` already exists, and the wallpaper switches rate the same way.
+  - At 15 fps his idle moves at most about 0.3 px a frame (breath, sway, the rings), which shouldn't step visibly. The owner checks that in M4.
+  - **The springs step at 1/30 s whatever the frame rate.** Their inertia term is applied once per step, not scaled by time (three-vrm-springbone, checked), so at 15 fps `vrm.update` runs twice with half the step. At 30 fps that is exactly today's single step.
 - **A director** (`src/avatar/acts.ts`), pure and tested like `state.ts`:
   - one act at a time;
   - what starts and ends each act, and what it plays at each motion level;
@@ -313,8 +391,10 @@ The face does need four code changes (M3):
 - **Props and spectral hands live in the VRM**, hidden until called.
   - Each prop is a mesh weighted wholly to a hand bone, collapsed by a morph target until a custom expression (`prop_tome`, `tome_open`, `prop_quill`, `prop_watch`, `hands_spectral`) opens it. VRMA clips animate custom expressions, so each clip brings its own prop.
   - The spectral hands are a see-through pair, weighted to his real hands but set beside them, so they work in step with his own. One mechanism, and no extra bones.
-  - If that reads poorly in the viewer, M5 can give them nodes of their own, moved by the director. That choice is the owner's to approve (open question 3).
-- **Effects** (wisps, the dissolve) are drawn in the same canvas and tick, but kept outside `vrm.scene` (in the three.js scene beside it), because neither `bounds()` nor the hit shape honours render layers.
+  - If that reads poorly in the viewer, M5 can give them nodes of their own, moved by the director. That choice is the owner's to approve (the owner's answer 3).
+- **Effects** (wisps, the dissolve) are drawn in the same canvas and tick, but **never under `vrm.scene`, not even hidden**: three's `Box3` ignores `visible`, and in the experiment a hidden mesh or a point cloud there raised `bounds()` from 1.73 to 2.6. They live in the three.js scene beside it. One that must follow a bone copies the bone's world matrix after `vrm.update`.
+  - **Wisps:** a few scrolling-texture ribbons or a few small sprites, never soft point clouds. Idle wisps drift at most 15 physical px a second (1 px a frame at 15 fps). Sprites cover at most 15% of the canvas at rest, and at most all of it in a burst of 0.6 s or less.
+  - **The dissolve** uses separate variant materials, compiled at load while he is hidden and swapped in when he hops. Switching shader defines at hop time would recompile MToon mid-hop, and a discard left on all day costs every frame.
 - **The dissolve is technique only.** Codrops' article shows the method (a noise threshold with an edge band); no code is copied, so nothing goes in `LIFTED.md`.
 
 | Act | When | What he does |
@@ -339,7 +419,7 @@ The face does need four code changes (M3):
 - **No new cap.** An older desk refuses a welcome whose caps it doesn't know, so a cap would lock it out. The optional field is enough: an older desk ignores it, and a newer desk with an older brain just doesn't act.
   - `companion_protocol.py` changes, and `protocol.ts` is regenerated.
   - The fixtures gain a progress frame with `act` and one without.
-- **The desk handles `reminder` for the first time:** the watch, plus the reminder's text in his bubble as a reply's text would be. Never spoken (open question 2).
+- **The desk handles `reminder` for the first time:** the watch, plus the reminder's text in his bubble as a reply's text would be. Never spoken (the owner's answer 2).
   - It has no `turn_id`, so it comes into the turn reducer as an event of its own, as the *unheard* note does (`state.ts`), not as a turn frame.
   - During a turn in flight it waits for that turn's end; while he is parked it waits, as his bubble does.
 - **Only `desk_note` places anything today.** The table names the card each tool changes, so a later tool that changes another card hops there with no new desk code.
@@ -350,30 +430,60 @@ The face does need four code changes (M3):
 When an act says `place` with a card:
 
 1. **May he go?** The page calls a new avatar-only command, `avatar_visit`, naming the card.
-   - **Where the card is.** The primary monitor's scene page reports each drawn card's rectangle, as it already reports their sizes (an extension of `widget_sizes_seen`). This way the shell never repeats the layout's defaults and clamps in Rust.
-   - It picks a spot beside the card, on the side facing the middle of the screen, kept inside the work area.
+   - **Where the card is.** The primary monitor's scene page reports each drawn card's rectangle, as it already reports their sizes (an extension of `widget_sizes_seen`), so the shell never repeats the layout's defaults and clamps in Rust.
+     - Rectangles are in physical px from the monitor's corner, rounded outward (CSS px × the page's uncapped `devicePixelRatio`, the `wallpaper:fritz` convention), and they include the card's scale.
+     - They are sent when a card moves in the layout as well as when it resizes: a move is not a resize.
+     - The shell adds the primary host's screen origin. It refuses unless the scene's reported work-area size and scale match the primary now, and the host still sits at the monitor's corner.
+   - **The spot** (a pure `spot_beside`): beside the card on the side facing the middle of the screen, 12 px off at 100%, his feet level with the card's foot. His body's extent comes from his hit boxes. It is clamped into the work area; if he would still overlap the card, it tries the other side, and with no room he does it where he stands.
    - It refuses, with a reason, unless all of these hold:
-     - the study scene is on and drew the card;
-     - Fritz stands on the primary monitor (so no DPI change);
-     - he is Locked, shown and not parked;
+     - the study scene is on and drew the card, with at least half the card on the primary's work area;
+     - his window's DPI is the primary's, his window is on the primary, and the spot lies wholly inside its work area. A move that keeps the size inside one monitor can't send `WM_DPICHANGED`, so his scale can't change;
+     - he is Locked, shown and not parked, and the display is on;
      - no fullscreen app covers the primary monitor;
-     - no window covers the card. This is a new rectangle test: it walks the top-level windows from the top down, skipping Fritz's own and click-through ones, and asks whether any visible one overlaps the card. `covered_at` doesn't fit, since it tests one point above one hwnd.
-2. **Out.** He dissolves into wisps and the glyphs collapse: 0.6 s, or a fade at ambient.
+     - **no window covers the card.** A new pure test, `card_covered`, over a thin Win32 walk of the top-level windows from the top down (`GetTopWindow`, then `GetWindow(GW_HWNDNEXT)`, as `next_app_window` already walks, capped at 2048; `EnumWindows` promises no z-order). It stops at `Progman`, below which all is wallpaper.
+       - **Skipped:** his own window; windows not visible, or minimised; cloaked ones (other virtual desktops, suspended apps, the closed Start menu: visible in name but cloaked); click-through ones; layered ones with alpha 0; the desktop-icon layer; the taskbar, since the card is first clipped to the work area; zero-area windows.
+       - **Counted:** everything else, including other apps' topmost windows, menus, tooltips, toasts, the Start menu while open, and Fritz's own Settings and prompt.
+       - Each window's frame comes from `DWMWA_EXTENDED_FRAME_BOUNDS`, since `GetWindowRect` adds about 7 px of invisible border. The process is per-monitor aware, so all of it is physical px.
+       - Covered if any counted frame meets the card shrunk by 4 px at 100%. A walk that loses its place or hits the cap counts as covered.
+       - The log names a blocker by class and pid, never a title, so a window that always blocks shows up in M7.
+     - `covered_at` doesn't fit: it tests one point above one hwnd, for the mouse hook.
+2. **Out.** He dissolves into wisps and the glyphs collapse: 0.6 s, or a fade at ambient. Then at least 4 paced frames with nothing drawn.
    - The page tells the shell through a new command, `avatar_presence` (vanished or shown).
-   - `wallpaper::shown` takes it into account, so the circle fades rather than sliding across the screen. The circle stays hidden at the card (the portal ring marks the spot), and finds him again at home.
-3. **The move.** The shell moves the window as a park does, under a visit state of its own. **Home and live spots part ways** for the visit's length:
-   - **home** feeds the saver and reopening the window, so a visit spot is never saved;
-   - **live** (the visit spot) feeds the cursor gaze, the cover watch and the prompt's placement;
-   - a park during the visit sends him home;
-   - Arrange or Hide ends the visit at home first.
+   - While he is vanished, his hit shape is empty and the mouse hook stays out, so clicks pass through where he stood. A cloak leaves the window visible to `IsWindowVisible`, so the hook's own check wouldn't notice.
+   - The circle fades at home and snaps back there: the wallpaper's look gets `shown = open && !parked && no visit`, and keeps his home spot. Reporting the card spot while it fades would slide the fading circle across the screen. The portal ring marks the card.
+3. **The move: cloaked, so the page's timing never decides what shows.** The page can't know when a frame is on screen (no `requestAnimationFrame`, and no other present callback), and WebView2's frames cross three processes, so a move too soon could leave a ghost of him at the card.
+   - On vanished, the shell cloaks his window (`DWMWA_CLOAK`: still composed, never shown, and still visible to Windows, so z-order, topmost and focus are untouched; Firefox does the same for new windows). It sets a mirror bit so the hook stays out.
+   - On a worker thread it checks the grant again, calls `DwmFlush` once, then moves the window with one `SetWindowPos`, size unchanged, never a park (a park stops his loop and rewrites home). It reads the rectangle back; a mismatch sends him home.
+   - The page draws 2 more empty frames there (the painted handshake's counter), then reports shown. The shell uncloaks, and only then does he reassemble.
+   - Hiding through WebView2's controller is rejected: Chromium throttles a hidden page, which would stall the loop. `BROWSER_ARGS` already turns off occlusion tracking, so a cloak shouldn't throttle it either (unverified live: M7 checks it).
+   - **Fallback,** if the cloak fails (logged once): no cloak, at least 6 empty frames and two `DwmFlush` calls before the move.
    - A summoning ring flares on the scene at the destination (a new `wallpaper:portal` event).
 4. **In, and place.**
-   - After one painted frame at the new spot, he reassembles and turns to the card.
+   - He reassembles and turns to the card.
    - When the desk card's new `at` arrives, he lays the note on it with a gesture, the spectral hands helping. If no new `at` comes within 3 s (the tool refused, say), he goes home without the gesture.
    - His bubble goes with him, since it is in his window.
-5. **Home.** Out, `avatar_visit_home`, in, and the circle finds him again.
+5. **Home.** Out, `avatar_visit_home` (cloak, move, the empty frames, uncloak), in. If his home's size differs from his size now (a DPI change during the visit), the shell resizes and moves him while cloaked.
+
+**The visit is a pure state in the overlay machine.** `Visit{gen, card, spot, back, stage}`, its stages running Granted → Leaving → AtCard → Returning → none.
+- **Inputs:** the ask (only when painted, Locked, not parked and no visit on), presence, going home, a timeout, and the existing park, mode, close and destroyed.
+- **Effects:** cloak, uncloak, the move, a timer, the portal, and emits.
+- **Timeouts:** 2 s to vanish, 2 s to show, at the card 3 s for the `at` plus about 3 s for the gesture (8 s at most), and 2 s to show at home, after which he is uncloaked regardless.
+- **Aborts:**
+  - a park (the cover watch, or the owner's Hide): move home, park, then uncloak, so he never flashes at home;
+  - Arrange, a scale change or a timeout: move home, uncloak, and tell the page, which snaps him visible;
+  - close or destroyed: the visit is dropped, and the cloak dies with the window.
+- **Home and live spots part ways** for the visit's length. `standing()` feeds six readers today:
+  - **home** (the visit's `back`) feeds the saver, reopening the window, and the circle;
+  - **live** (the visit spot) feeds the cursor gaze, the cover watch and the prompt's placement;
+  - `park()` and closing read the visit's `back`, never the window's bounds, so a visit spot is never saved as home.
 
 **Wiring.** `avatar_visit`, `avatar_visit_home` and `avatar_presence` go in `wire.fixture.json`'s `commands` and in `capabilities/avatar.json`'s list, and each checks its calling window (`from_the_avatar`). `wallpaper:portal` and `avatar:greet` go in its events, and the count test moves from 24.
+
+**Tests.**
+- The overlay machine: a table of every stage × input, with a stale instance or generation ignored. Over random sequences: every visit ends with an uncloak after its last move, a park never comes before the move home, and `back` never changes.
+- Pure functions: `spot_beside` (both sides, the clamps, no room), the card on screen at scales 1.25, 1.5, 1.75 and 2.25, and `card_covered`'s skip and count table.
+- Source scans in the style of `the_mirror_follows_every_step`: park and closing read the visit's `back`; each `standing()` reader uses home or live as listed; every move during a visit follows a cloak; the hook's `why_off` checks vanished.
+- The page, with a fake invoke: dissolve → vanished → 2 frames → shown → reassemble; the visit ending mid-dissolve snaps him visible; a new turn calls `avatar_visit_home`.
 
 **At any doubt, he goes home.**
 - The shell sends him home at once on a refusal, a timeout, a park, Arrange, Hide or quitting. The shell, not the page, owns where he is.
@@ -383,38 +493,47 @@ When an act says `place` with a card:
 
 ## The slices
 
-**M0: answers, no code.** The owner's answers (above), plus things only the owner can do or approve:
-- installing Blender (the release the pinned add-on supports, from blender.org, several hundred MB);
-- installing the VRM add-on (from Blender's extensions platform);
-- the npm downloads in M4: `@pixiv/three-vrm-animation` and the three-vrm update to 3.6.x;
-- the scripts' licence (open question 6);
+**M0: answers, no code.** The owner took every default on 14 December 2026. What is left is what only the owner can do or approve:
+- downloading Blender 5.2.5's portable zip (387 MiB, from download.blender.org, checked against its sha256);
+- downloading the VRM add-on's 4.10.5 release zip (1.6 MB, from its GitHub releases, checked against its sha256);
+- the npm downloads in M2: `@pixiv/three-vrm-animation` 3.6.1, and three-vrm moving to 3.6.1;
+- reading blender.org/about/license in a browser before M2 (the owner's answer 6);
 - moving the VRoid sample out of `%APPDATA%\com.divora.fritz\avatar\`, once the owner wants to see the new body.
 
+**C0 needs none of that:** the 2-D model sheet from the proportion table can be drawn and shown before anything is installed.
+
 - **M1, the pipeline spike (model, M).** A block-out script builds:
-  - his proportions, in grey;
-  - a humanoid armature with automatic weights;
+  - his proportions, in grey: a mannequin from the proportion table (Blender's Skin modifier over the joints);
+  - the humanoid armature, with one pair of helper bones and weights written from the table;
   - one glyph ring with UV rotation and an `aa` bind;
-  - all exported headless.
+  - all exported headless, by the command and checks in § How he is built.
 
   The block-out is loaded in the viewer, and, on the owner's say, in the desk through `avatar.vrmPath`. It proves:
-  - headless export works;
-  - three-vrm 3.5.5 parses it;
+  - headless export works on 5.2.5, and fails loudly: a good build exits 0 and writes the file; a build told to raise exits 1; a build missing `hips` exits 1 with the validator's message; two builds give an empty `vrm_diff`;
+  - three-vrm 3.5.5 parses it, the helper bones arrive as node constraints, and they turn;
+  - `review.py` renders headless (Workbench, else Cycles on the CPU) and writes `metrics.json`;
   - the ring turns, and the `aa` scale bind stays centred;
-  - a mood's greyscale emissive bind survives the accent multiplied on after `vrm.update`;
-  - and it measures the GPU cost against Spike 0's figure (`spike0-gpu.ps1`).
+  - a mood's greyscale emissive bind survives the accent, by the rules in § The glyph face;
+  - **the GPU cost,** by § Risks 4's protocol: today's build with the placeholder first, as a new baseline measured that day, then the block-out at 30 fps.
+  - `spike0-gpu.ps1` is fixed first: it divides by the samples taken rather than the seconds asked; it runs 3 times and prints the mean, low and high; it waits 3 s before sampling; it reports each state's busiest second. A dev-only `diagnostics.render` block in settings.json (read at page load, like `diagnostics.foregroundLog`) sets the frame rate, the pixel ratio cap, antialiasing and effects for A/B runs, and can loop an act or a hop.
+  - `src/avatar/springGolden.test.ts` is committed, still under 3.5.5: the placeholder and its VRM 0.x copy, a hip turn and a sideways step, 120 updates, every spring joint's rotation kept at four frames in a fixture.
 
   Written up in `desktop/docs/MODEL-SPIKE.md`. **Gate:** if headless export fails, the owner runs the add-on's export from Blender's own window, on a `.blend` the script saves. Otherwise, changing the route is the owner's call.
 - **M2, his body (model + desk, L).**
-  - The full mesh: clothes, materials, outlines, weights, and springs with leg colliders.
-  - New files: `desktop/public/fritz.vrm`, `desktop/model/`, `desktop/LICENSES/fritz-model.txt`.
-  - The load order, the third `Wearing` value, and `fritzModel.test.ts`.
-  - The owner reviews the viewer's stills. Revisions continue until the owner is happy, each its own commit.
+  - **First commit, the update:** `"@pixiv/three-vrm": "3.6.1"` and `"@pixiv/three-vrm-animation": "3.6.1"`, pinned exactly, with exactly one `three-vrm-core@3.6.1` in the lockfile. The spring golden test, `tsc --noEmit` and vitest must pass unchanged. A lockstep test checks both packages' versions and core pin match.
+  - **M2a, the clothed silhouette (C2):** the full mesh by § How he is built, the budgets in `fritzModel.test.ts`, the load order and the third `Wearing` value. New files: `desktop/public/fritz.vrm`, `desktop/model/`, `desktop/model/design/`, `desktop/LICENSES/fritz-model.txt`.
+  - **M2b, colour and hands (C3):** the palette atlas, outlines on the outer shells, the hands.
+  - **M2c, his springs and deformation (C4):** the tails with leg colliders and limits (a hinge, so they can't swing forward), the viewer's stills at desk scale, and the deformation poses. A limit test pushes gravity forward hard and checks each tail stays within its hinge plus 1°.
+  - Revisions continue until the owner is happy, each its own commit.
 - **M3, the face (model + desk, M).**
   - The glyph texture, the three layers, every bind above, and lookAt type expression.
-  - The desk's gaze origin, the accent multiplied on the glyphs, the mood's 330 ms ease, and the motion-scaled turning.
+  - The desk's gaze origin, the accent rules, the mood's 330 ms ease, and the motion-scaled turning.
+  - A theming test: after N updates with `setTint` called mid-run, each bound glyph's emissive is the accent × its blended grey to 1e-6, an unbound glyph stays constant, and other materials are untouched.
 - **M4, the clip runtime (desk + model, M).**
-  - three-vrm and three-vrm-animation move to 3.6.x. The springs are checked again, and their limits are now honoured: a hinge, so the tails can't swing forward.
-  - The mixer, breath and look as offsets, the director, and effects kept outside `vrm.scene`.
+  - **First, a golden idle trace** from today's code: the 8 posed bones at 1 Hz for 60 s under a fixed gaze and phase script. The new runtime must match it within 1e-4°.
+  - The mixer and the eight-step tick, the director, `bounds()` from the kept rest box, and effects kept outside `vrm.scene`. Tests: a held pose doesn't drift; he returns to idle after a clip; overlapping clips; a `play()` between ticks doesn't double the head's turn.
+  - The pace tier and the springs' fixed step. Tests: `pace.test.ts` (every busy reason gives 30, the 1.5 s linger, idle gives 15); 3 s of springs at 15 fps against 30 fps within 1 mm on the placeholder, a test that must fail without the fixed step.
+  - The relaxed finger curl in `restPose()`.
   - The `.vrma` test.
   - The first clips, which need nothing from the brain: the bow (with `avatar:greet`) and the listening pose.
 - **M5, his work (brain + desk + model, M).**
@@ -422,23 +541,27 @@ When an act says `place` with a card:
   - The props and the spectral hands.
   - Clips for read, write, watch, conjure and snap.
 - **M6, the eldritch touches (desk + model, M).**
-  - The wisps.
-  - The dissolve: MToon shader injection, or a plain fade if that proves fragile.
+  - The wisps, within their area and speed caps (`wisps.test.ts` checks the area at each motion level).
+  - The dissolve, as precompiled variant materials, or a plain fade if that proves fragile.
   - The tails' drift, idle fidgets and mood gestures.
 - **M7, the hop (shell + desk + scene, L).**
   - `avatar_visit`, `avatar_visit_home` and `avatar_presence`, with their wiring.
-  - The visit state in the overlay machine: home and live spots, the saver, park, Arrange, Hide and cover.
-  - The scene's card rectangles, the rectangle cover test, and `wallpaper:portal`.
+  - The visit state in the overlay machine, with its tests: home and live spots, the saver, park, Arrange, Hide and cover.
+  - The scene's card rectangles, `card_covered`, `spot_beside`, the cloak, and `wallpaper:portal`.
   - The page's sequence, and the fallback where he stands.
+  - **Live, on the owner's say:**
+    - a debug variable paints the frame before the move solid magenta, and the owner's 60 fps screen recording, stepped frame by frame, shows no magenta at the card in 20 hops; again with the cloak off, to measure the fallback;
+    - the log shows the cloak's result, frames ticked while cloaked (more than 0), and the page still visible;
+    - the cover test: Notepad over the card refuses and is named; the Start menu open refuses, closed allows; a window there on another desktop, or minimised, allows; an auto-hidden taskbar with the card at the bottom edge allows; Settings over the card refuses.
 - **M8, the gate (docs, S).**
   - The README's *His body*: what he is, where his scripts are, how to rebuild him, and the override.
-  - The GPU measured again, with the real model and every effect.
+  - The GPU measured again by § Risks 4's protocol: idle at rich and ambient, speaking, a looped read, a looped conjure, and a looped hop.
   - The owner's checks.
 
 Each slice gets the owner's checks in `plans/owner-checks.md`, as before.
 
 **Order:**
-- M1, M2 and M3 go in that order.
+- C0, then M1, M2 and M3, in that order.
 - M4 can go any time after M2.
 - M5 and M6 need M4.
 - M7 needs M5 (the `place` act) and M6 (the dissolve).
@@ -454,37 +577,61 @@ Each slice gets the owner's checks in `plans/owner-checks.md`, as before.
 - **No guessing tools from notice text.** The brain names the act.
 - **No new speech.** A reminder in the bubble is shown, never spoken.
 
-## Risks, ranked
+## Risks, ranked, and how each is handled
 
-1. **Scripted modelling looks crude.**
-   - A faceless, stylised design is the kindest case for it: there is no face to sculpt. But cloth, folds and hands are hard to get right in code alone.
-   - Mitigation: a block-out first, stills reviewed at every step, and revisions as commits.
-   - Fallback, the owner's call: a commissioned artist working from this plan's brief and the block-out. About £500 to £3,000 and 1–4 weeks; ask for the source file and the right to modify it.
-2. **The add-on's headless export fails, or its API changes.** Versions are pinned, and M1 proves the export first.
-3. **The accent fights the emissive binds.** The binds put `emissive` back every frame, so the accent must be multiplied on after `vrm.update`, over a greyscale glow. M1 checks exactly this. If it fails, the moods move only scale and offset, and the glow is the accent alone.
-4. **GPU cost on a transparent window.** More materials, particles and clips at 30 fps.
-   - Measured in M1 and again in M8, against Spike 0's 5.6%.
-   - Trimmed (fewer particles, the drift off, fewer glyph layers) if it grows past half as much again. That bound is proposed; the owner may set another (open question 4).
-5. **The hop flickers, or lands in the wrong place.** Risks: one stale frame at the new spot, a DPI change, or a card hidden under a window.
-   - He vanishes before the move, and appears only after a painted frame.
-   - Primary monitor only.
-   - The shell owns the visit, and sends him home at any doubt.
-6. **Gestures leave his frame or his hit shape.** Clips are checked against the rest box at build time. A reaching hand outside the hit boxes lets clicks through, which is harmless.
-7. **The three-vrm 3.6 update changes his springs.** It gets its own commit in M4, with both the placeholder's springs and the new model's checked.
-8. **Breath and look turned into offsets change his idle.** Done in M4 before any clip, with the placeholder's idle tests as the check that he looks the same at rest.
+Researched 14 December 2026. Each risk says how it is handled, what checks it, and what to fall back to. Three are now settled by experiment (3, 7 and 8, in node against the installed libraries); the rest have a design and a check in their slice.
+
+1. **Scripted modelling looks crude.** Still the largest risk: Claude's eye on stills is not reliable, and cloth, shoulders and hands are hard in code.
+   - **Handled by:** what reads at his size (silhouette, flat colour, layers, pose: § The look); box modelling from one proportion table, with clothing as geometry steps, weights on the cage and helper bones at the shoulders and elbows (§ How he is built); numbers before eyes (`metrics.json` gates every export); and the owner's checkpoints C0–C5, starting with a 2-D model sheet before Blender is even installed.
+   - **Fallback inside the route:** if the joins at the crotch or armpits pinch, those pieces are built with the Skin modifier and the rest lofted.
+   - **Quality ceiling:** a clean toon figure with a tailored silhouette, on a par with a competent indie low-poly character. Not VRoid's drawn folds, sculpted lapels or expressive hands, but it should read well at 420–850 px.
+   - **Commission when:** C2 (the black silhouette) fails twice; the hands or shoulders are still wrong after three rounds at C3 or C4; or the owner wants him shown over 1,000 px tall. The `--piece` seam lets an artist remodel only the coat or hands, for less than the £500–£3,000 a whole model costs (1–4 weeks; ask for the source file and the right to modify it).
+2. **The add-on's headless export fails, or its API changes.** The add-on's own CI exports headless on Windows with Blender 5.2, so this is now small.
+   - **Handled by:** Blender 5.2.5 LTS and add-on 4.10.5 pinned by hash and refused otherwise; `--python-exit-code 1` before `--python` (the old command had it after, so a failed build would have exited 0); `{'FINISHED'}` required of validation and export, since a refused export doesn't raise; `--check` against the committed file within the add-on's tolerance.
+   - **Why the pin matters:** 27 add-on releases from May to November 2026, and 4.0.0 renamed scripting properties. The add-on supports Blender 4.2 to below 5.4, and CI tests up to 5.2.0.
+   - **Checks:** M1's four (good exits 0, raise exits 1, missing `hips` exits 1, two builds diff empty).
+   - **Fallback:** Blender 5.2.0 exactly (the build the add-on's CI runs), or 4.5 LTS. Last, the owner exports from Blender's window, on a `.blend` the script saves.
+3. **The accent fights the emissive binds. Settled.** Measured: an accent written before `vrm.update` is erased; multiplied on after it, by the rules in § The glyph face, it is exact over 1,000 frames, two moods at once, and theme changes mid-run.
+   - **What remains:** a material shared by two mesh parts gets its binds twice. `fritzModel.test.ts` checks every glyph material is used once and every bind is unique.
+   - **Checks:** M3's theming test.
+   - **Fallback:** no emissive binds on the glyphs; the code sets `emissiveIntensity` from the mood weights, the colour stays the accent, and the binds keep only scale and offset.
+4. **GPU cost on a transparent window.** The owner's bound stands: animating minus parked at most half as much again as the baseline.
+   - **What costs here:** mostly a fixed cost per frame (the MSAA resolve, Chromium's composite, the present, DWM's blend of 870k pixels at 200%), not triangles. So the real model at 30 fps should cost about what the placeholder does, and **frames per second and canvas pixels are the levers.** Inferred from the cost structure: an estimate, which M1 replaces with a measurement.
+   - **Handled by:** the 15 fps pace when nothing moves fast, with the springs on a fixed step (§ His animations); the authoring rules (§ The look); the wisps' area and speed caps and the precompiled dissolve (§ Effects). Antialiasing, the pixel ratio of 2 and `powerPreference: "low-power"` stay as they are.
+   - **Which GPU:** Chromium on Windows renders every WebGL context on its GPU process's adapter, the low-power one by default, so `powerPreference` does nothing today. A Rust test beside the `BROWSER_ARGS` test refuses `--force_high_performance_gpu`, which would move him to the RTX 5080 and keep it awake.
+   - **Protocol (M1 and M8):** `spike0-gpu.ps1` (fixed in M1), 3 runs × 60 s per scenario, on AC power, in the hybrid GPU mode, at 3840×2400 and 200%, with no video playing, the study scene on, and the mouse untouched. Fritz's adapter must be the Intel with the RTX's difference about 0. The page logs its renderer, context attributes and MSAA samples once at load.
+   - **The baseline is measured again in M1.** Spike 0's 5.6% was a 5-second sample, taken before the study scene existed. If today's figure differs by more than the runs' spread, the 1.5× applies to the new figure, and the owner is told.
+   - **The gate applies to the busy state** (30 fps, rich motion, a clip looping, wisps). Proposed budget (estimates until M1): body 6.0, glyph face 0.2, idle wisps 0.8, props and spectral hands 0.4, springs and mixer 0 (they run on the CPU). Busy at most 7.4, under 8.4. Idle at 15 fps is recorded, aiming at 4.5 or less, below today's 5.6. The hop is recorded as its busiest second, softly limited to 15, each leg at most 2 s.
+   - **Fallback, in order:** cut the wisps' area; pixel ratio 1.5 (about a third less of WebView2's share; softer outlines); antialiasing off at 200%; the tails' drift off; one glyph layer fewer. Drawing only the bottom 72% of the window comes last, since it changes the framing, hit shape and bubble maths.
+5. **The hop flickers, or lands in the wrong place.**
+   - **Handled by:** cloaked while away: the shell cloaks his window before the move and uncloaks only after the page has drawn there, so the page's timing never decides what shows; every abort uncloaks last. A card rectangle in physical px with the scale checked; a DPI precondition a same-size move can't break; `card_covered` with its skip and count lists; a pure visit state with timeouts and aborts (§ The hop).
+   - **Unverified until M7:** cloaking a layered, topmost tool window (the documented cases are ordinary and child windows); that a cloak never throttles his page; whether elevated windows report being cloaked.
+   - **Checks:** the machine's table and invariants, the pure functions, the source scans, and M7's live magenta test and cover checks.
+   - **Fallback:** if the cloak fails, at least 6 empty frames and two `DwmFlush` calls before an uncloaked move. A window that always blocks hops shows up in the log by class and pid; a skip list for it is the owner's call.
+6. **Gestures leave his frame or his hit shape.** The limit is the window, 0.398 of his height each side at 340×640, so clips are checked in screen space and the director skips one too wide for the window now (§ His animations). A hand outside the hit boxes is harmless. `bounds()` is kept at rest explicitly, and effects never go under `vrm.scene`.
+   - **Fallback:** measure the hit shape once per clip, lazily at its first play (about 140 ms, once).
+7. **The three-vrm 3.6 update changes his springs. Settled.** From 3.5.5 to 3.6.1 only the spring bones changed, and without a limit their maths differs only by float rounding. The animation package pins core exactly, so both move to 3.6.1 together.
+   - **Handled by:** the spring golden test committed under 3.5.5 in M1; the update as M2's first commit, pinned exactly, with the lockstep test. Limits only act on files that carry them (the add-on writes them), which is the intended change.
+   - **Fallback:** both pinned at exactly 3.5.5 (three-vrm-animation 3.5.5 is on npm, with the same source), and leg colliders instead of limits.
+8. **Breath and look turned into offsets change his idle. Settled.** The eight-step tick (§ His animations) matched today's idle to within 3.4e-6° over 60 s on both rigs, kept a held lean exact, and returned to idle after every clip. The obvious designs failed in four measured ways, which the steps avoid.
+   - **Checks:** M4's golden idle trace, recorded from today's code first, and the drift, return, overlap and between-ticks tests.
+   - **Fallback:** additive clips through the same steps.
 9. **The owner's sample overrides him.** The README and M0 say so. The app never moves that file.
-10. **The scripts' licence.** If Blender's licence does reach distributed scripts, "all rights reserved" can hold for the model but not for the scripts (open question 6).
+10. **The scripts' licence.** Blender's stated position since 2017 is that published scripts must be GPL-compatible, and running a bpy script inside Blender falls on that side. Output is the maker's.
+    - **Handled by:** the scripts are GPL-3.0-or-later and generic; what makes him Fritz (proportions, profiles, palette, glyph strokes, key poses) lives in `desktop/model/design/`, all rights reserved; the model and clips are all rights reserved. Quake's code went GPL while its data files kept their terms, which is the precedent for the split.
+    - **What remains:** anyone may run GPL scripts, so the design data must hold what is his, and review keeps it there. US copyright protects AI-assisted work only where a human made the expressive choices, which weakens "all rights reserved" over anything Claude writes, under any option. Not legal advice.
+    - **Fallback:** the scripts in a separate private repo, with only the model public.
 
-## Open questions for the owner
+## The owner's answers (14 December 2026)
 
-Each has a default, and this plan is written to the defaults. The answers above settle everything else.
+The owner took every default. This plan is written to them; the risk research refined how two of them are carried out (4 and 6).
 
-1. **Credit in the file's meta.** Default: the name on the repo's commits, with the VRM licence fields set to all rights reserved (the author only, no redistribution, no modification).
-2. **A reminder on the desk.** Default: the watch gesture, and the reminder's text in his bubble, never spoken.
-3. **Spectral hands.** Default: weighted to his own hands and set beside them. Nodes of their own only if the viewer shows that reads poorly.
-4. **The GPU bound.** Default: animating minus parked no more than half as much again as Spike 0's 5.6% on the iGPU. (Spike 0 also suggested under 3% on the dGPU, never agreed.)
-5. **How often he fidgets.** Default: once every 40–120 s, at rich motion only.
-6. **The scripts' licence.** The owner chose "all rights reserved" before this came up. The reviewer read Blender's licence FAQ as making distributed scripts that use its Python API GPL; what Blender makes (the model) stays the owner's. Not confirmed: blender.org refused automated reads. Default: the owner reads blender.org/about/license and chooses before M2. Until then, the model and clips are all rights reserved, and the scripts carry a GPL-3.0-or-later notice, the cautious reading. The other choice is to keep the scripts out of the repo.
+1. **Credit in the file's meta:** the name on the repo's commits, with the VRM licence fields set to all rights reserved (the author only, no redistribution, no modification).
+2. **A reminder on the desk:** the watch gesture, and the reminder's text in his bubble, never spoken.
+3. **Spectral hands:** weighted to his own hands and set beside them. Nodes of their own only if the viewer shows that reads poorly.
+4. **The GPU bound:** animating minus parked at most half as much again as the baseline on the iGPU. Carried out as § Risks 4 says: the baseline is measured again in M1 (Spike 0's 5.6% until then), and the bound applies to the busy state.
+5. **How often he fidgets:** once every 40–120 s, at rich motion only.
+6. **The scripts' licence:** the owner reads blender.org/about/license and confirms before M2. Until then, as § Risks 10 says: the scripts carry a GPL-3.0-or-later notice, his design data and the model and clips are all rights reserved. The other choice stays open: the scripts in a separate private repo.
 
 ## Later, not in this plan
 
@@ -495,11 +642,11 @@ Each has a default, and this plan is written to the defaults. The answers above 
 
 ## Decisions to record (proposed for `DECISIONS.md`, continuing from 48)
 
-- **49.** Fritz's own body is built by committed Blender scripts with the VRM add-on. The built model is committed as his default body, all rights reserved; the scripts' licence follows open question 6. A `fritz.vrm` in app data still overrides it, and the CC0 placeholder stays as the tests' fixture and the last resort.
+- **49.** Fritz's own body is built by committed Blender scripts with the VRM add-on, pinned (Blender 5.2.5, add-on 4.10.5) and refused otherwise. The scripts are generic and GPL-3.0-or-later; his design lives as data in `desktop/model/design/`, all rights reserved, and so do the built model and clips, committed as his default body (pending the owner's read of Blender's licence page: answer 6). A `fritz.vrm` in app data still overrides it, and the CC0 placeholder stays as the tests' fixture and the last resort.
 - **50.** His face is glyphs: MToon 1.0 materials turning by their own UV animation, driven by expression binds under the names the code already uses (`blink`, `aa`, `happy`, `surprised`, `sad`, `look*`). Blink and speech move the glyphs; only the moods change their glow, easing over at least 330 ms. The glow is greyscale in the file, multiplied by the theme's accent.
-- **51.** His gestures are VRMA clips keyed by script, played through three-vrm-animation inside the paced loop. Functional motion plays none, and nothing third-party goes in the repo.
+- **51.** His gestures are VRMA clips keyed by script, played through three-vrm-animation inside the paced loop. Breath and look are offsets laid over the clips and taken off each tick. Functional motion plays none, and nothing third-party goes in the repo. He draws at 15 fps when nothing moves fast, with his springs on a fixed 1/30 s step.
 - **52.** The brain names what a tool is doing (`act` on `progress`, as an optional field and with no new cap, so older desks still connect). The desk never reads notice text to guess.
-- **53.** He visits a widget card only when he can see it and reach it on one monitor. The shell owns the visit, a visit never changes his home, and any doubt sends him home.
+- **53.** He visits a widget card only when he can see it and reach it on one monitor. The shell owns the visit, keeps his window cloaked while he is away, never lets a visit change his home, and sends him home at any doubt.
 
 ## Sources (checked 13 December 2026)
 
@@ -520,11 +667,23 @@ Each has a default, and this plan is written to the defaults. The answers above 
 - **Routes not taken:** two artists' public commission pages (2026), for prices; Meshy's pricing and rigging docs (docs.meshy.ai).
 - **Effects:** Codrops, *Implementing a Dissolve Effect with Shaders and Particles in Three.js* (17 February 2025).
 - **DivoraVoiceMod** (github.com/NickSanft/DivoraVoiceMod, master, read 13 December 2026): `SpellCircle`, `SparkLayer`, `styles.css`.
-- **Blender's licence page** (blender.org/about/license): not read. It sits behind a bot check, so open question 6 rests on the reviewer's reading.
+- **Blender's licence page** (blender.org/about/license): not read. It sits behind a bot check, so the owner reads it (answer 6).
 - **Local:**
   - three-vrm 3.5.5 and three 0.187.0 in `node_modules`;
   - the owner's `fritz.vrm`: its own JSON, read and not changed;
   - a search for Blender and VRoid Studio on this PC (neither installed).
+
+**Second pass (14 December 2026).** blender.org, docs.blender.org, projects.blender.org and developer.blender.org refused automated reads throughout, so Blender facts come from its source on GitHub or from secondary sources, as marked.
+- **The VRM add-on:** its `.github/workflows/test.yml` and the Windows run at the v4.10.5 commit; `tests/` (`util.py`, `test_vrm_import_export.py`, `test_vrm_animation_rendering.py`); `exporter/export_scene.py`, `exporter/vrm1_exporter.py`, `editor/validation.py`, `editor/search.py`, `editor/t_pose.py`, `editor/make_armature.py`, `importer/vrm_diff.py`; `CHANGELOG.md`; `blender_manifest.toml`; its v4.10.5 release asset; vrm-addon-for-blender.info's scripting API.
+- **Blender's source** (github.com/blender/blender): `source/creator/creator_args.cc` (argument order, `--python-exit-code`, checked again on 14 December); `appdir.cc` (portable mode); `bl_extension_cli.py`; `rna_mesh_api.cc`, `rna_modifier.cc`, `object_data_transfer.cc`; commits 2d5935a9c0 (scripts and the GPL, 2017) and 8bd14cb3aa; `release/license/license.md`. download.blender.org's 5.2.5 listing and `.sha256` (read with curl). Blender 5.2's release (phoronix.com).
+- **three-vrm:** v3.5.5…v3.6.1 compared on GitHub, and `lib/three-vrm.module.js` 3.6.1 from jsDelivr diffed against the installed 3.5.5; `createVRMAnimationClip.ts` and `VRMExpressionLoaderPlugin.ts` on its dev branch; the npm registry (`three-vrm-animation` 3.6.1's dependencies, checked again on 14 December).
+- **three 0.187, installed:** `PropertyMixer.js`, `AnimationMixer.js`, `AnimationAction.js`, `Box3.js`, `SkinnedMesh.js`, `WebGLRenderer.js`, `WebGLRenderLists.js`, `morphtarget_vertex.glsl.js`. three-vrm 3.5.5, installed: the expression manager and colour bind, `VRM.update`'s order, `_generateOutline`, the spring joint's update.
+- **Chromium:** `drawing_buffer.cc` (the explicit MSAA resolve), `ui/gl/gl_switches.cc` (dual-GPU rendering off on Windows), `ui/gfx/win/hwnd_util.cc`. WebView2Feedback issue 5072 (`--force_high_performance_gpu`). Mozilla bugs 1824053 and 1906358 (cloaking until painted).
+- **Microsoft Learn:** `SetWindowPos`, `DWMWINDOWATTRIBUTE` (`DWMWA_CLOAK`, `DWMWA_CLOAKED`, `DWMWA_EXTENDED_FRAME_BOUNDS`), `DwmFlush`, `EnumWindows`, `GetWindowRect`, `GetLayeredWindowAttributes`, `WM_DPICHANGED`, `ICoreWebView2Controller`, and the high-DPI desktop guide.
+- **Crates, installed:** tao 0.35.3 (`set_outer_position`), wry 0.55.1 (the WebView2 container), tauri-runtime-wry 2.11.3.
+- **Licences:** the GPL-3.0 text (sections 2 and 5) and the FSF's GPL FAQ; Superhive's support article 247, quoting blender.org's licence page; Debian's copy of Blender's manual (`extensions/licenses.rst`); GitHub's "Licensing a repository"; the US Copyright Office's report Part 2 (29 January 2025); id Software's Quake README. Not legal advice.
+- **Modelling:** MakeHuman's 2020 licence FAQ and licence page (assets CC0); MB-Lab's licence page (AGPL, avoided); Quaternius' Universal Base Characters; CG Channel on Blender Studio's Human Base Meshes (CC0 by its snippet, not read first-hand); the VRMC_node_constraint-1.0 specification. No base mesh is used.
+- **Experiments,** in scratch and not committed: 190 vitest tests against the installed libraries (the accent rules, the eight-step tick, clip reach and bounds), plus the six model test files run unchanged against the patched actor.
 
 ## Appendix: index entry for `plans/README.md`
 
@@ -534,4 +693,4 @@ Each has a default, and this plan is written to the defaults. The answers above 
 > - **The face:** VRM 1.0 MToon UV animation and expression binds, so blink, speech, moods and gaze show on the glyphs with no new shader.
 > - **What he does:** gestures are VRMA clips keyed by script, played by a director in the paced loop (read, write, watch, conjure, snap, bow, listen, moods, fidgets). The brain names each tool's act on `progress`, and he hops to a widget card through a shell-owned visit, falling back to a gesture where he stands.
 >
-> Slices M1–M8, after plan 17's PRs 21 and 22. Decisions 49–53 proposed.
+> Slices M1–M8, after plan 17's PRs 21 and 22. Decisions 49–53 proposed. Second pass (14 December): the owner took every default, and each risk now has a researched answer, three of them settled by experiment.
