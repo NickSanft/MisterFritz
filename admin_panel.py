@@ -1611,9 +1611,11 @@ def start_admin_panel(schedule_manager=None) -> Optional[int]:
 
     app = create_app(ADMIN_PANEL_PASSWORD, schedule_manager=schedule_manager)
     server = uvicorn.Server(server_config(app, ADMIN_PANEL_PORT))
+    import companion_bind
+    remote = companion_bind.address()
 
     def _run() -> None:
-        asyncio.run(server.serve())
+        asyncio.run(_serve_panel(server, remote))
 
     t = threading.Thread(target=_run, name="admin-panel", daemon=True)
     t.start()
@@ -1623,19 +1625,42 @@ def start_admin_panel(schedule_manager=None) -> Optional[int]:
         ADMIN_PANEL_PORT,
     )
     if fritz_utils.COMPANION_ENABLED and fritz_utils.COMPANION_TOKEN:
+        also = (f" and {companion_bind.url(remote, ADMIN_PANEL_PORT)} (COMPANION_BIND, "
+                "while that address is on this PC)") if remote else ""
         logger.info(
-            "Desktop companion at ws://127.0.0.1:%d/companion — COMPANION_TOKEN only, "
-            "up to %d clients", ADMIN_PANEL_PORT, fritz_utils.COMPANION_MAX_CLIENTS,
+            "Desktop companion at ws://127.0.0.1:%d/companion%s — COMPANION_TOKEN only, "
+            "up to %d clients", ADMIN_PANEL_PORT, also, fritz_utils.COMPANION_MAX_CLIENTS,
         )
     return ADMIN_PANEL_PORT
 
 
-def server_config(app, port: int) -> uvicorn.Config:
+async def _serve_panel(server: uvicorn.Server, remote: Optional[str]) -> None:
+    """The panel's server and, with COMPANION_BIND, /companion's second
+    listener beside it, on this one loop (companion_bind says why one).
+
+    The panel's server is awaited here as it always was, so a failed bind
+    still ends this thread (panel_is_serving), and its end ends the second
+    listener with it. That one catches everything of its own, so nothing it
+    does can end the panel.
+    """
+    if remote is None:
+        await server.serve()
+        return
+    import companion_bind
+    second = asyncio.ensure_future(companion_bind.supervise(remote, ADMIN_PANEL_PORT))
+    try:
+        await server.serve()
+    finally:
+        second.cancel()
+
+
+def server_config(app, port: int, host: str = "127.0.0.1") -> uvicorn.Config:
     """The panel's uvicorn settings: here so a test can serve exactly these.
 
-    Bound to 127.0.0.1, whatever else is configured. The desktop companion is
-    served here too, on loopback, until a second device needs it elsewhere
-    (plan 14, Phase 5); widening this would widen the panel and the chat.
+    The panel is bound to 127.0.0.1, whatever else is configured: widening it
+    would widen the panel and the chat. COMPANION_BIND puts /companion alone on
+    a second address, with these same settings on that `host`
+    (companion_bind).
 
     `ws`: uvicorn's "auto" picks its websockets.legacy protocol, which the
     websockets package has deprecated since 14.0; the sans-I/O one is its
@@ -1652,7 +1677,7 @@ def server_config(app, port: int) -> uvicorn.Config:
     """
     return uvicorn.Config(
         app,
-        host="127.0.0.1",
+        host=host,
         port=port,
         log_level="warning",
         access_log=False,

@@ -511,16 +511,14 @@ class TestDesktopCompanionKnobs(unittest.TestCase):
     """Plan 14: the desktop companion's knobs, declared by P4 ahead of the
     code that reads them.
 
-    Three refusals hold whatever is built, because each describes a
-    configuration no build should allow. PR 1 made three knobs live and PR 9
-    a fourth, COMPANION_TTS, whose unbuilt xtts says so. The last follows the
-    RELAY_AGENT_TOOL_ENABLED convention: a knob nothing reads says so, and a
-    scan of the tree keeps that true, as another keeps the live ones read.
+    The refusals hold whatever is built, because each describes a
+    configuration no build should allow. PR 1 made three knobs live, PR 9 a
+    fourth, COMPANION_TTS, whose unbuilt xtts says so, and plan 17's PR 20 the
+    last, COMPANION_BIND; a scan of the tree keeps them read.
     (GOOGLE_MCP_ENABLED, reserved here until PR 15, has its own class above.)
     """
 
-    LIVE = ("COMPANION_ENABLED", "COMPANION_TOKEN", "COMPANION_MAX_CLIENTS", "COMPANION_TTS")
-    RESERVED = ("COMPANION_BIND",)
+    LIVE = ("COMPANION_ENABLED", "COMPANION_TOKEN", "COMPANION_MAX_CLIENTS", "COMPANION_TTS", "COMPANION_BIND")
     TOKEN = "t" * 43
 
     def _patched(self, **knobs):
@@ -655,7 +653,7 @@ class TestDesktopCompanionKnobs(unittest.TestCase):
     # Every spelling here binds every interface: asyncio resolves the host with
     # getaddrinfo, and glibc (the Docker image) reads "0" and "0x0" as 0.0.0.0.
     WILDCARDS = ("0.0.0.0", " 0.0.0.0 ", "::", "[::]", "", "::0", "[::0]", "0::",
-                 "0:0:0:0:0:0:0:0", "::0.0.0.0", "::%1", "0", "0x0", "000.000.000.000")
+                 "0:0:0:0:0:0:0:0", "::0.0.0.0", "::%1", "0", "0x0", "000.000.000.000", "::ffff:0.0.0.0")
 
     def test_a_wildcard_bind_is_refused_enabled_or_not(self):
         """The token is the only gate on /companion; every interface is too
@@ -668,12 +666,34 @@ class TestDesktopCompanionKnobs(unittest.TestCase):
                     self.assertIn("COMPANION_BIND", said)
                     self.assertIn("every network interface", said)
 
-    def test_a_named_address_or_host_is_allowed(self):
-        """Phase 5's case is a Tailscale address."""
-        for bind in ("100.64.0.7", "::1", "[::1]", "localhost", "fritz-pc.tailnet.ts.net"):
+    def test_one_ip_address_is_taken_and_nothing_else(self):
+        """PR 20 binds the address itself, so it must be one: a host name
+        could name another machine, or several addresses."""
+        for bind in ("localhost", "fritz-pc.tailnet.ts.net", "[::1]", "100.64.0.7:8001",
+                     "100.64.0.7,100.64.0.8", "100.64.0.256",
+                     # A zone Python's bind would drop; IPv4 in IPv6's clothes.
+                     "fe80::1%12", "::ffff:100.64.0.7", "::ffff:127.0.0.1"):
             with self.subTest(bind=bind):
-                said = self._warnings(COMPANION_BIND=bind)
-                self.assertIn("COMPANION_BIND", said)   # reserved, so it warns; it does not refuse
+                said = self._refusal(COMPANION_BIND=bind, COMPANION_ENABLED=True, COMPANION_TOKEN=self.TOKEN)
+                self.assertIn(f"COMPANION_BIND={bind!r} is not one plain IP address", said)
+        for bind in ("100.64.0.7", "100.127.255.254", "fd7a:115c:a1e0::7", "127.0.0.2", "::1"):
+            with self.subTest(bind=bind):
+                self.assertEqual(self._logged(COMPANION_BIND=bind, COMPANION_ENABLED=True,
+                                              COMPANION_TOKEN=self.TOKEN), "")
+
+    def test_an_address_outside_tailscale_is_warned_about(self):
+        """Anyone who can reach it can try the token, and nothing encrypts
+        it; Tailscale's ranges and loopback are quiet."""
+        for bind in ("192.168.1.20", "100.63.255.255", "100.128.0.1", "2001:db8::7", "fd7a:115c:a1e1::7"):
+            with self.subTest(bind=bind):
+                said = self._warnings(COMPANION_BIND=bind, COMPANION_ENABLED=True, COMPANION_TOKEN=self.TOKEN)
+                self.assertIn(f"COMPANION_BIND={bind} is not a Tailscale address", said)
+                self.assertIn("COMPANION_TOKEN", said)
+
+    def test_a_bind_with_the_companion_off_says_it_does_nothing(self):
+        said = self._warnings(COMPANION_BIND="100.64.0.7", COMPANION_ENABLED=False)
+        self.assertIn("COMPANION_BIND=100.64.0.7 does nothing while COMPANION_ENABLED is off", said)
+        self.assertEqual(self._logged(COMPANION_BIND="127.0.0.1", COMPANION_ENABLED=False), "")
 
     def test_an_enabled_companion_needs_a_token(self):
         said = self._refusal(COMPANION_ENABLED=True, COMPANION_TOKEN=None)
@@ -742,17 +762,9 @@ class TestDesktopCompanionKnobs(unittest.TestCase):
             with self.subTest(mode=mode):
                 self.assertEqual(self._logged(COMPANION_TTS=mode), "")
 
-    def test_every_reserved_knob_says_it_does_nothing_when_set(self):
-        for name, value, why in (("COMPANION_BIND", "100.64.0.7", "Phase 5"),):
-            with self.subTest(knob=name):
-                said = self._warnings(**{name: value})
-                self.assertIn(f"{name}={value} does nothing yet", said)
-                self.assertIn("no code reads this setting", said)
-                self.assertIn(why, said)
-
-    def test_a_reserved_bind_does_not_move_the_panel(self):
-        """What COMPANION_BIND's warning promises: /companion stays on
-        loopback with the panel, whatever the knob says."""
+    def test_a_bind_never_moves_the_panel(self):
+        """COMPANION_BIND adds a listener for /companion alone
+        (test_companion_bind); the panel and the chat stay on loopback."""
         import admin_panel
         with self._patched(COMPANION_BIND="100.64.0.7"):
             self.assertEqual(admin_panel.server_config(app=None, port=0).host, "127.0.0.1")
@@ -778,13 +790,6 @@ class TestDesktopCompanionKnobs(unittest.TestCase):
                 for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
                 if knob in line and not line.strip().startswith("#")]
 
-    def test_nothing_in_the_tree_reads_them_yet(self):
-        """The warnings' central claim. The PR that starts reading one of
-        these must retire its warning too, or the warning becomes the lie."""
-        for knob in self.RESERVED:
-            with self.subTest(knob=knob):
-                self.assertEqual(self._readers(knob), [], f"{knob} is read outside fritz_utils")
-
     def test_the_live_ones_are_read(self):
         """The other side of it: a knob no longer warned about must do
         something. Read by code, as `fritz_utils.KNOB` at call time, not
@@ -799,9 +804,10 @@ class TestDesktopCompanionKnobs(unittest.TestCase):
                        if isinstance(node, ast.Attribute) and node.attr == knob
                        and isinstance(node.value, ast.Name) and node.value.id == "fritz_utils"
                        and isinstance(node.ctx, ast.Load)]
+            reader = {"COMPANION_ENABLED": "admin_panel.py",
+                      "COMPANION_BIND": "companion_bind.py"}.get(knob, "companion_api.py")
             with self.subTest(knob=knob):
-                self.assertIn("companion_api.py" if knob != "COMPANION_ENABLED" else "admin_panel.py",
-                              readers, f"no code reads fritz_utils.{knob}")
+                self.assertIn(reader, readers, f"no code reads fritz_utils.{knob}")
 
     @staticmethod
     def _env_example_blocks() -> dict[str, str]:
@@ -824,36 +830,25 @@ class TestDesktopCompanionKnobs(unittest.TestCase):
                 break
         return blocks
 
-    def test_the_documentation_says_which_are_reserved(self):
+    def test_the_documentation_says_they_are_all_live(self):
         blocks = self._env_example_blocks()
-        self.assertEqual(sorted(blocks), sorted(self.LIVE + self.RESERVED))
-        # Its header says "the first four are live".
-        self.assertEqual(list(blocks)[:len(self.LIVE)], list(self.LIVE))
+        self.assertEqual(list(blocks), list(self.LIVE))
         # Decision 32: the token is its own secret.
         self.assertIn("deliberately separate from", blocks["COMPANION_TOKEN"])
-        for knob in self.LIVE + self.RESERVED:
+        for knob in self.LIVE:
             with self.subTest(env=knob):
-                if knob in self.RESERVED:
-                    self.assertIn("RESERVED", blocks[knob])
-                else:
-                    self.assertNotIn("RESERVED", blocks[knob])
+                self.assertNotIn("RESERVED", blocks[knob])
+        env = (pathlib.Path(__file__).resolve().parents[1] / ".env.example").read_text(encoding="utf-8")
+        header = env[env.index("Desktop companion (plan 14)"):].split("\n#\n", 1)[0]
+        self.assertIn("All five are live", header)
+        self.assertNotIn("RESERVED", header)
         repo = pathlib.Path(__file__).resolve().parents[1]
         readme = (repo / "README.md").read_text(encoding="utf-8")
-        for knob in self.RESERVED + self.LIVE:
-            row = next(line for line in readme.splitlines() if line.startswith(f"| `{knob}` |"))
-            with self.subTest(readme=knob):
-                if knob in self.RESERVED:
-                    self.assertIn("Reserved", row)
-                else:
-                    self.assertNotIn("Reserved", row)
-        # The section's own sentence counts the live ones off the top of the table.
         section = readme[readme.index("### Desktop companion settings\n"):]
         section = section[:section.index("\n### ", 1)]
-        words = section.replace("three", "3").replace("four", "4")
-        self.assertIn(f"The first {len(self.LIVE)} are live", words)
-        rows = re.findall(r"^\| `([A-Z_]+)` \|", section, flags=re.M)
-        self.assertEqual(rows[:len(self.LIVE)], list(self.LIVE))
-        self.assertEqual(sorted(rows[len(self.LIVE):]), sorted(self.RESERVED))
+        self.assertNotIn("eserved", section)
+        self.assertIn("All five are live", section)
+        self.assertEqual(re.findall(r"^\| `([A-Z_]+)` \|", section, flags=re.M), list(self.LIVE))
 
 
 class TestGuildWars2Knobs(unittest.TestCase):

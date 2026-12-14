@@ -38,6 +38,7 @@ CORE = [
     "cards",
     "chat_auth",
     "companion_api",
+    "companion_bind",
     "companion_protocol",
     "companion_tts",
     "document_engine",

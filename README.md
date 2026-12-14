@@ -307,7 +307,7 @@ All settings can be set as environment variables or in a `.env` file. `.env.exam
 
 ### Desktop companion settings
 
-For the desktop app of [plan 14](plans/14-desktop-companion.md); [Desktop companion](#desktop-companion) says how to set it up. The first four are live; the last is **reserved**: declared ahead of the code that reads it, it does nothing yet, and Fritz warns at startup if you set it. Three rules are enforced whatever is built: a wildcard `COMPANION_BIND`, `COMPANION_ENABLED` without `COMPANION_TOKEN`, and an unknown `COMPANION_TTS` each refuse to start.
+For the desktop app of [plan 14](plans/14-desktop-companion.md); [Desktop companion](#desktop-companion) says how to set it up. All five are live. Three rules are enforced: a `COMPANION_BIND` that is a wildcard or no IP address, `COMPANION_ENABLED` without `COMPANION_TOKEN`, and an unknown `COMPANION_TTS` each refuse to start.
 
 | Variable | Default | Description |
 |---|---|---|
@@ -315,7 +315,7 @@ For the desktop app of [plan 14](plans/14-desktop-companion.md); [Desktop compan
 | `COMPANION_TOKEN` | — | The only gate on `/companion`: the panel's Basic auth and same-origin checks do not apply to a WebSocket. Deliberately separate from `CHAT_PASSWORD` and `ADMIN_PANEL_PASSWORD`. Whoever holds it can be any desk, and a desk `IDENTITY_LINKS` links to you is you: your memories, your name, your desk conversation, and with a Guild Wars 2 key registered, your account through his GW2 tools. Required when `COMPANION_ENABLED` is true; use at least 32 random characters. |
 | `COMPANION_MAX_CLIENTS` | `2` | Desktop clients connected at once. One more is turned away (close code 4409). |
 | `COMPANION_TTS` | `local` | Who speaks his replies to what you said aloud (a typed question is answered in the bubble alone): `local`, the desktop app voicing the sentences the brain sends it with Kokoro, once its voice is fetched (see [Talking to him](#talking-to-him)); `xtts`, the brain with the `/voice` engine, not built yet, so nothing is spoken and Fritz warns at startup; or `off`. |
-| `COMPANION_BIND` | `127.0.0.1` | Reserved (plan 14, Phase 5). Where `/companion` will listen for a second device; until then it is served with the panel on `127.0.0.1`. Never a wildcard: any address meaning "every interface" (`0.0.0.0`, `::` and their other spellings) or an empty value is refused. |
+| `COMPANION_BIND` | `127.0.0.1` | A second address `/companion` alone listens on, for a desk on another PC: one IP address of this PC, its Tailscale address ([From another PC](#from-another-pc)). The panel, the chat and `/companion` itself stay on `127.0.0.1`; left there, nothing more listens. Refused: a host name, brackets, a port or an IPv6 zone, the `::ffff:` form of an IPv4 address, and any address meaning "every interface" (`0.0.0.0`, `::` and their other spellings) or an empty value. An address outside Tailscale's ranges is warned about. |
 
 ### Google, read-only
 
@@ -806,7 +806,7 @@ COMPANION_TOKEN=...
 
 Run the brain natively, as `python main_local.py` (no Discord) or `python main_discord.py`, then build the app ([desktop/README.md](desktop/README.md)), paste the token into its Settings › Brain and press *Connect*. The app looks for the brain at `ws://127.0.0.1:8001/companion`; if you have changed `ADMIN_PANEL_PORT`, change *Where his brain is*, just above the token, to match.
 
-Two ways of running the brain cannot serve the desk today: `main_telegram.py` never starts the web server, and the Docker Compose bot (Option B) publishes no port for it and listens on its container's own loopback. `COMPANION_BIND` is reserved for reaching the brain from another machine and does nothing yet.
+Two ways of running the brain cannot serve the desk today: `main_telegram.py` never starts the web server, and the Docker Compose bot (Option B) publishes no port for it and listens on its container's own loopback. For a desk on another PC, see [From another PC](#from-another-pc).
 
 ### Talking to him
 
@@ -849,7 +849,28 @@ What the link does, and what it does not:
 
 In the admin panel the desk keeps a row of its own on *Users*, under the PC's name, marked *treated as* the identity it is linked to. Its memories are counted on that identity's row, and nothing can be forgotten from its own page.
 
-> **What the token is worth.** `COMPANION_TOKEN` is the only gate on `/companion`, and a desk's id is whatever the app says it is, so whoever holds the token can be any desk. A desk linked to you is you: your memories and profile (read and written through Fritz), your name, your desk conversation. With Google on, that includes your mail, files and diary, read through Fritz; with a Guild Wars 2 key registered, your wallet, characters, bank and the rest of your account, read through his GW2 tools. Nothing admin-only is reachable from a desk today, but anything of that kind added later would follow the link. Keep the token as you would a password. `/companion` is served on `127.0.0.1` only.
+> **What the token is worth.** `COMPANION_TOKEN` is the only gate on `/companion`, and a desk's id is whatever the app says it is, so whoever holds the token can be any desk. A desk linked to you is you: your memories and profile (read and written through Fritz), your name, your desk conversation. With Google on, that includes your mail, files and diary, read through Fritz; with a Guild Wars 2 key registered, your wallet, characters, bank and the rest of your account, read through his GW2 tools. Nothing admin-only is reachable from a desk today, but anything of that kind added later would follow the link. Keep the token as you would a password. `/companion` is served on `127.0.0.1`, and on one more address only if you name it ([From another PC](#from-another-pc)).
+
+### From another PC
+
+A desk on another PC reaches the brain over [Tailscale](https://tailscale.com). Name this PC's Tailscale address in `.env`, and the brain listens there too, on `ADMIN_PANEL_PORT`, for `/companion` alone:
+
+```dotenv
+# This PC's Tailscale address: tailscale ip -4
+COMPANION_BIND=100.101.102.103
+```
+
+On the other PC, Settings › Brain takes `ws://100.101.102.103:8001/companion` and the same token. The panel and the web chat stay on `127.0.0.1`, and so does `/companion` for a desk on this PC; anything else asked on the Tailscale address is a 404.
+
+- **One IP address,** written plainly (no brackets, port or zone). The brain refuses a host name, or an address meaning every interface. It warns about an address outside Tailscale's ranges (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`): anyone who can reach that address can try the token, and nothing on the way encrypts it.
+- **It comes and goes with Tailscale.** The address is on this PC only while Tailscale is connected and signed in (at boot, before anyone signs in, only with Tailscale's *Unattended mode*). While it isn't there the brain says so once and tries again every 30 seconds; when it goes, the brain stops listening there, and listens again once it's back. A desk on this PC is served throughout.
+- **The firewall.** Tailscale's own rule lets its address in, so Windows shouldn't ask. If it does, allow it on Private networks only, and never cancel the prompt: a cancel writes a block rule, which beats any allow.
+- **The tailnet.** Tailscale's default policy lets every device reach every port of every other. A grant letting only the desk's PC reach `tcp:8001` on the brain's narrows that; it is a tailnet setting, yours to make in Tailscale's admin console.
+- **Each desk is someone.** The other PC's desk is `desktop-<its PC's name>`, as above, until you link it too. `COMPANION_MAX_CLIENTS` counts every desk, wherever it connects.
+- **One token for every desk.** A lost laptop means a new `COMPANION_TOKEN`, on the brain and on every desk.
+- **No Guild Wars 2 key over it.** The desk sends a key only over `wss://` or to a brain on its own PC. Tailscale does encrypt the link, but the desk can't tell a Tailscale address from any other in `100.64.0.0/10`, which ISPs use too: register the key on Discord with `/gw2 register` instead.
+
+**Or `tailscale serve`.** Tailscale can serve `/companion` itself over HTTPS, proxied to loopback (`--set-path /companion`), leaving `COMPANION_BIND` alone. That gives `wss://` with a real certificate, so the key form works there too. But the certificate puts this machine's name and your tailnet's into the public Certificate Transparency logs; it needs MagicDNS and HTTPS turned on for the tailnet; and it hands tailnet traffic to the loopback socket, so whatever the brain trusts on loopback, it then trusts from the tailnet. It's your choice, not the default.
 
 ## Google, read-only, yours alone
 

@@ -334,16 +334,12 @@ CHAT_COOKIE_SECURE: bool = os.environ.get("CHAT_COOKIE_SECURE", "").lower() in (
 # P4 of plans/14-desktop-companion-build.md declared these in one batch, ahead
 # of the code that reads them, so each PR after it is reviewed for behaviour
 # rather than plumbing. COMPANION_ENABLED, COMPANION_TOKEN and
-# COMPANION_MAX_CLIENTS are live since PR 1, and COMPANION_TTS since PR 9:
-# companion_api and admin_panel read them at call time. COMPANION_TTS's "xtts"
-# is not built, and validate_config says so when it is chosen. COMPANION_BIND
-# is still RESERVED, and validate_config says so whenever it is set, as it does
-# for RELAY_AGENT_TOOL_ENABLED: believing a capability is live is the failure
-# mode. What makes it real:
-#   COMPANION_BIND       Phase 5, a second device (until then /companion is
-#                        served with the panel, on 127.0.0.1)
-# The checks that are about safety rather than capability run whatever is
-# built: see validate_config.
+# COMPANION_MAX_CLIENTS are live since PR 1, COMPANION_TTS since PR 9, and
+# COMPANION_BIND since plan 17's PR 20: companion_api, admin_panel and
+# companion_bind read them at call time. COMPANION_TTS's "xtts" is not built,
+# and validate_config says so when it is chosen: believing a capability is
+# live is the failure mode. The checks that are about safety rather than
+# capability run whatever is built: see validate_config.
 COMPANION_ENABLED: bool = os.environ.get("COMPANION_ENABLED", "false").lower() in ("1", "true", "yes")
 # The ONLY gate on /companion. The admin panel's Basic auth, CSP and
 # same-origin checks are HTTP middleware, and a WebSocket passes straight
@@ -352,10 +348,11 @@ COMPANION_ENABLED: bool = os.environ.get("COMPANION_ENABLED", "false").lower() i
 # separate from the admin password: handing the desk a token must not hand
 # over the chat or the panel.
 COMPANION_TOKEN: str | None = os.environ.get("COMPANION_TOKEN") or None
-# Where /companion will listen for a second device (plan 14, Phase 5), a
-# Tailscale address say. Until then it is served with the admin panel on
-# 127.0.0.1, which this does not change. Never a wildcard: validate_config
-# refuses one.
+# A second address /companion listens on, alone, for another PC (plan 17,
+# PR 20): one IP address of this PC, its Tailscale address say. The panel and
+# the chat stay on 127.0.0.1, and /companion stays there too; at 127.0.0.1
+# nothing more listens. Never a wildcard or a host name: validate_config
+# refuses both.
 COMPANION_BIND: str = os.environ.get("COMPANION_BIND", "127.0.0.1").strip()
 COMPANION_MAX_CLIENTS: int = _at_least_one("COMPANION_MAX_CLIENTS", "2")
 # Who speaks the desk's replies to what it said aloud: "local" (the desktop
@@ -433,6 +430,9 @@ def _dotenvs_setting(name: str) -> list[str]:
 _COMPANION_TTS_MODES = frozenset({"local", "xtts", "off"})
 # Comfortably out of reach of guessing; secrets.token_urlsafe(32) gives 43.
 _COMPANION_TOKEN_MIN_CHARS = 32
+# Tailscale's address ranges: a COMPANION_BIND outside them is warned about.
+# (100.64.0.0/10 is carrier-grade NAT's too, so this can't prove Tailscale.)
+_TAILSCALE_NETS = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
 
 
 def _host_zone() -> str:
@@ -483,6 +483,20 @@ def weather_place() -> tuple[float, float] | None:
     if not (-90 <= place[0] <= 90 and -180 <= place[1] <= 180):
         raise ValueError(f"WEATHER_LATITUDE={lat} or WEATHER_LONGITUDE={lon} is off the globe.")
     return place
+
+
+def plain_ip_address(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """`host` as one plain IP address, or None: a host name, a bracketed or
+    ported form, an IPv6 zone (fe80::1%12: Python's bind drops it, so the
+    bind fails every time), or the ::ffff: form of an IPv4 address (write
+    the IPv4 form; ::ffff:0.0.0.0 isn't even unspecified to ipaddress)."""
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return None
+    if getattr(ip, "scope_id", None) or getattr(ip, "ipv4_mapped", None):
+        return None
+    return ip
 
 
 def _is_wildcard_bind(host: str) -> bool:
@@ -1522,12 +1536,13 @@ def _validate_companion_knobs() -> None:
     """Plan 14's knobs: the safety rules, and the truth about the rest.
 
     The refusals hold whatever is built, because each describes a
-    configuration that must not exist: a wildcard bind, an enabled companion
-    with no token, a TTS mode nobody will understand, and (PR 14) a time zone
-    the machine doesn't know, a weather place that isn't one, and a weather
-    unit that isn't either. The warnings say
-    what a setting will not do: a short token, a companion with no server to
-    serve it, and the knobs that are set but read by nothing yet.
+    configuration that must not exist: a wildcard bind or one that is no IP
+    address (plan 17, PR 20), an enabled companion with no token, a TTS mode
+    nobody will understand, and (PR 14) a time zone the machine doesn't know, a
+    weather place that isn't one, and a weather unit that isn't either. The
+    warnings say what a setting will not do, or risks: a short token, a
+    companion with no server to serve it, a bind with the companion off or
+    outside Tailscale, and xtts, which isn't built.
     """
     if _is_wildcard_bind(COMPANION_BIND):
         raise RuntimeError(
@@ -1535,6 +1550,13 @@ def _validate_companion_knobs() -> None:
             "network interface, and COMPANION_TOKEN is the only thing guarding "
             "it. Leave it at 127.0.0.1, or name one address, such as your "
             "Tailscale IP."
+        )
+    bind = plain_ip_address(COMPANION_BIND)
+    if bind is None:
+        raise RuntimeError(
+            f"COMPANION_BIND={COMPANION_BIND!r} is not one plain IP address. Name one "
+            "address of this PC, such as its Tailscale IP (100.x.y.z), with no brackets, "
+            "port or zone, or leave it at 127.0.0.1."
         )
     if COMPANION_ENABLED and not COMPANION_TOKEN:
         raise RuntimeError(
@@ -1582,14 +1604,19 @@ def _validate_companion_knobs() -> None:
             "not start without it, so the desktop app has nothing to connect to."
         )
 
-    if COMPANION_BIND != "127.0.0.1":
-        log.warning(
-            "COMPANION_BIND=%s does nothing yet: /companion is served with the "
-            "admin panel, on 127.0.0.1 only, until a second device needs it "
-            "elsewhere (plan 14, Phase 5), and no code reads this setting. It is "
-            "reserved so the switch exists before the capability does.",
-            COMPANION_BIND,
-        )
+    if bind != ipaddress.ip_address("127.0.0.1"):
+        if not COMPANION_ENABLED:
+            log.warning(
+                "COMPANION_BIND=%s does nothing while COMPANION_ENABLED is off: "
+                "/companion isn't served anywhere.", COMPANION_BIND,
+            )
+        elif not (bind.is_loopback or any(bind in net for net in _TAILSCALE_NETS)):
+            log.warning(
+                "COMPANION_BIND=%s is not a Tailscale address (100.64.0.0/10 or "
+                "fd7a:115c:a1e0::/48). Anyone who can reach it can try COMPANION_TOKEN, "
+                "the only gate on /companion, and nothing on the way encrypts it.",
+                COMPANION_BIND,
+            )
     if COMPANION_TTS == "xtts":
         log.warning(
             "COMPANION_TTS=xtts does nothing yet: the brain's own speech is not "
