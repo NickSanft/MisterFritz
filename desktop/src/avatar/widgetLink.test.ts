@@ -4,7 +4,7 @@ import protocolFixtures from "../shared/protocol.fixtures.json";
 import { CompanionClient, subscribeFrame, type SocketLike } from "../shared/companion";
 import { WIDGET_NAMES } from "../shared/protocol";
 import { WIDGETS } from "../wallpaper/widgets/layout";
-import { FED_CMD, WANTED, WIDGET_CMD, linkWidgets, type Handed } from "./widgetLink";
+import { FED_CMD, WANTED, WIDGET_CMD, linkWidgets, sceneOnOf, type Handed } from "./widgetLink";
 
 class FakeSocket implements SocketLike {
   sent: unknown[] = [];
@@ -30,7 +30,13 @@ const sample = (type: string) => {
   return found.frame as Record<string, unknown>;
 };
 
-function harness() {
+/** The settings as the shell sends them, with the scene on or off. */
+const settings = (on: unknown) => ({ wallpaper: { on }, audio: { muted: false } });
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+/** `answer` is what the settings asked for at start resolve to; never, by
+ * default, so the scene is on (its default) until an event says. */
+function harness(answer?: Promise<unknown>) {
   const sockets: FakeSocket[] = [];
   const client = new CompanionClient({
     socket: () => {
@@ -44,7 +50,21 @@ function harness() {
   });
   const handed: Handed[] = [];
   const fed: string[][] = [];
-  const off = linkWidgets(client, { hand: async (w) => void handed.push(w), fed: async (names) => void fed.push(names) });
+  let emit: (s: unknown) => void = () => {};
+  const listening = { now: false, unlistened: 0 };
+  const off = linkWidgets(client, {
+    hand: async (w) => void handed.push(w),
+    fed: async (names) => void fed.push(names),
+    listen: async (cb) => {
+      emit = cb;
+      listening.now = true;
+      return () => {
+        listening.now = false;
+        listening.unlistened += 1;
+      };
+    },
+    ask: () => answer ?? new Promise(() => {}),
+  });
   const connect = (caps: string[]) => {
     client.configure({ url: "ws://127.0.0.1:8001/companion", token: "t".repeat(43), client: { id: "desk", name: "Desk" } });
     const s = sockets[sockets.length - 1]!;
@@ -52,7 +72,9 @@ function harness() {
     s.frame({ ...sample("welcome"), server_caps: caps });
     return s;
   };
-  return { client, connect, fed, handed, off, sockets };
+  const asked = (s: FakeSocket) =>
+    s.sent.filter((f) => (f as { type: string }).type === "subscribe").map((f) => (f as { widgets: string[] }).widgets);
+  return { asked, client, connect, emit: (s: unknown) => emit(s), fed, handed, listening, off, sockets };
 }
 
 describe("the widgets, for the study scene", () => {
@@ -127,5 +149,112 @@ describe("the widgets, for the study scene", () => {
     h.off();
     s.frame({ type: "fed", widgets: ["clock"] });
     expect(h.fed).toHaveLength(3);
+  });
+});
+
+describe("the widgets, only while the scene is on", () => {
+  it("read whether it is on strictly from the settings", () => {
+    expect(sceneOnOf(settings(true))).toBe(true);
+    expect(sceneOnOf(settings(false))).toBe(false);
+    for (const bad of [settings("no"), settings(undefined), { wallpaper: null }, {}, null, 3]) {
+      expect(sceneOnOf(bad), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
+  it("are asked for none while it is off, and anew as it is turned on and off", async () => {
+    const h = harness();
+    await settle();
+    const s = h.connect(["text", "widgets"]);
+    h.emit(settings(false));
+    h.emit(settings(false));
+    h.emit(settings(true));
+    h.emit(settings(true));
+    h.emit(settings("broken"));
+    h.emit(settings(false));
+    // One it can't read, while the scene is off, leaves it off.
+    h.emit(settings("broken"));
+    h.emit({});
+    // Asked again only when what is wanted changes.
+    expect(h.asked(s)).toEqual([[...WANTED], [], [...WANTED], []]);
+  });
+
+  it("are asked for none on a welcome while it is off", async () => {
+    const h = harness();
+    await settle();
+    h.emit(settings(false));
+    const s = h.connect(["text", "widgets"]);
+    expect(h.asked(s)).toEqual([[]]);
+    // Turned on while the link is down: the next welcome asks.
+    s.onclose?.({ code: 1006 });
+    h.emit(settings(true));
+    expect(h.asked(s)).toEqual([[]]);
+    h.client.reconnectNow();
+    const again = h.sockets[h.sockets.length - 1]!;
+    again.open();
+    again.frame({ ...sample("welcome"), server_caps: ["text", "widgets"] });
+    expect(h.asked(again)).toEqual([[...WANTED]]);
+  });
+
+  it("follow the settings asked for at start, unless an event came first", async () => {
+    let answer: (s: unknown) => void = () => {};
+    const h = harness(new Promise((ok) => (answer = ok)));
+    await settle();
+    const s = h.connect(["text", "widgets"]);
+    answer(settings(false));
+    await settle();
+    expect(h.asked(s)).toEqual([[...WANTED], []]);
+
+    let late: (s: unknown) => void = () => {};
+    const k = harness(new Promise((ok) => (late = ok)));
+    await settle();
+    const t = k.connect(["text", "widgets"]);
+    k.emit(settings(true));
+    late(settings(false));
+    await settle();
+    expect(k.asked(t), "the event is newer than the answer").toEqual([[...WANTED]]);
+
+    // Settings it can't read leave the scene on.
+    const u = harness(Promise.resolve({ wallpaper: {} }));
+    await settle();
+    expect(u.asked(u.connect(["text", "widgets"]))).toEqual([[...WANTED]]);
+  });
+
+  it("no longer follow the settings once unlinked", async () => {
+    const h = harness();
+    await settle();
+    const s = h.connect(["text", "widgets"]);
+    h.off();
+    expect(h.listening.unlistened).toBe(1);
+    h.emit(settings(false));
+    expect(h.asked(s)).toEqual([[...WANTED]]);
+    // Unlinked while the question was out: its answer isn't heard.
+    let answer: (s: unknown) => void = () => {};
+    const k = harness(new Promise((ok) => (answer = ok)));
+    await settle();
+    const t = k.connect(["text", "widgets"]);
+    k.off();
+    answer(settings(false));
+    await settle();
+    expect(k.asked(t)).toEqual([[...WANTED]]);
+    // Unlinked before it was listening: let go as soon as it is.
+    let ready: () => void = () => {};
+    const client = new CompanionClient({
+      socket: () => new FakeSocket(),
+      clock: { now: () => 0, setTimeout: () => 0, clearTimeout: () => {} },
+      uuid: () => "7f3c2a10-0000-4000-8000-000000000002",
+      wallNow: () => 0,
+    });
+    let unlistened = 0;
+    let asked = 0;
+    const off = linkWidgets(client, {
+      hand: async () => {},
+      fed: async () => {},
+      listen: () => new Promise((ok) => (ready = () => ok(() => void (unlistened += 1)))),
+      ask: async () => void (asked += 1),
+    });
+    off();
+    ready();
+    await settle();
+    expect([unlistened, asked]).toEqual([1, 0]);
   });
 });

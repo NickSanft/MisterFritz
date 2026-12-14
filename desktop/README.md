@@ -397,18 +397,20 @@ banding a big dark gradient can show.
 
 The widgets come from the brain over the one connection his window holds
 ([`widgetLink.ts`](src/avatar/widgetLink.ts)): on each welcome from a brain
-that offers them, it asks for all five, and hands each that comes to the
+that offers them, it asks for all five while the study scene is on, and for
+none while it is off (Settings › Appearance; turned on again, it asks again,
+and they come at once), and hands each that comes to the
 shell, which passes it on to the scene and keeps the newest of each for a
 page that starts later. The brain answers each ask with the widgets it
 feeds this desk, and the shell lets go of any other it kept, its card and
 its node on the circle with it. Asking for the weather has the brain fetch it from
-Open-Meteo about every quarter hour while the desk is connected (one fetch,
-whoever asks). The agenda and the inbox come to your own desks alone, with
+Open-Meteo about every quarter hour while the desk is connected with its
+scene on (one fetch, whoever asks). The agenda and the inbox come to your own desks alone, with
 Google on (the brain's README, *Google, read-only, yours alone*); asking
 for them has the brain read your calendar at most every five minutes and
-your inbox every two while one of your desks is connected, the scene shown
-or not (one read, whoever asks, and his own *what's on today* reads the
-same).
+your inbox every two while one of your desks is connected with its scene
+on, a fullscreen window over it or not (one read, whoever asks, and his own
+*what's on today* reads the same).
 
 On the primary monitor, the widgets themselves sit on the scene
 ([`src/wallpaper/widgets/`](src/wallpaper/widgets)): the clock (the brain's
