@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fireEvent, render, waitFor } from "@solidjs/testing-library";
 import fixture from "../avatar/wire.fixture.json";
 import { App } from "./App";
-import { HOTKEY_DOES, PTT_MUTED_LINE } from "./view";
+import { AUTOSTART_DOES, HOTKEY_DOES, PTT_MUTED_LINE } from "./view";
 
 type Args = Record<string, unknown>;
 
@@ -28,6 +28,9 @@ const HOOK_OUT = {
   gestures: 0, slowestMicros: 0, putBack: 0, panicked: false,
 };
 const HOOK_IN = { ...HOOK_OUT, installed: true, why: null, events: 812, presses: 9, slowestMicros: 41 };
+const AUTOSTART_OFF = { state: "off", target: null };
+const EXE = "C:\\Users\\owner\\AppData\\Local\\Mister Fritz\\mister-fritz-desktop.exe";
+const AUTOSTART_ON = { state: "on", target: EXE };
 const MODEL = {
   from: "folder", path: "C:\\data\\avatar\\fritz.vrm", found: false, bytes: null, tooBig: false,
   wearing: "placeholder", loadError: null, changed: false,
@@ -55,6 +58,7 @@ beforeEach(() => {
     hotkeys_bound: () => ({ prompt: "Ctrl+Alt+F", arrange: "Ctrl+Alt+A", park: "Ctrl+Alt+H", ptt: "Ctrl+Alt+V" }),
     control_opening: () => null,
     mouse_hook_status: () => HOOK_OUT,
+    autostart_status: () => AUTOSTART_OFF,
     widget_layout_view: () => fixture.layoutViewSample,
     // Settings › Guild Wars 2 asks what he holds once he's online.
     gw2_ask: () => ({ text: "I hold no Guild Wars 2 key of yours.", enabled: true, held: false }),
@@ -151,6 +155,83 @@ describe("the control window", () => {
     answer(HOOK_OUT);
     await new Promise((r) => setTimeout(r, 0));
     expect(view.queryByText("Out: he's hidden.")).toBeNull();
+  });
+
+  it("starts him with Windows and stops, through the shell, the switch following its word", async () => {
+    answers.set_autostart = (a) => (a.on ? AUTOSTART_ON : AUTOSTART_OFF);
+    const view = render(() => <App />);
+    const toggle = () => view.getByRole("switch", { name: "Start with Windows" });
+    await waitFor(() => expect(toggle()).toBeEnabled());
+    expect(view.container.querySelector("section#fritz")).toContainElement(toggle());
+    expect(toggle()).toHaveAttribute("aria-checked", "false");
+    expect(view.getByText(AUTOSTART_DOES)).toBeInTheDocument();
+    fireEvent.click(toggle());
+    await waitFor(() => expect(toggle()).toHaveAttribute("aria-checked", "true"));
+    expect(view.getByText(`${AUTOSTART_DOES} It starts ${EXE}.`)).toBeInTheDocument();
+    fireEvent.click(toggle());
+    await waitFor(() => expect(toggle()).toHaveAttribute("aria-checked", "false"));
+    expect(asked("set_autostart").map((c) => c.args)).toEqual([{ on: true }, { on: false }]);
+  });
+
+  it("leaves Start with Windows to Task Manager while it has him off there", async () => {
+    answers.autostart_status = () => ({ state: "offInTaskManager", target: EXE });
+    const view = render(() => <App />);
+    await waitFor(() => expect(view.getByText("Turned off in Task Manager's Startup apps: turn it back on there.")).toBeInTheDocument());
+    const toggle = view.getByRole("switch", { name: "Start with Windows" });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(toggle).toBeDisabled();
+  });
+
+  it("says a refused Start with Windows in the banner, the switch as it was", async () => {
+    answers.set_autostart = () => {
+      throw "couldn't save the shortcut: Access is denied.";
+    };
+    const view = render(() => <App />);
+    const toggle = () => view.getByRole("switch", { name: "Start with Windows" });
+    await waitFor(() => expect(toggle()).toBeEnabled());
+    fireEvent.click(toggle());
+    await waitFor(() => expect(view.container.querySelector(".problem")).toHaveTextContent(
+      "Couldn't start him with Windows: couldn't save the shortcut: Access is denied.",
+    ));
+    expect(toggle()).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("says on its row when the shell can't tell, until it can", async () => {
+    answers.autostart_status = () => {
+      throw "couldn't find the Startup folder: The system cannot find the file specified.";
+    };
+    const view = render(() => <App />);
+    const row = () => view.getByRole("switch", { name: "Start with Windows" }).closest(".row")!;
+    await waitFor(() => expect(row().querySelector("[role=alert]")).toHaveTextContent(
+      "Couldn't tell whether he starts with Windows: couldn't find the Startup folder: The system cannot find the file specified.",
+    ));
+    expect(view.getByRole("switch", { name: "Start with Windows" })).toBeDisabled();
+    answers.autostart_status = () => AUTOSTART_ON;
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(view.getByRole("switch", { name: "Start with Windows" })).toHaveAttribute("aria-checked", "true"));
+    expect(row().querySelector("[role=alert]")).toBeNull();
+  });
+
+  it("asks again on focus, and a read sent before a change can't undo it", async () => {
+    let answer: (v: unknown) => void = () => {};
+    answers.set_autostart = () => AUTOSTART_ON;
+    const view = render(() => <App />);
+    const toggle = () => view.getByRole("switch", { name: "Start with Windows" });
+    await waitFor(() => expect(toggle()).toBeEnabled());
+    answers.autostart_status = () => new Promise((r) => (answer = r));
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(asked("autostart_status")).toHaveLength(2));
+    fireEvent.click(toggle());
+    await waitFor(() => expect(toggle()).toHaveAttribute("aria-checked", "true"));
+    answer(AUTOSTART_OFF);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(toggle()).toHaveAttribute("aria-checked", "true");
+    // Something that isn't a status is no word at all.
+    answers.autostart_status = () => ({ state: "maybe", target: null });
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(asked("autostart_status")).toHaveLength(3));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(toggle()).toHaveAttribute("aria-checked", "true");
   });
 
   it("names the key Windows holds, not the one set, and none when it holds none", async () => {

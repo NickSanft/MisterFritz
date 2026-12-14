@@ -18,10 +18,10 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { STATUS_EVENT, parseStatus, type AvatarStatus } from "../avatar/status";
 import {
   COMPANION_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, WIDGET_SIZES_EVENT, WIZARD, arrange,
-  avatarModel, avatarStatus, companionConnect, companionSay, companionStatus, controlOpening, getSettings, gw2Ask,
+  autostartStatus, avatarModel, avatarStatus, companionConnect, companionSay, companionStatus, controlOpening, getSettings, gw2Ask,
   getTokenPresent, hotkeysBound, mouseHookStatus, openFolder, parseCompanionStatus, parseHookStatus, parseLayoutView,
-  parseSettings, placeWidget, reloadModel, setHotkey, setParked, setSetting, setToken, unplaceWidget, widgetLayoutView,
-  type ControlSettings, type HookStatus, type HotkeyAction, type HotkeysBound, type LayoutView, type ModelInfo,
+  parseSettings, placeWidget, reloadModel, setAutostart, setHotkey, setParked, setSetting, setToken, unplaceWidget,
+  widgetLayoutView, type AutostartStatus, type ControlSettings, type HookStatus, type HotkeyAction, type HotkeysBound, type LayoutView, type ModelInfo,
 } from "./api";
 import type { LinkStatus } from "../shared/companion";
 import { afterAsking } from "../shared/asking";
@@ -30,6 +30,7 @@ import { Sigil } from "../divora/sigils/Sigil";
 import { reducedMotion } from "../divora/theme";
 import { Row, Section } from "./layout";
 import { Appearance } from "./sections/Appearance";
+import { StartWithWindows, type StartWithWindowsProps } from "./sections/Autostart";
 import { Brain } from "./sections/Brain";
 import { Gw2 } from "./sections/Gw2";
 import { Hotkeys, type HotkeysProps } from "./sections/Hotkeys";
@@ -61,6 +62,32 @@ export function App(): JSX.Element {
       if (h && heard === hookEvents) setHook(h);
     }, () => {});
   };
+  /** Starting with Windows, for Settings › Fritz and the first run's last
+   * step: read with the rest, and kept to the shell's answer to a change. */
+  const [autostart, setAutostartNow] = createSignal<AutostartStatus | null>(null);
+  /** Why the last read failed, if it did. */
+  const [autostartUnread, setAutostartUnread] = createSignal<string | null>(null);
+  /** The shell's answers to a change, counted, so a read sent before one
+   * (which may have been answered as things were) can't undo it. */
+  let autostartChanges = 0;
+  const readAutostart = (): void => {
+    const heard = autostartChanges;
+    void autostartStatus().then((a) => {
+      setAutostartUnread(null);
+      if (a && heard === autostartChanges) setAutostartNow(a);
+    }, (e) => setAutostartUnread(`Couldn't tell whether he starts with Windows: ${typeof e === "string" ? e : String(e)}`));
+  };
+  const autostartProps = (): StartWithWindowsProps => ({
+    status: autostart(),
+    unread: autostartUnread(),
+    set: (on) => void attempt(on ? "start him with Windows" : "stop him starting with Windows", async () => {
+      const a = await setAutostart(on);
+      if (a) {
+        autostartChanges += 1;
+        setAutostartNow(a);
+      }
+    }),
+  });
   /** The primary monitor and the scene's cards, for Layout: read with the
    * rest, and kept up to date by the shell's word as the cards or the
    * primary monitor change. */
@@ -122,6 +149,7 @@ export function App(): JSX.Element {
     }
     readHook();
     readLayout();
+    readAutostart();
   };
 
   const unlisten: Promise<UnlistenFn>[] = [];
@@ -280,6 +308,7 @@ export function App(): JSX.Element {
             brain={brainProps()}
             model={modelProps()}
             hotkeys={hotkeysProps()}
+            autostart={autostartProps()}
             link={link()}
             modelInfo={model()}
             bound={bound()}
@@ -334,6 +363,7 @@ export function App(): JSX.Element {
                   onChange={(on) => void set("avatar.clicks", on, "change that").then(readHook)}
                 />
               </Row>
+              <StartWithWindows {...autostartProps()} />
             </Section>
 
             <Hotkeys {...hotkeysProps()} />

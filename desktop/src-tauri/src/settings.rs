@@ -74,8 +74,9 @@ pub fn migrate(s: &mut Settings) -> Vec<String> {
 /// Paths a window may not set: the shell owns where Fritz stands and whether
 /// he is hidden (it saves them as they change), and whether push-to-talk is
 /// muted (the tray's Mute, which lets go of its key, or takes it again); the
-/// version is the file's, not a preference.
-const READ_ONLY: [&str; 4] = ["version", "avatar.rect", "avatar.parked", "audio.muted"];
+/// version is the file's, not a preference; and starting with Windows is
+/// the Startup folder's shortcut, set with `set_autostart` (autostart.rs).
+const READ_ONLY: [&str; 5] = ["version", "avatar.rect", "avatar.parked", "audio.muted", "autostart"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -93,8 +94,8 @@ pub struct Settings {
     pub wallpaper: Wallpaper,
     /// Phase 3: Lorraine's widget positions, by widget id.
     pub widget_layout: BTreeMap<String, WidgetPos>,
-    /// Phase 5.
-    pub run_at_startup: bool,
+    /// Phase 5 (PR 18): starting with Windows.
+    pub autostart: Autostart,
     pub diagnostics: Diagnostics,
 }
 
@@ -109,7 +110,7 @@ impl Default for Settings {
             audio: Audio::default(),
             wallpaper: Wallpaper::default(),
             widget_layout: BTreeMap::new(),
-            run_at_startup: false,
+            autostart: Autostart::default(),
             diagnostics: Diagnostics::default(),
         }
     }
@@ -286,6 +287,18 @@ impl Default for Wallpaper {
     fn default() -> Self {
         Self { on: true }
     }
+}
+
+/// Starting with Windows (autostart.rs). The Startup folder's shortcut is
+/// the switch; this only remembers the owner's choice, to put the shortcut
+/// back after an upgrade, whose uninstaller deletes it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Autostart {
+    /// The owner chose to start him with Windows.
+    pub wanted: bool,
+    /// The version that last started (`""` before the first).
+    pub last_version: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -1129,7 +1142,7 @@ mod tests {
         assert!(v["avatar"].get("lookatCursor").is_some(), "{v}");
         assert_eq!(v["avatar"]["clicks"], true, "{v}");
         assert!(v["brain"].get("clientId").is_some(), "{v}");
-        assert!(v.get("runAtStartup").is_some() && v.get("widgetLayout").is_some(), "{v}");
+        assert!(v["autostart"].get("lastVersion").is_some() && v.get("widgetLayout").is_some(), "{v}");
         assert!(v["diagnostics"].get("foregroundLog").is_some(), "{v}");
         assert_eq!(v["wallpaper"]["on"], true, "{v}");
     }
@@ -1511,6 +1524,8 @@ mod tests {
             ("avatar.rect.x", json!(5), "kept by Fritz"),
             ("avatar.parked", json!(true), "kept by Fritz"),
             ("audio.muted", json!(true), "kept by Fritz"),
+            ("autostart.wanted", json!(true), "kept by Fritz"),
+            ("autostart", serde_json::to_value(Autostart::default()).unwrap(), "kept by Fritz"),
             ("audio", serde_json::to_value(Audio::default()).unwrap(), "Fritz keeps himself"),
             ("avatar.nonsense", json!(1), "no setting"),
             ("avatar.lookatCursor", json!("yes"), "avatar.lookatCursor"),

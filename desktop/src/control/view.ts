@@ -4,7 +4,7 @@
  */
 import type { AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
-import type { HookStatus, HotkeyAction, ModelInfo } from "./api";
+import type { AutostartStatus, HookStatus, HotkeyAction, ModelInfo } from "./api";
 
 /** Whether the brain's address is this PC (a loopback host): shared/companion's,
  * beside privateUrl, which Settings › Guild Wars 2 asks. */
@@ -13,6 +13,18 @@ export { onThisPc } from "../shared/companion";
 /** What Settings › Fritz › Clicks on him says the switch does. */
 export const CLICKS_DESC =
   "Double-click him to ask him something; right-click him for his menu. A click on his body is his and never reaches the window behind; around him, clicks go through. While he's on screen, Fritz watches the mouse buttons across the desktop to tell a click on him from one beside him. He keeps no record of where you click.";
+
+/** What *Start with Windows* does. */
+export const AUTOSTART_DOES = "When you sign in to Windows, he starts as he was left, shown or hidden.";
+
+/** Settings › Fritz › Start with Windows (and the first run's last step):
+ * what it does, and the exe it starts while it is on; or that Task
+ * Manager has turned it off, which is turned back on there. */
+export function autostartLine(s: AutostartStatus | null): string {
+  if (s?.state === "offInTaskManager") return "Turned off in Task Manager's Startup apps: turn it back on there.";
+  if (s?.state === "on" && s.target) return `${AUTOSTART_DOES} It starts ${s.target}.`;
+  return AUTOSTART_DOES;
+}
 
 /** Settings › Diagnostics › The mouse hook: in or out and why, how quick
  * it is, how often it went quiet and was put back (Windows dropped it, or

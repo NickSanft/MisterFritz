@@ -47,7 +47,9 @@ custom-protocol = ["tauri/custom-protocol"]
 
 [target.'cfg(windows)'.dependencies]
 # The audio ones are his ears (audio_in.rs, WASAPI): features of this crate,
-# so nothing more is downloaded (the owner's call for PR 8).
+# so nothing more is downloaded (the owner's call for PR 8). Starting with
+# Windows (autostart.rs) adds Win32_Storage_FileSystem (reading a
+# shortcut's exe) and Win32_System_Registry (Task Manager's switch).
 windows = { version = "0.61", features = [
   "Win32_Devices_FunctionDiscovery",
   "Win32_Foundation",
@@ -56,11 +58,13 @@ windows = { version = "0.61", features = [
   "Win32_Graphics_Gdi",
   "Win32_Media_Audio",
   "Win32_Security",
+  "Win32_Storage_FileSystem",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_LibraryLoader",
   "Win32_System_Power",
+  "Win32_System_Registry",
   "Win32_System_RemoteDesktop",
   "Win32_System_Threading",
   "Win32_System_Variant",

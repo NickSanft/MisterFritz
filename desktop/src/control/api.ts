@@ -31,6 +31,8 @@ export const CMD = {
   setHotkey: "set_hotkey",
   hotkeysBound: "hotkeys_bound",
   mouseHookStatus: "mouse_hook_status",
+  autostartStatus: "autostart_status",
+  setAutostart: "set_autostart",
   placeWidget: "place_widget",
   unplaceWidget: "unplace_widget",
   widgetLayoutView: "widget_layout_view",
@@ -171,6 +173,29 @@ export function parseModelInfo(v: unknown): ModelInfo | null {
 
 export { parseCompanionStatus } from "../shared/link";
 
+/** Whether he starts with Windows (the shell's autostart::State; the
+ * fixture's autostartStates holds both). */
+export const AUTOSTART_STATES = ["on", "off", "offInTaskManager"] as const;
+export type AutostartState = (typeof AUTOSTART_STATES)[number];
+
+/** Starting with Windows, as `autostart_status` reports it: on or off (or
+ * off in Task Manager's *Startup apps*), and the exe the Startup folder's
+ * shortcut starts, if there is one. */
+export interface AutostartStatus {
+  state: AutostartState;
+  target: string | null;
+}
+
+/** The shell's word on starting with Windows, or null when it isn't one:
+ * exactly its keys, each of its kind. */
+export function parseAutostart(v: unknown): AutostartStatus | null {
+  const o = obj(v);
+  if (!o || Object.keys(o).sort().join() !== "state,target") return null;
+  if (!(AUTOSTART_STATES as readonly unknown[]).includes(o.state)) return null;
+  if (o.target !== null && typeof o.target !== "string") return null;
+  return { state: o.state as AutostartState, target: o.target };
+}
+
 /** The mouse hook, as `mouse_hook_status` reports it: in or out and why,
  * and its counts. Never a point. */
 export interface HookStatus {
@@ -278,6 +303,7 @@ export const args = {
   companionSay: (text: string) => ({ text }),
   gw2Ask: (action: Gw2Action, key?: string) => ({ action, key: key ?? null }),
   setHotkey: (action: HotkeyAction, accelerator: string) => ({ action, accelerator }),
+  setAutostart: (on: boolean) => ({ on }),
   placeWidget: (name: WidgetName, p: Place) => ({ name, x: p.x, y: p.y, scale: p.scale }),
   unplaceWidget: (name: WidgetName) => ({ name }),
 };
@@ -312,6 +338,17 @@ export async function hotkeysBound(): Promise<HotkeysBound | null> {
 /** The mouse hook now. */
 export async function mouseHookStatus(): Promise<HookStatus | null> {
   return parseHookStatus(await invoke<unknown>(CMD.mouseHookStatus));
+}
+
+/** Whether he starts with Windows now. */
+export async function autostartStatus(): Promise<AutostartStatus | null> {
+  return parseAutostart(await invoke<unknown>(CMD.autostartStatus));
+}
+
+/** Start him with Windows, or stop: how it stands after, or the shell's
+ * refusal. */
+export async function setAutostart(on: boolean): Promise<AutostartStatus | null> {
+  return parseAutostart(await invoke<unknown>(CMD.setAutostart, args.setAutostart(on)));
 }
 
 export async function getSettings(): Promise<ControlSettings | null> {

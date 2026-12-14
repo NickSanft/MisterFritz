@@ -95,12 +95,38 @@ window and the study scene (below), never on him.
 
 The tray's *Settings…* opens the control window: his brain (where it is,
 the token, and whether he is connected), show or hide him, arrange him, his
-eyes following the cursor, his hotkeys, the theme, which model he wears
+eyes following the cursor, starting him with Windows, his hotkeys, the theme, which model he wears
 (with its folder, and loading it again after you drop in a new export), his
 logs, and the foreground log, and a question to ask him. Closing it only
 hides it. The rest (`avatar.vrmPath`, `brain.clientId` and
 `brain.clientName`) is still set by editing `settings.json` with Fritz quit,
 until the sections for them land.
+
+## Starting with Windows
+
+Settings › Fritz › *Start with Windows* (offered too on the first run's
+last step, where it starts off) puts a shortcut, `Mister Fritz.lnk`, in
+your Startup folder (`shell:startup`), pointing at the exe you turned it on
+from ([`autostart.rs`](src-tauri/src/autostart.rs)). When you sign in, he
+starts as any other start does: as he was left, shown or hidden. Fritz
+never uses the registry's Run key, which failed without a word for
+Lorraine.
+
+The shortcut is the switch: deleting it turns it off, and the row says
+which exe it starts. Task Manager's *Startup apps* can turn it off without
+deleting it; Settings then says so and leaves the switch to Task Manager,
+where it is turned back on. Uninstalling deletes the shortcut (the
+installer's hook, [`windows/hooks.nsh`](src-tauri/windows/hooks.nsh)),
+when it starts that install's exe. Installing a new version uninstalls the
+old one first (the installer's default), which deletes it too, so Fritz
+remembers your choice and the version that last started (`autostart` in
+`settings.json`, which he keeps himself) and makes the shortcut again
+once, at the new version's first start; gone at any other start, it stays
+off. Reinstalling the same version keeps it unless you choose *Uninstall*
+there, which loses it: turn it back on. A shortcut whose exe has gone (an
+install moved) is pointed at the exe starting; one pointing at another exe
+that is still there, such as a build run from another folder, is left
+alone.
 
 ## His brain
 

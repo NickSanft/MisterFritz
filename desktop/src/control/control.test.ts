@@ -4,12 +4,12 @@ import {
   LOADED_CMD, RELOAD_EVENT, loadedArgs, parseStatus, vrmFetchError, type AvatarStatus,
 } from "../avatar/status";
 import {
-  CMD, COMPANION_STATUS_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
-  SETTINGS_EVENT, WIDGET_SIZES_EVENT, WIZARD, args, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound,
+  AUTOSTART_STATES, CMD, COMPANION_STATUS_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
+  SETTINGS_EVENT, WIDGET_SIZES_EVENT, WIZARD, args, parseAutostart, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound,
   parseLayoutView, parseModelInfo, parseOpening, parseSection, parseSettings, type HookStatus, type ModelInfo,
 } from "./api";
 import {
-  CLICKS_DESC, HOTKEY_DOES, PTT_MUTED_LINE, connectionLines, hookLine, hotkeyLine, identityLine, megabytes, modelLines,
+  AUTOSTART_DOES, CLICKS_DESC, HOTKEY_DOES, PTT_MUTED_LINE, autostartLine, connectionLines, hookLine, hotkeyLine, identityLine, megabytes, modelLines,
   onThisPc, orPress, standing, winNamed,
 } from "./view";
 import { COMBOS, contrast, token } from "../shared/testContrast";
@@ -248,6 +248,37 @@ describe("the control window's wire", () => {
       { ...HOOK_IN, onShape: Number.NaN },
     ]) {
       expect(parseHookStatus(bad), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
+  /** Settings › Fritz › Start with Windows: read with `autostart_status`
+   * and set with `set_autostart`, strictly. */
+  it("reads and sets starting with Windows by the shell's commands, strictly", () => {
+    const c = fixture.commands;
+    expect(CMD.autostartStatus).toBe(c.autostartStatus.name);
+    expect(c.autostartStatus.args).toEqual([]);
+    expect(CMD.setAutostart).toBe(c.setAutostart.name);
+    expect(Object.keys(args.setAutostart(true))).toEqual(c.setAutostart.args);
+    expect(args.setAutostart(false)).toEqual({ on: false });
+    expect([...AUTOSTART_STATES]).toEqual(fixture.autostartStates);
+    for (const state of AUTOSTART_STATES) {
+      expect(parseAutostart({ state, target: null })).toEqual({ state, target: null });
+      expect(parseAutostart({ state, target: "C:\\Fritz\\fritz.exe" })).toEqual({ state, target: "C:\\Fritz\\fritz.exe" });
+    }
+    for (const bad of [
+      null,
+      "on",
+      [{ state: "on", target: null }],
+      { state: "on" },
+      { target: null },
+      { state: "on", target: null, x: 1 },
+      { state: "On", target: null },
+      { state: "maybe", target: null },
+      { state: true, target: null },
+      { state: "on", target: 3 },
+      { state: "on", target: undefined },
+    ]) {
+      expect(parseAutostart(bad), JSON.stringify(bad)).toBeNull();
     }
   });
 
@@ -526,6 +557,22 @@ describe("what Settings says of clicks on him", () => {
     expect(hookLine({ ...HOOK_IN, panicked: true })).toBe(
       "In while he's on screen; the slowest answer took 0.04 ms. It failed, and lets every click through until it is put in again: turn Clicks on him off and on.",
     );
+  });
+});
+
+describe("what Settings says of starting with Windows", () => {
+  it("what it does, the exe it starts while on, and Task Manager's switch when that has him off", () => {
+    expect(AUTOSTART_DOES).toBe("When you sign in to Windows, he starts as he was left, shown or hidden.");
+    expect(autostartLine(null)).toBe(AUTOSTART_DOES);
+    expect(autostartLine({ state: "off", target: null })).toBe(AUTOSTART_DOES);
+    expect(autostartLine({ state: "on", target: "C:\\Fritz\\fritz.exe" })).toBe(`${AUTOSTART_DOES} It starts C:\\Fritz\\fritz.exe.`);
+    // A shortcut whose exe couldn't be read: on, with nothing to name.
+    expect(autostartLine({ state: "on", target: null })).toBe(AUTOSTART_DOES);
+    // Off, its shortcut still there: its exe isn't news.
+    expect(autostartLine({ state: "off", target: "C:\\Fritz\\fritz.exe" })).toBe(AUTOSTART_DOES);
+    const tm = "Turned off in Task Manager's Startup apps: turn it back on there.";
+    expect(autostartLine({ state: "offInTaskManager", target: "C:\\Fritz\\fritz.exe" })).toBe(tm);
+    expect(autostartLine({ state: "offInTaskManager", target: null })).toBe(tm);
   });
 });
 

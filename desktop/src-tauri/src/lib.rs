@@ -15,6 +15,7 @@
 //! LorraineAtelier's (the owner's own app; in docs/LIFTED.md).
 
 mod audio_in;
+mod autostart;
 mod avatar_state;
 mod companion;
 mod cover;
@@ -478,6 +479,27 @@ async fn avatar_vrm() -> Result<tauri::ipc::Response, String> {
 #[tauri::command]
 async fn get_settings() -> Settings {
     settings::get()
+}
+
+/// Settings › Fritz › *Start with Windows*: whether he does, and the exe the
+/// Startup folder's shortcut starts (autostart.rs). On a worker: reading a
+/// shortcut is COM's work. No window reads `autostart` from the settings;
+/// they ask this.
+#[tauri::command]
+async fn autostart_status() -> Result<autostart::Status, String> {
+    tauri::async_runtime::spawn_blocking(autostart::status).await.map_err(|e| e.to_string())?
+}
+
+/// Start with Windows, or stop: the shortcut made or deleted, and the
+/// choice remembered for upgrades (autostart.rs). Only Fritz's Settings.
+#[tauri::command]
+async fn set_autostart(webview: tauri::Webview, on: bool) -> Result<autostart::Status, String> {
+    from_the_control(webview.label())?;
+    let status = tauri::async_runtime::spawn_blocking(move || autostart::set(on))
+        .await
+        .map_err(|e| e.to_string())??;
+    tracing::info!(on, state = ?status.state, "start with Windows");
+    Ok(status)
 }
 
 /// Set one setting by its camelCase path, from a window or the tray: every
@@ -1677,6 +1699,8 @@ pub fn run() {
             get_settings,
             set_setting,
             set_hotkey,
+            autostart_status,
+            set_autostart,
             hotkeys_bound,
             mouse_hook_status,
             power_display,
@@ -1730,6 +1754,15 @@ pub fn run() {
             }
             for problem in &repaired {
                 tracing::warn!(%problem, "a setting was put back to its default");
+            }
+            // The Startup folder's shortcut mended, off the main thread: it
+            // is COM's work, and nothing at start waits on it.
+            let version = app.package_info().version.to_string();
+            if let Err(e) = std::thread::Builder::new()
+                .name("autostart-at-start".into())
+                .spawn(move || autostart::at_start(&version))
+            {
+                tracing::warn!(error = %e, "couldn't start the look at the Startup folder");
             }
             let s = settings::get();
             hit_shape::init();
@@ -2284,6 +2317,16 @@ mod tests {
         for other in [super::CONTROL_LABEL, "prompt", ""] {
             assert!(super::from_the_avatar(other).is_err(), "{other:?}");
         }
+    }
+
+    /// Only Settings starts him with Windows, or stops it: the check is
+    /// `set_autostart`'s first line.
+    #[test]
+    fn only_the_control_window_starts_him_with_windows() {
+        let all = include_str!("lib.rs").replace("\r\n", "\n");
+        let cmd = &all[all.find("async fn set_autostart(").unwrap()..];
+        let body = &cmd[cmd.find("{\n").unwrap() + 2..];
+        assert!(body.starts_with("    from_the_control(webview.label())?;\n"), "{}", &body[..80]);
     }
 
     #[test]

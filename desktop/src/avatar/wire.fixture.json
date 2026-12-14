@@ -31,6 +31,7 @@
     "arrange": "avatar:arrange"
   },
   "hotkeyActions": ["arrange", "park", "prompt", "ptt"],
+  "autostartStates": ["on", "off", "offInTaskManager"],
   "hotkeyDefaults": { "prompt": "Ctrl+Alt+F", "arrange": "Ctrl+Alt+A", "park": "Ctrl+Alt+H", "ptt": "Ctrl+Alt+V" },
   "handshakeStages": [
     "ready",
@@ -213,6 +214,14 @@
     "mouseHookStatus": {
       "name": "mouse_hook_status",
       "args": []
+    },
+    "autostartStatus": {
+      "name": "autostart_status",
+      "args": []
+    },
+    "setAutostart": {
+      "name": "set_autostart",
+      "args": ["on"]
     },
     "powerDisplay": {
       "name": "power_display",

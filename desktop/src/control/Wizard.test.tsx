@@ -23,6 +23,7 @@ function mount(more: Partial<WizardProps> = {}) {
     },
     model: { model: null, openFolder: vi.fn(), reload: vi.fn() },
     hotkeys: { keys: { ...HOTKEY_DEFAULTS }, bound: { ...HOTKEY_DEFAULTS }, muted: false, set: vi.fn(async () => null) },
+    autostart: { status: { state: "off", target: null }, set: vi.fn() },
     link: fixture.companionStatusSamples.online as LinkStatus,
     modelInfo: null,
     bound: { ...HOTKEY_DEFAULTS },
@@ -96,6 +97,19 @@ describe("the first run", () => {
     await settle();
     expect(summon).toHaveBeenCalledTimes(1);
     expect(button("Summon Fritz")).toBeEnabled();
+  });
+
+  it("offers Start with Windows on the last step only, off, and asks the shell to turn it on", () => {
+    const { view, button, props } = mount();
+    expect(view.queryByRole("switch", { name: "Start with Windows" })).toBeNull();
+    for (let i = 0; i < 3; i += 1) fireEvent.click(button("Continue"));
+    const toggle = view.getByRole("switch", { name: "Start with Windows" });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(toggle).toBeEnabled();
+    fireEvent.click(toggle);
+    expect(props.autostart.set).toHaveBeenCalledWith(true);
+    // The switch waits for the shell's word.
+    expect(toggle).toHaveAttribute("aria-checked", "false");
   });
 
   it("Skip setup leaves it, from any step", () => {

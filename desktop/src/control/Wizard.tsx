@@ -14,6 +14,7 @@ import { createSignal, For, Match, onMount, Show, Switch, type JSX } from "solid
 import { Sigil } from "../divora/sigils/Sigil";
 import type { HotkeysBound, ModelInfo } from "./api";
 import type { LinkStatus } from "../shared/companion";
+import { StartWithWindows, type StartWithWindowsProps } from "./sections/Autostart";
 import { Brain, type BrainProps } from "./sections/Brain";
 import { Hotkeys, type HotkeysProps } from "./sections/Hotkeys";
 import { ModelRows, type ModelRowsProps } from "./sections/Model";
@@ -32,6 +33,8 @@ export interface WizardProps {
   brain: BrainProps;
   model: ModelRowsProps;
   hotkeys: HotkeysProps;
+  /** The last step offers it, off until the owner turns it on. */
+  autostart: StartWithWindowsProps;
   /** For the last step's lines. */
   link: LinkStatus | null;
   modelInfo: ModelInfo | null;
@@ -125,6 +128,9 @@ export function Wizard(props: WizardProps): JSX.Element {
                     </Row>
                   )}
                 </For>
+              </div>
+              <div class="panel">
+                <StartWithWindows {...props.autostart} />
               </div>
             </Match>
           </Switch>
