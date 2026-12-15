@@ -8,6 +8,7 @@ import re
 import shutil
 import socket
 import sys
+import urllib.request
 from enum import Enum
 
 from dotenv import dotenv_values, load_dotenv
@@ -55,6 +56,34 @@ if FRITZ_HOME:
     load_dotenv(os.path.join(FRITZ_HOME, ".env"))
 else:
     load_dotenv()
+
+
+def _reach_this_pc_directly() -> None:
+    """Keep a proxy from between him and what runs on this PC.
+
+    Ollama is asked through httpx, which finds its proxy where Python does:
+    in the environment or, on Windows, in the system's settings, and those
+    settings' list of exceptions it never sees. On an office PC he would ask
+    the proxy for 127.0.0.1 and be told there is nothing there. NO_PROXY is
+    what httpx does heed, but with any of these names in the environment
+    Python stops asking Windows, so the proxy found there is put beside it.
+    """
+    found = urllib.request.getproxies()
+    proxies = {scheme: url for scheme, url in found.items() if scheme in ("http", "https", "all")}
+    if not proxies:
+        return
+    for scheme, url in proxies.items():
+        if not {f"{scheme}_proxy", f"{scheme.upper()}_PROXY"} & set(os.environ):
+            os.environ[f"{scheme.upper()}_PROXY"] = url
+    direct = [host.strip() for host in found.get("no", "").split(",") if host.strip()]
+    if "*" in direct:
+        return
+    # The lower-case name wins where both are set.
+    name = "no_proxy" if "no_proxy" in os.environ else "NO_PROXY"
+    os.environ[name] = ",".join(dict.fromkeys([*direct, "localhost", "127.0.0.1", "::1"]))
+
+
+_reach_this_pc_directly()
 
 __version__ = "0.1.0"
 
