@@ -131,6 +131,13 @@ _RAW = "raw="
 _ERR = ", err="
 
 
+def is_unread_tool_call(error: BaseException) -> bool:
+    """Whether `error` is Ollama saying it couldn't read a tool call the
+    model wrote: the model's slip (gpt-oss wrote arguments that weren't
+    JSON), which another try may well not repeat."""
+    return isinstance(error, ollama.ResponseError) and TOOL_CALL_UNREAD in str(getattr(error, "error", "") or "")
+
+
 def without_the_call(error: ollama.ResponseError) -> ollama.ResponseError:
     """`error` with the tool call Ollama couldn't read taken out of it (its
     length kept), or `error` itself when it holds none."""

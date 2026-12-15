@@ -23,7 +23,7 @@ from langchain_core.messages import (
 from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
-from ollama_recovery import RecoveringChatOllama
+from ollama_recovery import RecoveringChatOllama, is_unread_tool_call
 from langchain.agents import create_agent
 from langchain.agents.middleware import (
     AgentMiddleware,
@@ -820,6 +820,12 @@ SAY_SOMETHING = ("(A note from the system, not the person: you ended without ans
                  "tool only if you still need one.)")
 
 
+# Said to a model whose tool call Ollama couldn't read, once (executor).
+CALL_UNREAD = ("(A note from the system, not the person: your last tool call could not be read, as its "
+               "arguments were not valid JSON. Call the tool again with valid arguments, or answer from what "
+               "you have above.)")
+
+
 def _said_nothing(final_state) -> bool:
     """Whether the agent's run ended on a reply of no words: no tool call
     pending, and nothing but white space or a mood tag."""
@@ -1312,25 +1318,41 @@ def executor(state: EnhancedState, config: RunnableConfig):
         finally:
             stream.close()
 
-    run(inputs, agent_config)
+    # A tool call Ollama couldn't read (gpt-oss wrote arguments that weren't
+    # JSON, and Ollama answered 500): the model's slip, not a broken turn.
+    unread = None
+    try:
+        run(inputs, agent_config)
+    except Exception as e:
+        if not is_unread_tool_call(e):
+            raise
+        unread = e
     # A model that ends its turn without a word (gpt-oss, after a run of tool
     # calls: it ended in 292 ms with nothing, and the person was told Fritz
-    # had nothing to say) is asked once more, over what it has, tool results
-    # and all, in a few super-steps more (not a second whole bound). The note
-    # is the agent's own input, never kept with the turn. Should that fail,
-    # the turn ends as it had: it did finish.
+    # had nothing to say), or with a tool call that couldn't be read, is
+    # asked once more, over what it has, tool results and all, in a few
+    # super-steps more (not a second whole bound). The note is the agent's
+    # own input, never kept with the turn. Should that fail, a turn without
+    # a word ends as it had (it did finish); one that broke, as it broke.
     stopped = cancel_event is not None and cancel_event.is_set()
-    if not interrupted and not stopped and not bound_hit and _said_nothing(final_state):
-        METRICS.increment("agent.empty_reply")
-        logger.warning("the model ended its turn without a word; asked once more")
-        silent = final_state
+    if unread is not None and (interrupted or stopped or bound_hit):
+        raise unread
+    if not interrupted and not stopped and not bound_hit and (unread is not None or _said_nothing(final_state)):
+        METRICS.increment("agent.tool_call_unread" if unread is not None else "agent.empty_reply")
+        logger.warning("the model %s; asked once more", "wrote a tool call Ollama could not read"
+                       if unread is not None else "ended its turn without a word")
+        before = final_state
+        so_far = (final_state or inputs)["messages"]
         try:
-            run({"messages": [*_without_the_silence(final_state["messages"]), ("user", SAY_SOMETHING)]},
+            run({"messages": [*_without_the_silence(so_far), ("user", CALL_UNREAD if unread is not None
+                                                                else SAY_SOMETHING)]},
                 {**agent_config, "recursion_limit": min(AGENT_RECURSION_LIMIT, ASKED_AGAIN_STEPS)})
         except Exception as e:
+            if unread is not None:
+                raise
             METRICS.increment("agent.empty_reply_failed")
             logger.warning("asking again failed (%s); the turn ends without a word", type(e).__name__)
-            final_state = silent
+            final_state = before
 
     # Flush the sub-threshold tail, or the last few characters never arrive.
     emitter.finish()

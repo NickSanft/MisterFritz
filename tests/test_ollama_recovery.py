@@ -16,6 +16,7 @@ from ollama_recovery import (
     RecoveringChatOllama,
     call_with_recovery,
     is_runner_crash,
+    is_unread_tool_call,
     make_room,
     without_the_call,
 )
@@ -273,6 +274,13 @@ class AToolCallOllamaCouldNotRead(unittest.TestCase):
     def test_other_errors_are_left_as_they_are(self):
         for e in (crash(), ollama.ResponseError("model 'x' not found", 404)):
             self.assertIs(without_the_call(e), e)
+
+    def test_it_is_told_apart_with_or_without_the_call(self):
+        """The executor asks the model once more for this, and only this."""
+        self.assertTrue(is_unread_tool_call(ollama.ResponseError(UNREAD, 500)))
+        self.assertTrue(is_unread_tool_call(without_the_call(ollama.ResponseError(UNREAD, 500))))
+        for other in (crash(), ollama.ResponseError("model 'x' not found", 404), ValueError(UNREAD), None):
+            self.assertFalse(is_unread_tool_call(other), other)
 
     def test_the_chat_model_raises_it_without_the_call(self):
         llm = RecoveringChatOllama(model="gpt-oss")

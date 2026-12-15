@@ -20,6 +20,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 import httpx
+import ollama
 
 # ddgs / image_generator / document_engine are stubbed in tests/conftest.py
 # before any test module is collected.
@@ -1971,6 +1972,78 @@ class TestAWordlessReplyIsAskedAgain(unittest.TestCase):
         with self.assertLogs(mister_fritz.logger, "WARNING"):
             _, out, _ = self._turn(self._ran(AIMessage(content="")), stopped())
         self.assertEqual(out["messages"][-1].content, "Half of it" + mister_fritz.INTERRUPTED_MARK)
+
+    _UNREAD = ("error parsing tool call: raw=<169 characters, not kept>, err=invalid character 'T' looking "
+               "for beginning of value")
+
+    def _unread(self, *before):
+        def run():
+            yield from before
+            raise ollama.ResponseError(self._UNREAD, 500)
+        return run()
+
+    def test_a_tool_call_ollama_could_not_read_is_asked_again(self):
+        """Live: four calls refused, then one that wasn't JSON, and Ollama's
+        500 ended the turn: "I'm afraid that did not go to plan"."""
+        with self.assertLogs(mister_fritz.logger, "WARNING") as logs:
+            agent, out, counted = self._turn(self._unread(*self._ran()),
+                                             [("values", {"messages": [AIMessage(content="A sickle, sir.")]})])
+        self.assertEqual(out["messages"][-1].content, "A sickle, sir.")
+        again = agent.given[1]["messages"]
+        self.assertEqual(again[:-1], self._ran()[0][1]["messages"])           # all it had, tool results too
+        self.assertEqual(again[-1], ("user", mister_fritz.CALL_UNREAD))
+        self.assertEqual(agent.configs[1]["recursion_limit"],
+                         min(fritz_utils.AGENT_RECURSION_LIMIT, mister_fritz.ASKED_AGAIN_STEPS))
+        self.assertIn("agent.tool_call_unread", counted)
+        self.assertNotIn("agent.empty_reply", counted)
+        self.assertIn("could not read; asked once more", " ".join(logs.output))
+        # Before anything was streamed back: from the turn's own input.
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            agent, out, _ = self._turn(self._unread(), [("values", {"messages": [AIMessage(content="Here.")]})])
+        self.assertEqual(agent.given[1]["messages"][:-1], agent.given[0]["messages"])
+        self.assertEqual(out["messages"][-1].content, "Here.")
+
+    def test_only_once_and_only_that(self):
+        def again():
+            raise ollama.ResponseError("error parsing tool call: raw=<9 characters, not kept>, err=again", 500)
+            yield
+        agent = self._Runs(self._unread(*self._ran()), again())
+        with self.assertLogs(mister_fritz.logger, "WARNING"), self.assertRaises(ollama.ResponseError) as caught, \
+                patch.object(mister_fritz, "_get_conversation_agent", return_value=agent), \
+                patch.object(mister_fritz, "search_memories_internal", return_value="{}"), \
+                patch.object(mister_fritz, "get_user_profile", return_value={}):
+            executor({"messages": [HumanMessage(content="q", id="h1")], "image_paths": [], "user_image_paths": []},
+                     config={"metadata": {"user_id": "tester"}})
+        self.assertEqual(len(agent.given), 2)                              # asked again once, not a third time
+        self.assertIn("err=again", str(caught.exception))                  # the second try's error, as it was
+        for other in (ollama.ResponseError("model 'gpt-oss' not found", 404), RuntimeError("down")):
+            def fails(e=other):
+                raise e
+                yield
+            agent = self._Runs(fails())
+            with self.subTest(other=other), self.assertRaises(type(other)), \
+                    patch.object(mister_fritz, "_get_conversation_agent", return_value=agent), \
+                    patch.object(mister_fritz, "search_memories_internal", return_value="{}"), \
+                    patch.object(mister_fritz, "get_user_profile", return_value={}):
+                executor({"messages": [HumanMessage(content="q", id="h1")], "image_paths": [], "user_image_paths": []},
+                         config={"metadata": {"user_id": "tester"}})
+            self.assertEqual(len(agent.given), 1)
+
+    def test_not_after_a_stop(self):
+        stop = threading.Event()
+
+        def stopped_then_unread():
+            yield from self._ran()
+            stop.set()
+            raise ollama.ResponseError(self._UNREAD, 500)
+        agent = self._Runs(stopped_then_unread())
+        with self.assertRaises(ollama.ResponseError), \
+                patch.object(mister_fritz, "_get_conversation_agent", return_value=agent), \
+                patch.object(mister_fritz, "search_memories_internal", return_value="{}"), \
+                patch.object(mister_fritz, "get_user_profile", return_value={}):
+            executor({"messages": [HumanMessage(content="q", id="h1")], "image_paths": [], "user_image_paths": []},
+                     config={"metadata": {"user_id": "tester", "cancel_event": stop}})
+        self.assertEqual(len(agent.given), 1)
 
     def test_a_drawing_is_kept_once(self):
         drawn = ToolMessage(content="output/cat.png", name="generate_image", tool_call_id="c9")
