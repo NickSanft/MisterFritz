@@ -550,7 +550,79 @@ SLOT_GROUPS = {"weapons": ("WeaponA1", "WeaponA2", "WeaponB1", "WeaponB2"),
                "gathering": ("Sickle", "Axe", "Pick"),
                "fishing": ("FishingRod", "FishingBait", "FishingLure"),
                "jade bot": ("PowerCore", "SensoryArray", "ServiceChip")}
-_GROUPS = Literal["weapons", "armor", "trinkets", "relic", "aquatic", "gathering", "fishing", "jade bot"]
+# Other words for slots, to a group, one slot or a few: a model's, not
+# ArenaNet's. (The accessories are the two of that name, not every trinket.)
+_SLOT_ALSO = {"gathering tools": "gathering", "harvesting tools": "gathering", "tools": "gathering",
+              "armour": "armor", "jewelry": "trinkets", "underwater": "aquatic", "jadebot": "jade bot",
+              "jade": "jade bot", "fish": "fishing", "sickle": "Sickle", "axe": "Axe", "pick": "Pick",
+              "pickaxe": "Pick", "fishing rod": "FishingRod", "rod": "FishingRod", "helmet": "Helm",
+              "accessory": ("Accessory1", "Accessory2"), "accessories": ("Accessory1", "Accessory2"),
+              "ring": ("Ring1", "Ring2")}
+
+
+def _fold_slot(word) -> str:
+    return "" if word is None else " ".join(re.sub(r"[_\-]+", " ", str(word)).casefold().split())
+
+
+def _slot_words() -> dict[str, tuple[str, ...]]:
+    words: dict[str, tuple[str, ...]] = {}
+    for group, slots in SLOT_GROUPS.items():
+        words[_fold_slot(group)] = slots
+    for slot, said in _SLOTS.items():
+        words[_fold_slot(slot)] = words[_fold_slot(said)] = (slot,)
+    for word, meant in _SLOT_ALSO.items():
+        words[_fold_slot(word)] = meant if isinstance(meant, tuple) else SLOT_GROUPS.get(meant) or (meant,)
+    return words
+
+
+_SLOT_WORDS = _slot_words()
+
+
+def _said_back(word) -> str:
+    """A model's word, said back to it in a ValueError: short, and with no
+    slash that would make it look like a path (_tool_error_message hides
+    those), so the model hears what it may say instead."""
+    return _tidy(re.sub(r"[\\/]+", " ", str(word)), 40)
+
+
+def _slots_asked(asked) -> tuple[str, tuple[str, ...]] | None:
+    """The slots a model asked for (gw2_account's slots), and what to call
+    them: a group by any case, either number, "_" or "-" for spaces; a
+    slot by ArenaNet's name or ours ("mining pick"); a few other words; or
+    several of those, in a list or with commas, "/", ";", "&" or "and".
+    Live, gpt-oss was refused four times by a list of names, then wrote a
+    call that wasn't JSON. Called by its groups where they are whole
+    ("weapons and head"). None for none (every slot). A word it can't read
+    is a ValueError, for the model."""
+    said = [asked] if isinstance(asked, str) else list(asked) if isinstance(asked, (list, tuple)) else \
+        [] if asked is None else [asked]
+    if not [s for s in said if _fold_slot(s)]:
+        return None
+    found: list[str] = []
+    for one in said:
+        for word in [one] if _slot_word(one) else re.split(r",|/|;|&|\band\b", _fold_slot(one)):
+            if not _fold_slot(word):
+                continue
+            slots = _slot_word(word)
+            if slots is None:
+                raise ValueError(f"slots: {_said_back(word)!r} is no kind of equipment slot. Give one of "
+                                 f"{', '.join(SLOT_GROUPS)}, or a slot's name, such as \"mining pick\".")
+            found += [s for s in slots if s not in found]
+    found.sort(key=_SLOT_ORDER.__getitem__)
+    called, rest = [], set(found)
+    for group, slots in SLOT_GROUPS.items():
+        if set(slots) <= rest:
+            called.append((_SLOT_ORDER[slots[0]], group))
+            rest -= set(slots)
+    called += [(_SLOT_ORDER[s], _SLOTS[s].lower()) for s in rest]
+    return _and([name for _, name in sorted(called)]), tuple(found)
+
+
+def _slot_word(word) -> tuple[str, ...] | None:
+    folded = _fold_slot(word)
+    return _SLOT_WORDS.get(folded) or _SLOT_WORDS.get(folded.removesuffix("s")) or _SLOT_WORDS.get(folded + "s")
+
+
 # What every character wears of one kind may run past MAX_CHARS.
 EVERY_CHARACTER_MAX_CHARS = 6000
 
@@ -629,8 +701,11 @@ def _wearing(worn: list[dict]) -> list[str]:
     return lines
 
 
-def _equipment(key: str, character: str, taken, shared: bool = False, slots: str | None = None) -> str:
-    group = SLOT_GROUPS.get(slots) if slots else None
+def _equipment(key: str, character: str, taken, shared: bool = False,
+               wanted: tuple[str, tuple[str, ...]] | None = None) -> str:
+    """What one character wears, or `wanted` (_slots_asked) of it; with no
+    character but `wanted`, that on every character."""
+    slots, group = wanted or (None, None)
     if not _tidy(character, 40) and group is not None:
         return _every_character_wears(key, slots, group, taken)
     name, said = _which_character(key, _tidy(character, 40), taken)
@@ -641,7 +716,8 @@ def _equipment(key: str, character: str, taken, shared: bool = False, slots: str
     worn = _worn(key, name, group)
     shown = _tidy(name, 40)
     if not worn:
-        return f"{shown} wears nothing ArenaNet lists" + (f" in its {slots} slots." if group else ".")
+        return f"{shown} wears nothing ArenaNet lists" + (
+            f" in its {slots} slot{'s' if len(group) > 1 else ''}." if group else ".")
     head = f"What {shown} wears now" + (f", of its {slots}:" if group else ":")
     return "\n".join([head, *_wearing(worn)])
 
@@ -894,8 +970,21 @@ _SECTIONS = {  # what: the permissions it needs
     "progress": ("progression",),
     "unlocks": ("unlocks",),
 }
-_KINDS = Literal["dyes", "skins", "minis", "gliders", "mailcarriers", "finishers", "outfits", "recipes", "titles",
-                 "nodes", "cats"]
+
+
+def _kind_asked(kind) -> str | None:
+    """The collection (UNLOCKS) a model asked gw2_account to count, by any
+    case, either number, with or without spaces or "home"; None for none
+    (every one). One it can't read is a ValueError, for the model."""
+    folded = re.sub(r"[\s_\-]+", "", str(kind or "")).casefold()
+    if not folded:
+        return None
+    said = folded.removeprefix("home")      # "home" alone is no one collection
+    for name in UNLOCKS:
+        if said in (name, name.removesuffix("s"), name + "s"):
+            return name
+    raise ValueError(f"kind: {_said_back(kind)!r} is no collection I can count. Give one of "
+                     f"{', '.join(UNLOCKS)}, or leave it out to count every one.")
 
 
 class PrivateAnswer(Exception):
@@ -905,13 +994,15 @@ class PrivateAnswer(Exception):
 
 
 def account(user_id: str, config, what: str, character: str = "", kind: str | None = None, *,
-            called: str = "gw2_account", shared: bool = False, slots: str | None = None) -> str:
+            called: str = "gw2_account", shared: bool = False, slots: str | list[str] | None = None) -> str:
     """One part of the account (_SECTIONS), for gw2_account and /gw2's
     commands. `shared`: for others to see too, so equipment raises
     PrivateAnswer rather than list the characters. `slots`: for equipment,
-    one of SLOT_GROUPS, and with no `character`, it on every character."""
+    which slots (_slots_asked), and with no `character`, them on every
+    character."""
     needs = _SECTIONS[what]
-    every = what == "equipment" and slots in SLOT_GROUPS and not _tidy(character, 40)
+    wanted = _slots_asked(slots) if what == "equipment" else None
+    every = wanted is not None and not _tidy(character, 40)
     if every and shared:
         # Every character's name, for others to see: refused before the key
         # is sent, or a try is spent on it (gw2_store.take_try).
@@ -925,7 +1016,7 @@ def account(user_id: str, config, what: str, character: str = "", kind: str | No
         if what == "characters":
             return _characters(key, taken)
         if what == "equipment":
-            return _equipment(key, character, taken, shared, slots)
+            return _equipment(key, character, taken, shared, wanted)
         if what == "vault":
             return _vault(key, taken)
         if what == "progress":
@@ -940,17 +1031,18 @@ def _make_account(user_id: str) -> BaseTool:
     @tool(parse_docstring=True)
     def gw2_account(config: RunnableConfig,
                     what: Literal["summary", "characters", "equipment", "vault", "progress", "unlocks"],
-                    character: str = "", kind: _KINDS | None = None, slots: _GROUPS | None = None) -> str:
+                    character: str = "", kind: str | None = None, slots: str | list[str] | None = None) -> str:
         """The person's own Guild Wars 2 account, one part at a time.
 
         Args:
             config: The RunnableConfig.
             what: "summary" (expansions, hours, fractal level, WvW, daily achievement points), "characters", "equipment" (what one character wears, or one kind of it on every character), "vault" (the Wizard's Vault, and today's and tomorrow's daily fractals, End of Dragons dailies and raid bounties, from ArenaNet itself: ask this, not the web, for them), "progress" (masteries) or "unlocks" (how much of a collection).
             character: For "equipment": the character's name. Leave it out, with slots, for every character.
-            kind: For "unlocks": the collection asked about, such as "skins" for skins; leave it out only to count every collection.
-            slots: For "equipment": only these slots ("gathering" is the harvesting sickle, logging axe and mining pick). With no character, them on every character, in one call: ask so, not character by character.
+            kind: For "unlocks": the collection asked about, such as "skins" for skins (dyes, skins, minis, gliders, mailcarriers, finishers, outfits, recipes, titles, nodes or cats); leave it out only to count every collection.
+            slots: For "equipment": which slots, by kind or by name: "gathering" (the harvesting sickle, logging axe and mining pick), "weapons", "armor", "trinkets", "relic", "aquatic", "fishing" or "jade bot", or one slot, such as "mining pick". With no character, them on every character, in one call: ask so, not character by character.
         """
-        return account(user_id, config, what, character, kind, slots=slots)
+        return account(user_id, config, what, character, _kind_asked(kind) if what == "unlocks" else None,
+                       slots=slots)
 
     return gw2_account
 

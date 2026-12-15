@@ -669,6 +669,93 @@ class TestWhatOneWears(AccountCase):
         self.assertNotIn("Zojja", logged)
 
 
+class TestWhatSlotsAndKindsMean(unittest.TestCase):
+    """gw2_account's slots and kind, read forgivingly: live, gpt-oss was
+    refused four times by a strict list, then wrote a call that wasn't JSON."""
+
+    GATHERING = ("gathering", ("Sickle", "Axe", "Pick"))
+
+    def test_nothing_is_every_slot(self):
+        for nothing in (None, "", "  ", [], [None, " "]):
+            self.assertIsNone(gw2_tools._slots_asked(nothing), nothing)
+
+    def test_a_group_however_it_is_said(self):
+        for said in ("gathering", "Gathering", "GATHERING", "gathering tools", "Gathering_Tools", "gathering-tools",
+                     "tools", "harvesting tools", ["Sickle", "Axe", "Pick"], ("pick", "sickle", "axe", "pick"),
+                     ["harvesting sickle", "logging axe", "mining pick"], "sickle, axe and pick", "sickle/axe/pick",
+                     ["gathering"], "Sickle AND Axe & Pick", "sickle_and_axe_and_pick", "sickle; axe; pick"):
+            self.assertEqual(gw2_tools._slots_asked(said), self.GATHERING, said)
+        for said, group in (("weapon", "weapons"), ("Weapons", "weapons"), ("armour", "armor"), ("relics", "relic"),
+                            ("jade_bot", "jade bot"), ("Jade Bot", "jade bot"), ("jadebot", "jade bot"),
+                            ("jewelry", "trinkets"), ("underwater", "aquatic"), ("fish", "fishing")):
+            self.assertEqual(gw2_tools._slots_asked(said), (group, gw2_tools.SLOT_GROUPS[group]), said)
+        for group, slots in gw2_tools.SLOT_GROUPS.items():
+            self.assertEqual(gw2_tools._slots_asked(group), (group, slots))
+            self.assertEqual(gw2_tools._slots_asked(list(slots)), (group, slots))
+
+    def test_a_slot_by_its_name_or_ours(self):
+        for said in ("mining pick", "Pick", "picks", "pickaxe", "mining_pick", "Mining-Pick"):
+            self.assertEqual(gw2_tools._slots_asked(said), ("mining pick", ("Pick",)), said)
+        for said in ("Helm", "helmet", "Helmets", "head"):
+            self.assertEqual(gw2_tools._slots_asked(said), ("head", ("Helm",)), said)
+        for said in ("accessories", "Accessory", ["Accessory1", "accessory 2"]):        # not every trinket
+            self.assertEqual(gw2_tools._slots_asked(said),
+                             ("accessory 1 and accessory 2", ("Accessory1", "Accessory2")), said)
+        self.assertEqual(gw2_tools._slots_asked("rings"), ("ring 1 and ring 2", ("Ring1", "Ring2")))
+        self.assertEqual(gw2_tools._slots_asked("weapon set 1, main hand"), ("weapon set 1, main hand", ("WeaponA1",)))
+        self.assertEqual(gw2_tools._slots_asked(["fishing rod", "mining pick"]),
+                         ("mining pick and fishing rod", ("Pick", "FishingRod")))
+        self.assertEqual(gw2_tools._slots_asked("sickle, pick and rod"),
+                         ("harvesting sickle, mining pick and fishing rod", ("Sickle", "Pick", "FishingRod")))
+        for slot, said in gw2_tools._SLOTS.items():
+            if slot not in [s for slots in gw2_tools.SLOT_GROUPS.values() if len(slots) == 1 for s in slots]:
+                self.assertEqual(gw2_tools._slots_asked(slot), (said.lower(), (slot,)))
+                self.assertEqual(gw2_tools._slots_asked(said), (said.lower(), (slot,)))
+
+    def test_whole_groups_are_called_by_their_names(self):
+        weapons, armor = gw2_tools.SLOT_GROUPS["weapons"], gw2_tools.SLOT_GROUPS["armor"]
+        self.assertEqual(gw2_tools._slots_asked("armor and weapons"), ("weapons and armor", weapons + armor))
+        self.assertEqual(gw2_tools._slots_asked(["head", "weapons"]), ("weapons and head", weapons + ("Helm",)))
+        self.assertEqual(gw2_tools._slots_asked(["fishing rod", "gathering", "relic"]),
+                         ("relic, gathering and fishing rod", ("Relic", "Sickle", "Axe", "Pick", "FishingRod")))
+        self.assertEqual(gw2_tools._slots_asked(["Sickle", "Pick"]),
+                         ("harvesting sickle and mining pick", ("Sickle", "Pick")))
+
+    def test_a_word_it_cannot_read_is_said_to_the_model(self):
+        for said in ("hats", ["gathering", "spoons"], 3, "sickle and spoons"):
+            with self.subTest(said=said), self.assertRaises(ValueError) as caught:
+                gw2_tools._slots_asked(said)
+            self.assertIn("is no kind of equipment slot. Give one of weapons, armor, trinkets", str(caught.exception))
+            self.assertIn('or a slot\'s name, such as "mining pick"', str(caught.exception))
+        with self.assertRaises(ValueError) as caught:
+            gw2_tools._slots_asked("x" * 300)
+        self.assertLess(len(str(caught.exception)), 300)
+        # No slash said back: the model would hear only that the tool failed.
+        for said in ("C:\\gear", "hats\\\\caps"):
+            with self.subTest(said=said), self.assertRaises(ValueError) as caught:
+                gw2_tools._slots_asked(said)
+            self.assertIsNone(mister_fritz._MENTIONS_A_PATH.search(str(caught.exception)), str(caught.exception))
+
+    def test_kinds_however_they_are_said(self):
+        for nothing in (None, "", "  "):
+            self.assertIsNone(gw2_tools._kind_asked(nothing))
+        for said, kind in (("skins", "skins"), ("Skin", "skins"), ("SKINS", "skins"), ("mail carriers", "mailcarriers"),
+                           ("mail_carrier", "mailcarriers"), ("Mailcarrier", "mailcarriers"), ("home nodes", "nodes"),
+                           ("node", "nodes"), ("Home Cats", "cats"), ("mini", "minis"), ("dye", "dyes")):
+            self.assertEqual(gw2_tools._kind_asked(said), kind, said)
+        for name in gw2_tools.UNLOCKS:
+            self.assertEqual(gw2_tools._kind_asked(name), name)
+        with self.assertRaises(ValueError) as caught:
+            gw2_tools._kind_asked("hats")
+        self.assertIn("'hats' is no collection I can count. Give one of dyes, skins", str(caught.exception))
+        self.assertIn("or leave it out to count every one", str(caught.exception))
+        for said in ("home", "Home ", "skins/dyes/minis", "C:\\skins"):          # "home" is two, not every one
+            with self.subTest(said=said), self.assertRaises(ValueError) as caught:
+                gw2_tools._kind_asked(said)
+            self.assertIn("is no collection I can count. Give one of dyes", str(caught.exception))
+            self.assertIsNone(mister_fritz._MENTIONS_A_PATH.search(str(caught.exception)), str(caught.exception))
+
+
 class TestOneKindOnEveryCharacter(AccountCase):
     """gw2_account(what="equipment", slots=...): with a character, only those
     slots; without, those slots on every character, in one request."""
@@ -700,7 +787,6 @@ class TestOneKindOnEveryCharacter(AccountCase):
     def test_the_groups_cover_every_slot_once(self):
         grouped = [slot for slots in gw2_tools.SLOT_GROUPS.values() for slot in slots]
         self.assertEqual(sorted(grouped), sorted(gw2_tools._SLOTS))
-        self.assertEqual(list(gw2_tools.SLOT_GROUPS), list(typing.get_args(gw2_tools._GROUPS)))
 
     def test_every_character_in_one_request_most_played_first(self):
         self.every([("Anabel", 3, []), ("Zojja Two", 900, self._GATHERING), ("Ana", 40, self._ANA)])
@@ -728,6 +814,8 @@ class TestOneKindOnEveryCharacter(AccountCase):
         self.answer("/v2/characters/Anabel/equipment", _ok({"equipment": []}))
         self.assertEqual(self.ask("equipment", character="Anabel", slots="gathering"),
                          "Anabel wears nothing ArenaNet lists in its gathering slots.")
+        self.assertEqual(self.ask("equipment", character="Anabel", slots="pick"),
+                         "Anabel wears nothing ArenaNet lists in its mining pick slot.")
         self.assertEqual(self.ask("equipment", character="zojja", slots="armor"),
                          "What Zojja Two wears now, of its armor:\nHead: Perfected Envoy Helmet (Berserker's)")
         self.assertTrue(self.ask("equipment", character="zojja").startswith("What Zojja Two wears now:\nHead:"))
@@ -795,6 +883,21 @@ class TestOneKindOnEveryCharacter(AccountCase):
         with self.assertRaises(gw2_client.Unavailable):
             self.ask("equipment", slots="gathering")
         self.assertEqual(gw2_store.status("discord-1").fail_count, 0)
+
+    def test_through_the_tool_slots_as_words_and_a_stray_kind(self):
+        self.every([("Zojja Two", 900, self._GATHERING)])
+        tool = self.account()
+        listed = self.call(tool, what="equipment", slots=["Sickle", "Axe", "Pick"])
+        self.assertTrue(listed.startswith("What each character wears now, of their gathering, most played first:"))
+        self.assertEqual(self.call(tool, what="equipment", slots="Gathering Tools"), listed)
+        self.assertEqual(self.call(tool, what="equipment", slots="gathering", kind="tools"), listed)  # kind not read
+        self.answer("/v2/characters", _ok(["Zojja Two"]))
+        self.assertTrue(self.call(tool, what="equipment", character="Zojja Two", slots="mining pick")
+                        .startswith("What Zojja Two wears now, of its mining pick:\nMining pick: Unbound"))
+        sent = len(self.keys_sent())
+        with self.assertRaises(ValueError):
+            self.call(tool, what="equipment", slots="hats")
+        self.assertEqual(len(self.keys_sent()), sent)                      # refused before the key
 
     def test_shared_every_character_is_refused_before_the_key_is_sent(self):
         self.at("2026-12-09T12:00:00+00:00")
@@ -1031,6 +1134,19 @@ class TestTheUnlocks(AccountCase):
         self.assertEqual((total.url.params["page"], total.url.params["page_size"]), ("0", "1"))
         self.assertNotIn("Authorization", total.headers)
 
+    def test_a_kind_as_a_model_says_it(self):
+        self.save(permissions=_ALL)
+        for said in ("Skin", "SKINS", " skins "):
+            self.assertEqual(self.ask("unlocks", kind=said), "Skins: 5 of 5,000", said)
+        self.assertEqual(self.ask("unlocks", kind="Home Cats"), "Home instance cats: 4 of 4,000")
+        self.assertEqual(self.ask("unlocks", kind="mail carrier"), "Mail carriers: 12 of 12,000")
+        sent = len(self.keys_sent())
+        with self.assertRaises(ValueError):
+            self.ask("unlocks", kind="hats")
+        self.assertEqual(len(self.keys_sent()), sent)
+        self.save(permissions=("account", "unlocks"))
+        self.assertEqual(self.ask("unlocks", kind="home nodes"), str(gw2_client.ScopeMissing(("progression",))))
+
     def test_all_of_them(self):
         self.save(permissions=_ALL)
         self.assertEqual(self.ask("unlocks"), "\n".join([
@@ -1100,13 +1216,14 @@ class TestTheAccountTool(AccountCase):
         self.save(permissions=_ALL)
         tool = self.account()
         self.assertEqual(set(tool.args), {"what", "character", "kind", "slots"})
-        groups = next(option["enum"] for option in tool.args["slots"]["anyOf"] if "enum" in option)
-        self.assertEqual(groups, list(gw2_tools.SLOT_GROUPS))
+        # Words, read forgivingly (_slots_asked, _kind_asked), each name said.
+        for name in gw2_tools.SLOT_GROUPS:
+            self.assertIn(f'"{name}"', tool.args["slots"]["description"])
+        for name in gw2_tools.UNLOCKS:
+            self.assertIn(name, tool.args["kind"]["description"])
         self.assertEqual(tool.args["what"]["enum"],
                          ["summary", "characters", "equipment", "vault", "progress", "unlocks"])
         self.assertEqual(set(gw2_tools._SECTIONS), set(tool.args["what"]["enum"]))
-        kinds = next(option["enum"] for option in tool.args["kind"]["anyOf"] if "enum" in option)
-        self.assertEqual(kinds, list(gw2_tools.UNLOCKS))
         with self.assertRaises(Exception):
             self.ask("everything")
 
@@ -1124,8 +1241,9 @@ class TestTheAccountTool(AccountCase):
         # Live, asked which gathering tools each character had, it read
         # each character's whole equipment, four calls in, then said nothing.
         slots, character = tool.args["slots"]["description"], tool.args["character"]["description"]
-        self.assertIn('"gathering" is the harvesting sickle, logging axe and mining pick', slots)
+        self.assertIn('"gathering" (the harvesting sickle, logging axe and mining pick)', slots)
         self.assertIn("in one call: ask so, not character by character", slots)
+        self.assertIn('or one slot, such as "mining pick"', slots)
         self.assertIn("Leave it out, with slots, for every character.", character)
         self.assertIn("one kind of equipment on them all (gathering tools, say)", gw2_tools.ACCOUNT_LINE)
 
