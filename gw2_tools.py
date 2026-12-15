@@ -867,8 +867,8 @@ def _every_character_carries(found: list[dict]) -> str:
         if more:
             parts.append(f"and {more:,} more kind{'' if more == 1 else 's'}")
         lines.append(f"- {name} ({used:,} of {size:,} slots used): " + ("; ".join(parts) or "empty"))
-    return _as_fit(f"What each character carries in their bags, most played first, the most of each first "
-                   f"(name one for all of it):", lines,
+    return _as_fit("What each character carries in their bags, most played first, the most of each first "
+                   "(name one for all of it):", lines,
                    lambda n: _LEFT_OUT.format(n=n, s="" if n == 1 else "s"), BAGS_MAX_CHARS, of=len(found))
 
 
