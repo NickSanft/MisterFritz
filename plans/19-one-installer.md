@@ -53,17 +53,17 @@ One `Mister Fritz_<version>_x64-setup.exe`, still per user and without an admini
 ```
 %LOCALAPPDATA%\Mister Fritz\          the program: replaced by each version
   mister-fritz-desktop.exe            the desk, as now
-  brain\python\                       Python 3.12.16, with the 175 packages
+  brain\python\                       Python 3.12.16, with the 176 packages
   brain\app\                          the brain's own modules, templates, skills, gw2_data
-  brain\nltk_data\                    the two corpora the Docker image also carries
-  brain\LICENSES\                     every package's licence, gathered by the build
+  brain\nltk_data\                    what Word and Excel files are read with
+  brain\LICENSES.txt                  every package's licence, gathered by the build
 ```
 
 - **Bundled, not fetched** (question 1). What is installed is then exactly what the build tested, and installing needs no network.
 - **Built by a script, `scripts/build_brain_pack.py`.** It copies from a list: the modules `pyproject.toml` names, and the folders above. It never copies the tree, so no `.env`, database or log can get in, and a test holds that.
 - **Pinned by hash.** `desktop/brain/lock.txt` lists every package with its version and SHA-256, for Windows and Python 3.12. The build installs with `--require-hashes --no-deps`. A test holds it to `requirements.txt` where that has a pin, and it pins the eight that float today. `requirements.txt` stays as decision 9 has it.
-- **Licences are checked by the build:** a package that declares the GPL or LGPL, or nothing at all, fails it until someone looks.
-- Python's compiled files go to the data folder (`PYTHONPYCACHEPREFIX`), so the program folder stays as installed and uninstalls cleanly.
+- **Licences are checked by the build:** a package that mentions the GPL or LGPL, in what it declares or in its licence files, or declares nothing at all, fails it until someone looks. What the look found is in the script, and goes into `LICENSES.txt`.
+- Python's compiled files are in it, so no start of his writes one: the program folder stays as installed and uninstalls cleanly.
 
 ### Where he keeps things
 
@@ -139,7 +139,16 @@ Each is one commit or two, with the owner's review.
   - *As built:* `FRITZ_HOME` moves the whole process into the folder, so his relative paths and chromadb's own `.env` follow it, and `gw2_store.py` and `merge_identity.py` with them. A folder that isn't there is refused, so I3 makes it. `FRITZ_STOP_WITH_STDIN` (`lifeline.py`) is the stop; I3 must start `python.exe` with `CREATE_NO_WINDOW`, as under `pythonw.exe` the brain then can't start a program of its own. He ends with status 3 for a token Discord refuses and 4 for *Message Content Intent* being off: settings to change, which I3 must not restart him for.
 - **I2. The brain pack (M).** The lock and its test, the build script, the licence check, `setup_steps.py` split out of `scripts/setup.py`. Two commits, the steps first. *Building it downloads Python and the packages, about 150 MB: the owner's say first.*
   - *The steps, as built:* `python setup_steps.py ollama|models|discord`, one JSON object in on standard input, JSON lines out, the last `done` or `failed`. The wizard asks its questions and calls the same three; writing `.env` stays in it, as the desk hands settings over in its own way. A model counts as ready only with a context set on it: one pulled by hand has Ollama's default, which can be too small to hold him, and the old wizard took it as done. A model the person made under the same name is kept, with only the context added. A stopped download goes on later, but Ollama clears what is half done when it restarts (from 0.30, only if it is more than an hour old), so step 2 mustn't promise more. Discord's answer gives the bot's owner, so the wizard no longer needs their number, and says whether *Message Content Intent* is on.
+  - *The pack, as built:* `python scripts/build_brain_pack.py OUT` makes it in under a minute once the parts are fetched, then has the pack's own Python run `--preflight` with nothing of the PC in its environment. It is 31,700 files and 674 MB, or 127 MB with LZMA. What is his in it comes from the last commit. Some things weren't as this plan had them:
+    - **176 packages.** Reading an `.xlsx` needs `networkx`, which core didn't declare, so no core install read one. `--preflight` now reads a file of each kind.
+    - **Visual C++'s files.** `chromadb` and `onnxruntime` need `msvcp140.dll`, which Windows doesn't come with. The build reads what every native file asks for, and puts Microsoft's own beside `python.exe` from the Visual Studio build tools, where the desk's compiler is already.
+    - **The person's own Python packages** came before the pack's. `python312._pth` without `import site` keeps them out.
+    - **Part of `pywin32` is under the LGPL** (`adodbapi`), in a package that declares the Python licence. It is left out, with the rest of pywin32 he doesn't use.
+    - **`lxml` has GNU libiconv in it**, under the LGPL, and Word and Excel files need `lxml`. `LICENSES.txt` says so, with the licence and where the sources are. The owner's to know before I6 (question 3).
+    - **`punkt_tab` isn't in it**, one of the two corpora the Docker image bakes: NLTK says nobody knows its licence, and not to assume it may be passed on. The pack has a list of abbreviations of its own in its place. `unstructured` only counts sentences with it, and judged all but 6 of the 2,299 paragraphs in these plans as before.
+    - **Compiled files are in the pack**, for 170 MB of it. The plan had them kept in his data folder, but the processes he reads files in aren't told of that, and wrote 1,900 of them into the program's folder.
 - **I3. The desk runs the brain (L).** `brain_host.rs`, the job object, pairing, ports, the log, backups, *Where his brain runs*.
+  - *For the pack:* start `brain\python\python.exe` on `brain\app\main_discord.py` with `-X utf8`, `NLTK_DATA` and `AUTO_DOWNLOAD_NLTK=false`, and an environment made for him, as a few `PYTHON*` settings still reach Python. He answers 2.7 s after his start here, the first time as every time.
   - *To settle there:* with a proxy set in Windows, the brain's own Ollama client (httpx) sends even `127.0.0.1` to it, so an office PC would pass setup and then get no answer from him. The setup steps go to this PC directly.
 - **I4. Setup: Ollama, models and Discord (L).** Steps 1 to 3, and the sealed secrets. *Checked live with a Discord token the owner pastes; Claude never enters one.*
 - **I5. Setup: his settings and Guild Wars 2 (M).** Steps 4 and 5, the rows in Settings › Brain, the whole run in order.
@@ -163,7 +172,7 @@ Each is one commit or two, with the owner's review.
 1. **Unsigned, and now from the internet.** A browser marks the file as downloaded, so SmartScreen warns every time, and Defender may object to a new program that starts a Python. The README says what to expect; question 4 is the way out.
 2. **An upgrade while he is running.** The installer ends the desk, and the job object must end the brain before its files are replaced. A hook waits for it, and I6 tries an upgrade over a running copy.
 3. **Two brains on one Discord token**, the owner's case above all. The check on port 8001, and *one I run myself* kept for a desk that has a token.
-4. **A package that won't run from the pack.** 18,000 files, several native. I6's `--preflight` on the installed copy is the test, and it runs on every build.
+4. **A package that won't run from the pack.** 32,000 files, several native. `--preflight` on the pack at the end of its build, and on the installed copy in I6, is the test. Neither can show a DLL that the PC building it has and another lacks: the build looks for those by itself, against a list of Windows' own.
 5. **His memories deleted by one tick.** *Delete the application data* now means `fritz.db` too. The README and the release notes say it, and it stays unticked.
 6. **A small graphics card.** `llama3.2` can talk but uses tools poorly. Setup says so before the download, not after. M9's spike may find a better small model.
 7. **Python 3.12 ends in October 2028**, and gets no fixes after. `python-build-standalone` carries each 3.12 release until then; the version is one line in the lock.

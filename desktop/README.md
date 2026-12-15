@@ -600,6 +600,12 @@ checks each against the hash pinned in the CLI, and keeps them in
 `%LOCALAPPDATA%\tauri` for every build after. CI checks and tests the
 shell but builds no installer.
 
+The installer carries the desk alone for now. The brain's half of it
+([plan 19](../plans/19-one-installer.md)) is built by
+`python scripts/build_brain_pack.py OUT`, from the repository's root: Python
+and the packages [`brain/lock.txt`](brain/lock.txt) pins, his code, and their
+licences. Nothing puts it in the installer yet.
+
 - **Always pass `--features custom-protocol`** to any `cargo build` or
   `cargo test` you run yourself. Without it the exe is rebuilt as a dev build
   that loads `http://localhost:1431`, and the window stays empty. To
