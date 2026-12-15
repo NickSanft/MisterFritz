@@ -354,8 +354,8 @@ _MATCH = {"id": "1-3", "worlds": {"red": 11005, "blue": 11002, "green": 11003},
 
 
 def _character(name, age_h, level=80, race="Asura", profession="Engineer", **more):
-    return {"name": name, "age": age_h * 3600, "level": level, "race": race, "profession": profession, **more,
-            "bags": [{"id": 1, "size": 20, "inventory": [None]}]}
+    return {"name": name, "age": age_h * 3600, "level": level, "race": race, "profession": profession,
+            "bags": [{"id": 1, "size": 20, "inventory": [None]}], **more}
 
 
 _EQUIPMENT = {"equipment": [
@@ -1210,6 +1210,181 @@ class TestTheUnlocks(AccountCase):
                 self.assertNotIn("/v2/home/cats", gw2_tools._TOTALS)
 
 
+class TestTheBags(AccountCase):
+    """gw2_account(what="bags"): what one character carries, or the most of
+    each on every character, from one keyed request."""
+
+    _ZOJJA = [{"id": 9001, "size": 20, "inventory": [{"id": 501, "count": 250}, {"id": 502, "count": 3}, None,
+                                                      {"id": 501, "count": 50}, {"id": 504}]},
+              None,                                                        # a bag slot with no bag
+              {"id": 9002, "size": 10, "inventory": [{"id": 503, "count": 3}, {"id": "x"}, {"id": 505, "count": 0}]}]
+
+    def setUp(self):
+        super().setUp()
+        self.answer("/v2/items", _ok([{"id": 501, "name": "Mystic Coin"}, {"id": 502, "name": "Glob of Ectoplasm"},
+                                      {"id": 503, "name": "Bolt of Silk"}, {"id": 505, "name": "Empty Thing"}]))
+        self.characters([("Anabel", 3, []), ("Zojja Two", 900, self._ZOJJA),
+                         ("Ana", 40, [{"id": 9001, "size": 20, "inventory": [None] * 20}])])
+        self.save(permissions=_ALL)
+
+    def characters(self, listed):
+        self.answer("/v2/characters", _ok([_character(name, hours, bags=bags) for name, hours, bags in listed]))
+
+    def test_one_character_the_most_of_each_first(self):
+        self.assertEqual(self.ask("bags", character="zojja"), "\n".join([
+            "In Zojja Two's bags (2 bags, 6 of 30 slots used), the most of each first:",
+            "- Mystic Coin ×300",                                          # two stacks, counted together
+            "- Bolt of Silk ×3",                                           # a tie, by name
+            "- Glob of Ectoplasm ×3",
+            "- an item ArenaNet does not name (item 504) ×1"]))            # no count is one
+        self.assertEqual(self.ask("bags", character="Ana"), "Ana's bags are empty (1 bag, 20 slots).")
+        self.assertEqual(self.ask("bags", character="anabel"), "Anabel has no bags.")
+        self.assertEqual(self.ask("bags", character="an"), "Which of these? Ana, Anabel.")
+        self.assertEqual(self.ask("bags", character="Bob"),
+                         "You have no character called 'Bob'. Yours are: Zojja Two, Ana, Anabel.")
+        self.answer("/v2/characters", _ok([]))
+        self.assertEqual(self.ask("bags", character="Ana"), "You have no characters.")
+
+    def test_every_character_in_one_keyed_request(self):
+        sent = len(self.keys_sent())
+        self.assertEqual(self.ask("bags"), "\n".join([
+            "What each character carries in their bags, most played first, the most of each first (name one for "
+            "all of it):",
+            "- Zojja Two (6 of 30 slots used): Mystic Coin ×300; Bolt of Silk ×3; Glob of Ectoplasm ×3; "
+            "an item ArenaNet does not name (item 504) ×1",
+            "- Ana (0 of 20 slots used): empty",
+            "- Anabel: no bags"]))
+        self.assertEqual(len(self.keys_sent()), sent + 1)
+        [keyed] = [r for r in self.requests[-3:] if "Authorization" in r.headers]
+        self.assertEqual((keyed.url.path, keyed.url.params["ids"]), ("/v2/characters", "all"))
+        for request in self.sent_to("/v2/items"):
+            self.assertNotIn("Authorization", request.headers)
+        self.ask("bags", character="Ana")
+        self.assertEqual(len(self.keys_sent()), sent + 2)                  # one for one character too
+
+    def test_every_character_names_so_many_kinds_each(self):
+        ana = [{"id": 9001, "size": 20, "inventory": [{"id": 600 + i, "count": 10 + i} for i in range(10)]}]
+        zojja = [{"id": 9001, "size": 20, "inventory": [{"id": 700 + i, "count": 1} for i in range(9)]}]
+        self.characters([("Ana", 40, ana), ("Zojja Two", 900, zojja)])
+        said = self.ask("bags").split("\n")
+        self.assertEqual(said[1].count("×"), gw2_tools.BAG_KINDS_EACH)
+        self.assertTrue(said[1].endswith("; and 1 more kind"), said[1])
+        self.assertTrue(said[1].startswith("- Zojja Two (9 of 20 slots used): an item ArenaNet does not name "
+                                           "(item 700) ×1;"), said[1])
+        self.assertTrue(said[2].endswith("; and 2 more kinds"), said[2])
+        self.assertIn("an item ArenaNet does not name (item 609) ×19; an item ArenaNet does not name (item 608) ×18",
+                      said[2])                                             # most first
+        # Only the names of those shown are asked for.
+        asked = {int(i) for r in self.sent_to("/v2/items") for i in r.url.params["ids"].split(",")}
+        self.assertEqual(asked, set(range(602, 610)) | set(range(700, 708)))
+
+    def test_named_kinds_shown_by_name_chosen_at_a_tie_by_id(self):
+        self.answer("/v2/items", _ok([{"id": 600 + i, "name": n} for i, n in enumerate(
+            ["Zinc Ore", "Yew Log", "Xenon", "Willow Log", "Vial of Blood", "Unid Gear", "Topaz", "Sapphire",
+             "Aardvark Hide"])] + [{"id": 620, "name": "Ascended Ring"}, {"id": 621, "name": "Ascended Ring"}]))
+        nine = [{"id": 9001, "size": 20, "inventory": [{"id": 600 + i} for i in range(9)]}]
+        self.characters([("Ana", 40, nine)])
+        line = self.ask("bags").split("\n")[1]
+        self.assertEqual(line, "- Ana (9 of 20 slots used): Sapphire ×1; Topaz ×1; Unid Gear ×1; Vial of Blood ×1; "
+                               "Willow Log ×1; Xenon ×1; Yew Log ×1; Zinc Ore ×1; and 1 more kind")  # not Aardvark
+        rings = [{"id": 9001, "size": 20, "inventory": [{"id": 620}, {"id": 621}, {"id": 600, "count": 2}]}]
+        self.characters([("Ana", 40, rings)])
+        self.assertEqual(self.ask("bags", character="Ana").split("\n")[1:],
+                         ["- Zinc Ore ×2", "- Ascended Ring (item 620) ×1", "- Ascended Ring (item 621) ×1"])
+        self.assertIn("Zinc Ore ×2; Ascended Ring (item 620) ×1; Ascended Ring (item 621) ×1", self.ask("bags"))
+
+    def test_odd_bags_and_slots(self):
+        held, bags, used, size = gw2_tools._carried({"bags": [
+            {"id": 1, "size": 5}, {"id": 2, "size": "8", "inventory": "x"}, {"id": 3, "size": -2, "inventory": [
+                {"id": 501, "count": None}, {"id": True}, {"id": 501, "count": 4}, 7, {"count": 3}]}]})
+        self.assertEqual((held, bags, used, size), ({501: 4}, 3, 2, 5))
+        self.assertEqual(gw2_tools._carried({"bags": None}), ({}, 0, 0, 0))
+        self.assertEqual(gw2_tools._carried({}), ({}, 0, 0, 0))
+
+    def test_one_character_s_long_list_is_cut_between_lines_and_said(self):
+        full = [{"id": 9001, "size": 400, "inventory": [{"id": 1000 + i, "count": 1000 - i} for i in range(400)]}]
+        self.characters([("Ana", 40, full)])
+        said = self.ask("bags", character="Ana")
+        self.assertLessEqual(len(said), gw2_tools.BAGS_MAX_CHARS)
+        last = said.split("\n")[-1]
+        shown = said.count("\n- ")
+        self.assertEqual(last, f"…and {400 - shown} more kinds of item, not shown: ask where one is by name.")
+        self.assertTrue(said.split("\n")[-2].startswith("- an item ArenaNet does not name (item "))
+        self.assertNotIn(gw2_tools._CUT, said)
+        # One left out, said so: a last line longer than the note.
+        self.answer("/v2/items", _ok([{"id": 501, "name": "Mystic Coin"}, {"id": 502, "name": "Glob of Ectoplasm"},
+                                      {"id": 503, "name": "Bolt of Silk"}, {"id": 506, "name": "L" * 50}]))
+        self.characters([("Zojja Two", 900, [{"id": 9001, "size": 20, "inventory": [
+            {"id": 501, "count": 5 * 10 ** 9}, {"id": 506, "count": 10 ** 9}, {"id": 502, "count": 4 * 10 ** 9},
+            {"id": 503, "count": 3 * 10 ** 9}]}])])
+        head, *items = self.ask("bags", character="Zojja").split("\n")
+        self.assertEqual(items[-1], "- " + "L" * 50 + " ×1,000,000,000")
+        self.assertGreater(len("\n" + items[-1]), len("\n" + gw2_tools._KINDS_LEFT.format(n=4, s="s")))
+        most = len("\n".join([head, *items[:-1]])) + len("\n" + gw2_tools._KINDS_LEFT.format(n=4, s="s"))
+        with patch.object(gw2_tools, "BAGS_MAX_CHARS", most):
+            self.assertEqual(self.ask("bags", character="Zojja"), "\n".join(
+                [head, *items[:-1], "…and 1 more kind of item, not shown: ask where one is by name."]))
+
+    def test_the_room_is_exact(self):
+        lines = ["x" * 10] * 5
+        note = lambda n: f"…{n} more"                                       # noqa: E731
+        whole = gw2_tools._as_fit("H", lines, note, 100)
+        self.assertEqual(whole, "\n".join(["H", *lines]))
+        exact = len("H") + 3 * 11 + len("\n" + note(5))
+        self.assertEqual(gw2_tools._as_fit("H", lines, note, exact), "\n".join(["H", *lines[:3], "…2 more"]))
+        self.assertEqual(gw2_tools._as_fit("H", lines, note, exact - 1), "\n".join(["H", *lines[:2], "…3 more"]))
+        self.assertEqual(gw2_tools._as_fit("H", lines[:1], note, 100, of=4), "H\nxxxxxxxxxx\n…3 more")
+        # Whole when all of it fits, with no room kept for a note it doesn't need.
+        self.assertEqual(gw2_tools._as_fit("H", lines, note, len(whole)), whole)
+        self.assertEqual(gw2_tools._as_fit("H", lines, note, len(whole) - 1), "\n".join(["H", *lines[:4], "…1 more"]))
+        self.assertTrue(gw2_tools._as_fit("H", lines, note, len(whole), of=6).endswith("…2 more"))
+
+    def test_every_character_past_the_shown_and_the_cap(self):
+        one = [{"id": 9001, "size": 20, "inventory": [{"id": 501, "count": 1}]}]
+        self.characters([("N" * 30 + f"{i:02d}", 100 - i, one) for i in range(25)])
+        said = self.ask("bags").split("\n")
+        self.assertEqual(len(said), 1 + gw2_tools.CHARACTERS_SHOWN + 1)
+        self.assertEqual(said[-1], "…and 5 more characters, not shown: name one to see it.")
+        self.assertEqual(said[1], "- " + "N" * 30 + "00 (1 of 20 slots used): Mystic Coin ×1")   # most played
+        with patch.object(gw2_tools, "BAGS_MAX_CHARS", 1000):
+            said = self.ask("bags")
+        self.assertLessEqual(len(said), 1000)
+        shown = said.count("\n- ")
+        self.assertTrue(said.endswith(f"…and {25 - shown} more characters, not shown: name one to see it."), said)
+
+    def test_needs_characters_and_inventories(self):
+        self.save(permissions=("account", "characters"))
+        self.assertEqual(self.ask("bags"), str(gw2_client.ScopeMissing(("inventories",))))
+        self.save(permissions=("account", "inventories"))
+        self.assertEqual(self.ask("bags", character="Ana"), str(gw2_client.ScopeMissing(("characters",))))
+        self.assertEqual(self.keys_sent(), [])
+
+    def test_shared_names_no_character_but_the_one_asked(self):
+        before = len(self.keys_sent())
+        with self.assertRaises(gw2_tools.PrivateAnswer) as caught:
+            gw2_tools.account("discord-1", None, "bags", "", shared=True)
+        self.assertEqual(str(caught.exception), "Which character? Name one to show it here.")
+        self.assertEqual(len(self.keys_sent()), before)                    # before the key
+        with self.assertRaises(gw2_tools.PrivateAnswer) as caught:
+            gw2_tools.account("discord-1", None, "bags", "Bob", shared=True)
+        self.assertIn("Yours are: Zojja Two, Ana, Anabel.", str(caught.exception))
+        self.assertTrue(gw2_tools.account("discord-1", None, "bags", "zojja", shared=True)
+                        .startswith("In Zojja Two's bags"))
+
+    def test_a_part_as_a_model_says_it(self):
+        for said, part in (("Inventory", "bags"), ("bag", "bags"), (" BAGS ", "bags"), ("inventories", "bags"),
+                           ("Wizard's Vault", "vault"), ("masteries", "progress"), ("gear", "equipment"),
+                           ("Equipment", "equipment"), ("account", "summary"), ("character", "characters"),
+                           ("progression", "progress"), ("Equipments", "equipment"), ("vaults", "vault"),
+                           ("daily", "vault"), ("unlock", "unlocks")):
+            self.assertEqual(gw2_tools._loose_part(said), part, said)
+        for other in ("everything", "", None, 3, "collections", "s", "summaries"):  # collections: achievements
+            self.assertEqual(gw2_tools._loose_part(other), other)
+        self.assertTrue(self.ask("Inventory", character="zojja").startswith("In Zojja Two's bags"))
+        with self.assertRaises(Exception):
+            self.ask("everything")
+
+
 class TestTheAccountTool(AccountCase):
 
     def test_its_schema_takes_no_key_token_or_user(self):
@@ -1222,7 +1397,7 @@ class TestTheAccountTool(AccountCase):
         for name in gw2_tools.UNLOCKS:
             self.assertIn(name, tool.args["kind"]["description"])
         self.assertEqual(tool.args["what"]["enum"],
-                         ["summary", "characters", "equipment", "vault", "progress", "unlocks"])
+                         ["summary", "characters", "equipment", "vault", "progress", "unlocks", "bags"])
         self.assertEqual(set(gw2_tools._SECTIONS), set(tool.args["what"]["enum"]))
         with self.assertRaises(Exception):
             self.ask("everything")
@@ -1244,8 +1419,14 @@ class TestTheAccountTool(AccountCase):
         self.assertIn('"gathering" (the harvesting sickle, logging axe and mining pick)', slots)
         self.assertIn("in one call: ask so, not character by character", slots)
         self.assertIn('or one slot, such as "mining pick"', slots)
-        self.assertIn("Leave it out, with slots, for every character.", character)
+        self.assertIn("Leave it out, with slots for equipment, for every character.", character)
+        self.assertIn('For "equipment" or "bags"', character)
         self.assertIn("one kind of equipment on them all (gathering tools, say)", gw2_tools.ACCOUNT_LINE)
+        # Live, asked to check every character's bags, it said no tool could,
+        # and sent the person to "a third-party API".
+        self.assertIn('"bags" (what one character carries in its bags; with no character, the most of each on '
+                      'every character, in one call; where one item is, wherever it is: gw2_find_item)', what)
+        self.assertIn("what is in their bags", gw2_tools.ACCOUNT_LINE)
 
     def test_every_part_looks_again_and_forgives(self):
         """Through _answer: a refused key between tries sends nothing; a part
@@ -1262,7 +1443,7 @@ class TestTheAccountTool(AccountCase):
         self.answer("/v2/skins", _ok([], **{"X-Result-Total": "10"}))
         for what, args in (("summary", {}), ("characters", {}), ("equipment", {"character": "Ana"}),
                            ("equipment", {"slots": "gathering"}), ("vault", {}), ("progress", {}),
-                           ("unlocks", {"kind": "skins"})):
+                           ("unlocks", {"kind": "skins"}), ("bags", {}), ("bags", {"character": "Ana"})):
             with self.subTest(what=what, args=args):
                 self.save(permissions=_ALL)
                 tool = self.account()                # as a cached agent holds it

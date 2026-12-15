@@ -631,7 +631,13 @@ def _which_character(key: str, asked: str, taken) -> tuple[str | None, str]:
     """(the name of the character `asked` means, "") or (None, what to say)."""
     data = gw2_client.get("/v2/characters", key=key).data
     taken()
-    names = [n for n in data if _tidy(n)] if isinstance(data, list) else []
+    return _pick(data if isinstance(data, list) else [], asked)
+
+
+def _pick(listed: list, asked: str) -> tuple[str | None, str]:
+    """(the name of `listed` that `asked` means, "") or (None, what to say):
+    the one it names whole, or else the one it is part of."""
+    names = [n for n in listed if _tidy(n)]
     if not names:
         return None, "You have no characters."
     yours = "Yours are: " + ", ".join(_tidy(n, 40) for n in names[:CHARACTERS_SHOWN]) + (
@@ -750,6 +756,124 @@ def _every_character_wears(key: str, slots: str, group: tuple[str, ...], taken) 
 
 
 _LEFT_OUT = "…and {n} more character{s}, not shown: name one to see it."
+
+
+def _as_fit(head: str, lines: list[str], left_out, most: int, of: int | None = None) -> str:
+    """`head`, then as many whole `lines` as fit in `most` characters with
+    `left_out(n)` after them, saying how many of `of` (all of `lines`) were
+    not shown."""
+    of = len(lines) if of is None else of
+    if of == len(lines) and len(head) + sum(1 + len(line) for line in lines) <= most:
+        return "\n".join([head, *lines])                     # whole, with no room kept for a note
+    room = most - len("\n" + left_out(of))
+    shown, size = [head], len(head)
+    for line in lines:
+        if size + 1 + len(line) > room:
+            break
+        shown.append(line)
+        size += 1 + len(line)
+    left = of - (len(shown) - 1)
+    if left:
+        shown.append(left_out(left))
+    return "\n".join(shown)
+
+
+# ── Bags ─────────────────────────────────────────────────────────────────────
+
+BAG_KINDS_EACH = 8          # kinds of item named a character, for every character's bags
+UNNAMED = "an item ArenaNet does not name"
+_KINDS_LEFT = "…and {n} more kind{s} of item, not shown: ask where one is by name."
+
+
+def _called(ids, names: dict[int, str]) -> dict[int, str]:
+    """What to call each of `ids`: its public name, with "(item <id>)"
+    where ArenaNet gives that name to more than one of them (gear with
+    stats to choose), or none, so different items never read as one."""
+    said = collections.Counter(names.get(i) for i in ids)
+    return {i: f"{names.get(i) or UNNAMED} (item {i})" if not names.get(i) or said[names[i]] > 1 else names[i]
+            for i in ids}
+
+
+def _carried(character: dict) -> tuple[dict[int, int], int, int, int]:
+    """What `character` (of characters?ids=all) carries in its bags, as
+    {item id: count}, and its bags, slots used and slots. Its bags are not
+    counted as carried: they are its bags."""
+    held: dict[int, int] = {}
+    listed = character.get("bags")
+    bags = [b for b in listed if isinstance(b, dict)] if isinstance(listed, list) else []
+    used = size = 0
+    for bag in bags:
+        size += max(0, _whole(bag.get("size")) or 0)
+        for slot in bag.get("inventory") if isinstance(bag.get("inventory"), list) else ():
+            if not isinstance(slot, dict) or _whole(slot.get("id")) is None:
+                continue
+            used += 1
+            count = _whole(slot.get("count", 1))
+            if count is not None and count > 0:
+                held[slot["id"]] = held.get(slot["id"], 0) + count
+    return held, len(bags), used, size
+
+
+def _bags(key: str, character: str, taken, shared: bool = False) -> str:
+    """What one character carries in its bags, the most of each first; with
+    no `character`, the most of BAG_KINDS_EACH kinds on every character.
+    One keyed request (characters?ids=all holds the bags), then the public
+    names. "Check every character's bags" had no tool, and Fritz sent the
+    person to "a third-party API"."""
+    data = gw2_client.get("/v2/characters", key=key, params={"ids": "all"}).data
+    taken()
+    found = [c for c in data if isinstance(c, dict) and _tidy(c.get("name"))] if isinstance(data, list) else []
+    if not found:
+        return "You have no characters."
+    found.sort(key=lambda c: -(_whole(c.get("age")) or 0))
+    if not _tidy(character, 40):
+        return _every_character_carries(found)
+    name, said = _pick([c["name"] for c in found], _tidy(character, 40))
+    if name is None:
+        if shared:
+            raise PrivateAnswer(said)
+        return said
+    held, bags, used, size = _carried(next(c for c in found if c["name"] == name))
+    shown = _tidy(name, 40)
+    if not bags:
+        return f"{shown} has no bags."
+    if not held:
+        return f"{shown}'s bags are empty ({_count(bags, 'bag')}, {_count(size, 'slot')})."
+    names = _names_of("/v2/items", held)
+    kinds = sorted(held, key=lambda i: (-held[i], names.get(i, UNNAMED).casefold(), i))
+    called = _called(kinds, names)
+    return _as_fit(f"In {shown}'s bags ({_count(bags, 'bag')}, {used:,} of {size:,} slots used), the most of "
+                   f"each first:", [f"- {called[i]} ×{held[i]:,}" for i in kinds],
+                   lambda n: _KINDS_LEFT.format(n=n, s="" if n == 1 else "s"), BAGS_MAX_CHARS)
+
+
+def _every_character_carries(found: list[dict]) -> str:
+    """A line a character, most played first (`found`, at most
+    CHARACTERS_SHOWN): its slots, and the most of BAG_KINDS_EACH kinds,
+    chosen by count (a tie by id: only the names of those shown are asked
+    for), then shown by count and name."""
+    carried = [(_tidy(c["name"], 40), *_carried(c)) for c in found[:CHARACTERS_SHOWN]]
+    top = [sorted(held, key=lambda i, held=held: (-held[i], i))[:BAG_KINDS_EACH] for _, held, *_ in carried]
+    names = _names_of("/v2/items", {i for kinds in top for i in kinds})
+    lines = []
+    for (name, held, bags, used, size), chosen in zip(carried, top):
+        kinds = sorted(chosen, key=lambda i, held=held: (-held[i], names.get(i, UNNAMED).casefold(), i))
+        if not bags:
+            lines.append(f"- {name}: no bags")
+            continue
+        called = _called(kinds, names)
+        parts = [f"{called[i]} ×{held[i]:,}" for i in kinds]
+        more = len(held) - len(kinds)
+        if more:
+            parts.append(f"and {more:,} more kind{'' if more == 1 else 's'}")
+        lines.append(f"- {name} ({used:,} of {size:,} slots used): " + ("; ".join(parts) or "empty"))
+    return _as_fit(f"What each character carries in their bags, most played first, the most of each first "
+                   f"(name one for all of it):", lines,
+                   lambda n: _LEFT_OUT.format(n=n, s="" if n == 1 else "s"), BAGS_MAX_CHARS, of=len(found))
+
+
+# A character's bags may hold a hundred kinds of item.
+BAGS_MAX_CHARS = EVERY_CHARACTER_MAX_CHARS
 
 
 # Categories of dailies that are still public, today's and tomorrow's
@@ -969,7 +1093,33 @@ _SECTIONS = {  # what: the permissions it needs
     "vault": ("progression",),
     "progress": ("progression",),
     "unlocks": ("unlocks",),
+    "bags": ("characters", "inventories"),
 }
+# Other words for a part, a model's ("inventory", "masteries"), by their
+# letters alone: "Wizard's Vault" is "wizardsvault".
+_PART_ALSO = {"account": "summary", "overview": "summary", "character": "characters", "gear": "equipment",
+              "equip": "equipment", "equipped": "equipment", "worn": "equipment", "wizardsvault": "vault",
+              "dailies": "vault", "daily": "vault", "masteries": "progress", "mastery": "progress",
+              "progression": "progress", "unlock": "unlocks", "bag": "bags", "inventory": "bags",
+              "inventories": "bags", "carried": "bags"}
+# Not "collections": in Guild Wars 2 those are mostly achievements (gw2_legendary's).
+
+
+def _loose_part(said):
+    """The part of gw2_account a model asked for, by any case, spacing,
+    number or other word (_PART_ALSO); anything else as given, to be
+    refused with the parts named."""
+    if not isinstance(said, str):
+        return said
+    letters = re.sub(r"[^a-z]+", "", said.casefold())
+    for word in (letters, letters.removesuffix("s"), letters + "s"):
+        if word in _SECTIONS or word in _PART_ALSO:
+            return word if word in _SECTIONS else _PART_ALSO[word]
+    return said
+
+
+_Part = Annotated[Literal["summary", "characters", "equipment", "vault", "progress", "unlocks", "bags"],
+                  BeforeValidator(_loose_part)]
 
 
 def _kind_asked(kind) -> str | None:
@@ -996,13 +1146,13 @@ class PrivateAnswer(Exception):
 def account(user_id: str, config, what: str, character: str = "", kind: str | None = None, *,
             called: str = "gw2_account", shared: bool = False, slots: str | list[str] | None = None) -> str:
     """One part of the account (_SECTIONS), for gw2_account and /gw2's
-    commands. `shared`: for others to see too, so equipment raises
+    commands. `shared`: for others to see too, so equipment and bags raise
     PrivateAnswer rather than list the characters. `slots`: for equipment,
     which slots (_slots_asked), and with no `character`, them on every
     character."""
     needs = _SECTIONS[what]
     wanted = _slots_asked(slots) if what == "equipment" else None
-    every = wanted is not None and not _tidy(character, 40)
+    every = (wanted is not None or what == "bags") and not _tidy(character, 40)
     if every and shared:
         # Every character's name, for others to see: refused before the key
         # is sent, or a try is spent on it (gw2_store.take_try).
@@ -1021,23 +1171,25 @@ def account(user_id: str, config, what: str, character: str = "", kind: str | No
             return _vault(key, taken)
         if what == "progress":
             return _progress(key, taken)
+        if what == "bags":
+            return _bags(key, character, taken, shared)
         return _unlocks(key, kind, granted, taken)
 
     return _answer(user_id, config, called, needs, work, public=_public_dailies if what == "vault" else None,
-                   most=EVERY_CHARACTER_MAX_CHARS if every else None)
+                   most=BAGS_MAX_CHARS if what == "bags" else EVERY_CHARACTER_MAX_CHARS if every else None)
 
 
 def _make_account(user_id: str) -> BaseTool:
     @tool(parse_docstring=True)
     def gw2_account(config: RunnableConfig,
-                    what: Literal["summary", "characters", "equipment", "vault", "progress", "unlocks"],
+                    what: _Part,
                     character: str = "", kind: str | None = None, slots: str | list[str] | None = None) -> str:
         """The person's own Guild Wars 2 account, one part at a time.
 
         Args:
             config: The RunnableConfig.
-            what: "summary" (expansions, hours, fractal level, WvW, daily achievement points), "characters", "equipment" (what one character wears, or one kind of it on every character), "vault" (the Wizard's Vault, and today's and tomorrow's daily fractals, End of Dragons dailies and raid bounties, from ArenaNet itself: ask this, not the web, for them), "progress" (masteries) or "unlocks" (how much of a collection).
-            character: For "equipment": the character's name. Leave it out, with slots, for every character.
+            what: "summary" (expansions, hours, fractal level, WvW, daily achievement points), "characters", "equipment" (what one character wears, or one kind of it on every character), "vault" (the Wizard's Vault, and today's and tomorrow's daily fractals, End of Dragons dailies and raid bounties, from ArenaNet itself: ask this, not the web, for them), "progress" (masteries), "unlocks" (how much of a collection) or "bags" (what one character carries in its bags; with no character, the most of each on every character, in one call; where one item is, wherever it is: gw2_find_item).
+            character: For "equipment" or "bags": the character's name. Leave it out, with slots for equipment, for every character.
             kind: For "unlocks": the collection asked about, such as "skins" for skins (dyes, skins, minis, gliders, mailcarriers, finishers, outfits, recipes, titles, nodes or cats); leave it out only to count every collection.
             slots: For "equipment": which slots, by kind or by name: "gathering" (the harvesting sickle, logging axe and mining pick), "weapons", "armor", "trinkets", "relic", "aquatic", "fishing" or "jade bot", or one slot, such as "mining pick". With no character, them on every character, in one call: ask so, not character by character.
         """
@@ -1048,7 +1200,7 @@ def _make_account(user_id: str) -> BaseTool:
 
 
 ACCOUNT_LINE = ("The person's own Guild Wars 2 account: a summary, characters, what one wears or one kind of "
-                "equipment on them all (gathering tools, say), the "
+                "equipment on them all (gathering tools, say), what is in their bags, the "
                 "Wizard's Vault and the daily fractals, End of Dragons dailies and raid bounties, masteries, "
                 "and unlocked collections.")
 
