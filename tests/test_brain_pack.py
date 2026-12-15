@@ -207,7 +207,10 @@ class TestWhatIsInIt(InAFolder):
             pack.add_corpora(self.tmp / "parts", self.tmp / "nltk_data")
         self.assertTrue((self.tmp / "nltk_data/taggers/averaged_perceptron_tagger_eng/a.json").exists())
         splitter = PunktSentenceTokenizer()
-        splitter._params = load_punkt_params(find("tokenizers/punkt_tab/english/", [str(self.tmp / "nltk_data")]))
+        # Named as the pack names it: NLTK opens nothing outside the folders
+        # it was told of.
+        with patch.dict(os.environ, {"NLTK_DATA": str(self.tmp / "nltk_data")}):
+            splitter._params = load_punkt_params(find("tokenizers/punkt_tab/english/", [str(self.tmp / "nltk_data")]))
         self.assertEqual(splitter.tokenize("Mr. Fritz answered at 9 a.m. sharp. Did he? No. He did not elaborate."),
                          ["Mr. Fritz answered at 9 a.m. sharp.", "Did he?", "No.", "He did not elaborate."])
 
