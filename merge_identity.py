@@ -73,7 +73,8 @@ _STARTED_IN = os.getcwd()
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if __name__ == "__main__":
     # Before fritz_utils, as gw2_store's host command: fritz.db, the memory
-    # store and audit.log are relative to the brain's folder.
+    # store and audit.log are relative to the brain's folder. With FRITZ_HOME
+    # set, fritz_utils then moves there.
     os.chdir(_HERE)
 
 import fritz_utils  # noqa: E402
@@ -623,7 +624,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.apply:
             if not backup:
                 raise Refused("--apply needs --backup <new folder>: a copy first.")
-            if _inside(backup, _HERE):
+            if _inside(backup, _HERE) or _inside(backup, fritz_utils.BRAIN_FOLDER):
                 raise Refused(f"{backup} is inside Fritz's folder, where git and any sync see it: name a "
                               "new folder elsewhere for the backup.")
             # Before the memory store is opened at all: the copy is as it was.

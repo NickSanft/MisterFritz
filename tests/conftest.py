@@ -108,6 +108,11 @@ for _name, _default in (("COMPANION_ENABLED", "false"), ("COMPANION_TOKEN", ""),
                         ("GW2_ENABLED", "false"), ("GW2_KEY_SECRET", ""),
                         ("GW2_IN_PUBLIC", "false"), ("GW2_WEB_ENABLED", "false")):
     os.environ[_name] = _default
+# Read as fritz_utils is imported, and it moves the whole process: a developer
+# who has one set would run the suite in their own Fritz's folder. Removed,
+# as .env can't supply it. The other would stop what a test starts.
+os.environ.pop("FRITZ_HOME", None)
+os.environ["FRITZ_STOP_WITH_STDIN"] = "false"
 # IDENTITY_LINKS likewise, and for a second reason: a link is not only words
 # validate_config may warn about. The owner's real one (their desk linked to
 # themselves, say) would make every test's desk somebody else.

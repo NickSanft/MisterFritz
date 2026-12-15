@@ -22,6 +22,9 @@ requires-python = ">=3.12"
 dependencies = [
     # chat surfaces
     "discord.py>=2.6",
+    # discord.py's own HTTP client, and no other use of it: main_discord names
+    # its errors to tell a Discord that can't be reached from a refusal.
+    "aiohttp>=3.11",
     # Discord voice. 1.6.2 is the first release without CVE-2025-69277, which
     # is introduced=0 — every earlier release is affected. Deliberately above
     # the `PyNaCl<1.6` ceiling discord.py's own voice extra declares; see the
@@ -212,6 +215,7 @@ py-modules = [
     "gw2_tools",
     "identity_store",
     "image_generator",
+    "lifeline",
     "main_discord",
     "main_local",
     "main_telegram",

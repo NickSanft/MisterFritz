@@ -50,6 +50,7 @@ CORE = [
     "gw2_store",
     "gw2_tools",
     "identity_store",
+    "lifeline",
     "main_discord",
     "migrate_db",
     "migrate_identity",

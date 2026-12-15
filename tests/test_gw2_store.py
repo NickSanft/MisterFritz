@@ -1020,8 +1020,8 @@ class TestTheHostCommand(ArenaNetCase):
     def setUp(self):
         super().setUp()
         self.addCleanup(os.chdir, os.getcwd())
-        for name, value in (("_HERE", self.folder), ("_MUST_EXIST", False)):
-            patcher = patch.object(gw2_store, name, value)
+        for module, name, value in ((fritz_utils, "BRAIN_FOLDER", self.folder), (gw2_store, "_MUST_EXIST", False)):
+            patcher = patch.object(module, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
         # Relative, as DB_NAME is: the host command must find it from its own

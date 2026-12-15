@@ -25,6 +25,11 @@ services:
       # there), never from .env: beside fritz.db, a copy of one is a copy of
       # both. Unset, it reaches the container unset.
       - GW2_KEY_SECRET
+      # Compose makes .env the container's real environment, where these two
+      # would take effect. A home would move the folders below off their
+      # mounts; the other would stop him as soon as he starts.
+      - FRITZ_HOME=
+      - FRITZ_STOP_WITH_STDIN=false
       # Everything the bot WRITES goes under /app/data, which is the one bind
       # mount below. Without these three the files landed on the container's
       # writable layer and `docker compose down`, a rebuild or any image update

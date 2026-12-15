@@ -130,7 +130,7 @@ ollama pull mxbai-embed-large
 ```
 
 ### 3. FFmpeg (for voice features)
-- **Windows**: The repo includes `ffmpeg.exe` / `ffprobe.exe` — no extra install needed for native runs. Docker builds install FFmpeg via `apt-get`.
+- **Windows**: `winget install Gyan.FFmpeg`, or put `ffmpeg.exe` and `ffprobe.exe` in the folder Fritz is started in. Docker builds install FFmpeg via `apt-get`.
 - **macOS/Linux**: `brew install ffmpeg` or `apt-get install -y ffmpeg`
 
 ### 4. PyTorch with CUDA (optional — for GPU-accelerated image generation and TTS)
@@ -225,6 +225,12 @@ OLLAMA_HOST=http://127.0.0.1:11434
 ```bash
 python main_discord.py
 ```
+
+The admin panel, the web chat and the desktop companion are served before he
+logs in to Discord. While Discord can't be reached he keeps trying, every
+minute at the longest, and they work meanwhile; schedules start once he is
+logged in. A token Discord refuses ends him with exit status 3, and a *Message
+Content Intent* that is off with 4, each with a line saying what to change.
 
 **Or run the web surfaces without Discord.** `main_local.py` serves the admin
 panel and the web chat (and, with `COMPANION_ENABLED`, the [desktop
@@ -464,6 +470,8 @@ See [Direct-message relay](#direct-message-relay) for what the feature does.
 |---|---|---|
 | `TELEGRAM_BOT_TOKEN` | — | Enables the Telegram surface (`main_telegram.py`). Opt-in and not covered by CI. It is the same brain, so it cannot run beside `main_discord.py` or `main_local.py` on one `CHROMA_DB_PATH`: whichever starts second refuses (with the exceptions under *run the web surfaces without Discord*). |
 | `DISCORD_ERROR_DETAIL` | `0` | Append the exception type and text to user-facing Discord errors. Development only — normally users get butler copy plus a log reference, and the traceback stays in the log. |
+| `FRITZ_HOME` | — | One folder for all he keeps: give its whole path, and make it first (one that isn't there is refused). He moves into it as he starts, so every relative path above is in it, from `fritz.db` and `./chroma_store` to `./input` and `audit.log`, wherever he is started from; its `.env` is the only one read. `gw2_store.py`, `merge_identity.py` and `scripts/setup.py` find his things there when it is set for them too. Set it in the environment: in a `.env` it does nothing, and Fritz warns. Unset, his things are in the folder he is started in, and `.env` is looked for beside his code and then in each folder above. |
+| `FRITZ_STOP_WITH_STDIN` | `false` | For a program that runs him as its hidden child, as the desktop app will ([plan 19](plans/19-one-installer.md)): `main_discord.py` and `main_local.py` stop, as for Ctrl+C, when their standard input closes. Anywhere else leave it off: a service's standard input is often closed from the start, and he would stop at once. |
 | `FRITZ_WRITE_DIAGRAMS` | `1` | Set `0` to skip writing the graph-diagram PNGs at import. `tests/conftest.py` sets it so a test run does not dirty the tracked images. |
 
 The web chat has its own settings, documented under [Chat UI](#chat-ui).
@@ -1011,7 +1019,7 @@ Add supported files (`.pdf`, `.docx`, `.xlsx`, `.csv`, `.txt`, `.md`) to the `in
 Another process is holding the Chroma store — usually a previous bot instance that didn't exit cleanly. Stop all `python main_discord.py` processes, then restart. If it persists, delete `chroma_store/chroma.sqlite3-wal` and `chroma.sqlite3-shm` (the WAL files) — the main DB is safe.
 
 **ffmpeg / ffprobe not found**
-Set `FFMPEG_PATH` and `FFPROBE_PATH` in `.env` to the absolute paths of your installs, or put them on `PATH`. On Linux/macOS use `which ffmpeg` to find the path. On Windows the repo ships `ffmpeg.exe`/`ffprobe.exe` as a fallback for native runs.
+Set `FFMPEG_PATH` and `FFPROBE_PATH` in `.env` to the absolute paths of your installs, or put them on `PATH`. On Linux/macOS use `which ffmpeg` to find the path. On Windows, `ffmpeg.exe` and `ffprobe.exe` in the folder Fritz is started in are used when there are none on `PATH`; the repository doesn't ship them.
 
 **Image generation is slow or fails**
 The first run downloads Stable Diffusion XL (~7 GB). GPU (CUDA) is strongly recommended. Check: `python -c "import torch; print(torch.cuda.is_available())"`.

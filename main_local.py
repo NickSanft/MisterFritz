@@ -3,8 +3,7 @@
     python main_local.py
 
 Serves the admin panel and the web chat on 127.0.0.1:ADMIN_PANEL_PORT. It is
-the same Starlette app main_discord starts from on_ready, so until now the web
-surfaces existed only while a Discord bot was logged in. With
+the same Starlette app main_discord starts before it logs in. With
 COMPANION_ENABLED, the same server also serves the desktop companion's
 /companion WebSocket (companion_api).
 
@@ -37,7 +36,8 @@ Stopping: the first Ctrl+C or SIGTERM asks it to stop, and it exits once
 nothing is left running. A turn caught in the middle of a model call finishes
 that call first, which can take up to OLLAMA_TIMEOUT. A second Ctrl+C, or
 Ctrl+Break, ends it at once and abandons that turn. How much of a turn is
-worth draining on shutdown is plan 13's open stop-path question.
+worth draining on shutdown is plan 13's open stop-path question. With
+FRITZ_STOP_WITH_STDIN, its standard input closing asks it too (lifeline.py).
 """
 from __future__ import annotations
 
@@ -77,7 +77,7 @@ class _StopFlag:
     """
 
     def __init__(self) -> None:
-        self.requested: int | None = None   # the signal number, once asked
+        self.requested: int | str | None = None   # what asked, once asked: a signal's number, or words
 
 
 def _serve_until_stopped(flag: _StopFlag, still_serving: Callable[[], bool],
@@ -101,8 +101,9 @@ def _serve_until_stopped(flag: _StopFlag, still_serving: Callable[[], bool],
             return 1
         sleep(_STOP_POLL_S)
     logger.info(
-        "Stopping (signal %s). A turn mid-way through a model call finishes it "
-        "first; press Ctrl+C again to stop at once.", flag.requested,
+        "Stopping (%s). A turn mid-way through a model call finishes it "
+        "first; press Ctrl+C again to stop at once.",
+        flag.requested if isinstance(flag.requested, str) else f"signal {flag.requested}",
     )
     return 0
 
@@ -188,6 +189,12 @@ def main(argv: list[str] | None = None) -> int:
         logger.error("%s", e)
         return 1
 
+    # Before anything starts a child of its own, and before the slow imports:
+    # a parent gone meanwhile is noticed as soon as they are done.
+    import lifeline
+    flag = _StopFlag()
+    lifeline.watch(lambda: setattr(flag, "requested", "standard input closed"))
+
     try:
         start_metrics_server()
     except OSError as e:
@@ -231,7 +238,6 @@ def main(argv: list[str] | None = None) -> int:
 
     prewarm_models(**configured_models())
 
-    flag = _StopFlag()
     _install_stop_handlers(flag)
     _start_relay_retention(flag)
     logger.info("Serving http://127.0.0.1:%d/ without Discord. Ctrl+C to stop.", port)

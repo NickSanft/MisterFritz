@@ -102,7 +102,7 @@ class TestWhatTheEntrypointDoesWithArguments(unittest.TestCase):
 
     def test_the_bot_can_only_start_when_no_arguments_were_given(self):
         """Read from the source, because the alternative is a test that logs
-        in to Discord. If `client.run` ever moves out from behind the argument
+        in to Discord. If `run_discord` ever moves out from behind the argument
         check, the next smoke test to pass junk boots the bot again."""
         tree = ast.parse((REPO / "main_discord.py").read_text(encoding="utf-8"))
         [guard] = [node for node in tree.body
@@ -110,14 +110,19 @@ class TestWhatTheEntrypointDoesWithArguments(unittest.TestCase):
         body = ast.unparse(guard)
         self.assertIn("sys.argv[1:]", body)
         # Every exit path before the boot, in order: --preflight, then refuse.
-        self.assertLess(body.index("preflight.main()"), body.index("client.run"))
-        self.assertLess(body.index("takes --preflight or nothing"), body.index("client.run"))
+        self.assertLess(body.index("preflight.main()"), body.index("run_discord("))
+        self.assertLess(body.index("takes --preflight or nothing"), body.index("run_discord("))
         # Then one brain per memory store (tests/test_brain_lock.py runs the
         # real refusal): after the arguments, so the lock never refuses
         # --preflight, and before anything listens or logs in.
         self.assertLess(body.index("takes --preflight or nothing"), body.index("brain_lock.hold"))
         self.assertLess(body.index("brain_lock.hold"), body.index("start_metrics_server()"))
-        self.assertLess(body.index("brain_lock.hold"), body.index("client.run"))
+        # lifeline.py says why: no child may be given the pipe it reads.
+        for starts_a_child in ("google_mcp.start()", "gw2_items.start()"):
+            self.assertLess(body.index("lifeline.watch("), body.index(starts_a_child))
+        # The panel and the desk before the login, which may be a long wait.
+        self.assertLess(body.index("start_metrics_server()"), body.index("start_what_needs_no_discord()"))
+        self.assertLess(body.index("start_what_needs_no_discord()"), body.index("run_discord("))
 
 
 class TestPreflightCoversWhatABootWouldHit(unittest.TestCase):

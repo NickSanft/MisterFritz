@@ -25,6 +25,8 @@ import pytest
 import admin_panel
 import brain_lock
 import fritz_utils
+import google_mcp
+import lifeline
 import main_local
 import observability
 import prewarm
@@ -185,6 +187,20 @@ class TestWhatItStarts(_MainHarness):
         self.assertEqual(self._serve_until_stopped.call_args.args,
                          (flag, admin_panel.panel_is_serving))
 
+    def test_his_standard_input_closing_asks_him_to_stop(self):
+        """FRITZ_STOP_WITH_STDIN (lifeline.py). Watched before anything that
+        may start a child of its own, the owner's Google the first of them,
+        and it reaches the flag the wait looks at."""
+        order = []
+        with patch.object(lifeline, "watch", side_effect=lambda ask: order.append(("watch", ask))), \
+             patch.object(google_mcp, "start", side_effect=lambda: order.append(("google", None))):
+            self.assertEqual(main_local.main([]), 0)
+        self.assertEqual([name for name, _ in order], ["watch", "google"])
+        flag = self._serve_until_stopped.call_args.args[0]
+        self.assertIsNone(flag.requested)
+        order[0][1]()
+        self.assertIsNotNone(flag.requested)
+
     def test_the_panel_gets_a_schedule_store_that_never_fires(self):
         """With None, the panel's Forget reported "0 schedules" and left every
         row for main_discord's next boot to replay. A real manager, never
@@ -234,6 +250,14 @@ class TestServeUntilStopped(unittest.TestCase):
         with patch.object(main_local, "_STOP_POLL_S", 0.01):
             code = _bounded(self, lambda: main_local._serve_until_stopped(flag, lambda: True))
         self.assertEqual(code, 0)
+
+    def test_it_says_what_asked(self):
+        for asked, said in ((2, "Stopping (signal 2)"), ("standard input closed", "Stopping (standard input closed)")):
+            flag = main_local._StopFlag()
+            flag.requested = asked
+            with self.subTest(asked=asked), self.assertLogs("main_local", level="INFO") as logs:
+                self.assertEqual(main_local._serve_until_stopped(flag, lambda: True), 0)
+                self.assertIn(said, logs.output[0])
 
     def test_a_dead_web_server_ends_it_with_an_error(self):
         """A bind failure kills uvicorn's thread after start_admin_panel has

@@ -39,7 +39,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ENV_EXAMPLE = REPO_ROOT / ".env.example"
-ENV_PATH = REPO_ROOT / ".env"
+# Where the brain reads it: in its home, when it has one (fritz_utils._go_home).
+ENV_PATH = Path(os.environ.get("FRITZ_HOME", "").strip() or REPO_ROOT) / ".env"
 MODELFILES_DIR = REPO_ROOT / "modelfiles"
 
 DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434"
@@ -429,6 +430,10 @@ def google_setup() -> None:
 
 
 def main() -> None:
+    if not (ENV_PATH.is_absolute() and ENV_PATH.parent.is_dir()):
+        err(f"FRITZ_HOME is {os.environ.get('FRITZ_HOME', '').strip()!r}: make that folder first, "
+            "and give its whole path.")
+        sys.exit(1)
     if "--google" in sys.argv[1:]:
         google_setup()
         return

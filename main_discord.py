@@ -2,9 +2,11 @@ import asyncio
 import logging
 import os
 import sys
+import threading
 import time
 import uuid
 
+import aiohttp
 import discord
 from apscheduler.triggers.cron import CronTrigger
 from discord.ext import commands
@@ -16,6 +18,7 @@ import brain_lock
 import fritz_utils
 import google_mcp
 import gw2_items
+import lifeline
 from fritz_utils import (
     CHROMA_DB_PATH,
     DISCORD_BOT_TOKEN,
@@ -275,12 +278,37 @@ relay_router.install(client)
 
 sayer = None
 schedule_manager = None
+_schedules_started = False
 _models_prewarmed = False
+
+
+def start_what_needs_no_discord() -> None:
+    """The admin panel, with the web chat and the desk's /companion, and the
+    models warmed. Started before Discord's login, so a Discord that can't be
+    reached (a PC signed in before its Wi-Fi is up) costs only Discord.
+
+    on_ready calls it again on every READY. Each step runs once: the panel's
+    guard is in start_admin_panel, because the port belongs to the process
+    rather than to its caller.
+    """
+    global schedule_manager, _models_prewarmed
+    if schedule_manager is None:
+        # Built for its store, which the panel's Forget, export and
+        # /schedules read, as under main_local. on_ready starts it.
+        schedule_manager = ScheduleManager(client)
+    # No-op if ADMIN_PANEL_PASSWORD is unset.
+    start_admin_panel(schedule_manager=schedule_manager)
+    if not _models_prewarmed:
+        # Pre-warm Ollama in a daemon thread so the first message doesn't pay
+        # model-load lag. Once per process: a reconnect does not cool the
+        # models, and re-warming three of them costs real GPU time.
+        prewarm_models(**configured_models())
+        _models_prewarmed = True
 
 
 @client.event
 async def on_ready():
-    global sayer, schedule_manager, _models_prewarmed
+    global sayer, _schedules_started
     relay_router.ensure_installed(client)
     # No `loop` binding needed here any more — run_blocking gets its own.
     # on_message still binds one, for run_coroutine_threadsafe in the
@@ -342,22 +370,15 @@ async def on_ready():
     # duplicate name, which aborted the rest of on_ready and left the live cog
     # holding manager #1 while on_message handed manager #2 to ask_stuff: one
     # scheduler took /schedule add, the other took the agent's reminders.
-    if schedule_manager is None:
-        schedule_manager = ScheduleManager(client)
+    start_what_needs_no_discord()
+    if not _schedules_started:
+        # Only now: a schedule that fell due before the login would have no
+        # channel to post to, and its run would be lost.
         schedule_manager.start()
+        _schedules_started = True
     # Re-entrant by design, and it registers its hourly purge on whichever
     # scheduler it is handed — which is now always the surviving one.
     await relay_housekeeping(schedule_manager)
-    # No-op if ADMIN_PANEL_PASSWORD is unset, and returns early if it is
-    # already serving: the guard is in start_admin_panel, because the port
-    # belongs to the process rather than to this caller.
-    start_admin_panel(schedule_manager=schedule_manager)
-    if not _models_prewarmed:
-        # Pre-warm Ollama in a daemon thread so the first DM doesn't pay
-        # model-load lag. Once per process: a reconnect does not cool the
-        # models, and re-warming three of them costs real GPU time.
-        prewarm_models(**configured_models())
-        _models_prewarmed = True
     cog = client.get_cog("FritzCommands")
     if cog is None:
         await client.add_cog(FritzCommands(client, sayer, schedule_manager))
@@ -682,6 +703,125 @@ async def speech_to_text(file_path: str) -> str | None:
     return await run_blocking(_whisper_transcribe, file_path)
 
 
+# Exit statuses of their own, so that whatever started him can tell a setting
+# that must be changed from a crash worth trying again.
+EXIT_TOKEN_REFUSED = 3
+EXIT_INTENT_OFF = 4
+
+# The waits between tries to log in while Discord can't be reached: doubled
+# from the first to the longest.
+_LOGIN_RETRY_FIRST_S = 5.0
+_LOGIN_RETRY_LONGEST_S = 60.0
+
+# What the login raises for want of Discord: no network or no DNS (OSError,
+# which aiohttp's connection errors mostly are), a connection lost part-way,
+# a timeout, or an answer other than the one hoped for, which is Discord's or
+# a proxy's. Not LoginFailure, which is Discord refusing the token.
+_DISCORD_AWAY = (OSError, aiohttp.ClientError, asyncio.TimeoutError, discord.HTTPException)
+
+# relay_housekeeping's hour, kept by _log_in while there is no login.
+_RELAY_PURGE_EVERY_S = 3600.0
+
+# The gateway's close code for a token it doesn't know (any more).
+_GATEWAY_TOKEN_REFUSED = 4004
+
+
+async def _log_in(token: str) -> None:
+    """client.login, tried until Discord answers it.
+
+    client.run gives up at the first failure here, though once logged in it
+    reconnects for ever. The desk and the web chat are served meanwhile, and
+    relayed messages past their days are deleted, at once and hourly:
+    relay_housekeeping does both only once he is logged in.
+    """
+    wait, purged = _LOGIN_RETRY_FIRST_S, None
+    while True:
+        try:
+            await client.login(token)
+            return
+        except _DISCORD_AWAY as e:
+            logger.warning("Discord can't be reached (%s: %s). Everything else is up; trying again in %d s.",
+                           type(e).__name__, str(e)[:200], wait)
+        # login opens a session each time and leaves the last one open.
+        # Closing it closes the connector they share, so that is made anew.
+        await client.http.close()
+        client.http.connector = discord.utils.MISSING
+        if purged is None or time.monotonic() - purged >= _RELAY_PURGE_EVERY_S:
+            purged = time.monotonic()
+            try:
+                await run_blocking(relay_store.purge_expired)
+            except Exception as e:
+                logger.error("relay: could not purge expired messages: %s", e)
+        await asyncio.sleep(wait)
+        wait = min(wait * 2, _LOGIN_RETRY_LONGEST_S)
+
+
+class _Stop:
+    """A stop asked for from another thread, perhaps before there is anything
+    running to stop."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._cancel = None
+        self.asked = False
+
+    def ask(self) -> None:
+        with self._lock:
+            self.asked = True
+            if self._cancel is not None:
+                self._cancel()
+
+    def reaches(self, cancel) -> None:
+        """What ask() calls from now on; at once, if it was asked already.
+        None once there is nothing left to stop."""
+        with self._lock:
+            self._cancel = cancel
+            if self.asked and cancel is not None:
+                cancel()
+
+
+def run_discord(token: str, stop: _Stop) -> int:
+    """client.run, but for its first login (_log_in) and how it ends: an exit
+    status, and words rather than a traceback for what Discord refuses.
+
+    No log handler is set up for discord.py, as client.run would by default:
+    its loggers would then write each record a second time, in their own
+    format and never as JSON. Its records go only through root's handler,
+    masked as they are made (init_logging's record factory), at the level
+    init_logging's QUIET_LOGGERS holds.
+    """
+    async def _run() -> None:
+        loop, task = asyncio.get_running_loop(), asyncio.current_task()
+        stop.reaches(lambda: loop.call_soon_threadsafe(task.cancel))
+        try:
+            async with client:
+                await _log_in(token)
+                await client.connect()
+        finally:
+            stop.reaches(None)
+
+    try:
+        asyncio.run(_run())
+    except KeyboardInterrupt:
+        pass                            # Ctrl+C: the client is closed by now
+    except asyncio.CancelledError:
+        if not stop.asked:
+            raise
+    except (discord.LoginFailure, discord.ConnectionClosed) as e:
+        # A token reset while he runs is refused by the gateway instead, when
+        # he next connects to it.
+        if isinstance(e, discord.ConnectionClosed) and e.code != _GATEWAY_TOKEN_REFUSED:
+            raise
+        logger.error("Discord refused DISCORD_BOT_TOKEN. Copy it again from your application's Bot page in the "
+                     "Developer Portal (Reset Token makes a new one), and start him again.")
+        return EXIT_TOKEN_REFUSED
+    except discord.PrivilegedIntentsRequired:
+        logger.error("Discord refused the connection: the bot's Message Content Intent is off. Turn it on on your "
+                     "application's Bot page in the Developer Portal, and start him again.")
+        return EXIT_INTENT_OFF
+    return 0
+
+
 if __name__ == '__main__':
     # Arguments used to vanish here. The release smoke test ran
     # `docker run <image> python local-sim/mock_fritz.py`, and an exec-form
@@ -709,6 +849,9 @@ if __name__ == '__main__':
     except brain_lock.BrainBusy as e:
         logger.error("%s", e)
         sys.exit(1)
+    # Before anything starts a child of its own (lifeline.py says why).
+    stopping = _Stop()
+    lifeline.watch(stopping.ask)
     # The owner's Google (read-only), loaded on a thread of its own: nothing
     # unless GOOGLE_MCP_ENABLED.
     google_mcp.start()
@@ -716,9 +859,5 @@ if __name__ == '__main__':
     # its own: nothing unless GW2_ENABLED and somebody has a key.
     gw2_items.start()
     start_metrics_server()
-    # log_handler=None: discord.py would otherwise give its loggers a handler
-    # of their own, which writes each record a second time, in its own format
-    # and never as JSON. Its records go only through root's handler instead,
-    # masked as they are made (init_logging's record factory). That also skips
-    # discord.py's INFO level on them: init_logging's QUIET_LOGGERS holds it.
-    client.run(DISCORD_BOT_TOKEN, log_handler=None)
+    start_what_needs_no_discord()
+    sys.exit(run_discord(DISCORD_BOT_TOKEN, stopping))

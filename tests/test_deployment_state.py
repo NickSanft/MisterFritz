@@ -179,6 +179,13 @@ class TestEveryStatePathSurvivesARestart(DeploymentCase):
                         f"destroyed on every restart. Mounts: {deployment.mounts}",
                     )
 
+    def test_compose_never_hands_him_a_home_or_a_stop_from_dotenv(self):
+        """env_file makes .env the container's real environment, so a
+        FRITZ_HOME there, which does nothing in a native install, would move
+        ./chroma_store, ./input and ./output off their mounts."""
+        self.assertEqual(self.compose.env.get("FRITZ_HOME"), "")
+        self.assertEqual(self.compose.env.get("FRITZ_STOP_WITH_STDIN"), "false")
+
     def test_the_database_is_one_file_in_both_deployments(self):
         """CHAT_DB_NAME and SCHEDULE_DB default to DB_NAME. Overriding one of
         them separately - which the k8s configmap used to do - splits the state

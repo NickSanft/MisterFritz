@@ -353,6 +353,7 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
         # whether a step is skipped.
         for module, name, value in (
             (main_discord, "_models_prewarmed", False),
+            (main_discord, "_schedules_started", False),
             (admin_panel, "_PANEL_THREAD", None),
         ):
             patcher = patch.object(module, name, value)
@@ -480,6 +481,40 @@ class TestABrokenVoiceExtraDoesNotTakeTheBootWithIt(OnReadyCase):
         self.assertIs(main_discord.sayer, engine)
         self.assertIs(main_discord.FritzCommands.call_args.args[1], engine)
         self.assert_the_bot_came_up()
+
+
+class TestWhatNeedsNoDiscord(OnReadyCase):
+    """plans/19-one-installer.md, I1: the panel (with it the web chat and the
+    desk) and the warm models start before Discord's login."""
+
+    async def test_it_serves_the_panel_and_warms_the_models(self):
+        main_discord.start_what_needs_no_discord()
+        main_discord.start_admin_panel.assert_called_once_with(schedule_manager=self.scheduler)
+        main_discord.prewarm_models.assert_called_once()
+
+    async def test_it_starts_no_schedule(self):
+        """A schedule due before the login has no channel to post to: its run
+        would be lost, with nothing but a warning in the log."""
+        main_discord.start_what_needs_no_discord()
+        self.scheduler.start.assert_not_called()
+
+    async def test_on_ready_then_starts_the_schedules_the_panel_already_holds(self):
+        main_discord.start_what_needs_no_discord()
+        with self._loading_tts({"return_value": MagicMock()}):
+            for _ in range(3):
+                await main_discord.on_ready()
+        main_discord.ScheduleManager.assert_called_once_with(self.client)
+        self.scheduler.start.assert_called_once_with()
+        main_discord.prewarm_models.assert_called_once()
+        self.assertIs(main_discord.FritzCommands.call_args.args[2], self.scheduler)
+
+    async def test_schedules_that_failed_to_start_are_tried_at_the_next_ready(self):
+        self.scheduler.start.side_effect = [RuntimeError("the database is locked"), None]
+        with self._loading_tts({"return_value": MagicMock()}):
+            with self.assertRaises(RuntimeError):
+                await main_discord.on_ready()
+            await main_discord.on_ready()
+        self.assertEqual(self.scheduler.start.call_count, 2)
 
 
 class TestOnReadyIsIdempotent(OnReadyCase):

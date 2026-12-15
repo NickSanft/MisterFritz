@@ -12,8 +12,49 @@ from enum import Enum
 
 from dotenv import dotenv_values, load_dotenv
 
-# Load .env file if present (silently ignored when absent)
-load_dotenv()
+_CODE_FOLDER = os.path.dirname(os.path.abspath(__file__))
+
+
+def _go_home() -> str | None:
+    """Move to FRITZ_HOME, when it is set, and return it.
+
+    Everything Fritz keeps is named relative to the folder he is started in
+    (fritz.db, chroma_store, input, output, audit.log, .chat_cookie_secret),
+    and chromadb reads a .env there too. So with a home, the process moves
+    into it before anything is read or made: wherever he is started from,
+    and whatever his code is in, his things are in one place. An installed
+    brain needs that, as its code is replaced by each version (plan 19).
+
+    A home that isn't there is refused, never made: a mistyped one would
+    otherwise start a new, empty Fritz without a word.
+    """
+    home = os.environ.get("FRITZ_HOME", "").strip()
+    if not home:
+        return None
+    if not os.path.isabs(home):
+        raise RuntimeError(f"FRITZ_HOME is {home!r}: give the folder's whole path.")
+    try:
+        os.chdir(home)
+    except OSError as e:
+        raise RuntimeError(
+            f"FRITZ_HOME is {home!r}, which can't be opened as a folder ({e.strerror}). "
+            "Make it, or unset FRITZ_HOME to keep his things in the folder he is started in.") from e
+    return os.getcwd()
+
+
+# Read from the environment alone, as it says where .env is.
+FRITZ_HOME: str | None = _go_home()
+# The folder his things are in, for what must find them from anywhere (the
+# host commands in gw2_store.py and merge_identity.py).
+BRAIN_FOLDER: str = FRITZ_HOME or _CODE_FOLDER
+
+# Load .env file if present (silently ignored when absent). With a home, the
+# one there and no other: left to look for itself, load_dotenv tries this
+# file's folder and then every folder above it.
+if FRITZ_HOME:
+    load_dotenv(os.path.join(FRITZ_HOME, ".env"))
+else:
+    load_dotenv()
 
 __version__ = "0.1.0"
 
@@ -405,8 +446,8 @@ GW2_WEB_ENABLED: bool = os.environ.get("GW2_WEB_ENABLED", "false").lower() in ("
 # Under this, GW2_KEY_SECRET is warned about: a password-length secret is
 # guessable from a copy of the database.
 _GW2_KEY_SECRET_MIN_CHARS = 32
-# Where load_dotenv finds .env: beside this module.
-_DOTENV_DIR = os.path.dirname(os.path.abspath(__file__))
+# Where load_dotenv finds .env: his home, or beside this module.
+_DOTENV_DIR = BRAIN_FOLDER
 
 
 def _dotenvs_setting(name: str) -> list[str]:
@@ -1457,6 +1498,11 @@ def validate_config(*, require_discord: bool = True) -> None:
             "message with no way to tell that from a real limit. To disable "
             "the relay, set RELAY_ENABLED=false.", knob, requested,
         )
+
+    if not FRITZ_HOME and os.environ.get("FRITZ_HOME", "").strip():
+        logging.getLogger(__name__).warning(
+            "FRITZ_HOME is set in a .env, where it does nothing: it says which .env to read, so it is read "
+            "before any. Set it in the environment he is started in.")
 
     # The knob exists; the tool it was reserved for does not. It used to warn
     # only when the master switch was ALSO off, which meant the one

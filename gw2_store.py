@@ -72,6 +72,7 @@ if __name__ == "__main__":
     # Before fritz_utils: importing it reads config.json and may write
     # .chat_cookie_secret, both in the working directory, which must be the
     # brain's (where fritz.db is) and not wherever the command was typed.
+    # With FRITZ_HOME set, fritz_utils then moves there.
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
 import fritz_utils  # noqa: E402
@@ -1233,8 +1234,6 @@ def describe_forget(done: Forgot) -> str:
 
 # ── The host command (G4) ──────────────────────────────────────────────────
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-
 
 def _host_register(identity: str) -> str:
     return f"python gw2_store.py register {identity}"
@@ -1363,10 +1362,10 @@ def _main(argv: list[str]) -> int:
 
     global _MUST_EXIST
     _MUST_EXIST = True
-    # DB_NAME is relative to the working directory, and the brain runs from
-    # here: the same fritz.db, wherever this is started from. Run as a
+    # DB_NAME is relative to the working directory, and the brain's is this
+    # one: the same fritz.db, wherever this is started from. Run as a
     # script, this already happened before fritz_utils was imported.
-    os.chdir(_HERE)
+    os.chdir(fritz_utils.BRAIN_FOLDER)
     db = os.path.abspath(fritz_utils.SCHEDULE_DB)
     why = fritz_utils.identity_problem(args.identity)
     if why:

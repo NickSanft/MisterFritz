@@ -812,19 +812,17 @@ class TestTheChattiestLoggersStayQuiet(unittest.TestCase):
 
 
 class TestDiscordLogsThroughRoot(unittest.TestCase):
-    """client.run's default gives discord.py's loggers a handler of their own."""
+    """client.run and discord.utils.setup_logging give discord.py's loggers a
+    handler of their own; main_discord's run_discord uses neither
+    (tests/test_discord_login.py runs it and looks at the loggers)."""
 
-    def test_the_run_call_passes_no_log_handler(self):
+    def test_nothing_sets_up_discords_own_logging(self):
         import ast
         tree = ast.parse(Path(observability.__file__).with_name("main_discord.py").read_text(encoding="utf-8"))
-        runs = [node for node in ast.walk(tree)
-                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                and node.func.attr == "run" and isinstance(node.func.value, ast.Name)
-                and node.func.value.id == "client"]
-        self.assertEqual(len(runs), 1)
-        [keyword] = [k for k in runs[0].keywords if k.arg == "log_handler"]
-        self.assertIsInstance(keyword.value, ast.Constant)
-        self.assertIsNone(keyword.value.value)
+        called = {ast.unparse(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+        self.assertIn("client.connect", called, "this test reads the calls that log him in")
+        self.assertNotIn("client.run", called)
+        self.assertFalse([name for name in called if name.endswith("setup_logging")])
 
 
 class TestAnAuditLineThatCannotBeEncoded(unittest.TestCase):

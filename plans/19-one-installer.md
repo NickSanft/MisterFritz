@@ -136,6 +136,7 @@ Run by hand it stops after step 2 and keeps the installer as a build artifact, s
 Each is one commit or two, with the owner's review.
 
 - **I1. The brain runs from anywhere (M).** `FRITZ_HOME` and the one place `.env` is read from. The panel before Discord, and a login tried again. Stopping when standard input closes, only when asked to watch it. The README's ffmpeg lines.
+  - *As built:* `FRITZ_HOME` moves the whole process into the folder, so his relative paths and chromadb's own `.env` follow it, and `gw2_store.py` and `merge_identity.py` with them. A folder that isn't there is refused, so I3 makes it. `FRITZ_STOP_WITH_STDIN` (`lifeline.py`) is the stop; I3 must start `python.exe` with `CREATE_NO_WINDOW`, as under `pythonw.exe` the brain then can't start a program of its own. He ends with status 3 for a token Discord refuses and 4 for *Message Content Intent* being off: settings to change, which I3 must not restart him for.
 - **I2. The brain pack (M).** The lock and its test, the build script, the licence check, `setup_steps.py` split out of `scripts/setup.py`. *Building it downloads Python and the packages, about 150 MB: the owner's say first.*
 - **I3. The desk runs the brain (L).** `brain_host.rs`, the job object, pairing, ports, the log, backups, *Where his brain runs*.
 - **I4. Setup: Ollama, models and Discord (L).** Steps 1 to 3, and the sealed secrets. *Checked live with a Discord token the owner pastes; Claude never enters one.*

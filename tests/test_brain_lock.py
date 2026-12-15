@@ -417,13 +417,12 @@ class TestBothEntryPointsTakeIt(_StoreCase):
 
     def test_main_discord(self):
         """A placeholder token, so a main_discord that went on past the lock
-        fails at Discord's login instead: also exit status 1, and the refusal
-        is already in the log by then. What tells the two apart is that the
-        login's failure is an exception out of client.run."""
+        would be refused at Discord's login instead (exit status 3), or with
+        no network keep trying it until run_entry_point gives up."""
         result = self.run_entry_point("main_discord.py", DISCORD_BOT_TOKEN="test-placeholder")
         self.assert_refused(result)
-        self.assertNotIn("Traceback", result.stdout + result.stderr,
-                         "it went on past the refusal and tried to log in")
+        for past_it in ("Traceback", "Admin panel", "Discord refused", "Discord can't be reached"):
+            self.assertNotIn(past_it, result.stdout + result.stderr, "it went on past the refusal")
 
 
 if __name__ == "__main__":
