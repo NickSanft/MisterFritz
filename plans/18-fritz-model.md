@@ -557,6 +557,58 @@ When an act says `place` with a card:
   - The README's *His body*: what he is, where his scripts are, how to rebuild him, and the override.
   - The GPU measured again by § Risks 4's protocol: idle at rich and ambient, speaking, a looped read, a looped conjure, and a looped hop.
   - The owner's checks.
+- **M9, a spike: a better thinking model than gpt-oss? (brain, S to M).** Not part of his body. It comes last because the owner asked for it at the end of this plan (15 December 2026).
+  - **Why.** The owner chose gpt-oss (`gpt-oss:20b`, `modelfiles/gpt-oss-20b-modelfile.txt`, num_ctx 32768) a while back, and newer open models may do the same job better. On 14 December it showed three faults, each now guarded:
+    - it ended a turn without a word after four tool calls (778ae05);
+    - it passed tool arguments outside the schema four times (20ecf5e);
+    - it then wrote a tool call that wasn't JSON, which Ollama refused with a 500 (b7046da).
+
+    A model that calls tools cleanly would hit those guards less often. The guards stay, whatever the spike finds.
+  - **The budget: about the same usage.**
+    - **Memory:** gpt-oss holds about 12 GB of the RTX 5080 Laptop's 16 GB while pinned (OLLAMA_KEEP_ALIVE=-1), at 32k context. A candidate must fit there at num_ctx 32768, all on the GPU, with the same headroom.
+    - **Roles:** the owner's `.env` uses gpt-oss for both THINKING_OLLAMA_MODEL and FAST_OLLAMA_MODEL, because two models at 32k don't fit together. So the candidate is judged in both roles, or as a pair that fits together.
+    - **Speed:** it must be no slower than gpt-oss, by the numbers below.
+  - **What it must have:**
+    - Ollama's native tool calling (the library's `tools` capability), including while streaming.
+    - It must run under `langchain_ollama`'s ChatOllama and `create_agent` as today. Changing the model must need nothing but the model name and a modelfile.
+    - If it reasons, its thinking must be kept apart from the reply (Ollama's `think`), with a way to set how much.
+    - A licence that allows this use, named in the write-up.
+  - **Not in scope:**
+    - the embedder (`mxbai-embed-large`: changing it means re-embedding Chroma, and `refuse_stored_embedders` guards that);
+    - the vision model (llava);
+    - cloud models.
+  - **Step 1, desk research (read-only, no downloads).**
+    - Read ollama.com/library, filtered by `tools`. For each candidate, from its own page, note: its sizes per quantisation, context length, capabilities and licence.
+    - Read published reports of tool-call reliability, kept apart from benchmark marketing.
+    - Families to look at first, all to be checked, since the library will have moved since mid-2026:
+      - Qwen3: the 14B dense model, and the 30B-A3B mixture of experts, which at Q4 may not fit 16 GB, so it is measured part-offloaded;
+      - Mistral Small 3.2 (24B) and Magistral Small;
+      - Granite 4;
+      - Phi-4-reasoning (14B);
+      - Gemma 3 (12B), if it has tool support in Ollama;
+      - whatever is newer than these.
+    - **Output:** a table of every candidate. A shortlist of at most three, each with its download size.
+  - **Step 2, the shortlist, on the owner's say.** Each download is named with its source and size, and approved before it is pulled. Every run on a real model needs the owner's say, as always. The brain is stopped while the GPU is measured, and the owner's game is not running.
+  - **Step 3, the bench.**
+    - A script runs a fixed set of prompts through the real agent, with each tool faked at its network edge: GW2 answered by fixtures, no real key, no web.
+    - The cases:
+      - this week's three: gathering tools on every character (one call with `slots`), every character's bags, and "this legendary" after a `/gw2` command;
+      - the Wages of Stars question, where gpt-oss once wrongly brought in PvP;
+      - a reminder, a desk note, a web search, and a plain chat turn.
+    - Each case runs 5 times on each model, gpt-oss included as the baseline. For each model it measures:
+      - **tools:** the right tool; arguments that pass the schema first time (validation errors counted); calls Ollama couldn't read; replies with no words; turns that hit the step bound;
+      - **voice:** stays in Fritz's persona, with the mood tag first (`mood_tags`);
+      - **speed:** load time from cold; time to the first token and tokens per second, at about 2k and 24k tokens of context;
+      - **memory:** peak GPU memory (nvidia-smi), whether it all sat on the GPU, and whether the runner crash that `ollama_recovery` handles appears.
+  - **Step 4, the write-up.** The table, the bench's numbers and a recommendation go under a *Findings* heading added here. The bench script is committed under `scripts/` only if the owner wants to keep it for later comparisons.
+  - **Gate.** Switching is the owner's call, after a live trial on the owner's say. A switch is its own commit:
+    - a modelfile in `modelfiles/` at num_ctx 32768;
+    - its line in `run.bat`;
+    - the default in `fritz_utils.py`;
+    - the README;
+    - and a note for the owner to change their `.env`, which is not edited unasked.
+
+    If nothing beats gpt-oss within the budget, the write-up says so, and nothing changes.
 
 Each slice gets the owner's checks in `plans/owner-checks.md`, as before.
 
@@ -565,6 +617,7 @@ Each slice gets the owner's checks in `plans/owner-checks.md`, as before.
 - M4 can go any time after M2.
 - M5 and M6 need M4.
 - M7 needs M5 (the `place` act) and M6 (the dissolve).
+- M9 is last, as the owner asked. It touches none of the body's files, so the owner may move it earlier.
 
 ## What not to build
 
@@ -693,4 +746,4 @@ The owner took every default. This plan is written to them; the risk research re
 > - **The face:** VRM 1.0 MToon UV animation and expression binds, so blink, speech, moods and gaze show on the glyphs with no new shader.
 > - **What he does:** gestures are VRMA clips keyed by script, played by a director in the paced loop (read, write, watch, conjure, snap, bow, listen, moods, fidgets). The brain names each tool's act on `progress`, and he hops to a widget card through a shell-owned visit, falling back to a gesture where he stands.
 >
-> Slices M1–M8, after plan 17's PRs 21 and 22. Decisions 49–53 proposed. Second pass (14 December): the owner took every default, and each risk now has a researched answer, three of them settled by experiment.
+> Slices M1–M8, after plan 17's PRs 21 and 22, then M9: a spike on whether a newer Ollama model beats gpt-oss at about the same usage. Decisions 49–53 proposed. Second pass (14 December): the owner took every default, and each risk now has a researched answer, three of them settled by experiment.
