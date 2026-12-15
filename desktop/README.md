@@ -48,7 +48,7 @@ Ctrl+Alt+Space until another app turned out to hold that: a
 is moved to Ctrl+Alt+V once, at the first start; any other key is kept. His eyes follow the cursor while
 `avatar.lookatCursor` is `true` (the default): on a VRoid export the eyes
 turn, and on any model his head turns part of the way, which is what shows
-on the placeholder.
+on his own body.
 
 His page also tells the shell where his body is on his window: a few boxes
 round him, measured from the model itself, so a click on him can be told
@@ -90,7 +90,7 @@ tint from it, his outlines leaning toward the mood and a rim light in the
 accent. With no motion, or while Windows asks for less (its *Animation
 effects* switch) and *Keep his motion when Windows asks for less*
 (`theme.motionUser`) is off, he moves only to blink and breathe, to speak
-and to show his mood: no sway, no glance or tilt, and his eyes stay ahead. The parchment grain (`theme.grain`) is on the control
+and to show his mood: no sway, no glance or tilt, his glyphs stand still, and his eyes stay ahead. The parchment grain (`theme.grain`) is on the control
 window and the study scene (below), never on him.
 
 The tray's *Settings…* opens the control window: his brain (where it is,
@@ -684,13 +684,22 @@ they are `#[ignore]`d: run them with `FRITZ_TTS_TEST_DIR` set to the folder
 (`%APPDATA%\com.divora.fritz\tts`, read, never written) and
 `-- --ignored tts`.
 
-## The placeholder model
+## Which model he wears
 
-`public/placeholder.vrm` is generated, CC0, and committed so a fresh checkout
-always has a body: `python scripts/make_placeholder_vrm.py` rewrites it,
-byte for byte. The owner's real model (plan 14 P6, a VRoid export) is never
-committed; drop it at `%APPDATA%\com.divora.fritz\avatar\fritz.vrm` (or point
-`avatar.vrmPath` at it) and it is used instead.
+The first of these that loads:
+
+1. A model of yours: `%APPDATA%\com.divora.fritz\avatar\fritz.vrm`, or the
+   file `avatar.vrmPath` points at. The app only reads it, and it is never
+   committed.
+2. His own body, `public/fritz.vrm`, which ships with the app (the next
+   section).
+3. The placeholder, `public/placeholder.vrm`, if even that won't load. It is
+   generated and CC0: `python scripts/make_placeholder_vrm.py` rewrites it,
+   byte for byte. The tests use it too.
+
+So to see his own body, move your model out of that folder (and clear
+`avatar.vrmPath`, if you set it), then load him again. Settings › Model says which he wears, and why when it isn't the one
+you meant.
 
 ## His own body (plan 18, under way)
 
@@ -711,8 +720,13 @@ inside it.
 
 His body itself is built by scripts run headless in Blender 5.2.5 with the
 VRM add-on 4.10.5: [`model/README.md`](model/README.md) says where to put
-the two tools and how to build him. So far it's a grey block-out (plan 18's
-M1), built and checked by hand; the app still wears the placeholder.
+the two tools and how to build him. The build is committed as
+`public/fritz.vrm`, so nobody needs Blender to run the app, and the app wears
+it unless you give him a model of your own (above). So far he is a
+silhouette: all his clothes in flat black, with one glyph turning where his
+face will be (plan 18's M2a). [LICENSES/fritz-model.txt](LICENSES/fritz-model.txt)
+says what each part of him may be used for; the model itself is all rights
+reserved.
 
 ## Where things come from
 

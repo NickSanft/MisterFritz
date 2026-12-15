@@ -24,7 +24,7 @@ import { readyLines, STEP_TITLES, stepAfter, stepBefore, stepLine, WIZARD_STEPS,
 /** What each step says under its heading. */
 const INTROS: Record<WizardStep, string> = {
   brain: "Paste the COMPANION_TOKEN from his brain's .env, and he connects. Then try him with a question.",
-  look: "He wears your VRoid Studio export once it's in his folder, or a placeholder until then.",
+  look: "He has a body of his own. To dress him in a model of yours instead, put it in his folder.",
   keys: "These work in every app. Change any now, or later in Settings.",
   ready: "Summon him, and he appears on your desktop. Anything below that isn't ready yet can be seen to in Settings.",
 };

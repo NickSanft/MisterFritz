@@ -78,6 +78,7 @@ import { createBubble } from "./BubbleView";
 import { watchMuted } from "./muted";
 import { LevelMeter } from "./meter";
 import { INITIAL, cancelFirst, pressOf, reduce, type TurnEvent, type TurnView } from "./state";
+import { loadAs, wear, type Shipped } from "./wear";
 import { HitPublisher, shapeNow, stamped } from "./hitShape";
 import { fetchPage, hitArgs, sendHitRects } from "./hitWire";
 import {
@@ -86,8 +87,6 @@ import {
   STATUS_EVENT,
   fetchOwnersModel,
   reportLoaded,
-  vrmFetchError,
-  type Wearing,
   pageInstance,
   parseStatus,
   requestLock,
@@ -394,33 +393,21 @@ function draw(): void {
   } else if (!on && loop.running) loop.stop();
 }
 
-/** The placeholder that ships with the app. */
-async function placeholderBytes(): Promise<ArrayBuffer> {
-  const r = await fetch("/placeholder.vrm");
+/** A model that ships with the app. */
+async function shipped(name: Shipped): Promise<ArrayBuffer> {
+  const r = await fetch(`/${name}.vrm`);
+  if (!r.ok) throw new Error(`/${name}.vrm: ${r.status}`);
   return r.arrayBuffer();
 }
 
-/** His model, else the placeholder; and the shell is told which, with why
- * when an export that is there couldn't be used. */
+/** The owner's model, else his own body, else the placeholder (wear.ts);
+ * and the shell is told which, with why when one was passed over. */
 async function loadActor(): Promise<void> {
-  let next: VrmActor | null = null;
-  let error: string | null = null;
-  let owners: ArrayBuffer | null = null;
-  try {
-    owners = await fetchOwnersModel();
-  } catch (e) {
-    error = vrmFetchError(e); // null: there's no export, which is no error
-  }
-  if (owners) {
-    try {
-      next = await VrmActor.load(owners);
-    } catch (e) {
-      console.error("avatar: couldn't load the owner's model; using the placeholder", e);
-      error = e instanceof Error ? e.message : String(e);
-    }
-  }
-  const wearing: Wearing = next ? "export" : "placeholder";
-  next ??= await VrmActor.load(await placeholderBytes());
+  const { model: next, wearing, error } = await wear({
+    owners: fetchOwnersModel,
+    shipped,
+    load: loadAs,
+  });
   // The old model goes only once the new one is ready, so he is never
   // missing for longer than a frame.
   const old = actor;

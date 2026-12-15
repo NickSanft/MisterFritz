@@ -427,7 +427,7 @@ export function App(): JSX.Element {
               sigil="image"
               eyebrow="Model"
               title="What he looks like"
-              desc="A VRoid Studio export, or the placeholder until there is one."
+              desc="His own body, or a VRM model of yours in its place."
             >
               <ModelRows {...modelProps()} />
             </Section>

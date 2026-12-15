@@ -4,7 +4,7 @@
  * (src/avatar/wire.fixture.json holds both sides to them).
  */
 import { invoke } from "@tauri-apps/api/core";
-import { parseStatus, type AvatarStatus } from "../avatar/status";
+import { WEARINGS, parseStatus, type AvatarStatus, type Wearing } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
 import { parseCompanionStatus } from "../shared/link";
 import type { Gw2Action } from "../shared/protocol";
@@ -113,8 +113,9 @@ export interface ModelInfo {
   bytes: number | null;
   tooBig: boolean;
   /** What the avatar's page says it last loaded; null before its first. */
-  wearing: "export" | "placeholder" | null;
-  /** Why the export there now didn't load. */
+  wearing: Wearing | null;
+  /** Why the model meant for him (the one there now, else his own body)
+   * didn't load. */
   loadError: string | null;
   /** The file there isn't the one the page last loaded: what he wears is
    * from before, and loading again wears what's there. */
@@ -161,7 +162,7 @@ export function parseModelInfo(v: unknown): ModelInfo | null {
   if (o.from !== "setting" && o.from !== "folder") return null;
   if (typeof o.path !== "string" || typeof o.found !== "boolean" || typeof o.tooBig !== "boolean") return null;
   if (o.bytes !== null && (typeof o.bytes !== "number" || !(o.bytes >= 0))) return null;
-  if (o.wearing !== null && o.wearing !== "export" && o.wearing !== "placeholder") return null;
+  if (o.wearing !== null && !WEARINGS.includes(o.wearing as Wearing)) return null;
   if (o.loadError !== null && typeof o.loadError !== "string") return null;
   if (typeof o.changed !== "boolean") return null;
   return {

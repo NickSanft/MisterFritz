@@ -143,13 +143,16 @@ def make_armature(table, omit):
 
 
 def mtoon(name, base, shade, glow=0.0):
-    """An MToon material. Its glow is set every time: the add-on's default
-    emissive is white, which would light up anything left at it."""
+    """An MToon material. Its glow is set every time, and so is the glow's
+    strength: the add-on's default emissive is white, which would light up
+    anything left at it, but at Blender's default strength, 0, which would
+    leave even his glyphs dark."""
     m = bpy.data.materials.new(name)
     mt = m.vrm_addon_extension.mtoon1
     mt.enabled = True
     mt.pbr_metallic_roughness.base_color_factor = (*linear(base), 1.0)
     mt.emissive_factor = (glow, glow, glow)
+    mt.extensions.khr_materials_emissive_strength.emissive_strength = 1.0
     mt.extensions.vrmc_materials_mtoon.shade_color_factor = linear(shade)
     mt.extensions.vrmc_materials_mtoon.outline_width_mode = "none"
     return m

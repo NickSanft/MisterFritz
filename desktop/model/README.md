@@ -100,6 +100,21 @@ Every build also prints the add-on's search for a humanoid in the bones
 add-on's own chatter, not a finding: the build assigns every humanoid bone
 itself, and the file keeps that mapping.
 
+### Putting him in the app
+
+The app wears the build committed as `desktop/public/fritz.vrm`. After any
+change to the scripts or to `design/` that shows on him, build it again and
+commit it with the change:
+
+```powershell
+python desktop\model\run.py --out desktop\public\fritz.vrm
+```
+
+`tests/test_model_body.py` fails when the committed body's shape or weights
+aren't what the scripts build, `desktop/src/avatar/fritzModel.test.ts` when
+the file outgrows plan 18's budgets. Neither sees everything in it (his
+glyphs' picture, say): `--check`, below, does.
+
 ### Its other options
 
 - `--check FILE`: build into a temporary file and compare it with `FILE`
@@ -198,4 +213,5 @@ the owner's call.
 
 CI never runs Blender. `tests/test_model_build.py` checks everything the
 scripts decide before Blender sees it, `tests/test_model_body.py` the shape
-of him, and the pictures stay out of the repo.
+of him, and `desktop/src/avatar/fritzModel.test.ts` the committed file. The
+pictures stay out of the repo.

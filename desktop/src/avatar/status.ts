@@ -113,15 +113,17 @@ export async function requestLock(): Promise<void> {
   }
 }
 
-/** The owner's VRoid export as raw bytes; rejects when there is none. */
+/** The owner's own model as raw bytes; rejects when there is none. */
 export function fetchOwnersModel(): Promise<ArrayBuffer> {
   return invoke<ArrayBuffer>(VRM_CMD, vrmArgs());
 }
 
-/** After every load: what the page wears now, and why not the export when
- * there was one it couldn't use. The shell keeps it for the control window. */
+/** After every load: what the page wears now (the owner's model, his own
+ * body, or the placeholder; wear.ts), and why one before it was passed
+ * over. The shell keeps it for the control window. */
 export const LOADED_CMD = "avatar_loaded";
-export type Wearing = "export" | "placeholder";
+export const WEARINGS = ["export", "fritz", "placeholder"] as const;
+export type Wearing = (typeof WEARINGS)[number];
 export const loadedArgs = (wearing: Wearing, error: string | null) => ({ wearing, error });
 export async function reportLoaded(wearing: Wearing, error: string | null): Promise<void> {
   try {
@@ -132,7 +134,7 @@ export async function reportLoaded(wearing: Wearing, error: string | null): Prom
 }
 
 /** What a failed `avatar_vrm` means: "none" is no file there (not an
- * error, he just wears the placeholder); anything else is why the file
+ * error, he just wears his own body); anything else is why the file
  * couldn't be had (too large, unreadable). */
 export function vrmFetchError(e: unknown): string | null {
   const text = typeof e === "string" ? e : e instanceof Error ? e.message : String(e);

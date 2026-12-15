@@ -1,9 +1,9 @@
 """Write desktop/public/placeholder.vrm: a small CC0 VRM 1.0 stand-in for Fritz.
 
-The real model (plan 14, P6) is the owner's VRoid export, kept out of git and
-loaded from %APPDATA%. This one is built from primitives so the repository can
-carry a model that CI and a fresh checkout load, with no licence question: it
-is dedicated to the public domain (CC0 1.0). A butler in a charcoal suit, white
+He wears the owner's own model if there is one, else his own body
+(public/fritz.vrm, plan 18), and this only if neither loads. The tests use it
+too. It is built from primitives, with no licence question: it is dedicated to
+the public domain (CC0 1.0). A butler in a charcoal suit, white
 gloves, a burgundy tie and a silver moustache, with what the body drives:
 
 - a VRM 1.0 humanoid in T-pose (translation-only bones, facing +Z);

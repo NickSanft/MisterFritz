@@ -401,6 +401,7 @@ describe("the control window's wire", () => {
     expect(parseModelInfo([info])).toBeNull();
     expect(parseModelInfo({ ...info, wearing: null })).toEqual({ ...info, wearing: null });
     expect(parseModelInfo({ ...info, wearing: "a hat" })).toBeNull();
+    for (const wearing of fixture.wearings) expect(parseModelInfo({ ...info, wearing })).toEqual({ ...info, wearing });
     expect(parseModelInfo({ ...info, loadError: 3 })).toBeNull();
     expect(parseModelInfo({ ...info, changed: true })).toEqual({ ...info, changed: true });
     const { changed: _, ...unsaid } = info;
@@ -458,25 +459,59 @@ describe("what the control window says", () => {
     const missing = modelLines({ ...info, from: "setting", found: false, bytes: null });
     expect(missing.tone).toBe("warn");
     expect(missing.title).toContain("vrmPath");
-    const big = modelLines({ ...info, bytes: 300 * 1024 * 1024, tooBig: true });
-    expect(big.tone).toBe("warn");
-    expect(big.detail).toContain("placeholder");
+    const big = { ...info, bytes: 300 * 1024 * 1024, tooBig: true, wearing: "fritz", loadError: "it is larger" } as const;
+    expect(modelLines(big).tone).toBe("warn");
+    expect(modelLines(big).detail).toBe(`${info.path} is 300.0 MB, more than he can load. He wears his own body.`);
+    expect(modelLines({ ...big, wearing: "placeholder" }).detail)
+      .toBe(`${info.path} is 300.0 MB, more than he can load. His own body didn't load either, so he wears the placeholder.`);
+    expect(modelLines({ ...big, wearing: null }).detail, "before its first load").toBe(`${info.path} is 300.0 MB, more than he can load.`);
     expect(modelLines(null).tone).toBe("quiet");
     // There, but the page couldn't use it: never "Your model".
-    const failed = modelLines({ ...info, wearing: "placeholder", loadError: "That file has no VRM in it." });
+    const failed = modelLines({ ...info, wearing: "fritz", loadError: "That file has no VRM in it." });
     expect(failed.tone).toBe("warn");
     expect(failed.title).toBe("Your model didn't load");
-    expect(failed.detail).toBe(`${info.path}: That file has no VRM in it. He wears the placeholder.`);
-    expect(modelLines({ ...info, wearing: "placeholder", loadError: null }).tone).toBe("warn");
+    expect(failed.detail).toBe(`${info.path}: That file has no VRM in it. He wears his own body.`);
+    expect(modelLines({ ...info, wearing: "fritz", loadError: null }).tone).toBe("warn");
+    // Nor his own body, so the placeholder it is.
+    expect(modelLines({ ...info, wearing: "placeholder", loadError: "no VRM." }).detail)
+      .toBe(`${info.path}: no VRM. His own body didn't load either, so he wears the placeholder.`);
     // Before the page's first load, the file is what there is to go on.
     expect(modelLines({ ...info, wearing: null }).tone).toBe("ok");
+  });
+
+  it("his own body, when there's no model of the owner's", () => {
+    const own = { ...info, found: false, bytes: null, wearing: "fritz" } as const;
+    expect(modelLines(own)).toEqual({
+      title: "His own body",
+      detail: `To dress him in a model of yours, put it at ${info.path}, then load it.`,
+      tone: "ok",
+    });
+    // Pointed at a file that isn't there: that's worth a word.
+    expect(modelLines({ ...own, from: "setting" }).detail).toBe(`There is nothing at ${info.path}. He wears his own body.`);
+    expect(modelLines({ ...own, from: "setting", wearing: null }).detail).toBe(`There is nothing at ${info.path}.`);
+    // His own body is no use either: never called "His own body", and why.
+    const broken = { ...own, wearing: "placeholder", loadError: "/fritz.vrm: 404" } as const;
+    expect(modelLines(broken)).toEqual({
+      title: "His own body didn't load",
+      detail: "He wears the placeholder until it's loaded again (/fritz.vrm: 404).",
+      tone: "warn",
+    });
+    expect(modelLines({ ...broken, from: "setting" }).detail).toBe(
+      `There is nothing at ${info.path}. His own body didn't load either (/fritz.vrm: 404), so he wears the placeholder.`,
+    );
+    // With no reason given, or one that was of a file since taken away.
+    for (const was of [{ loadError: null }, { changed: true }]) {
+      expect(modelLines({ ...broken, ...was }).detail).toBe("He wears the placeholder until it's loaded again.");
+    }
+    // Before the page's first load nothing is claimed as worn.
+    expect(modelLines({ ...own, wearing: null }).tone).toBe("quiet");
   });
 
   it("a file that isn't the one he loaded", () => {
     // Dropped in where there was none, or in place of a broken one: not
     // tried yet, so never "didn't load", and an old error never shown.
-    for (const was of [{ wearing: "placeholder", loadError: null }, { wearing: "export", loadError: null }] as const) {
-      const fresh = modelLines({ ...info, ...was, changed: true });
+    for (const wearing of ["fritz", "placeholder", "export"] as const) {
+      const fresh = modelLines({ ...info, wearing, changed: true });
       expect(fresh.title).toBe("A new model is here");
       expect(fresh.tone).toBe("quiet");
       expect(fresh.detail).toBe(`${info.path} (12.0 MB). Load it again to wear it.`);
@@ -485,14 +520,14 @@ describe("what the control window says", () => {
     const gone = modelLines({ ...info, found: false, bytes: null, changed: true });
     expect(gone.tone).toBe("warn");
     expect(gone.title).toBe("Your model isn't there any more");
-    expect(gone.detail).toContain(info.path);
-    // The placeholder he wears, and nothing there now: as ever.
-    const none = { ...info, found: false, bytes: null, wearing: "placeholder", changed: true } as const;
+    expect(gone.detail).toBe(`Nothing is at ${info.path} now. He keeps wearing it until it's loaded again, then his own body.`);
+    // His own body he wears, and nothing there now: as ever.
+    const none = { ...info, found: false, bytes: null, wearing: "fritz", changed: true } as const;
     expect(modelLines(none)).toEqual(modelLines({ ...none, changed: false }));
     // A new file too large: it is too large, whatever he wears now.
     const big = modelLines({ ...info, bytes: 300 * 1024 * 1024, tooBig: true, changed: true });
     expect(big.title).toBe("Your model is too large to load");
-    expect(big.detail).not.toContain("placeholder");
+    expect(big.detail).toBe(`${info.path} is 300.0 MB, more than he can load.`);
   });
 });
 

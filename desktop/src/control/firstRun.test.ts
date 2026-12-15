@@ -49,8 +49,9 @@ describe("what the first run's last step says", () => {
     const [noToken, placeholder, noKey] = readyLines(link("unconfigured"), { ...WEARING, found: false, wearing: "placeholder" },
       { ...HELD, prompt: null }, false);
     expect(noToken).toEqual({ text: "There's no token yet, so he can't reach his brain: paste it in Settings › Brain.", tone: "warn" });
-    expect(placeholder.tone).toBe("quiet");
-    expect(placeholder.text).toMatch(/placeholder/);
+    expect(placeholder).toEqual(
+      { text: "His own body didn't load, so he wears the placeholder: Settings › Model says more.", tone: "warn" },
+    );
     expect(noKey).toEqual({ text: "His prompt key isn't working: pick another in Settings › Hotkeys.", tone: "warn" });
     // A token, but not connected: Brain says why.
     expect(readyLines(link("refused"), WEARING, HELD, true)[0]).toEqual(
@@ -62,6 +63,17 @@ describe("what the first run's last step says", () => {
     );
   });
 
+  it("his own body is nothing to see to, unless a model is there that he isn't in", () => {
+    const own = { ...WEARING, found: false, bytes: null, wearing: "fritz" } as const;
+    expect(readyLines(link("online"), own, HELD, true)[1]).toEqual({ text: "He wears his own body.", tone: "ok" });
+    expect(readyLines(link("online"), { ...own, found: true }, HELD, true)[1]).toEqual(
+      { text: "He wears his own body until yours is loaded: Settings › Model says more.", tone: "quiet" },
+    );
+    expect(readyLines(link("online"), { ...own, from: "setting" }, HELD, true)[1]).toEqual(
+      { text: "He wears his own body: there's no model where avatar.vrmPath points.", tone: "warn" },
+    );
+  });
+
   it("a model not yet loaded, or the shell yet to say, isn't claimed", () => {
     // A new export there, or the old one gone: he still wears the last one.
     for (const m of [{ ...WEARING, changed: true }, { ...WEARING, found: false, changed: true }]) {
@@ -69,7 +81,9 @@ describe("what the first run's last step says", () => {
         { text: "He wears the model he loaded last, until it's loaded again in Settings › Model.", tone: "quiet" },
       );
     }
-    expect(readyLines(link("online"), null, HELD, true)[1].tone).toBe("quiet");
+    for (const m of [null, { ...WEARING, wearing: null }, { ...WEARING, found: false, bytes: null, wearing: null }]) {
+      expect(readyLines(link("online"), m, HELD, true)[1]).toEqual({ text: "What he wears is in Settings › Model.", tone: "quiet" });
+    }
     expect(readyLines(link("online"), WEARING, null, true)[2]).toEqual({ text: "His keys are in Settings › Hotkeys.", tone: "quiet" });
   });
 

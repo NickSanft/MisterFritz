@@ -266,7 +266,7 @@ The face does need four code changes (M3):
   - `setTint` ends with one `expressionManager.update()` and that re-lay, so the frame `fit()` draws straight after dressing shows the mood. Today's bound rims have the same one-frame gap, which this closes too.
   - **Each glyph material is used by exactly one mesh part.** three-vrm's VRM 1.0 loader collects materials by walking the scene and doesn't drop duplicates, so a shared material gets each bind twice: in the experiment, a mood at 1 reached 1.4 instead of 0.9, and a doubled scale bind would knock `aa` off centre;
 - a mood eases in over 330 ms instead of 300 (`IN_MS` in `face.ts`), for every model;
-- each glyph material turns at its authored speed times the motion factor. At functional motion the rings stand still, while blink, speech and moods still show, as the face does today.
+- each glyph material turns at its authored speed times the motion factor. At functional motion the rings stand still, while blink, speech and moods still show, as the face does today. (Done with M2a, since he is worn from then on.)
 
 ### How he is built
 
@@ -372,7 +372,7 @@ The face does need four code changes (M3):
   - Clips crossfade in and out of the procedural rest over 0.25 s.
   - **No look-at track in a clip.** `createVRMAnimationClip` adds a look-at proxy to `vrm.scene` if one is missing, and a look-at track would fight the cursor gaze. The clip scripts refuse one.
   - On `avatar:reload`, `mixer.stopAllAction()` and `mixer.uncacheRoot(vrm.scene)`, and the effects are disposed with the old model.
-  - **Fallback:** additive clips (`makeClipAdditive`) through the same eight steps, if clip rests can't be kept matched to `ARM_DOWN` and `FOREARM_BEND`.
+  - **Fallback:** additive clips (`makeClipAdditive`) through the same eight steps, if clip rests can't be kept matched to his rest (`HIS_ARMS`, in `VrmActor.ts`).
   - **`bounds()` returns the rest box kept in the constructor,** instead of relying on three caching each skinned mesh's box as it does today.
   - **Relaxed fingers.** VRM keeps a T-pose with straight fingers, and `restPose()` never curls them. It gains a light curl (about 10°, 15° and 10° along each finger, thumbs untouched), skipping bones a model lacks. That reaches every model, the owner's VRoid sample included.
 - **Pace** (M4). He draws at 15 fps when nothing moves fast, and 30 otherwise.
@@ -522,6 +522,7 @@ When an act says `place` with a card:
 - **M2, his body (model + desk, L).**
   - **First commit, the update:** `"@pixiv/three-vrm": "3.6.1"` and `"@pixiv/three-vrm-animation": "3.6.1"`, pinned exactly, with exactly one `three-vrm-core@3.6.1` in the lockfile. The spring golden test, `tsc --noEmit` and vitest must pass unchanged. A lockstep test checks both packages' versions and core pin match.
   - **M2a, the clothed silhouette (C2):** the full mesh by § How he is built, the budgets in `fritzModel.test.ts`, the load order and the third `Wearing` value. New files: `desktop/public/fritz.vrm`, `desktop/model/`, `desktop/model/design/`, `desktop/LICENSES/fritz-model.txt`.
+    - The shape check found his arms hanging 20° out from his sides on the desk, the app's usual pose for any model, and not as his table and C2's pictures have them. His own body now hangs them by the table (`HIS_ARMS`); any other model keeps the usual pose.
   - **M2b, colour and hands (C3):** the palette atlas, outlines on the outer shells, the hands.
   - **M2c, his springs and deformation (C4):** the tails with leg colliders and limits (a hinge, so they can't swing forward), the viewer's stills at desk scale, and the deformation poses. A limit test pushes gravity forward hard and checks each tail stays within its hinge plus 1°.
   - Revisions continue until the owner is happy, each its own commit.

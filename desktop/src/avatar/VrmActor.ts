@@ -47,9 +47,23 @@ export const GLANCE_S = 1.2;
 export const THINK_TILT_DEG = 4;
 const TILT_TAU = 0.3;
 
-/** Arms down from the T-pose the file is stored in, in radians. */
-const ARM_DOWN = 1.22;
-const FOREARM_BEND = 0.12;
+/** How a model's arms hang: turns from the T-pose the file is stored in,
+ * in radians. */
+export interface Arms {
+  /** The upper arm's: down, then back. */
+  down: number;
+  back: number;
+  /** The forearm's: further in to his side, then forward at the elbow. */
+  bend: number;
+  crook: number;
+}
+
+/** Any model's: a little out from its sides, to clear whatever it wears. */
+export const ARMS: Arms = Object.freeze({ down: 1.22, back: 0, bend: 0.12, crook: 0 });
+/** His own body's: where his proportion table hangs them, which his coat
+ * was cut round (desktop/model/design; fritzModel.test.ts holds them to
+ * it). */
+export const HIS_ARMS: Arms = Object.freeze({ down: 1.4825, back: 0.0457, bend: 0.029, crook: 0.1554 });
 
 /** How far `setTint` moves an outline from the model's own colour toward the
  * theme's: a lean, not a repaint. */
@@ -60,14 +74,23 @@ export const OUTLINE_MIX = 0.35;
  * with a falloff of 1, which would spread the accent over half his body. */
 export const RIM_FRESNEL = 5;
 
-/** An MToon material (three-vrm's), as far as the tint reaches into it. */
+/** An MToon material (three-vrm's), as far as the tint and the motion reach
+ * into it. */
 interface Toon {
   isMToonMaterial: true;
   outlineColorFactor: THREE.Color;
   parametricRimColorFactor: THREE.Color;
   parametricRimFresnelPowerFactor: number;
   parametricRimLiftFactor: number;
+  uvAnimationScrollXSpeedFactor: number;
+  uvAnimationScrollYSpeedFactor: number;
+  uvAnimationRotationSpeedFactor: number;
 }
+
+/** How fast an MToon material's pictures move, as the file has it. */
+const PICTURE_SPEEDS = [
+  "uvAnimationScrollXSpeedFactor", "uvAnimationScrollYSpeedFactor", "uvAnimationRotationSpeedFactor",
+] as const;
 
 /** What the model's file says, kept so every tint starts from it. */
 interface Authored {
@@ -115,6 +138,9 @@ export class VrmActor {
   /** His shape standing at rest, in world metres (hitShape.ts): measured
    * once, from his own vertices. */
   private readonly rest: Band[];
+  /** Each material's picture that moves by itself (his glyph ring turns),
+   * with its own speed, which `setMotion` takes a share of. */
+  private readonly moving: { m: Toon; speed: (typeof PICTURE_SPEEDS)[number]; own: number }[] = [];
   /** Each MToon material's own outline and rim, as the file has them:
    * every tint starts from these, so tints never compound. */
   private readonly authored = new WeakMap<Toon, Authored>();
@@ -128,10 +154,11 @@ export class VrmActor {
   private constructor(
     readonly vrm: VRM,
     private readonly random: () => number,
+    arms: Arms,
   ) {
     this.k = vrm.meta?.metaVersion === "0" ? -1 : 1;
     this.nextBlink = this.gap();
-    this.restPose();
+    this.restPose(arms);
     if (vrm.lookAt) {
       vrm.lookAt.target = this.lookTarget;
       vrm.lookAt.autoUpdate = true;
@@ -140,10 +167,24 @@ export class VrmActor {
     vrm.humanoid?.update();
     this.placeLookTarget();
     this.rest = restBands(vrm.scene, this.bounds());
+    for (const m of this.toons()) {
+      for (const speed of PICTURE_SPEEDS) if (m[speed] !== 0) this.moving.push({ m, speed, own: m[speed] });
+    }
   }
 
-  /** Parse a .vrm (glTF binary). Throws when the file isn't a VRM. */
-  static async load(data: ArrayBuffer, random: () => number = Math.random): Promise<VrmActor> {
+  /** His MToon materials, outlines included. */
+  private toons(): Set<Toon> {
+    const found = new Set<Toon>();
+    this.vrm.scene.traverse((o) => {
+      const material = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      for (const m of material ? [material].flat() : []) if (isToon(m)) found.add(m);
+    });
+    return found;
+  }
+
+  /** Parse a .vrm (glTF binary), its arms to hang as `arms` says. Throws
+   * when the file isn't a VRM. */
+  static async load(data: ArrayBuffer, random: () => number = Math.random, arms: Arms = ARMS): Promise<VrmActor> {
     const loader = new GLTFLoader();
     loader.register((parser) => new VRMLoaderPlugin(parser));
     const gltf = await loader.parseAsync(data, "");
@@ -162,7 +203,7 @@ export class VrmActor {
     vrm.scene.traverse((o) => {
       o.frustumCulled = false;
     });
-    return new VrmActor(vrm, random);
+    return new VrmActor(vrm, random, arms);
   }
 
   /** How far the top of the model (his hair) is over his head bone, in
@@ -277,13 +318,15 @@ export class VrmActor {
     return name;
   }
 
-  /** The theme's motion factor (0 to 1): it scales his sway, and at 0 he
+  /** The theme's motion factor (0 to 1): it scales his sway and how fast his
+   * glyphs turn (any picture that moves by itself), and at 0 he
    * looks ahead whatever `setLook` says, with no glance or tilt (plan 14:
    * with no motion, only the blink and the breathing move; the owner's calls
    * since keep his mouth moving as he speaks, PR 10, and his face showing his
    * mood, PR 11). None of those is ever scaled. */
   setMotion(factor: number): void {
     this.motion = Math.min(1, Math.max(0, factor));
+    for (const { m, speed, own } of this.moving) m[speed] = own * this.motion;
   }
 
   /** Lean his MToon outlines toward `outline` and add `rim` (sRGB hex) to his
@@ -296,28 +339,23 @@ export class VrmActor {
     const toward = new THREE.Color(outline);
     const glow = new THREE.Color(rim).multiplyScalar(rimStrength);
     this.tint = { toward, glow };
-    this.vrm.scene.traverse((o) => {
-      const material = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
-      if (!material) return;
-      for (const m of Array.isArray(material) ? material : [material]) {
-        if (!isToon(m)) continue;
-        let own = this.authored.get(m);
-        if (!own) {
-          own = {
-            outline: m.outlineColorFactor.clone(),
-            rim: m.parametricRimColorFactor.clone(),
-            fresnel: m.parametricRimFresnelPowerFactor,
-            lift: m.parametricRimLiftFactor,
-          };
-          this.authored.set(m, own);
-        }
-        m.outlineColorFactor.copy(own.outline).lerp(toward, OUTLINE_MIX);
-        m.parametricRimColorFactor.copy(own.rim).add(glow);
-        const off = own.rim.r === 0 && own.rim.g === 0 && own.rim.b === 0;
-        m.parametricRimFresnelPowerFactor = off ? Math.max(own.fresnel, RIM_FRESNEL) : own.fresnel;
-        m.parametricRimLiftFactor = off ? 0 : own.lift;
+    for (const m of this.toons()) {
+      let own = this.authored.get(m);
+      if (!own) {
+        own = {
+          outline: m.outlineColorFactor.clone(),
+          rim: m.parametricRimColorFactor.clone(),
+          fresnel: m.parametricRimFresnelPowerFactor,
+          lift: m.parametricRimLiftFactor,
+        };
+        this.authored.set(m, own);
       }
-    });
+      m.outlineColorFactor.copy(own.outline).lerp(toward, OUTLINE_MIX);
+      m.parametricRimColorFactor.copy(own.rim).add(glow);
+      const off = own.rim.r === 0 && own.rim.g === 0 && own.rim.b === 0;
+      m.parametricRimFresnelPowerFactor = off ? Math.max(own.fresnel, RIM_FRESNEL) : own.fresnel;
+      m.parametricRimLiftFactor = off ? 0 : own.lift;
+    }
     // The colours an expression owns, looked for now (not at load), so an
     // expression registered since is seen.
     this.boundRim = new Set();
@@ -389,18 +427,16 @@ export class VrmActor {
     return this.vrm.humanoid?.getNormalizedBoneNode(name) ?? null;
   }
 
-  private restPose(): void {
-    const set = (name: VRMHumanBoneName, z: number) => {
-      const b = this.bone(name);
-      if (b) b.rotation.z = z;
-    };
+  private restPose({ down, back, bend, crook }: Arms): void {
     // The model's left arm lies along +X: turning it about Z by a negative
-    // angle lowers it. The right arm mirrors.
+    // angle lowers it, and about X, once it's down, swings it back. The
+    // forearm, in the upper arm's frame, comes forward about Y. The right
+    // arm mirrors.
     const k = this.k;
-    set("leftUpperArm", -ARM_DOWN * k);
-    set("rightUpperArm", ARM_DOWN * k);
-    set("leftLowerArm", -FOREARM_BEND * k);
-    set("rightLowerArm", FOREARM_BEND * k);
+    for (const [side, m] of [["left", -1], ["right", 1]] as const) {
+      this.bone(`${side}UpperArm`)?.rotation.set(back * k, 0, down * m * k);
+      this.bone(`${side}LowerArm`)?.rotation.set(0, crook * m, bend * m * k);
+    }
   }
 
   private breathe(): void {

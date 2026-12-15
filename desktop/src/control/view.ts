@@ -109,17 +109,25 @@ export function megabytes(bytes: number): string {
 export interface ModelLines {
   title: string;
   detail: string;
-  /** `warn` when he wears the placeholder though a model was meant. */
+  /** `warn` when he isn't in the model meant for him. */
   tone: "ok" | "warn" | "quiet";
 }
 
 export function modelLines(m: ModelInfo | null): ModelLines {
   if (!m) return { title: "Looking for his model…", detail: "", tone: "quiet" };
+  const why = (m.loadError ?? "it couldn't be used").replace(/[\s.]+$/, "");
+  // What he wears when it isn't the owner's, once the page has said.
+  const worn = (reason = "") =>
+    m.wearing === "fritz" ? " He wears his own body."
+      : m.wearing === "placeholder" ? ` His own body didn't load either${reason}, so he wears the placeholder.`
+        : "";
+  // An error of a file since taken away was of that file, not of his body.
+  const reason = m.loadError === null || m.changed ? "" : ` (${why})`;
   if (m.found && m.tooBig) {
     const size = m.bytes === null ? "over 256 MB" : megabytes(m.bytes);
     return {
       title: "Your model is too large to load",
-      detail: `${m.path} is ${size}, more than he can load${m.changed ? "" : ", so he wears the placeholder"}.`,
+      detail: `${m.path} is ${size}, more than he can load.${worn()}`,
       tone: "warn",
     };
   }
@@ -135,15 +143,14 @@ export function modelLines(m: ModelInfo | null): ModelLines {
   if (m.changed && m.wearing === "export") {
     return {
       title: "Your model isn't there any more",
-      detail: `Nothing is at ${m.path} now. He keeps wearing it until it's loaded again, then the placeholder.`,
+      detail: `Nothing is at ${m.path} now. He keeps wearing it until it's loaded again, then his own body.`,
       tone: "warn",
     };
   }
-  if (m.found && m.wearing === "placeholder") {
-    const why = (m.loadError ?? "it couldn't be used").replace(/[\s.]+$/, "");
+  if (m.found && m.wearing !== null && m.wearing !== "export") {
     return {
       title: "Your model didn't load",
-      detail: `${m.path}: ${why}. He wears the placeholder.`,
+      detail: `${m.path}: ${why}.${worn()}`,
       tone: "warn",
     };
   }
@@ -157,14 +164,21 @@ export function modelLines(m: ModelInfo | null): ModelLines {
   if (m.from === "setting") {
     return {
       title: "No model where avatar.vrmPath points",
-      detail: `There is nothing at ${m.path}, so he wears the placeholder.`,
+      detail: `There is nothing at ${m.path}.${worn(reason)}`,
+      tone: "warn",
+    };
+  }
+  if (m.wearing === "placeholder") {
+    return {
+      title: "His own body didn't load",
+      detail: `He wears the placeholder until it's loaded again${reason}.`,
       tone: "warn",
     };
   }
   return {
-    title: "The placeholder",
-    detail: `Put your VRoid export at ${m.path}, then load it.`,
-    tone: "quiet",
+    title: "His own body",
+    detail: `To dress him in a model of yours, put it at ${m.path}, then load it.`,
+    tone: m.wearing === "fritz" ? "ok" : "quiet",
   };
 }
 

@@ -1,0 +1,20 @@
+Fritz's own body comes in three parts, each under terms of its own.
+
+1. The model: desktop/public/fritz.vrm, and the clips made for it.
+   Copyright (c) 2026 Nick Sanft. All rights reserved. It ships with Mister
+   Fritz so he has a body to wear. You may not pass it on apart from the
+   app, change it, or use it as an avatar of your own. The file's own VRM
+   licence fields say the same.
+
+2. His design: everything in desktop/model/design/ (his proportions,
+   garments, rig, face, colours and glyphs).
+   Copyright (c) 2026 Nick Sanft. All rights reserved. See the NOTICE there.
+
+3. The scripts that build him: the Python files in desktop/model/.
+   Copyright (C) 2026 Nick Sanft. Free software under the GNU General
+   Public License, version 3 or later: see desktop/model/COPYING. They are
+   generic. Running them gives you no right to the design they read, nor to
+   the model they build from it.
+
+The placeholder model, desktop/public/placeholder.vrm, is none of these: it
+is CC0 (desktop/scripts/make_placeholder_vrm.py).

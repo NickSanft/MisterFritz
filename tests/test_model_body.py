@@ -9,8 +9,10 @@ looks is checked by review.py and by the owner's eye.
 import copy
 import importlib.util
 import itertools
+import json
 import math
 import os
+import struct
 import subprocess
 import sys
 import textwrap
@@ -633,6 +635,61 @@ def fr_parts(faces):
         touching = [p for p in parts if p & set(f)]
         parts = [p for p in parts if not p & set(f)] + [set(f).union(*touching)]
     return parts
+
+
+class Exported:
+    """One mesh of a .vrm: its vertices, each with its weights by bone name,
+    and its triangles."""
+
+    def __init__(self, path, mesh):
+        data = path.read_bytes()
+        n = struct.unpack_from("<I", data, 12)[0]
+        self.doc, self.bin = json.loads(data[20:20 + n]), data[28 + n:]
+        node = next(x for x in self.doc["nodes"] if x.get("mesh") is not None and x["name"] == mesh)
+        bones = [self.doc["nodes"][j]["name"] for j in self.doc["skins"][node["skin"]]["joints"]]
+        (part,) = self.doc["meshes"][node["mesh"]]["primitives"]
+        at = part["attributes"]
+        self.verts = self.read(at["POSITION"])
+        self.weights = [{bones[j]: w for j, w in zip(js, ws) if w} for js, ws in
+                        zip(self.read(at["JOINTS_0"]), self.read(at["WEIGHTS_0"]))]
+        self.triangles = self.doc["accessors"][part["indices"]]["count"] // 3
+
+    def read(self, accessor):
+        a = self.doc["accessors"][accessor]
+        view = self.doc["bufferViews"][a["bufferView"]]
+        each = struct.Struct("<" + {"VEC3": 3, "VEC4": 4}[a["type"]] * {5121: "B", 5123: "H", 5126: "f"}[a["componentType"]])
+        start, stride = view.get("byteOffset", 0) + a.get("byteOffset", 0), view.get("byteStride", each.size)
+        return [each.unpack_from(self.bin, start + i * stride) for i in range(a["count"])]
+
+
+class TestTheCommittedModel(unittest.TestCase):
+    """desktop/public/fritz.vrm is what the app wears, and CI can't rebuild
+    it. This is what it can do: catch a change to his shape or his weights
+    that was committed without building him again. (run.py --check compares
+    everything, in Blender.)"""
+
+    def test_it_is_the_body_these_scripts_build(self):
+        him, _ = body.figure(rig.load("proportions.json"), rig.load("garments.json"))
+        file = Exported(ROOT / "desktop" / "public" / "fritz.vrm", "Body")
+        self.assertEqual(file.triangles, sum(len(f) - 2 for f in him.faces))
+
+        def same(a, b):
+            return math.dist(a[0], b[0]) < 1e-5 and \
+                all(abs(a[1].get(k, 0) - b[1].get(k, 0)) < 1e-3 for k in a[1].keys() | b[1].keys())
+
+        def unmatched(these, those):
+            """How many of these have no vertex among those in the same place with the same weights."""
+            cells = {}
+            for v in those:
+                cells.setdefault(tuple(math.floor(c * 1000) for c in v[0]), []).append(v)
+            return sum(not any(same(v, w) for near in itertools.product(*(
+                           {math.floor((c - 1e-5) * 1000), math.floor((c + 1e-5) * 1000)} for c in v[0]))
+                       for w in cells.get(near, ())) for v in these)
+
+        built, shipped = list(zip(him.verts, him.weights)), list(zip(file.verts, file.weights))
+        why = "build him again: python desktop/model/run.py --out desktop/public/fritz.vrm"
+        self.assertEqual(unmatched(built, shipped), 0, why)
+        self.assertEqual(unmatched(shipped, built), 0, why)
 
 
 if __name__ == "__main__":

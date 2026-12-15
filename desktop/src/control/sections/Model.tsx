@@ -26,7 +26,7 @@ export function ModelRows(props: ModelRowsProps): JSX.Element {
           Open
         </button>
       </Row>
-      <Row title="Load it again" desc="After you've put a new export in place.">
+      <Row title="Load it again" desc="After you've put a model in place, or taken yours away.">
         <button type="button" class="btn btn-secondary" onClick={() => props.reload()}>
           Load
         </button>

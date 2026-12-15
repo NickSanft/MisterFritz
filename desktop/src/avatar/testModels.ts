@@ -1,15 +1,42 @@
 /**
- * Models for the tests (never imported by the page): the committed
- * placeholder's bytes, and the same model rewritten as a VRM 0.x export.
+ * Models for the tests (never imported by the page): his own body's and the
+ * placeholder's bytes, as committed, and the placeholder rewritten as a VRM
+ * 0.x export.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { vi } from "vitest";
 
-const FILE = fileURLToPath(new URL("../../public/placeholder.vrm", import.meta.url));
-
-export function placeholderBytes(): ArrayBuffer {
-  const b = readFileSync(FILE);
+function shippedBytes(name: string): ArrayBuffer {
+  const b = readFileSync(fileURLToPath(new URL(`../../public/${name}.vrm`, import.meta.url)));
   return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+}
+
+export const placeholderBytes = (): ArrayBuffer => shippedBytes("placeholder");
+/** His own body, built by desktop/model (plans/18-fritz-model.md). */
+export const fritzBytes = (): ArrayBuffer => shippedBytes("fritz");
+
+/** GLTFLoader decodes a model's images with the browser's own decoder, which
+ * node hasn't: stand in for it with a picture of the right size and no
+ * pixels. Call it before loading a model with textures (his own body has
+ * one; the placeholder none). */
+export function standInForImages(): void {
+  vi.stubGlobal("self", globalThis);
+  vi.stubGlobal("createImageBitmap", async (image: Blob) => {
+    const png = new DataView(await image.arrayBuffer());
+    return { width: png.getUint32(16), height: png.getUint32(20), close: () => undefined };
+  });
+}
+
+/** What a GLB holds: its glTF, and the bytes its views are cut from. */
+export function glbParts(glb: ArrayBuffer): { json: any; bin: Uint8Array } {
+  const view = new DataView(glb);
+  const jsonLength = view.getUint32(12, true);
+  const binAt = 20 + jsonLength;
+  return {
+    json: JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, jsonLength))),
+    bin: new Uint8Array(glb, binAt + 8, view.getUint32(binAt, true)),
+  };
 }
 
 /** A VRM 0.x blend shape group: its preset ("joy", "a", or "unknown" for a
@@ -99,11 +126,7 @@ export function vrm0Springs(ext: { colliders: Collider1[]; colliderGroups: { col
  * blend shape groups are `groups` (none, unless given); its springs are
  * dropped unless `springs` (vrm0Springs). */
 export function asVrm0(glb: ArrayBuffer, groups: readonly Vrm0Group[] = [], { springs = false } = {}): ArrayBuffer {
-  const view = new DataView(glb);
-  const jsonLength = view.getUint32(12, true);
-  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, jsonLength)));
-  const binAt = 20 + jsonLength;
-  const bin = new Uint8Array(glb, binAt + 8, view.getUint32(binAt, true));
+  const { json, bin } = glbParts(glb);
   const humanBones = json.extensions.VRMC_vrm.humanoid.humanBones as Record<string, { node: number }>;
   const secondaryAnimation = springs ? vrm0Springs(json.extensions.VRMC_springBone) : { boneGroups: [], colliderGroups: [] };
   json.extensions = {

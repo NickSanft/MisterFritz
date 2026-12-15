@@ -53,8 +53,10 @@ handed back to Settings, a `SETTINGS` line. Every `HIT`, `ARRANGE`
 and `TRAY` line is followed by the windows that had the foreground just before.
 
 The model is `%APPDATA%\com.divora.fritz\avatar\fritz.vrm` if it exists (plan 14 P6,
-the VRoid export), else the committed placeholder. **Run the GPU and PresentMon
-rows with the real VRoid model**: the placeholder is lighter than an export.
+the VRoid export), else his own body (`public/fritz.vrm`, since plan 18; it was
+the placeholder before that). **Run the GPU and PresentMon rows with the real
+VRoid model**: the others are lighter than an export. To measure one of them,
+point `avatar.vrmPath` at its file.
 
 ## The session
 

@@ -6,9 +6,9 @@
 //! What it keeps lives in `%APPDATA%\com.divora.fritz\`: `settings.json`,
 //! `companion.token` (the brain's token, `companion.rs`), `startup.log` and
 //! `crash.log` (`logs.rs`), `logs\fritz.log` (this run's), and, if the owner
-//! turns it on, `diagnostics\foreground.log`. A VRoid export at
-//! `avatar\fritz.vrm`, or wherever `avatar.vrmPath` says, replaces the
-//! committed placeholder.
+//! turns it on, `diagnostics\foreground.log`. A model at
+//! `avatar\fritz.vrm`, or wherever `avatar.vrmPath` says, is worn instead of
+//! his own body, which ships with the page.
 //!
 //! The study scene's widget layout commands (`place_widget`,
 //! `unplace_widget`, `widget_sizes_seen`, `widget_layout_view`) follow
@@ -454,8 +454,8 @@ async fn avatar_status(app: AppHandle) -> OverlayStatus {
     overlay_windows::status(&app)
 }
 
-/// The owner's VRoid export, as raw bytes; an error ("none") when there is
-/// none, and the page falls back to the placeholder it ships with. Which
+/// The owner's own model, as raw bytes; an error ("none") when there is
+/// none, and the page wears his own body, which it ships with. Which
 /// file it was is kept for the page's report that follows (`HANDED`).
 #[tauri::command]
 async fn avatar_vrm() -> Result<tauri::ipc::Response, String> {
@@ -948,17 +948,17 @@ pub struct ModelInfo {
     /// `avatar\fritz.vrm` in the data folder.
     pub from: &'static str,
     pub path: String,
-    /// Whether there is a file there to load (if not, he wears the
-    /// placeholder).
+    /// Whether there is a file there to load (if not, he wears his own
+    /// body).
     pub found: bool,
     pub bytes: Option<u64>,
-    /// Larger than the page is handed: he wears the placeholder.
+    /// Larger than the page is handed: he wears his own body.
     pub too_big: bool,
     /// What the avatar's page last loaded, as it said (`avatar_loaded`):
-    /// `"export"` or `"placeholder"`; `None` before its first load.
+    /// one of `WEARINGS`; `None` before its first load.
     pub wearing: Option<&'static str>,
-    /// Why the export didn't load, when the page fell back to the
-    /// placeholder for the file there now (it isn't a VRM, say).
+    /// Why he isn't in the model meant for him: the file there now, if
+    /// there is one (it isn't a VRM, say), else his own body.
     pub load_error: Option<String>,
     /// The file there now isn't the one the page last loaded (an export
     /// dropped in or taken away, or `avatar.vrmPath` changed): what he
@@ -1013,14 +1013,17 @@ pub(crate) fn printable(s: &str, max: usize) -> String {
     s.chars().filter(|c| !c.is_control()).take(max).collect()
 }
 
-/// The page's report, checked: `"export"` or `"placeholder"`, and an error
-/// cut to printable text of a sensible length.
+/// What the page can wear: the owner's own model, his own body (which ships
+/// with the page), or the placeholder, if even that won't load.
+pub const WEARINGS: [&str; 3] = ["export", "fritz", "placeholder"];
+
+/// The page's report, checked: one of `WEARINGS`, and an error cut to
+/// printable text of a sensible length.
 pub fn wearing_from(what: &str, error: Option<String>) -> Result<Wearing, String> {
-    let what = match what {
-        "export" => "export",
-        "placeholder" => "placeholder",
-        other => return Err(format!("{other:?} isn't a model the page wears")),
-    };
+    let what = WEARINGS
+        .into_iter()
+        .find(|w| *w == what)
+        .ok_or_else(|| format!("{what:?} isn't a model the page wears"))?;
     let error = error
         .map(|e| printable(&e, LOAD_ERROR_CHARS))
         .filter(|e| !e.trim().is_empty());
@@ -1098,7 +1101,7 @@ async fn avatar_model() -> ModelInfo {
 
 /// The avatar's page says what it has loaded (after every load): kept for
 /// `avatar_model`, and every window is told, so the control window can say
-/// when an export didn't load.
+/// when a model didn't load.
 #[tauri::command]
 async fn avatar_loaded(app: AppHandle, wearing: String, error: Option<String>) -> Result<(), String> {
     let w = take_report(&wearing, error)?;
@@ -2167,6 +2170,7 @@ mod tests {
         let want: Vec<&str> =
             fixture["modelInfoKeys"].as_array().unwrap().iter().map(|k| k.as_str().unwrap()).collect();
         assert_eq!(keys, want);
+        assert_eq!(fixture["wearings"], serde_json::json!(super::WEARINGS));
         for which in fixture["folders"].as_array().unwrap() {
             assert!(super::folder(which.as_str().unwrap()).is_some(), "{which}");
         }
@@ -2180,25 +2184,30 @@ mod tests {
         }
     }
 
-    /// What the page said it loaded reaches the control window: an export
-    /// that didn't parse is the placeholder, with the page's reason.
+    /// What the page said it loaded reaches the control window: a model of
+    /// the owner's that didn't parse is his own body, with the page's reason.
     #[test]
     fn the_page_says_what_he_wears() {
         let s = crate::settings::Settings::default();
         let before = super::model_info(&s, |_| file(5, 1), None);
         assert_eq!((before.wearing, before.changed), (None, false), "before any load");
-        let failed = report(&s, "placeholder", Some("That file has no VRM in it."), file(5, 1));
+        let failed = report(&s, "fritz", Some("That file has no VRM in it."), file(5, 1));
         let info = super::model_info(&s, |_| file(5, 1), Some(&failed));
-        assert_eq!(info.wearing, Some("placeholder"));
+        assert_eq!(info.wearing, Some("fritz"));
         assert_eq!(info.load_error.as_deref(), Some("That file has no VRM in it."));
         assert!(!info.changed);
         let ok = report(&s, "export", None, file(5, 1));
         let info = super::model_info(&s, |_| file(5, 1), Some(&ok));
         assert_eq!((info.wearing, info.load_error, info.changed), (Some("export"), None, false));
-        // Nothing there at the last load, and nothing now: the placeholder,
-        // and no news.
-        let nothing = report(&s, "placeholder", None, None);
-        assert!(!super::model_info(&s, |_| None, Some(&nothing)).changed);
+        // Nothing there at the last load, and nothing now: his own body, and
+        // no news.
+        let nothing = report(&s, "fritz", None, None);
+        let info = super::model_info(&s, |_| None, Some(&nothing));
+        assert_eq!((info.wearing, info.load_error, info.changed), (Some("fritz"), None, false));
+        // His own body that didn't load says why, though no file is missed.
+        let broken = report(&s, "placeholder", Some("/fritz.vrm: 404"), None);
+        let info = super::model_info(&s, |_| None, Some(&broken));
+        assert_eq!((info.wearing, info.load_error.as_deref()), (Some("placeholder"), Some("/fritz.vrm: 404")));
     }
 
     /// A report is of the file the page was handed: once the file there
@@ -2207,9 +2216,9 @@ mod tests {
     #[test]
     fn a_report_is_of_the_file_it_was_handed() {
         let mut s = crate::settings::Settings::default();
-        let failed = report(&s, "placeholder", Some("That file has no VRM in it."), file(5, 1));
+        let failed = report(&s, "fritz", Some("That file has no VRM in it."), file(5, 1));
         let ok = report(&s, "export", None, file(5, 1));
-        let nothing = report(&s, "placeholder", None, None);
+        let nothing = report(&s, "fritz", None, None);
         let cases = [
             (&nothing, file(5, 1), "an export dropped in where there was none"),
             (&failed, file(6, 1), "the broken export replaced by a larger one"),

@@ -444,6 +444,7 @@
       "over": false
     }
   },
+  "wearings": ["export", "fritz", "placeholder"],
   "modelInfoKeys": [
     "bytes",
     "changed",

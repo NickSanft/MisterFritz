@@ -40,6 +40,26 @@ export interface ReadyLine {
   tone: "ok" | "warn" | "quiet";
 }
 
+/** What he wears: nothing claimed before his page has loaded a model. */
+function lookLine(m: ModelInfo | null): ReadyLine {
+  if (m?.wearing === "export") {
+    return m.found && !m.changed
+      ? { text: "He wears your model.", tone: "ok" }
+      : { text: "He wears the model he loaded last, until it's loaded again in Settings › Model.", tone: "quiet" };
+  }
+  if (m?.wearing === "placeholder") {
+    return { text: "His own body didn't load, so he wears the placeholder: Settings › Model says more.", tone: "warn" };
+  }
+  if (m?.wearing === "fritz") {
+    if (m.found) return { text: "He wears his own body until yours is loaded: Settings › Model says more.", tone: "quiet" };
+    if (m.from === "setting") {
+      return { text: "He wears his own body: there's no model where avatar.vrmPath points.", tone: "warn" };
+    }
+    return { text: "He wears his own body.", tone: "ok" };
+  }
+  return { text: "What he wears is in Settings › Model.", tone: "quiet" };
+}
+
 /** The last step's lines: whether he can reach his brain, what he wears,
  * and the key that asks him something. */
 export function readyLines(
@@ -54,12 +74,7 @@ export function readyLines(
       : tokenPresent === false
         ? { text: "There's no token yet, so he can't reach his brain: paste it in Settings › Brain.", tone: "warn" }
         : { text: "He isn't connected to his brain yet: Settings › Brain says why.", tone: "warn" };
-  const look: ReadyLine =
-    model?.wearing === "export"
-      ? model.found && !model.changed
-        ? { text: "He wears your model.", tone: "ok" }
-        : { text: "He wears the model he loaded last, until it's loaded again in Settings › Model.", tone: "quiet" }
-      : { text: "He wears the placeholder until your VRoid export is in his folder and loaded.", tone: "quiet" };
+  const look = lookLine(model);
   const keys: ReadyLine =
     bound === null
       ? { text: "His keys are in Settings › Hotkeys.", tone: "quiet" }
