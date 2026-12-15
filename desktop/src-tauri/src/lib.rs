@@ -23,6 +23,7 @@ mod brain_host;
 mod companion;
 mod cover;
 mod cursor;
+mod env_file;
 mod foreground_log;
 mod hit_shape;
 mod hook;
@@ -38,7 +39,9 @@ mod popup;
 mod power;
 mod prompt;
 mod region;
+mod secrets;
 mod settings;
+mod setup;
 mod tray;
 mod tts_phonemize;
 mod tts_tokens;
@@ -603,6 +606,91 @@ async fn set_brain_hosted(app: AppHandle, webview: tauri::Webview, on: bool) -> 
 async fn restart_brain(webview: tauri::Webview) -> Result<(), String> {
     from_the_control(webview.label())?;
     brain_host::restart()
+}
+
+/// Run `work`, which waits (on a program, or on the network), on a thread
+/// it may hold up.
+async fn waiting<T: Send + 'static, E: From<String> + Send + 'static>(
+    work: impl FnOnce() -> Result<T, E> + Send + 'static,
+) -> Result<T, E> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .unwrap_or_else(|e| Err(format!("That didn't come to an end: {e}").into()))
+}
+
+/// The setup's pages: the graphics card and what suits it, what he is set
+/// to think with, how far his models are, and whether he has a bot on
+/// Discord. Never its token. Only Fritz's Settings, as all of these.
+#[tauri::command]
+async fn setup_status(webview: tauri::Webview) -> Result<setup::Status, String> {
+    from_the_control(webview.label())?;
+    waiting(|| Ok(setup::get()?.status())).await
+}
+
+/// Whether Ollama is on this PC, and which of his models it has ready.
+#[tauri::command]
+async fn setup_ollama(webview: tauri::Webview) -> Result<setup::Ollama, setup::Failed> {
+    from_the_control(webview.label())?;
+    waiting(|| setup::get()?.ollama()).await
+}
+
+/// Get the models for `mind` ready, with his eyes or not, and have him think
+/// with them: how that stands as it begins. `setup::MODELS_EVENT` says the
+/// rest.
+#[tauri::command]
+async fn setup_models(app: AppHandle, webview: tauri::Webview, mind: setup::Mind, pictures: bool) -> Result<setup::Models, String> {
+    from_the_control(webview.label())?;
+    waiting(move || {
+        setup::get()?.get_models(mind, pictures, move |m| {
+            let _ = app.emit_to(CONTROL_LABEL, setup::MODELS_EVENT, m);
+        })
+    })
+    .await
+}
+
+/// Stop getting his models ready.
+#[tauri::command]
+async fn stop_setup_models(webview: tauri::Webview) -> Result<(), String> {
+    from_the_control(webview.label())?;
+    setup::get()?.stop_models();
+    Ok(())
+}
+
+/// Ask Discord whose bot `token` is; without one, whose the one he has is.
+/// The token is never logged or answered with.
+#[tauri::command]
+async fn check_discord(webview: tauri::Webview, token: Option<String>) -> Result<setup::Bot, setup::Failed> {
+    from_the_control(webview.label())?;
+    waiting(move || setup::get()?.check(token)).await
+}
+
+/// Keep the token Discord knew, sealed, and have him be on Discord. `owner`
+/// is who his owner is there, by their number: the bot's own without it.
+#[tauri::command]
+async fn keep_discord(webview: tauri::Webview, owner: Option<String>) -> Result<(), String> {
+    from_the_control(webview.label())?;
+    waiting(move || setup::get()?.keep(owner.as_deref())).await
+}
+
+/// Forget his bot's token: he is at this desk alone from then on.
+#[tauri::command]
+async fn forget_discord(webview: tauri::Webview) -> Result<(), String> {
+    from_the_control(webview.label())?;
+    waiting(|| setup::get()?.forget()).await
+}
+
+/// Open one of the setup's pages in the owner's browser, by its name.
+#[tauri::command]
+async fn open_page(webview: tauri::Webview, which: String) -> Result<(), String> {
+    from_the_control(webview.label())?;
+    waiting(move || setup::open(&setup::get()?.page(&which)?)).await
+}
+
+/// Whether a brain the owner runs is answering on this PC already.
+#[tauri::command]
+async fn brain_already_here(webview: tauri::Webview) -> Result<bool, String> {
+    from_the_control(webview.label())?;
+    waiting(|| Ok(setup::one_here())).await
 }
 
 /// Set one setting by its camelCase path, from a window or the tray: every
@@ -1864,6 +1952,15 @@ pub fn run() {
             brain_host_status,
             set_brain_hosted,
             restart_brain,
+            setup_status,
+            setup_ollama,
+            setup_models,
+            stop_setup_models,
+            check_discord,
+            keep_discord,
+            forget_discord,
+            open_page,
+            brain_already_here,
             prompt_say,
             prompt_close,
             prompt_ready
@@ -2051,7 +2148,8 @@ mod tests {
         assert_eq!(events["widgetSizes"], crate::widget_layout::SIZES_EVENT);
         assert_eq!(events["voiceStatus"], crate::voice_fetch::STATUS_EVENT);
         assert_eq!(events["brainHost"], crate::brain_host::STATUS_EVENT);
-        assert_eq!(events.len(), 25, "an event with no Rust half: {events:?}");
+        assert_eq!(events["setupModels"], crate::setup::MODELS_EVENT);
+        assert_eq!(events.len(), 26, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -2726,6 +2824,15 @@ mod tests {
             ("brain_host_status", "from_the_control"),
             ("set_brain_hosted", "from_the_control"),
             ("restart_brain", "from_the_control"),
+            ("setup_status", "from_the_control"),
+            ("setup_ollama", "from_the_control"),
+            ("setup_models", "from_the_control"),
+            ("stop_setup_models", "from_the_control"),
+            ("check_discord", "from_the_control"),
+            ("keep_discord", "from_the_control"),
+            ("forget_discord", "from_the_control"),
+            ("open_page", "from_the_control"),
+            ("brain_already_here", "from_the_control"),
             ("avatar_page", "from_the_avatar"),
             ("set_hit_rects", "from_the_avatar"),
         ] {

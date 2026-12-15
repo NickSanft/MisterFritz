@@ -1418,14 +1418,16 @@ mod tests {
         load_from(&d);
         let heard = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
         let h = heard.clone();
+        let (there, begun) = std::sync::mpsc::channel();
         let first = thread::spawn(move || {
             set("audio.ttsVoice", json!("first"), |s| {
                 // A slow announcement: a second change must wait for it.
+                there.send(()).unwrap();
                 thread::sleep(Duration::from_millis(200));
                 h.lock().unwrap().push(s.audio.tts_voice.clone());
             })
         });
-        thread::sleep(Duration::from_millis(60));
+        begun.recv().unwrap();
         let h = heard.clone();
         set("audio.ttsVoice", json!("second"), move |s| {
             h.lock().unwrap().push(s.audio.tts_voice.clone());

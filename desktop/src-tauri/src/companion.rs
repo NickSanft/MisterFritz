@@ -93,7 +93,7 @@ fn setting_value(line: &str) -> Option<&str> {
 /// the next of the same, when nothing but a comment follows (dotenv drops it,
 /// any blank but a line's end before it, or none). None otherwise, a lone
 /// quote included.
-fn unquoted(t: &str) -> Option<&str> {
+pub(crate) fn unquoted(t: &str) -> Option<&str> {
     let q = t.chars().next()?;
     let close = 1 + t[1..].find(q)?;
     let after = t[close + 1..].trim_start_matches(|c: char| c.is_whitespace() && !matches!(c, '\n' | '\r'));
@@ -103,7 +103,7 @@ fn unquoted(t: &str) -> Option<&str> {
 /// An unquoted value without the comment after it: cut at the first `#`
 /// with a space before it, the spaces trimmed, as dotenv drops `\s+#.*`.
 /// A `#` with no space before it is part of the value.
-fn without_comment(t: &str) -> &str {
+pub(crate) fn without_comment(t: &str) -> &str {
     let mut after_blank = false;
     for (i, c) in t.char_indices() {
         if c == '#' && after_blank {

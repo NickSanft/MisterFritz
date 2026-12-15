@@ -12,6 +12,9 @@
 //! - **He is paired with nothing to paste**: the token, the panel's password
 //!   and the ports are made here, handed over in his environment, and kept
 //!   only in memory. They are in no file, no log and no command line.
+//! - **With a Discord token he is on Discord** (main_discord.py), without
+//!   one at this desk alone (main_local.py). The token is sealed in his
+//!   folder (secrets.rs), and goes the same way as the others.
 //! - **His environment is made for him** (`environment`): a few of Windows'
 //!   own names and the network's, never whatever else this PC has set. A
 //!   `PYTHON*` name still reaches a bundled Python, and another tool's
@@ -23,13 +26,13 @@
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, PipeReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -37,6 +40,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+
+use crate::secrets::{self, Discord};
 
 /// Settings › Brain hears how his brain stands: a [`Status`], to the control
 /// window alone.
@@ -196,6 +201,14 @@ impl Machine {
         Some(Do::Start)
     }
 
+    /// He was started just now, whatever was done for him first
+    /// (`bring_along`): he has the whole of the time he is given to answer.
+    fn begun(&mut self, now: Instant) {
+        if let State::Starting { until: Some(_) } = self.state {
+            self.state = State::Starting { until: Some(now + self.waits.start) };
+        }
+    }
+
     /// Started because the owner asked: what went before counts no more.
     fn afresh(&mut self, now: Instant) -> Option<Do> {
         self.failures.clear();
@@ -227,26 +240,41 @@ impl Machine {
 
 // ── What he is run from, and where his things are ─────────────────────────
 
+/// What runs him at this desk alone, and what runs him on Discord as well.
+const ALONE: &str = "main_local.py";
+const ON_DISCORD: &str = "main_discord.py";
+/// What moves what he keeps under one identity to another.
+const MOVER: &str = "merge_identity.py";
+
 /// The brain an installed Fritz carries: scripts/build_brain_pack.py's
 /// folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Pack(PathBuf);
+pub(crate) struct Pack(PathBuf);
 
 impl Pack {
     fn python(&self) -> PathBuf {
         self.0.join("python").join("python.exe")
     }
 
-    /// What runs him without Discord: main_discord.py once there is a token
-    /// for it (I4).
-    fn entry(&self) -> PathBuf {
-        self.0.join("app").join("main_local.py")
+    /// One of his own programs.
+    fn app(&self, program: &str) -> PathBuf {
+        self.0.join("app").join(program)
+    }
+
+    /// A command that runs `program` with his Python and `env`, and nothing
+    /// else of this PC's. `python.exe` and not `pythonw.exe`: without a
+    /// console he couldn't start a program of his own (lifeline.py).
+    pub(crate) fn command(&self, program: &str, env: Vec<(OsString, OsString)>) -> Command {
+        let mut c = Command::new(self.python());
+        c.args(["-X", "utf8"]).arg(self.app(program)).env_clear().envs(env);
+        c
     }
 
     /// The one in `folder`, if there is one there.
     fn at(folder: PathBuf) -> Option<Self> {
         let pack = Self(folder);
-        (pack.python().is_file() && pack.entry().is_file()).then_some(pack)
+        let whole = pack.python().is_file() && [ALONE, ON_DISCORD].iter().all(|p| pack.app(p).is_file());
+        whole.then_some(pack)
     }
 
     /// The one beside `exe`; a debug build's may be anywhere (`PACK_ENV`),
@@ -270,11 +298,16 @@ pub fn home() -> PathBuf {
         .join("brain")
 }
 
+/// Who this desk is to him, until it is linked to somebody.
+pub(crate) fn desk_identity(client_id: &str) -> String {
+    format!("desktop-{client_id}")
+}
+
 /// Make his data folder, with the settings file he can't start without. One
 /// that is there is the owner's, and is never written over.
-fn furnish(home: &Path, client_id: &str) -> io::Result<()> {
+pub(crate) fn furnish(home: &Path, client_id: &str) -> io::Result<()> {
     fs::create_dir_all(home)?;
-    let env = home.join(".env");
+    let env = home.join(crate::env_file::FILE);
     if env.try_exists()? {
         return Ok(());
     }
@@ -283,12 +316,13 @@ fn furnish(home: &Path, client_id: &str) -> io::Result<()> {
          # He reads them as he starts: Settings > Brain > Restart, after a change.\r\n\
          \r\n\
          # Whose he is: this desk's, until he is on Discord.\r\n\
-         ROOT_USER=desktop-{client_id}\r\n"
+         ROOT_USER={}\r\n",
+        desk_identity(client_id)
     );
     crate::settings::write_atomic(&env, first.as_bytes())
 }
 
-const DATABASE: &str = "fritz.db";
+pub(crate) const DATABASE: &str = "fritz.db";
 /// The version that last ran him, so the next one knows it is new.
 const VERSION_FILE: &str = "version.txt";
 const BACKUPS_KEPT: usize = 3;
@@ -362,6 +396,69 @@ fn prune(folder: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Says that what he kept of this desk is to be moved to who it is linked to
+/// now, before he next starts: the desk's identity, and how often it has been
+/// tried.
+const MOVE_FILE: &str = "move-from.txt";
+const MOVE_TRIES: u32 = 3;
+/// A copy of his database and his memories is made first, which takes as
+/// long as there is of them.
+const MOVE_MOST: Duration = Duration::from_secs(600);
+
+/// Have `bring_along` move what is kept under `identity` at the next start.
+pub(crate) fn to_move(home: &Path, identity: &str) -> io::Result<()> {
+    crate::settings::write_atomic(&home.join(MOVE_FILE), format!("{identity} 0\n").as_bytes())
+}
+
+/// Once this desk is linked to its owner on Discord, he looks there for what
+/// he knows of them: what he kept for the desk until then is moved, once
+/// (merge_identity.py, which copies it all first, and can be gone on with
+/// where it stopped). He isn't kept from starting by it: one that fails is
+/// tried again at his next start, `MOVE_TRIES` times in all, and then left
+/// where it is, with its copy. `mv` moves what is kept under an identity,
+/// after copying it all into a new folder: its exit status. One `cut_short`
+/// as Fritz quits isn't a try of his.
+fn bring_along(home: &Path, mv: impl FnOnce(&str, &Path) -> Result<Option<i32>, String>, cut_short: impl FnOnce() -> bool) {
+    let marker = home.join(MOVE_FILE);
+    let Ok(text) = fs::read_to_string(&marker) else { return };
+    let (identity, tries) = text.trim().split_once(' ').unwrap_or((text.trim(), "0"));
+    let tries: u32 = tries.parse().unwrap_or(0);
+    if !identity.starts_with("desktop-") || tries >= MOVE_TRIES {
+        tracing::warn!("what he kept for this desk before it was linked stays where it was");
+        let _ = fs::remove_file(&marker);
+        return;
+    }
+    let count = |tries: u32| crate::settings::write_atomic(&marker, format!("{identity} {tries}\n").as_bytes());
+    // Counted first: one that takes Fritz down with it isn't tried for ever.
+    if let Err(e) = count(tries + 1) {
+        tracing::warn!(error = %e, "what he kept for this desk isn't moved yet");
+        return;
+    }
+    // Outside his folder, as merge_identity.py will have it.
+    let beside = home.parent().unwrap_or(home);
+    let Some(copy) = (1..100).map(|n| beside.join(format!("before-link-{n}"))).find(|p| !p.exists()) else { return };
+    match mv(identity, &copy) {
+        Ok(Some(0)) => {
+            tracing::info!("what he kept for this desk is its owner's on Discord too");
+            let _ = fs::remove_file(&marker);
+        }
+        Ok(_) if cut_short() => {
+            tracing::info!("what he kept for this desk is moved at his next start: Fritz is quitting");
+            let _ = count(tries);
+        }
+        Ok(status) => tracing::warn!(?status, "what he kept for this desk couldn't all be moved: his log says why"),
+        Err(e) => tracing::warn!("what he kept for this desk couldn't be moved: {e}"),
+    }
+}
+
+/// The command that moves it. Where both have a Guild Wars 2 key, the one
+/// its owner has already stays.
+fn mover(pack: &Pack, home: &Path, env: Vec<(OsString, OsString)>, identity: &str, copy: &Path) -> Command {
+    let mut c = pack.command(MOVER, env);
+    c.arg(identity).arg("--apply").arg("--backup").arg(copy).args(["--gw2-keep", "primary"]).current_dir(home);
+    c
+}
+
 // ── How he is paired and started ──────────────────────────────────────────
 
 /// What the desk and its brain know each other by, made at each start of
@@ -415,19 +512,42 @@ const PASSED_ON: [&str; 34] = [
     "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "OLLAMA_HOST",
 ];
 
-/// His environment: what `PASSED_ON` names of `pc`'s, and what is set for
-/// him, which wins over the same name in his .env.
+pub(crate) const OLLAMA_HOST: &str = "OLLAMA_HOST";
+
+/// What `PASSED_ON` names of `pc`'s.
+pub(crate) fn passed_on(pc: impl IntoIterator<Item = (OsString, OsString)>) -> Vec<(OsString, OsString)> {
+    pc.into_iter()
+        .filter(|(name, _)| PASSED_ON.iter().any(|p| name.eq_ignore_ascii_case(p)))
+        .map(|(name, value)| match value.to_str() {
+            Some(host) if name.eq_ignore_ascii_case(OLLAMA_HOST) => (name, callable(host).into()),
+            _ => (name, value),
+        })
+        .collect()
+}
+
+/// `OLLAMA_HOST` says where Ollama listens as well as where it is called.
+/// Set to every address of this PC, so that others can reach it, it is no
+/// address to call: this PC's own is.
+fn callable(host: &str) -> String {
+    let (scheme, rest) = host.split_once("://").map_or(("", host), |(s, rest)| (&host[..s.len() + 3], rest));
+    ["0.0.0.0", "[::]"]
+        .iter()
+        .find_map(|every| rest.strip_prefix(every))
+        .filter(|after| after.is_empty() || after.starts_with([':', '/']))
+        .map_or_else(|| host.to_owned(), |after| format!("{scheme}127.0.0.1{after}"))
+}
+
+/// His environment: what is passed on of `pc`'s, and what is set for him,
+/// which wins over the same name in his .env. `discord` is his bot's token.
 fn environment(
     pc: impl IntoIterator<Item = (OsString, OsString)>,
     pack: &Pack,
     home: &Path,
     pairing: &Pairing,
     ports: Ports,
+    discord: Option<&str>,
 ) -> Vec<(OsString, OsString)> {
-    let mut his: Vec<(OsString, OsString)> = pc
-        .into_iter()
-        .filter(|(name, _)| PASSED_ON.iter().any(|p| name.eq_ignore_ascii_case(p)))
-        .collect();
+    let mut his = passed_on(pc);
     let on = || OsString::from("true");
     for (name, value) in [
         ("FRITZ_HOME", home.into()),
@@ -442,14 +562,14 @@ fn environment(
     ] {
         his.push((name.into(), value));
     }
+    his.extend(discord.map(|token| ("DISCORD_BOT_TOKEN".into(), token.into())));
     his
 }
 
-/// The command that runs him. `python.exe` and not `pythonw.exe`: without a
-/// console he couldn't start a program of his own (lifeline.py).
-fn command(pack: &Pack, home: &Path, env: Vec<(OsString, OsString)>) -> Command {
-    let mut c = Command::new(pack.python());
-    c.args(["-X", "utf8"]).arg(pack.entry()).current_dir(home).env_clear().envs(env);
+/// The command that runs him, on Discord or not.
+fn command(pack: &Pack, home: &Path, env: Vec<(OsString, OsString)>, discord: bool) -> Command {
+    let mut c = pack.command(if discord { ON_DISCORD } else { ALONE }, env);
+    c.current_dir(home);
     c
 }
 
@@ -536,7 +656,7 @@ impl Log {
 
 /// A Windows job that ends every process in it when its last handle closes:
 /// this one, which no child is given.
-struct Job(OwnedHandle);
+pub(crate) struct Job(OwnedHandle);
 
 impl Job {
     fn new() -> windows::core::Result<Self> {
@@ -574,7 +694,7 @@ impl Job {
     }
 
     /// End every process in it, now.
-    fn end(&self) {
+    pub(crate) fn end(&self) {
         use windows::Win32::System::JobObjects::TerminateJobObject;
         // SAFETY: the handle is open for the call.
         if let Err(e) = unsafe { TerminateJobObject(self.handle(), 1) } {
@@ -606,28 +726,75 @@ enum Message {
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+/// Start `command` hidden, in a job of its own: what it prints, to either
+/// of its outputs, comes out of the one pipe.
+fn spawn(mut command: Command) -> Result<(Child, Job, PipeReader), String> {
+    let job = Job::new().map_err(|e| format!("Windows gave no job for it: {e}"))?;
+    let no_pipe = |e| format!("Windows gave no pipe for it: {e}");
+    let (output, his) = io::pipe().map_err(no_pipe)?;
+    let also_his = his.try_clone().map_err(no_pipe)?;
+    command.stdin(Stdio::piped()).stdout(his).stderr(also_his).creation_flags(CREATE_NO_WINDOW);
+    let mut child = command.spawn().map_err(|e| format!("It couldn't be started: {e}"))?;
+    // `command` holds the pipe's other end, which must close when it does:
+    // it goes with this function.
+    if let Err(e) = job.hold(&child) {
+        let _ = child.kill();
+        return Err(format!("It couldn't be put in its job: {e}"));
+    }
+    Ok((child, job, output))
+}
+
+/// Run `command` to its end, or for `most`, with `input` all it is told; its
+/// exit status. `began` is given its job, so that another thread can end it,
+/// and `said` each piece it prints.
+pub(crate) fn run(
+    command: Command,
+    input: &[u8],
+    most: Option<Duration>,
+    began: impl FnOnce(Arc<Job>),
+    mut said: impl FnMut(&[u8]),
+) -> Result<Option<i32>, String> {
+    let (mut child, job, mut output) = spawn(command)?;
+    let job = Arc::new(job);
+    began(job.clone());
+    // One that has ended already reads nothing: its status says more.
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(input);
+    }
+    let (_over, ended) = mpsc::channel::<()>();
+    if let Some(most) = most {
+        let job = job.clone();
+        thread::Builder::new()
+            .name("brain-limit".into())
+            .spawn(move || {
+                if ended.recv_timeout(most) == Err(RecvTimeoutError::Timeout) {
+                    job.end();
+                }
+            })
+            .map_err(|e| {
+                // Nothing would end it.
+                let _ = child.kill();
+                format!("It couldn't be watched: {e}")
+            })?;
+    }
+    let mut block = [0u8; 8192];
+    while let Ok(n @ 1..) = output.read(&mut block) {
+        said(&block[..n]);
+    }
+    child.wait().map(|s| s.code()).map_err(|e| format!("It couldn't be waited for: {e}"))
+}
+
 /// Start `command` hidden, in a job of its own, with its output into `log`
 /// and `last`; say over `tell` when `port` answers and when it ends.
 fn start(
-    mut command: Command,
+    command: Command,
     port: u16,
     mut log: Log,
     last: Arc<Mutex<LastLines>>,
     run: u64,
     tell: &Sender<Message>,
 ) -> Result<Running, String> {
-    let job = Job::new().map_err(|e| format!("Windows gave no job for it: {e}"))?;
-    let no_pipe = |e| format!("Windows gave no pipe for it: {e}");
-    let (mut output, his) = io::pipe().map_err(no_pipe)?;
-    let also_his = his.try_clone().map_err(no_pipe)?;
-    command.stdin(Stdio::piped()).stdout(his).stderr(also_his).creation_flags(CREATE_NO_WINDOW);
-    let mut child = command.spawn().map_err(|e| format!("It couldn't be started: {e}"))?;
-    // It holds the pipe's other end, which must close when he does.
-    drop(command);
-    if let Err(e) = job.hold(&child) {
-        let _ = child.kill();
-        return Err(format!("It couldn't be put in its job: {e}"));
-    }
+    let (mut child, job, mut output) = spawn(command)?;
     let input = child.stdin.take();
     // Once he has gone his port isn't tried any more.
     let gone = Arc::new(AtomicBool::new(false));
@@ -803,7 +970,10 @@ impl Host {
                             run += 1;
                             *lock(&last) = LastLines::default();
                             match prepare().and_then(|(c, port, log)| start(c, port, log, last.clone(), run, &tell_me)) {
-                                Ok(r) => running = Some(r),
+                                Ok(r) => {
+                                    machine.begun(Instant::now());
+                                    running = Some(r);
+                                }
                                 Err(why) => next = Some(Event::Unstartable(why)),
                             }
                         }
@@ -845,17 +1015,64 @@ impl Host {
 // ── The desk's own ────────────────────────────────────────────────────────
 
 /// Why there is nothing to run, for a window that asks for it.
-const NO_PACK: &str = "This Fritz came without a brain to run: connect him to one you run yourself.";
+pub(crate) const NO_PACK: &str = "This Fritz came without a brain to run: connect him to one you run yourself.";
 
 /// The brain this desk can run.
 struct Desk {
+    pack: Pack,
     host: Host,
     token: String,
     ports: Arc<Mutex<Ports>>,
+    /// Ended as Fritz quits: it can take minutes, and goes on where it
+    /// stopped.
+    moving: Moving,
 }
 
 fn url(ports: Ports) -> String {
     format!("ws://127.0.0.1:{}/companion", ports.panel)
+}
+
+/// What ends the program that moves what he kept for this desk, while there
+/// is one.
+type Moving = Arc<Mutex<Option<Arc<Job>>>>;
+
+/// Have all there is to do before he starts done, in his folder: the command
+/// that starts him, on Discord if he has a token for it, and his log.
+fn made_ready(
+    pack: &Pack,
+    home: &Path,
+    client_id: &str,
+    version: &str,
+    pairing: &Pairing,
+    ports: Ports,
+    moving: &Moving,
+) -> Result<(Command, Log), String> {
+    furnish(home, client_id).map_err(|e| format!("Its folder couldn't be made: {e}"))?;
+    back_up(home, version).map_err(|e| format!("Its database couldn't be backed up for this version: {e}"))?;
+    let discord = match secrets::discord(home) {
+        Discord::Token(token) => Some(token),
+        Discord::No => None,
+        Discord::Unreadable => {
+            tracing::warn!("his Discord token can't be read back on this PC: he starts without Discord");
+            None
+        }
+    };
+    let env = |discord: Option<&str>| environment(std::env::vars_os(), pack, home, pairing, ports, discord);
+    let mut log = Log::open(home, LOG_CAP);
+    let mv = |identity: &str, copy: &Path| {
+        let began = |job: Arc<Job>| {
+            let mut its = lock(moving);
+            if crate::quitting() {
+                job.end();
+            }
+            *its = Some(job);
+        };
+        let status = run(mover(pack, home, env(None), identity, copy), b"", Some(MOVE_MOST), began, |said| log.write(said));
+        *lock(moving) = None;
+        status
+    };
+    bring_along(home, mv, crate::quitting);
+    Ok((command(pack, home, env(discord.as_deref()), discord.is_some()), log))
 }
 
 impl Desk {
@@ -865,17 +1082,18 @@ impl Desk {
         let ports = Arc::new(Mutex::new(free_ports().map_err(no_ports)?));
         let token = pairing.token.clone();
         let (his, shown) = (ports.clone(), ports.clone());
+        let kept = pack.clone();
+        let moving = Moving::default();
+        let mover_is = moving.clone();
         let prepare: Prepare = Box::new(move || {
             let client_id = crate::settings::peek(|s| s.brain.client_id.clone());
-            furnish(&home, &client_id).map_err(|e| format!("Its folder couldn't be made: {e}"))?;
-            back_up(&home, &version).map_err(|e| format!("Its database couldn't be backed up for this version: {e}"))?;
             let now = free_ports().map_err(no_ports)?;
             *lock(&his) = now;
-            let env = environment(std::env::vars_os(), &pack, &home, &pairing, now);
-            Ok((command(&pack, &home, env), now.panel, Log::open(&home, LOG_CAP)))
+            let (command, log) = made_ready(&pack, &home, &client_id, &version, &pairing, now, &mover_is)?;
+            Ok((command, now.panel, log))
         });
         let host = Host::new(true, WAITS, prepare, move || Some(url(*lock(&shown))), heard).map_err(|e| e.to_string())?;
-        Ok(Self { host, token, ports })
+        Ok(Self { pack: kept, host, token, ports, moving })
     }
 }
 
@@ -906,6 +1124,11 @@ pub fn init(version: String, heard: impl Fn(&Status) + Send + 'static) {
         }
         Err(e) => tracing::warn!("his brain can't be run here: {e}"),
     }
+}
+
+/// The brain beside him, if there is one.
+pub(crate) fn pack() -> Option<&'static Pack> {
+    DESK.get().map(|d| &d.pack)
 }
 
 fn wanted() -> bool {
@@ -971,6 +1194,9 @@ pub fn is_up() -> bool {
 pub fn see_out() {
     if let Some(d) = DESK.get() {
         d.host.ask(Event::Want(false));
+        if let Some(job) = &*lock(&d.moving) {
+            job.end();
+        }
         if !d.host.wait_until(WAITS.stop + Duration::from_secs(5), |s| s.state == Standing::Off) {
             tracing::warn!("his brain hadn't stopped as Fritz quit: the job ends it");
         }
@@ -1132,6 +1358,20 @@ mod tests {
         assert_eq!(t.m.state, State::Failed);
     }
 
+    /// What was done for him before his start is none of his time to answer.
+    #[test]
+    fn he_has_all_his_time_from_when_he_is_started() {
+        let mut t = Told::new();
+        t.on(Event::Want(true));
+        t.now += 300 * S;
+        t.m.begun(t.now);
+        assert_eq!(t.m.deadline(), Some(t.now + WAITS.start));
+        assert_eq!(t.on(Event::Tick), None);
+        t.after(WAITS.start, Event::Tick);
+        t.m.begun(t.now);
+        assert_eq!(t.m.state, State::Starting { until: None }, "one that was ended stays so");
+    }
+
     /// Discord's refusals are a setting to change (main_discord.py's own
     /// exit statuses): starting him again can't mend them.
     #[test]
@@ -1189,11 +1429,14 @@ mod tests {
         put(&d.join(r"brain\python\python.exe"), "");
         assert_eq!(Pack::find(Some(&exe), true, None), None, "half a pack is none");
         put(&d.join(r"brain\app\main_local.py"), "");
+        assert_eq!(Pack::find(Some(&exe), true, None), None, "nor without Discord's");
+        put(&d.join(r"brain\app\main_discord.py"), "");
         let beside = Some(Pack(d.join("brain")));
         assert_eq!(Pack::find(Some(&exe), false, None), beside);
         let other = d.join("other");
         put(&other.join(r"python\python.exe"), "");
         put(&other.join(r"app\main_local.py"), "");
+        put(&other.join(r"app\main_discord.py"), "");
         let named = || Some(other.clone().into_os_string());
         assert_eq!(Pack::find(Some(&exe), true, named()), Some(Pack(other.clone())));
         assert_eq!(Pack::find(Some(&exe), false, named()), beside, "a release build isn't told");
@@ -1335,7 +1578,7 @@ mod tests {
             ("Path", r"C:\Windows"),
             ("SystemRoot", r"C:\Windows"),
             ("https_proxy", "http://proxy:8080"),
-            ("OLLAMA_HOST", "127.0.0.1:11500"),
+            ("OLLAMA_HOST", "0.0.0.0:11500"),
             ("PYTHONPATH", r"C:\theirs"),
             ("PYTHONSTARTUP", "x.py"),
             ("LANGSMITH_TRACING", "true"),
@@ -1352,6 +1595,7 @@ mod tests {
             Path::new(r"C:\h"),
             &pairing(),
             Ports { panel: 5001, metrics: 5002 },
+            Some("his-bots-token"),
         );
         let env: Vec<(&str, &str)> = env.iter().map(|(a, b)| (a.to_str().unwrap(), b.to_str().unwrap())).collect();
         let want = [
@@ -1368,8 +1612,86 @@ mod tests {
             ("ADMIN_PANEL_PASSWORD", "the-password"),
             ("ADMIN_PANEL_PORT", "5001"),
             ("METRICS_PORT", "5002"),
+            ("DISCORD_BOT_TOKEN", "his-bots-token"),
         ];
         assert_eq!(env, want);
+    }
+
+    /// OLLAMA_HOST at every address of this PC, as many set it to share
+    /// Ollama, can't be called by Windows.
+    #[test]
+    fn ollama_is_called_where_it_can_be() {
+        for (host, want) in [
+            ("0.0.0.0", "127.0.0.1"),
+            ("0.0.0.0:11500", "127.0.0.1:11500"),
+            ("http://0.0.0.0:11500/", "http://127.0.0.1:11500/"),
+            ("[::]:11434", "127.0.0.1:11434"),
+            ("0.0.0.0.example.com", "0.0.0.0.example.com"),
+            ("192.168.1.5:11434", "192.168.1.5:11434"),
+            ("https://ollama.example", "https://ollama.example"),
+            ("", ""),
+        ] {
+            assert_eq!(callable(host), want, "{host}");
+        }
+    }
+
+    // ── What he kept for the desk ─────────────────────────────────────────
+
+    #[test]
+    fn what_he_kept_for_the_desk_is_moved_once() {
+        let home = folder("along").join("brain");
+        fs::create_dir_all(&home).unwrap();
+        let marker = || fs::read_to_string(home.join(MOVE_FILE)).ok();
+        let never = |_: &str, _: &Path| -> Result<Option<i32>, String> { panic!("nothing to move") };
+        bring_along(&home, never, || false);
+        to_move(&home, "desktop-nick-pc").unwrap();
+        let beside = home.parent().unwrap().to_owned();
+        let moved = |identity: &str, copy: &Path| {
+            assert_eq!((identity, copy), ("desktop-nick-pc", beside.join("before-link-1").as_path()));
+            assert_eq!(marker().as_deref(), Some("desktop-nick-pc 1\n"), "counted first");
+            fs::create_dir(copy).unwrap();
+            Ok(Some(0))
+        };
+        // Done is done, though Fritz is quitting by then.
+        bring_along(&home, moved, || true);
+        assert_eq!(marker(), None);
+        bring_along(&home, never, || false);
+        // One that fails is tried three times, each with a copy of its own.
+        to_move(&home, "desktop-nick-pc").unwrap();
+        for (n, came_to) in [Ok(Some(1)), Ok(None), Err("no Python".to_owned())].into_iter().enumerate() {
+            bring_along(&home, |_, _| Ok(Some(1)), || true);
+            assert_eq!(marker(), Some(format!("desktop-nick-pc {n}\n")), "cut short as Fritz quit, it is no try");
+            let mv = |_: &str, copy: &Path| {
+                assert_eq!(copy, beside.join(format!("before-link-{}", n + 2)));
+                fs::create_dir(copy).unwrap();
+                came_to
+            };
+            bring_along(&home, mv, || false);
+            assert_eq!(marker(), Some(format!("desktop-nick-pc {}\n", n + 1)));
+        }
+        bring_along(&home, never, || false);
+        assert_eq!(marker(), None, "and then left where it is");
+        // Nothing but this desk's own is ever named to it.
+        for other in ["discord-1 0", "--help 0", ""] {
+            put(&home.join(MOVE_FILE), other);
+            bring_along(&home, never, || false);
+            assert_eq!(marker(), None, "{other:?}");
+        }
+    }
+
+    /// It is told what merge_identity.py takes.
+    #[test]
+    fn the_mover_is_asked_as_it_wants_to_be() {
+        let c = mover(&Pack(r"C:\p".into()), Path::new(r"C:\h"), Vec::new(), "desktop-a", Path::new(r"C:\copy"));
+        let args: Vec<_> = c.get_args().map(|a| a.to_str().unwrap()).collect();
+        let want =
+            ["-X", "utf8", r"C:\p\app\merge_identity.py", "desktop-a", "--apply", "--backup", r"C:\copy", "--gw2-keep", "primary"];
+        assert_eq!(args, want);
+        let py = include_str!("../../../merge_identity.py");
+        for flag in ["\"--apply\"", "\"--backup\"", "\"--gw2-keep\", choices=(\"primary\", "] {
+            assert!(py.contains(&format!("add_argument({flag}")), "{flag}");
+        }
+        assert_eq!(c.get_current_dir(), Some(Path::new(r"C:\h")));
     }
 
     /// The commands he runs for the owner are given these names of his
@@ -1391,11 +1713,42 @@ mod tests {
     #[test]
     fn his_command_says_nothing_secret() {
         let (pack, home) = (Pack(r"C:\p".into()), Path::new(r"C:\h"));
-        let env = environment([("PATH".into(), "x".into())], &pack, home, &pairing(), Ports { panel: 1, metrics: 2 });
-        let c = command(&pack, home, env);
-        assert_eq!(c.get_program(), OsStr::new(r"C:\p\python\python.exe"));
-        assert_eq!(c.get_args().collect::<Vec<_>>(), ["-X", "utf8", r"C:\p\app\main_local.py"]);
-        assert_eq!(c.get_current_dir(), Some(home));
+        for (discord, program) in [(None, r"C:\p\app\main_local.py"), (Some("his-bots-token"), r"C:\p\app\main_discord.py")] {
+            let ports = Ports { panel: 1, metrics: 2 };
+            let env = environment([("PATH".into(), "x".into())], &pack, home, &pairing(), ports, discord);
+            let c = command(&pack, home, env, discord.is_some());
+            assert_eq!(c.get_program(), OsStr::new(r"C:\p\python\python.exe"));
+            assert_eq!(c.get_args().collect::<Vec<_>>(), ["-X", "utf8", program]);
+            assert_eq!(c.get_current_dir(), Some(home));
+        }
+    }
+
+    /// All that is done before he starts, in his own folder.
+    #[test]
+    fn he_is_made_ready_with_his_token_and_what_he_knew() {
+        let home = folder("ready").join("brain");
+        // No Python there: what would be run can only be tried.
+        let pack = Pack(home.join("no pack"));
+        let ready = || {
+            let ports = Ports { panel: 1, metrics: 2 };
+            made_ready(&pack, &home, "nick-pc", "1", &pairing(), ports, &Moving::default()).unwrap().0
+        };
+        let entry = |c: &Command| c.get_args().last().unwrap().to_owned();
+        let token = |c: &Command| {
+            c.get_envs().find(|(name, _)| *name == "DISCORD_BOT_TOKEN").and_then(|(_, t)| t.map(OsStr::to_owned))
+        };
+        let c = ready();
+        assert_eq!((entry(&c), token(&c)), (pack.app(ALONE).into(), None));
+        assert!(home.join(crate::env_file::FILE).is_file() && home.join(VERSION_FILE).is_file());
+        secrets::keep_discord(&home, "his-bots-token").unwrap();
+        to_move(&home, "desktop-nick-pc").unwrap();
+        let c = ready();
+        assert_eq!((entry(&c), token(&c)), (pack.app(ON_DISCORD).into(), Some("his-bots-token".into())));
+        assert_eq!(fs::read_to_string(home.join(MOVE_FILE)).unwrap(), "desktop-nick-pc 1\n", "tried, and he starts all the same");
+        // One only another PC could open is no reason not to start.
+        put(&home.join(secrets::FILE), "sealed elsewhere");
+        let c = ready();
+        assert_eq!((entry(&c), token(&c)), (pack.app(ALONE).into(), None));
     }
 
     #[test]
@@ -1476,10 +1829,16 @@ mod tests {
 
     impl Played {
         fn new(role: &'static str, test: &str, waits: Waits) -> Self {
+            Self::after(Duration::ZERO, role, test, waits)
+        }
+
+        /// One for whom `first` is done before he is started, each time.
+        fn after(first: Duration, role: &'static str, test: &str, waits: Waits) -> Self {
             let home = folder(test);
             let (port, seen) = (Arc::new(Mutex::new(0)), Arc::new(Mutex::new(Vec::new())));
             let (logs, its) = (home.clone(), port.clone());
             let prepare: Prepare = Box::new(move || {
+                thread::sleep(first);
                 let free = free_ports().unwrap().panel;
                 *lock(&its) = free;
                 let mut c = Command::new(std::env::current_exe().unwrap());
@@ -1558,6 +1917,17 @@ mod tests {
         p.host.ask(Event::Want(false));
         p.comes_to(Standing::Off);
         assert!(!p.answers());
+    }
+
+    /// What is done for him first (`bring_along`) may take longer than he
+    /// is given to answer.
+    #[test]
+    fn his_time_to_answer_begins_when_he_is_started() {
+        let start = Duration::from_secs(4);
+        let p = Played::after(start + Duration::from_millis(100), "good", "after", Waits { start, ..QUICK });
+        p.host.ask(Event::Want(true));
+        p.comes_to(Standing::Running);
+        p.stood([Standing::Starting, Standing::Running]);
     }
 
     #[test]
@@ -1658,7 +2028,8 @@ mod tests {
     #[ignore = "needs a brain pack, named by FRITZ_BRAIN_PACK"]
     fn the_real_brain() {
         let pack = Pack::find(None, true, std::env::var_os(PACK_ENV)).expect("FRITZ_BRAIN_PACK names no pack");
-        let home = folder("real");
+        let beside = folder("real");
+        let home = beside.join("brain");
         let began = Instant::now();
         let tell = move |s: &Status| println!("{:?} {s:?}", began.elapsed());
         let desk = Desk::new(pack, home.clone(), "0.0.1".into(), tell).unwrap();
@@ -1681,5 +2052,22 @@ mod tests {
         let mut files: Vec<_> = fs::read_dir(&home).unwrap().map(|e| e.unwrap().file_name()).collect();
         files.sort();
         println!("{files:?}");
+        // Linked to somebody on Discord since, what he kept for this desk is
+        // moved before he starts again.
+        let desk_is = desk_identity(&crate::settings::peek(|s| s.brain.client_id.clone()));
+        crate::env_file::update(&home, |_| {
+            Ok(vec![("ROOT_USER", "discord-223456789012345678".into()), ("IDENTITY_LINKS", format!("{desk_is}=discord-223456789012345678"))])
+        })
+        .unwrap();
+        to_move(&home, &desk_is).unwrap();
+        desk.host.ask(Event::Want(true));
+        assert!(desk.host.wait_until(2 * LONG, |s| matches!(s.state, Standing::Running | Standing::Failed)));
+        assert_eq!(desk.host.status().state, Standing::Running);
+        desk.host.ask(Event::Want(false));
+        assert!(desk.host.wait_until(LONG, |s| s.state == Standing::Off));
+        println!("{}", &fs::read_to_string(home.join(r"logs\brain.log")).unwrap()[log.len()..]);
+        assert!(!home.join(MOVE_FILE).exists(), "it was moved");
+        assert!(beside.join(r"before-link-1\fritz.db").is_file(), "and copied first");
+        fs::remove_dir_all(&beside).unwrap();
     }
 }

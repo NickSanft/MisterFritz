@@ -1,0 +1,189 @@
+/**
+ * Setting him up, from the pages' side (plan 19, I4): what the shell's
+ * setup.rs is asked and what it answers, read strictly, as api.ts does for
+ * the rest. His bot's token goes to the shell and never comes back.
+ */
+import { invoke } from "@tauri-apps/api/core";
+
+export const SETUP_CMD = {
+  setupStatus: "setup_status",
+  setupOllama: "setup_ollama",
+  setupModels: "setup_models",
+  stopSetupModels: "stop_setup_models",
+  checkDiscord: "check_discord",
+  keepDiscord: "keep_discord",
+  forgetDiscord: "forget_discord",
+  openPage: "open_page",
+  brainAlreadyHere: "brain_already_here",
+} as const;
+
+/** How far his models are, anew: each step, each bit of a download, and
+ * the end. */
+export const SETUP_MODELS_EVENT = "setup:models";
+
+/** What he thinks with: gpt-oss, gpt-oss with llama3.2 for what is quick,
+ * or llama3.2 (the shell's setup::Mind). */
+export const MINDS = ["large", "both", "small"] as const;
+export type Mind = (typeof MINDS)[number];
+
+/** Whether he has a bot's token; "unreadable" is one Windows can't open,
+ * to be pasted again. */
+export const TOKENS = ["no", "yes", "unreadable"] as const;
+export type TokenKept = (typeof TOKENS)[number];
+
+/** The pages the shell opens in the owner's browser, by name. */
+export const PAGES = ["ollama", "discordApplications", "discordInvite"] as const;
+export type Page = (typeof PAGES)[number];
+
+/** Why a step couldn't be done: `why` for the page, `say` for the owner. */
+export interface Failed {
+  why: string;
+  say: string;
+}
+
+export interface SetupModels {
+  running: boolean;
+  /** Those asked for, in the order they are got. */
+  names: string[];
+  /** The one at hand, and what is done about it. */
+  model: string | null;
+  doing: string | null;
+  done: number | null;
+  total: number | null;
+  failed: Failed | null;
+  finished: boolean;
+}
+
+export interface SetupOllama {
+  version: string;
+  /** Each of his models: whether it is ready, and the bytes to get. */
+  models: { name: string; ready: boolean; download: number }[];
+}
+
+export interface Bot {
+  bot: string;
+  applicationId: string;
+  /** Whose it is, a team's owner too; null when Discord doesn't say. */
+  owner: { id: string; name: string } | null;
+  /** Its Message Content Intent is on. */
+  messageContent: boolean;
+}
+
+export interface SetupStatus {
+  /** The graphics card he would think on, and its bytes. */
+  card: { name: string; memory: number } | null;
+  /** What suits it. */
+  advised: Mind;
+  /** What he is set to think with; null until it is chosen, and for models
+   * of the owner's own. */
+  mind: Mind | null;
+  models: SetupModels;
+  token: TokenKept;
+  /** The bot he has, if Discord was last asked about that one. */
+  bot: Bot | null;
+  /** His owner's number on Discord. */
+  owner: string | null;
+}
+
+type Read<T> = (v: unknown) => v is T;
+
+const text: Read<string> = (v): v is string => typeof v === "string";
+const flag: Read<boolean> = (v): v is boolean => typeof v === "boolean";
+const count: Read<number> = (v): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+const oneOf = <T extends string>(all: readonly T[]): Read<T> => (v): v is T => (all as readonly unknown[]).includes(v);
+const orNull = <T>(is: Read<T>): Read<T | null> => (v): v is T | null => v === null || is(v);
+const listOf = <T>(is: Read<T>): Read<T[]> => (v): v is T[] => Array.isArray(v) && v.every(is);
+/** An object of exactly these keys, each of its kind. */
+const only = <T>(kinds: { [K in keyof T]-?: Read<T[K]> }): Read<T> => (v): v is T => {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const its = v as Record<string, unknown>;
+  const keys = Object.keys(kinds);
+  return Object.keys(its).length === keys.length
+    && keys.every((k) => Object.hasOwn(its, k) && kinds[k as keyof T](its[k]));
+};
+
+const failed = only<Failed>({ why: text, say: text });
+const models = only<SetupModels>({
+  running: flag, names: listOf(text), model: orNull(text), doing: orNull(text),
+  done: orNull(count), total: orNull(count), failed: orNull(failed), finished: flag,
+});
+const ollama = only<SetupOllama>({
+  version: text,
+  models: listOf(only<SetupOllama["models"][number]>({ name: text, ready: flag, download: count })),
+});
+const bot = only<Bot>({
+  bot: text, applicationId: text,
+  owner: orNull(only<{ id: string; name: string }>({ id: text, name: text })), messageContent: flag,
+});
+const status = only<SetupStatus>({
+  card: orNull(only<{ name: string; memory: number }>({ name: text, memory: count })),
+  advised: oneOf(MINDS), mind: orNull(oneOf(MINDS)), models, token: oneOf(TOKENS), bot: orNull(bot), owner: orNull(text),
+});
+
+const parsed = <T>(is: Read<T>) => (v: unknown): T | null => (is(v) ? v : null);
+
+/** The shell's word on each, or null when it isn't one. */
+export const parseSetupStatus = parsed(status);
+export const parseSetupModels = parsed(models);
+export const parseSetupOllama = parsed(ollama);
+export const parseBot = parsed(bot);
+
+/** What a refused command came back with: the shell says why either in one
+ * sentence, or with a word for the page as well. */
+export function failure(e: unknown): Failed {
+  if (failed(e)) return e;
+  return { why: "refused", say: text(e) ? e : e instanceof Error ? e.message : String(e) };
+}
+
+/** The argument objects, by the keys the shell's commands take. */
+export const setupArgs = {
+  setupModels: (mind: Mind, pictures: boolean) => ({ mind, pictures }),
+  checkDiscord: (token: string | null) => ({ token }),
+  keepDiscord: (owner: string | null) => ({ owner }),
+  openPage: (which: Page) => ({ which }),
+};
+
+export async function setupStatus(): Promise<SetupStatus | null> {
+  return parseSetupStatus(await invoke<unknown>(SETUP_CMD.setupStatus));
+}
+
+/** Whether Ollama is on this PC and what it has ready, or a `failure`. */
+export async function setupOllama(): Promise<SetupOllama | null> {
+  return parseSetupOllama(await invoke<unknown>(SETUP_CMD.setupOllama));
+}
+
+/** Get the models for `mind`, with his eyes (`pictures`) or not, and have
+ * him think with them: how that stands as it begins. SETUP_MODELS_EVENT
+ * tells the rest. */
+export async function getModels(mind: Mind, pictures: boolean): Promise<SetupModels | null> {
+  return parseSetupModels(await invoke<unknown>(SETUP_CMD.setupModels, setupArgs.setupModels(mind, pictures)));
+}
+
+export async function stopModels(): Promise<void> {
+  await invoke(SETUP_CMD.stopSetupModels);
+}
+
+/** Ask Discord whose bot `token` is, or with none, whose the one he has
+ * is: the bot, or a `failure`. */
+export async function checkDiscord(token: string | null): Promise<Bot | null> {
+  return parseBot(await invoke<unknown>(SETUP_CMD.checkDiscord, setupArgs.checkDiscord(token)));
+}
+
+/** Keep the token Discord knew, and have him be there. `owner` is the
+ * owner's number on Discord; null for the bot's own owner. */
+export async function keepDiscord(owner: string | null): Promise<void> {
+  await invoke(SETUP_CMD.keepDiscord, setupArgs.keepDiscord(owner));
+}
+
+export async function forgetDiscord(): Promise<void> {
+  await invoke(SETUP_CMD.forgetDiscord);
+}
+
+export async function openPage(which: Page): Promise<void> {
+  await invoke(SETUP_CMD.openPage, setupArgs.openPage(which));
+}
+
+/** Whether a brain the owner runs is answering on this PC already. */
+export async function brainAlreadyHere(): Promise<boolean> {
+  return (await invoke<unknown>(SETUP_CMD.brainAlreadyHere)) === true;
+}

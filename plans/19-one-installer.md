@@ -156,6 +156,12 @@ Each is one commit or two, with the owner's review.
     - The token and the panel's password are made at each run of Fritz and kept nowhere. `secrets.bin` is then I4's, for the Discord token.
     - **Left to the later slices:** *Open his panel* (I5's rows), the offer to connect to a brain already on port 8001 (I4's first step), and the installer waiting for him at an upgrade (I6).
 - **I4. Setup: Ollama, models and Discord (L).** Steps 1 to 3, and the sealed secrets. *Checked live with a Discord token the owner pastes; Claude never enters one.*
+  - *The desk's side, as built* (the pages come after it): `setup.rs` runs `setup_steps.py` with the pack's Python, `secrets.rs` seals the token, `env_file.rs` changes one line of his `.env` and leaves the rest.
+    - **Keeping a token needs *Message Content Intent* on**, as he can't connect without it.
+    - **What he learned at the desk before Discord comes along.** Linking the desk to the owner's account would have left it behind, so his next start runs `merge_identity.py` first, which copies his database and memories before it moves anything. Forgetting the token leaves the link, so nothing has to move back.
+    - **His models' names are written once they are there**, so a download that is stopped leaves him what he had.
+    - **An `OLLAMA_HOST` of `0.0.0.0`**, which many set so that other PCs can reach Ollama, can't be called by Windows: he is given `127.0.0.1` with the same port.
+    - **For the pages:** the pasted token stays in its field until it is kept, as the shell asks Discord only about the one it is given, or the one he has. A typed Discord ID is asked about once more before it is kept, as what he knows of the desk moves to whoever it is.
 - **I5. Setup: his settings and Guild Wars 2 (M).** Steps 4 and 5, the rows in Settings › Brain, the whole run in order.
 - **I6. Publishing (M).** `installer.yml`, the README's *Install* section put first, the licence files, About's link. Then a hand run, the owner installs that build, and the first tag. **Both the run and the tag need the owner's say.**
 - **I7. Extras (M), if wanted.** *Let him hear you*: `faster-whisper` and its model, fetched on a click and checked by hash, so the GPL parts are never in the installer. *Bring over what he knows*: copy a repository brain's database, memory and settings into the installed one.

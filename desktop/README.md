@@ -219,10 +219,28 @@ and his hotkeys already gone.
 
 | In `%LOCALAPPDATA%\com.divora.fritz\brain\` | What |
 |---|---|
-| `.env` | Its settings, by the names in the repository README's table, read as it starts. Made with `ROOT_USER` alone, and yours from then on |
+| `.env` | Its settings, by the names in the repository README's table, read as it starts. Made with `ROOT_USER` alone, and yours from then on: setup changes only the lines it sets |
+| `secrets.bin` | His bot's Discord token, if he has one, sealed by Windows for your account on this PC. Another program you run could still have Windows open it |
 | `fritz.db`, `chroma_store\`, `workspaces\`, … | What it keeps, as any brain does |
 | `backups\` | `fritz.db` as it was before each new version first ran, the last three. A new version isn't started while another program has `fritz.db` open |
 | `logs\brain.log` | What it prints (*Open his log*), the part before as `.old` past 2 MiB |
+
+Setting it up is [`setup.rs`](src-tauri/src/setup.rs)'s; its pages come next
+(plan 19, I4). Each step runs the brain's own `setup_steps.py`, as the
+terminal wizard does:
+
+- **Ollama and the models.** It looks for Ollama and at your graphics card's
+  memory, and advises `gpt-oss` from 16 GB, with `llama3.2` beside it from
+  24 GB, and `llama3.2` alone below that. `THINKING_OLLAMA_MODEL` and
+  `FAST_OLLAMA_MODEL` are written once the models are there.
+- **Discord.** The token is checked with Discord before it is kept, and is
+  only given to the brain, in its environment. With one, the brain runs
+  `main_discord.py` and not `main_local.py`. Your Discord account becomes its
+  `ROOT_USER`, and this desk is linked to it in `IDENTITY_LINKS`. What it had
+  kept for the desk before is moved to you the next time it starts, after a
+  copy beside its folder (`before-link-1`), by `merge_identity.py`. If that
+  fails, it starts all the same, and it is tried again at the next two
+  starts.
 
 ### Who he is to the brain
 

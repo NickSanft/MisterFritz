@@ -27,7 +27,8 @@
     "wallpaperScreen": "wallpaper:screen",
     "widgetSizes": "widget:sizes",
     "voiceStatus": "voice:status",
-    "brainHost": "brain:host"
+    "brainHost": "brain:host",
+    "setupModels": "setup:models"
   },
   "hotkeys": {
     "arrange": "avatar:arrange"
@@ -243,6 +244,42 @@
     },
     "restartBrain": {
       "name": "restart_brain",
+      "args": []
+    },
+    "setupStatus": {
+      "name": "setup_status",
+      "args": []
+    },
+    "setupOllama": {
+      "name": "setup_ollama",
+      "args": []
+    },
+    "setupModels": {
+      "name": "setup_models",
+      "args": ["mind", "pictures"]
+    },
+    "stopSetupModels": {
+      "name": "stop_setup_models",
+      "args": []
+    },
+    "checkDiscord": {
+      "name": "check_discord",
+      "args": ["token"]
+    },
+    "keepDiscord": {
+      "name": "keep_discord",
+      "args": ["owner"]
+    },
+    "forgetDiscord": {
+      "name": "forget_discord",
+      "args": []
+    },
+    "openPage": {
+      "name": "open_page",
+      "args": ["which"]
+    },
+    "brainAlreadyHere": {
+      "name": "brain_already_here",
       "args": []
     },
     "powerDisplay": {
@@ -551,6 +588,109 @@
     "token",
     "url"
   ],
+  "setupMinds": ["large", "both", "small"],
+  "setupTokens": ["no", "yes", "unreadable"],
+  "setupPages": ["ollama", "discordApplications", "discordInvite"],
+  "setupSamples": {
+    "fresh": {
+      "card": null,
+      "advised": "small",
+      "mind": null,
+      "models": {
+        "running": false,
+        "names": [],
+        "model": null,
+        "doing": null,
+        "done": null,
+        "total": null,
+        "failed": null,
+        "finished": false
+      },
+      "token": "no",
+      "bot": null,
+      "owner": null
+    },
+    "done": {
+      "card": {
+        "name": "A card",
+        "memory": 17179869184
+      },
+      "advised": "large",
+      "mind": "large",
+      "models": {
+        "running": false,
+        "names": [
+          "mxbai-embed-large",
+          "gpt-oss"
+        ],
+        "model": null,
+        "doing": null,
+        "done": null,
+        "total": null,
+        "failed": null,
+        "finished": true
+      },
+      "token": "yes",
+      "bot": {
+        "bot": "Fritz",
+        "applicationId": "123456789012345678",
+        "owner": {
+          "id": "223456789012345678",
+          "name": "Nick"
+        },
+        "messageContent": true
+      },
+      "owner": "223456789012345678"
+    },
+    "downloading": {
+      "running": true,
+      "names": [
+        "mxbai-embed-large",
+        "gpt-oss"
+      ],
+      "model": "gpt-oss",
+      "doing": "downloading",
+      "done": 1000000000,
+      "total": 13793000000,
+      "failed": null,
+      "finished": false
+    },
+    "failed": {
+      "running": false,
+      "names": [
+        "mxbai-embed-large",
+        "gpt-oss"
+      ],
+      "model": null,
+      "doing": null,
+      "done": null,
+      "total": null,
+      "failed": {
+        "why": "no_ollama",
+        "say": "Ollama isn't answering at http://127.0.0.1:11434."
+      },
+      "finished": false
+    },
+    "ollama": {
+      "version": "0.30.0",
+      "models": [
+        {
+          "name": "gpt-oss",
+          "ready": false,
+          "download": 13793000000
+        }
+      ]
+    },
+    "bot": {
+      "bot": "Fritz",
+      "applicationId": "123456789012345678",
+      "owner": {
+        "id": "223456789012345678",
+        "name": "Nick"
+      },
+      "messageContent": true
+    }
+  },
   "brainHostStates": ["off", "starting", "running", "waiting", "stopping", "failed"],
   "brainHostSamples": {
     "none": {

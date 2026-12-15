@@ -261,11 +261,11 @@ fn approved_value() -> Option<Vec<u8>> {
     (r == ERROR_SUCCESS).then(|| buf[..(len as usize).min(buf.len())].to_vec())
 }
 
-/// `f` on a thread of its own with COM, as the shell's link object wants
+/// `f` on a thread of its own with COM, as Windows' shell wants it
 /// (single-threaded), so it never meets the main thread's or a worker's.
-fn with_com<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+pub(crate) fn with_com<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     std::thread::Builder::new()
-        .name("autostart".into())
+        .name("shell-com".into())
         .spawn(move || {
             // SAFETY: this thread's own, undone below once `f` (and every
             // COM object it made) is done.
@@ -278,9 +278,9 @@ fn with_com<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 's
             unsafe { CoUninitialize() };
             r
         })
-        .map_err(|e| format!("couldn't start the shortcut's thread: {e}"))?
+        .map_err(|e| format!("couldn't start a thread for Windows' shell: {e}"))?
         .join()
-        .map_err(|_| "the shortcut's thread failed".to_owned())?
+        .map_err(|_| "the thread for Windows' shell failed".to_owned())?
 }
 
 fn said(e: &windows::core::Error, doing: &str) -> String {
