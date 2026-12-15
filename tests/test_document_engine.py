@@ -11,6 +11,8 @@ environment so the import itself succeeds.
 """
 import importlib.machinery
 import importlib.util
+import json
+import os
 import sys
 import threading
 import time
@@ -364,6 +366,75 @@ class TestTheParsersAreNotHandedUnboundedInput(unittest.TestCase):
         removed rather than tuned, which would leave nothing."""
         import fritz_utils
         self.assertGreaterEqual(fritz_utils.DOC_MAX_FILE_MB, 50)
+
+
+class TestAFileThatWasntReadIsTriedAgain(unittest.TestCase):
+    """At the start, all of input/ is read in one batch. One file that loaded
+    had the whole batch written down as read, so a spreadsheet skipped for a
+    missing package stayed skipped after the package came."""
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        (self.tmp / "input").mkdir()
+        self.manifest = self.tmp / "indexed_files.txt"
+        self.store = MagicMock()
+        stubs = {
+            "DOC_FOLDER": str(self.tmp / "input"), "INDEXED_FILES_PATH": str(self.manifest),
+            "CHROMA_DB_PATH": str(self.tmp / "store"), "Chroma": MagicMock(return_value=self.store),
+            "OllamaEmbeddings": MagicMock(), "refuse_stored_embedders": MagicMock(), "Observer": MagicMock(),
+            "ingestion_worker": lambda: None, "GLOBAL_VECTORSTORE": None, "_OBSERVER": None, "_WORKER_THREAD": None,
+            "load_document_by_extension": self.load,
+        }
+        for name, stub in stubs.items():
+            patcher = patch.object(document_engine, name, stub)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        # In this process, where the stubs are.
+        patcher = patch.object(document_engine.concurrent.futures, "ProcessPoolExecutor",
+                               document_engine.concurrent.futures.ThreadPoolExecutor)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.unreadable = {"sums.xlsx": []}
+
+    def load(self, path):
+        answer = self.unreadable.get(os.path.basename(path))
+        if isinstance(answer, Exception):
+            raise answer
+        return [document_engine.Document(page_content="words", metadata={"source": path})] if answer is None else answer
+
+    def start(self, *names):
+        for name in names:
+            (self.tmp / "input" / name).write_text("x")
+        document_engine.initialize_vectorstore()
+        if not self.manifest.exists():
+            return set()
+        return {os.path.basename(path) for path in json.loads(self.manifest.read_text())}
+
+    def added(self):
+        return {os.path.basename(doc.metadata["source"])
+                for call in self.store.add_documents.call_args_list for doc in call.args[0]}
+
+    def test_one_that_failed_is_read_at_a_later_start(self):
+        self.assertEqual(self.start("notes.txt", "sums.xlsx"), {"notes.txt"})
+        self.unreadable.clear()
+        self.store.add_documents.reset_mock()
+        self.assertEqual(self.start(), {"notes.txt", "sums.xlsx"})
+        self.assertEqual(self.added(), {"sums.xlsx"})
+
+    def test_so_is_one_whose_reader_died(self):
+        self.unreadable["sums.xlsx"] = RuntimeError("the process was ended")
+        self.assertEqual(self.start("notes.txt", "sums.xlsx"), {"notes.txt"})
+
+    def test_one_changed_into_something_unreadable_is_tried_again_too(self):
+        self.unreadable.clear()
+        self.start("notes.txt", "sums.xlsx")
+        self.unreadable["sums.xlsx"] = []
+        (self.tmp / "input" / "sums.xlsx").write_text("changed, and longer")
+        self.start("more.txt")
+        self.unreadable.clear()
+        self.store.add_documents.reset_mock()
+        self.start()
+        self.assertEqual(self.added(), {"sums.xlsx"})
 
 
 @unittest.skipUnless(sys.platform == "win32", "python-magic is used as it is elsewhere")

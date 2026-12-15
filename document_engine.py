@@ -483,6 +483,7 @@ def initialize_vectorstore():
                 logger.debug("Pre-update delete miss for %s: %s", file_path, e)
 
         docs = []
+        loaded = []
 
         # Optimization: Multiprocessing
         with concurrent.futures.ProcessPoolExecutor() as executor:
@@ -492,7 +493,12 @@ def initialize_vectorstore():
                 fp = future_to_file[future]
                 try:
                     loaded_docs = future.result()
+                    if not loaded_docs:
+                        # It couldn't be read, and its own warning says why.
+                        logger.info("   [%d/%d] Nothing from: %s", i + 1, len(files_to_ingest), os.path.basename(fp))
+                        continue
                     docs.extend(loaded_docs)
+                    loaded.append(fp)
                     logger.info("   [%d/%d] Loaded: %s", i + 1, len(files_to_ingest), os.path.basename(fp))
                 except Exception as exc:
                     METRICS.record_error("document_engine.load", exc)
@@ -510,8 +516,9 @@ def initialize_vectorstore():
 
             vectorstore.add_documents(splits)
 
-            # Update index tracking
-            for file_path in files_to_ingest:
+            # Only what was read is written down: the rest is tried again at
+            # the next start, when what it needed may be there.
+            for file_path in loaded:
                 _update_manifest("add", file_path)
             logger.info("--- INGESTION COMPLETE ---")
     else:
