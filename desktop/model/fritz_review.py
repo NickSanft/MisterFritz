@@ -19,6 +19,7 @@ them. A mask is bytes, one per pixel, 1 inside him, rows from the top.
 
 import importlib.util
 import math
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -32,7 +33,10 @@ def _load(name, path):
     return module
 
 
-rig = _load("fritz_rig", HERE / "fritz_rig.py")
+sys.path.insert(0, str(HERE))
+import fritz_body as body  # noqa: E402
+import fritz_rig as rig  # noqa: E402
+
 sheet = _load("model_sheet", ROOT / "desktop" / "scripts" / "model_sheet.py")
 
 # The camera's turn about his vertical, in degrees from the front; negative
@@ -44,8 +48,14 @@ SPAN = 2.0
 CENTRE = 0.98
 SLACK_PX = 1.5            # a silhouette's edge is good to about this many pixels
 
+# The table's rings that his clothes follow; the rest lie inside garments
+# with sizes of their own.
+RINGS = ("chest", "ribs", "waist", "hips",
+         *(f"{ring}{side}" for ring in ("shoulder", "elbow", "wrist", "knee", "calf") for side in "LR"))
+
 IOU_MIN = 0.92
 GIRTH_MIN = 0.9
+RESTING_MAX = 90         # pairs of faces, both sleeves; his arms 9 cm closer in would make 126
 HEIGHT_RANGE = (1.85, 1.95)
 BUDGETS = {"triangles": 30000, "materials": 12, "texture": 1024, "drawCalls": 32}
 
@@ -143,34 +153,6 @@ def _ellipse(mask, h, y, across, up):
     _fill(mask, y - up, y + up, span)
 
 
-def egg_half(head, view, y):
-    """The sheet's egg at a height: a half-ellipse above the widest line,
-    and below it a cubic curve that narrows to the chin (model_sheet._egg),
-    as half its width in the view."""
-    side = view == "side"
-    upper = (head["depth"] if side else head["width"]) / 2
-    lower = (head["chinDepth"] if side else head["chinWidth"]) / 2
-    top, widest, chin = head["top"], head["widest"], head["chin"]
-    if y > top or y < chin:
-        return None
-    if y >= widest:
-        return upper * math.sqrt(max(0.0, 1 - ((y - widest) / (top - widest)) ** 2))
-    k = widest + 0.55 * (chin - widest)
-    xs, ys = (upper, upper, lower, 0.0), (widest, k, chin, chin)
-
-    def bezier(c, t):
-        return (1 - t) ** 3 * c[0] + 3 * (1 - t) ** 2 * t * c[1] + 3 * (1 - t) * t * t * c[2] + t ** 3 * c[3]
-
-    lo, hi = 0.0, 1.0                       # its height falls as t rises
-    for _ in range(50):
-        mid = (lo + hi) / 2
-        if bezier(ys, mid) > y:
-            lo = mid
-        else:
-            hi = mid
-    return bezier(xs, (lo + hi) / 2)
-
-
 def t_posed(table):
     """The table with its arms straightened into the T-pose, so the sheet's
     drawing can show him as the build stands him."""
@@ -180,10 +162,23 @@ def t_posed(table):
     return out
 
 
+def tails(table, view):
+    """His coat's tails as polygons, from the table's garment numbers: from
+    the side as the sheet draws them, from behind (and so from the front) as
+    wide as it draws them, parted by the vent."""
+    g, waist, hips = table["garment"], table["joints"]["waist"], table["joints"]["hips"]
+    if view == "side":
+        return [[(waist[2] - waist[4], g["cutaway"]), (hips[2] - hips[4], hips[1]),
+                 (g["tailsBack"], g["tailsHem"]), (g["tailsHemFront"], g["tailsHem"])]]
+    return [[(side * g["vent"], g["cutaway"]), (side * waist[3], g["cutaway"]),
+             (side * (g["vent"] + g["tailsWidth"]), g["tailsHem"]), (side * g["vent"], g["tailsHem"])]
+            for side in (1, -1)]
+
+
 def outline(table, view, straight=False):
     """The table's outline in a view, as the model sheet draws it (its
-    chains' quads, its joints' ovals and the egg of his head), as a mask.
-    Arms down, or in the T-pose (straight)."""
+    chains' quads, its joints' ovals, the egg of his head and his coat's
+    tails), as a mask. Arms down, or in the T-pose (straight)."""
     t = t_posed(table) if straight else table
     mask = bytearray(WIDTH * HEIGHT)
     for _, quads, discs in sheet.shapes(t, view):
@@ -191,12 +186,14 @@ def outline(table, view, straight=False):
             _polygon(mask, list(quad))
         for h, y, across, up in discs:
             _ellipse(mask, h, y, across, up)
+    for polygon in tails(table, view):
+        _polygon(mask, polygon)
     head = table["head"]
-    centre = head["z"] if view == "side" else 0.0
+    centre, axis = (head["z"], 1) if view == "side" else (0.0, 0)
 
     def span(y):
-        half = egg_half(head, view, y)
-        return None if half is None else (centre - half, centre + half)
+        half = rig.egg_half(head, y)[axis]
+        return (centre - half, centre + half) if half else None
 
     _fill(mask, head["chin"], head["top"], span)
     return bytes(mask)
@@ -315,58 +312,78 @@ def loose_parts(faces):
     return list(parts.values())
 
 
-def crossings(pairs):
+ARM = ("UpperArm", "UpperArmHelper")
+TRUNK = ("hips", "spine", "chest", "upperChest")
+
+
+def crossings(pairs, faces=(), weights=()):
     """Pairs of faces that cross, from a BVH tree's overlap with itself,
-    counted once each. mathutils already passes over faces that share an
-    edge, and counts faces meeting at a corner only where they truly cross;
-    a polygon's own triangles overlap themselves, under one index."""
-    return len({(a, b) if a < b else (b, a) for a, b in pairs if a != b})
+    counted once each: (wrong, resting). mathutils already passes over faces
+    that share an edge, and counts faces meeting at a corner only where they
+    truly cross; a polygon's own triangles overlap themselves, under one
+    index.
+
+    Lowered to where the table puts it, his arm lies against his side: the
+    table draws the two 2 cm into each other. His sleeve and his coat are one
+    part, so a face that moves with his upper arm may cross one that moves
+    with his trunk, or with that arm's own shoulder, where his armpit folds
+    (resting, which has a limit of its own). Nothing else may cross (wrong)."""
+    wrong = resting = 0
+    for a, b in dict.fromkeys((min(p), max(p)) for p in pairs if p[0] != p[1]):
+        leads = [_lead(faces[n], weights) for n in (a, b)] if weights else ["", ""]
+        if any(_rests(arm, other) for arm, other in (leads, leads[::-1])):
+            resting += 1
+        else:
+            wrong += 1
+    return wrong, resting
 
 
-def rings(table):
-    """Each landmark's ring, chain by chain, as rig.body lays the block-out
-    out (each chain's rings in order, then its two caps): (chain, landmark,
-    vertex indices). A landmark two chains share has a ring in each."""
-    js = rig.t_pose(table)
-    out, base = [], 0
-    for chain in rig.chains(table):
-        for n, landmark in enumerate(chain):
-            start = base + n * (rig.BETWEEN + 1) * rig.SIDES
-            out.append((chain, landmark, list(range(start, start + rig.SIDES))))
-        base += len(rig.chain_rings(chain, js)) * rig.SIDES + 2
-    return out
+def _rests(arm, other):
+    """Whether cloth that moves with arm may lie against cloth that moves
+    with other."""
+    return arm.endswith(ARM) and (other in TRUNK or other == arm[:arm.index("UpperArm")] + "Shoulder")
 
 
-def first_ring(table, landmark):
-    """The ring where the chain that starts at this landmark begins: for
-    shoulderL, where his left arm's tube begins. The ring that closes the
-    neck's chain there shares some of its points."""
-    for chain, at, indices in rings(table):
-        if chain[0] == landmark and at == landmark:
-            return indices
-    raise ValueError(f"no chain starts at {landmark!r}")
+def _lead(face, weights):
+    """The bone that moves a face most (the first by name, on a tie)."""
+    total = {}
+    for v in face:
+        for bone, w in weights[v].items():
+            total[bone] = total.get(bone, 0.0) + w
+    return min(total, key=lambda bone: (-total[bone], bone))
 
 
-def ring_sizes(verts, table):
-    """Every landmark ring's half-width and half-depth as built (from its
-    opposite points: a quarter of the way round is its depth), beside the
-    table's, in the T-pose."""
-    js = rig.t_pose(table)
-    half, quarter = rig.SIDES // 2, rig.SIDES // 4
+def tails_hem(verts, faces, tags):
+    """The hem of the shorter tail: the lowest his coat comes on each side of
+    him, and the higher of the two, so a tail can't go missing."""
+    lowest = {}
+    for f, tag in zip(faces, tags):
+        if tag == "coat":
+            for v in f:
+                side = verts[v][0] > 0
+                lowest[side] = min(lowest.get(side, math.inf), verts[v][1])
+    return max(lowest.values())
+
+
+def ring_sizes(verts, marks, targets):
+    """The rings his clothes follow, as built in the T-pose, beside the
+    half-widths they were built to: the table's, his shoulders' with half
+    his coat's padding. The rest of the table's rings lie inside garments
+    with sizes of their own (his shoes, gloves and collar)."""
+    if set(targets) != set(RINGS):
+        raise ValueError(f"rings listed but not built, or built but not listed: {sorted(set(targets) ^ set(RINGS))}")
     out = []
-    for chain, landmark, ring in rings(table):
-        rx = math.dist(verts[ring[0]], verts[ring[half]]) / 2
-        rz = math.dist(verts[ring[quarter]], verts[ring[quarter + half]]) / 2
-        out.append({"chain": f"{chain[0]}-{chain[-1]}", "landmark": landmark, "rx": rx, "rz": rz,
-                    "tableRx": js[landmark][3], "tableRz": js[landmark][4]})
+    for name, (rx, rz) in targets.items():
+        got = body.ring_size([verts[v] for v in marks[name]], name)
+        out.append({"landmark": name, "rx": got[0], "rz": got[1], "wantRx": rx, "wantRz": rz})
     return out
 
 
 def rings_off(sizes, tolerance):
     """How many rings are wider or deeper than the table allows, or less."""
     return sum(1 for s in sizes
-               if abs(s["rx"] - s["tableRx"]) > tolerance * s["tableRx"]
-               or abs(s["rz"] - s["tableRz"]) > tolerance * s["tableRz"])
+               if abs(s["rx"] - s["wantRx"]) > tolerance * s["wantRx"]
+               or abs(s["rz"] - s["wantRz"]) > tolerance * s["wantRz"])
 
 
 def ring_centre(verts, ring):
@@ -420,8 +437,11 @@ def gates(measured, table):
         gate(f"{view} silhouette against the table (IoU)", value, value >= IOU_MIN, f"≥ {IOU_MIN}")
     for name, limit in BUDGETS.items():
         gate(name, measured[name], measured[name] <= limit, f"≤ {limit}")
+    near("tails' hem", measured["tailsHem"], want["tailsHem"], 0.0)
     for name in ("ringsOff", "influenceProblems", "shapeKeys", "unskinned", "openEdges", "selfIntersections"):
         gate(name, measured[name], measured[name] == 0, "0")
+    resting = measured["sleeveAgainstCoat"]
+    gate("sleeves resting against his coat", resting, resting <= RESTING_MAX, f"≤ {RESTING_MAX}")
     for side, value in measured["girth"].items():
         gate(f"{side} shoulder's girth at rest, of its T-pose girth", value, value >= GIRTH_MIN,
              f"≥ {GIRTH_MIN}")

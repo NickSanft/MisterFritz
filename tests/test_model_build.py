@@ -1,10 +1,10 @@
-"""Plan 18, M1: the build scripts in desktop/model/, without Blender.
+"""Plan 18, M1 and M2: the build scripts in desktop/model/, without Blender.
 
 CI never runs Blender. What it can check is everything the scripts decide
-before Blender sees it: the pinned tools, the command's order, the rig, the
-lofted shape and its weights, the glyph ring, and the licences. The headless
-export itself is proved by hand (desktop/model/README.md) and recorded in
-the commit.
+before Blender sees it: the pinned tools, the command's order, the rig and
+its weights, his head's egg, the glyph ring, and the licences. His clothed
+body has its own tests (test_model_body.py). The headless export itself is
+proved by hand (desktop/model/README.md) and recorded in the commit.
 """
 
 import ast
@@ -14,12 +14,10 @@ import io
 import json
 import logging
 import math
-import os
 import re
 import struct
 import subprocess
 import sys
-import textwrap
 import types
 import unittest
 from contextlib import redirect_stderr
@@ -74,24 +72,6 @@ def face():
 
 def dist(a, b):
     return math.dist(a, b)
-
-
-def directed_edges(faces):
-    out = []
-    for f in faces:
-        out += [(f[i], f[(i + 1) % len(f)]) for i in range(len(f))]
-    return out
-
-
-def signed_volume(verts, faces):
-    """Positive when every face of a closed surface faces outward."""
-    total = 0.0
-    for f in faces:
-        a = verts[f[0]]
-        for b, c in zip((verts[i] for i in f[1:-1]), (verts[i] for i in f[2:])):
-            total += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
-                      + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6
-    return total
 
 
 class TestTheScriptsAreGpl(unittest.TestCase):
@@ -267,8 +247,9 @@ class TestTheBuildChecksFirst(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "stopped before exporting"):
                 self.main(manifest(d, "4.10.5"), "--out", "x.vrm", "--omit-bone", "hips", "--fail")
             enabled.assert_called_once()
-            self.assertEqual(built.call_args.args[4], "hips")
-            self.assertEqual(built.call_args.args[0], table())
+            self.assertEqual(built.call_args.args[5], "hips")
+            self.assertEqual(list(built.call_args.args[:5]),
+                             [rig.load(f"{name}.json") for name in ("proportions", "garments", "face", "palette", "meta")])
 
     def test_check_compares_the_images_byte_for_byte(self):
         a = glb([b"\x89PNG-one", b"\x89PNG-two"])
@@ -362,7 +343,9 @@ class TestTheRig(unittest.TestCase):
                 self.assertNotIn(f'"{name}"', source)
 
     def test_the_helpers_copy_their_bone_and_turn_half_as_far(self):
-        self.assertEqual(rig.helpers(), [("leftLowerArmHelper", "leftLowerArm", 0.5),
+        self.assertEqual(rig.helpers(), [("leftUpperArmHelper", "leftUpperArm", 0.5),
+                                         ("rightUpperArmHelper", "rightUpperArm", 0.5),
+                                         ("leftLowerArmHelper", "leftLowerArm", 0.5),
                                          ("rightLowerArmHelper", "rightLowerArm", 0.5)])
         for helper, source, _ in rig.helpers():
             h, s = self.by[helper], self.by[source]
@@ -370,144 +353,35 @@ class TestTheRig(unittest.TestCase):
             self.assertFalse(h["humanoid"])
 
 
-class TestTheShape(unittest.TestCase):
+class TestTheWeights(unittest.TestCase):
+    """How a ring between two landmarks is shared among their bones."""
+
     def setUp(self):
         self.t = table()
-        self.verts, self.faces, self.weights = rig.body(self.t)
 
-    def test_every_face_is_whole_and_every_vertex_weighted(self):
-        bones = {b["name"] for b in rig.bones(self.t)}
-        n = len(self.verts)
-        self.assertEqual(len(self.weights), n)
-        for f in self.faces:
-            self.assertIn(len(f), (3, 4))
-            self.assertTrue(all(0 <= i < n for i in f))
-        for w in self.weights:
-            self.assertLessEqual(len(w), rig.MAX_INFLUENCES)
-            self.assertAlmostEqual(sum(w.values()), 1.0, places=9)
-            self.assertLessEqual(set(w), bones)
+    def assertWeights(self, got, want):
+        self.assertEqual(set(got), set(want))
+        for bone, w in want.items():
+            self.assertAlmostEqual(got[bone], w, msg=bone)
 
-    def tubes(self):
+    def test_a_ring_goes_from_one_joint_to_the_bone_to_the_next_joint(self):
+        shoulder, elbow = rig.ring_weights("shoulderL"), rig.ring_weights("elbowL")
+        self.assertWeights(rig.weights_between("shoulderL", "elbowL", 0.0), shoulder)
+        self.assertWeights({b: w for b, w in rig.weights_between("shoulderL", "elbowL", 0.5).items() if w},
+                           {"leftUpperArm": 1.0})
+        self.assertWeights(rig.weights_between("shoulderL", "elbowL", 0.25),
+                           {"leftShoulder": 0.125, "leftUpperArmHelper": 0.25, "leftUpperArm": 0.625})
+        self.assertWeights(rig.weights_between("shoulderL", "elbowL", 0.75),
+                           {"leftUpperArm": 0.625, "leftLowerArmHelper": 0.25, "leftLowerArm": 0.125})
+        self.assertWeights({b: w for b, w in rig.weights_between("shoulderL", "elbowL", 1.0).items() if w}, elbow)
+
+    def test_a_station_lies_between_its_landmarks(self):
         js = rig.t_pose(self.t)
-        for chain in rig.chains(self.t):
-            rings = rig.chain_rings(chain, js)
-            v, f, w = [], [], []
-            rig.loft(rings, (rings[0][0], {}), (rings[-1][0], {}), v, f, w)
-            yield chain[0] + "-" + chain[-1], v, f
-        v, f, w = [], [], []
-        head = self.t["head"]
-        rig.loft(rig.egg_rings(self.t), ((0.0, head["top"], head["z"]), {}), ((0.0, head["chin"], head["z"]), {}),
-                 v, f, w)
-        yield "head", v, f
-
-    def test_each_tube_is_closed_and_faces_outward(self):
-        """Every edge is crossed once each way (closed, every face turned
-        the same way round), and the volume is positive (that way is out)."""
-        for name, v, f in self.tubes():
-            with self.subTest(tube=name):
-                edges = directed_edges(f)
-                self.assertEqual(len(edges), len(set(edges)))
-                self.assertEqual(set(edges), {(b, a) for a, b in edges})
-                self.assertGreater(signed_volume(v, f), 0)
-
-    def test_he_stands_on_the_floor_and_reaches_his_crown(self):
-        ys = [v[1] for v in self.verts]
-        self.assertGreaterEqual(min(ys), -1e-9)       # nothing below the floor
-        self.assertLess(min(ys), 0.002)               # and his soles within 2 mm of it
-        self.assertAlmostEqual(max(ys), self.t["head"]["top"], places=9)
-
-    def test_his_rings_are_the_tables_sizes(self):
-        """A ring's half-widths are its landmark's: down a leg rx is across
-        him; along an arm in the T-pose it is up and down."""
-        js = rig.t_pose(self.t)
-        for chain, joint, across, deep in ((["hipL", "kneeL", "calfL"], "kneeL", 0, 2),
-                                           (rig.ARM, "elbowL", 1, 2)):
-            ring = next(r for r in rig.chain_rings(chain, js) if r[0] == tuple(js[joint][:3]))
-            v, f, w = [], [], []
-            rig.loft([ring, ring], (ring[0], {}), (ring[0], {}), v, f, w)
-            pts = v[:rig.SIDES]
-            with self.subTest(joint=joint):
-                self.assertAlmostEqual(max(abs(p[across] - ring[0][across]) for p in pts), js[joint][3], places=3)
-                self.assertAlmostEqual(max(abs(p[deep] - ring[0][deep]) for p in pts), js[joint][4], places=3)
-
-    def test_a_joints_ring_is_square_to_both_its_segments(self):
-        js = rig.t_pose(self.t)
-        chain = ["hipL", "kneeL", "calfL", "ankleL", "heelL"]
-        rings = rig.chain_rings(chain, js)
-        knee = next(r for r in rings if r[0] == tuple(js["kneeL"][:3]))
-        unit = rig._unit
-        bisector = rig._add(unit(rig._sub(js["kneeL"][:3], js["hipL"][:3])),
-                            unit(rig._sub(js["calfL"][:3], js["kneeL"][:3])))
-        for got, want in zip(unit(knee[3]), unit(bisector)):
+        a, b = js["kneeR"], js["calfR"]
+        centre, rx, rz, weights = rig.station(js, "kneeR", "calfR", 0.25)
+        for got, want in zip((*centre, rx, rz), (p + (q - p) * 0.25 for p, q in zip(a, b))):
             self.assertAlmostEqual(got, want)
-
-    def test_rings_between_landmarks_step_evenly(self):
-        js = rig.t_pose(self.t)
-        rings = rig.chain_rings(rig.ARM, js)
-        a, b = js["shoulderL"], js["elbowL"]
-        for k, r in enumerate(rings[1:1 + rig.BETWEEN], start=1):
-            f = k / (rig.BETWEEN + 1)
-            with self.subTest(ring=k):
-                for got, want in zip(r[0], rig._lerp(a[:3], b[:3], f)):
-                    self.assertAlmostEqual(got, want)
-                self.assertAlmostEqual(r[1], a[3] + (b[3] - a[3]) * f)
-                self.assertAlmostEqual(r[2], a[4] + (b[4] - a[4]) * f)
-
-    def test_his_head_moves_with_his_head_alone(self):
-        head = self.t["head"]
-        ys = [r[0][1] for r in rig.egg_rings(self.t)]
-        self.assertEqual(ys, sorted(ys, reverse=True))          # crown to chin, in order
-        self.assertTrue(head["chin"] < ys[-1] and ys[0] < head["top"])
-        start = len(self.verts) - (len(ys) * rig.SIDES + 2)
-        for w in self.weights[start:]:
-            self.assertEqual(w, {"head": 1.0})
-
-    def test_he_is_symmetric(self):
-        seen = {tuple(round(c, 6) + 0.0 for c in v) for v in self.verts}
-        for v in self.verts:
-            self.assertIn((round(-v[0], 6) + 0.0, round(v[1], 6) + 0.0, round(v[2], 6) + 0.0), seen)
-
-    def test_two_builds_are_the_same_whatever_the_hash_seed(self):
-        """Nothing may take its order from a set: Blender's Python ignores
-        PYTHONHASHSEED, so a set's order could differ from build to build."""
-        code = textwrap.dedent("""
-            import hashlib, importlib.util, sys
-            def load(name):
-                spec = importlib.util.spec_from_file_location(name, sys.argv[1] + "/" + name + ".py")
-                m = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(m)
-                return m
-            rig, glyphs = load("fritz_rig"), load("fritz_glyphs")
-            t, f = rig.load("proportions.json"), rig.load("face.json")
-            out = repr((rig.bones(t), rig.helpers(), rig.body(t), rig.disc(t, f), glyphs.ring_texture(f)))
-            print(hashlib.sha256(out.encode()).hexdigest())""")
-        seen = set()
-        for seed in ("0", "1", "4242"):
-            done = subprocess.run([sys.executable, "-c", code, str(MODEL)], capture_output=True, text=True,
-                                  env=dict(os.environ, PYTHONHASHSEED=seed), timeout=120, check=True)
-            seen.add(done.stdout.strip())
-        self.assertEqual(len(seen), 1)
-        self.assertEqual(len(seen.pop()), 64)
-
-    def test_joints_share_their_rings_and_limbs_belong_to_their_bone(self):
-        js = rig.t_pose(self.t)
-        rings = rig.chain_rings(rig.ARM, js)
-        at = {r[0]: r[4] for r in rings}
-        self.assertEqual(at[tuple(js["elbowL"][:3])],
-                         {"leftUpperArm": 0.25, "leftLowerArmHelper": 0.5, "leftLowerArm": 0.25})
-        self.assertEqual(at[tuple(js["shoulderL"][:3])], {"leftShoulder": 0.5, "leftUpperArm": 0.5})
-        between = rings[1:3]                      # inside the upper arm
-        for r in between:
-            self.assertEqual(max(r[4], key=r[4].get), "leftUpperArm")
-            self.assertGreater(r[4]["leftUpperArm"], 0.6)
-        # each still carries a little of the joint it is nearer
-        expected = [{"leftShoulder": 1 / 6, "leftUpperArm": 5 / 6},
-                    {"leftUpperArm": 0.75, "leftLowerArmHelper": 1 / 6, "leftLowerArm": 1 / 12}]
-        for r, want in zip(between, expected):
-            self.assertEqual(set(r[4]), set(want))
-            for bone, w in want.items():
-                self.assertAlmostEqual(r[4][bone], w)
-        self.assertEqual(len(rings), len(rig.ARM) + (len(rig.ARM) - 1) * rig.BETWEEN)
+        self.assertEqual(max(weights, key=weights.get), "rightLowerLeg")
 
     def test_a_segment_belongs_to_the_bone_its_ends_share(self):
         self.assertEqual(rig.segment_bone("elbowL", "wristL"), "leftLowerArm")
@@ -526,23 +400,8 @@ class TestTheShape(unittest.TestCase):
             self.assertEqual(rig.segment_bone("ribs", "waist"), "chest")    # a tie: the first named
 
     def test_a_landmark_with_no_weights_is_refused_by_name(self):
-        t = copy.deepcopy(self.t)
-        t["joints"]["elbowTipL"] = [0.21, 1.15, -0.04, 0.02, 0.02]
-        t["chains"].append(["elbowL", "elbowTipL"])
         with self.assertRaisesRegex(ValueError, "elbowTipL"):
-            rig.body(t)
-
-    def test_the_egg_narrows_to_his_chin_and_his_crown(self):
-        head = self.t["head"]
-        self.assertEqual(rig.egg_half(head, head["widest"]), (head["width"] / 2, head["depth"] / 2))
-        self.assertEqual(rig.egg_half(head, head["top"]), (0.0, 0.0))
-        self.assertEqual(rig.egg_half(head, head["chin"]), (0.0, 0.0))
-        up = head["widest"] + 0.04
-        down = head["widest"] - (up - head["widest"]) * (head["widest"] - head["chin"]) / (head["top"] - head["widest"])
-        # an egg, not a ball: as far below its widest line as above, it is
-        # clearly narrower (the taper toward the chin)
-        self.assertLess(rig.egg_half(head, down)[0], 0.97 * rig.egg_half(head, up)[0])
-        self.assertLess(rig.egg_half(head, down)[1], 0.97 * rig.egg_half(head, up)[1])
+            rig.weights_between("elbowL", "elbowTipL", 0.5)
 
     def test_the_tidy_weights_keep_four_largest(self):
         self.assertEqual(rig.tidy({"a": 0.1, "b": 0.4, "c": 0.2, "d": 0.2, "e": 0.1}),
@@ -550,42 +409,88 @@ class TestTheShape(unittest.TestCase):
         self.assertEqual(rig.tidy({"x": 2.0, "y": 0.0}), {"x": 1.0})
 
 
-class TestTheGlyphDisc(unittest.TestCase):
-    def test_it_stands_clear_of_his_face_all_the_way_up(self):
-        """The egg is deepest at its widest line, which the disc may span:
-        no part of the disc may sink into the face."""
-        t, f = table(), face()
-        verts, _, _ = rig.disc(t, f)
-        head = t["head"]
-        z = verts[0][2]
-        self.assertTrue(all(v[2] == z for v in verts))
-        lo, hi = min(v[1] for v in verts), max(v[1] for v in verts)
-        self.assertTrue(lo < head["widest"] < hi)   # this table's disc spans it
-        for k in range(201):
-            y = lo + (hi - lo) * k / 200
-            self.assertGreater(z, head["z"] + rig.egg_half(head, y)[1])
-        for v in rig.body(t)[0]:
-            if lo <= v[1] <= hi and abs(v[0]) <= f["discRadius"]:
-                self.assertLess(v[2], z)
-        self.assertAlmostEqual(z - (head["z"] + head["depth"] / 2), rig.DISC_GAP)
+class TestTheEgg(unittest.TestCase):
+    def setUp(self):
+        self.t = table()
+        self.head = self.t["head"]
 
-    def test_it_stands_in_front_of_his_face_facing_forward(self):
+    def test_it_narrows_to_his_chin_and_his_crown(self):
+        head = self.head
+        self.assertEqual(rig.egg_half(head, head["widest"]), (head["width"] / 2, head["depth"] / 2))
+        self.assertEqual(rig.egg_half(head, head["top"]), (0.0, 0.0))
+        for got in rig.egg_half(head, head["chin"]):
+            self.assertAlmostEqual(got, 0.0, places=6)
+        for y in (head["top"] + 0.001, head["chin"] - 0.001):
+            self.assertEqual(rig.egg_half(head, y), (0.0, 0.0))
+        up = (head["top"] + head["widest"]) / 2
+        self.assertAlmostEqual(rig.egg_half(head, up)[0], head["width"] / 2 * math.sqrt(0.75))
+        self.assertAlmostEqual(rig.egg_half(head, up)[1], head["depth"] / 2 * math.sqrt(0.75))
+        for y in (1.69, 1.72, 1.76):
+            wider, narrower = rig.egg_half(head, y + 0.01), rig.egg_half(head, y)
+            self.assertTrue(wider[0] > narrower[0] and wider[1] > narrower[1])
+
+    def test_a_line_from_inside_meets_its_surface(self):
+        head = self.head
+        middle = (0.0, 1.775, head["z"])
+        for toward in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, -1.0, 0.0), (0.6, 0.0, 0.8), (0.0, -0.6, -0.8)):
+            x, y, z = rig.on_egg(head, middle, toward)
+            w, d = rig.egg_half(head, y)
+            with self.subTest(toward=toward):
+                if toward == (0.0, 1.0, 0.0):
+                    self.assertAlmostEqual(y, head["top"])
+                elif toward == (0.0, -1.0, 0.0):
+                    self.assertAlmostEqual(y, head["chin"])
+                else:
+                    self.assertAlmostEqual((x / w) ** 2 + ((z - head["z"]) / d) ** 2, 1.0, places=6)
+        with self.assertRaisesRegex(ValueError, "not inside"):
+            rig.on_egg(head, (0.0, 1.5, 0.0), (0.0, 1.0, 0.0))
+
+    def test_his_face_is_cut_to_a_plane_through_the_hollows_top_and_bottom(self):
+        hollow = self.t["hollow"]
+        centre, across, up, out = rig.face_plane(self.t)
+        for y in (hollow["y"] + hollow["height"] / 2, hollow["y"] - hollow["height"] / 2):
+            p = (0.0, y, self.head["z"] + rig.egg_half(self.head, y)[1])       # on the egg
+            self.assertAlmostEqual(rig._dot(rig._sub(p, centre), out), 0.0)
+        self.assertGreater(out[2], 0.9)             # it faces forward
+        self.assertLess(out[1], 0.0)                # and a little down
+        for a, b in ((across, up), (up, out), (out, across)):
+            self.assertAlmostEqual(rig._dot(a, b), 0.0)
+        self.assertEqual(across, (1.0, 0.0, 0.0))
+
+    def test_the_hollows_rim_is_the_tables_oval_in_that_plane(self):
+        hollow = self.t["hollow"]
+        centre, _, _, out = rig.face_plane(self.t)
+        rim = rig.hollow_rim(self.t, 40)
+        self.assertEqual(len(rim), 40)
+        for p in rim:
+            self.assertAlmostEqual(rig._dot(rig._sub(p, centre), out), 0.0)
+            self.assertAlmostEqual((p[0] / (hollow["width"] / 2)) ** 2
+                                   + ((p[1] - hollow["y"]) / (hollow["height"] / 2)) ** 2, 1.0)
+        self.assertAlmostEqual(rim[0][0], hollow["width"] / 2)        # from his left, up over the top
+        self.assertGreater(rim[10][1], rim[0][1])
+
+
+class TestTheGlyphDisc(unittest.TestCase):
+    def test_it_lies_in_the_hollow_just_behind_its_rim_facing_out(self):
         t, f = table(), face()
         verts, faces, uvs = rig.disc(t, f)
-        head, hollow = t["head"], t["hollow"]
-        centre = verts[0]
-        self.assertEqual(centre[1], hollow["y"])
-        self.assertGreater(centre[2], head["z"] + rig.egg_half(head, hollow["y"])[1])
+        centre, across, up, out = rig.face_plane(t)
+        hollow = t["hollow"]
+        for v in verts:
+            self.assertAlmostEqual(rig._dot(rig._sub(v, centre), out), -rig.DISC_GAP)
+            self.assertLess((v[0] / (hollow["width"] / 2)) ** 2
+                            + ((v[1] - hollow["y"]) / (hollow["height"] / 2)) ** 2, 1.0)    # inside the rim
+        self.assertLess(rig.DISC_GAP, hollow["inset"])              # and clear of the hollow's floor
         for v in verts[1:]:
-            self.assertAlmostEqual(dist(v, centre), f["discRadius"])
+            self.assertAlmostEqual(dist(v, verts[0]), f["discRadius"])
         for a, b, c in faces:
-            n = ((verts[b][0] - verts[a][0]) * (verts[c][1] - verts[a][1])
-                 - (verts[b][1] - verts[a][1]) * (verts[c][0] - verts[a][0]))
-            self.assertGreater(n, 0)                       # its normal points along +z
+            normal = rig._cross(rig._sub(verts[b], verts[a]), rig._sub(verts[c], verts[a]))
+            self.assertGreater(rig._dot(normal, out), 0)
         self.assertEqual(uvs[0], (0.5, 0.5))
-        for (x, y, _), (u, v) in zip(verts[1:], uvs[1:]):
-            self.assertAlmostEqual(u, 0.5 + 0.5 * x / f["discRadius"])
-            self.assertAlmostEqual(v, 0.5 + 0.5 * (y - centre[1]) / f["discRadius"])
+        for p, (u, v) in zip(verts[1:], uvs[1:]):
+            d = rig._sub(p, verts[0])
+            self.assertAlmostEqual(u, 0.5 + 0.5 * rig._dot(d, across) / f["discRadius"])
+            self.assertAlmostEqual(v, 0.5 + 0.5 * rig._dot(d, up) / f["discRadius"])
 
 
 class TestTheGlyphRing(unittest.TestCase):

@@ -1,17 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Nick Sanft
-"""A humanoid's rig and block-out shape, as plain geometry (plan 18, M1).
+"""A humanoid's rig, his landmarks and his head's egg, as plain geometry
+(plan 18, M1).
 
 Everything here is in glTF's axes (y up, +x his left, +z forward) and needs
-no Blender, so CI tests it on its own; build_fritz.py turns it into Blender
-data. It is generic: every measure, and the rig on his landmarks, comes from
-desktop/model/design/ (all rights reserved).
+no Blender, so CI tests it on its own. fritz_body.py models him on it, and
+build_fritz.py turns both into Blender data. It is generic: every measure,
+and the rig on his landmarks, comes from desktop/model/design/ (all rights
+reserved).
 
-The shape is lofted: an elliptical ring at each landmark of each chain, two
-more inside each segment so joints can bend, and caps at the ends. A ring's
-half-widths are the landmark's (rx, rz), turned with the limb: down a leg rx
+A landmark's half-widths are (rx, rz), turned with the limb: down a leg rx
 runs across him and rz front to back; along an arm in the T-pose, rx runs up
-and down. The head is an egg of rings from crown to chin.
+and down.
 """
 
 import json
@@ -19,13 +19,8 @@ import math
 from pathlib import Path
 
 DESIGN = Path(__file__).resolve().parent / "design"
-DOWN = (0.0, -1.0, 0.0)
-SIDES = 16          # vertices round each ring
-BETWEEN = 2         # rings added inside each segment, for bending
-EGG_UPPER = 5       # rings from the widest line up to the crown
-EGG_LOWER = 6       # and down to the chin
 DISC_SIDES = 48
-DISC_GAP = 0.002    # the glyph disc stands this far in front of the face
+DISC_GAP = 0.002    # the glyph disc lies this far behind the hollow's rim
 MAX_INFLUENCES = 4
 
 # His rig on his landmarks (design/rig.json, all rights reserved): the
@@ -96,27 +91,6 @@ def _unit(a):
 
 def _lerp(a, b, f):
     return tuple(x + (y - x) * f for x, y in zip(a, b))
-
-
-def _rotate(v, axis, angle):
-    """Rodrigues: v turned by angle round the unit axis."""
-    c, s = math.cos(angle), math.sin(angle)
-    return _add(_add(_mul(v, c), _mul(_cross(axis, v), s)), _mul(axis, _dot(axis, v) * (1 - c)))
-
-
-def frame(tangent):
-    """The ring's two axes for a limb running along tangent: the turn that
-    takes straight down onto it, applied to x (rx's axis) and z (rz's).
-    Their cross product is the tangent, so faces built round them face out."""
-    t = _unit(tangent)
-    c = max(-1.0, min(1.0, _dot(DOWN, t)))
-    if c > 1 - 1e-12:
-        return (1.0, 0.0, 0.0), (0.0, 0.0, 1.0)
-    if c < -1 + 1e-12:          # straight up: half a turn round z
-        return (-1.0, 0.0, 0.0), (0.0, 0.0, 1.0)
-    axis = _unit(_cross(DOWN, t))
-    angle = math.acos(c)
-    return _rotate((1.0, 0.0, 0.0), axis, angle), _rotate((0.0, 0.0, 1.0), axis, angle)
 
 
 # --- landmarks -------------------------------------------------------------
@@ -229,117 +203,105 @@ def tidy(weights):
 
 # --- the shape ---------------------------------------------------------------
 
-def chains(table):
-    out = []
-    for chain in table["chains"]:
-        out.append(list(chain))
-        if any(n.endswith("L") for n in chain):
-            out.append([mirror_joint(n) for n in chain])
-    return out
+def weights_between(a, b, f):
+    """The weights a ring has a fraction f of the way between two landmarks:
+    from the first's share, through the segment's own bone, to the second's."""
+    owner = {segment_bone(a, b): 1.0}
+    if f <= 0.5:
+        return blend(ring_weights(a), owner, f / 0.5)
+    return blend(owner, ring_weights(b), (f - 0.5) / 0.5)
 
 
-def chain_rings(chain, js):
-    """A ring at each landmark and BETWEEN more inside each segment:
-    (centre, rx, rz, tangent, weights)."""
-    pos = [tuple(js[n][:3]) for n in chain]
-    dirs = [_unit(_sub(b, a)) for a, b in zip(pos, pos[1:])]
-    rings = []
-    for i, name in enumerate(chain):
-        if 0 < i < len(chain) - 1:
-            tangent = _add(dirs[i - 1], dirs[i])
-        else:
-            tangent = dirs[min(i, len(dirs) - 1)]
-        rings.append((pos[i], js[name][3], js[name][4], tangent, ring_weights(name)))
-        if i == len(chain) - 1:
-            break
-        nxt = chain[i + 1]
-        owner = {segment_bone(name, nxt): 1.0}
-        for k in range(1, BETWEEN + 1):
-            f = k / (BETWEEN + 1)
-            if f <= 0.5:
-                w = blend(ring_weights(name), owner, f / 0.5)
-            else:
-                w = blend(owner, ring_weights(nxt), (f - 0.5) / 0.5)
-            rings.append((_lerp(pos[i], pos[i + 1], f), js[name][3] + (js[nxt][3] - js[name][3]) * f,
-                          js[name][4] + (js[nxt][4] - js[name][4]) * f, dirs[i], w))
-    return rings
+def station(js, a, b, f):
+    """A ring's place a fraction f of the way between two landmarks: its
+    centre, its half-widths (rx, rz) and its weights."""
+    ja, jb = js[a], js[b]
+    return _lerp(ja[:3], jb[:3], f), *_lerp(ja[3:], jb[3:], f), weights_between(a, b, f)
 
 
 def egg_half(head, y):
-    """The head's half-width and half-depth at height y: an ellipse above
-    its widest line, narrowing below it to the chin's point."""
-    w, d = head["width"] / 2, head["depth"] / 2
-    if y >= head["widest"]:
-        u = (y - head["widest"]) / (head["top"] - head["widest"])
-        k = math.sqrt(max(0.0, 1 - u * u))
-        return w * k, d * k
-    u = (head["widest"] - y) / (head["widest"] - head["chin"])
-    k = math.sqrt(max(0.0, 1 - u * u))
-    return ((w - (w - head["chinWidth"] / 2) * u) * k, (d - (d - head["chinDepth"] / 2) * u) * k)
+    """The head's half-width and half-depth at height y, as the model sheet
+    draws its egg: a half-ellipse above its widest line, and below it a
+    cubic curve that narrows to the chin. (0, 0) off either end."""
+    top, widest, chin = head["top"], head["widest"], head["chin"]
+    upper = (head["width"] / 2, head["depth"] / 2)
+    lower = (head["chinWidth"] / 2, head["chinDepth"] / 2)
+    if y > top or y < chin:
+        return 0.0, 0.0
+    if y >= widest:
+        k = math.sqrt(max(0.0, 1 - ((y - widest) / (top - widest)) ** 2))
+        return upper[0] * k, upper[1] * k
+
+    def curve(a, b, c, d, t):
+        return (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t * t * c + t ** 3 * d
+
+    bend = widest + 0.55 * (chin - widest)
+    lo, hi = 0.0, 1.0                       # its height falls as t rises
+    for _ in range(50):
+        mid = (lo + hi) / 2
+        if curve(widest, bend, chin, chin, mid) > y:
+            lo = mid
+        else:
+            hi = mid
+    return tuple(curve(u, u, w, 0.0, (lo + hi) / 2) for u, w in zip(upper, lower))
 
 
-def egg_rings(table):
-    head = table["head"]
-    ys = [head["widest"] + (head["top"] - head["widest"]) * i / EGG_UPPER for i in range(EGG_UPPER - 1, 0, -1)]
-    ys.append(head["widest"])
-    ys += [head["widest"] - (head["widest"] - head["chin"]) * i / EGG_LOWER for i in range(1, EGG_LOWER)]
-    return [((0.0, y, head["z"]), *egg_half(head, y), DOWN, {"head": 1.0}) for y in ys]
+def on_egg(head, origin, toward):
+    """Where a line from a point inside the head meets its surface."""
+    def inside(s):
+        x, y, z = _add(origin, _mul(toward, s))
+        if not head["chin"] < y < head["top"]:
+            return False
+        w, d = egg_half(head, y)
+        return (x / w) ** 2 + ((z - head["z"]) / d) ** 2 < 1
+
+    lo, hi = 0.0, head["top"] - head["chin"]
+    if not inside(lo):
+        raise ValueError(f"{origin} is not inside his head")
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        if inside(mid):
+            lo = mid
+        else:
+            hi = mid
+    return _add(origin, _mul(toward, hi))
 
 
-def loft(rings, start_cap, end_cap, verts, faces, weights):
-    """Rings into a tube, appended to verts/faces/weights. A cap is a point
-    (and its weights) the end ring closes onto."""
-    base = len(verts)
-    for centre, rx, rz, tangent, w in rings:
-        a1, a2 = frame(tangent)
-        for k in range(SIDES):
-            th = 2 * math.pi * k / SIDES
-            verts.append(_add(centre, _add(_mul(a1, rx * math.cos(th)), _mul(a2, rz * math.sin(th)))))
-            weights.append(tidy(w))
-    for i in range(len(rings) - 1):
-        r0, r1 = base + i * SIDES, base + (i + 1) * SIDES
-        for k in range(SIDES):
-            k1 = (k + 1) % SIDES
-            faces.append((r0 + k, r0 + k1, r1 + k1, r1 + k))
-    for cap, ring, flip in ((start_cap, 0, True), (end_cap, len(rings) - 1, False)):
-        c = len(verts)
-        verts.append(cap[0])
-        weights.append(tidy(cap[1]))
-        r = base + ring * SIDES
-        for k in range(SIDES):
-            k1 = (k + 1) % SIDES
-            faces.append((c, r + k1, r + k) if flip else (c, r + k, r + k1))
+def face_plane(table):
+    """The plane his face's hollow is cut to: (centre, across, up, out). It
+    runs through the hollow's top and its bottom where they lie on the egg's
+    front, so it leans as his face does."""
+    head, hollow = table["head"], table["hollow"]
+    ends = []
+    for y in (hollow["y"] + hollow["height"] / 2, hollow["y"] - hollow["height"] / 2):
+        ends.append((0.0, y, head["z"] + egg_half(head, y)[1]))
+    up = _unit(_sub(*ends))
+    return _lerp(*ends, 0.5), (1.0, 0.0, 0.0), up, _cross((1.0, 0.0, 0.0), up)
 
 
-def body(table):
-    """The grey mannequin: (verts, faces, weights), one tube per chain and
-    the head's egg, in glTF axes."""
-    js = t_pose(table)
-    verts, faces, weights = [], [], []
-    for chain in chains(table):
-        rings = chain_rings(chain, js)
-        loft(rings, (rings[0][0], rings[0][4]), (rings[-1][0], rings[-1][4]), verts, faces, weights)
-    head = table["head"]
-    loft(egg_rings(table), ((0.0, head["top"], head["z"]), {"head": 1.0}),
-         ((0.0, head["chin"], head["z"]), {"head": 1.0}), verts, faces, weights)
-    return verts, faces, weights
+def hollow_rim(table, sides):
+    """The hollow's rim, from his left up over the top: the table's oval,
+    seen straight on, all of it in the plane his face is cut to."""
+    hollow = table["hollow"]
+    (_, cy, cz), _, up, _ = face_plane(table)
+    out = []
+    for k in range(sides):
+        th = 2 * math.pi * k / sides
+        y = hollow["y"] + hollow["height"] / 2 * math.sin(th)
+        out.append((hollow["width"] / 2 * math.cos(th), y, cz + (y - cy) * up[2] / up[1]))
+    return out
 
 
 def disc(table, face):
-    """The glyph disc: a flat fan in front of the face's hollow, facing
-    forward, its UVs centred on (0.5, 0.5). Returns (verts, faces, uvs).
-
-    It stands clear of the egg over its whole height, not only at its
-    centre: the egg is deepest at its widest line, which the disc may span."""
-    head, hollow = table["head"], table["hollow"]
-    y = hollow["y"]
+    """The glyph disc: a flat fan just behind the hollow's rim, leaning as
+    his face does, its UVs centred on (0.5, 0.5). Returns (verts, faces, uvs)."""
+    centre, across, up, out = face_plane(table)
+    centre = _sub(centre, _mul(out, DISC_GAP))
     r = face["discRadius"]
-    deepest = min(max(head["widest"], y - r), y + r)
-    z = head["z"] + egg_half(head, deepest)[1] + DISC_GAP
-    verts, uvs = [(0.0, y, z)], [(0.5, 0.5)]
+    verts, uvs = [centre], [(0.5, 0.5)]
     for k in range(DISC_SIDES):
         th = 2 * math.pi * k / DISC_SIDES
-        verts.append((r * math.cos(th), y + r * math.sin(th), z))
-        uvs.append((0.5 + 0.5 * math.cos(th), 0.5 + 0.5 * math.sin(th)))
-    faces = [(0, 1 + k, 1 + (k + 1) % DISC_SIDES) for k in range(DISC_SIDES)]
-    return verts, faces, uvs
+        c, s = math.cos(th), math.sin(th)
+        verts.append(_add(centre, _add(_mul(across, r * c), _mul(up, r * s))))
+        uvs.append((0.5 + 0.5 * c, 0.5 + 0.5 * s))
+    return verts, [(0, 1 + k, 1 + (k + 1) % DISC_SIDES) for k in range(DISC_SIDES)], uvs

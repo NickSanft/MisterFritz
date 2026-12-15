@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Nick Sanft
 """Build Fritz's VRM headless, in Blender 5.2.5 with the VRM add-on 4.10.5
-(plan 18, How he is built). M1's block-out: a grey mannequin lofted from the
-proportion table, the humanoid armature with a pair of helper bones, and one
-glyph ring that turns, with an `aa` and a `happy` bind.
+(plan 18, How he is built). M2a: his clothed figure in one flat black, box-
+modelled from the proportion table and his garments' data (fritz_body.py),
+on the humanoid armature with helper bones at his shoulders and elbows, and
+one glyph ring that turns, with an `aa` and a `happy` bind.
 
 Run it through run.py, which keeps Blender's arguments in the safe order.
 Its own arguments, after Blender's "--":
@@ -37,12 +38,14 @@ import bpy
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import fritz_body  # noqa: E402
 import fritz_glyphs  # noqa: E402
 import fritz_rig  # noqa: E402
 
 BLENDER = (5, 2, 5)
 ADDON = "4.10.5"
 TOLERANCE = 0.00055     # vrm_diff's float tolerance, as the add-on's own tests use
+DESIGN = ("proportions", "garments", "face", "palette", "meta")     # what build() reads, in its order
 
 
 def arguments(argv):
@@ -152,9 +155,13 @@ def mtoon(name, base, shade, glow=0.0):
     return m
 
 
-def skinned(name, arm, verts, faces, weights, material, uvs=None):
+def skinned(name, arm, verts, faces, weights, material, uvs=None, sharp=()):
+    """A mesh on his armature, smooth but for its sharp edges."""
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata([blender_xyz(v) for v in verts], [], faces, shade_flat=False)
+    if sharp:
+        for e in mesh.edges:
+            e.use_edge_sharp = tuple(sorted(e.vertices)) in sharp
     if uvs is not None:
         layer = mesh.uv_layers.new(name="UVMap")
         for loop in mesh.loops:
@@ -187,11 +194,12 @@ def glyph_image(face):
     return img
 
 
-def build(table, face, palette, meta, omit):
+def build(table, garments, face, palette, meta, omit):
     arm = make_armature(table, omit)
 
-    verts, faces, weights = fritz_rig.body(table)
-    skinned("Body", arm, verts, faces, weights, mtoon("Mannequin", palette["mannequin"], palette["mannequinShade"]))
+    him, _ = fritz_body.figure(table, garments)
+    skinned("Body", arm, him.verts, him.faces, him.weights,
+            mtoon("Cloth", palette["cloth"], palette["clothShade"]), sharp=him.sharp)
 
     glyph = mtoon("GlyphRing", palette["glyphBase"], palette["glyphBase"], face["glow"])
     mt = glyph.vrm_addon_extension.mtoon1
@@ -217,7 +225,7 @@ def build(table, face, palette, meta, omit):
     m.credit_notation = meta["creditNotation"]
     m.allow_redistribution = meta["allowRedistribution"]
     m.modification = meta["modification"]
-    print(f"Built: {len(verts) + len(dverts)} vertices, {len(arm.data.bones)} bones.", flush=True)
+    print(f"Built: {len(him.verts) + len(dverts)} vertices, {len(arm.data.bones)} bones.", flush=True)
     return arm
 
 
@@ -306,14 +314,14 @@ def same_images(old, new):
 def main(argv):
     args = arguments(argv)
     pinned(args.addon_dir)
-    table, face, palette, meta = (fritz_rig.load(f"{name}.json") for name in ("proportions", "face", "palette", "meta"))
+    table, garments, face, palette, meta = (fritz_rig.load(f"{name}.json") for name in DESIGN)
     if args.omit_bone is not None:
         humanoid = [b["name"] for b in fritz_rig.bones(table) if b["humanoid"]]
         if args.omit_bone not in humanoid:
             raise RuntimeError(f"--omit-bone {args.omit_bone}: no humanoid bone of that name "
                                f"(they are {', '.join(humanoid)})")
     enable_addon(args.addon_dir)
-    arm = build(table, face, palette, meta, args.omit_bone)
+    arm = build(table, garments, face, palette, meta, args.omit_bone)
     if args.save_blend:
         bpy.ops.wm.save_as_mainfile(filepath=str(args.save_blend), check_existing=False)
     if args.fail:

@@ -4,20 +4,29 @@ Plan 18 (`plans/18-fritz-model.md`) builds Fritz's VRM from scripts, run
 headless in Blender. This folder holds those scripts, and `design/` holds
 what makes him Fritz, as data the scripts read.
 
-Where things stand: **M1, the block-out.** A grey mannequin lofted from the
-proportion table, the VRM humanoid armature with a pair of helper bones at
-the elbows, and one glyph ring that turns, with an `aa` and a `happy` bind;
-and the review that measures and renders him.
-His clothes, hands and face come in M2 and M3.
+Where things stand: **M2a, his clothed silhouette.** He wears his tailcoat,
+vest, cravat, trousers, shoes and gloves, all in one flat black; his head is
+an egg with a hollow cut into its front, and one glyph ring turns inside it,
+with an `aa` and a `happy` bind. The VRM humanoid armature has helper bones
+at his shoulders and elbows. His colours, outlines and finger bones come in
+M2b, his tails' springs in M2c, and the rest of his face in M3.
 
 ## What's here
 
 - `build_fritz.py`: runs inside Blender. Checks the pinned versions, builds
   him, validates, and exports the VRM. Any failure raises, so Blender exits 1.
-- `fritz_rig.py`: the rig and the lofted shape, as plain geometry in glTF's
-  axes. No Blender, so CI tests it (`tests/test_model_build.py`). Which
-  bones sit on which landmarks, and how each ring's weight is shared, is
-  his design: it reads them from `design/rig.json`.
+- `fritz_body.py`: his clothed body, box-modelled from the table and
+  `design/garments.json`. His coat, cuffs and gloves are one cage of quads
+  and his trousers another, mirrored and smoothed once; the rest are parts
+  of their own, and his lapels, vest and buttons are laid on the cloth
+  beneath. There is no body under the clothes. No Blender, so CI tests it
+  (`tests/test_model_body.py`).
+- `fritz_mesh.py`: the mesh kit it uses: loops joined by quads, mirroring,
+  one level of Catmull-Clark with creases, and sheets laid on cloth.
+- `fritz_rig.py`: the rig, his landmarks and his head's egg, as plain
+  geometry in glTF's axes (`tests/test_model_build.py`). Which bones sit on
+  which landmarks, and how each ring's weight is shared, is his design: it
+  reads them from `design/rig.json`.
 - `fritz_glyphs.py`: the glyph ring's texture, drawn from stroke data. No
   Blender either.
 - `review.py`: runs inside Blender too. Builds him, poses him, renders
@@ -27,8 +36,8 @@ His clothes, hands and face come in M2 and M3.
   (`desktop/scripts/model_sheet.py`) for the table's outline.
 - `run.py`: runs a build script in the pinned Blender, headless, with
   Blender's arguments in the safe order. Standard library only.
-- `design/`: his proportions, rig, face, palette and the VRM file's meta.
-  All rights reserved (`design/NOTICE`).
+- `design/`: his proportions, garments, rig, face, palette and the VRM
+  file's meta. All rights reserved (`design/NOTICE`).
 
 ## The tools, pinned
 
@@ -122,32 +131,40 @@ python desktop\model\run.py --script review.py --out-dir $env:TEMP\fritz-review
 `review.py` builds him as `build_fritz.py` does, then:
 
 1. measures what the build holds: triangles, materials, texture size,
-   draw calls, influences, shape keys, skinning, open edges on his closed
-   parts, and every landmark ring's width and depth;
+   draw calls, influences, shape keys, skinning, open edges (every part is
+   closed), the hem of each tail, and the width and depth of the fourteen
+   rings his clothes follow (his shoulders' with the padding his coat adds;
+   the table's other rings lie inside his shoes, gloves and collar, which
+   have sizes of their own);
 2. renders his front in the T-pose to measure his chest and waist, which
    his arms hide at rest (the frame cuts off his outstretched arms, so
    this one isn't kept as a picture);
 3. stands him in his rest pose, his arms turned from the T-pose to where
    the table puts them, and checks his parts for faces that cross, his
-   shoulders for the girth they keep, and his knee ring's height;
+   shoulders for the girth they keep, and his knee ring's height. The table
+   draws his arm 2 cm into his side, and his sleeve and coat are one part,
+   so a sleeve resting against his side, or folding at its own armpit, is
+   counted apart (`sleeveAgainstCoat`), with a limit of its own;
 4. renders him orthographic from the front, his right side, behind and
    three-quarters (`front.png`, `side.png`, `back.png`,
    `three-quarter.png`), 800 × 1600 pixels over 2 m, with a guide at every
-   head unit;
+   head unit and each garment in a grey of its own, and all four in flat
+   black side by side (`silhouettes.png`), which checkpoint C2 judges;
 5. reads his silhouettes from the renders' alpha, so they don't depend on
-   the engine, and compares them with the table's outline as the model
-   sheet draws it (intersection over union);
+   the engine, and compares them with the table's outline: the model
+   sheet's drawing and his coat's tails (intersection over union);
 6. writes `metrics.json` with every gate, prints them, and exits 1 when
    one fails.
 
 The gates: a height of 1.85–1.95 m and the table's within its tolerance;
-heads tall, shoulders, chest, waist, hips, crotch, fingertips and knee
-within the table's tolerance of the sheet's numbers; every ring's width
-and depth within the table's tolerance; each outlined view's IoU at least
-0.92; at most 30,000 triangles, 12 materials, 1024² textures and 32 draw
-calls; no vertex with more than 4 influences or weights not summing to 1,
-no shape keys, nothing unskinned, no open edges, no crossing faces (faces
-meeting at a corner cross when they share a line over 1 mm); each
+heads tall, shoulders, chest, waist, hips, crotch, fingertips, knee and
+tails' hem within the table's tolerance of the sheet's numbers; each of the
+fourteen rings' width and depth within the same tolerance; each outlined
+view's IoU at least 0.92; at most 30,000 triangles, 12 materials, 1024²
+textures and 32 draw calls; no vertex with more than 4 influences or weights
+not summing to 1, no shape keys, nothing unskinned, no open edges, no
+crossing faces (faces meeting at a corner cross when they share a line over
+1 mm) and at most 90 pairs where his sleeves rest against his coat; each
 shoulder keeping at least 0.9 of its T-pose girth at rest.
 
 `--engine` picks the renderer: `auto` (the default) tries Workbench, which
@@ -158,10 +175,10 @@ render with nothing in it is an error, never a reading.
 `fritz_review.py` holds everything the review works out from what it
 reads, so CI tests it (`tests/test_model_review.py`).
 
-His bow, reading and snap poses join the review with his clips. On the M1
-block-out every gate passes but the shoulders: lowering his arms shrinks
-each shoulder ring to 0.88 of its T-pose girth, the collapse M2's helper
-bones at the shoulders are for.
+His bow, reading and snap poses join the review with his clips. Every gate
+passes. Lowering his arms leaves each shoulder ring 0.92 of its T-pose
+girth, by the helper bones there; on the M1 block-out, without them, it was
+0.88.
 
 ### If headless export ever fails
 
@@ -180,4 +197,5 @@ the owner's call.
   author is credited.
 
 CI never runs Blender. `tests/test_model_build.py` checks everything the
-scripts decide before Blender sees it, and the pictures stay out of the repo.
+scripts decide before Blender sees it, `tests/test_model_body.py` the shape
+of him, and the pictures stay out of the repo.

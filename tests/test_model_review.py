@@ -1,4 +1,4 @@
-"""Plan 18, M1: what review.py decides, without Blender.
+"""Plan 18, M1 and M2: what review.py decides, without Blender.
 
 review.py poses, renders and reads him in Blender; fritz_review.py works out
 everything from what it reads: his rest pose, the table's outline as the
@@ -33,7 +33,8 @@ def _module(name):
     return mod
 
 
-fr = _module("fritz_review")
+with mock.patch.object(sys, "path", list(sys.path)):        # it puts its own folder there, for Blender
+    fr = _module("fritz_review")
 rig = fr.rig
 sheet = fr.sheet
 W, H = fr.WIDTH, fr.HEIGHT
@@ -41,6 +42,10 @@ W, H = fr.WIDTH, fr.HEIGHT
 
 def table():
     return rig.load("proportions.json")
+
+
+def garments():
+    return rig.load("garments.json")
 
 
 def blank():
@@ -85,7 +90,8 @@ class TestHisRestPose(unittest.TestCase):
         self.assertEqual([b["name"] for b in bent], [b["name"] for b in straight])
         moved = {b["name"] for b, s in zip(bent, straight) if (b["head"], b["tail"]) != (s["head"], s["tail"])}
         self.assertEqual(moved, {"leftUpperArm", "leftLowerArm", "leftHand", "rightUpperArm", "rightLowerArm",
-                                 "rightHand", "leftLowerArmHelper", "rightLowerArmHelper"})
+                                 "rightHand", "leftUpperArmHelper", "rightUpperArmHelper", "leftLowerArmHelper",
+                                 "rightLowerArmHelper"})
         self.assertEqual(rig.landmarks(t)["elbowR"], [-t["joints"]["elbowL"][0], *t["joints"]["elbowL"][1:]])
 
 
@@ -137,20 +143,36 @@ class TestTheTablesOutline(unittest.TestCase):
         passes through the same point as ours."""
         head = self.t["head"]
         mm = 1000.0
-        path = sheet._egg(0.0, -head["top"] * mm, -head["widest"] * mm, -head["chin"] * mm,
-                          head["width"] / 2 * mm, head["chinWidth"] / 2 * mm)
-        c = [float(n) / mm for n in re.findall(r"-?\d+\.\d+", path.split("C", 1)[1].split("C", 1)[0])]
-        p0 = (head["width"] / 2, head["widest"])
-        p1, p2, p3 = (c[0], -c[1]), (c[2], -c[3]), (c[4], -c[5])
-        x = (p0[0] + 3 * p1[0] + 3 * p2[0] + p3[0]) / 8
-        y = (p0[1] + 3 * p1[1] + 3 * p2[1] + p3[1]) / 8
-        self.assertAlmostEqual(fr.egg_half(head, "front", y), x, delta=0.00002)
-        self.assertAlmostEqual(fr.egg_half(head, "front", head["widest"]), head["width"] / 2)
-        self.assertAlmostEqual(fr.egg_half(head, "side", head["widest"]), head["depth"] / 2)
-        self.assertAlmostEqual(fr.egg_half(head, "front", head["top"]), 0.0)
-        self.assertAlmostEqual(fr.egg_half(head, "front", head["chin"]), 0.0, places=6)
-        self.assertIsNone(fr.egg_half(head, "front", head["top"] + 0.001))
-        self.assertIsNone(fr.egg_half(head, "front", head["chin"] - 0.001))
+        for axis, (view, wide, at_chin) in enumerate((("front", "width", "chinWidth"), ("side", "depth", "chinDepth"))):
+            with self.subTest(view=view):
+                path = sheet._egg(0.0, -head["top"] * mm, -head["widest"] * mm, -head["chin"] * mm,
+                                  head[wide] / 2 * mm, head[at_chin] / 2 * mm)
+                c = [float(n) / mm for n in re.findall(r"-?\d+\.\d+", path.split("C", 1)[1].split("C", 1)[0])]
+                p0 = (head[wide] / 2, head["widest"])
+                p1, p2, p3 = (c[0], -c[1]), (c[2], -c[3]), (c[4], -c[5])
+                x = (p0[0] + 3 * p1[0] + 3 * p2[0] + p3[0]) / 8
+                y = (p0[1] + 3 * p1[1] + 3 * p2[1] + p3[1]) / 8
+                self.assertAlmostEqual(rig.egg_half(head, y)[axis], x, delta=0.00002)
+                row = fr.outline(self.t, view)[fr._row(y) * W:(fr._row(y) + 1) * W]
+                self.assertAlmostEqual(sum(row) * fr.pixel(), 2 * x, delta=2 * fr.pixel())      # the outline holds it
+
+    def test_his_coats_tails_hang_in_the_outline(self):
+        """From behind they fill the gap between his legs but for the vent,
+        down to the hem; from the side they stand out behind him."""
+        cut = self.t["garment"]
+        above, below = cut["tailsHem"] + 0.02, cut["tailsHem"] - 0.02
+        wide = cut["vent"] + cut["tailsWidth"]
+        self.assertEqual(fr.run_width(self.front, above), 0.0)          # the vent
+        for h in (cut["vent"] + 0.003, -cut["vent"] - 0.003):
+            self.assertGreater(fr.run_width(self.front, above, h), 0.1)
+            self.assertEqual(fr.run_width(self.front, below, h), 0.0)
+        self.assertGreater(fr.run_width(self.front, above, wide - 0.003), 0.0)
+        side = fr.outline(self.t, "side")
+        self.assertGreater(fr.run_width(side, above, cut["tailsBack"] + 0.003), 0.0)
+        self.assertEqual(fr.run_width(side, above, cut["tailsBack"] - 0.006), 0.0)
+        self.assertEqual(fr.run_width(side, below, cut["tailsBack"] + 0.003), 0.0)
+        hips = self.t["joints"]["hips"]
+        self.assertGreater(fr.run_width(side, hips[1] - 0.2, hips[2] - hips[4] + 0.003), 0.0)
 
     def test_the_t_pose_table_straightens_only_the_arms(self):
         t = fr.t_posed(self.t)
@@ -227,16 +249,18 @@ class TestHisMeshes(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.t = table()
-        cls.verts, cls.faces, cls.weights = rig.body(cls.t)
+        cls.him, cls.targets = fr.body.figure(cls.t, garments())
+        cls.verts, cls.faces, cls.weights = cls.him.verts, cls.him.faces, cls.him.weights
 
-    def test_every_part_of_the_block_out_is_closed(self):
+    def test_every_part_of_him_is_closed(self):
         self.assertEqual(fr.open_edges(self.faces), 0)
         self.assertEqual(fr.open_edges(self.faces[1:]), 4)
         self.assertEqual(fr.edges([(0, 1, 2)]), {(0, 1): 1, (1, 2): 1, (0, 2): 1})
 
-    def test_its_loose_parts_are_its_tubes(self):
+    def test_its_loose_parts_are_his_garments(self):
         parts = fr.loose_parts(self.faces)
-        self.assertEqual(len(parts), len(rig.chains(self.t)) + 1)
+        pairs = ("shoes", "tails", "lapels", "vest", "vest points")
+        self.assertEqual(len(parts), 7 + 2 * len(pairs) + 6)        # seven single parts, the pairs and six buttons
         self.assertEqual(sorted(n for p in parts for n in p), list(range(len(self.faces))))
         for p in parts:
             self.assertEqual(fr.open_edges([self.faces[n] for n in p]), 0)
@@ -246,53 +270,61 @@ class TestHisMeshes(unittest.TestCase):
     def test_crossings_are_counted_once_and_never_with_themselves(self):
         """mathutils leaves out faces sharing an edge; a polygon's own two
         triangles report it against itself."""
-        self.assertEqual(fr.crossings([(0, 0), (3, 3)]), 0)
-        self.assertEqual(fr.crossings([(0, 2), (2, 0), (3, 2), (0, 1)]), 3)
-        self.assertEqual(fr.crossings([]), 0)
+        self.assertEqual(fr.crossings([(0, 0), (3, 3)]), (0, 0))
+        self.assertEqual(fr.crossings([(0, 2), (2, 0), (3, 2), (0, 1)]), (3, 0))
+        self.assertEqual(fr.crossings([]), (0, 0))
 
-    def test_the_shoulder_ring_is_the_arms_own(self):
-        js = rig.t_pose(self.t)
-        for landmark in ("shoulderL", "shoulderR"):
-            ring = fr.first_ring(self.t, landmark)
-            self.assertEqual(len(ring), rig.SIDES)
-            x, y, z, rx, rz = js[landmark]
-            for n in ring:
-                v = self.verts[n]
-                self.assertAlmostEqual(v[0], x)
-                self.assertAlmostEqual(((v[1] - y) / rx) ** 2 + ((v[2] - z) / rz) ** 2, 1.0)
-            side = "left" if landmark == "shoulderL" else "right"
-            for n in ring:
-                self.assertEqual(set(self.weights[n]), {f"{side}Shoulder", f"{side}UpperArm"})
-        with self.assertRaisesRegex(ValueError, "elbowL"):
-            fr.first_ring(self.t, "elbowL")
+    def test_his_sleeve_may_rest_against_his_coat_and_nothing_else_may_cross(self):
+        bones = ["leftUpperArm", "chest", "leftUpperArmHelper", "spine", "leftLowerArm", "leftUpperArm",
+                 "leftShoulder", "rightShoulder", "rightUpperArm", "neck", "hips", "upperChest"]
+        weights = [{b: 1.0} for b in bones for _ in range(3)]
+        faces = [(3 * n, 3 * n + 1, 3 * n + 2) for n in range(len(bones))]
+        rests, wrong = (0, 1), (1, 0)
+        for pair, want in (((0, 1), rests), ((2, 1), rests), ((3, 0), rests), ((0, 10), rests), ((11, 2), rests),
+                           ((0, 6), rests), ((6, 2), rests),            # his armpit folds
+                           ((0, 7), wrong), ((8, 6), wrong),            # the other arm's shoulder
+                           ((0, 2), wrong), ((0, 5), wrong),            # a sleeve folded into itself
+                           ((0, 4), wrong), ((0, 8), wrong), ((0, 9), wrong),
+                           ((1, 3), wrong), ((4, 1), wrong), ((6, 1), wrong)):
+            with self.subTest(pair=[bones[n] for n in pair]):
+                self.assertEqual(fr.crossings([pair], faces, weights), want)
+        self.assertEqual(fr.crossings([(0, 1), (1, 0), (1, 3), (2, 2)], faces, weights), (1, 1))
 
-    def test_every_landmark_has_its_ring_where_the_build_puts_it(self):
-        js = rig.t_pose(self.t)
-        found = fr.rings(self.t)
-        self.assertEqual(len(found), sum(len(c) for c in rig.chains(self.t)))
-        for chain, landmark, ring in found:
-            with self.subTest(chain=chain[0], landmark=landmark):
-                self.assertEqual(len(ring), rig.SIDES)
-                for got, want in zip(fr.ring_centre(self.verts, ring), js[landmark][:3]):
-                    self.assertAlmostEqual(got, want)
-        everything = [n for _, _, ring in found for n in ring]
-        self.assertEqual(len(everything), len(set(everything)))
+    def test_a_face_moves_with_the_bone_that_has_most_of_it(self):
+        weights = [{"chest": 0.6, "leftUpperArm": 0.4}, {"leftUpperArm": 1.0}, {"chest": 0.5, "leftUpperArm": 0.5}]
+        self.assertEqual(fr._lead((0, 1, 2), weights), "leftUpperArm")
+        self.assertEqual(fr._lead((0, 2), weights), "chest")
+        self.assertEqual(fr._lead((2,), weights), "chest")           # a tie: the first by name
+        self.assertEqual(fr._lead((0,), [{"leftUpperArm": 0.5, "chest": 0.5}]), "chest")
 
-    def test_ring_sizes_are_the_tables(self):
-        sizes = fr.ring_sizes(self.verts, self.t)
-        js = rig.t_pose(self.t)
-        for s in sizes:
-            with self.subTest(landmark=s["landmark"], chain=s["chain"]):
-                self.assertAlmostEqual(s["rx"], js[s["landmark"]][3])
-                self.assertAlmostEqual(s["rz"], js[s["landmark"]][4])
-                self.assertEqual((s["tableRx"], s["tableRz"]), tuple(js[s["landmark"]][3:5]))
+    def test_ring_sizes_stand_beside_the_tables(self):
+        sizes = fr.ring_sizes(self.verts, self.him.marks, self.targets)
+        self.assertEqual([s["landmark"] for s in sizes], list(self.targets))
+        knee = next(s for s in sizes if s["landmark"] == "kneeR")
+        self.assertEqual((knee["wantRx"], knee["wantRz"]), tuple(self.t["joints"]["kneeL"][3:]))
+        self.assertAlmostEqual(knee["rx"], knee["wantRx"], delta=0.0002)
+        self.assertEqual(len(sizes), 14)
+        fewer = {name: size for name, size in self.targets.items() if name != "calfR"}
+        with self.assertRaisesRegex(ValueError, "calfR"):               # a ring left unmarked isn't passed over
+            fr.ring_sizes(self.verts, self.him.marks, fewer)
         self.assertEqual(fr.rings_off(sizes, self.t["tolerance"]), 0)
         wide = [dict(s) for s in sizes]
-        wide[3]["rx"] *= 1.03
-        wide[7]["rz"] *= 0.97
+        wide[3]["rx"] = wide[3]["wantRx"] * 1.03
+        wide[7]["rz"] = wide[7]["wantRz"] * 0.97
         self.assertEqual(fr.rings_off(wide, self.t["tolerance"]), 2)
-        wide[3]["rx"] = wide[3]["tableRx"] * 1.019
+        wide[3]["rx"] = wide[3]["wantRx"] * 1.019
         self.assertEqual(fr.rings_off(wide, self.t["tolerance"]), 1)
+
+    def test_the_hem_is_the_shorter_tails(self):
+        hem = self.t["garment"]["tailsHem"]
+        self.assertAlmostEqual(fr.tails_hem(self.verts, self.faces, self.him.tags), hem, delta=0.002)
+        made = dict(fr.body.parts(self.t, garments())[0])
+        coat, tails = made["coat"], made["tails"]
+        for side in (1, -1):                                            # one tail missing: his coat's waist instead
+            n = len(coat.verts)
+            faces = coat.faces + [tuple(v + n for v in f) for f in tails.faces if side * tails.verts[f[0]][0] > 0]
+            tags = coat.tags + ["coat"] * (len(faces) - len(coat.faces))
+            self.assertAlmostEqual(fr.tails_hem(coat.verts + tails.verts, faces, tags), self.t["garment"]["cutaway"])
 
     def test_a_rings_girth(self):
         circle = [(math.cos(2 * math.pi * k / 360), math.sin(2 * math.pi * k / 360), 0.0) for k in range(360)]
@@ -301,7 +333,7 @@ class TestHisMeshes(unittest.TestCase):
 
     def test_his_head_runs_from_crown_to_chin(self):
         head = self.t["head"]
-        self.assertAlmostEqual(fr.head_unit(self.verts, self.weights), head["top"] - head["chin"], places=9)
+        self.assertAlmostEqual(fr.head_unit(self.verts, self.weights), head["top"] - head["chin"], places=6)
         self.assertAlmostEqual(fr.head_unit(self.verts, self.weights), self.t["height"] / self.t["heads"],
                                delta=self.t["tolerance"] * 0.01)
         neck_heavy = [{**w, "head": 0.99} if "head" in w else w for w in self.weights]
@@ -318,10 +350,12 @@ def fine():
     """Measurements that pass every gate: the table's own numbers."""
     t = table()
     want = sheet.measures(t)
-    m = {name: want[name] for name in ("shoulders", "chest", "waist", "hips", "crotch", "fingertips", "knee")}
+    m = {name: want[name] for name in ("shoulders", "chest", "waist", "hips", "crotch", "fingertips", "knee",
+                                       "tailsHem")}
     m.update(height=t["height"], head=t["head"]["top"] - t["head"]["chin"], iou={v: 0.95 for v in fr.OUTLINED},
              triangles=3000, materials=2, texture=512, drawCalls=2, influenceProblems=0, shapeKeys=0,
-             unskinned=0, openEdges=0, selfIntersections=0, ringsOff=0, girth={"left": 0.95, "right": 0.95})
+             unskinned=0, openEdges=0, selfIntersections=0, sleeveAgainstCoat=90, ringsOff=0,
+             girth={"left": 0.95, "right": 0.95})
     return m
 
 
@@ -341,7 +375,7 @@ class TestTheGates(unittest.TestCase):
         self.assertIs(r["passed"], True)
         self.assertEqual(r["engine"], "workbench")
         self.assertEqual(r["frame"]["pixel"], fr.pixel())
-        self.assertEqual(len(r["gates"]), 25)
+        self.assertEqual(len(r["gates"]), 27)
 
     def test_each_gate_fails_alone(self):
         t = table()
@@ -353,6 +387,7 @@ class TestTheGates(unittest.TestCase):
             "chest": dict(chest=want["chest"] * 0.979 - slack),
             "fingertips": dict(fingertips=want["fingertips"] * 1.03),
             "knee": dict(knee=want["knee"] * 1.021),
+            "tails' hem": dict(tailsHem=want["tailsHem"] * 0.979),
             "heads tall": dict(head=(t["head"]["top"] - t["head"]["chin"]) * 1.03),
             "side silhouette against the table (IoU)": dict(iou={"side": 0.9199}),
             "triangles": dict(triangles=30001),
@@ -365,6 +400,7 @@ class TestTheGates(unittest.TestCase):
             "openEdges": dict(openEdges=1),
             "ringsOff": dict(ringsOff=1),
             "selfIntersections": dict(selfIntersections=1),
+            "sleeves resting against his coat": dict(sleeveAgainstCoat=91),
             "left shoulder's girth at rest, of its T-pose girth": dict(girth={"left": 0.8999}),
         }
         for gate, change in cases.items():
@@ -410,7 +446,7 @@ class TestTheSameWhateverTheHashSeed(unittest.TestCase):
             fr = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(fr)
             t = fr.rig.load("proportions.json")
-            v, f, w = fr.rig.body(t)
+            f = fr.body.figure(t, fr.rig.load("garments.json"))[0].faces
             h = hashlib.sha256(repr((fr.rest_targets(t), fr.loose_parts(f), fr.guide_rows(t))).encode())
             for view in fr.OUTLINED:
                 h.update(fr.outline(t, view))
@@ -423,6 +459,22 @@ class TestTheSameWhateverTheHashSeed(unittest.TestCase):
         self.assertEqual(len(seen), 1)
 
 
+def review_module():
+    """review.py, imported against stand-ins for what only Blender has."""
+    stubs = {name: types.ModuleType(name) for name in ("bpy", "addon_utils", "numpy", "mathutils",
+                                                        "mathutils.bvhtree")}
+    stubs["mathutils"].Vector = object
+    stubs["mathutils.bvhtree"].BVHTree = object
+    with mock.patch.dict(sys.modules, stubs), mock.patch.object(sys, "path", list(sys.path)):
+        return _module("review")
+
+
+class TestThePictures(unittest.TestCase):
+    def test_every_garment_has_a_grey_of_its_own_part(self):
+        him, _ = fr.body.figure(table(), garments())
+        self.assertEqual(set(him.tags), set(review_module().PART_VIEW))
+
+
 class TestPicturesStayOut(unittest.TestCase):
     def test_inside_the_repo_or_not(self):
         self.assertTrue(fr.inside_repo(ROOT / "desktop" / "public"))
@@ -431,12 +483,7 @@ class TestPicturesStayOut(unittest.TestCase):
             self.assertFalse(fr.inside_repo(Path(d) / "review"))
 
     def test_review_refuses_before_it_builds(self):
-        stubs = {name: types.ModuleType(name) for name in ("bpy", "addon_utils", "numpy", "mathutils",
-                                                            "mathutils.bvhtree")}
-        stubs["mathutils"].Vector = object
-        stubs["mathutils.bvhtree"].BVHTree = object
-        with mock.patch.dict(sys.modules, stubs), mock.patch.object(sys, "path", list(sys.path)):
-            review = _module("review")
+        review = review_module()
         here = ROOT / f"review-here-{uuid.uuid4().hex}"     # unique, and removed if a fault makes it
         self.addCleanup(lambda: here.rmdir() if here.is_dir() else None)
         with mock.patch.object(review, "review") as reviewed, mock.patch.object(review.build_fritz, "pinned") as pin:

@@ -46,8 +46,12 @@ import fritz_review  # noqa: E402
 
 BACKDROP = (0.16, 0.16, 0.18)
 GUIDE = (0.33, 0.52, 0.80)
-MANNEQUIN_VIEW = (0.27, 0.25, 0.32, 1.0)     # Workbench draws materials in these
-GLYPH_VIEW = (0.9, 0.9, 0.9, 1.0)
+GLYPH_VIEW = 0.9
+PAPER, INK = (0.93, 0.92, 0.95), (0.0, 0.0, 0.0)      # the silhouettes' two colours
+# Workbench draws each garment in a grey of its own, so the pictures show how
+# he is layered. They are not his colours: those are design data.
+PART_VIEW = {"coat": 0.10, "lapel": 0.17, "trousers": 0.07, "shoe": 0.13, "vest": 0.30, "shirt": 0.75,
+             "cuff": 0.75, "cravat": 0.42, "button": 0.8, "glove": 0.65, "head": 0.06, "hollow": 0.02}
 # mathutils counts two faces meeting at a corner as crossing only where the
 # line they share has a squared length over this (1 mm long, here). At 0,
 # the flat fans that cap his tubes "cross" at their centre by rounding alone.
@@ -114,15 +118,19 @@ def posed_verts(obj):
         evaluated.to_mesh_clear()
 
 
-def self_intersections(verts, faces):
-    """Faces that cross another face of their own closed part. The parts
-    overlap each other by design (a limb's tube runs into the torso's)."""
-    total = 0
+def self_intersections(verts, faces, weights):
+    """Faces that cross another face of their own closed part, and those
+    where his sleeve only rests against his coat. The parts overlap each
+    other by design (a cuff's cloth under a sleeve's, his neck in his
+    collar)."""
+    wrong = resting = 0
     co = [build_fritz.blender_xyz(v) for v in verts]
     for part in fritz_review.loose_parts(faces):
-        tree = BVHTree.FromPolygons(co, [faces[n] for n in part], epsilon=CROSSING_EPSILON)
-        total += fritz_review.crossings(tree.overlap(tree))
-    return total
+        own = [faces[n] for n in part]
+        tree = BVHTree.FromPolygons(co, own, epsilon=CROSSING_EPSILON)
+        found = fritz_review.crossings(tree.overlap(tree), own, weights)
+        wrong, resting = wrong + found[0], resting + found[1]
+    return wrong, resting
 
 
 # --- his rest pose -------------------------------------------------------------
@@ -160,9 +168,7 @@ class Camera:
         r.film_transparent = True
         r.image_settings.file_format, r.image_settings.color_mode = "PNG", "RGBA"
         scene.display.shading.light = "STUDIO"
-        scene.display.shading.color_type = "MATERIAL"
-        for material in bpy.data.materials:
-            material.diffuse_color = GLYPH_VIEW if material.name.startswith("Glyph") else MANNEQUIN_VIEW
+        scene.display.shading.color_type = "VERTEX"
         self.use("cycles" if engine == "cycles" else "workbench")
 
     def use(self, engine):
@@ -220,6 +226,16 @@ def mask(rgba):
     return (rgba[:, :, 3] > 0.5).astype(np.uint8).tobytes()
 
 
+def paint(obj, greys):
+    """Give each face a grey, for Workbench to draw. Only the review does:
+    nothing it paints is ever exported."""
+    layer = obj.data.color_attributes.new("Part", "FLOAT_COLOR", "CORNER")
+    for polygon, grey in zip(obj.data.polygons, greys):
+        for n in polygon.loop_indices:
+            layer.data[n].color = (grey, grey, grey, 1.0)
+    obj.data.color_attributes.active_color = layer
+
+
 def save_picture(rgba, rows, path):
     """Him over a dark backdrop, with the guide lines behind him."""
     alpha = rgba[:, :, 3:4]
@@ -227,11 +243,22 @@ def save_picture(rgba, rows, path):
     for j in rows:
         behind = rgba[j, :, 3] < 0.5
         out[j, behind] = GUIDE
-    h, w = out.shape[:2]
-    full = np.concatenate([out, np.ones((h, w, 1), dtype=np.float32)], axis=2)[::-1]
+    write_png(out, path)
+
+
+def save_silhouettes(masks, path):
+    """The views side by side in flat black: what checkpoint C2 judges."""
+    size = (fritz_review.HEIGHT, fritz_review.WIDTH)
+    him = np.concatenate([np.frombuffer(m, dtype=np.uint8).reshape(size) for m in masks], axis=1)
+    write_png(np.where(him[:, :, None] > 0, np.float32(INK), np.float32(PAPER)), path)
+
+
+def write_png(rgb, path):
+    h, w = rgb.shape[:2]
+    full = np.concatenate([rgb, np.ones((h, w, 1), dtype=np.float32)], axis=2)[::-1]
     image = bpy.data.images.new(path.stem, w, h, alpha=True)
     try:
-        image.pixels.foreach_set(full.ravel())
+        image.pixels.foreach_set(full.astype(np.float32).ravel())
         image.filepath_raw, image.file_format = str(path), "PNG"
         image.save()
     finally:
@@ -242,19 +269,28 @@ def save_picture(rgba, rows, path):
 
 def review(args):
     build_fritz.pinned(args.addon_dir)
-    table, face, palette, meta = (build_fritz.fritz_rig.load(f"{name}.json")
-                                  for name in ("proportions", "face", "palette", "meta"))
+    design = [build_fritz.fritz_rig.load(f"{name}.json") for name in build_fritz.DESIGN]
+    table, garments = design[:2]
     build_fritz.enable_addon(args.addon_dir)
-    arm = build_fritz.build(table, face, palette, meta, None)
+    arm = build_fritz.build(*design, None)
     meshes = [obj for obj in bpy.context.scene.objects if obj.type == "MESH"]
     body = bpy.data.objects["Body"]
     faces = [tuple(p.vertices) for p in body.data.polygons]
     rest = [gltf_xyz(v.co) for v in body.data.vertices]
 
+    him, targets = build_fritz.fritz_body.figure(table, garments)     # its tags and marks, which Blender drops
+    if len(him.verts) != len(rest) or him.faces != faces:
+        raise RuntimeError("Blender's mesh isn't the one fritz_body made")
+    paint(body, [PART_VIEW[tag] for tag in him.tags])
+    for obj in meshes:
+        if obj is not body:
+            paint(obj, [GLYPH_VIEW] * len(obj.data.polygons))
+
     measured = budgets(arm, meshes)
     measured["openEdges"] = fritz_review.open_edges(faces)
-    measured["rings"] = fritz_review.ring_sizes(rest, table)
+    measured["rings"] = fritz_review.ring_sizes(rest, him.marks, targets)
     measured["ringsOff"] = fritz_review.rings_off(measured["rings"], table["tolerance"])
+    measured["tailsHem"] = fritz_review.tails_hem(rest, faces, him.tags)
     measured["head"] = fritz_review.head_unit(rest, weights_of(body))
     rows = fritz_review.guide_rows(table)
     camera = Camera(bpy.context.scene, args.engine)
@@ -263,20 +299,20 @@ def review(args):
 
         pose_rest(arm, table)
         posed = posed_verts(body)
-        measured["selfIntersections"] = self_intersections(posed, faces)
+        measured["selfIntersections"], measured["sleeveAgainstCoat"] = self_intersections(posed, faces, him.weights)
         measured["girth"] = {}
         for side, landmark in (("left", "shoulderL"), ("right", "shoulderR")):
-            ring = fritz_review.first_ring(table, landmark)
+            ring = him.marks[landmark]
             measured["girth"][side] = (fritz_review.girth([posed[n] for n in ring])
                                        / fritz_review.girth([rest[n] for n in ring]))
-        knee = next(ring for _, landmark, ring in fritz_review.rings(table) if landmark == "kneeL")
-        measured["knee"] = fritz_review.ring_centre(posed, knee)[1]
+        measured["knee"] = fritz_review.ring_centre(posed, him.marks["kneeL"])[1]
 
         masks = {}
         for view in fritz_review.ANGLES:
             rgba = camera.shoot(view, raw)
             masks[view] = mask(rgba)
             save_picture(rgba, rows, args.out_dir / f"{view}.png")
+    save_silhouettes([masks[view] for view in fritz_review.ANGLES], args.out_dir / "silhouettes.png")
     measured.update(fritz_review.silhouette_measures(masks["front"], mask(t_pose), table))
     measured["iou"] = {view: fritz_review.iou(masks[view], fritz_review.outline(table, view))
                        for view in fritz_review.OUTLINED}

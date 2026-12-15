@@ -1,0 +1,639 @@
+"""Plan 18, M2a: his clothed body, as the scripts model it before Blender.
+
+fritz_mesh.py is the kit (a cage, mirrored and smoothed, and cloth laid on
+it); fritz_body.py builds him with it from design/. Blender only carries the
+result into a VRM, so what matters about his shape is tested here. How he
+looks is checked by review.py and by the owner's eye.
+"""
+
+import copy
+import importlib.util
+import itertools
+import math
+import os
+import subprocess
+import sys
+import textwrap
+import unittest
+from collections.abc import Mapping
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+MODEL = ROOT / "desktop" / "model"
+
+
+def _module(name):
+    spec = importlib.util.spec_from_file_location(name, MODEL / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+with mock.patch.object(sys, "path", [str(MODEL), *sys.path]):
+    body = _module("fritz_body")
+rig = body.rig
+kit = sys.modules["fritz_mesh"]
+
+
+def closed(faces):
+    """Every edge is run along once each way: closed, and wound one way."""
+    count = kit.directed(faces)
+    return all(n == 1 and count.get((b, a)) == 1 for (a, b), n in count.items())
+
+
+def cube():
+    """A cube of side 2, its faces outward, its weights a straight ramp in x."""
+    m = kit.Mesh()
+    for x, y, z in itertools.product((-1, 1), repeat=3):
+        m.vert((x, y, z), {"a": (1 + x) / 2, "b": (1 - x) / 2})
+    for f in ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)):
+        m.face(f, "side" if f != (2, 3, 7, 6) else "top")
+    return m
+
+
+def ring(y, r=1.0, n=8):
+    """A ring going from his left toward his front, as the cages' rows do."""
+    return [(r * math.cos(2 * math.pi * k / n), y, r * math.sin(2 * math.pi * k / n)) for k in range(n)]
+
+
+class TestTheKit(unittest.TestCase):
+    def test_a_strip_faces_out_going_down_him(self):
+        m = kit.loops([ring(1.0), ring(0.0)], [{"a": 1.0}] * 2, "t")
+        self.assertTrue(closed(m.faces))
+        self.assertAlmostEqual(kit.volume(m.verts, m.faces), 2 * math.sqrt(2))     # an octagon, 1 m tall
+        self.assertEqual(kit.triangles(m.faces), 8 * 2 + 2 * 6)
+        with self.assertRaisesRegex(ValueError, "8 and 7"):
+            m.strip(list(range(8)), list(range(7)), "t")
+
+    def test_the_cube_is_as_it_should_be(self):
+        m = cube()
+        self.assertTrue(closed(m.faces))
+        self.assertAlmostEqual(kit.volume(m.verts, m.faces), 8.0)
+
+    def test_joining_keeps_each_part_and_its_marks(self):
+        a, b = cube(), cube()
+        a.marks["one"] = [0, 1]
+        b.marks["two"] = [2, 3]
+        b.crease([0, 1], closed=False)
+        m = kit.join([a, b])
+        self.assertEqual((len(m.verts), len(m.faces)), (16, 12))
+        self.assertEqual(m.marks, {"one": [0, 1], "two": [10, 11]})
+        self.assertEqual(list(m.sharp), [(8, 9)])
+        self.assertEqual(m.faces[6], tuple(v + 8 for v in cube().faces[0]))
+        with self.assertRaisesRegex(ValueError, "'one'"):
+            kit.join([a, a])
+
+    def half(self):
+        """Half a prism, open at x = 0: a run down his back, left and front."""
+        m = kit.Mesh()
+        upper, lower = ([m.vert((x, y, z), {"leftHand": 1.0}) for x, z in ((0, -1), (1, -1), (1, 1), (0, 1))]
+                        for y in (1.0, 0.0))
+        m.strip(upper, lower, "t", closed=False)
+        m.face(list(reversed(upper)), "t")
+        m.face(lower, "t")
+        m.crease([upper[1], upper[2]], closed=False)
+        m.marks.update(top=upper, sideL=[upper[1], upper[2]])
+        return m
+
+    def test_a_half_and_its_reflection_make_one_closed_part(self):
+        m = kit.mirrored(self.half())
+        self.assertTrue(closed(m.faces))
+        self.assertAlmostEqual(kit.volume(m.verts, m.faces), 4.0)
+        self.assertEqual(len(m.verts), 12)                      # the four on the middle are shared
+        for v in m.marks["sideR"]:
+            self.assertEqual(m.verts[v][0], -1.0)
+            self.assertEqual(m.weights[v], {"rightHand": 1.0})
+        self.assertEqual(len(m.marks["top"]), 6)
+        self.assertEqual(len(m.sharp), 2)
+        self.assertEqual({tuple(m.verts[v][0] for v in e) for e in m.sharp}, {(1.0, 1.0), (-1.0, -1.0)})
+        apart = kit.mirrored(self.half(), weld=False)
+        self.assertEqual(len(apart.verts), 16)
+
+    def test_smoothing_is_catmull_clarks(self):
+        """A cube's corners go to 5/9, its edges' middles to 3/4 and its
+        faces' middles stay: the textbook first step."""
+        m = cube()
+        m.marks["corner"] = [7]
+        s = kit.subdivided(m)
+        self.assertEqual((len(s.verts), len(s.faces)), (26, 24))
+        self.assertTrue(closed(s.faces))
+        self.assertGreater(kit.volume(s.verts, s.faces), 0)
+        for got in s.verts[7]:
+            self.assertAlmostEqual(got, 5 / 9)
+        self.assertEqual(s.marks, {"corner": [7]})
+        reach = sorted({round(max(abs(c) for c in v), 6) for v in s.verts})
+        self.assertEqual(reach, [round(5 / 9, 6), 0.75, 1.0])
+        self.assertEqual(s.tags.count("top"), 4)
+        for v, w in zip(s.verts, s.weights):                    # the weights blend as the points do
+            self.assertAlmostEqual(w["a"], (1 + v[0]) / 2)
+            self.assertAlmostEqual(sum(w.values()), 1.0)
+
+    def test_a_sharp_edge_is_smoothed_along_itself_alone(self):
+        m = cube()
+        m.crease([2, 3, 7, 6])                                  # round its top
+        s = kit.subdivided(m)
+        self.assertEqual(s.verts[7], (0.75, 1.0, 0.75))         # the loop's corner stays at the top
+        self.assertEqual(len(s.sharp), 8)
+        for a, b in s.sharp:
+            self.assertEqual((s.verts[a][1], s.verts[b][1]), (1.0, 1.0))
+        for e in kit.directed(cube().faces):
+            m.sharp[kit.edge(*e)] = True
+        s = kit.subdivided(m)
+        self.assertEqual(s.verts[:8], [tuple(float(c) for c in v) for v in cube().verts])
+        self.assertAlmostEqual(kit.volume(s.verts, s.faces), 8.0)
+
+    def test_one_sharp_edge_at_a_corner_changes_nothing_there(self):
+        m = cube()
+        m.crease([6, 7], closed=False)
+        for got in kit.subdivided(m).verts[7]:
+            self.assertAlmostEqual(got, 5 / 9)
+
+    def test_an_open_edge_counts_as_sharp(self):
+        m = cube()
+        del m.faces[3], m.tags[3]                               # no top
+        self.assertEqual(kit.subdivided(m).verts[7], (0.75, 1.0, 0.75))
+
+    def test_the_front_is_what_faces_forward_nearest(self):
+        near, far = cube(), cube()
+        near.verts = [(x * 0.5, y * 0.5, z + 1) for x, y, z in near.verts]
+        front = kit.Front(kit.join([far, near]))
+        self.assertAlmostEqual(front.at(0.31, -0.27)[0], 2.0)
+        self.assertAlmostEqual(front.at(0.31, -0.27)[1]["a"], 0.81)
+        self.assertAlmostEqual(front.at(0.81, -0.27)[0], 1.0)
+        with self.assertRaisesRegex(ValueError, "x = 1.200"):
+            front.at(1.2, 0.0)
+        behind = cube()
+        behind.faces, behind.tags = behind.faces[4:5], behind.tags[4:5]     # the face looking back alone
+        with self.assertRaisesRegex(ValueError, "nothing to lay on"):
+            kit.Front(behind).at(0.31, -0.27)
+
+    def test_the_front_of_a_slope_is_between_its_corners(self):
+        m = kit.Mesh()
+        for p, bone in (((0, 0, 0), "a"), ((1, 0, 3), "b"), ((0, 1, 6), "c")):
+            m.vert(p, {bone: 1.0})
+        m.face((0, 1, 2), "t")
+        z, w = kit.Front(m).at(0.2, 0.3)
+        self.assertAlmostEqual(z, 0.2 * 3 + 0.3 * 6)
+        for bone, share in (("a", 0.5), ("b", 0.2), ("c", 0.3)):
+            self.assertAlmostEqual(w[bone], share)
+
+    def test_a_sheet_lies_proud_of_the_cloth_and_is_closed(self):
+        front = kit.Front(cube())
+        grid = [[(0.5 - 0.2 * c, 0.4 - 0.1 * r) for c in range(4)] for r in range(3)]
+        m = kit.laid(grid, front, 0.05, "t", sink=0.01)
+        self.assertTrue(closed(m.faces))
+        self.assertAlmostEqual(kit.volume(m.verts, m.faces), 0.6 * 0.2 * 0.06)
+        self.assertEqual(sorted({round(v[2], 9) for v in m.verts}), [0.99, 1.05])
+        self.assertEqual(len(m.sharp), 2 * 10)                  # round the rim, outside and in
+        self.assertAlmostEqual(m.weights[0]["a"], 0.75)
+
+
+class TestHisBody(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.t, cls.g = rig.load("proportions.json"), rig.load("garments.json")
+        cls.made, cls.targets = body.parts(cls.t, cls.g)
+        cls.parts = dict(cls.made)
+        cls.him, cls.sizes = body.figure(cls.t, cls.g)
+        cls.js = rig.t_pose(cls.t)
+
+    def tagged(self, *tags, part=None):
+        m = self.parts[part] if part else self.him
+        return [m.verts[v] for v in sorted({v for f, t in zip(m.faces, m.tags) if t in tags for v in f})]
+
+    def test_every_part_is_closed_and_faces_outward(self):
+        self.assertEqual([name for name, _ in self.made],
+                         ["coat", "trousers", "shoes", "neck", "head", "tails", "shirt collar", "coat collar",
+                          "lapels", "vest", "vest points", "cravat", "buttons"])
+        for name, m in self.made:
+            with self.subTest(part=name):
+                self.assertTrue(closed(m.faces))
+                self.assertGreater(kit.volume(m.verts, m.faces), 0)
+                self.assertEqual({v for f in m.faces for v in f}, set(range(len(m.verts))))     # none unused
+                self.assertEqual(len(m.faces), len(m.tags))
+
+    def test_each_pair_is_wound_outward_on_both_sides(self):
+        """A pair whose halves were wound opposite ways would pass a total."""
+        for name in ("shoes", "tails", "lapels", "vest", "vest points", "buttons"):
+            m = self.parts[name]
+            for side in (1, -1):
+                faces = [f for f in m.faces if side * sum(m.verts[v][0] for v in f) > 0]
+                with self.subTest(part=name, side=side):
+                    self.assertEqual(len(faces), len(m.faces) // 2)
+                    self.assertTrue(closed(faces))
+                    self.assertGreater(kit.volume(m.verts, faces), 0)
+
+    def test_his_weights_are_whole_and_name_his_bones(self):
+        bones = {b["name"] for b in rig.bones(self.t)}
+        self.assertEqual(len(self.him.weights), len(self.him.verts))
+        for w in self.him.weights:
+            self.assertLessEqual(len(w), rig.MAX_INFLUENCES)
+            self.assertAlmostEqual(sum(w.values()), 1.0, places=9)
+            self.assertLessEqual(set(w), bones)
+        used = {b for w in self.him.weights for b in w}
+        self.assertEqual(bones - used, set())                   # and every bone moves something
+
+    def test_he_is_symmetric(self):
+        """Each vertex of his left has a twin, its weights on the twin bones,
+        and his right has no others."""
+        def key(p):             # to 0.01 mm, the steps set where no design number falls
+            return tuple(math.floor(c * 1e5 + 0.3137) for c in (abs(p[0]), *p[1:]))
+
+        at = {}
+        for p, w in zip(self.him.verts, self.him.weights):
+            if p[0] <= 1e-9:
+                at.setdefault(key(p), []).append(w)
+        def other(b):
+            return "left" + b[5:] if b.startswith("right") else rig.mirror_bone(b)
+
+        self.assertEqual(sum(p[0] > 1e-9 for p in self.him.verts), sum(p[0] < -1e-9 for p in self.him.verts))
+        for p, w in zip(self.him.verts, self.him.weights):
+            if p[0] < 0:
+                continue
+            twins = at.get(key(p), [])
+            want = {other(b): v for b, v in w.items()}
+            self.assertTrue(any(all(abs(t.get(b, 0) - want.get(b, 0)) < 1e-6 for b in {*t, *want}) for t in twins), p)
+
+    def test_his_rings_measure_what_the_table_says(self):
+        pad = self.g["sleeve"]["pad"]
+        self.assertEqual(list(self.targets), ["chest", "ribs", "waist", "shoulderL", "elbowL", "wristL", "hips",
+                                              "kneeL", "calfL"])
+        for name, (rx, rz) in self.sizes.items():
+            got = body.ring_size([self.him.verts[v] for v in self.him.marks[name]], name)
+            with self.subTest(ring=name):
+                extra = pad / 2 if name.startswith("shoulder") else 0.0
+                self.assertEqual((rx, rz), (self.js[name][3] + extra, self.js[name][4]))
+                self.assertAlmostEqual(got[0], rx, delta=0.002 * rx)
+                self.assertAlmostEqual(got[1], rz, delta=0.002 * rz)
+        self.assertEqual(self.sizes["kneeR"], self.sizes["kneeL"])
+        self.assertIn("wristR", self.sizes)
+
+    def test_what_is_laid_on_him_is_never_under_him(self):
+        """Not at its corners alone: a flat face can cut through a bend."""
+        coat, legs = kit.Front(self.parts["coat"]), kit.Front(self.parts["trousers"])
+        for name, cloth in (("lapels", coat), ("vest", coat), ("vest points", legs)):
+            m, lowest = self.parts[name], 1.0
+            for f in m.faces:
+                if len(f) != 4 or min(abs(m.verts[v][0]) for v in f) > 0.0995 and name == "vest points":
+                    continue                                    # past there his side turns away
+                a, b, c, _ = (m.verts[v] for v in f)
+                if (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) <= 1e-9:
+                    continue                                    # its back or its rim
+                for shares in ((1, 1, 1, 1), (1, 1, 0, 0), (0, 1, 1, 0), (0, 0, 1, 1), (1, 0, 0, 1)):
+                    x, y, z = (sum(s * m.verts[v][k] for s, v in zip(shares, f)) / sum(shares) for k in range(3))
+                    lowest = min(lowest, z - cloth.at(x, y)[0])
+            with self.subTest(part=name):
+                self.assertGreater(lowest, 0.0005)
+
+    def test_an_arms_ring_is_measured_up_and_down(self):
+        points = [(5.0, 1.0, 0.0), (5.1, 3.0, 0.0), (5.0, 2.0, 3.0), (5.0, 2.0, -3.0)]
+        self.assertEqual(body.ring_size(points, "elbowR"), (1.0, 3.0))
+        self.assertAlmostEqual(body.ring_size(points, "kneeL")[0], 0.05)
+        self.assertAlmostEqual(body.ring_size(points, "chest")[0], 5.1)
+
+    def test_he_stands_on_the_floor_and_reaches_his_crown(self):
+        ys = [v[1] for v in self.him.verts]
+        self.assertAlmostEqual(min(ys), 0.0, places=9)
+        self.assertAlmostEqual(max(ys), self.t["head"]["top"], places=6)
+        self.assertLess(max(v[1] for v in self.tagged("trousers")), self.js["neckBase"][1])
+
+    def test_his_middle_is_as_round_as_the_rest_of_him(self):
+        """Smoothed whole, then: halves smoothed apart would leave a keel
+        down his back and the fork of his trousers sharp."""
+        for name, height in (("coat", 1.42), ("trousers", 1.06)):
+            m = self.parts[name]
+            over = {}
+            for n, f in enumerate(m.faces):
+                for a, b in zip(f, f[1:] + f[:1]):
+                    over.setdefault(kit.edge(a, b), []).append(n)
+            worst = 0.0
+            for (a, b), (p, q) in over.items():
+                if m.verts[a][0] == m.verts[b][0] == 0.0 and m.verts[a][2] < -0.05 and abs(m.verts[a][1] - height) < 0.06:
+                    u, v = (self.normal(m, m.faces[n]) for n in (p, q))
+                    worst = max(worst, math.degrees(math.acos(min(1.0, sum(i * j for i, j in zip(u, v))))))
+            with self.subTest(part=name):
+                self.assertGreater(worst, 0.0)
+                self.assertLess(worst, 9.0)
+
+    @staticmethod
+    def normal(m, f):
+        a, b, c = (m.verts[v] for v in f[:3])
+        return rig._unit(rig._cross(rig._sub(b, a), rig._sub(c, a)))
+
+    def test_he_keeps_to_the_budgets(self):
+        total = kit.triangles(self.him.faces)
+        self.assertLess(total, 18000)            # of 30,000: his face, props and spectral hands come later
+        self.assertGreater(total, 8000)
+
+    def test_his_head_is_the_egg_with_a_hollow_cut_in_its_front(self):
+        head, hollow = self.t["head"], self.t["hollow"]
+        m = self.parts["head"]
+        self.assertTrue(all(w == {"head": 1.0} for w in m.weights))
+        ys = [v[1] for v in m.verts]
+        self.assertAlmostEqual(max(ys), head["top"], places=6)
+        self.assertAlmostEqual(min(ys), head["chin"], places=6)
+        centre, _, _, out = rig.face_plane(self.t)
+        depth = [rig._dot(rig._sub(v, centre), out) for v in m.verts]
+        n = body.HEAD_SIDES
+        for d in depth[:n]:
+            self.assertAlmostEqual(d, -hollow["inset"])         # the floor
+        for d in depth[n:2 * n]:
+            self.assertAlmostEqual(d, 0.0)                      # the rim
+        self.assertLessEqual(max(depth), 1e-9)                  # nothing stands before his face
+        self.assertEqual(m.tags.count("hollow"), n + 1)
+        floor = m.faces[-2]
+        self.assertEqual((m.tags[-2], set(floor)), ("hollow", set(range(n))))
+        self.assertEqual(len(m.sharp), 2 * n)                   # the rim and the floor are crisp
+        for (x, y, z) in m.verts[2 * n:]:
+            w, d = rig.egg_half(head, y)
+            if w > 1e-6:
+                self.assertAlmostEqual((x / w) ** 2 + ((z - head["z"]) / d) ** 2, 1.0, places=4)
+
+    def test_his_neck_goes_up_into_his_head_and_down_into_his_coat(self):
+        ys = [v[1] for v in self.parts["neck"].verts]
+        self.assertGreater(max(ys), self.t["head"]["chin"] + 0.05)
+        self.assertLess(min(ys), self.g["torso"]["shoulders"][0][0])
+
+    def along(self, y):
+        """A height down his lowered forearm, as a place along the T-pose's."""
+        elbow, wrist = self.t["joints"]["elbowL"], self.t["joints"]["wristL"]
+        f = (elbow[1] - y) / (elbow[1] - wrist[1])
+        return self.js["elbowL"][0] + (self.js["wristL"][0] - self.js["elbowL"][0]) * f
+
+    def test_his_sleeve_cuff_and_glove_end_where_the_table_says(self):
+        cut = self.t["garment"]
+        m = self.parts["coat"]
+        sleeve, cuff = self.along(cut["sleeve"]), self.along(cut["cuff"])
+        self.assertAlmostEqual(max(v[0] for v in self.tagged("coat", part="coat")), sleeve, places=6)
+        self.assertAlmostEqual(min(v[0] for v in self.tagged("cuff", part="coat") if v[0] > 0), sleeve, places=6)
+        self.assertAlmostEqual(max(v[0] for v in self.tagged("cuff", part="coat")), cuff, places=6)
+        x, y = sleeve, self.js["wristL"][1]
+        reach = [v[1] - y for v in m.verts if abs(v[0] - x) < 1e-6]
+        self.assertAlmostEqual(max(reach), self.g["sleeve"]["rx"], delta=0.0005)     # a step, not a slope
+        self.assertTrue(any(abs(r - self.g["cuff"]["rx"]) < 0.0005 for r in reach))
+
+    def test_his_hand_is_as_long_as_the_table_says(self):
+        tip = self.js["fingertipsL"]
+        reach = max(v[0] for v in self.tagged("glove")) - tip[0]
+        self.assertAlmostEqual(reach, sheet_reach(tip), delta=0.02 * (tip[0] - self.js["wristL"][0]))
+        glove = {tuple(sorted(w)) for v, w in zip(self.parts["coat"].verts, self.parts["coat"].weights)
+                 if v[0] > self.js["wristL"][0] + 0.05}
+        self.assertEqual(glove, {("leftHand",)})
+        ahead = [v for v in self.tagged("glove") if v[0] > 0 and v[2] > self.js["wristL"][2] + 0.06]
+        self.assertTrue(ahead)                                  # his thumb, forward of his palm
+        self.assertLess(max(v[0] for v in ahead), self.js["knucklesL"][0] + 0.03)
+
+    def test_past_the_bend_his_sleeve_moves_with_his_arm_alone(self):
+        """A little shoulder left on it would push the lowered sleeve out."""
+        shoulder, elbow = self.js["shoulderL"][0], self.js["elbowL"][0]
+        seen = 0
+        for v, w in zip(self.parts["coat"].verts, self.parts["coat"].weights):
+            if shoulder + 0.18 * (elbow - shoulder) < v[0] < shoulder + 0.3 * (elbow - shoulder):
+                self.assertGreater(w.get("leftUpperArm", 0.0), 0.999)
+                seen += 1
+        self.assertGreaterEqual(seen, 24)
+
+    def test_the_side_of_his_hip_goes_with_his_leg(self):
+        """So a step or a bow doesn't fold his trousers at the fork alone."""
+        m, seat = self.parts["trousers"], self.g["trousers"]["seat"]
+        level = [(v, w) for v, w in zip(m.verts, m.weights) if abs(v[1] - seat[0]) < 0.004]
+        for side, leg in ((1, "leftUpperLeg"), (-1, "rightUpperLeg")):
+            out = [w.get(leg, 0.0) for v, w in level if side * v[0] > 0.9 * seat[1]]
+            self.assertTrue(out)
+            self.assertGreater(min(out), 0.25)
+        back = [w for v, w in zip(m.verts, m.weights) if abs(v[0]) < 0.02 and v[2] < -0.09 and abs(v[1] - seat[0]) < 0.01]
+        self.assertTrue(back)
+        self.assertGreater(min(w["hips"] for w in back), 0.8)
+
+    def test_his_coat_is_cut_at_the_waist_and_open_on_his_vest(self):
+        cut, torso = self.t["garment"], self.g["torso"]
+        trunk = [v for v in self.tagged("coat", "vest", part="coat")]
+        self.assertAlmostEqual(min(v[1] for v in trunk), cut["cutaway"])
+        hem, under = (max(v[0] for v in trunk if lo < v[1] - cut["cutaway"] < hi)
+                      for lo, hi in ((-1e-9, 1e-9), (1e-4, 6e-4)))
+        self.assertAlmostEqual(hem - under, torso["hem"] / 2, delta=0.001)      # it turns under, flat
+        self.assertAlmostEqual(body.opening(torso, 1.235), torso["opening"][-1][1])
+        m = self.parts["coat"]
+        creases = {}
+        for e in m.sharp:                                       # the coat's edge, and the vest's behind it
+            for v in e:
+                x, y, z = m.verts[v]
+                if 0 < x < 0.06 and 1.26 < y < 1.5:
+                    creases.setdefault(round(y, 5), []).append((x, z))
+        self.assertGreater(len(creases), 5)
+        for y, edge in creases.items():
+            edge.sort()
+            (_, vest), (x, coat) = edge[0], edge[-1]
+            self.assertAlmostEqual(coat - vest, torso["proud"], delta=0.002)
+            self.assertAlmostEqual(x, body.opening(torso, y), delta=0.003)
+
+    def test_his_tails_fall_from_under_his_coat_to_the_back_of_his_knee(self):
+        cut, g = self.t["garment"], self.g["tails"]
+        tails = self.parts["tails"].verts
+        self.assertAlmostEqual(min(v[1] for v in tails), cut["tailsHem"], delta=0.002)
+        self.assertGreater(max(v[1] for v in tails), cut["cutaway"])
+        self.assertAlmostEqual(min(v[2] for v in tails if v[1] < cut["tailsHem"] + 0.002), cut["tailsBack"], delta=0.002)
+        self.assertGreaterEqual(min(abs(v[0]) for v in tails), cut["vent"] - g["thickness"])
+        hem = [v[0] for v in tails if 0 < v[0] and v[1] < cut["tailsHem"] + 0.05]
+        self.assertLessEqual(max(hem), cut["vent"] + cut["tailsWidth"])
+        self.assertAlmostEqual(min(hem), cut["vent"] + g["part"], delta=0.004)      # they part toward the hem
+        front = [v[2] for v in tails if v[1] < self.js["kneeL"][1] + 0.08]
+        self.assertAlmostEqual(max(front), cut["tailsHemFront"], delta=0.002)
+        for w in self.parts["tails"].weights:
+            self.assertLessEqual(set(w), {"hips", "spine"})
+
+    def test_his_tails_hang_clear_of_his_trousers(self):
+        """Below his coat's hem no point of a tail is inside his legs: a line
+        back from it crosses his trousers an even number of times."""
+        legs = self.parts["trousers"]
+        tris = [tuple(legs.verts[v] for v in (f[0], f[k], f[k + 1])) for f in legs.faces for k in range(1, len(f) - 1)]
+        inside = 0
+        for x, y, z in self.parts["tails"].verts:
+            if y > self.t["garment"]["cutaway"] - 0.005 or x < 0:
+                continue
+            x, y, crossed = x + 1.3e-7, y + 1.7e-7, 0
+            for a, b, c in tris:
+                if not min(a[1], b[1], c[1]) <= y <= max(a[1], b[1], c[1]):
+                    continue
+                area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+                if abs(area) < 1e-15:
+                    continue
+                s = ((x - a[0]) * (c[1] - a[1]) - (y - a[1]) * (c[0] - a[0])) / area
+                t = ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) / area
+                if s >= 0 and t >= 0 and s + t <= 1 and a[2] + s * (b[2] - a[2]) + t * (c[2] - a[2]) < z:
+                    crossed += 1
+            inside += crossed % 2
+        self.assertEqual(inside, 0)
+
+    def test_his_collars_stand_round_his_neck_open_at_the_front(self):
+        cut, g = self.t["garment"], self.g["collars"]
+        for name, top in (("shirt", cut["collar"] + g["shirt"]["rise"]), ("coat", cut["collar"])):
+            verts = self.parts[f"{name} collar"].verts
+            with self.subTest(collar=name):
+                self.assertAlmostEqual(max(v[1] for v in verts), top, delta=0.002)
+                self.assertAlmostEqual(max(v[1] for v in verts if v[2] < -0.05), top, delta=0.002)     # high behind
+                middle = [v for v in verts if abs(v[0]) < 0.008 and v[2] > 0]
+                self.assertEqual(middle, [])
+        self.assertLess(cut["collar"] + g["shirt"]["rise"], self.t["head"]["chin"])
+
+    def test_his_lapels_and_buttons_lie_on_his_coat(self):
+        coat = kit.Front(self.parts["coat"])
+        lapels, g = self.parts["lapels"], self.g["lapel"]
+        proud = [v[2] - coat.at(v[0], v[1])[0] for v in lapels.verts]
+        self.assertAlmostEqual(max(proud), g["lift"], delta=0.0005)
+        peak = max(g["rows"], key=lambda r: r[1])
+        self.assertAlmostEqual(max(v[0] for v in lapels.verts), peak[1])
+        self.assertAlmostEqual(max(lapels.verts, key=lambda v: v[0])[1], peak[0])
+        buttons, spec = self.parts["buttons"], self.t["garment"]["buttons"]
+        faces, folds = kit.Front(buttons), kit.Front(lapels)
+        on_lapel = 0
+        for side in (1, -1):
+            for y in spec["y"]:
+                with self.subTest(side=side, y=y):
+                    stands = faces.at(side * spec["x"], y)[0] - coat.at(side * spec["x"], y)[0]
+                    self.assertGreater(stands, 0.8 * self.g["button"]["height"])
+                    self.assertLess(stands, self.g["button"]["height"] + g["lift"] + 0.001)
+                    try:
+                        fold = folds.at(side * spec["x"], y)[0]
+                    except ValueError:
+                        continue                                # this one is on his coat
+                    self.assertGreater(faces.at(side * spec["x"], y)[0] - fold, 0.8 * self.g["button"]["height"])
+                    on_lapel += 1
+        self.assertGreater(on_lapel, 0)
+        under = kit.Front(kit.join([self.parts["coat"], lapels]))
+        for side in (1, -1):                                    # and no lapel's edge covers part of one
+            for y in spec["y"]:
+                for n in range(24):
+                    a = 2 * math.pi * n / 24
+                    at = (side * spec["x"] + 0.0084 * math.cos(a), y + 0.0084 * math.sin(a))
+                    with self.subTest(side=side, y=y, turn=15 * n):
+                        self.assertGreater(faces.at(*at)[0] - under.at(*at)[0], 0.001)
+        for v in buttons.verts[:body.BUTTON_SIDES]:             # nor can you see behind one
+            self.assertLess(v[2], coat.at(v[0], v[1])[0])
+        self.assertEqual(len(fr_parts(buttons.faces)), 2 * len(spec["y"]))
+        wide = max(v[0] for v in buttons.verts) - min(v[0] for v in buttons.verts if v[0] > 0)
+        self.assertAlmostEqual(wide, 2 * spec["radius"], delta=0.0002)
+
+    def test_his_shoes_stand_flat_on_a_crisp_sole(self):
+        m, rows = self.parts["shoes"], len(self.g["shoe"]["rows"])
+        self.assertEqual(len(m.sharp), 2 * 2 * 2 * (rows - 1))  # each shoe's two edges, each edge split by smoothing
+        flat = min(v[1] for v in m.verts)
+        self.assertTrue(any(abs(m.verts[a][1] - flat) < 1e-9 for a, _ in m.sharp))
+        self.assertTrue({v for e in m.sharp for v in e} <= {v for f in m.faces for v in f})
+
+    def test_his_vest_fills_the_opening_and_comes_to_two_points(self):
+        cut = self.t["garment"]
+        v = (self.js["neckBase"][1] + cut["cutaway"]) / 2
+        inner = {}
+        for x, y, _ in self.parts["vest"].verts:
+            if x > 0:
+                inner[round(y, 6)] = min(x, inner.get(round(y, 6), 1.0))
+        for y, x in inner.items():
+            with self.subTest(y=y):
+                (self.assertLess if y < v + 1e-6 else self.assertGreater)(x, 0.001)        # the V, then buttoned
+        low = min(self.parts["vest points"].verts, key=lambda p: (p[1], -p[0]))
+        self.assertAlmostEqual(low[1], cut["vestPoint"])
+        self.assertAlmostEqual(abs(low[0]), cut["vestPoints"], delta=0.0001)
+
+    def test_he_is_built_from_his_design(self):
+        """Change a garment or the table and he changes: the script holds no
+        size of its own."""
+        t, g = copy.deepcopy(self.t), copy.deepcopy(self.g)
+        t["garment"]["tailsHem"] -= 0.1
+        t["joints"]["chest"][3] = 0.17
+        g["hand"]["fingers"][2]["length"] += 0.03
+        m, sizes = body.figure(t, g)
+        self.assertAlmostEqual(min(v[1] for f, tag in zip(m.faces, m.tags) if tag == "coat"
+                                   for v in (m.verts[n] for n in f)), 0.448, delta=0.002)
+        self.assertEqual(sizes["chest"][0], 0.17)
+        self.assertAlmostEqual(body.ring_size([m.verts[v] for v in m.marks["chest"]], "chest")[0], 0.17, delta=0.0005)
+        longest = max(v[0] for v in self.him.verts)
+        self.assertAlmostEqual(max(v[0] for v in m.verts) - longest, 0.03, delta=0.002)
+
+    def test_every_number_of_his_garments_is_read(self):
+        """The scripts are GPL and his design isn't, so his shapes live in
+        design/; a number nothing reads would mean one has slipped back."""
+        seen = set()
+
+        class Read(Mapping):
+            def __init__(self, data, path=()):
+                self.data, self.path = data, path
+
+            def __getitem__(self, key):
+                value, path = self.data[key], (*self.path, key)
+                if isinstance(value, dict):
+                    return Read(value, path)
+                if isinstance(value, list) and isinstance(value[0], dict):
+                    return [Read(v, path) for v in value]
+                seen.add(path)
+                return value
+
+            def __iter__(self):
+                return iter(self.data)
+
+            def __len__(self):
+                return len(self.data)
+
+        def entries(node, path=()):
+            for key, value in node.items():
+                for v in value if isinstance(value, list) and isinstance(value[0], dict) else [value]:
+                    if isinstance(v, dict):
+                        yield from entries(v, (*path, key))
+                    else:
+                        yield (*path, key)
+
+        with mock.patch.object(body, "PASSES", 0):
+            body.figure(self.t, Read(self.g))
+        self.assertEqual(seen, set(entries(self.g)) - {("about",)})
+        self.assertGreater(len(seen), 60)
+
+    def test_rows_join_straight_and_hold_past_their_ends(self):
+        rows = [[2.0, 10.0, 1.0], [1.0, 20.0, 3.0], [0.0, 0.0, 3.0]]
+        self.assertEqual(body.rows_at(rows, 3.0), [10.0, 1.0])
+        self.assertEqual(body.rows_at(rows, 1.5), [15.0, 2.0])
+        self.assertEqual(body.rows_at(rows, 0.25), [5.0, 3.0])
+        self.assertEqual(body.rows_at(rows, -1.0), [0.0, 3.0])
+        self.assertEqual(body.spaced([1.0, 0.7, 0.65], 0.1)[-1], 0.65)
+        gaps = [a - b for a, b in zip(body.spaced([1.0, 0.7, 0.65], 0.1), body.spaced([1.0, 0.7, 0.65], 0.1)[1:])]
+        self.assertEqual([round(x, 6) for x in gaps], [0.1, 0.1, 0.1, 0.05])
+
+    def test_two_builds_are_the_same_whatever_the_hash_seed(self):
+        """Nothing may take its order from a set: Blender's Python ignores
+        PYTHONHASHSEED, so a set's order could differ from build to build."""
+        code = textwrap.dedent("""
+            import hashlib, sys
+            sys.dont_write_bytecode = True
+            sys.path.insert(0, sys.argv[1])
+            import fritz_body, fritz_glyphs
+            rig = fritz_body.rig
+            t, g, f = (rig.load(n + ".json") for n in ("proportions", "garments", "face"))
+            m, sizes = fritz_body.figure(t, g)
+            out = repr((rig.bones(t), rig.helpers(), m.verts, m.weights, m.faces, m.tags, list(m.sharp), m.marks,
+                        sizes, rig.disc(t, f), fritz_glyphs.ring_texture(f)))
+            print(hashlib.sha256(out.encode()).hexdigest())""")
+        seen = set()
+        for seed in ("0", "1", "4242"):
+            done = subprocess.run([sys.executable, "-c", code, str(MODEL)], capture_output=True, text=True,
+                                  env=dict(os.environ, PYTHONHASHSEED=seed), timeout=120, check=True)
+            seen.add(done.stdout.strip())
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(len(seen.pop()), 64)
+
+
+def sheet_reach(joint):
+    """How far the model sheet rounds a joint off past its centre."""
+    return min(joint[3], joint[4])
+
+
+def fr_parts(faces):
+    """How many loose parts these faces make."""
+    parts = []
+    for f in faces:
+        touching = [p for p in parts if p & set(f)]
+        parts = [p for p in parts if not p & set(f)] + [set(f).union(*touching)]
+    return parts
+
+
+if __name__ == "__main__":
+    unittest.main()
