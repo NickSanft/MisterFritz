@@ -4,13 +4,13 @@ import {
   LOADED_CMD, RELOAD_EVENT, loadedArgs, parseStatus, vrmFetchError, type AvatarStatus,
 } from "../avatar/status";
 import {
-  AUTOSTART_STATES, CMD, COMPANION_STATUS_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
-  SETTINGS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIZARD, args, parseAutostart, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound,
+  AUTOSTART_STATES, BRAIN_HOST_EVENT, BRAIN_HOST_STATES, CMD, COMPANION_STATUS_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
+  SETTINGS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIZARD, args, parseAutostart, parseBrainHost, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound,
   parseLayoutView, parseModelInfo, parseOpening, parseSection, parseSettings, parseVoiceStatus, type HookStatus, type ModelInfo,
   type VoiceStatus,
 } from "./api";
 import {
-  AUTOSTART_DOES, CLICKS_DESC, HOTKEY_DOES, PTT_MUTED_LINE, autostartLine, bytesLine, connectionLines, hookLine, hotkeyLine, identityLine, megabytes,
+  AUTOSTART_DOES, CLICKS_DESC, HOTKEY_DOES, PTT_MUTED_LINE, autostartLine, bytesLine, connectionLines, hookLine, hostLines, hotkeyLine, identityLine, megabytes,
   modelLines, onThisPc, orPress, standing, voiceLine, winNamed,
 } from "./view";
 import { COMBOS, contrast, token } from "../shared/testContrast";
@@ -318,8 +318,66 @@ describe("the control window's wire", () => {
     }
   });
 
+  /** Settings › Brain: the brain Fritz runs, read with
+   * `brain_host_status`, switched with `set_brain_hosted`, started anew
+   * with `restart_brain`, and told by `brain:host`, strictly. */
+  it("reads and switches the brain he runs by the shell's commands, strictly", () => {
+    const c = fixture.commands;
+    expect(CMD.brainHostStatus).toBe(c.brainHostStatus.name);
+    expect(c.brainHostStatus.args).toEqual([]);
+    expect(CMD.setBrainHosted).toBe(c.setBrainHosted.name);
+    expect(Object.keys(args.setBrainHosted(true))).toEqual(c.setBrainHosted.args);
+    expect(CMD.restartBrain).toBe(c.restartBrain.name);
+    expect(c.restartBrain.args).toEqual([]);
+    expect(BRAIN_HOST_EVENT).toBe(fixture.events.brainHost);
+    expect([...BRAIN_HOST_STATES]).toEqual(fixture.brainHostStates);
+    const samples = fixture.brainHostSamples;
+    for (const [name, s] of Object.entries(samples)) expect(parseBrainHost(s), name).toEqual(s);
+    const { why: _, ...short } = samples.failed;
+    for (const bad of [
+      null,
+      [],
+      short,
+      { ...samples.failed, extra: 1 },
+      { ...samples.failed, available: "yes" },
+      { ...samples.failed, hosted: 1 },
+      { ...samples.failed, state: "well" },
+      { ...samples.failed, why: 3 },
+      { ...samples.failed, retryIn: -1 },
+      { ...samples.failed, retryIn: 1.5 },
+      { ...samples.failed, lines: "a line" },
+      { ...samples.failed, lines: [1] },
+      { ...samples.failed, url: 3 },
+    ]) {
+      expect(parseBrainHost(bad), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
+  it("says how the brain he runs stands, or leaves it to the link", () => {
+    const at = (name: keyof typeof fixture.brainHostSamples, more = {}) =>
+      hostLines(parseBrainHost({ ...fixture.brainHostSamples[name], ...more }));
+    expect(hostLines(null)).toBeNull();
+    expect(at("none")).toBeNull();
+    expect(at("running")).toBeNull();
+    // Left to the owner, however the one he ran stands meanwhile.
+    expect(at("waiting", { hosted: false })).toBeNull();
+    expect(at("waiting")).toEqual({
+      title: "His brain stopped",
+      detail: "It stopped by itself (status 1). Fritz starts it again in 2 s.",
+      tone: "warn",
+    });
+    expect(at("failed")).toEqual({ title: "His brain isn't running", detail: "Discord refused his bot's token.", tone: "bad" });
+    expect(at("running", { state: "stopping" })).toEqual({ title: "His brain is stopping…", detail: "", tone: "quiet" });
+    for (const state of ["off", "starting"]) {
+      expect(at("running", { state })).toEqual({ title: "His brain is starting…", detail: "It takes a few seconds.", tone: "quiet" });
+      expect(at("waiting", { state })).toEqual({
+        title: "His brain is starting…", detail: "Trying again. It stopped by itself (status 1).", tone: "warn",
+      });
+    }
+  });
+
   it("asks only for the folders the shell opens", () => {
-    for (const which of ["logs", "avatar"] as const) expect(fixture.folders).toContain(args.openFolder(which).which);
+    for (const which of ["logs", "avatar", "brain"] as const) expect(fixture.folders).toContain(args.openFolder(which).which);
   });
 
   const settings = {

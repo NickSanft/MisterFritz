@@ -63,6 +63,7 @@ beforeEach(() => {
     mouse_hook_status: () => HOOK_OUT,
     autostart_status: () => AUTOSTART_OFF,
     voice_status: () => VOICE_NONE,
+    brain_host_status: () => fixture.brainHostSamples.none,
     widget_layout_view: () => fixture.layoutViewSample,
     // Settings › Guild Wars 2 asks what he holds once he's online.
     gw2_ask: () => ({ text: "I hold no Guild Wars 2 key of yours.", enabled: true, held: false }),
@@ -536,6 +537,54 @@ describe("the first run in the control window", () => {
     emit("voice:status", VOICE_THERE);
     await waitFor(() => expect(view.getByText("Here. He speaks his answers to what you ask him aloud.")).toBeInTheDocument());
     expect(view.queryByRole("button", { name: /Fetch/ })).toBeNull();
+  });
+
+  /** Plan 19, I3: the brain Fritz runs, switched and followed. */
+  it("has Fritz run his brain, and shows what the shell says of it", async () => {
+    const { none, running, failed } = fixture.brainHostSamples;
+    const mine = { ...none, available: true };
+    answers.brain_host_status = () => mine;
+    answers.set_brain_hosted = () => null;
+    answers.restart_brain = () => null;
+    answers.open_folder = () => null;
+    const view = render(() => <App />);
+    const choice = (name: string) => view.getByRole("radio", { name });
+    await waitFor(() => expect(choice("One I run myself")).toHaveAttribute("aria-checked", "true"));
+    fireEvent.click(choice("Here, run by Fritz"));
+    await waitFor(() => expect(asked("set_brain_hosted").map((c) => c.args)).toEqual([{ on: true }]));
+    expect(choice("One I run myself")).toHaveAttribute("aria-checked", "true");
+    const tokens = asked("get_token_present").length;
+    emit("brain:host", running);
+    await waitFor(() => expect(choice("Here, run by Fritz")).toHaveAttribute("aria-checked", "true"));
+    expect(view.getByText(`To his brain at ${running.url}.`)).toBeInTheDocument();
+    expect(asked("get_token_present")).toHaveLength(tokens + 1);
+    // Not a status at all: what is shown stays.
+    emit("brain:host", { ...failed, state: "well" });
+    emit("brain:host", failed);
+    await waitFor(() => expect(view.getByText("His brain isn't running")).toBeInTheDocument());
+    fireEvent.click(view.getByRole("button", { name: "Restart" }));
+    fireEvent.click(view.getByRole("button", { name: "Open his log" }));
+    await waitFor(() => expect(asked("restart_brain")).toHaveLength(1));
+    await waitFor(() => expect(asked("open_folder").map((c) => c.args)).toEqual([{ which: "brain" }]));
+    answers.set_brain_hosted = () => {
+      throw "This Fritz came without a brain to run";
+    };
+    fireEvent.click(choice("One I run myself"));
+    await waitFor(() => expect(view.container.querySelector(".problem")).toHaveTextContent(
+      "Couldn't leave his brain to you: This Fritz came without a brain to run",
+    ));
+  });
+
+  it("a read of the brain he runs, sent before the shell's word, can't undo it", async () => {
+    let answer: (v: unknown) => void = () => {};
+    answers.brain_host_status = () => new Promise((r) => (answer = r));
+    const view = render(() => <App />);
+    await waitFor(() => expect(asked("brain_host_status")).toHaveLength(1));
+    emit("brain:host", fixture.brainHostSamples.failed);
+    await waitFor(() => expect(view.getByText("His brain isn't running")).toBeInTheDocument());
+    answer(fixture.brainHostSamples.none);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(view.getByText("His brain isn't running")).toBeInTheDocument();
   });
 
   it("a fetch's first answer, come after the shell's word, can't undo it", async () => {

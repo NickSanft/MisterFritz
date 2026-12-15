@@ -29,6 +29,9 @@ opens it):
 | `avatar\fritz.vrm` | The owner's model, if there is one (or `avatar.vrmPath`) |
 | `tts\` | His voice (Kokoro, espeak-ng, ONNX Runtime), about 137 MB (122 MB fetched), once Settings › Voice or [`scripts/fetch_voice.py`](scripts/fetch_voice.py) has put it there (*His voice*) |
 
+A brain he runs himself keeps its things apart, in
+`%LOCALAPPDATA%\com.divora.fritz\brain\` (*The brain he runs himself*).
+
 The hotkeys are `hotkeys.arrange` (Ctrl+Alt+A), `hotkeys.park`
 (Ctrl+Alt+H), `hotkeys.prompt` (Ctrl+Alt+F) and push-to-talk's
 `hotkeys.ptt` (Ctrl+Alt+V), registered at start and set in Settings ›
@@ -193,6 +196,33 @@ why and when. The protocol's TypeScript (`src/shared/protocol.ts` and its
 fixtures) is generated from the brain's `companion_protocol.py` by
 `python scripts/gen_protocol_ts.py` at the repository's root; the brain's
 pytest fails while they differ.
+
+### The brain he runs himself
+
+An installed Fritz is to come with the brain beside his exe (plan 19; until
+it does, nothing here shows). Settings › Brain then asks *Where his brain
+runs*: *Here, run by Fritz*, or *One I run myself*, which is the default and
+everything above. The address and token of one you run are kept while the
+other is chosen, and the two brains have nothing of each other's: neither
+his memory nor his settings.
+
+Run by Fritz ([`brain_host.rs`](src-tauri/src/brain_host.rs)), it starts
+with him, hidden, and stops as he quits. There is nothing to paste: each
+run of his makes a token and a panel password of its own, which are in no
+file, and each start picks two free ports. The brain is given an environment
+made for it, not this PC's. If it dies he starts it again, after 2, 5, 15 and
+30 seconds, and leaves it at the fifth failure in ten minutes; the row says
+why, with the last it printed, and *Restart* starts it afresh. Asked to stop,
+it has ten seconds; then a Windows job ends it, with all it started, as it
+does if Fritz himself dies. Quit waits for that with his windows, his icon
+and his hotkeys already gone.
+
+| In `%LOCALAPPDATA%\com.divora.fritz\brain\` | What |
+|---|---|
+| `.env` | Its settings, by the names in the repository README's table, read as it starts. Made with `ROOT_USER` alone, and yours from then on |
+| `fritz.db`, `chroma_store\`, `workspaces\`, … | What it keeps, as any brain does |
+| `backups\` | `fritz.db` as it was before each new version first ran, the last three. A new version isn't started while another program has `fritz.db` open |
+| `logs\brain.log` | What it prints (*Open his log*), the part before as `.old` past 2 MiB |
 
 ### Who he is to the brain
 
@@ -684,6 +714,12 @@ token it opens at the first run anyway. In a debug build,
 would, and `FRITZ_SAVE_CLIPS` set to a folder opens the microphone while
 push-to-talk is held and saves each clip there as a WAV, for a live check of
 his ears (a release build reads neither).
+
+A debug build has no brain beside it: `FRITZ_BRAIN_PACK` names one to run, a
+folder made by `python scripts/build_brain_pack.py OUT` at the repository's
+root (a release build never reads it). It uses the same data folder as an
+installed Fritz. `the_real_brain` starts and stops such a pack with a folder
+of its own: `-- --ignored --nocapture the_real_brain`.
 
 His voice's real tests (espeak-ng's and Kokoro's) need the fetched files, so
 they are `#[ignore]`d: run them with `FRITZ_TTS_TEST_DIR` set to the folder

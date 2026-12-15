@@ -8,7 +8,9 @@
 //! `crash.log` (`logs.rs`), `logs\fritz.log` (this run's), and, if the owner
 //! turns it on, `diagnostics\foreground.log`. A model at
 //! `avatar\fritz.vrm`, or wherever `avatar.vrmPath` says, is worn instead of
-//! his own body, which ships with the page.
+//! his own body, which ships with the page. A brain he runs himself
+//! (`brain_host.rs`) keeps its own things apart, in
+//! `%LOCALAPPDATA%\com.divora.fritz\brain\`.
 //!
 //! The study scene's widget layout commands (`place_widget`,
 //! `unplace_widget`, `widget_sizes_seen`, `widget_layout_view`) follow
@@ -17,6 +19,7 @@
 mod audio_in;
 mod autostart;
 mod avatar_state;
+mod brain_host;
 mod companion;
 mod cover;
 mod cursor;
@@ -197,9 +200,22 @@ pub(crate) fn show_avatar(app: &AppHandle) {
     }
 }
 
+/// Fritz is on his way out: the brain he runs may take a few seconds.
+static QUITTING: AtomicBool = AtomicBool::new(false);
+
+/// Whether he is quitting, when nothing more is to be opened.
+pub(crate) fn quitting() -> bool {
+    QUITTING.load(Ordering::SeqCst)
+}
+
 /// The tray's Quit: the mouse hook out first, save, take the shell's mark
-/// off, and go.
+/// off, and go. A brain he runs is seen out first, with nothing left on
+/// screen meanwhile; its job would end it, but in the middle of whatever it
+/// was doing.
 pub(crate) fn quit(app: &AppHandle) {
+    if QUITTING.swap(true, Ordering::SeqCst) {
+        return;
+    }
     hook::stop();
     // The microphone closes with the key, and the key goes with Fritz.
     audio_in::release();
@@ -208,6 +224,25 @@ pub(crate) fn quit(app: &AppHandle) {
     overlay_windows::before_exit(app);
     // The owner's own wallpaper back before the app has gone.
     wallpaper::before_exit();
+    if brain_host::is_up() {
+        for (label, window) in app.webview_windows() {
+            // His own goes altogether: hidden, he'd still say what comes.
+            let _ = if label == OVERLAY_LABEL { window.destroy() } else { window.hide() };
+        }
+        tray::hide(app);
+        let h = app.clone();
+        let spawned = std::thread::Builder::new().name("brain-out".into()).spawn(move || {
+            // Let go of at once: a Fritz started again meanwhile takes them
+            // as he starts, or has none.
+            hotkeys::release(&h);
+            brain_host::see_out();
+            h.exit(0);
+        });
+        match spawned {
+            Ok(_) => return,
+            Err(e) => tracing::warn!(error = %e, "his brain isn't waited for"),
+        }
+    }
     app.exit(0);
 }
 
@@ -215,6 +250,9 @@ pub(crate) fn quit(app: &AppHandle) {
 /// (releases).
 fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
     logs::guard("hotkey", || {
+        if quitting() {
+            return;
+        }
         let pressed = event.state == ShortcutState::Pressed;
         let Some(id) = hotkeys::id_of(shortcut) else {
             return;
@@ -536,6 +574,35 @@ async fn fetch_voice(app: AppHandle, webview: tauri::Webview) -> Result<voice_fe
     )?;
     tracing::info!("voice: fetching");
     Ok(status)
+}
+
+/// Settings › Brain: whether there is a brain for Fritz to run, whether he
+/// runs it, and how it stands (brain_host.rs). Only Fritz's Settings: it
+/// may hold the last lines that brain printed.
+#[tauri::command]
+async fn brain_host_status(webview: tauri::Webview) -> Result<brain_host::Status, String> {
+    from_the_control(webview.label())?;
+    Ok(brain_host::status())
+}
+
+/// Settings › Brain's *Where his brain runs*: on this PC, run by Fritz, or
+/// one the owner runs, at the address and with the token saved for it. His
+/// page connects to the other one. Only Fritz's Settings.
+#[tauri::command]
+async fn set_brain_hosted(app: AppHandle, webview: tauri::Webview, on: bool) -> Result<(), String> {
+    from_the_control(webview.label())?;
+    brain_host::set_hosted(on)?;
+    tracing::info!(on, "his brain is run by Fritz");
+    let _ = app.emit_to(OVERLAY_LABEL, COMPANION_CONFIG_EVENT, ());
+    Ok(())
+}
+
+/// Settings › Brain's *Restart*, of the brain Fritz runs. Only Fritz's
+/// Settings.
+#[tauri::command]
+async fn restart_brain(webview: tauri::Webview) -> Result<(), String> {
+    from_the_control(webview.label())?;
+    brain_host::restart()
 }
 
 /// Set one setting by its camelCase path, from a window or the tray: every
@@ -904,8 +971,10 @@ fn show_control_when_clear(app: AppHandle) {
     }
 }
 
+/// Whether he has a token to connect with: the one the owner saved, or that
+/// of the brain he runs.
 fn token_present() -> bool {
-    companion::read_token(&data_dir()).is_some()
+    brain_host::hosting() || companion::read_token(&data_dir()).is_some()
 }
 
 /// Where the control window's page scrolls to once it has loaded.
@@ -1071,11 +1140,13 @@ fn model_info(
 }
 
 /// The folders the control window opens: `"logs"` is the data folder (the
-/// logs and settings are in it), `"avatar"` where his model goes.
+/// logs and settings are in it), `"avatar"` where his model goes, `"brain"`
+/// what the brain he runs has printed.
 fn folder(which: &str) -> Option<PathBuf> {
     match which {
         "logs" => Some(data_dir()),
         "avatar" => Some(data_dir().join("avatar")),
+        "brain" => Some(brain_host::log_dir()),
         _ => None,
     }
 }
@@ -1190,9 +1261,17 @@ pub struct CompanionConfig {
     pub client_name: String,
 }
 
-fn companion_config_for(s: &Settings, token: Option<String>) -> CompanionConfig {
+/// `hosted` is where the brain Fritz runs answers, and its token: it wins
+/// over the address in the settings and the `saved` token, both for a brain
+/// the owner runs.
+fn companion_config_for(
+    s: &Settings,
+    hosted: Option<(String, String)>,
+    saved: impl FnOnce() -> Option<String>,
+) -> CompanionConfig {
+    let (url, token) = hosted.map_or_else(|| (s.brain.url.clone(), saved()), |(url, token)| (url, Some(token)));
     CompanionConfig {
-        url: s.brain.url.clone(),
+        url,
         token,
         client_id: s.brain.client_id.clone(),
         client_name: s.brain.client_name.clone(),
@@ -1231,7 +1310,8 @@ async fn set_token(app: AppHandle, token: String) -> Result<(), String> {
 #[tauri::command]
 async fn companion_config(webview: tauri::Webview) -> Result<CompanionConfig, String> {
     from_the_avatar(webview.label())?;
-    Ok(companion_config_for(&settings::get(), companion::read_token(&data_dir())))
+    let saved = || companion::read_token(&data_dir());
+    Ok(companion_config_for(&settings::get(), brain_host::connection(), saved))
 }
 
 /// The avatar's page says where the link stands (on every change): kept for
@@ -1781,6 +1861,9 @@ pub fn run() {
             tts_synthesize,
             voice_status,
             fetch_voice,
+            brain_host_status,
+            set_brain_hosted,
+            restart_brain,
             prompt_say,
             prompt_close,
             prompt_ready
@@ -1806,6 +1889,16 @@ pub fn run() {
             {
                 tracing::warn!(error = %e, "couldn't start the look at the Startup folder");
             }
+            // Before any window asks what to connect with. Once his brain
+            // answers, his page is told to connect now: its own tries may
+            // have come to a long wait, and the port is new at every start.
+            let h = handle.clone();
+            brain_host::init(app.package_info().version.to_string(), move |s| {
+                let _ = h.emit_to(CONTROL_LABEL, brain_host::STATUS_EVENT, s);
+                if s.state == brain_host::Standing::Running {
+                    let _ = h.emit_to(OVERLAY_LABEL, COMPANION_CONFIG_EVENT, ());
+                }
+            });
             let s = settings::get();
             hit_shape::init();
             overlay_windows::init(app);
@@ -1957,7 +2050,8 @@ mod tests {
         assert_eq!(events["wallpaperScreen"], crate::wallpaper::SCREEN_EVENT);
         assert_eq!(events["widgetSizes"], crate::widget_layout::SIZES_EVENT);
         assert_eq!(events["voiceStatus"], crate::voice_fetch::STATUS_EVENT);
-        assert_eq!(events.len(), 24, "an event with no Rust half: {events:?}");
+        assert_eq!(events["brainHost"], crate::brain_host::STATUS_EVENT);
+        assert_eq!(events.len(), 25, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -2286,6 +2380,7 @@ mod tests {
         let data = crate::settings::app_dir();
         assert_eq!(super::folder("logs"), Some(data.clone()));
         assert_eq!(super::folder("avatar"), Some(data.join("avatar")));
+        assert_eq!(super::folder("brain"), Some(crate::brain_host::home().join("logs")));
         assert_eq!(super::folder(r"C:\Windows"), None);
         assert_eq!(super::folder(""), None);
     }
@@ -2583,13 +2678,24 @@ mod tests {
         };
         let config = serde_json::to_value(super::companion_config_for(
             &crate::settings::Settings::default(),
-            Some("t0k".into()),
+            None,
+            || Some("t0k".into()),
         ))
         .unwrap();
         assert_eq!(keys(&config), want("companionConfigKeys"));
         assert_eq!(config["token"], "t0k");
-        let none = serde_json::to_value(super::companion_config_for(&crate::settings::Settings::default(), None)).unwrap();
+        let s = crate::settings::Settings::default();
+        let none = serde_json::to_value(super::companion_config_for(&s, None, || None)).unwrap();
         assert_eq!(none["token"], Value::Null);
+        assert_eq!(none["url"], s.brain.url);
+        // The brain Fritz runs, whatever the owner has saved for another:
+        // it has a token without one being saved.
+        let src = include_str!("lib.rs").replace("\r\n", "\n");
+        assert!(src.contains("fn token_present() -> bool {\n    brain_host::hosting() || companion::read_token("));
+        let his = Some(("ws://127.0.0.1:50123/companion".to_owned(), "his".to_owned()));
+        let hosted = super::companion_config_for(&s, his, || panic!("the saved token isn't read"));
+        assert_eq!((hosted.url.as_str(), hosted.token.as_deref()), ("ws://127.0.0.1:50123/companion", Some("his")));
+        assert_eq!((hosted.client_id, hosted.client_name), (s.brain.client_id, s.brain.client_name));
         let status = serde_json::to_value(crate::companion::CompanionStatus::before_any_report(true)).unwrap();
         assert_eq!(keys(&status), want("companionStatusKeys"));
         for (name, sample) in fixture["companionStatusSamples"].as_object().unwrap() {
@@ -2617,6 +2723,9 @@ mod tests {
             ("prompt_close", "from_the_prompt"),
             ("prompt_ready", "from_the_prompt"),
             ("set_hotkey", "from_the_control"),
+            ("brain_host_status", "from_the_control"),
+            ("set_brain_hosted", "from_the_control"),
+            ("restart_brain", "from_the_control"),
             ("avatar_page", "from_the_avatar"),
             ("set_hit_rects", "from_the_avatar"),
         ] {
@@ -2788,6 +2897,39 @@ mod tests {
         let quit = &quit[..quit.find("\n}\n").unwrap()];
         assert!(quit.contains("audio_in::release();"), "{quit}");
         assert!(quit.find("audio_in::release();") < quit.find("app.exit(0)"));
+    }
+
+    /// Quit once, and while the brain he runs is seen out, off the main
+    /// thread and after everything else, neither a hotkey (the microphone's
+    /// among them) nor the tray opens anything.
+    #[test]
+    fn quitting_sees_his_brain_out_with_nothing_opened_meanwhile() {
+        let all = include_str!("lib.rs").replace("\r\n", "\n");
+        let body = |src: &str, sig: &str| {
+            let from = &src[src.find(sig).unwrap_or_else(|| panic!("no {sig}"))..];
+            from[..from.find("\n}\n").unwrap()].to_owned()
+        };
+        let first = |body: &str| body.lines().nth(1).unwrap().trim().to_owned();
+        let quit = body(&all, "pub(crate) fn quit(");
+        assert_eq!(first(&quit), "if QUITTING.swap(true, Ordering::SeqCst) {");
+        let at = |what: &str| quit.find(what).unwrap_or_else(|| panic!("no {what}"));
+        assert!(at("avatar_state::save_now(app);") < at("if brain_host::is_up() {"));
+        assert!(at("wallpaper::before_exit();") < at("if brain_host::is_up() {"));
+        assert!(at("label == OVERLAY_LABEL { window.destroy() } else { window.hide() }") < at("tray::hide(app);"));
+        // On the worker: letting go of a key waits on the main thread.
+        let order = [".spawn(move || {", "hotkeys::release(&h);", "brain_host::see_out();", "h.exit(0);", "    app.exit(0);"];
+        assert!(order.windows(2).all(|w| at(w[0]) < at(w[1])), "{quit}");
+        let keys = body(&all, "fn on_shortcut(");
+        assert!(keys.contains("logs::guard(\"hotkey\", || {\n        if quitting() {\n            return;"), "{keys}");
+        let tray = include_str!("tray.rs").replace("\r\n", "\n");
+        assert!(tray.contains("    if crate::quitting() {\n        return;\n    }\n"), "the tray's menu");
+        // What was on its way as he quit: his window, shown once its page
+        // is ready, and the study scene, homed behind the icons.
+        let windows = include_str!("overlay_windows.rs").replace("\r\n", "\n");
+        assert!(body(&windows, "fn window_effect(").contains("Effect::Show if crate::quitting() => {}"));
+        let wall = include_str!("wallpaper.rs").replace("\r\n", "\n");
+        let home = body(&wall, "fn home_on_main(");
+        assert!(home.find("if STOPPING.load(Ordering::SeqCst) {").unwrap() < home.find("crate::host::create(").unwrap());
     }
 
     /// A shape is kept only for his window as it stands: open, and not on

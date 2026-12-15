@@ -3,7 +3,7 @@ import { fireEvent, render } from "@solidjs/testing-library";
 import fixture from "../avatar/wire.fixture.json";
 import { parseStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
-import { HOTKEY_DEFAULTS } from "./api";
+import { HOTKEY_DEFAULTS, parseBrainHost } from "./api";
 import { Wizard, type WizardProps } from "./Wizard";
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -51,6 +51,22 @@ describe("the first run", () => {
     expect(view.getByLabelText("His token")).toBeInTheDocument();
     expect(view.getByText("Step 1 of 4: Connect his brain")).toHaveAttribute("aria-live", "polite");
     expect(view.queryByRole("button", { name: "Back" })).toBeNull();
+  });
+
+  /** Plan 19, I3: nobody is told to paste a token with nowhere to paste it. */
+  it("says what his brain needs, as it is run", () => {
+    const intro = (host: unknown) => {
+      const brain = { ...mount().props.brain, host: parseBrainHost(host) };
+      const { view } = mount({ brain });
+      const said = view.container.querySelector(".wizard-intro")!.textContent;
+      const token = view.queryByLabelText("His token") !== null;
+      view.unmount();
+      return { said, token };
+    };
+    const { none, running } = fixture.brainHostSamples;
+    expect(intro(none)).toEqual({ said: expect.stringMatching(/^Paste the COMPANION_TOKEN/), token: true });
+    expect(intro({ ...none, available: true })).toEqual({ said: expect.stringMatching(/^Have Fritz run his brain here, or .*COMPANION_TOKEN/), token: true });
+    expect(intro(running)).toEqual({ said: expect.stringMatching(/nothing to paste/), token: false });
   });
 
   it("walks forward and back, each step's heading taking the focus and the line saying where it is", () => {

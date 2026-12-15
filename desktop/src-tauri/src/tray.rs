@@ -317,6 +317,14 @@ pub fn hmenu() -> isize {
     HMENU.load(Ordering::SeqCst)
 }
 
+/// Take his icon away, from Quit, on the main thread: its menu does nothing
+/// any more.
+pub(crate) fn hide(app: &AppHandle) {
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        let _ = tray.set_visible(false);
+    }
+}
+
 /// The tray's own hidden window (tray-icon's `tray_icon_app`), as an
 /// integer; 0 when there is no tray. On the main thread it runs inline.
 pub(crate) fn window(app: &AppHandle) -> isize {
@@ -337,6 +345,9 @@ fn closes_wait(id: &str) -> bool {
 }
 
 fn on_menu_item(app: &AppHandle, id: &str) {
+    if crate::quitting() {
+        return;
+    }
     if closes_wait(id) {
         let open = crate::prompt::waiting_open();
         if open != 0 {

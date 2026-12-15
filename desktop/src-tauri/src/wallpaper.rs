@@ -714,6 +714,11 @@ fn home(app: &AppHandle, i: usize, g: Geometry, layer: Found) {
 /// Main thread.
 #[allow(clippy::too_many_arguments)]
 fn home_on_main(app: &AppHandle, i: usize, gen: u64, label: &str, host: isize, layer: Found, g: Geometry, origin: (i32, i32)) {
+    // Posted before he was asked to quit: the owner's wallpaper is back.
+    if STOPPING.load(Ordering::SeqCst) {
+        heard(i, gen, false);
+        return;
+    }
     // The window first: no host is made over the owner's wallpaper for a
     // window that isn't there.
     let Some(window) = app.get_webview_window(label) else {

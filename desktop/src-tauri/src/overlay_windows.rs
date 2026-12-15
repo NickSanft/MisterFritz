@@ -666,6 +666,8 @@ fn window_effect(shared: &OverlayShared, effect: Effect, n: &impl Native) {
         Effect::ApplyWindow => {
             reconcile_on(shared, n);
         }
+        // His page was loading when he was asked to quit: not shown now.
+        Effect::Show if crate::quitting() => {}
         Effect::Show => show(shared, n),
         Effect::Focus => focus(shared, n),
         Effect::ReturnFocus => return_focus(shared, n),

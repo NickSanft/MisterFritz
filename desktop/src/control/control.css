@@ -182,6 +182,30 @@ input {
 }
 
 /* A control with something beside it: a field and its button. */
+/* The last his brain printed, when it has failed. */
+.printed {
+  margin: 0;
+  padding: var(--s3) var(--s4);
+  max-height: 180px;
+  overflow: auto;
+  background: var(--surface-2);
+  color: var(--text-mid);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.printed + .row {
+  border-top: 1px solid var(--line);
+}
+
+.btn[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .row-line {
   display: flex;
   align-items: center;

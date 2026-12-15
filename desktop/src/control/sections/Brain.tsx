@@ -6,18 +6,40 @@
  * cleared. An Ask goes the same way, through the shell to his page, and the
  * reply shows in his bubble, not here.
  *
- * What it says comes from view.ts (`connectionLines`, `identityLine`).
+ * A Fritz who came with a brain offers to run it (*Where his brain runs*):
+ * then there is no address to give nor token to paste, and the row says how
+ * that brain stands and, once it has failed, the last it printed.
+ *
+ * What it says comes from view.ts (`connectionLines`, `hostLines`,
+ * `identityLine`).
  */
 import { createSignal, Show, type JSX } from "solid-js";
 import type { AvatarStatus } from "../../avatar/status";
 import type { LinkStatus } from "../../shared/companion";
+import { Segmented, type SegmentedOption } from "../../divora/components/Segmented";
 import { Sigil } from "../../divora/sigils/Sigil";
+import type { BrainHost } from "../api";
 import { Row, Section } from "../layout";
-import { connectionLines, identityLine, onThisPc, winNamed } from "../view";
+import { connectionLines, hostLines, identityLine, onThisPc, winNamed } from "../view";
+
+type Runs = "fritz" | "mine";
+const RUNS: SegmentedOption<Runs>[] = [
+  { value: "fritz", label: "Here, run by Fritz" },
+  { value: "mine", label: "One I run myself" },
+];
 
 export interface BrainProps {
-  /** `brain.url` in the settings; null before they are read. */
+  /** Where his brain answers: `brain.url` in the settings, or that of the
+   * one Fritz runs; null before they are read. */
   url: string | null;
+  /** The brain Fritz runs, or could; null before the shell has said. */
+  host?: BrainHost | null;
+  /** Have Fritz run his brain, or leave it to the owner. */
+  setHosted?(on: boolean): void;
+  /** Stop the brain Fritz runs and start it anew. */
+  restart?(): void;
+  /** Open the folder of what that brain printed. */
+  openLog?(): void;
   link: LinkStatus | null;
   avatar: AvatarStatus | null;
   /** null until the shell has said. */
@@ -44,7 +66,12 @@ export function Brain(props: BrainProps): JSX.Element {
   const [asked, setAsked] = createSignal(false);
 
   const url = () => props.url ?? "";
-  const lines = () => connectionLines(props.link, props.avatar, props.tokenPresent, url());
+  const hosted = () => props.host?.hosted === true;
+  const lines = () => hostLines(props.host ?? null) ?? connectionLines(props.link, props.avatar, props.tokenPresent, url());
+  // Neither while it is starting nor while it stops, which a restart is
+  // both of.
+  const restartable = () => ["running", "waiting", "failed"].includes(props.host?.state ?? "");
+  const printed = () => (hosted() ? (props.host?.lines ?? []) : []);
   const who = () => identityLine(props.link);
   const here = () => onThisPc(url());
 
@@ -116,91 +143,132 @@ export function Brain(props: BrainProps): JSX.Element {
       title="Where his mind is"
       desc="His brain does the thinking, on this PC or another; this desk connects to it."
     >
-      <Row
-        title="Where his brain is"
-        desc={props.url === null ? undefined : here() ? "On this PC." : "On another machine."}
-      >
-        <div class="row-line">
-          <Show when={props.url !== null && here()}>
-            <span class="place" title="His brain is on this PC">
-              <Sigil name="shield" size={13} /> On-device
-            </span>
-          </Show>
-          <input
-            type="text"
-            class="field mono brain-url"
-            value={urlDraft() ?? url()}
-            aria-label="His brain's address"
-            spellcheck={false}
-            autocomplete="off"
-            disabled={props.url === null}
-            onInput={(e) => setUrlDraft(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                void commitUrl();
-              } else if (e.key === "Escape") {
-                setUrlDraft(null);
-              }
-            }}
-            onBlur={() => void commitUrl()}
+      <Show when={props.host?.available}>
+        <Row
+          title="Where his brain runs"
+          desc={
+            hosted()
+              ? "On this PC. It starts with Fritz and stops when he quits."
+              : "Wherever you run it. The one Fritz can run here has a memory of its own."
+          }
+        >
+          <Segmented
+            ariaLabel="Where his brain runs"
+            options={RUNS}
+            value={hosted() ? "fritz" : "mine"}
+            onChange={(v) => props.setHosted?.(v === "fritz")}
           />
-        </div>
-      </Row>
-      <Row
-        title="His token"
-        desc={
-          props.tokenPresent
-            ? "Saved. Paste a new one to replace it, or reconnect with this one."
-            : "COMPANION_TOKEN, from the brain's .env. It is kept beside his settings, never shown again."
-        }
-      >
-        <div class="row-line">
-          <input
-            ref={tokenField}
-            type="password"
-            class="field mono"
-            value={token()}
-            placeholder={props.tokenPresent ? "Saved" : "Paste the token"}
-            aria-label="His token"
-            spellcheck={false}
-            autocomplete="off"
-            onInput={(e) => setToken(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                void connect();
-              }
-            }}
-            // A token pasted and left (for the first run's Continue, or
-            // anywhere else) is saved, as the address is: never kept here.
-            // Left for its own Connect, that saves it, once: saved here as
-            // well, the press would land on a Reconnect.
-            onBlur={(e) => {
-              if (pasted() && e.relatedTarget !== connectButton) void connect();
-            }}
-          />
-          <button
-            ref={connectButton}
-            type="button"
-            class="btn btn-secondary"
-            // Busy rather than disabled while it saves: a button disabled
-            // under the focus drops it to the page. `connect` ignores a
-            // second press meanwhile.
-            disabled={!pasted() && props.tokenPresent !== true}
-            aria-busy={saving() || undefined}
-            onClick={() => void connect()}
-            onBlur={(e) => {
-              if (pasted() && e.relatedTarget !== tokenField) void connect();
-            }}
-          >
-            {!pasted() && props.tokenPresent ? "Reconnect" : "Connect"}
-          </button>
-        </div>
-      </Row>
+        </Row>
+      </Show>
+      <Show when={!hosted()}>
+        <Row
+          title="Where his brain is"
+          desc={props.url === null ? undefined : here() ? "On this PC." : "On another machine."}
+        >
+          <div class="row-line">
+            <Show when={props.url !== null && here()}>
+              <span class="place" title="His brain is on this PC">
+                <Sigil name="shield" size={13} /> On-device
+              </span>
+            </Show>
+            <input
+              type="text"
+              class="field mono brain-url"
+              value={urlDraft() ?? url()}
+              aria-label="His brain's address"
+              spellcheck={false}
+              autocomplete="off"
+              disabled={props.url === null}
+              onInput={(e) => setUrlDraft(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void commitUrl();
+                } else if (e.key === "Escape") {
+                  setUrlDraft(null);
+                }
+              }}
+              onBlur={() => void commitUrl()}
+            />
+          </div>
+        </Row>
+        <Row
+          title="His token"
+          desc={
+            props.tokenPresent
+              ? "Saved. Paste a new one to replace it, or reconnect with this one."
+              : "COMPANION_TOKEN, from the brain's .env. It is kept beside his settings, never shown again."
+          }
+        >
+          <div class="row-line">
+            <input
+              ref={tokenField}
+              type="password"
+              class="field mono"
+              value={token()}
+              placeholder={props.tokenPresent ? "Saved" : "Paste the token"}
+              aria-label="His token"
+              spellcheck={false}
+              autocomplete="off"
+              onInput={(e) => setToken(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void connect();
+                }
+              }}
+              // A token pasted and left (for the first run's Continue, or
+              // anywhere else) is saved, as the address is: never kept here.
+              // Left for its own Connect, that saves it, once: saved here as
+              // well, the press would land on a Reconnect.
+              onBlur={(e) => {
+                if (pasted() && e.relatedTarget !== connectButton) void connect();
+              }}
+            />
+            <button
+              ref={connectButton}
+              type="button"
+              class="btn btn-secondary"
+              // Busy rather than disabled while it saves: a button disabled
+              // under the focus drops it to the page. `connect` ignores a
+              // second press meanwhile.
+              disabled={!pasted() && props.tokenPresent !== true}
+              aria-busy={saving() || undefined}
+              onClick={() => void connect()}
+              onBlur={(e) => {
+                if (pasted() && e.relatedTarget !== tokenField) void connect();
+              }}
+            >
+              {!pasted() && props.tokenPresent ? "Reconnect" : "Connect"}
+            </button>
+          </div>
+        </Row>
+      </Show>
       <Row title={lines().title} desc={lines().detail || undefined}>
-        <span classList={{ dot: true, [`tone-${lines().tone}`]: true }} />
+        <div class="row-line">
+          <Show when={hosted()}>
+            <button type="button" class="btn btn-secondary" onClick={() => props.openLog?.()}>
+              Open his log
+            </button>
+            <button
+              type="button"
+              class="btn btn-secondary"
+              // Unavailable rather than disabled: pressed, it is at once,
+              // and a button disabled under the focus drops it to the page.
+              aria-disabled={!restartable() || undefined}
+              onClick={() => restartable() && props.restart?.()}
+            >
+              Restart
+            </button>
+          </Show>
+          <span classList={{ dot: true, [`tone-${lines().tone}`]: true }} />
+        </div>
       </Row>
+      <Show when={printed().length > 0}>
+        <pre class="printed" aria-label="The last his brain printed" tabindex="0">
+          {printed().join("\n")}
+        </pre>
+      </Show>
       <Show when={who()}>
         <Row title="Who he is to it" desc={who()!} />
       </Show>

@@ -297,6 +297,22 @@ pub fn mute(app: &AppHandle, on: bool) -> Option<String> {
     mute_with(&Plugin(app), &BOUND, &h, on)
 }
 
+/// Fritz is quitting: every key let go of, so other apps get the chords,
+/// and a Fritz started meanwhile. In a rebind's turn, from a worker thread
+/// only (the plugin waits on the main thread).
+pub fn release(app: &AppHandle) {
+    let _one = REBINDING.lock().unwrap_or_else(|e| e.into_inner());
+    release_with(&Plugin(app), &BOUND);
+}
+
+fn release_with(keys: &impl Keys, store: &Mutex<Vec<Entry>>) {
+    for (s, id, accel) in with_bound(store, std::mem::take) {
+        if let Err(e) = keys.unregister(s) {
+            tracing::warn!(id, accel, error = %e, "couldn't let go of a hotkey");
+        }
+    }
+}
+
 /// `mute`'s work. Muting takes push-to-talk's entry out of `store` before
 /// letting go of its key, so a press or release still coming for it is no
 /// key of ours; one Windows won't let go of is only logged (muted, it
@@ -404,7 +420,8 @@ mod tests {
 
     use super::{
         bindings, bound_in, check, chord_problem, id_in, muted_refusal, mute_with, parse, rebind_with, refusal,
-        register_with, Entry, Keys, ACTIONS, APPS_OWN_KEYS, NEEDS_A_MODIFIER, PARK, PROMPT, PTT, PTT_MUTED,
+        register_with, release_with, with_bound, Entry, Keys, ACTIONS, APPS_OWN_KEYS, NEEDS_A_MODIFIER, PARK,
+        PROMPT, PTT, PTT_MUTED,
     };
     use crate::overlay_machine::HOTKEY_ARRANGE;
     use crate::settings::{Hotkeys, Settings};
@@ -937,6 +954,20 @@ mod tests {
         assert!(keys.calls().is_empty(), "{:?}", keys.calls());
     }
 
+    /// Quitting, every key goes, out of the list before: one Windows won't
+    /// let go of doesn't keep the rest.
+    #[test]
+    fn quitting_lets_go_of_every_key() {
+        let store = store();
+        let stuck = with_bound(&store, |b| b[0].0);
+        let keys = FakeKeys { watch: Some((&store, "ptt")), stuck: vec![stuck], ..FakeKeys::default() };
+        release_with(&keys, &store);
+        let calls = keys.calls();
+        assert_eq!(calls.len(), ACTIONS.len(), "{calls:?}");
+        assert!(calls.iter().all(|c| c.starts_with("unregister ") && c.ends_with("(the ptt's then: none)")), "{calls:?}");
+        assert!(bound_in(&store).values().all(Option::is_none));
+    }
+
     /// Unmuted, push-to-talk takes the setting's key, or, as at start, the
     /// default when the setting's can't be used; none when neither can, and
     /// none when Windows refuses it. A key Windows won't let go of at mute is
@@ -1043,7 +1074,7 @@ mod tests {
         let def = src.find("fn with_bound<").unwrap();
         let body = &src[def..def + src[def..].find("\n}\n").unwrap()];
         let locks: Vec<usize> = src.match_indices(".lock()").map(|(i, _)| i).collect();
-        assert_eq!(locks.len(), 3, "one in with_bound, and REBINDING's for rebind and mute");
+        assert_eq!(locks.len(), 4, "one in with_bound, and REBINDING's for rebind, mute and release");
         for at in locks {
             let in_with_bound = at > def && at < def + body.len();
             assert!(in_with_bound || src[..at].ends_with("REBINDING"), "a lock outside with_bound: {}", &src[at - 40..at]);
@@ -1058,14 +1089,15 @@ mod tests {
         }
     }
 
-    /// One rebind at a time, and only `rebind` and `mute` take that turn:
-    /// a mute can't come between a rebind's look at the keys and its swap.
+    /// One rebind at a time, and only `rebind`, `mute` and `release` take
+    /// that turn: neither of those can come between a rebind's look at the
+    /// keys and its swap.
     #[test]
-    fn only_rebind_and_mute_take_the_rebinding_lock() {
+    fn only_rebind_mute_and_release_take_the_rebinding_lock() {
         let src = code(include_str!("hotkeys.rs"));
         let uses = src.lines().filter(|l| !l.trim_start().starts_with("//")).filter(|l| l.contains("REBINDING"));
-        assert_eq!(uses.count(), 3, "its static, rebind and mute");
-        for call in ["pub fn rebind(", "pub fn mute("] {
+        assert_eq!(uses.count(), 4, "its static, rebind, mute and release");
+        for call in ["pub fn rebind(", "pub fn mute(", "pub fn release("] {
             let at = src.find(call).unwrap();
             let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
             assert!(body.contains("let _one = REBINDING.lock()"), "{body}");
@@ -1083,6 +1115,7 @@ mod tests {
             ("pub fn bound_now(", "bound_in(&BOUND)"),
             ("pub fn rebind(", "rebind_with(&Plugin(app), &BOUND, &s.hotkeys, action, accel,"),
             ("pub fn mute(", "mute_with(&Plugin(app), &BOUND, &h, on)"),
+            ("pub fn release(", "release_with(&Plugin(app), &BOUND);"),
         ] {
             let at = src.find(call).unwrap_or_else(|| panic!("{call}"));
             let body = &src[at..at + src[at..].find("\n}\n").unwrap()];

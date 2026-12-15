@@ -4,6 +4,7 @@ import { fireEvent, render } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
 import { parseStatus, type AvatarStatus } from "../../avatar/status";
 import type { LinkStatus } from "../../shared/companion";
+import { parseBrainHost, type BrainHost } from "../api";
 import { Brain, type BrainProps } from "./Brain";
 
 const URL = "ws://127.0.0.1:8001/companion";
@@ -339,6 +340,68 @@ describe("Settings › Brain", () => {
     const none = mount({ promptKey: null });
     expect(none.view.getByText("Try him: his answer shows over his head.")).toBeInTheDocument();
     expect(none.view.queryByText(/Anywhere else/)).toBeNull();
+  });
+
+  /** Plan 19, I3: a Fritz who came with a brain offers to run it. */
+  describe("where his brain runs", () => {
+    const host = (name: keyof typeof fixture.brainHostSamples): BrainHost => parseBrainHost(fixture.brainHostSamples[name])!;
+    const choice = (view: ReturnType<typeof mount>["view"], name: string) => view.getByRole("radio", { name });
+
+    it("isn't asked of a Fritz with no brain to run, nor before the shell has said", () => {
+      for (const none of [undefined, null, host("none")]) {
+        const { view, address } = mount({ host: none });
+        expect(view.queryByRole("radiogroup")).toBeNull();
+        expect(address()).toBeInTheDocument();
+        view.unmount();
+      }
+    });
+
+    it("is the owner's choice, and run by Fritz there is no address or token to give", () => {
+      const setHosted = vi.fn();
+      const mine = mount({ host: { ...host("running"), hosted: false, state: "off", url: null }, setHosted });
+      expect(choice(mine.view, "One I run myself")).toHaveAttribute("aria-checked", "true");
+      expect(mine.address()).toBeInTheDocument();
+      expect(mine.view.queryByRole("button", { name: "Restart" })).toBeNull();
+      fireEvent.click(choice(mine.view, "Here, run by Fritz"));
+      expect(setHosted.mock.calls).toEqual([[true]]);
+      mine.view.unmount();
+      const his = mount({ host: host("running"), setHosted });
+      expect(choice(his.view, "Here, run by Fritz")).toHaveAttribute("aria-checked", "true");
+      expect(his.view.queryByLabelText("His brain's address")).toBeNull();
+      expect(his.view.queryByLabelText("His token")).toBeNull();
+      expect(his.view.getByText("Connected")).toBeInTheDocument();
+      fireEvent.click(choice(his.view, "One I run myself"));
+      expect(setHosted.mock.calls).toEqual([[true], [false]]);
+    });
+
+    it("says how the brain Fritz runs stands, and offers its log and a restart", () => {
+      const restart = vi.fn();
+      const openLog = vi.fn();
+      const { view } = mount({ host: host("failed"), link: link("offline"), restart, openLog });
+      expect(view.getByText("His brain isn't running")).toBeInTheDocument();
+      expect(view.getByText("Discord refused his bot's token.")).toBeInTheDocument();
+      expect(view.container.querySelector(".dot.tone-bad")).not.toBeNull();
+      expect(view.getByLabelText("The last his brain printed")).toHaveTextContent("Improper token");
+      fireEvent.click(view.getByRole("button", { name: "Restart" }));
+      expect(restart).toHaveBeenCalledTimes(1);
+      fireEvent.click(view.getByRole("button", { name: "Open his log" }));
+      expect(openLog).toHaveBeenCalledTimes(1);
+    });
+
+    it("doesn't restart one that is starting or stopping", () => {
+      for (const [state, may] of [
+        ["off", false], ["starting", false], ["stopping", false], ["running", true], ["waiting", true], ["failed", true],
+      ] as const) {
+        const restart = vi.fn();
+        const { view } = mount({ host: { ...host("waiting"), state }, restart });
+        const button = view.getByRole("button", { name: "Restart" });
+        expect(button.getAttribute("aria-disabled"), state).toBe(may ? null : "true");
+        fireEvent.click(button);
+        expect(restart, state).toHaveBeenCalledTimes(may ? 1 : 0);
+        expect(view.queryByLabelText("The last his brain printed"), state).toBeNull();
+        view.unmount();
+      }
+    });
   });
 
   it("waits for the settings before the address can be changed", () => {

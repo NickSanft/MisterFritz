@@ -26,7 +26,8 @@
     "widgetGone": "widget:gone",
     "wallpaperScreen": "wallpaper:screen",
     "widgetSizes": "widget:sizes",
-    "voiceStatus": "voice:status"
+    "voiceStatus": "voice:status",
+    "brainHost": "brain:host"
   },
   "hotkeys": {
     "arrange": "avatar:arrange"
@@ -230,6 +231,18 @@
     },
     "fetchVoice": {
       "name": "fetch_voice",
+      "args": []
+    },
+    "brainHostStatus": {
+      "name": "brain_host_status",
+      "args": []
+    },
+    "setBrainHosted": {
+      "name": "set_brain_hosted",
+      "args": ["on"]
+    },
+    "restartBrain": {
+      "name": "restart_brain",
       "args": []
     },
     "powerDisplay": {
@@ -457,6 +470,7 @@
   ],
   "folders": [
     "avatar",
+    "brain",
     "logs"
   ],
   "themeDefaults": {
@@ -537,6 +551,45 @@
     "token",
     "url"
   ],
+  "brainHostStates": ["off", "starting", "running", "waiting", "stopping", "failed"],
+  "brainHostSamples": {
+    "none": {
+      "available": false,
+      "hosted": false,
+      "state": "off",
+      "why": null,
+      "retryIn": null,
+      "lines": [],
+      "url": null
+    },
+    "running": {
+      "available": true,
+      "hosted": true,
+      "state": "running",
+      "why": null,
+      "retryIn": null,
+      "lines": [],
+      "url": "ws://127.0.0.1:50123/companion"
+    },
+    "waiting": {
+      "available": true,
+      "hosted": true,
+      "state": "waiting",
+      "why": "It stopped by itself (status 1).",
+      "retryIn": 2,
+      "lines": [],
+      "url": "ws://127.0.0.1:50123/companion"
+    },
+    "failed": {
+      "available": true,
+      "hosted": true,
+      "state": "failed",
+      "why": "Discord refused his bot's token.",
+      "retryIn": null,
+      "lines": ["Improper token"],
+      "url": "ws://127.0.0.1:50123/companion"
+    }
+  },
   "companionStatusKeys": [
     "displayName",
     "identity",

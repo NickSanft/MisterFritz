@@ -149,7 +149,12 @@ Each is one commit or two, with the owner's review.
     - **Compiled files are in the pack**, for 170 MB of it. The plan had them kept in his data folder, but the processes he reads files in aren't told of that, and wrote 1,900 of them into the program's folder.
 - **I3. The desk runs the brain (L).** `brain_host.rs`, the job object, pairing, ports, the log, backups, *Where his brain runs*.
   - *For the pack:* start `brain\python\python.exe` on `brain\app\main_discord.py` with `-X utf8`, `NLTK_DATA` and `AUTO_DOWNLOAD_NLTK=false`, and an environment made for him, as a few `PYTHON*` settings still reach Python. He answers 2.7 s after his start here, the first time as every time.
-  - *To settle there:* with a proxy set in Windows, the brain's own Ollama client (httpx) sends even `127.0.0.1` to it, so an office PC would pass setup and then get no answer from him. The setup steps go to this PC directly.
+  - *To settle there:* with a proxy set in Windows, the brain's own Ollama client (httpx) sends even `127.0.0.1` to it, so an office PC would pass setup and then get no answer from him. The setup steps go to this PC directly. *Settled:* he now names this PC in `NO_PROXY` himself, however he is run.
+  - *As built:* off until chosen (`brain.hosted`), and offered only when there is a pack beside the exe, so nothing shows before I6. A real pack answers 2.6 s after its start under the desk, and stops in half a second.
+    - It runs `main_local.py` alone for now. `main_discord.py` comes with I4, where a Discord token has somewhere to be kept; that it isn't started again on statuses 3 and 4 is in already.
+    - A brain that never answers is ended after two minutes, not three: five of those then fit in the ten minutes, so he gives up on that too.
+    - The token and the panel's password are made at each run of Fritz and kept nowhere. `secrets.bin` is then I4's, for the Discord token.
+    - **Left to the later slices:** *Open his panel* (I5's rows), the offer to connect to a brain already on port 8001 (I4's first step), and the installer waiting for him at an upgrade (I6).
 - **I4. Setup: Ollama, models and Discord (L).** Steps 1 to 3, and the sealed secrets. *Checked live with a Discord token the owner pastes; Claude never enters one.*
 - **I5. Setup: his settings and Guild Wars 2 (M).** Steps 4 and 5, the rows in Settings › Brain, the whole run in order.
 - **I6. Publishing (M).** `installer.yml`, the README's *Install* section put first, the licence files, About's link. Then a hand run, the owner installs that build, and the first tag. **Both the run and the tag need the owner's say.**

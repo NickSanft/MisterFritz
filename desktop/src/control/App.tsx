@@ -17,11 +17,11 @@ import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { STATUS_EVENT, parseStatus, type AvatarStatus } from "../avatar/status";
 import {
-  COMPANION_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIZARD, arrange,
-  autostartStatus, avatarModel, avatarStatus, companionConnect, companionSay, companionStatus, controlOpening, fetchVoice, getSettings, gw2Ask,
-  getTokenPresent, hotkeysBound, mouseHookStatus, openFolder, parseCompanionStatus, parseHookStatus, parseLayoutView,
-  parseSettings, parseVoiceStatus, placeWidget, reloadModel, setAutostart, setHotkey, setParked, setSetting, setToken, unplaceWidget,
-  voiceStatus, widgetLayoutView, type AutostartStatus, type ControlSettings, type HookStatus, type HotkeyAction, type HotkeysBound, type LayoutView,
+  BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIZARD, arrange,
+  autostartStatus, avatarModel, avatarStatus, brainHostStatus, companionConnect, companionSay, companionStatus, controlOpening, fetchVoice, getSettings, gw2Ask,
+  getTokenPresent, hotkeysBound, mouseHookStatus, openFolder, parseBrainHost, parseCompanionStatus, parseHookStatus, parseLayoutView,
+  parseSettings, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, unplaceWidget,
+  voiceStatus, widgetLayoutView, type AutostartStatus, type BrainHost, type ControlSettings, type HookStatus, type HotkeyAction, type HotkeysBound, type LayoutView,
   type ModelInfo, type VoiceStatus,
 } from "./api";
 import type { LinkStatus } from "../shared/companion";
@@ -116,6 +116,18 @@ export function App(): JSX.Element {
       }, (e) => setVoiceUnread(`Couldn't fetch his voice: ${typeof e === "string" ? e : String(e)}`));
     },
   });
+  /** The brain Fritz runs, or could, for Settings › Brain: read with the
+   * rest, and kept up to date by the shell's word. */
+  const [host, setHost] = createSignal<BrainHost | null>(null);
+  let hostEvents = 0;
+  const readHost = (): void => {
+    const heard = hostEvents;
+    void brainHostStatus().then((h) => {
+      if (h && heard === hostEvents) setHost(h);
+    }, () => {});
+  };
+  /** Where his brain answers: the one Fritz runs, else the settings'. */
+  const brainUrl = () => (host()?.hosted ? host()!.url : null) ?? settings()?.brain.url ?? null;
   /** The primary monitor and the scene's cards, for Layout: read with the
    * rest, and kept up to date by the shell's word as the cards or the
    * primary monitor change. */
@@ -179,6 +191,7 @@ export function App(): JSX.Element {
     readLayout();
     readAutostart();
     readVoice();
+    readHost();
   };
 
   const unlisten: Promise<UnlistenFn>[] = [];
@@ -222,6 +235,15 @@ export function App(): JSX.Element {
       voiceEvents += 1;
       setVoiceUnread(null);
       setVoice(v);
+    }));
+    // The brain Fritz runs stands otherwise; run by him or not any more,
+    // whether there is a token to connect with changes too.
+    unlisten.push(listen<unknown>(BRAIN_HOST_EVENT, (e) => {
+      const h = parseBrainHost(e.payload);
+      if (!h) return;
+      hostEvents += 1;
+      setHost(h);
+      void getTokenPresent().then(setTokenPresent, () => {});
     }));
     // The avatar's page says where the brain's link stands, on every change.
     unlisten.push(listen<unknown>(COMPANION_STATUS_EVENT, (e) => {
@@ -285,7 +307,11 @@ export function App(): JSX.Element {
 
   /** The sections' props, which the first run's steps share. */
   const brainProps = (): BrainProps => ({
-    url: settings()?.brain.url ?? null,
+    url: brainUrl(),
+    host: host(),
+    setHosted: (on) => void attempt(on ? "have Fritz run his brain" : "leave his brain to you", () => setBrainHosted(on)),
+    restart: () => void attempt("restart his brain", restartBrain),
+    openLog: () => void attempt("open his log", () => openFolder("brain")),
     link: link(),
     avatar: status(),
     tokenPresent: tokenPresent(),
@@ -433,7 +459,7 @@ export function App(): JSX.Element {
             </Section>
 
             <Gw2
-              url={settings()?.brain.url ?? null}
+              url={brainUrl()}
               link={link()}
               ask={(action, key) =>
                 gw2Ask(action, key).then(

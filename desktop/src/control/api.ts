@@ -35,6 +35,9 @@ export const CMD = {
   setAutostart: "set_autostart",
   voiceStatus: "voice_status",
   fetchVoice: "fetch_voice",
+  brainHostStatus: "brain_host_status",
+  setBrainHosted: "set_brain_hosted",
+  restartBrain: "restart_brain",
   placeWidget: "place_widget",
   unplaceWidget: "unplace_widget",
   widgetLayoutView: "widget_layout_view",
@@ -68,8 +71,10 @@ export const WIDGET_SIZES_EVENT = "widget:sizes";
 /** A fetch of his voice moved on (each new file and each MB), or ended:
  * the voice's status, anew. */
 export const VOICE_STATUS_EVENT = "voice:status";
+/** The brain Fritz runs stands otherwise: its status, anew. */
+export const BRAIN_HOST_EVENT = "brain:host";
 
-export type Folder = "logs" | "avatar";
+export type Folder = "logs" | "avatar" | "brain";
 
 /** The window's sections, by their ids, in order: what `control_opening`
  * may answer (the shell's CONTROL_SECTIONS; the fixture holds both). */
@@ -245,6 +250,49 @@ export function parseVoiceStatus(v: unknown): VoiceStatus | null {
   return { installed: o.installed, missing: [...(o.missing as string[])], fetching, failed: o.failed, size: o.size };
 }
 
+export const BRAIN_HOST_STATES = ["off", "starting", "running", "waiting", "stopping", "failed"] as const;
+export type BrainHostState = (typeof BRAIN_HOST_STATES)[number];
+
+/** The brain Fritz runs, as `brain_host_status` reports it (the shell's
+ * brain_host::Status). */
+export interface BrainHost {
+  /** This Fritz came with a brain to run. */
+  available: boolean;
+  /** The owner has him run it. */
+  hosted: boolean;
+  state: BrainHostState;
+  /** Why it failed last, until it answers again. */
+  why: string | null;
+  /** Seconds until it is started again, as this was said. */
+  retryIn: number | null;
+  /** The last it printed, when it isn't started again by itself. */
+  lines: string[];
+  /** Where it answers, while `hosted`. */
+  url: string | null;
+}
+
+/** The shell's word on the brain it runs, or null when it isn't one:
+ * exactly its keys, each of its kind. */
+export function parseBrainHost(v: unknown): BrainHost | null {
+  const o = obj(v);
+  if (!o || Object.keys(o).sort().join() !== "available,hosted,lines,retryIn,state,url,why") return null;
+  if (typeof o.available !== "boolean" || typeof o.hosted !== "boolean") return null;
+  if (!(BRAIN_HOST_STATES as readonly unknown[]).includes(o.state)) return null;
+  if (o.why !== null && typeof o.why !== "string") return null;
+  if (o.retryIn !== null && !count(o.retryIn)) return null;
+  if (!Array.isArray(o.lines) || !o.lines.every((l) => typeof l === "string")) return null;
+  if (o.url !== null && typeof o.url !== "string") return null;
+  return {
+    available: o.available,
+    hosted: o.hosted,
+    state: o.state as BrainHostState,
+    why: o.why,
+    retryIn: o.retryIn,
+    lines: [...(o.lines as string[])],
+    url: o.url,
+  };
+}
+
 /** The mouse hook, as `mouse_hook_status` reports it: in or out and why,
  * and its counts. Never a point. */
 export interface HookStatus {
@@ -347,6 +395,7 @@ export const args = {
   setSetting: (path: string, value: unknown) => ({ path, value }),
   setParked: (on: boolean) => ({ on }),
   openFolder: (which: Folder) => ({ which }),
+  setBrainHosted: (on: boolean) => ({ on }),
   mode: (mode: "arrange" | "locked") => ({ mode }),
   setToken: (token: string) => ({ token }),
   companionSay: (text: string) => ({ text }),
@@ -409,6 +458,22 @@ export async function voiceStatus(): Promise<VoiceStatus | null> {
  * shell, told by VOICE_STATUS_EVENT), or the shell's refusal. */
 export async function fetchVoice(): Promise<VoiceStatus | null> {
   return parseVoiceStatus(await invoke<unknown>(CMD.fetchVoice));
+}
+
+/** The brain Fritz runs now. */
+export async function brainHostStatus(): Promise<BrainHost | null> {
+  return parseBrainHost(await invoke<unknown>(CMD.brainHostStatus));
+}
+
+/** Have Fritz run his brain, or leave that to the owner; what comes of it
+ * is told by BRAIN_HOST_EVENT. */
+export async function setBrainHosted(on: boolean): Promise<void> {
+  await invoke(CMD.setBrainHosted, args.setBrainHosted(on));
+}
+
+/** Stop the brain Fritz runs and start it anew. */
+export async function restartBrain(): Promise<void> {
+  await invoke(CMD.restartBrain);
 }
 
 export async function getSettings(): Promise<ControlSettings | null> {

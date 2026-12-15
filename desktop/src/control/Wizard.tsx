@@ -29,6 +29,11 @@ const INTROS: Record<WizardStep, string> = {
   ready: "Summon him, and he appears on your desktop. Anything below that isn't ready yet can be seen to in Settings.",
 };
 
+/** The first step's, for a Fritz who came with a brain to run. */
+const BRAIN_HERE = "Fritz runs his brain on this PC, so there is nothing to paste. Once he's connected, try him with a question.";
+const BRAIN_CHOICE =
+  "Have Fritz run his brain here, or connect him to one you run: paste the COMPANION_TOKEN from its .env. Then try him with a question.";
+
 export interface WizardProps {
   brain: BrainProps;
   model: ModelRowsProps;
@@ -52,6 +57,11 @@ export function Wizard(props: WizardProps): JSX.Element {
   const [summoning, setSummoning] = createSignal(false);
   let heading: HTMLHeadingElement | undefined;
   const at = () => WIZARD_STEPS.indexOf(step());
+  const intro = () => {
+    const host = props.brain.host;
+    if (step() !== "brain" || !host?.available) return INTROS[step()];
+    return host.hosted ? BRAIN_HERE : BRAIN_CHOICE;
+  };
   const go = (s: WizardStep | null) => {
     if (!s) return;
     setStep(s);
@@ -106,7 +116,7 @@ export function Wizard(props: WizardProps): JSX.Element {
           <h2 class="wizard-title" tabindex="-1" ref={heading}>
             {STEP_TITLES[step()]}
           </h2>
-          <p class="wizard-intro">{INTROS[step()]}</p>
+          <p class="wizard-intro">{intro()}</p>
           <Switch>
             <Match when={step() === "brain"}>
               <Brain {...props.brain} />

@@ -4,7 +4,8 @@
  */
 import type { AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
-import type { AutostartStatus, HookStatus, HotkeyAction, ModelInfo, VoiceStatus } from "./api";
+import type { AutostartStatus, BrainHost, HookStatus, HotkeyAction, ModelInfo, VoiceStatus } from "./api";
+import { connectionLines, type ConnectionLines } from "../shared/link";
 
 /** Whether the brain's address is this PC (a loopback host): shared/companion's,
  * beside privateUrl, which Settings › Guild Wars 2 asks. */
@@ -182,7 +183,34 @@ export function modelLines(m: ModelInfo | null): ModelLines {
   };
 }
 
-export { connectionLines, type ConnectionLines } from "../shared/link";
+export { connectionLines, type ConnectionLines };
+
+/** Settings › Brain: how the brain Fritz runs stands, or null when that is
+ * for the link to say: it runs, or Fritz doesn't run it. */
+export function hostLines(h: BrainHost | null): ConnectionLines | null {
+  if (!h?.hosted) return null;
+  switch (h.state) {
+    case "running":
+      return null;
+    case "waiting":
+      return {
+        title: "His brain stopped",
+        detail: `${h.why ?? ""} Fritz starts it again in ${h.retryIn ?? 0} s.`.trim(),
+        tone: "warn",
+      };
+    case "failed":
+      return { title: "His brain isn't running", detail: h.why ?? "", tone: "bad" };
+    case "stopping":
+      return { title: "His brain is stopping…", detail: "", tone: "quiet" };
+    case "off":
+    case "starting":
+      return {
+        title: "His brain is starting…",
+        detail: h.why ? `Trying again. ${h.why}` : "It takes a few seconds.",
+        tone: h.why ? "warn" : "quiet",
+      };
+  }
+}
 
 /** What each of his keys does. */
 export const HOTKEY_DOES: Record<HotkeyAction, string> = {

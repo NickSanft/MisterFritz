@@ -76,7 +76,8 @@ pub fn migrate(s: &mut Settings) -> Vec<String> {
 /// muted (the tray's Mute, which lets go of its key, or takes it again); the
 /// version is the file's, not a preference; and starting with Windows is
 /// the Startup folder's shortcut, set with `set_autostart` (autostart.rs).
-const READ_ONLY: [&str; 5] = ["version", "avatar.rect", "avatar.parked", "audio.muted", "autostart"];
+const READ_ONLY: [&str; 6] =
+    ["version", "brain.hosted", "avatar.rect", "avatar.parked", "audio.muted", "autostart"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -119,6 +120,10 @@ impl Default for Settings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Brain {
+    /// Run by Fritz himself (brain_host.rs), when he came with one: `url`
+    /// and the saved token then wait for a brain the owner runs. Set with
+    /// `set_brain_hosted`.
+    pub hosted: bool,
     pub url: String,
     /// The protocol's `ClientId`: `^[a-z0-9][a-z0-9-]{0,31}$`.
     pub client_id: String,
@@ -129,6 +134,7 @@ impl Default for Brain {
     fn default() -> Self {
         let machine = std::env::var("COMPUTERNAME").unwrap_or_default();
         Self {
+            hosted: false,
             url: "ws://127.0.0.1:8001/companion".to_owned(),
             client_id: client_id_from(&machine),
             client_name: if machine.trim().is_empty() {
@@ -1530,7 +1536,9 @@ mod tests {
             ("avatar.nonsense", json!(1), "no setting"),
             ("avatar.lookatCursor", json!("yes"), "avatar.lookatCursor"),
             ("avatar.clicks", json!("yes"), "avatar.clicks"),
-            ("brain", json!({"url": "ws://elsewhere/companion"}), "set whole"),
+            ("brain.hosted", json!(true), "kept by Fritz"),
+            ("brain", json!({"url": "ws://elsewhere/companion"}), "Fritz keeps himself"),
+            ("theme", json!({"mood": "ink"}), "set whole"),
             ("avatar", serde_json::to_value(Avatar::default()).unwrap(), "Fritz keeps himself"),
             ("theme", json!("dark"), "group of settings"),
             ("theme.mood", json!("violet"), "theme.mood"),
