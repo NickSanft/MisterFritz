@@ -12,12 +12,16 @@ export function Row(props: {
   desc?: string;
   /** Said in place of `desc`, as an alert: what went wrong on this row. */
   alert?: string | null;
+  /** The title says how something goes: a change of it is read out. */
+  live?: boolean;
   children?: JSX.Element;
 }): JSX.Element {
   return (
     <div class="row">
       <div class="row-text">
-        <div class="row-title">{props.title}</div>
+        <div class="row-title" aria-live={props.live ? "polite" : undefined}>
+          {props.title}
+        </div>
         <Show
           when={props.alert}
           fallback={

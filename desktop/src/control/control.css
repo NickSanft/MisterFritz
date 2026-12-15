@@ -401,6 +401,55 @@ input {
   flex: 1;
 }
 
+.wizard-content .panel + .panel,
+.wizard-content .panel + .section,
+.wizard-content .panel + [role="group"] > .panel {
+  margin-top: var(--s4);
+}
+
+/* How far a download is, under its row: filled to --share, with nothing in
+   it that moves by itself. The fill in the text's own colour, which stands
+   out from the track in every theme. */
+.fetching {
+  height: 6px;
+  margin: 0 var(--s4) var(--s4);
+  border-radius: 999px;
+  border: 1px solid var(--text-mid);
+  background: linear-gradient(var(--text-hi), var(--text-hi)) 0 0 / var(--share) 100% no-repeat;
+  overflow: hidden;
+}
+
+@media (forced-colors: active) {
+  .fetching {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+    background: linear-gradient(Highlight, Highlight) 0 0 / var(--share) 100% no-repeat Canvas;
+  }
+}
+
+/* What the owner does on a page of somebody else's. */
+.to-do {
+  margin: 0;
+  padding: var(--s4) var(--s4) var(--s4) calc(var(--s4) + 1.6em);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+
+.to-do li::marker {
+  font-family: var(--font-mono);
+  color: var(--text-mid);
+}
+
+.bot-token {
+  width: 220px;
+}
+
+.bot-owner {
+  width: 200px;
+}
+
 /* Settings › Layout (sections/Layout.tsx): a small copy of the main
    screen's work area, a chip for each of the study scene's cards. */
 .layout-editor {

@@ -1,0 +1,143 @@
+import { describe, expect, it } from "vitest";
+import { MINDS, needs, type Mind, type SetupModels, type SetupOllama, type SetupStatus } from "./setup";
+import { DONE, OLLAMA, STATUS } from "./setupFake";
+import { bytesSaid, cardLine, fetchRow, isDiscordId, learnedLine, mindLine, mindOf, ownerLine, toGet } from "./setupView";
+
+const IDLE: SetupModels = { running: false, names: [], model: null, doing: null, done: null, total: null, failed: null, finished: false };
+const EMPTY: SetupOllama = {
+  version: "0.40.22",
+  models: [["gpt-oss", 13_793e6], ["llama3.2", 2_019e6], ["llava", 4_733e6], ["mxbai-embed-large", 670e6]].map(
+    ([name, download]) => ({ name: name as string, ready: false, download: download as number }),
+  ),
+};
+const ready = (...names: string[]): SetupOllama => ({
+  ...EMPTY, models: EMPTY.models.map((m) => (names.includes(m.name) ? { ...m, ready: true, download: 0 } : m)),
+});
+const FRESH: SetupStatus = { ...STATUS, advised: "large", mind: null };
+
+describe("what setup says of this PC", () => {
+  it("says sizes as a download's are said", () => {
+    expect([13_793e6, 1e9, 999_999_999, 670e6, 1].map(bytesSaid)).toEqual(["13.8 GB", "1.0 GB", "1000 MB", "670 MB", "1 MB"]);
+  });
+
+  it("names the card, and says when he'd think slowly", () => {
+    expect(cardLine({ name: "NVIDIA GeForce RTX 5080 Laptop GPU", memory: 16_780_361_728 })).toBe("Your NVIDIA GeForce RTX 5080 Laptop GPU has 16 GB.");
+    // A 16 GB card that keeps some to itself is a 16 GB card still.
+    expect(cardLine({ name: "Card", memory: 15.6 * 2 ** 30 })).toBe("Your Card has 16 GB.");
+    expect(cardLine({ name: "Intel Graphics", memory: 128 * 2 ** 20 })).toMatch(/^Your Intel Graphics has no memory of its own.*slowly/);
+    expect(cardLine(null)).toMatch(/^No graphics card was found.*slowly/);
+  });
+
+  it("says what each choice is, which suits the card, and that the small one is less able", () => {
+    const said = (advised: Mind, gb = 16) => MINDS.map((m) => mindLine({ ...FRESH, advised, card: { name: "Card", memory: gb * 2 ** 30 } }, m));
+    expect(said("large")).toEqual([
+      expect.stringMatching(/him at his best\. It suits this card\.$/),
+      expect.stringMatching(/It wants a card with 24 GB\.$/),
+      expect.stringMatching(/less able with it\.$/),
+    ]);
+    expect(said("small")[0]).toMatch(/It wants a card with 16 GB\.$/);
+    expect(said("small")[2]).toMatch(/less able with it\. It suits this card\.$/);
+    expect(said("both")[1]).toMatch(/It suits this card\.$/);
+    // Advised for want of a card, or on one with no memory, nothing suits it.
+    expect(said("small", 0.1)[2]).toMatch(/less able with it\.$/);
+    expect(mindLine({ ...FRESH, advised: "small", card: null }, "small")).toMatch(/^No graphics card was found.*less able with it\.$/);
+  });
+
+  it("knows the choice a download was for, pictures or not", () => {
+    for (const m of MINDS) for (const p of [true, false]) expect(mindOf(needs(m, p))).toBe(m);
+    expect(mindOf([])).toBeNull();
+    expect(mindOf(["llava"])).toBeNull();
+  });
+
+  it("counts what is still to get", () => {
+    expect(toGet(null, ["gpt-oss"])).toBeNull();
+    expect(toGet(EMPTY, needs("large", false))).toEqual({ bytes: 14_463e6, ready: false });
+    expect(toGet(ready("mxbai-embed-large"), needs("large", false))).toEqual({ bytes: 13_793e6, ready: false });
+    expect(toGet(ready("mxbai-embed-large", "gpt-oss"), needs("large", false))).toEqual({ bytes: 0, ready: true });
+    // Downloaded, and not made yet: nothing to get, and not ready.
+    const there = { ...EMPTY, models: EMPTY.models.map((m) => ({ ...m, download: 0 })) };
+    expect(toGet(there, needs("large", false))).toEqual({ bytes: 0, ready: false });
+    // One it says nothing of can't be ready.
+    expect(toGet({ ...EMPTY, models: [] }, needs("large", false))!.ready).toBe(false);
+  });
+
+  it("knows a Discord account's number from a name", () => {
+    expect(["223456789012345678", "123456789012345", "12345678901234567890"].every(isDiscordId)).toBe(true);
+    expect(["nick", "", "12345678901234", "123456789012345678901", "2234567890123456 8", "+23456789012345678"].some(isDiscordId)).toBe(false);
+  });
+
+  it("says where what he learned goes: along the first time, and never again", () => {
+    expect(learnedLine(null, "2")).toBe("What he learned of you at this desk goes to that account.");
+    expect(learnedLine("1", "2")).toBe("What he has learned so far stays with the account before it, 1.");
+    expect(learnedLine("2", "2")).toBe("");
+  });
+
+  it("says who his owner is there", () => {
+    const bot = { bot: "Fritz", applicationId: "1", owner: { id: "223456789012345678", name: "Nick" }, messageContent: true };
+    expect(ownerLine("223456789012345678", bot)).toMatch(/^Nick\. He knows you/);
+    expect(ownerLine("323456789012345678", bot)).toMatch(/^The account 323456789012345678\. He knows you/);
+    expect(ownerLine("323456789012345678", null)).toMatch(/^The account 323456789012345678\./);
+    expect(ownerLine(null, bot)).toMatch(/isn't a Discord account/);
+  });
+});
+
+describe("the row his models are got by", () => {
+  const row = (models: Partial<SetupModels> = {}, ollama: SetupOllama | null = EMPTY, status = FRESH, mind: Mind = "large", pictures = false) =>
+    fetchRow(status, { ...IDLE, ...models }, ollama, mind, pictures);
+  const names = needs("large", false);
+
+  it("offers the download, with its size", () => {
+    expect(row()).toMatchObject({ title: "Fetch them", detail: "14.5 GB to download.", act: "get", label: "Download", share: null, alert: null });
+    expect(row({}, EMPTY, FRESH, "small", true).detail).toBe("7.4 GB to download.");
+    expect(row({}, null).detail).toBe("");
+  });
+
+  it("offers those that are here already without a download", () => {
+    expect(row({}, ready(...names))).toMatchObject({ title: "They are here already", act: "get", label: "Use these" });
+    // Downloaded by somebody else, and not set up for him yet.
+    const there = { ...EMPTY, models: EMPTY.models.map((m) => ({ ...m, download: 0 })) };
+    expect(row({}, there).label).toBe("Use these");
+  });
+
+  it("says how far a download is", () => {
+    const at = { running: true, names, model: "gpt-oss", doing: "downloading", done: 6_300e6, total: 13_793e6 };
+    expect(row(at)).toMatchObject({ title: "Fetching gpt-oss, 2 of 2", detail: "6.3 GB of 13.8 GB (45%).", act: "stop", label: "Stop" });
+    expect(row(at).share).toBeCloseTo(0.4567, 3);
+    expect(row({ ...at, done: 14_000e6 }).share).toBe(1);
+    // Nothing counted yet, or nothing to count: no bar, and no 0 of 0.
+    for (const odd of [{ done: null }, { total: null }, { total: 0, done: 0 }]) {
+      expect(row({ ...at, ...odd })).toMatchObject({ share: null, detail: "Asking Ollama for it.", act: "stop" });
+    }
+    expect(row({ ...at, done: 0 }).share).toBe(0);
+    expect(row({ ...at, doing: "checking" })).toMatchObject({ share: null, detail: expect.stringMatching(/^Checking/) });
+    expect(row({ ...at, doing: "making" }).detail).toMatch(/^Setting it up/);
+    expect(row({ running: true, names }).title).toBe("Fetching his models");
+  });
+
+  it("says why it failed, and where it was stopped", () => {
+    const failed = { why: "cut_off", say: "Ollama stopped answering." };
+    expect(row({ names, failed })).toMatchObject({ title: "His models didn't all come", alert: failed.say, act: "get", label: "Try again" });
+    expect(row({ names })).toMatchObject({ title: "Stopped", act: "get", label: "Go on", detail: expect.stringMatching(/^14\.5 GB to download\. It goes on/) });
+    expect(row({ names }, null).detail).toMatch(/^It goes on/);
+    // Of another choice, neither says anything.
+    expect(row({ names, failed }, EMPTY, FRESH, "small").title).toBe("Fetch them");
+    expect(row({ names }, EMPTY, FRESH, "small").title).toBe("Fetch them");
+  });
+
+  it("is done once he thinks with them, and only then", () => {
+    const has: SetupStatus = { ...FRESH, mind: "large" };
+    const done = { title: "He has his models", act: null, label: "Ready", tone: "ok" };
+    expect(row({}, ready(...names), has)).toMatchObject(done);
+    // Said by the shell before Ollama was looked at again.
+    expect(row({ names, finished: true }, EMPTY, has)).toMatchObject(done);
+    // With pictures wanted too, there is one to get still.
+    expect(row({ names, finished: true }, ready(...names), has, "large", true)).toMatchObject({ title: "Fetch them", detail: "4.7 GB to download." });
+    expect(row({}, EMPTY, has).act).toBe("get");
+    // Finished for other models than he thinks with now.
+    expect(row({ names, finished: true }, ready(...names), { ...has, mind: "small" }).label).toBe("Use these");
+  });
+
+  it("reads the contract's own samples", () => {
+    expect(fetchRow(DONE, DONE.models, OLLAMA, DONE.mind ?? "large", false).label).toBeTruthy();
+  });
+});

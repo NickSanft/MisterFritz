@@ -1,0 +1,157 @@
+/**
+ * How far he is set up, kept for the window: his models go on downloading
+ * whichever step shows, or none. Each answer of the shell's is read here,
+ * and a late one never undoes what it has said since.
+ *
+ * His bot's token passes through `check` on its way to the shell. Nothing
+ * here keeps it.
+ */
+import { createSignal, type Accessor } from "solid-js";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import {
+  SETUP_MODELS_EVENT, brainAlreadyHere, checkDiscord, failure, forgetDiscord, getModels, keepDiscord, openPage, parseSetupModels,
+  setupOllama, setupStatus, stopModels, type Bot, type Failed, type Mind, type Page, type SetupModels, type SetupOllama, type SetupStatus,
+} from "./setup";
+
+export interface SetupStore {
+  /** How it all stands; null before the shell has said. */
+  status: Accessor<SetupStatus | null>;
+  /** Why the shell couldn't say. */
+  unread: Accessor<string | null>;
+  /** Ask it again. */
+  read(): Promise<void>;
+  /** Ollama, as it was found last; null while it isn't. */
+  ollama: Accessor<SetupOllama | null>;
+  /** Why it wasn't; null before the first look. */
+  noOllama: Accessor<Failed | null>;
+  /** Look for it, unless somebody is looking. */
+  look(): Promise<void>;
+  /** How far his models are, anew as they go. */
+  models: Accessor<SetupModels | null>;
+  /** Get those for `mind`; null once it has begun, else why it didn't. */
+  get(mind: Mind, pictures: boolean): Promise<string | null>;
+  stop(): Promise<string | null>;
+  /** Whose bot `token` is, or with none, whose the one he has is. */
+  check(token: string | null): Promise<{ bot: Bot } | { failed: Failed }>;
+  /** Keep the token just checked; null once it is, else why it isn't. */
+  keep(owner: string | null): Promise<string | null>;
+  forget(): Promise<string | null>;
+  open(page: Page): Promise<string | null>;
+  /** Whether a brain the owner runs answers on this PC; null till asked. */
+  another: Accessor<boolean | null>;
+  lookForAnother(): Promise<void>;
+  /** Hear how his models go, until the answer is called. */
+  hear(): Promise<UnlistenFn>;
+}
+
+export function createSetup(): SetupStore {
+  const [status, setStatus] = createSignal<SetupStatus | null>(null);
+  const [unread, setUnread] = createSignal<string | null>(null);
+  const [ollama, setOllama] = createSignal<SetupOllama | null>(null);
+  const [noOllama, setNoOllama] = createSignal<Failed | null>(null);
+  const [models, setModels] = createSignal<SetupModels | null>(null);
+  const [another, setAnother] = createSignal<boolean | null>(null);
+  /** What was heard of his models, and the reads asked for, counted: an
+   * answer from before either is old. */
+  let heard = 0;
+  let reads = 0;
+  let looking: Promise<void> | null = null;
+  let asking: Promise<void> | null = null;
+
+  const read = async (): Promise<void> => {
+    const [events, mine] = [heard, (reads += 1)];
+    try {
+      const s = await setupStatus();
+      if (mine !== reads) return;
+      setUnread(s ? null : "Fritz didn't say how far he is set up.");
+      if (!s) return;
+      setStatus(s);
+      if (events === heard) setModels(s.models);
+    } catch (e) {
+      if (mine === reads) setUnread(failure(e).say);
+    }
+  };
+
+  const look = (): Promise<void> => {
+    looking ??= (async () => {
+      try {
+        const o = await setupOllama();
+        setOllama(o);
+        setNoOllama(o ? null : { why: "broken", say: "Fritz didn't say whether Ollama is here." });
+      } catch (e) {
+        setOllama(null);
+        setNoOllama(failure(e));
+      } finally {
+        looking = null;
+      }
+    })();
+    return looking;
+  };
+
+  const took = (m: SetupModels): void => {
+    const mine = (heard += 1);
+    if (m.running) {
+      setModels(m);
+      return;
+    }
+    // He may think with others now, and Ollama has more of them. Said once
+    // that is read, so nothing says in between that they are still to get.
+    void look();
+    void read().then(() => {
+      if (mine === heard) setModels(m);
+    });
+  };
+
+  /** What came of `act`: null, or the shell's words for why not. */
+  const done = (act: () => Promise<unknown>): Promise<string | null> =>
+    act().then(() => null, (e: unknown) => failure(e).say);
+
+  return {
+    status,
+    unread,
+    read,
+    ollama,
+    noOllama,
+    look,
+    models,
+    get: (mind, pictures) =>
+      done(async () => {
+        const events = heard;
+        const m = await getModels(mind, pictures);
+        if (m && events === heard) took(m);
+      }),
+    stop: () => done(stopModels),
+    check: async (token) => {
+      try {
+        const bot = await checkDiscord(token);
+        return bot ? { bot } : { failed: { why: "broken", say: "Fritz didn't say whose bot that is. Try again." } };
+      } catch (e) {
+        return { failed: failure(e) };
+      }
+    },
+    keep: async (owner) => {
+      const why = await done(() => keepDiscord(owner));
+      await read();
+      return why;
+    },
+    forget: async () => {
+      const why = await done(forgetDiscord);
+      await read();
+      return why;
+    },
+    open: (page) => done(() => openPage(page)),
+    another,
+    lookForAnother: () =>
+      (asking ??= brainAlreadyHere()
+        .catch(() => false)
+        .then((is) => {
+          setAnother(is);
+          asking = null;
+        })),
+    hear: () =>
+      listen<unknown>(SETUP_MODELS_EVENT, (e) => {
+        const m = parseSetupModels(e.payload);
+        if (m) took(m);
+      }),
+  };
+}

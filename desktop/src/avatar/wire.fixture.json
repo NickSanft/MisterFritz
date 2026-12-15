@@ -589,6 +589,12 @@
     "url"
   ],
   "setupMinds": ["large", "both", "small"],
+  "setupNeeds": {
+    "large": ["mxbai-embed-large", "gpt-oss"],
+    "both": ["mxbai-embed-large", "llama3.2", "gpt-oss"],
+    "small": ["mxbai-embed-large", "llama3.2"]
+  },
+  "setupEyes": "llava",
   "setupTokens": ["no", "yes", "unreadable"],
   "setupPages": ["ollama", "discordApplications", "discordInvite"],
   "setupSamples": {

@@ -26,6 +26,16 @@ export const SETUP_MODELS_EVENT = "setup:models";
 export const MINDS = ["large", "both", "small"] as const;
 export type Mind = (typeof MINDS)[number];
 
+/** What each takes, in the order it is got. */
+export const MIND_NEEDS: Record<Mind, readonly string[]> = {
+  large: ["mxbai-embed-large", "gpt-oss"],
+  both: ["mxbai-embed-large", "llama3.2", "gpt-oss"],
+  small: ["mxbai-embed-large", "llama3.2"],
+};
+/** What he looks at pictures with, if he may. */
+export const EYES = "llava";
+export const needs = (mind: Mind, pictures: boolean): string[] => [...MIND_NEEDS[mind], ...(pictures ? [EYES] : [])];
+
 /** Whether he has a bot's token; "unreadable" is one Windows can't open,
  * to be pasted again. */
 export const TOKENS = ["no", "yes", "unreadable"] as const;

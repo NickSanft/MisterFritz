@@ -369,6 +369,15 @@ struct Getting {
     stopped: bool,
 }
 
+/// What Discord was asked last.
+#[derive(Default)]
+struct Asked {
+    /// How often it was asked anything.
+    times: u64,
+    /// The token it was asked about, once it knew it.
+    knew: Option<Checked>,
+}
+
 pub struct Setup {
     /// His data folder.
     home: PathBuf,
@@ -377,7 +386,7 @@ pub struct Setup {
     steps: Arc<dyn Steps>,
     /// Have him read his settings again, if Fritz runs him.
     restart: Arc<dyn Fn() + Send + Sync>,
-    checked: Mutex<Option<Checked>>,
+    asked: Mutex<Asked>,
     getting: Arc<Mutex<Getting>>,
 }
 
@@ -418,19 +427,21 @@ fn ollama_host(pc: impl IntoIterator<Item = (OsString, OsString)>, env: &str) ->
 
 impl Setup {
     fn new(home: PathBuf, client_id: fn() -> String, steps: Arc<dyn Steps>, restart: Arc<dyn Fn() + Send + Sync>) -> Self {
-        Self { home, client_id, steps, restart, checked: Mutex::default(), getting: Arc::default() }
+        Self { home, client_id, steps, restart, asked: Mutex::default(), getting: Arc::default() }
     }
 
     fn env(&self) -> String {
         env_file::read(&self.home).unwrap_or_default()
     }
 
+    /// The bot Discord was asked about last, if it is the one he has.
+    fn his_bot(&self, token: &Discord) -> Option<Bot> {
+        lock(&self.asked).knew.as_ref().filter(|c| *token == Discord::Token(c.token.clone())).map(|c| c.bot.clone())
+    }
+
     pub fn status(&self) -> Status {
         let (env, card, token) = (self.env(), card(), secrets::discord(&self.home));
-        let bot = match &*lock(&self.checked) {
-            Some(c) if token == Discord::Token(c.token.clone()) => Some(c.bot.clone()),
-            _ => None,
-        };
+        let bot = self.his_bot(&token);
         Status {
             advised: Mind::for_card(card.as_ref().map_or(0, |c| c.memory)),
             card,
@@ -549,17 +560,21 @@ impl Setup {
             (Some(t), _) | (None, Discord::Token(t)) => t,
             (None, Discord::No | Discord::Unreadable) => return Err(Failed::new("no_token", "Paste his bot's token first.")),
         };
-        let came_to = self.steps.take("discord", &json!({ "token": token }), Some(ASKING), &|_| {}, &mut |_| {});
-        let mut checked = lock(&self.checked);
-        let bot: Bot = match came_to.and_then(read) {
-            Ok(bot) => bot,
-            Err(e) => {
-                // Not known to Discord, or not asked: never the one to keep.
-                *checked = None;
-                return Err(e);
-            }
+        // None is the one to keep until Discord knows it, and then only if it
+        // is the one asked about last: a page left while it was asked shows
+        // another by the time the answer comes.
+        let mine = {
+            let mut asked = lock(&self.asked);
+            asked.times += 1;
+            asked.knew = None;
+            asked.times
         };
-        *checked = Some(Checked { token: token.trim().to_owned(), bot: bot.clone() });
+        let came_to = self.steps.take("discord", &json!({ "token": token }), Some(ASKING), &|_| {}, &mut |_| {});
+        let bot: Bot = came_to.and_then(read)?;
+        let mut asked = lock(&self.asked);
+        if asked.times == mine {
+            asked.knew = Some(Checked { token: token.trim().to_owned(), bot: bot.clone() });
+        }
         Ok(bot)
     }
 
@@ -568,8 +583,8 @@ impl Setup {
     /// owner when none is given. This desk is theirs from then on.
     pub fn keep(&self, owner: Option<&str>) -> Result<(), String> {
         let (token, id) = {
-            let checked = lock(&self.checked);
-            let c = checked.as_ref().ok_or("Check his bot's token first.")?;
+            let asked = lock(&self.asked);
+            let c = asked.knew.as_ref().ok_or("Check his bot's token first.")?;
             if !c.bot.message_content {
                 return Err("His bot's Message Content Intent is off: he can't connect without it.".to_owned());
             }
@@ -600,16 +615,22 @@ impl Setup {
     /// Forget his bot's token: he is at this desk alone from then on. Whose
     /// the desk is stays as it is, and so does what he knows.
     pub fn forget(&self) -> Result<(), String> {
-        *lock(&self.checked) = None;
+        {
+            let mut asked = lock(&self.asked);
+            asked.times += 1;
+            asked.knew = None;
+        }
         secrets::forget_discord(&self.home)?;
         tracing::info!("setup: his Discord token is forgotten");
         (self.restart)();
         Ok(())
     }
 
-    /// The address of a page the setup opens.
+    /// The address of a page the setup opens. An invitation is for the bot he
+    /// has, never for one only tried.
     pub fn page(&self, which: &str) -> Result<String, String> {
-        page(which, lock(&self.checked).as_ref().map(|c| c.bot.application_id.as_str()))
+        let his = self.his_bot(&secrets::discord(&self.home));
+        page(which, his.as_ref().map(|b| b.application_id.as_str()))
     }
 }
 
@@ -722,7 +743,9 @@ mod tests {
         ) -> Result<Value, Failed> {
             lock(&self.asked).push((step.to_owned(), asked.clone(), most.is_some()));
             self.says.iter().for_each(progress);
-            if let Some(going) = lock(&self.going).take() {
+            // Let go of before the wait: another step may be taken meanwhile.
+            let going = lock(&self.going).take();
+            if let Some(going) = going {
                 let _ = going.recv();
             }
             lock(&self.answers).pop_front().expect("an answer")
@@ -750,6 +773,15 @@ mod tests {
 
         fn env(&self, name: &str) -> Option<String> {
             env_file::get(&self.setup.env(), name)
+        }
+
+        /// Wait for a step that another thread takes to have begun.
+        fn until_asked(&self) {
+            let began = std::time::Instant::now();
+            while lock(&self.steps.asked).is_empty() {
+                assert!(began.elapsed() < Duration::from_secs(10), "it is asked");
+                std::thread::sleep(Duration::from_millis(1));
+            }
         }
 
         fn restarted(&self) -> u32 {
@@ -915,6 +947,7 @@ mod tests {
         s.setup.forget().unwrap();
         assert_eq!((s.setup.status().token, s.setup.status().bot, s.restarted()), (Kept::No, None, 2));
         assert_eq!(s.setup.status().owner.as_deref(), Some(ME), "whose the desk is stays");
+        assert!(s.setup.keep(None).is_err(), "nor is it there to be kept again");
     }
 
     fn seen_on(bot: Bot) -> Bot {
@@ -938,9 +971,51 @@ mod tests {
         s.answer(Ok(bot(true))).answer(Ok(bot(true)));
         s.setup.check(Some(TOKEN.into())).unwrap();
         assert_eq!(s.setup.status().bot, None, "that one isn't his");
+        assert!(s.setup.page("discordInvite").is_err(), "nor is he invited as it");
         let his = s.setup.check(None).unwrap();
         assert_eq!(lock(&s.steps.asked).last().unwrap().1, json!({ "token": "kept" }));
         assert_eq!(s.setup.status().bot, Some(his));
+        assert!(s.setup.page("discordInvite").unwrap().contains(APP));
+    }
+
+    /// A page left while Discord was asked, and opened again: what it shows
+    /// by then is the one asked about last, and so is what is kept.
+    #[test]
+    fn a_late_answer_about_another_is_never_the_one_kept() {
+        for late in [Ok(bot(true)), Err(Failed::new("no_discord", "Discord can't be reached."))] {
+            let (go, going) = mpsc::channel();
+            let s = Set::new("late", Told { going: Mutex::new(Some(going)), ..Told::default() });
+            let mut theirs = bot(true);
+            theirs["owner"]["id"] = json!("323456789012345678");
+            s.answer(Ok(theirs)).answer(late.clone());
+            std::thread::scope(|on| {
+                let slow = on.spawn(|| s.setup.check(Some("slow".into())));
+                s.until_asked();
+                s.setup.check(Some(TOKEN.into())).unwrap();
+                go.send(()).unwrap();
+                assert_eq!(slow.join().unwrap().is_ok(), late.is_ok());
+            });
+            s.setup.keep(None).unwrap();
+            assert!(secrets::discord(&s.setup.home) == Discord::Token(TOKEN.into()));
+            assert_eq!(s.setup.status().owner.as_deref(), Some("323456789012345678"));
+        }
+    }
+
+    /// Nor does one asked about as it is forgotten come back.
+    #[test]
+    fn one_forgotten_while_discord_is_asked_stays_forgotten() {
+        let (go, going) = mpsc::channel();
+        let s = Set::new("forgotten", Told { going: Mutex::new(Some(going)), ..Told::default() });
+        secrets::keep_discord(&s.setup.home, "kept").unwrap();
+        s.answer(Ok(bot(true)));
+        std::thread::scope(|on| {
+            let slow = on.spawn(|| s.setup.check(None));
+            s.until_asked();
+            s.setup.forget().unwrap();
+            go.send(()).unwrap();
+            slow.join().unwrap().unwrap();
+        });
+        assert!(s.setup.keep(None).is_err());
     }
 
     #[test]
@@ -1225,6 +1300,12 @@ mod tests {
         assert_eq!(of(&ollama), samples["ollama"]);
         assert_eq!(of(&fritz), samples["bot"]);
         assert_eq!(json!([Mind::Large, Mind::Both, Mind::Small]), fixture["setupMinds"]);
+        for mind in [Mind::Large, Mind::Both, Mind::Small] {
+            let mut its = fixture["setupNeeds"][of(&mind).as_str().unwrap()].as_array().unwrap().clone();
+            assert_eq!(json!(mind.needs(false)), json!(its));
+            its.push(fixture["setupEyes"].clone());
+            assert_eq!(json!(mind.needs(true)), json!(its));
+        }
         assert_eq!(json!([Kept::No, Kept::Yes, Kept::Unreadable]), fixture["setupTokens"]);
         for which in fixture["setupPages"].as_array().unwrap() {
             assert!(page(which.as_str().unwrap(), Some(APP)).is_ok(), "{which}");

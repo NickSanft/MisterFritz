@@ -4,34 +4,39 @@
  */
 import type { LinkStatus } from "../shared/companion";
 import type { HotkeysBound, ModelInfo } from "./api";
+import type { SetupModels, SetupStatus } from "./setup";
 import { winNamed } from "./view";
 
-/** The steps, in order. */
-export const WIZARD_STEPS = ["brain", "look", "keys", "ready"] as const;
-export type WizardStep = (typeof WIZARD_STEPS)[number];
+/** The steps when Fritz runs his brain, in order: it has to have models,
+ * and may be on Discord. */
+export const HERE_STEPS = ["brain", "models", "discord", "look", "keys", "ready"] as const;
+export type WizardStep = (typeof HERE_STEPS)[number];
+/** The steps for a brain the owner runs, who has seen to those. */
+export const WIZARD_STEPS: readonly WizardStep[] = ["brain", "look", "keys", "ready"];
 
 /** Each step's heading. */
 export const STEP_TITLES: Record<WizardStep, string> = {
   brain: "Connect his brain",
+  models: "Fetch his models",
+  discord: "Put him on Discord",
   look: "Choose his look",
   keys: "Learn his keys",
   ready: "Summon him",
 };
 
-/** The step after `s`, or null after the last. */
-export function stepAfter(s: WizardStep): WizardStep | null {
-  return WIZARD_STEPS[WIZARD_STEPS.indexOf(s) + 1] ?? null;
+/** The step of `steps` after `s`, or null after the last. */
+export function stepAfter(s: WizardStep, steps: readonly WizardStep[] = WIZARD_STEPS): WizardStep | null {
+  return steps[steps.indexOf(s) + 1] ?? null;
 }
 
 /** The step before `s`, or null before the first. */
-export function stepBefore(s: WizardStep): WizardStep | null {
-  const i = WIZARD_STEPS.indexOf(s);
-  return i > 0 ? WIZARD_STEPS[i - 1] : null;
+export function stepBefore(s: WizardStep, steps: readonly WizardStep[] = WIZARD_STEPS): WizardStep | null {
+  return steps[steps.indexOf(s) - 1] ?? null;
 }
 
 /** Where the first run stands, as the live line says it. */
-export function stepLine(s: WizardStep): string {
-  return `Step ${WIZARD_STEPS.indexOf(s) + 1} of ${WIZARD_STEPS.length}: ${STEP_TITLES[s]}`;
+export function stepLine(s: WizardStep, steps: readonly WizardStep[] = WIZARD_STEPS): string {
+  return `Step ${steps.indexOf(s) + 1} of ${steps.length}: ${STEP_TITLES[s]}`;
 }
 
 export interface ReadyLine {
@@ -82,4 +87,24 @@ export function readyLines(
         ? { text: winNamed(`Press ${bound.prompt} in any app to ask him something.`), tone: "ok" }
         : { text: "His prompt key isn't working: pick another in Settings › Hotkeys.", tone: "warn" };
   return [brain, look, keys];
+}
+
+/** What the last step says besides of a brain Fritz runs: whether he has
+ * anything to think with, and whether he is on Discord. */
+export function hereLines(status: SetupStatus | null, models: SetupModels | null): ReadyLine[] {
+  if (!status) return [];
+  const mind: ReadyLine = status.mind
+    ? { text: models?.running ? "He has his models, and more are coming." : "He has his models.", tone: "ok" }
+    : models?.running
+      ? { text: "His models are still coming: he can answer once they're here.", tone: "warn" }
+      : { text: "No models were fetched for him here: step 2 does that. Without any, he can't answer.", tone: "warn" };
+  const discord: ReadyLine =
+    status.token === "yes"
+      ? status.bot && !status.bot.messageContent
+        ? { text: "His bot can't connect: its Message Content Intent is off. Step 3 says where it is.", tone: "warn" }
+        : { text: status.bot ? `His bot on Discord is ${status.bot.bot}.` : "He has a bot on Discord.", tone: "ok" }
+      : status.token === "unreadable"
+        ? { text: "His bot's token can't be read any more: paste it again in step 3.", tone: "warn" }
+        : { text: "He isn't on Discord. Step 3 is there if you want him to be.", tone: "quiet" };
+  return [mind, discord];
 }

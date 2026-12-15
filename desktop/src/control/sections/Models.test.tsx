@@ -1,0 +1,244 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render } from "@solidjs/testing-library";
+import { needs, type SetupModels, type SetupOllama, type SetupStatus } from "../setup";
+import { fakeSetup, OLLAMA, STATUS } from "../setupFake";
+import { LOOK_AGAIN_MS, LOOKS, Models } from "./Models";
+
+const NONE: SetupOllama = {
+  version: "0.40.22",
+  models: ["gpt-oss", "llama3.2", "llava", "mxbai-embed-large"].map((name) => ({ name, ready: false, download: 1e9 })),
+};
+const FRESH: SetupStatus = { ...STATUS, advised: "large", mind: null };
+const GONE = { why: "no_ollama", say: "Ollama isn't answering at http://127.0.0.1:11434 (refused)." };
+const at = (more: Partial<SetupModels>): SetupModels => ({ ...STATUS.models, names: needs("large", false), ...more });
+const RUNNING = at({ running: true, model: "gpt-oss", doing: "downloading", done: 250, total: 1000 });
+
+function mount(more: Parameters<typeof fakeSetup>[0] = {}) {
+  const setup = fakeSetup({ status: FRESH, ollama: NONE, ...more });
+  const view = render(() => <Models setup={setup.store} />);
+  const button = (name: string) => view.getByRole("button", { name }) as HTMLButtonElement;
+  const radio = (name: string) => view.getByRole("radio", { name }) as HTMLButtonElement;
+  const eyes = () => view.getByRole("switch", { name: "Let him look at pictures" }) as HTMLButtonElement;
+  return { view, ...setup, button, radio, eyes };
+}
+const settle = () => vi.advanceTimersByTimeAsync(0);
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => void vi.useRealTimers());
+
+describe("the step his models are got at", () => {
+  it("proposes what suits the card, and gets it on a click alone", async () => {
+    const { store, button, radio, eyes, view } = mount();
+    await settle();
+    expect(store.read).toHaveBeenCalledTimes(1);
+    expect(store.look).toHaveBeenCalledTimes(1);
+    expect(view.getByText("Version 0.40.22. It runs his models.")).toBeInTheDocument();
+    expect(radio("gpt-oss")).toHaveAttribute("aria-checked", "true");
+    expect(eyes()).toHaveAttribute("aria-checked", "false");
+    expect(store.get).not.toHaveBeenCalled();
+    fireEvent.click(button("Download"));
+    expect(store.get).toHaveBeenCalledWith("large", false);
+  });
+
+  it("gets another choice, with pictures, if that is what is picked", () => {
+    const { store, button, radio, eyes, view } = mount();
+    fireEvent.click(radio("llama3.2"));
+    expect(view.getByText(/noticeably less able/)).toBeInTheDocument();
+    fireEvent.click(eyes());
+    expect(view.getByText("3.0 GB to download.")).toBeInTheDocument();
+    fireEvent.click(button("Download"));
+    expect(store.get).toHaveBeenCalledWith("small", true);
+  });
+
+  it("has pictures with the rest when llava is here already", () => {
+    const { store, button, view } = mount({ ollama: OLLAMA.models.some((m) => m.name === "llava" && m.ready) ? OLLAMA : {
+      ...NONE, models: NONE.models.map((m) => (m.name === "llava" ? { ...m, ready: true, download: 0 } : m)),
+    } });
+    expect(view.getByText("He can look at pictures")).toBeInTheDocument();
+    expect(view.queryByRole("switch")).toBeNull();
+    fireEvent.click(button("Download"));
+    expect(store.get).toHaveBeenCalledWith("large", true);
+  });
+
+  it("shows how far it is, lets nothing be changed meanwhile, and stops on a click", async () => {
+    const { store, setModels, button, radio, eyes, view } = mount();
+    setModels(RUNNING);
+    const bar = view.getByRole("progressbar", { name: "Fetching gpt-oss, 2 of 2" });
+    expect(bar).toHaveAttribute("aria-valuenow", "25");
+    expect(bar.style.getPropertyValue("--share")).toBe("25%");
+    expect(view.getByText("Fetching gpt-oss, 2 of 2")).toHaveAttribute("aria-live", "polite");
+    expect([radio("Both").disabled, eyes().disabled]).toEqual([true, true]);
+    const stop = button("Stop");
+    fireEvent.click(stop);
+    expect(store.stop).toHaveBeenCalledTimes(1);
+    expect(store.get).not.toHaveBeenCalled();
+    setModels(at({}));
+    // The same button, so what had the focus has it still.
+    expect(button("Go on")).toBe(stop);
+    expect(view.queryByRole("progressbar")).toBeNull();
+  });
+
+  it("shows what is being got, not what would suit", () => {
+    const { setModels, radio, eyes } = mount();
+    setModels({ ...RUNNING, names: needs("small", true) });
+    expect(radio("llama3.2")).toHaveAttribute("aria-checked", "true");
+    expect(eyes()).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("shows what he thinks with, though another would suit", () => {
+    expect(mount({ status: { ...FRESH, mind: "small" } }).radio("llama3.2")).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("says why it failed, or wouldn't begin, and tries again", async () => {
+    const { store, setModels, button, view } = mount();
+    setModels(at({ failed: { why: "cut_off", say: "Ollama stopped answering." } }));
+    expect(view.getByRole("alert")).toHaveTextContent("Ollama stopped answering.");
+    store.get.mockResolvedValueOnce("He is getting them already.");
+    fireEvent.click(button("Try again"));
+    // A second press, before the first is answered.
+    fireEvent.click(button("Try again"));
+    await settle();
+    expect(store.get).toHaveBeenCalledTimes(1);
+    expect(view.getByRole("alert")).toHaveTextContent("He is getting them already.");
+    fireEvent.click(button("Try again"));
+    // Asked again, what was said of the last time is gone at once.
+    expect(view.getByRole("alert")).toHaveTextContent("Ollama stopped answering.");
+    await settle();
+    expect(store.get).toHaveBeenCalledTimes(2);
+    expect(view.getByRole("alert")).toHaveTextContent("Ollama stopped answering.");
+  });
+
+  it("has nothing to press once he has them", () => {
+    const { store, setStatus, setModels, button } = mount();
+    setModels(at({ finished: true }));
+    setStatus({ ...FRESH, mind: "large" });
+    expect(button("Ready")).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(button("Ready"));
+    expect(store.get).not.toHaveBeenCalled();
+    expect(store.stop).not.toHaveBeenCalled();
+  });
+
+  describe("without Ollama", () => {
+    it("says where to get it, and looks again by itself until it's there", async () => {
+      const { store, setOllama, button, view } = mount({ ollama: null, noOllama: GONE });
+      expect(view.getByText("Ollama isn't here yet")).toBeInTheDocument();
+      expect(view.getByText(/Install it from its page.*refused/)).toBeInTheDocument();
+      expect(view.queryByRole("radio")).toBeNull();
+      await settle();
+      expect(store.look).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS);
+      expect(store.look).toHaveBeenCalledTimes(2);
+      fireEvent.click(button("Get Ollama"));
+      expect(store.open).toHaveBeenCalledWith("ollama");
+      await settle();
+      expect(store.look).toHaveBeenCalledTimes(3);
+      setOllama(NONE);
+      await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS);
+      expect(store.look).toHaveBeenCalledTimes(4);
+      await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS * 5);
+      expect(store.look).toHaveBeenCalledTimes(4);
+      expect(view.getByText("Ollama is running")).toHaveAttribute("aria-live", "polite");
+      expect(view.getByRole("button", { name: "Download" })).toBeInTheDocument();
+    });
+
+    it("gives up after a while, until somebody comes back to it", async () => {
+      const { store, button } = mount({ ollama: null, noOllama: GONE });
+      await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS * (LOOKS + 10));
+      expect(store.look).toHaveBeenCalledTimes(1 + LOOKS);
+      // Two at once are one round of looking, not two.
+      window.dispatchEvent(new Event("focus"));
+      fireEvent.click(button("Look again"));
+      await settle();
+      store.look.mockClear();
+      await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS * 3);
+      expect(store.look).toHaveBeenCalledTimes(3);
+    });
+
+    it("stops looking once the step is left", async () => {
+      const { store, view } = mount({ ollama: null, noOllama: GONE });
+      await settle();
+      // Left while a look is out, as well.
+      let found: () => void = () => {};
+      store.look.mockImplementationOnce(() => new Promise<void>((r) => (found = r)));
+      window.dispatchEvent(new Event("focus"));
+      view.unmount();
+      found();
+      store.look.mockClear();
+      window.dispatchEvent(new Event("focus"));
+      await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS * 3);
+      expect(store.look).not.toHaveBeenCalled();
+    });
+
+    it("says it is looking before it knows, and what else went wrong as an alert", async () => {
+      const { store, setNoOllama, button, view } = mount({ ollama: null });
+      expect(view.getByText("Looking for it. It runs his models.")).toBeInTheDocument();
+      expect(view.queryByRole("button")).toBeNull();
+      setNoOllama({ why: "bad_input", say: "That isn't an address for Ollama." });
+      expect(view.getByRole("alert")).toHaveTextContent("That isn't an address for Ollama.");
+      expect(view.queryByRole("button", { name: "Get Ollama" })).toBeNull();
+      await settle();
+      store.look.mockClear();
+      fireEvent.click(button("Look again"));
+      expect(store.look).toHaveBeenCalledTimes(1);
+    });
+
+    it("says when its page didn't open", async () => {
+      const { store, setOllama, button, view } = mount({ ollama: null, noOllama: GONE });
+      store.open.mockResolvedValueOnce("Windows has no browser.");
+      fireEvent.click(button("Get Ollama"));
+      await settle();
+      expect(view.getByRole("alert")).toHaveTextContent("Windows has no browser.");
+      // Found all the same, it says nothing of the rows that come.
+      setOllama(NONE);
+      expect(view.queryByRole("alert")).toBeNull();
+    });
+
+    it("hands the focus on when the button that had it goes", async () => {
+      const { setOllama, setNoOllama, button, radio } = mount({ ollama: null, noOllama: GONE });
+      button("Look again").focus();
+      setOllama(NONE);
+      expect(document.activeElement).toBe(radio("gpt-oss"));
+      button("Download").focus();
+      setOllama(null);
+      setNoOllama(GONE);
+      expect(document.activeElement).toBe(button("Look again"));
+      // And takes it from nothing else.
+      const other = document.body.appendChild(document.createElement("button"));
+      other.focus();
+      setOllama(NONE);
+      expect(document.activeElement).toBe(other);
+      other.remove();
+    });
+
+    it("looks for it again when it goes in the middle of a download", async () => {
+      const { store, setModels, setOllama, setNoOllama } = mount();
+      setModels(RUNNING);
+      await settle();
+      setOllama(null);
+      setNoOllama(GONE);
+      store.look.mockClear();
+      setModels(at({ failed: { why: "cut_off", say: "Ollama stopped answering." } }));
+      await vi.advanceTimersByTimeAsync(LOOK_AGAIN_MS * 2);
+      expect(store.look).toHaveBeenCalledTimes(3);
+    });
+
+    it("takes it as there while a download runs, and doesn't ask", async () => {
+      const { store, setModels, view } = mount({ ollama: null });
+      await settle();
+      setModels(RUNNING);
+      store.look.mockClear();
+      window.dispatchEvent(new Event("focus"));
+      await settle();
+      expect(store.look).not.toHaveBeenCalled();
+      expect(view.getByText("Ollama is running")).toBeInTheDocument();
+      expect(view.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    });
+  });
+
+  it("says when this PC couldn't be looked at", () => {
+    const { setUnread, view } = mount({ status: null });
+    expect(view.getByText("Looking at this PC…")).toBeInTheDocument();
+    setUnread("His settings can't be read.");
+    expect(view.getByRole("alert")).toHaveTextContent("His settings can't be read.");
+  });
+});

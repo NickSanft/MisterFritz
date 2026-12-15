@@ -39,6 +39,7 @@ import { Layout } from "./sections/Layout";
 import { ModelRows, type ModelRowsProps } from "./sections/Model";
 import { Voice, type VoiceProps } from "./sections/Voice";
 import type { BrainProps } from "./sections/Brain";
+import { createSetup } from "./setupStore";
 import { CLICKS_DESC, hookLine, orPress, standing } from "./view";
 import { Wizard } from "./Wizard";
 import { wearTheme } from "./wear";
@@ -126,6 +127,9 @@ export function App(): JSX.Element {
       if (h && heard === hostEvents) setHost(h);
     }, () => {});
   };
+  /** How far that brain is set up, for the first run: kept here, as his
+   * models go on downloading whatever shows. */
+  const setup = createSetup();
   /** Where his brain answers: the one Fritz runs, else the settings'. */
   const brainUrl = () => (host()?.hosted ? host()!.url : null) ?? settings()?.brain.url ?? null;
   /** The primary monitor and the scene's cards, for Layout: read with the
@@ -245,6 +249,7 @@ export function App(): JSX.Element {
       setHost(h);
       void getTokenPresent().then(setTokenPresent, () => {});
     }));
+    unlisten.push(setup.hear());
     // The avatar's page says where the brain's link stands, on every change.
     unlisten.push(listen<unknown>(COMPANION_STATUS_EVENT, (e) => {
       const s = parseCompanionStatus(e.payload);
@@ -309,7 +314,7 @@ export function App(): JSX.Element {
   const brainProps = (): BrainProps => ({
     url: brainUrl(),
     host: host(),
-    setHosted: (on) => void attempt(on ? "have Fritz run his brain" : "leave his brain to you", () => setBrainHosted(on)),
+    setHosted: (on) => attempt(on ? "have Fritz run his brain" : "leave his brain to you", () => setBrainHosted(on)),
     restart: () => void attempt("restart his brain", restartBrain),
     openLog: () => void attempt("open his log", () => openFolder("brain")),
     link: link(),
@@ -369,6 +374,7 @@ export function App(): JSX.Element {
         <Match when={wizard() === true}>
           <Wizard
             brain={brainProps()}
+            setup={setup}
             model={modelProps()}
             hotkeys={hotkeysProps()}
             autostart={autostartProps()}
@@ -497,7 +503,7 @@ export function App(): JSX.Element {
               ]}>
                 {(line) => <Row title={line} />}
               </For>
-              <Row title="Replay the first run" desc="Its four steps again: his brain, his look, his keys, and summoning him.">
+              <Row title="Replay the first run" desc="Its steps again, from his brain to summoning him.">
                 <button type="button" class="btn btn-secondary" onClick={() => setWizard(true)}>
                   Replay
                 </button>

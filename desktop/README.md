@@ -179,7 +179,8 @@ token into Settings › Brain and press *Connect*. For a brain on another PC
 (over Tailscale), see the repository README's [Another PC, step by
 step](../README.md#another-pc-step-by-step). Until there is a token,
 Settings shows at every start with the first run in place of its sections:
-four steps (connect his brain, choose his look, learn his keys, summon him),
+four steps (connect his brain, choose his look, learn his keys, summon him;
+two more for [the brain he runs himself](#the-brain-he-runs-himself)),
 with *Skip setup* at every step and *Summon Fritz* at the last, which brings
 him onto the desktop and puts Settings away. It waits to show while the lock
 screen, a fullscreen app or a presentation is in front, and never opens over
@@ -225,16 +226,26 @@ and his hotkeys already gone.
 | `backups\` | `fritz.db` as it was before each new version first ran, the last three. A new version isn't started while another program has `fritz.db` open |
 | `logs\brain.log` | What it prints (*Open his log*), the part before as `.old` past 2 MiB |
 
-Setting it up is [`setup.rs`](src-tauri/src/setup.rs)'s; its pages come next
-(plan 19, I4). Each step runs the brain's own `setup_steps.py`, as the
-terminal wizard does:
+The first run sets it up, in three of its steps. The shell's part is
+[`setup.rs`](src-tauri/src/setup.rs), which runs the brain's own
+`setup_steps.py`, as the terminal wizard does:
 
-- **Ollama and the models.** It looks for Ollama and at your graphics card's
-  memory, and advises `gpt-oss` from 16 GB, with `llama3.2` beside it from
-  24 GB, and `llama3.2` alone below that. `THINKING_OLLAMA_MODEL` and
-  `FAST_OLLAMA_MODEL` are written once the models are there.
-- **Discord.** The token is checked with Discord before it is kept, and is
-  only given to the brain, in its environment. With one, the brain runs
+- **Where his brain runs.** Here, run by Fritz, unless this desk has a token
+  already or a brain answers on port 8001: then *One I run myself*, until you
+  say otherwise. Fritz starts it as you press *Continue*.
+- **Fetch his models.** It looks for Ollama, again every few seconds for two
+  minutes and whenever you come back to the window, and at your graphics
+  card's memory. It advises `gpt-oss`
+  from 16 GB, with `llama3.2` beside it from 24 GB, and `llama3.2` alone
+  below that; `llava`, to look at pictures with, is yours to add. The
+  download starts on a click, goes on whichever step shows, and can be
+  stopped; leaving his brain to you stops it too. `THINKING_OLLAMA_MODEL` and `FAST_OLLAMA_MODEL` are written once
+  the models are there.
+- **Put him on Discord**, or continue without it. The token you paste is
+  checked with Discord, with *Message Content Intent* on, before it is kept,
+  and is only given to the brain, in its environment. Discord says whose the
+  bot is, so the step asks *Is that you?*, and for your account's number only
+  if it isn't. With one, the brain runs
   `main_discord.py` and not `main_local.py`. Your Discord account becomes its
   `ROOT_USER`, and this desk is linked to it in `IDENTITY_LINKS`. What it had
   kept for the desk before is moved to you the next time it starts, after a

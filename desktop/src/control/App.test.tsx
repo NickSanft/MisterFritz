@@ -575,6 +575,56 @@ describe("the first run in the control window", () => {
     ));
   });
 
+  /** Plan 19, I4: the first run of a Fritz with a brain of his own, and the
+   * download that goes on whatever shows. */
+  it("sets that brain up on the first run", async () => {
+    const { none, running } = fixture.brainHostSamples;
+    const { fresh, ollama, downloading, done } = fixture.setupSamples;
+    answers.control_opening = () => "wizard";
+    answers.get_token_present = () => false;
+    answers.brain_host_status = () => ({ ...none, available: true });
+    answers.brain_already_here = () => false;
+    answers.setup_status = () => fresh;
+    answers.setup_ollama = () => ollama;
+    answers.set_brain_hosted = () => {
+      emit("brain:host", running);
+      return null;
+    };
+    const view = render(() => <App />);
+    const on = (name: string) => fireEvent.click(view.getByRole("button", { name }));
+    const heading = (name: string) => waitFor(() => expect(view.getByRole("heading", { name })).toBeInTheDocument());
+    await heading("Connect his brain");
+    await waitFor(() => expect(view.getByText(/Press Continue, and Fritz starts it/)).toBeInTheDocument());
+    on("Continue");
+    await heading("Fetch his models");
+    expect(asked("set_brain_hosted").map((c) => c.args)).toEqual([{ on: true }]);
+    emit("setup:models", downloading);
+    await waitFor(() => expect(view.getByRole("progressbar")).toBeInTheDocument());
+    on("Continue");
+    await heading("Put him on Discord");
+    answers.setup_status = () => done;
+    emit("setup:models", done.models);
+    await waitFor(() => expect(view.queryByLabelText("His bot's token")).toBeNull());
+    on("Back");
+    await heading("Fetch his models");
+    expect(view.queryByRole("progressbar")).toBeNull();
+  });
+
+  it("stays at his brain, and says why, when the shell won't run it", async () => {
+    answers.control_opening = () => "wizard";
+    answers.get_token_present = () => false;
+    answers.brain_host_status = () => ({ ...fixture.brainHostSamples.none, available: true });
+    answers.brain_already_here = () => false;
+    answers.set_brain_hosted = () => {
+      throw "settings.json can't be written";
+    };
+    const view = render(() => <App />);
+    await waitFor(() => expect(view.getByText(/Press Continue, and Fritz starts it/)).toBeInTheDocument());
+    fireEvent.click(view.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(view.container.querySelector(".problem")).toHaveTextContent("settings.json can't be written"));
+    expect(view.getByRole("heading", { name: "Connect his brain" })).toBeInTheDocument();
+  });
+
   it("a read of the brain he runs, sent before the shell's word, can't undo it", async () => {
     let answer: (v: unknown) => void = () => {};
     answers.brain_host_status = () => new Promise((r) => (answer = r));

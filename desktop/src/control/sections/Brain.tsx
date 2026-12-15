@@ -22,11 +22,12 @@ import type { BrainHost } from "../api";
 import { Row, Section } from "../layout";
 import { connectionLines, hostLines, identityLine, onThisPc, winNamed } from "../view";
 
-type Runs = "fritz" | "mine";
+export type Runs = "fritz" | "mine";
 const RUNS: SegmentedOption<Runs>[] = [
   { value: "fritz", label: "Here, run by Fritz" },
   { value: "mine", label: "One I run myself" },
 ];
+export const RUNS_HERE = "On this PC. It starts with Fritz and stops when he quits.";
 
 export interface BrainProps {
   /** Where his brain answers: `brain.url` in the settings, or that of the
@@ -34,8 +35,9 @@ export interface BrainProps {
   url: string | null;
   /** The brain Fritz runs, or could; null before the shell has said. */
   host?: BrainHost | null;
-  /** Have Fritz run his brain, or leave it to the owner. */
-  setHosted?(on: boolean): void;
+  /** Have Fritz run his brain, or leave it to the owner; whether the
+   * shell took it (if not, it says why). */
+  setHosted?(on: boolean): Promise<boolean>;
   /** Stop the brain Fritz runs and start it anew. */
   restart?(): void;
   /** Open the folder of what that brain printed. */
@@ -57,6 +59,58 @@ export interface BrainProps {
   ask(text: string): Promise<boolean>;
 }
 
+/** Whether Fritz runs his brain. */
+export function WhereHeRuns(props: { value: Runs; desc: string; pick(v: Runs): void }): JSX.Element {
+  return (
+    <Row title="Where his brain runs" desc={props.desc}>
+      <Segmented ariaLabel="Where his brain runs" options={RUNS} value={props.value} onChange={props.pick} />
+    </Row>
+  );
+}
+
+/** How his brain stands: the one Fritz runs, with its log and a fresh
+ * start, or the link to the owner's. */
+export function HowHeStands(
+  props: Pick<BrainProps, "url" | "host" | "link" | "avatar" | "tokenPresent" | "restart" | "openLog">,
+): JSX.Element {
+  const hosted = () => props.host?.hosted === true;
+  const lines = () =>
+    hostLines(props.host ?? null) ?? connectionLines(props.link, props.avatar, props.tokenPresent, props.url ?? "");
+  // Neither while it is starting nor while it stops, which a restart is
+  // both of.
+  const restartable = () => ["running", "waiting", "failed"].includes(props.host?.state ?? "");
+  const printed = () => (hosted() ? (props.host?.lines ?? []) : []);
+  return (
+    <>
+      <Row title={lines().title} desc={lines().detail || undefined}>
+        <div class="row-line">
+          <Show when={hosted()}>
+            <button type="button" class="btn btn-secondary" onClick={() => props.openLog?.()}>
+              Open his log
+            </button>
+            <button
+              type="button"
+              class="btn btn-secondary"
+              // Unavailable rather than disabled: pressed, it is at once,
+              // and a button disabled under the focus drops it to the page.
+              aria-disabled={!restartable() || undefined}
+              onClick={() => restartable() && props.restart?.()}
+            >
+              Restart
+            </button>
+          </Show>
+          <span classList={{ dot: true, [`tone-${lines().tone}`]: true }} />
+        </div>
+      </Row>
+      <Show when={printed().length > 0}>
+        <pre class="printed" aria-label="The last his brain printed" tabindex="0">
+          {printed().join("\n")}
+        </pre>
+      </Show>
+    </>
+  );
+}
+
 export function Brain(props: BrainProps): JSX.Element {
   const [urlDraft, setUrlDraft] = createSignal<string | null>(null);
   const [token, setToken] = createSignal("");
@@ -67,11 +121,6 @@ export function Brain(props: BrainProps): JSX.Element {
 
   const url = () => props.url ?? "";
   const hosted = () => props.host?.hosted === true;
-  const lines = () => hostLines(props.host ?? null) ?? connectionLines(props.link, props.avatar, props.tokenPresent, url());
-  // Neither while it is starting nor while it stops, which a restart is
-  // both of.
-  const restartable = () => ["running", "waiting", "failed"].includes(props.host?.state ?? "");
-  const printed = () => (hosted() ? (props.host?.lines ?? []) : []);
   const who = () => identityLine(props.link);
   const here = () => onThisPc(url());
 
@@ -144,21 +193,11 @@ export function Brain(props: BrainProps): JSX.Element {
       desc="His brain does the thinking, on this PC or another; this desk connects to it."
     >
       <Show when={props.host?.available}>
-        <Row
-          title="Where his brain runs"
-          desc={
-            hosted()
-              ? "On this PC. It starts with Fritz and stops when he quits."
-              : "Wherever you run it. The one Fritz can run here has a memory of its own."
-          }
-        >
-          <Segmented
-            ariaLabel="Where his brain runs"
-            options={RUNS}
-            value={hosted() ? "fritz" : "mine"}
-            onChange={(v) => props.setHosted?.(v === "fritz")}
-          />
-        </Row>
+        <WhereHeRuns
+          value={hosted() ? "fritz" : "mine"}
+          desc={hosted() ? RUNS_HERE : "Wherever you run it. The one Fritz can run here has a memory of its own."}
+          pick={(v) => void props.setHosted?.(v === "fritz")}
+        />
       </Show>
       <Show when={!hosted()}>
         <Row
@@ -244,31 +283,7 @@ export function Brain(props: BrainProps): JSX.Element {
           </div>
         </Row>
       </Show>
-      <Row title={lines().title} desc={lines().detail || undefined}>
-        <div class="row-line">
-          <Show when={hosted()}>
-            <button type="button" class="btn btn-secondary" onClick={() => props.openLog?.()}>
-              Open his log
-            </button>
-            <button
-              type="button"
-              class="btn btn-secondary"
-              // Unavailable rather than disabled: pressed, it is at once,
-              // and a button disabled under the focus drops it to the page.
-              aria-disabled={!restartable() || undefined}
-              onClick={() => restartable() && props.restart?.()}
-            >
-              Restart
-            </button>
-          </Show>
-          <span classList={{ dot: true, [`tone-${lines().tone}`]: true }} />
-        </div>
-      </Row>
-      <Show when={printed().length > 0}>
-        <pre class="printed" aria-label="The last his brain printed" tabindex="0">
-          {printed().join("\n")}
-        </pre>
-      </Show>
+      <HowHeStands {...props} />
       <Show when={who()}>
         <Row title="Who he is to it" desc={who()!} />
       </Show>

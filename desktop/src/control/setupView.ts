@@ -1,0 +1,123 @@
+/**
+ * What the first run's steps for a brain Fritz runs say (sections/Models.tsx
+ * and sections/Discord.tsx draw them): pure, so it is tested without a
+ * window.
+ */
+import { EYES, MINDS, MIND_NEEDS, needs, type Bot, type Mind, type SetupModels, type SetupOllama, type SetupStatus } from "./setup";
+import type { ConnectionLines } from "./view";
+
+/** Bytes as a download is spoken of: "13.8 GB", "670 MB". */
+export function bytesSaid(bytes: number): string {
+  return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.ceil(bytes / 1e6)} MB`;
+}
+
+/** What a card has, as it is sold: one of 16 GB says a little less of
+ * itself. */
+const gigabytes = (card: SetupStatus["card"]): number => Math.round((card?.memory ?? 0) / 2 ** 30);
+
+/** The graphics card he would think on. */
+export function cardLine(card: SetupStatus["card"]): string {
+  if (!card) return "No graphics card was found here, so he'd think slowly.";
+  const gb = gigabytes(card);
+  return gb >= 1 ? `Your ${card.name} has ${gb} GB.` : `Your ${card.name} has no memory of its own, so he'd think slowly.`;
+}
+
+/** What he thinks with, by each choice. */
+export const MIND_LABEL: Record<Mind, string> = { large: "gpt-oss", both: "Both", small: "llama3.2" };
+const MIND_SAYS: Record<Mind, string> = {
+  large: "gpt-oss does all his thinking: him at his best.",
+  both: "gpt-oss thinks, and llama3.2 does what is quick, with room for both at once.",
+  small: "llama3.2 is small and quick, but he is noticeably less able with it.",
+};
+/** What each wants of a card, where it isn't the one for this card. */
+const MIND_WANTS: Record<Mind, string> = {
+  large: "It wants a card with 16 GB.",
+  both: "It wants a card with 24 GB.",
+  small: "",
+};
+
+export function mindLine(status: SetupStatus, mind: Mind): string {
+  const more = mind !== status.advised ? MIND_WANTS[mind] : gigabytes(status.card) >= 1 ? "It suits this card." : "";
+  return [cardLine(status.card), MIND_SAYS[mind], more].filter(Boolean).join(" ");
+}
+
+/** The choice a list of models was got for, or null when it is none's. */
+export function mindOf(names: readonly string[]): Mind | null {
+  const thinking = names.filter((n) => n !== EYES).join();
+  return MINDS.find((m) => MIND_NEEDS[m].join() === thinking) ?? null;
+}
+
+/** What there is to get for a choice: the bytes, and whether each is ready;
+ * null before Ollama has said. */
+export function toGet(ollama: SetupOllama | null, names: readonly string[]): { bytes: number; ready: boolean } | null {
+  if (!ollama) return null;
+  const its = ollama.models.filter((m) => names.includes(m.name));
+  return { bytes: its.reduce((sum, m) => sum + m.download, 0), ready: its.length === names.length && its.every((m) => m.ready) };
+}
+
+/** The row his models are got by: what it says, how far a download is (0 to
+ * 1, or null with nothing to count), and what its button does, if anything. */
+export interface FetchRow extends ConnectionLines {
+  share: number | null;
+  act: "get" | "stop" | null;
+  label: string;
+  /** What went wrong, said as an alert in place of the detail. */
+  alert: string | null;
+}
+
+export function fetchRow(status: SetupStatus, models: SetupModels, ollama: SetupOllama | null, mind: Mind, pictures: boolean): FetchRow {
+  const row = (title: string, detail: string, tone: FetchRow["tone"], act: FetchRow["act"], label: string, more: Partial<FetchRow> = {}): FetchRow =>
+    ({ title, detail, tone, act, label, share: null, alert: null, ...more });
+  if (models.running) {
+    const at = models.model === null ? 0 : models.names.indexOf(models.model) + 1;
+    const title = at > 0 ? `Fetching ${models.model}, ${at} of ${models.names.length}` : "Fetching his models";
+    const { done, total } = models;
+    if (models.doing === "downloading" && done !== null && total) {
+      const share = Math.min(done / total, 1);
+      return row(title, `${bytesSaid(done)} of ${bytesSaid(total)} (${Math.floor(share * 100)}%).`, "quiet", "stop", "Stop", { share });
+    }
+    const doing: Record<string, string> = {
+      checking: "Checking what was downloaded, which can take a few minutes.",
+      making: "Setting it up for him.",
+    };
+    return row(title, doing[models.doing ?? ""] ?? "Asking Ollama for it.", "quiet", "stop", "Stop");
+  }
+  const names = needs(mind, pictures);
+  const get = toGet(ollama, names);
+  // What was last asked for says something of this choice only.
+  const same = models.names.join() === names.join();
+  if (status.mind === mind && (get?.ready || (same && models.finished))) {
+    return row("He has his models", "They are all here, and he thinks with them.", "ok", null, "Ready");
+  }
+  const size = get && get.bytes > 0 ? `${bytesSaid(get.bytes)} to download.` : "";
+  if (same && models.failed) {
+    return row("His models didn't all come", "", "bad", "get", "Try again", { alert: models.failed.say });
+  }
+  if (same && models.names.length > 0 && !models.finished) {
+    return row("Stopped", `${size} It goes on from what it has, unless Ollama restarts first.`.trim(), "warn", "get", "Go on");
+  }
+  if (get && get.bytes === 0) return row("They are here already", "Nothing to download: he only has to be told.", "quiet", "get", "Use these");
+  return row("Fetch them", size, "quiet", "get", "Download");
+}
+
+/** A Discord account's number, as Copy User ID gives it: the shell's
+ * setup::is_discord_id. */
+export const isDiscordId = (id: string): boolean => /^[0-9]{15,20}$/.test(id);
+
+/** What to do about a bot that may not read what is written to it. */
+export const INTENT_OFF =
+  "Its Message Content Intent is off, and Discord won't let him in without it. On its page: Bot, then Message Content Intent, then Save Changes.";
+
+/** What becomes of all he learned at this desk once the account `id` is his
+ * owner's, as `before` was: it goes along the first time, and only then. */
+export function learnedLine(before: string | null, id: string): string {
+  if (!before) return "What he learned of you at this desk goes to that account.";
+  return before === id ? "" : `What he has learned so far stays with the account before it, ${before}.`;
+}
+
+/** Who his owner is on Discord, once a bot is kept. */
+export function ownerLine(owner: string | null, bot: Bot | null): string {
+  if (!owner) return "His settings name somebody who isn't a Discord account.";
+  const who = bot?.owner?.id === owner ? bot.owner.name : `The account ${owner}`;
+  return `${who}. He knows you there and at this desk as one person.`;
+}

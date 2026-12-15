@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
 import type { LinkStatus } from "../shared/companion";
 import type { ModelInfo } from "./api";
-import { readyLines, STEP_TITLES, stepAfter, stepBefore, stepLine, WIZARD_STEPS } from "./firstRun";
+import { HERE_STEPS, hereLines, readyLines, STEP_TITLES, stepAfter, stepBefore, stepLine, WIZARD_STEPS } from "./firstRun";
+import { DONE, STATUS } from "./setupFake";
 
 const link = (name: keyof typeof fixture.companionStatusSamples): LinkStatus =>
   fixture.companionStatusSamples[name] as LinkStatus;
@@ -33,6 +34,40 @@ describe("the first run's steps", () => {
   it("say where the run stands", () => {
     expect(stepLine("brain")).toBe("Step 1 of 4: Connect his brain");
     expect(stepLine("ready")).toBe("Step 4 of 4: Summon him");
+  });
+});
+
+/** Plan 19, I4. */
+describe("the first run's steps, when Fritz runs his brain", () => {
+  it("are two more, after the brain: his models, and Discord", () => {
+    expect([...HERE_STEPS]).toEqual(["brain", "models", "discord", "look", "keys", "ready"]);
+    expect(HERE_STEPS.filter((s) => WIZARD_STEPS.includes(s))).toEqual([...WIZARD_STEPS]);
+    const walked = ["brain" as (typeof HERE_STEPS)[number] | null];
+    while (walked.at(-1)) walked.push(stepAfter(walked.at(-1)!, HERE_STEPS));
+    expect(walked).toEqual([...HERE_STEPS, null]);
+    expect(stepBefore("look", HERE_STEPS)).toBe("discord");
+    expect(stepBefore("brain", HERE_STEPS)).toBeNull();
+    expect(stepLine("models", HERE_STEPS)).toBe("Step 2 of 6: Fetch his models");
+    expect(stepLine("discord", HERE_STEPS)).toBe("Step 3 of 6: Put him on Discord");
+    expect(stepLine("ready", HERE_STEPS)).toBe("Step 6 of 6: Summon him");
+  });
+
+  it("say at the last what he has to think with, and whether he's on Discord", () => {
+    const said = (more: Partial<typeof STATUS>, running = false) =>
+      hereLines({ ...STATUS, mind: null, token: "no", bot: null, ...more }, { ...STATUS.models, running });
+    expect(hereLines(null, null)).toEqual([]);
+    expect(said({})).toEqual([
+      { text: expect.stringMatching(/^No models were fetched.*step 2.*can't answer/), tone: "warn" },
+      { text: expect.stringMatching(/isn't on Discord. Step 3/), tone: "quiet" },
+    ]);
+    expect(said({ mind: "large" })[0]).toEqual({ text: "He has his models.", tone: "ok" });
+    expect(said({}, true)[0]).toEqual({ text: expect.stringMatching(/still coming/), tone: "warn" });
+    // With some to think with already, he needn't wait for his eyes.
+    expect(said({ mind: "large" }, true)[0]).toEqual({ text: "He has his models, and more are coming.", tone: "ok" });
+    expect(said({ token: "yes" })[1]).toEqual({ text: "He has a bot on Discord.", tone: "ok" });
+    expect(said({ token: "yes", bot: DONE.bot })[1]).toEqual({ text: `His bot on Discord is ${DONE.bot!.bot}.`, tone: "ok" });
+    expect(said({ token: "yes", bot: { ...DONE.bot!, messageContent: false } })[1]).toEqual({ text: expect.stringMatching(/can't connect/), tone: "warn" });
+    expect(said({ token: "unreadable" })[1]).toEqual({ text: expect.stringMatching(/paste it again in step 3/), tone: "warn" });
   });
 });
 
