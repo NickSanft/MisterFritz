@@ -413,10 +413,18 @@ class TestAskStuffEndToEnd(unittest.TestCase):
 
     def test_what_is_held_at_the_end_of_the_stream_is_settled(self):
         """Whitespace at a part's start is held, as a tag might follow; when
-        the model's stream ends there, it is let go, as it was before tags."""
-        model = _Scripted(record=_Record(), tool_on=(0,), turns=[["Let me look."], ["  "]])
-        self.ask(model, tools=[lookup])
-        self.assertEqual(self.events, [("token", "Let me look.", True), ("token", "  ", True)])
+        the model's stream ends there, it is let go, as it was before tags.
+        A reply of nothing but that is asked for once more (the executor),
+        and what that says is the reply."""
+        record = _Record()
+        model = _Scripted(record=record, tool_on=(0,), turns=[["Let me look."], ["  "], ["Found it, sir."]])
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            result = self.ask(model, tools=[lookup])
+        self.assertEqual(self.events, [("token", "Let me look.", True), ("token", "  ", True),
+                                       ("token", "Found it, sir.", True)])
+        self.assertEqual(record.calls, 3)
+        self.assertEqual(result["text"], "Found it, sir.")
+        self.assertEqual(self.stored_reply(), "Found it, sir.")
 
     def test_a_reply_without_one_is_as_it_was(self):
         model = _Scripted(record=_Record(), turns=[["Good evening", ", sir."]])

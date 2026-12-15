@@ -811,6 +811,29 @@ def _last_said(messages) -> str:
     return ""
 
 
+# The super-steps a turn asked again (executor) may take: an answer, or a
+# tool call or two before one.
+ASKED_AGAIN_STEPS = 8
+# Said to a model that ended its turn without a word, once (executor).
+SAY_SOMETHING = ("(A note from the system, not the person: you ended without answering. Answer their last "
+                 "message now, in your own words, from what you have above, tool results included. Call a "
+                 "tool only if you still need one.)")
+
+
+def _said_nothing(final_state) -> bool:
+    """Whether the agent's run ended on a reply of no words: no tool call
+    pending, and nothing but white space or a mood tag."""
+    messages = (final_state or {}).get("messages") or []
+    last = messages[-1] if messages else None
+    return (isinstance(last, AIMessage) and not last.tool_calls
+            and not mood_tags.strip_leading(_chunk_text(last))[1].strip())
+
+
+def _without_the_silence(messages: list) -> list:
+    """`messages` without the reply of no words that ends them."""
+    return messages[:-1] if messages and isinstance(messages[-1], AIMessage) else messages
+
+
 # What a reply cut short carries into the checkpoint, so the summariser and the
 # history window do not take it for something Fritz finished saying.
 INTERRUPTED_MARK = " [interrupted]"
@@ -1241,49 +1264,73 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # Per answer segment, in order. _DeltaEmitter's `accumulated` only covers
     # the current one, and an interrupted turn's reply is all of them.
     segments: dict = {}
-    stream = _until_the_bound(
-        agent.stream(inputs, config=agent_config, stream_mode=stream_modes),
-        lambda: bound_hit.append(True),
-    )
-    try:
-        for mode, payload in stream:
-            # Stops the reply reaching the person at once. It does not stop the
-            # model: that is _StopWhenCancelled, without which the close() below
-            # would wait for the whole generation.
-            if cancel_event is not None and cancel_event.is_set():
-                interrupted = True
-                break
-            if mode == "values":
-                final_state = payload
-                if "messages" in payload and payload["messages"]:
-                    latest = payload["messages"][-1]
-                    if getattr(latest, "tool_calls", None):
-                        logger.debug("Detected tool calls: %s", [tc.get('name', '') for tc in latest.tool_calls])
-                        if progress_callback:
-                            for tool_call in latest.tool_calls:
-                                tool_name = tool_call.get('name', '')
-                                # A Google notice only for a tool this turn
-                                # was offered: never to anyone else.
-                                said = TOOL_NOTICES.get(tool_name) or (
-                                    google_mcp.notice(tool_name) if tool_name in per_user else None)
-                                if said and tool_name not in notified_tools:
-                                    progress_callback(said)
-                                    notified_tools.add(tool_name)
-                continue
 
-            # mode == "messages" → (chunk, metadata). The messages stream also
-            # carries whole ToolMessages from the tools node, so filter: only
-            # AIMessageChunks are LLM tokens. chunk.id is stable within one model
-            # turn and changes across turns, which makes it a free segment key.
-            chunk, _meta = payload
-            if isinstance(chunk, AIMessageChunk):
-                text = _chunk_text(chunk)
-                segments[chunk.id] = segments.get(chunk.id, "") + text
-                emitter.feed(text, segment_id=chunk.id)
-    except _TurnCancelled:
-        interrupted = True
-    finally:
-        stream.close()
+    def run(given, config_now) -> None:
+        """One run of the agent over `given`, streamed as it goes."""
+        nonlocal final_state, interrupted
+        stream = _until_the_bound(
+            agent.stream(given, config=config_now, stream_mode=stream_modes),
+            lambda: bound_hit.append(True),
+        )
+        try:
+            for mode, payload in stream:
+                # Stops the reply reaching the person at once. It does not stop the
+                # model: that is _StopWhenCancelled, without which the close() below
+                # would wait for the whole generation.
+                if cancel_event is not None and cancel_event.is_set():
+                    interrupted = True
+                    break
+                if mode == "values":
+                    final_state = payload
+                    if "messages" in payload and payload["messages"]:
+                        latest = payload["messages"][-1]
+                        if getattr(latest, "tool_calls", None):
+                            logger.debug("Detected tool calls: %s", [tc.get('name', '') for tc in latest.tool_calls])
+                            if progress_callback:
+                                for tool_call in latest.tool_calls:
+                                    tool_name = tool_call.get('name', '')
+                                    # A Google notice only for a tool this turn
+                                    # was offered: never to anyone else.
+                                    said = TOOL_NOTICES.get(tool_name) or (
+                                        google_mcp.notice(tool_name) if tool_name in per_user else None)
+                                    if said and tool_name not in notified_tools:
+                                        progress_callback(said)
+                                        notified_tools.add(tool_name)
+                    continue
+
+                # mode == "messages" → (chunk, metadata). The messages stream also
+                # carries whole ToolMessages from the tools node, so filter: only
+                # AIMessageChunks are LLM tokens. chunk.id is stable within one model
+                # turn and changes across turns, which makes it a free segment key.
+                chunk, _meta = payload
+                if isinstance(chunk, AIMessageChunk):
+                    text = _chunk_text(chunk)
+                    segments[chunk.id] = segments.get(chunk.id, "") + text
+                    emitter.feed(text, segment_id=chunk.id)
+        except _TurnCancelled:
+            interrupted = True
+        finally:
+            stream.close()
+
+    run(inputs, agent_config)
+    # A model that ends its turn without a word (gpt-oss, after a run of tool
+    # calls: it ended in 292 ms with nothing, and the person was told Fritz
+    # had nothing to say) is asked once more, over what it has, tool results
+    # and all, in a few super-steps more (not a second whole bound). The note
+    # is the agent's own input, never kept with the turn. Should that fail,
+    # the turn ends as it had: it did finish.
+    stopped = cancel_event is not None and cancel_event.is_set()
+    if not interrupted and not stopped and not bound_hit and _said_nothing(final_state):
+        METRICS.increment("agent.empty_reply")
+        logger.warning("the model ended its turn without a word; asked once more")
+        silent = final_state
+        try:
+            run({"messages": [*_without_the_silence(final_state["messages"]), ("user", SAY_SOMETHING)]},
+                {**agent_config, "recursion_limit": min(AGENT_RECURSION_LIMIT, ASKED_AGAIN_STEPS)})
+        except Exception as e:
+            METRICS.increment("agent.empty_reply_failed")
+            logger.warning("asking again failed (%s); the turn ends without a word", type(e).__name__)
+            final_state = silent
 
     # Flush the sub-threshold tail, or the last few characters never arrive.
     emitter.finish()

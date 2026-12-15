@@ -28,6 +28,7 @@ from langchain_core.messages import (  # noqa: E402
     AIMessage,
     AIMessageChunk,
     HumanMessage,
+    SystemMessage,
     ToolMessage,
 )
 
@@ -42,6 +43,7 @@ from langchain.agents.middleware import (  # noqa: E402
 
 import fritz_utils  # noqa: E402
 import mister_fritz  # noqa: E402
+import mood_tags  # noqa: E402
 from mister_fritz import _history_window, executor  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -1837,6 +1839,165 @@ class TestOneTurnIsBounded(unittest.TestCase):
         agent = _RecordingAgent()
         _run_executor(state, agent)
         self.assertEqual(agent.config["recursion_limit"], fritz_utils.AGENT_RECURSION_LIMIT)
+
+
+class TestAWordlessReplyIsAskedAgain(unittest.TestCase):
+    """gpt-oss, after four gw2_account calls, ended its turn in 292 ms with
+    no words, and the person was told Fritz had nothing to say. A reply of no
+    words is asked for once more, over all the run had."""
+
+    class _Runs:
+        """Each stream() plays the next script, its inputs recorded."""
+
+        def __init__(self, *scripts):
+            self.scripts = list(scripts)
+            self.given, self.configs = [], []
+
+        def stream(self, inputs, config=None, stream_mode=None):
+            self.given.append(inputs)
+            self.configs.append(config)
+            yield from self.scripts.pop(0)
+
+    _TOOL = [AIMessage(content="", tool_calls=[{"name": "gw2_account", "args": {"what": "equipment"},
+                                                 "id": "c1"}]),
+             ToolMessage(content="What Ana wears now: …", name="gw2_account", tool_call_id="c1")]
+
+    def _turn(self, *scripts, **metadata):
+        state = {"messages": [HumanMessage(content="what gathering tools has each?", id="h1")],
+                 "image_paths": [], "user_image_paths": []}
+        agent = self._Runs(*scripts)
+        with patch.object(mister_fritz, "_get_conversation_agent", return_value=agent), \
+             patch.object(mister_fritz, "search_memories_internal", return_value="{}"), \
+             patch.object(mister_fritz, "get_user_profile", return_value={}), \
+             patch.object(mister_fritz.METRICS, "increment") as counted:
+            out = executor(state, config={"metadata": {"user_id": "tester", **metadata}})
+        return agent, out, [c.args[0] for c in counted.call_args_list]
+
+    def _ran(self, *last):
+        return [("values", {"messages": [SystemMessage(content="persona"), HumanMessage(content="q"),
+                                         *self._TOOL, *last]})]
+
+    def test_asked_once_more_over_what_it_had(self):
+        with self.assertLogs(mister_fritz.logger, "WARNING") as logs:
+            agent, out, counted = self._turn(self._ran(AIMessage(content="")),
+                                             [("values", {"messages": [AIMessage(content="A sickle, sir.")]})])
+        self.assertEqual(out["messages"], [out["messages"][-1]])
+        self.assertEqual(out["messages"][-1].content, "A sickle, sir.")
+        again = agent.given[1]["messages"]
+        self.assertEqual(again[:-1], self._ran()[0][1]["messages"])       # all it had, the silence dropped
+        self.assertEqual(again[-1], ("user", mister_fritz.SAY_SOMETHING))
+        self.assertIn("agent.empty_reply", counted)
+        self.assertIn("without a word", " ".join(logs.output))
+        # A few steps more, not a second whole bound.
+        self.assertEqual([c["recursion_limit"] for c in agent.configs],
+                         [fritz_utils.AGENT_RECURSION_LIMIT,
+                          min(fritz_utils.AGENT_RECURSION_LIMIT, mister_fritz.ASKED_AGAIN_STEPS)])
+        self.assertLess(mister_fritz.ASKED_AGAIN_STEPS, fritz_utils.AGENT_RECURSION_LIMIT)
+
+    def test_a_tag_alone_or_white_space_is_no_word(self):
+        for silence in (f"[mood:{mood_tags.MOODS[0]}] ", "  \n ", [{"type": "text", "text": " "}]):
+            with self.subTest(silence=silence), self.assertLogs(mister_fritz.logger, "WARNING"):
+                agent, out, _ = self._turn(self._ran(AIMessage(content=silence)),
+                                           [("values", {"messages": [AIMessage(content="Here.")]})])
+                self.assertEqual(len(agent.given), 2)
+                self.assertEqual(out["messages"][-1].content, "Here.")
+
+    def test_only_once(self):
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            agent, out, counted = self._turn(self._ran(AIMessage(content="")),
+                                             [("values", {"messages": [AIMessage(content="")]})])
+        self.assertEqual(len(agent.given), 2)
+        self.assertEqual(out["messages"][-1].content, "")
+        self.assertEqual(counted.count("agent.empty_reply"), 1)
+
+    def test_words_a_stop_or_the_bound_are_not_asked_again(self):
+        agent, out, counted = self._turn(self._ran(AIMessage(content="A sickle.")))
+        self.assertEqual((len(agent.given), out["messages"][-1].content), (1, "A sickle."))
+        self.assertNotIn("agent.empty_reply", counted)
+
+        def stopped_in_the_model():
+            yield from self._ran(AIMessage(content=""))
+            raise mister_fritz._TurnCancelled()
+        agent, out, counted = self._turn(stopped_in_the_model())
+        self.assertEqual(len(agent.given), 1)
+        self.assertEqual(out["messages"][-1].content, mister_fritz.INTERRUPTED_MARK.strip())
+        self.assertNotIn("agent.empty_reply", counted)
+
+        stop = threading.Event()
+
+        def stopped_as_it_ended():                    # after the stream's last check
+            yield from self._ran(AIMessage(content=""))
+            stop.set()
+        agent, _, counted = self._turn(stopped_as_it_ended(), cancel_event=stop)
+        self.assertEqual(len(agent.given), 1)
+        self.assertNotIn("agent.empty_reply", counted)
+
+        def bound():
+            from langgraph.errors import GraphRecursionError
+            yield ("values", {"messages": [AIMessage(content="")]})
+            raise GraphRecursionError("Recursion limit of 40 reached")
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            agent, out, counted = self._turn(bound())
+        self.assertEqual(len(agent.given), 1)
+        self.assertIn("round in circles", out["messages"][-1].content)
+        self.assertNotIn("agent.empty_reply", counted)
+
+    def test_a_failed_asking_again_ends_the_turn_as_it_was(self):
+        def fails():
+            yield ("values", {"messages": [HumanMessage(content="note"), AIMessage(content="Half a thou")]})
+            raise RuntimeError("Ollama went away")
+        with self.assertLogs(mister_fritz.logger, "WARNING") as logs:
+            agent, out, counted = self._turn(self._ran(AIMessage(content="")), fails())
+        self.assertEqual(len(agent.given), 2)
+        self.assertEqual(out["messages"][-1].content, "")
+        self.assertIn("agent.empty_reply_failed", counted)
+        self.assertIn("asking again failed (RuntimeError)", " ".join(logs.output))
+
+    def test_the_bound_or_a_stop_while_asking_again(self):
+        def bound():
+            from langgraph.errors import GraphRecursionError
+            yield ("values", {"messages": [HumanMessage(content=mister_fritz.SAY_SOMETHING), AIMessage(
+                content="Still looking, sir.", tool_calls=[{"name": "gw2_account", "args": {}, "id": "c2"}])]})
+            raise GraphRecursionError("Recursion limit of 8 reached")
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            _, out, counted = self._turn(self._ran(AIMessage(content="")), bound())
+        reply = out["messages"][-1].content
+        self.assertTrue(reply.startswith("Still looking, sir.\n\n") and "round in circles" in reply, reply)
+        self.assertIn("agent.recursion_limit", counted)
+
+        def stopped():
+            yield ("messages", (_chunk("Half of it", "t2"), {}))
+            raise mister_fritz._TurnCancelled()
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            _, out, _ = self._turn(self._ran(AIMessage(content="")), stopped())
+        self.assertEqual(out["messages"][-1].content, "Half of it" + mister_fritz.INTERRUPTED_MARK)
+
+    def test_a_drawing_is_kept_once(self):
+        drawn = ToolMessage(content="output/cat.png", name="generate_image", tool_call_id="c9")
+        first = [SystemMessage(content="persona"), HumanMessage(content="draw a cat"), drawn]
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            _, out, _ = self._turn([("values", {"messages": [*first, AIMessage(content="")]})],
+                                   [("values", {"messages": [*first, HumanMessage(content="note"),
+                                                             AIMessage(content="Your cat.")]})])
+        self.assertEqual(out["image_paths"], ["output/cat.png"])
+        self.assertEqual(out["messages"][-1].content, "Your cat.")
+
+    def test_a_pending_tool_call_or_nothing_at_all_is_not_silence(self):
+        self.assertFalse(mister_fritz._said_nothing({"messages": self._TOOL[:1]}))
+        self.assertFalse(mister_fritz._said_nothing({"messages": self._TOOL}))      # a tool's output last
+        self.assertFalse(mister_fritz._said_nothing(None))
+        self.assertFalse(mister_fritz._said_nothing({"messages": []}))
+        self.assertTrue(mister_fritz._said_nothing({"messages": [AIMessage(content="")]}))
+        self.assertEqual(mister_fritz._without_the_silence(self._TOOL), self._TOOL)
+
+    def test_its_words_are_streamed(self):
+        calls = []
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            self._turn(self._ran(AIMessage(content="")),
+                       [("messages", (_chunk("A sickle, sir.", "t2"), {})),
+                        ("values", {"messages": [AIMessage(content="A sickle, sir.")]})],
+                       streaming_callback=lambda d, a, r: calls.append((d, a, r)))
+        self.assertEqual(calls, [("A sickle, sir.", "A sickle, sir.", True)])
 
 
 class TestAFailedRenderIsNotAnImagePath(unittest.TestCase):
