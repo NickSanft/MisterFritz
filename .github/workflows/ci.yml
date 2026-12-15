@@ -202,8 +202,8 @@ jobs:
       # The real ENTRYPOINT, with everything a boot does except connecting to
       # Discord: the few modules a boot never reaches, validate_config, the
       # whole slash-command surface on a tree, the nltk corpora the build
-      # baked, and the metrics server probed in-process for /health, /metrics
-      # and a 404. See preflight.py.
+      # baked, a small file of each kind he reads, and the metrics server
+      # probed in-process for /health, /metrics and a 404. See preflight.py.
       - name: Boot it through its real entrypoint
         run: |
           docker run --rm \

@@ -366,6 +366,16 @@ class TestTheParsersAreNotHandedUnboundedInput(unittest.TestCase):
         self.assertGreaterEqual(fritz_utils.DOC_MAX_FILE_MB, 50)
 
 
+@unittest.skipUnless(sys.platform == "win32", "python-magic is used as it is elsewhere")
+class TestNoLibmagicFromElsewhere(unittest.TestCase):
+    def test_python_magic_is_taken_for_missing(self):
+        """Importing it loads the libmagic PATH has, and Git for Windows' own
+        freezes the process. unstructured and langchain ask with an import,
+        and go on without it when that fails."""
+        with self.assertRaises(ImportError):
+            importlib.import_module("magic")
+
+
 class TestTheRagWordsStayOffTheConsole(unittest.TestCase):
     """A search's question and its answer may be built from what a turn read
     of the owner's mail (google_mcp): printed to the console at every log

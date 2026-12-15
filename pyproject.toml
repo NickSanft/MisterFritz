@@ -111,6 +111,10 @@ dependencies = [
     # imports lazily. It is ALSO a nipype dep — do not remove it while purging
     # that chain, or .xlsx ingestion breaks silently at load time.
     "pandas>=2.0",
+    # unstructured[xlsx] again, imported when the first .xlsx is read. It came
+    # only with torch, so a core install read no spreadsheet, and its one sign
+    # was a warning in the log.
+    "networkx>=3.4",
     # audio preprocessing. stt.py imports pydub at module level; the Whisper
     # model itself is deferred and lives in [voice].
     "pydub>=0.25",

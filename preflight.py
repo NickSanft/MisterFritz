@@ -30,9 +30,11 @@ import asyncio
 import importlib
 import json
 import os
+import tempfile
 import traceback
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 # scripts/check_imports.py's CORE list, minus everything `import main_discord`
 # already pulls in. These are the whole remainder — and the entrypoint never
@@ -141,6 +143,62 @@ def check_the_document_corpora_are_present() -> str:
     return f"punkt_tab split {len(sentences)}, tagger tagged {len(tagged)}"
 
 
+def _write_pdf(path: Path) -> None:
+    """The probe, twice: under 50 characters, a PDF is taken for a scan."""
+    text = f"BT /F1 12 Tf 20 50 Td ({CORPUS_PROBE} {CORPUS_PROBE}) Tj ET".encode("ascii")
+    objects = (b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+               b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 100]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+               b"<</Length %d>>stream\n%s\nendstream" % (len(text), text),
+               b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>")
+    pdf, offsets = b"%PDF-1.4\n", []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(pdf))
+        pdf += b"%d 0 obj%s\nendobj\n" % (number, body)
+    table = b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    path.write_bytes(pdf + b"xref\n0 6\n0000000000 65535 f \n" + table
+                     + b"trailer<</Size 6/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % len(pdf))
+
+
+def _write_docx(path: Path) -> None:
+    import docx
+    document = docx.Document()
+    document.add_paragraph(CORPUS_PROBE)
+    document.save(path)
+
+
+def _write_xlsx(path: Path) -> None:
+    import openpyxl
+    book = openpyxl.Workbook()
+    book.active.append(["who", "what"])
+    book.active.append(["butler", CORPUS_PROBE])
+    book.save(path)
+
+
+def check_every_kind_of_document_is_read() -> str:
+    """One small file of each kind he takes, through the loader input/ uses.
+
+    That loader answers a library that isn't there as it does a broken file:
+    a warning, and no text. So a kind nobody could read looked like a kind
+    nobody had sent, as .xlsx was on every install of the core alone.
+    """
+    from document_engine import SUPPORTED_EXTENSIONS, load_document_by_extension
+    writers = {".pdf": _write_pdf, ".docx": _write_docx, ".xlsx": _write_xlsx}
+    unread = []
+    with tempfile.TemporaryDirectory() as folder:
+        for kind in SUPPORTED_EXTENSIONS:
+            path = Path(folder) / f"probe{kind}"
+            if kind in writers:
+                writers[kind](path)
+            else:                                   # .csv, .md and .txt
+                path.write_text(f"said\n{CORPUS_PROBE}\n", encoding="utf-8")
+            said = " ".join(d.page_content for d in load_document_by_extension(str(path)))
+            if "He did not elaborate" not in said:
+                unread.append(kind)
+    if unread:
+        raise AssertionError(f"can't read {', '.join(unread)}: the warnings above say why")
+    return f"read {', '.join(SUPPORTED_EXTENSIONS)}"
+
+
 def check_the_metrics_server_answers() -> str:
     """Started by the real entrypoint, scraped by Prometheus, and probed for
     liveness AND readiness by the kubelet — so an image where this does not
@@ -188,6 +246,7 @@ CHECKS = (
     ("configuration", check_the_configuration_is_usable),
     ("command surface", check_the_command_surface_builds),
     ("document corpora", check_the_document_corpora_are_present),
+    ("documents", check_every_kind_of_document_is_read),
     ("metrics server", check_the_metrics_server_answers),
 )
 

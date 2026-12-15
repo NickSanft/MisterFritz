@@ -1,5 +1,6 @@
 import atexit
 import os
+import sys
 import time
 import queue
 import threading
@@ -44,6 +45,13 @@ from fritz_utils import CHROMA_DB_PATH, INDEXED_FILES_PATH, CHROMA_COLLECTION_NA
     OLLAMA_KEEP_ALIVE, OLLAMA_TIMEOUT, THINKING_OLLAMA_MODEL, EMBEDDING_MODEL, refuse_stored_embedders, \
     DOC_MAX_FILE_MB
 from observability import init_logging, METRICS
+
+# python-magic loads whatever libmagic is on PATH. Git for Windows has one in
+# its Unix tools, which can't run inside Windows' Python: the first .docx
+# froze him for good. Taken for missing, as it is on most PCs, it leaves
+# unstructured to tell a file's kind with `filetype`.
+if sys.platform == "win32":
+    sys.modules.setdefault("magic", None)
 
 # Define supported file extensions
 SUPPORTED_EXTENSIONS = ('.docx', '.pdf', '.xlsx', '.csv', '.txt', '.md')

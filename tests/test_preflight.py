@@ -20,7 +20,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import preflight
 
@@ -232,6 +232,27 @@ class TestTheChecksThemselves(unittest.TestCase):
             with self.assertRaises(LookupError) as caught:
                 preflight.check_the_document_corpora_are_present()
         self.assertIn("punkt_tab", str(caught.exception))
+
+    @unittest.skipUnless(_corpora_present(), "needs the nltk corpora, as above")
+    def test_every_kind_of_document_is_read_for_real(self):
+        """In a process of its own, as the suite may have document_engine
+        stubbed."""
+        done = subprocess.run(
+            [sys.executable, "-c", "import preflight; print(preflight.check_every_kind_of_document_is_read())"],
+            cwd=REPO, capture_output=True, text=True, timeout=180,
+            env={**_os_environ(), "AUTO_DOWNLOAD_NLTK": "false"})
+        self.assertEqual(done.returncode, 0, done.stderr[-3000:])
+        for kind in (".pdf", ".docx", ".xlsx", ".csv", ".txt", ".md"):
+            self.assertIn(kind, done.stdout)
+
+    def test_a_kind_that_gives_no_text_is_named(self):
+        """What the loader returns when a library is missing: nothing."""
+        def all_but_excel(path):
+            return [] if path.endswith(".xlsx") else [MagicMock(page_content=preflight.CORPUS_PROBE)]
+        engine = MagicMock(SUPPORTED_EXTENSIONS=(".xlsx", ".txt"), load_document_by_extension=all_but_excel)
+        with patch.dict(sys.modules, {"document_engine": engine}):
+            with self.assertRaisesRegex(AssertionError, r"can't read \.xlsx:"):
+                preflight.check_every_kind_of_document_is_read()
 
     def test_the_command_surface_check_builds_every_command(self):
         detail = preflight.check_the_command_surface_builds()

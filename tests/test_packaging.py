@@ -295,6 +295,26 @@ class TestDeclaredCoreDepsAreInstalled(unittest.TestCase):
         )
 
 
+class TestWhatTheDocumentLoadersNeedIsDeclared(unittest.TestCase):
+    """unstructured leaves what each kind of file needs to an extra of its own,
+    and imports it when the first such file is read. Core doesn't ask for the
+    extras, so each of their packages is declared here by name."""
+
+    # extra -> what of it isn't needed, and why
+    KINDS = {"docx": set(), "xlsx": {"xlrd"}}       # xlrd reads .xls, which he doesn't take
+
+    def test_every_package_the_extras_name_is_core(self):
+        from packaging.requirements import Requirement
+        from packaging.utils import canonicalize_name
+        wanted = [Requirement(r) for r in md.requires("unstructured")]
+        core = {canonicalize_name(Requirement(d).name) for d in _pyproject()["project"]["dependencies"]}
+        for kind, spared in self.KINDS.items():
+            named = {r.name for r in wanted if r.marker and r.marker.evaluate({"extra": kind})
+                     and not r.marker.evaluate({"extra": ""})}
+            self.assertTrue(named, f"unstructured has no extra {kind} now")
+            self.assertEqual({n for n in named - spared if canonicalize_name(n) not in core}, set(), kind)
+
+
 class TestHeavyImportsRunOffTheEventLoop(unittest.TestCase):
     """A deferred import is only half the fix.
 

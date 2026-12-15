@@ -670,8 +670,8 @@ blocks nobody, and the gating job installs what ships.
 `--preflight` is the image's boot check: the real `ENTRYPOINT`, doing
 everything a boot does except connecting to Discord — validate_config, the
 few modules a boot never reaches, every slash command built onto a tree, the
-nltk corpora the Dockerfile bakes, and the metrics server probed in-process for
-`/health`, `/metrics` and a 404. It exits non-zero with a diagnosis, and you
+nltk corpora the Dockerfile bakes, a small file of each kind he reads, and the
+metrics server probed in-process for `/health`, `/metrics` and a 404. It exits non-zero with a diagnosis, and you
 can run it against any build:
 
 ```bash

@@ -143,8 +143,9 @@ jobs:
       # `--preflight` is the real entrypoint, with everything a boot does
       # except connecting to Discord: the few modules a boot never reaches,
       # validate_config, the whole slash-command surface on a tree, the nltk
-      # corpora the Dockerfile bakes, and the metrics server probed in-process
-      # for /health, /metrics and a 404. See preflight.py.
+      # corpora the Dockerfile bakes, a small file of each kind he reads, and
+      # the metrics server probed in-process for /health, /metrics and a 404.
+      # See preflight.py.
       - name: Boot the image through its real entrypoint
         env:
           IMAGE: ${{ needs.build.outputs.image }}
