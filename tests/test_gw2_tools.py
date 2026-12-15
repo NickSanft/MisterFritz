@@ -8,6 +8,7 @@ import ast
 import logging
 import pathlib
 import sqlite3
+import typing
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
@@ -668,6 +669,151 @@ class TestWhatOneWears(AccountCase):
         self.assertNotIn("Zojja", logged)
 
 
+class TestOneKindOnEveryCharacter(AccountCase):
+    """gw2_account(what="equipment", slots=...): with a character, only those
+    slots; without, those slots on every character, in one request."""
+
+    _GATHERING = [
+        {"id": 401, "slot": "Pick", "location": "Equipped"},
+        {"id": 402, "slot": "Sickle", "location": "Equipped", "upgrades": [403]},
+        {"id": 404, "slot": "Axe", "location": "Armory"},
+        {"id": 101, "slot": "Helm", "location": "Equipped", "stats": {"id": 161}}]
+    _ANA = [{"id": 405, "slot": "Axe", "location": "EquippedFromLegendaryArmory"}]
+
+    def setUp(self):
+        super().setUp()
+        self.answer("/v2/characters", _ok(["Zojja Two", "Ana", "Anabel"]))
+        self.answer("/v2/characters/Zojja Two/equipment", _ok({"equipment": self._GATHERING}))
+        self.answer("/v2/items", _ok([{"id": 401, "name": "Unbound Mining Pick"},
+                                      {"id": 402, "name": "Consortium Harvesting Sickle"},
+                                      {"id": 403, "name": "Glyph of the Harvester"},
+                                      {"id": 405, "name": "Bone Logging Axe"},
+                                      {"id": 101, "name": "Perfected Envoy Helmet"}]))
+        self.answer("/v2/itemstats", _ok([{"id": 161, "name": "Berserker's"}]))
+        self.save(permissions=_ALL)
+
+    def every(self, characters):
+        """/v2/characters?ids=all as these (name, hours, equipment)."""
+        self.answer("/v2/characters", _ok([_character(name, hours, equipment=worn)
+                                           for name, hours, worn in characters]))
+
+    def test_the_groups_cover_every_slot_once(self):
+        grouped = [slot for slots in gw2_tools.SLOT_GROUPS.values() for slot in slots]
+        self.assertEqual(sorted(grouped), sorted(gw2_tools._SLOTS))
+        self.assertEqual(list(gw2_tools.SLOT_GROUPS), list(typing.get_args(gw2_tools._GROUPS)))
+
+    def test_every_character_in_one_request_most_played_first(self):
+        self.every([("Anabel", 3, []), ("Zojja Two", 900, self._GATHERING), ("Ana", 40, self._ANA)])
+        said = self.ask("equipment", slots="gathering")
+        self.assertEqual(said, "\n".join([
+            "What each character wears now, of their gathering, most played first:",
+            "- Zojja Two: Harvesting sickle: Consortium Harvesting Sickle with Glyph of the Harvester; "
+            "Mining pick: Unbound Mining Pick",
+            "- Ana: Logging axe: Bone Logging Axe",
+            "- Anabel: nothing there"]))
+        [asked] = self.sent_to("/v2/characters")                            # one request, for them all
+        self.assertEqual(asked.url.params["ids"], "all")
+        self.assertEqual([r.url.path for r in self.requests if "equipment" in r.url.path], [])
+        self.assertEqual(len(self.sent_to("/v2/items")), 1)                 # the names asked once, together
+        self.assertEqual(self.sent_to("/v2/items")[0].url.params["ids"], "401,402,403,405")
+        self.assertEqual(self.sent_to("/v2/itemstats"), [])                 # none of these has stats
+        for request in self.sent_to("/v2/items"):
+            self.assertNotIn("Authorization", request.headers)
+
+    def test_one_character_s_slots_of_a_kind(self):
+        self.assertEqual(self.ask("equipment", character="zojja", slots="gathering"), "\n".join([
+            "What Zojja Two wears now, of its gathering:",
+            "Harvesting sickle: Consortium Harvesting Sickle with Glyph of the Harvester",
+            "Mining pick: Unbound Mining Pick"]))
+        self.answer("/v2/characters/Anabel/equipment", _ok({"equipment": []}))
+        self.assertEqual(self.ask("equipment", character="Anabel", slots="gathering"),
+                         "Anabel wears nothing ArenaNet lists in its gathering slots.")
+        self.assertEqual(self.ask("equipment", character="zojja", slots="armor"),
+                         "What Zojja Two wears now, of its armor:\nHead: Perfected Envoy Helmet (Berserker's)")
+        self.assertTrue(self.ask("equipment", character="zojja").startswith("What Zojja Two wears now:\nHead:"))
+        self.assertEqual(self.ask("equipment"), "Which character? Yours are: Zojja Two, Ana, Anabel.")
+
+    def test_no_characters_and_more_than_are_shown(self):
+        self.answer("/v2/characters", _ok([]))
+        self.assertEqual(self.ask("equipment", slots="gathering"), "You have no characters.")
+        shown = gw2_tools.CHARACTERS_SHOWN
+        self.every([(f"C{i:02d}", 100 - i, []) for i in range(shown + 3)])
+        said = self.ask("equipment", slots="gathering")
+        self.assertIn(f"- C{shown - 1:02d}: nothing there", said)
+        self.assertNotIn(f"- C{shown:02d}:", said)
+        self.assertTrue(said.endswith("\n…and 3 more characters, not shown: name one to see it."), said)
+        self.every([(f"C{i:02d}", 100 - i, []) for i in range(shown + 1)])
+        self.assertTrue(self.ask("equipment", slots="gathering").endswith(
+            "\n…and 1 more character, not shown: name one to see it."))
+        self.every([(f"C{i:02d}", 100 - i, []) for i in range(shown)])
+        self.assertNotIn("…and", self.ask("equipment", slots="gathering"))
+
+    def test_a_long_answer_keeps_whole_characters_and_says_how_many_are_left(self):
+        names = [f"Character number {i:02d}" for i in range(gw2_tools.CHARACTERS_SHOWN)]
+        worn = [{"id": 500 + i, "slot": slot, "location": "Equipped"}
+                for i, slot in enumerate(gw2_tools.SLOT_GROUPS["armor"])]
+        self.every([(name, 100 - i, worn) for i, name in enumerate(names)])
+        self.answer("/v2/items", _ok([{"id": 500 + i, "name": "A rather long armour piece name " * 2}
+                                      for i in range(6)]))
+        said = self.ask("equipment", slots="armor")
+        lines = said.split("\n")
+        self.assertGreater(len(said), gw2_tools.MAX_CHARS)
+        self.assertLessEqual(len(said), gw2_tools.EVERY_CHARACTER_MAX_CHARS)
+        self.assertNotIn(gw2_tools._CUT.strip(), said)                    # never cut part way through one
+        kept = [line for line in lines if line.startswith("- ")]
+        self.assertTrue(all(line.count("; ") == 5 for line in kept))       # each character whole
+        self.assertEqual(lines[-1], f"…and {len(names) - len(kept)} more characters, not shown: name one to see it.")
+        # As full as whole lines allow: one more would not fit.
+        self.assertGreater(len(said) + len(kept[0]) + 1, gw2_tools.EVERY_CHARACTER_MAX_CHARS)
+        self.answer("/v2/characters", _ok(names))
+        for name in names[:1]:
+            self.answer(f"/v2/characters/{name}/equipment", _ok({"equipment": worn}))
+        with patch.object(gw2_tools, "MAX_CHARS", 150):              # one character keeps the usual cap
+            for slots in ("armor", None):
+                named = self.ask("equipment", character="Character number 00", slots=slots)
+                self.assertTrue(named.endswith(gw2_tools._CUT) and len(named) <= 150, named)
+            self.every([(name, 100 - i, worn) for i, name in enumerate(names)])
+            self.assertEqual(self.ask("equipment", slots="armor"), said)
+
+    def test_the_note_has_its_room_to_the_character(self):
+        self.every([(f"C{i}", 10 - i, []) for i in range(3)])
+        head = "What each character wears now, of their gathering, most played first:"
+        line = "- C0: nothing there"
+        note = gw2_tools._LEFT_OUT.format(n=2, s="s")
+        exact = len(head) + 1 + len(line) + 1 + len(note)
+        with patch.object(gw2_tools, "EVERY_CHARACTER_MAX_CHARS", exact):
+            self.assertEqual(self.ask("equipment", slots="gathering"), "\n".join([head, line, note]))
+        with patch.object(gw2_tools, "EVERY_CHARACTER_MAX_CHARS", exact - 1):
+            self.assertEqual(self.ask("equipment", slots="gathering"),
+                             "\n".join([head, gw2_tools._LEFT_OUT.format(n=3, s="s")]))
+
+    def test_taken_before_the_item_names_fail(self):
+        self.every([("Ana", 40, self._ANA)])
+        gw2_store.refused("discord-1", gw2_store.status("discord-1"))
+        self.at("2026-12-09T12:01:00+00:00")
+        self.answer("/v2/items", httpx.Response(500, json={}))
+        with self.assertRaises(gw2_client.Unavailable):
+            self.ask("equipment", slots="gathering")
+        self.assertEqual(gw2_store.status("discord-1").fail_count, 0)
+
+    def test_shared_every_character_is_refused_before_the_key_is_sent(self):
+        self.at("2026-12-09T12:00:00+00:00")
+        gw2_store.refused("discord-1", gw2_store.status("discord-1"))
+        self.at("2026-12-09T12:01:00+00:00")                               # a try is due
+        due = gw2_store.status("discord-1")
+        with self.assertRaises(gw2_tools.PrivateAnswer) as caught:
+            gw2_tools.account("discord-1", None, "equipment", "", shared=True, slots="gathering")
+        self.assertEqual(str(caught.exception), "Which character? Name one to show it here.")
+        self.assertEqual(self.keys_sent(), [])
+        self.assertEqual(gw2_store.status("discord-1"), due)                # the try is not spent
+
+    def test_needs_what_equipment_needs(self):
+        self.save(permissions=("account", "characters"))
+        self.assertEqual(self.ask("equipment", slots="gathering"),
+                         str(gw2_client.ScopeMissing(("builds", "inventories"))))
+        self.assertEqual(self.keys_sent(), [])
+
+
 class TestTheVault(AccountCase):
 
     def setUp(self):
@@ -953,7 +1099,9 @@ class TestTheAccountTool(AccountCase):
     def test_its_schema_takes_no_key_token_or_user(self):
         self.save(permissions=_ALL)
         tool = self.account()
-        self.assertEqual(set(tool.args), {"what", "character", "kind"})
+        self.assertEqual(set(tool.args), {"what", "character", "kind", "slots"})
+        groups = next(option["enum"] for option in tool.args["slots"]["anyOf"] if "enum" in option)
+        self.assertEqual(groups, list(gw2_tools.SLOT_GROUPS))
         self.assertEqual(tool.args["what"]["enum"],
                          ["summary", "characters", "equipment", "vault", "progress", "unlocks"])
         self.assertEqual(set(gw2_tools._SECTIONS), set(tool.args["what"]["enum"]))
@@ -973,6 +1121,13 @@ class TestTheAccountTool(AccountCase):
         self.assertIn('"skins" for skins', kind)
         self.assertIn("only to count every collection", kind)
         self.assertIn("daily fractals, End of Dragons dailies and raid bounties", gw2_tools.ACCOUNT_LINE)
+        # Live, asked which gathering tools each character had, it read
+        # each character's whole equipment, four calls in, then said nothing.
+        slots, character = tool.args["slots"]["description"], tool.args["character"]["description"]
+        self.assertIn('"gathering" is the harvesting sickle, logging axe and mining pick', slots)
+        self.assertIn("in one call: ask so, not character by character", slots)
+        self.assertIn("Leave it out, with slots, for every character.", character)
+        self.assertIn("one kind of equipment on them all (gathering tools, say)", gw2_tools.ACCOUNT_LINE)
 
     def test_every_part_looks_again_and_forgives(self):
         """Through _answer: a refused key between tries sends nothing; a part
@@ -988,8 +1143,9 @@ class TestTheAccountTool(AccountCase):
         self.answer("/v2/account/skins", _ok([]))
         self.answer("/v2/skins", _ok([], **{"X-Result-Total": "10"}))
         for what, args in (("summary", {}), ("characters", {}), ("equipment", {"character": "Ana"}),
-                           ("vault", {}), ("progress", {}), ("unlocks", {"kind": "skins"})):
-            with self.subTest(what=what):
+                           ("equipment", {"slots": "gathering"}), ("vault", {}), ("progress", {}),
+                           ("unlocks", {"kind": "skins"})):
+            with self.subTest(what=what, args=args):
                 self.save(permissions=_ALL)
                 tool = self.account()                # as a cached agent holds it
                 self.at("2026-12-09T12:00:00+00:00")

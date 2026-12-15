@@ -539,6 +539,20 @@ _SLOTS = {"WeaponA1": "Weapon set 1, main hand", "WeaponA2": "Weapon set 1, off 
           "FishingLure": "Fishing lure", "PowerCore": "Jade bot core", "SensoryArray": "Jade bot sensory array",
           "ServiceChip": "Jade bot service chip"}
 _SLOT_ORDER = {slot: i for i, slot in enumerate(_SLOTS)}
+# The slots by kind, for one kind across every character in one call. Asked
+# which gathering tools each character has, Fritz read each character's
+# whole equipment in turn, four calls in, then said nothing at all.
+SLOT_GROUPS = {"weapons": ("WeaponA1", "WeaponA2", "WeaponB1", "WeaponB2"),
+               "armor": ("Helm", "Shoulders", "Coat", "Gloves", "Leggings", "Boots"),
+               "trinkets": ("Backpack", "Accessory1", "Accessory2", "Amulet", "Ring1", "Ring2"),
+               "relic": ("Relic",),
+               "aquatic": ("HelmAquatic", "WeaponAquaticA", "WeaponAquaticB"),
+               "gathering": ("Sickle", "Axe", "Pick"),
+               "fishing": ("FishingRod", "FishingBait", "FishingLure"),
+               "jade bot": ("PowerCore", "SensoryArray", "ServiceChip")}
+_GROUPS = Literal["weapons", "armor", "trinkets", "relic", "aquatic", "gathering", "fishing", "jade bot"]
+# What every character wears of one kind may run past MAX_CHARS.
+EVERY_CHARACTER_MAX_CHARS = 6000
 
 
 def _which_character(key: str, asked: str, taken) -> tuple[str | None, str]:
@@ -570,43 +584,96 @@ def _names_of(path: str, ids) -> dict[int, str]:
     return found
 
 
-def _equipment(key: str, character: str, taken, shared: bool = False) -> str:
-    name, said = _which_character(key, _tidy(character, 40), taken)
-    if name is None:
-        if shared:
-            raise PrivateAnswer(said)
-        return said
+def _worn(key: str, name: str, group: tuple[str, ...] | None) -> list[dict]:
+    """What `name` wears now, of `group`'s slots or all (_worn_of)."""
     data = gw2_client.get(f"/v2/characters/{gw2_client.quote_segment(name)}/equipment", key=key).data
-    entries = data.get("equipment") if isinstance(data, dict) else None
+    return _worn_of(data.get("equipment") if isinstance(data, dict) else None, group)
+
+
+def _worn_of(entries, group: tuple[str, ...] | None) -> list[dict]:
+    """Of a character's equipment `entries`, what it wears now (not what
+    waits in another equipment tab), of `group`'s slots or all, in the
+    game's order."""
     worn = [e for e in entries if isinstance(e, dict) and e.get("location") in _WORN
-            and isinstance(e.get("slot"), str) and _whole(e.get("id")) is not None] if isinstance(entries, list) else []
-    shown = _tidy(name, 40)
-    if not worn:
-        return f"{shown} wears nothing ArenaNet lists."
+            and isinstance(e.get("slot"), str) and _whole(e.get("id")) is not None
+            and (group is None or e["slot"] in group)] if isinstance(entries, list) else []
+    return sorted(worn, key=lambda e: (_SLOT_ORDER.get(e["slot"], len(_SLOT_ORDER)), e["slot"]))
 
-    def upgrades(entry) -> list[int]:
-        return [u for u in entry.get("upgrades") or () if _whole(u) is not None] \
-            if isinstance(entry.get("upgrades"), list) else []
 
-    def stat(entry) -> int | None:
-        return _whole(entry["stats"].get("id")) if isinstance(entry.get("stats"), dict) else None
+def _upgrades(entry) -> list[int]:
+    return [u for u in entry.get("upgrades") or () if _whole(u) is not None] \
+        if isinstance(entry.get("upgrades"), list) else []
 
-    items = _names_of("/v2/items", {e["id"] for e in worn} | {u for e in worn for u in upgrades(e)})
-    stats = _names_of("/v2/itemstats", {stat(e) for e in worn} - {None})
-    worn.sort(key=lambda e: (_SLOT_ORDER.get(e["slot"], len(_SLOT_ORDER)), e["slot"]))
-    lines = [f"What {shown} wears now:"]
+
+def _stat(entry) -> int | None:
+    return _whole(entry["stats"].get("id")) if isinstance(entry.get("stats"), dict) else None
+
+
+def _wearing(worn: list[dict]) -> list[str]:
+    """Each of `worn`, a line: its slot, item, stats, upgrades and infusions,
+    by the public names (no key sent)."""
+    items = _names_of("/v2/items", {e["id"] for e in worn} | {u for e in worn for u in _upgrades(e)})
+    stats = _names_of("/v2/itemstats", {_stat(e) for e in worn} - {None})
+    lines = []
     for e in worn:
         line = f"{_SLOTS.get(e['slot']) or _spaced(e['slot'])}: {items.get(e['id'], 'an item ArenaNet does not name')}"
-        if stats.get(stat(e)):
-            line += f" ({stats[stat(e)]})"
-        named = [items[u] for u in upgrades(e) if u in items]
+        if stats.get(_stat(e)):
+            line += f" ({stats[_stat(e)]})"
+        named = [items[u] for u in _upgrades(e) if u in items]
         if named:
             line += " with " + ", ".join(named)
         infusions = len(e["infusions"]) if isinstance(e.get("infusions"), list) else 0
         if infusions:
             line += f", {infusions} infusion{'s' if infusions != 1 else ''}"
         lines.append(line)
+    return lines
+
+
+def _equipment(key: str, character: str, taken, shared: bool = False, slots: str | None = None) -> str:
+    group = SLOT_GROUPS.get(slots) if slots else None
+    if not _tidy(character, 40) and group is not None:
+        return _every_character_wears(key, slots, group, taken)
+    name, said = _which_character(key, _tidy(character, 40), taken)
+    if name is None:
+        if shared:
+            raise PrivateAnswer(said)
+        return said
+    worn = _worn(key, name, group)
+    shown = _tidy(name, 40)
+    if not worn:
+        return f"{shown} wears nothing ArenaNet lists" + (f" in its {slots} slots." if group else ".")
+    head = f"What {shown} wears now" + (f", of its {slots}:" if group else ":")
+    return "\n".join([head, *_wearing(worn)])
+
+
+def _every_character_wears(key: str, slots: str, group: tuple[str, ...], taken) -> str:
+    """`group`'s slots on each character, most played first, a line each:
+    one request for "which gathering tools has each?", not one a
+    character. At most CHARACTERS_SHOWN, and only whole lines that fit in
+    EVERY_CHARACTER_MAX_CHARS; how many are left out is said."""
+    data = gw2_client.get("/v2/characters", key=key, params={"ids": "all"}).data
+    taken()
+    found = [c for c in data if isinstance(c, dict) and _tidy(c.get("name"))] if isinstance(data, list) else []
+    if not found:
+        return "You have no characters."
+    found.sort(key=lambda c: -(_whole(c.get("age")) or 0))
+    worn = [(_tidy(c["name"], 40), _worn_of(c.get("equipment"), group)) for c in found[:CHARACTERS_SHOWN]]
+    said = iter(_wearing([e for _, entries in worn for e in entries]))
+    lines = [f"What each character wears now, of their {slots}, most played first:"]
+    room = EVERY_CHARACTER_MAX_CHARS - len("\n" + _LEFT_OUT.format(n=len(found), s="s"))
+    for name, entries in worn:
+        parts = [next(said) for _ in entries]
+        line = f"- {name}: " + ("; ".join(parts) if parts else "nothing there")
+        if len("\n".join(lines)) + 1 + len(line) > room:
+            break
+        lines.append(line)
+    left = len(found) - (len(lines) - 1)
+    if left:
+        lines.append(_LEFT_OUT.format(n=left, s="" if left == 1 else "s"))
     return "\n".join(lines)
+
+
+_LEFT_OUT = "…and {n} more character{s}, not shown: name one to see it."
 
 
 # Categories of dailies that are still public, today's and tomorrow's
@@ -838,11 +905,17 @@ class PrivateAnswer(Exception):
 
 
 def account(user_id: str, config, what: str, character: str = "", kind: str | None = None, *,
-            called: str = "gw2_account", shared: bool = False) -> str:
+            called: str = "gw2_account", shared: bool = False, slots: str | None = None) -> str:
     """One part of the account (_SECTIONS), for gw2_account and /gw2's
     commands. `shared`: for others to see too, so equipment raises
-    PrivateAnswer rather than list the characters."""
+    PrivateAnswer rather than list the characters. `slots`: for equipment,
+    one of SLOT_GROUPS, and with no `character`, it on every character."""
     needs = _SECTIONS[what]
+    every = what == "equipment" and slots in SLOT_GROUPS and not _tidy(character, 40)
+    if every and shared:
+        # Every character's name, for others to see: refused before the key
+        # is sent, or a try is spent on it (gw2_store.take_try).
+        raise PrivateAnswer("Which character? Name one to show it here.")
     if what == "unlocks" and kind in UNLOCKS:
         needs = needs + UNLOCKS[kind][2]
 
@@ -852,35 +925,38 @@ def account(user_id: str, config, what: str, character: str = "", kind: str | No
         if what == "characters":
             return _characters(key, taken)
         if what == "equipment":
-            return _equipment(key, character, taken, shared)
+            return _equipment(key, character, taken, shared, slots)
         if what == "vault":
             return _vault(key, taken)
         if what == "progress":
             return _progress(key, taken)
         return _unlocks(key, kind, granted, taken)
 
-    return _answer(user_id, config, called, needs, work, public=_public_dailies if what == "vault" else None)
+    return _answer(user_id, config, called, needs, work, public=_public_dailies if what == "vault" else None,
+                   most=EVERY_CHARACTER_MAX_CHARS if every else None)
 
 
 def _make_account(user_id: str) -> BaseTool:
     @tool(parse_docstring=True)
     def gw2_account(config: RunnableConfig,
                     what: Literal["summary", "characters", "equipment", "vault", "progress", "unlocks"],
-                    character: str = "", kind: _KINDS | None = None) -> str:
+                    character: str = "", kind: _KINDS | None = None, slots: _GROUPS | None = None) -> str:
         """The person's own Guild Wars 2 account, one part at a time.
 
         Args:
             config: The RunnableConfig.
-            what: "summary" (expansions, hours, fractal level, WvW, daily achievement points), "characters", "equipment" (what one character wears), "vault" (the Wizard's Vault, and today's and tomorrow's daily fractals, End of Dragons dailies and raid bounties, from ArenaNet itself: ask this, not the web, for them), "progress" (masteries) or "unlocks" (how much of a collection).
-            character: For "equipment": the character's name.
+            what: "summary" (expansions, hours, fractal level, WvW, daily achievement points), "characters", "equipment" (what one character wears, or one kind of it on every character), "vault" (the Wizard's Vault, and today's and tomorrow's daily fractals, End of Dragons dailies and raid bounties, from ArenaNet itself: ask this, not the web, for them), "progress" (masteries) or "unlocks" (how much of a collection).
+            character: For "equipment": the character's name. Leave it out, with slots, for every character.
             kind: For "unlocks": the collection asked about, such as "skins" for skins; leave it out only to count every collection.
+            slots: For "equipment": only these slots ("gathering" is the harvesting sickle, logging axe and mining pick). With no character, them on every character, in one call: ask so, not character by character.
         """
-        return account(user_id, config, what, character, kind)
+        return account(user_id, config, what, character, kind, slots=slots)
 
     return gw2_account
 
 
-ACCOUNT_LINE = ("The person's own Guild Wars 2 account: a summary, characters and what one wears, the "
+ACCOUNT_LINE = ("The person's own Guild Wars 2 account: a summary, characters, what one wears or one kind of "
+                "equipment on them all (gathering tools, say), the "
                 "Wizard's Vault and the daily fractals, End of Dragons dailies and raid bounties, masteries, "
                 "and unlocked collections.")
 

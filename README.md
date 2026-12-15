@@ -570,7 +570,7 @@ With `GW2_ENABLED=true`, anyone can give Fritz their own Guild Wars 2 API key, a
 - **What he can look up.** Each needs its permission, and he says which one your key lacks:
   - your wallet, by the names you use, one or several at once: gold, laurels and badges of honor (`wallet`);
   - a summary: expansions, hours played, fractal level, WvW rank and this week's matchup colour, and how many of the 15,000 daily achievement points are left (`account`, and `progression` for the last few);
-  - your characters, most played first, and what one wears now (`characters`; equipment also `builds` and `inventories`);
+  - your characters, most played first, and what one wears now, or one kind of it (gathering tools, say) on each of them at once (`characters`; equipment also `builds` and `inventories`);
   - the Wizard's Vault as of your last login, and today's and tomorrow's fractal, End of Dragons and raid-bounty dailies (`progression`; the dailies are public, so he gives them even without it);
   - mastery points and tracks (`progression`);
   - how much of each collection you have unlocked: dyes, skins, minis, gliders, mail carriers, finishers, outfits, recipes, titles, home nodes and cats (`unlocks`; nodes and cats also `progression`);
