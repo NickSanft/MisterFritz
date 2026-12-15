@@ -50,6 +50,8 @@ export function Section(props: {
   title: string;
   desc: string;
   children: JSX.Element;
+  /** What comes after its panel, in panels of its own. */
+  more?: JSX.Element;
 }): JSX.Element {
   return (
     <section class="section" id={props.id}>
@@ -64,6 +66,7 @@ export function Section(props: {
       </div>
       <p class="section-desc">{props.desc}</p>
       <div class="panel">{props.children}</div>
+      {props.more}
     </section>
   );
 }

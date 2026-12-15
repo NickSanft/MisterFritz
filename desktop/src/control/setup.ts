@@ -1,5 +1,5 @@
 /**
- * Setting him up, from the pages' side (plan 19, I4): what the shell's
+ * Setting him up, from the pages' side (plan 19, I4 and I5): what the shell's
  * setup.rs is asked and what it answers, read strictly, as api.ts does for
  * the rest. His bot's token goes to the shell and never comes back.
  */
@@ -14,6 +14,10 @@ export const SETUP_CMD = {
   keepDiscord: "keep_discord",
   forgetDiscord: "forget_discord",
   openPage: "open_page",
+  setupChoose: "setup_choose",
+  findPlace: "find_place",
+  openHisSettings: "open_his_settings",
+  openHisPanel: "open_his_panel",
   brainAlreadyHere: "brain_already_here",
 } as const;
 
@@ -42,8 +46,39 @@ export const TOKENS = ["no", "yes", "unreadable"] as const;
 export type TokenKept = (typeof TOKENS)[number];
 
 /** The pages the shell opens in the owner's browser, by name. */
-export const PAGES = ["ollama", "discordApplications", "discordInvite"] as const;
+export const PAGES = ["ollama", "discordApplications", "discordInvite", "gw2Keys"] as const;
 export type Page = (typeof PAGES)[number];
+
+/** How warm it is said to be: with the wind in mph, or in km/h. */
+export const UNITS = ["fahrenheit", "celsius"] as const;
+export type Unit = (typeof UNITS)[number];
+
+/** Somewhere his weather may be for. */
+export interface Place {
+  /** What it is called; empty when only where it is is known. */
+  name: string;
+  latitude: number;
+  longitude: number;
+}
+
+/** Those of his settings that the pages change. */
+export interface Choices {
+  /** The zone he keeps time in; null for this PC's. */
+  timeZone: string | null;
+  /** Null for no weather. */
+  place: Place | null;
+  /** Null for a word in his settings that he wouldn't start with. */
+  unit: Unit | null;
+  /** He may look at a Guild Wars 2 account. */
+  gw2: boolean;
+}
+
+/** One of them, as it is to be. */
+export type Choice = { [K in keyof Choices]: Record<K, NonNullable<Choices[K]>> }[keyof Choices] | { timeZone: null } | { place: null };
+
+/** What a Guild Wars 2 key has to allow for all he does with one
+ * (gw2_store.py's; without the first, he takes none). */
+export const GW2_PERMISSIONS = ["account", "characters", "inventories", "builds", "progression", "unlocks", "wallet"] as const;
 
 /** Why a step couldn't be done: `why` for the page, `say` for the owner. */
 export interface Failed {
@@ -93,6 +128,7 @@ export interface SetupStatus {
   bot: Bot | null;
   /** His owner's number on Discord. */
   owner: string | null;
+  choices: Choices;
 }
 
 type Read<T> = (v: unknown) => v is T;
@@ -100,6 +136,7 @@ type Read<T> = (v: unknown) => v is T;
 const text: Read<string> = (v): v is string => typeof v === "string";
 const flag: Read<boolean> = (v): v is boolean => typeof v === "boolean";
 const count: Read<number> = (v): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+const within = (most: number): Read<number> => (v): v is number => typeof v === "number" && Math.abs(v) <= most;
 const oneOf = <T extends string>(all: readonly T[]): Read<T> => (v): v is T => (all as readonly unknown[]).includes(v);
 const orNull = <T>(is: Read<T>): Read<T | null> => (v): v is T | null => v === null || is(v);
 const listOf = <T>(is: Read<T>): Read<T[]> => (v): v is T[] => Array.isArray(v) && v.every(is);
@@ -125,9 +162,12 @@ const bot = only<Bot>({
   bot: text, applicationId: text,
   owner: orNull(only<{ id: string; name: string }>({ id: text, name: text })), messageContent: flag,
 });
+const place = only<Place>({ name: text, latitude: within(90), longitude: within(180) });
+const choices = only<Choices>({ timeZone: orNull(text), place: orNull(place), unit: orNull(oneOf(UNITS)), gw2: flag });
 const status = only<SetupStatus>({
   card: orNull(only<{ name: string; memory: number }>({ name: text, memory: count })),
   advised: oneOf(MINDS), mind: orNull(oneOf(MINDS)), models, token: oneOf(TOKENS), bot: orNull(bot), owner: orNull(text),
+  choices,
 });
 
 const parsed = <T>(is: Read<T>) => (v: unknown): T | null => (is(v) ? v : null);
@@ -137,6 +177,7 @@ export const parseSetupStatus = parsed(status);
 export const parseSetupModels = parsed(models);
 export const parseSetupOllama = parsed(ollama);
 export const parseBot = parsed(bot);
+export const parsePlaces = parsed(listOf(place));
 
 /** What a refused command came back with: the shell says why either in one
  * sentence, or with a word for the page as well. */
@@ -151,6 +192,8 @@ export const setupArgs = {
   checkDiscord: (token: string | null) => ({ token }),
   keepDiscord: (owner: string | null) => ({ owner }),
   openPage: (which: Page) => ({ which }),
+  setupChoose: (choice: Choice) => ({ choice }),
+  findPlace: (name: string) => ({ name }),
 };
 
 export async function setupStatus(): Promise<SetupStatus | null> {
@@ -191,6 +234,26 @@ export async function forgetDiscord(): Promise<void> {
 
 export async function openPage(which: Page): Promise<void> {
   await invoke(SETUP_CMD.openPage, setupArgs.openPage(which));
+}
+
+/** Set one of his settings: he is started anew to read it. */
+export async function chooseSetting(choice: Choice): Promise<void> {
+  await invoke(SETUP_CMD.setupChoose, setupArgs.setupChoose(choice));
+}
+
+/** The places called `name`, the best known first, or a `failure`. */
+export async function findPlace(name: string): Promise<Place[] | null> {
+  return parsePlaces(await invoke<unknown>(SETUP_CMD.findPlace, setupArgs.findPlace(name)));
+}
+
+/** Open his settings file, for the owner to change. */
+export async function openHisSettings(): Promise<void> {
+  await invoke(SETUP_CMD.openHisSettings);
+}
+
+/** Open his panel in the owner's browser, its password on the clipboard. */
+export async function openHisPanel(): Promise<void> {
+  await invoke(SETUP_CMD.openHisPanel);
 }
 
 /** Whether a brain the owner runs is answering on this PC already. */

@@ -1,5 +1,5 @@
 """What setting Fritz up takes, as steps: find Ollama, get his models ready,
-check a Discord bot's token.
+check a Discord bot's token, find the town his weather is for.
 
 Standard library only, and nothing of Fritz's own. Two things use it: the
 terminal wizard (scripts/setup.py), run before anything is installed, which
@@ -24,6 +24,7 @@ and then exactly one of
                                   done: models
     discord  {"token"}            done: bot, application_id, owner (id, name),
                                   message_content
+    place    {"name"}             done: places (name, latitude, longitude)
 
 A token comes in on standard input, never as an argument (those are in every
 process list), and is in nothing that comes out, a failure's words included.
@@ -314,12 +315,56 @@ def discord(token: str) -> dict:
         raise Failed("no_discord", "What answered wasn't Discord. Is there a sign-in page on this network?") from None
 
 
+# ── Where his weather is for ───────────────────────────────────────────────
+
+# Open-Meteo's, whom the brain has the weather from (widgets.py): no key. The
+# places are GeoNames'.
+GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
+_PLACES = 8
+
+
+def _called(found: dict, *parts: str) -> str:
+    """A place by these of its names, none of them twice."""
+    names = ["".join(c for c in str(found.get(part) or "") if c.isprintable()).strip()[:60] for part in parts]
+    return ", ".join(dict.fromkeys(filter(None, names)))
+
+
+def place(name: str) -> dict:
+    """The places called `name`, each by a name no other of them has, and
+    where it is to about a kilometre, which is near enough for weather."""
+    name = " ".join(name.split()) if isinstance(name, str) else ""
+    if not 2 <= len(name) <= 100:
+        raise Failed("bad_input", "Type the name of a town.")
+    query = urllib.parse.urlencode({"name": name, "count": _PLACES, "language": "en", "format": "json"})
+    request = urllib.request.Request(f"{GEOCODING_URL}?{query}", headers={"User-Agent": "MisterFritz-Setup/0.1"})
+    try:
+        with urllib.request.urlopen(request, timeout=_TIMEOUT_S) as answer:
+            found = json.loads(answer.read()).get("results") or []
+        short = [_called(f, "name", "admin1", "country") for f in found]
+        places: dict[str, dict] = {}
+        for f, called in zip(found, short):
+            if short.count(called) > 1:
+                called = _called(f, "name", "admin2", "admin1", "country")
+            at = {"latitude": round(float(f["latitude"]), 2), "longitude": round(float(f["longitude"]), 2)}
+            # The first of two nobody could tell apart: the better known comes first.
+            if called:
+                places.setdefault(called, {"name": called, **at})
+        return {"places": list(places.values())}
+    except urllib.error.HTTPError as e:
+        raise Failed("no_places", f"Open-Meteo couldn't look for it (HTTP {e.code}). Try again.") from None
+    except (OSError, http.client.HTTPException) as e:
+        raise Failed("no_places", f"Open-Meteo can't be reached ({_reason(e)}).") from None
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise Failed("no_places", "What answered wasn't Open-Meteo. Is there a sign-in page on this network?") from None
+
+
 # ── As a program ───────────────────────────────────────────────────────────
 
 STEPS: dict[str, Callable[[dict, Say], dict]] = {
     "ollama": lambda asked, say: ollama(asked.get("host")),
     "models": lambda asked, say: models(asked.get("models") or [], asked.get("host"), say),
     "discord": lambda asked, say: discord(asked.get("token")),
+    "place": lambda asked, say: place(asked.get("name")),
 }
 
 

@@ -165,8 +165,16 @@ Each is one commit or two, with the owner's review.
     - **A download goes on whichever step shows,** as the window keeps what is said of it. The last step says whether his models are there, still coming, or not asked for.
     - **The pasted token stays in its field until it is kept,** as the shell asks Discord only about the one it is given, or the one he has. A typed Discord ID is asked about once more before it is kept, as what he knows of the desk moves to whoever it is.
     - **What is kept is what the page showed:** only the answer about the token asked about last counts, so a late one about another can't put the wrong bot, or the wrong owner, in its place. An invitation is only ever for the bot he has.
-    - **Left for I5:** the same rows in Settings › Brain, and a setup left halfway taken up again. Until then About › *Replay the first run* is the way back to them.
 - **I5. Setup: his settings and Guild Wars 2 (M).** Steps 4 and 5, the rows in Settings › Brain, the whole run in order.
+  - *As built:* the first run has seven steps when Fritz runs his brain, and an eighth, for the key, when the owner says they play Guild Wars 2.
+    - **Each choice is kept as it is made, and he starts again with it.** He reads his `.env` only as he starts. Choices made while he is stopping are read together, as one start.
+    - **The town is asked for, never guessed.** *Find* asks Open-Meteo, whom he has the weather from, so nobody new hears of it. Where it is goes into his `.env` to two decimals, about a kilometre, with the town's name in `WEATHER_PLACE`, for the pages alone.
+    - **With no town he shows no weather.** The terminal's default, the owner's own town, is no default for anyone else: his `.env` is made with both coordinates empty. The units are Windows' own until chosen.
+    - **His models and his bot open by a button in Settings**, as each looks around when it shows: for Ollama, or with Discord.
+    - **His panel's password is copied when it is opened**, marked to stay out of Windows' clipboard history and its cloud. It is new at each start and in no file.
+    - **A setup left halfway is taken up again** at the step it was left at, kept as `firstRun.at` in `settings.json`. Skipped, summoned from, or at its last step with nothing left to do, it is forgotten; a replay keeps nothing.
+    - **With no town, a desk is told that it is fed no weather**, so a card of the last one goes. That is the brain's side (`widgets.fed_to`), and true of any brain.
+    - **No real town was looked up**: the lookup is tested against answers written from Open-Meteo's documentation.
 - **I6. Publishing (M).** `installer.yml`, the README's *Install* section put first, the licence files, About's link. Then a hand run, the owner installs that build, and the first tag. **Both the run and the tag need the owner's say.**
 - **I7. Extras (M), if wanted.** *Let him hear you*: `faster-whisper` and its model, fetched on a click and checked by hash, so the GPL parts are never in the installer. *Bring over what he knows*: copy a repository brain's database, memory and settings into the installed one.
 

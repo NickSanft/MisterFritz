@@ -180,12 +180,15 @@ token into Settings › Brain and press *Connect*. For a brain on another PC
 step](../README.md#another-pc-step-by-step). Until there is a token,
 Settings shows at every start with the first run in place of its sections:
 four steps (connect his brain, choose his look, learn his keys, summon him;
-two more for [the brain he runs himself](#the-brain-he-runs-himself)),
+three or four more for [the brain he runs himself](#the-brain-he-runs-himself)),
 with *Skip setup* at every step and *Summon Fritz* at the last, which brings
-him onto the desktop and puts Settings away. It waits to show while the lock
-screen, a fullscreen app or a presentation is in front, and never opens over
-them. Nothing about it is saved; About › *Replay the first run* shows it
-again.
+him onto the desktop and puts Settings away. Left in the middle, its window
+closed or Fritz quit, it opens again at the next start, at the step it was
+left at (`firstRun.at` in `settings.json`), until it is skipped or its last
+step is reached; with his brain run by Fritz, that also takes having his
+models. It waits to show while the lock screen, a fullscreen app or
+a presentation is in front, and never opens over them. About › *Replay the
+first run* shows it again, from its first step.
 
 His own window holds the connection (the control window only hears of it):
 it says hello, is online once the brain welcomes it, and answers the brain's
@@ -220,15 +223,15 @@ and his hotkeys already gone.
 
 | In `%LOCALAPPDATA%\com.divora.fritz\brain\` | What |
 |---|---|
-| `.env` | Its settings, by the names in the repository README's table, read as it starts. Made with `ROOT_USER` alone, and yours from then on: setup changes only the lines it sets |
+| `.env` | Its settings, by the names in the repository README's table, read as it starts. Made with `ROOT_USER`, no place for his weather and Windows' units, and yours from then on: setup changes only the lines it sets |
 | `secrets.bin` | His bot's Discord token, if he has one, sealed by Windows for your account on this PC. Another program you run could still have Windows open it |
 | `fritz.db`, `chroma_store\`, `workspaces\`, … | What it keeps, as any brain does |
 | `backups\` | `fritz.db` as it was before each new version first ran, the last three. A new version isn't started while another program has `fritz.db` open |
 | `logs\brain.log` | What it prints (*Open his log*), the part before as `.old` past 2 MiB |
 
-The first run sets it up, in three of its steps. The shell's part is
-[`setup.rs`](src-tauri/src/setup.rs), which runs the brain's own
-`setup_steps.py`, as the terminal wizard does:
+The first run sets it up, and Settings › Brain has the same rows from then
+on. The shell's part is [`setup.rs`](src-tauri/src/setup.rs), which runs the
+brain's own `setup_steps.py`, as the terminal wizard does:
 
 - **Where his brain runs.** Here, run by Fritz, unless this desk has a token
   already or a brain answers on port 8001: then *One I run myself*, until you
@@ -252,6 +255,30 @@ The first run sets it up, in three of its steps. The shell's part is
   copy beside its folder (`before-link-1`), by `merge_identity.py`. If that
   fails, it starts all the same, and it is tried again at the next two
   starts.
+- **Tell him about you.** Each of these is kept in his `.env` as you choose
+  it, and he is started again to read it:
+  - *Time zone*, this PC's unless you pick another (`SCHEDULE_TIMEZONE`).
+  - *His weather*: the town it is for, which he finds by asking
+    [Open-Meteo](https://open-meteo.com/), whom he has the weather from, only
+    when you press *Find* (`Paris, Texas` and a postcode will do too). You say
+    which of the towns it is, and it is kept to about a kilometre (`WEATHER_LATITUDE`, `WEATHER_LONGITUDE`). He shows
+    none until then. `WEATHER_PLACE` is the same numbers with the town's
+    name, for these pages to show; the brain doesn't read it, and the name is
+    dropped if the numbers are changed by hand.
+  - *Units*, °F with mph or °C with km/h, at first as Windows has it
+    (`WEATHER_UNIT`).
+  - *You play Guild Wars 2* (`GW2_ENABLED`), off unless you turn it on.
+- **Let him see Guild Wars 2**, for those who play. It opens ArenaNet's page
+  for API keys in your browser, says which permissions he uses (all of them
+  only read), and takes the key as Settings › Guild Wars 2 does.
+
+In Settings › Brain there are three buttons more. *Open his documents* opens
+the folder he indexes (`DOC_FOLDER`, `input\` beside his `.env`). *Open his
+settings file* opens his `.env` in Notepad, for the rest of what the
+repository README's table names; *Restart* has him read it. *Open his panel*,
+while he runs, opens his admin panel in your browser and copies its password,
+which is new at each start. It is copied as a password manager does, so it
+stays out of Windows' clipboard history and off your other devices.
 
 ### Who he is to the brain
 

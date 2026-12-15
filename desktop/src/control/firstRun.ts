@@ -8,8 +8,9 @@ import type { SetupModels, SetupStatus } from "./setup";
 import { winNamed } from "./view";
 
 /** The steps when Fritz runs his brain, in order: it has to have models,
- * and may be on Discord. */
-export const HERE_STEPS = ["brain", "models", "discord", "look", "keys", "ready"] as const;
+ * may be on Discord, and is told a little of its owner. `gw2` is there for
+ * one who plays. */
+export const HERE_STEPS = ["brain", "models", "discord", "you", "gw2", "look", "keys", "ready"] as const;
 export type WizardStep = (typeof HERE_STEPS)[number];
 /** The steps for a brain the owner runs, who has seen to those. */
 export const WIZARD_STEPS: readonly WizardStep[] = ["brain", "look", "keys", "ready"];
@@ -19,6 +20,8 @@ export const STEP_TITLES: Record<WizardStep, string> = {
   brain: "Connect his brain",
   models: "Fetch his models",
   discord: "Put him on Discord",
+  you: "Tell him about you",
+  gw2: "Let him see Guild Wars 2",
   look: "Choose his look",
   keys: "Learn his keys",
   ready: "Summon him",
@@ -33,6 +36,17 @@ export function stepAfter(s: WizardStep, steps: readonly WizardStep[] = WIZARD_S
 export function stepBefore(s: WizardStep, steps: readonly WizardStep[] = WIZARD_STEPS): WizardStep | null {
   return steps[steps.indexOf(s) - 1] ?? null;
 }
+
+/** The step to show for `s`: the nearest before it, when `steps` hasn't it
+ * (any more, or yet, as the first run is taken up again before his brain
+ * has been heard of). */
+export function stepIn(s: WizardStep, steps: readonly WizardStep[]): WizardStep {
+  const until = HERE_STEPS.slice(0, HERE_STEPS.indexOf(s) + 1);
+  return until.filter((x) => steps.includes(x)).at(-1) ?? "brain";
+}
+
+/** The step a first run was left at, when it was and there is such a one. */
+export const leftAt = (at: string | null | undefined): WizardStep | null => HERE_STEPS.find((s) => s === at) ?? null;
 
 /** Where the first run stands, as the live line says it. */
 export function stepLine(s: WizardStep, steps: readonly WizardStep[] = WIZARD_STEPS): string {

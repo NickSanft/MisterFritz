@@ -33,7 +33,8 @@ import { Row, Section } from "./layout";
 import { Appearance } from "./sections/Appearance";
 import { StartWithWindows, type StartWithWindowsProps } from "./sections/Autostart";
 import { Brain } from "./sections/Brain";
-import { Gw2 } from "./sections/Gw2";
+import { Gw2, type Gw2Props } from "./sections/Gw2";
+import { HisSetup } from "./sections/HisSetup";
 import { Hotkeys, type HotkeysProps } from "./sections/Hotkeys";
 import { Layout } from "./sections/Layout";
 import { ModelRows, type ModelRowsProps } from "./sections/Model";
@@ -41,6 +42,7 @@ import { Voice, type VoiceProps } from "./sections/Voice";
 import type { BrainProps } from "./sections/Brain";
 import { createSetup } from "./setupStore";
 import { CLICKS_DESC, hookLine, orPress, standing } from "./view";
+import type { WizardStep } from "./firstRun";
 import { Wizard } from "./Wizard";
 import { wearTheme } from "./wear";
 
@@ -146,6 +148,17 @@ export function App(): JSX.Element {
   /** The first run, shown in place of the sections; null until the shell
    * has said where to open, so neither view shows only to be replaced. */
   const [wizard, setWizard] = createSignal<boolean | null>(null);
+  /** It is the first run itself, not one replayed from About: where it
+   * stands is kept, and a Fritz quit in the middle takes it up again. */
+  const [first, setFirst] = createSignal(false);
+  const reached = (step: WizardStep | null): void => {
+    if (first()) void setSetting("firstRun.at", step).then(took, () => {});
+  };
+  const leaveWizard = (): void => {
+    reached(null);
+    setFirst(false);
+    setWizard(false);
+  };
   /** Link reports heard, so a late answer to `companion_status` can't undo
    * a newer one. */
   let linkEvents = 0;
@@ -196,6 +209,8 @@ export function App(): JSX.Element {
     readAutostart();
     readVoice();
     readHost();
+    // His settings file is the owner's to change too.
+    if (host()?.hosted) void setup.read();
   };
 
   const unlisten: Promise<UnlistenFn>[] = [];
@@ -278,9 +293,13 @@ export function App(): JSX.Element {
     // content. Never smoothly: motion here follows the theme, and this is a
     // jump, not a flourish.
     const opening = controlOpening().catch(() => null);
-    void opening.then((at) => setWizard(at === WIZARD));
+    void opening.then((at) => at !== WIZARD && setWizard(false));
     void Promise.all([refresh(), opening]).then(([, at]) => {
-      if (at && at !== WIZARD) document.getElementById(at)?.scrollIntoView({ block: "start" });
+      if (at === WIZARD) {
+        // Once the settings are read: they say where it was left.
+        setFirst(true);
+        setWizard(true);
+      } else if (at) document.getElementById(at)?.scrollIntoView({ block: "start" });
     });
   });
   onCleanup(() => {
@@ -314,7 +333,12 @@ export function App(): JSX.Element {
   const brainProps = (): BrainProps => ({
     url: brainUrl(),
     host: host(),
-    setHosted: (on) => attempt(on ? "have Fritz run his brain" : "leave his brain to you", () => setBrainHosted(on)),
+    setHosted: (on) => {
+      // His models go on coming whatever shows: left to the owner, nothing
+      // shows that would stop them.
+      if (!on && setup.models()?.running) void setup.stop();
+      return attempt(on ? "have Fritz run his brain" : "leave his brain to you", () => setBrainHosted(on));
+    },
     restart: () => void attempt("restart his brain", restartBrain),
     openLog: () => void attempt("open his log", () => openFolder("brain")),
     link: link(),
@@ -337,6 +361,16 @@ export function App(): JSX.Element {
     openFolder: () => void attempt("open the folder", () => openFolder("avatar")),
     reload: () => void attempt("load his model", reloadModel),
   });
+  const gw2Props = (): Gw2Props => ({
+    url: brainUrl(),
+    link: link(),
+    hosted: host()?.hosted === true,
+    ask: (action, key) =>
+      gw2Ask(action, key).then(
+        (ok) => ({ ok }),
+        (e: unknown) => ({ why: typeof e === "string" ? e : String(e) }),
+      ),
+  });
   /** The first run's last step: bring him onto the desktop (opening his
    * window again if need be), then put the first run and this window
    * away, as the × does. Refused, both stay, and the banner says why. */
@@ -346,7 +380,7 @@ export function App(): JSX.Element {
       if (s) setStatus(s);
     });
     if (!shown) return;
-    setWizard(false);
+    leaveWizard();
     await getCurrentWindow().hide();
   };
 
@@ -377,18 +411,32 @@ export function App(): JSX.Element {
             setup={setup}
             model={modelProps()}
             hotkeys={hotkeysProps()}
+            gw2={gw2Props()}
             autostart={autostartProps()}
+            voice={voiceProps()}
             link={link()}
             modelInfo={model()}
             bound={bound()}
             tokenPresent={tokenPresent()}
-            skip={() => setWizard(false)}
+            // With nothing to connect to, its first step isn't done.
+            from={first() && tokenPresent() ? settings()?.firstRun.at : null}
+            reached={reached}
+            skip={leaveWizard}
             summon={summon}
           />
         </Match>
         <Match when={wizard() === false}>
           <main class="sections">
-            <Brain {...brainProps()} />
+            <Brain
+              {...brainProps()}
+              more={
+                <HisSetup
+                  setup={setup}
+                  brain={brainProps()}
+                  openDocuments={() => void attempt("open his documents", () => openFolder("documents"))}
+                />
+              }
+            />
 
             <Section id="fritz" sigil="butler" eyebrow="Fritz" title="Where he is" desc={here().line}>
               <Row
@@ -464,16 +512,7 @@ export function App(): JSX.Element {
               <ModelRows {...modelProps()} />
             </Section>
 
-            <Gw2
-              url={brainUrl()}
-              link={link()}
-              ask={(action, key) =>
-                gw2Ask(action, key).then(
-                  (ok) => ({ ok }),
-                  (e: unknown) => ({ why: typeof e === "string" ? e : String(e) }),
-                )
-              }
-            />
+            <Gw2 {...gw2Props()} />
 
             <Section id="diagnostics" sigil="search" eyebrow="Diagnostics" title="If something goes wrong" desc="Everything stays on this PC.">
               <Row title="Fritz's logs" desc="startup.log and crash.log, this run's log, and the settings.">
@@ -500,6 +539,7 @@ export function App(): JSX.Element {
                 "Parts of the window shell, and this window's styling, controls and sigils, are lifted from DivoraVoiceMod (MIT, Copyright (c) 2026 Divora Contributors).",
                 "The typefaces are Bricolage Grotesque, Space Grotesk and Space Mono, under the SIL Open Font License.",
                 "Some plumbing follows the owner's LorraineAtelier.",
+                "The weather and its towns come from Open-Meteo.com (CC BY 4.0), which has the towns from GeoNames.",
               ]}>
                 {(line) => <Row title={line} />}
               </For>

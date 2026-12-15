@@ -3,13 +3,16 @@
 import { createSignal } from "solid-js";
 import { vi } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
-import { parseSetupOllama, parseSetupStatus, type Bot, type Failed, type SetupModels, type SetupOllama, type SetupStatus } from "./setup";
+import {
+  parsePlaces, parseSetupOllama, parseSetupStatus, type Bot, type Failed, type Place, type SetupModels, type SetupOllama, type SetupStatus,
+} from "./setup";
 import type { SetupStore } from "./setupStore";
 
 export const SAMPLES = fixture.setupSamples;
 export const STATUS = parseSetupStatus(SAMPLES.fresh)!;
 export const DONE = parseSetupStatus(SAMPLES.done)!;
 export const OLLAMA = parseSetupOllama(SAMPLES.ollama)!;
+export const PARIS = parsePlaces(SAMPLES.places)![0];
 
 export function fakeSetup(more: { status?: SetupStatus | null; ollama?: SetupOllama | null; noOllama?: Failed | null; another?: boolean | null } = {}) {
   const [status, setStatus] = createSignal<SetupStatus | null>(more.status === undefined ? STATUS : more.status);
@@ -28,6 +31,11 @@ export function fakeSetup(more: { status?: SetupStatus | null; ollama?: SetupOll
     keep: vi.fn(async (): Promise<string | null> => null),
     forget: vi.fn(async (): Promise<string | null> => null),
     open: vi.fn(async (): Promise<string | null> => null),
+    choose: vi.fn(async (): Promise<string | null> => null),
+    settled: vi.fn(async (): Promise<unknown> => null),
+    findPlace: vi.fn(async (): Promise<{ places: Place[] } | { failed: Failed }> => ({ places: [PARIS] })),
+    openSettings: vi.fn(async (): Promise<string | null> => null),
+    openPanel: vi.fn(async (): Promise<string | null> => null),
     lookForAnother: vi.fn(async () => {}),
     hear: vi.fn(async () => () => {}),
   };

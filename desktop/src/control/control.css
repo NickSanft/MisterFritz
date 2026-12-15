@@ -222,7 +222,8 @@ input {
 }
 
 /* His answer keeps its lines: the key, what it lacks, how to revoke it. */
-#gw2 .row-desc {
+#gw2 .row-desc,
+.gw2-rows .row-desc {
   white-space: pre-line;
 }
 
@@ -437,6 +438,10 @@ input {
   border-bottom: 1px solid var(--line);
 }
 
+.to-do:last-child {
+  border-bottom: 0;
+}
+
 .to-do li::marker {
   font-family: var(--font-mono);
   color: var(--text-mid);
@@ -448,6 +453,56 @@ input {
 
 .bot-owner {
   width: 200px;
+}
+
+.town {
+  width: 200px;
+}
+
+.zone {
+  width: 250px;
+  font-family: inherit;
+}
+
+/* The list is the browser's own, in the page's colours. */
+.zone option,
+.zone optgroup {
+  background: var(--surface-1);
+  color: var(--text-hi);
+}
+
+/* The towns found (focused as they come, themselves nothing to press), under
+   the row that asked: no row of their own when there
+   are none. */
+.towns:focus {
+  outline: none;
+}
+
+.towns > .row {
+  border-top: 1px solid var(--line);
+  padding-left: var(--s6);
+}
+
+.towns + .row {
+  border-top: 1px solid var(--line);
+}
+
+/* Settings › Brain, for the one Fritz runs: more panels under the first. */
+.part {
+  margin: var(--s5) 0 var(--s2);
+  font-size: var(--t-h3);
+  font-weight: 600;
+}
+
+.part-desc {
+  margin: 0 0 var(--s3);
+  color: var(--text-mid);
+  font-size: var(--t-sm);
+}
+
+.section .panel + .panel,
+.section .panel + [role="group"] > .panel {
+  margin-top: var(--s4);
 }
 
 /* Settings › Layout (sections/Layout.tsx): a small copy of the main

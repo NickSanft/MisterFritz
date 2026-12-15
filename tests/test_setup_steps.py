@@ -15,6 +15,7 @@ import textwrap
 import threading
 import time
 import unittest
+import urllib.parse
 from pathlib import Path
 from unittest.mock import patch
 
@@ -436,6 +437,91 @@ class TestAskingDiscord(StepCase):
                     say = self.fails("not_a_token", setup_steps.discord, pasted)
                     self.assertNotIn(TOKEN, say)
             self.assertEqual(server.asked, [])
+
+
+def _found(name, latitude=48.85341, longitude=2.3488, **more) -> dict:
+    return {"id": 1, "name": name, "latitude": latitude, "longitude": longitude, "elevation": 42.0, **more}
+
+
+class TestFindingATown(StepCase):
+    """As Open-Meteo answers: a field with nothing in it isn't there at all."""
+
+    @contextlib.contextmanager
+    def answering(self, *answer):
+        with _serving(_Discord, answer=answer) as server, \
+                patch.object(setup_steps, "GEOCODING_URL", server.url + "/v1/search"):
+            yield server
+
+    def names(self, *found) -> list[str]:
+        with self.answering(200, {"results": list(found)}):
+            return [p["name"] for p in setup_steps.place("x y")["places"]]
+
+    def test_where_it_is_and_what_it_is_called(self):
+        paris = _found("Paris", admin1="Île-de-France", admin2="Département de Paris", country="France", country_code="FR")
+        with self.answering(200, {"results": [paris], "generationtime_ms": 0.5}) as server:
+            said = setup_steps.place("  Saint\tDenis &count=9 ")
+        self.assertEqual(said, {"places": [{"name": "Paris, Île-de-France, France", "latitude": 48.85, "longitude": 2.35}]})
+        path, query = server.asked[0][0].split("?")
+        self.assertEqual(path, "/v1/search")
+        self.assertEqual(urllib.parse.parse_qs(query), {"name": ["Saint Denis &count=9"], "count": ["8"],
+                                                        "language": ["en"], "format": ["json"]})
+
+    def test_nobody_is_asked_to_choose_between_two_of_one_name(self):
+        ohio = {"admin1": "Ohio", "country": "United States"}
+        self.assertEqual(
+            self.names(_found("Oakland", admin2="Butler", **ohio), _found("Oakland", admin2="Clinton", **ohio),
+                       _found("Oakland", admin2="Clinton", latitude=1, **ohio), _found("Oakland", country="Canada")),
+            ["Oakland, Butler, Ohio, United States", "Oakland, Clinton, Ohio, United States", "Oakland, Canada"])
+
+    def test_of_two_nobody_could_tell_apart_the_better_known_is_there(self):
+        with self.answering(200, {"results": [_found("Oakland"), _found("Oakland", latitude=1.0), _found("")]}):
+            self.assertEqual(setup_steps.place("oakland"), {"places": [{"name": "Oakland", "latitude": 48.85, "longitude": 2.35}]})
+
+    def test_it_is_a_step_he_is_run_for(self):
+        said = []
+        with self.answering(200, {"results": [_found("Paris")]}), \
+                patch.object(setup_steps, "_print", lambda event, fields: said.append((event, fields))), \
+                patch.object(setup_steps.sys, "stdin") as stdin:
+            stdin.buffer.read.return_value = b'{"name": "Paris"}'
+            self.assertEqual(setup_steps.main(["place"]), 0)
+        self.assertEqual(said, [("done", {"places": [{"name": "Paris", "latitude": 48.85, "longitude": 2.35}]})])
+
+    def test_a_name_is_said_once_and_is_fit_to_show(self):
+        self.assertEqual(self.names(_found("Singapore", admin1="Singapore", country="Singapore")), ["Singapore"])
+        self.assertEqual(self.names(_found("A\x07\nB\u202e", admin1="c" * 99, country=None)), ["AB, " + "c" * 60])
+
+    def test_there_is_none(self):
+        for nothing in ({"generationtime_ms": 0.5}, {"results": []}, {"results": None}):
+            with self.subTest(nothing=nothing), self.answering(200, nothing):
+                self.assertEqual(setup_steps.place("nowhere"), {"places": []})
+
+    def test_what_is_no_name_is_not_sent(self):
+        with self.answering(200, {}) as server:
+            for typed in ("", " a ", None, 7, "a" * 101):
+                with self.subTest(typed=typed):
+                    self.fails("bad_input", setup_steps.place, typed)
+            self.assertEqual(server.asked, [])
+
+    def test_it_cant_be_asked(self):
+        with self.answering(400, {"error": True, "reason": "x"}):
+            self.assertIn("HTTP 400", self.fails("no_places", setup_steps.place, "Paris"))
+        with patch.object(setup_steps, "GEOCODING_URL", _nobody()):
+            self.assertIn("can't be reached", self.fails("no_places", setup_steps.place, "Paris"))
+        for other in (b"<html>", [], {"results": [{"name": "Paris"}]}, {"results": [7]}):
+            with self.subTest(other=other), self.answering(200, other):
+                self.assertIn("sign-in page", self.fails("no_places", setup_steps.place, "Paris"))
+
+    def test_the_weather_is_theirs_too(self):
+        import widgets
+        for url in (setup_steps.GEOCODING_URL, widgets.OPEN_METEO):
+            self.assertRegex(url, r"^https://[a-z-]+\.open-meteo\.com/v1/")
+
+
+class TestThePages(unittest.TestCase):
+    def test_the_permissions_they_name_are_those_he_uses(self):
+        import gw2_store
+        wire = json.loads((REPO / "desktop/src/avatar/wire.fixture.json").read_text(encoding="utf-8"))
+        self.assertEqual(wire["gw2Permissions"], ["account", *gw2_store.RECOMMENDED])
 
 
 class TestAsAProgram(StepCase):

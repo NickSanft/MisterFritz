@@ -74,7 +74,7 @@ export const VOICE_STATUS_EVENT = "voice:status";
 /** The brain Fritz runs stands otherwise: its status, anew. */
 export const BRAIN_HOST_EVENT = "brain:host";
 
-export type Folder = "logs" | "avatar" | "brain";
+export type Folder = "logs" | "avatar" | "brain" | "documents";
 
 /** The window's sections, by their ids, in order: what `control_opening`
  * may answer (the shell's CONTROL_SECTIONS; the fixture holds both). */
@@ -102,6 +102,8 @@ export interface ControlSettings {
   hotkeys: Record<HotkeyAction, string>;
   /** Push-to-talk muted, from the tray's Mute push-to-talk only. */
   audio: { muted: boolean };
+  /** The step the first run was left at; null once it is done, or skipped. */
+  firstRun: { at: string | null };
   diagnostics: { foregroundLog: boolean };
   theme: Theme;
   /** The study scene behind the icons. */
@@ -137,16 +139,18 @@ export function parseSettings(v: unknown): ControlSettings | null {
   const avatar = obj(o?.avatar);
   const hotkeys = obj(o?.hotkeys);
   const audio = obj(o?.audio);
+  const firstRun = obj(o?.firstRun);
   const diagnostics = obj(o?.diagnostics);
   const wallpaper = obj(o?.wallpaper);
   const layout = obj(o?.widgetLayout);
   const theme = parseTheme(o?.theme);
   const brain = parseBrain(o?.brain);
-  if (!brain || !avatar || !hotkeys || !audio || !diagnostics || !wallpaper || !layout || !theme) return null;
+  if (!brain || !avatar || !hotkeys || !audio || !firstRun || !diagnostics || !wallpaper || !layout || !theme) return null;
   if (typeof avatar.lookatCursor !== "boolean" || typeof avatar.clicks !== "boolean") return null;
   if (avatar.vrmPath !== null && typeof avatar.vrmPath !== "string") return null;
   if (!HOTKEY_ACTIONS.every((a) => typeof hotkeys[a] === "string")) return null;
   if (typeof audio.muted !== "boolean") return null;
+  if (firstRun.at !== null && typeof firstRun.at !== "string") return null;
   if (typeof diagnostics.foregroundLog !== "boolean") return null;
   if (typeof wallpaper.on !== "boolean") return null;
   return {
@@ -154,6 +158,7 @@ export function parseSettings(v: unknown): ControlSettings | null {
     avatar: { lookatCursor: avatar.lookatCursor, clicks: avatar.clicks, vrmPath: avatar.vrmPath as string | null },
     hotkeys: Object.fromEntries(HOTKEY_ACTIONS.map((a) => [a, hotkeys[a] as string])) as Record<HotkeyAction, string>,
     audio: { muted: audio.muted },
+    firstRun: { at: firstRun.at },
     diagnostics: { foregroundLog: diagnostics.foregroundLog },
     theme,
     wallpaper: { on: wallpaper.on },

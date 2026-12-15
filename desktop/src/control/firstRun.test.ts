@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
 import type { LinkStatus } from "../shared/companion";
 import type { ModelInfo } from "./api";
-import { HERE_STEPS, hereLines, readyLines, STEP_TITLES, stepAfter, stepBefore, stepLine, WIZARD_STEPS } from "./firstRun";
+import { HERE_STEPS, hereLines, leftAt, readyLines, STEP_TITLES, stepAfter, stepBefore, stepIn, stepLine, WIZARD_STEPS } from "./firstRun";
 import { DONE, STATUS } from "./setupFake";
 
 const link = (name: keyof typeof fixture.companionStatusSamples): LinkStatus =>
@@ -39,17 +39,37 @@ describe("the first run's steps", () => {
 
 /** Plan 19, I4. */
 describe("the first run's steps, when Fritz runs his brain", () => {
-  it("are two more, after the brain: his models, and Discord", () => {
-    expect([...HERE_STEPS]).toEqual(["brain", "models", "discord", "look", "keys", "ready"]);
+  it("are four more, after the brain: his models, Discord, his owner, and Guild Wars 2", () => {
+    expect([...HERE_STEPS]).toEqual(["brain", "models", "discord", "you", "gw2", "look", "keys", "ready"]);
     expect(HERE_STEPS.filter((s) => WIZARD_STEPS.includes(s))).toEqual([...WIZARD_STEPS]);
     const walked = ["brain" as (typeof HERE_STEPS)[number] | null];
     while (walked.at(-1)) walked.push(stepAfter(walked.at(-1)!, HERE_STEPS));
     expect(walked).toEqual([...HERE_STEPS, null]);
-    expect(stepBefore("look", HERE_STEPS)).toBe("discord");
+    expect(stepBefore("look", HERE_STEPS)).toBe("gw2");
     expect(stepBefore("brain", HERE_STEPS)).toBeNull();
-    expect(stepLine("models", HERE_STEPS)).toBe("Step 2 of 6: Fetch his models");
-    expect(stepLine("discord", HERE_STEPS)).toBe("Step 3 of 6: Put him on Discord");
-    expect(stepLine("ready", HERE_STEPS)).toBe("Step 6 of 6: Summon him");
+    expect(stepLine("models", HERE_STEPS)).toBe("Step 2 of 8: Fetch his models");
+    expect(stepLine("discord", HERE_STEPS)).toBe("Step 3 of 8: Put him on Discord");
+    expect(stepLine("you", HERE_STEPS)).toBe("Step 4 of 8: Tell him about you");
+    expect(stepLine("ready", HERE_STEPS)).toBe("Step 8 of 8: Summon him");
+  });
+
+  it("go back to the nearest before one that isn't there", () => {
+    const noGw2 = HERE_STEPS.filter((s) => s !== "gw2");
+    expect(stepIn("gw2", noGw2)).toBe("you");
+    expect(stepIn("gw2", HERE_STEPS)).toBe("gw2");
+    expect(stepIn("you", WIZARD_STEPS)).toBe("brain");
+    expect(stepIn("keys", WIZARD_STEPS)).toBe("keys");
+    expect(stepIn("brain", [])).toBe("brain");
+  });
+
+  it("are taken up where they were left, when there is such a one", () => {
+    expect(HERE_STEPS.map(leftAt)).toEqual([...HERE_STEPS]);
+    for (const at of [null, undefined, "", "wardrobe"]) expect(leftAt(at), String(at)).toBeNull();
+  });
+
+  it("have names the shell keeps", () => {
+    // settings.rs keeps 1 to 20 letters and digits, and forgets the rest.
+    for (const s of HERE_STEPS) expect(s).toMatch(/^[a-z0-9]{1,20}$/i);
   });
 
   it("say at the last what he has to think with, and whether he's on Discord", () => {

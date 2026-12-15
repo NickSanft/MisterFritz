@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { MINDS, needs, type Mind, type SetupModels, type SetupOllama, type SetupStatus } from "./setup";
-import { DONE, OLLAMA, STATUS } from "./setupFake";
-import { bytesSaid, cardLine, fetchRow, isDiscordId, learnedLine, mindLine, mindOf, ownerLine, toGet } from "./setupView";
+import { DONE, OLLAMA, PARIS, STATUS } from "./setupFake";
+import {
+  bytesSaid, cardLine, discordLine, fetchRow, isDiscordId, learnedLine, mindLine, mindOf, modelsLine, ownerLine, placeName, toGet, zonesByRegion,
+} from "./setupView";
 
 const IDLE: SetupModels = { running: false, names: [], model: null, doing: null, done: null, total: null, failed: null, finished: false };
 const EMPTY: SetupOllama = {
@@ -14,6 +16,48 @@ const ready = (...names: string[]): SetupOllama => ({
   ...EMPTY, models: EMPTY.models.map((m) => (names.includes(m.name) ? { ...m, ready: true, download: 0 } : m)),
 });
 const FRESH: SetupStatus = { ...STATUS, advised: "large", mind: null };
+
+/** Plan 19, I5. */
+describe("what Settings says of how he is set up", () => {
+  it("names a place, or where it is", () => {
+    expect(placeName(PARIS)).toBe("Paris, Île-de-France, France");
+    expect(placeName({ name: "", latitude: -33.87, longitude: 151.2 })).toBe("-33.87, 151.2");
+  });
+
+  it("puts the zones by their part of the world, each once", () => {
+    expect(zonesByRegion(["America/Argentina/Buenos_Aires", "Europe/Paris", "America/Port_of_Spain", "UTC"])).toEqual([
+      {
+        region: "America",
+        zones: [
+          { name: "America/Argentina/Buenos_Aires", label: "Argentina, Buenos Aires" },
+          { name: "America/Port_of_Spain", label: "Port of Spain" },
+        ],
+      },
+      { region: "Europe", zones: [{ name: "Europe/Paris", label: "Paris" }] },
+      { region: "Other", zones: [{ name: "UTC", label: "UTC" }] },
+    ]);
+    const all = Intl.supportedValuesOf("timeZone");
+    expect(zonesByRegion(all).flatMap((r) => r.zones.map((z) => z.name)).sort()).toEqual([...all].sort());
+  });
+
+  it("says what he thinks with, and what is coming", () => {
+    const said = (mind: Mind | null, running = false) => modelsLine({ ...STATUS, mind }, { ...STATUS.models, running });
+    expect(said("large")).toBe("He thinks with gpt-oss.");
+    expect(said("both")).toBe("He thinks with gpt-oss, and llama3.2 does what is quick.");
+    expect(said("small")).toBe("He thinks with llama3.2.");
+    expect(said("small", true)).toBe("He thinks with llama3.2. More are coming.");
+    expect(said(null)).toMatch(/^None were fetched.*can't answer\.$/);
+    expect(said(null, true)).toMatch(/can't answer\. Some are coming\.$/);
+    expect(modelsLine({ ...STATUS, mind: "large" }, null)).toBe("He thinks with gpt-oss.");
+  });
+
+  it("says whether he is on Discord", () => {
+    expect(discordLine({ ...STATUS, token: "no" })).toMatch(/isn't there/);
+    expect(discordLine({ ...STATUS, token: "unreadable" })).toMatch(/can't be read any more: paste it again/);
+    expect(discordLine({ ...STATUS, token: "yes", bot: null })).toBe("He has a bot there.");
+    expect(discordLine(DONE)).toBe(`His bot there is ${DONE.bot!.bot}.`);
+  });
+});
 
 describe("what setup says of this PC", () => {
   it("says sizes as a download's are said", () => {

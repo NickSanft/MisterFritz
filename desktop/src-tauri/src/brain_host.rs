@@ -316,8 +316,14 @@ pub(crate) fn furnish(home: &Path, client_id: &str) -> io::Result<()> {
          # He reads them as he starts: Settings > Brain > Restart, after a change.\r\n\
          \r\n\
          # Whose he is: this desk's, until he is on Discord.\r\n\
-         ROOT_USER={}\r\n",
-        desk_identity(client_id)
+         ROOT_USER={}\r\n\
+         \r\n\
+         # Where his weather is for, in degrees: nowhere until it is chosen.\r\n\
+         WEATHER_LATITUDE=\r\n\
+         WEATHER_LONGITUDE=\r\n\
+         WEATHER_UNIT={}\r\n",
+        desk_identity(client_id),
+        crate::setup::Unit::here().name()
     );
     crate::settings::write_atomic(&env, first.as_bytes())
 }
@@ -1022,6 +1028,7 @@ struct Desk {
     pack: Pack,
     host: Host,
     token: String,
+    panel_password: String,
     ports: Arc<Mutex<Ports>>,
     /// Ended as Fritz quits: it can take minutes, and goes on where it
     /// stopped.
@@ -1080,7 +1087,7 @@ impl Desk {
         let pairing = Pairing::new()?;
         let no_ports = |e| format!("Windows gave no port for it: {e}");
         let ports = Arc::new(Mutex::new(free_ports().map_err(no_ports)?));
-        let token = pairing.token.clone();
+        let (token, panel_password) = (pairing.token.clone(), pairing.panel_password.clone());
         let (his, shown) = (ports.clone(), ports.clone());
         let kept = pack.clone();
         let moving = Moving::default();
@@ -1093,7 +1100,7 @@ impl Desk {
             Ok((command, now.panel, log))
         });
         let host = Host::new(true, WAITS, prepare, move || Some(url(*lock(&shown))), heard).map_err(|e| e.to_string())?;
-        Ok(Self { pack: kept, host, token, ports, moving })
+        Ok(Self { pack: kept, host, token, panel_password, ports, moving })
     }
 }
 
@@ -1149,6 +1156,14 @@ pub fn hosting() -> bool {
 /// For the avatar's page alone.
 pub fn connection() -> Option<(String, String)> {
     hosted().map(|d| (url(*lock(&d.ports)), d.token.clone()))
+}
+
+/// Where his panel is and the password it asks for, while he is up and the
+/// desk runs him. For the owner's browser and clipboard alone.
+pub fn panel() -> Option<(String, String)> {
+    hosted()
+        .filter(|d| d.host.status().state == Standing::Running)
+        .map(|d| (format!("http://127.0.0.1:{}/", lock(&d.ports).panel), d.panel_password.clone()))
 }
 
 /// How his brain stands, for Settings › Brain.
@@ -1450,7 +1465,8 @@ mod tests {
         let env = home.join(".env");
         let text = fs::read_to_string(&env).unwrap();
         let set: Vec<&str> = text.lines().filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
-        assert_eq!(set, ["ROOT_USER=desktop-nick-pc"]);
+        let unit = format!("WEATHER_UNIT={}", crate::setup::Unit::here().name());
+        assert_eq!(set, ["ROOT_USER=desktop-nick-pc", "WEATHER_LATITUDE=", "WEATHER_LONGITUDE=", &unit]);
         // The owner's own from then on.
         fs::write(&env, "ROOT_USER=me\n").unwrap();
         furnish(&home, "nick-pc").unwrap();

@@ -196,6 +196,66 @@ describe("the setup store", () => {
     expect(await s.keep(null)).toBe("Check it first.");
   });
 
+  it("changes his settings one after another, and reads them after each", async () => {
+    const s = createSetup();
+    const first = later();
+    shell.answers.setup_choose = () => first.promise;
+    const one = s.choose({ unit: "celsius" });
+    const two = s.choose({ unit: "fahrenheit" });
+    await settle();
+    // The second waits: what is chosen last is what stays.
+    expect(asked("setup_choose").map((c) => c.args)).toEqual([{ choice: { unit: "celsius" } }]);
+    shell.answers.setup_choose = () => {
+      throw { why: "refused", say: "His settings file couldn't be changed." };
+    };
+    first.answer(null);
+    expect(await one).toBeNull();
+    expect(await two).toBe("His settings file couldn't be changed.");
+    expect(asked("setup_choose").map((c) => c.args)).toEqual([{ choice: { unit: "celsius" } }, { choice: { unit: "fahrenheit" } }]);
+    // Settled once the last is kept and read back, whichever it is.
+    const slow = later();
+    shell.answers.setup_choose = () => null;
+    shell.answers.setup_status = () => slow.promise;
+    void s.choose({ gw2: true });
+    let settled = false;
+    void s.settled().then(() => (settled = true));
+    await settle();
+    expect(settled).toBe(false);
+    slow.answer(fresh);
+    await settle();
+    expect(settled).toBe(true);
+    // One refused holds up none after it.
+    shell.answers.setup_choose = () => null;
+    shell.answers.setup_status = () => done;
+    expect(await s.choose({ gw2: true })).toBeNull();
+    expect(s.status()?.choices).toEqual(done.choices);
+  });
+
+  it("finds a town, or says why not", async () => {
+    const s = createSetup();
+    shell.answers.find_place = () => fixture.setupSamples.places;
+    expect(await s.findPlace("Paris")).toEqual({ places: fixture.setupSamples.places });
+    expect(asked("find_place").map((c) => c.args)).toEqual([{ name: "Paris" }]);
+    shell.answers.find_place = () => [{ name: "Paris" }];
+    expect(await s.findPlace("Paris")).toEqual({ failed: expect.objectContaining({ why: "broken" }) });
+    shell.answers.find_place = () => {
+      throw { why: "no_places", say: "Open-Meteo can't be reached." };
+    };
+    expect(await s.findPlace("Paris")).toEqual({ failed: { why: "no_places", say: "Open-Meteo can't be reached." } });
+  });
+
+  it("opens his settings file and his panel, or says why not", async () => {
+    const s = createSetup();
+    expect(await s.openSettings()).toBeNull();
+    expect(asked("open_his_settings")).toHaveLength(1);
+    expect(asked("open_his_panel")).toHaveLength(0);
+    shell.answers.open_his_panel = () => {
+      throw "He isn't running.";
+    };
+    expect(await s.openPanel()).toBe("He isn't running.");
+    expect(asked("open_his_panel")).toHaveLength(1);
+  });
+
   it("asks once at a time whether a brain is here, and takes no answer for a no", async () => {
     const s = createSetup();
     expect(s.another()).toBeNull();

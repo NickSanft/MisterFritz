@@ -1,36 +1,45 @@
 /**
  * The first run, in the control window in place of its sections: connect
  * his brain, choose his look, learn his keys, then summon him. A brain
- * Fritz runs himself also has to have models, and may be on Discord: two
- * steps more, after the first (plan 19, I4). Fritz's own
- * code, following the layout of DivoraVoice's first-run wizard (a rail of
- * steps, the step, a footer of Skip, Back and Continue).
+ * Fritz runs himself also has to have models, may be on Discord, and is
+ * told a little of its owner: those steps come after the first (plan 19, I4
+ * and I5). Fritz's own code, following the layout of DivoraVoice's
+ * first-run wizard (a rail of steps, the step, a footer of Skip, Back and
+ * Continue).
  *
  * The steps are the sections' own rows (Brain, the Model rows, Hotkeys),
  * so the first run sets up exactly what Settings does. Each step's heading
  * takes the focus as it comes (inside the page only), and a live line says
- * where the run stands. Esc does nothing here, and nothing is kept: the
- * first run shows whenever there is no token yet, or from About.
+ * where the run stands. Esc does nothing here. The first run shows whenever
+ * there is no token yet, from About, and again at the step it was left at
+ * when Fritz was quit in the middle of it (`from`, `reached`).
  */
-import { createEffect, createMemo, createSignal, For, Match, onMount, Show, Switch, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, onMount, Show, Switch, untrack, type JSX } from "solid-js";
 import { Sigil } from "../divora/sigils/Sigil";
 import type { HotkeysBound, ModelInfo } from "./api";
 import type { LinkStatus } from "../shared/companion";
 import { StartWithWindows, type StartWithWindowsProps } from "./sections/Autostart";
 import { Brain, HowHeStands, RUNS_HERE, WhereHeRuns, type BrainProps, type Runs } from "./sections/Brain";
 import { Discord } from "./sections/Discord";
+import { Gw2Step, type Gw2Props } from "./sections/Gw2";
 import { Hotkeys, type HotkeysProps } from "./sections/Hotkeys";
 import { ModelRows, type ModelRowsProps } from "./sections/Model";
 import { Models } from "./sections/Models";
+import { FetchHisVoice, type VoiceProps } from "./sections/Voice";
+import { You } from "./sections/You";
 import { Row } from "./layout";
 import type { SetupStore } from "./setupStore";
-import { HERE_STEPS, hereLines, readyLines, STEP_TITLES, stepAfter, stepBefore, stepLine, WIZARD_STEPS, type WizardStep } from "./firstRun";
+import {
+  HERE_STEPS, hereLines, leftAt, readyLines, STEP_TITLES, stepAfter, stepBefore, stepIn, stepLine, WIZARD_STEPS, type WizardStep,
+} from "./firstRun";
 
 /** What each step says under its heading. */
 const INTROS: Record<WizardStep, string> = {
   brain: "Paste the COMPANION_TOKEN from his brain's .env, and he connects. Then try him with a question.",
   models: "He thinks with models that Ollama runs, on this PC unless you have pointed him at another, and not with a company's. They are large: go on with the rest while they come.",
   discord: "If you want him to be. With a bot of his own he answers on Discord too. Without one he is on your desktop alone, and his recurring schedules don't run.",
+  you: "Each is kept as you choose it, and he starts again with it, which takes a few seconds. Settings › Brain has these too.",
+  gw2: "With a key you make, he looks at your account when you ask about it. You can also give him one later, in Settings › Guild Wars 2.",
   look: "He has a body of his own. To dress him in a model of yours instead, put it in his folder.",
   keys: "These work in every app. Change any now, or later in Settings.",
   ready: "Summon him, and he appears on your desktop. Anything below that isn't ready yet can be seen to in Settings.",
@@ -38,9 +47,6 @@ const INTROS: Record<WizardStep, string> = {
 
 /** The first step's, for a Fritz who came with a brain to run. */
 const BRAIN_CHOICE = "His brain does the thinking. Fritz came with one he can run here, or he can connect to one you run yourself.";
-/** The last step's, for that Fritz: Settings has no rows for those yet. */
-const READY_HERE =
-  "Summon him, and he appears on your desktop. Anything below that isn't ready yet can be seen to now, or later: Settings › About has these steps again.";
 /** Under the choice, by what is chosen and whether it is so yet. */
 const RUNS_NEXT = "On this PC, with nothing to paste. Press Continue, and Fritz starts it.";
 const RUNS_MINE = "Paste the COMPANION_TOKEN from its .env below, and he connects.";
@@ -53,13 +59,20 @@ export interface WizardProps {
   setup: SetupStore;
   model: ModelRowsProps;
   hotkeys: HotkeysProps;
-  /** The last step offers it, off until the owner turns it on. */
+  gw2: Gw2Props;
+  /** The last step offers both, off until the owner turns them on. */
   autostart: StartWithWindowsProps;
+  voice: VoiceProps;
   /** For the last step's lines. */
   link: LinkStatus | null;
   modelInfo: ModelInfo | null;
   bound: HotkeysBound | null;
   tokenPresent: boolean | null;
+  /** The step it was left at, to go on from there. */
+  from?: string | null;
+  /** Each step it comes to, for the next time; null once there is nothing
+   * left to do in it. */
+  reached?(step: WizardStep | null): void;
   /** Leave the first run for the sections. */
   skip(): void;
   /** Bring him onto the desktop and close the first run; refused, the
@@ -68,7 +81,7 @@ export interface WizardProps {
 }
 
 export function Wizard(props: WizardProps): JSX.Element {
-  const [step, setStep] = createSignal<WizardStep>("brain");
+  const [wanted, setStep] = createSignal<WizardStep>(untrack(() => leftAt(props.from)) ?? "brain");
   const [busy, setBusy] = createSignal(false);
   const [picked, pick] = createSignal<Runs | null>(null);
   let heading: HTMLHeadingElement | undefined;
@@ -79,12 +92,11 @@ export function Wizard(props: WizardProps): JSX.Element {
   const runs = (): Runs =>
     picked() ?? (hosted() || (props.brain.tokenPresent === false && !props.setup.another()) ? "fritz" : "mine");
   const here = () => available() && runs() === "fritz";
-  const steps = () => (here() ? HERE_STEPS : WIZARD_STEPS);
+  const plays = () => props.setup.status()?.choices.gw2 === true;
+  const steps = () => (here() ? HERE_STEPS.filter((s) => s !== "gw2" || plays()) : WIZARD_STEPS);
+  const step = createMemo(() => stepIn(wanted(), steps()));
   const at = () => steps().indexOf(step());
-  const intro = () => {
-    if (step() === "brain" && available()) return BRAIN_CHOICE;
-    return step() === "ready" && here() ? READY_HERE : INTROS[step()];
-  };
+  const intro = () => (step() === "brain" && available() ? BRAIN_CHOICE : INTROS[step()]);
   const runsDesc = () => {
     if (here()) return hosted() ? RUNS_HERE : RUNS_NEXT;
     return props.setup.another() && !props.brain.tokenPresent ? RUNS_ANOTHER : RUNS_MINE;
@@ -97,13 +109,16 @@ export function Wizard(props: WizardProps): JSX.Element {
   createEffect(() => void (runsHere() && props.setup.read()));
   const choose = (v: Runs) => {
     pick(v);
-    // Its step goes, and the button that would stop it.
-    if (v === "mine" && props.setup.models()?.running) void props.setup.stop();
+    // Run by Fritz he is connected, and would pass for set up.
+    props.reached?.(v === "fritz" ? "brain" : null);
     void props.brain.setHosted?.(v === "fritz");
   };
   const go = (s: WizardStep | null) => {
     if (!s) return;
     setStep(s);
+    // The last is the end of it, unless he has nothing to think with yet.
+    const over = s === "ready" && !(here() && props.setup.status()?.mind == null);
+    props.reached?.(over ? null : s);
     heading?.focus();
   };
   onMount(() => heading?.focus());
@@ -123,6 +138,8 @@ export function Wizard(props: WizardProps): JSX.Element {
         pick("fritz");
         if (!(await props.brain.setHosted?.(true))) return;
       }
+      // What was just chosen says which step is next.
+      if (step() === "you") await props.setup.settled();
       // Left as it is: nothing heard later changes the steps after it.
       if (step() === "brain") pick(here() ? "fritz" : "mine");
       const after = stepAfter(step(), steps());
@@ -196,6 +213,16 @@ export function Wizard(props: WizardProps): JSX.Element {
             <Match when={step() === "discord"}>
               <Discord setup={props.setup} brain={props.brain} />
             </Match>
+            <Match when={step() === "you"}>
+              <You setup={props.setup} keyGoes="The next step takes it." />
+              <div class="panel">
+                {/* Started again with each, he may say here that he can't. */}
+                <HowHeStands {...props.brain} />
+              </div>
+            </Match>
+            <Match when={step() === "gw2"}>
+              <Gw2Step {...props.gw2} openPage={() => props.setup.open("gw2Keys")} />
+            </Match>
             <Match when={step() === "look"}>
               <div class="panel">
                 <ModelRows {...props.model} />
@@ -216,6 +243,7 @@ export function Wizard(props: WizardProps): JSX.Element {
               </div>
               <div class="panel">
                 <StartWithWindows {...props.autostart} />
+                <FetchHisVoice {...props.voice} quiet />
               </div>
             </Match>
           </Switch>

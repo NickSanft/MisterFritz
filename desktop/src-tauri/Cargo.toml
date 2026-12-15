@@ -55,7 +55,9 @@ custom-protocol = ["tauri/custom-protocol"]
 # so nothing more is downloaded (the owner's call for PR 8). Starting with
 # Windows (autostart.rs) adds Win32_Storage_FileSystem (reading a
 # shortcut's exe) and Win32_System_Registry (Task Manager's switch). His
-# voice's fetch (voice_fetch.rs) adds Win32_Networking_WinHttp.
+# voice's fetch (voice_fetch.rs) adds Win32_Networking_WinHttp; the panel's
+# password on the clipboard (clipboard.rs) Win32_System_DataExchange and
+# Win32_System_Memory.
 windows = { version = "0.61", features = [
   "Win32_Devices_FunctionDiscovery",
   "Win32_Foundation",
@@ -70,9 +72,11 @@ windows = { version = "0.61", features = [
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
+  "Win32_System_DataExchange",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_JobObjects",
   "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
   "Win32_System_Power",
   "Win32_System_Registry",
   "Win32_System_RemoteDesktop",

@@ -5,7 +5,7 @@ import fixture from "../../avatar/wire.fixture.json";
 import type { LinkStatus } from "../../shared/companion";
 import { GW2_KEY_MAX } from "../../shared/protocol";
 import type { Gw2Answer } from "../api";
-import { Gw2, GW2_KEY_SHAPE, looksLikeAKey, type Gw2Props, type Gw2Result } from "./Gw2";
+import { Gw2, Gw2Step, GW2_KEY_SHAPE, looksLikeAKey, type Gw2Props, type Gw2Result } from "./Gw2";
 
 const HERE = "ws://127.0.0.1:8001/companion";
 const KEY = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9";
@@ -244,5 +244,50 @@ describe("Settings › Guild Wars 2", () => {
     await settle();
     expect(view.queryByRole("alert")).toBeNull();
     expect(view.getByText(NONE.text)).toBeInTheDocument();
+  });
+});
+
+/** Plan 19, I5. */
+describe("the first run's Guild Wars 2", () => {
+  function step(more: Partial<Gw2Props> = {}, answer: Gw2Result = { ok: NONE }) {
+    const ask = vi.fn(async (..._a: Parameters<Gw2Props["ask"]>) => answer);
+    const openPage = vi.fn(async (): Promise<string | null> => null);
+    const view = render(() => <Gw2Step url={HERE} link={link("online")} hosted ask={ask} openPage={openPage} {...more} />);
+    return { view, ask, openPage };
+  }
+
+  it("says how a key is made, with all that he needs of it", async () => {
+    const { view, openPage } = step();
+    const list = view.getByRole("list", { name: "What to do there" });
+    for (const p of fixture.gw2Permissions) expect(list).toHaveTextContent(new RegExp(`\\b${p}\\b`));
+    expect(list).toHaveTextContent(/unlocks and wallet\. A key can only read/);
+    expect(openPage).not.toHaveBeenCalled();
+    openPage.mockResolvedValueOnce("No browser.");
+    fireEvent.click(view.getByRole("button", { name: "Open" }));
+    await settle();
+    expect(view.getByRole("alert")).toHaveTextContent("No browser.");
+    fireEvent.click(view.getByRole("button", { name: "Open" }));
+    await settle();
+    expect(view.queryByRole("alert")).toBeNull();
+  });
+
+  it("takes the key by the same rows", async () => {
+    const { view, ask } = step();
+    await settle();
+    expect(ask).toHaveBeenCalledWith("status", undefined);
+    fireEvent.input(view.getByLabelText("Your Guild Wars 2 API key"), { target: { value: KEY } });
+    fireEvent.click(view.getByRole("button", { name: "Register" }));
+    await settle();
+    expect(ask).toHaveBeenLastCalledWith("register", KEY);
+    expect((view.getByLabelText("Your Guild Wars 2 API key") as HTMLInputElement).value).toBe("");
+  });
+
+  it("says where it is turned on: in Settings for the brain Fritz runs, by its name for another", async () => {
+    for (const [hosted, said] of [[true, /Settings › Brain says you don't play/], [false, /GW2_ENABLED/]] as const) {
+      const { view } = mount({ hosted }, { ok: OFF });
+      await settle();
+      expect(view.getAllByText(said).length, String(said)).toBeGreaterThan(0);
+      view.unmount();
+    }
   });
 });

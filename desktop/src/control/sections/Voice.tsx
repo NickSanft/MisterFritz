@@ -16,12 +16,32 @@ export interface VoiceProps {
   unread?: string | null;
   /** Fetch his voice. */
   fetch(): void;
+  /** Beside another button that matters more. */
+  quiet?: boolean;
 }
 
-export function Voice(props: VoiceProps): JSX.Element {
+/** Whether his voice is here, with the button that fetches it. */
+export function FetchHisVoice(props: VoiceProps): JSX.Element {
   const failed = () => props.status?.failed ?? null;
   // A fetch starts with the last one's failure cleared.
   const alert = () => props.unread ?? (failed() ? `The last fetch stopped: ${failed()}` : null);
+  return (
+    <Row title="His voice" desc={voiceLine(props.status)} alert={alert()}>
+      <Show when={props.status && !props.status.installed}>
+        <button
+          type="button"
+          class={props.quiet ? "btn btn-secondary" : "btn btn-primary"}
+          disabled={props.status?.fetching != null}
+          onClick={() => props.fetch()}
+        >
+          {failed() ? "Fetch again" : "Fetch his voice"}
+        </button>
+      </Show>
+    </Row>
+  );
+}
+
+export function Voice(props: VoiceProps): JSX.Element {
   return (
     <Section
       id="voice"
@@ -30,18 +50,7 @@ export function Voice(props: VoiceProps): JSX.Element {
       title="His voice"
       desc="Kokoro speaks for him on this PC, with espeak-ng and ONNX Runtime."
     >
-      <Row title="His voice" desc={voiceLine(props.status)} alert={alert()}>
-        <Show when={props.status && !props.status.installed}>
-          <button
-            type="button"
-            class="btn btn-primary"
-            disabled={props.status?.fetching != null}
-            onClick={() => props.fetch()}
-          >
-            {failed() ? "Fetch again" : "Fetch his voice"}
-          </button>
-        </Show>
-      </Row>
+      <FetchHisVoice {...props} />
     </Section>
   );
 }

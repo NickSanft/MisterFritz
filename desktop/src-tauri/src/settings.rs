@@ -97,6 +97,8 @@ pub struct Settings {
     pub widget_layout: BTreeMap<String, WidgetPos>,
     /// Phase 5 (PR 18): starting with Windows.
     pub autostart: Autostart,
+    /// Plan 19: where the first run was left.
+    pub first_run: FirstRun,
     pub diagnostics: Diagnostics,
 }
 
@@ -112,6 +114,7 @@ impl Default for Settings {
             wallpaper: Wallpaper::default(),
             widget_layout: BTreeMap::new(),
             autostart: Autostart::default(),
+            first_run: FirstRun::default(),
             diagnostics: Diagnostics::default(),
         }
     }
@@ -307,6 +310,16 @@ pub struct Autostart {
     pub last_version: String,
 }
 
+/// The first run, taken up again at the next start when Fritz was quit in
+/// the middle of it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct FirstRun {
+    /// The step it was at, by the page's name for it; null once it is done,
+    /// or was skipped.
+    pub at: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WidgetPos {
@@ -485,6 +498,10 @@ pub fn repair(s: &mut Settings) -> Vec<String> {
     if s.avatar.vrm_path.as_deref().is_some_and(|p| p.trim().is_empty()) {
         fixed.push("avatar.vrmPath is empty; use null for the usual place".to_owned());
         s.avatar.vrm_path = None;
+    }
+    if s.first_run.at.as_deref().is_some_and(|at| !(1..=20).contains(&at.len()) || !at.bytes().all(|b| b.is_ascii_alphanumeric())) {
+        fixed.push("firstRun.at isn't the name of a step".to_owned());
+        s.first_run.at = None;
     }
     for (field, accel, default) in [
         ("hotkeys.prompt", &mut s.hotkeys.prompt, &d.hotkeys.prompt),
@@ -1547,6 +1564,8 @@ mod tests {
             ("theme.motion", json!(3), "between 0 and 1"),
             ("avatar.scale", json!(0), "between 0.25 and 4"),
             ("avatar.vrmPath", json!("  "), "empty"),
+            ("firstRun.at", json!("a step"), "name of a step"),
+            ("firstRun.at", json!(""), "name of a step"),
             ("brain.clientId", json!("Bad Id"), "client id"),
             ("brain.url", json!("http://127.0.0.1:8001/companion"), "isn't a ws:// or wss://"),
             ("brain.url", json!("ws://"), "no host"),
@@ -1572,5 +1591,20 @@ mod tests {
             let err = with_value(&s, path, value).unwrap_err();
             assert!(err.contains(says), "{path}: {err}");
         }
+    }
+
+    /// Where the first run stands is the page's to say and to forget; a step
+    /// that can't be one, put in the file by hand, is forgotten too.
+    #[test]
+    fn where_the_first_run_was_left() {
+        let s = Settings::default();
+        assert_eq!(s.first_run.at, None);
+        let left = with_value(&s, "firstRun.at", json!("gw2")).unwrap();
+        assert_eq!(left.first_run.at.as_deref(), Some("gw2"));
+        assert_eq!(with_value(&left, "firstRun.at", Value::Null).unwrap().first_run.at, None);
+        let mut odd = s.clone();
+        odd.first_run.at = Some("a step".into());
+        assert_eq!(repair(&mut odd).len(), 1);
+        assert_eq!(odd, s);
     }
 }

@@ -105,7 +105,10 @@ def next_in(name: str) -> float:
 def fed_to(name: str, identity: str) -> bool:
     """Whether widget `name` is fed to a desk of `identity` (resolved, as a
     desk's is): the agenda and the inbox to the owner's alone, with Google
-    on; the rest to every desk."""
+    on; the weather while there is a place it is for, so that a desk lets go
+    of what it had of one; the rest to every desk."""
+    if name == "weather":
+        return fritz_utils.weather_place() is not None
     return name not in OWNERS or google_mcp.for_identity(identity)
 
 

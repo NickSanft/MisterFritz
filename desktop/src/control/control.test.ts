@@ -377,7 +377,7 @@ describe("the control window's wire", () => {
   });
 
   it("asks only for the folders the shell opens", () => {
-    for (const which of ["logs", "avatar", "brain"] as const) expect(fixture.folders).toContain(args.openFolder(which).which);
+    for (const which of ["logs", "avatar", "brain", "documents"] as const) expect(fixture.folders).toContain(args.openFolder(which).which);
   });
 
   const settings = {
@@ -386,6 +386,7 @@ describe("the control window's wire", () => {
     avatar: { rect: null, scale: 1, parked: false, vrmPath: null, lookatCursor: true, clicks: true },
     hotkeys: { prompt: "Ctrl+Alt+F", ptt: "Ctrl+Alt+V", arrange: "Ctrl+Alt+A", park: "Ctrl+Alt+H" },
     audio: { inputDevice: null, outputDevice: null, muted: false, ttsVoice: "bm_george" },
+    firstRun: { at: "discord" },
     diagnostics: { foregroundLog: false },
     wallpaper: { on: true },
     widgetLayout: { desk: { x: 40, y: 12.5, scale: 1.25, vertical: false } },
@@ -398,11 +399,14 @@ describe("the control window's wire", () => {
       avatar: { lookatCursor: true, clicks: true, vrmPath: null },
       hotkeys: { prompt: "Ctrl+Alt+F", arrange: "Ctrl+Alt+A", park: "Ctrl+Alt+H", ptt: "Ctrl+Alt+V" },
       audio: { muted: false },
+      firstRun: { at: "discord" },
       diagnostics: { foregroundLog: false },
       theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false },
       wallpaper: { on: true },
       widgetLayout: { desk: { x: 40, y: 12.5, scale: 1.25 } },
     });
+    expect(parseSettings({ ...settings, firstRun: { at: null } })?.firstRun).toEqual({ at: null });
+    for (const firstRun of [undefined, {}, { at: 3 }]) expect(parseSettings({ ...settings, firstRun })).toBeNull();
     const { prompt: _p, ...noPrompt } = settings.hotkeys;
     expect(parseSettings({ ...settings, hotkeys: noPrompt })).toBeNull();
     const { ptt: _t, ...noPtt } = settings.hotkeys;

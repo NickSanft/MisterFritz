@@ -278,6 +278,22 @@
       "name": "open_page",
       "args": ["which"]
     },
+    "setupChoose": {
+      "name": "setup_choose",
+      "args": ["choice"]
+    },
+    "findPlace": {
+      "name": "find_place",
+      "args": ["name"]
+    },
+    "openHisSettings": {
+      "name": "open_his_settings",
+      "args": []
+    },
+    "openHisPanel": {
+      "name": "open_his_panel",
+      "args": []
+    },
     "brainAlreadyHere": {
       "name": "brain_already_here",
       "args": []
@@ -508,6 +524,7 @@
   "folders": [
     "avatar",
     "brain",
+    "documents",
     "logs"
   ],
   "themeDefaults": {
@@ -596,7 +613,17 @@
   },
   "setupEyes": "llava",
   "setupTokens": ["no", "yes", "unreadable"],
-  "setupPages": ["ollama", "discordApplications", "discordInvite"],
+  "setupPages": ["ollama", "discordApplications", "discordInvite", "gw2Keys"],
+  "setupUnits": ["fahrenheit", "celsius"],
+  "setupChoices": [
+    { "timeZone": "Europe/Paris" },
+    { "timeZone": null },
+    { "place": { "name": "Paris, Île-de-France, France", "latitude": 48.85, "longitude": 2.35 } },
+    { "place": null },
+    { "unit": "celsius" },
+    { "gw2": true }
+  ],
+  "gw2Permissions": ["account", "characters", "inventories", "builds", "progression", "unlocks", "wallet"],
   "setupSamples": {
     "fresh": {
       "card": null,
@@ -614,7 +641,8 @@
       },
       "token": "no",
       "bot": null,
-      "owner": null
+      "owner": null,
+      "choices": { "timeZone": null, "place": null, "unit": "fahrenheit", "gw2": false }
     },
     "done": {
       "card": {
@@ -646,7 +674,13 @@
         },
         "messageContent": true
       },
-      "owner": "223456789012345678"
+      "owner": "223456789012345678",
+      "choices": {
+        "timeZone": "Europe/Paris",
+        "place": { "name": "Paris, Île-de-France, France", "latitude": 48.85, "longitude": 2.35 },
+        "unit": "celsius",
+        "gw2": true
+      }
     },
     "downloading": {
       "running": true,
@@ -677,6 +711,7 @@
       },
       "finished": false
     },
+    "places": [{ "name": "Paris, Île-de-France, France", "latitude": 48.85, "longitude": 2.35 }],
     "ollama": {
       "version": "0.30.0",
       "models": [

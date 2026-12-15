@@ -20,6 +20,7 @@ mod audio_in;
 mod autostart;
 mod avatar_state;
 mod brain_host;
+mod clipboard;
 mod companion;
 mod cover;
 mod cursor;
@@ -679,6 +680,42 @@ async fn forget_discord(webview: tauri::Webview) -> Result<(), String> {
     waiting(|| setup::get()?.forget()).await
 }
 
+/// Set one of his settings, and start him anew to read it.
+#[tauri::command]
+async fn setup_choose(webview: tauri::Webview, choice: setup::Choice) -> Result<(), String> {
+    from_the_control(webview.label())?;
+    waiting(move || setup::get()?.choose(choice)).await
+}
+
+/// The places called `name`, for his weather: Open-Meteo is asked.
+#[tauri::command]
+async fn find_place(webview: tauri::Webview, name: String) -> Result<Vec<setup::Place>, setup::Failed> {
+    from_the_control(webview.label())?;
+    waiting(move || setup::get()?.find_place(&name)).await
+}
+
+/// Open his settings file, for the rest of what the README's table names.
+#[tauri::command]
+async fn open_his_settings(webview: tauri::Webview) -> Result<(), String> {
+    from_the_control(webview.label())?;
+    waiting(|| setup::get()?.open_settings_file()).await
+}
+
+/// Open his panel in the owner's browser, with the password it asks for on
+/// their clipboard: it is made anew at each run of Fritz, and no window is
+/// told it.
+#[tauri::command]
+async fn open_his_panel(webview: tauri::Webview) -> Result<(), String> {
+    from_the_control(webview.label())?;
+    let window = webview.window().hwnd().map_or(0, |h| h.0 as isize);
+    waiting(move || {
+        let (url, password) = brain_host::panel().ok_or("His brain isn't running, so there is no panel to open yet.")?;
+        clipboard::copy_secret(window, &password)?;
+        setup::open(&url)
+    })
+    .await
+}
+
 /// Open one of the setup's pages in the owner's browser, by its name.
 #[tauri::command]
 async fn open_page(webview: tauri::Webview, which: String) -> Result<(), String> {
@@ -982,12 +1019,12 @@ pub const CONTROL_SECTIONS: [&str; 10] =
 pub const CONTROL_WIZARD: &str = "wizard";
 
 /// Where the control window opens: the section `FRITZ_SHOW_SETTINGS` names,
-/// if it names one; else the first run, when it names that or there is no
-/// token yet; else nowhere in particular.
-fn opening(env: Option<&str>, token_present: bool) -> Option<&'static str> {
+/// if it names one; else the first run, when it names that, there is no
+/// token yet, or it was left `halfway`; else nowhere in particular.
+fn opening(env: Option<&str>, token_present: bool, halfway: bool) -> Option<&'static str> {
     let want = env.map(str::trim);
     let named = want.and_then(|want| CONTROL_SECTIONS.iter().copied().find(|s| s.eq_ignore_ascii_case(want)));
-    let wizard = want.is_some_and(|w| w.eq_ignore_ascii_case(CONTROL_WIZARD)) || !token_present;
+    let wizard = want.is_some_and(|w| w.eq_ignore_ascii_case(CONTROL_WIZARD)) || !token_present || halfway;
     named.or_else(|| wizard.then_some(CONTROL_WIZARD))
 }
 
@@ -1065,10 +1102,15 @@ fn token_present() -> bool {
     brain_host::hosting() || companion::read_token(&data_dir()).is_some()
 }
 
+/// Whether Fritz was quit in the middle of the first run.
+fn left_halfway() -> bool {
+    settings::peek(|s| s.first_run.at.is_some())
+}
+
 /// Where the control window's page scrolls to once it has loaded.
 #[tauri::command]
 async fn control_opening() -> Option<&'static str> {
-    opening(std::env::var(SHOW_SETTINGS_ENV).ok().as_deref(), token_present())
+    opening(std::env::var(SHOW_SETTINGS_ENV).ok().as_deref(), token_present(), left_halfway())
 }
 
 /// Show the control window and give it the keyboard (it is an ordinary
@@ -1229,12 +1271,14 @@ fn model_info(
 
 /// The folders the control window opens: `"logs"` is the data folder (the
 /// logs and settings are in it), `"avatar"` where his model goes, `"brain"`
-/// what the brain he runs has printed.
+/// what the brain he runs has printed, `"documents"` where that one looks
+/// for documents to read.
 fn folder(which: &str) -> Option<PathBuf> {
     match which {
         "logs" => Some(data_dir()),
         "avatar" => Some(data_dir().join("avatar")),
         "brain" => Some(brain_host::log_dir()),
+        "documents" => Some(setup::documents(&brain_host::home())),
         _ => None,
     }
 }
@@ -1959,6 +2003,10 @@ pub fn run() {
             check_discord,
             keep_discord,
             forget_discord,
+            setup_choose,
+            find_place,
+            open_his_settings,
+            open_his_panel,
             open_page,
             brain_already_here,
             prompt_say,
@@ -2026,11 +2074,12 @@ pub fn run() {
                 hook::while_hidden_wanted(cfg!(debug_assertions), std::env::var_os(hook::WHILE_HIDDEN_ENV)),
                 hook::pretend_click(cfg!(debug_assertions), std::env::var_os(hook::PRETEND_CLICK_ENV)),
             );
-            let has_token = token_present();
-            if companion::shows_control_at_start(has_token, std::env::var_os(SHOW_SETTINGS_ENV).is_some()) {
-                if !has_token {
-                    logs::startup("no companion token yet: the first run opens in Settings");
-                    tracing::info!("no companion token yet: the first run opens in Settings");
+            let (has_token, halfway) = (token_present(), left_halfway());
+            if companion::shows_control_at_start(has_token, halfway, std::env::var_os(SHOW_SETTINGS_ENV).is_some()) {
+                if !has_token || halfway {
+                    let why = if halfway { "it was left halfway" } else { "no companion token yet" };
+                    logs::startup(&format!("the first run opens in Settings: {why}"));
+                    tracing::info!("the first run opens in Settings: {why}");
                 }
                 show_control_when_clear(handle.clone());
             }
@@ -2188,7 +2237,7 @@ mod tests {
     /// sections are the page's ids (the fixture holds both sides to them).
     #[test]
     fn the_control_window_opens_where_it_is_told() {
-        let opening = |env| super::opening(env, true);
+        let opening = |env| super::opening(env, true, false);
         assert_eq!(opening(None), None);
         assert_eq!(opening(Some("1")), None);
         assert_eq!(opening(Some("")), None);
@@ -2199,13 +2248,15 @@ mod tests {
         assert_eq!(opening(Some("brain")), Some("brain"));
         // The first run: no token, so the wizard, unless a section is named;
         // or when asked for, token or not.
-        assert_eq!(super::opening(None, false), Some("wizard"));
-        assert_eq!(super::opening(Some("1"), false), Some("wizard"));
-        assert_eq!(super::opening(Some("wizard"), true), Some("wizard"));
-        assert_eq!(super::opening(Some(" Wizard "), true), Some("wizard"));
-        assert_eq!(super::opening(Some("wizards"), true), None);
+        assert_eq!(super::opening(None, false, false), Some("wizard"));
+        assert_eq!(super::opening(Some("1"), false, false), Some("wizard"));
+        assert_eq!(super::opening(None, true, true), Some("wizard"), "left halfway");
+        assert_eq!(super::opening(Some("model"), true, true), Some("model"));
+        assert_eq!(opening(Some("wizard")), Some("wizard"));
+        assert_eq!(opening(Some(" Wizard ")), Some("wizard"));
+        assert_eq!(opening(Some("wizards")), None);
         assert_eq!(super::CONTROL_WIZARD, "wizard");
-        assert_eq!(super::opening(Some("model"), false), Some("model"));
+        assert_eq!(super::opening(Some("model"), false, false), Some("model"));
         assert_eq!(super::CONTROL_SECTIONS[0], "brain", "first in the window");
         let fixture: Value =
             serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();

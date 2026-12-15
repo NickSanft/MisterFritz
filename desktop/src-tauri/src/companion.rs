@@ -131,10 +131,10 @@ pub fn write_token(dir: &Path, token: &str) -> io::Result<()> {
 }
 
 /// Whether the control window shows at start: when asked to
-/// (`FRITZ_SHOW_SETTINGS`), and whenever there is no token yet, so the
-/// first run opens where the brain is set up.
-pub fn shows_control_at_start(token_present: bool, env: bool) -> bool {
-    env || !token_present
+/// (`FRITZ_SHOW_SETTINGS`), and for the first run: while there is no token
+/// yet, or when Fritz was quit in the middle of it (`halfway`).
+pub fn shows_control_at_start(token_present: bool, halfway: bool, env: bool) -> bool {
+    env || halfway || !token_present
 }
 
 /// Where the link stands, as the page's `CompanionClient` says.
@@ -494,10 +494,11 @@ mod tests {
 
     #[test]
     fn the_control_window_shows_at_start_without_a_token_or_when_asked() {
-        assert!(shows_control_at_start(false, false), "the first run");
-        assert!(shows_control_at_start(false, true));
-        assert!(shows_control_at_start(true, true), "FRITZ_SHOW_SETTINGS");
-        assert!(!shows_control_at_start(true, false), "an ordinary start");
+        assert!(shows_control_at_start(false, false, false), "the first run");
+        assert!(shows_control_at_start(false, false, true));
+        assert!(shows_control_at_start(true, false, true), "FRITZ_SHOW_SETTINGS");
+        assert!(shows_control_at_start(true, true, false), "left halfway");
+        assert!(!shows_control_at_start(true, false, false), "an ordinary start");
     }
 
     /// The settings every window hears never carry the token: it has no

@@ -6,13 +6,15 @@
  * elsewhere (and his page refuses it there too). The field is cleared once
  * a key is sent, whatever the answer: nothing of it is kept here. What he
  * holds is asked once he's connected, each time he connects again, and is
- * what each answer says.
+ * what each answer says. The first run has the same rows as a step (plan 19,
+ * I5), with how a key is made.
  */
 import { createEffect, createMemo, createSignal, on, type JSX } from "solid-js";
 import { privateUrl, type LinkStatus } from "../../shared/companion";
 import { GW2_KEY_MAX, type Gw2Action } from "../../shared/protocol";
 import type { Gw2Answer } from "../api";
 import { Row, Section } from "../layout";
+import { GW2_PERMISSIONS } from "../setup";
 
 /** A Guild Wars 2 API key, its white space aside: 8-4-4-4-20-4-4-4-12 hex
  * digits (the brain's fritz_utils.GW2_KEY_WHOLE). */
@@ -30,10 +32,53 @@ export interface Gw2Props {
   /** `brain.url` in the settings; null before they are read. */
   url: string | null;
   link: LinkStatus | null;
+  /** His brain is the one Fritz runs, so Settings › Brain can turn it on. */
+  hosted?: boolean;
   ask(action: Gw2Action, key?: string): Promise<Gw2Result>;
 }
 
 export function Gw2(props: Gw2Props): JSX.Element {
+  return (
+    <Section
+      id="gw2"
+      sigil="shield"
+      eyebrow="Guild Wars 2"
+      title="Your account, when you ask"
+      desc="With an API key of yours, he reads your Guild Wars 2 account when you ask about it. The key stays with his brain: only its last four characters are ever shown."
+    >
+      <Gw2Rows {...props} />
+    </Section>
+  );
+}
+
+/** The first run's step: how a key is made, then the rows that take it. */
+export function Gw2Step(props: Gw2Props & { openPage(): Promise<string | null> }): JSX.Element {
+  const [refused, setRefused] = createSignal<string | null>(null);
+  const most = GW2_PERMISSIONS.slice(0, -1).join(", ");
+  return (
+    <>
+      <div class="panel">
+        <Row title="ArenaNet's page for keys" desc="It opens in your browser, where you sign in to your Guild Wars 2 account." alert={refused()}>
+          <button type="button" class="btn btn-secondary" onClick={() => void props.openPage().then(setRefused)}>
+            Open
+          </button>
+        </Row>
+        <ol class="to-do" aria-label="What to do there">
+          <li>Press New Key, and give it any name.</li>
+          <li>
+            Tick {most} and {GW2_PERMISSIONS.at(-1)}. A key can only read: nothing in your account can be changed with one.
+          </li>
+          <li>Press Create API Key, and copy all of it.</li>
+        </ol>
+      </div>
+      <div class="panel gw2-rows">
+        <Gw2Rows {...props} />
+      </div>
+    </>
+  );
+}
+
+function Gw2Rows(props: Gw2Props): JSX.Element {
   const [key, setKey] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [answer, setAnswer] = createSignal<Gw2Answer | null>(null);
@@ -93,7 +138,11 @@ export function Gw2(props: Gw2Props): JSX.Element {
     return online() ? "Press Check to ask him." : "Once he's connected, he'll say.";
   };
   const keyDesc = () => {
-    if (off()) return "Guild Wars 2 is off on his brain (GW2_ENABLED), so he takes no key.";
+    if (off()) {
+      return props.hosted
+        ? "He takes no key while Settings › Brain says you don't play Guild Wars 2."
+        : "Guild Wars 2 is off on his brain (GW2_ENABLED), so he takes no key.";
+    }
     if (props.url !== null && !privateLink()) {
       return "His brain is on another machine and the link isn't encrypted (wss://), so a key isn't sent from here. Register it on Discord with /gw2 register instead.";
     }
@@ -101,13 +150,7 @@ export function Gw2(props: Gw2Props): JSX.Element {
   };
 
   return (
-    <Section
-      id="gw2"
-      sigil="shield"
-      eyebrow="Guild Wars 2"
-      title="Your account, when you ask"
-      desc="With an API key of yours, he reads your Guild Wars 2 account when you ask about it. The key stays with his brain: only its last four characters are ever shown."
-    >
+    <>
       <Row title="What he holds" desc={heldDesc()} alert={why()}>
         <button
           type="button"
@@ -152,6 +195,6 @@ export function Gw2(props: Gw2Props): JSX.Element {
           Forget
         </button>
       </Row>
-    </Section>
+    </>
   );
 }

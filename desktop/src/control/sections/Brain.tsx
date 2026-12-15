@@ -57,6 +57,8 @@ export interface BrainProps {
   reconnect(): void;
   /** Ask him something; whether the shell took it (if not, it says why). */
   ask(text: string): Promise<boolean>;
+  /** How the one Fritz runs is set up (HisSetup.tsx), under the rest. */
+  more?: JSX.Element;
 }
 
 /** Whether Fritz runs his brain. */
@@ -191,6 +193,7 @@ export function Brain(props: BrainProps): JSX.Element {
       eyebrow="Brain"
       title="Where his mind is"
       desc="His brain does the thinking, on this PC or another; this desk connects to it."
+      more={props.more}
     >
       <Show when={props.host?.available}>
         <WhereHeRuns

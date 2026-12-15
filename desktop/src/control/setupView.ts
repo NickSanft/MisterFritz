@@ -1,9 +1,9 @@
 /**
- * What the first run's steps for a brain Fritz runs say (sections/Models.tsx
- * and sections/Discord.tsx draw them): pure, so it is tested without a
- * window.
+ * What is said of setting up a brain Fritz runs, in the first run's steps
+ * and in Settings › Brain (sections/Models.tsx, Discord.tsx, You.tsx and
+ * HisSetup.tsx draw it): pure, so it is tested without a window.
  */
-import { EYES, MINDS, MIND_NEEDS, needs, type Bot, type Mind, type SetupModels, type SetupOllama, type SetupStatus } from "./setup";
+import { EYES, MINDS, MIND_NEEDS, needs, type Bot, type Mind, type Place, type SetupModels, type SetupOllama, type SetupStatus } from "./setup";
 import type { ConnectionLines } from "./view";
 
 /** Bytes as a download is spoken of: "13.8 GB", "670 MB". */
@@ -120,4 +120,37 @@ export function ownerLine(owner: string | null, bot: Bot | null): string {
   if (!owner) return "His settings name somebody who isn't a Discord account.";
   const who = bot?.owner?.id === owner ? bot.owner.name : `The account ${owner}`;
   return `${who}. He knows you there and at this desk as one person.`;
+}
+
+/** Where a place is, for one with no name. */
+export const placeName = (p: Place): string => p.name || `${p.latitude}, ${p.longitude}`;
+
+/** Time zones by the part of the world their names begin with, each with
+ * what it is called there: "Argentina, Buenos Aires" in America. */
+export function zonesByRegion(zones: readonly string[]): { region: string; zones: { name: string; label: string }[] }[] {
+  const regions = new Map<string, { name: string; label: string }[]>();
+  for (const name of zones) {
+    const [region, ...rest] = name.split("/");
+    const [of, label] = rest.length > 0 ? [region, rest.join(", ").replaceAll("_", " ")] : ["Other", name];
+    regions.set(of, [...(regions.get(of) ?? []), { name, label }]);
+  }
+  return [...regions].map(([region, its]) => ({ region, zones: its }));
+}
+
+/** In Settings › Brain, before it is opened: what he thinks with. */
+export function modelsLine(status: SetupStatus, models: SetupModels | null): string {
+  const now = {
+    large: "He thinks with gpt-oss.",
+    both: "He thinks with gpt-oss, and llama3.2 does what is quick.",
+    small: "He thinks with llama3.2.",
+  };
+  const his = status.mind ? now[status.mind] : "None were fetched for him here. Without any, he can't answer.";
+  return models?.running ? `${his} ${status.mind ? "More" : "Some"} are coming.` : his;
+}
+
+/** And whether he is on Discord. */
+export function discordLine(status: SetupStatus): string {
+  if (status.token === "unreadable") return "His bot's token can't be read any more: paste it again.";
+  if (status.token === "no") return "He isn't there. With a bot of his own, he can be.";
+  return status.bot ? `His bot there is ${status.bot.bot}.` : "He has a bot there.";
 }

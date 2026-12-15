@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
 import {
-  EYES, MINDS, MIND_NEEDS, PAGES, SETUP_CMD, SETUP_MODELS_EVENT, TOKENS, failure, parseBot, parseSetupModels, parseSetupOllama, parseSetupStatus, setupArgs,
+  EYES, GW2_PERMISSIONS, MINDS, MIND_NEEDS, PAGES, SETUP_CMD, SETUP_MODELS_EVENT, TOKENS, UNITS, failure, parseBot, parsePlaces, parseSetupModels,
+  parseSetupOllama, parseSetupStatus, setupArgs, type Choice,
 } from "./setup";
 
 describe("setting him up, by the shell's contract", () => {
@@ -16,6 +17,8 @@ describe("setting him up, by the shell's contract", () => {
         checkDiscord: setupArgs.checkDiscord("x"),
         keepDiscord: setupArgs.keepDiscord(null),
         openPage: setupArgs.openPage("ollama"),
+        setupChoose: setupArgs.setupChoose({ gw2: true }),
+        findPlace: setupArgs.findPlace("Paris"),
       };
       expect(Object.keys(its[key] ?? {}), key).toEqual(c.args);
     }
@@ -25,6 +28,15 @@ describe("setting him up, by the shell's contract", () => {
     expect(EYES).toBe(fixture.setupEyes);
     expect([...TOKENS]).toEqual(fixture.setupTokens);
     expect([...PAGES]).toEqual(fixture.setupPages);
+    expect([...UNITS]).toEqual(fixture.setupUnits);
+    expect([...GW2_PERMISSIONS]).toEqual(fixture.gw2Permissions);
+  });
+
+  it("chooses a setting as the shell takes it", () => {
+    // One of each the shell reads in its own test of the same list.
+    const place = { name: "Paris, Île-de-France, France", latitude: 48.85, longitude: 2.35 };
+    const all: Choice[] = [{ timeZone: "Europe/Paris" }, { timeZone: null }, { place }, { place: null }, { unit: "celsius" }, { gw2: true }];
+    expect(all).toEqual(fixture.setupChoices);
   });
 
   it("reads what the shell says", () => {
@@ -33,6 +45,11 @@ describe("setting him up, by the shell's contract", () => {
     expect(parseSetupOllama(samples.ollama)).toEqual(samples.ollama);
     expect(parseBot(samples.bot)).toEqual(samples.bot);
     expect(parseBot({ ...samples.bot, owner: null })).toEqual({ ...samples.bot, owner: null });
+    expect(parsePlaces(samples.places)).toEqual(samples.places);
+    expect(parsePlaces([])).toEqual([]);
+    // A place by where it is alone, and a unit he wouldn't start with.
+    const odd = { ...samples.done, choices: { ...samples.done.choices, place: { name: "", latitude: -90, longitude: 180 }, unit: null } };
+    expect(parseSetupStatus(odd)).toEqual(odd);
   });
 
   it("takes nothing else for it", () => {
@@ -48,11 +65,19 @@ describe("setting him up, by the shell's contract", () => {
       { ...samples.done, card: { name: "A card", memory: -1 } },
       { ...samples.done, models: null },
       { ...samples.done, owner: 1 },
+      { ...samples.done, choices: null },
+      { ...samples.done, choices: { ...samples.done.choices, gw2: "true" } },
+      { ...samples.done, choices: { ...samples.done.choices, unit: "kelvin" } },
+      { ...samples.done, choices: { ...samples.done.choices, timeZone: 1 } },
+      { ...samples.done, choices: { ...samples.done.choices, place: { name: "Paris" } } },
     ]) {
       expect(parseSetupStatus(bad), JSON.stringify(bad)).toBeNull();
     }
     for (const more of [{ done: 1.5 }, { total: "1" }, { names: [1] }, { failed: "no" }, { failed: { why: "x" } }, { running: 1 }, { model: 3 }]) {
       expect(parseSetupModels({ ...samples.downloading, ...more }), JSON.stringify(more)).toBeNull();
+    }
+    for (const more of [{ latitude: "48.85" }, { latitude: 90.01 }, { longitude: -180.01 }, { longitude: NaN }, { name: null }]) {
+      expect(parsePlaces([{ ...samples.places[0], ...more }]), JSON.stringify(more)).toBeNull();
     }
     for (const bad of [{ version: 1, models: [] }, { version: "1", models: [{ name: "a", ready: "yes", download: 0 }] }, { version: "1" }]) {
       expect(parseSetupOllama(bad)).toBeNull();

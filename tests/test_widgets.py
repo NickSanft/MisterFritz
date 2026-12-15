@@ -554,6 +554,13 @@ class TestTheOwnersGlances(unittest.TestCase):
         with patch.object(fritz_utils, "GOOGLE_MCP_ENABLED", False):
             self.assertFalse(widgets.fed_to("agenda", "discord-1"))
 
+    def test_the_weather_is_fed_while_it_is_for_somewhere(self):
+        """With no place, a desk is told so (Fed), and puts away the card it
+        had of the last one."""
+        for at, fed in (("35.85", "-86.39"), True), (("", ""), False):
+            with patch.object(fritz_utils, "WEATHER_LATITUDE", at[0]), patch.object(fritz_utils, "WEATHER_LONGITUDE", at[1]):
+                self.assertIs(widgets.fed_to("weather", "desktop-x"), fed)
+
     def test_the_owner_is_given_the_glance_and_what_it_has_left(self):
         self.assertEqual(run(widgets.widget("inbox", "discord-1")), (self.inbox, 200))
         self.glance.get.assert_called_once_with()

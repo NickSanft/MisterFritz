@@ -9,8 +9,9 @@
 import { createSignal, type Accessor } from "solid-js";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
-  SETUP_MODELS_EVENT, brainAlreadyHere, checkDiscord, failure, forgetDiscord, getModels, keepDiscord, openPage, parseSetupModels,
-  setupOllama, setupStatus, stopModels, type Bot, type Failed, type Mind, type Page, type SetupModels, type SetupOllama, type SetupStatus,
+  SETUP_MODELS_EVENT, brainAlreadyHere, checkDiscord, chooseSetting, failure, findPlace, forgetDiscord, getModels, keepDiscord,
+  openHisPanel, openHisSettings, openPage, parseSetupModels, setupOllama, setupStatus, stopModels, type Bot, type Choice, type Failed,
+  type Mind, type Page, type Place, type SetupModels, type SetupOllama, type SetupStatus,
 } from "./setup";
 
 export interface SetupStore {
@@ -37,6 +38,16 @@ export interface SetupStore {
   keep(owner: string | null): Promise<string | null>;
   forget(): Promise<string | null>;
   open(page: Page): Promise<string | null>;
+  /** Set one of his settings; null once it is, else why it isn't. One after
+   * another, in the order they were chosen. */
+  choose(choice: Choice): Promise<string | null>;
+  /** Once the last of them is kept, or refused, and read back. */
+  settled(): Promise<unknown>;
+  /** The places called `name`. */
+  findPlace(name: string): Promise<{ places: Place[] } | { failed: Failed }>;
+  /** Open his settings file, or his panel; null once it is, else why not. */
+  openSettings(): Promise<string | null>;
+  openPanel(): Promise<string | null>;
   /** Whether a brain the owner runs answers on this PC; null till asked. */
   another: Accessor<boolean | null>;
   lookForAnother(): Promise<void>;
@@ -55,6 +66,10 @@ export function createSetup(): SetupStore {
    * answer from before either is old. */
   let heard = 0;
   let reads = 0;
+  /** The last setting being changed: the next waits for it, so that what
+   * was chosen last is what stays. */
+  let choosing: Promise<unknown> = Promise.resolve();
+  let settled: Promise<unknown> = choosing;
   let looking: Promise<void> | null = null;
   let asking: Promise<void> | null = null;
 
@@ -140,6 +155,27 @@ export function createSetup(): SetupStore {
       return why;
     },
     open: (page) => done(() => openPage(page)),
+    choose: (choice) => {
+      const mine = choosing.then(() => done(() => chooseSetting(choice)));
+      choosing = mine;
+      const whole = mine.then(async (why) => {
+        await read();
+        return why;
+      });
+      settled = whole;
+      return whole;
+    },
+    settled: () => settled,
+    findPlace: async (name) => {
+      try {
+        const places = await findPlace(name);
+        return places ? { places } : { failed: { why: "broken", say: "Fritz didn't say where that is. Try again." } };
+      } catch (e) {
+        return { failed: failure(e) };
+      }
+    },
+    openSettings: () => done(openHisSettings),
+    openPanel: () => done(openHisPanel),
     another,
     lookForAnother: () =>
       (asking ??= brainAlreadyHere()

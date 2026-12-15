@@ -1,5 +1,6 @@
-//! Setting him up, for a Fritz who came with a brain (plan 19, I4): Ollama,
-//! his models, and his bot on Discord. The questions are the pages' to ask;
+//! Setting him up, for a Fritz who came with a brain (plan 19, I4 and I5):
+//! Ollama, his models, his bot on Discord, and the few of his settings the
+//! pages change. The questions are the pages' to ask;
 //! the steps themselves are setup_steps.py's, run with the brain's own
 //! Python, which the terminal wizard (scripts/setup.py) shares.
 //!
@@ -199,6 +200,158 @@ struct Checked {
     bot: Bot,
 }
 
+// ── His settings ──────────────────────────────────────────────────────────
+
+/// How warm it is said to be: with the wind in mph, or in km/h.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Unit {
+    Fahrenheit,
+    Celsius,
+}
+
+impl Unit {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Fahrenheit => "fahrenheit",
+            Self::Celsius => "celsius",
+        }
+    }
+
+    /// The one his settings have; Fahrenheit, as he has it, when they don't
+    /// say. None for a word he would refuse.
+    fn of(env: &str) -> Option<Self> {
+        let said = env_file::get(env, UNIT).map_or_else(|| Self::Fahrenheit.name().to_owned(), |u| u.to_lowercase());
+        [Self::Fahrenheit, Self::Celsius].into_iter().find(|u| u.name() == said)
+    }
+
+    /// What this PC's owner measures in, as Windows has it.
+    pub fn here() -> Self {
+        use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_IMEASURE};
+        let mut said = [0u16; 2];
+        // SAFETY: Windows writes no more than the buffer holds. No name is
+        // the owner's own.
+        unsafe { GetLocaleInfoEx(windows::core::PCWSTR::null(), LOCALE_IMEASURE, Some(&mut said)) };
+        Self::measured(said[0])
+    }
+
+    /// By Windows' word for what is measured in: `0` for metric.
+    fn measured(said: u16) -> Self {
+        if said == u16::from(b'0') {
+            Self::Celsius
+        } else {
+            Self::Fahrenheit
+        }
+    }
+}
+
+/// Somewhere his weather may be for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Place {
+    /// What it is called; empty when only where it is is known.
+    pub name: String,
+    pub latitude: f64,
+    pub longitude: f64,
+}
+
+impl Place {
+    fn on_the_globe(&self) -> bool {
+        (-90.0..=90.0).contains(&self.latitude) && (-180.0..=180.0).contains(&self.longitude)
+    }
+
+    /// The one his settings have. None for no weather, and for what isn't a
+    /// place, which he refuses to start with.
+    fn of(env: &str) -> Option<Self> {
+        let said = |name, unsaid: &str| env_file::get(env, name).unwrap_or_else(|| unsaid.to_owned());
+        let (latitude, longitude) = (said(LATITUDE, UNSAID.0), said(LONGITUDE, UNSAID.1));
+        // Moved by hand, it isn't called that any more.
+        let name = env_file::get(env, PLACE).and_then(|p| p.strip_prefix(&format!("{latitude},{longitude} ")).map(str::to_owned));
+        let place = Self {
+            name: name.unwrap_or_default(),
+            latitude: latitude.parse().ok()?,
+            longitude: longitude.parse().ok()?,
+        };
+        place.on_the_globe().then_some(place)
+    }
+}
+
+/// Those of his settings that the pages change.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Choices {
+    /// The zone he keeps time in, by its IANA name; null for this PC's.
+    pub time_zone: Option<String>,
+    /// Where his weather is for; null for nowhere.
+    pub place: Option<Place>,
+    /// Null for a word he wouldn't start with.
+    pub unit: Option<Unit>,
+    /// He may look at a Guild Wars 2 account.
+    pub gw2: bool,
+}
+
+impl Choices {
+    fn of(env: &str) -> Self {
+        let gw2 = env_file::get(env, GW2).is_some_and(|on| ["1", "true", "yes"].contains(&on.to_lowercase().as_str()));
+        Self { time_zone: env_file::get(env, ZONE).filter(|z| !z.is_empty()), place: Place::of(env), unit: Unit::of(env), gw2 }
+    }
+}
+
+/// One of them, as it is to be.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Choice {
+    TimeZone(Option<String>),
+    Place(Option<Place>),
+    Unit(Unit),
+    Gw2(bool),
+}
+
+impl Choice {
+    fn change(self) -> env_file::Change {
+        Ok(match self {
+            Self::TimeZone(zone) => {
+                let zone = zone.unwrap_or_default();
+                if zone.len() > 64 || !zone.bytes().all(|b| b.is_ascii_alphanumeric() || b"_+-/".contains(&b)) {
+                    return Err("That isn't the name of a time zone.".to_owned());
+                }
+                vec![(ZONE, zone)]
+            }
+            Self::Place(None) => vec![(LATITUDE, String::new()), (LONGITUDE, String::new()), (PLACE, String::new())],
+            Self::Place(Some(p)) => {
+                if !p.on_the_globe() {
+                    return Err("That place isn't on the globe.".to_owned());
+                }
+                let (latitude, longitude) = (format!("{:.2}", p.latitude), format!("{:.2}", p.longitude));
+                // Without what the file would read as something else.
+                let name: String = p.name.chars().filter(|c| !c.is_control() && !r"#\$".contains(*c)).take(200).collect();
+                let place = format!("{latitude},{longitude} {}", name.trim()).trim_end().to_owned();
+                vec![(LATITUDE, latitude), (LONGITUDE, longitude), (PLACE, place)]
+            }
+            Self::Unit(unit) => vec![(UNIT, unit.name().to_owned())],
+            Self::Gw2(on) => vec![(GW2, on.to_string())],
+        })
+    }
+}
+
+const ZONE: &str = "SCHEDULE_TIMEZONE";
+const LATITUDE: &str = "WEATHER_LATITUDE";
+const LONGITUDE: &str = "WEATHER_LONGITUDE";
+const UNIT: &str = "WEATHER_UNIT";
+const GW2: &str = "GW2_ENABLED";
+/// What the place is called, after where it is: `48.85,2.35 Paris, …`. For
+/// the pages alone; he doesn't read it.
+const PLACE: &str = "WEATHER_PLACE";
+/// Where his weather is for when his settings don't say (fritz_utils.py).
+const UNSAID: (&str, &str) = ("35.85", "-86.39");
+
+/// Where he takes his documents from (`DOC_FOLDER`), in his folder `home`.
+pub fn documents(home: &Path) -> PathBuf {
+    let env = env_file::read(home).unwrap_or_default();
+    let named = env_file::get(&env, "DOC_FOLDER").filter(|d| !d.is_empty()).unwrap_or_else(|| "input".to_owned());
+    // As Explorer writes it, which knows no `./input`.
+    home.join(named).components().collect()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Kept {
@@ -208,7 +361,7 @@ pub enum Kept {
 }
 
 /// How far he is set up, for the pages.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub card: Option<Card>,
@@ -224,6 +377,7 @@ pub struct Status {
     pub bot: Option<Bot>,
     /// Who his owner is on Discord, by their number there.
     pub owner: Option<String>,
+    pub choices: Choices,
 }
 
 const ROOT_USER: &str = "ROOT_USER";
@@ -456,7 +610,35 @@ impl Setup {
             owner: env_file::get(&env, ROOT_USER)
                 .and_then(|who| who.strip_prefix("discord-").map(str::to_owned))
                 .filter(|id| is_discord_id(id)),
+            choices: Choices::of(&env),
         }
+    }
+
+    /// Set one of his settings, and have him read them again.
+    pub fn choose(&self, choice: Choice) -> Result<(), String> {
+        let change = choice.change()?;
+        write(&self.home, &(self.client_id)(), |_| Ok(change))?;
+        (self.restart)();
+        Ok(())
+    }
+
+    /// The places called `name`. Waits.
+    pub fn find_place(&self, name: &str) -> Result<Vec<Place>, Failed> {
+        #[derive(Deserialize)]
+        struct Found {
+            places: Vec<Place>,
+        }
+        let found = self.steps.take("place", &json!({ "name": name }), Some(ASKING), &|_| {}, &mut |_| {});
+        Ok(found.and_then(read::<Found>)?.places)
+    }
+
+    /// Open his settings file, made first if he has never been started, for
+    /// the owner to change.
+    pub fn open_settings_file(&self) -> Result<(), String> {
+        brain_host::furnish(&self.home, &(self.client_id)()).map_err(|e| format!("His folder couldn't be made: {e}"))?;
+        // By name: Windows has no program for a file that is all extension.
+        let notepad = std::process::Command::new("notepad.exe").arg(self.home.join(env_file::FILE)).spawn();
+        notepad.map(|_| ()).map_err(|e| format!("Notepad didn't start: {e}"))
     }
 
     fn ollama_host(&self) -> Option<String> {
@@ -644,6 +826,7 @@ fn page(which: &str, application: Option<&str>) -> Result<String, String> {
     match which {
         "ollama" => Ok("https://ollama.com/download/windows".to_owned()),
         "discordApplications" => Ok("https://discord.com/developers/applications".to_owned()),
+        "gw2Keys" => Ok("https://account.arena.net/applications".to_owned()),
         "discordInvite" => application
             .filter(|id| is_discord_id(id))
             .map(|id| {
@@ -814,12 +997,15 @@ mod tests {
         for name in [LARGE, SMALL, EYES, MEMORY] {
             assert!(steps.contains(&format!("    Model(\"{name}\", ")), "{name}");
         }
-        for step in ["ollama", "models", "discord"] {
+        for step in ["ollama", "models", "discord", "place"] {
             assert!(steps.contains(&format!("    \"{step}\": lambda asked, say: ")), "{step}");
         }
         let utils = include_str!("../../../fritz_utils.py");
-        for name in [THINKING, FAST, LINKS, ROOT_USER] {
+        for name in [THINKING, FAST, LINKS, ROOT_USER, ZONE, GW2, "DOC_FOLDER"] {
             assert!(utils.contains(&format!("\"{name}\"")), "{name}");
+        }
+        for (name, default) in [(LATITUDE, UNSAID.0), (LONGITUDE, UNSAID.1), (UNIT, "fahrenheit")] {
+            assert!(utils.contains(&format!("os.environ.get(\"{name}\", \"{default}\")")), "{name}");
         }
         for (name, default) in [("VISION_MODEL", EYES), ("EMBEDDING_MODEL", MEMORY)] {
             assert!(utils.contains(&format!("{name} = os.environ.get(\"{name}\", \"{default}\")")), "{name}");
@@ -914,6 +1100,114 @@ mod tests {
             (None, "THINKING_OLLAMA_MODEL=gpt-oss"),
         ] {
             assert_eq!(Mind::of(env), mind, "{env}");
+        }
+    }
+
+    // ── His settings ──────────────────────────────────────────────────────
+
+    fn paris() -> Place {
+        Place { name: "Paris, Île-de-France, France".into(), latitude: 48.853, longitude: 2.35 }
+    }
+
+    /// Each is written by the name he reads it by, and read back.
+    #[test]
+    fn what_is_chosen_is_his_at_his_next_start() {
+        let s = Set::new("choices", Told::default());
+        s.setup.choose(Choice::TimeZone(None)).unwrap();
+        let first = Choices { time_zone: None, place: None, unit: Some(Unit::here()), gw2: false };
+        assert_eq!(s.setup.status().choices, first, "nowhere, until it is chosen");
+        s.setup.choose(Choice::TimeZone(Some("America/Argentina/Buenos_Aires".into()))).unwrap();
+        s.setup.choose(Choice::Place(Some(paris()))).unwrap();
+        s.setup.choose(Choice::Unit(Unit::Celsius)).unwrap();
+        s.setup.choose(Choice::Gw2(true)).unwrap();
+        for (name, want) in [
+            (ZONE, "America/Argentina/Buenos_Aires"),
+            (LATITUDE, "48.85"),
+            (LONGITUDE, "2.35"),
+            (UNIT, "celsius"),
+            (GW2, "true"),
+        ] {
+            assert_eq!(s.env(name).as_deref(), Some(want), "{name}");
+        }
+        let want = Choices {
+            time_zone: Some("America/Argentina/Buenos_Aires".into()),
+            place: Some(Place { latitude: 48.85, ..paris() }),
+            unit: Some(Unit::Celsius),
+            gw2: true,
+        };
+        assert_eq!(s.setup.status().choices, want);
+        assert_eq!(s.restarted(), 5);
+        s.setup.choose(Choice::Place(None)).unwrap();
+        s.setup.choose(Choice::Unit(Unit::Fahrenheit)).unwrap();
+        s.setup.choose(Choice::Gw2(false)).unwrap();
+        s.setup.choose(Choice::TimeZone(None)).unwrap();
+        assert_eq!(s.setup.status().choices, Choices { unit: Some(Unit::Fahrenheit), ..first });
+        assert_eq!((s.env(LATITUDE), s.env(LONGITUDE)), (Some(String::new()), Some(String::new())), "both, or he won't start");
+    }
+
+    #[test]
+    fn what_he_couldnt_start_with_is_refused() {
+        let s = Set::new("nochoice", Told::default());
+        let at = |latitude, longitude| Choice::Place(Some(Place { latitude, longitude, ..paris() }));
+        for bad in [
+            Choice::TimeZone(Some("Europe/Paris\nROOT_USER=x".into())),
+            Choice::TimeZone(Some("Europe/Paris#".into())),
+            Choice::TimeZone(Some("Europe/Paris Paris".into())),
+            Choice::TimeZone(Some("a".repeat(65))),
+            at(90.1, 0.0),
+            at(0.0, -180.1),
+            at(f64::NAN, 0.0),
+        ] {
+            assert!(s.setup.choose(bad.clone()).is_err(), "{bad:?}");
+        }
+        assert_eq!((s.setup.env().as_str(), s.restarted()), ("", 0));
+        // A name is never the reason: what the file can't hold is left out.
+        let odd = Place { name: "'s-Gravenhage #1 \\ ${HOME}\u{7}".into(), ..paris() };
+        s.setup.choose(Choice::Place(Some(odd))).unwrap();
+        assert_eq!(s.setup.status().choices.place.unwrap().name, "'s-Gravenhage 1  {HOME}");
+        s.setup.choose(Choice::Place(Some(Place { name: " # ".into(), ..paris() }))).unwrap();
+        assert_eq!(s.setup.status().choices.place.unwrap().name, "");
+    }
+
+    /// The file is the owner's to change too.
+    #[test]
+    fn his_settings_are_read_as_he_reads_them() {
+        let place = |env: &str| Place::of(env).map(|p| (p.name, p.latitude, p.longitude));
+        let kept = "WEATHER_PLACE=48.85,2.35 Paris\n";
+        assert_eq!(place(&format!("{kept}WEATHER_LATITUDE=48.85\nWEATHER_LONGITUDE=2.35")), Some(("Paris".into(), 48.85, 2.35)));
+        let moved = format!("{kept}WEATHER_LATITUDE=51.5\nWEATHER_LONGITUDE=2.35");
+        assert_eq!(place(&moved), Some((String::new(), 51.5, 2.35)), "not called that any more");
+        assert_eq!(place(""), Some((String::new(), 35.85, -86.39)), "where he has it by himself");
+        for none in ["WEATHER_LATITUDE=\nWEATHER_LONGITUDE=", "WEATHER_LATITUDE=", "WEATHER_LATITUDE=here", "WEATHER_LATITUDE=91", "WEATHER_LATITUDE=nan"] {
+            assert_eq!(place(none), None, "{none}");
+        }
+        // As Windows says it: metric, US, and nothing at all.
+        assert_eq!([u16::from(b'0'), u16::from(b'1'), 0].map(Unit::measured), [Unit::Celsius, Unit::Fahrenheit, Unit::Fahrenheit]);
+        let unit = |env: &str| Unit::of(env);
+        assert_eq!((unit(""), unit("WEATHER_UNIT=Celsius"), unit("WEATHER_UNIT=kelvin")), (Some(Unit::Fahrenheit), Some(Unit::Celsius), None));
+        for (on, env) in [(true, "GW2_ENABLED=Yes"), (true, "GW2_ENABLED=1"), (false, "GW2_ENABLED=on"), (false, "")] {
+            assert_eq!(Choices::of(env).gw2, on, "{env}");
+        }
+        assert_eq!(Choices::of("SCHEDULE_TIMEZONE=").time_zone, None);
+    }
+
+    #[test]
+    fn a_town_is_found_by_its_name() {
+        let s = Set::new("place", Told::default());
+        s.answer(Ok(json!({ "event": "done", "places": [paris()] })));
+        assert_eq!(s.setup.find_place("paris").unwrap(), [paris()]);
+        assert_eq!(lock(&s.steps.asked)[0], ("place".to_owned(), json!({ "name": "paris" }), true));
+        s.answer(Ok(json!({ "event": "done" })));
+        assert_eq!(s.setup.find_place("paris").unwrap_err().why, "broken");
+    }
+
+    #[test]
+    fn his_documents_are_where_he_looks_for_them() {
+        let home = folder("documents");
+        assert_eq!(documents(&home), home.join("input"));
+        for (set, want) in [("", home.join("input")), ("./my/papers", home.join("my").join("papers")), ("D:/papers", PathBuf::from("D:\\papers"))] {
+            std::fs::write(home.join(env_file::FILE), format!("DOC_FOLDER={set}\n")).unwrap();
+            assert_eq!(documents(&home).as_os_str(), want.as_os_str(), "{set}");
         }
     }
 
@@ -1265,6 +1559,7 @@ mod tests {
             token: Kept::No,
             bot: None,
             owner: None,
+            choices: Choices { time_zone: None, place: None, unit: Some(Unit::Fahrenheit), gw2: false },
         };
         assert_eq!(of(&fresh), samples["fresh"]);
         let done = Status {
@@ -1275,6 +1570,12 @@ mod tests {
             token: Kept::Yes,
             bot: Some(fritz.clone()),
             owner: Some(ME.into()),
+            choices: Choices {
+                time_zone: Some("Europe/Paris".into()),
+                place: Some(Place { latitude: 48.85, ..paris() }),
+                unit: Some(Unit::Celsius),
+                gw2: true,
+            },
         };
         assert_eq!(of(&done), samples["done"]);
         let running = Models {
@@ -1299,6 +1600,18 @@ mod tests {
         };
         assert_eq!(of(&ollama), samples["ollama"]);
         assert_eq!(of(&fritz), samples["bot"]);
+        assert_eq!(of(&vec![Place { latitude: 48.85, ..paris() }]), samples["places"]);
+        let chosen: Vec<Choice> = serde_json::from_value(fixture["setupChoices"].clone()).unwrap();
+        let want = [
+            Choice::TimeZone(Some("Europe/Paris".into())),
+            Choice::TimeZone(None),
+            Choice::Place(Some(Place { latitude: 48.85, ..paris() })),
+            Choice::Place(None),
+            Choice::Unit(Unit::Celsius),
+            Choice::Gw2(true),
+        ];
+        assert_eq!(chosen, want);
+        assert_eq!(of(&[Unit::Fahrenheit, Unit::Celsius]), fixture["setupUnits"]);
         assert_eq!(json!([Mind::Large, Mind::Both, Mind::Small]), fixture["setupMinds"]);
         for mind in [Mind::Large, Mind::Both, Mind::Small] {
             let mut its = fixture["setupNeeds"][of(&mind).as_str().unwrap()].as_array().unwrap().clone();
@@ -1332,5 +1645,7 @@ mod tests {
         // Refused before Discord is asked.
         assert_eq!(real("discord", json!({ "token": "two words" })).unwrap_err().why, "not_a_token");
         assert_eq!(real("models", json!({ "models": ["no such"] })).unwrap_err().why, "bad_input");
+        // And this before Open-Meteo is.
+        assert_eq!(real("place", json!({ "name": "a" })).unwrap_err().why, "bad_input");
     }
 }

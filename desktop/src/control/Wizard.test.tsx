@@ -26,7 +26,14 @@ function mount(more: Partial<WizardProps> = {}) {
     setup: fakeSetup().store,
     model: { model: null, openFolder: vi.fn(), reload: vi.fn() },
     hotkeys: { keys: { ...HOTKEY_DEFAULTS }, bound: { ...HOTKEY_DEFAULTS }, muted: false, set: vi.fn(async () => null) },
+    gw2: {
+      url: "ws://127.0.0.1:8001/companion",
+      link: fixture.companionStatusSamples.online as LinkStatus,
+      hosted: true,
+      ask: vi.fn(async () => ({ ok: { text: "I hold no key of yours.", enabled: true, held: false } })),
+    },
     autostart: { status: { state: "off", target: null }, set: vi.fn() },
+    voice: { status: null, fetch: vi.fn() },
     link: fixture.companionStatusSamples.online as LinkStatus,
     modelInfo: null,
     bound: { ...HOTKEY_DEFAULTS },
@@ -62,7 +69,7 @@ describe("the first run", () => {
     const READY = parseBrainHost({ ...none, available: true })!;
     const HIS = parseBrainHost(running)!;
 
-    function offer(more: Parameters<typeof fakeSetup>[0] & { token?: boolean | null; host?: typeof READY; refused?: boolean } = {}) {
+    function offer(more: Parameters<typeof fakeSetup>[0] & { token?: boolean | null; host?: typeof READY; refused?: boolean; props?: Partial<WizardProps> } = {}) {
       const setup = fakeSetup(more);
       const [host, setHost] = createSignal(more.host ?? READY);
       const [token, setToken] = createSignal(more.token === undefined ? false : more.token);
@@ -74,7 +81,7 @@ describe("the first run", () => {
       const plain = mount();
       plain.view.unmount();
       const brain = { ...plain.props.brain, setHosted, get tokenPresent() { return token(); }, get host() { return host(); } };
-      const shown = mount({ brain, setup: setup.store });
+      const shown = mount({ brain, setup: setup.store, ...more.props });
       const runs = (name: string) => shown.view.getByRole("radio", { name }) as HTMLButtonElement;
       const on = () => ["Here, run by Fritz", "One I run myself"].find((n) => runs(n).getAttribute("aria-checked") === "true");
       return { ...shown, ...setup, setHost, setToken, setHosted, runs, on, steps: () => shown.view.container.querySelectorAll("li").length };
@@ -82,7 +89,7 @@ describe("the first run", () => {
 
     it("has Fritz run it once the owner goes on, when none is here and nobody has said", async () => {
       const { view, store, setHosted, button, heading, on, steps } = offer();
-      expect([on(), steps()]).toEqual(["Here, run by Fritz", 6]);
+      expect([on(), steps()]).toEqual(["Here, run by Fritz", 7]);
       expect(view.getByText(/Press Continue, and Fritz starts it/)).toBeInTheDocument();
       // Nobody is told to paste a token with nowhere to paste it.
       expect(view.queryByLabelText("His token")).toBeNull();
@@ -117,7 +124,7 @@ describe("the first run", () => {
       expect(view.container.querySelector(".wizard-intro")).toHaveTextContent(/can be seen to in Settings\.$/);
     });
 
-    it("goes on to the next of the six, though the shell says so before its brain does", async () => {
+    it("goes on to the next of the seven, though the shell says so before its brain does", async () => {
       const { setHosted, setToken, button, heading, steps } = offer();
       // Run by Fritz he needs no token, and that is said first.
       setHosted.mockImplementationOnce(async () => {
@@ -127,7 +134,7 @@ describe("the first run", () => {
       fireEvent.click(button("Continue"));
       await settle();
       expect(heading()).toHaveTextContent("Fetch his models");
-      expect(steps()).toBe(6);
+      expect(steps()).toBe(7);
     });
 
     it("doesn't go on before it is known whether one is here", async () => {
@@ -165,7 +172,7 @@ describe("the first run", () => {
       fireEvent.click(runs("Here, run by Fritz"));
       await settle();
       expect(setHosted.mock.calls).toEqual([[false], [true]]);
-      expect([on(), steps()]).toEqual(["Here, run by Fritz", 6]);
+      expect([on(), steps()]).toEqual(["Here, run by Fritz", 7]);
       // How it stands, with its log; nothing to ask him here yet.
       expect(view.getByText("It starts with Fritz", { exact: false })).toBeInTheDocument();
       expect(view.getByRole("button", { name: "Open his log" })).toBeInTheDocument();
@@ -201,7 +208,7 @@ describe("the first run", () => {
       expect(store.lookForAnother).not.toHaveBeenCalled();
     });
 
-    it("walks the six, saying Discord can be gone without, and back", async () => {
+    it("walks the seven, saying Discord can be gone without, and back", async () => {
       const { view, setStatus, setModels, button, heading } = offer({ host: HIS });
       const on = async (name = "Continue") => {
         fireEvent.click(button(name));
@@ -211,12 +218,16 @@ describe("the first run", () => {
       expect(await on()).toBe("Fetch his models");
       expect(view.getByText("Ollama is running")).toBeInTheDocument();
       expect(await on()).toBe("Put him on Discord");
-      expect(view.getByText("Step 3 of 6: Put him on Discord")).toBeInTheDocument();
+      expect(view.getByText("Step 3 of 7: Put him on Discord")).toBeInTheDocument();
       expect(view.getByLabelText("His bot's token")).toBeInTheDocument();
       expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
-      expect(await on("Continue without it")).toBe("Choose his look");
+      expect(await on("Continue without it")).toBe("Tell him about you");
       expect(await on("Back")).toBe("Put him on Discord");
       setStatus({ ...STATUS, token: "yes", bot: DONE.bot, owner: DONE.owner, mind: null });
+      expect(await on()).toBe("Tell him about you");
+      expect(view.getByRole("combobox", { name: "Time zone" })).toBeInTheDocument();
+      // Each choice starts him anew: whether he's back is said here.
+      expect(view.getByRole("button", { name: "Restart" })).toBeInTheDocument();
       expect(await on()).toBe("Choose his look");
       expect(await on()).toBe("Learn his keys");
       expect(await on()).toBe("Summon him");
@@ -230,22 +241,100 @@ describe("the first run", () => {
       ]);
       setModels({ ...STATUS.models, running: true });
       expect(view.getByText(/His models are still coming/)).toBeInTheDocument();
-      // Settings has no rows for these yet.
-      expect(view.container.querySelector(".wizard-intro")).toHaveTextContent(/Settings › About has these steps again/);
+      // Both off until the owner says: starting with Windows, and his voice.
+      expect(view.getByRole("switch", { name: "Start with Windows" })).toHaveAttribute("aria-checked", "false");
+      expect(view.getByText("His voice", { selector: ".row-title" })).toBeInTheDocument();
     });
 
-    it("stops a download when his brain is left to the owner, and only then", async () => {
-      const { store, setModels, runs } = offer({ host: HIS });
-      fireEvent.click(runs("One I run myself"));
+    it("offers his voice at the last, less loudly than Summon Fritz", async () => {
+      const voice = { status: { installed: false, missing: ["onnxruntime.dll"], fetching: null, failed: null, size: 121_758_895 }, fetch: vi.fn() };
+      const { button, heading } = offer({ host: HIS, props: { from: "ready", voice } });
+      expect(heading()).toHaveTextContent("Summon him");
+      expect(voice.fetch).not.toHaveBeenCalled();
+      fireEvent.click(button("Fetch his voice"));
+      expect(voice.fetch).toHaveBeenCalledTimes(1);
+      expect(button("Fetch his voice").className).not.toMatch(/btn-primary/);
+      expect(button("Summon Fritz").className).toMatch(/btn-primary/);
+    });
+
+    it("has a step more for one who plays Guild Wars 2", async () => {
+      const ask = vi.fn(async () => ({ ok: { text: "I hold no key of yours.", enabled: true, held: false } }));
+      const { view, store, setStatus, button, heading, steps } = offer({ host: HIS });
+      for (const name of ["Continue", "Continue", "Continue without it"]) {
+        fireEvent.click(button(name));
+        await settle();
+      }
+      expect([heading().textContent, steps()]).toEqual(["Tell him about you", 7]);
+      const plays = { ...STATUS, choices: { ...STATUS.choices, gw2: true } };
+      setStatus(plays);
+      expect([heading().textContent, steps()]).toEqual(["Tell him about you", 8]);
+      fireEvent.click(button("Continue"));
       await settle();
-      expect(store.stop).not.toHaveBeenCalled();
-      setModels({ ...STATUS.models, running: true });
+      expect(heading()).toHaveTextContent("Let him see Guild Wars 2");
+      fireEvent.click(view.getByRole("button", { name: "Open" }));
+      expect(store.open.mock.calls).toEqual([["gw2Keys"]]);
+      fireEvent.click(button("Continue"));
+      await settle();
+      expect(heading()).toHaveTextContent("Choose his look");
+      fireEvent.click(button("Back"));
+      await settle();
+      expect(heading()).toHaveTextContent("Let him see Guild Wars 2");
+      // Turned off in his settings file meanwhile, its step goes, and leaves
+      // the one before.
+      setStatus(STATUS);
+      expect([heading().textContent, steps()]).toEqual(["Tell him about you", 7]);
+      expect(ask).not.toHaveBeenCalled();
+    });
+
+    it("waits for what was chosen last before it goes on, as that says which step is next", async () => {
+      const { store, setStatus, button, heading } = offer({ host: HIS, props: { from: "you" } });
+      let kept: (v: unknown) => void = () => {};
+      store.settled.mockReturnValueOnce(new Promise((r) => (kept = r)));
+      fireEvent.click(button("Continue"));
+      await settle();
+      expect(heading()).toHaveTextContent("Tell him about you");
+      setStatus({ ...STATUS, choices: { ...STATUS.choices, gw2: true } });
+      kept(null);
+      await settle();
+      expect(heading()).toHaveTextContent("Let him see Guild Wars 2");
+      expect(store.settled).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps that Fritz is to run him at once, for he would pass for set up", async () => {
+      const reached = vi.fn();
+      const { runs } = offer({ props: { reached } });
+      expect(reached).not.toHaveBeenCalled();
       fireEvent.click(runs("Here, run by Fritz"));
-      await settle();
-      expect(store.stop).not.toHaveBeenCalled();
       fireEvent.click(runs("One I run myself"));
       await settle();
-      expect(store.stop).toHaveBeenCalledTimes(1);
+      expect(reached.mock.calls).toEqual([["brain"], [null]]);
+    });
+
+    it("is over at its last step, unless he has nothing to think with", async () => {
+      for (const [mind, last] of [[null, "ready"], ["large", null]] as const) {
+        const reached = vi.fn();
+        const { view, button, heading } = offer({ host: HIS, status: { ...STATUS, mind }, props: { from: "keys", reached } });
+        fireEvent.click(button("Continue"));
+        await settle();
+        expect(heading()).toHaveTextContent("Summon him");
+        expect(reached.mock.calls, String(mind)).toEqual([[last]]);
+        view.unmount();
+      }
+    });
+
+    it("goes on where it was left, once he is heard of", async () => {
+      const reached = vi.fn();
+      const { setHost, button, heading, steps } = offer({ host: parseBrainHost(none)!, token: true, props: { from: "you", reached } });
+      // Not known yet to be run here: at the first of the steps there are.
+      expect([heading().textContent, steps()]).toEqual(["Connect his brain", 4]);
+      setHost(HIS);
+      expect([heading().textContent, steps()]).toEqual(["Tell him about you", 7]);
+      expect(reached).not.toHaveBeenCalled();
+      fireEvent.click(button("Continue"));
+      await settle();
+      fireEvent.click(button("Back"));
+      await settle();
+      expect(reached.mock.calls).toEqual([["look"], ["you"]]);
     });
 
     it("keeps to the steps it was left with, whatever is heard later", async () => {

@@ -17,6 +17,7 @@ const SETTINGS = {
   avatar: { rect: null, scale: 1, parked: false, vrmPath: null, lookatCursor: true, clicks: true },
   hotkeys: { prompt: "Ctrl+Alt+F", ptt: "Ctrl+Alt+V", arrange: "Ctrl+Alt+A", park: "Ctrl+Alt+H" },
   audio: { inputDevice: null, outputDevice: null, muted: false, ttsVoice: "bm_george" },
+  firstRun: { at: null as string | null },
   diagnostics: { foregroundLog: false },
   wallpaper: { on: true },
   widgetLayout: {},
@@ -608,6 +609,127 @@ describe("the first run in the control window", () => {
     on("Back");
     await heading("Fetch his models");
     expect(view.queryByRole("progressbar")).toBeNull();
+  });
+
+  /** Plan 19, I5: a first run left halfway is taken up again. */
+  describe("a first run left halfway", () => {
+    let kept: typeof SETTINGS;
+    const steps = () => asked("set_setting").map((c) => [c.args.path, c.args.value]);
+    beforeEach(() => {
+      kept = structuredClone(SETTINGS);
+      answers.control_opening = () => "wizard";
+      answers.get_settings = () => kept;
+      answers.set_setting = (a) => {
+        kept = { ...kept, firstRun: { at: a.value as string | null } };
+        return kept;
+      };
+    });
+
+    it("is taken up at the step it was left at", async () => {
+      const { running } = fixture.brainHostSamples;
+      kept.firstRun.at = "you";
+      answers.brain_host_status = () => running;
+      answers.setup_status = () => fixture.setupSamples.fresh;
+      const view = render(() => <App />);
+      await waitFor(() => expect(heading(view)).toBe("Tell him about you"));
+      await waitFor(() => expect(view.getByRole("combobox", { name: "Time zone" })).toBeInTheDocument());
+      fireEvent.click(view.getByRole("button", { name: "Continue" }));
+      await waitFor(() => expect(heading(view)).toBe("Choose his look"));
+      await waitFor(() => expect(kept.firstRun.at).toBe("look"));
+    });
+
+    it("starts again while there is nothing to connect to", async () => {
+      kept.firstRun.at = "keys";
+      answers.get_token_present = () => false;
+      const view = render(() => <App />);
+      await waitFor(() => expect(wizard(view)).not.toBeNull());
+      expect(heading(view)).toBe("Connect his brain");
+    });
+
+    it("is done once he is summoned", async () => {
+      answers.set_parked = () => fixture.statusSamples.arranging;
+      answers["plugin:window|hide"] = () => null;
+      const view = render(() => <App />);
+      await waitFor(() => expect(wizard(view)).not.toBeNull());
+      for (let i = 0; i < 3; i += 1) fireEvent.click(view.getByRole("button", { name: "Continue" }));
+      // Its window closed here, there is nothing left to come back for.
+      await waitFor(() => expect(steps()).toEqual([["firstRun.at", "look"], ["firstRun.at", "keys"], ["firstRun.at", null]]));
+      fireEvent.click(view.getByRole("button", { name: "Summon Fritz" }));
+      await waitFor(() => expect(wizard(view)).toBeNull());
+      await waitFor(() => expect(steps()).toHaveLength(4));
+      expect(kept.firstRun.at).toBeNull();
+    });
+
+    it("is done with once it is skipped, and one replayed is no first run", async () => {
+      const view = render(() => <App />);
+      await waitFor(() => expect(wizard(view)).not.toBeNull());
+      fireEvent.click(view.getByRole("button", { name: "Continue" }));
+      fireEvent.click(view.getByRole("button", { name: "Skip setup" }));
+      await waitFor(() => expect(steps()).toEqual([["firstRun.at", "look"], ["firstRun.at", null]]));
+      // Nor does it start anywhere but at its first step, whatever is kept.
+      kept = { ...kept, firstRun: { at: "keys" } };
+      const reads = asked("get_settings").length;
+      window.dispatchEvent(new Event("focus"));
+      await waitFor(() => expect(asked("get_settings")).toHaveLength(reads + 1));
+      await new Promise((r) => setTimeout(r, 0));
+      fireEvent.click(view.getByRole("button", { name: "Replay" }));
+      expect(heading(view)).toBe("Connect his brain");
+      fireEvent.click(view.getByRole("button", { name: "Continue" }));
+      fireEvent.click(view.getByRole("button", { name: "Skip setup" }));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(steps()).toHaveLength(2);
+    });
+  });
+
+  /** Plan 19, I5: what the first run set up, in Settings. */
+  it("has how his brain is set up in Settings while Fritz runs it, read again when the window comes back", async () => {
+    const { none, running } = fixture.brainHostSamples;
+    const { fresh, downloading } = fixture.setupSamples;
+    answers.brain_host_status = () => running;
+    answers.setup_status = () => fresh;
+    answers.open_folder = () => null;
+    answers.stop_setup_models = () => null;
+    answers.set_brain_hosted = () => null;
+    answers.gw2_ask = () => ({ text: "Guild Wars 2 is off on my side.", enabled: false, held: null });
+    const view = render(() => <App />);
+    const brain = () => view.container.querySelector<HTMLElement>("section#brain")!;
+    await waitFor(() => expect(view.getByText("What he knows of you")).toBeInTheDocument());
+    expect(brain()).toContainElement(view.getByText("What he knows of you"));
+    await waitFor(() => expect(asked("setup_status")).toHaveLength(1));
+    // A key for a game they don't play: where to say that they do.
+    await waitFor(() => expect(view.getByText(/He takes no key while Settings › Brain says/)).toBeInTheDocument());
+    // Nothing of his is asked for by this alone.
+    for (const cmd of ["setup_ollama", "check_discord", "find_place"]) expect(asked(cmd), cmd).toEqual([]);
+    // His settings file, changed by hand meanwhile.
+    answers.setup_status = () => ({ ...fresh, choices: { ...fresh.choices, unit: "celsius" } });
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(view.getByRole("radio", { name: "°C, km/h" })).toHaveAttribute("aria-checked", "true"));
+    fireEvent.click(view.getByRole("button", { name: "Open his documents" }));
+    await waitFor(() => expect(asked("open_folder").map((c) => c.args)).toEqual([{ which: "documents" }]));
+    // Left to the owner, nothing would show that could stop his models.
+    fireEvent.click(view.getByRole("radio", { name: "One I run myself" }));
+    await waitFor(() => expect(asked("set_brain_hosted")).toHaveLength(1));
+    expect(asked("stop_setup_models")).toEqual([]);
+    emit("setup:models", downloading);
+    await waitFor(() => expect(view.getByText(/Some are coming\./)).toBeInTheDocument());
+    fireEvent.click(view.getByRole("radio", { name: "Here, run by Fritz" }));
+    await waitFor(() => expect(asked("set_brain_hosted")).toHaveLength(2));
+    expect(asked("stop_setup_models")).toEqual([]);
+    fireEvent.click(view.getByRole("radio", { name: "One I run myself" }));
+    await waitFor(() => expect(asked("stop_setup_models")).toHaveLength(1));
+    const reads = asked("setup_status").length;
+    answers.brain_host_status = () => ({ ...none, available: true });
+    emit("brain:host", { ...none, available: true });
+    await waitFor(() => expect(view.queryByText("What he knows of you")).toBeNull());
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(asked("setup_status")).toHaveLength(reads);
+  });
+
+  it("credits the weather's and the towns' sources", async () => {
+    const view = render(() => <App />);
+    await waitFor(() => expect(view.container.querySelector("section#about")).not.toBeNull());
+    expect(view.container.querySelector("section#about")).toHaveTextContent(/Open-Meteo\.com \(CC BY 4\.0\).*GeoNames/);
   });
 
   it("stays at his brain, and says why, when the shell won't run it", async () => {
