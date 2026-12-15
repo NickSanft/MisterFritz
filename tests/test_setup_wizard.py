@@ -1,16 +1,18 @@
 """
-Tests for the pure-logic helpers in scripts/setup.py.
-
-We avoid testing the interactive flow itself; instead we cover the file
-I/O helpers (parse_env, write_env) and the model-name normalisation in
-list_local_models's response handling.
+Tests for scripts/setup.py: its file helpers (parse_env, write_env), and which
+questions it asks for what setup_steps.py answers. The steps themselves are
+tested in tests/test_setup_steps.py.
 """
+import _thread
 import importlib.util
+import io
 import os
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 
 # Load scripts/setup.py as a module without changing sys.path globally.
@@ -128,30 +130,174 @@ class TestWriteEnv(unittest.TestCase):
         self.assertEqual(result["CUSTOM_KEY"], "x")
 
 
-class TestValidateDiscordToken(unittest.TestCase):
-    """The fetch is mockable; we just confirm it returns the right shape on success/failure."""
+def _failed(why: str) -> Exception:
+    return fritz_setup.setup_steps.Failed(why, f"said for {why}")
 
-    def test_returns_user_dict_on_200(self):
-        import io
-        import json
 
-        fake_resp = io.BytesIO(json.dumps({"username": "bot", "discriminator": "0"}).encode())
-        fake_resp.status = 200
+OWNER = {"id": "42", "name": "Some One"}
+BOT = {"bot": "fritz", "application_id": "7", "owner": OWNER, "message_content": True}
+INTENT_OFF = {**BOT, "message_content": False}
 
-        with patch.object(fritz_setup.urllib.request, "urlopen", return_value=fake_resp):
-            result = fritz_setup.validate_discord_token("dummy")
-        self.assertIsNotNone(result)
-        self.assertEqual(result["username"], "bot")
 
-    def test_returns_none_on_401(self):
-        import urllib.error
+class WizardCase(unittest.TestCase):
+    def asked(self, step, *args, confirms=(), prompts=(), **steps):
+        """Run `step`, answering its questions in order and setup_steps'
+        functions as given. Every answer must be used: one left over is a
+        question that wasn't asked."""
+        with patch.object(fritz_setup, "confirm", side_effect=list(confirms)) as self.confirm, \
+                patch.object(fritz_setup, "prompt", side_effect=list(prompts)) as self.prompt, \
+                patch.object(fritz_setup, "err") as self.err, patch.object(fritz_setup, "warn") as self.warn, \
+                patch.multiple(fritz_setup.setup_steps, **{"OLLAMA_HOST": "http://127.0.0.1:11434", **steps}):
+            try:
+                return step(*args)
+            finally:
+                self.assertEqual((self.confirm.call_count, self.prompt.call_count), (len(confirms), len(prompts)))
 
-        def boom(*a, **kw):
-            raise urllib.error.HTTPError("u", 401, "Unauthorized", {}, None)
 
-        with patch.object(fritz_setup.urllib.request, "urlopen", side_effect=boom):
-            result = fritz_setup.validate_discord_token("bad")
-        self.assertIsNone(result)
+class TestTheDiscordBot(WizardCase):
+    def gather(self, existing, answers, **questions):
+        self.discord = MagicMock(side_effect=answers)
+        return self.asked(fritz_setup.gather_discord, existing, discord=self.discord, **questions)
+
+    def test_a_new_token(self):
+        self.assertEqual(self.gather(None, [BOT], prompts=["new"]), ("new", BOT))
+        self.discord.assert_called_once_with("new")
+
+    def test_a_refused_one_is_asked_for_again(self):
+        self.assertEqual(self.gather(None, [_failed("refused"), _failed("not_a_token"), BOT], prompts=["a", "b", "c"]),
+                         ("c", BOT))
+        self.assertEqual([c.args[0] for c in self.err.call_args_list], ["said for refused", "said for not_a_token"])
+
+    def test_the_one_in_env_is_kept_once_discord_takes_it(self):
+        self.assertEqual(self.gather("old", [BOT], confirms=[True]), ("old", BOT))
+
+    def test_or_replaced(self):
+        self.assertEqual(self.gather("old", [BOT], confirms=[False], prompts=["new"]), ("new", BOT))
+        self.assertEqual(self.gather("old", [_failed("refused"), BOT], confirms=[True], prompts=["new"]), ("new", BOT))
+
+    def test_with_no_network_it_can_be_kept_unchecked(self):
+        """It worked until now, and a wizard with no network used to call it
+        wrong and ask for another."""
+        self.assertEqual(self.gather("old", [_failed("no_discord")], confirms=[True, True]), ("old", None))
+        self.assertTrue(self.confirm.call_args.kwargs["default"])
+
+    def test_a_new_one_unchecked_is_only_kept_if_they_say_so(self):
+        self.assertEqual(self.gather(None, [_failed("no_discord"), BOT], confirms=[False], prompts=["a", "b"]),
+                         ("b", BOT))
+        self.assertFalse(self.confirm.call_args.kwargs["default"])
+
+    def test_the_intent_is_waited_for(self):
+        answers = [INTENT_OFF, INTENT_OFF, _failed("no_discord"), BOT]
+        self.gather(None, answers, prompts=["new"], confirms=[True, True, True])
+        self.assertEqual([c.args for c in self.discord.call_args_list], [("new",)] * 4)
+
+    def test_a_token_reset_while_they_turn_it_on_is_asked_for_again(self):
+        """Both are on the same page, and the dead one was kept."""
+        self.assertEqual(self.gather(None, [INTENT_OFF, _failed("refused"), BOT], confirms=[True], prompts=["a", "b"]),
+                         ("b", BOT))
+
+    def test_or_left_off_with_a_warning(self):
+        self.assertEqual(self.gather(None, [INTENT_OFF], prompts=["new"], confirms=[False])[0], "new")
+        self.assertIn("won't connect", self.warn.call_args.args[0])
+
+
+class TestTheOwner(WizardCase):
+    def gather(self, *args, **questions):
+        return self.asked(fritz_setup.gather_root_user, *args, **questions)
+
+    def test_the_bots_owner_needs_no_number(self):
+        self.assertEqual(self.gather(None, OWNER, confirms=[True]), "discord-42")
+
+    def test_unless_it_is_somebody_else(self):
+        self.assertEqual(self.gather(None, OWNER, confirms=[False], prompts=["43"]), "discord-43")
+
+    def test_or_discord_wasnt_asked(self):
+        self.assertEqual(self.gather(None, None, prompts=["43"]), "discord-43")
+
+    def test_the_one_in_env_is_kept(self):
+        """Whoever the bot belongs to: they chose it."""
+        self.assertEqual(self.gather("discord-5", OWNER, confirms=[True]), "discord-5")
+        self.assertIn("discord-5", self.confirm.call_args.args[0])
+
+
+class TestTheModels(WizardCase):
+    def ensure(self, *models, answers=None, **questions):
+        self.models = MagicMock(side_effect=answers)
+        self.asked(fritz_setup.ensure_models, "http://host",
+                   [dict(zip(("name", "ready", "download"), m)) for m in models], models=self.models, **questions)
+
+    def test_only_what_isnt_ready_is_got(self):
+        self.ensure(("a", True, 0), ("b", False, 5_000_000_000), ("c", False, 0))
+        self.assertEqual([c.args for c in self.models.call_args_list],
+                         [([name], "http://host", fritz_setup._show_download) for name in ("b", "c")])
+
+    def test_one_that_fails_is_said_and_the_rest_are_their_choice(self):
+        two = (("a", False, 1), ("b", False, 1))
+        self.ensure(*two, answers=[_failed("ollama_refused"), {}], confirms=[True])
+        self.assertEqual(self.models.call_count, 2)
+        self.err.assert_called_once_with("said for ollama_refused")
+        with self.assertRaises(SystemExit):
+            self.ensure(*two, answers=[_failed("ollama_refused")], confirms=[False])
+
+    def test_ctrl_c_is_heard_while_ollama_says_nothing(self):
+        """As Windows delivers it: to the main thread, and only between its
+        own steps, never inside a wait for the network."""
+        let_go = threading.Event()
+        self.addCleanup(let_go.set)
+        began = time.monotonic()
+        threading.Timer(0.5, _thread.interrupt_main).start()
+        with self.assertRaises(SystemExit):
+            self.ensure(("a", False, 1), answers=lambda *args: let_go.wait(20))
+        self.assertLess(time.monotonic() - began, 10)
+        self.assertIn("Run this again", self.err.call_args.args[0])
+
+    def test_no_ollama_ends_it_with_how_to_get_it(self):
+        with self.assertRaises(SystemExit):
+            self.asked(fritz_setup.check_ollama, "http://host", ollama=MagicMock(side_effect=_failed("no_ollama")))
+        self.err.assert_called_once_with("said for no_ollama")
+        self.assertEqual(self.asked(fritz_setup.check_ollama, "http://host", ollama=MagicMock(
+            return_value={"version": "0", "models": ["his"]})), ["his"])
+
+    def test_a_download_is_counted_on_a_terminal_only(self):
+        for terminal in (True, False):
+            out = io.StringIO()
+            out.isatty = lambda: terminal
+            with self.subTest(terminal=terminal), patch.object(fritz_setup.sys, "stdout", out):
+                fritz_setup._show_download({"doing": "downloading", "done": 1_500_000_000, "total": 6_000_000_000})
+                fritz_setup._show_download({"doing": "checking"})
+                fritz_setup._show_download({"doing": "ready"})
+            self.assertEqual("1.5 of 6.0 GB (25%)" in out.getvalue(), terminal)
+            self.assertEqual(bool(out.getvalue()), terminal)
+
+
+class TestTheWholeWizard(WizardCase):
+    def wizard(self, env: str = "", **questions) -> dict[str, str]:
+        """The .env it leaves, begun with `env`."""
+        self.ollama = MagicMock(return_value={"version": "0", "models": [{"name": "a", "ready": False, "download": 1}]})
+        self.models = MagicMock()
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(fritz_setup, "ENV_PATH", Path(os.path.realpath(tmp)) / ".env"), \
+                patch.object(fritz_setup.sys, "argv", ["setup.py"]), \
+                patch.object(fritz_setup, "cuda_hint"), patch("builtins.print"):
+            if env:
+                fritz_setup.ENV_PATH.write_text(env, encoding="utf-8")
+            self.asked(fritz_setup.main, discord=MagicMock(return_value=BOT), ollama=self.ollama,
+                       models=self.models, **questions)
+            return fritz_setup.parse_env(fritz_setup.ENV_PATH)
+
+    def test_what_discord_said_reaches_the_owners_question(self):
+        written = self.wizard(prompts=["new"], confirms=[True])
+        self.assertEqual({k: written[k] for k in ("DISCORD_BOT_TOKEN", "ROOT_USER", "OLLAMA_HOST")},
+                         {"DISCORD_BOT_TOKEN": "new", "ROOT_USER": "discord-42",
+                          "OLLAMA_HOST": "http://127.0.0.1:11434"})
+
+    def test_run_again_it_keeps_what_is_there(self):
+        kept = {"DISCORD_BOT_TOKEN": "old", "ROOT_USER": "discord-5", "OLLAMA_HOST": "http://a-pc:11434",
+                "WEATHER_UNIT": "celsius", "SOMETHING_OF_THEIRS": "x"}
+        written = self.wizard("".join(f"{k}={v}\n" for k, v in kept.items()), confirms=[True, True])
+        self.assertEqual({k: written.get(k) for k in kept}, kept)
+        self.ollama.assert_called_once_with("http://a-pc:11434")
+        self.assertEqual(self.models.call_args.args[:2], (["a"], "http://a-pc:11434"))
 
 
 class TestGoogleStep(unittest.TestCase):

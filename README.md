@@ -193,8 +193,9 @@ Without an extra its feature reports itself unavailable rather than crashing:
 > got in, and `tests/test_packaging.py` will fail if it comes back.
 
 **Configure the bot.** The fastest path is the interactive setup wizard, which
-pings Ollama, creates/pulls the four required models, validates your Discord
-token against the Discord API, and writes a complete `.env` for you:
+finds Ollama, gets the four required models ready, has Discord check your bot's
+token and its *Message Content Intent*, takes you as the owner if the bot is
+yours, and writes a complete `.env` for you:
 
 ```bash
 python scripts/setup.py
@@ -668,7 +669,7 @@ blocks nobody, and the gating job installs what ships.
 
 `--preflight` is the image's boot check: the real `ENTRYPOINT`, doing
 everything a boot does except connecting to Discord — validate_config, the
-two modules a boot never reaches, every slash command built onto a tree, the
+few modules a boot never reaches, every slash command built onto a tree, the
 nltk corpora the Dockerfile bakes, and the metrics server probed in-process for
 `/health`, `/metrics` and a 404. It exits non-zero with a diagnosis, and you
 can run it against any build:

@@ -18,7 +18,7 @@ already loaded: main_discord imports it at module scope, which reaches 22 of
 this repo's modules including the agent, the cogs, the document engine and the
 admin panel. So there is no "did the imports work" check to write here —
 REACHING THIS MODULE IS THAT CHECK. What is left is the handful of things the
-import graph loads but never exercises, and the two modules it never loads.
+import graph loads but never exercises, and the few modules it never loads.
 
 Nothing here touches Discord, Ollama, Chroma or any network. `import
 main_discord` was measured to open zero outbound sockets and preflight must not
@@ -35,10 +35,10 @@ import urllib.error
 import urllib.request
 
 # scripts/check_imports.py's CORE list, minus everything `import main_discord`
-# already pulls in. These two are the whole remainder — and the entrypoint
-# never runs them either, so a migration broken by a dependency bump would ship
-# and stay silent until somebody needed it.
-NEVER_REACHED_BY_A_BOOT = ("migrate_db", "migrate_identity")
+# already pulls in. These are the whole remainder — and the entrypoint never
+# runs them either, so a migration broken by a dependency bump would ship and
+# stay silent until somebody needed it.
+NEVER_REACHED_BY_A_BOOT = ("migrate_db", "migrate_identity", "setup_steps")
 
 # A sentence that needs both baked corpora: punkt_tab to split it,
 # averaged_perceptron_tagger_eng to tag it.

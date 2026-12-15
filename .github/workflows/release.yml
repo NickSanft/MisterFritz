@@ -141,7 +141,7 @@ jobs:
       # lookalike /health and /metrics rather than the application's.
       #
       # `--preflight` is the real entrypoint, with everything a boot does
-      # except connecting to Discord: the two modules a boot never reaches,
+      # except connecting to Discord: the few modules a boot never reaches,
       # validate_config, the whole slash-command surface on a tree, the nltk
       # corpora the Dockerfile bakes, and the metrics server probed in-process
       # for /health, /metrics and a 404. See preflight.py.

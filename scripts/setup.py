@@ -6,14 +6,17 @@ Run from the repo root:
     python scripts/setup.py
 
 Stdlib-only — safe to run before `pip install -r requirements.txt`.
-Idempotent: re-running skips work that's already done.
+Idempotent: re-running skips work that's already done. The questions are
+here; Ollama, the models and Discord are asked by setup_steps.py, which the
+desktop app's setup runs too.
 
 What it does:
   1. Verifies Python >= 3.12.
   2. Checks Ollama is reachable; prints install instructions if not.
-  3. Creates / pulls the four required models (skips ones already present).
-  4. Prompts for a Discord bot token, validates it against the Discord API.
-  5. Prompts for the bot owner's Discord username.
+  3. Gets the four required models ready (skips ones that are already).
+  4. Prompts for a Discord bot token, has Discord check it, and checks that
+     the bot's Message Content Intent is on.
+  5. Asks whether the bot's owner is you, or for your Discord user ID.
   6. Writes a complete .env file (backing up any existing one).
 
     python scripts/setup.py --google
@@ -24,15 +27,12 @@ brain's requirements installed).
 """
 from __future__ import annotations
 
-import json
 import os
 import platform
 import shutil
-import subprocess
 import sys
+import threading
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 # ── Constants ────────────────────────────────────────────────────────────────
@@ -41,18 +41,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 ENV_EXAMPLE = REPO_ROOT / ".env.example"
 # Where the brain reads it: in its home, when it has one (fritz_utils._go_home).
 ENV_PATH = Path(os.environ.get("FRITZ_HOME", "").strip() or REPO_ROOT) / ".env"
-MODELFILES_DIR = REPO_ROOT / "modelfiles"
 
-DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434"
 MIN_PYTHON = (3, 12)
 
-# (local model name, modelfile path or None for direct pull)
-REQUIRED_MODELS = [
-    ("gpt-oss", "gpt-oss-20b-modelfile.txt"),
-    ("llama3.2", "llama3.2-modelfile.txt"),
-    ("llava", "llava-modelfile.txt"),
-    ("mxbai-embed-large", None),  # direct pull, no modelfile customisation
-]
+sys.path.insert(0, str(REPO_ROOT))
+import setup_steps  # noqa: E402  (beside the code, not beside this script)
 
 # ── ANSI colour helpers (no-op on Windows pre-VT or NO_COLOR) ────────────────
 
@@ -141,17 +134,15 @@ OLLAMA_INSTALL_HINTS = {
 }
 
 
-def check_ollama(host: str) -> None:
+def check_ollama(host: str) -> list[dict]:
+    """His models, as setup_steps.ollama has them."""
     section("Checking Ollama")
-    info(f"Pinging {host}/api/tags …")
     try:
-        with urllib.request.urlopen(f"{host}/api/tags", timeout=5) as resp:
-            if resp.status == 200:
-                success("Ollama is reachable")
-                return
-            err(f"Ollama responded with HTTP {resp.status}")
-    except (urllib.error.URLError, TimeoutError) as e:
-        err(f"Could not reach Ollama at {host}: {e}")
+        found = setup_steps.ollama(host)
+        success(f"Ollama {found['version']} is reachable")
+        return found["models"]
+    except setup_steps.Failed as e:
+        err(e.say)
 
     hint = OLLAMA_INSTALL_HINTS.get(platform.system(), "https://ollama.com/download")
     print()
@@ -161,120 +152,115 @@ def check_ollama(host: str) -> None:
     sys.exit(1)
 
 
-def list_local_models(host: str) -> set[str]:
-    """Return the set of locally-available Ollama model names."""
-    try:
-        with urllib.request.urlopen(f"{host}/api/tags", timeout=5) as resp:
-            data = json.loads(resp.read())
-    except Exception:
-        return set()
-    names: set[str] = set()
-    for m in data.get("models", []):
-        name = m.get("name", "")
-        names.add(name)
-        # Ollama tags look like "llama3.2:latest" — also store the bare name.
-        if ":" in name:
-            names.add(name.split(":", 1)[0])
-    return names
-
-
 # ── Step 3: model setup ──────────────────────────────────────────────────────
 
-def _ollama_cli_available() -> bool:
-    return shutil.which("ollama") is not None
+def _show_download(progress: dict) -> None:
+    """A download, counted on one line of a terminal; nothing in a log."""
+    if progress["doing"] == "downloading" and sys.stdout.isatty():
+        done, total = progress["done"], progress["total"]
+        print(f"\r  {done / 1e9:.1f} of {total / 1e9:.1f} GB ({done * 100 // total}%)   ", end="", flush=True)
+    elif progress["doing"] == "checking" and sys.stdout.isatty():
+        print("\n  checking what was downloaded …")
 
 
-def ensure_models(host: str) -> None:
+def _hearing_ctrl_c(step, *args) -> None:
+    """Run a long step on a thread of its own. On Windows, Ctrl+C doesn't
+    interrupt a wait for the network, and Ollama can say nothing for minutes
+    while it checks a large file."""
+    failed = []
+
+    def run() -> None:
+        try:
+            step(*args)
+        except Exception as e:
+            failed.append(e)
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    while thread.is_alive():
+        thread.join(0.2)
+    if failed:
+        raise failed[0]
+
+
+def ensure_models(host: str, models: list[dict]) -> None:
     section("Setting up models")
-    if not _ollama_cli_available():
-        err(
-            "The `ollama` CLI is not on PATH. The wizard needs it to create/pull "
-            "models. Add it to PATH and re-run."
-        )
-        sys.exit(1)
-
-    present = list_local_models(host)
-    info(f"Found {len(present)} model(s) already installed.")
-
-    for model_name, modelfile in REQUIRED_MODELS:
-        if model_name in present:
-            success(f"{model_name} is already installed")
+    for model in models:
+        name, size = model["name"], model["download"]
+        if model["ready"]:
+            success(f"{name} is ready already")
             continue
-
-        if modelfile is not None:
-            mf_path = MODELFILES_DIR / modelfile
-            if not mf_path.exists():
-                warn(f"Modelfile missing: {mf_path}. Skipping {model_name}.")
-                continue
-            info(f"Building {model_name} from {modelfile} (this takes a while) …")
-            cmd = ["ollama", "create", "-f", str(mf_path), model_name]
-        else:
-            info(f"Pulling {model_name} (this takes a while) …")
-            cmd = ["ollama", "pull", model_name]
-
-        rc = subprocess.call(cmd)
-        if rc != 0:
-            err(f"`{' '.join(cmd)}` exited with code {rc}.")
+        info(f"Getting {name} ready" + (f": {size / 1e9:.1f} GB to download (this takes a while) …" if size else " …"))
+        try:
+            _hearing_ctrl_c(setup_steps.models, [name], host, _show_download)
+            success(f"{name} is ready")
+        except KeyboardInterrupt:
+            print()
+            err("Stopped. Run this again to go on from here, before Ollama restarts if you can.")
+            sys.exit(1)
+        except setup_steps.Failed as e:
+            err(e.say)
             if not confirm("Continue with the rest of the setup anyway?", default=False):
                 sys.exit(1)
-        else:
-            success(f"{model_name} ready")
 
 
-# ── Step 4: Discord token validation ─────────────────────────────────────────
+# ── Step 4: the Discord bot ──────────────────────────────────────────────────
 
-DISCORD_ME_URL = "https://discord.com/api/v10/users/@me"
-
-
-def validate_discord_token(token: str) -> dict | None:
-    """Hit Discord's /users/@me. Returns the user dict on success, None on failure."""
-    req = urllib.request.Request(
-        DISCORD_ME_URL,
-        headers={"Authorization": f"Bot {token}", "User-Agent": "MisterFritz-Setup/0.1"},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            if resp.status == 200:
-                return json.loads(resp.read())
-            return None
-    except urllib.error.HTTPError as e:
-        if e.code == 401:
-            return None
-        warn(f"Discord API returned HTTP {e.code} — try again.")
-        return None
-    except (urllib.error.URLError, TimeoutError) as e:
-        warn(f"Could not reach Discord API: {e}")
-        return None
+def _see_to_the_intent(token: str, bot: dict) -> None:
+    """Message Content Intent, the setting most often missed: without it
+    Discord refuses his connection. A token refused meanwhile is the caller's:
+    Reset Token is on the same page, and the old one is dead once it is
+    pressed."""
+    while not bot["message_content"]:
+        warn("The bot's Message Content Intent is off, and Discord refuses him without it.")
+        print("  On the bot's page: Bot > Privileged Gateway Intents > Message Content Intent, then Save.")
+        if not confirm("Turned on? Check again", default=True):
+            warn("Left off. He won't connect to Discord until it is on.")
+            return
+        try:
+            bot = setup_steps.discord(token)
+        except setup_steps.Failed as e:
+            if e.why != "no_discord":
+                raise
+            err(e.say)
+    success("Its Message Content Intent is on")
 
 
-def gather_discord_token(existing: str | None) -> str:
+def gather_discord(existing: str | None) -> tuple[str, dict | None]:
+    """The bot's token, and what Discord says of the bot: None for a token
+    kept without Discord having been reached."""
     section("Discord bot token")
     print("  Create a bot at https://discord.com/developers/applications")
-    print("  Bot → Reset Token → copy. Make sure 'Message Content Intent' is enabled.")
+    print("  Bot → Reset Token → copy. Turn 'Message Content Intent' on there too.")
     print()
 
-    if existing:
-        if confirm("Existing DISCORD_BOT_TOKEN found in .env. Keep it?", default=True):
-            user = validate_discord_token(existing)
-            if user:
-                success(f"Existing token is valid (bot: {user.get('username', '?')})")
-                return existing
-            warn("Existing token failed validation. Let's get a new one.")
-
+    token = None
+    if existing and confirm("Existing DISCORD_BOT_TOKEN found in .env. Keep it?", default=True):
+        token = existing
     while True:
-        token = prompt("Paste your Discord bot token")
-        info("Validating against Discord …")
-        user = validate_discord_token(token)
-        if user:
-            success(f"Token valid — bot: {user.get('username', '?')}#{user.get('discriminator', '0')}")
-            return token
-        err("Token rejected (HTTP 401). Double-check you copied it correctly.")
+        token = token or prompt("Paste your Discord bot token")
+        info("Asking Discord …")
+        try:
+            bot = setup_steps.discord(token)
+            success(f"The token is good: the bot is {bot['bot']}")
+            _see_to_the_intent(token, bot)
+            return token, bot
+        except setup_steps.Failed as e:
+            err(e.say)
+            # Only Discord itself can say a token is wrong: one that couldn't
+            # be checked may be kept, above all one that worked until now.
+            if e.why == "no_discord" and confirm("Keep this token without a check?", default=token == existing):
+                return token, None
+            token = None
 
 
 # ── Step 5: ROOT_USER ────────────────────────────────────────────────────────
 
-def gather_root_user(existing: str | None) -> str:
+def gather_root_user(existing: str | None, owner: dict | None = None) -> str:
+    """`owner` is whose bot Discord says it is."""
     section("Bot owner (ROOT_USER)")
+    if not existing and owner and confirm(f"Discord says the bot is {owner['name']}'s. Is that you?", default=True):
+        return f"discord-{owner['id']}"
     print("  This is your numeric Discord user ID, not your username.")
     print("  Enable Developer Mode in Discord, then right-click your name")
     print("  and choose 'Copy User ID'.")
@@ -414,7 +400,6 @@ def google_setup() -> None:
     write_env({**existing, **values, "GOOGLE_MCP_ENABLED": "true" if on else "false"})
     # The brain's settings are read from the environment before .env.
     os.environ.update(values)
-    sys.path.insert(0, str(REPO_ROOT))
     import google_mcp
 
     section("Signing in")
@@ -441,14 +426,13 @@ def main() -> None:
     print("Press Ctrl+C at any time to abort.")
 
     existing = parse_env(ENV_PATH)
-    host = existing.get("OLLAMA_HOST") or DEFAULT_OLLAMA_HOST
+    host = existing.get("OLLAMA_HOST") or setup_steps.OLLAMA_HOST
 
     check_python()
-    check_ollama(host)
-    ensure_models(host)
+    ensure_models(host, check_ollama(host))
 
-    token = gather_discord_token(existing.get("DISCORD_BOT_TOKEN") or None)
-    root_user = gather_root_user(existing.get("ROOT_USER") or None)
+    token, bot = gather_discord(existing.get("DISCORD_BOT_TOKEN") or None)
+    root_user = gather_root_user(existing.get("ROOT_USER") or None, bot and bot["owner"])
 
     cuda_hint()
 

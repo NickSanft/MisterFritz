@@ -62,6 +62,7 @@ CORE = [
     "privacy",
     "scheduler",
     "secret_box",
+    "setup_steps",
     "storage",
     "workspace_store",
 ]

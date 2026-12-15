@@ -234,6 +234,7 @@ py-modules = [
     "relay_store",
     "scheduler",
     "secret_box",
+    "setup_steps",
     "storage",
     "stt",
     "tts",
