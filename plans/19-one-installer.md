@@ -1,0 +1,194 @@
+# 19. One installer for both sides, and a setup that asks for the keys
+
+[← back to index](README.md) · [plan 14 — the build plan](14-desktop-companion-build.md) · [plan 17 — Phase 5](17-desktop-phase-5.md) · [plan 18 — his body](18-fritz-model.md) · [decisions](DECISIONS.md)
+
+_Written 15 December 2026, from the tree at `9912be0` and the sources at the end. The owner asked for an installer on GitHub that runs both sides of Mister Fritz, and a setup process for the configuration and the Discord and Guild Wars 2 keys. Its slices are I1–I7 (I for installer). Plan 14's build conventions hold (build plan § 0): tests and mutants in scratch, one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
+
+---
+
+## Goal
+
+Someone with a Windows PC downloads one file from the repository's Releases page and runs it. Fritz opens, asks what he needs in a few steps, and is then on their desktop and on their Discord server. They never see Python, a terminal, a `.env` or a token to copy between the two sides.
+
+**The two sides** are the brain (Python: the Discord bot, the agent, memory, schedules, Guild Wars 2) and the desk (the Tauri app). One thing stays outside: **Ollama**, which is its own program with its own updates, and the models it downloads (about 15 GB).
+
+## What was verified (15 December 2026)
+
+**The desk's installer.**
+- It builds already (plan 17, PR 19): NSIS, per user, no administrator, version 0.5.0, unsigned. It carries the desk alone.
+- Nothing publishes it. The repository is public, with no release and no licence. `release.yml` runs on tags `v*`, and builds the Docker image and a canary deploy: no desktop build.
+- The old version's uninstaller runs at each upgrade, and removes what that version installed. *Delete the application data*, unticked by default, removes `%APPDATA%\com.divora.fritz` and `%LOCALAPPDATA%\com.divora.fritz`.
+
+**The brain, as something to ship.**
+- Its core needs 175 packages: 18,186 files, 428 MB, no torch. Packed with LZMA they come to 79 MB, and Python adds about 20 more. The longest path inside is 100 characters, so nothing nears Windows' 260.
+- No core package declares the GPL or LGPL. Hearing is different: `faster-whisper` needs `av`, whose Windows wheel carries FFmpeg with x264 and x265, which are GPL. `faster-whisper`, `av` and `ctranslate2` add 129 MB, and the Whisper model more.
+- **Eight of the 175 aren't pinned by `requirements.txt`**: `aiofiles`, `brotli`, `h2`, `hpack`, `httptools`, `hyperframe`, `socksio` and `watchfiles`, which arrive through other packages' extras. `nh3` is a range. No package has a hash there.
+- Python 3.12 from python.org stopped shipping Windows builds at 3.12.10 (April 2025). `python-build-standalone` has 3.12.16 for Windows x64: 22 MB, with a SHA-256 for each file.
+
+**The brain, as something to run from anywhere.**
+- Nearly everything it writes is relative to the folder it is started in: `fritz.db`, `chroma_store`, `input`, `output`, `workspaces`, `temp_images`, `temp_audio`, `audit.log`, `.chat_cookie_secret`. Started in a data folder, it keeps them all there.
+- What it reads is found beside its own code: templates, `skills`, `gw2_data`.
+- **The `.env` is the exception.** `load_dotenv()` looks beside `fritz_utils.py` and then in every folder above it, so an installed brain would look in the program folder, and take a stray `.env` from the person's home folder. A variable already in the environment wins over the file.
+- **The desk's link waits for Discord.** Under `main_discord.py` the panel, and `/companion` with it, starts in `on_ready`. With no network at sign-in, Discord's login fails and the process ends: no brain for the desk either, though everything else is local.
+- `main_local.py` runs with no Discord at all, but its schedules don't fire.
+- A hidden child process on Windows gets no Ctrl+C, so there is no clean way to stop either entry point from another program today.
+- The one-brain lock is on the memory store. Two brains with two stores and one Discord token don't see each other, and both would answer.
+
+**Setting it up.**
+- `scripts/setup.py` already does much of this in a terminal, with the standard library alone: it finds Ollama, makes the four models, checks the Discord token, asks for the owner's id, writes `.env`.
+- The desk's first run has four steps (connect his brain, look, keys, summon). The first asks for `COMPANION_TOKEN`, pasted from the brain's `.env`.
+- The Guild Wars 2 key already has its form (G8): the desk sends it to the brain, which checks it with ArenaNet and seals it with Windows' own protection (DPAPI). It needs `GW2_ENABLED` and a brain that is running.
+- Discord answers `GET /applications/@me` for a bot's own token with the application's name, its owner, and flags that say whether *Message Content Intent* is on. So one pasted token gives the bot's name, the owner's id (no Developer Mode, no copying a number), and the setting people most often miss.
+- Ollama's API makes a model from JSON (`POST /api/create` with `from` and `parameters`) and streams a download's progress (`POST /api/pull`). Neither the `ollama` command nor a modelfile is needed.
+- Ollama's own installer needs no administrator. Download sizes: `gpt-oss:20b` 14 GB, `llama3.2` 2.0 GB, `llava` 4.7 GB, `mxbai-embed-large` 670 MB.
+
+**One wrong line found on the way:** the README says twice that the repository ships `ffmpeg.exe` and `ffprobe.exe`. It doesn't. I1 corrects it.
+
+## Design
+
+### What is in the installer
+
+One `Mister Fritz_<version>_x64-setup.exe`, still per user and without an administrator:
+
+```
+%LOCALAPPDATA%\Mister Fritz\          the program: replaced by each version
+  mister-fritz-desktop.exe            the desk, as now
+  brain\python\                       Python 3.12.16, with the 175 packages
+  brain\app\                          the brain's own modules, templates, skills, gw2_data
+  brain\nltk_data\                    the two corpora the Docker image also carries
+  brain\LICENSES\                     every package's licence, gathered by the build
+```
+
+- **Bundled, not fetched** (question 1). What is installed is then exactly what the build tested, and installing needs no network.
+- **Built by a script, `scripts/build_brain_pack.py`.** It copies from a list: the modules `pyproject.toml` names, and the folders above. It never copies the tree, so no `.env`, database or log can get in, and a test holds that.
+- **Pinned by hash.** `desktop/brain/lock.txt` lists every package with its version and SHA-256, for Windows and Python 3.12. The build installs with `--require-hashes --no-deps`. A test holds it to `requirements.txt` where that has a pin, and it pins the eight that float today. `requirements.txt` stays as decision 9 has it.
+- **Licences are checked by the build:** a package that declares the GPL or LGPL, or nothing at all, fails it until someone looks.
+- Python's compiled files go to the data folder (`PYTHONPYCACHEPREFIX`), so the program folder stays as installed and uninstalls cleanly.
+
+### Where he keeps things
+
+```
+%LOCALAPPDATA%\com.divora.fritz\brain\   his data: kept by upgrades
+  .env            settings, the README's own names; no secret in it
+  fritz.db, chroma_store\, workspaces\, input\, output\, …
+  secrets.bin     the Discord token and the passwords, sealed
+  backups\        fritz.db as it was before each new version, the last three
+  logs\           what the brain prints, kept to a size
+```
+
+- A new setting, `FRITZ_HOME`, names this folder. With it set, the brain reads `.env` from there and nowhere else. Unset, nothing changes for a brain run from the repository or in Docker.
+- **Secrets are sealed with DPAPI**, by the desk, and handed to the brain in its environment as it starts. They are in no file as text and on no command line. Another program running as the same person could still unseal them: DPAPI protects a copied or backed-up file, and the README says so.
+
+### The desk runs the brain
+
+A new module, `brain_host.rs`:
+
+- **Starts it** hidden, in the data folder, with a clean environment: `main_discord.py` with a Discord token, `main_local.py` without one.
+- **Pairs itself.** It makes `COMPANION_TOKEN` and the panel's password at random, and picks free ports. Nothing is pasted. *Open his panel* in Settings opens the admin panel and copies its password.
+- **Stops it cleanly.** The brain watches its standard input: closed means stop, as Ctrl+C does. After ten seconds a Windows job object ends it. The same two cover a desk that crashes: the pipe closes by itself, and the job ends with the desk.
+- **Restarts it** when it dies, waiting longer each time, and gives up after five failures in ten minutes. Settings then shows why, with the log's last lines.
+- **Quit stops both** (question 2). Hidden is not quit: he stays on Discord while his window is away. *Start with Windows* starts both.
+- **A brain elsewhere stays possible.** Settings › Brain gains *Where his brain runs*: *on this PC, run by Fritz*, or *one I run myself* (today's address and token). A desk that already has a token stays on the second, so **the owner's own setup doesn't change** until they choose.
+- **Two brains.** Where a brain already answers on port 8001, setup offers to connect to it before starting another.
+
+**The brain's own change:** the panel and `/companion` start before Discord's login, and a login that fails for want of a network is tried again instead of ending the process. A token Discord refuses still stops it, and says so. This helps every way of running it.
+
+### The setup
+
+The first run grows from four steps to eight. It can be left and taken up again, and Settings shows the same rows afterwards.
+
+1. **Where his brain runs.** *On this PC* (the default), or *one I run myself*, which is today's first step and skips to 6.
+2. **Ollama and his models.** Finds Ollama, or opens its download page and waits for it. Reads the graphics card's memory, and proposes models with their sizes. The download starts on a click, shows its progress, and can be stopped and resumed.
+   - 16 GB or more: `gpt-oss` for everything, the README's measured advice (24 GB or more adds `llama3.2` as the fast one).
+   - Less: `llama3.2` for everything, saying plainly that he will be less able.
+   - `llava` is a tick: *let him look at pictures*, 4.7 GB.
+3. **Discord.** Optional: *Skip* gives a Fritz on the desktop alone, whose recurring schedules don't run.
+   - The steps in Discord's developer page, with a button that opens it.
+   - One field for the token. *Check* asks Discord, then shows the bot's name and *You are \<owner\>?*, which sets `ROOT_USER` and links the desk to the same person, so his memory is one.
+   - *Message Content Intent* off: it says where to turn it on, and checks again.
+   - A button opens the invitation to add him to a server.
+4. **His settings.** Few, with working defaults: the time zone (Windows' own), where the weather is for (none until given: the code's own default is the owner's town, so setup always writes this one), units, and whether they play Guild Wars 2.
+5. **Guild Wars 2**, only if they said so. The brain starts here, and the key goes through the form that exists. ArenaNet's page for making a key is a button, with the permissions to tick listed.
+6. **His look.** As now.
+7. **His keys.** As now.
+8. **Summon him.** As now, with *Start with Windows* and *Fetch his voice*, both unticked.
+
+**Afterwards, Settings › Brain** has the same settings to change, *Restart his brain*, *Open his settings file* (for the rest of the README's table), *Open his documents folder* and his log.
+
+**Where the checks run.** `setup_steps.py`, standard library only, holds what `scripts/setup.py` does today, as steps that take JSON on standard input and report progress as JSON lines. The desk runs it with the bundled Python, and the terminal wizard calls the same functions. A token goes in on standard input, never as an argument, and never comes back out in a message or a log.
+
+### Publishing it
+
+A new workflow, `installer.yml`, on tags `desktop-v*` (`release.yml`'s `v*` doesn't match those) and by hand:
+
+1. **Build**, on GitHub's Windows machine, with read-only permission: the brain pack from its lock, then the installer.
+2. **Try it** there: install silently, boot the installed brain with `--preflight`, check the `.env` search finds nothing, uninstall, and check nothing is left in the program folder.
+3. **Draft a release**, in a job of its own that alone may write: the installer, `SHA256SUMS.txt`, and GitHub's attestation that this workflow built it from this commit. **It stays a draft until the owner presses Publish.**
+
+Run by hand it stops after step 2 and keeps the installer as a build artifact, so it can be tried with nothing published.
+
+**Updates:** About says which version is installed, with a link to the releases page. No automatic updates: Tauri's updater needs a signing key kept safe for good, and would run code unasked.
+
+**What a downloader sees.** The installer is unsigned, so SmartScreen says *Windows protected your PC*, and they choose *More info*, then *Run anyway*. Where Smart App Control is on, it is blocked outright. The README and the release say so, with how to check the file against its hash.
+
+## Slices
+
+Each is one commit or two, with the owner's review.
+
+- **I1. The brain runs from anywhere (M).** `FRITZ_HOME` and the one place `.env` is read from. The panel before Discord, and a login tried again. Stopping when standard input closes, only when asked to watch it. The README's ffmpeg lines.
+- **I2. The brain pack (M).** The lock and its test, the build script, the licence check, `setup_steps.py` split out of `scripts/setup.py`. *Building it downloads Python and the packages, about 150 MB: the owner's say first.*
+- **I3. The desk runs the brain (L).** `brain_host.rs`, the job object, pairing, ports, the log, backups, *Where his brain runs*.
+- **I4. Setup: Ollama, models and Discord (L).** Steps 1 to 3, and the sealed secrets. *Checked live with a Discord token the owner pastes; Claude never enters one.*
+- **I5. Setup: his settings and Guild Wars 2 (M).** Steps 4 and 5, the rows in Settings › Brain, the whole run in order.
+- **I6. Publishing (M).** `installer.yml`, the README's *Install* section put first, the licence files, About's link. Then a hand run, the owner installs that build, and the first tag. **Both the run and the tag need the owner's say.**
+- **I7. Extras (M), if wanted.** *Let him hear you*: `faster-whisper` and its model, fetched on a click and checked by hash, so the GPL parts are never in the installer. *Bring over what he knows*: copy a repository brain's database, memory and settings into the installed one.
+
+**Order:** I1 to I6 as listed. Plan 18's M2b waits or goes first, as the owner prefers (question 6).
+
+**Tests** follow each side's habit: pytest for `FRITZ_HOME`, the login, the stop and the steps (a fake Discord and a fake Ollama on loopback); Rust for the restart table, the environment handed over, sealing and reading back, and a real small child started, stopped and killed; vitest for the steps and rows; `tests/test_workflows.py` for the new workflow's permissions, pins and tag.
+
+## What this plan doesn't do
+
+- **No macOS or Linux installer.** The desk is Windows only. The brain still runs there from the repository or Docker.
+- **No Ollama inside.** Setup opens its page and waits. Its installer changes too often to pin, and Fritz never runs one it can't check.
+- **No `/voice`, `/gen` or OCR** in an installed brain: each needs torch, several GB. His desktop voice is separate and works.
+- **No Google or Telegram steps.** Both still work through his settings file or `scripts/setup.py --google`, from the repository.
+- **No change to any security setting**, on the owner's PC or anyone's.
+
+## Risks, ranked
+
+1. **Unsigned, and now from the internet.** A browser marks the file as downloaded, so SmartScreen warns every time, and Defender may object to a new program that starts a Python. The README says what to expect; question 4 is the way out.
+2. **An upgrade while he is running.** The installer ends the desk, and the job object must end the brain before its files are replaced. A hook waits for it, and I6 tries an upgrade over a running copy.
+3. **Two brains on one Discord token**, the owner's case above all. The check on port 8001, and *one I run myself* kept for a desk that has a token.
+4. **A package that won't run from the pack.** 18,000 files, several native. I6's `--preflight` on the installed copy is the test, and it runs on every build.
+5. **His memories deleted by one tick.** *Delete the application data* now means `fritz.db` too. The README and the release notes say it, and it stays unticked.
+6. **A small graphics card.** `llama3.2` can talk but uses tools poorly. Setup says so before the download, not after. M9's spike may find a better small model.
+7. **Python 3.12 ends in October 2028**, and gets no fixes after. `python-build-standalone` carries each 3.12 release until then; the version is one line in the lock.
+
+## Open questions for the owner
+
+Each has a recommended default, and the plan is written to the defaults.
+
+1. **Is the brain inside the installer, or fetched at first start?** **Default: inside.** The download is larger at every version, but nothing can be missing or changed. The alternative is a small installer that fetches it once.
+2. **Does quitting Fritz stop the brain?** **Default: yes**, one program, one Quit. The alternative is a Windows service, always on Discord, which needs an administrator and runs where nobody sees it.
+3. **What may people do with it?** The repository has no licence, so a public download says nothing of anyone's rights. **Default: a short notice in the installer**: free to install and use, all other rights reserved, his body included, with the third parties' own licences beside it. The alternative is an open-source licence for the code (MIT, say) with his body still reserved. That is the owner's to choose, and I6 waits for it.
+4. **Sign it?** **Default: not yet**, as plan 17 chose. About $10 a month for Microsoft's service, which shows the owner's legal name. SignPath Foundation signs open-source projects for nothing, but takes none with a proprietary part, so his reserved body would rule that out.
+5. **Who publishes?** **Default: the workflow drafts, the owner presses Publish.**
+6. **This, or his body, first?** **Default: I1 to I6, then back to M2b**, as this is the newer request.
+
+## Decisions to record (proposed for `DECISIONS.md`, continuing from 53)
+
+- **54.** One installer carries both sides: the desk, and the brain with its own pinned Python. Ollama and its models stay outside, fetched by the person or on their click.
+- **55.** The desk runs the installed brain as its child: started with it, stopped by closing its input, ended by a job object, paired without a token to paste. A brain run elsewhere stays supported, and an existing desk keeps it.
+- **56.** An installed brain keeps its data in `%LOCALAPPDATA%\com.divora.fritz\brain` (`FRITZ_HOME`), reads `.env` only there, and keeps no secret in it: they are sealed with DPAPI and handed over in the environment.
+- **57.** Installers are built only by GitHub's workflow, from a hash-checked lock, and published as a draft that the owner releases.
+
+## Sources (checked 15 December 2026)
+
+- **Python:** the embeddable package (docs.python.org/3.12/using/windows.html); Windows downloads (python.org/downloads/windows); `python-build-standalone`'s releases (github.com/astral-sh/python-build-standalone/releases) and its notes on running and licences (gregoryszorc.com/docs/python-build-standalone/main/running.html).
+- **Ollama:** Windows (docs.ollama.com/windows); create and pull (docs.ollama.com/api/create, /api/pull); the four models' pages (ollama.com/library).
+- **Discord:** the application object, its flags and `GET /applications/@me` (docs.discord.com/developers/resources/application); the invitation link (docs.discord.com/developers/topics/oauth2).
+- **Tauri:** resources (v2.tauri.app/develop/resources); the Windows installer and its hooks (v2.tauri.app/distribute/windows-installer); GitHub builds (v2.tauri.app/distribute/pipelines/github).
+- **GitHub:** releases, 2 GiB a file (docs.github.com/en/repositories/releasing-projects-on-github/about-releases); artifact attestations (docs.github.com/en/actions, *Use artifact attestations*).
+- **Signing:** SignPath Foundation's terms (signpath.org/terms).
+- **Measured here:** the core's packages, files, size, licences and longest path, from their installed metadata; what `av` carries, from its folder.
