@@ -1,9 +1,12 @@
 /**
  * What is said of setting up a brain Fritz runs, in the first run's steps
- * and in Settings › Brain (sections/Models.tsx, Discord.tsx, You.tsx and
- * HisSetup.tsx draw it): pure, so it is tested without a window.
+ * and in Settings › Brain (sections/Models.tsx, Discord.tsx, You.tsx,
+ * BringOver.tsx and HisSetup.tsx draw it): pure, so it is tested without a window.
  */
-import { EYES, MINDS, MIND_NEEDS, needs, type Bot, type Mind, type Place, type SetupModels, type SetupOllama, type SetupStatus } from "./setup";
+import {
+  EYES, MINDS, MIND_NEEDS, needs, type Bot, type BringStatus, type Found, type Mind, type Place, type SetupModels, type SetupOllama,
+  type SetupStatus,
+} from "./setup";
 import type { ConnectionLines } from "./view";
 
 /** Bytes as a download is spoken of: "13.8 GB", "670 MB". */
@@ -135,6 +138,47 @@ export function zonesByRegion(zones: readonly string[]): { region: string; zones
     regions.set(of, [...(regions.get(of) ?? []), { name, label }]);
   }
   return [...regions].map(([region, its]) => ({ region, zones: its }));
+}
+
+const many = (n: number, what: string): string => `${n.toLocaleString("en")} ${what}${n === 1 ? "" : "s"}`;
+
+/** What is in the folder he was run from before. */
+export function foundLine(f: Found): string {
+  const last = new Intl.DateTimeFormat("en", { dateStyle: "long" }).format(new Date(f.used * 1000));
+  return [
+    `${f.folder}: ${many(f.conversations, "conversation")} and ${many(f.documents, "document")}, ${bytesSaid(f.bytes)} in all, last used on ${last}.`,
+    f.discord ? "His Discord bot comes too." : "",
+    f.missed.length > 0 ? `Some of it is otherwise here: ${f.missed.join(" ")}` : "",
+    f.running ? "He is running from there now: stop him there first." : "",
+  ].filter(Boolean).join(" ");
+}
+
+/** The row to choose that folder by. */
+export function bringLine(s: BringStatus | null): { title: string; detail: string } {
+  if (s?.brought) {
+    return {
+      title: "He is brought over",
+      detail: "He starts again with it. What he knew here before is set aside in his folder, under backups.",
+    };
+  }
+  return {
+    title: "Bring over what he knows",
+    detail: "Choose the folder you ran him from, the one with his fritz.db in it: his memories, his conversations, his documents, his settings and his Discord bot come from there. It is left as it is.",
+  };
+}
+
+/** How far it is, or what it does. */
+export function bringingLine(s: BringStatus): { title: string; detail: string; share: number | null } {
+  if (!s.bringing) {
+    return {
+      title: "Bring him over",
+      detail: "What he knows here now is set aside, and he starts again with this. Don't start the other one after that: both would answer you, and both would send your reminders.",
+      share: null,
+    };
+  }
+  const { done, total } = s.bringing;
+  const share = total > 0 ? Math.min(done / total, 1) : 0;
+  return { title: "Bringing him over", detail: `${bytesSaid(done)} of ${bytesSaid(total)} (${Math.floor(share * 100)}%).`, share };
 }
 
 /** In Settings › Brain, before it is opened: what he thinks with. */

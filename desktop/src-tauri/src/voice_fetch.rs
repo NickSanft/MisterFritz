@@ -225,7 +225,7 @@ const RENAME_WAIT: std::time::Duration = std::time::Duration::from_millis(150);
 /// `fs::rename`, tried again for about three seconds while Windows says the
 /// file, or one in the folder, is in use (access denied or a sharing
 /// violation); any other failure at once.
-fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
     let mut tries = 1;
     loop {
         match fs::rename(from, to) {

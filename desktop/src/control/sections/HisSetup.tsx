@@ -5,11 +5,12 @@
  * Discord. His settings file, his documents and his panel are the owner's
  * to look into.
  */
-import { createEffect, createMemo, createSignal, Match, Show, Switch, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, Match, on, Show, Switch, type JSX } from "solid-js";
 import { Row } from "../layout";
 import type { SetupStore } from "../setupStore";
 import { discordLine, modelsLine } from "../setupView";
 import type { BrainProps } from "./Brain";
+import { BringOver } from "./BringOver";
 import { Discord } from "./Discord";
 import { Models } from "./Models";
 import { You } from "./You";
@@ -24,7 +25,11 @@ export function HisSetup(props: {
 }): JSX.Element {
   const { setup } = props;
   const runsHere = createMemo(() => props.brain.host?.available === true && props.brain.host.hosted);
-  createEffect(() => void (runsHere() && setup.read()));
+  createEffect(() => {
+    if (!runsHere()) return;
+    void setup.read();
+    void setup.readBring();
+  });
   const [opened, setOpened] = createSignal<Opened | null>(null);
   /** Why his file or his panel didn't open. */
   const [refused, setRefused] = createSignal<{ what: "file" | "panel"; why: string } | null>(null);
@@ -34,7 +39,9 @@ export function HisSetup(props: {
     const no = await (what === "file" ? setup.openSettings() : setup.openPanel());
     if (no) setRefused({ what, why: no });
   };
-  const up = () => props.brain.host?.state === "running";
+  const up = createMemo(() => props.brain.host?.state === "running");
+  // What was brought over is in its place, and his, once he has started.
+  createEffect(on(up, (is) => void (is && runsHere() && setup.bring()?.brought && setup.read()), { defer: true }));
   const Opener = (its: { what: Opened; label: string }) => (
     <button
       type="button"
@@ -107,6 +114,8 @@ export function HisSetup(props: {
           </button>
         </Row>
       </div>
+      <h3 class="part">If you ran him yourself before</h3>
+      <BringOver setup={setup} />
     </Show>
   );
 }

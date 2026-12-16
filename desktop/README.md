@@ -259,7 +259,7 @@ and his hotkeys already gone.
 | `.env` | Its settings, by the names in the repository README's table, read as it starts. Made with `ROOT_USER`, no place for his weather and Windows' units, and yours from then on: setup changes only the lines it sets |
 | `secrets.bin` | His bot's Discord token, if he has one, sealed by Windows for your account on this PC. Another program you run could still have Windows open it |
 | `fritz.db`, `chroma_store\`, `workspaces\`, … | What it keeps, as any brain does |
-| `backups\` | `fritz.db` as it was before each new version first ran, the last three. A new version isn't started while another program has `fritz.db` open |
+| `backups\` | `fritz.db` as it was before each new version first ran, the last three. A new version isn't started while another program has `fritz.db` open. And what he knew before another's was brought over (*Bringing over what he knows*), as `before-bringing-1` |
 | `hearing\` | What it hears with, once you have had it fetched (*His ears*), about 620 MB |
 | `logs\brain.log` | What it prints (*Open his log*), the part before as `.old` past 2 MiB |
 
@@ -313,6 +313,52 @@ repository README's table names; *Restart* has him read it. *Open his panel*,
 while he runs, opens his admin panel in your browser and copies its password,
 which is new at each start. It is copied as a password manager does, so it
 stays out of Windows' clipboard history and off your other devices.
+
+### Bringing over what he knows
+
+Who ran him from this repository first has a brain with years in it, and an
+installed Fritz whose own is empty. Settings › Brain's *Choose the folder*
+asks for the one he was run from, the folder his `.env` and `fritz.db` are
+in, and says what is there: how many conversations and documents, how much
+it is, when it was last used, and what would be otherwise here. *Bring him
+over* then copies it ([`bring.rs`](src-tauri/src/bring.rs), with the brain's
+own `bring_over.py`), and he starts again with it.
+
+- **It takes the place of what he knows here**; the two aren't made one.
+  What was here is set aside whole, in `backups\before-bringing-1` in his
+  folder. To have it back, quit Fritz, take everything out of his folder but
+  `backups`, `hearing`, `logs`, `output` and `version.txt`, and put in what is
+  in there. Nothing of the other's may stay: a `fritz.db-wal` beside a
+  database it isn't from would spoil it.
+- **Nothing is changed in the other folder.** He mustn't be running from
+  there while it is copied, and can't be started meanwhile. Afterwards, don't
+  run both: on Discord both would answer, and both would send your reminders.
+- **What comes:** his database, his memories, his workspaces, his documents
+  if they are in his folder (those elsewhere are read where they are), his
+  audit log, his Discord bot's token, sealed here as *Put him on Discord*
+  seals it, and his settings by name. His `.env` is made anew from those, so
+  a note of yours in the old one stays there. Wherever `DB_NAME` and the
+  others put his things, they are found.
+- **What doesn't:** what Fritz sets for his brain himself (`COMPANION_*`,
+  `ADMIN_PANEL_*` and `METRICS_*`), where his things are, which he has his own
+  places for, skills of your own (`skills\`), pictures sent to him in his web
+  chat (`temp_images\`), `output\`, and what an installed brain hasn't:
+  Telegram, and Whisper on the graphics card or with another model than
+  `small`. Those last are said before you press, and so are his settings in
+  Windows itself, by name: an installed brain isn't told those. What he hears
+  with is fetched as ever (*His ears*). A brain run in Docker can't be brought
+  over, as it keeps its things elsewhere.
+- **This desk** is linked to whoever his owner was there, if it was nobody
+  yet.
+- **The copy is made beside his own**, while he goes on running, and takes its
+  place as he starts. Cut short at any point, by quitting or a power cut, it
+  goes on from there at his next start, or is thrown away if it wasn't whole.
+  Until it is in its place, Settings changes nothing of his, as that would be
+  set aside with the rest; and if something has one of his files open then,
+  Settings › Brain says which.
+- **An older folder is brought up to date** by his first start with it, as an
+  update does. One newer than the installed Fritz may have kept things in a
+  way he can't read: update him first.
 
 ### Who he is to the brain
 

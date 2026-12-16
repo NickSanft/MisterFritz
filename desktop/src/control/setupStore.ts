@@ -9,9 +9,9 @@
 import { createSignal, type Accessor } from "solid-js";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
-  SETUP_MODELS_EVENT, brainAlreadyHere, checkDiscord, chooseSetting, failure, findPlace, forgetDiscord, getModels, keepDiscord,
-  openHisPanel, openHisSettings, openPage, parseSetupModels, setupOllama, setupStatus, stopModels, type Bot, type Choice, type Failed,
-  type Mind, type Page, type Place, type SetupModels, type SetupOllama, type SetupStatus,
+  BRING_STATUS_EVENT, SETUP_MODELS_EVENT, brainAlreadyHere, bringOver, bringStatus, checkDiscord, chooseSetting, failure, findPlace, forgetDiscord, getModels, keepDiscord,
+  lookToBring, openHisPanel, openHisSettings, openPage, parseBringStatus, parseSetupModels, setupOllama, setupStatus, stopModels, type Bot,
+  type BringStatus, type Choice, type Failed, type Mind, type Page, type Place, type SetupModels, type SetupOllama, type SetupStatus,
 } from "./setup";
 
 export interface SetupStore {
@@ -51,7 +51,16 @@ export interface SetupStore {
   /** Whether a brain the owner runs answers on this PC; null till asked. */
   another: Accessor<boolean | null>;
   lookForAnother(): Promise<void>;
-  /** Hear how his models go, until the answer is called. */
+  /** How bringing over what he knows stands; null before the shell has said. */
+  bring: Accessor<BringStatus | null>;
+  readBring(): Promise<void>;
+  /** Have the owner choose the folder he was run from; null once what is
+   * there is known, or nothing was chosen, else why it isn't. */
+  findHim(): Promise<string | null>;
+  /** Bring over what was found; null once that has begun, else why not. */
+  bringHim(): Promise<string | null>;
+  /** Hear how his models go, and his being brought over, until the answer
+   * is called. */
   hear(): Promise<UnlistenFn>;
 }
 
@@ -62,10 +71,13 @@ export function createSetup(): SetupStore {
   const [noOllama, setNoOllama] = createSignal<Failed | null>(null);
   const [models, setModels] = createSignal<SetupModels | null>(null);
   const [another, setAnother] = createSignal<boolean | null>(null);
+  const [bring, setBring] = createSignal<BringStatus | null>(null);
   /** What was heard of his models, and the reads asked for, counted: an
    * answer from before either is old. */
   let heard = 0;
   let reads = 0;
+  /** What was said of his being brought over, counted alike. */
+  let told = 0;
   /** The last setting being changed: the next waits for it, so that what
    * was chosen last is what stays. */
   let choosing: Promise<unknown> = Promise.resolve();
@@ -120,6 +132,16 @@ export function createSetup(): SetupStore {
   /** What came of `act`: null, or the shell's words for why not. */
   const done = (act: () => Promise<unknown>): Promise<string | null> =>
     act().then(() => null, (e: unknown) => failure(e).say);
+
+  /** The shell's answer of how his being brought over stands, unless it
+   * has said more since it was asked. */
+  const standing = async (ask: () => Promise<BringStatus | null>): Promise<void> => {
+    const before = told;
+    const s = await ask();
+    if (!s || before !== told) return;
+    told += 1;
+    setBring(s);
+  };
 
   return {
     status,
@@ -184,10 +206,24 @@ export function createSetup(): SetupStore {
           setAnother(is);
           asking = null;
         })),
-    hear: () =>
-      listen<unknown>(SETUP_MODELS_EVENT, (e) => {
-        const m = parseSetupModels(e.payload);
-        if (m) took(m);
-      }),
+    bring,
+    readBring: () => standing(bringStatus).catch(() => {}),
+    findHim: () => done(() => standing(lookToBring)),
+    bringHim: () => done(() => standing(bringOver)),
+    hear: async () => {
+      const each = await Promise.all([
+        listen<unknown>(SETUP_MODELS_EVENT, (e) => {
+          const m = parseSetupModels(e.payload);
+          if (m) took(m);
+        }),
+        listen<unknown>(BRING_STATUS_EVENT, (e) => {
+          const s = parseBringStatus(e.payload);
+          if (!s) return;
+          told += 1;
+          setBring(s);
+        }),
+      ]);
+      return () => each.forEach((stop) => stop());
+    },
   };
 }

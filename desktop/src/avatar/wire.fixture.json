@@ -29,6 +29,7 @@
     "voiceStatus": "voice:status",
     "hearingStatus": "hearing:status",
     "brainHost": "brain:host",
+    "bringStatus": "bring:status",
     "setupModels": "setup:models",
     "updateStatus": "update:status",
     "controlSection": "control:section"
@@ -329,6 +330,18 @@
     },
     "brainAlreadyHere": {
       "name": "brain_already_here",
+      "args": []
+    },
+    "bringStatus": {
+      "name": "bring_status",
+      "args": []
+    },
+    "lookToBring": {
+      "name": "look_to_bring",
+      "args": []
+    },
+    "bringOver": {
+      "name": "bring_over",
       "args": []
     },
     "powerDisplay": {
@@ -657,6 +670,25 @@
     { "gw2": true }
   ],
   "gw2Permissions": ["account", "characters", "inventories", "builds", "progression", "unlocks", "wallet"],
+  "bringSamples": {
+    "none": { "found": null, "bringing": null, "failed": null, "brought": false },
+    "notHis": { "found": null, "bringing": null, "failed": "He has kept nothing in that folder.", "brought": false },
+    "found": {
+      "found": {
+        "folder": "C:\\his\\MisterFritz", "running": false, "conversations": 12, "documents": 1, "bytes": 120400000, "used": 1764763200,
+        "missed": ["He hears with the processor.", "He isn't on Telegram."], "discord": true
+      },
+      "bringing": null, "failed": null, "brought": false
+    },
+    "bringing": {
+      "found": {
+        "folder": "C:\\his\\MisterFritz", "running": false, "conversations": 12, "documents": 1, "bytes": 120400000, "used": 1764763200,
+        "missed": [], "discord": false
+      },
+      "bringing": { "done": 60200000, "total": 120400000 }, "failed": null, "brought": false
+    },
+    "brought": { "found": null, "bringing": null, "failed": null, "brought": true }
+  },
   "setupSamples": {
     "fresh": {
       "card": null,

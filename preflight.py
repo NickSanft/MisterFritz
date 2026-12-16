@@ -40,7 +40,7 @@ from pathlib import Path
 # already pulls in. These are the whole remainder — and the entrypoint never
 # runs them either, so a migration broken by a dependency bump would ship and
 # stay silent until somebody needed it.
-NEVER_REACHED_BY_A_BOOT = ("migrate_db", "migrate_identity", "setup_steps")
+NEVER_REACHED_BY_A_BOOT = ("bring_over", "migrate_db", "migrate_identity", "setup_steps")
 
 # A sentence that needs both baked corpora: punkt_tab to split it,
 # averaged_perceptron_tagger_eng to tag it.

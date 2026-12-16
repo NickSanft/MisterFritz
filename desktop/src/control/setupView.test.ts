@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { MINDS, needs, type Mind, type SetupModels, type SetupOllama, type SetupStatus } from "./setup";
-import { DONE, OLLAMA, PARIS, STATUS } from "./setupFake";
+import { BRING, DONE, OLLAMA, PARIS, STATUS } from "./setupFake";
 import {
-  bytesSaid, cardLine, discordLine, fetchRow, isDiscordId, learnedLine, mindLine, mindOf, modelsLine, ownerLine, placeName, toGet, zonesByRegion,
+  bringLine, bringingLine, bytesSaid, cardLine, discordLine, fetchRow, foundLine, isDiscordId, learnedLine, mindLine, mindOf, modelsLine, ownerLine, placeName, toGet, zonesByRegion,
 } from "./setupView";
 
 const IDLE: SetupModels = { running: false, names: [], model: null, doing: null, done: null, total: null, failed: null, finished: false };
@@ -60,6 +60,29 @@ describe("what Settings says of how he is set up", () => {
 });
 
 describe("what setup says of this PC", () => {
+  it("says what is in the folder he was run from, and what becomes of it", () => {
+    const found = BRING.found.found!;
+    expect(foundLine(found)).toBe(
+      "C:\\his\\MisterFritz: 12 conversations and 1 document, 121 MB in all, last used on December 3, 2025. His Discord bot comes too. "
+      + "Some of it is otherwise here: He hears with the processor. He isn't on Telegram.",
+    );
+    expect(foundLine({ ...found, conversations: 1, documents: 2000, discord: false, missed: [], running: true })).toMatch(
+      /: 1 conversation and 2,000 documents, .* December 3, 2025\. He is running from there now: stop him there first\.$/,
+    );
+  });
+
+  it("says how far bringing him over is", () => {
+    expect(bringLine(null)).toEqual(bringLine(BRING.found));
+    expect(bringLine(BRING.none).detail).toMatch(/fritz\.db in it.* It is left as it is\.$/);
+    expect(bringLine(BRING.brought).title).toBe("He is brought over");
+    expect(bringLine(BRING.brought).detail).toMatch(/set aside in his folder, under backups\.$/);
+    expect(bringingLine(BRING.found)).toMatchObject({ title: "Bring him over", share: null });
+    expect(bringingLine(BRING.found).detail).toMatch(/set aside.*Don't start the other one after that/);
+    expect(bringingLine(BRING.bringing)).toEqual({ title: "Bringing him over", detail: "61 MB of 121 MB (50%).", share: 0.5 });
+    expect(bringingLine({ ...BRING.bringing, bringing: { done: 0, total: 0 } }).share).toBe(0);
+    expect(bringingLine({ ...BRING.bringing, bringing: { done: 5, total: 4 } }).share).toBe(1);
+  });
+
   it("says sizes as a download's are said", () => {
     expect([13_793e6, 1e9, 999_999_999, 670e6, 1].map(bytesSaid)).toEqual(["13.8 GB", "1.0 GB", "1000 MB", "670 MB", "1 MB"]);
   });

@@ -5,7 +5,7 @@ import fixture from "../../avatar/wire.fixture.json";
 import { parseStatus } from "../../avatar/status";
 import type { LinkStatus } from "../../shared/companion";
 import { parseBrainHost } from "../api";
-import { DONE, fakeSetup, STATUS } from "../setupFake";
+import { BRING, DONE, fakeSetup, STATUS } from "../setupFake";
 import type { BrainProps } from "./Brain";
 import { HisSetup } from "./HisSetup";
 
@@ -57,6 +57,21 @@ describe("Settings › Brain, for the one Fritz runs", () => {
     expect(store.read).toHaveBeenCalledTimes(1);
     expect(store.look).not.toHaveBeenCalled();
     expect(store.check).not.toHaveBeenCalled();
+  });
+
+  it("reads how he is set up again once he has started with what was brought over", () => {
+    const { view, store, setHost, setBring } = mount();
+    expect(store.readBring).toHaveBeenCalledTimes(1);
+    expect(view.getByText("Bring over what he knows")).toBeInTheDocument();
+    setHost(DOWN);
+    setHost(HIS);
+    expect(store.read).toHaveBeenCalledTimes(1);
+    setBring(BRING.brought);
+    expect(store.read).toHaveBeenCalledTimes(1);
+    setHost(DOWN);
+    expect(store.read).toHaveBeenCalledTimes(1);
+    setHost(HIS);
+    expect(store.read).toHaveBeenCalledTimes(2);
   });
 
   it("says why when that can't be read", () => {

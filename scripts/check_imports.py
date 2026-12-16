@@ -35,6 +35,7 @@ CORE = [
     "bot_adapters",
     "bot_commands",
     "brain_lock",
+    "bring_over",
     "cards",
     "chat_auth",
     "companion_api",

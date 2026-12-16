@@ -20,6 +20,7 @@ mod audio_in;
 mod autostart;
 mod avatar_state;
 mod brain_host;
+mod bring;
 mod clipboard;
 mod companion;
 mod cover;
@@ -729,6 +730,53 @@ async fn waiting<T: Send + 'static, E: From<String> + Send + 'static>(
     tauri::async_runtime::spawn_blocking(work)
         .await
         .unwrap_or_else(|e| Err(format!("That didn't come to an end: {e}").into()))
+}
+
+/// Settings › Brain's *Bring over what he knows* (bring.rs): how it stands.
+/// Only Fritz's Settings, as the two below.
+#[tauri::command]
+async fn bring_status(webview: tauri::Webview) -> Result<bring::Status, String> {
+    from_the_control(webview.label())?;
+    Ok(brought()?.status())
+}
+
+/// Have the owner choose the folder they ran him from, and look at what is
+/// there. The page is never asked for a folder, and names none.
+#[tauri::command]
+async fn look_to_bring(webview: tauri::Webview) -> Result<bring::Status, String> {
+    from_the_control(webview.label())?;
+    let over = webview.window().hwnd().map_err(|e| e.to_string())?.0 as isize;
+    waiting(move || {
+        let its = brought()?;
+        Ok(match bring::choose_folder(over)? {
+            Some(folder) => its.look(&folder),
+            None => its.status(),
+        })
+    })
+    .await
+}
+
+/// Copy what was found there, for his brain to start with once he has
+/// finished what he is saying here. `bring::STATUS_EVENT` says how it goes.
+#[tauri::command]
+async fn bring_over(app: AppHandle, webview: tauri::Webview) -> Result<bring::Status, String> {
+    from_the_control(webview.label())?;
+    let status = brought()?.bring(move |s| {
+        let _ = app.emit_to(CONTROL_LABEL, bring::STATUS_EVENT, s);
+    })?;
+    tracing::info!("bringing him over");
+    Ok(status)
+}
+
+/// What brings him over, for the brain Fritz runs alone.
+fn brought() -> Result<&'static bring::Bring, String> {
+    if !brain_host::hosting() {
+        return Err("It is for the brain Fritz runs, and he runs none.".to_owned());
+    }
+    bring::get(|| {
+        once_he_is_done();
+        let _ = brain_host::restart();
+    })
 }
 
 /// The setup's pages: the graphics card and what suits it, what he is set
@@ -2125,6 +2173,9 @@ pub fn run() {
             brain_host_status,
             set_brain_hosted,
             restart_brain,
+            bring_status,
+            look_to_bring,
+            bring_over,
             setup_status,
             setup_ollama,
             setup_models,
@@ -2168,6 +2219,9 @@ pub fn run() {
             // have come to a long wait, and the port is new at every start.
             let h = handle.clone();
             hearing::clear_unfinished(&brain_host::home());
+            if let Err(e) = bring::clear_unfinished(&brain_host::home()) {
+                tracing::warn!(error = %e, "what was left of bringing him over stays for now");
+            }
             brain_host::init(app.package_info().version.to_string(), move |s| {
                 let _ = h.emit_to(CONTROL_LABEL, brain_host::STATUS_EVENT, s);
                 if s.state == brain_host::Standing::Running {
@@ -2341,10 +2395,11 @@ mod tests {
         assert_eq!(events["voiceStatus"], crate::voice_fetch::STATUS_EVENT);
         assert_eq!(events["hearingStatus"], crate::hearing::STATUS_EVENT);
         assert_eq!(events["brainHost"], crate::brain_host::STATUS_EVENT);
+        assert_eq!(events["bringStatus"], crate::bring::STATUS_EVENT);
         assert_eq!(events["setupModels"], crate::setup::MODELS_EVENT);
         assert_eq!(events["updateStatus"], crate::updates::STATUS_EVENT);
         assert_eq!(events["controlSection"], super::CONTROL_SECTION_EVENT);
-        assert_eq!(events.len(), 29, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 30, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -2780,6 +2835,21 @@ mod tests {
         }
     }
 
+    /// Bringing him over is for the brain Fritz runs, is put in its place
+    /// once he has finished, and leaves nothing half done at the next start.
+    #[test]
+    fn he_is_brought_over_for_his_own_brain_once_he_has_finished() {
+        let all = include_str!("lib.rs").replace("\r\n", "\n");
+        let its = &all[all.find("\nfn brought()").unwrap()..];
+        let its = &its[..its.find("\n}\n").unwrap()];
+        let then = ["if !brain_host::hosting() {", "bring::get(", "once_he_is_done();", "brain_host::restart();"];
+        assert!(then.map(|step| its.find(step).expect(step)).is_sorted(), "{its}");
+        let start = ["bring::clear_unfinished(&brain_host::home())", "brain_host::init("];
+        assert!(start.map(|step| all.find(step).expect(step)).is_sorted());
+        let look = &all[all.find("async fn look_to_bring(").unwrap()..];
+        assert!(look[..look.find("\n}\n").unwrap()].contains("None => its.status(),"), "none chosen: as it was");
+    }
+
     /// His brain starts again with his hearing once he has finished what he
     /// is saying here; and only the one Fritz runs is given it.
     #[test]
@@ -3046,6 +3116,9 @@ mod tests {
             ("brain_host_status", "from_the_control"),
             ("set_brain_hosted", "from_the_control"),
             ("restart_brain", "from_the_control"),
+            ("bring_status", "from_the_control"),
+            ("look_to_bring", "from_the_control"),
+            ("bring_over", "from_the_control"),
             ("setup_status", "from_the_control"),
             ("setup_ollama", "from_the_control"),
             ("setup_models", "from_the_control"),

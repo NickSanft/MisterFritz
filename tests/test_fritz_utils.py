@@ -448,6 +448,8 @@ class TestAKnobThatGatesNothingSaysSo(unittest.TestCase):
         repo = pathlib.Path(__file__).resolve().parents[1]
         readers = []
         for path in sorted(repo.glob("*.py")):
+            if path.name == "bring_over.py":       # names every setting, and reads none
+                continue
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 if "RELAY_AGENT_TOOL_ENABLED" not in line or line.strip().startswith("#"):
                     continue
@@ -783,10 +785,10 @@ class TestDesktopCompanionKnobs(unittest.TestCase):
     @staticmethod
     def _readers(knob):
         """Every line outside fritz_utils that names `knob` other than as a
-        comment."""
+        comment. bring_over.py names every setting, and reads none."""
         repo = pathlib.Path(__file__).resolve().parents[1]
         return [f"{path.name}:{number}"
-                for path in sorted(repo.glob("*.py")) if path.name != "fritz_utils.py"
+                for path in sorted(repo.glob("*.py")) if path.name not in ("fritz_utils.py", "bring_over.py")
                 for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
                 if knob in line and not line.strip().startswith("#")]
 

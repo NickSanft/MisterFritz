@@ -409,15 +409,28 @@ fn link_of<'a>(links: &'a str, desk: &str) -> Option<&'a str> {
     links.split(',').rev().filter_map(|pair| pair.split_once('=')).find(|(a, _)| a.trim() == desk).map(|(_, p)| p.trim())
 }
 
+/// Link `desk` to whoever his owner is, by his settings file in `home`,
+/// unless it is linked to somebody.
+pub(crate) fn link_to_owner(home: &Path, desk: &str) -> Result<(), String> {
+    env_file::update(home, |env| {
+        let (who, links) = (env_file::get(env, ROOT_USER).unwrap_or_default(), env_file::get(env, LINKS).unwrap_or_default());
+        if link_of(&links, desk).is_some() {
+            return Ok(Vec::new());
+        }
+        let who = link_of(&links, &who).unwrap_or(&who);
+        Ok(vec![(LINKS, linked(&links, desk, who))])
+    })
+}
+
 // ── A step ────────────────────────────────────────────────────────────────
 
 /// How long a step that only asks may take: each thing it asks is given 15 s
 /// by itself.
-const ASKING: Duration = Duration::from_secs(100);
+pub(crate) const ASKING: Duration = Duration::from_secs(100);
 
 const ENDED: &str = "ended";
 
-/// setup_steps.py, or a test's own.
+/// setup_steps.py or bring_over.py, or a test's own.
 pub trait Steps: Send + Sync {
     /// Take `step` with `asked`, for at most `most`: what it came to.
     /// `began` is given its job, and `progress` each thing it says on the
@@ -432,7 +445,8 @@ pub trait Steps: Send + Sync {
     ) -> Result<Value, Failed>;
 }
 
-struct Packed;
+/// The steps of one of his own programs.
+pub(crate) struct Packed(pub &'static str);
 
 impl Steps for Packed {
     fn take(
@@ -444,14 +458,14 @@ impl Steps for Packed {
         progress: &mut dyn FnMut(&Value),
     ) -> Result<Value, Failed> {
         let pack = brain_host::pack().ok_or_else(|| brain_host::NO_PACK.to_owned())?;
-        let mut command = pack.command("setup_steps.py", brain_host::passed_on(std::env::vars_os()));
+        let mut command = pack.command(self.0, brain_host::passed_on(std::env::vars_os()));
         command.arg(step);
         heard(command, asked, most, began, progress)
     }
 }
 
 /// Run a step's `command`: what its last line says.
-fn heard(
+pub(crate) fn heard(
     command: std::process::Command,
     asked: &Value,
     most: Option<Duration>,
@@ -507,7 +521,7 @@ fn said(line: &[u8]) -> Option<Said> {
 }
 
 /// What a step came to, as the kind of thing it is.
-fn read<T: serde::de::DeserializeOwned>(v: Value) -> Result<T, Failed> {
+pub(crate) fn read<T: serde::de::DeserializeOwned>(v: Value) -> Result<T, Failed> {
     serde_json::from_value(v)
         .map_err(|e| Failed::new("broken", format!("A step of the setup said something else than it should ({e}).")))
 }
@@ -557,13 +571,14 @@ pub fn get() -> Result<&'static Setup, String> {
             // One he leaves to the owner has nothing to start anew.
             let _ = brain_host::restart();
         };
-        Setup::new(brain_host::home(), || settings::peek(|s| s.brain.client_id.clone()), Arc::new(Packed), Arc::new(restart))
+        Setup::new(brain_host::home(), || settings::peek(|s| s.brain.client_id.clone()), Arc::new(Packed("setup_steps.py")), Arc::new(restart))
     }))
 }
 
 /// Change the settings file in `home`, made first if he has never been
 /// started.
 fn write(home: &Path, client_id: &str, change: impl FnOnce(&str) -> env_file::Change) -> Result<(), String> {
+    crate::bring::settled(home)?;
     brain_host::furnish(home, client_id).map_err(|e| format!("His folder couldn't be made: {e}"))?;
     env_file::update(home, change)
 }
@@ -632,12 +647,17 @@ impl Setup {
         Ok(found.and_then(read::<Found>)?.places)
     }
 
-    /// Open his settings file, made first if he has never been started, for
-    /// the owner to change.
-    pub fn open_settings_file(&self) -> Result<(), String> {
+    /// Where his settings file is, made first if he has never been started.
+    fn settings_file(&self) -> Result<PathBuf, String> {
+        crate::bring::settled(&self.home)?;
         brain_host::furnish(&self.home, &(self.client_id)()).map_err(|e| format!("His folder couldn't be made: {e}"))?;
+        Ok(self.home.join(env_file::FILE))
+    }
+
+    /// Open his settings file, for the owner to change.
+    pub fn open_settings_file(&self) -> Result<(), String> {
         // By name: Windows has no program for a file that is all extension.
-        let notepad = std::process::Command::new("notepad.exe").arg(self.home.join(env_file::FILE)).spawn();
+        let notepad = std::process::Command::new("notepad.exe").arg(self.settings_file()?).spawn();
         notepad.map(|_| ()).map_err(|e| format!("Notepad didn't start: {e}"))
     }
 
@@ -797,6 +817,7 @@ impl Setup {
     /// Forget his bot's token: he is at this desk alone from then on. Whose
     /// the desk is stays as it is, and so does what he knows.
     pub fn forget(&self) -> Result<(), String> {
+        crate::bring::settled(&self.home)?;
         {
             let mut asked = lock(&self.asked);
             asked.times += 1;
@@ -982,6 +1003,26 @@ mod tests {
     fn bot(message_content: bool) -> Value {
         json!({ "event": "done", "bot": "Fritz", "application_id": APP, "owner": { "id": ME, "name": "Nick" },
                 "message_content": message_content })
+    }
+
+    /// Until what was brought over is in its place, what is set would only
+    /// be set aside: it is refused, and nothing of his is touched.
+    #[test]
+    fn nothing_is_set_while_he_is_being_put_in_his_place() {
+        let s = Set::new("unsettled", Told::default());
+        s.answer(Ok(bot(true)));
+        s.setup.check(Some(TOKEN.to_owned())).unwrap();
+        secrets::keep_discord(&s.setup.home, TOKEN).unwrap();
+        std::fs::create_dir(s.setup.home.join("bring.ready")).unwrap();
+        // Never open_settings_file here: it would open Notepad on this PC.
+        let no = [s.setup.choose(Choice::Gw2(true)), s.setup.keep(None), s.setup.forget(), s.setup.settings_file().map(|_| ())];
+        for r in no {
+            assert!(r.unwrap_err().contains("takes its place as he starts again"));
+        }
+        assert!(!s.setup.home.join(env_file::FILE).exists() && secrets::discord(&s.setup.home) == Discord::Token(TOKEN.to_owned()));
+        assert_eq!(s.restarted(), 0);
+        std::fs::remove_dir(s.setup.home.join("bring.ready")).unwrap();
+        s.setup.choose(Choice::Gw2(true)).unwrap();
     }
 
     // ── His models ────────────────────────────────────────────────────────
@@ -1418,6 +1459,19 @@ mod tests {
         }
         assert_eq!(link_of("a=b, desktop-nick-pc = c,desktop-nick-pc=d", desk), Some("d"), "the last, as the brain has it");
         assert_eq!(link_of("desktop-nick-pc-2=c,x=desktop-nick-pc", desk), None);
+        // Whoever his owner is, by who they are linked to; but a desk that is
+        // somebody's already stays theirs.
+        let home = folder("links");
+        for (links, want) in [
+            ("", "desktop-nick-pc=owner"),
+            ("owner=me,a=b", "owner=me,a=b,desktop-nick-pc=me"),
+            ("desktop-nick-pc=friend", "desktop-nick-pc=friend"),
+        ] {
+            std::fs::write(home.join(env_file::FILE), format!("ROOT_USER=owner\nIDENTITY_LINKS={links}\n")).unwrap();
+            link_to_owner(&home, desk).unwrap();
+            let env = std::fs::read_to_string(home.join(env_file::FILE)).unwrap();
+            assert_eq!(env_file::get(&env, LINKS).unwrap_or_default(), want);
+        }
     }
 
     // ── A step's process ──────────────────────────────────────────────────

@@ -19,11 +19,16 @@ export const SETUP_CMD = {
   openHisSettings: "open_his_settings",
   openHisPanel: "open_his_panel",
   brainAlreadyHere: "brain_already_here",
+  bringStatus: "bring_status",
+  lookToBring: "look_to_bring",
+  bringOver: "bring_over",
 } as const;
 
 /** How far his models are, anew: each step, each bit of a download, and
  * the end. */
 export const SETUP_MODELS_EVENT = "setup:models";
+/** How bringing over what he knows goes, anew as it does, and its end. */
+export const BRING_STATUS_EVENT = "bring:status";
 
 /** What he thinks with: gpt-oss, gpt-oss with llama3.2 for what is quick,
  * or llama3.2 (the shell's setup::Mind). */
@@ -131,6 +136,35 @@ export interface SetupStatus {
   choices: Choices;
 }
 
+/** What is in the folder the owner ran him from before (the shell's
+ * bring::Found). */
+export interface Found {
+  folder: string;
+  /** He is running from there now, and has to be stopped first. */
+  running: boolean;
+  conversations: number;
+  documents: number;
+  /** All there is to copy. */
+  bytes: number;
+  /** When he last kept something there, in seconds since 1970. */
+  used: number;
+  /** What he does otherwise here, in a sentence each. */
+  missed: string[];
+  /** He has a bot on Discord there. */
+  discord: boolean;
+}
+
+export interface BringStatus {
+  /** What is in the folder chosen last, until it is brought. */
+  found: Found | null;
+  /** He is being brought over: how far, in bytes. */
+  bringing: { done: number; total: number } | null;
+  /** Why the last look, or the last bringing, came to nothing. */
+  failed: string | null;
+  /** He was brought over since Fritz started. */
+  brought: boolean;
+}
+
 type Read<T> = (v: unknown) => v is T;
 
 const text: Read<string> = (v): v is string => typeof v === "string";
@@ -170,6 +204,13 @@ const status = only<SetupStatus>({
   choices,
 });
 
+const bring = only<BringStatus>({
+  found: orNull(only<Found>({
+    folder: text, running: flag, conversations: count, documents: count, bytes: count, used: count, missed: listOf(text), discord: flag,
+  })),
+  bringing: orNull(only<{ done: number; total: number }>({ done: count, total: count })), failed: orNull(text), brought: flag,
+});
+
 const parsed = <T>(is: Read<T>) => (v: unknown): T | null => (is(v) ? v : null);
 
 /** The shell's word on each, or null when it isn't one. */
@@ -178,6 +219,7 @@ export const parseSetupModels = parsed(models);
 export const parseSetupOllama = parsed(ollama);
 export const parseBot = parsed(bot);
 export const parsePlaces = parsed(listOf(place));
+export const parseBringStatus = parsed(bring);
 
 /** What a refused command came back with: the shell says why either in one
  * sentence, or with a word for the page as well. */
@@ -259,4 +301,21 @@ export async function openHisPanel(): Promise<void> {
 /** Whether a brain the owner runs is answering on this PC already. */
 export async function brainAlreadyHere(): Promise<boolean> {
   return (await invoke<unknown>(SETUP_CMD.brainAlreadyHere)) === true;
+}
+
+/** How bringing over what he knows stands. */
+export async function bringStatus(): Promise<BringStatus | null> {
+  return parseBringStatus(await invoke<unknown>(SETUP_CMD.bringStatus));
+}
+
+/** Have the owner choose the folder he was run from, in Windows' own
+ * window, and look at what is there. */
+export async function lookToBring(): Promise<BringStatus | null> {
+  return parseBringStatus(await invoke<unknown>(SETUP_CMD.lookToBring));
+}
+
+/** Bring over what was found there: how that stands as it begins.
+ * BRING_STATUS_EVENT tells the rest. */
+export async function bringOver(): Promise<BringStatus | null> {
+  return parseBringStatus(await invoke<unknown>(SETUP_CMD.bringOver));
 }

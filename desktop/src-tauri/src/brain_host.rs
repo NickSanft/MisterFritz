@@ -1058,6 +1058,7 @@ fn made_ready(
     ports: Ports,
     moving: &Moving,
 ) -> Result<(Command, Log), String> {
+    crate::bring::take_in(home).map_err(|e| format!("What was brought over couldn't be put in its place: {e}"))?;
     furnish(home, client_id).map_err(|e| format!("Its folder couldn't be made: {e}"))?;
     back_up(home, version).map_err(|e| format!("Its database couldn't be backed up for this version: {e}"))?;
     let discord = match secrets::discord(home) {
@@ -2097,6 +2098,45 @@ mod tests {
         println!("{}", &fs::read_to_string(home.join(r"logs\brain.log")).unwrap()[log.len()..]);
         assert!(!home.join(MOVE_FILE).exists(), "it was moved");
         assert!(beside.join(r"before-link-1\fritz.db").is_file(), "and copied first");
+        // Everything of his in another folder, as if he had been run from
+        // there, is brought over, and he starts with it.
+        struct Real(Pack);
+        impl crate::setup::Steps for Real {
+            fn take(
+                &self,
+                step: &str,
+                asked: &serde_json::Value,
+                most: Option<Duration>,
+                began: &dyn Fn(Arc<Job>),
+                progress: &mut dyn FnMut(&serde_json::Value),
+            ) -> Result<serde_json::Value, crate::setup::Failed> {
+                let mut c = self.0.command("bring_over.py", passed_on(std::env::vars_os()));
+                c.arg(step);
+                crate::setup::heard(c, asked, most, began, progress)
+            }
+        }
+        let older = beside.join("older");
+        fs::create_dir(&older).unwrap();
+        for name in [".env", "fritz.db", "chroma_store"] {
+            fs::rename(home.join(name), older.join(name)).unwrap();
+        }
+        put(&older.join(r"input\letter.txt"), "Dear Fritz,");
+        put(&home.join("fritz.db"), "");
+        let (again, restarted) = mpsc::channel();
+        let again = Mutex::new(again);
+        let client_id = || crate::settings::peek(|s| s.brain.client_id.clone());
+        let restart = Arc::new(move || lock(&again).send(()).unwrap());
+        let bring = crate::bring::Bring::new(home.clone(), client_id, Arc::new(Real(desk.pack.clone())), restart);
+        println!("{:?}", bring.look(&older));
+        bring.bring(|s| println!("{s:?}")).unwrap();
+        restarted.recv_timeout(LONG).expect("he is brought over");
+        desk.host.ask(Event::Want(true));
+        assert!(desk.host.wait_until(2 * LONG, |s| matches!(s.state, Standing::Running | Standing::Failed)));
+        assert_eq!(desk.host.status().state, Standing::Running);
+        desk.host.ask(Event::Want(false));
+        assert!(desk.host.wait_until(LONG, |s| s.state == Standing::Off));
+        println!("{}", fs::read_to_string(home.join(".env")).unwrap());
+        assert!(home.join(r"input\letter.txt").is_file() && home.join(r"backups\before-bringing-1\fritz.db").is_file());
         fs::remove_dir_all(&beside).unwrap();
     }
 }

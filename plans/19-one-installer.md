@@ -191,6 +191,13 @@ Each is one commit or two, with the owner's review.
     - **A failed fetch goes on from the last whole file.** Within a file it starts again: the model is one of 484 MB.
     - **Discord's voice messages need no ffmpeg.** `faster-whisper` carries a decoder of its own (PyAV), which reads them where there is no ffmpeg. That holds for a brain run from the repository too.
     - **Not shown by the trial on GitHub's machine:** the fetch, which would be 535 MB each time. The three packages were put together by the desk's own code and loaded in the pack's Python here, where they wanted no file the pack or Windows doesn't have.
+  - *As built*, the second, *Bring over what he knows*:
+    - **It replaces what the installed brain has, and never merges.** Two brains each have their own memory of the same person, their own document index and their own schedules, and no rule puts those together well. What was there is set aside whole in `backups\before-bringing-1`.
+    - **The owner chooses the folder in Windows' own window**, and sees what is there before anything is copied. The page never names a folder to the shell.
+    - **The brain's Python copies** (`bring_over.py`), holding the other brain's lock meanwhile, so it can't run or be started. Each database is copied with its logs and looked through, so a brain that was killed loses nothing, and a damaged one is refused.
+    - **Settings come by name, from a list.** A test has every setting the code reads either on it or said to be left, so a new one has to be decided on.
+    - **The token never passes through the step**: the shell reads it there and seals it.
+    - **It takes its place as he starts,** by renames, each of which says what is left to do. He can be cut short at any of them, and a test does so at each. Until it has, Settings changes nothing of his, and what a button there made meanwhile is set aside too, over nothing.
 - **I8. He updates himself (M).** Asked for after 0.6.0 was published.
   - *As built*, version 0.7.0:
     - **Once a day, and on *Look now*, he reads `update.json` from the latest release**, which the workflow writes: the version, and its installer's size and SHA-256. The address and the file's name are made from the version, so it can name nothing but a release of this repository's. Only a higher version counts.

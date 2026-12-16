@@ -5,6 +5,8 @@ const shell = vi.hoisted(() => ({
   answers: {} as Record<string, (args: Record<string, unknown>) => unknown>,
   calls: [] as { cmd: string; args: unknown }[],
   heard: null as ((e: { payload: unknown }) => void) | null,
+  heardBring: null as ((e: { payload: unknown }) => void) | null,
+  unheard: [] as string[],
 }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
@@ -13,9 +15,10 @@ vi.mock("@tauri-apps/api/core", () => ({
   },
 }));
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: async (_: string, heard: typeof shell.heard) => {
-    shell.heard = heard;
-    return () => {};
+  listen: async (event: string, heard: typeof shell.heard) => {
+    if (event === "bring:status") shell.heardBring = heard;
+    else shell.heard = heard;
+    return () => void shell.unheard.push(event);
   },
 }));
 import { createSetup } from "./setupStore";
@@ -254,6 +257,55 @@ describe("the setup store", () => {
     };
     expect(await s.openPanel()).toBe("He isn't running.");
     expect(asked("open_his_panel")).toHaveLength(1);
+  });
+
+  it("follows his being brought over by what the shell says, whatever answers late", async () => {
+    const { none, found, bringing, brought } = fixture.bringSamples;
+    const s = createSetup();
+    const stop = await s.hear();
+    shell.answers.bring_status = () => none;
+    await s.readBring();
+    expect(s.bring()).toEqual(none);
+    shell.answers.look_to_bring = () => found;
+    expect(await s.findHim()).toBeNull();
+    expect(s.bring()).toEqual(found);
+    // Over before its beginning is answered.
+    const late = later();
+    shell.answers.bring_over = () => late.promise;
+    const begun = s.bringHim();
+    shell.heardBring!({ payload: bringing });
+    expect(s.bring()).toEqual(bringing);
+    shell.heardBring!({ payload: { odd: true } });
+    expect(s.bring()).toEqual(bringing);
+    shell.heardBring!({ payload: brought });
+    late.answer(bringing);
+    expect(await begun).toBeNull();
+    expect(s.bring()).toEqual(brought);
+    for (const [cmd, act] of [["look_to_bring", s.findHim], ["bring_over", s.bringHim]] as const) {
+      shell.answers[cmd] = () => {
+        throw "No.";
+      };
+      expect(await act()).toBe("No.");
+    }
+    shell.answers.bring_status = () => {
+      throw "No.";
+    };
+    await s.readBring();
+    expect(s.bring()).toEqual(brought);
+    shell.answers.bring_status = () => ({ odd: true });
+    await s.readBring();
+    expect(s.bring()).toEqual(brought);
+    // Two asked at once: the first answer is the later word.
+    const slow = later();
+    shell.answers.bring_status = () => slow.promise;
+    const old = s.readBring();
+    shell.answers.bring_status = () => found;
+    await s.readBring();
+    slow.answer(none);
+    await old;
+    expect(s.bring()).toEqual(found);
+    stop();
+    expect(shell.unheard.sort()).toEqual(["bring:status", "setup:models"]);
   });
 
   it("asks once at a time whether a brain is here, and takes no answer for a no", async () => {

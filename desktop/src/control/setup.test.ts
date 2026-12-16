@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
 import {
-  EYES, GW2_PERMISSIONS, MINDS, MIND_NEEDS, PAGES, SETUP_CMD, SETUP_MODELS_EVENT, TOKENS, UNITS, failure, parseBot, parsePlaces, parseSetupModels,
-  parseSetupOllama, parseSetupStatus, setupArgs, type Choice,
+  BRING_STATUS_EVENT, EYES, GW2_PERMISSIONS, MINDS, MIND_NEEDS, PAGES, SETUP_CMD, SETUP_MODELS_EVENT, TOKENS, UNITS, failure, parseBot,
+  parseBringStatus, parsePlaces, parseSetupModels, parseSetupOllama, parseSetupStatus, setupArgs, type Choice,
 } from "./setup";
 
 describe("setting him up, by the shell's contract", () => {
@@ -23,6 +23,7 @@ describe("setting him up, by the shell's contract", () => {
       expect(Object.keys(its[key] ?? {}), key).toEqual(c.args);
     }
     expect(SETUP_MODELS_EVENT).toBe(fixture.events.setupModels);
+    expect(BRING_STATUS_EVENT).toBe(fixture.events.bringStatus);
     expect([...MINDS]).toEqual(fixture.setupMinds);
     expect(MIND_NEEDS).toEqual(fixture.setupNeeds);
     expect(EYES).toBe(fixture.setupEyes);
@@ -84,6 +85,18 @@ describe("setting him up, by the shell's contract", () => {
     }
     for (const more of [{ messageContent: "on" }, { owner: "Nick" }, { owner: { id: 1, name: "Nick" } }, { applicationId: 1 }]) {
       expect(parseBot({ ...samples.bot, ...more }), JSON.stringify(more)).toBeNull();
+    }
+  });
+
+  it("reads how bringing him over stands, and takes nothing else for it", () => {
+    for (const s of Object.values(fixture.bringSamples)) expect(parseBringStatus(s)).toEqual(s);
+    const { found } = fixture.bringSamples;
+    for (const bad of [
+      null, "found", { ...found, extra: 1 }, { ...found, brought: null }, { ...found, failed: 1 }, { ...found, bringing: { done: 1 } },
+      { ...found, bringing: { done: -1, total: 1 } }, ...[{ used: "today" }, { missed: "none" }, { missed: [1] }, { running: 0 }, { running: null },
+        { conversations: 1.5 }, { folder: null }, { discord: "the token" }, { discord: null }].map((more) => ({ ...found, found: { ...found.found, ...more } })),
+    ]) {
+      expect(parseBringStatus(bad), JSON.stringify(bad)).toBeNull();
     }
   });
 

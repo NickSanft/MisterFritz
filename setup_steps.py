@@ -37,6 +37,7 @@ from __future__ import annotations
 import http.client
 import ipaddress
 import json
+import os
 import re
 import sys
 import urllib.error
@@ -374,9 +375,11 @@ def _print(event: str, fields: dict) -> None:
     print(json.dumps({"event": event, **fields}), flush=True)
 
 
-def main(argv: list[str]) -> int:
-    if len(argv) != 1 or argv[0] not in STEPS:
-        print(f"usage: python setup_steps.py {'|'.join(STEPS)}   (its JSON on standard input)", file=sys.stderr)
+def main(argv: list[str], steps: dict[str, Callable[[dict, Say], dict]] = STEPS) -> int:
+    """One of `steps`, for the program that has them (this one, or bring_over.py)."""
+    if len(argv) != 1 or argv[0] not in steps:
+        program = os.path.basename(sys.argv[0])
+        print(f"usage: python {program} {'|'.join(steps)}   (its JSON on standard input)", file=sys.stderr)
         return 2
     try:
         try:
@@ -385,7 +388,7 @@ def main(argv: list[str]) -> int:
             asked = None
         if not isinstance(asked, dict):
             raise Failed("bad_input", "Standard input wasn't one JSON object.")
-        done = STEPS[argv[0]](asked, lambda progress: _print("progress", progress))
+        done = steps[argv[0]](asked, lambda progress: _print("progress", progress))
     except Failed as e:
         _print("failed", {"why": e.why, "say": e.say})
         return 1
