@@ -3,11 +3,16 @@
  * for, and where the answers go. The sections' own tests cover each
  * section; this covers the window's wiring of them.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, waitFor, within } from "@solidjs/testing-library";
 import fixture from "../avatar/wire.fixture.json";
 import { App } from "./App";
+import { openFigure } from "./figure";
+import { Turntable } from "./turntable";
 import { AUTOSTART_DOES, HOTKEY_DOES, PTT_MUTED_LINE } from "./view";
+
+/** Settings › Model's turntable draws with WebGL, which a test hasn't. */
+vi.mock("./figure", () => ({ openFigure: vi.fn() }));
 
 type Args = Record<string, unknown>;
 
@@ -272,6 +277,40 @@ describe("the control window", () => {
     expect(view.queryByText(/^Working on /)).toBeNull();
   });
 
+  it("has him to turn round in Settings › Model, in the theme, and in what he loads next", async () => {
+    const figure = {
+      turntable: new Turntable(), load: vi.fn(async () => {}), wear: vi.fn(), strike: vi.fn(), resize: vi.fn(), see: vi.fn(), attend: vi.fn(), stir: vi.fn(), close: vi.fn(),
+    };
+    vi.mocked(openFigure).mockReturnValue(figure as never);
+    let seen = () => {};
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(cb: (e: { isIntersecting: boolean }[]) => void) {
+        seen = () => cb([{ isIntersecting: true }]);
+      }
+      observe() {}
+      disconnect() {}
+    });
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    // Windows asks for less motion, and the file isn't the one he loaded.
+    Object.assign(window, { matchMedia: (media: string) => ({ matches: true, media, addEventListener() {}, removeEventListener() {} }) });
+    answers.avatar_model = () => ({ ...MODEL, found: true, bytes: 5, changed: true });
+    try {
+      const { findByRole, findByText, unmount } = render(() => <App />);
+      const stage = await findByRole("slider", { name: "Turn him round" });
+      expect(stage.closest("section")?.id).toBe("model");
+      seen();
+      await waitFor(() => expect(figure.load).toHaveBeenCalledOnce());
+      await waitFor(() => expect(figure.wear).toHaveBeenCalledWith(SETTINGS.theme, 0));
+      expect(await findByText(/load it again and he wears it/)).toBeInTheDocument();
+      emit(fixture.events.loaded, null);
+      await waitFor(() => expect(figure.load).toHaveBeenCalledTimes(2));
+      unmount();
+      expect(figure.close).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("a hotkey's refusal outlives a change to another setting", async () => {
     const why = "Another app already uses Ctrl+Alt+K: pick another.";
     answers.set_hotkey = () => {
@@ -467,8 +506,7 @@ describe("the first run in the control window", () => {
     fireEvent.click(view.getByRole("button", { name: "Skip setup" }));
     // And the same rows in Settings › Model.
     const model = view.container.querySelector("section#model")!;
-    fireEvent.click(model.querySelector("button")!);
-    fireEvent.click([...model.querySelectorAll("button")].find((b) => b.textContent === "Load")!);
+    for (const name of ["Open", "Load"]) fireEvent.click([...model.querySelectorAll("button")].find((b) => b.textContent === name)!);
     await waitFor(() => expect(asked("reload_model")).toHaveLength(2));
     expect(asked("open_folder")).toHaveLength(2);
   });

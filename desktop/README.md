@@ -920,8 +920,19 @@ The first of these that loads:
    byte for byte. The tests use it too.
 
 So to see his own body, move your model out of that folder (and clear
-`avatar.vrmPath`, if you set it), then load him again. Settings › Model says which he wears, and why when it isn't the one
-you meant.
+`avatar.vrmPath`, if you set it), then load him again. Settings › Model
+says which he wears, and why when it isn't the one you meant.
+
+It also has him to turn round: drag him, or use *Front*, *Side* and *Back*;
+**+** comes closer, and then a drag up or down moves over him. It is he who
+turns, so his coat's tails swing. The poses bend what is hard to make (his
+shoulders, elbows and hands) and are only for looking at: he never takes one
+on the desktop. He is drawn with the desk's own lights, tint and motion
+([`src/avatar/stage.ts`](src/avatar/stage.ts)) by
+[`src/control/figure.ts`](src/control/figure.ts), which is loaded, three.js
+and all, only once that section is in view. He holds still, and nothing is
+drawn, 20 seconds after you last touched him, or as soon as the section is
+out of view, or another window is in use and the pointer isn't over him.
 
 ## His own body (plan 18, under way)
 

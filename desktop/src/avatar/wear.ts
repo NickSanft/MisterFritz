@@ -11,6 +11,13 @@ import { vrmFetchError, type Wearing } from "./status";
 /** The models that ship with the app, in public/. */
 export type Shipped = Exclude<Wearing, "export">;
 
+/** One of them, as the app has it. */
+export async function shipped(name: Shipped): Promise<ArrayBuffer> {
+  const r = await fetch(`/${name}.vrm`);
+  if (!r.ok) throw new Error(`/${name}.vrm: ${r.status}`);
+  return r.arrayBuffer();
+}
+
 export interface Sources<T> {
   /** The owner's model; rejects with "none" when there isn't one. */
   owners(): Promise<ArrayBuffer>;

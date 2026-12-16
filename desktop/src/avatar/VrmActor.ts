@@ -58,6 +58,18 @@ export interface Arms {
   crook: number;
 }
 
+/** How he holds himself: each bone's turns from the T-pose, in radians, as a
+ * VRM 1.0 rig has them. A bone it leaves out hangs as he stands. The bones
+ * his breathing and his gaze turn are theirs, so none of them is here; and
+ * his hips' turn about Y is his sway's, whatever a pose says. */
+export type Pose = Readonly<Partial<Record<
+  Exclude<VRMHumanBoneName, "chest" | "upperChest" | "leftShoulder" | "rightShoulder" | "head">,
+  readonly [x: number, y: number, z: number]
+>>>;
+
+/** Seconds he takes to most of the way into a pose. */
+export const POSE_TAU = 0.18;
+
 /** Any model's: a little out from its sides, to clear whatever it wears. */
 export const ARMS: Arms = Object.freeze({ down: 1.22, back: 0, bend: 0.12, crook: 0 });
 /** His own body's: where his proportion table hangs them, which his coat
@@ -134,6 +146,9 @@ export class VrmActor {
   private readonly faceNames = new Map<string, string | null>();
   private glance = 0;
   private tilt = 0;
+  /** The bones `strike` has moved: how each hangs as he stands, and where it
+   * is going. */
+  private readonly posed = new Map<THREE.Object3D, { rest: THREE.Vector3; to: THREE.Vector3 }>();
   private crown: number | null = null;
   /** His shape standing at rest, in world metres (hitShape.ts): measured
    * once, from his own vertices. */
@@ -236,6 +251,7 @@ export class VrmActor {
   /** Advance the idle by `dt` seconds. */
   update(dt: number): void {
     this.t += dt;
+    this.hold(dt);
     this.breathe();
     this.look(dt);
     this.blink(dt);
@@ -255,6 +271,41 @@ export class VrmActor {
       for (const m of this.boundRim) m.parametricRimColorFactor.add(this.tint.glow);
       for (const m of this.boundOutline) m.outlineColorFactor.lerp(this.tint.toward, OUTLINE_MIX);
     }
+  }
+
+  /** Hold himself so from here on (null: standing). He eases into it over
+   * the next frames, or is there at the next one with no motion. */
+  strike(pose: Pose | null): void {
+    for (const p of this.posed.values()) p.to.copy(p.rest);
+    for (const [name, [x, y, z]] of Object.entries(pose ?? {})) {
+      const bone = this.bone(name as VRMHumanBoneName);
+      if (!bone) continue;
+      let p = this.posed.get(bone);
+      if (!p) {
+        const { rotation: r } = bone;
+        p = { rest: new THREE.Vector3(r.x, r.y, r.z), to: new THREE.Vector3() };
+        this.posed.set(bone, p);
+      }
+      p.to.set(x * this.k, y, z * this.k);
+    }
+  }
+
+  private hold(dt: number): void {
+    const step = this.motion === 0 && dt > 0 ? Infinity : dt;
+    for (const [{ rotation: r }, { to }] of this.posed) {
+      r.set(approach(r.x, to.x, step, POSE_TAU), approach(r.y, to.y, step, POSE_TAU), approach(r.z, to.z, step, POSE_TAU));
+    }
+  }
+
+  /** Whether his eyes are on their way shut or open again. */
+  get blinking(): boolean {
+    return this.blinkAt >= 0;
+  }
+
+  /** Let his hair and his coat hang as they were made to, still: after a
+   * jump, which would otherwise throw them. */
+  settle(): void {
+    this.vrm.springBoneManager?.reset();
   }
 
   /** Look this way (degrees; right and up positive, as the page sees it).
@@ -406,8 +457,9 @@ export class VrmActor {
     this.placeLookTarget();
   }
 
-  /** A metre out from his eyes, along `eyes`, in the world (where he faces
-   * +Z and the page's right is +X). */
+  /** A metre out from his eyes, along `eyes`, ahead of him whichever way
+   * what he stands on is turned (as he is made he faces +Z, and the page's
+   * right is +X). */
   private placeLookTarget(): void {
     const head = this.vrm.humanoid?.getRawBoneNode("head");
     if (!head) return;
@@ -415,11 +467,14 @@ export class VrmActor {
     origin.y += EYES_ABOVE_HEAD;
     const yaw = this.eyes.yaw * RAD;
     const pitch = this.eyes.pitch * RAD;
-    this.lookTarget.position.set(
-      origin.x + Math.sin(yaw) * Math.cos(pitch),
-      origin.y + Math.sin(pitch),
-      origin.z + Math.cos(yaw) * Math.cos(pitch),
+    const out = this.lookTarget.position.set(
+      Math.sin(yaw) * Math.cos(pitch),
+      Math.sin(pitch),
+      Math.cos(yaw) * Math.cos(pitch),
     );
+    const on = this.vrm.scene.parent;
+    if (on) out.applyQuaternion(on.getWorldQuaternion(new THREE.Quaternion()));
+    out.add(origin);
     this.lookTarget.updateMatrixWorld();
   }
 

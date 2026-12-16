@@ -60,6 +60,8 @@ describe("the control window's wire", () => {
     expect(Object.keys(args.openFolder("logs"))).toEqual(c.openFolder.args);
     expect(CMD.reloadModel).toBe(c.reloadModel.name);
     expect(c.reloadModel.args).toEqual([]);
+    expect(CMD.modelBytes).toBe(c.modelBytes.name);
+    expect(c.modelBytes.args).toEqual([]);
     expect(CMD.mode).toBe(c.mode.name);
     expect(fixture.modeRequests).toContain(args.mode("arrange").mode);
   });

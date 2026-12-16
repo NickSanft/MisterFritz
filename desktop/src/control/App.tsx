@@ -36,6 +36,7 @@ import { Updates, type UpdatesProps } from "./sections/Updates";
 import { StartWithWindows, type StartWithWindowsProps } from "./sections/Autostart";
 import { Brain } from "./sections/Brain";
 import { Gw2, type Gw2Props } from "./sections/Gw2";
+import { HisFigure } from "./sections/HisFigure";
 import { HisSetup } from "./sections/HisSetup";
 import { Hotkeys, type HotkeysProps } from "./sections/Hotkeys";
 import { Layout } from "./sections/Layout";
@@ -53,6 +54,9 @@ export function App(): JSX.Element {
   const [status, setStatus] = createSignal<AvatarStatus | null>(null);
   const [settings, setSettings] = createSignal<ControlSettings | null>(null);
   const [model, setModel] = createSignal<ModelInfo | null>(null);
+  /** Models he has loaded since this window opened: his figure in Settings ›
+   * Model puts each on too. */
+  const [loads, setLoads] = createSignal(0);
   const [version, setVersion] = createSignal("");
   const [problem, setProblem] = createSignal<string | null>(null);
   const [link, setLink] = createSignal<LinkStatus | null>(null);
@@ -331,7 +335,10 @@ export function App(): JSX.Element {
     }));
     // The avatar's page has loaded a model (at start, or after Load): what it
     // wears now, and why if not the export.
-    unlisten.push(listen<unknown>(LOADED_EVENT, () => void avatarModel().then(setModel, () => {})));
+    unlisten.push(listen<unknown>(LOADED_EVENT, () => {
+      setLoads((n) => n + 1);
+      void avatarModel().then(setModel, () => {});
+    }));
     // The owner may have dropped a model in the folder since: look again
     // whenever the window comes forward.
     window.addEventListener("focus", onFocus);
@@ -564,6 +571,7 @@ export function App(): JSX.Element {
               title="What he looks like"
               desc="His own body, or a VRM model of yours in its place."
             >
+              <HisFigure theme={settings()?.theme ?? null} lessMotion={lessMotion()} loads={loads()} changed={model()?.changed ?? false} />
               <ModelRows {...modelProps()} />
             </Section>
 

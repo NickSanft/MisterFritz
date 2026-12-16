@@ -6,7 +6,7 @@ import { ARMS, HIS_ARMS, VrmActor } from "./VrmActor";
 import fixture from "./wire.fixture.json";
 import { asVrm0, fritzBytes, placeholderBytes, standInForImages } from "./testModels";
 import { WEARINGS } from "./status";
-import { loadAs, wear, type Shipped, type Sources } from "./wear";
+import { loadAs, shipped, wear, type Shipped, type Sources } from "./wear";
 
 /** Sources that hand over names for bytes, the named ones broken: reading
  * it fails ("missing") or parsing it does ("broken"). */
@@ -92,11 +92,19 @@ describe("which model he wears", () => {
     expect(bad.error).toBeTruthy();
   });
 
+  it("reads what ships with the app, and says which isn't there", async () => {
+    const has = fritzBytes();
+    const asked = vi.fn(async (url: string) => (url === "/fritz.vrm" ? new Response(has) : new Response(null, { status: 404 })));
+    vi.stubGlobal("fetch", asked);
+    expect((await shipped("fritz")).byteLength).toBe(has.byteLength);
+    await expect(shipped("placeholder")).rejects.toThrow("/placeholder.vrm: 404");
+  });
+
   it("is how his page loads him, and what it tells the shell", () => {
     // main.ts runs only in his window, so its wiring is read here.
     const main = readFileSync(fileURLToPath(new URL("./main.ts", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
     expect(main).toContain("await wear({\n    owners: fetchOwnersModel,\n    shipped,\n    load: loadAs,\n  });");
-    expect(main).toContain("fetch(`/${name}.vrm`);\n  if (!r.ok) throw");
+    expect(main).toContain('import { loadAs, shipped, wear } from "./wear";');
     expect(main).toContain("await reportLoaded(wearing, error);");
   });
 });

@@ -516,21 +516,28 @@ async fn avatar_status(app: AppHandle) -> OverlayStatus {
 #[tauri::command]
 async fn avatar_vrm() -> Result<tauri::ipc::Response, String> {
     let path = model_path(&settings::get());
-    let stamp = stamp(&path);
-    *HANDED.lock().unwrap_or_else(|e| e.into_inner()) = Some(ModelFile {
-        path: path.clone(),
-        stamp,
-    });
-    let size = stamp.ok_or_else(|| "none".to_owned())?.len;
+    let file = ModelFile { stamp: stamp(&path), path };
+    *HANDED.lock().unwrap_or_else(|e| e.into_inner()) = Some(file.clone());
+    owners_model(&file).map(tauri::ipc::Response::new)
+}
+
+/// The same bytes for Settings › Model, which has him to turn round. Not
+/// kept as handed over: what Settings looks at isn't what he wears.
+#[tauri::command]
+async fn model_bytes(webview: tauri::Webview) -> Result<tauri::ipc::Response, String> {
+    from_the_control(webview.label())?;
+    let path = model_path(&settings::get());
+    owners_model(&ModelFile { stamp: stamp(&path), path }).map(tauri::ipc::Response::new)
+}
+
+/// The owner's model's bytes, or "none" when there is no file, or why they
+/// can't be had.
+fn owners_model(file: &ModelFile) -> Result<Vec<u8>, String> {
+    let size = file.stamp.ok_or_else(|| "none".to_owned())?.len;
     if size > MAX_VRM_BYTES {
-        return Err(format!(
-            "{} is larger than {MAX_VRM_BYTES} bytes",
-            path.display()
-        ));
+        return Err(format!("{} is larger than {MAX_VRM_BYTES} bytes", file.path.display()));
     }
-    std::fs::read(&path)
-        .map(tauri::ipc::Response::new)
-        .map_err(|e| e.to_string())
+    std::fs::read(&file.path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -2141,6 +2148,7 @@ pub fn run() {
             cursor_now,
             set_parked,
             avatar_model,
+            model_bytes,
             open_folder,
             reload_model,
             avatar_loaded,
@@ -2715,6 +2723,36 @@ mod tests {
         assert_eq!(super::take_report("placeholder", None).unwrap().file, None, "taken");
     }
 
+    /// The owner's model is read whole, for the page and for Settings alike,
+    /// unless there is none or it is too large.
+    #[test]
+    fn the_owners_model_is_read_if_it_can_be() {
+        let dir = std::env::temp_dir().join(format!("fritz-model-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("fritz.vrm");
+        std::fs::write(&path, b"glTF").unwrap();
+        let of = |stamp| super::owners_model(&super::ModelFile { path: path.clone(), stamp });
+        assert_eq!(of(super::stamp(&path)), Ok(b"glTF".to_vec()));
+        assert_eq!(of(None), Err("none".to_owned()));
+        let large = super::Stamp { len: super::MAX_VRM_BYTES + 1, modified: None };
+        assert!(of(Some(large)).unwrap_err().contains("is larger than"));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(of(Some(super::Stamp { len: 4, modified: None })).is_err(), "gone since");
+    }
+
+    /// Settings looks at the model without its being taken for what he
+    /// loaded: only the page's own read is kept.
+    #[test]
+    fn looking_at_the_model_in_settings_is_not_wearing_it() {
+        let src = include_str!("lib.rs").replace("\r\n", "\n");
+        let body = |name: &str| {
+            let cmd = &src[src.find(&format!("async fn {name}(")).unwrap()..];
+            cmd[..cmd.find("\n}\n").unwrap()].to_owned()
+        };
+        assert!(body("avatar_vrm").contains("HANDED"));
+        assert!(!body("model_bytes").contains("HANDED"));
+    }
+
     #[test]
     fn the_pages_report_is_checked() {
         assert!(super::wearing_from("a hat", None).is_err());
@@ -3113,6 +3151,7 @@ mod tests {
             ("look_for_update", "from_the_control"),
             ("update_fritz", "from_the_control"),
             ("avatar_answering", "from_the_avatar"),
+            ("model_bytes", "from_the_control"),
             ("brain_host_status", "from_the_control"),
             ("set_brain_hosted", "from_the_control"),
             ("restart_brain", "from_the_control"),

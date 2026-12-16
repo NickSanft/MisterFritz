@@ -333,13 +333,13 @@ The face does need four code changes (M3):
   - **`review.py`** (run headless) renders orthographic front, side, back and three-quarter views with head-unit guide lines, in his rest pose and in a bow, reading and a snap. Silhouettes come from the alpha channel, so they don't depend on the render engine.
   - It writes `metrics.json`, which gates the export: height and head count, the width and depth of every ring his clothes follow against the table, the hem, knee and fingertip heights, the budgets above, no non-manifold edges on closed parts, no self-intersection in the rest pose (a sleeve resting against his side is counted apart, with its own limit: the table draws his arm 2 cm into his side), the shoulder ring at rest keeping at least 0.9 of its T-pose girth, and each silhouette matching the table's outline, tails included (intersection over union at least 0.92).
   - Workbench renders need a GPU context, which a logged-in desktop has. Whether EEVEE renders headless on Windows in 5.x is unverified; Cycles on the CPU always works and is the fallback.
-  - **The truth:** a dev-only viewer page, `desktop/model/viewer.html`, on the Vite dev server. It loads the file with the app's own three-vrm and MToon. In the browser pane it shows stills from every side, at desk scale (420 and 850 px tall) and with each accent, and plays clips. It stays out of the build with no config change (`vite.config.ts` lists its inputs explicitly), and out of `check-paced.mjs`'s pages.
+  - **The truth:** him in Settings › Model, to turn round (`desktop/src/control/figure.ts`), in what he wears and with the theme's accent, by the app's own three-vrm and MToon. The owner asked for it in place of the dev-only page first planned here (`desktop/model/viewer.html`). It puts him in the deformation poses, and can play his clips once he has some.
   - **The owner's checkpoints:**
     - **C0,** before Blender is installed: a 2-D model sheet (front, side, back) drawn from the proportion table and shown in the browser pane. Proportions are cheapest to change here;
     - **C1:** the grey mannequin's silhouettes, with the numbers;
     - **C2:** clothed, in flat black only. The brief's own test: does he read as a butler;
     - **C3:** a flat-colour turnaround, and the hands close up in four poses;
-    - **C4:** the viewer's stills at desk scale, with the deformation poses;
+    - **C4:** him in Settings › Model, from every side, in the deformation poses;
     - **C5:** the last pass, after the owner's fixes.
   - Every picture stays in the scratch folder and is never committed.
 
@@ -532,8 +532,8 @@ When an act says `place` with a card:
     not a hinge: he is seen from the front, where a tail swinging only forward and back hardly shows, so each may
     also swing a little out to its own side (and hardly at all in toward the other).
     Then, as the owner saw nothing of them from the front, his tails were made longer and flared (§ The look),
-    and not let in toward each other at all. Next, in place of a viewer for developers alone, the owner asked for
-    a model of him in Settings that they can turn; the stills and the poses go with it.
+    and not let in toward each other at all. Last, in place of a viewer for developers alone, the owner asked for
+    a model of him in Settings that they can turn. It has the poses: his arms out and up, a bow, a stride and fists.
   - Revisions continue until the owner is happy, each its own commit.
 - **M3, the face (model + desk, M).**
   - The glyph texture, the three layers, every bind above, and lookAt type expression.

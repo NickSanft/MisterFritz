@@ -37,7 +37,7 @@ import { PacedLoop } from "./PacedLoop";
 import { VrmActor } from "./VrmActor";
 import { watchTheme } from "../divora/theme";
 import type { Theme } from "../shared/settings";
-import { tintFor } from "./tint";
+import { FOV, FPS, dress as dressAs, lights, pixelRatio } from "./stage";
 import { VRMUtils } from "@pixiv/three-vrm";
 import { HEADROOM, MARGIN, frameSpan } from "./framing";
 import { keyAction } from "./keys";
@@ -79,7 +79,7 @@ import { createBubble } from "./BubbleView";
 import { watchMuted } from "./muted";
 import { LevelMeter } from "./meter";
 import { INITIAL, cancelFirst, pressOf, reduce, type TurnEvent, type TurnView } from "./state";
-import { loadAs, wear, type Shipped } from "./wear";
+import { loadAs, shipped, wear } from "./wear";
 import { HitPublisher, shapeNow, stamped } from "./hitShape";
 import { fetchPage, hitArgs, sendHitRects } from "./hitWire";
 import {
@@ -96,8 +96,6 @@ import {
   type AvatarStatus,
 } from "./status";
 
-const FPS = 30;
-const FOV = 22;
 /** How often the page beats while arranging; the lease misses three. */
 const BEAT_MS = 1000;
 
@@ -115,17 +113,9 @@ const renderer = new THREE.WebGLRenderer({
 renderer.setClearColor(0x000000, 0);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-/** Device pixels per CSS pixel, capped: follows the monitor he stands on. */
-function pixelRatio(): number {
-  return Math.min(window.devicePixelRatio || 1, 2);
-}
-
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 20);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x404048, 1.2));
-const sun = new THREE.DirectionalLight(0xffffff, Math.PI);
-sun.position.set(0.6, 1.2, 1.5);
-scene.add(sun);
+scene.add(...lights());
 
 let actor: VrmActor | null = null;
 let status: AvatarStatus | null = null;
@@ -278,14 +268,8 @@ void listen<unknown>(PTT_LEVEL_EVENT, (e) => {
   if (l !== null) meter.hear(l.press, l.level, performance.now());
 });
 
-/** Tint `a` and set its motion from the theme (none heard yet: as he was). */
-function dress(a: VrmActor): void {
-  a.setMotion(motionFactor);
-  if (theme) {
-    const t = tintFor(theme);
-    a.setTint(t.outline, t.rim, t.rimStrength);
-  }
-}
+/** Tint `a` and set its motion from the theme. */
+const dress = (a: VrmActor): void => dressAs(a, theme, motionFactor);
 
 function fit(): void {
   if (renderer.getPixelRatio() !== pixelRatio()) renderer.setPixelRatio(pixelRatio());
@@ -396,13 +380,6 @@ function draw(): void {
     hits.resume();
     loop.start();
   } else if (!on && loop.running) loop.stop();
-}
-
-/** A model that ships with the app. */
-async function shipped(name: Shipped): Promise<ArrayBuffer> {
-  const r = await fetch(`/${name}.vrm`);
-  if (!r.ok) throw new Error(`/${name}.vrm: ${r.status}`);
-  return r.arrayBuffer();
 }
 
 /** The owner's model, else his own body, else the placeholder (wear.ts);

@@ -255,6 +255,84 @@ input {
   font-size: var(--t-sm);
 }
 
+/* ---------- Him, to turn round (sections/HisFigure.tsx) ---------- */
+.figure {
+  padding: var(--s4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.figure + .row {
+  border-top: 1px solid var(--line);
+}
+
+/* Lighter in the middle, so his black coat shows on the dark moods too. */
+.figure-view {
+  position: relative;
+}
+
+.figure-stage {
+  height: 420px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: radial-gradient(ellipse at 50% 45%, var(--surface-4), var(--surface-2) 75%);
+  cursor: grab;
+  user-select: none;
+  /* A finger's up and down are the page's, until it can move over him. */
+  touch-action: pan-y;
+}
+
+.figure-stage.is-closer {
+  touch-action: none;
+}
+
+.figure-stage:active {
+  cursor: grabbing;
+}
+
+.figure-stage:focus-visible {
+  outline: none;
+  border-color: var(--indigo);
+  box-shadow: 0 0 0 3px rgba(124, 92, 246, 0.3);
+}
+
+.figure-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.figure-word {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: var(--s5);
+  color: var(--text-mid);
+  font-size: var(--t-sm);
+  overflow-wrap: anywhere;
+  /* He is still turned through it. */
+  pointer-events: none;
+}
+
+.figure-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
+.figure-hint {
+  margin: 0;
+  color: var(--text-mid);
+  font-size: var(--t-sm);
+}
+
 /* ---------- The first run (Wizard.tsx) ---------- */
 /* In place of the sections: a rail of the steps, the step, and a footer of
    Skip, Back and Continue, after DivoraVoice's first-run layout. Nothing

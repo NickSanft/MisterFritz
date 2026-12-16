@@ -1,0 +1,203 @@
+/**
+ * Him on the turntable in Settings › Model: what he wears, drawn with the
+ * desk's own lights and tint (src/avatar/stage.ts), to be turned round.
+ *
+ * It is he who turns, not the camera, so his coat's tails swing as he is
+ * spun and his back is in the light. He moves only for STIRS_S after he was
+ * last touched, and only while this window is the one in use: then he holds
+ * still and nothing is drawn. Closing Settings only hides its window, and
+ * Chromium is told never to slow a hidden one here, so nothing else would
+ * stop him.
+ *
+ * three.js is large and few who open Settings look at this, so the section
+ * (sections/HisFigure.tsx) loads this module only once he is in view.
+ */
+import * as THREE from "three";
+import { VRMUtils } from "@pixiv/three-vrm";
+import { invoke } from "@tauri-apps/api/core";
+import { PacedLoop } from "../avatar/PacedLoop";
+import { MARGIN, frameSpan } from "../avatar/framing";
+import { FOV, FPS, dress, lights, pixelRatio } from "../avatar/stage";
+import type { VrmActor } from "../avatar/VrmActor";
+import { loadAs, shipped, wear, type Sources } from "../avatar/wear";
+import { browserClock, type Clock } from "../shared/clock";
+import type { Theme } from "../shared/settings";
+import { CMD } from "./api";
+import type { NamedPose } from "./poses";
+import { Turntable } from "./turntable";
+
+/** Seconds he goes on moving once he was last touched. */
+export const STIRS_S = 20;
+const RAD = Math.PI / 180;
+
+/** What this needs of three's renderer; tests hand it a fake. */
+export type Renderer = Pick<THREE.WebGLRenderer, "setSize" | "setPixelRatio" | "render" | "dispose" | "forceContextLoss">;
+
+export class Figure {
+  readonly turntable = new Turntable();
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 20);
+  private readonly stand = new THREE.Group();
+  private readonly loop: PacedLoop;
+  private actor: VrmActor | null = null;
+  private span = { bottom: 0, top: 1 };
+  private theme: Theme | null = null;
+  private motion = 1;
+  private pose: NamedPose | null = null;
+  private seen = false;
+  private attended = true;
+  private closed = false;
+  /** Seconds until he holds still. */
+  private left = 0;
+  /** He has been put in a pose since the last frame. */
+  private struck = false;
+  /** He has been put on since the last frame: wherever the last one was
+   * turned, which would throw this one's coat and hair. */
+  private fresh = false;
+  /** Loads one at a time, in the order asked for. */
+  private loading: Promise<void> = Promise.resolve();
+
+  constructor(
+    private readonly renderer: Renderer,
+    private readonly from: Sources<VrmActor>,
+    clock: Clock = browserClock,
+  ) {
+    this.scene.add(...lights(), this.stand);
+    this.loop = new PacedLoop((dt) => this.tick(dt), FPS, clock);
+  }
+
+  /** Put him in the model that is there now: at first, and each time he has
+   * loaded one on the desktop. Rejects when nothing loads, the last one
+   * kept. */
+  load(): Promise<void> {
+    const next = async (): Promise<void> => {
+      if (this.closed) return;
+      const { model } = await wear(this.from);
+      if (this.closed) {
+        VRMUtils.deepDispose(model.vrm.scene);
+        return;
+      }
+      this.drop();
+      this.actor = model;
+      this.span = model.bounds();
+      dress(model, this.theme, this.motion);
+      if (this.pose) model.strike(this.pose.pose);
+      this.stand.add(model.vrm.scene);
+      this.fresh = true;
+      this.stir();
+    };
+    this.loading = this.loading.then(next, next);
+    return this.loading;
+  }
+
+  wear(theme: Theme, motion: number): void {
+    this.theme = theme;
+    this.motion = motion;
+    if (this.actor) dress(this.actor, theme, motion);
+    this.stir();
+  }
+
+  strike(pose: NamedPose): void {
+    this.pose = pose;
+    this.actor?.strike(pose.pose);
+    this.turntable.room(pose.tall ?? 1);
+    this.struck = true;
+    this.stir();
+  }
+
+  /** The stage is this many CSS pixels now. */
+  resize(width: number, height: number): void {
+    const [w, h] = [Math.max(1, width), Math.max(1, height)];
+    this.renderer.setPixelRatio(pixelRatio());
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    // Sizing the canvas clears it, and the next frame is a timer away.
+    if (this.actor) this.draw();
+    this.stir();
+  }
+
+  /** Whether any of him is in view. */
+  see(on: boolean): void {
+    this.seen = on;
+    if (on) this.stir();
+    else this.loop.stop();
+  }
+
+  /** Whether anyone is looking, as far as can be told: not, he is drawn
+   * only until he is where he was put. */
+  attend(on: boolean): void {
+    this.attended = on;
+    if (on) this.stir();
+    else this.left = 0;
+  }
+
+  /** He was touched, or changed: he moves for a while. */
+  stir(): void {
+    this.left = this.attended ? STIRS_S : 0;
+    if (this.seen && this.actor) this.loop.start();
+  }
+
+  close(): void {
+    this.closed = true;
+    this.loop.stop();
+    this.drop();
+    this.renderer.dispose();
+    // Chromium keeps only so many contexts, and frees one when it likes.
+    this.renderer.forceContextLoss();
+  }
+
+  private drop(): void {
+    if (!this.actor) return;
+    this.stand.remove(this.actor.vrm.scene);
+    VRMUtils.deepDispose(this.actor.vrm.scene);
+    this.actor = null;
+  }
+
+  private tick(dt: number): void {
+    const { actor, turntable } = this;
+    if (!actor) return;
+    // With no motion nothing eases, and nothing of his is thrown by it.
+    const jumps = this.fresh || (this.motion === 0 && (this.struck || !turntable.still));
+    turntable.step(this.motion === 0 ? Infinity : dt);
+    this.struck = this.fresh = false;
+    this.stand.rotation.y = turntable.at.yaw * RAD;
+    actor.update(dt);
+    if (jumps) actor.settle();
+    this.draw();
+    this.left -= dt;
+    // Never on his way somewhere, nor with his eyes shut.
+    if (this.left <= 0 && turntable.still && !actor.blinking) this.loop.stop();
+  }
+
+  private draw(): void {
+    const { bottom, top } = this.span;
+    const { zoom, rise, tall } = this.turntable.at;
+    const all = frameSpan(bottom, bottom + (top - bottom) * tall, FOV, MARGIN);
+    const half = all.distance * Math.tan((FOV * RAD) / 2);
+    const y = all.centerY + (rise * 2 - 1) * (half - half / zoom);
+    this.camera.position.set(0, y, all.distance / zoom);
+    this.camera.lookAt(0, y, 0);
+    this.renderer.render(this.scene, this.camera);
+  }
+}
+
+/** The model that is there now, read as his own page does
+ * (src/avatar/main.ts), but through a command of this window's: looking
+ * isn't wearing. It is what he wears unless the file has changed since he
+ * loaded it, which the section says. */
+export const HIS_MODEL: Sources<VrmActor> = {
+  owners: () => invoke<ArrayBuffer>(CMD.modelBytes),
+  shipped,
+  load: loadAs,
+};
+
+/** Him, on `canvas`. Throws where there is no WebGL. */
+export function openFigure(canvas: HTMLCanvasElement): Figure {
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "low-power" });
+  renderer.setClearColor(0x000000, 0);
+  const figure = new Figure(renderer, HIS_MODEL);
+  // A GPU reset takes the picture with it.
+  canvas.addEventListener("webglcontextrestored", () => figure.stir());
+  return figure;
+}

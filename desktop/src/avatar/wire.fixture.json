@@ -416,6 +416,10 @@
       "name": "avatar_model",
       "args": []
     },
+    "modelBytes": {
+      "name": "model_bytes",
+      "args": []
+    },
     "openFolder": {
       "name": "open_folder",
       "args": [
