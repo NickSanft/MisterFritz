@@ -253,6 +253,7 @@ def faced(arm, table, face, palette):
     over black; what each of his expressions does to them; and where he
     looks from. Returns how many vertices it has."""
     black, made, count = linear(palette["glyphBase"]), {}, 0
+    vrm = arm.data.vrm_addon_extension.vrm1
     for layer in face["layers"]:
         glyph = made[layer["name"]] = mtoon(layer["name"], black, black, layer["glow"])
         mt = glyph.vrm_addon_extension.mtoon1
@@ -262,10 +263,20 @@ def faced(arm, table, face, palette):
         mt.emissive_texture.index.sampler.min_filter = "LINEAR_MIPMAP_LINEAR"
         mt.extensions.vrmc_materials_mtoon.uv_animation_rotation_speed_factor = fritz_glyphs.turn_speed(layer)
         verts, faces, uvs = fritz_rig.disc(table, face, layer)
-        skinned(layer["name"], arm, verts, faces, [{"head": 1.0}] * len(verts), [glyph], uvs)
+        obj = skinned(layer["name"], arm, verts, faces, [{"head": 1.0}] * len(verts), [glyph], uvs)
         count += len(verts)
+        for name, changes in face["expressions"].items():
+            change = changes.get(layer["name"], {})
+            if not fritz_rig.lays_out(change):
+                continue
+            if obj.data.shape_keys is None:
+                obj.shape_key_add(name="Basis", from_mix=False)
+            key = obj.shape_key_add(name=name, from_mix=False)
+            for point, v in zip(key.data, fritz_rig.disc(table, face, layer, change)[0], strict=True):
+                point.co = blender_xyz(v)
+            bind = getattr(vrm.expressions.preset, snake(name)).morph_target_binds.add()
+            bind.node.mesh_object_name, bind.index, bind.weight = obj.name, key.name, 1.0
 
-    vrm = arm.data.vrm_addon_extension.vrm1
     for name, changes in face["expressions"].items():
         expression = getattr(vrm.expressions.preset, snake(name))
         for layer, change in changes.items():

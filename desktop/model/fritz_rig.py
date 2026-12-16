@@ -19,7 +19,7 @@ import math
 from pathlib import Path
 
 DESIGN = Path(__file__).resolve().parent / "design"
-DISC_SIDES = 48
+DISC_SIDES = 72
 MAX_INFLUENCES = 4
 
 # His rig on his landmarks (design/rig.json, all rights reserved): the
@@ -302,22 +302,50 @@ def hollow_rim(table, sides):
     return out
 
 
-def disc(table, face, layer):
+def smooth(t):
+    return t * t * (3 - 2 * t)
+
+
+def hung(layer, hang, turn, r):
+    """Where a ring's point goes when it hangs under the middle: `turn`
+    degrees round from the ring's bottom (his left is more) and `r` out.
+    Both in the disc's units, (right, up) from its middle as he is seen from
+    the front. The ring is laid along an arc, its bottom at the arc's middle
+    and either side of it toward an end, and shrinks to nothing toward its
+    top: as its picture turns, its marks come in small at one end and go out
+    at the other. What is outward on the ring is downward on the arc."""
+    far, side = abs(turn), math.copysign(1.0, turn)
+    gone = min(1.0, max(0.0, (far - hang["keep"]) / (hang["gone"] - hang["keep"])))
+    out = (r - sum(layer["band"]) / 2) * hang["size"] * (1.0 - smooth(gone))
+    radius = hang["round"]
+    bend = side * min(1.0, far / hang["gone"]) * hang["half"] / radius
+    return (radius + out) * math.sin(bend), radius - hang["low"] - (radius + out) * math.cos(bend)
+
+
+def lays_out(change):
+    """Whether what an expression does to a layer lays it out anew."""
+    return "hang" in change or "stretch" in change
+
+
+def disc(table, face, layer, change={}):
     """A glyph layer's own piece of the disc: flat, the layer's gap behind
     the hollow's rim, leaning as his face does, and only as much of it as
     the layer spans, so those behind show through the middle. Its UVs are
-    the whole disc's, centred on (0.5, 0.5). Returns (verts, faces, uvs)."""
+    the whole disc's, centred on (0.5, 0.5). It is cut at its top, where a
+    ring parts to hang. `change` is what an expression does to the layer:
+    hung or stretched, it has the same faces and UVs. Returns (verts, faces,
+    uvs)."""
     centre, across, up, out = face_plane(table)
     centre = _sub(centre, _mul(out, layer["gap"]))
     size, (inner, outer) = face["discRadius"] / 0.5, layer["span"]
-    around = [(math.cos(2 * math.pi * k / DISC_SIDES), math.sin(2 * math.pi * k / DISC_SIDES)) for k in range(DISC_SIDES)]
-    at = [(r * c, r * s) for r in ([outer, inner] if inner else [outer]) for c, s in around]
+    row = DISC_SIDES + 1
+    round_ = [(360 * k / DISC_SIDES - 180, r) for r in ([outer, inner] if inner else [outer]) for k in range(row)]
+    at = [(r * math.sin(math.radians(turn)), -r * math.cos(math.radians(turn))) for turn, r in round_]
     if not inner:
         at.append((0.0, 0.0))
-    verts = [_add(centre, _add(_mul(across, u * size), _mul(up, v * size))) for u, v in at]
-    faces = []
-    for k in range(DISC_SIDES):
-        a, b = k, (k + 1) % DISC_SIDES
-        faces.append((a, b, DISC_SIDES + b, DISC_SIDES + a) if inner else (a, b, DISC_SIDES))
+    wide, tall = change.get("stretch", (1.0, 1.0))
+    put = [(u * wide, v * tall) for u, v in at] if "hang" not in change else [hung(layer, change["hang"], turn, r) for turn, r in round_]
+    verts = [_add(centre, _add(_mul(across, u * size), _mul(up, v * size))) for u, v in put]
+    faces = [(k, k + 1, row + k + 1, row + k) if inner else (k, k + 1, row) for k in range(DISC_SIDES)]
     return verts, faces, [(0.5 + u, 0.5 + v) for u, v in at]
 

@@ -128,6 +128,79 @@ describe("his face for his mood", () => {
   });
 });
 
+describe("his face for his mood, on a face of glyphs", () => {
+  const shown = (f: Face): Record<string, number> => Object.fromEntries(f.faces().map((x) => [x.names[0], x.shown]));
+
+  it("is shown whole, in as long and out as long", () => {
+    const f = new Face();
+    expect(shown(f)).toEqual({ happy: 0, surprised: 0, sad: 0 });
+    f.set("pleased");
+    run(f, IN_MS / 4);
+    expect(shown(f).happy, "eased").toBeCloseTo(5 / 32, 9);
+    run(f, IN_MS / 4);
+    expect(shown(f).happy).toBeCloseTo(0.5, 9);
+    run(f, IN_MS / 2);
+    expect(shown(f)).toEqual({ happy: 1, surprised: 0, sad: 0 });
+    run(f, 500);
+    expect(shown(f).happy).toBe(1);
+    f.set("dry");
+    run(f, OUT_MS / 2);
+    expect(shown(f).happy).toBeCloseTo(0.5, 9);
+    run(f, OUT_MS / 2);
+    expect(shown(f)).toEqual({ happy: 0, surprised: 0, sad: 0 });
+  });
+
+  it("comes in as soon when it is set at every frame, as the page does", () => {
+    const f = new Face();
+    for (let i = 0; i < 33; i++) {
+      f.set("weary");
+      f.tick(IN_MS / 33);
+    }
+    expect(shown(f).sad).toBeCloseTo(1, 9);
+  });
+
+  it("goes as soon where a question takes his mood and its answer is dry", () => {
+    const f = new Face();
+    f.set("pleased");
+    run(f, IN_MS);
+    f.set(null);
+    run(f, OUT_MS / 2);
+    f.set("dry");
+    run(f, OUT_MS / 2);
+    expect(shown(f)).toEqual({ happy: 0, surprised: 0, sad: 0 });
+  });
+
+  it("is wholly the new mood by the time that is in, where a human face still shows the old", () => {
+    const f = new Face();
+    f.set("pleased");
+    run(f, IN_MS);
+    f.set("alarmed");
+    run(f, IN_MS);
+    expect(shown(f)).toEqual({ happy: 0, surprised: 1, sad: 0 });
+    expect(weights(f).happy).toBeGreaterThan(0.1);
+  });
+
+  it("never shows more than one mood's worth, nor jumps, however often it changes", () => {
+    const f = new Face();
+    const moods = ["pleased", "weary", null, "alarmed", "dry", "weary", "pleased"] as const;
+    let was = shown(f);
+    for (let i = 0; i < 400; i++) {
+      // Every so often another, most before the last was in; and the same one again.
+      if (i % 7 === 0) f.set(moods[(i / 7) % moods.length]!);
+      if (i % 3 === 0) f.set(f.mood);
+      f.tick(16);
+      const now = shown(f);
+      expect(now.happy! + now.surprised! + now.sad!, `frame ${i}`).toBeLessThanOrEqual(1 + 1e-9);
+      for (const name of Object.keys(now)) {
+        expect(now[name], `frame ${i}, ${name}`).toBeGreaterThanOrEqual(0);
+        // The fastest of an ease is one and a half times its mean.
+        expect(Math.abs(now[name]! - was[name]!), `frame ${i}, ${name}`).toBeLessThanOrEqual((1.5 * 16) / IN_MS + 1e-9);
+      }
+      was = now;
+    }
+  });
+});
+
 describe("the page's use of his face", () => {
   const main = readFileSync(fileURLToPath(new URL("./main.ts", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
   const tick = (() => {

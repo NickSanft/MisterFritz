@@ -961,15 +961,21 @@ class TestTheCommittedModel(unittest.TestCase):
         table, design, file = rig.load("proportions.json"), rig.load("face.json"), self.file
         for layer in design["layers"]:
             with self.subTest(layer=layer["name"]):
-                part, = next(m for m in file.doc["meshes"] if m["name"] == layer["name"])["primitives"]
+                mesh = next(m for m in file.doc["meshes"] if m["name"] == layer["name"])
+                part, = mesh["primitives"]
                 verts, faces, uvs = rig.disc(table, design, layer)
-                # glTF's v runs down.
-                want = sorted((*(round(c, 4) + 0.0 for c in (*p, u, 1 - v)), *p, u, 1 - v) for p, (u, v) in zip(verts, uvs))
-                at = [file.read(part["attributes"][a]) for a in ("POSITION", "TEXCOORD_0")]
-                got = [(*p, *uv) for p, uv in zip(*at)]
+                anew = {name: changes[layer["name"]] for name, changes in design["expressions"].items()
+                        if rig.lays_out(changes.get(layer["name"], {}))}
+                self.assertEqual(mesh.get("extras", {}).get("targetNames", []), list(anew), self.WHY)
+                laid = [rig.disc(table, design, layer, change)[0] for change in anew.values()]
+                # glTF's v runs down, and its morphs are how far each vertex goes.
+                want = [(*p, u, 1 - v, *(a - b for q in goes for a, b in zip(q, p))) for p, (u, v), *goes in zip(verts, uvs, *laid)]
+                at = [file.read(a) for a in (part["attributes"]["POSITION"], part["attributes"]["TEXCOORD_0"],
+                                             *(target["POSITION"] for target in part.get("targets", [])))]
+                got = [tuple(itertools.chain(*vertex)) for vertex in zip(*at, strict=True)]
                 self.assertEqual(len(got), len(want), self.WHY)
                 for w in want:
-                    self.assertLess(min(math.dist(w[5:], g) for g in got), 1e-5, self.WHY)
+                    self.assertLess(min(math.dist(w, g) for g in got), 1e-5, self.WHY)
                 self.assertEqual(file.doc["accessors"][part["indices"]]["count"], 3 * sum(len(f) - 2 for f in faces), self.WHY)
                 picture = file.picture(file.doc["materials"][part["material"]]["emissiveTexture"])
                 n = design["texture"]

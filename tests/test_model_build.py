@@ -588,6 +588,101 @@ class TestTheGlyphDiscs(unittest.TestCase):
         self.assertEqual(layers[-1]["span"][0], 0.0)
 
 
+class TestTheRingLaidOutAnew(unittest.TestCase):
+    """The smile he is pleased with, the frown he is weary with, and the tall
+    oval he is alarmed with."""
+
+    def setUp(self):
+        self.t, self.f = table(), face()
+        self.ring = layer(self.f, "GlyphRing")
+        self.hangs = {name: changes["GlyphRing"]["hang"] for name, changes in self.f["expressions"].items() if "hang" in changes.get("GlyphRing", {})}
+
+    def test_a_smile_bends_up_at_its_ends_and_a_frown_down(self):
+        self.assertEqual(set(self.hangs), {"happy", "sad"})
+        mid = sum(self.ring["band"]) / 2
+        for name, hang in self.hangs.items():
+            at = lambda turn, r=mid, hang=hang: rig.hung(self.ring, hang, turn, r)     # noqa: E731
+            x, y = at(0)
+            self.assertAlmostEqual(x, 0.0)
+            self.assertAlmostEqual(y, -hang["low"])
+            run = [at(turn) for turn in range(0, hang["gone"] + 1)]
+            self.assertAlmostEqual(sum(dist(a, b) for a, b in zip(run, run[1:])), hang["half"], places=3)
+            way = 1 if name == "happy" else -1
+            for a, b in zip(run, run[1:]):
+                self.assertLess(a[0], b[0])                             # his left is more
+                self.assertGreater(way * (b[1] - a[1]), 0, name)
+            for turn in (20, 60, 130):
+                (x, y), (u, v) = at(turn), at(-turn)
+                self.assertAlmostEqual(u, -x)
+                self.assertAlmostEqual(v, y)
+
+    def test_its_marks_point_down_and_shrink_to_nothing_at_its_ends(self):
+        inner, outer = self.ring["span"]
+        for hang in self.hangs.values():
+            at = lambda turn, r, hang=hang: rig.hung(self.ring, hang, turn, r)         # noqa: E731
+            self.assertLess(at(0, outer)[1], at(0, inner)[1])
+            tall = [dist(at(turn, inner), at(turn, outer)) for turn in range(0, 181)]
+            for turn, got in enumerate(tall):
+                if turn <= hang["keep"]:
+                    self.assertAlmostEqual(got, (outer - inner) * hang["size"])
+                elif turn >= hang["gone"]:
+                    self.assertAlmostEqual(got, 0.0)
+                else:
+                    self.assertTrue(tall[turn + 1] < got < tall[turn - 1])
+
+    def test_it_is_the_same_ring_parted_at_its_top(self):
+        verts, faces, uvs = rig.disc(self.t, self.f, self.ring)
+        ends = rig.DISC_SIDES                                           # the first and the last of its outer edge
+        self.assertLess(dist(verts[0], verts[ends]), 1e-12)
+        self.assertGreater(verts[0][1], max(v[1] for v in verts[1:ends]))
+        self.assertFalse(any(0 in f and ends in f for f in faces))
+        centre, _, up, out = rig.face_plane(self.t)
+        for hang in self.hangs.values():
+            hung, same, as_ever = rig.disc(self.t, self.f, self.ring, {"hang": hang})
+            self.assertEqual((same, as_ever), (faces, uvs))
+            self.assertGreater(dist(hung[0], hung[ends]), 0.01)
+            for v in hung:
+                self.assertAlmostEqual(rig._dot(rig._sub(v, centre), out), -self.ring["gap"])
+            size = self.f["discRadius"] / 0.5
+            x, y = rig.hung(self.ring, hang, 45.0, self.ring["span"][0])
+            k = rig.DISC_SIDES * 225 // 360 + rig.DISC_SIDES + 1        # 45 degrees past its bottom, its inner edge
+            self.assertAlmostEqual(hung[k][0], x * size)
+            self.assertAlmostEqual(rig._dot(rig._sub(hung[k], centre), up), y * size)
+
+    def test_it_stretches_from_its_middle(self):
+        change = self.f["expressions"]["surprised"]["GlyphRing"]
+        wide, tall = change["stretch"]
+        self.assertGreater(tall, wide)
+        centre, across, up, _ = rig.face_plane(self.t)
+        (verts, faces, uvs), (oval, same, as_ever) = (rig.disc(self.t, self.f, self.ring, c) for c in ({}, change))
+        self.assertEqual((same, as_ever), (faces, uvs))
+        for p, q in zip(verts, oval):
+            p, q = rig._sub(p, centre), rig._sub(q, centre)
+            self.assertAlmostEqual(rig._dot(q, across), wide * rig._dot(p, across))
+            self.assertAlmostEqual(rig._dot(q, up), tall * rig._dot(p, up))
+
+    def test_it_never_leaves_his_face_nor_covers_his_dots(self):
+        """His face, on its way to each and from any to any other: the desk
+        never shows more of them than one between them. His dots, once it is
+        there: on its way, its top comes down past them."""
+        hollow, rest = self.t["hollow"], rig.disc(self.t, self.f, self.ring)[0]
+        anew = [changes["GlyphRing"] for changes in self.f["expressions"].values() if rig.lays_out(changes.get("GlyphRing", {}))]
+        self.assertEqual(len(anew), 3)
+        laid = [rig.disc(self.t, self.f, self.ring, change)[0] for change in anew]
+        for weights in itertools.product([n / 4 for n in range(5)], repeat=3):
+            if sum(weights) > 1:
+                continue
+            for p, *goes in zip(rest, *laid):
+                x, y, _ = (p[i] + sum(w * (q[i] - p[i]) for w, q in zip(weights, goes)) for i in range(3))
+                self.assertLess((x / (hollow["width"] / 2)) ** 2 + ((y - hollow["y"]) / (hollow["height"] / 2)) ** 2, 1.0, weights)
+        dots = layer(self.f, "GlyphDots")
+        reach = max(math.hypot(u - 0.5, v - 0.5) + half for at, half, *_ in glyphs.strokes(self.f, dots) for u, v in at)
+        (swell, _), _ = glyphs.shift(self.f["expressions"]["aa"]["GlyphDots"])
+        for hang in self.hangs.values():
+            near = min(math.hypot(*rig.hung(self.ring, hang, turn / 4, self.ring["span"][0])) for turn in range(4 * hang["gone"]))
+            self.assertGreater(near, reach / swell)
+
+
 class TestTheGlyphs(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -709,13 +804,14 @@ class TestTheGlyphs(unittest.TestCase):
                     self.assertNotIn("turn", layer(self.f, which), name)
 
     def test_no_layer_is_drawn_past_its_own_disc_whatever_he_does(self):
-        """Every look, with or without a blink and a wide mouth, under every
-        mix of moods as strong as the desk shows them (one fades as the next
-        comes in, so they overlap); and each expression alone, whole.
-        three-vrm adds up what each changes of a bind's scale and offset."""
+        """Every look, with or without a blink and a wide mouth, under each
+        mood and as one gives way to another (the desk never shows more of
+        two than one between them); and each expression alone. three-vrm adds
+        up what each changes of a bind's scale and offset."""
         looks = [{**x, **y} for x in ({}, {"lookLeft": 1.0}, {"lookRight": 1.0}) for y in ({}, {"lookUp": 1.0}, {"lookDown": 1.0})]
         fast = [{}, {"blink": 1.0}, {"aa": 1.0}, {"blink": 1.0, "aa": 1.0}]
-        moods = [{**x, **y, **z} for x in ({}, {"happy": 0.4}) for y in ({}, {"surprised": 0.5}) for z in ({}, {"sad": 0.4})]
+        names = ("happy", "surprised", "sad")
+        moods = [{}, *({a: 1.0} for a in names), *({a: n / 4, b: 1 - n / 4} for a, b in itertools.combinations(names, 2) for n in (1, 2, 3))]
         cases = [{**a, **b, **c} for a in looks for b in fast for c in moods] + [{name: 1.0} for name in self.f["expressions"]]
         rim = math.cos(math.pi / rig.DISC_SIDES)            # a disc's edge is many-sided
         for one in self.f["layers"]:

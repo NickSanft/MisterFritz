@@ -1,5 +1,5 @@
 {
-  "about": "Fritz's glyph face, as data the generic build scripts read (plan 18, The glyph face). marks: each a list of lines in a 24-unit cell (y up), a line being points, or an arc [x, y, radius, from, to] in degrees from +x toward +y; fill, if the shape it closes is lit too; alpha, its grey in the picture, where 1 is the whole glow (as a screen shows it, so 0.5 gives about a fifth of the light). layers: what is drawn, the nearest first, each on a disc of its own. Its places are in UV units from the disc's centre, where 0.5 is discRadius (metres): span, the part of the disc there is; band, where its marks stand round it, the marks listed `times` over; or centre and size, one mark at its middle. gap: how far behind the hollow's rim it lies, in metres. stroke: its lines' width, in the cell's units. turn: how many seconds it takes to go round, and which way; one without stands still. glow: how bright it is at rest, a share of the theme's accent. expressions: what each does to a layer at its full weight: size, so many times as large (or across and up); move, (right, up) as he is seen from the front; glow. The desk sets blink, aa, the moods (at 0.4 to 0.5) and, through look, the four lookX. look: how far his eyes turn, in degrees, for the whole of a lookX. All rights reserved: see NOTICE.",
+  "about": "Fritz's glyph face, as data the generic build scripts read (plan 18, The glyph face). marks: each a list of lines in a 24-unit cell (y up), a line being points, or an arc [x, y, radius, from, to] in degrees from +x toward +y; fill, if the shape it closes is lit too; alpha, its grey in the picture, where 1 is the whole glow (as a screen shows it, so 0.5 gives about a fifth of the light). layers: what is drawn, the nearest first, each on a disc of its own. Its places are in UV units from the disc's centre, where 0.5 is discRadius (metres): span, the part of the disc there is; band, where its marks stand round it, the marks listed `times` over; or centre and size, one mark at its middle. gap: how far behind the hollow's rim it lies, in metres. stroke: its lines' width, in the cell's units. turn: how many seconds it takes to go round, and which way; one without stands still. glow: how bright it is at rest, a share of the theme's accent. expressions: what each does to a layer at its full weight: size, so many times as large (or across and up); move, (right, up) as he is seen from the front; glow; hang, the ring come down to lie along an arc under the middle, as a smile hangs, or a frown: low, how far under the middle the arc's own middle is; round, its radius, less than 0 for one that bends down at its ends; half, its length from its middle to an end; keep and gone, how many degrees of the ring either side of its bottom lie there whole, and by how many it has shrunk to nothing; size, how tall its marks are there; stretch, the ring so many times as wide and as tall, marks and all. The desk sets blink, aa, the moods and, through look, the four lookX. look: how far his eyes turn, in degrees, for the whole of a lookX. All rights reserved: see NOTICE.",
   "discRadius": 0.046,
   "texture": 512,
   "cell": 24,
@@ -47,8 +47,8 @@
     {
       "name": "GlyphRing",
       "gap": 0.002,
-      "span": [0.335, 0.5],
-      "band": [0.35, 0.465],
+      "span": [0.325, 0.5],
+      "band": [0.36, 0.465],
       "marks": ["spire", "moon", "gate", "fork", "key", "wave"],
       "times": 2,
       "stroke": 3,
@@ -58,8 +58,8 @@
     {
       "name": "GlyphDots",
       "gap": 0.004,
-      "span": [0.19, 0.335],
-      "band": [0.215, 0.255],
+      "span": [0.235, 0.325],
+      "band": [0.255, 0.285],
       "marks": ["tick", "dot", "dot", "dot", "dot"],
       "times": 4,
       "stroke": 11,
@@ -69,9 +69,9 @@
     {
       "name": "GlyphCore",
       "gap": 0.006,
-      "span": [0.0, 0.19],
+      "span": [0, 0.235],
       "centre": "bow",
-      "size": 0.24,
+      "size": 0.22,
       "stroke": 2.2,
       "glow": 1.0
     }
@@ -79,27 +79,27 @@
   "expressions": {
     "blink": {
       "GlyphRing": {"size": 0.97},
-      "GlyphDots": {"size": 0.92},
+      "GlyphDots": {"size": 0.95},
       "GlyphCore": {"size": [1.0, 0.4]}
     },
     "aa": {
-      "GlyphDots": {"size": 1.2},
-      "GlyphCore": {"move": [0, 0.015]}
+      "GlyphDots": {"size": 1.05},
+      "GlyphCore": {"size": 1.4}
     },
     "happy": {
-      "GlyphRing": {"size": 1.06, "glow": 1.2},
-      "GlyphDots": {"size": 1.05, "glow": 1.5},
-      "GlyphCore": {"glow": 1.6}
+      "GlyphRing": {"glow": 1.0, "hang": {"low": 0.41, "round": 0.42, "half": 0.54, "keep": 75, "gone": 130, "size": 0.95}},
+      "GlyphDots": {"glow": 1.1},
+      "GlyphCore": {"glow": 1.3}
     },
     "surprised": {
-      "GlyphRing": {"size": 1.06},
-      "GlyphDots": {"size": 1.05},
-      "GlyphCore": {"size": 1.1, "glow": 2.0}
+      "GlyphRing": {"stretch": [1.02, 1.3], "glow": 0.9},
+      "GlyphDots": {"size": 1.05, "glow": 1.2},
+      "GlyphCore": {"size": 1.05, "glow": 1.6}
     },
     "sad": {
-      "GlyphRing": {"glow": 0.15},
-      "GlyphDots": {"glow": 0.2},
-      "GlyphCore": {"move": [0, -0.05], "glow": 0.3}
+      "GlyphRing": {"glow": 0.55, "hang": {"low": 0.37, "round": -0.5, "half": 0.32, "keep": 50, "gone": 95, "size": 0.75}},
+      "GlyphDots": {"glow": 0.55},
+      "GlyphCore": {"size": [1.0, 0.6], "glow": 0.6}
     },
     "lookLeft": {"GlyphCore": {"move": [0.04, 0]}},
     "lookRight": {"GlyphCore": {"move": [-0.04, 0]}},

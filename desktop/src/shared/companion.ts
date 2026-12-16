@@ -277,6 +277,12 @@ export class CompanionClient {
     return this.online() && this.current.serverCaps.includes("audio-in");
   }
 
+  /** Online, and a spoken question is answered aloud: his voice is here, and
+   * the brain sends what to say (its welcome offered `speak-local`). */
+  speaks(): boolean {
+    return this.online() && this.config?.speaks === true && this.current.serverCaps.includes(SPEAKS);
+  }
+
   /** Where to connect, and as whom; null when there is no token. Null is
    * unconfigured: closed, with no retries. The same config again changes
    * nothing; a changed one connects anew at once, the count started again.

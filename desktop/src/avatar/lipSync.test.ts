@@ -2,8 +2,12 @@
  * His mouth from his voice: a level as how open, eased quick to open and
  * slower to close, shut when he is quiet, the same at any frame rate.
  */
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { ATTACK_MS, DECAY_MS, FLOOR, GAIN, LipSync, SHUT, ease, openness, rmsOf, type AnalyserLike } from "./lipSync";
+import {
+  ATTACK_MS, BEAT_MS, DECAY_MS, FLOOR, GAIN, LINGER_MS, LipSync, MURMUR, Murmur, SHUT, ease, openness, rmsOf, type AnalyserLike,
+} from "./lipSync";
 
 /** An analyser whose window holds `level` everywhere (so its RMS is |level|). */
 function analyser(level: number, size = 1024): AnalyserLike & { level: number; reads: number } {
@@ -92,5 +96,73 @@ describe("his mouth from his voice", () => {
     const lips = new LipSync();
     lips.sample(33, analyser(0.1, 512), true);
     lips.sample(33, analyser(0.1, 2048), true);
+  });
+});
+
+describe("his beat to words with no voice", () => {
+  /** The beat each 10 ms, `length(ms)` of the answer in. */
+  function beats(ms: number, length: (ms: number) => number | null, m = new Murmur()): number[] {
+    return Array.from({ length: ms / 10 }, (_, i) => m.sample(10, length((i + 1) * 10)));
+  }
+
+  it("is none while no words come, and none of another's", () => {
+    expect(beats(500, () => 0).every((v) => v === 0)).toBe(true);
+    expect(beats(500, () => null).every((v) => v === 0)).toBe(true);
+  });
+
+  it("goes up and down with each beat while they come in", () => {
+    const v = beats(4 * BEAT_MS, (ms) => Math.floor(ms / 50) + 1);
+    const peaks = v.filter((x, i) => x > (v[i - 1] ?? 0) && x >= (v[i + 1] ?? 1)).length;
+    expect(peaks).toBe(4);
+    expect(Math.max(...v)).toBeCloseTo(MURMUR, 2);
+    expect(Math.min(...v.slice(BEAT_MS / 10)), "well down between").toBeLessThan(MURMUR / 2);
+  });
+
+  it("stops a little after the last of them, and starts again with the next", () => {
+    const m = new Murmur();
+    beats(1000, (ms) => ms, m);
+    const after = beats(2000, () => 1000, m);
+    expect(Math.max(...after.slice(0, LINGER_MS / 10))).toBeGreaterThan(MURMUR / 2);
+    expect(after.at(-1)).toBe(0);
+    expect(Math.max(...beats(BEAT_MS, (ms) => 1000 + ms, m))).toBeGreaterThan(MURMUR / 2);
+  });
+
+  it("goes on for one more beat at most, and no longer", () => {
+    expect(LINGER_MS).toBeLessThan(BEAT_MS);
+    const m = new Murmur();
+    beats(BEAT_MS, (ms) => ms, m);                   // ends between two beats
+    const after = beats(LINGER_MS + 500, () => BEAT_MS, m);
+    expect(Math.max(...after.slice(0, LINGER_MS / 10)), "the next beat still comes").toBeGreaterThan(0.9 * MURMUR);
+    const late = after.slice(LINGER_MS / 10);
+    late.forEach((v, i) => expect(v, `${i}`).toBeLessThanOrEqual(late[i - 1] ?? 1));
+  });
+
+  it("is let go at once when his voice takes over, the turn is done, or another begins, with no jump", () => {
+    for (const next of [null, 0]) {
+      const m = new Murmur();
+      let was = beats(BEAT_MS / 2, (ms) => ms, m).at(-1)!;
+      for (const v of beats(1500, () => next, m)) {
+        expect(v).toBeLessThanOrEqual(was);
+        expect(was - v).toBeLessThan(0.05);
+        was = v;
+      }
+      expect(was).toBe(0);
+    }
+  });
+
+  it("takes an answer begun again, shorter, for words still coming", () => {
+    const m = new Murmur();
+    beats(300, (ms) => 1000 + ms, m);
+    const again = beats(LINGER_MS + 2 * BEAT_MS, (ms) => ms / 10, m);
+    expect(Math.max(...again.slice(-BEAT_MS / 10)), "past what the first left going").toBeGreaterThan(MURMUR / 2);
+  });
+
+  it("is for an answer he isn't giving aloud, from the paced tick", () => {
+    const main = readFileSync(fileURLToPath(new URL("./main.ts", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
+    expect(main).toContain("const aloud = turn.heard !== null && companion.speaks();");
+    expect(main).toContain('const silent = !turn.ended && !aloud && turn.phase !== "speaking" && !speech.busy;');
+    expect(main).toContain("const murmur = words.sample(dt * 1000, silent ? turn.reply.length : null);");
+    expect(main.indexOf("    actor.setMurmur(murmur);\n")).toBeGreaterThan(main.indexOf("const murmur = "));
+    expect(main.split("setMurmur(").length - 1).toBe(1);
   });
 });

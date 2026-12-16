@@ -40,6 +40,15 @@ describe("his mouth on his model", () => {
     }
   });
 
+  it("stays shut to words with no voice, and shows a mood at its share: those are for a face of glyphs", async () => {
+    const actor = await VrmActor.load(placeholderBytes(), () => 0.5);
+    actor.setMurmur(0.6);
+    actor.setFace([{ names: ["happy"], weight: 0.4, shown: 1 }]);
+    actor.update(1 / 30);
+    expect(actor.expressionValue("aa")).toBe(0);
+    expect(actor.expressionValue("happy")).toBeCloseTo(0.4);
+  });
+
   it("a model without expressions takes it without harm", async () => {
     const actor = await VrmActor.load(asVrm0(placeholderBytes()), () => 0.5);
     actor.setMouth(0.5);

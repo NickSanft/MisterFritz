@@ -582,13 +582,35 @@ describe("sending a clip", () => {
     expect(h.client.status.serverCaps, "gone with the link").toEqual([]);
   });
 
-  it("a client closed for good hears nothing, whatever its last status said", () => {
+  it("a client closed for good hears nothing and speaks nothing, whatever its last status said", () => {
     const h = harness();
-    welcomed(h, HEARING.server_caps);
+    h.client.configure({ ...CONFIG, speaks: true });
+    h.last().open();
+    h.last().frame({ ...WELCOME, server_caps: ["text", "audio-in", "speak-local"] });
+    expect([h.client.hears(), h.client.speaks()]).toEqual([true, true]);
     h.client.close();
-    expect(h.client.status.serverCaps).toEqual(["text", "audio-in"]);
-    expect(h.client.hears()).toBe(false);
+    expect(h.client.status.serverCaps).toEqual(["text", "audio-in", "speak-local"]);
+    expect([h.client.hears(), h.client.speaks()]).toEqual([false, false]);
     expect(h.client.sendAudio(new ArrayBuffer(4))).toBeNull();
+  });
+
+  it("is answered aloud where his voice is here and the brain sends what to say", () => {
+    for (const [speaks, caps, aloud] of [
+      [true, ["text", "speak-local"], true],
+      [true, ["text", "audio-in"], false],
+      [false, ["text", "speak-local"], false],
+      [undefined, ["text", "speak-local"], false],
+    ] as const) {
+      const h = harness();
+      expect(h.client.speaks(), "before there is a link").toBe(false);
+      h.client.configure({ ...CONFIG, speaks });
+      h.last().open();
+      expect(h.client.speaks(), "before its welcome").toBe(false);
+      h.last().frame({ ...WELCOME, server_caps: [...caps] });
+      expect(h.client.speaks(), `${speaks}, ${caps}`).toBe(aloud);
+      h.last().shut(1006);
+      expect(h.client.speaks(), "the link lost").toBe(false);
+    }
   });
 
   it("isn't a clip unless it is whole samples, and no longer than 30 s", () => {

@@ -223,7 +223,7 @@ A style brief that the scripts build to, and that the renders are reviewed again
   - the clothes are the body: no hidden body under them, and no hidden surfaces (shirt under vest under coat) left in;
   - outlines on the outer shells only. MToon draws each outlined part twice, skinning and all;
   - no outline on the glyph discs, props, spectral hands or buttons. A prop collapsed by its morph but still outlined would leave a speck at his hand;
-  - no morph targets on the body, which cost on every vertex of their mesh;
+  - no morph targets on the body, which cost on every vertex of their mesh (his outer ring of glyphs has three, on 146 vertices);
   - props as meshes of their own.
 - **Wisps.** Thin smoke at the cuffs and the coat's hem, in the accent's colour at low alpha. A few at rest at rich motion; a burst when he hops.
 - **Living tails.** Spring bones, plus a slow drift of their own at rich motion: their gravity direction wanders a few degrees over tens of seconds, so they seem to breathe. At ambient and functional they are plain springs. three-vrm exposes each joint's settings; M6 confirms this works.
@@ -235,7 +235,7 @@ A style brief that the scripts build to, and that the renders are reviewed again
 
 ### The glyph face
 
-Three layers sit in the hollow, 2 mm apart. Each is a flat disc mesh with UVs centred on (0.5, 0.5), with its own MToon material: a black base and an emissive glyph texture. The two nearer ones are rings with a hole in them, so those behind show and his face has depth as he turns. Each has room for its marks at every size an expression gives them, so none is ever cut off by the one in front (a test tries every mix, moods that overlap included).
+Three layers sit in the hollow, 2 mm apart. Each is a flat disc mesh with UVs centred on (0.5, 0.5), with its own MToon material: a black base and an emissive glyph texture. The two nearer ones are rings with a hole in them, so those behind show and his face has depth as he turns. Each has room for its marks at every size an expression gives them, so none is ever cut off by the one in front (a test tries every mix, moods that overlap included), but for a moment as the outer ring comes down past the inner one to hang.
 
 1. **The outer ring:** twelve glyphs in a band, turning once in about 40 s.
 2. **The inner ring:** a dotted ring with cardinal ticks (the grammar of the *settings* sigil), turning the other way once in about 22 s.
@@ -243,20 +243,22 @@ Three layers sit in the hollow, 2 mm apart. Each is a flat disc mesh with UVs ce
 
 The build script draws the glyphs on the sigil grammar (24-unit cells, round caps, lower alpha on the secondary strokes) into a 512² texture a layer: one for all three would let a swelling ring reach its neighbour's marks. Their strokes are bolder than the grammar's 1/16, which at desk size is under half a pixel, and the pictures are read from their smaller copies (mipmaps), or they would flicker as they turn. They are new marks, the repo's own. If any DivoraVoice path is reused, `desktop/LICENSES/DivoraVoiceMod.txt` already covers it, and `desktop/docs/LIFTED.md` lists it.
 
-His expressions are bound to the glyphs, under the names the code already drives. These are VRM 1.0 binds, so they need no code change.
+His expressions are bound to the glyphs, under the names the code already drives. These are VRM 1.0 binds, which three-vrm plays.
 
 **The glow obeys plan 14's rule** (nothing faster than 3 Hz; glows ease over at least 330 ms). Blink and speech change fast, so they move the glyphs (scale and offset binds) and never their glow. Only the moods change the glow, and they ease in over 330 ms. Every scale bind carries the offset of (1 − s)/2 that keeps it centred.
 
 | Name | What the code does with it | What the glyphs do |
 |---|---|---|
 | `blink` | Every 2–6 s: 60 ms in, 100 ms out. | The rings draw in a little and back, and the core narrows as an eye would (scale): a flicker of movement, with no change of glow. |
-| `aa` | Follows the speech level. | The inner ring swells and the core lifts slightly (scale and offset), with no change of light. |
-| `happy` (pleased, 0.4) | While the bubble stands; eases in over 330 ms. | The rings widen a little and brighten. |
-| `surprised` (alarmed, 0.5) | While the bubble stands; eases in over 330 ms. | The rings spread out and the core brightens. |
-| `sad` (weary, 0.4) | While the bubble stands; eases in over 330 ms. | Everything dims and the core sinks (an offset bind). |
+| `aa` | Follows the speech level, or a soft beat while an answer with no voice comes in. | The core pulses and the inner ring swells a little (scale), with no change of light. |
+| `happy` (pleased) | While the bubble stands; eases in over 330 ms. | The outer ring comes down and hangs under the core as a slight smile, its marks gliding along it (a morph); all brighten. |
+| `surprised` (alarmed) | While the bubble stands; eases in over 330 ms. | The outer ring stretches to a tall oval (a morph), the inner one spreads, and the core brightens. |
+| `sad` (weary) | While the bubble stands; eases in over 330 ms. | The outer ring hangs as a slight frown (a morph), the core half shuts, and everything dims. |
 | `lookLeft/Right/Up/Down` | lookAt type expression, from the cursor. | The core drifts toward the cursor (offset binds). The head takes its share as today. |
 
-The face does need four code changes (M3):
+The smile, the pulse and the rest of the symbols' moves are the owner's idea (16 December). A ring hangs by a morph target: its disc is cut at the top, laid along an arc, and shrunk to nothing toward the cut. Its picture goes on turning, so marks come in at one end of the smile and go out at the other.
+
+The face does need six code changes (M3):
 - the gaze starts at the file's `lookAt.offsetFromHeadBone` instead of `EYES_ABOVE_HEAD` (kept for a model with no look-at, and for a file that gives the head bone itself);
 - **the accent multiplies the glow.** The glyph emissive is authored in greyscale, and the moods' binds brighten or dim that grey. Replacing the colour instead would erase the binds. Settled by experiment (exact over 1,000 frames, two moods at once, and a theme change mid-run), with four rules:
   - only materials named `Glyph…` (the build names them) are touched, so the owner's VRoid emissives are left alone. They get no rim light: they are flat, so from the side it would lie over the whole of them;
@@ -266,6 +268,8 @@ The face does need four code changes (M3):
   - `setTint` ends with one `expressionManager.update()` and that re-lay, so the frame `fit()` draws straight after dressing shows the mood. Today's bound rims have the same one-frame gap, which this closes too.
   - **Each glyph material is used by exactly one mesh part.** three-vrm's VRM 1.0 loader collects materials by walking the scene and doesn't drop duplicates, so a shared material gets each bind twice: in the experiment, a mood at 1 reached 1.4 instead of 0.9, and a doubled scale bind would knock `aa` off centre;
 - a mood eases in over 330 ms instead of 300 (`IN_MS` in `face.ts`), for every model;
+- **his moods show whole on glyphs.** The weights in `face.ts` (0.4, 0.5) are for a human face, where a whole expression is too much; a model with `Glyph…` materials takes `shown`, 0 to 1. One mood gives way to another there, never more than one between them: two morphs whole at once would throw his marks off his face;
+- a voice's level is raised to the power 0.6 for the pulse, since most of what he says opens a mouth only a quarter. A typed answer has no voice, so his bow tie keeps a soft beat (2.5 a second) while its words come in, unless there is to be no motion. A human mouth never does;
 - each glyph material turns at its authored speed times the motion factor. At functional motion the rings stand still, while blink, speech and moods still show, as the face does today. (Done with M2a, since he is worn from then on.)
 
 ### How he is built
@@ -407,7 +411,7 @@ The face does need four code changes (M3):
 | Place | The act `place` with `card: "desk"`: desk_note. | The hop (below). |
 | Bow | The model's first show after start, and the prompt opening (a new `avatar:greet` from the shell). | A small bow from the waist. |
 | Listen | Push-to-talk held (local). | He leans in, with a hand cupped by where an ear would be. |
-| Moods | The `mood` frame. | Pleased: a slight bow. Alarmed: a recoil, while `surprised` scatters the glyphs. Weary: his shoulders drop. |
+| Moods | The `mood` frame. | Pleased: a slight bow. Alarmed: a recoil, while `surprised` stretches the ring of glyphs. Weary: his shoulders drop. |
 | Fidget | Rich motion only, every 40–120 s. Never during a turn or while his bubble shows. | A cuff, the cravat, the glyphs rearranging, or a glance at the watch. |
 
 ### What the brain tells the desk (M5)

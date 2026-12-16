@@ -587,6 +587,16 @@ expression hold the mouth or the blink still while it shows, which wins
 (the owner's VRoid 0.x export, and the placeholder, do neither). Like the
 bubble, it waits while he is parked.
 
+Those weights suit a human face. His own body's is made of glyphs, and shows
+a mood whole: pleased, the outer ring comes down to hang under his bow tie as
+a slight smile; weary, it hangs as a frown, his bow tie half shut; alarmed,
+it stretches to a tall oval. Its symbols go on turning along each. For a
+mouth he has his bow tie, which pulses with his voice. An answer with no
+voice (he answers aloud only what he was asked aloud) has a soft beat
+instead while its words come in, unless there is to be no motion
+([`lipSync.ts`](src/avatar/lipSync.ts)). It changes size and never
+brightness, since it is fast.
+
 ## His speech bubble
 
 His replies show in a bubble over his head, on its own panel in the mood's
@@ -957,8 +967,9 @@ the two tools and how to build him. The build is committed as
 `public/fritz.vrm`, so nobody needs Blender to run the app, and the app wears
 it unless you give him a model of your own (above). He has his clothes, and
 where a face would be his glyphs: two rings that turn, and his bow tie in the
-middle, in the theme's accent. They blink, swell as he speaks, follow your
-cursor, and brighten, spread or dim with his mood (plan 18's M3).
+middle, in the theme's accent. They blink and follow your cursor, his bow
+tie pulses as he speaks, and his mood lays the outer ring out anew (*His
+face*, above; plan 18's M3).
 [LICENSES/fritz-model.txt](LICENSES/fritz-model.txt) says what each part of
 him may be used for; the model itself is all rights reserved.
 

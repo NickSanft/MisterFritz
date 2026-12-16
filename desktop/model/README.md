@@ -9,7 +9,8 @@ trousers, shoes and gloves, each in its own flat colour and outlined; his head
 is an egg with a hollow cut into its front, and his glyphs are in it: a ring
 of twelve, a dotted ring inside it that turns the other way, and his bow tie
 at the middle. His voice, his moods, his blink and where he looks all show on
-them. The VRM humanoid armature has helper bones at his shoulders and elbows,
+them: the ring hangs under his bow tie in a smile or a frown, or stretches
+to an oval. The VRM humanoid armature has helper bones at his shoulders and elbows,
 three bones to each finger and thumb, and a chain of three down each of his
 coat's tails, which swing on VRM spring bones.
 
@@ -52,7 +53,9 @@ coat's tails, which swing on VRM spring bones.
   face has depth as he turns. They glow in grey: the desk multiplies that by
   the theme's accent (`desktop/src/avatar/VrmActor.ts`), so a layer's material
   must be named `Glyph…` and belong to one mesh. What moves fast (a blink, his
-  voice) moves them and never changes their glow. No Blender either.
+  voice) moves them and never changes their glow. Where a mood lays the ring
+  out anew (`hang`, `stretch`), that is its disc's shape (`fritz_rig.py`),
+  and a morph target. No Blender either.
 - `review.py`: runs inside Blender too. Builds him, poses him, renders
   him and writes `metrics.json` (below).
 - `fritz_review.py`: what the review works out from what it reads, as
@@ -202,10 +205,11 @@ tails' hem within the table's tolerance of the sheet's numbers; each of the
 fourteen rings' width and depth within the same tolerance; each outlined
 view's IoU at least 0.92; at most 30,000 triangles, 12 materials, 1024²
 textures and 32 draw calls; no vertex with more than 4 influences or weights
-not summing to 1, no shape keys, nothing unskinned, no open edges, no
-crossing faces (faces meeting at a corner cross when they share a line over
-1 mm) and at most 90 pairs where his sleeves rest against his coat; each
-shoulder keeping at least 0.9 of its T-pose girth at rest.
+not summing to 1, no shape keys but his ring of glyphs' (his moods lay it
+out anew), nothing unskinned, no open edges, no crossing faces (faces
+meeting at a corner cross when they share a line over 1 mm) and at most 90
+pairs where his sleeves rest against his coat; each shoulder keeping at
+least 0.9 of its T-pose girth at rest.
 
 `--engine` picks the renderer: `auto` (the default) tries Workbench, which
 needs the logged-in desktop's GPU, and falls back to Cycles on the CPU,

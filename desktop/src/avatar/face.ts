@@ -12,6 +12,12 @@
  * a VRM 1.0 model may be; a binary one shows nothing at these weights); a
  * new mood eases the old one out as it eases in.
  *
+ * Those weights are for a human face, where the whole of an expression is
+ * too much. A face of glyphs is drawn to be shown whole: `shown` is for it.
+ * There one mood gives way to another, and never are two of them more than
+ * one between them: each lays his glyphs out anew, and two at once would
+ * throw them off his face.
+ *
  * Kept pure: `set` says which mood to show (or none), `tick` moves it on by
  * a frame's time, `faces` is what to set on the model this frame. The page
  * ticks it from the paced loop, so it waits while he is parked.
@@ -23,6 +29,12 @@ import { MOOD_NAME_VALUES, type MoodName } from "../shared/protocol";
 export interface FaceFor {
   readonly names: readonly string[];
   readonly weight: number;
+}
+
+/** An expression now: `weight` of it on a human face, or `shown`, of 1, on
+ * one made of glyphs. */
+export interface FaceNow extends FaceFor {
+  readonly shown: number;
 }
 
 /** His face for each mood; null is his resting face. */
@@ -44,14 +56,30 @@ export class Face {
   private want: MoodName | null = null;
   /** Each mood's way in, 0 (not shown) to 1 (wholly shown), eased when set. */
   private readonly p = new Map<MoodName, number>(MOOD_NAME_VALUES.map((m) => [m, 0]));
+  /** How much of each is shown now, how much was when the mood last changed,
+   * and the milliseconds since. */
+  private shown: Readonly<Record<MoodName, number>> = { dry: 0, pleased: 0, alarmed: 0, weary: 0 };
+  private from = this.shown;
+  private since = 0;
 
   /** The mood to show, or none (his resting face). */
   set(mood: MoodName | null): void {
-    this.want = mood !== null && this.p.has(mood) ? mood : null;
+    const want = mood !== null && this.p.has(mood) ? mood : null;
+    if (want === this.want) return;
+    const rested = this.rests();
+    this.want = want;
+    if (rested && this.rests()) return;
+    this.from = this.shown;
+    this.since = 0;
   }
 
   get mood(): MoodName | null {
     return this.want;
+  }
+
+  /** His resting face is wanted: no mood, or dry. */
+  private rests(): boolean {
+    return this.want === null || FACES[this.want] === null;
   }
 
   /** Move on by `dtMs` milliseconds: the mood shown comes in, every other goes. */
@@ -63,15 +91,21 @@ export class Face {
       // rounding's worth either side.
       this.p.set(m, q >= 1 - SETTLE ? 1 : q <= SETTLE ? 0 : q);
     }
+    this.since += dt;
+    const rests = this.rests();
+    const k = smoothstep(this.since / (rests ? OUT_MS : IN_MS));
+    const to = (m: MoodName) => (m === this.want && !rests ? 1 : 0);
+    const now = (m: MoodName) => this.from[m] + (to(m) - this.from[m]) * k;
+    this.shown = { dry: now("dry"), pleased: now("pleased"), alarmed: now("alarmed"), weary: now("weary") };
   }
 
   /** Every mood's expression and its weight now (0 when it isn't shown), so
    * one that has gone is set back to nothing. His resting face sets none. */
-  faces(): FaceFor[] {
-    const out: FaceFor[] = [];
+  faces(): FaceNow[] {
+    const out: FaceNow[] = [];
     for (const [m, p] of this.p) {
       const face = FACES[m];
-      if (face) out.push({ names: face.names, weight: face.weight * smoothstep(p) });
+      if (face) out.push({ names: face.names, weight: face.weight * smoothstep(p), shown: this.shown[m] });
     }
     return out;
   }

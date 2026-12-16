@@ -12,6 +12,10 @@
  * - ATTACK_MS and DECAY_MS are time constants, so a frame's step is the same
  *   at any frame rate.
  * - Shut while nothing is playing; it moves at motion 0 too, as he speaks.
+ *
+ * Most answers at the desk have no voice: he speaks only to whoever spoke.
+ * Murmur is for those, on his own body (VrmActor's setMurmur): a beat while
+ * the words come in, at about the pace of syllables.
  */
 
 export const FLOOR = 0.02;
@@ -69,6 +73,32 @@ export class LipSync {
       target = openness(rmsOf(this.window));
     }
     this.v = ease(this.v, target, dtMs);
+    if (this.v < SHUT) this.v = 0;
+    return this.v;
+  }
+}
+
+/** A murmur's beat, how far it goes, and how long after the last of the
+ * words it stops: they come in bursts, with a tool's work between. */
+export const BEAT_MS = 400;
+export const MURMUR = 0.6;
+export const LINGER_MS = 350;
+
+export class Murmur {
+  private had = 0;
+  private quiet = Infinity;
+  private into = 0;
+  private v = 0;
+
+  /** The beat this frame, `dtMs` after the last: `length` is how much of his
+   * answer there is now, or null when it isn't his to murmur. */
+  sample(dtMs: number, length: number | null): number {
+    const dt = Number.isFinite(dtMs) ? Math.max(0, dtMs) : 0;
+    this.quiet = !length ? Infinity : length > this.had ? 0 : this.quiet + dt;
+    this.had = length ?? 0;
+    this.into = this.quiet < LINGER_MS ? this.into + dt : 0;
+    const beat = (MURMUR * (1 - Math.cos((2 * Math.PI * this.into) / BEAT_MS))) / 2;
+    this.v = Math.max(beat, ease(this.v, 0, dt));
     if (this.v < SHUT) this.v = 0;
     return this.v;
   }

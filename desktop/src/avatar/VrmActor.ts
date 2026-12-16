@@ -24,7 +24,7 @@ import {
 import { AHEAD, EYE_TAU, HEAD_SHARE_PITCH, HEAD_SHARE_YAW, HEAD_TAU, approach, type Gaze } from "./look";
 import { restBands, toView, type Band, type HitRect } from "./hitShape";
 import type { Phase } from "./state";
-import type { FaceFor } from "./face";
+import type { FaceFor, FaceNow } from "./face";
 
 const RAD = Math.PI / 180;
 /** Where a gaze starts in a model whose file gives the head bone itself, or
@@ -90,6 +90,10 @@ export const RIM_FRESNEL = 5;
  * They are authored to glow in grey, and take the theme's accent; whatever
  * else glows on a model of the owner's keeps its own colour. */
 const GLYPH = /^Glyph/;
+/** His bow tie's pulse for how open a mouth would be: a voice's level raised
+ * to this. Most of what he says would open a mouth only a quarter, which is
+ * a mouth's whole shape but a hair's breadth on a bow tie. */
+const PULSE = 0.6;
 
 /** An MToon material (three-vrm's), as far as the tint and the motion reach
  * into it. */
@@ -147,6 +151,7 @@ export class VrmActor {
   private phase: Phase = "idle";
   /** How open his mouth is, 0 to 1 (`setMouth`). */
   private mouth = 0;
+  private murmur = 0;
   /** His face (`setFace`): each expression's names and weight, and which
    * of the names the model has, looked for once a list. */
   private face: readonly FaceFor[] = [];
@@ -274,7 +279,7 @@ export class VrmActor {
     // an `aa` (or without expressions) shows nothing of it, nor a mood it
     // has no expression for.
     const em = this.vrm.expressionManager;
-    em?.setValue("aa", this.mouth);
+    em?.setValue("aa", this.glyphic ? Math.max(this.mouth ** PULSE, this.motion > 0 ? this.murmur : 0) : this.mouth);
     if (em) {
       for (const f of this.face) {
         const name = this.expressionFor(f.names);
@@ -353,6 +358,11 @@ export class VrmActor {
     return this.phase;
   }
 
+  /** Whether his face is made of glyphs, and not a human one. */
+  private get glyphic(): boolean {
+    return this.glyphs.size > 0;
+  }
+
   /** How open his mouth is, 0 shut to 1 wide (his voice's level): applied at
    * the next `update`, whatever the motion. */
   setMouth(open: number): void {
@@ -363,14 +373,22 @@ export class VrmActor {
     return this.mouth;
   }
 
-  /** His face: each expression at its weight (0 to 1), applied at the next
-   * `update`, whatever the motion. An expression is the first of its names
-   * the model has; one it has none of is left out. */
-  setFace(faces: readonly FaceFor[]): void {
-    this.face = faces.map((f) => ({
-      names: f.names,
-      weight: Number.isFinite(f.weight) ? Math.min(1, Math.max(0, f.weight)) : 0,
-    }));
+  /** The beat of words that come in with no voice (lipSync.ts's Murmur), 0
+   * to 1: his bow tie keeps it, unless there is to be no motion. A mouth
+   * doesn't: it would be seen to speak and not be heard. */
+  setMurmur(beat: number): void {
+    this.murmur = Number.isFinite(beat) ? Math.min(1, Math.max(0, beat)) : 0;
+  }
+
+  /** His face: each expression at its weight (0 to 1), or at how much of it
+   * is `shown` if his face is made of glyphs; applied at the next `update`,
+   * whatever the motion. An expression is the first of its names the model
+   * has; one it has none of is left out. */
+  setFace(faces: readonly (FaceFor | FaceNow)[]): void {
+    this.face = faces.map((f) => {
+      const weight = this.glyphic && "shown" in f ? f.shown : f.weight;
+      return { names: f.names, weight: Number.isFinite(weight) ? Math.min(1, Math.max(0, weight)) : 0 };
+    });
   }
 
   /** An expression's weight on the model now (0 for one it hasn't). */

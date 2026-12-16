@@ -16,6 +16,9 @@ import { HEAD_SHARE_PITCH, HEAD_SHARE_YAW, MAX_PITCH, MAX_YAW } from "./look";
 import type { VrmActor } from "./VrmActor";
 import { checkShape, checkShapeFits } from "./shapeChecks";
 import { fritzBytes, glbParts, standInForImages } from "./testModels";
+import { Face, IN_MS, OUT_MS } from "./face";
+import { MURMUR } from "./lipSync";
+import type { MoodName } from "../shared/protocol";
 import { loadAs } from "./wear";
 
 standInForImages();
@@ -44,7 +47,7 @@ function vec4s(accessor: number): number[][] {
 }
 
 interface Binds {
-  morphTargetBinds?: unknown[];
+  morphTargetBinds?: { node: number; index: number }[];
   materialColorBinds?: { material: number; type: string; targetValue: number[] }[];
   textureTransformBinds?: { material: number }[];
 }
@@ -103,15 +106,17 @@ describe("his own body", () => {
   });
 
   /** His face as it shows: each layer's glow, how large its picture is
-   * drawn, and where the picture's middle is, as he is seen from the front. */
+   * drawn, and where the picture's middle is, as he is seen from the front;
+   * and by which expressions it is laid out anew, and how far. */
   function shows(actor: VrmActor) {
     const layers = meshes(actor).filter((m) => m.name.startsWith("Glyph"));
-    return Object.fromEntries(layers.map(({ name, material }) => {
+    return Object.fromEntries(layers.map(({ name, material, morphTargetDictionary, morphTargetInfluences }) => {
       const { emissive, emissiveIntensity, emissiveMap } = material as THREE.MeshStandardMaterial;
       const { offset, repeat } = emissiveMap!;
       // Sampled at uv x repeat + offset, in glTF's axes, whose v runs down.
       const move = [(0.5 - offset.x) / repeat.x - 0.5, 0.5 - (0.5 - offset.y) / repeat.y];
-      return [name, { glow: emissive.r * emissiveIntensity, size: [1 / repeat.x, 1 / repeat.y], move }];
+      const hangs = Object.fromEntries(Object.entries(morphTargetDictionary ?? {}).map(([by, i]) => [by, morphTargetInfluences![i]!]));
+      return [name, { glow: emissive.r * emissiveIntensity, size: [1 / repeat.x, 1 / repeat.y], move, hangs }];
     }));
   }
 
@@ -135,9 +140,65 @@ describe("his own body", () => {
         const what = `${name ?? "at rest"}, ${layer.name}`;
         expect(got.glow, what).toBeCloseTo(glow, 5);
         [size].flat().concat(size).slice(0, 2).forEach((s: number, n: number) => expect(got.size[n], what).toBeCloseTo(s, 2));
-        move.forEach((m: number, n: number) => expect(got.move[n], what).toBeCloseTo(m, 2));
+        // His eyes stray a little by themselves, at any of them.
+        move.forEach((m: number, n: number) => expect(Math.abs(got.move[n]! - m), what).toBeLessThan(0.01));
+        const hung = Object.keys(asked).filter((e) => asked[e][layer.name]?.hang ?? asked[e][layer.name]?.stretch);
+        expect(got.hangs, what).toEqual(Object.fromEntries(hung.map((e) => [e, e === name ? 1 : 0])));
       }
     }
+  });
+
+  it("shows a mood whole, where a human face shows a share of it, and never two as more than one", async () => {
+    const actor = await load();
+    const face = new Face();
+    const hangs = () => shows(actor).GlyphRing!.hangs;
+    const run = (mood: MoodName | null, ms: number) => {
+      face.set(mood);
+      for (let t = 0; t < ms; t += 10) {
+        face.tick(10);
+        actor.setFace(face.faces());
+        actor.update(0.01);
+        expect(hangs().happy! + hangs().surprised! + hangs().sad!, `${mood}, ${t} ms`).toBeLessThanOrEqual(1 + 1e-9);
+      }
+    };
+    run("pleased", IN_MS);
+    expect(hangs()).toEqual({ happy: 1, surprised: 0, sad: 0 });
+    run("weary", 200);
+    run("alarmed", 100);
+    run("weary", IN_MS);
+    expect(hangs()).toEqual({ happy: 0, surprised: 0, sad: 1 });
+    run(null, OUT_MS);
+    expect(hangs()).toEqual({ happy: 0, surprised: 0, sad: 0 });
+  });
+
+  it("pulses his bow tie with his voice, more than a mouth would open, and softly to words with none", async () => {
+    const actor = await load();
+    const size = () => {
+      actor.update(0);
+      return shows(actor).GlyphCore!.size[0]!;
+    };
+    const [quiet, most, loud] = [0, 0.25, 1].map((open) => {
+      actor.setMouth(open);
+      return size();
+    });
+    expect(quiet).toBeCloseTo(1, 5);
+    expect(most, "for most of what he says").toBeGreaterThan(1.1);
+    expect(loud).toBeGreaterThan(most! + 0.2);
+    actor.setMurmur(MURMUR);
+    expect(size(), "his voice is the louder").toBeCloseTo(loud!, 5);
+    actor.setMouth(0);
+    const soft = size();
+    expect(soft).toBeGreaterThan(1.1);
+    expect(soft).toBeLessThan(loud!);
+    for (const [beat, want] of [[NaN, 1], [-1, 1], [7, loud!]] as const) {
+      actor.setMurmur(beat);
+      expect(size(), `a beat of ${beat}`).toBeCloseTo(want, 5);
+    }
+    actor.setMurmur(MURMUR);
+    actor.setMotion(0);
+    expect(size(), "no motion, and nobody hears why").toBeCloseTo(1, 5);
+    actor.setMouth(1);
+    expect(size(), "but he is heard").toBeCloseTo(loud!, 5);
   });
 
   it("looks from the middle of his face", async () => {
@@ -385,10 +446,12 @@ describe("his own body's budgets", () => {
     }
   });
 
-  it("every mesh on his bones: four to a vertex at most, their weights whole, and no morphs", async () => {
+  it("every mesh on his bones: four to a vertex at most, their weights whole, and no morphs but his ring's", async () => {
     for (const mesh of meshes(await load())) {
       expect(mesh, mesh.name).toBeInstanceOf(THREE.SkinnedMesh);
-      expect(mesh.geometry.morphAttributes, mesh.name).toEqual({});
+      expect(Object.keys(mesh.morphTargetDictionary ?? {}), mesh.name).toEqual(mesh.name === "GlyphRing" ? ["happy", "surprised", "sad"] : []);
+      // They cost on every vertex of their mesh.
+      if (mesh.name === "GlyphRing") expect(mesh.geometry.getAttribute("position").count).toBeLessThan(200);
     }
     // From the file's own bytes: three.js makes them whole as it loads.
     for (const { name, primitives } of json.meshes) {
@@ -426,7 +489,8 @@ describe("his own body's budgets", () => {
   it("expressions that bind each thing once, on materials of one part each", () => {
     const bound = new Set<number>();
     for (const [name, e] of expressions) {
-      expect(e.morphTargetBinds ?? [], name).toEqual([]);
+      const laid = (e.morphTargetBinds ?? []).map((b) => `${b.node} ${b.index}`);
+      expect(new Set(laid).size, `${name}: a morph bound twice`).toBe(laid.length);
       const colours = (e.materialColorBinds ?? []).map((b) => `${b.material} ${b.type}`);
       expect(new Set(colours).size, `${name}: a colour bound twice`).toBe(colours.length);
       const moves = (e.textureTransformBinds ?? []).map((b) => b.material);

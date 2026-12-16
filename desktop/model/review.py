@@ -79,7 +79,9 @@ def weights_of(obj):
     return [{names[g.group]: g.weight for g in v.groups if g.weight > 0} for v in obj.data.vertices]
 
 
-def budgets(arm, meshes):
+def budgets(arm, meshes, face):
+    anew = {layer["name"] for layer in face["layers"]
+            if any(build_fritz.fritz_rig.lays_out(changes.get(layer["name"], {})) for changes in face["expressions"].values())}
     triangles, used, calls = 0, [], 0
     for obj in meshes:
         mesh = obj.data
@@ -99,7 +101,8 @@ def budgets(arm, meshes):
         "materials": len(used),
         "texture": max((max(img.size) for img in images), default=0),
         "drawCalls": calls,
-        "shapeKeys": sum(1 for obj in meshes if obj.data.shape_keys is not None),
+        # Those of his face that a mood lays out anew have them, and no other.
+        "shapeKeys": len(anew ^ {obj.name for obj in meshes if obj.data.shape_keys is not None}),
         "unskinned": sum(1 for obj in meshes
                          if not obj.vertex_groups
                          or not any(m.type == "ARMATURE" and m.object == arm for m in obj.modifiers)),
@@ -270,7 +273,7 @@ def write_png(rgb, path):
 def review(args):
     build_fritz.pinned(args.addon_dir)
     design = [build_fritz.fritz_rig.load(f"{name}.json") for name in build_fritz.DESIGN]
-    table, garments = design[:2]
+    table, garments, face = design[:3]
     build_fritz.enable_addon(args.addon_dir)
     arm = build_fritz.build(*design, None)
     meshes = [obj for obj in bpy.context.scene.objects if obj.type == "MESH"]
@@ -286,7 +289,7 @@ def review(args):
         if obj is not body:
             paint(obj, [GLYPH_VIEW] * len(obj.data.polygons))
 
-    measured = budgets(arm, meshes)
+    measured = budgets(arm, meshes, face)
     measured["openEdges"] = fritz_review.open_edges(faces)
     measured["rings"] = fritz_review.ring_sizes(rest, him.marks, targets)
     measured["ringsOff"] = fritz_review.rings_off(measured["rings"], table["tolerance"])

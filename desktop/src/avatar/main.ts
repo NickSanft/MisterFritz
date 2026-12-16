@@ -46,7 +46,7 @@ import { AHEAD, CURSOR_EVENT, fetchCursor, gaze, parseCursor, type CursorFrame, 
 import { CompanionClient } from "../shared/companion";
 import { browserClock } from "../shared/clock";
 import { Speech } from "./speech";
-import { LipSync } from "./lipSync";
+import { LipSync, Murmur } from "./lipSync";
 import { Face } from "./face";
 import { speakSentence } from "./voiceLink";
 import {
@@ -150,6 +150,7 @@ const bubbleClock = new BubbleClock();
 const speech = new Speech({ audio: () => new AudioContext(), speak: (text) => speakSentence(text), clock: browserClock });
 /** His mouth, from what his voice plays. */
 const lips = new LipSync();
+const words = new Murmur();
 /** His face, from the shown turn's mood. */
 const face = new Face();
 // For a live check's eyes: what his voice has done, in counts, never words.
@@ -337,12 +338,18 @@ function paintBubble(dt: number): void {
 
 const loop = new PacedLoop((dt) => {
   const mouth = lips.sample(dt * 1000, speech.analyser, speech.busy);
+  // An answer with no voice, as its words come in: he answers aloud what he
+  // was asked aloud, where he has a voice.
+  const aloud = turn.heard !== null && companion.speaks();
+  const silent = !turn.ended && !aloud && turn.phase !== "speaking" && !speech.busy;
+  const murmur = words.sample(dt * 1000, silent ? turn.reply.length : null);
   // The shown turn's mood while its bubble stands; his resting face after.
   face.set(bubbleClock.standing ? turn.mood : null);
   face.tick(dt * 1000);
   if (actor) {
     actor.setPhase(turn.phase);
     actor.setMouth(mouth);
+    actor.setMurmur(murmur);
     actor.setFace(face.faces());
     if (cursorFrame) actor.setLook(lookFor(cursorFrame, actor));
   }
