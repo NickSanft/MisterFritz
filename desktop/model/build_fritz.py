@@ -35,6 +35,7 @@ from pathlib import Path
 
 import addon_utils
 import bpy
+from mathutils import Vector
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -44,11 +45,12 @@ import fritz_glyphs  # noqa: E402
 import fritz_mesh  # noqa: E402
 import fritz_palette  # noqa: E402
 import fritz_rig  # noqa: E402
+import fritz_springs  # noqa: E402
 
 BLENDER = (5, 2, 5)
 ADDON = "4.10.5"
 TOLERANCE = 0.00055     # vrm_diff's float tolerance, as the add-on's own tests use
-DESIGN = ("proportions", "garments", "face", "palette", "meta")     # what build() reads, in its order
+DESIGN = ("proportions", "garments", "face", "palette", "springs", "meta")     # what build() reads, in its order
 
 
 def arguments(argv):
@@ -110,10 +112,6 @@ def snake(name):
 def link(obj):
     bpy.context.scene.collection.objects.link(obj)
     return obj
-
-
-def all_bones(table, garments):
-    return fritz_rig.bones(table) + fritz_body.finger_bones(table, garments)
 
 
 def make_armature(bones, omit):
@@ -247,8 +245,41 @@ def glyph_image(face):
     return img
 
 
-def build(table, garments, face, palette, meta, omit):
-    arm = make_armature(all_bones(table, garments), omit)
+def sprung(arm, table, springs):
+    """What swings on him: VRM spring bones, the capsules they meet, and how
+    far each may turn."""
+    ext = arm.data.vrm_addon_extension.spring_bone1
+    ext.initial_automatic_spring_bone_assignment = False        # none but these
+    groups = {}
+    for c in fritz_springs.colliders(table, springs):
+        made = ext.add_collider(bpy.context, arm)
+        made.node.bone_name, made.shape_type = c["bone"], "Capsule"
+        own, capsule = arm.data.bones[c["bone"]].matrix_local.inverted(), made.shape.capsule
+        capsule.offset, capsule.tail = (own @ Vector(blender_xyz(c[end])) for end in ("from", "to"))
+        capsule.radius = c["radius"]
+        if c["group"] not in groups:
+            groups[c["group"]] = ext.add_collider_group()
+            groups[c["group"]].vrm_name = c["group"]
+        groups[c["group"]].add_collider().collider_uuid = made.uuid
+    for chain in fritz_springs.chains(springs):
+        spring = ext.add_spring()
+        spring.vrm_name = chain["name"]
+        for j in chain["joints"]:
+            joint = spring.joints.add()
+            joint.node.bone_name = j["bone"]
+            joint.hit_radius, joint.stiffness, joint.drag_force = j["radius"], j["stiffness"], j["drag"]
+            joint.gravity_power, joint.gravity_dir = j["gravity"], blender_xyz((0.0, -1.0, 0.0))
+            limit, asked = joint.vrmc_spring_bone_limit, j["limit"]
+            limit.limit_type, limit.rotation = "SPHERICAL", asked["rotation"]
+            limit.spherical_pitch, limit.spherical_yaw = asked["pitch"], asked["yaw"]
+        spring.joints.add().node.bone_name = chain["end"]
+        for group in chain["against"]:
+            spring.collider_groups.add().collider_group_uuid = groups[group].uuid
+
+
+def build(table, garments, face, palette, springs, meta, omit):
+    arm = make_armature(fritz_body.bones(table, garments), omit)
+    sprung(arm, table, springs)
 
     him, _ = fritz_body.figure(table, garments)
     crisp = fritz_palette.crisp(palette, him)
@@ -370,14 +401,14 @@ def same_images(old, new):
 def main(argv):
     args = arguments(argv)
     pinned(args.addon_dir)
-    table, garments, face, palette, meta = (fritz_rig.load(f"{name}.json") for name in DESIGN)
+    table, garments, face, palette, springs, meta = (fritz_rig.load(f"{name}.json") for name in DESIGN)
     if args.omit_bone is not None:
-        humanoid = [b["name"] for b in all_bones(table, garments) if b["humanoid"]]
+        humanoid = [b["name"] for b in fritz_body.bones(table, garments) if b["humanoid"]]
         if args.omit_bone not in humanoid:
             raise RuntimeError(f"--omit-bone {args.omit_bone}: no humanoid bone of that name "
                                f"(they are {', '.join(humanoid)})")
     enable_addon(args.addon_dir)
-    arm = build(table, garments, face, palette, meta, args.omit_bone)
+    arm = build(table, garments, face, palette, springs, meta, args.omit_bone)
     if args.save_blend:
         bpy.ops.wm.save_as_mainfile(filepath=str(args.save_blend), check_existing=False)
     if args.fail:

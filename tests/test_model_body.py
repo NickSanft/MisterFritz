@@ -40,6 +40,7 @@ def _module(name):
 with mock.patch.object(sys, "path", [str(MODEL), *sys.path]):
     body = _module("fritz_body")
     palette = _module("fritz_palette")
+    springs = _module("fritz_springs")
 rig = body.rig
 kit = sys.modules["fritz_mesh"]
 
@@ -253,14 +254,15 @@ class TestHisBody(unittest.TestCase):
                     self.assertGreater(kit.volume(m.verts, faces), 0)
 
     def test_his_weights_are_whole_and_name_his_bones(self):
-        bones = {b["name"] for b in rig.bones(self.t) + body.finger_bones(self.t, self.g)}
+        bones = {b["name"] for b in body.bones(self.t, self.g)}
         self.assertEqual(len(self.him.weights), len(self.him.verts))
         for w in self.him.weights:
             self.assertLessEqual(len(w), rig.MAX_INFLUENCES)
             self.assertAlmostEqual(sum(w.values()), 1.0, places=9)
             self.assertLessEqual(set(w), bones)
         used = {b for w in self.him.weights for b in w}
-        self.assertEqual(bones - used, set())                   # and every bone moves something
+        # And every bone moves something, but the two that only mark where a tail ends.
+        self.assertEqual(bones - used, {"leftTailEnd", "rightTailEnd"})
 
     def test_he_is_symmetric(self):
         """Each vertex of his left has a twin, its weights on the twin bones,
@@ -548,8 +550,56 @@ class TestHisBody(unittest.TestCase):
         self.assertAlmostEqual(min(hem), cut["vent"] + g["part"], delta=0.004)      # they part toward the hem
         front = [v[2] for v in tails if v[1] < self.js["kneeL"][1] + 0.08]
         self.assertAlmostEqual(max(front), cut["tailsHemFront"], delta=0.002)
-        for w in self.parts["tails"].weights:
-            self.assertLessEqual(set(w), {"hips", "spine"})
+
+    def test_his_tails_have_bones_down_their_middle(self):
+        g, every = self.g["tails"], body.bones(self.t, self.g)
+        self.assertEqual([b["name"] for b in every[:len(rig.bones(self.t)) + 30]],
+                         [b["name"] for b in rig.bones(self.t) + body.finger_bones(self.t, self.g)])
+        tails = every[len(rig.bones(self.t)) + 30:]
+        left, right = tails[:4], tails[4:]
+        self.assertEqual([b["name"] for b in left], g["bones"])
+        self.assertEqual([b["parent"] for b in left], ["hips", *g["bones"][:-1]])
+        for b, above in zip(left[1:], left):
+            self.assertEqual(b["head"], above["tail"])
+        self.assertAlmostEqual(left[-1]["tail"][1], self.t["garment"]["tailsHem"], delta=0.01)      # they reach its hem
+        self.assertEqual([b["head"][1] for b in left], g["joints"])
+        self.assertTrue(all(g["top"] > y > self.t["garment"]["tailsHem"] for y in g["joints"]))
+        cloth = [v for v in self.parts["tails"].verts if v[0] > 0]
+        for b in left:
+            self.assertFalse(b["humanoid"])
+            near = [v for v in cloth if abs(v[1] - b["head"][1]) < 0.05]
+            self.assertLess(min(v[0] for v in near), b["head"][0] - 0.03)           # cloth to either side of it
+            self.assertGreater(max(v[0] for v in near), b["head"][0] + 0.03)
+            self.assertLess(min(math.dist(v, b["head"]) for v in cloth), 0.04)      # and it in the cloth
+        for a, b in zip(left, right, strict=True):
+            self.assertEqual((b["name"], b["parent"]), (rig.mirror_bone(a["name"]), rig.mirror_bone(a["parent"])))
+            for end in ("head", "tail"):
+                self.assertEqual(b[end], (-a[end][0], *a[end][1:]))
+
+    def test_his_tails_swing_by_their_bones_alone_below_his_coat(self):
+        g, m = self.g["tails"], self.parts["tails"]
+        own, joints = g["bones"][:-1], g["joints"]
+        halves = [(a + b) / 2 for a, b in zip(joints, joints[1:])]
+        for v, w in zip(m.verts, m.weights):
+            side = [rig.mirror_bone(b) for b in own] if v[0] < 0 else own
+            share = [w.get(b, 0.0) for b in side]
+            still = w.get("hips", 0.0) + w.get("spine", 0.0)
+            self.assertAlmostEqual(sum(share) + still, 1.0)
+            if v[1] > g["top"] - 0.001:
+                self.assertEqual(sum(share), 0.0)           # where his coat covers it, it is his coat's
+            if v[1] < halves[0]:
+                self.assertAlmostEqual(still, 0.0)
+            if v[1] < halves[-1]:
+                self.assertAlmostEqual(share[-1], 1.0)
+            self.assertLessEqual(sum(s > 1e-9 for s in share), 2)
+            for s, joint in zip(zip(share, share[1:]), joints[1:]):
+                if abs(v[1] - joint) < 0.01:
+                    self.assertAlmostEqual(s[0], 0.5, delta=0.06)       # bends at the joint
+                    self.assertAlmostEqual(s[1], 0.5, delta=0.06)
+        cloth = body.Tail(self.t, self.g, self.js)
+        self.assertGreater(cloth.weights(joints[0])[own[0]], 0.3)           # it gives from where his coat ends
+        for joint, above, below in zip(joints[1:], own, own[1:]):
+            self.assertEqual({above: 0.5, below: 0.5}, {b: round(s, 9) for b, s in cloth.weights(joint).items() if s > 1e-9})
 
     def test_his_tails_hang_clear_of_his_trousers(self):
         """Below his coat's hem no point of a tail is inside his legs: a line
@@ -704,6 +754,7 @@ class TestHisBody(unittest.TestCase):
 
         with mock.patch.object(body, "PASSES", 0):
             body.figure(self.t, Read(self.g))
+            body.bones(self.t, Read(self.g))
         self.assertEqual(seen, set(entries(self.g)) - {("about",)})
         self.assertGreater(len(seen), 60)
 
@@ -728,7 +779,7 @@ class TestHisBody(unittest.TestCase):
             rig = fritz_body.rig
             t, g, f = (rig.load(n + ".json") for n in ("proportions", "garments", "face"))
             m, sizes = fritz_body.figure(t, g)
-            out = repr((rig.bones(t), rig.helpers(), m.verts, m.weights, m.faces, m.tags, list(m.sharp), m.marks,
+            out = repr((fritz_body.bones(t, g), rig.helpers(), m.verts, m.weights, m.faces, m.tags, list(m.sharp), m.marks,
                         sizes, rig.disc(t, f), fritz_glyphs.ring_texture(f)))
             print(hashlib.sha256(out.encode()).hexdigest())""")
         seen = set()
@@ -767,8 +818,9 @@ class Exported:
         skin = self.doc["skins"][node["skin"]]
         bones = [self.doc["nodes"][j]["name"] for j in skin["joints"]]
         # A bone's head is where its inverse bind matrix (by columns) takes to 0.
+        self.binds = dict(zip(bones, self.read(skin["inverseBindMatrices"])))
         self.heads = {bone: tuple(-sum(m[4 * k + r] * m[12 + r] for r in range(3)) for k in range(3))
-                      for bone, m in zip(bones, self.read(skin["inverseBindMatrices"]))}
+                      for bone, m in self.binds.items()}
         self.verts, self.weights, self.triangles, self.normals = [], [], [], {}
         for part in self.doc["meshes"][node["mesh"]]["primitives"]:
             at, material = part["attributes"], self.doc["materials"][part["material"]]
@@ -814,7 +866,7 @@ class TestTheCommittedModel(unittest.TestCase):
         cls.file = Exported(ROOT / "desktop" / "public" / "fritz.vrm", "Body")
 
     def test_his_bones_are_where_the_scripts_put_them(self):
-        bones = rig.bones(rig.load("proportions.json")) + body.finger_bones(rig.load("proportions.json"), rig.load("garments.json"))
+        bones = body.bones(rig.load("proportions.json"), rig.load("garments.json"))
         nodes = self.file.doc["nodes"]
         parents = {nodes[c]["name"]: n["name"] for n in nodes for c in n.get("children", ())}
         human = {name: nodes[b["node"]]["name"] for name, b in self.file.doc["extensions"]["VRMC_vrm"]["humanoid"]["humanBones"].items()}
@@ -823,6 +875,38 @@ class TestTheCommittedModel(unittest.TestCase):
             with self.subTest(bone=b["name"]):
                 self.assertLess(math.dist(self.file.heads[b["name"]], b["head"]), 0.00001, self.WHY)
                 self.assertEqual(parents.get(b["name"]), b["parent"])
+
+    def test_his_tails_have_the_springs_his_design_says(self):
+        table, design = rig.load("proportions.json"), rig.load("springs.json")
+        said, nodes = self.file.doc["extensions"]["VRMC_springBone"], self.file.doc["nodes"]
+        name = lambda n: nodes[n]["name"]                       # noqa: E731
+
+        def near(got, want, places=5):
+            self.assertEqual(len(got), len(want))
+            for a, b in zip(got, want):
+                self.assertAlmostEqual(a, b, places=places, msg=self.WHY)
+
+        capsules = springs.colliders(table, design)
+        for got, want in zip(said["colliders"], capsules, strict=True):
+            self.assertEqual(name(got["node"]), want["bone"], self.WHY)
+            shape, m = got["shape"]["capsule"], self.file.binds[want["bone"]]
+            for end, point in (("offset", want["from"]), ("tail", want["to"])):     # in its bone's own space
+                near(shape[end], [sum(m[4 * k + r] * point[k] for k in range(3)) + m[12 + r] for r in range(3)])
+            near([shape["radius"]], [want["radius"]])
+        self.assertEqual([g["name"] for g in said["colliderGroups"]], list(design["colliders"]))
+        for group in said["colliderGroups"]:
+            self.assertEqual(group["colliders"], [n for n, c in enumerate(capsules) if c["group"] == group["name"]])
+        for got, want in zip(said["springs"], springs.chains(design), strict=True):
+            self.assertEqual((got["name"], [name(j["node"]) for j in got["joints"]]),
+                             (want["name"], [*(j["bone"] for j in want["joints"]), want["end"]]), self.WHY)
+            self.assertEqual([said["colliderGroups"][g]["name"] for g in got["colliderGroups"]], want["against"])
+            for a, b in zip(got["joints"], want["joints"]):
+                near([a["hitRadius"], a["stiffness"], a["gravityPower"], a["dragForce"]],
+                     [b["radius"], b["stiffness"], b["gravity"], b["drag"]])
+                near(a["gravityDir"], (0.0, -1.0, 0.0))
+                limit = a["extensions"]["VRMC_springBone_limit"]["limit"]["spherical"]
+                w, *xyz = b["limit"]["rotation"]
+                near([limit["pitch"], limit["yaw"], *limit["rotation"]], [b["limit"]["pitch"], b["limit"]["yaw"], *xyz, w])
 
     def test_it_is_the_body_these_scripts_build(self):
         him, file = self.him, self.file

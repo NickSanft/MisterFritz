@@ -40,6 +40,8 @@ def _module(name):
 rig = _module("fritz_rig")
 glyphs = _module("fritz_glyphs")
 palette = _module("fritz_palette")
+with mock.patch.object(sys, "path", [str(MODEL), *sys.path]):
+    springs = _module("fritz_springs")
 run = _module("run")
 
 
@@ -48,7 +50,8 @@ def _build_module():
     before Blender builds anything, and those are tested here."""
     bpy = types.ModuleType("bpy")
     bpy.app = types.SimpleNamespace(version=(5, 2, 5), version_string="5.2.5 LTS")
-    with mock.patch.dict(sys.modules, {"bpy": bpy, "addon_utils": types.ModuleType("addon_utils")}), \
+    with mock.patch.dict(sys.modules, {"bpy": bpy, "addon_utils": types.ModuleType("addon_utils"),
+                                       "mathutils": mock.MagicMock()}), \
             mock.patch.object(sys, "path", list(sys.path)):
         spec = importlib.util.spec_from_file_location("build_fritz", MODEL / "build_fritz.py")
         mod = importlib.util.module_from_spec(spec)
@@ -248,10 +251,10 @@ class TestTheBuildChecksFirst(unittest.TestCase):
             for bone in ("leftIndexDistal", "hips"):
                 with self.assertRaisesRegex(RuntimeError, "stopped before exporting"):
                     self.main(manifest(d, "4.10.5"), "--out", "x.vrm", "--omit-bone", bone, "--fail")
-                self.assertEqual(built.call_args.args[5], bone)
+                self.assertEqual(built.call_args.args[6], bone)
             self.assertEqual(enabled.call_count, 2)
-            self.assertEqual(list(built.call_args.args[:5]),
-                             [rig.load(f"{name}.json") for name in ("proportions", "garments", "face", "palette", "meta")])
+            self.assertEqual(list(built.call_args.args[:6]), [rig.load(f"{name}.json") for name in
+                             ("proportions", "garments", "face", "palette", "springs", "meta")])
 
     def test_check_compares_the_images_byte_for_byte(self):
         a = glb([b"\x89PNG-one", b"\x89PNG-two"])
@@ -353,6 +356,76 @@ class TestTheRig(unittest.TestCase):
             h, s = self.by[helper], self.by[source]
             self.assertEqual((h["head"], h["tail"], h["parent"]), (s["head"], s["tail"], s["parent"]))
             self.assertFalse(h["humanoid"])
+
+
+class TestWhatSwings(unittest.TestCase):
+    """design/springs.json, worked out for the VRM file."""
+
+    def setUp(self):
+        self.t, self.s = table(), rig.load("springs.json")
+
+    @staticmethod
+    def turned(back=0.0, left=0.0):
+        """Where a bone points that hung along its y and has been turned this
+        far back and to his left (degrees)."""
+        b, a = math.radians(back), math.radians(left)
+        return (math.sin(a), math.cos(a) * math.cos(b), math.cos(a) * math.sin(b))
+
+    @staticmethod
+    def past(limit, d):
+        """How far a direction is past a spherical limit (degrees), as
+        VRMC_springBone_limit reads it: in the limit's own space, its pitch
+        is about x from y, and its yaw is how far it leans to x."""
+        w, *q = limit["rotation"]
+        q = [-c for c in q]                                     # the way back
+        t = [2 * c for c in (q[1] * d[2] - q[2] * d[1], q[2] * d[0] - q[0] * d[2], q[0] * d[1] - q[1] * d[0])]
+        x, y, z = (d[k] + w * t[k] + (q[(k + 1) % 3] * t[(k + 2) % 3] - q[(k + 2) % 3] * t[(k + 1) % 3]) for k in range(3))
+        return max(math.degrees(abs(math.atan2(z, y)) - limit["pitch"]), math.degrees(abs(math.asin(x)) - limit["yaw"]))
+
+    def test_a_bone_may_turn_as_far_as_the_design_says_each_way(self):
+        for back, forward, left, right in ((50, 0, 6, 0.5), (35, 4, 1, 8), (20, 20, 5, 5), (30, 0, 0, 0)):
+            limit = springs.limit(back, forward, left, right)
+            with self.subTest(back=back, forward=forward, left=left, right=right):
+                self.assertAlmostEqual(sum(c * c for c in limit["rotation"]), 1.0)
+                self.assertLess(self.past(limit, self.turned()), 1e-6)          # it can always hang
+                for way in ({"back": back}, {"back": -forward}, {"left": left}, {"left": -right}):
+                    ((axis, far),) = way.items()
+                    self.assertAlmostEqual(self.past(limit, self.turned(**way)), 0.0, delta=0.1)
+                    further = {axis: far + math.copysign(3.0, far or -1.0)}
+                    self.assertGreater(self.past(limit, self.turned(**further)), 2.5)
+
+    def test_his_legs_are_capsules_from_joint_to_joint_on_both_sides(self):
+        js, made = rig.t_pose(self.t), springs.colliders(self.t, self.s)
+        self.assertEqual([(c["group"], c["bone"]) for c in made],
+                         [("legs", f"{side}{leg}Leg") for side in ("left", "right") for leg in ("Upper", "Lower")])
+        for c, (start, end, widest) in zip(made, [("hip", "knee", "hip"), ("knee", "ankle", "calf")] * 2):
+            side = "L" if c["bone"].startswith("left") else "R"
+            self.assertEqual((c["from"], c["to"]), (tuple(js[start + side][:3]), tuple(js[end + side][:3])))
+            self.assertGreater(c["radius"], js[end + side][4])          # about as thick as his leg is there
+            self.assertLess(c["radius"], js[widest + side][4])
+
+    def test_each_tail_is_a_chain_and_his_right_mirrors_his_left(self):
+        left, right = springs.chains(self.s)
+        (said,) = self.s["springs"]
+        self.assertEqual([j["bone"] for j in left["joints"]] + [left["end"]], said["bones"])
+        self.assertEqual((left["name"], right["name"]), ("leftTail1", "rightTail1"))
+        self.assertEqual(right["end"], "rightTailEnd")
+        for n, (a, b) in enumerate(zip(left["joints"], right["joints"], strict=True)):
+            self.assertEqual(b["bone"], rig.mirror_bone(a["bone"]))
+            for key in ("radius", "stiffness", "gravity", "drag"):
+                self.assertEqual(a[key], said[key][n])
+                self.assertEqual(b[key], a[key])
+            back, forward, out, inward = (said[key][n] for key in ("back", "forward", "out", "in"))
+            self.assertEqual(a["limit"], springs.limit(back, forward, out, inward))     # out is to his left
+            self.assertEqual(b["limit"], springs.limit(back, forward, inward, out))
+        self.assertEqual((left["against"], right["against"]), (["legs"], ["legs"]))
+
+    def test_a_setting_for_each_bone_or_it_is_refused(self):
+        for key in ("radius", "stiffness", "gravity", "drag", "back", "forward", "out", "in"):
+            said = copy.deepcopy(self.s)
+            said["springs"][0][key].pop()
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                springs.chains(said)
 
 
 class TestTheWeights(unittest.TestCase):

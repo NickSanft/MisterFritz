@@ -1,0 +1,23 @@
+{
+  "about": "What of Fritz swings, as data the generic build scripts read (plan 18, M2c): VRM springs on his coat's tails. colliders: groups of capsules that what swings can't pass through, each [bone, from, to, radius], between two of the table's landmarks, on both his sides. springs: each a chain of his left side's bones (his right mirrors it), the last of which only marks the end of the one before. against: the collider groups it meets. radius: how far off one each bone's end is kept, in metres. stiffness: how hard each is pulled back to where it hangs at rest; gravity: how hard it is pulled straight down; drag: how much of its swing it loses each step, 0 to 1. back, forward, out and in: how far each bone may turn from where it hangs, in degrees: forward is his seat, so the first bone can't go there, but the others may, to hang straight down when he bows; in, toward his middle, is the other tail. Out and in are exact while it hangs, and a degree or so off when it is far back. All rights reserved: see NOTICE.",
+  "colliders": {
+    "legs": [
+      ["leftUpperLeg", "hipL", "kneeL", 0.075],
+      ["leftLowerLeg", "kneeL", "ankleL", 0.055]
+    ]
+  },
+  "springs": [
+    {
+      "bones": ["leftTail1", "leftTail2", "leftTail3", "leftTailEnd"],
+      "against": ["legs"],
+      "radius": [0.03, 0.03, 0.035],
+      "stiffness": [0.9, 0.3, 0.2],
+      "gravity": [0.3, 0.6, 0.6],
+      "drag": [0.35, 0.3, 0.3],
+      "back": [50, 35, 35],
+      "forward": [0, 18, 12],
+      "out": [6, 8, 8],
+      "in": [0.5, 1, 1]
+    }
+  ]
+}

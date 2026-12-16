@@ -4,12 +4,13 @@ Plan 18 (`plans/18-fritz-model.md`) builds Fritz's VRM from scripts, run
 headless in Blender. This folder holds those scripts, and `design/` holds
 what makes him Fritz, as data the scripts read.
 
-Where things stand: **M2b, his colours and hands.** He wears his tailcoat, vest,
+Where things stand: **M2c, his coat's tails.** He wears his tailcoat, vest,
 cravat, trousers, shoes and gloves, each in its own flat colour and outlined;
 his head is an egg with a hollow cut into its front, and one glyph ring turns
 inside it, with an `aa` and a `happy` bind. The VRM humanoid armature has
-helper bones at his shoulders and elbows, and three bones to each finger and
-thumb. His tails' springs come in M2c, and the rest of his face in M3.
+helper bones at his shoulders and elbows, three bones to each finger and
+thumb, and a chain of three down each of his coat's tails, which swing on VRM
+spring bones. The rest of his face comes in M3.
 
 ## What's here
 
@@ -26,8 +27,16 @@ thumb. His tails' springs come in M2c, and the rest of his face in M3.
 - `fritz_rig.py`: the rig, his landmarks and his head's egg, as plain
   geometry in glTF's axes (`tests/test_model_build.py`). Which bones sit on
   which landmarks, and how each ring's weight is shared, is his design: it
-  reads them from `design/rig.json`. His fingers' bones and joints are with
-  his hand's shape, in `design/garments.json`, which `fritz_body.py` reads.
+  reads them from `design/rig.json`. His fingers' bones and his tails' are
+  with the shape of his hand and of his tails, in `design/garments.json`,
+  which `fritz_body.py` reads.
+- `fritz_springs.py`: what of him swings, from `design/springs.json`: the
+  capsules his legs are to it, and each chain of bones with its springs'
+  settings and how far each may turn. The app's own three-vrm does the
+  swinging, so its tests check that (`desktop/src/avatar/fritzModel.test.ts`).
+  A tail meets his legs only along its middle, so its front edge goes into a
+  leg swung back more than 35°, moved out more than 5°, or crossed behind
+  him: a clip keeps within that. No Blender either.
 - `fritz_palette.py`: his colours, as small pictures of swatches: one lit,
   one in shade, and one of how much of its width each garment's outline has.
   Each face samples the middle of its garment's swatch, so all of them take
@@ -44,8 +53,8 @@ thumb. His tails' springs come in M2c, and the rest of his face in M3.
   (`desktop/scripts/model_sheet.py`) for the table's outline.
 - `run.py`: runs a build script in the pinned Blender, headless, with
   Blender's arguments in the safe order. Standard library only.
-- `design/`: his proportions, garments, rig, face, palette and the VRM
-  file's meta. All rights reserved (`design/NOTICE`).
+- `design/`: his proportions, garments, rig, face, palette, springs and the
+  VRM file's meta. All rights reserved (`design/NOTICE`).
 
 ## The tools, pinned
 

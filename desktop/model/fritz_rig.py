@@ -52,6 +52,16 @@ def mirror_bone(name):
     return "right" + name[len("left"):] if name.startswith("left") else name
 
 
+def mirror_point(p):
+    return (-p[0], *p[1:])
+
+
+def both_sides(left):
+    """Some bones of his left side, then the same of his right."""
+    return left + [{**b, "name": mirror_bone(b["name"]), "parent": mirror_bone(b["parent"]),
+                    "head": mirror_point(b["head"]), "tail": mirror_point(b["tail"])} for b in left]
+
+
 def helper_name(bone):
     return bone + "Helper"
 
@@ -138,9 +148,9 @@ def point(name, js, table):
 # --- the rig ---------------------------------------------------------------
 
 def bones(table, straight=True):
-    """Every bone but his fingers' (fritz_body.finger_bones), his left then
-    his right, then the helpers: name, head, tail, parent, and whether it is
-    a VRM humanoid bone. In the T-pose, or (straight=False) with his arms
+    """Every bone but his fingers' and his tails' (fritz_body.bones has them
+    all), his left then his right, then the helpers: name, head, tail,
+    parent, and whether it is a VRM humanoid bone. In the T-pose, or (straight=False) with his arms
     where the table puts them."""
     js = t_pose(table) if straight else landmarks(table)
     left = [(n, h, t, p) for n, h, t, p in RIG]

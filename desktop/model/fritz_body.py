@@ -361,8 +361,7 @@ def finger_bones(table, garments):
         for name, head, tail in zip(d.bones, ends[:-1], ends[1:], strict=True):
             left.append({"name": name, "head": head, "tail": tail, "parent": parent, "humanoid": True})
             parent = name
-    return left + [{"name": rig.mirror_bone(b["name"]), "parent": rig.mirror_bone(b["parent"]), "humanoid": True,
-                    **{end: (-b[end][0], *b[end][1:]) for end in ("head", "tail")}} for b in left]
+    return rig.both_sides(left)
 
 
 # --- his trousers and shoes -----------------------------------------------------------
@@ -518,34 +517,72 @@ def _thick(outer, thickness):
     return inner
 
 
+class Tail:
+    """His left tail's cloth: it leaves from under his coat's hem, lies over
+    his trousers at the hips, and falls to its own curve at the hem. A place
+    on it is how far round it is, from the middle of his back (0) to its
+    front edge (1), and how high."""
+
+    def __init__(self, table, garments, js):
+        g = self.g = garments["tails"]
+        self.cut, self.square = table["garment"], garments["trousers"]["square"]
+        self.waist, self.hips = js["waist"], js["hips"]
+        self.trunk = [[self.waist[1], *(r - g["under"] for r in self.waist[3:]), self.waist[2]],
+                      [self.hips[1], *(r + g["lift"] + g["thickness"] for r in self.hips[3:]), self.hips[2]]]
+
+    def hem(self, u):
+        return self.cut["tailsHem"] + self.g["hemRound"] * u * u
+
+    def at(self, u, y):
+        """The point on its outside there."""
+        g, cut, hips = self.g, self.cut, self.hips[1]
+        rx, rz, z = rows_at(self.trunk, y)
+        over = oval(y, rx, rz, z, [-90 + (rows_at(g["front"], y)[0] + 90) * u], self.square)[0]
+        a = math.pi / 2 * u
+        fall = ((cut["tailsWidth"] - g["taper"]) * math.sin(a), y,
+                cut["tailsHemFront"] - (cut["tailsHemFront"] - cut["tailsBack"]) * math.cos(a))
+        f = min(1.0, max(0.0, (hips - y) / (hips - cut["tailsHem"])))
+        apart = cut["vent"] + g["part"] * f * f * (1 - u)
+        return (apart + over[0] + (fall[0] - over[0]) * f, y, over[2] + (fall[2] - over[2]) * f)
+
+    def weights(self, y):
+        """Whose it is this high up: his waist's and hips' under his coat,
+        then each of its own bones' in turn, all that one's half way down
+        it and shared evenly near the joints between."""
+        waist, hips, joints = self.waist[1], self.hips[1], self.g["joints"]
+        out = rig.weights_between("waist", "hips", min(1.0, max(0.0, (waist - y) / (waist - hips))))
+        above = self.g["top"]
+        for bone, head, foot in zip(self.g["bones"], joints, joints[1:]):
+            half = (head + foot) / 2
+            out = rig.blend(out, {bone: 1.0}, min(1.0, max(0.0, (above - y) / (above - half))))
+            above = half
+        return out
+
+    def bones(self):
+        """Its bones, down the line the design gives: each from its joint to
+        the next, and one at their end, which nothing follows, for the last
+        one's spring to hold."""
+        g, u, parent, out = self.g, self.g["line"], "hips", []
+        ends = [self.at(u, y) for y in (*g["joints"], self.hem(u))]
+        for name, head, foot in zip(g["bones"], ends[:-1], ends[1:], strict=True):
+            out.append({"name": name, "head": head, "tail": foot, "parent": parent, "humanoid": False})
+            parent = name
+        return out
+
+
 def tail(table, garments, js):
-    """His left tail: it leaves from under his coat's hem, lies over his
-    trousers at the hips, and falls to its own curve at the hem."""
-    g, cut, legs = garments["tails"], table["garment"], garments["trousers"]
-    waist, hips = js["waist"], js["hips"]
-    trunk = [[waist[1], waist[3] - g["under"], waist[4] - g["under"], waist[2]],
-             [hips[1], hips[3] + g["lift"] + g["thickness"], hips[4] + g["lift"] + g["thickness"], hips[2]]]
+    """His left tail, as a closed sheet."""
+    cloth, g = Tail(table, garments, js), garments["tails"]
     rows, cols = g["rows"], g["columns"]
-    outer, weights = [], []
+    outer = []
     for r in range(rows):
-        row, bones = [], []
+        row = []
         for c in range(cols):
             u = c / (cols - 1)
-            hem = cut["tailsHem"] + g["hemRound"] * u * u
-            y = g["top"] + (hem - g["top"]) * (r / (rows - 1)) ** g["sweep"]       # closer where it sweeps back
-            rx, rz, z = rows_at(trunk, y)
-            over = oval(y, rx, rz, z, [-90 + (rows_at(g["front"], y)[0] + 90) * u], legs["square"])[0]
-            a = math.pi / 2 * u
-            fall = ((cut["tailsWidth"] - g["taper"]) * math.sin(a), y,
-                    cut["tailsHemFront"] - (cut["tailsHemFront"] - cut["tailsBack"]) * math.cos(a))
-            f = min(1.0, max(0.0, (hips[1] - y) / (hips[1] - cut["tailsHem"])))
-            apart = cut["vent"] + g["part"] * f * f * (1 - u)
-            row.append((apart + over[0] + (fall[0] - over[0]) * f, y, over[2] + (fall[2] - over[2]) * f))
-            down = min(1.0, max(0.0, (waist[1] - y) / (waist[1] - hips[1])))
-            bones.append(rig.weights_between("waist", "hips", down))
+            down = (r / (rows - 1)) ** g["sweep"]               # its rows closer where it sweeps back
+            row.append(cloth.at(u, g["top"] + (cloth.hem(u) - g["top"]) * down))
         outer.append(row)
-        weights.append(bones)
-    return slab(outer, _thick(outer, g["thickness"]), "coat", weights)
+    return slab(outer, _thick(outer, g["thickness"]), "coat", [[cloth.weights(p[1]) for p in row] for row in outer])
 
 
 def collar(js, g, top, tag):
@@ -689,6 +726,13 @@ def parts(table, garments):
     half = [button(buttons["x"], y, buttons["radius"], garments["button"], on_coat, over_lapels) for y in buttons["y"]]
     out.append(("buttons", mirrored(join(half), weld=False)))
     return out, dict(fit.targets)
+
+
+def bones(table, garments):
+    """Every bone he has, in his T-pose: his rig's, his fingers', and his
+    coat's tails'."""
+    return (rig.bones(table) + finger_bones(table, garments)
+            + rig.both_sides(Tail(table, garments, rig.t_pose(table)).bones()))
 
 
 def figure(table, garments):

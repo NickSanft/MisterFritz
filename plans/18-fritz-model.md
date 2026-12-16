@@ -528,6 +528,9 @@ When an act says `place` with a card:
     his buttons, and no edge of them is sharp, since it would tear there. On his gloves it is half as wide, or
     his fingers run together. Each finger and thumb has the three bones VRM names.
   - **M2c, his springs and deformation (C4):** the tails with leg colliders and limits (a hinge, so they can't swing forward), the viewer's stills at desk scale, and the deformation poses. A limit test pushes gravity forward hard and checks each tail stays within its hinge plus 1°.
+    As built, in two commits: his tails' springs, then the viewer and the poses. The limit is VRM's spherical one,
+    not a hinge: he is seen from the front, where a tail swinging only forward and back hardly shows, so each may
+    also swing a little out to its own side (and hardly at all in toward the other).
   - Revisions continue until the owner is happy, each its own commit.
 - **M3, the face (model + desk, M).**
   - The glyph texture, the three layers, every bind above, and lookAt type expression.

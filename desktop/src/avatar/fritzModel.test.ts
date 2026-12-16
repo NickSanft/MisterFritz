@@ -5,8 +5,8 @@
  * tests/test_model_body.py checks that this file's shape and weights are
  * the ones its scripts and design make.
  *
- * Still to come, with what they check: his springs (M2c), his whole face and its look-at by expression (M3), and his props
- * and clips (M4 on).
+ * Still to come, with what they check: his whole face and its look-at by
+ * expression (M3), and his props and clips (M4 on).
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -136,6 +136,171 @@ describe("his own body", () => {
     expect(turned(0)).toBe(0);
     expect(Math.abs(turned(0.6))).toBeCloseTo(0.6 * second, 5);
     expect(Math.abs(turned(1)), "its own speed again").toBeCloseTo(second, 5);
+  });
+});
+
+/** What swings on him, as design/springs.json says it. */
+const DEG = 180 / Math.PI;
+const [swings] = design("springs").springs;
+const FRAME = 1 / 30;
+
+/** Him, and how far each joint of his tails is turned from where it was
+ * made, in degrees: back, and out to its own side. */
+async function tailed() {
+  const actor = await load();
+  const { vrm } = actor;
+  const springs = [...vrm.springBoneManager!.joints];
+  const made = new Map(springs.map((j) => [j, j.bone.quaternion.clone().invert()]));
+  const turned = () => springs.map((j) => {
+    const way = new THREE.Vector3(0, 1, 0).applyQuaternion(made.get(j)!.clone().multiply(j.bone.quaternion));
+    const n = swings.bones.indexOf(j.bone.name.replace(/^right/, "left"));
+    const out = Math.asin(way.x) * (j.bone.name.startsWith("left") ? 1 : -1);
+    return { bone: j.bone.name, n, back: Math.atan2(way.z, way.y) * DEG, out: out * DEG };
+  });
+  const run = (frames: number, move: (frame: number) => void = () => {}) => {
+    for (let i = 1; i <= frames; i++) {
+      move(i);
+      actor.update(FRAME);
+    }
+  };
+  return { actor, vrm, springs, turned, run };
+}
+
+/** How many points of his tails are inside the rest of him: every part of
+ * him is closed, so a line from one out behind him crosses an odd number of
+ * his faces. */
+function inside(actor: VrmActor): number {
+  const all = meshes(actor).filter((m): m is THREE.SkinnedMesh => m instanceof THREE.SkinnedMesh);
+  const of = (m: THREE.SkinnedMesh) => {
+    const [joint, share] = [m.geometry.getAttribute("skinIndex"), m.geometry.getAttribute("skinWeight")];
+    const tail = m.skeleton.bones.map((b) => b.name.includes("Tail"));
+    return (v: number) => [0, 1, 2, 3].reduce((n, k) => n + (tail[joint.getComponent(v, k)] ? share.getComponent(v, k) : 0), 0);
+  };
+  const cloth = all.find((m) => Array.from({ length: m.geometry.getAttribute("position").count }, (_, v) => v).some((v) => of(m)(v) > 0))!;
+  actor.vrm.scene.updateMatrixWorld(true);
+  cloth.skeleton.update();
+  const share = of(cloth);
+  const index = cloth.geometry.index!;
+  const at = Array.from({ length: cloth.geometry.getAttribute("position").count }, (_, v) => cloth.getVertexPosition(v, new THREE.Vector3()));
+  const faces: number[][] = [];
+  for (let i = 0; i < index.count; i += 3) {
+    const face = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+    if (!face.some((v) => share(v) > 0)) faces.push(face);
+  }
+  const line = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(0, 0, -1));
+  const hit = new THREE.Vector3();
+  let found = 0;
+  let points = 0;
+  at.forEach((p, v) => {
+    if (share(v) < 0.5) return; // where his coat and seat still hold it, it goes under them
+    points++;
+    line.origin.set(p.x + 1.3e-6, p.y + 1.7e-6, p.z);
+    const crossed = faces.filter(([a, b, c]) => line.intersectTriangle(at[a!]!, at[b!]!, at[c!]!, false, hit)).length;
+    found += crossed % 2;
+  });
+  expect(points, "points of his tails").toBeGreaterThan(200);
+  return found;
+}
+
+describe("his coat's tails", () => {
+  it("are two chains of springs, with his legs to meet", async () => {
+    const { vrm, springs } = await tailed();
+    expect(springs.map((j) => j.bone.name).sort()).toEqual(
+      ["left", "right"].flatMap((side) => swings.bones.slice(0, -1).map((b: string) => b.replace("left", side))).sort());
+    expect(vrm.springBoneManager!.colliders).toHaveLength(4);
+    for (const j of springs) {
+      expect(j.colliderGroups.flatMap((g) => g.colliders), j.bone.name).toHaveLength(4);
+      expect(j.limit, j.bone.name).not.toBeNull();
+    }
+  });
+
+  it("hang where they were made, and are still", async () => {
+    const { actor, turned, run } = await tailed();
+    run(90);
+    const then = turned();
+    for (const t of then) expect(Math.hypot(t.back, t.out), t.bone).toBeLessThan(1);
+    run(1);
+    turned().forEach((t, i) => expect(Math.hypot(t.back - then[i]!.back, t.out - then[i]!.out), t.bone).toBeLessThan(0.01));
+    expect(inside(actor)).toBe(0);
+  });
+
+  it("turn as far as his design lets them each way, and no further, however hard they are pulled", async () => {
+    // Each bone pulled its own way, square to where it was made: behind it
+    // is its z, and to his left its x.
+    for (const [way, x, z] of [["back", 0, 1], ["forward", 0, -1], ["out", 1, 0], ["in", -1, 0]] as const) {
+      const { springs, turned, run } = await tailed();
+      const pulls = springs.map((j) => ({ j, made: j.bone.quaternion.clone(), side: j.bone.name.startsWith("left") ? 1 : -1 }));
+      for (const { j } of pulls) {
+        j.settings.gravityPower = 50;
+        j.colliderGroups = []; // his legs would stop them first
+      }
+      run(60, () => {
+        for (const { j, made, side } of pulls) {
+          j.settings.gravityDir.set(x * side, 0, z).applyQuaternion(made)
+            .applyQuaternion(j.bone.parent!.getWorldQuaternion(new THREE.Quaternion()));
+        }
+      });
+      for (const t of turned()) {
+        const far = { back: t.back, forward: -t.back, out: t.out, in: -t.out }[way];
+        expect(Math.abs(far - swings[way][t.n]), `${t.bone} ${way}: ${far}°`).toBeLessThan(1);
+      }
+    }
+  });
+
+  it("drop toward the floor as he bows, and don't stand out behind him with his back", async () => {
+    const { actor, vrm, run } = await tailed();
+    const [hips, ...legs] = (["hips", "leftUpperLeg", "rightUpperLeg"] as const).map((b) => vrm.humanoid.getNormalizedBoneNode(b)!);
+    run(90, (i) => {
+      const bow = Math.min(1, i / 18) * (20 / DEG);
+      hips!.rotation.x = bow;
+      for (const leg of legs) leg.rotation.x = -bow; // they stay upright
+    });
+    for (const side of ["left", "right"]) {
+      for (const [bone, next] of [["Tail2", "Tail3"], ["Tail3", "TailEnd"]]) {
+        const [from, to] = [bone, next].map((b) => vrm.scene.getObjectByName(side + b)!.getWorldPosition(new THREE.Vector3()));
+        const down = to!.sub(from!).angleTo(new THREE.Vector3(0, -1, 0)) * DEG;
+        expect(down, `${side}${bone}, from straight down`).toBeLessThan(10);
+      }
+    }
+    expect(inside(actor)).toBe(0);
+  });
+
+  it("lie along a leg he swings as far back as 35°, not in it", async () => {
+    const back = async (colliders: boolean) => {
+      const { actor, vrm, springs, run } = await tailed();
+      if (!colliders) for (const j of springs) j.colliderGroups = [];
+      const leg = vrm.humanoid.getNormalizedBoneNode("leftUpperLeg")!;
+      let worst = 0;
+      run(40, (i) => {
+        leg.rotation.x = Math.min(1, i / 9) * (35 / DEG);
+        if (i % 4 === 0) worst = Math.max(worst, inside(actor));
+      });
+      return worst;
+    };
+    expect(await back(true)).toBe(0);
+    expect(await back(false), "without his legs to meet").toBeGreaterThan(20);
+  });
+
+  it("trail behind him as he steps, flare as he steps aside, and settle", async () => {
+    const step = async (axis: "x" | "z") => {
+      const { vrm, turned, run } = await tailed();
+      const most = new Map<string, { back: number; out: number }>();
+      run(15, (i) => {
+        vrm.scene.position[axis] = 0.3 * Math.min(1, i / 9);
+        for (const t of turned()) {
+          const m = most.get(t.bone) ?? { back: 0, out: 0 };
+          most.set(t.bone, { back: Math.max(m.back, t.back), out: i <= 9 ? Math.max(m.out, t.out) : m.out });
+        }
+      });
+      run(60);
+      for (const t of turned()) expect(Math.hypot(t.back, t.out), `${t.bone}, two seconds on`).toBeLessThan(1);
+      return (bone: string) => most.get(bone)!;
+    };
+    const ahead = await step("z");
+    for (const side of ["left", "right"]) expect(ahead(`${side}Tail1`).back, side).toBeGreaterThan(8);
+    const aside = await step("x"); // to his left: his right tail is left behind, and his left one keeps off it
+    expect(aside("rightTail1").out).toBeGreaterThan(4);
+    expect(aside("leftTail1").out).toBeLessThan(2);
   });
 });
 
