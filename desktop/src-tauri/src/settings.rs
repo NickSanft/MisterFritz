@@ -99,6 +99,8 @@ pub struct Settings {
     pub autostart: Autostart,
     /// Plan 19: where the first run was left.
     pub first_run: FirstRun,
+    /// Plan 19 (I8): newer versions of him.
+    pub updates: Updates,
     pub diagnostics: Diagnostics,
 }
 
@@ -115,6 +117,7 @@ impl Default for Settings {
             widget_layout: BTreeMap::new(),
             autostart: Autostart::default(),
             first_run: FirstRun::default(),
+            updates: Updates::default(),
             diagnostics: Diagnostics::default(),
         }
     }
@@ -337,6 +340,20 @@ impl Default for WidgetPos {
             scale: 1.0,
             vertical: false,
         }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Updates {
+    /// Ask GitHub once a day whether there is a newer version (updates.rs).
+    /// Nothing is fetched by it.
+    pub look: bool,
+}
+
+impl Default for Updates {
+    fn default() -> Self {
+        Self { look: true }
     }
 }
 
@@ -1591,6 +1608,18 @@ mod tests {
             let err = with_value(&s, path, value).unwrap_err();
             assert!(err.contains(says), "{path}: {err}");
         }
+    }
+
+    /// He looks for a newer version until the owner says not to, a file from
+    /// before he could among them.
+    #[test]
+    fn he_looks_for_a_newer_version_until_told_not_to() {
+        let s = Settings::default();
+        assert!(s.updates.look);
+        let old: Settings = serde_json::from_value(json!({ "version": 2 })).unwrap();
+        assert!(old.updates.look);
+        assert!(!with_value(&s, "updates.look", json!(false)).unwrap().updates.look);
+        assert!(with_value(&s, "updates.look", json!("no")).is_err());
     }
 
     /// Where the first run stands is the page's to say and to forget; a step

@@ -2543,7 +2543,7 @@ mod tests {
     #[test]
     fn quit_takes_the_hook_out_first() {
         let lib = source("lib");
-        let quit = body(&lib, "pub(crate) fn quit(");
+        let quit = body(&lib, "fn leave(");
         let stop = quit.find("hook::stop();").expect("quit stops the hook");
         assert!(stop < quit.find("app.exit(0)").unwrap());
     }

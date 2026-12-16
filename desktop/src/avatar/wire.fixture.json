@@ -28,7 +28,9 @@
     "widgetSizes": "widget:sizes",
     "voiceStatus": "voice:status",
     "brainHost": "brain:host",
-    "setupModels": "setup:models"
+    "setupModels": "setup:models",
+    "updateStatus": "update:status",
+    "controlSection": "control:section"
   },
   "hotkeys": {
     "arrange": "avatar:arrange"
@@ -233,6 +235,22 @@
     "fetchVoice": {
       "name": "fetch_voice",
       "args": []
+    },
+    "updateStatus": {
+      "name": "update_status",
+      "args": []
+    },
+    "lookForUpdate": {
+      "name": "look_for_update",
+      "args": []
+    },
+    "updateFritz": {
+      "name": "update_fritz",
+      "args": []
+    },
+    "avatarAnswering": {
+      "name": "avatar_answering",
+      "args": ["on"]
     },
     "brainHostStatus": {
       "name": "brain_host_status",
@@ -733,6 +751,45 @@
     }
   },
   "brainHostStates": ["off", "starting", "running", "waiting", "stopping", "failed"],
+  "updateStages": ["idle", "looking", "newest", "found", "fetching", "waiting", "updating"],
+  "updateSamples": {
+    "none": {
+      "available": false,
+      "stage": "idle",
+      "version": null,
+      "size": 0,
+      "got": 0,
+      "looked": null,
+      "failed": null
+    },
+    "newest": {
+      "available": true,
+      "stage": "newest",
+      "version": null,
+      "size": 0,
+      "got": 0,
+      "looked": 1797350700000,
+      "failed": null
+    },
+    "found": {
+      "available": true,
+      "stage": "found",
+      "version": "0.8.0",
+      "size": 127624618,
+      "got": 0,
+      "looked": 1797350700000,
+      "failed": null
+    },
+    "fetching": {
+      "available": true,
+      "stage": "fetching",
+      "version": "0.8.0",
+      "size": 127624618,
+      "got": 34603008,
+      "looked": 1797350700000,
+      "failed": null
+    }
+  },
   "brainHostSamples": {
     "none": {
       "available": false,

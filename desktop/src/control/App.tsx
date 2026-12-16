@@ -17,12 +17,13 @@ import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { STATUS_EVENT, parseStatus, type AvatarStatus } from "../avatar/status";
 import {
-  BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIZARD, arrange,
+  BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_SECTION_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
+  WIDGET_SIZES_EVENT, WIZARD, arrange,
   autostartStatus, avatarModel, avatarStatus, brainHostStatus, companionConnect, companionSay, companionStatus, controlOpening, fetchVoice, getSettings, gw2Ask,
   getTokenPresent, hotkeysBound, mouseHookStatus, openFolder, parseBrainHost, parseCompanionStatus, parseHookStatus, parseLayoutView,
-  parseSettings, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, unplaceWidget,
-  voiceStatus, widgetLayoutView, type AutostartStatus, type BrainHost, type ControlSettings, type HookStatus, type HotkeyAction, type HotkeysBound, type LayoutView,
-  type ModelInfo, type VoiceStatus,
+  lookForUpdate, parseSection, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, unplaceWidget,
+  updateFritz, updateStatus, voiceStatus, widgetLayoutView, type AutostartStatus, type BrainHost, type ControlSettings, type HookStatus, type HotkeyAction, type HotkeysBound, type LayoutView,
+  type ModelInfo, type UpdateStatus, type VoiceStatus,
 } from "./api";
 import type { LinkStatus } from "../shared/companion";
 import { afterAsking } from "../shared/asking";
@@ -31,6 +32,7 @@ import { Sigil } from "../divora/sigils/Sigil";
 import { reducedMotion } from "../divora/theme";
 import { Row, Section } from "./layout";
 import { Appearance } from "./sections/Appearance";
+import { Updates, type UpdatesProps } from "./sections/Updates";
 import { StartWithWindows, type StartWithWindowsProps } from "./sections/Autostart";
 import { Brain } from "./sections/Brain";
 import { Gw2, type Gw2Props } from "./sections/Gw2";
@@ -119,6 +121,27 @@ export function App(): JSX.Element {
         if (v && heard === voiceEvents) setVoice(v);
       }, (e) => setVoiceUnread(`Couldn't fetch his voice: ${typeof e === "string" ? e : String(e)}`));
     },
+  });
+  /** A newer version of him, for Settings › About: read with the rest, and
+   * kept up to date by the shell's word, as his voice is. */
+  const [update, setUpdate] = createSignal<UpdateStatus | null>(null);
+  const [updateUnread, setUpdateUnread] = createSignal<string | null>(null);
+  let updateEvents = 0;
+  const askUpdate = (ask: () => Promise<UpdateStatus | null>, what: string): void => {
+    const heard = updateEvents;
+    setUpdateUnread(null);
+    void ask().then((u) => {
+      if (u && heard === updateEvents) setUpdate(u);
+    }, (e) => setUpdateUnread(`Couldn't ${what}: ${typeof e === "string" ? e : String(e)}`));
+  };
+  const updatesProps = (): UpdatesProps => ({
+    status: update(),
+    unread: updateUnread(),
+    daily: settings()?.updates.look ?? null,
+    setDaily: (on) => void set("updates.look", on, "change that"),
+    look: () => askUpdate(lookForUpdate, "look for a newer version"),
+    update: () => askUpdate(updateFritz, "update him"),
+    open: () => void attempt("open his releases page", () => openPage("releases")),
   });
   /** The brain Fritz runs, or could, for Settings › Brain: read with the
    * rest, and kept up to date by the shell's word. */
@@ -209,6 +232,7 @@ export function App(): JSX.Element {
     readLayout();
     readAutostart();
     readVoice();
+    askUpdate(updateStatus, "tell whether there is a newer version");
     readHost();
     // His settings file is the owner's to change too.
     if (host()?.hosted) void setup.read();
@@ -255,6 +279,18 @@ export function App(): JSX.Element {
       voiceEvents += 1;
       setVoiceUnread(null);
       setVoice(v);
+    }));
+    unlisten.push(listen<unknown>(UPDATE_STATUS_EVENT, (e) => {
+      const u = parseUpdateStatus(e.payload);
+      if (!u) return;
+      updateEvents += 1;
+      setUpdateUnread(null);
+      setUpdate(u);
+    }));
+    // The tray's way to a section. The first run stays where it is.
+    unlisten.push(listen<unknown>(CONTROL_SECTION_EVENT, (e) => {
+      const at = parseSection(e.payload);
+      if (at) document.getElementById(at)?.scrollIntoView({ block: "start" });
     }));
     // The brain Fritz runs stands otherwise; run by him or not any more,
     // whether there is a token to connect with changes too.
@@ -536,11 +572,7 @@ export function App(): JSX.Element {
             </Section>
 
             <Section id="about" sigil="info" eyebrow="About" title={`Mister Fritz ${version()}`} desc="Fritz's body on the Windows desktop.">
-              <Row title="Newer versions" desc="He never looks for one himself. Each new one is on his releases page.">
-                <button type="button" class="btn btn-secondary" onClick={() => void attempt("open his releases page", () => openPage("releases"))}>
-                  Open
-                </button>
-              </Row>
+              <Updates {...updatesProps()} />
               <For each={[
                 "Parts of the window shell, and this window's styling, controls and sigils, are lifted from DivoraVoiceMod (MIT, Copyright (c) 2026 Divora Contributors).",
                 "The typefaces are Bricolage Grotesque, Space Grotesk and Space Mono, under the SIL Open Font License.",

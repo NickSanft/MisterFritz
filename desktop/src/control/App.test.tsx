@@ -19,6 +19,7 @@ const SETTINGS = {
   audio: { inputDevice: null, outputDevice: null, muted: false, ttsVoice: "bm_george" },
   firstRun: { at: null as string | null },
   diagnostics: { foregroundLog: false },
+  updates: { look: true },
   wallpaper: { on: true },
   widgetLayout: {},
   theme: fixture.themeDefaults,
@@ -64,6 +65,7 @@ beforeEach(() => {
     mouse_hook_status: () => HOOK_OUT,
     autostart_status: () => AUTOSTART_OFF,
     voice_status: () => VOICE_NONE,
+    update_status: () => fixture.updateSamples.none,
     brain_host_status: () => fixture.brainHostSamples.none,
     widget_layout_view: () => fixture.layoutViewSample,
     // Settings › Guild Wars 2 asks what he holds once he's online.
@@ -726,18 +728,123 @@ describe("the first run in the control window", () => {
     expect(asked("setup_status")).toHaveLength(reads);
   });
 
-  it("About opens the releases page, for he never looks for a new version himself", async () => {
+  it("About opens the releases page, which is all a copy not put there by his installer can do", async () => {
     const view = render(() => <App />);
     await waitFor(() => expect(view.container.querySelector("section#about")).not.toBeNull());
     const about = view.container.querySelector<HTMLElement>("section#about")!;
-    expect(about).toHaveTextContent(/Newer versions.*never looks for one himself.*LICENSES\.txt/);
-    fireEvent.click(within(about).getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(about).toHaveTextContent(/Newer versions.*he can't update it.*LICENSES\.txt/));
+    expect(within(about).getAllByRole("button").map((b) => b.textContent)).toEqual(["Releases", "Replay"]);
+    expect(within(about).queryByRole("switch")).toBeNull();
+    fireEvent.click(within(about).getByRole("button", { name: "Releases" }));
     await waitFor(() => expect(asked("open_page").map((c) => c.args)).toEqual([{ which: "releases" }]));
     answers.open_page = () => {
       throw "Windows couldn't open it";
     };
-    fireEvent.click(within(about).getByRole("button", { name: "Open" }));
+    fireEvent.click(within(about).getByRole("button", { name: "Releases" }));
     await waitFor(() => expect(view.getByRole("alert")).toHaveTextContent("Couldn't open his releases page: Windows couldn't open it"));
+  });
+
+  /** Plan 19, I8: looked for, then fetched and put in on a click. */
+  it("About looks for a newer version, and updates him to it when told", async () => {
+    const { newest, found, fetching } = fixture.updateSamples;
+    const idle = { ...newest, stage: "idle", looked: null };
+    answers.update_status = () => idle;
+    const view = render(() => <App />);
+    const about = () => view.container.querySelector<HTMLElement>("section#about")!;
+    const button = (name: string) => within(about()).getByRole("button", { name });
+    await waitFor(() => expect(about()).toHaveTextContent("He hasn't looked since he started."));
+    // Shown, and nothing asked for yet.
+    expect(asked("look_for_update").length + asked("update_fritz").length).toBe(0);
+    let answer = (_: unknown) => {};
+    answers.look_for_update = () => new Promise((r) => (answer = r));
+    fireEvent.click(button("Look now"));
+    await waitFor(() => expect(asked("look_for_update").map((c) => c.args)).toEqual([{}]));
+    emit("update:status", { ...idle, stage: "looking" });
+    await waitFor(() => expect(button("Look now")).toBeDisabled());
+    emit("update:status", newest);
+    await waitFor(() => expect(about()).toHaveTextContent(/This is the newest\. He last looked on .*2026/));
+    // The answer to the click, older than what was said meanwhile.
+    answer(idle);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(about()).toHaveTextContent("This is the newest.");
+
+    // The daily look found one.
+    emit("update:status", found);
+    await waitFor(() => expect(button("Update to 0.8.0")).toBeEnabled());
+    expect(about()).toHaveTextContent(/0\.8\.0 is out\. Updating fetches it \(127\.6 MB, from GitHub\)/);
+    fireEvent.click(button("What's new"));
+    await waitFor(() => expect(asked("open_page").map((c) => c.args)).toEqual([{ which: "releases" }]));
+    answers.update_fritz = () => {
+      throw "There is nothing to update to just now.";
+    };
+    fireEvent.click(button("Update to 0.8.0"));
+    await waitFor(() => expect(within(about()).getByRole("alert")).toHaveTextContent("Couldn't update him: There is nothing to update to just now."));
+    answers.update_fritz = () => fetching;
+    fireEvent.click(button("Update to 0.8.0"));
+    await waitFor(() => expect(about()).toHaveTextContent("Fetching 0.8.0: 34.6 MB of 127.6 MB."));
+    expect(within(about()).queryByRole("alert")).toBeNull();
+    for (const stage of ["waiting", "updating"]) {
+      expect(button("Update to 0.8.0")).toBeDisabled();
+      emit("update:status", { ...fetching, stage });
+      await waitFor(() => expect(about()).toHaveTextContent(stage === "waiting" ? "once he has finished" : "He closes now"));
+    }
+    expect(asked("update_fritz")).toHaveLength(2);
+    emit("update:status", { ...found, failed: "Couldn't update him: the download stopped." });
+    await waitFor(() => expect(within(about()).getByRole("alert")).toHaveTextContent("Couldn't update him: the download stopped."));
+    expect(button("Update to 0.8.0")).toBeEnabled();
+    // Taken back, say, and another published since.
+    expect(within(about()).queryByRole("button", { name: "What's new" })).toBeNull();
+    expect(asked("look_for_update")).toHaveLength(1);
+    answers.look_for_update = () => ({ ...found, version: "0.8.1" });
+    fireEvent.click(button("Look again"));
+    await waitFor(() => expect(button("Update to 0.8.1")).toBeEnabled());
+    expect(button("What's new")).toBeEnabled();
+    expect(asked("look_for_update")).toHaveLength(2);
+  });
+
+  it("About turns the daily look off, and says so when it can't", async () => {
+    answers.update_status = () => fixture.updateSamples.newest;
+    const view = render(() => <App />);
+    const daily = () => view.getByRole("switch", { name: "Look for a newer version once a day" });
+    await waitFor(() => expect(daily()).toHaveAttribute("aria-checked", "true"));
+    answers.set_setting = () => ({ ...SETTINGS, updates: { look: false } });
+    fireEvent.click(daily());
+    await waitFor(() => expect(daily()).toHaveAttribute("aria-checked", "false"));
+    expect(asked("set_setting").map((c) => c.args)).toEqual([{ path: "updates.look", value: false }]);
+    answers.update_status = () => {
+      throw "only Fritz's own Settings may ask that";
+    };
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(view.getByRole("alert")).toHaveTextContent(/^Couldn't tell whether there is a newer version: only/));
+    // Whatever the shell says next is newer than its refusal.
+    emit("update:status", fixture.updateSamples.newest);
+    await waitFor(() => expect(view.queryByRole("alert")).toBeNull());
+  });
+
+  /** The tray's *Update to …*. */
+  it("shows the section the shell names, unless the first run is open", async () => {
+    const shown: string[] = [];
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown.push(this.id);
+    };
+    try {
+      const view = render(() => <App />);
+      await waitFor(() => expect(view.container.querySelector("section#about")).not.toBeNull());
+      // Only a section is gone to, whatever else is on the page.
+      view.container.id = "page";
+      emit("control:section", "page");
+      emit("control:section", "nowhere");
+      emit("control:section", "about");
+      await waitFor(() => expect(shown).toEqual(["about"]));
+      fireEvent.click(view.getByRole("button", { name: "Replay" }));
+      emit("control:section", "about");
+      await new Promise((r) => setTimeout(r, 0));
+      expect(shown).toEqual(["about"]);
+      expect(wizard(view)).not.toBeNull();
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
   });
 
   it("credits the weather's and the towns' sources", async () => {

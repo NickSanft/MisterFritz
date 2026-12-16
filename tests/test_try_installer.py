@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from unittest.mock import patch
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -58,6 +59,27 @@ class OnAPc(unittest.TestCase):
         for shortcut in self.at.shortcuts:
             self.write(shortcut)
         return subprocess.CompletedProcess([], 0)
+
+
+class TestTheTrial(OnAPc):
+    def test_he_is_tried_in_every_way_he_is_put_in_and_goes_last(self):
+        did = []
+        old = self.at.program / "brain" / "app" / "of_an_old_version.py"
+
+        def step(name):
+            def done(*_):
+                did.append(name + " over an old one" * old.exists())
+                old.unlink(missing_ok=True)
+            return done
+        with contextlib.ExitStack() as patched:
+            for name in ("install", "needs_no_visual_c", "reads_only_his_own_settings", "start", "update", "uninstall"):
+                patched.enter_context(patch.object(trying, name, step(name)))
+            patched.enter_context(patch.object(trying.pack, "preflight"))
+            old.parent.mkdir(parents=True)
+            self.at.settings.parent.mkdir()
+            trying.try_it(pathlib.Path("installer.exe"), self.built, self.at)
+        self.assertEqual(did, ["install", "needs_no_visual_c", "reads_only_his_own_settings", "start",
+                               "install over an old one", "start", "update over an old one", "uninstall"])
 
 
 class TestItKeepsOffAPcHeLivesOn(OnAPc):
@@ -184,6 +206,46 @@ class TestWhatItWouldNotice(OnAPc):
                   patch.object(trying.time, "monotonic", side_effect=range(0, 9000, 200)), patch.object(trying.time, "sleep", lambda _: None),
                   self.assertRaisesRegex(trying.Failed, "his brain answers the desk")):
                 trying.start(self.at)
+
+    def updated(self, *, shell, comes_back=True):
+        """He updates himself while he runs, his log still open."""
+        log = self.at.settings / "logs" / "fritz.log"
+        self.installed()
+        self.write(log, "his brain state=Running, of the one that goes")
+        commands, started = [], []
+
+        def run(command, **_):
+            commands.append(command)
+            self.assertFalse(log.exists(), "the log of the one that goes would do for the one that comes")
+            if comes_back and shell:
+                self.write(log, "his brain state=Running")
+            return self.installed()
+
+        def desk(*_, **__):
+            started.append(True)
+            self.write(log, "his brain state=Running")
+        window = unittest.mock.Mock()
+        window.user32.GetShellWindow.return_value = shell
+        with (patch.object(trying.subprocess, "run", run), patch.object(trying.subprocess, "Popen", desk),
+              patch.object(trying.ctypes, "windll", window, create=True), patch.object(trying.time, "sleep", lambda _: None),
+              patch.object(trying.time, "monotonic", side_effect=range(0, 9000, 100))):
+            trying.update(pathlib.Path("out/installer.exe"), self.built, self.at)
+        self.assertEqual([f.name for f in log.parent.iterdir()], ["fritz.log"])
+        return commands, started
+
+    def test_he_updates_himself_where_he_is_and_comes_back(self):
+        """Told as he tells it (updates.rs): where he is last, and bare."""
+        commands, started = self.updated(shell=0x10010)
+        self.assertEqual(commands, [f'"{pathlib.Path("out/installer.exe")}" /P /UPDATE /R /D={self.at.program}'])
+        self.assertEqual(started, [], "nobody else started him")
+        self.assertNotIn("ISN'T TRIED", self.said.getvalue())
+        with self.assertRaisesRegex(trying.Failed, "his brain answers the desk"):
+            self.updated(shell=0x10010, comes_back=False)
+
+    def test_where_no_shell_could_start_him_it_says_that_wasnt_tried(self):
+        _, started = self.updated(shell=0)
+        self.assertEqual(started, [True])
+        self.assertIn("ISN'T TRIED", self.said.getvalue())
 
     def uninstalled(self, *leaves, takes=None):
         """An uninstaller as NSIS's is: gone as its copy begins, which does

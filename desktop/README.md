@@ -150,7 +150,29 @@ he runs with him. Either then waits for that brain to let go of its files,
 and if something still has them after ten seconds, it says so and changes
 nothing.
 
-**Upgrading**: run the new version's installer over the old one. For a
+**Updating**: a minute after he starts, and once a day, he asks GitHub
+whether there is a newer version (Settings › About › *Look for one once a
+day* turns that off; *Look now*, or *Look again* after an update that failed,
+asks at once). If there is, About and the
+tray's menu offer *Update*. Pressed in About, he fetches the new installer
+into `%LOCALAPPDATA%\com.divora.fritz\update\`, checks it against the size and
+SHA-256 the release gives, finishes what he is saying here, and quits (an
+answer on Discord is cut short, as when you quit him); the installer shows
+how far it is, asks nothing, and starts him again. It needs about 1 GB free
+where he is installed and on the drive of your temporary folder. Your
+shortcuts, *Start with Windows* and everything he keeps stay as they are.
+Nothing is fetched or put in unasked. If Windows won't start the installer,
+he stays, and About says why; if something has his brain's files open, the
+installer says so and changes nothing, and he is in the Start menu as he
+was. [`updates.rs`](src-tauri/src/updates.rs) does it.
+
+What vouches for an update is what vouches for the first download: that it is
+on this repository's releases. He isn't signed, and Windows shows no warning
+for a file he fetched himself. Only a copy the installer put there updates
+itself: one built from the repository never looks.
+
+**Upgrading by hand**, as 0.6.0 must be, which can't update itself: run the
+new version's installer over the old one. For a
 newer version it offers to uninstall the old one first, and does by
 default: the old version's uninstaller opens. Leave *Delete the
 application data* unticked there and click *Uninstall* (ticked, it deletes
@@ -169,9 +191,6 @@ remembers, its settings and its Discord token, and his windows' WebView2
 data), unless you tick *Delete the application data* on the uninstaller's
 first page (it starts unticked). Ticked, it deletes both folders whole: copy
 your model out first, and `brain\` if you may want him to remember you.
-
-**New versions**: he never looks for one. Settings › About says which this
-is, and *Newer versions* opens the releases page.
 
 **Smart App Control** (Windows 11: Windows Security › App & browser
 control) blocks unsigned programs it doesn't know, with no exception to
@@ -694,7 +713,7 @@ python ..\scripts\build_brain_pack.py $env:FRITZ_BRAIN_PACK   # his brain, for t
 pnpm tauri build                               # the same build, then the installer
 ```
 
-It is `src-tauri/target/release/bundle/nsis/Mister Fritz_0.6.0_x64-setup.exe`
+It is `src-tauri/target/release/bundle/nsis/Mister Fritz_0.7.0_x64-setup.exe`
 (the version is `tauri.conf.json`'s, kept the same in `package.json` and
 `Cargo.toml`). The first time, the CLI's bundler downloads NSIS 3.11 and
 its `nsis_tauri_utils` plugin (0.5.3) from Tauri's own GitHub releases,
@@ -715,12 +734,15 @@ nobody has looked at stops it. CI does that part on every push.
 The ones people download are built on GitHub by
 [`installer.yml`](../.github/workflows/installer.yml), never here. Run by
 hand (Actions › *Installer* › *Run workflow*) it builds one, installs it
-there, runs him, upgrades him while he runs, uninstalls him
+there, runs him, upgrades him while he runs, updates him as he does it
+himself, uninstalls him
 ([`try_installer.py`](../scripts/try_installer.py)), and keeps the installer
 as that run's artifact for two weeks. On a tag, `desktop-v` and the version
 in `tauri.conf.json`, it then drafts a release with the installer, its
-SHA-256, and GitHub's attestation of what built it. Nobody sees the draft
-until you press *Publish*.
+SHA-256, GitHub's attestation of what built it, and `update.json`, which
+tells the copies people have about it. Nobody sees the draft until you press
+*Publish*. Leave *Set as the latest release* ticked there: the latest is the
+one they ask about.
 
 - **Always pass `--features custom-protocol`** to any `cargo build` or
   `cargo test` you run yourself. Without it the exe is rebuilt as a dev build

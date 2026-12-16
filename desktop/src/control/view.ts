@@ -4,7 +4,7 @@
  */
 import type { AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
-import type { AutostartStatus, BrainHost, HookStatus, HotkeyAction, ModelInfo, VoiceStatus } from "./api";
+import type { AutostartStatus, BrainHost, HookStatus, HotkeyAction, ModelInfo, UpdateStatus, VoiceStatus } from "./api";
 import { connectionLines, type ConnectionLines } from "../shared/link";
 
 /** Whether the brain's address is this PC (a loopback host): shared/companion's,
@@ -49,6 +49,30 @@ export function voiceLine(s: VoiceStatus | null): string {
   const [a, b] = s.missing;
   const which = s.missing.length === 1 ? ` (${a} is missing)` : s.missing.length === 2 ? ` (${a} and ${b} are missing)` : "";
   return `Not here yet${which}. Fetching it takes about ${bytesLine(s.size)} from GitHub and PyPI, once, and every file is checked before it is kept.`;
+}
+
+/** Settings › About › Newer versions: whether there is one, and what
+ * updating to it does, or how far it is. */
+export function updateLine(s: UpdateStatus | null): string {
+  if (!s) return "Not known yet.";
+  if (!s.available) return "His installer didn't put this copy here, so he can't update it. Each new version is on his releases page.";
+  const when = s.looked === null ? "" : new Date(s.looked).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  switch (s.stage) {
+    case "idle":
+      return "He hasn't looked since he started.";
+    case "looking":
+      return "Looking…";
+    case "newest":
+      return `This is the newest. He last looked on ${when}.`;
+    case "found":
+      return `${s.version} is out. Updating fetches it (${bytesLine(s.size)}, from GitHub) and checks it. Then Fritz closes, and starts again as the new one a few minutes later. What he knows and how he is set up stay as they are.`;
+    case "fetching":
+      return `Fetching ${s.version}: ${bytesLine(s.got)} of ${bytesLine(s.size)}.`;
+    case "waiting":
+      return `${s.version} is here. He goes once he has finished what he is saying here.`;
+    case "updating":
+      return `He closes now, and starts again as ${s.version} in a few minutes.`;
+  }
 }
 
 /** Settings › Diagnostics › The mouse hook: in or out and why, how quick

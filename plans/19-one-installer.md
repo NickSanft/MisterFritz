@@ -2,7 +2,7 @@
 
 [← back to index](README.md) · [plan 14 — the build plan](14-desktop-companion-build.md) · [plan 17 — Phase 5](17-desktop-phase-5.md) · [plan 18 — his body](18-fritz-model.md) · [decisions](DECISIONS.md)
 
-_Written 15 December 2026, from the tree at `9912be0` and the sources at the end. The owner asked for an installer on GitHub that runs both sides of Mister Fritz, and a setup process for the configuration and the Discord and Guild Wars 2 keys. Its slices are I1–I7 (I for installer). Plan 14's build conventions hold (build plan § 0): tests and mutants in scratch, one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
+_Written 15 December 2026, from the tree at `9912be0` and the sources at the end. The owner asked for an installer on GitHub that runs both sides of Mister Fritz, and a setup process for the configuration and the Discord and Guild Wars 2 keys. Its slices are I1–I8 (I for installer). Plan 14's build conventions hold (build plan § 0): tests and mutants in scratch, one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
 
 ---
 
@@ -127,7 +127,7 @@ A new workflow, `installer.yml`, on tags `desktop-v*` (`release.yml`'s `v*` does
 
 Run by hand it stops after step 2 and keeps the installer as a build artifact, so it can be tried with nothing published.
 
-**Updates:** About says which version is installed, with a link to the releases page. No automatic updates: Tauri's updater needs a signing key kept safe for good, and would run code unasked.
+**Updates:** About says which version is installed, with a link to the releases page. No automatic updates: Tauri's updater needs a signing key kept safe for good, and would run code unasked. _(Since I8 he updates himself, on a click: below.)_
 
 **What a downloader sees.** The installer is unsigned, so SmartScreen says *Windows protected your PC*, and they choose *More info*, then *Run anyway*. Where Smart App Control is on, it is blocked outright. The README and the release say so, with how to check the file against its hash.
 
@@ -185,6 +185,14 @@ Each is one commit or two, with the owner's review.
     - **Nothing in the release's build comes from a cache**, where anything that ran on this branch could have put it. The job that drafts has no checkout, so it runs nothing of the repository's.
     - **What the workflow can't show:** GitHub's machine has Visual C++ and no SmartScreen, so the first real PC without them is the owner's to find. The exe is read for what it asks of Visual C++ instead.
 - **I7. Extras (M), if wanted.** *Let him hear you*: `faster-whisper` and its model, fetched on a click and checked by hash, so the GPL parts are never in the installer. *Bring over what he knows*: copy a repository brain's database, memory and settings into the installed one.
+- **I8. He updates himself (M).** Asked for after 0.6.0 was published.
+  - *As built*, version 0.7.0:
+    - **Once a day, and on *Look now*, he reads `update.json` from the latest release**, which the workflow writes: the version, and its installer's size and SHA-256. The address and the file's name are made from the version, so it can name nothing but a release of this repository's. Only a higher version counts.
+    - **One click does the rest.** He fetches the installer and checks it, waits until he isn't listening, thinking or speaking at this desk (five minutes at most; an answer on Discord is cut short, as by quitting), starts it held, quits as from the tray, and lets it go on as the last thing he does. Started first, because Smart App Control or a scanner may refuse it, and then he stays and says why.
+    - **The installer is Tauri's own, with Tauri's own switches for an update** (`/P /UPDATE /R`), so the old uninstaller doesn't run and the shortcuts stay. Not its updater plugin: that needs a signing key and more libraries, and this needs neither.
+    - **No signature, so GitHub is what is trusted**, as for a first download. Whoever could publish a release here could update every copy whose owner presses *Update*. A key kept off GitHub would close that: worth having before many other people use him.
+    - **0.6.0 can't**, and reading the release page is all it does. Its people install 0.7.0 by hand, once.
+    - **What can't be shown before there is a 0.7.1:** the whole of it, from a published release to him back on the screen. GitHub's trial runs the installer as he does, over him running.
 
 **Order:** I1 to I6 as listed. Plan 18's M2b waits or goes first, as the owner prefers (question 6).
 
@@ -225,6 +233,7 @@ Each has a recommended default, and the plan is written to the defaults.
 - **55.** The desk runs the installed brain as its child: started with it, stopped by closing its input, ended by a job object, paired without a token to paste. A brain run elsewhere stays supported, and an existing desk keeps it.
 - **56.** An installed brain keeps its data in `%LOCALAPPDATA%\com.divora.fritz\brain` (`FRITZ_HOME`), reads `.env` only there, and keeps no secret in it: they are sealed with DPAPI and handed over in the environment.
 - **57.** Installers are built only by GitHub's workflow, from a hash-checked lock, and published as a draft that the owner releases.
+- **58.** An installed copy looks once a day for a newer release of this repository's, and puts it in only when the person presses *Update*: never unasked, and unsigned for now, so GitHub is what is trusted.
 
 ## Sources (checked 15 December 2026)
 

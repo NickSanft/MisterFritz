@@ -37,6 +37,28 @@ export const SAY_EVENT = "companion:say";
 export const TAKE_CMD = "companion_take";
 export const SAID_CMD = "companion_said";
 
+/** Whether he is in the middle of something, for the shell: an update
+ * waits for him to finish. */
+export const ANSWERING_CMD = "avatar_answering";
+export const answeringArgs = (on: boolean) => ({ on });
+
+/** Tells the shell whether he is listening, thinking or speaking: the first
+ * time it is asked to, and then each change. One that didn't arrive is
+ * told again. */
+export class Answering {
+  private told: boolean | null = null;
+
+  constructor(private readonly call: (cmd: string, args: Record<string, unknown>) => Promise<unknown> = invoke) {}
+
+  now(on: boolean): void {
+    if (on === this.told) return;
+    this.told = on;
+    this.call(ANSWERING_CMD, answeringArgs(on)).catch(() => {
+      this.told = null;
+    });
+  }
+}
+
 /** A turn the shell hands over: what to say, and its number. */
 export interface Say {
   text: string;

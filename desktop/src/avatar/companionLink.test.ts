@@ -9,7 +9,10 @@ import { describe, expect, it, vi } from "vitest";
 import fixture from "./wire.fixture.json";
 import type { CompanionClient, CompanionConfig, LinkStatus } from "../shared/companion";
 import {
+  ANSWERING_CMD,
+  Answering,
   CONFIG_CMD,
+  answeringArgs,
   CONFIG_EVENT,
   REPORT_CMD,
   SAID_CMD,
@@ -490,6 +493,25 @@ describe("the companion link's wire", () => {
   it("is what the avatar page runs for every say", () => {
     const main = readFileSync(fileURLToPath(new URL("./main.ts", import.meta.url)), "utf8");
     expect(main).toMatch(/listen<unknown>\(SAY_EVENT, \(e\) => \{\s*void onSay\(e\.payload, takeSay, ask, answerSay\)/);
+  });
+
+  /** An update waits while he is listening, thinking or speaking. */
+  it("tells the shell whether he is in the middle of something, once for each change", async () => {
+    expect(ANSWERING_CMD).toBe(fixture.commands.avatarAnswering.name);
+    expect(Object.keys(answeringArgs(true))).toEqual(fixture.commands.avatarAnswering.args);
+    const call = vi.fn(async (): Promise<unknown> => null);
+    const answering = new Answering(call);
+    for (const on of [false, false, true, true, true, false]) answering.now(on);
+    expect(call.mock.calls).toEqual([false, true, false].map((on) => ["avatar_answering", { on }]));
+    // One that didn't arrive is told again.
+    call.mockRejectedValueOnce("the shell is busy");
+    answering.now(true);
+    await new Promise((r) => setTimeout(r, 0));
+    answering.now(true);
+    answering.now(true);
+    expect(call).toHaveBeenCalledTimes(5);
+    const main = readFileSync(fileURLToPath(new URL("./main.ts", import.meta.url)), "utf8");
+    expect(main).toContain("window.setInterval(() => answering.now(!turn.ended || speech.busy), 250);");
   });
 
   /** The shell's yes is `true` and nothing else; no answer is a no. */

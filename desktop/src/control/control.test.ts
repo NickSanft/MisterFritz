@@ -4,14 +4,14 @@ import {
   LOADED_CMD, RELOAD_EVENT, loadedArgs, parseStatus, vrmFetchError, type AvatarStatus,
 } from "../avatar/status";
 import {
-  AUTOSTART_STATES, BRAIN_HOST_EVENT, BRAIN_HOST_STATES, CMD, COMPANION_STATUS_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
-  SETTINGS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIZARD, args, parseAutostart, parseBrainHost, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound,
-  parseLayoutView, parseModelInfo, parseOpening, parseSection, parseSettings, parseVoiceStatus, type HookStatus, type ModelInfo,
+  AUTOSTART_STATES, BRAIN_HOST_EVENT, BRAIN_HOST_STATES, CMD, COMPANION_STATUS_EVENT, CONTROL_SECTION_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
+  SETTINGS_EVENT, UPDATE_STAGES, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIZARD, args, parseAutostart, parseBrainHost, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound,
+  parseLayoutView, parseModelInfo, parseOpening, parseSection, parseSettings, parseUpdateStatus, parseVoiceStatus, type HookStatus, type ModelInfo,
   type VoiceStatus,
 } from "./api";
 import {
   AUTOSTART_DOES, CLICKS_DESC, HOTKEY_DOES, PTT_MUTED_LINE, autostartLine, bytesLine, connectionLines, hookLine, hostLines, hotkeyLine, identityLine, megabytes,
-  modelLines, onThisPc, orPress, standing, voiceLine, winNamed,
+  modelLines, onThisPc, orPress, standing, updateLine, voiceLine, winNamed,
 } from "./view";
 import { COMBOS, contrast, token } from "../shared/testContrast";
 import { readFileSync } from "node:fs";
@@ -318,6 +318,57 @@ describe("the control window's wire", () => {
     }
   });
 
+  /** Settings › About: a newer version, read with `update_status`, looked
+   * for with `look_for_update`, put in with `update_fritz`, and told by
+   * `update:status`, strictly. */
+  it("looks for a newer version and updates by the shell's commands, strictly", () => {
+    const c = fixture.commands;
+    for (const name of ["updateStatus", "lookForUpdate", "updateFritz"] as const) {
+      expect(CMD[name]).toBe(c[name].name);
+      expect(c[name].args).toEqual([]);
+    }
+    expect(UPDATE_STATUS_EVENT).toBe(fixture.events.updateStatus);
+    expect(CONTROL_SECTION_EVENT).toBe(fixture.events.controlSection);
+    expect([...UPDATE_STAGES]).toEqual(fixture.updateStages);
+    const samples = fixture.updateSamples;
+    for (const [name, s] of Object.entries(samples)) expect(parseUpdateStatus(s), name).toEqual(s);
+    const { failed: _, ...short } = samples.found;
+    for (const bad of [
+      null,
+      [],
+      short,
+      { ...samples.found, extra: 1 },
+      { ...samples.found, available: 1 },
+      { ...samples.found, stage: "ready" },
+      { ...samples.found, version: 8 },
+      { ...samples.found, version: null },
+      { ...samples.fetching, version: null },
+      { ...samples.fetching, stage: "waiting", version: null },
+      { ...samples.fetching, stage: "updating", version: null },
+      { ...samples.found, size: -1 },
+      { ...samples.found, got: 1.5 },
+      { ...samples.found, looked: "today" },
+      { ...samples.found, failed: 1 },
+    ]) {
+      expect(parseUpdateStatus(bad), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
+  it("says how it stands with a newer version", () => {
+    const at = (name: keyof typeof fixture.updateSamples, more = {}) =>
+      updateLine(parseUpdateStatus({ ...fixture.updateSamples[name], ...more }));
+    expect(updateLine(null)).toBe("Not known yet.");
+    expect(at("none")).toMatch(/can't update it.*releases page/);
+    expect(at("newest", { stage: "idle", looked: null })).toBe("He hasn't looked since he started.");
+    expect(at("newest", { stage: "looking" })).toBe("Looking…");
+    const when = new Date(fixture.updateSamples.newest.looked).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+    expect(at("newest")).toBe(`This is the newest. He last looked on ${when}.`);
+    expect(at("found")).toMatch(/^0\.8\.0 is out\. Updating fetches it \(127\.6 MB, from GitHub\) and checks it\. Then Fritz closes/);
+    expect(at("fetching")).toBe("Fetching 0.8.0: 34.6 MB of 127.6 MB.");
+    expect(at("fetching", { stage: "waiting" })).toBe("0.8.0 is here. He goes once he has finished what he is saying here.");
+    expect(at("fetching", { stage: "updating" })).toBe("He closes now, and starts again as 0.8.0 in a few minutes.");
+  });
+
   /** Settings › Brain: the brain Fritz runs, read with
    * `brain_host_status`, switched with `set_brain_hosted`, started anew
    * with `restart_brain`, and told by `brain:host`, strictly. */
@@ -388,6 +439,7 @@ describe("the control window's wire", () => {
     audio: { inputDevice: null, outputDevice: null, muted: false, ttsVoice: "bm_george" },
     firstRun: { at: "discord" },
     diagnostics: { foregroundLog: false },
+    updates: { look: true },
     wallpaper: { on: true },
     widgetLayout: { desk: { x: 40, y: 12.5, scale: 1.25, vertical: false } },
     theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false },
@@ -401,6 +453,7 @@ describe("the control window's wire", () => {
       audio: { muted: false },
       firstRun: { at: "discord" },
       diagnostics: { foregroundLog: false },
+      updates: { look: true },
       theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false },
       wallpaper: { on: true },
       widgetLayout: { desk: { x: 40, y: 12.5, scale: 1.25 } },
@@ -426,6 +479,8 @@ describe("the control window's wire", () => {
     expect(parseSettings({ ...settings, diagnostics: {} })).toBeNull();
     expect(parseSettings({ ...settings, wallpaper: { on: false } })?.wallpaper.on).toBe(false);
     expect(parseSettings({ ...settings, wallpaper: {} })).toBeNull();
+    expect(parseSettings({ ...settings, updates: { look: false } })?.updates.look).toBe(false);
+    for (const updates of [undefined, {}, { look: "yes" }]) expect(parseSettings({ ...settings, updates })).toBeNull();
     expect(parseSettings({ ...settings, wallpaper: { on: "yes" } })).toBeNull();
     const { wallpaper: _w, ...noWallpaper } = settings;
     expect(parseSettings(noWallpaper)).toBeNull();

@@ -12,6 +12,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 - **Windows will warn you.** The installer isn't signed, so SmartScreen says *Windows protected your PC*: choose *More info*, then *Run anyway*. Where Smart App Control is on, Windows blocks it: [desktop/README.md](desktop/README.md#installing) has the choices.
 - **To check the file,** hold what `Get-FileHash` says of it to `SHA256SUMS.txt`, beside it in the release. With the [GitHub CLI](https://cli.github.com), `gh attestation verify <the file> --repo NickSanft/MisterFritz` says whether this repository built it.
 - **What he does without, installed:** making pictures (`/gen`), speaking on Discord (`/voice`), hearing you (push-to-talk, voice notes) and reading scanned PDFs. What those need is too big for an installer, or under a licence that asks more. Run him from this repository for them.
+- **He updates himself, when you say so.** Once a day he asks GitHub whether there is a newer version, which Settings › About can turn off. *Update* there fetches it, checks it, puts it in and starts him again, and the tray's menu says when there is one. Version 0.6.0 can't yet: run the next installer over it.
 - **What he remembers stays on your PC,** in `%LOCALAPPDATA%\com.divora.fritz\brain`. Upgrading and uninstalling leave it there, unless you tick *Delete the application data*, which takes all of it.
 
 **Anywhere else, or to work on him,** run him from this repository: [Prerequisites](#prerequisites) and [Installation](#installation), below.

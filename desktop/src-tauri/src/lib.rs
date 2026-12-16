@@ -46,6 +46,7 @@ mod setup;
 mod tray;
 mod tts_phonemize;
 mod tts_tokens;
+mod updates;
 mod voice_fetch;
 mod wallpaper;
 mod widget_feed;
@@ -212,11 +213,17 @@ pub(crate) fn quitting() -> bool {
     QUITTING.load(Ordering::SeqCst)
 }
 
-/// The tray's Quit: the mouse hook out first, save, take the shell's mark
-/// off, and go. A brain he runs is seen out first, with nothing left on
-/// screen meanwhile; its job would end it, but in the middle of whatever it
-/// was doing.
+/// The tray's Quit.
 pub(crate) fn quit(app: &AppHandle) {
+    leave(app, "quit from the tray", || {});
+}
+
+/// Quit: the mouse hook out first, save, take the shell's mark off, and go.
+/// A brain he runs is seen out first, with nothing left on screen
+/// meanwhile; its job would end it, but in the middle of whatever it was
+/// doing. `last` is the last thing done, with that brain gone; it is
+/// dropped undone if he is quitting already. Main thread.
+fn leave(app: &AppHandle, why: &str, last: impl FnOnce() + Send + 'static) {
     if QUITTING.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -224,7 +231,7 @@ pub(crate) fn quit(app: &AppHandle) {
     // The microphone closes with the key, and the key goes with Fritz.
     audio_in::release();
     avatar_state::save_now(app);
-    logs::startup("quit from the tray");
+    logs::startup(why);
     overlay_windows::before_exit(app);
     // The owner's own wallpaper back before the app has gone.
     wallpaper::before_exit();
@@ -240,13 +247,17 @@ pub(crate) fn quit(app: &AppHandle) {
             // as he starts, or has none.
             hotkeys::release(&h);
             brain_host::see_out();
+            last();
             h.exit(0);
         });
-        match spawned {
-            Ok(_) => return,
-            Err(e) => tracing::warn!(error = %e, "his brain isn't waited for"),
+        // Without the thread, `last` went with it.
+        if let Err(e) = spawned {
+            tracing::warn!(error = %e, "his brain isn't waited for");
+            app.exit(0);
         }
+        return;
     }
+    last();
     app.exit(0);
 }
 
@@ -566,7 +577,7 @@ async fn fetch_voice(app: AppHandle, webview: tauri::Webview) -> Result<voice_fe
     let status = voice_fetch::fetches().start(
         &kokoro_tts::dir(),
         pins,
-        voice_fetch::winhttp(),
+        voice_fetch::winhttp(voice_fetch::USER_AGENT),
         move |s| {
             let _ = tell.emit_to(CONTROL_LABEL, voice_fetch::STATUS_EVENT, s);
         },
@@ -578,6 +589,54 @@ async fn fetch_voice(app: AppHandle, webview: tauri::Webview) -> Result<voice_fe
     )?;
     tracing::info!("voice: fetching");
     Ok(status)
+}
+
+/// Settings › About: whether there is a newer version of him, and how far
+/// putting it in is (updates.rs).
+#[tauri::command]
+async fn update_status(webview: tauri::Webview) -> Result<updates::Status, String> {
+    from_the_control(webview.label())?;
+    Ok(updates::status())
+}
+
+/// Settings › About's *Look now*: GitHub is asked. How it went is in the
+/// answer. Only Fritz's Settings, as the one below.
+#[tauri::command]
+async fn look_for_update(webview: tauri::Webview) -> Result<updates::Status, String> {
+    from_the_control(webview.label())?;
+    waiting(|| {
+        let updates = updates::get()?;
+        let _ = updates.look(true);
+        Ok(updates.status())
+    })
+    .await
+}
+
+/// *Update*: the newer version fetched, and once he has finished what he is
+/// saying, Fritz gone as from the tray, with its installer let go on as the
+/// last thing he does.
+#[tauri::command]
+async fn update_fritz(app: AppHandle, webview: tauri::Webview) -> Result<updates::Status, String> {
+    from_the_control(webview.label())?;
+    updates::get()?.begin(
+        || !ANSWERING.load(Ordering::SeqCst),
+        move |installer| {
+            let h = app.clone();
+            app.run_on_main_thread(move || leave(&h, "updating", move || installer.go())).map_err(|e| e.to_string())
+        },
+    )
+}
+
+/// Whether he is listening, thinking or speaking, as his page last said.
+static ANSWERING: AtomicBool = AtomicBool::new(false);
+
+/// The avatar's page says whether he is in the middle of something, when it
+/// changes and as it opens.
+#[tauri::command]
+async fn avatar_answering(webview: tauri::Webview, on: bool) -> Result<(), String> {
+    from_the_avatar(webview.label())?;
+    ANSWERING.store(on, Ordering::SeqCst);
+    Ok(())
 }
 
 /// Settings › Brain: whether there is a brain for Fritz to run, whether he
@@ -1012,6 +1071,8 @@ pub const RELOAD_EVENT: &str = "avatar:reload";
 /// tray. Set to a section's name (`appearance`), it opens there; set to
 /// `wizard`, at the first run.
 const SHOW_SETTINGS_ENV: &str = "FRITZ_SHOW_SETTINGS";
+/// Sent to the control window to show one of its sections, by its id.
+pub const CONTROL_SECTION_EVENT: &str = "control:section";
 /// The control window's sections, by the ids its page gives them, in order.
 pub const CONTROL_SECTIONS: [&str; 10] =
     ["brain", "fritz", "hotkeys", "voice", "appearance", "layout", "model", "gw2", "diagnostics", "about"];
@@ -1130,6 +1191,12 @@ pub(crate) fn show_control(app: &AppHandle) {
     if let Ok(h) = w.hwnd() {
         windows_ext::try_foreground(h.0 as isize);
     }
+}
+
+/// The control window, at one of its sections ([`CONTROL_SECTIONS`]).
+pub(crate) fn show_control_at(app: &AppHandle, section: &str) {
+    show_control(app);
+    let _ = app.emit_to(CONTROL_LABEL, CONTROL_SECTION_EVENT, section);
 }
 
 /// Whether closing the window `label` only hides it: the control window
@@ -1486,6 +1553,8 @@ async fn companion_report(app: AppHandle, webview: tauri::Webview, report: serde
 fn companion_page_gone(app: &AppHandle) {
     companion::forget();
     audio_in::forget_for_page();
+    // Nor is he in the middle of anything, which an update would wait for.
+    ANSWERING.store(false, Ordering::SeqCst);
     let _ = app.emit(COMPANION_STATUS_EVENT, companion::current(token_present()));
 }
 
@@ -1994,6 +2063,10 @@ pub fn run() {
             tts_synthesize,
             voice_status,
             fetch_voice,
+            update_status,
+            look_for_update,
+            update_fritz,
+            avatar_answering,
             brain_host_status,
             set_brain_hosted,
             restart_brain,
@@ -2043,6 +2116,19 @@ pub fn run() {
                 let _ = h.emit_to(CONTROL_LABEL, brain_host::STATUS_EVENT, s);
                 if s.state == brain_host::Standing::Running {
                     let _ = h.emit_to(OVERLAY_LABEL, COMPANION_CONFIG_EVENT, ());
+                }
+            });
+            // Whenever there is another version to offer, or none any more,
+            // the tray's menu says so.
+            let h = handle.clone();
+            let shown = Mutex::new(None);
+            updates::init(&app.package_info().version.to_string(), move |s| {
+                let _ = h.emit_to(CONTROL_LABEL, updates::STATUS_EVENT, s);
+                let offered = updates::offered();
+                let mut shown = shown.lock().unwrap_or_else(|e| e.into_inner());
+                if *shown != offered {
+                    *shown = offered;
+                    tray::refresh(&h);
                 }
             });
             let s = settings::get();
@@ -2199,7 +2285,9 @@ mod tests {
         assert_eq!(events["voiceStatus"], crate::voice_fetch::STATUS_EVENT);
         assert_eq!(events["brainHost"], crate::brain_host::STATUS_EVENT);
         assert_eq!(events["setupModels"], crate::setup::MODELS_EVENT);
-        assert_eq!(events.len(), 26, "an event with no Rust half: {events:?}");
+        assert_eq!(events["updateStatus"], crate::updates::STATUS_EVENT);
+        assert_eq!(events["controlSection"], super::CONTROL_SECTION_EVENT);
+        assert_eq!(events.len(), 28, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -2873,6 +2961,10 @@ mod tests {
             ("prompt_close", "from_the_prompt"),
             ("prompt_ready", "from_the_prompt"),
             ("set_hotkey", "from_the_control"),
+            ("update_status", "from_the_control"),
+            ("look_for_update", "from_the_control"),
+            ("update_fritz", "from_the_control"),
+            ("avatar_answering", "from_the_avatar"),
             ("brain_host_status", "from_the_control"),
             ("set_brain_hosted", "from_the_control"),
             ("restart_brain", "from_the_control"),
@@ -2971,7 +3063,9 @@ mod tests {
             "a clip says its own press, and the id it is held under"
         );
         let gone = &all[all.find("fn companion_page_gone(").unwrap()..];
-        assert!(gone[..gone.find("\n}\n").unwrap()].contains("audio_in::forget_for_page();"));
+        let gone = &gone[..gone.find("\n}\n").unwrap()];
+        assert!(gone.contains("audio_in::forget_for_page();"));
+        assert!(gone.contains("ANSWERING.store(false, Ordering::SeqCst);"), "an update doesn't wait for him");
     }
 
     /// Push-to-talk's key goes to push_to_talk, presses and releases alike.
@@ -3052,7 +3146,7 @@ mod tests {
     #[test]
     fn quitting_lets_go_of_push_to_talk() {
         let all = include_str!("lib.rs").replace("\r\n", "\n");
-        let quit = &all[all.find("pub(crate) fn quit(").unwrap()..];
+        let quit = &all[all.find("fn leave(").unwrap()..];
         let quit = &quit[..quit.find("\n}\n").unwrap()];
         assert!(quit.contains("audio_in::release();"), "{quit}");
         assert!(quit.find("audio_in::release();") < quit.find("app.exit(0)"));
@@ -3069,14 +3163,16 @@ mod tests {
             from[..from.find("\n}\n").unwrap()].to_owned()
         };
         let first = |body: &str| body.lines().nth(1).unwrap().trim().to_owned();
-        let quit = body(&all, "pub(crate) fn quit(");
+        let quit = body(&all, "fn leave(");
         assert_eq!(first(&quit), "if QUITTING.swap(true, Ordering::SeqCst) {");
         let at = |what: &str| quit.find(what).unwrap_or_else(|| panic!("no {what}"));
         assert!(at("avatar_state::save_now(app);") < at("if brain_host::is_up() {"));
         assert!(at("wallpaper::before_exit();") < at("if brain_host::is_up() {"));
         assert!(at("label == OVERLAY_LABEL { window.destroy() } else { window.hide() }") < at("tray::hide(app);"));
         // On the worker: letting go of a key waits on the main thread.
-        let order = [".spawn(move || {", "hotkeys::release(&h);", "brain_host::see_out();", "h.exit(0);", "    app.exit(0);"];
+        // An update's installer goes on with his brain gone, as its files do.
+        let order = [".spawn(move || {", "hotkeys::release(&h);", "brain_host::see_out();", "last();", "h.exit(0);", "    app.exit(0);"];
+        assert!(quit.ends_with("    last();\n    app.exit(0);"), "{quit}");
         assert!(order.windows(2).all(|w| at(w[0]) < at(w[1])), "{quit}");
         let keys = body(&all, "fn on_shortcut(");
         assert!(keys.contains("logs::guard(\"hotkey\", || {\n        if quitting() {\n            return;"), "{keys}");

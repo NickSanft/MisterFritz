@@ -35,7 +35,7 @@ use crate::kokoro_tts;
 pub const STATUS_EVENT: &str = "voice:status";
 /// The script's own name for itself, generic: nothing about the PC or its
 /// owner is sent.
-const USER_AGENT: &str = "fritz-fetch-voice/1";
+pub const USER_AGENT: &str = "fritz-fetch-voice/1";
 /// The most redirects one file may take (GitHub's release takes one).
 const MAX_REDIRECTS: usize = 5;
 /// What a file is read in, to hash it.
@@ -249,10 +249,33 @@ fn part_of(to: &Path) -> PathBuf {
     to.with_file_name(name)
 }
 
+/// GET `url`, its body given to `body`. Redirects are followed, https only.
+pub(crate) fn follow(
+    net: &mut dyn Transport,
+    url: &str,
+    body: &mut dyn FnMut(&[u8]) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut at = url.to_owned();
+    let mut hops = 0;
+    loop {
+        split_https(&at)?;
+        match net.get(&at, body)? {
+            Hop::Body => return Ok(()),
+            Hop::Redirect(location) => {
+                hops += 1;
+                if hops > MAX_REDIRECTS {
+                    return Err(format!("redirected more than {MAX_REDIRECTS} times"));
+                }
+                at = next_url(&at, &location)?;
+            }
+        }
+    }
+}
+
 /// `url` into `to`, by way of `to.part`: kept only if it is `size` bytes and
-/// hashes to `sha`, else nothing is left behind. Redirects are followed,
-/// https only. `got` hears the bytes so far.
-fn download(
+/// hashes to `sha`, else nothing is left behind. `got` hears the bytes so
+/// far.
+pub(crate) fn download(
     net: &mut dyn Transport,
     url: &str,
     to: &Path,
@@ -265,31 +288,16 @@ fn download(
         let mut out = fs::File::create(&part).map_err(|e| format!("couldn't write it: {e}"))?;
         let mut hash = Sha256::new();
         let mut n: u64 = 0;
-        let mut at = url.to_owned();
-        let mut hops = 0;
-        loop {
-            split_https(&at)?;
-            let mut body = |block: &[u8]| {
-                n += block.len() as u64;
-                if n > size {
-                    return Err(format!("more than the {size} bytes it should be"));
-                }
-                hash.update(block);
-                out.write_all(block).map_err(|e| format!("couldn't write it: {e}"))?;
-                got(n);
-                Ok(())
-            };
-            match net.get(&at, &mut body)? {
-                Hop::Body => break,
-                Hop::Redirect(location) => {
-                    hops += 1;
-                    if hops > MAX_REDIRECTS {
-                        return Err(format!("redirected more than {MAX_REDIRECTS} times"));
-                    }
-                    at = next_url(&at, &location)?;
-                }
+        follow(net, url, &mut |block| {
+            n += block.len() as u64;
+            if n > size {
+                return Err(format!("more than the {size} bytes it should be"));
             }
-        }
+            hash.update(block);
+            out.write_all(block).map_err(|e| format!("couldn't write it: {e}"))?;
+            got(n);
+            Ok(())
+        })?;
         out.sync_all().map_err(|e| format!("couldn't write it: {e}"))?;
         drop(out);
         if n != size {
@@ -323,7 +331,7 @@ fn sha256_of(path: &Path) -> Option<String> {
     }
 }
 
-fn is_right(path: &Path, size: u64, sha: &str) -> bool {
+pub(crate) fn is_right(path: &Path, size: u64, sha: &str) -> bool {
     path.is_file() && fs::metadata(path).is_ok_and(|m| m.len() == size) && sha256_of(path).as_deref() == Some(sha)
 }
 
@@ -726,15 +734,21 @@ fn winhttp_words(code: u32) -> Option<&'static str> {
     })
 }
 
-/// The real network: WinHTTP, with redirects left to [`download`].
+/// What a server said that gave neither what was asked for nor where it is.
+pub(crate) fn answered(code: u32) -> String {
+    format!("the server answered {code}")
+}
+
+/// The real network: WinHTTP, with redirects left to [`follow`]. The server
+/// is told `user_agent`.
 #[cfg(windows)]
-pub fn winhttp() -> MakeTransport {
-    Box::new(|| winhttp::WinHttp::new().map(|w| Box::new(w) as Box<dyn Transport>))
+pub fn winhttp(user_agent: &'static str) -> MakeTransport {
+    Box::new(move || winhttp::WinHttp::new(user_agent).map(|w| Box::new(w) as Box<dyn Transport>))
 }
 
 #[cfg(windows)]
 mod winhttp {
-    use super::{split_https, winhttp_words, Hop, Transport, USER_AGENT};
+    use super::{answered, split_https, winhttp_words, Hop, Transport};
     use std::ffi::c_void;
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::Networking::WinHttp::{
@@ -781,12 +795,12 @@ mod winhttp {
     }
 
     impl WinHttp {
-        pub fn new() -> Result<Self, String> {
+        pub fn new(user_agent: &str) -> Result<Self, String> {
             // SAFETY: plain calls with owned strings; the handle is checked.
             let session = Handle::new(
                 unsafe {
                     WinHttpOpen(
-                        &HSTRING::from(USER_AGENT),
+                        &HSTRING::from(user_agent),
                         WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                         PCWSTR::null(),
                         PCWSTR::null(),
@@ -871,7 +885,7 @@ mod winhttp {
                 },
                 "couldn't ask the server",
             )?;
-            // Redirects are followed by `download`, which keeps each on https.
+            // Redirects are followed by `follow`, which keeps each on https.
             let off = WINHTTP_DISABLE_REDIRECTS.to_ne_bytes();
             unsafe { WinHttpSetOption(Some(request.0.cast_const()), WINHTTP_OPTION_DISABLE_FEATURE, Some(&off)) }
                 .map_err(|e| format!("couldn't ask the server: {}", said(&e)))?;
@@ -882,7 +896,7 @@ mod winhttp {
             match status_code(&request)? {
                 200 => {}
                 301 | 302 | 303 | 307 | 308 => return location(&request).map(Hop::Redirect),
-                code => return Err(format!("the server answered {code}")),
+                code => return Err(answered(code)),
             }
             let mut buf = vec![0u8; 1 << 16];
             let cap = u32::try_from(buf.len()).unwrap_or(u32::MAX);

@@ -1,5 +1,6 @@
 //! The tray: Ask Fritz…, Show / Hide Fritz, Arrange / Lock, Mute
-//! push-to-talk, Appearance ▸, Settings, Fritz's logs, Quit. Mute
+//! push-to-talk, Appearance ▸, Update to a newer version… (while there is
+//! one), Settings, Fritz's logs, Quit. Mute
 //! push-to-talk is a check item built once and held, as Ask Fritz… is; its
 //! tick follows `audio.muted`. The menu is rebuilt when Arrange starts or ends (the
 //! machine's `RefreshTray`) and when Fritz is parked or shown, since its
@@ -45,6 +46,7 @@ const HIDE: &str = "hide";
 const ARRANGE: &str = "arrange";
 const MUTE: &str = "mute";
 const MUTE_LABEL: &str = "Mute push-to-talk";
+const UPDATE: &str = "update";
 const SETTINGS: &str = "settings";
 const LOGS: &str = "logs";
 const QUIT: &str = "quit";
@@ -258,6 +260,9 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     if let Some(look) = app.try_state::<Look>() {
         m = m.item(&look.submenu);
     }
+    if let Some(version) = crate::updates::offered() {
+        m = m.text(UPDATE, format!("Update to {version}…"));
+    }
     m.text(SETTINGS, "Settings…")
         .text(LOGS, "Open Fritz's logs")
         .separator()
@@ -379,6 +384,8 @@ fn on_menu_item(app: &AppHandle, id: &str) {
             crate::set_muted(app, !settings::get().audio.muted);
             return;
         }
+        // About has the buttons: nothing is fetched or put in from here.
+        UPDATE => crate::show_control_at(app, "about"),
         SETTINGS => crate::show_control(app),
         LOGS => {
             let _ = std::process::Command::new("explorer")
@@ -405,7 +412,7 @@ fn on_menu_item(app: &AppHandle, id: &str) {
 mod tests {
     use super::{
         appearance, appearance_change, follows, items, ACCENTS, ARRANGE, ASK, ASK_LABEL, HIDE, LIGHT, LOGS,
-        MOODS, MOTIONS, MUTE, MUTE_LABEL, QUIT, SETTINGS, SHOW, TRAY_ID,
+        MOODS, MOTIONS, MUTE, MUTE_LABEL, QUIT, SETTINGS, SHOW, TRAY_ID, UPDATE,
     };
     use crate::overlay_machine::{TRAY_LOCK_ID, TRAY_LOCK_LABEL};
     use crate::settings::{self, Theme};
@@ -536,7 +543,7 @@ mod tests {
     /// another item, or another's for one of them.
     #[test]
     fn every_menu_id_is_unique() {
-        let mut ids: Vec<&str> = vec![ASK, SHOW, HIDE, ARRANGE, TRAY_LOCK_ID, MUTE, SETTINGS, LOGS, QUIT, TRAY_ID];
+        let mut ids: Vec<&str> = vec![ASK, SHOW, HIDE, ARRANGE, TRAY_LOCK_ID, MUTE, UPDATE, SETTINGS, LOGS, QUIT, TRAY_ID];
         ids.extend(appearance(&Theme::default()).iter().flatten().map(|i| i.id));
         let n = ids.len();
         ids.sort_unstable();
@@ -547,6 +554,18 @@ mod tests {
         unique.sort_unstable();
         unique.dedup();
         assert_eq!(unique.len(), labels.len(), "{labels:?}");
+    }
+
+    /// *Update to …* is there while there is one, and only shows About,
+    /// where the buttons are.
+    #[test]
+    fn a_newer_version_is_offered_and_chosen_in_about() {
+        let src = include_str!("tray.rs").replace("\r\n", "\n");
+        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        assert!(code.contains("if let Some(version) = crate::updates::offered() {\n        m = m.text(UPDATE, format!(\"Update to {version}…\"));\n    }"));
+        assert!(code.contains("        UPDATE => crate::show_control_at(app, \"about\"),\n"));
+        assert!(crate::CONTROL_SECTIONS.contains(&"about"));
+        assert!(!code.contains("updates::get"));
     }
 
     /// A rebuild runs on the main thread, and checks for an open menu first.

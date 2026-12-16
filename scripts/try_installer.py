@@ -6,13 +6,14 @@
 INSTALLER is the .exe, and PACK the brain pack it was built with. For GitHub's
 machine, which is thrown away afterwards (.github/workflows/installer.yml): it
 installs Fritz for whoever runs it, runs him, installs him again while he
-runs, and uninstalls him. It won't start on a PC he is installed on, or has
-ever kept anything on.
+runs, then as he updates himself, and uninstalls him. It won't start on a PC
+he is installed on, or has ever kept anything on.
 
 Standard library only, Python 3.12 or later, Windows only.
 """
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import subprocess
@@ -27,6 +28,9 @@ import build_brain_pack as pack
 EXE = "mister-fritz-desktop.exe"
 # What is in his folder beside his brain, and nothing else.
 BESIDE = {EXE, "uninstall.exe", "LICENSE.txt", "LICENSES.txt", "brain"}
+# What he tells the installer when he updates himself (updates.rs): to show
+# only how far it is, that this is an update, and to start him after.
+AS_HE_UPDATES = "/P /UPDATE /R"
 # What NSIS calls the copy of itself an uninstaller runs from.
 UNINSTALLER = "Un.exe"
 # 32,000 small files, with a virus scanner reading each.
@@ -66,10 +70,10 @@ def files_in(folder: Path) -> dict[str, int]:
     return {str(f.relative_to(folder)): f.stat().st_size for f in folder.rglob("*") if f.is_file()}
 
 
-def install(installer: Path, built: Path, at: Places) -> None:
+def install(installer: Path, built: Path, at: Places, switches: str = "/S") -> None:
     """Install him, and hold what is there to what the installer was made of."""
     began = time.monotonic()
-    status = subprocess.run([installer, "/S"], timeout=LONG).returncode
+    status = subprocess.run(f'"{installer}" {switches}', timeout=LONG).returncode
     if status:
         raise Failed(f"the installer failed (status {status}).")
     print(f"  installed in {time.monotonic() - began:.0f} s")
@@ -115,11 +119,33 @@ def reads_only_his_own_settings(at: Places, tmp: Path) -> None:
         raise Failed(f"he started with somebody else's settings (status {done.returncode}):\n{said[-2000:]}")
 
 
+def log_of(at: Places) -> Path:
+    return at.settings / "logs" / "fritz.log"
+
+
 def start(at: Places) -> None:
     """Start the desk with its brain to run, and wait for it to answer."""
-    log = at.settings / "logs" / "fritz.log"
-    log.unlink(missing_ok=True)
+    log_of(at).unlink(missing_ok=True)
     subprocess.Popen([at.program / EXE], cwd=at.program)
+    is_up(at)
+
+
+def update(installer: Path, built: Path, at: Places) -> None:
+    """Install him as he does it himself: where he is, and he comes back by
+    himself. The installer starts him through the person's own shell, so as
+    an administrator, as GitHub's machine is, it needs one to be there."""
+    running = log_of(at).rename(log_of(at).with_name("before-the-update.log"))
+    install(installer, built, at, f"{AS_HE_UPDATES} /D={at.program}")
+    if ctypes.windll.user32.GetShellWindow():
+        is_up(at)
+    else:
+        print("  nobody's shell runs here, so that he comes back by himself ISN'T TRIED")
+        start(at)
+    running.unlink()
+
+
+def is_up(at: Places) -> None:
+    log = log_of(at)
     try:
         until("his brain answers the desk", lambda: log.exists() and "his brain state=Running" in read(log), 240)
     except Failed:
@@ -169,9 +195,12 @@ def try_it(installer: Path, built: Path, at: Places) -> None:
         (at.program / "brain" / "app" / "of_an_old_version.py").touch()
         install(installer, built, at)
         start(at)
+        print("Updating him as he does it himself")
+        (at.program / "brain" / "app" / "of_an_old_version.py").touch()
+        update(installer, built, at)
         print("Uninstalling him while he runs")
         uninstall(at)
-    print("He installs, runs, upgrades and goes.")
+    print("He installs, runs, upgrades, updates and goes.")
 
 
 def main(argv: list[str]) -> int:

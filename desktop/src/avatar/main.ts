@@ -66,6 +66,7 @@ import {
   parseListening,
   parseNothing,
   parseWhy,
+  Answering,
   SUPERSEDED,
   startCompanion,
   takeClip,
@@ -174,6 +175,10 @@ const face = new Face();
   standing: bubbleClock.standing,
   values: Object.fromEntries(["happy", "surprised", "Surprised", "sad"].map((n) => [n, actor?.expressionValue(n) ?? 0])),
 });
+/** Whether he is in the middle of something, told to the shell: an update
+ * waits for him. By a timer of its own, so parked he tells it too. */
+const answering = new Answering();
+window.setInterval(() => answering.now(!turn.ended || speech.busy), 250);
 let wasOnline = false;
 /** His shape on the page, sent to the shell as it changes; and whether the
  * WebGL context is lost (a GPU reset), when nothing of him is drawn. */

@@ -12,8 +12,12 @@ action's repository can re-point it, and the next run would execute whatever it
 pointed at — with the token, and in the release workflow alongside a kubeconfig.
 """
 import fnmatch
+import hashlib
 import json
+import os
 import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -797,6 +801,34 @@ class TestTheInstallerIsBuiltTriedAndOnlyThenDrafted(unittest.TestCase):
         self.assertIn("SHA256SUMS.txt", create)
         self.assertNotIn("gh release edit", self.PATH.read_text(encoding="utf-8"))
         self.assertLess(self._index(self.release, "actions/attest"), self._index(self.release, "gh release create"))
+
+    def test_each_release_says_what_is_new_to_those_who_have_him(self):
+        """update.json, which an installed Fritz reads once a day
+        (desktop/src-tauri/src/updates.rs). Without it in the latest release,
+        nobody is told of that one, or of any after it until one has it."""
+        word = self._index(self.release, "tee update.json")
+        self.assertLess(self._index(self.release, "mv -- built/*.exe ."), word)
+        self.assertLess(word, self._index(self.release, "gh release create"))
+        create = self.release["steps"][self._index(self.release, "gh release create")]["run"]
+        self.assertRegex(create, r'-- "\$file" SHA256SUMS\.txt update\.json\s*$')
+        self.assertNotIn("--prerelease", create)
+        self.assertNotIn("--latest=false", create)
+        # No other workflow makes a release, which could be the latest.
+        for path in WORKFLOWS:
+            if path != self.PATH:
+                self.assertNotRegex(path.read_text(encoding="utf-8"), r"gh release|action-gh-release|create-release")
+
+    # On Windows `bash` may be WSL's, which sees other folders.
+    @unittest.skipUnless(shutil.which("bash") and (os.name == "posix" or "MSYSTEM" in os.environ), "needs a POSIX shell")
+    def test_what_it_says_is_of_the_file_it_publishes(self):
+        step = self.release["steps"][self._index(self.release, "tee update.json")]
+        with tempfile.TemporaryDirectory() as folder:
+            installer = Path(folder) / "Mister-Fritz_0.8.0_x64-setup.exe"
+            installer.write_bytes(b"his installer")
+            subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], cwd=folder, check=True, capture_output=True,
+                           env={**os.environ, "GITHUB_REF_NAME": "desktop-v0.8.0"})
+            said = json.loads((Path(folder) / "update.json").read_text(encoding="utf-8"))
+        self.assertEqual(said, {"version": "0.8.0", "size": 13, "sha256": hashlib.sha256(b"his installer").hexdigest()})
 
     def test_the_job_that_may_write_runs_nothing_of_the_repositorys(self):
         uses = [str(step["uses"]).split("@")[0] for step in self.release["steps"] if "uses" in step]

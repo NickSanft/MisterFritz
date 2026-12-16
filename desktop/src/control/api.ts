@@ -35,6 +35,9 @@ export const CMD = {
   setAutostart: "set_autostart",
   voiceStatus: "voice_status",
   fetchVoice: "fetch_voice",
+  updateStatus: "update_status",
+  lookForUpdate: "look_for_update",
+  updateFritz: "update_fritz",
   brainHostStatus: "brain_host_status",
   setBrainHosted: "set_brain_hosted",
   restartBrain: "restart_brain",
@@ -73,6 +76,11 @@ export const WIDGET_SIZES_EVENT = "widget:sizes";
 export const VOICE_STATUS_EVENT = "voice:status";
 /** The brain Fritz runs stands otherwise: its status, anew. */
 export const BRAIN_HOST_EVENT = "brain:host";
+/** Whether there is a newer version, or how far an update is, changed: the
+ * update's status, anew. */
+export const UPDATE_STATUS_EVENT = "update:status";
+/** Show a section, by its id (the tray's *Update to …*). */
+export const CONTROL_SECTION_EVENT = "control:section";
 
 export type Folder = "logs" | "avatar" | "brain" | "documents";
 
@@ -105,6 +113,8 @@ export interface ControlSettings {
   /** The step the first run was left at; null once it is done, or skipped. */
   firstRun: { at: string | null };
   diagnostics: { foregroundLog: boolean };
+  /** Look for a newer version once a day. */
+  updates: { look: boolean };
   theme: Theme;
   /** The study scene behind the icons. */
   wallpaper: { on: boolean };
@@ -142,16 +152,18 @@ export function parseSettings(v: unknown): ControlSettings | null {
   const firstRun = obj(o?.firstRun);
   const diagnostics = obj(o?.diagnostics);
   const wallpaper = obj(o?.wallpaper);
+  const updates = obj(o?.updates);
   const layout = obj(o?.widgetLayout);
   const theme = parseTheme(o?.theme);
   const brain = parseBrain(o?.brain);
-  if (!brain || !avatar || !hotkeys || !audio || !firstRun || !diagnostics || !wallpaper || !layout || !theme) return null;
+  if (!brain || !avatar || !hotkeys || !audio || !firstRun || !diagnostics || !updates || !wallpaper || !layout || !theme) return null;
   if (typeof avatar.lookatCursor !== "boolean" || typeof avatar.clicks !== "boolean") return null;
   if (avatar.vrmPath !== null && typeof avatar.vrmPath !== "string") return null;
   if (!HOTKEY_ACTIONS.every((a) => typeof hotkeys[a] === "string")) return null;
   if (typeof audio.muted !== "boolean") return null;
   if (firstRun.at !== null && typeof firstRun.at !== "string") return null;
   if (typeof diagnostics.foregroundLog !== "boolean") return null;
+  if (typeof updates.look !== "boolean") return null;
   if (typeof wallpaper.on !== "boolean") return null;
   return {
     brain,
@@ -160,6 +172,7 @@ export function parseSettings(v: unknown): ControlSettings | null {
     audio: { muted: audio.muted },
     firstRun: { at: firstRun.at },
     diagnostics: { foregroundLog: diagnostics.foregroundLog },
+    updates: { look: updates.look },
     theme,
     wallpaper: { on: wallpaper.on },
     widgetLayout: savedLayout(o),
@@ -253,6 +266,38 @@ export function parseVoiceStatus(v: unknown): VoiceStatus | null {
   const fetching = o.fetching === null ? null : parseVoiceProgress(o.fetching);
   if (o.fetching !== null && !fetching) return null;
   return { installed: o.installed, missing: [...(o.missing as string[])], fetching, failed: o.failed, size: o.size };
+}
+
+export const UPDATE_STAGES = ["idle", "looking", "newest", "found", "fetching", "waiting", "updating"] as const;
+export type UpdateStage = (typeof UPDATE_STAGES)[number];
+
+/** A newer version of him, as `update_status` reports it (the shell's
+ * updates::Status). */
+export interface UpdateStatus {
+  /** His installer put this copy here, so it can put in another. */
+  available: boolean;
+  stage: UpdateStage;
+  /** The newer one, if one was found. */
+  version: string | null;
+  /** Its installer's bytes, and how many are here while it is fetched. */
+  size: number;
+  got: number;
+  /** When he last heard what the newest is, in milliseconds since 1970. */
+  looked: number | null;
+  /** Why the last thing asked of him came to nothing. */
+  failed: string | null;
+}
+
+export function parseUpdateStatus(v: unknown): UpdateStatus | null {
+  const o = obj(v);
+  if (!o || Object.keys(o).sort().join() !== "available,failed,got,looked,size,stage,version") return null;
+  const { available, stage, version, size, got, looked, failed } = o;
+  if (typeof available !== "boolean" || !UPDATE_STAGES.includes(stage as UpdateStage)) return null;
+  if (!count(size) || !count(got) || (looked !== null && !count(looked))) return null;
+  if ((version !== null && typeof version !== "string") || (failed !== null && typeof failed !== "string")) return null;
+  // What it says from the moment one is found names it.
+  if (version === null && ["found", "fetching", "waiting", "updating"].includes(stage as string)) return null;
+  return { available, stage: stage as UpdateStage, version, size, got, looked, failed };
 }
 
 export const BRAIN_HOST_STATES = ["off", "starting", "running", "waiting", "stopping", "failed"] as const;
@@ -463,6 +508,22 @@ export async function voiceStatus(): Promise<VoiceStatus | null> {
  * shell, told by VOICE_STATUS_EVENT), or the shell's refusal. */
 export async function fetchVoice(): Promise<VoiceStatus | null> {
   return parseVoiceStatus(await invoke<unknown>(CMD.fetchVoice));
+}
+
+/** Whether there is a newer version of him, as far as he knows. */
+export async function updateStatus(): Promise<UpdateStatus | null> {
+  return parseUpdateStatus(await invoke<unknown>(CMD.updateStatus));
+}
+
+/** Look for one now: how it stands once he has. */
+export async function lookForUpdate(): Promise<UpdateStatus | null> {
+  return parseUpdateStatus(await invoke<unknown>(CMD.lookForUpdate));
+}
+
+/** Update him to the one that was found: the status as it begins (it goes
+ * on in the shell, told by UPDATE_STATUS_EVENT), or the shell's refusal. */
+export async function updateFritz(): Promise<UpdateStatus | null> {
+  return parseUpdateStatus(await invoke<unknown>(CMD.updateFritz));
 }
 
 /** The brain Fritz runs now. */
