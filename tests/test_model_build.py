@@ -245,10 +245,11 @@ class TestTheBuildChecksFirst(unittest.TestCase):
                 self.main(manifest(d, "4.10.5"), "--out", "x.vrm", "--omit-bone", "Hips")
             enabled.assert_not_called()
             built.assert_not_called()
-            with self.assertRaisesRegex(RuntimeError, "stopped before exporting"):
-                self.main(manifest(d, "4.10.5"), "--out", "x.vrm", "--omit-bone", "hips", "--fail")
-            enabled.assert_called_once()
-            self.assertEqual(built.call_args.args[5], "hips")
+            for bone in ("leftIndexDistal", "hips"):
+                with self.assertRaisesRegex(RuntimeError, "stopped before exporting"):
+                    self.main(manifest(d, "4.10.5"), "--out", "x.vrm", "--omit-bone", bone, "--fail")
+                self.assertEqual(built.call_args.args[5], bone)
+            self.assertEqual(enabled.call_count, 2)
             self.assertEqual(list(built.call_args.args[:5]),
                              [rig.load(f"{name}.json") for name in ("proportions", "garments", "face", "palette", "meta")])
 
@@ -642,6 +643,16 @@ class TestHisColours(unittest.TestCase):
                         self.assertEqual(picture[y * n + x], palette.rgb(colour), (tag, dx, dy))
         # A cell nobody has.
         self.assertEqual(pictures[0][-1], (0, 0, 0))
+
+    def test_a_garments_outline_can_have_a_share_of_the_width(self):
+        n, side = self.p["size"], self.p["side"]
+        self.assertLessEqual(set(self.p["outline"]["share"]), set(self.p["swatches"]))
+        half = {**self.p, "outline": {**self.p["outline"], "share": {"coat": 0.5, "cuff": 0.0}}}
+        picture = palette.widths(half)
+        for tag in self.p["swatches"]:
+            u, v = palette.middle(self.p, tag)
+            self.assertEqual(picture[int(v * n) * n + int(u * n)], ({"coat": 128, "cuff": 0}.get(tag, 255),) * 3, tag)
+        self.assertEqual((len(picture), side), (n * n, 4))
 
     def test_no_two_garments_share_a_swatch(self):
         self.assertEqual(len({palette.middle(self.p, tag) for tag in self.p["swatches"]}), len(self.p["swatches"]))

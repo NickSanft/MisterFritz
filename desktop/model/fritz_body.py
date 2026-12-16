@@ -30,6 +30,7 @@ BUTTON_SIDES = 10
 COLUMNS = [-90.0 + 22.5 * c for c in range(9)]
 SLEEVE = (2, 6)         # his sleeve leaves his coat between these columns
 LIMB = 12               # vertices round a limb
+HAND = "leftHand"       # the bone his fingers' hang from
 
 
 # --- small helpers -------------------------------------------------------------
@@ -259,8 +260,29 @@ def sleeve(m, table, garments, js, fit, start):
 def hand(m, g, wrist, run):
     """The palm, flat, its fingers side by side from its end and its thumb
     from its front edge."""
+    rows = palm(g, wrist)
+    rings = [m.loop(points, {HAND: 1.0}) for points in rows]
+    m.strip(run, rings[0], "glove")
+    for n, (upper, lower) in enumerate(zip(rings, rings[1:])):
+        for j in range(LIMB):
+            if n == 0 and j in (2, 3):
+                continue                        # his thumb comes out here
+            m.face((upper[j], upper[(j + 1) % LIMB], lower[(j + 1) % LIMB], lower[j]), "glove")
+    for d in digits(g, rows):
+        run = [rings[r][j] for r, j in d.corners]
+        for v in run:
+            m.weights[v] = d.weights(0.0)
+        for far, size in g["taper"]:
+            new = m.loop(d.ring(far, size), d.weights(far))
+            m.strip(run, new, "glove")
+            run = new
+        m.face(run, "glove")
+
+
+def palm(g, wrist):
+    """His palm's rings of points, from his wrist's side out. The last has
+    three more than LIMB, across its middle: his fingers' corners."""
     x, y, z = wrist[:3]
-    weights = {"leftHand": 1.0}
     k = swell(LIMB)
     across, thick = g["across"], g["thick"]     # from its middle to its edge
 
@@ -270,52 +292,77 @@ def hand(m, g, wrist, run):
         return [(x + d, y + ru * k * up * thick[abs(i)], z + rf * k * math.copysign(across[abs(i)], i))
                 for i, up in side]
 
-    rings = [m.loop(flat(*row), weights) for row in g["palm"]]
-    m.strip(run, rings[0], "glove")
-    for n, (upper, lower) in enumerate(zip(rings, rings[1:])):
-        for j in range(LIMB):
-            if n == 0 and j in (2, 3):
-                continue                        # his thumb comes out here
-            m.face((upper[j], upper[(j + 1) % LIMB], lower[(j + 1) % LIMB], lower[j]), "glove")
-    a, b = rings[0], rings[1]
-    t = g["thumb"]
-    digit(m, [a[2], a[3], a[4], b[4], b[3], b[2]], weights, g["taper"], **t)
-
-    end = rings[-1]
-    top, bottom = [end[j] for j in (10, 11, 0, 1, 2)], [end[j] for j in (8, 7, 6, 5, 4)]
-    inner = [m.vert((x + g["palm"][-1][0], y, m.verts[v][2]), weights) for v in top[1:-1]]
-    middle = [end[9], *inner, end[3]]
-    for n, f in enumerate(g["fingers"]):
-        digit(m, [top[n], top[n + 1], middle[n + 1], bottom[n + 1], bottom[n], middle[n]],
-              weights, g["taper"], **f)
+    rows = [flat(*row) for row in g["palm"]]
+    rows[-1] += [(x + g["palm"][-1][0], y, rows[-1][j][2]) for j in (11, 0, 1)]
+    return rows
 
 
-def digit(m, start, weights, taper, length, radius, spread, drop=0.0, stand=0.0):
-    """A finger or thumb out of six vertices: spread turns it forward, and
-    drop down, from straight out along the arm (degrees). taper is how much
-    of its radius it has left, [how far along, share] down to its tip. It
-    starts stand metres forward of them, so a thumb clears the palm it lies
-    beside."""
-    s, d = math.radians(spread), math.radians(drop)
-    along = (math.cos(s) * math.cos(d), -math.sin(d), math.sin(s) * math.cos(d))
-    front = (-math.sin(s), 0.0, math.cos(s))
-    up = (along[2] * front[1] - along[1] * front[2], along[0] * front[2] - along[2] * front[0],
-          along[1] * front[0] - along[0] * front[1])
-    up = tuple(-v for v in up) if up[1] < 0 else up
-    base = [sum(m.verts[v][k] for v in start) / len(start) for k in range(3)]
-    base[2] += stand
-    run, k = start, swell(6)
-    for far, size in taper:
-        r = radius * k * size
-        points = []
+def digits(g, rows):
+    """His thumb, and his fingers from the back of his hand to the front,
+    growing from his palm's rings of points."""
+    top, middle, bottom = (10, 11, 0, 1, 2), (9, LIMB, LIMB + 1, LIMB + 2, 3), (8, 7, 6, 5, 4)
+    end = len(rows) - 1
+    corners = [[(0, 2), (0, 3), (0, 4), (1, 4), (1, 3), (1, 2)]]
+    corners += [[(end, j) for j in (top[n], top[n + 1], middle[n + 1], bottom[n + 1], bottom[n], middle[n])]
+                for n in range(len(g["fingers"]))]
+    return [Digit(c, rows, **{"joints": g["joints"], "bend": g["bend"], **d})
+            for c, d in zip(corners, [g["thumb"], *g["fingers"]])]
+
+
+class Digit:
+    """A finger or thumb, growing from six corners of his palm, each (ring,
+    point): spread turns it forward, and drop down, from straight out along
+    the arm (degrees). It starts stand metres forward of them, so a thumb
+    clears the palm it lies beside. bones has its bones' names, out from his
+    hand; joints, how far along it each begins; and bend, how far to either
+    side of that the one before it still has a share. How far along is
+    always a share of its length."""
+
+    def __init__(self, corners, rows, bones, joints, bend, length, radius, spread, drop=0.0, stand=0.0):
+        self.corners, self.length, self.radius = corners, length, radius
+        self.bones, self.joints, self.bend = bones, joints, bend
+        s, d = math.radians(spread), math.radians(drop)
+        along = (math.cos(s) * math.cos(d), -math.sin(d), math.sin(s) * math.cos(d))
+        front = (-math.sin(s), 0.0, math.cos(s))
+        self.up = (along[2] * front[1] - along[1] * front[2], along[0] * front[2] - along[2] * front[0],
+                   along[1] * front[0] - along[0] * front[1])
+        self.along, self.front = along, front
+        self.base = [sum(rows[r][j][k] for r, j in corners) / len(corners) for k in range(3)]
+        self.base[2] += stand
+
+    def at(self, far):
+        """The point on its middle this far along."""
+        return tuple(b + a * self.length * far for b, a in zip(self.base, self.along))
+
+    def ring(self, far, size):
+        """Six points round it, size being how much of its radius it has
+        left there."""
+        r, centre, out = self.radius * swell(6) * size, self.at(far), []
         for j in range(6):
             a = math.radians(-30 + 60 * j)
-            points.append([base[i] + along[i] * length * far + up[i] * r * math.cos(a) + front[i] * r * math.sin(a)
-                           for i in range(3)])
-        new = m.loop(points, weights)
-        m.strip(run, new, "glove")
-        run = new
-    m.face(run, "glove")
+            out.append([c + u * r * math.cos(a) + f * r * math.sin(a) for c, u, f in zip(centre, self.up, self.front)])
+        return out
+
+    def weights(self, far):
+        """Whose a ring this far along is: one bone's, but round a joint
+        shared by the two that meet there."""
+        out = {HAND: 1.0}
+        for bone, joint, bend in zip(self.bones, self.joints, self.bend, strict=True):
+            out = rig.blend(out, {bone: 1.0}, min(1.0, max(0.0, 0.5 + (far - joint) / (2 * bend))))
+        return out
+
+
+def finger_bones(table, garments):
+    """The bones of his fingers and thumbs, as fritz_rig.bones gives the rest
+    of him in his T-pose: his left hand's, then his right's."""
+    g, left = garments["hand"], []
+    for d in digits(g, palm(g, rig.t_pose(table)["wristL"])):
+        ends, parent = [d.at(far) for far in (*d.joints, 1.0)], HAND
+        for name, head, tail in zip(d.bones, ends[:-1], ends[1:], strict=True):
+            left.append({"name": name, "head": head, "tail": tail, "parent": parent, "humanoid": True})
+            parent = name
+    return left + [{"name": rig.mirror_bone(b["name"]), "parent": rig.mirror_bone(b["parent"]), "humanoid": True,
+                    **{end: (-b[end][0], *b[end][1:]) for end in ("head", "tail")}} for b in left]
 
 
 # --- his trousers and shoes -----------------------------------------------------------

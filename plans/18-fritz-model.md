@@ -299,7 +299,7 @@ The face does need four code changes (M3):
   - A test checks the SPDX line on every `desktop/model/**/*.py` and its absence under `design/` (pytest, as the scripts are Python: `tests/test_model_build.py` and `tests/test_model_sheet.py`).
 - **How the scripts model him.** Box-modelled from one proportion table, the way low-poly characters are built by hand:
   - **the proportion table** (in `design/`): a head unit of 1.9 m ÷ 8.5, then heights, widths and lengths for every landmark, each with a ±2% tolerance;
-  - **the armature** from the same table, in an exact T-pose with the fingers spread a little, mapped through `vrm1.humanoid.human_bones.<bone>.node.bone_name`, with `humanoid.pose` set to `restPositionPose`;
+  - **the armature** from the same table, in an exact T-pose with the fingers spread a little (and his thumb 30° forward and 20° down, where a T-pose has it level at 45°: clips keyed on this armature are exact, another's would carry his thumb about 25° too far in), mapped through `vrm1.humanoid.human_bones.<bone>.node.bone_name`, with `humanoid.pose` set to `restPositionPose`;
   - **helper bones** at the shoulders and elbows: a copy of the upper or lower arm, turning half as far through a Copy Rotation constraint (`ADD`, local to local, influence 0.5). The add-on exports that as a VRM rotation constraint, and three-vrm 3.5.5 already runs those inside `vrm.update`, after expressions and before springs (both checked in source). It is the standard fix for joints that collapse, at no desk cost. M1 proves the round trip;
   - **a closed cage, then one level of subdivision:** the torso as superellipse rings, with arms, legs and neck extruded from patches of its faces so the joins are all quads; an egg-shaped head with the hollow inset into its front; fingers extruded from the palm. Each ring is rescaled over three passes until the subdivided mesh meets the table;
   - **clothing as geometry steps,** which is what reads as cloth in toon style: the vest's V inset, the coat's front edge standing proud, the cutaway at the waist, lapels shrink-wrapped onto the chest, the tails as solidified strips, buttons placed by ray cast, and sharp edges only at garment borders;
@@ -525,7 +525,8 @@ When an act says `place` with a card:
     - The shape check found his arms hanging 20° out from his sides on the desk, the app's usual pose for any model, and not as his table and C2's pictures have them. His own body now hangs them by the table (`HIS_ARMS`); any other model keeps the usual pose.
   - **M2b, colour and hands (C3):** the palette atlas, outlines on the outer shells, the hands.
     As built, in two commits: colours and outlines, then the hands. The outline goes round all his clothes but
-    his buttons, and no edge of them is sharp, since it would tear there.
+    his buttons, and no edge of them is sharp, since it would tear there. On his gloves it is half as wide, or
+    his fingers run together. Each finger and thumb has the three bones VRM names.
   - **M2c, his springs and deformation (C4):** the tails with leg colliders and limits (a hinge, so they can't swing forward), the viewer's stills at desk scale, and the deformation poses. A limit test pushes gravity forward hard and checks each tail stays within its hinge plus 1°.
   - Revisions continue until the owner is happy, each its own commit.
 - **M3, the face (model + desk, M).**

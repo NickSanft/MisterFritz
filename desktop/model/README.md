@@ -4,12 +4,12 @@ Plan 18 (`plans/18-fritz-model.md`) builds Fritz's VRM from scripts, run
 headless in Blender. This folder holds those scripts, and `design/` holds
 what makes him Fritz, as data the scripts read.
 
-Where things stand: **M2b, his colours.** He wears his tailcoat, vest,
+Where things stand: **M2b, his colours and hands.** He wears his tailcoat, vest,
 cravat, trousers, shoes and gloves, each in its own flat colour and outlined;
 his head is an egg with a hollow cut into its front, and one glyph ring turns
 inside it, with an `aa` and a `happy` bind. The VRM humanoid armature has
-helper bones at his shoulders and elbows. His finger bones come next, his
-tails' springs in M2c, and the rest of his face in M3.
+helper bones at his shoulders and elbows, and three bones to each finger and
+thumb. His tails' springs come in M2c, and the rest of his face in M3.
 
 ## What's here
 
@@ -26,14 +26,15 @@ tails' springs in M2c, and the rest of his face in M3.
 - `fritz_rig.py`: the rig, his landmarks and his head's egg, as plain
   geometry in glTF's axes (`tests/test_model_build.py`). Which bones sit on
   which landmarks, and how each ring's weight is shared, is his design: it
-  reads them from `design/rig.json`.
-- `fritz_palette.py`: his colours, as two small pictures of swatches, one
-  lit and one in shade. Each face samples the middle of its garment's swatch,
-  so all of them take two materials: `Cloth`, with an outline, and `Trim`
-  (his buttons and his face's hollow), without. An outline is his clothes
-  again, pushed out along their normals, so no edge of `Cloth` is sharp: a
-  sharp one has two normals, and the line would tear there. No Blender
-  either.
+  reads them from `design/rig.json`. His fingers' bones and joints are with
+  his hand's shape, in `design/garments.json`, which `fritz_body.py` reads.
+- `fritz_palette.py`: his colours, as small pictures of swatches: one lit,
+  one in shade, and one of how much of its width each garment's outline has.
+  Each face samples the middle of its garment's swatch, so all of them take
+  two materials: `Cloth`, with an outline, and `Trim` (his buttons and his
+  face's hollow), without. An outline is his clothes again, pushed out along
+  their normals, so no edge of `Cloth` is sharp: a sharp one has two
+  normals, and the line would tear there. No Blender either.
 - `fritz_glyphs.py`: the glyph ring's texture, drawn from stroke data. No
   Blender either.
 - `review.py`: runs inside Blender too. Builds him, poses him, renders

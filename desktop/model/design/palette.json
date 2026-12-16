@@ -1,5 +1,5 @@
 {
-  "about": "Fritz's colours, as sRGB hex, for the generic build scripts (plan 18, The look). swatches: each garment's own colour and its colour in shade, laid out in two pictures of side x side swatches, size pixels each way. plain: what is drawn without an outline. lit: the share of every colour the file has: the desk's lamps lift them, so an upright face they light comes out close to its hex, and one in shade a little lighter than its own. outline: its colour before the theme leans it, and how far it stands out, in metres. shading: MToon's, how crisp the line between light and shade is (toony) and how far it moves toward the light (shift). glyphBase: what is under his glyphs' glow. All rights reserved: see NOTICE.",
+  "about": "Fritz's colours, as sRGB hex, for the generic build scripts (plan 18, The look). swatches: each garment's own colour and its colour in shade, laid out in pictures of side x side swatches, size pixels each way. plain: what is drawn without an outline. lit: the share of every colour the file has: the desk's lamps lift them, so an upright face they light comes out close to its hex, and one in shade a little lighter than its own. outline: its colour before the theme leans it, how far it stands out, in metres, and the share of that a garment has if not all. shading: MToon's, how crisp the line between light and shade is (toony) and how far it moves toward the light (shift). glyphBase: what is under his glyphs' glow. All rights reserved: see NOTICE.",
   "size": 256,
   "side": 4,
   "swatches": {
@@ -19,7 +19,7 @@
   },
   "plain": ["button", "hollow"],
   "lit": 0.8,
-  "outline": {"colour": "#050407", "width": 0.0025},
+  "outline": {"colour": "#050407", "width": 0.0025, "share": {"glove": 0.5}},
   "shading": {"toony": 0.9, "shift": -0.3},
   "glyphBase": "#000000"
 }

@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Nick Sanft
-"""Flat colours by garment, as two small pictures of swatches (plan 18, The
-look): one of each garment's own colour and one of its colour in shade. Every
-face of a garment samples the middle of its swatch, so a whole figure of a
-dozen colours takes two materials: one drawn with an outline, and one for
-what is drawn without.
+"""Flat colours by garment, as small pictures of swatches (plan 18, The
+look): one of each garment's own colour, one of its colour in shade, and one
+of how much of its width its outline has. Every face of a garment samples
+the middle of its swatch, so a whole figure of a dozen colours takes two
+materials: one drawn with an outline, and one for what is drawn without.
 
 Generic: which garment has which colour comes from the palette it is given
 (desktop/model/design/palette.json, all rights reserved). Needs no Blender.
@@ -36,8 +36,19 @@ def picture(palette, shade):
     """The swatches as size x size pixels of (r, g, b) bytes, rows from the
     bottom (as Blender's image pixels run): the garments' colours, or theirs
     in shade. A cell nobody has is black."""
+    return _painted(palette, {tag: rgb(pair[1 if shade else 0]) for tag, pair in palette["swatches"].items()})
+
+
+def widths(palette):
+    """The share of its width each garment's outline has, as a picture laid
+    out the same way: all of it, unless the palette's outline says less."""
+    share = palette["outline"]["share"]
+    return _painted(palette, {tag: (round(255 * share.get(tag, 1.0)),) * 3 for tag in palette["swatches"]})
+
+
+def _painted(palette, by_tag):
     size, side = palette["size"], palette["side"]
-    colours = {_cell(palette, tag): rgb(pair[1 if shade else 0]) for tag, pair in palette["swatches"].items()}
+    colours = {_cell(palette, tag): colour for tag, colour in by_tag.items()}
     return [colours.get((x * side // size, y * side // size), (0, 0, 0)) for y in range(size) for x in range(size)]
 
 

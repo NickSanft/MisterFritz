@@ -17,17 +17,25 @@
     "padded": [1.0, 0.75, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.2, 0.75]},
   "cuff": {"rx": 0.0275, "rz": 0.034},
   "hand": {
-    "palm": [[0.024, 0.0195, 0.033], [0.056, 0.018, 0.041], [0.1, 0.0155, 0.042]],
+    "palm": [[0.024, 0.0195, 0.033], [0.056, 0.0165, 0.041], [0.1, 0.0118, 0.042]],
     "across": [0.0, 0.48, 0.93, 1.0],
     "thick": [1.0, 0.97, 0.8, 0.0],
-    "taper": [[0.14, 1.0], [0.42, 0.98], [0.72, 0.93], [0.95, 0.74]],
+    "taper": [[0.14, 1.0], [0.41, 0.98], [0.55, 0.965], [0.68, 0.94], [0.82, 0.88], [0.94, 0.74], [0.98, 0.48]],
+    "joints": [0.07, 0.48, 0.75],
+    "bend": [0.07, 0.07, 0.07],
     "fingers": [
-      {"length": 0.086, "radius": 0.0078, "spread": -7},
-      {"length": 0.114, "radius": 0.0086, "spread": -2.5},
-      {"length": 0.127, "radius": 0.0088, "spread": 1},
-      {"length": 0.111, "radius": 0.0086, "spread": 5}
+      {"bones": ["leftLittleProximal", "leftLittleIntermediate", "leftLittleDistal"],
+       "length": 0.086, "radius": 0.0078, "spread": -7},
+      {"bones": ["leftRingProximal", "leftRingIntermediate", "leftRingDistal"],
+       "length": 0.114, "radius": 0.0086, "spread": -2.5},
+      {"bones": ["leftMiddleProximal", "leftMiddleIntermediate", "leftMiddleDistal"],
+       "length": 0.127, "radius": 0.0088, "spread": 1},
+      {"bones": ["leftIndexProximal", "leftIndexIntermediate", "leftIndexDistal"],
+       "length": 0.111, "radius": 0.0086, "spread": 5}
     ],
-    "thumb": {"length": 0.072, "radius": 0.0095, "spread": 30, "drop": 20, "stand": 0.015}
+    "thumb": {"bones": ["leftThumbMetacarpal", "leftThumbProximal", "leftThumbDistal"],
+              "joints": [0.1, 0.48, 0.75], "bend": [0.25, 0.07, 0.07],
+              "length": 0.086, "radius": 0.0106, "spread": 30, "drop": 20, "stand": 0.015}
   },
   "trousers": {
     "square": 2.2,

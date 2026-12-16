@@ -138,9 +138,10 @@ def point(name, js, table):
 # --- the rig ---------------------------------------------------------------
 
 def bones(table, straight=True):
-    """Every bone, his left then his right, then the helpers: name, head,
-    tail, parent, and whether it is a VRM humanoid bone. In the T-pose, or
-    (straight=False) with his arms where the table puts them."""
+    """Every bone but his fingers' (fritz_body.finger_bones), his left then
+    his right, then the helpers: name, head, tail, parent, and whether it is
+    a VRM humanoid bone. In the T-pose, or (straight=False) with his arms
+    where the table puts them."""
     js = t_pose(table) if straight else landmarks(table)
     left = [(n, h, t, p) for n, h, t, p in RIG]
     right = [(mirror_bone(n), mirror_joint(h), mirror_joint(t), p and mirror_bone(p))

@@ -18,6 +18,7 @@ import struct
 import subprocess
 import sys
 import textwrap
+import types
 import unittest
 from collections.abc import Mapping
 from pathlib import Path
@@ -252,7 +253,7 @@ class TestHisBody(unittest.TestCase):
                     self.assertGreater(kit.volume(m.verts, faces), 0)
 
     def test_his_weights_are_whole_and_name_his_bones(self):
-        bones = {b["name"] for b in rig.bones(self.t)}
+        bones = {b["name"] for b in rig.bones(self.t) + body.finger_bones(self.t, self.g)}
         self.assertEqual(len(self.him.weights), len(self.him.verts))
         for w in self.him.weights:
             self.assertLessEqual(len(w), rig.MAX_INFLUENCES)
@@ -404,12 +405,92 @@ class TestHisBody(unittest.TestCase):
         tip = self.js["fingertipsL"]
         reach = max(v[0] for v in self.tagged("glove")) - tip[0]
         self.assertAlmostEqual(reach, sheet_reach(tip), delta=0.02 * (tip[0] - self.js["wristL"][0]))
-        glove = {tuple(sorted(w)) for v, w in zip(self.parts["coat"].verts, self.parts["coat"].weights)
-                 if v[0] > self.js["wristL"][0] + 0.05}
-        self.assertEqual(glove, {("leftHand",)})
         ahead = [v for v in self.tagged("glove") if v[0] > 0 and v[2] > self.js["wristL"][2] + 0.06]
         self.assertTrue(ahead)                                  # his thumb, forward of his palm
         self.assertLess(max(v[0] for v in ahead), self.js["knucklesL"][0] + 0.03)
+
+    def test_his_fingers_have_a_vrms_bones(self):
+        bones = body.finger_bones(self.t, self.g)
+        fingers = [(f, ("Proximal", "Intermediate", "Distal")) for f in ("Little", "Ring", "Middle", "Index")]
+        want = {}
+        for side in ("left", "right"):
+            for finger, joints in [("Thumb", ("Metacarpal", "Proximal", "Distal")), *fingers]:
+                parent = f"{side}Hand"
+                for joint in joints:
+                    want[f"{side}{finger}{joint}"] = parent
+                    parent = f"{side}{finger}{joint}"
+        self.assertEqual({b["name"]: b["parent"] for b in bones}, want)
+        self.assertEqual(len(bones), 30)
+        by = {b["name"]: b for b in bones}
+        for n, b in enumerate(bones):
+            self.assertTrue(b["humanoid"])
+            self.assertLess([c["name"] for c in bones].index(b["parent"]) if b["parent"] in by else -1, n)
+            if b["parent"] in by:
+                self.assertEqual(b["head"], by[b["parent"]]["tail"])
+            if b["name"].startswith("left"):
+                r = by["right" + b["name"][4:]]
+                for end in ("head", "tail"):
+                    self.assertEqual(r[end], (-b[end][0], *b[end][1:]))
+        # From the back of his hand to the front, his thumb ahead of them all.
+        z = [by[f"left{f}Proximal"]["head"][2] for f in ("Little", "Ring", "Middle", "Index")]
+        self.assertEqual(z, sorted(z))
+        self.assertGreater(by["leftThumbMetacarpal"]["head"][2], z[-1])
+
+    @staticmethod
+    def turned(p, pivot, cross, drop):
+        """A point of his left hand, turned about a joint (degrees): drop
+        toward his palm, as his fingers close, then cross under it, as his
+        thumb does."""
+        x, y, z = (a - b for a, b in zip(p, pivot))
+        c, s = math.cos(math.radians(drop)), math.sin(math.radians(drop))
+        x, y = c * x + s * y, c * y - s * x
+        c, s = math.cos(math.radians(cross)), math.sin(math.radians(cross))
+        x, z = c * x + s * z, c * z - s * x
+        return tuple(a + b for a, b in zip((x, y, z), pivot))
+
+    def test_his_fingers_bend_where_their_bones_meet(self):
+        """Round each joint the glove is shared half and half, and at a right
+        angle the cloth on the inside of the bend doesn't cross itself."""
+        verts, weights = self.him.verts, self.him.weights
+        bones = {b["name"]: b for b in body.finger_bones(self.t, self.g)}
+        for finger in ("Little", "Ring", "Middle", "Index"):
+            chain = [f"left{finger}{j}" for j in ("Proximal", "Intermediate", "Distal")]
+            for before, joint in zip(chain, chain[1:]):
+                at, moving = bones[joint]["head"], chain[chain.index(joint):]
+                share = {n: sum(w.get(b, 0.0) for b in moving) for n, w in enumerate(weights) if joint in w}
+                with self.subTest(joint=joint):
+                    ring = [n for n, s in share.items() if set(weights[n]) == {before, joint} and abs(s - 0.5) < 1e-6]
+                    self.assertEqual(len(ring), 12)
+                    middle = [sum(verts[n][k] for n in ring) / 12 for k in range(3)]
+                    self.assertLess(math.dist(middle, at), 0.0005)
+                    bent = {n: tuple(a + (b - a) * s for a, b in zip(verts[n], self.turned(verts[n], at, 0, 90)))
+                            for n, s in share.items()}
+                    crossed, faces = [], [f for f in self.him.faces if all(n in share for n in f)]
+                    self.assertGreater(len(faces), 40)
+                    for f in faces:
+                        turn = 90 * sum(share[n] for n in f) / len(f)
+                        want = self.turned(self.normal(self.him, f), (0, 0, 0), 0, turn)
+                        now = self.normal(types.SimpleNamespace(verts=bent), f)
+                        if sum(a * b for a, b in zip(now, want)) <= 0:
+                            crossed.append(f)
+                    self.assertEqual(crossed, [])
+
+    def test_he_can_snap_his_fingers(self):
+        """His thumb's tip and his middle finger's touch, each joint well
+        within what a hand can do."""
+        bones = {b["name"]: b for b in body.finger_bones(self.t, self.g)}
+
+        def tip(finger, turns):
+            chain = [bones[f"left{finger}{joint}"] for joint, _, _ in turns]
+            p = chain[-1]["tail"]
+            for bone, (_, cross, drop) in zip(reversed(chain), reversed(turns)):
+                p = self.turned(p, bone["head"], cross, drop)
+            return p
+
+        thumb = tip("Thumb", [("Metacarpal", 64, 27), ("Proximal", 42, 17), ("Distal", 23, 8)])
+        middle = tip("Middle", [("Proximal", 0, 72), ("Intermediate", 0, 74), ("Distal", 0, 34)])
+        touching = self.g["hand"]["thumb"]["radius"] + self.g["hand"]["fingers"][2]["radius"]
+        self.assertLess(math.dist(thumb, middle), touching)
 
     def test_past_the_bend_his_sleeve_moves_with_his_arm_alone(self):
         """A little shoulder left on it would push the lowered sleeve out."""
@@ -683,7 +764,11 @@ class Exported:
         n = struct.unpack_from("<I", data, 12)[0]
         self.doc, self.bin = json.loads(data[20:20 + n]), data[28 + n:]
         node = next(x for x in self.doc["nodes"] if x.get("mesh") is not None and x["name"] == mesh)
-        bones = [self.doc["nodes"][j]["name"] for j in self.doc["skins"][node["skin"]]["joints"]]
+        skin = self.doc["skins"][node["skin"]]
+        bones = [self.doc["nodes"][j]["name"] for j in skin["joints"]]
+        # A bone's head is where its inverse bind matrix (by columns) takes to 0.
+        self.heads = {bone: tuple(-sum(m[4 * k + r] * m[12 + r] for r in range(3)) for k in range(3))
+                      for bone, m in zip(bones, self.read(skin["inverseBindMatrices"]))}
         self.verts, self.weights, self.triangles, self.normals = [], [], [], {}
         for part in self.doc["meshes"][node["mesh"]]["primitives"]:
             at, material = part["attributes"], self.doc["materials"][part["material"]]
@@ -709,7 +794,7 @@ class Exported:
     def read(self, accessor):
         a = self.doc["accessors"][accessor]
         view = self.doc["bufferViews"][a["bufferView"]]
-        each = struct.Struct("<" + {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}[a["type"]]
+        each = struct.Struct("<" + {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}[a["type"]]
                              * {5121: "B", 5123: "H", 5125: "I", 5126: "f"}[a["componentType"]])
         start, stride = view.get("byteOffset", 0) + a.get("byteOffset", 0), view.get("byteStride", each.size)
         return [each.unpack_from(self.bin, start + i * stride) for i in range(a["count"])]
@@ -727,6 +812,17 @@ class TestTheCommittedModel(unittest.TestCase):
     def setUpClass(cls):
         cls.him, _ = body.figure(rig.load("proportions.json"), rig.load("garments.json"))
         cls.file = Exported(ROOT / "desktop" / "public" / "fritz.vrm", "Body")
+
+    def test_his_bones_are_where_the_scripts_put_them(self):
+        bones = rig.bones(rig.load("proportions.json")) + body.finger_bones(rig.load("proportions.json"), rig.load("garments.json"))
+        nodes = self.file.doc["nodes"]
+        parents = {nodes[c]["name"]: n["name"] for n in nodes for c in n.get("children", ())}
+        human = {name: nodes[b["node"]]["name"] for name, b in self.file.doc["extensions"]["VRMC_vrm"]["humanoid"]["humanBones"].items()}
+        self.assertEqual(human, {b["name"]: b["name"] for b in bones if b["humanoid"]})
+        for b in bones:
+            with self.subTest(bone=b["name"]):
+                self.assertLess(math.dist(self.file.heads[b["name"]], b["head"]), 0.00001, self.WHY)
+                self.assertEqual(parents.get(b["name"]), b["parent"])
 
     def test_it_is_the_body_these_scripts_build(self):
         him, file = self.him, self.file
@@ -798,6 +894,12 @@ class TestTheCommittedModel(unittest.TestCase):
                 continue
             self.assertEqual(toon["outlineWidthMode"], "worldCoordinates")
             self.assertAlmostEqual(toon["outlineWidthFactor"], line["width"], places=6)
+            widths = self.file.picture(toon["outlineWidthMultiplyTexture"])
+            for tag in design["swatches"]:
+                u, v = palette.middle(design, tag)
+                self.assertEqual(widths.getpixel((int(u * widths.width), int((1 - v) * widths.height))),
+                                 (round(255 * line["share"].get(tag, 1.0)),) * 3, tag)
+            self.assertLess(line["share"]["glove"], 1.0)                # or his fingers run together
             for c, want in zip(toon["outlineColorFactor"], palette.rgb(line["colour"])):
                 self.assertAlmostEqual(c, want / 255 / 12.92, places=5)      # dark enough to be on sRGB's straight part
 

@@ -19,7 +19,7 @@ export const fritzBytes = (): ArrayBuffer => shippedBytes("fritz");
 /** GLTFLoader decodes a model's images with the browser's own decoder, which
  * node hasn't: stand in for it with a picture of the right size and no
  * pixels. Call it before loading a model with textures (his own body has
- * three; the placeholder none). */
+ * four; the placeholder none). */
 export function standInForImages(): void {
   vi.stubGlobal("self", globalThis);
   vi.stubGlobal("createImageBitmap", async (image: Blob) => {

@@ -112,12 +112,15 @@ def link(obj):
     return obj
 
 
-def make_armature(table, omit):
+def all_bones(table, garments):
+    return fritz_rig.bones(table) + fritz_body.finger_bones(table, garments)
+
+
+def make_armature(bones, omit):
     data = bpy.data.armatures.new("Armature")
     arm = link(bpy.data.objects.new("Armature", data))
     bpy.context.view_layer.objects.active = arm
     arm.select_set(True)
-    bones = fritz_rig.bones(table)
     bpy.ops.object.mode_set(mode="EDIT")
     for b in bones:
         eb = data.edit_bones.new(b["name"])
@@ -162,11 +165,14 @@ def mtoon(name, base, shade, glow=0.0):
 
 
 def swatches(palette):
-    """His colours and his colours in shade, as two pictures in the file."""
+    """His colours, his colours in shade, and how much of its width each
+    garment's outline has, as three pictures in the file."""
     n, made = palette["size"], []
-    for name, shade in (("Colours", False), ("Shades", True)):
+    for name, pixels in (("Colours", fritz_palette.picture(palette, False)),
+                         ("Shades", fritz_palette.picture(palette, True)),
+                         ("Outlines", fritz_palette.widths(palette))):
         img = bpy.data.images.new(name, n, n, alpha=False)
-        img.pixels.foreach_set([c / 255 for r, g, b in fritz_palette.picture(palette, shade) for c in (r, g, b, 255)])
+        img.pixels.foreach_set([c / 255 for r, g, b in pixels for c in (r, g, b, 255)])
         img.pack()
         made.append(img)
     return made
@@ -174,9 +180,9 @@ def swatches(palette):
 
 def dressed(palette):
     """His two materials, drawn with an outline and without. Both take their
-    colours from the same two pictures. The outline keeps its own colour
+    colours from the same pictures. The outline keeps its own colour
     whatever light he stands in, so that the theme's lean on it shows."""
-    colours, shades = swatches(palette)
+    colours, shades, widths = swatches(palette)
     line, shading, share, made = palette["outline"], palette["shading"], (palette["lit"],) * 3, []
     for name in (fritz_palette.OUTLINED, fritz_palette.PLAIN):
         m = mtoon(name, share, share)
@@ -188,6 +194,7 @@ def dressed(palette):
         toon.shading_toony_factor, toon.shading_shift_factor = shading["toony"], shading["shift"]
         if name == fritz_palette.OUTLINED:
             toon.outline_width_mode, toon.outline_width_factor = "worldCoordinates", line["width"]
+            toon.outline_width_multiply_texture.index.source = widths
             toon.outline_color_factor, toon.outline_lighting_mix_factor = linear(line["colour"]), 0.0
         made.append(m)
     return made
@@ -241,7 +248,7 @@ def glyph_image(face):
 
 
 def build(table, garments, face, palette, meta, omit):
-    arm = make_armature(table, omit)
+    arm = make_armature(all_bones(table, garments), omit)
 
     him, _ = fritz_body.figure(table, garments)
     crisp = fritz_palette.crisp(palette, him)
@@ -365,7 +372,7 @@ def main(argv):
     pinned(args.addon_dir)
     table, garments, face, palette, meta = (fritz_rig.load(f"{name}.json") for name in DESIGN)
     if args.omit_bone is not None:
-        humanoid = [b["name"] for b in fritz_rig.bones(table) if b["humanoid"]]
+        humanoid = [b["name"] for b in all_bones(table, garments) if b["humanoid"]]
         if args.omit_bone not in humanoid:
             raise RuntimeError(f"--omit-bone {args.omit_bone}: no humanoid bone of that name "
                                f"(they are {', '.join(humanoid)})")

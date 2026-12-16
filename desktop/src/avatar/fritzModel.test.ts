@@ -63,6 +63,20 @@ describe("his own body", () => {
     }
   });
 
+  it("has three bones to each finger and thumb, for his clips to close his hands with", async () => {
+    const { vrm } = await load();
+    for (const side of ["left", "right"] as const) {
+      for (const finger of ["Index", "Middle", "Ring", "Little"] as const) {
+        for (const joint of ["Proximal", "Intermediate", "Distal"] as const) {
+          expect(vrm.humanoid.getRawBoneNode(`${side}${finger}${joint}`), `${side}${finger}${joint}`).not.toBeNull();
+        }
+      }
+      for (const joint of ["Metacarpal", "Proximal", "Distal"] as const) {
+        expect(vrm.humanoid.getRawBoneNode(`${side}Thumb${joint}`), `${side}Thumb${joint}`).not.toBeNull();
+      }
+    }
+  });
+
   it("stands on the ground, 1.9 m tall", async () => {
     const { bottom, top } = (await load()).bounds();
     expect(Math.abs(bottom)).toBeLessThan(0.02);
