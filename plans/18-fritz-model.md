@@ -524,6 +524,8 @@ When an act says `place` with a card:
   - **M2a, the clothed silhouette (C2):** the full mesh by § How he is built, the budgets in `fritzModel.test.ts`, the load order and the third `Wearing` value. New files: `desktop/public/fritz.vrm`, `desktop/model/`, `desktop/model/design/`, `desktop/LICENSES/fritz-model.txt`.
     - The shape check found his arms hanging 20° out from his sides on the desk, the app's usual pose for any model, and not as his table and C2's pictures have them. His own body now hangs them by the table (`HIS_ARMS`); any other model keeps the usual pose.
   - **M2b, colour and hands (C3):** the palette atlas, outlines on the outer shells, the hands.
+    As built, in two commits: colours and outlines, then the hands. The outline goes round all his clothes but
+    his buttons, and no edge of them is sharp, since it would tear there.
   - **M2c, his springs and deformation (C4):** the tails with leg colliders and limits (a hinge, so they can't swing forward), the viewer's stills at desk scale, and the deformation poses. A limit test pushes gravity forward hard and checks each tail stays within its hinge plus 1°.
   - Revisions continue until the owner is happy, each its own commit.
 - **M3, the face (model + desk, M).**

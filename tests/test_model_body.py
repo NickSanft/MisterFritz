@@ -1,4 +1,4 @@
-"""Plan 18, M2a: his clothed body, as the scripts model it before Blender.
+"""Plan 18, M2: his clothed body, as the scripts model it before Blender.
 
 fritz_mesh.py is the kit (a cage, mirrored and smoothed, and cloth laid on
 it); fritz_body.py builds him with it from design/. Blender only carries the
@@ -6,8 +6,10 @@ result into a VRM, so what matters about his shape is tested here. How he
 looks is checked by review.py and by the owner's eye.
 """
 
+import collections
 import copy
 import importlib.util
+import io
 import itertools
 import json
 import math
@@ -20,6 +22,8 @@ import unittest
 from collections.abc import Mapping
 from pathlib import Path
 from unittest import mock
+
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL = ROOT / "desktop" / "model"
@@ -34,6 +38,7 @@ def _module(name):
 
 with mock.patch.object(sys, "path", [str(MODEL), *sys.path]):
     body = _module("fritz_body")
+    palette = _module("fritz_palette")
 rig = body.rig
 kit = sys.modules["fritz_mesh"]
 
@@ -189,6 +194,26 @@ class TestTheKit(unittest.TestCase):
         self.assertEqual(sorted({round(v[2], 9) for v in m.verts}), [0.99, 1.05])
         self.assertEqual(len(m.sharp), 2 * 10)                  # round the rim, outside and in
         self.assertAlmostEqual(m.weights[0]["a"], 0.75)
+
+    def test_a_soft_corner_leans_to_its_wider_face(self):
+        m = kit.Mesh()
+        for p in ((0, 0, 0), (4, 0, 0), (4, 3, 0), (0, 3, 0), (0, 0, -1), (4, 0, -1)):
+            m.vert(p, {"a": 1.0})
+        m.face((0, 1, 2, 3), "t")                               # 12 square, facing +z
+        m.face((0, 4, 5, 1), "t")                               # 4 square, facing -y
+        got = kit.leaning(m, [(0, 1)])
+        self.assertEqual(sorted(got), [0, 1])
+        for v in (0, 1):
+            for c, want in zip(got[v], (0.0, -4 / math.sqrt(160), 12 / math.sqrt(160))):
+                self.assertAlmostEqual(c, want)
+        # Wherever it stands.
+        m.verts = [(x + 7, y - 5, z + 3) for x, y, z in m.verts]
+        for c, want in zip(kit.leaning(m, [(0, 1)])[0], got[0]):
+            self.assertAlmostEqual(c, want)
+        self.assertEqual(kit.leaning(m, []), {})
+        m.face((3, 2, 1, 0), "t")                               # the first face again, turned round
+        with self.assertRaisesRegex(ValueError, "round vertex 2 point every way"):
+            kit.leaning(m, [(2, 3)])
 
 
 class TestHisBody(unittest.TestCase):
@@ -538,6 +563,17 @@ class TestHisBody(unittest.TestCase):
         self.assertAlmostEqual(low[1], cut["vestPoint"])
         self.assertAlmostEqual(abs(low[0]), cut["vestPoints"], delta=0.0001)
 
+    def test_his_cravat_has_a_knot_at_his_throat(self):
+        rows = self.g["cravat"]["rows"]
+        knot, fall = ([self.him.verts[v][1] for f, t in zip(self.him.faces, self.him.tags) if t == tag for v in f]
+                      for tag in ("knot", "cravat"))
+        self.assertAlmostEqual(min(knot), max(fall))
+        self.assertAlmostEqual(min(knot), rows[self.g["cravat"]["knot"]][0], delta=0.003)
+        self.assertGreater(max(knot), rows[1][0])
+
+    def test_each_of_his_garments_has_a_colour(self):
+        self.assertEqual(set(self.him.tags), set(rig.load("palette.json")["swatches"]))
+
     def test_he_is_built_from_his_design(self):
         """Change a garment or the table and he changes: the script holds no
         size of its own."""
@@ -639,7 +675,8 @@ def fr_parts(faces):
 
 class Exported:
     """One mesh of a .vrm: its vertices, each with its weights by bone name,
-    and its triangles."""
+    and its triangles, each with its material's name and the two colours it
+    shows, lit and in shade."""
 
     def __init__(self, path, mesh):
         data = path.read_bytes()
@@ -647,31 +684,53 @@ class Exported:
         self.doc, self.bin = json.loads(data[20:20 + n]), data[28 + n:]
         node = next(x for x in self.doc["nodes"] if x.get("mesh") is not None and x["name"] == mesh)
         bones = [self.doc["nodes"][j]["name"] for j in self.doc["skins"][node["skin"]]["joints"]]
-        (part,) = self.doc["meshes"][node["mesh"]]["primitives"]
-        at = part["attributes"]
-        self.verts = self.read(at["POSITION"])
-        self.weights = [{bones[j]: w for j, w in zip(js, ws) if w} for js, ws in
-                        zip(self.read(at["JOINTS_0"]), self.read(at["WEIGHTS_0"]))]
-        self.triangles = self.doc["accessors"][part["indices"]]["count"] // 3
+        self.verts, self.weights, self.triangles, self.normals = [], [], [], {}
+        for part in self.doc["meshes"][node["mesh"]]["primitives"]:
+            at, material = part["attributes"], self.doc["materials"][part["material"]]
+            self.verts += self.read(at["POSITION"])
+            self.normals[material["name"]] = list(zip(self.read(at["POSITION"]), self.read(at["NORMAL"])))
+            self.weights += [{bones[j]: w for j, w in zip(js, ws) if w} for js, ws in
+                             zip(self.read(at["JOINTS_0"]), self.read(at["WEIGHTS_0"]))]
+            lit = self.picture(material["pbrMetallicRoughness"]["baseColorTexture"])
+            dark = self.picture(material["extensions"]["VRMC_materials_mtoon"]["shadeMultiplyTexture"])
+            uvs = self.read(at["TEXCOORD_0"])
+            corners = [uvs[i] for i, in self.read(part["indices"])]
+            for three in zip(corners[::3], corners[1::3], corners[2::3]):
+                shown = {tuple(p.getpixel((int(u * p.width), int(v * p.height))) for p in (lit, dark)) for u, v in three}
+                self.triangles.append((material["name"], *sorted(shown)))
+
+    def picture(self, texture):
+        """An embedded picture: as glTF's v runs, its rows go down."""
+        image = self.doc["images"][self.doc["textures"][texture["index"]]["source"]]
+        view = self.doc["bufferViews"][image["bufferView"]]
+        start = view.get("byteOffset", 0)
+        return Image.open(io.BytesIO(self.bin[start:start + view["byteLength"]])).convert("RGB")
 
     def read(self, accessor):
         a = self.doc["accessors"][accessor]
         view = self.doc["bufferViews"][a["bufferView"]]
-        each = struct.Struct("<" + {"VEC3": 3, "VEC4": 4}[a["type"]] * {5121: "B", 5123: "H", 5126: "f"}[a["componentType"]])
+        each = struct.Struct("<" + {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}[a["type"]]
+                             * {5121: "B", 5123: "H", 5125: "I", 5126: "f"}[a["componentType"]])
         start, stride = view.get("byteOffset", 0) + a.get("byteOffset", 0), view.get("byteStride", each.size)
         return [each.unpack_from(self.bin, start + i * stride) for i in range(a["count"])]
 
 
 class TestTheCommittedModel(unittest.TestCase):
     """desktop/public/fritz.vrm is what the app wears, and CI can't rebuild
-    it. This is what it can do: catch a change to his shape or his weights
-    that was committed without building him again. (run.py --check compares
-    everything, in Blender.)"""
+    it. This is what it can do: catch a change to his shape, his weights or
+    his colours that was committed without building him again. (run.py
+    --check compares everything, in Blender.)"""
+
+    WHY = "build him again: python desktop/model/run.py --out desktop/public/fritz.vrm"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.him, _ = body.figure(rig.load("proportions.json"), rig.load("garments.json"))
+        cls.file = Exported(ROOT / "desktop" / "public" / "fritz.vrm", "Body")
 
     def test_it_is_the_body_these_scripts_build(self):
-        him, _ = body.figure(rig.load("proportions.json"), rig.load("garments.json"))
-        file = Exported(ROOT / "desktop" / "public" / "fritz.vrm", "Body")
-        self.assertEqual(file.triangles, sum(len(f) - 2 for f in him.faces))
+        him, file = self.him, self.file
+        self.assertEqual(len(file.triangles), sum(len(f) - 2 for f in him.faces))
 
         def same(a, b):
             return math.dist(a[0], b[0]) < 1e-5 and \
@@ -687,9 +746,60 @@ class TestTheCommittedModel(unittest.TestCase):
                        for w in cells.get(near, ())) for v in these)
 
         built, shipped = list(zip(him.verts, him.weights)), list(zip(file.verts, file.weights))
-        why = "build him again: python desktop/model/run.py --out desktop/public/fritz.vrm"
-        self.assertEqual(unmatched(built, shipped), 0, why)
-        self.assertEqual(unmatched(shipped, built), 0, why)
+        self.assertEqual(unmatched(built, shipped), 0, self.WHY)
+        self.assertEqual(unmatched(shipped, built), 0, self.WHY)
+
+    def test_each_garment_shows_its_own_colours(self):
+        design, want = rig.load("palette.json"), collections.Counter()
+        for face, tag in zip(self.him.faces, self.him.tags):
+            material = (palette.OUTLINED, palette.PLAIN)[palette.material(design, tag)]
+            want[material, tuple(palette.rgb(c) for c in design["swatches"][tag])] += len(face) - 2
+        self.assertEqual(collections.Counter(self.file.triangles), want, self.WHY)
+        self.assertGreater(len(want), 10)
+
+    def test_his_outline_never_tears(self):
+        """It is his clothes again, pushed out along their normals: where a
+        corner had two, it would come apart."""
+        at = {}
+        for p, n in self.file.normals[palette.OUTLINED]:
+            at.setdefault(tuple(round(c, 5) for c in p), []).append(n)
+        self.assertGreater(len(at), 5000)
+        self.assertEqual([p for p, ns in at.items() if any(math.dist(ns[0], n) > 0.01 for n in ns)], [], self.WHY)
+
+    def test_his_soft_corners_keep_his_cloth_flat(self):
+        crisp, at = palette.crisp(rig.load("palette.json"), self.him), {}
+        for p, n in self.file.normals[palette.OUTLINED]:
+            at.setdefault(tuple(round(c, 4) for c in p), []).append(n)
+        want = kit.leaning(self.him, [e for e in self.him.sharp if e not in crisp])
+        found = {v: at.get(tuple(round(c, 4) for c in self.him.verts[v]), []) for v in want}
+        self.assertGreater(sum(map(bool, found.values())), 0.9 * len(want))     # the rest fell across a rounding
+        self.assertEqual([v for v, ns in found.items() if ns and min(math.dist(n, want[v]) for n in ns) > 0.02], [], self.WHY)
+        # What has no outline keeps its crisp edges: two normals along each.
+        split = {}
+        for p, n in self.file.normals[palette.PLAIN]:
+            split.setdefault(tuple(round(c, 5) for c in p), []).append(n)
+        self.assertGreater(len(crisp), 20)
+        self.assertEqual(sum(any(math.dist(ns[0], n) > 0.1 for n in ns) for ns in split.values()),
+                         len({v for e in crisp for v in e}), self.WHY)
+
+    def test_he_is_outlined_and_shaded_as_his_design_says(self):
+        design, doc = rig.load("palette.json"), self.file.doc
+        line, shading = design["outline"], design["shading"]
+        for name in (palette.OUTLINED, palette.PLAIN):
+            (material,) = [m for m in doc["materials"] if m["name"] == name]
+            toon = material["extensions"]["VRMC_materials_mtoon"]
+            self.assertFalse(material.get("doubleSided", False))        # every part of him is closed
+            self.assertAlmostEqual(toon["shadingToonyFactor"], shading["toony"], places=5)
+            self.assertAlmostEqual(toon["shadingShiftFactor"], shading["shift"], places=5)
+            for share in (*material["pbrMetallicRoughness"]["baseColorFactor"][:3], *toon["shadeColorFactor"]):
+                self.assertAlmostEqual(share, design["lit"], places=5)
+            if name == palette.PLAIN:
+                self.assertEqual(toon.get("outlineWidthMode", "none"), "none")
+                continue
+            self.assertEqual(toon["outlineWidthMode"], "worldCoordinates")
+            self.assertAlmostEqual(toon["outlineWidthFactor"], line["width"], places=6)
+            for c, want in zip(toon["outlineColorFactor"], palette.rgb(line["colour"])):
+                self.assertAlmostEqual(c, want / 255 / 12.92, places=5)      # dark enough to be on sRGB's straight part
 
 
 if __name__ == "__main__":

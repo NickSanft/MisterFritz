@@ -184,6 +184,33 @@ def subdivided(mesh):
     return out
 
 
+def leaning(mesh, edges):
+    """One normal for each vertex on these edges, {vertex: normal}: the mean
+    of its faces', each counted by its size. Between a wide face and a
+    narrow one it leans only a little off the wide one, so cloth keeps its
+    flat look right up to an edge that isn't sharp."""
+    total = {v: [0.0, 0.0, 0.0] for e in edges for v in e}
+    for f in mesh.faces:
+        if not any(v in total for v in f):
+            continue
+        across = [0.0, 0.0, 0.0]                # twice the face's area, along its normal
+        for a, b in zip(f, f[1:] + f[:1]):
+            p, q = mesh.verts[a], mesh.verts[b]
+            for k in range(3):
+                i, j = (k + 1) % 3, (k + 2) % 3
+                across[k] += p[i] * q[j] - p[j] * q[i]
+        for v in f:
+            if v in total:
+                total[v] = [t + n for t, n in zip(total[v], across)]
+    out = {}
+    for v, n in total.items():
+        size = math.sqrt(sum(c * c for c in n))
+        if size < 1e-12:
+            raise ValueError(f"the faces round vertex {v} point every way")
+        out[v] = tuple(c / size for c in n)
+    return out
+
+
 # --- cloth laid on cloth ---------------------------------------------------------
 
 class Front:

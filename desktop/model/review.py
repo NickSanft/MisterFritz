@@ -51,7 +51,7 @@ PAPER, INK = (0.93, 0.92, 0.95), (0.0, 0.0, 0.0)      # the silhouettes' two col
 # Workbench draws each garment in a grey of its own, so the pictures show how
 # he is layered. They are not his colours: those are design data.
 PART_VIEW = {"coat": 0.10, "lapel": 0.17, "trousers": 0.07, "shoe": 0.13, "vest": 0.30, "shirt": 0.75,
-             "cuff": 0.75, "cravat": 0.42, "button": 0.8, "glove": 0.65, "head": 0.06, "hollow": 0.02}
+             "cuff": 0.75, "cravat": 0.42, "knot": 0.36, "button": 0.8, "glove": 0.65, "head": 0.06, "hollow": 0.02}
 # mathutils counts two faces meeting at a corner as crossing only where the
 # line they share has a squared length over this (1 mm long, here). At 0,
 # the flat fans that cap his tubes "cross" at their centre by rounding alone.

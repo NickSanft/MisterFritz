@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Nick Sanft
 """Build Fritz's VRM headless, in Blender 5.2.5 with the VRM add-on 4.10.5
-(plan 18, How he is built). M2a: his clothed figure in one flat black, box-
-modelled from the proportion table and his garments' data (fritz_body.py),
-on the humanoid armature with helper bones at his shoulders and elbows, and
-one glyph ring that turns, with an `aa` and a `happy` bind.
+(plan 18, How he is built). M2b: his clothed figure, box-modelled from the
+proportion table and his garments' data (fritz_body.py), in his own flat
+colours and outlined (fritz_palette.py), on the humanoid armature with helper
+bones at his shoulders and elbows, and one glyph ring that turns, with an
+`aa` and a `happy` bind.
 
 Run it through run.py, which keeps Blender's arguments in the safe order.
 Its own arguments, after Blender's "--":
@@ -40,6 +41,8 @@ sys.path.insert(0, str(HERE))
 
 import fritz_body  # noqa: E402
 import fritz_glyphs  # noqa: E402
+import fritz_mesh  # noqa: E402
+import fritz_palette  # noqa: E402
 import fritz_rig  # noqa: E402
 
 BLENDER = (5, 2, 5)
@@ -143,34 +146,74 @@ def make_armature(table, omit):
 
 
 def mtoon(name, base, shade, glow=0.0):
-    """An MToon material. Its glow is set every time, and so is the glow's
-    strength: the add-on's default emissive is white, which would light up
-    anything left at it, but at Blender's default strength, 0, which would
-    leave even his glyphs dark."""
+    """An MToon material, without an outline, its colours linear. Its glow is
+    set every time, and so is the glow's strength: the add-on's default
+    emissive is white, which would light up anything left at it, but at
+    Blender's default strength, 0, which would leave even his glyphs dark."""
     m = bpy.data.materials.new(name)
     mt = m.vrm_addon_extension.mtoon1
     mt.enabled = True
-    mt.pbr_metallic_roughness.base_color_factor = (*linear(base), 1.0)
+    mt.pbr_metallic_roughness.base_color_factor = (*base, 1.0)
     mt.emissive_factor = (glow, glow, glow)
     mt.extensions.khr_materials_emissive_strength.emissive_strength = 1.0
-    mt.extensions.vrmc_materials_mtoon.shade_color_factor = linear(shade)
+    mt.extensions.vrmc_materials_mtoon.shade_color_factor = shade
     mt.extensions.vrmc_materials_mtoon.outline_width_mode = "none"
     return m
 
 
-def skinned(name, arm, verts, faces, weights, material, uvs=None, sharp=()):
-    """A mesh on his armature, smooth but for its sharp edges."""
+def swatches(palette):
+    """His colours and his colours in shade, as two pictures in the file."""
+    n, made = palette["size"], []
+    for name, shade in (("Colours", False), ("Shades", True)):
+        img = bpy.data.images.new(name, n, n, alpha=False)
+        img.pixels.foreach_set([c / 255 for r, g, b in fritz_palette.picture(palette, shade) for c in (r, g, b, 255)])
+        img.pack()
+        made.append(img)
+    return made
+
+
+def dressed(palette):
+    """His two materials, drawn with an outline and without. Both take their
+    colours from the same two pictures. The outline keeps its own colour
+    whatever light he stands in, so that the theme's lean on it shows."""
+    colours, shades = swatches(palette)
+    line, shading, share, made = palette["outline"], palette["shading"], (palette["lit"],) * 3, []
+    for name in (fritz_palette.OUTLINED, fritz_palette.PLAIN):
+        m = mtoon(name, share, share)
+        mt = m.vrm_addon_extension.mtoon1
+        mt.double_sided = False             # every part of him is closed
+        mt.pbr_metallic_roughness.base_color_texture.index.source = colours
+        toon = mt.extensions.vrmc_materials_mtoon
+        toon.shade_multiply_texture.index.source = shades
+        toon.shading_toony_factor, toon.shading_shift_factor = shading["toony"], shading["shift"]
+        if name == fritz_palette.OUTLINED:
+            toon.outline_width_mode, toon.outline_width_factor = "worldCoordinates", line["width"]
+            toon.outline_color_factor, toon.outline_lighting_mix_factor = linear(line["colour"]), 0.0
+        made.append(m)
+    return made
+
+
+def skinned(name, arm, verts, faces, weights, materials, uvs, of=None, sharp=(), normals=None):
+    """A mesh on his armature, smooth but for its sharp edges. uvs are its
+    vertices', or with `of`, which material each face has, its faces'.
+    normals has those of the vertices that don't take Blender's own."""
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata([blender_xyz(v) for v in verts], [], faces, shade_flat=False)
     if sharp:
         for e in mesh.edges:
             e.use_edge_sharp = tuple(sorted(e.vertices)) in sharp
-    if uvs is not None:
-        layer = mesh.uv_layers.new(name="UVMap")
-        for loop in mesh.loops:
-            layer.data[loop.index].uv = uvs[loop.vertex_index]
-    mesh.materials.append(material)
+    layer = mesh.uv_layers.new(name="UVMap")
+    for n, polygon in enumerate(mesh.polygons):
+        for loop in polygon.loop_indices:
+            layer.data[loop].uv = uvs[mesh.loops[loop].vertex_index if of is None else n]
+    for m in materials:
+        mesh.materials.append(m)
+    if of is not None:
+        mesh.polygons.foreach_set("material_index", of)
     mesh.update()
+    if normals:                             # one of no length keeps Blender's own
+        mesh.normals_split_custom_set([blender_xyz(normals.get(loop.vertex_index, (0.0, 0.0, 0.0)))
+                                       for loop in mesh.loops])
     obj = link(bpy.data.objects.new(name, mesh))
     obj.parent = arm
     obj.modifiers.new("Armature", "ARMATURE").object = arm
@@ -201,15 +244,18 @@ def build(table, garments, face, palette, meta, omit):
     arm = make_armature(table, omit)
 
     him, _ = fritz_body.figure(table, garments)
-    skinned("Body", arm, him.verts, him.faces, him.weights,
-            mtoon("Cloth", palette["cloth"], palette["clothShade"]), sharp=him.sharp)
+    crisp = fritz_palette.crisp(palette, him)
+    skinned("Body", arm, him.verts, him.faces, him.weights, dressed(palette),
+            [fritz_palette.middle(palette, tag) for tag in him.tags],
+            of=[fritz_palette.material(palette, tag) for tag in him.tags], sharp=crisp,
+            normals=fritz_mesh.leaning(him, [e for e in him.sharp if e not in crisp]))
 
-    glyph = mtoon("GlyphRing", palette["glyphBase"], palette["glyphBase"], face["glow"])
+    glyph = mtoon("GlyphRing", linear(palette["glyphBase"]), linear(palette["glyphBase"]), face["glow"])
     mt = glyph.vrm_addon_extension.mtoon1
     mt.emissive_texture.index.source = glyph_image(face)
     mt.extensions.vrmc_materials_mtoon.uv_animation_rotation_speed_factor = fritz_glyphs.turn_speed(face)
     dverts, dfaces, duvs = fritz_rig.disc(table, face)
-    skinned("GlyphRing", arm, dverts, dfaces, [{"head": 1.0}] * len(dverts), glyph, duvs)
+    skinned("GlyphRing", arm, dverts, dfaces, [{"head": 1.0}] * len(dverts), [glyph], duvs)
 
     preset = arm.data.vrm_addon_extension.vrm1.expressions.preset
     bind = preset.aa.texture_transform_binds.add()

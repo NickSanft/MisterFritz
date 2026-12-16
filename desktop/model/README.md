@@ -4,12 +4,12 @@ Plan 18 (`plans/18-fritz-model.md`) builds Fritz's VRM from scripts, run
 headless in Blender. This folder holds those scripts, and `design/` holds
 what makes him Fritz, as data the scripts read.
 
-Where things stand: **M2a, his clothed silhouette.** He wears his tailcoat,
-vest, cravat, trousers, shoes and gloves, all in one flat black; his head is
-an egg with a hollow cut into its front, and one glyph ring turns inside it,
-with an `aa` and a `happy` bind. The VRM humanoid armature has helper bones
-at his shoulders and elbows. His colours, outlines and finger bones come in
-M2b, his tails' springs in M2c, and the rest of his face in M3.
+Where things stand: **M2b, his colours.** He wears his tailcoat, vest,
+cravat, trousers, shoes and gloves, each in its own flat colour and outlined;
+his head is an egg with a hollow cut into its front, and one glyph ring turns
+inside it, with an `aa` and a `happy` bind. The VRM humanoid armature has
+helper bones at his shoulders and elbows. His finger bones come next, his
+tails' springs in M2c, and the rest of his face in M3.
 
 ## What's here
 
@@ -27,6 +27,13 @@ M2b, his tails' springs in M2c, and the rest of his face in M3.
   geometry in glTF's axes (`tests/test_model_build.py`). Which bones sit on
   which landmarks, and how each ring's weight is shared, is his design: it
   reads them from `design/rig.json`.
+- `fritz_palette.py`: his colours, as two small pictures of swatches, one
+  lit and one in shade. Each face samples the middle of its garment's swatch,
+  so all of them take two materials: `Cloth`, with an outline, and `Trim`
+  (his buttons and his face's hollow), without. An outline is his clothes
+  again, pushed out along their normals, so no edge of `Cloth` is sharp: a
+  sharp one has two normals, and the line would tear there. No Blender
+  either.
 - `fritz_glyphs.py`: the glyph ring's texture, drawn from stroke data. No
   Blender either.
 - `review.py`: runs inside Blender too. Builds him, poses him, renders
@@ -110,8 +117,8 @@ commit it with the change:
 python desktop\model\run.py --out desktop\public\fritz.vrm
 ```
 
-`tests/test_model_body.py` fails when the committed body's shape or weights
-aren't what the scripts build, `desktop/src/avatar/fritzModel.test.ts` when
+`tests/test_model_body.py` fails when the committed body's shape, weights or
+colours aren't what the scripts build, `desktop/src/avatar/fritzModel.test.ts` when
 the file outgrows plan 18's budgets. Neither sees everything in it (his
 glyphs' picture, say): `--check`, below, does.
 

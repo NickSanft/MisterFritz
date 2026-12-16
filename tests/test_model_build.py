@@ -39,6 +39,7 @@ def _module(name):
 
 rig = _module("fritz_rig")
 glyphs = _module("fritz_glyphs")
+palette = _module("fritz_palette")
 run = _module("run")
 
 
@@ -609,10 +610,57 @@ class TestTheFileSaysWhoseHeIs(unittest.TestCase):
         self.assertEqual(meta["creditNotation"], "required")
         self.assertIn("All rights reserved.", meta["copyright"])
 
+
+class TestHisColours(unittest.TestCase):
+    """fritz_palette.py: a swatch for each garment, in two small pictures."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.p = rig.load("palette.json")
+
     def test_the_palette_is_hex(self):
-        for name, colour in rig.load("palette.json").items():
-            if name != "about":
+        for name, pair in {**self.p["swatches"], "outline": [self.p["outline"]["colour"]],
+                           "glyphBase": [self.p["glyphBase"]]}.items():
+            for colour in pair:
                 self.assertRegex(colour, r"^#[0-9a-f]{6}$", name)
+
+    def test_every_garment_is_darker_in_shade(self):
+        for name, (colour, shade) in self.p["swatches"].items():
+            for lit, dark in zip(palette.rgb(colour), palette.rgb(shade)):
+                self.assertLess(dark, lit, name)
+
+    def test_each_garment_samples_its_own_colour_well_inside_its_swatch(self):
+        n, side = self.p["size"], self.p["side"]
+        pictures = [palette.picture(self.p, shade) for shade in (False, True)]
+        self.assertEqual([len(p) for p in pictures], [n * n, n * n])
+        for tag, pair in self.p["swatches"].items():
+            u, v = palette.middle(self.p, tag)
+            for picture, colour in zip(pictures, pair):
+                for dx in (-0.4, 0.0, 0.4):         # of a swatch
+                    for dy in (-0.4, 0.0, 0.4):
+                        x, y = int((u + dx / side) * n), int((v + dy / side) * n)
+                        self.assertEqual(picture[y * n + x], palette.rgb(colour), (tag, dx, dy))
+        # A cell nobody has.
+        self.assertEqual(pictures[0][-1], (0, 0, 0))
+
+    def test_no_two_garments_share_a_swatch(self):
+        self.assertEqual(len({palette.middle(self.p, tag) for tag in self.p["swatches"]}), len(self.p["swatches"]))
+        names = list(self.p["swatches"])
+        four, five = ({**self.p, "side": 2, "swatches": {k: self.p["swatches"][k] for k in names[:n]}} for n in (4, 5))
+        palette.picture(four, False)
+        with self.assertRaisesRegex(ValueError, f"2 x 2 swatches have no room for {names[4]}"):
+            palette.picture(five, False)
+
+    def test_an_edge_is_sharp_only_with_nothing_outlined_beside_it(self):
+        mesh = types.SimpleNamespace(faces=[(0, 1, 2), (2, 1, 3), (3, 1, 4), (5, 6, 7), (7, 6, 8)],
+                                     tags=["button", "button", "coat", "coat", "coat"],
+                                     sharp={(1, 2): True, (1, 3): True, (0, 2): True, (6, 7): True, (5, 7): True})
+        self.assertEqual(palette.crisp(self.p, mesh), {(1, 2): True, (0, 2): True})
+
+    def test_only_what_the_design_says_is_plain(self):
+        self.assertLessEqual(set(self.p["plain"]), set(self.p["swatches"]))
+        for tag in self.p["swatches"]:
+            self.assertEqual(palette.material(self.p, tag), int(tag in ("button", "hollow")), tag)
 
 
 if __name__ == "__main__":

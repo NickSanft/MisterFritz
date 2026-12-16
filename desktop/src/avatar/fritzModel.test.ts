@@ -5,12 +5,12 @@
  * tests/test_model_body.py checks that this file's shape and weights are
  * the ones its scripts and design make.
  *
- * Still to come, with what they check: his outlines (M2b), his springs
- * (M2c), his whole face and its look-at by expression (M3), and his props
+ * Still to come, with what they check: his springs (M2c), his whole face and its look-at by expression (M3), and his props
  * and clips (M4 on).
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import type { MToonMaterial } from "@pixiv/three-vrm";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { VrmActor } from "./VrmActor";
@@ -135,7 +135,7 @@ describe("his own body's budgets", () => {
     expect(json.materials.length).toBeLessThanOrEqual(12);
     // An outlined mesh is drawn once more for its outline: a group each.
     const draws = all.reduce((n, m) => n + Math.max(1, m.geometry.groups.length), 0);
-    expect(draws).toBeGreaterThanOrEqual(2);
+    expect(draws).toBeGreaterThanOrEqual(4); // his clothes, their outline, what has none, his glyphs
     expect(draws).toBeLessThanOrEqual(32);
   });
 
@@ -174,6 +174,18 @@ describe("his own body's budgets", () => {
   it("helper bones at his shoulders and elbows, each turned by its constraint", async () => {
     const { vrm } = await load();
     expect(vrm.nodeConstraintManager?.constraints.size ?? 0).toBeGreaterThanOrEqual(4);
+  });
+
+  it("an outline round his clothes alone, which takes the theme's lean", async () => {
+    const actor = await load();
+    const lines = meshes(actor).flatMap((m) => (Array.isArray(m.material) ? m.material : []))
+      .filter((m): m is MToonMaterial => (m as MToonMaterial).isOutline);
+    expect(lines.map((m) => m.name)).toEqual(["Cloth (Outline)"]);
+    // Lit, its colour would be lost in the black it is drawn round.
+    expect(lines[0]!.outlineLightingMixFactor).toBe(0);
+    const own = lines[0]!.outlineColorFactor.clone();
+    actor.setTint("#ffffff", "#000000", 0);
+    expect(lines[0]!.outlineColorFactor.r).toBeGreaterThan(own.r + 0.3);
   });
 
   it("MToon on every material", () => {

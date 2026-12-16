@@ -574,7 +574,8 @@ def vest(table, garments, over_shirt, over_trousers):
 
 def cravat(garments):
     """His cravat: a knot at his throat and the fall below it. Each row is
-    [height, half-width, half-depth, how far forward]."""
+    [height, half-width, half-depth, how far forward]; knot says how many
+    of the bands between them are the knot's."""
     g = garments["cravat"]
     sides = 12
     turns = [360.0 * n / sides for n in range(sides)]
@@ -582,7 +583,10 @@ def cravat(garments):
     points = [oval(y, rx * k, rz * k, z, turns, g["square"]) for y, rx, rz, z in g["rows"]]
     knot = garments["collars"]["shirt"]["bottom"]           # above his collar's foot it turns with his neck
     weights = [rig.ring_weights("neckBase") if row[0] > knot else {"upperChest": 1.0} for row in g["rows"]]
-    return subdivided(loops(points, weights, "cravat"))
+    m = loops(points, weights, "cravat")
+    m.tags[:sides * g["knot"]] = ["knot"] * (sides * g["knot"])
+    m.tags[-2] = "knot"                         # its top, which loops() closes first
+    return subdivided(m)
 
 
 def button(x, y, radius, g, coat, over_lapels):

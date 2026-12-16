@@ -944,9 +944,9 @@ His body itself is built by scripts run headless in Blender 5.2.5 with the
 VRM add-on 4.10.5: [`model/README.md`](model/README.md) says where to put
 the two tools and how to build him. The build is committed as
 `public/fritz.vrm`, so nobody needs Blender to run the app, and the app wears
-it unless you give him a model of your own (above). So far he is a
-silhouette: all his clothes in flat black, with one glyph turning where his
-face will be (plan 18's M2a). [LICENSES/fritz-model.txt](LICENSES/fritz-model.txt)
+it unless you give him a model of your own (above). So far he has his
+clothes and their colours, and one ring of glyphs turning where his face will
+be (plan 18's M2b). [LICENSES/fritz-model.txt](LICENSES/fritz-model.txt)
 says what each part of him may be used for; the model itself is all rights
 reserved.
 
