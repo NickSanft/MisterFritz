@@ -4,7 +4,7 @@
  */
 import type { AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
-import type { AutostartStatus, BrainHost, HookStatus, HotkeyAction, ModelInfo, UpdateStatus, VoiceStatus } from "./api";
+import type { AutostartStatus, BrainHost, HookStatus, HearingStatus, HotkeyAction, ModelInfo, UpdateStatus, VoiceProgress, VoiceStatus } from "./api";
 import { connectionLines, type ConnectionLines } from "../shared/link";
 
 /** Whether the brain's address is this PC (a loopback host): shared/companion's,
@@ -34,21 +34,30 @@ export function bytesLine(n: number): string {
   return n >= 100_000 ? `${(n / 1e6).toFixed(1)} MB` : `${(n / 1e3).toFixed(1)} KB`;
 }
 
+const fetchingLine = (f: VoiceProgress): string =>
+  f.file === "" ? "Looking at what is here already…" : `Fetching ${f.file}: ${bytesLine(f.got)} of ${bytesLine(f.of)}.`;
+
 /** Settings › Voice: a fetch's progress, or whether his voice is here, or
  * what a fetch would fetch (naming what is missing when it is a file or
  * two). */
 export function voiceLine(s: VoiceStatus | null): string {
   if (!s) return "Not known yet.";
-  const f = s.fetching;
-  if (f) {
-    return f.file === ""
-      ? "Looking at what is here already…"
-      : `Fetching ${f.file}: ${bytesLine(f.got)} of ${bytesLine(f.of)}.`;
-  }
+  if (s.fetching) return fetchingLine(s.fetching);
   if (s.installed) return "Here. He speaks his answers to what you ask him aloud.";
   const [a, b] = s.missing;
   const which = s.missing.length === 1 ? ` (${a} is missing)` : s.missing.length === 2 ? ` (${a} and ${b} are missing)` : "";
   return `Not here yet${which}. Fetching it takes about ${bytesLine(s.size)} from GitHub and PyPI, once, and every file is checked before it is kept.`;
+}
+
+/** Settings › Voice: the same, of what his brain hears with. */
+export function hearingLine(s: HearingStatus | null): string {
+  if (!s) return "Not known yet.";
+  if (s.fetching) return fetchingLine(s.fetching);
+  if (s.here) return "Here. He hears you while you hold push-to-talk, and your voice messages on Discord. Both are turned into words on this PC.";
+  const how = s.size
+    ? `Fetching it takes about ${bytesLine(s.size)} from PyPI and Hugging Face, once, and every file is checked before it is kept.`
+    : "It is fetched already, and has only to be unpacked.";
+  return `Not here yet, so you type to him. ${how} Then his brain starts again, and he hears you while you hold push-to-talk.`;
 }
 
 /** Settings › About › Newer versions: whether there is one, and what

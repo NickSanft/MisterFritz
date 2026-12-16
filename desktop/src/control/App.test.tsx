@@ -65,6 +65,7 @@ beforeEach(() => {
     mouse_hook_status: () => HOOK_OUT,
     autostart_status: () => AUTOSTART_OFF,
     voice_status: () => VOICE_NONE,
+    hearing_status: () => fixture.hearingStatusSamples.deaf,
     update_status: () => fixture.updateSamples.none,
     brain_host_status: () => fixture.brainHostSamples.none,
     widget_layout_view: () => fixture.layoutViewSample,
@@ -404,6 +405,15 @@ describe("the first run in the control window", () => {
     expect(wizard(view)).not.toBeNull();
   });
 
+  it("shows on its last step how far his hearing has come", async () => {
+    answers.control_opening = () => "wizard";
+    answers.hearing_status = () => fixture.hearingStatusSamples.fetching;
+    const view = render(() => <App />);
+    await waitFor(() => expect(wizard(view)).not.toBeNull());
+    for (let i = 0; i < 3; i += 1) fireEvent.click(view.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(view.getByText("Fetching model.bin: 51.5 MB of 535.1 MB.")).toBeInTheDocument());
+  });
+
   it("a token pasted on its first step is saved when the owner moves on, Connect or not", async () => {
     answers.control_opening = () => "wizard";
     answers.get_token_present = () => false;
@@ -540,6 +550,67 @@ describe("the first run in the control window", () => {
     emit("voice:status", VOICE_THERE);
     await waitFor(() => expect(view.getByText("Here. He speaks his answers to what you ask him aloud.")).toBeInTheDocument());
     expect(view.queryByRole("button", { name: /Fetch/ })).toBeNull();
+  });
+
+  /** Plan 19, I7: what he hears with, only for the brain Fritz runs. */
+  it("lets the brain he runs hear, through the shell, and follows the fetch by its word", async () => {
+    const { deaf, fetching, hears } = fixture.hearingStatusSamples;
+    const { none, running } = fixture.brainHostSamples;
+    const row = () => view.queryByText("His hearing", { selector: ".row-title" });
+    answers.fetch_hearing = () => ({ ...deaf, fetching: { file: "", got: 0, of: 0 } });
+    answers.brain_host_status = () => ({ ...none, available: true });
+    const view = render(() => <App />);
+    await waitFor(() => expect(asked("hearing_status")).toHaveLength(1));
+    await waitFor(() => expect(view.getByRole("button", { name: "Fetch his voice" })).toBeEnabled());
+    expect(row()).toBeNull();
+    emit("brain:host", running);
+    await waitFor(() => expect(row()).not.toBeNull());
+    const button = () => view.getByRole("button", { name: "Let him hear you" });
+    expect(button()).toBeEnabled();
+    fireEvent.click(button());
+    await waitFor(() => expect(button()).toBeDisabled());
+    expect(asked("fetch_hearing").map((c) => c.args)).toEqual([{}]);
+    expect(asked("fetch_voice")).toEqual([]);
+    emit("hearing:status", fetching);
+    await waitFor(() => expect(view.getByText("Fetching model.bin: 51.5 MB of 535.1 MB.")).toBeInTheDocument());
+    // Changed to a brain of the owner's: what still comes is still shown.
+    emit("brain:host", { ...none, available: true });
+    await waitFor(() => expect(view.queryByRole("button", { name: "Restart" })).toBeNull());
+    expect(row()).not.toBeNull();
+    emit("brain:host", running);
+    emit("hearing:status", { here: "maybe" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(view.getByText("Fetching model.bin: 51.5 MB of 535.1 MB.")).toBeInTheDocument();
+    emit("hearing:status", hears);
+    await waitFor(() => expect(view.getByText(/^Here\. He hears you/)).toBeInTheDocument());
+    expect(view.getByRole("button", { name: "Fetch his voice" })).toBeEnabled();
+    // No brain of Fritz's: no row.
+    emit("brain:host", { ...none, available: true });
+    await waitFor(() => expect(row()).toBeNull());
+  });
+
+  it("says on its row when the shell won't fetch what he hears with", async () => {
+    answers.brain_host_status = () => fixture.brainHostSamples.running;
+    answers.fetch_hearing = () => {
+      throw "his hearing is already being fetched";
+    };
+    const view = render(() => <App />);
+    await waitFor(() => expect(view.getByRole("button", { name: "Let him hear you" })).toBeEnabled());
+    fireEvent.click(view.getByRole("button", { name: "Let him hear you" }));
+    const alert = () => view.getByText("His hearing", { selector: ".row-title" }).closest(".row")!.querySelector("[role=alert]");
+    const refused = "Couldn't fetch his hearing: his hearing is already being fetched";
+    await waitFor(() => expect(alert()).toHaveTextContent(refused));
+    // Over with the next press, and with the shell's word.
+    answers.fetch_hearing = () => new Promise(() => {});
+    fireEvent.click(view.getByRole("button", { name: "Let him hear you" }));
+    await waitFor(() => expect(alert()).toBeNull());
+    answers.fetch_hearing = () => {
+      throw "his hearing is already being fetched";
+    };
+    fireEvent.click(view.getByRole("button", { name: "Let him hear you" }));
+    await waitFor(() => expect(alert()).toHaveTextContent(refused));
+    emit("hearing:status", fixture.hearingStatusSamples.fetching);
+    await waitFor(() => expect(alert()).toBeNull());
   });
 
   /** Plan 19, I3: the brain Fritz runs, switched and followed. */

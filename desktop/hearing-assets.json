@@ -1,0 +1,32 @@
+{
+  "about": "What the brain Fritz runs hears with: where each file comes from, its size in bytes and its SHA-256. Read by the shell (src-tauri/src/hearing.rs). The packages are requirements.txt's versions, for the Python in the brain pack; every other package they need is in the pack already (tests/test_hearing_assets.py holds all of this).",
+  "packages": [
+    {
+      "name": "faster_whisper-1.2.1-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/05/99/49ee85903dee060d9f08297b4a342e5e0bcfca2f027a07b4ee0a38ab13f9/faster_whisper-1.2.1-py3-none-any.whl",
+      "size": 1118909,
+      "sha256": "79a66ad50688c0b794dd501dc340a736992a6342f7f95e5811be60b5224a26a7"
+    },
+    {
+      "name": "ctranslate2-4.7.1-cp312-cp312-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/4a/f4/d23dbfb9c62cb642c114a30f05d753ba61d6ffbfd8a3a4012fe85a073bcb/ctranslate2-4.7.1-cp312-cp312-win_amd64.whl",
+      "size": 18844949,
+      "sha256": "d0f734dc3757118094663bdaaf713f5090c55c1927fb330a76bb8b84173940e8"
+    },
+    {
+      "name": "av-17.0.0-cp311-abi3-win_amd64.whl",
+      "url": "https://files.pythonhosted.org/packages/34/ad/d2172966282cb8f146c13b6be7416efefde74186460c5e1708ddfc13dba6/av-17.0.0-cp311-abi3-win_amd64.whl",
+      "size": 28888553,
+      "sha256": "45a35a40b2875bf2f98de7c952d74d960f92f319734e6d28e03b4c62a49e6f49"
+    }
+  ],
+  "model": {
+    "from": "https://huggingface.co/Systran/faster-whisper-small/resolve/536b0662742c02347bc0e980a01041f333bce120/",
+    "files": [
+      { "name": "config.json", "size": 2370, "sha256": "b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828" },
+      { "name": "tokenizer.json", "size": 2203239, "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab" },
+      { "name": "vocabulary.txt", "size": 459861, "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913" },
+      { "name": "model.bin", "size": 483546902, "sha256": "3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671" }
+    ]
+  }
+}

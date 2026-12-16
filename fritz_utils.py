@@ -1312,7 +1312,16 @@ FFPROBE_PATH: str = os.environ.get("FFPROBE_PATH") or _find_binary("ffprobe", ".
 # Whisper STT (faster-whisper)
 # ---------------------------------------------------------------------------
 
-WHISPER_MODEL: str = os.environ.get("WHISPER_MODEL", "small")
+# What he hears with, when the desktop app has fetched it for the brain it
+# runs (plan 19, I7), and says where: lib holds the [voice] extra's packages,
+# looked in after his own, and model the Whisper called "small".
+FRITZ_HEARING: str = os.environ.get("FRITZ_HEARING", "").strip()
+if FRITZ_HEARING:
+    sys.path.append(os.path.join(FRITZ_HEARING, "lib"))
+
+WHISPER_MODEL: str = os.environ.get("WHISPER_MODEL") or "small"
+if FRITZ_HEARING and WHISPER_MODEL == "small":
+    WHISPER_MODEL = os.path.join(FRITZ_HEARING, "model")
 # Options: tiny, base, small, medium, large-v2, large-v3
 # "small" is the recommended default — good accuracy, reasonable CPU speed.
 WHISPER_DEVICE: str = os.environ.get("WHISPER_DEVICE", "cpu")

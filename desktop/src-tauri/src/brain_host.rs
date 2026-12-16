@@ -41,6 +41,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use crate::hearing;
 use crate::secrets::{self, Discord};
 
 /// Settings › Brain hears how his brain stands: a [`Status`], to the control
@@ -544,7 +545,8 @@ fn callable(host: &str) -> String {
 }
 
 /// His environment: what is passed on of `pc`'s, and what is set for him,
-/// which wins over the same name in his .env. `discord` is his bot's token.
+/// which wins over the same name in his .env. `discord` is his bot's token,
+/// and `hearing` the folder of what he hears with, if he has it.
 fn environment(
     pc: impl IntoIterator<Item = (OsString, OsString)>,
     pack: &Pack,
@@ -552,6 +554,7 @@ fn environment(
     pairing: &Pairing,
     ports: Ports,
     discord: Option<&str>,
+    hearing: Option<PathBuf>,
 ) -> Vec<(OsString, OsString)> {
     let mut his = passed_on(pc);
     let on = || OsString::from("true");
@@ -569,6 +572,7 @@ fn environment(
         his.push((name.into(), value));
     }
     his.extend(discord.map(|token| ("DISCORD_BOT_TOKEN".into(), token.into())));
+    his.extend(hearing.map(|folder| ("FRITZ_HEARING".into(), folder.into())));
     his
 }
 
@@ -1064,7 +1068,7 @@ fn made_ready(
             None
         }
     };
-    let env = |discord: Option<&str>| environment(std::env::vars_os(), pack, home, pairing, ports, discord);
+    let env = |discord: Option<&str>| environment(std::env::vars_os(), pack, home, pairing, ports, discord, hearing::his(home));
     let mut log = Log::open(home, LOG_CAP);
     let mv = |identity: &str, copy: &Path| {
         let began = |job: Arc<Job>| {
@@ -1612,6 +1616,7 @@ mod tests {
             &pairing(),
             Ports { panel: 5001, metrics: 5002 },
             Some("his-bots-token"),
+            Some(r"C:\h\hearing".into()),
         );
         let env: Vec<(&str, &str)> = env.iter().map(|(a, b)| (a.to_str().unwrap(), b.to_str().unwrap())).collect();
         let want = [
@@ -1629,6 +1634,7 @@ mod tests {
             ("ADMIN_PANEL_PORT", "5001"),
             ("METRICS_PORT", "5002"),
             ("DISCORD_BOT_TOKEN", "his-bots-token"),
+            ("FRITZ_HEARING", r"C:\h\hearing"),
         ];
         assert_eq!(env, want);
     }
@@ -1731,7 +1737,7 @@ mod tests {
         let (pack, home) = (Pack(r"C:\p".into()), Path::new(r"C:\h"));
         for (discord, program) in [(None, r"C:\p\app\main_local.py"), (Some("his-bots-token"), r"C:\p\app\main_discord.py")] {
             let ports = Ports { panel: 1, metrics: 2 };
-            let env = environment([("PATH".into(), "x".into())], &pack, home, &pairing(), ports, discord);
+            let env = environment([("PATH".into(), "x".into())], &pack, home, &pairing(), ports, discord, None);
             let c = command(&pack, home, env, discord.is_some());
             assert_eq!(c.get_program(), OsStr::new(r"C:\p\python\python.exe"));
             assert_eq!(c.get_args().collect::<Vec<_>>(), ["-X", "utf8", program]);
@@ -1761,6 +1767,13 @@ mod tests {
         let c = ready();
         assert_eq!((entry(&c), token(&c)), (pack.app(ON_DISCORD).into(), Some("his-bots-token".into())));
         assert_eq!(fs::read_to_string(home.join(MOVE_FILE)).unwrap(), "desktop-nick-pc 1\n", "tried, and he starts all the same");
+        // What he hears with, only once the whole of it is there.
+        let hears = |c: &Command| {
+            c.get_envs().find(|(name, _)| *name == "FRITZ_HEARING").and_then(|(_, at)| at.map(OsStr::to_owned))
+        };
+        assert_eq!(hears(&c), None);
+        hearing::tests::pretend(&home);
+        assert_eq!(hears(&ready()), Some(home.join("hearing").into()));
         // One only another PC could open is no reason not to start.
         put(&home.join(secrets::FILE), "sealed elsewhere");
         let c = ready();

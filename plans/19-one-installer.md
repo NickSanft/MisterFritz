@@ -185,6 +185,12 @@ Each is one commit or two, with the owner's review.
     - **Nothing in the release's build comes from a cache**, where anything that ran on this branch could have put it. The job that drafts has no checkout, so it runs nothing of the repository's.
     - **What the workflow can't show:** GitHub's machine has Visual C++ and no SmartScreen, so the first real PC without them is the owner's to find. The exe is read for what it asks of Visual C++ instead.
 - **I7. Extras (M), if wanted.** *Let him hear you*: `faster-whisper` and its model, fetched on a click and checked by hash, so the GPL parts are never in the installer. *Bring over what he knows*: copy a repository brain's database, memory and settings into the installed one.
+  - *As built*, the first of the two, *Let him hear you*:
+    - **Three packages and a model, 535 MB**, from PyPI and Hugging Face. The pack has everything else they need already, and a test holds the two together. They go into `hearing\` in his folder, never into the program's, so an update leaves them.
+    - **He is told of the folder only once it is whole** (`FRITZ_HEARING`), and looks there after his own packages. After an update that comes with other versions he does without until they are fetched, about 49 MB, and the model stays.
+    - **A failed fetch goes on from the last whole file.** Within a file it starts again: the model is one of 484 MB.
+    - **Discord's voice messages need no ffmpeg.** `faster-whisper` carries a decoder of its own (PyAV), which reads them where there is no ffmpeg. That holds for a brain run from the repository too.
+    - **Not shown by the trial on GitHub's machine:** the fetch, which would be 535 MB each time. The three packages were put together by the desk's own code and loaded in the pack's Python here, where they wanted no file the pack or Windows doesn't have.
 - **I8. He updates himself (M).** Asked for after 0.6.0 was published.
   - *As built*, version 0.7.0:
     - **Once a day, and on *Look now*, he reads `update.json` from the latest release**, which the workflow writes: the version, and its installer's size and SHA-256. The address and the file's name are made from the version, so it can name nothing but a release of this repository's. Only a higher version counts.

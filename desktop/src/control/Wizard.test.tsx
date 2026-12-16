@@ -34,6 +34,7 @@ function mount(more: Partial<WizardProps> = {}) {
     },
     autostart: { status: { state: "off", target: null }, set: vi.fn() },
     voice: { status: null, fetch: vi.fn() },
+    hearing: null,
     link: fixture.companionStatusSamples.online as LinkStatus,
     modelInfo: null,
     bound: { ...HOTKEY_DEFAULTS },
@@ -255,6 +256,16 @@ describe("the first run", () => {
       expect(voice.fetch).toHaveBeenCalledTimes(1);
       expect(button("Fetch his voice").className).not.toMatch(/btn-primary/);
       expect(button("Summon Fritz").className).toMatch(/btn-primary/);
+    });
+
+    it("offers to let him hear at the last too, where Fritz runs his brain", () => {
+      const hearing = { status: { here: false, fetching: null, failed: null, size: 535_064_783 }, fetch: vi.fn() };
+      const { view, button } = offer({ host: HIS, props: { from: "ready", hearing } });
+      fireEvent.click(button("Let him hear you"));
+      expect(hearing.fetch).toHaveBeenCalledTimes(1);
+      expect(button("Let him hear you").className).not.toMatch(/btn-primary/);
+      view.unmount();
+      expect(offer({ host: HIS, props: { from: "ready" } }).view.queryByText("His hearing")).toBeNull();
     });
 
     it("has a step more for one who plays Guild Wars 2", async () => {

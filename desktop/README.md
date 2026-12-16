@@ -260,6 +260,7 @@ and his hotkeys already gone.
 | `secrets.bin` | His bot's Discord token, if he has one, sealed by Windows for your account on this PC. Another program you run could still have Windows open it |
 | `fritz.db`, `chroma_store\`, `workspaces\`, … | What it keeps, as any brain does |
 | `backups\` | `fritz.db` as it was before each new version first ran, the last three. A new version isn't started while another program has `fritz.db` open |
+| `hearing\` | What it hears with, once you have had it fetched (*His ears*), about 620 MB |
 | `logs\brain.log` | What it prints (*Open his log*), the part before as `.old` past 2 MiB |
 
 The first run sets it up, and Settings › Brain has the same rows from then
@@ -379,9 +380,10 @@ the log says where to let them, whenever the microphone is opened.
 The microphone opens only for a brain that can hear: his window open, the
 link online, and the brain's welcome offering `audio-in` (his hello offers
 to send it), which it does once faster-whisper is installed in the brain's
-environment (the root README's *Talking to him*). Otherwise it stays closed
+environment (the root README's *Talking to him*), or fetched for the one he
+runs (below). Otherwise it stays closed
 and the bubble says why: "His brain can't hear yet: type to him instead.",
-or that he isn't connected; over a reply still running, as that
+where Settings › Voice has what he needs, or that he isn't connected; over a reply still running, as that
 reply's notice, the reply kept. While it is open the bubble says
 *Listening…* over DivoraVoice's level meter, which shows how loud the
 microphone hears you (the shell sends its level 20 times a second,
@@ -407,6 +409,30 @@ head the whole time (in the bubble's corner while one shows). It is kept in
 Hotkeys says so on push-to-talk's row, where a new key is refused until it
 is unmuted. Unmuted, its key is taken from Windows again: the setting's, or
 its default when that one can't be used, as at start.
+
+**The brain he runs himself** can't hear until you say so: what it needs
+isn't in the installer, as FFmpeg's libraries among it are partly under the
+GPL, and it is four times the installer's size. Settings › Voice, and the
+first run's last page, offer *Let him hear you*
+([`hearing.rs`](src-tauri/src/hearing.rs)). It fetches about 535 MB, once:
+faster-whisper, CTranslate2 and PyAV from PyPI, and the Whisper model
+`small` from Hugging Face, each checked against the size and SHA-256 pinned
+in [`hearing-assets.json`](hearing-assets.json) before it is kept. A fetch
+that stops, as it does if you quit or update him, goes on from the last
+whole file when you press it again. Then, once he has finished what he is
+saying at your desk (he waits five minutes at most, and an answer on Discord
+is cut short), his brain starts again, and hears push-to-talk, and voice
+messages on Discord without ffmpeg. All of it, about 620 MB, is in `hearing\`
+in its folder, and goes with that folder. The button is back if a file of it
+goes missing, and after an update that brings other packages, which are about
+49 MB. If it then says it couldn't move the old data aside, restart his brain
+(Settings › Brain) and press it again. Set `WHISPER_MODEL` in his `.env` to a
+model other than `small`, and he fetches that one himself at the first clip.
+
+faster-whisper, CTranslate2 and the Whisper model are under the MIT licence,
+and PyAV is BSD-3-Clause; the FFmpeg in PyAV's package has x264 and x265 with
+it, which are GPL. They go from PyPI and Hugging Face to your PC: no release
+of Fritz has them in it.
 
 ## His voice
 

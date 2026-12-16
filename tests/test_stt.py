@@ -217,6 +217,39 @@ class TestTranscribe(unittest.TestCase):
 
         self.assertIsNone(result)
 
+    def test_a_voice_note_is_heard_without_ffmpeg(self):
+        """No ffmpeg on the PC: faster-whisper's own decoder reads the clip,
+        sample for sample."""
+        import numpy as np
+        import wave
+
+        samples = np.array([0, 8000, -8000, 32767, -32768] * 3200, dtype="<i2")
+        stub, model, _ = _make_faster_whisper_stub("good evening")
+        audio = types.ModuleType("faster_whisper.audio")
+        audio.decode_audio = MagicMock(return_value=samples.astype("float32") / 32768)
+        heard = {}
+
+        def transcribe(path, **_):
+            with wave.open(path) as w:
+                # Told here: unittest takes minutes over how two long clips differ.
+                heard.update(rate=w.getframerate(), channels=w.getnchannels(), same=w.readframes(w.getnframes()) == samples.tobytes())
+            return model.transcribe.return_value
+
+        model.transcribe.side_effect = transcribe
+        with patch.dict(sys.modules, {"faster_whisper": stub, "faster_whisper.audio": audio}), \
+             patch("stt.AudioSegment.from_file", side_effect=FileNotFoundError("ffprobe")), \
+             patch("stt._preprocess", side_effect=lambda clip: clip):
+            import stt
+            self.assertEqual(stt.transcribe("voice-message.ogg"), "good evening")
+        audio.decode_audio.assert_called_once_with("voice-message.ogg", sampling_rate=16000)
+        self.assertEqual(heard, {"rate": 16000, "channels": 1, "same": True})
+
+    def test_returns_none_without_ffmpeg_or_faster_whisper(self):
+        with patch.dict(sys.modules, {"faster_whisper": None, "faster_whisper.audio": None}), \
+             patch("stt.AudioSegment.from_file", side_effect=FileNotFoundError("ffprobe")):
+            import stt
+            self.assertIsNone(stt.transcribe("voice-message.ogg"))
+
     # ------------------------------------------------------------------
     # Singleton
     # ------------------------------------------------------------------

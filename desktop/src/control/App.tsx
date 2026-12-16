@@ -17,13 +17,13 @@ import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { STATUS_EVENT, parseStatus, type AvatarStatus } from "../avatar/status";
 import {
-  BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_SECTION_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
+  BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_SECTION_EVENT, HEARING_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
   WIDGET_SIZES_EVENT, WIZARD, arrange,
-  autostartStatus, avatarModel, avatarStatus, brainHostStatus, companionConnect, companionSay, companionStatus, controlOpening, fetchVoice, getSettings, gw2Ask,
-  getTokenPresent, hotkeysBound, mouseHookStatus, openFolder, parseBrainHost, parseCompanionStatus, parseHookStatus, parseLayoutView,
+  autostartStatus, avatarModel, avatarStatus, brainHostStatus, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, getSettings, hearingStatus, gw2Ask,
+  getTokenPresent, hotkeysBound, mouseHookStatus, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseLayoutView,
   lookForUpdate, parseSection, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, unplaceWidget,
   updateFritz, updateStatus, voiceStatus, widgetLayoutView, type AutostartStatus, type BrainHost, type ControlSettings, type HookStatus, type HotkeyAction, type HotkeysBound, type LayoutView,
-  type ModelInfo, type UpdateStatus, type VoiceStatus,
+  type ModelInfo, type UpdateStatus,
 } from "./api";
 import type { LinkStatus } from "../shared/companion";
 import { afterAsking } from "../shared/asking";
@@ -40,7 +40,7 @@ import { HisSetup } from "./sections/HisSetup";
 import { Hotkeys, type HotkeysProps } from "./sections/Hotkeys";
 import { Layout } from "./sections/Layout";
 import { ModelRows, type ModelRowsProps } from "./sections/Model";
-import { Voice, type VoiceProps } from "./sections/Voice";
+import { Voice, type FetchProps } from "./sections/Voice";
 import type { BrainProps } from "./sections/Brain";
 import { openPage } from "./setup";
 import { createSetup } from "./setupStore";
@@ -96,32 +96,53 @@ export function App(): JSX.Element {
       }
     }),
   });
-  /** His voice, for Settings › Voice: read with the rest, and kept up to
-   * date by the shell's word as a fetch goes and when it ends. */
-  const [voice, setVoice] = createSignal<VoiceStatus | null>(null);
-  /** Why the last read failed, or the fetch was refused. */
-  const [voiceUnread, setVoiceUnread] = createSignal<string | null>(null);
-  /** The shell's word heard, counted, so an answer sent before it (the
-   * fetch's first status, or a read) can't undo it. */
-  let voiceEvents = 0;
-  const readVoice = (): void => {
-    const heard = voiceEvents;
-    void voiceStatus().then((v) => {
-      setVoiceUnread(null);
-      if (v && heard === voiceEvents) setVoice(v);
-    }, (e) => setVoiceUnread(`Couldn't tell whether his voice is here: ${typeof e === "string" ? e : String(e)}`));
+  /** What the shell fetches for Settings › Voice: how it stands is read with
+   * the rest, and kept up to date by the shell's word as a fetch goes and
+   * when it ends. */
+  const follow = <Status extends object>(what: string, read: () => Promise<Status | null>, fetch: () => Promise<Status | null>) => {
+    const [status, setStatus] = createSignal<Status | null>(null);
+    /** Why the last read failed, or the fetch was refused. */
+    const [unread, setUnread] = createSignal<string | null>(null);
+    /** The shell's word heard, counted, so an answer sent before it (the
+     * fetch's first status, or a read) can't undo it. */
+    let events = 0;
+    const took = (v: Status | null, heard: number): void => {
+      if (v && heard === events) setStatus(() => v);
+    };
+    return {
+      read: (): void => {
+        const heard = events;
+        void read().then((v) => {
+          setUnread(null);
+          took(v, heard);
+        }, (e) => setUnread(`Couldn't tell whether ${what} is here: ${typeof e === "string" ? e : String(e)}`));
+      },
+      told: (v: Status | null): void => {
+        if (!v) return;
+        events += 1;
+        setUnread(null);
+        setStatus(() => v);
+      },
+      status,
+      props: (): FetchProps<Status> => ({
+        status: status(),
+        unread: unread(),
+        fetch: () => {
+          setUnread(null);
+          const heard = events;
+          void fetch().then(
+            (v) => took(v, heard),
+            (e) => setUnread(`Couldn't fetch ${what}: ${typeof e === "string" ? e : String(e)}`),
+          );
+        },
+      }),
+    };
   };
-  const voiceProps = (): VoiceProps => ({
-    status: voice(),
-    unread: voiceUnread(),
-    fetch: () => {
-      setVoiceUnread(null);
-      const heard = voiceEvents;
-      void fetchVoice().then((v) => {
-        if (v && heard === voiceEvents) setVoice(v);
-      }, (e) => setVoiceUnread(`Couldn't fetch his voice: ${typeof e === "string" ? e : String(e)}`));
-    },
-  });
+  const voice = follow("his voice", voiceStatus, fetchVoice);
+  const hearing = follow("his hearing", hearingStatus, fetchHearing);
+  /** Only the brain Fritz runs is given it. A fetch begun for it goes on
+   * when the owner changes to one of their own, and is shown until it ends. */
+  const hearingProps = () => ((host()?.available && host()!.hosted) || hearing.status()?.fetching ? hearing.props() : null);
   /** A newer version of him, for Settings › About: read with the rest, and
    * kept up to date by the shell's word, as his voice is. */
   const [update, setUpdate] = createSignal<UpdateStatus | null>(null);
@@ -231,7 +252,8 @@ export function App(): JSX.Element {
     readHook();
     readLayout();
     readAutostart();
-    readVoice();
+    voice.read();
+    hearing.read();
     askUpdate(updateStatus, "tell whether there is a newer version");
     readHost();
     // His settings file is the owner's to change too.
@@ -272,14 +294,9 @@ export function App(): JSX.Element {
       sizesEvents += 1;
       setLayoutView(v);
     }));
-    // A fetch of his voice moved on, or ended.
-    unlisten.push(listen<unknown>(VOICE_STATUS_EVENT, (e) => {
-      const v = parseVoiceStatus(e.payload);
-      if (!v) return;
-      voiceEvents += 1;
-      setVoiceUnread(null);
-      setVoice(v);
-    }));
+    // A fetch of his voice, or his hearing, moved on, or ended.
+    unlisten.push(listen<unknown>(VOICE_STATUS_EVENT, (e) => voice.told(parseVoiceStatus(e.payload))));
+    unlisten.push(listen<unknown>(HEARING_STATUS_EVENT, (e) => hearing.told(parseHearingStatus(e.payload))));
     unlisten.push(listen<unknown>(UPDATE_STATUS_EVENT, (e) => {
       const u = parseUpdateStatus(e.payload);
       if (!u) return;
@@ -450,7 +467,8 @@ export function App(): JSX.Element {
             hotkeys={hotkeysProps()}
             gw2={gw2Props()}
             autostart={autostartProps()}
-            voice={voiceProps()}
+            voice={voice.props()}
+            hearing={hearingProps()}
             link={link()}
             modelInfo={model()}
             bound={bound()}
@@ -522,7 +540,7 @@ export function App(): JSX.Element {
 
             <Hotkeys {...hotkeysProps()} />
 
-            <Voice {...voiceProps()} />
+            <Voice {...voice.props()} hearing={hearingProps()} />
 
             <Appearance
               theme={settings()?.theme ?? null}

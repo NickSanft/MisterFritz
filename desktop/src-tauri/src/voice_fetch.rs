@@ -141,7 +141,7 @@ fn checked(pins: Pins) -> Result<Pins, String> {
 
 /// A name that stays in the folder it is joined to: no separator, drive,
 /// stream or climb, and not empty.
-fn plain_name(name: &str) -> bool {
+pub(crate) fn plain_name(name: &str) -> bool {
     !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', ':'])
 }
 
@@ -158,7 +158,7 @@ impl std::fmt::Display for FetchError {
     }
 }
 
-fn failed(file: &str) -> impl Fn(String) -> FetchError + '_ {
+pub(crate) fn failed(file: &str) -> impl Fn(String) -> FetchError + '_ {
     move |why| FetchError { file: file.to_owned(), why }
 }
 
@@ -438,16 +438,69 @@ fn read_entry(zip: &[u8], e: &Entry) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+/// An entry's path as its parts, or None for an absolute path, a drive or
+/// stream, or a climb.
+pub(crate) fn parts_of(name: &str) -> Option<Vec<String>> {
+    let name = name.replace('\\', "/");
+    let parts: Vec<String> = name.split('/').filter(|p| !p.is_empty() && *p != ".").map(str::to_owned).collect();
+    (!name.starts_with('/') && !name.contains(':') && !parts.iter().any(|p| p == "..")).then_some(parts)
+}
+
 /// An entry's path inside `top`, as its parts after `top` (empty for `top`
-/// itself), or why not: an absolute path, a drive or stream, a climb, or
-/// anything outside `top` is refused.
+/// itself), or why not: anything outside `top` is refused.
 fn inside(name: &str, top: &str) -> Result<Vec<String>, String> {
-    let name_slashed = name.replace('\\', "/");
-    let parts: Vec<&str> = name_slashed.split('/').filter(|p| !p.is_empty() && *p != ".").collect();
-    if name_slashed.starts_with('/') || name.contains(':') || parts.contains(&"..") || parts.first() != Some(&top) {
-        return Err(format!("the zip has an entry outside {top}: {name:?}"));
+    match parts_of(name) {
+        Some(parts) if parts.first().is_some_and(|p| p == top) => Ok(parts[1..].to_vec()),
+        _ => Err(format!("the zip has an entry outside {top}: {name:?}")),
     }
-    Ok(parts[1..].iter().map(|p| (*p).to_owned()).collect())
+}
+
+/// Everything in the zip at `zip_path`, put in `into` where `place` has it,
+/// and nothing at all if `place` refuses an entry.
+pub(crate) fn unpack(
+    zip_path: &Path,
+    into: &Path,
+    place: impl Fn(&str) -> Result<Vec<String>, String>,
+) -> Result<(), String> {
+    let zip = fs::read(zip_path).map_err(|e| format!("couldn't read it: {e}"))?;
+    let entries = entries(&zip)?;
+    // Every path is checked before anything is written.
+    let paths = entries.iter().map(|e| place(&e.name)).collect::<Result<Vec<_>, _>>()?;
+    let couldnt = |e: std::io::Error| format!("couldn't unpack it: {e}");
+    fs::create_dir_all(into).map_err(couldnt)?;
+    for (e, parts) in entries.iter().zip(paths) {
+        let target = parts.iter().fold(into.to_path_buf(), |p, part| p.join(part));
+        if e.name.ends_with(['/', '\\']) {
+            fs::create_dir_all(&target).map_err(couldnt)?;
+            continue;
+        }
+        if parts.is_empty() {
+            return Err("the zip has a file where its folder should be".to_owned());
+        }
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(couldnt)?;
+        }
+        fs::write(&target, read_entry(&zip, e)?).map_err(couldnt)?;
+    }
+    Ok(())
+}
+
+/// `fresh` in the place of `current`, the folder there before gone, or back
+/// where it was if that fails.
+pub(crate) fn swap_in(fresh: &Path, current: &Path, old: &Path) -> Result<(), String> {
+    let moved = current.exists();
+    if moved {
+        rename(current, old).map_err(|e| format!("couldn't move the old data aside: {e}"))?;
+    }
+    if let Err(e) = rename(fresh, current) {
+        // The old data back where it was, rather than left as .old.
+        if moved && !current.exists() {
+            let _ = rename(old, current);
+        }
+        return Err(format!("couldn't put it in place: {e}"));
+    }
+    let _ = fs::remove_dir_all(old);
+    Ok(())
 }
 
 /// espeak-ng's data from its zip, replacing any there before, and only once
@@ -458,43 +511,12 @@ fn unpack_espeak_data(zip_path: &Path, dest: &Path, d: &EspeakData) -> Result<()
     let _ = fs::remove_dir_all(&fresh);
     let _ = fs::remove_dir_all(&old);
     let result = (|| {
-        let zip = fs::read(zip_path).map_err(|e| format!("couldn't read it: {e}"))?;
-        let entries = entries(&zip)?;
-        // Every path is checked before anything is written.
-        let paths = entries.iter().map(|e| inside(&e.name, &d.dir)).collect::<Result<Vec<_>, _>>()?;
-        fs::create_dir_all(&fresh).map_err(|e| format!("couldn't unpack it: {e}"))?;
-        for (e, parts) in entries.iter().zip(paths) {
-            let target = parts.iter().fold(fresh.clone(), |p, part| p.join(part));
-            if e.name.ends_with('/') || e.name.ends_with('\\') {
-                fs::create_dir_all(&target).map_err(|err| format!("couldn't unpack it: {err}"))?;
-                continue;
-            }
-            if parts.is_empty() {
-                return Err(format!("the zip has a file where {} should be", d.dir));
-            }
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent).map_err(|err| format!("couldn't unpack it: {err}"))?;
-            }
-            fs::write(&target, read_entry(&zip, e)?).map_err(|err| format!("couldn't unpack it: {err}"))?;
-        }
+        unpack(zip_path, &fresh, |name| inside(name, &d.dir))?;
         if !fresh.join(&d.needs).is_file() {
             return Err(format!("it has no {}/{}", d.dir, d.needs));
         }
         fs::write(fresh.join(&d.marker), &d.sha256).map_err(|e| format!("couldn't unpack it: {e}"))?;
-        let current = dest.join(&d.dir);
-        let moved = current.exists();
-        if moved {
-            rename(&current, &old).map_err(|e| format!("couldn't move the old data aside: {e}"))?;
-        }
-        if let Err(e) = rename(&fresh, &current) {
-            // The old data back where it was, rather than left as .old.
-            if moved && !current.exists() {
-                let _ = rename(&old, &current);
-            }
-            return Err(format!("couldn't put it in place: {e}"));
-        }
-        let _ = fs::remove_dir_all(&old);
-        Ok(())
+        swap_in(&fresh, &dest.join(&d.dir), &old)
     })();
     if result.is_err() {
         let _ = fs::remove_dir_all(&fresh);
@@ -538,6 +560,31 @@ pub struct Progress {
     pub of: u64,
 }
 
+/// One fetch's files, as they come: `tell` hears how far it is.
+pub(crate) struct Files<'a> {
+    pub net: &'a mut dyn Transport,
+    pub tell: &'a mut dyn FnMut(&Progress),
+    /// The bytes fetched so far, of all it fetches.
+    pub got: u64,
+    pub of: u64,
+}
+
+impl Files<'_> {
+    /// `url` into `to`, kept only if it is the one pinned.
+    pub(crate) fn fetch(&mut self, name: &str, url: &str, to: &Path, size: u64, sha: &str) -> Result<(), FetchError> {
+        let mut progress = Progress { file: name.to_owned(), got: self.got, of: self.of };
+        (self.tell)(&progress);
+        let (before, tell) = (self.got, &mut *self.tell);
+        download(self.net, url, to, size, sha, &mut |n| {
+            progress.got = before + n;
+            tell(&progress);
+        })
+        .map_err(failed(name))?;
+        self.got += size;
+        Ok(())
+    }
+}
+
 /// Everything his voice needs into `dest`, each file fetched only if it
 /// isn't already there and right; what was fetched, by name.
 pub fn fetch(
@@ -557,26 +604,15 @@ pub fn fetch(
     let of = files.iter().map(|f| f.size).sum::<u64>()
         + if espeak { d.size } else { 0 }
         + if runtime { r.size } else { 0 };
-    let mut done: u64 = 0;
+    let mut each = Files { net, tell, got: 0, of };
     let mut fetched = Vec::new();
-    let mut fetch_one = |name: &str, url: &str, to: &Path, size: u64, sha: &str| {
-        let mut progress = Progress { file: name.to_owned(), got: done, of };
-        tell(&progress);
-        download(net, url, to, size, sha, &mut |n| {
-            progress.got = done + n;
-            tell(&progress);
-        })
-        .map_err(failed(name))?;
-        done += size;
-        Ok::<(), FetchError>(())
-    };
     for f in files {
-        fetch_one(&f.name, &format!("{}{}", pins.release, f.name), &dest.join(&f.name), f.size, &f.sha256)?;
+        each.fetch(&f.name, &format!("{}{}", pins.release, f.name), &dest.join(&f.name), f.size, &f.sha256)?;
         fetched.push(f.name.clone());
     }
     if espeak {
         let zip = dest.join(&d.zip);
-        fetch_one(&d.zip, &format!("{}{}", pins.release, d.zip), &zip, d.size, &d.sha256)?;
+        each.fetch(&d.zip, &format!("{}{}", pins.release, d.zip), &zip, d.size, &d.sha256)?;
         let unpacked = unpack_espeak_data(&zip, dest, d).map_err(failed(&d.zip));
         let _ = fs::remove_file(&zip);
         unpacked?;
@@ -584,7 +620,7 @@ pub fn fetch(
     }
     if runtime {
         let wheel = dest.join(WHEEL_FILE);
-        fetch_one(&r.name, &r.wheel, &wheel, r.size, &r.sha256)?;
+        each.fetch(&r.name, &r.wheel, &wheel, r.size, &r.sha256)?;
         let taken = extract_runtime(&wheel, dest, r).map_err(failed(&r.name));
         let _ = fs::remove_file(&wheel);
         taken?;
@@ -618,7 +654,8 @@ struct State {
     failed: Option<String>,
 }
 
-/// The fetches into one folder: at most one at a time.
+/// The fetches into one folder: at most one at a time. hearing.rs has its
+/// own.
 #[derive(Debug, Default, Clone)]
 pub struct Fetches {
     state: Arc<Mutex<State>>,
@@ -638,16 +675,76 @@ impl Fetches {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// How far a fetch under way is, and why the last one failed.
+    pub(crate) fn standing(&self) -> (Option<Progress>, Option<String>) {
+        let s = self.state();
+        (s.fetching.clone(), s.failed.clone())
+    }
+
+    /// Run `job`, which fetches `what` and answers what it fetched, on a
+    /// thread of its own, unless one is under way. `tell` is called as it
+    /// goes (on each new file and each MB) and at its end, and `done` hears
+    /// whether it came through.
+    pub(crate) fn run(
+        &self,
+        what: &'static str,
+        net: MakeTransport,
+        job: impl FnOnce(&mut dyn Transport, &mut dyn FnMut(&Progress)) -> Result<Vec<String>, FetchError> + Send + 'static,
+        tell: impl Fn() + Send + 'static,
+        done: impl FnOnce(bool) + Send + 'static,
+    ) -> Result<(), String> {
+        {
+            let mut s = self.state();
+            if s.fetching.is_some() {
+                return Err(format!("{what} is already being fetched"));
+            }
+            s.fetching = Some(Progress::default());
+            s.failed = None;
+        }
+        let me = self.clone();
+        let spawned = std::thread::Builder::new().name("fetch".into()).spawn(move || {
+            let mut said: Option<(String, u64)> = None;
+            // A panic is a failure like any other, so the fetch still ends.
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                net().map_err(failed("the network")).and_then(|mut net| {
+                    job(net.as_mut(), &mut |p| {
+                        me.state().fetching = Some(p.clone());
+                        let step = (p.file.clone(), p.got >> 20);
+                        if said.as_ref() != Some(&step) {
+                            said = Some(step);
+                            tell();
+                        }
+                    })
+                })
+            }))
+            .unwrap_or_else(|_| Err(failed("the fetch")("it stopped unexpectedly".to_owned())));
+            {
+                let mut s = me.state();
+                s.fetching = None;
+                s.failed = result.as_ref().err().map(ToString::to_string);
+            }
+            match &result {
+                Ok(names) if names.is_empty() => tracing::info!("{what}: every file was already there"),
+                Ok(names) => tracing::info!("{what}: fetched {}", names.join(", ")),
+                Err(e) => tracing::warn!(%e, "{what}: the fetch failed"),
+            }
+            tell();
+            done(result.is_ok());
+        });
+        if let Err(e) = spawned {
+            self.state().fetching = None;
+            return Err(format!("couldn't start the fetch: {e}"));
+        }
+        Ok(())
+    }
+
     /// Whether his voice is in `dir`, and how any fetch stands.
     #[must_use]
     pub fn status(&self, dir: &Path) -> Status {
         // The fetch first: one that has ended has put every file in place,
         // where one that ended after a look at them would read as a voice
         // fetched with a file missing.
-        let (fetching, failed) = {
-            let s = self.state();
-            (s.fetching.clone(), s.failed.clone())
-        };
+        let (fetching, failed) = self.standing();
         let missing = kokoro_tts::Assets::in_dir(dir).missing();
         Status {
             installed: missing.is_empty(),
@@ -671,51 +768,15 @@ impl Fetches {
         tell: impl Fn(&Status) + Send + 'static,
         done: impl FnOnce(bool) + Send + 'static,
     ) -> Result<Status, String> {
-        {
-            let mut s = self.state();
-            if s.fetching.is_some() {
-                return Err("his voice is already being fetched".to_owned());
-            }
-            s.fetching = Some(Progress::default());
-            s.failed = None;
-        }
-        let me = self.clone();
-        let folder = dir.to_path_buf();
-        let spawned = std::thread::Builder::new().name("voice-fetch".into()).spawn(move || {
-            let before = kokoro_tts::Assets::in_dir(&folder).installed();
-            let mut said: Option<(String, u64)> = None;
-            // A panic is a failure like any other, so the fetch still ends.
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                net().map_err(failed("the network")).and_then(|mut net| {
-                    fetch(&pins, &folder, net.as_mut(), &mut |p| {
-                        me.state().fetching = Some(p.clone());
-                        let step = (p.file.clone(), p.got >> 20);
-                        if said.as_ref() != Some(&step) {
-                            said = Some(step);
-                            tell(&me.status(&folder));
-                        }
-                    })
-                })
-            }))
-            .unwrap_or_else(|_| Err(failed("the fetch")("it stopped unexpectedly".to_owned())));
-            {
-                let mut s = me.state();
-                s.fetching = None;
-                s.failed = result.as_ref().err().map(ToString::to_string);
-            }
-            match &result {
-                Ok(names) if names.is_empty() => tracing::info!("voice: every file was already there"),
-                Ok(names) => tracing::info!("voice: fetched {}", names.join(", ")),
-                Err(e) => tracing::warn!(%e, "voice: the fetch failed"),
-            }
-            let status = me.status(&folder);
-            tell(&status);
-            done(result.is_ok() && !before && status.installed);
-        });
-        if let Err(e) = spawned {
-            self.state().fetching = None;
-            return Err(format!("couldn't start the fetch: {e}"));
-        }
+        let spoke = kokoro_tts::Assets::in_dir(dir).installed();
+        let (me, at, into, his) = (self.clone(), dir.to_path_buf(), dir.to_path_buf(), dir.to_path_buf());
+        self.run(
+            "his voice",
+            net,
+            move |net, tell| fetch(&pins, &into, net, tell),
+            move || tell(&me.status(&at)),
+            move |well| done(well && !spoke && kokoro_tts::Assets::in_dir(&his).installed()),
+        )?;
         Ok(self.status(dir))
     }
 }
@@ -915,24 +976,24 @@ mod winhttp {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::collections::HashMap;
 
-    fn scratch(name: &str) -> PathBuf {
+    pub(crate) fn scratch(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("fritz-voice-fetch-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
     }
 
-    fn sha(b: &[u8]) -> String {
+    pub(crate) fn sha(b: &[u8]) -> String {
         hex(&Sha256::digest(b))
     }
 
     /// A zip of `entries`, each stored or (when `deflate`) deflated, as
     /// Python's zipfile writes one: local headers, then the directory.
-    fn zipped(entries: &[(&str, &[u8])], deflate: bool) -> Vec<u8> {
+    pub(crate) fn zipped(entries: &[(&str, &[u8])], deflate: bool) -> Vec<u8> {
         let mut out = Vec::new();
         let mut dir = Vec::new();
         for (name, data) in entries {
@@ -982,12 +1043,12 @@ mod tests {
 
     /// The network, faked: what each URL answers, and every URL asked.
     #[derive(Default)]
-    struct Fake {
-        served: HashMap<String, Vec<u8>>,
+    pub(crate) struct Fake {
+        pub served: HashMap<String, Vec<u8>>,
         moved: HashMap<String, String>,
-        asked: Vec<String>,
+        pub asked: Vec<String>,
         /// Bytes to give before failing, for a cut-off download.
-        cut_after: Option<usize>,
+        pub cut_after: Option<usize>,
     }
 
     impl Transport for Fake {
@@ -1067,7 +1128,7 @@ mod tests {
         Fakes { pins, net }
     }
 
-    fn listing(d: &Path) -> Vec<String> {
+    pub(crate) fn listing(d: &Path) -> Vec<String> {
         let mut out = Vec::new();
         let mut stack = vec![d.to_path_buf()];
         while let Some(dir) = stack.pop() {
@@ -1477,14 +1538,26 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
+    /// What can't be put in place leaves what was there, where it was.
+    #[test]
+    fn a_swap_that_fails_puts_the_old_back() {
+        let d = scratch("swap");
+        let (current, old) = (d.join("data"), d.join("data.old"));
+        fs::create_dir_all(&current).unwrap();
+        fs::write(current.join("a"), b"old").unwrap();
+        assert!(swap_in(&d.join("data.new"), &current, &old).unwrap_err().starts_with("couldn't put it in place: "));
+        assert_eq!(listing(&d), ["data", "data/a"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
     /// Every rename the fetch makes waits out a file in use: none calls
     /// `fs::rename` but the helper itself.
     #[test]
     fn every_rename_is_one_that_waits() {
         let src = include_str!("voice_fetch.rs").replace("\r\n", "\n");
-        let code = &src[..src.find("#[cfg(test)]\nmod tests").unwrap()];
+        let code = &src[..src.find("#[cfg(test)]\npub(crate) mod tests").unwrap()];
         assert_eq!(code.matches(concat!("fs::", "rename(")).count(), 1, "the helper's own, alone");
-        assert!(code.matches("rename(&").count() >= 5, "the .parts, and the swap's three");
+        assert!(code.matches("rename(").count() >= 7, "the helper, the .parts, and the swap's three");
     }
 
     #[test]

@@ -27,6 +27,7 @@
     "wallpaperScreen": "wallpaper:screen",
     "widgetSizes": "widget:sizes",
     "voiceStatus": "voice:status",
+    "hearingStatus": "hearing:status",
     "brainHost": "brain:host",
     "setupModels": "setup:models",
     "updateStatus": "update:status",
@@ -36,6 +37,12 @@
     "arrange": "avatar:arrange"
   },
   "hotkeyActions": ["arrange", "park", "prompt", "ptt"],
+  "hearingStatusSamples": {
+    "deaf": { "here": false, "fetching": null, "failed": null, "size": 535064783 },
+    "fetching": { "here": false, "fetching": { "file": "model.bin", "got": 51517881, "of": 535064783 }, "failed": null, "size": 483546902 },
+    "failed": { "here": false, "fetching": null, "failed": "model.bin: the connection was dropped", "size": 483546902 },
+    "hears": { "here": true, "fetching": null, "failed": null, "size": 0 }
+  },
   "autostartStates": ["on", "off", "offInTaskManager"],
   "hotkeyDefaults": { "prompt": "Ctrl+Alt+F", "arrange": "Ctrl+Alt+A", "park": "Ctrl+Alt+H", "ptt": "Ctrl+Alt+V" },
   "handshakeStages": [
@@ -234,6 +241,14 @@
     },
     "fetchVoice": {
       "name": "fetch_voice",
+      "args": []
+    },
+    "hearingStatus": {
+      "name": "hearing_status",
+      "args": []
+    },
+    "fetchHearing": {
+      "name": "fetch_hearing",
       "args": []
     },
     "updateStatus": {

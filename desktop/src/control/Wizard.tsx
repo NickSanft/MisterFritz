@@ -25,7 +25,7 @@ import { Gw2Step, type Gw2Props } from "./sections/Gw2";
 import { Hotkeys, type HotkeysProps } from "./sections/Hotkeys";
 import { ModelRows, type ModelRowsProps } from "./sections/Model";
 import { Models } from "./sections/Models";
-import { FetchHisVoice, type VoiceProps } from "./sections/Voice";
+import { FetchHisVoice, LetHimHear, type HearingProps, type VoiceProps } from "./sections/Voice";
 import { You } from "./sections/You";
 import { Row } from "./layout";
 import type { SetupStore } from "./setupStore";
@@ -63,6 +63,8 @@ export interface WizardProps {
   /** The last step offers both, off until the owner turns them on. */
   autostart: StartWithWindowsProps;
   voice: VoiceProps;
+  /** null where Fritz runs no brain. */
+  hearing: HearingProps | null;
   /** For the last step's lines. */
   link: LinkStatus | null;
   modelInfo: ModelInfo | null;
@@ -244,6 +246,7 @@ export function Wizard(props: WizardProps): JSX.Element {
               <div class="panel">
                 <StartWithWindows {...props.autostart} />
                 <FetchHisVoice {...props.voice} quiet />
+                <Show when={props.hearing}>{(hearing) => <LetHimHear {...hearing()} quiet />}</Show>
               </div>
             </Match>
           </Switch>

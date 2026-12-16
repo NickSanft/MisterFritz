@@ -35,6 +35,8 @@ export const CMD = {
   setAutostart: "set_autostart",
   voiceStatus: "voice_status",
   fetchVoice: "fetch_voice",
+  hearingStatus: "hearing_status",
+  fetchHearing: "fetch_hearing",
   updateStatus: "update_status",
   lookForUpdate: "look_for_update",
   updateFritz: "update_fritz",
@@ -74,6 +76,8 @@ export const WIDGET_SIZES_EVENT = "widget:sizes";
 /** A fetch of his voice moved on (each new file and each MB), or ended:
  * the voice's status, anew. */
 export const VOICE_STATUS_EVENT = "voice:status";
+/** The same, of what his brain hears with. */
+export const HEARING_STATUS_EVENT = "hearing:status";
 /** The brain Fritz runs stands otherwise: its status, anew. */
 export const BRAIN_HOST_EVENT = "brain:host";
 /** Whether there is a newer version, or how far an update is, changed: the
@@ -225,7 +229,7 @@ export function parseAutostart(v: unknown): AutostartStatus | null {
   return { state: o.state as AutostartState, target: o.target };
 }
 
-/** How far a fetch of his voice is: the file being fetched (empty while
+/** How far a fetch of his voice, or his hearing, is: the file being fetched (empty while
  * the files already there are looked at), and the bytes fetched so far of
  * those this fetch fetches. */
 export interface VoiceProgress {
@@ -266,6 +270,26 @@ export function parseVoiceStatus(v: unknown): VoiceStatus | null {
   const fetching = o.fetching === null ? null : parseVoiceProgress(o.fetching);
   if (o.fetching !== null && !fetching) return null;
   return { installed: o.installed, missing: [...(o.missing as string[])], fetching, failed: o.failed, size: o.size };
+}
+
+/** What the brain Fritz runs hears with, as `hearing_status` reports it (the
+ * shell's hearing::Status): whether all of it is here, a fetch under way,
+ * why the last one failed, and what a fetch would fetch, in bytes. */
+export interface HearingStatus {
+  here: boolean;
+  fetching: VoiceProgress | null;
+  failed: string | null;
+  size: number;
+}
+
+export function parseHearingStatus(v: unknown): HearingStatus | null {
+  const o = obj(v);
+  if (!o || Object.keys(o).sort().join() !== "failed,fetching,here,size") return null;
+  if (typeof o.here !== "boolean" || !count(o.size)) return null;
+  if (o.failed !== null && typeof o.failed !== "string") return null;
+  const fetching = o.fetching === null ? null : parseVoiceProgress(o.fetching);
+  if (o.fetching !== null && !fetching) return null;
+  return { here: o.here, fetching, failed: o.failed, size: o.size };
 }
 
 export const UPDATE_STAGES = ["idle", "looking", "newest", "found", "fetching", "waiting", "updating"] as const;
@@ -508,6 +532,17 @@ export async function voiceStatus(): Promise<VoiceStatus | null> {
  * shell, told by VOICE_STATUS_EVENT), or the shell's refusal. */
 export async function fetchVoice(): Promise<VoiceStatus | null> {
   return parseVoiceStatus(await invoke<unknown>(CMD.fetchVoice));
+}
+
+/** Whether the brain Fritz runs can hear, and any fetch. */
+export async function hearingStatus(): Promise<HearingStatus | null> {
+  return parseHearingStatus(await invoke<unknown>(CMD.hearingStatus));
+}
+
+/** Fetch what it hears with, as fetchVoice does his voice (told by
+ * HEARING_STATUS_EVENT). His brain starts again once it is here. */
+export async function fetchHearing(): Promise<HearingStatus | null> {
+  return parseHearingStatus(await invoke<unknown>(CMD.fetchHearing));
 }
 
 /** Whether there is a newer version of him, as far as he knows. */

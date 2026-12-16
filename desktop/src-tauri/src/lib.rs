@@ -26,6 +26,7 @@ mod cover;
 mod cursor;
 mod env_file;
 mod foreground_log;
+mod hearing;
 mod hit_shape;
 mod hook;
 mod host;
@@ -392,7 +393,8 @@ pub(crate) fn set_muted(app: &AppHandle, on: bool) {
 fn ptt_heard(app: &AppHandle) -> Result<(), &'static str> {
     let avatar = overlay_windows::status(app);
     let open = avatar.open && avatar.phase != overlay_machine::PhaseName::Closing;
-    companion::ptt_refusal(&companion::current(true), open).map_or(Ok(()), Err)
+    let deaf = companion::why_deaf(brain_host::hosting(), HEARS_NEXT.load(Ordering::SeqCst));
+    companion::ptt_refusal(&companion::current(true), open, deaf).map_or(Ok(()), Err)
 }
 
 /// `{why}`, for `ptt:refused`.
@@ -589,6 +591,57 @@ async fn fetch_voice(app: AppHandle, webview: tauri::Webview) -> Result<voice_fe
     )?;
     tracing::info!("voice: fetching");
     Ok(status)
+}
+
+/// Settings › Voice: whether the brain Fritz runs can hear, and how a fetch
+/// stands (hearing.rs). Only Fritz's Settings, as the one below.
+#[tauri::command]
+async fn hearing_status(webview: tauri::Webview) -> Result<hearing::Status, String> {
+    from_the_control(webview.label())?;
+    hearing::status(&brain_host::home())
+}
+
+/// Settings › Voice's *Let him hear you*: what his brain hears with, fetched
+/// as his voice is. Once he can hear where he couldn't, and has finished
+/// what he is saying here, his brain starts again with it. One the owner
+/// runs has its own.
+#[tauri::command]
+async fn fetch_hearing(app: AppHandle, webview: tauri::Webview) -> Result<hearing::Status, String> {
+    from_the_control(webview.label())?;
+    if !brain_host::hosting() {
+        return Err("it is for the brain Fritz runs, and he runs none".to_owned());
+    }
+    let status = hearing::start(
+        &brain_host::home(),
+        voice_fetch::winhttp(hearing::USER_AGENT),
+        move |s| {
+            let _ = app.emit_to(CONTROL_LABEL, hearing::STATUS_EVENT, s);
+        },
+        |hears| {
+            if hears {
+                HEARS_NEXT.store(true, Ordering::SeqCst);
+                once_he_is_done();
+                let _ = brain_host::restart();
+                HEARS_NEXT.store(false, Ordering::SeqCst);
+            }
+        },
+    )?;
+    tracing::info!("his hearing: fetching");
+    Ok(status)
+}
+
+/// Whether the brain Fritz runs has what it hears with, and waits to start
+/// again with it.
+static HEARS_NEXT: AtomicBool = AtomicBool::new(false);
+
+/// Wait until he isn't listening, thinking or speaking here, for five
+/// minutes at most: of an answer on Discord the desk knows nothing. Not on
+/// the main thread.
+fn once_he_is_done() {
+    let since = std::time::Instant::now();
+    while ANSWERING.load(Ordering::SeqCst) && since.elapsed() < Duration::from_secs(300) {
+        std::thread::sleep(Duration::from_millis(250));
+    }
 }
 
 /// Settings › About: whether there is a newer version of him, and how far
@@ -2063,6 +2116,8 @@ pub fn run() {
             tts_synthesize,
             voice_status,
             fetch_voice,
+            hearing_status,
+            fetch_hearing,
             update_status,
             look_for_update,
             update_fritz,
@@ -2112,6 +2167,7 @@ pub fn run() {
             // answers, his page is told to connect now: its own tries may
             // have come to a long wait, and the port is new at every start.
             let h = handle.clone();
+            hearing::clear_unfinished(&brain_host::home());
             brain_host::init(app.package_info().version.to_string(), move |s| {
                 let _ = h.emit_to(CONTROL_LABEL, brain_host::STATUS_EVENT, s);
                 if s.state == brain_host::Standing::Running {
@@ -2283,11 +2339,12 @@ mod tests {
         assert_eq!(events["wallpaperScreen"], crate::wallpaper::SCREEN_EVENT);
         assert_eq!(events["widgetSizes"], crate::widget_layout::SIZES_EVENT);
         assert_eq!(events["voiceStatus"], crate::voice_fetch::STATUS_EVENT);
+        assert_eq!(events["hearingStatus"], crate::hearing::STATUS_EVENT);
         assert_eq!(events["brainHost"], crate::brain_host::STATUS_EVENT);
         assert_eq!(events["setupModels"], crate::setup::MODELS_EVENT);
         assert_eq!(events["updateStatus"], crate::updates::STATUS_EVENT);
         assert_eq!(events["controlSection"], super::CONTROL_SECTION_EVENT);
-        assert_eq!(events.len(), 28, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 29, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -2711,14 +2768,35 @@ mod tests {
         assert!(body.starts_with("    from_the_control(webview.label())?;\n"), "{}", &body[..80]);
     }
 
-    /// Only Settings fetches his voice: the check is `fetch_voice`'s first
-    /// line, before anything is started.
+    /// Only Settings fetches his voice or his hearing: the check is each
+    /// command's first line, before anything is started.
     #[test]
     fn only_the_control_window_fetches_his_voice() {
         let all = include_str!("lib.rs").replace("\r\n", "\n");
-        let cmd = &all[all.find("async fn fetch_voice(").unwrap()..];
-        let body = &cmd[cmd.find("{\n").unwrap() + 2..];
-        assert!(body.starts_with("    from_the_control(webview.label())?;\n"), "{}", &body[..80]);
+        for cmd in ["fetch_voice", "hearing_status", "fetch_hearing"] {
+            let cmd = &all[all.find(&format!("async fn {cmd}(")).unwrap()..];
+            let body = &cmd[cmd.find("{\n").unwrap() + 2..];
+            assert!(body.starts_with("    from_the_control(webview.label())?;\n"), "{}", &body[..80]);
+        }
+    }
+
+    /// His brain starts again with his hearing once he has finished what he
+    /// is saying here; and only the one Fritz runs is given it.
+    #[test]
+    fn his_brain_starts_again_with_his_hearing_once_he_has_finished() {
+        let all = include_str!("lib.rs").replace("\r\n", "\n");
+        let cmd = &all[all.find("async fn fetch_hearing(").unwrap()..];
+        let cmd = &cmd[..cmd.find("\n}\n").unwrap()];
+        assert!(cmd.find("if !brain_host::hosting() {").unwrap() < cmd.find("hearing::start(").unwrap());
+        let then = ["if hears {", "HEARS_NEXT.store(true,", "once_he_is_done();", "brain_host::restart();", "HEARS_NEXT.store(false,"];
+        let at = then.map(|step| cmd.find(step).expect(step));
+        assert!(at.is_sorted(), "{cmd}");
+        super::ANSWERING.store(true, super::Ordering::SeqCst);
+        let waits = std::thread::spawn(super::once_he_is_done);
+        std::thread::sleep(super::Duration::from_millis(400));
+        assert!(!waits.is_finished());
+        super::ANSWERING.store(false, super::Ordering::SeqCst);
+        waits.join().unwrap();
     }
 
     #[test]
@@ -3037,7 +3115,8 @@ mod tests {
         assert!(ptt[closed..save].contains("PTT_REFUSED_EVENT") && ptt[closed..save].contains("return;"));
         let heard = &src[src.find("fn ptt_heard(").unwrap()..];
         let heard = &heard[..heard.find("\n}\n").unwrap()];
-        assert!(heard.contains("companion::ptt_refusal(&companion::current(true), open)"), "{heard}");
+        assert!(heard.contains("companion::why_deaf(brain_host::hosting(), HEARS_NEXT.load("), "{heard}");
+        assert!(heard.contains("companion::ptt_refusal(&companion::current(true), open, deaf)"), "{heard}");
         assert!(heard.contains("avatar.open && avatar.phase != overlay_machine::PhaseName::Closing"));
     }
 

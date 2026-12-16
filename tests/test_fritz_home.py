@@ -26,6 +26,15 @@ print(json.dumps({"home": f.FRITZ_HOME, "folder": f.BRAIN_FOLDER, "cwd": os.getc
 """
 
 
+HEARING = """
+import json, sys, fritz_utils as f
+def whose(name):
+    try: return __import__(name).whose
+    except ImportError: return None
+print(json.dumps({"model": f.WHISPER_MODEL, "ears": whose("only_in_hearing"), "both": whose("in_both")}))
+"""
+
+
 class HomeCase(unittest.TestCase):
     def setUp(self):
         # Resolved: some temp folders are reached by a link or a short name,
@@ -185,6 +194,27 @@ wizard["main"]()
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("is inside Fritz's folder", proc.stdout + proc.stderr)
         self.assertFalse(inside.exists())
+
+
+class TestHearing(HomeCase):
+    """FRITZ_HEARING: where the desktop app has put what he hears with."""
+
+    def hears(self, **env) -> dict:
+        proc = self.run_code(HEARING, home=self.home, **{"WHISPER_MODEL": "", "FRITZ_HEARING": "", **env})
+        self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+
+    def test_its_packages_come_after_his_own_and_its_model_is_small(self):
+        hearing = self.home / "hearing"
+        for folder, name in ((hearing / "lib", "only_in_hearing"), (hearing / "lib", "in_both"), (self.code, "in_both")):
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / f"{name}.py").write_text(f"whose = {folder.name!r}", encoding="utf-8")
+        model = str(hearing / "model")
+        self.assertEqual(self.hears(), {"model": "small", "ears": None, "both": "code"})
+        self.assertEqual(self.hears(FRITZ_HEARING=str(hearing)), {"model": model, "ears": "lib", "both": "code"})
+        # Named by the settings he brought along, small is the one that is here.
+        self.assertEqual(self.hears(FRITZ_HEARING=str(hearing), WHISPER_MODEL="small")["model"], model)
+        self.assertEqual(self.hears(FRITZ_HEARING=str(hearing), WHISPER_MODEL="medium")["model"], "medium")
 
 
 if __name__ == "__main__":

@@ -286,10 +286,28 @@ pub fn status_from(report: serde_json::Value) -> Result<CompanionStatus, String>
 /// Why push-to-talk can't be heard: his brain can't hear yet.
 pub const BRAIN_CANT_HEAR: &str = "His brain can't hear yet: type to him instead.";
 
+/// The same of the brain Fritz runs, which hears once the owner has had
+/// what it needs fetched (hearing.rs).
+pub const HE_COULD_HEAR: &str = "He can't hear you yet: Settings › Voice has what he needs. Until then, type to him.";
+
+/// The same once that is here, until that brain has started again with it.
+pub const HE_WILL_HEAR: &str = "He can hear you once his brain has started again, in a moment.";
+
+/// Why a brain that can't hear can't: `hosted` by Fritz or not, and whether
+/// it `hears_next`, as it starts again.
+#[must_use]
+pub fn why_deaf(hosted: bool, hears_next: bool) -> &'static str {
+    match (hosted, hears_next) {
+        (false, _) => BRAIN_CANT_HEAR,
+        (true, false) => HE_COULD_HEAR,
+        (true, true) => HE_WILL_HEAR,
+    }
+}
+
 /// Why push-to-talk can't be heard now, in the owner's words; `None` when it
 /// can. As `say_refusal`: his window first (the page holds the session),
-/// then the link, then whether the brain can hear at all.
-pub fn ptt_refusal(last: &CompanionStatus, avatar_open: bool) -> Option<&'static str> {
+/// then the link, then whether the brain can hear at all (`deaf`, if not).
+pub fn ptt_refusal(last: &CompanionStatus, avatar_open: bool, deaf: &'static str) -> Option<&'static str> {
     if !avatar_open {
         return Some("His window is closed: show him first.");
     }
@@ -297,7 +315,7 @@ pub fn ptt_refusal(last: &CompanionStatus, avatar_open: bool) -> Option<&'static
         return Some(NOT_CONNECTED);
     }
     if !last.hears() {
-        return Some(BRAIN_CANT_HEAR);
+        return Some(deaf);
     }
     None
 }
@@ -553,17 +571,21 @@ mod tests {
         let hearing = CompanionStatus { link: Link::Online, server_caps: vec!["text".into(), "audio-in".into()],
                                         ..CompanionStatus::before_any_report(true) };
         assert!(hearing.hears());
-        assert_eq!(ptt_refusal(&hearing, true), None);
+        assert_eq!(ptt_refusal(&hearing, true, BRAIN_CANT_HEAR), None);
         let deaf = CompanionStatus { server_caps: vec!["text".into()], ..hearing.clone() };
         assert!(!deaf.hears());
-        assert_eq!(ptt_refusal(&deaf, true), Some(BRAIN_CANT_HEAR));
+        for why in [BRAIN_CANT_HEAR, HE_COULD_HEAR] {
+            assert_eq!(ptt_refusal(&deaf, true, why), Some(why));
+        }
+        let why = [(false, false), (false, true), (true, false), (true, true)].map(|(hosted, next)| why_deaf(hosted, next));
+        assert_eq!(why, [BRAIN_CANT_HEAR, BRAIN_CANT_HEAR, HE_COULD_HEAR, HE_WILL_HEAR]);
         for link in [Link::Unconfigured, Link::Connecting, Link::Offline, Link::Refused] {
             let s = CompanionStatus { link, ..hearing.clone() };
             assert!(!s.hears(), "{link:?}");
-            assert_eq!(ptt_refusal(&s, true), Some(NOT_CONNECTED), "{link:?}");
+            assert_eq!(ptt_refusal(&s, true, HE_COULD_HEAR), Some(NOT_CONNECTED), "{link:?}");
         }
-        assert!(ptt_refusal(&hearing, false).unwrap().contains("window is closed"));
-        assert!(ptt_refusal(&CompanionStatus::before_any_report(true), false).unwrap().contains("window"));
+        assert!(ptt_refusal(&hearing, false, BRAIN_CANT_HEAR).unwrap().contains("window is closed"));
+        assert!(ptt_refusal(&CompanionStatus::before_any_report(true), false, HE_COULD_HEAR).unwrap().contains("window"));
     }
 
     /// He answers aloud only online, to a brain whose welcome offered

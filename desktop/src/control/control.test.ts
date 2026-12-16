@@ -4,14 +4,14 @@ import {
   LOADED_CMD, RELOAD_EVENT, loadedArgs, parseStatus, vrmFetchError, type AvatarStatus,
 } from "../avatar/status";
 import {
-  AUTOSTART_STATES, BRAIN_HOST_EVENT, BRAIN_HOST_STATES, CMD, COMPANION_STATUS_EVENT, CONTROL_SECTION_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
+  AUTOSTART_STATES, BRAIN_HOST_EVENT, BRAIN_HOST_STATES, CMD, COMPANION_STATUS_EVENT, CONTROL_SECTION_EVENT, HEARING_STATUS_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
   SETTINGS_EVENT, UPDATE_STAGES, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIZARD, args, parseAutostart, parseBrainHost, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound,
-  parseLayoutView, parseModelInfo, parseOpening, parseSection, parseSettings, parseUpdateStatus, parseVoiceStatus, type HookStatus, type ModelInfo,
+  parseLayoutView, parseHearingStatus, parseModelInfo, parseOpening, parseSection, parseSettings, parseUpdateStatus, parseVoiceStatus, type HookStatus, type ModelInfo,
   type VoiceStatus,
 } from "./api";
 import {
   AUTOSTART_DOES, CLICKS_DESC, HOTKEY_DOES, PTT_MUTED_LINE, autostartLine, bytesLine, connectionLines, hookLine, hostLines, hotkeyLine, identityLine, megabytes,
-  modelLines, onThisPc, orPress, standing, updateLine, voiceLine, winNamed,
+  hearingLine, modelLines, onThisPc, orPress, standing, updateLine, voiceLine, winNamed,
 } from "./view";
 import { COMBOS, contrast, token } from "../shared/testContrast";
 import { readFileSync } from "node:fs";
@@ -280,6 +280,30 @@ describe("the control window's wire", () => {
       { state: "on", target: undefined },
     ]) {
       expect(parseAutostart(bad), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
+  it("reads and fetches his hearing by the shell's commands, strictly", () => {
+    const c = fixture.commands;
+    expect(CMD.hearingStatus).toBe(c.hearingStatus.name);
+    expect(c.hearingStatus.args).toEqual([]);
+    expect(CMD.fetchHearing).toBe(c.fetchHearing.name);
+    expect(c.fetchHearing.args).toEqual([]);
+    expect(HEARING_STATUS_EVENT).toBe(fixture.events.hearingStatus);
+    for (const good of Object.values(fixture.hearingStatusSamples)) expect(parseHearingStatus(good)).toEqual(good);
+    const deaf = fixture.hearingStatusSamples.deaf;
+    for (const bad of [
+      null,
+      [],
+      { ...deaf, here: "no" },
+      { ...deaf, failed: 1 },
+      { ...deaf, size: -1 },
+      { ...deaf, fetching: { file: "x", got: 1 } },
+      { ...deaf, fetching: "x" },
+      { ...deaf, extra: 1 },
+      { here: true, fetching: null, failed: null },
+    ]) {
+      expect(parseHearingStatus(bad), JSON.stringify(bad)).toBeNull();
     }
   });
 
@@ -561,6 +585,13 @@ describe("what the control window says", () => {
     );
     // A fetch under way says so even over what is there.
     expect(voiceLine({ ...none, installed: true, fetching: { file: "x", got: 2_351, of: 2_351 } })).toBe("Fetching x: 2.4 KB of 2.4 KB.");
+    const { deaf, fetching, failed, hears } = fixture.hearingStatusSamples;
+    expect(hearingLine(null)).toBe("Not known yet.");
+    expect(hearingLine(deaf)).toMatch(/^Not here yet, so you type to him\. Fetching it takes about 535\.1 MB from PyPI and Hugging Face, once, /);
+    expect(hearingLine(failed)).toMatch(/ about 483\.5 MB /);
+    expect(hearingLine(fetching)).toBe("Fetching model.bin: 51.5 MB of 535.1 MB.");
+    expect(hearingLine(hears)).toMatch(/^Here\. /);
+    expect(hearingLine({ ...failed, size: 0 })).toMatch(/^Not here yet, so you type to him\. It is fetched already, and has only to be unpacked\. Then /);
     expect(bytesLine(99_999)).toBe("100.0 KB");
     expect(bytesLine(100_000)).toBe("0.1 MB");
     expect(bytesLine(0)).toBe("0.0 KB");

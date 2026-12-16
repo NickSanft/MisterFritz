@@ -494,7 +494,7 @@ impl Drop for Held {
 }
 
 /// The bytes the owner may still write where `at` is.
-fn free(at: &Path) -> Option<u64> {
+pub(crate) fn free(at: &Path) -> Option<u64> {
     use windows::{core::HSTRING, Win32::Storage::FileSystem::GetDiskFreeSpaceExW};
     let mut bytes = 0;
     // SAFETY: the string and the number outlive the call.

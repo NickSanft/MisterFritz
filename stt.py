@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 _whisper_model = None  # lazy-loaded singleton
 _vad_unusable = False  # set once Whisper's voice activity filter fails to load
 
+_RATE = 16000             # what Whisper listens to, in samples a second
 _TARGET_DBFS = -20.0      # normalise clips to this loudness level
 _SILENCE_THRESH_OFFSET = -16  # dB below clip dBFS → silence threshold
 _MIN_SILENCE_MS = 100     # runs of silence shorter than this are kept
@@ -49,6 +50,18 @@ def _get_model():
         )
         logger.info("faster-whisper model loaded")
     return _whisper_model
+
+
+def _open(audio_file_path: str) -> AudioSegment:
+    """The clip. pydub reads a WAV itself and has ffmpeg read the rest. On a
+    PC without ffmpeg, faster-whisper's own reader does (PyAV, with FFmpeg's
+    libraries in it), so a Discord voice note is heard there too."""
+    try:
+        return AudioSegment.from_file(audio_file_path)
+    except FileNotFoundError:
+        from faster_whisper.audio import decode_audio  # deferred, as the model is
+        heard = decode_audio(audio_file_path, sampling_rate=_RATE)  # one channel, from -1 to 1
+        return AudioSegment((heard * 32768).astype("<i2").tobytes(), sample_width=2, frame_rate=_RATE, channels=1)
 
 
 def _preprocess(audio: AudioSegment) -> AudioSegment:
@@ -98,8 +111,8 @@ def transcribe(audio_file_path: str) -> str | None:
     """
     wav_path = None
     try:
-        audio = AudioSegment.from_file(audio_file_path)
-        audio = audio.set_frame_rate(16000).set_channels(1)
+        audio = _open(audio_file_path)
+        audio = audio.set_frame_rate(_RATE).set_channels(1)
         audio = _preprocess(audio)
 
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
