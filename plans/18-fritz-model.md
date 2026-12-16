@@ -235,13 +235,13 @@ A style brief that the scripts build to, and that the renders are reviewed again
 
 ### The glyph face
 
-Three layers sit in the hollow. Each is a flat disc mesh with UVs centred on (0.5, 0.5), with its own MToon material: a black base and an emissive glyph texture.
+Three layers sit in the hollow, 2 mm apart. Each is a flat disc mesh with UVs centred on (0.5, 0.5), with its own MToon material: a black base and an emissive glyph texture. The two nearer ones are rings with a hole in them, so those behind show and his face has depth as he turns. Each has room for its marks at every size an expression gives them, so none is ever cut off by the one in front (a test tries every mix, moods that overlap included).
 
 1. **The outer ring:** twelve glyphs in a band, turning once in about 40 s.
 2. **The inner ring:** a dotted ring with cardinal ticks (the grammar of the *settings* sigil), turning the other way once in about 22 s.
-3. **The core:** one mark that doesn't turn but drifts toward where he looks. It is new, drawn in the hand of Fritz's own *butler* sigil.
+3. **The core:** one mark that doesn't turn but drifts toward where he looks: his bow tie in a ring, from Fritz's own *butler* sigil. It is what shows of his face at desk size, where the whole of it is about 26 px across.
 
-The build script draws the glyphs on the sigil grammar (24-unit cells, stroke 1/16, round caps, lower alpha on the secondary strokes) into one 1024² texture. They are new marks, the repo's own. If any DivoraVoice path is reused, `desktop/LICENSES/DivoraVoiceMod.txt` already covers it, and `desktop/docs/LIFTED.md` lists it.
+The build script draws the glyphs on the sigil grammar (24-unit cells, round caps, lower alpha on the secondary strokes) into a 512² texture a layer: one for all three would let a swelling ring reach its neighbour's marks. Their strokes are bolder than the grammar's 1/16, which at desk size is under half a pixel, and the pictures are read from their smaller copies (mipmaps), or they would flicker as they turn. They are new marks, the repo's own. If any DivoraVoice path is reused, `desktop/LICENSES/DivoraVoiceMod.txt` already covers it, and `desktop/docs/LIFTED.md` lists it.
 
 His expressions are bound to the glyphs, under the names the code already drives. These are VRM 1.0 binds, so they need no code change.
 
@@ -249,17 +249,17 @@ His expressions are bound to the glyphs, under the names the code already drives
 
 | Name | What the code does with it | What the glyphs do |
 |---|---|---|
-| `blink` | Every 2–6 s: 60 ms in, 100 ms out. | The rings draw in a little and back (scale): a flicker of movement, with no change of light. |
-| `aa` (and `ih ou ee oh`, the same) | Follows the speech level. | The inner ring swells and the core lifts slightly (scale and offset), with no change of light. |
+| `blink` | Every 2–6 s: 60 ms in, 100 ms out. | The rings draw in a little and back, and the core narrows as an eye would (scale): a flicker of movement, with no change of glow. |
+| `aa` | Follows the speech level. | The inner ring swells and the core lifts slightly (scale and offset), with no change of light. |
 | `happy` (pleased, 0.4) | While the bubble stands; eases in over 330 ms. | The rings widen a little and brighten. |
 | `surprised` (alarmed, 0.5) | While the bubble stands; eases in over 330 ms. | The rings spread out and the core brightens. |
 | `sad` (weary, 0.4) | While the bubble stands; eases in over 330 ms. | Everything dims and the core sinks (an offset bind). |
 | `lookLeft/Right/Up/Down` | lookAt type expression, from the cursor. | The core drifts toward the cursor (offset binds). The head takes its share as today. |
 
 The face does need four code changes (M3):
-- the gaze starts at the file's `lookAt.offsetFromHeadBone` instead of `EYES_ABOVE_HEAD`;
+- the gaze starts at the file's `lookAt.offsetFromHeadBone` instead of `EYES_ABOVE_HEAD` (kept for a model with no look-at, and for a file that gives the head bone itself);
 - **the accent multiplies the glow.** The glyph emissive is authored in greyscale, and the moods' binds brighten or dim that grey. Replacing the colour instead would erase the binds. Settled by experiment (exact over 1,000 frames, two moods at once, and a theme change mid-run), with four rules:
-  - only materials named `Glyph…` (the build names them) are touched, so the owner's VRoid emissives are left alone;
+  - only materials named `Glyph…` (the build names them) are touched, so the owner's VRoid emissives are left alone. They get no rim light: they are flat, so from the side it would lie over the whole of them;
   - the constructor keeps each glyph material's own emissive before any update. Kept later, a first `setTint` during a mood would keep a brightened value;
   - `setTint` sets each glyph material to its own emissive × the accent (`--indigo`, as a linear colour);
   - the glyph materials an `emissionColor` bind owns are multiplied by the accent again every tick, right after `vrm.update`, beside today's rim and outline re-lay. Unbound ones are only ever set in `setTint`, so nothing compounds.
@@ -536,7 +536,7 @@ When an act says `place` with a card:
     a model of him in Settings that they can turn. It has the poses: his arms out and up, a bow, a stride and fists.
   - Revisions continue until the owner is happy, each its own commit.
 - **M3, the face (model + desk, M).**
-  - The glyph texture, the three layers, every bind above, and lookAt type expression.
+  - The glyph textures, the three layers, every bind above, and lookAt type expression. (Only `aa` of the mouth's five: the desk sets no other.)
   - The desk's gaze origin, the accent rules, the mood's 330 ms ease, and the motion-scaled turning.
   - A theming test: after N updates with `setTint` called mid-run, each bound glyph's emissive is the accent × its blended grey to 1e-6, an unbound glyph stays constant, and other materials are untouched.
 - **M4, the clip runtime (desk + model, M).**

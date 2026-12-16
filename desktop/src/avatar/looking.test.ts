@@ -8,7 +8,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { AHEAD, HEAD_SHARE_YAW, type Gaze } from "./look";
 import { GLANCE, GLANCE_S, THINK_TILT_DEG, VrmActor } from "./VrmActor";
-import { asVrm0, placeholderBytes } from "./testModels";
+import { asVrm0, glbOf, glbParts, placeholderBytes } from "./testModels";
 
 /** Where his head points, in the world: +X is the page's right, +Y up. */
 function facing(actor: VrmActor): THREE.Vector3 {
@@ -62,12 +62,10 @@ for (const [rig, load] of [
     it("points three-vrm's look-at the whole way, and it turns the eyes the rest", async () => {
       const actor = await load();
       settle(actor, { yaw: 30, pitch: 0 });
-      const head = actor.vrm.humanoid.getRawBoneNode("head")!.getWorldPosition(new THREE.Vector3());
-      const to = actor.lookTarget.getWorldPosition(new THREE.Vector3()).sub(head);
-      const angle = (Math.atan2(to.x, to.z) * 180) / Math.PI;
-      expect(angle).toBeGreaterThan(29);
-      expect(angle).toBeLessThan(31);
       const lookAt = actor.vrm.lookAt!;
+      const to = actor.lookTarget.getWorldPosition(new THREE.Vector3()).sub(lookAt.getLookAtWorldPosition(new THREE.Vector3()));
+      expect((Math.atan2(to.x, to.z) * 180) / Math.PI).toBeCloseTo(30, 0);
+      expect(to.y, "level with his eyes").toBeCloseTo(0, 2);
       expect(lookAt.target).toBe(actor.lookTarget);
       // What is left for the eyes once the head has turned its share.
       expect(lookAt.yaw).toBeGreaterThan(30 * (1 - HEAD_SHARE_YAW) - 4);
@@ -200,6 +198,36 @@ for (const [rig, load] of [
       expect(actor.crownAboveHead, "worked out once").toBe(actor.crownAboveHead);
     });
 
+    /** The file's own point, which is on his face. */
+    it("looks from where his model's file says, and takes his head's turn with it", async () => {
+      const actor = await load();
+      const camera = new THREE.PerspectiveCamera(22, 340 / 640, 0.05, 20);
+      camera.position.set(0, 1.1, 6);
+      camera.lookAt(0, 1.1, 0);
+      camera.updateMatrixWorld();
+      const page = (p: THREE.Vector3) => {
+        p.project(camera);
+        return { x: ((p.x + 1) / 2) * 340, y: ((1 - p.y) / 2) * 640 };
+      };
+      const near = (a: { x: number; y: number }, b: { x: number; y: number }) => expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(0.01);
+      const { lookAt, humanoid } = actor.vrm;
+      for (const offset of [[0, 0.06, 0], [0.02, 0.11, 0.07]]) {
+        lookAt!.offsetFromHeadBone.fromArray(offset);
+        for (const yaw of [0, 30]) {
+          settle(actor, { yaw, pitch: 0 });
+          near(actor.headScreen(camera, 340, 640), page(lookAt!.getLookAtWorldPosition(new THREE.Vector3())));
+        }
+      }
+      // One with nothing to look with: a little over his head bone.
+      const turned = actor.headScreen(camera, 340, 640);
+      (actor.vrm as { lookAt?: unknown }).lookAt = undefined;
+      const bone = (above: number) => page(humanoid.getRawBoneNode("head")!.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, above, 0)));
+      const over = bone(0.07);
+      near(actor.headScreen(camera, 340, 640), over);
+      near(actor.headScreen(camera, 340, 640, 0), bone(0));
+      expect(Math.hypot(turned.x - over.x, turned.y - over.y), "which is another place").toBeGreaterThan(5);
+    });
+
     /** The bubble points at a place above his eyes, higher on the page. */
     it("places a point further over his head higher on the page", async () => {
       const actor = await load();
@@ -208,10 +236,24 @@ for (const [rig, load] of [
       camera.position.set(0, 1.1, 6);
       camera.lookAt(0, 1.1, 0);
       camera.updateMatrixWorld();
-      const eyes = actor.headScreen(camera, 340, 640);
+      const bone = actor.headScreen(camera, 340, 640, 0);
       const crown = actor.headScreen(camera, 340, 640, 0.2);
-      expect(crown.y).toBeLessThan(eyes.y - 5);
-      expect(crown.x).toBeCloseTo(eyes.x, 0);
+      expect(crown.y).toBeLessThan(actor.headScreen(camera, 340, 640).y - 5);
+      expect(crown.y).toBeLessThan(bone.y - 20);
+      expect(crown.x).toBeCloseTo(bone.x, 0);
     });
   });
 }
+
+/** As the VRM add-on writes a file whose maker left it alone: he would
+ * look from his neck, and up at what is straight ahead. */
+it("looks from over the head bone where the file gives the bone itself", async () => {
+  const { json, bin } = glbParts(placeholderBytes());
+  json.extensions.VRMC_vrm.lookAt.offsetFromHeadBone = [0, 0, 0];
+  const actor = await VrmActor.load(glbOf({ json, bin }), () => 0.5);
+  settle(actor, AHEAD);
+  const from = actor.vrm.lookAt!.getLookAtWorldPosition(new THREE.Vector3());
+  const bone = actor.vrm.humanoid.getRawBoneNode("head")!.getWorldPosition(new THREE.Vector3());
+  expect(from.y - bone.y).toBeGreaterThan(0.05);
+  expect(actor.lookTarget.getWorldPosition(new THREE.Vector3()).y).toBeCloseTo(from.y, 2);
+});

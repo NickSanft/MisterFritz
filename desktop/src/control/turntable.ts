@@ -9,7 +9,7 @@ import { approach } from "../avatar/look";
 export const DEG_PER_PX = 0.6;
 /** Each step closer, and the closest. */
 export const CLOSER = 1.5;
-export const CLOSEST = CLOSER ** 3;
+export const CLOSEST = CLOSER ** 4;
 /** Seconds to most of the way to where he was put. */
 const TAU = 0.12;
 /** Near enough to be there: degrees, or shares. */

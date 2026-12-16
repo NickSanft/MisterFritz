@@ -29,7 +29,7 @@ export function dress(actor: VrmActor, theme: Theme | null, motionFactor: number
   actor.setMotion(motionFactor);
   if (theme) {
     const t = tintFor(theme);
-    actor.setTint(t.outline, t.rim, t.rimStrength);
+    actor.setTint(t.outline, t.accent, t.rimStrength);
   }
 }
 

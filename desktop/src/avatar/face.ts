@@ -33,8 +33,9 @@ export const FACES: Readonly<Record<MoodName, FaceFor | null>> = Object.freeze({
   weary: Object.freeze({ names: Object.freeze(["sad"]), weight: 0.4 }),
 });
 
-/** How long an expression takes to come in, and to go, in milliseconds. */
-export const IN_MS = 300;
+/** How long an expression takes to come in, and to go, in milliseconds. A
+ * mood lights his glyphs, and no glow here comes or goes faster than this. */
+export const IN_MS = 330;
 export const OUT_MS = 1000;
 /** Closer than this to either end is at it. */
 const SETTLE = 1e-9;

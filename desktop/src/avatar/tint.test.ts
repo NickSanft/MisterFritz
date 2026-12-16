@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { OUTLINE, RIM, RIM_STRENGTH, tintFor } from "./tint";
+import { ACCENT, OUTLINE, RIM_STRENGTH, tintFor } from "./tint";
 
 const TOKENS = readFileSync(fileURLToPath(new URL("../divora/tokens.css", import.meta.url)), "utf8");
 
@@ -39,15 +39,15 @@ describe("his tint", () => {
     }
   });
 
-  it("lights his rim in each accent's --indigo", () => {
-    expect(RIM.brand.toLowerCase()).toBe(token("--indigo", ":root").toLowerCase());
-    expect(RIM.abyssal.toLowerCase()).toBe(token("--indigo", ':root[data-accent="abyssal"]').toLowerCase());
-    expect(RIM.ember.toLowerCase()).toBe(token("--indigo", ':root[data-accent="ember"]').toLowerCase());
+  it("lights him in each accent's --indigo", () => {
+    expect(ACCENT.brand.toLowerCase()).toBe(token("--indigo", ":root").toLowerCase());
+    expect(ACCENT.abyssal.toLowerCase()).toBe(token("--indigo", ':root[data-accent="abyssal"]').toLowerCase());
+    expect(ACCENT.ember.toLowerCase()).toBe(token("--indigo", ':root[data-accent="ember"]').toLowerCase());
   });
 
   it("picks by theme, mood and accent", () => {
     expect(tintFor({ theme: "light", mood: "midnight", accent: "ember" })).toEqual({
-      outline: OUTLINE.light.midnight, rim: RIM.ember, rimStrength: RIM_STRENGTH.light,
+      outline: OUTLINE.light.midnight, accent: ACCENT.ember, rimStrength: RIM_STRENGTH.light,
     });
     expect(RIM_STRENGTH.light).toBeLessThan(RIM_STRENGTH.dark);
   });

@@ -1,8 +1,8 @@
-"""Plan 18, M1 and M2: the build scripts in desktop/model/, without Blender.
+"""Plan 18, M1 to M3: the build scripts in desktop/model/, without Blender.
 
 CI never runs Blender. What it can check is everything the scripts decide
 before Blender sees it: the pinned tools, the command's order, the rig and
-its weights, his head's egg, the glyph ring, and the licences. His clothed
+its weights, his head's egg, his glyphs, and the licences. His clothed
 body has its own tests (test_model_body.py). The headless export itself is
 proved by hand (desktop/model/README.md) and recorded in the commit.
 """
@@ -11,6 +11,7 @@ import ast
 import copy
 import importlib.util
 import io
+import itertools
 import json
 import logging
 import math
@@ -545,131 +546,197 @@ class TestTheEgg(unittest.TestCase):
         self.assertGreater(rim[10][1], rim[0][1])
 
 
-class TestTheGlyphDisc(unittest.TestCase):
-    def test_it_lies_in_the_hollow_just_behind_its_rim_facing_out(self):
+def layer(f, name):
+    return next(x for x in f["layers"] if x["name"] == name)
+
+
+class TestTheGlyphDiscs(unittest.TestCase):
+    def test_each_lies_in_the_hollow_behind_its_rim_facing_out(self):
         t, f = table(), face()
-        verts, faces, uvs = rig.disc(t, f)
         centre, across, up, out = rig.face_plane(t)
         hollow = t["hollow"]
-        for v in verts:
-            self.assertAlmostEqual(rig._dot(rig._sub(v, centre), out), -rig.DISC_GAP)
-            self.assertLess((v[0] / (hollow["width"] / 2)) ** 2
-                            + ((v[1] - hollow["y"]) / (hollow["height"] / 2)) ** 2, 1.0)    # inside the rim
-        self.assertLess(rig.DISC_GAP, hollow["inset"])              # and clear of the hollow's floor
-        for v in verts[1:]:
-            self.assertAlmostEqual(dist(v, verts[0]), f["discRadius"])
-        for a, b, c in faces:
-            normal = rig._cross(rig._sub(verts[b], verts[a]), rig._sub(verts[c], verts[a]))
-            self.assertGreater(rig._dot(normal, out), 0)
-        self.assertEqual(uvs[0], (0.5, 0.5))
-        for p, (u, v) in zip(verts[1:], uvs[1:]):
-            d = rig._sub(p, verts[0])
-            self.assertAlmostEqual(u, 0.5 + 0.5 * rig._dot(d, across) / f["discRadius"])
-            self.assertAlmostEqual(v, 0.5 + 0.5 * rig._dot(d, up) / f["discRadius"])
+        for one in f["layers"]:
+            verts, faces, uvs = rig.disc(t, f, one)
+            inner, outer = one["span"]
+            size = f["discRadius"] / 0.5
+            middle = rig._sub(centre, rig._mul(out, one["gap"]))
+            self.assertTrue(0 < one["gap"] < hollow["inset"])           # clear of the hollow's floor
+            reach = set()
+            for p, (u, v) in zip(verts, uvs):
+                d = rig._sub(p, middle)
+                self.assertAlmostEqual(rig._dot(d, out), 0.0)
+                self.assertLess((p[0] / (hollow["width"] / 2)) ** 2
+                                + ((p[1] - hollow["y"]) / (hollow["height"] / 2)) ** 2, 1.0)    # inside the rim
+                self.assertAlmostEqual(u, 0.5 + rig._dot(d, across) / size)
+                self.assertAlmostEqual(v, 0.5 + rig._dot(d, up) / size)
+                reach.add(round(math.hypot(u - 0.5, v - 0.5), 6))
+            self.assertEqual(reach, {inner, outer}, one["name"])
+            area = 0.0
+            for corners in faces:
+                a, b, c = (verts[n] for n in corners[:3])
+                self.assertGreater(rig._dot(rig._cross(rig._sub(b, a), rig._sub(c, a)), out), 0)
+                flat = [uvs[n] for n in corners]
+                area += sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(flat, flat[1:] + flat[:1])) / 2
+            whole = rig.DISC_SIDES / 2 * math.sin(2 * math.pi / rig.DISC_SIDES)      # of a disc that many-sided
+            self.assertAlmostEqual(area, whole * (outer ** 2 - inner ** 2))
+
+    def test_the_nearer_leave_the_middle_to_those_behind(self):
+        layers = face()["layers"]
+        for near, far in zip(layers, layers[1:]):
+            self.assertLess(near["gap"], far["gap"])
+            self.assertEqual(near["span"][0], far["span"][1])
+        self.assertEqual(layers[-1]["span"][0], 0.0)
 
 
-class TestTheGlyphRing(unittest.TestCase):
+class TestTheGlyphs(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.f = face()
-        cls.grey = glyphs.ring_texture(cls.f)
+        cls.small = {**cls.f, "texture": 256}
+        cls.grey = {one["name"]: glyphs.texture(cls.small, one) for one in cls.f["layers"]}
 
-    def test_it_glows_only_in_its_band(self):
-        n = self.f["texture"]
-        inner, outer = self.f["ring"]["band"]
-        mark = self.f["mark"]
-        slack = mark["stroke"] / 2 * (outer - inner) / mark["cell"] + 2 / n
-        lit = 0
-        for j in range(n):
-            for i in range(n):
-                g = self.grey[j * n + i]
-                self.assertTrue(0.0 <= g <= 1.0)
-                if g > 0:
-                    lit += 1
-                    r = math.hypot((i + 0.5) / n - 0.5, (j + 0.5) / n - 0.5)
-                    self.assertTrue(inner - slack <= r <= outer + slack, (i, j, r))
-        self.assertGreater(lit, 1000)
-        self.assertEqual(max(self.grey), 1.0)
-        self.assertEqual(len(self.grey), n * n)
+    def test_each_layer_is_lit_where_its_strokes_are(self):
+        """The light it holds is about its lines' area: each a run of
+        capsules, or a filled shape with its edge, times its alpha."""
+        n = self.small["texture"]
+        for one in self.f["layers"]:
+            grey = self.grey[one["name"]]
+            self.assertEqual(len(grey), n * n)
+            self.assertTrue(all(0.0 <= g <= 1.0 for g in grey))
+            self.assertAlmostEqual(max(grey), 1.0)
+            area = 0.0
+            for at, half, alpha, filled in glyphs.strokes(self.f, one):
+                length = sum(dist(a, b) for a, b in zip(at, at[1:]))
+                closed = len(at) > 2 and dist(at[0], at[-1]) < 1e-9
+                ink = 2 * half * length + (0.0 if closed else math.pi * half * half)
+                if filled:
+                    ink = ink / 2 + abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(at, at[1:]))) / 2
+                area += alpha * ink * n * n
+            self.assertLess(abs(sum(grey) - area) / area, 0.15, one["name"])
 
-    def test_its_marks_repeat_round_the_ring(self):
-        segs = glyphs.ring_segments(self.f)
-        marks = self.f["ring"]["marks"]
-        per = len(segs) // marks
-        self.assertEqual(per * marks, len(segs))
-        step = -2 * math.pi / marks
+    def test_each_stroke_is_drawn_where_it_is(self):
+        """Lit along its whole length, in rows from the bottom; and dark
+        wherever no stroke comes near."""
+        n = self.small["texture"]
+        for one in self.f["layers"]:
+            grey, lines = self.grey[one["name"]], glyphs.strokes(self.f, one)
+            lit = lambda u, v: grey[int(v * n) * n + int(u * n)]        # noqa: E731
+            for at, _, alpha, _ in lines:
+                for (ax, ay), (bx, by) in zip(at, at[1:] or at):
+                    for k in (0, 0.25, 0.5, 0.75, 1):
+                        self.assertGreater(lit(ax + k * (bx - ax), ay + k * (by - ay)), 0.95 * alpha, one["name"])
+            dark = 0
+            for i, j in itertools.product(range(4, n, 8), repeat=2):
+                u, v = (i + 0.5) / n, (j + 0.5) / n
+                if all(min(glyphs._segment_distance(u, v, *a, *b) for a, b in zip(at, at[1:] or at)) > half + 1 / n
+                       and not (filled and glyphs._inside(u, v, at)) for at, half, _, filled in lines):
+                    self.assertEqual(lit(u, v), 0.0, one["name"])
+                    dark += 1
+            self.assertGreater(dark, 500, one["name"])
 
-        def turn(x, y):
-            return (0.5 + (x - 0.5) * math.cos(step) - (y - 0.5) * math.sin(step),
-                    0.5 + (x - 0.5) * math.sin(step) + (y - 0.5) * math.cos(step))
+    def test_a_run_of_marks_goes_round_its_band_each_facing_out(self):
+        """Its cell's y runs outward and its x along the ring, clockwise from
+        an upright one at the top."""
+        for one in self.f["layers"]:
+            if "band" not in one:
+                continue
+            inner, outer = one["band"]
+            cell = self.f["cell"]
+            scale = (outer - inner) / cell
+            run = one["marks"] * one["times"]
+            drawn = iter(glyphs.strokes(self.f, one))
+            for n, mark in enumerate(run):
+                turn = -2 * math.pi * n / len(run)
+                for line in self.f["marks"][mark]:
+                    at, half, alpha, _ = next(drawn)
+                    self.assertAlmostEqual(half, one["stroke"] / 2 * scale)
+                    self.assertEqual(alpha, line["alpha"])
+                    for (x, y), (u, v) in zip(glyphs.points(line), at, strict=True):
+                        x, y = (x - cell / 2) * scale, inner + y * scale
+                        self.assertAlmostEqual(u, 0.5 + x * math.cos(turn) - y * math.sin(turn))
+                        self.assertAlmostEqual(v, 0.5 + x * math.sin(turn) + y * math.cos(turn))
+            self.assertIsNone(next(drawn, None))
 
-        for k in range(per):
-            ax, ay, bx, by, alpha = segs[k]
-            rx, ry, sx, sy, beta = segs[k + per]
-            for got, want in zip((rx, ry, sx, sy), (*turn(ax, ay), *turn(bx, by))):
-                self.assertAlmostEqual(got, want)
-            self.assertEqual(alpha, beta)
+    def test_one_mark_stands_upright_at_the_middle(self):
+        core = layer(self.f, "GlyphCore")
+        scale = core["size"] / self.f["cell"]
+        for (at, *_), line in zip(glyphs.strokes(self.f, core), self.f["marks"][core["centre"]], strict=True):
+            for (x, y), (u, v) in zip(glyphs.points(line), at, strict=True):
+                self.assertAlmostEqual(u, 0.5 + (x - 12) * scale)
+                self.assertAlmostEqual(v, 0.5 + (y - 12) * scale)
 
-    def test_the_first_mark_stands_upright_at_the_top(self):
-        """Its cell's y runs outward and its x along the ring, so at the top
-        a point (x, y) of the cell lands right of centre by x and up from
-        the band's inner edge by y."""
-        inner, outer = self.f["ring"]["band"]
-        mark = self.f["mark"]
-        scale = (outer - inner) / mark["cell"]
-        segs = iter(glyphs.ring_segments(self.f))
-        for line in mark["lines"]:
-            for (px, py), (qx, qy) in zip(line["points"], line["points"][1:]):
-                ax, ay, bx, by, _ = next(segs)
-                for got, want in ((ax, 0.5 + (px - mark["cell"] / 2) * scale), (ay, 0.5 + inner + py * scale),
-                                  (bx, 0.5 + (qx - mark["cell"] / 2) * scale), (by, 0.5 + inner + qy * scale)):
-                    self.assertAlmostEqual(got, want)
+    def test_a_line_is_its_points_or_its_arc(self):
+        self.assertEqual(glyphs.points({"points": [[1, 2], [3, 4]]}), [(1, 2), (3, 4)])
+        quarter = glyphs.points({"arc": [10, 5, 4, 0, 90]})
+        for got, want in ((quarter[0], (14, 5)), (quarter[-1], (10, 9))):
+            self.assertAlmostEqual(got[0], want[0])
+            self.assertAlmostEqual(got[1], want[1])
+        self.assertTrue(all(abs(math.dist(p, (10, 5)) - 4) < 1e-9 for p in quarter))
+        self.assertTrue(all(math.dist(a, b) < 1 for a, b in zip(quarter, quarter[1:])))
 
-    def test_its_strokes_are_their_width(self):
-        """The light it holds is about the strokes' area: each a capsule of
-        the stroke's width, times its alpha (joins overlap a little)."""
-        n = self.f["texture"]
-        mark = self.f["mark"]
-        scale = (self.f["ring"]["band"][1] - self.f["ring"]["band"][0]) / mark["cell"]
-        half = mark["stroke"] / 2 * scale * n                 # in pixels
-        area = 0.0
-        for ax, ay, bx, by, alpha in glyphs.ring_segments(self.f):
-            length = math.hypot(bx - ax, by - ay) * n
-            area += alpha * (2 * half * length + math.pi * half * half)
-        self.assertLess(abs(sum(self.grey) - area) / area, 0.1)
-
-    def test_a_secondary_stroke_glows_less(self):
-        alphas = sorted({line["alpha"] for line in self.f["mark"]["lines"]})
-        self.assertEqual(sorted({a for *_, a in glyphs.ring_segments(self.f)}), alphas)
-        self.assertLess(alphas[0], 1.0)
-        self.assertIn(round(alphas[0], 2), {round(g, 2) for g in self.grey})
+    def test_a_filled_shape_is_lit_inside(self):
+        f = {"texture": 64, "cell": 24, "marks": {"box": [{"alpha": 0.5, "fill": True, "points": [[4, 4], [20, 4], [20, 20], [4, 20], [4, 4]]}]}}
+        one = {"centre": "box", "size": 1.0, "stroke": 1}
+        self.assertEqual(glyphs.texture(f, one)[32 * 64 + 32], 0.5)
+        f["marks"]["box"][0]["fill"] = False
+        self.assertEqual(glyphs.texture(f, one)[32 * 64 + 32], 0.0)
 
     def test_it_turns_once_a_period_the_way_it_says(self):
         """three-vrm turns the picture by +phase in glTF's UV axes, whose v
         runs down his face: so clockwise, seen from the front, is +."""
-        f = copy.deepcopy(self.f)
-        period = f["ring"]["periodSeconds"]
-        f["ring"]["clockwise"] = True
-        self.assertAlmostEqual(glyphs.turn_speed(f), 2 * math.pi / period)
-        f["ring"]["clockwise"] = False
-        self.assertAlmostEqual(glyphs.turn_speed(f), -2 * math.pi / period)
+        self.assertAlmostEqual(glyphs.turn_speed({"turn": {"seconds": 40, "clockwise": True}}), 2 * math.pi / 40)
+        self.assertAlmostEqual(glyphs.turn_speed({"turn": {"seconds": 22, "clockwise": False}}), -2 * math.pi / 22)
+        self.assertEqual(glyphs.turn_speed({}), 0.0)
 
-    def test_speech_never_pushes_a_mark_off_the_disc(self):
-        """aa's bind scales the UVs round their centre, drawing the picture
-        larger by 1/scale: every lit texel must still fall inside the rim
-        (a polygon, so its inscribed circle)."""
-        n = self.f["texture"]
-        rim = 0.5 * math.cos(math.pi / rig.DISC_SIDES)
-        reach = max(math.hypot((i + 0.5) / n - 0.5, (j + 0.5) / n - 0.5)
-                    for j in range(n) for i in range(n) if self.grey[j * n + i] > 0)
-        reach += math.sqrt(0.5) / n
-        self.assertLess(reach / self.f["binds"]["aa"]["scale"], rim)
+    def test_a_bind_draws_it_that_size_there(self):
+        """Sampled at uv x scale + offset, with v down his face."""
+        for change, size, move in (({}, (1, 1), (0, 0)), ({"size": 0.8}, (0.8, 0.8), (0, 0)),
+                                   ({"size": [1.0, 0.4]}, (1.0, 0.4), (0, 0)),
+                                   ({"size": 1.25, "move": [0.1, 0.05]}, (1.25, 1.25), (0.1, 0.05))):
+            (sx, sy), (ox, oy) = glyphs.shift(change)
+            # The picture's middle, and points 0.1 right of it and 0.1 over it.
+            for x, y in ((0, 0), (0.1, 0), (0, 0.1)):
+                u, v = 0.5 + move[0] + x * size[0], 0.5 - move[1] - y * size[1]
+                self.assertAlmostEqual(u * sx + ox, 0.5 + x)
+                self.assertAlmostEqual(v * sy + oy, 0.5 - y)
 
-    def test_a_scale_bind_stays_centred(self):
-        (sx, sy), (ox, oy) = glyphs.centred(0.85)
-        self.assertEqual((sx, sy), (0.85, 0.85))
-        self.assertAlmostEqual(0.5 * sx + ox, 0.5)
-        self.assertAlmostEqual(0.5 * sy + oy, 0.5)
+    def test_only_a_layer_that_doesnt_turn_is_moved(self):
+        """A picture is moved before it is turned, so a turning one's move
+        would go round with it."""
+        for name, changes in self.f["expressions"].items():
+            for which, change in changes.items():
+                if "move" in change or isinstance(change.get("size"), list):
+                    self.assertNotIn("turn", layer(self.f, which), name)
+
+    def test_no_layer_is_drawn_past_its_own_disc_whatever_he_does(self):
+        """Every look, with or without a blink and a wide mouth, under every
+        mix of moods as strong as the desk shows them (one fades as the next
+        comes in, so they overlap); and each expression alone, whole.
+        three-vrm adds up what each changes of a bind's scale and offset."""
+        looks = [{**x, **y} for x in ({}, {"lookLeft": 1.0}, {"lookRight": 1.0}) for y in ({}, {"lookUp": 1.0}, {"lookDown": 1.0})]
+        fast = [{}, {"blink": 1.0}, {"aa": 1.0}, {"blink": 1.0, "aa": 1.0}]
+        moods = [{**x, **y, **z} for x in ({}, {"happy": 0.4}) for y in ({}, {"surprised": 0.5}) for z in ({}, {"sad": 0.4})]
+        cases = [{**a, **b, **c} for a in looks for b in fast for c in moods] + [{name: 1.0} for name in self.f["expressions"]]
+        rim = math.cos(math.pi / rig.DISC_SIDES)            # a disc's edge is many-sided
+        for one in self.f["layers"]:
+            lines = glyphs.strokes(self.f, one)
+            inner, outer = one["span"]
+            for case in cases:
+                scale, offset = [1.0, 1.0], [0.0, 0.0]
+                for name, weight in case.items():
+                    s, o = glyphs.shift(self.f["expressions"][name].get(one["name"], {}))
+                    for i in (0, 1):
+                        scale[i] += weight * (s[i] - 1)
+                        offset[i] += weight * o[i]
+                near, far = 1.0, 0.0
+                for at, half, _, filled in lines:
+                    put = [((u - offset[0]) / scale[0] - 0.5, (1 - v - offset[1]) / scale[1] - 0.5) for u, v in at]
+                    half /= min(scale)
+                    far = max(far, max(math.hypot(*p) for p in put) + half)
+                    near = min(near, min(glyphs._segment_distance(0, 0, *a, *b) for a, b in zip(put, put[1:] or put)) - half)
+                self.assertLess(far, outer * rim, (one["name"], case))
+                if inner:
+                    self.assertGreater(near, inner, (one["name"], case))
 
 
 class TestTheFileSaysWhoseHeIs(unittest.TestCase):

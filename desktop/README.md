@@ -89,11 +89,11 @@ Both windows wear `settings.theme`: the mood (`ink`, `dusk`, `midnight`),
 the accent (`brand`, `abyssal`, `ember`), dark or light, and the motion
 (0 to 1: functional, ambient, rich), set in Settings › Appearance or the
 tray's *Appearance* menu, and changed in both windows at once. He takes a
-tint from it, his outlines leaning toward the mood and a rim light in the
-accent. With no motion, or while Windows asks for less (its *Animation
+tint from it, his outlines leaning toward the mood, and a rim light and his
+glyphs' glow in the accent. With no motion, or while Windows asks for less (its *Animation
 effects* switch) and *Keep his motion when Windows asks for less*
 (`theme.motionUser`) is off, he moves only to blink and breathe, to speak
-and to show his mood: no sway, no glance or tilt, his glyphs stand still, and his eyes stay ahead. The parchment grain (`theme.grain`) is on the control
+and to show his mood: no sway, no glance or tilt, his rings of glyphs don't turn, and his eyes stay ahead. The parchment grain (`theme.grain`) is on the control
 window and the study scene (below), never on him.
 
 The tray's *Settings…* opens the control window: his brain (where it is,
@@ -576,7 +576,7 @@ alarmed or weary), takes it off the words and tells his page
 bubble is up: dry is his resting face; pleased is his model's `happy` at
 0.4 (a VRoid 0.x export's Joy), alarmed `surprised` at 0.5 (or an
 expression of its own called `Surprised`, as VRoid exports have), weary
-`sad` at 0.4 (Sorrow). An expression eases in over 0.3 s and out over a
+`sad` at 0.4 (Sorrow). An expression eases in over a third of a second and out over a
 second; a later part of the reply with another mood eases the first out as
 it comes in. It goes as the bubble starts to fade (and comes back while the
 cursor brings the bubble back), at any motion setting, and his mouth moves
@@ -955,11 +955,12 @@ His body itself is built by scripts run headless in Blender 5.2.5 with the
 VRM add-on 4.10.5: [`model/README.md`](model/README.md) says where to put
 the two tools and how to build him. The build is committed as
 `public/fritz.vrm`, so nobody needs Blender to run the app, and the app wears
-it unless you give him a model of your own (above). So far he has his
-clothes and their colours, and one ring of glyphs turning where his face will
-be (plan 18's M2b). [LICENSES/fritz-model.txt](LICENSES/fritz-model.txt)
-says what each part of him may be used for; the model itself is all rights
-reserved.
+it unless you give him a model of your own (above). He has his clothes, and
+where a face would be his glyphs: two rings that turn, and his bow tie in the
+middle, in the theme's accent. They blink, swell as he speaks, follow your
+cursor, and brighten, spread or dim with his mood (plan 18's M3).
+[LICENSES/fritz-model.txt](LICENSES/fritz-model.txt) says what each part of
+him may be used for; the model itself is all rights reserved.
 
 ## Where things come from
 

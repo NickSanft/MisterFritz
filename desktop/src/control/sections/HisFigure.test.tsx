@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fixture from "../../avatar/wire.fixture.json";
 import type { Theme } from "../../shared/settings";
 import { POSES } from "../poses";
-import { CLOSER, Turntable } from "../turntable";
+import { CLOSER, CLOSEST, Turntable } from "../turntable";
 import { HisFigure, type HisFigureProps, type Opened } from "./HisFigure";
 
 const THEME = { ...fixture.themeDefaults, motion: 1, motionUser: false } as Theme;
@@ -178,10 +178,13 @@ describe("Settings › Model's turntable", () => {
     pointer(stage, "pointermove", 0, { y: 40 });
     f.turntable.step(Infinity);
     expect(f.turntable.at.rise, "by the stage's own height").toBeCloseTo(0.5 + 40 / 400 / (CLOSER - 1));
-    fireEvent.click(button("Closer"));
-    fireEvent.click(button("Closer"));
+    const steps = Math.round(Math.log(CLOSEST) / Math.log(CLOSER));
+    for (let i = 1; i < steps; i++) {
+      expect(button("Closer")).not.toBeDisabled();
+      fireEvent.click(button("Closer"));
+    }
     expect(button("Closer")).toBeDisabled();
-    for (let i = 0; i < 3; i++) fireEvent.click(button("Further away"));
+    for (let i = 0; i < steps; i++) fireEvent.click(button("Further away"));
     expect(button("Further away")).toBeDisabled();
   });
 

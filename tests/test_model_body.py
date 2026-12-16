@@ -41,6 +41,7 @@ with mock.patch.object(sys, "path", [str(MODEL), *sys.path]):
     body = _module("fritz_body")
     palette = _module("fritz_palette")
     springs = _module("fritz_springs")
+    glyphs = _module("fritz_glyphs")
 rig = body.rig
 kit = sys.modules["fritz_mesh"]
 
@@ -799,7 +800,7 @@ class TestHisBody(unittest.TestCase):
             t, g, f = (rig.load(n + ".json") for n in ("proportions", "garments", "face"))
             m, sizes = fritz_body.figure(t, g)
             out = repr((fritz_body.bones(t, g), rig.helpers(), m.verts, m.weights, m.faces, m.tags, list(m.sharp), m.marks,
-                        sizes, rig.disc(t, f), fritz_glyphs.ring_texture(f)))
+                        sizes, [(rig.disc(t, f, one), fritz_glyphs.texture(dict(f, texture=128), one)) for one in f["layers"]]))
             print(hashlib.sha256(out.encode()).hexdigest())""")
         seen = set()
         for seed in ("0", "1", "4242"):
@@ -955,6 +956,30 @@ class TestTheCommittedModel(unittest.TestCase):
             want[material, tuple(palette.rgb(c) for c in design["swatches"][tag])] += len(face) - 2
         self.assertEqual(collections.Counter(self.file.triangles), want, self.WHY)
         self.assertGreater(len(want), 10)
+
+    def test_his_face_is_the_one_his_design_draws(self):
+        table, design, file = rig.load("proportions.json"), rig.load("face.json"), self.file
+        for layer in design["layers"]:
+            with self.subTest(layer=layer["name"]):
+                part, = next(m for m in file.doc["meshes"] if m["name"] == layer["name"])["primitives"]
+                verts, faces, uvs = rig.disc(table, design, layer)
+                # glTF's v runs down.
+                want = sorted((*(round(c, 4) + 0.0 for c in (*p, u, 1 - v)), *p, u, 1 - v) for p, (u, v) in zip(verts, uvs))
+                at = [file.read(part["attributes"][a]) for a in ("POSITION", "TEXCOORD_0")]
+                got = [(*p, *uv) for p, uv in zip(*at)]
+                self.assertEqual(len(got), len(want), self.WHY)
+                for w in want:
+                    self.assertLess(min(math.dist(w[5:], g) for g in got), 1e-5, self.WHY)
+                self.assertEqual(file.doc["accessors"][part["indices"]]["count"], 3 * sum(len(f) - 2 for f in faces), self.WHY)
+                picture = file.picture(file.doc["materials"][part["material"]]["emissiveTexture"])
+                n = design["texture"]
+                self.assertEqual(picture.size, (n, n), self.WHY)
+                # Its rows go down, and the texture's up.
+                shown = picture.transpose(Image.Transpose.FLIP_TOP_BOTTOM).tobytes()
+                want = glyphs.texture(design, layer)
+                self.assertEqual(len(shown), 3 * len(want))
+                off = max(abs(shown[3 * i + c] - 255 * grey) for i, grey in enumerate(want) for c in range(3))
+                self.assertLess(off, 1, self.WHY)
 
     def test_his_outline_never_tears(self):
         """It is his clothes again, pushed out along their normals: where a

@@ -4,13 +4,14 @@ Plan 18 (`plans/18-fritz-model.md`) builds Fritz's VRM from scripts, run
 headless in Blender. This folder holds those scripts, and `design/` holds
 what makes him Fritz, as data the scripts read.
 
-Where things stand: **M2c, his coat's tails.** He wears his tailcoat, vest,
-cravat, trousers, shoes and gloves, each in its own flat colour and outlined;
-his head is an egg with a hollow cut into its front, and one glyph ring turns
-inside it, with an `aa` and a `happy` bind. The VRM humanoid armature has
-helper bones at his shoulders and elbows, three bones to each finger and
-thumb, and a chain of three down each of his coat's tails, which swing on VRM
-spring bones. The rest of his face comes in M3.
+Where things stand: **M3, his face.** He wears his tailcoat, vest, cravat,
+trousers, shoes and gloves, each in its own flat colour and outlined; his head
+is an egg with a hollow cut into its front, and his glyphs are in it: a ring
+of twelve, a dotted ring inside it that turns the other way, and his bow tie
+at the middle. His voice, his moods, his blink and where he looks all show on
+them. The VRM humanoid armature has helper bones at his shoulders and elbows,
+three bones to each finger and thumb, and a chain of three down each of his
+coat's tails, which swing on VRM spring bones.
 
 ## What's here
 
@@ -45,8 +46,13 @@ spring bones. The rest of his face comes in M3.
   face's hollow), without. An outline is his clothes again, pushed out along
   their normals, so no edge of `Cloth` is sharp: a sharp one has two
   normals, and the line would tear there. No Blender either.
-- `fritz_glyphs.py`: the glyph ring's texture, drawn from stroke data. No
-  Blender either.
+- `fritz_glyphs.py`: his face's layers, each drawn from stroke data as a
+  picture of its own, and what each of his expressions does to it. A layer
+  has a disc of its own, the nearer ones with a hole for those behind, so his
+  face has depth as he turns. They glow in grey: the desk multiplies that by
+  the theme's accent (`desktop/src/avatar/VrmActor.ts`), so a layer's material
+  must be named `Glyph…` and belong to one mesh. What moves fast (a blink, his
+  voice) moves them and never changes their glow. No Blender either.
 - `review.py`: runs inside Blender too. Builds him, poses him, renders
   him and writes `metrics.json` (below).
 - `fritz_review.py`: what the review works out from what it reads, as
@@ -129,9 +135,10 @@ python desktop\model\run.py --out desktop\public\fritz.vrm
 ```
 
 `tests/test_model_body.py` fails when the committed body's shape, weights or
-colours aren't what the scripts build, `desktop/src/avatar/fritzModel.test.ts` when
-the file outgrows plan 18's budgets. Neither sees everything in it (his
-glyphs' picture, say): `--check`, below, does.
+colours, or his glyphs, aren't what the scripts build,
+`desktop/src/avatar/fritzModel.test.ts` when an expression doesn't do what his
+design says or the file outgrows plan 18's budgets. Neither sees everything in
+it: `--check`, below, does.
 
 ### Its other options
 

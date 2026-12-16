@@ -5,14 +5,14 @@
  * tests/test_model_body.py checks that this file's shape and weights are
  * the ones its scripts and design make.
  *
- * Still to come, with what they check: his whole face and its look-at by
- * expression (M3), and his props and clips (M4 on).
+ * Still to come, with what they check: his props and clips (M4 on).
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { MToonMaterial } from "@pixiv/three-vrm";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { HEAD_SHARE_PITCH, HEAD_SHARE_YAW, MAX_PITCH, MAX_YAW } from "./look";
 import type { VrmActor } from "./VrmActor";
 import { checkShape, checkShapeFits } from "./shapeChecks";
 import { fritzBytes, glbParts, standInForImages } from "./testModels";
@@ -102,40 +102,76 @@ describe("his own body", () => {
     }
   });
 
-  it("shows his voice and his mood on his glyphs", async () => {
+  /** His face as it shows: each layer's glow, how large its picture is
+   * drawn, and where the picture's middle is, as he is seen from the front. */
+  function shows(actor: VrmActor) {
+    const layers = meshes(actor).filter((m) => m.name.startsWith("Glyph"));
+    return Object.fromEntries(layers.map(({ name, material }) => {
+      const { emissive, emissiveIntensity, emissiveMap } = material as THREE.MeshStandardMaterial;
+      const { offset, repeat } = emissiveMap!;
+      // Sampled at uv x repeat + offset, in glTF's axes, whose v runs down.
+      const move = [(0.5 - offset.x) / repeat.x - 0.5, 0.5 - (0.5 - offset.y) / repeat.y];
+      return [name, { glow: emissive.r * emissiveIntensity, size: [1 / repeat.x, 1 / repeat.y], move }];
+    }));
+  }
+
+  it("shows each of his expressions on his glyphs, as his design has it", async () => {
+    const { expressions: asked, layers } = design("face");
+    // As the desk sets them: his eyes turn this far once his head has its share.
+    const gaze = { lookLeft: [1, 0], lookRight: [-1, 0], lookUp: [0, 1], lookDown: [0, -1] } as Record<string, number[]>;
+    expect(Object.keys(asked).sort()).toEqual(["aa", "blink", "happy", "sad", "surprised", ...Object.keys(gaze)].sort());
+    for (const name of [null, ...Object.keys(asked)]) {
+      const actor = await load();
+      const looks = gaze[name ?? ""];
+      if (looks) actor.setLook({ yaw: MAX_YAW * looks[0]!, pitch: MAX_PITCH * looks[1]! });
+      else if (name === "aa") actor.setMouth(1);
+      else if (name) actor.setFace([{ names: [name], weight: 1 }]);
+      for (let i = 0; i < 90; i++) actor.update(1 / 30);
+      const now = shows(actor);
+      expect(Object.keys(now).sort()).toEqual(layers.map((l: { name: string }) => l.name).sort());
+      for (const layer of layers) {
+        const { glow = layer.glow, size = 1, move = [0, 0] } = asked[name ?? ""]?.[layer.name] ?? {};
+        const got = now[layer.name]!;
+        const what = `${name ?? "at rest"}, ${layer.name}`;
+        expect(got.glow, what).toBeCloseTo(glow, 5);
+        [size].flat().concat(size).slice(0, 2).forEach((s: number, n: number) => expect(got.size[n], what).toBeCloseTo(s, 2));
+        move.forEach((m: number, n: number) => expect(got.move[n], what).toBeCloseTo(m, 2));
+      }
+    }
+  });
+
+  it("looks from the middle of his face", async () => {
     const actor = await load();
-    const ring = meshes(actor).find((m) => m.name === "GlyphRing")!.material as THREE.MeshStandardMaterial;
-    const now = () => [ring.emissive.r * ring.emissiveIntensity, ring.emissiveMap!.repeat.x];
-    const drawn = (mouth: number, happy: number) => {
-      actor.setMouth(mouth);
-      actor.setFace([{ names: ["happy"], weight: happy }]);
-      actor.update(1 / 30);
-      return now();
-    };
-    const face = design("face");
-    const [rest, size] = drawn(0, 0);
-    expect(rest).toBeCloseTo(face.glow);
-    expect(size).toBeCloseTo(1);
-    expect(drawn(1, 0)[1], "speaking").toBeCloseTo(face.binds.aa.scale);
-    const [glow, shut] = drawn(0, 1);
-    expect(glow, "happy").toBeCloseTo(face.binds.happy.glow);
-    expect(shut).toBeCloseTo(1);
+    actor.update(0);
+    const core = meshes(actor).find((m) => m.name === "GlyphCore") as THREE.SkinnedMesh;
+    actor.vrm.scene.updateMatrixWorld(true);
+    const at = new THREE.Vector3();
+    const { uv } = core.geometry.attributes as Record<string, THREE.BufferAttribute>;
+    const middle = Array.from({ length: uv!.count }, (_, i) => i).find((i) => Math.hypot(uv!.getX(i) - 0.5, uv!.getY(i) - 0.5) < 1e-4)!;
+    core.getVertexPosition(middle, at).applyMatrix4(core.matrixWorld);
+    const from = actor.vrm.lookAt!.getLookAtWorldPosition(new THREE.Vector3());
+    // The core lies that far behind it.
+    const { gap } = design("face").layers.find((l: { name: string }) => l.name === "GlyphCore");
+    expect(from.distanceTo(at)).toBeCloseTo(gap, 4);
+    expect(from.z, "in front of it").toBeGreaterThan(at.z);
   });
 
   it("turns his glyphs by the motion he is set to, and holds them still at none", async () => {
     const actor = await load();
-    const ring = meshes(actor).find((m) => m.name === "GlyphRing")!.material as THREE.ShaderMaterial;
+    const layers = design("face").layers as { name: string; turn?: { seconds: number; clockwise: boolean } }[];
+    const phases = () => layers.map(({ name }) =>
+      (meshes(actor).find((m) => m.name === name)!.material as THREE.ShaderMaterial).uniforms.uvAnimationRotationPhase.value as number);
     const turned = (motion: number) => {
       actor.setMotion(motion);
-      const from = ring.uniforms.uvAnimationRotationPhase.value as number;
+      const from = phases();
       for (let i = 0; i < 30; i++) actor.update(1 / 30);
-      return (ring.uniforms.uvAnimationRotationPhase.value as number) - from;
+      return phases().map((p, i) => p - from[i]!);
     };
-    const second = (2 * Math.PI) / design("face").ring.periodSeconds;
-    expect(Math.abs(turned(1))).toBeCloseTo(second, 5);
-    expect(turned(0)).toBe(0);
-    expect(Math.abs(turned(0.6))).toBeCloseTo(0.6 * second, 5);
-    expect(Math.abs(turned(1)), "its own speed again").toBeCloseTo(second, 5);
+    const second = layers.map(({ turn }) => (turn ? ((turn.clockwise ? 1 : -1) * 2 * Math.PI) / turn.seconds : 0));
+    expect(second.some((s) => s > 0) && second.some((s) => s < 0), "one way and the other").toBe(true);
+    for (const motion of [1, 0, 0.6, 1]) {
+      turned(motion).forEach((by, i) => expect(by, `${layers[i]!.name} at ${motion}`).toBeCloseTo(motion * second[i]!, 5));
+    }
   });
 });
 
@@ -407,11 +443,35 @@ describe("his own body's budgets", () => {
 
   it("glows, and only his glyphs: at full strength, through a picture, over a black that reflects nothing", () => {
     const glowing = json.materials.filter((m: { emissiveFactor?: number[] }) => (m.emissiveFactor ?? [0, 0, 0]).some((c) => c > 0));
-    expect(glowing.map((m: { name: string }) => m.name)).toEqual(["GlyphRing"]);
+    const layers = design("face").layers as { name: string; glow: number }[];
+    expect(glowing.map((m: { name: string }) => m.name).sort()).toEqual(layers.map((l) => l.name).sort());
     for (const m of glowing) {
+      const { glow } = layers.find((l) => l.name === m.name)!;
+      for (const c of m.emissiveFactor) expect(c, m.name).toBeCloseTo(glow, 5);
+      expect(m.pbrMetallicRoughness.baseColorFactor, m.name).toEqual([0, 0, 0, 1]);
+      expect(m.extensions.VRMC_materials_mtoon.shadeColorFactor, m.name).toEqual([0, 0, 0]);
+      // Read from its smaller copies (9987: between two of them), or its
+      // marks would flicker as they turn: on the desk they are that small.
+      expect(json.samplers[json.textures[m.emissiveTexture.index].sampler].minFilter, m.name).toBe(9987);
       // three.js multiplies the glow by this; absent, it is 1.
       expect(m.extensions.KHR_materials_emissive_strength?.emissiveStrength ?? 1, m.name).toBe(1);
       expect(m, m.name).toHaveProperty("emissiveTexture");
+    }
+  });
+
+  it("has only his moods light his glyphs: what moves fast never changes their glow", () => {
+    const lighting = expressions.filter(([, e]) => (e.materialColorBinds ?? []).length > 0).map(([name]) => name);
+    expect(lighting.sort()).toEqual(["happy", "sad", "surprised"]);
+  });
+
+  it("looks with his glyphs, as far as the desk turns his eyes", () => {
+    const { lookAt } = json.extensions.VRMC_vrm;
+    const { look } = design("face");
+    expect(lookAt.type).toBe("expression");
+    expect(look).toEqual({ yaw: MAX_YAW * (1 - HEAD_SHARE_YAW), pitch: MAX_PITCH * (1 - HEAD_SHARE_PITCH) });
+    for (const way of ["HorizontalInner", "HorizontalOuter", "VerticalDown", "VerticalUp"]) {
+      const inputMaxValue = way.startsWith("H") ? look.yaw : look.pitch;
+      expect(lookAt[`rangeMap${way}`], way).toEqual({ inputMaxValue, outputScale: 1 });
     }
   });
 

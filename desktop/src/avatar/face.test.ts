@@ -26,7 +26,7 @@ describe("his face for his mood", () => {
       alarmed: { names: ["surprised", "Surprised"], weight: 0.5 },
       weary: { names: ["sad"], weight: 0.4 },
     });
-    expect([IN_MS, OUT_MS]).toEqual([300, 1000]);
+    expect([IN_MS, OUT_MS]).toEqual([330, 1000]);
   });
 
   it("starts at his resting face, every expression at nothing", () => {
@@ -78,8 +78,8 @@ describe("his face for his mood", () => {
     run(f, IN_MS);
     const w = weights(f);
     expect(w.surprised).toBeCloseTo(0.5, 9);
-    // 300 of the 1000 ms out: 0.7 of the way still in, eased.
-    expect(w.happy).toBeCloseTo(0.4 * (0.7 * 0.7 * (3 - 2 * 0.7)), 6);
+    // 330 of the 1000 ms out: 0.67 of the way still in, eased.
+    expect(w.happy).toBeCloseTo(0.4 * (0.67 * 0.67 * (3 - 2 * 0.67)), 6);
   });
 
   it("dry, or none, is his resting face: the others go, and it sets nothing of its own", () => {

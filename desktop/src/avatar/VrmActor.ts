@@ -27,8 +27,8 @@ import type { Phase } from "./state";
 import type { FaceFor } from "./face";
 
 const RAD = Math.PI / 180;
-/** The eyes sit about this far above the head bone, in metres: where a
- * gaze starts on the page. */
+/** Where a gaze starts in a model whose file gives the head bone itself, or
+ * nothing to look with: this far above that bone, in metres. */
 const EYES_ABOVE_HEAD = 0.07;
 
 /** Breaths a minute at rest. */
@@ -86,10 +86,17 @@ export const OUTLINE_MIX = 0.35;
  * with a falloff of 1, which would spread the accent over half his body. */
 export const RIM_FRESNEL = 5;
 
+/** What his own body's build names the material of each layer of his face.
+ * They are authored to glow in grey, and take the theme's accent; whatever
+ * else glows on a model of the owner's keeps its own colour. */
+const GLYPH = /^Glyph/;
+
 /** An MToon material (three-vrm's), as far as the tint and the motion reach
  * into it. */
 interface Toon {
   isMToonMaterial: true;
+  name: string;
+  emissive: THREE.Color;
   outlineColorFactor: THREE.Color;
   parametricRimColorFactor: THREE.Color;
   parametricRimFresnelPowerFactor: number;
@@ -153,18 +160,21 @@ export class VrmActor {
   /** His shape standing at rest, in world metres (hitShape.ts): measured
    * once, from his own vertices. */
   private readonly rest: Band[];
-  /** Each material's picture that moves by itself (his glyph ring turns),
+  /** Each material's picture that moves by itself (his rings of glyphs turn),
    * with its own speed, which `setMotion` takes a share of. */
   private readonly moving: { m: Toon; speed: (typeof PICTURE_SPEEDS)[number]; own: number }[] = [];
   /** Each MToon material's own outline and rim, as the file has them:
    * every tint starts from these, so tints never compound. */
   private readonly authored = new WeakMap<Toon, Authored>();
+  /** Each layer of his face, with its own glow as the file has it. */
+  private readonly glyphs = new Map<Toon, THREE.Color>();
   /** The tint now, and the colours an expression owns: three-vrm puts those
    * back to the file's every frame (its colour binds), so the tint is laid on
    * them again after each update. */
-  private tint: { toward: THREE.Color; glow: THREE.Color } | null = null;
+  private tint: { toward: THREE.Color; glow: THREE.Color; accent: THREE.Color } | null = null;
   private boundRim = new Set<Toon>();
   private boundOutline = new Set<Toon>();
+  private boundGlyphs = new Set<Toon>();
 
   private constructor(
     readonly vrm: VRM,
@@ -177,6 +187,10 @@ export class VrmActor {
     if (vrm.lookAt) {
       vrm.lookAt.target = this.lookTarget;
       vrm.lookAt.autoUpdate = true;
+      // The add-on writes nothing but zeros for a maker who set none: he
+      // would look from his neck.
+      const from = vrm.lookAt.offsetFromHeadBone;
+      if (from.lengthSq() === 0) from.y = EYES_ABOVE_HEAD;
     }
     // Pose the bones now, so bounds() frames him standing, not in T-pose.
     vrm.humanoid?.update();
@@ -184,6 +198,7 @@ export class VrmActor {
     this.rest = restBands(vrm.scene, this.bounds());
     for (const m of this.toons()) {
       for (const speed of PICTURE_SPEEDS) if (m[speed] !== 0) this.moving.push({ m, speed, own: m[speed] });
+      if (GLYPH.test(m.name)) this.glyphs.set(m, m.emissive.clone());
     }
   }
 
@@ -267,10 +282,16 @@ export class VrmActor {
       }
     }
     this.vrm.update(dt);
-    if (this.tint) {
-      for (const m of this.boundRim) m.parametricRimColorFactor.add(this.tint.glow);
-      for (const m of this.boundOutline) m.outlineColorFactor.lerp(this.tint.toward, OUTLINE_MIX);
-    }
+    this.retint();
+  }
+
+  /** Lay the tint again on what three-vrm has just put back. His glyphs'
+   * glow is multiplied, so a mood's brighter or dimmer grey shows through. */
+  private retint(): void {
+    if (!this.tint) return;
+    for (const m of this.boundRim) m.parametricRimColorFactor.add(this.tint.glow);
+    for (const m of this.boundOutline) m.outlineColorFactor.lerp(this.tint.toward, OUTLINE_MIX);
+    for (const m of this.boundGlyphs) m.emissive.multiply(this.tint.accent);
   }
 
   /** Hold himself so from here on (null: standing). He eases into it over
@@ -380,17 +401,29 @@ export class VrmActor {
     for (const { m, speed, own } of this.moving) m[speed] = own * this.motion;
   }
 
-  /** Lean his MToon outlines toward `outline` and add `rim` (sRGB hex) to his
-   * rim light, `rimStrength` of it: always from the model's own colours, so
-   * a second tint replaces the first. Where the model's own rim is off
-   * (black), its falloff shows nothing, so the tint gives it a rim's
-   * (RIM_FRESNEL, no lift); a rim the model lights itself keeps its shape.
-   * Other materials are left alone. */
-  setTint(outline: string, rim: string, rimStrength: number): void {
+  /** Lean his MToon outlines toward `outline`, and light him in `accent`
+   * (both sRGB hex): `rimStrength` of it is added to his rim light, and his
+   * glyphs glow in it. Always from the model's own colours, so a second tint
+   * replaces the first. Where the model's own rim is off (black), its
+   * falloff shows nothing, so the tint gives it a rim's (RIM_FRESNEL, no
+   * lift); a rim the model lights itself keeps its shape. Other materials
+   * are left alone. It shows at once, mood and all: the page draws him
+   * straight after it. */
+  setTint(outline: string, accent: string, rimStrength: number): void {
+    // Whatever an expression is showing comes off first, so that what is
+    // read below is the model's own; `update` puts it back.
+    for (const e of this.vrm.expressionManager?.expressions ?? []) e.clearAppliedWeight();
     const toward = new THREE.Color(outline);
-    const glow = new THREE.Color(rim).multiplyScalar(rimStrength);
-    this.tint = { toward, glow };
+    const glow = new THREE.Color(accent).multiplyScalar(rimStrength);
+    this.tint = { toward, glow, accent: new THREE.Color(accent) };
     for (const m of this.toons()) {
+      const glyph = this.glyphs.get(m);
+      if (glyph) {
+        // No rim light: they are flat, so seen from the side it would lie
+        // over the whole of them.
+        m.emissive.copy(glyph).multiply(this.tint.accent);
+        continue;
+      }
       let own = this.authored.get(m);
       if (!own) {
         own = {
@@ -411,23 +444,37 @@ export class VrmActor {
     // expression registered since is seen.
     this.boundRim = new Set();
     this.boundOutline = new Set();
+    this.boundGlyphs = new Set();
     for (const e of this.vrm.expressionManager?.expressions ?? []) {
       for (const b of e.binds) {
         if (!(b instanceof VRMExpressionMaterialColorBind) || !isToon(b.material)) continue;
-        if (b.type === "rimColor") this.boundRim.add(b.material);
+        if (this.glyphs.has(b.material)) {
+          if (b.type === "emissionColor") this.boundGlyphs.add(b.material);
+        } else if (b.type === "rimColor") this.boundRim.add(b.material);
         else if (b.type === "outlineColor") this.boundOutline.add(b.material);
       }
     }
+    this.vrm.expressionManager?.update();
+    this.retint();
   }
 
-  /** The point `above` metres over his head bone (his eyes by default),
+  /** Where his gaze starts, in the world: the point his model's file gives,
+   * which turns with his head. */
+  private eyesAt(head: THREE.Object3D): THREE.Vector3 {
+    const at = head.getWorldPosition(new THREE.Vector3());  // which brings its matrix up to date
+    if (this.vrm.lookAt) return this.vrm.lookAt.getLookAtWorldPosition(at);
+    at.y += EYES_ABOVE_HEAD;
+    return at;
+  }
+
+  /** Where he looks from, or the point `above` metres over his head bone,
    * on a page `width` × `height` CSS pixels big, seen by `camera`: where a
-   * gaze toward the cursor starts, and (higher) what the bubble points at. */
-  headScreen(camera: THREE.Camera, width: number, height: number, above = EYES_ABOVE_HEAD): { x: number; y: number } {
+   * gaze toward the cursor starts, and what the bubble points at. */
+  headScreen(camera: THREE.Camera, width: number, height: number, above?: number): { x: number; y: number } {
     const head = this.vrm.humanoid?.getRawBoneNode("head");
     if (!head) return { x: width / 2, y: height / 4 };
-    const p = head.getWorldPosition(new THREE.Vector3());
-    p.y += above;
+    const p = above === undefined ? this.eyesAt(head) : head.getWorldPosition(new THREE.Vector3());
+    p.y += above ?? 0;
     p.project(camera);
     return { x: ((p.x + 1) / 2) * width, y: ((1 - p.y) / 2) * height };
   }
@@ -463,8 +510,7 @@ export class VrmActor {
   private placeLookTarget(): void {
     const head = this.vrm.humanoid?.getRawBoneNode("head");
     if (!head) return;
-    const origin = head.getWorldPosition(new THREE.Vector3());
-    origin.y += EYES_ABOVE_HEAD;
+    const origin = this.eyesAt(head);
     const yaw = this.eyes.yaw * RAD;
     const pitch = this.eyes.pitch * RAD;
     const out = this.lookTarget.position.set(

@@ -86,7 +86,7 @@ export function Appearance(props: AppearanceProps): JSX.Element {
           onChange={(v) => props.set("theme.mood", v)}
         />
       </Row>
-      <Row title="Accent" desc="His rim light, and this window's highlights.">
+      <Row title="Accent" desc="His face and his rim light, and this window's highlights.">
         <Segmented
           ariaLabel="Accent"
           accent

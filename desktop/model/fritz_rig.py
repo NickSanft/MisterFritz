@@ -20,7 +20,6 @@ from pathlib import Path
 
 DESIGN = Path(__file__).resolve().parent / "design"
 DISC_SIDES = 48
-DISC_GAP = 0.002    # the glyph disc lies this far behind the hollow's rim
 MAX_INFLUENCES = 4
 
 # His rig on his landmarks (design/rig.json, all rights reserved): the
@@ -303,16 +302,22 @@ def hollow_rim(table, sides):
     return out
 
 
-def disc(table, face):
-    """The glyph disc: a flat fan just behind the hollow's rim, leaning as
-    his face does, its UVs centred on (0.5, 0.5). Returns (verts, faces, uvs)."""
+def disc(table, face, layer):
+    """A glyph layer's own piece of the disc: flat, the layer's gap behind
+    the hollow's rim, leaning as his face does, and only as much of it as
+    the layer spans, so those behind show through the middle. Its UVs are
+    the whole disc's, centred on (0.5, 0.5). Returns (verts, faces, uvs)."""
     centre, across, up, out = face_plane(table)
-    centre = _sub(centre, _mul(out, DISC_GAP))
-    r = face["discRadius"]
-    verts, uvs = [centre], [(0.5, 0.5)]
+    centre = _sub(centre, _mul(out, layer["gap"]))
+    size, (inner, outer) = face["discRadius"] / 0.5, layer["span"]
+    around = [(math.cos(2 * math.pi * k / DISC_SIDES), math.sin(2 * math.pi * k / DISC_SIDES)) for k in range(DISC_SIDES)]
+    at = [(r * c, r * s) for r in ([outer, inner] if inner else [outer]) for c, s in around]
+    if not inner:
+        at.append((0.0, 0.0))
+    verts = [_add(centre, _add(_mul(across, u * size), _mul(up, v * size))) for u, v in at]
+    faces = []
     for k in range(DISC_SIDES):
-        th = 2 * math.pi * k / DISC_SIDES
-        c, s = math.cos(th), math.sin(th)
-        verts.append(_add(centre, _add(_mul(across, r * c), _mul(up, r * s))))
-        uvs.append((0.5 + 0.5 * c, 0.5 + 0.5 * s))
-    return verts, [(0, 1 + k, 1 + (k + 1) % DISC_SIDES) for k in range(DISC_SIDES)], uvs
+        a, b = k, (k + 1) % DISC_SIDES
+        faces.append((a, b, DISC_SIDES + b, DISC_SIDES + a) if inner else (a, b, DISC_SIDES))
+    return verts, faces, [(0.5 + u, 0.5 + v) for u, v in at]
+

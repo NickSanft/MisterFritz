@@ -98,6 +98,25 @@ describe("his tint", () => {
     expect(off.parametricRimColorFactor.b * at45).toBeLessThan(0.005);
   });
 
+  it("reads his own colours from under a mood that is showing when he is first tinted", async () => {
+    const tinted = async (happy: number) => {
+      const actor = await VrmActor.load(placeholderBytes(), () => 0.5);
+      const [m] = toons(actor);
+      m.parametricRimColorFactor.setRGB(0, 0, 0);
+      m.parametricRimFresnelPowerFactor = 1;
+      const expression = actor.vrm.expressionManager!.getExpression("happy")!;
+      expression.addBind(new VRMExpressionMaterialColorBind({ material: m, type: "rimColor", targetValue: new THREE.Color(1, 0, 0) }));
+      actor.setFace([{ names: ["happy"], weight: happy }]);
+      actor.update(1 / 30);
+      actor.setTint("#75694f", "#6D5BF0", 0.25);
+      return m;
+    };
+    const [calm, pleased] = [await tinted(0), await tinted(0.4)];
+    expect(calm.parametricRimFresnelPowerFactor).toBe(RIM_FRESNEL);
+    expect(pleased.parametricRimFresnelPowerFactor).toBe(RIM_FRESNEL);
+    expect(pleased.parametricRimColorFactor.r - calm.parametricRimColorFactor.r).toBeCloseTo(0.4, 6);
+  });
+
   it("keeps the tint on colours an expression owns, which three-vrm resets every frame", async () => {
     const actor = await VrmActor.load(placeholderBytes(), () => 0.5);
     const [rimmed, outlined] = toons(actor);

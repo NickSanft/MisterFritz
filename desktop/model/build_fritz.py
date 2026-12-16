@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Nick Sanft
 """Build Fritz's VRM headless, in Blender 5.2.5 with the VRM add-on 4.10.5
-(plan 18, How he is built). M2b: his clothed figure, box-modelled from the
+(plan 18, How he is built): his clothed figure, box-modelled from the
 proportion table and his garments' data (fritz_body.py), in his own flat
 colours and outlined (fritz_palette.py), on the humanoid armature with helper
-bones at his shoulders and elbows, and one glyph ring that turns, with an
-`aa` and a `happy` bind.
+bones at his shoulders and elbows, and his face: three layers of glyphs that
+his expressions move and light (fritz_glyphs.py).
 
 Run it through run.py, which keeps Blender's arguments in the safe order.
 Its own arguments, after Blender's "--":
@@ -137,6 +137,9 @@ def make_armature(bones, omit):
 
     ext = data.vrm_addon_extension
     ext.spec_version = "1.0"
+    # Unsaid, the add-on takes it for one of its first version's, and turns
+    # where he looks from into that version's axes as it exports him.
+    ext.addon_version = tuple(int(n) for n in ADDON.split("."))
     humanoid = ext.vrm1.humanoid
     humanoid.human_bones.initial_automatic_bone_assignment = False
     for b in bones:
@@ -233,16 +236,56 @@ def skinned(name, arm, verts, faces, weights, materials, uvs, of=None, sharp=(),
     return obj
 
 
-def glyph_image(face):
+def glyph_image(face, layer):
     n = face["texture"]
-    grey = fritz_glyphs.ring_texture(face)
-    img = bpy.data.images.new("GlyphRing", n, n, alpha=False)
+    grey = fritz_glyphs.texture(face, layer)
+    img = bpy.data.images.new(layer["name"], n, n, alpha=False)
     rgba = []
     for g in grey:
         rgba += (g, g, g, 1.0)
     img.pixels.foreach_set(rgba)
     img.pack()
     return img
+
+
+def faced(arm, table, face, palette):
+    """His face: each layer of glyphs on its own piece of the disc, glowing
+    over black; what each of his expressions does to them; and where he
+    looks from. Returns how many vertices it has."""
+    black, made, count = linear(palette["glyphBase"]), {}, 0
+    for layer in face["layers"]:
+        glyph = made[layer["name"]] = mtoon(layer["name"], black, black, layer["glow"])
+        mt = glyph.vrm_addon_extension.mtoon1
+        mt.emissive_texture.index.source = glyph_image(face, layer)
+        # On the desk his face is a tenth of its picture's size, or less: read
+        # without its smaller copies, its marks would flicker as they turn.
+        mt.emissive_texture.index.sampler.min_filter = "LINEAR_MIPMAP_LINEAR"
+        mt.extensions.vrmc_materials_mtoon.uv_animation_rotation_speed_factor = fritz_glyphs.turn_speed(layer)
+        verts, faces, uvs = fritz_rig.disc(table, face, layer)
+        skinned(layer["name"], arm, verts, faces, [{"head": 1.0}] * len(verts), [glyph], uvs)
+        count += len(verts)
+
+    vrm = arm.data.vrm_addon_extension.vrm1
+    for name, changes in face["expressions"].items():
+        expression = getattr(vrm.expressions.preset, snake(name))
+        for layer, change in changes.items():
+            if "size" in change or "move" in change:
+                bind = expression.texture_transform_binds.add()
+                bind.material = made[layer]
+                bind.scale, bind.offset = fritz_glyphs.shift(change)
+            if "glow" in change:
+                bind = expression.material_color_binds.add()
+                bind.material, bind.type = made[layer], "emissionColor"
+                bind.target_value = (*(change["glow"],) * 3, 1.0)
+
+    look = vrm.look_at
+    own = arm.data.bones["head"].matrix_local.inverted()
+    look.offset_from_head_bone = own @ Vector(blender_xyz(fritz_rig.face_plane(table)[0]))
+    look.type = "expression"
+    for way, most in (("horizontal_inner", "yaw"), ("horizontal_outer", "yaw"), ("vertical_down", "pitch"), ("vertical_up", "pitch")):
+        reach = getattr(look, f"range_map_{way}")
+        reach.input_max_value, reach.output_scale = face["look"][most], 1.0
+    return count
 
 
 def sprung(arm, table, springs):
@@ -288,20 +331,7 @@ def build(table, garments, face, palette, springs, meta, omit):
             of=[fritz_palette.material(palette, tag) for tag in him.tags], sharp=crisp,
             normals=fritz_mesh.leaning(him, [e for e in him.sharp if e not in crisp]))
 
-    glyph = mtoon("GlyphRing", linear(palette["glyphBase"]), linear(palette["glyphBase"]), face["glow"])
-    mt = glyph.vrm_addon_extension.mtoon1
-    mt.emissive_texture.index.source = glyph_image(face)
-    mt.extensions.vrmc_materials_mtoon.uv_animation_rotation_speed_factor = fritz_glyphs.turn_speed(face)
-    dverts, dfaces, duvs = fritz_rig.disc(table, face)
-    skinned("GlyphRing", arm, dverts, dfaces, [{"head": 1.0}] * len(dverts), [glyph], duvs)
-
-    preset = arm.data.vrm_addon_extension.vrm1.expressions.preset
-    bind = preset.aa.texture_transform_binds.add()
-    bind.material = glyph
-    bind.scale, bind.offset = fritz_glyphs.centred(face["binds"]["aa"]["scale"])
-    glow = face["binds"]["happy"]["glow"]
-    bind = preset.happy.material_color_binds.add()
-    bind.material, bind.type, bind.target_value = glyph, "emissionColor", (glow, glow, glow, 1.0)
+    glyphs = faced(arm, table, face, palette)
 
     m = arm.data.vrm_addon_extension.vrm1.meta
     m.vrm_name, m.version, m.copyright_information = meta["name"], meta["version"], meta["copyright"]
@@ -312,7 +342,7 @@ def build(table, garments, face, palette, springs, meta, omit):
     m.credit_notation = meta["creditNotation"]
     m.allow_redistribution = meta["allowRedistribution"]
     m.modification = meta["modification"]
-    print(f"Built: {len(him.verts) + len(dverts)} vertices, {len(arm.data.bones)} bones.", flush=True)
+    print(f"Built: {len(him.verts) + glyphs} vertices, {len(arm.data.bones)} bones.", flush=True)
     return arm
 
 
