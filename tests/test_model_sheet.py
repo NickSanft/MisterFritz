@@ -36,7 +36,7 @@ def table() -> dict:
 class TestTheTableIsHis(unittest.TestCase):
     """Plan 18's brief, § The look: about 1.9 m and eight and a half heads
     tall, with long forearms and fingers, a narrow waist and high shoulders,
-    the tails falling to the back of the knee."""
+    the tails falling to the middle of the calf."""
 
     @classmethod
     def setUpClass(cls):
@@ -78,9 +78,12 @@ class TestTheTableIsHis(unittest.TestCase):
     def test_his_legs_are_long(self):
         self.assertGreaterEqual(self.m["crotch"] / self.m["height"], 0.47)
 
-    def test_his_tails_fall_to_the_back_of_his_knee(self):
-        self.assertLessEqual(self.m["knee"], self.m["tailsHem"])
-        self.assertLessEqual(self.m["tailsHem"], self.m["knee"] + 0.04)
+    def test_his_tails_fall_to_the_middle_of_his_calf_and_show_past_his_legs(self):
+        """From the front too, which the owner asked for."""
+        calf, cut = self.t["joints"]["calfL"], self.t["garment"]
+        self.assertAlmostEqual(self.m["tailsHem"], calf[1], delta=0.03)
+        self.assertGreater(cut["vent"] + cut["tailsWidth"], calf[0] + calf[3] + 0.05)
+        self.assertLess(cut["vent"] + cut["tailsPart"], calf[0] + calf[3])          # his legs show between them, no more
 
     def test_his_hollow_is_in_his_face(self):
         head, hollow = self.t["head"], self.t["hollow"]
@@ -128,7 +131,8 @@ class TestABrokenTableIsRefused(unittest.TestCase):
             t["joints"].pop("kneeL")
             t["chains"][3] = ["hipL", "calfL", "ankleL", "heelL"]
         self.assertEqual("no joint 'kneeL', which the sheet measures", self.broken(no_knee))
-        self.assertIn("'cuff'", self.broken(lambda t: t["garment"].pop("cuff")))
+        for part in ("cuff", "tailsPart", "tailsRound"):
+            self.assertIn(repr(part), self.broken(lambda t: t["garment"].pop(part)))
         self.assertIn("'chin'", self.broken(lambda t: t["head"].pop("chin")))
         self.assertIn("'inset'", self.broken(lambda t: t["hollow"].update(inset="deep")))
         self.assertIn("buttons", self.broken(lambda t: t["garment"]["buttons"].update(y=[])))
@@ -304,8 +308,44 @@ class TestTheSheet(unittest.TestCase):
         self.assertIn("Height 1.90 m, 8.5 heads of 22.4 cm", text)
         self.assertIn("his neck 10.3 cm to his shoulders", text)
         self.assertIn("Shoulders 0.44 m, chest 0.32 m, waist 0.24 m, hips 0.31 m.", text)
-        self.assertIn("Coat tails to 0.548 m", text)
+        self.assertIn("Coat tails to 0.380 m, the middle of his calf.", text)
         self.assertIn("forearm 0.292 m (15.4%)", text)
+
+    def test_his_coats_tails_part_flare_and_are_rounded_off(self):
+        g, js = self.t["garment"], self.t["joints"]
+        his_right, his_left = ms.coat_tails(self.t, "back")
+        self.assertEqual([(-x, y) for x, y in his_right], his_left)
+        self.assertEqual(ms.coat_tails(self.t, "front"), [his_right, his_left])
+        inner, hem = his_left[1:4], his_left[4:]
+        self.assertEqual(inner[0], (g["vent"], g["cutaway"]))
+        self.assertEqual(inner[1], (g["vent"], js["hips"][1]))                  # parted by the vent alone, to his hips
+        self.assertAlmostEqual(inner[2][0], g["vent"] + g["tailsPart"] / 4)     # then by more and more
+        self.assertAlmostEqual(hem[0][0], g["vent"] + g["tailsPart"])
+        self.assertEqual(hem[0][1], g["tailsHem"])
+        self.assertAlmostEqual(hem[-1][0], g["vent"] + g["tailsWidth"])
+        self.assertAlmostEqual(hem[-1][1], g["tailsHem"] + g["tailsRound"])
+        (behind,) = ms.coat_tails(self.t, "side")
+        self.assertAlmostEqual(behind[2][0], g["tailsBack"])
+        self.assertAlmostEqual(behind[-1][0], g["tailsHemFront"])
+        self.assertLess(max(x for x, _ in hem), g["vent"] + g["tailsWidth"] + 0.01)
+        for run in (hem, behind[2:]):
+            rise = [b[1] - a[1] for a, b in zip(run, run[1:])]
+            self.assertEqual(rise, sorted(rise))                                # rounded, not cut straight
+            self.assertGreater(rise[0], 0)
+
+    def test_his_coats_tails_are_drawn_behind_and_from_the_side(self):
+        drawn = {g.get("id"): [[tuple(map(float, p.split(","))) for p in e.get("points").split()]
+                               for e in g.iter() if e.get("class") == "tails"]
+                 for g in self.root.iter(f"{SVG}g") if g.get("class") == "view"}
+        self.assertEqual(drawn["front"], [])
+        for view in ("side", "back"):
+            want = ms.coat_tails(self.t, view)
+            self.assertEqual(len(drawn[view]), len(want))
+            for got, tail in zip(drawn[view], want):
+                (x0, y0), (h0, v0) = got[0], tail[0]
+                for (x, y), (h, v) in zip(got, tail, strict=True):      # as large as the figure, and no other shape
+                    self.assertAlmostEqual(x - x0, (h - h0) * ms.SCALE, delta=0.02)
+                    self.assertAlmostEqual(y - y0, (v0 - v) * ms.SCALE, delta=0.02)
 
     def test_a_guide_at_every_head_unit_from_his_crown(self):
         """Counted down from the crown, as figures are measured: 1 falls on

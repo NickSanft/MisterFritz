@@ -115,6 +115,12 @@ class TestTheTablesOutline(unittest.TestCase):
         for name in ("height", "waist", "hips", "crotch"):
             self.assertLessEqual(abs(got[name] - want[name]), slack, name)
 
+    def test_a_finger_out_of_place_is_read_too(self):
+        """Outside his hand, where no tail can be, down to half a metre."""
+        x = self.t["joints"]["fingertipsL"][0] + 0.04
+        longer = bytes(box(bytearray(self.front), x - 0.005, x + 0.005, 0.5, 0.75))
+        self.assertAlmostEqual(fr.silhouette_measures(longer, self.straight, self.t)["fingertips"], 0.5, delta=fr.pixel())
+
     def test_his_arms_hide_his_chest_at_rest_but_not_in_the_t_pose(self):
         chest = self.t["joints"]["chest"][1]
         self.assertGreater(fr.run_width(self.front, chest), 1.2 * sheet.measures(self.t)["chest"])
@@ -157,16 +163,18 @@ class TestTheTablesOutline(unittest.TestCase):
                 self.assertAlmostEqual(sum(row) * fr.pixel(), 2 * x, delta=2 * fr.pixel())      # the outline holds it
 
     def test_his_coats_tails_hang_in_the_outline(self):
-        """From behind they fill the gap between his legs but for the vent,
-        down to the hem; from the side they stand out behind him."""
+        """From the front and behind they stand out on both sides of his
+        legs, down to where their hem is rounded off, and part between them;
+        from the side they stand out behind him."""
         cut = self.t["garment"]
         above, below = cut["tailsHem"] + 0.02, cut["tailsHem"] - 0.02
-        wide = cut["vent"] + cut["tailsWidth"]
-        self.assertEqual(fr.run_width(self.front, above), 0.0)          # the vent
-        for h in (cut["vent"] + 0.003, -cut["vent"] - 0.003):
-            self.assertGreater(fr.run_width(self.front, above, h), 0.1)
-            self.assertEqual(fr.run_width(self.front, below, h), 0.0)
-        self.assertGreater(fr.run_width(self.front, above, wide - 0.003), 0.0)
+        wide, edge = cut["vent"] + cut["tailsWidth"], cut["tailsHem"] + cut["tailsRound"]
+        for side in (1, -1):
+            self.assertGreater(fr.run_width(self.front, edge + 0.005, side * (wide - 0.004)), 0.1)     # with his leg
+            self.assertEqual(fr.run_width(self.front, above, side * (wide - 0.004)), 0.0)
+            self.assertEqual(fr.run_width(self.front, below, side * 0.15), 0.0)
+        for y in (0.9, 0.7, 0.5, above):
+            self.assertEqual(fr.run_width(self.front, y), 0.0, y)         # the vent, wider all the way down
         side = fr.outline(self.t, "side")
         self.assertGreater(fr.run_width(side, above, cut["tailsBack"] + 0.003), 0.0)
         self.assertEqual(fr.run_width(side, above, cut["tailsBack"] - 0.006), 0.0)
@@ -203,9 +211,12 @@ class TestReadingASilhouette(unittest.TestCase):
         self.assertEqual(fr.run_width(bytes(m), 1.0, 0.32), 0.0)
         self.assertEqual(fr.run_width(bytes(m), 1.0, 0.2 + fr.pixel() / 2), 0.0)   # just past his edge
         self.assertAlmostEqual(fr.run_width(bytes(m), 0.4, 0.32), 0.05, delta=1e-9)
-        self.assertAlmostEqual(fr.lowest(bytes(m), 0.28, 0.4), 0.2, delta=1e-9)
-        self.assertAlmostEqual(fr.lowest(bytes(m), -0.1, 0.1), 0.5, delta=1e-9)
-        self.assertIsNone(fr.lowest(bytes(m), -0.45, -0.4))
+        self.assertAlmostEqual(fr.lowest(bytes(m), 0.28, 0.4, 0.4), 0.2, delta=1e-9)
+        self.assertAlmostEqual(fr.lowest(bytes(m), -0.1, 0.1, 1.0), 0.5, delta=1e-9)
+        self.assertIsNone(fr.lowest(bytes(m), -0.45, -0.4, 0.4))
+        self.assertIsNone(fr.lowest(bytes(m), 0.28, 0.4, 0.9))          # nothing there at that height
+        box(m, 0.3, 0.35, 0.05, 0.1)                # his coat's tail, apart from his hand
+        self.assertAlmostEqual(fr.lowest(bytes(m), 0.28, 0.4, 0.4), 0.2, delta=1e-9)
         self.assertAlmostEqual(fr.run_bottom(bytes(m)), 0.5, delta=1e-9)
 
     def test_an_oval(self):

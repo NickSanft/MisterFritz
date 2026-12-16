@@ -76,14 +76,11 @@
     "under": 0.004,
     "sweep": 1.6,
     "front": [[1.246, 32], [1.16, 5], [1.1, -11], [1.045, -21], [0.98, -26]],
-    "part": 0.014,
-    "taper": 0.018,
-    "hemRound": 0.05,
     "rows": 14,
     "columns": 7,
     "bones": ["leftTail1", "leftTail2", "leftTail3", "leftTailEnd"],
-    "joints": [1.19, 0.985, 0.78, 0.575],
-    "line": 0.35
+    "joints": [1.19, 0.935, 0.68, 0.425],
+    "line": 0.1
   },
   "collars": {
     "shirt": {"bottom": 1.59, "lift": 0.005, "spread": [0.0, 0.0], "thickness": 0.004, "gap": 14, "drop": 0.01, "rise": 0.03},

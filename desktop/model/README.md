@@ -34,9 +34,10 @@ spring bones. The rest of his face comes in M3.
   capsules his legs are to it, and each chain of bones with its springs'
   settings and how far each may turn. The app's own three-vrm does the
   swinging, so its tests check that (`desktop/src/avatar/fritzModel.test.ts`).
-  A tail meets his legs only along its middle, so its front edge goes into a
-  leg swung back more than 35°, moved out more than 5°, or crossed behind
-  him: a clip keeps within that. No Blender either.
+  A tail meets his legs only along its bones, so its front edge goes into a
+  leg that moves too far: a clip keeps it within 35° back, or 30° back and
+  5° out together, or 10° out alone, or 25° back and 15° across behind him.
+  No Blender either.
 - `fritz_palette.py`: his colours, as small pictures of swatches: one lit,
   one in shade, and one of how much of its width each garment's outline has.
   Each face samples the middle of its garment's swatch, so all of them take

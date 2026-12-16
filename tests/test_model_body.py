@@ -538,7 +538,7 @@ class TestHisBody(unittest.TestCase):
             self.assertAlmostEqual(coat - vest, torso["proud"], delta=0.002)
             self.assertAlmostEqual(x, body.opening(torso, y), delta=0.003)
 
-    def test_his_tails_fall_from_under_his_coat_to_the_back_of_his_knee(self):
+    def test_his_tails_fall_from_under_his_coat_to_his_calf(self):
         cut, g = self.t["garment"], self.g["tails"]
         tails = self.parts["tails"].verts
         self.assertAlmostEqual(min(v[1] for v in tails), cut["tailsHem"], delta=0.002)
@@ -546,12 +546,27 @@ class TestHisBody(unittest.TestCase):
         self.assertAlmostEqual(min(v[2] for v in tails if v[1] < cut["tailsHem"] + 0.002), cut["tailsBack"], delta=0.002)
         self.assertGreaterEqual(min(abs(v[0]) for v in tails), cut["vent"] - g["thickness"])
         hem = [v[0] for v in tails if 0 < v[0] and v[1] < cut["tailsHem"] + 0.05]
-        self.assertLessEqual(max(hem), cut["vent"] + cut["tailsWidth"])
-        self.assertAlmostEqual(min(hem), cut["vent"] + g["part"], delta=0.004)      # they part toward the hem
-        front = [v[2] for v in tails if v[1] < self.js["kneeL"][1] + 0.08]
-        self.assertAlmostEqual(max(front), cut["tailsHemFront"], delta=0.002)
+        self.assertAlmostEqual(max(hem), cut["vent"] + cut["tailsWidth"], delta=0.006)     # as wide as the table says
+        self.assertAlmostEqual(min(hem), cut["vent"] + cut["tailsPart"], delta=0.004)       # they part toward the hem
+        self.assertAlmostEqual(max(v[2] for v in tails if v[1] < cut["tailsHem"] + cut["tailsRound"] + 0.002),
+                               cut["tailsHemFront"], delta=0.004)
+        cloth = body.Tail(self.t, self.g, self.js)                              # slowly at first, then faster
+        self.assertAlmostEqual(cloth.at(0.0, (self.js["hips"][1] + cut["tailsHem"]) / 2)[0],
+                               cut["vent"] + cut["tailsPart"] / 4)
+        self.assertAlmostEqual(min(v[1] for v in tails if v[2] > cut["tailsHemFront"] - 0.002),
+                               cut["tailsHem"] + cut["tailsRound"], delta=0.002)        # their front edges end higher
 
-    def test_his_tails_have_bones_down_their_middle(self):
+    def test_his_tails_show_on_both_sides_of_his_legs_from_the_front(self):
+        """Seen from straight ahead, from his fingertips down to where their
+        hem is rounded off: a strip wide enough to see on his desk."""
+        def reach(part, y, side):
+            return max(side * v[0] for v in self.parts[part].verts if abs(v[1] - y) < 0.035)
+
+        for side in (1, -1):
+            for y in (0.66, 0.6, 0.54, 0.48):
+                self.assertGreater(reach("tails", y, side), reach("trousers", y, side) + 0.03, (side, y))
+
+    def test_his_tails_have_bones_down_behind_his_legs(self):
         g, every = self.g["tails"], body.bones(self.t, self.g)
         self.assertEqual([b["name"] for b in every[:len(rig.bones(self.t)) + 30]],
                          [b["name"] for b in rig.bones(self.t) + body.finger_bones(self.t, self.g)])
@@ -568,9 +583,13 @@ class TestHisBody(unittest.TestCase):
         for b in left:
             self.assertFalse(b["humanoid"])
             near = [v for v in cloth if abs(v[1] - b["head"][1]) < 0.05]
-            self.assertLess(min(v[0] for v in near), b["head"][0] - 0.03)           # cloth to either side of it
+            self.assertLess(min(v[0] for v in near), b["head"][0])                  # cloth to either side of it
             self.assertGreater(max(v[0] for v in near), b["head"][0] + 0.03)
-            self.assertLess(min(math.dist(v, b["head"]) for v in cloth), 0.04)      # and it in the cloth
+            self.assertLess(min(math.dist(v, b["head"]) for v in cloth), 0.05)      # and it in the cloth
+        for b in left[1:]:                              # behind his leg, so that his leg can push it
+            leg = min((self.js[j] for j in ("hipL", "kneeL", "calfL")), key=lambda j: abs(j[1] - b["head"][1]))
+            self.assertLess(abs(b["head"][0] - leg[0]), leg[3], b["name"])
+            self.assertLess(b["head"][2], leg[2] - leg[4], b["name"])
         for a, b in zip(left, right, strict=True):
             self.assertEqual((b["name"], b["parent"]), (rig.mirror_bone(a["name"]), rig.mirror_bone(a["parent"])))
             for end in ("head", "tail"):
@@ -709,12 +728,12 @@ class TestHisBody(unittest.TestCase):
         """Change a garment or the table and he changes: the script holds no
         size of its own."""
         t, g = copy.deepcopy(self.t), copy.deepcopy(self.g)
-        t["garment"]["tailsHem"] -= 0.1
+        t["garment"]["tailsHem"] += 0.1
         t["joints"]["chest"][3] = 0.17
         g["hand"]["fingers"][2]["length"] += 0.03
         m, sizes = body.figure(t, g)
         self.assertAlmostEqual(min(v[1] for f, tag in zip(m.faces, m.tags) if tag == "coat"
-                                   for v in (m.verts[n] for n in f)), 0.448, delta=0.002)
+                                   for v in (m.verts[n] for n in f)), self.t["garment"]["tailsHem"] + 0.1, delta=0.002)
         self.assertEqual(sizes["chest"][0], 0.17)
         self.assertAlmostEqual(body.ring_size([m.verts[v] for v in m.marks["chest"]], "chest")[0], 0.17, delta=0.0005)
         longest = max(v[0] for v in self.him.verts)

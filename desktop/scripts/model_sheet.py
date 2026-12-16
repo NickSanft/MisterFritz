@@ -41,7 +41,7 @@ JOINTS = ("neckBase", "upperChest", "chest", "waist", "hips", "crotch", "shoulde
 HEAD = ("top", "chin", "widest", "z", "width", "chinWidth", "depth", "chinDepth")
 HOLLOW = ("y", "width", "height", "inset")
 GARMENT = ("collar", "vestSides", "vestPoints", "vestPoint", "cutaway", "tailsHem",
-           "tailsWidth", "vent", "tailsBack", "tailsHemFront", "sleeve", "cuff")
+           "tailsWidth", "tailsPart", "tailsRound", "vent", "tailsBack", "tailsHemFront", "sleeve", "cuff")
 
 
 def load(path: Path = TABLE) -> dict:
@@ -208,6 +208,24 @@ def shapes(t: dict, view: str) -> list[tuple[list[str], list[Quad], list[Disc]]]
     return parts
 
 
+def coat_tails(t: dict, view: str) -> list[list[tuple[float, float]]]:
+    """His coat's tails as polygons in a view's plane, in metres. The vent
+    parts them, and more toward the hem, which rises, rounded, from his
+    back's middle to each one's front edge."""
+    g, waist, hips = t["garment"], t["joints"]["waist"], t["joints"]["hips"]
+    low = g["tailsHem"]
+    round_it = [(k / 4, math.pi / 8 * k) for k in range(5)]
+    if view == "side":
+        deep = g["tailsHemFront"] - g["tailsBack"]
+        return [[(waist[2] - waist[4], g["cutaway"]), (hips[2] - hips[4], hips[1]),
+                 *((g["tailsHemFront"] - deep * math.cos(a), low + g["tailsRound"] * u * u) for u, a in round_it)]]
+    vent = [(g["vent"] + g["tailsPart"] * f * f, hips[1] + (low - hips[1]) * f) for f in (0.0, 0.5)]
+    hem = [(g["vent"] + g["tailsPart"] * (1 - u) + g["tailsWidth"] * math.sin(a), low + g["tailsRound"] * u * u)
+           for u, a in round_it]
+    return [[(side * x, y) for x, y in [(waist[3], g["cutaway"]), (g["vent"], g["cutaway"]), *vent, *hem]]
+            for side in (-1, 1)]
+
+
 def near(chain: list[str]) -> bool:
     """A chain all on his right: the side the side view sees, since he faces
     +z (right, on the sheet) with +x, his left, away from the eye."""
@@ -322,16 +340,13 @@ def svg(t: dict) -> str:
                 for y in (g["sleeve"], g["cuff"]):
                     out.append(_line(px(n, x - half_w, y), px(n, x + half_w, y), dash))
         if view == "back":
-            for side in (-1, 1):
-                pts = [px(n, side * g["vent"], g["cutaway"]), px(n, side * js["waist"][r], g["cutaway"]),
-                       px(n, side * (g["vent"] + g["tailsWidth"]), g["tailsHem"]),
-                       px(n, side * g["vent"], g["tailsHem"])]
+            for tail in coat_tails(t, view):
+                pts = [px(n, x, y) for x, y in tail]
                 out.append(f'<polygon class="tails" points="{_points(pts)}" fill="{OVERLAY}" '
                            f'fill-opacity="0.15" stroke="{OVERLAY}" stroke-width="1.6" stroke-dasharray="5 3"/>')
         if view == "side":
-            waist, hips, neck = js["waist"], js["hips"], js["neckBase"]
-            pts = [px(n, waist[2] - waist[4], g["cutaway"]), px(n, hips[2] - hips[4], hips[1]),
-                   px(n, g["tailsBack"], g["tailsHem"]), px(n, g["tailsHemFront"], g["tailsHem"])]
+            neck = js["neckBase"]
+            pts = [px(n, z, y) for z, y in coat_tails(t, view)[0]]
             out.append(f'<polyline class="tails" points="{_points(pts)}" {dash}/>')
             out.append(_line(px(n, neck[2] - neck[4], g["collar"]),
                              px(n, neck[2] - neck[4], js["upperChest"][1]), dash))
@@ -343,7 +358,7 @@ def svg(t: dict) -> str:
         f"(his head {m['head'] * 100:.1f} cm, his neck {m['neck'] * 100:.1f} cm to his shoulders). "
         f"Crotch at {m['crotch']:.3f} m ({m['crotch'] / height:.0%}), knee at {m['knee']:.2f} m.",
         f"Shoulders {m['shoulders']:.2f} m, chest {m['chest']:.2f} m, waist {m['waist']:.2f} m, "
-        f"hips {m['hips']:.2f} m. Coat tails to {m['tailsHem']:.3f} m, the back of the knee.",
+        f"hips {m['hips']:.2f} m. Coat tails to {m['tailsHem']:.3f} m, the middle of his calf.",
         f"Upper arm {m['upperArm']:.3f} m ({m['upperArm'] / height:.1%}), forearm {m['forearm']:.3f} m "
         f"({m['forearm'] / height:.1%}), hand {m['hand']:.3f} m ({m['hand'] / height:.1%}); "
         f"fingertips at {m['fingertips']:.3f} m.",

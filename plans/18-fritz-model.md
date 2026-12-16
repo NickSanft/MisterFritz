@@ -210,7 +210,7 @@ He also bows, fidgets, listens, and answers moods with his body.
 
 A style brief that the scripts build to, and that the renders are reviewed against.
 
-- **Silhouette.** About 1.9 m and eight and a half heads tall, with long forearms and fingers, a narrow waist and high shoulders. The tailcoat cuts away at the front at the waist and falls in two tails to the back of the knee. Even as a flat black shape, he should read as a butler.
+- **Silhouette.** About 1.9 m and eight and a half heads tall, with long forearms and fingers, a narrow waist and high shoulders. The tailcoat cuts away at the front at the waist and falls in two tails to the middle of the calf, parted and a little flared, so they show past his legs from the front too (to the back of the knee until the owner asked, 16 December 2026). Even as a flat black shape, he should read as a butler.
 - **Head.** A smooth, slightly long egg on a long neck: matte near-black (the `#0d0a16` family), with a rim lit by the theme's accent. Its front is an oval hollow, darker still. The glyphs sit a little below its surface, so they shift against the rim as he turns.
 - **Clothes.** MToon, flat colour, with authored shade colours and no photographic textures. The look needs about fourteen flat colours, so they share one palette-atlas material (a small texture of colour swatches, each part's UVs on its swatch) to stay within the material budget.
   - **Tailcoat:** black (`#0e0c10`). Satin-dark lapels, a shade lighter. Six silver buttons (`#c9c6d4`, with a bright shade) in two columns of three.
@@ -531,6 +531,9 @@ When an act says `place` with a card:
     As built, in two commits: his tails' springs, then the viewer and the poses. The limit is VRM's spherical one,
     not a hinge: he is seen from the front, where a tail swinging only forward and back hardly shows, so each may
     also swing a little out to its own side (and hardly at all in toward the other).
+    Then, as the owner saw nothing of them from the front, his tails were made longer and flared (§ The look),
+    and not let in toward each other at all. Next, in place of a viewer for developers alone, the owner asked for
+    a model of him in Settings that they can turn; the stills and the poses go with it.
   - Revisions continue until the owner is happy, each its own commit.
 - **M3, the face (model + desk, M).**
   - The glyph texture, the three layers, every bind above, and lookAt type expression.

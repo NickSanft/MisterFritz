@@ -531,7 +531,7 @@ class Tail:
                       [self.hips[1], *(r + g["lift"] + g["thickness"] for r in self.hips[3:]), self.hips[2]]]
 
     def hem(self, u):
-        return self.cut["tailsHem"] + self.g["hemRound"] * u * u
+        return self.cut["tailsHem"] + self.cut["tailsRound"] * u * u
 
     def at(self, u, y):
         """The point on its outside there."""
@@ -539,10 +539,10 @@ class Tail:
         rx, rz, z = rows_at(self.trunk, y)
         over = oval(y, rx, rz, z, [-90 + (rows_at(g["front"], y)[0] + 90) * u], self.square)[0]
         a = math.pi / 2 * u
-        fall = ((cut["tailsWidth"] - g["taper"]) * math.sin(a), y,
+        fall = (cut["tailsWidth"] * math.sin(a), y,
                 cut["tailsHemFront"] - (cut["tailsHemFront"] - cut["tailsBack"]) * math.cos(a))
         f = min(1.0, max(0.0, (hips - y) / (hips - cut["tailsHem"])))
-        apart = cut["vent"] + g["part"] * f * f * (1 - u)
+        apart = cut["vent"] + cut["tailsPart"] * f * f * (1 - u)
         return (apart + over[0] + (fall[0] - over[0]) * f, y, over[2] + (fall[2] - over[2]) * f)
 
     def weights(self, y):

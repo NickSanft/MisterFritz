@@ -162,23 +162,10 @@ def t_posed(table):
     return out
 
 
-def tails(table, view):
-    """His coat's tails as polygons, from the table's garment numbers: from
-    the side as the sheet draws them, from behind (and so from the front) as
-    wide as it draws them, parted by the vent."""
-    g, waist, hips = table["garment"], table["joints"]["waist"], table["joints"]["hips"]
-    if view == "side":
-        return [[(waist[2] - waist[4], g["cutaway"]), (hips[2] - hips[4], hips[1]),
-                 (g["tailsBack"], g["tailsHem"]), (g["tailsHemFront"], g["tailsHem"])]]
-    return [[(side * g["vent"], g["cutaway"]), (side * waist[3], g["cutaway"]),
-             (side * (g["vent"] + g["tailsWidth"]), g["tailsHem"]), (side * g["vent"], g["tailsHem"])]
-            for side in (1, -1)]
-
-
 def outline(table, view, straight=False):
     """The table's outline in a view, as the model sheet draws it (its
     chains' quads, its joints' ovals, the egg of his head and his coat's
-    tails), as a mask. Arms down, or in the T-pose (straight)."""
+    tails, which the sheet leaves out of its front view), as a mask. Arms down, or in the T-pose (straight)."""
     t = t_posed(table) if straight else table
     mask = bytearray(WIDTH * HEIGHT)
     for _, quads, discs in sheet.shapes(t, view):
@@ -186,7 +173,7 @@ def outline(table, view, straight=False):
             _polygon(mask, list(quad))
         for h, y, across, up in discs:
             _ellipse(mask, h, y, across, up)
-    for polygon in tails(table, view):
+    for polygon in sheet.coat_tails(table, view):
         _polygon(mask, polygon)
     head = table["head"]
     centre, axis = (head["z"], 1) if view == "side" else (0.0, 0)
@@ -243,13 +230,16 @@ def run_bottom(mask, h=0.0):
     return row_y((HEIGHT if end < 0 else end) - 1) - pixel() / 2
 
 
-def lowest(mask, h_lo, h_hi):
-    """The lower edge of the lowest pixel in the columns from h_lo to h_hi."""
+def lowest(mask, h_lo, h_hi, y):
+    """The lower edge of what is in the columns from h_lo to h_hi at y: the
+    last row down from there with a pixel in them, before one with none."""
     i0, i1 = _column(h_lo), _column(h_hi)
-    for j in range(HEIGHT - 1, -1, -1):
-        if any(mask[j * WIDTH + i0:j * WIDTH + i1 + 1]):
-            return row_y(j) - pixel() / 2
-    return None
+    foot = None
+    for j in range(_row(y), HEIGHT):
+        if not any(mask[j * WIDTH + i0:j * WIDTH + i1 + 1]):
+            break
+        foot = row_y(j) - pixel() / 2
+    return foot
 
 
 def silhouette_measures(rest_front, t_front, table):
@@ -259,8 +249,10 @@ def silhouette_measures(rest_front, t_front, table):
     j = table["joints"]
     shoulder, hand = j["shoulderL"], j["fingertipsL"]
     reach = sheet.reach(shoulder)
-    across = max(hand[3], hand[4]) * 2
-    if lowest(rest_front, hand[0] - across, hand[0] + across) is None:
+    # Down his hand from his knuckles, with room outside it for a finger out
+    # of place: inside and below it is his coat's tail.
+    tips = lowest(rest_front, hand[0] - hand[3] * 2, hand[0] + max(hand[3:]) * 2, j["knucklesL"][1])
+    if tips is None:
         raise ValueError("no hand in the silhouette where the table puts his left hand")
     return {
         "height": top(rest_front),
@@ -269,7 +261,7 @@ def silhouette_measures(rest_front, t_front, table):
         "waist": run_width(t_front, j["waist"][1]),
         "hips": widest(rest_front, j["hipL"][1], j["hips"][1]),
         "crotch": run_bottom(rest_front),
-        "fingertips": lowest(rest_front, hand[0] - across, hand[0] + across),
+        "fingertips": tips,
     }
 
 
