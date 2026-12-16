@@ -553,20 +553,23 @@ TOOL_NOTICES = {
 }
 
 
-def _framed_for_model(msg):
+def _framed_for_model(msg, just_asked: str = ""):
     """Re-apply a turn's framing on its way to the model.
 
     ask_stuff stores what the user actually said and parks the framing in
     additional_kwargs["ctx"]. This puts the two back together for the single
-    turn being answered. Returns the message unchanged when there is no ctx —
-    Fritz's own replies, and any turn checkpointed before this landed.
+    turn being answered, with what they had `just_asked` (_just_asked) if it
+    is shown no other way. Returns the message unchanged when there is
+    neither — Fritz's own replies, and any turn checkpointed before this
+    landed.
     """
     if msg is None:
         return None
     ctx = (getattr(msg, "additional_kwargs", None) or {}).get("ctx")
-    if not ctx or not isinstance(getattr(msg, "content", None), str):
+    about = "\n        ".join(filter(None, (ctx, just_asked)))
+    if not about or not isinstance(getattr(msg, "content", None), str):
         return msg
-    return HumanMessage(content=format_turn(msg.content, ctx))
+    return HumanMessage(content=format_turn(msg.content, about))
 
 
 def _now_iso() -> str:
@@ -1000,7 +1003,16 @@ _GW2_MARKS = ("gw2", "gw2_seen")
 # enough for "and karma?", and a tool can always be asked again. Past them,
 # it and the replies that saw it are shown no more, so the turns after are
 # kept, summarised and remembered as any others, and not marked for good.
+# And for how long: one given yesterday is no part of what is asked today,
+# and while it is shown he may not search the web, set a reminder or
+# remember anything.
 GW2_FOLLOW_UPS = 2
+GW2_SHOWN_S = 3600
+# How much of each question _just_asked repeats, and how long after.
+JUST_ASKED_MAX = 300
+JUST_ASKED_S = 24 * 3600
+# How a message no person typed is marked (additional_kwargs["by"]).
+BY_REMINDER = "reminder"
 
 
 def _marked(msg, marks=_GW2_MARKS) -> bool:
@@ -1014,15 +1026,79 @@ def _gw2_recent(messages: list) -> bool:
     return any(_marked(m, ("gw2",)) for m in replies)
 
 
-def _without_gw2(messages: list) -> list:
+def _age(msg) -> float | None:
+    """How many seconds ago a message was stamped (_now_iso). None for one
+    with no stamp that can be read."""
+    try:
+        at = datetime.datetime.fromisoformat((msg.additional_kwargs or {})["ts"])
+        return (datetime.datetime.now(datetime.timezone.utc) - at).total_seconds()
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _older_than(msg, seconds: float) -> bool:
+    """Whether a message is known to be older than that."""
+    age = _age(msg)
+    return age is not None and age > seconds
+
+
+# A number of two digits or more, or a smaller one of something counted
+# ("3 gold", "2k"); not the 4 of "T4", nor the 3 of "which 3".
+_FIGURE = re.compile(r"\d[\d.,'\s]*\d|\b\d(?=\s*(?:k|m|g|gold|gems?|thousand|million)\b)", re.IGNORECASE)
+
+
+def _just_asked(messages: list) -> str:
+    """For a turn whose window leaves out the Guild Wars 2 exchanges shortly
+    before it (_without_gw2): what the person asked in them, from the last
+    one a tool answered.
+
+    Without it, what stood before them looks like the last thing said: "that
+    isn't correct, please check", said of an answer that is left out, was
+    taken for one given the day before. It looks past GW2_FOLLOW_UPS
+    ordinary exchanges, so the turn after is told too, and past a message
+    that got no reply, or that a reminder sent.
+
+    Their own words alone, never the replies, and only for a turn the gate
+    is open to. That turn is an ordinary one, and what it says is kept, so a
+    figure in their words ("only 5,000 gold?"), which may be one he told
+    them, is left out."""
+    asked: list[str] = []
+    newest, passed = None, 0
+    for i in range(len(messages) - 2, 0, -1):
+        reply, question = messages[i], messages[i - 1]
+        if not isinstance(reply, AIMessage):
+            continue
+        if not _marked(reply):
+            passed += 1
+            if passed > GW2_FOLLOW_UPS:
+                break
+            continue
+        if not isinstance(question, HumanMessage) or question.additional_kwargs.get("by") == BY_REMINDER:
+            continue
+        newest = newest or reply
+        words = " ".join(_FIGURE.sub("(a number)", str(question.content)).split())
+        asked.insert(0, f'"{words[:JUST_ASKED_MAX]}"')
+        if _marked(reply, ("gw2",)):
+            break
+    if not asked or _older_than(newest, JUST_ASKED_S):
+        return ""
+    hours = max(0, round((_age(newest) or 0) / 3600))
+    when = f"About {hours} hour{'' if hours == 1 else 's'} ago" if hours else "Shortly before this message"
+    return (f"{when} they asked you, oldest first: {'; '.join(asked)}. You answered, but those answers are no "
+            "longer shown to you, as their Guild Wars 2 account was in view. If this message is about them, look "
+            "it up again rather than guess what you said.")
+
+
+def _without_gw2(messages: list, older_than: float | None = None) -> list:
     """The conversation without Guild Wars 2 in it: every reply marked
     (_GW2_MARKS), and the HumanMessage just before each, the question it
     answered. For a turn the GW2 gate is closed to, and for the summary,
     which every context reads back through memory. The checkpoint keeps
-    them; /forget conversation clears them."""
+    them; /forget conversation clears them. With `older_than`, only those
+    known to be older than that many seconds."""
     dropped: set[int] = set()
     for i, msg in enumerate(messages):
-        if isinstance(msg, AIMessage) and _marked(msg):
+        if isinstance(msg, AIMessage) and _marked(msg) and (older_than is None or _older_than(msg, older_than)):
             dropped.add(i)
             if i and isinstance(messages[i - 1], HumanMessage):
                 dropped.add(i - 1)
@@ -1206,6 +1282,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # profile names. Only on a turn of theirs (a reminder firing is not
     # them speaking) the gate is open to, and only that one; never kept
     # with the conversation.
+    asked = None
     if gw2_open and metadata.get("surface") != "scheduler":
         asked = gw2_tools.take_asked(user_id)
         if asked:
@@ -1221,14 +1298,21 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # marked so is shown only beside an answer it could have seen: once that
     # answer is out of the window (or trimmed), a turn shown the reply alone
     # would go unmarked, and pass on whatever it repeats; so then none is.
+    # A fresh answer brings none back that is past its time. A turn of theirs
+    # that is shown none, though the gate is open, is told what they had just
+    # asked (_just_asked), unless they ran a /gw2 command since: that is what
+    # they mean then.
     if not gw2_open or not _gw2_recent(messages):
         history = _history_window(_without_gw2(messages))
     else:
-        history = _history_window(messages)
+        history = _history_window(_without_gw2(messages, GW2_SHOWN_S))
         if any(isinstance(m, AIMessage) and _marked(m, ("gw2",)) for m in history):
             turn_flags.gw2_in_view = True
         elif any(isinstance(m, AIMessage) and _marked(m) for m in history):
             history = _history_window(_without_gw2(messages))
+    just_asked = ""
+    if gw2_open and not turn_flags.gw2_in_view and not asked and metadata.get("surface") != "scheduler":
+        just_asked = _just_asked(messages)
     if history:
         # history[-1] IS the current user turn — ask_stuff appended it before
         # the graph ran — so no separate ("user", ...) entry is needed, and
@@ -1237,11 +1321,11 @@ def executor(state: EnhancedState, config: RunnableConfig):
         # spend context on repeated boilerplate and carry stale per-turn
         # instructions forward.
         inputs = {"messages": [("system", system_prompt),
-                               *history[:-1], _framed_for_model(history[-1])]}
+                               *history[:-1], _framed_for_model(history[-1], just_asked)]}
     else:
         # Budget disabled, empty state, or a single oversized message.
         # Never send a system-prompt-only input to the model.
-        latest = _framed_for_model(messages[-1]) if messages else None
+        latest = _framed_for_model(messages[-1], just_asked) if messages else None
         inputs = {"messages": [("system", system_prompt),
                                ("user", latest.content if latest is not None else "")]}
 
@@ -1563,7 +1647,8 @@ def ask_stuff(
         # beside the content instead of inside it — see format_turn.
         "messages": [HumanMessage(
             content=base_prompt,
-            additional_kwargs={"ts": _now_iso(), "ctx": turn_context},
+            additional_kwargs={"ts": _now_iso(), "ctx": turn_context,
+                               **({"by": BY_REMINDER} if surface == "scheduler" else {})},
         )],
         "image_paths": [],
         "user_image_paths": user_image_paths,

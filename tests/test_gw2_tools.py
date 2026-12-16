@@ -10,7 +10,7 @@ import pathlib
 import sqlite3
 import typing
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 import httpx
@@ -2187,7 +2187,7 @@ class TestHistoryFollowsTheGate(_ExecutorCase):
         flags = mister_fritz._TurnFlags()
         _, agent, out = self.offered(messages=trimmed, turn_flags=flags, **_DM)
         self.assertNotIn("12 gems", self.shown(agent))
-        self.assertNotIn("enough for a sword", self.shown(agent))
+        self.assertIn('they asked you, oldest first: "enough for a sword?". You answered', self.shown(agent))
         self.assertIn("how many again?", self.shown(agent))
         self.assertFalse(flags.gw2_in_view)
         self.assertEqual(out["messages"][0].additional_kwargs.keys(), {"ts"})
@@ -2197,6 +2197,7 @@ class TestHistoryFollowsTheGate(_ExecutorCase):
             mister_fritz._AGENT_CACHE.clear()
             _, agent, out = self.offered(messages=whole, turn_flags=mister_fritz._TurnFlags(), **_DM)
         self.assertNotIn("12 gems", self.shown(agent))
+        self.assertIn('"enough for a sword?". You answered', self.shown(agent))
         self.assertEqual(out["messages"][0].additional_kwargs.keys(), {"ts"})
         # Beside it: shown both, and marked.
         flags = mister_fritz._TurnFlags()
@@ -2229,6 +2230,177 @@ class TestHistoryFollowsTheGate(_ExecutorCase):
         self.assertIn("bread?", shown)
         self.assertFalse(flags.gw2_in_view)
         self.assertEqual(out["messages"][0].additional_kwargs.keys(), {"ts"})
+
+    def sickles_then_fractals(self):
+        """The owner's chat of 15 December 2026: a question answered with no
+        tool the day before, then one a tool answered and two about it."""
+        return [HumanMessage(content="has anyone a sickle?", id="h0"), AIMessage(content="None, sir.", id="a0"),
+                HumanMessage(content="in their bags too?", id="h1"), _gw2_reply("In none of 9 bags.", id="a1"),
+                HumanMessage(content="the T4 fractals today?", id="h2"), _gw2_reply("The same as ever.", id="a2"),
+                HumanMessage(content="which  are\nthey?", id="h3"), _gw2_reply("Mistral.", mark="gw2_seen", id="a3"),
+                HumanMessage(content="there are three?", id="h4"), _gw2_reply("One, sir.", mark="gw2_seen", id="a4"),
+                HumanMessage(content="That is not correct. Can you check?", id="h5",
+                             additional_kwargs={"ctx": "User is texting from Discord (name: N)"})]
+
+    def test_the_turn_after_is_told_what_they_had_just_asked(self):
+        """He was shown the sickles and "That is not correct", and looked for
+        sickles again."""
+        self.save()
+        messages = self.sickles_then_fractals()
+        flags = mister_fritz._TurnFlags()
+        _, agent, out = self.offered(messages=messages, turn_flags=flags, **_DM)
+        *before, last = agent.seen["messages"][1:]
+        self.assertEqual([m.id for m in before], ["h0", "a0"])
+        self.assertIn("User is texting from Discord (name: N)\n", last.content)
+        self.assertIn('oldest first: "the T4 fractals today?"; "which are they?"; "there are three?". You', last.content)
+        self.assertLess(last.content.index("there are three?"), last.content.index("That is not correct."))
+        for theirs in ("In none of 9 bags", "same as ever", "Mistral", "One, sir"):
+            self.assertNotIn(theirs, self.shown(agent))
+        # An ordinary turn, as it was: it may look on the web, and is kept.
+        self.assertFalse(flags.gw2_in_view)
+        self.assertEqual(out["messages"][0].additional_kwargs.keys(), {"ts"})
+        # What is kept of theirs is what they said.
+        self.assertEqual(messages[-1].content, "That is not correct. Can you check?")
+
+    def test_nobody_else_is_told_it(self):
+        """Not a guild, nor someone with no key any more, nor a reminder,
+        which is not them speaking."""
+        messages = self.sickles_then_fractals()
+        for metadata in (_DM, _GUILD, {"surface": "scheduler", "private": True}):
+            mister_fritz._AGENT_CACHE.clear()
+            if metadata is not _DM:
+                self.save()
+            with self.subTest(metadata=metadata):
+                _, agent, _ = self.offered(messages=messages, **metadata)
+                for theirs in ("they asked you", "T4 fractals", "there are three?"):
+                    self.assertNotIn(theirs, self.shown(agent))
+                self.assertIn("That is not correct.", self.shown(agent))
+
+    def test_nor_a_turn_that_sees_the_exchanges_before_it(self):
+        messages = self.sickles_then_fractals()
+        for few in (messages[:3], messages[:1], []):
+            self.assertEqual(mister_fritz._just_asked(few), "")
+        self.save()
+        _, agent, _ = self.offered(messages=messages[:-2], **_DM)           # still in view
+        self.assertIn("The same as ever.", self.shown(agent))
+        self.assertNotIn("they asked you", self.shown(agent))
+
+    def test_the_two_turns_after_are_told_too(self):
+        """"I have checked, sir." "No, look again." was the sickles' once more."""
+        messages = self.sickles_then_fractals()
+        for more in range(4):
+            told = mister_fritz._just_asked(messages)
+            with self.subTest(more=more):
+                self.assertEqual('"the T4 fractals today?"; "which are they?"; "there are three?"' in told, more <= 2)
+                self.assertNotIn("sickle", told)
+                self.assertNotIn("not correct", told)
+            messages += [AIMessage(content="I have, sir."), HumanMessage(content="No, look again.")]
+
+    def test_a_turn_that_failed_hides_nothing(self):
+        """Its message is kept with no reply, and is shown as it is."""
+        messages = self.sickles_then_fractals()
+        again = [*messages, HumanMessage(content="Can you check, please?")]
+        self.assertEqual(mister_fritz._just_asked(again), mister_fritz._just_asked(messages))
+        self.assertIn('"there are three?"', mister_fritz._just_asked(again))
+        # One in the middle of them.
+        broken = [*messages[:6], HumanMessage(content="hello?"), *messages[6:]]
+        self.assertEqual(mister_fritz._just_asked(broken), mister_fritz._just_asked(messages))
+
+    def test_what_a_reminder_sent_is_not_theirs(self):
+        bins = HumanMessage(content="Time for the bins", additional_kwargs={"by": mister_fritz.BY_REMINDER})
+        messages = self.sickles_then_fractals()
+        for mark in ("gw2", "gw2_seen"):
+            with self.subTest(mark=mark):
+                self.assertEqual(mister_fritz._just_asked([*messages[:-1], bins, _gw2_reply(mark=mark), messages[-1]]),
+                                 mister_fritz._just_asked(messages))
+        self.assertEqual(mister_fritz._just_asked([bins, _gw2_reply(), messages[-1]]), "")
+
+    def test_no_figure_of_theirs_is_repeated(self):
+        """The turn told is an ordinary one, whose reply is kept: "only 5,000
+        gold?" says what his hidden answer did."""
+        for asked, told in (("only 5,000 gold?", "only (a number) gold?"), ("I'm 12 short", "I'm (a number) short"),
+                            ("3 gold or 2k karma", "(a number) gold or (a number)k karma"),
+                            ("1 million?", "(a number) million?"), ("5 000.50 left", "(a number) left"),
+                            ("which 3 T4 ones", "which 3 T4 ones")):
+            with self.subTest(asked=asked):
+                self.assertIn(f'first: "{told}". You',
+                              mister_fritz._just_asked([HumanMessage(content=asked), _gw2_reply(),
+                                                        HumanMessage(content="and?")]))
+        long = [HumanMessage(content="why " * 200), _gw2_reply(), HumanMessage(content="and?")]
+        self.assertLess(len(mister_fritz._just_asked(long)), 700)
+
+    def test_how_long_ago_is_said_and_a_day_old_is_not_told(self):
+        now = datetime.now(timezone.utc)
+        for minutes, when in ((-200, "Shortly before this message they"), (20, "Shortly before this message they"),
+                              (61, "About 1 hour ago they"), (19 * 60, "About 19 hours ago they"),
+                              (24 * 60 + 1, None)):
+            reply = _gw2_reply()
+            reply.additional_kwargs["ts"] = (now - timedelta(minutes=minutes)).isoformat(timespec="seconds")
+            told = mister_fritz._just_asked([HumanMessage(content="bags?"), reply, HumanMessage(content="and?")])
+            with self.subTest(minutes=minutes):
+                self.assertTrue(told.startswith(when) if when else told == "", told)
+
+    def test_how_long_ago_goes_by_the_last_of_them(self):
+        now = datetime.now(timezone.utc)
+        messages = self.sickles_then_fractals()
+        for at, minutes in ((5, 25 * 60), (7, 90), (9, 3)):
+            messages[at].additional_kwargs["ts"] = (now - timedelta(minutes=minutes)).isoformat(timespec="seconds")
+        self.assertTrue(mister_fritz._just_asked(messages).startswith("Shortly before this message they"))
+
+    def test_a_command_they_ran_since_is_what_they_mean(self):
+        """He is told of the command: "what am I missing for it?" is about
+        that, and not about what they asked before it."""
+        self.save()
+        self.addCleanup(gw2_tools.forget_asked, "discord-5")
+        with patch.object(gw2_tools, "take_asked", lambda user_id: "Guild Wars 2: just before this, they ran /gw2 x."):
+            _, agent, _ = self.offered(messages=self.sickles_then_fractals(), **_DM)
+        self.assertIn("they ran /gw2 x.", self.shown(agent))
+        self.assertNotIn("they asked you", self.shown(agent))
+
+    def test_a_fresh_answer_brings_back_none_past_its_time(self):
+        self.save()
+        now = datetime.now(timezone.utc)
+        messages = []
+        for ago, words in ((19 * 60, "5,000 gold, sir."), (2, "Nightmare, sir.")):
+            at = (now - timedelta(minutes=ago)).isoformat(timespec="seconds")
+            messages += [HumanMessage(content=f"asked {ago} ago"),
+                         AIMessage(content=words, additional_kwargs={"ts": at, "gw2": True})]
+        flags = mister_fritz._TurnFlags()
+        _, agent, _ = self.offered(messages=[*messages, HumanMessage(content="can I afford it?")],
+                                   turn_flags=flags, **_DM)
+        self.assertIn("Nightmare, sir.", self.shown(agent))
+        self.assertTrue(flags.gw2_in_view)
+        for old in ("5,000 gold", "asked 1140 ago"):
+            self.assertNotIn(old, self.shown(agent))
+
+    def test_told_it_too_when_the_message_alone_is_past_the_window(self):
+        self.save()
+        with patch.object(mister_fritz, "_history_window", lambda messages: []):
+            _, agent, _ = self.offered(messages=self.sickles_then_fractals(), **_DM)
+        self.assertIn('"there are three?"', self.shown(agent))
+        self.assertIn("That is not correct.", self.shown(agent))
+
+    def test_an_answer_an_hour_old_is_not_shown(self):
+        """The day before's sickles were in view still when the fractals were
+        asked about, which kept him off the web."""
+        self.save()
+        now = datetime.now(timezone.utc)
+        for ago, seen in ((59, True), (61, False), (19 * 60, False), (-5, True)):
+            at = (now - timedelta(minutes=ago)).isoformat(timespec="seconds")
+            messages = [HumanMessage(content="how many gems", id="h1"),
+                        AIMessage(content="12 gems, sir.", additional_kwargs={"ts": at, "gw2": True}, id="a1"),
+                        HumanMessage(content="the fractals today?", id="h2")]
+            flags = mister_fritz._TurnFlags()
+            mister_fritz._AGENT_CACHE.clear()
+            with self.subTest(ago=ago):
+                _, agent, _ = self.offered(messages=messages, turn_flags=flags, **_DM)
+                self.assertEqual("12 gems" in self.shown(agent), seen)
+                self.assertEqual(flags.gw2_in_view, seen)
+                self.assertEqual('they asked you, oldest first: "how many gems".' in self.shown(agent), not seen)
+                self.assertEqual("About 19 hours ago they" in self.shown(agent), ago == 19 * 60)
+        # One with no time that can be read goes by the count alone.
+        for stamp in ({}, {"ts": None}, {"ts": "t"}, {"ts": "2026-01-01T00:00:00"}):
+            self.assertFalse(mister_fritz._older_than(AIMessage(content="x", additional_kwargs=stamp), 1), stamp)
 
     def test_the_summary_never_holds_it(self):
         captured = []

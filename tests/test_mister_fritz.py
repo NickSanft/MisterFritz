@@ -926,6 +926,12 @@ class TestCheckpointStoresWhatTheUserSaid(unittest.TestCase):
         self.assertIn("nick", kw["ctx"])
         self.assertIn("ts", kw)
 
+    def test_a_reminder_is_kept_as_one(self):
+        """Nobody typed it, so no later turn is told they asked it."""
+        for surface, by in (("scheduler", mister_fritz.BY_REMINDER), ("discord", None)):
+            kw = self._captured_inputs("the bins", surface=surface)["messages"][0].additional_kwargs
+            self.assertEqual(kw.get("by"), by)
+
     def test_voice_terseness_does_not_enter_the_transcript(self):
         """A DISCORD_VOICE turn's "30 words or less" is an instruction for that
         turn. Stored in the content it would replay into every later text
