@@ -633,14 +633,20 @@ impl Fetches {
     /// Whether his voice is in `dir`, and how any fetch stands.
     #[must_use]
     pub fn status(&self, dir: &Path) -> Status {
+        // The fetch first: one that has ended has put every file in place,
+        // where one that ended after a look at them would read as a voice
+        // fetched with a file missing.
+        let (fetching, failed) = {
+            let s = self.state();
+            (s.fetching.clone(), s.failed.clone())
+        };
         let missing = kokoro_tts::Assets::in_dir(dir).missing();
-        let s = self.state();
         Status {
             installed: missing.is_empty(),
             size: pins().map(|p| p.size_for(&missing)).unwrap_or_default(),
             missing,
-            fetching: s.fetching.clone(),
-            failed: s.failed.clone(),
+            fetching,
+            failed,
         }
     }
 
@@ -1504,6 +1510,30 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         panic!("the fetch never ended");
+    }
+
+    /// A fetch that ends while its status is being read: either it is still
+    /// under way, or his files are there.
+    #[test]
+    fn a_fetch_just_ended_has_its_files() {
+        let d = scratch("ended");
+        fs::create_dir_all(&d).unwrap();
+        let fetches = Fetches::default();
+        let mut s = fetches.state();
+        s.fetching = Some(Progress::default());
+        let (asked, folder) = (fetches.clone(), d.clone());
+        let asking = std::thread::spawn(move || asked.status(&folder));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        for name in kokoro_tts::Assets::in_dir(&d).missing() {
+            let file = d.join(name);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, b"x").unwrap();
+        }
+        s.fetching = None;
+        drop(s);
+        let status = asking.join().unwrap();
+        assert!(status.fetching.is_some() || status.installed, "{status:?}");
+        let _ = fs::remove_dir_all(&d);
     }
 
     /// The fetch the button starts: one at a time, its progress told, its
