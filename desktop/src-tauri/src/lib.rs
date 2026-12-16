@@ -716,11 +716,12 @@ async fn open_his_panel(webview: tauri::Webview) -> Result<(), String> {
     .await
 }
 
-/// Open one of the setup's pages in the owner's browser, by its name.
+/// Open one of his pages (the setup's, and About's) in the owner's browser,
+/// by its name.
 #[tauri::command]
 async fn open_page(webview: tauri::Webview, which: String) -> Result<(), String> {
     from_the_control(webview.label())?;
-    waiting(move || setup::open(&setup::get()?.page(&which)?)).await
+    waiting(move || setup::open(&setup::address(&which)?)).await
 }
 
 /// Whether a brain the owner runs is answering on this PC already.

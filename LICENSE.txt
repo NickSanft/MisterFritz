@@ -1,0 +1,18 @@
+Mister Fritz
+Copyright (c) 2026 Nick Sanft
+
+You may install Mister Fritz and use him, free of charge.
+
+All other rights are reserved, in his code, his body and its design. Ask
+first if you want to sell him, pass on copies or changed versions of him,
+or use parts of him in something else. A file or folder of his that names
+a licence of its own is under that one instead.
+
+Parts of him are other people's, each under its own licence. They are
+listed, with their texts, in LICENSES.txt and brain\LICENSES.txt, beside
+the installed program. Nothing here takes away what those licences let
+you do. Where one is the GNU LGPL, that includes changing that library for
+your own use, and taking the program apart as far as that needs.
+
+He comes as he is, without warranty of any kind. As far as the law allows,
+nobody who made him answers for harm that comes of using him.

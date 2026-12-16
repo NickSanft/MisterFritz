@@ -4,6 +4,20 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 
 ---
 
+## Install
+
+**On a Windows PC, with the installer.** Download the newest `Mister-Fritz_…_x64-setup.exe` from [Releases](https://github.com/NickSanft/MisterFritz/releases) and run it. It installs both sides of him, for you alone and with no administrator: the figure on your desktop, and the brain behind him, with a Python of its own. His first run then asks for the rest, a step at a time: [Ollama](https://ollama.com/download/windows) and the models he thinks with, a Discord bot's token if you want him on your server, your settings, and a Guild Wars 2 key if you play. Any of it can wait: it is all in his settings afterwards.
+
+- **What it takes:** 64-bit Windows 11 (he hasn't been tried on 10), about 1.5 GB free while he installs and half that once he has, and about 3 to 20 GB for his models, which setup fetches when you say so. [System Requirements](#system-requirements) has what each asks of the graphics card.
+- **Windows will warn you.** The installer isn't signed, so SmartScreen says *Windows protected your PC*: choose *More info*, then *Run anyway*. Where Smart App Control is on, Windows blocks it: [desktop/README.md](desktop/README.md#installing) has the choices.
+- **To check the file,** hold what `Get-FileHash` says of it to `SHA256SUMS.txt`, beside it in the release. With the [GitHub CLI](https://cli.github.com), `gh attestation verify <the file> --repo NickSanft/MisterFritz` says whether this repository built it.
+- **What he does without, installed:** making pictures (`/gen`), speaking on Discord (`/voice`), hearing you (push-to-talk, voice notes) and reading scanned PDFs. What those need is too big for an installer, or under a licence that asks more. Run him from this repository for them.
+- **What he remembers stays on your PC,** in `%LOCALAPPDATA%\com.divora.fritz\brain`. Upgrading and uninstalling leave it there, unless you tick *Delete the application data*, which takes all of it.
+
+**Anywhere else, or to work on him,** run him from this repository: [Prerequisites](#prerequisites) and [Installation](#installation), below.
+
+---
+
 ## Features
 
 | Feature | Details |
@@ -103,6 +117,8 @@ both roles, which pulled memories out of the turns as well. Add
 ---
 
 ## Prerequisites
+
+These are for running him from this repository. The [installer](#install) needs none of them but Ollama, and its setup helps with that.
 
 ### 1. Python 3.12+
 Download from [python.org](https://www.python.org/downloads/).
@@ -472,7 +488,7 @@ See [Direct-message relay](#direct-message-relay) for what the feature does.
 | `TELEGRAM_BOT_TOKEN` | — | Enables the Telegram surface (`main_telegram.py`). Opt-in and not covered by CI. It is the same brain, so it cannot run beside `main_discord.py` or `main_local.py` on one `CHROMA_DB_PATH`: whichever starts second refuses (with the exceptions under *run the web surfaces without Discord*). |
 | `DISCORD_ERROR_DETAIL` | `0` | Append the exception type and text to user-facing Discord errors. Development only — normally users get butler copy plus a log reference, and the traceback stays in the log. |
 | `FRITZ_HOME` | — | One folder for all he keeps: give its whole path, and make it first (one that isn't there is refused). He moves into it as he starts, so every relative path above is in it, from `fritz.db` and `./chroma_store` to `./input` and `audit.log`, wherever he is started from; its `.env` is the only one read. `gw2_store.py`, `merge_identity.py` and `scripts/setup.py` find his things there when it is set for them too. Set it in the environment: in a `.env` it does nothing, and Fritz warns. Unset, his things are in the folder he is started in, and `.env` is looked for beside his code and then in each folder above. |
-| `FRITZ_STOP_WITH_STDIN` | `false` | For a program that runs him as its hidden child, as the desktop app will ([plan 19](plans/19-one-installer.md)): `main_discord.py` and `main_local.py` stop, as for Ctrl+C, when their standard input closes. Anywhere else leave it off: a service's standard input is often closed from the start, and he would stop at once. |
+| `FRITZ_STOP_WITH_STDIN` | `false` | For a program that runs him as its hidden child, as the desktop app does ([plan 19](plans/19-one-installer.md)): `main_discord.py` and `main_local.py` stop, as for Ctrl+C, when their standard input closes. Anywhere else leave it off: a service's standard input is often closed from the start, and he would stop at once. |
 | `FRITZ_WRITE_DIAGRAMS` | `1` | Set `0` to skip writing the graph-diagram PNGs at import. `tests/conftest.py` sets it so a test run does not dirty the tracked images. |
 
 The web chat has its own settings, documented under [Chat UI](#chat-ui).
@@ -814,7 +830,7 @@ COMPANION_ENABLED=true
 COMPANION_TOKEN=...
 ```
 
-Run the brain natively, as `python main_local.py` (no Discord) or `python main_discord.py`, then build the app ([desktop/README.md](desktop/README.md)), paste the token into its Settings › Brain and press *Connect*. The app looks for the brain at `ws://127.0.0.1:8001/companion`; if you have changed `ADMIN_PANEL_PORT`, change *Where his brain is*, just above the token, to match.
+Run the brain natively, as `python main_local.py` (no Discord) or `python main_discord.py`, then [install](#install) or build the app ([desktop/README.md](desktop/README.md)), choose *One I run myself* if it asks where his brain runs, paste the token into its Settings › Brain and press *Connect*. The app looks for the brain at `ws://127.0.0.1:8001/companion`; if you have changed `ADMIN_PANEL_PORT`, change *Where his brain is*, just above the token, to match.
 
 Two ways of running the brain cannot serve the desk today: `main_telegram.py` never starts the web server, and the Docker Compose bot (Option B) publishes no port for it and listens on its container's own loopback. For a desk on another PC, see [From another PC](#from-another-pc).
 
@@ -889,7 +905,7 @@ Nothing new to build: the installer, Settings › Brain and `IDENTITY_LINKS` do 
 1. **On the other PC, see whether Smart App Control is on** (Windows Security › App & browser control). Where it is, the unsigned installer and Fritz's exe are likely blocked: [desktop/README.md](desktop/README.md#installing) says what the choices are.
 2. **Install Tailscale on both PCs,** signed in to one tailnet. On this PC, turn on Tailscale's [*Unattended mode*](https://tailscale.com/kb/1088) if the other desk should reach the brain before anyone has signed in to Windows here.
 3. **On this PC, name its Tailscale address** (`tailscale ip -4`) as `COMPANION_BIND` in `.env`, as above, and restart the brain. Once it listens there, its log says so, with the address the other desk takes: `Desktop companion also at ws://100.101.102.103:8001/companion (COMPANION_BIND)`.
-4. **On the other PC, install Fritz** ([desktop/README.md](desktop/README.md#installing)). In the first run's *Connect his brain* step (or Settings › Brain later), set *Where his brain is* to that address, paste the same `COMPANION_TOKEN` and press *Connect*, but don't try him with a question yet: until step 5 that desk is a stranger to him, and what he learns there stays behind. If he has a model of yours, copy it to that PC too (`avatar\fritz.vrm` in `%APPDATA%\com.divora.fritz`: *Choose his look*); the first run's last step offers *Start with Windows*. Then fetch his voice in Settings › Voice (*Fetch his voice*, about 122 MB from GitHub and PyPI), so he speaks there too.
+4. **On the other PC, install Fritz** ([desktop/README.md](desktop/README.md#installing)). His first run asks where his brain runs: choose *One I run myself*. In its *Connect his brain* step (or Settings › Brain later), set *Where his brain is* to that address, paste the same `COMPANION_TOKEN` and press *Connect*, but don't try him with a question yet: until step 5 that desk is a stranger to him, and what he learns there stays behind. If he has a model of yours, copy it to that PC too (`avatar\fritz.vrm` in `%APPDATA%\com.divora.fritz`: *Choose his look*); the first run's last step offers *Start with Windows*. Then fetch his voice in Settings › Voice (*Fetch his voice*, about 122 MB from GitHub and PyPI), so he speaks there too.
 5. **Make that desk you,** before you ask it anything: copy *Who he is to it* from the other PC's Settings › Brain into `IDENTITY_LINKS` on this PC, on the one line with any link already there, and restart the brain ([Who the desk is](#who-the-desk-is)). Settings › Brain there then shows your identity, and he is yours to ask.
 6. **Optionally, narrow the tailnet,** so that only the desk's PC reaches `tcp:8001` on this one (the tailnet, above).
 
@@ -1050,4 +1066,4 @@ Contributions are welcome. Please open an issue or pull request.
 
 ## License
 
-See repository for license information.
+The installed Fritz is yours to use free of charge, with all other rights reserved: [LICENSE.txt](LICENSE.txt). Some parts of this repository name a licence of their own, which holds there ([desktop/LICENSES](desktop/LICENSES), [desktop/model](desktop/model/README.md)). What other people made in him keeps its own licences, and the installer puts them all beside him in `LICENSES.txt` and `brain\LICENSES.txt`.

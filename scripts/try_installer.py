@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Try an installer as the person who downloads it will (plan 19, I6).
+
+    python scripts/try_installer.py INSTALLER PACK
+
+INSTALLER is the .exe, and PACK the brain pack it was built with. For GitHub's
+machine, which is thrown away afterwards (.github/workflows/installer.yml): it
+installs Fritz for whoever runs it, runs him, installs him again while he
+runs, and uninstalls him. It won't start on a PC he is installed on, or has
+ever kept anything on.
+
+Standard library only, Python 3.12 or later, Windows only.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+import build_brain_pack as pack
+
+EXE = "mister-fritz-desktop.exe"
+# What is in his folder beside his brain, and nothing else.
+BESIDE = {EXE, "uninstall.exe", "LICENSE.txt", "LICENSES.txt", "brain"}
+# What NSIS calls the copy of itself an uninstaller runs from.
+UNINSTALLER = "Un.exe"
+# 32,000 small files, with a virus scanner reading each.
+LONG = 900
+
+
+class Failed(Exception):
+    """The installer isn't fit to publish."""
+
+
+class Places:
+    """Where he is installed and keeps things, for whoever runs this."""
+
+    def __init__(self, env: dict[str, str]):
+        local, roaming = Path(env["LOCALAPPDATA"]), Path(env["APPDATA"])
+        self.local, self.person = local, Path(env["USERPROFILE"])
+        self.program = local / "Mister Fritz"
+        self.settings = roaming / "com.divora.fritz"
+        self.kept = local / "com.divora.fritz"
+        self.shortcuts = [roaming / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Mister Fritz.lnk",
+                          self.person / "Desktop" / "Mister Fritz.lnk"]
+
+    def lived_in(self) -> list[Path]:
+        return [p for p in (self.program, self.settings, self.kept) if p.exists()]
+
+
+def until(what: str, done: Callable[[], bool], seconds: float) -> None:
+    ends = time.monotonic() + seconds
+    while not done():
+        if time.monotonic() > ends:
+            raise Failed(f"{what}: not after {seconds:.0f} s.")
+        time.sleep(0.5)
+
+
+def files_in(folder: Path) -> dict[str, int]:
+    """Every file in a folder, with its size."""
+    return {str(f.relative_to(folder)): f.stat().st_size for f in folder.rglob("*") if f.is_file()}
+
+
+def install(installer: Path, built: Path, at: Places) -> None:
+    """Install him, and hold what is there to what the installer was made of."""
+    began = time.monotonic()
+    status = subprocess.run([installer, "/S"], timeout=LONG).returncode
+    if status:
+        raise Failed(f"the installer failed (status {status}).")
+    print(f"  installed in {time.monotonic() - began:.0f} s")
+    if (there := {f.name for f in at.program.iterdir()}) != BESIDE:
+        raise Failed(f"his folder has {sorted(there)}, not {sorted(BESIDE)}.")
+    if missing := [s for s in at.shortcuts if not s.exists()]:
+        raise Failed(f"he has no shortcut at {missing}")
+    if (his := files_in(at.program / "brain")) != (made := files_in(built)):
+        wrong = sorted(set(his.items()) ^ set(made.items()))
+        raise Failed(f"his brain isn't the one that was built: {len(wrong)} differences, such as {wrong[:5]}")
+
+
+def needs_no_visual_c(at: Places) -> None:
+    """A PC with nothing but Windows hasn't Visual C++'s files, and this one
+    has, so only his exe itself can say that he doesn't ask for them."""
+    asked = {name for name in pack.imports(at.program / EXE) if name.startswith(("vcruntime", "msvcp"))}
+    if asked:
+        raise Failed(f"{EXE} needs {sorted(asked)}, which a PC may not have.")
+
+
+def reads_only_his_own_settings(at: Places, tmp: Path) -> None:
+    """Each .env above his code is somebody else's, though python-dotenv left
+    to itself would take the nearest. With one everywhere but in his own
+    folder, he has no token, and doesn't start."""
+    home = tmp / "elsewhere"
+    home.mkdir()
+    env = pack._environment(tmp, FRITZ_HOME=str(home), METRICS_PORT="0", NLTK_DATA=str(at.program / "brain" / "nltk_data"),
+                            AUTO_DOWNLOAD_NLTK="false")
+    command = [at.program / "brain" / "python" / "python.exe", "-X", "utf8", at.program / "brain" / "app" / "main_discord.py",
+               "--preflight"]
+    strays = [folder / ".env" for folder in (at.program / "brain", at.program, at.local, at.person)]
+    if found := [s for s in strays if s.exists()]:
+        raise Failed(f"there is a settings file here already: {found[0]}")
+    try:
+        for stray in strays:
+            stray.write_text("DISCORD_BOT_TOKEN=somebody-elses\nROOT_USER=discord-0\n", encoding="utf-8")
+        done = subprocess.run(command, cwd=home, env=env, capture_output=True, text=True, encoding="utf-8", timeout=LONG)
+    finally:
+        for stray in strays:
+            stray.unlink(missing_ok=True)
+    said = done.stdout + done.stderr
+    if not done.returncode or "DISCORD_BOT_TOKEN" not in said:
+        raise Failed(f"he started with somebody else's settings (status {done.returncode}):\n{said[-2000:]}")
+
+
+def start(at: Places) -> None:
+    """Start the desk with its brain to run, and wait for it to answer."""
+    log = at.settings / "logs" / "fritz.log"
+    log.unlink(missing_ok=True)
+    subprocess.Popen([at.program / EXE], cwd=at.program)
+    try:
+        until("his brain answers the desk", lambda: log.exists() and "his brain state=Running" in read(log), 240)
+    except Failed:
+        for file in (log, at.settings / "startup.log", at.kept / "brain" / "logs" / "brain.log"):
+            print(f"--- {file}\n{read(file)[-6000:] if file.exists() else '(none)'}")
+        raise
+
+
+def read(log: Path) -> str:
+    return log.read_text(encoding="utf-8", errors="replace")
+
+
+def uninstalling() -> bool:
+    return UNINSTALLER in subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {UNINSTALLER}", "/FO", "CSV", "/NH"],
+                                         capture_output=True, text=True, check=True).stdout
+
+
+def uninstall(at: Places) -> None:
+    """The uninstaller copies itself elsewhere, and answers as the copy
+    begins. Whether it took too much shows only once the copy has ended:
+    what he keeps is the last thing it would delete."""
+    subprocess.run([at.program / "uninstall.exe", "/S"], timeout=LONG, check=True)
+    until("the uninstaller has begun", uninstalling, 30)
+    until("the uninstaller has ended", lambda: not uninstalling(), LONG)
+    if at.program.exists():
+        raise Failed(f"uninstalled, he left {list(files_in(at.program))[:20]} in {at.program}")
+    if left := [s for s in at.shortcuts if s.exists()]:
+        raise Failed(f"uninstalled, he left {left}")
+    if not (at.kept / "brain" / "fritz.db").exists():
+        raise Failed("uninstalling took what he keeps, which nobody asked for.")
+
+
+def try_it(installer: Path, built: Path, at: Places) -> None:
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        print("Installing him")
+        install(installer, built, at)
+        needs_no_visual_c(at)
+        print("Trying his brain where it is installed")
+        pack.preflight(at.program / "brain", tmp)
+        reads_only_his_own_settings(at, tmp)
+        print("Starting him")
+        at.settings.mkdir()
+        (at.settings / "settings.json").write_text(json.dumps({"version": 2, "brain": {"hosted": True}}), encoding="utf-8")
+        start(at)
+        print("Installing him again while he runs")
+        (at.program / "brain" / "app" / "of_an_old_version.py").touch()
+        install(installer, built, at)
+        start(at)
+        print("Uninstalling him while he runs")
+        uninstall(at)
+    print("He installs, runs, upgrades and goes.")
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 2:
+        sys.exit("give the installer, and the brain pack it was built with")
+    if sys.platform != "win32":
+        sys.exit("the installer is for Windows")
+    at = Places(dict(os.environ))
+    if lived_in := at.lived_in():
+        sys.exit(f"Fritz has lived on this PC ({lived_in[0]}), and this would uninstall him. It is for one that is thrown away.")
+    try:
+        try_it(Path(argv[0]).resolve(), Path(argv[1]).resolve(), at)
+    except Failed as e:
+        print(f"Not fit to publish: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

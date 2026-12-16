@@ -11,6 +11,7 @@ Every action was also on a moving tag. `v4` is a pointer: whoever controls the
 action's repository can re-point it, and the next run would execute whatever it
 pointed at — with the token, and in the release workflow alongside a kubeconfig.
 """
+import fnmatch
 import json
 import re
 import tempfile
@@ -25,9 +26,13 @@ WORKFLOWS = sorted((REPO / ".github/workflows").glob("*.yml"))
 # A commit, not a tag or a branch.
 PINNED = re.compile(r"^[0-9a-f]{40}$")
 
-# The one scope that has to be writable, and the single job that needs it:
-# pushing the image to GHCR.
-EXPECTED_WRITERS = {("release.yml", "build"): {"packages"}}
+# What has to be writable, and the one job of each workflow that needs it:
+# pushing the image to GHCR, and drafting the installer's release with its
+# attestation.
+EXPECTED_WRITERS = {
+    ("release.yml", "build"): {"packages"},
+    ("installer.yml", "release"): {"contents", "id-token", "attestations"},
+}
 
 
 def _parsed(path: Path) -> dict:
@@ -44,6 +49,7 @@ class TestEveryWorkflowSaysWhatItMayDo(unittest.TestCase):
         self.assertTrue(WORKFLOWS)
         self.assertIn("ci.yml", [p.name for p in WORKFLOWS])
         self.assertIn("release.yml", [p.name for p in WORKFLOWS])
+        self.assertIn("installer.yml", [p.name for p in WORKFLOWS])
 
     def test_no_job_inherits_the_repository_default(self):
         """Declared at workflow level or on the job itself; `{}` counts, absent
@@ -58,7 +64,7 @@ class TestEveryWorkflowSaysWhatItMayDo(unittest.TestCase):
                         f"{path.name}:{name} runs with whatever the repository "
                         "default is")
 
-    def test_only_the_image_push_may_write_anything(self):
+    def test_only_what_publishes_may_write_anything(self):
         for path in WORKFLOWS:
             workflow = _parsed(path)
             scopes = {}
@@ -743,6 +749,101 @@ class TestTheDesktopVersionIsOne(unittest.TestCase):
         named = set(re.findall(r"Mister Fritz_([0-9.]+)_x64-setup\.exe", readme))
         self.assertEqual(named, {version}, "the README names the installer by another version")
         self.assertEqual(conf["productName"], "Mister Fritz")
+
+
+class TestTheInstallerIsBuiltTriedAndOnlyThenDrafted(unittest.TestCase):
+    """installer.yml (plan 19, I6) puts a program on other people's PCs, so
+    what reaches its release job is what was built and tried, and nothing is
+    public until the owner presses Publish."""
+
+    PATH = REPO / ".github/workflows/installer.yml"
+    DESKTOP = REPO / "desktop"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.workflow = _parsed(cls.PATH)
+        # YAML 1.1 reads the key `on` as true.
+        cls.on = cls.workflow[True]
+        cls.build, cls.release = cls.workflow["jobs"]["build"], cls.workflow["jobs"]["release"]
+
+    def _index(self, job, what: str) -> int:
+        [index] = [i for i, step in enumerate(job["steps"]) if what in str(step.get("run", "")) + str(step.get("uses", ""))]
+        return index
+
+    def test_it_runs_on_a_tag_of_its_own_and_by_hand_alone(self):
+        """Never for a pull request, whose code it would build; and no tag
+        of one workflow starts the other."""
+        self.assertEqual(self.on, {"push": {"tags": ["desktop-v*"]}, "workflow_dispatch": None})
+        [image] = _parsed(REPO / ".github/workflows/release.yml")[True]["push"]["tags"]
+        self.assertEqual(image, "v*")
+        self.assertFalse(fnmatch.fnmatchcase("desktop-v0.6.0", image))
+        self.assertFalse(fnmatch.fnmatchcase("v0.6.0", "desktop-v*"))
+
+    def test_a_run_by_hand_drafts_nothing(self):
+        """Not even one started by hand on a tag."""
+        self.assertEqual(self.release["if"], "github.event_name == 'push'")
+        self.assertEqual(self.release["needs"], "build")
+
+    def test_what_is_published_is_a_draft_and_was_tried(self):
+        tried = self._index(self.build, "scripts/try_installer.py")
+        self.assertLess(self._index(self.build, "tauri build"), tried)
+        self.assertLess(tried, self._index(self.build, "actions/upload-artifact"))
+        for step in self.build["steps"]:
+            self.assertNotIn("continue-on-error", step)
+            self.assertNotIn("always()", str(step.get("if", "")))
+        create = self.release["steps"][self._index(self.release, "gh release create")]["run"]
+        self.assertIn("--draft", create)
+        self.assertIn("--verify-tag", create)
+        self.assertIn("SHA256SUMS.txt", create)
+        self.assertNotIn("gh release edit", self.PATH.read_text(encoding="utf-8"))
+        self.assertLess(self._index(self.release, "actions/attest"), self._index(self.release, "gh release create"))
+
+    def test_the_job_that_may_write_runs_nothing_of_the_repositorys(self):
+        uses = [str(step["uses"]).split("@")[0] for step in self.release["steps"] if "uses" in step]
+        self.assertEqual(uses, ["actions/download-artifact", "actions/attest"])
+
+    def test_the_brain_it_builds_is_the_one_it_carries_and_tries(self):
+        packed = self.build["steps"][self._index(self.build, "build_brain_pack.py")]["run"]
+        self.assertIn(r'"$env:RUNNER_TEMP\brain"', packed)
+        carried = self.build["steps"][self._index(self.build, "tauri build")]
+        self.assertEqual(carried["env"], {"FRITZ_BRAIN_PACK": r"${{ runner.temp }}\brain"})
+        self.assertIn("-- --locked", carried["run"])
+        # Where pnpm is a .ps1, PowerShell takes the -- for its own.
+        self.assertEqual(carried["shell"], "bash")
+        tried = self.build["steps"][self._index(self.build, "scripts/try_installer.py")]["run"]
+        self.assertTrue(tried.endswith(r'"$env:RUNNER_TEMP\brain"'), tried)
+        hooks = (self.DESKTOP / "src-tauri/windows/hooks.nsh").read_text(encoding="ascii")
+        self.assertIn(r'File /r "$%FRITZ_BRAIN_PACK%\*.*"', hooks)
+
+    def test_the_tag_must_be_the_version_it_builds(self):
+        step = self.build["steps"][self._index(self.build, "desktop-v$version")]
+        self.assertEqual(step["if"], "github.ref_type == 'tag'")
+        self.assertIn("desktop/src-tauri/tauri.conf.json", step["run"])
+        self.assertLess(self._index(self.build, "desktop-v$version"), self._index(self.build, "build_brain_pack.py"))
+
+    def test_nothing_it_builds_with_comes_from_a_cache(self):
+        """Anything that ran on this branch could have put it there."""
+        for step in self.build["steps"]:
+            self.assertNotIn("cache@", str(step.get("uses", "")))
+            self.assertNotIn("rust-cache", str(step.get("uses", "")))
+            self.assertFalse((step.get("with") or {}).get("cache"), step)
+
+    def test_it_builds_with_what_ci_tests_with(self):
+        ci = _jobs(REPO / ".github/workflows/ci.yml")["desktop"]
+        self.assertEqual(self.build["env"]["RUSTUP_TOOLCHAIN"], ci["env"]["RUSTUP_TOOLCHAIN"])
+        for action in ("actions/checkout", "actions/setup-node", "pnpm/action-setup"):
+            [mine], [theirs] = ([s for s in job["steps"] if str(s.get("uses", "")).startswith(action)]
+                                for job in (self.build, ci))
+            self.assertEqual(mine["uses"], theirs["uses"])
+            self.assertEqual((mine.get("with") or {}).get("node-version"), (theirs.get("with") or {}).get("node-version"))
+        self.assertLess(self._index(self.build, "core.autocrlf false"), self._index(self.build, "actions/checkout"))
+
+    def test_ci_looks_at_the_licences_before_a_release_needs_them(self):
+        ci = _jobs(REPO / ".github/workflows/ci.yml")["desktop"]
+        self._index(ci, "node scripts/licences.mjs")
+        conf = json.loads((self.DESKTOP / "src-tauri/tauri.conf.json").read_text(encoding="utf-8"))
+        self.assertEqual(conf["build"]["beforeBundleCommand"], "node scripts/licences.mjs")
+        self.assertTrue((self.DESKTOP / "src-tauri" / conf["bundle"]["licenseFile"]).resolve().samefile(REPO / "LICENSE.txt"))
 
 
 if __name__ == "__main__":                    # pragma: no cover

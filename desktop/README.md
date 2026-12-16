@@ -133,13 +133,22 @@ alone.
 
 ## Installing
 
-The installer (`Mister Fritz_0.5.0_x64-setup.exe`, built as *Build* says)
-installs Fritz for you alone, with no administrator: into
+The installer is on the repository's
+[Releases](https://github.com/NickSanft/MisterFritz/releases) page, as
+`Mister-Fritz_<version>_x64-setup.exe` (*Build* makes one). It installs
+Fritz, and the brain he can run himself (*The brain he runs himself*), for
+you alone, with no administrator: into
 `%LOCALAPPDATA%\Mister Fritz`, with a Start menu shortcut and an entry in
 Settings › Apps › Installed apps. WebView2, which he is drawn in, comes
-with Windows 11. Its last page offers a desktop shortcut and to start him,
-both ticked. Quit Fritz first: the installer and the uninstaller each find
-a running Fritz and ask to close him, and OK ends him at once.
+with Windows 11. First it shows [his terms](../LICENSE.txt); its last page
+offers a desktop shortcut and to start him, both ticked. His brain is 32,000
+small files, 670 MB of them, so putting it in takes a minute or three.
+
+Quit Fritz first: the installer and the uninstaller each find
+a running Fritz and ask to close him, and OK ends him at once, and the brain
+he runs with him. Either then waits for that brain to let go of its files,
+and if something still has them after ten seconds, it says so and changes
+nothing.
 
 **Upgrading**: run the new version's installer over the old one. For a
 newer version it offers to uninstall the old one first, and does by
@@ -151,13 +160,18 @@ stays. Let the installer start him at the end, or start him once yourself:
 before.
 
 **Uninstalling** (Installed apps, or `uninstall.exe` in his folder)
-removes the program, its shortcuts, and the Startup folder's shortcut if it
-starts this install. Everything in `%APPDATA%\com.divora.fritz` stays
-(settings, the token, his voice, his logs, your model in `avatar\`) unless
-you tick *Delete the application data* on the uninstaller's first page (it
-starts unticked). Ticked, it deletes that whole folder, your model
-included, so copy that out first, and `%LOCALAPPDATA%\com.divora.fritz`,
-his windows' WebView2 data.
+removes the program, his brain's with it, its shortcuts, and the Startup
+folder's shortcut if it starts this install. Everything in
+`%APPDATA%\com.divora.fritz` stays
+(settings, the token, his voice, his logs, your model in `avatar\`), and
+everything in `%LOCALAPPDATA%\com.divora.fritz` (all that a brain he runs
+remembers, its settings and its Discord token, and his windows' WebView2
+data), unless you tick *Delete the application data* on the uninstaller's
+first page (it starts unticked). Ticked, it deletes both folders whole: copy
+your model out first, and `brain\` if you may want him to remember you.
+
+**New versions**: he never looks for one. Settings › About says which this
+is, and *Newer versions* opens the releases page.
 
 **Smart App Control** (Windows 11: Windows Security › App & browser
 control) blocks unsigned programs it doesn't know, with no exception to
@@ -203,9 +217,9 @@ pytest fails while they differ.
 
 ### The brain he runs himself
 
-An installed Fritz is to come with the brain beside his exe (plan 19; until
-it does, nothing here shows). Settings › Brain then asks *Where his brain
-runs*: *Here, run by Fritz*, or *One I run myself*, which is the default and
+An installed Fritz has a brain beside his exe. (One built without it, as
+*Build* says, shows nothing of this.) Settings › Brain then asks *Where his
+brain runs*: *Here, run by Fritz*, or *One I run myself*, which is the default and
 everything above. The address and token of one you run are kept while the
 other is chosen, and the two brains have nothing of each other's: neither
 his memory nor his settings.
@@ -675,22 +689,38 @@ The app is `src-tauri/target/release/mister-fritz-desktop.exe`. For the
 installer (*Installing*, above), one command does both and bundles it:
 
 ```powershell
+$env:FRITZ_BRAIN_PACK = "C:\fritz-brain"
+python ..\scripts\build_brain_pack.py $env:FRITZ_BRAIN_PACK   # his brain, for the installer to carry
 pnpm tauri build                               # the same build, then the installer
 ```
 
-It is `src-tauri/target/release/bundle/nsis/Mister Fritz_0.5.0_x64-setup.exe`
+It is `src-tauri/target/release/bundle/nsis/Mister Fritz_0.6.0_x64-setup.exe`
 (the version is `tauri.conf.json`'s, kept the same in `package.json` and
 `Cargo.toml`). The first time, the CLI's bundler downloads NSIS 3.11 and
 its `nsis_tauri_utils` plugin (0.5.3) from Tauri's own GitHub releases,
 checks each against the hash pinned in the CLI, and keeps them in
-`%LOCALAPPDATA%\tauri` for every build after. CI checks and tests the
-shell but builds no installer.
+`%LOCALAPPDATA%\tauri` for every build after.
 
-The installer carries the desk alone for now. The brain's half of it
-([plan 19](../plans/19-one-installer.md)) is built by
-`python scripts/build_brain_pack.py OUT`, from the repository's root: Python
-and the packages [`brain/lock.txt`](brain/lock.txt) pins, his code, and their
-licences. Nothing puts it in the installer yet.
+The brain's half is a folder, the brain pack: Python, the packages
+[`brain/lock.txt`](brain/lock.txt) pins, his code as last committed, and
+their licences. The installer carries the one `FRITZ_BRAIN_PACK` names
+([`windows/hooks.nsh`](src-tauri/windows/hooks.nsh)), and the desk alone,
+with a warning as it is built, when that isn't set. Keep the folder's own
+path short: NSIS can't open a file whose whole path is past 260 characters,
+and the longest in the pack is 150. Compressing it takes a few minutes. The
+desk's own licences are gathered as the installer is built
+([`scripts/licences.mjs`](scripts/licences.mjs)), and a package under one
+nobody has looked at stops it. CI does that part on every push.
+
+The ones people download are built on GitHub by
+[`installer.yml`](../.github/workflows/installer.yml), never here. Run by
+hand (Actions › *Installer* › *Run workflow*) it builds one, installs it
+there, runs him, upgrades him while he runs, uninstalls him
+([`try_installer.py`](../scripts/try_installer.py)), and keeps the installer
+as that run's artifact for two weeks. On a tag, `desktop-v` and the version
+in `tauri.conf.json`, it then drafts a release with the installer, its
+SHA-256, and GitHub's attestation of what built it. Nobody sees the draft
+until you press *Publish*.
 
 - **Always pass `--features custom-protocol`** to any `cargo build` or
   `cargo test` you run yourself. Without it the exe is rebuilt as a dev build

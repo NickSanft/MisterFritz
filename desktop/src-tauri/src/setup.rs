@@ -821,12 +821,19 @@ impl Setup {
 /// written before.
 const PERMISSIONS: u64 = 1 << 10 | 1 << 11 | 1 << 38 | 1 << 14 | 1 << 15 | 1 << 16;
 
+/// The address of a page a window asks for, with or without a brain beside
+/// him: an invitation alone needs one.
+pub fn address(which: &str) -> Result<String, String> {
+    get().map_or_else(|_| page(which, None), |setup| setup.page(which))
+}
+
 /// The pages a window may have opened, by name: never an address of its own.
 fn page(which: &str, application: Option<&str>) -> Result<String, String> {
     match which {
         "ollama" => Ok("https://ollama.com/download/windows".to_owned()),
         "discordApplications" => Ok("https://discord.com/developers/applications".to_owned()),
         "gw2Keys" => Ok("https://account.arena.net/applications".to_owned()),
+        "releases" => Ok("https://github.com/NickSanft/MisterFritz/releases".to_owned()),
         "discordInvite" => application
             .filter(|id| is_discord_id(id))
             .map(|id| {
@@ -1518,6 +1525,16 @@ mod tests {
         assert!(page("discordInvite", None).is_err());
         assert!(page("discordInvite", Some("1&scope=admin")).is_err());
         assert!(page("https://example.com", Some(APP)).is_err());
+    }
+
+    /// About's page of new versions is there for a desk with no brain beside
+    /// it too, as a test's has none.
+    #[test]
+    fn a_page_needs_no_brain_beside_him() {
+        assert!(get().is_err(), "a test has no pack");
+        assert_eq!(address("releases").unwrap(), "https://github.com/NickSanft/MisterFritz/releases");
+        assert_eq!(address("gw2Keys").unwrap(), page("gw2Keys", None).unwrap());
+        assert!(address("discordInvite").is_err());
     }
 
     #[test]

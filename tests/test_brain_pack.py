@@ -7,6 +7,7 @@ is here is what a build can't notice, or would notice too late.
 import contextlib
 import hashlib
 import importlib.util
+import inspect
 import io
 import json
 import os
@@ -249,6 +250,38 @@ class TestWhatIsInIt(InAFolder):
                  contextlib.redirect_stdout(io.StringIO()), self.assertRaises(type(stop)):
                 pack.build(self.tmp / "out", self.tmp / "parts")
             self.assertFalse((self.tmp / "out").exists())
+
+    def test_the_installer_takes_out_what_the_pack_is_made_of_and_no_more(self):
+        """windows/hooks.nsh, at an upgrade: what it missed would stay beside
+        the new one's, and the folder may be one the person chose."""
+        hooks = (REPO / "desktop/src-tauri/windows/hooks.nsh").read_text(encoding="ascii")
+        self.assertEqual(re.findall(r'^ *((?:RMDir|Delete).*)$', hooks.split("!macro FRITZ_DELETE_PARTS AT\n")[1].split("!macroend")[0], re.M), [
+            r'RMDir /r "${AT}\python"', r'RMDir /r "${AT}\app"', r'RMDir /r "${AT}\nltk_data"',
+            r'Delete "${AT}\LICENSES.txt"', 'RMDir "${AT}"'])
+        made = re.findall(r'\bout / "([^"]+)"', inspect.getsource(pack._build))
+        self.assertEqual(made, ["app", "app", "nltk_data", "LICENSES.txt"], "and python, which unpack_python makes")
+
+    def test_the_installer_deletes_none_of_an_old_one_before_it_can_have_all(self):
+        """Half a brain starts nothing, and the installer says that nothing
+        has been changed. Windows was asked what it refuses, by hand."""
+        hooks = (REPO / "desktop/src-tauri/windows/hooks.nsh").read_text(encoding="ascii")
+        takes = hooks.split("!macro FRITZ_TAKE_BRAIN_OUT\n")[1].split("!macroend")[0]
+        self.assertEqual(re.findall(r"^ *((?:FileOpen|Rename|RMDir|Delete|!insertmacro FRITZ|Abort) ?.*)$", takes, re.M), [
+            r'!insertmacro FRITZ_DELETE_PARTS "$INSTDIR\brain-old"', r'FileOpen $R8 "$INSTDIR\brain\python\python.exe" a',
+            r'Rename "$INSTDIR\brain" "$INSTDIR\brain-old"', 'Abort "His brain\'s files are in use."',
+            r'!insertmacro FRITZ_DELETE_PARTS "$INSTDIR\brain-old"', r'Rename "$INSTDIR\brain-old" "$INSTDIR\brain"'])
+
+    def test_a_path_too_long_to_install_stops_it(self):
+        """The installer is built in a short folder, and would go in without a
+        word there: it is at somebody else's that Windows would refuse."""
+        self.write("out/app/a.py", "12345")
+        self.write("out/python/" + "/".join(["d" * 50] * 3) + "/" + "f" * (pack.LONGEST - 160), "123")
+        self.assertEqual(pack.measure(self.tmp / "out"), (2, 8))
+        self.write("out/python/" + "/".join(["d" * 50] * 3) + "/" + "g" * (pack.LONGEST - 159), "1")
+        with self.assertRaisesRegex(pack.PackError, "too long a path .*python.*ggg"):
+            pack.measure(self.tmp / "out")
+        # The longest account name, and Windows' 259 characters.
+        self.assertLess(len(r"C:\Users\\AppData\Local\Mister Fritz\brain\\") + 20 + pack.LONGEST, 260)
 
     def test_nothing_of_this_pc_is_in_the_environment_it_is_tried_in(self):
         mine = {"SystemRoot": r"C:\Windows", "PATH": r"C:\Mine", "PYTHONPATH": r"C:\Mine", "APPDATA": r"C:\Mine",

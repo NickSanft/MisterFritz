@@ -1,6 +1,6 @@
 [package]
 name = "mister-fritz-desktop"
-version = "0.5.0"
+version = "0.6.0"
 description = "Mister Fritz's body on the Windows desktop"
 edition = "2021"
 # DivoraVoice's floor: the lifted window helpers use std::ptr::without_provenance_mut.

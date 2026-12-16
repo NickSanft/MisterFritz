@@ -557,7 +557,16 @@ mod tests {
         let delete = body.find(&format!("    Delete {lnk}\n  ${{EndIf}}\n")).expect("deleted when it is this install's");
         assert!(guard < delete, "{body}");
         assert_eq!(body.matches("Delete ").count(), 1, "{body}");
-        assert!(!hooks.contains("NSIS_HOOK_PREUNINSTALL"), "before the running check");
+        // What goes before that check, his brain, makes the same one first,
+        // and leaves the shortcut be.
+        assert!(hooks.contains(concat!(
+            "!macro FRITZ_TAKE_BRAIN_OUT\n",
+            "  !insertmacro CheckIfAppIsRunning \"${MAINBINARYNAME}.exe\" \"${PRODUCTNAME}\"\n"
+        )));
+        for hook in ["PREINSTALL", "PREUNINSTALL"] {
+            assert!(hooks.contains(&format!("!macro NSIS_HOOK_{hook}\n  !insertmacro FRITZ_TAKE_BRAIN_OUT\n")), "{hook}");
+        }
+        assert_eq!(hooks.matches("$SMSTARTUP\\").count(), 2);
     }
 
     /// A start's look, a change and a read take turns: each takes `ONE`

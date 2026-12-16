@@ -158,6 +158,12 @@ jobs:
       - name: Build the pages
         run: pnpm build
 
+      # What the installer says is other people's (installer.yml builds one):
+      # a package under a licence nobody has looked at is found here, not by a
+      # release that can't be built.
+      - name: Look at the licences of what is in the app
+        run: node scripts/licences.mjs
+
       - name: Check the shell's dev build
         run: cargo check --locked --manifest-path src-tauri/Cargo.toml
 

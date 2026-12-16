@@ -613,7 +613,7 @@
   },
   "setupEyes": "llava",
   "setupTokens": ["no", "yes", "unreadable"],
-  "setupPages": ["ollama", "discordApplications", "discordInvite", "gw2Keys"],
+  "setupPages": ["ollama", "discordApplications", "discordInvite", "gw2Keys", "releases"],
   "setupUnits": ["fahrenheit", "celsius"],
   "setupChoices": [
     { "timeZone": "Europe/Paris" },

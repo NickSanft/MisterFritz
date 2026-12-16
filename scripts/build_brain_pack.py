@@ -150,6 +150,12 @@ LOOKED_AT = {
 }
 
 
+# The longest path a file may have in the pack. NSIS opens none past Windows'
+# 259 characters, and %LOCALAPPDATA%\Mister Fritz\brain\ is 63 of them for
+# the longest name an account of Windows' own can have.
+LONGEST = 190
+
+
 class PackError(Exception):
     """The pack can't be built, or isn't fit to ship."""
 
@@ -427,6 +433,16 @@ def preflight(out: Path, tmp: Path) -> None:
         raise PackError(f"running him wrote into the pack: {sorted(map(str, new))[:5]}")
 
 
+def measure(out: Path) -> tuple[int, int]:
+    """How many files it has, and their size in bytes: in the long form of
+    the path, as a plain one too long for Windows isn't a file to Python."""
+    long = f"\\\\?\\{out}" if sys.platform == "win32" else str(out)
+    files = [Path(folder, name) for folder, _, names in os.walk(long) for name in names]
+    if over := [str(f)[len(long) + 1:] for f in files if len(str(f)) - len(long) - 1 > LONGEST]:
+        raise PackError(f"too long a path to be installed: {over[0]}")
+    return len(files), sum(f.stat().st_size for f in files)
+
+
 def build(out: Path, parts: Path) -> None:
     if out.exists() and any(out.iterdir()):
         raise PackError(f"{out} has something in it. Name a new folder.")
@@ -460,8 +476,8 @@ def _build(out: Path, parts: Path) -> None:
             licences(python.parent / "Lib" / "site-packages")]), encoding="utf-8")
         print("Trying it")
         preflight(out, tmp)
-    files = [f for f in out.rglob("*") if f.is_file()]
-    print(f"Built: {len(files)} files, {sum(f.stat().st_size for f in files) / 1e6:.0f} MB, in {out}")
+    count, size = measure(out)
+    print(f"Built: {count} files, {size / 1e6:.0f} MB, in {out}")
 
 
 # ── The lock ───────────────────────────────────────────────────────────────

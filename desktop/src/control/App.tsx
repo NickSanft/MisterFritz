@@ -40,6 +40,7 @@ import { Layout } from "./sections/Layout";
 import { ModelRows, type ModelRowsProps } from "./sections/Model";
 import { Voice, type VoiceProps } from "./sections/Voice";
 import type { BrainProps } from "./sections/Brain";
+import { openPage } from "./setup";
 import { createSetup } from "./setupStore";
 import { CLICKS_DESC, hookLine, orPress, standing } from "./view";
 import type { WizardStep } from "./firstRun";
@@ -535,11 +536,17 @@ export function App(): JSX.Element {
             </Section>
 
             <Section id="about" sigil="info" eyebrow="About" title={`Mister Fritz ${version()}`} desc="Fritz's body on the Windows desktop.">
+              <Row title="Newer versions" desc="He never looks for one himself. Each new one is on his releases page.">
+                <button type="button" class="btn btn-secondary" onClick={() => void attempt("open his releases page", () => openPage("releases"))}>
+                  Open
+                </button>
+              </Row>
               <For each={[
                 "Parts of the window shell, and this window's styling, controls and sigils, are lifted from DivoraVoiceMod (MIT, Copyright (c) 2026 Divora Contributors).",
                 "The typefaces are Bricolage Grotesque, Space Grotesk and Space Mono, under the SIL Open Font License.",
                 "Some plumbing follows the owner's LorraineAtelier.",
                 "The weather and its towns come from Open-Meteo.com (CC BY 4.0), which has the towns from GeoNames.",
+                "What else he is made of, and every licence, is in LICENSES.txt, where he is installed.",
               ]}>
                 {(line) => <Row title={line} />}
               </For>

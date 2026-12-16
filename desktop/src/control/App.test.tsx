@@ -4,7 +4,7 @@
  * section; this covers the window's wiring of them.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { fireEvent, render, waitFor } from "@solidjs/testing-library";
+import { fireEvent, render, waitFor, within } from "@solidjs/testing-library";
 import fixture from "../avatar/wire.fixture.json";
 import { App } from "./App";
 import { AUTOSTART_DOES, HOTKEY_DOES, PTT_MUTED_LINE } from "./view";
@@ -724,6 +724,20 @@ describe("the first run in the control window", () => {
     window.dispatchEvent(new Event("focus"));
     await new Promise((r) => setTimeout(r, 0));
     expect(asked("setup_status")).toHaveLength(reads);
+  });
+
+  it("About opens the releases page, for he never looks for a new version himself", async () => {
+    const view = render(() => <App />);
+    await waitFor(() => expect(view.container.querySelector("section#about")).not.toBeNull());
+    const about = view.container.querySelector<HTMLElement>("section#about")!;
+    expect(about).toHaveTextContent(/Newer versions.*never looks for one himself.*LICENSES\.txt/);
+    fireEvent.click(within(about).getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(asked("open_page").map((c) => c.args)).toEqual([{ which: "releases" }]));
+    answers.open_page = () => {
+      throw "Windows couldn't open it";
+    };
+    fireEvent.click(within(about).getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(view.getByRole("alert")).toHaveTextContent("Couldn't open his releases page: Windows couldn't open it"));
   });
 
   it("credits the weather's and the towns' sources", async () => {

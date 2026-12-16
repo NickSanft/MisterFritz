@@ -176,6 +176,14 @@ Each is one commit or two, with the owner's review.
     - **With no town, a desk is told that it is fed no weather**, so a card of the last one goes. That is the brain's side (`widgets.fed_to`), and true of any brain.
     - **No real town was looked up**: the lookup is tested against answers written from Open-Meteo's documentation.
 - **I6. Publishing (M).** `installer.yml`, the README's *Install* section put first, the licence files, About's link. Then a hand run, the owner installs that build, and the first tag. **Both the run and the tag need the owner's say.**
+  - *As built*, version 0.6.0, with neither the run nor the tag made yet:
+    - **The installer is 128 MB**, from the brain pack's 31,667 files and 674 MB. Compressing it takes about four minutes here, and installing one like it took over two.
+    - **The pack's longest path is 150 characters, not the 100 measured above**, with Python's compiled files counted. Installed, that fits Windows' 259 for an account name of any length Windows allows, and the pack's build stops at one over 190. NSIS opens no longer path either, so the pack must be built in a short folder.
+    - **An upgrade waits for his brain, and takes it out whole or not at all.** The installer closes Fritz, then asks Windows two things: whether `python.exe` opens for writing, which it doesn't while it runs, and whether his folder can take another name, which it can't while a file in it is open. After ten seconds of no it asks the person, and cancelled, or silent, it stops with nothing changed. Only the pack's own parts are deleted, never the folder whole, so a file of the person's beside them stays.
+    - **The desk's licences are gathered as the installer is built**, 270 packages, and one under a licence nobody has looked at stops it. CI does the same on every push. Four projects leave the text out of what they publish, so theirs are in the repository.
+    - **The terms are the short notice** (`LICENSE.txt`, question 3's default). It leaves room for what the LGPL asks for libiconv, in `lxml`.
+    - **Nothing in the release's build comes from a cache**, where anything that ran on this branch could have put it. The job that drafts has no checkout, so it runs nothing of the repository's.
+    - **What the workflow can't show:** GitHub's machine has Visual C++ and no SmartScreen, so the first real PC without them is the owner's to find. The exe is read for what it asks of Visual C++ instead.
 - **I7. Extras (M), if wanted.** *Let him hear you*: `faster-whisper` and its model, fetched on a click and checked by hash, so the GPL parts are never in the installer. *Bring over what he knows*: copy a repository brain's database, memory and settings into the installed one.
 
 **Order:** I1 to I6 as listed. Plan 18's M2b waits or goes first, as the owner prefers (question 6).
