@@ -8,7 +8,10 @@
  *   more than one clip's worth, and what they leave is how he hung before.
  * - A clip that goes once eases out over its own end, as long as it took to
  *   come in, so it wants to be more than twice that long to show whole. One that loops goes on until
- *   another is asked for, or none.
+ *   another is asked for, or none: what comes before `from` he does once,
+ *   to take up what he works with.
+ * - What he works with is brought out by his clips too, as custom
+ *   expressions of his model's, and fades with them.
  * - `ask` only says what is wanted. It starts in the next `tick`, because
  *   three keeps how each bone is turned at a clip's start to ease back to:
  *   between two ticks that has his gaze in it, and his head would turn twice
@@ -18,6 +21,7 @@
  */
 import * as THREE from "three";
 import { smoothstep } from "../shared/motion";
+import type { Gaze } from "./look";
 
 /** Seconds a clip takes to come in, and to go, if it doesn't say. */
 export const FADE_S = 0.25;
@@ -26,9 +30,15 @@ export interface Play {
   clip: THREE.AnimationClip;
   /** Over and over, until something else is asked for. */
   loop?: boolean;
+  /** Seconds in that it goes back to each time round: its start, unless it
+   * says. */
+  from?: number;
   /** Where his head points is the clip's, so his gaze lets go of it (his
    * eyes still look). */
   head?: boolean;
+  /** Where his eyes are meanwhile, if not where they are told (degrees, as
+   * `setLook`). */
+  look?: Gaze | null;
   /** Seconds it takes to come in, and to go: FADE_S unless it says. */
   fade?: number;
 }
@@ -36,11 +46,13 @@ export interface Play {
 interface Playing {
   action: THREE.AnimationAction;
   loop: boolean;
+  from: number;
   head: boolean;
+  look: Gaze | null;
   fade: number;
   /** How much of it shows, 0 to 1, and how much did at the last change. */
   share: number;
-  from: number;
+  had: number;
 }
 
 export class Clips {
@@ -75,6 +87,11 @@ export class Clips {
     return this.playing.reduce((sum, p) => sum + (p.head ? p.share : 0), 0);
   }
 
+  /** Where the clip coming in, or in, has his eyes look. */
+  get look(): Gaze | null {
+    return this.on?.look ?? null;
+  }
+
   /** Move on by `dt` seconds, and turn his bones as the clips say. */
   tick(dt: number): void {
     if (this.asked !== undefined) {
@@ -84,8 +101,10 @@ export class Clips {
     this.since += dt;
     const k = smoothstep(this.since / this.over);
     for (const p of this.playing) {
-      p.share = p.from + ((p === this.on ? 1 : 0) - p.from) * k;
+      p.share = p.had + ((p === this.on ? 1 : 0) - p.had) * k;
       p.action.setEffectiveWeight(p.share);
+      const { duration } = p.action.getClip();
+      if (p.loop && p.action.time + dt >= duration) p.action.time -= duration - p.from;
     }
     this.mixer.update(dt);
     if (k === 1) {
@@ -102,20 +121,20 @@ export class Clips {
   /** From here on `next` comes in, and everything else goes. */
   private turnTo(next: Playing | null): void {
     if (next === this.on) return; // none, and none already: they are going
-    for (const p of this.playing) p.from = p.share;
+    for (const p of this.playing) p.had = p.share;
     this.over = (next ?? this.on)!.fade;
     this.on = next;
     this.since = 0;
   }
 
-  private start({ clip, loop = false, head = false, fade = FADE_S }: Play): Playing {
+  private start({ clip, loop = false, from = 0, head = false, look = null, fade = FADE_S }: Play): Playing {
     // three keeps one action a clip: a clip of the same tracks gets its own.
     const own = new THREE.AnimationClip(clip.name, clip.duration, clip.tracks, clip.blendMode);
     const action = this.mixer.clipAction(own);
     action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
     action.clampWhenFinished = true;
     action.play();
-    const p = { action, loop, head, fade, share: 0, from: 0 };
+    const p = { action, loop, from, head, look, fade, share: 0, had: 0 };
     this.playing.push(p);
     return p;
   }

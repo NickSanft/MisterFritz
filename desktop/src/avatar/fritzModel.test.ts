@@ -3,9 +3,8 @@
  * loads, the actor can drive it, and it keeps within plan 18's budgets, so
  * a build that outgrows them never reaches the desk. CI never runs Blender:
  * tests/test_model_body.py checks that this file's shape and weights are
- * the ones its scripts and design make.
- *
- * Still to come, with what they check: his props and clips (M4 on).
+ * the ones its scripts and design make. His clips have their own tests
+ * (acts.test.ts).
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -233,6 +232,91 @@ describe("his own body", () => {
     for (const motion of [1, 0, 0.6, 1]) {
       turned(motion).forEach((by, i) => expect(by, `${layers[i]!.name} at ${motion}`).toBeCloseTo(motion * second[i]!, 5));
     }
+  });
+});
+
+/** What he works with: each mesh, and the expressions that bring it out. */
+const PROPS: Record<string, string[]> = {
+  Tome: ["prop_tome", "tome_open", "page_lift", "page_turn"],
+  Quill: ["prop_quill"],
+  Writing: ["prop_line", ...design("props").line.marks.map((_: unknown, n: number) => `line_${n + 1}`)],
+};
+
+describe("what he works with", () => {
+  it("is brought out by expressions of its own, one morph each, whole", () => {
+    const { custom } = json.extensions.VRMC_vrm.expressions;
+    expect(Object.keys(custom).sort()).toEqual(Object.values(PROPS).flat().sort());
+    for (const [mesh, names] of Object.entries(PROPS)) {
+      const node = json.nodes.findIndex((n: { name: string; mesh?: number }) => n.name === mesh && n.mesh !== undefined);
+      expect(json.meshes[json.nodes[node].mesh].extras.targetNames, mesh).toEqual(names);
+      names.forEach((name, index) => {
+        expect(custom[name].morphTargetBinds, name).toEqual([{ node, index, weight: 1 }]);
+        for (const other of ["materialColorBinds", "textureTransformBinds"]) expect(custom[name][other] ?? [], name).toEqual([]);
+        expect(["overrideBlink", "overrideLookAt", "overrideMouth"].map((o) => custom[name][o] ?? "none"), name).toEqual(["none", "none", "none"]);
+        expect(custom[name].isBinary ?? false, name).toBe(false);
+      });
+    }
+  });
+
+  it("is nowhere to be seen until then: all of each at one point, inside him, his shape as it was without", async () => {
+    const actor = await load();
+    actor.update(0);
+    actor.vrm.scene.updateMatrixWorld(true);
+    const box = (of: THREE.Mesh[]) => {
+      const b = new THREE.Box3();
+      for (const m of of as THREE.SkinnedMesh[]) {
+        m.skeleton.update();
+        const p = new THREE.Vector3();
+        for (let v = 0; v < m.geometry.getAttribute("position").count; v++) b.expandByPoint(m.getVertexPosition(v, p).applyMatrix4(m.matrixWorld));
+      }
+      return b;
+    };
+    const [props, him] = [meshes(actor).filter((m) => m.name in PROPS), meshes(actor).filter((m) => !(m.name in PROPS))];
+    expect(props.map((m) => m.name).sort()).toEqual(Object.keys(PROPS).sort());
+    const [with_, without] = [box(meshes(actor)), box(him)];
+    expect(with_.min.distanceTo(without.min) + with_.max.distanceTo(without.max)).toBeLessThan(0.001);
+    for (const m of props) {
+      const size = box([m]).getSize(new THREE.Vector3());
+      expect(size.length(), m.name).toBeLessThan(1e-6);
+      // A line out from it goes out of him once more than it goes in, for
+      // each part it is in, every part of him being closed.
+      const at = box([m]).getCenter(new THREE.Vector3());
+      const body = him.filter((h) => !h.name.startsWith("Glyph")) as THREE.SkinnedMesh[];
+      const ray = new THREE.Ray(at, new THREE.Vector3(0.13, 0.21, 0.97).normalize());
+      let out = 0;
+      for (const h of new Set(body.map((b) => b.geometry))) {
+        const skin = body.find((b) => b.geometry === h)!;
+        const corner = Array.from({ length: h.getAttribute("position").count }, (_, v) => skin.getVertexPosition(v, new THREE.Vector3()).applyMatrix4(skin.matrixWorld));
+        // Its outline is the same faces once more, as a group of its own.
+        const faces = new Set(Array.from({ length: h.index!.count / 3 }, (_, i) => [0, 1, 2].map((k) => h.index!.getX(3 * i + k)).join()));
+        for (const f of faces) {
+          const [a, b, c] = f.split(",").map((v) => corner[Number(v)]!);
+          if (ray.intersectTriangle(a!, b!, c!, false, new THREE.Vector3()) === null) continue;
+          out += Math.sign(b!.clone().sub(a!).cross(c!.clone().sub(a!)).dot(ray.direction));
+        }
+      }
+      expect(out, `${m.name}, inside him`).toBeGreaterThan(0);
+    }
+  });
+
+  it("is lit in the theme's accent where it glows, with no outline, and shaded alike all round", async () => {
+    const actor = await load();
+    const made = new Set(meshes(actor).filter((m) => m.name in PROPS).map((m) => m.material as MToonMaterial));
+    expect(made.size, "one material for all of it").toBe(1);
+    const [m] = made;
+    expect(m!.name).toBe("GlyphProps");
+    expect(m!.side).toBe(THREE.FrontSide);
+    const file = json.materials.find((f: { name: string }) => f.name === "GlyphProps");
+    const toon = file.extensions.VRMC_materials_mtoon;
+    expect([toon.shadeColorFactor, toon.shadeMultiplyTexture.index]).toEqual(
+      [file.pbrMetallicRoughness.baseColorFactor.slice(0, 3), file.pbrMetallicRoughness.baseColorTexture.index]);
+    expect(file.emissiveFactor).toEqual([1, 1, 1]);
+    actor.setTint("#ffffff", "#ff8000", 0.5);
+    const { r, g, b } = new THREE.Color("#ff8000");
+    expect(m!.emissive.r).toBeCloseTo(r, 5);
+    expect(m!.emissive.g).toBeCloseTo(g, 5);
+    expect(m!.emissive.b).toBeCloseTo(b, 5);
+    expect(m!.parametricRimColorFactor.getHex(), "no rim light on it").toBe(0);
   });
 });
 
@@ -468,12 +552,13 @@ describe("his own body's budgets", () => {
     }
   });
 
-  it("every mesh on his bones: four to a vertex at most, their weights whole, and no morphs but his ring's", async () => {
+  it("every mesh on his bones: four to a vertex at most, their weights whole, and no morphs but his ring's and his props'", async () => {
     for (const mesh of meshes(await load())) {
       expect(mesh, mesh.name).toBeInstanceOf(THREE.SkinnedMesh);
-      expect(Object.keys(mesh.morphTargetDictionary ?? {}), mesh.name).toEqual(mesh.name === "GlyphRing" ? ["happy", "surprised", "sad"] : []);
+      expect(Object.keys(mesh.morphTargetDictionary ?? {}), mesh.name).toEqual(mesh.name === "GlyphRing" ? ["happy", "surprised", "sad"] : PROPS[mesh.name] ?? []);
       // They cost on every vertex of their mesh.
       if (mesh.name === "GlyphRing") expect(mesh.geometry.getAttribute("position").count).toBeLessThan(200);
+      if (mesh.name in PROPS) expect(mesh.geometry.getAttribute("position").count, mesh.name).toBeLessThan(1000);
     }
     // From the file's own bytes: three.js makes them whole as it loads.
     for (const { name, primitives } of json.meshes) {
@@ -528,7 +613,8 @@ describe("his own body's budgets", () => {
   });
 
   it("glows, and only his glyphs: at full strength, through a picture, over a black that reflects nothing", () => {
-    const glowing = json.materials.filter((m: { emissiveFactor?: number[] }) => (m.emissiveFactor ?? [0, 0, 0]).some((c) => c > 0));
+    const glowing = json.materials.filter((m: { name: string; emissiveFactor?: number[] }) =>
+      m.name !== "GlyphProps" && (m.emissiveFactor ?? [0, 0, 0]).some((c) => c > 0));
     const layers = design("face").layers as { name: string; glow: number }[];
     expect(glowing.map((m: { name: string }) => m.name).sort()).toEqual(layers.map((l) => l.name).sort());
     for (const m of glowing) {

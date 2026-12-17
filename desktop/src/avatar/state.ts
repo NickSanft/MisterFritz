@@ -9,6 +9,11 @@
  * - A token adds to the reply, or replaces it when it restarts (the model
  *   began its answer again after a tool).
  * - Progress (a tool's notice) shows the latest only, until the turn ends.
+ *   What he does meanwhile (its `act`) is kept for his body until his next
+ *   words, or the turn's end. A notice that gives him nothing to do leaves
+ *   him at it: several tools may have been called at once, and their
+ *   notices all come before the first is run. The bubble doesn't show it:
+ *   no new revision.
  * - Done ends the turn with the whole reply, which supersedes the tokens.
  *   An interrupted reply carries the brain's " [interrupted]" mark: it is
  *   taken off and shown as a note instead. Pictures are counted, never kept
@@ -35,6 +40,7 @@
  * so the page writes and measures text only when it must.
  */
 import type { MoodName, ServerFrame, TurnState } from "../shared/protocol";
+import { workOf, type ActName } from "./acts";
 
 export type Phase = TurnState;
 
@@ -51,6 +57,8 @@ export interface TurnView {
   heard: string | null;
   /** His mood for the reply, the newest the brain told (its `mood`). */
   mood: MoodName | null;
+  /** What he does while a tool runs. */
+  act: ActName | null;
   /** Over: done, failed or lost. */
   ended: boolean;
   revision: number;
@@ -87,6 +95,7 @@ export const INITIAL: TurnView = Object.freeze({
   interrupted: false,
   heard: null,
   mood: null,
+  act: null,
   ended: true,
   revision: 0,
 });
@@ -104,7 +113,7 @@ const SHOWN = ["turnId", "reply", "progress", "apology", "pictures", "interrupte
 function next(v: TurnView, change: Partial<TurnView>): TurnView {
   const out = { ...v, ...change };
   const shown = SHOWN.some((k) => out[k] !== v[k]);
-  if (!shown && out.phase === v.phase && out.mood === v.mood) return v;
+  if (!shown && out.phase === v.phase && out.mood === v.mood && out.act === v.act) return v;
   return shown ? { ...out, revision: v.revision + 1 } : out;
 }
 
@@ -140,12 +149,13 @@ export function reduce(v: TurnView, e: TurnEvent): TurnView {
         interrupted: false,
         heard: null,
         mood: null,
+        act: null,
         ended: false,
         revision: v.revision + 1,
       };
     case "lost":
       if (v.turnId === null || v.ended || isLocal(v.turnId)) return v;
-      return next(v, { apology: LOST_APOLOGY, progress: null, phase: "idle", ended: true });
+      return next(v, { apology: LOST_APOLOGY, progress: null, act: null, phase: "idle", ended: true });
     case "listening":
       return {
         turnId: `${PRESS_PREFIX}${e.press}`,
@@ -157,6 +167,7 @@ export function reduce(v: TurnView, e: TurnEvent): TurnView {
         interrupted: false,
         heard: null,
         mood: null,
+        act: null,
         ended: false,
         revision: v.revision + 1,
       };
@@ -189,9 +200,9 @@ function frame(v: TurnView, f: ServerFrame): TurnView {
   if (v.ended) return v;
   switch (f.type) {
     case "token":
-      return next(v, { reply: f.restart ? f.delta : v.reply + f.delta });
+      return next(v, { reply: f.restart ? f.delta : v.reply + f.delta, act: null });
     case "progress":
-      return next(v, { progress: f.text });
+      return next(v, { progress: f.text, act: workOf(f.act) ?? v.act });
     case "stt":
       return next(v, { heard: f.text });
     case "mood":
@@ -202,11 +213,12 @@ function frame(v: TurnView, f: ServerFrame): TurnView {
         interrupted: f.interrupted,
         pictures: f.images.length,
         progress: null,
+        act: null,
         phase: "idle",
         ended: true,
       });
     case "error":
-      return next(v, { apology: apologyText(f.text), progress: null, phase: "idle", ended: true });
+      return next(v, { apology: apologyText(f.text), progress: null, act: null, phase: "idle", ended: true });
     default:
       return v;
   }

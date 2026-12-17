@@ -4,8 +4,9 @@
 (plan 18, How he is built): his clothed figure, box-modelled from the
 proportion table and his garments' data (fritz_body.py), in his own flat
 colours and outlined (fritz_palette.py), on the humanoid armature with helper
-bones at his shoulders and elbows, and his face: three layers of glyphs that
-his expressions move and light (fritz_glyphs.py).
+bones at his shoulders and elbows, his face: three layers of glyphs that his
+expressions move and light (fritz_glyphs.py), and what he works with, which
+his clips bring out (fritz_props.py).
 
 Run it through run.py, which keeps Blender's arguments in the safe order.
 Its own arguments, after Blender's "--":
@@ -44,13 +45,14 @@ import fritz_body  # noqa: E402
 import fritz_glyphs  # noqa: E402
 import fritz_mesh  # noqa: E402
 import fritz_palette  # noqa: E402
+import fritz_props  # noqa: E402
 import fritz_rig  # noqa: E402
 import fritz_springs  # noqa: E402
 
 BLENDER = (5, 2, 5)
 ADDON = "4.10.5"
 TOLERANCE = 0.00055     # vrm_diff's float tolerance, as the add-on's own tests use
-DESIGN = ("proportions", "garments", "face", "palette", "springs", "meta")     # what build() reads, in its order
+DESIGN = ("proportions", "garments", "face", "palette", "springs", "props", "meta")    # what build() reads, in its order
 
 
 def arguments(argv):
@@ -168,15 +170,16 @@ def mtoon(name, base, shade, glow=0.0):
 def swatches(palette):
     """His colours, his colours in shade, and how much of its width each
     garment's outline has, as three pictures in the file."""
-    n, made = palette["size"], []
-    for name, pixels in (("Colours", fritz_palette.picture(palette, False)),
-                         ("Shades", fritz_palette.picture(palette, True)),
-                         ("Outlines", fritz_palette.widths(palette))):
-        img = bpy.data.images.new(name, n, n, alpha=False)
-        img.pixels.foreach_set([c / 255 for r, g, b in pixels for c in (r, g, b, 255)])
-        img.pack()
-        made.append(img)
-    return made
+    return [painted(palette, name, pixels) for name, pixels in (
+        ("Colours", fritz_palette.picture(palette, False)), ("Shades", fritz_palette.picture(palette, True)),
+        ("Outlines", fritz_palette.widths(palette)))]
+
+
+def painted(palette, name, pixels):
+    img = bpy.data.images.new(name, palette["size"], palette["size"], alpha=False)
+    img.pixels.foreach_set([c / 255 for r, g, b in pixels for c in (r, g, b, 255)])
+    img.pack()
+    return img
 
 
 def dressed(palette):
@@ -299,6 +302,37 @@ def faced(arm, table, face, palette):
     return count
 
 
+def equipped(arm, props, face, palette):
+    """What he works with, each a mesh of its own with a custom expression for
+    each of its morphs. One material for all of it, without an outline,
+    which would leave a speck where it hides. Its colours are the same in
+    light and in shade, since its normals are those of a point. Returns how
+    many vertices it has."""
+    share, count = (palette["lit"],) * 3, 0
+    material = mtoon(fritz_props.NAME, share, share, 1.0)
+    mt = material.vrm_addon_extension.mtoon1
+    mt.double_sided = False
+    colours, glows = (painted(props["colours"], name, pixels)
+                      for name, pixels in zip(("Props", "PropsGlow"), fritz_palette.lit(props["colours"]), strict=True))
+    mt.pbr_metallic_roughness.base_color_texture.index.source = colours
+    mt.extensions.vrmc_materials_mtoon.shade_multiply_texture.index.source = colours
+    mt.emissive_texture.index.source = glows
+    for prop in fritz_props.props(props, face):
+        obj = skinned(prop.name, arm, prop.verts, prop.faces, [{prop.bone: 1.0}] * len(prop.verts), [material],
+                      [fritz_palette.middle(props["colours"], tag) for tag in prop.tags], of=[0] * len(prop.faces))
+        obj.shape_key_add(name="Basis", from_mix=False)
+        for name, moved in prop.morphs.items():
+            key = obj.shape_key_add(name=name, from_mix=False)
+            for point, v in zip(key.data, moved, strict=True):
+                point.co = blender_xyz(v)
+            expression = arm.data.vrm_addon_extension.vrm1.expressions.custom.add()
+            expression.custom_name = name
+            bind = expression.morph_target_binds.add()
+            bind.node.mesh_object_name, bind.index, bind.weight = obj.name, key.name, 1.0
+        count += len(prop.verts)
+    return count
+
+
 def sprung(arm, table, springs):
     """What swings on him: VRM spring bones, the capsules they meet, and how
     far each may turn."""
@@ -331,7 +365,7 @@ def sprung(arm, table, springs):
             spring.collider_groups.add().collider_group_uuid = groups[group].uuid
 
 
-def build(table, garments, face, palette, springs, meta, omit):
+def build(table, garments, face, palette, springs, props, meta, omit):
     arm = make_armature(fritz_body.bones(table, garments), omit)
     sprung(arm, table, springs)
 
@@ -342,7 +376,7 @@ def build(table, garments, face, palette, springs, meta, omit):
             of=[fritz_palette.material(palette, tag) for tag in him.tags], sharp=crisp,
             normals=fritz_mesh.leaning(him, [e for e in him.sharp if e not in crisp]))
 
-    glyphs = faced(arm, table, face, palette)
+    others = faced(arm, table, face, palette) + equipped(arm, props, face, palette)
 
     m = arm.data.vrm_addon_extension.vrm1.meta
     m.vrm_name, m.version, m.copyright_information = meta["name"], meta["version"], meta["copyright"]
@@ -353,7 +387,7 @@ def build(table, garments, face, palette, springs, meta, omit):
     m.credit_notation = meta["creditNotation"]
     m.allow_redistribution = meta["allowRedistribution"]
     m.modification = meta["modification"]
-    print(f"Built: {len(him.verts) + glyphs} vertices, {len(arm.data.bones)} bones.", flush=True)
+    print(f"Built: {len(him.verts) + others} vertices, {len(arm.data.bones)} bones.", flush=True)
     return arm
 
 
@@ -442,14 +476,14 @@ def same_images(old, new):
 def main(argv):
     args = arguments(argv)
     pinned(args.addon_dir)
-    table, garments, face, palette, springs, meta = (fritz_rig.load(f"{name}.json") for name in DESIGN)
+    table, garments, face, palette, springs, props, meta = (fritz_rig.load(f"{name}.json") for name in DESIGN)
     if args.omit_bone is not None:
         humanoid = [b["name"] for b in fritz_body.bones(table, garments) if b["humanoid"]]
         if args.omit_bone not in humanoid:
             raise RuntimeError(f"--omit-bone {args.omit_bone}: no humanoid bone of that name "
                                f"(they are {', '.join(humanoid)})")
     enable_addon(args.addon_dir)
-    arm = build(table, garments, face, palette, springs, meta, args.omit_bone)
+    arm = build(table, garments, face, palette, springs, props, meta, args.omit_bone)
     if args.save_blend:
         bpy.ops.wm.save_as_mainfile(filepath=str(args.save_blend), check_existing=False)
     if args.fail:

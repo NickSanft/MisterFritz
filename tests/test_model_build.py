@@ -4,7 +4,7 @@ CI never runs Blender. What it can check is everything the scripts decide
 before Blender sees it: the pinned tools, the command's order, the rig and
 its weights, his head's egg, his glyphs, and the licences. His clothed
 body has its own tests (test_model_body.py), and so have his clips
-(test_model_clips.py). The headless export itself is
+(test_model_clips.py) and what he works with (test_model_props.py). The headless export itself is
 proved by hand (desktop/model/README.md) and recorded in the commit.
 """
 
@@ -253,10 +253,10 @@ class TestTheBuildChecksFirst(unittest.TestCase):
             for bone in ("leftIndexDistal", "hips"):
                 with self.assertRaisesRegex(RuntimeError, "stopped before exporting"):
                     self.main(manifest(d, "4.10.5"), "--out", "x.vrm", "--omit-bone", bone, "--fail")
-                self.assertEqual(built.call_args.args[6], bone)
+                self.assertEqual(built.call_args.args[-1], bone)
             self.assertEqual(enabled.call_count, 2)
-            self.assertEqual(list(built.call_args.args[:6]), [rig.load(f"{name}.json") for name in
-                             ("proportions", "garments", "face", "palette", "springs", "meta")])
+            self.assertEqual(list(built.call_args.args[:7]), [rig.load(f"{name}.json") for name in
+                             ("proportions", "garments", "face", "palette", "springs", "props", "meta")])
 
     def test_check_compares_the_images_byte_for_byte(self):
         a = glb([b"\x89PNG-one", b"\x89PNG-two"])

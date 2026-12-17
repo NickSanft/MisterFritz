@@ -24,7 +24,7 @@ const asked = (turnId: string): TurnEvent => ({ kind: "asked", turnId });
 const f = (frame: ServerFrame): TurnEvent => ({ kind: "frame", frame });
 const state = (turn_id: string, s: "thinking" | "idle" | "speaking" = "thinking") => f({ type: "state", turn_id, state: s });
 const token = (turn_id: string, delta: string, restart = false) => f({ type: "token", turn_id, delta, restart });
-const progress = (turn_id: string, text: string) => f({ type: "progress", turn_id, text });
+const progress = (turn_id: string, text: string, act?: string | null) => f({ type: "progress", turn_id, text, act });
 const done = (turn_id: string, text: string, more: { images?: string[]; interrupted?: boolean } = {}) =>
   f({ type: "done", turn_id, text, images: more.images ?? [], interrupted: more.interrupted ?? false });
 const error = (turn_id: string | null, text: string, code: "busy" | "turn_failed" | "bad_frame" = "turn_failed") =>
@@ -82,6 +82,29 @@ describe("the turn the bubble shows", () => {
     expect(run(asked("t1"), mood("t1", "weary"), { kind: "listening", press: 2 }).mood).toBeNull();
     const ended = run(asked("t1"), mood("t1", "weary"), done("t1", "x"));
     expect(reduce(ended, { kind: "unheard", why: "Nothing heard." }).mood).toBeNull();
+  });
+
+  it("keeps what he does for a tool until his next words, or the turn's end", () => {
+    const reads = [asked("t1"), state("t1"), progress("t1", "Consulting the library.", "read")];
+    expect(INITIAL.act).toBeNull();
+    let v = run(...reads);
+    expect(v.act).toBe("read");
+    expect(reduce(v, state("t1", "thinking")), "still at it").toBe(v);
+    const { revision } = v;
+    v = reduce(v, progress("t1", "Consulting the library.", "write"));
+    expect([v.act, v.revision], "another tool's, under the same words: the bubble doesn't show it").toEqual(["write", revision]);
+    // Their notices come together, before the first tool is run.
+    for (const other of [null, undefined, "watch", "place", "juggle"]) {
+      expect(reduce(v, progress("t1", "One moment.", other)).act, `a tool's that has no clip: ${other}`).toBe("write");
+      expect(run(asked("t1"), progress("t1", "One moment.", other)).act, `${other}, alone`).toBeNull();
+    }
+    expect(reduce(v, progress("t2", "x", "read")), "another turn's").toBe(v);
+    for (const over of [
+      token("t1", "It is"), token("t1", ""), token("t1", "Well", true), done("t1", "It is."), error("t1", "Forgive me."),
+      asked("t2"), { kind: "lost" }, { kind: "listening", press: 4 },
+    ] as TurnEvent[]) expect(reduce(run(...reads), over).act, JSON.stringify(over)).toBeNull();
+    expect(reduce(run(...reads), { kind: "unheard", why: "Nothing heard." }).act, "a notice over it").toBe("read");
+    expect(run(...reads, token("t1", "Let me see."), progress("t1", "Looking again.", "read")).act).toBe("read");
   });
 
   it("streams tokens, and a restart replaces what came before", () => {

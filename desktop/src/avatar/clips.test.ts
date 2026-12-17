@@ -187,6 +187,40 @@ for (const [rig, bytes] of [["VRM 1.0", () => placeholderBytes()], ["VRM 0.x", (
       expect(step()).toBeLessThan((1.6 * looks) / FADE + 0.2);
     });
 
+    it("has his eyes where it says, for as long as it is on, and none with no motion", async () => {
+      const actor = await VrmActor.load(bytes(), () => 0.5);
+      const look = { yaw: 12, pitch: -30 };
+      const eyes = (seconds: number) => {
+        for (let i = 0; i < seconds * 30; i++) actor.update(FRAME);
+        return actor.gaze;
+      };
+      const near = (g: { yaw: number; pitch: number }, yaw: number, pitch: number) => {
+        expect(g.yaw).toBeCloseTo(yaw, 1);
+        expect(g.pitch).toBeCloseTo(pitch, 1);
+      };
+      actor.setLook({ yaw: -8, pitch: 5 });
+      near(eyes(1), -8, 5);
+      actor.play({ clip: held(actor, 1), loop: true, look });
+      near(eyes(1), 12, -30);
+      actor.setPhase("thinking"); // whose glance would be up and away
+      near(eyes(0.8), 12, -30);
+      actor.play({ clip: held(actor, 1), loop: true });
+      near(eyes(1.5), -8, 5);
+      actor.play({ clip: held(actor, 1), loop: true, look });
+      near(eyes(1), 12, -30);
+      actor.setMotion(0);
+      near(eyes(1), 0, 0);
+      actor.setMotion(1);
+      actor.play(null);
+      near(eyes(1), -8, 5);
+      // They are his again as it begins to go, however long it takes.
+      actor.play({ clip: held(actor, 1), loop: true, look, fade: 2 });
+      near(eyes(2.5), 12, -30);
+      actor.play(null);
+      near(eyes(1), -8, 5);
+      expect(actor.playing).toBe(true);
+    });
+
     it("gives way to another, or to none, half way in, and all of them leave nothing behind", async () => {
       const { him, run, step, off } = await two();
       const left = { clip: clip(him, 3, { spine: () => [0, 0, 10], neck: () => [0, 0, 5] }) };
@@ -328,6 +362,53 @@ describe("a clip's expressions", () => {
     expect(actor.expressionValue(free)).toBeCloseTo(0.8, 5);
     for (let i = 0; i < 20; i++) actor.update(FRAME);
     expect(actor.expressionValue(free)).toBe(0);
+  });
+
+  it("go round from where the clip says, what comes before that once", async () => {
+    const actor = await VrmActor.load(placeholderBytes(), () => 0.5);
+    const name = actor.vrm.expressionManager!.expressions.map((e) => e.expressionName).find((n) => !["blink", "aa"].includes(n))!;
+    // It counts a second up, then goes from 0.5 to 1, again and again.
+    const clip = new THREE.AnimationClip("count", 1, [
+      new THREE.NumberKeyframeTrack(actor.vrm.expressionManager!.getExpressionTrackName(name)!, [0, 1], [0, 1]),
+    ]);
+    for (const from of [0.5, 0]) {
+      actor.play({ clip, loop: true, from, fade: 0.1 });
+      const seen: number[] = [];
+      const dt = 0.03; // no whole number of them goes round
+      for (let i = 0; i < 100; i++) {
+        actor.update(dt);
+        if (i >= 3) seen.push(actor.expressionValue(name));
+      }
+      seen.forEach((value, i) => {
+        const t = (i + 4) * dt;
+        if (t > 1 - 1e-6 && Math.abs(((t - from) / (1 - from)) % 1 - 0.5) > 0.49) return; // as it goes back
+        expect(value, `from ${from}, ${t.toFixed(2)} s in`).toBeCloseTo(t < 1 - 1e-6 ? t : from + ((t - from) % (1 - from)), 4);
+      });
+      expect(Math.abs(Math.min(...seen.slice(34)) - from)).toBeLessThan(0.031);
+      actor.play(null);
+      for (let i = 0; i < 10; i++) actor.update(FRAME);
+      expect(actor.expressionValue(name)).toBe(0);
+    }
+  });
+
+  it("stay as they were at the end of one that goes once, till it has gone", async () => {
+    const actor = await VrmActor.load(placeholderBytes(), () => 0.5);
+    const name = actor.vrm.expressionManager!.expressions.map((e) => e.expressionName).find((n) => !["blink", "aa"].includes(n))!;
+    actor.play({ clip: new THREE.AnimationClip("count", 1, [
+      new THREE.NumberKeyframeTrack(actor.vrm.expressionManager!.getExpressionTrackName(name)!, [0, 1], [0, 1]),
+    ]), fade: 0.1 });
+    for (let i = 0; i < 25; i++) actor.update(FRAME);
+    // Another comes in slowly: it passes its own end on the way out.
+    actor.play({ clip: held(actor, 1), loop: true, fade: 1 });
+    let was = 0, most = 0;
+    for (let i = 0; i < 30; i++) {
+      actor.update(FRAME);
+      const value = actor.expressionValue(name);
+      if (i > 0) most = Math.max(most, was - value);
+      was = value;
+    }
+    expect(was).toBeLessThan(0.01);
+    expect(most, "in a frame").toBeLessThan(0.08);
   });
 
   it("never hold his blink, whenever one starts or ends", async () => {

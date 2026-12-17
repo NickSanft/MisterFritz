@@ -573,11 +573,11 @@ export class VrmActor {
 
   /** Ease toward the aim: the eyes quickly, the head a share of the way and
    * slower, on top of the breathing's `nod`, and only as far as no clip has
-   * his head. A glance, while it lasts, is the aim; with no motion, ahead
-   * is. */
+   * his head. Where a clip has him look is the aim, or a glance, while it
+   * lasts; with no motion, ahead is. */
   private look(dt: number, nod: number): void {
     if (dt > 0) this.glance = Math.max(0, this.glance - dt);
-    const aim = this.motion === 0 ? AHEAD : this.glance > 0 ? GLANCE : this.aim;
+    const aim = this.motion === 0 ? AHEAD : this.clips.look ?? (this.glance > 0 ? GLANCE : this.aim);
     this.eyes.yaw = approach(this.eyes.yaw, aim.yaw, dt, EYE_TAU);
     this.eyes.pitch = approach(this.eyes.pitch, aim.pitch, dt, EYE_TAU);
     this.headTurn.yaw = approach(this.headTurn.yaw, aim.yaw * HEAD_SHARE_YAW, dt, HEAD_TAU);

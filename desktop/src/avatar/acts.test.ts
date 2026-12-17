@@ -1,12 +1,13 @@
 /**
- * What he does and when (plans/18-fritz-model.md, M4): the director by
- * itself, then each act's file on his own body, seen as the page sees him.
+ * What he does and when (plans/18-fritz-model.md, M4 and M5): the director
+ * by itself, then each act's file on his own body, seen as the page sees him.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
-import { ACTS, ACT_NAMES, Director, GREET_EVENT, SPARE, type ActName, type Standing } from "./acts";
+import { ACTS, ACT_NAMES, Director, GREET_EVENT, SPARE, workOf, type ActName, type Standing } from "./acts";
+import { TOOL_ACT_VALUES } from "../shared/protocol";
 import { clipFor, clipsFor, readClip } from "./clipFiles";
 import { HEADROOM, MARGIN, frameSpan, roomBeside } from "./framing";
 import { FOV } from "./stage";
@@ -17,8 +18,11 @@ import fixture from "./wire.fixture.json";
 
 const FRAME = 1 / 30;
 const DEG = 180 / Math.PI;
-const STILL: Standing = { listening: false, busy: false, motion: 1, room: 1, playing: false };
+const STILL: Standing = { listening: false, work: null, busy: false, motion: 1, room: 1, playing: false };
 const HELD: Partial<Standing> = { listening: true, busy: true };
+const at = (work: ActName): Partial<Standing> => ({ work, busy: true });
+const design = (name: string) =>
+  JSON.parse(readFileSync(fileURLToPath(new URL(`../../model/design/${name}.json`, import.meta.url)), "utf8"));
 
 describe("when he does what", () => {
   /** A director, and a page that plays what it says: a bow for `bowS`. */
@@ -32,7 +36,7 @@ describe("when he does what", () => {
         left = Math.max(0, left - FRAME);
         if (act === undefined) continue;
         said.push(act);
-        left = act === "listen" ? Infinity : act === "bow" ? bowS : 0.25;
+        left = act === null ? 0.25 : act === "bow" ? bowS : Infinity;
       }
       return said.splice(0);
     };
@@ -117,9 +121,64 @@ describe("when he does what", () => {
     expect(run(0.5, { motion: 0 })).toEqual([null]);
   });
 
+  it("reads, or writes, for as long as a tool has him, and goes from one to the other", () => {
+    const { run } = page();
+    expect(run(8, at("read"))).toEqual(["read"]);
+    expect(run(3, at("write"))).toEqual(["write"]);
+    expect(run(3, { busy: true })).toEqual([null]);
+    expect(run(3)).toEqual([]);
+  });
+
+  it("is seen at it, however soon the tool is done", () => {
+    for (const act of ["read", "write"] as const) {
+      const { run } = page();
+      const { least } = ACTS[act];
+      expect(least).toBeGreaterThan(ACTS[act].from);
+      expect(run(0.2, at(act))).toEqual([act]);
+      expect(run(least - 0.4)).toEqual([]);
+      expect(run(0.4)).toEqual([null]);
+      // Another tool's begins at once, and has its own time.
+      const other = act === "read" ? "write" : "read";
+      run(1, at(act));
+      expect(run(0.1, at(other))).toEqual([other]);
+      expect(run(least - 0.3)).toEqual([]);
+      expect(run(0.4)).toEqual([null]);
+    }
+  });
+
+  it("leaves his work to listen, at once, and bows only when he has none", () => {
+    const { director, run } = page();
+    run(1, at("read"));
+    expect(run(1, { ...HELD, work: "read" })).toEqual(["listen"]);
+    expect(run(1, at("read"))).toEqual(["read"]);
+    director.greet();
+    expect(run(1, at("read"))).toEqual([]);
+    expect(run(5)).toEqual([null]);
+    director.greet();
+    expect(run(0.3)).toEqual(["bow"]);
+    expect(run(1, at("write"))).toEqual(["write"]);
+    director.greet();
+    expect(run(0.5), "still at his work, the tool done").toEqual([]);
+    expect(run(3), "and no bow after it").toEqual([null]);
+  });
+
+  it("leaves it at once with no motion, or no room", () => {
+    for (const now of [{ motion: 0 }, { room: 0.3 }]) {
+      const { run } = page();
+      run(0.5, at("write"));
+      expect(run(0.5, { ...at("write"), ...now })).toEqual([null]);
+      expect(run(0.5, at("write"))).toEqual(["write"]);
+    }
+  });
+
+  it("knows its work by the brain's names for it, and any other is none", () => {
+    expect(TOOL_ACT_VALUES.map(workOf)).toEqual(["read", "write", null, null, null, null]);
+    for (const other of [null, undefined, "", "bow", "listen", "Read", "dance", "constructor"]) expect(workOf(other), String(other)).toBeNull();
+  });
+
   it.each(ACT_NAMES)("doesn't %s where his window is too narrow for it", (act) => {
     const just = ACTS[act].reach + SPARE;
-    const now = act === "listen" ? HELD : {};
+    const now = act === "listen" ? HELD : act === "bow" ? {} : at(act);
     for (const [room, does] of [[just, [act]], [just - 0.001, []]] as const) {
       const { director, run } = page();
       if (act === "bow") director.greet();
@@ -143,7 +202,7 @@ describe("his page", () => {
     const direct = of("function direct(", "\n}\n");
     for (const said of [
       "if (!seen && isUp(status)) {\n    seen = true;\n    director.greet(FIRST_BOW_S);",
-      "listening: listening(),", "busy: !turn.ended || speech.busy,", "motion: motionFactor,",
+      "listening: listening(),", "work: turn.act,", "busy: !turn.ended || speech.busy,", "motion: motionFactor,",
       "room: roomBeside(window.innerWidth, window.innerHeight),", "playing: a.playing,",
       "if (act !== undefined) a.play(act && { clip: clips[act], ...ACTS[act] });",
     ]) expect(direct).toContain(said);
@@ -209,7 +268,7 @@ const turns = (a: VrmActor) =>
   new Map(bones(a).map((b) => [b, a.vrm.humanoid.getNormalizedBoneNode(b)!.quaternion.clone()] as const));
 
 describe.each(ACT_NAMES)("his %s, on his own body", (act) => {
-  const { loop, head, fade, reach } = ACTS[act];
+  const { loop, from, fade, reach } = ACTS[act];
   const him = () => {
     standInForImages();
     return loadAs(fritzBytes(), "fritz", () => 0.5);
@@ -219,49 +278,183 @@ describe.each(ACT_NAMES)("his %s, on his own body", (act) => {
     const a = await him();
     const clip = clipFor(await readClip(file(act)), a.vrm, act);
     a.update(FRAME);
-    a.play({ clip, loop, head, fade });
+    a.play({ clip, ...ACTS[act] });
     let side = 0, top = 1;
-    for (let i = 0; i < 80; i++) {
-      // The way there and back count too: an arm swings out as it goes up.
-      // He listens until he is told to leave off; a bow ends by itself.
-      if (act === "listen" && i === 40) a.play(null);
+    // Once round, and a little more. The way there and back count too: an
+    // arm swings out as it goes up.
+    const once = Math.round(clip.duration * 30) + 10;
+    for (let i = 0; i < once + 30; i++) {
+      if (loop && i === once) a.play(null); // a bow ends by itself
       a.update(FRAME);
+      if (i % 2) continue;
       const now = extent(a);
       side = Math.max(side, now.side);
       top = Math.min(top, now.top);
     }
     expect(a.playing).toBe(false);
+    // Out of it at any moment, to stand or to do something else: from a pose
+    // to another, an arm may go out further than in either.
+    const others = ACT_NAMES.filter((other) => other !== act);
+    const next = new Map<ActName | null, THREE.AnimationClip | null>([[null, null]]);
+    for (const other of others) next.set(other, clipFor(await readClip(file(other)), a.vrm, other));
+    for (const [other, its] of next) {
+      const most = Math.max(reach, other ? ACTS[other].reach : 0);
+      for (let left = 0.25; left < clip.duration; left += 0.25) {
+        a.play(null);
+        for (let i = 0; i < 20; i++) a.update(FRAME);
+        a.play({ clip, ...ACTS[act] });
+        for (let i = 0; i < left * 30; i++) a.update(FRAME);
+        a.play(its && { clip: its, ...ACTS[other!] });
+        for (let i = 0; i < 30 * (other ? ACTS[other].fade : fade); i++) {
+          a.update(FRAME);
+          if (i % 2) continue;
+          const now = extent(a);
+          expect(now.side, `to ${other ?? "stand"}, ${left} s in`).toBeLessThanOrEqual(most);
+          if (other === null) side = Math.max(side, now.side);
+          top = Math.min(top, now.top);
+        }
+      }
+    }
     expect(side).toBeLessThanOrEqual(reach);
     expect(side).toBeGreaterThan(reach - 0.01);
     expect(reach + SPARE).toBeLessThan(ROOM);
     expect(top).toBeGreaterThan(HEADROOM);
-  }, 60_000);
+  }, 120_000);
 
-  it("turns his bones, and nothing that is his own to move", async () => {
+  it("turns his bones, shows what he works with, and leaves what is his own to move", async () => {
     const a = await him();
     const was = a.vrm.scene.children.length;
     const clip = clipFor(await readClip(file(act)), a.vrm, act);
-    const nodes = new Set(bones(a).map((b) => a.vrm.humanoid.getNormalizedBoneNode(b)!.name));
-    for (const { name } of clip.tracks) {
-      const [node, what] = name.split(".");
-      expect(nodes).toContain(node);
-      expect(what).toBe("quaternion");
-    }
+    const turned = bones(a).map((b) => `${a.vrm.humanoid.getNormalizedBoneNode(b)!.name}.quaternion`);
+    const shown = Object.values(a.vrm.expressionManager!.customExpressionMap).map((e) => `${e.name}.weight`);
+    const tracks = clip.tracks.map((t) => t.name);
+    expect(tracks.filter((t) => !turned.includes(t) && !shown.includes(t))).toEqual([]);
+    expect(tracks.filter((t) => shown.includes(t))).toHaveLength(Object.keys(design("clips").clips[act].shows ?? {}).length);
     expect(a.vrm.scene.children, "nothing hung on him").toHaveLength(was);
     expect(clip.duration).toBeGreaterThan(2 * fade - 1e-6);
-    expect(clip.duration).toBeLessThanOrEqual(3);
+    expect(clip.duration).toBeLessThanOrEqual(loop ? 8 : 3);
   });
 
-  it(loop ? "ends as it begins" : "begins and ends as he stands", async () => {
+  it(loop ? "goes round with no jump" : "begins and ends as he stands", async () => {
     const a = await him();
     const stands = turns(a);
     const clip = clipFor(await readClip(file(act)), a.vrm, act);
     for (const t of clip.tracks) {
-      const [first, last] = [0, t.values.length - 4].map((i) => new THREE.Quaternion().fromArray(t.values, i));
-      const name = bones(a).find((b) => a.vrm.humanoid.getNormalizedBoneNode(b)!.name === t.name.split(".")[0])!;
-      expect(apart(last!, first!), name).toBeLessThan(0.01);
-      if (!loop) expect(apart(first!, stands.get(name)!), name).toBeLessThan(0.01);
+      const of = (t as unknown as { createInterpolant(result?: undefined): THREE.Interpolant }).createInterpolant();
+      const [first, last] = [from, clip.duration].map((s) => [...of.evaluate(s)]);
+      const name = bones(a).find((b) => a.vrm.humanoid.getNormalizedBoneNode(b)!.name === t.name.split(".")[0]);
+      if (name === undefined) {
+        // The page he has turned lies on the others; where it lay, so does another.
+        if (t.name !== `${a.vrm.expressionManager!.getExpression("page_turn")?.name}.weight`) expect(last, t.name).toEqual(first);
+        continue;
+      }
+      const [was, is] = [first, last].map((q) => new THREE.Quaternion().fromArray(q!));
+      expect(apart(is!, was!), name).toBeLessThan(0.01);
+      if (!loop) expect(apart(was!, stands.get(name)!), name).toBeLessThan(0.01);
     }
+  });
+});
+
+/** A point hung on one of his bones in his T-pose, and where it is now:
+ * what he works with is hung that way (design/props.json). */
+function hungOn(a: VrmActor, mesh: string): THREE.Matrix4 {
+  const m = a.vrm.scene.getObjectByName(mesh) as THREE.SkinnedMesh;
+  const i = m.skeleton.bones.findIndex((b) => b.name === design("props")[{ Tome: "tome", Quill: "quill", Writing: "line" }[mesh]!].bone);
+  return m.skeleton.bones[i]!.matrixWorld.clone().multiply(m.skeleton.boneInverses[i]!);
+}
+const point = ([x, y, z]: number[]) => new THREE.Vector3(x, y, z);
+
+describe("his work, on his own body", () => {
+  /** Him at it, moved on frame by frame. */
+  async function working(act: "read" | "write") {
+    standInForImages();
+    const a = await loadAs(fritzBytes(), "fritz", () => 0.5);
+    a.update(FRAME);
+    const clip = clipFor(await readClip(file(act)), a.vrm, act);
+    a.play({ clip, ...ACTS[act] });
+    const each = (seconds: number, see: (t: number) => void) => {
+      for (let i = 1; i <= Math.round(seconds * 30); i++) {
+        a.update(FRAME);
+        a.vrm.scene.updateMatrixWorld(true);
+        see(i * FRAME);
+      }
+    };
+    return { a, clip, each, shown: (name: string) => a.expressionValue(name) };
+  }
+
+  it("brings out a tome in his left hand, then opens it, and puts it away with the clip", async () => {
+    const { a, each, shown } = await working("read");
+    const seen: [number, number][] = [];
+    each(ACTS.read.from, () => seen.push([shown("prop_tome"), shown("tome_open")]));
+    expect(seen[0]).toEqual([0, 0]);
+    expect(seen.some(([out, open]) => out > 0.5 && open < 0.1), "out, and still shut").toBe(true);
+    expect(seen.at(-1)).toEqual([1, 1]);
+    a.play(null);
+    each(ACTS.read.fade + 0.1, () => {});
+    for (const [name, e] of Object.entries(a.vrm.expressionManager!.customExpressionMap)) expect(e.weight, name).toBe(0);
+  });
+
+  it("turns a page with his right hand, which goes round the tome and never through it", async () => {
+    const { a, clip, each, shown } = await working("read");
+    const { at, turn, cover, pages, lean } = design("props").tome;
+    const body = a.vrm.scene.getObjectByName("Body") as THREE.Group;
+    const parts = (body.isGroup ? body.children : [body]) as THREE.SkinnedMesh[];
+    const placed = new THREE.Matrix4().compose(point(at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...(turn as [number, number, number]))), new THREE.Vector3(1, 1, 1));
+    // His right hand's points, each wholly or mostly a finger's or his palm's.
+    const hand = parts.flatMap((m) => {
+      const [joint, share] = [m.geometry.getAttribute("skinIndex"), m.geometry.getAttribute("skinWeight")];
+      const his = m.skeleton.bones.map((b) => /^right(Hand|Thumb|Index|Middle|Ring|Little)/.test(b.name));
+      return Array.from({ length: joint!.count }, (_, v) => v)
+        .filter((v) => [0, 1, 2, 3].reduce((n, k) => n + (his[joint!.getComponent(v, k)] ? share!.getComponent(v, k) : 0), 0) > 0.5)
+        .map((v) => [m, v] as const);
+    });
+    expect(hand.length).toBeGreaterThan(300);
+    const up = lean / DEG;
+    const p = new THREE.Vector3();
+    let nearest = Infinity;
+    each(clip.duration, (t) => {
+      if (t < ACTS.read.from) return;
+      const toTome = hungOn(a, "Tome").multiply(placed).invert();
+      for (const m of parts) m.skeleton.update();
+      for (const [m, v] of hand) {
+        m.getVertexPosition(v, p).applyMatrix4(m.matrixWorld).applyMatrix4(toTome);
+        const along = Math.abs(p.x) - pages.thick;
+        const out = along * Math.cos(up) + p.z * Math.sin(up);
+        const over = p.z * Math.cos(up) - along * Math.sin(up);
+        const inside = out < cover.wide && Math.abs(p.y) < cover.tall / 2 && over > -cover.thick && over < pages.thick;
+        if (inside) throw new Error(`his hand is in the tome ${t.toFixed(2)} s in`);
+      }
+      // As the page stands, his fingers are at it: it stands over the spine.
+      if (shown("page_lift") > 0.98) {
+        for (const [m, v] of hand) {
+          m.getVertexPosition(v, p).applyMatrix4(m.matrixWorld).applyMatrix4(toTome);
+          if (p.z > 0 && p.z < pages.wide && Math.abs(p.y) < pages.tall / 2) nearest = Math.min(nearest, Math.abs(p.x));
+        }
+      }
+    });
+    expect(nearest, "to the page he turns, in metres").toBeLessThan(0.02);
+  }, 60_000);
+
+  it("writes each glyph where his quill's nib is, one after another, and they go", async () => {
+    const { a, clip, each, shown } = await working("write");
+    const { quill, line } = design("props");
+    const names = (line.marks as unknown[]).map((_, n) => `line_${n + 1}`);
+    const opened: string[] = [];
+    let most = 0;
+    each(clip.duration + 0.4, (t) => {
+      const nib = point(quill.at).applyMatrix4(hungOn(a, "Quill"));
+      names.forEach((name, n) => {
+        if (t > clip.duration || shown(name) === 0 || opened.includes(name)) return;
+        opened.push(name);
+        const mark = point(line.marks[n][1]).applyMatrix4(hungOn(a, "Writing"));
+        expect(nib.distanceTo(mark), `${name}, ${t.toFixed(2)} s in`).toBeLessThan(line.size / 2 + 0.015);
+      });
+      most = Math.max(most, names.filter((name) => shown(name) > 0.9).length);
+    });
+    expect(opened).toEqual(names);
+    expect(most, "a whole line of them at once").toBe(names.length);
+    expect(shown("prop_quill")).toBe(1);
+    expect(names.slice(1).map(shown), "a new line begun").toEqual(names.slice(1).map(() => 0));
   });
 });
 
@@ -283,6 +476,13 @@ describe("a clip's file on other models", () => {
     expect(Math.abs(places[0]![1]!.x)).toBeLessThan(0.2);
   });
 
+  it("mimes his work on one that has nothing to work with", async () => {
+    const a = await loadAs(placeholderBytes(), "placeholder", () => 0.5);
+    const clip = clipFor(await readClip(file("read")), a.vrm, "read");
+    expect(clip.tracks.filter((t) => !t.name.endsWith(".quaternion"))).toEqual([]);
+    expect(clip.tracks.length).toBeGreaterThan(5);
+  });
+
   it("is refused by one whose bones have no names, which it would twist", async () => {
     const { json, bin } = glbParts(placeholderBytes());
     for (const node of json.nodes) delete node.name;
@@ -301,7 +501,7 @@ describe("a clip's file on other models", () => {
     vi.stubGlobal("fetch", serve("none of them"));
     try {
       const clips = await clipsFor(a.vrm, ACT_NAMES);
-      expect(asked).toEqual(["/anims/bow.vrma", "/anims/listen.vrma"]);
+      expect(asked).toEqual(["/anims/bow.vrma", "/anims/listen.vrma", "/anims/read.vrma", "/anims/write.vrma"]);
       expect(Object.entries(clips).map(([n, c]) => [n, c.name])).toEqual(ACT_NAMES.map((n) => [n, n]));
       vi.stubGlobal("fetch", serve("listen"));
       await expect(clipsFor(a.vrm, ACT_NAMES)).rejects.toThrow("/anims/listen.vrma: 404");

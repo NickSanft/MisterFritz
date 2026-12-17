@@ -46,6 +46,14 @@ def widths(palette):
     return _painted(palette, {tag: (round(255 * share.get(tag, 1.0)),) * 3 for tag in palette["swatches"]})
 
 
+def lit(colours):
+    """What he works with, in pictures of its own laid out the same way: each
+    part's colour, and the grey of its glow."""
+    both = colours["swatches"].items()
+    return (_painted(colours, {tag: rgb(colour) for tag, (colour, _) in both}),
+            _painted(colours, {tag: (round(255 * glow),) * 3 for tag, (_, glow) in both}))
+
+
 def _painted(palette, by_tag):
     size, side = palette["size"], palette["side"]
     colours = {_cell(palette, tag): colour for tag, colour in by_tag.items()}

@@ -1,4 +1,4 @@
-"""Plan 18, M4: his clips' files (desktop/model/fritz_clips.py).
+"""Plan 18, M4 and M5: his clips' files (desktop/model/fritz_clips.py).
 
 No Blender in them, so the committed files are built again here and
 compared. How they look on him is the desk's to check, on his own body
@@ -57,20 +57,25 @@ class Read:
     def values(self, accessor):
         a = self.json["accessors"][accessor]
         view = self.json["bufferViews"][a["bufferView"]]
-        wide = {"SCALAR": 1, "VEC4": 4}[a["type"]]
+        wide = {"SCALAR": 1, "VEC3": 3, "VEC4": 4}[a["type"]]
         assert a["componentType"] == 5126 and view["byteLength"] == 4 * wide * a["count"]
         flat = struct.unpack_from(f"<{wide * a['count']}f", self.bin, view["byteOffset"])
-        return list(flat) if wide == 1 else list(zip(*[iter(flat)] * 4))
+        return list(flat) if wide == 1 else list(zip(*[iter(flat)] * wide))
 
-    def turns(self):
-        """Each bone's [(time, quaternion)]."""
+    def moved(self, path):
+        """Each node's [(time, value)], of those this moves."""
         (animation,) = self.json["animations"]
         out = {}
         for c in animation["channels"]:
             s = animation["samplers"][c["sampler"]]
-            assert c["target"]["path"] == "rotation" and s["interpolation"] == "LINEAR"
-            out[self.names[c["target"]["node"]]] = list(zip(self.values(s["input"]), self.values(s["output"]), strict=True))
+            assert s["interpolation"] == "LINEAR"
+            if c["target"]["path"] == path:
+                out[self.names[c["target"]["node"]]] = list(zip(self.values(s["input"]), self.values(s["output"]), strict=True))
         return out
+
+    def turns(self):
+        """Each bone's [(time, quaternion)]."""
+        return self.moved("rotation")
 
 
 class TestTheCommittedFiles(unittest.TestCase):
@@ -89,12 +94,29 @@ class TestTheCommittedFiles(unittest.TestCase):
                 self.assertEqual(ext["specVersion"], "1.0")
                 self.assertEqual({b: f.names[n["node"]] for b, n in ext["humanoid"]["humanBones"].items()},
                                  {b["name"]: b["name"] for b in bones})
-                self.assertEqual(set(ext), {"specVersion", "humanoid"}, "no expressions, and nowhere to look")
+                shows = clip.get("shows", {})
+                self.assertEqual(set(ext), {"specVersion", "humanoid"} | ({"expressions"} if shows else set()), "nowhere to look")
+                self.assertEqual({c["target"]["path"] for c in f.json["animations"][0]["channels"]},
+                                 {"rotation"} | ({"translation"} if shows else set()))
+                # Each expression a node of its own, at no bone, whose place
+                # along x is how much of it shows.
+                self.assertEqual({e: f.names[n["node"]] for e, n in ext.get("expressions", {"custom": {}})["custom"].items()},
+                                 {e: e for e in shows})
+                self.assertLessEqual(set(ext.get("expressions", {})), {"custom"}, "no mood or mouth of his is a clip's")
+                self.assertEqual(set(f.moved("translation")), set(shows))
+                for e, samples in f.moved("translation").items():
+                    for t, (x, y, z) in samples:
+                        self.assertEqual((y, z), (0, 0), (e, t))
+                        self.assertAlmostEqual(x, clips.at(shows[e], t, clips.between), delta=2e-5, msg=f"{e} at {t:.2f} s")
+                    self.assertEqual((samples[0][0], round(samples[-1][0], 5)), (0, clip["seconds"]))
                 self.assertIn("All rights reserved", f.json["asset"]["copyright"])
                 # His T-pose: each bone where his body has it, none turned.
                 at, todo = {}, [(n, (0, 0, 0)) for n in f.json["scenes"][0]["nodes"]]
                 for n, start in todo:
                     node = f.json["nodes"][n]
+                    if node["name"] in shows:
+                        self.assertEqual(node, {"name": node["name"]})
+                        continue
                     self.assertEqual(set(node) - {"children"}, {"name", "translation"})
                     at[node["name"]] = tuple(a + b for a, b in zip(start, node["translation"]))
                     todo += [(c, at[node["name"]]) for c in node.get("children", [])]
@@ -156,7 +178,9 @@ class TestTheTurns(unittest.TestCase):
         a, b = clips.quaternion((0, 0, 0)), clips.quaternion((1, 0, 0))
         keys = [(1, a), (2, b), (3, b), (4, a)]
         for t, want in ((0, a), (1, a), (1.5, clips.quaternion((0.5, 0, 0))), (2, b), (2.5, b), (4, a), (9, a)):
-            self.assertLess(math.dist(clips.turn_at(keys, t), want), 1e-12, t)
+            self.assertLess(math.dist(clips.at(keys, t), want), 1e-12, t)
+        shares = [(1, 0.2), (2, 1), (3, 1)]
+        self.assertEqual([round(clips.at(shares, t, clips.between), 9) for t in (0, 1, 1.5, 2, 2.5, 4)], [0.2, 0.2, 0.6, 1, 1, 1])
 
 
 class TestWhatItRefuses(unittest.TestCase):
@@ -189,6 +213,28 @@ class TestWhatItRefuses(unittest.TestCase):
                 self.checked(*moves)
 
 
+    def test_what_he_brings_out(self):
+        def shown(keys, name="tome", seconds=2):
+            return clips.shown("nod", {"seconds": seconds, "shows": {name: keys}}, {"tome"})
+
+        self.assertEqual(shown([[0, 0], [0.5, 1], [2, 1]]), {"tome": [(0, 0), (0.5, 1), (2, 1)]})
+        self.assertEqual(clips.shown("nod", {"seconds": 2}, {"tome"}), {})
+        for keys, why in (
+            ([[0, 0]], "tome's keys must come one after another"),
+            ([[1, 0], [1, 1]], "tome's keys must come one after another"),
+            ([[0, 0], [2.5, 1]], "tome's keys must .*within its 2 s"),
+            ([[0, 0], [1, 1.2]], "tome shows from 0 to 1"),
+            ([[0, -0.1], [1, 1]], "tome shows from 0 to 1"),
+            ([[0, 0], [0.3, 1]], "tome comes or goes in less than 0.33 s"),
+            ([[0, 0], [1, 1], [1.3, 0.5]], "tome comes or goes in less than 0.33 s"),
+        ):
+            with self.subTest(why=why, keys=keys), self.assertRaisesRegex(ValueError, f"nod: {why}"):
+                shown(keys)
+        self.assertEqual(shown([[0, 1], [0.1, 1]]), {"tome": [(0, 1), (0.1, 1)]}, "staying as it is isn't coming or going")
+        with self.assertRaisesRegex(ValueError, "nod: he works with no pen"):
+            shown([[0, 0], [1, 1]], "pen")
+
+
 class TestTheCommand(unittest.TestCase):
     def run_it(self, *args):
         with redirect_stdout(io.StringIO()) as out:
@@ -199,10 +245,10 @@ class TestTheCommand(unittest.TestCase):
             out = Path(tmp) / "new" / "anims"
             code, said = self.run_it("--check", "--out", out)
             self.assertEqual(code, 1)
-            self.assertIn("bow.vrma, listen.vrma", said)
+            self.assertIn("bow.vrma, listen.vrma, read.vrma, write.vrma", said)
             self.assertFalse(out.exists(), "--check writes nothing")
             self.assertEqual(self.run_it("--out", out)[0], 0)
-            self.assertEqual(self.run_it("--check", "--out", out), (0, "2 clips, up to date.\n"))
+            self.assertEqual(self.run_it("--check", "--out", out), (0, "4 clips, up to date.\n"))
             bow = out / "bow.vrma"
             bow.write_bytes(bow.read_bytes()[:-1] + b"!")
             (out / "jig.vrma").write_bytes(b"")

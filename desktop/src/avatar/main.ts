@@ -364,6 +364,7 @@ function direct(dt: number, a: VrmActor): void {
   }
   const act = director.tick(dt, {
     listening: listening(),
+    work: turn.act,
     busy: !turn.ended || speech.busy,
     motion: motionFactor,
     room: roomBeside(window.innerWidth, window.innerHeight),

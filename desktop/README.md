@@ -98,8 +98,10 @@ He is drawn 30 times a second while he answers, looks round, blinks or is
 arranged, and 15 while he only stands there, a finished answer over his
 head or not (`src/avatar/pace.ts`). He bows as he first appears and as
 you open his prompt, and leans in with a hand to his ear while you hold
-push-to-talk (`src/avatar/acts.ts`); with no motion he does neither, nor in a
-window arranged too narrow for it. The parchment grain (`theme.grain`) is on the control
+push-to-talk (`src/avatar/acts.ts`). While he looks something up
+he reads from a tome, and while he writes something down, a line of glyphs in
+the air with a quill, until his next words. With no motion he does none of
+it, nor in a window arranged too narrow for it. The parchment grain (`theme.grain`) is on the control
 window and the study scene (below), never on him.
 
 The tray's *Settings…* opens the control window: his brain (where it is,

@@ -1,0 +1,33 @@
+{
+  "about": "What Fritz works with, as data the generic build scripts read (plan 18, M5; fritz_props.py): his tome, his quill, and the line of glyphs he writes in the air. Metres, and degrees for lean. bone: whose each is. inside: the point of his T-pose, inside him, where all of it hides. at and turn: where it hangs on that bone in his T-pose, turned about z, then y, then x, in radians. tome: cover, its boards; pages, half its paper; corner, its silver corners; sigil, the mark on its front cover and the stroke of it, in the mark's units; bands, the silver across its spine, each how far up and how wide; lean, how many degrees its open covers stand up; fold, how far up its pages meet over the spine, a share of their thickness. quill: nib and shaft, rings, each how far up and its radius; vane, its feather, rows of how far up and how wide to the left and the right; bend, how far aside its top is. line: the marks of his face he writes (face.json), each where its middle is, how tall they are, and their stroke in the marks' units. colours: each part's colour as sRGB hex, whatever light it stands in, and its glow in his glyphs' colour, as a screen's grey where 1 is the whole glow; laid out in pictures of side x side swatches, size pixels each way. All rights reserved: see NOTICE.",
+  "tome": {
+    "bone": "leftHand", "inside": [0.876, 1.5285, -0.002],
+    "at": [0.922, 1.5065, 0.0028], "turn": [1.571, -0, -1.058],
+    "cover": {"wide": 0.155, "tall": 0.225, "thick": 0.005},
+    "pages": {"wide": 0.147, "tall": 0.211, "thick": 0.014},
+    "corner": 0.03, "sigil": {"mark": "bow", "size": 0.1, "stroke": 2}, "bands": [[-0.07, 0.009], [0.07, 0.009]],
+    "lean": 14, "fold": 0.5
+  },
+  "quill": {
+    "bone": "rightHand", "inside": [-0.876, 1.5285, -0.002],
+    "at": [-0.9457, 1.4301, 0.0262], "turn": [1.126, -2.189, 1.044],
+    "nib": [[0, 0.0004], [0.018, 0.003], [0.034, 0.0028]],
+    "shaft": [[0.034, 0.0026], [0.12, 0.0026], [0.3, 0.0012]],
+    "vane": [[0.085, 0.001, 0.001], [0.105, 0.012, 0.009], [0.14, 0.021, 0.015], [0.19, 0.026, 0.018], [0.24, 0.025, 0.017],
+             [0.28, 0.018, 0.012], [0.305, 0.008, 0.006], [0.32, 0.0008, 0.0008]],
+    "bend": -0.03
+  },
+  "line": {
+    "bone": "hips", "inside": [0, 1.25, 0],
+    "marks": [["spire", [-0.2, 1.585, 0.44]], ["moon", [-0.295, 1.595, 0.44]], ["fork", [-0.39, 1.595, 0.43]],
+              ["key", [-0.48, 1.585, 0.415]]],
+    "size": 0.1, "stroke": 2.8
+  },
+  "colours": {
+    "size": 64, "side": 4,
+    "swatches": {
+      "tome": ["#33265e", 0], "spine": ["#241a45", 0], "silver": ["#c9c6d4", 0], "page": ["#cfc8e4", 0.45],
+      "shaft": ["#b9b4cc", 0], "feather": ["#1d1a26", 0], "ink": ["#000000", 1], "faint": ["#000000", 0.6]
+    }
+  }
+}

@@ -56,6 +56,11 @@ coat's tails, which swing on VRM spring bones.
   voice) moves them and never changes their glow. Where a mood lays the ring
   out anew (`hang`, `stretch`), that is its disc's shape (`fritz_rig.py`),
   and a morph target. No Blender either.
+- `fritz_props.py`: what he works with, from `design/props.json` and his
+  marks in `design/face.json`: a tome, a quill and the line of glyphs he
+  writes. Each is a mesh of its own on one bone, and all of it is at one
+  point inside him until a custom expression moves it into place, by a morph
+  of the same name (`prop_tome`, then `tome_open`). Plain Python too.
 - `fritz_clips.py`: his clips, from `design/clips.json` (*His clips*, below).
   No Blender, so CI builds them again and compares
   (`tests/test_model_clips.py`).
@@ -66,17 +71,19 @@ coat's tails, which swing on VRM spring bones.
   (`desktop/scripts/model_sheet.py`) for the table's outline.
 - `run.py`: runs a build script in the pinned Blender, headless, with
   Blender's arguments in the safe order. Standard library only.
-- `design/`: his proportions, garments, rig, face, palette, springs, clips and
-  the VRM file's meta. All rights reserved (`design/NOTICE`).
+- `design/`: his proportions, garments, rig, face, palette, springs, props,
+  clips and the VRM file's meta. All rights reserved (`design/NOTICE`).
 
 ## His clips
 
-What he does (a bow, a hand to his ear) is a VRM Animation file each, in
+What he does (a bow, a hand to his ear, a book read) is a VRM Animation file each, in
 `desktop/public/anims`, which the desk lays over his idle
 (`desktop/src/avatar/acts.ts` says when). `design/clips.json` has each as a
 few poses and when he is in them, as angles; the script eases from one to the
-next, 30 times a second, and writes the files. After any change to it, or to
-his bones:
+next, 30 times a second, and writes the files. A clip that `shows` something
+brings out what he works with too: `prop_tome` from nothing to whole, then
+`tome_open`. Nothing comes or goes in under a third of a second, since much of
+it is lit. After any change to it, to his bones, or to his props' names:
 
 ```powershell
 python desktop\model\fritz_clips.py
@@ -85,13 +92,18 @@ python desktop\model\fritz_clips.py
 `--check` writes nothing, and exits 1 if a file isn't what the design says.
 Any Python will do, with nothing installed.
 
-`desktop/src/avatar/acts.test.ts` plays each file on his own body, at every
-frame on the way there and back: all of him must stay in his window and below
+`desktop/src/avatar/acts.test.ts` plays each file on his own body, the way
+there and the way out of it at any moment included: all of him must stay in his window and below
 his bubble, and `acts.ts` records how far out he gets. A clip that goes once
-begins and ends as he stands, and is under 3 s long; one that loops ends as it
-begins. None moves his eyes, his mouth or his face: those are the desk's.
+begins and ends as he stands, and is under 3 s long. One that loops ends as it
+was at the moment `acts.ts` has it go round from, what comes before that being
+how he takes up his work: it may last 8 s, so that he doesn't turn a page every
+other second. None moves his eyes, his mouth or his face: those are the desk's.
+The same tests put his right hand round his tome at every frame, never through
+it, and his quill's nib at each glyph as it comes.
 
-They play on a model of yours too. It hangs its arms a little further out than
+They play on a model of yours too, which mimes his work: it has no tome to
+bring out. It hangs its arms a little further out than
 he does, so they come in by about 15° for the bow. One whose bones have no
 names can't be turned by a clip, and only idles.
 
@@ -168,6 +180,7 @@ python desktop\model\run.py --out desktop\public\fritz.vrm
 
 `tests/test_model_body.py` fails when the committed body's shape, weights or
 colours, or his glyphs, aren't what the scripts build,
+`tests/test_model_props.py` when what he works with isn't,
 `desktop/src/avatar/fritzModel.test.ts` when an expression doesn't do what his
 design says or the file outgrows plan 18's budgets. Neither sees everything in
 it: `--check`, below, does.
@@ -249,8 +262,8 @@ render with nothing in it is an error, never a reading.
 `fritz_review.py` holds everything the review works out from what it
 reads, so CI tests it (`tests/test_model_review.py`).
 
-His bow, reading and snap poses join the review with his clips. Every gate
-passes. Lowering his arms leaves each shoulder ring 0.92 of its T-pose
+The review has him at rest only: the desk's tests see his bow and his work
+(*His clips*, above), at every frame. Every gate passes. Lowering his arms leaves each shoulder ring 0.92 of its T-pose
 girth, by the helper bones there; on the M1 block-out, without them, it was
 0.88.
 
@@ -280,5 +293,5 @@ the owner's call.
 
 CI never runs Blender. `tests/test_model_build.py` checks everything the
 scripts decide before Blender sees it, `tests/test_model_body.py` the shape
-of him, and `desktop/src/avatar/fritzModel.test.ts` the committed file. The
+of him, `tests/test_model_props.py` that of what he works with, and `desktop/src/avatar/fritzModel.test.ts` the committed file. The
 pictures stay out of the repo.

@@ -6,11 +6,13 @@ desktop/public/anims (plan 18, His animations).
     python desktop/model/fritz_clips.py            write them
     python desktop/model/fritz_clips.py --check    say whether they are up to date
 
-No Blender: a clip is only how each bone is turned and when, so CI builds
-them again and compares (tests/test_model_clips.py). Standard library only.
+No Blender: a clip is only how each bone is turned and when, and how much
+shows of what he works with (fritz_props.py), so CI builds them again and
+compares (tests/test_model_clips.py). Standard library only.
 
 A .vrma is a glTF binary whose nodes are his bones in the T-pose, none of
-them turned, and whose one animation turns them; the desk's
+them turned, and whose one animation turns them; an expression is a node
+besides, whose place along x is how much of it shows. The desk's
 three-vrm-animation lays it on whatever model he wears.
 """
 
@@ -24,6 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import fritz_body as body  # noqa: E402
+import fritz_props  # noqa: E402
 import fritz_rig as rig  # noqa: E402
 
 OUT = Path(__file__).resolve().parent.parent / "public" / "anims"
@@ -31,6 +34,9 @@ STANDS = "stands"
 # Samples a second: what lies between two is turned straight from one to the
 # next, so this is as often as he is drawn.
 RATE = 30
+# Seconds what he works with takes to come or to go, at the least: much of it
+# is lit, and nothing on him flashes.
+SLOWEST_FLASH = 1 / 3
 
 
 # --- turns -------------------------------------------------------------------
@@ -60,16 +66,42 @@ def ease(f):
     return f * f * f * (f * (f * 6 - 15) + 10)
 
 
+def between(a, b, f):
+    return a + (b - a) * f
+
+
 # --- clips -------------------------------------------------------------------
 
-def turn_at(keys, t):
-    """How a bone is turned at `t`, by its keys: [(time, quaternion)]."""
+def at(keys, t, mix=slerp):
+    """How a bone is turned at `t`, by its keys: [(time, quaternion)]. Or
+    with `between`, how much of something shows: [(time, share)]."""
     if t <= keys[0][0]:
         return keys[0][1]
     for (t0, a), (t1, b) in zip(keys, keys[1:]):
         if t <= t1:
-            return slerp(a, b, ease((t - t0) / (t1 - t0)))
+            return mix(a, b, ease((t - t0) / (t1 - t0)))
     return keys[-1][1]
+
+
+def in_turn(name, clip, what, keys):
+    """Raises unless there are keys, one after another, within the clip."""
+    times = [t for t, _ in keys]
+    if len(times) < 2 or any(a >= b for a, b in zip(times, times[1:])) or times[0] < 0 or times[-1] > clip["seconds"]:
+        raise ValueError(f"{name}: {what}'s keys must come one after another, within its {clip['seconds']} s: {times}")
+
+
+def shown(name, clip, known):
+    """How much shows, and when, of each of the expressions the clip brings
+    out. Raises, saying what is wrong with it."""
+    for what, keys in clip.get("shows", {}).items():
+        if what not in known:
+            raise ValueError(f"{name}: he works with no {what}")
+        in_turn(name, clip, what, keys)
+        if any(not 0 <= share <= 1 for _, share in keys):
+            raise ValueError(f"{name}: {what} shows from 0 to 1: {keys}")
+        if any(a != b and t1 - t0 < SLOWEST_FLASH for (t0, a), (t1, b) in zip(keys, keys[1:])):
+            raise ValueError(f"{name}: {what} comes or goes in less than {SLOWEST_FLASH:.2f} s: {keys}")
+    return {what: [tuple(k) for k in keys] for what, keys in clip.get("shows", {}).items()}
 
 
 def checked(name, clip, stands, known):
@@ -77,9 +109,7 @@ def checked(name, clip, stands, known):
     with it."""
     out = {}
     for move in clip["moves"]:
-        times = [t for t, _ in move["keys"]]
-        if len(times) < 2 or any(a >= b for a, b in zip(times, times[1:])) or times[0] < 0 or times[-1] > clip["seconds"]:
-            raise ValueError(f"{name}: a move's keys must come one after another, within its {clip['seconds']} s: {times}")
+        in_turn(name, clip, "a move", move["keys"])
         poses = move["poses"]
         turned = {bone for pose in poses.values() for bone in pose}
         for _, pose in move["keys"]:
@@ -95,22 +125,24 @@ def checked(name, clip, stands, known):
     return out
 
 
-def tracks(clip, keys):
+def tracks(clip, keys, mix=slerp):
     """Each bone's times and turns, sampled: the first and the last only, of
-    one that never moves."""
+    one that never moves. Or with `between`, each expression's and how much
+    of it shows."""
     n = round(clip["seconds"] * RATE)
     times = [i * clip["seconds"] / n for i in range(n + 1)]
     out = {}
-    for bone, ks in keys.items():
-        still = all(q == ks[0][1] for _, q in ks)
-        out[bone] = [(t, turn_at(ks, t)) for t in (times if not still else (0, clip["seconds"]))]
+    for what, ks in keys.items():
+        still = all(v == ks[0][1] for _, v in ks)
+        out[what] = [(t, at(ks, t, mix)) for t in (times if not still else (0, clip["seconds"]))]
     return out
 
 
-def vrma(name, clip, stands, bones, copyright):
+def vrma(name, clip, stands, bones, copyright, expressions=()):
     """The clip's file, as bytes: the same for the same design, whatever
     machine makes it (each number is rounded first)."""
     keys = checked(name, clip, stands, {b["name"] for b in bones})
+    shows = shown(name, clip, expressions)
     index = {b["name"]: i for i, b in enumerate(bones)}
     nodes = []
     for b in bones:
@@ -118,6 +150,9 @@ def vrma(name, clip, stands, bones, copyright):
         node = {"name": b["name"], "translation": [round(a - o, 6) for a, o in zip(b["head"], from_)]}
         children = [index[c["name"]] for c in bones if c["parent"] == b["name"]]
         nodes.append({**node, "children": children} if children else node)
+    for what in shows:
+        index[what] = len(nodes)
+        nodes.append({"name": what})
     data, views, accessors, samplers, channels, shared = b"", [], [], [], [], {}
 
     def accessor(values, kind, **more):
@@ -125,24 +160,30 @@ def vrma(name, clip, stands, bones, copyright):
         views.append({"buffer": 0, "byteOffset": len(data), "byteLength": 4 * len(values)})
         data += struct.pack(f"<{len(values)}f", *values)
         accessors.append({"bufferView": len(views) - 1, "componentType": 5126, "type": kind,
-                          "count": len(values) // {"SCALAR": 1, "VEC4": 4}[kind], **more})
+                          "count": len(values) // {"SCALAR": 1, "VEC3": 3, "VEC4": 4}[kind], **more})
         return len(accessors) - 1
 
-    for bone, samples in tracks(clip, keys).items():
+    def channel(what, path, kind, samples):
         times = tuple(round(t, 6) for t, _ in samples)
         if times not in shared:
             shared[times] = accessor(times, "SCALAR", min=[times[0]], max=[times[-1]])
-        turns = accessor([round(c, 6) + 0.0 for _, q in samples for c in q], "VEC4")
-        samplers.append({"input": shared[times], "output": turns, "interpolation": "LINEAR"})
-        channels.append({"sampler": len(samplers) - 1, "target": {"node": index[bone], "path": "rotation"}})
+        values = accessor([round(c, 6) + 0.0 for _, v in samples for c in v], kind)
+        samplers.append({"input": shared[times], "output": values, "interpolation": "LINEAR"})
+        channels.append({"sampler": len(samplers) - 1, "target": {"node": index[what], "path": path}})
+
+    for bone, samples in tracks(clip, keys).items():
+        channel(bone, "rotation", "VEC4", samples)
+    for what, samples in tracks(clip, shows, between).items():
+        channel(what, "translation", "VEC3", [(t, (share, 0, 0)) for t, share in samples])
     gltf = {
         "asset": {"version": "2.0", "generator": "Mister Fritz desktop/model/fritz_clips.py", "copyright": copyright},
         "extensionsUsed": ["VRMC_vrm_animation"],
         "extensions": {"VRMC_vrm_animation": {
             "specVersion": "1.0",
             "humanoid": {"humanBones": {b["name"]: {"node": index[b["name"]]} for b in bones}},
+            **({"expressions": {"custom": {what: {"node": index[what]} for what in shows}}} if shows else {}),
         }},
-        "scene": 0, "scenes": [{"nodes": [index[b["name"]] for b in bones if not b["parent"]]}], "nodes": nodes,
+        "scene": 0, "scenes": [{"nodes": [index[n] for n in (*(b["name"] for b in bones if not b["parent"]), *shows)]}], "nodes": nodes,
         "animations": [{"name": name, "samplers": samplers, "channels": channels}],
         "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(data)}],
     }
@@ -157,7 +198,9 @@ def build(design=rig.DESIGN):
     said = rig.load("clips.json", design)
     bones = [b for b in body.bones(rig.load("proportions.json", design), rig.load("garments.json", design)) if b["humanoid"]]
     copyright = rig.load("meta.json", design)["copyright"]
-    return {f"{name}.vrma": vrma(name, clip, said["stands"], bones, copyright) for name, clip in said["clips"].items()}
+    props = fritz_props.props(rig.load("props.json", design), rig.load("face.json", design))
+    expressions = [name for prop in props for name in prop.morphs]
+    return {f"{name}.vrma": vrma(name, clip, said["stands"], bones, copyright, expressions) for name, clip in said["clips"].items()}
 
 
 def stale(files, out):
