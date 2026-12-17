@@ -8,6 +8,7 @@
     "power": "power:display",
     "cursor": "cursor",
     "reload": "avatar:reload",
+    "greet": "avatar:greet",
     "loaded": "avatar:loaded",
     "companionStatus": "companion:status",
     "companionConfig": "companion:config",

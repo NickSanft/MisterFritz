@@ -29,6 +29,13 @@ export async function fetchDisplayOn(): Promise<boolean> {
 /** Shared by every page now (src/shared/asking.ts). */
 export { afterAsking } from "../shared/asking";
 
+/** Whether his window is up: what he does now, the owner sees. It is up
+ * before his page's first frame, and painted once that is drawn, which a
+ * model still loading comes after. */
+export function isUp(status: Pick<AvatarStatus, "phase"> | null): boolean {
+  return status?.phase === "shown" || status?.phase === "painted";
+}
+
 /** Whether the paced loop should be drawing. Not before the shell has said
  * anything, not while he is parked (hidden, or stepped aside for a
  * fullscreen app or the lock screen), not while his window is going, and

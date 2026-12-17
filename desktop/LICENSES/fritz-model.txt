@@ -1,6 +1,7 @@
 Fritz's own body comes in three parts, each under terms of its own.
 
-1. The model: desktop/public/fritz.vrm, and the clips made for it.
+1. The model: desktop/public/fritz.vrm, and the clips made for it, in
+   desktop/public/anims/.
    Copyright (c) 2026 Nick Sanft. All rights reserved. It ships with Mister
    Fritz so he has a body to wear. You may not pass it on apart from the
    app, change it, or use it as an avatar of your own. The file's own VRM

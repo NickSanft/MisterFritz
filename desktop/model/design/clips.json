@@ -1,0 +1,51 @@
+{
+  "about": "Fritz's clips, as data the generic build scripts read (plan 18, His animations; fritz_clips.py). stands: how he stands, where it isn't the T-pose, as the desk has it (desktop/src/avatar/VrmActor.ts). clips: each lasts this many seconds and is made of moves. A move takes some of his bones through its keys, each a time and a pose, easing from one to the next; the poses are its own, and \"stands\" is how those bones are as he stands. A bone is in one move of a clip only. A pose gives each bone's turns from the T-pose about x, then y, then z, in radians, as a VRM 1.0 rig has them. All rights reserved: see NOTICE.",
+  "stands": {
+    "leftUpperArm": [0.0457, 0, -1.4825], "leftLowerArm": [0, -0.1554, -0.029], "rightUpperArm": [0.0457, 0, 1.4825],
+    "rightLowerArm": [0, 0.1554, 0.029], "leftIndexProximal": [0, 0, -0.1745],
+    "leftIndexIntermediate": [0, 0, -0.2618], "leftIndexDistal": [0, 0, -0.1745],
+    "leftMiddleProximal": [0, 0, -0.1745], "leftMiddleIntermediate": [0, 0, -0.2618],
+    "leftMiddleDistal": [0, 0, -0.1745], "leftRingProximal": [0, 0, -0.1745],
+    "leftRingIntermediate": [0, 0, -0.2618], "leftRingDistal": [0, 0, -0.1745],
+    "leftLittleProximal": [0, 0, -0.1745], "leftLittleIntermediate": [0, 0, -0.2618],
+    "leftLittleDistal": [0, 0, -0.1745], "rightIndexProximal": [0, 0, 0.1745],
+    "rightIndexIntermediate": [0, 0, 0.2618], "rightIndexDistal": [0, 0, 0.1745],
+    "rightMiddleProximal": [0, 0, 0.1745], "rightMiddleIntermediate": [0, 0, 0.2618],
+    "rightMiddleDistal": [0, 0, 0.1745], "rightRingProximal": [0, 0, 0.1745],
+    "rightRingIntermediate": [0, 0, 0.2618], "rightRingDistal": [0, 0, 0.1745],
+    "rightLittleProximal": [0, 0, 0.1745], "rightLittleIntermediate": [0, 0, 0.2618],
+    "rightLittleDistal": [0, 0, 0.1745]
+  },
+  "clips": {
+    "bow": {"seconds": 2.1, "moves": [
+      {"keys": [[0, "stands"], [0.75, "bowed"], [1.15, "bowed"], [2.05, "stands"]],
+       "poses": {"bowed": {
+        "hips": [0.14, 0, 0], "leftUpperLeg": [-0.14, 0, 0], "rightUpperLeg": [-0.14, 0, 0], "spine": [0.2, 0, 0],
+        "chest": [0.09, 0, 0], "neck": [0.05, 0, 0], "leftUpperArm": [-0.38, 0, -1.4825]
+      }}},
+      {"keys": [[0.05, "stands"], [0.85, "bowed"], [1.15, "bowed"], [2.1, "stands"]],
+       "poses": {"bowed": {"head": [0.12, 0, 0]}}},
+      {"keys": [[0, "stands"], [0.6, "folded"], [1.25, "folded"], [2, "stands"]],
+       "poses": {"folded": {
+        "rightUpperArm": [0.696, 0.775, 0.505], "rightLowerArm": [0.594, 2.262, -0.48],
+        "rightHand": [-0.18, 0.13, 0.354], "rightThumbMetacarpal": [0, -0.55, 0], "rightIndexProximal": [0, 0, 0.08],
+        "rightIndexIntermediate": [0, 0, 0.15], "rightIndexDistal": [0, 0, 0.1], "rightMiddleProximal": [0, 0, 0.08],
+        "rightMiddleIntermediate": [0, 0, 0.15], "rightMiddleDistal": [0, 0, 0.1], "rightRingProximal": [0, 0, 0.08],
+        "rightRingIntermediate": [0, 0, 0.15], "rightRingDistal": [0, 0, 0.1], "rightLittleProximal": [0, 0, 0.08],
+        "rightLittleIntermediate": [0, 0, 0.15], "rightLittleDistal": [0, 0, 0.1]
+      }}}
+    ]},
+    "listen": {"seconds": 1, "moves": [
+      {"keys": [[0, "cupped"], [1, "cupped"]],
+       "poses": {"cupped": {
+        "spine": [0.14, -0.06, -0.05], "chest": [0.1, -0.04, -0.03], "neck": [0.04, -0.1, -0.08],
+        "head": [-0.06, -0.2, -0.14], "leftUpperArm": [-1.393, -0.607, -0.992], "leftLowerArm": [-0.614, -2.69, -0.298],
+        "leftHand": [0.223, 1.283, 0.014], "leftThumbMetacarpal": [0, 0.35, 0], "leftIndexProximal": [0, 0, -0.3],
+        "leftIndexIntermediate": [0, 0, -0.4], "leftIndexDistal": [0, 0, -0.25], "leftMiddleProximal": [0, 0, -0.3],
+        "leftMiddleIntermediate": [0, 0, -0.4], "leftMiddleDistal": [0, 0, -0.25], "leftRingProximal": [0, 0, -0.3],
+        "leftRingIntermediate": [0, 0, -0.4], "leftRingDistal": [0, 0, -0.25], "leftLittleProximal": [0, 0, -0.3],
+        "leftLittleIntermediate": [0, 0, -0.4], "leftLittleDistal": [0, 0, -0.25]
+      }}}
+    ]}
+  }
+}

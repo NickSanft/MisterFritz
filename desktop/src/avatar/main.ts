@@ -24,6 +24,10 @@
  * while he speaks. His mouth follows his voice's level (lipSync.ts), set
  * each frame before he is posed.
  *
+ * What he does (acts.ts, plan 18 M4): he bows as he first appears and as his
+ * prompt opens (`avatar:greet`), and leans in to listen while push-to-talk
+ * is held. The same tick asks the director, which plays his clips.
+ *
  * His face (face.ts, PR 11): the shown turn's mood, from the brain's `mood`
  * frame, eases in on his model while the bubble stands and out as it goes.
  */
@@ -34,14 +38,16 @@ import * as THREE from "three";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { PacedLoop } from "./PacedLoop";
+import { ACTS, ACT_NAMES, Director, FIRST_BOW_S, GREET_EVENT, type ActName } from "./acts";
+import { clipsFor } from "./clipFiles";
 import { VrmActor } from "./VrmActor";
 import { watchTheme } from "../divora/theme";
 import type { Theme } from "../shared/settings";
 import { CALM_FPS, FPS, Pace } from "./pace";
 import { FOV, dress as dressAs, lights, pixelRatio } from "./stage";
-import { HEADROOM, MARGIN, frameSpan } from "./framing";
+import { HEADROOM, MARGIN, frameSpan, roomBeside } from "./framing";
 import { keyAction } from "./keys";
-import { POWER_EVENT, afterAsking, fetchDisplayOn, parseDisplay, shouldDraw } from "./run";
+import { POWER_EVENT, afterAsking, fetchDisplayOn, isUp, parseDisplay, shouldDraw } from "./run";
 import { AHEAD, CURSOR_EVENT, fetchCursor, gaze, parseCursor, type CursorFrame, type Gaze } from "./look";
 import { CompanionClient } from "../shared/companion";
 import { browserClock } from "../shared/clock";
@@ -118,6 +124,12 @@ const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 20);
 scene.add(...lights());
 
 let actor: VrmActor | null = null;
+/** His clips, on the model he wears; null while he has none, or when they
+ * couldn't be read: then he only idles. */
+let clips: Record<ActName, THREE.AnimationClip> | null = null;
+const director = new Director();
+/** Whether he has been seen since the page started: he bows the first time. */
+let seen = false;
 let status: AvatarStatus | null = null;
 let displayOn = true;
 /** Display events heard, so a late reply to the start-up question can't
@@ -336,8 +348,28 @@ function paintBubble(dt: number): void {
   const anchor = actor
     ? actor.headScreen(camera, view.width, view.height, anchorAbove(actor.crownAboveHead))
     : { x: view.width / 2, y: view.height * HEADROOM };
-  const listening = turn.phase === "listening" && !turn.ended ? pressOf(turn.turnId) : null;
-  bubble.paint(turn, env, anchor, view, muted, listening === null ? null : meter.view(listening, performance.now()));
+  const press = listening() ? pressOf(turn.turnId) : null;
+  bubble.paint(turn, env, anchor, view, muted, press === null ? null : meter.view(press, performance.now()));
+}
+
+/** Whether push-to-talk is held. */
+const listening = (): boolean => turn.phase === "listening" && !turn.ended;
+
+/** Begin what he is to do now, or leave off. */
+function direct(dt: number, a: VrmActor): void {
+  if (!clips) return;
+  if (!seen && isUp(status)) {
+    seen = true;
+    director.greet(FIRST_BOW_S);
+  }
+  const act = director.tick(dt, {
+    listening: listening(),
+    busy: !turn.ended || speech.busy,
+    motion: motionFactor,
+    room: roomBeside(window.innerWidth, window.innerHeight),
+    playing: a.playing,
+  });
+  if (act !== undefined) a.play(act && { clip: clips[act], ...ACTS[act] });
 }
 
 const loop = new PacedLoop((dt) => {
@@ -356,6 +388,7 @@ const loop = new PacedLoop((dt) => {
     actor.setMurmur(murmur);
     actor.setFace(face.faces());
     if (cursorFrame) actor.setLook(lookFor(cursorFrame, actor));
+    direct(dt, actor);
   }
   actor?.update(dt);
   renderer.render(scene, camera);
@@ -419,6 +452,12 @@ async function loadActor(): Promise<void> {
     old.dispose();
   }
   actor = next;
+  // He doesn't wait for his clips to be seen.
+  clips = null;
+  void clipsFor(next.vrm, ACT_NAMES).then(
+    (its) => void (actor === next && (clips = its)),
+    (e: unknown) => console.warn("avatar: couldn't play his clips, so he only idles", e),
+  );
   dress(next);
   scene.add(next.vrm.scene);
   fit();
@@ -482,6 +521,10 @@ async function main(): Promise<void> {
     if (!c) return;
     cursorEvents += 1;
     cursorFrame = c;
+  });
+  // His prompt opened: he bows, if he is drawn now.
+  await listen(GREET_EVENT, () => {
+    if (loop.running) director.greet();
   });
   // The theme: the page's tokens (for what it draws in HTML) and his tint
   // and motion. Listening is awaited; the answer to the question isn't, so

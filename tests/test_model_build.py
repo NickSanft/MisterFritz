@@ -3,7 +3,8 @@
 CI never runs Blender. What it can check is everything the scripts decide
 before Blender sees it: the pinned tools, the command's order, the rig and
 its weights, his head's egg, his glyphs, and the licences. His clothed
-body has its own tests (test_model_body.py). The headless export itself is
+body has its own tests (test_model_body.py), and so have his clips
+(test_model_clips.py). The headless export itself is
 proved by hand (desktop/model/README.md) and recorded in the commit.
 """
 

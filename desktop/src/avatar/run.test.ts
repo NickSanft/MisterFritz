@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "./wire.fixture.json";
-import { POWER_CMD, POWER_EVENT, afterAsking, parseDisplay, shouldDraw } from "./run";
+import { POWER_CMD, POWER_EVENT, afterAsking, isUp, parseDisplay, shouldDraw } from "./run";
 import type { PhaseName } from "./status";
 
 describe("when the avatar draws", () => {
@@ -10,6 +10,12 @@ describe("when the avatar draws", () => {
     for (const phase of ["starting", "shown", "painted"] as const) {
       expect(shouldDraw(at(phase), true)).toBe(true);
     }
+  });
+
+  it("knows his window is up from when it's shown until it goes", () => {
+    const up = (fixture.phases as PhaseName[]).filter((phase) => isUp({ phase }));
+    expect(up).toEqual(["shown", "painted"]);
+    expect(isUp(null)).toBe(false);
   });
 
   it("never before the shell has said anything", () => {

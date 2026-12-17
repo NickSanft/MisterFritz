@@ -2382,6 +2382,7 @@ mod tests {
         assert_eq!(events["status"], crate::overlay_machine::OVERLAY_STATUS_EVENT);
         assert_eq!(events["cursor"], crate::cursor::CURSOR_EVENT);
         assert_eq!(events["reload"], super::RELOAD_EVENT);
+        assert_eq!(events["greet"], crate::prompt::GREET_EVENT);
         assert_eq!(events["loaded"], super::LOADED_EVENT);
         assert_eq!(events["companionStatus"], super::COMPANION_STATUS_EVENT);
         assert_eq!(events["companionConfig"], super::COMPANION_CONFIG_EVENT);
@@ -2407,7 +2408,7 @@ mod tests {
         assert_eq!(events["setupModels"], crate::setup::MODELS_EVENT);
         assert_eq!(events["updateStatus"], crate::updates::STATUS_EVENT);
         assert_eq!(events["controlSection"], super::CONTROL_SECTION_EVENT);
-        assert_eq!(events.len(), 30, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 31, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();

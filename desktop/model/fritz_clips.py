@@ -1,0 +1,191 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Nick Sanft
+"""Build his clips: design/clips.json to a VRM Animation file each, in
+desktop/public/anims (plan 18, His animations).
+
+    python desktop/model/fritz_clips.py            write them
+    python desktop/model/fritz_clips.py --check    say whether they are up to date
+
+No Blender: a clip is only how each bone is turned and when, so CI builds
+them again and compares (tests/test_model_clips.py). Standard library only.
+
+A .vrma is a glTF binary whose nodes are his bones in the T-pose, none of
+them turned, and whose one animation turns them; the desk's
+three-vrm-animation lays it on whatever model he wears.
+"""
+
+import argparse
+import json
+import math
+import struct
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import fritz_body as body  # noqa: E402
+import fritz_rig as rig  # noqa: E402
+
+OUT = Path(__file__).resolve().parent.parent / "public" / "anims"
+STANDS = "stands"
+# Samples a second: what lies between two is turned straight from one to the
+# next, so this is as often as he is drawn.
+RATE = 30
+
+
+# --- turns -------------------------------------------------------------------
+
+def quaternion(turn):
+    """A turn about x, then y, then z, as three.js's Euler "XYZ" has it."""
+    (cx, sx), (cy, sy), (cz, sz) = ((math.cos(a / 2), math.sin(a / 2)) for a in turn)
+    return (sx * cy * cz + cx * sy * sz, cx * sy * cz - sx * cy * sz,
+            cx * cy * sz + sx * sy * cz, cx * cy * cz - sx * sy * sz)
+
+
+def slerp(a, b, f):
+    """`f` of the way from one to the other, by the shorter way round."""
+    dot = sum(x * y for x, y in zip(a, b))
+    if dot < 0:
+        b, dot = tuple(-x for x in b), -dot
+    if dot > 1 - 1e-9:
+        return a
+    angle = math.acos(dot)
+    wa, wb = math.sin((1 - f) * angle), math.sin(f * angle)
+    return tuple((wa * x + wb * y) / math.sin(angle) for x, y in zip(a, b))
+
+
+def ease(f):
+    """0 to 1, starting and stopping gently: speed and its change are both
+    nothing at either end, so no limb jerks."""
+    return f * f * f * (f * (f * 6 - 15) + 10)
+
+
+# --- clips -------------------------------------------------------------------
+
+def turn_at(keys, t):
+    """How a bone is turned at `t`, by its keys: [(time, quaternion)]."""
+    if t <= keys[0][0]:
+        return keys[0][1]
+    for (t0, a), (t1, b) in zip(keys, keys[1:]):
+        if t <= t1:
+            return slerp(a, b, ease((t - t0) / (t1 - t0)))
+    return keys[-1][1]
+
+
+def checked(name, clip, stands, known):
+    """Each bone the clip turns, and its keys. Raises, saying what is wrong
+    with it."""
+    out = {}
+    for move in clip["moves"]:
+        times = [t for t, _ in move["keys"]]
+        if len(times) < 2 or any(a >= b for a, b in zip(times, times[1:])) or times[0] < 0 or times[-1] > clip["seconds"]:
+            raise ValueError(f"{name}: a move's keys must come one after another, within its {clip['seconds']} s: {times}")
+        poses = move["poses"]
+        turned = {bone for pose in poses.values() for bone in pose}
+        for _, pose in move["keys"]:
+            if pose != STANDS and turned - poses.get(pose, {}).keys():
+                raise ValueError(f"{name}: {pose} doesn't say how {sorted(turned - poses.get(pose, {}).keys())} turn")
+        for bone in sorted(turned):
+            if bone not in known:
+                raise ValueError(f"{name}: he has no {bone}")
+            if bone in out:
+                raise ValueError(f"{name}: {bone} is in two moves")
+            out[bone] = [(t, quaternion(stands.get(bone, (0, 0, 0)) if pose == STANDS else poses[pose][bone]))
+                         for t, pose in move["keys"]]
+    return out
+
+
+def tracks(clip, keys):
+    """Each bone's times and turns, sampled: the first and the last only, of
+    one that never moves."""
+    n = round(clip["seconds"] * RATE)
+    times = [i * clip["seconds"] / n for i in range(n + 1)]
+    out = {}
+    for bone, ks in keys.items():
+        still = all(q == ks[0][1] for _, q in ks)
+        out[bone] = [(t, turn_at(ks, t)) for t in (times if not still else (0, clip["seconds"]))]
+    return out
+
+
+def vrma(name, clip, stands, bones, copyright):
+    """The clip's file, as bytes: the same for the same design, whatever
+    machine makes it (each number is rounded first)."""
+    keys = checked(name, clip, stands, {b["name"] for b in bones})
+    index = {b["name"]: i for i, b in enumerate(bones)}
+    nodes = []
+    for b in bones:
+        from_ = next(p["head"] for p in bones if p["name"] == b["parent"]) if b["parent"] else (0, 0, 0)
+        node = {"name": b["name"], "translation": [round(a - o, 6) for a, o in zip(b["head"], from_)]}
+        children = [index[c["name"]] for c in bones if c["parent"] == b["name"]]
+        nodes.append({**node, "children": children} if children else node)
+    data, views, accessors, samplers, channels, shared = b"", [], [], [], [], {}
+
+    def accessor(values, kind, **more):
+        nonlocal data
+        views.append({"buffer": 0, "byteOffset": len(data), "byteLength": 4 * len(values)})
+        data += struct.pack(f"<{len(values)}f", *values)
+        accessors.append({"bufferView": len(views) - 1, "componentType": 5126, "type": kind,
+                          "count": len(values) // {"SCALAR": 1, "VEC4": 4}[kind], **more})
+        return len(accessors) - 1
+
+    for bone, samples in tracks(clip, keys).items():
+        times = tuple(round(t, 6) for t, _ in samples)
+        if times not in shared:
+            shared[times] = accessor(times, "SCALAR", min=[times[0]], max=[times[-1]])
+        turns = accessor([round(c, 6) + 0.0 for _, q in samples for c in q], "VEC4")
+        samplers.append({"input": shared[times], "output": turns, "interpolation": "LINEAR"})
+        channels.append({"sampler": len(samplers) - 1, "target": {"node": index[bone], "path": "rotation"}})
+    gltf = {
+        "asset": {"version": "2.0", "generator": "Mister Fritz desktop/model/fritz_clips.py", "copyright": copyright},
+        "extensionsUsed": ["VRMC_vrm_animation"],
+        "extensions": {"VRMC_vrm_animation": {
+            "specVersion": "1.0",
+            "humanoid": {"humanBones": {b["name"]: {"node": index[b["name"]]} for b in bones}},
+        }},
+        "scene": 0, "scenes": [{"nodes": [index[b["name"]] for b in bones if not b["parent"]]}], "nodes": nodes,
+        "animations": [{"name": name, "samplers": samplers, "channels": channels}],
+        "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(data)}],
+    }
+    text = json.dumps(gltf, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 4)
+    return (struct.pack("<4sII", b"glTF", 2, 12 + 8 + len(text) + 8 + len(data))
+            + struct.pack("<I4s", len(text), b"JSON") + text + struct.pack("<I4s", len(data), b"BIN\0") + data)
+
+
+def build(design=rig.DESIGN):
+    """Every clip's file, by its name."""
+    said = rig.load("clips.json", design)
+    bones = [b for b in body.bones(rig.load("proportions.json", design), rig.load("garments.json", design)) if b["humanoid"]]
+    copyright = rig.load("meta.json", design)["copyright"]
+    return {f"{name}.vrma": vrma(name, clip, said["stands"], bones, copyright) for name, clip in said["clips"].items()}
+
+
+def stale(files, out):
+    """The names in `out` that aren't what they should be, or shouldn't be
+    there."""
+    there = {p.name for p in out.glob("*")} if out.is_dir() else set()
+    return sorted(there - files.keys() | {n for n, b in files.items() if n not in there or (out / n).read_bytes() != b})
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description="Build his clips from design/clips.json.")
+    p.add_argument("--out", type=Path, default=OUT)
+    p.add_argument("--check", action="store_true", help="write nothing; exit 1 if any file isn't up to date")
+    args = p.parse_args(argv)
+    files = build()
+    if args.check:
+        wrong = stale(files, args.out)
+        print(f"Not up to date: {', '.join(wrong)}" if wrong else f"{len(files)} clips, up to date.")
+        return 1 if wrong else 0
+    args.out.mkdir(parents=True, exist_ok=True)
+    for name in stale(files, args.out):
+        if name not in files:
+            print(f"{name} is none of his clips: take it away yourself.")
+    for name, data in files.items():
+        (args.out / name).write_bytes(data)
+        print(f"{name}: {len(data):,} bytes")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

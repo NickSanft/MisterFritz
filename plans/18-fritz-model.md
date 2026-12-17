@@ -349,10 +349,10 @@ The face does need six code changes (M3):
 
 ### His animations
 
-- **Clips** are keyed by bpy scripts and exported as VRMA, so they are reproducible and the repo's own.
+- **Clips** are keyed by bpy scripts and exported as VRMA, so they are reproducible and the repo's own. (As built: by a plain Python script, `fritz_clips.py`, from key poses in `design/clips.json`. A clip is only how each bone is turned and when, so it needs no Blender, and CI builds each one again and compares it byte for byte.)
   - Each is short (0.6–3 s), and starts and ends near his rest pose.
   - Any glow a clip changes (the conjuring flare, the spectral hands appearing) eases over at least 330 ms; the clip scripts enforce it.
-  - **The limit is his window, not his rest box.** At 340×640 he has 0.398 of his height free on each side. Measured on the placeholder, a 35° bow and a reach 45° down both leave the rest hit shape yet stay inside the window, while an arm straight out leaves the window by 28 px. So each clip is checked in screen space (the `.vrma` test above), with about 5% spare for springs and tails, which CI doesn't simulate.
+  - **The limit is his window, not his rest box.** At 340×640 he has 0.398 of his height free on each side. Measured on the placeholder, a 35° bow and a reach 45° down both leave the rest hit shape yet stay inside the window, while an arm straight out leaves the window by 28 px. So each clip is checked in screen space (the `.vrma` test above), with about 5% spare for springs and tails, which CI doesn't simulate. (As built: it does, so 2% of his height is kept spare.)
   - At run time the director skips a clip whose recorded reach is wider than the window allows now, which covers a window narrowed in Arrange.
   - **The hit shape stays the rest shape.** It is not measured again during clips (4.6 ms at 30k triangles, plus the IPC), and poses are not unioned into it, which would catch clicks beside him at rest. A hand reaching outside it lets clicks through, which is harmless.
 - **Runtime** (M4):
@@ -549,7 +549,7 @@ When an act says `place` with a card:
   - The pace tier and the springs' fixed step. Tests: `pace.test.ts` (every busy reason gives 30, the 1.5 s linger, idle gives 15); 3 s of springs at 15 fps against 30 fps within 1 mm on the placeholder (4 mm with a timer's uneven frames), a test that must fail without the fixed step.
   - The relaxed finger curl in `restPose()`.
   - The `.vrma` test.
-  - The first clips, which need nothing from the brain: the bow (with `avatar:greet`) and the listening pose.
+  - The first clips, which need nothing from the brain: the bow (with `avatar:greet`) and the listening pose. (As built: the listening pose is a still one, held for as long as the key is, so the player's easing is his whole way there and back, and takes 0.5 s instead of 0.25: a clip may now say how long. Each act's reach is measured at every frame, the way there and back included, since an arm swings out further as it goes up than it ends: 0.23 of his height for the bow and 0.25 for the listening, of the 0.398 he has. A bow that can't be made when it's due, over a turn or another bow, isn't made later.)
 - **M5, his work (brain + desk + model, M).**
   - `act` and `card`, `act_callback`, `TOOL_ACTS`, and `reminder` on the desk.
   - The props and the spectral hands.

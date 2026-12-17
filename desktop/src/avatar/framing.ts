@@ -13,6 +13,12 @@ export const MARGIN = 0.04;
  * he fills the rest. A 640-pixel window frames him as PR 2's 460 did. */
 export const HEADROOM = 0.28;
 
+/** How far a window `width` by `height` goes to either side of his middle, as
+ * a share of his height, framed as below. */
+export function roomBeside(width: number, height: number, margin = MARGIN, headroom = HEADROOM): number {
+  return ((1 + 2 * margin) / (1 - headroom)) * (width / height) / 2;
+}
+
 /**
  * Frame the vertical span [bottom, top] in a perspective camera of `fovDeg`
  * (vertical), with `margin` of the span's height left free above and below,

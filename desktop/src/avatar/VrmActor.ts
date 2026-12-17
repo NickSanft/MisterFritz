@@ -420,8 +420,8 @@ export class VrmActor {
   }
 
   /** Where the turn is. Thinking starts a glance up and away (GLANCE, for
-   * GLANCE_S) and tilts his head while it lasts. Listening, transcribing
-   * and speaking are kept, with no pose of their own yet (PRs 8 and 10). */
+   * GLANCE_S) and tilts his head while it lasts. The others are
+   * kept, and pose nothing here: he listens by a clip (acts.ts). */
   setPhase(p: Phase): void {
     if (p === this.phase) return;
     if (p === "thinking") this.glance = GLANCE_S;

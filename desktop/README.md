@@ -96,7 +96,10 @@ effects* switch) and *Keep his motion when Windows asks for less*
 and to show his mood: no sway, no glance or tilt, his rings of glyphs don't turn, and his eyes stay ahead.
 He is drawn 30 times a second while he answers, looks round, blinks or is
 arranged, and 15 while he only stands there, a finished answer over his
-head or not (`src/avatar/pace.ts`). The parchment grain (`theme.grain`) is on the control
+head or not (`src/avatar/pace.ts`). He bows as he first appears and as
+you open his prompt, and leans in with a hand to his ear while you hold
+push-to-talk (`src/avatar/acts.ts`); with no motion he does neither, nor in a
+window arranged too narrow for it. The parchment grain (`theme.grain`) is on the control
 window and the study scene (below), never on him.
 
 The tray's *Settings…* opens the control window: his brain (where it is,
@@ -972,7 +975,8 @@ it unless you give him a model of your own (above). He has his clothes, and
 where a face would be his glyphs: two rings that turn, and his bow tie in the
 middle, in the theme's accent. They blink and follow your cursor, his bow
 tie pulses as he speaks, and his mood lays the outer ring out anew (*His
-face*, above; plan 18's M3).
+face*, above; plan 18's M3). What he does, his clips in `public/anims`, is
+built by a script too, with no Blender.
 [LICENSES/fritz-model.txt](LICENSES/fritz-model.txt) says what each part of
 him may be used for; the model itself is all rights reserved.
 

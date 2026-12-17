@@ -3,11 +3,11 @@
  * it shows, and what becomes of it. VrmActor ticks it, with his breathing
  * and his gaze taken off his bones first and laid on again after.
  *
- * - One at a time: another eases in over FADE_S as whatever showed before
- *   eases out, from as much of it as there was. Between them they never show
+ * - One at a time: another eases in over FADE_S, or a time of its own, as
+ *   whatever showed before eases out, from as much of it as there was. Between them they never show
  *   more than one clip's worth, and what they leave is how he hung before.
- * - A clip that goes once eases out over its own last FADE_S, so it wants to
- *   be more than twice that long to show whole. One that loops goes on until
+ * - A clip that goes once eases out over its own end, as long as it took to
+ *   come in, so it wants to be more than twice that long to show whole. One that loops goes on until
  *   another is asked for, or none.
  * - `ask` only says what is wanted. It starts in the next `tick`, because
  *   three keeps how each bone is turned at a clip's start to ease back to:
@@ -19,7 +19,7 @@
 import * as THREE from "three";
 import { smoothstep } from "../shared/motion";
 
-/** Seconds a clip takes to come in, and to go. */
+/** Seconds a clip takes to come in, and to go, if it doesn't say. */
 export const FADE_S = 0.25;
 
 export interface Play {
@@ -29,12 +29,15 @@ export interface Play {
   /** Where his head points is the clip's, so his gaze lets go of it (his
    * eyes still look). */
   head?: boolean;
+  /** Seconds it takes to come in, and to go: FADE_S unless it says. */
+  fade?: number;
 }
 
 interface Playing {
   action: THREE.AnimationAction;
   loop: boolean;
   head: boolean;
+  fade: number;
   /** How much of it shows, 0 to 1, and how much did at the last change. */
   share: number;
   from: number;
@@ -47,8 +50,9 @@ export class Clips {
   private playing: Playing[] = [];
   /** The one coming in, or wholly in: every other is going. */
   private on: Playing | null = null;
-  /** Seconds since `on` changed. */
+  /** Seconds since `on` changed, and how many the change takes. */
   private since = 0;
+  private over = FADE_S;
 
   /** For the bones under `root`, and any expression that isn't set there
    * every frame besides (VrmActor sets his blink, his mouth and his moods). */
@@ -78,7 +82,7 @@ export class Clips {
       this.asked = undefined;
     }
     this.since += dt;
-    const k = smoothstep(this.since / FADE_S);
+    const k = smoothstep(this.since / this.over);
     for (const p of this.playing) {
       p.share = p.from + ((p === this.on ? 1 : 0) - p.from) * k;
       p.action.setEffectiveWeight(p.share);
@@ -92,25 +96,26 @@ export class Clips {
       });
     }
     const { on } = this;
-    if (on && !on.loop && on.action.time >= on.action.getClip().duration - FADE_S) this.turnTo(null);
+    if (on && !on.loop && on.action.time >= on.action.getClip().duration - on.fade) this.turnTo(null);
   }
 
   /** From here on `next` comes in, and everything else goes. */
   private turnTo(next: Playing | null): void {
     if (next === this.on) return; // none, and none already: they are going
     for (const p of this.playing) p.from = p.share;
+    this.over = (next ?? this.on)!.fade;
     this.on = next;
     this.since = 0;
   }
 
-  private start({ clip, loop = false, head = false }: Play): Playing {
+  private start({ clip, loop = false, head = false, fade = FADE_S }: Play): Playing {
     // three keeps one action a clip: a clip of the same tracks gets its own.
     const own = new THREE.AnimationClip(clip.name, clip.duration, clip.tracks, clip.blendMode);
     const action = this.mixer.clipAction(own);
     action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
     action.clampWhenFinished = true;
     action.play();
-    const p = { action, loop, head, share: 0, from: 0 };
+    const p = { action, loop, head, fade, share: 0, from: 0 };
     this.playing.push(p);
     return p;
   }

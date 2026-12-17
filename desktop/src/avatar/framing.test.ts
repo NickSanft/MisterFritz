@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HEADROOM, frameSpan } from "./framing";
+import { HEADROOM, MARGIN, frameSpan, roomBeside } from "./framing";
 
 /** Where world height `y` lands on the view, from its top (0) to its bottom
  * (1), for a camera framed as `f`. */
@@ -7,6 +7,17 @@ function fromTop(f: { centerY: number; distance: number }, y: number, fov: numbe
   const half = f.distance * Math.tan((fov * Math.PI) / 360);
   return (f.centerY + half - y) / (2 * half);
 }
+
+describe("roomBeside", () => {
+  it("is what the framed window shows to either side of him, in his own height", () => {
+    const [fov, tall] = [25, 1.7];
+    const { distance } = frameSpan(0.1, 0.1 + tall, fov, MARGIN, HEADROOM);
+    const half = distance * Math.tan((fov * Math.PI) / 360);
+    expect(roomBeside(340, 640)).toBeCloseTo((half * 340) / 640 / tall, 9);
+    expect(roomBeside(340, 640)).toBeCloseTo(0.398, 3);
+    expect(roomBeside(170, 640)).toBeCloseTo(0.199, 3);
+  });
+});
 
 describe("frameSpan", () => {
   it("fits the span, with the margin, exactly in the view", () => {

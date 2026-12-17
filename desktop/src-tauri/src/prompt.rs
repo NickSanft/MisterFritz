@@ -65,7 +65,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent};
 
 use crate::keyboard::{self, Keyboard};
-use crate::overlay_machine::should_return_focus;
+use crate::overlay_machine::{should_return_focus, OVERLAY_LABEL};
 use crate::windows_ext::Bounds;
 use crate::{cover, logs, overlay_windows, windows_ext};
 
@@ -86,6 +86,9 @@ static PRETENDED: AtomicBool = AtomicBool::new(false);
 pub const PRETEND_WAIT: &str = "wait";
 /// Tells the prompt's page whether it waits for a click (`true`) or not.
 pub const WAITING_EVENT: &str = "prompt:waiting";
+/// Tells the avatar's page that the owner has opened the prompt: he bows
+/// (acts.ts).
+pub const GREET_EVENT: &str = "avatar:greet";
 /// How long a prompt waits for a click before it closes.
 pub const WAIT_FOR_CLICK: Duration = Duration::from_secs(20);
 
@@ -863,6 +866,12 @@ pub fn pretend_kind(debug: bool, env: Option<OsString>) -> Option<Opener> {
     Some(if v == PRETEND_WAIT { Opener::PretendWait } else { Opener::Pretend })
 }
 
+/// Whether he greets an open: one that came up where the owner sees it,
+/// with the keyboard or waiting for a click.
+fn greets(how: Opener, opened: &Opened) -> bool {
+    how.on_screen() && matches!(opened, Opened::Shown(_) | Opened::Waiting(_))
+}
+
 /// Open or close the prompt, and say what happened. The hotkey's runs inline
 /// in `WM_HOTKEY`. Main thread.
 pub fn toggle(app: &AppHandle, how: Opener) {
@@ -874,6 +883,9 @@ pub fn toggle(app: &AppHandle, how: Opener) {
     // A new open waiting for a click is timed; one its key failed to take
     // into is timed already.
     let waits = matches!(opened, Opened::Waiting(_));
+    if greets(how, &opened) {
+        let _ = app.emit_to(OVERLAY_LABEL, GREET_EVENT, ());
+    }
     match opened {
         Opened::Shown(p) if how.on_screen() => {
             tracing::info!("the prompt opened ({}) and took the keyboard at {}", how.says(), rect(p.at));
@@ -2391,6 +2403,33 @@ mod tests {
         assert_eq!(waiting_open_of(&s), 1);
         assert_eq!(close_on(&s, &d, &d, Why::Unanswered, 1), Closed::Hidden);
         assert_eq!(waiting_open_of(&s), 0);
+    }
+
+    /// He bows to an open the owner sees, once: not to a pretend, nor as the
+    /// prompt closes, is refused, or takes the keyboard it was waiting for.
+    #[test]
+    fn he_greets_an_open_the_owner_sees() {
+        for (how, seen) in [
+            (Opener::Hotkey, true),
+            (Opener::Click, true),
+            (Opener::Menu, true),
+            (Opener::Pretend, false),
+            (Opener::PretendWait, false),
+        ] {
+            for (opened, comes_up) in [
+                (Opened::Shown(place()), true),
+                (Opened::Waiting(place()), true),
+                (Opened::Taken, false),
+                (Opened::Closed(Closed::Hidden), false),
+                (Opened::Refused(Refusal::AlreadyOpen), false),
+            ] {
+                assert_eq!(super::greets(how, &opened), seen && comes_up, "{how:?}, {opened:?}");
+            }
+        }
+        let src = include_str!("prompt.rs").replace("\r\n", "\n");
+        let at = src.find("pub fn toggle(").unwrap();
+        let toggle = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(toggle.contains("if greets(how, &opened) {\n        let _ = app.emit_to(OVERLAY_LABEL, GREET_EVENT, ());\n    }"));
     }
 
     /// The double-click again closes the prompt, saying so.

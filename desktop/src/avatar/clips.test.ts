@@ -132,6 +132,41 @@ for (const [rig, bytes] of [["VRM 1.0", () => placeholderBytes()], ["VRM 0.x", (
       expect(step()).toBeLessThan((1.6 * 12) / 7.5);
     });
 
+    it("comes and goes in the time it says, whatever the one before or after takes", async () => {
+      const { him, run, off } = await two();
+      const lean = (deg: number, seconds: number) => clip(him, seconds, { neck: () => [0, 0, deg] });
+      const at = () => apart(bone(him, "neck").quaternion, AHEAD);
+      // Half a second, there and back.
+      him.play({ clip: lean(10, 2), loop: true, fade: 0.5 });
+      run(8);
+      expect(at()).toBeGreaterThan(4);
+      expect(at()).toBeLessThan(7);
+      run(8);
+      expect(at()).toBeCloseTo(10, 4);
+      // Another comes in at its own pace, and goes at it.
+      him.play({ clip: lean(20, 2), loop: true });
+      run(FADE);
+      expect(at()).toBeCloseTo(20, 4);
+      him.play({ clip: lean(10, 2), loop: true, fade: 0.5 });
+      run(FADE);
+      expect(at()).toBeGreaterThan(13);
+      run(FADE);
+      him.play(null);
+      run(FADE + 1);
+      expect(him.playing).toBe(true);
+      run(FADE - 1);
+      expect(him.playing).toBe(false);
+      expect(off()).toBeLessThan(1e-9);
+      // Once, it begins to go as long before its end.
+      him.play({ clip: lean(10, 2), fade: 0.5 });
+      run(45);
+      expect(at()).toBeCloseTo(10, 4);
+      run(8);
+      expect(at()).toBeLessThan(6);
+      run(8);
+      expect(him.playing).toBe(false);
+    });
+
     it("takes his head from his gaze only if it claims it, and gives it back", async () => {
       const { him, twin, both, run, step, off } = await two();
       both((a) => {
