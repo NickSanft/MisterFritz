@@ -9,7 +9,7 @@ import * as THREE from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
 import { fritzBytes, placeholderBytes, standInForImages } from "../avatar/testModels";
-import { FPS } from "../avatar/stage";
+import { FPS } from "../avatar/pace";
 import type { VrmActor } from "../avatar/VrmActor";
 import { loadAs, type Sources } from "../avatar/wear";
 import type { Theme } from "../shared/settings";

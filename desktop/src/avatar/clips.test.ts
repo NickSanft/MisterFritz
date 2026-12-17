@@ -188,12 +188,13 @@ for (const [rig, bytes] of [["VRM 1.0", () => placeholderBytes()], ["VRM 0.x", (
       expect(step()).toBeLessThan((1.6 * 10) / FADE);
     });
 
-    it("shows to its very end at a slow rate too", async () => {
+    it("shows until it has wholly gone, though its own end comes first", async () => {
       const { him, run } = await two();
-      him.play({ clip: clip(him, 0.98, { spine: () => [0, 0, 10] }) });
-      run(10, () => {}, 0.1);                         // past its end, and not quite gone
+      // Ending just after a frame, so it begins to go nearly a frame late.
+      him.play({ clip: clip(him, 20 / 30 + FADE_S + 0.001, { spine: () => [0, 0, 90] }) });
+      run(28);
       expect(apart(bone(him, "spine").quaternion, AHEAD)).toBeGreaterThan(0.5);
-      run(1, () => {}, 0.1);
+      run(1);
       expect(him.playing).toBe(false);
     });
 

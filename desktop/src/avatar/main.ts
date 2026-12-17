@@ -37,7 +37,8 @@ import { PacedLoop } from "./PacedLoop";
 import { VrmActor } from "./VrmActor";
 import { watchTheme } from "../divora/theme";
 import type { Theme } from "../shared/settings";
-import { FOV, FPS, dress as dressAs, lights, pixelRatio } from "./stage";
+import { CALM_FPS, FPS, Pace } from "./pace";
+import { FOV, dress as dressAs, lights, pixelRatio } from "./stage";
 import { HEADROOM, MARGIN, frameSpan } from "./framing";
 import { keyAction } from "./keys";
 import { POWER_EVENT, afterAsking, fetchDisplayOn, parseDisplay, shouldDraw } from "./run";
@@ -152,6 +153,8 @@ const lips = new LipSync();
 const words = new Murmur();
 /** His face, from the shown turn's mood. */
 const face = new Face();
+/** How often he is drawn. */
+const pace = new Pace();
 // For a live check's eyes: what his voice has done, in counts, never words.
 (window as unknown as Record<string, unknown>).__fritzSpeech = () => ({
   busy: speech.busy,
@@ -165,6 +168,8 @@ const face = new Face();
   standing: bubbleClock.standing,
   values: Object.fromEntries(["happy", "surprised", "Surprised", "sad"].map((n) => [n, actor?.expressionValue(n) ?? 0])),
 });
+// And how often he is drawn now, a second.
+(window as unknown as Record<string, unknown>).__fritzRate = () => loop.rate;
 /** Whether he is in the middle of something, told to the shell: an update
  * waits for him. By a timer of its own, so parked he tells it too. */
 const answering = new Answering();
@@ -364,6 +369,16 @@ const loop = new PacedLoop((dt) => {
     lastBeat = performance.now();
     void sendBeat(instance, status.arrangeGen);
   }
+  loop.setFps(pace.tick(dt, {
+    turn: !turn.ended,
+    bubble: bubbleClock.moving,
+    mouth: speech.busy || mouth > 0 || murmur > 0,
+    mood: face.easing,
+    blink: actor?.blinksWithin(2 / CALM_FPS) ?? false,
+    body: actor?.stirring ?? false,
+    arranging: status?.mode === "arrange",
+    arriving: paintIn > 0,
+  }));
 }, FPS);
 
 function onStatus(next: AvatarStatus | null): void {

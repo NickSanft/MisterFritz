@@ -8,11 +8,6 @@ import type { Theme } from "../shared/settings";
 import { tintFor } from "./tint";
 import type { VrmActor } from "./VrmActor";
 
-/** How often he is drawn, a second. His springs take one step a frame and
- * three-vrm slows them by the step, not by its length, so at any other rate
- * his coat and his hair would swing otherwise. */
-export const FPS = 30;
-
 /** The camera's angle of view up and down, in degrees. */
 export const FOV = 22;
 

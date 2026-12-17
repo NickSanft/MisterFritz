@@ -99,6 +99,11 @@ export class Face {
     this.shown = { dry: now("dry"), pleased: now("pleased"), alarmed: now("alarmed"), weary: now("weary") };
   }
 
+  /** Whether a mood is on its way in or out. */
+  get easing(): boolean {
+    return this.since < (this.rests() ? OUT_MS : IN_MS) || [...this.p.values()].some((p) => p > 0 && p < 1);
+  }
+
   /** Every mood's expression and its weight now (0 when it isn't shown), so
    * one that has gone is set back to nothing. His resting face sets none. */
   faces(): FaceNow[] {

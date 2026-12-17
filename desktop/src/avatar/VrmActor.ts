@@ -27,6 +27,7 @@ import { VRMExpressionMaterialColorBind, VRMHumanBoneName, VRMLoaderPlugin, VRMU
 import { Clips, type Play } from "./clips";
 import { AHEAD, EYE_TAU, HEAD_SHARE_PITCH, HEAD_SHARE_YAW, HEAD_TAU, approach, type Gaze } from "./look";
 import { restBands, toView, type Band, type HitRect } from "./hitShape";
+import { FPS } from "./pace";
 import type { Phase } from "./state";
 import type { FaceFor, FaceNow } from "./face";
 
@@ -52,6 +53,9 @@ export const GLANCE_S = 1.2;
 /** While he thinks, his head tilts this far (degrees), easing in and out. */
 export const THINK_TILT_DEG = 4;
 const TILT_TAU = 0.3;
+/** His head is where it was going once this near (degrees): the rest of the
+ * way moves nothing on the page by a fifth of a pixel a frame. */
+export const SETTLED_DEG = 1;
 
 /** How a model's arms hang: turns from the T-pose the file is stored in,
  * in radians. */
@@ -172,6 +176,8 @@ export class VrmActor {
   private readonly faceNames = new Map<string, string | null>();
   private glance = 0;
   private tilt = 0;
+  /** How far his head still has to turn or tilt, in degrees. */
+  private toGo = 0;
   private readonly clips: Clips;
   /** How each bone in LAID_ON is turned without what is laid on it. */
   private readonly bases = new Map<THREE.Object3D, THREE.Quaternion>();
@@ -306,14 +312,30 @@ export class VrmActor {
     return this.clips.busy;
   }
 
+  /** Whether he moves by more than his idle: a clip, or his head on its way
+   * somewhere. Either swings his coat or his hair. (His eyes are there in a
+   * blink's time, and turn his head too if they go far.) */
+  get stirring(): boolean {
+    return this.playing || this.toGo > SETTLED_DEG;
+  }
+
   /** Give back what he holds. He isn't drawn again. */
   dispose(): void {
     this.clips.dispose();
     VRMUtils.deepDispose(this.vrm.scene);
   }
 
-  /** Advance him by `dt` seconds. */
+  /** Advance him by `dt` seconds, a frame's: by as many steps as he would
+   * have taken at FPS. three-vrm slows a spring by the step, whatever its
+   * length, so drawn half as often in single steps his coat would swing
+   * otherwise. */
   update(dt: number): void {
+    const steps = Math.max(1, Math.round(dt * FPS));
+    for (let i = 0; i < steps; i++) this.step(dt / steps);
+    this.retint();
+  }
+
+  private step(dt: number): void {
     this.t += dt;
     // What the last tick laid on comes off before the clips turn his bones:
     // three writes a bone only when its clip moved it, and one held still
@@ -336,7 +358,6 @@ export class VrmActor {
       }
     }
     this.vrm.update(dt);
-    this.retint();
   }
 
   /** Lay the tint again on what three-vrm has just put back. His glyphs'
@@ -373,6 +394,12 @@ export class VrmActor {
   /** Whether his eyes are on their way shut or open again. */
   get blinking(): boolean {
     return this.blinkAt >= 0;
+  }
+
+  /** Whether he is, or will be before another `seconds` are out (the wait
+   * for the next is over until this one is). */
+  blinksWithin(seconds: number): boolean {
+    return this.nextBlink <= seconds;
   }
 
   /** Let his hair and his coat hang as they were made to, still: after a
@@ -558,6 +585,11 @@ export class VrmActor {
     // The thinking tilt, a roll about Z, eased in and out.
     const tilt = this.phase === "thinking" && this.motion > 0 ? THINK_TILT_DEG : 0;
     this.tilt = approach(this.tilt, tilt, dt, TILT_TAU);
+    this.toGo = Math.max(
+      Math.abs(aim.yaw * HEAD_SHARE_YAW - this.headTurn.yaw),
+      Math.abs(aim.pitch * HEAD_SHARE_PITCH - this.headTurn.pitch),
+      Math.abs(tilt - this.tilt),
+    );
     // Facing +Z, turning about Y toward +X turns him to the page's right, in
     // either rig. About X a positive angle tips the face down in a 1.0 rig,
     // so up is negative, times k.

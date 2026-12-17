@@ -130,6 +130,12 @@ export class BubbleClock {
     return this.stage === "out" ? this.back : this.stage !== "hidden";
   }
 
+  /** Coming in, going, or on its way back: not while it stands there, which
+   * the cursor may have it do all night. */
+  get moving(): boolean {
+    return this.stage === "in" || (this.stage === "out" && !(this.back && this.o >= 1));
+  }
+
   show(): void {
     this.ended = false;
     this.held = 0;

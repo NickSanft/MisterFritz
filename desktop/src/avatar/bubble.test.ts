@@ -245,6 +245,35 @@ describe("the bubble's clock", () => {
     expect(back[0].opacity, "eased back, not snapped").toBeLessThan(1);
   });
 
+  it("moves as it comes, goes or is brought back, and not while it stands", () => {
+    const c = new BubbleClock();
+    const until = (stop: () => boolean, hovered = false) => {
+      for (let i = 0; i < 5000 && !stop(); i++) c.tick(10, hovered, 1);
+      expect(stop()).toBe(true);
+    };
+    expect(c.moving).toBe(false);
+    c.show();
+    expect(c.moving, "coming in").toBe(true);
+    until(() => !c.moving);
+    expect(c.tick(10, false, 1).opacity).toBe(1);
+    c.end(10);
+    c.tick(10, false, 1);
+    expect(c.moving, "holding").toBe(false);
+    let opacity = 1;
+    for (let i = 0; i < 5000 && !c.moving; i++) opacity = c.tick(10, false, 1).opacity;
+    expect(opacity, "from before it has begun to fade").toBe(1);
+    expect(c.moving).toBe(true);
+    for (let i = 0; i < 10; i++) c.tick(10, false, 1);
+    expect(c.tick(10, true, 1).opacity, "going").toBeLessThan(1);
+    expect(c.moving, "on its way back").toBe(true);
+    until(() => !c.moving, true);
+    expect(c.tick(10, true, 1).opacity, "brought back").toBe(1);
+    c.tick(10, false, 1);
+    expect(c.moving, "going again").toBe(true);
+    until(() => !c.moving);
+    expect(c.showing).toBe(false);
+  });
+
   it("stays up for a new turn asked while it shows, and comes back if it was fading", () => {
     const c = new BubbleClock();
     c.show();

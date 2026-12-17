@@ -93,7 +93,10 @@ tint from it, his outlines leaning toward the mood, and a rim light and his
 glyphs' glow in the accent. With no motion, or while Windows asks for less (its *Animation
 effects* switch) and *Keep his motion when Windows asks for less*
 (`theme.motionUser`) is off, he moves only to blink and breathe, to speak
-and to show his mood: no sway, no glance or tilt, his rings of glyphs don't turn, and his eyes stay ahead. The parchment grain (`theme.grain`) is on the control
+and to show his mood: no sway, no glance or tilt, his rings of glyphs don't turn, and his eyes stay ahead.
+He is drawn 30 times a second while he answers, looks round, blinks or is
+arranged, and 15 while he only stands there, a finished answer over his
+head or not (`src/avatar/pace.ts`). The parchment grain (`theme.grain`) is on the control
 window and the study scene (below), never on him.
 
 The tray's *Settings…* opens the control window: his brain (where it is,
