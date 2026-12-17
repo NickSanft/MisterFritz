@@ -945,12 +945,16 @@ It also has him to turn round: drag him, or use *Front*, *Side* and *Back*;
 **+** comes closer, and then a drag up or down moves over him. It is he who
 turns, so his coat's tails swing. The poses bend what is hard to make (his
 shoulders, elbows and hands) and are only for looking at: he never takes one
-on the desktop. He is drawn with the desk's own lights, tint and motion
+on the desktop. *Bow*, *Listen*, *Read* and *Write* are his own animations,
+the ones he does on the desktop (above), each over and over until you choose
+something else, and whatever the motion is set to. He is drawn with the desk's
+own lights, tint and motion
 ([`src/avatar/stage.ts`](src/avatar/stage.ts)) by
 [`src/control/figure.ts`](src/control/figure.ts), which is loaded, three.js
 and all, only once that section is in view. He holds still, and nothing is
-drawn, 20 seconds after you last touched him, or as soon as the section is
-out of view, or another window is in use and the pointer isn't over him.
+drawn, 20 seconds after you last touched him, or once another window is in use
+and the pointer isn't over him (an animation goes to the end of its round
+first), and as soon as the section is out of view.
 
 ## His own body (plan 18, under way)
 

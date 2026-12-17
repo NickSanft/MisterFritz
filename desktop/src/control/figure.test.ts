@@ -11,16 +11,24 @@ import fixture from "../avatar/wire.fixture.json";
 import { fritzBytes, placeholderBytes, standInForImages } from "../avatar/testModels";
 import { FPS } from "../avatar/pace";
 import type { VrmActor } from "../avatar/VrmActor";
+import { clipFor, readClip } from "../avatar/clipFiles";
+import { ACTS, ACT_NAMES, type ActName } from "../avatar/acts";
 import { loadAs, type Sources } from "../avatar/wear";
 import type { Theme } from "../shared/settings";
 import { FakeClock } from "../shared/testClock";
-import { Figure, HIS_MODEL, STIRS_S, type Renderer } from "./figure";
-import { POSES } from "./poses";
+import { Figure, HIS_MODEL, STIRS_S, type ReadClips, type Renderer } from "./figure";
+import { DOES, POSES } from "./poses";
 
 standInForImages();
 vi.stubGlobal("window", { devicePixelRatio: 1.5 });
 const THEME = fixture.themeDefaults as Theme;
-const pose = (id: string) => POSES.find((p) => p.id === id)!;
+const pose = (id: string) => [...POSES, ...DOES].find((p) => p.id === id)!;
+
+/** His animations, from their files. */
+const clips: ReadClips = async (vrm) => Object.fromEntries(await Promise.all(ACT_NAMES.map(async (act) => {
+  const b = readFileSync(fileURLToPath(new URL(`../../public/anims/${act}.vrma`, import.meta.url)));
+  return [act, clipFor(await readClip(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer), vrm, act)];
+}))) as Record<ActName, THREE.AnimationClip>;
 
 class Pen implements Renderer {
   frames = 0;
@@ -38,7 +46,7 @@ class Pen implements Renderer {
 }
 
 /** His own body, or another, on a stage 600 by 400, not yet in view. */
-async function stood(from: Partial<Sources<VrmActor>> = {}) {
+async function stood(from: Partial<Sources<VrmActor>> = {}, read = clips) {
   const pen = new Pen();
   const clock = new FakeClock();
   const worn: VrmActor[] = [];
@@ -51,9 +59,9 @@ async function stood(from: Partial<Sources<VrmActor>> = {}) {
       return actor;
     },
     ...from,
-  }, clock);
+  }, clock, read);
   figure.resize(600, 400);
-  await figure.load();
+  const stiff = await figure.load();
   const seconds = (s: number) => clock.advance(s * 1000);
   const drawn = (s: number) => {
     const was = pen.frames;
@@ -61,7 +69,9 @@ async function stood(from: Partial<Sources<VrmActor>> = {}) {
     return pen.frames - was;
   };
   const tail = () => worn[worn.length - 1].vrm.scene.getObjectByName("leftTail2")!;
-  return { figure, pen, clock, worn, seconds, drawn, tail };
+  /** How much of something he works with shows. */
+  const out = (name: string) => worn[worn.length - 1].expressionValue(name);
+  return { figure, pen, clock, worn, seconds, drawn, tail, out, stiff };
 }
 
 /** Whether what `actor` had of the graphics card has been given back. */
@@ -127,7 +137,7 @@ describe("him on the turntable", () => {
     seconds(2);
     expect(drawn(60)).toBe(0);
     expect(clock.pending, "no timer left").toBe(0);
-    for (const touch of [() => figure.stir(), () => figure.strike(pose("bow")), () => figure.wear(THEME, 1), () => figure.resize(500, 400)]) {
+    for (const touch of [() => figure.stir(), () => figure.strike(pose("bent")), () => figure.wear(THEME, 1), () => figure.resize(500, 400)]) {
       touch();
       expect(drawn(1)).toBeGreaterThan(25);
       seconds(STIRS_S + 1);
@@ -145,6 +155,113 @@ describe("him on the turntable", () => {
     shut = false;
     seconds(0.1);
     expect(drawn(1)).toBe(0);
+  });
+
+  it("has him do each of his animations again and again, until something else is chosen", async () => {
+    const { figure, worn, seconds, out, stiff } = await stood();
+    expect(stiff).toBeNull();
+    const [him] = worn;
+    const play = vi.spyOn(him, "play");
+    figure.see(true);
+    for (const act of ACT_NAMES) {
+      figure.strike(pose(act));
+      expect(play, act).toHaveBeenLastCalledWith({ ...ACTS[act], clip: expect.objectContaining({ name: act }), loop: true });
+      const was = him.rounds;
+      seconds(16);
+      expect(him.rounds, act).toBeGreaterThan(was + 1);
+      expect(him.playing).toBe(true);
+      expect([out("prop_tome"), out("prop_quill")]).toEqual([act === "read" ? 1 : 0, act === "write" ? 1 : 0]);
+    }
+    figure.strike(pose("up"));
+    expect(play).toHaveBeenLastCalledWith(null);
+    seconds(1);
+    expect(him.playing).toBe(false);
+    expect(out("prop_quill")).toBe(0);
+  });
+
+  it("holds still where an animation goes round, never half way through it", async () => {
+    const { figure, worn, seconds, drawn, out } = await stood();
+    figure.see(true);
+    for (const away of [false, true]) {
+      figure.strike(pose("read"));
+      // The time is up as he turns a page, 5.1 to 6.1 s into a round.
+      const { from } = ACTS.read, round = 7.4 - from;
+      seconds(5.5 + (away ? 0 : 3 * round - STIRS_S));
+      if (away) figure.attend(false);
+      else figure.stir();
+      seconds(away ? 0.1 : STIRS_S);
+      expect(out("page_turn"), "a page half turned").toBeGreaterThan(0.1);
+      expect(out("page_turn")).toBeLessThan(0.9);
+      expect(drawn(0.3)).toBeGreaterThan(5);
+      seconds(7);
+      expect(drawn(5)).toBe(0);
+      expect([out("tome_open"), out("page_turn")]).toEqual([1, 0]);
+      expect(worn[0].playing).toBe(true);
+      figure.strike(pose("stand"));
+    }
+    // Leaving off: never with the tome half away.
+    seconds(1);
+    expect(out("prop_tome")).toBe(0);
+    expect(drawn(5)).toBe(0);
+  });
+
+  it("does what was chosen before his animations had come, and on a model put on later", async () => {
+    let come = (): void => {};
+    let first = true;
+    const { figure, worn, seconds, out } = await stood({}, async (vrm) => {
+      if (!first) await new Promise<void>((r) => (come = r));
+      first = false;
+      return clips(vrm);
+    });
+    figure.see(true);
+    figure.strike(pose("write"));
+    const loading = figure.load();
+    await vi.waitFor(() => expect(worn).toHaveLength(2));
+    seconds(1);
+    expect(worn[1].playing, "not read yet").toBe(false);
+    come();
+    expect(await loading).toBeNull();
+    seconds(1);
+    expect(worn[1].playing).toBe(true);
+    expect(out("prop_quill")).toBe(1);
+  });
+
+  it("takes it up on a model put on while nobody is looking, before he holds still", async () => {
+    const { figure, worn, seconds, drawn, out } = await stood();
+    figure.see(true);
+    figure.strike(pose("write"));
+    seconds(10);
+    expect(worn[0].rounds).toBeGreaterThan(0);
+    figure.attend(false);
+    await figure.load();
+    seconds(10);
+    expect([worn[1].rounds, out("prop_quill")]).toEqual([1, 1]);
+    expect(drawn(5)).toBe(0);
+  });
+
+  it("says why a model can't do them, and has it in his poses all the same", async () => {
+    const { figure, worn, drawn, stiff, seconds } = await stood({}, () => Promise.reject(new Error("No names.")));
+    expect(stiff).toBe("No names.");
+    figure.see(true);
+    figure.strike(pose("read"));
+    seconds(1);
+    expect(worn[0].playing).toBe(false);
+    figure.strike(pose("out"));
+    seconds(1);
+    expect(worn[0].vrm.humanoid.getNormalizedBoneNode("leftUpperArm")!.rotation.z).toBeCloseTo(0, 1);
+    expect(drawn(1)).toBeGreaterThan(25);
+    expect((await stood({}, () => Promise.reject("no"))).stiff).toBe("no");
+  });
+
+  it("never gives one model another's animations", async () => {
+    let can = true;
+    const { figure, worn, seconds } = await stood({}, (vrm) => (can ? clips(vrm) : Promise.reject(new Error("No names."))));
+    figure.see(true);
+    can = false;
+    expect(await figure.load()).toBe("No names.");
+    figure.strike(pose("read"));
+    seconds(1);
+    expect(worn[1].playing).toBe(false);
   });
 
   it("turns him on his feet, and his coat's tails swing with it", async () => {
@@ -293,7 +410,7 @@ describe("him on the turntable", () => {
     await expect(figure.load()).rejects.toThrow("gone");
     expect(drawn(1)).toBeGreaterThan(25);
     there = true;
-    await expect(figure.load(), "and may be asked again").resolves.toBeUndefined();
+    await expect(figure.load(), "and may be asked again").resolves.toBeNull();
   });
 
   it("is let go of, whatever was still on its way", async () => {
@@ -323,6 +440,24 @@ describe("him on the turntable", () => {
     expect(drawn(1)).toBe(0);
     await figure.load();
     expect(worn, "nothing more is read").toHaveLength(2);
+  });
+
+  it("is let go of while his animations were still on their way", async () => {
+    let come = (): void => {};
+    let first = true;
+    const { figure, worn } = await stood({}, async (vrm) => {
+      if (!first) await new Promise<void>((r) => (come = r));
+      first = false;
+      return clips(vrm);
+    });
+    figure.strike(pose("read"));
+    const late = figure.load();
+    await vi.waitFor(() => expect(worn).toHaveLength(2));
+    const play = vi.spyOn(worn[1], "play");
+    figure.close();
+    come();
+    expect(await late).toBeNull();
+    expect(play).not.toHaveBeenCalled();
   });
 
   it("is loaded, three.js and all, only when asked for", () => {

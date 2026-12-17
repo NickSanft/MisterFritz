@@ -1,8 +1,10 @@
 /**
- * The poses Settings › Model can put him in (plan 18's checkpoint C4): each
- * bends what is hard to make, so a crease or a tear in his clothes shows.
- * None is one of his animations; those come with M4.
+ * What Settings › Model can have him do: the poses of plan 18's checkpoint
+ * C4, each of which bends what is hard to make, so a crease or a tear in his
+ * clothes shows, and which he never takes on the desktop; and his own
+ * animations, which he does there (src/avatar/acts.ts).
  */
+import type { ActName } from "../avatar/acts";
 import type { Pose } from "../avatar/VrmActor";
 
 type Turn = readonly [x: number, y: number, z: number];
@@ -29,6 +31,8 @@ export interface NamedPose {
   pose: Pose | null;
   /** The room it takes, as a share of his height, if he takes more. */
   tall?: number;
+  /** What he does over it, again and again. */
+  act?: ActName;
 }
 
 export const POSES: readonly NamedPose[] = [
@@ -36,8 +40,8 @@ export const POSES: readonly NamedPose[] = [
   { id: "out", label: "Arms out", pose: { ...both("UpperArm", [0, 0, 0]), ...both("LowerArm", [0, 0, 0]) } },
   { id: "up", label: "Arms up", pose: { ...both("UpperArm", [0, 0, 1.1]), ...both("LowerArm", [0, 0, 0.2]) }, tall: 1.25 },
   {
-    id: "bow",
-    label: "Bow",
+    id: "bent",
+    label: "Bent over",
     pose: {
       hips: [0.45, 0, 0],
       spine: [0.35, 0, 0],
@@ -65,3 +69,8 @@ export const POSES: readonly NamedPose[] = [
     pose: { ...both("UpperArm", [-0.2, 0, -1.3]), ...both("LowerArm", [0, -1.7, 0]), ...FISTS },
   },
 ];
+
+const LABELS: Readonly<Record<ActName, string>> = { bow: "Bow", listen: "Listen", read: "Read", write: "Write" };
+
+/** His animations, each from where he stands. */
+export const DOES: readonly NamedPose[] = (Object.keys(LABELS) as ActName[]).map((act) => ({ id: act, label: LABELS[act], pose: null, act }));

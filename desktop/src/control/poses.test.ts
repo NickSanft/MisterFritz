@@ -8,7 +8,8 @@ import { describe, expect, it } from "vitest";
 import { fritzBytes, standInForImages } from "../avatar/testModels";
 import type { VrmActor } from "../avatar/VrmActor";
 import { loadAs } from "../avatar/wear";
-import { POSES, type NamedPose } from "./poses";
+import { ACT_NAMES } from "../avatar/acts";
+import { DOES, POSES, type NamedPose } from "./poses";
 
 standInForImages();
 
@@ -26,7 +27,14 @@ async function holding(id: string): Promise<{ actor: VrmActor; at(bone: VRMHuman
 describe("his poses in Settings", () => {
   it("begin with him standing, and each has a name of its own", () => {
     expect(POSES[0].pose).toBeNull();
-    for (const key of ["id", "label"] as const) expect(new Set(POSES.map((p) => p[key])).size).toBe(POSES.length);
+    const all = [...POSES, ...DOES];
+    for (const key of ["id", "label"] as const) expect(new Set(all.map((p) => p[key])).size).toBe(all.length);
+  });
+
+  it("come with each of his animations, done from where he stands", () => {
+    expect(DOES.map((d) => d.act).sort()).toEqual([...ACT_NAMES].sort());
+    expect(DOES.map((d) => d.pose)).toEqual(DOES.map(() => null));
+    expect(POSES.filter((p) => p.act)).toEqual([]);
   });
 
   it("bend only bones he has", async () => {
@@ -38,7 +46,7 @@ describe("his poses in Settings", () => {
     }
   });
 
-  it("are the same on both sides of him, but for the bow's arm and the stride", async () => {
+  it("are the same on both sides of him, but for the arm of the one bent over, and the stride", async () => {
     for (const id of ["stand", "out", "up", "fists"]) {
       const { at } = await holding(id);
       for (const bone of ["Hand", "IndexDistal", "ThumbDistal", "Foot"] as const) {
@@ -62,8 +70,8 @@ describe("his poses in Settings", () => {
     expect(room - reach, "and no more than it needs").toBeLessThan(0.15);
   });
 
-  it("bow him over straight legs, a hand to his middle", async () => {
-    const { at } = await holding("bow");
+  it("bend him over straight legs, a hand to his middle", async () => {
+    const { at } = await holding("bent");
     expect(at("head").z - at("hips").z).toBeGreaterThan(0.35);
     expect(at("leftFoot").distanceTo((await holding("stand")).at("leftFoot"))).toBeLessThan(0.03);
     expect(Math.abs(at("rightHand").x)).toBeLessThan(0.1);

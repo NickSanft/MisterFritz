@@ -307,6 +307,11 @@ export class VrmActor {
     this.clips.ask(clip);
   }
 
+  /** How many times a clip that loops has gone round (`Clips.rounds`). */
+  get rounds(): number {
+    return this.clips.rounds;
+  }
+
   /** Whether he is playing a clip, or easing back from one. */
   get playing(): boolean {
     return this.clips.busy;

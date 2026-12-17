@@ -1,8 +1,8 @@
 /**
  * Settings › Model's turntable: him, to turn round and look at closely. Drag
- * him, or use the arrow keys; the buttons turn him to a side, and the poses
- * bend what is hard to make. figure.ts draws him, loaded only once he is in
- * view.
+ * him, or use the arrow keys; the buttons turn him to a side, the poses bend
+ * what is hard to make, and he does each of his animations over and over.
+ * figure.ts draws him, loaded only once he is in view.
  */
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { effectiveMotion } from "../../divora/theme";
@@ -10,7 +10,7 @@ import { Segmented } from "../../divora/components/Segmented";
 import { Sigil } from "../../divora/sigils/Sigil";
 import type { Theme } from "../../shared/settings";
 import type { Figure } from "../figure";
-import { POSES } from "../poses";
+import { DOES, POSES } from "../poses";
 import { seenFrom } from "../turntable";
 
 /** Degrees an arrow key turns him, and the share of him Up and Down move by. */
@@ -47,7 +47,10 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
   const [figure, setFigure] = createSignal<Opened | null>(null);
   const [shown, setShown] = createSignal(false);
   const [problem, setProblem] = createSignal<string | null>(null);
+  /** The pose he is in, or the animation he is at. */
   const [pose, setPose] = createSignal(POSES[0].id);
+  /** Why this model can't do his animations. */
+  const [stiff, setStiff] = createSignal<string | null>(null);
   /** What the turntable was last told, for the buttons and the words. */
   const [at, setAt] = createSignal({ facing: 0, whole: true, closest: false });
   /** What is shown isn't what he wears yet. */
@@ -58,8 +61,10 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
 
   const load = (f: Opened): Promise<void> =>
     f.load().then(
-      () => {
+      (why) => {
         setShown(true);
+        setStiff(why);
+        if (why !== null && DOES.some((d) => d.id === pose())) setPose(POSES[0].id);
         setProblem(null);
         setAhead(props.changed);
       },
@@ -94,7 +99,7 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
     if (f && t) f.wear(t, effectiveMotion(t, props.lessMotion).factor);
   });
   createEffect(() => {
-    const chosen = POSES.find((p) => p.id === pose());
+    const chosen = [...POSES, ...DOES].find((p) => p.id === pose());
     if (chosen) figure()?.strike(chosen);
   });
   // He has put something else on, on the desktop.
@@ -231,6 +236,13 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
           disabled={!shown()}
           onChange={setPose}
         />
+        <Segmented
+          ariaLabel="What he does"
+          options={DOES.map((d) => ({ value: d.id, label: d.label }))}
+          value={pose()}
+          disabled={!shown() || stiff() !== null}
+          onChange={setPose}
+        />
         <div class="row-line">
           <button
             type="button"
@@ -255,6 +267,7 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
       <p class="figure-hint">
         Drag him to turn him{at().whole ? "." : ", and up or down to see the rest of him."}
         <Show when={ahead()}> This is the model that's there now: load it again and he wears it.</Show>
+        <Show when={stiff()}>{(why) => <> He can't do his animations in this model: {why()}</>}</Show>
       </p>
     </div>
   );

@@ -1,11 +1,11 @@
 /** Settings › Model's turntable, over a figure that only notes what it is
  * told. figure.test.ts has the figure itself. */
-import { fireEvent, render, waitFor } from "@solidjs/testing-library";
+import { fireEvent, render, waitFor, within } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fixture from "../../avatar/wire.fixture.json";
 import type { Theme } from "../../shared/settings";
-import { POSES } from "../poses";
+import { DOES, POSES } from "../poses";
 import { CLOSER, CLOSEST, Turntable } from "../turntable";
 import { HisFigure, type HisFigureProps, type Opened } from "./HisFigure";
 
@@ -52,7 +52,7 @@ function pointer(stage: HTMLElement, type: string, x: number, { y = 0, button = 
 
 function figure() {
   return {
-    turntable: new Turntable(), load: vi.fn(async () => {}), wear: vi.fn(), strike: vi.fn(), resize: vi.fn(), see: vi.fn(), attend: vi.fn(), stir: vi.fn(), close: vi.fn(),
+    turntable: new Turntable(), load: vi.fn(async (): Promise<string | null> => null), wear: vi.fn(), strike: vi.fn(), resize: vi.fn(), see: vi.fn(), attend: vi.fn(), stir: vi.fn(), close: vi.fn(),
   } satisfies Opened;
 }
 
@@ -193,9 +193,53 @@ describe("Settings › Model's turntable", () => {
     const { view, ready } = shown(f);
     await ready();
     expect(f.strike).toHaveBeenLastCalledWith(POSES[0]);
-    fireEvent.click(view.getByRole("radio", { name: "Bow" }));
-    expect(f.strike).toHaveBeenLastCalledWith(POSES.find((p) => p.id === "bow"));
-    expect(view.getByRole("radio", { name: "Bow" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(view.getByRole("radio", { name: "Bent over" }));
+    expect(f.strike).toHaveBeenLastCalledWith(POSES.find((p) => p.id === "bent"));
+    expect(view.getByRole("radio", { name: "Bent over" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("has him do one of his animations, in place of a pose", async () => {
+    const f = figure();
+    const { view, ready } = shown(f);
+    await ready();
+    const chosen = () => view.getAllByRole("radio").filter((r) => r.getAttribute("aria-checked") === "true").map((r) => r.textContent);
+    expect(chosen()).toEqual(["Standing"]);
+    const doing = within(view.getByRole("radiogroup", { name: "What he does" }));
+    expect(doing.getAllByRole("radio").map((r) => r.textContent)).toEqual(["Bow", "Listen", "Read", "Write"]);
+    for (const { id, label } of DOES) {
+      fireEvent.click(doing.getByRole("radio", { name: label }));
+      expect(f.strike).toHaveBeenLastCalledWith(DOES.find((d) => d.id === id));
+      expect(chosen()).toEqual([label]);
+    }
+    fireEvent.click(view.getByRole("radio", { name: "Stride" }));
+    expect(f.strike).toHaveBeenLastCalledWith(POSES.find((p) => p.id === "stride"));
+    expect(chosen()).toEqual(["Stride"]);
+  });
+
+  it("says why a model can't do them, and stands him up if he was at one", async () => {
+    const f = figure();
+    const { view, ready, setLoads } = shown(f);
+    await ready();
+    const read = () => view.getByRole("radio", { name: "Read" });
+    expect(view.queryByText(/can't do his animations/)).toBeNull();
+    fireEvent.click(read());
+    setLoads(1);
+    await waitFor(() => expect(f.load).toHaveBeenCalledTimes(2));
+    await Promise.resolve();
+    expect(f.strike, "another that can").toHaveBeenLastCalledWith(DOES.find((d) => d.id === "read"));
+    f.load.mockResolvedValue("His bones have no names.");
+    setLoads(2);
+    await waitFor(() => expect(view.getByText(/He can't do his animations in this model: His bones have no names\./)).toBeInTheDocument());
+    expect(read()).toBeDisabled();
+    expect(f.strike).toHaveBeenLastCalledWith(POSES[0]);
+    fireEvent.click(view.getByRole("radio", { name: "Fists" }));
+    setLoads(3);
+    await waitFor(() => expect(f.load).toHaveBeenCalledTimes(4));
+    expect(f.strike, "a pose is kept").toHaveBeenLastCalledWith(POSES.find((p) => p.id === "fists"));
+    f.load.mockResolvedValue(null);
+    setLoads(4);
+    await waitFor(() => expect(read()).toBeEnabled());
+    expect(view.queryByText(/can't do his animations/)).toBeNull();
   });
 
   it("wears the theme once it is known, with the motion the window has", async () => {

@@ -5,7 +5,8 @@
  * It is he who turns, not the camera, so his coat's tails swing as he is
  * spun and his back is in the light. He moves only for STIRS_S after he was
  * last touched, and only while this window is the one in use: then he holds
- * still and nothing is drawn. Closing Settings only hides its window, and
+ * still and nothing is drawn, at an animation's next round if he is at one,
+ * so never half way through a page. Closing Settings only hides its window, and
  * Chromium is told never to slow a hidden one here, so nothing else would
  * stop him.
  *
@@ -15,6 +16,8 @@
 import * as THREE from "three";
 import { invoke } from "@tauri-apps/api/core";
 import { PacedLoop } from "../avatar/PacedLoop";
+import { ACTS, ACT_NAMES, type ActName } from "../avatar/acts";
+import { clipsFor } from "../avatar/clipFiles";
 import { MARGIN, frameSpan } from "../avatar/framing";
 import { FPS } from "../avatar/pace";
 import { FOV, dress, lights, pixelRatio } from "../avatar/stage";
@@ -33,6 +36,9 @@ const RAD = Math.PI / 180;
 /** What this needs of three's renderer; tests hand it a fake. */
 export type Renderer = Pick<THREE.WebGLRenderer, "setSize" | "setPixelRatio" | "render" | "dispose" | "forceContextLoss">;
 
+/** His animations, for a model's bones. */
+export type ReadClips = (vrm: VrmActor["vrm"]) => Promise<Record<ActName, THREE.AnimationClip>>;
+
 export class Figure {
   readonly turntable = new Turntable();
   private readonly scene = new THREE.Scene();
@@ -40,6 +46,11 @@ export class Figure {
   private readonly stand = new THREE.Group();
   private readonly loop: PacedLoop;
   private actor: VrmActor | null = null;
+  /** His animations; null until they are read, and on a model they can't
+   * turn. */
+  private clips: Record<ActName, THREE.AnimationClip> | null = null;
+  /** How often they had gone round, as of the last frame. */
+  private rounds = 0;
   private span = { bottom: 0, top: 1 };
   private theme: Theme | null = null;
   private motion = 1;
@@ -55,27 +66,29 @@ export class Figure {
    * turned, which would throw this one's coat and hair. */
   private fresh = false;
   /** Loads one at a time, in the order asked for. */
-  private loading: Promise<void> = Promise.resolve();
+  private loading: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly renderer: Renderer,
     private readonly from: Sources<VrmActor>,
     clock: Clock = browserClock,
+    private readonly read: ReadClips = (vrm) => clipsFor(vrm, ACT_NAMES),
   ) {
     this.scene.add(...lights(), this.stand);
     this.loop = new PacedLoop((dt) => this.tick(dt), FPS, clock);
   }
 
   /** Put him in the model that is there now: at first, and each time he has
-   * loaded one on the desktop. Rejects when nothing loads, the last one
-   * kept. */
-  load(): Promise<void> {
-    const next = async (): Promise<void> => {
-      if (this.closed) return;
+   * loaded one on the desktop. Resolves with why his animations can't be
+   * shown on it, or null when they can. Rejects when nothing loads, the last
+   * one kept. */
+  load(): Promise<string | null> {
+    const next = async (): Promise<string | null> => {
+      if (this.closed) return null;
       const { model } = await wear(this.from);
       if (this.closed) {
         model.dispose();
-        return;
+        return null;
       }
       this.drop();
       this.actor = model;
@@ -85,9 +98,17 @@ export class Figure {
       this.stand.add(model.vrm.scene);
       this.fresh = true;
       this.stir();
+      try {
+        this.clips = await this.read(model.vrm);
+      } catch (e) {
+        return e instanceof Error ? e.message : String(e);
+      }
+      this.act();
+      return null;
     };
-    this.loading = this.loading.then(next, next);
-    return this.loading;
+    const loaded = this.loading.then(next, next);
+    this.loading = loaded;
+    return loaded;
   }
 
   wear(theme: Theme, motion: number): void {
@@ -100,8 +121,17 @@ export class Figure {
   strike(pose: NamedPose): void {
     this.pose = pose;
     this.actor?.strike(pose.pose);
+    this.act();
     this.turntable.room(pose.tall ?? 1);
     this.struck = true;
+    this.stir();
+  }
+
+  /** Have him do what was chosen, again and again, or leave off. At any
+   * motion: it was asked for here. */
+  private act(): void {
+    const act = this.pose?.act;
+    if (this.clips) this.actor?.play(act ? { clip: this.clips[act], ...ACTS[act], loop: true } : null);
     this.stir();
   }
 
@@ -152,6 +182,8 @@ export class Figure {
     this.stand.remove(this.actor.vrm.scene);
     this.actor.dispose();
     this.actor = null;
+    this.clips = null;
+    this.rounds = 0;
   }
 
   private tick(dt: number): void {
@@ -166,8 +198,11 @@ export class Figure {
     if (jumps) actor.settle();
     this.draw();
     this.left -= dt;
-    // Never on his way somewhere, nor with his eyes shut.
-    if (this.left <= 0 && turntable.still && !actor.blinking) this.loop.stop();
+    const round = actor.rounds !== this.rounds;
+    this.rounds = actor.rounds;
+    // Never on his way somewhere, half way through what he does, nor with
+    // his eyes shut.
+    if (this.left <= 0 && turntable.still && (round || !actor.playing) && !actor.blinking) this.loop.stop();
   }
 
   private draw(): void {

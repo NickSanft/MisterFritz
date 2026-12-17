@@ -87,6 +87,10 @@ export class Clips {
     return this.playing.reduce((sum, p) => sum + (p.head ? p.share : 0), 0);
   }
 
+  /** How many times a clip that loops has gone round, of all he has played:
+   * as it goes up by one, he is back where that clip goes round from. */
+  rounds = 0;
+
   /** Where the clip coming in, or in, has his eyes look. */
   get look(): Gaze | null {
     return this.on?.look ?? null;
@@ -104,7 +108,10 @@ export class Clips {
       p.share = p.had + ((p === this.on ? 1 : 0) - p.had) * k;
       p.action.setEffectiveWeight(p.share);
       const { duration } = p.action.getClip();
-      if (p.loop && p.action.time + dt >= duration) p.action.time -= duration - p.from;
+      if (p.loop && p.action.time + dt >= duration) {
+        p.action.time -= duration - p.from;
+        if (p === this.on) this.rounds += 1;
+      }
     }
     this.mixer.update(dt);
     if (k === 1) {
