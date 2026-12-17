@@ -26,11 +26,12 @@ How Python's types are read:
   number (an integer for int, any finite one for float), boolean,
   Record<string, unknown>, X[], X | null and a union of literals.
   Anything else stops the script, so a new kind of field is decided here.
-- The module's Literal aliases (Cap, TurnState, ErrorCode, MoodName) become
-  type aliases.
+- The module's Literal aliases (Cap, TurnState, ErrorCode, MoodName, ToolAct)
+  become type aliases.
 - A server frame's fields are all required: the server sends model_dump_json,
-  defaults included. A client frame's defaulted fields are optional, but for
-  `type`.
+  defaults included. But for ADDED's, which a brain from before them doesn't
+  send: those may be missing, and a newer desk still takes its frames. A
+  client frame's defaulted fields are optional, but for `type`.
 - Error is emitted as ErrorFrame, so it doesn't shadow the global Error, and
   Mood as MoodFrame, so it isn't taken for settings.ts's Mood (the colours).
 """
@@ -57,7 +58,10 @@ FIXTURES_FILE = "protocol.fixtures.json"
 
 # The module's own Literal aliases, emitted as named types.
 ALIASES = {"Cap": cp.Cap, "TurnState": cp.TurnState, "ErrorCode": cp.ErrorCode,
-           "MoodName": cp.MoodName, "Gw2Action": cp.Gw2Action}
+           "MoodName": cp.MoodName, "ToolAct": cp.ToolAct, "Gw2Action": cp.Gw2Action}
+# Server frames' fields that came after the first desks, by model: an older
+# brain's frame hasn't them, and refused for that it would be lost whole.
+ADDED = {("Progress", "act"), ("Progress", "card")}
 # A TypeScript name for a model whose own would shadow a global (Error) or be
 # taken for another module's type (settings.ts's Mood, the colours).
 RENAMED = {"Error": "ErrorFrame", "Mood": "MoodFrame"}
@@ -94,6 +98,8 @@ SAMPLE_BY_MODEL = {
     ("Subscribe", "widgets"): ["weather"],
     ("Done", "images"): ["data:image/png;base64,iVBORw0KGgo="],
     ("Widget", "payload"): {"temp_c": 11},
+    ("Progress", "act"): "read",
+    ("Progress", "card"): "desk",
     ("Ping", "t"): 1763112000000,
     ("Pong", "t"): 1763112000000,
     ("Widget", "ttl_s"): 600,
@@ -214,8 +220,17 @@ def values_const(alias: str) -> str:
 
 
 def shape_expr(model: type[BaseModel]) -> str:
-    fields = ", ".join(f"{name}: {ts_check(f.annotation)}" for name, f in model.model_fields.items())
+    def check(name: str, field: FieldInfo) -> str:
+        inner = ts_check(field.annotation)
+        return f"orMissing({inner})" if added(model, name) else inner
+
+    fields = ", ".join(f"{name}: {check(name, f)}" for name, f in model.model_fields.items())
     return f"shape({{ {fields} }})"
+
+
+def added(model: type[BaseModel], name: str) -> bool:
+    """Whether an older brain's `model` may have no field `name` (ADDED)."""
+    return (model.__name__, name) in ADDED
 
 
 def doc_comment(model: type[BaseModel], indent: str = "") -> list[str]:
@@ -228,7 +243,9 @@ def doc_comment(model: type[BaseModel], indent: str = "") -> list[str]:
 
 def optional_on_the_wire(model: type[BaseModel], name: str, field: FieldInfo) -> bool:
     """A client frame's defaulted field may be left out; `type` never is, and
-    nothing a server sends is."""
+    nothing a server sends is, but what an older one doesn't (ADDED)."""
+    if added(model, name):
+        return True
     if name == "type" or model in SERVER:
         return False
     return not field.is_required()
@@ -293,6 +310,10 @@ def regex(pattern: str) -> str:
 
 
 def render_ts() -> str:
+    by_name = {m.__name__: m for m in SERVER}
+    for model, name in sorted(ADDED):
+        if model not in by_name or name not in by_name[model].model_fields or by_name[model].model_fields[name].is_required():
+            raise SystemExit(f"gen_protocol_ts: ADDED names {model}.{name}, which is no server frame's field with a default")
     for shared in BOTH:
         for name, field in shared.model_fields.items():
             if name != "type" and not field.is_required():
@@ -372,6 +393,7 @@ def render_ts() -> str:
         "const oneOf = (values: readonly unknown[]): Check => (v) => values.includes(v);",
         "const listOf = (item: Check): Check => (v) => Array.isArray(v) && v.every((e) => item(e));",
         "const orNull = (inner: Check): Check => (v) => v === null || inner(v);",
+        "const orMissing = (inner: Check): Check => (v) => v === undefined || inner(v);",
         "const shape = (fields: Readonly<Record<string, Check>>): Check => (v) =>",
         "  isObj(v) && Object.entries(fields).every(([k, check]) => check(v[k]));",
         "",
@@ -383,7 +405,8 @@ def render_ts() -> str:
         "",
         "/** Whether `x` is a frame the server sends: an object whose `type` is one",
         " * of SERVER_FRAME_TYPES, with every field of that frame there, of its type.",
-        " * Fields it doesn't know are allowed: a newer server may add some. */",
+        " * Fields it doesn't know are allowed: a newer server may add some. One an",
+        " * older server doesn't send may be missing (`?` in its interface). */",
         "export function isServerFrame(x: unknown): x is ServerFrame {",
         '  if (!isObj(x) || typeof x.type !== "string") return false;',
         "  const check = SERVER_CHECKS.get(x.type);",
@@ -476,8 +499,9 @@ def invalid_frames() -> list[dict]:
         for name, field in model.model_fields.items():
             if name == "type":
                 continue
-            out.append({"why": f"{kind} without {name}",
-                        "frame": {k: v for k, v in base.items() if k != name}})
+            if not added(model, name):
+                out.append({"why": f"{kind} without {name}",
+                            "frame": {k: v for k, v in base.items() if k != name}})
             for why, value in wrong_values(field.annotation):
                 out.append({"why": f"{kind}.{name}: {why}", "frame": {**base, name: value}})
     welcome = valid_frame(cp.Welcome)
@@ -518,7 +542,12 @@ def valid_server_frames() -> list[dict]:
             for value in literal_values(field.annotation)[1:]:
                 out.append({"why": f"{frame['type']} with {name} {value}",
                             "frame": {**frame, name: [value] if listed else value}})
+        older = {k: v for k, v in frame.items() if not added(model, k)}
+        if older != frame:
+            out.append({"why": f"{frame['type']} from a server older than some of its fields", "frame": older})
     welcome = valid_frame(cp.Welcome)
+    out.append({"why": "progress with an act this version doesn't know",
+                "frame": {**valid_frame(cp.Progress), "act": "juggle"}})
     out.append({"why": "welcome with a field this version doesn't know",
                 "frame": {**welcome, "since_v2": True}})
     for entry in out:

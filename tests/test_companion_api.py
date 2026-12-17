@@ -85,7 +85,7 @@ class FakeAskStuff:
     def __call__(self, base_prompt, source, user_id, progress_callback=None, streaming_callback=None,
                  user_image_paths=None, workspace_root=None, channel_id=None, schedule_manager=None, *,
                  thread_id=None, display_name=None, channel_key=None, may_wait=False, cancel_event=None,
-                 mood_callback=None, surface=None, private=False):
+                 mood_callback=None, surface=None, private=False, act_callback=None):
         self.calls.append({k: v for k, v in locals().items() if k != "self"})
         # The mood first: a reply may name one and then fail.
         if self.mood is not None and mood_callback:
@@ -93,6 +93,9 @@ class FakeAskStuff:
         if self.fail is not None:
             raise self.fail
         for line in self.progress:
+            line, *act = line if isinstance(line, tuple) else (line,)
+            if act and act_callback:
+                act_callback(*act)
             if progress_callback:
                 progress_callback(line)
         said = ""
@@ -532,7 +535,7 @@ class TestTurns(CompanionTest):
         ws, _ = self.desk()
         self.assertEqual(self.turn(ws, "7f3", "good evening"), [
             {"type": "state", "turn_id": "7f3", "state": "thinking"},
-            {"type": "progress", "turn_id": "7f3", "text": "Making enquiries"},
+            {"type": "progress", "turn_id": "7f3", "text": "Making enquiries", "act": None, "card": None},
             {"type": "token", "turn_id": "7f3", "delta": "Good evening", "restart": True},
             {"type": "token", "turn_id": "7f3", "delta": ", sir.", "restart": False},
             {"type": "done", "turn_id": "7f3", "text": "Good evening, sir.", "images": [],
@@ -549,6 +552,20 @@ class TestTurns(CompanionTest):
         self.assertEqual((call["surface"], call["private"]), ("desk", True))
         self.audit.assert_any_call("companion_turn", user_id="desktop-nick-pc", client="desktop-nick-pc",
                                    chars=12, result="ok", reply_chars=18, images=0, seconds=ANY)
+
+    def test_a_notice_names_what_he_does_meanwhile(self):
+        """One frame for the two callbacks. An act is its own notice's: the
+        next tool's, which has none, isn't given it."""
+        self.use(FakeAskStuff(progress=(("Consulting the library", "read", None),
+                                        ("Seeing to the note", "place", "desk"),
+                                        "Something without an act")))
+        ws, _ = self.desk()
+        told = [f for f in self.turn(ws, "7f3", "good evening") if f["type"] == "progress"]
+        self.assertEqual(told, [
+            {"type": "progress", "turn_id": "7f3", "text": "Consulting the library", "act": "read", "card": None},
+            {"type": "progress", "turn_id": "7f3", "text": "Seeing to the note", "act": "place", "card": "desk"},
+            {"type": "progress", "turn_id": "7f3", "text": "Something without an act", "act": None, "card": None},
+        ])
 
     def test_what_is_said_is_stripped(self):
         ws, _ = self.desk()
@@ -1133,7 +1150,7 @@ class ScriptedAskStuff(FakeAskStuff):
     def __call__(self, base_prompt, source, user_id, progress_callback=None, streaming_callback=None,
                  user_image_paths=None, workspace_root=None, channel_id=None, schedule_manager=None, *,
                  thread_id=None, display_name=None, channel_key=None, may_wait=False, cancel_event=None,
-                 mood_callback=None, surface=None, private=False):
+                 mood_callback=None, surface=None, private=False, act_callback=None):
         self.calls.append({"base_prompt": base_prompt, "source": source})
         said = ""
         for delta, restart in self.script:
@@ -1239,7 +1256,7 @@ class TestSpokenReplies(CompanionTest):
             def __call__(self, base_prompt, source, user_id, progress_callback=None, streaming_callback=None,
                          user_image_paths=None, workspace_root=None, channel_id=None, schedule_manager=None, *,
                          thread_id=None, display_name=None, channel_key=None, may_wait=False, cancel_event=None,
-                         mood_callback=None, surface=None, private=False):
+                         mood_callback=None, surface=None, private=False, act_callback=None):
                 said = ""
                 for i, (delta, restart) in enumerate(self.script):
                     said = delta if restart else said + delta

@@ -16,6 +16,7 @@ import tempfile
 import threading
 import time
 import types
+import typing
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 from pathlib import Path
@@ -25,6 +26,7 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 import agent_tools
+import companion_protocol
 import file_tools
 import fritz_utils
 import google_mcp
@@ -1107,7 +1109,7 @@ class NothingGoesOutAfterReading(_Loaded):
             AIMessage(content="Done."),
         ]))
         flags = mister_fritz._TurnFlags()
-        said = []
+        said, acts = [], []
         state = {"messages": [HumanMessage(content="any post?", id="h1")], "image_paths": [], "user_image_paths": []}
         mister_fritz._AGENT_CACHE.clear()
         self.addCleanup(mister_fritz._AGENT_CACHE.clear)
@@ -1118,7 +1120,8 @@ class NothingGoesOutAfterReading(_Loaded):
                 patch.object(agent_tools, "_HTTP_CLIENT") as http, \
                 self.assertLogs(mister_fritz.logger, "WARNING") as logs:
             mister_fritz.executor(state, config={"metadata": {"user_id": OWNER, "turn_flags": flags,
-                                                              "progress_callback": said.append}})
+                                                              "progress_callback": said.append,
+                                                              "act_callback": lambda *a: acts.append(a)}})
         self.assertEqual([c[0] for c in self.calls], ["search_gmail_messages"])
         self.assertTrue(flags.untrusted)
         http.get.assert_not_called()
@@ -1127,8 +1130,9 @@ class NothingGoesOutAfterReading(_Loaded):
         logged = "\n".join(logs.output)
         self.assertIn("tool scrape_web failed", logged)
         self.assertNotIn("Patel", logged)
-        # The owner is told what he is about, in his voice.
+        # The owner is told what he is about, in his voice, and shown it.
         self.assertIn("📬 Looking through your post.", said)
+        self.assertEqual(acts, [("read", None), ("read", None)], "the post, and the page")
 
 
 class WhatIsSaid(_Loaded):
@@ -1140,8 +1144,22 @@ class WhatIsSaid(_Loaded):
         self.assertEqual(google_mcp.notice("list_calendars"), "📅 Consulting your diary.")
         self.assertIsNone(google_mcp.notice("scrape_web"))
 
+    def test_and_what_he_does_meanwhile(self):
+        """His watch for the diary and his day, a book for the rest."""
+        self.load("list_calendars", "query_freebusy", "get_contacts")
+        for name, act in (("search_gmail_messages", "read"), ("search_drive_files", "read"), ("get_events", "watch"),
+                          ("list_calendars", "watch"), ("query_freebusy", "watch"), (google_mcp.GLANCE_TOOL, "watch"),
+                          ("get_contacts", "read")):
+            with self.subTest(name=name):
+                self.assertEqual(google_mcp.act(name), act)
+        self.assertEqual(google_mcp.notice("get_contacts"), "📇 Consulting your Google.")
+        self.assertIsNone(google_mcp.act("scrape_web"))
+        acts = {act for *_, act in (*google_mcp.NOTICES, google_mcp.ANY_NOTICE)}
+        self.assertLessEqual(acts, set(typing.get_args(companion_protocol.ToolAct)))
+
     def test_never_on_a_turn_that_was_not_offered_them(self):
-        """A non-owner's model naming a Google tool gets no notice of it."""
+        """A non-owner's model naming a Google tool gets no notice of it, and
+        no act."""
         self.load()
 
         class Scripted(GenericFakeChatModel):
@@ -1164,7 +1182,8 @@ class WhatIsSaid(_Loaded):
                                  model, tools=[agent_tools.roll_dice], middleware=mister_fritz._agent_middleware())), \
                 self.assertLogs(mister_fritz.logger, "WARNING"):
             mister_fritz.executor(state, config={"metadata": {"user_id": "discord-999",
-                                                              "progress_callback": said.append}})
+                                                              "progress_callback": said.append,
+                                                              "act_callback": lambda *a: said.append(a)}})
         self.assertEqual(said, [])
         self.assertEqual(self.calls, [])
 

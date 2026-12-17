@@ -914,8 +914,16 @@ def _ask(session: _Session, turn: _Turn, text: str, source: MessageSource) -> tu
         if speaker is not None:
             speaker.heard(delta, restart)
 
+    # What the tool about to give its notice has him do: named just before it,
+    # on the same thread, and sent with it as one frame.
+    doing: dict[str, str | None] = {}
+
+    def act_callback(act: str, card: str | None) -> None:
+        doing.update(act=act, card=card)
+
     def progress_callback(notice: str) -> None:
-        session.send_from_thread(Progress(turn_id=turn.turn_id, text=notice))
+        session.send_from_thread(Progress(turn_id=turn.turn_id, text=notice, **doing))
+        doing.clear()
 
     def mood_callback(mood: str) -> None:
         # From this thread, as the tokens are, so it is ahead of the part's.
@@ -930,7 +938,8 @@ def _ask(session: _Session, turn: _Turn, text: str, source: MessageSource) -> tu
                            thread_id=session.thread_id,
                            cancel_event=turn.cancel,
                            mood_callback=mood_callback,
-                           surface="desk", private=True)
+                           surface="desk", private=True,
+                           act_callback=act_callback)
     except Exception as e:
         audit_log("companion_turn", user_id=session.identity, client=session.canonical_id,
                   chars=len(text), result="error", error=str(e))

@@ -117,6 +117,35 @@ class TestWhatIsGenerated(unittest.TestCase):
         self.assertIn("  sample_rate?: number;", self.ts)
         self.assertIn('  type: "hello";', self.ts)
 
+    def test_a_field_an_older_server_lacks_may_be_missing_and_no_other(self):
+        """A newer desk must not refuse an older brain's notices: without
+        this it would lose each of them whole."""
+        self.assertEqual(gen.ADDED, {("Progress", "act"), ("Progress", "card")},
+                         "only these: each weakens the desk's check of its frame")
+        self.assertIn("  act?: string | null;", self.ts)
+        self.assertIn("  card?: string | null;", self.ts)
+        self.assertIn('["progress", shape({ type: oneOf(["progress"]), turn_id: str, text: str, '
+                      'act: orMissing(orNull(str)), card: orMissing(orNull(str)) })],', self.ts)
+        self.assertEqual(self.ts.count("orMissing("), len(gen.ADDED))
+        older = {"type": "progress", "turn_id": gen.SAMPLE_TEXT["turn_id"], "text": gen.SAMPLE_TEXT["text"]}
+        self.assertIn(older, [entry["frame"] for entry in self.fixtures["server"]["valid"]])
+        self.assertNotIn(older, [entry["frame"] for entry in self.fixtures["server"]["invalid"]])
+
+    def test_an_act_from_a_later_server_doesnt_lose_the_notice(self):
+        acts = {entry["frame"]["act"] for entry in self.fixtures["server"]["valid"]
+                if entry["frame"]["type"] == "progress" and entry["frame"].get("act")}
+        known = set(typing.get_args(cp.ToolAct))
+        self.assertTrue(acts & known and acts - known, acts)
+        self.assertIn(f"export const TOOL_ACT_VALUES: readonly ToolAct[] = {json.dumps(list(typing.get_args(cp.ToolAct)))};",
+                      self.ts)
+
+    def test_a_field_said_to_be_added_must_be_one(self):
+        for wrong in (("Progress", "deed"), ("Progress", "text"), ("Say", "source"), ("Nothing", "act")):
+            with self.subTest(wrong=wrong), mock.patch.object(gen, "ADDED", {*gen.ADDED, wrong}):
+                with self.assertRaises(SystemExit) as stopped:
+                    gen.render_ts()
+                self.assertIn(".".join(wrong), str(stopped.exception))
+
     def test_a_float_is_any_finite_number(self):
         self.assertEqual((gen.ts_type(float), gen.ts_check(float)), ("number", "num"))
         self.assertIn('const num: Check = (v) => typeof v === "number" && Number.isFinite(v);', self.ts)
@@ -178,7 +207,7 @@ class TestWhatIsGenerated(unittest.TestCase):
             kind = model.model_fields["type"].default
             for name in model.model_fields:
                 if name != "type":
-                    self.assertIn(f"{kind} without {name}", whys)
+                    self.assertIs(f"{kind} without {name}" in whys, (model.__name__, name) not in gen.ADDED)
         self.assertIn("a type Object.prototype has", whys)
 
 

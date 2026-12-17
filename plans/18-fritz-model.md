@@ -419,8 +419,8 @@ The face does need six code changes (M3):
 - **New fields on `Progress`:** an optional `act` (`read`, `write`, `watch`, `conjure`, `snap` or `place`) and, for `place`, an optional `card` (a widget name).
   - They come from a `TOOL_ACTS` table beside `TOOL_NOTICES` in `mister_fritz.py`. For Google tools they go by service, beside `google_mcp.NOTICES`, under the same `per_user` gate as the notices.
   - They are sent with the notice, once per tool per turn, as now. A tool with no act sends none.
-  - **They travel by a second callback.** All three callers' `progress_callback` take one argument. So the run's metadata gains an optional `act_callback`, which only the companion supplies. The companion then sends one `Progress` carrying both the notice and the act.
-- **No new cap.** An older desk refuses a welcome whose caps it doesn't know, so a cap would lock it out. The optional field is enough: an older desk ignores it, and a newer desk with an older brain just doesn't act.
+  - **They travel by a second callback.** All three callers' `progress_callback` take one argument. So the run's metadata gains an optional `act_callback`, which only the companion supplies. The companion then sends one `Progress` carrying both the notice and the act. (As built: `act_callback(act, card)` is called just before the notice's own callback, on the same thread; `TOOL_CARDS` has the card of each tool that places something.)
+- **No new cap.** An older desk refuses a welcome whose caps it doesn't know, so a cap would lock it out. The optional field is enough: an older desk ignores it, and a newer desk with an older brain just doesn't act. (As built: that second half needed work. The desk's generated check refuses a frame that lacks any of its fields, so an older brain's every notice would have been lost whole. `gen_protocol_ts.py` now names the fields added since the first desks, `ADDED`, and lets those alone be missing. And `act` is any string to that check, so a desk that meets a later brain's new act loses the act and not the notice.)
   - `companion_protocol.py` changes, and `protocol.ts` is regenerated.
   - The fixtures gain a progress frame with `act` and one without.
 - **The desk handles `reminder` for the first time:** the watch, plus the reminder's text in his bubble as a reply's text would be. Never spoken (the owner's answer 2).
@@ -550,7 +550,7 @@ When an act says `place` with a card:
   - The relaxed finger curl in `restPose()`.
   - The `.vrma` test.
   - The first clips, which need nothing from the brain: the bow (with `avatar:greet`) and the listening pose. (As built: the listening pose is a still one, held for as long as the key is, so the player's easing is his whole way there and back, and takes 0.5 s instead of 0.25: a clip may now say how long. Each act's reach is measured at every frame, the way there and back included, since an arm swings out further as it goes up than it ends: 0.235 of his height for the bow and 0.25 for the listening, of the 0.398 he has. A bow that can't be made when it's due, over a turn or another bow, isn't made later.)
-- **M5, his work (brain + desk + model, M).**
+- **M5, his work (brain + desk + model, M).** In four commits: the brain names the act; the tome and the quill; the watch, with reminders in his bubble; the spectral hands, with conjuring and the snap.
   - `act` and `card`, `act_callback`, `TOOL_ACTS`, and `reminder` on the desk.
   - The props and the spectral hands.
   - Clips for read, write, watch, conjure and snap.

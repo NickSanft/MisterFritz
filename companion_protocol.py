@@ -30,6 +30,12 @@ Where this differs from the plan's sketch, and why:
   for that the server feeds this client, so a desk lets go of any other it
   was fed before (the owner's agenda and inbox, once Google is off or the
   desk is someone else's). A client that doesn't know the frame ignores it.
+- A progress may name the act its tool is (plan 18 M5), so the desk needn't
+  read the notice to guess. There is no cap for it: an older desk refuses a
+  welcome whose caps it doesn't know, but lets an unknown field be. A brain
+  from before the fields sends neither, so TypeScript has them optional
+  (gen_protocol_ts's ADDED); and an act is any string there, since a desk
+  that refused a later brain's new one would lose the notice with it.
 - gw2 and gw2_said (plan 15 G8) are Settings › Guild Wars 2: register a
   key, see the one held, or forget it, answered under the same ask_id.
   They are not turns: nothing reaches the model, the history or a desk's
@@ -74,6 +80,9 @@ TurnState = Literal["listening", "transcribing", "thinking", "speaking", "idle"]
 ErrorCode = Literal["busy", "bad_frame", "turn_failed", "stt_failed", "not_allowed", "internal"]
 # His mood, as the model's leading [mood:…] tag names it (mood_tags.py).
 MoodName = Literal["dry", "pleased", "alarmed", "weary"]
+# What he does on the desk while a tool works (plan 18's table of acts): every
+# act a Progress of this version's may name.
+ToolAct = Literal["read", "write", "watch", "conjure", "snap", "place"]
 # The most widgets one subscribe may name.
 WIDGETS_MAX = 8
 # What Settings › Guild Wars 2 asks of the brain (G8).
@@ -199,9 +208,16 @@ class Mood(BaseModel):
 
 
 class Progress(BaseModel):
+    """A tool's notice, in his words, sent as the turn first calls it, and not
+    for its later calls; the call may yet refuse or fail. `act` is what he
+    does meanwhile, from the tool itself (mister_fritz.TOOL_ACTS): a ToolAct,
+    or null for a tool that has none. A desk takes one it doesn't know as
+    none. `card` names the widget a `place` changes."""
     type: Literal["progress"] = "progress"
     turn_id: str
     text: str
+    act: str | None = None
+    card: str | None = None
 
 
 class Speech(BaseModel):

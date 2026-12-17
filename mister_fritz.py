@@ -552,6 +552,37 @@ TOOL_NOTICES = {
     "execute_command": "⚙️ Running that below stairs.",
 }
 
+# What he is seen to do on the desk as a turn first calls each of those tools
+# (companion_protocol.ToolAct; plan 18's table of acts), and the widget a tool
+# that places something changes. google_mcp.act has the Google tools'.
+TOOL_ACTS: dict[str, str] = {
+    "generate_image": "conjure",
+    "search_documents": "read",
+    "search_web": "read",
+    "scrape_web": "read",
+    "scrape_website": "read",
+    "search_memories": "read",
+    "save_memory": "write",
+    "analyze_image": "read",
+    "schedule_message": "write",
+    "list_my_schedules": "watch",
+    "cancel_reminder": "write",
+    "desk_note": "place",
+    "gw2_account": "read",
+    "gw2_wallet": "read",
+    "gw2_prices": "read",
+    "gw2_find_item": "read",
+    "gw2_legendary": "read",
+    "gw2_goal": "write",
+    "list_directory": "read",
+    "read_file": "read",
+    "write_file": "write",
+    "edit_file": "write",
+    "search_files": "read",
+    "execute_command": "snap",
+}
+TOOL_CARDS: dict[str, str] = {"desk_note": "desk"}
+
 
 def _framed_for_model(msg, just_asked: str = ""):
     """Re-apply a turn's framing on its way to the model.
@@ -1118,6 +1149,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
     user_id = metadata.get("user_id", "")
     include_file_tools = workspace_root is not None
     progress_callback = metadata.get("progress_callback")
+    act_callback = metadata.get("act_callback")
     streaming_callback = metadata.get("streaming_callback")
     mood_callback = metadata.get("mood_callback")
     channel_id = metadata.get("channel_id")
@@ -1380,10 +1412,14 @@ def executor(state: EnhancedState, config: RunnableConfig):
                                 for tool_call in latest.tool_calls:
                                     tool_name = tool_call.get('name', '')
                                     # A Google notice only for a tool this turn
-                                    # was offered: never to anyone else.
+                                    # was offered: never to anyone else. And an
+                                    # act only with its notice.
                                     said = TOOL_NOTICES.get(tool_name) or (
                                         google_mcp.notice(tool_name) if tool_name in per_user else None)
                                     if said and tool_name not in notified_tools:
+                                        act = TOOL_ACTS.get(tool_name) or google_mcp.act(tool_name)
+                                        if act and act_callback:
+                                            act_callback(act, TOOL_CARDS.get(tool_name))
                                         progress_callback(said)
                                         notified_tools.add(tool_name)
                     continue
@@ -1528,6 +1564,7 @@ def ask_stuff(
     mood_callback=None,
     surface: str | None = None,
     private: bool = False,
+    act_callback=None,
 ) -> dict:
     """Process user input and return structured output with text and attachments.
 
@@ -1549,6 +1586,10 @@ def ask_stuff(
     `delta` and clear on `restart`.
 
     progress_callback(message) is called with human-readable tool notices.
+
+    act_callback(act, card) is called just before the progress_callback of a
+    tool that has an act (TOOL_ACTS): what he does on the desk meanwhile, and
+    for "place" the widget it changes, else None. Only the desk has a body.
 
     mood_callback(mood) is called with the mood a part of the reply begins
     with ("pleased"), before that part's first token; the tag itself never
@@ -1625,6 +1666,7 @@ def ask_stuff(
             "user_id": user_id_clean,
             "thread_id": thread_id_clean,
             "progress_callback": progress_callback,
+            "act_callback": act_callback,
             "streaming_callback": streaming_callback,
             "mood_callback": mood_callback,
             "user_image_paths": user_image_paths,

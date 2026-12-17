@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+import typing
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -42,9 +43,11 @@ from langchain.agents.middleware import (  # noqa: E402
     ToolRetryMiddleware,
 )
 
+import companion_protocol  # noqa: E402
 import fritz_utils  # noqa: E402
 import mister_fritz  # noqa: E402
 import mood_tags  # noqa: E402
+import widgets  # noqa: E402
 from mister_fritz import _history_window, executor  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -494,6 +497,41 @@ class TestExecutorTokenStreaming(unittest.TestCase):
         # notice does not fail a test that is really about de-duplication.
         self.assertEqual(progress, [mister_fritz.TOOL_NOTICES["search_web"]])
         self.assertEqual(len(progress), 1, "the same tool must notify once")
+
+    def _told(self, *names, act_callback=True):
+        """What each callback is told, in order, as a turn calls the tools
+        `names` one after another."""
+        told = []
+        calls = [AIMessage(content="", tool_calls=[{"name": n, "args": {}, "id": f"c{i}", "type": "tool_call"}])
+                 for i, n in enumerate(names)]
+        script = [("values", {"messages": [m]}) for m in (*calls, AIMessage(content="done"))]
+        metadata = {"user_id": "tester", "progress_callback": lambda said: told.append(said)}
+        if act_callback:
+            metadata["act_callback"] = lambda act, card: told.append((act, card))
+        with patch.object(mister_fritz, "_get_conversation_agent", return_value=_RecordingAgent(script=script)), \
+             patch.object(mister_fritz, "search_memories_internal", return_value="{}"), \
+             patch.object(mister_fritz, "get_user_profile", return_value={}):
+            executor(self._state(), config={"metadata": metadata})
+        return told
+
+    def test_an_act_comes_just_before_its_tools_notice_and_once(self):
+        said = mister_fritz.TOOL_NOTICES
+        self.assertEqual(self._told("search_web", "desk_note", "search_web", "roll_dice", "execute_command"),
+                         [("read", None), said["search_web"], ("place", "desk"), said["desk_note"],
+                          ("snap", None), said["execute_command"]])
+
+    def test_a_notice_needs_no_act_nor_anyone_to_tell_it_to(self):
+        self.assertEqual(self._told("search_web", act_callback=False), [mister_fritz.TOOL_NOTICES["search_web"]])
+        with patch.dict(mister_fritz.TOOL_ACTS, clear=True):
+            self.assertEqual(self._told("search_web"), [mister_fritz.TOOL_NOTICES["search_web"]])
+
+    def test_each_tool_with_a_notice_has_an_act_the_desk_knows(self):
+        acts = mister_fritz.TOOL_ACTS
+        self.assertEqual(set(acts), set(mister_fritz.TOOL_NOTICES))
+        self.assertLessEqual(set(acts.values()), set(typing.get_args(companion_protocol.ToolAct)))
+        # A card for each tool that places something, and for no other.
+        self.assertEqual(set(mister_fritz.TOOL_CARDS), {tool for tool, act in acts.items() if act == "place"})
+        self.assertLessEqual(set(mister_fritz.TOOL_CARDS.values()), widgets.WIDGETS)
 
     def test_requests_values_and_messages_when_a_callback_is_present(self):
         script = [("values", {"messages": [AIMessage(content="x")]})]
@@ -972,6 +1010,11 @@ class TestAskStuffIdentity(unittest.TestCase):
         config = self._invoke(uid)
         self.assertEqual(config["metadata"]["user_id"], uid)
         self.assertEqual(config["configurable"]["user_id"], uid)
+
+    def test_the_turn_is_given_who_to_tell_of_an_act(self):
+        told = MagicMock()
+        self.assertIs(self._invoke("web-alice", act_callback=told)["metadata"]["act_callback"], told)
+        self.assertIsNone(self._invoke("web-alice")["metadata"]["act_callback"])
 
     def test_thread_id_defaults_to_the_identity(self):
         uid = "discord-123456789"

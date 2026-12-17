@@ -170,6 +170,8 @@ ServerFrame = Welcome | State | Stt | Token | Progress | Speech | Speak | Done |
 
 *As built (PR 11).* One more server frame, `Mood(turn_id, mood)`, with `MoodName = Literal["dry", "pleased", "alarmed", "weary"]`: his mood from the tag the model began the reply (or a part of it) with, sent ahead of that part's first `token`. The sketch called it only "state-adjacent".
 
+*As built (plan 18, M5).* `Progress` also carries `act` (`read`, `write`, `watch`, `conjure`, `snap`, `place`, or null) and, for `place`, `card`: what he does on the desk while the tool works. There is no cap for it, since an older desk refuses a welcome naming one it doesn't know; the desk's check lets the two be missing, as an older brain leaves them.
+
 ### 2.2 Session rules
 
 - First frame must be `hello` within 5 s or close **4408**. Bad token → close **4401**. More than `COMPANION_MAX_CLIENTS` live sessions → close **4409**. Unsupported `protocol` → close **4426**.

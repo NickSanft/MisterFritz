@@ -35,6 +35,8 @@ export type ErrorCode = "busy" | "bad_frame" | "turn_failed" | "stt_failed" | "n
 export const ERROR_CODE_VALUES: readonly ErrorCode[] = ["busy", "bad_frame", "turn_failed", "stt_failed", "not_allowed", "internal"];
 export type MoodName = "dry" | "pleased" | "alarmed" | "weary";
 export const MOOD_NAME_VALUES: readonly MoodName[] = ["dry", "pleased", "alarmed", "weary"];
+export type ToolAct = "read" | "write" | "watch" | "conjure" | "snap" | "place";
+export const TOOL_ACT_VALUES: readonly ToolAct[] = ["read", "write", "watch", "conjure", "snap", "place"];
 export type Gw2Action = "register" | "status" | "forget";
 export const GW2_ACTION_VALUES: readonly Gw2Action[] = ["register", "status", "forget"];
 
@@ -144,10 +146,19 @@ export interface MoodFrame {
   mood: MoodName;
 }
 
+/**
+ * A tool's notice, in his words, sent as the turn first calls it, and not
+ * for its later calls; the call may yet refuse or fail. `act` is what he
+ * does meanwhile, from the tool itself (mister_fritz.TOOL_ACTS): a ToolAct,
+ * or null for a tool that has none. A desk takes one it doesn't know as
+ * none. `card` names the widget a `place` changes.
+ */
 export interface Progress {
   type: "progress";
   turn_id: string;
   text: string;
+  act?: string | null;
+  card?: string | null;
 }
 
 /**
@@ -416,6 +427,7 @@ const num: Check = (v) => typeof v === "number" && Number.isFinite(v);
 const oneOf = (values: readonly unknown[]): Check => (v) => values.includes(v);
 const listOf = (item: Check): Check => (v) => Array.isArray(v) && v.every((e) => item(e));
 const orNull = (inner: Check): Check => (v) => v === null || inner(v);
+const orMissing = (inner: Check): Check => (v) => v === undefined || inner(v);
 const shape = (fields: Readonly<Record<string, Check>>): Check => (v) =>
   isObj(v) && Object.entries(fields).every(([k, check]) => check(v[k]));
 
@@ -427,7 +439,7 @@ const SERVER_CHECKS: ReadonlyMap<string, Check> = new Map<string, Check>([
   ["stt", shape({ type: oneOf(["stt"]), turn_id: str, text: str })],
   ["token", shape({ type: oneOf(["token"]), turn_id: str, delta: str, restart: bool })],
   ["mood", shape({ type: oneOf(["mood"]), turn_id: str, mood: oneOf(MOOD_NAME_VALUES) })],
-  ["progress", shape({ type: oneOf(["progress"]), turn_id: str, text: str })],
+  ["progress", shape({ type: oneOf(["progress"]), turn_id: str, text: str, act: orMissing(orNull(str)), card: orMissing(orNull(str)) })],
   ["speech", shape({ type: oneOf(["speech"]), turn_id: str, seq: int, mime: oneOf(["audio/wav"]), b64: str, final: bool })],
   ["speak", shape({ type: oneOf(["speak"]), turn_id: str, seq: int, text: str, final: bool })],
   ["done", shape({ type: oneOf(["done"]), turn_id: str, text: str, images: listOf(str), interrupted: bool })],
@@ -442,7 +454,8 @@ const SERVER_CHECKS: ReadonlyMap<string, Check> = new Map<string, Check>([
 
 /** Whether `x` is a frame the server sends: an object whose `type` is one
  * of SERVER_FRAME_TYPES, with every field of that frame there, of its type.
- * Fields it doesn't know are allowed: a newer server may add some. */
+ * Fields it doesn't know are allowed: a newer server may add some. One an
+ * older server doesn't send may be missing (`?` in its interface). */
 export function isServerFrame(x: unknown): x is ServerFrame {
   if (!isObj(x) || typeof x.type !== "string") return false;
   const check = SERVER_CHECKS.get(x.type);

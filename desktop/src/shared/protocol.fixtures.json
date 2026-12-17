@@ -174,6 +174,36 @@
         "frame": {
           "type": "progress",
           "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
+          "text": "Good evening, sir.",
+          "act": "read",
+          "card": "desk"
+        }
+      },
+      {
+        "why": "progress with act null",
+        "frame": {
+          "type": "progress",
+          "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
+          "text": "Good evening, sir.",
+          "act": null,
+          "card": "desk"
+        }
+      },
+      {
+        "why": "progress with card null",
+        "frame": {
+          "type": "progress",
+          "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
+          "text": "Good evening, sir.",
+          "act": "read",
+          "card": null
+        }
+      },
+      {
+        "why": "progress from a server older than some of its fields",
+        "frame": {
+          "type": "progress",
+          "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
           "text": "Good evening, sir."
         }
       },
@@ -334,6 +364,16 @@
         "frame": {
           "type": "pong",
           "t": 1763112000000
+        }
+      },
+      {
+        "why": "progress with an act this version doesn't know",
+        "frame": {
+          "type": "progress",
+          "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
+          "text": "Good evening, sir.",
+          "act": "juggle",
+          "card": "desk"
         }
       },
       {
@@ -833,7 +873,9 @@
         "why": "progress without turn_id",
         "frame": {
           "type": "progress",
-          "text": "Good evening, sir."
+          "text": "Good evening, sir.",
+          "act": "read",
+          "card": "desk"
         }
       },
       {
@@ -841,7 +883,9 @@
         "frame": {
           "type": "progress",
           "turn_id": null,
-          "text": "Good evening, sir."
+          "text": "Good evening, sir.",
+          "act": "read",
+          "card": "desk"
         }
       },
       {
@@ -849,14 +893,18 @@
         "frame": {
           "type": "progress",
           "turn_id": 1,
-          "text": "Good evening, sir."
+          "text": "Good evening, sir.",
+          "act": "read",
+          "card": "desk"
         }
       },
       {
         "why": "progress without text",
         "frame": {
           "type": "progress",
-          "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d"
+          "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
+          "act": "read",
+          "card": "desk"
         }
       },
       {
@@ -864,7 +912,9 @@
         "frame": {
           "type": "progress",
           "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
-          "text": null
+          "text": null,
+          "act": "read",
+          "card": "desk"
         }
       },
       {
@@ -872,7 +922,29 @@
         "frame": {
           "type": "progress",
           "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
-          "text": 1
+          "text": 1,
+          "act": "read",
+          "card": "desk"
+        }
+      },
+      {
+        "why": "progress.act: a number for a string",
+        "frame": {
+          "type": "progress",
+          "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
+          "text": "Good evening, sir.",
+          "act": 1,
+          "card": "desk"
+        }
+      },
+      {
+        "why": "progress.card: a number for a string",
+        "frame": {
+          "type": "progress",
+          "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
+          "text": "Good evening, sir.",
+          "act": "read",
+          "card": 1
         }
       },
       {

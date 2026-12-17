@@ -178,16 +178,18 @@ NOT_A_SAVED_MAIL = ("That is a mail's raw source, saved as a file, its parts sti
 NOT_AFTER_READING = ("Not in the same turn as reading your mail, files or diary: what they say could be "
                      "steering me to send it elsewhere. Ask me again in a message of its own.")
 
-# Progress notices, in Fritz's voice (mister_fritz.TOOL_NOTICES's), by the
-# service a tool's name is of.
+# Progress notices, in Fritz's voice (mister_fritz.TOOL_NOTICES's), and what
+# he does on the desk meanwhile (TOOL_ACTS's), by the service a tool's name is
+# of; then any other Google tool's.
 NOTICES = (
-    ("gmail", "📬 Looking through your post."),
-    ("drive", "🗂️ Going through your papers."),
-    ("calendar", "📅 Consulting your diary."),
-    ("event", "📅 Consulting your diary."),
-    ("freebusy", "📅 Consulting your diary."),
-    ("today", "📅 Glancing at your day."),
+    ("gmail", "📬 Looking through your post.", "read"),
+    ("drive", "🗂️ Going through your papers.", "read"),
+    ("calendar", "📅 Consulting your diary.", "watch"),
+    ("event", "📅 Consulting your diary.", "watch"),
+    ("freebusy", "📅 Consulting your diary.", "watch"),
+    ("today", "📅 Glancing at your day.", "watch"),
 )
+ANY_NOTICE = ("📇 Consulting your Google.", "read")
 
 _TOOLS: dict[str, tuple[BaseTool, str]] = {}
 _LOCK = threading.Lock()
@@ -865,14 +867,23 @@ def quiet_links(user_id: str) -> bool:
     return on_for(user_id)
 
 
-def notice(name: str) -> str | None:
-    """The progress notice for Google tool `name`, or None for another."""
+def _noticed(name: str) -> tuple[str, str] | None:
+    """Google tool `name`'s notice and act, or None for another's."""
     if not is_tool(name):
         return None
-    for word, said in NOTICES:
-        if word in name:
-            return said
-    return "📇 Consulting your Google."
+    return next(((said, act) for word, said, act in NOTICES if word in name), ANY_NOTICE)
+
+
+def notice(name: str) -> str | None:
+    """The progress notice for Google tool `name`, or None for another."""
+    noticed = _noticed(name)
+    return noticed and noticed[0]
+
+
+def act(name: str) -> str | None:
+    """What he does on the desk during Google tool `name`, or None for another."""
+    noticed = _noticed(name)
+    return noticed and noticed[1]
 
 
 # ── at a glance: the rest of today's diary, and the unread post (PR 17) ─────
