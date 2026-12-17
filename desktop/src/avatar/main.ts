@@ -38,7 +38,6 @@ import { VrmActor } from "./VrmActor";
 import { watchTheme } from "../divora/theme";
 import type { Theme } from "../shared/settings";
 import { FOV, FPS, dress as dressAs, lights, pixelRatio } from "./stage";
-import { VRMUtils } from "@pixiv/three-vrm";
 import { HEADROOM, MARGIN, frameSpan } from "./framing";
 import { keyAction } from "./keys";
 import { POWER_EVENT, afterAsking, fetchDisplayOn, parseDisplay, shouldDraw } from "./run";
@@ -402,7 +401,7 @@ async function loadActor(): Promise<void> {
   const old = actor;
   if (old) {
     scene.remove(old.vrm.scene);
-    VRMUtils.deepDispose(old.vrm.scene);
+    old.dispose();
   }
   actor = next;
   dress(next);

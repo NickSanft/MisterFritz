@@ -8,6 +8,11 @@
  * model's `aa`, and his face shows his mood (`setFace`, face.ts, PR 11)
  * through its expressions, each looked for by name.
  *
+ * He plays clips too (`play`, clips.ts). His breathing, his sway and his
+ * gaze are laid over whatever a clip does with him, in each bone's own
+ * frame, so each tick takes the last one's off, lets the clips turn his
+ * bones, and lays on this one's (`update`).
+ *
  * Poses go through three-vrm's normalized humanoid. That rig is built from
  * the bones as the file has them, before `VRMUtils.rotateVRM0` turns a VRM
  * 0.x model round to face +Z: a 0.x rig keeps the -Z frame it was authored
@@ -18,15 +23,16 @@
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import {
-  VRMExpressionMaterialColorBind, VRMLoaderPlugin, VRMUtils, type VRM, type VRMHumanBoneName,
-} from "@pixiv/three-vrm";
+import { VRMExpressionMaterialColorBind, VRMHumanBoneName, VRMLoaderPlugin, VRMUtils, type VRM } from "@pixiv/three-vrm";
+import { Clips, type Play } from "./clips";
 import { AHEAD, EYE_TAU, HEAD_SHARE_PITCH, HEAD_SHARE_YAW, HEAD_TAU, approach, type Gaze } from "./look";
 import { restBands, toView, type Band, type HitRect } from "./hitShape";
 import type { Phase } from "./state";
 import type { FaceFor, FaceNow } from "./face";
 
 const RAD = Math.PI / 180;
+const ANGLES = new THREE.Euler();
+const TURN = new THREE.Quaternion();
 /** Where a gaze starts in a model whose file gives the head bone itself, or
  * nothing to look with: this far above that bone, in metres. */
 const EYES_ABOVE_HEAD = 0.07;
@@ -76,6 +82,14 @@ export const ARMS: Arms = Object.freeze({ down: 1.22, back: 0, bend: 0.12, crook
  * was cut round (desktop/model/design; fritzModel.test.ts holds them to
  * it). */
 export const HIS_ARMS: Arms = Object.freeze({ down: 1.4825, back: 0.0457, bend: 0.029, crook: 0.1554 });
+
+/** How far each joint of his fingers is bent as he stands, in radians, from
+ * the knuckle out: a VRM is stored with them straight, which nobody's hand
+ * is. His thumbs hang as they are. */
+export const FINGER_CURL = Object.freeze({ Proximal: 10 * RAD, Intermediate: 15 * RAD, Distal: 10 * RAD });
+
+/** The bones his breathing, his sway and his gaze turn. */
+const LAID_ON = ["hips", "chest", "upperChest", "leftShoulder", "rightShoulder", "head"] as const;
 
 /** How far `setTint` moves an outline from the model's own colour toward the
  * theme's: a lean, not a repaint. */
@@ -158,10 +172,20 @@ export class VrmActor {
   private readonly faceNames = new Map<string, string | null>();
   private glance = 0;
   private tilt = 0;
-  /** The bones `strike` has moved: how each hangs as he stands, and where it
-   * is going. */
-  private readonly posed = new Map<THREE.Object3D, { rest: THREE.Vector3; to: THREE.Vector3 }>();
-  private crown: number | null = null;
+  private readonly clips: Clips;
+  /** How each bone in LAID_ON is turned without what is laid on it. */
+  private readonly bases = new Map<THREE.Object3D, THREE.Quaternion>();
+  /** How each bone hangs as he stands. */
+  private readonly standing = new Map<THREE.Object3D, THREE.Vector3>();
+  /** The bones `strike` has moved: each one's angles now, and where they are
+   * going. Kept here, since a bone a clip has turned reads back as other
+   * angles for the same turn, once it is more than 90 degrees about Y. */
+  private readonly posed = new Map<THREE.Object3D, { now: THREE.Vector3; to: THREE.Vector3 }>();
+  /** How tall he is, standing at rest, whatever a clip does with him. */
+  private readonly extent: Readonly<{ bottom: number; top: number }>;
+  /** How far the top of the model (his hair) is over his head bone, in
+   * metres, standing at rest. */
+  readonly crownAboveHead: number;
   /** His shape standing at rest, in world metres (hitShape.ts): measured
    * once, from his own vertices. */
   private readonly rest: Band[];
@@ -189,6 +213,15 @@ export class VrmActor {
     this.k = vrm.meta?.metaVersion === "0" ? -1 : 1;
     this.nextBlink = this.gap();
     this.restPose(arms);
+    this.clips = new Clips(vrm.scene);
+    for (const name of Object.values(VRMHumanBoneName)) {
+      const bone = this.bone(name);
+      if (bone) this.standing.set(bone, new THREE.Vector3().setFromEuler(bone.rotation));
+    }
+    for (const name of LAID_ON) {
+      const bone = this.bone(name);
+      if (bone) this.bases.set(bone, bone.quaternion.clone());
+    }
     if (vrm.lookAt) {
       vrm.lookAt.target = this.lookTarget;
       vrm.lookAt.autoUpdate = true;
@@ -200,6 +233,11 @@ export class VrmActor {
     // Pose the bones now, so bounds() frames him standing, not in T-pose.
     vrm.humanoid?.update();
     this.placeLookTarget();
+    vrm.scene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(vrm.scene);
+    this.extent = { bottom: box.min.y, top: box.max.y };
+    const head = vrm.humanoid?.getRawBoneNode("head");
+    this.crownAboveHead = head ? box.max.y - head.getWorldPosition(new THREE.Vector3()).y : 0;
     this.rest = restBands(vrm.scene, this.bounds());
     for (const m of this.toons()) {
       for (const speed of PICTURE_SPEEDS) if (m[speed] !== 0) this.moving.push({ m, speed, own: m[speed] });
@@ -241,22 +279,10 @@ export class VrmActor {
     return new VrmActor(vrm, random, arms);
   }
 
-  /** How far the top of the model (his hair) is over his head bone, in
-   * metres, standing at rest: worked out once. */
-  get crownAboveHead(): number {
-    if (this.crown === null) {
-      const head = this.vrm.humanoid?.getRawBoneNode("head");
-      const top = this.bounds().top;
-      this.crown = head ? top - head.getWorldPosition(new THREE.Vector3()).y : 0;
-    }
-    return this.crown;
-  }
-
-  /** The model's vertical extent in world units, feet to crown. */
-  bounds(): { bottom: number; top: number } {
-    this.vrm.scene.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(this.vrm.scene);
-    return { bottom: box.min.y, top: box.max.y };
+  /** The model's vertical extent in world units, feet to crown, standing at
+   * rest. */
+  bounds(): Readonly<{ bottom: number; top: number }> {
+    return this.extent;
   }
 
   /** Where his body is on a page `width` × `height` CSS pixels big, seen by
@@ -268,12 +294,35 @@ export class VrmActor {
     return toView(this.rest, camera, { width, height });
   }
 
-  /** Advance the idle by `dt` seconds. */
+  /** Play a clip (made for his normalized bones), from the next `update` on;
+   * one that is playing eases out as it eases in. Null: ease back to his
+   * idle. */
+  play(clip: Play | null): void {
+    this.clips.ask(clip);
+  }
+
+  /** Whether he is playing a clip, or easing back from one. */
+  get playing(): boolean {
+    return this.clips.busy;
+  }
+
+  /** Give back what he holds. He isn't drawn again. */
+  dispose(): void {
+    this.clips.dispose();
+    VRMUtils.deepDispose(this.vrm.scene);
+  }
+
+  /** Advance him by `dt` seconds. */
   update(dt: number): void {
     this.t += dt;
+    // What the last tick laid on comes off before the clips turn his bones:
+    // three writes a bone only when its clip moved it, and one held still
+    // would gather another breath every frame.
+    for (const [bone, base] of this.bases) bone.quaternion.copy(base);
     this.hold(dt);
-    this.breathe();
-    this.look(dt);
+    this.clips.tick(dt);
+    for (const [bone, base] of this.bases) base.copy(bone.quaternion);
+    this.look(dt, this.breathe());
     this.blink(dt);
     // After the blink, before the expressions are applied. A model without
     // an `aa` (or without expressions) shows nothing of it, nor a mood it
@@ -302,24 +351,22 @@ export class VrmActor {
   /** Hold himself so from here on (null: standing). He eases into it over
    * the next frames, or is there at the next one with no motion. */
   strike(pose: Pose | null): void {
-    for (const p of this.posed.values()) p.to.copy(p.rest);
+    for (const [bone, p] of this.posed) p.to.copy(this.standing.get(bone)!);
     for (const [name, [x, y, z]] of Object.entries(pose ?? {})) {
       const bone = this.bone(name as VRMHumanBoneName);
       if (!bone) continue;
-      let p = this.posed.get(bone);
-      if (!p) {
-        const { rotation: r } = bone;
-        p = { rest: new THREE.Vector3(r.x, r.y, r.z), to: new THREE.Vector3() };
-        this.posed.set(bone, p);
-      }
-      p.to.set(x * this.k, y, z * this.k);
+      const now = this.posed.get(bone)?.now ?? this.standing.get(bone)!.clone();
+      this.posed.set(bone, { now, to: new THREE.Vector3(x * this.k, name === "hips" ? 0 : y, z * this.k) });
     }
   }
 
+  /** Ease into the pose struck; a clip has him first. */
   private hold(dt: number): void {
+    if (this.clips.busy) return;
     const step = this.motion === 0 && dt > 0 ? Infinity : dt;
-    for (const [{ rotation: r }, { to }] of this.posed) {
-      r.set(approach(r.x, to.x, step, POSE_TAU), approach(r.y, to.y, step, POSE_TAU), approach(r.z, to.z, step, POSE_TAU));
+    for (const [bone, { now, to }] of this.posed) {
+      now.set(approach(now.x, to.x, step, POSE_TAU), approach(now.y, to.y, step, POSE_TAU), approach(now.z, to.z, step, POSE_TAU));
+      bone.rotation.setFromVector3(now);
     }
   }
 
@@ -498,27 +545,24 @@ export class VrmActor {
   }
 
   /** Ease toward the aim: the eyes quickly, the head a share of the way and
-   * slower, on top of the breathing's nod. A glance, while it lasts, is the
-   * aim; with no motion, ahead is. */
-  private look(dt: number): void {
+   * slower, on top of the breathing's `nod`, and only as far as no clip has
+   * his head. A glance, while it lasts, is the aim; with no motion, ahead
+   * is. */
+  private look(dt: number, nod: number): void {
     if (dt > 0) this.glance = Math.max(0, this.glance - dt);
     const aim = this.motion === 0 ? AHEAD : this.glance > 0 ? GLANCE : this.aim;
     this.eyes.yaw = approach(this.eyes.yaw, aim.yaw, dt, EYE_TAU);
     this.eyes.pitch = approach(this.eyes.pitch, aim.pitch, dt, EYE_TAU);
     this.headTurn.yaw = approach(this.headTurn.yaw, aim.yaw * HEAD_SHARE_YAW, dt, HEAD_TAU);
     this.headTurn.pitch = approach(this.headTurn.pitch, aim.pitch * HEAD_SHARE_PITCH, dt, HEAD_TAU);
-    const head = this.bone("head");
-    if (head) {
-      // Facing +Z, turning about Y toward +X turns him to the page's right,
-      // in either rig. About X a positive angle tips the face down in a 1.0
-      // rig, so up is negative, times k.
-      head.rotation.y = this.headTurn.yaw * RAD;
-      head.rotation.x += -this.headTurn.pitch * RAD * this.k;
-      // The thinking tilt, a roll about Z, eased in and out.
-      const tilt = this.phase === "thinking" && this.motion > 0 ? THINK_TILT_DEG : 0;
-      this.tilt = approach(this.tilt, tilt, dt, TILT_TAU);
-      head.rotation.z = this.tilt * RAD * this.k;
-    }
+    // The thinking tilt, a roll about Z, eased in and out.
+    const tilt = this.phase === "thinking" && this.motion > 0 ? THINK_TILT_DEG : 0;
+    this.tilt = approach(this.tilt, tilt, dt, TILT_TAU);
+    // Facing +Z, turning about Y toward +X turns him to the page's right, in
+    // either rig. About X a positive angle tips the face down in a 1.0 rig,
+    // so up is negative, times k.
+    const free = (1 - this.clips.head) * RAD;
+    this.lay("head", nod - this.headTurn.pitch * free * this.k, this.headTurn.yaw * free, this.tilt * free * this.k);
     this.placeLookTarget();
   }
 
@@ -542,6 +586,11 @@ export class VrmActor {
     this.lookTarget.updateMatrixWorld();
   }
 
+  /** Turn a bone by this much more, in its own frame. */
+  private lay(name: (typeof LAID_ON)[number], x: number, y: number, z: number): void {
+    this.bone(name)?.quaternion.multiply(TURN.setFromEuler(ANGLES.set(x, y, z)));
+  }
+
   private bone(name: VRMHumanBoneName): THREE.Object3D | null {
     return this.vrm.humanoid?.getNormalizedBoneNode(name) ?? null;
   }
@@ -555,32 +604,38 @@ export class VrmActor {
     for (const [side, m] of [["left", -1], ["right", 1]] as const) {
       this.bone(`${side}UpperArm`)?.rotation.set(back * k, 0, down * m * k);
       this.bone(`${side}LowerArm`)?.rotation.set(0, crook * m, bend * m * k);
+      // Toward the palm, which faces down in the T-pose.
+      for (const finger of ["Index", "Middle", "Ring", "Little"] as const) {
+        for (const [joint, curl] of Object.entries(FINGER_CURL) as [keyof typeof FINGER_CURL, number][]) {
+          this.bone(`${side}${finger}${joint}`)?.rotation.set(0, 0, curl * m * k);
+        }
+      }
     }
   }
 
-  private breathe(): void {
+  /** Lay this moment's breath and sway on him; returns the nod his head has
+   * of it, which his gaze is laid on with. */
+  private breathe(): number {
     const k = this.k;
     const s = Math.sin((this.t * 2 * Math.PI * BREATHS_PER_MINUTE) / 60);
-    const chest = this.bone("chest");
-    const upper = this.bone("upperChest");
-    if (chest) chest.rotation.x = -0.008 * s * k;
-    if (upper) upper.rotation.x = -0.012 * s * k;
-    const left = this.bone("leftShoulder");
-    const right = this.bone("rightShoulder");
-    if (left) left.rotation.z = 0.015 * s * k;
-    if (right) right.rotation.z = -0.015 * s * k;
-    const hips = this.bone("hips");
-    if (hips) hips.rotation.y = 0.02 * Math.sin(this.t * 0.31) * this.motion;
-    const head = this.bone("head");
-    if (head) head.rotation.x = 0.01 * Math.sin(this.t * 0.47 + 1) * k;
+    this.lay("chest", -0.008 * s * k, 0, 0);
+    this.lay("upperChest", -0.012 * s * k, 0, 0);
+    this.lay("leftShoulder", 0, 0, 0.015 * s * k);
+    this.lay("rightShoulder", 0, 0, -0.015 * s * k);
+    this.lay("hips", 0, 0.02 * Math.sin(this.t * 0.31) * this.motion, 0);
+    return 0.01 * Math.sin(this.t * 0.47 + 1) * k;
   }
 
   private blink(dt: number): void {
-    const em = this.vrm.expressionManager;
-    if (!em) return;
+    // Set every frame, open or not, so that nothing else leaves them half shut.
+    this.vrm.expressionManager?.setValue("blink", this.shut(dt));
+  }
+
+  /** How far shut his eyes are, `dt` on. */
+  private shut(dt: number): number {
     if (this.blinkAt < 0) {
       this.nextBlink -= dt;
-      if (this.nextBlink > 0) return;
+      if (this.nextBlink > 0) return 0;
       this.blinkAt = 0;
     }
     this.blinkAt += dt;
@@ -593,7 +648,7 @@ export class VrmActor {
       this.blinkAt = -1;
       this.nextBlink = this.gap();
     }
-    em.setValue("blink", w);
+    return w;
   }
 
   private gap(): number {

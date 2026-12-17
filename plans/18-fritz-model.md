@@ -364,16 +364,16 @@ The face does need six code changes (M3):
     - `resetNormalizedPose()` resets to the T-pose, not his arms-down rest;
     - and the mixer keeps each bone's value at `play()` to fade back to. Called between ticks, that value includes the gaze's turn, and the head jumped 12° → 22° on the first faded frame.
   - **So each tick runs, in order** (measured: his idle matches today's to within 3.4e-6° over 60 s, on the VRM 1.0 and 0.x rigs; a held lean stays exactly 8°; 0.014 ms a tick):
-    1. every humanoid bone goes back to the base kept last tick, which takes last tick's offsets off. A held clip value survives, since the mixer leaves it alone;
+    1. each bone that takes an offset (hips, chest, upper chest, shoulders, head) goes back to the base kept last tick, which takes last tick's offsets off. A held clip value survives, since the mixer leaves it alone;
     2. clips the director asked for since the last tick start now, so the mixer keeps their un-offset values to fade back to. The director's `play()` only queues;
     3. `mixer.update(dt)`;
     4. a clip near its end fades out over 0.25 s, and one that has finished is stopped. Nothing writes its bones: three hands back only the bones no other clip still plays;
-    5. each bone's base is kept;
+    5. those bones' bases are kept;
     6. the gaze's free share of the head is 1 minus the weight of any playing clip that claims it. Claims are declared per act in `acts.ts`, not guessed from tracks: the exporter keys every bone that isn't at identity, so every clip keys his lowered arms;
     7. the offsets go on in each bone's own frame: breath on the chest, upper chest, shoulders and the head's nod; sway on the hips (× motion); gaze pitch, yaw and tilt on the head (× the free share). The product equals today's Euler angles exactly;
     8. blink, mouth and face, then `vrm.update(dt)`, then the glyph tint.
   - Rest means his arms-down rotations, kept once right after `restPose()`.
-  - Clips crossfade in and out of the procedural rest over 0.25 s.
+  - Clips crossfade in and out of the procedural rest over 0.25 s. (As built: `clips.ts`, with weights of its own, since three's `fadeOut` starts from the whole of a clip, and one asked to go while still coming in would jump. A clip wants to be over 0.5 s long to show whole. `blink`, `aa` and the moods are his own every tick, so a clip's tracks for those never show.)
   - **No look-at track in a clip.** `createVRMAnimationClip` adds a look-at proxy to `vrm.scene` if one is missing, and a look-at track would fight the cursor gaze. The clip scripts refuse one.
   - On `avatar:reload`, `mixer.stopAllAction()` and `mixer.uncacheRoot(vrm.scene)`, and the effects are disposed with the old model.
   - **Fallback:** additive clips (`makeClipAdditive`) through the same eight steps, if clip rests can't be kept matched to his rest (`HIS_ARMS`, in `VrmActor.ts`).
@@ -543,8 +543,8 @@ When an act says `place` with a card:
   - The glyph textures, the three layers, every bind above, and lookAt type expression. (Only `aa` of the mouth's five: the desk sets no other.)
   - The desk's gaze origin, the accent rules, the mood's 330 ms ease, and the motion-scaled turning.
   - A theming test: after N updates with `setTint` called mid-run, each bound glyph's emissive is the accent × its blended grey to 1e-6, an unbound glyph stays constant, and other materials are untouched.
-- **M4, the clip runtime (desk + model, M).**
-  - **First, a golden idle trace** from today's code: the 8 posed bones at 1 Hz for 60 s under a fixed gaze and phase script. The new runtime must match it within 1e-4°.
+- **M4, the clip runtime (desk + model, M).** In three commits: the player and his fingers, the pace, then the first clips with the director.
+  - **First, a golden idle trace** from today's code: the bones he moves by himself at 1 Hz for 60 s, under a fixed gaze, phase and motion script (`idleGolden.test.ts`). The new runtime must match it within 1e-4°.
   - The mixer and the eight-step tick, the director, `bounds()` from the kept rest box, and effects kept outside `vrm.scene`. Tests: a held pose doesn't drift; he returns to idle after a clip; overlapping clips; a `play()` between ticks doesn't double the head's turn.
   - The pace tier and the springs' fixed step. Tests: `pace.test.ts` (every busy reason gives 30, the 1.5 s linger, idle gives 15); 3 s of springs at 15 fps against 30 fps within 1 mm on the placeholder, a test that must fail without the fixed step.
   - The relaxed finger curl in `restPose()`.

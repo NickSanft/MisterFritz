@@ -183,7 +183,8 @@ python desktop\model\run.py --script review.py --out-dir $env:TEMP\fritz-review
    his arms hide at rest (the frame cuts off his outstretched arms, so
    this one isn't kept as a picture);
 3. stands him in his rest pose, his arms turned from the T-pose to where
-   the table puts them, and checks his parts for faces that cross, his
+   the table puts them (and his fingers straight, as the file has them: the
+   desk bends them a little), and checks his parts for faces that cross, his
    shoulders for the girth they keep, and his knee ring's height. The table
    draws his arm 2 cm into his side, and his sleeve and coat are one part,
    so a sleeve resting against his side, or folding at its own armpit, is

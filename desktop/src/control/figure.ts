@@ -13,7 +13,6 @@
  * (sections/HisFigure.tsx) loads this module only once he is in view.
  */
 import * as THREE from "three";
-import { VRMUtils } from "@pixiv/three-vrm";
 import { invoke } from "@tauri-apps/api/core";
 import { PacedLoop } from "../avatar/PacedLoop";
 import { MARGIN, frameSpan } from "../avatar/framing";
@@ -74,7 +73,7 @@ export class Figure {
       if (this.closed) return;
       const { model } = await wear(this.from);
       if (this.closed) {
-        VRMUtils.deepDispose(model.vrm.scene);
+        model.dispose();
         return;
       }
       this.drop();
@@ -150,7 +149,7 @@ export class Figure {
   private drop(): void {
     if (!this.actor) return;
     this.stand.remove(this.actor.vrm.scene);
-    VRMUtils.deepDispose(this.actor.vrm.scene);
+    this.actor.dispose();
     this.actor = null;
   }
 

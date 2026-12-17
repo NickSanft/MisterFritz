@@ -9,13 +9,13 @@
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import type { MToonMaterial } from "@pixiv/three-vrm";
+import type { MToonMaterial, VRMHumanBoneName } from "@pixiv/three-vrm";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { HEAD_SHARE_PITCH, HEAD_SHARE_YAW, MAX_PITCH, MAX_YAW } from "./look";
-import type { VrmActor } from "./VrmActor";
+import { HIS_ARMS, VrmActor } from "./VrmActor";
 import { checkShape, checkShapeFits } from "./shapeChecks";
-import { fritzBytes, glbParts, standInForImages } from "./testModels";
+import { asVrm0, fritzBytes, glbParts, standInForImages } from "./testModels";
 import { Face, IN_MS, OUT_MS } from "./face";
 import { MURMUR } from "./lipSync";
 import type { MoodName } from "../shared/protocol";
@@ -356,12 +356,10 @@ describe("his coat's tails", () => {
 
   it("drop toward the floor as he bows, and don't stand out behind him with his back", async () => {
     const { actor, vrm, run } = await tailed();
-    const [hips, ...legs] = (["hips", "leftUpperLeg", "rightUpperLeg"] as const).map((b) => vrm.humanoid.getNormalizedBoneNode(b)!);
-    run(90, (i) => {
-      const bow = Math.min(1, i / 18) * (20 / DEG);
-      hips!.rotation.x = bow;
-      for (const leg of legs) leg.rotation.x = -bow; // they stay upright
-    });
+    const bow = 20 / DEG;
+    actor.strike({ hips: [bow, 0, 0], leftUpperLeg: [-bow, 0, 0], rightUpperLeg: [-bow, 0, 0] }); // they stay upright
+    run(90);
+    expect(vrm.humanoid.getNormalizedBoneNode("hips")!.rotation.x).toBeCloseTo(bow, 3);
     for (const side of ["left", "right"]) {
       for (const [bone, next] of [["Tail2", "Tail3"], ["Tail3", "TailEnd"]]) {
         const [from, to] = [bone, next].map((b) => vrm.scene.getObjectByName(side + b)!.getWorldPosition(new THREE.Vector3()));
@@ -442,6 +440,30 @@ describe("his own body's budgets", () => {
       for (const side of [png.getUint32(16), png.getUint32(20)]) {
         expect(side, image.name).toBeGreaterThan(0);
         expect(side, image.name).toBeLessThanOrEqual(1024);
+      }
+    }
+  });
+
+  it("stands with his fingers a little bent toward his palms, on a VRM 0.x rig too", async () => {
+    for (const bytes of [fritzBytes(), asVrm0(fritzBytes())]) {
+      const { vrm } = await VrmActor.load(bytes, () => 0.5, HIS_ARMS);
+      vrm.scene.updateMatrixWorld(true);
+      const at = (name: string) => vrm.humanoid.getRawBoneNode(name as VRMHumanBoneName)!.getWorldPosition(new THREE.Vector3());
+      for (const side of ["left", "right"]) {
+        // His arms hang, so his palms face his sides.
+        const toPalm = side === "left" ? -1 : 1;
+        for (const finger of ["Index", "Middle", "Ring", "Little"]) {
+          const [knuckle, mid, tip] = ["Proximal", "Intermediate", "Distal"].map((joint) => at(`${side}${finger}${joint}`));
+          const along = mid!.clone().sub(knuckle!).normalize(), end = tip!.clone().sub(mid!).normalize();
+          const bend = along.angleTo(end) * DEG;
+          expect(bend, `${side} ${finger}`).toBeCloseTo(15, 0);
+          expect((end.x - along.x) * toPalm, `${side} ${finger}, toward his palm`).toBeGreaterThan(0.1);
+          // And each of its joints that way, by its own share.
+          const turns = ["Proximal", "Intermediate", "Distal"].map((joint) =>
+            vrm.humanoid.getNormalizedBoneNode(`${side}${finger}${joint}` as VRMHumanBoneName)!.rotation.z * DEG);
+          const way = Math.sign(turns[1]!);
+          expect(turns.map((t) => Math.round(t * way)), `${side} ${finger}`).toEqual([10, 15, 10]);
+        }
       }
     }
   });

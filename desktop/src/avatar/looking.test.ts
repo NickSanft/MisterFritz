@@ -194,8 +194,6 @@ for (const [rig, load] of [
       const actor = await load();
       expect(actor.crownAboveHead).toBeGreaterThan(0.2);
       expect(actor.crownAboveHead).toBeLessThan(0.27);
-      run(actor, 1);
-      expect(actor.crownAboveHead, "worked out once").toBe(actor.crownAboveHead);
     });
 
     /** The file's own point, which is on his face. */

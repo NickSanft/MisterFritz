@@ -73,6 +73,26 @@ for (const [rig, load] of [
       expect(Math.abs(actor.vrm.humanoid.getNormalizedBoneNode("hips")!.rotation.x)).toBeCloseTo(0.4, 2);
     });
 
+    it("are eased into from the one before", async () => {
+      const actor = await load();
+      const arm = actor.vrm.humanoid.getNormalizedBoneNode("leftUpperLeg")!;
+      actor.strike({ leftUpperLeg: [0.9, 0, 0] });
+      run(actor, 3);
+      const was = arm.rotation.x;
+      expect(Math.abs(was)).toBeCloseTo(0.9, 3);
+      actor.strike({ leftUpperLeg: [1.1, 0, 0] });
+      run(actor, 1 / 30);
+      expect(Math.abs(arm.rotation.x - was)).toBeLessThan(0.05);
+    });
+
+    it("leave his hips' turn to his sway", async () => {
+      const [posed, not] = await Promise.all([load(), load()]);
+      posed.strike({ hips: [0, 1, 0] });
+      for (const a of [posed, not]) run(a, 2);
+      const turn = (a: VrmActor) => a.vrm.humanoid.getNormalizedBoneNode("hips")!.rotation.y;
+      expect(turn(posed)).toBe(turn(not));
+    });
+
     it("look ahead of him whichever way he is turned", async () => {
       const actor = await load();
       const stand = new THREE.Group();
