@@ -45,6 +45,8 @@ export interface Play {
 
 interface Playing {
   action: THREE.AnimationAction;
+  /** The names of the bones it turns. */
+  bones: ReadonlySet<string>;
   loop: boolean;
   from: number;
   head: boolean;
@@ -80,6 +82,11 @@ export class Clips {
   /** Whether any of a clip shows, or is about to. */
   get busy(): boolean {
     return this.playing.length > 0 || (this.asked ?? null) !== null;
+  }
+
+  /** Whether any clip that shows turns this bone. */
+  turns(bone: THREE.Object3D): boolean {
+    return this.playing.some((p) => p.bones.has(bone.name));
   }
 
   /** How much of where his head points is a clip's, 0 to 1. */
@@ -142,7 +149,8 @@ export class Clips {
     action.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
     action.clampWhenFinished = true;
     action.play();
-    const p = { action, loop, from, head, look, fade, share: 0, had: 0 };
+    const bones = new Set(clip.tracks.filter((t) => t.name.endsWith(".quaternion")).map((t) => THREE.PropertyBinding.parseTrackName(t.name).nodeName));
+    const p = { action, bones, loop, from, head, look, fade, share: 0, had: 0 };
     this.playing.push(p);
     return p;
   }

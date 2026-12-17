@@ -10,7 +10,7 @@ import { Segmented } from "../../divora/components/Segmented";
 import { Sigil } from "../../divora/sigils/Sigil";
 import type { Theme } from "../../shared/settings";
 import type { Figure } from "../figure";
-import { DOES, POSES } from "../poses";
+import { ANIMATIONS, DOES, HIS_OWN, POSES } from "../poses";
 import { seenFrom } from "../turntable";
 
 /** Degrees an arrow key turns him, and the share of him Up and Down move by. */
@@ -64,7 +64,7 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
       (why) => {
         setShown(true);
         setStiff(why);
-        if (why !== null && DOES.some((d) => d.id === pose())) setPose(POSES[0].id);
+        if (why !== null && ANIMATIONS.some((d) => d.id === pose())) setPose(POSES[0].id);
         setProblem(null);
         setAhead(props.changed);
       },
@@ -99,7 +99,7 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
     if (f && t) f.wear(t, effectiveMotion(t, props.lessMotion).factor);
   });
   createEffect(() => {
-    const chosen = [...POSES, ...DOES].find((p) => p.id === pose());
+    const chosen = [...POSES, ...ANIMATIONS].find((p) => p.id === pose());
     if (chosen) figure()?.strike(chosen);
   });
   // He has put something else on, on the desktop.
@@ -236,13 +236,17 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
           disabled={!shown()}
           onChange={setPose}
         />
-        <Segmented
-          ariaLabel="What he does"
-          options={DOES.map((d) => ({ value: d.id, label: d.label }))}
-          value={pose()}
-          disabled={!shown() || stiff() !== null}
-          onChange={setPose}
-        />
+        <For each={[["What he does", DOES], ["His moods and habits", HIS_OWN]] as const}>
+          {([name, acts]) => (
+            <Segmented
+              ariaLabel={name}
+              options={acts.map((d) => ({ value: d.id, label: d.label }))}
+              value={pose()}
+              disabled={!shown() || stiff() !== null}
+              onChange={setPose}
+            />
+          )}
+        </For>
         <div class="row-line">
           <button
             type="button"

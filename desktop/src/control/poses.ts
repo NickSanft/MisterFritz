@@ -4,6 +4,7 @@
  * clothes shows, and which he never takes on the desktop; and his own
  * animations, which he does there (src/avatar/acts.ts).
  */
+import type { MoodName } from "../shared/protocol";
 import type { ActName } from "../avatar/acts";
 import type { Pose } from "../avatar/VrmActor";
 
@@ -33,6 +34,8 @@ export interface NamedPose {
   tall?: number;
   /** What he does over it, again and again. */
   act?: ActName;
+  /** What his face shows meanwhile, if not his resting face. */
+  mood?: MoodName;
 }
 
 export const POSES: readonly NamedPose[] = [
@@ -70,7 +73,27 @@ export const POSES: readonly NamedPose[] = [
   },
 ];
 
-const LABELS: Readonly<Record<ActName, string>> = { bow: "Bow", listen: "Listen", read: "Read", write: "Write", watch: "Check the time", conjure: "Conjure", snap: "Snap his fingers" };
+const does = (act: ActName, label: string, mood?: MoodName): NamedPose => ({ id: act, label, pose: null, act, ...(mood && { mood }) });
 
-/** His animations, each from where he stands. */
-export const DOES: readonly NamedPose[] = (Object.keys(LABELS) as ActName[]).map((act) => ({ id: act, label: LABELS[act], pose: null, act }));
+/** What he does for you, each from where he stands. */
+export const DOES: readonly NamedPose[] = [
+  does("bow", "Bow"),
+  does("listen", "Listen"),
+  does("read", "Read"),
+  does("write", "Write"),
+  does("watch", "Check the time"),
+  does("conjure", "Conjure"),
+  does("snap", "Snap his fingers"),
+];
+
+/** His moods, each with the face it has, and his habits. */
+export const HIS_OWN: readonly NamedPose[] = [
+  does("pleased", "Pleased", "pleased"),
+  does("alarmed", "Alarmed", "alarmed"),
+  does("weary", "Weary", "weary"),
+  does("cuff", "Cuff"),
+  does("cravat", "Cravat"),
+  does("glyphs", "Glyphs"),
+];
+
+export const ANIMATIONS: readonly NamedPose[] = [...DOES, ...HIS_OWN];

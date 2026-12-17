@@ -1,13 +1,13 @@
 /**
- * What he does and when (plans/18-fritz-model.md, M4 and M5): the director
+ * What he does and when (plans/18-fritz-model.md, M4 to M6): the director
  * by itself, then each act's file on his own body, seen as the page sees him.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
-import { ACTS, ACT_NAMES, Director, GREET_EVENT, SPARE, workOf, type ActName, type Standing } from "./acts";
-import { TOOL_ACT_VALUES } from "../shared/protocol";
+import { ACTS, ACT_NAMES, WATCHED_S, Director, GREET_EVENT, HABITS, HABIT_S, SPARE, workOf, type ActName, type Standing } from "./acts";
+import { MOOD_NAME_VALUES, TOOL_ACT_VALUES, type MoodName } from "../shared/protocol";
 import { clipFor, clipsFor, readClip } from "./clipFiles";
 import { HEADROOM, MARGIN, frameSpan, roomBeside } from "./framing";
 import { FOV } from "./stage";
@@ -18,17 +18,24 @@ import fixture from "./wire.fixture.json";
 
 const FRAME = 1 / 30;
 const DEG = 180 / Math.PI;
-const STILL: Standing = { listening: false, work: null, turn: "t1", busy: false, motion: 1, room: 1, playing: false };
+const STILL: Standing = { listening: false, work: null, turn: "t1", mood: null, busy: false, alone: false, motion: 1, room: 1, playing: false };
 const HELD: Partial<Standing> = { listening: true, busy: true };
 const at = (work: ActName): Partial<Standing> => ({ work, busy: true });
+const feels = (mood: MoodName): Partial<Standing> => ({ mood, busy: true });
+const ALONE: Partial<Standing> = { alone: true };
+const MOODS = ["pleased", "alarmed", "weary"] as const;
+/** Chance, the same at every run. */
+function chance(seed = 7): () => number {
+  return () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+}
 const design = (name: string) =>
   JSON.parse(readFileSync(fileURLToPath(new URL(`../../model/design/${name}.json`, import.meta.url)), "utf8"));
 
 describe("when he does what", () => {
   /** A director, and a page that plays what it says: a bow for `onceS`, or a
    * look at his watch. */
-  function page(onceS = 1) {
-    const director = new Director();
+  function page(onceS = 1, random?: () => number) {
+    const director = new Director(random);
     let left = 0;
     const said: (ActName | null)[] = [];
     const run = (seconds: number, now: Partial<Standing> = {}) => {
@@ -223,12 +230,153 @@ describe("when he does what", () => {
 
   it.each(ACT_NAMES)("doesn't %s where his window is too narrow for it", (act) => {
     const just = ACTS[act].reach + SPARE;
-    const now = act === "listen" ? HELD : act === "bow" ? {} : at(act);
-    for (const [room, does] of [[just, [act]], [just - 0.001, []]] as const) {
-      const { director, run } = page();
+    const habit = HABITS.includes(act) && act !== "watch", mood = MOODS.find((m) => m === act);
+    const now = act === "listen" ? HELD : act === "bow" ? {} : habit ? ALONE : mood ? feels(mood) : at(act);
+    for (const [room, does] of [[just, true], [just - 0.001, false]] as const) {
+      const { director, run } = page(1, chance());
       if (act === "bow") director.greet();
-      expect(run(0.5, { ...now, room })).toEqual(does);
+      // An hour, for a habit: long enough for each of them to come round.
+      expect(run(habit ? 3600 : 0.5, { ...now, room }).includes(act), `${room}`).toBe(does);
     }
+  });
+
+  it.each(MOODS)("shows that he is %s once a turn, as soon as the answer does", (mood) => {
+    const { run } = page(2);
+    expect(run(0.5, { busy: true })).toEqual([]);
+    expect(run(8, feels(mood))).toEqual([mood]);
+    expect(run(3, { mood }), "the turn over, his bubble still up").toEqual([]);
+    expect(run(3, { mood, turn: "t2" })).toEqual([mood]);
+  });
+
+  it("makes nothing of being dry, or of no mood", () => {
+    expect(MOOD_NAME_VALUES.filter((m) => !MOODS.some((mood) => mood === m))).toEqual(["dry"]);
+    expect(page().run(5, feels("dry"))).toEqual([]);
+  });
+
+  it("goes from his work to his mood, once he has been seen at it, and from one mood to another once it is done", () => {
+    const { run } = page(2);
+    run(0.5, at("read"));
+    expect(run(ACTS.read.least - 0.6, feels("pleased"))).toEqual([]);
+    expect(run(0.2, feels("pleased")), "with nothing between").toEqual(["pleased"]);
+    expect(run(1, feels("weary"))).toEqual([]);
+    expect(run(1.5, feels("weary"))).toEqual(["weary"]);
+    expect(run(1, { ...at("write"), mood: "weary" }), "more work in the same turn").toEqual(["write"]);
+    expect(run(5, feels("weary")), "which had cut that short").toEqual(["weary"]);
+    expect(run(1, { ...at("write"), mood: "weary" })).toEqual(["write"]);
+    expect(run(5, feels("weary")), "and not once it is done").toEqual([null]);
+  });
+
+  it("leaves a mood with the turn it was for, for another's, or for none", () => {
+    const { run } = page(4);
+    expect(run(1, feels("weary"))).toEqual(["weary"]);
+    expect(run(0.1, { ...feels("pleased"), turn: "t2" })).toEqual(["pleased"]);
+    expect(run(0.5, { busy: true, turn: "t3" }), "he has been asked something else").toEqual([null]);
+    expect(run(1, feels("alarmed"))).toEqual(["alarmed"]);
+    expect(run(1), "but sees it out though his bubble goes").toEqual([]);
+  });
+
+  it("sees his watch away before he shows a mood, and shows none if his bubble has gone by then", () => {
+    for (const [then, does] of [["alarmed", ["alarmed"]], [null, []]] as const) {
+      const { run } = page(5);
+      run(0.5, at("watch"));
+      expect(run(4, feels("alarmed"))).toEqual([]);
+      expect(run(3, { mood: then })).toEqual(does);
+    }
+  });
+
+  it("leaves a mood to listen, and shows it with any motion but none", () => {
+    const { run } = page(3);
+    expect(run(1, { ...feels("alarmed"), motion: 0 })).toEqual([]);
+    expect(run(1, { ...feels("alarmed"), motion: 0.6 })).toEqual(["alarmed"]);
+    expect(run(1, { ...HELD, mood: "alarmed" })).toEqual(["listen"]);
+    expect(run(2, { mood: "alarmed" })).toEqual([null]);
+  });
+
+  it("has a habit or other once he has been left alone, for 40 s at the least and 120 at the most", () => {
+    expect(HABIT_S).toEqual({ least: 40, most: 120 });
+    for (const [drawn, after] of [[0, 40], [0.5, 80], [0.9999, 120]] as const) {
+      const { run } = page(3, () => drawn);
+      expect(run(after - 0.1, ALONE)).toEqual([]);
+      expect(run(0.2, ALONE)).toHaveLength(1);
+      expect(run(3 + after - 0.5, ALONE), "and as long again after it").toEqual([]);
+      expect(run(1, ALONE)).toHaveLength(1);
+    }
+  });
+
+  it("has each of them in time, and never the same twice running", () => {
+    const { run } = page(4, chance());
+    const seen = run(3600, ALONE);
+    expect(seen.length).toBeGreaterThan(3600 / 124 - 1);
+    expect(seen.length).toBeLessThan(3600 / 44 + 1);
+    expect(new Set(seen)).toEqual(new Set(HABITS));
+    expect(seen.filter((act, n) => act === seen[n + 1])).toEqual([]);
+    for (const act of HABITS) expect(seen.filter((a) => a === act).length, act).toBeGreaterThan(3);
+  });
+
+  it("has them at rich motion only, and begins counting anew whenever he is wanted", () => {
+    const { run } = page(3, () => 0);
+    expect(run(300, { ...ALONE, motion: 0.6 })).toEqual([]);
+    expect(run(39, ALONE)).toEqual([]);
+    expect(run(0.1, { busy: true })).toEqual([]);
+    expect(run(39, ALONE)).toEqual([]);
+    expect(run(1.1, ALONE)).toHaveLength(1);
+    expect(run(0.2, { ...ALONE, motion: 0.6 }), "and leaves off when there is to be less").toEqual([null]);
+  });
+
+  it("leaves a habit as soon as he is wanted, for whatever he is wanted for", () => {
+    const first = HABITS[0]!;
+    const cases: [Partial<Standing>, (ActName | null)[]][] =
+      [[{ busy: true }, [null]], [{}, [null]], [HELD, ["listen"]], [at("read"), ["read"]], [feels("weary"), ["weary"]], [{ ...ALONE, motion: 0 }, [null]]];
+    for (const [now, does] of cases) {
+      const { run } = page(5, () => 0);
+      expect(run(41, ALONE)).toEqual([first]);
+      expect(run(0.2, now)).toEqual(does);
+    }
+    const { director, run } = page(5, () => 0);
+    run(41, ALONE);
+    director.greet();
+    expect(run(0.2, ALONE), "his prompt opens").toEqual(["bow"]);
+    director.greet();
+    expect(run(0.2, ALONE), "but not over that bow").toEqual([]);
+  });
+
+  it("goes on looking at his watch when it turns out he is to", () => {
+    const { run } = page(5, () => 0.99);
+    expect(run(121, ALONE)).toEqual(["watch"]);
+    expect(run(1, at("watch"))).toEqual([]);
+    expect(run(1, { busy: true }), "to its end now").toEqual([]);
+    expect(run(8, at("watch")), "and that was this turn's").toEqual([]);
+    expect(run(260, ALONE), "a habit of his again, in time").toEqual(["glyphs", "watch"]);
+    expect(run(1, at("watch")), "which changes nothing about the turn").toEqual([]);
+  });
+
+  it("looks at it anew when he was shutting it already", () => {
+    for (const [after, does] of [[WATCHED_S - 0.1, []], [WATCHED_S + 0.1, ["watch"]]] as const) {
+      const { run } = page(5.6, () => 0.99);
+      expect(run(120, ALONE)).toEqual(["watch"]);
+      run(after - 0.8, ALONE);
+      expect(run(1, at("watch")), `${after} s in`).toEqual(does);
+    }
+    const [opens, , shuts] = design("clips").clips.watch.shows.watch_open.map(([t]: number[]) => t);
+    expect([opens < WATCHED_S, WATCHED_S <= shuts, shuts - WATCHED_S < 0.1]).toEqual([true, true, true]);
+  });
+
+  it("has no habit while there is no room for one", () => {
+    const { run } = page(1, () => 0);
+    expect(run(100, { ...ALONE, room: 0.1 })).toEqual([]);
+    const director = new Director(() => 0);
+    const said = Array.from({ length: 50 * 30 }, () => director.tick(FRAME, { ...STILL, ...ALONE, room: 0.1, playing: true }));
+    expect(said.filter((act) => act !== undefined), "nor half of one, while the last is still going").toEqual([]);
+    const only = ACTS.glyphs.reach + SPARE;
+    expect(HABITS.filter((act) => ACTS[act].reach + SPARE <= only)).toEqual(["glyphs"]);
+    expect(run(125, { ...ALONE, room: only }), "the only one there is room for, over and over").toEqual(["glyphs", "glyphs", "glyphs"]);
+  });
+
+  it("waits as long for the next when one couldn't be played", () => {
+    const director = new Director(() => 0);
+    const begun: number[] = [];
+    for (let i = 0; i * FRAME < 130; i++) if (director.tick(FRAME, { ...STILL, ...ALONE })) begun.push(Math.round(i * FRAME));
+    expect(begun).toEqual([40, 80, 120]);
   });
 
   it("hears of his prompt by the shell's name for it", () => {
@@ -247,7 +395,8 @@ describe("his page", () => {
     const direct = of("function direct(", "\n}\n");
     for (const said of [
       "if (!seen && isUp(status)) {\n    seen = true;\n    director.greet(FIRST_BOW_S);",
-      "listening: listening(),", "work: bubbleClock.standing ? turn.act : null,", "turn: turn.turnId,", "busy: !turn.ended || speech.busy,", "motion: motionFactor,",
+      "listening: listening(),", "work: bubbleClock.standing ? turn.act : null,", "turn: turn.turnId,", "motion: motionFactor,",
+      "mood: mood(),", "const busy = !turn.ended || speech.busy;", "    busy,\n    alone: !busy && !bubbleClock.standing && !arranging(),",
       "room: roomBeside(window.innerWidth, window.innerHeight),", "playing: a.playing,",
       "if (act !== undefined) a.play(act && { clip: clips[act], ...ACTS[act] });",
     ]) expect(direct).toContain(said);
@@ -349,7 +498,8 @@ describe.each(ACT_NAMES)("his %s, on his own body", (act) => {
     expect(a.playing).toBe(false);
     // Out of it at any moment, to stand or to do something else: from a pose
     // to another, an arm may go out further than in either.
-    const others = ACT_NAMES.filter((other) => other !== act);
+    // A habit he takes up only from where he stands.
+    const others = ACT_NAMES.filter((other) => other !== act && (other === "watch" || !HABITS.includes(other)));
     const next = new Map<ActName | null, THREE.AnimationClip | null>([[null, null]]);
     for (const other of others) next.set(other, clipFor(await readClip(file(other)), a.vrm, other));
     for (const [other, its] of next) {
@@ -387,7 +537,7 @@ describe.each(ACT_NAMES)("his %s, on his own body", (act) => {
     expect(tracks.filter((t) => shown.includes(t))).toHaveLength(Object.keys(design("clips").clips[act].shows ?? {}).length);
     expect(a.vrm.scene.children, "nothing hung on him").toHaveLength(was);
     expect(clip.duration).toBeGreaterThan(2 * fade - 1e-6);
-    expect(clip.duration).toBeLessThanOrEqual(loop ? 8 : act === "watch" ? 6 : act === "snap" ? 4 : 3);
+    expect(clip.duration).toBeLessThanOrEqual(loop ? 8 : act === "watch" ? 6 : act === "bow" ? 3 : 4.5);
   });
 
   it(loop ? "goes round with no jump" : "begins and ends as he stands", async () => {
@@ -589,6 +739,89 @@ function drawnAt(a: VrmActor, mesh: string, v: number): THREE.Vector3 {
 const countOf = (a: VrmActor, mesh: string) => (a.vrm.scene.getObjectByName(mesh) as THREE.SkinnedMesh).geometry.getAttribute("position").count;
 const all = (n: number) => Array.from({ length: n }, (_, v) => v);
 
+describe("his moods and his habits, on his own body", () => {
+  /** Where each of these bones is, at every frame of it. */
+  async function places<B extends string>(act: ActName, names: readonly B[]) {
+    const { a, clip, each } = await working(act);
+    const seen: ({ t: number } & Record<B, THREE.Vector3>)[] = [];
+    const at = (b: B) => a.vrm.humanoid.getRawBoneNode(b as Parameters<typeof a.vrm.humanoid.getRawBoneNode>[0])!.getWorldPosition(new THREE.Vector3());
+    each(clip.duration, (t) => void seen.push({ t, ...(Object.fromEntries(names.map((b) => [b, at(b)])) as Record<B, THREE.Vector3>) }));
+    return seen;
+  }
+  const standing = async () => (await places("glyphs", ["head", "leftShoulder", "leftUpperArm", "rightUpperArm", "leftHand", "chest"]))[0]!;
+
+  it("bows a little, pleased, with a hand on his breast", async () => {
+    const seen = await places("pleased", ["head", "chest", "rightHand", "rightMiddleDistal"]);
+    const bowed = seen.filter((s) => s.t > 0.9 && s.t < 1.3);
+    const still = await standing();
+    for (const { head, chest, rightHand, rightMiddleDistal } of bowed) {
+      const [wrist, tip] = [rightHand, rightMiddleDistal].map((p) => p.clone().sub(chest)) as [THREE.Vector3, THREE.Vector3];
+      expect(tip.x, "over to his left").toBeGreaterThan(0.05);
+      for (const p of [wrist, tip]) expect([p.y > -0.02, p.y < 0.2, p.z > 0.08, p.z < 0.2], "on it, not in it").toEqual([true, true, true, true]);
+      expect(head.z - still.head.z).toBeGreaterThan(0.05);
+      expect(still.head.y - head.y, "less than a bow").toBeLessThan(0.06);
+    }
+  });
+
+  it("starts back, alarmed, at once, with both hands up and open", async () => {
+    const seen = await places("alarmed", ["head", "chest", "leftHand", "rightHand", "leftLowerArm", "leftMiddleDistal", "rightMiddleDistal"]);
+    const still = await standing();
+    const back = seen.findIndex((s) => still.head.z - s.head.z > 0.1);
+    expect(seen[back]!.t).toBeLessThan(0.4);
+    const up = seen.find((s) => s.t > 0.45)!;
+    for (const [hand, tip] of [[up.leftHand, up.leftMiddleDistal], [up.rightHand, up.rightMiddleDistal]] as const) {
+      expect(hand.y).toBeGreaterThan(up.chest.y);
+      expect(tip.y - hand.y, "straight up").toBeGreaterThan(0.17);
+      expect(hand.z).toBeGreaterThan(up.chest.z + 0.05);
+    }
+  });
+
+  it("draws himself up and lets his shoulders drop, weary, and his head with them", async () => {
+    const seen = await places("weary", ["head", "leftUpperArm", "rightUpperArm"]);
+    const still = await standing();
+    const breath = seen.find((s) => s.t > 0.74)!, drop = seen.find((s) => s.t > 2)!;
+    for (const arm of ["leftUpperArm", "rightUpperArm"] as const) {
+      expect(breath[arm].y - still[arm].y).toBeGreaterThan(0.01);
+      expect(still[arm].y - drop[arm].y).toBeGreaterThan(0.03);
+    }
+    expect(still.head.y - drop.head.y).toBeGreaterThan(0.025);
+    expect(drop.head.z - still.head.z).toBeGreaterThan(0.1);
+  });
+
+  it("takes hold of his left cuff, and draws it toward his hand, twice", async () => {
+    const seen = await places("cuff", ["leftHand", "leftLowerArm", "rightIndexDistal", "rightThumbDistal"]);
+    // How far up his sleeve from his wrist he has it, in metres.
+    const held = seen.filter((s) => s.t > 1 && s.t < 2.3).map(({ leftHand, leftLowerArm, rightIndexDistal, rightThumbDistal }) => {
+      const grip = rightIndexDistal.clone().add(rightThumbDistal).multiplyScalar(0.5).sub(leftHand);
+      const along = leftLowerArm.clone().sub(leftHand).normalize();
+      expect(grip.length()).toBeLessThan(0.075);
+      return grip.dot(along);
+    });
+    const tugs = held.filter((v, n) => n > 0 && n < held.length - 1 && v < held[n - 1]! && v <= held[n + 1]! && Math.max(...held) - v > 0.01);
+    expect(tugs).toHaveLength(2);
+    expect(Math.min(...held), "on the sleeve, off his glove").toBeGreaterThan(0.005);
+  });
+
+  it("takes hold of his cravat at its knot, with his chin up", async () => {
+    const seen = await places("cravat", ["neck", "head", "leftIndexDistal", "leftThumbDistal"]);
+    for (const { neck, leftIndexDistal, leftThumbDistal } of seen.filter((s) => s.t > 1 && s.t < 2.4)) {
+      const grip = leftIndexDistal.clone().add(leftThumbDistal).multiplyScalar(0.5).sub(neck);
+      expect([Math.abs(grip.x) < 0.04, Math.abs(grip.y - 0.03) < 0.04, grip.z > 0.07, grip.z < 0.13], `${grip.toArray().map((v) => v.toFixed(3))}`).toEqual([true, true, true, true]);
+    }
+    const tilt = design("clips").clips.cravat.moves.flatMap((m: { poses: Record<string, Record<string, number[]>> }) => Object.values(m.poses)).map((p: Record<string, number[]>) => p.head?.[0]).filter((x: number | undefined) => x !== undefined);
+    expect(Math.max(...tilt)).toBeLessThan(0);
+  });
+
+  it("has his glyphs change places, and back, with his head to one side", async () => {
+    const { clip, each, shown } = await working("glyphs");
+    const seen: number[] = [];
+    each(clip.duration + 0.1, () => seen.push(shown("glyph_swap")));
+    expect(seen[0]).toBe(0);
+    expect(seen.filter((v) => v > 0.999).length / 30, "seconds changed").toBeGreaterThan(0.7);
+    expect(seen.at(-1)).toBe(0);
+  });
+});
+
 describe("his second hands, on his own body", () => {
   it("trace a sigil with a finger each, from its top to where they meet, and his face flares as it is whole", async () => {
     const { a, clip, each, shown } = await working("conjure");
@@ -736,7 +969,7 @@ describe("a clip's file on other models", () => {
     vi.stubGlobal("fetch", serve("none of them"));
     try {
       const clips = await clipsFor(a.vrm, ACT_NAMES);
-      expect(asked).toEqual(["/anims/bow.vrma", "/anims/listen.vrma", "/anims/read.vrma", "/anims/write.vrma", "/anims/watch.vrma", "/anims/conjure.vrma", "/anims/snap.vrma"]);
+      expect(asked).toEqual(["bow", "listen", "read", "write", "watch", "conjure", "snap", "pleased", "alarmed", "weary", "cuff", "cravat", "glyphs"].map((name) => `/anims/${name}.vrma`));
       expect(Object.entries(clips).map(([n, c]) => [n, c.name])).toEqual(ACT_NAMES.map((n) => [n, n]));
       vi.stubGlobal("fetch", serve("listen"));
       await expect(clipsFor(a.vrm, ACT_NAMES)).rejects.toThrow("/anims/listen.vrma: 404");

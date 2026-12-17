@@ -43,6 +43,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { PacedLoop } from "./PacedLoop";
 import { ACTS, ACT_NAMES, Director, FIRST_BOW_S, GREET_EVENT, type ActName } from "./acts";
 import { clipsFor } from "./clipFiles";
+import type { MoodName } from "../shared/protocol";
 import { VrmActor } from "./VrmActor";
 import { watchTheme } from "../divora/theme";
 import type { Theme } from "../shared/settings";
@@ -362,6 +363,10 @@ function paintBubble(dt: number): void {
 /** Whether push-to-talk is held. */
 const listening = (): boolean => turn.phase === "listening" && !turn.ended;
 
+/** The shown turn's mood while its bubble stands; none once he has had to
+ * apologise in it. */
+const mood = (): MoodName | null => (bubbleClock.standing && turn.apology === null ? turn.mood : null);
+
 /** Begin what he is to do now, or leave off. */
 function direct(dt: number, a: VrmActor): void {
   if (!clips) return;
@@ -369,12 +374,15 @@ function direct(dt: number, a: VrmActor): void {
     seen = true;
     director.greet(FIRST_BOW_S);
   }
+  const busy = !turn.ended || speech.busy;
   const act = director.tick(dt, {
     listening: listening(),
     // A reminder's turn is over as it begins, so its bubble says for how long.
     work: bubbleClock.standing ? turn.act : null,
     turn: turn.turnId,
-    busy: !turn.ended || speech.busy,
+    mood: mood(),
+    busy,
+    alone: !busy && !bubbleClock.standing && !arranging(),
     motion: motionFactor,
     room: roomBeside(window.innerWidth, window.innerHeight),
     playing: a.playing,
@@ -391,8 +399,8 @@ const loop = new PacedLoop((dt) => {
   const murmur = words.sample(dt * 1000, silent ? turn.reply.length : null);
   const due = reminders.tick(dt, { turnId: turn.turnId, ended: turn.ended, speaking: speech.busy, standing: bubbleClock.standing });
   if (due) apply({ kind: "reminder", ...due });
-  // The shown turn's mood while its bubble stands; his resting face after.
-  face.set(bubbleClock.standing ? turn.mood : null);
+  // His resting face when there is none.
+  face.set(mood());
   face.tick(dt * 1000);
   if (actor) {
     actor.setPhase(turn.phase);

@@ -18,6 +18,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { PacedLoop } from "../avatar/PacedLoop";
 import { ACTS, ACT_NAMES, type ActName } from "../avatar/acts";
 import { clipsFor } from "../avatar/clipFiles";
+import { Face } from "../avatar/face";
 import { MARGIN, frameSpan } from "../avatar/framing";
 import { FPS } from "../avatar/pace";
 import { FOV, dress, lights, pixelRatio } from "../avatar/stage";
@@ -55,6 +56,8 @@ export class Figure {
   private theme: Theme | null = null;
   private motion = 1;
   private pose: NamedPose | null = null;
+  /** His face, for the mood he is put in. */
+  private readonly face = new Face();
   private seen = false;
   private attended = true;
   private closed = false;
@@ -194,15 +197,18 @@ export class Figure {
     turntable.step(this.motion === 0 ? Infinity : dt);
     this.struck = this.fresh = false;
     this.stand.rotation.y = turntable.at.yaw * RAD;
+    this.face.set(this.clips ? (this.pose?.mood ?? null) : null);
+    this.face.tick(dt * 1000);
+    actor.setFace(this.face.faces());
     actor.update(dt);
     if (jumps) actor.settle();
     this.draw();
     this.left -= dt;
     const round = actor.rounds !== this.rounds;
     this.rounds = actor.rounds;
-    // Never on his way somewhere, half way through what he does, nor with
-    // his eyes shut.
-    if (this.left <= 0 && turntable.still && (round || !actor.playing) && !actor.blinking) this.loop.stop();
+    // Never on his way somewhere, half way through what he does or to a mood,
+    // nor with his eyes shut.
+    if (this.left <= 0 && turntable.still && (round || !actor.playing) && !this.face.easing && !actor.blinking) this.loop.stop();
   }
 
   private draw(): void {

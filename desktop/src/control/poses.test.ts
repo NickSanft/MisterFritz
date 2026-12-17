@@ -9,7 +9,7 @@ import { fritzBytes, standInForImages } from "../avatar/testModels";
 import type { VrmActor } from "../avatar/VrmActor";
 import { loadAs } from "../avatar/wear";
 import { ACT_NAMES } from "../avatar/acts";
-import { DOES, POSES, type NamedPose } from "./poses";
+import { ANIMATIONS, DOES, HIS_OWN, POSES, type NamedPose } from "./poses";
 
 standInForImages();
 
@@ -27,14 +27,19 @@ async function holding(id: string): Promise<{ actor: VrmActor; at(bone: VRMHuman
 describe("his poses in Settings", () => {
   it("begin with him standing, and each has a name of its own", () => {
     expect(POSES[0].pose).toBeNull();
-    const all = [...POSES, ...DOES];
+    const all = [...POSES, ...ANIMATIONS];
     for (const key of ["id", "label"] as const) expect(new Set(all.map((p) => p[key])).size).toBe(all.length);
   });
 
   it("come with each of his animations, done from where he stands", () => {
-    expect(DOES.map((d) => d.act).sort()).toEqual([...ACT_NAMES].sort());
-    expect(DOES.map((d) => d.pose)).toEqual(DOES.map(() => null));
+    expect(ANIMATIONS.map((d) => d.act)).toEqual(ACT_NAMES);
+    expect(ANIMATIONS).toEqual([...DOES, ...HIS_OWN]);
+    expect(ANIMATIONS.map((d) => d.pose)).toEqual(ANIMATIONS.map(() => null));
     expect(POSES.filter((p) => p.act)).toEqual([]);
+  });
+
+  it("show a mood with the face it has, and nothing else with one", () => {
+    expect([...POSES, ...ANIMATIONS].filter((p) => p.mood).map((p) => [p.act, p.mood])).toEqual([["pleased", "pleased"], ["alarmed", "alarmed"], ["weary", "weary"]]);
   });
 
   it("bend only bones he has", async () => {

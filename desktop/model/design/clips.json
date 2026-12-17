@@ -266,6 +266,200 @@
         "rightUpperArm": [-0.094, -0.236, 0.77], "rightLowerArm": [-0.491, 2.213, 0.405],
         "rightHand": [0.181, 0.232, -0.492]
       }}}
+    ]},
+    "pleased": {"seconds": 2.4, "moves": [
+      {"keys": [[0, "stands"], [0.75, "bowed"], [1.35, "bowed"], [2.3, "stands"]],
+       "poses": {"bowed": {
+        "hips": [0.06, 0, 0], "leftUpperLeg": [-0.06, 0, 0], "rightUpperLeg": [-0.06, 0, 0], "spine": [0.08, 0, 0],
+        "chest": [0.05, 0, 0], "neck": [0.05, 0, 0.02]
+      }}},
+      {"keys": [[0.05, "stands"], [0.85, "bowed"], [1.35, "bowed"], [2.4, "stands"]],
+       "poses": {"bowed": {"head": [0.15, 0, 0.05]}}},
+      {"keys": [[0, "stands"], [0.65, "on his breast"], [1.45, "on his breast"], [2.3, "stands"]],
+       "poses": {"on his breast": {
+        "rightIndexProximal": [0, 0, 0.1], "rightIndexIntermediate": [0, 0, 0.16], "rightIndexDistal": [0, 0, 0.1],
+        "rightMiddleProximal": [0, 0, 0.1], "rightMiddleIntermediate": [0, 0, 0.16],
+        "rightMiddleDistal": [0, 0, 0.1], "rightRingProximal": [0, 0, 0.12], "rightRingIntermediate": [0, 0, 0.18],
+        "rightRingDistal": [0, 0, 0.1], "rightLittleProximal": [0, 0, 0.14], "rightLittleIntermediate": [0, 0, 0.2],
+        "rightLittleDistal": [0, 0, 0.1], "rightThumbMetacarpal": [0, -0.45, 0], "rightThumbProximal": [0, 0, 0],
+        "rightThumbDistal": [0, 0, 0], "rightUpperArm": [0.378, 1.006, 0.748],
+        "rightLowerArm": [0.538, 2.311, -0.415], "rightHand": [-0.164, 0.107, 0.248]
+      }}}
+    ]},
+    "alarmed": {"seconds": 2.6, "moves": [
+      {"keys": [[0, "stands"], [0.35, "back"], [0.9, "eased"], [1.4, "eased"], [2.5, "stands"]],
+       "poses": {"back": {
+        "hips": [-0.07, 0, 0], "leftUpperLeg": [0.07, 0, 0], "rightUpperLeg": [0.07, 0, 0], "spine": [-0.1, 0, 0],
+        "chest": [-0.08, 0, 0], "neck": [0.06, 0, 0], "head": [0.08, 0, 0]
+      },
+        "eased": {
+        "hips": [-0.05, 0, 0], "leftUpperLeg": [0.05, 0, 0], "rightUpperLeg": [0.05, 0, 0], "spine": [-0.07, 0, 0],
+        "chest": [-0.05, 0, 0], "neck": [0.05, 0, 0], "head": [0.06, 0, 0]
+      }}},
+      {"keys": [[0, "stands"], [0.4, "up"], [1, "lower"], [1.4, "lower"], [2.6, "stands"]],
+       "poses": {"up": {
+        "leftIndexProximal": [0, 0, -0.05], "leftIndexIntermediate": [0, 0, -0.12],
+        "leftIndexDistal": [0, 0, -0.08], "leftMiddleProximal": [0, 0, -0.05],
+        "leftMiddleIntermediate": [0, 0, -0.12], "leftMiddleDistal": [0, 0, -0.08],
+        "leftRingProximal": [0, 0, -0.07], "leftRingIntermediate": [0, 0, -0.14], "leftRingDistal": [0, 0, -0.08],
+        "leftLittleProximal": [0, 0, -0.1], "leftLittleIntermediate": [0, 0, -0.16],
+        "leftLittleDistal": [0, 0, -0.08], "leftThumbMetacarpal": [0, 0.25, 0], "leftThumbProximal": [0, 0, 0],
+        "leftThumbDistal": [0, 0, 0], "leftUpperArm": [-0.067, 0.155, -1.185],
+        "leftLowerArm": [-1.046, -2.645, -0.688], "leftHand": [0.271, 0.265, 0.718],
+        "rightIndexProximal": [0, 0, 0.05], "rightIndexIntermediate": [0, 0, 0.12],
+        "rightIndexDistal": [0, 0, 0.08], "rightMiddleProximal": [0, 0, 0.05],
+        "rightMiddleIntermediate": [0, 0, 0.12], "rightMiddleDistal": [0, 0, 0.08],
+        "rightRingProximal": [0, 0, 0.07], "rightRingIntermediate": [0, 0, 0.14], "rightRingDistal": [0, 0, 0.08],
+        "rightLittleProximal": [0, 0, 0.1], "rightLittleIntermediate": [0, 0, 0.16],
+        "rightLittleDistal": [0, 0, 0.08], "rightThumbMetacarpal": [0, -0.25, 0], "rightThumbProximal": [0, 0, 0],
+        "rightThumbDistal": [0, 0, 0], "rightUpperArm": [-0.067, -0.155, 1.185],
+        "rightLowerArm": [-1.046, 2.645, 0.688], "rightHand": [0.271, -0.265, -0.718]
+      },
+        "lower": {
+        "leftIndexProximal": [0, 0, -0.05], "leftIndexIntermediate": [0, 0, -0.12],
+        "leftIndexDistal": [0, 0, -0.08], "leftMiddleProximal": [0, 0, -0.05],
+        "leftMiddleIntermediate": [0, 0, -0.12], "leftMiddleDistal": [0, 0, -0.08],
+        "leftRingProximal": [0, 0, -0.07], "leftRingIntermediate": [0, 0, -0.14], "leftRingDistal": [0, 0, -0.08],
+        "leftLittleProximal": [0, 0, -0.1], "leftLittleIntermediate": [0, 0, -0.16],
+        "leftLittleDistal": [0, 0, -0.08], "leftThumbMetacarpal": [0, 0.25, 0], "leftThumbProximal": [0, 0, 0],
+        "leftThumbDistal": [0, 0, 0], "leftUpperArm": [0.026, 0.117, -1.195],
+        "leftLowerArm": [-1.127, -2.545, -0.868], "leftHand": [0.25, 0.237, 0.879],
+        "rightIndexProximal": [0, 0, 0.05], "rightIndexIntermediate": [0, 0, 0.12],
+        "rightIndexDistal": [0, 0, 0.08], "rightMiddleProximal": [0, 0, 0.05],
+        "rightMiddleIntermediate": [0, 0, 0.12], "rightMiddleDistal": [0, 0, 0.08],
+        "rightRingProximal": [0, 0, 0.07], "rightRingIntermediate": [0, 0, 0.14], "rightRingDistal": [0, 0, 0.08],
+        "rightLittleProximal": [0, 0, 0.1], "rightLittleIntermediate": [0, 0, 0.16],
+        "rightLittleDistal": [0, 0, 0.08], "rightThumbMetacarpal": [0, -0.25, 0], "rightThumbProximal": [0, 0, 0],
+        "rightThumbDistal": [0, 0, 0], "rightUpperArm": [0.026, -0.117, 1.195],
+        "rightLowerArm": [-1.127, 2.545, 0.868], "rightHand": [0.25, -0.237, -0.879]
+      }}}
+    ]},
+    "weary": {"seconds": 4.2, "moves": [
+      {"keys": [[0, "stands"], [0.75, "a breath"], [1.6, "drops"], [2.7, "drops"], [4.1, "stands"]],
+       "poses": {"a breath": {
+        "hips": [0, 0, 0], "leftUpperLeg": [0, 0, 0], "rightUpperLeg": [0, 0, 0], "spine": [-0.03, 0, 0],
+        "chest": [-0.06, 0, 0], "neck": [-0.03, 0, 0], "leftShoulder": [0, 0, 0.16], "rightShoulder": [0, 0, -0.16]
+      },
+        "drops": {
+        "hips": [0.05, 0, 0], "leftUpperLeg": [-0.05, 0, 0], "rightUpperLeg": [-0.05, 0, 0], "spine": [0.15, 0, 0],
+        "chest": [0.15, 0, 0], "neck": [0.18, 0, 0], "leftShoulder": [0, 0, -0.2], "rightShoulder": [0, 0, 0.2]
+      }}},
+      {"keys": [[0, "stands"], [0.7, "up"], [1.75, "hangs"], [2.15, "left"], [2.55, "right"], [2.95, "hangs"],
+        [4.2, "stands"]],
+       "poses": {"up": {"head": [-0.07, 0, 0]},
+        "hangs": {"head": [0.26, 0, 0.03]},
+        "left": {"head": [0.26, 0.13, 0.03]},
+        "right": {"head": [0.26, -0.13, 0.03]}}},
+      {"keys": [[0, "stands"], [0.75, "a breath"], [1.7, "hang"], [2.7, "hang"], [4.2, "stands"]],
+       "poses": {"a breath": {"leftUpperArm": [0.046, 0, -1.643], "rightUpperArm": [0.046, 0, 1.643]},
+        "hang": {"leftUpperArm": [-0.4, 0, -1.282], "rightUpperArm": [-0.4, 0, 1.282]}}}
+    ]},
+    "cuff": {"seconds": 3.6, "moves": [
+      {"keys": [[0, "stands"], [0.8, "looks"], [2.6, "looks"], [3.5, "stands"]],
+       "poses": {"looks": {"neck": [0.08, 0.04, 0], "chest": [0.02, 0, 0]}}},
+      {"keys": [[0, "stands"], [0.8, "looks"], [2.5, "looks"], [3.4, "stands"]],
+       "poses": {"looks": {"head": [0.2, 0.1, 0.02]}}},
+      {"keys": [[0, "stands"], [0.8, "held"], [1.6, "held"], [1.85, "turned"], [2.2, "held"], [2.5, "held"],
+        [3.5, "stands"]],
+       "poses": {"held": {
+        "leftIndexProximal": [0, 0, -0.25], "leftIndexIntermediate": [0, 0, -0.35], "leftIndexDistal": [0, 0, -0.2],
+        "leftMiddleProximal": [0, 0, -0.3], "leftMiddleIntermediate": [0, 0, -0.4],
+        "leftMiddleDistal": [0, 0, -0.2], "leftRingProximal": [0, 0, -0.35], "leftRingIntermediate": [0, 0, -0.45],
+        "leftRingDistal": [0, 0, -0.2], "leftLittleProximal": [0, 0, -0.4], "leftLittleIntermediate": [0, 0, -0.45],
+        "leftLittleDistal": [0, 0, -0.25], "leftThumbMetacarpal": [0, -0.1, 0], "leftThumbProximal": [0, -0.1, 0],
+        "leftThumbDistal": [0, -0.1, 0], "leftUpperArm": [0.212, -0.803, -0.922],
+        "leftLowerArm": [1.684, -0.941, 1.71], "leftHand": [0.27, 0.094, -0.047]
+      },
+        "turned": {
+        "leftIndexProximal": [0, 0, -0.25], "leftIndexIntermediate": [0, 0, -0.35], "leftIndexDistal": [0, 0, -0.2],
+        "leftMiddleProximal": [0, 0, -0.3], "leftMiddleIntermediate": [0, 0, -0.4],
+        "leftMiddleDistal": [0, 0, -0.2], "leftRingProximal": [0, 0, -0.35], "leftRingIntermediate": [0, 0, -0.45],
+        "leftRingDistal": [0, 0, -0.2], "leftLittleProximal": [0, 0, -0.4], "leftLittleIntermediate": [0, 0, -0.45],
+        "leftLittleDistal": [0, 0, -0.25], "leftThumbMetacarpal": [0, -0.1, 0], "leftThumbProximal": [0, -0.1, 0],
+        "leftThumbDistal": [0, -0.1, 0], "leftUpperArm": [0.239, -0.796, -0.907],
+        "leftLowerArm": [1.723, -1.068, 1.744], "leftHand": [0.219, 0.109, -0.107]
+      }}},
+      {"keys": [[0.1, "stands"], [1, "on"], [1.2, "on"], [1.4, "tugs"], [1.65, "on"], [1.85, "tugs"],
+        [2.15, "on"], [2.35, "on"], [3.4, "stands"]],
+       "poses": {"on": {
+        "rightIndexProximal": [0, 0, 0.72], "rightIndexIntermediate": [0, 0, 1.31],
+        "rightIndexDistal": [0, 0, 0.66], "rightMiddleProximal": [0, 0, 0.95],
+        "rightMiddleIntermediate": [0, 0, 1.45], "rightMiddleDistal": [0, 0, 0.7], "rightRingProximal": [0, 0, 1.1],
+        "rightRingIntermediate": [0, 0, 1.5], "rightRingDistal": [0, 0, 0.7], "rightLittleProximal": [0, 0, 1.2],
+        "rightLittleIntermediate": [0, 0, 1.5], "rightLittleDistal": [0, 0, 0.7],
+        "rightThumbMetacarpal": [0.2, -0.21, 0.31], "rightThumbProximal": [0, -0.38, 0],
+        "rightThumbDistal": [0, -0.29, 0], "rightUpperArm": [-0.24, 1.029, 1.216],
+        "rightLowerArm": [-1.115, 1.833, 1.101], "rightHand": [0.143, -0.115, 0.707]
+      },
+        "tugs": {
+        "rightIndexProximal": [0, 0, 0.72], "rightIndexIntermediate": [0, 0, 1.31],
+        "rightIndexDistal": [0, 0, 0.66], "rightMiddleProximal": [0, 0, 0.95],
+        "rightMiddleIntermediate": [0, 0, 1.45], "rightMiddleDistal": [0, 0, 0.7], "rightRingProximal": [0, 0, 1.1],
+        "rightRingIntermediate": [0, 0, 1.5], "rightRingDistal": [0, 0, 0.7], "rightLittleProximal": [0, 0, 1.2],
+        "rightLittleIntermediate": [0, 0, 1.5], "rightLittleDistal": [0, 0, 0.7],
+        "rightThumbMetacarpal": [0.2, -0.21, 0.31], "rightThumbProximal": [0, -0.38, 0],
+        "rightThumbDistal": [0, -0.29, 0], "rightUpperArm": [-0.223, 1.006, 1.178],
+        "rightLowerArm": [-1.145, 1.819, 1.133], "rightHand": [0.127, -0.082, 0.71]
+      }}}
+    ]},
+    "cravat": {"seconds": 3.6, "moves": [
+      {"keys": [[0, "stands"], [0.8, "up"], [2.5, "up"], [3.5, "stands"]],
+       "poses": {"up": {"neck": [-0.05, 0, 0], "chest": [-0.03, 0, 0], "spine": [-0.02, 0, 0]}}},
+      {"keys": [[0, "stands"], [0.85, "up"], [1.35, "one"], [1.75, "other"], [2.1, "up"], [2.5, "up"],
+        [3.4, "stands"]],
+       "poses": {"up": {"head": [-0.12, 0, 0]},
+        "one": {"head": [-0.12, 0.07, -0.05]},
+        "other": {"head": [-0.12, -0.07, 0.05]}}},
+      {"keys": [[0, "stands"], [0.95, "at it"], [1.1, "at it"], [1.4, "one"], [1.75, "other"], [2.05, "at it"],
+        [2.3, "pulls"], [2.5, "at it"], [3.6, "stands"]],
+       "poses": {"at it": {
+        "leftIndexProximal": [0, 0, -0.72], "leftIndexIntermediate": [0, 0, -1.31],
+        "leftIndexDistal": [0, 0, -0.66], "leftMiddleProximal": [0, 0, -0.95],
+        "leftMiddleIntermediate": [0, 0, -1.45], "leftMiddleDistal": [0, 0, -0.7], "leftRingProximal": [0, 0, -1.1],
+        "leftRingIntermediate": [0, 0, -1.5], "leftRingDistal": [0, 0, -0.7], "leftLittleProximal": [0, 0, -1.2],
+        "leftLittleIntermediate": [0, 0, -1.5], "leftLittleDistal": [0, 0, -0.7],
+        "leftThumbMetacarpal": [0.2, 0.21, -0.31], "leftThumbProximal": [0, 0.38, 0],
+        "leftThumbDistal": [0, 0.29, 0], "leftUpperArm": [-0.589, -0.847, -1.223],
+        "leftLowerArm": [0.701, -2.604, 0.408], "leftHand": [-0.246, 0.159, -0.067]
+      },
+        "one": {
+        "leftIndexProximal": [0, 0, -0.72], "leftIndexIntermediate": [0, 0, -1.31],
+        "leftIndexDistal": [0, 0, -0.66], "leftMiddleProximal": [0, 0, -0.95],
+        "leftMiddleIntermediate": [0, 0, -1.45], "leftMiddleDistal": [0, 0, -0.7], "leftRingProximal": [0, 0, -1.1],
+        "leftRingIntermediate": [0, 0, -1.5], "leftRingDistal": [0, 0, -0.7], "leftLittleProximal": [0, 0, -1.2],
+        "leftLittleIntermediate": [0, 0, -1.5], "leftLittleDistal": [0, 0, -0.7],
+        "leftThumbMetacarpal": [0.2, 0.21, -0.31], "leftThumbProximal": [0, 0.38, 0],
+        "leftThumbDistal": [0, 0.29, 0], "leftUpperArm": [-0.573, -0.811, -1.179],
+        "leftLowerArm": [0.725, -2.631, 0.409], "leftHand": [-0.26, 0.151, -0.065]
+      },
+        "other": {
+        "leftIndexProximal": [0, 0, -0.72], "leftIndexIntermediate": [0, 0, -1.31],
+        "leftIndexDistal": [0, 0, -0.66], "leftMiddleProximal": [0, 0, -0.95],
+        "leftMiddleIntermediate": [0, 0, -1.45], "leftMiddleDistal": [0, 0, -0.7], "leftRingProximal": [0, 0, -1.1],
+        "leftRingIntermediate": [0, 0, -1.5], "leftRingDistal": [0, 0, -0.7], "leftLittleProximal": [0, 0, -1.2],
+        "leftLittleIntermediate": [0, 0, -1.5], "leftLittleDistal": [0, 0, -0.7],
+        "leftThumbMetacarpal": [0.2, 0.21, -0.31], "leftThumbProximal": [0, 0.38, 0],
+        "leftThumbDistal": [0, 0.29, 0], "leftUpperArm": [-0.635, -0.869, -1.27],
+        "leftLowerArm": [0.696, -2.589, 0.413], "leftHand": [-0.243, 0.175, -0.053]
+      },
+        "pulls": {
+        "leftIndexProximal": [0, 0, -0.72], "leftIndexIntermediate": [0, 0, -1.31],
+        "leftIndexDistal": [0, 0, -0.66], "leftMiddleProximal": [0, 0, -0.95],
+        "leftMiddleIntermediate": [0, 0, -1.45], "leftMiddleDistal": [0, 0, -0.7], "leftRingProximal": [0, 0, -1.1],
+        "leftRingIntermediate": [0, 0, -1.5], "leftRingDistal": [0, 0, -0.7], "leftLittleProximal": [0, 0, -1.2],
+        "leftLittleIntermediate": [0, 0, -1.5], "leftLittleDistal": [0, 0, -0.7],
+        "leftThumbMetacarpal": [0.2, 0.21, -0.31], "leftThumbProximal": [0, 0.38, 0],
+        "leftThumbDistal": [0, 0.29, 0], "leftUpperArm": [-0.518, -0.857, -1.196],
+        "leftLowerArm": [0.672, -2.591, 0.394], "leftHand": [-0.233, 0.133, -0.103]
+      }}}
+    ]},
+    "glyphs": {"seconds": 3.8, "shows": {"glyph_swap": [[0.6, 0], [1.5, 1], [2.3, 1], [3.2, 0]]}, "moves": [
+      {"keys": [[0, "stands"], [0.9, "tilts"], [2.5, "other way"], [3.7, "stands"]],
+       "poses": {"tilts": {"neck": [0.02, 0.03, 0.05]},
+        "other way": {"neck": [0.02, -0.03, -0.04]}}},
+      {"keys": [[0, "stands"], [0.9, "tilts"], [1.6, "tilts"], [2.6, "other way"], [3.8, "stands"]],
+       "poses": {"tilts": {"head": [0.04, 0.08, 0.14]},
+        "other way": {"head": [0.02, -0.06, -0.12]}}}
     ]}
   }
 }

@@ -81,7 +81,8 @@ def weights_of(obj):
 
 def budgets(arm, meshes, face, props, table, garments):
     anew = {layer["name"] for layer in face["layers"]
-            if any(build_fritz.fritz_rig.lays_out(changes.get(layer["name"], {})) for changes in face["expressions"].values())}
+            if any(build_fritz.fritz_rig.lays_out(changes.get(layer["name"], {}))
+                   for changes in {**face["expressions"], **face["flares"]}.values())}
     anew |= {prop.name for prop in build_fritz.fritz_props.props(props, face, table, garments)}
     triangles, used, calls = 0, [], 0
     for obj in meshes:
@@ -102,8 +103,8 @@ def budgets(arm, meshes, face, props, table, garments):
         "materials": len(used),
         "texture": max((max(img.size) for img in images), default=0),
         "drawCalls": calls,
-        # Those of his face that a mood lays out anew have them, and what he
-        # works with, and no other.
+        # Those of his face that a mood or a clip lays out anew have them, and
+        # what he works with, and no other.
         "shapeKeys": len(anew ^ {obj.name for obj in meshes if obj.data.shape_keys is not None}),
         "unskinned": sum(1 for obj in meshes
                          if not obj.vertex_groups

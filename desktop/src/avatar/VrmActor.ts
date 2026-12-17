@@ -386,11 +386,12 @@ export class VrmActor {
     }
   }
 
-  /** Ease into the pose struck; a clip has him first. */
+  /** Ease into the pose struck. A bone that a clip turns stays as it was
+   * when the clip began, which is where the clip hands it back. */
   private hold(dt: number): void {
-    if (this.clips.busy) return;
     const step = this.motion === 0 && dt > 0 ? Infinity : dt;
     for (const [bone, { now, to }] of this.posed) {
+      if (this.clips.turns(bone)) continue;
       now.set(approach(now.x, to.x, step, POSE_TAU), approach(now.y, to.y, step, POSE_TAU), approach(now.z, to.z, step, POSE_TAU));
       bone.rotation.setFromVector3(now);
     }

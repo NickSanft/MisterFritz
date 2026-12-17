@@ -17,12 +17,12 @@ import { loadAs, type Sources } from "../avatar/wear";
 import type { Theme } from "../shared/settings";
 import { FakeClock } from "../shared/testClock";
 import { Figure, HIS_MODEL, STIRS_S, type ReadClips, type Renderer } from "./figure";
-import { DOES, POSES } from "./poses";
+import { ANIMATIONS, POSES } from "./poses";
 
 standInForImages();
 vi.stubGlobal("window", { devicePixelRatio: 1.5 });
 const THEME = fixture.themeDefaults as Theme;
-const pose = (id: string) => [...POSES, ...DOES].find((p) => p.id === id)!;
+const pose = (id: string) => [...POSES, ...ANIMATIONS].find((p) => p.id === id)!;
 
 /** His animations, from their files. */
 const clips: ReadClips = async (vrm) => Object.fromEntries(await Promise.all(ACT_NAMES.map(async (act) => {
@@ -177,6 +177,66 @@ describe("him on the turntable", () => {
     seconds(1);
     expect(him.playing).toBe(false);
     expect(out("prop_quill")).toBe(0);
+  });
+
+  it("does each from where he stands, whatever pose he was in, and goes back to one with no jump", async () => {
+    const turned = (him: VrmActor) => Object.keys(him.vrm.humanoid.humanBones)
+      .map((b) => [b, him.vrm.humanoid.getNormalizedBoneNode(b as "head")!.quaternion.clone()] as const);
+    /** The bone that differs most, and by how many degrees. */
+    const most = (a: ReturnType<typeof turned>, b: typeof a) =>
+      a.map(([name, q], n) => [q.angleTo(b[n]![1]) * 180 / Math.PI, name] as const).sort((x, y) => y[0] - x[0])[0]!;
+    for (const [from, act] of [["stride", "glyphs"], ["fists", "weary"], ["out", "cuff"], ["bent", "read"], ["stride", "cravat"]]) {
+      const [posed, stood_] = [await stood(), await stood()];
+      for (const [one, first] of [[posed, from], [stood_, "stand"]] as const) {
+        one.figure.see(true);
+        one.figure.strike(pose(first));
+        one.seconds(2);
+        one.figure.strike(pose(act));
+        one.seconds(2);
+      }
+      const [far, bone] = most(turned(posed.worn[0]!), turned(stood_.worn[0]!));
+      expect(far, `${from}, then ${act}: his ${bone}`).toBeLessThan(0.5);
+      posed.figure.strike(pose(from));
+      // Where the animation lets go of him.
+      let was = turned(posed.worn[0]!);
+      while (posed.worn[0]!.playing) {
+        was = turned(posed.worn[0]!);
+        posed.seconds(1 / 30);
+      }
+      posed.seconds(1 / 30);
+      // A bone it held eases from there into the pose: the first step of that
+      // is a few degrees, where a jump would be the whole way (up to 97°).
+      expect(most(was, turned(posed.worn[0]!))[0], `${act}, then ${from}`).toBeLessThan(10);
+    }
+  });
+
+  it("has the face of a mood as he shows it, and holds still with it, or once it has gone", async () => {
+    const { figure, worn, seconds, drawn, out } = await stood();
+    figure.see(true);
+    const faces = () => ["happy", "surprised", "sad"].map((name) => worn[0].expressionValue(name));
+    for (const [act, face] of [["pleased", [1, 0, 0]], ["alarmed", [0, 1, 0]], ["weary", [0, 0, 1]], ["cuff", [0, 0, 0]], ["glyphs", [0, 0, 0]]] as const) {
+      figure.strike(pose(act));
+      seconds(1.5);
+      expect(faces(), act).toEqual(face);
+      expect(out("glyph_swap"), act).toBeCloseTo(act === "glyphs" ? 1 : 0, 9);
+    }
+    figure.strike(pose("weary"));
+    seconds(STIRS_S + 6);
+    expect(drawn(1)).toBe(0);
+    expect(faces()).toEqual([0, 0, 1]);
+    figure.strike(pose("stand"));
+    figure.attend(false);
+    seconds(2);
+    expect(drawn(1)).toBe(0);
+    expect(faces(), "never left half way").toEqual([0, 0, 0]);
+  });
+
+  it("keeps his resting face in a model that can't show a mood with the rest of him", async () => {
+    const { figure, worn, seconds } = await stood({}, () => Promise.reject(new Error("No names.")));
+    figure.see(true);
+    figure.strike(pose("pleased"));
+    seconds(1);
+    expect(worn[0].expressionValue("happy")).toBe(0);
   });
 
   it("holds still where an animation goes round, never half way through it", async () => {

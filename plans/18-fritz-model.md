@@ -413,8 +413,8 @@ The face does need six code changes (M3):
 | Place | The act `place` with `card: "desk"`: desk_note. | The hop (below). |
 | Bow | The model's first show after start, and the prompt opening (a new `avatar:greet` from the shell). | A small bow from the waist. |
 | Listen | Push-to-talk held (local). | He leans in, with a hand cupped by where an ear would be. |
-| Moods | The `mood` frame. | Pleased: a slight bow. Alarmed: a recoil, while `surprised` stretches the ring of glyphs. Weary: his shoulders drop. |
-| Fidget | Rich motion only, every 40–120 s. Never during a turn or while his bubble shows. | A cuff, the cravat, the glyphs rearranging, or a glance at the watch. |
+| Moods | The `mood` frame. | Pleased: a slight bow. Alarmed: a recoil, while `surprised` stretches the ring of glyphs. Weary: his shoulders drop. (As built: pleased, with a hand on his breast; alarmed, with both hands up. Once an answer each, as soon as he has been seen at his work, and while the answer's bubble stands and has no apology. Work that cuts one short has it again after; another turn ends it.) |
+| Fidget | Rich motion only, every 40–120 s. Never during a turn or while his bubble shows. | A cuff, the cravat, the glyphs rearranging, or a glance at the watch. (As built: called his habits. The glyphs rearranging are his two rings changing places, by a morph of each. The count begins anew whenever he is wanted, and after each, and never the same comes twice running, unless the window has room for no other. Nor has he any while he is arranged; and one is left off as soon as he is wanted.) |
 
 ### What the brain tells the desk (M5)
 
@@ -557,7 +557,7 @@ When an act says `place` with a card:
   - `act` and `card`, `act_callback`, `TOOL_ACTS`, and `reminder` on the desk.
   - The props and the spectral hands.
   - Clips for read, write, watch, conjure and snap.
-- **M6, the eldritch touches (desk + model, M).**
+- **M6, the eldritch touches (desk + model, M).** In three commits: his habits and the gestures of his moods; the wisps, with the tails' drift; the dissolve.
   - The wisps, within their area and speed caps (`wisps.test.ts` checks the area at each motion level).
   - The dissolve, as precompiled variant materials, or a plain fade if that proves fragile.
   - The tails' drift, idle fidgets and mood gestures.

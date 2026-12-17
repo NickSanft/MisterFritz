@@ -287,10 +287,11 @@ class TestTheCommand(unittest.TestCase):
             out = Path(tmp) / "new" / "anims"
             code, said = self.run_it("--check", "--out", out)
             self.assertEqual(code, 1)
-            self.assertIn("bow.vrma, conjure.vrma, listen.vrma, read.vrma, snap.vrma, watch.vrma, write.vrma", said)
+            self.assertIn("alarmed.vrma, bow.vrma, conjure.vrma, cravat.vrma, cuff.vrma, glyphs.vrma, listen.vrma, "
+                          "pleased.vrma, read.vrma, snap.vrma, watch.vrma, weary.vrma, write.vrma", said)
             self.assertFalse(out.exists(), "--check writes nothing")
             self.assertEqual(self.run_it("--out", out)[0], 0)
-            self.assertEqual(self.run_it("--check", "--out", out), (0, "7 clips, up to date.\n"))
+            self.assertEqual(self.run_it("--check", "--out", out), (0, "13 clips, up to date.\n"))
             bow = out / "bow.vrma"
             bow.write_bytes(bow.read_bytes()[:-1] + b"!")
             (out / "jig.vrma").write_bytes(b"")

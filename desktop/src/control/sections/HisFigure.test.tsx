@@ -5,7 +5,7 @@ import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fixture from "../../avatar/wire.fixture.json";
 import type { Theme } from "../../shared/settings";
-import { DOES, POSES } from "../poses";
+import { ANIMATIONS, POSES } from "../poses";
 import { CLOSER, CLOSEST, Turntable } from "../turntable";
 import { HisFigure, type HisFigureProps, type Opened } from "./HisFigure";
 
@@ -204,11 +204,12 @@ describe("Settings › Model's turntable", () => {
     await ready();
     const chosen = () => view.getAllByRole("radio").filter((r) => r.getAttribute("aria-checked") === "true").map((r) => r.textContent);
     expect(chosen()).toEqual(["Standing"]);
-    const doing = within(view.getByRole("radiogroup", { name: "What he does" }));
-    expect(doing.getAllByRole("radio").map((r) => r.textContent)).toEqual(["Bow", "Listen", "Read", "Write", "Check the time", "Conjure", "Snap his fingers"]);
-    for (const { id, label } of DOES) {
-      fireEvent.click(doing.getByRole("radio", { name: label }));
-      expect(f.strike).toHaveBeenLastCalledWith(DOES.find((d) => d.id === id));
+    const row = (name: string) => within(view.getByRole("radiogroup", { name })).getAllByRole("radio").map((r) => r.textContent);
+    expect(row("What he does")).toEqual(["Bow", "Listen", "Read", "Write", "Check the time", "Conjure", "Snap his fingers"]);
+    expect(row("His moods and habits")).toEqual(["Pleased", "Alarmed", "Weary", "Cuff", "Cravat", "Glyphs"]);
+    for (const { id, label } of ANIMATIONS) {
+      fireEvent.click(view.getByRole("radio", { name: label }));
+      expect(f.strike).toHaveBeenLastCalledWith(ANIMATIONS.find((d) => d.id === id));
       expect(chosen()).toEqual([label]);
     }
     fireEvent.click(view.getByRole("radio", { name: "Stride" }));
@@ -226,7 +227,7 @@ describe("Settings › Model's turntable", () => {
     setLoads(1);
     await waitFor(() => expect(f.load).toHaveBeenCalledTimes(2));
     await Promise.resolve();
-    expect(f.strike, "another that can").toHaveBeenLastCalledWith(DOES.find((d) => d.id === "read"));
+    expect(f.strike, "another that can").toHaveBeenLastCalledWith(ANIMATIONS.find((d) => d.id === "read"));
     f.load.mockResolvedValue("His bones have no names.");
     setLoads(2);
     await waitFor(() => expect(view.getByText(/He can't do his animations in this model: His bones have no names\./)).toBeInTheDocument());
@@ -238,6 +239,14 @@ describe("Settings › Model's turntable", () => {
     expect(f.strike, "a pose is kept").toHaveBeenLastCalledWith(POSES.find((p) => p.id === "fists"));
     f.load.mockResolvedValue(null);
     setLoads(4);
+    await waitFor(() => expect(read()).toBeEnabled());
+    fireEvent.click(view.getByRole("radio", { name: "Cuff" }));
+    f.load.mockResolvedValue("His bones have no names.");
+    setLoads(5);
+    await waitFor(() => expect(view.getByRole("radio", { name: "Cuff" })).toBeDisabled());
+    expect(f.strike, "a habit of his no less").toHaveBeenLastCalledWith(POSES[0]);
+    f.load.mockResolvedValue(null);
+    setLoads(6);
     await waitFor(() => expect(read()).toBeEnabled());
     expect(view.queryByText(/can't do his animations/)).toBeNull();
   });

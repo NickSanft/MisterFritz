@@ -1010,7 +1010,7 @@ class TestTheCommittedModel(unittest.TestCase):
                 mesh = next(m for m in file.doc["meshes"] if m["name"] == layer["name"])
                 part, = mesh["primitives"]
                 verts, faces, uvs = rig.disc(table, design, layer)
-                anew = {name: changes[layer["name"]] for name, changes in design["expressions"].items()
+                anew = {name: changes[layer["name"]] for name, changes in {**design["expressions"], **design["flares"]}.items()
                         if rig.lays_out(changes.get(layer["name"], {}))}
                 self.assertEqual(mesh.get("extras", {}).get("targetNames", []), list(anew), self.WHY)
                 laid = [rig.disc(table, design, layer, change)[0] for change in anew.values()]

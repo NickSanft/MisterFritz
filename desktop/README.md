@@ -106,7 +106,19 @@ While he makes a picture he conjures: a second pair of his gloves, see-through
 and on no arms, traces a sigil in front of him, over and over. He can snap his
 fingers to send them off and back too, but no tool he has at the desk calls
 for it yet, so that shows only in *Settings › Model*.
-With no motion he does none of it, nor in a window arranged too narrow for it.
+His mood for an answer (*His face*, below) he shows with the rest of him too,
+once an answer, as soon as he has put his work down: pleased, he bows a
+little with a hand on his breast; alarmed, he starts back with both hands up;
+weary, his shoulders drop. One that a tool cuts short he shows again after it,
+and one you ask something else over he leaves. With no motion he does none of it, nor in a window
+arranged too narrow for it.
+
+Left alone, he has habits: he tugs a cuff straight, settles his cravat, has
+his two rings of glyphs change places, or looks at his watch. One comes every
+40 to 120 seconds, and never the same twice running, unless his window is
+arranged too narrow for any other. He has them only with
+*Motion* at *rich*, and leaves off as soon as you want him: while he has a
+question of yours, or a bubble up, or is being arranged, he has none.
 
 A reminder that fires while the desk is connected shows in his bubble too, as
 well as wherever else it goes, with a look at his watch. He never says it
@@ -604,7 +616,7 @@ expression of its own called `Surprised`, as VRoid exports have), weary
 `sad` at 0.4 (Sorrow). An expression eases in over a third of a second and out over a
 second; a later part of the reply with another mood eases the first out as
 it comes in. It goes as the bubble starts to fade (and comes back while the
-cursor brings the bubble back), at any motion setting, and his mouth moves
+cursor brings the bubble back), or as soon as he has to apologise, at any motion setting, and his mouth moves
 under it. A model without one of these expressions shows nothing for that
 mood, and so does one made to be all or nothing (a binary expression,
 which only a weight over a half turns on); and a VRM 1.0 model can make an
@@ -964,8 +976,9 @@ turns, so his coat's tails swing. The poses bend what is hard to make (his
 shoulders, elbows and hands) and are only for looking at: he never takes one
 on the desktop. *Bow*, *Listen*, *Read*, *Write*, *Check the time*,
 *Conjure* and *Snap his fingers* are his own animations,
-the ones he does on the desktop (above), each over and over until you choose
-something else, and whatever the motion is set to. He is drawn with the desk's
+the ones he does on the desktop (above); and so are the row after them, his
+three moods, each with the face it has, and his habits. He does each over and
+over until you choose something else, and whatever the motion is set to. He is drawn with the desk's
 own lights, tint and motion
 ([`src/avatar/stage.ts`](src/avatar/stage.ts)) by
 [`src/control/figure.ts`](src/control/figure.ts), which is loaded, three.js

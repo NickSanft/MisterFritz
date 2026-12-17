@@ -120,10 +120,11 @@ describe("his own body", () => {
   }
 
   it("shows each of his expressions on his glyphs, as his design has it", async () => {
-    const { expressions: asked, layers } = design("face");
+    const { expressions, flares, layers } = design("face");
+    const asked = { ...expressions, ...flares };
     // As the desk sets them: his eyes turn this far once his head has its share.
     const gaze = { lookLeft: [1, 0], lookRight: [-1, 0], lookUp: [0, 1], lookDown: [0, -1] } as Record<string, number[]>;
-    expect(Object.keys(asked).sort()).toEqual(["aa", "blink", "happy", "sad", "surprised", ...Object.keys(gaze)].sort());
+    expect(Object.keys(asked).sort()).toEqual(["aa", "blink", "happy", "sad", "surprised", ...Object.keys(gaze), "glyph_flare", "glyph_swap"].sort());
     for (const name of [null, ...Object.keys(asked)]) {
       const actor = await load();
       const looks = gaze[name ?? ""];
@@ -147,10 +148,37 @@ describe("his own body", () => {
     }
   });
 
+  it("has two rings change places, the marks within the dots, over nothing of his bow tie nor past his face's rim", async () => {
+    const { layers, flares: { glyph_swap: swap } } = design("face");
+    const [ring, dots, core] = ["GlyphRing", "GlyphDots", "GlyphCore"].map((name) => layers.find((l: { name: string }) => l.name === name));
+    expect(ring.band[0], "at rest").toBeGreaterThan(dots.span[1]);
+    const by = (name: string) => swap[name].stretch.map((s: number, _: number, [across]: number[]) => (expect(s, "round").toBe(across), s))[0];
+    const [inner, outer] = [by("GlyphRing"), by("GlyphDots")];
+    expect(ring.span[0] * inner, "clear of his bow tie, his mouth wide open").toBeGreaterThan((core.size / 2) * design("face").expressions.aa.GlyphCore.size);
+    expect(ring.span[1] * inner).toBeLessThan(dots.band[0] * outer);
+    expect(dots.span[1] * outer).toBeLessThanOrEqual(ring.span[1]);
+    const actor = await load();
+    const out = (name: string) => {
+      const m = actor.vrm.scene.getObjectByName(name) as THREE.SkinnedMesh;
+      const middle = new THREE.Vector3(), p = new THREE.Vector3(), { count } = m.geometry.getAttribute("position");
+      for (let i = 0; i < count; i++) middle.add(m.getVertexPosition(i, p).divideScalar(count));
+      return Math.max(...Array.from({ length: count }, (_, i) => m.getVertexPosition(i, p).distanceTo(middle)));
+    };
+    const was = [out("GlyphRing"), out("GlyphDots")];
+    actor.setFace([{ names: ["glyph_swap"], weight: 1 }]);
+    actor.update(1 / 30);
+    expect(out("GlyphRing") / was[0]!).toBeCloseTo(inner, 2);
+    expect(out("GlyphDots") / was[1]!).toBeCloseTo(outer, 2);
+  });
+
   it("shows a mood whole, where a human face shows a share of it, and never two as more than one", async () => {
     const actor = await load();
     const face = new Face();
-    const hangs = () => shows(actor).GlyphRing!.hangs;
+    const hangs = () => {
+      const { glyph_swap: swap, ...moods } = shows(actor).GlyphRing!.hangs;
+      expect(swap, "a clip's, and no mood's").toBe(0);
+      return moods;
+    };
     const run = (mood: MoodName | null, ms: number) => {
       face.set(mood);
       for (let t = 0; t < ms; t += 10) {
@@ -581,12 +609,12 @@ describe("his own body's budgets", () => {
     }
   });
 
-  it("every mesh on his bones: four to a vertex at most, their weights whole, and no morphs but his ring's and his props'", async () => {
+  it("every mesh on his bones: four to a vertex at most, their weights whole, and no morphs but his rings' and his props'", async () => {
     for (const mesh of meshes(await load())) {
       expect(mesh, mesh.name).toBeInstanceOf(THREE.SkinnedMesh);
-      expect(Object.keys(mesh.morphTargetDictionary ?? {}), mesh.name).toEqual(mesh.name === "GlyphRing" ? ["happy", "surprised", "sad"] : PROPS[mesh.name] ?? []);
+      expect(Object.keys(mesh.morphTargetDictionary ?? {}), mesh.name).toEqual({ GlyphRing: ["happy", "surprised", "sad", "glyph_swap"], GlyphDots: ["glyph_swap"] }[mesh.name] ?? PROPS[mesh.name] ?? []);
       // They cost on every vertex of their mesh.
-      if (mesh.name === "GlyphRing") expect(mesh.geometry.getAttribute("position").count).toBeLessThan(200);
+      if (mesh.name.startsWith("Glyph")) expect(mesh.geometry.getAttribute("position").count).toBeLessThan(200);
       if (mesh.name in PROPS) expect(mesh.geometry.getAttribute("position").count, mesh.name).toBeLessThan(1000);
     }
     // From the file's own bytes: three.js makes them whole as it loads.
@@ -662,9 +690,12 @@ describe("his own body's budgets", () => {
 
   it("has only his moods and a clip's flare light his glyphs: what moves fast never changes their glow", () => {
     const lighting = expressions.filter(([, e]) => (e.materialColorBinds ?? []).length > 0).map(([name]) => name);
-    expect(lighting.sort()).toEqual([...FLARES, "happy", "sad", "surprised"]);
+    expect(lighting.sort()).toEqual(["glyph_flare", "happy", "sad", "surprised"]);
+    expect(FLARES).toEqual(["glyph_flare", "glyph_swap"]);
+    // Nor does either of a clip's own do what the other does.
     const { custom } = json.extensions.VRMC_vrm.expressions;
-    for (const name of FLARES) expect([custom[name].morphTargetBinds ?? [], custom[name].textureTransformBinds ?? []], name).toEqual([[], []]);
+    const does = (name: string) => ["morphTargetBinds", "materialColorBinds", "textureTransformBinds"].filter((b) => (custom[name][b] ?? []).length > 0);
+    expect(FLARES.map(does)).toEqual([["materialColorBinds"], ["morphTargetBinds"]]);
   });
 
   it("looks with his glyphs, as far as the desk turns his eyes", () => {

@@ -107,7 +107,8 @@
     "lookDown": {"GlyphCore": {"move": [0, -0.035]}}
   },
   "flares": {
-    "glyph_flare": {"GlyphRing": {"glow": 1.2}, "GlyphDots": {"glow": 1.5}, "GlyphCore": {"glow": 1.9}}
+    "glyph_flare": {"GlyphRing": {"glow": 1.2}, "GlyphDots": {"glow": 1.5}, "GlyphCore": {"glow": 1.9}},
+    "glyph_swap": {"GlyphRing": {"stretch": [0.56, 0.56]}, "GlyphDots": {"stretch": [1.5, 1.5]}}
   },
   "look": {"yaw": 21, "pitch": 14}
 }

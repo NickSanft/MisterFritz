@@ -55,7 +55,7 @@ coat's tails, which swing on VRM spring bones.
   must be named `Glyph…` and belong to one mesh. What moves fast (a blink, his
   voice) moves them and never changes their glow. Where a mood lays the ring
   out anew (`hang`, `stretch`), that is its disc's shape (`fritz_rig.py`),
-  and a morph target. No Blender either.
+  and a morph target; and so it is where his two rings change places. No Blender either.
 - `fritz_props.py`: what he works with, from `design/props.json` and his
   marks in `design/face.json`: a tome, a quill, the line of glyphs he
   writes, a watch on its chain, the sigil he conjures with, and his second
@@ -110,13 +110,15 @@ Any Python will do, with nothing installed.
 `desktop/src/avatar/acts.test.ts` plays each file on his own body, the way
 there and the way out of it at any moment included: all of him must stay in his window and below
 his bubble, and `acts.ts` records how far out he gets. A clip that goes once
-begins and ends as he stands, and is under 3 s long, or 6 s for a look at his
-watch and 4 s for a snap of his fingers. One that loops ends as it
+begins and ends as he stands, and is at most 4.5 s long, or 3 s for a bow and
+6 s for a look at his watch. One that loops ends as it
 was at the moment `acts.ts` has it go round from, what comes before that being
 how he takes up his work: it may last 8 s, so that he doesn't turn a page every
 other second. None moves his eyes, his mouth or his face: those are the
-desk's. One may have his face flare, which is a glow of its own (`flares` in
-`design/face.json`) on top of his mood's.
+desk's. One may have his face flare, or its two rings change places, by an
+expression of its own (`flares` in `design/face.json`). The first is a glow on
+top of his mood's. The second lays his outer ring out, as a mood does, so it
+is only for when he shows none: both at once would throw it off his face.
 The same tests put his right hand round his tome at every frame, never through
 it, his quill's nib at each glyph as it comes, his watch's ring at the end
 of its chain, all the way up and down, and his second hands' fingertips on
@@ -269,8 +271,8 @@ tails' hem within the table's tolerance of the sheet's numbers; each of the
 fourteen rings' width and depth within the same tolerance; each outlined
 view's IoU at least 0.92; at most 30,000 triangles, 12 materials, 1024²
 textures and 32 draw calls; no vertex with more than 4 influences or weights
-not summing to 1, no shape keys but his ring of glyphs' (his moods lay it
-out anew), nothing unskinned, no open edges, no crossing faces (faces
+not summing to 1, no shape keys but his rings of glyphs' (his moods lay the outer
+one out anew, and a clip has the two change places), nothing unskinned, no open edges, no crossing faces (faces
 meeting at a corner cross when they share a line over 1 mm) and at most 90
 pairs where his sleeves rest against his coat; each shoulder keeping at
 least 0.9 of its T-pose girth at rest.
