@@ -1,7 +1,7 @@
 {
   "about": "What Fritz's VRM file says of itself (plan 18, Licences; the owner's answer 1): his author may use him, nobody may pass him on or change him, and the author is credited. The build script copies these into the VRM meta. All rights reserved: see NOTICE.",
   "name": "Mister Fritz",
-  "version": "M5, his tome and his quill",
+  "version": "M5, his tome, his quill and his watch",
   "authors": ["Nick Sanft"],
   "copyright": "Copyright (c) 2026 Nick Sanft. All rights reserved.",
   "avatarPermission": "onlyAuthor",

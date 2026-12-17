@@ -14,6 +14,7 @@ import {
   apologyText,
   cancelFirst,
   isLocal,
+  isReminder,
   pressOf,
   reduce,
   type TurnEvent,
@@ -94,7 +95,7 @@ describe("the turn the bubble shows", () => {
     v = reduce(v, progress("t1", "Consulting the library.", "write"));
     expect([v.act, v.revision], "another tool's, under the same words: the bubble doesn't show it").toEqual(["write", revision]);
     // Their notices come together, before the first tool is run.
-    for (const other of [null, undefined, "watch", "place", "juggle"]) {
+    for (const other of [null, undefined, "conjure", "place", "juggle"]) {
       expect(reduce(v, progress("t1", "One moment.", other)).act, `a tool's that has no clip: ${other}`).toBe("write");
       expect(run(asked("t1"), progress("t1", "One moment.", other)).act, `${other}, alone`).toBeNull();
     }
@@ -105,6 +106,29 @@ describe("the turn the bubble shows", () => {
     ] as TurnEvent[]) expect(reduce(run(...reads), over).act, JSON.stringify(over)).toBeNull();
     expect(reduce(run(...reads), { kind: "unheard", why: "Nothing heard." }).act, "a notice over it").toBe("read");
     expect(run(...reads, token("t1", "Let me see."), progress("t1", "Looking again.", "read")).act).toBe("read");
+  });
+
+  it("gives a reminder as a turn of the page's own, over as it begins, with a look at his watch", () => {
+    const reminder = (id: number, late: string | null = null): TurnEvent => ({ kind: "reminder", id, text: "Time for tea, sir.", late });
+    const before = run(asked("t1"), progress("t1", "x", "read"), done("t1", "It is done.", { interrupted: true, images: ["a"] }));
+    const v = reduce(before, reminder(1, "3:00 PM"));
+    expect(v).toEqual({ ...INITIAL, turnId: "reminder-1", reply: "Time for tea, sir.", late: "3:00 PM", act: "watch", revision: before.revision + 1 });
+    expect([v.ended, v.phase]).toEqual([true, "idle"]);
+    expect([isLocal(v.turnId), isReminder(v.turnId), cancelFirst(v), pressOf(v.turnId)]).toEqual([true, true, null, null]);
+    expect(["t1", "ptt-1", "note-2", null].map(isReminder)).toEqual([false, false, false, false]);
+    expect(reduce(v, reminder(2)), "the next").toMatchObject({ turnId: "reminder-2", late: null });
+    // What comes late for the turn before it isn't its own, and it goes as any turn does.
+    for (const e of [token("t1", "x"), done("t1", "x"), { kind: "lost" }] as TurnEvent[]) expect(reduce(v, e)).toBe(v);
+    for (const e of [asked("t2"), { kind: "listening", press: 3 }, { kind: "unheard", why: "Nothing heard." }] as TurnEvent[]) {
+      const after = reduce(v, e);
+      expect([after.reply, after.late, after.act], JSON.stringify(e)).toEqual(["", null, null]);
+    }
+  });
+
+  it("gives none over a turn that is still on", () => {
+    for (const on of [run(asked("t1"), token("t1", "Good")), run({ kind: "listening", press: 1 })]) {
+      expect(reduce(on, { kind: "reminder", id: 1, text: "Tea.", late: null })).toBe(on);
+    }
   });
 
   it("streams tokens, and a restart replaces what came before", () => {

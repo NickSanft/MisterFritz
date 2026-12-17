@@ -210,6 +210,109 @@ class TestWhatHeWrites(unittest.TestCase):
             self.assertEqual([len(f) for f in m.faces], [4, 4, 4, 4, 4, 8])
 
 
+class TestHisWatch(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.d, cls.face = design()
+        cls.w = cls.d["watch"]
+        cls.shut, cls.open = props.watch(cls.w, cls.face), props.watch(cls.w, cls.face, cls.w["lid"]["opens"])
+
+    def test_its_case_lid_and_crown_are_solid_shut_or_open(self):
+        for mesh in (self.shut, self.open):
+            solids = [(tag, faces) for tag, faces in parts(mesh) if len(faces) > 2]
+            self.assertEqual([tag for tag, _ in solids], ["silver"] * 3)
+            for _, faces in solids:
+                self.assertTrue(closed(faces))
+                self.assertGreater(volume(mesh.verts, faces), 0)
+            self.assertEqual((mesh.faces, mesh.tags), (self.shut.faces, self.shut.tags), "the same mesh, moved")
+
+    def test_its_back_and_its_lid_are_inlaid_each_on_its_outside(self):
+        inlays = [(normal(self.shut.verts, f)[2], self.shut.verts[f[0]][2])
+                  for tag, faces in parts(self.shut) if tag == "steel" for f in faces]
+        (back, under), (front, over) = sorted(inlays)
+        self.assertTrue(back < 0 < front)
+        self.assertAlmostEqual(under, -self.w["thick"] - props.PROUD)
+        self.assertAlmostEqual(over, self.w["lid"]["gap"] + self.w["lid"]["thick"] + props.PROUD)
+
+    def test_its_dial_reads_the_right_way_round(self):
+        """Its twelve up and its three to the right, for who reads it; each
+        numeral upright, where its hour is, and inside its rim."""
+        r, cell = self.w["radius"], self.face["cell"]
+        ink = [faces for tag, faces in parts(self.shut) if tag == "spine"]
+        self.assertEqual(len(self.w["numerals"]), 12)
+        unit, hours = r * self.w["numeral"] / cell, []
+        for hour, mark in enumerate(self.w["numerals"], 1):
+            x, y = (0.64 * r * f(hour * math.pi / 6) for f in (math.sin, math.cos))
+            hours.append((x, y))
+            for line in self.face["marks"][mark]:
+                for u, v in props.fritz_glyphs.points(line):
+                    want = (x + (u - cell / 2) * unit, y + (v - cell / 2) * unit)
+                    gap = min(math.dist(want, self.shut.verts[i][:2]) for (f,) in ink for i in f)
+                    self.assertLess(gap, self.w["stroke"] * unit, (hour, mark))
+        for (f,) in ink:
+            for n in f:
+                self.assertLess(min(math.dist(self.shut.verts[n][:2], at) for at in hours), 0.71 * r * self.w["numeral"], "and nothing else")
+        for tag, faces in parts(self.shut):
+            if tag in ("spine", "tome", "page"):
+                (face,) = faces
+                at = [self.shut.verts[n] for n in face]
+                self.assertGreater(normal(self.shut.verts, face)[2], 0, "seen from over it")
+                self.assertLess(max(math.hypot(x, y) for x, y, _ in at), 0.9 * r)
+                self.assertTrue(all(0 < z < self.w["lid"]["gap"] for _, _, z in at), "under its lid")
+
+    def test_its_hands_point_to_their_hours_one_over_the_other(self):
+        hands = [[self.shut.verts[n] for n in faces[0]] for tag, faces in parts(self.shut) if tag == "tome"]
+        self.assertEqual(len(hands), 2)
+        for (hour, long, _), at in zip(self.w["hands"], hands):
+            x, y, _ = max(at, key=lambda p: math.hypot(*p[:2]))
+            self.assertAlmostEqual(math.hypot(x, y), long * self.w["radius"])
+            self.assertAlmostEqual(math.degrees(math.atan2(x, y)) % 360, hour * 30)
+        self.assertNotEqual(hands[0][0][2], hands[1][0][2])
+
+    def test_its_lid_lies_over_its_dial_and_swings_up_from_its_twelve(self):
+        lid = self.w["lid"]
+        r, top = self.w["radius"], lid["gap"] + lid["thick"] + 2 * props.PROUD
+        moved = [n for n, (a, b) in enumerate(zip(self.shut.verts, self.open.verts)) if math.dist(a, b) > 1e-9]
+        self.assertTrue(all(lid["gap"] - 1e-9 <= self.shut.verts[n][2] <= top + 1e-9 for n in moved))
+        for n in moved:
+            (x, y, z), (x1, y1, z1) = self.shut.verts[n], self.open.verts[n]
+            self.assertAlmostEqual(x, x1)
+            self.assertAlmostEqual(math.hypot(y - r, z), math.hypot(y1 - r, z1), msg="round its hinge")
+        far = min(moved, key=lambda n: self.shut.verts[n][1])
+        _, y, z = self.open.verts[far]
+        self.assertGreater(y, r, "over the dial, not across it")
+        self.assertGreater(z, 0, "on the side of who reads it")
+        # Its sigil is on its outside, shut or open.
+        a = math.radians(lid["opens"])
+        out = (0, math.sin(a), math.cos(a))
+        marks = [f for tag, faces in parts(self.open) if len(faces) == 1 and set(faces[0]) <= set(moved) for f in faces]
+        self.assertGreater(len(marks), 10)
+        for f in marks:
+            facing = normal(self.open.verts, f)
+            self.assertLess(math.dist([c / math.hypot(*facing) for c in facing], out), 1e-6)
+
+    def test_its_chain_hangs_from_his_pocket_to_its_ring(self):
+        c = self.d["chain"]
+        for to in c["ring"]:
+            mesh = props.chain(c, to)
+            self.assertEqual(len(mesh.faces), 2 * c["links"])
+            self.assertEqual(mesh.tags[:4], ["silver", "silver", "steel", "steel"])
+            middles = [[sum(mesh.verts[n][k] for n in f) / len(f) for k in range(3)] for f in mesh.faces[::2]]
+            span = math.dist(c["inside"], to)
+            for end, at in ((middles[0], c["inside"]), (middles[-1], to)):
+                self.assertLess(math.dist(end, at), span / c["links"])
+            # Lowest, of the straight line, at its middle, by its sag.
+            under = [(a + (b - a) * (k + 0.5) / c["links"]) - m[1]
+                     for k, m in enumerate(middles) for a, b in [(c["inside"][1], to[1])]]
+            self.assertAlmostEqual(max(under), 4 * c["sag"] * span / 4, delta=0.01 * span)
+            for f, g in zip(mesh.faces[::2], mesh.faces[1::2]):
+                self.assertEqual(sorted(mesh.verts[n] for n in f), sorted(mesh.verts[n] for n in g), "seen from both sides")
+            # One leans one way and the next the other, so the light catches them by turns.
+            one, two = (normal(mesh.verts, f) for f in mesh.faces[:3:2])
+            lean = sum(a * b for a, b in zip(one, two)) / math.hypot(*one) / math.hypot(*two)
+            self.assertLess(abs(lean), 0.1)
+
+
 class TestHowTheyComeOut(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -245,6 +348,23 @@ class TestHowTheyComeOut(unittest.TestCase):
         self.same(self.at(line, "prop_line", "line_2", "line_3"),
                   [v if n in whole.marks["line_2"] + whole.marks["line_3"] else out[n] for n, v in enumerate(whole.verts)])
         self.same(self.at(line, "prop_line", *whole.marks), whole.verts)
+
+    def test_his_watch_and_its_chain_go_round_and_not_straight_across(self):
+        """Half of its way and all of its swing is half way round."""
+        d, c, f = self.d["watch"], self.d["chain"], self.face
+        clock, links = self.all["Watch"], self.all["Chain"]
+        for prop, data in ((clock, d), (links, c)):
+            self.assertEqual((set(prop.verts), prop.bone), ({tuple(data["inside"])}, data["bone"]))
+        a, half, b = (props.placed(d, props.watch(d, f, d["lid"]["opens"] * k / 2).verts) for k in range(3))
+        self.same(self.at(clock, "prop_watch"), a)
+        self.same(self.at(clock, "prop_watch", "watch_open"), b)
+        first, between, last = (props.chain(c, to).verts for to in c["ring"])
+        self.same(self.at(links, "prop_chain"), first)
+        self.same(self.at(links, "prop_chain", "chain_drawn"), last)
+        for prop, (out, along, swing), (p, q), want in ((clock, ("prop_watch", "watch_open", "watch_swing"), (a, b), half),
+                                                        (links, ("prop_chain", "chain_drawn", "chain_swing"), (first, last), between)):
+            moved = [rig._add(v, rig._mul(rig._sub(g, prop.inside), 0.5)) for v, g in zip(self.at(prop, out, swing), prop.morphs[along])]
+            self.same(moved, want)
 
     def test_a_pose_turns_it_as_a_clips_does(self):
         """About z first, then y, then x, as three.js's Euler "XYZ"."""
@@ -303,7 +423,7 @@ class TestTheCommittedModel(unittest.TestCase):
                         u, v = palette.middle(colours, tag)
                         x, y = int(u * n), int(v * n)
                         self.assertLess(math.dist([c / 255 for c in shown.getpixel((x, n - 1 - y))], pixels[y * n + x]), 0.01, (tag, self.WHY))
-        self.assertEqual(seen, 3)
+        self.assertEqual(seen, 5)
 
     def test_every_colour_of_the_design_is_used_and_his_glow_is_his_inks(self):
         data, face = design()

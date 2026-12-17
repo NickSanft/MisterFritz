@@ -103,8 +103,9 @@ type Stage = "hidden" | "in" | "shown" | "hold" | "out";
  *   to none over 400 ms × motion; opacity over at least 330 ms), or, when
  *   already up, stays up for the new turn.
  * - `end(chars)`: the turn is over. Once fully in, it holds `holdMs(chars)`
- *   (the hold paused while the cursor is over him), then fades, opacity
- *   only. The cursor coming back over him while it fades brings it back.
+ *   (the hold paused while the cursor is over him), or `least` if that is
+ *   longer, then fades, opacity only. The cursor coming back over him while
+ *   it fades brings it back.
  * - `reset()`: gone at once.
  */
 export class BubbleClock {
@@ -146,9 +147,9 @@ export class BubbleClock {
     this.stage = "in";
   }
 
-  end(chars: number): void {
+  end(chars: number, least = 0): void {
     this.ended = true;
-    this.holdFor = holdMs(chars);
+    this.holdFor = Math.max(least, holdMs(chars));
     this.held = 0;
     if (this.stage === "shown") this.stage = "hold";
   }

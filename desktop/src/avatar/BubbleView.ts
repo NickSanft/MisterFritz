@@ -54,6 +54,7 @@ export const NOTHING_TO_SAY = "I find I have nothing whatsoever to say on the ma
 export function bubbleText(v: TurnView): BubbleText {
   const reply = plainText(v.reply);
   const notes: string[] = [];
+  if (v.late !== null) notes.push(`A reminder from ${v.late}`);
   if (v.interrupted) notes.push("Interrupted");
   if (v.pictures === 1) notes.push("1 picture came with this; the bubble can't show it yet");
   else if (v.pictures > 1) notes.push(`${v.pictures} pictures came with this; the bubble can't show them yet`);

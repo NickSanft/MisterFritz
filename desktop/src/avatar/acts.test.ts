@@ -18,15 +18,16 @@ import fixture from "./wire.fixture.json";
 
 const FRAME = 1 / 30;
 const DEG = 180 / Math.PI;
-const STILL: Standing = { listening: false, work: null, busy: false, motion: 1, room: 1, playing: false };
+const STILL: Standing = { listening: false, work: null, turn: "t1", busy: false, motion: 1, room: 1, playing: false };
 const HELD: Partial<Standing> = { listening: true, busy: true };
 const at = (work: ActName): Partial<Standing> => ({ work, busy: true });
 const design = (name: string) =>
   JSON.parse(readFileSync(fileURLToPath(new URL(`../../model/design/${name}.json`, import.meta.url)), "utf8"));
 
 describe("when he does what", () => {
-  /** A director, and a page that plays what it says: a bow for `bowS`. */
-  function page(bowS = 1) {
+  /** A director, and a page that plays what it says: a bow for `onceS`, or a
+   * look at his watch. */
+  function page(onceS = 1) {
     const director = new Director();
     let left = 0;
     const said: (ActName | null)[] = [];
@@ -36,7 +37,7 @@ describe("when he does what", () => {
         left = Math.max(0, left - FRAME);
         if (act === undefined) continue;
         said.push(act);
-        left = act === null ? 0.25 : act === "bow" ? bowS : Infinity;
+        left = act === null ? 0.25 : ACTS[act].loop ? Infinity : onceS;
       }
       return said.splice(0);
     };
@@ -162,6 +163,36 @@ describe("when he does what", () => {
     expect(run(3), "and no bow after it").toEqual([null]);
   });
 
+  it("looks at his watch once a turn, and sees it away though the tool is done", () => {
+    const { run } = page(5);
+    expect(run(0.1, at("watch"))).toEqual(["watch"]);
+    expect(run(6, { busy: true }), "to its end").toEqual([]);
+    expect(run(20, at("watch")), "the same turn").toEqual([]);
+    expect(run(8, { ...at("watch"), turn: "t2" }), "another").toEqual(["watch"]);
+    expect(run(8, { ...at("watch"), turn: "reminder-1", busy: false }), "a reminder").toEqual(["watch"]);
+    expect(run(8, { ...at("read"), turn: "t3" }), "other work in a turn").toEqual(["read"]);
+    expect(run(8, { ...at("watch"), turn: "t3" }), "and his watch after it").toEqual(["watch"]);
+  });
+
+  it("leaves his watch to listen or for other work, and doesn't take it out again for that", () => {
+    for (const [other, act] of [[HELD, "listen"], [at("read"), "read"]] as const) {
+      const { run } = page(5);
+      run(1, at("watch"));
+      expect(run(3, other)).toEqual([act]);
+      expect(run(8, at("watch"))).toEqual([null]);
+    }
+  });
+
+  it("doesn't bow over his watch, nor after it, and looks at it later if he can't now", () => {
+    const { director, run } = page(2);
+    run(0.5, at("watch"));
+    director.greet();
+    expect(run(8, at("watch"))).toEqual([]);
+    expect(run(1, { ...at("watch"), turn: "t2", room: 0.2 })).toEqual([]);
+    expect(run(1, { ...at("watch"), turn: "t2", ...HELD })).toEqual(["listen"]);
+    expect(run(1, { ...at("watch"), turn: "t2" })).toEqual(["watch"]);
+  });
+
   it("leaves it at once with no motion, or no room", () => {
     for (const now of [{ motion: 0 }, { room: 0.3 }]) {
       const { run } = page();
@@ -172,7 +203,7 @@ describe("when he does what", () => {
   });
 
   it("knows its work by the brain's names for it, and any other is none", () => {
-    expect(TOOL_ACT_VALUES.map(workOf)).toEqual(["read", "write", null, null, null, null]);
+    expect(TOOL_ACT_VALUES.map(workOf)).toEqual(["read", "write", "watch", null, null, null]);
     for (const other of [null, undefined, "", "bow", "listen", "Read", "dance", "constructor"]) expect(workOf(other), String(other)).toBeNull();
   });
 
@@ -202,7 +233,7 @@ describe("his page", () => {
     const direct = of("function direct(", "\n}\n");
     for (const said of [
       "if (!seen && isUp(status)) {\n    seen = true;\n    director.greet(FIRST_BOW_S);",
-      "listening: listening(),", "work: turn.act,", "busy: !turn.ended || speech.busy,", "motion: motionFactor,",
+      "listening: listening(),", "work: bubbleClock.standing ? turn.act : null,", "turn: turn.turnId,", "busy: !turn.ended || speech.busy,", "motion: motionFactor,",
       "room: roomBeside(window.innerWidth, window.innerHeight),", "playing: a.playing,",
       "if (act !== undefined) a.play(act && { clip: clips[act], ...ACTS[act] });",
     ]) expect(direct).toContain(said);
@@ -211,6 +242,16 @@ describe("his page", () => {
 
   it("has him greet only while he is drawn, so no bow is kept for later", () => {
     expect(main).toContain("await listen(GREET_EVENT, () => {\n    if (loop.running) director.greet();\n  });");
+  });
+
+  it("shows a reminder only as its own turn, from the tick, for long enough, and says nothing of it", () => {
+    expect(main).toContain('companion.on("reminder", (frame) => reminders.hear(frame.schedule_id, frame.text));');
+    const tick = of("const loop = new PacedLoop(", "}, FPS);");
+    expect(tick).toContain(
+      "  const due = reminders.tick(dt, { turnId: turn.turnId, ended: turn.ended, speaking: speech.busy, standing: bubbleClock.standing });\n" +
+      '  if (due) apply({ kind: "reminder", ...due });\n');
+    expect(tick.indexOf("reminders.tick")).toBeLessThan(tick.indexOf("direct(dt, actor)"));
+    expect(of("function apply(", "\n}\n")).toContain("bubbleClock.end(chars, isReminder(turn.turnId) ? REMINDER_HOLD_MS : 0);");
   });
 
   it("gives him his clips once he is there, and only to the model they fit", () => {
@@ -332,7 +373,7 @@ describe.each(ACT_NAMES)("his %s, on his own body", (act) => {
     expect(tracks.filter((t) => shown.includes(t))).toHaveLength(Object.keys(design("clips").clips[act].shows ?? {}).length);
     expect(a.vrm.scene.children, "nothing hung on him").toHaveLength(was);
     expect(clip.duration).toBeGreaterThan(2 * fade - 1e-6);
-    expect(clip.duration).toBeLessThanOrEqual(loop ? 8 : 3);
+    expect(clip.duration).toBeLessThanOrEqual(loop ? 8 : act === "watch" ? 6 : 3);
   });
 
   it(loop ? "goes round with no jump" : "begins and ends as he stands", async () => {
@@ -359,29 +400,32 @@ describe.each(ACT_NAMES)("his %s, on his own body", (act) => {
  * what he works with is hung that way (design/props.json). */
 function hungOn(a: VrmActor, mesh: string): THREE.Matrix4 {
   const m = a.vrm.scene.getObjectByName(mesh) as THREE.SkinnedMesh;
-  const i = m.skeleton.bones.findIndex((b) => b.name === design("props")[{ Tome: "tome", Quill: "quill", Writing: "line" }[mesh]!].bone);
+  const i = m.skeleton.bones.findIndex((b) => b.name === design("props")[{ Tome: "tome", Quill: "quill", Writing: "line", Watch: "watch", Chain: "chain" }[mesh]!].bone);
   return m.skeleton.bones[i]!.matrixWorld.clone().multiply(m.skeleton.boneInverses[i]!);
 }
 const point = ([x, y, z]: number[]) => new THREE.Vector3(x, y, z);
+/** Where a prop hangs on its bone in his T-pose. */
+const hangs = ({ at, turn }: { at: number[]; turn: number[] }) => new THREE.Matrix4()
+  .compose(point(at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...(turn as [number, number, number]))), new THREE.Vector3(1, 1, 1));
+
+/** Him at it, moved on frame by frame. */
+async function working(act: "read" | "write" | "watch") {
+  standInForImages();
+  const a = await loadAs(fritzBytes(), "fritz", () => 0.5);
+  a.update(FRAME);
+  const clip = clipFor(await readClip(file(act)), a.vrm, act);
+  a.play({ clip, ...ACTS[act] });
+  const each = (seconds: number, see: (t: number) => void) => {
+    for (let i = 1; i <= Math.round(seconds * 30); i++) {
+      a.update(FRAME);
+      a.vrm.scene.updateMatrixWorld(true);
+      see(i * FRAME);
+    }
+  };
+  return { a, clip, each, shown: (name: string) => a.expressionValue(name) };
+}
 
 describe("his work, on his own body", () => {
-  /** Him at it, moved on frame by frame. */
-  async function working(act: "read" | "write") {
-    standInForImages();
-    const a = await loadAs(fritzBytes(), "fritz", () => 0.5);
-    a.update(FRAME);
-    const clip = clipFor(await readClip(file(act)), a.vrm, act);
-    a.play({ clip, ...ACTS[act] });
-    const each = (seconds: number, see: (t: number) => void) => {
-      for (let i = 1; i <= Math.round(seconds * 30); i++) {
-        a.update(FRAME);
-        a.vrm.scene.updateMatrixWorld(true);
-        see(i * FRAME);
-      }
-    };
-    return { a, clip, each, shown: (name: string) => a.expressionValue(name) };
-  }
-
   it("brings out a tome in his left hand, then opens it, and puts it away with the clip", async () => {
     const { a, each, shown } = await working("read");
     const seen: [number, number][] = [];
@@ -396,10 +440,10 @@ describe("his work, on his own body", () => {
 
   it("turns a page with his right hand, which goes round the tome and never through it", async () => {
     const { a, clip, each, shown } = await working("read");
-    const { at, turn, cover, pages, lean } = design("props").tome;
+    const { cover, pages, lean } = design("props").tome;
     const body = a.vrm.scene.getObjectByName("Body") as THREE.Group;
     const parts = (body.isGroup ? body.children : [body]) as THREE.SkinnedMesh[];
-    const placed = new THREE.Matrix4().compose(point(at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...(turn as [number, number, number]))), new THREE.Vector3(1, 1, 1));
+    const placed = hangs(design("props").tome);
     // His right hand's points, each wholly or mostly a finger's or his palm's.
     const hand = parts.flatMap((m) => {
       const [joint, share] = [m.geometry.getAttribute("skinIndex"), m.geometry.getAttribute("skinWeight")];
@@ -458,6 +502,70 @@ describe("his work, on his own body", () => {
   });
 });
 
+describe("his watch, on his own body", () => {
+  it("comes out of his vest's pocket, opens as he holds it up, and goes back shut", async () => {
+    const { a, clip, each, shown } = await working("watch");
+    const { watch, chain } = design("props");
+    const placed = hangs(watch), pocket = point(chain.inside);
+    const seen: { t: number; out: number; open: number; far: number }[] = [];
+    each(clip.duration + 0.3, (t: number) => {
+      const middle = new THREE.Vector3().applyMatrix4(hungOn(a, "Watch").multiply(placed));
+      const far = middle.distanceTo(pocket.clone().applyMatrix4(hungOn(a, "Chain")));
+      seen.push({ t, out: shown("prop_watch"), open: shown("watch_open"), far });
+    });
+    for (const { t, out, open, far } of seen) {
+      if (out > 0.1 && out < 1) expect(far, `coming or going ${t.toFixed(2)} s in`).toBeLessThan(0.1);
+      if (open > 0) expect([out, far > 0.28], `open ${t.toFixed(2)} s in`).toEqual([1, true]);
+    }
+    expect(seen.filter((s) => s.open === 1).length / 30, "seconds he looks").toBeGreaterThan(1.4);
+    expect(a.playing).toBe(false);
+    for (const [name, e] of Object.entries(a.vrm.expressionManager!.customExpressionMap)) expect(e.weight, name).toBe(0);
+  });
+
+  it("is on its chain the whole while, which goes up and down with his hand", async () => {
+    const { a, clip, each, shown } = await working("watch");
+    const { watch, chain } = design("props");
+    // Its ring, as fritz_props.py puts it: past the crown at its nine.
+    const ring = new THREE.Vector3(-watch.radius * (1.16 + 0.8 * watch.ring), 0, -watch.thick / 2).applyMatrix4(hangs(watch));
+    const [first, half, last] = chain.ring.map(point) as [THREE.Vector3, THREE.Vector3, THREE.Vector3];
+    let held = 0, most = 0;
+    each(clip.duration, (t) => {
+      if (shown("prop_chain") < 1) return;
+      const end = first.clone().addScaledVector(last.clone().sub(first), shown("chain_drawn"))
+        .addScaledVector(half.clone().sub(first.clone().add(last).multiplyScalar(0.5)), shown("chain_swing"));
+      const gap = end.applyMatrix4(hungOn(a, "Chain")).distanceTo(ring.clone().applyMatrix4(hungOn(a, "Watch")));
+      if (shown("watch_open") > 0) {
+        held += 1;
+        expect(gap, `${t.toFixed(2)} s in`).toBeLessThan(shown("chain_drawn") === 1 ? 0.008 : 0.03);
+      }
+      most = Math.max(most, gap);
+    });
+    expect(held).toBeGreaterThan(60);
+    expect(most, "on the way, in metres").toBeLessThan(0.03);
+  });
+
+  it("has its dial toward his face, and its lid toward whoever faces him", async () => {
+    const { a, each, shown } = await working("watch");
+    const { watch } = design("props");
+    const placed = hangs(watch);
+    let looked = 0;
+    each(3, () => {
+      if (shown("watch_open") < 1) return;
+      looked += 1;
+      const now = hungOn(a, "Watch").multiply(placed);
+      const middle = new THREE.Vector3().applyMatrix4(now);
+      const face = a.vrm.humanoid.getNormalizedBoneNode("head")!.getWorldPosition(new THREE.Vector3()).add(point([0, 0.07, 0.09]));
+      const [up, out] = [[0, 1, 0], [0, 0, 1]].map((d) => point(d).transformDirection(now)) as [THREE.Vector3, THREE.Vector3];
+      expect(out.angleTo(face.sub(middle)) * DEG).toBeLessThan(25);
+      // Its lid's outside, as many degrees round its hinge as it is open.
+      const opens = watch.lid.opens / DEG;
+      const lid = out.clone().multiplyScalar(Math.cos(opens)).addScaledVector(up, Math.sin(opens));
+      expect(lid.angleTo(point([0, 0, 1])) * DEG).toBeLessThan(20);
+    });
+    expect(looked).toBeGreaterThan(20);
+  });
+});
+
 describe("a clip's file on other models", () => {
   it("turns a VRM 0.x model the same way on the page", async () => {
     const animation = await readClip(file("bow"));
@@ -501,7 +609,7 @@ describe("a clip's file on other models", () => {
     vi.stubGlobal("fetch", serve("none of them"));
     try {
       const clips = await clipsFor(a.vrm, ACT_NAMES);
-      expect(asked).toEqual(["/anims/bow.vrma", "/anims/listen.vrma", "/anims/read.vrma", "/anims/write.vrma"]);
+      expect(asked).toEqual(["/anims/bow.vrma", "/anims/listen.vrma", "/anims/read.vrma", "/anims/write.vrma", "/anims/watch.vrma"]);
       expect(Object.entries(clips).map(([n, c]) => [n, c.name])).toEqual(ACT_NAMES.map((n) => [n, n]));
       vi.stubGlobal("fetch", serve("listen"));
       await expect(clipsFor(a.vrm, ACT_NAMES)).rejects.toThrow("/anims/listen.vrma: 404");

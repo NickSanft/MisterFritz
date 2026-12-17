@@ -1,5 +1,5 @@
 {
-  "about": "What Fritz works with, as data the generic build scripts read (plan 18, M5; fritz_props.py): his tome, his quill, and the line of glyphs he writes in the air. Metres, and degrees for lean. bone: whose each is. inside: the point of his T-pose, inside him, where all of it hides. at and turn: where it hangs on that bone in his T-pose, turned about z, then y, then x, in radians. tome: cover, its boards; pages, half its paper; corner, its silver corners; sigil, the mark on its front cover and the stroke of it, in the mark's units; bands, the silver across its spine, each how far up and how wide; lean, how many degrees its open covers stand up; fold, how far up its pages meet over the spine, a share of their thickness. quill: nib and shaft, rings, each how far up and its radius; vane, its feather, rows of how far up and how wide to the left and the right; bend, how far aside its top is. line: the marks of his face he writes (face.json), each where its middle is, how tall they are, and their stroke in the marks' units. colours: each part's colour as sRGB hex, whatever light it stands in, and its glow in his glyphs' colour, as a screen's grey where 1 is the whole glow; laid out in pictures of side x side swatches, size pixels each way. All rights reserved: see NOTICE.",
+  "about": "What Fritz works with, as data the generic build scripts read (plan 18, M5; fritz_props.py): his tome, his quill, the line of glyphs he writes in the air, and his watch on its chain. Metres, and degrees for lean and opens. bone: whose each is. inside: the point of his T-pose, inside him, where all of it hides. at and turn: where it hangs on that bone in his T-pose, turned about z, then y, then x, in radians. tome: cover, its boards; pages, half its paper; corner, its silver corners; sigil, the mark on its front cover and the stroke of it, in the mark's units; bands, the silver across its spine, each how far up and how wide; lean, how many degrees its open covers stand up; fold, how far up its pages meet over the spine, a share of their thickness. quill: nib and shaft, rings, each how far up and its radius; vane, its feather, rows of how far up and how wide to the left and the right; bend, how far aside its top is. line: the marks of his face he writes (face.json), each where its middle is, how tall they are, and their stroke in the marks' units. watch: its radius, how thick its case is, and, as shares of its radius, the ring its chain is on, how tall its numerals are, and its hands, each the hour it points to, how long and half how wide; numerals, the marks at one to twelve, their stroke in the marks' units; lid, how far over the dial, how thick, how many degrees it opens, and its sigil. chain: inside, in his vest's pocket; ring, where its other end is, in his T-pose, as his hand has the watch at the pocket, half way up and held (acts.test.ts checks them against his clip); sag, how far it hangs, a share of its length. colours: each part's colour as sRGB hex, whatever light it stands in, and its glow in his glyphs' colour, as a screen's grey where 1 is the whole glow; laid out in pictures of side x side swatches, size pixels each way. All rights reserved: see NOTICE.",
   "tome": {
     "bone": "leftHand", "inside": [0.876, 1.5285, -0.002],
     "at": [0.922, 1.5065, 0.0028], "turn": [1.571, -0, -1.058],
@@ -23,11 +23,24 @@
               ["key", [-0.48, 1.585, 0.415]]],
     "size": 0.1, "stroke": 2.8
   },
+  "watch": {
+    "bone": "rightHand", "inside": [-0.876, 1.5285, -0.002],
+    "at": [-0.9361, 1.4584, 0.0646], "turn": [-1.102, 0.051, 1.362],
+    "radius": 0.048, "thick": 0.014, "ring": 0.24,
+    "numerals": ["dot", "dot", "key", "dot", "dot", "gate", "dot", "dot", "fork", "dot", "dot", "spire"],
+    "numeral": 0.34, "stroke": 2.8, "hands": [[10.2, 0.4, 0.05], [2, 0.6, 0.035]],
+    "lid": {"gap": 0.0035, "thick": 0.004, "opens": 128, "sigil": {"mark": "bow", "size": 1.15, "stroke": 2.2}}
+  },
+  "chain": {
+    "bone": "spine", "inside": [0.034, 1.3, 0.085],
+    "ring": [[0.0724, 1.3926, 0.0706], [0.0909, 1.3542, 0.2342], [0.0093, 1.4576, 0.3411]],
+    "sag": 0.12, "links": 22, "wide": 0.007
+  },
   "colours": {
     "size": 64, "side": 4,
     "swatches": {
-      "tome": ["#33265e", 0], "spine": ["#241a45", 0], "silver": ["#c9c6d4", 0], "page": ["#cfc8e4", 0.45],
-      "shaft": ["#b9b4cc", 0], "feather": ["#1d1a26", 0], "ink": ["#000000", 1], "faint": ["#000000", 0.6]
+      "tome": ["#33265e", 0], "spine": ["#241a45", 0], "silver": ["#c9c6d4", 0], "steel": ["#8f8aa6", 0],
+      "page": ["#cfc8e4", 0.45], "shaft": ["#b9b4cc", 0], "feather": ["#1d1a26", 0], "ink": ["#000000", 1], "faint": ["#000000", 0.6]
     }
   }
 }

@@ -205,7 +205,7 @@ describe("Settings › Model's turntable", () => {
     const chosen = () => view.getAllByRole("radio").filter((r) => r.getAttribute("aria-checked") === "true").map((r) => r.textContent);
     expect(chosen()).toEqual(["Standing"]);
     const doing = within(view.getByRole("radiogroup", { name: "What he does" }));
-    expect(doing.getAllByRole("radio").map((r) => r.textContent)).toEqual(["Bow", "Listen", "Read", "Write"]);
+    expect(doing.getAllByRole("radio").map((r) => r.textContent)).toEqual(["Bow", "Listen", "Read", "Write", "Check the time"]);
     for (const { id, label } of DOES) {
       fireEvent.click(doing.getByRole("radio", { name: label }));
       expect(f.strike).toHaveBeenLastCalledWith(DOES.find((d) => d.id === id));

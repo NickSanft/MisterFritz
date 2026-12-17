@@ -35,12 +35,16 @@
  *   newer press's, is the listening turn's notice); over a reply the brain
  *   is still giving it is that reply's notice, the reply kept; with
  *   nothing running it shows on its own.
+ * - A reminder that has fired (reminders.ts, which says when it may show) is
+ *   a turn of the page's own too, over as it begins: what he says is its
+ *   reply, and he looks at his watch. Never over a turn that is still on.
  *
  * `revision` changes whenever what the bubble shows changes, and only then,
  * so the page writes and measures text only when it must.
  */
 import type { MoodName, ServerFrame, TurnState } from "../shared/protocol";
 import { workOf, type ActName } from "./acts";
+import { REMINDER_PREFIX, type Given } from "./reminders";
 
 export type Phase = TurnState;
 
@@ -57,8 +61,10 @@ export interface TurnView {
   heard: string | null;
   /** His mood for the reply, the newest the brain told (its `mood`). */
   mood: MoodName | null;
-  /** What he does while a tool runs. */
+  /** What he does while a tool runs, or for a reminder. */
   act: ActName | null;
+  /** When a reminder came, if that was a while ago. */
+  late: string | null;
   /** Over: done, failed or lost. */
   ended: boolean;
   revision: number;
@@ -69,15 +75,17 @@ export type TurnEvent =
   | { kind: "frame"; frame: ServerFrame }
   | { kind: "lost" }
   | { kind: "listening"; press: number }
-  | { kind: "unheard"; why: string; press?: number };
+  | { kind: "unheard"; why: string; press?: number }
+  | ({ kind: "reminder" } & Given);
 
 /** A turn the page made itself, not the brain's: no frame's id is ever
- * one, since the brain's are UUIDs. A press's listening turn, or a notice
- * of why something went unheard. */
+ * one, since the brain's are UUIDs. A press's listening turn, a notice of
+ * why something went unheard, or a reminder. */
 export const PRESS_PREFIX = "ptt-";
 export const NOTE_PREFIX = "note-";
 export const isLocal = (turnId: string | null): boolean =>
-  turnId !== null && (turnId.startsWith(PRESS_PREFIX) || turnId.startsWith(NOTE_PREFIX));
+  turnId !== null && [PRESS_PREFIX, NOTE_PREFIX, REMINDER_PREFIX].some((p) => turnId.startsWith(p));
+export const isReminder = (turnId: string | null): boolean => turnId !== null && turnId.startsWith(REMINDER_PREFIX);
 /** The press a listening turn is for, or null. */
 export function pressOf(turnId: string | null): number | null {
   if (turnId === null || !turnId.startsWith(PRESS_PREFIX)) return null;
@@ -96,6 +104,7 @@ export const INITIAL: TurnView = Object.freeze({
   heard: null,
   mood: null,
   act: null,
+  late: null,
   ended: true,
   revision: 0,
 });
@@ -139,38 +148,12 @@ export function cancelFirst(v: TurnView): string | null {
 export function reduce(v: TurnView, e: TurnEvent): TurnView {
   switch (e.kind) {
     case "asked":
-      return {
-        turnId: e.turnId,
-        phase: "thinking",
-        reply: "",
-        progress: null,
-        apology: null,
-        pictures: 0,
-        interrupted: false,
-        heard: null,
-        mood: null,
-        act: null,
-        ended: false,
-        revision: v.revision + 1,
-      };
+      return { ...INITIAL, turnId: e.turnId, phase: "thinking", ended: false, revision: v.revision + 1 };
     case "lost":
       if (v.turnId === null || v.ended || isLocal(v.turnId)) return v;
       return next(v, { apology: LOST_APOLOGY, progress: null, act: null, phase: "idle", ended: true });
     case "listening":
-      return {
-        turnId: `${PRESS_PREFIX}${e.press}`,
-        phase: "listening",
-        reply: "",
-        progress: null,
-        apology: null,
-        pictures: 0,
-        interrupted: false,
-        heard: null,
-        mood: null,
-        act: null,
-        ended: false,
-        revision: v.revision + 1,
-      };
+      return { ...INITIAL, turnId: `${PRESS_PREFIX}${e.press}`, phase: "listening", ended: false, revision: v.revision + 1 };
     case "unheard":
       // A reply the brain is still giving is kept: why is its notice.
       if (!v.ended && !isLocal(v.turnId)) return next(v, { progress: e.why });
@@ -189,6 +172,9 @@ export function reduce(v: TurnView, e: TurnEvent): TurnView {
         apology: e.why,
         revision: v.revision + 1,
       };
+    case "reminder":
+      if (!v.ended) return v;
+      return { ...INITIAL, turnId: `${REMINDER_PREFIX}${e.id}`, reply: e.text, late: e.late, act: "watch", revision: v.revision + 1 };
     case "frame":
       return frame(v, e.frame);
   }

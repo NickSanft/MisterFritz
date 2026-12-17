@@ -239,6 +239,8 @@ describe("his own body", () => {
 const PROPS: Record<string, string[]> = {
   Tome: ["prop_tome", "tome_open", "page_lift", "page_turn"],
   Quill: ["prop_quill"],
+  Watch: ["prop_watch", "watch_open", "watch_swing"],
+  Chain: ["prop_chain", "chain_drawn", "chain_swing"],
   Writing: ["prop_line", ...design("props").line.marks.map((_: unknown, n: number) => `line_${n + 1}`)],
 };
 

@@ -57,10 +57,12 @@ coat's tails, which swing on VRM spring bones.
   out anew (`hang`, `stretch`), that is its disc's shape (`fritz_rig.py`),
   and a morph target. No Blender either.
 - `fritz_props.py`: what he works with, from `design/props.json` and his
-  marks in `design/face.json`: a tome, a quill and the line of glyphs he
-  writes. Each is a mesh of its own on one bone, and all of it is at one
+  marks in `design/face.json`: a tome, a quill, the line of glyphs he
+  writes, and a watch on its chain. Each is a mesh of its own on one bone, and all of it is at one
   point inside him until a custom expression moves it into place, by a morph
-  of the same name (`prop_tome`, then `tome_open`). Plain Python too.
+  of the same name (`prop_tome`, then `tome_open`). A morph goes straight, so
+  what goes round something (his watch's lid, its chain's end in his hand) has
+  a second one that takes it out to where it is half way. Plain Python too.
 - `fritz_clips.py`: his clips, from `design/clips.json` (*His clips*, below).
   No Blender, so CI builds them again and compares
   (`tests/test_model_clips.py`).
@@ -95,12 +97,15 @@ Any Python will do, with nothing installed.
 `desktop/src/avatar/acts.test.ts` plays each file on his own body, the way
 there and the way out of it at any moment included: all of him must stay in his window and below
 his bubble, and `acts.ts` records how far out he gets. A clip that goes once
-begins and ends as he stands, and is under 3 s long. One that loops ends as it
+begins and ends as he stands, and is under 3 s long, or 6 s for a look at his
+watch. One that loops ends as it
 was at the moment `acts.ts` has it go round from, what comes before that being
 how he takes up his work: it may last 8 s, so that he doesn't turn a page every
 other second. None moves his eyes, his mouth or his face: those are the desk's.
 The same tests put his right hand round his tome at every frame, never through
-it, and his quill's nib at each glyph as it comes.
+it, his quill's nib at each glyph as it comes, and his watch's ring at the end
+of its chain, all the way up and down. After a change to how he takes his watch
+up, `ring` in `design/props.json` is where that has to be.
 
 They play on a model of yours too, which mimes his work: it has no tome to
 bring out. It hangs its arms a little further out than

@@ -100,8 +100,21 @@ head or not (`src/avatar/pace.ts`). He bows as he first appears and as
 you open his prompt, and leans in with a hand to his ear while you hold
 push-to-talk (`src/avatar/acts.ts`). While he looks something up
 he reads from a tome, and while he writes something down, a line of glyphs in
-the air with a quill, until his next words. With no motion he does none of
-it, nor in a window arranged too narrow for it. The parchment grain (`theme.grain`) is on the control
+the air with a quill, until his next words. For your diary and your
+reminders he takes his watch out of his vest's pocket, once, and puts it back.
+With no motion he does none of it, nor in a window arranged too narrow for it.
+
+A reminder that fires while the desk is connected shows in his bubble too, as
+well as wherever else it goes, with a look at his watch. He never says it
+aloud, so it stays up for half a minute. It waits for the answer he is giving,
+and for that to have been up long enough to read
+(`src/avatar/reminders.ts`); and while he is hidden, under a fullscreen app or
+behind the lock screen, it waits until he is back, and then says when it came.
+One you talk over in its first three seconds comes back after. Of one that
+repeats, only the newest waits. Those still waiting when the desk is closed are
+gone.
+
+The parchment grain (`theme.grain`) is on the control
 window and the study scene (below), never on him.
 
 The tray's *Settings…* opens the control window: his brain (where it is,
@@ -945,7 +958,7 @@ It also has him to turn round: drag him, or use *Front*, *Side* and *Back*;
 **+** comes closer, and then a drag up or down moves over him. It is he who
 turns, so his coat's tails swing. The poses bend what is hard to make (his
 shoulders, elbows and hands) and are only for looking at: he never takes one
-on the desktop. *Bow*, *Listen*, *Read* and *Write* are his own animations,
+on the desktop. *Bow*, *Listen*, *Read*, *Write* and *Check the time* are his own animations,
 the ones he does on the desktop (above), each over and over until you choose
 something else, and whatever the motion is set to. He is drawn with the desk's
 own lights, tint and motion

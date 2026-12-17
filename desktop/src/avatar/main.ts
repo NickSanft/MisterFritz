@@ -28,6 +28,9 @@
  * prompt opens (`avatar:greet`), and leans in to listen while push-to-talk
  * is held. The same tick asks the director, which plays his clips.
  *
+ * Reminders (reminders.ts, plan 18 M5): one that has fired shows in his
+ * bubble, never spoken, once nothing else does, and he looks at his watch.
+ *
  * His face (face.ts, PR 11): the shown turn's mood, from the brain's `mood`
  * frame, eases in on his model while the bubble stands and out as it goes.
  */
@@ -84,7 +87,8 @@ import { BubbleClock, anchorAbove, charCount, plainText } from "./bubble";
 import { createBubble } from "./BubbleView";
 import { watchMuted } from "./muted";
 import { LevelMeter } from "./meter";
-import { INITIAL, cancelFirst, pressOf, reduce, type TurnEvent, type TurnView } from "./state";
+import { REMINDER_HOLD_MS, Reminders } from "./reminders";
+import { INITIAL, cancelFirst, isReminder, pressOf, reduce, type TurnEvent, type TurnView } from "./state";
 import { loadAs, shipped, wear } from "./wear";
 import { HitPublisher, shapeNow, stamped } from "./hitShape";
 import { fetchPage, hitArgs, sendHitRects } from "./hitWire";
@@ -158,6 +162,7 @@ let muted = false;
 const meter = new LevelMeter();
 const bubble = createBubble(document);
 const bubbleClock = new BubbleClock();
+const reminders = new Reminders();
 /** His voice: the brain's sentences, spoken by the shell, played here. */
 const speech = new Speech({ audio: () => new AudioContext(), speak: (text) => speakSentence(text), clock: browserClock });
 /** His mouth, from what his voice plays. */
@@ -203,7 +208,8 @@ function apply(e: TurnEvent): void {
   if (turn === was) return;
   if (turn.turnId !== was.turnId) bubbleClock.show();
   if (turn.ended && (!was.ended || turn.turnId !== was.turnId)) {
-    bubbleClock.end(charCount(plainText(turn.reply)) + charCount(turn.apology ?? ""));
+    const chars = charCount(plainText(turn.reply)) + charCount(turn.apology ?? "");
+    bubbleClock.end(chars, isReminder(turn.turnId) ? REMINDER_HOLD_MS : 0);
   }
 }
 
@@ -225,6 +231,7 @@ function ask(text: string): boolean {
 for (const type of ["state", "token", "progress", "done", "error", "stt", "mood"] as const) {
   companion.on(type, (frame) => apply({ kind: "frame", frame }));
 }
+companion.on("reminder", (frame) => reminders.hear(frame.schedule_id, frame.text));
 // His sentences, for the turn shown only: a cancelled turn's last ones
 // still come after a barge-in.
 companion.on("speak", (frame) => {
@@ -364,7 +371,9 @@ function direct(dt: number, a: VrmActor): void {
   }
   const act = director.tick(dt, {
     listening: listening(),
-    work: turn.act,
+    // A reminder's turn is over as it begins, so its bubble says for how long.
+    work: bubbleClock.standing ? turn.act : null,
+    turn: turn.turnId,
     busy: !turn.ended || speech.busy,
     motion: motionFactor,
     room: roomBeside(window.innerWidth, window.innerHeight),
@@ -380,6 +389,8 @@ const loop = new PacedLoop((dt) => {
   const aloud = turn.heard !== null && companion.speaks();
   const silent = !turn.ended && !aloud && turn.phase !== "speaking" && !speech.busy;
   const murmur = words.sample(dt * 1000, silent ? turn.reply.length : null);
+  const due = reminders.tick(dt, { turnId: turn.turnId, ended: turn.ended, speaking: speech.busy, standing: bubbleClock.standing });
+  if (due) apply({ kind: "reminder", ...due });
   // The shown turn's mood while its bubble stands; his resting face after.
   face.set(bubbleClock.standing ? turn.mood : null);
   face.tick(dt * 1000);

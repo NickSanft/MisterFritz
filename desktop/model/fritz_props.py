@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Nick Sanft
 """What he works with (plan 18, M5): a tome that opens and whose page turns,
-a quill, and the line of glyphs he writes in the air.
+a quill, the line of glyphs he writes in the air, and a watch with a lid, on
+a chain to his vest's pocket.
 
 Each is a mesh of its own, wholly one bone's, and unseen until a clip brings
 it out: as his file has it, all of it is at one point inside him. A custom
@@ -23,6 +24,7 @@ from fritz_mesh import Mesh
 NAME = "GlyphProps"     # their material: what is lit on them takes his glyphs' colour
 PROUD = 0.0006          # how far what lies on a cover stands off it, in metres
 SHAFT_SIDES = 4
+ROUND = 24              # sides of what is round on his watch
 FAINT = 0.6             # a mark's line with less alpha than this is the fainter ink
 
 
@@ -100,6 +102,11 @@ def drawn(m, face, mark, stroke, place, tags, both=False):
                 loop = at[i:j]
                 area = sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(loop, loop[1:] + loop[:1]))
                 sheet(m, [place(*p) for p in (loop if area > 0 else loop[::-1])], tag, both)
+
+
+def disc(radius, z, sides=ROUND):
+    """Points round (0, 0, z), counterclockwise seen from over it."""
+    return [(radius * math.cos(2 * math.pi * k / sides), radius * math.sin(2 * math.pi * k / sides), z) for k in range(sides)]
 
 
 # --- his props ---------------------------------------------------------------
@@ -187,6 +194,70 @@ def written(w, face, size=1):
     return m
 
 
+def watch(w, face, lid=0):
+    """His watch, its dial's middle at (0, 0, 0): x to the right of who reads
+    it, y up to its twelve and z out of it. Its lid, hinged at its twelve,
+    lies over the dial, or is this many degrees open. Its crown, and the ring
+    its chain is on, are at its nine."""
+    m, r, thick = Mesh(), w["radius"], w["thick"]
+    solid(m, [disc(r * 0.8, -thick), disc(r, -thick * 0.6), disc(r, 0)], "silver")
+    sheet(m, [(-x, y, z) for x, y, z in disc(r * 0.62, -thick - PROUD)], "steel")
+    sheet(m, disc(r * 0.86, PROUD), "page")
+    unit = r * w["numeral"] / face["cell"]
+    for hour, mark in enumerate(w["numerals"], 1):
+        x, y = (r * 0.64 * c for c in (math.sin(hour * math.pi / 6), math.cos(hour * math.pi / 6)))
+        drawn(m, face, mark, w["stroke"], lambda u, v: (x + u * unit, y + v * unit, 2 * PROUD), ("spine", "spine"))
+    for n, (hour, long, wide) in enumerate(w["hands"], 3):
+        s, c = math.sin(hour * math.pi / 6), math.cos(hour * math.pi / 6)
+        sheet(m, [(r * (x * c + y * s), r * (y * c - x * s), n * PROUD)
+                  for x, y in ((0, -0.14), (wide, 0), (0, long), (-wide, 0))], "tome")
+
+    a = math.radians(lid)
+
+    def turned(points):
+        return [(x, r + (y - r) * math.cos(a) + z * math.sin(a), z * math.cos(a) - (y - r) * math.sin(a)) for x, y, z in points]
+
+    under, over = w["lid"]["gap"], w["lid"]["gap"] + w["lid"]["thick"]
+    solid(m, [turned(p) for p in (disc(r, under), disc(r, (under + over) / 2), disc(r * 0.84, over))], "silver")
+    sheet(m, turned(disc(r * 0.76, over + PROUD)), "steel")
+    mark = w["lid"]["sigil"]
+    unit = r * mark["size"] / face["cell"]
+    drawn(m, face, mark["mark"], mark["stroke"], lambda u, v: turned([(u * unit, v * unit, over + 2 * PROUD)])[0], ("silver", "silver"))
+
+    stem, crown, ring = -thick / 2, r * 1.16, r * w["ring"]
+    solid(m, [[(-x, r * 0.1 * math.sin(k * math.pi / 3), stem + r * 0.1 * math.cos(k * math.pi / 3)) for k in range(6)]
+              for x in (r * 0.98, crown)], "silver")
+    inner, outer = ([(x - crown - ring * 0.8, y, z) for x, y, z in disc(of, stem, 10)] for of in (ring * 0.66, ring))
+    for k in range(10):
+        j = (k + 1) % 10
+        sheet(m, [inner[k], outer[k], outer[j], inner[j]], "silver", both=True)
+    return m
+
+
+def chain(c, to):
+    """His watch's chain, from in his vest's pocket to where its ring is,
+    hanging by a share `sag` of how far that is. Its links lean to one side
+    and the other by turns, so none is ever seen on its edge for long."""
+    m, span = Mesh(), rig._sub(to, c["inside"])
+    sag = c["sag"] * rig._length(span)
+
+    def at(f):
+        x, y, z = rig._add(c["inside"], rig._mul(span, f))
+        return x, y - 4 * sag * f * (1 - f), z
+
+    for k in range(c["links"]):
+        a, b = at(k / c["links"]), at((k + 1) / c["links"])
+        along = rig._sub(b, a)
+        level = rig._unit(rig._cross(along, (0, 1, 0)))
+        upright = rig._unit(rig._cross(level, along))
+        across = rig._unit((rig._sub if k % 2 else rig._add)(level, upright))
+        # Each reaches a little into the next.
+        row = [(rig._add(a, rig._mul(along, f)), rig._mul(across, c["wide"] / 2 * wide))
+               for f, wide in ((-0.12, 0.4), (0.2, 1), (0.8, 1), (1.12, 0.4))]
+        sheet(m, [rig._add(p, s) for p, s in row] + [rig._sub(p, s) for p, s in row[::-1]], ("silver", "steel")[k % 2], both=True)
+    return m
+
+
 def props(data, face):
     """Everything he works with."""
     t, q, w = data["tome"], data["quill"], data["line"]
@@ -206,4 +277,23 @@ def props(data, face):
     line.morph("prop_line", points)
     for name, its in whole.marks.items():
         line.morph(name, [whole.verts[i] if its[0] <= i <= its[-1] else p for i, p in enumerate(points)], points)
-    return [book, pen, line]
+
+    # What goes round something isn't taken straight there, or it would cut
+    # the corner, and his watch's lid shrink on its way: another morph has it
+    # where it is half way. The lid swings round its hinge, and the chain's
+    # end goes up with his hand.
+    def swung(prop, name, half, a, b):
+        prop.morph(name, half, [rig._mul(rig._add(p, q), 0.5) for p, q in zip(a, b)])
+
+    d, c = data["watch"], data["chain"]
+    shut, half, opened = (placed(d, watch(d, face, d["lid"]["opens"] * f).verts) for f in (0, 0.5, 1))
+    clock = Prop("Watch", d, watch(d, face))
+    clock.morph("prop_watch", shut)
+    clock.morph("watch_open", opened, shut)
+    swung(clock, "watch_swing", half, shut, opened)
+    first, half, last = (chain(c, to).verts for to in c["ring"])
+    links = Prop("Chain", c, chain(c, c["ring"][0]))
+    links.morph("prop_chain", first)
+    links.morph("chain_drawn", last, first)
+    swung(links, "chain_swing", half, first, last)
+    return [book, pen, line, clock, links]
