@@ -29,7 +29,7 @@ export interface Act extends Required<Omit<Play, "clip">> {
 }
 
 export const ACTS: Readonly<Record<ActName, Act>> = Object.freeze({
-  bow: Object.freeze({ loop: false, head: true, fade: 0.25, reach: 0.23 }),
+  bow: Object.freeze({ loop: false, head: true, fade: 0.25, reach: 0.235 }),
   // Held still, so its easing is his whole way there and back.
   listen: Object.freeze({ loop: true, head: true, fade: 0.5, reach: 0.25 }),
 });

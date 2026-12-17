@@ -254,6 +254,14 @@ passes. Lowering his arms leaves each shoulder ring 0.92 of its T-pose
 girth, by the helper bones there; on the M1 block-out, without them, it was
 0.88.
 
+At his elbow the helper bone turns nearly the whole ring of his sleeve, and
+nearly all of the sleeve's bend is within about 4.5 cm of it: `fold`
+(`design/garments.json`) places the cage's rings either side, which
+subdividing then spreads a little. So his arm turns a corner, and at the
+corner keeps over nine tenths of its thickness however far it bends, and
+over three quarters just beside it. Blended over the arm's whole length, it
+curved like a hose, and in his bow he lost over a quarter of his elbow.
+
 ### If headless export ever fails
 
 Plan 18's gate: build with `--save-blend`, open the `.blend` in Blender's own

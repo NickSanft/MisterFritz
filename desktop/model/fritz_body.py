@@ -238,16 +238,22 @@ def sleeve(m, table, garments, js, fit, start):
         run = new
 
     ring("shoulderL", "elbowL", 0.0, "coat", mark="shoulderL", pad=g["pad"])
-    for f in (0.14, 0.34):                      # past the bend already
+    # Past his shoulder's bend already, and then short of his elbow's: the
+    # sleeve turns a corner there, its bend nearly all between the cage's rings
+    # at `fold` either side, rather than curving like a hose. The three rings
+    # in the middle turn half as far, and so keep their girth.
+    upper, fore = (math.dist(js[a][:3], js["elbowL"][:3]) for a in ("shoulderL", "wristL"))
+    fold = g["fold"]
+    for f in (0.14, 0.34, 0.62, 1 - fold / upper):
         ring("shoulderL", "elbowL", f, "coat", bones={"leftUpperArm": 1.0})
-    for f in (0.6, 0.86):
-        ring("shoulderL", "elbowL", f, "coat")
+    ring("shoulderL", "elbowL", 1 - fold / 6 / upper, "coat")
     ring("elbowL", "wristL", 0.0, "coat", mark="elbowL")
     _, rx, rz, _ = rig.station(js, "elbowL", "wristL", ends)
     ease = (g["rx"] - rx, g["rz"] - rz)         # the sleeve's room at its end, none at his elbow
-    for f in (0.16, 0.42, 0.68):
+    below = {"leftLowerArm": 1.0}
+    for f, bones in ((fold / 6 / fore, None), (fold / fore, below), (0.42, below), (0.68, None)):
         _, rx, rz, _ = rig.station(js, "elbowL", "wristL", f)
-        ring("elbowL", "wristL", f, "coat", (rx + ease[0] * f / ends, rz + ease[1] * f / ends))
+        ring("elbowL", "wristL", f, "coat", (rx + ease[0] * f / ends, rz + ease[1] * f / ends), bones=bones)
     ring("elbowL", "wristL", ends, "coat", (g["rx"], g["rz"]), sharp=True)
     ring("elbowL", "wristL", ends, "coat", (cuffs["rx"], cuffs["rz"]), sharp=True)
     ring("elbowL", "wristL", cuff, "cuff", (cuffs["rx"], cuffs["rz"]), sharp=True)

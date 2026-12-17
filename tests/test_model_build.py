@@ -449,7 +449,7 @@ class TestTheWeights(unittest.TestCase):
         self.assertWeights(rig.weights_between("shoulderL", "elbowL", 0.25),
                            {"leftShoulder": 0.125, "leftUpperArmHelper": 0.25, "leftUpperArm": 0.625})
         self.assertWeights(rig.weights_between("shoulderL", "elbowL", 0.75),
-                           {"leftUpperArm": 0.625, "leftLowerArmHelper": 0.25, "leftLowerArm": 0.125})
+                           {"leftUpperArm": 0.525, "leftLowerArmHelper": 0.45, "leftLowerArm": 0.025})
         self.assertWeights({b: w for b, w in rig.weights_between("shoulderL", "elbowL", 1.0).items() if w}, elbow)
 
     def test_a_station_lies_between_its_landmarks(self):

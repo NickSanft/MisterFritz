@@ -28,7 +28,7 @@
     "seat": {"hips": 0.65, "leftUpperLeg": 0.35},
     "armhole": {"upperChest": 0.5, "leftShoulder": 0.5},
     "shoulderL": {"leftShoulder": 0.25, "leftUpperArmHelper": 0.5, "leftUpperArm": 0.25},
-    "elbowL": {"leftUpperArm": 0.25, "leftLowerArmHelper": 0.5, "leftLowerArm": 0.25},
+    "elbowL": {"leftUpperArm": 0.05, "leftLowerArmHelper": 0.9, "leftLowerArm": 0.05},
     "wristL": {"leftLowerArm": 0.5, "leftHand": 0.5},
     "knucklesL": {"leftHand": 1.0},
     "fingertipsL": {"leftHand": 1.0},

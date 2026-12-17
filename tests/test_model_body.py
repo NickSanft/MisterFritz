@@ -505,6 +505,50 @@ class TestHisBody(unittest.TestCase):
                 seen += 1
         self.assertGreaterEqual(seen, 24)
 
+    def bent(self, degrees):
+        """His coat's points with his left forearm bent forward this far, its
+        helper bone half as far, as the desk skins him."""
+        at = self.js["elbowL"][:3]
+
+        def turned(p, a):
+            x, z = p[0] - at[0], p[2] - at[2]
+            return (at[0] + x * math.cos(a) - z * math.sin(a), p[1], at[2] + x * math.sin(a) + z * math.cos(a))
+
+        out = []
+        for p, w in zip(self.parts["coat"].verts, self.parts["coat"].weights):
+            moved = {"leftLowerArm": turned(p, math.radians(degrees)), "leftLowerArmHelper": turned(p, math.radians(degrees / 2))}
+            out.append(tuple(sum(w[b] * moved.get(b, p)[k] for b in w) for k in range(3)))
+        return out
+
+    def test_his_elbow_keeps_its_thickness_when_bent(self):
+        """Blended over the length of his arm, the sleeve curved like a hose,
+        and bent as he listens it lost over a third of its thickness."""
+        x, fold = self.js["elbowL"][0], self.g["sleeve"]["fold"]
+        rings = {}
+        for v, p in enumerate(self.parts["coat"].verts):
+            if abs(p[0] - x) < fold:
+                rings.setdefault(round(p[0] - x, 4), []).append(v)
+        self.assertEqual({len(ring) for ring in rings.values()}, {24})
+        self.assertTrue(min(rings) < 0 < max(rings) and 0 in rings, sorted(rings))
+
+        def thick(ring, degrees):
+            points = self.bent(degrees)
+            return max(math.dist(points[a], points[b]) for a in ring for b in ring)
+
+        self.assertAlmostEqual(thick(rings[0], 0), 2 * self.js["elbowL"][4], delta=0.001)
+        for degrees in (45, 90, 124, 149):      # the last two, his bow and his listening
+            for off, ring in rings.items():
+                # At the corner nearly all of it; beside it, where one bone
+                # gives way to the next, some goes however it is blended.
+                with self.subTest(bent=degrees, off=off):
+                    self.assertGreater(thick(ring, degrees), (0.75 if off else 0.9) * thick(ring, 0))
+        # And either side of the corner it is straight, one bone's alone.
+        for side, bone in ((-1, "leftUpperArm"), (1, "leftLowerArm")):
+            beyond = [w.get(bone, 0.0) for p, w in zip(self.parts["coat"].verts, self.parts["coat"].weights)
+                      if 1.3 * fold < side * (p[0] - x) < 0.1]
+            self.assertGreaterEqual(len(beyond), 24)
+            self.assertGreater(min(beyond), 0.999)
+
     def test_the_side_of_his_hip_goes_with_his_leg(self):
         """So a step or a bow doesn't fold his trousers at the fork alone."""
         m, seat = self.parts["trousers"], self.g["trousers"]["seat"]
