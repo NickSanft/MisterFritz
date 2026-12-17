@@ -58,11 +58,21 @@ coat's tails, which swing on VRM spring bones.
   and a morph target. No Blender either.
 - `fritz_props.py`: what he works with, from `design/props.json` and his
   marks in `design/face.json`: a tome, a quill, the line of glyphs he
-  writes, and a watch on its chain. Each is a mesh of its own on one bone, and all of it is at one
+  writes, a watch on its chain, the sigil he conjures with, and his second
+  hands. Each is a mesh of its own on one bone, and all of it is at one
   point inside him until a custom expression moves it into place, by a morph
   of the same name (`prop_tome`, then `tome_open`). A morph goes straight, so
   what goes round something (his watch's lid, its chain's end in his hand) has
   a second one that takes it out to where it is half way. Plain Python too.
+  His second hands are his own gloves again (`fritz_body.py`), with their
+  fingers as the data says, in a see-through material of their own,
+  `GlyphGhost`. They hide as a hundredth of their size and not as a point: a
+  morph carries no normals, and the light round their edges goes by those.
+  So there are two pairs, each made in the shape it comes out in: one traces
+  (`hands_trace`), and one is sent away (`hands_go`). Their faces are in the
+  order they are drawn in, the nearest first from the front, so no finger
+  shows through another. Two morphs take the first pair round a circle
+  (`hands_apart`, `hands_down`), as a clip's keys say.
 - `fritz_clips.py`: his clips, from `design/clips.json` (*His clips*, below).
   No Blender, so CI builds them again and compares
   (`tests/test_model_clips.py`).
@@ -84,8 +94,11 @@ What he does (a bow, a hand to his ear, a book read) is a VRM Animation file eac
 few poses and when he is in them, as angles; the script eases from one to the
 next, 30 times a second, and writes the files. A clip that `shows` something
 brings out what he works with too: `prop_tome` from nothing to whole, then
-`tome_open`. Nothing comes or goes in under a third of a second, since much of
-it is lit. After any change to it, to his bones, or to his props' names:
+`tome_open`. It eases from key to key there too, or goes on through one marked
+`"on"` without stopping, as his second hands do round their sigil. Nothing
+comes or goes in under a third of a second, since much of
+it is lit; and one that is cut short fades in its own time or the next one's,
+whichever is longer (`desktop/src/avatar/clips.ts`). After any change to it, to his bones, or to his props' names:
 
 ```powershell
 python desktop\model\fritz_clips.py
@@ -98,13 +111,16 @@ Any Python will do, with nothing installed.
 there and the way out of it at any moment included: all of him must stay in his window and below
 his bubble, and `acts.ts` records how far out he gets. A clip that goes once
 begins and ends as he stands, and is under 3 s long, or 6 s for a look at his
-watch. One that loops ends as it
+watch and 4 s for a snap of his fingers. One that loops ends as it
 was at the moment `acts.ts` has it go round from, what comes before that being
 how he takes up his work: it may last 8 s, so that he doesn't turn a page every
-other second. None moves his eyes, his mouth or his face: those are the desk's.
+other second. None moves his eyes, his mouth or his face: those are the
+desk's. One may have his face flare, which is a glow of its own (`flares` in
+`design/face.json`) on top of his mood's.
 The same tests put his right hand round his tome at every frame, never through
-it, his quill's nib at each glyph as it comes, and his watch's ring at the end
-of its chain, all the way up and down. After a change to how he takes his watch
+it, his quill's nib at each glyph as it comes, his watch's ring at the end
+of its chain, all the way up and down, and his second hands' fingertips on
+their ring as it opens, with the rest of them clear of him. After a change to how he takes his watch
 up, `ring` in `design/props.json` is where that has to be.
 
 They play on a model of yours too, which mimes his work: it has no tome to

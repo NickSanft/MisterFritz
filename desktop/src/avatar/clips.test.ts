@@ -132,7 +132,7 @@ for (const [rig, bytes] of [["VRM 1.0", () => placeholderBytes()], ["VRM 0.x", (
       expect(step()).toBeLessThan((1.6 * 12) / 7.5);
     });
 
-    it("comes and goes in the time it says, whatever the one before or after takes", async () => {
+    it("comes and goes in the time it says, or in the slower one's where one takes over from another", async () => {
       const { him, run, off } = await two();
       const lean = (deg: number, seconds: number) => clip(him, seconds, { neck: () => [0, 0, deg] });
       const at = () => apart(bone(him, "neck").quaternion, AHEAD);
@@ -143,8 +143,11 @@ for (const [rig, bytes] of [["VRM 1.0", () => placeholderBytes()], ["VRM 0.x", (
       expect(at()).toBeLessThan(7);
       run(8);
       expect(at()).toBeCloseTo(10, 4);
-      // Another comes in at its own pace, and goes at it.
+      // A quicker one over it waits for it to go, half a second still.
       him.play({ clip: lean(20, 2), loop: true });
+      run(FADE);
+      expect(at()).toBeGreaterThan(13);
+      expect(at()).toBeLessThan(17);
       run(FADE);
       expect(at()).toBeCloseTo(20, 4);
       him.play({ clip: lean(10, 2), loop: true, fade: 0.5 });

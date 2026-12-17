@@ -182,6 +182,37 @@ class TestTheTurns(unittest.TestCase):
         shares = [(1, 0.2), (2, 1), (3, 1)]
         self.assertEqual([round(clips.at(shares, t, clips.between), 9) for t in (0, 1, 1.5, 2, 2.5, 4)], [0.2, 0.2, 0.6, 1, 1, 1])
 
+    def test_it_goes_on_through_a_key_that_says_so(self):
+        """At one speed to either side of it, the speed its neighbours have
+        between them, and starting and stopping gently as ever."""
+        keys = [(0, 0), (1, 0.3, "on"), (3, 0.9, "on"), (4, 1), (5, 0)]
+        def at(t):
+            return clips.at(keys, t, clips.between)
+
+        def speed(t):
+            return (at(t + 1e-5) - at(t - 1e-5)) / 2e-5
+
+        self.assertEqual([round(at(t), 9) for t in (-1, 0, 1, 3, 4, 5, 6)], [0, 0, 0.3, 0.9, 1, 0, 0])
+        for t, want in ((1e-3, 0), (1, 0.9 / 3), (3, 0.7 / 3), (4 - 1e-3, 0), (4 + 1e-3, 0)):
+            self.assertAlmostEqual(speed(t), want, delta=3e-3, msg=t)
+            self.assertAlmostEqual(speed(t - 2e-5), speed(t + 2e-5), delta=1e-3)
+        self.assertGreater(min(speed(0.05 + i / 100) for i in range(390)), 0, "never back on its way there")
+        self.assertEqual(round(at(4.5), 9), 0.5, "and one between two that don't say so goes as it did")
+
+    def test_it_goes_on_past_no_key(self):
+        for up in ([(0, 0), (0.35, 1, "on"), (2, 0.9)], [(0, 0), (1, 0.95, "on"), (2, 1)], [(0, 0), (1, 0.05, "on"), (2, 1)],
+                   [(0, 1), (1, 0, "on"), (1.5, 0.1, "on"), (4, 1)], [(0, 0), (1, 0.5, "on"), (2, 0.5, "on"), (3, 1)]):
+            for keys in (up, [(t, 1 - v, *on) for t, v, *on in up]):
+                for (t0, a, *_), (t1, b, *_) in zip(keys, keys[1:]):
+                    way = [clips.at(keys, t0 + (t1 - t0) * i / 100, clips.between) for i in range(101)]
+                    self.assertTrue(all(min(a, b) - 1e-12 <= v <= max(a, b) + 1e-12 for v in way), (keys, t0))
+                    self.assertEqual(sorted(way, reverse=b < a), way, "nor back on its way to one")
+
+    def test_it_stops_at_one_beside_it_that_does_not_say_so(self):
+        keys = [(0, 0), (1, 0.3, "on"), (2, 0.6), (3, 1)]
+        for near in (1.99, 2.01):
+            self.assertLess(abs(clips.at(keys, near, clips.between) - 0.6), 2e-4, near)
+
 
 class TestWhatItRefuses(unittest.TestCase):
     KNOWN = {"head", "chest"}
@@ -227,9 +258,20 @@ class TestWhatItRefuses(unittest.TestCase):
             ([[0, -0.1], [1, 1]], "tome shows from 0 to 1"),
             ([[0, 0], [0.3, 1]], "tome comes or goes in less than 0.33 s"),
             ([[0, 0], [1, 1], [1.3, 0.5]], "tome comes or goes in less than 0.33 s"),
+            ([[0, 0], [0.2, 0.9, "on"], [1, 1]], "tome comes or goes in less than 0.33 s"),
+            ([[0, 0], [1, 1, "on"], [1.2, 0]], "tome comes or goes in less than 0.33 s"),
+            ([[0, 0], [0.1, 0.1, "on"], [0.3, 0.3]], "tome comes or goes in less than 0.33 s"),
+            ([[0, 1], [0.2, 0.1, "on"], [1, 0]], "tome comes or goes in less than 0.33 s"),
+            ([[0, 0], [0.15, 0.4, "on"], [0.3, 0]], "tome comes or goes in less than 0.33 s"),
+            ([[0, 0], [0.5, 0.5, "on"], [0.8, 0.5, "on"], [1, 0.6], [2, 0]], "tome comes or goes in less than 0.33 s"),
+            ([[0, 0, "on"], [1, 1]], "tome may go \"on\" through a key between its first and its last"),
+            ([[0, 0], [1, 1, "on"]], "tome may go \"on\" through a key between its first and its last"),
+            ([[0, 0], [1, 1, "off"], [2, 1]], "tome may go \"on\" through a key"),
+            ([[0, 0], [1, 1, "on", "on"], [2, 1]], "tome may go \"on\" through a key"),
         ):
             with self.subTest(why=why, keys=keys), self.assertRaisesRegex(ValueError, f"nod: {why}"):
                 shown(keys)
+        self.assertEqual(shown([[0, 0], [0.2, 0.2, "on"], [1, 1]]), {"tome": [(0, 0), (0.2, 0.2, "on"), (1, 1)]}, "soon through, but slowly")
         self.assertEqual(shown([[0, 1], [0.1, 1]]), {"tome": [(0, 1), (0.1, 1)]}, "staying as it is isn't coming or going")
         with self.assertRaisesRegex(ValueError, "nod: he works with no pen"):
             shown([[0, 0], [1, 1]], "pen")
@@ -245,10 +287,10 @@ class TestTheCommand(unittest.TestCase):
             out = Path(tmp) / "new" / "anims"
             code, said = self.run_it("--check", "--out", out)
             self.assertEqual(code, 1)
-            self.assertIn("bow.vrma, listen.vrma, read.vrma, watch.vrma, write.vrma", said)
+            self.assertIn("bow.vrma, conjure.vrma, listen.vrma, read.vrma, snap.vrma, watch.vrma, write.vrma", said)
             self.assertFalse(out.exists(), "--check writes nothing")
             self.assertEqual(self.run_it("--out", out)[0], 0)
-            self.assertEqual(self.run_it("--check", "--out", out), (0, "5 clips, up to date.\n"))
+            self.assertEqual(self.run_it("--check", "--out", out), (0, "7 clips, up to date.\n"))
             bow = out / "bow.vrma"
             bow.write_bytes(bow.read_bytes()[:-1] + b"!")
             (out / "jig.vrma").write_bytes(b"")

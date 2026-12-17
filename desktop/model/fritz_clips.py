@@ -70,22 +70,52 @@ def between(a, b, f):
     return a + (b - a) * f
 
 
+def along(keys, n, f):
+    """`f` of the way from one key of what shows to the next, where it goes
+    on through one or both of them without stopping: at the speed, there,
+    that the keys to either side have between them, or less where that would
+    take it past a key."""
+    def speed(i):
+        if not through(keys[i]) or turns(keys, i):
+            return 0
+        (t0, a), (t1, b), (t2, c) = (key[:2] for key in keys[i - 1:i + 2])
+        # Within three times the slope to either side, it never turns back.
+        return math.copysign(min(abs((c - a) / (t2 - t0)), 3 * abs((b - a) / (t1 - t0)), 3 * abs((c - b) / (t2 - t1))), c - a)
+
+    (t0, a), (t1, b) = keys[n][:2], keys[n + 1][:2]
+    u, v = (speed(i) * (t1 - t0) for i in (n, n + 1))
+    return a + f * (u + f * (3 * (b - a) - 2 * u - v + f * (u + v - 2 * (b - a))))
+
+
+def turns(keys, i):
+    """Whether what shows goes back from key `i`, or stays: no further on."""
+    before, at_, after = (key[1] for key in keys[i - 1:i + 2])
+    return (at_ - before) * (after - at_) <= 0
+
+
+def through(key):
+    """Whether what shows goes on through a key: one that says so."""
+    return len(key) > 2
+
+
 # --- clips -------------------------------------------------------------------
 
 def at(keys, t, mix=slerp):
     """How a bone is turned at `t`, by its keys: [(time, quaternion)]. Or
-    with `between`, how much of something shows: [(time, share)]."""
+    with `between`, how much of something shows: [(time, share)], and a
+    third part to a key if it goes on through it."""
     if t <= keys[0][0]:
         return keys[0][1]
-    for (t0, a), (t1, b) in zip(keys, keys[1:]):
+    for n, ((t0, a, *on), (t1, b, *more)) in enumerate(zip(keys, keys[1:])):
         if t <= t1:
-            return mix(a, b, ease((t - t0) / (t1 - t0)))
+            f = (t - t0) / (t1 - t0)
+            return along(keys, n, f) if on or more else mix(a, b, ease(f))
     return keys[-1][1]
 
 
 def in_turn(name, clip, what, keys):
     """Raises unless there are keys, one after another, within the clip."""
-    times = [t for t, _ in keys]
+    times = [t for t, *_ in keys]
     if len(times) < 2 or any(a >= b for a, b in zip(times, times[1:])) or times[0] < 0 or times[-1] > clip["seconds"]:
         raise ValueError(f"{name}: {what}'s keys must come one after another, within its {clip['seconds']} s: {times}")
 
@@ -97,9 +127,13 @@ def shown(name, clip, known):
         if what not in known:
             raise ValueError(f"{name}: he works with no {what}")
         in_turn(name, clip, what, keys)
-        if any(not 0 <= share <= 1 for _, share in keys):
+        if any(not 0 <= share <= 1 for _, share, *_ in keys):
             raise ValueError(f"{name}: {what} shows from 0 to 1: {keys}")
-        if any(a != b and t1 - t0 < SLOWEST_FLASH for (t0, a), (t1, b) in zip(keys, keys[1:])):
+        if any(key[2:] not in ([], ["on"]) for key in keys) or through(keys[0]) or through(keys[-1]):
+            raise ValueError(f"{name}: {what} may go \"on\" through a key between its first and its last: {keys}")
+        stops = [key[:2] for i, key in enumerate(keys) if not through(key) or turns(keys, i)]
+        if any(a != b and t1 - t0 < SLOWEST_FLASH for (t0, a), (t1, b) in zip(stops, stops[1:])) or any(
+                abs(b - a) * SLOWEST_FLASH > t1 - t0 for (t0, a, *_), (t1, b, *_) in zip(keys, keys[1:])):
             raise ValueError(f"{name}: {what} comes or goes in less than {SLOWEST_FLASH:.2f} s: {keys}")
     return {what: [tuple(k) for k in keys] for what, keys in clip.get("shows", {}).items()}
 
@@ -133,7 +167,7 @@ def tracks(clip, keys, mix=slerp):
     times = [i * clip["seconds"] / n for i in range(n + 1)]
     out = {}
     for what, ks in keys.items():
-        still = all(v == ks[0][1] for _, v in ks)
+        still = all(v == ks[0][1] for _, v, *_ in ks)
         out[what] = [(t, at(ks, t, mix)) for t in (times if not still else (0, clip["seconds"]))]
     return out
 
@@ -196,10 +230,12 @@ def vrma(name, clip, stands, bones, copyright, expressions=()):
 def build(design=rig.DESIGN):
     """Every clip's file, by its name."""
     said = rig.load("clips.json", design)
-    bones = [b for b in body.bones(rig.load("proportions.json", design), rig.load("garments.json", design)) if b["humanoid"]]
+    table, garments = rig.load("proportions.json", design), rig.load("garments.json", design)
+    bones = [b for b in body.bones(table, garments) if b["humanoid"]]
     copyright = rig.load("meta.json", design)["copyright"]
-    props = fritz_props.props(rig.load("props.json", design), rig.load("face.json", design))
-    expressions = [name for prop in props for name in prop.morphs]
+    face = rig.load("face.json", design)
+    props = fritz_props.props(rig.load("props.json", design), face, table, garments)
+    expressions = [*face["flares"], *(name for prop in props for name in prop.morphs)]
     return {f"{name}.vrma": vrma(name, clip, said["stands"], bones, copyright, expressions) for name, clip in said["clips"].items()}
 
 

@@ -202,7 +202,7 @@ export class VrmActor {
    * every tint starts from these, so tints never compound. */
   private readonly authored = new WeakMap<Toon, Authored>();
   /** Each layer of his face, with its own glow as the file has it. */
-  private readonly glyphs = new Map<Toon, THREE.Color>();
+  private readonly glyphs = new Map<Toon, { glow: THREE.Color; rim: THREE.Color }>();
   /** The tint now, and the colours an expression owns: three-vrm puts those
    * back to the file's every frame (its colour binds), so the tint is laid on
    * them again after each update. */
@@ -247,7 +247,7 @@ export class VrmActor {
     this.rest = restBands(vrm.scene, this.bounds());
     for (const m of this.toons()) {
       for (const speed of PICTURE_SPEEDS) if (m[speed] !== 0) this.moving.push({ m, speed, own: m[speed] });
-      if (GLYPH.test(m.name)) this.glyphs.set(m, m.emissive.clone());
+      if (GLYPH.test(m.name)) this.glyphs.set(m, { glow: m.emissive.clone(), rim: m.parametricRimColorFactor.clone() });
     }
   }
 
@@ -516,9 +516,11 @@ export class VrmActor {
     for (const m of this.toons()) {
       const glyph = this.glyphs.get(m);
       if (glyph) {
-        // No rim light: they are flat, so seen from the side it would lie
-        // over the whole of them.
-        m.emissive.copy(glyph).multiply(this.tint.accent);
+        // No rim light but their own, which only his second hands have: the
+        // rest are flat, so seen from the side it would lie over the whole
+        // of them.
+        m.emissive.copy(glyph.glow).multiply(this.tint.accent);
+        m.parametricRimColorFactor.copy(glyph.rim).multiply(this.tint.accent);
         continue;
       }
       let own = this.authored.get(m);

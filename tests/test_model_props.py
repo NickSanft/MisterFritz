@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from test_model_body import Exported, _module, closed, kit, palette, rig
+from test_model_body import Exported, _module, body, closed, kit, palette, rig
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL = ROOT / "desktop" / "model"
@@ -21,6 +21,10 @@ with mock.patch.object(sys, "path", [str(MODEL), *sys.path]):
 
 def design():
     return rig.load("props.json"), rig.load("face.json")
+
+
+def everything(data, face):
+    return props.props(data, face, rig.load("proportions.json"), rig.load("garments.json"))
 
 
 def normal(verts, face):
@@ -44,6 +48,29 @@ def parts(mesh):
             out.append((tag, [face]))
         n = max(n, max(face) + 1)
     return out
+
+
+def shows_through(points, triangles, step=0.003, apart=0.003):
+    """Seen from the front, as they are drawn one after another, each hiding
+    what is behind it from then on: how much of what they cover has two of
+    them blended, one at least so far behind the other."""
+    layers = {}
+    for (ax, ay, az), (bx, by, bz), (cx, cy, cz) in ([points[n] for n in t] for t in triangles):
+        area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
+        if area <= 1e-12:
+            continue        # its back
+        for i in range(math.ceil(min(ax, bx, cx) / step), math.floor(max(ax, bx, cx) / step) + 1):
+            for j in range(math.ceil(min(ay, by, cy) / step), math.floor(max(ay, by, cy) / step) + 1):
+                x, y = i * step, j * step
+                v = ((x - ax) * (cy - ay) - (cx - ax) * (y - ay)) / area
+                w = ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / area
+                if min(v, w, 1 - v - w) < 0:
+                    continue
+                z = az + v * (bz - az) + w * (cz - az)
+                drawn = layers.setdefault((i, j), [])
+                if not drawn or z > drawn[-1]:
+                    drawn.append(z)
+    return sum(max(zs) - min(zs) > apart for zs in layers.values()) / len(layers)
 
 
 class TestHisTome(unittest.TestCase):
@@ -313,17 +340,146 @@ class TestHisWatch(unittest.TestCase):
             self.assertLess(abs(lean), 0.1)
 
 
+class TestHisSigil(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.d, cls.face = design()
+        cls.s = cls.d["sigil"]
+        cls.m = props.sigil(cls.s, cls.face)
+        cls.at = [rig._sub(v, cls.s["at"]) for v in cls.m.verts]
+
+    def step(self, n):
+        return [(f, tag) for f, tag in zip(self.m.faces, self.m.tags) if f[0] in set(self.m.marks[f"sigil_{n}"])]
+
+    def test_all_of_it_faces_whoever_faces_him(self):
+        for f in self.m.faces:
+            x, y, z = normal(self.m.verts, f)
+            self.assertTrue(z > 0 and math.hypot(x, y) < 1e-9 * z, f)
+
+    def test_its_ring_is_whole_each_step_of_it_going_on_from_the_last_down_either_side(self):
+        r, wide, n = self.s["radius"], self.s["wide"], len(self.s["marks"])
+        for k in range(n):
+            pieces = [[self.at[i] for i in f] for f, _ in self.step(k + 1) if all(abs(math.hypot(*self.at[i][:2]) - r) < wide for i in f)]
+            self.assertEqual(len(pieces), 2 * props.ARC)
+            for side in (1, -1):
+                its = [math.degrees(math.atan2(side * x, y)) for p in pieces if side * sum(x for x, _, _ in p) > 0 for x, y, _ in p]
+                self.assertEqual((round(min(its), 6), round(max(its), 6)), (180 * k / n, 180 * (k + 1) / n))
+                self.assertEqual(len({round(a, 6) for a in its}), props.ARC + 1)
+            for x, y, _ in (c for p in pieces for c in p):
+                self.assertAlmostEqual(abs(math.hypot(x, y) - r), wide / 2)
+
+    def test_its_marks_stand_inside_the_ring_upright_and_one_of_each_to_a_side(self):
+        s, n = self.s, len(self.s["marks"])
+        for k in range(n):
+            its = [self.at[i] for f, _ in self.step(k + 1) for i in f if math.hypot(*self.at[i][:2]) < s["radius"] - s["wide"]]
+            for side in (1, -1):
+                half = [(x, y) for x, y, _ in its if side * x > 0]
+                a = (k + 0.5) * math.pi / n
+                x, y = side * s["radius"] * s["in"] * math.sin(a), s["radius"] * s["in"] * math.cos(a)
+                for u, v in half:
+                    self.assertLess(max(abs(u - x), abs(v - y)), s["size"] / 2 + 0.003, "where it belongs")
+                    self.assertGreater(math.hypot(u, v), s["radius"] * s["dim"], "clear of the dim ring")
+            left, right = ([(round(x - side * s["radius"] * s["in"] * math.sin(a), 6), round(y, 6)) for x, y, _ in its if side * x > 0] for side in (-1, 1))
+            self.assertEqual(sorted(left), sorted(right), "the same way round on either side, not its mirror image")
+
+    def test_his_own_is_its_middle_on_dark_ground(self):
+        s = self.s
+        out = [math.hypot(*self.at[i][:2]) for f, _ in self.step(len(s["marks"]) + 1) for i in f]
+        self.assertLess(max(out), s["radius"] * s["dim"])
+        self.assertGreater(max(out), s["middle"]["size"] * 0.3)
+        ground = [(tag, {round(math.hypot(*self.at[i][:2]), 6) for i in f}, self.at[f[0]][2])
+                  for f, tag in zip(self.m.faces, self.m.tags) if f[0] in set(self.m.marks["sigil_ground"])]
+        self.assertEqual([(tag, out) for tag, out, _ in ground], [
+            ("void", {round(s["radius"] + s["wide"], 6)}), ("dim", {round(s["radius"] * s["dim"], 6)}),
+            ("void", {round(s["radius"] * s["dim"] - s["wide"] / 2, 6)})])
+        depths = [z for _, _, z in ground]
+        self.assertEqual(sorted(depths), depths)
+        self.assertLess(depths[-1], 0, "behind what is drawn on it")
+
+    def test_not_open_its_pieces_are_where_the_hands_begin_them(self):
+        shut = props.sigil(self.s, self.face, False)
+        self.assertEqual((shut.faces, shut.tags, shut.marks), (self.m.faces, self.m.tags, self.m.marks))
+        r, n = self.s["radius"], len(self.s["marks"])
+        at = {name: {tuple(round(c, 6) for c in rig._sub(shut.verts[i], self.s["at"])[:2]) for i in its} for name, its in shut.marks.items()}
+        self.assertEqual((at["sigil_ground"], at[f"sigil_{n + 1}"]), ({(0, 0)}, {(0, 0)}))
+        for k in range(n):
+            a, b = k * math.pi / n, (k + 0.5) * math.pi / n
+            want = {(round(side * q * math.sin(c), 6) + 0.0, round(q * math.cos(c), 6)) for side in (1, -1) for q, c in ((r, a), (r * self.s["in"], b))}
+            self.assertEqual(at[f"sigil_{k + 1}"], want)
+
+
+class TestHisSecondHands(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.h = design()[0]["hands"]
+        cls.table, cls.garments = rig.load("proportions.json"), rig.load("garments.json")
+        cls.wrist = {b["name"]: b["head"] for b in body.bones(cls.table, cls.garments)}["leftHand"]
+
+    def gloves(self, how):
+        return props.gloves(self.h, how, self.table, self.garments)
+
+    def halves(self, mesh):
+        n = len(mesh.verts) // 2
+        return [[f for f in mesh.faces if (f[0] < n) == left] for left in (True, False)]
+
+    def test_each_is_closed_and_the_other_its_mirror_image(self):
+        for how in ("traces", "goes"):
+            mesh = self.gloves(self.h[how])
+            for faces in self.halves(mesh):
+                self.assertTrue(closed(faces))
+                self.assertTrue(8e-5 < volume(mesh.verts, faces) < 5e-4, "facing out, as big as a hand, in cubic metres")
+            n = len(mesh.verts) // 2
+            self.assertEqual(len(mesh.faces), len(mesh.tags))
+            for (x, y, z), to in zip(mesh.verts[:n], mesh.verts[n:], strict=True):
+                self.assertLess(math.dist((-x, y, z), to), 1e-12)
+            self.assertEqual(set(mesh.tags), {"glove"})
+
+    def test_no_finger_shows_through_another_from_the_front(self):
+        for how in ("traces", "goes"):
+            mesh = self.gloves(self.h[how])
+            threes = [(f[0], b, c) for f in mesh.faces for b, c in zip(f[1:], f[2:])]
+            self.assertLess(shows_through(mesh.verts, threes), 0.01, how)
+            if how == "traces":     # its curled fingers are in front of its palm
+                self.assertGreater(shows_through(mesh.verts, threes[::-1]), 0.05, "the other way round it would")
+
+    def test_they_are_his_own_gloves_with_a_cuff_and_no_arm(self):
+        mine = self.gloves({"at": self.wrist, "turn": [0, 0, 0], "fingers": {}})
+        him, _ = body.figure(self.table, self.garments)
+        left = mine.verts[:len(mine.verts) // 2]
+        past = [v for v in left if v[0] > self.wrist[0] + 0.03]
+        self.assertGreater(len(past), 200)
+        near = [v for v in him.verts if v[0] > self.wrist[0]]
+        for v in past:
+            self.assertLess(min(math.dist(v, w) for w in near), 1e-6)
+        self.assertGreater(min(v[0] for v in left), self.wrist[0] - 0.06, "no further up his arm than a cuff")
+        wide = [max(z) - min(z) for z in ([v[2] for v in left if abs(v[0] - self.wrist[0] + back) < 0.005] for back in (0.037, 0))]
+        self.assertGreater(wide[0], 1.05 * wide[1], wide)
+
+    def test_its_fingers_bend_as_the_pose_says(self):
+        """Each about its own joint, with those past it, and none of the
+        others."""
+        straight = self.gloves({"at": self.wrist, "turn": [0, 0, 0], "fingers": {}}).verts
+        bent = self.gloves({"at": self.wrist, "turn": [0, 0, 0], "fingers": {"leftIndexProximal": [0, 0, -math.pi / 2]}}).verts
+        joint = {b["name"]: b["head"] for b in body.finger_bones(self.table, self.garments)}["leftIndexProximal"]
+        n = len(straight) // 2
+        moved = [(a, b) for a, b in zip(straight[:n], bent[:n]) if math.dist(a, b) > 1e-9]
+        self.assertTrue(40 < len(moved) < 200, len(moved))
+        tip, to = max(moved, key=lambda pair: pair[0][0])
+        x, y, z = rig._sub(tip, joint)
+        self.assertLess(math.dist(to, rig._add(joint, (y, -x, z))), 1e-9, "a quarter turn toward his palm")
+
+
 class TestHowTheyComeOut(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.d, cls.face = design()
-        cls.all = {p.name: p for p in props.props(cls.d, cls.face)}
+        cls.all = {p.name: p for p in everything(cls.d, cls.face)}
 
     def at(self, prop, *names):
         """Its points with these morphs whole."""
         moved = list(prop.verts)
         for name in names:
-            moved = [rig._add(a, rig._sub(b, prop.inside)) for a, b in zip(moved, prop.morphs[name], strict=True)]
+            moved = [rig._add(a, rig._sub(b, c)) for a, b, c in zip(moved, prop.morphs[name], prop.verts, strict=True)]
         return moved
 
     def same(self, got, want):
@@ -366,6 +522,47 @@ class TestHowTheyComeOut(unittest.TestCase):
             moved = [rig._add(v, rig._mul(rig._sub(g, prop.inside), 0.5)) for v, g in zip(self.at(prop, out, swing), prop.morphs[along])]
             self.same(moved, want)
 
+    def test_his_sigil_comes_out_a_step_at_a_time(self):
+        s, traced = self.d["sigil"], self.all["Sigil"]
+        whole, points = props.sigil(s, self.face), props.sigil(s, self.face, False)
+        self.assertEqual((set(traced.verts), traced.bone), ({tuple(s["inside"])}, s["bone"]))
+        self.assertEqual(list(traced.morphs), ["prop_sigil", "sigil_ground", *(f"sigil_{n + 1}" for n in range(len(s["marks"]) + 1))])
+        self.same(self.at(traced, "prop_sigil"), points.verts)
+        its = set(whole.marks["sigil_ground"] + whole.marks["sigil_2"])
+        self.same(self.at(traced, "prop_sigil", "sigil_ground", "sigil_2"), [whole.verts[n] if n in its else p for n, p in enumerate(points.verts)])
+        self.same(self.at(traced, *traced.morphs), whole.verts)
+
+    def test_his_second_hands_come_out_either_way_and_go_apart_down_and_away(self):
+        h, pair, sent = self.d["hands"], self.all["Hands"], self.all["HandsSent"]
+        trace, go = (props.gloves(h, h[how], rig.load("proportions.json"), rig.load("garments.json")).verts for how in ("traces", "goes"))
+        # Small where they hide, not a point: the light round their edges
+        # goes by their normals, which a point has none of. So each way they
+        # come out is a pair of its own, its normals right for that one.
+        for prop, out in ((pair, trace), (sent, go)):
+            self.assertEqual(prop.bone, h["bone"])
+            for c, inside in zip(zip(*prop.verts), h["inside"]):
+                self.assertAlmostEqual((min(c) + max(c)) / 2, inside)
+            middle = [(min(c) + max(c)) / 2 for c in zip(*out)]
+            for v, p in zip(prop.verts, out, strict=True):
+                self.assertLess(math.dist(rig._sub(v, h["inside"]), rig._mul(rig._sub(p, middle), props.SMALL)), 1e-9)
+            self.assertLess(max(math.dist(v, h["inside"]) for v in prop.verts), 0.005)
+        self.same(self.at(pair, "hands_trace"), trace)
+        self.same(self.at(sent, "hands_go"), go)
+        r, n, (ax, ay, az) = self.d["sigil"]["radius"], len(trace) // 2, h["away"]
+        sides = [1] * n + [-1] * n
+        self.same(self.at(pair, "hands_trace", "hands_apart"), [(x + s * r, y, z) for s, (x, y, z) in zip(sides, trace)])
+        self.same(self.at(pair, "hands_trace", "hands_down"), [(x, y - 2 * r, z) for x, y, z in trace])
+        self.same(self.at(sent, "hands_go", "hands_away"), [(x + s * ax, y + ay, z + az) for s, (x, y, z) in zip(sides, go)])
+        # And gone, each is a point, in the middle of where it was.
+        gone = self.at(sent, "hands_go", "hands_away", "hands_gone")
+        for s, its, was in ((1, gone[:n], go[:n]), (-1, gone[n:], go[n:])):
+            x, y, z = ((min(c) + max(c)) / 2 for c in zip(*was))
+            self.same(its, [(x + s * ax, y + ay, z + az)] * n)
+
+    def test_only_what_is_seen_through_is_of_another_material(self):
+        self.assertEqual({p.name: p.material for p in self.all.values() if p.material != props.NAME}, {"Hands": props.GHOST, "HandsSent": props.GHOST})
+        self.assertTrue(props.GHOST.startswith("Glyph"), "or the desk wouldn't light it in the accent")
+
     def test_a_pose_turns_it_as_a_clips_does(self):
         """About z first, then y, then x, as three.js's Euler "XYZ"."""
         half = math.pi / 2
@@ -385,13 +582,14 @@ class TestTheCommittedModel(unittest.TestCase):
         colours = data["colours"]
         pictures = [[tuple(c / 255 for c in pixel) for pixel in p] for p in palette.lit(colours)]
         seen = 0
-        for prop in props.props(data, face):
+        for prop in everything(data, face):
             with self.subTest(prop=prop.name):
+                solid = prop.material == props.NAME
                 file = Exported(ROOT / "desktop" / "public" / "fritz.vrm", prop.name)
                 seen += 1
                 self.assertEqual({tuple(w.items()) for w in file.weights}, {((prop.bone, 1.0),)}, self.WHY)
                 for v in file.verts:
-                    self.assertLess(math.dist(v, prop.inside), 1e-5, self.WHY)
+                    self.assertLess(min(math.dist(v, w) for w in set(prop.verts)), 1e-5, self.WHY)
                 mesh = next(m for m in file.doc["meshes"] if m["name"] == prop.name)
                 (part,) = mesh["primitives"]
                 self.assertEqual(mesh["extras"]["targetNames"], list(prop.morphs), self.WHY)
@@ -403,9 +601,9 @@ class TestTheCommittedModel(unittest.TestCase):
                        for (i,) in file.read(part["indices"])}
                 want = set()
                 for f, tag in zip(prop.faces, prop.tags):
-                    u, v = palette.middle(colours, tag)
+                    u, v = palette.middle(colours, tag) if solid else (0.5, 0.5)
                     for n in f:
-                        goes = [rig._sub(morph[n], prop.inside) for morph in prop.morphs.values()]
+                        goes = [rig._sub(morph[n], prop.verts[n]) for morph in prop.morphs.values()]
                         want.add((*(round(c, 4) + 0.0 for g in goes for c in g), round(u, 3), round(1 - v, 3)))
                 for w in want:
                     self.assertLess(min(math.dist(w, g) for g in got), 4e-4, self.WHY)
@@ -413,7 +611,13 @@ class TestTheCommittedModel(unittest.TestCase):
                     self.assertLess(min(math.dist(w, g) for w in want), 4e-4, self.WHY)
                 self.assertEqual(file.doc["accessors"][part["indices"]]["count"], 3 * sum(len(f) - 2 for f in prop.faces), self.WHY)
                 material = file.doc["materials"][part["material"]]
-                self.assertEqual(material["name"], props.NAME)
+                self.assertEqual(material["name"], prop.material)
+                if not solid:
+                    out = [tuple(a + b for a, b in zip(v, by)) for v, by in zip(file.verts, moved[0])]
+                    corners = [i for (i,) in file.read(part["indices"])]
+                    self.assertLess(shows_through(out, list(zip(corners[::3], corners[1::3], corners[2::3]))), 0.01, self.WHY)
+                    self.ghostly(file, prop, material)
+                    continue
                 for texture, pixels in ((material["pbrMetallicRoughness"]["baseColorTexture"], pictures[0]),
                                         (material["emissiveTexture"], pictures[1])):
                     shown = file.picture(texture)
@@ -423,15 +627,37 @@ class TestTheCommittedModel(unittest.TestCase):
                         u, v = palette.middle(colours, tag)
                         x, y = int(u * n), int(v * n)
                         self.assertLess(math.dist([c / 255 for c in shown.getpixel((x, n - 1 - y))], pixels[y * n + x]), 0.01, (tag, self.WHY))
-        self.assertEqual(seen, 5)
+        self.assertEqual(seen, 8)
+
+    def ghostly(self, file, prop, material):
+        """His second hands are dark and see-through, lit in grey round their
+        edges, by normals that point out of them though they hide small."""
+        said = design()[0]["hands"]["ghost"]
+        toon = material["extensions"]["VRMC_materials_mtoon"]
+        self.assertEqual((material["alphaMode"], toon["transparentWithZWrite"], material.get("doubleSided", False)), ("BLEND", True, False), self.WHY)
+        for got, want in ((material["pbrMetallicRoughness"]["baseColorFactor"], (0, 0, 0, said["alpha"])),
+                          (material["emissiveFactor"], (said["glow"],) * 3), (toon["parametricRimColorFactor"], (said["rim"],) * 3),
+                          ((toon["parametricRimFresnelPowerFactor"], toon.get("rimLightingMixFactor", 1)), (said["fresnel"], 0))):
+            self.assertLess(math.dist(got, want), 1e-5, self.WHY)
+        self.assertEqual(toon.get("outlineWidthMode", "none"), "none", "a speck where they hide")
+        (normals,) = file.normals.values()
+        out = {}
+        for f in prop.faces:
+            turned = normal(prop.verts, f)
+            for n in f:
+                out[n] = rig._add(out.get(n, (0, 0, 0)), turned)
+        for at, way in normals:
+            n = min(out, key=lambda i: math.dist(prop.verts[i], at))
+            self.assertGreater(sum(a * b for a, b in zip(way, out[n])) / math.hypot(*out[n]), 0.6, self.WHY)
 
     def test_every_colour_of_the_design_is_used_and_his_glow_is_his_inks(self):
         data, face = design()
-        self.assertEqual({tag for p in props.props(data, face) for tag in p.tags}, set(data["colours"]["swatches"]))
+        tags = {tag for p in everything(data, face) if p.material == props.NAME for tag in p.tags}
+        self.assertEqual(tags, set(data["colours"]["swatches"]))
         for tag, (colour, glow) in data["colours"]["swatches"].items():
             self.assertRegex(colour, "^#[0-9a-f]{6}$")
             self.assertTrue(0 <= glow <= 1, tag)
-            self.assertEqual(glow > 0, tag in ("page", "ink", "faint"), tag)
+            self.assertEqual(glow > 0, tag in ("page", "ink", "faint", "dim"), tag)
         self.assertLess(data["colours"]["swatches"]["faint"][1], data["colours"]["swatches"]["ink"][1])
 
 

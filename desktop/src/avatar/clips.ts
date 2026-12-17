@@ -125,11 +125,12 @@ export class Clips {
     if (on && !on.loop && on.action.time >= on.action.getClip().duration - on.fade) this.turnTo(null);
   }
 
-  /** From here on `next` comes in, and everything else goes. */
+  /** From here on `next` comes in, and everything else goes: in the time
+   * the slowest of them takes, so that none goes faster than it may. */
   private turnTo(next: Playing | null): void {
     if (next === this.on) return; // none, and none already: they are going
     for (const p of this.playing) p.had = p.share;
-    this.over = (next ?? this.on)!.fade;
+    this.over = Math.max(...this.playing.map((p) => p.fade));
     this.on = next;
     this.since = 0;
   }

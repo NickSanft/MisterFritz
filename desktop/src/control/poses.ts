@@ -70,7 +70,7 @@ export const POSES: readonly NamedPose[] = [
   },
 ];
 
-const LABELS: Readonly<Record<ActName, string>> = { bow: "Bow", listen: "Listen", read: "Read", write: "Write", watch: "Check the time" };
+const LABELS: Readonly<Record<ActName, string>> = { bow: "Bow", listen: "Listen", read: "Read", write: "Write", watch: "Check the time", conjure: "Conjure", snap: "Snap his fingers" };
 
 /** His animations, each from where he stands. */
 export const DOES: readonly NamedPose[] = (Object.keys(LABELS) as ActName[]).map((act) => ({ id: act, label: LABELS[act], pose: null, act }));

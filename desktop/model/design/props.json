@@ -1,5 +1,5 @@
 {
-  "about": "What Fritz works with, as data the generic build scripts read (plan 18, M5; fritz_props.py): his tome, his quill, the line of glyphs he writes in the air, and his watch on its chain. Metres, and degrees for lean and opens. bone: whose each is. inside: the point of his T-pose, inside him, where all of it hides. at and turn: where it hangs on that bone in his T-pose, turned about z, then y, then x, in radians. tome: cover, its boards; pages, half its paper; corner, its silver corners; sigil, the mark on its front cover and the stroke of it, in the mark's units; bands, the silver across its spine, each how far up and how wide; lean, how many degrees its open covers stand up; fold, how far up its pages meet over the spine, a share of their thickness. quill: nib and shaft, rings, each how far up and its radius; vane, its feather, rows of how far up and how wide to the left and the right; bend, how far aside its top is. line: the marks of his face he writes (face.json), each where its middle is, how tall they are, and their stroke in the marks' units. watch: its radius, how thick its case is, and, as shares of its radius, the ring its chain is on, how tall its numerals are, and its hands, each the hour it points to, how long and half how wide; numerals, the marks at one to twelve, their stroke in the marks' units; lid, how far over the dial, how thick, how many degrees it opens, and its sigil. chain: inside, in his vest's pocket; ring, where its other end is, in his T-pose, as his hand has the watch at the pocket, half way up and held (acts.test.ts checks them against his clip); sag, how far it hangs, a share of its length. colours: each part's colour as sRGB hex, whatever light it stands in, and its glow in his glyphs' colour, as a screen's grey where 1 is the whole glow; laid out in pictures of side x side swatches, size pixels each way. All rights reserved: see NOTICE.",
+  "about": "What Fritz works with, as data the generic build scripts read (plan 18, M5; fritz_props.py): his tome, his quill, the line of glyphs he writes in the air, his watch on its chain, the sigil he conjures with, and his second hands. Metres, and degrees for lean and opens. bone: whose each is. inside: the point of his T-pose, inside him, where all of it hides. at and turn: where it hangs on that bone in his T-pose, turned about z, then y, then x, in radians. tome: cover, its boards; pages, half its paper; corner, its silver corners; sigil, the mark on its front cover and the stroke of it, in the mark's units; bands, the silver across its spine, each how far up and how wide; lean, how many degrees its open covers stand up; fold, how far up its pages meet over the spine, a share of their thickness. quill: nib and shaft, rings, each how far up and its radius; vane, its feather, rows of how far up and how wide to the left and the right; bend, how far aside its top is. line: the marks of his face he writes (face.json), each where its middle is, how tall they are, and their stroke in the marks' units. watch: its radius, how thick its case is, and, as shares of its radius, the ring its chain is on, how tall its numerals are, and its hands, each the hour it points to, how long and half how wide; numerals, the marks at one to twelve, their stroke in the marks' units; lid, how far over the dial, how thick, how many degrees it opens, and its sigil. chain: inside, in his vest's pocket; ring, where its other end is, in his T-pose, as his hand has the watch at the pocket, half way up and held (acts.test.ts checks them against his clip); sag, how far it hangs, a share of its length. sigil: the radius of its ring and how wide the ring is; marks, from its top to its bottom, one of each down either side, in how far in from the ring, a share of its radius, with their size and stroke; middle, the last mark; dim, the faint ring on its dark ground, a share of its radius. hands: his second pair, his gloves again (garments.json); traces and goes, the two ways they come out, each where the left one's wrist is, how it is turned, and the turns of its fingers, the right one being its mirror; away, how far the left one goes when they are sent off; cuff, rows of how far behind the wrist and how many times the glove's own width there; ghost, how see-through they are, and how bright at rest (glow) and round their edges (rim, fresnel: the higher, the thinner the edge). colours: each part's colour as sRGB hex, whatever light it stands in, and its glow in his glyphs' colour, as a screen's grey where 1 is the whole glow; laid out in pictures of side x side swatches, size pixels each way. All rights reserved: see NOTICE.",
   "tome": {
     "bone": "leftHand", "inside": [0.876, 1.5285, -0.002],
     "at": [0.922, 1.5065, 0.0028], "turn": [1.571, -0, -1.058],
@@ -36,11 +36,43 @@
     "ring": [[0.0724, 1.3926, 0.0706], [0.0909, 1.3542, 0.2342], [0.0093, 1.4576, 0.3411]],
     "sag": 0.12, "links": 22, "wide": 0.007
   },
+  "sigil": {
+    "bone": "hips", "inside": [0, 1.25, 0], "at": [0, 1.3, 0.42], "radius": 0.15, "wide": 0.005, "in": 0.74,
+    "dim": 0.52, "size": 0.052, "stroke": 2.8, "marks": ["moon", "key", "fork", "gate"],
+    "middle": {"mark": "bow", "size": 0.12, "stroke": 2}
+  },
+  "hands": {
+    "bone": "hips", "inside": [0, 1.3, 0], "away": [0.3, -0.06, -0.1], "cuff": [[0.04, 1.35], [0.02, 1.12]],
+    "ghost": {"alpha": 0.55, "glow": 0.42, "rim": 1, "fresnel": 1.8},
+    "traces": {
+      "at": [0.1418, 1.3146, 0.3297], "turn": [-1.529, -2.134, -0.278],
+      "fingers": {
+        "leftIndexProximal": [0, 0, -0.12], "leftIndexIntermediate": [0, 0, -0.2], "leftIndexDistal": [0, 0, -0.1],
+        "leftMiddleProximal": [0, 0, -1.0], "leftMiddleIntermediate": [0, 0, -1.35],
+        "leftMiddleDistal": [0, 0, -0.7], "leftRingProximal": [0, 0, -1.15], "leftRingIntermediate": [0, 0, -1.45],
+        "leftRingDistal": [0, 0, -0.7], "leftLittleProximal": [0, 0, -1.25],
+        "leftLittleIntermediate": [0, 0, -1.45], "leftLittleDistal": [0, 0, -0.7],
+        "leftThumbMetacarpal": [0.1, 0.35, -0.2], "leftThumbProximal": [0, 0.45, 0]
+      }
+    },
+    "goes": {
+      "at": [0.27, 1.14, 0.3], "turn": [-1.279, -0.966, 0.138],
+      "fingers": {
+        "leftIndexProximal": [0, 0, -0.1], "leftIndexIntermediate": [0, 0, -0.2], "leftIndexDistal": [0, 0, -0.1],
+        "leftMiddleProximal": [0, 0, -0.22], "leftMiddleIntermediate": [0, 0, -0.28],
+        "leftMiddleDistal": [0, 0, -0.15], "leftRingProximal": [0, 0, -0.34], "leftRingIntermediate": [0, 0, -0.36],
+        "leftRingDistal": [0, 0, -0.2], "leftLittleProximal": [0, 0, -0.42],
+        "leftLittleIntermediate": [0, 0, -0.42], "leftLittleDistal": [0, 0, -0.2],
+        "leftThumbMetacarpal": [0, -0.15, 0]
+      }
+    }
+  },
   "colours": {
     "size": 64, "side": 4,
     "swatches": {
       "tome": ["#33265e", 0], "spine": ["#241a45", 0], "silver": ["#c9c6d4", 0], "steel": ["#8f8aa6", 0],
-      "page": ["#cfc8e4", 0.45], "shaft": ["#b9b4cc", 0], "feather": ["#1d1a26", 0], "ink": ["#000000", 1], "faint": ["#000000", 0.6]
+      "page": ["#cfc8e4", 0.45], "shaft": ["#b9b4cc", 0], "feather": ["#1d1a26", 0], "ink": ["#000000", 1], "faint": ["#000000", 0.6],
+      "void": ["#050308", 0], "dim": ["#000000", 0.3]
     }
   }
 }

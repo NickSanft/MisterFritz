@@ -280,8 +280,12 @@ def faced(arm, table, face, palette):
             bind = getattr(vrm.expressions.preset, snake(name)).morph_target_binds.add()
             bind.node.mesh_object_name, bind.index, bind.weight = obj.name, key.name, 1.0
 
-    for name, changes in face["expressions"].items():
-        expression = getattr(vrm.expressions.preset, snake(name))
+    own = {}
+    for name in face["flares"]:             # his own, for a clip to show
+        own[name] = vrm.expressions.custom.add()
+        own[name].custom_name = name
+    for name, changes in {**face["expressions"], **face["flares"]}.items():
+        expression = own.get(name) or getattr(vrm.expressions.preset, snake(name))
         for layer, change in changes.items():
             if "size" in change or "move" in change:
                 bind = expression.texture_transform_binds.add()
@@ -302,12 +306,29 @@ def faced(arm, table, face, palette):
     return count
 
 
-def equipped(arm, props, face, palette):
+def ghostly(g):
+    """The material of his second hands: dark and see-through, with a faint
+    glow of its own and a brighter one round its edges, both grey, for the
+    desk to light in the theme's accent. Only its nearest side shows, from
+    the front: its faces are drawn in the order fritz_props.py has them."""
+    material = mtoon(fritz_props.GHOST, (0.0,) * 3, (0.0,) * 3, g["glow"])
+    mt = material.vrm_addon_extension.mtoon1
+    mt.pbr_metallic_roughness.base_color_factor = (0.0, 0.0, 0.0, g["alpha"])
+    mt.alpha_mode, mt.double_sided = "BLEND", False
+    toon = mt.extensions.vrmc_materials_mtoon
+    toon.transparent_with_z_write = True
+    toon.parametric_rim_color_factor = (g["rim"],) * 3
+    toon.parametric_rim_fresnel_power_factor, toon.parametric_rim_lift_factor = g["fresnel"], 0.0
+    toon.rim_lighting_mix_factor = 0.0
+    return material
+
+
+def equipped(arm, props, face, palette, table, garments):
     """What he works with, each a mesh of its own with a custom expression for
-    each of its morphs. One material for all of it, without an outline,
-    which would leave a speck where it hides. Its colours are the same in
-    light and in shade, since its normals are those of a point. Returns how
-    many vertices it has."""
+    each of its morphs. One material for all of it but his second hands,
+    without an outline, which would leave a speck where it hides. Its colours
+    are the same in light and in shade, since its normals are those of a
+    point. Returns how many vertices it has."""
     share, count = (palette["lit"],) * 3, 0
     material = mtoon(fritz_props.NAME, share, share, 1.0)
     mt = material.vrm_addon_extension.mtoon1
@@ -317,9 +338,11 @@ def equipped(arm, props, face, palette):
     mt.pbr_metallic_roughness.base_color_texture.index.source = colours
     mt.extensions.vrmc_materials_mtoon.shade_multiply_texture.index.source = colours
     mt.emissive_texture.index.source = glows
-    for prop in fritz_props.props(props, face):
-        obj = skinned(prop.name, arm, prop.verts, prop.faces, [{prop.bone: 1.0}] * len(prop.verts), [material],
-                      [fritz_palette.middle(props["colours"], tag) for tag in prop.tags], of=[0] * len(prop.faces))
+    ghost = ghostly(props["hands"]["ghost"])
+    for prop in fritz_props.props(props, face, table, garments):
+        solid = prop.material == fritz_props.NAME
+        obj = skinned(prop.name, arm, prop.verts, prop.faces, [{prop.bone: 1.0}] * len(prop.verts), [material if solid else ghost],
+                      [fritz_palette.middle(props["colours"], tag) if solid else (0.5, 0.5) for tag in prop.tags], of=[0] * len(prop.faces))
         obj.shape_key_add(name="Basis", from_mix=False)
         for name, moved in prop.morphs.items():
             key = obj.shape_key_add(name=name, from_mix=False)
@@ -376,7 +399,7 @@ def build(table, garments, face, palette, springs, props, meta, omit):
             of=[fritz_palette.material(palette, tag) for tag in him.tags], sharp=crisp,
             normals=fritz_mesh.leaning(him, [e for e in him.sharp if e not in crisp]))
 
-    others = faced(arm, table, face, palette) + equipped(arm, props, face, palette)
+    others = faced(arm, table, face, palette) + equipped(arm, props, face, palette, table, garments)
 
     m = arm.data.vrm_addon_extension.vrm1.meta
     m.vrm_name, m.version, m.copyright_information = meta["name"], meta["version"], meta["copyright"]

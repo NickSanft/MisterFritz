@@ -95,7 +95,7 @@ describe("the turn the bubble shows", () => {
     v = reduce(v, progress("t1", "Consulting the library.", "write"));
     expect([v.act, v.revision], "another tool's, under the same words: the bubble doesn't show it").toEqual(["write", revision]);
     // Their notices come together, before the first tool is run.
-    for (const other of [null, undefined, "conjure", "place", "juggle"]) {
+    for (const other of [null, undefined, "place", "juggle"]) {
       expect(reduce(v, progress("t1", "One moment.", other)).act, `a tool's that has no clip: ${other}`).toBe("write");
       expect(run(asked("t1"), progress("t1", "One moment.", other)).act, `${other}, alone`).toBeNull();
     }

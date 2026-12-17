@@ -14,9 +14,9 @@ import { VrmActor } from "./VrmActor";
 
 const BRAND = "#6D5BF0";
 const EMBER = "#F2A857";
-/** What each glows with: two of his glyphs, one of them no mood's, and
- * something else a model has that glows. */
-const OWN = { GlyphRing: [0.5, 0.5, 0.5], GlyphStill: [0.4, 0.4, 0.4], Lamp: [0.2, 0.1, 0] } as const;
+/** What each glows with: three of his glyphs, two of them no mood's and one
+ * of those with a rim of its own, and something else a model has that glows. */
+const OWN = { GlyphRing: [0.5, 0.5, 0.5], GlyphStill: [0.4, 0.4, 0.4], Lamp: [0.2, 0.1, 0], GlyphSeen: [0.3, 0.3, 0.3] } as const;
 const LIT = { happy: { GlyphRing: [0.9, 0.9, 0.9], Lamp: [0, 1, 0.5] }, surprised: { GlyphRing: [1.6, 1.6, 1.6] } } as const;
 type Name = keyof typeof OWN;
 
@@ -24,6 +24,8 @@ function glowing(): ArrayBuffer {
   const { json, bin } = glbParts(placeholderBytes());
   const names = Object.keys(OWN) as Name[];
   names.forEach((name, i) => Object.assign(json.materials[i], { name, emissiveFactor: OWN[name] }));
+  const seen = json.materials[names.indexOf("GlyphSeen")].extensions.VRMC_materials_mtoon;
+  Object.assign(seen, { parametricRimColorFactor: [0.6, 0.6, 0.6], parametricRimFresnelPowerFactor: 2 });
   for (const [mood, lit] of Object.entries(LIT)) {
     json.extensions.VRMC_vrm.expressions.preset[mood] = {
       materialColorBinds: Object.entries(lit).map(([name, to]) => ({
@@ -94,7 +96,19 @@ describe("his glyphs' glow", () => {
     }
   });
 
-  it("is all the light they give: no rim light lies over them", async () => {
+  it("has the accent round their edges too, if their own rim is lit", async () => {
+    const { actor, found } = await lit();
+    const rim = () => found.get("GlyphSeen").parametricRimColorFactor.toArray();
+    expect(rim()).toEqual([0.6, 0.6, 0.6]);
+    for (const accent of [BRAND, EMBER]) {
+      actor.setTint("#75694f", accent, 0.25);
+      for (let i = 0; i < 3; i++) actor.update(1 / 30);
+      rim().forEach((c: number, i: number) => expect(c).toBeCloseTo(0.6 * new THREE.Color(accent).toArray()[i]!, 6));
+      expect(found.get("GlyphSeen").parametricRimFresnelPowerFactor, "and its falloff its own").toBe(2);
+    }
+  });
+
+  it("is all the light the others give: no rim light lies over them", async () => {
     const { actor, found } = await lit();
     const rims = () => (["GlyphRing", "GlyphStill"] as const).map((name) => found.get(name).parametricRimColorFactor.toArray());
     const [own, lamp] = [rims(), found.get("Lamp").parametricRimColorFactor.b];

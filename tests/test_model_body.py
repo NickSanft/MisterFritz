@@ -892,6 +892,8 @@ class Exported:
             self.normals[material["name"]] = list(zip(self.read(at["POSITION"]), self.read(at["NORMAL"])))
             self.weights += [{bones[j]: w for j, w in zip(js, ws) if w} for js, ws in
                              zip(self.read(at["JOINTS_0"]), self.read(at["WEIGHTS_0"]))]
+            if "baseColorTexture" not in material["pbrMetallicRoughness"]:
+                continue        # his second hands', which are one colour
             lit = self.picture(material["pbrMetallicRoughness"]["baseColorTexture"])
             dark = self.picture(material["extensions"]["VRMC_materials_mtoon"]["shadeMultiplyTexture"])
             uvs = self.read(at["TEXCOORD_0"])

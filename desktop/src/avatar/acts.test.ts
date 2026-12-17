@@ -202,8 +202,22 @@ describe("when he does what", () => {
     }
   });
 
+  it("does each such act once a turn, whichever of them comes first", () => {
+    for (const [first, second] of [["watch", "snap"], ["snap", "watch"]] as const) {
+      const { run } = page();
+      expect(run(0.5, at(first))).toEqual([first]);
+      expect(run(0.5, at(second))).toEqual([second]);
+      expect(run(0.5, at(first))).toEqual([]);
+      expect(run(0.5, { ...at(first), turn: "t2" })).toEqual([first]);
+    }
+  });
+
+  it("takes a third of a second at least to bring in, or put away, what is lit", () => {
+    for (const act of ACT_NAMES) if (design("clips").clips[act].shows) expect(ACTS[act].fade, act).toBeGreaterThan(1 / 3);
+  });
+
   it("knows its work by the brain's names for it, and any other is none", () => {
-    expect(TOOL_ACT_VALUES.map(workOf)).toEqual(["read", "write", "watch", null, null, null]);
+    expect(TOOL_ACT_VALUES.map(workOf)).toEqual(["read", "write", "watch", "conjure", "snap", null]);
     for (const other of [null, undefined, "", "bow", "listen", "Read", "dance", "constructor"]) expect(workOf(other), String(other)).toBeNull();
   });
 
@@ -346,7 +360,7 @@ describe.each(ACT_NAMES)("his %s, on his own body", (act) => {
         a.play({ clip, ...ACTS[act] });
         for (let i = 0; i < left * 30; i++) a.update(FRAME);
         a.play(its && { clip: its, ...ACTS[other!] });
-        for (let i = 0; i < 30 * (other ? ACTS[other].fade : fade); i++) {
+        for (let i = 0; i < 30 * Math.max(fade, other ? ACTS[other].fade : 0); i++) {
           a.update(FRAME);
           if (i % 2) continue;
           const now = extent(a);
@@ -373,7 +387,7 @@ describe.each(ACT_NAMES)("his %s, on his own body", (act) => {
     expect(tracks.filter((t) => shown.includes(t))).toHaveLength(Object.keys(design("clips").clips[act].shows ?? {}).length);
     expect(a.vrm.scene.children, "nothing hung on him").toHaveLength(was);
     expect(clip.duration).toBeGreaterThan(2 * fade - 1e-6);
-    expect(clip.duration).toBeLessThanOrEqual(loop ? 8 : act === "watch" ? 6 : 3);
+    expect(clip.duration).toBeLessThanOrEqual(loop ? 8 : act === "watch" ? 6 : act === "snap" ? 4 : 3);
   });
 
   it(loop ? "goes round with no jump" : "begins and ends as he stands", async () => {
@@ -400,7 +414,7 @@ describe.each(ACT_NAMES)("his %s, on his own body", (act) => {
  * what he works with is hung that way (design/props.json). */
 function hungOn(a: VrmActor, mesh: string): THREE.Matrix4 {
   const m = a.vrm.scene.getObjectByName(mesh) as THREE.SkinnedMesh;
-  const i = m.skeleton.bones.findIndex((b) => b.name === design("props")[{ Tome: "tome", Quill: "quill", Writing: "line", Watch: "watch", Chain: "chain" }[mesh]!].bone);
+  const i = m.skeleton.bones.findIndex((b) => b.name === design("props")[{ Tome: "tome", Quill: "quill", Writing: "line", Watch: "watch", Chain: "chain", Sigil: "sigil", Hands: "hands", HandsSent: "hands" }[mesh]!].bone);
   return m.skeleton.bones[i]!.matrixWorld.clone().multiply(m.skeleton.boneInverses[i]!);
 }
 const point = ([x, y, z]: number[]) => new THREE.Vector3(x, y, z);
@@ -409,7 +423,7 @@ const hangs = ({ at, turn }: { at: number[]; turn: number[] }) => new THREE.Matr
   .compose(point(at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...(turn as [number, number, number]))), new THREE.Vector3(1, 1, 1));
 
 /** Him at it, moved on frame by frame. */
-async function working(act: "read" | "write" | "watch") {
+async function working(act: ActName) {
   standInForImages();
   const a = await loadAs(fritzBytes(), "fritz", () => 0.5);
   a.update(FRAME);
@@ -566,6 +580,119 @@ describe("his watch, on his own body", () => {
   });
 });
 
+/** A mesh's point, where it is drawn now. */
+function drawnAt(a: VrmActor, mesh: string, v: number): THREE.Vector3 {
+  const m = a.vrm.scene.getObjectByName(mesh) as THREE.SkinnedMesh;
+  m.skeleton.update();
+  return m.getVertexPosition(v, new THREE.Vector3()).applyMatrix4(m.matrixWorld);
+}
+const countOf = (a: VrmActor, mesh: string) => (a.vrm.scene.getObjectByName(mesh) as THREE.SkinnedMesh).geometry.getAttribute("position").count;
+const all = (n: number) => Array.from({ length: n }, (_, v) => v);
+
+describe("his second hands, on his own body", () => {
+  it("trace a sigil with a finger each, from its top to where they meet, and his face flares as it is whole", async () => {
+    const { a, clip, each, shown } = await working("conjure");
+    const { sigil } = design("props");
+    const steps = (sigil.marks as string[]).map((_, n) => `sigil_${n + 1}`), whole = `sigil_${steps.length + 1}`;
+    let tips: number[] | null = null;
+    const off: number[] = [];
+    let last = -1, flared = false;
+    each(clip.duration, (t) => {
+      const to = hungOn(a, "Sigil");
+      const middle = point(sigil.at).applyMatrix4(to), top = point(sigil.at).add(point([0, sigil.radius, 0])).applyMatrix4(to);
+      if (shown("hands_trace") === 1 && shown("hands_apart") === 0 && tips === null) {
+        // Each one's fingertip: what of it is nearest to the top of the ring.
+        tips = [1, -1].map((side) => all(countOf(a, "Hands"))
+          .map((v) => [drawnAt(a, "Hands", v), v] as const).filter(([p]) => (p.x - middle.x) * side > 0)
+          .reduce((best, now) => (now[0].distanceTo(top) < best[0].distanceTo(top) ? now : best))[1]);
+        for (const v of tips) expect(drawnAt(a, "Hands", v).distanceTo(top), "at its top to begin").toBeLessThan(0.02);
+      }
+      const open = steps.reduce((n, name) => n + shown(name), 0) / steps.length;
+      if (tips === null || open <= last || open === 0) return;
+      last = open;
+      for (const [i, v] of tips.entries()) {
+        const [x, y] = [drawnAt(a, "Hands", v)].flatMap((p) => [(p.x - middle.x) * (i ? -1 : 1), p.y - middle.y]);
+        expect(Math.hypot(x!, y!), `on the ring, ${t.toFixed(2)} s in`).toBeGreaterThan(sigil.radius - 0.02);
+        expect(Math.hypot(x!, y!), `on the ring, ${t.toFixed(2)} s in`).toBeLessThan(sigil.radius + 0.02);
+        off.push(Math.atan2(x!, y!) * DEG - 180 * open);
+      }
+      expect(shown("sigil_ground"), "on dark ground").toBeGreaterThan(0);
+      if (shown(whole) > 0) expect(open, "his own mark last").toBe(1);
+      if (shown("glyph_flare") > 0) expect(open, "nor does his face flare before").toBe(1);
+    });
+    expect(off.length).toBeGreaterThan(150);
+    expect(Math.max(...off.map(Math.abs)), "from the end of what is drawn, in degrees").toBeLessThan(16);
+    expect(last).toBe(1);
+    each(clip.duration, () => { if (shown(whole) === 1 && shown("glyph_flare") === 1) flared = true; });
+    expect(flared).toBe(true);
+  });
+
+  it("stay clear of him and his own hands while he conjures", async () => {
+    const { a, clip, each, shown } = await working("conjure");
+    const body = a.vrm.scene.getObjectByName("Body") as THREE.Group;
+    const parts = (body.isGroup ? body.children : [body]) as THREE.SkinnedMesh[];
+    let nearest = Infinity;
+    each(clip.duration, (t) => {
+      if (shown("hands_trace") < 1 || Math.round(t * 30) % 5) return;
+      const ghost = all(countOf(a, "Hands")).filter((v) => v % 3 === 0).map((v) => drawnAt(a, "Hands", v));
+      for (const m of parts) {
+        m.skeleton.update();
+        for (let v = 0; v < m.geometry.getAttribute("position").count; v += 3) {
+          const p = m.getVertexPosition(v, new THREE.Vector3()).applyMatrix4(m.matrixWorld);
+          for (const g of ghost) nearest = Math.min(nearest, g.distanceTo(p));
+        }
+      }
+    });
+    expect(nearest, "in metres").toBeGreaterThan(0.02);
+  }, 60_000);
+
+  it("go off at a snap of his fingers, and come back, and are gone", async () => {
+    const { a, clip, each, shown } = await working("snap");
+    /** A finger's tip: what of it is furthest from its last joint. */
+    const tip = (bone: string) => {
+      const body = a.vrm.scene.getObjectByName("Body") as THREE.Group;
+      let best: [THREE.SkinnedMesh, number] | null = null, most = 0;
+      for (const m of (body.isGroup ? body.children : [body]) as THREE.SkinnedMesh[]) {
+        const i = m.skeleton.bones.findIndex((b) => b.name === bone);
+        const joint = new THREE.Vector3().setFromMatrixPosition(m.skeleton.boneInverses[i]!.clone().invert());
+        const { position, skinIndex, skinWeight } = m.geometry.attributes as Record<string, THREE.BufferAttribute>;
+        for (let v = 0; v < position!.count; v++) {
+          const share = [0, 1, 2, 3].reduce((n, k) => n + (skinIndex!.getComponent(v, k) === i ? skinWeight!.getComponent(v, k) : 0), 0);
+          const far = joint.distanceTo(new THREE.Vector3().fromBufferAttribute(position!, v));
+          if (share > 0.9 && far > most) [best, most] = [[m, v], far];
+        }
+      }
+      const [m, v] = best!;
+      return () => (m.skeleton.update(), m.getVertexPosition(v, new THREE.Vector3()).applyMatrix4(m.matrixWorld));
+    };
+    const [middle, thumb] = ["rightMiddleDistal", "rightThumbDistal"].map(tip) as [() => THREE.Vector3, () => THREE.Vector3];
+    const seen: { t: number; gap: number; out: number; gone: number; left: number; wide: number; high: number }[] = [];
+    each(clip.duration + 0.3, (t) => {
+      const at = all(countOf(a, "HandsSent")).map((v) => drawnAt(a, "HandsSent", v));
+      const left = new THREE.Box3().setFromPoints(at.filter((p) => p.x > 0)).getSize(new THREE.Vector3()).length();
+      seen.push({
+        t, gap: middle().distanceTo(thumb()), out: shown("hands_go"), gone: shown("hands_gone"), left,
+        wide: Math.max(...at.map((p) => Math.abs(p.x))), high: thumb().y,
+      });
+    });
+    const pinched = seen.filter((s) => s.gap < 0.025);
+    const snap = pinched.at(-1)!.t;
+    expect(pinched.length, "held a moment first").toBeGreaterThan(3);
+    expect(Math.max(...pinched.map((s) => s.high))).toBeGreaterThan(1.35);
+    const after = seen.find((s) => s.t > snap && s.gap > 0.05)!;
+    expect(after.t - snap, "and quick").toBeLessThan(0.11);
+    expect(seen.filter((s) => s.out > 0)[0]!.t, "not before he has").toBeGreaterThan(snap);
+    const gone = seen.findIndex((s) => s.gone === 1), back = seen.findIndex((s, i) => i > gone && s.out === 1 && s.gone === 0);
+    expect(gone).toBeGreaterThan(0);
+    // Not so much as a speck of them hangs there.
+    for (const s of seen.filter((s) => s.gone === 1)) expect(s.left, `${s.t.toFixed(2)} s in`).toBeLessThan(1e-6);
+    expect(back, "and back again").toBeGreaterThan(gone);
+    expect(Math.max(...seen.slice(0, gone).map((s) => s.wide)), "out past his sides").toBeGreaterThan(0.45);
+    expect(a.playing).toBe(false);
+    for (const [name, e] of Object.entries(a.vrm.expressionManager!.customExpressionMap)) expect(e.weight, name).toBe(0);
+  });
+});
+
 describe("a clip's file on other models", () => {
   it("turns a VRM 0.x model the same way on the page", async () => {
     const animation = await readClip(file("bow"));
@@ -609,7 +736,7 @@ describe("a clip's file on other models", () => {
     vi.stubGlobal("fetch", serve("none of them"));
     try {
       const clips = await clipsFor(a.vrm, ACT_NAMES);
-      expect(asked).toEqual(["/anims/bow.vrma", "/anims/listen.vrma", "/anims/read.vrma", "/anims/write.vrma", "/anims/watch.vrma"]);
+      expect(asked).toEqual(["/anims/bow.vrma", "/anims/listen.vrma", "/anims/read.vrma", "/anims/write.vrma", "/anims/watch.vrma", "/anims/conjure.vrma", "/anims/snap.vrma"]);
       expect(Object.entries(clips).map(([n, c]) => [n, c.name])).toEqual(ACT_NAMES.map((n) => [n, n]));
       vi.stubGlobal("fetch", serve("listen"));
       await expect(clipsFor(a.vrm, ACT_NAMES)).rejects.toThrow("/anims/listen.vrma: 404");

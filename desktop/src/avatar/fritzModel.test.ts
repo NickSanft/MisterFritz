@@ -242,12 +242,17 @@ const PROPS: Record<string, string[]> = {
   Watch: ["prop_watch", "watch_open", "watch_swing"],
   Chain: ["prop_chain", "chain_drawn", "chain_swing"],
   Writing: ["prop_line", ...design("props").line.marks.map((_: unknown, n: number) => `line_${n + 1}`)],
+  Sigil: ["prop_sigil", "sigil_ground", ...[...design("props").sigil.marks, "middle"].map((_: unknown, n: number) => `sigil_${n + 1}`)],
+  Hands: ["hands_trace", "hands_apart", "hands_down"],
+  HandsSent: ["hands_go", "hands_away", "hands_gone"],
 };
+/** What his glyphs do for a clip, and not for a mood. */
+const FLARES = Object.keys(design("face").flares);
 
 describe("what he works with", () => {
   it("is brought out by expressions of its own, one morph each, whole", () => {
     const { custom } = json.extensions.VRMC_vrm.expressions;
-    expect(Object.keys(custom).sort()).toEqual(Object.values(PROPS).flat().sort());
+    expect(Object.keys(custom).sort()).toEqual([...Object.values(PROPS).flat(), ...FLARES].sort());
     for (const [mesh, names] of Object.entries(PROPS)) {
       const node = json.nodes.findIndex((n: { name: string; mesh?: number }) => n.name === mesh && n.mesh !== undefined);
       expect(json.meshes[json.nodes[node].mesh].extras.targetNames, mesh).toEqual(names);
@@ -260,7 +265,7 @@ describe("what he works with", () => {
     }
   });
 
-  it("is nowhere to be seen until then: all of each at one point, inside him, his shape as it was without", async () => {
+  it("is nowhere to be seen until then: each at one point, or next to it, inside him, his shape as it was without", async () => {
     const actor = await load();
     actor.update(0);
     actor.vrm.scene.updateMatrixWorld(true);
@@ -279,7 +284,7 @@ describe("what he works with", () => {
     expect(with_.min.distanceTo(without.min) + with_.max.distanceTo(without.max)).toBeLessThan(0.001);
     for (const m of props) {
       const size = box([m]).getSize(new THREE.Vector3());
-      expect(size.length(), m.name).toBeLessThan(1e-6);
+      expect(size.length(), m.name).toBeLessThan(m.name.startsWith("Hands") ? 0.01 : 1e-6);
       // A line out from it goes out of him once more than it goes in, for
       // each part it is in, every part of him being closed.
       const at = box([m]).getCenter(new THREE.Vector3());
@@ -303,7 +308,7 @@ describe("what he works with", () => {
 
   it("is lit in the theme's accent where it glows, with no outline, and shaded alike all round", async () => {
     const actor = await load();
-    const made = new Set(meshes(actor).filter((m) => m.name in PROPS).map((m) => m.material as MToonMaterial));
+    const made = new Set(meshes(actor).filter((m) => m.name in PROPS && !m.name.startsWith("Hands")).map((m) => m.material as MToonMaterial));
     expect(made.size, "one material for all of it").toBe(1);
     const [m] = made;
     expect(m!.name).toBe("GlyphProps");
@@ -319,6 +324,28 @@ describe("what he works with", () => {
     expect(m!.emissive.g).toBeCloseTo(g, 5);
     expect(m!.emissive.b).toBeCloseTo(b, 5);
     expect(m!.parametricRimColorFactor.getHex(), "no rim light on it").toBe(0);
+  });
+
+  it("is seen through where it is his second hands, whose edges are lit in the theme's accent", async () => {
+    const actor = await load();
+    const made = new Set(meshes(actor).filter((o) => o.name.startsWith("Hands")).map((o) => o.material as MToonMaterial));
+    expect(made.size, "one material for both pairs").toBe(1);
+    const m = [...made][0]!;
+    const { ghost } = design("props").hands;
+    expect(m.name).toBe("GlyphGhost");
+    expect([m.transparent, m.color.getHex(), m.side]).toEqual([true, 0, THREE.FrontSide]);
+    expect(m.opacity).toBeCloseTo(ghost.alpha, 5);
+    // With the nearest drawn first (fritz_props.py), or one finger would
+    // show through another.
+    expect(m.depthWrite).toBe(true);
+    for (const accent of ["#ff8000", "#6d5bf0"]) {
+      actor.setTint("#ffffff", accent, 0.5);
+      const lit = new THREE.Color(accent).toArray();
+      m.emissive.toArray().forEach((c, i) => expect(c).toBeCloseTo(ghost.glow * lit[i]!, 5));
+      m.parametricRimColorFactor.toArray().forEach((c, i) => expect(c).toBeCloseTo(ghost.rim * lit[i]!, 5));
+    }
+    expect(m.parametricRimFresnelPowerFactor).toBeCloseTo(ghost.fresnel, 5);
+    expect(m.rimLightingMixFactor, "lit so in any light").toBe(0);
   });
 });
 
@@ -616,7 +643,7 @@ describe("his own body's budgets", () => {
 
   it("glows, and only his glyphs: at full strength, through a picture, over a black that reflects nothing", () => {
     const glowing = json.materials.filter((m: { name: string; emissiveFactor?: number[] }) =>
-      m.name !== "GlyphProps" && (m.emissiveFactor ?? [0, 0, 0]).some((c) => c > 0));
+      !["GlyphProps", "GlyphGhost"].includes(m.name) && (m.emissiveFactor ?? [0, 0, 0]).some((c) => c > 0));
     const layers = design("face").layers as { name: string; glow: number }[];
     expect(glowing.map((m: { name: string }) => m.name).sort()).toEqual(layers.map((l) => l.name).sort());
     for (const m of glowing) {
@@ -633,9 +660,11 @@ describe("his own body's budgets", () => {
     }
   });
 
-  it("has only his moods light his glyphs: what moves fast never changes their glow", () => {
+  it("has only his moods and a clip's flare light his glyphs: what moves fast never changes their glow", () => {
     const lighting = expressions.filter(([, e]) => (e.materialColorBinds ?? []).length > 0).map(([name]) => name);
-    expect(lighting.sort()).toEqual(["happy", "sad", "surprised"]);
+    expect(lighting.sort()).toEqual([...FLARES, "happy", "sad", "surprised"]);
+    const { custom } = json.extensions.VRMC_vrm.expressions;
+    for (const name of FLARES) expect([custom[name].morphTargetBinds ?? [], custom[name].textureTransformBinds ?? []], name).toEqual([[], []]);
   });
 
   it("looks with his glyphs, as far as the desk turns his eyes", () => {

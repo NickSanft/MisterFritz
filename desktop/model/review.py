@@ -79,10 +79,10 @@ def weights_of(obj):
     return [{names[g.group]: g.weight for g in v.groups if g.weight > 0} for v in obj.data.vertices]
 
 
-def budgets(arm, meshes, face, props):
+def budgets(arm, meshes, face, props, table, garments):
     anew = {layer["name"] for layer in face["layers"]
             if any(build_fritz.fritz_rig.lays_out(changes.get(layer["name"], {})) for changes in face["expressions"].values())}
-    anew |= {prop.name for prop in build_fritz.fritz_props.props(props, face)}
+    anew |= {prop.name for prop in build_fritz.fritz_props.props(props, face, table, garments)}
     triangles, used, calls = 0, [], 0
     for obj in meshes:
         mesh = obj.data
@@ -292,7 +292,7 @@ def review(args):
         if obj is not body:
             paint(obj, [GLYPH_VIEW] * len(obj.data.polygons))
 
-    measured = budgets(arm, meshes, face, props)
+    measured = budgets(arm, meshes, face, props, table, garments)
     measured["openEdges"] = fritz_review.open_edges(faces)
     measured["rings"] = fritz_review.ring_sizes(rest, him.marks, targets)
     measured["ringsOff"] = fritz_review.rings_off(measured["rings"], table["tolerance"])
