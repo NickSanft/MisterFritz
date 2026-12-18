@@ -101,9 +101,9 @@ describe("the summoning ring", () => {
     const at = main.indexOf("me.listen<unknown>(PORTAL_EVENT");
     const body = main.slice(at, main.indexOf("});", at));
     expect(body).toContain('if (at === undefined || run.now !== "loop") return;\n    portal.flare(at, performance.now());\n    loop.setFps(MOVING_FPS);');
-    expect(main).toContain("  const ring = looping ? portal.ring(performance.now()) : null;\n  const flaring = ring !== null;\n" +
-      "  if (ink && ring) drawPortal(ctx, ring, ink);");
-    expect(main).toContain("loop.setFps(moving || flaring ? MOVING_FPS : SCENE_FPS);");
+    expect(main).toContain("  const ring = looping ? portal.ring(performance.now()) : null;\n  const flaring = ring !== null;\n");
+    expect(main).toContain("    if (ink && ring) drawPortal(ctx, ring, ink);\n");
+    expect(main).toContain("loop.setFps(follow.travelling || flaring ? MOVING_FPS : SCENE_FPS);");
     expect(main).toContain("  follow.setScale(window.devicePixelRatio || 1);\n  portal.setScale(window.devicePixelRatio || 1);");
   });
 });

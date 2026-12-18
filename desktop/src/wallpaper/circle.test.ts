@@ -101,8 +101,9 @@ describe("the nodes", () => {
     expect(draw).toContain("const angles = nodeAngles(shown.length, arc);");
     expect(draw).toContain("nodes: shown.map((name, i) =>");
     // On a stretch clear of the cards drawn now, for as many as are shown,
-    // and drawn again as the cards come and move.
-    expect(draw).toContain("nodeArc(follow.x, follow.y, r, size.width, size.height, widgets.boxes(), shown.length)");
+    // and drawn again as the cards come and move; where the whole frame
+    // had the circle (repaint.ts).
+    expect(draw).toContain("nodeArc(at.x, at.y, r, size.width, size.height, widgets.boxes(), shown.length)");
     expect(main).toMatch(/const widgets = mountWidgets\([^;]*, \(\) => redrawSoon\(\)\);/);
   });
 

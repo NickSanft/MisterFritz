@@ -41,6 +41,26 @@ describe("the circle following him", () => {
     expect([f.x, f.presence]).toEqual([300, 1]);
   });
 
+  it("counts as on its way only while it eases after him, not while it only fades", () => {
+    const f = new Follow();
+    f.set({ x: 100, y: 100, size: 600, shown: true });
+    // Coming in where he is: a fade, at his place at once.
+    expect(f.step(0.1, false)).toBe(true);
+    expect(f.travelling).toBe(false);
+    f.step(0, true);
+    f.set({ x: 400, y: 100, size: 600, shown: true });
+    expect(f.step(0.1, false)).toBe(true);
+    expect(f.travelling).toBe(true);
+    for (let i = 0; i < 100 && f.travelling; i++) f.step(0.1, false);
+    expect(f.travelling).toBe(false);
+    expect(f.x).toBe(400);
+    // Hidden where he stands (as for a visit to a card): a fade alone.
+    f.set({ x: 400, y: 100, size: 600, shown: false });
+    expect(f.step(0.1, false)).toBe(true);
+    expect(f.travelling).toBe(false);
+    expect(f.presence).toBeLessThan(1);
+  });
+
   it("fades out where he was when he is hidden, or goes to another monitor", () => {
     const f = new Follow();
     f.set({ x: 100, y: 200, size: 600, shown: true });

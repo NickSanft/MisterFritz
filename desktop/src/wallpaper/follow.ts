@@ -44,6 +44,7 @@ export class Follow {
   private place: Place | null = null;
   private dpr = 1;
   private placed = false;
+  private onWay = false;
 
   /** Where the shell says he is now. */
   set(place: Place | null): void {
@@ -85,7 +86,14 @@ export class Follow {
       this.y = p.y / this.dpr;
       this.size = p.size / this.dpr;
     }
-    return this.presence !== want || away >= 0.25;
+    this.onWay = away >= 0.25;
+    return this.presence !== want || this.onWay;
+  }
+
+  /** At the last step it was still on its way after him, not only fading:
+   * what wants the faster rate (repaint.ts). */
+  get travelling(): boolean {
+    return this.onWay;
   }
 }
 
