@@ -76,7 +76,8 @@
     "mode",
     "open",
     "parked",
-    "phase"
+    "phase",
+    "visit"
   ],
   "statusSamples": {
     "closed": {
@@ -88,7 +89,8 @@
       "canArrange": false,
       "fit": false,
       "parked": false,
-      "error": null
+      "error": null,
+      "visit": null
     },
     "arranging": {
       "open": true,
@@ -99,7 +101,8 @@
       "canArrange": true,
       "fit": false,
       "parked": false,
-      "error": null
+      "error": null,
+      "visit": null
     },
     "watchdog": {
       "open": true,
@@ -110,7 +113,8 @@
       "canArrange": false,
       "fit": false,
       "parked": false,
-      "error": "Fritz's window didn't start, so it was closed. Try Show Fritz again."
+      "error": "Fritz's window didn't start, so it was closed. Try Show Fritz again.",
+      "visit": null
     },
     "parked": {
       "open": true,
@@ -121,9 +125,38 @@
       "canArrange": false,
       "fit": false,
       "parked": true,
-      "error": null
+      "error": null,
+      "visit": null
+    },
+    "visiting": {
+      "open": true,
+      "phase": "painted",
+      "instance": 1,
+      "mode": "locked",
+      "arrangeGen": 0,
+      "canArrange": true,
+      "fit": false,
+      "parked": false,
+      "error": null,
+      "visit": {
+        "gen": 1,
+        "card": "desk",
+        "side": "right",
+        "stage": "atCard",
+        "moved": false
+      }
     }
   },
+  "visitStages": [
+    "granted",
+    "leaving",
+    "atCard",
+    "returning"
+  ],
+  "visitSides": [
+    "left",
+    "right"
+  ],
   "debug": {
     "noReadyEnv": "FRITZ_PRETEND_AVATAR_NO_READY",
     "noReadyGlobal": "__FRITZ_AVATAR_NO_READY__",

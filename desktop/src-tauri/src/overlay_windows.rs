@@ -694,6 +694,13 @@ fn window_effect(shared: &OverlayShared, effect: Effect, n: &impl Native) {
         | Effect::ArmLease { .. }
         | Effect::Emit
         | Effect::RefreshTray => {}
+        // The hop's (plan 18, M7): the shell carries them out in commit 2b.
+        // Until then nothing asks for a visit, so none comes.
+        Effect::Cloak
+        | Effect::Uncloak
+        | Effect::Leave { .. }
+        | Effect::Return { .. }
+        | Effect::ArmVisit { .. } => {}
     }
 }
 

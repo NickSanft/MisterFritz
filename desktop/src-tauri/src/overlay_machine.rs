@@ -78,6 +78,11 @@ pub const LEASE_NEVER: &str = "Fritz didn't respond, so he stayed locked in plac
 pub const LEASE_LOST: &str =
     "Fritz stopped responding, so he was locked in place. Restart Fritz if he looks wrong.";
 
+/// A visit's refusals (plan 18, § The hop), for the page, which then does
+/// it where he stands.
+pub const VISITING: &str = "Fritz is already on his way to a card.";
+pub const ARRANGING: &str = "Fritz is being moved. Lock him in place first.";
+
 /// Whether the overlay passes clicks through (Locked) or takes them
 /// (Arrange). Never persisted: the overlay always opens Locked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -177,6 +182,85 @@ pub enum PhaseName {
     Closing,
 }
 
+/// How far a visit to a card has got (plan 18, § The hop). Each stage has
+/// its own time limit, after which he is sent home.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Stage {
+    /// Allowed: the page dissolves him, then says he has vanished.
+    Granted,
+    /// Vanished: cloaked, and moved to the card on a worker. Once moved,
+    /// the page draws two empty frames there and says he is shown.
+    Leaving,
+    /// Uncloaked at the card: the page lays the note, dissolves him and
+    /// asks to go home.
+    AtCard,
+    /// Vanished again: cloaked and moved home. Once moved, the page draws
+    /// two empty frames and says he is shown, and the visit is over.
+    Returning,
+}
+
+/// Which way the card is from him, on screen, so he turns to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+#[allow(dead_code)] // the hop's command (commit 2b) says which
+pub enum Side {
+    Left,
+    Right,
+}
+
+impl Stage {
+    /// How long the stage may last: 2 s to vanish, 2 s to show at the card,
+    /// 8 s there (3 s for the note's `at`, about 3 s to lay it, and room),
+    /// and 2 s to show at home.
+    #[allow(dead_code)] // the visit's timer (commit 2b) reads it
+    pub fn limit(self) -> Duration {
+        Duration::from_secs(match self {
+            Self::Granted | Self::Leaving | Self::Returning => 2,
+            Self::AtCard => 8,
+        })
+    }
+}
+
+/// A visit to a card: where he goes, where he comes back to, and how far
+/// it has got. Only while painted, Locked and not parked: whatever ends
+/// one of those ends the visit.
+///
+/// The shell steps the visit's own inputs on the main thread, so their
+/// effects run there in order. The window's inputs from other threads post
+/// theirs in step order, and only the tray and the hotkeys, stepped on the
+/// main thread, can come before a posted list: hence what `Leave` and
+/// `Return` promise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Visit {
+    /// Numbers each visit, so a late answer for one never counts for the
+    /// next.
+    pub gen: u32,
+    /// The card (a widget's name).
+    pub card: &'static str,
+    /// His window's corner at the card; its size doesn't change.
+    pub spot: (i32, i32),
+    /// Which way the card is from him there.
+    pub side: Side,
+    /// Where he stood: his home while the visit lasts (the saver, a park,
+    /// reopening, the circle). The visit never changes it.
+    pub back: OverlayRect,
+    pub stage: Stage,
+    /// This leg's move is done (Leaving and Returning).
+    pub moved: bool,
+}
+
+impl Visit {
+    /// His window at the card.
+    pub fn at(&self) -> OverlayRect {
+        OverlayRect {
+            x: self.spot.0,
+            y: self.spot.1,
+            ..self.back
+        }
+    }
+}
+
 /// Everything that can happen to the overlay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Input {
@@ -231,6 +315,50 @@ pub enum Input {
     Placed {
         fit: bool,
     },
+    /// `avatar_visit`, once the shell has found the card, the spot beside
+    /// it and nothing over it: may he go there?
+    #[allow(dead_code)] // the hop's commands (commit 2b) send the visit's inputs
+    Visit {
+        instance: u32,
+        card: &'static str,
+        spot: (i32, i32),
+        side: Side,
+        back: OverlayRect,
+    },
+    /// `avatar_presence`: the page has vanished him, or shown him again
+    /// after its empty frames.
+    #[allow(dead_code)]
+    Presence {
+        instance: u32,
+        gen: u32,
+        shown: bool,
+    },
+    /// `avatar_visit_home`: he has vanished at the card, or a new turn
+    /// began.
+    #[allow(dead_code)]
+    VisitHome {
+        instance: u32,
+        gen: u32,
+    },
+    /// A leg's move is done; `ok` when the window was read back where it
+    /// was put.
+    #[allow(dead_code)]
+    Moved {
+        gen: u32,
+        home: bool,
+        ok: bool,
+    },
+    /// A stage's time ran out.
+    #[allow(dead_code)]
+    VisitTimeout {
+        gen: u32,
+        stage: Stage,
+    },
+    /// The shell doubts the visit (his scale changed, say).
+    #[allow(dead_code)]
+    VisitAbort {
+        gen: u32,
+    },
 }
 
 /// What the shell does after a step, in order.
@@ -268,6 +396,32 @@ pub enum Effect {
     Park {
         on: bool,
     },
+    /// Cloak his window (`DWMWA_CLOAK`): still composed, and still visible
+    /// to Windows, so its z-order and focus are untouched, but never shown.
+    Cloak,
+    Uncloak,
+    /// A worker waits on `DwmFlush`, so the cloak is on screen first; then,
+    /// on the main thread, if the visit is still leaving and unmoved, the
+    /// window moves to `to` (its size unchanged), is read back, and `Moved`
+    /// is said. A trip home stepped in between leaves it nothing to do.
+    Leave {
+        gen: u32,
+        to: OverlayRect,
+    },
+    /// On the main thread, at once, before the effects after it: home
+    /// becomes `to` (what the saver, a park and reopening read), and the
+    /// window moves there, sized too if his scale changed, unless it is
+    /// parked by then (the tray's Hide, ahead of this list). A visit still
+    /// returning hears `Moved`.
+    Return {
+        gen: u32,
+        to: OverlayRect,
+    },
+    /// `VisitTimeout` once the stage's limit has passed.
+    ArmVisit {
+        gen: u32,
+        stage: Stage,
+    },
 }
 
 /// Why a step was refused.
@@ -279,6 +433,10 @@ pub enum Refusal {
     BadMode,
     /// Arrange while Fritz is parked.
     Parked,
+    /// A visit while one is on.
+    Visiting,
+    /// A visit while he is being arranged.
+    Arranging,
 }
 
 impl Refusal {
@@ -290,6 +448,8 @@ impl Refusal {
             Self::Closing => CLOSING,
             Self::BadMode => BAD_MODE,
             Self::Parked => PARKED,
+            Self::Visiting => VISITING,
+            Self::Arranging => ARRANGING,
         }
     }
 }
@@ -318,6 +478,10 @@ pub struct OverlayCore {
     /// Why this window is closing abnormally, or why the lease ended
     /// Arrange.
     pub error: Option<&'static str>,
+    /// The visit to a card under way, if any.
+    pub visit: Option<Visit>,
+    /// The latest visit's number; 0 before any.
+    pub visit_gen: u32,
 }
 
 impl Default for OverlayCore {
@@ -339,13 +503,49 @@ impl OverlayCore {
             fit: false,
             parked: false,
             error: None,
+            visit: None,
+            visit_gen: 0,
         }
     }
 
     /// Apply `input`: the effects to run, in order, or why it was refused.
-    /// Anything for another window or another Arrange changes nothing.
-    #[allow(clippy::too_many_lines)] // §7.1 in one match, an arm per cell
+    /// Anything for another window, another Arrange or another visit
+    /// changes nothing.
     pub fn step(&mut self, input: Input) -> Result<Vec<Effect>, Refusal> {
+        match input {
+            Input::Visit {
+                instance,
+                card,
+                spot,
+                side,
+                back,
+            } => self.ask(instance, card, spot, side, back),
+            Input::Presence {
+                instance,
+                gen,
+                shown,
+            } => Ok(self.presence(instance, gen, shown)),
+            Input::VisitHome { instance, gen } => Ok(self.go_home(instance, gen)),
+            Input::Moved { gen, home, ok } => Ok(self.moved(gen, home, ok)),
+            Input::VisitTimeout { gen, stage } => Ok(self.timed_out(gen, stage)),
+            Input::VisitAbort { gen } => Ok(self.aborted(gen)),
+            _ => {
+                let visit = self.visit;
+                let effects = self.step_window(input)?;
+                match visit {
+                    Some(v) if !self.may_visit() => {
+                        self.visit = None;
+                        Ok(self.ended(v, effects))
+                    }
+                    _ => Ok(effects),
+                }
+            }
+        }
+    }
+
+    /// [`OverlayCore::step`] for the window's own inputs.
+    #[allow(clippy::too_many_lines)] // §7.1 in one match, an arm per cell
+    fn step_window(&mut self, input: Input) -> Result<Vec<Effect>, Refusal> {
         use Effect::{
             ApplyWindow, ArmWatchdog, Build, CloseWindow, DestroyWindow, Emit, RefreshTray, Show,
         };
@@ -614,6 +814,200 @@ impl OverlayCore {
         effects
     }
 
+    /// A visit may be on: painted, Locked and not parked.
+    fn may_visit(&self) -> bool {
+        matches!(self.phase, Phase::Painted { .. }) && self.mode == Mode::Locked && !self.parked
+    }
+
+    /// Visit `gen`, if it is on and this window's.
+    fn visit_of(&self, instance: u32, gen: u32) -> Option<Visit> {
+        self.visit
+            .filter(|v| v.gen == gen && self.phase == Phase::Painted { instance })
+    }
+
+    /// `Visit`: only from the painted window's page, Locked and not
+    /// parked, with no visit on.
+    fn ask(
+        &mut self,
+        instance: u32,
+        card: &'static str,
+        spot: (i32, i32),
+        side: Side,
+        back: OverlayRect,
+    ) -> Result<Vec<Effect>, Refusal> {
+        if self.parked {
+            return Err(Refusal::Parked);
+        }
+        match self.phase {
+            Phase::Painted { instance: i } if i == instance => {}
+            // A page from a window since closed.
+            Phase::Painted { .. } => return Err(Refusal::NotOpen),
+            Phase::Closed => return Err(Refusal::NotOpen),
+            Phase::Closing { .. } => return Err(Refusal::Closing),
+            Phase::Creating { .. } | Phase::Starting { .. } | Phase::Shown { .. } => {
+                return Err(Refusal::Starting)
+            }
+        }
+        if self.mode == Mode::Arrange {
+            return Err(Refusal::Arranging);
+        }
+        if self.visit.is_some() {
+            return Err(Refusal::Visiting);
+        }
+        let gen = self.visit_gen.wrapping_add(1);
+        self.visit_gen = gen;
+        let v = Visit {
+            gen,
+            card,
+            spot,
+            side,
+            back,
+            stage: Stage::Granted,
+            moved: false,
+        };
+        Ok(vec![self.enter(v, Stage::Granted), Effect::Emit])
+    }
+
+    /// Into `stage`, its move not yet made; its timer.
+    fn enter(&mut self, mut v: Visit, stage: Stage) -> Effect {
+        v.stage = stage;
+        v.moved = false;
+        self.visit = Some(v);
+        Effect::ArmVisit { gen: v.gen, stage }
+    }
+
+    /// `Presence`: vanished once granted, he leaves; shown once moved, he
+    /// is at the card or, coming back, home.
+    fn presence(&mut self, instance: u32, gen: u32, shown: bool) -> Vec<Effect> {
+        let Some(v) = self.visit_of(instance, gen) else {
+            return Vec::new();
+        };
+        match (v.stage, shown, v.moved) {
+            (Stage::Granted, false, _) => {
+                let timer = self.enter(v, Stage::Leaving);
+                vec![Effect::Cloak, Effect::Leave { gen, to: v.at() }, timer, Effect::Emit]
+            }
+            (Stage::Leaving, true, true) => {
+                let timer = self.enter(v, Stage::AtCard);
+                vec![Effect::Uncloak, timer, Effect::Emit]
+            }
+            (Stage::Returning, true, true) => {
+                self.visit = None;
+                vec![Effect::Uncloak, Effect::Emit]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// `VisitHome`: before he has gone, the visit just ends; once gone, he
+    /// comes back the way he went.
+    fn go_home(&mut self, instance: u32, gen: u32) -> Vec<Effect> {
+        let Some(v) = self.visit_of(instance, gen) else {
+            return Vec::new();
+        };
+        match v.stage {
+            Stage::Granted => {
+                self.visit = None;
+                vec![Effect::Emit]
+            }
+            Stage::Leaving | Stage::AtCard => self.turn_home(v),
+            Stage::Returning => Vec::new(),
+        }
+    }
+
+    /// Back the way he went: cloaked, moved home, then shown by the page.
+    fn turn_home(&mut self, v: Visit) -> Vec<Effect> {
+        let timer = self.enter(v, Stage::Returning);
+        vec![
+            Effect::Cloak,
+            Effect::Return {
+                gen: v.gen,
+                to: v.back,
+            },
+            timer,
+            Effect::Emit,
+        ]
+    }
+
+    /// `Moved`: at the card, the page may show him there; not where he was
+    /// put, he comes back; home, or as near as the window went, the page
+    /// shows him.
+    fn moved(&mut self, gen: u32, home: bool, ok: bool) -> Vec<Effect> {
+        let Some(mut v) = self.visit.filter(|v| v.gen == gen && !v.moved) else {
+            return Vec::new();
+        };
+        match (v.stage, home) {
+            (Stage::Leaving, false) if !ok => self.turn_home(v),
+            (Stage::Leaving, false) | (Stage::Returning, true) => {
+                v.moved = true;
+                self.visit = Some(v);
+                vec![Effect::Emit]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// `VisitTimeout`, if the stage it was armed for is still on.
+    fn timed_out(&mut self, gen: u32, stage: Stage) -> Vec<Effect> {
+        match self.visit {
+            Some(v) if v.gen == gen && v.stage == stage => self.home_now(v),
+            _ => Vec::new(),
+        }
+    }
+
+    /// `VisitAbort`.
+    fn aborted(&mut self, gen: u32) -> Vec<Effect> {
+        match self.visit {
+            Some(v) if v.gen == gen => self.home_now(v),
+            _ => Vec::new(),
+        }
+    }
+
+    /// At any doubt: home at once, uncloaked, and the page told, which
+    /// shows him whole. Before he has gone there is nothing to undo.
+    fn home_now(&mut self, v: Visit) -> Vec<Effect> {
+        self.visit = None;
+        if v.stage == Stage::Granted {
+            return vec![Effect::Emit];
+        }
+        vec![
+            Effect::Cloak,
+            Effect::Return {
+                gen: v.gen,
+                to: v.back,
+            },
+            Effect::Uncloak,
+            Effect::Emit,
+        ]
+    }
+
+    /// The window's own input, with `effects`, ended visit `v`. Before he
+    /// has gone there is nothing to undo. Otherwise he goes home first,
+    /// cloaked, so the shell keeps `back` as his home even when the window
+    /// is closing (the cloak then goes with the window). A park comes after
+    /// the move home and before the uncloak, so he never flashes at home.
+    fn ended(&self, v: Visit, mut effects: Vec<Effect>) -> Vec<Effect> {
+        if v.stage == Stage::Granted {
+            return effects;
+        }
+        let park = effects
+            .iter()
+            .position(|e| matches!(e, Effect::Park { on: true }));
+        let (home_at, uncloak_at) = park.map_or((0, 0), |i| (i, i + 1));
+        if self.live() {
+            effects.insert(uncloak_at, Effect::Uncloak);
+        }
+        let home = [
+            Effect::Cloak,
+            Effect::Return {
+                gen: v.gen,
+                to: v.back,
+            },
+        ];
+        effects.splice(home_at..home_at, home);
+        effects
+    }
+
     /// The current window's instance: being built, live or closing.
     #[allow(dead_code)] // lifted whole; the tests' invariants read it
     pub fn instance(&self) -> Option<u32> {
@@ -693,6 +1087,13 @@ impl OverlayCore {
             fit: self.fit,
             parked: self.parked,
             error: self.error.map(str::to_owned),
+            visit: self.visit.map(|v| VisitStatus {
+                gen: v.gen,
+                card: v.card,
+                side: v.side,
+                stage: v.stage,
+                moved: v.moved,
+            }),
         }
     }
 }
@@ -762,10 +1163,25 @@ pub struct OverlayStatus {
     /// Why this window is closing abnormally (the watchdog), or why the
     /// lease ended Arrange.
     pub error: Option<String>,
+    /// The visit to a card under way, for the page to play its part.
+    pub visit: Option<VisitStatus>,
+}
+
+/// A visit as the page is told it: its number, the card and which way it
+/// is from him, how far it has got, and whether this leg's move is done (the page then draws its empty
+/// frames and says he is shown).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VisitStatus {
+    pub gen: u32,
+    pub card: &'static str,
+    pub side: Side,
+    pub stage: Stage,
+    pub moved: bool,
 }
 
 /// A window rectangle in physical pixels, as main computes it.
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub struct OverlayRect {
     pub x: i32,
     pub y: i32,
@@ -797,6 +1213,8 @@ mod tests {
         NO_READY_GLOBAL, NO_START, OVERLAY_LABEL, OVERLAY_STATUS_EVENT, OVERLAY_TITLE, PARKED,
         PRETEND_NO_READY_ENV, TRAY_LOCK_ID, TRAY_LOCK_LABEL,
     };
+    use super::{Side, Stage, Visit, ARRANGING, VISITING};
+    use std::time::Duration;
     use serde_json::Value;
     use std::collections::{BTreeSet, HashSet};
     // `Park` here is the effect; the input is always written `Input::Park`.
@@ -804,9 +1222,46 @@ mod tests {
         ApplyWindow, ArmLease, ArmWatchdog, Build, CloseWindow, DestroyWindow, Emit, Focus, Park,
         RefreshTray, ReturnFocus, Show,
     };
+    use Effect::{ArmVisit, Cloak, Leave, Return, Uncloak};
 
     /// The window every test opens first.
     const I: u32 = 1;
+
+    /// Where the visits go from, and to: his window at home, and its corner
+    /// beside the desk card.
+    const BACK: OverlayRect = OverlayRect {
+        x: 100,
+        y: 200,
+        width: 400,
+        height: 600,
+    };
+    const SPOT: (i32, i32) = (2400, 90);
+    const AT: OverlayRect = OverlayRect {
+        x: 2400,
+        y: 90,
+        width: 400,
+        height: 600,
+    };
+    const ASK: Input = Input::Visit {
+        instance: I,
+        card: "desk",
+        spot: SPOT,
+        side: Side::Right,
+        back: BACK,
+    };
+
+    /// Visit `gen` to the desk card, at `stage`.
+    fn visit(gen: u32, stage: Stage, moved: bool) -> Visit {
+        Visit {
+            gen,
+            card: "desk",
+            spot: SPOT,
+            side: Side::Right,
+            back: BACK,
+            stage,
+            moved,
+        }
+    }
 
     /// What every Arrange → Locked edge does.
     const LOCK_EDGE: [Effect; 4] = [ApplyWindow, ReturnFocus, Emit, RefreshTray];
@@ -937,6 +1392,37 @@ mod tests {
             serde_json::to_value(parked.status()).unwrap(),
             f["statusSamples"]["parked"]
         );
+        let mut visiting = painted();
+        step_all(
+            &mut visiting,
+            &[
+                ASK,
+                Input::Presence {
+                    instance: I,
+                    gen: 1,
+                    shown: false,
+                },
+                Input::Moved {
+                    gen: 1,
+                    home: false,
+                    ok: true,
+                },
+                Input::Presence {
+                    instance: I,
+                    gen: 1,
+                    shown: true,
+                },
+            ],
+        );
+        assert_eq!(
+            serde_json::to_value(visiting.status()).unwrap(),
+            f["statusSamples"]["visiting"]
+        );
+        let stages = [Stage::Granted, Stage::Leaving, Stage::AtCard, Stage::Returning]
+            .map(|s| serde_json::to_value(s).unwrap());
+        assert_eq!(Value::from(stages.to_vec()), f["visitStages"]);
+        let sides = [Side::Left, Side::Right].map(|s| serde_json::to_value(s).unwrap());
+        assert_eq!(Value::from(sides.to_vec()), f["visitSides"]);
 
         for s in f["modeRequests"].as_array().unwrap() {
             assert!(ModeRequest::parse(s.as_str().unwrap()).is_some(), "{s}");
@@ -1463,9 +1949,126 @@ mod tests {
                     (LIVE, Go(&[ApplyWindow, Emit], |c| c.fit = false)),
                 ],
             ),
+            // No column has a visit on: only the ask does anything.
+            (
+                ASK,
+                &[
+                    (ALL_PARKED, No(Refusal::Parked)),
+                    (&["closed"], No(Refusal::NotOpen)),
+                    (BEFORE_PAINT, No(Refusal::Starting)),
+                    (&["closing"], No(Refusal::Closing)),
+                    (ARRANGE, No(Refusal::Arranging)),
+                    (
+                        &["painted"],
+                        Go(
+                            &[
+                                ArmVisit {
+                                    gen: 1,
+                                    stage: Stage::Granted,
+                                },
+                                Emit,
+                            ],
+                            |c| {
+                                c.visit_gen = 1;
+                                c.visit = Some(visit(1, Stage::Granted, false));
+                            },
+                        ),
+                    ),
+                ],
+            ),
+            (
+                Input::Presence {
+                    instance: 1,
+                    gen: 0,
+                    shown: false,
+                },
+                &[],
+            ),
+            (
+                Input::VisitHome {
+                    instance: 1,
+                    gen: 0,
+                },
+                &[],
+            ),
+            (
+                Input::Moved {
+                    gen: 0,
+                    home: false,
+                    ok: true,
+                },
+                &[],
+            ),
+            (
+                Input::VisitTimeout {
+                    gen: 0,
+                    stage: Stage::Granted,
+                },
+                &[],
+            ),
+            (Input::VisitAbort { gen: 0 }, &[]),
         ];
 
         let columns = columns();
+        check_rows(rows, &columns);
+
+        // Every kind of input has a row and every phase a column: a new one
+        // doesn't compile here until it is added.
+        let kinds: BTreeSet<u8> = rows.iter().map(|(input, _)| kind(input)).collect();
+        assert_eq!(kinds.len(), KINDS);
+        let phases: BTreeSet<u8> = columns
+            .iter()
+            .map(|(_, core)| match core.phase {
+                Phase::Closed => 0,
+                Phase::Creating { .. } => 1,
+                Phase::Starting { .. } => 2,
+                Phase::Shown { .. } => 3,
+                Phase::Painted { .. } => 4,
+                Phase::Closing { .. } => 5,
+            })
+            .collect();
+        assert_eq!(phases.len(), 6);
+        // Parked columns too, and none of them arranging.
+        assert!(columns.iter().any(|(_, core)| core.parked));
+        assert!(!columns
+            .iter()
+            .any(|(_, core)| core.parked && core.mode == Mode::Arrange));
+    }
+
+    /// How many kinds of input there are, and each one's number: a new one
+    /// doesn't compile here until it is added, and then both tables need a
+    /// row for it.
+    const KINDS: usize = 23;
+    fn kind(input: &Input) -> u8 {
+        match input {
+            Input::Open { .. } => 0,
+            Input::Built { .. } => 1,
+            Input::BuildFailed { .. } => 2,
+            Input::Ready { .. } => 3,
+            Input::Painted { .. } => 4,
+            Input::Watchdog { .. } => 5,
+            Input::Close => 6,
+            Input::CloseRequested => 7,
+            Input::Destroyed => 8,
+            Input::Mode(ModeRequest::Locked) => 9,
+            Input::Mode(ModeRequest::Arrange) => 10,
+            Input::Mode(ModeRequest::Toggle) => 11,
+            Input::Alive { .. } => 12,
+            Input::LeaseTick { .. } => 13,
+            Input::Park { on: true } => 14,
+            Input::Park { on: false } => 15,
+            Input::Placed { .. } => 16,
+            Input::Visit { .. } => 17,
+            Input::Presence { .. } => 18,
+            Input::VisitHome { .. } => 19,
+            Input::Moved { .. } => 20,
+            Input::VisitTimeout { .. } => 21,
+            Input::VisitAbort { .. } => 22,
+        }
+    }
+
+    /// Each row's cells against each column: a cell not given is "—".
+    fn check_rows(rows: &[Row<'_>], columns: &[(&'static str, OverlayCore)]) {
         let names: Vec<&str> = columns.iter().map(|&(name, _)| name).collect();
         for &(input, cells) in rows {
             for &(cols, _) in cells {
@@ -1473,7 +2076,7 @@ mod tests {
                     assert!(names.contains(col), "{input:?}: no column {col}");
                 }
             }
-            for (name, start) in &columns {
+            for (name, start) in columns {
                 let mut wants = cells
                     .iter()
                     .filter(|(cols, _)| cols.contains(name))
@@ -1502,49 +2105,589 @@ mod tests {
                 assert_eq!(facts(&core), facts(&after), "{case}");
             }
         }
+    }
 
-        // Every kind of input has a row and every phase a column: a new one
-        // doesn't compile here until it is added.
-        let kinds: BTreeSet<u8> = rows
-            .iter()
-            .map(|(input, _)| match input {
-                Input::Open { .. } => 0,
-                Input::Built { .. } => 1,
-                Input::BuildFailed { .. } => 2,
-                Input::Ready { .. } => 3,
-                Input::Painted { .. } => 4,
-                Input::Watchdog { .. } => 5,
-                Input::Close => 6,
-                Input::CloseRequested => 7,
-                Input::Destroyed => 8,
-                Input::Mode(ModeRequest::Locked) => 9,
-                Input::Mode(ModeRequest::Arrange) => 10,
-                Input::Mode(ModeRequest::Toggle) => 11,
-                Input::Alive { .. } => 12,
-                Input::LeaseTick { .. } => 13,
-                Input::Park { on: true } => 14,
-                Input::Park { on: false } => 15,
-                Input::Placed { .. } => 16,
-            })
-            .collect();
-        assert_eq!(kinds.len(), 17);
-        let phases: BTreeSet<u8> = columns
-            .iter()
-            .map(|(_, core)| match core.phase {
-                Phase::Closed => 0,
-                Phase::Creating { .. } => 1,
-                Phase::Starting { .. } => 2,
-                Phase::Shown { .. } => 3,
-                Phase::Painted { .. } => 4,
-                Phase::Closing { .. } => 5,
-            })
-            .collect();
-        assert_eq!(phases.len(), 6);
-        // Parked columns too, and none of them arranging.
-        assert!(columns.iter().any(|(_, core)| core.parked));
-        assert!(!columns
-            .iter()
-            .any(|(_, core)| core.parked && core.mode == Mode::Arrange));
+    /// Window 1, painted and Locked, with visit 3 at each stage, the one
+    /// before it 2 and the next 4.
+    fn visit_columns() -> [(&'static str, OverlayCore); 7] {
+        let at = |stage: Option<(Stage, bool)>| {
+            let mut core = painted();
+            core.visit_gen = 3;
+            core.visit = stage.map(|(stage, moved)| visit(3, stage, moved));
+            core
+        };
+        [
+            ("none", at(None)),
+            ("granted", at(Some((Stage::Granted, false)))),
+            ("leaving", at(Some((Stage::Leaving, false)))),
+            ("arriving", at(Some((Stage::Leaving, true)))),
+            ("at card", at(Some((Stage::AtCard, false)))),
+            ("returning", at(Some((Stage::Returning, false)))),
+            ("landing", at(Some((Stage::Returning, true)))),
+        ]
+    }
+
+    fn staged(c: &mut OverlayCore, stage: Stage, moved: bool) {
+        c.visit = Some(visit(3, stage, moved));
+    }
+
+    fn visit_over(c: &mut OverlayCore) {
+        c.visit = None;
+    }
+
+    /// § The hop's visit, every input against every stage. The window's
+    /// inputs end a visit as they end what it needs; the rest leave it be.
+    #[test]
+    #[allow(clippy::too_many_lines)] // the table, one entry per cell
+    fn visit_table_is_exhaustive() {
+        use Want::{Go, No};
+        const ALL: &[&str] = &[
+            "none",
+            "granted",
+            "leaving",
+            "arriving",
+            "at card",
+            "returning",
+            "landing",
+        ];
+        const VISITS: &[&str] = &[
+            "granted",
+            "leaving",
+            "arriving",
+            "at card",
+            "returning",
+            "landing",
+        ];
+        // Not gone yet: neither cloaked nor moved.
+        const HERE: &[&str] = &["none", "granted"];
+        const GONE: &[&str] = &["leaving", "arriving", "at card", "returning", "landing"];
+        const LEAVE: &[Effect] = &[
+            Cloak,
+            Leave { gen: 3, to: AT },
+            ArmVisit {
+                gen: 3,
+                stage: Stage::Leaving,
+            },
+            Emit,
+        ];
+        const TURN_HOME: &[Effect] = &[
+            Cloak,
+            Return { gen: 3, to: BACK },
+            ArmVisit {
+                gen: 3,
+                stage: Stage::Returning,
+            },
+            Emit,
+        ];
+        const HOME_NOW: &[Effect] = &[Cloak, Return { gen: 3, to: BACK }, Uncloak, Emit];
+        const ARRANGE_1: &[Effect] = &[
+            Focus,
+            Emit,
+            RefreshTray,
+            ArmLease {
+                instance: 1,
+                gen: 1,
+            },
+        ];
+        const HOME_ARRANGE_1: &[Effect] = &[
+            Cloak,
+            Return { gen: 3, to: BACK },
+            Uncloak,
+            Focus,
+            Emit,
+            RefreshTray,
+            ArmLease {
+                instance: 1,
+                gen: 1,
+            },
+        ];
+        let arranged: fn(&mut OverlayCore) = |c| {
+            c.mode = Mode::Arrange;
+            c.arrange_gen = 1;
+            c.visit = None;
+        };
+        let closing: fn(&mut OverlayCore) = |c| {
+            c.phase = Phase::Closing { instance: 1 };
+            c.visit = None;
+        };
+        let destroyed: fn(&mut OverlayCore) = |c| {
+            c.closed();
+            c.visit = None;
+        };
+        let rows: &[Row<'_>] = &[
+            (
+                ASK,
+                &[
+                    (
+                        &["none"],
+                        Go(
+                            &[
+                                ArmVisit {
+                                    gen: 4,
+                                    stage: Stage::Granted,
+                                },
+                                Emit,
+                            ],
+                            |c| {
+                                c.visit_gen = 4;
+                                c.visit = Some(visit(4, Stage::Granted, false));
+                            },
+                        ),
+                    ),
+                    (VISITS, No(Refusal::Visiting)),
+                ],
+            ),
+            // From a page whose window has since closed.
+            (
+                Input::Visit {
+                    instance: 9,
+                    card: "desk",
+                    spot: SPOT,
+                    side: Side::Right,
+                    back: BACK,
+                },
+                &[(ALL, No(Refusal::NotOpen))],
+            ),
+            (
+                Input::Presence {
+                    instance: I,
+                    gen: 3,
+                    shown: false,
+                },
+                &[(&["granted"], Go(LEAVE, |c| staged(c, Stage::Leaving, false)))],
+            ),
+            (
+                Input::Presence {
+                    instance: I,
+                    gen: 3,
+                    shown: true,
+                },
+                &[
+                    (
+                        &["arriving"],
+                        Go(
+                            &[
+                                Uncloak,
+                                ArmVisit {
+                                    gen: 3,
+                                    stage: Stage::AtCard,
+                                },
+                                Emit,
+                            ],
+                            |c| staged(c, Stage::AtCard, false),
+                        ),
+                    ),
+                    (&["landing"], Go(&[Uncloak, Emit], visit_over)),
+                ],
+            ),
+            (
+                Input::VisitHome { instance: I, gen: 3 },
+                &[
+                    (&["granted"], Go(&[Emit], visit_over)),
+                    (
+                        &["leaving", "arriving", "at card"],
+                        Go(TURN_HOME, |c| staged(c, Stage::Returning, false)),
+                    ),
+                ],
+            ),
+            (
+                Input::Moved {
+                    gen: 3,
+                    home: false,
+                    ok: true,
+                },
+                &[(&["leaving"], Go(&[Emit], |c| staged(c, Stage::Leaving, true)))],
+            ),
+            (
+                Input::Moved {
+                    gen: 3,
+                    home: false,
+                    ok: false,
+                },
+                &[(
+                    &["leaving"],
+                    Go(TURN_HOME, |c| staged(c, Stage::Returning, false)),
+                )],
+            ),
+            (
+                Input::Moved {
+                    gen: 3,
+                    home: true,
+                    ok: true,
+                },
+                &[(
+                    &["returning"],
+                    Go(&[Emit], |c| staged(c, Stage::Returning, true)),
+                )],
+            ),
+            // Not where it was put, but home is as far as he goes.
+            (
+                Input::Moved {
+                    gen: 3,
+                    home: true,
+                    ok: false,
+                },
+                &[(
+                    &["returning"],
+                    Go(&[Emit], |c| staged(c, Stage::Returning, true)),
+                )],
+            ),
+            (
+                Input::VisitTimeout {
+                    gen: 3,
+                    stage: Stage::Granted,
+                },
+                &[(&["granted"], Go(&[Emit], visit_over))],
+            ),
+            (
+                Input::VisitTimeout {
+                    gen: 3,
+                    stage: Stage::Leaving,
+                },
+                &[(&["leaving", "arriving"], Go(HOME_NOW, visit_over))],
+            ),
+            (
+                Input::VisitTimeout {
+                    gen: 3,
+                    stage: Stage::AtCard,
+                },
+                &[(&["at card"], Go(HOME_NOW, visit_over))],
+            ),
+            (
+                Input::VisitTimeout {
+                    gen: 3,
+                    stage: Stage::Returning,
+                },
+                &[(&["returning", "landing"], Go(HOME_NOW, visit_over))],
+            ),
+            (
+                Input::VisitAbort { gen: 3 },
+                &[
+                    (&["granted"], Go(&[Emit], visit_over)),
+                    (GONE, Go(HOME_NOW, visit_over)),
+                ],
+            ),
+            // Another window's, or another visit's.
+            (
+                Input::Presence {
+                    instance: 9,
+                    gen: 3,
+                    shown: false,
+                },
+                &[],
+            ),
+            (
+                Input::Presence {
+                    instance: 9,
+                    gen: 3,
+                    shown: true,
+                },
+                &[],
+            ),
+            (
+                Input::Presence {
+                    instance: I,
+                    gen: 2,
+                    shown: false,
+                },
+                &[],
+            ),
+            (
+                Input::Presence {
+                    instance: I,
+                    gen: 4,
+                    shown: true,
+                },
+                &[],
+            ),
+            (Input::VisitHome { instance: 9, gen: 3 }, &[]),
+            (Input::VisitHome { instance: I, gen: 2 }, &[]),
+            (Input::VisitHome { instance: I, gen: 4 }, &[]),
+            (
+                Input::Moved {
+                    gen: 2,
+                    home: false,
+                    ok: true,
+                },
+                &[],
+            ),
+            (
+                Input::Moved {
+                    gen: 4,
+                    home: true,
+                    ok: true,
+                },
+                &[],
+            ),
+            (
+                Input::VisitTimeout {
+                    gen: 2,
+                    stage: Stage::Leaving,
+                },
+                &[],
+            ),
+            (
+                Input::VisitTimeout {
+                    gen: 4,
+                    stage: Stage::Granted,
+                },
+                &[],
+            ),
+            (Input::VisitAbort { gen: 2 }, &[]),
+            (Input::VisitAbort { gen: 4 }, &[]),
+            // The window's own inputs that end what a visit needs: home
+            // first, and a park between the move home and the uncloak.
+            (
+                Input::Park { on: true },
+                &[
+                    (
+                        HERE,
+                        Go(&[Park { on: true }, Emit], |c| {
+                            c.parked = true;
+                            c.visit = None;
+                        }),
+                    ),
+                    (
+                        GONE,
+                        Go(
+                            &[
+                                Cloak,
+                                Return { gen: 3, to: BACK },
+                                Park { on: true },
+                                Uncloak,
+                                Emit,
+                            ],
+                            |c| {
+                                c.parked = true;
+                                c.visit = None;
+                            },
+                        ),
+                    ),
+                ],
+            ),
+            (
+                Input::Mode(ModeRequest::Arrange),
+                &[(HERE, Go(ARRANGE_1, arranged)), (GONE, Go(HOME_ARRANGE_1, arranged))],
+            ),
+            (
+                Input::Mode(ModeRequest::Toggle),
+                &[(HERE, Go(ARRANGE_1, arranged)), (GONE, Go(HOME_ARRANGE_1, arranged))],
+            ),
+            // The page reloaded, and knows nothing of the visit.
+            (
+                Input::Ready { instance: I },
+                &[
+                    (
+                        HERE,
+                        Go(&[ApplyWindow, Emit], |c| {
+                            c.phase = Phase::Shown { instance: 1 };
+                            c.visit = None;
+                        }),
+                    ),
+                    (
+                        GONE,
+                        Go(
+                            &[Cloak, Return { gen: 3, to: BACK }, Uncloak, ApplyWindow, Emit],
+                            |c| {
+                                c.phase = Phase::Shown { instance: 1 };
+                                c.visit = None;
+                            },
+                        ),
+                    ),
+                ],
+            ),
+            // Closing: home is told, and the cloak goes with the window.
+            (
+                Input::Close,
+                &[
+                    (HERE, Go(&[CloseWindow, Emit], closing)),
+                    (
+                        GONE,
+                        Go(&[Cloak, Return { gen: 3, to: BACK }, CloseWindow, Emit], closing),
+                    ),
+                ],
+            ),
+            (
+                Input::CloseRequested,
+                &[
+                    (HERE, Go(&[Emit], closing)),
+                    (GONE, Go(&[Cloak, Return { gen: 3, to: BACK }, Emit], closing)),
+                ],
+            ),
+            (
+                Input::Destroyed,
+                &[
+                    (HERE, Go(&[Emit, RefreshTray], destroyed)),
+                    (
+                        GONE,
+                        Go(
+                            &[Cloak, Return { gen: 3, to: BACK }, Emit, RefreshTray],
+                            destroyed,
+                        ),
+                    ),
+                ],
+            ),
+            // These leave a visit be.
+            (
+                Input::Placed { fit: true },
+                &[(ALL, Go(&[ApplyWindow, Emit], |c| c.fit = true))],
+            ),
+            (Input::Mode(ModeRequest::Locked), &[]),
+            (Input::Park { on: false }, &[]),
+            (Input::Open { fit: true }, &[]),
+            (Input::Built { instance: I }, &[]),
+            (Input::BuildFailed { instance: I }, &[]),
+            (Input::Ready { instance: 9 }, &[]),
+            (Input::Painted { instance: I }, &[]),
+            (Input::Watchdog { instance: I }, &[]),
+            (Input::Alive { instance: I, gen: 0 }, &[]),
+            (Input::LeaseTick { instance: I, gen: 0 }, &[]),
+        ];
+        check_rows(rows, &visit_columns());
+        let kinds: BTreeSet<u8> = rows.iter().map(|(input, _)| kind(input)).collect();
+        assert_eq!(kinds.len(), KINDS);
+    }
+
+    /// A visit's refusals are the user's words, and an abort sends him home
+    /// as fast as it can: a home of another size goes with the move.
+    #[test]
+    fn a_visit_refuses_in_words_and_goes_home_as_it_was() {
+        assert_eq!(Refusal::Visiting.message(), VISITING);
+        assert_eq!(Refusal::Arranging.message(), ARRANGING);
+        assert_eq!(
+            [Stage::Granted, Stage::Leaving, Stage::AtCard, Stage::Returning].map(Stage::limit),
+            [2, 2, 8, 2].map(Duration::from_secs)
+        );
+        assert_eq!(visit(1, Stage::Leaving, false).at(), AT);
+        // Home is where he stood, whatever size it was.
+        let mut core = painted();
+        let back = OverlayRect {
+            width: 500,
+            height: 750,
+            ..BACK
+        };
+        step_all(
+            &mut core,
+            &[
+                Input::Visit {
+                    instance: I,
+                    card: "desk",
+                    spot: SPOT,
+                    side: Side::Left,
+                    back,
+                },
+                Input::Presence {
+                    instance: I,
+                    gen: 1,
+                    shown: false,
+                },
+            ],
+        );
+        // The page is told which way he turns.
+        assert_eq!(core.status().visit.map(|v| v.side), Some(Side::Left));
+        assert_eq!(
+            core.step(Input::VisitAbort { gen: 1 }),
+            Ok(vec![Cloak, Return { gen: 1, to: back }, Uncloak, Emit])
+        );
+        assert_eq!(core.visit, None);
+    }
+
+    /// A whole visit, as the page and the shell play it: to the card and
+    /// home, each leg cloaked from before its move to after the page has
+    /// drawn there.
+    #[test]
+    fn a_visit_goes_to_the_card_and_home() {
+        let mut core = painted();
+        let effects = step_all(
+            &mut core,
+            &[
+                ASK,
+                Input::Presence {
+                    instance: I,
+                    gen: 1,
+                    shown: false,
+                },
+                Input::Moved {
+                    gen: 1,
+                    home: false,
+                    ok: true,
+                },
+                Input::Presence {
+                    instance: I,
+                    gen: 1,
+                    shown: true,
+                },
+                Input::VisitHome { instance: I, gen: 1 },
+                Input::Moved {
+                    gen: 1,
+                    home: true,
+                    ok: true,
+                },
+                Input::Presence {
+                    instance: I,
+                    gen: 1,
+                    shown: true,
+                },
+            ],
+        );
+        let arm = |stage| ArmVisit { gen: 1, stage };
+        assert_eq!(
+            effects,
+            [
+                arm(Stage::Granted),
+                Emit,
+                Cloak,
+                Leave { gen: 1, to: AT },
+                arm(Stage::Leaving),
+                Emit,
+                Emit,
+                Uncloak,
+                arm(Stage::AtCard),
+                Emit,
+                Cloak,
+                Return { gen: 1, to: BACK },
+                arm(Stage::Returning),
+                Emit,
+                Emit,
+                Uncloak,
+                Emit,
+            ]
+        );
+        assert_eq!((core.visit, core.visit_gen), (None, 1));
+        // The page hears when a leg's move is done, so it may show him.
+        let mut leaving = painted();
+        step_all(
+            &mut leaving,
+            &[
+                ASK,
+                Input::Presence {
+                    instance: I,
+                    gen: 1,
+                    shown: false,
+                },
+            ],
+        );
+        assert_eq!(leaving.status().visit.map(|v| v.moved), Some(false));
+        step_all(
+            &mut leaving,
+            &[Input::Moved {
+                gen: 1,
+                home: false,
+                ok: true,
+            }],
+        );
+        assert_eq!(leaving.status().visit.map(|v| v.moved), Some(true));
+        // The next visit is numbered on.
+        assert_eq!(
+            core.step(ASK),
+            Ok(vec![
+                ArmVisit {
+                    gen: 2,
+                    stage: Stage::Granted
+                },
+                Emit
+            ])
+        );
     }
 
     #[test]
@@ -2512,6 +3655,20 @@ mod tests {
                 Input::LeaseTick { instance, gen }
             };
         }
+        // A visit's inputs, mostly for this visit: nearly always while one
+        // is on, a third of the time when one may start, and now and then
+        // otherwise.
+        let visit_odds = if core.visit.is_some() {
+            7
+        } else if core.may_visit() {
+            3
+        } else {
+            1
+        };
+        if rng.below(8) < visit_odds {
+            let gen = near(rng, core.visit_gen);
+            return random_visit_input(rng, instance, gen);
+        }
         match rng.below(30) {
             0 | 1 => Input::Open { fit: on },
             2 | 3 => Input::Built { instance },
@@ -2534,6 +3691,48 @@ mod tests {
         }
     }
 
+    /// A visit's input, for visit `gen`. Each stage answers only its own,
+    /// and they come up often enough for walks to get to the card and home
+    /// again. The ask's spot and home vary, so a move that took another
+    /// visit's would show.
+    fn random_visit_input(rng: &mut Lcg, instance: u32, gen: u32) -> Input {
+        let coin = |rng: &mut Lcg| rng.below(2) == 0;
+        let some = |rng: &mut Lcg| i32::try_from(rng.below(5)).unwrap();
+        match rng.below(18) {
+            0 => Input::Visit {
+                instance,
+                card: "desk",
+                spot: (some(rng) * 300, 90),
+                side: if coin(rng) { Side::Left } else { Side::Right },
+                back: OverlayRect {
+                    x: some(rng) * 100,
+                    ..BACK
+                },
+            },
+            1..=8 => Input::Presence {
+                instance,
+                gen,
+                shown: coin(rng),
+            },
+            9 => Input::VisitHome { instance, gen },
+            10..=15 => Input::Moved {
+                gen,
+                home: coin(rng),
+                ok: rng.below(4) != 0,
+            },
+            16 => Input::VisitTimeout {
+                gen,
+                stage: [
+                    Stage::Granted,
+                    Stage::Leaving,
+                    Stage::AtCard,
+                    Stage::Returning,
+                ][rng.below(4)],
+            },
+            _ => Input::VisitAbort { gen },
+        }
+    }
+
     /// How often the walks got somewhere, so they can't pass by staying in
     /// Closed.
     #[derive(Debug, Default)]
@@ -2550,6 +3749,13 @@ mod tests {
         parks: usize,
         park_locks: usize,
         parked_shows: usize,
+        /// Visits that left for a card, got there, came home whole, were
+        /// sent home at once, or were parked from away.
+        leaves: usize,
+        at_cards: usize,
+        landings: usize,
+        sent_home: usize,
+        park_homes: usize,
         refusals: BTreeSet<String>,
     }
 
@@ -2578,6 +3784,13 @@ mod tests {
                     || before.mode != Mode::Arrange
                     || before.arrange_gen != gen
             }
+            Input::Presence { instance, gen, .. } | Input::VisitHome { instance, gen } => {
+                before.phase != (Phase::Painted { instance })
+                    || !before.visit.is_some_and(|v| v.gen == gen)
+            }
+            Input::Moved { gen, .. }
+            | Input::VisitTimeout { gen, .. }
+            | Input::VisitAbort { gen } => !before.visit.is_some_and(|v| v.gen == gen),
             _ => false,
         };
         if stale {
@@ -2626,6 +3839,17 @@ mod tests {
         if after.parked {
             assert_eq!(after.mode, Mode::Locked, "{case}");
         }
+        // A visit only while painted, Locked and not parked, numbered as
+        // the last one asked for; it never changes where it goes, or where
+        // it comes back to.
+        if let Some(v) = after.visit {
+            assert!(after.may_visit(), "{case}");
+            assert_eq!(v.gen, after.visit_gen, "{case}");
+            if let Some(b) = s.before.visit.filter(|b| b.gen == v.gen) {
+                assert_eq!((v.card, v.spot, v.back), (b.card, b.spot, b.back), "{case}");
+            }
+        }
+        assert!(after.visit_gen >= s.before.visit_gen, "{case}");
     }
 
     /// The invariants on the effects.
@@ -2683,65 +3907,132 @@ mod tests {
         }
     }
 
+    /// One seeded walk of `steps` inputs from `pick`, each step checked.
+    #[allow(clippy::too_many_lines)] // one walk, its checks in order
+    fn walk(
+        seed: u64,
+        steps: usize,
+        pick: fn(&mut Lcg, &OverlayCore) -> Input,
+        reached: &mut Reached,
+    ) {
+        let mut rng = Lcg(seed);
+        let mut core = OverlayCore::new();
+        // Instances whose Built applied the window, and that were shown.
+        let mut applied = HashSet::new();
+        let mut shown = HashSet::new();
+        // Whether the shell's window is off screen, as the effects so
+        // far left it. A new window is built where it belongs.
+        let mut off_screen = false;
+        // Whether it is cloaked, and at a card, likewise.
+        let mut cloaked = false;
+        let mut at_card = false;
+        for n in 0..steps {
+            let input = pick(&mut rng, &core);
+            let before = core.clone();
+            let result = core.step(input);
+            let case = format!("seed {seed} step {n}: {input:?} on {before:?} → {core:?}");
+            let s = Walked {
+                input,
+                before: &before,
+                after: &core,
+                result: &result,
+                case: &case,
+            };
+            let effects = result.clone().unwrap_or_default();
+            check_nothing_stale(&s, reached);
+            check_state(&s, reached);
+            check_effects(&s, &effects, reached);
+            // Shown at most once per window, and only after its Built
+            // applied click-through, and parked by then if Fritz is.
+            for effect in &effects {
+                let i = core.instance();
+                match effect {
+                    Build { .. } => {
+                        off_screen = false;
+                        cloaked = false;
+                        at_card = false;
+                    }
+                    ApplyWindow if matches!(input, Input::Built { .. }) => {
+                        applied.insert(i.unwrap());
+                    }
+                    Park { on } => {
+                        // Never parked from the card: home first.
+                        assert!(!at_card, "parked from the card: {case}");
+                        off_screen = *on;
+                    }
+                    Cloak => cloaked = true,
+                    Uncloak => cloaked = false,
+                    // Each move cloaked, to where its visit says.
+                    Leave { gen, to } => {
+                        assert!(cloaked, "moved uncloaked: {case}");
+                        let v = before.visit.filter(|v| v.gen == *gen);
+                        assert_eq!(v.map(|v| v.at()), Some(*to), "{case}");
+                        at_card = true;
+                        reached.leaves += 1;
+                    }
+                    Return { gen, to } => {
+                        assert!(cloaked, "moved uncloaked: {case}");
+                        let v = before.visit.filter(|v| v.gen == *gen);
+                        assert_eq!(v.map(|v| v.back), Some(*to), "{case}");
+                        at_card = false;
+                        off_screen = false;
+                    }
+                    Show => {
+                        let i = i.unwrap();
+                        assert_eq!(core.phase, Phase::Shown { instance: i }, "{case}");
+                        assert!(applied.contains(&i), "shown before applied: {case}");
+                        assert!(shown.insert(i), "shown twice: {case}");
+                        assert_eq!(off_screen, core.parked, "shown in the wrong place: {case}");
+                        reached.shows += 1;
+                        reached.parked_shows += usize::from(core.parked);
+                    }
+                    DestroyWindow => reached.watchdog += 1,
+                    _ => {}
+                }
+            }
+            // A live window is always where the core says.
+            if core.live() {
+                assert_eq!(off_screen, core.parked, "{case}");
+            }
+            // Cloaked only while away, and at the card only while
+            // there: a visit always ends uncloaked, after its last move,
+            // home.
+            let stage = core.visit.map(|v| v.stage);
+            if core.live() {
+                let away = matches!(stage, Some(Stage::Leaving | Stage::Returning));
+                let there = matches!(stage, Some(Stage::Leaving | Stage::AtCard));
+                assert_eq!((cloaked, at_card), (away, there), "{case}");
+            }
+            let was = before.visit.map(|v| v.stage);
+            reached.at_cards +=
+                usize::from(was == Some(Stage::Leaving) && stage == Some(Stage::AtCard));
+            reached.landings += usize::from(
+                was == Some(Stage::Returning)
+                    && stage.is_none()
+                    && matches!(input, Input::Presence { .. }),
+            );
+            let homed = effects.iter().any(|e| matches!(e, Return { .. }));
+            reached.sent_home += usize::from(homed && effects.contains(&Uncloak));
+            reached.park_homes += usize::from(homed && effects.contains(&Park { on: true }));
+        }
+    }
+
     /// §7.1's invariants, over 50 seeded walks of 10,000 inputs each.
     #[test]
     fn invariants_hold_on_random_walks() {
         let mut reached = Reached::default();
         for seed in 0..50 {
-            let mut rng = Lcg(seed);
-            let mut core = OverlayCore::new();
-            // Instances whose Built applied the window, and that were shown.
-            let mut applied = HashSet::new();
-            let mut shown = HashSet::new();
-            // Whether the shell's window is off screen, as the effects so
-            // far left it. A new window is built where it belongs.
-            let mut off_screen = false;
-            for n in 0..10_000 {
-                let input = random_input(&mut rng, &core);
-                let before = core.clone();
-                let result = core.step(input);
-                let case = format!("seed {seed} step {n}: {input:?} on {before:?} → {core:?}");
-                let s = Walked {
-                    input,
-                    before: &before,
-                    after: &core,
-                    result: &result,
-                    case: &case,
-                };
-                let effects = result.clone().unwrap_or_default();
-                check_nothing_stale(&s, &mut reached);
-                check_state(&s, &mut reached);
-                check_effects(&s, &effects, &mut reached);
-                // Shown at most once per window, and only after its Built
-                // applied click-through, and parked by then if Fritz is.
-                for effect in &effects {
-                    let i = core.instance();
-                    match effect {
-                        Build { .. } => off_screen = false,
-                        ApplyWindow if matches!(input, Input::Built { .. }) => {
-                            applied.insert(i.unwrap());
-                        }
-                        Park { on } => off_screen = *on,
-                        Show => {
-                            let i = i.unwrap();
-                            assert_eq!(core.phase, Phase::Shown { instance: i }, "{case}");
-                            assert!(applied.contains(&i), "shown before applied: {case}");
-                            assert!(shown.insert(i), "shown twice: {case}");
-                            assert_eq!(off_screen, core.parked, "shown in the wrong place: {case}");
-                            reached.shows += 1;
-                            reached.parked_shows += usize::from(core.parked);
-                        }
-                        DestroyWindow => reached.watchdog += 1,
-                        _ => {}
-                    }
-                }
-                // A live window is always where the core says.
-                if core.live() {
-                    assert_eq!(off_screen, core.parked, "{case}");
-                }
-            }
+            walk(seed, 10_000, random_input, &mut reached);
         }
-        let all = ["Closing", "NotOpen", "Parked", "Starting"].map(str::to_owned);
+        let all = [
+            "Arranging",
+            "Closing",
+            "NotOpen",
+            "Parked",
+            "Starting",
+            "Visiting",
+        ]
+        .map(str::to_owned);
         assert!(
             reached.shows > 0
                 && reached.focus > 0
@@ -2754,6 +4045,53 @@ mod tests {
                 && reached.park_locks > 0
                 && reached.parked_shows > 0
                 && reached.refusals == BTreeSet::from(all),
+            "{reached:?}"
+        );
+    }
+
+    /// Mostly a visit's inputs, with the window brought back to painted,
+    /// Locked and shown when something took it away, so walks visit often;
+    /// now and then anything at all.
+    fn visit_input(rng: &mut Lcg, core: &OverlayCore) -> Input {
+        let n = core.last_instance;
+        let mend = match core.phase {
+            Phase::Closed => Input::Open { fit: false },
+            Phase::Creating { .. } => Input::Built { instance: n },
+            Phase::Starting { .. } => Input::Ready { instance: n },
+            Phase::Shown { .. } => Input::Painted { instance: n },
+            Phase::Closing { .. } => Input::Destroyed,
+            Phase::Painted { .. } if core.parked => Input::Park { on: false },
+            Phase::Painted { .. } => Input::Mode(ModeRequest::Locked),
+        };
+        if !core.may_visit() && rng.below(4) != 0 {
+            return mend;
+        }
+        if rng.below(10) == 0 {
+            return random_input(rng, core);
+        }
+        let near =
+            |rng: &mut Lcg, n: u32| [n, n, n, n.wrapping_sub(1), n.wrapping_add(1)][rng.below(5)];
+        let instance = near(rng, n);
+        let gen = near(rng, core.visit_gen);
+        random_visit_input(rng, instance, gen)
+    }
+
+    /// § The hop's invariants, over 50 seeded walks of 5,000 inputs that
+    /// keep the window where a visit may start: every move cloaked, every
+    /// visit over uncloaked and home, never parked from the card, and a
+    /// visit's home never changed.
+    #[test]
+    fn visits_hold_on_random_walks() {
+        let mut reached = Reached::default();
+        for seed in 0..50 {
+            walk(seed, 5_000, visit_input, &mut reached);
+        }
+        assert!(
+            reached.leaves > 0
+                && reached.at_cards > 0
+                && reached.landings > 0
+                && reached.sent_home > 0
+                && reached.park_homes > 0,
             "{reached:?}"
         );
     }

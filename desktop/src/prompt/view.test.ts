@@ -15,6 +15,7 @@ const shown: AvatarStatus = {
   fit: false,
   parked: false,
   error: null,
+  visit: null,
 };
 const online: LinkStatus = {
   link: "online", reason: null, retryIn: null, identity: "nick-pc", displayName: null, threadId: null, serverCaps: ["text"],

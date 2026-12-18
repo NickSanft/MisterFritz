@@ -51,6 +51,32 @@ describe("the avatar's wire contract", () => {
     expect(parseStatus({ ...base, error: 3 })).toBeNull();
   });
 
+  it("reads a visit at each stage, and refuses one that isn't", () => {
+    const base = fixture.statusSamples.visiting;
+    for (const stage of fixture.visitStages) {
+      expect(parseStatus({ ...base, visit: { ...base.visit, stage } })?.visit?.stage, stage).toBe(stage);
+    }
+    for (const side of fixture.visitSides) {
+      expect(parseStatus({ ...base, visit: { ...base.visit, side } })?.visit?.side, side).toBe(side);
+    }
+    expect(parseStatus({ ...base, visit: { ...base.visit, moved: true } })?.visit?.moved).toBe(true);
+    expect(parseStatus({ ...base, visit: null })?.visit).toBeNull();
+    const broken: unknown[] = [
+      undefined,
+      "desk",
+      7,
+      { ...base.visit, stage: "away" },
+      { ...base.visit, side: "up" },
+      { ...base.visit, side: 1 },
+      { ...base.visit, gen: -1 },
+      { ...base.visit, gen: 1.5 },
+      { ...base.visit, card: "" },
+      { ...base.visit, card: 3 },
+      { ...base.visit, moved: "no" },
+    ];
+    for (const visit of broken) expect(parseStatus({ ...base, visit }), JSON.stringify(visit)).toBeNull();
+  });
+
   it("calls the commands the shell registers, with the arguments it takes", () => {
     const c = fixture.commands;
     expect([HANDSHAKE_CMD, BEAT_CMD, MODE_CMD, VRM_CMD]).toEqual([c.handshake.name, c.beat.name, c.mode.name, c.vrm.name]);

@@ -31,6 +31,20 @@ export type Mode = "locked" | "arrange";
 export type PhaseName = "closed" | "starting" | "shown" | "painted" | "closing";
 export type HandshakeStage = "ready" | "painted";
 export type ModeRequest = "locked" | "arrange" | "toggle";
+export type VisitStage = "granted" | "leaving" | "atCard" | "returning";
+export type Side = "left" | "right";
+
+/** A visit to a card under way (plan 18, M7): its number, the card and which
+ * way it is from him (he turns to it), how far it has got, and whether this
+ * leg's move is done, so the page knows when to draw its empty frames there
+ * and say he is shown. */
+export interface VisitStatus {
+  gen: number;
+  card: string;
+  side: Side;
+  stage: VisitStage;
+  moved: boolean;
+}
 
 /** The shell's OverlayStatus, as it goes over the wire. */
 export interface AvatarStatus {
@@ -43,13 +57,28 @@ export interface AvatarStatus {
   fit: boolean;
   parked: boolean;
   error: string | null;
+  visit: VisitStatus | null;
 }
 
 const PHASES: readonly string[] = ["closed", "starting", "shown", "painted", "closing"];
 const MODES: readonly string[] = ["locked", "arrange"];
+const STAGES: readonly string[] = ["granted", "leaving", "atCard", "returning"];
+const SIDES: readonly string[] = ["left", "right"];
 
 function count(v: unknown): v is number {
   return typeof v === "number" && Number.isInteger(v) && v >= 0;
+}
+
+/** A visit from the wire: null for none, undefined when it isn't one. */
+function parseVisit(v: unknown): VisitStatus | null | undefined {
+  if (v === null) return null;
+  if (typeof v !== "object") return undefined;
+  const o = v as Record<string, unknown>;
+  if (!count(o.gen) || typeof o.card !== "string" || o.card === "") return undefined;
+  if (typeof o.side !== "string" || !SIDES.includes(o.side)) return undefined;
+  if (typeof o.stage !== "string" || !STAGES.includes(o.stage)) return undefined;
+  if (typeof o.moved !== "boolean") return undefined;
+  return { gen: o.gen, card: o.card, side: o.side as Side, stage: o.stage as VisitStage, moved: o.moved };
 }
 
 /** A status from the wire, or null when it isn't one. */
@@ -63,6 +92,8 @@ export function parseStatus(v: unknown): AvatarStatus | null {
     if (typeof o[flag] !== "boolean") return null;
   }
   if (o.error !== null && typeof o.error !== "string") return null;
+  const visit = parseVisit(o.visit);
+  if (visit === undefined) return null;
   return {
     open: o.open as boolean,
     phase: o.phase as PhaseName,
@@ -73,6 +104,7 @@ export function parseStatus(v: unknown): AvatarStatus | null {
     fit: o.fit as boolean,
     parked: o.parked as boolean,
     error: (o.error as string | null) ?? null,
+    visit,
   };
 }
 
