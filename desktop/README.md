@@ -786,7 +786,9 @@ Lorraine): a small copy of your main screen less its taskbar, with a chip
 for each card at its card's size (the scene measures its cards and says,
 [`measure.ts`](src/wallpaper/widgets/measure.ts) and
 [`widget_layout.rs`](src-tauri/src/widget_layout.rs); a card not drawn yet
-is shown at its usual size on that screen). Press a chip to choose it (or
+is shown at its usual size on that screen; it says where each card is
+too, in the monitor's own pixels, for Fritz's hop to one, plan 18's M7).
+Press a chip to choose it (or
 Space or Enter on it) and drag it, or move it with the arrow keys (Shift
 for five steps); the *Across* and *Down* sliders put the chosen card
 without a drag, and the size slider draws it from half to two and a half

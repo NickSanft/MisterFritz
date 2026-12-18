@@ -17,6 +17,11 @@
 //! kept with the screen its page measured it on and shown only while that
 //! is the primary monitor's, and Settings is told when a report finds what
 //! it shows changed (it asks for itself as it opens and comes forward).
+//!
+//! The same report says where each card is (plan 18, M7): in physical
+//! pixels from the monitor's corner, rounded outward, its scale in it, so
+//! Fritz can hop to it without the shell working out the layout again. A
+//! card's place changes no size, so Settings isn't told of it.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -24,6 +29,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use serde::{Deserialize, Serialize};
 
 use crate::settings::WIDGETS;
+use crate::windows_ext::{intersects, Bounds};
 use crate::workerw;
 
 /// To the control window, when what it shows changes: the view.
@@ -40,6 +46,25 @@ pub struct Size {
 
 /// Each drawn card's size, by its widget's name.
 pub type Sizes = BTreeMap<String, Size>;
+
+/// Where a drawn card is on its page, in physical pixels from its monitor's
+/// corner: the page's CSS pixels by its uncapped `devicePixelRatio`, rounded
+/// outward, the card's scale in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+/// Each drawn card's place, by its widget's name.
+pub type Rects = BTreeMap<String, Rect>;
+
+/// The farthest a card's edge may be from its monitor's corner, in
+/// physical pixels: more than any screen.
+const FAR: i32 = 1 << 16;
 
 /// The primary monitor's work area, in physical pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -81,10 +106,11 @@ pub struct Measured {
     pub dpr: f64,
 }
 
-/// A page's newest report: the sizes, the screen they were measured on, and
-/// when it came (in the order kept).
+/// A page's newest report: the sizes, the places, the screen they were
+/// measured on, and when it came (in the order kept).
 struct Report {
     sizes: Sizes,
+    rects: Rects,
     on: (Work, Page),
     n: u64,
 }
@@ -123,10 +149,32 @@ pub fn sizes_problem(sizes: &Sizes) -> Option<String> {
     None
 }
 
+/// What is wrong with a report of the cards' places, if anything: each must
+/// have a size in the same report (so be a widget's, `sizes_problem`), an
+/// area, and be on a screen. Pure.
+pub fn rects_problem(rects: &Rects, sizes: &Sizes) -> Option<String> {
+    for (name, r) in rects {
+        if !sizes.contains_key(name) {
+            return Some(format!("a place for the {name}, with no size"));
+        }
+        let near = |v: i32| (-FAR..=FAR).contains(&v);
+        if r.right <= r.left || r.bottom <= r.top || ![r.left, r.top, r.right, r.bottom].into_iter().all(near) {
+            return Some(format!("the {name}'s place isn't on a screen"));
+        }
+    }
+    None
+}
+
+/// The primary monitor among `monitors`: Windows' own primary, else the
+/// first. Pure.
+fn primary_monitor(monitors: &[workerw::Monitor]) -> Option<&workerw::Monitor> {
+    monitors.iter().find(|m| m.primary).or_else(|| monitors.first())
+}
+
 /// The primary monitor among `monitors` (the first, if Windows names none
 /// primary): its work area and its page; none when it has no area. Pure.
 pub fn primary_of(monitors: &[workerw::Monitor]) -> Option<(Work, Page)> {
-    let m = monitors.iter().find(|m| m.primary).or_else(|| monitors.first())?;
+    let m = primary_monitor(monitors)?;
     let work = Work { width: m.work.width(), height: m.work.height() };
     if work.width <= 0 || work.height <= 0 || m.bounds.height() <= 0 {
         return None;
@@ -173,18 +221,19 @@ fn view_of(reports: &BTreeMap<String, Report>, monitors: &[workerw::Monitor]) ->
 pub fn keep_on(
     label: &str,
     sizes: Sizes,
+    rects: Rects,
     on: Measured,
     monitors: &[workerw::Monitor],
     tell: impl FnOnce(&View),
 ) -> Result<(), String> {
-    if let Some(why) = sizes_problem(&sizes) {
+    if let Some(why) = sizes_problem(&sizes).or_else(|| rects_problem(&rects, &sizes)) {
         return Err(why);
     }
     let on = measured_on(on)?;
     let mut k = kept();
     k.n += 1;
     let n = k.n;
-    k.reports.insert(label.to_owned(), Report { sizes, on, n });
+    k.reports.insert(label.to_owned(), Report { sizes, rects, on, n });
     while k.reports.len() > PAGES_KEPT {
         let oldest = k.reports.iter().min_by_key(|(_, r)| r.n).map(|(l, _)| l.clone());
         if let Some(l) = oldest {
@@ -200,8 +249,64 @@ pub fn keep_on(
 }
 
 /// `keep_on` with Windows' monitors now.
-pub fn keep(label: &str, sizes: Sizes, on: Measured, tell: impl FnOnce(&View)) -> Result<(), String> {
-    keep_on(label, sizes, on, &workerw::monitors(), tell)
+pub fn keep(label: &str, sizes: Sizes, rects: Rects, on: Measured, tell: impl FnOnce(&View)) -> Result<(), String> {
+    keep_on(label, sizes, rects, on, &workerw::monitors(), tell)
+}
+
+/// Why Fritz can't go to a card, for the log.
+pub const NOT_MEASURED: &str = "the study scene hasn't measured its cards on the primary monitor as it is now";
+pub const NOT_AT_CORNER: &str = "the primary monitor's study scene isn't at its corner";
+pub const NOT_DRAWN: &str = "the study scene doesn't draw that card";
+pub const OFF_WORK: &str = "less than half of that card is on the primary monitor's work area";
+
+/// Whether at least half of `card` is on `work`. Pure.
+pub fn half_on(card: Bounds, work: Bounds) -> bool {
+    let area = |b: Bounds| i64::from(b.width().max(0)) * i64::from(b.height().max(0));
+    let both = Bounds {
+        left: card.left.max(work.left),
+        top: card.top.max(work.top),
+        right: card.right.min(work.right),
+        bottom: card.bottom.min(work.bottom),
+    };
+    area(card) > 0 && intersects(card, work) && 2 * area(both) >= area(card)
+}
+
+/// Where widget `name`'s card is on the screen, in physical pixels: as the
+/// primary monitor's page, `label`, last reported it, measured on the
+/// primary as it is now (another page's report, left by one closed, is
+/// none of its), moved by `origin`, that page's corner on the screen, which
+/// must be the monitor's; and at least half on its work area. Pure.
+fn card_of(
+    reports: &BTreeMap<String, Report>,
+    monitors: &[workerw::Monitor],
+    label: &str,
+    name: &str,
+    origin: (i32, i32),
+) -> Result<Bounds, &'static str> {
+    let (Some(m), Some(now)) = (primary_monitor(monitors), primary_of(monitors)) else {
+        return Err(NOT_MEASURED);
+    };
+    let report = reports.get(label).filter(|r| fits(r.on, now)).ok_or(NOT_MEASURED)?;
+    if origin != (m.bounds.left, m.bounds.top) {
+        return Err(NOT_AT_CORNER);
+    }
+    let r = report.rects.get(name).ok_or(NOT_DRAWN)?;
+    let card = Bounds {
+        left: r.left.saturating_add(origin.0),
+        top: r.top.saturating_add(origin.1),
+        right: r.right.saturating_add(origin.0),
+        bottom: r.bottom.saturating_add(origin.1),
+    };
+    if !half_on(card, m.work) {
+        return Err(OFF_WORK);
+    }
+    Ok(card)
+}
+
+/// `card_of` with the kept reports and Windows' monitors now.
+#[allow(dead_code)] // the hop's (plan 18, M7), which asks for it next
+pub fn card_now(label: &str, name: &str, origin: (i32, i32)) -> Result<Bounds, &'static str> {
+    card_of(&kept().reports, &workerw::monitors(), label, name, origin)
 }
 
 /// What Settings › Layout shows now, for Settings, which then has it (so a
@@ -270,7 +375,7 @@ mod tests {
 
     fn reports(list: &[(&str, &Sizes, Measured, u64)]) -> BTreeMap<String, Report> {
         list.iter()
-            .map(|&(l, s, m, n)| (l.to_owned(), Report { sizes: s.clone(), on: measured_on(m).unwrap(), n }))
+            .map(|&(l, s, m, n)| (l.to_owned(), Report { sizes: s.clone(), rects: Rects::new(), on: measured_on(m).unwrap(), n }))
             .collect()
     }
 
@@ -286,14 +391,14 @@ mod tests {
         let two = [monitor(0, 1032, 96, false), monitor(1920, 1040, 144, true)];
         let mut heard: Vec<View> = Vec::new();
         let a = sizes(&[("clock", 4.0, 7.0)]);
-        keep_on("wallpaper-0-1", a.clone(), on(&one[0]), &one, |v| heard.push(v.clone())).unwrap();
+        keep_on("wallpaper-0-1", a.clone(), Rects::new(), on(&one[0]), &one, |v| heard.push(v.clone())).unwrap();
         assert_eq!(heard.len(), 1);
         assert_eq!((heard[0].work, heard[0].sizes.clone()), (Some(Work { width: 1920, height: 1032 }), a.clone()));
-        keep_on("wallpaper-0-1", a.clone(), on(&one[0]), &one, |_| panic!("the same again, told")).unwrap();
-        assert!(keep_on("wallpaper-0-1", sizes(&[("clock", 4.0, 0.0)]), on(&one[0]), &one, |_| panic!("a refusal told")).is_err());
+        keep_on("wallpaper-0-1", a.clone(), Rects::new(), on(&one[0]), &one, |_| panic!("the same again, told")).unwrap();
+        assert!(keep_on("wallpaper-0-1", sizes(&[("clock", 4.0, 0.0)]), Rects::new(), on(&one[0]), &one, |_| panic!("a refusal told")).is_err());
         let bad = Measured { width: 0, ..on(&one[0]) };
-        assert!(keep_on("wallpaper-0-1", a.clone(), bad, &one, |_| panic!("a refusal told")).is_err());
-        assert!(keep_on("wallpaper-0-2", a.clone(), bad, &one, |_| panic!("a refusal told")).is_err());
+        assert!(keep_on("wallpaper-0-1", a.clone(), Rects::new(), bad, &one, |_| panic!("a refusal told")).is_err());
+        assert!(keep_on("wallpaper-0-2", a.clone(), Rects::new(), bad, &one, |_| panic!("a refusal told")).is_err());
         {
             let k = kept();
             assert_eq!(k.reports["wallpaper-0-1"].sizes, a, "a refusal keeps what was");
@@ -301,16 +406,16 @@ mod tests {
         }
         // The primary changes: the first page's report was measured on the
         // old one, so on the new it shows nothing, and that is told.
-        keep_on("wallpaper-0-1", a.clone(), on(&one[0]), &two, |v| heard.push(v.clone())).unwrap();
+        keep_on("wallpaper-0-1", a.clone(), Rects::new(), on(&one[0]), &two, |v| heard.push(v.clone())).unwrap();
         assert_eq!(heard.last().unwrap().work, Some(Work { width: 1920, height: 1040 }));
         assert!(heard.last().unwrap().sizes.is_empty());
         // The new primary's page reports: its sizes are shown.
         let b = sizes(&[("clock", 4.0, 7.0), ("desk", 9.0, 12.0)]);
-        keep_on("wallpaper-1-1", b.clone(), on(&two[1]), &two, |v| heard.push(v.clone())).unwrap();
+        keep_on("wallpaper-1-1", b.clone(), Rects::new(), on(&two[1]), &two, |v| heard.push(v.clone())).unwrap();
         assert_eq!(heard.last().unwrap().sizes, b);
         // The old page's late report, measured on the old primary, changes nothing.
-        keep_on("wallpaper-0-1", sizes(&[("clock", 9.0, 9.0)]), on(&one[0]), &two, |_| panic!("an old screen's report told")).unwrap();
-        keep_on("wallpaper-1-1", sizes(&[]), on(&two[1]), &two, |v| heard.push(v.clone())).unwrap();
+        keep_on("wallpaper-0-1", sizes(&[("clock", 9.0, 9.0)]), Rects::new(), on(&one[0]), &two, |_| panic!("an old screen's report told")).unwrap();
+        keep_on("wallpaper-1-1", sizes(&[]), Rects::new(), on(&two[1]), &two, |v| heard.push(v.clone())).unwrap();
         assert!(heard.last().unwrap().sizes.is_empty(), "a card no longer drawn has none");
         assert_eq!(heard.len(), 4);
         // What Settings asked for is what it has: on these monitors, the
@@ -318,7 +423,7 @@ mod tests {
         let looked = view_of(&kept().reports, &one);
         kept().told = Some(looked.clone());
         assert_eq!(looked.sizes, sizes(&[("clock", 9.0, 9.0)]));
-        keep_on("wallpaper-0-1", sizes(&[("clock", 9.0, 9.0)]), on(&one[0]), &one, |_| panic!("what Settings has, told")).unwrap();
+        keep_on("wallpaper-0-1", sizes(&[("clock", 9.0, 9.0)]), Rects::new(), on(&one[0]), &one, |_| panic!("what Settings has, told")).unwrap();
         // No more than PAGES_KEPT pages are kept, the oldest going first:
         // wallpaper-1-1 is now the oldest, though wallpaper-0-1 comes first
         // by its label.
@@ -327,13 +432,137 @@ mod tests {
         let older = kept().reports["wallpaper-1-1"].n;
         assert!(newer > older);
         for i in 0..PAGES_KEPT - 1 {
-            keep_on(&format!("wallpaper-9-{i}"), a.clone(), on(&one[0]), &one, |_| {}).unwrap();
+            keep_on(&format!("wallpaper-9-{i}"), a.clone(), Rects::new(), on(&one[0]), &one, |_| {}).unwrap();
         }
         let k = kept();
         assert_eq!(k.reports.len(), PAGES_KEPT);
         assert!(!k.reports.contains_key("wallpaper-1-1"), "the oldest gone");
         assert!(k.reports.contains_key("wallpaper-0-1"), "not the first by its label");
         assert!(k.reports.contains_key(&format!("wallpaper-9-{}", PAGES_KEPT - 2)));
+    }
+
+    fn rect(left: i32, top: i32, right: i32, bottom: i32) -> Rect {
+        Rect { left, top, right, bottom }
+    }
+
+    fn rects(pairs: &[(&str, Rect)]) -> Rects {
+        pairs.iter().map(|&(n, r)| (n.to_owned(), r)).collect()
+    }
+
+    #[test]
+    fn a_place_is_a_drawn_widgets_on_a_screen() {
+        let drawn = sizes(&[("clock", 4.2, 7.9), ("desk", 9.0, 12.0)]);
+        assert_eq!(rects_problem(&rects(&[]), &drawn), None, "none drawn with an area yet");
+        assert_eq!(
+            rects_problem(&rects(&[("clock", rect(10, 20, 160, 100)), ("desk", rect(-40, -3, 20, 7))]), &drawn),
+            None,
+            "half off the screen is still on one"
+        );
+        assert_eq!(rects_problem(&rects(&[("clock", rect(-FAR, -FAR, FAR, FAR))]), &drawn), None, "as far as can be");
+        for bad in [
+            rects(&[("dock", rect(0, 0, 1, 1))]),
+            rects(&[("weather", rect(0, 0, 1, 1))]),
+            rects(&[("clock", rect(10, 20, 10, 100))]),
+            rects(&[("clock", rect(10, 20, 160, 20))]),
+            rects(&[("clock", rect(10, 20, 5, 100))]),
+            rects(&[("clock", rect(-FAR - 1, 0, 1, 1))]),
+            rects(&[("clock", rect(0, -FAR - 1, 1, 1))]),
+            rects(&[("clock", rect(0, 0, FAR + 1, 1))]),
+            rects(&[("clock", rect(0, 0, 1, FAR + 1))]),
+        ] {
+            assert!(rects_problem(&bad, &drawn).is_some(), "{bad:?}");
+        }
+        // Only the four numbers, by name; the fixture's sample is one.
+        assert!(serde_json::from_value::<Rect>(json!({"left": 1, "top": 2, "right": 3, "bottom": 4, "x": 5})).is_err());
+        assert!(serde_json::from_value::<Rect>(json!({"left": 1, "top": 2, "right": 3})).is_err());
+        let fixture: Value = serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
+        assert_eq!(serde_json::from_value::<Rect>(fixture["rectSample"].clone()).unwrap(), rect(2856, 141, 3729, 648));
+    }
+
+    /// A card's place is kept with its report, checked; a new place alone
+    /// tells Settings nothing, since it shows sizes.
+    #[test]
+    fn a_place_is_kept_and_tells_settings_nothing() {
+        let _one = serial();
+        *kept() = Kept { reports: BTreeMap::new(), n: 0, told: None };
+        let one = [monitor(0, 1032, 96, true)];
+        let a = sizes(&[("clock", 4.0, 7.0)]);
+        let mut heard = 0;
+        let first = rects(&[("clock", rect(10, 20, 160, 100))]);
+        let moved = rects(&[("clock", rect(600, 450, 826, 570))]);
+        keep_on("wallpaper-0-1", a.clone(), first, on(&one[0]), &one, |_| heard += 1).unwrap();
+        keep_on("wallpaper-0-1", a.clone(), moved.clone(), on(&one[0]), &one, |_| heard += 1).unwrap();
+        assert_eq!(heard, 1, "moved: kept, not told");
+        assert_eq!(kept().reports["wallpaper-0-1"].rects, moved);
+        let refused =
+            keep_on("wallpaper-0-1", a.clone(), rects(&[("desk", rect(0, 0, 1, 1))]), on(&one[0]), &one, |_| panic!("a refusal told"));
+        assert_eq!(refused, Err("a place for the desk, with no size".to_owned()));
+        assert_eq!(kept().reports["wallpaper-0-1"].rects, moved, "a refusal keeps what was");
+        // A bad size is refused before its places are looked at.
+        let refused =
+            keep_on("wallpaper-0-1", sizes(&[("dock", 1.0, 1.0)]), rects(&[("dock", rect(0, 0, 1, 1))]), on(&one[0]), &one, |_| {});
+        assert_eq!(refused, Err("a size for something that isn't a widget".to_owned()));
+    }
+
+    #[test]
+    fn half_a_card_on_the_work_area_is_enough() {
+        let work = Bounds { left: 0, top: 0, right: 1920, bottom: 1032 };
+        let card = |left, top, w, h| Bounds { left, top, right: left + w, bottom: top + h };
+        assert!(half_on(card(100, 100, 200, 100), work));
+        assert!(half_on(card(1820, 100, 200, 100), work), "exactly half, off the right");
+        assert!(!half_on(card(1821, 100, 200, 100), work), "a pixel less");
+        assert!(half_on(card(100, 982, 200, 100), work), "half under the taskbar");
+        assert!(!half_on(card(100, 983, 200, 100), work));
+        assert!(!half_on(card(-150, -50, 200, 100), work), "a quarter in the corner");
+        assert!(!half_on(card(2000, 100, 200, 100), work), "on another monitor");
+        assert!(!half_on(card(100, 100, 0, 100), work), "no area");
+        assert!(!half_on(card(100, 100, 200, -5), work), "less than none");
+        let far = Bounds { left: -FAR, top: -FAR, right: FAR, bottom: FAR };
+        assert!(half_on(far, far), "no overflow at the farthest");
+    }
+
+    /// The card is where the primary's page last said, measured on the
+    /// primary as it is, moved by the page's corner, which must be the
+    /// monitor's. (Windows puts the primary's corner at (0, 0); the tests
+    /// put it elsewhere too, so the sum is seen.)
+    #[test]
+    fn a_card_is_on_the_screen_where_the_primarys_page_drew_it() {
+        let main = monitor(0, 1032, 96, true);
+        let side = monitor(1920, 1040, 144, false);
+        let both = [main, side];
+        let a = sizes(&[("clock", 4.0, 7.0), ("desk", 9.0, 12.0)]);
+        let report = |r: Rects, m: &workerw::Monitor, n| Report { sizes: a.clone(), rects: r, on: measured_on(on(m)).unwrap(), n };
+        let mut reports = BTreeMap::new();
+        assert_eq!(card_of(&reports, &both, "wallpaper-0-1", "clock", (0, 0)), Err(NOT_MEASURED), "nothing measured");
+        let mine = rects(&[("clock", rect(10, 20, 160, 100)), ("desk", rect(1800, 900, 2200, 1100))]);
+        reports.insert("wallpaper-0-1".to_owned(), report(mine, &main, 1));
+        assert_eq!(card_of(&reports, &both, "wallpaper-0-1", "clock", (0, 0)), Ok(Bounds { left: 10, top: 20, right: 160, bottom: 100 }));
+        assert_eq!(card_of(&reports, &both, "wallpaper-0-1", "clock", (1, 0)), Err(NOT_AT_CORNER), "a page not at its corner");
+        assert_eq!(card_of(&reports, &both, "wallpaper-0-1", "clock", (0, -1)), Err(NOT_AT_CORNER));
+        assert_eq!(card_of(&reports, &both, "wallpaper-0-1", "weather", (0, 0)), Err(NOT_DRAWN));
+        assert_eq!(card_of(&reports, &both, "wallpaper-0-1", "desk", (0, 0)), Err(OFF_WORK), "mostly off the primary's work area");
+        // Only that page's: one closed left its report, and the page now
+        // there hasn't said yet; nor is it heard for another page's label.
+        assert_eq!(card_of(&reports, &both, "wallpaper-0-2", "clock", (0, 0)), Err(NOT_MEASURED));
+        reports.insert("wallpaper-1-1".to_owned(), report(rects(&[("clock", rect(0, 0, 100, 50))]), &side, 2));
+        assert_eq!(card_of(&reports, &both, "wallpaper-0-1", "clock", (0, 0)), Ok(Bounds { left: 10, top: 20, right: 160, bottom: 100 }), "not the newest of any page's");
+        // Measured on the primary as it was: the screen changed since.
+        let changed = [monitor(0, 1000, 96, true), side];
+        assert_eq!(card_of(&reports, &changed, "wallpaper-0-1", "clock", (0, 0)), Err(NOT_MEASURED));
+        assert_eq!(card_of(&reports, &[], "wallpaper-0-1", "clock", (0, 0)), Err(NOT_MEASURED), "no monitors");
+        // Moved by the corner, across and down.
+        let elsewhere = workerw::Monitor {
+            bounds: Bounds { left: -200, top: -1080, right: 1720, bottom: 0 },
+            work: Bounds { left: -200, top: -1080, right: 1720, bottom: -40 },
+            dpi: 96,
+            primary: true,
+        };
+        let mut there = BTreeMap::new();
+        there.insert("wallpaper-2-1".to_owned(), report(rects(&[("clock", rect(10, 20, 160, 100))]), &elsewhere, 1));
+        assert_eq!(
+            card_of(&there, &[elsewhere], "wallpaper-2-1", "clock", (-200, -1080)),
+            Ok(Bounds { left: -190, top: -1060, right: -40, bottom: -980 })
+        );
     }
 
     /// Settings' own look is what it then has.

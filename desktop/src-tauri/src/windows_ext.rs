@@ -15,9 +15,9 @@
 
 use std::ffi::c_void;
 
-use windows::core::{BOOL, PWSTR};
+use windows::core::{w, BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, HDC, HMONITOR, MONITORINFO,
     MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
@@ -35,8 +35,8 @@ use windows::Win32::UI::Shell::{
     DefSubclassProc, RemoveWindowSubclass, SHQueryUserNotificationState, SetWindowSubclass,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumThreadWindows, GetMenuItemID, PostMessageW, SendMessageW, TrackPopupMenu, HMENU, TPM_LEFTALIGN, TPM_RETURNCMD,
-    TPM_RIGHTBUTTON, TPM_TOPALIGN, WM_COMMAND, WM_NULL,
+    EnumThreadWindows, FindWindowExW, GetLayeredWindowAttributes, GetMenuItemID, PostMessageW, SendMessageW, TrackPopupMenu, HMENU,
+    LAYERED_WINDOW_ATTRIBUTES_FLAGS, TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TPM_TOPALIGN, WM_COMMAND, WM_NULL,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetShellWindow,
@@ -833,6 +833,99 @@ pub fn covered_at(window: isize, at: (i32, i32), cap: usize) -> bool {
         return true;
     }
     first_over(windows_above(window), at, cap)
+}
+
+/// A top-level window for the card's cover test (`visit::card_covered`),
+/// read lazily.
+struct Top(HWND);
+
+impl crate::visit::Laid for Top {
+    fn id(&self) -> isize {
+        self.0 .0 as isize
+    }
+    fn class(&self) -> String {
+        class_name(self.0)
+    }
+    fn visible(&self) -> bool {
+        // SAFETY: a plain query; a stale handle is just not visible.
+        unsafe { IsWindowVisible(self.0) }.as_bool()
+    }
+    fn minimised(&self) -> bool {
+        // SAFETY: a plain query; a stale handle answers false.
+        unsafe { IsIconic(self.0) }.as_bool()
+    }
+    fn cloaked(&self) -> bool {
+        Win(self.0).cloaked()
+    }
+    fn ex(&self) -> u32 {
+        Win(self.0).ex()
+    }
+    fn alpha(&self) -> Option<u8> {
+        let (mut alpha, mut flags) = (0u8, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
+        // SAFETY: a window handle and out-pointers to locals. It fails for
+        // a window drawn with UpdateLayeredWindow, which then counts.
+        unsafe { GetLayeredWindowAttributes(self.0, None, Some(&raw mut alpha), Some(&raw mut flags)) }.ok()?;
+        (flags.0 & LWA_ALPHA.0 != 0).then_some(alpha)
+    }
+    fn frame(&self) -> Option<Bounds> {
+        let mut r = RECT::default();
+        // SAFETY: a window handle and a RECT-sized out-value.
+        let drawn = unsafe {
+            DwmGetWindowAttribute(self.0, DWMWA_EXTENDED_FRAME_BOUNDS, (&raw mut r).cast(), size_of::<RECT>() as u32)
+        };
+        // A window DWM doesn't frame: as Windows has it.
+        drawn.map_or_else(|_| Win(self.0).rect(), |()| Some(Bounds::of(r)))
+    }
+    fn pid(&self) -> u32 {
+        let mut pid = 0u32;
+        // SAFETY: a window handle and an out-pointer to a local.
+        unsafe { GetWindowThreadProcessId(self.0, Some(&raw mut pid)) };
+        pid
+    }
+    fn holds_icons(&self) -> bool {
+        // SAFETY: a plain query for a child by its class; none is an error.
+        unsafe { FindWindowExW(Some(self.0), None, w!("SHELLDLL_DefView"), PCWSTR::null()) }.is_ok_and(|h| !h.0.is_null())
+    }
+}
+
+/// The top-level windows from the top of the z-order down (`EnumWindows`
+/// promises no order); then, if the walk ended because the window it stood
+/// on had gone (rather than at the bottom), one `None`. A walk that ends
+/// before the desktop counts as covered all the same (`card_covered`).
+fn windows_from_top() -> impl Iterator<Item = Option<Top>> {
+    let mut at: Option<HWND> = None;
+    let mut done = false;
+    std::iter::from_fn(move || {
+        if done {
+            return None;
+        }
+        // SAFETY: walking the z-order with plain queries.
+        let next = unsafe {
+            match at {
+                None => GetTopWindow(None),
+                Some(h) => GetWindow(h, GW_HWNDNEXT),
+            }
+        };
+        match next {
+            Ok(n) if !n.0.is_null() => {
+                at = Some(n);
+                Some(Some(Top(n)))
+            }
+            _ => {
+                done = true;
+                // SAFETY: a plain query; a stale handle answers false.
+                let gone = at.is_some_and(|h| !unsafe { IsWindow(Some(h)) }.as_bool());
+                gone.then_some(None)
+            }
+        }
+    })
+}
+
+/// Whether a window covers `card` (`visit::card_covered`, over the windows
+/// as they are now), for his hop to it.
+#[allow(dead_code)] // the hop's (plan 18, M7), which asks for it next
+pub fn card_cover(card: Bounds, ours: isize, work: Bounds, scale: f64) -> Result<(), crate::visit::Cover> {
+    crate::visit::card_covered(windows_from_top(), card, ours, work, scale, crate::visit::WALK_CAP)
 }
 
 /// Whether a thread's GUI state says it is busy with the mouse: in a menu,

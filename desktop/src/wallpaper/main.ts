@@ -73,8 +73,8 @@ const follow = new Follow();
 const fresh = new Freshness();
 // On the primary monitor, the cards' sizes go to Settings › Layout, and
 // the circle's nodes keep clear of the cards as they come and move.
-const widgets = mountWidgets(document.getElementById("widgets") as HTMLElement, (sizes, on) =>
-  invoke(SIZES_CMD, sizesArgs(sizes, on)), () => redrawSoon());
+const widgets = mountWidgets(document.getElementById("widgets") as HTMLElement, (sizes, rects, on) =>
+  invoke(SIZES_CMD, sizesArgs(sizes, rects, on)), () => redrawSoon());
 
 const loop = new PacedLoop((dt) => run.tick(dt), SCENE_FPS);
 const run = new SceneRun((t, dt) => {

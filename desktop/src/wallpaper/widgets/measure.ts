@@ -13,6 +13,10 @@
  * only, at scale 1 (the places are the settings'): the card's drawn box
  * less the scale it is drawn at (mount.tsx's `boxOf`), with the page's own
  * scale and height in it.
+ *
+ * The same report says where each card is, for Fritz's hop to it (plan 18,
+ * M7): in the monitor's own pixels from its corner, rounded outward, as
+ * drawn, so with its scale; the shell adds where the monitor is.
  */
 import type { Area } from "../screen";
 import { WIDGETS, uiScale, type WidgetName } from "./layout";
@@ -28,6 +32,17 @@ export interface Size {
 /** Each drawn card's size, by its widget. */
 export type Sizes = Partial<Record<WidgetName, Size>>;
 
+/** Where a card is, in the monitor's own pixels from its corner. */
+export interface Rect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** Each drawn card's place, by its widget. */
+export type Rects = Partial<Record<WidgetName, Rect>>;
+
 /** The screen sizes were measured on, as the page has it: its work area in
  * physical pixels, its own height in CSS pixels, and its scale. The shell
  * shows them only while that is the primary monitor's. */
@@ -39,7 +54,7 @@ export interface Measured {
 }
 
 /** `widget_sizes_seen`'s arguments, by the keys the shell takes. */
-export const sizesArgs = (sizes: Sizes, screen: Measured) => ({ sizes, screen });
+export const sizesArgs = (sizes: Sizes, rects: Rects, screen: Measured) => ({ sizes, rects, screen });
 
 /** The screen a page with `work` (physical pixels), `dpr` and `pageHeight`
  * (CSS pixels) measures on. Pure. */
@@ -65,6 +80,28 @@ export function sizeOf(box: { width: number; height: number }, work: Area, dpr: 
   const h = hundredths((box.height * k) / work.height);
   if (!(w > 0) || !(h > 0)) return null;
   return { w: Math.min(100, w), h: Math.min(100, h) };
+}
+
+/** A card drawn at `box` (CSS pixels from the page's corner, as drawn) on
+ * a page at `dpr` (uncapped: the monitor's own pixels, which the shell
+ * keeps), in those pixels, rounded outward so all of it is in; null while
+ * it has no area. Pure. */
+export function rectOf(box: { left: number; top: number; right: number; bottom: number }, dpr: number): Rect | null {
+  const d = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+  // A hair under a whole pixel is that pixel: 1.5 × 0.1 is 0.15000000000000002.
+  const out = (v: number, round: (x: number) => number) => round(Math.round(v * d * 1e6) / 1e6);
+  const r = { left: out(box.left, Math.floor), top: out(box.top, Math.floor), right: out(box.right, Math.ceil), bottom: out(box.bottom, Math.ceil) };
+  if (![r.left, r.top, r.right, r.bottom].every(Number.isFinite) || !(r.right > r.left) || !(r.bottom > r.top)) return null;
+  return r;
+}
+
+/** Whether two reports put the cards in the same places. Pure. */
+export function sameRects(a: Rects, b: Rects): boolean {
+  return WIDGETS.every((n) => {
+    const x = a[n];
+    const y = b[n];
+    return x === y || (x !== undefined && y !== undefined && x.left === y.left && x.top === y.top && x.right === y.right && x.bottom === y.bottom);
+  });
 }
 
 /** Whether two reports say the same. Pure. */

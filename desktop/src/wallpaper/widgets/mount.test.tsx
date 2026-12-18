@@ -235,6 +235,48 @@ describe("the cards' sizes, for Settings › Layout", () => {
     }
   });
 
+  it("are told with each card's place in the monitor's own pixels, and again as it is moved", async () => {
+    const t = watched();
+    const was = HTMLElement.prototype.getBoundingClientRect;
+    // Each card drawn where `at` says, 150.3 by 80 CSS pixels.
+    const at: Record<string, [number, number]> = { clock: [100.2, 50.6] };
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      const [x, y] = at[this.dataset.widget ?? ""] ?? [0, 0];
+      return { left: x, top: y, right: x + 150.3, bottom: y + 80, width: 150.3, height: 80 } as DOMRect;
+    };
+    try {
+      const told: [unknown, unknown][] = [];
+      const el = document.createElement("div");
+      const w = mountWidgets(el, async (s, r) => told.push([s, r]));
+      w.hear("clock", CLOCK, 0);
+      w.setView(1.5, 1080);
+      w.setScreen({ primary: true, work: WORK });
+      expect(told).toHaveLength(1);
+      expect(told[0]![1]).toEqual({ clock: { left: 150, top: 75, right: 376, bottom: 196 } });
+      await answered();
+      // Moved in the layout: no new size, but its new place told.
+      at.clock = [400, 300];
+      w.setSaved({ clock: { x: 20, y: 30, scale: 1 } });
+      expect(told).toHaveLength(2);
+      expect(told[1]).toEqual([told[0]![0], { clock: { left: 600, top: 450, right: 826, bottom: 570 } }]);
+      await answered();
+      // Told where it already is: nothing new.
+      w.setSaved({ clock: { x: 20, y: 30, scale: 1 } });
+      t.fire();
+      expect(told).toHaveLength(2);
+      // Drawn with no area (going): its size, as its box has it, and no place.
+      at.clock = [400, 300];
+      HTMLElement.prototype.getBoundingClientRect = () => ({ left: 600, top: 450, right: 600, bottom: 450, width: 0, height: 0 }) as DOMRect;
+      t.fire();
+      expect(told).toHaveLength(3);
+      expect(told[2]![1]).toEqual({});
+      expect(Object.keys(told[2]![0] as object)).toEqual(["clock"]);
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = was;
+      t.restore();
+    }
+  });
+
   it("are told one at a time, the newest once the one out is answered", async () => {
     const t = watched();
     try {
@@ -277,7 +319,7 @@ describe("the cards' sizes, for Settings › Layout", () => {
       const told: unknown[] = [];
       const screens: unknown[] = [];
       const el = document.createElement("div");
-      const w = mountWidgets(el, async (s, on) => {
+      const w = mountWidgets(el, async (s, _rects, on) => {
         told.push(s);
         screens.push(on);
       });

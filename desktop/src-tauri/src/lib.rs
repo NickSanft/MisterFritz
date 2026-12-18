@@ -49,6 +49,7 @@ mod tray;
 mod tts_phonemize;
 mod tts_tokens;
 mod updates;
+mod visit;
 mod voice_fetch;
 mod wallpaper;
 mod widget_feed;
@@ -1128,16 +1129,17 @@ async fn unplace_widget(app: AppHandle, webview: tauri::Webview, name: String) -
     })
 }
 
-/// How big the primary monitor's study scene draws each widget's card, and
-/// the screen it measured them on: checked, kept, and passed on to Settings
-/// (`widget:sizes`) when what it shows, with the primary monitor as it is
-/// now, isn't what it was last told. Only that page is heard: the cards are
-/// drawn there alone.
+/// How big the primary monitor's study scene draws each widget's card,
+/// where it draws them (for Fritz's hop), and the screen it measured them
+/// on: checked, kept, and passed on to Settings (`widget:sizes`) when what
+/// it shows, with the primary monitor as it is now, isn't what it was last
+/// told. Only that page is heard: the cards are drawn there alone.
 #[tauri::command]
 async fn widget_sizes_seen(
     app: AppHandle,
     webview: tauri::Webview,
     sizes: widget_layout::Sizes,
+    rects: widget_layout::Rects,
     screen: widget_layout::Measured,
 ) -> Result<(), String> {
     let label = webview.label();
@@ -1147,7 +1149,7 @@ async fn widget_sizes_seen(
     if !wallpaper::screen_for(label).is_some_and(|s| s.primary) {
         return Err("only the primary monitor's study scene draws the widgets".to_owned());
     }
-    widget_layout::keep(label, sizes, screen, |view| {
+    widget_layout::keep(label, sizes, rects, screen, |view| {
         let _ = app.emit_to(CONTROL_LABEL, widget_layout::SIZES_EVENT, view);
     })
 }
@@ -2953,7 +2955,7 @@ mod tests {
         let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
         let wallpaper = body.find("if !wallpaper::is_wallpaper(label) {").expect("a study scene's");
         let primary = body.find("if !wallpaper::screen_for(label).is_some_and(|s| s.primary) {").expect("the primary's");
-        let kept = body.find("widget_layout::keep(label, sizes, screen, |view| {").expect("kept");
+        let kept = body.find("widget_layout::keep(label, sizes, rects, screen, |view| {").expect("kept");
         assert!(wallpaper < primary && primary < kept, "checked before it is kept");
         assert!(body.contains("app.emit_to(CONTROL_LABEL, widget_layout::SIZES_EVENT, view)"), "to Settings alone");
     }
