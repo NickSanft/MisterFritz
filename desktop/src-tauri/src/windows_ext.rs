@@ -17,7 +17,10 @@ use std::ffi::c_void;
 
 use windows::core::{w, BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
+use windows::Win32::Graphics::Dwm::{
+    DwmFlush, DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_CLOAK, DWMWA_CLOAKED,
+    DWMWA_EXTENDED_FRAME_BOUNDS,
+};
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, HDC, HMONITOR, MONITORINFO,
     MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
@@ -285,6 +288,54 @@ pub fn cursor_pos() -> Option<(i32, i32)> {
     let mut p = POINT::default();
     // SAFETY: a valid out-pointer.
     unsafe { GetCursorPos(&raw mut p) }.ok().map(|()| (p.x, p.y))
+}
+
+/// Cloak `window` (`DWMWA_CLOAK`), or uncloak it: still composed, and
+/// still visible to Windows, so its z-order, topmost and focus are
+/// untouched, but never shown. Whether Windows took it. Main thread.
+pub fn cloak(window: isize, on: bool) -> bool {
+    if window == 0 {
+        return false;
+    }
+    let value = BOOL::from(on);
+    // SAFETY: our own window, and a BOOL of the size given.
+    unsafe {
+        DwmSetWindowAttribute(
+            hwnd(window),
+            DWMWA_CLOAK,
+            (&raw const value).cast(),
+            size_of::<BOOL>() as u32,
+        )
+    }
+    .is_ok()
+}
+
+/// Wait for the desktop's next composition, so what was changed before it
+/// (a cloak) is on screen. Whether Windows waited. Worker threads only.
+pub fn dwm_flush() -> bool {
+    // SAFETY: no arguments; it only blocks.
+    unsafe { DwmFlush() }.is_ok()
+}
+
+/// Move and size `window` to `b` in one `SetWindowPos`, neither activating
+/// it nor changing its z-order. Whether Windows took it. Main thread.
+pub fn place(window: isize, b: Bounds) -> bool {
+    if window == 0 {
+        return false;
+    }
+    // SAFETY: our own window, on its thread.
+    unsafe {
+        SetWindowPos(
+            hwnd(window),
+            None,
+            b.left,
+            b.top,
+            b.width(),
+            b.height(),
+            SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER,
+        )
+    }
+    .is_ok()
 }
 
 /// The window's rectangle on screen, physical pixels.

@@ -235,6 +235,14 @@
       "name": "avatar_status",
       "args": []
     },
+    "presence": {
+      "name": "avatar_presence",
+      "args": ["instance", "gen", "shown"]
+    },
+    "visitHome": {
+      "name": "avatar_visit_home",
+      "args": ["instance", "gen"]
+    },
     "vrm": {
       "name": "avatar_vrm",
       "args": []

@@ -25,6 +25,11 @@
 //! (`keyboard::the_shell_never_calls_set_focus`). Locked, the window is not
 //! even focusable (`WS_EX_NOACTIVATE`); only Arrange makes it so. Who gets
 //! the keyboard back is [`crate::keyboard`]'s to say.
+//!
+//! A visit to a card (plan 18, M7) is the machine's; the shell carries it
+//! out. Its inputs are stepped on the main thread, so their effects run
+//! there in order. While he is away, `home` holds the spot he left, which
+//! the saver, a park, closing and the circle read instead of the window.
 
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
@@ -38,7 +43,7 @@ use tauri::{
 
 use crate::overlay_machine::{
     hotkey_overlay_request, placement_settled, should_return_focus, Effect, HandshakeStage, Input,
-    Mode, ModeRequest, OverlayCore, OverlayRect, OverlayStatus, Phase, PhaseName, Refusal, Setter, CLOSING,
+    Mode, ModeRequest, OverlayCore, OverlayRect, OverlayStatus, Phase, PhaseName, Refusal, Setter, Stage, CLOSING,
     LEASE_TICK, NOT_OPEN, NO_READY_GLOBAL, OVERLAY_LABEL, OVERLAY_STATUS_EVENT, OVERLAY_TITLE,
     PRETEND_NO_READY_ENV, R1_RUNG, WATCHDOG,
 };
@@ -58,6 +63,9 @@ pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartSc
 /// Where a parked window stands: off every monitor, so it is never shown
 /// again, re-activated or composed (the SnapShelf pattern), only moved back.
 pub const PARK_AT: (i32, i32) = (-10_000, 0);
+
+/// A visit's input the main thread never ran: the app is closing.
+const NOT_STEPPED: &str = "Fritz's app is closing.";
 
 /// How long `open` waits for a closing window to go before it gives up.
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
@@ -83,9 +91,18 @@ pub struct OverlayShared {
     /// in between gets `home`. Not a guess from the window's coordinates,
     /// which a monitor far to the left of the primary can also have.
     window_parked: AtomicBool,
+    /// The window is at a card, or on its way there or back (plan 18, M7):
+    /// set before the move to the card, cleared once the move home is
+    /// made, so a reader in between gets `home`, the spot he left, and
+    /// never the card's.
+    window_away: AtomicBool,
+    /// The last cloak failed: the visit's move then waits on two
+    /// `DwmFlush` calls, not one (the plan's fallback).
+    cloak_failed: AtomicBool,
     /// Where Fritz stands when he isn't parked: set when the window is
-    /// placed, and from the window itself just before it is parked. A leaf
-    /// lock, never held across a window call.
+    /// placed, from the window itself just before it is parked, and to the
+    /// spot he left while he visits a card. A leaf lock, never held across
+    /// a window call.
     home: Mutex<Option<OverlayRect>>,
     /// Held while a park is decided and stepped, by the owner's Hide/Show and
     /// by the cover watch, so the watch's check and its act see the same
@@ -105,6 +122,8 @@ impl OverlayShared {
             return_to: AtomicIsize::new(0),
             cover_parked: AtomicBool::new(false),
             window_parked: AtomicBool::new(false),
+            window_away: AtomicBool::new(false),
+            cloak_failed: AtomicBool::new(false),
             home: Mutex::new(None),
             park_lock: Mutex::new(()),
             placement: tauri::async_runtime::Mutex::new(()),
@@ -138,18 +157,24 @@ pub(crate) struct Mirror {
     pub painted: bool,
     pub arranging: bool,
     pub parked: bool,
+    /// A visit has taken him from home: vanished, at the card, or on his
+    /// way back. A cloak leaves the window visible to `IsWindowVisible`,
+    /// so the hook's own look wouldn't notice.
+    pub away: bool,
     pub instance: u32,
     pub hwnd: isize,
 }
 
 /// A status packed for [`MIRROR`]: the instance in the low 32 bits, then
-/// open, painted, arranging and parked.
+/// open, painted, arranging, parked and away.
 pub(crate) fn pack_mirror(s: &OverlayStatus) -> u64 {
+    let away = s.visit.as_ref().is_some_and(|v| v.stage != Stage::Granted);
     u64::from(s.instance)
         | u64::from(s.open) << 32
         | u64::from(s.phase == PhaseName::Painted) << 33
         | u64::from(s.mode == Mode::Arrange) << 34
         | u64::from(s.parked) << 35
+        | u64::from(away) << 36
 }
 
 pub(crate) fn unpack_mirror(v: u64, hwnd: isize) -> Mirror {
@@ -158,6 +183,7 @@ pub(crate) fn unpack_mirror(v: u64, hwnd: isize) -> Mirror {
         painted: v >> 33 & 1 == 1,
         arranging: v >> 34 & 1 == 1,
         parked: v >> 35 & 1 == 1,
+        away: v >> 36 & 1 == 1,
         #[allow(clippy::cast_possible_truncation)]
         instance: v as u32,
         hwnd,
@@ -311,14 +337,16 @@ fn adopt(shared: &OverlayShared, hwnd: isize) {
     HWND_NOW.store(hwnd, Ordering::SeqCst);
     shared.return_to.store(0, Ordering::SeqCst);
     shared.window_parked.store(false, Ordering::SeqCst);
+    shared.window_away.store(false, Ordering::SeqCst);
 }
 
 /// The window is going (closing, being destroyed, or the app quitting):
 /// remember where he stood (an Arrange may have moved him since `home` was
-/// last set), and the shell's mark comes off.
+/// last set; parked or away at a card, `home` holds it already), and the
+/// shell's mark comes off.
 fn going(shared: &OverlayShared, n: &impl Native) {
     let hwnd = shared.hwnd.load(Ordering::SeqCst);
-    if !shared.window_parked.load(Ordering::SeqCst) {
+    if !shared.window_parked.load(Ordering::SeqCst) && !shared.window_away.load(Ordering::SeqCst) {
         if let Some(b) = n.bounds(hwnd) {
             *shared.home() = Some(rect_of(b));
         }
@@ -333,6 +361,7 @@ fn forget(shared: &OverlayShared) {
     HWND_NOW.store(0, Ordering::SeqCst);
     shared.return_to.store(0, Ordering::SeqCst);
     shared.window_parked.store(false, Ordering::SeqCst);
+    shared.window_away.store(false, Ordering::SeqCst);
 }
 
 /// Whether the core stepped back to Closed within `within`.
@@ -494,6 +523,13 @@ pub fn on_window_event(app: &AppHandle, event: &WindowEvent) {
         }
         // The study circle follows him (wallpaper.rs).
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => crate::wallpaper::poke(),
+        // His scale changed during a visit to a card: home at once.
+        WindowEvent::ScaleFactorChanged { .. } => {
+            let visit = shared.core().visit;
+            if let Some(v) = visit {
+                let _ = step(app, Input::VisitAbort { gen: v.gen });
+            }
+        }
         _ => {}
     }
 }
@@ -508,14 +544,34 @@ pub fn avatar_hwnd(app: &AppHandle) -> isize {
     shared(app).map_or(0, |s| s.hwnd.load(Ordering::SeqCst))
 }
 
-/// Where Fritz stands (or would stand, when parked), in physical pixels: the
-/// cover watch tests that monitor, and the state file keeps it.
+/// Where Fritz stands (or would stand, when parked), in physical pixels:
+/// the state file keeps it, a reopened window goes there, and the study's
+/// circle is drawn there. While he visits a card, the spot he left.
 pub fn standing(app: &AppHandle) -> Option<OverlayRect> {
-    let shared = shared(app)?;
+    spot(app, false)
+}
+
+/// Where his window is now, at a card too: his gaze follows the cursor from
+/// there, the cover watch tests its monitor, and the prompt opens beside
+/// it. Parked, where he would stand.
+pub fn live(app: &AppHandle) -> Option<OverlayRect> {
+    spot(app, true)
+}
+
+fn spot(app: &AppHandle, live: bool) -> Option<OverlayRect> {
+    spot_on(&*shared(app)?, live, &Desktop(None, keyboard::Desk(0)))
+}
+
+/// The window's bounds, unless it is parked or, for home, away at a card:
+/// then `home`.
+fn spot_on(shared: &OverlayShared, live: bool, n: &impl Native) -> Option<OverlayRect> {
     let parked = shared.core().parked;
     let on_screen = (!parked && !shared.window_parked.load(Ordering::SeqCst))
-        .then(|| windows_ext::window_bounds(shared.hwnd.load(Ordering::SeqCst)))
+        .then(|| n.bounds(shared.hwnd.load(Ordering::SeqCst)))
         .flatten()
+        // Looked at after the bounds: the window is marked away before its
+        // move to a card, so a read that saw the card sees the mark.
+        .filter(|_| live || !shared.window_away.load(Ordering::SeqCst))
         .map(rect_of);
     let home = *shared.home();
     on_screen.or(home)
@@ -598,6 +654,7 @@ fn dispatch(app: &AppHandle, effects: &[Effect], on_main: bool) {
         match *effect {
             Effect::ArmWatchdog { instance } => arm_watchdog(app, instance),
             Effect::ArmLease { instance, gen } => arm_lease(app, instance, gen),
+            Effect::ArmVisit { gen, stage } => arm_visit(app, gen, stage),
             _ => {}
         }
     }
@@ -615,8 +672,8 @@ fn dispatch(app: &AppHandle, effects: &[Effect], on_main: bool) {
 }
 
 /// The effects that are main-thread work, in order: the window's, the
-/// tray's, and the status event. `Build` is `open`'s and the two timers are
-/// threads.
+/// tray's, the visit's moves, and the status event. `Build` is `open`'s and
+/// the three timers are threads.
 fn main_thread_effects(effects: &[Effect]) -> Vec<Effect> {
     effects
         .iter()
@@ -624,7 +681,10 @@ fn main_thread_effects(effects: &[Effect]) -> Vec<Effect> {
         .filter(|e| {
             !matches!(
                 e,
-                Effect::Build { .. } | Effect::ArmWatchdog { .. } | Effect::ArmLease { .. }
+                Effect::Build { .. }
+                    | Effect::ArmWatchdog { .. }
+                    | Effect::ArmLease { .. }
+                    | Effect::ArmVisit { .. }
             )
         })
         .collect()
@@ -647,15 +707,58 @@ fn run_effects(app: &AppHandle, effects: &[Effect]) {
     let Some(shared) = shared(app) else {
         return;
     };
-    let desktop = Desktop::of(app);
+    run_on(&shared, effects, &Desktop::of(app), &Running(app, &shared));
+}
+
+/// The app's side of the effects: a trait so their order, and the steps
+/// they make, are tested over a fake.
+trait Shell {
+    fn refresh_tray(&self);
+    /// Send the status as it is now.
+    fn emit_status(&self);
+    /// Start the move to a card ([`leave`]).
+    fn start_leave(&self, gen: u32, to: OverlayRect);
+    /// Step at once, as [`step`] does on the main thread.
+    fn step_now(&self, input: Input);
+}
+
+/// The running app.
+struct Running<'a>(&'a AppHandle, &'a OverlayShared);
+
+impl Shell for Running<'_> {
+    fn refresh_tray(&self) {
+        crate::tray::refresh(self.0);
+    }
+
+    fn emit_status(&self) {
+        let now = self.1.core().status();
+        let _ = self.0.emit(OVERLAY_STATUS_EVENT, &now);
+    }
+
+    fn start_leave(&self, gen: u32, to: OverlayRect) {
+        leave(self.0, self.1, gen, to);
+    }
+
+    fn step_now(&self, input: Input) {
+        let _ = step(self.0, input);
+    }
+}
+
+/// `effects` in order: main thread, `core` released.
+fn run_on(shared: &OverlayShared, effects: &[Effect], n: &impl Native, s: &impl Shell) {
     for &effect in effects {
         match effect {
-            Effect::RefreshTray => crate::tray::refresh(app),
-            Effect::Emit => {
-                let now = shared.core().status();
-                let _ = app.emit(OVERLAY_STATUS_EVENT, &now);
+            Effect::RefreshTray => s.refresh_tray(),
+            Effect::Emit => s.emit_status(),
+            Effect::Leave { gen, to } => s.start_leave(gen, to),
+            Effect::Return { gen, to } => {
+                let ok = go_back(shared, to, n);
+                tracing::info!(ok, "avatar: home from a card");
+                // Inline, before the effects after it: a visit still
+                // returning hears it, any other ignores it.
+                s.step_now(Input::Moved { gen, home: true, ok });
             }
-            _ => window_effect(&shared, effect, &desktop),
+            _ => window_effect(shared, effect, n),
         }
     }
 }
@@ -684,6 +787,8 @@ fn window_effect(shared: &OverlayShared, effect: Effect, n: &impl Native) {
                 park(shared, on, n);
             }
         }
+        Effect::Cloak => cloak(shared, true, n),
+        Effect::Uncloak => cloak(shared, false, n),
         Effect::CloseWindow => n.close(),
         Effect::DestroyWindow => {
             going(shared, n);
@@ -692,16 +797,140 @@ fn window_effect(shared: &OverlayShared, effect: Effect, n: &impl Native) {
         Effect::Build { .. }
         | Effect::ArmWatchdog { .. }
         | Effect::ArmLease { .. }
+        | Effect::ArmVisit { .. }
         | Effect::Emit
         | Effect::RefreshTray => {}
-        // The hop's (plan 18, M7): the shell carries them out in commit 2b.
-        // Until then nothing asks for a visit, so none comes.
-        Effect::Cloak
-        | Effect::Uncloak
-        | Effect::Leave { .. }
-        | Effect::Return { .. }
-        | Effect::ArmVisit { .. } => {}
+        // `run_effects`' own: they step the machine again.
+        Effect::Leave { .. } | Effect::Return { .. } => {}
     }
+}
+
+/// `Cloak` and `Uncloak`. A cloak failing is logged when it starts and
+/// stops failing, and the visit's move then waits longer (`leave`).
+fn cloak(shared: &OverlayShared, on: bool, n: &impl Native) {
+    let hwnd = shared.hwnd.load(Ordering::SeqCst);
+    if hwnd == 0 {
+        return;
+    }
+    let ok = n.cloak(hwnd, on);
+    if on {
+        let failed_before = shared.cloak_failed.swap(!ok, Ordering::SeqCst);
+        // It changed.
+        if failed_before == ok {
+            if ok {
+                tracing::info!("the avatar window cloaks again");
+            } else {
+                tracing::warn!("couldn't cloak the avatar window: a visit moves it uncloaked, after two DwmFlush calls");
+            }
+        }
+    } else if !ok {
+        // Once more: a window left cloaked is out of sight for good.
+        if !n.cloak(hwnd, false) && !shared.cloak_failed.load(Ordering::SeqCst) {
+            tracing::warn!("couldn't uncloak the avatar window");
+        }
+    }
+}
+
+/// `Leave`: a worker waits for the cloak to reach the screen (one
+/// `DwmFlush`; two when the cloak failed, the page having drawn its empty
+/// frames), then the move runs on the main thread ([`arrive`]). From the
+/// main thread.
+fn leave(app: &AppHandle, shared: &OverlayShared, gen: u32, to: OverlayRect) {
+    let flushes = flushes(shared);
+    let h = app.clone();
+    let spawned = thread::Builder::new()
+        .name("fritz-avatar-leave".into())
+        .spawn(move || {
+            for _ in 0..flushes {
+                if !windows_ext::dwm_flush() {
+                    tracing::debug!("DwmFlush refused");
+                }
+            }
+            let a = h.clone();
+            let posted = h.run_on_main_thread(move || {
+                crate::logs::guard("avatar visit", || arrive_now(&a, gen, to));
+            });
+            if posted.is_err() {
+                tracing::debug!("avatar not moved to the card: the app is closing");
+            }
+        });
+    if let Err(e) = spawned {
+        tracing::warn!(error = %e, "couldn't start the avatar's move to a card");
+        // Inline, as `Return`'s `Moved` is: home at once.
+        let _ = step(app, Input::VisitAbort { gen });
+    }
+}
+
+/// How many compositions the move to a card waits for: one, or two when
+/// the cloak failed.
+fn flushes(shared: &OverlayShared) -> u32 {
+    if shared.cloak_failed.load(Ordering::SeqCst) {
+        2
+    } else {
+        1
+    }
+}
+
+/// [`leave`]'s main-thread half: the move, then `Moved`.
+fn arrive_now(app: &AppHandle, gen: u32, to: OverlayRect) {
+    let Some(shared) = shared(app) else {
+        return;
+    };
+    let Some(ok) = arrive(&shared, gen, to, &Desktop::of(app)) else {
+        return;
+    };
+    let cloaked = !shared.cloak_failed.load(Ordering::SeqCst);
+    tracing::info!(ok, cloaked, "avatar: at a card");
+    let _ = step(app, Input::Moved { gen, home: false, ok });
+}
+
+/// The move to a card, on the main thread once the cloak is on screen:
+/// only while visit `gen` is still leaving and unmoved, so a trip home
+/// stepped since leaves it nothing to do (None). Home is the spot he left,
+/// and the window is marked away, before it moves, so no reader takes the
+/// card for home. Whether it was read back at `to`, size and all; a parked
+/// window isn't moved, and sends him home.
+fn arrive(shared: &OverlayShared, gen: u32, to: OverlayRect, n: &impl Native) -> Option<bool> {
+    let visit = shared.core().visit;
+    let back = visit
+        .filter(|v| v.gen == gen && v.stage == Stage::Leaving && !v.moved)?
+        .back;
+    if shared.window_parked.load(Ordering::SeqCst) {
+        return Some(false);
+    }
+    *shared.home() = Some(back);
+    shared.window_away.store(true, Ordering::SeqCst);
+    Some(moved_to(shared, to, n))
+}
+
+/// `Return`, at once on the main thread: `to` is home, and the window goes
+/// there, sized too if his scale changed, unless it is parked (the tray's
+/// Hide ahead of this list), when the unpark takes it there. The away mark
+/// comes off once it is home or off screen; a move Windows refused leaves
+/// it on, so readers keep `home` until a park or a new window. Whether it
+/// was read back at `to`; parked counts.
+fn go_back(shared: &OverlayShared, to: OverlayRect, n: &impl Native) -> bool {
+    *shared.home() = Some(to);
+    if shared.window_parked.load(Ordering::SeqCst) {
+        // Off screen: the park took the away mark off.
+        return true;
+    }
+    let hwnd = shared.hwnd.load(Ordering::SeqCst);
+    if !n.place(hwnd, to) {
+        tracing::warn!("couldn't move the avatar window home from a card");
+        return false;
+    }
+    shared.window_away.store(false, Ordering::SeqCst);
+    n.bounds(hwnd).map(rect_of) == Some(to)
+}
+
+/// Move (and size) the window to `to`; whether it was read back there.
+/// Like `go_back`'s move, only ever made in a main-thread closure, inside
+/// tao's handler, so a scale change it causes is delivered after it (tao
+/// buffers it), never in the middle.
+fn moved_to(shared: &OverlayShared, to: OverlayRect, n: &impl Native) -> bool {
+    let hwnd = shared.hwnd.load(Ordering::SeqCst);
+    n.place(hwnd, to) && n.bounds(hwnd).map(rect_of) == Some(to)
 }
 
 /// Apply the latest window state, if the window is live; whether it was.
@@ -786,19 +1015,24 @@ fn return_focus(shared: &OverlayShared, n: &impl Native) {
     }
 }
 
-/// Park: remember where he stands (unless he's already off screen) and move
-/// him off every monitor. Unpark: back to where he stood. A move, never a
-/// hide or a show, so the window is never re-shown or re-activated.
+/// Park: remember where he stands (unless he's already off screen, or away
+/// at a card, when `home` holds the spot he left) and move him off every
+/// monitor. Unpark: back to where he stood. A move, never a hide or a show,
+/// so the window is never re-shown or re-activated.
 fn park(shared: &OverlayShared, on: bool, n: &impl Native) {
     let hwnd = shared.hwnd.load(Ordering::SeqCst);
     if on {
         // Already off screen (parked twice): home stays where he stood.
-        if !shared.window_parked.swap(true, Ordering::SeqCst) {
+        if !shared.window_parked.swap(true, Ordering::SeqCst)
+            && !shared.window_away.load(Ordering::SeqCst)
+        {
             if let Some(b) = n.bounds(hwnd) {
                 *shared.home() = Some(rect_of(b));
             }
         }
         n.move_to(PARK_AT.0, PARK_AT.1);
+        // Off screen, `home` is what every reader gets: no longer away.
+        shared.window_away.store(false, Ordering::SeqCst);
     } else {
         let home = *shared.home();
         match home.map(|r| n.on_screen(r)) {
@@ -823,6 +1057,68 @@ fn arm_watchdog(app: &AppHandle, instance: u32) {
         });
     if let Err(e) = spawned {
         tracing::warn!(error = %e, "couldn't start the avatar watchdog");
+    }
+}
+
+/// `ArmVisit`: `VisitTimeout` once the stage's limit has passed, stepped on
+/// the main thread with the visit's other inputs. Without its thread the
+/// page's own steps still bring him home.
+fn arm_visit(app: &AppHandle, gen: u32, stage: Stage) {
+    let h = app.clone();
+    let spawned = thread::Builder::new()
+        .name("fritz-avatar-visit".into())
+        .spawn(move || {
+            thread::sleep(stage.limit());
+            post_step(&h, Input::VisitTimeout { gen, stage });
+        });
+    if let Err(e) = spawned {
+        tracing::warn!(error = %e, "couldn't time the avatar's visit");
+    }
+}
+
+/// Step `input` on the main thread, posted from a worker (on the main
+/// thread itself, tauri would run it at once).
+fn post_step(app: &AppHandle, input: Input) {
+    let h = app.clone();
+    let posted = app.run_on_main_thread(move || {
+        let _ = step(&h, input);
+    });
+    if posted.is_err() {
+        tracing::debug!("avatar step not run: the app is closing");
+    }
+}
+
+/// `avatar_presence`, from the page: he has vanished, or is shown again.
+pub async fn presence(
+    app: AppHandle,
+    instance: u32,
+    gen: u32,
+    shown: bool,
+) -> Result<OverlayStatus, String> {
+    on_main(&app, Input::Presence { instance, gen, shown }).await
+}
+
+/// `avatar_visit_home`, from the page: he has vanished at the card, or a
+/// new turn began.
+pub async fn visit_home(app: AppHandle, instance: u32, gen: u32) -> Result<OverlayStatus, String> {
+    on_main(&app, Input::VisitHome { instance, gen }).await
+}
+
+/// Step a visit's input on the main thread, as all of them are, so their
+/// effects run there in step order; the status once they have run (they
+/// may step again: a move home says it is done at once). From a command.
+async fn on_main(app: &AppHandle, input: Input) -> Result<OverlayStatus, String> {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let h = app.clone();
+    app.run_on_main_thread(move || {
+        if let Some(r) = crate::logs::guard("avatar visit", || step(&h, input).map(|_| status(&h))) {
+            let _ = tx.send(r);
+        }
+    })
+    .map_err(|_| NOT_STEPPED.to_owned())?;
+    match tauri::async_runtime::spawn_blocking(move || rx.recv()).await {
+        Ok(Ok(r)) => r.map_err(|r| r.message().to_owned()),
+        _ => Err(NOT_STEPPED.to_owned()),
     }
 }
 
@@ -858,6 +1154,10 @@ trait Native: Keyboard {
     fn move_to(&self, x: i32, y: i32);
     /// `r`, moved onto a live monitor if its middle is on none.
     fn on_screen(&self, r: OverlayRect) -> OverlayRect;
+    /// Whether the cloak was taken.
+    fn cloak(&self, hwnd: isize, on: bool) -> bool;
+    /// Move and size in one call; whether it was taken.
+    fn place(&self, hwnd: isize, r: OverlayRect) -> bool;
 }
 
 /// The real avatar window, if it still exists, and the desktop.
@@ -929,6 +1229,14 @@ impl Native for Desktop {
     fn on_screen(&self, r: OverlayRect) -> OverlayRect {
         onto_screen(r)
     }
+
+    fn cloak(&self, hwnd: isize, on: bool) -> bool {
+        windows_ext::cloak(hwnd, on)
+    }
+
+    fn place(&self, hwnd: isize, r: OverlayRect) -> bool {
+        windows_ext::place(hwnd, bounds_of(r))
+    }
 }
 
 impl Keyboard for Desktop {
@@ -959,18 +1267,20 @@ impl Keyboard for Desktop {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
     use std::sync::atomic::Ordering;
     use std::time::Duration;
 
     use super::{
-        adopt, apply_setters, avatar_url, forget, going, main_thread_effects, no_ready_script,
-        park, return_focus, show, wait_closed, window_effect, Native, OverlayShared, BROWSER_ARGS,
-        PARK_AT,
+        adopt, apply_setters, arrive, avatar_url, flushes, forget, go_back, going,
+        main_thread_effects, no_ready_script, park, return_focus, run_on, show, spot_on,
+        wait_closed, window_effect, Native, OverlayShared, Shell, BROWSER_ARGS, PARK_AT,
     };
     use crate::keyboard::Keyboard;
     use crate::overlay_machine::{
-        should_return_focus, Effect, OverlayRect, Phase, Setter, R1_RUNG,
+        should_return_focus, Effect, Input, OverlayRect, Phase, Setter, Side, Stage, Visit,
+        VisitStatus, R1_RUNG,
     };
     use crate::windows_ext::Bounds;
 
@@ -1002,6 +1312,16 @@ mod tests {
         bounds: Option<Bounds>,
         /// Where `on_screen` puts a rect; unchanged when None.
         screen: Option<OverlayRect>,
+        /// Cloaks fail.
+        cloak_fails: bool,
+        /// Where the last `place` left the window; `bounds` reads it first.
+        placed: Cell<Option<Bounds>>,
+        /// Where a `place` lands instead of where it was sent (a rescale).
+        lands: Option<Bounds>,
+        /// Windows refuses the moves.
+        place_fails: bool,
+        /// What `place` notes first, as it is called.
+        on_place: Option<Box<dyn Fn() -> String>>,
     }
 
     impl Fake {
@@ -1040,7 +1360,7 @@ mod tests {
             self.log(format!("unmark {hwnd}"));
         }
         fn bounds(&self, _hwnd: isize) -> Option<Bounds> {
-            self.bounds
+            self.placed.get().or(self.bounds)
         }
         fn move_to(&self, x: i32, y: i32) {
             self.log(format!("move {x} {y}"));
@@ -1048,6 +1368,25 @@ mod tests {
         fn on_screen(&self, r: OverlayRect) -> OverlayRect {
             self.screen.unwrap_or(r)
         }
+        fn cloak(&self, _hwnd: isize, on: bool) -> bool {
+            self.log(format!("cloak {on}"));
+            !self.cloak_fails
+        }
+        fn place(&self, _hwnd: isize, r: OverlayRect) -> bool {
+            if let Some(note) = &self.on_place {
+                self.log(note());
+            }
+            self.log(placed(r));
+            if self.place_fails {
+                return false;
+            }
+            self.placed.set(self.lands.or(Some(super::bounds_of(r))));
+            true
+        }
+    }
+
+    fn placed(r: OverlayRect) -> String {
+        format!("place {} {} {} {}", r.x, r.y, r.width, r.height)
     }
 
     impl Keyboard for Fake {
@@ -1140,8 +1479,8 @@ mod tests {
         assert!(BROWSER_ARGS.ends_with(" --autoplay-policy=no-user-gesture-required"), "his voice plays with no click");
     }
 
-    /// The window, tray and status work keeps its order on the main thread;
-    /// the window is built by `open`, and the timers are threads.
+    /// The window, tray, visit and status work keeps its order on the main
+    /// thread; the window is built by `open`, and the timers are threads.
     #[test]
     fn main_thread_effects_keep_order_and_drop_the_rest() {
         let effects = [
@@ -1160,6 +1499,14 @@ mod tests {
             Effect::ReturnFocus,
             Effect::CloseWindow,
             Effect::DestroyWindow,
+            Effect::Cloak,
+            Effect::Leave { gen: 1, to: AT_CARD },
+            Effect::ArmVisit {
+                gen: 1,
+                stage: Stage::Leaving,
+            },
+            Effect::Return { gen: 1, to: BACK },
+            Effect::Uncloak,
         ];
         assert_eq!(
             main_thread_effects(&effects),
@@ -1173,6 +1520,10 @@ mod tests {
                 Effect::ReturnFocus,
                 Effect::CloseWindow,
                 Effect::DestroyWindow,
+                Effect::Cloak,
+                Effect::Leave { gen: 1, to: AT_CARD },
+                Effect::Return { gen: 1, to: BACK },
+                Effect::Uncloak,
             ]
         );
         assert_eq!(
@@ -1653,11 +2004,342 @@ mod tests {
         assert!(!shared.window_parked.load(Ordering::SeqCst));
         // A new window, or none, starts unparked.
         park(&shared, true, &fake);
+        shared.window_away.store(true, Ordering::SeqCst);
         adopt(&shared, 7);
         assert!(!shared.window_parked.load(Ordering::SeqCst));
+        assert!(!shared.window_away.load(Ordering::SeqCst), "nor away");
         park(&shared, true, &fake);
+        shared.window_away.store(true, Ordering::SeqCst);
         forget(&shared);
         assert!(!shared.window_parked.load(Ordering::SeqCst));
+        assert!(!shared.window_away.load(Ordering::SeqCst));
+    }
+
+    const BACK: OverlayRect = OverlayRect {
+        x: 100,
+        y: 200,
+        width: 300,
+        height: 460,
+    };
+    const AT_CARD: OverlayRect = OverlayRect {
+        x: 2400,
+        y: 90,
+        width: 300,
+        height: 460,
+    };
+
+    /// A painted window on visit 1 at `stage`, home where he left.
+    fn visiting(stage: Stage, moved: bool) -> OverlayShared {
+        let shared = with_window(Phase::Painted { instance: 1 });
+        shared.core().visit = Some(Visit {
+            gen: 1,
+            card: "desk",
+            spot: (AT_CARD.x, AT_CARD.y),
+            side: Side::Right,
+            back: BACK,
+            stage,
+            moved,
+        });
+        *shared.home() = Some(BACK);
+        shared
+    }
+
+    /// The move to the card: only while the visit is leaving and unmoved;
+    /// home is the spot he left, and the window is marked away, before it
+    /// moves; read back elsewhere, it says so.
+    #[test]
+    fn he_moves_to_the_card_only_while_leaving() {
+        let shared = Rc::new(visiting(Stage::Leaving, false));
+        *shared.home() = None;
+        let seen = Rc::clone(&shared);
+        let fake = Fake {
+            bounds: at(BACK.x, BACK.y),
+            on_place: Some(Box::new(move || {
+                let away = seen.window_away.load(Ordering::SeqCst);
+                format!("away {away}, home {:?}", seen.home().map(|r| (r.x, r.y)))
+            })),
+            ..Fake::default()
+        };
+        assert_eq!(arrive(&shared, 1, AT_CARD, &fake), Some(true));
+        assert_eq!(fake.calls(), ["away true, home Some((100, 200))".to_owned(), placed(AT_CARD)]);
+        assert!(shared.window_away.load(Ordering::SeqCst));
+        assert_eq!(*shared.home(), Some(BACK));
+        // A move in flight when a trip home was stepped, or one for an
+        // earlier visit: nothing to do.
+        for (gen, stage, moved) in [
+            (2, Stage::Leaving, false),
+            (1, Stage::Leaving, true),
+            (1, Stage::Granted, false),
+            (1, Stage::AtCard, false),
+            (1, Stage::Returning, false),
+        ] {
+            let shared = visiting(stage, moved);
+            let fake = Fake::default();
+            assert_eq!(arrive(&shared, gen, AT_CARD, &fake), None, "{gen} {stage:?} {moved}");
+            assert!(fake.calls().is_empty());
+            assert!(!shared.window_away.load(Ordering::SeqCst));
+        }
+        let over = visiting(Stage::Leaving, false);
+        over.core().visit = None;
+        assert_eq!(arrive(&over, 1, AT_CARD, &Fake::default()), None);
+        // Rescaled on the way: read back another size.
+        let shared = visiting(Stage::Leaving, false);
+        let fake = Fake {
+            lands: Some(Bounds {
+                left: AT_CARD.x,
+                top: AT_CARD.y,
+                right: AT_CARD.x + 375,
+                bottom: AT_CARD.y + 575,
+            }),
+            ..Fake::default()
+        };
+        assert_eq!(arrive(&shared, 1, AT_CARD, &fake), Some(false));
+        // Parked ahead of it: not moved, and sent home.
+        let shared = visiting(Stage::Leaving, false);
+        shared.window_parked.store(true, Ordering::SeqCst);
+        let fake = Fake::default();
+        assert_eq!(arrive(&shared, 1, AT_CARD, &fake), Some(false));
+        assert!(fake.calls().is_empty());
+        assert!(!shared.window_away.load(Ordering::SeqCst));
+    }
+
+    /// Away at the card, whatever would take home from the window gets the
+    /// spot he left: closing and a park (and the saver, through `standing`).
+    /// The tray's Hide ahead of the move home: no move, the unpark takes him
+    /// there.
+    #[test]
+    fn away_at_a_card_home_is_the_spot_he_left() {
+        let at_card = || Fake {
+            bounds: at(AT_CARD.x, AT_CARD.y),
+            ..Fake::default()
+        };
+        let shared = visiting(Stage::AtCard, false);
+        shared.window_away.store(true, Ordering::SeqCst);
+        going(&shared, &at_card());
+        assert_eq!(*shared.home(), Some(BACK), "closing");
+        park(&shared, true, &at_card());
+        assert_eq!(*shared.home(), Some(BACK), "a park");
+        let fake = at_card();
+        assert!(go_back(&shared, BACK, &fake), "parked counts");
+        assert!(fake.calls().is_empty());
+        assert!(!shared.window_away.load(Ordering::SeqCst));
+        park(&shared, false, &fake);
+        assert_eq!(fake.calls(), [format!("move {} {}", BACK.x, BACK.y)]);
+    }
+
+    /// The app's side over the fake: what it does goes in the fake's calls,
+    /// and a step steps the core and runs its main-thread effects at once,
+    /// as `step_effects` does on the main thread.
+    struct Steps<'a>(&'a OverlayShared, &'a Fake);
+
+    impl Shell for Steps<'_> {
+        fn refresh_tray(&self) {
+            self.1.log("tray".into());
+        }
+        fn emit_status(&self) {
+            self.1.log("emit".into());
+        }
+        fn start_leave(&self, gen: u32, to: OverlayRect) {
+            self.1.log(format!("leave {gen} {} {}", to.x, to.y));
+        }
+        fn step_now(&self, input: Input) {
+            let effects = self.0.core().step(input);
+            if let Ok(effects) = effects {
+                run_on(self.0, &main_thread_effects(&effects), self.1, self);
+            }
+        }
+    }
+
+    /// A whole visit over the fake, from the machine's own lists: vanished,
+    /// cloaked and moved there, shown; home the same way, its move said at
+    /// once. A park at the card: home first, parked, then uncloaked, and
+    /// the park reads him at home.
+    #[test]
+    fn a_visit_runs_as_the_machine_lists_it() {
+        let shared = visiting(Stage::Granted, false);
+        let fake = Fake {
+            bounds: at(BACK.x, BACK.y),
+            ..Fake::default()
+        };
+        let app = Steps(&shared, &fake);
+        app.step_now(Input::Presence { instance: 1, gen: 1, shown: false });
+        // The worker's half, its flush done.
+        assert_eq!(arrive(&shared, 1, AT_CARD, &fake), Some(true));
+        app.step_now(Input::Moved { gen: 1, home: false, ok: true });
+        app.step_now(Input::Presence { instance: 1, gen: 1, shown: true });
+        assert_eq!(shared.core().visit.map(|v| v.stage), Some(Stage::AtCard));
+        app.step_now(Input::VisitHome { instance: 1, gen: 1 });
+        let returning = shared.core().visit.map(|v| (v.stage, v.moved));
+        assert_eq!(returning, Some((Stage::Returning, true)), "home, and said so at once");
+        app.step_now(Input::Presence { instance: 1, gen: 1, shown: true });
+        assert_eq!(shared.core().visit, None);
+        let (there, back) = (placed(AT_CARD), placed(BACK));
+        assert_eq!(
+            fake.calls(),
+            [
+                "cloak true", "leave 1 2400 90", "emit", // vanished
+                &there, "emit", // moved there
+                "cloak false", "emit", // shown there
+                "cloak true", &back, "emit", "emit", // home: its Moved, then the list's
+                "cloak false", "emit", // shown at home
+            ]
+            .map(str::to_owned)
+        );
+        assert_eq!(*shared.home(), Some(BACK));
+        assert!(!shared.window_away.load(Ordering::SeqCst));
+
+        let shared = visiting(Stage::AtCard, false);
+        shared.window_away.store(true, Ordering::SeqCst);
+        let fake = Fake {
+            bounds: at(AT_CARD.x, AT_CARD.y),
+            ..Fake::default()
+        };
+        Steps(&shared, &fake).step_now(Input::Park { on: true });
+        let park = format!("move {} {}", PARK_AT.0, PARK_AT.1);
+        assert_eq!(
+            fake.calls(),
+            ["cloak true", &back, &park, "cloak false", "emit"].map(str::to_owned)
+        );
+        assert_eq!(*shared.home(), Some(BACK));
+        assert_eq!(shared.core().visit, None);
+        assert!(shared.window_parked.load(Ordering::SeqCst));
+        assert!(!shared.window_away.load(Ordering::SeqCst));
+    }
+
+    /// A move home read back elsewhere says so, and home is the visit's all
+    /// the same. One Windows refused keeps him away (readers keep home)
+    /// until a park, which keeps home too.
+    #[test]
+    fn a_move_home_gone_wrong_keeps_home() {
+        let shared = visiting(Stage::Returning, false);
+        shared.window_away.store(true, Ordering::SeqCst);
+        *shared.home() = None;
+        let fake = Fake {
+            lands: at(BACK.x + 7, BACK.y),
+            ..Fake::default()
+        };
+        assert!(!go_back(&shared, BACK, &fake));
+        assert_eq!(*shared.home(), Some(BACK));
+        assert!(!shared.window_away.load(Ordering::SeqCst));
+
+        let shared = visiting(Stage::Returning, false);
+        shared.window_away.store(true, Ordering::SeqCst);
+        *shared.home() = None;
+        let refused = Fake {
+            bounds: at(AT_CARD.x, AT_CARD.y),
+            place_fails: true,
+            ..Fake::default()
+        };
+        assert!(!go_back(&shared, BACK, &refused));
+        assert_eq!(*shared.home(), Some(BACK));
+        assert!(shared.window_away.load(Ordering::SeqCst));
+        assert_eq!(spot_on(&shared, false, &refused), Some(BACK));
+        park(&shared, true, &refused);
+        assert_eq!(*shared.home(), Some(BACK));
+        assert!(!shared.window_away.load(Ordering::SeqCst), "off screen, no longer away");
+        park(&shared, false, &refused);
+        assert_eq!(refused.calls().last().map(String::as_str), Some("move 100 200"));
+    }
+
+    /// A cloak that fails is remembered (the move waits longer) until one
+    /// is taken again; no window, no cloak.
+    #[test]
+    fn a_failed_cloak_is_remembered() {
+        let shared = with_window(Phase::Painted { instance: 1 });
+        let failing = Fake {
+            cloak_fails: true,
+            ..Fake::default()
+        };
+        assert_eq!(flushes(&shared), 1);
+        window_effect(&shared, Effect::Cloak, &failing);
+        assert_eq!(flushes(&shared), 2, "the fallback");
+        window_effect(&shared, Effect::Uncloak, &failing);
+        assert_eq!(flushes(&shared), 2, "an uncloak says nothing of it");
+        window_effect(&shared, Effect::Uncloak, &Fake::default());
+        assert_eq!(flushes(&shared), 2, "nor one that works");
+        assert_eq!(failing.calls(), ["cloak true", "cloak false", "cloak false"], "an uncloak once more");
+
+        window_effect(&shared, Effect::Cloak, &Fake::default());
+        assert_eq!(flushes(&shared), 1);
+        forget(&shared);
+        let none = Fake::default();
+        window_effect(&shared, Effect::Cloak, &none);
+        window_effect(&shared, Effect::Uncloak, &none);
+        assert!(none.calls().is_empty());
+    }
+
+    /// Away at a card, home is the spot he left and live is the window;
+    /// parked, both are home, as is a window that can't be read.
+    #[test]
+    fn home_and_live_part_while_he_is_away() {
+        let shared = visiting(Stage::AtCard, false);
+        let fake = Fake {
+            bounds: at(AT_CARD.x, AT_CARD.y),
+            ..Fake::default()
+        };
+        let spots = |s: &OverlayShared| (spot_on(s, false, &fake), spot_on(s, true, &fake));
+        assert_eq!(spots(&shared), (Some(AT_CARD), Some(AT_CARD)), "not marked away");
+        shared.window_away.store(true, Ordering::SeqCst);
+        assert_eq!(spots(&shared), (Some(BACK), Some(AT_CARD)));
+        shared.core().parked = true;
+        assert_eq!(spots(&shared), (Some(BACK), Some(BACK)));
+        shared.core().parked = false;
+        shared.window_parked.store(true, Ordering::SeqCst);
+        assert_eq!(spots(&shared), (Some(BACK), Some(BACK)));
+        shared.window_parked.store(false, Ordering::SeqCst);
+        let unread = Fake::default();
+        assert_eq!(spot_on(&shared, true, &unread), Some(BACK));
+    }
+
+    fn body<'a>(src: &'a str, name: &str) -> &'a str {
+        let at = src.find(&format!("fn {name}(")).unwrap_or_else(|| panic!("no fn {name}"));
+        &src[at..at + src[at..].find("\n}\n").unwrap()]
+    }
+
+    /// The visit's inputs are stepped on the main thread: the page's two
+    /// commands wait for it there, the move goes there once the cloak is
+    /// on screen, the timers post to it, and a scale change sends him home.
+    #[test]
+    fn the_visit_is_stepped_on_the_main_thread() {
+        let src = include_str!("overlay_windows.rs").replace("\r\n", "\n");
+        assert!(body(&src, "presence").contains("on_main(&app, Input::Presence { instance, gen, shown }).await"));
+        assert!(body(&src, "visit_home").contains("on_main(&app, Input::VisitHome { instance, gen }).await"));
+        let on_main = body(&src, "on_main");
+        assert!(on_main.contains("app.run_on_main_thread(move ||"));
+        // The status once the effects have run, not the step's own.
+        assert!(on_main.contains("step(&h, input).map(|_| status(&h))"));
+        let leave = body(&src, "leave");
+        let order = ["for _ in 0..flushes {", "windows_ext::dwm_flush()", "h.run_on_main_thread(", "arrive_now(&a, gen, to)"];
+        assert!(order.map(|s| leave.find(s).expect(s)).is_sorted(), "{leave}");
+        assert!(body(&src, "arm_visit").contains("post_step(&h, Input::VisitTimeout { gen, stage })"));
+        assert!(body(&src, "run_effects").contains("run_on(&shared, effects, &Desktop::of(app), &Running(app, &shared));"));
+        let running = &src[src.find("impl Shell for Running<'_> {").unwrap()..];
+        assert!(body(running, "start_leave").contains("leave(self.0, self.1, gen, to);"));
+        assert!(body(running, "step_now").contains("let _ = step(self.0, input);"));
+        let events = body(&src, "on_window_event");
+        let scale = &events[events.find("WindowEvent::ScaleFactorChanged").unwrap()..];
+        assert!(scale[..scale.find("\n        }").unwrap()].contains("Input::VisitAbort { gen: v.gen }"));
+    }
+
+    /// Away at a card, the saver, a reopened window and the circle take his
+    /// home; his gaze, the cover watch and the prompt take where he is.
+    #[test]
+    fn each_reader_takes_home_or_where_he_is() {
+        for (name, src, home) in [
+            ("avatar_state.rs", include_str!("avatar_state.rs"), true),
+            ("lib.rs", include_str!("lib.rs"), true),
+            ("wallpaper.rs", include_str!("wallpaper.rs"), true),
+            ("cursor.rs", include_str!("cursor.rs"), false),
+            ("cover.rs", include_str!("cover.rs"), false),
+            ("prompt.rs", include_str!("prompt.rs"), false),
+        ] {
+            let code = &src[..src.find("#[cfg(test)]").unwrap_or(src.len())];
+            assert_eq!(code.matches("overlay_windows::standing(").count(), usize::from(home), "{name}");
+            assert_eq!(code.matches("overlay_windows::live(").count(), usize::from(!home), "{name}");
+        }
+        let src = include_str!("overlay_windows.rs").replace("\r\n", "\n");
+        assert!(body(&src, "standing").contains("spot(app, false)"));
+        assert!(body(&src, "live").contains("spot(app, true)"));
     }
 
     /// Destroying takes the mark off first; closing goes through the window's
@@ -1739,22 +2421,27 @@ mod tests {
         let closed = crate::overlay_machine::OverlayCore::new().status();
         assert_eq!(
             super::unpack_mirror(super::pack_mirror(&closed), 0),
-            super::Mirror { open: false, painted: false, arranging: false, parked: false, instance: 0, hwnd: 0 }
+            super::Mirror { open: false, painted: false, arranging: false, parked: false, away: false, instance: 0, hwnd: 0 }
         );
-        for (open, painted, arranging, parked, instance) in [
-            (true, true, false, false, u32::MAX),
-            (true, false, true, false, 1),
-            (false, false, false, true, 7),
-            (true, true, true, true, 0x8000_0001),
+        let visit = |stage| VisitStatus { gen: 3, card: "desk", side: Side::Left, stage, moved: false };
+        for (open, painted, arranging, parked, stage, instance) in [
+            (true, true, false, false, None, u32::MAX),
+            (true, false, true, false, Some(Stage::Granted), 1),
+            (false, false, false, true, Some(Stage::Leaving), 7),
+            (true, true, true, true, Some(Stage::AtCard), 0x8000_0001),
+            (true, true, false, false, Some(Stage::Returning), 2),
         ] {
             let mut s = closed.clone();
             s.open = open;
             s.phase = if painted { crate::overlay_machine::PhaseName::Painted } else { crate::overlay_machine::PhaseName::Shown };
             s.mode = if arranging { crate::overlay_machine::Mode::Arrange } else { crate::overlay_machine::Mode::Locked };
             s.parked = parked;
+            s.visit = stage.map(visit);
             s.instance = instance;
+            // Away once he has vanished, until home again.
+            let away = stage.is_some_and(|s| s != Stage::Granted);
             let m = super::unpack_mirror(super::pack_mirror(&s), 42);
-            assert_eq!(m, super::Mirror { open, painted, arranging, parked, instance, hwnd: 42 }, "{s:?}");
+            assert_eq!(m, super::Mirror { open, painted, arranging, parked, away, instance, hwnd: 42 }, "{s:?}");
         }
     }
 

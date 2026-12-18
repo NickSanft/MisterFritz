@@ -114,7 +114,7 @@ pub fn worth_sending(last: Option<&Cursor>, now: &Cursor) -> bool {
 }
 
 fn located(app: &AppHandle) -> Option<Cursor> {
-    match (crate::windows_ext::cursor_pos(), crate::overlay_windows::standing(app)) {
+    match (crate::windows_ext::cursor_pos(), crate::overlay_windows::live(app)) {
         (Some(at), Some(rect)) => Some(locate(at, rect)),
         _ => None,
     }

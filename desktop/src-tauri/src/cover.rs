@@ -136,7 +136,7 @@ pub fn start(app: AppHandle) {
                 if !status.open {
                     continue;
                 }
-                let Some(r) = crate::overlay_windows::standing(&app) else {
+                let Some(r) = crate::overlay_windows::live(&app) else {
                     continue;
                 };
                 let at = Bounds {

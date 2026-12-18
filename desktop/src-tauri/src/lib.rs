@@ -511,6 +511,33 @@ async fn avatar_status(app: AppHandle) -> OverlayStatus {
     overlay_windows::status(&app)
 }
 
+/// His page says he has vanished for a visit to a card, or is shown again
+/// (plan 18, M7). Stepped on the main thread with the visit's other inputs.
+#[tauri::command]
+async fn avatar_presence(
+    app: AppHandle,
+    webview: tauri::Webview,
+    instance: u32,
+    gen: u32,
+    shown: bool,
+) -> Result<OverlayStatus, String> {
+    from_the_avatar(webview.label())?;
+    overlay_windows::presence(app, instance, gen, shown).await
+}
+
+/// His page sends him home from a card: he has vanished there, or a new
+/// turn began.
+#[tauri::command]
+async fn avatar_visit_home(
+    app: AppHandle,
+    webview: tauri::Webview,
+    instance: u32,
+    gen: u32,
+) -> Result<OverlayStatus, String> {
+    from_the_avatar(webview.label())?;
+    overlay_windows::visit_home(app, instance, gen).await
+}
+
 /// The owner's own model, as raw bytes; an error ("none") when there is
 /// none, and the page wears his own body, which it ships with. Which
 /// file it was is kept for the page's report that follows (`HANDED`).
@@ -2127,6 +2154,8 @@ pub fn run() {
             avatar_beat,
             set_avatar_mode,
             avatar_status,
+            avatar_presence,
+            avatar_visit_home,
             avatar_vrm,
             get_settings,
             set_setting,
@@ -3172,6 +3201,8 @@ mod tests {
             ("brain_already_here", "from_the_control"),
             ("avatar_page", "from_the_avatar"),
             ("set_hit_rects", "from_the_avatar"),
+            ("avatar_presence", "from_the_avatar"),
+            ("avatar_visit_home", "from_the_avatar"),
         ] {
             let at = src.find(&format!("async fn {name}(")).unwrap_or_else(|| panic!("no command {name}"));
             let body = &src[at + src[at..].find('{').unwrap() + 1..];

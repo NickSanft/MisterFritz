@@ -203,7 +203,7 @@ pub enum Stage {
 /// Which way the card is from him, on screen, so he turns to it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
-#[allow(dead_code)] // the hop's command (commit 2b) says which
+#[allow(dead_code)] // the ask (commit 2c) says which
 pub enum Side {
     Left,
     Right,
@@ -213,7 +213,6 @@ impl Stage {
     /// How long the stage may last: 2 s to vanish, 2 s to show at the card,
     /// 8 s there (3 s for the note's `at`, about 3 s to lay it, and room),
     /// and 2 s to show at home.
-    #[allow(dead_code)] // the visit's timer (commit 2b) reads it
     pub fn limit(self) -> Duration {
         Duration::from_secs(match self {
             Self::Granted | Self::Leaving | Self::Returning => 2,
@@ -228,9 +227,10 @@ impl Stage {
 ///
 /// The shell steps the visit's own inputs on the main thread, so their
 /// effects run there in order. The window's inputs from other threads post
-/// theirs in step order, and only the tray and the hotkeys, stepped on the
-/// main thread, can come before a posted list: hence what `Leave` and
-/// `Return` promise.
+/// theirs in step order, and whatever runs on the main thread in between
+/// can come before a posted list: the tray, the hotkeys, and the visit's
+/// own steps queued earlier. Hence what `Leave` and `Return` promise; and
+/// every visit input names its visit, so a late one does nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Visit {
     /// Numbers each visit, so a late answer for one never counts for the
@@ -317,7 +317,7 @@ pub enum Input {
     },
     /// `avatar_visit`, once the shell has found the card, the spot beside
     /// it and nothing over it: may he go there?
-    #[allow(dead_code)] // the hop's commands (commit 2b) send the visit's inputs
+    #[allow(dead_code)] // the ask's command (commit 2c) sends it
     Visit {
         instance: u32,
         card: &'static str,
@@ -327,7 +327,6 @@ pub enum Input {
     },
     /// `avatar_presence`: the page has vanished him, or shown him again
     /// after its empty frames.
-    #[allow(dead_code)]
     Presence {
         instance: u32,
         gen: u32,
@@ -335,27 +334,23 @@ pub enum Input {
     },
     /// `avatar_visit_home`: he has vanished at the card, or a new turn
     /// began.
-    #[allow(dead_code)]
     VisitHome {
         instance: u32,
         gen: u32,
     },
     /// A leg's move is done; `ok` when the window was read back where it
     /// was put.
-    #[allow(dead_code)]
     Moved {
         gen: u32,
         home: bool,
         ok: bool,
     },
     /// A stage's time ran out.
-    #[allow(dead_code)]
     VisitTimeout {
         gen: u32,
         stage: Stage,
     },
     /// The shell doubts the visit (his scale changed, say).
-    #[allow(dead_code)]
     VisitAbort {
         gen: u32,
     },

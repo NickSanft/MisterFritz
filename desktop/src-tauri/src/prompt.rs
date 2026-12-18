@@ -744,7 +744,7 @@ impl PromptDesk for Live<'_> {
     }
 
     fn where_to(&self) -> Option<Place> {
-        let anchor = overlay_windows::standing(self.app)
+        let anchor = overlay_windows::live(self.app)
             .or_else(crate::first_rect)
             .map(overlay_windows::bounds_of);
         let (work, dpi) = anchor

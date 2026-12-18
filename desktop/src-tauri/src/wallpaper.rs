@@ -456,9 +456,10 @@ fn first_poke(poked: &AtomicBool) -> bool {
 }
 
 /// Whether Fritz is shown, for the circle: his window open and not parked
-/// (by the owner's Hide or a fullscreen app). Pure.
-pub fn shown(open: bool, parked: bool) -> bool {
-    open && !parked
+/// (by the owner's Hide or a fullscreen app), and not visiting a card (the
+/// circle fades at home, where his spot stays, and comes back there). Pure.
+pub fn shown(open: bool, parked: bool, visiting: bool) -> bool {
+    open && !parked && !visiting
 }
 
 /// From the power watch: the PC woke, so every homed slot is built anew.
@@ -478,7 +479,7 @@ fn look(app: &AppHandle, ticked: bool) {
     let forced = FORCE.swap(false, Ordering::SeqCst);
     let locked = crate::cover::locked() == Some(true);
     let status = crate::overlay_windows::status(app);
-    let shown = shown(status.open, status.parked);
+    let shown = shown(status.open, status.parked, status.visit.is_some());
     let standing = crate::overlay_windows::standing(app).map(|r| Bounds {
         left: r.x,
         top: r.y,
@@ -1092,9 +1093,10 @@ mod tests {
 
     #[test]
     fn hidden_is_parked_or_closed() {
-        assert!(shown(true, false));
-        assert!(!shown(true, true), "the owner's Hide, or a fullscreen app's park");
-        assert!(!shown(false, false), "no window");
+        assert!(shown(true, false, false));
+        assert!(!shown(true, true, false), "the owner's Hide, or a fullscreen app's park");
+        assert!(!shown(false, false, false), "no window");
+        assert!(!shown(true, false, true), "a visit to a card");
     }
 
     #[test]

@@ -116,6 +116,7 @@ pub const OFF_NOT_OPEN: &str = "his window isn't open";
 pub const OFF_NOT_DRAWN: &str = "his window isn't drawn yet";
 pub const OFF_ARRANGING: &str = "he is being arranged";
 pub const OFF_HIDDEN: &str = "he's hidden";
+pub const OFF_AWAY: &str = "he is visiting a card";
 pub const OFF_DISPLAY: &str = "the display is off";
 pub const OFF_LOCKED: &str = "the session is locked";
 pub const OFF_FULLSCREEN: &str = "another app is fullscreen in front";
@@ -649,8 +650,9 @@ pub(crate) fn look(s: &impl Scene, at: (i32, i32)) -> Look {
 
 /// Why the hook must be out, or `None` when he can be clicked. In order:
 /// the switch; his window open, not hidden, the display on, his window
-/// drawn (a window hidden from the start never draws: it says hidden) and
-/// not arranged; the lock; what the shell says the owner is busy with;
+/// drawn (a window hidden from the start never draws: it says hidden), not
+/// arranged and not away at a card; the lock; what the shell says the owner
+/// is busy with;
 /// another app fullscreen in front. `while_hidden` (debug builds) overrides
 /// only what keeps him unseen: the hiding, the display and the drawing.
 pub(crate) fn why_off(i: &Inputs) -> Option<&'static str> {
@@ -671,6 +673,9 @@ pub(crate) fn why_off(i: &Inputs) -> Option<&'static str> {
     }
     if i.m.arranging {
         return Some(OFF_ARRANGING);
+    }
+    if i.m.away {
+        return Some(OFF_AWAY);
     }
     if i.locked == Some(true) {
         return Some(OFF_LOCKED);
@@ -1787,7 +1792,7 @@ mod tests {
     fn open() -> Inputs {
         Inputs {
             clicks: true,
-            m: Mirror { open: true, painted: true, arranging: false, parked: false, instance: 1, hwnd: 7 },
+            m: Mirror { open: true, painted: true, arranging: false, parked: false, away: false, instance: 1, hwnd: 7 },
             display_on: true,
             locked: Some(false),
             busy: None,
@@ -1801,13 +1806,14 @@ mod tests {
         assert_eq!(why_off(&open()), None);
         assert_eq!(why_off(&Inputs { locked: None, ..open() }), None, "an unknown lock isn't a lock");
         type Off = (fn(&mut Inputs), &'static str);
-        let off: [Off; 9] = [
+        let off: [Off; 10] = [
             (|i| i.clicks = false, OFF_SWITCH),
             (|i| i.m.open = false, OFF_NOT_OPEN),
             (|i| i.m.parked = true, OFF_HIDDEN),
             (|i| i.display_on = false, OFF_DISPLAY),
             (|i| i.m.painted = false, OFF_NOT_DRAWN),
             (|i| i.m.arranging = true, OFF_ARRANGING),
+            (|i| i.m.away = true, OFF_AWAY),
             (|i| i.locked = Some(true), OFF_LOCKED),
             (|i| i.busy = Some("a Direct3D fullscreen app"), "a Direct3D fullscreen app"),
             (|i| i.fullscreen = true, OFF_FULLSCREEN),
@@ -1844,6 +1850,7 @@ mod tests {
         assert_eq!(hidden(|i| i.m.painted = false), None, "undrawn while shown");
         assert_eq!(hidden(|i| i.busy = Some("x")), Some("x"), "busy is never overridden");
         assert_eq!(hidden(|i| i.m.arranging = true), Some(OFF_ARRANGING), "Arrange is always off");
+        assert_eq!(hidden(|i| i.m.away = true), Some(OFF_AWAY), "so is a visit to a card");
         assert_eq!(hidden(|i| i.clicks = false), Some(OFF_SWITCH));
         assert_eq!(hidden(|i| i.locked = Some(true)), Some(OFF_LOCKED));
         assert_eq!(hidden(|i| i.fullscreen = true), Some(OFF_FULLSCREEN));
