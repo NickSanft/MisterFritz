@@ -224,6 +224,7 @@ describe("the page's use of his face", () => {
     expect(set).toBeGreaterThan(tick.indexOf("face.tick(dt * 1000);"));
     expect(set).toBeLessThan(tick.indexOf("actor?.update(dt);"));
     // His wisps are another matter (wisps.ts).
-    expect(tick.replace("motion: motionFactor, camera", "")).not.toContain("motionFactor");
+    expect(tick.replace("motion: motionFactor, camera", "").replace("\n    motion: motionFactor,\n    canVanish", ""))
+      .not.toContain("motionFactor");
   });
 });

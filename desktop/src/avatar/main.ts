@@ -33,6 +33,11 @@
  *
  * His face (face.ts, PR 11): the shown turn's mood, from the brain's `mood`
  * frame, eases in on his model while the bubble stands and out as it goes.
+ *
+ * His hop (hop.ts, plan 18 M7): when a tool places something on a card, he
+ * dissolves (dissolve.ts), the shell moves his window beside the card, and
+ * he comes back there, snaps his fingers over it and goes home the same
+ * way. His wisps go with the last of him, and come back with him.
  */
 import "../divora/tokens.css";
 import "../divora/fonts.css";
@@ -43,10 +48,13 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { PacedLoop } from "./PacedLoop";
 import { ACTS, ACT_NAMES, Director, FIRST_BOW_S, GREET_EVENT, type ActName } from "./acts";
 import { clipsFor } from "./clipFiles";
+import { Dissolve } from "./dissolve";
+import { Hop } from "./hop";
+import { ACCENT, tintFor } from "./tint";
 import { Wisps } from "./wisps";
 import type { MoodName } from "../shared/protocol";
 import { VrmActor } from "./VrmActor";
-import { watchTheme } from "../divora/theme";
+import { MOTION_LEVELS, watchTheme } from "../divora/theme";
 import type { Theme } from "../shared/settings";
 import { CALM_FPS, FPS, Pace } from "./pace";
 import { FOV, dress as dressAs, lights, pixelRatio } from "./stage";
@@ -98,6 +106,7 @@ import {
   NO_READY_GLOBAL,
   RELOAD_EVENT,
   STATUS_EVENT,
+  askVisit,
   fetchOwnersModel,
   reportLoaded,
   pageInstance,
@@ -105,6 +114,8 @@ import {
   requestLock,
   sendBeat,
   sendHandshake,
+  sendPresence,
+  sendVisitHome,
   type AvatarStatus,
 } from "./status";
 
@@ -141,6 +152,15 @@ let actor: VrmActor | null = null;
  * couldn't be read: then he only idles. */
 let clips: Record<ActName, THREE.AnimationClip> | null = null;
 const director = new Director();
+/** How he goes and comes back, for the model he wears; null where it can't
+ * be made, when he never hops. */
+let dissolve: Dissolve | null = null;
+/** His hop to a card, as the shell lets him. */
+const hop = new Hop({
+  visit: (card) => askVisit(instance, card),
+  presence: (gen, shown) => void sendPresence(instance, gen, shown),
+  home: (gen) => void sendVisitHome(instance, gen),
+});
 /** Whether he has been seen since the page started: he bows the first time. */
 let seen = false;
 let status: AvatarStatus | null = null;
@@ -208,6 +228,9 @@ const hits = new HitPublisher(
   () => performance.now(),
 );
 let contextLost = false;
+/** None of him was drawn at the last frame (his hop): his shape is then
+ * empty, so a click where he stood is the desktop's. */
+let goneNow = false;
 
 /** Move the turn on, and the bubble with it: up for a new turn, held once
  * it ends. */
@@ -215,6 +238,8 @@ function apply(e: TurnEvent): void {
   const was = turn;
   turn = reduce(turn, e);
   if (turn === was) return;
+  // What the card shows now, before what the tool places on it comes.
+  if (turn.place !== was.place) hop.placing(turn.turnId, turn.place);
   if (turn.turnId !== was.turnId) bubbleClock.show();
   if (turn.ended && (!was.ended || turn.turnId !== was.turnId)) {
     const chars = charCount(plainText(turn.reply)) + charCount(turn.apology ?? "");
@@ -241,6 +266,8 @@ for (const type of ["state", "token", "progress", "done", "error", "stt", "mood"
   companion.on(type, (frame) => apply({ kind: "frame", frame }));
 }
 companion.on("reminder", (frame) => reminders.hear(frame.schedule_id, frame.text));
+// What each card shows, so he knows when what he went to place is there.
+companion.on("widget", (frame) => hop.heard(frame.name, frame.payload));
 // His sentences, for the turn shown only: a cancelled turn's last ones
 // still come after a barge-in.
 companion.on("speak", (frame) => {
@@ -301,10 +328,15 @@ void listen<unknown>(PTT_LEVEL_EVENT, (e) => {
   if (l !== null) meter.hear(l.press, l.level, performance.now());
 });
 
-/** Tint `a` and set its motion from the theme, and his wisps' colour. */
+/** The theme's accent (none heard yet: his own). */
+const accent = (): string => (theme ? tintFor(theme).accent : ACCENT.brand);
+
+/** Tint `a` and set its motion from the theme, and his wisps' colour and
+ * his dissolve's edges. */
 const dress = (a: VrmActor): void => {
   dressAs(a, theme, motionFactor);
   wisps.wear(theme);
+  dissolve?.glow(accent());
 };
 
 function fit(): void {
@@ -336,7 +368,7 @@ function offerShape(): void {
   const w = Math.max(1, window.innerWidth);
   const h = Math.max(1, window.innerHeight);
   const a = actor;
-  hits.offer(shapeNow(a !== null && !contextLost, () => a!.hitRects(camera, w, h)), { width: w, height: h });
+  hits.offer(shapeNow(a !== null && !contextLost && !goneNow, () => a!.hitRects(camera, w, h)), { width: w, height: h });
 }
 
 /** Moving onto a monitor with another scale changes devicePixelRatio without
@@ -389,8 +421,9 @@ function direct(dt: number, a: VrmActor): void {
   const busy = !turn.ended || speech.busy;
   const act = director.tick(dt, {
     listening: listening(),
-    // A reminder's turn is over as it begins, so its bubble says for how long.
-    work: bubbleClock.standing ? turn.act : null,
+    // His hop's gesture first. A reminder's turn is over as it begins, so its
+    // bubble says for how long.
+    work: hop.gesture ?? (bubbleClock.standing ? turn.act : null),
     turn: turn.turnId,
     mood: mood(),
     busy,
@@ -400,6 +433,18 @@ function direct(dt: number, a: VrmActor): void {
     playing: a.playing,
   });
   if (act !== undefined) a.play(act && { clip: clips[act], ...ACTS[act] });
+}
+
+/** Going, or coming back, as his hop has it; whole at once when the shell
+ * has ended it while he was away. */
+function vanish(dt: number): void {
+  const d = dissolve;
+  if (!d) return;
+  const way = motionFactor >= MOTION_LEVELS.rich ? "dissolve" : "fade";
+  if (hop.takeSnap()) d.jump(false);
+  if (hop.gone) d.out(way);
+  else d.back(way);
+  d.tick(dt);
 }
 
 const loop = new PacedLoop((dt) => {
@@ -419,13 +464,34 @@ const loop = new PacedLoop((dt) => {
     actor.setMouth(mouth);
     actor.setMurmur(murmur);
     actor.setFace(face.faces());
-    if (cursorFrame) actor.setLook(lookFor(cursorFrame, actor));
+    // At a card his eyes are on it.
+    const look = hop.look ?? (cursorFrame && lookFor(cursorFrame, actor));
+    if (look) actor.setLook(look);
     direct(dt, actor);
   }
   actor?.update(dt);
+  vanish(dt);
   wisps.tick(dt, { from: actor?.wispsFrom() ?? [], motion: motionFactor, camera, widthPx, heightPx });
+  // Nothing of him, wisps and all, while he is gone.
+  const vanished = dissolve?.vanished ?? false;
+  wisps.group.visible = !vanished;
+  if (vanished !== goneNow) {
+    goneNow = vanished;
+    offerShape();
+  }
   renderer.render(scene, camera);
   hits.keep();
+  hop.tick({
+    dt,
+    turn: turn.turnId,
+    live: !turn.ended,
+    place: turn.place,
+    motion: motionFactor,
+    canVanish: dissolve !== null,
+    vanished,
+    whole: dissolve?.whole ?? true,
+    doing: director.current,
+  });
   paintBubble(dt);
   if (paintIn > 0 && --paintIn === 0) {
     paintIn = -1;
@@ -444,6 +510,7 @@ const loop = new PacedLoop((dt) => {
     body: actor?.stirring ?? false,
     arranging: status?.mode === "arrange",
     arriving: paintIn > 0,
+    hop: hop.busy || !(dissolve?.whole ?? true),
   }));
 }, FPS);
 
@@ -454,6 +521,7 @@ function onStatus(next: AvatarStatus | null): void {
   document.body.classList.toggle("arranging", next.mode === "arrange");
   if (next.phase === "shown" && was?.phase !== "shown") paintIn = 2; // two frames drawn since shown
   if (next.mode === "arrange" && was?.mode !== "arrange") lastBeat = 0; // beat at once
+  hop.status(next.visit);
   draw();
 }
 
@@ -481,6 +549,9 @@ async function loadActor(): Promise<void> {
   // missing for longer than a frame.
   const old = actor;
   if (old) {
+    // His own materials back on the old model before it goes.
+    dissolve?.dispose();
+    dissolve = null;
     scene.remove(old.vrm.scene);
     old.dispose();
   }
@@ -491,10 +562,30 @@ async function loadActor(): Promise<void> {
     (its) => void (actor === next && (clips = its)),
     (e: unknown) => console.warn("avatar: couldn't play his clips, so he only idles", e),
   );
+  // Tinted first: a twin of a material not MToon's is a copy as it was.
   dress(next);
   scene.add(next.vrm.scene);
+  // Ready before he is drawn, and gone already if his hop has him gone.
+  dissolve = dissolveFor(next);
+  if (hop.gone) dissolve?.jump(true);
   fit();
   await reportLoaded(wearing, error);
+}
+
+/** His dissolve, its twins compiled now, before he is first drawn; null for
+ * a model with a material the twins can't be made for, who never hops. */
+function dissolveFor(a: VrmActor): Dissolve | null {
+  let d: Dissolve | null = null;
+  try {
+    d = new Dissolve(a.vrm.scene);
+    d.glow(accent());
+    d.compile(renderer, scene, camera);
+    return d;
+  } catch (e) {
+    d?.dispose();
+    console.warn("avatar: he can't vanish in this model, so he does what a card needs where he stands", e);
+    return null;
+  }
 }
 
 /** Loads one at a time, in the order asked for: two quick reloads can't

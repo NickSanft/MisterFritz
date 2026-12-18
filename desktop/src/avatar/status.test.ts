@@ -9,11 +9,17 @@ import {
   HANDSHAKE_CMD,
   MODE_CMD,
   NO_READY_GLOBAL,
+  PRESENCE_CMD,
   STATUS_EVENT,
+  VISIT_CMD,
+  VISIT_HOME_CMD,
   VRM_CMD,
   beatArgs,
   handshakeArgs,
   modeArgs,
+  presenceArgs,
+  visitArgs,
+  visitHomeArgs,
   vrmArgs,
   pageInstance,
   parseStatus,
@@ -84,6 +90,11 @@ describe("the avatar's wire contract", () => {
     expect(Object.keys(beatArgs(1, 2))).toEqual(c.beat.args);
     expect(Object.keys(modeArgs("locked"))).toEqual(c.mode.args);
     expect(Object.keys(vrmArgs())).toEqual(c.vrm.args);
+    // His hop (hop.ts).
+    expect([VISIT_CMD, PRESENCE_CMD, VISIT_HOME_CMD]).toEqual([c.visit.name, c.presence.name, c.visitHome.name]);
+    expect(Object.keys(visitArgs(1, "desk"))).toEqual(c.visit.args);
+    expect(Object.keys(presenceArgs(1, 2, true))).toEqual(c.presence.args);
+    expect(Object.keys(visitHomeArgs(1, 2))).toEqual(c.visitHome.args);
     // The values the page sends are ones the shell parses.
     for (const stage of ["ready", "painted"] as const) expect(fixture.handshakeStages).toContain(handshakeArgs(1, stage).stage);
     expect(fixture.modeRequests).toContain(modeArgs("locked").mode);

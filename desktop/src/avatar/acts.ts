@@ -143,6 +143,11 @@ export class Director {
 
   constructor(private readonly random: () => number = Math.random) {}
 
+  /** The act he is at, as far as the director knows. */
+  get current(): ActName | null {
+    return this.on;
+  }
+
   /** He is to bow, `after` seconds from now. */
   greet(after = 0): void {
     this.due = after;

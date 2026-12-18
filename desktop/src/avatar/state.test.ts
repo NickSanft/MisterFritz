@@ -25,7 +25,8 @@ const asked = (turnId: string): TurnEvent => ({ kind: "asked", turnId });
 const f = (frame: ServerFrame): TurnEvent => ({ kind: "frame", frame });
 const state = (turn_id: string, s: "thinking" | "idle" | "speaking" = "thinking") => f({ type: "state", turn_id, state: s });
 const token = (turn_id: string, delta: string, restart = false) => f({ type: "token", turn_id, delta, restart });
-const progress = (turn_id: string, text: string, act?: string | null) => f({ type: "progress", turn_id, text, act });
+const progress = (turn_id: string, text: string, act?: string | null, card?: string | null) =>
+  f({ type: "progress", turn_id, text, act, ...(card === undefined ? {} : { card }) });
 const done = (turn_id: string, text: string, more: { images?: string[]; interrupted?: boolean } = {}) =>
   f({ type: "done", turn_id, text, images: more.images ?? [], interrupted: more.interrupted ?? false });
 const error = (turn_id: string | null, text: string, code: "busy" | "turn_failed" | "bad_frame" = "turn_failed") =>
@@ -83,6 +84,32 @@ describe("the turn the bubble shows", () => {
     expect(run(asked("t1"), mood("t1", "weary"), { kind: "listening", press: 2 }).mood).toBeNull();
     const ended = run(asked("t1"), mood("t1", "weary"), done("t1", "x"));
     expect(reduce(ended, { kind: "unheard", why: "Nothing heard." }).mood).toBeNull();
+  });
+
+  it("keeps the card a tool places something on until the next turn, and doesn't show it", () => {
+    expect(INITIAL.place).toBeNull();
+    let v = run(asked("t1"), state("t1"), progress("t1", "Consulting the library.", "read"));
+    const { revision } = v;
+    v = reduce(v, progress("t1", "Leaving a note on the desk.", "place", "desk"));
+    expect([v.place, v.act]).toEqual(["desk", "read"]);
+    expect(v.revision, "the notice is new; the card isn't shown").toBe(revision + 1);
+    expect(reduce(v, progress("t1", "Leaving a note on the desk.", "place", "desk")), "the same again").toBe(v);
+    const moved = reduce(v, progress("t1", "Leaving a note on the desk.", "place", "clock"));
+    expect([moved.place, moved.revision], "another card under the same words: kept, not shown").toEqual(["clock", v.revision]);
+    // Another tool's notice, his words, the turn's end: it stays.
+    for (const later of [progress("t1", "One moment.", "write"), progress("t1", "x", null), token("t1", "Done, sir."),
+      done("t1", "Done, sir."), state("t1", "idle")]) {
+      v = reduce(v, later);
+      expect(v.place).toBe("desk");
+    }
+    expect(reduce(v, asked("t2")).place, "a new turn").toBeNull();
+    // Only a place, and only with a card.
+    for (const [act, card] of [["place", null], ["place", ""], ["place", undefined], ["write", "desk"], [undefined, "desk"]] as const) {
+      expect(run(asked("t1"), progress("t1", "x", act, card)).place, `${act} ${card}`).toBeNull();
+    }
+    const two = run(asked("t1"), progress("t1", "x", "place", "desk"), progress("t1", "y", "place", "clock"));
+    expect(two.place, "the newest").toBe("clock");
+    expect(reduce(two, progress("t2", "x", "place", "desk")), "another turn's").toBe(two);
   });
 
   it("keeps what he does for a tool until his next words, or the turn's end", () => {

@@ -15,6 +15,7 @@ import { GLANCE_S, SETTLED_DEG, VrmActor } from "./VrmActor";
 
 const STILL: Moving = Object.freeze({
   turn: false, bubble: false, mouth: false, mood: false, blink: false, body: false, arranging: false, arriving: false,
+  hop: false,
 });
 const REASONS = Object.keys(STILL) as (keyof Moving)[];
 const RIGS = {
@@ -219,6 +220,7 @@ describe("his page", () => {
     body: actor?.stirring ?? false,
     arranging: status?.mode === "arrange",
     arriving: paintIn > 0,
+    hop: hop.busy || !(dissolve?.whole ?? true),
   }));`)).toBe(true);
     expect(main.split("setFps(").length - 1).toBe(1);
   });

@@ -55,6 +55,15 @@ describe("when he does what", () => {
     expect(page().run(60)).toEqual([]);
   });
 
+  it("says what he is at", () => {
+    const { director, run } = page(1);
+    expect(director.current).toBeNull();
+    run(FRAME * 2, { work: "snap", turn: "t1" });
+    expect(director.current).toBe("snap");
+    run(2, { work: "snap", turn: "t1" });
+    expect(director.current, "over by itself").toBeNull();
+  });
+
   it("bows when he is to, once, and only after the wait", () => {
     const { director, run } = page();
     director.greet(0.6);
@@ -395,7 +404,7 @@ describe("his page", () => {
     const direct = of("function direct(", "\n}\n");
     for (const said of [
       "if (!seen && isUp(status)) {\n    seen = true;\n    director.greet(FIRST_BOW_S);",
-      "listening: listening(),", "work: bubbleClock.standing ? turn.act : null,", "turn: turn.turnId,", "motion: motionFactor,",
+      "listening: listening(),", "work: hop.gesture ?? (bubbleClock.standing ? turn.act : null),", "turn: turn.turnId,", "motion: motionFactor,",
       "mood: mood(),", "const busy = !turn.ended || speech.busy;", "    busy,\n    alone: !busy && !bubbleClock.standing && !arranging(),",
       "room: roomBeside(window.innerWidth, window.innerHeight),", "playing: a.playing,",
       "if (act !== undefined) a.play(act && { clip: clips[act], ...ACTS[act] });",

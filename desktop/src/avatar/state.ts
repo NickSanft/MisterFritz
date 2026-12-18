@@ -27,6 +27,9 @@
  *   the reply, until the next turn (PR 10).
  * - His mood (`mood`, PR 11) is kept for his face, the newest standing,
  *   until the next turn. The bubble doesn't show it: no new revision.
+ * - A tool that places something on a card (the act `place`, plan 18 M7)
+ *   has the card kept for his hop (hop.ts) until the next turn. Not shown
+ *   either.
  * - Push-to-talk (PR 8): listening is a turn of its own, under a local id
  *   (its press's number) no brain frame carries, until the clip is sent and
  *   the brain's turn (`asked`) takes its place. Unheard (the clip came to
@@ -63,6 +66,8 @@ export interface TurnView {
   mood: MoodName | null;
   /** What he does while a tool runs, or for a reminder. */
   act: ActName | null;
+  /** The card a tool of this turn places something on, the newest. */
+  place: string | null;
   /** When a reminder came, if that was a while ago. */
   late: string | null;
   /** Over: done, failed or lost. */
@@ -104,6 +109,7 @@ export const INITIAL: TurnView = Object.freeze({
   heard: null,
   mood: null,
   act: null,
+  place: null,
   late: null,
   ended: true,
   revision: 0,
@@ -122,7 +128,7 @@ const SHOWN = ["turnId", "reply", "progress", "apology", "pictures", "interrupte
 function next(v: TurnView, change: Partial<TurnView>): TurnView {
   const out = { ...v, ...change };
   const shown = SHOWN.some((k) => out[k] !== v[k]);
-  if (!shown && out.phase === v.phase && out.mood === v.mood && out.act === v.act) return v;
+  if (!shown && out.phase === v.phase && out.mood === v.mood && out.act === v.act && out.place === v.place) return v;
   return shown ? { ...out, revision: v.revision + 1 } : out;
 }
 
@@ -180,6 +186,11 @@ export function reduce(v: TurnView, e: TurnEvent): TurnView {
   }
 }
 
+/** The card a tool's notice says it places something on, if it does. */
+function placeOf(f: { act?: string | null; card?: string | null }): string | null {
+  return f.act === "place" && typeof f.card === "string" && f.card !== "" ? f.card : null;
+}
+
 function frame(v: TurnView, f: ServerFrame): TurnView {
   if (!("turn_id" in f) || f.turn_id === null || f.turn_id !== v.turnId) return v;
   if (f.type === "state") return next(v, { phase: f.state });
@@ -188,7 +199,7 @@ function frame(v: TurnView, f: ServerFrame): TurnView {
     case "token":
       return next(v, { reply: f.restart ? f.delta : v.reply + f.delta, act: null });
     case "progress":
-      return next(v, { progress: f.text, act: workOf(f.act) ?? v.act });
+      return next(v, { progress: f.text, act: workOf(f.act) ?? v.act, place: placeOf(f) ?? v.place });
     case "stt":
       return next(v, { heard: f.text });
     case "mood":

@@ -19,6 +19,11 @@ export const HANDSHAKE_CMD = "avatar_handshake";
 export const BEAT_CMD = "avatar_beat";
 export const MODE_CMD = "set_avatar_mode";
 export const VRM_CMD = "avatar_vrm";
+/** His hop to a card (plan 18, M7, hop.ts): may he go; none of him is
+ * drawn, or he may be seen again; home now. */
+export const VISIT_CMD = "avatar_visit";
+export const PRESENCE_CMD = "avatar_presence";
+export const VISIT_HOME_CMD = "avatar_visit_home";
 /** The control window's "Load it again": the page loads its model anew. */
 export const RELOAD_EVENT = "avatar:reload";
 
@@ -120,6 +125,9 @@ export const handshakeArgs = (instance: number, stage: HandshakeStage) => ({ ins
 export const beatArgs = (instance: number, gen: number) => ({ instance, gen });
 export const modeArgs = (mode: ModeRequest) => ({ mode });
 export const vrmArgs = () => ({});
+export const visitArgs = (instance: number, card: string) => ({ instance, card });
+export const presenceArgs = (instance: number, gen: number, shown: boolean) => ({ instance, gen, shown });
+export const visitHomeArgs = (instance: number, gen: number) => ({ instance, gen });
 
 export async function sendHandshake(instance: number, stage: HandshakeStage): Promise<void> {
   try {
@@ -142,6 +150,33 @@ export async function requestLock(): Promise<void> {
     await invoke(MODE_CMD, modeArgs("locked"));
   } catch (e) {
     console.warn(`avatar: ${MODE_CMD}(locked) failed`, e);
+  }
+}
+
+/** May he go to `card`? Null if so (the status says how it goes), else
+ * why not, in the shell's words. */
+export async function askVisit(instance: number, card: string): Promise<string | null> {
+  try {
+    await invoke(VISIT_CMD, visitArgs(instance, card));
+    return null;
+  } catch (e) {
+    return typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
+  }
+}
+
+export async function sendPresence(instance: number, gen: number, shown: boolean): Promise<void> {
+  try {
+    await invoke(PRESENCE_CMD, presenceArgs(instance, gen, shown));
+  } catch (e) {
+    console.warn(`avatar: ${PRESENCE_CMD}(${shown}) failed`, e);
+  }
+}
+
+export async function sendVisitHome(instance: number, gen: number): Promise<void> {
+  try {
+    await invoke(VISIT_HOME_CMD, visitHomeArgs(instance, gen));
+  } catch (e) {
+    console.warn(`avatar: ${VISIT_HOME_CMD} failed`, e);
   }
 }
 

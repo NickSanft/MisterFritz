@@ -40,6 +40,9 @@ export interface Moving {
   arranging: boolean;
   /** Shown just now, with the shell waiting to hear he is drawn. */
   arriving: boolean;
+  /** A hop to a card (hop.ts) or its gesture under way, or he is going or
+   * coming back: the frames with nothing of him are counted. */
+  hop: boolean;
 }
 
 export class Pace {

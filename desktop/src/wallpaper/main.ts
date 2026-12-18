@@ -4,7 +4,8 @@
  * paints the owner's mood as a slow radial light and, on the monitor Fritz
  * stands on, the study circle around him (circle.ts), its threads lit
  * while the brain's widgets are fresh (feed.ts), and the parchment grain
- * while the owner's switch has it (grain.ts). All of it inside the paced
+ * while the owner's switch has it (grain.ts); and where he is going to a
+ * card, a summoning ring (portal.ts). All of it inside the paced
  * loop, never with requestAnimationFrame or CSS animation
  * (scripts/check-paced.mjs), and it takes no input
  * (scripts/check-no-input.mjs): the icons above it get every click.
@@ -29,6 +30,7 @@ import { NODES, drawCircle, inkOf, makeGlyphs, nodeAngles, nodeArc, nodesShown, 
 import { Freshness, GONE_EVENT, NOW_CMD, SEEN_EVENT, STATUS_CMD, delayOf, parseGone, parseSeen } from "./feed";
 import { FRITZ_CMD, FRITZ_EVENT, Follow, parsePlace } from "./follow";
 import { TILE, grainOf, noiseTile, type Grain } from "./grain";
+import { PORTAL_EVENT, Portal, drawPortal, parsePortal } from "./portal";
 import { COVERED_CMD, COVERED_EVENT, SCENE_FPS, SceneRun } from "./scene";
 import { SCREEN_CMD, SCREEN_EVENT, parseScreen } from "./screen";
 import { WIDGETS, savedLayout, type WidgetName } from "./widgets/layout";
@@ -70,6 +72,7 @@ let online = false;
 let snapNext = false;
 const glyphs = makeGlyphs();
 const follow = new Follow();
+const portal = new Portal();
 const fresh = new Freshness();
 // On the primary monitor, the cards' sizes go to Settings › Layout, and
 // the circle's nodes keep clear of the cards as they come and move.
@@ -84,6 +87,10 @@ const run = new SceneRun((t, dt) => {
   const moving = follow.step(dt, !looping || snapNext);
   snapNext = false;
   if (ink && follow.presence > 0) drawStudyCircle(ctx, ink, t, looping);
+  // Where he is going: only while the loop runs, never in a kept frame.
+  const ring = looping ? portal.ring(performance.now()) : null;
+  const flaring = ring !== null;
+  if (ink && ring) drawPortal(ctx, ring, ink);
   if (grainOn && grain && pattern) {
     ctx.save();
     ctx.globalCompositeOperation = grain.blend;
@@ -92,7 +99,7 @@ const run = new SceneRun((t, dt) => {
     ctx.fillRect(0, 0, size.width, size.height);
     ctx.restore();
   }
-  loop.setFps(moving ? MOVING_FPS : SCENE_FPS);
+  loop.setFps(moving || flaring ? MOVING_FPS : SCENE_FPS);
   // Hidden until it has a frame in the owner's mood (wallpaper.html), and
   // again while a GPU reset has left it blank.
   if (!shown) {
@@ -157,6 +164,7 @@ function watchStale(): void {
   width: canvas.width,
   height: canvas.height,
   circle: { x: follow.x, y: follow.y, size: follow.size, presence: follow.presence },
+  portal: portal.ring(performance.now()),
   lit: NODES.filter((n) => fresh.lit(n, performance.now(), online)),
   grain: grainOn && grain !== null,
   cards: [...document.querySelectorAll<HTMLElement>(".widget")].map((e) => {
@@ -230,6 +238,7 @@ function fit(): void {
   size = { width, height };
   // The shell's pixels are the monitor's own: devicePixelRatio, uncapped.
   follow.setScale(window.devicePixelRatio || 1);
+  portal.setScale(window.devicePixelRatio || 1);
   widgets.setView(window.devicePixelRatio || 1, height);
   pattern = makePattern(ctx, dpr);
   run.redraw();
@@ -341,6 +350,13 @@ async function boot(): Promise<void> {
     follow.set(place);
     run.redraw();
   }
+  // Where he is going, to a card this page draws.
+  await me.listen<unknown>(PORTAL_EVENT, (e) => {
+    const at = parsePortal(e.payload);
+    if (at === undefined || run.now !== "loop") return;
+    portal.flare(at, performance.now());
+    loop.setFps(MOVING_FPS);
+  });
 
   // The brain's link, and its widgets as they come.
   let linkEvents = 0;

@@ -456,7 +456,7 @@ describe("the page's use of his shape", () => {
   it("offers it at the end of every fit", () => {
     expect(body("function fit(): void {").trimEnd().endsWith("offerShape();")).toBe(true);
     const offer = body("function offerShape(): void {");
-    expect(offer).toContain("hits.offer(shapeNow(a !== null && !contextLost, () => a!.hitRects(camera, w, h)), { width: w, height: h });");
+    expect(offer).toContain("hits.offer(shapeNow(a !== null && !contextLost && !goneNow, () => a!.hitRects(camera, w, h)), { width: w, height: h });");
   });
 
   it("keeps it alive from the paced tick, and nowhere else", () => {
