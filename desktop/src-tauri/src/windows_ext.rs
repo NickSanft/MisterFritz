@@ -974,7 +974,6 @@ fn windows_from_top() -> impl Iterator<Item = Option<Top>> {
 
 /// Whether a window covers `card` (`visit::card_covered`, over the windows
 /// as they are now), for his hop to it.
-#[allow(dead_code)] // the hop's (plan 18, M7), which asks for it next
 pub fn card_cover(card: Bounds, ours: isize, work: Bounds, scale: f64) -> Result<(), crate::visit::Cover> {
     crate::visit::card_covered(windows_from_top(), card, ours, work, scale, crate::visit::WALK_CAP)
 }
@@ -1107,6 +1106,16 @@ pub fn our_menu_at(thread: u32, at: (i32, i32)) -> bool {
     // SAFETY: a callback that only pushes into `rects`, which outlives it.
     let _ = unsafe { EnumThreadWindows(thread, Some(each), LPARAM(&raw mut rects as isize)) };
     any_holds(&rects, at)
+}
+
+/// `window`'s DPI: its monitor's, as a per-monitor aware window has it (0
+/// for none, or a stale handle).
+pub fn window_dpi(window: isize) -> u32 {
+    if window == 0 {
+        return 0;
+    }
+    // SAFETY: a plain query; a stale handle answers 0.
+    unsafe { GetDpiForWindow(hwnd(window)) }
 }
 
 /// Half a double-click rectangle's side, at least 1 px.

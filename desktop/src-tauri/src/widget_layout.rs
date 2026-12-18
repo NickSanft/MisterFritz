@@ -303,10 +303,10 @@ fn card_of(
     Ok(card)
 }
 
-/// `card_of` with the kept reports and Windows' monitors now.
-#[allow(dead_code)] // the hop's (plan 18, M7), which asks for it next
-pub fn card_now(label: &str, name: &str, origin: (i32, i32)) -> Result<Bounds, &'static str> {
-    card_of(&kept().reports, &workerw::monitors(), label, name, origin)
+/// `card_of` with the kept reports, on the primary monitor `primary` as
+/// the hop read it (once, for all it asks).
+pub fn card_now(label: &str, name: &str, origin: (i32, i32), primary: workerw::Monitor) -> Result<Bounds, &'static str> {
+    card_of(&kept().reports, &[primary], label, name, origin)
 }
 
 /// What Settings › Layout shows now, for Settings, which then has it (so a

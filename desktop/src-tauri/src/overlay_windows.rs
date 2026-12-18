@@ -28,8 +28,11 @@
 //!
 //! A visit to a card (plan 18, M7) is the machine's; the shell carries it
 //! out. Its inputs are stepped on the main thread, so their effects run
-//! there in order. While he is away, `home` holds the spot he left, which
-//! the saver, a park, closing and the circle read instead of the window.
+//! there in order. The ask is too: what it reads of his window (where he
+//! stands, his scale, his shape) is still so as it is stepped, and only
+//! then does the ring flare on the study scene. While he is away, `home`
+//! holds the spot he left, which the saver, a park, closing and the circle
+//! read instead of the window.
 
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
@@ -48,6 +51,7 @@ use crate::overlay_machine::{
     PRETEND_NO_READY_ENV, R1_RUNG, WATCHDOG,
 };
 use crate::keyboard::{self, Keyboard};
+use crate::visit;
 use crate::windows_ext::{self, Bounds};
 
 /// Lorraine's WebView2 arguments, byte-identical in every window this app
@@ -66,6 +70,9 @@ pub const PARK_AT: (i32, i32) = (-10_000, 0);
 
 /// A visit's input the main thread never ran: the app is closing.
 const NOT_STEPPED: &str = "Fritz's app is closing.";
+/// Why the ask is refused before the machine is asked.
+pub const NO_SUCH_CARD: &str = "there's no such card";
+pub const NOT_HOME: &str = "his window isn't home yet";
 
 /// How long `open` waits for a closing window to go before it gives up.
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
@@ -1104,20 +1111,119 @@ pub async fn visit_home(app: AppHandle, instance: u32, gen: u32) -> Result<Overl
     on_main(&app, Input::VisitHome { instance, gen }).await
 }
 
+/// `avatar_visit`, from the page: may he go to the card `card`? Granted,
+/// the status, his visit in it; refused, why.
+pub async fn visit(app: AppHandle, instance: u32, card: String) -> Result<OverlayStatus, String> {
+    let card = crate::settings::WIDGETS.into_iter().find(|w| *w == card).ok_or(NO_SUCH_CARD)?;
+    on_main_with(&app, move |h| ask_now(h, instance, card)).await
+}
+
+/// The ask, on the main thread: nothing moves him between what it reads
+/// and the step. Granted, the ring flares where he will appear.
+fn ask_now(app: &AppHandle, instance: u32, card: &'static str) -> Result<OverlayStatus, String> {
+    let Some(shared) = shared(app) else {
+        return Err(Refusal::NotOpen.message().to_owned());
+    };
+    let sight = Seeing { hwnd: shared.hwnd.load(Ordering::SeqCst), instance, card };
+    let asked = ask_on(&shared, instance, &sight).and_then(|trip| {
+        let back = rect_of(trip.back);
+        step(app, Input::Visit { instance, card, spot: trip.spot, side: trip.side, back })
+            .map(|_| trip)
+            .map_err(|r| r.message().to_owned())
+    });
+    match asked {
+        Ok(trip) => {
+            tracing::info!(card, side = ?trip.side, "avatar: off to a card");
+            let now = status(app);
+            // Its own guard: the page hears of the grant whatever befalls
+            // the ring.
+            let _ = crate::logs::guard("avatar portal", || crate::wallpaper::portal(app, &trip.page, trip.monitor, trip.at));
+            Ok(now)
+        }
+        Err(why) => {
+            tracing::info!(card, %why, "avatar: no visit to a card");
+            Err(why)
+        }
+    }
+}
+
+/// Whether the page `instance` may ask for a visit, and where to: the
+/// machine's refusals first (the cheapest, and the ones the page should
+/// hear), then a window not home (still at a card from a move Windows
+/// refused, or still parked, its unpark not yet run), then `visit::plan`.
+fn ask_on(shared: &OverlayShared, instance: u32, sight: &impl visit::Sight) -> Result<visit::Trip, String> {
+    shared.core().may_ask(instance).map_err(|r| r.message().to_owned())?;
+    if shared.window_away.load(Ordering::SeqCst) || shared.window_parked.load(Ordering::SeqCst) {
+        return Err(NOT_HOME.to_owned());
+    }
+    visit::plan(sight)
+}
+
+/// The screen as the ask reads it, for his window `hwnd`, his page
+/// `instance` and the card `card`.
+struct Seeing {
+    hwnd: isize,
+    instance: u32,
+    card: &'static str,
+}
+
+impl visit::Sight for Seeing {
+    fn display_on(&self) -> bool {
+        crate::power::display_on()
+    }
+
+    fn primary(&self) -> Option<crate::workerw::Monitor> {
+        crate::workerw::monitors().into_iter().find(|m| m.primary)
+    }
+
+    fn window(&self) -> Option<Bounds> {
+        windows_ext::window_bounds(self.hwnd)
+    }
+
+    fn window_dpi(&self) -> u32 {
+        windows_ext::window_dpi(self.hwnd)
+    }
+
+    fn fullscreen_over(&self, monitor: Bounds) -> bool {
+        windows_ext::fullscreen_over(monitor)
+    }
+
+    fn card(&self, primary: crate::workerw::Monitor) -> Result<(Bounds, String), &'static str> {
+        let (label, origin) = crate::wallpaper::primary_scene().ok_or(visit::NO_SCENE)?;
+        crate::widget_layout::card_now(&label, self.card, origin, primary).map(|card| (card, label))
+    }
+
+    fn body(&self, window: Bounds) -> Option<Bounds> {
+        crate::hit_shape::body(window, self.instance)
+    }
+
+    fn cover(&self, card: Bounds, work: Bounds, scale: f64) -> Result<(), visit::Cover> {
+        windows_ext::card_cover(card, self.hwnd, work, scale)
+    }
+}
+
 /// Step a visit's input on the main thread, as all of them are, so their
 /// effects run there in step order; the status once they have run (they
 /// may step again: a move home says it is done at once). From a command.
 async fn on_main(app: &AppHandle, input: Input) -> Result<OverlayStatus, String> {
+    on_main_with(app, move |h| step(h, input).map(|_| status(h)).map_err(|r| r.message().to_owned())).await
+}
+
+/// `f` on the main thread, and its answer. From a command.
+async fn on_main_with(
+    app: &AppHandle,
+    f: impl FnOnce(&AppHandle) -> Result<OverlayStatus, String> + Send + 'static,
+) -> Result<OverlayStatus, String> {
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     let h = app.clone();
     app.run_on_main_thread(move || {
-        if let Some(r) = crate::logs::guard("avatar visit", || step(&h, input).map(|_| status(&h))) {
+        if let Some(r) = crate::logs::guard("avatar visit", || f(&h)) {
             let _ = tx.send(r);
         }
     })
     .map_err(|_| NOT_STEPPED.to_owned())?;
     match tauri::async_runtime::spawn_blocking(move || rx.recv()).await {
-        Ok(Ok(r)) => r.map_err(|r| r.message().to_owned()),
+        Ok(Ok(r)) => r,
         _ => Err(NOT_STEPPED.to_owned()),
     }
 }
@@ -1273,9 +1379,9 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        adopt, apply_setters, arrive, avatar_url, flushes, forget, go_back, going,
+        adopt, apply_setters, arrive, ask_on, avatar_url, flushes, forget, go_back, going,
         main_thread_effects, no_ready_script, park, return_focus, run_on, show, spot_on,
-        wait_closed, window_effect, Native, OverlayShared, Shell, BROWSER_ARGS, PARK_AT,
+        wait_closed, window_effect, Native, OverlayShared, Shell, BROWSER_ARGS, NOT_HOME, PARK_AT,
     };
     use crate::keyboard::Keyboard;
     use crate::overlay_machine::{
@@ -2304,10 +2410,16 @@ mod tests {
         let src = include_str!("overlay_windows.rs").replace("\r\n", "\n");
         assert!(body(&src, "presence").contains("on_main(&app, Input::Presence { instance, gen, shown }).await"));
         assert!(body(&src, "visit_home").contains("on_main(&app, Input::VisitHome { instance, gen }).await"));
-        let on_main = body(&src, "on_main");
-        assert!(on_main.contains("app.run_on_main_thread(move ||"));
-        // The status once the effects have run, not the step's own.
-        assert!(on_main.contains("step(&h, input).map(|_| status(&h))"));
+        assert!(body(&src, "on_main").contains("on_main_with(app, move |h| step(h, input).map(|_| status(h))"));
+        let with = body(&src, "on_main_with");
+        assert!(with.contains("app.run_on_main_thread(move ||"));
+        assert!(with.contains("crate::logs::guard(\"avatar visit\", || f(&h))"));
+        // The ask: on the main thread too; read, then stepped, and only
+        // then the ring.
+        assert!(body(&src, "visit").contains("on_main_with(&app, move |h| ask_now(h, instance, card)).await"));
+        let ask = body(&src, "ask_now");
+        let order = ["ask_on(&shared, instance, &sight)", "step(app, Input::Visit {", "Ok(trip) => {", "let now = status(app);", "crate::wallpaper::portal(app, &trip.page, trip.monitor, trip.at)", "Ok(now)", "Err(why) => {"];
+        assert!(order.map(|s| ask.find(s).expect(s)).is_sorted(), "{ask}");
         let leave = body(&src, "leave");
         let order = ["for _ in 0..flushes {", "windows_ext::dwm_flush()", "h.run_on_main_thread(", "arrive_now(&a, gen, to)"];
         assert!(order.map(|s| leave.find(s).expect(s)).is_sorted(), "{leave}");
@@ -2319,6 +2431,126 @@ mod tests {
         let events = body(&src, "on_window_event");
         let scale = &events[events.find("WindowEvent::ScaleFactorChanged").unwrap()..];
         assert!(scale[..scale.find("\n        }").unwrap()].contains("Input::VisitAbort { gen: v.gen }"));
+    }
+
+    /// What the ask reads is the screen's: his window and its scale, his
+    /// shape, the primary's page and its card, the walk over the windows.
+    #[test]
+    fn the_ask_reads_the_real_screen() {
+        let src = include_str!("overlay_windows.rs").replace("\r\n", "\n");
+        let seeing = &src[src.find("impl visit::Sight for Seeing {").unwrap()..];
+        let seeing = &seeing[..=seeing.find("\n}\n").unwrap()];
+        for (name, call) in [
+            ("display_on", "crate::power::display_on()"),
+            ("primary", "crate::workerw::monitors().into_iter().find(|m| m.primary)"),
+            ("window", "windows_ext::window_bounds(self.hwnd)"),
+            ("window_dpi", "windows_ext::window_dpi(self.hwnd)"),
+            ("fullscreen_over", "windows_ext::fullscreen_over(monitor)"),
+            ("card", "crate::widget_layout::card_now(&label, self.card, origin, primary).map(|card| (card, label))"),
+            ("body", "crate::hit_shape::body(window, self.instance)"),
+            ("cover", "windows_ext::card_cover(card, self.hwnd, work, scale)"),
+        ] {
+            let at = seeing.find(&format!("fn {name}(")).unwrap_or_else(|| panic!("no fn {name}"));
+            let end = at + seeing[at..].find("\n    }\n").unwrap();
+            assert!(seeing[at..end].contains(call), "{name}");
+        }
+        assert!(seeing.contains("crate::wallpaper::primary_scene().ok_or(visit::NO_SCENE)?"));
+        let ask = body(&src, "ask_now");
+        assert!(ask.contains("Seeing { hwnd: shared.hwnd.load(Ordering::SeqCst), instance, card }"));
+        assert!(ask.contains("let back = rect_of(trip.back);"));
+        assert!(ask.contains("Input::Visit { instance, card, spot: trip.spot, side: trip.side, back }"));
+    }
+
+    /// A screen that mustn't be read.
+    struct Unread;
+
+    impl crate::visit::Sight for Unread {
+        fn display_on(&self) -> bool {
+            unreachable!()
+        }
+        fn primary(&self) -> Option<crate::workerw::Monitor> {
+            unreachable!()
+        }
+        fn window(&self) -> Option<Bounds> {
+            unreachable!()
+        }
+        fn window_dpi(&self) -> u32 {
+            unreachable!()
+        }
+        fn fullscreen_over(&self, _: Bounds) -> bool {
+            unreachable!()
+        }
+        fn card(&self, _: crate::workerw::Monitor) -> Result<(Bounds, String), &'static str> {
+            unreachable!()
+        }
+        fn body(&self, _: Bounds) -> Option<Bounds> {
+            unreachable!()
+        }
+        fn cover(&self, _: Bounds, _: Bounds, _: f64) -> Result<(), crate::visit::Cover> {
+            unreachable!()
+        }
+    }
+
+    /// A screen whose first read refuses, noting that it was read.
+    struct DisplayOff(Cell<bool>);
+
+    impl crate::visit::Sight for DisplayOff {
+        fn display_on(&self) -> bool {
+            self.0.set(true);
+            false
+        }
+        fn primary(&self) -> Option<crate::workerw::Monitor> {
+            unreachable!()
+        }
+        fn window(&self) -> Option<Bounds> {
+            unreachable!()
+        }
+        fn window_dpi(&self) -> u32 {
+            unreachable!()
+        }
+        fn fullscreen_over(&self, _: Bounds) -> bool {
+            unreachable!()
+        }
+        fn card(&self, _: crate::workerw::Monitor) -> Result<(Bounds, String), &'static str> {
+            unreachable!()
+        }
+        fn body(&self, _: Bounds) -> Option<Bounds> {
+            unreachable!()
+        }
+        fn cover(&self, _: Bounds, _: Bounds, _: f64) -> Result<(), crate::visit::Cover> {
+            unreachable!()
+        }
+    }
+
+    /// The machine's refusals come first, before anything of the screen
+    /// is read; then a window not home; then the plan.
+    #[test]
+    fn the_ask_asks_the_machine_first() {
+        use crate::overlay_machine::{Mode, ARRANGING, NOT_OPEN, PARKED, STARTING, VISITING};
+        let refused = |shared: &OverlayShared, instance: u32| ask_on(shared, instance, &Unread).unwrap_err();
+        assert_eq!(refused(&with_window(Phase::Closed), 1), NOT_OPEN);
+        assert_eq!(refused(&with_window(Phase::Starting { instance: 1 }), 1), STARTING);
+        assert_eq!(refused(&with_window(Phase::Painted { instance: 1 }), 2), NOT_OPEN, "a page since closed");
+        assert_eq!(refused(&visiting(Stage::AtCard, true), 1), VISITING);
+        let parked = with_window(Phase::Painted { instance: 1 });
+        parked.core().parked = true;
+        assert_eq!(refused(&parked, 1), PARKED);
+        let arranging = with_window(Phase::Painted { instance: 1 });
+        arranging.core().mode = Mode::Arrange;
+        assert_eq!(refused(&arranging, 1), ARRANGING);
+        // Painted and Locked, but his window still at a card, or still
+        // off screen with its unpark not yet run: not home.
+        let away = with_window(Phase::Painted { instance: 1 });
+        away.window_away.store(true, Ordering::SeqCst);
+        assert_eq!(refused(&away, 1), NOT_HOME);
+        let unparking = with_window(Phase::Painted { instance: 1 });
+        unparking.window_parked.store(true, Ordering::SeqCst);
+        assert_eq!(refused(&unparking, 1), NOT_HOME);
+        // Otherwise the plan's answer, the screen read.
+        let ready = with_window(Phase::Painted { instance: 1 });
+        let off = DisplayOff(Cell::new(false));
+        assert_eq!(ask_on(&ready, 1, &off).unwrap_err(), crate::visit::DISPLAY_OFF);
+        assert!(off.0.get());
     }
 
     /// Away at a card, the saver, a reopened window and the circle take his

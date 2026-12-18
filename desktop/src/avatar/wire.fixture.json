@@ -23,6 +23,7 @@
     "pttLevel": "ptt:level",
     "wallpaperCovered": "wallpaper:covered",
     "wallpaperFritz": "wallpaper:fritz",
+    "wallpaperPortal": "wallpaper:portal",
     "widgetSeen": "widget:seen",
     "widgetGone": "widget:gone",
     "wallpaperScreen": "wallpaper:screen",
@@ -167,6 +168,7 @@
     "pretendClickEnv": "FRITZ_PRETEND_CLICK"
   },
   "sayKeys": ["id", "text"],
+  "portalSample": { "x": 280, "y": 684, "size": 600 },
   "pttWhyKeys": ["why"],
   "pttListeningKeys": ["press"],
   "pttNothingKeys": ["press", "why"],
@@ -234,6 +236,10 @@
     "status": {
       "name": "avatar_status",
       "args": []
+    },
+    "visit": {
+      "name": "avatar_visit",
+      "args": ["instance", "card"]
     },
     "presence": {
       "name": "avatar_presence",

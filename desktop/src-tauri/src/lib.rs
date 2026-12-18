@@ -511,6 +511,19 @@ async fn avatar_status(app: AppHandle) -> OverlayStatus {
     overlay_windows::status(&app)
 }
 
+/// His page asks to go to a card (plan 18, M7): granted, he is to vanish;
+/// refused, why, and he does it where he stands.
+#[tauri::command]
+async fn avatar_visit(
+    app: AppHandle,
+    webview: tauri::Webview,
+    instance: u32,
+    card: String,
+) -> Result<OverlayStatus, String> {
+    from_the_avatar(webview.label())?;
+    overlay_windows::visit(app, instance, card).await
+}
+
 /// His page says he has vanished for a visit to a card, or is shown again
 /// (plan 18, M7). Stepped on the main thread with the visit's other inputs.
 #[tauri::command]
@@ -2154,6 +2167,7 @@ pub fn run() {
             avatar_beat,
             set_avatar_mode,
             avatar_status,
+            avatar_visit,
             avatar_presence,
             avatar_visit_home,
             avatar_vrm,
@@ -2428,6 +2442,7 @@ mod tests {
         assert_eq!(events["pttLevel"], super::PTT_LEVEL_EVENT);
         assert_eq!(events["wallpaperCovered"], crate::wallpaper::COVERED_EVENT);
         assert_eq!(events["wallpaperFritz"], crate::wallpaper::FRITZ_EVENT);
+        assert_eq!(events["wallpaperPortal"], crate::wallpaper::PORTAL_EVENT);
         assert_eq!(events["widgetSeen"], crate::widget_feed::SEEN_EVENT);
         assert_eq!(events["widgetGone"], crate::widget_feed::GONE_EVENT);
         assert_eq!(events["wallpaperScreen"], crate::wallpaper::SCREEN_EVENT);
@@ -2439,7 +2454,7 @@ mod tests {
         assert_eq!(events["setupModels"], crate::setup::MODELS_EVENT);
         assert_eq!(events["updateStatus"], crate::updates::STATUS_EVENT);
         assert_eq!(events["controlSection"], super::CONTROL_SECTION_EVENT);
-        assert_eq!(events.len(), 31, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 32, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -3201,6 +3216,7 @@ mod tests {
             ("brain_already_here", "from_the_control"),
             ("avatar_page", "from_the_avatar"),
             ("set_hit_rects", "from_the_avatar"),
+            ("avatar_visit", "from_the_avatar"),
             ("avatar_presence", "from_the_avatar"),
             ("avatar_visit_home", "from_the_avatar"),
         ] {

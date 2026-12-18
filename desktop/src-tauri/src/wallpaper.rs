@@ -49,6 +49,10 @@
 //! resize of his window pokes the watch, so the circle follows Arrange;
 //! looks come no oftener than every 33 ms however fast the pokes do, and
 //! what counts looks counts only the 600 ms ticks.
+//!
+//! His hop to a card (plan 18, M7): the hop finds the card through the
+//! primary monitor's page ([`primary_scene`]), and as he sets off a ring
+//! flares on that page where he will appear (`wallpaper:portal`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -72,6 +76,9 @@ pub const COVERED_EVENT: &str = "wallpaper:covered";
 /// To one wallpaper window: where Fritz is on its monitor ([`Fritz`]), or
 /// `null` when he isn't on it.
 pub const FRITZ_EVENT: &str = "wallpaper:fritz";
+/// To the primary monitor's wallpaper window: a ring flares where Fritz
+/// will appear beside a card ([`Portal`]).
+pub const PORTAL_EVENT: &str = "wallpaper:portal";
 /// To one wallpaper window: its monitor ([`Screen`]): whether it is the
 /// primary (the widgets are drawn there, PR 13) and its work area.
 pub const SCREEN_EVENT: &str = "wallpaper:screen";
@@ -225,6 +232,15 @@ pub struct Fritz {
     pub shown: bool,
 }
 
+/// Where the ring flares: his core at the card and his window's height,
+/// as [`Fritz`] has them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct Portal {
+    pub x: i32,
+    pub y: i32,
+    pub size: i32,
+}
+
 /// A monitor as its page needs it: whether it is the primary, and its work
 /// area (the monitor less the taskbar) in physical pixels from the
 /// monitor's corner.
@@ -274,6 +290,12 @@ pub fn fritz_on(monitor: Bounds, at: Option<Bounds>, shown: bool) -> Option<Frit
     let (x, y) = core_of(at);
     let inside = x >= monitor.left && x < monitor.right && y >= monitor.top && y < monitor.bottom;
     inside.then_some(Fritz { x: x - monitor.left, y: y - monitor.top, size: at.height(), shown })
+}
+
+/// The ring for his window at `at`, beside a card on `monitor`. Pure.
+pub fn portal_on(monitor: Bounds, at: Bounds) -> Portal {
+    let (x, y) = core_of(at);
+    Portal { x: x - monitor.left, y: y - monitor.top, size: at.height() }
 }
 
 /// What the watch keeps of a slot.
@@ -901,6 +923,27 @@ fn slot_of<'a>(slots: &'a [Slot], label: &str) -> Option<&'a Slot> {
     slots.iter().find(|s| s.label.as_deref() == Some(label))
 }
 
+/// The primary monitor's slot: homed, and told its monitor is the
+/// primary. Pure.
+fn primary_homed(slots: &[Slot]) -> Option<&Slot> {
+    slots.iter().find(|s| s.homed && s.screen.is_some_and(|m| m.primary))
+}
+
+/// For the hop: the primary monitor's page, its window's label and its
+/// host's corner on the screen (none when no page is homed there).
+pub fn primary_scene() -> Option<(String, (i32, i32))> {
+    let (label, host) = primary_homed(&*slots()).and_then(|s| Some((s.label.clone()?, s.host)))?;
+    let at = crate::windows_ext::window_bounds(host)?;
+    Some((label, (at.left, at.top)))
+}
+
+/// Flare the ring on the page `label`, the one the card was found on, for
+/// his window at `at` on `monitor`, the primary. A page since gone hears
+/// nothing.
+pub fn portal(app: &AppHandle, label: &str, monitor: Bounds, at: Bounds) {
+    let _ = app.emit_to(label, PORTAL_EVENT, portal_on(monitor, at));
+}
+
 /// For `wallpaper_screen`: the window `label`'s monitor (none for a window
 /// the watch doesn't know, or before it was told).
 pub fn screen_for(label: &str) -> Option<Screen> {
@@ -1148,6 +1191,30 @@ mod tests {
         assert_eq!(slot_of(&all, &label(0, 1)).and_then(|s| s.screen), Some(screen_of(&m)));
         assert!(slot_of(&all, &label(2, 1)).is_some_and(|s| s.screen.is_none()));
         assert!(slot_of(&all, &label(3, 1)).is_none());
+    }
+
+    #[test]
+    fn the_ring_flares_on_the_primary_where_he_will_be() {
+        // His window 400 by 600 at (2000, 400), on a monitor at (1920,
+        // 100): his core there, as the circle has it.
+        let monitor = Bounds { left: 1920, top: 100, right: 3840, bottom: 1180 };
+        let at = Bounds { left: 2000, top: 400, right: 2400, bottom: 1000 };
+        assert_eq!(portal_on(monitor, at), Portal { x: 280, y: 684, size: 600 });
+        let circle = fritz_on(monitor, Some(at), true).unwrap();
+        assert_eq!((circle.x, circle.y, circle.size), (280, 684, 600));
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
+        assert_eq!(serde_json::to_value(portal_on(monitor, at)).unwrap(), fixture["portalSample"]);
+        // Only on a page homed and told it is the primary's.
+        let told = |primary| Some(Screen { primary, work: Area { x: 0, y: 0, width: 1, height: 1 } });
+        let unhomed = Slot { label: Some(label(0, 1)), screen: told(true), ..Slot::EMPTY };
+        let other = Slot { label: Some(label(1, 1)), homed: true, screen: told(false), ..Slot::EMPTY };
+        let untold = Slot { label: Some(label(2, 1)), homed: true, ..Slot::EMPTY };
+        let primary = Slot { label: Some(label(3, 1)), homed: true, screen: told(true), ..Slot::EMPTY };
+        let some = [unhomed.clone(), other.clone(), untold.clone()];
+        assert!(primary_homed(&some).is_none());
+        let all = [unhomed, other, untold, primary];
+        assert_eq!(primary_homed(&all).and_then(|s| s.label.clone()), Some(label(3, 1)));
     }
 
     #[test]

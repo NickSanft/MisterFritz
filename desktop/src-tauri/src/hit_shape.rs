@@ -306,6 +306,25 @@ impl Store {
             .iter()
             .any(|r| holds(on_screen(unpack(r.load(Ordering::Relaxed)), window), at))
     }
+
+    /// His body on the screen, for the live window `live` standing at
+    /// `window`, at `now_ms`: the rectangle round all his boxes, if a shape
+    /// is held (`held`). Atomics only.
+    pub(crate) fn body(&self, window: Bounds, live: u32, now_ms: u64) -> Option<Bounds> {
+        if !self.held(live, now_ms) {
+            return None;
+        }
+        let n = self.count.load(Ordering::Acquire).min(MAX_RECTS);
+        self.rects[..n]
+            .iter()
+            .map(|r| on_screen(unpack(r.load(Ordering::Relaxed)), window))
+            .reduce(|a, b| Bounds {
+                left: a.left.min(b.left),
+                top: a.top.min(b.top),
+                right: a.right.max(b.right),
+                bottom: a.bottom.max(b.bottom),
+            })
+    }
 }
 
 /// His shape.
@@ -357,6 +376,12 @@ pub fn contains(at: (i32, i32), window: Bounds, live: u32) -> bool {
 /// click waits for one.
 pub fn held(live: u32) -> bool {
     STORE.held(live, now_ms())
+}
+
+/// His body on the screen now, for the live window `live` at `window`:
+/// where the hop stands him beside a card.
+pub fn body(window: Bounds, live: u32) -> Option<Bounds> {
+    STORE.body(window, live, now_ms())
 }
 
 #[cfg(test)]
@@ -551,6 +576,33 @@ mod tests {
         assert_eq!(s.keep(Some(1), stamp(1, 1, 2), &body, 20_000), Kept::Same);
         assert!(s.contains((1340, 1000), at, 1, 20_500));
         assert!(!s.contains((1340, 1000), window(-10_000, -10_000, 680, 1280), 1, 20_500));
+    }
+
+    #[test]
+    fn his_body_is_all_his_boxes() {
+        let (s, body) = loaded();
+        let at = window(1000, 500, 680, 1280);
+        assert_eq!(s.body(at, 1, 0), None, "no shape yet");
+        s.keep(Some(1), stamp(1, 1, 1), &body, 1_000);
+        // Its edges rounded outward, as `contains` has them.
+        let one = Bounds { left: 1240, top: 879, right: 1440, bottom: 1681 };
+        assert_eq!(s.body(at, 1, 1_000), Some(one));
+        let stale = u64::try_from(STALE.as_millis()).unwrap();
+        assert_eq!(s.body(at, 1, 1_000 + stale), Some(one), "heard just within the time");
+        assert_eq!(s.body(at, 1, 1_001 + stale), None, "not heard for too long");
+        assert_eq!(s.body(at, 2, 1_000), None, "another window's shape");
+        // Two boxes: the rectangle round both, the far edges from the
+        // second, the near from the first; then the other way round.
+        let at = window(0, 0, 340, 640);
+        let two = pack(&VIEW, &[rect(10.0, 20.0, 50.0, 50.0), rect(200.0, 500.0, 50.0, 50.0)]).unwrap();
+        s.keep(Some(1), stamp(1, 1, 2), &two, 2_000);
+        let round = Bounds { left: 9, top: 19, right: 251, bottom: 551 };
+        assert_eq!(s.body(at, 1, 2_000), Some(round));
+        let crossed = pack(&VIEW, &[rect(200.0, 20.0, 50.0, 50.0), rect(10.0, 500.0, 50.0, 50.0)]).unwrap();
+        s.keep(Some(1), stamp(1, 1, 3), &crossed, 2_000);
+        assert_eq!(s.body(at, 1, 2_000), Some(round));
+        s.forget();
+        assert_eq!(s.body(at, 1, 2_000), None, "his window is gone");
     }
 
     /// His page loading again, and his window going, both leave no shape;

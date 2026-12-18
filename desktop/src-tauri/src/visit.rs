@@ -1,12 +1,14 @@
 //! Fritz's hop to a card (plan 18, M7): where he stands beside it, and
-//! whether a window covers it, as pure functions over what Windows says.
-//! The shell asks them before he goes (`avatar_visit`); the walk over the
-//! real windows is `windows_ext::card_cover`.
+//! whether a window covers it, as pure functions over what Windows says,
+//! and `plan`, which asks them in turn. The shell plans before it steps
+//! the ask (`avatar_visit`); the walk over the real windows is
+//! `windows_ext::card_cover`.
 
+use crate::overlay_machine::Side;
 use crate::windows_ext::{intersects, passes_clicks, Bounds};
+use crate::workerw::Monitor;
 
 /// How far he stands from the card, in pixels at 100%.
-#[allow(dead_code)] // the hop's (plan 18, M7), which asks for it next
 pub const GAP: f64 = 12.0;
 
 /// How far in from its edges a window must reach over the card to cover
@@ -35,7 +37,6 @@ fn scaled(px: f64, scale: f64) -> i32 {
 /// area, `GAP` off it, his feet level with its foot, his window moved into
 /// the work area if it is off it. If his body would then still overlap the
 /// card, he tries the other side; with no room there either, none. Pure.
-#[allow(dead_code)] // the hop's (plan 18, M7), which asks for it next
 pub fn spot_beside(card: Bounds, window: Bounds, body: Bounds, work: Bounds, scale: f64) -> Option<(i32, i32)> {
     let (w, h) = (window.width(), window.height());
     let inside = body.left >= window.left && body.top >= window.top && body.right <= window.right && body.bottom <= window.bottom;
@@ -180,6 +181,103 @@ pub fn card_covered<W: Laid>(
         }
     }
     Err(Cover::Lost)
+}
+
+/// Why he can't go, for the page and the log (the card's own reasons are
+/// `widget_layout`'s, and a cover's its `Display`).
+pub const DISPLAY_OFF: &str = "the display is off";
+pub const NO_PRIMARY: &str = "Windows names no primary monitor";
+pub const NO_WINDOW: &str = "his window isn't on the screen";
+pub const OFF_PRIMARY: &str = "he isn't on the primary monitor";
+pub const OTHER_SCALE: &str = "his window's scale isn't the primary monitor's";
+pub const FULLSCREEN: &str = "a fullscreen app covers the primary monitor";
+pub const NO_SCENE: &str = "the study scene isn't on the primary monitor";
+pub const NO_SHAPE: &str = "his shape isn't known yet";
+pub const NO_ROOM: &str = "there's no room beside that card";
+
+/// What `plan` reads of the screen. Each is read only when those before
+/// it didn't refuse, so the walk over the windows, the dearest, is read
+/// only for a visit that may otherwise be made.
+pub trait Sight {
+    fn display_on(&self) -> bool;
+    /// The primary monitor now.
+    fn primary(&self) -> Option<Monitor>;
+    /// Where his window is now.
+    fn window(&self) -> Option<Bounds>;
+    /// His window's DPI (0 when Windows can't say).
+    fn window_dpi(&self) -> u32;
+    /// Whether another app's fullscreen window covers `monitor`.
+    fn fullscreen_over(&self, monitor: Bounds) -> bool;
+    /// The card on the screen as the page that draws it on `primary`
+    /// reported it, and that page's label; or why it can't say where.
+    fn card(&self, primary: Monitor) -> Result<(Bounds, String), &'static str>;
+    /// His body on the screen, his window at `window`: all his hit boxes.
+    fn body(&self, window: Bounds) -> Option<Bounds>;
+    /// `card_covered`, over the windows now.
+    fn cover(&self, card: Bounds, work: Bounds, scale: f64) -> Result<(), Cover>;
+}
+
+/// A visit he may make.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trip {
+    /// His window's corner beside the card.
+    pub spot: (i32, i32),
+    /// Which way the card is from him there.
+    pub side: Side,
+    /// Where his window stands now: his home while he is away.
+    pub back: Bounds,
+    /// His window at the card, its size unchanged.
+    pub at: Bounds,
+    /// The primary monitor, which the scene draws.
+    pub monitor: Bounds,
+    /// The label of the page the card was found on, where the ring flares.
+    pub page: String,
+}
+
+/// Whether he may go to the card, and where: only with the display on,
+/// his window on the primary monitor (its middle on it) at the primary's
+/// DPI, no fullscreen app over the primary, the card drawn there, his
+/// shape known, room beside the card, and no window over it. A move that
+/// keeps his size within one monitor can't change his scale, and
+/// `spot_beside` keeps him wholly on the primary's work area. Pure but for
+/// what `s` reads.
+pub fn plan(s: &impl Sight) -> Result<Trip, String> {
+    if !s.display_on() {
+        return Err(DISPLAY_OFF.to_owned());
+    }
+    let m = s.primary().ok_or(NO_PRIMARY)?;
+    let window = s.window().ok_or(NO_WINDOW)?;
+    let middle = (
+        i64::from(window.left) + i64::from(window.right),
+        i64::from(window.top) + i64::from(window.bottom),
+    );
+    let on = |near: i32, far: i32, twice: i64| twice >= 2 * i64::from(near) && twice < 2 * i64::from(far);
+    if !(on(m.bounds.left, m.bounds.right, middle.0) && on(m.bounds.top, m.bounds.bottom, middle.1)) {
+        return Err(OFF_PRIMARY.to_owned());
+    }
+    if s.window_dpi() != m.dpi {
+        return Err(OTHER_SCALE.to_owned());
+    }
+    if s.fullscreen_over(m.bounds) {
+        return Err(FULLSCREEN.to_owned());
+    }
+    let (card, page) = s.card(m)?;
+    let body = s.body(window).ok_or(NO_SHAPE)?;
+    let scale = f64::from(m.dpi) / 96.0;
+    let spot = spot_beside(card, window, body, m.work, scale).ok_or(NO_ROOM)?;
+    s.cover(card, m.work, scale).map_err(|c| c.to_string())?;
+    let at = Bounds {
+        left: spot.0,
+        top: spot.1,
+        right: spot.0 + window.width(),
+        bottom: spot.1 + window.height(),
+    };
+    // His body's middle there, against the card's, both doubled.
+    let shift = 2 * (i64::from(spot.0) - i64::from(window.left));
+    let his = i64::from(body.left) + i64::from(body.right) + shift;
+    let its = i64::from(card.left) + i64::from(card.right);
+    let side = if its < his { Side::Left } else { Side::Right };
+    Ok(Trip { spot, side, back: window, at, monitor: m.bounds, page })
 }
 
 #[cfg(test)]
@@ -487,6 +585,196 @@ mod tests {
         let reads = hidden.reads.clone();
         assert_eq!(covered(&[hidden, Fake::new("WorkerW", b(0, 0, 1, 1)), Fake { cloaked: true, ..over() }]), Ok(()));
         assert_eq!(reads.get(), 0);
+    }
+
+    /// The screen as a test lays it out, noting what `plan` reads of it.
+    struct Seen {
+        display: bool,
+        primary: Option<Monitor>,
+        window: Option<Bounds>,
+        dpi: u32,
+        fullscreen: bool,
+        card: Result<Bounds, &'static str>,
+        body: Option<Bounds>,
+        cover: Result<(), Cover>,
+        read: std::cell::RefCell<Vec<String>>,
+    }
+
+    /// The primary at 1920 by 1080, 150%, its taskbar 48 px: him at
+    /// `WINDOW`, his body `BODY`, the card on the left half, nothing over
+    /// it.
+    fn seen() -> Seen {
+        Seen {
+            display: true,
+            primary: Some(Monitor { bounds: b(0, 0, 1920, 1080), work: WORK, dpi: 144, primary: true }),
+            window: Some(WINDOW),
+            dpi: 144,
+            fullscreen: false,
+            card: Ok(b(100, 600, 400, 800)),
+            body: Some(BODY),
+            cover: Ok(()),
+            read: std::cell::RefCell::new(Vec::new()),
+        }
+    }
+
+    impl Seen {
+        fn note(&self, what: String) {
+            self.read.borrow_mut().push(what);
+        }
+
+        fn read(&self) -> Vec<String> {
+            self.read.borrow().clone()
+        }
+    }
+
+    impl Sight for Seen {
+        fn display_on(&self) -> bool {
+            self.note("display".into());
+            self.display
+        }
+        fn primary(&self) -> Option<Monitor> {
+            self.note("primary".into());
+            self.primary
+        }
+        fn window(&self) -> Option<Bounds> {
+            self.note("window".into());
+            self.window
+        }
+        fn window_dpi(&self) -> u32 {
+            self.note("dpi".into());
+            self.dpi
+        }
+        fn fullscreen_over(&self, monitor: Bounds) -> bool {
+            self.note(format!("fullscreen {monitor:?}"));
+            self.fullscreen
+        }
+        fn card(&self, primary: Monitor) -> Result<(Bounds, String), &'static str> {
+            self.note(format!("card {:?}", primary.bounds));
+            self.card.map(|c| (c, "wallpaper-0-3".to_owned()))
+        }
+        fn body(&self, window: Bounds) -> Option<Bounds> {
+            self.note(format!("body {window:?}"));
+            self.body
+        }
+        fn cover(&self, card: Bounds, work: Bounds, scale: f64) -> Result<(), Cover> {
+            self.note(format!("cover {card:?} {work:?} {scale}"));
+            self.cover.clone()
+        }
+    }
+
+    #[test]
+    fn he_may_go_beside_a_card_with_nothing_over_it() {
+        let s = seen();
+        let trip = plan(&s).unwrap();
+        // On the card's right, 18 px off at 150%, his feet at its foot.
+        let card = b(100, 600, 400, 800);
+        assert_eq!(trip.spot, spot_beside(card, WINDOW, BODY, WORK, 1.5).unwrap());
+        assert_eq!(body_at(trip.spot).left, 418);
+        assert_eq!(body_at(trip.spot).bottom, 800);
+        assert_eq!(trip.side, Side::Left, "the card is on his left");
+        assert_eq!(trip.back, WINDOW);
+        assert_eq!(trip.at, b(trip.spot.0, trip.spot.1, trip.spot.0 + 400, trip.spot.1 + 600));
+        assert_eq!(trip.monitor, b(0, 0, 1920, 1080));
+        assert_eq!(trip.page, "wallpaper-0-3", "the page the card is on");
+        // Each read once, in turn, the walk last, at the primary's scale
+        // and over its work area; the card on the primary read before.
+        let monitor = b(0, 0, 1920, 1080);
+        assert_eq!(
+            s.read(),
+            [
+                "display".to_owned(),
+                "primary".to_owned(),
+                "window".to_owned(),
+                "dpi".to_owned(),
+                format!("fullscreen {monitor:?}"),
+                format!("card {monitor:?}"),
+                format!("body {WINDOW:?}"),
+                format!("cover {card:?} {WORK:?} 1.5"),
+            ]
+        );
+        // A card on the right half: on its left, and it on his right.
+        let s = Seen { card: Ok(b(1300, 300, 1600, 600)), ..seen() };
+        let trip = plan(&s).unwrap();
+        assert_eq!(body_at(trip.spot).right, 1300 - 18);
+        assert_eq!(trip.side, Side::Right);
+        // Wholly on the work area, wherever the card is.
+        for card in [b(0, 0, 300, 200), b(1620, 832, 1920, 1032), b(0, 832, 200, 1032), b(1700, 0, 1920, 100)] {
+            let at = plan(&Seen { card: Ok(card), ..seen() }).unwrap().at;
+            assert!(at.left >= 0 && at.top >= 0 && at.right <= 1920 && at.bottom <= 1032, "{card:?}: {at:?}");
+        }
+    }
+
+    #[test]
+    fn which_way_the_card_is_goes_by_his_body_not_his_window() {
+        // His body far to one side of his window: a card on the left half,
+        // no room on its right with his window brought back onto the work
+        // area, so he stands on its left, and it is on his right.
+        let narrow = Monitor { bounds: b(0, 0, 1000, 1080), work: b(0, 0, 1000, 1032), dpi: 96, primary: true };
+        let window = b(0, 0, 400, 600);
+        let body = b(20, 0, 180, 580);
+        let s = Seen { primary: Some(narrow), window: Some(window), dpi: 96, card: Ok(b(240, 300, 700, 600)), body: Some(body), ..seen() };
+        let trip = plan(&s).unwrap();
+        assert_eq!(trip.spot.0 + 180, 240 - 12);
+        assert_eq!(trip.side, Side::Right);
+        // His body at his window's right: on a narrow card's right his
+        // window's middle (618) is left of the card's (650), his body's
+        // (758) right of it. The card is on his left.
+        let s = Seen { window: Some(b(1000, 400, 1400, 1000)), body: Some(b(1300, 500, 1380, 980)), card: Ok(b(600, 600, 700, 800)), ..seen() };
+        let trip = plan(&s).unwrap();
+        assert_eq!(trip.spot, (418, 220));
+        assert_eq!(trip.side, Side::Left);
+    }
+
+    #[test]
+    fn he_stays_unless_all_of_it_holds() {
+        let off = |what: &str| -> Result<Trip, String> { Err(what.to_owned()) };
+        // Each refusal, in turn, and nothing read after it.
+        let cases: Vec<(Seen, &str, usize)> = vec![
+            (Seen { display: false, ..seen() }, DISPLAY_OFF, 1),
+            (Seen { primary: None, ..seen() }, NO_PRIMARY, 2),
+            (Seen { window: None, ..seen() }, NO_WINDOW, 3),
+            (Seen { window: Some(b(1800, 400, 2200, 1000)), ..seen() }, OFF_PRIMARY, 3),
+            (Seen { dpi: 96, ..seen() }, OTHER_SCALE, 4),
+            (Seen { dpi: 0, ..seen() }, OTHER_SCALE, 4),
+            (Seen { fullscreen: true, ..seen() }, FULLSCREEN, 5),
+            (Seen { card: Err(NO_SCENE), ..seen() }, NO_SCENE, 6),
+            (Seen { card: Err(crate::widget_layout::NOT_DRAWN), ..seen() }, crate::widget_layout::NOT_DRAWN, 6),
+            (Seen { body: None, ..seen() }, NO_SHAPE, 7),
+            (Seen { card: Ok(b(0, 300, 1920, 600)), ..seen() }, NO_ROOM, 7),
+        ];
+        for (s, why, reads) in cases {
+            assert_eq!(plan(&s), off(why), "{why}");
+            assert_eq!(s.read().len(), reads, "{why}: {:?}", s.read());
+        }
+        let s = Seen { cover: Err(Cover::Window { class: "Notepad".into(), pid: 4 }), ..seen() };
+        assert_eq!(plan(&s), off("a window covers the card (class Notepad, pid 4)"));
+        assert_eq!(plan(&Seen { cover: Err(Cover::Lost), ..seen() }), off(&Cover::Lost.to_string()));
+    }
+
+    #[test]
+    fn on_the_primary_means_his_middle_is() {
+        // His window's middle at (1700, 700); moved so it is just on, or
+        // just off, each edge of the primary.
+        let at = |dx: i32, dy: i32| b(1500 + dx, 400 + dy, 1900 + dx, 1000 + dy);
+        let goes = |w: Bounds| plan(&Seen { window: Some(w), ..seen() });
+        let refused = |w: Bounds| goes(w) == Err(OFF_PRIMARY.to_owned());
+        // Its right edge is off it: a middle at x 1920 is not on.
+        assert!(!refused(at(219, 0)));
+        assert!(refused(at(220, 0)));
+        // An odd width: the middle 1919.5 is on.
+        assert!(!refused(b(1719, 400, 2120, 1000)));
+        assert!(refused(b(1720, 400, 2121, 1000)));
+        // The left edge: a middle at 0 is on, at -0.5 not.
+        assert!(!refused(b(-200, 400, 200, 1000)));
+        assert!(refused(b(-201, 400, 200, 1000)));
+        // Top and bottom likewise.
+        assert!(!refused(b(1500, -300, 1900, 300)));
+        assert!(refused(b(1500, -301, 1900, 300)));
+        assert!(!refused(at(0, 379)));
+        assert!(refused(at(0, 380)));
+        // Far off, no overflow.
+        assert!(refused(b(i32::MAX - 10, i32::MAX - 10, i32::MAX, i32::MAX)));
+        assert!(refused(b(i32::MIN, i32::MIN, i32::MIN + 10, i32::MIN + 10)));
     }
 
     #[test]

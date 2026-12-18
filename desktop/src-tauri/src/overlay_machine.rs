@@ -203,7 +203,6 @@ pub enum Stage {
 /// Which way the card is from him, on screen, so he turns to it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
-#[allow(dead_code)] // the ask (commit 2c) says which
 pub enum Side {
     Left,
     Right,
@@ -317,7 +316,6 @@ pub enum Input {
     },
     /// `avatar_visit`, once the shell has found the card, the spot beside
     /// it and nothing over it: may he go there?
-    #[allow(dead_code)] // the ask's command (commit 2c) sends it
     Visit {
         instance: u32,
         card: &'static str,
@@ -820,16 +818,11 @@ impl OverlayCore {
             .filter(|v| v.gen == gen && self.phase == Phase::Painted { instance })
     }
 
-    /// `Visit`: only from the painted window's page, Locked and not
-    /// parked, with no visit on.
-    fn ask(
-        &mut self,
-        instance: u32,
-        card: &'static str,
-        spot: (i32, i32),
-        side: Side,
-        back: OverlayRect,
-    ) -> Result<Vec<Effect>, Refusal> {
+    /// Whether the window's page `instance` may ask for a visit now: it is
+    /// the painted window's, Locked and not parked, with no visit on. The
+    /// shell asks before it looks for the card, so a refusal here is the
+    /// one the page hears; `Visit` asks again.
+    pub fn may_ask(&self, instance: u32) -> Result<(), Refusal> {
         if self.parked {
             return Err(Refusal::Parked);
         }
@@ -849,6 +842,19 @@ impl OverlayCore {
         if self.visit.is_some() {
             return Err(Refusal::Visiting);
         }
+        Ok(())
+    }
+
+    /// `Visit`, if `may_ask`.
+    fn ask(
+        &mut self,
+        instance: u32,
+        card: &'static str,
+        spot: (i32, i32),
+        side: Side,
+        back: OverlayRect,
+    ) -> Result<Vec<Effect>, Refusal> {
+        self.may_ask(instance)?;
         let gen = self.visit_gen.wrapping_add(1);
         self.visit_gen = gen;
         let v = Visit {
