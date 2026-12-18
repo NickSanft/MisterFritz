@@ -36,6 +36,9 @@ export interface NamedPose {
   act?: ActName;
   /** What his face shows meanwhile, if not his resting face. */
   mood?: MoodName;
+  /** He vanishes and comes back, again and again, as he will when he hops
+   * across the desktop. */
+  vanish?: true;
 }
 
 export const POSES: readonly NamedPose[] = [
@@ -84,6 +87,7 @@ export const DOES: readonly NamedPose[] = [
   does("watch", "Check the time"),
   does("conjure", "Conjure"),
   does("snap", "Snap his fingers"),
+  { id: "vanish", label: "Vanish", pose: null, vanish: true },
 ];
 
 /** His moods, each with the face it has, and his habits. */

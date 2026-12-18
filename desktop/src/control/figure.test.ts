@@ -11,13 +11,15 @@ import fixture from "../avatar/wire.fixture.json";
 import { fritzBytes, placeholderBytes, standInForImages } from "../avatar/testModels";
 import { FPS } from "../avatar/pace";
 import { Wisps } from "../avatar/wisps";
+import { DISSOLVE_S, EDGE } from "../avatar/dissolve";
+import { MOTION_LEVELS } from "../divora/theme";
 import type { VrmActor } from "../avatar/VrmActor";
 import { clipFor, readClip } from "../avatar/clipFiles";
 import { ACTS, ACT_NAMES, type ActName } from "../avatar/acts";
 import { loadAs, type Sources } from "../avatar/wear";
 import type { Theme } from "../shared/settings";
 import { FakeClock } from "../shared/testClock";
-import { Figure, HIS_MODEL, STIRS_S, type ReadClips, type Renderer } from "./figure";
+import { Figure, HIS_MODEL, STIRS_S, VANISH, type ReadClips, type Renderer } from "./figure";
 import { ANIMATIONS, POSES } from "./poses";
 
 standInForImages();
@@ -39,6 +41,18 @@ class Pen implements Renderer {
   setSize = vi.fn();
   dispose = vi.fn();
   forceContextLoss = vi.fn();
+  /** What was on him each time his scene was compiled, and how many frames
+   * had been drawn by then. */
+  compiled: { materials: THREE.Material[]; frames: number }[] = [];
+  /** A material it can't compile, so that compiling throws. */
+  refuses = false;
+  compile = (scene: THREE.Object3D): Set<THREE.Material> => {
+    if (this.refuses) throw new Error("dissolve: no single #include <dithering_fragment> in a shader");
+    const materials: THREE.Material[] = [];
+    scene.traverse((o) => void ((o as THREE.Mesh).isMesh && materials.push(...([(o as THREE.Mesh).material].flat() as THREE.Material[]))));
+    this.compiled.push({ materials, frames: this.frames });
+    return new Set(materials);
+  };
   render = (scene: THREE.Object3D, camera: THREE.Camera): void => {
     this.frames += 1;
     this.scene = scene;
@@ -47,8 +61,9 @@ class Pen implements Renderer {
 }
 
 /** His own body, or another, on a stage 600 by 400, not yet in view. */
-async function stood(from: Partial<Sources<VrmActor>> = {}, read = clips) {
+async function stood(from: Partial<Sources<VrmActor>> = {}, read = clips, refuses = false) {
   const pen = new Pen();
+  pen.refuses = refuses;
   const clock = new FakeClock();
   const worn: VrmActor[] = [];
   const figure = new Figure(pen, {
@@ -235,6 +250,96 @@ describe("him on the turntable", () => {
     sprite.material.addEventListener("dispose", () => void (gone = true));
     figure.close();
     expect(gone).toBe(true);
+  });
+
+  it("vanishes and comes back, again and again, in patches at rich motion and else fading, and holds still only when he is all there", async () => {
+    const { figure, pen, worn, seconds, drawn } = await stood();
+    const body = worn[0].vrm.scene;
+    /** What is on him now. */
+    const on = () => {
+      const all: THREE.Material[] = [];
+      body.traverse((o) => void ((o as THREE.Mesh).isMesh && all.push(...([(o as THREE.Mesh).material].flat() as THREE.Material[]))));
+      return all;
+    };
+    const twins = () => on().filter((m) => m.name.endsWith("(dissolve)")).length;
+    // Compiled once he was put on, before he was drawn; his own back on.
+    expect(pen.compiled).toHaveLength(1);
+    expect(pen.compiled[0]!.frames).toBe(0);
+    expect(pen.compiled[0]!.materials.every((m) => m.name.endsWith("(dissolve)"))).toBe(true);
+    expect(pen.compiled[0]!.materials.length).toBe(on().length);
+    expect(twins()).toBe(0);
+    // The settings they share, as the twins are compiled for real.
+    const twin = pen.compiled[0]!.materials[0] as THREE.ShaderMaterial;
+    const shader = { vertexShader: twin.vertexShader, fragmentShader: twin.fragmentShader, uniforms: twin.uniforms };
+    twin.onBeforeCompile(shader as unknown as THREE.WebGLProgramParametersWithUniforms, null as unknown as THREE.WebGLRenderer);
+    const cut = () => shader.uniforms.dissolveCut!.value as number;
+    const patches = () => shader.uniforms.dissolvePatches!.value as number;
+    const glow = () => (shader.uniforms.dissolveGlow!.value as THREE.Vector3).toArray().map((v) => Math.round(v * 255));
+    // Its edges in the accent: his own until a theme is heard, then the
+    // theme's.
+    expect(glow()).toEqual([0x6d, 0x5b, 0xf0]);
+    figure.wear({ ...THEME, accent: "ember" }, 1);
+    expect(glow()).toEqual([0xf2, 0xa8, 0x57]);
+    figure.wear(THEME, 1);
+    figure.see(true);
+    figure.strike(pose("vanish"));
+    seconds(1.2);
+    // Chosen again, it starts again: still gone half a second on.
+    figure.strike(pose("vanish"));
+    seconds(0.5);
+    expect(cut(), "still gone").toBeGreaterThan(1);
+    figure.strike(pose("stand"));
+    seconds(DISSOLVE_S + 0.1);
+    figure.strike(pose("vanish"));
+    seconds(0.3);
+    expect(twins()).toBe(on().length);
+    expect([cut() > -EDGE, cut() < 1, patches()]).toEqual([true, true, 1]);
+    seconds(DISSOLVE_S);
+    expect(cut(), "gone").toBeGreaterThan(1);
+    seconds(VANISH.back + DISSOLVE_S + 0.1 - 0.3 - DISSOLVE_S);
+    expect(twins(), "back, in his own").toBe(0);
+    // Below rich, a fade, and the same twins: nothing compiled again.
+    figure.wear(THEME, MOTION_LEVELS.ambient);
+    seconds(VANISH.round - VANISH.back - DISSOLVE_S + 0.3);
+    expect([twins() > 0, patches()]).toEqual([true, 0]);
+    expect(pen.compiled).toHaveLength(1);
+    // With no one looking he goes on until he is back, and only then holds
+    // still.
+    figure.attend(false);
+    seconds(0.5);
+    expect(twins()).toBeGreaterThan(0);
+    seconds(VANISH.round);
+    expect(drawn(2)).toBe(0);
+    expect(twins()).toBe(0);
+    // Chosen otherwise, he comes back.
+    figure.stir();
+    figure.attend(true);
+    seconds(0.3);
+    figure.strike(pose("stand"));
+    seconds(DISSOLVE_S + 0.1);
+    expect(twins()).toBe(0);
+    seconds(4);
+    expect(twins()).toBe(0);
+    // Put on again: the old twins let go of, new ones compiled.
+    const gone = vi.fn();
+    pen.compiled[0]!.materials[0]!.addEventListener("dispose", gone);
+    await figure.load();
+    expect(gone).toHaveBeenCalled();
+    expect(pen.compiled).toHaveLength(2);
+  });
+
+  it("doesn't vanish in a model the twins can't be made for, and is put on all the same", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { figure, worn, seconds, drawn, stiff } = await stood({}, clips, true);
+    expect(stiff).toBeNull();
+    expect(warn).toHaveBeenCalledWith("Settings › Model: he can't vanish in this model:", expect.any(Error));
+    figure.see(true);
+    figure.strike(pose("vanish"));
+    seconds(1);
+    const twins: THREE.Material[] = [];
+    worn[0].vrm.scene.traverse((o) => void ((o as THREE.Mesh).isMesh && twins.push(...([(o as THREE.Mesh).material].flat() as THREE.Material[]).filter((m) => m.name.endsWith("(dissolve)")))));
+    expect(twins).toEqual([]);
+    expect(drawn(1)).toBeGreaterThan(0);
   });
 
   it("has the face of a mood as he shows it, and holds still with it, or once it has gone", async () => {

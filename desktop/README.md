@@ -989,7 +989,14 @@ on the desktop. *Bow*, *Listen*, *Read*, *Write*, *Check the time*,
 *Conjure* and *Snap his fingers* are his own animations,
 the ones he does on the desktop (above); and so are the row after them, his
 three moods, each with the face it has, and his habits. He does each over and
-over until you choose something else, and whatever the motion is set to. He is drawn with the desk's
+over until you choose something else, and whatever the motion is set to.
+*Vanish* is how he will go and come back when he hops across the desktop to
+a card (not yet): a patch at a time, each patch's edge lit in the theme's
+accent, or, with *Motion* below *rich*, a plain fade
+([`src/avatar/dissolve.ts`](src/avatar/dissolve.ts)). Each material of his
+has a twin for it, made and compiled when he is put on, before he is drawn,
+and worn only while any of him is gone. He holds still only once he is all
+there again. He is drawn with the desk's
 own lights, tint, motion and wisps
 ([`src/avatar/stage.ts`](src/avatar/stage.ts)) by
 [`src/control/figure.ts`](src/control/figure.ts), which is loaded, three.js

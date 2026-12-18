@@ -284,16 +284,21 @@ export class VrmActor {
         if (elbow && wrist) this.cuffs.push([elbow, wrist]);
       }
     }
-    for (const m of this.toons()) {
+    this.toons = VrmActor.toonsOf(vrm.scene);
+    for (const m of this.toons) {
       for (const speed of PICTURE_SPEEDS) if (m[speed] !== 0) this.moving.push({ m, speed, own: m[speed] });
       if (GLYPH.test(m.name)) this.glyphs.set(m, { glow: m.emissive.clone(), rim: m.parametricRimColorFactor.clone() });
     }
   }
 
-  /** His MToon materials, outlines included. */
-  private toons(): Set<Toon> {
+  /** His MToon materials, outlines included, as he was put on: not
+   * whatever he wears for a while (the dissolve's twins), which share their
+   * settings. */
+  private readonly toons: Set<Toon>;
+
+  private static toonsOf(scene: THREE.Object3D): Set<Toon> {
     const found = new Set<Toon>();
-    this.vrm.scene.traverse((o) => {
+    scene.traverse((o) => {
       const material = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
       for (const m of material ? [material].flat() : []) if (isToon(m)) found.add(m);
     });
@@ -575,7 +580,7 @@ export class VrmActor {
     const toward = new THREE.Color(outline);
     const glow = new THREE.Color(accent).multiplyScalar(rimStrength);
     this.tint = { toward, glow, accent: new THREE.Color(accent) };
-    for (const m of this.toons()) {
+    for (const m of this.toons) {
       const glyph = this.glyphs.get(m);
       if (glyph) {
         // No rim light but their own, which only his second hands have: the

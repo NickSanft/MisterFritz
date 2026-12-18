@@ -205,7 +205,7 @@ describe("Settings › Model's turntable", () => {
     const chosen = () => view.getAllByRole("radio").filter((r) => r.getAttribute("aria-checked") === "true").map((r) => r.textContent);
     expect(chosen()).toEqual(["Standing"]);
     const row = (name: string) => within(view.getByRole("radiogroup", { name })).getAllByRole("radio").map((r) => r.textContent);
-    expect(row("What he does")).toEqual(["Bow", "Listen", "Read", "Write", "Check the time", "Conjure", "Snap his fingers"]);
+    expect(row("What he does")).toEqual(["Bow", "Listen", "Read", "Write", "Check the time", "Conjure", "Snap his fingers", "Vanish"]);
     expect(row("His moods and habits")).toEqual(["Pleased", "Alarmed", "Weary", "Cuff", "Cravat", "Glyphs"]);
     for (const { id, label } of ANIMATIONS) {
       fireEvent.click(view.getByRole("radio", { name: label }));
@@ -233,20 +233,29 @@ describe("Settings › Model's turntable", () => {
     await waitFor(() => expect(view.getByText(/He can't do his animations in this model: His bones have no names\./)).toBeInTheDocument());
     expect(read()).toBeDisabled();
     expect(f.strike).toHaveBeenLastCalledWith(POSES[0]);
-    fireEvent.click(view.getByRole("radio", { name: "Fists" }));
+    // Vanishing needs no bones of his: it is there all the same, and kept.
+    const vanish = () => view.getByRole("radio", { name: "Vanish" });
+    expect(vanish()).toBeEnabled();
+    fireEvent.click(vanish());
+    expect(f.strike).toHaveBeenLastCalledWith(ANIMATIONS.find((d) => d.id === "vanish"));
     setLoads(3);
     await waitFor(() => expect(f.load).toHaveBeenCalledTimes(4));
+    await Promise.resolve();
+    expect(f.strike, "kept").toHaveBeenLastCalledWith(ANIMATIONS.find((d) => d.id === "vanish"));
+    fireEvent.click(view.getByRole("radio", { name: "Fists" }));
+    setLoads(4);
+    await waitFor(() => expect(f.load).toHaveBeenCalledTimes(5));
     expect(f.strike, "a pose is kept").toHaveBeenLastCalledWith(POSES.find((p) => p.id === "fists"));
     f.load.mockResolvedValue(null);
-    setLoads(4);
+    setLoads(5);
     await waitFor(() => expect(read()).toBeEnabled());
     fireEvent.click(view.getByRole("radio", { name: "Cuff" }));
     f.load.mockResolvedValue("His bones have no names.");
-    setLoads(5);
+    setLoads(6);
     await waitFor(() => expect(view.getByRole("radio", { name: "Cuff" })).toBeDisabled());
     expect(f.strike, "a habit of his no less").toHaveBeenLastCalledWith(POSES[0]);
     f.load.mockResolvedValue(null);
-    setLoads(6);
+    setLoads(7);
     await waitFor(() => expect(read()).toBeEnabled());
     expect(view.queryByText(/can't do his animations/)).toBeNull();
   });

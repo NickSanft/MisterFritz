@@ -6,7 +6,7 @@
  * spun and his back is in the light. He moves only for STIRS_S after he was
  * last touched, and only while this window is the one in use: then he holds
  * still and nothing is drawn, at an animation's next round if he is at one,
- * so never half way through a page. Closing Settings only hides its window, and
+ * so never half way through a page, nor with any of him gone. Closing Settings only hides its window, and
  * Chromium is told never to slow a hidden one here, so nothing else would
  * stop him.
  *
@@ -18,13 +18,16 @@ import { invoke } from "@tauri-apps/api/core";
 import { PacedLoop } from "../avatar/PacedLoop";
 import { ACTS, ACT_NAMES, type ActName } from "../avatar/acts";
 import { clipsFor } from "../avatar/clipFiles";
+import { DISSOLVE_S, Dissolve } from "../avatar/dissolve";
 import { Face } from "../avatar/face";
 import { MARGIN, frameSpan } from "../avatar/framing";
 import { FPS } from "../avatar/pace";
 import { FOV, dress, lights, pixelRatio } from "../avatar/stage";
+import { ACCENT, tintFor } from "../avatar/tint";
 import type { VrmActor } from "../avatar/VrmActor";
 import { Wisps } from "../avatar/wisps";
 import { loadAs, shipped, wear, type Sources } from "../avatar/wear";
+import { MOTION_LEVELS } from "../divora/theme";
 import { browserClock, type Clock } from "../shared/clock";
 import type { Theme } from "../shared/settings";
 import { CMD } from "./api";
@@ -33,10 +36,13 @@ import { Turntable } from "./turntable";
 
 /** Seconds he goes on moving once he was last touched. */
 export const STIRS_S = 20;
+/** Vanishing, over and over: seconds into each round when he comes back
+ * (he goes at its start), and how long a round is. */
+export const VANISH = { back: DISSOLVE_S + 0.8, round: 2 * DISSOLVE_S + 0.8 + 1.4 };
 const RAD = Math.PI / 180;
 
 /** What this needs of three's renderer; tests hand it a fake. */
-export type Renderer = Pick<THREE.WebGLRenderer, "setSize" | "setPixelRatio" | "render" | "dispose" | "forceContextLoss">;
+export type Renderer = Pick<THREE.WebGLRenderer, "setSize" | "setPixelRatio" | "render" | "compile" | "dispose" | "forceContextLoss">;
 
 /** His animations, for a model's bones. */
 export type ReadClips = (vrm: VrmActor["vrm"]) => Promise<Record<ActName, THREE.AnimationClip>>;
@@ -61,6 +67,10 @@ export class Figure {
   private readonly face = new Face();
   /** His wisps, beside him as on the desktop. */
   private readonly wisps = new Wisps();
+  /** His going and coming back, for the model he has on. */
+  private dissolve: Dissolve | null = null;
+  /** Seconds into a round of vanishing, while he is doing that. */
+  private vanishing = 0;
   /** The stage's height in CSS pixels. */
   private high = 1;
   private seen = false;
@@ -104,6 +114,17 @@ export class Figure {
       dress(model, this.theme, this.motion);
       if (this.pose) model.strike(this.pose.pose);
       this.stand.add(model.vrm.scene);
+      // Ready to go before he is first drawn. A model with a material the
+      // twins can't be made for doesn't vanish.
+      const dissolve = new Dissolve(model.vrm.scene);
+      dissolve.glow(this.accent());
+      try {
+        dissolve.compile(this.renderer, this.scene, this.camera);
+        this.dissolve = dissolve;
+      } catch (e) {
+        dissolve.dispose();
+        console.warn("Settings › Model: he can't vanish in this model:", e);
+      }
       this.fresh = true;
       this.stir();
       try {
@@ -124,11 +145,18 @@ export class Figure {
     this.motion = motion;
     if (this.actor) dress(this.actor, theme, motion);
     this.wisps.wear(theme);
+    this.dissolve?.glow(this.accent());
     this.stir();
+  }
+
+  /** The theme's accent (none heard yet: his own). */
+  private accent(): string {
+    return this.theme ? tintFor(this.theme).accent : ACCENT.brand;
   }
 
   strike(pose: NamedPose): void {
     this.pose = pose;
+    this.vanishing = 0;
     this.actor?.strike(pose.pose);
     this.act();
     this.turntable.room(pose.tall ?? 1);
@@ -191,6 +219,8 @@ export class Figure {
   private drop(): void {
     if (!this.actor) return;
     this.stand.remove(this.actor.vrm.scene);
+    this.dissolve?.dispose();
+    this.dissolve = null;
     this.actor.dispose();
     this.actor = null;
     this.clips = null;
@@ -211,14 +241,30 @@ export class Figure {
     actor.update(dt);
     const ratio = window.devicePixelRatio || 1;
     this.wisps.tick(dt, { from: actor.wispsFrom(), motion: this.motion, camera: this.camera, widthPx: this.high * this.camera.aspect * ratio, heightPx: this.high * ratio });
+    this.vanish(dt);
     if (jumps) actor.settle();
     this.draw();
     this.left -= dt;
     const round = actor.rounds !== this.rounds;
     this.rounds = actor.rounds;
     // Never on his way somewhere, half way through what he does or to a mood,
-    // with his eyes shut, or with his wisps on their way out.
-    if (this.left <= 0 && turntable.still && (round || !actor.playing) && !this.face.easing && !actor.blinking && !this.wisps.fading) this.loop.stop();
+    // with his eyes shut, with his wisps on their way out, or any of him gone.
+    if (this.left <= 0 && turntable.still && (round || !actor.playing) && !this.face.easing && !actor.blinking && !this.wisps.fading && (this.dissolve?.whole ?? true)) this.loop.stop();
+  }
+
+  /** Go and come back, over and over, while that was chosen; else come
+   * back. In patches at rich motion, else fading: as on the desktop, but at
+   * any motion, since it was asked for here. */
+  private vanish(dt: number): void {
+    const dissolve = this.dissolve;
+    if (!dissolve) return;
+    const way = this.motion >= MOTION_LEVELS.rich ? "dissolve" : "fade";
+    if (this.pose?.vanish) {
+      this.vanishing = (this.vanishing + dt) % VANISH.round;
+      if (this.vanishing < VANISH.back) dissolve.out(way);
+      else dissolve.back(way);
+    } else dissolve.back(way);
+    dissolve.tick(dt);
   }
 
   private draw(): void {

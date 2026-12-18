@@ -64,7 +64,7 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
       (why) => {
         setShown(true);
         setStiff(why);
-        if (why !== null && ANIMATIONS.some((d) => d.id === pose())) setPose(POSES[0].id);
+        if (why !== null && ANIMATIONS.some((d) => d.id === pose() && d.act)) setPose(POSES[0].id);
         setProblem(null);
         setAhead(props.changed);
       },
@@ -240,9 +240,9 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
           {([name, acts]) => (
             <Segmented
               ariaLabel={name}
-              options={acts.map((d) => ({ value: d.id, label: d.label }))}
+              options={acts.map((d) => ({ value: d.id, label: d.label, disabled: stiff() !== null && !!d.act }))}
               value={pose()}
-              disabled={!shown() || stiff() !== null}
+              disabled={!shown()}
               onChange={setPose}
             />
           )}

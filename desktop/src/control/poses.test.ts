@@ -32,7 +32,10 @@ describe("his poses in Settings", () => {
   });
 
   it("come with each of his animations, done from where he stands", () => {
-    expect(ANIMATIONS.map((d) => d.act)).toEqual(ACT_NAMES);
+    expect(ANIMATIONS.filter((d) => d.act).map((d) => d.act)).toEqual(ACT_NAMES);
+    // And his vanishing, which is no animation of his bones.
+    expect(ANIMATIONS.filter((d) => !d.act)).toEqual([{ id: "vanish", label: "Vanish", pose: null, vanish: true }]);
+    expect([...POSES, ...ANIMATIONS].filter((p) => p.vanish).map((p) => p.id)).toEqual(["vanish"]);
     expect(ANIMATIONS).toEqual([...DOES, ...HIS_OWN]);
     expect(ANIMATIONS.map((d) => d.pose)).toEqual(ANIMATIONS.map(() => null));
     expect(POSES.filter((p) => p.act)).toEqual([]);
