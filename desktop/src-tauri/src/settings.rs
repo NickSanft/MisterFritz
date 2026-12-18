@@ -76,8 +76,16 @@ pub fn migrate(s: &mut Settings) -> Vec<String> {
 /// muted (the tray's Mute, which lets go of its key, or takes it again); the
 /// version is the file's, not a preference; and starting with Windows is
 /// the Startup folder's shortcut, set with `set_autostart` (autostart.rs).
-const READ_ONLY: [&str; 6] =
-    ["version", "brain.hosted", "avatar.rect", "avatar.parked", "audio.muted", "autostart"];
+/// `diagnostics.render` is written by hand, for measuring him.
+const READ_ONLY: [&str; 7] = [
+    "version",
+    "brain.hosted",
+    "avatar.rect",
+    "avatar.parked",
+    "audio.muted",
+    "autostart",
+    "diagnostics.render",
+];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -363,6 +371,25 @@ pub struct Diagnostics {
     /// Spike 0's foreground logger (`diagnostics\foreground.log`). Off by
     /// default: it writes other apps' window titles to disk. Read at start.
     pub foreground_log: bool,
+    /// How his page draws, for measuring him (plan 18, § Risks 4 and M7's
+    /// live checks): written by hand, kept as written, and read by a dev
+    /// build alone, as his window opens. His page reads all of it
+    /// (`src/avatar/render.ts`); the shell, `cloak` alone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub render: Option<Value>,
+}
+
+impl Diagnostics {
+    /// `render`, if it is an object.
+    pub fn render_block(&self) -> Option<&Value> {
+        self.render.as_ref().filter(|r| r.is_object())
+    }
+
+    /// `render.cloak` is false: a dev build moves him to a card uncloaked,
+    /// the fallback's way, to measure it.
+    pub fn cloak_off(&self) -> bool {
+        self.render_block().and_then(|r| r.get("cloak")) == Some(&Value::Bool(false))
+    }
 }
 
 /// A `ClientId` from a machine name: lower case, anything else a dash, no
@@ -1291,6 +1318,47 @@ mod tests {
         let (s, loaded) = read(&path);
         assert_eq!(loaded, Loaded::Read);
         assert!(s.diagnostics.foreground_log);
+    }
+
+    /// `diagnostics.render` is kept as written through a read, a save and
+    /// a window's change, is no window's to set, and a file without one
+    /// gets none.
+    #[test]
+    fn the_render_block_is_kept_as_written() {
+        let d = dir("render");
+        let path = d.join(FILE);
+        let block = json!({"fps": 30, "loop": "hop", "cloak": false, "else": [1]});
+        fs::write(&path, json!({"diagnostics": {"render": block}}).to_string()).unwrap();
+        let (s, loaded) = read(&path);
+        assert_eq!(loaded, Loaded::Read);
+        assert_eq!(serde_json::to_value(&s).unwrap()["diagnostics"]["render"], block);
+        let changed = with_value(&s, "avatar.lookatCursor", json!(false)).unwrap();
+        assert_eq!(changed.diagnostics.render, Some(block.clone()));
+        assert!(changed.diagnostics.cloak_off());
+        // Each with what would pass but for being Fritz's own.
+        let whole = serde_json::to_value(&s).unwrap()["diagnostics"].clone();
+        for (path, value, why) in [
+            ("diagnostics.render", block.clone(), "is kept by Fritz himself"),
+            ("diagnostics.render.fps", json!(15), "is kept by Fritz himself"),
+            ("diagnostics", whole, "holds diagnostics.render"),
+        ] {
+            let e = with_value(&s, path, value).unwrap_err();
+            assert!(e.contains(why), "{path}: {e}");
+        }
+        assert!(with_value(&s, "diagnostics.foregroundLog", json!(true)).is_ok());
+        assert!(serde_json::to_value(Settings::default()).unwrap()["diagnostics"].get("render").is_none());
+
+        let with = |v: Value| Diagnostics {
+            render: Some(v),
+            ..Diagnostics::default()
+        };
+        for off in [json!({"cloak": true}), json!({"cloak": "false"}), json!({}), json!([{"cloak": false}])] {
+            assert!(!with(off.clone()).cloak_off(), "{off}");
+        }
+        assert!(!Diagnostics::default().cloak_off());
+        assert_eq!(with(json!([1])).render_block(), None, "not an object");
+        assert_eq!(with(Value::Null).render_block(), None);
+        assert_eq!(with(json!({"fps": 15})).render_block(), Some(&json!({"fps": 15})));
     }
 
     /// Saves are one at a time: a change made while an older one is still

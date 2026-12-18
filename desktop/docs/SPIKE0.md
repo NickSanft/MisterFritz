@@ -85,14 +85,49 @@ session — at least 30 minutes, ideally a working day. Along the way:
    has `--type=gpu-process` and `--webview-exe-name=mister-fritz-desktop.exe`.
 6. **Fullscreen** — a borderless-fullscreen game (or a browser in F11) on his
    monitor: he should step aside, and the game should notice nothing.
-7. **GPU** — on an otherwise idle desktop, run
-   `powershell -ExecutionPolicy Bypass -File desktop\scripts\spike0-gpu.ps1 -Seconds 60`.
-   It samples the GPU for a minute with him animating, parks him (Ctrl+Alt+H),
-   samples a minute more and brings him back, then prints each adapter's total
-   3D use in both states. The **difference on his adapter** is the number for
-   the row: it counts the desktop compositor's work of drawing him, which is
-   billed to `dwm.exe`, not to Fritz. Note which GPU it is on (the integrated
-   one is the aim; the discrete one should stay asleep).
+7. **GPU** — on an otherwise idle desktop, on AC power, with the mouse
+   untouched, run
+   `powershell -ExecutionPolicy Bypass -File desktop\scripts\spike0-gpu.ps1 -Seconds 60 -Runs 3`.
+   Each run waits 3 s, samples the GPU for a minute with him animating, parks
+   him (Ctrl+Alt+H), waits 3 s, samples a minute more and brings him back.
+   Then it prints each adapter's total 3D use in both states, the difference
+   and each state's busiest second: the mean over the runs, with the lowest
+   and highest run. The **difference on his adapter** is the number for the
+   row: it counts the desktop compositor's work of drawing him, which is
+   billed to `dwm.exe`, not to Fritz. Note which GPU it is on: the desk's log
+   names it once a load, on the line `his renderer:` (the integrated one is
+   the aim; the discrete one should stay asleep).
+
+   For plan 18's runs, a dev build (`pnpm tauri dev`) draws him as
+   `diagnostics.render` in `%APPDATA%\com.divora.fritz\settings.json` says.
+   It is read as his window opens, and the desk rewrites the file from what
+   it read, so quit the desk, edit the file, and start it again:
+
+   ```json
+   "diagnostics": { "foregroundLog": false, "render": { "loop": "read" } }
+   ```
+
+   - `fps` (10 to 60): a fixed frame rate, in place of the pace's 15 or 30.
+   - `pixelRatio` (0.5 to 2): the cap on device pixels per CSS pixel (2).
+   - `antialias`, `wisps`: `false` for none.
+   - `loop`: `read`, `write` or `conjure`, that work over and over; `speak`,
+     his mouth as if he spoke; or `hop`, to the desk's card and back, again
+     two seconds after he is home. Nothing new shows on the card, so he
+     comes home without his snap. The card must be on the screen: if not,
+     the shell refuses each time and he snaps where he stands.
+   - `magenta`: `true` paints a frame of his window solid magenta on each hop
+     to the card; a 60 fps recording, stepped frame by frame, should show no
+     magenta at the card. With the cloak, it is every frame from the one he
+     says he has vanished on until the move (magenta where he stood may flash
+     as the cloak comes; only the card counts).
+   - `cloak`: `false` moves him to the card uncloaked, the fallback's way.
+     With `magenta`, only the first frame with none of him is magenta then;
+     five more empty frames and two compositions come before the move, so
+     magenta at the card means an old frame got through.
+
+   The `his renderer:` line also says what was set, and names anything it
+   couldn't use. A release build reads none of it. Take the block out when
+   done.
 
 Also note, though the table doesn't ask: whether Alt-Tab or the taskbar ever
 shows him, and whether Arrange hands the keyboard back.

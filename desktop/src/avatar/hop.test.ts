@@ -51,6 +51,9 @@ class Page {
   doing: ActName | null = null;
   /** What the shell was sent, in order. */
   readonly sent: [string, unknown][] = [];
+  /** Each frame as main.ts asks before drawing it: none of him in it, and
+   * the hop's `leaving` and `firstGone` (render.ts's `magenta`). */
+  readonly drawn: { vanished: boolean; leaving: boolean; firstGone: boolean }[] = [];
   /** Why the shell refuses a visit; none, it grants it. */
   refuse: string | null = null;
   /** Answers to visits held back, to give when a test says. */
@@ -79,6 +82,7 @@ class Page {
     if (this.hop.gone) d.out(way);
     else d.back(way);
     d.tick(FRAME);
+    this.drawn.push({ vanished: d.vanished, leaving: this.hop.leaving, firstGone: this.hop.firstGone });
     this.hop.tick({
       dt: FRAME,
       turn: this.turn,
@@ -445,6 +449,50 @@ describe("his hop to a card", () => {
     expect([page.hop.gesture, page.hop.busy]).toEqual([null, false]);
   });
 
+  it("knows the frames a move to the card might carry, with the cloak and without", async () => {
+    await page.granted(7);
+    page.until(() => page.sent.length > 0);
+    expect(page.take()).toEqual([[PRESENCE_CMD, { instance: INSTANCE, gen: 7, shown: false }]]);
+    const none = page.drawn.map((d) => d.vanished);
+    const first = none.indexOf(true);
+    expect(first).toBeGreaterThan(1);
+    expect(page.drawn.length, "six frames with none of him, the last of them before it is sent").toBe(first + GONE_FRAMES);
+    // With the cloak: from the one he says it on until the move.
+    expect(page.drawn.map((d) => d.vanished && d.leaving)).toEqual(none.map((_, i) => i === first + GONE_FRAMES - 1));
+    // Without: the first frame with none of him, alone.
+    expect(page.drawn.map((d) => d.vanished && d.firstGone)).toEqual(none.map((_, i) => i === first));
+    page.drawn.splice(0);
+    page.frames(2);
+    page.hop.status(visit(7, "leaving"));
+    page.frames(3);
+    expect(page.drawn.every((d) => d.vanished && d.leaving && !d.firstGone), "cloaked, not yet moved").toBe(true);
+    page.hop.status(visit(7, "leaving", true));
+    expect(page.hop.leaving, "moved").toBe(false);
+    page.until(() => page.sent.length > 0);
+    page.take();
+    page.hop.status(visit(7, "atCard"));
+    expect(page.hop.leaving).toBe(false);
+    page.hop.status(visit(7, "returning"));
+    expect(page.hop.leaving, "nor on the way home").toBe(false);
+
+    // Sent home before the move: none.
+    const other = new Page();
+    await other.granted(3);
+    other.until(() => other.dissolve.vanished);
+    other.frames(GONE_FRAMES);
+    expect(other.hop.leaving).toBe(true);
+    other.turn = "t2";
+    other.frame();
+    expect([other.hop.leaving, other.hop.firstGone]).toEqual([false, false]);
+    const early = new Page();
+    await early.granted(4);
+    early.frame();
+    expect(early.hop.firstGone).toBe(true);
+    early.turn = "t2";
+    early.frame();
+    expect(early.hop.firstGone, "sent home before he has gone").toBe(false);
+  });
+
   it("lets go of an answer that comes after he has stopped waiting for it", async () => {
     page.hold = true;
     page.refuse = "the display is off";
@@ -552,7 +600,8 @@ describe("his page's hop", () => {
     expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     const told = of("  hop.tick({", "  });");
-    for (const said of ["turn: turn.turnId,", "live: !turn.ended,", "place: turn.place,", "motion: motionFactor,",
+    for (const said of ["turn: rehearsal ? rehearsed : turn.turnId,", "live: rehearsal ? true : !turn.ended,",
+      'place: rehearsal ? "desk" : turn.place,', "motion: motionFactor,",
       "canVanish: dissolve !== null,", "vanished,", "whole: dissolve?.whole ?? true,", "doing: director.current,"]) {
       expect(told).toContain(said);
     }
@@ -564,7 +613,7 @@ describe("his page's hop", () => {
 
   it("has his eyes on the card while he is at it, and his gesture before any other work", () => {
     expect(tick).toContain("const look = hop.look ?? (cursorFrame && lookFor(cursorFrame, actor));\n    if (look) actor.setLook(look);");
-    expect(of("function direct(", "\n}\n")).toContain("work: hop.gesture ?? (bubbleClock.standing ? turn.act : null),");
+    expect(of("function direct(", "\n}\n")).toContain("work: hop.gesture ?? work ?? (bubbleClock.standing ? turn.act : null),");
   });
 
   it("makes his dissolve for each model before he is drawn, and lets the old one go first", () => {

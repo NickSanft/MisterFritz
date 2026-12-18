@@ -48,7 +48,7 @@ use crate::overlay_machine::{
     hotkey_overlay_request, placement_settled, should_return_focus, Effect, HandshakeStage, Input,
     Mode, ModeRequest, OverlayCore, OverlayRect, OverlayStatus, Phase, PhaseName, Refusal, Setter, Stage, CLOSING,
     LEASE_TICK, NOT_OPEN, NO_READY_GLOBAL, OVERLAY_LABEL, OVERLAY_STATUS_EVENT, OVERLAY_TITLE,
-    PRETEND_NO_READY_ENV, R1_RUNG, WATCHDOG,
+    PRETEND_NO_READY_ENV, R1_RUNG, RENDER_GLOBAL, WATCHDOG,
 };
 use crate::keyboard::{self, Keyboard};
 use crate::visit;
@@ -106,6 +106,10 @@ pub struct OverlayShared {
     /// The last cloak failed: the visit's move then waits on two
     /// `DwmFlush` calls, not one (the plan's fallback).
     cloak_failed: AtomicBool,
+    /// A dev build's `diagnostics.render.cloak` is false: no cloak is asked
+    /// for, and a visit's move takes the fallback's way, to measure it. Set
+    /// as the window is built.
+    cloak_off: AtomicBool,
     /// Where Fritz stands when he isn't parked: set when the window is
     /// placed, from the window itself just before it is parked, and to the
     /// spot he left while he visits a card. A leaf lock, never held across
@@ -131,6 +135,7 @@ impl OverlayShared {
             window_parked: AtomicBool::new(false),
             window_away: AtomicBool::new(false),
             cloak_failed: AtomicBool::new(false),
+            cloak_off: AtomicBool::new(false),
             home: Mutex::new(None),
             park_lock: Mutex::new(()),
             placement: tauri::async_runtime::Mutex::new(()),
@@ -286,6 +291,18 @@ async fn build_window(
         tracing::warn!("{PRETEND_NO_READY_ENV} is set: the avatar page won't say it is ready");
         builder = builder.initialization_script(script);
     }
+    // A dev build's diagnostics.render, for measuring him (plan 18, M8):
+    // his page is handed it, and `cloak: false` moves him uncloaked.
+    let debug = cfg!(debug_assertions);
+    let diagnostics = crate::settings::get().diagnostics;
+    if let Some(script) = render_script(debug.then_some(diagnostics.render.as_ref()).flatten()) {
+        tracing::info!("diagnostics.render is set: his page is drawn as it says");
+        builder = builder.initialization_script(script);
+    }
+    shared.cloak_off.store(debug && diagnostics.cloak_off(), Ordering::SeqCst);
+    if shared.cloak_off.load(Ordering::SeqCst) {
+        tracing::warn!("diagnostics.render.cloak is false: a visit moves him uncloaked");
+    }
     adopt(&shared, 0);
     let window = match builder.build() {
         Ok(w) => w,
@@ -324,6 +341,14 @@ async fn build_window(
 /// beats, so a stale call from an earlier window never counts.
 fn avatar_url(instance: u32) -> String {
     format!("avatar.html?instance={instance}")
+}
+
+/// The init script that hands his page settings.json's
+/// `diagnostics.render` ([`RENDER_GLOBAL`]), when a dev build has one, as
+/// written (his page names a block that isn't an object): JSON is a
+/// JavaScript expression as it stands.
+fn render_script(render: Option<&serde_json::Value>) -> Option<String> {
+    render.map(|r| format!("window.{RENDER_GLOBAL} = {r};"))
 }
 
 /// The init script that makes the page skip its ready handshake, when
@@ -817,6 +842,12 @@ fn window_effect(shared: &OverlayShared, effect: Effect, n: &impl Native) {
 fn cloak(shared: &OverlayShared, on: bool, n: &impl Native) {
     let hwnd = shared.hwnd.load(Ordering::SeqCst);
     if hwnd == 0 {
+        return;
+    }
+    // Told not to (a dev build's diagnostics.render): as if it failed, so
+    // the move takes the fallback's way. Said as the window was built.
+    if on && shared.cloak_off.load(Ordering::SeqCst) {
+        shared.cloak_failed.store(true, Ordering::SeqCst);
         return;
     }
     let ok = n.cloak(hwnd, on);
@@ -1380,7 +1411,7 @@ mod tests {
 
     use super::{
         adopt, apply_setters, arrive, ask_on, avatar_url, flushes, forget, go_back, going,
-        main_thread_effects, no_ready_script, park, return_focus, run_on, show, spot_on,
+        main_thread_effects, no_ready_script, park, render_script, return_focus, run_on, show, spot_on,
         wait_closed, window_effect, Native, OverlayShared, Shell, BROWSER_ARGS, NOT_HOME, PARK_AT,
     };
     use crate::keyboard::Keyboard;
@@ -2372,6 +2403,42 @@ mod tests {
         window_effect(&shared, Effect::Cloak, &none);
         window_effect(&shared, Effect::Uncloak, &none);
         assert!(none.calls().is_empty());
+    }
+
+    /// Told not to cloak (a dev build's diagnostics.render): none is asked
+    /// for, and the move waits as the fallback's does; an uncloak all the
+    /// same.
+    #[test]
+    fn a_cloak_turned_off_is_never_asked_for() {
+        let shared = with_window(Phase::Painted { instance: 1 });
+        shared.cloak_off.store(true, Ordering::SeqCst);
+        let n = Fake::default();
+        window_effect(&shared, Effect::Cloak, &n);
+        assert_eq!(flushes(&shared), 2, "the fallback's way");
+        window_effect(&shared, Effect::Uncloak, &n);
+        assert_eq!(n.calls(), ["cloak false"]);
+        shared.cloak_off.store(false, Ordering::SeqCst);
+        window_effect(&shared, Effect::Cloak, &n);
+        assert_eq!(flushes(&shared), 1);
+        assert_eq!(n.calls(), ["cloak false", "cloak true"]);
+    }
+
+    /// His page is handed diagnostics.render as written, by a debug build
+    /// alone, as his window is built; so is the cloak's switch.
+    #[test]
+    fn his_page_is_handed_the_render_block_in_a_dev_build() {
+        assert_eq!(render_script(None), None);
+        let r = serde_json::json!({"fps": 30, "loop": "hop"});
+        assert_eq!(render_script(Some(&r)).unwrap(), r#"window.__FRITZ_RENDER__ = {"fps":30,"loop":"hop"};"#);
+        let all = include_str!("overlay_windows.rs").replace("\r\n", "\n");
+        let src = &all[..all.find("#[cfg(test)]").unwrap()];
+        let build = &src[src.find("let debug = cfg!(debug_assertions);").expect("read in a debug build")..];
+        let build = &build[..build.find("adopt(&shared, 0);").unwrap()];
+        assert!(build.contains("render_script(debug.then_some(diagnostics.render.as_ref()).flatten())"), "{build}");
+        assert_eq!(render_script(Some(&serde_json::json!(true))).unwrap(), "window.__FRITZ_RENDER__ = true;");
+        assert!(build.contains("shared.cloak_off.store(debug && diagnostics.cloak_off(), Ordering::SeqCst);"), "{build}");
+        assert_eq!(src.matches("render_script(").count(), 2, "its one call");
+        assert_eq!(src.matches("cloak_off.store(").count(), 1, "set in one place");
     }
 
     /// Away at a card, home is the spot he left and live is the window;

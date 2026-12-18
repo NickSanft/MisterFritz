@@ -461,7 +461,8 @@ describe("the page's use of his voice", () => {
 
   it("moves his mouth from his voice each frame, before he is posed", () => {
     const tick = body("const loop = new PacedLoop((dt) => {", "\n}, FPS);");
-    expect(tick.split("\n")[1].trim()).toBe("const mouth = lips.sample(dt * 1000, speech.analyser, speech.busy);");
+    expect(tick.split("\n")[1].trim()).toBe(
+      'const mouth = render.loop === "speak" ? speakingMouth(performance.now() / 1000) : lips.sample(dt * 1000, speech.analyser, speech.busy);');
     const set = tick.indexOf("actor.setMouth(mouth);");
     expect(set).toBeGreaterThan(0);
     expect(set).toBeLessThan(tick.indexOf("actor?.update(dt);"));

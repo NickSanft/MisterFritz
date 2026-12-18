@@ -340,10 +340,11 @@ describe("the page's wisps", () => {
   const main = readFileSync(fileURLToPath(new URL("./main.ts", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
 
   it("are beside him in the scene, moved after him and before he is drawn, at his own scale", () => {
-    expect(main).toContain("const wisps = new Wisps();\nscene.add(wisps.group);");
+    expect(main).toContain("const wisps = new Wisps();\nif (render.wisps) scene.add(wisps.group);");
     expect(main).toContain("  actor?.update(dt);\n  vanish(dt);\n  wisps.tick(dt, { from: actor?.wispsFrom() ?? [], motion: motionFactor, camera, widthPx, heightPx });\n" +
       "  // Nothing of him, wisps and all, while he is gone.\n  const vanished = dissolve?.vanished ?? false;\n  wisps.group.visible = !vanished;\n");
-    expect(main).toContain("    offerShape();\n  }\n  renderer.render(scene, camera);");
+    expect(main).toContain("    offerShape();\n  }\n  // The frames a move to a card might carry, magenta (render.ts).\n  if (render.magenta) {");
+    expect(main).toContain("    renderer.setClearColor(pink ? MAGENTA : 0x000000, pink ? 1 : 0);\n  }\n  renderer.render(scene, camera);");
     expect(main).toContain("  camera.aspect = w / h;\n  [widthPx, heightPx] = [w * (window.devicePixelRatio || 1), h * (window.devicePixelRatio || 1)];\n  if (actor) {");
     expect(main).toContain("  dressAs(a, theme, motionFactor);\n  wisps.wear(theme);");
   });

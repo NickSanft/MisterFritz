@@ -28,7 +28,11 @@ export function dress(actor: VrmActor, theme: Theme | null, motionFactor: number
   }
 }
 
-/** Device pixels per CSS pixel, capped: follows the monitor it is on. */
-export function pixelRatio(): number {
-  return Math.min(window.devicePixelRatio || 1, 2);
+/** The most device pixels per CSS pixel he is drawn with. */
+export const MAX_PIXEL_RATIO = 2;
+
+/** Device pixels per CSS pixel, capped at `cap`: follows the monitor it is
+ * on. */
+export function pixelRatio(cap = MAX_PIXEL_RATIO): number {
+  return Math.min(window.devicePixelRatio || 1, cap);
 }

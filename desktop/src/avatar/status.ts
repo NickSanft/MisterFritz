@@ -24,6 +24,8 @@ export const VRM_CMD = "avatar_vrm";
 export const VISIT_CMD = "avatar_visit";
 export const PRESENCE_CMD = "avatar_presence";
 export const VISIT_HOME_CMD = "avatar_visit_home";
+/** His renderer's line, once a load, for the desk's log (render.ts). */
+export const RENDERER_CMD = "avatar_renderer";
 /** The control window's "Load it again": the page loads its model anew. */
 export const RELOAD_EVENT = "avatar:reload";
 
@@ -128,6 +130,7 @@ export const vrmArgs = () => ({});
 export const visitArgs = (instance: number, card: string) => ({ instance, card });
 export const presenceArgs = (instance: number, gen: number, shown: boolean) => ({ instance, gen, shown });
 export const visitHomeArgs = (instance: number, gen: number) => ({ instance, gen });
+export const rendererArgs = (line: string) => ({ line });
 
 export async function sendHandshake(instance: number, stage: HandshakeStage): Promise<void> {
   try {
@@ -177,6 +180,14 @@ export async function sendVisitHome(instance: number, gen: number): Promise<void
     await invoke(VISIT_HOME_CMD, visitHomeArgs(instance, gen));
   } catch (e) {
     console.warn(`avatar: ${VISIT_HOME_CMD} failed`, e);
+  }
+}
+
+export async function sendRenderer(line: string): Promise<void> {
+  try {
+    await invoke(RENDERER_CMD, rendererArgs(line));
+  } catch (e) {
+    console.warn(`avatar: ${RENDERER_CMD} failed`, e);
   }
 }
 

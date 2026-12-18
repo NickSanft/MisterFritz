@@ -18,6 +18,8 @@ import {
   handshakeArgs,
   modeArgs,
   presenceArgs,
+  RENDERER_CMD,
+  rendererArgs,
   visitArgs,
   visitHomeArgs,
   vrmArgs,
@@ -95,6 +97,9 @@ describe("the avatar's wire contract", () => {
     expect(Object.keys(visitArgs(1, "desk"))).toEqual(c.visit.args);
     expect(Object.keys(presenceArgs(1, 2, true))).toEqual(c.presence.args);
     expect(Object.keys(visitHomeArgs(1, 2))).toEqual(c.visitHome.args);
+    // His renderer's line (render.ts).
+    expect(RENDERER_CMD).toBe(c.renderer.name);
+    expect(Object.keys(rendererArgs("a line"))).toEqual(c.renderer.args);
     // The values the page sends are ones the shell parses.
     for (const stage of ["ready", "painted"] as const) expect(fixture.handshakeStages).toContain(handshakeArgs(1, stage).stage);
     expect(fixture.modeRequests).toContain(modeArgs("locked").mode);

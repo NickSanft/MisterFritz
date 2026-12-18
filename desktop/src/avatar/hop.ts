@@ -138,6 +138,25 @@ export class Hop {
     return v !== null && (v.stage !== "atCard" || this.homeward);
   }
 
+  /** From the frame he will say he has vanished on (it is the last of
+   * `GONE_FRAMES`, drawn before `tick` sends it) until the shell has moved
+   * his window to the card: the frames a move might carry there (render.ts's
+   * `magenta`). Asked before the frame is drawn. */
+  get leaving(): boolean {
+    const v = this.visit;
+    if (v === null || v.moved || this.homeward) return false;
+    return v.stage === "leaving" || (v.stage === "granted" && this.goneFrames >= GONE_FRAMES - 1);
+  }
+
+  /** Before the first frame with none of him is drawn as he leaves for the
+   * card: the earliest of `GONE_FRAMES` (render.ts's `magenta` without the
+   * cloak). True from his dissolve's first frame; main.ts asks it with the
+   * frame's own `vanished`. */
+  get firstGone(): boolean {
+    const v = this.visit;
+    return v !== null && v.stage === "granted" && !this.homeward && this.goneFrames === 0;
+  }
+
   /** Whether he is to be whole at once, this frame: once. */
   takeSnap(): boolean {
     const snap = this.snapNext;

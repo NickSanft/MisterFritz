@@ -1535,6 +1535,19 @@ async fn avatar_loaded(app: AppHandle, wearing: String, error: Option<String>) -
     Ok(())
 }
 
+/// His page's renderer, once a load (src/avatar/render.ts): which GPU draws
+/// him, and with what, for plan 18's GPU runs. One line, kept to what
+/// prints and to [`RENDERER_LINE_MOST`] characters.
+#[tauri::command]
+async fn avatar_renderer(webview: tauri::Webview, line: String) -> Result<(), String> {
+    from_the_avatar(webview.label())?;
+    tracing::info!("his renderer: {}", printable(&line, RENDERER_LINE_MOST));
+    Ok(())
+}
+
+/// The most of a renderer's line the log keeps.
+const RENDERER_LINE_MOST: usize = 400;
+
 /// His window as far as a shape goes: the one that is open and not on its
 /// way out. A shape for any other is nobody's.
 fn live_window(open: bool, phase: overlay_machine::PhaseName, instance: u32) -> Option<u32> {
@@ -2170,6 +2183,7 @@ pub fn run() {
             avatar_visit,
             avatar_presence,
             avatar_visit_home,
+            avatar_renderer,
             avatar_vrm,
             get_settings,
             set_setting,
@@ -2889,6 +2903,17 @@ mod tests {
         }
     }
 
+    /// A renderer's line is logged as one line of what prints, no longer
+    /// than its cap.
+    #[test]
+    fn a_renderers_line_is_kept_to_one_printable_line() {
+        let src = include_str!("lib.rs").replace("\r\n", "\n");
+        let at = src.find("async fn avatar_renderer(").unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(body.contains(r#"tracing::info!("his renderer: {}", printable(&line, RENDERER_LINE_MOST));"#), "{body}");
+        assert_eq!(super::RENDERER_LINE_MOST, 400);
+    }
+
     /// Only the avatar's page is given the token, and only it reports.
     #[test]
     fn only_the_avatars_page_holds_the_brains_session() {
@@ -3219,6 +3244,7 @@ mod tests {
             ("avatar_visit", "from_the_avatar"),
             ("avatar_presence", "from_the_avatar"),
             ("avatar_visit_home", "from_the_avatar"),
+            ("avatar_renderer", "from_the_avatar"),
         ] {
             let at = src.find(&format!("async fn {name}(")).unwrap_or_else(|| panic!("no command {name}"));
             let body = &src[at + src[at..].find('{').unwrap() + 1..];

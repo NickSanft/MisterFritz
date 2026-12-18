@@ -404,7 +404,7 @@ describe("his page", () => {
     const direct = of("function direct(", "\n}\n");
     for (const said of [
       "if (!seen && isUp(status)) {\n    seen = true;\n    director.greet(FIRST_BOW_S);",
-      "listening: listening(),", "work: hop.gesture ?? (bubbleClock.standing ? turn.act : null),", "turn: turn.turnId,", "motion: motionFactor,",
+      "listening: listening(),", "work: hop.gesture ?? work ?? (bubbleClock.standing ? turn.act : null),", "turn: rehearsal ? rehearsed : turn.turnId,", "motion: motionFactor,",
       "mood: mood(),", "const busy = !turn.ended || speech.busy;", "    busy,\n    alone: !busy && !bubbleClock.standing && !arranging(),",
       "room: roomBeside(window.innerWidth, window.innerHeight),", "playing: a.playing,",
       "if (act !== undefined) a.play(act && { clip: clips[act], ...ACTS[act] });",

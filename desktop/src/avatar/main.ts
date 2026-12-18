@@ -38,6 +38,10 @@
  * dissolves (dissolve.ts), the shell moves his window beside the card, and
  * he comes back there, snaps his fingers over it and goes home the same
  * way. His wisps go with the last of him, and come back with him.
+ *
+ * How he is drawn may be set for measuring him (render.ts, a dev build's
+ * `diagnostics.render`): read once, before the renderer is made. The page
+ * logs its renderer once a load, through the shell.
  */
 import "../divora/tokens.css";
 import "../divora/fonts.css";
@@ -50,6 +54,7 @@ import { ACTS, ACT_NAMES, Director, FIRST_BOW_S, GREET_EVENT, type ActName } fro
 import { clipsFor } from "./clipFiles";
 import { Dissolve } from "./dissolve";
 import { Hop } from "./hop";
+import { MAGENTA, RENDER_GLOBAL, Rehearsal, loopedWork, parseRender, rendererLine, speakingMouth } from "./render";
 import { ACCENT, tintFor } from "./tint";
 import { Wisps } from "./wisps";
 import type { MoodName } from "../shared/protocol";
@@ -57,7 +62,7 @@ import { VrmActor } from "./VrmActor";
 import { MOTION_LEVELS, watchTheme } from "../divora/theme";
 import type { Theme } from "../shared/settings";
 import { CALM_FPS, FPS, Pace } from "./pace";
-import { FOV, dress as dressAs, lights, pixelRatio } from "./stage";
+import { FOV, MAX_PIXEL_RATIO, dress as dressAs, lights, pixelRatio } from "./stage";
 import { HEADROOM, MARGIN, frameSpan, roomBeside } from "./framing";
 import { keyAction } from "./keys";
 import { POWER_EVENT, afterAsking, fetchDisplayOn, isUp, parseDisplay, shouldDraw } from "./run";
@@ -115,6 +120,7 @@ import {
   sendBeat,
   sendHandshake,
   sendPresence,
+  sendRenderer,
   sendVisitHome,
   type AvatarStatus,
 } from "./status";
@@ -125,10 +131,21 @@ const BEAT_MS = 1000;
 const instance = pageInstance(location.search);
 const canvas = document.getElementById("stage") as HTMLCanvasElement;
 
+// A dev build's diagnostics.render, if any: before the renderer, whose
+// antialiasing can't change once it is made.
+const told = parseRender((window as unknown as Record<string, unknown>)[RENDER_GLOBAL]);
+const render = told.render;
+if (told.wrong.length > 0) console.warn(`avatar: diagnostics.render: ${told.wrong.join(", ")} couldn't be used, so they are as ever`);
+const ratioCap = render.pixelRatio ?? MAX_PIXEL_RATIO;
+const work = loopedWork(render);
+const rehearsal = render.loop === "hop" ? new Rehearsal() : null;
+/** The looped hop's turn, for the hop and the director alike. */
+let rehearsed: string | null = null;
+
 const renderer = new THREE.WebGLRenderer({
   canvas,
   alpha: true,
-  antialias: true,
+  antialias: render.antialias,
   premultipliedAlpha: true,
   // An always-on companion should sit on the integrated GPU where it can.
   powerPreference: "low-power",
@@ -141,7 +158,7 @@ const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 20);
 scene.add(...lights());
 // Beside him, not on him: his box would grow with them.
 const wisps = new Wisps();
-scene.add(wisps.group);
+if (render.wisps) scene.add(wisps.group);
 /** The window's size in physical pixels (not the canvas's, which stops at
  * 200%): how far and how big his wisps may go. */
 let widthPx = 1;
@@ -340,7 +357,7 @@ const dress = (a: VrmActor): void => {
 };
 
 function fit(): void {
-  if (renderer.getPixelRatio() !== pixelRatio()) renderer.setPixelRatio(pixelRatio());
+  if (renderer.getPixelRatio() !== pixelRatio(ratioCap)) renderer.setPixelRatio(pixelRatio(ratioCap));
   const w = Math.max(1, window.innerWidth);
   const h = Math.max(1, window.innerHeight);
   renderer.setSize(w, h, false);
@@ -421,10 +438,10 @@ function direct(dt: number, a: VrmActor): void {
   const busy = !turn.ended || speech.busy;
   const act = director.tick(dt, {
     listening: listening(),
-    // His hop's gesture first. A reminder's turn is over as it begins, so its
-    // bubble says for how long.
-    work: hop.gesture ?? (bubbleClock.standing ? turn.act : null),
-    turn: turn.turnId,
+    // His hop's gesture first, then a looped work (render.ts). A reminder's
+    // turn is over as it begins, so its bubble says for how long.
+    work: hop.gesture ?? work ?? (bubbleClock.standing ? turn.act : null),
+    turn: rehearsal ? rehearsed : turn.turnId,
     mood: mood(),
     busy,
     alone: !busy && !bubbleClock.standing && !arranging(),
@@ -448,7 +465,7 @@ function vanish(dt: number): void {
 }
 
 const loop = new PacedLoop((dt) => {
-  const mouth = lips.sample(dt * 1000, speech.analyser, speech.busy);
+  const mouth = render.loop === "speak" ? speakingMouth(performance.now() / 1000) : lips.sample(dt * 1000, speech.analyser, speech.busy);
   // An answer with no voice, as its words come in: he answers aloud what he
   // was asked aloud, where he has a voice.
   const aloud = turn.heard !== null && companion.speaks();
@@ -479,13 +496,20 @@ const loop = new PacedLoop((dt) => {
     goneNow = vanished;
     offerShape();
   }
+  // The frames a move to a card might carry, magenta (render.ts).
+  if (render.magenta) {
+    const pink = vanished && (render.cloak ? hop.leaving : hop.firstGone);
+    renderer.setClearColor(pink ? MAGENTA : 0x000000, pink ? 1 : 0);
+  }
   renderer.render(scene, camera);
   hits.keep();
+  // Looped hops have turns of their own.
+  rehearsed = rehearsal?.tick(dt, hop.busy) ?? null;
   hop.tick({
     dt,
-    turn: turn.turnId,
-    live: !turn.ended,
-    place: turn.place,
+    turn: rehearsal ? rehearsed : turn.turnId,
+    live: rehearsal ? true : !turn.ended,
+    place: rehearsal ? "desk" : turn.place,
     motion: motionFactor,
     canVanish: dissolve !== null,
     vanished,
@@ -501,7 +525,8 @@ const loop = new PacedLoop((dt) => {
     lastBeat = performance.now();
     void sendBeat(instance, status.arrangeGen);
   }
-  loop.setFps(pace.tick(dt, {
+  // A fixed rate, if diagnostics.render sets one, once a frame is drawn.
+  loop.setFps(render.fps ?? pace.tick(dt, {
     turn: !turn.ended,
     bubble: bubbleClock.moving,
     mouth: speech.busy || mouth > 0 || murmur > 0,
@@ -513,6 +538,8 @@ const loop = new PacedLoop((dt) => {
     hop: hop.busy || !(dissolve?.whole ?? true),
   }));
 }, FPS);
+// Which GPU draws him, and with what: once a load, for the desk's log.
+void sendRenderer(rendererLine(renderer.getContext(), pixelRatio(ratioCap), render, told.wrong));
 
 function onStatus(next: AvatarStatus | null): void {
   if (!next || next.instance !== instance) return;

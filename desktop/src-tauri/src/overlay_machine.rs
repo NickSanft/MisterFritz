@@ -59,6 +59,10 @@ pub const PRETEND_NO_READY_ENV: &str = "FRITZ_PRETEND_AVATAR_NO_READY";
 /// [`PRETEND_NO_READY_ENV`] is set.
 pub const NO_READY_GLOBAL: &str = "__FRITZ_AVATAR_NO_READY__";
 
+/// The global an init script sets on his page to settings.json's
+/// `diagnostics.render`, in a dev build (src/avatar/render.ts).
+pub const RENDER_GLOBAL: &str = "__FRITZ_RENDER__";
+
 /// Refusals, in the user's words.
 pub const NOT_OPEN: &str = "Fritz isn't on the desk.";
 pub const STARTING: &str = "Fritz is still arriving. Try again in a moment.";
@@ -1212,7 +1216,7 @@ mod tests {
         HandshakeStage, Input, Mode, ModeRequest, OverlayCore, OverlayRect, Phase, PhaseName,
         Refusal, Setter, WindowState, HOTKEY_ARRANGE, LEASE_LOST, LEASE_MISSES, LEASE_NEVER,
         NO_READY_GLOBAL, NO_START, OVERLAY_LABEL, OVERLAY_STATUS_EVENT, OVERLAY_TITLE, PARKED,
-        PRETEND_NO_READY_ENV, TRAY_LOCK_ID, TRAY_LOCK_LABEL,
+        PRETEND_NO_READY_ENV, RENDER_GLOBAL, TRAY_LOCK_ID, TRAY_LOCK_LABEL,
     };
     use super::{Side, Stage, Visit, ARRANGING, VISITING};
     use std::time::Duration;
@@ -1339,6 +1343,7 @@ mod tests {
         assert_eq!(f["hotkeys"]["arrange"], HOTKEY_ARRANGE);
         assert_eq!(f["debug"]["noReadyEnv"], PRETEND_NO_READY_ENV);
         assert_eq!(f["debug"]["noReadyGlobal"], NO_READY_GLOBAL);
+        assert_eq!(f["debug"]["renderGlobal"], RENDER_GLOBAL);
 
         // The names `mode` and `phase` take on the wire, in order.
         let modes = [Mode::Locked, Mode::Arrange].map(|m| serde_json::to_value(m).unwrap());
