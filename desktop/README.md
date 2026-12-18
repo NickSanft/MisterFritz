@@ -120,6 +120,17 @@ arranged too narrow for any other. He has them only with
 *Motion* at *rich*, and leaves off as soon as you want him: while he has a
 question of yours, or a bubble up, or is being arranged, he has none.
 
+At *rich* too, faint wisps of smoke in the theme's accent rise beside his
+cuffs and the ends of his coat's tails, curl, and fade
+([`src/avatar/wisps.ts`](src/avatar/wisps.ts)); and the pull on his tails
+wanders a few degrees over half a minute or so, so that they seem to breathe.
+The wisps are drawn beside him, not on him, so his window, his hit shape and
+his bubble take no notice of them. No edge of one moves faster than 15 of
+your screen's pixels a second, wherever it is, so he is still drawn 15 times
+a second while he only stands there; and together they cover at most 15% of
+his window, in *Settings › Model* too. A model
+of yours has neither: they need his tails.
+
 A reminder that fires while the desk is connected shows in his bubble too, as
 well as wherever else it goes, with a look at his watch. He never says it
 aloud, so it stays up for half a minute. It waits for the answer he is giving,
@@ -979,7 +990,7 @@ on the desktop. *Bow*, *Listen*, *Read*, *Write*, *Check the time*,
 the ones he does on the desktop (above); and so are the row after them, his
 three moods, each with the face it has, and his habits. He does each over and
 over until you choose something else, and whatever the motion is set to. He is drawn with the desk's
-own lights, tint and motion
+own lights, tint, motion and wisps
 ([`src/avatar/stage.ts`](src/avatar/stage.ts)) by
 [`src/control/figure.ts`](src/control/figure.ts), which is loaded, three.js
 and all, only once that section is in view. He holds still, and nothing is

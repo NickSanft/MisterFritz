@@ -23,6 +23,7 @@ import { MARGIN, frameSpan } from "../avatar/framing";
 import { FPS } from "../avatar/pace";
 import { FOV, dress, lights, pixelRatio } from "../avatar/stage";
 import type { VrmActor } from "../avatar/VrmActor";
+import { Wisps } from "../avatar/wisps";
 import { loadAs, shipped, wear, type Sources } from "../avatar/wear";
 import { browserClock, type Clock } from "../shared/clock";
 import type { Theme } from "../shared/settings";
@@ -58,6 +59,10 @@ export class Figure {
   private pose: NamedPose | null = null;
   /** His face, for the mood he is put in. */
   private readonly face = new Face();
+  /** His wisps, beside him as on the desktop. */
+  private readonly wisps = new Wisps();
+  /** The stage's height in CSS pixels. */
+  private high = 1;
   private seen = false;
   private attended = true;
   private closed = false;
@@ -77,7 +82,7 @@ export class Figure {
     clock: Clock = browserClock,
     private readonly read: ReadClips = (vrm) => clipsFor(vrm, ACT_NAMES),
   ) {
-    this.scene.add(...lights(), this.stand);
+    this.scene.add(...lights(), this.stand, this.wisps.group);
     this.loop = new PacedLoop((dt) => this.tick(dt), FPS, clock);
   }
 
@@ -118,6 +123,7 @@ export class Figure {
     this.theme = theme;
     this.motion = motion;
     if (this.actor) dress(this.actor, theme, motion);
+    this.wisps.wear(theme);
     this.stir();
   }
 
@@ -141,6 +147,7 @@ export class Figure {
   /** The stage is this many CSS pixels now. */
   resize(width: number, height: number): void {
     const [w, h] = [Math.max(1, width), Math.max(1, height)];
+    this.high = h;
     this.renderer.setPixelRatio(pixelRatio());
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
@@ -175,6 +182,7 @@ export class Figure {
     this.closed = true;
     this.loop.stop();
     this.drop();
+    this.wisps.dispose();
     this.renderer.dispose();
     // Chromium keeps only so many contexts, and frees one when it likes.
     this.renderer.forceContextLoss();
@@ -201,14 +209,16 @@ export class Figure {
     this.face.tick(dt * 1000);
     actor.setFace(this.face.faces());
     actor.update(dt);
+    const ratio = window.devicePixelRatio || 1;
+    this.wisps.tick(dt, { from: actor.wispsFrom(), motion: this.motion, camera: this.camera, widthPx: this.high * this.camera.aspect * ratio, heightPx: this.high * ratio });
     if (jumps) actor.settle();
     this.draw();
     this.left -= dt;
     const round = actor.rounds !== this.rounds;
     this.rounds = actor.rounds;
     // Never on his way somewhere, half way through what he does or to a mood,
-    // nor with his eyes shut.
-    if (this.left <= 0 && turntable.still && (round || !actor.playing) && !this.face.easing && !actor.blinking) this.loop.stop();
+    // with his eyes shut, or with his wisps on their way out.
+    if (this.left <= 0 && turntable.still && (round || !actor.playing) && !this.face.easing && !actor.blinking && !this.wisps.fading) this.loop.stop();
   }
 
   private draw(): void {

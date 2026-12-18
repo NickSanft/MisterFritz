@@ -8,6 +8,9 @@
  * model's `aa`, and his face shows his mood (`setFace`, face.ts, PR 11)
  * through its expressions, each looked for by name.
  *
+ * At rich motion his coat's tails drift too, and he says where his wisps
+ * rise from (`wispsFrom`, wisps.ts).
+ *
  * He plays clips too (`play`, clips.ts). His breathing, his sway and his
  * gaze are laid over whatever a clip does with him, in each bone's own
  * frame, so each tick takes the last one's off, lets the clips turn his
@@ -23,7 +26,8 @@
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { VRMExpressionMaterialColorBind, VRMHumanBoneName, VRMLoaderPlugin, VRMUtils, type VRM } from "@pixiv/three-vrm";
+import { VRMExpressionMaterialColorBind, VRMHumanBoneName, VRMLoaderPlugin, VRMUtils, type VRM, type VRMSpringBoneJoint } from "@pixiv/three-vrm";
+import { MOTION_LEVELS } from "../divora/theme";
 import { Clips, type Play } from "./clips";
 import { AHEAD, EYE_TAU, HEAD_SHARE_PITCH, HEAD_SHARE_YAW, HEAD_TAU, approach, type Gaze } from "./look";
 import { restBands, toView, type Band, type HitRect } from "./hitShape";
@@ -91,6 +95,20 @@ export const HIS_ARMS: Arms = Object.freeze({ down: 1.4825, back: 0.0457, bend: 
  * the knuckle out: a VRM is stored with them straight, which nobody's hand
  * is. His thumbs hang as they are. */
 export const FINGER_CURL = Object.freeze({ Proximal: 10 * RAD, Intermediate: 15 * RAD, Distal: 10 * RAD });
+
+/** How far the pull on his coat's tails wanders from straight down, in
+ * degrees, at rich motion; and in how many seconds it goes to and fro, back
+ * to front and side to side. */
+export const DRIFT_DEG = 6;
+export const DRIFT_S: readonly [number, number] = [37, 23];
+/** A spring of his coat's tails, by its bone's name. */
+const TAIL = /^(left|right)Tail\d$/;
+/** Where his wisps rise from: a little up each forearm from the wrist (as a
+ * share of the way from the elbow), and the end of each of his tails; each
+ * so many metres further out from his middle, so that he doesn't hide them. */
+const CUFF = 0.88;
+const OUT = { cuff: 0.035, hem: 0.12 };
+const HEM = ["leftTailEnd", "rightTailEnd"] as const;
 
 /** The bones his breathing, his sway and his gaze turn. */
 const LAID_ON = ["hips", "chest", "upperChest", "leftShoulder", "rightShoulder", "head"] as const;
@@ -210,6 +228,15 @@ export class VrmActor {
   private boundRim = new Set<Toon>();
   private boundOutline = new Set<Toon>();
   private boundGlyphs = new Set<Toon>();
+  /** The springs of his tails, each with its pull as the file has it. */
+  private readonly drifting: { joint: VRMSpringBoneJoint; made: THREE.Vector3 }[] = [];
+  /** Their pull isn't as made. */
+  private drifted = false;
+  /** What his wisps rise from: each forearm, and his hem's two ends. None on
+   * a model without tails. */
+  private readonly cuffs: [THREE.Object3D, THREE.Object3D][] = [];
+  private readonly hem: THREE.Object3D[] = [];
+  private readonly hips: THREE.Object3D | null;
 
   private constructor(
     readonly vrm: VRM,
@@ -245,6 +272,18 @@ export class VrmActor {
     const head = vrm.humanoid?.getRawBoneNode("head");
     this.crownAboveHead = head ? box.max.y - head.getWorldPosition(new THREE.Vector3()).y : 0;
     this.rest = restBands(vrm.scene, this.bounds());
+    for (const joint of vrm.springBoneManager?.joints ?? []) {
+      if (TAIL.test(joint.bone.name)) this.drifting.push({ joint, made: joint.settings.gravityDir.clone() });
+    }
+    this.hips = vrm.humanoid?.getRawBoneNode("hips") ?? null;
+    const ends = HEM.map((name) => vrm.scene.getObjectByName(name));
+    if (ends.every((end) => end !== undefined)) {
+      this.hem.push(...(ends as THREE.Object3D[]));
+      for (const side of ["left", "right"] as const) {
+        const [elbow, wrist] = [vrm.humanoid?.getRawBoneNode(`${side}LowerArm`), vrm.humanoid?.getRawBoneNode(`${side}Hand`)];
+        if (elbow && wrist) this.cuffs.push([elbow, wrist]);
+      }
+    }
     for (const m of this.toons()) {
       for (const speed of PICTURE_SPEEDS) if (m[speed] !== 0) this.moving.push({ m, speed, own: m[speed] });
       if (GLYPH.test(m.name)) this.glyphs.set(m, { glow: m.emissive.clone(), rim: m.parametricRimColorFactor.clone() });
@@ -362,7 +401,29 @@ export class VrmActor {
         if (name !== null) em.setValue(name, f.weight);
       }
     }
+    this.drift();
     this.vrm.update(dt);
+  }
+
+  /** At rich motion the pull on his coat's tails wanders a few degrees from
+   * where it was made, slowly, so that they seem to breathe; at any other
+   * they hang as they were made. */
+  private drift(): void {
+    const on = this.motion >= MOTION_LEVELS.rich;
+    if (!on && !this.drifted) return;
+    this.drifted = on;
+    const wave = (s: number) => (on ? DRIFT_DEG * RAD * Math.sin((2 * Math.PI * this.t) / s) : 0);
+    TURN.setFromEuler(ANGLES.set(wave(DRIFT_S[0]), 0, wave(DRIFT_S[1])));
+    for (const { joint, made } of this.drifting) joint.settings.gravityDir.copy(made).applyQuaternion(TURN);
+  }
+
+  /** Where his wisps rise from now, in world metres: beside his cuffs, then
+   * beside his hem's two ends. None on a model with no tails. */
+  wispsFrom(): THREE.Vector3[] {
+    const at = (o: THREE.Object3D) => o.getWorldPosition(new THREE.Vector3());
+    const middle = this.hips ? at(this.hips) : new THREE.Vector3();
+    const out = (by: number) => (p: THREE.Vector3) => p.add(p.clone().sub(middle).setY(0).normalize().multiplyScalar(by));
+    return [...this.cuffs.map(([elbow, wrist]) => out(OUT.cuff)(at(elbow).lerp(at(wrist), CUFF))), ...this.hem.map(at).map(out(OUT.hem))];
   }
 
   /** Lay the tint again on what three-vrm has just put back. His glyphs'

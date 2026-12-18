@@ -12,13 +12,14 @@ import type { MToonMaterial, VRMHumanBoneName } from "@pixiv/three-vrm";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { HEAD_SHARE_PITCH, HEAD_SHARE_YAW, MAX_PITCH, MAX_YAW } from "./look";
-import { HIS_ARMS, VrmActor } from "./VrmActor";
+import { DRIFT_DEG, DRIFT_S, HIS_ARMS, VrmActor } from "./VrmActor";
 import { checkShape, checkShapeFits } from "./shapeChecks";
 import { asVrm0, fritzBytes, glbParts, standInForImages } from "./testModels";
 import { Face, IN_MS, OUT_MS } from "./face";
 import { MURMUR } from "./lipSync";
 import type { MoodName } from "../shared/protocol";
 import { loadAs } from "./wear";
+import { MOTION_LEVELS } from "../divora/theme";
 
 standInForImages();
 
@@ -384,8 +385,10 @@ const FRAME = 1 / 30;
 
 /** Him, and how far each joint of his tails is turned from where it was
  * made, in degrees: back, and out to its own side. */
-async function tailed() {
+/** Him, at the motion given: below rich, his tails are plain springs. */
+async function tailed(motion = MOTION_LEVELS.ambient) {
   const actor = await load();
+  actor.setMotion(motion);
   const { vrm } = actor;
   const springs = [...vrm.springBoneManager!.joints];
   const made = new Map(springs.map((j) => [j, j.bone.quaternion.clone().invert()]));
@@ -449,6 +452,39 @@ function inside(actor: VrmActor): number {
 }
 
 describe("his coat's tails", () => {
+  it("drift a few degrees, slowly, at rich motion, so that they seem to breathe", async () => {
+    const [rich, plain] = [await tailed(MOTION_LEVELS.rich), await tailed()];
+    // Where an end is from his hips, which his sway turns.
+    const end = (a: VrmActor) => a.vrm.humanoid.getRawBoneNode("hips")!.worldToLocal(a.vrm.scene.getObjectByName("leftTailEnd")!.getWorldPosition(new THREE.Vector3()));
+    const pulled = (j: (typeof rich.springs)[number]) => j.settings.gravityDir.angleTo(new THREE.Vector3(0, -1, 0)) * DEG;
+    const ends = { rich: [] as THREE.Vector3[], plain: [] as THREE.Vector3[] };
+    let most = 0, fastest = 0, was = rich.springs.map(pulled);
+    for (let s = 1; s <= 60; s++) {
+      rich.run(30);
+      plain.run(30);
+      if (s > 5) for (const [a, at] of [[rich, ends.rich], [plain, ends.plain]] as const) at.push(end(a.actor));
+      const now = rich.springs.map(pulled);
+      most = Math.max(most, ...now);
+      fastest = Math.max(fastest, ...now.map((p, n) => Math.abs(p - was[n]!)));
+      was = now;
+      for (const j of plain.springs) expect(pulled(j), "straight down below rich").toBe(0);
+    }
+    expect([DRIFT_DEG, DRIFT_S]).toEqual([6, [37, 23]]);
+    expect(most).toBeGreaterThan(DRIFT_DEG);
+    expect(most).toBeLessThanOrEqual(DRIFT_DEG * Math.SQRT2 + 1e-6);
+    expect(fastest, "degrees in a second").toBeLessThan(2);
+    const [x, , z] = new THREE.Box3().setFromPoints(ends.rich).getSize(new THREE.Vector3()).toArray();
+    expect([x > 0.015, z > 0.04, z < 0.12], `${x}, ${z}`).toEqual([true, true, true]);
+    expect(new THREE.Box3().setFromPoints(ends.plain).getSize(new THREE.Vector3()).length(), "a plain spring is still").toBeLessThan(0.001);
+    rich.actor.setMotion(MOTION_LEVELS.ambient);
+    rich.run(1);
+    for (const j of rich.springs) expect(pulled(j), "and straight down again once there is less").toBeCloseTo(0, 9);
+    const [one] = rich.springs;
+    one!.settings.gravityDir.set(1, 0, 0);
+    rich.run(30);
+    expect(one!.settings.gravityDir.toArray(), "and then left alone").toEqual([1, 0, 0]);
+  });
+
   it("are two chains of springs, with his legs to meet", async () => {
     const { vrm, springs } = await tailed();
     expect(springs.map((j) => j.bone.name).sort()).toEqual(

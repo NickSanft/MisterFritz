@@ -43,6 +43,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { PacedLoop } from "./PacedLoop";
 import { ACTS, ACT_NAMES, Director, FIRST_BOW_S, GREET_EVENT, type ActName } from "./acts";
 import { clipsFor } from "./clipFiles";
+import { Wisps } from "./wisps";
 import type { MoodName } from "../shared/protocol";
 import { VrmActor } from "./VrmActor";
 import { watchTheme } from "../divora/theme";
@@ -127,6 +128,13 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 20);
 scene.add(...lights());
+// Beside him, not on him: his box would grow with them.
+const wisps = new Wisps();
+scene.add(wisps.group);
+/** The window's size in physical pixels (not the canvas's, which stops at
+ * 200%): how far and how big his wisps may go. */
+let widthPx = 1;
+let heightPx = 1;
 
 let actor: VrmActor | null = null;
 /** His clips, on the model he wears; null while he has none, or when they
@@ -293,8 +301,11 @@ void listen<unknown>(PTT_LEVEL_EVENT, (e) => {
   if (l !== null) meter.hear(l.press, l.level, performance.now());
 });
 
-/** Tint `a` and set its motion from the theme. */
-const dress = (a: VrmActor): void => dressAs(a, theme, motionFactor);
+/** Tint `a` and set its motion from the theme, and his wisps' colour. */
+const dress = (a: VrmActor): void => {
+  dressAs(a, theme, motionFactor);
+  wisps.wear(theme);
+};
 
 function fit(): void {
   if (renderer.getPixelRatio() !== pixelRatio()) renderer.setPixelRatio(pixelRatio());
@@ -302,6 +313,7 @@ function fit(): void {
   const h = Math.max(1, window.innerHeight);
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
+  [widthPx, heightPx] = [w * (window.devicePixelRatio || 1), h * (window.devicePixelRatio || 1)];
   if (actor) {
     const { bottom, top } = actor.bounds();
     const f = frameSpan(bottom, top, FOV, MARGIN, HEADROOM);
@@ -411,6 +423,7 @@ const loop = new PacedLoop((dt) => {
     direct(dt, actor);
   }
   actor?.update(dt);
+  wisps.tick(dt, { from: actor?.wispsFrom() ?? [], motion: motionFactor, camera, widthPx, heightPx });
   renderer.render(scene, camera);
   hits.keep();
   paintBubble(dt);

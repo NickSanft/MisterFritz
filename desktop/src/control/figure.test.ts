@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
 import { fritzBytes, placeholderBytes, standInForImages } from "../avatar/testModels";
 import { FPS } from "../avatar/pace";
+import { Wisps } from "../avatar/wisps";
 import type { VrmActor } from "../avatar/VrmActor";
 import { clipFor, readClip } from "../avatar/clipFiles";
 import { ACTS, ACT_NAMES, type ActName } from "../avatar/acts";
@@ -208,6 +209,32 @@ describe("him on the turntable", () => {
       // is a few degrees, where a jump would be the whole way (up to 97°).
       expect(most(was, turned(posed.worn[0]!))[0], `${act}, then ${from}`).toBeLessThan(10);
     }
+  });
+
+  it("has his wisps beside him, at rich motion only, and lets them go with him", async () => {
+    const tick = vi.spyOn(Wisps.prototype, "tick");
+    const { figure, pen, seconds } = await stood();
+    figure.see(true);
+    seconds(8);
+    // Seen by his camera, on his stage of 600 by 400 CSS pixels at 150%.
+    const [, frame] = tick.mock.lastCall!;
+    expect([frame.camera.type, frame.camera.aspect, frame.widthPx, frame.heightPx, frame.from.length]).toEqual(["PerspectiveCamera", 1.5, 900, 600, 4]);
+    const wisps = pen.scene!.getObjectByName("wisps")!;
+    const shown = () => wisps.children.some((s) => s.visible);
+    expect(wisps.parent).toBe(pen.scene);
+    expect(shown()).toBe(true);
+    figure.wear({ ...THEME, accent: "ember" }, 1);
+    expect((wisps.children[0] as THREE.Sprite).material.color.getHexString(), "in the theme's accent").toBe(new THREE.Color("#F2A857").getHexString());
+    // Even with no one looking, he isn't left with them up.
+    figure.attend(false);
+    figure.wear(THEME, 0.6);
+    seconds(2);
+    expect(shown(), "not below rich").toBe(false);
+    const sprite = wisps.children[0] as THREE.Sprite;
+    let gone = false;
+    sprite.material.addEventListener("dispose", () => void (gone = true));
+    figure.close();
+    expect(gone).toBe(true);
   });
 
   it("has the face of a mood as he shows it, and holds still with it, or once it has gone", async () => {
