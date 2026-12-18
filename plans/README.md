@@ -44,6 +44,8 @@ This file is the integration layer: what to build once, what collides with what,
 
 [19. One installer for both sides](19-one-installer.md) — one file from the repository's Releases page that installs the desk and the brain together (the brain with its own pinned Python, hash-checked packages and its data in `%LOCALAPPDATA%`), the desk starting, pairing with and stopping the brain, and a first run that finds Ollama, downloads the models on a click, takes the Discord token and reads the bot's name and owner from it, sets the configuration and registers a Guild Wars 2 key. Built by a GitHub workflow on `desktop-v*` tags as a draft release the owner publishes. Ollama stays outside; unsigned by default. An installed copy updates itself on a click. Slices I1–I8, decisions 54–58 proposed.
 
+[20. A tour of Fritz](20-demo-tour.md) — a *Give a tour* button in Settings, and the same offer at the end of the setup that follows the installer. In about two and a half minutes he greets the person, shows his face and moods, his tome, quill, watch and spectral hands, rings each wallpaper card, hops to his desk card and back, says what he does elsewhere, and turns up close in a small panel that carries the captions and Back, Pause, Next and Stop. It is scripted and local: nothing is sent or changed, the person's own business ends it, and he goes back as he was. Slices T1–T5, after plan 18. Decisions 59–61 proposed.
+
 ---
 
 ## A discovery that reframes item 1

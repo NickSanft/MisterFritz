@@ -1,0 +1,223 @@
+# 20. A tour of Fritz
+
+[← back to index](README.md) · [plan 14 — the build plan](14-desktop-companion-build.md) · [plan 18 — his body](18-fritz-model.md) · [plan 19 — one installer](19-one-installer.md) · [decisions](DECISIONS.md)
+
+_Written 18 December 2026, from the tree at `caf8b30`. The owner asked for a button in Settings that gives someone a tour of what Mister Fritz does, with animations, showing off how his 3D model moves. They then asked for the tour to be offered as part of the install. Its slices are T1–T5 (T for tour). Plan 14's build conventions hold (build plan § 0): tests and mutants in scratch, one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
+
+---
+
+## Goal
+
+Someone who has just installed Fritz, or is being shown him, presses one button. Over about two and a half minutes he greets them, shows his face and his moods, takes out his tome, his quill, his watch and his spectral hands, points out the cards on the wallpaper, hops to his desk card and back, and says what he does elsewhere (Discord, the web chat, Guild Wars 2, Google). A small panel beside him carries a caption for each step, with Back, Pause, Next and Stop. At the end he bows and goes back to exactly how he was.
+
+The tour is scripted and runs on the desk alone. It works before his brain is set up, sends nothing anywhere, and changes nothing of his.
+
+## What is there already (read 18 December 2026)
+
+**What he can do on the desktop** (plan 18, M3–M7):
+- **His acts:** `bow`, `listen`, `read` (the tome), `write` (the quill), `watch`, `conjure` (spectral hands) and `snap`; the moods `pleased`, `alarmed` and `weary`; and his habits `cuff`, `cravat` and `glyphs` (`src/avatar/acts.ts`, `ActName`).
+- **The director** plays an act from what it is handed each frame (`Standing`): `work` is what a tool or a reminder has him do, `turn` the turn it is for, and `mood` his face for it. Once-a-turn gestures are keyed on `turn`.
+- **Fake turns already work.** M8's `Rehearsal` (`src/avatar/render.ts`) hands the director turns named `rehearsal-N` with no brain, so a gesture plays again on each. The tour does the same with `tour-N`.
+- **The vanish** (`dissolve.ts`), the wisps, his tails' drift, and his glyph face's smile and pulsing bow tie as he talks.
+- **The hop:** a visit to a card is the shell's (`overlay_machine.rs`, `visit.rs`). The shell refuses one when a window covers the card. On 18 December the Claude app's window lay over his desk card, and every one of the M8 GPU run's hops was refused until it was moved.
+- **The summoning ring** (`src/wallpaper/portal.ts`) flares at a card while he hops there, and only while the scene runs its loop.
+
+**What he can say aloud.** His voice is Kokoro on the CPU in the desk (`kokoro_tts.rs`), George unless Settings › Voice names another. The avatar page alone may ask for a sentence (`tts_synthesize` checks `from_the_avatar`), and nothing logs what he says. The model (92 MB) loads with the first sentence, and `warm_in_background` loads it ahead.
+
+**The cards:** `clock`, `weather`, `desk`, `agenda` and `inbox` (`src/wallpaper/widgets/layout.ts`, `WIDGETS`).
+
+**Settings** (`src/control/App.tsx`) is one page of sections: his brain, *Where he is* (Show/Hide, Arrange, his eyes, clicks, start with Windows), Hotkeys, Voice, Appearance, Layout, Model, Guild Wars 2, Diagnostics and About. About has *Replay the first run*.
+- **Settings › Model** shows his figure, which can be turned by hand, in C4's poses and doing each of his animations (`src/control/poses.ts`: `DOES`, `HIS_OWN`; `figure.ts`, `turntable.ts`).
+
+**Motion:** `theme.motion` gives three levels: `functional` (none), `ambient` (below 0.8, the default 0.6) and `rich` (`src/divora/theme.ts`, `motionLevel`). Windows' *reduce motion* holds him at functional unless `motionUser` is on.
+
+**The first run** (`src/control/firstRun.ts`) ends on the step `ready`, *Summon him*, after seven steps when Fritz runs his brain (eight for one who plays Guild Wars 2) and four when the owner does. It is the setup that follows the installer (plan 19, I4 and I5).
+
+**The tray** has *Ask Fritz…*, Show or Hide, Arrange, *Mute push-to-talk*, Update, Appearance, Settings, Logs and Quit (`tray.rs`).
+
+**His bubble** is at most 300 px wide (`BUBBLE_MAX_WIDTH`).
+
+## Design
+
+### What the tour shows
+
+Thirteen steps. His lines are a first draft, written for the owner to rewrite in T1. `{summon}` and `{talk}` become the person's own keys, or "a key you choose in Settings" when none is bound.
+
+| # | Step | What he does | What he says | The panel's caption |
+|---|---|---|---|---|
+| 1 | Hello | He comes into view where he stands (the vanish run backwards if he was hidden), then bows. | "Good evening. I'm Fritz, your butler. Allow me to show you around." (Morning, afternoon or evening, by the clock.) | Mister Fritz lives on your desktop, and in a few other places. |
+| 2 | His face | `pleased`: his glyphs make a slight smile, and his bow tie pulses as he speaks. | "No face to speak of, I'm afraid. I manage with punctuation." | His face is made of symbols. They smile, start and tire with his mood. |
+| 3 | Talking to him | `listen`: his listening pose. | "Press {summon} to write to me, or hold {talk} and simply speak." | The keys are yours to change in Settings › Hotkeys. Nothing is listening now. |
+| 4 | Reading | `read`: the tome. | "Hand me a document and I'll read it for you." | When he reads a file or a page for you, he takes out his tome. |
+| 5 | Writing | `write`: the quill. | "I keep notes, and I remember what matters to you." | He writes when he makes a note or remembers something. |
+| 6 | Conjuring | `conjure`: his spectral hands. | "Some tasks call for more hands than I was given." | When he searches or works something out, more hands appear. |
+| 7 | The time | `watch`, with an example reminder in his bubble. | "Shall I remind you of something? I'm never late." | For example: *Stretch your legs, 3:00 PM.* Reminders show in his bubble like this. |
+| 8 | The study | Each card on show gets the ring in turn. | (Nothing: the captions carry it.) | One line per card: the clock, the weather, his desk's note, today's agenda, the inbox. |
+| 9 | The hop | He goes to his desk card and back, with the ring. | "When I leave a note on my desk, I take it there myself." | He visits a card when he puts something on it. |
+| 10 | Elsewhere | `cuff`. | "I'm not only here. I keep a few other houses." | Discord, the web chat, Guild Wars 2 and Google, each marked *on* or *in Settings*. |
+| 11 | Moods | `alarmed`, then `weary`, then `pleased`. | "I have moods. Mostly composed." | — |
+| 12 | Up close | On the desktop he stands still. In the panel his figure turns slowly, doing his animations one after another, and can be turned by hand. | — | His own body, built for him. Drag to turn him. |
+| 13 | Goodbye | `bow`, then he goes back as he was: hidden again if he was hidden. | "That concludes the tour. Ring whenever you need me." | Show it again any time: Settings › Fritz › *Give a tour*. |
+
+Played through it takes about two and a half minutes: each step lasts as long as his act and his words, and two seconds more.
+
+**Where a step can't be shown, it says so and goes on:**
+- **The study**, with the scene off: one line points to Settings › Appearance. A card that isn't shown is left out.
+- **The hop**, when his desk card is covered, on another monitor, or off: he snaps his fingers, and the caption says he goes to a card when he can see it.
+- **Elsewhere** names only what is switched on or can be. It never names a server, a person or an id.
+
+### How it runs
+
+Three parts, as for the hop: the shell decides, his page performs, and the panel shows.
+
+**The shell owns the tour** (`tour.rs`), as it owns a visit. A pure `TourCore` holds `Idle`, `Starting`, `Step(n)` and `Ending`, and returns effects for the shell to carry out:
+- show him, if he was hidden;
+- hide Settings, which is large and would lie over his cards, and bring it back afterwards where it was;
+- open the panel and close it;
+- hand his page a step, the ring a card, or the visit his desk card.
+
+The person's own business ends the tour at once, and puts everything back:
+- a turn for the desk, a reminder, push-to-talk, or the summon key;
+- the park key, Hide, or Arrange;
+- a fullscreen app (the wallpaper's own check);
+- the panel's Stop, Esc, or the panel closed;
+- Fritz quitting.
+
+His real work always wins, and he is never left halfway through a script. Every stop reason has a test.
+
+**The steps live in one data file** (`desktop/src/shared/tour.json`), which both sides read, as `wire.fixture.json` is read now. Each step has its id, title, caption, line, act or acts, mood, card, and whether it hops, vanishes or shows him up close. Tests on both sides check that:
+- every act is an `ActName`, and every card is a widget;
+- every line fits his bubble in three lines;
+- the whole runs between two and three minutes at rich motion.
+
+**His page performs a step** (`src/avatar/tour.ts`, a `Tour` class beside `Rehearsal`):
+- **The act:** it hands the director the step's act and mood under the turn `tour-N`.
+- **The words:** it puts the line in his bubble. It speaks the line through `tts_synthesize` when his voice is installed and the panel's sound is on, and asks for the voice to warm as the tour starts. A step never waits for his voice, so a slow first sentence doesn't stall it.
+- **The hop:** it asks for the visit as a placing tool does, so the shell makes the same checks, and he places nothing.
+- **Done:** it tells the shell when the act and the words are both done (`avatar_tour_step_done`), once a step.
+
+**The ring marks each card** (`wallpaper:spotlight`), drawn by `portal.ts`'s ring at the card's middle. As now, it shows only while the scene runs its loop.
+
+### The panel
+
+The panel is a small window of its own (`src/tour/`, capability `tour.json`), in the Divora chrome:
+- the step's title and caption, with the caption read out by screen readers (`aria-live`);
+- a dot for each step;
+- Back, Pause, Next, Stop, and a sound toggle;
+- keys: → or Enter for next, ← for back, Space to pause, Esc to stop.
+
+**Where it goes.** It opens on his monitor, clear of him and of every card. A pure `panel_spot` beside `spot_beside` in `visit.rs` finds the place, and is tested with the same kind of table. Today's hop showed why: one window over a card refuses every visit. The tour moves only Fritz's own windows, and never anyone else's.
+
+**Up close.** For step 12 the panel grows to hold his figure, using Settings › Model's own `Figure`, turning slowly through `DOES` and `HIS_OWN`.
+
+**Focus.** The panel takes the keyboard, because the person clicked to start the tour, and gives it back to Settings at the end. His own window still never takes it (Spike 0's rule).
+
+### Asked at the end of setup
+
+At the owner's request, the setup that follows the installer offers the tour.
+- **The question.** The first run's last step, *Summon him*, ends with: "Would you like a short tour of what he can do?" It has *Show me* and *Not now*.
+  - *Show me* closes the first run as summoning him does, and starts the tour once he is on screen.
+  - *Not now* says where the tour lives.
+- **Both ways through ask it:** the longer one when Fritz runs his brain, and the four steps when the owner does.
+- **It needs no brain.** It still runs if his models are still downloading, since everything in it is local.
+- **Asked once.** The answer is kept (`tour.offered` in `settings.json`), so a normal start never asks again. A replay of the first run asks again, as a replay keeps nothing.
+- **An update never asks** (plan 19, I8).
+- **The installer's own pages don't change.** Their last one comes before he is set up, when there is nothing yet to show. Question 2 has the other way.
+
+**Settings › Fritz** (*Where he is*) gets a row, *Give a tour*, with a Start button. It is greyed out while he is arranged or closing.
+
+### What it never does
+
+- **Sends nothing** to his brain, Discord, Google, ArenaNet or Open-Meteo. The tour makes no network request of any kind.
+- **Writes nothing** of his memory, schedules, notes or cards. The example reminder lives only in his bubble.
+- **Opens no microphone,** reads no clipboard and takes no screenshot.
+- **Moves no other app's window.**
+- **Logs none of his lines,** as his voice already doesn't: only that a step began or ended, and why the tour stopped.
+- **Shows nobody's name or id,** only the person's own keys and which of his features are on.
+
+### Motion and sound
+
+- **Motion.**
+  - At *rich*: everything.
+  - At *ambient*: the same acts, as they play at ambient already.
+  - At *functional*: he doesn't move. There is no hop, no vanish and no ring. Each step shows its caption, his bubble and his face, and Up close shows a still figure that can be turned by hand.
+- **Sound.** He speaks in his voice when it is installed, and the panel's sound toggle mutes him. Without his voice, his bubble carries the words alone.
+
+## Slices
+
+Each is one commit or two, with the owner's review.
+
+- **T1. The script and the shell's tour (M).** `tour.json` with his draft lines, `tour.rs` (`TourCore`, its effects and stop reasons), and both sides' script tests. Nothing shows yet. *The owner reads and rewrites the lines here.*
+- **T2. He performs it (M).** `tour.ts`: his acts, moods, bubble, voice, the vanish, the hop through the visit, and step done. Started from a Settings row that a debug build alone shows, until T3.
+- **T3. The panel (M).** The `tour` window and its capability, `panel_spot`, its keys and buttons, Settings hidden and brought back, and the sound toggle.
+- **T4. The study and up close (M).** `wallpaper:spotlight` on each card, the Up close figure in the panel, and every step's functional-motion version.
+- **T5. Ways in (S).** The *Give a tour* row for everyone, the first run's question, the tray's *Give a tour…*, a line in the README, and the owner checks (below).
+
+**Order:** after plan 18, that is the rest of M8 and then M9, unless the owner says otherwise (question 6).
+
+**Tests** follow each side's habit:
+- **Rust:** `TourCore`'s table and every stop reason; back as he was (hidden, shown, Settings where it was); `panel_spot`'s table; `tour.json` read and matched to the act list.
+- **vitest:**
+  - the script's checks;
+  - `Tour` on a fake clock: turn ids, what the director is handed, the line in his bubble, his voice asked for only when installed and on, done reported once;
+  - the panel (jsdom): keys, buttons, dots and `aria-live`;
+  - the first run's question on both ways through: kept once answered, asked again on a replay.
+- **The rules:** the page rule scripts (paced, no CSS animation, no input) for his page and the scene; mutants under the watchdog; one lean review per slice.
+
+**The owner's live checks** (each on the owner's say):
+- the whole tour at rich, ambient and functional, with his voice and without;
+- started with him hidden, and ending hidden again;
+- his desk card covered, so the hop falls back;
+- a reminder, and then push-to-talk, mid-tour, each ending it;
+- the first run's question, seen through *Replay the first run*;
+- a GPU run over the tour, for its busiest second (M8's script).
+
+## What this plan doesn't do
+
+- **No new animations.** The tour uses the acts he has. New ones, such as a wave, belong to plan 18's *Later* list.
+- **No recording of the tour.** A short clip for the README could come later.
+- **No tour on Discord or the web chat.**
+- **No sample conversation with his real model.** A live answer could be wrong, slow, or need a brain that isn't set up yet.
+- **English only,** like the rest of the desk.
+
+## Risks, ranked
+
+1. **Something covers a card,** as on 18 December. The tour moves Settings out of the way and places its panel clear of every card. For anyone else's window, the step falls back and says so.
+2. **His real business mid-tour** (a reminder, a desk message, push-to-talk). The tour ends at once, and each case is tested.
+3. **Two pictures of him at once** in Up close, his window and the panel's figure, on an integrated GPU. It lasts seconds, and T5's GPU run measures it. If it costs too much, his desktop loop pauses while the figure shows, as it does when he is parked.
+4. **Focus.** The panel takes the keyboard because the person asked for the tour. His own window never takes it, and the foreground log (Spike 0) runs over one tour to show it.
+5. **The script drifting from his acts** as plan 18 changes them. The tests tie every name to `ActName` and to the shell's list, so a rename fails the build.
+6. **An example taken for the real thing.** Each is marked *For example*, and none uses a real name.
+7. **His voice's first sentence is slow,** as the model loads. It is warmed as the tour starts, and no step waits for it.
+
+## Open questions for the owner
+
+Each has a recommended default, and the plan is written to the defaults.
+
+1. **Where can it be started?** **Default:** Settings › Fritz (*Give a tour*), the end of the first run (asked, as you said), and the tray (*Give a tour…*).
+2. **Where in the install is it offered?** **Default: on the first run's last step,** after he is set up and on screen. The other way is a tickbox on the installer's last page, which comes before setup, when the tour would have to wait for it.
+3. **Does he speak his lines?** **Default: yes,** when his voice is installed, with the panel's sound toggle to mute him.
+4. **Does it play by itself?** **Default: yes,** about two and a half minutes, with Pause, Back, Next and Stop always there. The other way is a step at a time, on Next.
+5. **Its own small panel, or inside Settings?** **Default: its own,** because Settings would cover his cards.
+6. **When?** **Default: after plan 18,** that is the rest of M8, then M9.
+7. **His lines.** Drafted above for you to rewrite as you like. T1 is where they are settled.
+
+## Decisions to record (proposed for `DECISIONS.md`, continuing from 58)
+
+- **59.** The tour is scripted and local. It sends nothing to his brain or the internet, writes nothing of his memory, schedules, notes or cards, opens no microphone, and works with no brain at all.
+- **60.** The shell owns the tour as a pure state, as it owns a visit. The person's real business ends it at once, and it puts him back as he was. It moves only Fritz's own windows.
+- **61.** The tour's steps live in one data file that both sides read and test against his acts. Examples are marked as examples. The first run offers the tour once, on its last step.
+
+## Sources (read 18 December 2026)
+
+All local, from the tree at `caf8b30`:
+- `desktop/src/avatar/`: `acts.ts`, `render.ts` (`Rehearsal`), `hop.ts`, `bubble.ts`;
+- `desktop/src/wallpaper/`: `portal.ts`, `widgets/layout.ts`;
+- `desktop/src/control/`: `App.tsx`, `firstRun.ts`, `poses.ts`, `figure.ts`, `turntable.ts`, `sections/Model.tsx`;
+- `desktop/src/divora/theme.ts`;
+- `desktop/src-tauri/src/`: `kokoro_tts.rs`, `lib.rs` (`tts_synthesize`), `tray.rs`, `overlay_machine.rs`, `visit.rs`;
+- the desk's log from the M8 GPU runs of 18 December, for the covered card.
+
+## Appendix: index entry for `plans/README.md`
+
+> [20. A tour of Fritz](20-demo-tour.md) — a *Give a tour* button in Settings, and the same offer at the end of the setup that follows the installer. In about two and a half minutes he greets the person, shows his face and moods, his tome, quill, watch and spectral hands, rings each wallpaper card, hops to his desk card and back, says what he does elsewhere, and turns up close in a small panel that carries the captions and Back, Pause, Next and Stop. It is scripted and local: nothing is sent or changed, the person's own business ends it, and he goes back as he was. Slices T1–T5, after plan 18. Decisions 59–61 proposed.
