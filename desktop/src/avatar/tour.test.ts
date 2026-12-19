@@ -3,7 +3,7 @@
  * performed on a fake clock.
  */
 import { describe, expect, it } from "vitest";
-import { TOUR, bubbleLines, stepSeconds } from "../shared/tour";
+import { TOUR, bubbleLines, stepSeconds, wordsSeconds } from "../shared/tour";
 import type { ActName } from "./acts";
 import { TOUR_PREFIX, Tour, parseStep, tourTurn, type StepMessage, type TourKeys } from "./tour";
 import { isLocal } from "./state";
@@ -220,6 +220,60 @@ describe("the study", () => {
     expect(t.shows).toEqual({ card: null, fallback: false });
     expect(t.showsNow()).toBeNull();
     t.halt();
+    expect(t.showsNow()).toBeNull();
+  });
+});
+
+describe("the hop falling back", () => {
+  it("falls back once refused, and lasts long enough to read why", () => {
+    const t = tour();
+    const hop = TOUR.steps[index("hop")]!;
+    t.perform(msg("hop", 6));
+    expect(t.showsNow()).toBeNull();
+    t.tick(1, false);
+    t.fallBack();
+    expect(t.shows).toEqual({ card: null, fallback: true });
+    expect(t.showsNow()).toEqual({ turn: 6, card: null, fallback: true });
+    t.fallBack();
+    expect(t.showsNow()).toBeNull();
+    // Its own ten seconds are long enough to read it.
+    const want = Math.max(hop.seconds!, wordsSeconds(hop.fallbackCaption!)) + TOUR.pauseS;
+    const done = runToDone(t);
+    expect(done!.at + 1).toBeGreaterThanOrEqual(want - 1e-9);
+    expect(done!.at + 1).toBeLessThan(want + 0.1 + 1e-9);
+  });
+
+  it("lasts long enough to read a caption longer than the step", () => {
+    const t = tour();
+    t.perform(msg("hop", 2));
+    const long = { ...TOUR.steps[index("hop")]!, fallbackCaption: Array(60).fill("word").join(" ") };
+    // A step of the script as it might be: performed, then its caption read.
+    (t as unknown as { on: { step: typeof long } }).on.step = long;
+    t.fallBack();
+    const done = runToDone(t);
+    expect(done!.at).toBeGreaterThanOrEqual(60 / TOUR.wordsPerSecond + TOUR.pauseS - 1e-9);
+  });
+
+  it("counts the time to read it from when it falls back", () => {
+    const t = tour();
+    const hop = TOUR.steps[index("hop")]!;
+    t.perform(msg("hop", 3));
+    // Refused late in the step, as an answer can come up to ASK_S after.
+    t.tick(9, false);
+    t.fallBack();
+    const read = wordsSeconds(hop.fallbackCaption!) + TOUR.pauseS;
+    const done = runToDone(t);
+    expect(done!.at).toBeGreaterThanOrEqual(read - 1e-9);
+    expect(done!.at).toBeLessThan(read + 0.1 + 1e-9);
+  });
+
+  it("is nothing for a step with no fallback, or with none on", () => {
+    const t = tour();
+    t.fallBack();
+    expect(t.shows).toBeNull();
+    t.perform(msg("talk", 1));
+    t.fallBack();
+    expect(t.shows).toEqual({ card: null, fallback: false });
     expect(t.showsNow()).toBeNull();
   });
 });

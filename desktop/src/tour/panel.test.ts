@@ -42,6 +42,10 @@ describe("the panel's wire", () => {
     expect(parsePanelStatus(rung)).toEqual(rung);
     const fell = at(3, { phase: "step", step: STUDY + 1, card: null, fallback: true });
     expect(parsePanelStatus(fell)).toEqual(fell);
+    // His places on, as the tour began.
+    for (const placesOn of [[], ["gw2", "web"], ["discord", "web", "gw2", "google"]]) {
+      expect(parsePanelStatus(at(2, { placesOn }))?.placesOn).toEqual(placesOn);
+    }
     for (const bad of [
       null,
       [],
@@ -65,6 +69,12 @@ describe("the panel's wire", () => {
       { ...sample, phase: "step", step: STUDY, card: 3 },
       { ...sample, phase: "step", step: STUDY, card: undefined },
       { ...sample, phase: "step", step: 0, card: "clock" },
+      // Places: none known, or the script's, each once.
+      { ...sample, placesOn: undefined },
+      { ...sample, placesOn: "gw2" },
+      { ...sample, placesOn: ["nowhere"] },
+      { ...sample, placesOn: [3] },
+      { ...sample, placesOn: ["gw2", "gw2"] },
     ]) {
       expect(parsePanelStatus(bad), JSON.stringify(bad)).toBeNull();
     }

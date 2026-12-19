@@ -42,7 +42,7 @@ export function Panel(props: PanelProps) {
   const caption = () => {
     const s = step();
     const st = props.status();
-    return s === null ? null : captionOf(s, { card: st?.card ?? null, fallback: st?.fallback ?? false });
+    return s === null ? null : captionOf(s, { card: st?.card ?? null, fallback: st?.fallback ?? false, placesOn: st?.placesOn ?? null });
   };
   const count = () => {
     const n = at();

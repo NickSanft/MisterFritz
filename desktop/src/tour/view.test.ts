@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { TOUR, type TourStep } from "../shared/tour";
-import { PLACE_JOIN, captionOf, dots, keyPress, nextLabel, pauseLabel, stepLabel, type PanelKey } from "./view";
+import { MARK_JOIN, PLACE_JOIN, captionOf, dots, keyPress, nextLabel, pauseLabel, stepLabel, type PanelKey } from "./view";
 
 const step = (id: string): TourStep => TOUR.steps.find((s) => s.id === id)!;
 const key = (k: string, more: Partial<PanelKey> = {}): PanelKey => ({ key: k, ctrlKey: false, altKey: false, metaKey: false, repeat: false, onControl: false, ...more });
@@ -25,6 +25,31 @@ describe("a step's caption", () => {
     expect(captionOf(step("study"))).toBeNull();
     expect(captionOf({ ...step("elsewhere"), places: [] })).toBeNull();
     expect(captionOf({ ...step("elsewhere"), placeNames: { discord: "" } })).toBeNull();
+  });
+
+  it("marks each place on or in Settings where Fritz knows", () => {
+    const elsewhere = step("elsewhere");
+    const marked = (placesOn: readonly string[] | null) => captionOf(elsewhere, { card: null, fallback: false, placesOn });
+    expect(marked(["discord", "gw2"])).toBe(
+      [`Discord${MARK_JOIN}on`, `The web chat${MARK_JOIN}in Settings`, `Guild Wars 2${MARK_JOIN}on`, `Google${MARK_JOIN}in Settings`].join(PLACE_JOIN),
+    );
+    expect(marked([])).toBe(["Discord", "The web chat", "Guild Wars 2", "Google"].map((n) => `${n}${MARK_JOIN}in Settings`).join(PLACE_JOIN));
+    // Not known: named alone; and alone where the script has no marks.
+    expect(marked(null)).toBe(["Discord", "The web chat", "Guild Wars 2", "Google"].join(PLACE_JOIN));
+    expect(captionOf({ ...elsewhere, placeMarks: undefined }, { card: null, fallback: false, placesOn: ["gw2"] })).toBe(
+      ["Discord", "The web chat", "Guild Wars 2", "Google"].join(PLACE_JOIN),
+    );
+  });
+
+  it("fits the panel, whatever it shows: three lines of it at most", () => {
+    // About 48 of its characters to a line, 328 px over a 13 px character.
+    const all = TOUR.steps.flatMap((s) => [
+      captionOf(s),
+      captionOf(s, { card: null, fallback: true }),
+      captionOf(s, { card: null, fallback: false, placesOn: [] }),
+      ...(s.cards ?? []).map((card) => captionOf(s, { card, fallback: false })),
+    ]);
+    for (const c of all) if (c !== null) expect(c.length, c).toBeLessThanOrEqual(140);
   });
 
   it("is the study's card's own as it is rung, and none between", () => {

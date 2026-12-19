@@ -43,6 +43,9 @@ pub struct StepSpec {
     /// The card he visits.
     #[serde(default)]
     pub hop: Option<String>,
+    /// His other places, named.
+    #[serde(default)]
+    pub places: Vec<String>,
     /// His figure turns in the panel.
     #[serde(default)]
     pub up_close: bool,

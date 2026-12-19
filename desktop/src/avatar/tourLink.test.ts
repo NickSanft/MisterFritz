@@ -156,6 +156,10 @@ describe("his page, as main.ts carries the tour out", () => {
     const shows = tick.indexOf("  const shows = tour.showsNow();\n  if (shows !== null) void sendShows(instance, shows);\n");
     expect(shows).toBeGreaterThan(hopped);
     expect(shows).toBeLessThan(done);
+    // A refused hop makes the step fall back, before what it shows is told.
+    const fell = tick.indexOf("  if (tour.active && hop.refusedFor(tour.turn)) tour.fallBack();\n");
+    expect(fell).toBeGreaterThan(hopped);
+    expect(fell).toBeLessThan(shows);
     expect(tick).toContain("if (tourLeaving && !tourGoneTold && (dissolve === null || vanished)) {\n    tourGoneTold = true;\n    void sendTourGone(instance);\n  }");
     expect(tick.indexOf("void sendTourGone(instance);")).toBeGreaterThan(tick.indexOf("const vanished = dissolve?.vanished ?? false;"));
   });

@@ -291,6 +291,8 @@ describe("his hop to a card", () => {
   });
 
   it("does it where he stands when the shell won't let him go, once a turn", async () => {
+    // Nothing refused yet, for no turn either.
+    expect(page.hop.refusedFor(null)).toBe(false);
     page.refuse = "a fullscreen app covers the primary monitor";
     page.place = "desk";
     page.frame();
@@ -307,6 +309,10 @@ describe("his hop to a card", () => {
     page.frames(30);
     expect([page.sent, page.hop.gesture], "once a turn").toEqual([[], null]);
     expect(page.dissolve.whole).toBe(true);
+    // Refused for this turn alone: the tour's hop says so.
+    expect(page.hop.refusedFor(page.turn)).toBe(true);
+    expect(page.hop.refusedFor("t2")).toBe(false);
+    expect(page.hop.refusedFor(null)).toBe(false);
     // The next turn may go.
     page.turn = "t2";
     page.refuse = null;

@@ -132,6 +132,8 @@ export class Hop {
   private gesturing: { t: number; turn: string | null; begun: boolean } | null = null;
   /** He has made it over this visit's card, or can't. */
   private gestured = false;
+  /** The turn whose visit the shell refused. */
+  private refused: string | null = null;
 
   constructor(private readonly sends: HopSends) {}
 
@@ -195,6 +197,12 @@ export class Hop {
     this.marks.set(card, markOf(card, payload));
   }
 
+  /** The shell refused turn `turn`'s visit: he did it where he stands, or
+   * will (the tour's hop says it fell back). */
+  refusedFor(turn: string | null): boolean {
+    return turn !== null && this.refused === turn;
+  }
+
   /** The visit in the shell's status, as it changes. */
   status(v: VisitStatus | null): void {
     if (v !== null) {
@@ -254,6 +262,7 @@ export class Hop {
       if (this.asking !== asking) return;
       if (why === null) return; // the status says it is on
       this.asking = null;
+      this.refused = turn;
       this.play(turn);
     };
     this.sends.visit(card).then(answered, (e: unknown) => answered(e instanceof Error ? e.message : String(e)));

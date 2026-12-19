@@ -36,7 +36,16 @@ export interface PanelStatus {
   card: string | null;
   /** The step falls back, for what it can't show. */
   fallback: boolean;
+  /** Which of his other places are on, as the tour began; null when that
+   * isn't Fritz's to know (a brain the person runs). */
+  placesOn: string[] | null;
 }
+
+/** Every place the script names. */
+const PLACES: readonly string[] = TOUR.steps.flatMap((s) => s.places ?? []);
+
+const placesOk = (v: unknown): v is string[] | null =>
+  v === null || (Array.isArray(v) && v.every((p: unknown, i) => typeof p === "string" && PLACES.includes(p) && v.indexOf(p) === i));
 
 const count = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
 
@@ -53,8 +62,10 @@ export function parsePanelStatus(v: unknown): PanelStatus | null {
   const cards = o.step === null ? [] : (TOUR.steps[o.step as number]?.cards ?? []);
   if (o.card !== null && !(typeof o.card === "string" && cards.includes(o.card))) return null;
   if (o.step === null && o.fallback) return null;
+  if (!placesOk(o.placesOn)) return null;
+  const placesOn = o.placesOn === null ? null : [...o.placesOn];
   const { phase, step, paused, spoken, card, fallback } = o as { phase: TourPhase; step: number | null; paused: boolean; spoken: boolean; card: string | null; fallback: boolean };
-  return { seq: o.seq, phase, step, steps: o.steps, paused, spoken, card, fallback };
+  return { seq: o.seq, phase, step, steps: o.steps, paused, spoken, card, fallback, placesOn };
 }
 
 /** What the panel shows after hearing `next`: it, unless what it has is

@@ -229,7 +229,8 @@
     "paused": false,
     "spoken": false,
     "card": null,
-    "fallback": false
+    "fallback": false,
+    "placesOn": null
   },
   "tourPresses": [
     "next",

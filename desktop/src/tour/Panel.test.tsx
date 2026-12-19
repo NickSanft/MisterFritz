@@ -11,7 +11,7 @@ import { PANEL_TITLE, Panel, SOUND_LABEL, STARTING } from "./Panel";
 import { captionOf } from "./view";
 
 const N = TOUR.steps.length;
-const status = (more: Partial<PanelStatus> = {}): PanelStatus => ({ seq: 1, phase: "step", step: 0, steps: N, paused: false, spoken: true, card: null, fallback: false, ...more });
+const status = (more: Partial<PanelStatus> = {}): PanelStatus => ({ seq: 1, phase: "step", step: 0, steps: N, paused: false, spoken: true, card: null, fallback: false, placesOn: null, ...more });
 
 function mount(first: PanelStatus | null = status(), keeps = true) {
   const [st, setSt] = createSignal<PanelStatus | null>(first);
@@ -150,6 +150,9 @@ describe("what the panel shows", () => {
     const elsewhere = TOUR.steps.findIndex((s) => s.id === "elsewhere");
     p.setSt(status({ step: elsewhere }));
     expect(now).toHaveTextContent("Discord");
+    expect(now).not.toHaveTextContent("in Settings");
+    p.setSt(status({ step: elsewhere, placesOn: ["gw2"] }));
+    expect(now).toHaveTextContent("Discord: in Settings · The web chat: in Settings · Guild Wars 2: on · Google: in Settings");
     // The study: each card's line as it is rung, and its fallback.
     const studyAt = TOUR.steps.findIndex((s) => s.id === "study");
     const study = TOUR.steps[studyAt]!;

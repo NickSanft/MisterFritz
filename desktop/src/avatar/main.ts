@@ -605,6 +605,8 @@ const loop = new PacedLoop((dt) => {
     whole: dissolve?.whole ?? true,
     doing: director.current,
   });
+  // The shell refused the tour's hop: the step falls back.
+  if (tour.active && hop.refusedFor(tour.turn)) tour.fallBack();
   // What the step shows, for the panel and the study's ring, as it changes;
   // said before the step is done, which would make it an older turn's.
   const shows = tour.showsNow();

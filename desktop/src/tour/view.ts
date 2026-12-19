@@ -3,7 +3,8 @@
  * and what its keys do. Pure; the panel's page draws it.
  *
  * - **The caption** is the step's own. Where it has none, its places stand
- *   in, by name (which of them are on comes with T4's second part). The
+ *   in, by name, each marked on or in Settings where Fritz knows (he runs
+ *   the brain). The
  *   study's is each card's own as it is rung, and none between. A step that
  *   falls back shows its fallback caption instead. Moods has none: its
  *   title alone.
@@ -22,10 +23,15 @@ export type Press = (typeof PRESSES)[number];
 /** Between the names of the places he is elsewhere. */
 export const PLACE_JOIN = " · ";
 
+/** Between a place's name and its mark. */
+export const MARK_JOIN = ": ";
+
 /** What a step shows now, as the shell has it. */
 export interface Showing {
   card: string | null;
   fallback: boolean;
+  /** Which of his places are on; none known, they go unmarked. */
+  placesOn?: readonly string[] | null;
 }
 
 const NOTHING: Showing = Object.freeze({ card: null, fallback: false });
@@ -38,7 +44,13 @@ export function captionOf(step: TourStep, showing: Showing = NOTHING): string | 
   const card = showing.card === null ? undefined : step.cardCaptions?.[showing.card];
   if (card) return card;
   if (step.caption !== null) return step.caption;
-  const names = (step.places ?? []).map((p) => step.placeNames?.[p]).filter((n): n is string => typeof n === "string" && n !== "");
+  const on = showing.placesOn ?? null;
+  const marks = step.placeMarks;
+  const names = (step.places ?? []).flatMap((p) => {
+    const name = step.placeNames?.[p];
+    if (typeof name !== "string" || name === "") return [];
+    return [on === null || !marks ? name : `${name}${MARK_JOIN}${on.includes(p) ? marks.on : marks.off}`];
+  });
   return names.length > 0 ? names.join(PLACE_JOIN) : null;
 }
 

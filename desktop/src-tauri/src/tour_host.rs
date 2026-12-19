@@ -33,6 +33,11 @@
 //!   another window covers (none with the scene off, so it falls back); his page says which it rings as it goes
 //!   (`avatar_tour_shows`), and the scene rings each in turn
 //!   (`wallpaper:spotlight`), the panel showing its caption.
+//! - **Elsewhere** (T4): which of his other places are on, read as a tour
+//!   starts from his brain's own settings, only when Fritz runs his brain
+//!   (`brain.hosted`); a brain the person runs is theirs, and its places
+//!   are named without a mark. Never a token, a password or an id: on or
+//!   not, no more.
 //!
 //! Nothing of his lines is logged: only that a step began, and why the
 //! tour stopped.
@@ -115,15 +120,56 @@ pub struct PanelStatus {
     /// The card rung now, and whether the step falls back (T4).
     pub card: Option<&'static str>,
     pub fallback: bool,
+    /// Which of his other places are on, as the tour began; none when
+    /// that isn't Fritz's to know.
+    pub places_on: Option<Vec<&'static str>>,
 }
 
-fn panel_of(s: tour::TourStatus, seq: u64, spoken: bool) -> PanelStatus {
-    PanelStatus { seq, phase: s.phase, step: s.step, steps: s.steps, paused: s.paused, spoken, card: s.card, fallback: s.fallback }
+fn panel_of(s: tour::TourStatus, seq: u64, spoken: bool, places_on: Option<Vec<&'static str>>) -> PanelStatus {
+    PanelStatus { seq, phase: s.phase, step: s.step, steps: s.steps, paused: s.paused, spoken, card: s.card, fallback: s.fallback, places_on }
 }
 
 /// `s` as a change: numbered after every status before it.
 fn numbered(s: tour::TourStatus, spoken: bool) -> PanelStatus {
-    panel_of(s, SEQ.fetch_add(1, Ordering::SeqCst) + 1, spoken)
+    panel_of(s, SEQ.fetch_add(1, Ordering::SeqCst) + 1, spoken, places().clone())
+}
+
+/// His other places, by the script's names, in its order.
+pub const PLACES: [&str; 4] = ["discord", "web", "gw2", "google"];
+
+/// Which of his places are on, as the tour began.
+static PLACES_ON: Mutex<Option<Vec<&'static str>>> = Mutex::new(None);
+
+fn places() -> std::sync::MutexGuard<'static, Option<Vec<&'static str>>> {
+    PLACES_ON.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A switch of his settings `env` that is on, as his brain reads it
+/// (fritz_utils.py: `1`, `true` or `yes`, any case; an unquoted value's
+/// spaces are dropped as it is read, a quoted one's kept).
+fn switched_on(env: &str, name: &str) -> bool {
+    crate::env_file::get(env, name).is_some_and(|v| ["1", "true", "yes"].contains(&v.to_lowercase().as_str()))
+}
+
+/// Which of his places his settings `env` have on, `discord` whether his
+/// bot has a token: the web chat with a password for it, Guild Wars 2 and
+/// Google with their switches. Pure.
+fn places_on(env: &str, discord: bool) -> Vec<&'static str> {
+    let web = crate::env_file::get(env, "CHAT_PASSWORD").is_some_and(|p| !p.is_empty());
+    let on = [discord, web, switched_on(env, "GW2_ENABLED"), switched_on(env, "GOOGLE_MCP_ENABLED")];
+    PLACES.into_iter().zip(on).filter_map(|(p, on)| on.then_some(p)).collect()
+}
+
+/// Which of his places are on now: his own brain's settings, read only
+/// when he runs it.
+fn places_now() -> Option<Vec<&'static str>> {
+    if !crate::settings::get().brain.hosted {
+        return None;
+    }
+    let home = crate::brain_host::home();
+    let env = crate::env_file::read(&home).unwrap_or_default();
+    let discord = matches!(crate::secrets::discord(&home), crate::secrets::Discord::Token(_));
+    Some(places_on(&env, discord))
 }
 
 /// The panel's buttons and keys, by the names its page gives them.
@@ -208,6 +254,10 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     let settings_open = app
         .get_webview_window(crate::CONTROL_LABEL)
         .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(true));
+    // Read only for a tour about to begin, never under the tour's lock.
+    if lock().phase() == Phase::Idle {
+        *places() = places_now();
+    }
     if !step(app, Input::Start { hidden, settings_open }) {
         return Err(ON_ALREADY.to_owned());
     }
@@ -276,7 +326,7 @@ pub fn step(app: &AppHandle, input: Input) -> bool {
 /// Where the tour stands now, for the panel's page as it asks.
 pub fn panel_status() -> PanelStatus {
     let core = lock();
-    panel_of(core.status(), SEQ.load(Ordering::SeqCst), crate::settings::get().tour.spoken)
+    panel_of(core.status(), SEQ.load(Ordering::SeqCst), crate::settings::get().tour.spoken, places().clone())
 }
 
 /// A press of the panel's: `what` is one of `press_input`'s names.
@@ -457,7 +507,7 @@ mod tests {
             assert_eq!(e[key], name, "{key}");
         }
         let status = TourCore::new(13).status();
-        assert_eq!(serde_json::to_value(panel_of(status, 4, false)).unwrap(), f["tourPanelSample"]);
+        assert_eq!(serde_json::to_value(panel_of(status, 4, false, None)).unwrap(), f["tourPanelSample"]);
         let presses: Vec<&str> = f["tourPresses"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
         for p in &presses {
             assert!(press_input(p).is_some(), "{p}");
@@ -508,7 +558,8 @@ mod tests {
         assert!(after.find("carry(app, e);").unwrap() < after.find("tell_panel(app, &p);").unwrap(), "told once carried");
         assert_eq!(step.matches("settings::get()").count(), 1, "the sound read once, under the lock: {step}");
         let asked = body("pub fn panel_status(");
-        assert!(asked.contains("let core = lock();\n    panel_of(core.status(), SEQ.load(Ordering::SeqCst), crate::settings::get().tour.spoken)"), "{asked}");
+        assert!(asked.contains("let core = lock();\n    panel_of(core.status(), SEQ.load(Ordering::SeqCst), crate::settings::get().tour.spoken, places().clone())"), "{asked}");
+        assert!(body("fn numbered(").contains("panel_of(s, SEQ.fetch_add(1, Ordering::SeqCst) + 1, spoken, places().clone())"));
         let carry = body("fn carry(");
         assert!(carry.contains("let cards = tour::steps().get(step).map(|s| shown(app, &s.cards)).unwrap_or_default();\n            emit(app, STEP_EVENT, StepPayload { step, turn, paused, spoken: s.tour.spoken, keys: keys_of(&s.hotkeys), cards });"), "{carry}");
         // Each card rung where it is now, on the primary's scene.
@@ -518,18 +569,55 @@ mod tests {
         let sound = body("pub fn sound_set(");
         assert!(sound.contains("let core = lock();\n        numbered(core.status(), crate::settings::get().tour.spoken)\n    };\n    emit(app, SOUND_EVENT, p.spoken);\n    tell_panel(app, &p);"), "{sound}");
         let start = body("pub fn start(");
-        assert!(start.contains(".is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(true));\n    if !step(app, Input::Start { hidden, settings_open }) {"), "{start}");
+        assert!(start.contains(".is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(true));\n    // Read only for a tour about to begin"), "{start}");
         assert!(body("fn tell_panel(").contains("app.emit_to(crate::tour_panel::LABEL, PANEL_EVENT, p)"));
+    }
+
+    /// Which of his places are on, from his settings as his brain reads
+    /// them; nothing of their values goes further.
+    #[test]
+    fn his_places_are_on_as_his_settings_say() {
+        assert_eq!(places_on("", false), Vec::<&str>::new());
+        assert_eq!(places_on("", true), ["discord"]);
+        let all = "CHAT_PASSWORD=x\nGW2_ENABLED=Yes\nGOOGLE_MCP_ENABLED=1\n";
+        assert_eq!(places_on(all, true), PLACES);
+        assert_eq!(places_on("GW2_ENABLED=true\n", false), ["gw2"]);
+        assert_eq!(places_on("GOOGLE_MCP_ENABLED=TRUE\n", false), ["google"]);
+        assert_eq!(places_on("CHAT_PASSWORD=secret\n", false), ["web"]);
+        for off in ["CHAT_PASSWORD=\n", "CHAT_PASSWORD=  \n", "GW2_ENABLED=on\n", "GW2_ENABLED=0\n", "GOOGLE_MCP_ENABLED=false\n", "# GW2_ENABLED=1\n"] {
+            assert_eq!(places_on(off, false), Vec::<&str>::new(), "{off:?}");
+        }
+        // As his brain reads them: an unquoted value's spaces dropped, a
+        // quoted one's kept (a password of spaces is one).
+        assert_eq!(places_on("GW2_ENABLED= yes \nCHAT_PASSWORD=\"  \"\n", false), ["web", "gw2"]);
+        assert_eq!(places_on("GW2_ENABLED=\" yes\"\n", false), Vec::<&str>::new());
+        // The last that counts, as his brain reads it.
+        assert_eq!(places_on("GW2_ENABLED=1\nGW2_ENABLED=no\n", false), Vec::<&str>::new());
+        // His places are the script's, in its order.
+        let script: Vec<&str> = tour::steps().iter().flat_map(|s| s.places.iter().map(String::as_str)).collect();
+        assert_eq!(script, PLACES);
+        // Read only when he runs his brain, as a tour starts, and only while
+        // none is on.
+        let src = include_str!("tour_host.rs").replace("\r\n", "\n");
+        let now = &src[src.find("fn places_now(").unwrap()..];
+        assert!(now.contains("if !crate::settings::get().brain.hosted {\n        return None;\n    }"), "{now}");
+        let start = &src[src.find("pub fn start(").unwrap()..];
+        let start = &start[..start.find("\n}\n").unwrap()];
+        assert!(start.contains("if lock().phase() == Phase::Idle {\n        *places() = places_now();\n    }\n    if !step(app, Input::Start { hidden, settings_open }) {"), "{start}");
     }
 
     /// The panel hears the card rung and the fallback as the tour has them.
     #[test]
     fn the_panel_hears_what_the_step_shows() {
         let s = tour::TourStatus { phase: "step", step: Some(7), steps: 13, paused: false, card: Some("desk"), fallback: true };
-        let p = panel_of(s, 9, true);
+        let p = panel_of(s, 9, true, None);
         assert_eq!((p.card, p.fallback, p.step, p.seq), (Some("desk"), true, Some(7), 9));
         let json = serde_json::to_value(&p).unwrap();
         assert_eq!((json["card"].clone(), json["fallback"].clone()), (json!("desk"), json!(true)));
+        // And his places as the tour began.
+        let p = panel_of(tour::TourStatus { phase: "idle", step: None, steps: 13, paused: false, card: None, fallback: false }, 1, false, Some(vec!["web", "gw2"]));
+        assert_eq!(p.places_on, Some(vec!["web", "gw2"]));
+        assert_eq!(serde_json::to_value(&p).unwrap()["placesOn"], json!(["web", "gw2"]));
     }
 
     /// The cards his page names are his cards, by their names.

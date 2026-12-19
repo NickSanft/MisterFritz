@@ -17,13 +17,16 @@
  *   rung TOUR.ringS seconds in turn; with none on show the step falls back
  *   (the panel shows its fallback caption, for as long as it takes to
  *   read). What it shows is told the shell as it changes.
+ * - **Falling back** for the hop: the shell refused his visit, so he snaps
+ *   where he stands, and the step falls back too, lasting at least as long
+ *   from then as its fallback caption takes to read.
  * - **Done**: once its acts, its words, its cards and its own length have all
  *   had their time, and the pause after, and he is home from any hop, the
  *   turn is told once. Paused, its time stands still.
  *
  * A turn handed out anew (Back, or a step played again) begins it again.
  */
-import { TOUR, fill, stepSeconds, type Daypart, type TourStep } from "../shared/tour";
+import { TOUR, fill, stepSeconds, wordsSeconds, type Daypart, type TourStep } from "../shared/tour";
 import type { MoodName } from "../shared/protocol";
 import { ACT_NAMES, type ActName } from "./acts";
 
@@ -165,6 +168,16 @@ export class Tour {
     if (!on || !s || (s.card === on.told.card && s.fallback === on.told.fallback)) return null;
     on.told = s;
     return { turn: on.n, ...s };
+  }
+
+  /** The step falls back from now on, if it can (it has a fallback
+   * caption), and lasts long enough from now to read it. */
+  fallBack(): void {
+    const on = this.on;
+    const caption = on?.step.fallbackCaption;
+    if (!on || !caption || on.fallback) return;
+    on.fallback = true;
+    on.seconds = Math.max(on.seconds, this.t + wordsSeconds(caption) + TOUR.pauseS);
   }
 
   /** Held: the step's time stands still. */
