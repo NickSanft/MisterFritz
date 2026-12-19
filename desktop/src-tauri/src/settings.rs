@@ -109,6 +109,8 @@ pub struct Settings {
     pub first_run: FirstRun,
     /// Plan 19 (I8): newer versions of him.
     pub updates: Updates,
+    /// Plan 20: the tour of him.
+    pub tour: Tour,
     pub diagnostics: Diagnostics,
 }
 
@@ -126,6 +128,7 @@ impl Default for Settings {
             autostart: Autostart::default(),
             first_run: FirstRun::default(),
             updates: Updates::default(),
+            tour: Tour::default(),
             diagnostics: Diagnostics::default(),
         }
     }
@@ -362,6 +365,21 @@ pub struct Updates {
 impl Default for Updates {
     fn default() -> Self {
         Self { look: true }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Tour {
+    /// He says his lines aloud, where his voice is installed: the first
+    /// run's tickbox, and the tour panel's sound toggle, which keeps what it
+    /// is set to here. On until either says not.
+    pub spoken: bool,
+}
+
+impl Default for Tour {
+    fn default() -> Self {
+        Self { spoken: true }
     }
 }
 
@@ -1688,6 +1706,20 @@ mod tests {
         assert!(old.updates.look);
         assert!(!with_value(&s, "updates.look", json!(false)).unwrap().updates.look);
         assert!(with_value(&s, "updates.look", json!("no")).is_err());
+    }
+
+    /// He says the tour's lines until told not to, a file from before the
+    /// tour among them.
+    #[test]
+    fn he_speaks_the_tours_lines_until_told_not_to() {
+        let s = Settings::default();
+        assert!(s.tour.spoken);
+        let old: Settings = serde_json::from_value(json!({ "version": 2 })).unwrap();
+        assert!(old.tour.spoken);
+        let quiet = with_value(&s, "tour.spoken", json!(false)).unwrap();
+        assert!(!quiet.tour.spoken);
+        assert_eq!(serde_json::to_value(&quiet).unwrap()["tour"], json!({ "spoken": false }));
+        assert!(with_value(&s, "tour.spoken", json!("no")).is_err());
     }
 
     /// Where the first run stands is the page's to say and to forget; a step

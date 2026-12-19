@@ -2,7 +2,8 @@
 //! whether a window covers it, as pure functions over what Windows says,
 //! and `plan`, which asks them in turn. The shell plans before it steps
 //! the ask (`avatar_visit`); the walk over the real windows is
-//! `windows_ext::card_cover`.
+//! `windows_ext::card_cover`. The tour's panel is placed clear of him and
+//! of the cards by `panel_spot` (plan 20, T3).
 
 use crate::overlay_machine::Side;
 use crate::windows_ext::{intersects, passes_clicks, Bounds};
@@ -58,6 +59,67 @@ pub fn spot_beside(card: Bounds, window: Bounds, body: Bounds, work: Bounds, sca
         let at = Bounds { left: x + left, top: y + top, right: x + right, bottom: y + bottom };
         (!intersects(at, card)).then_some((x, y))
     })
+}
+
+/// Where the tour's panel goes (plan 20, T3): its top-left corner, in
+/// physical pixels, wholly on `work` (the work area of his monitor) where it
+/// fits, and clear of his window `him` and of every card in `cards` where it
+/// can be. `size` is the panel's, in physical pixels; `scale` the work
+/// area's pixels to a CSS pixel. One window over a card refuses every visit
+/// to it, so the panel never lies over one if any place is clear.
+///
+/// Tried in turn: beside him on the side facing the middle of the work
+/// area, its foot level with his; the other side; above him, centred on
+/// him; the work area's corners, top first; the middles of its top and
+/// bottom. Each is `GAP` off him and in from the work area's edges where
+/// there is room. The first clear of him and of the cards is taken; with
+/// none clear, the one that overlaps them least, the earlier on a tie.
+/// Pure.
+// The shell opens the panel with it in T3's second commit.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn panel_spot(size: (i32, i32), him: Bounds, cards: &[Bounds], work: Bounds, scale: f64) -> (i32, i32) {
+    let (w, h) = (size.0.max(0), size.1.max(0));
+    let gap = scaled(GAP, scale);
+    // Into the work area, `gap` in from its edges where there is room;
+    // flush with its start where it doesn't fit.
+    let fit = |v: i32, len: i32, lo: i32, hi: i32| -> i32 {
+        let room = if hi - lo - len >= 2 * gap { gap } else { 0 };
+        v.clamp(lo + room, (hi - room - len).max(lo + room))
+    };
+    let middle = |a: i32, b: i32, len: i32| -> i32 {
+        let twice = i64::from(a) + i64::from(b) - i64::from(len);
+        i32::try_from(twice.div_euclid(2)).unwrap_or(a)
+    };
+    let to_right = i64::from(him.left) + i64::from(him.right) < i64::from(work.left) + i64::from(work.right);
+    let right_of = (him.right.saturating_add(gap), him.bottom - h);
+    let left_of = (him.left.saturating_sub(gap).saturating_sub(w), him.bottom - h);
+    let (first, second) = if to_right { (right_of, left_of) } else { (left_of, right_of) };
+    let tries = [
+        first,
+        second,
+        (middle(him.left, him.right, w), him.top.saturating_sub(gap).saturating_sub(h)),
+        (work.left, work.top),
+        (work.right - w, work.top),
+        (work.left, work.bottom - h),
+        (work.right - w, work.bottom - h),
+        (middle(work.left, work.right, w), work.top),
+        (middle(work.left, work.right, w), work.bottom - h),
+    ];
+    let area = |a: Bounds, b: Bounds| -> i64 {
+        let x = i64::from(a.right.min(b.right)) - i64::from(a.left.max(b.left));
+        let y = i64::from(a.bottom.min(b.bottom)) - i64::from(a.top.max(b.top));
+        if x > 0 && y > 0 { x * y } else { 0 }
+    };
+    // The first of the least overlap: the first clear one, where one is.
+    tries
+        .into_iter()
+        .map(|(x, y)| {
+            let at = (fit(x, w, work.left, work.right), fit(y, h, work.top, work.bottom));
+            let panel = Bounds { left: at.0, top: at.1, right: at.0 + w, bottom: at.1 + h };
+            (at, area(panel, him) + cards.iter().map(|&c| area(panel, c)).sum::<i64>())
+        })
+        .min_by_key(|&(_, over)| over)
+        .map_or((work.left, work.top), |(at, _)| at)
 }
 
 /// A top-level window, as the cover walk reads it: each read made only when
@@ -343,6 +405,95 @@ mod tests {
     /// Where his body would be with his window at `at`.
     fn body_at(at: (i32, i32)) -> Bounds {
         b(at.0 + 120, at.1 + 100, at.0 + 280, at.1 + 580)
+    }
+
+    /// The tour's panel, 360 by 220 at 100%.
+    const PANEL: (i32, i32) = (360, 220);
+
+    fn panel_at(at: (i32, i32)) -> Bounds {
+        b(at.0, at.1, at.0 + PANEL.0, at.1 + PANEL.1)
+    }
+
+    #[test]
+    fn the_panel_stands_beside_him_clear_of_every_card() {
+        // Him on the right: the panel on his left, 12 px off, its foot level
+        // with his.
+        let at = panel_spot(PANEL, WINDOW, &[], WORK, 1.0);
+        assert_eq!(at, (1500 - 12 - 360, 1000 - 220));
+        // Him on the left: on his right.
+        let left = b(100, 400, 500, 1000);
+        assert_eq!(panel_spot(PANEL, left, &[], WORK, 1.0), (512, 780));
+        // A card there, and his other side off the work area (kept 12 px
+        // in, it would lie over him): above him, centred on him.
+        let near = b(1000, 700, 1300, 900);
+        let at = panel_spot(PANEL, left, &[b(520, 700, 700, 900)], WORK, 1.0);
+        assert_eq!(at, (120, 400 - 12 - 220));
+        // Room on both sides: the one facing the work area's middle, the
+        // left when he is on it.
+        assert_eq!(panel_spot(PANEL, b(800, 400, 1200, 1000), &[], WORK, 1.0), (428, 780));
+        assert_eq!(panel_spot(PANEL, b(700, 400, 1100, 1000), &[], WORK, 1.0), (1112, 780));
+        assert_eq!(panel_spot(PANEL, b(760, 400, 1160, 1000), &[], WORK, 1.0), (388, 780));
+        // A card on the side facing the middle, room on the other: there.
+        assert_eq!(panel_spot(PANEL, b(800, 400, 1200, 1000), &[b(500, 800, 700, 900)], WORK, 1.0), (1212, 780));
+        // Both sides taken: above him, centred on him.
+        let at = panel_spot(PANEL, WINDOW, &[near, b(1910, 0, 1920, 10)], WORK, 1.0);
+        assert_eq!(at, (1520, 400 - 12 - 220));
+        // Above him taken too: the work area's top-left corner, then its
+        // top-right.
+        let at = panel_spot(PANEL, WINDOW, &[near, b(1500, 240, 1900, 300)], WORK, 1.0);
+        assert_eq!(at, (12, 12));
+        let at = panel_spot(PANEL, WINDOW, &[near, b(1500, 240, 1900, 300), b(0, 0, 400, 260)], WORK, 1.0);
+        assert_eq!(at, (1548, 12));
+        // Him high in the middle, his sides and the top corners taken: the
+        // bottom-left corner, then the bottom-right.
+        let high = b(800, 100, 1100, 500);
+        let mut taken = vec![b(0, 0, 400, 260), b(1500, 0, 1920, 300), b(1200, 300, 1300, 400), b(500, 300, 600, 400)];
+        assert_eq!(panel_spot(PANEL, high, &taken, WORK, 1.0), (12, 800));
+        taken.push(b(0, 900, 100, 1000));
+        assert_eq!(panel_spot(PANEL, high, &taken, WORK, 1.0), (1548, 800));
+        // The corners as well: the top's middle, then the bottom's.
+        let low = b(1300, 900, 1400, 950);
+        let corners = [b(0, 0, 400, 260), b(1500, 0, 1920, 300), b(0, 800, 400, 1032), low, b(1500, 100, 1900, 300)];
+        assert_eq!(panel_spot(PANEL, WINDOW, &corners, WORK, 1.0), (780, 12));
+        let mut more = corners.to_vec();
+        more.push(b(700, 0, 1200, 250));
+        assert_eq!(panel_spot(PANEL, WINDOW, &more, WORK, 1.0), (780, 1032 - 12 - 220));
+        // Never clear: the place that overlaps least.
+        let everywhere = b(0, 0, 1920, 1032);
+        let at = panel_spot(PANEL, WINDOW, &[everywhere], WORK, 1.0);
+        assert_eq!(at, (1500 - 12 - 360, 780), "all overlap the card alike: the first, clear of him");
+        // Clear of him always beats lying over him.
+        for (cards, at) in [(vec![], at), (vec![near], panel_spot(PANEL, WINDOW, &[near], WORK, 1.0))] {
+            let panel = panel_at(at);
+            assert!(!intersects(panel, WINDOW), "{at:?}");
+            assert!(cards.iter().all(|&c| !intersects(panel, c)), "{at:?}");
+        }
+    }
+
+    #[test]
+    fn the_panel_stays_on_the_work_area() {
+        // Him low and to the right, on a work area not at the origin: the
+        // panel's foot is kept 12 px up from the work area's.
+        let work = b(-1920, 40, 0, 1080);
+        let him = b(-500, 600, -100, 1200);
+        let at = panel_spot(PANEL, him, &[], work, 1.0);
+        assert_eq!(at, (-500 - 12 - 360, 1080 - 12 - 220));
+        // The gap grows with the scale: 18 at 150%.
+        let at = panel_spot(PANEL, WINDOW, &[], WORK, 1.5);
+        assert_eq!(at, (1500 - 18 - 360, 780));
+        // No room for the gap: flush with the edges nearest where it would be.
+        let tight = b(0, 0, 370, 230);
+        assert_eq!(panel_spot(PANEL, b(1000, 0, 1100, 100), &[], tight, 1.0), (10, 0));
+        // Room for the gap exactly: kept 12 px in.
+        let snug = b(0, 0, 384, 244);
+        assert_eq!(panel_spot(PANEL, b(1000, 0, 1100, 100), &[], snug, 1.0), (12, 12));
+        // Bigger than the work area: its top-left corner.
+        assert_eq!(panel_spot((4000, 3000), WINDOW, &[], WORK, 1.0), (0, 0));
+        // Every place it picks is on the work area when it fits.
+        for him in [WINDOW, b(0, 0, 400, 600), b(800, 200, 1200, 800), b(1500, -300, 1900, 300), b(-200, 500, 200, 1100)] {
+            let p = panel_at(panel_spot(PANEL, him, &[], WORK, 1.0));
+            assert!(p.left >= WORK.left && p.top >= WORK.top && p.right <= WORK.right && p.bottom <= WORK.bottom, "{him:?} -> {p:?}");
+        }
     }
 
     #[test]
