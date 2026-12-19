@@ -448,6 +448,19 @@ class TestTheTargetHeld(LegendaryCase):
             with self.subTest(answer=answer):
                 self.assertEqual(self.plan("sunblade"), "Sunblade is yours already: it is in your legendary armory.")
 
+    def test_said_first_when_the_goal_is_another(self):
+        """JUST_RUN goes first in these answers too."""
+        self.assertIsNotNone(gw2_store.set_goal("discord-1", "Banner"))
+        flags = _Flags()
+        flags.gw2_asked = ("/gw2 legendary", "sunblade", None)
+        just = ("For Sunblade, which they just ran /gw2 legendary for. Their saved goal is Banner: for that, call "
+                "gw2_legendary with its name.\n")
+        self.answer("/v2/account/legendaryarmory", _ok([{"id": 1, "count": 1}]))
+        self.assertEqual(self.plan(None, flags), just + "Sunblade is yours already: it is in your legendary armory.")
+        self.answer("/v2/account/legendaryarmory", _ok([]))
+        self.answer("/v2/account/bank", _ok([{"id": 1, "count": 1}]))
+        self.assertEqual(self.plan(None, flags), just + "You hold Sunblade already.")
+
     def test_held_but_not_in_the_armory(self):
         self.answer("/v2/account/bank", _ok([{"id": 1, "count": 1}]))
         self.assertEqual(self.plan("sunblade"), "You hold Sunblade already.")
@@ -542,8 +555,11 @@ class TestANameItCannotPlan(LegendaryCase):
         self.assertTrue(self.said("sunblade shard").startswith("My recipe data"))
 
     def test_no_name(self):
-        # And no goal saved (L5).
-        self.assertEqual(self.said("   "), gw2_tools.NO_GOAL)
+        # And no goal saved (L5): the model is told to call again.
+        self.assertEqual(self.said("   "), gw2_tools.NAME_IT)
+        self.assertEqual(self.requests, [])
+        # /gw2 legendary asks the person.
+        self.assertEqual(gw2_tools.legendary("discord-1", None, None, called="/gw2 legendary"), gw2_tools.NO_GOAL)
         self.assertEqual(self.requests, [])
 
     def test_recipe_data_it_cannot_read(self):
@@ -1108,6 +1124,30 @@ class TestASet(SetsCase):
                          "Dawn Guard armor comes in light and heavy: ask again with its weight.")
         self.assertEqual(self.paths(), ["/v2/items"])
 
+    def test_the_set_just_run_with_its_weight(self):
+        heavy = self.plan("dawn guard", weight="heavy")
+        self.assertNotIn("ask again with its weight", heavy)
+        light = self.plan("dawn guard", weight="light")
+        self.assertNotIn("ask again with its weight", light)
+        self.assertNotEqual(light, heavy)
+        flags = _Flags()
+        flags.gw2_asked = ("/gw2 legendary", "Dawn Guard", "heavy")
+        self.assertEqual(self.plan(None, flags), heavy)
+        self.assertEqual(self.plan(None, flags, weight="light"), light)        # a weight given now wins
+        flags.gw2_asked = ("/gw2 legendary", "Dawn Guard", None)
+        self.assertEqual(self.plan(None, flags, weight="heavy"), heavy)        # none with it: the model's
+        self.assertEqual(self.plan(None, flags), self.plan("dawn guard"))      # neither: asked for
+        # Its goal another weight: said first, by the set's title.
+        self.assertIsNotNone(gw2_store.set_goal("discord-1", "Dawn Guard", "light"))
+        flags.gw2_asked = ("/gw2 legendary", "Dawn Guard", "heavy")
+        self.assertEqual(self.plan(None, flags), "For the heavy Dawn Guard set, which they just ran /gw2 legendary "
+                                                 "for. Their saved goal is the light Dawn Guard set: for that, call "
+                                                 "gw2_legendary with its name.\n" + heavy)
+        self.assertEqual(self.plan(None, flags, weight="light"), light)        # the goal itself
+        # Neither weight, and the goal that set: asked for, nothing said first.
+        flags.gw2_asked = ("/gw2 legendary", "dawn guard", None)
+        self.assertEqual(self.plan(None, flags), self.plan("dawn guard"))
+
     def test_the_whole_name_wins_and_several_are_named(self):
         said, found = gw2_tools._legendary_target("dawn guard", " Heavy ")
         self.assertEqual((said, found[1].roots, found[2]),
@@ -1169,6 +1209,13 @@ class TestASet(SetsCase):
                          "Guard Pauldrons (your legendary armory), Sublime Dawn Guard Breastplate (your legendary "
                          "armory), Dawn Guard Gauntlets (your legendary armory), Dawn Guard Tassets (your legendary "
                          "armory), Dawn Guard Greaves (held).")
+        self.assertIsNotNone(gw2_store.set_goal("discord-1", "Dawn Guard", "light"))
+        flags = _Flags()
+        flags.gw2_asked = ("/gw2 legendary", "Dawn Guard", "heavy")
+        self.assertTrue(self.plan(None, flags).startswith(
+            "For the heavy Dawn Guard set, which they just ran /gw2 legendary for. Their saved goal is the light Dawn "
+            "Guard set: for that, call gw2_legendary with its name.\nThe heavy Dawn Guard set is yours already: "
+            "Dawn Guard Helm (your legendary armory)"))
 
     def test_a_piece_it_cannot_plan(self):
         def stuck(data):
@@ -1619,15 +1666,60 @@ class TestTheGoal(LegendaryCase):
     def test_none_saved(self):
         self.assertEqual(self.goal(), gw2_tools.NO_GOAL_SAVED)
         self.assertEqual(self.goal(clear=True), gw2_tools.NO_GOAL_SAVED)
-        self.assertEqual(self.plan(None), gw2_tools.NO_GOAL)
+        self.assertEqual(self.plan(None), gw2_tools.NAME_IT)
         self.assertEqual(self.requests, [])
+
+    def test_the_one_just_run_with_the_command(self):
+        """Given no name, just after the person ran /gw2 legendary for one
+        (turn_flags.gw2_asked): that one, over a goal saved. With thinking
+        off, Gemma 4 was told "Which legendary?" after "this legendary"
+        five times in five."""
+        named = self.plan("Banner")
+        self.assertTrue(named.startswith("What Banner takes"))
+        flags = _Flags()
+        flags.gw2_asked = ("/gw2 legendary", "banner", None)
+        self.assertEqual(self.plan(None, flags), named)
+        self.assertTrue(flags.gw2_ran)
+        self.goal(name="sunblade")
+        goal = self.plan(None)
+        self.assertTrue(goal.startswith("What Sunblade takes"))
+        # "How far am I from my goal?", asked with no name too, is told the
+        # goal is another (the review's finding).
+        just = ("For Banner, which they just ran /gw2 legendary for. Their saved goal is Sunblade: for that, call "
+                "gw2_legendary with its name.")
+        for unnamed in (None, "", "   "):
+            with self.subTest(name=unnamed):
+                self.assertEqual(self.plan(unnamed, flags), f"{just}\n{named}")
+        self.assertEqual(self.plan("sunblade", flags), goal)          # a name given wins
+        self.assertEqual(self.plan("banner", flags), named)           # nothing said first
+        self.goal(name="banner")
+        self.assertEqual(self.plan(None, flags), named)               # the goal itself: nothing said first
+        # One it can't plan, just run: said first too, by the name run.
+        self.goal(name="sunblade")
+        flags.gw2_asked = ("/gw2 legendary", "blade", None)
+        self.assertEqual(self.plan(None, flags), "For “blade”, which they just ran /gw2 legendary for. Their saved "
+                                                 "goal is Sunblade: for that, call gw2_legendary with its name.\n"
+                                                 "Several legendaries match: Sunblade, Sunblade Reborn, Twinblade. "
+                                                 "Ask by the whole name.")
+        flags.gw2_asked = ("/gw2 legendary", " SunBlade", None)
+        self.assertTrue(self.plan(None, flags).startswith("What Sunblade takes"))
+        flags.gw2_asked = ("/gw2 legendary", "banner", None)
+        # Another command, or one for their goal, or nothing: the goal.
+        for other in (("/gw2 find", "banner", None), ("/gw2 legendary", None, None), None, ("banner",),
+                      ["/gw2 legendary", "banner", None]):
+            with self.subTest(other=other):
+                flags.gw2_asked = other
+                self.assertEqual(self.plan(None, flags), goal)
+        gw2_store.clear_goal_of("discord-1")
+        flags.gw2_asked = ("/gw2 find", "banner", None)
+        self.assertEqual(self.plan(None, flags), gw2_tools.NAME_IT)
 
     def test_cleared(self):
         self.goal(name="sunblade")
         # clear wins over a name given with it.
         self.assertEqual(self.goal(name="twinblade", clear=True), gw2_tools.GOAL_CLEARED)
         self.assertIsNone(gw2_store.goal("discord-1"))
-        self.assertEqual(self.plan(None), gw2_tools.NO_GOAL)
+        self.assertEqual(self.plan(None), gw2_tools.NAME_IT)
 
     def test_cleared_by_the_resolved_id_once(self):
         # The tool's id is resolved already: clear_goal would resolve it again.

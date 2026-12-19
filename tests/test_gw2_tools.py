@@ -821,6 +821,26 @@ class TestOneKindOnEveryCharacter(AccountCase):
         self.assertTrue(self.ask("equipment", character="zojja").startswith("What Zojja Two wears now:\nHead:"))
         self.assertEqual(self.ask("equipment"), "Which character? Yours are: Zojja Two, Ana, Anabel.")
 
+    def test_a_slot_group_given_as_kind(self):
+        """With thinking off, Gemma 4 asked for the gathering tools with
+        kind="gathering" (the collections' argument), was told "Which
+        character?", and read each character in turn."""
+        # A kind that names no slots is left out, as before.
+        self.assertEqual(self.ask("equipment", kind="skins"), "Which character? Yours are: Zojja Two, Ana, Anabel.")
+        self.assertEqual(self.ask("equipment", kind=" "), "Which character? Yours are: Zojja Two, Ana, Anabel.")
+        self.assertEqual(self.ask("equipment", character="zojja", kind="Harvesting tools"),
+                         self.ask("equipment", character="zojja", slots="gathering"))
+        self.every([("Zojja Two", 900, self._GATHERING), ("Ana", 40, self._ANA)])
+        want = self.ask("equipment", slots="gathering")
+        self.assertTrue(want.startswith("What each character wears now, of their gathering"))
+        before = len(self.requests)
+        self.assertEqual(self.ask("equipment", kind="gathering"), want)
+        made = [r.url.path for r in self.requests[before:] if "characters" in r.url.path]
+        self.assertEqual(made, ["/v2/characters"])                           # one request, for them all
+        # slots given win over a kind.
+        self.assertEqual(self.ask("equipment", kind="weapons", slots="gathering"), want)
+        self.assertEqual(self.ask("equipment", kind="skins", slots="gathering"), want)
+
     def test_no_characters_and_more_than_are_shown(self):
         self.answer("/v2/characters", _ok([]))
         self.assertEqual(self.ask("equipment", slots="gathering"), "You have no characters.")
@@ -1895,6 +1915,26 @@ class TestWhatTheyJustAsked(unittest.TestCase):
                 self.assertIn(f" they ran {said}", taken)
                 self.assertNotIn("\n", taken)
 
+    def test_what_it_was_about_for_the_turn(self):
+        """With the turn's flags, the command, what it was about and the
+        weight too, for gw2_legendary given no name."""
+        flags = _Flags()
+        self.assertIsNone(gw2_tools.take_asked("discord-1", flags))
+        self.assertFalse(hasattr(flags, "gw2_asked"))                  # none ran: nothing set
+        gw2_tools.note_asked("discord-1", "/gw2 legendary", "  Wages of\n Stars ", " heavy ")
+        self.assertIn("“Wages of Stars” (heavy)", gw2_tools.take_asked("discord-1", flags))
+        self.assertEqual(flags.gw2_asked, ("/gw2 legendary", "Wages of Stars", "heavy"))
+        for args, kwargs, kept in ((("/gw2 legendary",), {"goal": True}, ("/gw2 legendary", None, None)),
+                                   (("/gw2 price", "   ", ""), {}, ("/gw2 price", None, None)),
+                                   (("/gw2 find", "Mystic Clover"), {}, ("/gw2 find", "Mystic Clover", None))):
+            with self.subTest(args=args):
+                gw2_tools.note_asked("discord-1", *args, **kwargs)
+                gw2_tools.take_asked("discord-1", flags)
+                self.assertEqual(flags.gw2_asked, kept)
+        gw2_tools.note_asked("discord-1", "/gw2 account")
+        self.assertIsNotNone(gw2_tools.take_asked("discord-1"))       # no flags: said, as before
+        self.assertEqual(flags.gw2_asked, ("/gw2 find", "Mystic Clover", None))
+
     def test_each_persons_own_and_only_the_last(self):
         gw2_tools.note_asked("discord-1", "/gw2 legendary", "Twilight")
         gw2_tools.note_asked("discord-2", "/gw2 price", "Mystic Clover")
@@ -1967,6 +2007,16 @@ class TestWhatTheyJustAskedInTheExecutor(_ExecutorCase):
         self.out = out
         [(role, prompt)] = [m for m in agent.seen["messages"] if isinstance(m, tuple) and m[0] == "system"]
         return prompt
+
+    def test_the_turn_is_told_what_it_was_about(self):
+        self.save()
+        flags = mister_fritz._TurnFlags()
+        self.assertIsNone(flags.gw2_asked)
+        self.system(**_DM, turn_flags=flags)
+        self.assertIsNone(flags.gw2_asked)                              # none ran
+        gw2_tools.note_asked("discord-1", "/gw2 legendary", "Wages of Stars", "light")
+        self.system(**_DM, turn_flags=flags)
+        self.assertEqual(flags.gw2_asked, ("/gw2 legendary", "Wages of Stars", "light"))
 
     def test_on_the_next_turn_the_gate_is_open_to_and_no_other(self):
         gw2_tools.note_asked("discord-1", "/gw2 legendary", "Wages of Stars")
@@ -2352,7 +2402,8 @@ class TestHistoryFollowsTheGate(_ExecutorCase):
         that, and not about what they asked before it."""
         self.save()
         self.addCleanup(gw2_tools.forget_asked, "discord-5")
-        with patch.object(gw2_tools, "take_asked", lambda user_id: "Guild Wars 2: just before this, they ran /gw2 x."):
+        with patch.object(gw2_tools, "take_asked",
+                          lambda user_id, flags=None: "Guild Wars 2: just before this, they ran /gw2 x."):
             _, agent, _ = self.offered(messages=self.sickles_then_fractals(), **_DM)
         self.assertIn("they ran /gw2 x.", self.shown(agent))
         self.assertNotIn("they asked you", self.shown(agent))

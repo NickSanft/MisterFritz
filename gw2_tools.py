@@ -1137,6 +1137,18 @@ def _kind_asked(kind) -> str | None:
                      f"{', '.join(UNLOCKS)}, or leave it out to count every one.")
 
 
+def _slots_in(kind):
+    """`kind`, the collections' argument, given to gw2_account for
+    equipment: the slots it names, as `slots` takes them, or None. With
+    thinking off, Gemma 4 asked for the gathering tools with
+    kind="gathering" three times in five, was told "Which character?", and
+    read each character in turn."""
+    try:
+        return kind if _slots_asked(kind) else None
+    except ValueError:
+        return None
+
+
 class PrivateAnswer(Exception):
     """An answer for the person alone, whoever else was to see it: /gw2
     equip shared, when the name it was given matches not one character, says
@@ -1193,6 +1205,8 @@ def _make_account(user_id: str) -> BaseTool:
             kind: For "unlocks": the collection asked about, such as "skins" for skins (dyes, skins, minis, gliders, mailcarriers, finishers, outfits, recipes, titles, nodes or cats); leave it out only to count every collection.
             slots: For "equipment": which slots, by kind or by name: "gathering" (the harvesting sickle, logging axe and mining pick), "weapons", "armor", "trinkets", "relic", "aquatic", "fishing" or "jade bot", or one slot, such as "mining pick". With no character, them on every character, in one call: ask so, not character by character.
         """
+        if what == "equipment" and not slots and kind:
+            slots = _slots_in(kind)
         return account(user_id, config, what, character, _kind_asked(kind) if what == "unlocks" else None,
                        slots=slots)
 
@@ -2124,7 +2138,7 @@ def _into(pool: dict, key, count) -> None:
     pool[key] = pool.get(key, 0) + count
 
 
-def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree, title: str | None = None) -> str:
+def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree, title: str | None = None, before: str = "") -> str:
     """How far the account is from `tree`'s target: what it holds of every
     item in the tree, outside the legendary armory and gear slots (an
     armory copy is never an ingredient), and in its wallet, netted
@@ -2133,7 +2147,8 @@ def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree, title: str | None = 
     read only when one still to make has to be learned, and achievement
     progress only when a collection leads to a part still short.
     A set (`title`): a piece held, or in the armory, is done, and the rest
-    are planned together."""
+    are planned together. `before`, a line said first (JUST_RUN)."""
+    first = [before] if before else []
     keys = set(tree.order)
     ids = {i for kind, i in keys if kind == "Item"}
     if ("Currency", gw2_legendary.INSIGHT) in keys:
@@ -2155,18 +2170,19 @@ def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree, title: str | None = 
             else:
                 left.append(root[1])
         if not left:
-            return _fitted([f"{title[:1].upper()}{title[1:]} is yours already: {', '.join(done)}."], reads.unread(),
+            return _fitted([*first, f"{title[:1].upper()}{title[1:]} is yours already: {', '.join(done)}."],
+                           reads.unread(),
                            LEGENDARY_MAX_CHARS)
         tree = gw2_legendary.tree(forge, *left)
     name = _part(forge, tree.root)
     owned = held[tree.target].get(ARMORY_PLACE, 0)
     most = _armory().get(tree.target, 1) if owned else 1
     if owned >= most:
-        return _fitted([f"{name} is yours already: it is in your legendary armory."
+        return _fitted([*first, f"{name} is yours already: it is in your legendary armory."
                         + (f" It holds {owned} of {most}, as many as it can." if most > 1 else "")], reads.unread(),
                            LEGENDARY_MAX_CHARS)
     if pool.get(tree.root):
-        return _fitted([f"You hold {name} already."
+        return _fitted([*first, f"You hold {name} already."
                         + (f" Your legendary armory holds {owned} of {most}." if owned else "")], reads.unread(),
                            LEGENDARY_MAX_CHARS)
 
@@ -2225,6 +2241,7 @@ def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree, title: str | None = 
                                title=title)
     if done:
         lines.insert(1, f"Already yours: {', '.join(done)}.")
+    lines[:0] = first
     if not whole:
         after.insert(-1, COLLECTIONS_SOME if achievements else COLLECTIONS_NONE)
     return _plan_fitted(lines, after + reads.unread(), last=len(tree.roots))
@@ -2233,38 +2250,77 @@ def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree, title: str | None = 
 # Said by gw2_goal and /gw2 goal.
 NO_GOAL_SAVED = "You have no Guild Wars 2 goal saved."
 GOAL_CLEARED = "I have deleted the Guild Wars 2 goal you saved."
-# Said when gw2_legendary is given no name, and no goal is saved.
+# Said by /gw2 legendary given no name, and no goal saved.
 NO_GOAL = ("Which legendary? Give its name, or save one as your goal (/gw2 goal set on Discord) and I'll "
            "answer for it when you name none.")
+# Said to the model when gw2_legendary is given no name, none was just run
+# with /gw2 legendary, and no goal is saved. Told "Which legendary?", two
+# models asked the person (plan 18, M9's second round), though they had
+# named Wages of Stars in that very message, and one made a set of it up.
+NAME_IT = ("Your call named no legendary, and no goal is saved. If the person named a legendary or an armor "
+           "set, call gw2_legendary again with that name. If not, ask them which they mean.")
+# Said first when gw2_legendary, given no name, answers for the one the
+# person just ran /gw2 legendary for, and another is their saved goal: "how
+# far am I from my goal?" is asked with no name too.
+JUST_RUN = ("For {shown}, which they just ran /gw2 legendary for. Their saved goal is {goal}: for that, call "
+            "gw2_legendary with its name.")
 
 
 def _goal_shown(kept: gw2_store.Goal) -> str:
     return f"the {kept.weight} {kept.name} set" if kept.weight else kept.name
 
 
+def _noted_legendary(config) -> tuple[str, str | None] | None:
+    """The legendary, and the weight, the person ran /gw2 legendary for just
+    before this turn (take_asked put it in turn_flags.gw2_asked); None when
+    they ran none, another command, or it for their goal."""
+    noted = getattr(_flags(config), "gw2_asked", None)
+    if not (isinstance(noted, tuple) and len(noted) == 3):
+        return None
+    command, named, worn = noted
+    return (named, worn) if command == "/gw2 legendary" and named else None
+
+
 def legendary(user_id: str, config, name: str | None, weight: str | None = None, *,
               called: str = "gw2_legendary") -> str:
     """How far one is from a legendary, or an armor set of `weight`, for
-    gw2_legendary and /gw2 legendary: with no name, from the goal saved
+    gw2_legendary and /gw2 legendary: with no name, the one the person just
+    ran /gw2 legendary for (_noted_legendary), else the goal saved
     (gw2_store.goal)."""
     chosen: list = []
+    before: list[str] = []
 
     def first():
         # The recipe data, before the key is claimed: a name it can't plan
         # sends no key.
-        asked, of = name, weight
+        asked, of, goal = name, weight, None
         if not _tidy(name):
+            # "This legendary", just after /gw2 legendary: that one, the
+            # system prompt says. With thinking off, Gemma 4 called this with
+            # no name for it five times in five, and asked the person which.
+            # A weight given now is newer than the command's.
+            noted = _noted_legendary(config)
             kept = gw2_store.goal(user_id)
-            if kept is None:
-                return NO_GOAL
-            asked, of = kept.name, kept.weight
+            if noted:
+                asked, of, goal = noted[0], weight or noted[1], kept
+            elif kept is not None:
+                asked, of = kept.name, kept.weight
+            else:
+                return NAME_IT if called == "gw2_legendary" else NO_GOAL
         said, found = _legendary_target(asked, of)
         chosen.append(found)
+        if goal is not None:
+            if said is None and found.goal != (goal.name, goal.weight):
+                before.append(JUST_RUN.format(shown=found.title or found.goal[0], goal=_goal_shown(goal)))
+            elif said is not None and asked.casefold() != goal.name.casefold():
+                shown = f"“{asked}”"
+                said = f"{JUST_RUN.format(shown=shown, goal=_goal_shown(goal))}\n{said}"
         return said
 
     def work(key, taken, granted):
         found = chosen[0]
-        return _legendary(_Reads(key, granted, taken), found.forge, found.tree, found.title)
+        return _legendary(_Reads(key, granted, taken), found.forge, found.tree, found.title,
+                          before[0] if before else "")
 
     return _answer(user_id, config, called, ("inventories",), work, first=first, most=LEGENDARY_MAX_CHARS)
 
@@ -2338,7 +2394,7 @@ def _make_legendary(user_id: str) -> BaseTool:
 
         Args:
             config: The RunnableConfig.
-            name: The legendary's name, such as "Twilight", "Aurene's Insight" or "Perfected Envoy Helmet", or an armor set's, such as "Perfected Envoy". Leave it out when they ask about their goal, or how far they are, without naming one: their saved goal is used.
+            name: The legendary's name, such as "Twilight", "Aurene's Insight" or "Perfected Envoy Helmet", or an armor set's, such as "Perfected Envoy". Leave it out when they ask about their goal, or how far they are, without naming one: the one they just ran /gw2 legendary for is used, or else their saved goal.
             weight: An armor set's weight class. Ask the person for it, never guess.
         """
         return legendary(user_id, config, name, weight)
@@ -2398,8 +2454,9 @@ GAME_RULE = ("Guild Wars 2: what you say of the game comes from these gw2 tools,
 # and /gw2 goal clear drop it.
 
 ASKED_KEPT_S = 600
-# user_id: (when (monotonic), the command, what it was about)
-_LAST_ASKED: dict[str, tuple[float, str, str]] = {}
+# user_id: (when (monotonic), the command, how it is said, what it was about,
+# the weight)
+_LAST_ASKED: dict[str, tuple[float, str, str, str | None, str | None]] = {}
 _LAST_ASKED_LOCK = threading.Lock()
 
 
@@ -2414,13 +2471,15 @@ def note_asked(user_id: str, command: str, about: str | None = None, weight: str
     worn = " ".join((weight or "").split())[:gw2_items.NAME_MAX]
     said += f" ({worn})" if worn else ""
     with _LAST_ASKED_LOCK:
-        _LAST_ASKED[user_id] = (time.monotonic(), command, said)
+        _LAST_ASKED[user_id] = (time.monotonic(), command, said, named or None, worn or None)
 
 
-def take_asked(user_id: str) -> str | None:
+def take_asked(user_id: str, flags=None) -> str | None:
     """What `user_id` ran with /gw2 in the last ASKED_KEPT_S, for the system
     prompt of their turn now, and no other: once taken, it is gone. None
-    when they ran none. Anyone's older is dropped."""
+    when they ran none. Anyone's older is dropped. With the turn's `flags`,
+    also the command, what it was about and the weight, in
+    flags.gw2_asked, for gw2_legendary given no name (_noted_legendary)."""
     now = time.monotonic()
     with _LAST_ASKED_LOCK:
         for who in [who for who, kept in _LAST_ASKED.items() if now - kept[0] >= ASKED_KEPT_S]:
@@ -2428,7 +2487,9 @@ def take_asked(user_id: str) -> str | None:
         kept = _LAST_ASKED.pop(user_id, None)
     if kept is None:
         return None
-    when, command, said = kept
+    when, command, said, named, worn = kept
+    if flags is not None:
+        flags.gw2_asked = (command, named, worn)
     minutes = int((now - when) // 60)
     ago = f"{minutes} minute{'' if minutes == 1 else 's'} ago" if minutes else "less than a minute ago"
     return (f"Guild Wars 2: {ago}, just before this, they ran {command}{said}. You weren't shown its "

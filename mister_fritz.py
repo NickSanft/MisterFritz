@@ -908,6 +908,10 @@ class _TurnFlags:
         # in the history window): this reply is marked "gw2_seen", as it may
         # repeat that answer, and no memory is extracted from the turn.
         self.gw2_in_view = False
+        # The /gw2 command they ran just before (gw2_tools.take_asked): the
+        # command, what it was about and the weight, for gw2_legendary
+        # given no name. Only in the turn, never kept.
+        self.gw2_asked = None
 
 
 class _StopWhenCancelled(BaseCallbackHandler):
@@ -1316,7 +1320,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # with the conversation.
     asked = None
     if gw2_open and metadata.get("surface") != "scheduler":
-        asked = gw2_tools.take_asked(user_id)
+        asked = gw2_tools.take_asked(user_id, turn_flags)
         if asked:
             system_prompt = system_prompt + f"\n\n{asked}"
 
