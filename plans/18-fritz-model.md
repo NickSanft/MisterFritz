@@ -791,6 +791,34 @@ When an act says `place` with a card:
       - In "remind me in 15 minutes to check the trading post, and tell me what a Glob of Ectoplasm sells for", gpt-oss asked the price first. The brain then refused the reminder five times in five, since GW2 was in the turn, and once gpt-oss said it was set. Gemma booked it first, five times in five.
       - gpt-oss's voice was the grader's chief complaint: plain markdown lists, curt answers. It worked the sum out itself, rightly; Gemma called the calculator.
       - Next, on the owner's say: the switch, or not. Whatever the model, the plan could be shown beneath his reply, as /gw2 legendary shows it, so that no model can cut it. And a reminder asked for in the same breath as a GW2 question might be allowed.
+    - **Coding, Gemma 4 and gpt-oss (19 December, on `026883d`).** The owner asked how the two compare on complex asks like coding. A bench of its own (`bench3.py`, in scratch like the others), through the brain's real agent on Discord, three runs of each ask, the brain stopped (17:06 to 17:26). Every answer was checked by running it, never by its looks:
+      - nine asks answered in chat: merging intervals, parsing durations, an LRU cache, Roman numerals, a binary search that never returns, word counts, tasks in dependency order, a calculator without `eval`, and a GW2 recipe's base materials. The Python in the reply was run against hidden tests (5 to 14 each);
+      - four jobs in a small project, with his own file tools and `execute_command` (allowed as for his owner, `python` and a few readers only): two bugs to fix without touching the tests, a class to change, a report script to write and run, a rename across three files. The project was then checked with tests of the bench's own, the report with a second CSV.
+
+      Gemma 4 with its thinking on was tried too, though the brain can't yet turn it on (`OLLAMA_THINK` takes only false). The first scoring took every `python` block in a reply, `>>>` examples and all; five of gpt-oss's answers failed to load for that alone, and were rescored, for all three, on their definitions only.
+
+      | 39 turns each | Gemma 4, thinking off | Gemma 4, thinking on | gpt-oss |
+      |---|---|---|---|
+      | Chat asks, every test passed (of 27) | 24 | 26 | 23 |
+      | Chat turn: median, p90 | 3.9 s, 8.2 s | 14.7 s, 39.1 s | 4.2 s, 8.0 s |
+      | Project jobs, every check passed (of 12) | 9 | 12 | 8 |
+      | Project turn: median, slowest | 6.0 s, 8.7 s | 13.4 s, 39.3 s | 10.7 s, 14.0 s |
+      | Ran it again after its last edit | 9 of 12 | 12 of 12 | 9 of 12 |
+      | Tool errors; step bound; wordless | 2; 0; 0 | 5 (3 a refused `rm`); 0; 0 | 12; 2; 2 |
+      | Peak GPU memory | 9,454 MiB | 9,454 MiB | 14,013 MiB |
+      | Graded: explanation, code, voice (1 to 5) | 2.89, 3.67, 2.89 | 3.22, 4.22, 3.00 | 3.33, 3.89, 1.00 |
+      | Graded best, of 9 | 3 | 5 | 1 |
+
+      The grades are one Claude grader's, blind, over one run of each chat ask, the three replies' names hidden and shuffled; it was told the tests were run apart, so graded what a reader meets.
+
+      - **Gemma, thinking off**, fails on plain inputs when it fails: two duration parsers of three refused even `45s`, and one calculator refused all division. In the project it fixed one of the two bugs, three times in three, then said "the tests should now pass" without running them; once it argued the median of 1 to 4 was 3.5.
+      - **Gemma, thinking on**, passed everything but one calculator, which gave 0 for an empty string. It ran the tests after every edit. It is three or four times slower: 43 s median on the duration parser.
+      - **gpt-oss** slips at the edges: `0s` refused twice, and one calculator made `-3 + 5` into -8, a wrong answer with no error. Once it listed the GW2 recipe's ingots beside their ore. In the project, two of its four misses began with the brain's `search_files` (below); a third rename garbled a path (`app??`) and ran out of steps; the fourth, a report script, guessed the CSV's columns (`Name`, `Quantity`) without reading it, matched nothing, and, unable to run it, gave made-up sample output. It saved two memories in the middle of the jobs.
+      - The grader: gpt-oss wrote plain technical markdown every time, with no Fritz at all, though it often explained most. Gemma kept his voice, but too often turned from dry to belittling ("Do try not to break it") and seldom explained its solution. Once Gemma with its thinking off left its working in the code (a loop that does nothing, under "This logic is slightly flawed... Let's refine"), and once a worked example in a comment was wrong.
+      - Two of the brain's own faults, found on the way:
+        - `search_files` matches its glob against the file's bare name (`file_tools.py`), so a glob with a `/` (`**/*.py`, `**/*`), the form gpt-oss writes, finds nothing anywhere. gpt-oss was told "No matches found for 'area_rect' in 0 files" seven times, in two renames of three, and lost its way in both: one hit the step bound, one ended without a word.
+        - `execute_command` on Windows: `python3` is the Microsoft Store's stand-in, which says Python was not found. Gemma tries it first in 18 of its 24 project turns, as on Linux, and goes on to `python`; gpt-oss tried it first in 2, and once took Python for missing. The workspace's `python` is whatever is first on the PATH (here 3.12, without pytest), which the tool's prompt doesn't say.
+      - So for coding as for the rest, Gemma 4 with its thinking off is as good as gpt-oss and quicker, but it is the hasty one: its slips break plain inputs, and it doesn't check its work. With its thinking on it is the best of the three, by the tests and by the grader, at three or four times the wait. gpt-oss explains well, drops his voice, and stumbles more with the file tools. Next, on the owner's say: `search_files` matching a path glob; `execute_command` saying it is Windows and `python` (or taking `python3` as `python`); and perhaps Gemma thinking on the turns where his workspace tools are in play.
 
 Each slice gets the owner's checks in `plans/owner-checks.md`, as before.
 
