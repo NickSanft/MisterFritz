@@ -58,16 +58,19 @@ impl From<String> for Failed {
 
 // ── His models ────────────────────────────────────────────────────────────
 
-/// What he thinks with: gpt-oss for everything, gpt-oss with llama3.2 for
-/// what is quick, or llama3.2 for everything.
+/// What he thinks with: Gemma 4 for everything, its thinking off (the
+/// brain's own default); gpt-oss for everything; gpt-oss with llama3.2 for
+/// what is quick; or llama3.2 for everything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Mind {
+    Gemma,
     Large,
     Both,
     Small,
 }
 
+const GEMMA: &str = "gemma4-fritz";
 const LARGE: &str = "gpt-oss";
 const SMALL: &str = "llama3.2";
 const EYES: &str = "llava";
@@ -82,19 +85,20 @@ impl Mind {
     /// The models he thinks with, and is quick with.
     fn models(self) -> (&'static str, &'static str) {
         match self {
+            Self::Gemma => (GEMMA, GEMMA),
             Self::Large => (LARGE, LARGE),
             Self::Both => (LARGE, SMALL),
             Self::Small => (SMALL, SMALL),
         }
     }
 
-    /// What the README advises for a card with this much memory. A card
-    /// sold as 16 GB says a little less.
+    /// What the README advises for a card with this much memory: Gemma 4
+    /// from 12 GB, as a card sold as 12 GB says it, a little less. It was
+    /// quicker than gpt-oss and surer of his tools (plan 18, M9), so
+    /// gpt-oss is the owner's to choose, never advised.
     fn for_card(memory: u64) -> Self {
-        if memory >= 23 * GIB {
-            Self::Both
-        } else if memory >= 15 * GIB {
-            Self::Large
+        if memory >= 23 * GIB / 2 {
+            Self::Gemma
         } else {
             Self::Small
         }
@@ -103,7 +107,7 @@ impl Mind {
     /// The one his settings have. None when they name other models, or none.
     fn of(env: &str) -> Option<Self> {
         let (thinking, fast) = (env_file::get(env, THINKING)?, env_file::get(env, FAST)?);
-        [Self::Large, Self::Both, Self::Small].into_iter().find(|m| m.models() == (thinking.as_str(), fast.as_str()))
+        [Self::Gemma, Self::Large, Self::Both, Self::Small].into_iter().find(|m| m.models() == (thinking.as_str(), fast.as_str()))
     }
 
     /// What has to be there for it, the smallest first, so that he can talk
@@ -1029,9 +1033,11 @@ mod tests {
 
     #[test]
     fn a_card_is_given_what_it_can_hold() {
-        for (gb, want) in [(0.0, Mind::Small), (12.0, Mind::Small), (15.9, Mind::Large), (16.0, Mind::Large), (23.9, Mind::Both), (48.0, Mind::Both)] {
+        for (gb, want) in [(0.0, Mind::Small), (11.0, Mind::Small), (11.4, Mind::Small), (11.5, Mind::Gemma), (12.0, Mind::Gemma), (16.0, Mind::Gemma), (48.0, Mind::Gemma)] {
             assert_eq!(Mind::for_card((gb * GIB as f64) as u64), want, "{gb}");
         }
+        assert_eq!(Mind::Gemma.needs(false), [MEMORY, GEMMA]);
+        assert_eq!(Mind::Gemma.needs(true), [MEMORY, GEMMA, EYES]);
         assert_eq!(Mind::Large.needs(false), [MEMORY, LARGE]);
         assert_eq!(Mind::Both.needs(true), [MEMORY, SMALL, LARGE, EYES]);
         assert_eq!(Mind::Small.needs(true), [MEMORY, SMALL, EYES]);
@@ -1042,7 +1048,7 @@ mod tests {
     #[test]
     fn the_names_are_the_brains_own() {
         let steps = include_str!("../../../setup_steps.py");
-        for name in [LARGE, SMALL, EYES, MEMORY] {
+        for name in [GEMMA, LARGE, SMALL, EYES, MEMORY] {
             assert!(steps.contains(&format!("    Model(\"{name}\", ")), "{name}");
         }
         for step in ["ollama", "models", "discord", "place"] {
@@ -1055,7 +1061,9 @@ mod tests {
         for (name, default) in [(LATITUDE, UNSAID.0), (LONGITUDE, UNSAID.1), (UNIT, "fahrenheit")] {
             assert!(utils.contains(&format!("os.environ.get(\"{name}\", \"{default}\")")), "{name}");
         }
-        for (name, default) in [("VISION_MODEL", EYES), ("EMBEDDING_MODEL", MEMORY)] {
+        // What he thinks with when his settings don't say is the first choice.
+        let (thinking, fast) = Mind::Gemma.models();
+        for (name, default) in [(THINKING, thinking), (FAST, fast), ("VISION_MODEL", EYES), ("EMBEDDING_MODEL", MEMORY)] {
             assert!(utils.contains(&format!("{name} = os.environ.get(\"{name}\", \"{default}\")")), "{name}");
         }
         assert!(include_str!("../../../admin_panel.py").contains(&format!("Basic realm=\"{REALM}\"")));
@@ -1141,11 +1149,13 @@ mod tests {
     #[test]
     fn his_settings_say_what_he_thinks_with() {
         for (mind, env) in [
+            (Some(Mind::Gemma), "THINKING_OLLAMA_MODEL=gemma4-fritz\nFAST_OLLAMA_MODEL=gemma4-fritz"),
             (Some(Mind::Large), "THINKING_OLLAMA_MODEL=gpt-oss\nFAST_OLLAMA_MODEL=gpt-oss"),
             (Some(Mind::Both), "THINKING_OLLAMA_MODEL=gpt-oss\nFAST_OLLAMA_MODEL=llama3.2"),
             (Some(Mind::Small), "THINKING_OLLAMA_MODEL=llama3.2\nFAST_OLLAMA_MODEL=llama3.2"),
             (None, "THINKING_OLLAMA_MODEL=mine\nFAST_OLLAMA_MODEL=llama3.2"),
             (None, "THINKING_OLLAMA_MODEL=gpt-oss"),
+            (None, "THINKING_OLLAMA_MODEL=gemma4-fritz\nFAST_OLLAMA_MODEL=llama3.2"),
         ] {
             assert_eq!(Mind::of(env), mind, "{env}");
         }
@@ -1683,8 +1693,8 @@ mod tests {
         ];
         assert_eq!(chosen, want);
         assert_eq!(of(&[Unit::Fahrenheit, Unit::Celsius]), fixture["setupUnits"]);
-        assert_eq!(json!([Mind::Large, Mind::Both, Mind::Small]), fixture["setupMinds"]);
-        for mind in [Mind::Large, Mind::Both, Mind::Small] {
+        assert_eq!(json!([Mind::Gemma, Mind::Large, Mind::Both, Mind::Small]), fixture["setupMinds"]);
+        for mind in [Mind::Gemma, Mind::Large, Mind::Both, Mind::Small] {
             let mut its = fixture["setupNeeds"][of(&mind).as_str().unwrap()].as_array().unwrap().clone();
             assert_eq!(json!(mind.needs(false)), json!(its));
             its.push(fixture["setupEyes"].clone());

@@ -8,7 +8,7 @@ import {
 const IDLE: SetupModels = { running: false, names: [], model: null, doing: null, done: null, total: null, failed: null, finished: false };
 const EMPTY: SetupOllama = {
   version: "0.40.22",
-  models: [["gpt-oss", 13_793e6], ["llama3.2", 2_019e6], ["llava", 4_733e6], ["mxbai-embed-large", 670e6]].map(
+  models: [["gemma4-fritz", 8_022e6], ["gpt-oss", 13_793e6], ["llama3.2", 2_019e6], ["llava", 4_733e6], ["mxbai-embed-large", 670e6]].map(
     ([name, download]) => ({ name: name as string, ready: false, download: download as number }),
   ),
 };
@@ -42,6 +42,7 @@ describe("what Settings says of how he is set up", () => {
 
   it("says what he thinks with, and what is coming", () => {
     const said = (mind: Mind | null, running = false) => modelsLine({ ...STATUS, mind }, { ...STATUS.models, running });
+    expect(said("gemma")).toBe("He thinks with Gemma 4.");
     expect(said("large")).toBe("He thinks with gpt-oss.");
     expect(said("both")).toBe("He thinks with gpt-oss, and llama3.2 does what is quick.");
     expect(said("small")).toBe("He thinks with llama3.2.");
@@ -97,16 +98,24 @@ describe("what setup says of this PC", () => {
 
   it("says what each choice is, which suits the card, and that the small one is less able", () => {
     const said = (advised: Mind, gb = 16) => MINDS.map((m) => mindLine({ ...FRESH, advised, card: { name: "Card", memory: gb * 2 ** 30 } }, m));
-    expect(said("large")).toEqual([
-      expect.stringMatching(/him at his best\. It suits this card\.$/),
+    expect(said("gemma")).toEqual([
+      expect.stringMatching(/^Your Card has 16 GB\. Gemma 4 .*him at his best\. It suits this card\.$/),
+      expect.stringMatching(/gpt-oss .*slower than Gemma 4.* It suits this card\.$/),
       expect.stringMatching(/It wants a card with 24 GB\.$/),
       expect.stringMatching(/less able with it\.$/),
     ]);
-    expect(said("small")[0]).toMatch(/It wants a card with 16 GB\.$/);
-    expect(said("small")[2]).toMatch(/less able with it\. It suits this card\.$/);
-    expect(said("both")[1]).toMatch(/It suits this card\.$/);
+    // What a card holds suits it, whatever was advised.
+    expect(said("gemma", 12)[1]).toMatch(/It wants a card with 16 GB\.$/);
+    expect(said("gemma", 24)[2]).toMatch(/It suits this card\.$/);
+    expect(said("small", 8)).toEqual([
+      expect.stringMatching(/It wants a card with 12 GB\.$/),
+      expect.stringMatching(/It wants a card with 16 GB\.$/),
+      expect.stringMatching(/It wants a card with 24 GB\.$/),
+      expect.stringMatching(/less able with it\. It suits this card\.$/),
+    ]);
+    expect(said("gemma", 16)[3]).toMatch(/less able with it\.$/);
     // Advised for want of a card, or on one with no memory, nothing suits it.
-    expect(said("small", 0.1)[2]).toMatch(/less able with it\.$/);
+    expect(said("small", 0.1)[3]).toMatch(/less able with it\.$/);
     expect(mindLine({ ...FRESH, advised: "small", card: null }, "small")).toMatch(/^No graphics card was found.*less able with it\.$/);
   });
 
@@ -118,6 +127,7 @@ describe("what setup says of this PC", () => {
 
   it("counts what is still to get", () => {
     expect(toGet(null, ["gpt-oss"])).toBeNull();
+    expect(toGet(EMPTY, needs("gemma", false))).toEqual({ bytes: 8_692e6, ready: false });
     expect(toGet(EMPTY, needs("large", false))).toEqual({ bytes: 14_463e6, ready: false });
     expect(toGet(ready("mxbai-embed-large"), needs("large", false))).toEqual({ bytes: 13_793e6, ready: false });
     expect(toGet(ready("mxbai-embed-large", "gpt-oss"), needs("large", false))).toEqual({ bytes: 0, ready: true });

@@ -343,9 +343,12 @@ brain's own `setup_steps.py`, as the terminal wizard does:
   say otherwise. Fritz starts it as you press *Continue*.
 - **Fetch his models.** It looks for Ollama, again every few seconds for two
   minutes and whenever you come back to the window, and at your graphics
-  card's memory. It advises `gpt-oss`
-  from 16 GB, with `llama3.2` beside it from 24 GB, and `llama3.2` alone
-  below that; `llava`, to look at pictures with, is yours to add. The
+  card's memory. It advises Gemma 4 (`gemma4-fritz`, its thinking off)
+  from 12 GB, and `llama3.2` below that. `gpt-oss` is yours to choose
+  instead, alone from 16 GB or with `llama3.2` beside it from 24 GB; it was
+  slower, and less sure of his tools, when the two were compared. `llava`,
+  to look at pictures with, is yours to add. In Settings › Brain the same
+  choice changes what he thinks with afterwards. The
   download starts on a click, goes on whichever step shows, and can be
   stopped; leaving his brain to you stops it too. `THINKING_OLLAMA_MODEL` and `FAST_OLLAMA_MODEL` are written once
   the models are there.

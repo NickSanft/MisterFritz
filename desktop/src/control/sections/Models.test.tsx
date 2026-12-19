@@ -6,7 +6,7 @@ import { LOOK_AGAIN_MS, LOOKS, Models } from "./Models";
 
 const NONE: SetupOllama = {
   version: "0.40.22",
-  models: ["gpt-oss", "llama3.2", "llava", "mxbai-embed-large"].map((name) => ({ name, ready: false, download: 1e9 })),
+  models: ["gemma4-fritz", "gpt-oss", "llama3.2", "llava", "mxbai-embed-large"].map((name) => ({ name, ready: false, download: 1e9 })),
 };
 const FRESH: SetupStatus = { ...STATUS, advised: "large", mind: null };
 const GONE = { why: "no_ollama", say: "Ollama isn't answering at http://127.0.0.1:11434 (refused)." };
@@ -36,6 +36,21 @@ describe("the step his models are got at", () => {
     expect(radio("gpt-oss")).toHaveAttribute("aria-checked", "true");
     expect(eyes()).toHaveAttribute("aria-checked", "false");
     expect(store.get).not.toHaveBeenCalled();
+    fireEvent.click(button("Download"));
+    expect(store.get).toHaveBeenCalledWith("large", false);
+  });
+
+  it("proposes Gemma 4 where the card suits it, and offers gpt-oss beside it", async () => {
+    const first = mount({ status: { ...FRESH, advised: "gemma" } });
+    await settle();
+    expect(first.radio("Gemma 4")).toHaveAttribute("aria-checked", "true");
+    expect(first.radio("gpt-oss")).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(first.button("Download"));
+    expect(first.store.get).toHaveBeenCalledWith("gemma", false);
+    first.view.unmount();
+    const { store, button, radio, view } = mount({ status: { ...FRESH, advised: "gemma" } });
+    fireEvent.click(radio("gpt-oss"));
+    expect(view.getByText(/slower than Gemma 4/)).toBeInTheDocument();
     fireEvent.click(button("Download"));
     expect(store.get).toHaveBeenCalledWith("large", false);
   });

@@ -30,13 +30,15 @@ export const SETUP_MODELS_EVENT = "setup:models";
 /** How bringing over what he knows goes, anew as it does, and its end. */
 export const BRING_STATUS_EVENT = "bring:status";
 
-/** What he thinks with: gpt-oss, gpt-oss with llama3.2 for what is quick,
- * or llama3.2 (the shell's setup::Mind). */
-export const MINDS = ["large", "both", "small"] as const;
+/** What he thinks with: Gemma 4, its thinking off (the brain's own
+ * default); gpt-oss; gpt-oss with llama3.2 for what is quick; or llama3.2
+ * (the shell's setup::Mind). */
+export const MINDS = ["gemma", "large", "both", "small"] as const;
 export type Mind = (typeof MINDS)[number];
 
 /** What each takes, in the order it is got. */
 export const MIND_NEEDS: Record<Mind, readonly string[]> = {
+  gemma: ["mxbai-embed-large", "gemma4-fritz"],
   large: ["mxbai-embed-large", "gpt-oss"],
   both: ["mxbai-embed-large", "llama3.2", "gpt-oss"],
   small: ["mxbai-embed-large", "llama3.2"],

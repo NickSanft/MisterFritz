@@ -26,21 +26,21 @@ export function cardLine(card: SetupStatus["card"]): string {
 }
 
 /** What he thinks with, by each choice. */
-export const MIND_LABEL: Record<Mind, string> = { large: "gpt-oss", both: "Both", small: "llama3.2" };
+export const MIND_LABEL: Record<Mind, string> = { gemma: "Gemma 4", large: "gpt-oss", both: "Both", small: "llama3.2" };
 const MIND_SAYS: Record<Mind, string> = {
-  large: "gpt-oss does all his thinking: him at his best.",
+  gemma: "Gemma 4 does all his thinking, quick and sure: him at his best.",
+  large: "gpt-oss does all his thinking, slower than Gemma 4 and less sure of his tools.",
   both: "gpt-oss thinks, and llama3.2 does what is quick, with room for both at once.",
   small: "llama3.2 is small and quick, but he is noticeably less able with it.",
 };
-/** What each wants of a card, where it isn't the one for this card. */
-const MIND_WANTS: Record<Mind, string> = {
-  large: "It wants a card with 16 GB.",
-  both: "It wants a card with 24 GB.",
-  small: "",
-};
+/** What each wants of a card, in GB. llama3.2 wants none, and suits a card
+ * only where it is the one advised for it. */
+const MIND_GB: Record<Mind, number> = { gemma: 12, large: 16, both: 24, small: 0 };
 
 export function mindLine(status: SetupStatus, mind: Mind): string {
-  const more = mind !== status.advised ? MIND_WANTS[mind] : gigabytes(status.card) >= 1 ? "It suits this card." : "";
+  const [gb, wants] = [gigabytes(status.card), MIND_GB[mind]];
+  const suits = wants ? gb >= wants : mind === status.advised && gb >= 1;
+  const more = suits ? "It suits this card." : wants ? `It wants a card with ${wants} GB.` : "";
   return [cardLine(status.card), MIND_SAYS[mind], more].filter(Boolean).join(" ");
 }
 
@@ -184,6 +184,7 @@ export function bringingLine(s: BringStatus): { title: string; detail: string; s
 /** In Settings › Brain, before it is opened: what he thinks with. */
 export function modelsLine(status: SetupStatus, models: SetupModels | null): string {
   const now = {
+    gemma: "He thinks with Gemma 4.",
     large: "He thinks with gpt-oss.",
     both: "He thinks with gpt-oss, and llama3.2 does what is quick.",
     small: "He thinks with llama3.2.",
