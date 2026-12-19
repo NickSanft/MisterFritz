@@ -82,7 +82,7 @@
       "hop": "desk",
       "seconds": 10,
       "fallbackActs": ["snap"],
-      "fallbackCaption": "He goes to a card when he can see it. His desk card is covered, away or off just now.",
+      "fallbackCaption": "He goes to a card when he can. Just now his desk card is covered, away or off, or he can't vanish in this model.",
       "line": "When I leave a note on my desk, I take it there myself.",
       "caption": "He visits a card when he puts something on it."
     },

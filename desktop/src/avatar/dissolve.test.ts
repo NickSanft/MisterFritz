@@ -5,6 +5,7 @@
  */
 import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
+import { MOTION_LEVELS } from "../divora/theme";
 import { DISSOLVE_S, Dissolve, EDGE, twinShader, type Compiler } from "./dissolve";
 import { fritzBytes, standInForImages } from "./testModels";
 import type { VrmActor } from "./VrmActor";
@@ -175,6 +176,27 @@ describe("the dissolve", () => {
     expect(wearing()).toBe("own");
     expect(twins.every((t) => let_.has(t))).toBe(true);
     expect(own.some((m) => let_.has(m))).toBe(false);
+  });
+});
+
+describe("going and coming back by the theme's motion", () => {
+  it("is in patches at rich, a fade below it, and at once with none", async () => {
+    const { dissolve, wearing } = await ready();
+    const way = (d: Dissolve) => (d as unknown as { way: string }).way;
+    dissolve.follow(true, MOTION_LEVELS.rich);
+    dissolve.tick(FRAME);
+    expect([way(dissolve), dissolve.vanished, wearing()]).toEqual(["dissolve", false, "twins"]);
+    dissolve.follow(false, MOTION_LEVELS.ambient);
+    expect(way(dissolve)).toBe("fade");
+    for (let i = 0; i < 40; i++) dissolve.tick(FRAME);
+    expect([dissolve.whole, wearing()]).toEqual([true, "own"]);
+    // With none: gone, and back, at once, and nothing eases after.
+    dissolve.follow(true, MOTION_LEVELS.functional);
+    expect(dissolve.vanished).toBe(true);
+    dissolve.tick(FRAME);
+    expect(dissolve.vanished).toBe(true);
+    dissolve.follow(false, 0);
+    expect([dissolve.whole, wearing()]).toEqual([true, "own"]);
   });
 });
 

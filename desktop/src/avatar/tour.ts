@@ -6,7 +6,9 @@
  * - **His acts**, one after another, each for as long as its clip runs on
  *   the model he wears; the last held until the step is over, so a looped
  *   one (his listening pose, his tome) goes on while he speaks. An act named
- *   for a mood is that mood in his face too.
+ *   for a mood is that mood in his face too. With no motion he does none of
+ *   them (acts.ts), so they take no time, but for a mood's, in his face;
+ *   as the motion was when the step began, to its end.
  * - **His words** in his bubble, the line's gaps filled (src/shared/tour.ts),
  *   an example under it shown as one and never said. They are spoken in his
  *   voice when the step says so and the voice is there; a step never waits
@@ -17,9 +19,11 @@
  *   rung TOUR.ringS seconds in turn; with none on show the step falls back
  *   (the panel shows its fallback caption, for as long as it takes to
  *   read). What it shows is told the shell as it changes.
- * - **Falling back** for the hop: the shell refused his visit, so he snaps
- *   where he stands, and the step falls back too, lasting at least as long
- *   from then as its fallback caption takes to read.
+ * - **Falling back** for the hop: the shell refused his visit, or his model
+ *   can't vanish, so he snaps where he stands, and the step falls back too,
+ *   lasting at least as long from then as its fallback caption takes to
+ *   read. With no motion there is no hop, nor any snap: the step is as it
+ *   is.
  * - **Done**: once its acts, its words, its cards and its own length have all
  *   had their time, and the pause after, and he is home from any hop, the
  *   turn is told once. Paused, its time stands still.
@@ -97,6 +101,8 @@ export interface Begun {
 export interface TourDeps {
   /** How long an act runs on the model he wears, in seconds. */
   actSeconds: (act: ActName) => number;
+  /** The theme's motion, 0 to 1 (1 if not said). */
+  motion?: () => number;
   /** The time of day, now. */
   daypart: () => Daypart;
 }
@@ -115,6 +121,8 @@ export class Tour {
   } | null = null;
   private t = 0;
   private paused = false;
+  /** The step on began with no motion. */
+  private still = false;
   private told = false;
 
   constructor(private readonly deps: TourDeps) {}
@@ -188,6 +196,7 @@ export class Tour {
   /** Begin the step the shell hands over: what to show, and what to say. */
   perform(m: StepMessage): Begun {
     const step = TOUR.steps[m.step]!;
+    this.still = (this.deps.motion?.() ?? 1) <= 0;
     const said = step.line === null ? null : fill(step.line, { daypart: this.deps.daypart(), keys: m.keys });
     const acts = step.acts.filter(isAct);
     // Its cards, and none on show: it falls back.
@@ -228,6 +237,7 @@ export class Tour {
   }
 
   private secondsOf(act: ActName): number {
+    if (this.still && MOODS[act] === undefined) return 0;
     const s = this.deps.actSeconds(act);
     return Number.isFinite(s) && s > 0 ? s : 0;
   }

@@ -4,12 +4,14 @@
  * only for this step, and let go of with it. He goes through his
  * animations one after another (DOES, then HIS_OWN), turning once round
  * over the step, and is turned by a drag, which rests the turning a while.
+ * With no motion (the theme's *functional*) he stands still, to be turned
+ * by hand alone, and goes on again if the theme moves again.
  * The arrow keys stay the tour's, so his stage takes no keyboard, and a
  * reader hears the step's caption, not the picture.
  */
-import { createEffect, createSignal, onCleanup, onMount, Show, type Accessor } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, onMount, Show, type Accessor } from "solid-js";
 import type { Figure } from "../figure/figure";
-import { ANIMATIONS } from "../figure/poses";
+import { ANIMATIONS, POSES } from "../figure/poses";
 import type { Theme } from "../shared/settings";
 import { TOUR } from "../shared/tour";
 
@@ -18,7 +20,7 @@ export const SPIN = 360 / (TOUR.steps.find((s) => s.upClose)?.seconds ?? 24);
 /** Said where he can't be drawn. */
 export const NO_FIGURE = "His figure can't be drawn here.";
 
-export type Reeled = Pick<Figure, "turntable" | "load" | "wear" | "reel" | "handled" | "resize" | "see" | "attend" | "close">;
+export type Reeled = Pick<Figure, "turntable" | "load" | "wear" | "reel" | "strike" | "handled" | "resize" | "see" | "attend" | "close">;
 
 /** The theme, and how much things move by it (its motion's factor). */
 export interface Look {
@@ -40,6 +42,8 @@ export function UpClose(props: UpCloseProps) {
   let canvas!: HTMLCanvasElement;
   const [figure, setFigure] = createSignal<Reeled | null>(null);
   const [problem, setProblem] = createSignal(false);
+  /** He is on, ready to go through his animations. */
+  const [ready, setReady] = createSignal(false);
   let gone = false;
 
   const size = (f: Reeled): void => f.resize(stage.clientWidth, stage.clientHeight);
@@ -54,7 +58,7 @@ export function UpClose(props: UpCloseProps) {
       f.attend(true);
       f.see(true);
       await f.load();
-      if (!gone) f.reel(ANIMATIONS, SPIN);
+      setReady(true);
     } catch (e) {
       console.warn("the tour's Up close: his figure can't be shown:", e);
       if (gone) return;
@@ -69,6 +73,20 @@ export function UpClose(props: UpCloseProps) {
   createEffect(() => {
     const [f, look] = [figure(), props.look()];
     if (f && look) f.wear(look.theme, look.motion);
+  });
+  // Still with no motion; else his animations, turning. Not until the theme
+  // has said which, and only as that changes.
+  const still = createMemo(() => {
+    const look = props.look();
+    return look === null ? null : look.motion <= 0;
+  });
+  createEffect(() => {
+    const [f, on, s] = [figure(), ready(), still()];
+    if (!f || !on || s === null) return;
+    if (s) {
+      f.reel(null);
+      f.strike(POSES[0]);
+    } else f.reel(ANIMATIONS, SPIN);
   });
 
   let held: { id: number; x: number; y: number } | null = null;

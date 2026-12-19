@@ -1,8 +1,9 @@
 /**
  * The dissolve (plans/18-fritz-model.md, M6, Effects): he goes, and comes
  * back, a patch at a time, each patch's edge glowing in the theme's accent;
- * or, below rich motion, he fades. For his hop (M7), and shown meanwhile in
- * Settings › Model.
+ * or, below rich motion, he fades; with no motion he is gone or back at
+ * once (`follow`). For his hop (M7) and the tour's coming and going (plan
+ * 20), and shown meanwhile in Settings › Model.
  *
  * Every material of his has a twin that throws away the patches already
  * gone, made when he is put on and compiled then, before he is drawn. The
@@ -21,6 +22,7 @@
  * Three.js, 2025); none of its code is used.
  */
 import * as THREE from "three";
+import { MOTION_LEVELS } from "../divora/theme";
 
 /** Seconds he takes to go, or to come back. */
 export const DISSOLVE_S = 0.6;
@@ -194,6 +196,15 @@ export class Dissolve {
   back(way: Way): void {
     this.toward = 0;
     this.way = way;
+  }
+
+  /** Gone or back as `gone` says, as the theme's `motion` allows: in
+   * patches at rich, fading below it, at once with none. */
+  follow(gone: boolean, motion: number): void {
+    if (motion <= 0) return this.jump(gone);
+    const way = motion >= MOTION_LEVELS.rich ? "dissolve" : "fade";
+    if (gone) this.out(way);
+    else this.back(way);
   }
 
   /** Gone, or back, at once: for no motion. */

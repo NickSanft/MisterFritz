@@ -321,6 +321,15 @@ describe("him on the turntable", () => {
     expect(twins()).toBe(0);
     seconds(4);
     expect(twins()).toBe(0);
+    // Chosen otherwise with no motion: back at once.
+    figure.strike(pose("vanish"));
+    seconds(DISSOLVE_S + 0.1);
+    expect(cut(), "gone").toBeGreaterThan(1);
+    figure.wear(THEME, MOTION_LEVELS.functional);
+    figure.strike(pose("stand"));
+    seconds(1 / 30);
+    expect([twins(), cut()]).toEqual([0, 0]);
+    figure.wear(THEME, 1);
     // Put on again: the old twins let go of, new ones compiled.
     const gone = vi.fn();
     pen.compiled[0]!.materials[0]!.addEventListener("dispose", gone);
@@ -690,6 +699,11 @@ describe("him on the turntable", () => {
     struck.mockClear();
     figure.reel([], 15);
     expect(ids()).toEqual([]);
+    // Left off: as he is, turning no more.
+    figure.reel(null);
+    const facing = figure.turntable.facing;
+    seconds(REEL_S + VANISH.round + 8);
+    expect([ids(), figure.turntable.facing]).toEqual([[], facing]);
   });
 
   it("rests a reel's turning a while after a hand turned him", async () => {

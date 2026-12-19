@@ -291,8 +291,8 @@ describe("his hop to a card", () => {
   });
 
   it("does it where he stands when the shell won't let him go, once a turn", async () => {
-    // Nothing refused yet, for no turn either.
-    expect(page.hop.refusedFor(null)).toBe(false);
+    // Nothing done where he stands yet, for no turn either.
+    expect(page.hop.stayedFor(null)).toBe(false);
     page.refuse = "a fullscreen app covers the primary monitor";
     page.place = "desk";
     page.frame();
@@ -310,9 +310,9 @@ describe("his hop to a card", () => {
     expect([page.sent, page.hop.gesture], "once a turn").toEqual([[], null]);
     expect(page.dissolve.whole).toBe(true);
     // Refused for this turn alone: the tour's hop says so.
-    expect(page.hop.refusedFor(page.turn)).toBe(true);
-    expect(page.hop.refusedFor("t2")).toBe(false);
-    expect(page.hop.refusedFor(null)).toBe(false);
+    expect(page.hop.stayedFor(page.turn)).toBe(true);
+    expect(page.hop.stayedFor("t2")).toBe(false);
+    expect(page.hop.stayedFor(null)).toBe(false);
     // The next turn may go.
     page.turn = "t2";
     page.refuse = null;
@@ -338,6 +338,7 @@ describe("his hop to a card", () => {
     page.frames(5);
     await settle();
     expect([page.sent, page.hop.gesture, page.hop.busy]).toEqual([[], null, false]);
+    expect(page.hop.stayedFor(page.turn), "nothing done where he stands: nothing done").toBe(false);
     page.motion = 1;
     page.frames(5);
     expect(page.sent, "nor later that turn").toEqual([]);
@@ -346,6 +347,8 @@ describe("his hop to a card", () => {
     page.frame();
     await settle();
     expect([page.sent, page.hop.gesture]).toEqual([[], GESTURE]);
+    // Done where he stands: the tour's hop says it fell back.
+    expect([page.hop.stayedFor("t2"), page.hop.stayedFor("t1")]).toEqual([true, false]);
   });
 
   it("asks only while the turn is on, and only for a card", async () => {
@@ -631,8 +634,7 @@ describe("his page's hop", () => {
       expect(told).toContain(said);
     }
     const vanish = of("function vanish(", "\n}\n");
-    expect(vanish).toContain('const way = motionFactor >= MOTION_LEVELS.rich ? "dissolve" : "fade";\n' +
-      "  if (hop.takeSnap()) d.jump(false);\n  if (hop.gone || tourLeaving) d.out(way);\n  else d.back(way);\n  d.tick(dt);");
+    expect(vanish).toContain("  if (hop.takeSnap()) d.jump(false);\n  d.follow(hop.gone || tourLeaving, motionFactor);\n  d.tick(dt);");
     expect(main.split("vanish(dt)").length - 1).toBe(1);
   });
 

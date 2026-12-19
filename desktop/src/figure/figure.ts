@@ -181,8 +181,13 @@ export class Figure {
 
   /** Have him go through `list`, one after another, from the first again
    * after the last: each once round (a vanish for a round of it; one he
-   * can't do, or a pose, REEL_S), turning `spin` degrees a second. */
-  reel(list: readonly NamedPose[], spin: number): void {
+   * can't do, or a pose, REEL_S), turning `spin` degrees a second. null
+   * leaves off, as he is. */
+  reel(list: readonly NamedPose[] | null, spin = 0): void {
+    if (list === null) {
+      this.reeling = null;
+      return;
+    }
     if (list.length === 0) return;
     this.reeling = { list, at: 0, t: 0, from: 0, spin, rest: 0 };
     this.next(0);
@@ -310,7 +315,8 @@ export class Figure {
 
   /** Go and come back, over and over, while that was chosen; else come
    * back. In patches at rich motion, else fading: as on the desktop, but at
-   * any motion, since it was asked for here. */
+   * any motion, since it was asked for here. Back at once with no motion,
+   * where coming back wasn't asked for. */
   private vanish(dt: number): void {
     const dissolve = this.dissolve;
     if (!dissolve) return;
@@ -319,7 +325,7 @@ export class Figure {
       this.vanishing = (this.vanishing + dt) % VANISH.round;
       if (this.vanishing < VANISH.back) dissolve.out(way);
       else dissolve.back(way);
-    } else dissolve.back(way);
+    } else dissolve.follow(false, this.motion);
     dissolve.tick(dt);
   }
 

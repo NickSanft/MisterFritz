@@ -6,7 +6,7 @@ import { fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { Show, createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
-import { ANIMATIONS, DOES, HIS_OWN } from "../figure/poses";
+import { ANIMATIONS, DOES, HIS_OWN, POSES } from "../figure/poses";
 import { DEG_PER_PX, Turntable } from "../figure/turntable";
 import type { Theme } from "../shared/settings";
 import { TOUR } from "../shared/tour";
@@ -41,12 +41,14 @@ function pointer(stage: Element, type: string, x: number, { y = 0, button = 0, b
 
 function figure() {
   return {
-    turntable: new Turntable(), load: vi.fn(async (): Promise<string | null> => null), wear: vi.fn(), reel: vi.fn(), handled: vi.fn(), resize: vi.fn(), see: vi.fn(), attend: vi.fn(), close: vi.fn(),
+    turntable: new Turntable(), load: vi.fn(async (): Promise<string | null> => null), wear: vi.fn(), reel: vi.fn(), strike: vi.fn(), handled: vi.fn(), resize: vi.fn(), see: vi.fn(), attend: vi.fn(), close: vi.fn(),
   } satisfies Reeled;
 }
 
-function shown(f = figure(), opens: (c: HTMLCanvasElement) => Promise<Reeled> = async () => f) {
-  const [look, setLook] = createSignal<Look | null>(null);
+const MOVING: Look = { theme: THEME, motion: 0.6 };
+
+function shown(f = figure(), opens: (c: HTMLCanvasElement) => Promise<Reeled> = async () => f, first: Look | null = MOVING) {
+  const [look, setLook] = createSignal<Look | null>(first);
   const [on, setOn] = createSignal(true);
   const open = vi.fn(opens);
   const r = render(() => (
@@ -80,13 +82,39 @@ describe("the tour's Up close", () => {
   });
 
   it("wears the theme as it comes, and each time it changes", async () => {
-    const s = shown();
-    await waitFor(() => expect(s.f.reel).toHaveBeenCalled());
+    const s = shown(figure(), undefined, null);
+    await waitFor(() => expect(s.f.load).toHaveBeenCalled());
     expect(s.f.wear).not.toHaveBeenCalled();
+    // Nothing gone through before the theme says how much may move.
+    await Promise.resolve();
+    expect(s.f.reel).not.toHaveBeenCalled();
     s.setLook({ theme: THEME, motion: 0.6 });
     expect(s.f.wear).toHaveBeenLastCalledWith(THEME, 0.6);
+    expect(s.f.reel).toHaveBeenCalledWith(ANIMATIONS, SPIN);
     s.setLook({ theme: { ...THEME, accent: "ember" } as Theme, motion: 1 });
     expect(s.f.wear).toHaveBeenLastCalledWith(expect.objectContaining({ accent: "ember" }), 1);
+    // Another look that moves: not begun again.
+    expect(s.f.reel).toHaveBeenCalledTimes(1);
+  });
+
+  it("stands still with no motion, to be turned by hand, and goes on if the theme moves again", async () => {
+    const s = shown(figure(), undefined, { theme: THEME, motion: 0 });
+    await waitFor(() => expect(s.f.strike).toHaveBeenCalledWith(POSES[0]));
+    expect(s.f.reel).toHaveBeenCalledWith(null);
+    expect(s.f.reel).not.toHaveBeenCalledWith(ANIMATIONS, SPIN);
+    expect(POSES[0]).toMatchObject({ pose: null });
+    expect(POSES[0].act).toBeUndefined();
+    // Turned by hand all the same.
+    const stage = s.stage()!;
+    pointer(stage, "pointerdown", 100);
+    pointer(stage, "pointermove", 150);
+    expect(s.f.turntable.facing).toBe(Math.round(50 * DEG_PER_PX));
+    // Moving again, however little, and still again.
+    s.setLook({ theme: THEME, motion: 0.3 });
+    expect(s.f.reel).toHaveBeenLastCalledWith(ANIMATIONS, SPIN);
+    s.setLook({ theme: THEME, motion: 0 });
+    expect(s.f.reel).toHaveBeenLastCalledWith(null);
+    expect(s.f.strike).toHaveBeenCalledTimes(2);
   });
 
   it("is turned by a drag, which rests his turning", async () => {

@@ -66,7 +66,7 @@ import { ACCENT, tintFor } from "./tint";
 import { Wisps } from "./wisps";
 import type { MoodName } from "../shared/protocol";
 import { VrmActor } from "./VrmActor";
-import { MOTION_LEVELS, watchTheme } from "../divora/theme";
+import { watchTheme } from "../divora/theme";
 import type { Theme } from "../shared/settings";
 import { CALM_FPS, FPS, Pace } from "./pace";
 import { FOV, MAX_PIXEL_RATIO, dress as dressAs, lights, pixelRatio } from "./stage";
@@ -205,9 +205,10 @@ const hop = new Hop({
   home: (gen) => void sendVisitHome(instance, gen),
 });
 /** The tour's step on, as the shell hands them out: his acts for as long as
- * their clips run on the model he wears. */
+ * their clips run on the model he wears, as the theme's motion allows. */
 const tour = new Tour({
   actSeconds: (a) => clips?.[a]?.duration ?? 0,
+  motion: () => motionFactor,
   daypart: () => daypart(new Date().getHours()),
 });
 /** The shell is hiding him again at the tour's end: he vanishes, and says
@@ -531,15 +532,14 @@ function direct(dt: number, a: VrmActor): void {
   if (act !== undefined) a.play(act && { clip: clips[act], ...ACTS[act] });
 }
 
-/** Going, or coming back, as his hop or the tour's end has it; whole at
- * once when the shell has ended a hop while he was away. */
+/** Going, or coming back, as his hop or the tour's end has it, as the
+ * theme's motion allows (at once with none); whole at once when the shell
+ * has ended a hop while he was away. */
 function vanish(dt: number): void {
   const d = dissolve;
   if (!d) return;
-  const way = motionFactor >= MOTION_LEVELS.rich ? "dissolve" : "fade";
   if (hop.takeSnap()) d.jump(false);
-  if (hop.gone || tourLeaving) d.out(way);
-  else d.back(way);
+  d.follow(hop.gone || tourLeaving, motionFactor);
   d.tick(dt);
 }
 
@@ -605,8 +605,8 @@ const loop = new PacedLoop((dt) => {
     whole: dissolve?.whole ?? true,
     doing: director.current,
   });
-  // The shell refused the tour's hop: the step falls back.
-  if (tour.active && hop.refusedFor(tour.turn)) tour.fallBack();
+  // The tour's hop was done where he stands: the step falls back.
+  if (tour.active && hop.stayedFor(tour.turn)) tour.fallBack();
   // What the step shows, for the panel and the study's ring, as it changes;
   // said before the step is done, which would make it an older turn's.
   const shows = tour.showsNow();

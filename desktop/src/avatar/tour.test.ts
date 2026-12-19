@@ -3,7 +3,7 @@
  * performed on a fake clock.
  */
 import { describe, expect, it } from "vitest";
-import { TOUR, bubbleLines, stepSeconds, wordsSeconds } from "../shared/tour";
+import { TOUR, bubbleLines, fill, stepSeconds, wordsSeconds } from "../shared/tour";
 import type { ActName } from "./acts";
 import { TOUR_PREFIX, Tour, parseStep, tourTurn, type StepMessage, type TourKeys } from "./tour";
 import { isLocal } from "./state";
@@ -224,6 +224,48 @@ describe("the study", () => {
   });
 });
 
+describe("with no motion", () => {
+  it("does none of his acts, so they take no time, but shows a mood's in his face", () => {
+    let motion = 0;
+    const t = new Tour({ actSeconds, daypart: () => "evening", motion: () => motion });
+    // Each step: its words, its cards and its own length, and a mood's
+    // time; some are the shorter for it.
+    const said = (s: (typeof TOUR.steps)[number]) => (s.line === null ? null : fill(s.line, { daypart: "evening", keys: KEYS }));
+    const moods = (a: string) => (["pleased", "alarmed", "weary"].includes(a) ? actSeconds(a as ActName) : 0);
+    const all = (a: string) => actSeconds(a as ActName);
+    let n = 0;
+    for (const s of TOUR.steps) {
+      t.perform(msg(s.id, ++n));
+      const at = runToDone(t)!.at;
+      const want = stepSeconds(s, said(s), moods);
+      expect(at, s.id).toBeGreaterThanOrEqual(want - 1e-9);
+      expect(at, s.id).toBeLessThan(want + 0.1 + 1e-9);
+    }
+    expect(TOUR.steps.filter((s) => stepSeconds(s, said(s), moods) < stepSeconds(s, said(s), all)).map((s) => s.id)).toEqual(expect.arrayContaining(["read", "time"]));
+    const read = TOUR.steps[index("read")]!;
+    // Moods: each in his face for as long as it would be.
+    t.perform(msg("moods", ++n));
+    expect(t.mood).toBe("alarmed");
+    t.tick(actSeconds("alarmed") + 0.05, false);
+    expect(t.mood).toBe("weary");
+    expect(t.act).toBe("weary");
+    // The motion changed half way through a step: as it was when it began.
+    t.perform(msg("read", ++n));
+    motion = 0.6;
+    t.tick(0.5, false);
+    // The last act held, as ever; the step no longer for it.
+    expect(t.act).toBe("read");
+    expect(runToDone(t)!.at + 0.5).toBeLessThan(stepSeconds(TOUR.steps[index("read")]!, said(TOUR.steps[index("read")]!), moods) + 0.1 + 0.5 + 1e-9);
+    motion = 0;
+    // With motion again, his acts take their time.
+    motion = 0.6;
+    t.perform(msg("read", ++n));
+    motion = 0;
+    expect(t.act, "still reading").toBe("read");
+    expect(runToDone(t)!.at).toBeGreaterThanOrEqual(stepSeconds(read, said(read), all) - 1e-9);
+  });
+});
+
 describe("the hop falling back", () => {
   it("falls back once refused, and lasts long enough to read why", () => {
     const t = tour();
@@ -236,8 +278,9 @@ describe("the hop falling back", () => {
     expect(t.showsNow()).toEqual({ turn: 6, card: null, fallback: true });
     t.fallBack();
     expect(t.showsNow()).toBeNull();
-    // Its own ten seconds are long enough to read it.
-    const want = Math.max(hop.seconds!, wordsSeconds(hop.fallbackCaption!)) + TOUR.pauseS;
+    // As long as the step would be, or long enough from then to read it.
+    const said = hop.line === null ? null : fill(hop.line, { daypart: "evening", keys: KEYS });
+    const want = Math.max(stepSeconds(hop, said, (a) => actSeconds(a as ActName)), 1 + wordsSeconds(hop.fallbackCaption!) + TOUR.pauseS);
     const done = runToDone(t);
     expect(done!.at + 1).toBeGreaterThanOrEqual(want - 1e-9);
     expect(done!.at + 1).toBeLessThan(want + 0.1 + 1e-9);

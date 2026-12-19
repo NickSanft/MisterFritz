@@ -110,6 +110,10 @@ describe("his page, as main.ts carries the tour out", () => {
   };
   const tick = of("const loop = new PacedLoop(", "}, FPS);");
 
+  it("times his acts by the theme's motion", () => {
+    expect(of("const tour = new Tour({", "});")).toContain("  actSeconds: (a) => clips?.[a]?.duration ?? 0,\n  motion: () => motionFactor,\n");
+  });
+
   it("listens for each of the shell's events", () => {
     for (const heard of [
       "await listen<unknown>(TOUR_STEP_EVENT, (e) => perform(e.payload));",
@@ -156,8 +160,9 @@ describe("his page, as main.ts carries the tour out", () => {
     const shows = tick.indexOf("  const shows = tour.showsNow();\n  if (shows !== null) void sendShows(instance, shows);\n");
     expect(shows).toBeGreaterThan(hopped);
     expect(shows).toBeLessThan(done);
-    // A refused hop makes the step fall back, before what it shows is told.
-    const fell = tick.indexOf("  if (tour.active && hop.refusedFor(tour.turn)) tour.fallBack();\n");
+    // A hop done where he stands makes the step fall back, before what it
+    // shows is told.
+    const fell = tick.indexOf("  if (tour.active && hop.stayedFor(tour.turn)) tour.fallBack();\n");
     expect(fell).toBeGreaterThan(hopped);
     expect(fell).toBeLessThan(shows);
     expect(tick).toContain("if (tourLeaving && !tourGoneTold && (dissolve === null || vanished)) {\n    tourGoneTold = true;\n    void sendTourGone(instance);\n  }");

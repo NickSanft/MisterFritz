@@ -132,8 +132,8 @@ export class Hop {
   private gesturing: { t: number; turn: string | null; begun: boolean } | null = null;
   /** He has made it over this visit's card, or can't. */
   private gestured = false;
-  /** The turn whose visit the shell refused. */
-  private refused: string | null = null;
+  /** The turn whose visit he did where he stands. */
+  private stayed: string | null = null;
 
   constructor(private readonly sends: HopSends) {}
 
@@ -197,10 +197,11 @@ export class Hop {
     this.marks.set(card, markOf(card, payload));
   }
 
-  /** The shell refused turn `turn`'s visit: he did it where he stands, or
-   * will (the tour's hop says it fell back). */
-  refusedFor(turn: string | null): boolean {
-    return turn !== null && this.refused === turn;
+  /** Turn `turn`'s visit was done where he stands, or will be: the shell
+   * refused it, or his model can't vanish (the tour's hop says it fell
+   * back). Never with no motion, where there is none. */
+  stayedFor(turn: string | null): boolean {
+    return turn !== null && this.stayed === turn;
   }
 
   /** The visit in the shell's status, as it changes. */
@@ -244,7 +245,10 @@ export class Hop {
       this.askedFor = f.turn;
       if (f.motion > 0) {
         if (f.canVanish) this.ask(f.place, f.turn);
-        else this.play(f.turn);
+        else {
+          this.stayed = f.turn;
+          this.play(f.turn);
+        }
       }
     }
     this.carryOn(f);
@@ -262,7 +266,7 @@ export class Hop {
       if (this.asking !== asking) return;
       if (why === null) return; // the status says it is on
       this.asking = null;
-      this.refused = turn;
+      this.stayed = turn;
       this.play(turn);
     };
     this.sends.visit(card).then(answered, (e: unknown) => answered(e instanceof Error ? e.message : String(e)));

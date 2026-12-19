@@ -28,10 +28,11 @@ function mount(first: PanelStatus | null = status(), keeps = true) {
 describe("Up close", () => {
   it("holds his figure for that step alone, and lets it go after", async () => {
     const up = TOUR.steps.findIndex((s) => s.upClose);
-    const f = { turntable: new Turntable(), load: vi.fn(async () => null), wear: vi.fn(), reel: vi.fn(), handled: vi.fn(), resize: vi.fn(), see: vi.fn(), attend: vi.fn(), close: vi.fn() } satisfies Reeled;
+    const f = { turntable: new Turntable(), load: vi.fn(async () => null), wear: vi.fn(), reel: vi.fn(), strike: vi.fn(), handled: vi.fn(), resize: vi.fn(), see: vi.fn(), attend: vi.fn(), close: vi.fn() } satisfies Reeled;
     const open = vi.fn(async () => f);
     const [st, setSt] = createSignal<PanelStatus | null>(status({ step: up - 1 }));
-    const r = render(() => <Panel status={st} press={vi.fn(async () => {})} sound={vi.fn(async () => true)} openFigure={open} />);
+    const look = () => ({ theme: { motion: 0.6 } as never, motion: 0.6 });
+    const r = render(() => <Panel status={st} press={vi.fn(async () => {})} sound={vi.fn(async () => true)} look={look} openFigure={open} />);
     const main = r.getByRole("main");
     const stage = () => r.container.querySelector(".tour-figure-stage");
     expect([stage(), main.classList.contains("is-up-close")]).toEqual([null, false]);
