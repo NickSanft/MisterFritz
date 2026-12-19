@@ -562,6 +562,15 @@ async fn tour_start(app: AppHandle, webview: tauri::Webview) -> Result<(), Strin
     tour_host::start(&app)
 }
 
+/// His figure is shown in Settings › Model and in the tour's Up close.
+fn looks_at_him(label: &str) -> Result<(), String> {
+    if label == CONTROL_LABEL || label == tour_panel::LABEL {
+        Ok(())
+    } else {
+        Err(format!("only Fritz's Settings or the tour's panel may do that, not {label:?}"))
+    }
+}
+
 /// The tour panel's commands are its own.
 fn from_the_tour(label: &str) -> Result<(), String> {
     if label == tour_panel::LABEL {
@@ -674,11 +683,12 @@ async fn avatar_vrm() -> Result<tauri::ipc::Response, String> {
     owners_model(&file).map(tauri::ipc::Response::new)
 }
 
-/// The same bytes for Settings › Model, which has him to turn round. Not
-/// kept as handed over: what Settings looks at isn't what he wears.
+/// The same bytes for Settings › Model, which has him to turn round, and
+/// for the tour's Up close. Not kept as handed over: what they look at isn't
+/// what he wears.
 #[tauri::command]
 async fn model_bytes(webview: tauri::Webview) -> Result<tauri::ipc::Response, String> {
-    from_the_control(webview.label())?;
+    looks_at_him(webview.label())?;
     let path = model_path(&settings::get());
     owners_model(&ModelFile { stamp: stamp(&path), path }).map(tauri::ipc::Response::new)
 }
@@ -2742,6 +2752,12 @@ mod tests {
     #[test]
     fn only_the_panel_works_the_tour() {
         assert!(super::from_the_tour(crate::tour_panel::LABEL).is_ok());
+        // His figure: Settings and the panel, no one else.
+        assert!(super::looks_at_him(crate::tour_panel::LABEL).is_ok());
+        assert!(super::looks_at_him(super::CONTROL_LABEL).is_ok());
+        for other in [crate::overlay_machine::OVERLAY_LABEL, crate::prompt::LABEL, "wallpaper-0", ""] {
+            assert!(super::looks_at_him(other).is_err(), "{other}");
+        }
         for other in [super::CONTROL_LABEL, crate::overlay_machine::OVERLAY_LABEL, "prompt", ""] {
             assert!(super::from_the_tour(other).is_err(), "{other:?}");
         }
@@ -3364,7 +3380,7 @@ mod tests {
             ("look_for_update", "from_the_control"),
             ("update_fritz", "from_the_control"),
             ("avatar_answering", "from_the_avatar"),
-            ("model_bytes", "from_the_control"),
+            ("model_bytes", "looks_at_him"),
             ("brain_host_status", "from_the_control"),
             ("set_brain_hosted", "from_the_control"),
             ("restart_brain", "from_the_control"),

@@ -16,9 +16,12 @@
 //! - **In order:** the tour's window effects are queued as the tour steps,
 //!   under its lock, and carried out on the main thread in that order,
 //!   posted (never inline: a stop may come inside a window procedure).
+//! - **Up close** (T4): the panel grows to hold his figure
+//!   (`UP_CLOSE_SIZE`, never bigger than the work area) and goes back to
+//!   its own size after, placed again beside him each time it is shown.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent};
@@ -32,17 +35,26 @@ use crate::{overlay_windows, settings, visit, wallpaper, widget_layout, workerw}
 pub const LABEL: &str = "tour";
 /// Its size in CSS pixels; tauri.conf.json declares the same.
 pub const SIZE: (f64, f64) = (360.0, 220.0);
+/// Its size for Up close, holding his figure.
+pub const UP_CLOSE_SIZE: (f64, f64) = (360.0, 600.0);
 
 /// Whether the panel carries out `e` (the rest is the tour host's).
 pub fn is_its(e: &Effect) -> bool {
-    matches!(e, Effect::OpenPanel | Effect::ClosePanel | Effect::HideSettings | Effect::RestoreSettings)
+    matches!(e, Effect::OpenPanel | Effect::ClosePanel | Effect::HideSettings | Effect::RestoreSettings | Effect::GrowPanel(_))
 }
 
-/// The panel's size in physical pixels at `scale` (a monitor's DPI / 96).
-pub fn size_at(scale: f64) -> (i32, i32) {
+/// The panel's size in physical pixels at `scale` (a monitor's DPI / 96),
+/// `big` for Up close.
+pub fn size_at(scale: f64, big: bool) -> (i32, i32) {
     #[allow(clippy::cast_possible_truncation)]
     let px = |v: f64| (v * scale).round() as i32;
-    (px(SIZE.0), px(SIZE.1))
+    let (w, h) = if big { UP_CLOSE_SIZE } else { SIZE };
+    (px(w), px(h))
+}
+
+/// `size` no wider or taller than `work`. Pure.
+fn fitted(size: (i32, i32), work: Bounds) -> (i32, i32) {
+    (size.0.min(work.width()).max(1), size.1.min(work.height()).max(1))
 }
 
 /// The windows the panel's effects move. A trait so the keyboard's rules
@@ -57,6 +69,9 @@ pub(crate) trait PanelDesk {
     /// caller's. `quietly`, it never takes the keyboard by being shown.
     fn show_settings(&self, quietly: bool);
     fn hide_settings(&self);
+    /// The panel at its size for Up close, or its own: placed again where
+    /// it is shown.
+    fn grow_panel(&self, big: bool);
 }
 
 /// Carry out the panel's `effects` in order, `back_to` keeping who had the
@@ -97,6 +112,7 @@ pub(crate) fn carry_on(effects: &[Effect], k: &impl Keyboard, d: &impl PanelDesk
             // Brought back with no panel closing before it (never, as the
             // tour steps): shown, the keyboard left where it is.
             Effect::RestoreSettings => d.show_settings(true),
+            Effect::GrowPanel(big) => d.grow_panel(big),
             _ => {}
         }
         i += 1;
@@ -105,6 +121,8 @@ pub(crate) fn carry_on(effects: &[Effect], k: &impl Keyboard, d: &impl PanelDesk
 
 /// Who had the keyboard as the panel opened.
 static BACK_TO: AtomicIsize = AtomicIsize::new(0);
+/// The panel is at its size for Up close.
+static BIG: AtomicBool = AtomicBool::new(false);
 /// The panel's effects not yet carried out, in the order the tour gave them.
 static QUEUE: Mutex<VecDeque<Effect>> = Mutex::new(VecDeque::new());
 
@@ -158,7 +176,7 @@ fn where_to(app: &AppHandle) -> Option<Bounds> {
     let (work, dpi) = windows_ext::work_area_at(him.left + him.width() / 2, him.top + him.height() / 2)
         .or_else(windows_ext::primary_work_area)?;
     let scale = f64::from(dpi.max(48)) / 96.0;
-    let size = size_at(scale);
+    let size = fitted(size_at(scale, BIG.load(Ordering::SeqCst)), work);
     let at = visit::panel_spot(size, him, &cards_on(work), work, scale);
     Some(Bounds { left: at.0, top: at.1, right: at.0 + size.0, bottom: at.1 + size.1 })
 }
@@ -183,37 +201,52 @@ struct Live<'a> {
     app: &'a AppHandle,
 }
 
+impl Live<'_> {
+    /// Beside him at the size it is to be. On the main thread, where tao's
+    /// setters are synchronous. Up to three passes, as the prompt's: a move
+    /// onto a monitor of another DPI can resize it as it lands.
+    fn place(&self, w: &WebviewWindow) {
+        let Some(at) = where_to(self.app) else {
+            return;
+        };
+        let hwnd = self.panel();
+        let size = PhysicalSize::new(u32::try_from(at.width()).unwrap_or(1), u32::try_from(at.height()).unwrap_or(1));
+        let pos = PhysicalPosition::new(at.left, at.top);
+        for _ in 0..3 {
+            let _ = w.set_size(size);
+            let _ = w.set_position(pos);
+            if windows_ext::window_bounds(hwnd) == Some(at) {
+                break;
+            }
+        }
+    }
+}
+
 impl PanelDesk for Live<'_> {
     fn panel(&self) -> isize {
         window(self.app).and_then(|w| w.hwnd().ok()).map_or(0, |h| h.0 as isize)
     }
 
-    /// On the main thread, where tao's setters are synchronous. Up to three
-    /// passes, as the prompt's: a move onto a monitor of another DPI can
-    /// resize it as it lands.
     fn show_panel(&self) {
         let Some(w) = window(self.app) else {
             tracing::warn!("there is no tour panel window");
             return;
         };
-        if let Some(at) = where_to(self.app) {
-            let hwnd = self.panel();
-            let size = PhysicalSize::new(u32::try_from(at.width()).unwrap_or(1), u32::try_from(at.height()).unwrap_or(1));
-            let pos = PhysicalPosition::new(at.left, at.top);
-            for _ in 0..3 {
-                let _ = w.set_size(size);
-                let _ = w.set_position(pos);
-                if windows_ext::window_bounds(hwnd) == Some(at) {
-                    break;
-                }
-            }
-        }
+        self.place(&w);
         let _ = w.show();
     }
 
     fn hide_panel(&self) {
         if let Some(w) = window(self.app) {
             let _ = w.hide();
+        }
+    }
+
+    /// Hidden, it is placed as it is next shown.
+    fn grow_panel(&self, big: bool) {
+        BIG.store(big, Ordering::SeqCst);
+        if let Some(w) = window(self.app).filter(|w| w.is_visible().unwrap_or(false)) {
+            self.place(&w);
         }
     }
 
@@ -322,10 +355,30 @@ mod tests {
         fn hide_settings(&self) {
             self.note("settings hidden");
         }
+        fn grow_panel(&self, big: bool) {
+            self.note(if big { "panel grown" } else { "panel at its own size" });
+        }
     }
 
     fn run(effects: &[Effect], d: &Desk, back_to: &AtomicIsize) {
         carry_on(effects, d, d, back_to);
+    }
+
+    /// Grown and back as the tour says, in its order, the keyboard left
+    /// where it is.
+    #[test]
+    fn it_grows_for_up_close_and_goes_back() {
+        let d = desk(SETTINGS);
+        let back = AtomicIsize::new(0);
+        run(&[Effect::OpenPanel, Effect::GrowPanel(true)], &d, &back);
+        assert_eq!(d.log(), ["panel shown", "keyboard to 5", "panel grown"]);
+        d.log.borrow_mut().clear();
+        run(&[Effect::GrowPanel(false)], &d, &back);
+        assert_eq!(d.log(), ["panel at its own size"]);
+        d.log.borrow_mut().clear();
+        run(&[Effect::GrowPanel(true), Effect::ClosePanel, Effect::RestoreSettings, Effect::GrowPanel(false)], &d, &back);
+        assert_eq!(d.log(), ["panel grown", "settings shown", "keyboard to 30", "panel hidden", "panel at its own size"]);
+        assert!(is_its(&Effect::GrowPanel(true)) && is_its(&Effect::GrowPanel(false)));
     }
 
     #[test]
@@ -481,9 +534,21 @@ mod tests {
         let cap: Value = serde_json::from_str(include_str!("../capabilities/tour.json")).unwrap();
         assert_eq!(cap["windows"], serde_json::json!([LABEL]));
         assert_eq!(cap["permissions"], serde_json::json!(["core:event:allow-listen", "core:event:allow-unlisten"]));
-        assert_eq!(size_at(1.0), (360, 220));
-        assert_eq!(size_at(1.5), (540, 330));
-        assert_eq!(size_at(1.25), (450, 275));
-        assert_eq!(size_at(1.15), (414, 253), "rounded, not cut");
+        assert_eq!(size_at(1.0, false), (360, 220));
+        assert_eq!(size_at(1.5, false), (540, 330));
+        assert_eq!(size_at(1.25, false), (450, 275));
+        assert_eq!(size_at(1.15, false), (414, 253), "rounded, not cut");
+        // Grown for Up close, and never past the work area.
+        assert_eq!(size_at(1.0, true), (360, 600));
+        assert_eq!(size_at(1.5, true), (540, 900));
+        let work = |w: i32, h: i32| Bounds { left: -50, top: 10, right: w - 50, bottom: h + 10 };
+        assert_eq!(fitted(size_at(1.0, true), work(1920, 1040)), (360, 600));
+        assert_eq!(fitted(size_at(1.5, true), work(1920, 860)), (540, 860));
+        assert_eq!(fitted((540, 900), work(500, 700)), (500, 700));
+        assert_eq!(fitted((540, 900), work(0, 0)), (1, 1));
+        // Placed at the size it is to be: the code, not this test, says so.
+        let src = include_str!("tour_panel.rs").replace("\r\n", "\n");
+        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        assert!(code.contains("let size = fitted(size_at(scale, BIG.load(Ordering::SeqCst)), work);"));
     }
 }

@@ -9,6 +9,8 @@ import { TOUR } from "../shared/tour";
 import type { PanelStatus } from "./api";
 import { PANEL_TITLE, Panel, SOUND_LABEL, STARTING } from "./Panel";
 import { captionOf } from "./view";
+import { Turntable } from "../figure/turntable";
+import type { Reeled } from "./UpClose";
 
 const N = TOUR.steps.length;
 const status = (more: Partial<PanelStatus> = {}): PanelStatus => ({ seq: 1, phase: "step", step: 0, steps: N, paused: false, spoken: true, card: null, fallback: false, placesOn: null, ...more });
@@ -22,6 +24,33 @@ function mount(first: PanelStatus | null = status(), keeps = true) {
   const key = (k: string, more: Record<string, unknown> = {}, on: EventTarget = document.body) => fireEvent.keyDown(on, { key: k, ...more });
   return { ...r, st, setSt, press, sound, button, key };
 }
+
+describe("Up close", () => {
+  it("holds his figure for that step alone, and lets it go after", async () => {
+    const up = TOUR.steps.findIndex((s) => s.upClose);
+    const f = { turntable: new Turntable(), load: vi.fn(async () => null), wear: vi.fn(), reel: vi.fn(), handled: vi.fn(), resize: vi.fn(), see: vi.fn(), attend: vi.fn(), close: vi.fn() } satisfies Reeled;
+    const open = vi.fn(async () => f);
+    const [st, setSt] = createSignal<PanelStatus | null>(status({ step: up - 1 }));
+    const r = render(() => <Panel status={st} press={vi.fn(async () => {})} sound={vi.fn(async () => true)} openFigure={open} />);
+    const main = r.getByRole("main");
+    const stage = () => r.container.querySelector(".tour-figure-stage");
+    expect([stage(), main.classList.contains("is-up-close")]).toEqual([null, false]);
+    setSt(status({ step: up }));
+    expect(stage()).not.toBeNull();
+    expect(main).toHaveClass("is-up-close");
+    await vi.waitFor(() => expect(f.reel).toHaveBeenCalled());
+    // Paused, it stays.
+    setSt(status({ step: up, paused: true }));
+    expect(open).toHaveBeenCalledTimes(1);
+    setSt(status({ step: up + 1 }));
+    expect([stage(), main.classList.contains("is-up-close")]).toEqual([null, false]);
+    expect(f.close).toHaveBeenCalledTimes(1);
+    // Not while the tour ends from it.
+    setSt(status({ step: up }));
+    setSt(status({ phase: "ending", step: up }));
+    expect(stage()).toBeNull();
+  });
+});
 
 describe("the panel's buttons", () => {
   it("move the tour on, back, hold it and stop it", () => {

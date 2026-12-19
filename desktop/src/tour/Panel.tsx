@@ -2,11 +2,13 @@
  * The tour's panel (plans/20-demo-tour.md, T3): the step's title and
  * caption (a live region, so a reader hears each step), a dot a step,
  * Back, Pause, Next and Stop, and the sound toggle. Its keys are heard on
- * the whole window (view.ts says what each does). Nothing in it moves.
+ * the whole window (view.ts says what each does). Nothing in it moves but
+ * his figure, which it grows to hold for Up close (UpClose.tsx).
  */
 import { For, Show, createEffect, onCleanup, onMount, type Accessor } from "solid-js";
 import { TOUR } from "../shared/tour";
 import type { PanelStatus } from "./api";
+import { UpClose, type UpCloseProps } from "./UpClose";
 import { captionOf, dots, keyPress, nextLabel, pauseLabel, stepLabel, type Dot, type Press } from "./view";
 
 /** The panel's name, above the step. */
@@ -21,6 +23,10 @@ export interface PanelProps {
   press: (what: Press) => Promise<void>;
   /** Whether the shell kept it. */
   sound: (on: boolean) => Promise<boolean>;
+  /** The theme, for his figure. */
+  look?: UpCloseProps["look"];
+  /** Tests open a figure of their own. */
+  openFigure?: UpCloseProps["open"];
 }
 
 const DOT_WORDS: Record<Dot, string> = { done: "done", now: "on now", ahead: "to come" };
@@ -39,6 +45,7 @@ export function Panel(props: PanelProps) {
     return n === null ? null : (TOUR.steps[n] ?? null);
   };
   const title = () => step()?.title ?? PANEL_TITLE;
+  const upClose = () => on() && step()?.upClose === true;
   const caption = () => {
     const s = step();
     const st = props.status();
@@ -86,7 +93,7 @@ export function Panel(props: PanelProps) {
   };
 
   return (
-    <main class="tour" aria-label={PANEL_TITLE} tabindex="-1" ref={main}>
+    <main class="tour" classList={{ "is-up-close": upClose() }} aria-label={PANEL_TITLE} tabindex="-1" ref={main}>
       <header class="tour-head">
         <span class="tour-brand">{PANEL_TITLE}</span>
         <span class="tour-count">{count()}</span>
@@ -95,6 +102,9 @@ export function Panel(props: PanelProps) {
         <h1 class="tour-title">{title()}</h1>
         <Show when={caption()}>{(c) => <p class="tour-caption">{c()}</p>}</Show>
       </div>
+      <Show when={upClose()}>
+        <UpClose look={props.look ?? (() => null)} open={props.openFigure} />
+      </Show>
       <ol class="tour-dots" aria-label="Steps">
         <For each={dots(at(), steps())}>
           {(d, i) => (

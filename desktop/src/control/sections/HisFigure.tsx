@@ -2,16 +2,16 @@
  * Settings › Model's turntable: him, to turn round and look at closely. Drag
  * him, or use the arrow keys; the buttons turn him to a side, the poses bend
  * what is hard to make, and he does each of his animations over and over.
- * figure.ts draws him, loaded only once he is in view.
+ * src/figure/figure.ts draws him, loaded only once he is in view.
  */
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { effectiveMotion } from "../../divora/theme";
 import { Segmented } from "../../divora/components/Segmented";
 import { Sigil } from "../../divora/sigils/Sigil";
 import type { Theme } from "../../shared/settings";
-import type { Figure } from "../figure";
-import { ANIMATIONS, DOES, HIS_OWN, POSES } from "../poses";
-import { seenFrom } from "../turntable";
+import type { Figure } from "../../figure/figure";
+import { ANIMATIONS, DOES, HIS_OWN, POSES } from "../../figure/poses";
+import { seenFrom } from "../../figure/turntable";
 
 /** Degrees an arrow key turns him, and the share of him Up and Down move by. */
 const KEY_TURN = 15;
@@ -39,7 +39,7 @@ export interface HisFigureProps {
   open?: (canvas: HTMLCanvasElement) => Promise<Opened>;
 }
 
-const lazily = async (canvas: HTMLCanvasElement): Promise<Opened> => (await import("../figure")).openFigure(canvas);
+const lazily = async (canvas: HTMLCanvasElement): Promise<Opened> => (await import("../../figure/figure")).openFigure(canvas);
 
 export function HisFigure(props: HisFigureProps): JSX.Element {
   let stage!: HTMLDivElement;

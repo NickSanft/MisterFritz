@@ -19,7 +19,6 @@ export const CMD = {
   tourStart: "tour_start",
   avatarStatus: "avatar_status",
   avatarModel: "avatar_model",
-  modelBytes: "model_bytes",
   openFolder: "open_folder",
   reloadModel: "reload_model",
   mode: "set_avatar_mode",

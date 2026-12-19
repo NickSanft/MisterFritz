@@ -5,8 +5,8 @@ import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fixture from "../../avatar/wire.fixture.json";
 import type { Theme } from "../../shared/settings";
-import { ANIMATIONS, POSES } from "../poses";
-import { CLOSER, CLOSEST, Turntable } from "../turntable";
+import { ANIMATIONS, POSES } from "../../figure/poses";
+import { CLOSER, CLOSEST, Turntable } from "../../figure/turntable";
 import { HisFigure, type HisFigureProps, type Opened } from "./HisFigure";
 
 const THEME = { ...fixture.themeDefaults, motion: 1, motionUser: false } as Theme;

@@ -7,12 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, waitFor, within } from "@solidjs/testing-library";
 import fixture from "../avatar/wire.fixture.json";
 import { App } from "./App";
-import { openFigure } from "./figure";
-import { Turntable } from "./turntable";
+import { openFigure } from "../figure/figure";
+import { Turntable } from "../figure/turntable";
 import { AUTOSTART_DOES, HOTKEY_DOES, PTT_MUTED_LINE } from "./view";
 
 /** Settings › Model's turntable draws with WebGL, which a test hasn't. */
-vi.mock("./figure", () => ({ openFigure: vi.fn() }));
+vi.mock("../figure/figure", () => ({ openFigure: vi.fn() }));
 
 type Args = Record<string, unknown>;
 

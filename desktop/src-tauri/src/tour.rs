@@ -218,6 +218,9 @@ pub enum Effect {
     Halt(Stop),
     /// The study scene rings the card (`wallpaper:spotlight`).
     Spotlight(&'static str),
+    /// The panel grows to hold his figure, for Up close, or goes back to
+    /// its own size: as the step begins, and after the panel closes.
+    GrowPanel(bool),
 }
 
 /// What the panel is told.
@@ -259,6 +262,9 @@ pub struct TourCore {
     shows: Shows,
     /// Each step's cards, to ring in turn.
     cards: Vec<Vec<String>>,
+    /// Which steps are Up close, and whether the panel is grown for one.
+    up_close: Vec<bool>,
+    big: bool,
 }
 
 impl TourCore {
@@ -274,12 +280,18 @@ impl TourCore {
             turns: 0,
             shows: Shows::default(),
             cards: Vec::new(),
+            up_close: Vec::new(),
+            big: false,
         }
     }
 
-    /// The tour of the script `specs`, with their cards.
+    /// The tour of the script `specs`, with their cards and its Up close.
     pub fn of(specs: &[StepSpec]) -> Self {
-        Self { cards: specs.iter().map(|s| s.cards.clone()).collect(), ..Self::new(specs.len()) }
+        Self {
+            cards: specs.iter().map(|s| s.cards.clone()).collect(),
+            up_close: specs.iter().map(|s| s.up_close).collect(),
+            ..Self::new(specs.len())
+        }
     }
 
     pub fn phase(&self) -> Phase {
@@ -323,11 +335,11 @@ impl TourCore {
                     self.phase = Phase::Starting;
                     out.push(Effect::ShowHim);
                 } else {
-                    out.push(self.go_to(0));
+                    out.extend(self.go_to(0));
                 }
                 out
             }
-            (Phase::Starting, Input::Shown) => vec![self.go_to(0)],
+            (Phase::Starting, Input::Shown) => self.go_to(0),
             (Phase::Starting | Phase::Step(_), Input::Stop(why)) => self.end(why),
             (Phase::Step(n), Input::StepDone { turn }) if turn == self.turns => {
                 if self.paused {
@@ -338,7 +350,7 @@ impl TourCore {
                 }
             }
             (Phase::Step(n), Input::Next) => self.after(n),
-            (Phase::Step(n), Input::Back) => vec![self.go_to(n.saturating_sub(1))],
+            (Phase::Step(n), Input::Back) => self.go_to(n.saturating_sub(1)),
             (Phase::Step(_), Input::Pause) if !self.paused => {
                 self.paused = true;
                 vec![Effect::Pause]
@@ -388,19 +400,27 @@ impl TourCore {
     }
 
     /// Step `n` handed to his page, as a new turn, held if the tour is
-    /// paused.
-    fn go_to(&mut self, n: usize) -> Effect {
+    /// paused; the panel grown for it first, if it is Up close, or back to
+    /// its own size after one.
+    fn go_to(&mut self, n: usize) -> Vec<Effect> {
         self.phase = Phase::Step(n);
         self.done_while_paused = false;
         self.shows = Shows::default();
         self.turns += 1;
-        Effect::Perform { step: n, turn: self.turns, paused: self.paused }
+        let mut out = Vec::new();
+        let big = self.up_close.get(n).copied().unwrap_or(false);
+        if big != self.big {
+            self.big = big;
+            out.push(Effect::GrowPanel(big));
+        }
+        out.push(Effect::Perform { step: n, turn: self.turns, paused: self.paused });
+        out
     }
 
     /// The step after `n`, or the end.
     fn after(&mut self, n: usize) -> Vec<Effect> {
         if n + 1 < self.steps {
-            vec![self.go_to(n + 1)]
+            self.go_to(n + 1)
         } else {
             self.end(Stop::Finished)
         }
@@ -413,6 +433,7 @@ impl TourCore {
         self.paused = false;
         self.done_while_paused = false;
         self.shows = Shows::default();
+        let was_big = std::mem::take(&mut self.big);
         let mut out = vec![Effect::Halt(why)];
         if why == Stop::Quit {
             self.phase = Phase::Idle;
@@ -423,6 +444,10 @@ impl TourCore {
         out.push(Effect::ClosePanel);
         if std::mem::take(&mut self.hid_settings) {
             out.push(Effect::RestoreSettings);
+        }
+        // Hidden already: it opens at its own size for the next tour.
+        if was_big {
+            out.push(Effect::GrowPanel(false));
         }
         if std::mem::take(&mut self.showed_him) && why.hides_him_again() {
             out.push(Effect::HideHim);
@@ -453,6 +478,47 @@ mod tests {
 
     fn done(turn: u32) -> Input {
         Input::StepDone { turn }
+    }
+
+    /// The panel grows for Up close alone, as it begins, and goes back to
+    /// its own size as it is left, whichever way; after it closes, at the
+    /// end. Quitting leaves it be: the window goes with Fritz.
+    #[test]
+    fn the_panel_grows_for_up_close_alone() {
+        let specs = steps();
+        let up = specs.iter().position(|s| s.up_close).unwrap();
+        assert!(up >= 2 && up + 1 < specs.len());
+        let mut t = TourCore::of(&specs);
+        let grew = |out: &[Effect]| out.iter().filter(|e| matches!(e, Effect::GrowPanel(_))).cloned().collect::<Vec<_>>();
+        assert_eq!(grew(&t.step(Input::Start { hidden: false, settings_open: true })), []);
+        for _ in 1..up {
+            assert_eq!(grew(&t.step(Input::Next)), []);
+        }
+        // As Up close begins, before his page has it.
+        let out = t.step(Input::Next);
+        assert_eq!(out, [Effect::GrowPanel(true), perform(up, t.turns)]);
+        // Back, and on to it again by its step done.
+        assert_eq!(t.step(Input::Back), [Effect::GrowPanel(false), perform(up - 1, t.turns)]);
+        assert_eq!(t.step(done(t.turns)), [Effect::GrowPanel(true), perform(up, t.turns)]);
+        // Played again from Up close: grown already.
+        assert_eq!(grew(&t.step(Input::Pause)), []);
+        assert_eq!(t.step(done(t.turns)), []);
+        assert_eq!(t.step(Input::Resume), [Effect::Resume, Effect::GrowPanel(false), perform(up + 1, t.turns)]);
+        assert_eq!(t.step(Input::Back), [Effect::GrowPanel(true), perform(up, t.turns)]);
+        // Stopped on it: closed, Settings back, then its own size.
+        assert_eq!(t.step(Input::Stop(Stop::Panel)), [Effect::Halt(Stop::Panel), Effect::ClosePanel, Effect::RestoreSettings, Effect::GrowPanel(false)]);
+        // The next tour starts small, with nothing to undo.
+        t.step(Input::Start { hidden: false, settings_open: false });
+        for _ in 0..up {
+            t.step(Input::Next);
+        }
+        assert_eq!(t.step(Input::Stop(Stop::Quit)), [Effect::Halt(Stop::Quit)]);
+        assert_eq!(grew(&t.step(Input::Start { hidden: false, settings_open: false })), []);
+        // A tour with no Up close never grows it.
+        let mut plain = TourCore::new(3);
+        for input in [Input::Start { hidden: false, settings_open: false }, Input::Next, Input::Next, Input::Next] {
+            assert_eq!(grew(&plain.step(input)), []);
+        }
     }
 
     /// A tour of `n` steps, begun with him shown and Settings shut.

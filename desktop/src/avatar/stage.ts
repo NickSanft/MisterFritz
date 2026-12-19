@@ -1,6 +1,6 @@
 /**
  * How he is lit and dressed wherever he is drawn: on the desktop (main.ts)
- * and on the turntable in Settings › Model (src/control/figure.ts), so he
+ * and on the turntable in Settings › Model (src/figure/figure.ts), so he
  * looks the same in both.
  */
 import * as THREE from "three";

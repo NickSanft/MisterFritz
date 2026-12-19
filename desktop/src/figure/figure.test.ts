@@ -11,7 +11,7 @@ import fixture from "../avatar/wire.fixture.json";
 import { fritzBytes, placeholderBytes, standInForImages } from "../avatar/testModels";
 import { FPS } from "../avatar/pace";
 import { Wisps } from "../avatar/wisps";
-import { DISSOLVE_S, EDGE } from "../avatar/dissolve";
+import { DISSOLVE_S, Dissolve, EDGE } from "../avatar/dissolve";
 import { MOTION_LEVELS } from "../divora/theme";
 import type { VrmActor } from "../avatar/VrmActor";
 import { clipFor, readClip } from "../avatar/clipFiles";
@@ -19,7 +19,8 @@ import { ACTS, ACT_NAMES, type ActName } from "../avatar/acts";
 import { loadAs, type Sources } from "../avatar/wear";
 import type { Theme } from "../shared/settings";
 import { FakeClock } from "../shared/testClock";
-import { Figure, HIS_MODEL, STIRS_S, VANISH, type ReadClips, type Renderer } from "./figure";
+import { Figure, HIS_MODEL, MODEL_BYTES, REEL_S, REST_S, STIRS_S, VANISH, type ReadClips, type Renderer } from "./figure";
+import { DEG_PER_PX } from "./turntable";
 import { ANIMATIONS, POSES } from "./poses";
 
 standInForImages();
@@ -652,12 +653,128 @@ describe("him on the turntable", () => {
     expect(play).not.toHaveBeenCalled();
   });
 
-  it("is loaded, three.js and all, only when asked for", () => {
-    const here = fileURLToPath(new URL(".", import.meta.url));
-    const pages = readdirSync(here, { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && !/test\.tsx?$/.test(f));
-    expect(pages).toContain("App.tsx");
-    for (const f of pages.filter((p) => p !== "figure.ts")) {
-      const text = readFileSync(`${here}/${f}`, "utf8");
+  it("goes through a reel one after another, each once round, turning slowly, and from the first again after the last", async () => {
+    const { figure, worn, seconds } = await stood();
+    const [him] = worn;
+    const play = vi.spyOn(him, "play");
+    const struck = vi.spyOn(figure, "strike");
+    const ids = () => struck.mock.calls.map(([p]) => p.id);
+    figure.see(true);
+    figure.reel([pose("bow"), pose("vanish"), pose("out")], 15);
+    expect(ids()).toEqual(["bow"]);
+    // Its first round is the whole clip.
+    const round = play.mock.calls.at(-1)![0]!.clip.duration;
+    seconds(1);
+    expect(figure.turntable.facing, "15° a second").toBeGreaterThanOrEqual(14);
+    expect(figure.turntable.facing).toBeLessThanOrEqual(16);
+    seconds(round - 1.3);
+    expect(ids()).toEqual(["bow"]);
+    seconds(0.6);
+    expect(ids()).toEqual(["bow", "vanish"]);
+    // A round of his vanishing, back whole at its end and never going
+    // again first; a pose, REEL_S; then the first again.
+    seconds(VANISH.back + 0.1 - 0.3);
+    const goes = vi.spyOn(Dissolve.prototype, "out");
+    seconds(VANISH.round - VANISH.back - 0.4);
+    expect(ids()).toEqual(["bow", "vanish"]);
+    seconds(0.6);
+    expect(goes, "not going again as it ends").not.toHaveBeenCalled();
+    goes.mockRestore();
+    expect(ids()).toEqual(["bow", "vanish", "out"]);
+    expect(worn[0].playing || figure.turntable.still).toBe(false);
+    seconds(REEL_S - 0.4);
+    expect(ids()).toHaveLength(3);
+    seconds(0.6);
+    expect(ids()).toEqual(["bow", "vanish", "out", "bow"]);
+    // Nothing given: nothing to go through.
+    struck.mockClear();
+    figure.reel([], 15);
+    expect(ids()).toEqual([]);
+  });
+
+  it("rests a reel's turning a while after a hand turned him", async () => {
+    const { figure, seconds } = await stood();
+    figure.see(true);
+    figure.reel([pose("out")], 15);
+    seconds(1);
+    const was = figure.turntable.facing;
+    figure.turntable.drag(20, 0, 400);
+    figure.handled();
+    seconds(REST_S - 0.3);
+    expect(figure.turntable.facing).toBe(Math.round(was + 20 * DEG_PER_PX));
+    seconds(1.3);
+    expect(figure.turntable.facing).toBeGreaterThanOrEqual(Math.round(was + 20 * DEG_PER_PX) + 14);
+  });
+
+  it("shows each REEL_S where his model can't do it", async () => {
+    const stiff = await stood({}, async () => {
+      throw new Error("no bones for it");
+    });
+    expect(stiff.stiff).toBe("no bones for it");
+    const s = vi.spyOn(stiff.figure, "strike");
+    stiff.figure.see(true);
+    stiff.figure.reel([pose("bow"), pose("pleased")], 0);
+    stiff.seconds(REEL_S - 0.3);
+    expect(s.mock.calls.map(([p]) => p.id)).toEqual(["bow"]);
+    stiff.seconds(0.6);
+    expect(s.mock.calls.map(([p]) => p.id)).toEqual(["bow", "pleased"]);
+    // And a vanish in a model the twins can't be made for.
+    expect(VANISH.round).toBeGreaterThan(REEL_S + 0.3);
+    const plain = await stood({}, clips, true);
+    const v = vi.spyOn(plain.figure, "strike");
+    plain.figure.see(true);
+    plain.figure.reel([pose("vanish"), pose("out")], 0);
+    plain.seconds(REEL_S + 0.2);
+    expect(v.mock.calls.map(([p]) => p.id)).toEqual(["vanish", "out"]);
+  });
+
+  it("keeps to what he does while another model is put on part way through it", async () => {
+    let read = 0;
+    let come!: () => void;
+    const { figure, worn, seconds } = await stood({}, async (vrm) => {
+      if (read++ > 0) await new Promise<void>((r) => (come = r));
+      return clips(vrm);
+    });
+    const struck = vi.spyOn(figure, "strike");
+    figure.see(true);
+    // Reading's round is the longest: past REEL_S into it.
+    figure.reel([pose("read"), pose("bow")], 0);
+    seconds(REEL_S + 1);
+    const late = figure.load();
+    await vi.waitFor(() => expect(read).toBe(2));
+    expect(worn).toHaveLength(2);
+    // His animations still on their way: not taken for one he can't do.
+    seconds(1);
+    expect(struck.mock.calls.map(([p]) => p.id)).toEqual(["read"]);
+    come();
+    expect(await late).toBeNull();
+  });
+
+  it("goes on with a reel in a model put on part way through it", async () => {
+    const { figure, worn, seconds } = await stood();
+    const struck = vi.spyOn(figure, "strike");
+    figure.see(true);
+    figure.reel([pose("bow"), pose("pleased")], 0);
+    // Past the first: his animations have gone round.
+    for (let i = 0; i < 300 && struck.mock.calls.length < 3; i++) seconds(0.1);
+    expect(struck.mock.calls.length).toBe(3);
+    expect(worn[0].rounds).toBeGreaterThan(1);
+    await figure.load();
+    expect(worn).toHaveLength(2);
+    const at = struck.mock.calls.at(-1)![0].act!;
+    const lengths = await clips(worn[1].vrm);
+    seconds(lengths[at].duration + 0.3);
+    expect(struck.mock.calls.length, "on after one round of the new one").toBe(4);
+  });
+
+  it("is loaded, three.js and all, only when asked for: by Settings and by the tour's panel", () => {
+    const pages = ["control", "tour"].flatMap((window) => {
+      const here = fileURLToPath(new URL(`../${window}`, import.meta.url));
+      return readdirSync(here, { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && !/test\.tsx?$/.test(f)).map((f) => `${here}/${f}`);
+    });
+    expect(pages.map((f) => f.split(/[\\/]/).pop())).toEqual(expect.arrayContaining(["App.tsx", "HisFigure.tsx", "Panel.tsx", "UpClose.tsx"]));
+    for (const f of pages) {
+      const text = readFileSync(f, "utf8");
       expect(text, f).not.toMatch(/^import (?!type )[^;]*from "(three|@pixiv\/three-vrm|.*\/figure|.*avatar\/(VrmActor|stage|wear))"/m);
     }
   });
@@ -667,5 +784,6 @@ describe("him on the turntable", () => {
     vi.stubGlobal("window", { devicePixelRatio: 1.5, __TAURI_INTERNALS__: { invoke } });
     await expect(HIS_MODEL.owners()).rejects.toBe("none");
     expect(invoke.mock.calls[0][0]).toBe(fixture.commands.modelBytes.name);
+    expect(MODEL_BYTES).toBe(fixture.commands.modelBytes.name);
   });
 });

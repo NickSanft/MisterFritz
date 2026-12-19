@@ -1027,7 +1027,7 @@ and worn only while any of him is gone. He holds still only once he is all
 there again. He is drawn with the desk's
 own lights, tint, motion and wisps
 ([`src/avatar/stage.ts`](src/avatar/stage.ts)) by
-[`src/control/figure.ts`](src/control/figure.ts), which is loaded, three.js
+[`src/figure/figure.ts`](src/figure/figure.ts), which is loaded, three.js
 and all, only once that section is in view. He holds still, and nothing is
 drawn, 20 seconds after you last touched him, or once another window is in use
 and the pointer isn't over him (an animation goes to the end of its round

@@ -454,7 +454,7 @@ fn carry(app: &AppHandle, effect: Effect) {
             emit(app, HALT_EVENT, HaltPayload { why });
         }
         // Queued for the panel as the tour stepped (`tour_panel::queue`).
-        Effect::OpenPanel | Effect::ClosePanel | Effect::HideSettings | Effect::RestoreSettings => {}
+        Effect::OpenPanel | Effect::ClosePanel | Effect::HideSettings | Effect::RestoreSettings | Effect::GrowPanel(_) => {}
     }
 }
 

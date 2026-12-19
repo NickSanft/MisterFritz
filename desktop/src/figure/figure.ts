@@ -1,6 +1,8 @@
 /**
  * Him on the turntable in Settings › Model: what he wears, drawn with the
- * desk's own lights and tint (src/avatar/stage.ts), to be turned round.
+ * desk's own lights and tint (src/avatar/stage.ts), to be turned round. The
+ * tour's Up close (src/tour/UpClose.tsx) shows him the same way, going
+ * through his animations one after another as he turns (`reel`).
  *
  * It is he who turns, not the camera, so his coat's tails swing as he is
  * spun and his back is in the light. He moves only for STIRS_S after he was
@@ -11,7 +13,8 @@
  * stop him.
  *
  * three.js is large and few who open Settings look at this, so the section
- * (sections/HisFigure.tsx) loads this module only once he is in view.
+ * (src/control/sections/HisFigure.tsx) loads this module only once he is in
+ * view, and the tour's panel only for Up close.
  */
 import * as THREE from "three";
 import { invoke } from "@tauri-apps/api/core";
@@ -30,7 +33,6 @@ import { loadAs, shipped, wear, type Sources } from "../avatar/wear";
 import { MOTION_LEVELS } from "../divora/theme";
 import { browserClock, type Clock } from "../shared/clock";
 import type { Theme } from "../shared/settings";
-import { CMD } from "./api";
 import type { NamedPose } from "./poses";
 import { Turntable } from "./turntable";
 
@@ -39,6 +41,12 @@ export const STIRS_S = 20;
 /** Vanishing, over and over: seconds into each round when he comes back
  * (he goes at its start), and how long a round is. */
 export const VANISH = { back: DISSOLVE_S + 0.8, round: 2 * DISSOLVE_S + 0.8 + 1.4 };
+/** A reel's turning rests this many seconds after a hand last turned him;
+ * an animation his model can't do is shown this long. */
+export const REST_S = 3;
+export const REEL_S = 3;
+/** The shell's command for the owner's model's bytes. */
+export const MODEL_BYTES = "model_bytes";
 const RAD = Math.PI / 180;
 
 /** What this needs of three's renderer; tests hand it a fake. */
@@ -85,6 +93,10 @@ export class Figure {
   private fresh = false;
   /** Loads one at a time, in the order asked for. */
   private loading: Promise<unknown> = Promise.resolve();
+  /** What he goes through, one after another (`reel`): where he has got
+   * to, seconds at it, how often his animations had gone round as it
+   * began, degrees he turns a second, and seconds before he turns again. */
+  private reeling: { list: readonly NamedPose[]; at: number; t: number; from: number; spin: number; rest: number } | null = null;
 
   constructor(
     private readonly renderer: Renderer,
@@ -109,6 +121,8 @@ export class Figure {
         return null;
       }
       this.drop();
+      // A reel's time at what he does starts again with what he has on.
+      if (this.reeling) this.reeling.t = 0;
       this.actor = model;
       this.span = model.bounds();
       dress(model, this.theme, this.motion);
@@ -133,6 +147,7 @@ export class Figure {
         return e instanceof Error ? e.message : String(e);
       }
       this.act();
+      if (this.reeling) this.reeling.from = model.rounds;
       return null;
     };
     const loaded = this.loading.then(next, next);
@@ -162,6 +177,43 @@ export class Figure {
     this.turntable.room(pose.tall ?? 1);
     this.struck = true;
     this.stir();
+  }
+
+  /** Have him go through `list`, one after another, from the first again
+   * after the last: each once round (a vanish for a round of it; one he
+   * can't do, or a pose, REEL_S), turning `spin` degrees a second. */
+  reel(list: readonly NamedPose[], spin: number): void {
+    if (list.length === 0) return;
+    this.reeling = { list, at: 0, t: 0, from: 0, spin, rest: 0 };
+    this.next(0);
+  }
+
+  /** A hand turned him: a reel's turning rests REST_S. */
+  handled(): void {
+    if (this.reeling) this.reeling.rest = REST_S;
+    this.stir();
+  }
+
+  /** The reel's `at`, from its start. */
+  private next(at: number): void {
+    const reel = this.reeling;
+    if (!reel) return;
+    reel.at = at;
+    reel.t = 0;
+    this.strike(reel.list[at]);
+    reel.from = this.actor?.rounds ?? 0;
+  }
+
+  /** The reel on by `dt`, as his animations have gone round `rounds` times:
+   * before his vanishing is, so a vanish ends as its round would begin
+   * again, never going for a frame first. */
+  private roll(dt: number, rounds: number): void {
+    const reel = this.reeling;
+    if (!reel) return;
+    reel.t += dt;
+    const now = reel.list[reel.at];
+    const done = now.act && this.clips ? rounds > reel.from : now.vanish && this.dissolve ? this.vanishing + dt >= VANISH.round : reel.t >= REEL_S;
+    if (done) this.next((reel.at + 1) % reel.list.length);
   }
 
   /** Have him do what was chosen, again and again, or leave off. At any
@@ -230,6 +282,9 @@ export class Figure {
   private tick(dt: number): void {
     const { actor, turntable } = this;
     if (!actor) return;
+    const reel = this.reeling;
+    if (reel && reel.rest > 0) reel.rest = Math.max(0, reel.rest - dt);
+    else if (reel) turntable.turn(reel.spin * dt);
     // With no motion nothing eases, and nothing of his is thrown by it.
     const jumps = this.fresh || (this.motion === 0 && (this.struck || !turntable.still));
     turntable.step(this.motion === 0 ? Infinity : dt);
@@ -239,6 +294,7 @@ export class Figure {
     this.face.tick(dt * 1000);
     actor.setFace(this.face.faces());
     actor.update(dt);
+    this.roll(dt, actor.rounds);
     const ratio = window.devicePixelRatio || 1;
     this.wisps.tick(dt, { from: actor.wispsFrom(), motion: this.motion, camera: this.camera, widthPx: this.high * this.camera.aspect * ratio, heightPx: this.high * ratio });
     this.vanish(dt);
@@ -280,11 +336,11 @@ export class Figure {
 }
 
 /** The model that is there now, read as his own page does
- * (src/avatar/main.ts), but through a command of this window's: looking
- * isn't wearing. It is what he wears unless the file has changed since he
- * loaded it, which the section says. */
+ * (src/avatar/main.ts), but through a command of Settings' and the tour
+ * panel's: looking isn't wearing. It is what he wears unless the file has
+ * changed since he loaded it, which Settings says. */
 export const HIS_MODEL: Sources<VrmActor> = {
-  owners: () => invoke<ArrayBuffer>(CMD.modelBytes),
+  owners: () => invoke<ArrayBuffer>(MODEL_BYTES),
   shipped,
   load: loadAs,
 };
