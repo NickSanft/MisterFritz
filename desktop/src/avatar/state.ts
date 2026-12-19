@@ -41,6 +41,9 @@
  * - A reminder that has fired (reminders.ts, which says when it may show) is
  *   a turn of the page's own too, over as it begins: what he says is its
  *   reply, and he looks at his watch. Never over a turn that is still on.
+ * - A step of the tour (tour.ts, plans/20-demo-tour.md) is one as well, over
+ *   as it begins: his line is its reply; what he does the tour says. Never
+ *   over a turn that is still on either.
  *
  * `revision` changes whenever what the bubble shows changes, and only then,
  * so the page writes and measures text only when it must.
@@ -48,6 +51,7 @@
 import type { MoodName, ServerFrame, TurnState } from "../shared/protocol";
 import { workOf, type ActName } from "./acts";
 import { REMINDER_PREFIX, type Given } from "./reminders";
+import { TOUR_PREFIX } from "./tour";
 
 export type Phase = TurnState;
 
@@ -81,15 +85,16 @@ export type TurnEvent =
   | { kind: "lost" }
   | { kind: "listening"; press: number }
   | { kind: "unheard"; why: string; press?: number }
-  | ({ kind: "reminder" } & Given);
+  | ({ kind: "reminder" } & Given)
+  | { kind: "tour"; turnId: string; text: string };
 
 /** A turn the page made itself, not the brain's: no frame's id is ever
  * one, since the brain's are UUIDs. A press's listening turn, a notice of
- * why something went unheard, or a reminder. */
+ * why something went unheard, a reminder, or a step of the tour. */
 export const PRESS_PREFIX = "ptt-";
 export const NOTE_PREFIX = "note-";
 export const isLocal = (turnId: string | null): boolean =>
-  turnId !== null && [PRESS_PREFIX, NOTE_PREFIX, REMINDER_PREFIX].some((p) => turnId.startsWith(p));
+  turnId !== null && [PRESS_PREFIX, NOTE_PREFIX, REMINDER_PREFIX, TOUR_PREFIX].some((p) => turnId.startsWith(p));
 export const isReminder = (turnId: string | null): boolean => turnId !== null && turnId.startsWith(REMINDER_PREFIX);
 /** The press a listening turn is for, or null. */
 export function pressOf(turnId: string | null): number | null {
@@ -181,6 +186,9 @@ export function reduce(v: TurnView, e: TurnEvent): TurnView {
     case "reminder":
       if (!v.ended) return v;
       return { ...INITIAL, turnId: `${REMINDER_PREFIX}${e.id}`, reply: e.text, late: e.late, act: "watch", revision: v.revision + 1 };
+    case "tour":
+      if (!v.ended) return v;
+      return { ...INITIAL, turnId: e.turnId, reply: e.text, revision: v.revision + 1 };
     case "frame":
       return frame(v, e.frame);
   }

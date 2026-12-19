@@ -155,7 +155,23 @@ describe("the turn the bubble shows", () => {
   it("gives none over a turn that is still on", () => {
     for (const on of [run(asked("t1"), token("t1", "Good")), run({ kind: "listening", press: 1 })]) {
       expect(reduce(on, { kind: "reminder", id: 1, text: "Tea.", late: null })).toBe(on);
+      expect(reduce(on, { kind: "tour", turnId: "tour-1", text: "Good evening." })).toBe(on);
     }
+  });
+
+  it("gives a step of the tour as a turn of the page's own, over as it begins", () => {
+    const step = (n: number, text: string): TurnEvent => ({ kind: "tour", turnId: `tour-${n}`, text });
+    const before = run(asked("t1"), progress("t1", "x", "read"), done("t1", "It is done."));
+    const v = reduce(before, step(1, "Good evening."));
+    expect(v).toEqual({ ...INITIAL, turnId: "tour-1", reply: "Good evening.", revision: before.revision + 1 });
+    expect([v.ended, v.phase, v.act, v.mood]).toEqual([true, "idle", null, null]);
+    expect([isLocal(v.turnId), isReminder(v.turnId), cancelFirst(v), pressOf(v.turnId)]).toEqual([true, false, null, null]);
+    const next = reduce(v, step(2, "No face to speak of."));
+    expect(next).toMatchObject({ turnId: "tour-2", reply: "No face to speak of.", revision: v.revision + 1 });
+    // Nothing late of the brain's is its own; a reminder or a turn takes its place.
+    for (const e of [token("t1", "x"), done("t1", "x"), { kind: "lost" }] as TurnEvent[]) expect(reduce(v, e)).toBe(v);
+    expect(reduce(v, { kind: "reminder", id: 4, text: "Tea.", late: null }).turnId).toBe("reminder-4");
+    expect(reduce(v, asked("t2")).reply).toBe("");
   });
 
   it("streams tokens, and a restart replaces what came before", () => {

@@ -1,0 +1,238 @@
+/**
+ * His page's side of the tour (plans/20-demo-tour.md, T2): a step
+ * performed on a fake clock.
+ */
+import { describe, expect, it } from "vitest";
+import { TOUR, bubbleLines, stepSeconds, type Filling } from "../shared/tour";
+import type { ActName } from "./acts";
+import { TOUR_PREFIX, Tour, parseStep, tourTurn, type StepMessage } from "./tour";
+import { isLocal } from "./state";
+
+const SECONDS: Partial<Record<ActName, number>> = { bow: 2, listen: 1, read: 7, pleased: 2.5, alarmed: 2.5, weary: 4, watch: 5, cuff: 3.5, snap: 4 };
+const actSeconds = (a: ActName): number => SECONDS[a] ?? 3;
+const FILLING: Filling = { daypart: "evening", keys: { prompt: "Ctrl+Alt+F", ptt: "Ctrl+Alt+V" } };
+const tour = (): Tour => new Tour({ actSeconds, filling: () => FILLING });
+const index = (id: string): number => TOUR.steps.findIndex((s) => s.id === id);
+const msg = (id: string, turn: number, more: Partial<StepMessage> = {}): StepMessage => ({ step: index(id), turn, paused: false, spoken: true, ...more });
+
+/** Run `t` on until it tells a step done, `dt` at a time: the turn and when. */
+function runToDone(t: Tour, dt = 0.1, away = () => false, limit = 120): { turn: number; at: number } | null {
+  for (let at = dt; at <= limit; at += dt) {
+    const done = t.tick(dt, away());
+    if (done !== null) return { turn: done, at };
+  }
+  return null;
+}
+
+describe("a step from the shell", () => {
+  it("is read strictly", () => {
+    expect(parseStep({ step: 0, turn: 1, paused: false, spoken: true })).toEqual({ step: 0, turn: 1, paused: false, spoken: true });
+    expect(parseStep({ step: 12, turn: 99, paused: true, spoken: false })).toEqual({ step: 12, turn: 99, paused: true, spoken: false });
+    for (const bad of [
+      null, 3, "x", {},
+      { step: 13, turn: 1, paused: false, spoken: true }, // the script has 13
+      { step: -1, turn: 1, paused: false, spoken: true },
+      { step: 0.5, turn: 1, paused: false, spoken: true },
+      { step: 0, turn: 0, paused: false, spoken: true }, // turns count from 1
+      { step: 0, turn: 1, paused: "no", spoken: true },
+      { step: 0, turn: 1, paused: false },
+    ]) {
+      expect(parseStep(bad), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
+  it("is his own turn, never the brain's", () => {
+    expect(tourTurn(7)).toBe("tour-7");
+    expect(TOUR_PREFIX).toBe("tour-");
+    expect(isLocal(tourTurn(1))).toBe(true);
+  });
+});
+
+describe("a step performed", () => {
+  it("says its line, filled, in his bubble and aloud", () => {
+    const t = tour();
+    expect(t.active).toBe(false);
+    expect(t.turn).toBeNull();
+    const b = t.perform(msg("talk", 3));
+    expect(b).toEqual({
+      turnId: "tour-3",
+      bubble: "Press Ctrl+Alt+F to write to me, or hold Ctrl+Alt+V and simply speak.",
+      say: "Press Ctrl+Alt+F to write to me, or hold Ctrl+Alt+V and simply speak.",
+    });
+    expect(t.active).toBe(true);
+    expect(t.turn).toBe("tour-3");
+    // The time of day comes from the filling.
+    expect(t.perform(msg("hello", 4)).bubble).toMatch(/^Good evening\. /);
+  });
+
+  it("isn't said aloud unless the step says so", () => {
+    const b = tour().perform(msg("read", 1, { spoken: false }));
+    expect(b.bubble).toBe("Hand me a document and I'll read it for you.");
+    expect(b.say).toBeNull();
+  });
+
+  it("shows its example under the line, and never says it", () => {
+    const b = tour().perform(msg("time", 1));
+    expect(b.bubble).toBe("Shall I remind you of something? I'm never late.\nStretch your legs, 3:00 PM.");
+    expect(b.say).toBe("Shall I remind you of something? I'm never late.");
+    expect(bubbleLines(b.bubble!)).toBeLessThanOrEqual(3);
+  });
+
+  it("shows nothing in his bubble for a step with no line", () => {
+    for (const id of ["study", "upClose"]) {
+      expect(tour().perform(msg(id, 1))).toEqual({ turnId: "tour-1", bubble: null, say: null });
+    }
+  });
+
+  it("plays its acts one after another, the last held to its end", () => {
+    const t = tour();
+    t.perform(msg("moods", 1));
+    const seen: (ActName | null)[] = [];
+    let done = null;
+    for (let i = 0; i < 200 && done === null; i++) {
+      seen.push(t.act);
+      done = t.tick(0.1, false);
+    }
+    // 2.5 s alarmed, 4 s weary, then pleased (2.5 s) held to the end.
+    expect(seen.slice(0, 25).every((a) => a === "alarmed")).toBe(true);
+    expect(seen.slice(26, 65).every((a) => a === "weary")).toBe(true);
+    expect(seen.slice(66).every((a) => a === "pleased")).toBe(true);
+    expect(seen.length).toBeGreaterThan(90); // 9 s of acts, then the pause
+    // A step of no acts has none.
+    const u = tour();
+    u.perform(msg("study", 2));
+    expect(u.act).toBeNull();
+    expect(u.mood).toBeNull();
+  });
+
+  it("holds a looped act while he speaks", () => {
+    const t = tour();
+    t.perform(msg("talk", 1)); // listen, 1 s; his words take longer
+    t.tick(3, false);
+    expect(t.act).toBe("listen");
+  });
+
+  it("shows an act named for a mood in his face", () => {
+    const t = tour();
+    t.perform(msg("moods", 1));
+    expect(t.mood).toBe("alarmed");
+    t.tick(2.5, false); // alarmed's 2.5 s are up
+    expect(t.mood).toBe("weary");
+    t.tick(0.5, false);
+    expect(t.mood).toBe("weary");
+    t.tick(5, false);
+    expect(t.mood).toBe("pleased");
+    t.perform(msg("face", 2));
+    expect(t.mood).toBe("pleased");
+    t.perform(msg("read", 3));
+    expect(t.mood).toBeNull();
+  });
+
+  it("visits its card while it is on", () => {
+    const t = tour();
+    t.perform(msg("hop", 1));
+    expect(t.place).toBe("desk");
+    t.perform(msg("read", 2));
+    expect(t.place).toBeNull();
+    t.halt();
+    expect(t.place).toBeNull();
+  });
+});
+
+describe("a step done", () => {
+  it("is told once, when its time is up", () => {
+    for (const s of TOUR.steps) {
+      const t = tour();
+      const b = t.perform({ step: TOUR.steps.indexOf(s), turn: 5, paused: false, spoken: true });
+      const want = stepSeconds(s, b.say, (a) => actSeconds(a as ActName));
+      const done = runToDone(t);
+      expect(done?.turn, s.id).toBe(5);
+      expect(done!.at, s.id).toBeGreaterThanOrEqual(want - 1e-9);
+      expect(done!.at, s.id).toBeLessThan(want + 0.1 + 1e-9);
+      // Once.
+      expect(runToDone(t), s.id).toBeNull();
+      expect(t.active, s.id).toBe(true); // until the shell hands over the next
+    }
+  });
+
+  it("waits for him to be home from a hop", () => {
+    const t = tour();
+    t.perform(msg("hop", 2));
+    let away = true;
+    const done = runToDone(t, 0.1, () => {
+      return away;
+    }, 20);
+    expect(done).toBeNull();
+    away = false;
+    expect(t.tick(0.1, away)).toBe(2);
+  });
+
+  it("stands still while paused, a step handed over held included", () => {
+    const t = tour();
+    t.perform(msg("read", 1, { paused: true }));
+    expect(t.holding).toBe(true);
+    expect(runToDone(t, 1, () => false, 60)).toBeNull();
+    t.resume();
+    expect(t.holding).toBe(false);
+    const done = runToDone(t, 0.1);
+    expect(done?.turn).toBe(1);
+    expect(done!.at).toBeGreaterThan(8.9); // read: 7 s of act, and the pause
+    // Paused part-way, it picks up where it was.
+    const u = tour();
+    u.perform(msg("read", 2));
+    u.tick(5, false);
+    u.pause();
+    expect(u.tick(100, false)).toBeNull();
+    u.resume();
+    expect(u.tick(3.9, false)).toBeNull();
+    expect(u.tick(0.2, false)).toBe(2);
+  });
+
+  it("begins again for a turn handed out anew", () => {
+    const t = tour();
+    t.perform(msg("read", 1));
+    t.tick(8, false);
+    t.perform(msg("read", 2)); // Back to it
+    expect(t.tick(8, false)).toBeNull();
+    expect(t.tick(1.1, false)).toBe(2);
+    // Done, and played again: told again.
+    t.perform(msg("read", 3));
+    expect(t.tick(8, false)).toBeNull();
+    expect(t.tick(1.1, false)).toBe(3);
+  });
+
+  it("is never told once the tour has left off", () => {
+    const t = tour();
+    t.perform(msg("read", 1));
+    t.halt();
+    expect(t.active).toBe(false);
+    expect(t.turn).toBeNull();
+    expect(t.act).toBeNull();
+    expect(t.tick(100, false)).toBeNull();
+    // Nor paused with nothing on.
+    t.pause();
+    expect(t.holding).toBe(false);
+  });
+
+  it("takes no time from a bad clock", () => {
+    const t = tour();
+    t.perform(msg("read", 1));
+    for (const dt of [Number.NaN, -5, Number.POSITIVE_INFINITY]) expect(t.tick(dt, false)).toBeNull();
+    expect(t.act).toBe("read");
+  });
+
+  it("times an act it can't play as none", () => {
+    const t = new Tour({ actSeconds: () => Number.NaN, filling: () => FILLING });
+    const b = t.perform(msg("read", 1));
+    const done = runToDone(t);
+    // His words alone, and the pause.
+    const want = stepSeconds(TOUR.steps[index("read")]!, b.say, () => 0);
+    expect(done!.at).toBeGreaterThanOrEqual(want - 1e-9);
+    expect(done!.at).toBeLessThan(want + 0.11);
+    expect(t.act).toBe("read");
+    const u = new Tour({ actSeconds: () => -5, filling: () => FILLING });
+    u.perform(msg("moods", 1));
+    expect(u.act).toBe("pleased"); // none has any time: the last, held
+    expect(runToDone(u)!.at).toBeGreaterThanOrEqual(stepSeconds(TOUR.steps[index("moods")]!, "I have moods. Mostly composed.", () => 0) - 1e-9);
+  });
+});
