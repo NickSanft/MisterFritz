@@ -254,6 +254,145 @@ class TestSearchFiles(unittest.TestCase):
         self.assertIn("Error", result)
 
 
+class TestSearchFilesPathGlob(unittest.TestCase):
+    """A glob with a slash is matched against the file's path (plan 18, M9:
+    "**/*.py" matched nothing at all, and gpt-oss took the files for missing)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        for rel in ("top.py", "sub/mid.py", "sub/deep/low.py", "sub/notes.txt", "web/app.js"):
+            full = os.path.join(self.tmp, *rel.split("/"))
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w") as f:
+                f.write("needle\n")
+
+    def _found(self, file_glob, path="."):
+        with patch.object(fritz_utils, "ROOT_USER", _ROOT):
+            result = search_files.invoke(
+                {"pattern": "needle", "path": path, "file_glob": file_glob},
+                config=_config(self.tmp),
+            )
+        return {line.split(":")[0].strip().replace("\\", "/") for line in result.splitlines()[1:]}, result
+
+    def test_double_star_finds_files_at_the_top_and_below(self):
+        found, _ = self._found("**/*.py")
+        self.assertEqual(found, {"top.py", "sub/mid.py", "sub/deep/low.py"})
+
+    def test_double_star_alone_is_every_text_file(self):
+        found, _ = self._found("**/*")
+        self.assertEqual(found, {"top.py", "sub/mid.py", "sub/deep/low.py", "sub/notes.txt", "web/app.js"})
+
+    def test_a_folder_glob_stays_in_that_folder(self):
+        found, _ = self._found("sub/*.py")
+        self.assertEqual(found, {"sub/mid.py"})
+
+    def test_double_star_may_be_no_folder_at_all(self):
+        found, _ = self._found("sub/**/*.py")
+        self.assertEqual(found, {"sub/mid.py", "sub/deep/low.py"})
+
+    def test_a_leading_dot_slash_is_the_top_only(self):
+        found, _ = self._found("./*.py")
+        self.assertEqual(found, {"top.py"})
+
+    def test_backslashes_are_slashes(self):
+        found, _ = self._found("sub\\*.py")
+        self.assertEqual(found, {"sub/mid.py"})
+
+    def test_from_a_folder_either_root_matches(self):
+        # From the folder searched ("*.py" under sub) or from the workspace's root.
+        self.assertEqual(self._found("deep/*.py", path="sub")[0], {"sub/deep/low.py"})
+        self.assertEqual(self._found("sub/deep/*.py", path="sub")[0], {"sub/deep/low.py"})
+
+    def test_a_glob_without_a_slash_is_the_name_at_any_depth(self):
+        found, _ = self._found("*.py")
+        self.assertEqual(found, {"top.py", "sub/mid.py", "sub/deep/low.py"})
+
+    def test_no_file_matching_says_so(self):
+        _, result = self._found("**/*.rs")
+        self.assertEqual(result, "No file matching '**/*.rs' in '.' could be searched, so no matches.")
+
+    def test_an_empty_folder_says_nothing_was_searched(self):
+        os.makedirs(os.path.join(self.tmp, "empty"))
+        _, result = self._found("*", path="empty")
+        self.assertEqual(result, "No file matching '*' in 'empty' could be searched, so no matches.")
+
+    def test_no_line_matching_still_counts_the_files(self):
+        with patch.object(fritz_utils, "ROOT_USER", _ROOT):
+            result = search_files.invoke(
+                {"pattern": "haystack", "path": ".", "file_glob": "**/*.py"},
+                config=_config(self.tmp),
+            )
+        self.assertEqual(result, "No matches found for 'haystack' in 3 files.")
+
+    def test_every_file_reads_only_text_files(self):
+        with open(os.path.join(self.tmp, "sub", "blob.bin"), "w") as f:
+            f.write("needle\n")
+        self.assertNotIn("sub/blob.bin", self._found("**/*")[0])
+        self.assertNotIn("sub/blob.bin", self._found("**")[0])
+        # Named outright, it is searched, as "*.bin" always was.
+        self.assertIn("sub/blob.bin", self._found("**/*.bin")[0])
+        self.assertIn("sub/blob.bin", self._found("*.bin")[0])
+
+
+class TestPathMatches(unittest.TestCase):
+    def test_pieces(self):
+        g = file_tools._glob_parts
+        self.assertEqual(g("./src//**/**/*.py"), ["src", "**", "*.py"])
+        self.assertEqual(g("src\\a\\"), ["src", "a"])
+        self.assertEqual(g("**"), ["**"])
+
+    def test_matches(self):
+        m = file_tools._path_matches
+        self.assertTrue(m(["a.py"], ["**", "*.py"]))
+        self.assertTrue(m(["x", "y", "a.py"], ["**", "*.py"]))
+        self.assertTrue(m(["x", "a.py"], ["x", "**", "a.py"]))
+        self.assertTrue(m(["x", "y", "z", "a.py"], ["x", "**", "a.py"]))
+        self.assertFalse(m(["x", "y", "a.py"], ["x", "*.py"]))      # '*' never crosses a folder
+        self.assertFalse(m(["x"], ["x", "*.py"]))
+        self.assertFalse(m(["x", "a.py"], ["x"]))
+        self.assertTrue(m(["x", "a.py"], ["x", "**"]))
+        self.assertTrue(m([], []))
+        self.assertFalse(m(["a.py"], []))
+        self.assertTrue(m([], ["**"]))
+
+
+class TestPython3OnWindows(unittest.TestCase):
+    """On Windows `python3` is the Microsoft Store's stand-in unless Python
+    came from the Store, so it runs as `python` (plan 18, M9)."""
+
+    def test_windows_runs_it_as_python(self):
+        with patch.object(file_tools, "_WINDOWS", True):
+            self.assertEqual(file_tools._as_run(["python3", "-m", "x"]), ["python", "-m", "x"])
+            self.assertEqual(file_tools._as_run(["PYTHON3.EXE", "a.py"]), ["python", "a.py"])
+            self.assertEqual(file_tools._as_run(["python", "a.py"]), ["python", "a.py"])
+            self.assertEqual(file_tools._as_run(["python3.12", "a.py"]), ["python3.12", "a.py"])
+
+    def test_elsewhere_it_is_left_alone(self):
+        with patch.object(file_tools, "_WINDOWS", False):
+            self.assertEqual(file_tools._as_run(["python3", "a.py"]), ["python3", "a.py"])
+
+    def test_not_where_python_is_not_allowed(self):
+        with patch.object(file_tools, "_WINDOWS", True), \
+                patch.object(file_tools, "EXEC_ALLOWED_COMMANDS", frozenset({"python3"})):
+            self.assertEqual(file_tools._as_run(["python3", "a.py"]), ["python3", "a.py"])
+
+    def test_the_tool_runs_python_for_it(self):
+        tmp = tempfile.mkdtemp()
+        with patch.object(file_tools, "_WINDOWS", True), \
+                patch.object(fritz_utils, "ROOT_USER", _ROOT), \
+                patch.object(file_tools.subprocess, "run", wraps=file_tools.subprocess.run) as run:
+            result = execute_command.invoke(
+                {"command": 'python3 -c "print(\'ran\')"', "timeout": 5},
+                config=_config(tmp),
+            )
+        self.assertEqual(run.call_args.args[0], ["python", "-c", "print('ran')"])
+        self.assertIn("ran", result)
+        self.assertIn("Exit code: 0", result)
+
+    def test_the_tool_says_so(self):
+        self.assertIn("On Windows, `python3` runs as `python`.", execute_command.description)
+
+
 class TestExecuteCommand(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

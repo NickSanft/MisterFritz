@@ -325,6 +325,45 @@ def edit_file(config: RunnableConfig, path: str, old_text: str, new_text: str) -
     return info
 
 
+def _glob_parts(glob: str) -> list[str]:
+    """A glob, piece by piece between its slashes (either kind), without
+    empty pieces or '.', and a run of '**' as one."""
+    parts: list[str] = []
+    for piece in re.split(r"[\\/]+", glob):
+        if piece in ("", ".") or (piece == "**" and parts and parts[-1] == "**"):
+            continue
+        parts.append(piece)
+    return parts
+
+
+def _path_matches(parts: list[str], pat: list[str]) -> bool:
+    """A file's path, folder by folder, against a glob's pieces: '**' is any
+    number of folders, none included; any other piece matches one name, as
+    fnmatch matches it, never across a folder."""
+    if not pat:
+        return not parts
+    if pat[0] == "**":
+        return _path_matches(parts, pat[1:]) or (bool(parts) and _path_matches(parts[1:], pat))
+    return bool(parts) and fnmatch.fnmatch(parts[0], pat[0]) and _path_matches(parts[1:], pat[1:])
+
+
+def _glob_matches(file_glob: str, full_path: str, target: str, workspace: str) -> bool:
+    """Whether search_files looks in the file at full_path.
+
+    A glob with no slash ("*.py") is matched against the file's own name, at
+    any depth. One with a slash ("**/*.py", "src/*.ts") is matched against
+    its path, from the folder searched or from the workspace's root, either.
+    Matched against the bare name, as it once was, such a glob could never
+    match; told "0 files", gpt-oss took the files for missing (plan 18, M9's
+    coding bench).
+    """
+    if not re.search(r"[\\/]", file_glob):
+        return fnmatch.fnmatch(os.path.basename(full_path), file_glob)
+    pat = _glob_parts(file_glob)
+    return any(_path_matches(re.split(r"[\\/]+", os.path.relpath(full_path, base)), pat)
+               for base in (target, workspace))
+
+
 @tool(parse_docstring=True)
 @_timed("search_files")
 def search_files(config: RunnableConfig, pattern: str, path: str = ".", file_glob: str = "*") -> str:
@@ -334,7 +373,7 @@ def search_files(config: RunnableConfig, pattern: str, path: str = ".", file_glo
         config: The RunnableConfig containing workspace_root in metadata.
         pattern: The regex pattern to search for in file contents.
         path: Relative directory path to search in. Defaults to workspace root.
-        file_glob: Glob pattern to filter files (e.g. "*.py", "*.js"). Defaults to all files.
+        file_glob: Glob pattern to filter files (e.g. "*.py" at any depth, "**/*.js", "src/*.ts"). Defaults to all files.
 
     Returns:
         Matching lines with file paths and line numbers.
@@ -353,6 +392,8 @@ def search_files(config: RunnableConfig, pattern: str, path: str = ".", file_glo
     matches = []
     files_searched = 0
     max_matches = 100
+    # Every file, so only those that read as text, as for "*".
+    everything = file_glob == "*" or _glob_parts(file_glob) in (["**"], ["**", "*"])
 
     for root, dirs, files_list in os.walk(target):
         # Skip hidden directories and common non-code directories
@@ -362,10 +403,10 @@ def search_files(config: RunnableConfig, pattern: str, path: str = ".", file_glo
         }]
 
         for filename in files_list:
-            if not fnmatch.fnmatch(filename, file_glob):
-                continue
             full_path = os.path.join(root, filename)
-            if not _is_text_file(full_path) and file_glob == "*":
+            if not _glob_matches(file_glob, full_path, target, workspace):
+                continue
+            if not _is_text_file(full_path) and everything:
                 continue
             if os.path.getsize(full_path) > MAX_FILE_SIZE:
                 continue
@@ -388,6 +429,8 @@ def search_files(config: RunnableConfig, pattern: str, path: str = ".", file_glo
             break
 
     if not matches:
+        if not files_searched:
+            return f"No file matching '{file_glob}' in '{path}' could be searched, so no matches."
         return f"No matches found for '{pattern}' in {files_searched} files."
 
     header = f"Found {len(matches)} match(es) across {files_searched} files:"
@@ -528,6 +571,25 @@ def _validate_command_argv(argv: list[str], workspace: str) -> Optional[str]:
     return None
 
 
+# Whether this is Windows, for _as_run: a name of the module's own, so a
+# test can say so (os.name itself is read all over the standard library).
+_WINDOWS = os.name == "nt"
+
+
+def _as_run(argv: list[str]) -> list[str]:
+    """The argv as it is run.
+
+    On Windows `python3` is, unless Python came from the Microsoft Store
+    (which brings `python` as well), the Store's stand-in: an app alias that
+    says Python was not found. Models used to Linux reach for it first, and
+    gpt-oss once took Python for missing (plan 18, M9's coding bench), so
+    there it is run as `python`, where that is allowed.
+    """
+    if _WINDOWS and argv[0].lower() in ("python3", "python3.exe") and "python" in EXEC_ALLOWED_COMMANDS:
+        return ["python", *argv[1:]]
+    return argv
+
+
 @tool(parse_docstring=True)
 @_timed("execute_command")
 def execute_command(config: RunnableConfig, command: str, timeout: int = 30) -> str:
@@ -541,6 +603,7 @@ def execute_command(config: RunnableConfig, command: str, timeout: int = 30) -> 
     The command runs with a scrubbed environment: only PATH and a small set of
     platform basics are passed through, so the bot's secrets are not visible.
     Depending on configuration this tool may be restricted to administrators.
+    On Windows, `python3` runs as `python`.
 
     Args:
         config: The RunnableConfig containing workspace_root and user_id in metadata.
@@ -593,6 +656,7 @@ def execute_command(config: RunnableConfig, command: str, timeout: int = 30) -> 
         )
         return rejection
 
+    argv = _as_run(argv)
     logger.info("Executing command in %s: %s", workspace, argv)
     try:
         result = subprocess.run(
