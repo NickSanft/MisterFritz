@@ -4,6 +4,8 @@
 
 _Written 18 December 2026, from the tree at `caf8b30`. The owner asked for a button in Settings that gives someone a tour of what Mister Fritz does, with animations, showing off how his 3D model moves. They then asked for the tour to be offered as part of the install. Its slices are T1–T5 (T for tour). Plan 14's build conventions hold (build plan § 0): tests and mutants in scratch, one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
 
+_Answered 19 December 2026: the owner's answers to the seven questions are below, and the plan now follows them. Two differ from the defaults: there is no tray entry, and the first run asks whether he speaks his lines._
+
 ---
 
 ## Goal
@@ -118,6 +120,7 @@ At the owner's request, the setup that follows the installer offers the tour.
 - **The question.** The first run's last step, *Summon him*, ends with: "Would you like a short tour of what he can do?" It has *Show me* and *Not now*.
   - *Show me* closes the first run as summoning him does, and starts the tour once he is on screen.
   - *Not now* says where the tour lives.
+  - Beneath it is a tickbox, *He speaks his lines*, ticked (the owner's answer to question 3). It is kept with the answer (`tour.spoken` in `settings.json`), and the panel's sound toggle starts from it. Without his voice, his bubble carries the words alone either way.
 - **Both ways through ask it:** the longer one when Fritz runs his brain, and the four steps when the owner does.
 - **It needs no brain.** It still runs if his models are still downloading, since everything in it is local.
 - **Asked once.** The answer is kept (`tour.offered` in `settings.json`), so a normal start never asks again. A replay of the first run asks again, as a replay keeps nothing.
@@ -141,7 +144,7 @@ At the owner's request, the setup that follows the installer offers the tour.
   - At *rich*: everything.
   - At *ambient*: the same acts, as they play at ambient already.
   - At *functional*: he doesn't move. There is no hop, no vanish and no ring. Each step shows its caption, his bubble and his face, and Up close shows a still figure that can be turned by hand.
-- **Sound.** He speaks in his voice when it is installed, and the panel's sound toggle mutes him. Without his voice, his bubble carries the words alone.
+- **Sound.** He speaks in his voice when it is installed and `tour.spoken` lets him: the first run's answer, or on when the tour is started before the first run has asked. The panel's sound toggle mutes or unmutes him, and keeps what it is set to in `tour.spoken`. Without his voice, his bubble carries the words alone.
 
 ## Slices
 
@@ -149,11 +152,11 @@ Each is one commit or two, with the owner's review.
 
 - **T1. The script and the shell's tour (M).** `tour.json` with his draft lines, `tour.rs` (`TourCore`, its effects and stop reasons), and both sides' script tests. Nothing shows yet. *The owner reads and rewrites the lines here.*
 - **T2. He performs it (M).** `tour.ts`: his acts, moods, bubble, voice, the vanish, the hop through the visit, and step done. Started from a Settings row that a debug build alone shows, until T3.
-- **T3. The panel (M).** The `tour` window and its capability, `panel_spot`, its keys and buttons, Settings hidden and brought back, and the sound toggle.
+- **T3. The panel (M).** The `tour` window and its capability, `panel_spot`, its keys and buttons, Settings hidden and brought back, and the sound toggle, which starts from `tour.spoken`.
 - **T4. The study and up close (M).** `wallpaper:spotlight` on each card, the Up close figure in the panel, and every step's functional-motion version.
-- **T5. Ways in (S).** The *Give a tour* row for everyone, the first run's question, the tray's *Give a tour…*, a line in the README, and the owner checks (below).
+- **T5. Ways in (S).** The *Give a tour* row for everyone, the first run's question and its *He speaks his lines* tickbox, a line in the README, and the owner checks (below). No tray entry (question 1).
 
-**Order:** after plan 18, that is the rest of M8 and then M9, unless the owner says otherwise (question 6).
+**Order:** after the current work (question 6). Plan 18 is done; the plan beneath his Guild Wars 2 replies comes first, then T1.
 
 **Tests** follow each side's habit:
 - **Rust:** `TourCore`'s table and every stop reason; back as he was (hidden, shown, Settings where it was); `panel_spot`'s table; `tour.json` read and matched to the act list.
@@ -161,7 +164,7 @@ Each is one commit or two, with the owner's review.
   - the script's checks;
   - `Tour` on a fake clock: turn ids, what the director is handed, the line in his bubble, his voice asked for only when installed and on, done reported once;
   - the panel (jsdom): keys, buttons, dots and `aria-live`;
-  - the first run's question on both ways through: kept once answered, asked again on a replay.
+  - the first run's question on both ways through: kept once answered, *He speaks his lines* with it, and asked again on a replay.
 - **The rules:** the page rule scripts (paced, no CSS animation, no input) for his page and the scene; mutants under the watchdog; one lean review per slice.
 
 **The owner's live checks** (each on the owner's say):
@@ -190,23 +193,23 @@ Each is one commit or two, with the owner's review.
 6. **An example taken for the real thing.** Each is marked *For example*, and none uses a real name.
 7. **His voice's first sentence is slow,** as the model loads. It is warmed as the tour starts, and no step waits for it.
 
-## Open questions for the owner
+## The owner's answers (19 December 2026)
 
-Each has a recommended default, and the plan is written to the defaults.
+Each question had a recommended default, and the plan was written to the defaults. Where an answer differs, the plan above now follows the answer.
 
-1. **Where can it be started?** **Default:** Settings › Fritz (*Give a tour*), the end of the first run (asked, as you said), and the tray (*Give a tour…*).
-2. **Where in the install is it offered?** **Default: on the first run's last step,** after he is set up and on screen. The other way is a tickbox on the installer's last page, which comes before setup, when the tour would have to wait for it.
-3. **Does he speak his lines?** **Default: yes,** when his voice is installed, with the panel's sound toggle to mute him.
-4. **Does it play by itself?** **Default: yes,** about two and a half minutes, with Pause, Back, Next and Stop always there. The other way is a step at a time, on Next.
-5. **Its own small panel, or inside Settings?** **Default: its own,** because Settings would cover his cards.
-6. **When?** **Default: after plan 18,** that is the rest of M8, then M9.
-7. **His lines.** Drafted above for you to rewrite as you like. T1 is where they are settled.
+1. **Where can it be started?** **Answer: in Settings and after the install.** That is Settings › Fritz (*Give a tour*) and the end of the first run (asked). The default also had the tray (*Give a tour…*), which is left out.
+2. **Where in the install is it offered?** **Answer: on the first run's last step** (the default), after he is set up and on screen, not on the installer's last page.
+3. **Does he speak his lines?** **Answer: yes, but asked during the install.** The first run's question carries a tickbox, *He speaks his lines*, ticked and kept as `tour.spoken`. The panel's sound toggle starts from it.
+4. **Does it play by itself?** **Answer: yes** (the default): about two and a half minutes, with Pause, Back, Next and Stop always there.
+5. **Its own small panel, or inside Settings?** **Answer: its own** (the default), because Settings would cover his cards.
+6. **When?** **Answer: after the current work.** Plan 18 is done; the plan beneath his Guild Wars 2 replies comes first, then T1.
+7. **His lines.** **Answer: they look good** as drafted. T1 takes them as they are.
 
 ## Decisions to record (proposed for `DECISIONS.md`, continuing from 58)
 
 - **59.** The tour is scripted and local. It sends nothing to his brain or the internet, writes nothing of his memory, schedules, notes or cards, opens no microphone, and works with no brain at all.
 - **60.** The shell owns the tour as a pure state, as it owns a visit. The person's real business ends it at once, and it puts him back as he was. It moves only Fritz's own windows.
-- **61.** The tour's steps live in one data file that both sides read and test against his acts. Examples are marked as examples. The first run offers the tour once, on its last step.
+- **61.** The tour's steps live in one data file that both sides read and test against his acts. Examples are marked as examples. The first run offers the tour once, on its last step, and asks there whether he speaks his lines.
 
 ## Sources (read 18 December 2026)
 
@@ -220,4 +223,4 @@ All local, from the tree at `caf8b30`:
 
 ## Appendix: index entry for `plans/README.md`
 
-> [20. A tour of Fritz](20-demo-tour.md) — a *Give a tour* button in Settings, and the same offer at the end of the setup that follows the installer. In about two and a half minutes he greets the person, shows his face and moods, his tome, quill, watch and spectral hands, rings each wallpaper card, hops to his desk card and back, says what he does elsewhere, and turns up close in a small panel that carries the captions and Back, Pause, Next and Stop. It is scripted and local: nothing is sent or changed, the person's own business ends it, and he goes back as he was. Slices T1–T5, after plan 18. Decisions 59–61 proposed.
+> [20. A tour of Fritz](20-demo-tour.md) — a *Give a tour* button in Settings, and the same offer at the end of the setup that follows the installer. In about two and a half minutes he greets the person, shows his face and moods, his tome, quill, watch and spectral hands, rings each wallpaper card, hops to his desk card and back, says what he does elsewhere, and turns up close in a small panel that carries the captions and Back, Pause, Next and Stop. It is scripted and local: nothing is sent or changed, the person's own business ends it, and he goes back as he was. Slices T1–T5, after the current work, as the owner answered on 19 December 2026. Decisions 59–61 proposed.
