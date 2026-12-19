@@ -575,6 +575,7 @@ When an act says `place` with a card:
   - The README's *His body*: what he is, where his scripts are, how to rebuild him, and the override.
   - The GPU measured again by § Risks 4's protocol: idle at rich and ambient, speaking, a looped read, a looped conjure, and a looped hop.
   - The owner's checks.
+  - (As built, in three commits. caf8b30: the measuring tools, `diagnostics.render` read by a dev build alone and the `his renderer:` line, in `desktop/docs/SPIKE0.md`. The runs, on 18 December 2026, 3 × 60 s each on the Intel GPU with the study scene on: idle ambient 1.40, idle rich 6.25 (its parked figure low), a looped read 2.60, conjure 3.11, speaking 3.93, and the looped hop 12.09, which 2489f29 brought to 4.38 by having the study scene draw only the ring's patch between its own 10 fps frames and keep 10 fps for the circle's fades. The placeholder's re-baseline was never run: he no longer wears it. Then *His body* in `desktop/README.md`, the hop written up beside his other acts, and `desktop/model/README.md` brought up to date.)
 - **M9, a spike: a better thinking model than gpt-oss? (brain, S to M).** Not part of his body. It comes last because the owner asked for it at the end of this plan (15 December 2026).
   - **Why.** The owner chose gpt-oss (`gpt-oss:20b`, `modelfiles/gpt-oss-20b-modelfile.txt`, num_ctx 32768) a while back, and newer open models may do the same job better. On 14 December it showed three faults, each now guarded:
     - it ended a turn without a word after four tool calls (778ae05);

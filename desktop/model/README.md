@@ -4,7 +4,8 @@ Plan 18 (`plans/18-fritz-model.md`) builds Fritz's VRM from scripts, run
 headless in Blender. This folder holds those scripts, and `design/` holds
 what makes him Fritz, as data the scripts read.
 
-Where things stand: **M3, his face.** He wears his tailcoat, vest, cravat,
+Where things stand: **built** (plan 18, M1 to M7); the desk's README has
+all of him, under [*His body*](../README.md#his-body). He wears his tailcoat, vest, cravat,
 trousers, shoes and gloves, each in its own flat colour and outlined; his head
 is an egg with a hollow cut into its front, and his glyphs are in it: a ring
 of twelve, a dotted ring inside it that turns the other way, and his bow tie
@@ -12,7 +13,9 @@ at the middle. His voice, his moods, his blink and where he looks all show on
 them: the ring hangs under his bow tie in a smile or a frown, or stretches
 to an oval. The VRM humanoid armature has helper bones at his shoulders and elbows,
 three bones to each finger and thumb, and a chain of three down each of his
-coat's tails, which swing on VRM spring bones.
+coat's tails, which swing on VRM spring bones. He has thirteen clips
+(*His clips*, below), and what he works with: a tome, a quill, a watch, a
+sigil and a second pair of hands.
 
 ## What's here
 

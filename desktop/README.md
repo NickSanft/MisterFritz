@@ -77,8 +77,8 @@ you were in keeps the keyboard, and a click elsewhere (or 20 s) closes it.
 Its first item, *Ask Fritz…*, opens the box with the keyboard in it (or
 gives a waiting box the keyboard).
 The hook is in only while he can be clicked: never while he
-is hidden or arranged, under a fullscreen app or presentation mode, on the
-lock screen or with the display asleep. It keeps no record of where you
+is hidden or arranged, away at a card, under a fullscreen app or
+presentation mode, on the lock screen or with the display asleep. It keeps no record of where you
 click (the log names gestures, never a point), ignores clicks a script or a
 remote tool injects, and lets the middle button, the wheel and moves pass
 untouched. Settings › Fritz › *Clicks on him* (`avatar.clicks`, on by
@@ -103,9 +103,8 @@ he reads from a tome, and while he writes something down, a line of glyphs in
 the air with a quill, until his next words. For your diary and your
 reminders he takes his watch out of his vest's pocket, once, and puts it back.
 While he makes a picture he conjures: a second pair of his gloves, see-through
-and on no arms, traces a sigil in front of him, over and over. He can snap his
-fingers to send them off and back too, but no tool he has at the desk calls
-for it yet, so that shows only in *Settings › Model*.
+and on no arms, traces a sigil in front of him, over and over. He snaps his
+fingers to send them off and back when he leaves a note on a card (below).
 His mood for an answer (*His face*, below) he shows with the rest of him too,
 once an answer, as soon as he has put his work down: pleased, he bows a
 little with a hand on his breast; alarmed, he starts back with both hands up;
@@ -130,6 +129,30 @@ your screen's pixels a second, wherever it is, so he is still drawn 15 times
 a second while he only stands there; and together they cover at most 15% of
 his window, in *Settings › Model* too. A model
 of yours has neither: they need his tails.
+
+When, answering you at the desk, he leaves himself a note on his desk
+(`desk_note`, in the main README's *Widgets*), he takes it there himself. A ring flares on the study scene
+beside his desk card; he dissolves, comes back beside the card and looks
+down at it, and once the note shows on it he snaps his fingers; then he
+dissolves again and comes back home. If the note doesn't show within 3
+seconds, he comes home without the snap. His circle waits at home, faded,
+until he is back. Below *rich* motion he fades out and in instead of
+dissolving, and with no motion he neither goes nor snaps. While none of him is
+drawn, a click where he stood is the desktop's. Ask him something, or hold
+push-to-talk, while he is away and he heads home at once; so do Hide,
+Arrange, a change of scale, or anything else the shell is unsure of
+([`hop.ts`](src/avatar/hop.ts), [`visit.rs`](src-tauri/src/visit.rs),
+[`overlay_machine.rs`](src-tauri/src/overlay_machine.rs)).
+
+He goes only where he can be seen to go: with the study scene on and the
+card drawn on your primary monitor; with him on that monitor, at its scale
+and in his place (not being arranged or hidden); the display on, no
+fullscreen app over it, and room beside the card; and no window over the
+card, not even Settings or his prompt. Otherwise he snaps his fingers where
+he stands, and the desk's log says why, naming a window in the way by its
+class and process id, never its title. While his window moves to the card
+and back it is cloaked (Windows still composes it, but never shows it), so
+nothing of him flashes at the card before he is there.
 
 A reminder that fires while the desk is connected shows in his bubble too, as
 well as wherever else it goes, with a look at his watch. He never says it
@@ -992,8 +1015,8 @@ on the desktop. *Bow*, *Listen*, *Read*, *Write*, *Check the time*,
 the ones he does on the desktop (above); and so are the row after them, his
 three moods, each with the face it has, and his habits. He does each over and
 over until you choose something else, and whatever the motion is set to.
-*Vanish* is how he will go and come back when he hops across the desktop to
-a card (not yet): a patch at a time, each patch's edge lit in the theme's
+*Vanish* is how he goes and comes back when he goes to a card (above): a
+patch at a time, each patch's edge lit in the theme's
 accent, or, with *Motion* below *rich*, a plain fade
 ([`src/avatar/dissolve.ts`](src/avatar/dissolve.ts)). Each material of his
 has a twin for it, made and compiled when he is put on, before he is drawn,
@@ -1007,35 +1030,135 @@ drawn, 20 seconds after you last touched him, or once another window is in use
 and the pointer isn't over him (an animation goes to the end of its round
 first), and as soon as the section is out of view.
 
-## His own body (plan 18, under way)
+## His body
 
-[Plan 18](../plans/18-fritz-model.md) builds Fritz a body of his own, the
-eldritch butler, by scripts. It starts from his proportion table,
-[`model/design/proportions.json`](model/design/proportions.json): 1.9 m and
-eight and a half heads tall, every joint's place and girth. Like everything
-in `model/design/`, it is his design data, all rights reserved
-([its NOTICE](model/design/NOTICE)). The model sheet draws it, front, side
-and back, to check his proportions before any modelling:
+[Plan 18](../plans/18-fritz-model.md) gave Fritz a body of his own, the
+eldritch butler, and the app wears it unless you give him a model of yours
+(*Which model he wears*, above). He is 1.9 m and eight and a half heads
+tall, in a tailcoat whose tails swing, a vest, a cravat, trousers, shoes and
+gloves, each in a flat colour of his own with an outline. Where a face would
+be there is a hollow, and in it his glyphs: two rings that turn opposite
+ways, and his bow tie in the middle, glowing in the theme's accent (*His
+face*, above). What he does is at the top of this page: he bows and
+listens, reads a tome, writes with a quill, looks at his watch, conjures
+with a second pair of hands and snaps his fingers, shows his moods, has
+habits of his own, trails wisps, and goes to a card.
+
+All of him ships with the app, so nobody needs Blender to run it:
+
+- `public/fritz.vrm`, his body: a VRM 1.0 file of about 1.4 MB;
+- `public/anims/*.vrma`, his thirteen clips: `bow`, `listen`, `read`,
+  `write`, `watch`, `conjure` and `snap`; his moods `pleased`, `alarmed`
+  and `weary`; and his habits `cuff`, `cravat` and `glyphs`.
+
+How the desk plays them ([`acts.ts`](src/avatar/acts.ts),
+[`clips.ts`](src/avatar/clips.ts)), dissolves him
+([`dissolve.ts`](src/avatar/dissolve.ts)) and takes him to a card
+([`hop.ts`](src/avatar/hop.ts)) is the desk's own code, not the file's.
+
+### Where his scripts are
+
+He is built by scripts, not modelled by hand, all in [`model/`](model/README.md):
+
+- `build_fritz.py` and the other `fritz_*.py` files beside it build his
+  body, rig, springs, glyphs and props, headless in Blender, and export the
+  VRM;
+- `fritz_clips.py` writes his clips, in plain Python with no Blender;
+- `review.py` renders him and checks his numbers;
+- `run.py` runs a build script in the pinned Blender;
+- `model/design/` holds what makes him Fritz, as data the scripts read: his
+  proportions, garments, rig, face, palette, springs, props and clips, and
+  the file's meta.
+
+The model sheet, `scripts/model_sheet.py`, draws his proportion table from
+the front, the side and the back.
+
+### Rebuilding him
+
+Only after a change to the scripts or to `model/design/` that shows on him.
+The build needs Blender 5.2.5 and the VRM add-on 4.10.5, unpacked under
+`%LOCALAPPDATA%\Programs` and checked against the hashes in
+[`model/README.md`](model/README.md#the-tools-pinned). It refuses any other
+version. From the repo's root, with any Python 3.11 or later:
 
 ```powershell
-python desktop\scripts\model_sheet.py --out $env:TEMP\fritz-sheet.svg
+python desktop\model\run.py --out desktop\public\fritz.vrm
+python desktop\model\fritz_clips.py
 ```
 
-Pictures of him stay out of the repo, so the script refuses to write one
-inside it.
+Commit what they write with the change. `--check desktop\public\fritz.vrm`
+in place of `--out`, and `--check` alone for the clips, writes nothing, and
+exits 1 if a committed file isn't what the scripts build. To look at him
+first:
 
-His body itself is built by scripts run headless in Blender 5.2.5 with the
-VRM add-on 4.10.5: [`model/README.md`](model/README.md) says where to put
-the two tools and how to build him. The build is committed as
-`public/fritz.vrm`, so nobody needs Blender to run the app, and the app wears
-it unless you give him a model of your own (above). He has his clothes, and
-where a face would be his glyphs: two rings that turn, and his bow tie in the
-middle, in the theme's accent. They blink and follow your cursor, his bow
-tie pulses as he speaks, and his mood lays the outer ring out anew (*His
-face*, above; plan 18's M3). What he does, his clips in `public/anims`, is
-built by a script too, with no Blender.
-[LICENSES/fritz-model.txt](LICENSES/fritz-model.txt) says what each part of
-him may be used for; the model itself is all rights reserved.
+```powershell
+python desktop\model\run.py --script review.py --out-dir $env:TEMP\fritz-review
+```
+
+Pictures of him stay out of the repo: the review and the model sheet write
+only outside it. CI never runs Blender. `tests/test_model_*.py` check what
+the scripts decide, the committed body's shape, weights, colours and props,
+and his clips. [`fritzModel.test.ts`](src/avatar/fritzModel.test.ts) checks
+the file against plan 18's budgets: VRM 1.0, 1.85 to 1.95 m tall, and at
+most 30,000 triangles, 12 materials, textures 1024 a side and 6 MB.
+[`acts.test.ts`](src/avatar/acts.test.ts) plays every clip on him, at every
+frame, and keeps him inside his window. [`model/README.md`](model/README.md)
+has the rest, and what to do if a headless export ever fails.
+
+### A model of yours instead
+
+A VRM of yours always wins. Put it in his folder as
+`%APPDATA%\com.divora.fritz\avatar\fritz.vrm` (the first run's *Choose his
+look* says so), or point `avatar.vrmPath` at it; it can be up to 256 MiB.
+The app only reads it: it never moves it, changes it or commits it. To have
+his own body back, move your file out of that folder (and clear
+`avatar.vrmPath`, if you set it), then load him again. Settings › Model
+says which he wears, and why when it isn't the one you meant.
+
+A model of yours keeps its own face, which shows his moods as a person's
+expressions (*His face*). It mimes his work with its arms, with no tome or
+quill to bring out, and one whose bones have no humanoid names only idles.
+It has no glyphs, props or wisps: those are his.
+
+### What he costs
+
+Measured on 18 December 2026 on the owner's laptop, where Windows draws him
+on the Intel integrated GPU and the discrete one stays asleep. Each row is
+three runs of a minute by the GPU step in [docs/SPIKE0.md](docs/SPIKE0.md),
+with the study scene on. The figure is how much more of that GPU's 3D engine
+is busy while he does it than while he is parked: the mean, then the lowest
+and highest run.
+
+| He is | Motion | More than parked |
+|---|---|---|
+| idle | ambient | 1.4% (−1.1 to 4.5) |
+| idle | rich | 6.3% (5.2 to 6.9); likely too high, as the parked figure was low that time |
+| reading, over and over | rich | 2.6% (0.2 to 4.1) |
+| conjuring, over and over | rich | 3.1% (1.6 to 4.6) |
+| speaking | rich | 3.9% (3.7 to 4.4) |
+| going to his desk card and back, every 7 s or so | rich | 4.4% (3.9 to 4.8) |
+
+Plan 18's limit for these is 8.4%, one and a half times what Spike 0
+measured. It also hoped to keep the trip's busiest second under 15%: it is
+32%, about as high as conjuring's. The
+trip to a card cost 12.1% until the study scene stopped redrawing the whole
+screen 30 times a second for it: it now draws the whole of it 10 times a
+second, and between those only the patch round the ring that marks the card
+([`repaint.ts`](src/wallpaper/repaint.ts)). Most of what that GPU does is
+the study scene and the rest of the desktop, 10 to 15% of it with him
+parked.
+
+For measuring, a dev build can be made to do any of these over and over,
+at a frame rate and pixel ratio of your choosing: `diagnostics.render`, in
+[docs/SPIKE0.md](docs/SPIKE0.md).
+
+### Licences
+
+The scripts in `model/` are GPL-3.0-or-later
+([`model/COPYING`](model/COPYING)), and say so on their first line. His design data ([its NOTICE](model/design/NOTICE)),
+his body and his clips are all rights reserved: the file's own meta says
+only his author may use him, and nobody may pass him on or change him.
+[LICENSES/fritz-model.txt](LICENSES/fritz-model.txt) names the three parts.
 
 ## Where things come from
 
