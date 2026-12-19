@@ -247,8 +247,11 @@ class LegendaryCase(ItemToolsCase):
         self.answer("/v2/legendaryarmory", _armory(1, 5, 6, 7, 30, 31))
         self.answer("/v2/commerce/prices", _ok([]))
 
-    def plan(self, name, flags=None, **more):
-        return self.call(self.tool("gw2_legendary"), flags, name=name, **more)
+    def plan(self, name, flags=None, raw=False, **more):
+        """The tool's answer, less the line said before a plan to the model
+        (gw2_tools.WHOLE, TestToldToGiveItWhole), unless `raw`."""
+        said = self.call(self.tool("gw2_legendary"), flags, name=name, **more)
+        return said if raw else said.replace(f"{gw2_tools.WHOLE}\n", "", 1)
 
     def paths(self) -> list[str]:
         return [r.url.path for r in self.requests]
@@ -266,7 +269,7 @@ class TestThePlan(LegendaryCase):
         self.assertEqual(self.plan("sunblade", flags).splitlines(), [
             "What Sunblade takes, beyond what you hold:",
             "Currencies still to get:",
-            "- 5g 0s 0c",
+            "- 5 gold",
             "- 5 Legendary Insight",
             "- 301 Spirit Shard",
             "Still to get:",
@@ -308,8 +311,8 @@ class TestThePlan(LegendaryCase):
             "What Sunblade takes, beyond what you hold:",
             "Held toward it: 1 Gift of Mastery, 3 Philosopher's Stone.",
             "Currencies still to get:",
-            "- 2g 0s 0c (5g 0s 0c needed, 3g 0s 0c held)",
-            "- 1 Legendary Insight (5 needed, 4 held)",
+            "- 2 gold (5 gold needed; 3 gold held)",
+            "- 1 Legendary Insight (5 needed; 4 held)",
             "Still to get:",
             "- 1 Spirit of Dawn, no recipe I know of",
             "Still to make, first to last:",
@@ -336,7 +339,7 @@ class TestThePlan(LegendaryCase):
 
     def test_a_material_partly_held(self):
         self.answer("/v2/account/materials", _ok([{"id": 10, "count": 400}]))
-        self.assertIn("- about 33 Ore (433 needed, 400 held)", self.plan("Sunblade").splitlines())
+        self.assertIn("- about 33 Ore (433 needed; 400 held)", self.plan("Sunblade").splitlines())
 
     def test_a_recipe_known_is_not_to_learn_and_unknown_is(self):
         self.answer("/v2/account/recipes", _ok([9001]))
@@ -515,7 +518,7 @@ class TestANameItCannotPlan(LegendaryCase):
     """Said before the key is claimed: nothing is sent."""
 
     def said(self, name):
-        said = self.plan(name)
+        said = self.plan(name, raw=True)          # no plan: nothing said before it (WHOLE)
         self.assertEqual(self.keys_sent(), [])
         return said
 
@@ -965,6 +968,37 @@ class TestTheIndex(CollectionsCase):
         self.assertEqual(said[-2], gw2_tools.COLLECTIONS_NONE)
 
 
+class TestToldToGiveItWhole(LegendaryCase):
+    """Gemma 4, its thinking off, gave the Incinerator's 55 lines in four
+    sentences, and 7 items of about 30 when asked for a full list (plan 18,
+    M9's live trial)."""
+
+    def test_the_model_is_told_before_a_plan(self):
+        said = self.plan("sunblade", raw=True)
+        self.assertTrue(said.startswith(f"{gw2_tools.WHOLE}\nWhat Sunblade takes"), said)
+        self.assertEqual(said.count(gw2_tools.WHOLE), 1)
+
+    def test_coin_held_and_needed_kept_apart(self):
+        """Coin in words has commas of its own: 3 gold, 25 silver, 7 copper."""
+        self.answer("/v2/account/bank", _ok([{"id": 77302, "count": 3}, {"id": 4, "count": 1}]))
+        self.answer("/v2/account/wallet", _ok([{"id": 1, "value": 32507}]))
+        self.assertIn("- 1 gold, 74 silver, 93 copper (5 gold needed; 3 gold, 25 silver, 7 copper held)",
+                      self.plan("Sunblade").splitlines())
+
+    def test_the_command_shows_the_plan_itself(self):
+        said = gw2_tools.legendary("discord-1", None, "sunblade", called="/gw2 legendary")
+        self.assertNotIn(gw2_tools.WHOLE, said)
+        self.assertEqual(said, self.plan("sunblade"))
+
+    def test_not_before_what_is_no_plan(self):
+        self.assertFalse(self.plan("blade", raw=True).startswith(gw2_tools.WHOLE))
+        self.answer("/v2/account/bank", _ok([{"id": 1, "count": 1}]))
+        self.assertEqual(self.plan("sunblade", raw=True), "You hold Sunblade already.")
+        self.answer("/v2/account/legendaryarmory", _ok([{"id": 1, "count": 1}]))
+        self.assertEqual(self.plan("sunblade", raw=True), "Sunblade is yours already: it is in your legendary "
+                                                         "armory.")
+
+
 class TestTheTool(LegendaryCase):
 
     def test_offered_with_inventories_and_takes_a_name_and_a_weight(self):
@@ -1000,9 +1034,11 @@ class TestTheTool(LegendaryCase):
                                  ["light", "medium", "heavy"])
 
     def test_never_past_the_cap_and_what_comes_after_is_kept(self):
-        with patch.object(gw2_tools, "LEGENDARY_MAX_CHARS", 300):
-            said = self.plan("sunblade")
-        self.assertLessEqual(len(said), 300)
+        most = 300 + len(gw2_tools.WHOLE) + 1           # as much room for the plan as before it
+        with patch.object(gw2_tools, "LEGENDARY_MAX_CHARS", most):
+            said = self.plan("sunblade", raw=True)
+        self.assertLessEqual(len(said), most)
+        self.assertTrue(said.startswith(f"{gw2_tools.WHOLE}\nWhat Sunblade takes"), said)
         self.assertTrue(said.endswith(f"{gw2_tools._CUT}\n{gw2_tools.ROUGH_NOTE}\n{SOURCE}"), said)
 
     def test_a_plan_has_a_cap_of_its_own(self):
@@ -1014,7 +1050,7 @@ class TestTheTool(LegendaryCase):
         self.assertNotIn(gw2_tools._CUT, whole)
 
     def test_too_long_the_middle_steps_go_first(self):
-        whole = self.plan("sunblade")
+        whole = self.plan("sunblade", raw=True)
         made = whole.splitlines()[whole.splitlines().index(gw2_tools.MAKE_HEADING) + 1:-2]
         with patch.object(gw2_tools, "LEGENDARY_MAX_CHARS", len(whole) - 1):
             said = self.plan("sunblade").splitlines()
@@ -1168,7 +1204,7 @@ class TestASet(SetsCase):
             "What the heavy Dawn Guard set takes, beyond what you hold:",
             "Already yours: Dawn Guard Pauldrons (held), Dawn Guard Gauntlets (your legendary armory).",
             "Still to get:",
-            "- 1 Gift of the Guard (4 needed, 3 held)",
+            "- 1 Gift of the Guard (4 needed; 3 held)",
             "- 20 Ore",
             "Still to make, first to last:",
             "- 1 Dawn Guard Greaves: Mystic Forge",
@@ -1283,7 +1319,7 @@ class TestASet(SetsCase):
                                                 {"id": 10, "sells": {"unit_price": 3, "quantity": 99}}]))
         said = self.plan("dawn guard", weight="heavy").splitlines()
         self.assertEqual(said[said.index("- 30 Ore") + 1],
-                         "At the trading post's lowest listings now, the items still to get come to about 6s 90c.")
+                         "At the trading post's lowest listings now, the items still to get come to about 6 silver, 90 copper.")
 
     def test_the_pieces_kept_a_day(self):
         self.answer("/v2/items", _ok([*_DETAILS, 7, {"id": "41", "type": "Armor"},
@@ -1330,27 +1366,27 @@ class TestTheCost(LegendaryCase):
         # About 33 Coin of the Realm at 50, about 433 Ore at 3.
         self.answer("/v2/commerce/prices", _ok(self.PRICED))
         self.assertEqual(self.cost(), "At the trading post's lowest listings now, the items still to get come to "
-                                      "about 29s 49c, leaving out what it doesn't sell (Gift of Battle, Spirit of "
-                                      "Dawn) and the currencies above.")
+                                      "about 29 silver, 49 copper. That leaves out what it doesn't sell (Gift of "
+                                      "Battle, Spirit of Dawn) and the currencies above.")
         self.assertEqual(self.sent_to("/v2/commerce/prices")[0].url.params["ids"], "12,14,10,13")
 
     def test_all_of_it_sold(self):
         self.answer("/v2/commerce/prices", _ok([*self.PRICED[:2], {"id": 13, "sells": {"unit_price": 1, "quantity": 1}},
                                                 {"id": 14, "sells": {"unit_price": 2, "quantity": 1}}]))
         self.assertEqual(self.cost(), "At the trading post's lowest listings now, the items still to get come to "
-                                      "about 29s 52c, leaving out the currencies above.")
+                                      "about 29 silver, 52 copper. That leaves out the currencies above.")
         # Every currency held: none left out.
         self.answer("/v2/account/wallet", _ok([{"id": 1, "value": 50000}, {"id": 23, "value": 301},
                                                {"id": 70, "value": 5}]))
         self.assertEqual(self.cost(), "At the trading post's lowest listings now, the items still to get come to "
-                                      "about 29s 52c.")
+                                      "about 29 silver, 52 copper.")
 
     def test_a_few_it_doesn_t_sell_named(self):
         self.answer("/v2/commerce/prices", _ok([self.PRICED[1]]))
         with patch.object(gw2_tools, "UNSOLD_SHOWN", 2):
             self.assertEqual(self.cost(), "At the trading post's lowest listings now, the items still to get come "
-                                          "to about 12s 99c, leaving out what it doesn't sell (Coin of the Realm, "
-                                          "Gift of Battle, and 1 more) and the currencies above.")
+                                          "to about 12 silver, 99 copper. That leaves out what it doesn't sell (Coin "
+                                          "of the Realm, Gift of Battle, and 1 more) and the currencies above.")
 
     def test_none_of_it_sold_is_not_said(self):
         self.answer("/v2/commerce/prices", _ok([self.PRICED[2]]))
@@ -1360,7 +1396,7 @@ class TestTheCost(LegendaryCase):
         plan = gw2_legendary.Plan(wanted={(IT, 10): 2.5}, took={}, goes={}, rough=frozenset())
         self.answer("/v2/commerce/prices", _ok([self.PRICED[1]]))
         self.assertEqual(gw2_tools._cost_lines(FORGE, gw2_legendary.tree(FORGE, 10), plan),
-                         ["At the trading post's lowest listings now, the items still to get come to about 9c."])
+                         ["At the trading post's lowest listings now, the items still to get come to about 9 copper."])
 
     def test_the_prices_unread(self):
         self.answer("/v2/commerce/prices", httpx.Response(500, json={}))
@@ -1556,8 +1592,8 @@ class TestTheRealData(unittest.TestCase):
         self.assertFalse(any("Gift of Reality" in ln for ln in made))
 
     # The longest a price line can be: the most it leaves out by name.
-    COST = [f"At the trading post's lowest listings now, the items still to get come to about 9,999g 99s 99c, "
-            f"leaving out what it doesn't sell ({', '.join(['Gift of a Long Name'] * gw2_tools.UNSOLD_SHOWN)}, "
+    COST = [f"At the trading post's lowest listings now, the items still to get come to about 9,999 gold, 99 silver, "
+            f"99 copper. That leaves out what it doesn't sell ({', '.join(['Gift of a Long Name'] * gw2_tools.UNSOLD_SHOWN)}, "
             f"and 12 more) and the currencies above."]
 
     def answer(self, *targets, title=None):
@@ -1690,6 +1726,8 @@ class TestTheGoal(LegendaryCase):
         for unnamed in (None, "", "   "):
             with self.subTest(name=unnamed):
                 self.assertEqual(self.plan(unnamed, flags), f"{just}\n{named}")
+        # What was just run is said first, then what to do with the plan.
+        self.assertEqual(self.plan(None, flags, raw=True), f"{just}\n{gw2_tools.WHOLE}\n{named}")
         self.assertEqual(self.plan("sunblade", flags), goal)          # a name given wins
         self.assertEqual(self.plan("banner", flags), named)           # nothing said first
         self.goal(name="banner")
@@ -1697,7 +1735,7 @@ class TestTheGoal(LegendaryCase):
         # One it can't plan, just run: said first too, by the name run.
         self.goal(name="sunblade")
         flags.gw2_asked = ("/gw2 legendary", "blade", None)
-        self.assertEqual(self.plan(None, flags), "For “blade”, which they just ran /gw2 legendary for. Their saved "
+        self.assertEqual(self.plan(None, flags, raw=True), "For “blade”, which they just ran /gw2 legendary for. Their saved "
                                                  "goal is Sunblade: for that, call gw2_legendary with its name.\n"
                                                  "Several legendaries match: Sunblade, Sunblade Reborn, Twinblade. "
                                                  "Ask by the whole name.")

@@ -261,7 +261,7 @@ class TestWhatEachRuns(CommandsCase):
         interaction = await self.run_command("wallet")
         [said] = self.said(interaction)
         self.assertEqual(said, discord.utils.escape_markdown(gw2_tools._wallet(gw2_store.key_for(FAKE_IDENTITY), "")))
-        self.assertTrue(said.startswith("Your wallet, in the game's order:\nCoin: 123g 45s 67c"), said)
+        self.assertTrue(said.startswith("Your wallet, in the game's order:\nCoin: 123 gold, 45 silver, 67 copper"), said)
 
     async def test_the_log_names_the_command_and_nothing_of_the_account(self):
         self.key()
@@ -272,7 +272,7 @@ class TestWhatEachRuns(CommandsCase):
         said = [r.getMessage() for r in logs.records]
         for name in ("characters", "wallet", "price"):
             self.assertTrue([line for line in said if line.startswith(f"gw2: /gw2 {name} ran in")], said)
-        private = ("Ana Ward", "123g", "50,000", "Zojja", "Mystic")    # the answers' own words
+        private = ("Ana Ward", "123 gold", "50,000", "Zojja", "Mystic")    # the answers' own words
         for words, answer in zip(private, (answers[0], answers[1], answers[1], None, answers[2])):
             if answer is not None:
                 self.assertIn(words, "".join(answer))
@@ -282,7 +282,7 @@ class TestWhatEachRuns(CommandsCase):
         self.key()
         self.answer("/v2/commerce/prices", _ok([_price(1)]))
         [said] = self.said(await self.run_command("price"))
-        self.assertTrue(said.startswith("Mystic Coin: sells from 1s 20c each (5,000 listed)"), said)
+        self.assertTrue(said.startswith("Mystic Coin: sells from 1 silver, 20 copper each (5,000 listed)"), said)
         self.assertEqual(self.keys_sent(), [])
 
     async def test_a_missing_permission_is_named(self):

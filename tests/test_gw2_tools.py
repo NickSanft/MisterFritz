@@ -119,7 +119,7 @@ class TestTheWallet(GW2Case):
         self.save()
         flags = _Flags()
         said = self.call(self.wallet(), flags)
-        self.assertEqual(said, "Your wallet, in the game's order:\nCoin: 123g 45s 67c\nKarma: 50,000\n"
+        self.assertEqual(said, "Your wallet, in the game's order:\nCoin: 123 gold, 45 silver, 67 copper\nKarma: 50,000\n"
                                "Gem: 12\nVolatile Magic: 7")
         self.assertTrue(flags.gw2_ran)
         self.assertEqual(self.keys_sent(), [f"Bearer {_KEY}"])
@@ -127,15 +127,18 @@ class TestTheWallet(GW2Case):
             self.assertNotIn(_KEY[:8], str(request.url))
 
     def test_coins(self):
-        for copper, shown in ((0, "0c"), (5, "5c"), (105, "1s 5c"), (10000, "1g 0s 0c"),
-                              (123456789, "12,345g 67s 89c")):
+        # In words, not 12g 34s 56c: Gemma 4 read "about 6,683g 90s 93c" as
+        # 66,839,093 gold (plan 18, M9's live trial).
+        for copper, shown in ((0, "0 copper"), (5, "5 copper"), (105, "1 silver, 5 copper"), (10000, "1 gold"),
+                              (10005, "1 gold, 5 copper"), (1230000, "123 gold"),
+                              (123456789, "12,345 gold, 67 silver, 89 copper")):
             self.assertEqual(gw2_tools.coins(copper), shown)
 
     def test_one_asked_about_by_name(self):
         self.save()
         tool = self.wallet()
         self.assertEqual(self.call(tool, currency="  karma "),
-                         "Karma: 50,000\nAlso in your wallet:\nCoin: 123g 45s 67c\nGem: 12\nVolatile Magic: 7")
+                         "Karma: 50,000\nAlso in your wallet:\nCoin: 123 gold, 45 silver, 67 copper\nGem: 12\nVolatile Magic: 7")
         # Held none of it: said so, not left out.
         self.assertTrue(self.call(tool, currency="Laurel").startswith("Laurel: 0\n"))
         # Part of a name: the few that hold it.
@@ -182,7 +185,7 @@ class TestTheWallet(GW2Case):
         for asked in ("gold", " GOLD ", "Gold  coins", "gold coin", "golds", "gold pieces", "silver", "silver coins",
                       "copper", "Copper Coin", "money", "coins", "coin"):
             said = self.call(tool, currency=asked)
-            self.assertTrue(said.startswith("Coin: 123g 45s 67c\nAlso in your wallet:\nKarma: 50,000"), (asked, said))
+            self.assertTrue(said.startswith("Coin: 123 gold, 45 silver, 67 copper\nAlso in your wallet:\nKarma: 50,000"), (asked, said))
         # Only the whole word: "golden" is no denomination.
         self.assertTrue(self.call(tool, currency="golden").startswith("Guild Wars 2 has no currency called 'golden'."))
 
@@ -233,12 +236,12 @@ class TestTheWallet(GW2Case):
                       "laurels & badges of honor", "laurels,badges of honor", "laurels AND badges of honor",
                       "laurels, and badges of honor"):
             said = self.call(tool, currency=asked)
-            self.assertTrue(said.startswith("Laurel: 0\nBadge of Honor: 0\nAlso in your wallet:\nCoin: 123g 45s 67c\n"),
+            self.assertTrue(said.startswith("Laurel: 0\nBadge of Honor: 0\nAlso in your wallet:\nCoin: 123 gold, 45 silver, 67 copper\n"),
                             (asked, said))
         # In the order asked, and each once.
         self.assertEqual(self.call(tool, currency="karma, laurels, Karma"),
-                         "Karma: 50,000\nLaurel: 0\nAlso in your wallet:\nCoin: 123g 45s 67c\nGem: 12\nVolatile Magic: 7")
-        self.assertTrue(self.call(tool, currency="gold and silver").startswith("Coin: 123g 45s 67c\nAlso in your "
+                         "Karma: 50,000\nLaurel: 0\nAlso in your wallet:\nCoin: 123 gold, 45 silver, 67 copper\nGem: 12\nVolatile Magic: 7")
+        self.assertTrue(self.call(tool, currency="gold and silver").startswith("Coin: 123 gold, 45 silver, 67 copper\nAlso in your "
                                                                               "wallet:\nKarma: 50,000\n"))
         # One that names nothing is said so, and the others still answered.
         said = self.call(tool, currency="laurels, unicorns and karma")
@@ -265,7 +268,7 @@ class TestTheWallet(GW2Case):
         self.save()
         tool = self.wallet()
         six = "karma, laurel, gem, coin, volatile magic, unbound magic"
-        held = "Karma: 50,000\nLaurel: 0\nGem: 12\nCoin: 123g 45s 67c\nVolatile Magic: 7\nUnbound Magic: 0"
+        held = "Karma: 50,000\nLaurel: 0\nGem: 12\nCoin: 123 gold, 45 silver, 67 copper\nVolatile Magic: 7\nUnbound Magic: 0"
         self.assertEqual(self.call(tool, currency=six), held)
         self.assertEqual(self.call(tool, currency=six + ", karma, glory"),
                          "Only the first 6 names asked about were looked up: ask again for the rest.\n" + held)
@@ -320,7 +323,7 @@ class TestTheWallet(GW2Case):
         self.save()
         said = self.call(self.wallet())
         self.assertIn("Kar ma " + "x" * 53 + ": 50,000", said)
-        self.assertIn("Currency 1: 123g 45s 67c", said)
+        self.assertIn("Currency 1: 123 gold, 45 silver, 67 copper", said)
         self.answer("/v2/currencies", _ok([]))
         gw2_tools._CURRENCIES = None
         with self.assertRaises(gw2_client.Unavailable):
@@ -2542,7 +2545,7 @@ class TestAGW2Turn(_ExecutorCase):
         reply, flags = self.turn()
         self.assertTrue(flags.gw2_ran)
         self.assertIs(reply.additional_kwargs.get("gw2"), True)
-        self.assertIn("Coin: 123g 45s 67c", self.tool_said())
+        self.assertIn("Coin: 123 gold, 45 silver, 67 copper", self.tool_said())
         _, agent, _ = self.offered(messages=[HumanMessage(content="my wallet?", id="h1"), reply,
                                              HumanMessage(content="hi all", id="h2")], **_GUILD)
         self.assertNotIn("rich", TestHistoryFollowsTheGate.shown(agent))
@@ -2558,7 +2561,7 @@ class TestAGW2Turn(_ExecutorCase):
             out = mister_fritz.executor(
                 {"messages": [HumanMessage(content="my wallet?", id="h1")], "image_paths": [],
                  "user_image_paths": []}, config={"metadata": {"user_id": "discord-1", **_DM}})
-        self.assertIn("Coin: 123g 45s 67c", self.tool_said())
+        self.assertIn("Coin: 123 gold, 45 silver, 67 copper", self.tool_said())
         self.assertIs(out["messages"][0].additional_kwargs.get("gw2"), True)
 
     def test_a_turn_cut_short_is_marked_too(self):

@@ -275,12 +275,13 @@ _MORE = "…and {} more, not shown: one missing here may still be held, so ask f
 
 
 def coins(copper: int) -> str:
-    """Copper as the game shows it: 12g 34s 56c."""
+    """Copper in words: 12 gold, 34 silver, 56 copper, with no part that is
+    none. Not as the game shows it, 12g 34s 56c: Gemma 4 read "about 6,683g
+    90s 93c" as 66,839,093 gold (plan 18, M9's live trial)."""
     gold, rest = divmod(copper, 10000)
     silver, copper = divmod(rest, 100)
-    if gold:
-        return f"{gold:,}g {silver}s {copper}c"
-    return f"{silver}s {copper}c" if silver else f"{copper}c"
+    parts = [f"{n:,} {word}" for n, word in ((gold, "gold"), (silver, "silver"), (copper, "copper")) if n]
+    return ", ".join(parts) or "0 copper"
 
 
 # What people call coin, which no currency is named: gold, silver and copper
@@ -2065,7 +2066,8 @@ def _plan_lines(forge, tree, plan, *, wallet: bool, learned, unused: list[str], 
         for k in short:
             line = f"- {_amount(forge, k, plan.left(k), k in plan.rough)}"
             if plan.took.get(k, 0) > 0:
-                line += f" ({_many(k, plan.wanted[k])} needed, {_many(k, plan.took[k])} held)"
+                # "; ", not ", ": coin in words has commas of its own.
+                line += f" ({_many(k, plan.wanted[k])} needed; {_many(k, plan.took[k])} held)"
             route = forge.route(k[1]) if kind == "Item" else None
             if k in tree.cut and route is not None:
                 # A loop's other half: the item it trades for is not walked.
@@ -2130,15 +2132,16 @@ def _cost_lines(forge, tree, plan) -> list[str]:
         out.append(f"what it doesn't sell ({', '.join(shown)}{more})")
     if any(k[0] == "Currency" and plan.left(k) > 0 for k in tree.order):
         out.append("the currencies above")
-    line = f"At the trading post's lowest listings now, the items still to get come to about {coins(total)}"
-    return [line + (f", leaving out {' and '.join(out)}." if out else ".")]
+    line = f"At the trading post's lowest listings now, the items still to get come to about {coins(total)}."
+    return [line + (f" That leaves out {' and '.join(out)}." if out else "")]
 
 
 def _into(pool: dict, key, count) -> None:
     pool[key] = pool.get(key, 0) + count
 
 
-def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree, title: str | None = None, before: str = "") -> str:
+def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree, title: str | None = None, before: str = "",
+               told: str = "") -> str:
     """How far the account is from `tree`'s target: what it holds of every
     item in the tree, outside the legendary armory and gear slots (an
     armory copy is never an ingredient), and in its wallet, netted
@@ -2147,7 +2150,8 @@ def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree, title: str | None = 
     read only when one still to make has to be learned, and achievement
     progress only when a collection leads to a part still short.
     A set (`title`): a piece held, or in the armory, is done, and the rest
-    are planned together. `before`, a line said first (JUST_RUN)."""
+    are planned together. `before`, a line said first (JUST_RUN); `told`,
+    one said before a plan alone (WHOLE)."""
     first = [before] if before else []
     keys = set(tree.order)
     ids = {i for kind, i in keys if kind == "Item"}
@@ -2241,7 +2245,7 @@ def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree, title: str | None = 
                                title=title)
     if done:
         lines.insert(1, f"Already yours: {', '.join(done)}.")
-    lines[:0] = first
+    lines[:0] = [*first, told] if told else first
     if not whole:
         after.insert(-1, COLLECTIONS_SOME if achievements else COLLECTIONS_NONE)
     return _plan_fitted(lines, after + reads.unread(), last=len(tree.roots))
@@ -2264,6 +2268,15 @@ NAME_IT = ("Your call named no legendary, and no goal is saved. If the person na
 # far am I from my goal?" is asked with no name too.
 JUST_RUN = ("For {shown}, which they just ran /gw2 legendary for. Their saved goal is {goal}: for that, call "
             "gw2_legendary with its name.")
+# Said to the model before a plan. Gemma 4, its thinking off, gave the
+# Incinerator's 55 lines in four sentences (M9's live trial), where gpt-oss
+# had given them all; asked again for "a full list", it gave 7 items of
+# about 30. Not for a narrower question ("how many clovers still?", just
+# after /gw2 legendary), nor a spoken turn (30 words or less). The command
+# /gw2 legendary shows the person the plan itself: it has no model to tell.
+WHOLE = ("Asked how far they are, or for the plan or a list, give the person this whole plan: every line "
+         "below, each name and number as it is written. Asked something narrower, or for a short answer, "
+         "answer that from these lines.")
 
 
 def _goal_shown(kept: gw2_store.Goal) -> str:
@@ -2320,7 +2333,7 @@ def legendary(user_id: str, config, name: str | None, weight: str | None = None,
     def work(key, taken, granted):
         found = chosen[0]
         return _legendary(_Reads(key, granted, taken), found.forge, found.tree, found.title,
-                          before[0] if before else "")
+                          before[0] if before else "", WHOLE if called == "gw2_legendary" else "")
 
     return _answer(user_id, config, called, ("inventories",), work, first=first, most=LEGENDARY_MAX_CHARS)
 

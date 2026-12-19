@@ -74,7 +74,7 @@ class TestPrices(ItemToolsCase):
 
     def test_an_item_s_prices_from_the_index_and_no_key(self):
         self.assertEqual(self.price(item="mystic coin"),
-                         "Mystic Coin: sells from 1s 20c each (5,000 listed); buy orders up to 1s 0c each "
+                         "Mystic Coin: sells from 1 silver, 20 copper each (5,000 listed); buy orders up to 1 silver each "
                          "(7,000 wanted).\nPile of Mystic Coins: not on the Trading Post.")
         [asked] = self.sent_to("/v2/commerce/prices")
         self.assertEqual(asked.url.params["ids"], "1,3")
@@ -121,15 +121,15 @@ class TestPrices(ItemToolsCase):
         quantity is copper, and what it gives back is gems."""
         self.answer("/v2/commerce/exchange/coins", _ok({"coins_per_gem": 4762, "quantity": 21}))
         self.answer("/v2/commerce/exchange/gems", _ok({"coins_per_gem": 1800, "quantity": 720000}))
-        self.assertEqual(self.price(gold_to_gems=10), "Buying gems with 10 gold gets 21 gems now, at 47s 62c a gem.")
+        self.assertEqual(self.price(gold_to_gems=10), "Buying gems with 10 gold gets 21 gems now, at 47 silver, 62 copper a gem.")
         self.assertEqual(self.sent_to("/v2/commerce/exchange/coins")[0].url.params["quantity"], "100000")
-        self.assertEqual(self.price(gems_to_gold=400), "Selling 400 gems gets 72g 0s 0c now, at 18s 0c a gem.")
+        self.assertEqual(self.price(gems_to_gold=400), "Selling 400 gems gets 72 gold now, at 18 silver a gem.")
         self.assertEqual(self.sent_to("/v2/commerce/exchange/gems")[0].url.params["quantity"], "400")
         self.answer("/v2/commerce/exchange/gems", _ok({"coins_per_gem": 1800, "quantity": 1800}))
         self.assertEqual(self.price(item="mystic clover", gold_to_gems=10, gems_to_gold=1),
                          "Mystic Clover: nobody is selling it; no buy orders.\n"
-                         "Buying gems with 10 gold gets 21 gems now, at 47s 62c a gem.\n"
-                         "Selling 1 gem gets 18s 0c now, at 18s 0c a gem.")
+                         "Buying gems with 10 gold gets 21 gems now, at 47 silver, 62 copper a gem.\n"
+                         "Selling 1 gem gets 18 silver now, at 18 silver a gem.")
         self.assertEqual(self.keys_sent(), [])
 
     def test_amounts_out_of_range_are_refused_before_any_call(self):
