@@ -1059,6 +1059,25 @@ How the desk plays them ([`acts.ts`](src/avatar/acts.ts),
 ([`dissolve.ts`](src/avatar/dissolve.ts)) and takes him to a card
 ([`hop.ts`](src/avatar/hop.ts)) is the desk's own code, not the file's.
 
+### A tour of him
+
+Settings › Fritz › *Give a tour* has him show what he does in about two
+minutes ([plan 20](../plans/20-demo-tour.md)): he bows, shows his face and
+moods, reads, writes, conjures and looks at his watch, rings each card of
+the study, goes to his desk card and back, names where else he is, and
+turns round up close. A small panel beside him carries each step's caption
+and Back, Pause, Next and Stop (←, Space, → or Enter, Esc). It is scripted
+and local: nothing goes to his brain or anywhere else, nothing of his
+memory, schedules or cards is touched, and it needs no brain at all. Your
+own business ends it at once (his keys, a question, a reminder, Hide,
+Arrange, a fullscreen app), and he goes back as he was, hidden again if he
+was hidden. At *functional* motion he doesn't move: each step shows its
+caption, his bubble and his face. He says his lines aloud where his voice
+is installed, unless *He speaks his lines* is unticked (`tour.spoken` in
+`settings.json`, also the panel's sound toggle). The first run's last step
+offers it (*Show me*, *Not now*) until it has been answered
+(`tour.offered`), and again on every replay.
+
 ### Where his scripts are
 
 He is built by scripts, not modelled by hand, all in [`model/`](model/README.md):

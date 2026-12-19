@@ -2,9 +2,9 @@
 //! [`TourCore`], on the real windows. One tour at a time, for the whole
 //! app.
 //!
-//! - **Started** from Settings (a debug build's row until T5), only while
-//!   his window is up, locked, not at a card, and not stood aside for a
-//!   fullscreen app.
+//! - **Started** from Settings › Fritz's *Give a tour*, or the first run's
+//!   *Show me* (plan 20, T5), only while his window is up, locked, not at a
+//!   card, and not stood aside for a fullscreen app.
 //! - **His page performs** each step (`src/avatar/tour.ts`), told by
 //!   [`STEP_EVENT`] with the person's own keys for his line, and says when
 //!   it is done (`avatar_tour_step_done`).

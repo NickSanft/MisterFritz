@@ -123,6 +123,9 @@ export interface ControlSettings {
   theme: Theme;
   /** The study scene behind the icons. */
   wallpaper: { on: boolean };
+  /** The tour (plan 20): he says its lines, and the first run has offered
+   * it. */
+  tour: { spoken: boolean; offered: boolean };
   /** Where Settings › Layout has put the scene's widgets: a widget it
    * hasn't (or a place the scene can't read) isn't here. */
   widgetLayout: Partial<Record<WidgetName, Place>>;
@@ -158,10 +161,11 @@ export function parseSettings(v: unknown): ControlSettings | null {
   const diagnostics = obj(o?.diagnostics);
   const wallpaper = obj(o?.wallpaper);
   const updates = obj(o?.updates);
+  const tour = obj(o?.tour);
   const layout = obj(o?.widgetLayout);
   const theme = parseTheme(o?.theme);
   const brain = parseBrain(o?.brain);
-  if (!brain || !avatar || !hotkeys || !audio || !firstRun || !diagnostics || !updates || !wallpaper || !layout || !theme) return null;
+  if (!brain || !avatar || !hotkeys || !audio || !firstRun || !diagnostics || !updates || !wallpaper || !tour || !layout || !theme) return null;
   if (typeof avatar.lookatCursor !== "boolean" || typeof avatar.clicks !== "boolean") return null;
   if (avatar.vrmPath !== null && typeof avatar.vrmPath !== "string") return null;
   if (!HOTKEY_ACTIONS.every((a) => typeof hotkeys[a] === "string")) return null;
@@ -170,6 +174,7 @@ export function parseSettings(v: unknown): ControlSettings | null {
   if (typeof diagnostics.foregroundLog !== "boolean") return null;
   if (typeof updates.look !== "boolean") return null;
   if (typeof wallpaper.on !== "boolean") return null;
+  if (typeof tour.spoken !== "boolean" || typeof tour.offered !== "boolean") return null;
   return {
     brain,
     avatar: { lookatCursor: avatar.lookatCursor, clicks: avatar.clicks, vrmPath: avatar.vrmPath as string | null },
@@ -180,6 +185,7 @@ export function parseSettings(v: unknown): ControlSettings | null {
     updates: { look: updates.look },
     theme,
     wallpaper: { on: wallpaper.on },
+    tour: { spoken: tour.spoken, offered: tour.offered },
     widgetLayout: savedLayout(o),
   };
 }

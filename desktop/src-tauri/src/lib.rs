@@ -551,14 +551,11 @@ async fn avatar_presence(
     overlay_windows::presence(app, instance, gen, shown).await
 }
 
-/// Give a tour (plan 20, T2): a debug build's row in Settings, until T5
-/// shows it to everyone.
+/// Give a tour (plan 20): Settings › Fritz's row, and the first run's
+/// *Show me* once he is on screen.
 #[tauri::command]
 async fn tour_start(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
     from_the_control(webview.label())?;
-    if !cfg!(debug_assertions) {
-        return Err("The tour isn't in this build yet.".to_owned());
-    }
     tour_host::start(&app)
 }
 
@@ -2692,6 +2689,18 @@ mod tests {
         let (mut said, mut pauses) = (Vec::<String>::new(), 0);
         super::wait_until_clear(|| None, |w| said.push(w.to_owned()), || pauses += 1);
         assert!(said.is_empty() && pauses == 0, "nothing in front: at once");
+    }
+
+    /// A tour is given in any build (plan 20, T5): a debug build's tests
+    /// can't see a refusal for the others, so its code is read.
+    #[test]
+    fn a_tour_is_given_in_any_build() {
+        let all = include_str!("lib.rs").replace("\r\n", "\n");
+        let src = &all[..all.find("#[cfg(test)]").unwrap()];
+        let at = src.find("async fn tour_start(").unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert_eq!(body.lines().count(), 3, "{body}");
+        assert!(body.contains("    from_the_control(webview.label())?;\n    tour_host::start(&app)"), "{body}");
     }
 
     /// The show at start goes through the wait, never straight to the

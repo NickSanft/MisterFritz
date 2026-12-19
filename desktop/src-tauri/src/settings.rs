@@ -375,11 +375,14 @@ pub struct Tour {
     /// run's tickbox, and the tour panel's sound toggle, which keeps what it
     /// is set to here. On until either says not.
     pub spoken: bool,
+    /// The first run has offered the tour and had its answer, so a normal
+    /// start never asks again (a replay asks all the same).
+    pub offered: bool,
 }
 
 impl Default for Tour {
     fn default() -> Self {
-        Self { spoken: true }
+        Self { spoken: true, offered: false }
     }
 }
 
@@ -1718,7 +1721,11 @@ mod tests {
         assert!(old.tour.spoken);
         let quiet = with_value(&s, "tour.spoken", json!(false)).unwrap();
         assert!(!quiet.tour.spoken);
-        assert_eq!(serde_json::to_value(&quiet).unwrap()["tour"], json!({ "spoken": false }));
+        assert_eq!(serde_json::to_value(&quiet).unwrap()["tour"], json!({ "spoken": false, "offered": false }));
+        // Offered once, and kept so.
+        assert!(!s.tour.offered && !old.tour.offered);
+        assert!(with_value(&s, "tour.offered", json!(true)).unwrap().tour.offered);
+        assert!(with_value(&s, "tour.offered", json!(1)).is_err());
         assert!(with_value(&s, "tour.spoken", json!("no")).is_err());
     }
 

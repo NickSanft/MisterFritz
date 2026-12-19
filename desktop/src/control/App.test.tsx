@@ -6,7 +6,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, waitFor, within } from "@solidjs/testing-library";
 import fixture from "../avatar/wire.fixture.json";
-import { App } from "./App";
+import { App, TOUR_LATE, TOUR_WAIT_MS } from "./App";
+import { STATUS_EVENT } from "../avatar/status";
 import { openFigure } from "../figure/figure";
 import { Turntable } from "../figure/turntable";
 import { AUTOSTART_DOES, HOTKEY_DOES, PTT_MUTED_LINE } from "./view";
@@ -26,9 +27,12 @@ const SETTINGS = {
   diagnostics: { foregroundLog: false },
   updates: { look: true },
   wallpaper: { on: true },
+  tour: { spoken: true, offered: false },
   widgetLayout: {},
   theme: fixture.themeDefaults,
 };
+/** On his desktop, locked: free for a tour. */
+const ON_SCREEN = { ...fixture.statusSamples.parked, parked: false };
 /** The mouse hook out while he is hidden, and in. */
 const HOOK_OUT = {
   on: true, installed: false, why: fixture.hookOff.hidden, events: 0, presses: 0, onShape: 0, covered: 0, taken: 0,
@@ -196,9 +200,12 @@ describe("the control window", () => {
     expect(toggle).toBeDisabled();
   });
 
-  it("gives a tour from Fritz's section, and says why one is refused", async () => {
+  it("gives a tour from Fritz's section in any build, and says why one is refused", async () => {
+    vi.stubEnv("DEV", false);
     answers.tour_start = () => null;
+    answers.avatar_status = () => ON_SCREEN;
     const view = render(() => <App />);
+    vi.unstubAllEnvs();
     const button = () => view.getByRole("button", { name: "Give a tour" });
     await waitFor(() => expect(button()).toBeEnabled());
     fireEvent.click(button());
@@ -211,6 +218,12 @@ describe("the control window", () => {
     await waitFor(() => expect(view.container.querySelector(".problem")).toHaveTextContent(
       "Couldn't give a tour: Fritz is being arranged: lock him in place first.",
     ));
+    // Greyed out while he is arranged or his window closes; hidden, he is
+    // shown for it.
+    for (const [s, on] of [["arranging", false], ["watchdog", false], ["closed", false], ["parked", true]] as const) {
+      emit(STATUS_EVENT, fixture.statusSamples[s]);
+      await waitFor(() => expect(button().hasAttribute("disabled"), s).toBe(!on));
+    }
   });
 
   it("says a refused Start with Windows in the banner, the switch as it was", async () => {
@@ -459,6 +472,153 @@ describe("the first run in the control window", () => {
     await waitFor(() => expect(view.container.querySelector(".problem")).toHaveTextContent("Couldn't summon him: His window couldn't open."));
     expect(asked("plugin:window|hide")).toEqual([]);
     expect(wizard(view)).not.toBeNull();
+  });
+
+  /** Plan 20, T5: the tour offered on its last step. */
+  describe("offering the tour", () => {
+    let kept: typeof SETTINGS;
+    const set = () => asked("set_setting").map((c) => [c.args.path, c.args.value]).filter(([path]) => String(path).startsWith("tour."));
+    const last = async (view: ReturnType<typeof render>) => {
+      await waitFor(() => expect(wizard(view)).not.toBeNull());
+      for (let i = 0; i < 3; i += 1) fireEvent.click(view.getByRole("button", { name: "Continue" }));
+      await waitFor(() => expect(heading(view)).toBe("Summon him"));
+    };
+    beforeEach(() => {
+      kept = structuredClone(SETTINGS);
+      answers.control_opening = () => "wizard";
+      answers.get_settings = () => kept;
+      answers.set_setting = (a) => {
+        const [group, key] = (a.path as string).split(".") as [keyof typeof SETTINGS, string];
+        kept = { ...kept, [group]: { ...(kept[group] as object), [key]: a.value } };
+        return kept;
+      };
+      answers["plugin:window|hide"] = () => null;
+      answers["plugin:window|show"] = () => null;
+      answers.tour_start = () => null;
+    });
+
+    it("Show me summons him, keeps the answer, and gives the tour once he is on screen", async () => {
+      answers.set_parked = () => ON_SCREEN;
+      const view = render(() => <App />);
+      await last(view);
+      fireEvent.click(view.getByRole("button", { name: "Show me" }));
+      await waitFor(() => expect(asked("tour_start")).toHaveLength(1));
+      const order = calls.map((c) => c.cmd).filter((c) => ["set_parked", "plugin:window|hide", "tour_start"].includes(c));
+      expect(order).toEqual(["set_parked", "plugin:window|hide", "tour_start"]);
+      expect(set()).toContainEqual(["tour.offered", true]);
+      expect(kept.tour).toEqual({ spoken: true, offered: true });
+      expect(wizard(view)).toBeNull();
+      // Once: what he is told later starts no other.
+      emit(STATUS_EVENT, ON_SCREEN);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(asked("tour_start")).toHaveLength(1);
+      expect(asked("plugin:window|show")).toEqual([]);
+    });
+
+    /** The wait's own timer, held to be run by hand; every other timer as
+     * it is. */
+    const holdWait = () => {
+      const real = globalThis.setTimeout;
+      const held: (() => void)[] = [];
+      const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) => {
+        if (ms === TOUR_WAIT_MS) {
+          held.push(fn);
+          return 0 as unknown as ReturnType<typeof setTimeout>;
+        }
+        return real(fn, ms, ...rest);
+      }) as typeof setTimeout);
+      return { held, spy };
+    };
+
+    it("waits for his window to open again", async () => {
+      answers.set_parked = () => ({ ...fixture.statusSamples.closed, phase: "starting", open: true });
+      const wait = holdWait();
+      const view = render(() => <App />);
+      await last(view);
+      fireEvent.click(view.getByRole("button", { name: "Show me" }));
+      await waitFor(() => expect(wait.held).toHaveLength(1));
+      expect(asked("tour_start")).toEqual([]);
+      // Arranged meanwhile, or hidden: not yet.
+      emit(STATUS_EVENT, fixture.statusSamples.arranging);
+      emit(STATUS_EVENT, fixture.statusSamples.parked);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(asked("tour_start")).toEqual([]);
+      emit(STATUS_EVENT, ON_SCREEN);
+      await waitFor(() => expect(asked("tour_start")).toHaveLength(1));
+      // Its wait over: nothing more said.
+      wait.held[0]!();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(asked("plugin:window|show")).toEqual([]);
+      expect(view.container.querySelector(".problem")).toBeNull();
+      wait.spy.mockRestore();
+    });
+
+    it("says so, and gives none, once he has taken too long to be on screen", async () => {
+      answers.set_parked = () => fixture.statusSamples.closed;
+      const wait = holdWait();
+      const view = render(() => <App />);
+      await last(view);
+      fireEvent.click(view.getByRole("button", { name: "Show me" }));
+      await waitFor(() => expect(wait.held).toHaveLength(1));
+      wait.spy.mockRestore();
+      wait.held[0]!();
+      await waitFor(() => expect(asked("plugin:window|show")).toHaveLength(1));
+      expect(view.container.querySelector(".problem")).toHaveTextContent(TOUR_LATE);
+      // Nor later.
+      emit(STATUS_EVENT, ON_SCREEN);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(asked("tour_start")).toEqual([]);
+    });
+
+    it("brings this window back to say why a tour was refused", async () => {
+      answers.set_parked = () => ON_SCREEN;
+      answers.tour_start = () => {
+        throw "Fritz has stepped aside for a fullscreen app.";
+      };
+      const view = render(() => <App />);
+      await last(view);
+      fireEvent.click(view.getByRole("button", { name: "Show me" }));
+      await waitFor(() => expect(asked("plugin:window|show")).toHaveLength(1));
+      expect(view.container.querySelector(".problem")).toHaveTextContent("Couldn't give a tour: Fritz has stepped aside for a fullscreen app.");
+    });
+
+    it("leaves the first run as it was when the summon is refused, and gives no tour", async () => {
+      answers.set_parked = () => {
+        throw "His window couldn't open.";
+      };
+      const view = render(() => <App />);
+      await last(view);
+      fireEvent.click(view.getByRole("button", { name: "Show me" }));
+      await waitFor(() => expect(view.container.querySelector(".problem")).toHaveTextContent("Couldn't summon him: His window couldn't open."));
+      emit(STATUS_EVENT, ON_SCREEN);
+      await new Promise((r) => setTimeout(r, 0));
+      expect([asked("tour_start"), asked("plugin:window|hide")]).toEqual([[], []]);
+      expect(wizard(view)).not.toBeNull();
+    });
+
+    it("keeps He speaks his lines as it is ticked", async () => {
+      const view = render(() => <App />);
+      await last(view);
+      const box = view.getByRole("checkbox", { name: "He speaks his lines" }) as HTMLInputElement;
+      expect(box.checked).toBe(true);
+      fireEvent.click(box);
+      await waitFor(() => expect(kept.tour.spoken).toBe(false));
+      await waitFor(() => expect(box.checked).toBe(false));
+      expect(set()).toEqual([["tour.spoken", false]]);
+    });
+
+    it("isn't asked at a first run once answered, but is on a replay", async () => {
+      kept.tour.offered = true;
+      answers.set_parked = () => ON_SCREEN;
+      const view = render(() => <App />);
+      await last(view);
+      expect(view.queryByRole("button", { name: "Show me" })).toBeNull();
+      fireEvent.click(view.getByRole("button", { name: "Skip setup" }));
+      fireEvent.click(view.getByRole("button", { name: "Replay" }));
+      for (let i = 0; i < 3; i += 1) fireEvent.click(view.getByRole("button", { name: "Continue" }));
+      await waitFor(() => expect(heading(view)).toBe("Summon him"));
+      expect(view.getByRole("button", { name: "Show me" })).toBeInTheDocument();
+    });
   });
 
   it("shows on its last step how far his hearing has come", async () => {
@@ -742,13 +902,13 @@ describe("the first run in the control window", () => {
   /** Plan 19, I5: a first run left halfway is taken up again. */
   describe("a first run left halfway", () => {
     let kept: typeof SETTINGS;
-    const steps = () => asked("set_setting").map((c) => [c.args.path, c.args.value]);
+    const steps = () => asked("set_setting").map((c) => [c.args.path, c.args.value]).filter(([path]) => path === "firstRun.at");
     beforeEach(() => {
       kept = structuredClone(SETTINGS);
       answers.control_opening = () => "wizard";
       answers.get_settings = () => kept;
       answers.set_setting = (a) => {
-        kept = { ...kept, firstRun: { at: a.value as string | null } };
+        if (a.path === "firstRun.at") kept = { ...kept, firstRun: { at: a.value as string | null } };
         return kept;
       };
     });

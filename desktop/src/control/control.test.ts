@@ -11,7 +11,7 @@ import {
 } from "./api";
 import {
   AUTOSTART_DOES, CLICKS_DESC, HOTKEY_DOES, PTT_MUTED_LINE, autostartLine, bytesLine, connectionLines, hookLine, hostLines, hotkeyLine, identityLine, megabytes,
-  hearingLine, modelLines, onThisPc, orPress, standing, updateLine, voiceLine, winNamed,
+  hearingLine, modelLines, onScreenForTour, onThisPc, orPress, SPOKEN_LABEL, standing, TOUR_ASK, TOUR_LATER, updateLine, voiceLine, winNamed,
 } from "./view";
 import { COMBOS, contrast, token } from "../shared/testContrast";
 import { readFileSync } from "node:fs";
@@ -467,6 +467,7 @@ describe("the control window's wire", () => {
     diagnostics: { foregroundLog: false },
     updates: { look: true },
     wallpaper: { on: true },
+    tour: { spoken: true, offered: false },
     widgetLayout: { desk: { x: 40, y: 12.5, scale: 1.25, vertical: false } },
     theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false },
   };
@@ -482,8 +483,13 @@ describe("the control window's wire", () => {
       updates: { look: true },
       theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false },
       wallpaper: { on: true },
+      tour: { spoken: true, offered: false },
       widgetLayout: { desk: { x: 40, y: 12.5, scale: 1.25 } },
     });
+    expect(parseSettings({ ...settings, tour: { spoken: false, offered: true } })?.tour).toEqual({ spoken: false, offered: true });
+    for (const tour of [undefined, {}, { spoken: true }, { offered: false }, { spoken: "yes", offered: false }, { spoken: true, offered: 1 }]) {
+      expect(parseSettings({ ...settings, tour }), JSON.stringify(tour)).toBeNull();
+    }
     expect(parseSettings({ ...settings, firstRun: { at: null } })?.firstRun).toEqual({ at: null });
     for (const firstRun of [undefined, {}, { at: 3 }]) expect(parseSettings({ ...settings, firstRun })).toBeNull();
     const { prompt: _p, ...noPrompt } = settings.hotkeys;
@@ -554,22 +560,47 @@ describe("the control window's wire", () => {
 
 describe("what the control window says", () => {
   it("where he is", () => {
-    expect(standing(null)).toEqual({ line: "Waiting for Fritz…", offerShow: false, canArrange: false });
+    expect(standing(null)).toEqual({ line: "Waiting for Fritz…", offerShow: false, canArrange: false, canTour: false });
     const shown: AvatarStatus = { ...status("arranging"), mode: "locked", canArrange: true };
-    expect(standing(shown)).toEqual({ line: "He's on your desktop.", offerShow: false, canArrange: true });
+    expect(standing(shown)).toEqual({ line: "He's on your desktop.", offerShow: false, canArrange: true, canTour: true });
     const parked = standing(status("parked"));
     expect(parked.offerShow).toBe(true);
     expect(parked.canArrange).toBe(false);
     expect(parked.line).toContain("out of sight");
+    // Hidden, a tour shows him, and hides him again after.
+    expect(parked.canTour).toBe(true);
+    expect(standing({ ...status("parked"), mode: "arrange" }).canTour).toBe(false);
     const closed = standing(status("closed"));
     expect(closed.offerShow).toBe(true);
     expect(closed.line).toContain("closed");
+    expect(closed.canTour).toBe(false);
     const closing = standing(status("watchdog"));
     expect(closing.offerShow).toBe(true);
+    expect(closing.canTour).toBe(false);
+    expect(standing({ ...shown, open: false }).canTour).toBe(false);
+    expect(standing({ ...shown, phase: "closed" }).canTour).toBe(false);
     const arranging = standing(status("arranging"));
     expect(arranging.canArrange).toBe(false);
     expect(arranging.offerShow).toBe(false);
     expect(arranging.line).toContain("Esc");
+    expect(arranging.canTour).toBe(false);
+  });
+
+  it("when he is on screen for a tour asked for at the first run's end", () => {
+    const shown: AvatarStatus = { ...status("arranging"), mode: "locked" };
+    expect(onScreenForTour(shown)).toBe(true);
+    expect(onScreenForTour({ ...shown, phase: "shown" })).toBe(true);
+    expect(onScreenForTour(null)).toBe(false);
+    for (const not of [status("parked"), status("arranging"), status("visiting"), status("closed"), status("watchdog"), { ...shown, phase: "starting" as const }, { ...shown, open: false }]) {
+      expect(onScreenForTour(not), JSON.stringify([not.phase, not.parked, not.mode, not.visit])).toBe(false);
+    }
+  });
+
+  it("offers the tour in the panel's own words, and says where it lives", () => {
+    const panel = readFileSync(fileURLToPath(new URL("../tour/Panel.tsx", import.meta.url)), "utf8");
+    expect(panel).toContain(`export const SOUND_LABEL = "${SPOKEN_LABEL}";`);
+    expect(TOUR_ASK).toBe("Would you like a short tour of what he can do?");
+    expect(TOUR_LATER).toContain("Settings › Fritz › Give a tour");
   });
 
   it("whether his voice is here, and a fetch's progress", () => {

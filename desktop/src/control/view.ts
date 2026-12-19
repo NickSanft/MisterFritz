@@ -119,25 +119,44 @@ export interface Standing {
   /** Whether the button offers to show him (else to hide him). */
   offerShow: boolean;
   canArrange: boolean;
+  /** Give a tour may be pressed: his window up and him not being
+   * arranged. The shell says why for the rest. */
+  canTour: boolean;
 }
 
 export function standing(s: AvatarStatus | null): Standing {
-  if (!s) return { line: "Waiting for Fritz…", offerShow: false, canArrange: false };
+  if (!s) return { line: "Waiting for Fritz…", offerShow: false, canArrange: false, canTour: false };
   if (!s.open || s.phase === "closed" || s.phase === "closing") {
-    return { line: "His window is closed. Show him to open it again.", offerShow: true, canArrange: false };
+    return { line: "His window is closed. Show him to open it again.", offerShow: true, canArrange: false, canTour: false };
   }
   if (s.parked) {
     return {
       line: "He's out of sight: hidden, or stepped aside for a fullscreen app or the lock screen.",
       offerShow: true,
       canArrange: false,
+      canTour: s.mode !== "arrange",
     };
   }
   if (s.mode === "arrange") {
-    return { line: "You're arranging him: drag him, then press Esc.", offerShow: false, canArrange: false };
+    return { line: "You're arranging him: drag him, then press Esc.", offerShow: false, canArrange: false, canTour: false };
   }
-  return { line: "He's on your desktop.", offerShow: false, canArrange: s.canArrange };
+  return { line: "He's on your desktop.", offerShow: false, canArrange: s.canArrange, canTour: true };
 }
+
+/** He is on screen and free: what a tour asked for at the first run's end
+ * waits for. */
+export function onScreenForTour(s: AvatarStatus | null): boolean {
+  return s !== null && s.open && (s.phase === "shown" || s.phase === "painted") && !s.parked && s.mode !== "arrange" && s.visit === null;
+}
+
+/** The first run's last step offers the tour (plan 20, T5). */
+export const TOUR_ASK = "Would you like a short tour of what he can do?";
+export const TOUR_ASK_DESC = "About two minutes, on your desktop. Nothing is sent or changed.";
+/** Said once it is put off. */
+export const TOUR_LATER = "Whenever you like: Settings › Fritz › Give a tour.";
+/** The tickbox beneath it, as the tour panel's sound toggle says it. */
+export const SPOKEN_LABEL = "He speaks his lines";
+export const SPOKEN_DESC = "Aloud, where his voice is installed. Without it, his bubble carries the words.";
 
 /** A size in megabytes, to one decimal place. */
 export function megabytes(bytes: number): string {

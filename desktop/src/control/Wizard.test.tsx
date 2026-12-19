@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { createSignal } from "solid-js";
 import { fireEvent, render } from "@solidjs/testing-library";
 import fixture from "../avatar/wire.fixture.json";
@@ -7,6 +7,7 @@ import type { LinkStatus } from "../shared/companion";
 import { HOTKEY_DEFAULTS, parseBrainHost } from "./api";
 import { DONE, fakeSetup, STATUS } from "./setupFake";
 import { Wizard, type WizardProps } from "./Wizard";
+import { SPOKEN_LABEL, TOUR_ASK, TOUR_LATER } from "./view";
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
@@ -41,6 +42,7 @@ function mount(more: Partial<WizardProps> = {}) {
     tokenPresent: true,
     skip: vi.fn(),
     summon: vi.fn(async () => {}),
+    tour: { ask: true, spoken: true, setSpoken: vi.fn(), answered: vi.fn(), show: vi.fn(async () => {}) },
     ...more,
   };
   const view = render(() => <Wizard {...props} />);
@@ -405,6 +407,130 @@ describe("the first run", () => {
     await settle();
     expect(summon).toHaveBeenCalledTimes(1);
     expect(button("Summon Fritz")).not.toHaveAttribute("aria-disabled");
+  });
+
+  /** Plan 20, T5. */
+  describe("the tour, offered at its end", () => {
+    const toLast = (m: ReturnType<typeof mount>) => {
+      for (let i = 0; i < 3; i += 1) fireEvent.click(m.button("Continue"));
+      expect(m.heading()).toHaveTextContent("Summon him");
+    };
+
+    it("is asked on the last step alone, below the rest, with its tickbox", () => {
+      const m = mount();
+      expect(m.view.queryByRole("button", { name: "Show me" })).toBeNull();
+      for (let i = 0; i < 3; i += 1) {
+        expect(m.view.queryByText(TOUR_ASK)).toBeNull();
+        fireEvent.click(m.button("Continue"));
+      }
+      const offer = m.view.container.querySelector("[data-part=tour-offer]")!;
+      expect(offer).toHaveTextContent(TOUR_ASK);
+      expect(offer.previousElementSibling).toContainElement(m.view.getByRole("switch", { name: "Start with Windows" }));
+      expect(offer.nextElementSibling).toBeNull();
+      const box = m.view.getByRole("checkbox", { name: SPOKEN_LABEL }) as HTMLInputElement;
+      expect(box.checked).toBe(true);
+      expect(offer).toContainElement(box);
+    });
+
+    it("Show me keeps the answer and asks for the tour, once however often it is pressed", async () => {
+      let done: () => void = () => {};
+      const show = vi.fn(() => new Promise<void>((r) => { done = r; }));
+      const m = mount();
+      m.props.tour.show = show;
+      toLast(m);
+      fireEvent.click(m.button("Show me"));
+      expect(m.button("Show me")).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(m.button("Show me"));
+      // Nor Summon Fritz meanwhile.
+      fireEvent.click(m.button("Summon Fritz"));
+      done();
+      await settle();
+      expect([show.mock.calls.length, (m.props.tour.answered as Mock).mock.calls.length, (m.props.summon as Mock).mock.calls.length]).toEqual([1, 1, 0]);
+      expect(m.button("Show me")).not.toHaveAttribute("aria-disabled");
+    });
+
+    it("Not now keeps the answer, says where the tour lives, and hands the focus to Summon Fritz", async () => {
+      const m = mount();
+      toLast(m);
+      fireEvent.click(m.button("Not now"));
+      expect(m.props.tour.answered).toHaveBeenCalledTimes(1);
+      expect(m.view.queryByRole("button", { name: "Show me" })).toBeNull();
+      expect(m.view.queryByRole("button", { name: "Not now" })).toBeNull();
+      expect(m.view.getByText(TOUR_LATER)).toHaveAttribute("aria-live", "polite");
+      expect(document.activeElement).toBe(m.button("Summon Fritz"));
+      // Kept once: summoning him after says nothing more.
+      fireEvent.click(m.button("Summon Fritz"));
+      await settle();
+      expect(m.props.summon).toHaveBeenCalledTimes(1);
+      expect(m.props.tour.answered).toHaveBeenCalledTimes(1);
+      expect(m.props.tour.show).not.toHaveBeenCalled();
+    });
+
+    it("does nothing else while he is being summoned, by Show me or Summon Fritz", async () => {
+      for (const by of ["Show me", "Summon Fritz"]) {
+        let done: () => void = () => {};
+        const pending = () => new Promise<void>((r) => { done = r; });
+        const m = mount({ summon: vi.fn(pending) });
+        m.props.tour.show = vi.fn(pending);
+        toLast(m);
+        fireEvent.click(m.button(by));
+        for (const name of ["Skip setup", "Back", "Not now"]) {
+          expect(m.button(name), `${by}: ${name}`).toHaveAttribute("aria-disabled", "true");
+          fireEvent.click(m.button(name));
+        }
+        expect(m.props.skip, by).not.toHaveBeenCalled();
+        expect(m.heading(), by).toHaveTextContent("Summon him");
+        expect(m.view.queryByText(TOUR_LATER), by).toBeNull();
+        done();
+        await settle();
+        for (const name of ["Skip setup", "Back", "Not now"]) expect(m.button(name), `${by}: ${name}`).not.toHaveAttribute("aria-disabled");
+        m.view.unmount();
+      }
+    });
+
+    it("is kept as answered when he is summoned past it", async () => {
+      const m = mount();
+      toLast(m);
+      fireEvent.click(m.button("Summon Fritz"));
+      await settle();
+      expect(m.props.tour.answered).toHaveBeenCalledTimes(1);
+      expect(m.props.summon).toHaveBeenCalledTimes(1);
+    });
+
+    it("isn't asked when it needn't be, as was said when the first run opened", async () => {
+      const [ask, setAsk] = createSignal(false);
+      const m = mount();
+      Object.defineProperty(m.props.tour, "ask", { get: ask });
+      // Asked or not as it opened: the answer kept meanwhile changes nothing.
+      const asked = mount({ tour: { ...m.props.tour, ask: true } });
+      toLast(asked);
+      const later = mount({ tour: Object.defineProperty({ ...m.props.tour }, "ask", { get: ask }) });
+      setAsk(true);
+      for (let i = 0; i < 3; i += 1) fireEvent.click(later.button("Continue"));
+      expect(later.view.queryByText(TOUR_ASK)).toBeNull();
+      fireEvent.click(later.button("Summon Fritz"));
+      await settle();
+      expect(m.props.tour.answered).not.toHaveBeenCalled();
+      fireEvent.click(asked.button("Not now"));
+      expect(asked.view.getByText(TOUR_LATER)).toBeInTheDocument();
+    });
+
+    it("ticks He speaks his lines only as it is kept", () => {
+      const [spoken, setSpoken] = createSignal(true);
+      const tour = { ask: true, get spoken() { return spoken(); }, setSpoken: vi.fn(), answered: vi.fn(), show: vi.fn(async () => {}) };
+      const m = mount({ tour });
+      toLast(m);
+      const box = m.view.getByRole("checkbox", { name: SPOKEN_LABEL }) as HTMLInputElement;
+      fireEvent.click(box);
+      expect(tour.setSpoken).toHaveBeenCalledWith(false);
+      // It waits for the shell's word.
+      expect(box.checked).toBe(true);
+      setSpoken(false);
+      expect(box.checked).toBe(false);
+      fireEvent.click(box);
+      expect(tour.setSpoken).toHaveBeenLastCalledWith(true);
+      expect(box.checked).toBe(false);
+    });
   });
 
   it("offers Start with Windows on the last step only, off, and asks the shell to turn it on", () => {

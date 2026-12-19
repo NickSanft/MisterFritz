@@ -13,6 +13,11 @@
  * where the run stands. Esc does nothing here. The first run shows whenever
  * there is no token yet, from About, and again at the step it was left at
  * when Fritz was quit in the middle of it (`from`, `reached`).
+ *
+ * Its last step ends by offering the tour (plan 20, T5): *Show me* summons
+ * him and gives it once he is on screen, *Not now* says where it lives, and
+ * the tickbox beneath says whether he speaks its lines. Asked on a replay
+ * always, else until it has been answered.
  */
 import { createEffect, createMemo, createSignal, For, Match, onMount, Show, Switch, untrack, type JSX } from "solid-js";
 import { Sigil } from "../divora/sigils/Sigil";
@@ -28,6 +33,7 @@ import { Models } from "./sections/Models";
 import { FetchHisVoice, LetHimHear, type HearingProps, type VoiceProps } from "./sections/Voice";
 import { You } from "./sections/You";
 import { Row } from "./layout";
+import { SPOKEN_DESC, SPOKEN_LABEL, TOUR_ASK, TOUR_ASK_DESC, TOUR_LATER } from "./view";
 import type { SetupStore } from "./setupStore";
 import {
   HERE_STEPS, hereLines, leftAt, readyLines, STEP_TITLES, stepAfter, stepBefore, stepIn, stepLine, WIZARD_STEPS, type WizardStep,
@@ -79,7 +85,25 @@ export interface WizardProps {
   skip(): void;
   /** Bring him onto the desktop and close the first run; refused, the
    * first run stays and the window's banner says why. */
-  summon(): Promise<void>;
+  summon(): Promise<unknown>;
+  /** The tour offered on the last step. */
+  tour: TourOffer;
+}
+
+/** The tour, as the first run's last step offers it (plan 20, T5). */
+export interface TourOffer {
+  /** It is asked: read as the first run opens, so an answer kept
+   * meanwhile doesn't take it away. */
+  ask: boolean;
+  /** He speaks his lines (`tour.spoken`): the tickbox. */
+  spoken: boolean;
+  setSpoken(on: boolean): void;
+  /** Kept as answered (`tour.offered`): Show me, Not now, or summoning him
+   * past it. */
+  answered(): void;
+  /** Show me: summon him as Summon Fritz does, then give the tour once he
+   * is on screen. */
+  show(): Promise<void>;
 }
 
 export function Wizard(props: WizardProps): JSX.Element {
@@ -87,6 +111,27 @@ export function Wizard(props: WizardProps): JSX.Element {
   const [busy, setBusy] = createSignal(false);
   const [picked, pick] = createSignal<Runs | null>(null);
   let heading: HTMLHeadingElement | undefined;
+  let primary: HTMLButtonElement | undefined;
+  const offer = untrack(() => props.tour.ask);
+  /** Not now was said: where the tour lives shows in its place. */
+  const [later, setLater] = createSignal(false);
+  /** He is being summoned, the tour after or not: nothing else here acts
+   * meanwhile, which the summon would undo as it puts the first run away. */
+  const [leaving, setLeaving] = createSignal(false);
+  const leave = async (how: () => Promise<unknown>): Promise<void> => {
+    setLeaving(true);
+    try {
+      await how();
+    } finally {
+      setLeaving(false);
+    }
+  };
+  let kept = false;
+  const answered = (): void => {
+    if (kept) return;
+    kept = true;
+    props.tour.answered();
+  };
   const available = () => props.brain.host?.available === true;
   const hosted = () => props.brain.host?.hosted === true;
   /** Where his brain is to run. Fritz runs it unless the owner has one:
@@ -146,10 +191,36 @@ export function Wizard(props: WizardProps): JSX.Element {
       if (step() === "brain") pick(here() ? "fritz" : "mine");
       const after = stepAfter(step(), steps());
       if (after) go(after);
-      else await props.summon();
+      else {
+        if (offer) answered();
+        await leave(() => props.summon());
+      }
     } finally {
       setBusy(false);
     }
+  };
+  const showMe = async () => {
+    if (busy()) return;
+    setBusy(true);
+    try {
+      answered();
+      await leave(() => props.tour.show());
+    } finally {
+      setBusy(false);
+    }
+  };
+  const notNow = (): void => {
+    if (leaving()) return;
+    answered();
+    setLater(true);
+    // Its buttons gone, the focus goes to what is left to do.
+    primary?.focus();
+  };
+  const tick = (e: Event & { currentTarget: HTMLInputElement }): void => {
+    const want = e.currentTarget.checked;
+    // It waits for the shell's word, as the step's switches do.
+    e.currentTarget.checked = props.tour.spoken;
+    props.tour.setSpoken(want);
   };
   /** In the steps' order: what a brain Fritz runs needs after the brain. */
   const lines = () => {
@@ -248,21 +319,38 @@ export function Wizard(props: WizardProps): JSX.Element {
                 <FetchHisVoice {...props.voice} quiet />
                 <Show when={props.hearing}>{(hearing) => <LetHimHear {...hearing()} quiet />}</Show>
               </div>
+              <Show when={offer}>
+                <div class="panel" data-part="tour-offer">
+                  <Row title={later() ? TOUR_LATER : TOUR_ASK} desc={later() ? undefined : TOUR_ASK_DESC} live>
+                    <Show when={!later()}>
+                      <button type="button" class="btn btn-secondary" aria-disabled={busy() || undefined} onClick={() => void showMe()}>
+                        Show me
+                      </button>
+                      <button type="button" class="btn btn-ghost" aria-disabled={leaving() || undefined} onClick={notNow}>
+                        Not now
+                      </button>
+                    </Show>
+                  </Row>
+                  <Row title={SPOKEN_LABEL} desc={SPOKEN_DESC}>
+                    <input type="checkbox" class="check" aria-label={SPOKEN_LABEL} checked={props.tour.spoken} onChange={tick} />
+                  </Row>
+                </div>
+              </Show>
             </Match>
           </Switch>
         </div>
 
         <div class="wizard-footer">
-          <button type="button" class="btn btn-ghost btn-sm" onClick={() => props.skip()}>
+          <button type="button" class="btn btn-ghost btn-sm" aria-disabled={leaving() || undefined} onClick={() => leaving() || props.skip()}>
             Skip setup
           </button>
           <span class="wizard-spacer" />
           <Show when={at() > 0}>
-            <button type="button" class="btn btn-secondary" onClick={() => go(stepBefore(step(), steps()))}>
+            <button type="button" class="btn btn-secondary" aria-disabled={leaving() || undefined} onClick={() => leaving() || go(stepBefore(step(), steps()))}>
               Back
             </button>
           </Show>
-          <button type="button" class="btn btn-primary" aria-disabled={busy() || undefined} onClick={() => void next()}>
+          <button type="button" class="btn btn-primary" aria-disabled={busy() || undefined} onClick={() => void next()} ref={primary}>
             {nextLabel()}
           </button>
         </div>

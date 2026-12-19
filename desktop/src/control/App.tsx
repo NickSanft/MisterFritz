@@ -11,7 +11,7 @@
  * it opens and heard as they change, are the plumbing of LorraineAtelier's
  * control.ts (the owner's own app, at d62b7ec; in docs/LIFTED.md).
  */
-import { createSignal, For, Match, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
+import { createEffect, createSignal, For, Match, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -45,10 +45,16 @@ import { Voice, type FetchProps } from "./sections/Voice";
 import type { BrainProps } from "./sections/Brain";
 import { openPage } from "./setup";
 import { createSetup } from "./setupStore";
-import { CLICKS_DESC, TOUR_DESC, hookLine, orPress, standing } from "./view";
+import { CLICKS_DESC, TOUR_DESC, hookLine, onScreenForTour, orPress, standing } from "./view";
 import type { WizardStep } from "./firstRun";
-import { Wizard } from "./Wizard";
+import { Wizard, type TourOffer } from "./Wizard";
 import { wearTheme } from "./wear";
+
+/** How long a tour asked for at the first run's end waits for him to be on
+ * screen: his window may have had to open again. */
+export const TOUR_WAIT_MS = 15_000;
+/** Said when he didn't come on screen for it in time. */
+export const TOUR_LATE = "Couldn't give a tour: he didn't come on screen in time. Settings › Fritz › Give a tour has it whenever you like.";
 
 export function App(): JSX.Element {
   const [status, setStatus] = createSignal<AvatarStatus | null>(null);
@@ -435,15 +441,50 @@ export function App(): JSX.Element {
   /** The first run's last step: bring him onto the desktop (opening his
    * window again if need be), then put the first run and this window
    * away, as the × does. Refused, both stay, and the banner says why. */
-  const summon = async () => {
+  const summon = async (): Promise<boolean> => {
     const shown = await attempt("summon him", async () => {
       const s = await setParked(false);
       if (s) setStatus(s);
     });
-    if (!shown) return;
+    if (!shown) return false;
     leaveWizard();
     await getCurrentWindow().hide();
+    return true;
   };
+  /** The first run's Show me summoned him: a tour is due once he is on
+   * screen, for TOUR_WAIT_MS at most (each by its number; null with none). */
+  const [tourDue, setTourDue] = createSignal<number | null>(null);
+  let toursDue = 0;
+  let tourWait: ReturnType<typeof setTimeout> | undefined;
+  const dueTour = (): void => {
+    const due = ++toursDue;
+    setTourDue(due);
+    clearTimeout(tourWait);
+    // Not in time: this window comes back to say so.
+    tourWait = setTimeout(() => {
+      if (tourDue() !== due) return;
+      setTourDue(null);
+      setProblem(TOUR_LATE);
+      void getCurrentWindow().show();
+    }, TOUR_WAIT_MS);
+  };
+  onCleanup(() => clearTimeout(tourWait));
+  createEffect(() => {
+    if (tourDue() === null || !onScreenForTour(status())) return;
+    // Its wait, when it runs out, finds none due.
+    setTourDue(null);
+    // Refused, this window comes back to say why.
+    void attempt("give a tour", startTour).then((given) => given || void getCurrentWindow().show());
+  });
+  const tourOffer = (): TourOffer => ({
+    ask: !first() || settings()?.tour.offered !== true,
+    spoken: settings()?.tour.spoken ?? true,
+    setSpoken: (on) => void set("tour.spoken", on, "change that"),
+    answered: () => void setSetting("tour.offered", true).then(took, () => {}),
+    show: async () => {
+      if (await summon()) dueTour();
+    },
+  });
 
   const here = () => standing(status());
 
@@ -485,6 +526,7 @@ export function App(): JSX.Element {
             reached={reached}
             skip={leaveWizard}
             summon={summon}
+            tour={tourOffer()}
           />
         </Match>
         <Match when={wizard() === false}>
@@ -526,15 +568,11 @@ export function App(): JSX.Element {
                   Arrange…
                 </button>
               </Row>
-              {/* A debug build's alone until the tour is done (plan 20, T5);
-                  the shell refuses it in any other. */}
-              <Show when={import.meta.env.DEV}>
-                <Row title="Give a tour" desc={TOUR_DESC}>
-                  <button type="button" class="btn btn-secondary" disabled={!status()} onClick={() => attempt("give a tour", startTour)}>
-                    Give a tour
-                  </button>
-                </Row>
-              </Show>
+              <Row title="Give a tour" desc={TOUR_DESC}>
+                <button type="button" class="btn btn-secondary" disabled={!here().canTour} onClick={() => attempt("give a tour", startTour)}>
+                  Give a tour
+                </button>
+              </Row>
               <Row title="His eyes follow the cursor" desc="His head turns a little toward it too.">
                 <Toggle
                   ariaLabel="His eyes follow the cursor"
