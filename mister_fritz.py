@@ -881,6 +881,13 @@ class _TurnCancelled(Exception):
     """The person stopped this turn. Raised inside the model call; executor catches it."""
 
 
+# Where a reply is read whole, so that gw2_legendary's plans can go beneath
+# it (turn_flags.gw2_beneath). Not the desk, whose bubble holds a few lines
+# and drops the first (its GW2 form shows a plan whole), nor a reminder,
+# whose post to Discord is cut at 2,000 characters.
+BENEATH_SURFACES = frozenset({"discord", "telegram", "web"})
+
+
 class _TurnFlags:
     """What executor reports back to ask_stuff outside the graph's state.
 
@@ -910,6 +917,10 @@ class _TurnFlags:
         # command, what it was about and the weight, for gw2_legendary
         # given no name. Only in the turn, never kept.
         self.gw2_asked = None
+        # The plans gw2_legendary built this turn, as the person is to see
+        # them, for ask_stuff to show beneath his reply: a list where the
+        # reply is read whole (BENEATH_SURFACES), else None.
+        self.gw2_beneath: list[str] | None = None
 
 
 class _StopWhenCancelled(BaseCallbackHandler):
@@ -1505,6 +1516,10 @@ def executor(state: EnhancedState, config: RunnableConfig):
         # Streamed as well, or a spoken turn's voice stops on the last
         # preamble ("Let me try that again") and never says why.
         emitter.end_with(stopped)
+    # A reply cut short, by a stop or the bound, has no plan beneath it
+    # (ask_stuff puts them there).
+    if (interrupted or bound_hit) and turn_flags.gw2_beneath:
+        turn_flags.gw2_beneath.clear()
 
     image_paths = state.get("image_paths", []).copy()
     if final_state and "messages" in final_state:
@@ -1661,6 +1676,10 @@ def ask_stuff(
     logger.debug("Prompt to ask: %s", format_turn(base_prompt, turn_context))
 
     turn_flags = _TurnFlags()
+    # Room for a legendary plan beneath his reply where it is read whole:
+    # not /voice on Discord, which speaks it.
+    if surface in BENEATH_SURFACES and source != MessageSource.DISCORD_VOICE:
+        turn_flags.gw2_beneath = []
 
     config = {
         "configurable": {"user_id": user_id_clean, "thread_id": thread_id_clean},
@@ -1759,6 +1778,15 @@ def ask_stuff(
     if (final_text and base_prompt and not turn_flags.interrupted
             and not (turn_flags.gw2_ran or turn_flags.gw2_in_view)):
         extract_memories_background(user_id_clean, base_prompt, final_text)
+
+    # The plans gw2_legendary built, beneath his reply as they are, each
+    # once: Gemma 4 gave the Incinerator's 55 lines in four sentences (plan
+    # 18, M9), and no model can cut what it never writes. Only in what the
+    # person is shown: the checkpoint keeps his own words, so the model never
+    # reads a whole plan as one it wrote (and writes the next one out).
+    plans = list(dict.fromkeys(turn_flags.gw2_beneath or ()))
+    if plans and isinstance(final_text, str):
+        final_text = "\n\n".join(part for part in (final_text.rstrip(), *plans) if part)
 
     return {
         "text": final_text,

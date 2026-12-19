@@ -249,9 +249,9 @@ class LegendaryCase(ItemToolsCase):
 
     def plan(self, name, flags=None, raw=False, **more):
         """The tool's answer, less the line said before a plan to the model
-        (gw2_tools.WHOLE, TestToldToGiveItWhole), unless `raw`."""
+        (gw2_tools.BENEATH, TestShownBeneathHisReply), unless `raw`."""
         said = self.call(self.tool("gw2_legendary"), flags, name=name, **more)
-        return said if raw else said.replace(f"{gw2_tools.WHOLE}\n", "", 1)
+        return said if raw else said.replace(f"{gw2_tools.BENEATH}\n", "", 1)
 
     def paths(self) -> list[str]:
         return [r.url.path for r in self.requests]
@@ -518,7 +518,7 @@ class TestANameItCannotPlan(LegendaryCase):
     """Said before the key is claimed: nothing is sent."""
 
     def said(self, name):
-        said = self.plan(name, raw=True)          # no plan: nothing said before it (WHOLE)
+        said = self.plan(name, _beneath(), raw=True)     # no plan: nothing said before it (BENEATH)
         self.assertEqual(self.keys_sent(), [])
         return said
 
@@ -968,15 +968,41 @@ class TestTheIndex(CollectionsCase):
         self.assertEqual(said[-2], gw2_tools.COLLECTIONS_NONE)
 
 
-class TestToldToGiveItWhole(LegendaryCase):
+def _beneath():
+    """A turn whose reply is read: what the executor shows beneath it."""
+    flags = _Flags()
+    flags.gw2_beneath = []
+    return flags
+
+
+class TestShownBeneathHisReply(LegendaryCase):
     """Gemma 4, its thinking off, gave the Incinerator's 55 lines in four
     sentences, and 7 items of about 30 when asked for a full list (plan 18,
-    M9's live trial)."""
+    M9's live trial); told to give every line, it still cut the plan. The
+    plan goes beneath his reply (turn_flags.gw2_beneath), and the model is
+    told so."""
 
-    def test_the_model_is_told_before_a_plan(self):
-        said = self.plan("sunblade", raw=True)
-        self.assertTrue(said.startswith(f"{gw2_tools.WHOLE}\nWhat Sunblade takes"), said)
-        self.assertEqual(said.count(gw2_tools.WHOLE), 1)
+    def test_kept_to_show_and_the_model_told(self):
+        flags = _beneath()
+        said = self.plan("sunblade", flags, raw=True)
+        self.assertTrue(said.startswith(f"{gw2_tools.BENEATH}\nWhat Sunblade takes"), said)
+        self.assertEqual(said.count(gw2_tools.BENEATH), 1)
+        self.assertEqual(flags.gw2_beneath, [said.removeprefix(f"{gw2_tools.BENEATH}\n")])
+        self.assertNotIn(gw2_tools.BENEATH, flags.gw2_beneath[0])
+        self.plan("sunblade", flags)                    # each plan built, the executor shows once
+        self.assertEqual(len(flags.gw2_beneath), 2)
+
+    def test_not_where_his_reply_is_only_spoken(self):
+        """The desk, /voice on Discord, a reminder, which leave gw2_beneath
+        None: the model has the plan to answer from, and is told nothing of
+        it."""
+        whole = self.plan("sunblade", _beneath())
+        for flags in (None, _Flags(), "not a list"):
+            with self.subTest(flags=flags):
+                if isinstance(flags, str):
+                    flags, kept = _Flags(), flags
+                    flags.gw2_beneath = kept
+                self.assertEqual(self.plan("sunblade", flags, raw=True), whole)
 
     def test_coin_held_and_needed_kept_apart(self):
         """Coin in words has commas of its own: 3 gold, 25 silver, 7 copper."""
@@ -986,17 +1012,22 @@ class TestToldToGiveItWhole(LegendaryCase):
                       self.plan("Sunblade").splitlines())
 
     def test_the_command_shows_the_plan_itself(self):
-        said = gw2_tools.legendary("discord-1", None, "sunblade", called="/gw2 legendary")
-        self.assertNotIn(gw2_tools.WHOLE, said)
+        flags = _beneath()
+        said = gw2_tools.legendary("discord-1", {"metadata": {"turn_flags": flags}}, "sunblade",
+                                   called="/gw2 legendary")
+        self.assertNotIn(gw2_tools.BENEATH, said)
         self.assertEqual(said, self.plan("sunblade"))
+        self.assertEqual(flags.gw2_beneath, [])
 
     def test_not_before_what_is_no_plan(self):
-        self.assertFalse(self.plan("blade", raw=True).startswith(gw2_tools.WHOLE))
+        flags = _beneath()
+        self.assertFalse(self.plan("blade", flags, raw=True).startswith(gw2_tools.BENEATH))
         self.answer("/v2/account/bank", _ok([{"id": 1, "count": 1}]))
-        self.assertEqual(self.plan("sunblade", raw=True), "You hold Sunblade already.")
+        self.assertEqual(self.plan("sunblade", flags, raw=True), "You hold Sunblade already.")
         self.answer("/v2/account/legendaryarmory", _ok([{"id": 1, "count": 1}]))
-        self.assertEqual(self.plan("sunblade", raw=True), "Sunblade is yours already: it is in your legendary "
-                                                         "armory.")
+        self.assertEqual(self.plan("sunblade", flags, raw=True), "Sunblade is yours already: it is in your "
+                                                                "legendary armory.")
+        self.assertEqual(flags.gw2_beneath, [])
 
 
 class TestTheTool(LegendaryCase):
@@ -1034,12 +1065,15 @@ class TestTheTool(LegendaryCase):
                                  ["light", "medium", "heavy"])
 
     def test_never_past_the_cap_and_what_comes_after_is_kept(self):
-        most = 300 + len(gw2_tools.WHOLE) + 1           # as much room for the plan as before it
+        most = 300 + len(gw2_tools.BENEATH) + 1         # as much room for the plan as before it
+        flags = _beneath()
         with patch.object(gw2_tools, "LEGENDARY_MAX_CHARS", most):
-            said = self.plan("sunblade", raw=True)
+            said = self.plan("sunblade", flags, raw=True)
         self.assertLessEqual(len(said), most)
-        self.assertTrue(said.startswith(f"{gw2_tools.WHOLE}\nWhat Sunblade takes"), said)
+        self.assertTrue(said.startswith(f"{gw2_tools.BENEATH}\nWhat Sunblade takes"), said)
         self.assertTrue(said.endswith(f"{gw2_tools._CUT}\n{gw2_tools.ROUGH_NOTE}\n{SOURCE}"), said)
+        # Beneath his reply, as cut for the model.
+        self.assertEqual(flags.gw2_beneath, [said.removeprefix(f"{gw2_tools.BENEATH}\n")])
 
     def test_a_plan_has_a_cap_of_its_own(self):
         """Other tools' MAX_CHARS is not a plan's."""
@@ -1726,8 +1760,12 @@ class TestTheGoal(LegendaryCase):
         for unnamed in (None, "", "   "):
             with self.subTest(name=unnamed):
                 self.assertEqual(self.plan(unnamed, flags), f"{just}\n{named}")
-        # What was just run is said first, then what to do with the plan.
-        self.assertEqual(self.plan(None, flags, raw=True), f"{just}\n{gw2_tools.WHOLE}\n{named}")
+        # What was just run is said first, then what is done with the plan,
+        # and neither is shown beneath his reply.
+        flags.gw2_beneath = []
+        self.assertEqual(self.plan(None, flags, raw=True), f"{just}\n{gw2_tools.BENEATH}\n{named}")
+        self.assertEqual(flags.gw2_beneath, [named])
+        flags.gw2_beneath = None
         self.assertEqual(self.plan("sunblade", flags), goal)          # a name given wins
         self.assertEqual(self.plan("banner", flags), named)           # nothing said first
         self.goal(name="banner")

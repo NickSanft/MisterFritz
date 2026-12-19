@@ -2141,7 +2141,7 @@ def _into(pool: dict, key, count) -> None:
 
 
 def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree, title: str | None = None, before: str = "",
-               told: str = "") -> str:
+               told: str = "", beneath: list[str] | None = None) -> str:
     """How far the account is from `tree`'s target: what it holds of every
     item in the tree, outside the legendary armory and gear slots (an
     armory copy is never an ingredient), and in its wallet, netted
@@ -2151,7 +2151,8 @@ def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree, title: str | None = 
     progress only when a collection leads to a part still short.
     A set (`title`): a piece held, or in the armory, is done, and the rest
     are planned together. `before`, a line said first (JUST_RUN); `told`,
-    one said before a plan alone (WHOLE)."""
+    one said before a plan alone (BENEATH). `beneath`, if given, gets the
+    plan as the person is to see it: without those two."""
     first = [before] if before else []
     keys = set(tree.order)
     ids = {i for kind, i in keys if kind == "Item"}
@@ -2245,10 +2246,15 @@ def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree, title: str | None = 
                                title=title)
     if done:
         lines.insert(1, f"Already yours: {', '.join(done)}.")
-    lines[:0] = [*first, told] if told else first
+    head = [*first, told] if told else first
+    lines[:0] = head
     if not whole:
         after.insert(-1, COLLECTIONS_SOME if achievements else COLLECTIONS_NONE)
-    return _plan_fitted(lines, after + reads.unread(), last=len(tree.roots))
+    said = _plan_fitted(lines, after + reads.unread(), last=len(tree.roots))
+    if beneath is not None:
+        # A plan cut to fit keeps its first lines, those said before it too.
+        beneath.append(said.removeprefix("".join(f"{line}\n" for line in head)))
+    return said
 
 
 # Said by gw2_goal and /gw2 goal.
@@ -2268,15 +2274,17 @@ NAME_IT = ("Your call named no legendary, and no goal is saved. If the person na
 # far am I from my goal?" is asked with no name too.
 JUST_RUN = ("For {shown}, which they just ran /gw2 legendary for. Their saved goal is {goal}: for that, call "
             "gw2_legendary with its name.")
-# Said to the model before a plan. Gemma 4, its thinking off, gave the
-# Incinerator's 55 lines in four sentences (M9's live trial), where gpt-oss
-# had given them all; asked again for "a full list", it gave 7 items of
-# about 30. Not for a narrower question ("how many clovers still?", just
-# after /gw2 legendary), nor a spoken turn (30 words or less). The command
-# /gw2 legendary shows the person the plan itself: it has no model to tell.
-WHOLE = ("Asked how far they are, or for the plan or a list, give the person this whole plan: every line "
-         "below, each name and number as it is written. Asked something narrower, or for a short answer, "
-         "answer that from these lines.")
+# Said to the model before a plan that the person is shown beneath his
+# reply (turn_flags.gw2_beneath, which ask_stuff shows). Gemma 4, its
+# thinking off, gave the Incinerator's 55 lines in four sentences (M9's
+# live trial), where gpt-oss had given them all; told to give every line,
+# it still cut the plan on Discord four times in five. What it never writes
+# it can't cut. Not where the reply isn't read whole (the desk's bubble,
+# /voice on Discord, a reminder: mister_fritz.BENEATH_SURFACES), nor for
+# /gw2 legendary, which shows the person the plan itself.
+BENEATH = ("The person is shown this whole plan beneath your reply, every line as it is written here, so "
+           "don't write it out again. Say in a sentence or two how far they are, or answer what they asked "
+           "from these lines.")
 
 
 def _goal_shown(kept: gw2_store.Goal) -> str:
@@ -2332,8 +2340,12 @@ def legendary(user_id: str, config, name: str | None, weight: str | None = None,
 
     def work(key, taken, granted):
         found = chosen[0]
+        # Where his reply is read, the plan goes beneath it, and the model is
+        # told so (BENEATH). The command shows it itself.
+        shown = getattr(_flags(config), "gw2_beneath", None) if called == "gw2_legendary" else None
+        kept = shown if isinstance(shown, list) else None
         return _legendary(_Reads(key, granted, taken), found.forge, found.tree, found.title,
-                          before[0] if before else "", WHOLE if called == "gw2_legendary" else "")
+                          before[0] if before else "", BENEATH if kept is not None else "", kept)
 
     return _answer(user_id, config, called, ("inventories",), work, first=first, most=LEGENDARY_MAX_CHARS)
 

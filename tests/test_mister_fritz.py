@@ -1085,6 +1085,57 @@ class TestAPastedKeyGoesNoFurther(unittest.TestCase):
         self.assertNotEqual(result["text"], mister_fritz.fritz_utils.PASTED_KEY_REPLY)
 
 
+class TestThePlanBeneathHisReply(unittest.TestCase):
+    """gw2_legendary's plans, beneath his reply as they are, where it is
+    read whole (turn_flags.gw2_beneath): Gemma 4 cut them, told to give
+    every line (plan 18, M9)."""
+
+    def _ask(self, source, surface, plans=(), said="Nearly there, sir. \n"):
+        seen = []
+
+        def _fake_stream(payload, config, **_kw):
+            flags = config["metadata"]["turn_flags"]
+            seen.append(flags.gw2_beneath)
+            if isinstance(flags.gw2_beneath, list):
+                flags.gw2_beneath.extend(plans)            # as gw2_legendary keeps them
+            yield {"messages": [AIMessage(content=said)], "image_paths": []}
+
+        with patch.object(mister_fritz.app, "stream", side_effect=_fake_stream), \
+             patch.object(mister_fritz, "extract_memories_background") as extract, \
+             patch.object(mister_fritz.identity_store, "record"):
+            result = mister_fritz.ask_stuff("how far am I from Sunblade?", source, "discord-1",
+                                            display_name="nick", surface=surface)
+        return seen[0], result["text"], extract
+
+    def test_room_where_his_reply_is_read_whole(self):
+        text = mister_fritz.MessageSource.DISCORD_TEXT
+        for surface in ("discord", "telegram", "web"):
+            with self.subTest(surface=surface):
+                self.assertEqual(self._ask(text, surface)[0], [])
+        self.assertEqual(mister_fritz.BENEATH_SURFACES, {"discord", "telegram", "web"})
+        # /voice speaks it, the desk's bubble drops all but its last lines,
+        # a reminder's post is cut at 2,000 characters.
+        for source, surface in ((mister_fritz.MessageSource.DISCORD_VOICE, "discord"),
+                                (mister_fritz.MessageSource.DESKTOP_TEXT, "desk"),
+                                (mister_fritz.MessageSource.LOCAL, "scheduler"), (text, None)):
+            with self.subTest(source=source, surface=surface):
+                room, said, _ = self._ask(source, surface, ("Plan A",))
+                self.assertIsNone(room)
+                self.assertEqual(said, "Nearly there, sir. \n")
+
+    def test_beneath_his_words_each_once(self):
+        _, said, extract = self._ask(mister_fritz.MessageSource.DISCORD_TEXT, "discord",
+                                     ("Plan A", "Plan B", "Plan A"))
+        self.assertEqual(said, "Nearly there, sir.\n\nPlan A\n\nPlan B")
+        # No plan built: as he said it. A reply of no words: the plan alone.
+        self.assertEqual(self._ask(mister_fritz.MessageSource.DISCORD_TEXT, "discord")[1],
+                         "Nearly there, sir. \n")
+        self.assertEqual(self._ask(mister_fritz.MessageSource.DISCORD_TEXT, "web", ("Plan A",), said="")[1],
+                         "Plan A")
+        # A reply that is not text is left as it is.
+        parts = [{"type": "text", "text": "Here."}]
+        self.assertEqual(self._ask(mister_fritz.MessageSource.DISCORD_TEXT, "discord", ("Plan A",),
+                                   said=parts)[1], parts)
 
 
 class TestAgentCache(unittest.TestCase):
@@ -2020,6 +2071,40 @@ class TestAWordlessReplyIsAskedAgain(unittest.TestCase):
             raise mister_fritz._TurnCancelled()
         with self.assertLogs(mister_fritz.logger, "WARNING"):
             _, out, _ = self._turn(self._ran(AIMessage(content="")), stopped())
+        self.assertEqual(out["messages"][-1].content, "Half of it" + mister_fritz.INTERRUPTED_MARK)
+
+    def test_no_plan_beneath_a_reply_cut_short(self):
+        """By a stop or the bound (TestThePlanBeneathHisReply): the plans
+        are let go. His words are kept as he said them, plan or not."""
+        def flags(*plans):
+            made = mister_fritz._TurnFlags()
+            made.gw2_beneath = list(plans)
+            return made
+
+        kept = flags("Plan A")
+        _, out, _ = self._turn(self._ran(AIMessage(content="Nearly there, sir.")), turn_flags=kept)
+        self.assertEqual((out["messages"][-1].content, kept.gw2_beneath), ("Nearly there, sir.", ["Plan A"]))
+
+        def stopped():
+            yield ("messages", (_chunk("Half of it", "t1"), {}))
+            raise mister_fritz._TurnCancelled()
+        cut = flags("Plan A")
+        _, out, _ = self._turn(stopped(), turn_flags=cut)
+        self.assertEqual((out["messages"][-1].content, cut.gw2_beneath),
+                         ("Half of it" + mister_fritz.INTERRUPTED_MARK, []))
+
+        def bound():
+            from langgraph.errors import GraphRecursionError
+            yield ("values", {"messages": [AIMessage(content="Still looking, sir.", tool_calls=[
+                {"name": "gw2_legendary", "args": {}, "id": "c2"}])]})
+            raise GraphRecursionError("Recursion limit of 8 reached")
+        cut = flags("Plan A")
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            _, out, _ = self._turn(bound(), turn_flags=cut)
+        self.assertIn("round in circles", out["messages"][-1].content)
+        self.assertEqual(cut.gw2_beneath, [])
+        # /voice, the desk, a reminder: nothing to let go.
+        _, out, _ = self._turn(stopped(), turn_flags=mister_fritz._TurnFlags())
         self.assertEqual(out["messages"][-1].content, "Half of it" + mister_fritz.INTERRUPTED_MARK)
 
     _UNREAD = ("error parsing tool call: raw=<169 characters, not kept>, err=invalid character 'T' looking "
