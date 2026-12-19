@@ -972,9 +972,13 @@ fn windows_from_top() -> impl Iterator<Item = Option<Top>> {
     })
 }
 
-/// Whether a window covers `card` (`visit::card_covered`, over the windows
-/// as they are now), for his hop to it.
+/// Whether a window covers `card`, for his hop to it: the window in front
+/// (`visit::front_covers`: the Start menu open is out of the walk's reach),
+/// then the walk over the windows as they are now (`visit::card_covered`).
 pub fn card_cover(card: Bounds, ours: isize, work: Bounds, scale: f64) -> Result<(), crate::visit::Cover> {
+    // SAFETY: a plain query; none in front is a null handle.
+    let front = unsafe { GetForegroundWindow() };
+    crate::visit::front_covers((!front.0.is_null()).then_some(Top(front)), card, ours, work, scale)?;
     crate::visit::card_covered(windows_from_top(), card, ours, work, scale, crate::visit::WALK_CAP)
 }
 
@@ -1386,6 +1390,20 @@ pub(crate) mod tests {
             assert!(body.contains("framed_maximized(top)"), "{name}");
             assert!(!body.contains("IsZoomed"), "{name} reads IsZoomed only through framed_maximized");
         }
+    }
+
+    /// The hop's cover test looks at the window in front before its walk,
+    /// for the Start menu the walk can't reach, and either may refuse.
+    #[test]
+    fn the_hop_looks_at_the_window_in_front_then_walks() {
+        let all = include_str!("windows_ext.rs").replace("\r\n", "\n");
+        let src = &all[..all.find("#[cfg(test)]").unwrap()];
+        let at = src.find("pub fn card_cover(").unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        let front = body.find("let front = unsafe { GetForegroundWindow() };").unwrap();
+        let asked = body.find("crate::visit::front_covers((!front.0.is_null()).then_some(Top(front)), card, ours, work, scale)?;").unwrap();
+        let walk = body.find("crate::visit::card_covered(windows_from_top(), card, ours, work, scale, crate::visit::WALK_CAP)").unwrap();
+        assert!(front < asked && asked < walk, "{body}");
     }
 
     /// A sizing border or a caption is a frame; a bare popup has none.

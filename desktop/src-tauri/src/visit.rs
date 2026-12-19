@@ -110,6 +110,16 @@ fn desktop_layer(class: &str) -> bool {
 /// Layered with no alpha: drawn, but nothing of it shows.
 const LAYERED: u32 = 0x0008_0000;
 
+/// What one window says of the card, by the cover walk's rules.
+enum Seen {
+    /// The desktop: all below it is wallpaper, or hidden behind it.
+    Desktop,
+    /// Nothing of it over the card.
+    Passes,
+    /// Over the card.
+    Covers(Cover),
+}
+
 /// Whether a window over `card` keeps him from it: `from_top` is the
 /// top-level windows from the top of the z-order down (`None` where the
 /// walk lost its place), `ours` his own window, `work` the work area the
@@ -123,12 +133,12 @@ const LAYERED: u32 = 0x0008_0000;
 /// Start menu closed); those that pass clicks through; layered ones with an
 /// alpha of 0; the desktop's other layers; and those with no area. Every
 /// other window counts, other apps' topmost ones, menus, tooltips and
-/// toasts, the Start menu while it is open, a taskbar shown over the card
-/// (one docked is off the work area, which the card is clipped to), and
-/// Fritz's own Settings and prompt among them: it covers the card if its
-/// frame meets the card drawn `INSET` in from its edges. A walk that loses
-/// its place, passes `cap`, or ends before the desktop counts as covered.
-/// Pure.
+/// toasts, a taskbar shown over the card (one docked is off the work area,
+/// which the card is clipped to), and Fritz's own Settings and prompt among
+/// them: it covers the card if its frame meets the card drawn `INSET` in
+/// from its edges. A walk that loses its place, passes `cap`, or ends
+/// before the desktop counts as covered. The Start menu open is out of the
+/// walk's reach on Windows 11 (`front_covers` looks at it). Pure.
 pub fn card_covered<W: Laid>(
     from_top: impl Iterator<Item = Option<W>>,
     card: Bounds,
@@ -137,6 +147,40 @@ pub fn card_covered<W: Laid>(
     scale: f64,
     cap: usize,
 ) -> Result<(), Cover> {
+    let inner = inner(card, work, scale);
+    for (seen, w) in from_top.enumerate() {
+        if seen >= cap {
+            return Err(Cover::TooMany);
+        }
+        let Some(w) = w else {
+            return Err(Cover::Lost);
+        };
+        match look(&w, inner, ours) {
+            Seen::Desktop => return Ok(()),
+            Seen::Passes => {}
+            Seen::Covers(cover) => return Err(cover),
+        }
+    }
+    Err(Cover::Lost)
+}
+
+/// Whether the window in front covers `card`, by the walk's rules
+/// (`card_covered`), for the windows the walk can't reach: on Windows 11
+/// the Start menu and Search (SearchHost's `Windows.UI.Core.CoreWindow`)
+/// are in a band of their own over the desktop's windows, out of the
+/// z-order `GetTopWindow` walks and out of `EnumWindows`. They close as
+/// they lose the foreground, so while one is open it is in front. The
+/// desktop in front covers nothing, nor does no window in front. Pure.
+pub fn front_covers<W: Laid>(front: Option<W>, card: Bounds, ours: isize, work: Bounds, scale: f64) -> Result<(), Cover> {
+    match front.map(|w| look(&w, inner(card, work, scale), ours)) {
+        Some(Seen::Covers(cover)) => Err(cover),
+        _ => Ok(()),
+    }
+}
+
+/// The card clipped to `work` and drawn `INSET` in from its edges: what a
+/// window's frame must meet to cover it.
+fn inner(card: Bounds, work: Bounds, scale: f64) -> Bounds {
     let inset = scaled(INSET, scale);
     let clipped = Bounds {
         left: card.left.max(work.left),
@@ -151,36 +195,36 @@ pub fn card_covered<W: Laid>(
         bottom: clipped.bottom.saturating_sub(inset),
     };
     // A card too small to draw in by that much is looked at whole.
-    let inner = if inner.width() > 0 && inner.height() > 0 { inner } else { clipped };
-    for (seen, w) in from_top.enumerate() {
-        if seen >= cap {
-            return Err(Cover::TooMany);
-        }
-        let Some(w) = w else {
-            return Err(Cover::Lost);
-        };
-        if w.id() == ours {
-            continue;
-        }
-        let class = w.class();
-        if class == "Progman" || (class == "WorkerW" && w.holds_icons()) {
-            return Ok(());
-        }
-        if desktop_layer(&class) || !w.visible() || w.minimised() || w.cloaked() {
-            continue;
-        }
-        let ex = w.ex();
-        if passes_clicks(ex) || (ex & LAYERED != 0 && w.alpha() == Some(0)) {
-            continue;
-        }
-        let Some(frame) = w.frame() else {
-            continue;
-        };
-        if frame.width() > 0 && frame.height() > 0 && intersects(frame, inner) {
-            return Err(Cover::Window { class, pid: w.pid() });
-        }
+    if inner.width() > 0 && inner.height() > 0 {
+        inner
+    } else {
+        clipped
     }
-    Err(Cover::Lost)
+}
+
+/// What `w` says of a card whose `inner` is that: each read made only when
+/// those before it didn't settle it.
+fn look<W: Laid>(w: &W, inner: Bounds, ours: isize) -> Seen {
+    if w.id() == ours {
+        return Seen::Passes;
+    }
+    let class = w.class();
+    if class == "Progman" || (class == "WorkerW" && w.holds_icons()) {
+        return Seen::Desktop;
+    }
+    if desktop_layer(&class) || !w.visible() || w.minimised() || w.cloaked() {
+        return Seen::Passes;
+    }
+    let ex = w.ex();
+    if passes_clicks(ex) || (ex & LAYERED != 0 && w.alpha() == Some(0)) {
+        return Seen::Passes;
+    }
+    match w.frame() {
+        Some(frame) if frame.width() > 0 && frame.height() > 0 && intersects(frame, inner) => {
+            Seen::Covers(Cover::Window { class, pid: w.pid() })
+        }
+        _ => Seen::Passes,
+    }
 }
 
 /// Why he can't go, for the page and the log (the card's own reasons are
@@ -775,6 +819,45 @@ mod tests {
         // Far off, no overflow.
         assert!(refused(b(i32::MAX - 10, i32::MAX - 10, i32::MAX, i32::MAX)));
         assert!(refused(b(i32::MIN, i32::MIN, i32::MIN + 10, i32::MIN + 10)));
+    }
+
+    /// The window in front counts by the walk's own rules, for the shell's
+    /// flyouts the walk can't reach: the Start menu open over the card keeps
+    /// him from it; closed, beside it, or the desktop in front, it doesn't.
+    #[test]
+    fn the_window_in_front_counts_as_one_in_the_walk_would() {
+        let core = "Windows.UI.Core.CoreWindow";
+        let start = Fake { pid: 10932, ..Fake::new(core, b(0, 50, 250, 400)) };
+        let front = |w: Fake| front_covers(Some(w), CARD, OURS, WORK, 1.0);
+        assert_eq!(front(start.clone()), Err(Cover::Window { class: core.to_owned(), pid: 10932 }));
+        assert_eq!(front_covers(None::<Fake>, CARD, OURS, WORK, 1.0), Ok(()), "none in front");
+        let icons = Fake { icons: true, ..Fake::new("WorkerW", WORK) };
+        let others = [
+            Fake { cloaked: true, ..start.clone() },
+            Fake { visible: false, ..start.clone() },
+            Fake { minimised: true, ..start.clone() },
+            Fake { id: OURS, ..start.clone() },
+            Fake { ex: 0x20, ..start.clone() },
+            Fake { ex: LAYERED, alpha: Some(0), ..start.clone() },
+            Fake { ex: LAYERED, alpha: Some(1), ..start.clone() },
+            Fake { frame: None, ..start.clone() },
+            Fake::new("Notepad", b(500, 100, 900, 300)),
+            Fake::new("Notepad", b(0, 0, 104, 1000)),
+            Fake::new("Notepad", b(0, 0, 105, 1000)),
+            Fake::new("Notepad", b(150, 150, 150, 200)),
+            Fake::new("SHELLDLL_DefView", WORK),
+            Fake::new("Progman", WORK),
+            icons,
+        ];
+        let mut both = (0, 0);
+        for (i, w) in others.into_iter().enumerate() {
+            for scale in [1.0, 2.0] {
+                let walked = walk(std::slice::from_ref(&w), CARD, WORK, scale, WALK_CAP);
+                assert_eq!(front_covers(Some(w.clone()), CARD, OURS, WORK, scale), walked, "{i} at {scale}");
+                if walked.is_err() { both.0 += 1 } else { both.1 += 1 }
+            }
+        }
+        assert!(both.0 >= 3 && both.1 >= 20, "some of each: {both:?}");
     }
 
     #[test]
