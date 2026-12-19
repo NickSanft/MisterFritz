@@ -750,6 +750,20 @@ When an act says `place` with a card:
       - What is left is his face. Gemma tagged 70 replies of 70 `weary`, and in the second round 35 of 35, where gpt-oss mixed `dry` (18) and `weary` (13). The brain lists the four tags without saying when each fits, `weary` last (`mood_tags.ASK`), and Gemma seems to take the last. A line for each tag, saying when it fits, would let any model choose by meaning.
 
       So Gemma 4 with its thinking off now does everything the bench asks, in half the time gpt-oss takes. The next steps, each on the owner's say: a live trial with `OLLAMA_THINK=false`; the mood tags' meanings; then a switch, as its own commit.
+    - **The mood tags' meanings, tried (18 December, `c4bc233`).** Each tag now says when it fits, with his rest face (`dry`) last, for anything else. Five runs of each case, on the owner's say, the brain stopped (22:44 to 22:52), with three new cases each wanting one mood:
+
+      | 50 desk turns | Gemma 4, thinking off | gpt-oss |
+      |---|---|---|
+      | Mood tag first | 50 | 49 (one turn lost to a runner crash) |
+      | Good news: pleased | 5 of 5 | 5 of 5 |
+      | A leak: alarmed | 5 of 5 | 2 of 5 (3 weary) |
+      | Four hundred receipts: weary | 5 of 5 | 5 of 5 |
+      | All its tags | dry 26, weary 14, pleased 5, alarmed 5 | dry 28, weary 12, pleased 7, alarmed 2 |
+
+      - Gemma, which had tagged 70 of 70 `weary`, now rests at `dry` on the GW2 answers, the web search and the greeting. It still looks weary at "this legendary" (4 of 5) and the desk note (5 of 5), chores of a kind.
+      - gpt-oss still begins with a tag, as with the old wording.
+      - gpt-oss's own faults stood, as in round 1. Seven times in ten it asked the weight class of Twilight or Wages of Stars, both weapons, without calling a tool. It wrote one desk note as text, and once asked for its characters' names. Its one "bags" miss was the judge's: it writes "Mystic Coin" with narrow spaces.
+      - Gemma called a tool on 5 of the 10 good-news and leak turns (`gw2_legendary` with no name, `save_memory`, the time), which the bench counts as the wrong tool; each still answered, with the mood wanted.
 
 Each slice gets the owner's checks in `plans/owner-checks.md`, as before.
 
