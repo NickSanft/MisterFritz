@@ -25,6 +25,7 @@ from fritz_utils import (
     MEMORY_EXTRACT_MIN_REPLY_CHARS,
     MEMORY_EXTRACT_MIN_USER_CHARS,
     OLLAMA_KEEP_ALIVE,
+    OLLAMA_THINK,
     SCRAPE_MAX_CHARS,
     VISION_MODEL,
 )
@@ -153,6 +154,7 @@ def _extract_and_store_memories(user_id: str, user_message: str, assistant_respo
             model=FAST_OLLAMA_MODEL,
             messages=[{"role": "user", "content": prompt}],
             keep_alive=OLLAMA_KEEP_ALIVE,
+            think=OLLAMA_THINK,
             format=_EXTRACTION_SCHEMA,
         )
         facts = json.loads(response.message.content).get("facts", [])

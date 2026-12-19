@@ -186,6 +186,34 @@ def parse_keep_alive(raw: str | None) -> str | int:
 # whole number of seconds ("-1", "0", "300"); see parse_keep_alive.
 OLLAMA_KEEP_ALIVE: str | int = parse_keep_alive(os.environ.get("OLLAMA_KEEP_ALIVE"))
 
+_THINK_OFF = ("false", "off", "no", "0")
+
+
+def parse_think(raw: str | None) -> bool | None:
+    """OLLAMA_THINK as Ollama's `think` takes it. Unset or blank is None:
+    none is sent, and each model thinks or not as it does by default.
+    "false", "off", "no" or "0", in any case, is False: a model that can,
+    such as Gemma 4, answers without thinking first. Nothing turns thinking
+    on, nor sets a level: langchain-ollama would keep the model's thoughts
+    with each reply then, in the conversation saved, and send them back on
+    every turn. Anything else is a ValueError at start, as a mistyped
+    number is."""
+    text = (raw or "").strip()
+    if not text:
+        return None
+    if text.casefold() in _THINK_OFF:
+        return False
+    raise ValueError(f"OLLAMA_THINK={text!r}: set it to false, to turn the models' thinking off, or leave it blank")
+
+
+# Whether the thinking and fast models think before they answer (Ollama's
+# `think`), on every call they make; the vision model is left as it is.
+# Blank leaves each model to its own way: gpt-oss and Gemma 4 think. With
+# its thinking off, Gemma 4 12B took 2.4 s a turn rather than 7.8 s, with
+# the right tool and his mood tag every time (plan 18, M9's second round).
+# Set it only with a model that can stop: gpt-oss takes a level instead.
+OLLAMA_THINK: bool | None = parse_think(os.environ.get("OLLAMA_THINK"))
+
 # ---------------------------------------------------------------------------
 # Tunables (formerly magic numbers in module bodies)
 # ---------------------------------------------------------------------------

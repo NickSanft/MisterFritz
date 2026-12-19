@@ -22,7 +22,7 @@ from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
 
 from langchain_ollama import OllamaEmbeddings
-from ollama_recovery import RecoveringChatOllama
+from ollama_recovery import chat_model
 from pydantic import BaseModel, Field
 from typing_extensions import TypedDict
 
@@ -42,7 +42,7 @@ from langchain_core.output_parsers import StrOutputParser
 from langgraph.graph import END, StateGraph, START
 
 from fritz_utils import CHROMA_DB_PATH, INDEXED_FILES_PATH, CHROMA_COLLECTION_NAME, DOC_FOLDER, FAST_OLLAMA_MODEL, \
-    OLLAMA_KEEP_ALIVE, OLLAMA_TIMEOUT, THINKING_OLLAMA_MODEL, EMBEDDING_MODEL, refuse_stored_embedders, \
+    THINKING_OLLAMA_MODEL, EMBEDDING_MODEL, refuse_stored_embedders, \
     DOC_MAX_FILE_MB
 from observability import init_logging, METRICS
 
@@ -581,16 +581,8 @@ def get_retriever(k=2):
 # --- PART 2: MODELS & PROMPTS ---
 
 # Initialize LLMs
-thinking_llm = RecoveringChatOllama(
-    model=THINKING_OLLAMA_MODEL, temperature=0,
-    keep_alive=OLLAMA_KEEP_ALIVE,
-    client_kwargs={"timeout": OLLAMA_TIMEOUT},
-)
-fast_llm = RecoveringChatOllama(
-    model=FAST_OLLAMA_MODEL, temperature=0,
-    keep_alive=OLLAMA_KEEP_ALIVE,
-    client_kwargs={"timeout": OLLAMA_TIMEOUT},
-)
+thinking_llm = chat_model(THINKING_OLLAMA_MODEL, temperature=0)
+fast_llm = chat_model(FAST_OLLAMA_MODEL, temperature=0)
 
 
 # Grader

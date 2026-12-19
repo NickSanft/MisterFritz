@@ -102,6 +102,42 @@ class TestValidateConfig(unittest.TestCase):
             fu.validate_config()  # must not raise
 
 
+class TestParseThink(unittest.TestCase):
+    """OLLAMA_THINK: blank leaves each model to its own way, false turns
+    thinking off, and nothing else is taken."""
+
+    def test_blank_sends_none_and_false_turns_it_off(self):
+        from fritz_utils import parse_think
+        for raw in (None, "", "   \t"):
+            self.assertIsNone(parse_think(raw), repr(raw))
+        for raw in ("false", " False ", "OFF", "no", "0"):
+            self.assertIs(parse_think(raw), False, raw)
+
+    def test_anything_else_stops_the_start_saying_so(self):
+        from fritz_utils import parse_think
+        for raw in ("true", "on", "1", "low", "high", "fals", " maybe "):
+            with self.subTest(raw=raw), self.assertRaises(ValueError) as caught:
+                parse_think(raw)
+            self.assertEqual(str(caught.exception), f"OLLAMA_THINK={raw.strip()!r}: set it to false, to turn the "
+                                                    "models' thinking off, or leave it blank")
+
+    def test_read_at_start(self):
+        import importlib
+        import os
+
+        import fritz_utils
+        # Without the developer's .env, which reload would read again.
+        try:
+            for set_to, read in (("off", False), (" ", None)):
+                with self.subTest(set_to=set_to), patch.dict(os.environ, {"OLLAMA_THINK": set_to}),                         patch("dotenv.load_dotenv"):
+                    importlib.reload(fritz_utils)
+                    self.assertIs(fritz_utils.OLLAMA_THINK, read)
+            with patch.dict(os.environ, {"OLLAMA_THINK": "maybe"}), patch("dotenv.load_dotenv"),                     self.assertRaises(ValueError):
+                importlib.reload(fritz_utils)
+        finally:
+            importlib.reload(fritz_utils)
+
+
 class TestConstantDefaults(unittest.TestCase):
     def test_ollama_host_default_is_localhost(self):
         self.assertIn("127.0.0.1", fu.OLLAMA_HOST)

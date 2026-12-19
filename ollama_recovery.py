@@ -206,3 +206,13 @@ class RecoveringChatOllama(ChatOllama):
                 yield part
         except ollama.ResponseError as e:
             _raise_without_the_call(e)
+
+
+def chat_model(model: str, **more) -> RecoveringChatOllama:
+    """The brain's chat model `model`, as every one is made: RecoveringChatOllama
+    with Ollama's keep-alive, the request timeout and the thinking set
+    (fritz_utils.OLLAMA_KEEP_ALIVE, OLLAMA_TIMEOUT, OLLAMA_THINK), and
+    `more` (temperature, say)."""
+    return RecoveringChatOllama(model=model, keep_alive=fritz_utils.OLLAMA_KEEP_ALIVE,
+                                reasoning=fritz_utils.OLLAMA_THINK,
+                                client_kwargs={"timeout": fritz_utils.OLLAMA_TIMEOUT}, **more)

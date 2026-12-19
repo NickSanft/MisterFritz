@@ -23,7 +23,7 @@ from langchain_core.messages import (
 from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
-from ollama_recovery import RecoveringChatOllama, is_unread_tool_call
+from ollama_recovery import chat_model, is_unread_tool_call
 from langchain.agents import create_agent
 from langchain.agents.middleware import (
     AgentMiddleware,
@@ -56,8 +56,6 @@ from fritz_utils import (
     HISTORY_TOKEN_BUDGET,
     MEMORY_INJECT_MAX_CHARS,
     MessageSource,
-    OLLAMA_KEEP_ALIVE,
-    OLLAMA_TIMEOUT,
     STREAM_MIN_CHARS,
     SUMMARIZE_ASYNC,
     SUMMARIZE_THRESHOLD,
@@ -1782,16 +1780,8 @@ exit_stack = ExitStack()
 checkpointer = exit_stack.enter_context(SqliteSaver.from_conn_string(CHAT_DB_NAME))
 # Recovering: on some GPUs Ollama's runner crashes loading gpt-oss beside
 # another model, and these ask once more after unloading the others.
-ollama_instance = RecoveringChatOllama(
-    model=THINKING_OLLAMA_MODEL,
-    keep_alive=OLLAMA_KEEP_ALIVE,
-    client_kwargs={"timeout": OLLAMA_TIMEOUT},
-)
-fast_ollama_instance = RecoveringChatOllama(
-    model=FAST_OLLAMA_MODEL,
-    keep_alive=OLLAMA_KEEP_ALIVE,
-    client_kwargs={"timeout": OLLAMA_TIMEOUT},
-)
+ollama_instance = chat_model(THINKING_OLLAMA_MODEL)
+fast_ollama_instance = chat_model(FAST_OLLAMA_MODEL)
 
 _conversation_react_agent = None
 

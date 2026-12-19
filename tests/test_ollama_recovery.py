@@ -359,17 +359,23 @@ class TheBrainUsesIt(unittest.TestCase):
     """Every chat model the brain makes, and its direct Ollama calls."""
 
     def test_the_conversation_models(self):
+        import inspect
+
         import mister_fritz
         self.assertIsInstance(mister_fritz.ollama_instance, RecoveringChatOllama)
         self.assertIsInstance(mister_fritz.fast_ollama_instance, RecoveringChatOllama)
+        source = inspect.getsource(mister_fritz)
+        self.assertIn("ollama_instance = chat_model(THINKING_OLLAMA_MODEL)\n", source)
+        self.assertIn("fast_ollama_instance = chat_model(FAST_OLLAMA_MODEL)\n", source)
+        self.assertNotIn("ChatOllama(", source)
 
     def test_the_document_models(self):
         # document_engine is a stub under test (conftest), so read its source.
         from pathlib import Path
         source = (Path(__file__).resolve().parents[1] / "document_engine.py").read_text(encoding="utf-8")
-        self.assertIn("thinking_llm = RecoveringChatOllama(", source)
-        self.assertIn("fast_llm = RecoveringChatOllama(", source)
-        self.assertNotIn("= ChatOllama(", source)
+        self.assertIn("thinking_llm = chat_model(THINKING_OLLAMA_MODEL, temperature=0)", source)
+        self.assertIn("fast_llm = chat_model(FAST_OLLAMA_MODEL, temperature=0)", source)
+        self.assertNotIn("ChatOllama(", source)
 
     def test_memory_extraction(self):
         import agent_tools
@@ -383,6 +389,18 @@ class TheBrainUsesIt(unittest.TestCase):
                 "Then your dough will want a longer rise; give it the warmest shelf you have.")
         self.assertEqual(client.chat.call_count, 2)
 
+    def test_memory_extraction_thinks_as_set(self):
+        import agent_tools
+        reply = types.SimpleNamespace(message=types.SimpleNamespace(content='{"facts": []}'))
+        for set_to in (None, False):
+            with self.subTest(set_to=set_to), patch.object(agent_tools, "_ollama_client") as client, \
+                    patch.object(agent_tools, "OLLAMA_THINK", set_to):
+                client.chat.return_value = reply
+                agent_tools._extract_and_store_memories(
+                    "web-owner", "I live in a small flat with a cold kitchen, as it happens.",
+                    "Then your dough will want a longer rise; give it the warmest shelf you have.")
+                self.assertIs(client.chat.call_args.kwargs["think"], set_to)
+
     def test_image_analysis(self):
         import inspect
 
@@ -390,6 +408,29 @@ class TheBrainUsesIt(unittest.TestCase):
         source = inspect.getsource(agent_tools)
         self.assertIn("call_with_recovery(\n                VISION_MODEL,\n                _ollama_client.chat,",
                       source.replace("\r\n", "\n"))
+
+
+class TheModelsThinkAsSet(unittest.TestCase):
+    """OLLAMA_THINK on every request the brain's chat models make (plan 18,
+    M9: Gemma 4 12B, its thinking off, took 2.4 s a turn rather than 7.8)."""
+
+    def sent(self, model) -> dict:
+        # What langchain-ollama asks Ollama, as pinned.
+        return model._chat_params([HumanMessage(content="hi")])
+
+    def test_made_as_set(self):
+        import fritz_utils
+        for set_to in (None, False):
+            with self.subTest(set_to=set_to), patch.object(fritz_utils, "OLLAMA_THINK", set_to), \
+                    patch.object(fritz_utils, "OLLAMA_KEEP_ALIVE", 42), patch.object(fritz_utils, "OLLAMA_TIMEOUT", 7.5):
+                model = ollama_recovery.chat_model("gemma4-fritz", temperature=0)
+                self.assertIsInstance(model, RecoveringChatOllama)
+                sent = self.sent(model)
+                self.assertIs(sent["think"], set_to)
+                self.assertEqual((sent["model"], sent["keep_alive"], sent["options"].get("temperature")),
+                                 ("gemma4-fritz", 42, 0))
+                self.assertEqual(model.client_kwargs, {"timeout": 7.5})
+        self.assertIsNone(self.sent(ollama_recovery.chat_model("gpt-oss"))["options"].get("temperature"))
 
 
 if __name__ == "__main__":

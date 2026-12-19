@@ -389,6 +389,7 @@ What the brain feeds a desktop app that asks for widgets (plan 14, PR 14): the c
 | `VISION_MODEL` | `llava` | Vision model for image analysis |
 | `OLLAMA_TIMEOUT` | `120` | Hard cap in seconds on a single Ollama request. Hung-model protection; it bounds one request, not a whole turn. |
 | `OLLAMA_KEEP_ALIVE` | `5m` | How long Ollama keeps a model resident after the last request. `-1` pins models forever — fastest, but the VRAM stays consumed — and `0` unloads after each request. Accepts a duration (`30s`, `5m`, `1h`) or a whole number of seconds (`-1`, `0`, `300`). |
+| `OLLAMA_THINK` | — | Whether the thinking and fast models think before they answer, on every call (the vision model is left as it is). Blank leaves each to its own way: gpt-oss and Gemma 4 think. `false` turns it off, for a model that can stop: Gemma 4 12B then took 2.4 s a turn rather than 7.8 s, with the right tool every time. gpt-oss takes a level instead, so leave this blank for it. Anything else stops the brain at start, saying so. |
 
 ### Conversation, memory and streaming
 
