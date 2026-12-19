@@ -696,6 +696,44 @@ When an act says `place` with a card:
       - in less memory.
 
       It fails the plan's speed rule, though: turns take about 3 s longer, and a long conversation starts about 2.5 times slower. So, by the gate above, nothing changes yet. The next step, on the owner's say, is a live trial of `gemma4:12b` in both roles, to judge whether the extra seconds matter in use. If they do, gpt-oss stays, and the guards keep covering its faults.
+    - **The live trial, and a second round (18 December).**
+      - The owner tried Gemma 4 live (`gemma4-fritz`: `gemma4:12b` at num_ctx 32768, set in the brain tab's command, the `.env` untouched) and found it "a little too slow".
+      - Where its time goes: replies twice as long, writing 20% slower, and its thinking. The system prompt's fixed part comes first, so Ollama's prefix cache already spares it the long prompt.
+      - Gemma 4's thinking is only on or off. No modelfile setting turns it off; the request must (`think: false`, ChatOllama's `reasoning=False`).
+      - The plan allows a model that doesn't reason ("If it reasons…"). So round 2, on the owner's say ("Pull and run"), benched three configurations:
+        - Gemma 4 with its thinking off;
+        - `ministral-3:14b` (9.1 GB, tools, no thinking, Apache 2.0);
+        - `granite4.1:8b` (5.4 GB, tools, no thinking, Apache 2.0).
+
+      | Per model, 40 turns | Gemma 4, thinking off | ministral-3:14b | granite4.1:8b |
+      |---|---|---|---|
+      | Right tool | **40** | **40** | 34 |
+      | Task done | 32 | 36 | 34 |
+      | Replies with no words; arguments refused | 0; 0 | 0; 0 | 0; 0 |
+      | Mood tag first (35 desk turns) | **35** | **35** | 25 |
+      | Median turn (gpt-oss 4.5 s, Gemma thinking 7.8 s) | 2.4 s | 2.1 s | **1.3 s** |
+      | First token at 23–27k tokens | 10.1–10.3 s | 12.8–13.9 s | 7.6–8.4 s |
+      | Writing, at 2k and at 24k | 114 and 104–116 tokens/s | 66 and 43 | 101 and 59 |
+      | Peak GPU memory at 32k | **9,680 MiB** | 14,046 MiB | 10,496 MiB |
+      | The fast role (5 runs) | 5, in 0.5–0.8 s | 5, in 0.7–1.0 s | 5, in 0.5–0.6 s |
+
+      - **What each got wrong:**
+        - **Gemma 4, thinking off.**
+          - "This legendary" failed all five times: it called `gw2_legendary` with no name, was told "Which legendary?", and asked the person, though the prompt said they had just run `/gw2 legendary` for Twilight.
+          - For the gathering tools, three times in five it passed `kind="gathering"` (a collection, for unlocks) instead of `slots`. It was told "Which character?" and asked each character in turn. The answer was right, from four calls instead of one.
+        - **Ministral 3.**
+          - Four times in five it called `gw2_legendary` without the name the person gave ("Wages of Stars"). It then made things up ("three Wages of Stars", "a legendary armor set"), against the game rule.
+          - It uses more memory than gpt-oss, and writes slowly.
+          - Not recommended.
+        - **Granite 4.1.**
+          - For the bags, four times in five it called `gw2_find_item` with no name and asked which item.
+          - Twice it wrote the desk note as text instead of leaving it. Ten desk replies had no mood tag, and six of those showed the person one in the wrong shape (`mood:weary`).
+          - Not recommended.
+    - **Recommendation, second pass.** Gemma 4 12B with its thinking off: turns faster than gpt-oss's, with Gemma's clean tool calls and his mood tag every time, in 3.5 GB less of the GPU. Its two slips are the brain's to fix, and the fixes help any model:
+      - `gw2_legendary` given no name, just after the person ran `/gw2 legendary` for one, answers for that one. "Which legendary?" also tells the model to call again with a name, if the person said one.
+      - `gw2_account` for equipment, with no character, reads a slot group given as `kind` ("gathering") as the slots it means.
+
+      Then a setting for the brain to turn a model's thinking off, a re-run of the bench on Gemma, and a live trial, each on the owner's say. A switch, after that, is its own commit as above.
 
 Each slice gets the owner's checks in `plans/owner-checks.md`, as before.
 
