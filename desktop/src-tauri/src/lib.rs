@@ -45,6 +45,7 @@ mod region;
 mod secrets;
 mod settings;
 mod setup;
+mod tour;
 mod tray;
 mod tts_phonemize;
 mod tts_tokens;

@@ -1,0 +1,704 @@
+//! The tour (plans/20-demo-tour.md, T1): the shell's side, as a pure
+//! machine, as the visit is (`overlay_machine.rs`). The shell decides, his
+//! page performs (`src/avatar/tour.ts`, T2), and the panel shows (T3).
+//!
+//! [`TourCore::step`] takes what happens, and gives back [`Effect`]s for
+//! the shell to carry out: show him, hide Settings and bring it back, open
+//! and close the panel, hand his page a step. The person's own business
+//! ends the tour at once ([`Stop`]), and puts back what the tour changed:
+//! his real work always wins, and he is never left halfway through the
+//! script. Nothing here touches a window, so every rule is tested on any
+//! machine.
+//!
+//! The steps are `src/shared/tour.json`, which his page reads too.
+
+// Carried out from T2 on: until then only the tests use it.
+#![cfg_attr(not(test), allow(dead_code))]
+
+use serde::{Deserialize, Serialize};
+
+/// The script, as both sides read it.
+pub const SCRIPT_JSON: &str = include_str!("../../src/shared/tour.json");
+
+/// A step of the script, as far as the shell needs it: his page reads the
+/// rest (its words and its captions).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepSpec {
+    pub id: String,
+    /// His acts, one after another.
+    pub acts: Vec<String>,
+    /// His acts where the step can't be shown.
+    #[serde(default)]
+    pub fallback_acts: Vec<String>,
+    /// The cards rung in turn.
+    #[serde(default)]
+    pub cards: Vec<String>,
+    /// The card he visits.
+    #[serde(default)]
+    pub hop: Option<String>,
+    /// His figure turns in the panel.
+    #[serde(default)]
+    pub up_close: bool,
+    /// He comes into view.
+    #[serde(default)]
+    pub appear: bool,
+    /// He goes back as he was.
+    #[serde(default)]
+    pub leave: bool,
+}
+
+#[derive(Deserialize)]
+struct Script {
+    steps: Vec<StepSpec>,
+}
+
+/// The script's steps, read once.
+pub fn steps() -> &'static [StepSpec] {
+    static STEPS: std::sync::OnceLock<Vec<StepSpec>> = std::sync::OnceLock::new();
+    STEPS.get_or_init(|| {
+        serde_json::from_str::<Script>(SCRIPT_JSON)
+            .map(|s| s.steps)
+            .expect("src/shared/tour.json is the tour's script (its tests read it)")
+    })
+}
+
+/// The director's turn his page performs turn `turn` under.
+pub fn turn_id(turn: u32) -> String {
+    format!("tour-{turn}")
+}
+
+/// Where the tour is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Idle,
+    /// He was hidden: waiting for him to be on screen.
+    Starting,
+    /// Step `n` (from 0) is his page's to perform.
+    Step(usize),
+    /// Over, and waiting for him to be hidden again, as he was.
+    Ending,
+}
+
+/// Why the tour stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Stop {
+    /// Played to its end.
+    Finished,
+    /// The panel's Stop, Esc, or the panel closed.
+    Panel,
+    /// A turn for the desk.
+    Turn,
+    /// A reminder.
+    Reminder,
+    /// Push-to-talk held.
+    PushToTalk,
+    /// The summon key (his prompt).
+    Summon,
+    /// The park key.
+    Park,
+    /// Hide, from the tray or Settings.
+    Hide,
+    /// Arrange.
+    Arrange,
+    /// A fullscreen app (the wallpaper's own check).
+    Fullscreen,
+    /// Fritz quitting.
+    Quit,
+}
+
+impl Stop {
+    pub const ALL: [Stop; 11] = [
+        Stop::Finished,
+        Stop::Panel,
+        Stop::Turn,
+        Stop::Reminder,
+        Stop::PushToTalk,
+        Stop::Summon,
+        Stop::Park,
+        Stop::Hide,
+        Stop::Arrange,
+        Stop::Fullscreen,
+        Stop::Quit,
+    ];
+
+    /// Whether he is hidden again, if the tour showed him. Not for his real
+    /// business, which needs him on screen (a turn, a reminder, his keys,
+    /// Arrange); nor for the person's own Hide or park, which hides him
+    /// already; nor as Fritz quits.
+    fn hides_him_again(self) -> bool {
+        matches!(self, Stop::Finished | Stop::Panel | Stop::Fullscreen)
+    }
+}
+
+/// What happens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Input {
+    /// Give a tour: whether he is hidden now, and whether Settings is open.
+    Start { hidden: bool, settings_open: bool },
+    /// He is on screen, after [`Effect::ShowHim`].
+    Shown,
+    /// His page has done the step it was handed as turn `turn`: its acts
+    /// and its words.
+    StepDone { turn: u32 },
+    /// The panel's Next (→, Enter).
+    Next,
+    /// The panel's Back (←).
+    Back,
+    /// The panel's Pause, and play again (Space).
+    Pause,
+    Resume,
+    /// The tour ends at once.
+    Stop(Stop),
+    /// He is hidden again, after [`Effect::HideHim`]. The shell answers
+    /// every `HideHim` with it, even when he is hidden already.
+    Hidden,
+}
+
+/// What the shell does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Effect {
+    /// Bring him on screen, the vanish run backwards: a show the settings
+    /// never keep, as the cover watch's park isn't kept, so the person's
+    /// Hide is still theirs if Fritz quits mid-tour.
+    ShowHim,
+    /// Hide him again, as he was; the shell answers with [`Input::Hidden`].
+    HideHim,
+    /// Settings lies over his cards: out of the way, and back where it was.
+    HideSettings,
+    RestoreSettings,
+    OpenPanel,
+    ClosePanel,
+    /// His page performs step `step` as turn `turn` (the director's turn
+    /// [`turn_id`]), new for each, so a step played again has its gestures
+    /// again and a step done late is known by its turn. `paused`: it holds
+    /// the step from its start, until [`Effect::Resume`].
+    Perform { step: usize, turn: u32, paused: bool },
+    /// His page holds the step, or goes on with it.
+    Pause,
+    Resume,
+    /// His page leaves off the tour; the shell logs why (never a line of
+    /// his).
+    Halt(Stop),
+}
+
+/// What the panel is told.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TourStatus {
+    /// "idle", "starting", "step" or "ending".
+    pub phase: &'static str,
+    pub step: Option<usize>,
+    pub steps: usize,
+    pub paused: bool,
+}
+
+/// The tour, as a pure state.
+#[derive(Debug, Clone)]
+pub struct TourCore {
+    phase: Phase,
+    steps: usize,
+    paused: bool,
+    /// The step in hand was done while paused: on to the next when played.
+    done_while_paused: bool,
+    /// What the tour changed, to put back.
+    showed_him: bool,
+    hid_settings: bool,
+    /// The last turn handed out.
+    turns: u32,
+}
+
+impl TourCore {
+    /// A tour of `steps` steps (the script's, [`steps`]).
+    pub fn new(steps: usize) -> Self {
+        Self { phase: Phase::Idle, steps, paused: false, done_while_paused: false, showed_him: false, hid_settings: false, turns: 0 }
+    }
+
+    pub fn phase(&self) -> Phase {
+        self.phase
+    }
+
+    pub fn status(&self) -> TourStatus {
+        let (phase, step) = match self.phase {
+            Phase::Idle => ("idle", None),
+            Phase::Starting => ("starting", None),
+            Phase::Step(n) => ("step", Some(n)),
+            Phase::Ending => ("ending", None),
+        };
+        TourStatus { phase, step, steps: self.steps, paused: self.paused }
+    }
+
+    /// One input, and what the shell must do for it.
+    pub fn step(&mut self, input: Input) -> Vec<Effect> {
+        match (self.phase, input) {
+            (Phase::Idle, Input::Start { hidden, settings_open }) if self.steps > 0 => {
+                self.paused = false;
+                self.done_while_paused = false;
+                self.showed_him = hidden;
+                self.hid_settings = settings_open;
+                let mut out = vec![Effect::OpenPanel];
+                if settings_open {
+                    out.push(Effect::HideSettings);
+                }
+                if hidden {
+                    self.phase = Phase::Starting;
+                    out.push(Effect::ShowHim);
+                } else {
+                    out.push(self.go_to(0));
+                }
+                out
+            }
+            (Phase::Starting, Input::Shown) => vec![self.go_to(0)],
+            (Phase::Starting | Phase::Step(_), Input::Stop(why)) => self.end(why),
+            (Phase::Step(n), Input::StepDone { turn }) if turn == self.turns => {
+                if self.paused {
+                    self.done_while_paused = true;
+                    Vec::new()
+                } else {
+                    self.after(n)
+                }
+            }
+            (Phase::Step(n), Input::Next) => self.after(n),
+            (Phase::Step(n), Input::Back) => vec![self.go_to(n.saturating_sub(1))],
+            (Phase::Step(_), Input::Pause) if !self.paused => {
+                self.paused = true;
+                vec![Effect::Pause]
+            }
+            (Phase::Step(n), Input::Resume) if self.paused => {
+                self.paused = false;
+                if std::mem::take(&mut self.done_while_paused) {
+                    let mut out = vec![Effect::Resume];
+                    out.extend(self.after(n));
+                    out
+                } else {
+                    vec![Effect::Resume]
+                }
+            }
+            // He is hidden again; or, before he is, something of the
+            // person's own (a turn, his keys, Hide, quitting) has him as it
+            // wants him, and the tour has nothing left to put back.
+            (Phase::Ending, Input::Hidden | Input::Stop(_)) => {
+                self.phase = Phase::Idle;
+                Vec::new()
+            }
+            // A second Start, a step done that isn't the turn in hand (its
+            // page was behind), Shown or Hidden out of turn, a stop with no
+            // tour: nothing.
+            _ => Vec::new(),
+        }
+    }
+
+    /// Step `n` handed to his page, as a new turn, held if the tour is
+    /// paused.
+    fn go_to(&mut self, n: usize) -> Effect {
+        self.phase = Phase::Step(n);
+        self.done_while_paused = false;
+        self.turns += 1;
+        Effect::Perform { step: n, turn: self.turns, paused: self.paused }
+    }
+
+    /// The step after `n`, or the end.
+    fn after(&mut self, n: usize) -> Vec<Effect> {
+        if n + 1 < self.steps {
+            vec![self.go_to(n + 1)]
+        } else {
+            self.end(Stop::Finished)
+        }
+    }
+
+    /// The tour over, for `why`: his page leaves off, the panel closes, and
+    /// what the tour changed is put back. Quitting puts nothing back: the
+    /// windows go with Fritz, and the show of him was never kept.
+    fn end(&mut self, why: Stop) -> Vec<Effect> {
+        self.paused = false;
+        self.done_while_paused = false;
+        let mut out = vec![Effect::Halt(why)];
+        if why == Stop::Quit {
+            self.phase = Phase::Idle;
+            self.showed_him = false;
+            self.hid_settings = false;
+            return out;
+        }
+        out.push(Effect::ClosePanel);
+        if std::mem::take(&mut self.hid_settings) {
+            out.push(Effect::RestoreSettings);
+        }
+        if std::mem::take(&mut self.showed_him) && why.hides_him_again() {
+            out.push(Effect::HideHim);
+            self.phase = Phase::Ending;
+        } else {
+            self.phase = Phase::Idle;
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    fn fixture() -> Value {
+        serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap()
+    }
+
+    fn perform(step: usize, turn: u32) -> Effect {
+        Effect::Perform { step, turn, paused: false }
+    }
+
+    fn held(step: usize, turn: u32) -> Effect {
+        Effect::Perform { step, turn, paused: true }
+    }
+
+    fn done(turn: u32) -> Input {
+        Input::StepDone { turn }
+    }
+
+    /// A tour of `n` steps, begun with him shown and Settings shut.
+    fn begun(n: usize) -> TourCore {
+        let mut t = TourCore::new(n);
+        assert_eq!(t.step(Input::Start { hidden: false, settings_open: false }), [Effect::OpenPanel, perform(0, 1)]);
+        t
+    }
+
+    #[test]
+    fn the_script_is_read() {
+        let s = steps();
+        assert_eq!(s.len(), 13);
+        let ids: Vec<&str> = s.iter().map(|s| s.id.as_str()).collect();
+        let mut unique = ids.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), ids.len(), "{ids:?}");
+        // He comes into view first, and goes back as he was last; no other step does either.
+        assert_eq!(s.iter().position(|s| s.appear), Some(0));
+        assert_eq!(s.iter().rposition(|s| s.appear), Some(0));
+        assert_eq!(s.iter().position(|s| s.leave), Some(s.len() - 1));
+        assert_eq!(s.iter().filter(|s| s.leave).count(), 1);
+        assert_eq!(s.iter().filter(|s| s.up_close).count(), 1);
+    }
+
+    #[test]
+    fn its_acts_are_his_acts() {
+        let f = fixture();
+        let names: Vec<&str> = f["actNames"].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
+        assert_eq!(names.len(), 13, "{names:?}");
+        let mut played = 0;
+        for s in steps() {
+            for act in s.acts.iter().chain(&s.fallback_acts) {
+                assert!(names.contains(&act.as_str()), "{}: {act}", s.id);
+                played += 1;
+            }
+        }
+        assert!(played >= 12, "{played}");
+        let hop = steps().iter().find(|s| s.hop.is_some()).unwrap();
+        assert_eq!(hop.fallback_acts, ["snap"]);
+    }
+
+    #[test]
+    fn its_cards_are_his_cards() {
+        let f = fixture();
+        let widgets: Vec<&str> =
+            f["widgetLayout"]["widgets"].as_array().unwrap().iter().map(|w| w.as_str().unwrap()).collect();
+        let s = steps();
+        let rung: Vec<&str> = s.iter().flat_map(|s| s.cards.iter().map(String::as_str)).collect();
+        assert_eq!(rung, widgets, "every card rung, once each, in their order");
+        let hops: Vec<&str> = s.iter().filter_map(|s| s.hop.as_deref()).collect();
+        assert_eq!(hops, ["desk"]);
+        assert!(widgets.contains(&hops[0]));
+    }
+
+    #[test]
+    fn its_names_are_the_pages() {
+        let f = fixture();
+        let stops = Stop::ALL.map(|s| serde_json::to_value(s).unwrap());
+        assert_eq!(Value::from(stops.to_vec()), f["tourStops"]);
+        let mut t = TourCore::new(2);
+        let mut phases = vec![t.status().phase];
+        t.step(Input::Start { hidden: true, settings_open: false });
+        phases.push(t.status().phase);
+        t.step(Input::Shown);
+        phases.push(t.status().phase);
+        t.step(Input::Stop(Stop::Panel));
+        phases.push(t.status().phase);
+        assert_eq!(Value::from(phases), f["tourPhases"]);
+        let mut parsed: Vec<Stop> = Vec::new();
+        for s in f["tourStops"].as_array().unwrap() {
+            parsed.push(serde_json::from_value(s.clone()).unwrap());
+        }
+        assert_eq!(parsed, Stop::ALL);
+        assert_eq!(turn_id(7), "tour-7");
+    }
+
+    #[test]
+    fn played_through_step_by_step() {
+        let mut t = begun(3);
+        assert_eq!(t.status(), TourStatus { phase: "step", step: Some(0), steps: 3, paused: false });
+        assert_eq!(t.step(done(1)), [perform(1, 2)]);
+        assert_eq!(t.step(done(2)), [perform(2, 3)]);
+        assert_eq!(t.step(done(3)), [Effect::Halt(Stop::Finished), Effect::ClosePanel]);
+        assert_eq!(t.phase(), Phase::Idle);
+        // And given again, its turns new.
+        assert_eq!(t.step(Input::Start { hidden: false, settings_open: false }), [Effect::OpenPanel, perform(0, 4)]);
+    }
+
+    #[test]
+    fn hidden_he_is_shown_first_and_hidden_again_at_the_end() {
+        let mut t = TourCore::new(2);
+        assert_eq!(t.step(Input::Start { hidden: true, settings_open: false }), [Effect::OpenPanel, Effect::ShowHim]);
+        assert_eq!(t.phase(), Phase::Starting);
+        assert_eq!(t.step(done(0)), []); // nothing is his page's yet
+        assert_eq!(t.step(Input::Next), []);
+        assert_eq!(t.step(Input::Shown), [perform(0, 1)]);
+        assert_eq!(t.step(Input::Shown), []);
+        assert_eq!(t.step(done(1)), [perform(1, 2)]);
+        assert_eq!(t.step(done(2)), [Effect::Halt(Stop::Finished), Effect::ClosePanel, Effect::HideHim]);
+        assert_eq!(t.phase(), Phase::Ending);
+        // Nothing starts again until he is hidden.
+        assert_eq!(t.step(Input::Start { hidden: false, settings_open: false }), []);
+        assert_eq!(t.step(Input::Next), []);
+        assert_eq!(t.phase(), Phase::Ending);
+        assert_eq!(t.step(Input::Hidden), []);
+        assert_eq!(t.phase(), Phase::Idle);
+        assert_eq!(t.step(Input::Hidden), []);
+    }
+
+    #[test]
+    fn ending_gives_way_to_the_persons_own_business() {
+        for why in Stop::ALL {
+            let mut t = TourCore::new(1);
+            t.step(Input::Start { hidden: true, settings_open: false });
+            t.step(Input::Shown);
+            assert_eq!(t.step(Input::Stop(Stop::Panel)), [Effect::Halt(Stop::Panel), Effect::ClosePanel, Effect::HideHim]);
+            assert_eq!(t.phase(), Phase::Ending);
+            // Nothing is put back twice: the tour has nothing left to undo.
+            assert_eq!(t.step(Input::Stop(why)), [], "{why:?}");
+            assert_eq!(t.phase(), Phase::Idle, "{why:?}");
+            assert_eq!(t.step(Input::Start { hidden: false, settings_open: false }), [Effect::OpenPanel, perform(0, 2)]);
+        }
+    }
+
+    #[test]
+    fn settings_goes_and_comes_back_where_it_was() {
+        let mut t = TourCore::new(1);
+        assert_eq!(
+            t.step(Input::Start { hidden: false, settings_open: true }),
+            [Effect::OpenPanel, Effect::HideSettings, perform(0, 1)]
+        );
+        assert_eq!(t.step(done(1)), [Effect::Halt(Stop::Finished), Effect::ClosePanel, Effect::RestoreSettings]);
+        // Shut when the tour began, it stays shut.
+        let mut t = begun(1);
+        assert_eq!(t.step(done(1)), [Effect::Halt(Stop::Finished), Effect::ClosePanel]);
+    }
+
+    #[test]
+    fn every_stop_ends_it_at_once_and_puts_back_what_it_changed() {
+        for why in Stop::ALL {
+            for (hidden, settings_open) in [(false, false), (true, false), (false, true), (true, true)] {
+                for shown_yet in [false, true] {
+                    if !hidden && !shown_yet {
+                        continue;
+                    }
+                    let mut t = TourCore::new(3);
+                    t.step(Input::Start { hidden, settings_open });
+                    if shown_yet {
+                        if hidden {
+                            t.step(Input::Shown);
+                        }
+                        t.step(done(1));
+                        t.step(Input::Pause);
+                    }
+                    let mut want = vec![Effect::Halt(why)];
+                    if why != Stop::Quit {
+                        want.push(Effect::ClosePanel);
+                        if settings_open {
+                            want.push(Effect::RestoreSettings);
+                        }
+                    }
+                    let again = hidden && matches!(why, Stop::Finished | Stop::Panel | Stop::Fullscreen);
+                    if again {
+                        want.push(Effect::HideHim);
+                    }
+                    let case = format!("{why:?} hidden={hidden} settings={settings_open} shown={shown_yet}");
+                    assert_eq!(t.step(Input::Stop(why)), want, "{case}");
+                    assert_eq!(t.phase(), if again { Phase::Ending } else { Phase::Idle }, "{case}");
+                    assert!(!t.status().paused, "{case}");
+                    // Stopped, nothing more happens for it.
+                    for late in [done(2), done(3), Input::Next, Input::Back, Input::Resume, Input::Shown, Input::Stop(why)] {
+                        assert_eq!(t.step(late), [], "{case} {late:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn his_real_business_leaves_him_on_screen() {
+        for why in [Stop::Turn, Stop::Reminder, Stop::PushToTalk, Stop::Summon, Stop::Arrange, Stop::Park, Stop::Hide, Stop::Quit] {
+            assert!(!why.hides_him_again(), "{why:?}");
+        }
+        for why in [Stop::Finished, Stop::Panel, Stop::Fullscreen] {
+            assert!(why.hides_him_again(), "{why:?}");
+        }
+    }
+
+    #[test]
+    fn a_step_done_late_is_not_the_turn_in_hand() {
+        let mut t = begun(3);
+        assert_eq!(t.step(Input::Next), [perform(1, 2)]);
+        assert_eq!(t.step(done(1)), []); // the page was a step behind
+        assert_eq!(t.step(done(3)), []);
+        assert_eq!(t.status().step, Some(1));
+        assert_eq!(t.step(done(2)), [perform(2, 3)]);
+        // A step played again is a new turn: the old one's done is late.
+        assert_eq!(t.step(Input::Back), [perform(1, 4)]);
+        assert_eq!(t.step(done(2)), []);
+        assert_eq!(t.status().step, Some(1));
+        assert_eq!(t.step(Input::Back), [perform(0, 5)]);
+        assert_eq!(t.step(Input::Back), [perform(0, 6)]);
+        assert_eq!(t.step(done(5)), []);
+        assert_eq!(t.status().step, Some(0));
+        assert_eq!(t.step(done(6)), [perform(1, 7)]);
+    }
+
+    #[test]
+    fn next_and_back() {
+        let mut t = begun(3);
+        assert_eq!(t.step(Input::Back), [perform(0, 2)]); // the first again, as a new turn
+        assert_eq!(t.step(Input::Next), [perform(1, 3)]);
+        assert_eq!(t.step(Input::Next), [perform(2, 4)]);
+        assert_eq!(t.step(Input::Back), [perform(1, 5)]);
+        assert_eq!(t.step(Input::Next), [perform(2, 6)]);
+        assert_eq!(t.step(Input::Next), [Effect::Halt(Stop::Finished), Effect::ClosePanel]);
+    }
+
+    #[test]
+    fn paused_it_waits_for_play() {
+        let mut t = begun(3);
+        assert_eq!(t.step(Input::Pause), [Effect::Pause]);
+        assert_eq!(t.step(Input::Pause), []);
+        assert!(t.status().paused);
+        // Done while paused: on only when played again.
+        assert_eq!(t.step(done(1)), []);
+        assert_eq!(t.status().step, Some(0));
+        assert_eq!(t.step(Input::Resume), [Effect::Resume, perform(1, 2)]);
+        assert!(!t.status().paused);
+        assert_eq!(t.step(Input::Resume), []);
+        // Played again before it was done: it goes on with the step.
+        assert_eq!(t.step(Input::Pause), [Effect::Pause]);
+        assert_eq!(t.step(Input::Resume), [Effect::Resume]);
+        assert_eq!(t.step(done(2)), [perform(2, 3)]);
+        // Next and Back while paused move, the new step handed over held,
+        // and it stays paused; a step done before the move is not the new
+        // one's.
+        assert_eq!(t.step(Input::Pause), [Effect::Pause]);
+        assert_eq!(t.step(done(3)), []);
+        assert_eq!(t.step(Input::Back), [held(1, 4)]);
+        assert!(t.status().paused);
+        assert_eq!(t.step(Input::Resume), [Effect::Resume]);
+        assert_eq!(t.status().step, Some(1));
+        // Pause and Resume are a step's: none at the end of the tour.
+        assert_eq!(t.step(Input::Next), [perform(2, 5)]);
+        assert_eq!(t.step(Input::Next), [Effect::Halt(Stop::Finished), Effect::ClosePanel]);
+        assert_eq!(t.step(Input::Pause), []);
+        assert_eq!(t.step(Input::Resume), []);
+        // A new tour starts playing.
+        assert_eq!(t.step(Input::Start { hidden: false, settings_open: false }), [Effect::OpenPanel, perform(0, 6)]);
+    }
+
+    #[test]
+    fn a_second_start_and_a_stop_with_no_tour_do_nothing() {
+        let mut t = TourCore::new(2);
+        assert_eq!(t.step(Input::Stop(Stop::Panel)), []);
+        assert_eq!(t.step(done(0)), []);
+        assert_eq!(t.step(Input::Next), []);
+        assert_eq!(t.step(Input::Shown), []);
+        let mut t = begun(2);
+        assert_eq!(t.step(Input::Start { hidden: true, settings_open: true }), []);
+        assert_eq!(t.status().step, Some(0));
+        // No script, no tour.
+        let mut none = TourCore::new(0);
+        assert_eq!(none.step(Input::Start { hidden: false, settings_open: false }), []);
+        assert_eq!(none.phase(), Phase::Idle);
+    }
+
+    #[test]
+    fn the_status_says_where_it_is() {
+        let mut t = TourCore::new(4);
+        assert_eq!(t.status(), TourStatus { phase: "idle", step: None, steps: 4, paused: false });
+        t.step(Input::Start { hidden: true, settings_open: false });
+        assert_eq!(t.status(), TourStatus { phase: "starting", step: None, steps: 4, paused: false });
+        t.step(Input::Shown);
+        t.step(Input::Next);
+        t.step(Input::Pause);
+        assert_eq!(t.status(), TourStatus { phase: "step", step: Some(1), steps: 4, paused: true });
+        let json = serde_json::to_value(t.status()).unwrap();
+        assert_eq!(json, serde_json::json!({"phase": "step", "step": 1, "steps": 4, "paused": true}));
+        t.step(Input::Stop(Stop::Panel));
+        assert_eq!(t.status(), TourStatus { phase: "ending", step: None, steps: 4, paused: false });
+    }
+
+    /// Any run of inputs: the panel opens and closes in turn, a step is
+    /// always one of the script's and handed over under a new turn, held
+    /// exactly while the tour is paused, and at most one tour runs.
+    #[test]
+    fn any_run_of_inputs_holds_together() {
+        let mut seed: u64 = 7;
+        let mut rand = move |n: u64| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) % n
+        };
+        for _ in 0..200 {
+            let mut t = TourCore::new(5);
+            let mut showing = false;
+            let mut last_turn: u32 = 0;
+            for _ in 0..60 {
+                let input = match rand(9) {
+                    0 => Input::Start { hidden: rand(2) == 0, settings_open: rand(2) == 0 },
+                    1 => Input::Shown,
+                    2 => done(last_turn.saturating_sub(rand(2) as u32)),
+                    3 => Input::Next,
+                    4 => Input::Back,
+                    5 => Input::Pause,
+                    6 => Input::Resume,
+                    7 => Input::Stop(Stop::ALL[rand(11) as usize]),
+                    _ => Input::Hidden,
+                };
+                let before = t.phase();
+                let out = t.step(input);
+                for e in &out {
+                    match e {
+                        Effect::OpenPanel => {
+                            assert!(!showing, "{out:?}");
+                            showing = true;
+                        }
+                        Effect::ClosePanel => {
+                            assert!(showing, "{out:?}");
+                            showing = false;
+                        }
+                        Effect::Perform { step, turn, paused } => {
+                            assert!(*step < 5);
+                            assert_eq!(*turn, last_turn + 1);
+                            last_turn = *turn;
+                            assert_eq!(*paused, t.status().paused);
+                        }
+                        // Fritz quitting takes the panel with him.
+                        Effect::Halt(Stop::Quit) => showing = false,
+                        _ => {}
+                    }
+                }
+                if let Phase::Step(n) = t.phase() {
+                    assert!(n < 5);
+                    assert!(showing);
+                }
+                if matches!(t.phase(), Phase::Idle | Phase::Ending) {
+                    assert!(!t.status().paused);
+                }
+                if before == Phase::Idle && t.phase() != Phase::Idle {
+                    assert_eq!(out.first(), Some(&Effect::OpenPanel));
+                }
+            }
+        }
+    }
+}

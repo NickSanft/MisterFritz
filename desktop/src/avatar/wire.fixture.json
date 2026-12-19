@@ -158,6 +158,40 @@
     "left",
     "right"
   ],
+  "actNames": [
+    "bow",
+    "listen",
+    "read",
+    "write",
+    "watch",
+    "conjure",
+    "snap",
+    "pleased",
+    "alarmed",
+    "weary",
+    "cuff",
+    "cravat",
+    "glyphs"
+  ],
+  "tourPhases": [
+    "idle",
+    "starting",
+    "step",
+    "ending"
+  ],
+  "tourStops": [
+    "finished",
+    "panel",
+    "turn",
+    "reminder",
+    "pushToTalk",
+    "summon",
+    "park",
+    "hide",
+    "arrange",
+    "fullscreen",
+    "quit"
+  ],
   "debug": {
     "noReadyEnv": "FRITZ_PRETEND_AVATAR_NO_READY",
     "noReadyGlobal": "__FRITZ_AVATAR_NO_READY__",

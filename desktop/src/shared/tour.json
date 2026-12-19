@@ -1,0 +1,132 @@
+{
+  "about": "The tour (plans/20-demo-tour.md): its steps, read by the shell (tour.rs) and his page (src/shared/tour.ts), and held to both by their tests. Each step has an id, a title, a caption for the panel (or null), and what he says (line, or null), with {daypart}, {summon} and {talk} filled in: the time of day, and his prompt and push-to-talk keys (unbound: the words in unboundKeys). acts are played one after another; an act named for a mood (pleased, alarmed, weary) is shown as that mood, in his face too. cards are rung in turn, ringS seconds each, with a line each in cardCaptions; hop is the card he visits, and fallbackActs and fallbackCaption what the step does when it can't be shown. appear: he comes into view (the vanish run backwards, if he was hidden); leave: he goes back as he was. seconds is a step's own length, where it is longer than his acts and his words. A step lasts as long as the longest of those, and pauseS more; he says wordsPerSecond words a second. example is shown as one, never as his own. places are where else he answers, each named (placeNames) and marked on or in Settings (placeMarks), never a server, a person or an id. A step with no caption has its cards' lines or its places in the panel, or nothing.",
+  "pauseS": 2,
+  "wordsPerSecond": 2.5,
+  "ringS": 3,
+  "unboundKeys": {
+    "summon": "your prompt key",
+    "talk": "your push-to-talk key"
+  },
+  "steps": [
+    {
+      "id": "hello",
+      "title": "Hello",
+      "acts": ["bow"],
+      "appear": true,
+      "line": "Good {daypart}. I'm Fritz, your butler. Allow me to show you around.",
+      "caption": "Mister Fritz lives on your desktop, and in a few other places."
+    },
+    {
+      "id": "face",
+      "title": "His face",
+      "acts": ["pleased"],
+      "line": "No face to speak of, I'm afraid. I manage with punctuation.",
+      "caption": "His face is made of symbols. They smile, start and tire with his mood."
+    },
+    {
+      "id": "talk",
+      "title": "Talking to him",
+      "acts": ["listen"],
+      "line": "Press {summon} to write to me, or hold {talk} and simply speak.",
+      "caption": "The keys are yours to change in Settings › Hotkeys. Nothing is listening now."
+    },
+    {
+      "id": "read",
+      "title": "Reading",
+      "acts": ["read"],
+      "line": "Hand me a document and I'll read it for you.",
+      "caption": "When he reads a file or a page for you, he takes out his tome."
+    },
+    {
+      "id": "write",
+      "title": "Writing",
+      "acts": ["write"],
+      "line": "I keep notes, and I remember what matters to you.",
+      "caption": "He writes when he makes a note or remembers something."
+    },
+    {
+      "id": "conjure",
+      "title": "Conjuring",
+      "acts": ["conjure"],
+      "line": "Some tasks call for more hands than I was given.",
+      "caption": "When he searches or works something out, more hands appear."
+    },
+    {
+      "id": "time",
+      "title": "The time",
+      "acts": ["watch"],
+      "example": "Stretch your legs, 3:00 PM.",
+      "line": "Shall I remind you of something? I'm never late.",
+      "caption": "For example: Stretch your legs, 3:00 PM. Reminders show in his bubble like this."
+    },
+    {
+      "id": "study",
+      "title": "The study",
+      "acts": [],
+      "cards": ["clock", "weather", "desk", "agenda", "inbox"],
+      "cardCaptions": {
+        "clock": "The clock keeps the time, as you like it written.",
+        "weather": "The weather where you are, from Open-Meteo.",
+        "desk": "His desk, where he leaves you a note.",
+        "agenda": "Today's agenda, from your Google calendar.",
+        "inbox": "Your inbox: how much is waiting, never the mail itself."
+      },
+      "fallbackCaption": "The study's cards are off. Settings › Appearance shows them.",
+      "line": null,
+      "caption": null
+    },
+    {
+      "id": "hop",
+      "title": "The hop",
+      "acts": [],
+      "hop": "desk",
+      "seconds": 10,
+      "fallbackActs": ["snap"],
+      "fallbackCaption": "He goes to a card when he can see it. His desk card is covered, away or off just now.",
+      "line": "When I leave a note on my desk, I take it there myself.",
+      "caption": "He visits a card when he puts something on it."
+    },
+    {
+      "id": "elsewhere",
+      "title": "Elsewhere",
+      "acts": ["cuff"],
+      "places": ["discord", "web", "gw2", "google"],
+      "placeNames": {
+        "discord": "Discord",
+        "web": "The web chat",
+        "gw2": "Guild Wars 2",
+        "google": "Google"
+      },
+      "placeMarks": {
+        "on": "on",
+        "off": "in Settings"
+      },
+      "line": "I'm not only here. I keep a few other houses.",
+      "caption": null
+    },
+    {
+      "id": "moods",
+      "title": "Moods",
+      "acts": ["alarmed", "weary", "pleased"],
+      "line": "I have moods. Mostly composed.",
+      "caption": null
+    },
+    {
+      "id": "upClose",
+      "title": "Up close",
+      "acts": [],
+      "upClose": true,
+      "seconds": 24,
+      "line": null,
+      "caption": "His own body, built for him. Drag to turn him."
+    },
+    {
+      "id": "goodbye",
+      "title": "Goodbye",
+      "acts": ["bow"],
+      "leave": true,
+      "line": "That concludes the tour. Ring whenever you need me.",
+      "caption": "Show it again any time: Settings › Fritz › Give a tour."
+    }
+  ]
+}
