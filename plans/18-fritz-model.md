@@ -764,6 +764,33 @@ When an act says `place` with a card:
       - gpt-oss still begins with a tag, as with the old wording.
       - gpt-oss's own faults stood, as in round 1. Seven times in ten it asked the weight class of Twilight or Wages of Stars, both weapons, without calling a tool. It wrote one desk note as text, and once asked for its characters' names. Its one "bags" miss was the judge's: it writes "Mystic Coin" with narrow spaces.
       - Gemma called a tool on 5 of the 10 good-news and leak turns (`gw2_legendary` with no name, `save_memory`, the time), which the bench counts as the wrong tool; each still answered, with the mood wanted.
+    - **A deeper comparison, Gemma 4 with its thinking off and gpt-oss (19 December, on `045a498`).** The owner asked how good the replies are, how well each uses its tools, and how fast. 23 cases, five runs each, the brain stopped (23:44 to 23:59). The 12 new cases:
+      - the Incinerator, asked as the owner asked it on Discord, and on the desk with "the full list";
+      - the wallet, a price, and where an item is;
+      - a reminder and a price in one ask, and the reminders set;
+      - a sum, Tokyo's time, a fact and advice;
+      - achievements, which nothing can answer yet.
+
+      The bench's judge was put right after the run, from the saved replies: gpt-oss's narrow spaces, numbers in words ("three hundred"), the plan's new first line. The replies were then graded blind by one Claude grader, two runs of each case, the models' names hidden and their order shuffled.
+
+      | 115 turns each | Gemma 4, thinking off | gpt-oss |
+      |---|---|---|
+      | Right tool | 108 | 102 |
+      | Task done | 106 | 101 |
+      | Turn time: median, p90, slowest | 1.4 s, 4.9 s, 6.9 s | 2.3 s, 9.2 s, 24.9 s |
+      | GW2 answers, median | 1.7 s | 4.6 s |
+      | First words, median | 0.7 s | 2.1 s |
+      | Graded better, of 46 pairs | 31 | 6 (9 ties) |
+      | Correct, complete, voice (1 to 5) | 4.26, 4.24, 3.91 | 4.17, 4.17, 2.39 |
+      | Peak GPU memory | 9,680 MiB | 13,198 MiB |
+      | At 24k tokens: reading, writing | about 2,800 and 115 tokens a second | about 6,500 and 128 |
+
+      - gpt-oss reads and writes faster, but its thinking makes every turn slower.
+      - **Gemma** gave the whole plan when asked for "the full list", 5 of 5. Asked "how far away I am" on Discord, it still cut the plan 4 times in 5, keeping 9% to 52% of its lines. It said *Pride and Prejudice* was first published in 1817 (it was 1813), five times in five, searches or none. On good news it called a tool five times in five, harmlessly.
+      - **gpt-oss** asked a weapon's weight class without calling a tool 7 times in 15 (the Incinerator twice over, and Wages of Stars). Its reply to Tokyo's time was once a desk note's raw JSON, and it once said Ana had two bags she hasn't.
+      - In "remind me in 15 minutes to check the trading post, and tell me what a Glob of Ectoplasm sells for", gpt-oss asked the price first. The brain then refused the reminder five times in five, since GW2 was in the turn, and once gpt-oss said it was set. Gemma booked it first, five times in five.
+      - gpt-oss's voice was the grader's chief complaint: plain markdown lists, curt answers. It worked the sum out itself, rightly; Gemma called the calculator.
+      - Next, on the owner's say: the switch, or not. Whatever the model, the plan could be shown beneath his reply, as /gw2 legendary shows it, so that no model can cut it. And a reminder asked for in the same breath as a GW2 question might be allowed.
 
 Each slice gets the owner's checks in `plans/owner-checks.md`, as before.
 
