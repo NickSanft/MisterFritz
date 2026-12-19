@@ -52,6 +52,8 @@ describe("the control window's wire", () => {
     expect(CMD.setSetting).toBe(c.setSetting.name);
     expect(Object.keys(args.setSetting("avatar.lookatCursor", false))).toEqual(c.setSetting.args);
     expect(CMD.setParked).toBe(c.setParked.name);
+    expect(CMD.tourStart).toBe(c.tourStart.name);
+    expect(c.tourStart.args).toEqual([]);
     expect(Object.keys(args.setParked(true))).toEqual(c.setParked.args);
     expect(CMD.avatarStatus).toBe(c.status.name);
     expect(CMD.avatarModel).toBe(c.avatarModel.name);

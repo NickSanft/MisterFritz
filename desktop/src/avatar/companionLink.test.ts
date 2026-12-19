@@ -511,7 +511,7 @@ describe("the companion link's wire", () => {
     answering.now(true);
     expect(call).toHaveBeenCalledTimes(5);
     const main = readFileSync(fileURLToPath(new URL("./main.ts", import.meta.url)), "utf8");
-    expect(main).toContain("window.setInterval(() => answering.now(!turn.ended || speech.busy), 250);");
+    expect(main).toContain("window.setInterval(() => answering.now(!turn.ended || speech.busy || tour.active), 250);");
   });
 
   /** The shell's yes is `true` and nothing else; no answer is a no. */

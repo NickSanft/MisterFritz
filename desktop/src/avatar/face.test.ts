@@ -213,7 +213,7 @@ describe("the page's use of his face", () => {
   });
 
   it("shows the shown turn's mood while its bubble stands, from the paced tick", () => {
-    expect(tick).toContain("  face.set(mood());\n  face.tick(dt * 1000);\n");
+    expect(tick).toContain("  face.set(tour.mood ?? mood());\n  face.tick(dt * 1000);\n");
     expect(main).toContain("const mood = (): MoodName | null => (bubbleClock.standing && turn.apology === null ? turn.mood : null);");
     expect(main.split("face.set(").length - 1).toBe(1);
     expect(main.split("face.tick(").length - 1).toBe(1);

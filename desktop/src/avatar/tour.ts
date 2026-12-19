@@ -19,7 +19,7 @@
  *
  * A turn handed out anew (Back, or a step played again) begins it again.
  */
-import { TOUR, fill, stepSeconds, type Filling, type TourStep } from "../shared/tour";
+import { TOUR, fill, stepSeconds, type Daypart, type TourStep } from "../shared/tour";
 import type { MoodName } from "../shared/protocol";
 import { ACT_NAMES, type ActName } from "./acts";
 
@@ -27,16 +27,25 @@ import { ACT_NAMES, type ActName } from "./acts";
 export const TOUR_PREFIX = "tour-";
 export const tourTurn = (n: number): string => `${TOUR_PREFIX}${n}`;
 
-/** A step as the shell hands it: the step, its turn, whether it starts
- * held, and whether he says it aloud. */
+/** The person's own keys, as Settings has them: null for one not bound. */
+export interface TourKeys {
+  prompt: string | null;
+  ptt: string | null;
+}
+
+/** A step as the shell hands it (`tour_host.rs`'s `StepPayload`): the step,
+ * its turn, whether it starts held, whether he says it aloud, and the keys
+ * his line names. */
 export interface StepMessage {
   step: number;
   turn: number;
   paused: boolean;
   spoken: boolean;
+  keys: TourKeys;
 }
 
 const count = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+const key = (v: unknown): v is string | null => v === null || typeof v === "string";
 
 /** A step from the wire: null for anything else, or a step the script hasn't. */
 export function parseStep(v: unknown): StepMessage | null {
@@ -44,7 +53,9 @@ export function parseStep(v: unknown): StepMessage | null {
   const o = v as Record<string, unknown>;
   if (!count(o.step) || o.step >= TOUR.steps.length || !count(o.turn) || o.turn === 0) return null;
   if (typeof o.paused !== "boolean" || typeof o.spoken !== "boolean") return null;
-  return { step: o.step, turn: o.turn, paused: o.paused, spoken: o.spoken };
+  const k = o.keys as Record<string, unknown> | null | undefined;
+  if (typeof k !== "object" || k === null || !key(k.prompt) || !key(k.ptt)) return null;
+  return { step: o.step, turn: o.turn, paused: o.paused, spoken: o.spoken, keys: { prompt: k.prompt, ptt: k.ptt } };
 }
 
 /** The acts named for a mood, and the mood each is. */
@@ -63,8 +74,8 @@ export interface Begun {
 export interface TourDeps {
   /** How long an act runs on the model he wears, in seconds. */
   actSeconds: (act: ActName) => number;
-  /** The time of day and his keys, now. */
-  filling: () => Filling;
+  /** The time of day, now. */
+  daypart: () => Daypart;
 }
 
 export class Tour {
@@ -116,7 +127,7 @@ export class Tour {
   /** Begin the step the shell hands over: what to show, and what to say. */
   perform(m: StepMessage): Begun {
     const step = TOUR.steps[m.step]!;
-    const said = step.line === null ? null : fill(step.line, this.deps.filling());
+    const said = step.line === null ? null : fill(step.line, { daypart: this.deps.daypart(), keys: m.keys });
     const acts = step.acts.filter(isAct);
     this.on = { n: m.turn, step, acts, seconds: stepSeconds(step, said, (a) => (isAct(a) ? this.secondsOf(a) : 0)), said };
     this.t = 0;

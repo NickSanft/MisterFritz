@@ -12,7 +12,8 @@
 //!
 //! The steps are `src/shared/tour.json`, which his page reads too.
 
-// Carried out from T2 on: until then only the tests use it.
+// Some of it is for the panel and the study (T3, T4): only the tests read
+// that yet.
 #![cfg_attr(not(test), allow(dead_code))]
 
 use serde::{Deserialize, Serialize};
@@ -104,12 +105,14 @@ pub enum Stop {
     Arrange,
     /// A fullscreen app (the wallpaper's own check).
     Fullscreen,
+    /// His window closed under it (a page the watchdog closed).
+    Window,
     /// Fritz quitting.
     Quit,
 }
 
 impl Stop {
-    pub const ALL: [Stop; 11] = [
+    pub const ALL: [Stop; 12] = [
         Stop::Finished,
         Stop::Panel,
         Stop::Turn,
@@ -120,15 +123,32 @@ impl Stop {
         Stop::Hide,
         Stop::Arrange,
         Stop::Fullscreen,
+        Stop::Window,
         Stop::Quit,
     ];
 
     /// Whether he is hidden again, if the tour showed him. Not for his real
     /// business, which needs him on screen (a turn, a reminder, his keys,
     /// Arrange); nor for the person's own Hide or park, which hides him
-    /// already; nor as Fritz quits.
+    /// already; nor as Fritz quits. A window closed under it opens again as
+    /// the person had him.
     fn hides_him_again(self) -> bool {
-        matches!(self, Stop::Finished | Stop::Panel | Stop::Fullscreen)
+        matches!(self, Stop::Finished | Stop::Panel | Stop::Fullscreen | Stop::Window)
+    }
+
+    /// His real business, which needs him on screen.
+    fn needs_him(self) -> bool {
+        matches!(self, Stop::Turn | Stop::Reminder | Stop::PushToTalk | Stop::Summon | Stop::Arrange)
+    }
+
+    /// A stop his page may ask for: what only it hears of (a turn asked at
+    /// the desk, a reminder come due).
+    pub fn from_page(why: &str) -> Option<Stop> {
+        match why {
+            "turn" => Some(Stop::Turn),
+            "reminder" => Some(Stop::Reminder),
+            _ => None,
+        }
     }
 }
 
@@ -165,6 +185,9 @@ pub enum Effect {
     ShowHim,
     /// Hide him again, as he was; the shell answers with [`Input::Hidden`].
     HideHim,
+    /// He is no longer to be hidden again: his page stops vanishing and he
+    /// comes back whole, for the person's business that needs him.
+    StayShown,
     /// Settings lies over his cards: out of the way, and back where it was.
     HideSettings,
     RestoreSettings,
@@ -217,6 +240,17 @@ impl TourCore {
 
     pub fn phase(&self) -> Phase {
         self.phase
+    }
+
+    /// Whether he is shown only for the tour, and the person's Hide is still
+    /// theirs: the state file keeps him hidden meanwhile, so a crash or a
+    /// quit mid-tour leaves him as they had him.
+    pub fn keeps_hidden(&self) -> bool {
+        match self.phase {
+            Phase::Idle => false,
+            Phase::Starting | Phase::Step(_) => self.showed_him,
+            Phase::Ending => true,
+        }
     }
 
     pub fn status(&self) -> TourStatus {
@@ -275,12 +309,25 @@ impl TourCore {
                     vec![Effect::Resume]
                 }
             }
-            // He is hidden again; or, before he is, something of the
-            // person's own (a turn, his keys, Hide, quitting) has him as it
-            // wants him, and the tour has nothing left to put back.
-            (Phase::Ending, Input::Hidden | Input::Stop(_)) => {
+            // He is hidden again.
+            (Phase::Ending, Input::Hidden) => {
                 self.phase = Phase::Idle;
                 Vec::new()
+            }
+            // A stop that would hide him again anyway (a fullscreen app
+            // parking him, say): he goes on being hidden as the person had
+            // him, and the shell still answers Hidden.
+            (Phase::Ending, Input::Stop(why)) if why.hides_him_again() => Vec::new(),
+            // Before he is, something of the person's own has him as it wants
+            // him: on screen for his real business, which stops the vanish;
+            // else hidden or going, and the tour has nothing left to do.
+            (Phase::Ending, Input::Stop(why)) => {
+                self.phase = Phase::Idle;
+                if why.needs_him() {
+                    vec![Effect::StayShown]
+                } else {
+                    Vec::new()
+                }
             }
             // A second Start, a step done that isn't the turn in hand (its
             // page was behind), Shown or Hidden out of turn, a stop with no
@@ -473,7 +520,18 @@ mod tests {
             assert_eq!(t.step(Input::Stop(Stop::Panel)), [Effect::Halt(Stop::Panel), Effect::ClosePanel, Effect::HideHim]);
             assert_eq!(t.phase(), Phase::Ending);
             // Nothing is put back twice: the tour has nothing left to undo.
-            assert_eq!(t.step(Input::Stop(why)), [], "{why:?}");
+            // His real business has him back whole; the rest hide him anyway.
+            let needs = matches!(why, Stop::Turn | Stop::Reminder | Stop::PushToTalk | Stop::Summon | Stop::Arrange);
+            let want: &[Effect] = if needs { &[Effect::StayShown] } else { &[] };
+            assert_eq!(t.step(Input::Stop(why)), want, "{why:?}");
+            assert_eq!(why.needs_him(), needs, "{why:?}");
+            // One that would hide him again anyway leaves him going, the
+            // person's Hide kept, until the shell says he is hidden.
+            if why.hides_him_again() {
+                assert_eq!(t.phase(), Phase::Ending, "{why:?}");
+                assert!(t.keeps_hidden(), "{why:?}");
+                assert_eq!(t.step(Input::Hidden), []);
+            }
             assert_eq!(t.phase(), Phase::Idle, "{why:?}");
             assert_eq!(t.step(Input::Start { hidden: false, settings_open: false }), [Effect::OpenPanel, perform(0, 2)]);
         }
@@ -516,7 +574,7 @@ mod tests {
                             want.push(Effect::RestoreSettings);
                         }
                     }
-                    let again = hidden && matches!(why, Stop::Finished | Stop::Panel | Stop::Fullscreen);
+                    let again = hidden && matches!(why, Stop::Finished | Stop::Panel | Stop::Fullscreen | Stop::Window);
                     if again {
                         want.push(Effect::HideHim);
                     }
@@ -534,11 +592,44 @@ mod tests {
     }
 
     #[test]
+    fn the_state_file_keeps_him_hidden_while_the_tour_shows_him() {
+        let mut t = TourCore::new(2);
+        assert!(!t.keeps_hidden());
+        t.step(Input::Start { hidden: true, settings_open: false });
+        assert!(t.keeps_hidden(), "starting");
+        t.step(Input::Shown);
+        assert!(t.keeps_hidden(), "a step");
+        t.step(Input::Stop(Stop::Panel));
+        assert!(t.keeps_hidden(), "going");
+        t.step(Input::Hidden);
+        assert!(!t.keeps_hidden(), "hidden again");
+        // Shown when it began: nothing to keep.
+        let mut t = TourCore::new(2);
+        t.step(Input::Start { hidden: false, settings_open: false });
+        assert!(!t.keeps_hidden());
+        // Left on screen for his real business: he is shown now.
+        let mut t = TourCore::new(2);
+        t.step(Input::Start { hidden: true, settings_open: false });
+        t.step(Input::Shown);
+        t.step(Input::Stop(Stop::Turn));
+        assert!(!t.keeps_hidden());
+    }
+
+    #[test]
+    fn the_page_asks_only_for_what_only_it_hears_of() {
+        assert_eq!(Stop::from_page("turn"), Some(Stop::Turn));
+        assert_eq!(Stop::from_page("reminder"), Some(Stop::Reminder));
+        for other in ["quit", "panel", "finished", "hide", "Turn", ""] {
+            assert_eq!(Stop::from_page(other), None, "{other}");
+        }
+    }
+
+    #[test]
     fn his_real_business_leaves_him_on_screen() {
         for why in [Stop::Turn, Stop::Reminder, Stop::PushToTalk, Stop::Summon, Stop::Arrange, Stop::Park, Stop::Hide, Stop::Quit] {
             assert!(!why.hides_him_again(), "{why:?}");
         }
-        for why in [Stop::Finished, Stop::Panel, Stop::Fullscreen] {
+        for why in [Stop::Finished, Stop::Panel, Stop::Fullscreen, Stop::Window] {
             assert!(why.hides_him_again(), "{why:?}");
         }
     }
@@ -662,7 +753,7 @@ mod tests {
                     4 => Input::Back,
                     5 => Input::Pause,
                     6 => Input::Resume,
-                    7 => Input::Stop(Stop::ALL[rand(11) as usize]),
+                    7 => Input::Stop(Stop::ALL[rand(12) as usize]),
                     _ => Input::Hidden,
                 };
                 let before = t.phase();
@@ -694,6 +785,9 @@ mod tests {
                 }
                 if matches!(t.phase(), Phase::Idle | Phase::Ending) {
                     assert!(!t.status().paused);
+                }
+                if t.phase() == Phase::Idle {
+                    assert!(!t.keeps_hidden());
                 }
                 if before == Phase::Idle && t.phase() != Phase::Idle {
                     assert_eq!(out.first(), Some(&Effect::OpenPanel));

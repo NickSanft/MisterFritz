@@ -52,7 +52,8 @@ pub fn next(avatar: &Avatar, standing: Option<OverlayRect>, owner_parked: bool) 
 /// Save the shell's state into the settings, if it changed.
 pub fn save_now(app: &AppHandle) {
     let standing = crate::overlay_windows::standing(app);
-    let owner_parked = crate::overlay_windows::owner_parked(app);
+    // Shown only for a tour, he is still hidden as the person had him.
+    let owner_parked = crate::overlay_windows::owner_parked(app) || crate::tour_host::showing_him();
     settings::update(|s| s.avatar = next(&s.avatar, standing, owner_parked));
 }
 

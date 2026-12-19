@@ -21,7 +21,8 @@
  *   the card's new frame follows it within milliseconds, long before he
  *   asks.
  *   If it shows nothing new within WAIT_S of his arrival (the tool refused,
- *   say), he goes home without.
+ *   say), he goes home without. On a visit only to show a card (the tour,
+ *   plan 20), nothing is placed: he snaps over it once he is whole.
  * - Home the same way: gone, the frames, `avatar_visit_home`, moved, the
  *   frames, shown, back.
  * - A new turn sends him home: before he has gone, the visit just ends.
@@ -85,6 +86,9 @@ export interface HopFrame {
   whole: boolean;
   /** The act he is at. */
   doing: ActName | null;
+  /** The turn's visit only shows the card (the tour): nothing is to be
+   * placed on it. */
+  show?: boolean;
 }
 
 /** What a card shows that he would have placed: his desk's note's time,
@@ -311,7 +315,7 @@ export class Hop {
       case "atCard":
         this.atS += f.dt;
         if (!this.homeward) {
-          const placed = this.marks.get(v.card) !== this.before;
+          const placed = f.show === true || this.marks.get(v.card) !== this.before;
           if (this.gestured) this.homeward = true;
           else if (this.gesturing === null) {
             if (placed && f.whole) this.play(f.turn);

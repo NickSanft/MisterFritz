@@ -21,7 +21,7 @@ import {
   WIDGET_SIZES_EVENT, WIZARD, arrange,
   autostartStatus, avatarModel, avatarStatus, brainHostStatus, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, getSettings, hearingStatus, gw2Ask,
   getTokenPresent, hotkeysBound, mouseHookStatus, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseLayoutView,
-  lookForUpdate, parseSection, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, unplaceWidget,
+  lookForUpdate, parseSection, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, startTour, unplaceWidget,
   updateFritz, updateStatus, voiceStatus, widgetLayoutView, type AutostartStatus, type BrainHost, type ControlSettings, type HookStatus, type HotkeyAction, type HotkeysBound, type LayoutView,
   type ModelInfo, type UpdateStatus,
 } from "./api";
@@ -45,7 +45,7 @@ import { Voice, type FetchProps } from "./sections/Voice";
 import type { BrainProps } from "./sections/Brain";
 import { openPage } from "./setup";
 import { createSetup } from "./setupStore";
-import { CLICKS_DESC, hookLine, orPress, standing } from "./view";
+import { CLICKS_DESC, TOUR_DESC, hookLine, orPress, standing } from "./view";
 import type { WizardStep } from "./firstRun";
 import { Wizard } from "./Wizard";
 import { wearTheme } from "./wear";
@@ -526,6 +526,15 @@ export function App(): JSX.Element {
                   Arrange…
                 </button>
               </Row>
+              {/* A debug build's alone until the tour is done (plan 20, T5);
+                  the shell refuses it in any other. */}
+              <Show when={import.meta.env.DEV}>
+                <Row title="Give a tour" desc={TOUR_DESC}>
+                  <button type="button" class="btn btn-secondary" disabled={!status()} onClick={() => attempt("give a tour", startTour)}>
+                    Give a tour
+                  </button>
+                </Row>
+              </Show>
               <Row title="His eyes follow the cursor" desc="His head turns a little toward it too.">
                 <Toggle
                   ariaLabel="His eyes follow the cursor"

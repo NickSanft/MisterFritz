@@ -150,6 +150,7 @@ pub fn start(app: AppHandle) {
                 // is then, not as it was when this tick began.
                 match crate::overlay_windows::set_covered(&app, covering.is_some()) {
                     Some(true) => {
+                        crate::tour_host::stop(&app, crate::tour::Stop::Fullscreen);
                         let by = covering.as_deref().unwrap_or("?");
                         tracing::info!(by, "Fritz's monitor is covered: parking him");
                     }

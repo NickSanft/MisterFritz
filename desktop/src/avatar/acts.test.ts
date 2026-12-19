@@ -404,8 +404,8 @@ describe("his page", () => {
     const direct = of("function direct(", "\n}\n");
     for (const said of [
       "if (!seen && isUp(status)) {\n    seen = true;\n    director.greet(FIRST_BOW_S);",
-      "listening: listening(),", "work: hop.gesture ?? work ?? (bubbleClock.standing ? turn.act : null),", "turn: rehearsal ? rehearsed : turn.turnId,", "motion: motionFactor,",
-      "mood: mood(),", "const busy = !turn.ended || speech.busy;", "    busy,\n    alone: !busy && !bubbleClock.standing && !arranging(),",
+      "listening: listening(),", "work: hop.gesture ?? work ?? (tour.active ? tour.act : bubbleClock.standing ? turn.act : null),", "turn: rehearsal ? rehearsed : (tour.turn ?? turn.turnId),", "motion: motionFactor,",
+      "mood: tour.active ? null : mood(),", "const busy = !turn.ended || speech.busy || tour.active;", "    busy,\n    alone: !busy && !bubbleClock.standing && !arranging(),",
       "room: roomBeside(window.innerWidth, window.innerHeight),", "playing: a.playing,",
       "if (act !== undefined) a.play(act && { clip: clips[act], ...ACTS[act] });",
     ]) expect(direct).toContain(said);
@@ -420,8 +420,8 @@ describe("his page", () => {
     expect(main).toContain('companion.on("reminder", (frame) => reminders.hear(frame.schedule_id, frame.text));');
     const tick = of("const loop = new PacedLoop(", "}, FPS);");
     expect(tick).toContain(
-      "  const due = reminders.tick(dt, { turnId: turn.turnId, ended: turn.ended, speaking: speech.busy, standing: bubbleClock.standing });\n" +
-      '  if (due) apply({ kind: "reminder", ...due });\n');
+      "  const due = reminders.tick(dt, { turnId: turn.turnId, ended: turn.ended, speaking: speech.busy && !tour.active, standing: bubbleClock.standing });\n" +
+      '  if (due) {\n    stopTour("reminder");\n    apply({ kind: "reminder", ...due });\n  }\n');
     expect(tick.indexOf("reminders.tick")).toBeLessThan(tick.indexOf("direct(dt, actor)"));
     expect(of("function apply(", "\n}\n")).toContain("bubbleClock.end(chars, isReminder(turn.turnId) ? REMINDER_HOLD_MS : 0);");
   });

@@ -10,7 +10,7 @@ import script from "./tour.json";
 export const TOUR_PHASES = ["idle", "starting", "step", "ending"] as const;
 export type TourPhase = (typeof TOUR_PHASES)[number];
 export const TOUR_STOPS = [
-  "finished", "panel", "turn", "reminder", "pushToTalk", "summon", "park", "hide", "arrange", "fullscreen", "quit",
+  "finished", "panel", "turn", "reminder", "pushToTalk", "summon", "park", "hide", "arrange", "fullscreen", "window", "quit",
 ] as const;
 export type TourStop = (typeof TOUR_STOPS)[number];
 

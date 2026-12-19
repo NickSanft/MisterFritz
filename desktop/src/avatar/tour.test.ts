@@ -3,17 +3,18 @@
  * performed on a fake clock.
  */
 import { describe, expect, it } from "vitest";
-import { TOUR, bubbleLines, stepSeconds, type Filling } from "../shared/tour";
+import { TOUR, bubbleLines, stepSeconds } from "../shared/tour";
 import type { ActName } from "./acts";
-import { TOUR_PREFIX, Tour, parseStep, tourTurn, type StepMessage } from "./tour";
+import { TOUR_PREFIX, Tour, parseStep, tourTurn, type StepMessage, type TourKeys } from "./tour";
 import { isLocal } from "./state";
+import fixture from "./wire.fixture.json";
 
 const SECONDS: Partial<Record<ActName, number>> = { bow: 2, listen: 1, read: 7, pleased: 2.5, alarmed: 2.5, weary: 4, watch: 5, cuff: 3.5, snap: 4 };
 const actSeconds = (a: ActName): number => SECONDS[a] ?? 3;
-const FILLING: Filling = { daypart: "evening", keys: { prompt: "Ctrl+Alt+F", ptt: "Ctrl+Alt+V" } };
-const tour = (): Tour => new Tour({ actSeconds, filling: () => FILLING });
+const KEYS: TourKeys = { prompt: "Ctrl+Alt+F", ptt: "Ctrl+Alt+V" };
+const tour = (): Tour => new Tour({ actSeconds, daypart: () => "evening" });
 const index = (id: string): number => TOUR.steps.findIndex((s) => s.id === id);
-const msg = (id: string, turn: number, more: Partial<StepMessage> = {}): StepMessage => ({ step: index(id), turn, paused: false, spoken: true, ...more });
+const msg = (id: string, turn: number, more: Partial<StepMessage> = {}): StepMessage => ({ step: index(id), turn, paused: false, spoken: true, keys: KEYS, ...more });
 
 /** Run `t` on until it tells a step done, `dt` at a time: the turn and when. */
 function runToDone(t: Tour, dt = 0.1, away = () => false, limit = 120): { turn: number; at: number } | null {
@@ -26,16 +27,24 @@ function runToDone(t: Tour, dt = 0.1, away = () => false, limit = 120): { turn: 
 
 describe("a step from the shell", () => {
   it("is read strictly", () => {
-    expect(parseStep({ step: 0, turn: 1, paused: false, spoken: true })).toEqual({ step: 0, turn: 1, paused: false, spoken: true });
-    expect(parseStep({ step: 12, turn: 99, paused: true, spoken: false })).toEqual({ step: 12, turn: 99, paused: true, spoken: false });
+    const keys = { prompt: "Ctrl+Alt+F", ptt: null };
+    expect(parseStep({ step: 0, turn: 1, paused: false, spoken: true, keys })).toEqual({ step: 0, turn: 1, paused: false, spoken: true, keys });
+    expect(parseStep({ step: 12, turn: 99, paused: true, spoken: false, keys: KEYS, more: 1 })).toEqual({ step: 12, turn: 99, paused: true, spoken: false, keys: KEYS });
+    // The shell's own sample (tour_host.rs) reads as it is.
+    expect(parseStep(fixture.tourStepSample)).toEqual(fixture.tourStepSample);
     for (const bad of [
       null, 3, "x", {},
-      { step: 13, turn: 1, paused: false, spoken: true }, // the script has 13
-      { step: -1, turn: 1, paused: false, spoken: true },
-      { step: 0.5, turn: 1, paused: false, spoken: true },
-      { step: 0, turn: 0, paused: false, spoken: true }, // turns count from 1
-      { step: 0, turn: 1, paused: "no", spoken: true },
-      { step: 0, turn: 1, paused: false },
+      { step: 0, turn: 1, paused: false, spoken: true }, // no keys
+      { step: 0, turn: 1, paused: false, spoken: true, keys: null },
+      { step: 0, turn: 1, paused: false, spoken: true, keys: { prompt: "Ctrl+Alt+F" } },
+      { step: 0, turn: 1, paused: false, spoken: true, keys: { prompt: 3, ptt: null } },
+      { step: 0, turn: 1, paused: false, spoken: true, keys: { prompt: null, ptt: false } },
+      { step: 13, turn: 1, paused: false, spoken: true, keys: KEYS }, // the script has 13
+      { step: -1, turn: 1, paused: false, spoken: true, keys: KEYS },
+      { step: 0.5, turn: 1, paused: false, spoken: true, keys: KEYS },
+      { step: 0, turn: 0, paused: false, spoken: true, keys: KEYS }, // turns count from 1
+      { step: 0, turn: 1, paused: "no", spoken: true, keys: KEYS },
+      { step: 0, turn: 1, paused: false, keys: KEYS },
     ]) {
       expect(parseStep(bad), JSON.stringify(bad)).toBeNull();
     }
@@ -61,7 +70,7 @@ describe("a step performed", () => {
     });
     expect(t.active).toBe(true);
     expect(t.turn).toBe("tour-3");
-    // The time of day comes from the filling.
+    // The time of day comes from his page's clock.
     expect(t.perform(msg("hello", 4)).bubble).toMatch(/^Good evening\. /);
   });
 
@@ -143,7 +152,7 @@ describe("a step done", () => {
   it("is told once, when its time is up", () => {
     for (const s of TOUR.steps) {
       const t = tour();
-      const b = t.perform({ step: TOUR.steps.indexOf(s), turn: 5, paused: false, spoken: true });
+      const b = t.perform({ step: TOUR.steps.indexOf(s), turn: 5, paused: false, spoken: true, keys: KEYS });
       const want = stepSeconds(s, b.say, (a) => actSeconds(a as ActName));
       const done = runToDone(t);
       expect(done?.turn, s.id).toBe(5);
@@ -222,7 +231,7 @@ describe("a step done", () => {
   });
 
   it("times an act it can't play as none", () => {
-    const t = new Tour({ actSeconds: () => Number.NaN, filling: () => FILLING });
+    const t = new Tour({ actSeconds: () => Number.NaN, daypart: () => "evening" });
     const b = t.perform(msg("read", 1));
     const done = runToDone(t);
     // His words alone, and the pause.
@@ -230,7 +239,7 @@ describe("a step done", () => {
     expect(done!.at).toBeGreaterThanOrEqual(want - 1e-9);
     expect(done!.at).toBeLessThan(want + 0.11);
     expect(t.act).toBe("read");
-    const u = new Tour({ actSeconds: () => -5, filling: () => FILLING });
+    const u = new Tour({ actSeconds: () => -5, daypart: () => "evening" });
     u.perform(msg("moods", 1));
     expect(u.act).toBe("pleased"); // none has any time: the last, held
     expect(runToDone(u)!.at).toBeGreaterThanOrEqual(stepSeconds(TOUR.steps[index("moods")]!, "I have moods. Mostly composed.", () => 0) - 1e-9);

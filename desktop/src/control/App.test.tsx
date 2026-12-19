@@ -196,6 +196,23 @@ describe("the control window", () => {
     expect(toggle).toBeDisabled();
   });
 
+  it("gives a tour from Fritz's section, and says why one is refused", async () => {
+    answers.tour_start = () => null;
+    const view = render(() => <App />);
+    const button = () => view.getByRole("button", { name: "Give a tour" });
+    await waitFor(() => expect(button()).toBeEnabled());
+    fireEvent.click(button());
+    await waitFor(() => expect(asked("tour_start")).toHaveLength(1));
+    expect(asked("tour_start")[0].args).toEqual({});
+    answers.tour_start = () => {
+      throw "Fritz is being arranged: lock him in place first.";
+    };
+    fireEvent.click(button());
+    await waitFor(() => expect(view.container.querySelector(".problem")).toHaveTextContent(
+      "Couldn't give a tour: Fritz is being arranged: lock him in place first.",
+    ));
+  });
+
   it("says a refused Start with Windows in the banner, the switch as it was", async () => {
     answers.set_autostart = () => {
       throw "couldn't save the shortcut: Access is denied.";

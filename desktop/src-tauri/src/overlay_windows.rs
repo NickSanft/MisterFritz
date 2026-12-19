@@ -478,6 +478,11 @@ pub fn set_covered(app: &AppHandle, covered: bool) -> Option<bool> {
     Some(on)
 }
 
+/// The cover watch has him parked, for a fullscreen app or the lock screen.
+pub fn stood_aside(app: &AppHandle) -> bool {
+    shared(app).is_some_and(|s| s.cover_parked.load(Ordering::SeqCst))
+}
+
 /// Hidden by the owner, which is what the state file keeps (a park by the
 /// cover watch is not: he comes back when the fullscreen app goes).
 pub fn owner_parked(app: &AppHandle) -> bool {
@@ -552,6 +557,8 @@ pub fn on_window_event(app: &AppHandle, event: &WindowEvent) {
         WindowEvent::Destroyed => {
             forget(&shared);
             let _ = step(app, Input::Destroyed);
+            // A tour on has no page to play it now (plan 20).
+            crate::tour_host::stop(app, crate::tour::Stop::Window);
         }
         // The study circle follows him (wallpaper.rs).
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => crate::wallpaper::poke(),

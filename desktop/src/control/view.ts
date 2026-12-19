@@ -15,6 +15,10 @@ export { onThisPc } from "../shared/companion";
 export const CLICKS_DESC =
   "Double-click him to ask him something; right-click him for his menu. A click on his body is his and never reaches the window behind; around him, clicks go through. While he's on screen, Fritz watches the mouse buttons across the desktop to tell a click on him from one beside him. He keeps no record of where you click.";
 
+/** What *Give a tour* does (plan 20). */
+export const TOUR_DESC =
+  "He shows you what he can do in about two minutes, then goes back as he was. Your keys, a question, Hide or Arrange stop it.";
+
 /** What *Start with Windows* does. */
 export const AUTOSTART_DOES = "When you sign in to Windows, he starts as he was left, shown or hidden.";
 

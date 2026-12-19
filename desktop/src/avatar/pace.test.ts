@@ -213,7 +213,7 @@ describe("his page", () => {
     expect(tick.endsWith(`
   // A fixed rate, if diagnostics.render sets one, once a frame is drawn.
   loop.setFps(render.fps ?? pace.tick(dt, {
-    turn: !turn.ended,
+    turn: !turn.ended || tour.active,
     bubble: bubbleClock.moving,
     mouth: speech.busy || mouth > 0 || murmur > 0,
     mood: face.easing,

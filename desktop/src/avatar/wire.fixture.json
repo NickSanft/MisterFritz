@@ -24,6 +24,13 @@
     "wallpaperCovered": "wallpaper:covered",
     "wallpaperFritz": "wallpaper:fritz",
     "wallpaperPortal": "wallpaper:portal",
+    "tourStep": "tour:step",
+    "tourPause": "tour:pause",
+    "tourResume": "tour:resume",
+    "tourHalt": "tour:halt",
+    "tourAppear": "tour:appear",
+    "tourLeave": "tour:leave",
+    "tourStay": "tour:stay",
     "widgetSeen": "widget:seen",
     "widgetGone": "widget:gone",
     "wallpaperScreen": "wallpaper:screen",
@@ -190,8 +197,23 @@
     "hide",
     "arrange",
     "fullscreen",
+    "window",
     "quit"
   ],
+  "tourPageStops": [
+    "turn",
+    "reminder"
+  ],
+  "tourStepSample": {
+    "step": 2,
+    "turn": 5,
+    "paused": true,
+    "spoken": true,
+    "keys": {
+      "prompt": "Ctrl+Alt+F",
+      "ptt": null
+    }
+  },
   "debug": {
     "noReadyEnv": "FRITZ_PRETEND_AVATAR_NO_READY",
     "noReadyGlobal": "__FRITZ_AVATAR_NO_READY__",
@@ -612,6 +634,30 @@
     "promptReady": {
       "name": "prompt_ready",
       "args": []
+    },
+    "tourStart": {
+      "name": "tour_start",
+      "args": []
+    },
+    "tourStepDone": {
+      "name": "avatar_tour_step_done",
+      "args": [
+        "instance",
+        "turn"
+      ]
+    },
+    "tourStop": {
+      "name": "avatar_tour_stop",
+      "args": [
+        "instance",
+        "why"
+      ]
+    },
+    "tourGone": {
+      "name": "avatar_tour_gone",
+      "args": [
+        "instance"
+      ]
     }
   },
   "cursorKeys": [

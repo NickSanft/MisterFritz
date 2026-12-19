@@ -49,6 +49,7 @@ class Page {
   motion = 1;
   canVanish = true;
   doing: ActName | null = null;
+  show = false;
   /** What the shell was sent, in order. */
   readonly sent: [string, unknown][] = [];
   /** Each frame as main.ts asks before drawing it: none of him in it, and
@@ -93,6 +94,7 @@ class Page {
       vanished: d.vanished,
       whole: d.whole,
       doing: this.doing,
+      show: this.show,
     });
   }
 
@@ -253,6 +255,23 @@ describe("his hop to a card", () => {
     page.hop.heard("desk", desk("12:05"));
     page.frames(30);
     expect([page.hop.gesture, page.hop.gone]).toEqual([null, true]);
+  });
+
+  it("snaps over a card he only shows, with nothing placed, once he is whole", async () => {
+    page.hop.heard("desk", desk("12:00"));
+    page.show = true;
+    await page.atCard(4);
+    expect(page.hop.gesture, "not until he is whole").toBeNull();
+    const frames = page.until(() => page.hop.gesture !== null);
+    expect(page.dissolve.whole).toBe(true);
+    expect(frames * FRAME).toBeLessThan(WAIT_S);
+    page.doing = GESTURE;
+    page.frame();
+    page.doing = null;
+    page.frame();
+    page.until(() => page.sent.length > 0);
+    expect(page.take()).toEqual([[VISIT_HOME_CMD, { instance: INSTANCE, gen: 4 }]]);
+    expect(page.hop.gesture, "once").toBeNull();
   });
 
   it("goes for a card never heard from, and for any card's change", async () => {
@@ -600,26 +619,26 @@ describe("his page's hop", () => {
     expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     const told = of("  hop.tick({", "  });");
-    for (const said of ["turn: rehearsal ? rehearsed : turn.turnId,", "live: rehearsal ? true : !turn.ended,",
-      'place: rehearsal ? "desk" : turn.place,', "motion: motionFactor,",
+    for (const said of ["turn: rehearsal ? rehearsed : (tour.turn ?? turn.turnId),", "live: rehearsal ? true : tour.active || !turn.ended,",
+      'place: rehearsal ? "desk" : tour.active ? tour.place : turn.place,', "show: tour.active,", "motion: motionFactor,",
       "canVanish: dissolve !== null,", "vanished,", "whole: dissolve?.whole ?? true,", "doing: director.current,"]) {
       expect(told).toContain(said);
     }
     const vanish = of("function vanish(", "\n}\n");
     expect(vanish).toContain('const way = motionFactor >= MOTION_LEVELS.rich ? "dissolve" : "fade";\n' +
-      "  if (hop.takeSnap()) d.jump(false);\n  if (hop.gone) d.out(way);\n  else d.back(way);\n  d.tick(dt);");
+      "  if (hop.takeSnap()) d.jump(false);\n  if (hop.gone || tourLeaving) d.out(way);\n  else d.back(way);\n  d.tick(dt);");
     expect(main.split("vanish(dt)").length - 1).toBe(1);
   });
 
   it("has his eyes on the card while he is at it, and his gesture before any other work", () => {
     expect(tick).toContain("const look = hop.look ?? (cursorFrame && lookFor(cursorFrame, actor));\n    if (look) actor.setLook(look);");
-    expect(of("function direct(", "\n}\n")).toContain("work: hop.gesture ?? work ?? (bubbleClock.standing ? turn.act : null),");
+    expect(of("function direct(", "\n}\n")).toContain("work: hop.gesture ?? work ?? (tour.active ? tour.act : bubbleClock.standing ? turn.act : null),");
   });
 
   it("makes his dissolve for each model before he is drawn, and lets the old one go first", () => {
     const load = of("async function loadActor(", "\n}\n");
     const order = ["dissolve?.dispose();", "dissolve = null;", "scene.remove(old.vrm.scene);", "dress(next);",
-      "scene.add(next.vrm.scene);", "dissolve = dissolveFor(next);", "if (hop.gone) dissolve?.jump(true);", "fit();",
+      "scene.add(next.vrm.scene);", "dissolve = dissolveFor(next);", "if (hop.gone || tourLeaving) dissolve?.jump(true);", "fit();",
       "await reportLoaded("];
     const at = order.map((s) => load.indexOf(s));
     expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true);

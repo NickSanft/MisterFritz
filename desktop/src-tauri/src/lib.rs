@@ -46,6 +46,7 @@ mod secrets;
 mod settings;
 mod setup;
 mod tour;
+mod tour_host;
 mod tray;
 mod tts_phonemize;
 mod tts_tokens;
@@ -72,6 +73,7 @@ use overlay_machine::{
     HandshakeStage, ModeRequest, OverlayRect, OverlayStatus, Refusal, BAD_STAGE, OVERLAY_LABEL,
 };
 use settings::Settings;
+use tour::Stop;
 
 /// The largest VRM the page is handed. VRoid exports are 5–50 MB.
 const MAX_VRM_BYTES: u64 = 256 * 1024 * 1024;
@@ -231,6 +233,8 @@ fn leave(app: &AppHandle, why: &str, last: impl FnOnce() + Send + 'static) {
     if QUITTING.swap(true, Ordering::SeqCst) {
         return;
     }
+    // A tour leaves him as the person had him: the state below keeps it.
+    tour_host::stop(app, Stop::Quit);
     hook::stop();
     // The microphone closes with the key, and the key goes with Fritz.
     audio_in::release();
@@ -276,6 +280,10 @@ fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
         let Some(id) = hotkeys::id_of(shortcut) else {
             return;
         };
+        // A tour gives way to his keys' presses (plan 20).
+        if let Some(why) = tour_host::stop_for_hotkey(id).filter(|_| pressed) {
+            tour_host::stop(app, why);
+        }
         // Inline, inside WM_HOTKEY: the press's right to the foreground is
         // fresh only here, and the prompt needs it to take the keyboard.
         if id == hotkeys::PROMPT {
@@ -501,6 +509,9 @@ async fn avatar_beat(app: AppHandle, instance: u32, gen: u32) {
 #[tauri::command]
 async fn set_avatar_mode(app: AppHandle, mode: String) -> Result<OverlayStatus, String> {
     let req = ModeRequest::parse(&mode).ok_or_else(|| Refusal::BadMode.message().to_owned())?;
+    if req == ModeRequest::Arrange {
+        tour_host::stop(&app, Stop::Arrange);
+    }
     let status = overlay_windows::set_mode(&app, req);
     let h = app.clone();
     let _ = app.run_on_main_thread(move || tray::refresh(&h));
@@ -537,6 +548,55 @@ async fn avatar_presence(
 ) -> Result<OverlayStatus, String> {
     from_the_avatar(webview.label())?;
     overlay_windows::presence(app, instance, gen, shown).await
+}
+
+/// Give a tour (plan 20, T2): a debug build's row in Settings, until T5
+/// shows it to everyone.
+#[tauri::command]
+async fn tour_start(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
+    from_the_control(webview.label())?;
+    if !cfg!(debug_assertions) {
+        return Err("The tour isn't in this build yet.".to_owned());
+    }
+    tour_host::start(&app)
+}
+
+/// His window as it is now: a page left from one since closed is not his.
+fn his_page_now(app: &AppHandle, instance: u32) -> Result<(), String> {
+    if overlay_windows::status(app).instance == instance {
+        Ok(())
+    } else {
+        Err(format!("window {instance} isn't his now"))
+    }
+}
+
+/// His page has done a step of the tour, the one it was handed as `turn`.
+#[tauri::command]
+async fn avatar_tour_step_done(app: AppHandle, webview: tauri::Webview, instance: u32, turn: u32) -> Result<(), String> {
+    from_the_avatar(webview.label())?;
+    his_page_now(&app, instance)?;
+    tour_host::step(&app, tour::Input::StepDone { turn });
+    Ok(())
+}
+
+/// His page stops the tour, for what only it hears of: a turn asked at the
+/// desk, or a reminder come due.
+#[tauri::command]
+async fn avatar_tour_stop(app: AppHandle, webview: tauri::Webview, instance: u32, why: String) -> Result<(), String> {
+    from_the_avatar(webview.label())?;
+    his_page_now(&app, instance)?;
+    let why = Stop::from_page(&why).ok_or_else(|| "his page can stop the tour only for a turn or a reminder".to_owned())?;
+    tour_host::stop(&app, why);
+    Ok(())
+}
+
+/// His page has vanished him at the tour's end: he is hidden again.
+#[tauri::command]
+async fn avatar_tour_gone(app: AppHandle, webview: tauri::Webview, instance: u32) -> Result<(), String> {
+    from_the_avatar(webview.label())?;
+    his_page_now(&app, instance)?;
+    tour_host::gone(&app);
+    Ok(())
 }
 
 /// His page sends him home from a card: he has vanished there, or a new
@@ -1506,6 +1566,7 @@ fn folder(which: &str) -> Option<PathBuf> {
 #[tauri::command]
 async fn set_parked(app: AppHandle, on: bool) -> OverlayStatus {
     if on {
+        tour_host::stop(&app, Stop::Hide);
         overlay_windows::set_parked(&app, true);
     } else {
         show_avatar(&app);
@@ -2185,6 +2246,10 @@ pub fn run() {
             avatar_presence,
             avatar_visit_home,
             avatar_renderer,
+            tour_start,
+            avatar_tour_step_done,
+            avatar_tour_stop,
+            avatar_tour_gone,
             avatar_vrm,
             get_settings,
             set_setting,
@@ -2469,7 +2534,8 @@ mod tests {
         assert_eq!(events["setupModels"], crate::setup::MODELS_EVENT);
         assert_eq!(events["updateStatus"], crate::updates::STATUS_EVENT);
         assert_eq!(events["controlSection"], super::CONTROL_SECTION_EVENT);
-        assert_eq!(events.len(), 32, "an event with no Rust half: {events:?}");
+        // The tour's seven: `tour_host::tests::the_names_are_his_pages`.
+        assert_eq!(events.len(), 39, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -3246,6 +3312,10 @@ mod tests {
             ("avatar_presence", "from_the_avatar"),
             ("avatar_visit_home", "from_the_avatar"),
             ("avatar_renderer", "from_the_avatar"),
+            ("tour_start", "from_the_control"),
+            ("avatar_tour_step_done", "from_the_avatar"),
+            ("avatar_tour_stop", "from_the_avatar"),
+            ("avatar_tour_gone", "from_the_avatar"),
         ] {
             let at = src.find(&format!("async fn {name}(")).unwrap_or_else(|| panic!("no command {name}"));
             let body = &src[at + src[at..].find('{').unwrap() + 1..];

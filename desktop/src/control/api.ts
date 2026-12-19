@@ -16,6 +16,7 @@ export const CMD = {
   getSettings: "get_settings",
   setSetting: "set_setting",
   setParked: "set_parked",
+  tourStart: "tour_start",
   avatarStatus: "avatar_status",
   avatarModel: "avatar_model",
   modelBytes: "model_bytes",
@@ -585,6 +586,11 @@ export async function getSettings(): Promise<ControlSettings | null> {
 /** Change one setting; the settings after it, or the shell's refusal. */
 export async function setSetting(path: string, value: unknown): Promise<ControlSettings | null> {
   return parseSettings(await invoke<unknown>(CMD.setSetting, args.setSetting(path, value)));
+}
+
+/** Give a tour (plan 20): refused while he can't be shown, or one is on. */
+export async function startTour(): Promise<void> {
+  await invoke(CMD.tourStart, {});
 }
 
 export async function setParked(on: boolean): Promise<AvatarStatus | null> {

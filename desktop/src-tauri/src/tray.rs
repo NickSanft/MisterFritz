@@ -367,9 +367,11 @@ fn on_menu_item(app: &AppHandle, id: &str) {
         }
         SHOW => crate::show_avatar(app),
         HIDE => {
+            crate::tour_host::stop(app, crate::tour::Stop::Hide);
             overlay_windows::set_parked(app, true);
         }
         ARRANGE => {
+            crate::tour_host::stop(app, crate::tour::Stop::Arrange);
             if let Err(e) = overlay_windows::set_mode(app, ModeRequest::Arrange) {
                 tracing::info!(error = %e, "arrange refused");
             }

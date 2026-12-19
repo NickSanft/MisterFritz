@@ -444,7 +444,9 @@ describe("the page's use of his voice", () => {
 
   it("speaks the shown turn's sentences only", () => {
     expect(main).toContain('companion.on("speak", (frame) => {\n  if (frame.turn_id === turn.turnId) speech.hear(frame);\n});');
-    expect(main.split("speech.hear(").length - 1).toBe(1);
+    // And the tour's line, for its own turn still on, where his voice is.
+    expect(main).toContain("if (ready && tour.turn === begun.turnId) speech.hear({ type: \"speak\", turn_id: begun.turnId, seq: 0, text: say, final: true });");
+    expect(main.split("speech.hear(").length - 1).toBe(2);
   });
 
   it("stops him for push-to-talk, a typed question and a lost link, first", () => {
@@ -452,11 +454,12 @@ describe("the page's use of his voice", () => {
     const listening = body("void listen<unknown>(PTT_LISTENING_EVENT, (e) => {", "\n});");
     expect(listening).toContain("if (press === null) return;\n  speech.stop();\n  const old = cancelFirst(turn);");
     expect(body("companion.onLink((s) => {", "\n});")).toContain('if (wasOnline && s.link !== "online") {\n    speech.stop();');
-    expect(main.split("speech.stop()").length - 1).toBe(3);
+    // And for the tour: its next step, or it left off.
+    expect(main.split("speech.stop()").length - 1).toBe(5);
   });
 
   it("holds the bubble while he speaks", () => {
-    expect(body("function paintBubble(dt: number): void {")).toContain("bubbleClock.tick(dt * 1000, hovered || speech.busy, motionFactor)");
+    expect(body("function paintBubble(dt: number): void {")).toContain("bubbleClock.tick(dt * 1000, hovered || speech.busy || tour.holding, motionFactor)");
   });
 
   it("moves his mouth from his voice each frame, before he is posed", () => {

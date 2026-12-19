@@ -39,6 +39,13 @@
  * he comes back there, snaps his fingers over it and goes home the same
  * way. His wisps go with the last of him, and come back with him.
  *
+ * The tour (tour.ts, plan 20): the shell hands out its steps (tourLink.ts),
+ * and he performs each as a turn of the page's own, its acts for the
+ * director, its line in his bubble and his voice, its hop a visit that only
+ * shows the card; then says it is done. A turn of the brain's, or a
+ * reminder, stops it. Shown for it from his Hide, he comes into view
+ * through his vanish run backwards, and leaves by it at the end.
+ *
  * How he is drawn may be set for measuring him (render.ts, a dev build's
  * `diagnostics.render`): read once, before the renderer is made. The page
  * logs its renderer once a load, through the shell.
@@ -72,7 +79,23 @@ import { browserClock } from "../shared/clock";
 import { Speech } from "./speech";
 import { LipSync, Murmur } from "./lipSync";
 import { Face } from "./face";
-import { speakSentence } from "./voiceLink";
+import { speakSentence, voiceReady } from "./voiceLink";
+import { daypart } from "../shared/tour";
+import { TOUR_PREFIX, Tour, parseStep } from "./tour";
+import {
+  TOUR_APPEAR_EVENT,
+  TOUR_HALT_EVENT,
+  TOUR_LEAVE_EVENT,
+  TOUR_PAUSE_EVENT,
+  TOUR_RESUME_EVENT,
+  TOUR_STAY_EVENT,
+  TOUR_STEP_EVENT,
+  parseHalt,
+  sendStepDone,
+  sendTourGone,
+  sendTourStop,
+  type PageStop,
+} from "./tourLink";
 import {
   BRAIN_CANT_HEAR,
   NOT_CONNECTED,
@@ -178,6 +201,16 @@ const hop = new Hop({
   presence: (gen, shown) => void sendPresence(instance, gen, shown),
   home: (gen) => void sendVisitHome(instance, gen),
 });
+/** The tour's step on, as the shell hands them out: his acts for as long as
+ * their clips run on the model he wears. */
+const tour = new Tour({
+  actSeconds: (a) => clips?.[a]?.duration ?? 0,
+  daypart: () => daypart(new Date().getHours()),
+});
+/** The shell is hiding him again at the tour's end: he vanishes, and says
+ * so once. */
+let tourLeaving = false;
+let tourGoneTold = false;
 /** Whether he has been seen since the page started: he bows the first time. */
 let seen = false;
 let status: AvatarStatus | null = null;
@@ -236,7 +269,7 @@ const pace = new Pace();
 /** Whether he is in the middle of something, told to the shell: an update
  * waits for him. By a timer of its own, so parked he tells it too. */
 const answering = new Answering();
-window.setInterval(() => answering.now(!turn.ended || speech.busy), 250);
+window.setInterval(() => answering.now(!turn.ended || speech.busy || tour.active), 250);
 let wasOnline = false;
 /** His shape on the page, sent to the shell as it changes; and whether the
  * WebGL context is lost (a GPU reset), when nothing of him is drawn. */
@@ -264,10 +297,51 @@ function apply(e: TurnEvent): void {
   }
 }
 
+/** A turn of the page's own shown: the tour's. */
+const touring = (id: string | null): boolean => id !== null && id.startsWith(TOUR_PREFIX);
+
+/** The tour is over here: nothing more of it is done, and his line is cut
+ * off unless it ended by itself. */
+function leaveOff(cut: boolean): void {
+  tour.halt();
+  if (cut && touring(turn.turnId)) speech.stop();
+}
+
+/** A turn or a reminder of his own begins: the tour gives way, here at once
+ * and in the shell. */
+function stopTour(why: PageStop): void {
+  // Vanishing at its end, the shell has him back whole for it.
+  if (!tour.active && !tourLeaving) return;
+  leaveOff(true);
+  void sendTourStop(instance, why);
+}
+
+/** A step the shell hands over, performed: never over a turn of the brain's
+ * still on, which the tour gives way to. */
+function perform(payload: unknown): void {
+  const m = parseStep(payload);
+  if (m === null) return;
+  if (!turn.ended && !touring(turn.turnId)) {
+    void sendTourStop(instance, "turn");
+    return;
+  }
+  speech.stop();
+  const begun = tour.perform(m);
+  if (begun.bubble !== null) apply({ kind: "tour", turnId: begun.turnId, text: begun.bubble });
+  // No line: the last step's goes the sooner.
+  else if (touring(turn.turnId)) bubbleClock.end(0);
+  const say = begun.say;
+  if (say === null) return;
+  void voiceReady().then((ready) => {
+    if (ready && tour.turn === begun.turnId) speech.hear({ type: "speak", turn_id: begun.turnId, seq: 0, text: say, final: true });
+  });
+}
+
 /** Ask the brain: a turn still running is cancelled first (barge-in; the
  * brain starts the new one once the old has stopped). Whether it went on. */
 function ask(text: string): boolean {
   speech.stop();
+  stopTour("turn");
   const old = cancelFirst(turn);
   if (old !== null) companion.cancel(old);
   const id = companion.say(text);
@@ -412,7 +486,7 @@ function lookFor(c: CursorFrame, a: VrmActor): Gaze {
  * head. */
 function paintBubble(dt: number): void {
   const hovered = cursorFrame !== null && cursorFrame.active && cursorFrame.over;
-  const env = bubbleClock.tick(dt * 1000, hovered || speech.busy, motionFactor);
+  const env = bubbleClock.tick(dt * 1000, hovered || speech.busy || tour.holding, motionFactor);
   const view = { width: window.innerWidth, height: window.innerHeight };
   const anchor = actor
     ? actor.headScreen(camera, view.width, view.height, anchorAbove(actor.crownAboveHead))
@@ -435,14 +509,16 @@ function direct(dt: number, a: VrmActor): void {
     seen = true;
     director.greet(FIRST_BOW_S);
   }
-  const busy = !turn.ended || speech.busy;
+  const busy = !turn.ended || speech.busy || tour.active;
   const act = director.tick(dt, {
     listening: listening(),
-    // His hop's gesture first, then a looped work (render.ts). A reminder's
-    // turn is over as it begins, so its bubble says for how long.
-    work: hop.gesture ?? work ?? (bubbleClock.standing ? turn.act : null),
-    turn: rehearsal ? rehearsed : turn.turnId,
-    mood: mood(),
+    // His hop's gesture first, then a looped work (render.ts), then the
+    // tour's. A reminder's turn is over as it begins, so its bubble says
+    // for how long.
+    work: hop.gesture ?? work ?? (tour.active ? tour.act : bubbleClock.standing ? turn.act : null),
+    turn: rehearsal ? rehearsed : (tour.turn ?? turn.turnId),
+    // The tour's moods are among its acts.
+    mood: tour.active ? null : mood(),
     busy,
     alone: !busy && !bubbleClock.standing && !arranging(),
     motion: motionFactor,
@@ -452,14 +528,14 @@ function direct(dt: number, a: VrmActor): void {
   if (act !== undefined) a.play(act && { clip: clips[act], ...ACTS[act] });
 }
 
-/** Going, or coming back, as his hop has it; whole at once when the shell
- * has ended it while he was away. */
+/** Going, or coming back, as his hop or the tour's end has it; whole at
+ * once when the shell has ended a hop while he was away. */
 function vanish(dt: number): void {
   const d = dissolve;
   if (!d) return;
   const way = motionFactor >= MOTION_LEVELS.rich ? "dissolve" : "fade";
   if (hop.takeSnap()) d.jump(false);
-  if (hop.gone) d.out(way);
+  if (hop.gone || tourLeaving) d.out(way);
   else d.back(way);
   d.tick(dt);
 }
@@ -471,10 +547,14 @@ const loop = new PacedLoop((dt) => {
   const aloud = turn.heard !== null && companion.speaks();
   const silent = !turn.ended && !aloud && turn.phase !== "speaking" && !speech.busy;
   const murmur = words.sample(dt * 1000, silent ? turn.reply.length : null);
-  const due = reminders.tick(dt, { turnId: turn.turnId, ended: turn.ended, speaking: speech.busy, standing: bubbleClock.standing });
-  if (due) apply({ kind: "reminder", ...due });
+  // A reminder doesn't wait for the tour's lines: it ends the tour.
+  const due = reminders.tick(dt, { turnId: turn.turnId, ended: turn.ended, speaking: speech.busy && !tour.active, standing: bubbleClock.standing });
+  if (due) {
+    stopTour("reminder");
+    apply({ kind: "reminder", ...due });
+  }
   // His resting face when there is none.
-  face.set(mood());
+  face.set(tour.mood ?? mood());
   face.tick(dt * 1000);
   if (actor) {
     actor.setPhase(turn.phase);
@@ -503,19 +583,28 @@ const loop = new PacedLoop((dt) => {
   }
   renderer.render(scene, camera);
   hits.keep();
+  // Gone at the tour's end: the shell hides him.
+  if (tourLeaving && !tourGoneTold && (dissolve === null || vanished)) {
+    tourGoneTold = true;
+    void sendTourGone(instance);
+  }
   // Looped hops have turns of their own.
   rehearsed = rehearsal?.tick(dt, hop.busy) ?? null;
   hop.tick({
     dt,
-    turn: rehearsal ? rehearsed : turn.turnId,
-    live: rehearsal ? true : !turn.ended,
-    place: rehearsal ? "desk" : turn.place,
+    turn: rehearsal ? rehearsed : (tour.turn ?? turn.turnId),
+    live: rehearsal ? true : tour.active || !turn.ended,
+    place: rehearsal ? "desk" : tour.active ? tour.place : turn.place,
+    show: tour.active,
     motion: motionFactor,
     canVanish: dissolve !== null,
     vanished,
     whole: dissolve?.whole ?? true,
     doing: director.current,
   });
+  // The step done, once he is home from any hop.
+  const done = tour.tick(dt, hop.busy);
+  if (done !== null) void sendStepDone(instance, done);
   paintBubble(dt);
   if (paintIn > 0 && --paintIn === 0) {
     paintIn = -1;
@@ -527,7 +616,7 @@ const loop = new PacedLoop((dt) => {
   }
   // A fixed rate, if diagnostics.render sets one, once a frame is drawn.
   loop.setFps(render.fps ?? pace.tick(dt, {
-    turn: !turn.ended,
+    turn: !turn.ended || tour.active,
     bubble: bubbleClock.moving,
     mouth: speech.busy || mouth > 0 || murmur > 0,
     mood: face.easing,
@@ -549,6 +638,11 @@ function onStatus(next: AvatarStatus | null): void {
   if (next.phase === "shown" && was?.phase !== "shown") paintIn = 2; // two frames drawn since shown
   if (next.mode === "arrange" && was?.mode !== "arrange") lastBeat = 0; // beat at once
   hop.status(next.visit);
+  // Hidden again after the tour: whole for when he is next shown.
+  if (next.parked && tourLeaving) {
+    tourLeaving = false;
+    dissolve?.jump(false);
+  }
   draw();
 }
 
@@ -594,7 +688,7 @@ async function loadActor(): Promise<void> {
   scene.add(next.vrm.scene);
   // Ready before he is drawn, and gone already if his hop has him gone.
   dissolve = dissolveFor(next);
-  if (hop.gone) dissolve?.jump(true);
+  if (hop.gone || tourLeaving) dissolve?.jump(true);
   fit();
   await reportLoaded(wearing, error);
 }
@@ -716,6 +810,34 @@ async function main(): Promise<void> {
   // the page's answer, and the key is never kept here.
   const gw2 = linkGw2(companion);
   await listen<unknown>(GW2_EVENT, (e) => gw2.ask(e.payload));
+  // The tour, as the shell carries it out.
+  await listen<unknown>(TOUR_STEP_EVENT, (e) => perform(e.payload));
+  await listen(TOUR_PAUSE_EVENT, () => tour.pause());
+  await listen(TOUR_RESUME_EVENT, () => tour.resume());
+  await listen<unknown>(TOUR_HALT_EVENT, (e) => {
+    const why = parseHalt(e.payload);
+    if (why !== null) leaveOff(why !== "finished");
+  });
+  // Shown for it: gone first, so he comes into view as he does from a hop.
+  await listen(TOUR_APPEAR_EVENT, () => {
+    tourLeaving = false;
+    dissolve?.jump(true);
+  });
+  // Parked already (a fullscreen app), there is nothing to vanish: gone now.
+  await listen(TOUR_LEAVE_EVENT, () => {
+    if (status?.parked === true) {
+      void sendTourGone(instance);
+      return;
+    }
+    tourLeaving = true;
+    tourGoneTold = false;
+  });
+  // Whole again: back on screen for his business, or, parked, for when he
+  // is next shown.
+  await listen(TOUR_STAY_EVENT, () => {
+    tourLeaving = false;
+    if (status?.parked === true) dissolve?.jump(false);
+  });
   void startCompanion(companion);
   linkWidgets(companion);
   await listen(RELOAD_EVENT, () => void load());
