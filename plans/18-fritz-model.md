@@ -734,6 +734,22 @@ When an act says `place` with a card:
       - `gw2_account` for equipment, with no character, reads a slot group given as `kind` ("gathering") as the slots it means.
 
       Then a setting for the brain to turn a model's thinking off, a re-run of the bench on Gemma, and a live trial, each on the owner's say. A switch, after that, is its own commit as above.
+    - **A third round, after the fixes (18 December).** Both fixes (`ac41e19`) and the setting (`44a92d2`) were pushed first. The bench was then run again on Gemma 4 with its thinking off, ten times each, the brain stopped (22:12 to 22:16) and no game running. The judge now counts a turn by what the tool answered: Twilight's plan, or every character's gathering tools in one answer, whatever the model passed.
+
+      | 80 turns | Gemma 4, thinking off, with the fixes |
+      |---|---|
+      | Right tool, task done | 80, 80 |
+      | Guards needed, invalid calls, wordless replies | none |
+      | Mood tag first (70 desk turns) | 70 |
+      | Median turn | 2.3 s (13.7 s the first, loading) |
+      | Fast role | 0.4 to 0.8 s, 10 of 10 |
+      | Peak GPU memory | 9,252 MiB |
+
+      - "This legendary": all ten called `gw2_legendary` with no name, as before, and were answered for Twilight.
+      - The gathering tools: all ten passed `kind="gathering"` (five with `slots` too), and were answered in one call.
+      - What is left is his face. Gemma tagged 70 replies of 70 `weary`, and in the second round 35 of 35, where gpt-oss mixed `dry` (18) and `weary` (13). The brain lists the four tags without saying when each fits, `weary` last (`mood_tags.ASK`), and Gemma seems to take the last. A line for each tag, saying when it fits, would let any model choose by meaning.
+
+      So Gemma 4 with its thinking off now does everything the bench asks, in half the time gpt-oss takes. The next steps, each on the owner's say: a live trial with `OLLAMA_THINK=false`; the mood tags' meanings; then a switch, as its own commit.
 
 Each slice gets the owner's checks in `plans/owner-checks.md`, as before.
 
