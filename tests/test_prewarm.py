@@ -22,7 +22,7 @@ def _install_fake_ollama() -> types.ModuleType:
     import ollama_recovery  # noqa: F401
     fake = types.ModuleType("ollama")
     fake.chat = MagicMock()
-    fake.embeddings = MagicMock()
+    fake.embed = MagicMock()
     sys.modules["ollama"] = fake
     return fake
 
@@ -73,17 +73,37 @@ class TestPrewarmModels(unittest.TestCase):
         self.assertEqual(call.kwargs["keep_alive"], "-1")
         self.assertEqual(call.kwargs["options"], {"num_predict": 1})
 
-    def test_embedding_models_use_embeddings_endpoint(self):
+    def test_the_model_left_loaded_is_warmed_over_a_long_prompt(self):
+        """A runner's first large batch is slow once: Gemma 4 took 16.8 s
+        over its first 1,024 tokens, and the first turn paid it. The last
+        warmed is the one left loaded; the others give way to it."""
+        _wait_for(self.prewarm.prewarm_models(chat_models=("llava", "llama3.2", "gemma4-fritz"),
+                                              keep_alive="5m"))
+        said = [(c.kwargs["model"], c.kwargs["messages"]) for c in self.fake.chat.call_args_list]
+        self.assertEqual(said, [("llava", [{"role": "user", "content": "."}]),
+                                ("llama3.2", [{"role": "user", "content": "."}]),
+                                ("gemma4-fritz", [{"role": "user", "content": self.prewarm.WARM_CHAT}])])
+        # Over one whole batch of 1,024 tokens, at four characters a token
+        # or more; the embedder's well under its 512.
+        self.assertGreater(len(self.prewarm.WARM_CHAT), 4 * 1024 + 1000)
+        self.assertLess(len(self.prewarm.WARM_EMBED), 4 * 300)
+        self.assertGreater(len(self.prewarm.WARM_EMBED), 4 * 100)
+
+    def test_embedding_models_use_the_endpoint_memory_searches_use(self):
+        """/api/embed, over a few sentences: the first memory search, of 21
+        tokens, took 6.8 s after a warm-up of one."""
         t = self.prewarm.prewarm_models(
             chat_models=(),
             embedding_models=("mxbai-embed-large",),
             keep_alive="5m",
         )
         _wait_for(t)
-        self.fake.embeddings.assert_called_once()
-        kwargs = self.fake.embeddings.call_args.kwargs
-        self.assertEqual(kwargs["model"], "mxbai-embed-large")
-        self.assertEqual(kwargs["keep_alive"], "5m")
+        self.fake.embed.assert_called_once()
+        self.assertEqual(self.fake.embed.call_args.kwargs,
+                         {"model": "mxbai-embed-large", "input": self.prewarm.WARM_EMBED, "keep_alive": "5m"})
+        from langchain_ollama import OllamaEmbeddings
+        import inspect
+        self.assertIn("self._client.embed(", inspect.getsource(OllamaEmbeddings.embed_documents))
 
     def test_empty_model_names_are_filtered_out(self):
         # Passing None or "" for a model (e.g. unset VISION_MODEL) must not crash.
@@ -94,7 +114,7 @@ class TestPrewarmModels(unittest.TestCase):
         )
         _wait_for(t)
         self.assertEqual(self.fake.chat.call_count, 1)
-        self.fake.embeddings.assert_not_called()
+        self.fake.embed.assert_not_called()
 
     def test_chat_failures_are_swallowed(self):
         # A failing pre-warm must not propagate or crash subsequent ones.

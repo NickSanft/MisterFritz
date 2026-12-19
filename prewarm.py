@@ -1,6 +1,8 @@
 """Pre-warm Ollama models so the first user request doesn't pay the cold-load tax.
 
-Sends a 1-token completion to each configured model in a background thread.
+Asks each configured model for one token in a background thread: the model
+left loaded over a long prompt, and the embedder over a few sentences, so
+that its runner has done its first large batch too (WARM_CHAT).
 Silent on failure — if Ollama is unreachable we'll find out at first real
 request, no need to alarm anyone at startup — but for a model Ollama hasn't
 got, which is said, with how to make it.
@@ -13,17 +15,30 @@ from typing import Iterable, Optional, Union
 
 logger = logging.getLogger(__name__)
 
+# What a warm-up is asked over. A runner takes long over its first batch of
+# many tokens, once: Gemma 4 on an RTX 5080 Laptop GPU took 16.8 s over its
+# first 1,024 tokens, then 0.3 s over each 1,024 after (Ollama's llama-server,
+# 19 December 2026). A warm-up of one word never ran a batch that large, so
+# the first turn after a restart paid it, and the first memory search paid
+# it in the embedder (21 tokens in 6.8 s, then about 1 s). The chat text is
+# over one whole batch (about 1,500 tokens); the embedder's is well under
+# its 512.
+_SENTENCE = "The study is quiet, the fire is low, and the clock keeps its own time. "
+WARM_CHAT = _SENTENCE * 100
+WARM_EMBED = _SENTENCE * 10
 
-def _prewarm_one(client, model: str, keep_alive: Union[str, int]) -> None:
-    """Send a 1-token chat to load the model into Ollama's resident set,
-    once more if Ollama's runner crashes loading it (ollama_recovery)."""
+
+def _prewarm_one(client, model: str, keep_alive: Union[str, int], prompt: str = ".") -> None:
+    """Ask for one token over `prompt`, which loads the model into
+    Ollama's resident set, once more if Ollama's runner crashes loading
+    it (ollama_recovery)."""
     try:
         from ollama_recovery import call_with_recovery
         call_with_recovery(
             model,
             client.chat,
             model=model,
-            messages=[{"role": "user", "content": "."}],
+            messages=[{"role": "user", "content": prompt}],
             options={"num_predict": 1},
             keep_alive=keep_alive,
         )
@@ -40,10 +55,11 @@ def _prewarm_one(client, model: str, keep_alive: Union[str, int]) -> None:
 
 
 def _prewarm_embedding(model: str, keep_alive: Union[str, int]) -> None:
-    """Embedding endpoint takes a different request shape than chat."""
+    """Embed WARM_EMBED through /api/embed, the endpoint memory searches
+    use (langchain_ollama's OllamaEmbeddings)."""
     try:
         import ollama
-        ollama.embeddings(model=model, prompt=".", keep_alive=keep_alive)
+        ollama.embed(model=model, input=WARM_EMBED, keep_alive=keep_alive)
         logger.info("Pre-warmed Ollama embedding model: %s", model)
     except Exception as e:
         logger.debug("Pre-warm of embedding %s failed (non-fatal): %s", model, e)
@@ -102,8 +118,10 @@ def prewarm_models(
         try:
             import ollama
             client = ollama
-            for m in chat_models:
-                _prewarm_one(client, m, ka)
+            # The last is the one left loaded (configured_models), and the
+            # one asked over a long prompt: the others give way to it.
+            for i, m in enumerate(chat_models, 1):
+                _prewarm_one(client, m, ka, WARM_CHAT if i == len(chat_models) else ".")
             for m in embedding_models:
                 _prewarm_embedding(m, ka)
         except Exception as e:
