@@ -71,7 +71,7 @@
         "agenda": "Today's agenda, from your Google calendar.",
         "inbox": "Your inbox: how much is waiting, never the mail itself."
       },
-      "fallbackCaption": "The study's cards are off. Settings › Appearance shows them.",
+      "fallbackCaption": "The study's cards are covered or off just now. Settings › Appearance turns them on.",
       "line": null,
       "caption": null
     },

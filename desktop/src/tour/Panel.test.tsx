@@ -11,7 +11,7 @@ import { PANEL_TITLE, Panel, SOUND_LABEL, STARTING } from "./Panel";
 import { captionOf } from "./view";
 
 const N = TOUR.steps.length;
-const status = (more: Partial<PanelStatus> = {}): PanelStatus => ({ seq: 1, phase: "step", step: 0, steps: N, paused: false, spoken: true, ...more });
+const status = (more: Partial<PanelStatus> = {}): PanelStatus => ({ seq: 1, phase: "step", step: 0, steps: N, paused: false, spoken: true, card: null, fallback: false, ...more });
 
 function mount(first: PanelStatus | null = status(), keeps = true) {
   const [st, setSt] = createSignal<PanelStatus | null>(first);
@@ -150,6 +150,15 @@ describe("what the panel shows", () => {
     const elsewhere = TOUR.steps.findIndex((s) => s.id === "elsewhere");
     p.setSt(status({ step: elsewhere }));
     expect(now).toHaveTextContent("Discord");
+    // The study: each card's line as it is rung, and its fallback.
+    const studyAt = TOUR.steps.findIndex((s) => s.id === "study");
+    const study = TOUR.steps[studyAt]!;
+    p.setSt(status({ step: studyAt, card: "weather" }));
+    expect(now).toHaveTextContent(study.cardCaptions!.weather!);
+    p.setSt(status({ step: studyAt, card: null }));
+    expect(now.querySelector(".tour-caption")).toBeNull();
+    p.setSt(status({ step: studyAt, fallback: true }));
+    expect(now).toHaveTextContent(study.fallbackCaption!);
     // No step on: the panel's name.
     p.setSt(status({ phase: "starting", step: null }));
     expect(p.getByRole("heading", { name: PANEL_TITLE })).toBeInTheDocument();

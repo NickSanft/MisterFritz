@@ -41,7 +41,8 @@ export function Panel(props: PanelProps) {
   const title = () => step()?.title ?? PANEL_TITLE;
   const caption = () => {
     const s = step();
-    return s === null ? null : captionOf(s);
+    const st = props.status();
+    return s === null ? null : captionOf(s, { card: st?.card ?? null, fallback: st?.fallback ?? false });
   };
   const count = () => {
     const n = at();

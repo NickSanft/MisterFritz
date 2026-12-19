@@ -28,6 +28,11 @@
 //!   wins), and its buttons and keys step it ([`press`]). Its sound toggle
 //!   keeps `tour.spoken`, which each step's [`StepPayload`] carries; off,
 //!   his page stops the line he is saying ([`SOUND_EVENT`]).
+//! - **The study** (T4): each step is handed the cards it rings that are on
+//!   show on the primary monitor's scene, by the hop's own test, so none
+//!   another window covers (none with the scene off, so it falls back); his page says which it rings as it goes
+//!   (`avatar_tour_shows`), and the scene rings each in turn
+//!   (`wallpaper:spotlight`), the panel showing its caption.
 //!
 //! Nothing of his lines is logged: only that a step began, and why the
 //! tour stopped.
@@ -89,6 +94,9 @@ pub struct StepPayload {
     /// panel's sound toggle sets.
     pub spoken: bool,
     pub keys: Keys,
+    /// The step's cards on show now, in the script's order, to ring in
+    /// turn: none for a step with none, or with the study scene off.
+    pub cards: Vec<String>,
 }
 
 /// Where the tour stands, for the panel: `seq` grows with every change,
@@ -104,10 +112,13 @@ pub struct PanelStatus {
     pub paused: bool,
     /// `tour.spoken`: the sound toggle.
     pub spoken: bool,
+    /// The card rung now, and whether the step falls back (T4).
+    pub card: Option<&'static str>,
+    pub fallback: bool,
 }
 
 fn panel_of(s: tour::TourStatus, seq: u64, spoken: bool) -> PanelStatus {
-    PanelStatus { seq, phase: s.phase, step: s.step, steps: s.steps, paused: s.paused, spoken }
+    PanelStatus { seq, phase: s.phase, step: s.step, steps: s.steps, paused: s.paused, spoken, card: s.card, fallback: s.fallback }
 }
 
 /// `s` as a change: numbered after every status before it.
@@ -174,7 +185,7 @@ pub fn may_start(s: &OverlayStatus, stood_aside: bool) -> Result<bool, &'static 
 
 fn core() -> &'static Mutex<TourCore> {
     static CORE: OnceLock<Mutex<TourCore>> = OnceLock::new();
-    CORE.get_or_init(|| Mutex::new(TourCore::new(tour::steps().len())))
+    CORE.get_or_init(|| Mutex::new(TourCore::of(tour::steps())))
 }
 
 /// The tour shows him though the person has him hidden.
@@ -234,6 +245,7 @@ fn lock() -> std::sync::MutexGuard<'static, TourCore> {
 pub fn step(app: &AppHandle, input: Input) -> bool {
     let (effects, panel, queued) = {
         let mut core = lock();
+        let before = core.status();
         let out = core.step(input);
         // Quitting keeps what it was: the state file is saved after it, and
         // his window closing as he quits is no tour's business.
@@ -244,7 +256,8 @@ pub fn step(app: &AppHandle, input: Input) -> bool {
         // numbered as it stands, the sound as it is kept now (read under
         // the lock, so the newest status has the newest sound).
         let queued = crate::tour_panel::queue(&out);
-        let panel = (!out.is_empty()).then(|| numbered(core.status(), crate::settings::get().tour.spoken));
+        let changed = !out.is_empty() || core.status() != before;
+        let panel = changed.then(|| numbered(core.status(), crate::settings::get().tour.spoken));
         (out, panel, queued)
     };
     if queued {
@@ -271,6 +284,67 @@ pub fn press(app: &AppHandle, what: &str) -> Result<(), String> {
     let input = press_input(what).ok_or_else(|| format!("the tour's panel has no {what:?}"))?;
     step(app, input);
     Ok(())
+}
+
+/// What his page says step turn `turn` shows now: the card it rings, by
+/// its name, and whether it falls back.
+pub fn shows(app: &AppHandle, turn: u32, card: Option<&str>, fallback: bool) -> Result<(), String> {
+    let card = match card {
+        None => None,
+        Some(c) => Some(card_named(c).ok_or_else(|| format!("there is no card {c:?}"))?),
+    };
+    step(app, Input::Shows { turn, card, fallback });
+    Ok(())
+}
+
+/// One of his cards, by its name.
+fn card_named(name: &str) -> Option<&'static str> {
+    crate::settings::WIDGETS.into_iter().find(|w| *w == name)
+}
+
+/// The study scene on the primary monitor, as the hop reads it: its page,
+/// its host's corner, and the monitor.
+struct Study {
+    label: String,
+    origin: (i32, i32),
+    primary: crate::workerw::Monitor,
+}
+
+fn study() -> Option<Study> {
+    let (label, origin) = crate::wallpaper::primary_scene()?;
+    let primary = crate::workerw::monitors().into_iter().find(|m| m.primary)?;
+    Some(Study { label, origin, primary })
+}
+
+/// Where `name` is drawn on the study, if it is on show: there, and no
+/// window in front of it but his own (the hop's test, `card_cover`).
+fn card_on(app: &AppHandle, s: &Study, name: &str) -> Option<crate::windows_ext::Bounds> {
+    let at = crate::widget_layout::card_now(&s.label, name, s.origin, s.primary).ok()?;
+    let scale = f64::from(s.primary.dpi.max(1)) / 96.0;
+    let ours = crate::overlay_windows::avatar_hwnd(app);
+    crate::windows_ext::card_cover(at, ours, s.primary.work, scale).ok().map(|()| at)
+}
+
+/// Of `cards`, the ones on show now, in their order: none without the
+/// study, nor for a step with none (the scene isn't looked at then).
+fn shown(app: &AppHandle, cards: &[String]) -> Vec<String> {
+    if cards.is_empty() {
+        return Vec::new();
+    }
+    let Some(s) = study() else {
+        return Vec::new();
+    };
+    cards.iter().filter(|c| card_on(app, &s, c).is_some()).cloned().collect()
+}
+
+/// Ring `card` on the study, where it is now; nothing if it has gone or
+/// been covered since.
+fn ring(app: &AppHandle, card: &'static str) {
+    if let Some(s) = study() {
+        if let Some(at) = card_on(app, &s, card) {
+            crate::wallpaper::spotlight(app, &s.label, s.primary, at);
+        }
+    }
 }
 
 /// The sound toggle was set (`tour.spoken` is saved): his page told, which
@@ -319,8 +393,10 @@ fn carry(app: &AppHandle, effect: Effect) {
             let id = tour::steps().get(step).map_or("?", |s| s.id.as_str());
             tracing::info!(step, id, "the tour: a step begins");
             let s = crate::settings::get();
-            emit(app, STEP_EVENT, StepPayload { step, turn, paused, spoken: s.tour.spoken, keys: keys_of(&s.hotkeys) });
+            let cards = tour::steps().get(step).map(|s| shown(app, &s.cards)).unwrap_or_default();
+            emit(app, STEP_EVENT, StepPayload { step, turn, paused, spoken: s.tour.spoken, keys: keys_of(&s.hotkeys), cards });
         }
+        Effect::Spotlight(card) => ring(app, card),
         Effect::Pause => emit(app, PAUSE_EVENT, ()),
         Effect::Resume => emit(app, RESUME_EVENT, ()),
         Effect::Halt(why) => {
@@ -388,7 +464,7 @@ mod tests {
         }
         assert_eq!(presses, ["next", "back", "pause", "resume", "stop"]);
         let keys = Keys { prompt: Some("Ctrl+Alt+F".into()), ptt: None };
-        let step = StepPayload { step: 2, turn: 5, paused: true, spoken: true, keys };
+        let step = StepPayload { step: 7, turn: 5, paused: true, spoken: true, keys, cards: vec!["clock".into(), "desk".into()] };
         assert_eq!(serde_json::to_value(&step).unwrap(), f["tourStepSample"]);
         assert_eq!(serde_json::to_value(HaltPayload { why: Stop::PushToTalk }).unwrap(), json!({"why": "pushToTalk"}));
     }
@@ -424,7 +500,9 @@ mod tests {
         let step = body("pub fn step(");
         let locked = &step[step.find("let mut core = lock();").unwrap()..step.find("(out, panel, queued)").unwrap()];
         assert!(locked.contains("let queued = crate::tour_panel::queue(&out);"), "{step}");
-        assert!(locked.contains("let panel = (!out.is_empty()).then(|| numbered(core.status(), crate::settings::get().tour.spoken));"), "{step}");
+        // Told whenever it changed: a step, or what the step shows.
+        assert!(locked.contains("let before = core.status();\n        let out = core.step(input);"), "{step}");
+        assert!(locked.contains("let changed = !out.is_empty() || core.status() != before;\n        let panel = changed.then(|| numbered(core.status(), crate::settings::get().tour.spoken));"), "{step}");
         let after = &step[step.find("(out, panel, queued)").unwrap()..];
         assert!(after.contains("if queued {\n        crate::tour_panel::carry_later(app);\n    }"), "{step}");
         assert!(after.find("carry(app, e);").unwrap() < after.find("tell_panel(app, &p);").unwrap(), "told once carried");
@@ -432,12 +510,45 @@ mod tests {
         let asked = body("pub fn panel_status(");
         assert!(asked.contains("let core = lock();\n    panel_of(core.status(), SEQ.load(Ordering::SeqCst), crate::settings::get().tour.spoken)"), "{asked}");
         let carry = body("fn carry(");
-        assert!(carry.contains("StepPayload { step, turn, paused, spoken: s.tour.spoken, keys: keys_of(&s.hotkeys) }"), "{carry}");
+        assert!(carry.contains("let cards = tour::steps().get(step).map(|s| shown(app, &s.cards)).unwrap_or_default();\n            emit(app, STEP_EVENT, StepPayload { step, turn, paused, spoken: s.tour.spoken, keys: keys_of(&s.hotkeys), cards });"), "{carry}");
+        // Each card rung where it is now, on the primary's scene.
+        assert!(carry.contains("Effect::Spotlight(card) => ring(app, card),"), "{carry}");
+        assert!(body("fn ring(").contains("if let Some(at) = card_on(app, &s, card) {\n            crate::wallpaper::spotlight(app, &s.label, s.primary, at);"));
+        assert!(body("fn study(").contains(".find(|m| m.primary)?;"));
         let sound = body("pub fn sound_set(");
         assert!(sound.contains("let core = lock();\n        numbered(core.status(), crate::settings::get().tour.spoken)\n    };\n    emit(app, SOUND_EVENT, p.spoken);\n    tell_panel(app, &p);"), "{sound}");
         let start = body("pub fn start(");
         assert!(start.contains(".is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(true));\n    if !step(app, Input::Start { hidden, settings_open }) {"), "{start}");
         assert!(body("fn tell_panel(").contains("app.emit_to(crate::tour_panel::LABEL, PANEL_EVENT, p)"));
+    }
+
+    /// The panel hears the card rung and the fallback as the tour has them.
+    #[test]
+    fn the_panel_hears_what_the_step_shows() {
+        let s = tour::TourStatus { phase: "step", step: Some(7), steps: 13, paused: false, card: Some("desk"), fallback: true };
+        let p = panel_of(s, 9, true);
+        assert_eq!((p.card, p.fallback, p.step, p.seq), (Some("desk"), true, Some(7), 9));
+        let json = serde_json::to_value(&p).unwrap();
+        assert_eq!((json["card"].clone(), json["fallback"].clone()), (json!("desk"), json!(true)));
+    }
+
+    /// The cards his page names are his cards, by their names.
+    #[test]
+    fn a_card_is_named_as_his_cards_are() {
+        for w in crate::settings::WIDGETS {
+            assert_eq!(card_named(w), Some(w));
+        }
+        for other in ["", "Clock", "clock ", "portal"] {
+            assert_eq!(card_named(other), None, "{other:?}");
+        }
+        // A card on show is one the hop could go to: no window in front.
+        let src = include_str!("tour_host.rs").replace("\r\n", "\n");
+        let at = src.find("fn card_on(").unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(body.contains("crate::windows_ext::card_cover(at, ours, s.primary.work, scale).ok().map(|()| at)"), "{body}");
+        assert!(body.contains("let ours = crate::overlay_windows::avatar_hwnd(app);"), "{body}");
+        let shown = &src[src.find("fn shown(").unwrap()..];
+        assert!(shown.starts_with("fn shown(app: &AppHandle, cards: &[String]) -> Vec<String> {\n    if cards.is_empty() {\n        return Vec::new();\n    }"), "a step with no cards never looks");
     }
 
     #[test]

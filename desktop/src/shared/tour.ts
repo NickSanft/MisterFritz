@@ -94,13 +94,22 @@ export function wordsSeconds(text: string | null): number {
   return words / TOUR.wordsPerSecond;
 }
 
+/** What a step shows as it is performed (T4): the cards on show, to ring,
+ * and the fallback caption it shows instead, if it falls back. */
+export interface Shown {
+  cards: number;
+  fallback: string | null;
+}
+
 /** How long a step lasts: its acts one after another (`actSeconds` each), his
- * words (`line`, filled), its cards rung, or its own length, whichever is
+ * words (`line`, filled), its cards rung (those `shown`, else all of them),
+ * the time to read its fallback caption, or its own length, whichever is
  * longest, and the pause. */
-export function stepSeconds(step: TourStep, line: string | null, actSeconds: (act: string) => number): number {
+export function stepSeconds(step: TourStep, line: string | null, actSeconds: (act: string) => number, shown?: Shown): number {
   const acts = step.acts.reduce((sum, act) => sum + actSeconds(act), 0);
-  const rung = (step.cards?.length ?? 0) * TOUR.ringS;
-  return Math.max(acts, wordsSeconds(line), rung, step.seconds ?? 0) + TOUR.pauseS;
+  const rung = (shown ? shown.cards : (step.cards?.length ?? 0)) * TOUR.ringS;
+  const words = Math.max(wordsSeconds(line), wordsSeconds(shown?.fallback ?? null));
+  return Math.max(acts, words, rung, step.seconds ?? 0) + TOUR.pauseS;
 }
 
 /** Characters on a line of his bubble: its widest text, BUBBLE_MAX_WIDTH less

@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
 import { COMBOS, contrast, token } from "../shared/testContrast";
+import { TOUR } from "../shared/tour";
 import { CMD, PANEL_EVENT, args, newer, parsePanelStatus, type PanelStatus } from "./api";
 import { PRESSES } from "./view";
 
@@ -16,6 +17,7 @@ const MAIN_TSX = readFileSync(fileURLToPath(new URL("./main.tsx", import.meta.ur
 
 const sample = fixture.tourPanelSample as unknown as PanelStatus;
 const at = (seq: number, more: Partial<PanelStatus> = {}): PanelStatus => ({ ...sample, seq, ...more });
+const STUDY = TOUR.steps.findIndex((s) => s.id === "study");
 
 describe("the panel's wire", () => {
   it("calls the commands the shell registers, with the arguments it takes", () => {
@@ -35,6 +37,11 @@ describe("the panel's wire", () => {
     expect(parsePanelStatus(sample)).toEqual(sample);
     expect(parsePanelStatus(at(0, { phase: "step", step: 0 }))).toEqual(at(0, { phase: "step", step: 0 }));
     expect(parsePanelStatus(at(9, { phase: "step", step: 12, paused: true, spoken: true }))).toEqual(at(9, { phase: "step", step: 12, paused: true, spoken: true }));
+    // The study's card rung, and a step that falls back.
+    const rung = at(3, { phase: "step", step: STUDY, card: "inbox", fallback: false });
+    expect(parsePanelStatus(rung)).toEqual(rung);
+    const fell = at(3, { phase: "step", step: STUDY + 1, card: null, fallback: true });
+    expect(parsePanelStatus(fell)).toEqual(fell);
     for (const bad of [
       null,
       [],
@@ -49,6 +56,15 @@ describe("the panel's wire", () => {
       { ...sample, phase: "step", step: -1 },
       { ...sample, paused: "no" },
       { ...sample, spoken: undefined },
+      // A card and a fallback are a step's, its own card.
+      { ...sample, fallback: undefined },
+      { ...sample, fallback: 1 },
+      { ...sample, fallback: true },
+      { ...sample, card: "clock" },
+      { ...sample, phase: "step", step: STUDY, card: "portal" },
+      { ...sample, phase: "step", step: STUDY, card: 3 },
+      { ...sample, phase: "step", step: STUDY, card: undefined },
+      { ...sample, phase: "step", step: 0, card: "clock" },
     ]) {
       expect(parsePanelStatus(bad), JSON.stringify(bad)).toBeNull();
     }

@@ -614,6 +614,22 @@ async fn avatar_tour_step_done(app: AppHandle, webview: tauri::Webview, instance
     Ok(())
 }
 
+/// His page says what step turn `turn` shows now (plan 20, T4): the card it
+/// rings, and whether it falls back.
+#[tauri::command]
+async fn avatar_tour_shows(
+    app: AppHandle,
+    webview: tauri::Webview,
+    instance: u32,
+    turn: u32,
+    card: Option<String>,
+    fallback: bool,
+) -> Result<(), String> {
+    from_the_avatar(webview.label())?;
+    his_page_now(&app, instance)?;
+    tour_host::shows(&app, turn, card.as_deref(), fallback)
+}
+
 /// His page stops the tour, for what only it hears of: a turn asked at the
 /// desk, or a reminder come due.
 #[tauri::command]
@@ -2286,6 +2302,7 @@ pub fn run() {
             tour_press,
             tour_sound,
             avatar_tour_step_done,
+            avatar_tour_shows,
             avatar_tour_stop,
             avatar_tour_gone,
             avatar_vrm,
@@ -2563,6 +2580,7 @@ mod tests {
         assert_eq!(events["wallpaperCovered"], crate::wallpaper::COVERED_EVENT);
         assert_eq!(events["wallpaperFritz"], crate::wallpaper::FRITZ_EVENT);
         assert_eq!(events["wallpaperPortal"], crate::wallpaper::PORTAL_EVENT);
+        assert_eq!(events["wallpaperSpotlight"], crate::wallpaper::SPOTLIGHT_EVENT);
         assert_eq!(events["widgetSeen"], crate::widget_feed::SEEN_EVENT);
         assert_eq!(events["widgetGone"], crate::widget_feed::GONE_EVENT);
         assert_eq!(events["wallpaperScreen"], crate::wallpaper::SCREEN_EVENT);
@@ -2575,7 +2593,7 @@ mod tests {
         assert_eq!(events["updateStatus"], crate::updates::STATUS_EVENT);
         assert_eq!(events["controlSection"], super::CONTROL_SECTION_EVENT);
         // The tour's nine: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 41, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 42, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -3373,6 +3391,7 @@ mod tests {
             ("tour_press", "from_the_tour"),
             ("tour_sound", "from_the_tour"),
             ("avatar_tour_step_done", "from_the_avatar"),
+            ("avatar_tour_shows", "from_the_avatar"),
             ("avatar_tour_stop", "from_the_avatar"),
             ("avatar_tour_gone", "from_the_avatar"),
         ] {

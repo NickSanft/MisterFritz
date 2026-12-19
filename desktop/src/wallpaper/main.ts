@@ -33,7 +33,7 @@ import { NODES, drawCircle, inkOf, makeGlyphs, nodeAngles, nodeArc, nodesShown, 
 import { Freshness, GONE_EVENT, NOW_CMD, SEEN_EVENT, STATUS_CMD, delayOf, parseGone, parseSeen } from "./feed";
 import { FRITZ_CMD, FRITZ_EVENT, Follow, parsePlace } from "./follow";
 import { TILE, grainOf, noiseTile, type Grain } from "./grain";
-import { PORTAL_EVENT, Portal, drawPortal, parsePortal } from "./portal";
+import { PORTAL_EVENT, Portal, SPOTLIGHT_EVENT, drawPortal, parsePortal } from "./portal";
 import { Repaint, ringBox } from "./repaint";
 import { COVERED_CMD, COVERED_EVENT, SCENE_FPS, SceneRun } from "./scene";
 import { SCREEN_CMD, SCREEN_EVENT, parseScreen } from "./screen";
@@ -396,6 +396,13 @@ async function boot(): Promise<void> {
   }
   // Where he is going, to a card this page draws.
   await me.listen<unknown>(PORTAL_EVENT, (e) => {
+    const at = parsePortal(e.payload);
+    if (at === undefined || run.now !== "loop") return;
+    portal.flare(at, performance.now());
+    loop.setFps(MOVING_FPS);
+  });
+  // The tour rings a card (plan 20, T4): the same ring, round it.
+  await me.listen<unknown>(SPOTLIGHT_EVENT, (e) => {
     const at = parsePortal(e.payload);
     if (at === undefined || run.now !== "loop") return;
     portal.flare(at, performance.now());

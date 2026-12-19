@@ -38,8 +38,8 @@ export const WHOLE_S = 1 / SCENE_FPS;
  * out whatever the page's scale (so 18 CSS pixels at most, as the page's
  * scale is never under 1 on Windows), with room to spare. */
 export const RING_REACH = 26;
-/** Patches this large a share of the page or more: the page is drawn whole,
- * as clipping would save little. */
+/** Patches this large a share of the page or more (where they overlap,
+ * counted once): the page is drawn whole, as clipping would save little. */
 export const WHOLE_SHARE = 0.5;
 
 /** The patch `ring` draws on. Pure. */
@@ -61,6 +61,9 @@ export function onPage(r: Rect, view: View, dpr: number): Rect | null {
 }
 
 const area = (r: Rect): number => (r.right - r.left) * (r.bottom - r.top);
+/** How much of the page `a` and `b` both cover. */
+const shared = (a: Rect, b: Rect): number =>
+  Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
 const same = (a: Rect, b: Rect): boolean =>
   a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom;
 
@@ -100,7 +103,11 @@ export class Repaint {
       .map((r) => (r === null ? null : onPage(r, view, dpr)))
       .filter((r): r is Rect => r !== null)
       .filter((r, i, all) => i === 0 || !same(r, all[0]!));
-    if (patches.reduce((sum, r) => sum + area(r), 0) >= WHOLE_SHARE * view.width * view.height) {
+    // The page the patches cover: the ring now and as it was overlap nearly
+    // all over, a big ring's round a card (the tour's) above all.
+    const [a, b] = patches;
+    const drawn = a === undefined ? 0 : b === undefined ? area(a) : area(a) + area(b) - shared(a, b);
+    if (drawn >= WHOLE_SHARE * view.width * view.height) {
       this.since = 0;
       return null;
     }

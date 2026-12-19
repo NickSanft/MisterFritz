@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
 import type { Ink } from "./circle";
-import { IN_S, OPEN, OUT_S, PEAK, PORTAL_EVENT, PORTAL_S, Portal, drawPortal, parsePortal, ringAt } from "./portal";
+import { IN_S, OPEN, OUT_S, PEAK, PORTAL_EVENT, PORTAL_S, Portal, SPOTLIGHT_EVENT, drawPortal, parsePortal, ringAt } from "./portal";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const AT = { x: 600, y: 300, size: 400 };
@@ -13,6 +13,7 @@ const INK: Ink = { line: "#111", lineStrong: "#222", glow: "#333", accent: "#7c5
 describe("the summoning ring", () => {
   it("is told by the shell's name for it, as the shell sends it", () => {
     expect(PORTAL_EVENT).toBe(fixture.events.wallpaperPortal);
+    expect(SPOTLIGHT_EVENT).toBe(fixture.events.wallpaperSpotlight);
     expect(parsePortal(fixture.portalSample)).toEqual(fixture.portalSample);
   });
 
@@ -98,9 +99,13 @@ describe("the summoning ring", () => {
 
   it("flares on the page only while it runs its loop, and keeps it running till it has gone", () => {
     const main = readFileSync(path.join(here, "main.ts"), "utf8").replace(/\r\n/g, "\n");
-    const at = main.indexOf("me.listen<unknown>(PORTAL_EVENT");
-    const body = main.slice(at, main.indexOf("});", at));
-    expect(body).toContain('if (at === undefined || run.now !== "loop") return;\n    portal.flare(at, performance.now());\n    loop.setFps(MOVING_FPS);');
+    // His hop's ring, and the tour's round a card (plan 20, T4), alike.
+    for (const event of ["PORTAL_EVENT", "SPOTLIGHT_EVENT"]) {
+      const at = main.indexOf(`me.listen<unknown>(${event}`);
+      expect(at, event).toBeGreaterThan(0);
+      const body = main.slice(at, main.indexOf("});", at));
+      expect(body).toContain('const at = parsePortal(e.payload);\n    if (at === undefined || run.now !== "loop") return;\n    portal.flare(at, performance.now());\n    loop.setFps(MOVING_FPS);');
+    }
     expect(main).toContain("  const ring = looping ? portal.ring(performance.now()) : null;\n  const flaring = ring !== null;\n");
     expect(main).toContain("    if (ink && ring) drawPortal(ctx, ring, ink);\n");
     expect(main).toContain("loop.setFps(follow.travelling || flaring ? MOVING_FPS : SCENE_FPS);");

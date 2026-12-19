@@ -93,6 +93,7 @@ import {
   TOUR_STEP_EVENT,
   parseHalt,
   parseSound,
+  sendShows,
   sendStepDone,
   sendTourGone,
   sendTourStop,
@@ -604,6 +605,10 @@ const loop = new PacedLoop((dt) => {
     whole: dissolve?.whole ?? true,
     doing: director.current,
   });
+  // What the step shows, for the panel and the study's ring, as it changes;
+  // said before the step is done, which would make it an older turn's.
+  const shows = tour.showsNow();
+  if (shows !== null) void sendShows(instance, shows);
   // The step done, once he is home from any hop.
   const done = tour.tick(dt, hop.busy);
   if (done !== null) void sendStepDone(instance, done);

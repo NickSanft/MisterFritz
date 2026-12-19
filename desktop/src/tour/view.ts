@@ -3,8 +3,10 @@
  * and what its keys do. Pure; the panel's page draws it.
  *
  * - **The caption** is the step's own. Where it has none, its places stand
- *   in, by name; which of them are on, and the study's card by card, come
- *   with the study's ring (T4). Moods has none: its title alone.
+ *   in, by name (which of them are on comes with T4's second part). The
+ *   study's is each card's own as it is rung, and none between. A step that
+ *   falls back shows its fallback caption instead. Moods has none: its
+ *   title alone.
  * - **The dots**: one a step, those done, the one on, and those to come.
  * - **The keys:** → or Enter for next, ← for back, Space to pause or go on,
  *   Esc to stop. Not with Ctrl, Alt or the Windows key, nor a key held down
@@ -20,9 +22,21 @@ export type Press = (typeof PRESSES)[number];
 /** Between the names of the places he is elsewhere. */
 export const PLACE_JOIN = " · ";
 
-/** The step's caption: its own, else its places' names; none for a step
- * with neither. */
-export function captionOf(step: TourStep): string | null {
+/** What a step shows now, as the shell has it. */
+export interface Showing {
+  card: string | null;
+  fallback: boolean;
+}
+
+const NOTHING: Showing = Object.freeze({ card: null, fallback: false });
+
+/** The step's caption: its fallback caption if it falls back, the card's
+ * own while one is rung, else its own, else its places' names; none for a
+ * step with none of them. */
+export function captionOf(step: TourStep, showing: Showing = NOTHING): string | null {
+  if (showing.fallback && step.fallbackCaption) return step.fallbackCaption;
+  const card = showing.card === null ? undefined : step.cardCaptions?.[showing.card];
+  if (card) return card;
   if (step.caption !== null) return step.caption;
   const names = (step.places ?? []).map((p) => step.placeNames?.[p]).filter((n): n is string => typeof n === "string" && n !== "");
   return names.length > 0 ? names.join(PLACE_JOIN) : null;

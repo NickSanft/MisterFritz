@@ -5,7 +5,7 @@
  * holds both sides to them).
  */
 import { invoke } from "@tauri-apps/api/core";
-import { TOUR_PHASES, type TourPhase } from "../shared/tour";
+import { TOUR, TOUR_PHASES, type TourPhase } from "../shared/tour";
 import type { Press } from "./view";
 
 /** The shell tells the panel where the tour stands, after every change. */
@@ -32,6 +32,10 @@ export interface PanelStatus {
   paused: boolean;
   /** He says his lines (`tour.spoken`): the sound toggle. */
   spoken: boolean;
+  /** The study's card rung now (T4), one of the step's. */
+  card: string | null;
+  /** The step falls back, for what it can't show. */
+  fallback: boolean;
 }
 
 const count = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
@@ -44,8 +48,13 @@ export function parsePanelStatus(v: unknown): PanelStatus | null {
   if (!(TOUR_PHASES as readonly unknown[]).includes(o.phase)) return null;
   if (o.step !== null && !(count(o.step) && o.step < o.steps)) return null;
   if ((o.phase === "step") !== (o.step !== null)) return null;
-  if (typeof o.paused !== "boolean" || typeof o.spoken !== "boolean") return null;
-  return { seq: o.seq, phase: o.phase as TourPhase, step: o.step as number | null, steps: o.steps, paused: o.paused, spoken: o.spoken };
+  if (typeof o.paused !== "boolean" || typeof o.spoken !== "boolean" || typeof o.fallback !== "boolean") return null;
+  // A card and a fallback are a step's.
+  const cards = o.step === null ? [] : (TOUR.steps[o.step as number]?.cards ?? []);
+  if (o.card !== null && !(typeof o.card === "string" && cards.includes(o.card))) return null;
+  if (o.step === null && o.fallback) return null;
+  const { phase, step, paused, spoken, card, fallback } = o as { phase: TourPhase; step: number | null; paused: boolean; spoken: boolean; card: string | null; fallback: boolean };
+  return { seq: o.seq, phase, step, steps: o.steps, paused, spoken, card, fallback };
 }
 
 /** What the panel shows after hearing `next`: it, unless what it has is

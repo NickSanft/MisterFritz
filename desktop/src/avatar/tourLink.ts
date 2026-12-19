@@ -5,6 +5,7 @@
  * the page reads them from the script itself.
  */
 import { invoke } from "@tauri-apps/api/core";
+import type { ShowsMessage } from "./tour";
 import fixture from "./wire.fixture.json";
 
 /** Perform a step (`tour.ts`'s `parseStep` reads it). */
@@ -24,6 +25,8 @@ export const TOUR_STAY_EVENT = "tour:stay";
 export const TOUR_SOUND_EVENT = "tour:sound";
 
 export const TOUR_STEP_DONE_CMD = "avatar_tour_step_done";
+/** What a step shows now (T4): the card rung, and whether it falls back. */
+export const TOUR_SHOWS_CMD = "avatar_tour_shows";
 export const TOUR_STOP_CMD = "avatar_tour_stop";
 export const TOUR_GONE_CMD = "avatar_tour_gone";
 
@@ -33,6 +36,7 @@ export const TOUR_STOPS: readonly string[] = fixture.tourStops;
 export type PageStop = "turn" | "reminder";
 
 export const stepDoneArgs = (instance: number, turn: number) => ({ instance, turn });
+export const showsArgs = (instance: number, s: ShowsMessage) => ({ instance, turn: s.turn, card: s.card, fallback: s.fallback });
 export const tourStopArgs = (instance: number, why: PageStop) => ({ instance, why });
 /** `tour:sound`'s payload: whether he may say his lines now. */
 export const parseSound = (v: unknown): boolean | null => (typeof v === "boolean" ? v : null);
@@ -57,6 +61,10 @@ async function send(cmd: string, args: Record<string, unknown>, call: Call): Pro
 /** The step handed out as `turn` is done. */
 export const sendStepDone = (instance: number, turn: number, call: Call = invoke): Promise<void> =>
   send(TOUR_STEP_DONE_CMD, stepDoneArgs(instance, turn), call);
+
+/** What the step handed out as `s.turn` shows now. */
+export const sendShows = (instance: number, s: ShowsMessage, call: Call = invoke): Promise<void> =>
+  send(TOUR_SHOWS_CMD, showsArgs(instance, s), call);
 
 /** The tour gives way to a turn or a reminder. */
 export const sendTourStop = (instance: number, why: PageStop, call: Call = invoke): Promise<void> =>

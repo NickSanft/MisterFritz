@@ -26,6 +26,26 @@ describe("a step's caption", () => {
     expect(captionOf({ ...step("elsewhere"), places: [] })).toBeNull();
     expect(captionOf({ ...step("elsewhere"), placeNames: { discord: "" } })).toBeNull();
   });
+
+  it("is the study's card's own as it is rung, and none between", () => {
+    const study = step("study");
+    for (const card of study.cards!) {
+      expect(captionOf(study, { card, fallback: false }), card).toBe(study.cardCaptions![card]);
+    }
+    expect(captionOf(study, { card: null, fallback: false })).toBeNull();
+    // A card it has no line for: its own caption, if any.
+    expect(captionOf(study, { card: "nowhere", fallback: false })).toBeNull();
+    expect(captionOf(step("hop"), { card: "desk", fallback: false })).toBe(step("hop").caption);
+  });
+
+  it("is its fallback caption when it falls back, if it has one", () => {
+    expect(captionOf(step("study"), { card: null, fallback: true })).toBe(step("study").fallbackCaption);
+    expect(captionOf(step("study"), { card: "clock", fallback: true })).toBe(step("study").fallbackCaption);
+    expect(captionOf(step("hop"), { card: null, fallback: true })).toBe(step("hop").fallbackCaption);
+    // Without one, as if it didn't.
+    expect(captionOf(step("talk"), { card: null, fallback: true })).toBe(step("talk").caption);
+    expect(captionOf({ ...step("hop"), fallbackCaption: "" }, { card: null, fallback: true })).toBe(step("hop").caption);
+  });
 });
 
 describe("where it stands", () => {

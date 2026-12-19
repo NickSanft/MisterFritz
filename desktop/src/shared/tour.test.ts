@@ -178,6 +178,16 @@ describe("how long a step lasts", () => {
     expect(stepSeconds(step({ seconds: 24, acts: ["bow"] }), five, seconds)).toBe(24 + TOUR.pauseS);
     expect(stepSeconds(step({}), null, seconds)).toBe(TOUR.pauseS);
   });
+
+  it("rings only the cards on show, and gives a fallback caption its reading time", () => {
+    const study = step({ cards: ["clock", "weather", "desk"] });
+    expect(stepSeconds(study, null, seconds, { cards: 2, fallback: null })).toBe(2 * TOUR.ringS + TOUR.pauseS);
+    const ten = "one two three four five six seven eight nine ten";
+    expect(stepSeconds(study, null, seconds, { cards: 0, fallback: ten })).toBe(10 / TOUR.wordsPerSecond + TOUR.pauseS);
+    // The longest still wins: his line over a short fallback, a long one over his line.
+    expect(stepSeconds(step({}), ten, seconds, { cards: 0, fallback: "Off." })).toBe(10 / TOUR.wordsPerSecond + TOUR.pauseS);
+    expect(stepSeconds(step({ seconds: 10 }), null, seconds, { cards: 0, fallback: ten })).toBe(10 + TOUR.pauseS);
+  });
 });
 
 describe("lines in his bubble", () => {

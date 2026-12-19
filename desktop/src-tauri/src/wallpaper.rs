@@ -79,6 +79,17 @@ pub const FRITZ_EVENT: &str = "wallpaper:fritz";
 /// To the primary monitor's wallpaper window: a ring flares where Fritz
 /// will appear beside a card ([`Portal`]).
 pub const PORTAL_EVENT: &str = "wallpaper:portal";
+/// The tour rings a card (plan 20, T4): the same ring, round the card.
+/// Payload: [`Portal`], as [`spotlight_on`] has it.
+pub const SPOTLIGHT_EVENT: &str = "wallpaper:spotlight";
+/// The ring's radius as it begins, as a share of its size (portal.ts's
+/// `OPEN[0]`).
+const RING_OPENS: f64 = 0.22;
+/// Its innermost line, a share of its radius (portal.ts's `drawPortal`:
+/// the fainter ring inside it).
+const RING_INNER: f64 = 0.86;
+/// Between the card's corners and the ring at its smallest, at 100%.
+const SPOT_GAP: f64 = 8.0;
 /// To one wallpaper window: its monitor ([`Screen`]): whether it is the
 /// primary (the widgets are drawn there, PR 13) and its work area.
 pub const SCREEN_EVENT: &str = "wallpaper:screen";
@@ -296,6 +307,16 @@ pub fn fritz_on(monitor: Bounds, at: Option<Bounds>, shown: bool) -> Option<Frit
 pub fn portal_on(monitor: Bounds, at: Bounds) -> Portal {
     let (x, y) = core_of(at);
     Portal { x: x - monitor.left, y: y - monitor.top, size: at.height() }
+}
+
+/// The ring round `card` on `monitor`, `scale` its pixels to a 100% one:
+/// at its middle, and sized so all of the ring, its innermost line too,
+/// clears its corners by [`SPOT_GAP`] at its smallest. Pure.
+pub fn spotlight_on(monitor: Bounds, card: Bounds, scale: f64) -> Portal {
+    let (w, h) = (f64::from(card.width()), f64::from(card.height()));
+    let half = w.hypot(h) / 2.0;
+    let size = ((half + SPOT_GAP * scale) / (RING_OPENS * RING_INNER)).ceil() as i32;
+    Portal { x: (card.left + card.right) / 2 - monitor.left, y: (card.top + card.bottom) / 2 - monitor.top, size }
 }
 
 /// What the watch keeps of a slot.
@@ -944,6 +965,12 @@ pub fn portal(app: &AppHandle, label: &str, monitor: Bounds, at: Bounds) {
     let _ = app.emit_to(label, PORTAL_EVENT, portal_on(monitor, at));
 }
 
+/// Ring the card at `card` on the page `label`, the primary monitor's.
+pub fn spotlight(app: &AppHandle, label: &str, primary: crate::workerw::Monitor, card: Bounds) {
+    let scale = f64::from(primary.dpi.max(1)) / 96.0;
+    let _ = app.emit_to(label, SPOTLIGHT_EVENT, spotlight_on(primary.bounds, card, scale));
+}
+
 /// For `wallpaper_screen`: the window `label`'s monitor (none for a window
 /// the watch doesn't know, or before it was told).
 pub fn screen_for(label: &str) -> Option<Screen> {
@@ -1191,6 +1218,35 @@ mod tests {
         assert_eq!(slot_of(&all, &label(0, 1)).and_then(|s| s.screen), Some(screen_of(&m)));
         assert!(slot_of(&all, &label(2, 1)).is_some_and(|s| s.screen.is_none()));
         assert!(slot_of(&all, &label(3, 1)).is_none());
+    }
+
+    /// The tour's ring round a card: at its middle, and all of it clear of
+    /// its corners as it begins, by 8 px at 100%.
+    #[test]
+    fn the_tours_ring_goes_round_a_card() {
+        let monitor = Bounds { left: 1920, top: 100, right: 3840, bottom: 1180 };
+        // 300 by 400: half its diagonal 250, and 8 more, over 0.22 of its
+        // size for its radius, and 0.86 of that for its innermost line.
+        let card = Bounds { left: 2020, top: 200, right: 2320, bottom: 600 };
+        let ring = spotlight_on(monitor, card, 1.0);
+        assert_eq!(ring, Portal { x: 250, y: 300, size: 1364 });
+        assert!(f64::from(ring.size) * 0.22 * 0.86 >= 258.0);
+        // At 150%, the gap is 12.
+        assert_eq!(spotlight_on(monitor, card, 1.5).size, 1385);
+        // Its radius as it begins, and its innermost line, are portal.ts's.
+        let portal = include_str!("../../src/wallpaper/portal.ts").replace("\r\n", "\n");
+        assert!(portal.contains("export const OPEN: readonly [number, number] = [0.22, 0.3];"), "RING_OPENS is OPEN[0]");
+        assert!(portal.contains("c.arc(ring.x, ring.y, ring.r * 0.86, 0, Math.PI * 2);"), "RING_INNER is its inner ring");
+        assert!(portal.contains("c.moveTo(ring.x + cos * ring.r * 0.9, ring.y + sin * ring.r * 0.9);"), "its ticks are outside the inner ring");
+        assert_eq!((RING_OPENS, RING_INNER), (0.22, 0.86));
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
+        assert_eq!(fixture["events"]["wallpaperSpotlight"], SPOTLIGHT_EVENT);
+        // Sent at the primary's own scale.
+        let src = include_str!("wallpaper.rs").replace("\r\n", "\n");
+        let at = src.find("pub fn spotlight(").unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(body.contains("let scale = f64::from(primary.dpi.max(1)) / 96.0;\n    let _ = app.emit_to(label, SPOTLIGHT_EVENT, spotlight_on(primary.bounds, card, scale));"), "{body}");
     }
 
     #[test]

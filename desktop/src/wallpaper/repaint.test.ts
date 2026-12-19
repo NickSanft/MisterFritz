@@ -105,9 +105,43 @@ describe("how much of the scene a frame draws", () => {
     const twice = new Repaint();
     twice.next(0, upper, VIEW, 1, false);
     expect(twice.next(0.01, upper, VIEW, 1, false)).toEqual([upper]);
+    // One patch half the page, counted once: whole.
+    const half = { left: 0, top: 0, right: VIEW.width, bottom: 2 * band };
+    const big = new Repaint();
+    big.next(0, half, VIEW, 1, false);
+    expect(big.next(0.01, half, VIEW, 1, false)).toBeNull();
     const small = new Repaint();
     small.next(0, A, VIEW, 1, false);
     expect(small.next(0.01, B, VIEW, 1, false)).toEqual([B, A]);
+  });
+
+  it("counts where the ring now and as it was overlap once", () => {
+    // Each a third of the page and more, the two overlapping but for a
+    // sliver: two-thirds counted twice, not half the page drawn.
+    const side = Math.sqrt(VIEW.width * VIEW.height * 0.4);
+    const was = { left: 100, top: 10, right: 100 + side, bottom: 10 + side };
+    const now = { left: 104, top: 12, right: 104 + side, bottom: 12 + side };
+    const r = new Repaint();
+    r.next(0, was, VIEW, 1, false);
+    expect(r.next(0.01, now, VIEW, 1, false)).toEqual([now, was]);
+    // Apart, the same two are drawn whole.
+    const apart = new Repaint();
+    apart.next(0, was, VIEW, 1, false);
+    const away = { left: VIEW.width - side, top: VIEW.height - side, right: VIEW.width, bottom: VIEW.height };
+    expect(apart.next(0.01, away, VIEW, 1, false)).toBeNull();
+    // Side by side, or one above the other, with a gap: nothing shared, so
+    // just under half the page is drawn as patches.
+    const third = VIEW.width / 3;
+    const left = { left: 0, top: 0, right: third, bottom: VIEW.height * 0.7 };
+    const right = { left: 2 * third, top: 0, right: VIEW.width, bottom: VIEW.height * 0.7 };
+    const across = new Repaint();
+    across.next(0, left, VIEW, 1, false);
+    expect(across.next(0.01, right, VIEW, 1, false)).toEqual([right, left]);
+    const upper = { left: 0, top: 0, right: VIEW.width * 0.7, bottom: VIEW.height / 3 };
+    const lower = { left: 0, top: (2 * VIEW.height) / 3, right: VIEW.width * 0.7, bottom: VIEW.height };
+    const down = new Repaint();
+    down.next(0, upper, VIEW, 1, false);
+    expect(down.next(0.01, lower, VIEW, 1, false)).toEqual([lower, upper]);
   });
 });
 

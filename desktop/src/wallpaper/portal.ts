@@ -9,11 +9,17 @@
  * Only while the scene runs its loop: a still scene (no motion) has no hop
  * to mark, and a covered one shows nothing. Timed by the page's clock, not
  * by frames drawn, so one cut short by a cover never comes back later.
+ * The tour rings each of the study's cards the same way (plans/20-demo-
+ * tour.md, T4: `wallpaper:spotlight`), the ring at the card's middle and
+ * sized by the shell to clear its corners.
+ *
  * Pure geometry and drawing, for the paced loop in main.ts.
  */
 import type { Ink } from "./circle";
 
 export const PORTAL_EVENT = "wallpaper:portal";
+/** The tour rings a card: the same payload, round it. */
+export const SPOTLIGHT_EVENT = "wallpaper:spotlight";
 
 /** Seconds it shows; to come in; and to fade, at its end. */
 export const PORTAL_S = 2.2;

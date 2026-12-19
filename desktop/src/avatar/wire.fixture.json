@@ -24,6 +24,7 @@
     "wallpaperCovered": "wallpaper:covered",
     "wallpaperFritz": "wallpaper:fritz",
     "wallpaperPortal": "wallpaper:portal",
+    "wallpaperSpotlight": "wallpaper:spotlight",
     "tourStep": "tour:step",
     "tourPause": "tour:pause",
     "tourResume": "tour:resume",
@@ -207,14 +208,18 @@
     "reminder"
   ],
   "tourStepSample": {
-    "step": 2,
+    "step": 7,
     "turn": 5,
     "paused": true,
     "spoken": true,
     "keys": {
       "prompt": "Ctrl+Alt+F",
       "ptt": null
-    }
+    },
+    "cards": [
+      "clock",
+      "desk"
+    ]
   },
   "tourPanelSample": {
     "seq": 4,
@@ -222,7 +227,9 @@
     "step": null,
     "steps": 13,
     "paused": false,
-    "spoken": false
+    "spoken": false,
+    "card": null,
+    "fallback": false
   },
   "tourPresses": [
     "next",
@@ -661,6 +668,15 @@
       "args": [
         "instance",
         "turn"
+      ]
+    },
+    "tourShows": {
+      "name": "avatar_tour_shows",
+      "args": [
+        "instance",
+        "turn",
+        "card",
+        "fallback"
       ]
     },
     "tourStop": {

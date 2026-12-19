@@ -14,7 +14,10 @@ const actSeconds = (a: ActName): number => SECONDS[a] ?? 3;
 const KEYS: TourKeys = { prompt: "Ctrl+Alt+F", ptt: "Ctrl+Alt+V" };
 const tour = (): Tour => new Tour({ actSeconds, daypart: () => "evening" });
 const index = (id: string): number => TOUR.steps.findIndex((s) => s.id === id);
-const msg = (id: string, turn: number, more: Partial<StepMessage> = {}): StepMessage => ({ step: index(id), turn, paused: false, spoken: true, keys: KEYS, ...more });
+/** Step `id` as turn `turn`, every card of its on show unless `more` says. */
+const msg = (id: string, turn: number, more: Partial<StepMessage> = {}): StepMessage => ({
+  step: index(id), turn, paused: false, spoken: true, keys: KEYS, cards: [...(TOUR.steps[index(id)]?.cards ?? [])], ...more,
+});
 
 /** Run `t` on until it tells a step done, `dt` at a time: the turn and when. */
 function runToDone(t: Tour, dt = 0.1, away = () => false, limit = 120): { turn: number; at: number } | null {
@@ -28,23 +31,32 @@ function runToDone(t: Tour, dt = 0.1, away = () => false, limit = 120): { turn: 
 describe("a step from the shell", () => {
   it("is read strictly", () => {
     const keys = { prompt: "Ctrl+Alt+F", ptt: null };
-    expect(parseStep({ step: 0, turn: 1, paused: false, spoken: true, keys })).toEqual({ step: 0, turn: 1, paused: false, spoken: true, keys });
-    expect(parseStep({ step: 12, turn: 99, paused: true, spoken: false, keys: KEYS, more: 1 })).toEqual({ step: 12, turn: 99, paused: true, spoken: false, keys: KEYS });
+    expect(parseStep({ step: 0, turn: 1, paused: false, spoken: true, keys, cards: [] })).toEqual({ step: 0, turn: 1, paused: false, spoken: true, keys, cards: [] });
+    expect(parseStep({ step: 12, turn: 99, paused: true, spoken: false, keys: KEYS, cards: [], more: 1 })).toEqual({ step: 12, turn: 99, paused: true, spoken: false, keys: KEYS, cards: [] });
     // The shell's own sample (tour_host.rs) reads as it is.
     expect(parseStep(fixture.tourStepSample)).toEqual(fixture.tourStepSample);
+    const study = index("study");
+    expect(parseStep({ step: study, turn: 1, paused: false, spoken: true, keys, cards: ["inbox", "clock"] })?.cards).toEqual(["inbox", "clock"]);
     for (const bad of [
       null, 3, "x", {},
-      { step: 0, turn: 1, paused: false, spoken: true }, // no keys
-      { step: 0, turn: 1, paused: false, spoken: true, keys: null },
-      { step: 0, turn: 1, paused: false, spoken: true, keys: { prompt: "Ctrl+Alt+F" } },
-      { step: 0, turn: 1, paused: false, spoken: true, keys: { prompt: 3, ptt: null } },
-      { step: 0, turn: 1, paused: false, spoken: true, keys: { prompt: null, ptt: false } },
-      { step: 13, turn: 1, paused: false, spoken: true, keys: KEYS }, // the script has 13
-      { step: -1, turn: 1, paused: false, spoken: true, keys: KEYS },
-      { step: 0.5, turn: 1, paused: false, spoken: true, keys: KEYS },
-      { step: 0, turn: 0, paused: false, spoken: true, keys: KEYS }, // turns count from 1
-      { step: 0, turn: 1, paused: "no", spoken: true, keys: KEYS },
-      { step: 0, turn: 1, paused: false, keys: KEYS },
+      { step: 0, turn: 1, paused: false, spoken: true, cards: [] }, // no keys
+      { step: 0, turn: 1, paused: false, spoken: true, keys: null, cards: [] },
+      { step: 0, turn: 1, paused: false, spoken: true, keys: { prompt: "Ctrl+Alt+F" }, cards: [] },
+      { step: 0, turn: 1, paused: false, spoken: true, keys: { prompt: 3, ptt: null }, cards: [] },
+      { step: 0, turn: 1, paused: false, spoken: true, keys: { prompt: null, ptt: false }, cards: [] },
+      { step: 13, turn: 1, paused: false, spoken: true, keys: KEYS, cards: [] }, // the script has 13
+      { step: -1, turn: 1, paused: false, spoken: true, keys: KEYS, cards: [] },
+      { step: 0.5, turn: 1, paused: false, spoken: true, keys: KEYS, cards: [] },
+      { step: 0, turn: 0, paused: false, spoken: true, keys: KEYS, cards: [] }, // turns count from 1
+      { step: 0, turn: 1, paused: "no", spoken: true, keys: KEYS, cards: [] },
+      { step: 0, turn: 1, paused: false, keys: KEYS, cards: [] },
+      // Its cards: there, and only the step's own, each once.
+      { step: study, turn: 1, paused: false, spoken: true, keys: KEYS },
+      { step: study, turn: 1, paused: false, spoken: true, keys: KEYS, cards: "clock" },
+      { step: study, turn: 1, paused: false, spoken: true, keys: KEYS, cards: [3] },
+      { step: study, turn: 1, paused: false, spoken: true, keys: KEYS, cards: ["clock", "portal"] },
+      { step: study, turn: 1, paused: false, spoken: true, keys: KEYS, cards: ["clock", "clock"] },
+      { step: 0, turn: 1, paused: false, spoken: true, keys: KEYS, cards: ["clock"] },
     ]) {
       expect(parseStep(bad), JSON.stringify(bad)).toBeNull();
     }
@@ -148,11 +160,75 @@ describe("a step performed", () => {
   });
 });
 
+describe("the study", () => {
+  const RING = TOUR.ringS;
+
+  it("rings each card on show in turn, then none, and tells the shell each change once", () => {
+    const t = tour();
+    expect(t.shows).toBeNull();
+    expect(t.showsNow()).toBeNull();
+    t.perform(msg("study", 4, { cards: ["clock", "desk"] }));
+    expect(t.shows).toEqual({ card: "clock", fallback: false });
+    expect(t.showsNow()).toEqual({ turn: 4, card: "clock", fallback: false });
+    expect(t.showsNow()).toBeNull();
+    t.tick(RING - 0.01, false);
+    expect(t.showsNow()).toBeNull();
+    t.tick(0.02, false);
+    expect(t.showsNow()).toEqual({ turn: 4, card: "desk", fallback: false });
+    t.tick(RING, false);
+    expect(t.showsNow()).toEqual({ turn: 4, card: null, fallback: false });
+    expect(t.showsNow()).toBeNull();
+    // Two cards' time, then the pause.
+    const left = runToDone(t);
+    expect(left?.turn).toBe(4);
+    expect(left!.at).toBeCloseTo(TOUR.pauseS - 0.01, 1);
+  });
+
+  it("stands still on its card while paused", () => {
+    const t = tour();
+    t.perform(msg("study", 1, { cards: ["weather", "agenda"] }));
+    t.showsNow();
+    t.pause();
+    t.tick(RING * 5, false);
+    expect(t.shows?.card).toBe("weather");
+    expect(t.showsNow()).toBeNull();
+    t.resume();
+    t.tick(RING, false);
+    expect(t.showsNow()?.card).toBe("agenda");
+  });
+
+  it("falls back with no card on show, for as long as its caption takes to read", () => {
+    const t = tour();
+    const study = TOUR.steps[index("study")]!;
+    t.perform(msg("study", 2, { cards: [] }));
+    expect(t.shows).toEqual({ card: null, fallback: true });
+    expect(t.showsNow()).toEqual({ turn: 2, card: null, fallback: true });
+    const want = stepSeconds(study, null, () => 0, { cards: 0, fallback: study.fallbackCaption! });
+    expect(want).toBeGreaterThan(TOUR.pauseS + 3);
+    const at = runToDone(t)!.at;
+    expect(at).toBeGreaterThanOrEqual(want - 1e-9);
+    expect(at).toBeLessThan(want + 0.1 + 1e-9);
+  });
+
+  it("begins again for a turn handed out anew, and says nothing for a step with no cards", () => {
+    const t = tour();
+    t.perform(msg("study", 1));
+    expect(t.showsNow()?.card).toBe("clock");
+    t.perform(msg("study", 2));
+    expect(t.showsNow()).toEqual({ turn: 2, card: "clock", fallback: false });
+    t.perform(msg("talk", 3));
+    expect(t.shows).toEqual({ card: null, fallback: false });
+    expect(t.showsNow()).toBeNull();
+    t.halt();
+    expect(t.showsNow()).toBeNull();
+  });
+});
+
 describe("a step done", () => {
   it("is told once, when its time is up", () => {
     for (const s of TOUR.steps) {
       const t = tour();
-      const b = t.perform({ step: TOUR.steps.indexOf(s), turn: 5, paused: false, spoken: true, keys: KEYS });
+      const b = t.perform({ step: TOUR.steps.indexOf(s), turn: 5, paused: false, spoken: true, keys: KEYS, cards: s.cards ?? [] });
       const want = stepSeconds(s, b.say, (a) => actSeconds(a as ActName));
       const done = runToDone(t);
       expect(done?.turn, s.id).toBe(5);
