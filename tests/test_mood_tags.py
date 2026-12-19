@@ -78,10 +78,24 @@ class TestTheTag(unittest.TestCase):
             self.assertEqual(ASK.count(f"[mood:{mood}]"), 1, mood)
         self.assertEqual(ASK.count("[mood:"), len(MOODS))
         self.assertIn("never shown or spoken", ASK)
-        # The wording gpt-oss was probed with (12 of 12 began with a tag).
-        self.assertEqual(ASK, "Begin your reply with exactly one mood tag for your face, one of "
-                              "[mood:dry], [mood:pleased], [mood:alarmed] or [mood:weary], then "
-                              "your reply. The tag is never shown or spoken.")
+        # Each with when it fits, his rest face last. Listed bare, "weary"
+        # last, Gemma 4 tagged 70 replies of 70 weary (plan 18, M9).
+        self.assertEqual(ASK, "Begin your reply with exactly one mood tag for your face: "
+                              "[mood:pleased] when news is good or someone is kind; "
+                              "[mood:alarmed] when something is wrong, has failed or is urgent; "
+                              "[mood:weary] when a task is tedious or tiring; "
+                              "or [mood:dry] for anything else: your usual composure. "
+                              "Then your reply. The tag is never shown or spoken.")
+        self.assertIn(mood_tags.REST, MOODS)
+
+    def test_a_mood_with_no_meaning_stops_the_import(self):
+        with self.assertRaises(KeyError):
+            mood_tags._ask((*MOODS, "smug"))
+        # Wherever the protocol lists his rest face, it is said last; the
+        # others in the protocol's order.
+        self.assertEqual(mood_tags._ask(("pleased", "alarmed", "dry", "weary")), ASK)
+        self.assertTrue(mood_tags._ask(("weary", "dry", "pleased", "alarmed")).startswith(
+            "Begin your reply with exactly one mood tag for your face: [mood:weary] when"))
 
     def test_a_whole_reply(self):
         for text, mood, shown in CASES:

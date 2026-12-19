@@ -31,10 +31,26 @@ from companion_protocol import MoodName
 
 MOODS: tuple[str, ...] = typing.get_args(MoodName)
 
-_TAGS = [f"[mood:{m}]" for m in MOODS]
-ASK = (f"Begin your reply with exactly one mood tag for your face, one of "
-       f"{', '.join(_TAGS[:-1])} or {_TAGS[-1]}, then your reply. The tag is "
-       f"never shown or spoken.")
+# His rest face: no gesture on the desk.
+REST = "dry"
+# When each fits, said with its tag. Listed bare, "weary" last, Gemma 4
+# tagged 70 replies of 70 weary (plan 18, M9's third round), where gpt-oss
+# had mixed dry and weary. His rest face comes last, for anything else.
+# Each tag is followed by a space, as a model may copy what follows it. A
+# mood the protocol gains without a line here is a KeyError at import.
+_WHEN = {"pleased": " when news is good or someone is kind",
+         "alarmed": " when something is wrong, has failed or is urgent",
+         "weary": " when a task is tedious or tiring",
+         REST: " for anything else: your usual composure"}
+
+
+def _ask(moods: tuple[str, ...]) -> str:
+    said = [f"[mood:{m}]{_WHEN[m]}" for m in sorted(moods, key=lambda m: m == REST)]
+    return (f"Begin your reply with exactly one mood tag for your face: {'; '.join(said[:-1])}; or {said[-1]}. "
+            f"Then your reply. The tag is never shown or spoken.")
+
+
+ASK = _ask(MOODS)
 
 # A whole tag, and anything a tag could still become. Bounded, so text that
 # merely starts with "[" is held for a few characters at most.
