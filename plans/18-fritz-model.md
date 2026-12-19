@@ -629,6 +629,73 @@ When an act says `place` with a card:
     - and a note for the owner to change their `.env`, which is not edited unasked.
 
     If nothing beats gpt-oss within the budget, the write-up says so, and nothing changes.
+  - **Findings (18 December 2026).**
+    - **Step 1, the library.** Read on ollama.com, filtered by `tools`. Most new models are too big for 16 GB all on the GPU at 32k: Qwen 4 35B-A3B (37 GB), Qwen 3.8 and 3.6 27B (18–23 GB), Inkling-2-mini 26B-A5B, Muse Glimmer 30B, Nemotron 3.5 Lightning 30B, Gemma 4 26B and 31B, Mistral Small 3.2 and Magistral (24B). gpt-oss has no newer 20B. Phi-4-reasoning has no `tools` in Ollama. Ministral 3 14B and Granite 4.1 8B have tools but no thinking.
+    - **What fits, with tools and thinking:**
+
+      | Model | Download | Licence |
+      |---|---|---|
+      | `qwen3.5:9b` | 6.6 GB (Q4_K_M) | Apache 2.0 |
+      | `gemma4:12b` | 8.0 GB (Q4_K_M) | Apache 2.0 |
+      | `bonsai-2:27b` | 8.3 GB (ternary, Q2_0) | Apache 2.0 |
+      | `mimo-v2.6:9b` | 6.6–8.7 GB | MIT; an agent fine-tune of Qwen 3.5 9B, kept in reserve |
+      | `ornith-1.5:9b` | 6.6 GB | none named, so left out |
+
+      Published tool-call reports were thin and anecdotal. The bench is what decided.
+    - **Steps 2 and 3, the bench.** The first three above, on the owner's say ("Pull all three", then "Stop it and run"), against the brain's own `gpt-oss:latest`. The brain was stopped and no game was running.
+      - How it ran: the eight cases above, five runs each, through `ask_stuff` and the real agent. ArenaNet, the web search, the scheduler and the desk were faked, and the GW2 recipes were the real `gw2_data/forge.json`.
+      - Seven cases were desk turns, where the mood tag is asked for. The reminder was a Discord DM, since the desk offers no reminder tools.
+      - Every model got num_ctx 32768 and nothing else, as a modelfile would give it, with thinking at its own default, as the brain passes no `think`.
+
+      | Per model, 40 turns | gpt-oss:20b | gemma4:12b | bonsai-2:27b | qwen3.5:9b |
+      |---|---|---|---|---|
+      | Right tool, and the task done | 37 | **40** | **40** | 32 |
+      | Arguments refused by the schema | 0 | 0 | 0 | 1 |
+      | Calls Ollama couldn't read | 0 | 0 | 0 | 0 |
+      | Replies with no words (asked again) | 1 | **0** | 1 | 22 |
+      | Turns at the step bound | 0 | 0 | 0 | 0 |
+      | Mood tag first (35 desk turns) | 31 | **35** | **35** | 31 |
+      | Median turn | **4.5 s** | 7.8 s | 5.8 s | 4.4 s |
+      | Median time to his first words | 3.6 s | 7.0 s | 3.8 s | 3.3 s |
+      | Slowest turn | 12.1 s | 14.6 s | 23.5 s | 12.3 s |
+      | First token, about 2k tokens in | **0.5 s** | 1.2 s | 1.7 s | 0.7 s |
+      | First token, 23–27k tokens in | **3.9–4.1 s** | 10.2–10.5 s | 19.3–19.9 s | 6.4–6.7 s |
+      | Reading the prompt at 24k | **6,500 tokens/s** | 2,700 | 1,400 | 4,300 |
+      | Writing, at 2k and at 24k | **152 and 127 tokens/s** | 118–130 and 122–127 | 69 and 60 | 103 and 87 |
+      | Peak GPU memory, the model alone at 32k | 13,194 MiB | 9,676 MiB | 10,408 MiB | 7,508 MiB |
+      | All on the GPU; runner crashes | yes; 0 | yes; 0 | yes; 0 | yes; 0 |
+      | The fast role (ProfileSignals, 5 runs) | 5, in 2.0–4.6 s | 5, in 1.9–3.2 s | 5, in 2.6–4.2 s | 5, in 19–33 s |
+
+    - **What each got wrong:**
+      - **gpt-oss.**
+        - Three times it asked which weight class a weapon was, instead of calling `gw2_legendary`: twice for Wages of Stars, once for "this legendary" (Twilight).
+        - Once its whole reply was `{}`, after leaving the desk note.
+        - It gave one reply with no words, which the guard asked again, and four desk replies without a mood tag.
+        - It writes narrow no-break spaces inside names and numbers ("Mystic Coin", "× 300"). The bench's text check missed one good bags answer for that, counted as done above.
+      - **qwen3.5:9b.**
+        - Six times it said it had set the reminder or left the note without calling the tool. That is the worst fault here: a false claim.
+        - It wrote `[tool:desk_note]` as its whole reply once, and showed the person mood tags in the wrong shapes three times (`[face:weary]`, `[moody: dry]`, `mood:dry`).
+        - The guard had to ask again after 22 replies with no words. One reply stayed empty even then.
+        - Not recommended.
+      - **bonsai-2:27b.**
+        - Clean but slow: a legendary plan took 15–18 s a turn, at half gpt-oss's writing speed, and its first token at 24k took about 20 s.
+        - Once, unasked, it replaced the person's desk note with a jotting of its own (the eclipse date).
+        - Not recommended.
+      - **gemma4:12b.**
+        - No fault in 40 turns.
+        - It is slower: about 3 s more a turn, its replies about twice as long, and about 10 s to the first token at 24k against gpt-oss's 4.
+        - It uses about 3.5 GB less of the GPU, which leaves room beside it for the embedder, or a second model.
+      - No model brought PvP into Wages of Stars.
+    - **Limits.**
+      - Five runs a case is a small sample, and the GW2 answers were fixtures.
+      - Load times (5–18 s) varied with Windows' file cache. With OLLAMA_KEEP_ALIVE=-1 that is paid once, at the brain's start.
+      - Ollama's `/api/ps` gives Gemma 4 as 1.5 GB, so the memory figures are nvidia-smi's.
+      - The bench script stays in scratch, not under `scripts/`, unless the owner wants it kept.
+    - **Recommendation.** Gemma 4 12B is the one candidate that beat gpt-oss at what this spike was for:
+      - clean tool calls, with no pointless questions, no empty replies, and his mood tag every time;
+      - in less memory.
+
+      It fails the plan's speed rule, though: turns take about 3 s longer, and a long conversation starts about 2.5 times slower. So, by the gate above, nothing changes yet. The next step, on the owner's say, is a live trial of `gemma4:12b` in both roles, to judge whether the extra seconds matter in use. If they do, gpt-oss stays, and the guards keep covering its faults.
 
 Each slice gets the owner's checks in `plans/owner-checks.md`, as before.
 
