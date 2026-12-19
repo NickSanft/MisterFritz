@@ -178,7 +178,7 @@ describe("what the prompt page loads", () => {
   const r = reached(path.join(root, "prompt.html"), { root });
 
   it("is read by both gates", () => {
-    expect(PAGES).toEqual(["avatar.html", "prompt.html", "wallpaper.html"]);
+    expect(PAGES).toEqual(["avatar.html", "prompt.html", "tour.html", "wallpaper.html"]);
     expect(PACED_PAGES).toBe(PAGES);
     expect(sourcePass("prompt.html").found).toEqual([]);
     const files = rel(targets(path.join(root, "prompt.html")));
@@ -213,6 +213,30 @@ describe("what the prompt page loads", () => {
     expect(refused.found[0]).toContain("transition");
     expect(refused.removed).toBe(true);
     expect(existsSync(dist)).toBe(false);
+  });
+});
+
+describe("what the tour's panel loads", () => {
+  const page = path.join(root, "tour.html");
+  const r = reached(page, { root });
+
+  it("is read by both gates, and passes them", () => {
+    expect(PAGES).toContain("tour.html");
+    expect(QUIET_PAGES).not.toContain("tour.html");
+    expect(r.missing).toEqual([]);
+    expect(sourcePass("tour.html").found).toEqual([]);
+    const files = rel(targets(page));
+    expect(files).toEqual(expect.arrayContaining(["tour.html", "src/tour/main.tsx", "src/tour/Panel.tsx", "src/tour/view.ts"]));
+    for (const f of targets(page)) {
+      expect(violations(readFileSync(f, "utf8"), f.endsWith(".html"), /\.[jt]sx$/.test(f)), f).toEqual([]);
+    }
+  });
+
+  it("loads only the tokens, the fonts and its own stylesheet, and never the control window or tests", () => {
+    expect(rel(r.css)).toEqual(["src/divora/fonts.css", "src/divora/tokens.css", "src/tour/panel.css"]);
+    const code = rel(r.code);
+    expect(code.some((f: string) => f.startsWith("src/control/"))).toBe(false);
+    expect(code.some((f: string) => f.includes(".test.") || /\/test[A-Z]/.test(f))).toBe(false);
   });
 });
 

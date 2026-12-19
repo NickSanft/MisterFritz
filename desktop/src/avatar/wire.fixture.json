@@ -31,6 +31,8 @@
     "tourAppear": "tour:appear",
     "tourLeave": "tour:leave",
     "tourStay": "tour:stay",
+    "tourStatus": "tour:status",
+    "tourSound": "tour:sound",
     "widgetSeen": "widget:seen",
     "widgetGone": "widget:gone",
     "wallpaperScreen": "wallpaper:screen",
@@ -214,6 +216,21 @@
       "ptt": null
     }
   },
+  "tourPanelSample": {
+    "seq": 4,
+    "phase": "idle",
+    "step": null,
+    "steps": 13,
+    "paused": false,
+    "spoken": false
+  },
+  "tourPresses": [
+    "next",
+    "back",
+    "pause",
+    "resume",
+    "stop"
+  ],
   "debug": {
     "noReadyEnv": "FRITZ_PRETEND_AVATAR_NO_READY",
     "noReadyGlobal": "__FRITZ_AVATAR_NO_READY__",
@@ -657,6 +674,22 @@
       "name": "avatar_tour_gone",
       "args": [
         "instance"
+      ]
+    },
+    "tourStatus": {
+      "name": "tour_status",
+      "args": []
+    },
+    "tourPress": {
+      "name": "tour_press",
+      "args": [
+        "what"
+      ]
+    },
+    "tourSound": {
+      "name": "tour_sound",
+      "args": [
+        "on"
       ]
     }
   },

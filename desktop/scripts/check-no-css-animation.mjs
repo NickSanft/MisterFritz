@@ -1,9 +1,9 @@
 // Build-time gate (plan 14 build § 4.3): nothing the avatar page, the
-// prompt or the study scene loads may animate in CSS. A @keyframes, an
+// prompt, the tour's panel or the study scene loads may animate in CSS. A @keyframes, an
 // animation, a transition or a smooth scroll keeps the compositor presenting
 // every vsync (see check-paced.mjs); the avatar animates only through the
 // paced loop, writing its styles from the tick, the study scene only through
-// it, and the prompt not at all. Two passes, for each page in PAGES:
+// it, and the prompt and the tour's panel not at all. Two passes, for each page in PAGES:
 // - the source: every stylesheet the page reaches through its imports
 //   (scripts/reach.mjs), and the page's own <style> and style= attributes;
 // - with --dist, after `vite build`: the built page's linked stylesheets
@@ -19,7 +19,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 /** The pages drawn over (or behind) the owner's desktop, whose webviews
  * never sleep. */
-export const PAGES = ["avatar.html", "prompt.html", "wallpaper.html"];
+export const PAGES = ["avatar.html", "prompt.html", "tour.html", "wallpaper.html"];
 
 export const FORBIDDEN = [
   [/@keyframes\b/, "a CSS @keyframes animation"],

@@ -47,6 +47,7 @@ mod settings;
 mod setup;
 mod tour;
 mod tour_host;
+mod tour_panel;
 mod tray;
 mod tts_phonemize;
 mod tts_tokens;
@@ -559,6 +560,40 @@ async fn tour_start(app: AppHandle, webview: tauri::Webview) -> Result<(), Strin
         return Err("The tour isn't in this build yet.".to_owned());
     }
     tour_host::start(&app)
+}
+
+/// The tour panel's commands are its own.
+fn from_the_tour(label: &str) -> Result<(), String> {
+    if label == tour_panel::LABEL {
+        Ok(())
+    } else {
+        Err(format!("only the tour's panel may do that, not {label:?}"))
+    }
+}
+
+/// Where the tour stands, for its panel's page (plan 20, T3).
+#[tauri::command]
+async fn tour_status(webview: tauri::Webview) -> Result<tour_host::PanelStatus, String> {
+    from_the_tour(webview.label())?;
+    Ok(tour_host::panel_status())
+}
+
+/// The panel's buttons and keys: `what` is next, back, pause, resume or
+/// stop.
+#[tauri::command]
+async fn tour_press(app: AppHandle, webview: tauri::Webview, what: String) -> Result<(), String> {
+    from_the_tour(webview.label())?;
+    tour_host::press(&app, &what)
+}
+
+/// The panel's sound toggle: kept as `tour.spoken`, then his page and the
+/// panel told.
+#[tauri::command]
+async fn tour_sound(app: AppHandle, webview: tauri::Webview, on: bool) -> Result<(), String> {
+    from_the_tour(webview.label())?;
+    change_setting(&app, "tour.spoken", serde_json::Value::Bool(on))?;
+    tour_host::sound_set(&app);
+    Ok(())
 }
 
 /// His window as it is now: a page left from one since closed is not his.
@@ -2247,6 +2282,9 @@ pub fn run() {
             avatar_visit_home,
             avatar_renderer,
             tour_start,
+            tour_status,
+            tour_press,
+            tour_sound,
             avatar_tour_step_done,
             avatar_tour_stop,
             avatar_tour_gone,
@@ -2436,6 +2474,8 @@ pub fn run() {
                 }
             } else if window.label() == prompt::LABEL {
                 prompt::on_window_event(window.app_handle(), event);
+            } else if window.label() == tour_panel::LABEL {
+                tour_panel::on_window_event(window.app_handle(), event);
             } else if wallpaper::is_wallpaper(window.label()) {
                 // Only the shell takes the study scene down (it destroys,
                 // which asks no one): a close from anyone else is refused.
@@ -2534,8 +2574,8 @@ mod tests {
         assert_eq!(events["setupModels"], crate::setup::MODELS_EVENT);
         assert_eq!(events["updateStatus"], crate::updates::STATUS_EVENT);
         assert_eq!(events["controlSection"], super::CONTROL_SECTION_EVENT);
-        // The tour's seven: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 39, "an event with no Rust half: {events:?}");
+        // The tour's nine: `tour_host::tests::the_names_are_his_pages`.
+        assert_eq!(events.len(), 41, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -2666,15 +2706,31 @@ mod tests {
     }
 
     /// The prompt's close comes before the bare hide, which would leave the
-    /// keyboard with a hidden window.
+    /// keyboard with a hidden window; so does the tour panel's, whose close
+    /// stops the tour.
     #[test]
     fn the_prompt_branch_comes_before_the_hide_rule() {
         let src = include_str!("lib.rs").replace("\r\n", "\n");
         let code = &src[..src.find("#[cfg(test)]").unwrap()];
         let events = &code[code.find(".on_window_event(").unwrap()..];
         let prompt = events.find("prompt::on_window_event(").expect("a prompt branch");
+        let panel = events.find("} else if window.label() == tour_panel::LABEL {\n                tour_panel::on_window_event(window.app_handle(), event);").expect("a panel branch");
         let hide = events.find("hides_on_close(window.label())").expect("the hide rule");
-        assert!(prompt < hide);
+        assert!(prompt < hide && panel < hide);
+        assert!(!super::hides_on_close(crate::tour_panel::LABEL));
+    }
+
+    /// Only the panel presses the tour's buttons or sets its sound.
+    #[test]
+    fn only_the_panel_works_the_tour() {
+        assert!(super::from_the_tour(crate::tour_panel::LABEL).is_ok());
+        for other in [super::CONTROL_LABEL, crate::overlay_machine::OVERLAY_LABEL, "prompt", ""] {
+            assert!(super::from_the_tour(other).is_err(), "{other:?}");
+        }
+        let src = include_str!("lib.rs").replace("\r\n", "\n");
+        let at = src.find("async fn tour_sound(").unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(body.contains("change_setting(&app, \"tour.spoken\", serde_json::Value::Bool(on))?;\n    tour_host::sound_set(&app);"), "saved first: {body}");
     }
 
     /// The prompt is declared hidden, and never takes the keyboard by
@@ -3313,6 +3369,9 @@ mod tests {
             ("avatar_visit_home", "from_the_avatar"),
             ("avatar_renderer", "from_the_avatar"),
             ("tour_start", "from_the_control"),
+            ("tour_status", "from_the_tour"),
+            ("tour_press", "from_the_tour"),
+            ("tour_sound", "from_the_tour"),
             ("avatar_tour_step_done", "from_the_avatar"),
             ("avatar_tour_stop", "from_the_avatar"),
             ("avatar_tour_gone", "from_the_avatar"),

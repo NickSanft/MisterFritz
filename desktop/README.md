@@ -911,7 +911,7 @@ one they ask about.
   does not compile. Move tauri, tauri-build, tauri-runtime, tauri-runtime-wry
   and tauri-utils together, never one at a time.
 - **The pages are embedded in the exe at compile time**: after any change to
-  a page (`avatar.html`, `control.html`, `prompt.html`, `wallpaper.html`) or under `src/` or `public/`, run
+  a page (`avatar.html`, `control.html`, `prompt.html`, `tour.html`, `wallpaper.html`) or under `src/` or `public/`, run
   `pnpm build` *and* the cargo build again.
 - **Quit Fritz before you build.** Windows won't let cargo replace an exe
   that is running, so a build while he is up ends with `error: failed to
@@ -942,8 +942,8 @@ one they ask about.
   signed app has been flagged too); Phase 5 ships unsigned for now
   ([plan 17](../plans/17-desktop-phase-5.md), question 4).
 
-`pnpm build` refuses an avatar, prompt or study-scene page that could
-animate outside its paced loop. `scripts/check-paced.mjs` reads our own
+`pnpm build` refuses an avatar, prompt, tour panel or study-scene page
+that could animate outside its paced loop. `scripts/check-paced.mjs` reads our own
 modules each page reaches (`scripts/reach.mjs` follows the imports;
 packages are listed, not read) for requestAnimationFrame, setAnimationLoop,
 the Web Animations API and motion set from code.

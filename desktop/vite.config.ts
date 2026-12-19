@@ -24,6 +24,7 @@ export default defineConfig({
         avatar: fileURLToPath(new URL("./avatar.html", import.meta.url)),
         control: fileURLToPath(new URL("./control.html", import.meta.url)),
         prompt: fileURLToPath(new URL("./prompt.html", import.meta.url)),
+        tour: fileURLToPath(new URL("./tour.html", import.meta.url)),
         wallpaper: fileURLToPath(new URL("./wallpaper.html", import.meta.url)),
       },
     },

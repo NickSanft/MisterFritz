@@ -20,6 +20,8 @@ export const TOUR_APPEAR_EVENT = "tour:appear";
 export const TOUR_LEAVE_EVENT = "tour:leave";
 /** Stop vanishing: his real business needs him whole. */
 export const TOUR_STAY_EVENT = "tour:stay";
+/** The panel's sound toggle (T3): off stops the line he is saying. */
+export const TOUR_SOUND_EVENT = "tour:sound";
 
 export const TOUR_STEP_DONE_CMD = "avatar_tour_step_done";
 export const TOUR_STOP_CMD = "avatar_tour_stop";
@@ -32,6 +34,8 @@ export type PageStop = "turn" | "reminder";
 
 export const stepDoneArgs = (instance: number, turn: number) => ({ instance, turn });
 export const tourStopArgs = (instance: number, why: PageStop) => ({ instance, why });
+/** `tour:sound`'s payload: whether he may say his lines now. */
+export const parseSound = (v: unknown): boolean | null => (typeof v === "boolean" ? v : null);
 export const tourGoneArgs = (instance: number) => ({ instance });
 
 /** Why the tour stopped, from the wire: null for anything else. */

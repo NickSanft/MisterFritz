@@ -75,8 +75,6 @@ pub fn spot_beside(card: Bounds, window: Bounds, body: Bounds, work: Bounds, sca
 /// there is room. The first clear of him and of the cards is taken; with
 /// none clear, the one that overlaps them least, the earlier on a tie.
 /// Pure.
-// The shell opens the panel with it in T3's second commit.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn panel_spot(size: (i32, i32), him: Bounds, cards: &[Bounds], work: Bounds, scale: f64) -> (i32, i32) {
     let (w, h) = (size.0.max(0), size.1.max(0));
     let gap = scaled(GAP, scale);

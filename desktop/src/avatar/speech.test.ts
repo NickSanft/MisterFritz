@@ -454,8 +454,8 @@ describe("the page's use of his voice", () => {
     const listening = body("void listen<unknown>(PTT_LISTENING_EVENT, (e) => {", "\n});");
     expect(listening).toContain("if (press === null) return;\n  speech.stop();\n  const old = cancelFirst(turn);");
     expect(body("companion.onLink((s) => {", "\n});")).toContain('if (wasOnline && s.link !== "online") {\n    speech.stop();');
-    // And for the tour: its next step, or it left off.
-    expect(main.split("speech.stop()").length - 1).toBe(5);
+    // And for the tour: its next step, it left off, or muted on its panel.
+    expect(main.split("speech.stop()").length - 1).toBe(6);
   });
 
   it("holds the bubble while he speaks", () => {

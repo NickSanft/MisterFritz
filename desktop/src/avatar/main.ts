@@ -88,9 +88,11 @@ import {
   TOUR_LEAVE_EVENT,
   TOUR_PAUSE_EVENT,
   TOUR_RESUME_EVENT,
+  TOUR_SOUND_EVENT,
   TOUR_STAY_EVENT,
   TOUR_STEP_EVENT,
   parseHalt,
+  parseSound,
   sendStepDone,
   sendTourGone,
   sendTourStop,
@@ -837,6 +839,11 @@ async function main(): Promise<void> {
   await listen(TOUR_STAY_EVENT, () => {
     tourLeaving = false;
     if (status?.parked === true) dissolve?.jump(false);
+  });
+  // Muted on the panel: the line he is saying stops (the next step's is
+  // never begun); its bubble stays.
+  await listen<unknown>(TOUR_SOUND_EVENT, (e) => {
+    if (parseSound(e.payload) === false && tour.active) speech.stop();
   });
   void startCompanion(companion);
   linkWidgets(companion);

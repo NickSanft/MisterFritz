@@ -13,11 +13,13 @@ import {
   TOUR_LEAVE_EVENT,
   TOUR_PAUSE_EVENT,
   TOUR_RESUME_EVENT,
+  TOUR_SOUND_EVENT,
   TOUR_STAY_EVENT,
   TOUR_STEP_DONE_CMD,
   TOUR_STEP_EVENT,
   TOUR_STOP_CMD,
   parseHalt,
+  parseSound,
   sendStepDone,
   sendTourGone,
   sendTourStop,
@@ -38,6 +40,7 @@ describe("the tour's names", () => {
       e.tourLeave,
       e.tourStay,
     ]);
+    expect(TOUR_SOUND_EVENT).toBe(e.tourSound);
     const c = fixture.commands;
     expect([TOUR_STEP_DONE_CMD, TOUR_STOP_CMD, TOUR_GONE_CMD]).toEqual([c.tourStepDone.name, c.tourStop.name, c.tourGone.name]);
     expect(Object.keys(stepDoneArgs(1, 2))).toEqual(c.tourStepDone.args);
@@ -46,6 +49,14 @@ describe("the tour's names", () => {
     // The stops the page may ask for are the shell's (tour.rs's from_page).
     expect(fixture.tourPageStops).toEqual(["turn", "reminder"]);
     expect(fixture.tourPageStops.every((s) => fixture.tourStops.includes(s))).toBe(true);
+  });
+});
+
+describe("the panel's sound toggle", () => {
+  it("is on or off, or nothing", () => {
+    expect(parseSound(true)).toBe(true);
+    expect(parseSound(false)).toBe(false);
+    for (const bad of [null, "false", 0, {}, undefined]) expect(parseSound(bad), String(bad)).toBeNull();
   });
 });
 
@@ -100,6 +111,7 @@ describe("his page, as main.ts carries the tour out", () => {
       "await listen(TOUR_APPEAR_EVENT, () => {\n    tourLeaving = false;\n    dissolve?.jump(true);\n  });",
       "await listen(TOUR_LEAVE_EVENT, () => {\n    if (status?.parked === true) {\n      void sendTourGone(instance);\n      return;\n    }\n    tourLeaving = true;\n    tourGoneTold = false;\n  });",
       "await listen(TOUR_STAY_EVENT, () => {\n    tourLeaving = false;\n    if (status?.parked === true) dissolve?.jump(false);\n  });",
+      "await listen<unknown>(TOUR_SOUND_EVENT, (e) => {\n    if (parseSound(e.payload) === false && tour.active) speech.stop();\n  });",
     ]) expect(main).toContain(heard);
   });
 

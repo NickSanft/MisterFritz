@@ -1,4 +1,4 @@
-//! The tour carried out (plans/20-demo-tour.md, T2): `tour.rs`'s pure
+//! The tour carried out (plans/20-demo-tour.md, T2 and T3): `tour.rs`'s pure
 //! [`TourCore`], on the real windows. One tour at a time, for the whole
 //! app.
 //!
@@ -22,8 +22,12 @@
 //!   it, quitting; and a turn
 //!   asked at the desk or a reminder, which only his page hears of
 //!   (`avatar_tour_stop`).
-//! - The panel, and Settings out of the way and back, are T3's: their
-//!   effects do nothing yet.
+//! - **Its panel** (`tour_panel.rs`) opens as it starts, Settings put
+//!   away if it was open, and closes as it ends, Settings brought back. The
+//!   panel hears where it stands ([`PANEL_EVENT`], numbered so the newest
+//!   wins), and its buttons and keys step it ([`press`]). Its sound toggle
+//!   keeps `tour.spoken`, which each step's [`StepPayload`] carries; off,
+//!   his page stops the line he is saying ([`SOUND_EVENT`]).
 //!
 //! Nothing of his lines is logged: only that a step began, and why the
 //! tour stopped.
@@ -33,7 +37,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::overlay_machine::{Mode, OverlayStatus, PhaseName, HOTKEY_ARRANGE, OVERLAY_LABEL};
 use crate::tour::{self, Effect, Input, Phase, Stop, TourCore};
@@ -52,6 +56,10 @@ pub const APPEAR_EVENT: &str = "tour:appear";
 pub const LEAVE_EVENT: &str = "tour:leave";
 /// His page stops vanishing him, and he is whole. No payload.
 pub const STAY_EVENT: &str = "tour:stay";
+/// To the panel: where the tour stands, after every change.
+pub const PANEL_EVENT: &str = "tour:status";
+/// To his page: the panel's sound toggle, on or off (off stops his line).
+pub const SOUND_EVENT: &str = "tour:sound";
 
 /// How long his page has to vanish him before he is parked anyway.
 pub const GONE_WITHIN: Duration = Duration::from_secs(3);
@@ -77,10 +85,46 @@ pub struct StepPayload {
     pub step: usize,
     pub turn: u32,
     pub paused: bool,
-    /// Said aloud, where his voice is installed (T3's sound toggle sets it;
-    /// on until then).
+    /// Said aloud, where his voice is installed: `tour.spoken`, which the
+    /// panel's sound toggle sets.
     pub spoken: bool,
     pub keys: Keys,
+}
+
+/// Where the tour stands, for the panel: `seq` grows with every change,
+/// so an answer or event older than one the panel has is told apart.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PanelStatus {
+    pub seq: u64,
+    /// "idle", "starting", "step" or "ending".
+    pub phase: &'static str,
+    pub step: Option<usize>,
+    pub steps: usize,
+    pub paused: bool,
+    /// `tour.spoken`: the sound toggle.
+    pub spoken: bool,
+}
+
+fn panel_of(s: tour::TourStatus, seq: u64, spoken: bool) -> PanelStatus {
+    PanelStatus { seq, phase: s.phase, step: s.step, steps: s.steps, paused: s.paused, spoken }
+}
+
+/// `s` as a change: numbered after every status before it.
+fn numbered(s: tour::TourStatus, spoken: bool) -> PanelStatus {
+    panel_of(s, SEQ.fetch_add(1, Ordering::SeqCst) + 1, spoken)
+}
+
+/// The panel's buttons and keys, by the names its page gives them.
+pub fn press_input(what: &str) -> Option<Input> {
+    match what {
+        "next" => Some(Input::Next),
+        "back" => Some(Input::Back),
+        "pause" => Some(Input::Pause),
+        "resume" => Some(Input::Resume),
+        "stop" => Some(Input::Stop(Stop::Panel)),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -137,6 +181,8 @@ fn core() -> &'static Mutex<TourCore> {
 static SHOWING: AtomicBool = AtomicBool::new(false);
 /// Which ending a deadline is for: each `HideHim` bumps it.
 static ENDING: AtomicU64 = AtomicU64::new(0);
+/// The panel's status count, grown under the tour's lock.
+static SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Whether the state file should keep him hidden though he is shown: the
 /// tour shows him, or is hiding him again.
@@ -148,7 +194,10 @@ pub fn showing_him() -> bool {
 pub fn start(app: &AppHandle) -> Result<(), String> {
     let s = crate::overlay_windows::status(app);
     let hidden = may_start(&s, crate::overlay_windows::stood_aside(app)).map_err(str::to_owned)?;
-    if !step(app, Input::Start { hidden, settings_open: false }) {
+    let settings_open = app
+        .get_webview_window(crate::CONTROL_LABEL)
+        .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(true));
+    if !step(app, Input::Start { hidden, settings_open }) {
         return Err(ON_ALREADY.to_owned());
     }
     Ok(())
@@ -183,7 +232,7 @@ fn lock() -> std::sync::MutexGuard<'static, TourCore> {
 /// Step the tour, and carry out what it says, the lock let go first (an
 /// effect may step it again). Whether anything was to be done.
 pub fn step(app: &AppHandle, input: Input) -> bool {
-    let effects = {
+    let (effects, panel, queued) = {
         let mut core = lock();
         let out = core.step(input);
         // Quitting keeps what it was: the state file is saved after it, and
@@ -191,13 +240,55 @@ pub fn step(app: &AppHandle, input: Input) -> bool {
         if !crate::quitting() {
             SHOWING.store(core.keeps_hidden(), Ordering::SeqCst);
         }
-        out
+        // The panel's windows in the order the tour stepped, and its status
+        // numbered as it stands, the sound as it is kept now (read under
+        // the lock, so the newest status has the newest sound).
+        let queued = crate::tour_panel::queue(&out);
+        let panel = (!out.is_empty()).then(|| numbered(core.status(), crate::settings::get().tour.spoken));
+        (out, panel, queued)
     };
+    if queued {
+        crate::tour_panel::carry_later(app);
+    }
     let any = !effects.is_empty();
     for e in effects {
         carry(app, e);
     }
+    if let Some(p) = panel {
+        tell_panel(app, &p);
+    }
     any
+}
+
+/// Where the tour stands now, for the panel's page as it asks.
+pub fn panel_status() -> PanelStatus {
+    let core = lock();
+    panel_of(core.status(), SEQ.load(Ordering::SeqCst), crate::settings::get().tour.spoken)
+}
+
+/// A press of the panel's: `what` is one of `press_input`'s names.
+pub fn press(app: &AppHandle, what: &str) -> Result<(), String> {
+    let input = press_input(what).ok_or_else(|| format!("the tour's panel has no {what:?}"))?;
+    step(app, input);
+    Ok(())
+}
+
+/// The sound toggle was set (`tour.spoken` is saved): his page told, which
+/// stops a line he is saying when it is off, and the panel, both with the
+/// sound as it is kept now (two quick toggles end as the second left it).
+pub fn sound_set(app: &AppHandle) {
+    let p = {
+        let core = lock();
+        numbered(core.status(), crate::settings::get().tour.spoken)
+    };
+    emit(app, SOUND_EVENT, p.spoken);
+    tell_panel(app, &p);
+}
+
+fn tell_panel(app: &AppHandle, p: &PanelStatus) {
+    if let Err(e) = app.emit_to(crate::tour_panel::LABEL, PANEL_EVENT, p) {
+        tracing::warn!(error = %e, "the tour couldn't tell its panel");
+    }
 }
 
 fn carry(app: &AppHandle, effect: Effect) {
@@ -227,8 +318,8 @@ fn carry(app: &AppHandle, effect: Effect) {
         Effect::Perform { step, turn, paused } => {
             let id = tour::steps().get(step).map_or("?", |s| s.id.as_str());
             tracing::info!(step, id, "the tour: a step begins");
-            let keys = keys_of(&crate::settings::get().hotkeys);
-            emit(app, STEP_EVENT, StepPayload { step, turn, paused, spoken: true, keys });
+            let s = crate::settings::get();
+            emit(app, STEP_EVENT, StepPayload { step, turn, paused, spoken: s.tour.spoken, keys: keys_of(&s.hotkeys) });
         }
         Effect::Pause => emit(app, PAUSE_EVENT, ()),
         Effect::Resume => emit(app, RESUME_EVENT, ()),
@@ -236,7 +327,7 @@ fn carry(app: &AppHandle, effect: Effect) {
             tracing::info!(why = ?why, "the tour stopped");
             emit(app, HALT_EVENT, HaltPayload { why });
         }
-        // T3's.
+        // Queued for the panel as the tour stepped (`tour_panel::queue`).
         Effect::OpenPanel | Effect::ClosePanel | Effect::HideSettings | Effect::RestoreSettings => {}
     }
 }
@@ -284,13 +375,69 @@ mod tests {
             ("tourAppear", APPEAR_EVENT),
             ("tourLeave", LEAVE_EVENT),
             ("tourStay", STAY_EVENT),
+            ("tourStatus", PANEL_EVENT),
+            ("tourSound", SOUND_EVENT),
         ] {
             assert_eq!(e[key], name, "{key}");
         }
+        let status = TourCore::new(13).status();
+        assert_eq!(serde_json::to_value(panel_of(status, 4, false)).unwrap(), f["tourPanelSample"]);
+        let presses: Vec<&str> = f["tourPresses"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
+        for p in &presses {
+            assert!(press_input(p).is_some(), "{p}");
+        }
+        assert_eq!(presses, ["next", "back", "pause", "resume", "stop"]);
         let keys = Keys { prompt: Some("Ctrl+Alt+F".into()), ptt: None };
         let step = StepPayload { step: 2, turn: 5, paused: true, spoken: true, keys };
         assert_eq!(serde_json::to_value(&step).unwrap(), f["tourStepSample"]);
         assert_eq!(serde_json::to_value(HaltPayload { why: Stop::PushToTalk }).unwrap(), json!({"why": "pushToTalk"}));
+    }
+
+    #[test]
+    fn the_panels_presses_step_the_tour() {
+        assert_eq!(press_input("next"), Some(Input::Next));
+        assert_eq!(press_input("back"), Some(Input::Back));
+        assert_eq!(press_input("pause"), Some(Input::Pause));
+        assert_eq!(press_input("resume"), Some(Input::Resume));
+        assert_eq!(press_input("stop"), Some(Input::Stop(Stop::Panel)));
+        for other in ["", "Next", "finish", "start", " stop"] {
+            assert_eq!(press_input(other), None, "{other:?}");
+        }
+        // Each change is numbered after the last, so the newest wins.
+        let s = TourCore::new(13).status();
+        let (a, b) = (numbered(s.clone(), true), numbered(s, false));
+        assert!(b.seq > a.seq && a.seq > 0, "{a:?} {b:?}");
+        assert!(!b.spoken && a.spoken);
+    }
+
+    /// What only the real windows show, read from the source: the panel's
+    /// part queued under the tour's lock and carried after it, the step's
+    /// sound from the setting, and Settings counted open only when shown.
+    #[test]
+    fn the_panel_and_its_sound_are_wired() {
+        let src = include_str!("tour_host.rs").replace("\r\n", "\n");
+        let src = &src[..src.find("#[cfg(test)]").unwrap()];
+        let body = |sig: &str| -> &str {
+            let at = src.find(sig).unwrap_or_else(|| panic!("no {sig}"));
+            &src[at..at + src[at..].find("\n}\n").unwrap()]
+        };
+        let step = body("pub fn step(");
+        let locked = &step[step.find("let mut core = lock();").unwrap()..step.find("(out, panel, queued)").unwrap()];
+        assert!(locked.contains("let queued = crate::tour_panel::queue(&out);"), "{step}");
+        assert!(locked.contains("let panel = (!out.is_empty()).then(|| numbered(core.status(), crate::settings::get().tour.spoken));"), "{step}");
+        let after = &step[step.find("(out, panel, queued)").unwrap()..];
+        assert!(after.contains("if queued {\n        crate::tour_panel::carry_later(app);\n    }"), "{step}");
+        assert!(after.find("carry(app, e);").unwrap() < after.find("tell_panel(app, &p);").unwrap(), "told once carried");
+        assert_eq!(step.matches("settings::get()").count(), 1, "the sound read once, under the lock: {step}");
+        let asked = body("pub fn panel_status(");
+        assert!(asked.contains("let core = lock();\n    panel_of(core.status(), SEQ.load(Ordering::SeqCst), crate::settings::get().tour.spoken)"), "{asked}");
+        let carry = body("fn carry(");
+        assert!(carry.contains("StepPayload { step, turn, paused, spoken: s.tour.spoken, keys: keys_of(&s.hotkeys) }"), "{carry}");
+        let sound = body("pub fn sound_set(");
+        assert!(sound.contains("let core = lock();\n        numbered(core.status(), crate::settings::get().tour.spoken)\n    };\n    emit(app, SOUND_EVENT, p.spoken);\n    tell_panel(app, &p);"), "{sound}");
+        let start = body("pub fn start(");
+        assert!(start.contains(".is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(true));\n    if !step(app, Input::Start { hidden, settings_open }) {"), "{start}");
+        assert!(body("fn tell_panel(").contains("app.emit_to(crate::tour_panel::LABEL, PANEL_EVENT, p)"));
     }
 
     #[test]

@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "tour",
+  "description": "The tour's panel (plan 20, T3; declared hidden in tauri.conf.json): the events it listens to (tour:status, settings), nothing else. Its app commands (tour_status, tour_press, tour_sound, get_settings) are not ACL-checked without an app manifest, and must be granted here if one is ever added; tour_status, tour_press and tour_sound check the calling window themselves. It is never given companion_config, a global shortcut, or a window's focus call: the shell gives it the keyboard as the tour opens it, and gives the keyboard back as it closes.",
+  "windows": ["tour"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

@@ -1277,7 +1277,7 @@ mod tests {
         assert_eq!(label(2, 7), "wallpaper-2-7");
         assert!(is_wallpaper(&label(0, 1)));
         assert!(is_wallpaper(&label(MAX_SLOTS - 1, u64::MAX)));
-        for other in ["avatar", "control", "prompt", "wallpaper-", "wallpaper-0", "wallpaper-4-1", "wallpaper-0-1-2", "wallpaper-x-1", ""] {
+        for other in ["avatar", "control", "prompt", "tour", "wallpaper-", "wallpaper-0", "wallpaper-4-1", "wallpaper-0-1-2", "wallpaper-x-1", ""] {
             assert!(!is_wallpaper(other), "{other:?}");
         }
         let cap: serde_json::Value = serde_json::from_str(include_str!("../capabilities/wallpaper.json")).unwrap();
