@@ -63,6 +63,7 @@ class Model(NamedTuple):
 # The same as modelfiles/ (a test holds the two together), as Ollama's API
 # takes them: no `ollama` command and no file needed.
 MODELS = {m.name: m for m in (
+    Model("gemma4-fritz", "gemma4:12b", CONTEXT, 8_022_000_000),
     Model("gpt-oss", "gpt-oss:20b", CONTEXT, 13_793_000_000),
     Model("llama3.2", "llama3.2", CONTEXT, 2_019_000_000),
     Model("llava", "llava", CONTEXT, 4_733_000_000),

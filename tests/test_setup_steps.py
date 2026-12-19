@@ -131,7 +131,7 @@ def _nobody() -> str:
 
 
 OURS = "num_ctx                        32768"
-ALL_READY = {"gpt-oss:20b": "", "gpt-oss:latest": OURS, "llama3.2:latest": OURS, "llava:latest": OURS,
+ALL_READY = {"gemma4:12b": "", "gemma4-fritz:latest": OURS, "gpt-oss:20b": "", "gpt-oss:latest": OURS, "llama3.2:latest": OURS, "llava:latest": OURS,
              "mxbai-embed-large:latest": "num_ctx                        512"}
 
 
@@ -148,7 +148,8 @@ class StepCase(unittest.TestCase):
 class TestHisModels(unittest.TestCase):
     def test_they_are_the_modelfiles(self):
         """README's way by hand and this one make the same models."""
-        for name, file in (("gpt-oss", "gpt-oss-20b"), ("llama3.2", "llama3.2"), ("llava", "llava")):
+        for name, file in (("gemma4-fritz", "gemma4-12b"), ("gpt-oss", "gpt-oss-20b"), ("llama3.2", "llama3.2"),
+                           ("llava", "llava")):
             text = (REPO / "modelfiles" / f"{file}-modelfile.txt").read_text(encoding="utf-8")
             said = dict(line.split(None, 1) for line in text.splitlines() if line and not line.startswith("#"))
             model = setup_steps.MODELS[name]
@@ -157,8 +158,16 @@ class TestHisModels(unittest.TestCase):
     def test_they_are_the_ones_he_uses_unless_told_otherwise(self):
         source = (REPO / "fritz_utils.py").read_text(encoding="utf-8")
         used = re.findall(r'^\w+_MODEL = os\.environ\.get\("\w+_MODEL", "([^"]+)"\)', source, re.M)
-        self.assertEqual(len(used), 4)
-        self.assertEqual(sorted(used), sorted(setup_steps.MODELS))
+        self.assertEqual(used, ["gemma4-fritz", "gemma4-fritz", "mxbai-embed-large", "llava"])
+
+    def test_each_is_one_he_can_be_given(self):
+        """By default, or by a choice in the desktop app's setup (setup.rs's
+        Mind, as the fixture holds it), or as his eyes."""
+        source = (REPO / "fritz_utils.py").read_text(encoding="utf-8")
+        used = re.findall(r'^\w+_MODEL = os\.environ\.get\("\w+_MODEL", "([^"]+)"\)', source, re.M)
+        fixture = json.loads((REPO / "desktop/src/avatar/wire.fixture.json").read_text(encoding="utf-8"))
+        chosen = {name for names in fixture["setupNeeds"].values() for name in names}
+        self.assertEqual({*used, *chosen, "llava"}, set(setup_steps.MODELS))
 
 
 class TestLookingForOllama(StepCase):
@@ -282,8 +291,8 @@ class TestGettingModelsReady(StepCase):
         Made from gpt-oss:20b, it would be lost, after 14 GB that `ollama`
         had said weren't needed."""
         with _ollama({"gpt-oss:latest": 'system    "mine"'}) as server:
-            self.assertEqual(setup_steps.ollama(server.url)["models"][0], {"name": "gpt-oss", "ready": False,
-                                                                           "download": 0})
+            listed = setup_steps.ollama(server.url)["models"]
+            self.assertIn({"name": "gpt-oss", "ready": False, "download": 0}, listed)
             self.get(server, "gpt-oss")
             self.assertEqual(self.changes(server), [
                 ("/api/create", {"model": "gpt-oss", "from": "gpt-oss", "stream": True,

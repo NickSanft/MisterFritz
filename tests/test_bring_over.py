@@ -377,10 +377,18 @@ class TestHisSettings(BrainCase):
     def test_one_that_cant_be_written_is_left(self):
         self.assertIsNone(bring_over._line("CHAT_PASSWORD", "a${HOME}b"))
 
-    def test_what_he_thinks_with_is_said_as_it_is_by_itself(self):
-        source = (REPO / "fritz_utils.py").read_text(encoding="utf-8")
-        for name, model in bring_over.THINKS_WITH.items():
-            self.assertIn(f'{name} = os.environ.get("{name}", "{model}")', source)
+    def test_what_he_thinks_with_is_said_as_his_own_code_has_it(self):
+        """Where his settings don't say: as the fritz_utils.py in his folder
+        does. Since plan 18's M9, that is Gemma 4."""
+        shutil.copy(REPO / "fritz_utils.py", self.folder / "fritz_utils.py")
+        self.furnish()
+        self.bring()
+        self.assertEqual((self.env()["THINKING_OLLAMA_MODEL"], self.env()["FAST_OLLAMA_MODEL"]),
+                         ("gemma4-fritz", "gemma4-fritz"))
+
+    def test_without_his_code_it_is_as_an_older_brain_had_it(self):
+        """gpt-oss and llama3.2, as fritz_utils.py had them before Gemma 4."""
+        (self.folder / "fritz_utils.py").write_bytes(b"\xff not his")
         self.furnish(env=("THINKING_OLLAMA_MODEL=llama3.2",))
         self.bring()
         self.assertEqual((self.env()["THINKING_OLLAMA_MODEL"], self.env()["FAST_OLLAMA_MODEL"]), ("llama3.2", "llama3.2"))

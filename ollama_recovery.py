@@ -211,8 +211,8 @@ class RecoveringChatOllama(ChatOllama):
 def chat_model(model: str, **more) -> RecoveringChatOllama:
     """The brain's chat model `model`, as every one is made: RecoveringChatOllama
     with Ollama's keep-alive, the request timeout and the thinking set
-    (fritz_utils.OLLAMA_KEEP_ALIVE, OLLAMA_TIMEOUT, OLLAMA_THINK), and
+    (fritz_utils.OLLAMA_KEEP_ALIVE, OLLAMA_TIMEOUT, think_for), and
     `more` (temperature, say)."""
     return RecoveringChatOllama(model=model, keep_alive=fritz_utils.OLLAMA_KEEP_ALIVE,
-                                reasoning=fritz_utils.OLLAMA_THINK,
+                                reasoning=fritz_utils.think_for(model),
                                 client_kwargs={"timeout": fritz_utils.OLLAMA_TIMEOUT}, **more)

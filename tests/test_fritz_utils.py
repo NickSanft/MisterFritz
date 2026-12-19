@@ -102,8 +102,39 @@ class TestValidateConfig(unittest.TestCase):
             fu.validate_config()  # must not raise
 
 
+class TestThinkFor(unittest.TestCase):
+    """The `think` each chat model is sent (plan 18, M9): Gemma 4's off
+    unless OLLAMA_THINK says, any other's its own way."""
+
+    def test_unset_gemma_4_is_off_and_any_other_its_own_way(self):
+        with patch.object(fu, "OLLAMA_THINK", None):
+            for model in ("gemma4-fritz", "gemma4:12b", "GEMMA4", "registry.ollama.ai/library/gemma4:12b"):
+                self.assertIs(fu.think_for(model), False, model)
+            for model in ("gpt-oss", "gpt-oss:20b", "llama3.2", "gemma3:12b", "my-gemma4", "gemma4/x"):
+                self.assertIsNone(fu.think_for(model), model)
+
+    def test_set_it_is_every_models(self):
+        with patch.object(fu, "OLLAMA_THINK", False):
+            for model in ("gemma4-fritz", "gpt-oss", "qwen3.5:9b"):
+                self.assertIs(fu.think_for(model), False, model)
+
+    def test_gemma_4_is_his_model_by_default(self):
+        import importlib
+        gone = ("THINKING_OLLAMA_MODEL", "FAST_OLLAMA_MODEL", "OLLAMA_THINK")
+        # Without the developer's .env, which reload would read again.
+        try:
+            with patch.dict(os.environ), patch("dotenv.load_dotenv"):
+                for name in gone:
+                    os.environ.pop(name, None)
+                importlib.reload(fu)
+                self.assertEqual((fu.THINKING_OLLAMA_MODEL, fu.FAST_OLLAMA_MODEL), ("gemma4-fritz", "gemma4-fritz"))
+                self.assertIs(fu.think_for(fu.THINKING_OLLAMA_MODEL), False)
+        finally:
+            importlib.reload(fu)
+
+
 class TestParseThink(unittest.TestCase):
-    """OLLAMA_THINK: blank leaves each model to its own way, false turns
+    """OLLAMA_THINK: blank leaves each model to think_for, false turns
     thinking off, and nothing else is taken."""
 
     def test_blank_sends_none_and_false_turns_it_off(self):

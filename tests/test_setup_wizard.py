@@ -273,7 +273,9 @@ class TestTheModels(WizardCase):
 class TestTheWholeWizard(WizardCase):
     def wizard(self, env: str = "", **questions) -> dict[str, str]:
         """The .env it leaves, begun with `env`."""
-        self.ollama = MagicMock(return_value={"version": "0", "models": [{"name": "a", "ready": False, "download": 1}]})
+        self.ollama = MagicMock(return_value={"version": "0", "models": [
+            {"name": name, "ready": False, "download": 1}
+            for name in ("gemma4-fritz", "gpt-oss", "llama3.2", "llava", "mxbai-embed-large")]})
         self.models = MagicMock()
         with tempfile.TemporaryDirectory() as tmp, \
                 patch.object(fritz_setup, "ENV_PATH", Path(os.path.realpath(tmp)) / ".env"), \
@@ -286,18 +288,70 @@ class TestTheWholeWizard(WizardCase):
             return fritz_setup.parse_env(fritz_setup.ENV_PATH)
 
     def test_what_discord_said_reaches_the_owners_question(self):
-        written = self.wizard(prompts=["new"], confirms=[True])
+        written = self.wizard(prompts=["new"], confirms=[False, True])
         self.assertEqual({k: written[k] for k in ("DISCORD_BOT_TOKEN", "ROOT_USER", "OLLAMA_HOST")},
                          {"DISCORD_BOT_TOKEN": "new", "ROOT_USER": "discord-42",
                           "OLLAMA_HOST": "http://127.0.0.1:11434"})
 
     def test_run_again_it_keeps_what_is_there(self):
         kept = {"DISCORD_BOT_TOKEN": "old", "ROOT_USER": "discord-5", "OLLAMA_HOST": "http://a-pc:11434",
-                "WEATHER_UNIT": "celsius", "SOMETHING_OF_THEIRS": "x"}
-        written = self.wizard("".join(f"{k}={v}\n" for k, v in kept.items()), confirms=[True, True])
+                "WEATHER_UNIT": "celsius", "SOMETHING_OF_THEIRS": "x", "THINKING_OLLAMA_MODEL": "gpt-oss",
+                "FAST_OLLAMA_MODEL": "llama3.2"}
+        written = self.wizard("".join(f"{k}={v}\n" for k, v in kept.items()), confirms=[True, True, True])
         self.assertEqual({k: written.get(k) for k in kept}, kept)
         self.ollama.assert_called_once_with("http://a-pc:11434")
-        self.assertEqual(self.models.call_args.args[:2], (["a"], "http://a-pc:11434"))
+        self.assertEqual([c.args[:2] for c in self.models.call_args_list],
+                         [([name], "http://a-pc:11434") for name in ("gpt-oss", "llama3.2", "llava", "mxbai-embed-large")])
+
+    def test_only_what_he_thinks_with_is_got_and_written_down(self):
+        for gpt_oss, his in ((False, "gemma4-fritz"), (True, "gpt-oss")):
+            with self.subTest(gpt_oss=gpt_oss):
+                written = self.wizard(prompts=["new"], confirms=[gpt_oss, True])
+                self.assertEqual([c.args[0] for c in self.models.call_args_list],
+                                 [[his], ["llava"], ["mxbai-embed-large"]])
+                self.assertEqual((written["THINKING_OLLAMA_MODEL"], written["FAST_OLLAMA_MODEL"]), (his, his))
+
+
+class TestWhatHeThinksWith(WizardCase):
+    MODELS = [{"name": "gemma4-fritz", "ready": False, "download": 8_022_000_000},
+              {"name": "gpt-oss", "ready": True, "download": 0}]
+
+    def choose(self, env=None, **questions):
+        with patch.object(fritz_setup, "info") as self.info, patch.object(fritz_setup, "section"):
+            return self.asked(fritz_setup.choose_models, env or {}, self.MODELS, **questions)
+
+    def test_gemma_4_unless_they_would_rather_have_gpt_oss(self):
+        self.assertEqual(self.choose(confirms=[False]), ("gemma4-fritz", "gemma4-fritz"))
+        self.assertIn("Gemma 4 (8 GB to download)", self.info.call_args.args[0])
+        self.confirm.assert_called_once_with("Use gpt-oss instead (here already)?", default=False)
+        self.assertEqual(self.choose(confirms=[True]), ("gpt-oss", "gpt-oss"))
+
+    def test_what_env_has_is_offered_and_kept_when_chosen_again(self):
+        older = {"THINKING_OLLAMA_MODEL": "gpt-oss", "FAST_OLLAMA_MODEL": "llama3.2"}
+        self.assertEqual(self.choose(older, confirms=[True]), ("gpt-oss", "llama3.2"))
+        self.assertIs(self.confirm.call_args.kwargs["default"], True)
+        self.assertEqual(self.choose(older, confirms=[False]), ("gemma4-fritz", "gemma4-fritz"))
+        gemma = {"THINKING_OLLAMA_MODEL": "gemma4-fritz", "FAST_OLLAMA_MODEL": "llama3.2"}
+        self.assertEqual(self.choose(gemma, confirms=[False]), ("gemma4-fritz", "llama3.2"))
+        self.assertIs(self.confirm.call_args.kwargs["default"], False)
+        self.assertEqual(self.choose(gemma, confirms=[True]), ("gpt-oss", "gpt-oss"))
+        # The README's advice for a 16 GB card, before Gemma 4: gpt-oss thought.
+        self.assertEqual(self.choose({"FAST_OLLAMA_MODEL": "gpt-oss"}, confirms=[True]), ("gpt-oss", "gpt-oss"))
+        self.assertIs(self.confirm.call_args.kwargs["default"], True)
+
+    def test_a_model_of_their_own_is_theirs_to_keep(self):
+        own = {"THINKING_OLLAMA_MODEL": "qwen3.5:9b"}
+        self.assertEqual(self.choose(own, confirms=[True]), ("qwen3.5:9b", "qwen3.5:9b"))
+        self.assertIn("qwen3.5:9b", self.confirm.call_args.args[0])
+        self.assertEqual(self.choose({**own, "FAST_OLLAMA_MODEL": "llama3.2"}, confirms=[True]),
+                         ("qwen3.5:9b", "llama3.2"))
+        self.assertEqual(self.choose(own, confirms=[False, False]), ("gemma4-fritz", "gemma4-fritz"))
+
+    def test_they_are_his_models(self):
+        for name in (fritz_setup.GEMMA, fritz_setup.GPT_OSS, *fritz_setup.ALWAYS):
+            self.assertIn(name, fritz_setup.setup_steps.MODELS)
+        source = (_SETUP_PATH.parents[1] / "fritz_utils.py").read_text(encoding="utf-8")
+        self.assertIn(f'"THINKING_OLLAMA_MODEL", "{fritz_setup.GEMMA}")', source)
 
 
 class TestGoogleStep(unittest.TestCase):

@@ -152,8 +152,13 @@ INDEXED_FILES_PATH = os.path.join(CHROMA_DB_PATH, "indexed_files.txt")
 # ---------------------------------------------------------------------------
 
 OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")
-THINKING_OLLAMA_MODEL = os.environ.get("THINKING_OLLAMA_MODEL", "gpt-oss")
-FAST_OLLAMA_MODEL = os.environ.get("FAST_OLLAMA_MODEL", "llama3.2")
+# Gemma 4 12B at his context (modelfiles/gemma4-12b-modelfile.txt), for his
+# thinking and for what is quick, with its thinking off (think_for): it
+# chose the right tool more often than gpt-oss did, and answered in 1.4 s a
+# turn rather than 2.3 (plan 18, M9's deeper comparison). gpt-oss is the
+# other choice: both set to gpt-oss, as setup does when it is chosen.
+THINKING_OLLAMA_MODEL = os.environ.get("THINKING_OLLAMA_MODEL", "gemma4-fritz")
+FAST_OLLAMA_MODEL = os.environ.get("FAST_OLLAMA_MODEL", "gemma4-fritz")
 EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "mxbai-embed-large")
 VISION_MODEL = os.environ.get("VISION_MODEL", "llava")
 # Hard cap on a single Ollama request. Prevents a hung model from wedging the bot.
@@ -191,9 +196,9 @@ _THINK_OFF = ("false", "off", "no", "0")
 
 def parse_think(raw: str | None) -> bool | None:
     """OLLAMA_THINK as Ollama's `think` takes it. Unset or blank is None:
-    none is sent, and each model thinks or not as it does by default.
-    "false", "off", "no" or "0", in any case, is False: a model that can,
-    such as Gemma 4, answers without thinking first. Nothing turns thinking
+    each model is sent what think_for gives it. "false", "off", "no" or
+    "0", in any case, is False: a model that can answers without
+    thinking first. Nothing turns thinking
     on, nor sets a level: langchain-ollama would keep the model's thoughts
     with each reply then, in the conversation saved, and send them back on
     every turn. Anything else is a ValueError at start, as a mistyped
@@ -208,11 +213,21 @@ def parse_think(raw: str | None) -> bool | None:
 
 # Whether the thinking and fast models think before they answer (Ollama's
 # `think`), on every call they make; the vision model is left as it is.
-# Blank leaves each model to its own way: gpt-oss and Gemma 4 think. With
-# its thinking off, Gemma 4 12B took 2.4 s a turn rather than 7.8 s, with
-# the right tool and his mood tag every time (plan 18, M9's second round).
-# Set it only with a model that can stop: gpt-oss takes a level instead.
+# false turns it off for both; blank leaves it to think_for. Set it only
+# with models that can stop: gpt-oss takes a level instead.
 OLLAMA_THINK: bool | None = parse_think(os.environ.get("OLLAMA_THINK"))
+
+
+def think_for(model: str) -> bool | None:
+    """The `think` the chat model `model` is sent: OLLAMA_THINK where it is
+    set. Where it isn't, off for a Gemma 4, named gemma4... as his own
+    gemma4-fritz is: with its thinking off, Gemma 4 12B took 2.4 s a turn
+    rather than 7.8 s, with the right tool and his mood tag every time
+    (plan 18, M9's second round). None for any other, which thinks or not
+    as it does by default: gpt-oss thinks."""
+    if OLLAMA_THINK is not None:
+        return OLLAMA_THINK
+    return False if model.rsplit("/", 1)[-1].casefold().startswith("gemma4") else None
 
 # ---------------------------------------------------------------------------
 # Tunables (formerly magic numbers in module bodies)

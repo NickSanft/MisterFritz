@@ -86,23 +86,25 @@ Mister Fritz runs the LLMs locally via Ollama, so hardware is the dominant cost.
 
 | Model | Approx VRAM | Approx RAM (CPU mode) | Notes |
 |---|---|---|---|
-| `gpt-oss` (thinking model) | ~12 GB | ~20 GB | Primary reasoning model. CPU inference is usable but slow (~10 s/token range). |
-| `llama3.2` (fast model) | ~5.5 GB | ~6 GB | Used for planning, summarisation, memory extraction. CPU mode is comfortable. |
+| `gemma4-fritz` (Gemma 4 12B: thinking and fast model) | ~9.5 GB | ~12 GB | His model by default, for reasoning and for planning, summarisation and memory extraction both, with its thinking off. |
+| `gpt-oss` (thinking model, the other choice) | ~12 GB | ~20 GB | Slower than Gemma 4, and chose the right tool less often when the two were compared. CPU inference is usable but slow (~10 s/token range). |
+| `llama3.2` (small model) | ~5.5 GB | ~6 GB | For a PC without a large graphics card, in both roles. CPU mode is comfortable. |
 | `llava` (vision) | ~5 GB | ~8 GB | Only loaded when an image is analysed. |
 | `mxbai-embed-large` (embeddings) | ~1 GB | ~2 GB | Always loaded for RAG and memory. |
 | Stable Diffusion XL (image gen) | ~8 GB | not viable on CPU | First run downloads ~7 GB of weights. |
 | Coqui XTTS v2 (TTS) | ~2 GB | ~4 GB | First run downloads ~2 GB of weights. |
 
-The `gpt-oss` and `llama3.2` figures are as loaded at the modelfiles' 32k
-context (`num_ctx 32768`), measured with Ollama 0.40.16. Ollama sets aside more
-than that when it decides whether a model fits: about 14 GB for `gpt-oss`.
+The `gemma4-fritz`, `gpt-oss` and `llama3.2` figures are as loaded at the
+modelfiles' 32k context (`num_ctx 32768`), measured with Ollama 0.40.16. Ollama
+sets aside more than that when it decides whether a model fits: about 14 GB
+for `gpt-oss`.
 
 **Recommended baseline for the full feature set:**
-- GPU with ≥ 16 GB VRAM (RTX 4080/4090, or two smaller GPUs)
+- GPU with ≥ 12 GB VRAM, or 16 GB for `gpt-oss` (RTX 4080/4090, or two smaller GPUs)
 - 32 GB system RAM
 - 20 GB free disk for models and Chroma data
 
-**On a 16 GB GPU, set `FAST_OLLAMA_MODEL=gpt-oss`.** At the modelfiles' 32k
+**With `gpt-oss` on a 16 GB GPU, set `FAST_OLLAMA_MODEL=gpt-oss` too.** At the modelfiles' 32k
 context, `gpt-oss` and `llama3.2` don't fit together (see the table). Every
 turn ends with the fast model pulling memories out of it, which evicts
 `gpt-oss`, so the next message waits for it to load again.
@@ -137,15 +139,19 @@ Ollama is **not** included in Docker Compose. Install it directly:
 
 After installing, pull the required models:
 ```bash
-ollama create -f modelfiles/gpt-oss-20b-modelfile.txt gpt-oss
-ollama create -f modelfiles/llama3.2-modelfile.txt llama3.2
+ollama create -f modelfiles/gemma4-12b-modelfile.txt gemma4-fritz
 ollama create -f modelfiles/llava-modelfile.txt llava
 
-ollama run gpt-oss /bye
-ollama run llama3.2 /bye
+ollama run gemma4-fritz /bye
 ollama run llava /bye
 
 ollama pull mxbai-embed-large
+```
+For `gpt-oss` instead of Gemma 4, about 14 GB more, make it too, and set
+`THINKING_OLLAMA_MODEL` and `FAST_OLLAMA_MODEL` to `gpt-oss`:
+```bash
+ollama create -f modelfiles/gpt-oss-20b-modelfile.txt gpt-oss
+ollama run gpt-oss /bye
 ```
 
 ### 3. FFmpeg (for voice features)
@@ -212,7 +218,8 @@ Without an extra its feature reports itself unavailable rather than crashing:
 > got in, and `tests/test_packaging.py` will fail if it comes back.
 
 **Configure the bot.** The fastest path is the interactive setup wizard, which
-finds Ollama, gets the four required models ready, has Discord check your bot's
+finds Ollama, asks whether he thinks with Gemma 4 or `gpt-oss` and gets that
+ready with the models he always needs, has Discord check your bot's
 token and its *Message Content Intent*, takes you as the owner if the bot is
 yours, and writes a complete `.env` for you:
 
@@ -383,13 +390,13 @@ What the brain feeds a desktop app that asks for widgets (plan 14, PR 14): the c
 | Variable | Default | Description |
 |---|---|---|
 | `OLLAMA_HOST` | `http://127.0.0.1:11434` | Ollama API endpoint |
-| `THINKING_OLLAMA_MODEL` | `gpt-oss` | Primary reasoning model |
-| `FAST_OLLAMA_MODEL` | `llama3.2` | Fast model for quick tasks |
+| `THINKING_OLLAMA_MODEL` | `gemma4-fritz` | Primary reasoning model: Gemma 4, or `gpt-oss` |
+| `FAST_OLLAMA_MODEL` | `gemma4-fritz` | Fast model for quick tasks |
 | `EMBEDDING_MODEL` | `mxbai-embed-large` | Embedding model for ChromaDB |
 | `VISION_MODEL` | `llava` | Vision model for image analysis |
 | `OLLAMA_TIMEOUT` | `120` | Hard cap in seconds on a single Ollama request. Hung-model protection; it bounds one request, not a whole turn. |
 | `OLLAMA_KEEP_ALIVE` | `5m` | How long Ollama keeps a model resident after the last request. `-1` pins models forever — fastest, but the VRAM stays consumed — and `0` unloads after each request. Accepts a duration (`30s`, `5m`, `1h`) or a whole number of seconds (`-1`, `0`, `300`). |
-| `OLLAMA_THINK` | — | Whether the thinking and fast models think before they answer, on every call (the vision model is left as it is). Blank leaves each to its own way: gpt-oss and Gemma 4 think. `false` turns it off, for a model that can stop: Gemma 4 12B then took 2.4 s a turn rather than 7.8 s, with the right tool every time. gpt-oss takes a level instead, so leave this blank for it. Anything else stops the brain at start, saying so. |
+| `OLLAMA_THINK` | — | Whether the thinking and fast models think before they answer, on every call (the vision model is left as it is). Blank turns it off for a Gemma 4 (a model named `gemma4…`, as `gemma4-fritz` is), which then took 2.4 s a turn rather than 7.8 s, with the right tool every time, and leaves any other to its own way: gpt-oss thinks. `false` turns it off for any model that can stop. gpt-oss takes a level instead, so leave this blank for it. Anything else stops the brain at start, saying so. |
 
 ### Conversation, memory and streaming
 

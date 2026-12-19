@@ -13,7 +13,8 @@ desktop app's setup runs too.
 What it does:
   1. Verifies Python >= 3.12.
   2. Checks Ollama is reachable; prints install instructions if not.
-  3. Gets the four required models ready (skips ones that are already).
+  3. Asks what he thinks with, Gemma 4 or gpt-oss, and gets that ready
+     with his memory's model and his eyes (skips ones that are already).
   4. Prompts for a Discord bot token, has Discord check it, and checks that
      the bot's Message Content Intent is on.
   5. Asks whether the bot's owner is you, or for your Discord user ID.
@@ -181,6 +182,32 @@ def _hearing_ctrl_c(step, *args) -> None:
         thread.join(0.2)
     if failed:
         raise failed[0]
+
+
+THINKING, FAST = "THINKING_OLLAMA_MODEL", "FAST_OLLAMA_MODEL"
+GEMMA, GPT_OSS = "gemma4-fritz", "gpt-oss"
+# What he needs whatever he thinks with: his memory's model, and his eyes.
+ALWAYS = ("mxbai-embed-large", "llava")
+
+
+def _to_fetch(models: list[dict], name: str) -> str:
+    size = next((m["download"] for m in models if m["name"] == name), 0)
+    return f"{size / 1e9:.0f} GB to download" if size else "here already"
+
+
+def choose_models(existing: dict[str, str], models: list[dict]) -> tuple[str, str]:
+    """What he thinks with, and is quick with: Gemma 4 for both, or
+    gpt-oss for both if they would rather. A choice .env has already is
+    kept as it is, a fast model of its own with it."""
+    section("What he thinks with")
+    thinking, fast = existing.get(THINKING, ""), existing.get(FAST, "")
+    if thinking not in ("", GEMMA, GPT_OSS) and confirm(f"Keep thinking with {thinking}, as .env says?"):
+        return thinking, fast or thinking
+    info(f"He thinks with Gemma 4 ({_to_fetch(models, GEMMA)}): it answered sooner than gpt-oss, "
+         "and chose the right tool more often, when the two were compared.")
+    chosen = GPT_OSS if confirm(f"Use gpt-oss instead ({_to_fetch(models, GPT_OSS)})?",
+                                default=(thinking or fast) == GPT_OSS) else GEMMA
+    return (chosen, fast) if chosen == thinking and fast else (chosen, chosen)
 
 
 def ensure_models(host: str, models: list[dict]) -> None:
@@ -429,7 +456,9 @@ def main() -> None:
     host = existing.get("OLLAMA_HOST") or setup_steps.OLLAMA_HOST
 
     check_python()
-    ensure_models(host, check_ollama(host))
+    models = check_ollama(host)
+    thinking, fast = choose_models(existing, models)
+    ensure_models(host, [m for m in models if m["name"] in {thinking, fast, *ALWAYS}])
 
     token, bot = gather_discord(existing.get("DISCORD_BOT_TOKEN") or None)
     root_user = gather_root_user(existing.get("ROOT_USER") or None, bot and bot["owner"])
@@ -441,6 +470,8 @@ def main() -> None:
         "DISCORD_BOT_TOKEN": token,
         "ROOT_USER": root_user,
         "OLLAMA_HOST": host,
+        THINKING: thinking,
+        FAST: fast,
     })
 
     section("All set")

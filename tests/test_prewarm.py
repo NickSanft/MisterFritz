@@ -108,6 +108,17 @@ class TestPrewarmModels(unittest.TestCase):
         # Both models were attempted; the first failed, the second still went through.
         self.assertEqual(self.fake.chat.call_count, 2)
 
+    def test_a_model_ollama_has_not_got_is_said(self):
+        class Missing(Exception):
+            status_code = 404
+        self.fake.chat.side_effect = [Missing("model 'gemma4-fritz' not found"), None]
+        with self.assertLogs(self.prewarm.logger, "WARNING") as said:
+            _wait_for(self.prewarm.prewarm_models(chat_models=("gemma4-fritz", "beta"), embedding_models=(),
+                                                  keep_alive="5m"))
+        self.assertEqual(len(said.output), 1)
+        self.assertIn("Ollama has no model 'gemma4-fritz': make it", said.output[0])
+        self.assertEqual(self.fake.chat.call_count, 2)
+
     def test_thread_is_daemon(self):
         t = self.prewarm.prewarm_models(
             chat_models=("alpha",),

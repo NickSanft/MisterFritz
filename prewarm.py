@@ -2,7 +2,8 @@
 
 Sends a 1-token completion to each configured model in a background thread.
 Silent on failure — if Ollama is unreachable we'll find out at first real
-request, no need to alarm anyone at startup.
+request, no need to alarm anyone at startup — but for a model Ollama hasn't
+got, which is said, with how to make it.
 """
 from __future__ import annotations
 
@@ -28,6 +29,12 @@ def _prewarm_one(client, model: str, keep_alive: Union[str, int]) -> None:
         )
         logger.info("Pre-warmed Ollama model: %s", model)
     except Exception as e:
+        if getattr(e, "status_code", None) == 404:
+            # Named but never made: since Gemma 4 became his default (plan 18,
+            # M9), settings that name no models ask for gemma4-fritz.
+            logger.warning("Ollama has no model %r: make it, as README > Prerequisites says, or name one it "
+                           "has (THINKING_OLLAMA_MODEL, FAST_OLLAMA_MODEL, VISION_MODEL)", model)
+            return
         # Don't alarm on startup — the first real request will surface the issue.
         logger.debug("Pre-warm of %s failed (non-fatal): %s", model, e)
 

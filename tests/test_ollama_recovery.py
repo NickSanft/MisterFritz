@@ -391,15 +391,19 @@ class TheBrainUsesIt(unittest.TestCase):
 
     def test_memory_extraction_thinks_as_set(self):
         import agent_tools
+        import fritz_utils
         reply = types.SimpleNamespace(message=types.SimpleNamespace(content='{"facts": []}'))
-        for set_to in (None, False):
-            with self.subTest(set_to=set_to), patch.object(agent_tools, "_ollama_client") as client, \
-                    patch.object(agent_tools, "OLLAMA_THINK", set_to):
+        for set_to, fast, think in ((None, "gemma4-fritz", False), (None, "gpt-oss", None),
+                                    (False, "gpt-oss", False)):
+            with self.subTest(set_to=set_to, fast=fast), patch.object(agent_tools, "_ollama_client") as client, \
+                    patch.object(fritz_utils, "OLLAMA_THINK", set_to), \
+                    patch.object(agent_tools, "FAST_OLLAMA_MODEL", fast):
                 client.chat.return_value = reply
                 agent_tools._extract_and_store_memories(
                     "web-owner", "I live in a small flat with a cold kitchen, as it happens.",
                     "Then your dough will want a longer rise; give it the warmest shelf you have.")
-                self.assertIs(client.chat.call_args.kwargs["think"], set_to)
+                self.assertEqual(client.chat.call_args.kwargs["model"], fast)
+                self.assertIs(client.chat.call_args.kwargs["think"], think)
 
     def test_image_analysis(self):
         import inspect
@@ -411,7 +415,7 @@ class TheBrainUsesIt(unittest.TestCase):
 
 
 class TheModelsThinkAsSet(unittest.TestCase):
-    """OLLAMA_THINK on every request the brain's chat models make (plan 18,
+    """think_for on every request the brain's chat models make (plan 18,
     M9: Gemma 4 12B, its thinking off, took 2.4 s a turn rather than 7.8)."""
 
     def sent(self, model) -> dict:
@@ -420,15 +424,16 @@ class TheModelsThinkAsSet(unittest.TestCase):
 
     def test_made_as_set(self):
         import fritz_utils
-        for set_to in (None, False):
-            with self.subTest(set_to=set_to), patch.object(fritz_utils, "OLLAMA_THINK", set_to), \
+        for set_to, name, think in ((None, "gemma4-fritz", False), (None, "gpt-oss", None),
+                                    (False, "gpt-oss", False), (False, "gemma4-fritz", False)):
+            with self.subTest(set_to=set_to, name=name), patch.object(fritz_utils, "OLLAMA_THINK", set_to), \
                     patch.object(fritz_utils, "OLLAMA_KEEP_ALIVE", 42), patch.object(fritz_utils, "OLLAMA_TIMEOUT", 7.5):
-                model = ollama_recovery.chat_model("gemma4-fritz", temperature=0)
+                model = ollama_recovery.chat_model(name, temperature=0)
                 self.assertIsInstance(model, RecoveringChatOllama)
                 sent = self.sent(model)
-                self.assertIs(sent["think"], set_to)
+                self.assertIs(sent["think"], think)
                 self.assertEqual((sent["model"], sent["keep_alive"], sent["options"].get("temperature")),
-                                 ("gemma4-fritz", 42, 0))
+                                 (name, 42, 0))
                 self.assertEqual(model.client_kwargs, {"timeout": 7.5})
         self.assertIsNone(self.sent(ollama_recovery.chat_model("gpt-oss"))["options"].get("temperature"))
 

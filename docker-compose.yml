@@ -4,8 +4,7 @@
 #   https://ollama.com/download
 #
 # Required models (run once after installing Ollama):
-#   ollama create -f modelfiles/gpt-oss-20b-modelfile.txt gpt-oss
-#   ollama create -f modelfiles/llama3.2-modelfile.txt llama3.2
+#   ollama create -f modelfiles/gemma4-12b-modelfile.txt gemma4-fritz
 #   ollama create -f modelfiles/llava-modelfile.txt llava
 #   ollama pull mxbai-embed-large
 #

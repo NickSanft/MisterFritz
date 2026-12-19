@@ -85,9 +85,10 @@ LEFT_BEHIND = frozenset({
     "COMPANION_ENABLED", "COMPANION_TOKEN", "DISCORD_BOT_TOKEN", "FRITZ_HEARING", "FRITZ_HOME", "FRITZ_STOP_WITH_STDIN",
     "FRITZ_WRITE_DIAGRAMS", "METRICS_HOST", "METRICS_PORT",
 })
-# What he thinks with when his settings don't say (fritz_utils.py): written
-# down, so that the app's pages can show it.
+# What he thought with when his settings didn't say, before Gemma 4 was his
+# default (plan 18, M9): for a brain whose own code isn't in its folder.
 THINKS_WITH = {"THINKING_OLLAMA_MODEL": "gpt-oss", "FAST_OLLAMA_MODEL": "llama3.2"}
+_DEFAULT = re.compile(r'^(THINKING_OLLAMA_MODEL|FAST_OLLAMA_MODEL) = os\.environ\.get\("\1", "([^"\n]+)"\)', re.M)
 # The older config.json's names for some (fritz_utils._env_or_json).
 IN_JSON = {"ROOT_USER": "root_user", "DOC_STORAGE_DESCRIPTION": "doc_storage_description",
            "TELEGRAM_BOT_TOKEN": "telegram_bot_token"}
@@ -473,11 +474,22 @@ def _from_there(brain: Brain, path: str) -> str:
     return path if os.path.isabs(whole) else str(brain.folder / whole)
 
 
+def _thinks_with(brain: Brain) -> dict[str, str]:
+    """What he thinks with where his settings don't say: as his own
+    fritz_utils.py has it, where that is in his folder, and as an older one
+    did where not. Written down, so that the app's pages can show it."""
+    try:
+        source = (brain.folder / "fritz_utils.py").read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        source = ""
+    return {**THINKS_WITH, **dict(_DEFAULT.findall(source))}
+
+
 def _his_settings(brain: Brain, desk: str) -> str:
     _, documents = _documents(brain)
     databases = _databases(brain)
     its = {name: value for name, value in brain.settings.items() if name in BROUGHT}
-    its |= {name: value for name, value in {**THINKS_WITH, "ROOT_USER": desk}.items() if not its.get(name)}
+    its |= {name: value for name, value in {**_thinks_with(brain), "ROOT_USER": desk}.items() if not its.get(name)}
     if folder := its.get("GOOGLE_MCP_CREDENTIALS_DIR"):
         its["GOOGLE_MCP_CREDENTIALS_DIR"] = _from_there(brain, folder)
     # One by its name alone is looked for on this PC.
