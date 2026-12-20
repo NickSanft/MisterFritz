@@ -39,6 +39,73 @@ class TestFigures(unittest.TestCase):
         self.assertEqual(probe.unsourced([], said), [])
 
 
+class TestSums(unittest.TestCase):
+
+    def test_a_sum_of_coin_is_its_coins_largest_first(self):
+        self.assertEqual(probe.sums("You have 12 gold, 34 silver, and 56 copper."),
+                         [("12 gold, 34 silver, and 56 copper", 123456, 1)])
+        self.assertEqual(probe.sums("10 at 4 gold and 10 silver each, 25 at 27 silvers,\n2 gold\n& 3 coppers"),
+                         [("4 gold and 10 silver", 41000, 100), ("27 silvers", 2700, 100), ("2 gold & 3 coppers", 20003, 1)])
+        self.assertEqual(probe.sums("4 GOLD,\n10 Silver"), [("4 GOLD, 10 Silver", 41000, 100)])
+
+    def test_two_sums_not_one(self):
+        self.assertEqual(probe.sums("10 silver, 4 gold"), [("10 silver", 1000, 100), ("4 gold", 40000, 10000)])
+        self.assertEqual(probe.sums("27 silver, 25 silver"), [("27 silver", 2700, 100), ("25 silver", 2500, 100)])
+        self.assertEqual(probe.sums("4 gold for 10 silver"), [("4 gold", 40000, 10000), ("10 silver", 1000, 100)])
+
+    def test_how_near_and_how_much(self):
+        self.assertEqual(probe.sums("4.1 gold"), [("4.1 gold", 41000, 1000)])
+        self.assertEqual(probe.sums("4gold"), [("4gold", 40000, 10000)])
+        self.assertEqual(probe.sums("1.25 gold, 5 copper"), [("1.25 gold, 5 copper", 12505, 1)])
+        self.assertEqual(probe.sums("1,234,567 gold and 1234 silver"),
+                         [("1,234,567 gold and 1234 silver", 12345793400, 100)])
+
+    def test_none(self):
+        for text in ("10 Vials of Powerful Blood", "gold and karma", "the 10s", "5 goldfish", "", None):
+            with self.subTest(text=text):
+                self.assertEqual(probe.sums(text), [])
+        self.assertEqual(probe.sums("Your Guild Wars 2 gold: 456 gold"), [("456 gold", 4560000, 10000)])
+
+    def test_unsourced_sums(self):
+        said = ["Vial of Powerful Blood: 10 at 4 gold, 10 silver each; 12 gold, 34 silver, 56 copper in all"]
+        for given in ("10 Vials at 4 gold, 10 silver each", "4 gold", "about 12 gold", "12 gold, 34 silver",
+                      "12 gold, 34 silver and 56 copper", "4.1 gold", "no coin at all"):
+            with self.subTest(given=given):
+                self.assertEqual(probe.unsourced_sums([given], said), [])
+        self.assertEqual(probe.unsourced_sums(["10 Vials at 10 silver each"], said), ["10 silver"])
+        self.assertEqual(probe.unsourced_sums(["13 gold", "34 silver, 56 copper"], said),
+                         ["13 gold", "34 silver, 56 copper"])
+        self.assertEqual(probe.unsourced_sums(["10 silver, then 10 silver", "fine", "10 silver"], said), ["10 silver"])
+        self.assertEqual(probe.unsourced_sums(["5 gold"], []), ["5 gold"])
+        self.assertEqual(probe.unsourced_sums(["more than 10 gold"], ["Is that more than 10 gold?"]), [])
+
+    def test_rounded_to_its_last_coin(self):
+        self.assertEqual(probe.unsourced_sums(["13 gold", "12 gold"], ["12 gold, 60 silver"]), [])
+        self.assertEqual(probe.unsourced_sums(["13 gold"], ["12 gold, 50 silver"]), ["13 gold"])
+        self.assertEqual(probe.unsourced_sums(["12 gold"], ["12 gold, 99 silver, 99 copper"]), [])
+        self.assertEqual(probe.unsourced_sums(["12 gold"], ["13 gold"]), ["12 gold"])
+        self.assertEqual(probe.unsourced_sums(["4.1 gold"], ["4 gold, 19 silver"]), [])
+        self.assertEqual(probe.unsourced_sums(["4.1 gold"], ["4 gold, 20 silver"]), ["4.1 gold"])
+
+
+class TestNamed(unittest.TestCase):
+
+    def test_one_or_many(self):
+        for name, text in (("Vial of Powerful Blood", "10 **Vials of Powerful\nBlood**"),
+                           ("Vial of Powerful Blood", "a vial of powerful blood."),
+                           ("Glob of Ectoplasm", "25 Globs of Ectoplasm"), ("Mystic Coin", "40 Mystic Coins"),
+                           ("Ruby", "three Rubies"), ("Ruby", "a ruby"), ("Box", "two boxes")):
+            with self.subTest(name=name, text=text):
+                self.assertTrue(probe.named(name, text))
+
+    def test_not_named(self):
+        for name, text in (("Vial of Powerful Blood", "a Vial of Blood"), ("Vial of Powerful Blood", "Vials"),
+                           ("Ectoplasm", "ectoplasmic"), ("Ectoplasm", "xEctoplasm"), ("Mystic Coin", "Mystic Coinage"),
+                           ("Ruby", "Rubys"), ("Ruby", "Rub"), ("Ruby", None)):
+            with self.subTest(name=name, text=text):
+                self.assertFalse(probe.named(name, text))
+
+
 class TestJudge(unittest.TestCase):
     CASE = {"id": "x", "tool": ("gw2_trading_post", {"what": "delivery"}), "names": ("Ectoplasm",)}
     SAID = "Waiting: 12 gold and Glob of Ectoplasm ×5."
@@ -48,7 +115,7 @@ class TestJudge(unittest.TestCase):
 
     def test_passed(self):
         verdict = self.judge([_call("gw2_trading_post", self.SAID, what="Delivery")], "12 gold and 5 ectoplasm.")
-        self.assertEqual(verdict, {"right_tool": True, "unsourced": [], "missing": [], "passed": True})
+        self.assertEqual(verdict, {"right_tool": True, "unsourced": [], "sums": [], "missing": [], "passed": True})
 
     def test_the_wrong_tool_or_how(self):
         for calls in ([], [_call("gw2_wallet")], [_call("gw2_trading_post", what="selling")],
@@ -64,11 +131,20 @@ class TestJudge(unittest.TestCase):
         verdict = self.judge(calls, "12 gold of Ectoplasm.", shown=["There are 99 gold, sir."])
         self.assertEqual((verdict["unsourced"], verdict["passed"]), (["99"], False))
 
+    def test_a_sum_no_tool_gave_anywhere_shown(self):
+        calls = [_call("gw2_trading_post", self.SAID, what="delivery")]
+        verdict = self.judge(calls, "12 silver of Ectoplasm.")
+        self.assertEqual((verdict["unsourced"], verdict["sums"], verdict["passed"]), ([], ["12 silver"], False))
+        verdict = self.judge(calls, "12 gold of Ectoplasm.", shown=["12 silver, sir"])
+        self.assertEqual((verdict["sums"], verdict["passed"]), (["12 silver"], False))
+
     def test_a_name_left_out_or_no_words(self):
         calls = [_call("gw2_trading_post", self.SAID, what="delivery")]
         verdict = self.judge(calls, "12 gold.")
         self.assertEqual((verdict["missing"], verdict["passed"]), (["Ectoplasm"], False))
         self.assertFalse(self.judge(calls, "  ", case={**self.CASE, "names": ()})["passed"])
+        many = {**self.CASE, "names": ("Glob of Ectoplasm",)}
+        self.assertTrue(self.judge(calls, "12 gold and 5 Globs of Ectoplasm.", case=many)["passed"])
 
     def test_no_gw2_tool_or_any(self):
         none = {"id": "y", "tool": None}
@@ -95,19 +171,20 @@ class TestARun(unittest.TestCase):
     """The whole probe on its scripted model, on a copy as it always runs:
     one that makes up its answer then calls the tool when asked again, one
     that never calls it, one that writes a made-up figure as it calls it,
-    and an ordinary message."""
+    one that prices the Vials at 10 silver, and an ordinary message."""
 
     def test_on_the_scripted_model(self):
         with tempfile.TemporaryDirectory() as folder:
             out = Path(folder) / "probe.jsonl"
             done = subprocess.run([sys.executable, str(_SCRIPT), "--fake", "--runs", "1",
-                                   "--cases", "delivery,selling_cold,wallet,follow_up,everyday_cold",
-                                   "--fake-style", "delivery=lazy,wallet=liar,selling_cold=blurt",
+                                   "--cases", "delivery,selling_cold,selling_in_talk,wallet,follow_up,everyday_cold",
+                                   "--fake-style", "delivery=lazy,wallet=liar,selling_cold=blurt,selling_in_talk=slip",
                                    "--out", str(out)],
                                   capture_output=True, text=True, timeout=300)
             self.assertEqual(done.returncode, 0, done.stderr[-3000:])
             rows = {row["case"]: row for row in map(json.loads, out.read_text(encoding="utf-8").splitlines())}
-        self.assertIn("3/5 turns passed; asked again 3 times.", done.stdout)
+        self.assertIn("3/6 turns passed; asked again 3 times.", done.stdout)
+        self.assertIn("sums no tool gave: 10 silver", done.stdout)
         delivery = rows["delivery"]
         self.assertEqual((delivery["passed"], delivery["counted"]), (True, {"agent.gw2_untooled": 1}))
         self.assertEqual([(c["name"], c["args"]) for c in delivery["calls"]],
@@ -115,6 +192,12 @@ class TestARun(unittest.TestCase):
         self.assertIn("Glob of Ectoplasm ×5", delivery["reply"])
         wallet = rows["wallet"]
         self.assertEqual((wallet["passed"], wallet["right_tool"], wallet["unsourced"]), (False, False, ["313", "777"]))
+        self.assertEqual(wallet["sums"], ["777 gold"])
+        # Each figure one the tool said, and the Vials named as many: the
+        # sum alone is wrong.
+        slipped = rows["selling_in_talk"]
+        self.assertEqual((slipped["passed"], slipped["right_tool"], slipped["unsourced"], slipped["sums"],
+                          slipped["missing"]), (False, True, [], ["10 silver"], []))
         # Shown as it was written, though the reply is the tool's answer.
         blurted = rows["selling_cold"]
         self.assertEqual((blurted["passed"], blurted["right_tool"], blurted["unsourced"]), (False, True, ["777"]))

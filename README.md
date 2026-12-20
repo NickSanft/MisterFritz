@@ -690,7 +690,8 @@ Guild Wars 2 account, through the brain's real turn on the code's default
 model (gemma4-fritz, or `--model`), with ArenaNet answered from a made-up account, and
 judges each one. Did it call the tool that reads what was asked, as it should?
 Is every figure in the reply, and in what was shown while it was written, one a
-tool gave? Are the names it should give there? And is an ordinary message left
+tool gave, and every sum of coin whole ("10 silver" is not "4 gold, 10 silver")?
+Are the names it should give there, one or many? And is an ordinary message left
 alone? A figure he worked out (a sum, or "1.2 million") counts as one no tool
 gave, so look at those it lists.
 

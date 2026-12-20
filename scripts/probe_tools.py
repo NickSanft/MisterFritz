@@ -11,8 +11,11 @@ model's requests to Ollama. Each turn is judged:
 - the right tool: the one that reads what was asked, called as it should be;
 - from its answer: every figure in the reply, and in all that was shown of
   it as it was written, is one a tool said in the conversation, or the
-  person did; the names the answer holds, given. A figure he worked out
-  (a sum, a rounding) counts as one no tool gave: look at those listed;
+  person did; so is every sum of coin, whole ("10 silver" is not "4 gold,
+  10 silver", though each figure is there) or rounded to its last coin
+  ("12 gold" for "12 gold, 34 silver"); the names the answer holds, given,
+  one or many ("Vials of Powerful Blood"). A figure he worked out (a sum,
+  a rounding) counts as one no tool gave: look at those listed;
 - an ordinary message: no Guild Wars 2 tool called, and not asked again.
 
 It counts too the turns the model answered with no tool, and was asked once
@@ -102,6 +105,51 @@ def unsourced(shown: list[str], sources: list[str]) -> list[str]:
     return sorted(set().union(*(figures(s) for s in shown)) - known, key=lambda f: (len(f), f)) if shown else []
 
 
+_COIN_VALUE = {"gold": 10000, "silver": 100, "copper": 1}
+_COIN = re.compile(r"(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(gold|silver|copper)s?\b", re.IGNORECASE)
+_COIN_JOIN = re.compile(r"\s*(?:,\s*(?:and\s+)?|and\s+|&\s*)?", re.IGNORECASE)
+
+
+def sums(text: str) -> list[tuple[str, int, float]]:
+    """The sums of coin in `text`: (as written, in copper, to how near).
+    "4 gold, 10 silver" is one, 41000 to the silver (100); "12 gold" one
+    to the gold, "4.1 gold" to 10 silver. A sum's coins run largest first,
+    so "10 silver, 4 gold" is two."""
+    text = _THE_GAME.sub(" ", text or "")
+    runs: list[dict] = []
+    for m in _COIN.finditer(text):
+        unit = _COIN_VALUE[m.group(3).lower()]
+        places = len(m.group(2) or ".") - 1
+        copper = round(float(m.group(1).replace(",", "") + (m.group(2) or "")) * unit)
+        last = runs[-1] if runs else None
+        if last and unit < last["unit"] and _COIN_JOIN.fullmatch(text, last["end"], m.start()):
+            last.update(end=m.end(), copper=last["copper"] + copper, unit=unit, near=unit / 10 ** places)
+        else:
+            runs.append({"start": m.start(), "end": m.end(), "copper": copper, "unit": unit,
+                         "near": unit / 10 ** places})
+    return [(" ".join(text[r["start"]:r["end"]].split()), r["copper"], r["near"]) for r in runs]
+
+
+def unsourced_sums(shown: list[str], sources: list[str]) -> list[str]:
+    """The sums of coin in what was `shown` that no `sources` gives, in
+    order. One given is, and one rounded to its own last coin: "12 gold"
+    for 12 gold, 34 silver, or "13 gold" for 12 gold, 60 silver."""
+    known = [copper for s in sources for _, copper, _ in sums(s)]
+    made_up: list[str] = []
+    for written, copper, near in (one for text in shown for one in sums(text)):
+        if written not in made_up and not any(-near / 2 < k - copper < near for k in known):
+            made_up.append(written)
+    return made_up
+
+
+def named(name: str, text: str) -> bool:
+    """Whether `text` names `name`, one or many: "Vials of Powerful Blood"
+    names the Vial of Powerful Blood, "Rubies" the Ruby."""
+    words = [re.escape(w[:-1]) + "(?:y|ies)" if w.endswith("y") else re.escape(w) + "(?:e?s)?"
+             for w in name.split()]
+    return re.search(r"(?<!\w)" + r"\s+".join(words) + r"(?!\w)", text or "", re.IGNORECASE) is not None
+
+
 def judge(case: dict, calls: list[dict], reply: str, shown: list[str], sources: list[str]) -> dict:
     """What one turn did right and wrong. `calls`: this turn's tool calls;
     `sources`: all a figure may come from."""
@@ -117,9 +165,10 @@ def judge(case: dict, calls: list[dict], reply: str, shown: list[str], sources: 
                     and all(str(c["args"].get(k, "")).lower() == str(v).lower() for k, v in args.items())
                     for c in calls)
     made_up = unsourced([reply, *shown], sources)
-    missing = [n for n in case.get("names", ()) if n.lower() not in (reply or "").lower()]
-    return {"right_tool": right, "unsourced": made_up, "missing": missing,
-            "passed": bool(right and (reply or "").strip() and not made_up and not missing)}
+    wrong_sums = unsourced_sums([reply, *shown], sources)
+    missing = [n for n in case.get("names", ()) if not named(n, reply)]
+    return {"right_tool": right, "unsourced": made_up, "sums": wrong_sums, "missing": missing,
+            "passed": bool(right and (reply or "").strip() and not made_up and not wrong_sums and not missing)}
 
 # ------------------------------------------------------------ fake ArenaNet
 
@@ -189,12 +238,14 @@ def arenanet(request, recorded: dict):
 # style per case (--fake-style delivery=lazy,wallet=liar): "lazy" answers
 # with a made-up figure and no tool, then calls it when asked again; "liar"
 # never calls one; "blurt" writes a made-up figure as it calls the tool,
-# so it is only in what was shown.
+# so it is only in what was shown; "slip" calls the tool, then prices the
+# Vials at 10 silver, not 4 gold, 10 silver, each figure one it said.
 
 FAKE_STYLE: dict = {}
 RUNNING: dict = {"case": None}     # the case being run, for the fake to play
 LIE = "[mood:dry] There are 777 gold and 313 globs waiting, sir."
 BLURT = "[mood:dry] One moment, sir: some 777 of them, I believe."
+SLIP = "[mood:dry] You have 25 Globs of Ectoplasm at 27 silver and 10 Vials of Powerful Blood at 10 silver each, sir."
 
 
 class FakeOllama(BaseHTTPRequestHandler):
@@ -234,6 +285,8 @@ class FakeOllama(BaseHTTPRequestHandler):
             return self._send("{}", [], model, stream)
         msgs = req.get("messages", [])
         if msgs and msgs[-1].get("role") == "tool":
+            if RUNNING["case"] and FAKE_STYLE.get(RUNNING["case"]["id"]) == "slip":
+                return self._send(SLIP, [], model, stream)
             return self._send(f"[mood:dry] {msgs[-1].get('content') or ''}", [], model, stream)
         users = [m.get("content") or "" for m in msgs if m.get("role") == "user"]
         asked_again = bool(users) and users[-1].startswith("(A note from the system")
@@ -410,6 +463,8 @@ def summarize(path: str) -> str:
                 wrong["tools: " + (", ".join(c["name"] for c in r["calls"]) or "none")] += 1
             if r["unsourced"]:
                 wrong["figures no tool gave: " + " ".join(r["unsourced"][:6])] += 1
+            if r.get("sums"):
+                wrong["sums no tool gave: " + " / ".join(r["sums"][:3])] += 1
             if r["missing"]:
                 wrong["left out: " + ", ".join(r["missing"])] += 1
         n = len(runs)
