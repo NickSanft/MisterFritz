@@ -1,0 +1,291 @@
+"""Guild Wars 2 answers no tool read (plans/21, A5's first live try).
+
+Gemma 4 answered "Could you tell me what my open items are to sell?" and
+"Can you see what is in my delivery box?" with listings, prices and coin it
+made up, calling no tool. A turn whose words ask about a part of the
+person's own account is told which tool reads it; one that still ends on
+a reply with no tool called, where nobody has seen that reply yet, is asked
+once more.
+"""
+import unittest
+from unittest.mock import patch
+
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage, ToolMessage
+
+import gw2_tools
+import mister_fritz
+
+from test_gw2_tools import _ALL, _ExecutorCase  # noqa: E402
+
+_TP = (*_ALL, "tradingpost")
+_OFFERED = {"gw2_account", "gw2_wallet", "gw2_prices", "gw2_find_item", "gw2_legendary", "gw2_goal",
+            "gw2_achievements", "gw2_trading_post"}
+_DM = {"surface": "discord", "private": True}
+_MADE_UP = "Your delivery box holds 1,920,912,361 gold, sir."
+_READ = "Nothing waits in your delivery box, sir."
+
+
+class TestWhatTheirWordsAsk(unittest.TestCase):
+
+    def topics(self, text, in_talk=False, offered=_OFFERED):
+        return [name for name, _ in gw2_tools.topics(text, offered, in_talk)]
+
+    def test_the_two_from_the_live_try(self):
+        self.assertEqual(self.topics("Could you tell me what my open items are to sell?", in_talk=True),
+                         ["gw2_trading_post"])
+        self.assertEqual(self.topics("Can you see what is in my delivery box?"), ["gw2_trading_post"])
+
+    def test_strong_words_whatever_came_before(self):
+        for text, tools in (("my buy orders", ["gw2_trading_post"]), ("Tradingpost listings?", ["gw2_trading_post"]),
+                            ("How many laurels have I?", ["gw2_wallet"]),
+                            ("show my achievement points", ["gw2_achievements"]),
+                            ("my legendary armor, how far?", ["gw2_legendary"]),
+                            ("what's in material storage", ["gw2_find_item"]),
+                            ("What did I buy from the Wizard's Vault?", ["gw2_account"]),
+                            ("which world bosses are left", ["gw2_account"]),
+                            ("my WvW rank", ["gw2_account"])):
+            with self.subTest(text=text):
+                self.assertEqual(self.topics(text), tools)
+
+    def test_weak_words_only_in_the_talk_and_in_a_question(self):
+        for text in ("Could you tell me what my open items are to sell?", "how much gold do I have?",
+                     "How much karma do I have?", "show my achievements", "what's in my wallet?",
+                     "what fractals are up", "where is my mystic coin", "anything in my TP?"):
+            with self.subTest(text=text):
+                self.assertEqual(self.topics(text), [])
+                self.assertTrue(self.topics(text, in_talk=True))
+        # Not a question: nothing, in the talk or not.
+        for text in ("I sold my car yesterday", "thanks, the gold arrived", "lovely outfits at the ball"):
+            with self.subTest(text=text):
+                self.assertEqual(self.topics(text, in_talk=True), [])
+        # Words of every day are no part of the account, in the talk or not.
+        for text in ("How are you today?", "What currency does Japan use?", "Did I leave my wallet there?",
+                     "What did you order for me?", "Can you pick up the pace?"):
+            with self.subTest(text=text):
+                self.assertEqual(self.topics(text), [])
+        for text in ("How are you today?", "Can you pick up the pace?", "Any luck with the weather?"):
+            with self.subTest(text=text):
+                self.assertEqual(self.topics(text, in_talk=True), [])
+        # The game named is the talk.
+        self.assertEqual(self.topics("what did I sell in GW2?"), ["gw2_trading_post"])
+        self.assertEqual(self.topics("how much gold have I in Guild Wars?"), ["gw2_wallet"])
+        self.assertEqual(self.topics("Is my legendary done?", in_talk=True), ["gw2_legendary"])
+
+    def test_only_tools_offered_at_most_two_strong_first(self):
+        self.assertEqual(self.topics("my delivery box?", offered={"gw2_account"}), [])
+        self.assertEqual(self.topics("what's in my wallet, my achievements and the wizard's vault?"), ["gw2_account"])
+        self.assertEqual(self.topics("what's in my wallet, my achievements and the wizard's vault?", in_talk=True),
+                         ["gw2_account", "gw2_wallet"])
+        self.assertEqual(self.topics("How much gold if I sell what's in my material storage?", in_talk=True),
+                         ["gw2_find_item", "gw2_trading_post"])
+        self.assertEqual(self.topics("my wallet and achievements?", in_talk=True), ["gw2_wallet", "gw2_achievements"])
+        # A part named once, by its strong words and weak alike.
+        self.assertEqual(self.topics("how many laurels and how much gold?", in_talk=True), ["gw2_wallet"])
+        self.assertEqual(gw2_tools.TOPICS_NAMED, 2)
+        for nothing in ("", "   ", None, 5, "Good evening, Fritz."):
+            self.assertEqual(self.topics(nothing, in_talk=True), [])
+
+    def test_each_part_is_named_for_the_model(self):
+        [(name, what)] = gw2_tools.topics("my delivery box?", _OFFERED, False)
+        self.assertEqual(mister_fritz._gw2_parts([(name, what)]),
+                         "Trading Post orders, sales or delivery box (gw2_trading_post)")
+        self.assertEqual(mister_fritz._gw2_parts(gw2_tools.topics("my wallet and achievements?", _OFFERED, True)),
+                         "wallet (gw2_wallet) or achievements (gw2_achievements)")
+
+
+class _Runs:
+    """Each stream() plays the next script, its inputs and config kept."""
+
+    def __init__(self, *scripts):
+        self.scripts = list(scripts)
+        self.given, self.configs = [], []
+
+    def stream(self, inputs, config=None, stream_mode=None):
+        self.given.append(inputs)
+        self.configs.append(config)
+        script = self.scripts.pop(0)
+        if isinstance(script, Exception):
+            raise script
+        yield from (script() if callable(script) else script)
+
+
+def _ends(*last):
+    return [("values", {"messages": [SystemMessage(content="persona"), HumanMessage(content="q"), *last]})]
+
+
+_TOOL = [AIMessage(content="", tool_calls=[{"name": "gw2_trading_post", "args": {"what": "delivery"}, "id": "c1"}]),
+         ToolMessage(content="Nothing waits in your trading post's delivery box.", name="gw2_trading_post",
+                     tool_call_id="c1")]
+
+
+class TestTheTurn(_ExecutorCase):
+
+    def setUp(self):
+        super().setUp()
+        self.save(permissions=_TP)
+
+    def turn(self, *scripts, said="Can you see what is in my delivery box?", before=(), **metadata):
+        runs = _Runs(*scripts)
+        mister_fritz._AGENT_CACHE.clear()          # each turn its own scripted agent
+        state = {"messages": [*before, HumanMessage(content=said, id="h1")], "image_paths": [],
+                 "user_image_paths": []}
+        with patch.object(mister_fritz, "create_agent", lambda *a, **k: runs), \
+                patch.object(mister_fritz.METRICS, "increment") as counted:
+            out = mister_fritz.executor(state, config={"metadata": {"user_id": "discord-1", **{**_DM, **metadata}}})
+        return runs, out, [c.args[0] for c in counted.call_args_list]
+
+    @staticmethod
+    def system(given) -> str:
+        return given["messages"][0][1]
+
+    def test_told_the_tool_and_asked_once_more(self):
+        with self.assertLogs(mister_fritz.logger, "WARNING") as logs:
+            runs, out, counted = self.turn(_ends(AIMessage(content=_MADE_UP)), _ends(*_TOOL, AIMessage(content=_READ)))
+        note = mister_fritz.GW2_TOPIC_NOTE.format(
+            parts="Trading Post orders, sales or delivery box (gw2_trading_post)")
+        self.assertTrue(self.system(runs.given[0]).endswith(note))
+        again = runs.given[1]["messages"]
+        self.assertEqual(again[:-1], _ends()[0][1]["messages"])            # the made-up reply left out
+        self.assertEqual(again[-1], ("user", mister_fritz.GW2_UNTOOLED.format(
+            parts="Trading Post orders, sales or delivery box (gw2_trading_post)")))
+        self.assertEqual(out["messages"][-1].content, _READ)
+        self.assertNotIn(_MADE_UP, str(out))
+        self.assertIn("agent.gw2_untooled", counted)
+        self.assertEqual(logs.output, ["WARNING:mister_fritz:the model answered of Guild Wars 2 (gw2_trading_post) "
+                                       "with no tool; asked once more"])
+        self.assertEqual(runs.configs[1]["recursion_limit"],
+                         min(mister_fritz.AGENT_RECURSION_LIMIT, mister_fritz.ASKED_AGAIN_STEPS))
+
+    def test_a_tool_called_is_answer_enough(self):
+        for called in (_TOOL, [AIMessage(content="", tool_calls=[{"name": "search_web", "args": {}, "id": "w"}]),
+                               ToolMessage(content="a page", name="search_web", tool_call_id="w")]):
+            with self.subTest(called=called[0].tool_calls[0]["name"]):
+                runs, out, counted = self.turn(_ends(*called, AIMessage(content=_READ)))
+                self.assertEqual(len(runs.given), 1)
+                self.assertNotIn("agent.gw2_untooled", counted)
+
+    def test_a_gw2_tool_run_is_enough(self):
+        flags = mister_fritz._TurnFlags()
+        flags.gw2_ran = True
+        runs, out, _ = self.turn(_ends(AIMessage(content=_READ)), turn_flags=flags)
+        self.assertEqual(len(runs.given), 1)
+
+    @staticmethod
+    def written(text, segment):
+        return ("messages", (AIMessageChunk(content=text, id=segment), {}))
+
+    def test_held_back_where_it_streams(self):
+        """Discord edits its message, and the desk speaks, as a reply is
+        written: the made-up one is never shown, the one asked again is."""
+        shown = []
+        runs, out, counted = self.turn(
+            [self.written(_MADE_UP, "m1"), *_ends(AIMessage(content=_MADE_UP))],
+            [*_ends(_TOOL[0]), *_ends(*_TOOL), self.written(_READ, "m2"), *_ends(*_TOOL, AIMessage(content=_READ))],
+            streaming_callback=lambda delta, accumulated, restart=False: shown.append(accumulated))
+        self.assertEqual(len(runs.given), 2)
+        self.assertIn("agent.gw2_untooled", counted)
+        self.assertFalse([s for s in shown if "1,920" in s])
+        self.assertEqual(shown[-1], _READ)
+        self.assertEqual(out["messages"][-1].content, _READ)
+
+    def test_a_reply_with_a_tool_streams_on(self):
+        shown = []
+
+        def answered():
+            yield self.written("Let me look, sir.", "m1")
+            self.assertEqual(shown, [])                         # held...
+            yield from _ends(_TOOL[0])
+            self.assertEqual(shown, ["Let me look, sir."])     # ...let go at the call, before the answer
+            yield from _ends(*_TOOL)
+            yield self.written(_READ, "m2")
+            yield from _ends(*_TOOL, AIMessage(content=_READ))
+        runs, out, counted = self.turn(answered,
+                                       streaming_callback=lambda d, accumulated, restart=False: shown.append(accumulated))
+        self.assertEqual(shown, ["Let me look, sir.", _READ])
+        self.assertNotIn("agent.gw2_untooled", counted)
+
+    def test_held_only_on_such_a_turn_and_let_go_at_the_end(self):
+        shown = []
+        callback = lambda d, accumulated, restart=False: shown.append(accumulated)   # noqa: E731
+
+        def live():
+            yield self.written("Good evening, sir.", "m1")
+            self.assertEqual(shown, ["Good evening, sir."])
+            yield from _ends(AIMessage(content="Good evening, sir."))
+        self.turn(live, said="Good evening!", streaming_callback=callback)
+        # Not asked again (a gw2 tool ran): what waited is shown at the end.
+        shown.clear()
+        flags = mister_fritz._TurnFlags()
+        flags.gw2_ran = True
+        runs, out, _ = self.turn([self.written(_READ, "m1"), *_ends(AIMessage(content=_READ))],
+                                 streaming_callback=callback, turn_flags=flags)
+        self.assertEqual((len(runs.given), shown), (1, [_READ]))
+
+    def test_words_asking_nothing_of_the_account(self):
+        runs, out, counted = self.turn(_ends(AIMessage(content="Good evening, sir.")), said="Good evening!")
+        self.assertEqual(len(runs.given), 1)
+        self.assertNotIn("Guild Wars 2: nothing of their account", self.system(runs.given[0]))
+
+    def test_weak_words_in_the_talk(self):
+        said = "Could you tell me what my open items are to sell?"
+        runs, _, _ = self.turn(_ends(AIMessage(content=_READ)), said=said)
+        self.assertNotIn("Guild Wars 2: nothing of their account", self.system(runs.given[0]))
+        before = [HumanMessage(content="my wallet?", id="h0"),
+                  AIMessage(content="12 gold, sir.", additional_kwargs={"ts": mister_fritz._now_iso(), "gw2": True})]
+        runs, _, _ = self.turn(_ends(AIMessage(content=_READ)), said=said, before=before)
+        self.assertIn("Guild Wars 2: nothing of their account", self.system(runs.given[0]))
+        # A reply that only saw one is the talk too, though not shown
+        # (_just_asked), and a /gw2 command just run.
+        before[-1] = AIMessage(content="As I said.", additional_kwargs={"ts": mister_fritz._now_iso(), "gw2_seen": True})
+        runs, _, _ = self.turn(_ends(AIMessage(content=_READ)), said=said, before=before)
+        self.assertIn("Guild Wars 2: nothing of their account", self.system(runs.given[0]))
+        gw2_tools.note_asked("discord-1", "/gw2 wallet")
+        runs, _, _ = self.turn(_ends(AIMessage(content=_READ)), said=said)
+        self.assertIn("Guild Wars 2: nothing of their account", self.system(runs.given[0]))
+
+    def test_not_for_a_reminder(self):
+        runs, _, _ = self.turn(_ends(AIMessage(content=_MADE_UP)), surface="scheduler")
+        self.assertEqual(len(runs.given), 1)
+
+    def test_asking_again_failing_leaves_the_reply(self):
+        flags = mister_fritz._TurnFlags()
+
+        def part_then_down():
+            yield from _ends(_TOOL[0])                 # the run so far, a tool call pending
+            flags.gw2_ran = True                       # ...that ran, and set what it sets
+            flags.gw2_beneath = ["a plan"]
+            raise RuntimeError("ollama down")
+        for failing in (RuntimeError("ollama down"), part_then_down):
+            flags.gw2_ran, flags.gw2_beneath = False, None
+            with self.subTest(failing=failing), self.assertLogs(mister_fritz.logger, "WARNING") as logs:
+                runs, out, counted = self.turn(_ends(AIMessage(content=_MADE_UP)), failing, turn_flags=flags)
+            self.assertEqual(out["messages"][-1].content, _MADE_UP)
+            self.assertIn("agent.gw2_untooled_failed", counted)
+            self.assertIn("asking again failed (RuntimeError); the reply stands", logs.output[-1])
+            # No tool's answer: not marked as one, and no plan beneath it.
+            self.assertEqual((flags.gw2_ran, flags.gw2_beneath), (False, None))
+            self.assertNotIn("gw2", out["messages"][-1].additional_kwargs)
+            self.assertTrue(flags.gw2_topic)
+
+    def test_once_a_turn(self):
+        """A wordless reply is asked again first (SAY_SOMETHING); its answer
+        is not asked a second time."""
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            runs, out, counted = self.turn(_ends(AIMessage(content="")), _ends(AIMessage(content=_MADE_UP)))
+        self.assertEqual(len(runs.given), 2)
+        self.assertEqual(runs.given[1]["messages"][-1], ("user", mister_fritz.SAY_SOMETHING))
+        self.assertNotIn("agent.gw2_untooled", counted)
+
+    def test_a_reply_still_calling_a_tool_or_with_no_words(self):
+        self.assertFalse(mister_fritz._answered_untooled(None))
+        self.assertFalse(mister_fritz._answered_untooled({"messages": []}))
+        self.assertFalse(mister_fritz._answered_untooled(_ends(_TOOL[0])[0][1]))
+        calling = AIMessage(content="Let me look, sir.", tool_calls=_TOOL[0].tool_calls)
+        self.assertFalse(mister_fritz._answered_untooled(_ends(calling)[0][1]))
+        self.assertFalse(mister_fritz._answered_untooled(_ends(AIMessage(content="[mood:pleased] "))[0][1]))
+        self.assertFalse(mister_fritz._answered_untooled(_ends(*_TOOL, AIMessage(content=_READ))[0][1]))
+        self.assertTrue(mister_fritz._answered_untooled(_ends(AIMessage(content=_MADE_UP))[0][1]))
+        # Tools of an earlier turn are not this one's.
+        earlier = {"messages": [HumanMessage(content="a"), *_TOOL, AIMessage(content="x"), HumanMessage(content="b"),
+                                AIMessage(content=_MADE_UP)]}
+        self.assertTrue(mister_fritz._answered_untooled(earlier))

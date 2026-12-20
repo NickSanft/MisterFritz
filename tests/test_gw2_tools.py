@@ -2468,7 +2468,9 @@ class TestHistoryFollowsTheGate(_ExecutorCase):
                         HumanMessage(content="the fractals today?", id="h2")]
             flags = mister_fritz._TurnFlags()
             mister_fritz._AGENT_CACHE.clear()
-            with self.subTest(ago=ago):
+            # What the turn is shown first: its answer, of fractals with no
+            # tool, would be asked again (test_gw2_untooled).
+            with self.subTest(ago=ago), patch.object(mister_fritz, "_answered_untooled", return_value=False):
                 _, agent, _ = self.offered(messages=messages, turn_flags=flags, **_DM)
                 self.assertEqual("12 gems" in self.shown(agent), seen)
                 self.assertEqual(flags.gw2_in_view, seen)
@@ -2665,6 +2667,7 @@ class TestNoMemoryOfIt(unittest.TestCase):
         self.ask().assert_called_once()
         self.ask(gw2_ran=True).assert_not_called()
         self.ask(gw2_in_view=True).assert_not_called()
+        self.ask(gw2_topic=True).assert_not_called()          # test_gw2_untooled
 
     def test_the_turn_s_surface_and_privacy_reach_the_executor(self):
         seen = {}

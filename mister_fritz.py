@@ -689,6 +689,34 @@ def _chunk_text(message) -> str:
 _SEGMENT_UNSET = object()
 
 
+class _HeldBack:
+    """A streaming callback whose calls wait until let go. On a turn about
+    their own Guild Wars 2 account (gw2_tools.topics) nothing of a reply is
+    shown until a tool is called, as one made up without is asked again
+    (executor): Discord edits its message, and the desk speaks, as a reply
+    is written."""
+
+    def __init__(self, callback):
+        self.callback = callback
+        self.waiting: list | None = []
+
+    def __call__(self, delta: str, accumulated: str, restart: bool = False) -> None:
+        if self.waiting is None:
+            self.callback(delta, accumulated, restart)
+        else:
+            self.waiting.append((delta, accumulated, restart))
+
+    def let_go(self) -> None:
+        """What waited, shown in order, and the rest as it comes."""
+        waiting, self.waiting = self.waiting, None
+        for call in waiting or ():
+            self.callback(*call)
+
+    def drop(self) -> None:
+        """What waited, never shown; the rest as it comes."""
+        self.waiting = None
+
+
 class _DeltaEmitter:
     """Adapts LLM token chunks to the streaming-callback contract:
 
@@ -876,6 +904,40 @@ def _without_the_silence(messages: list) -> list:
     return messages[:-1] if messages and isinstance(messages[-1], AIMessage) else messages
 
 
+# Said on a turn whose words ask about a part of their own Guild Wars 2
+# account (gw2_tools.topics), in its system prompt: {parts} names each part
+# and its tool.
+GW2_TOPIC_NOTE = ("Guild Wars 2: nothing of their account is known to you but what a gw2 tool says, in this "
+                  "turn or in an answer of one shown above. If their message asks about their own {parts}, "
+                  "call that tool, unless such an answer above holds what they ask, and answer only from what "
+                  "it says. Never say you looked at their account, nor give any figure of it, that no tool "
+                  "gave.")
+# Said to a model that answered such a turn without calling any tool, once
+# (executor), with that answer left out.
+GW2_UNTOOLED = ("(A note from the system, not the person: you answered without calling any tool, but nothing "
+                "of their Guild Wars 2 account is known unless a gw2 tool reads it. If they asked about their "
+                "own {parts}, call that tool now and answer only from what it says, or from a gw2 answer shown "
+                "above that holds it; if they asked something else, answer that.)")
+
+
+def _gw2_parts(found) -> str:
+    """gw2_tools.topics' parts, each with its tool, for GW2_TOPIC_NOTE and
+    GW2_UNTOOLED."""
+    return " or ".join(f"{what} ({name})" for name, what in found)
+
+
+def _answered_untooled(final_state) -> bool:
+    """Whether the agent's run ended on a reply of words, with no tool
+    called since the person's turn."""
+    messages = (final_state or {}).get("messages") or []
+    if not messages or not isinstance(messages[-1], AIMessage) or messages[-1].tool_calls:
+        return False
+    if not mood_tags.strip_leading(_chunk_text(messages[-1]))[1].strip():
+        return False
+    start = next((i + 1 for i in range(len(messages) - 1, -1, -1) if isinstance(messages[i], HumanMessage)), 0)
+    return not any(isinstance(m, ToolMessage) for m in messages[start:])
+
+
 # What a reply cut short carries into the checkpoint, so the summariser and the
 # history window do not take it for something Fritz finished saying.
 INTERRUPTED_MARK = " [interrupted]"
@@ -925,6 +987,10 @@ class _TurnFlags:
         # them, for ask_stuff to show beneath his reply: a list where the
         # reply is read whole (BENEATH_SURFACES), else None.
         self.gw2_beneath: list[str] | None = None
+        # Their words asked about a part of their own Guild Wars 2 account
+        # (gw2_tools.topics): whatever the reply says of it, no memory is
+        # extracted from the turn.
+        self.gw2_topic = False
 
 
 class _StopWhenCancelled(BaseCallbackHandler):
@@ -1362,6 +1428,19 @@ def executor(state: EnhancedState, config: RunnableConfig):
     just_asked = ""
     if gw2_open and not turn_flags.gw2_in_view and not asked and metadata.get("surface") != "scheduler":
         just_asked = _just_asked(messages)
+    # What their words ask of their own Guild Wars 2 account, and the tool
+    # that reads it (gw2_tools.topics): said for this turn alone, as Gemma 4
+    # once answered such a question with figures it made up. Guild Wars 2
+    # is the talk with an answer in view, a /gw2 command just run, or what
+    # they asked in exchanges since left out (_just_asked).
+    gw2_topics: list = []
+    if (gw2_open and metadata.get("surface") != "scheduler" and messages
+            and isinstance(messages[-1], HumanMessage)):
+        gw2_topics = gw2_tools.topics(_chunk_text(messages[-1]), per_user,
+                                      turn_flags.gw2_in_view or bool(asked or just_asked))
+        if gw2_topics:
+            turn_flags.gw2_topic = True
+            system_prompt = system_prompt + "\n\n" + GW2_TOPIC_NOTE.format(parts=_gw2_parts(gw2_topics))
     if history:
         # history[-1] IS the current user turn — ask_stuff appended it before
         # the graph ran — so no separate ("user", ...) entry is needed, and
@@ -1380,7 +1459,10 @@ def executor(state: EnhancedState, config: RunnableConfig):
 
     final_state = None
     bound_hit: list[bool] = []
-    emitter = _DeltaEmitter(streaming_callback, on_mood=mood_callback)
+    # On a turn about their own Guild Wars 2 account, what is written waits
+    # until a tool is called (_HeldBack).
+    held = _HeldBack(streaming_callback) if gw2_topics and streaming_callback is not None else None
+    emitter = _DeltaEmitter(held or streaming_callback, on_mood=mood_callback)
     # A LIST — even of one mode — is what makes LangGraph tuple its output as
     # (mode, payload); a bare string yields raw payloads instead. Keeping it a
     # list either way makes the loop below uniform.
@@ -1424,6 +1506,8 @@ def executor(state: EnhancedState, config: RunnableConfig):
                     if "messages" in payload and payload["messages"]:
                         latest = payload["messages"][-1]
                         if getattr(latest, "tool_calls", None):
+                            if held is not None:
+                                held.let_go()
                             logger.debug("Detected tool calls: %s", [tc.get('name', '') for tc in latest.tool_calls])
                             if progress_callback:
                                 for tool_call in latest.tool_calls:
@@ -1474,7 +1558,9 @@ def executor(state: EnhancedState, config: RunnableConfig):
     stopped = cancel_event is not None and cancel_event.is_set()
     if unread is not None and (interrupted or stopped or bound_hit):
         raise unread
+    asked_again = False
     if not interrupted and not stopped and not bound_hit and (unread is not None or _said_nothing(final_state)):
+        asked_again = True
         METRICS.increment("agent.tool_call_unread" if unread is not None else "agent.empty_reply")
         logger.warning("the model %s; asked once more", "wrote a tool call Ollama could not read"
                        if unread is not None else "ended its turn without a word")
@@ -1490,6 +1576,38 @@ def executor(state: EnhancedState, config: RunnableConfig):
             METRICS.increment("agent.empty_reply_failed")
             logger.warning("asking again failed (%s); the turn ends without a word", type(e).__name__)
             final_state = before
+
+    # A turn about their own Guild Wars 2 account (gw2_tools.topics) that
+    # ended on a reply, with no tool called: what it says of the account is
+    # made up (plans/21, A5's first live try). Nobody has seen it yet (it
+    # was held back, let go only at a tool call, of which there was none;
+    # or nothing streams: Telegram), so it is asked once
+    # more, that reply left out, to call the tool. Should that fail, the
+    # reply stands, and what the failed run set is undone: it is no tool's
+    # answer. Once a turn, after any other asking again.
+    stopped = cancel_event is not None and cancel_event.is_set()
+    if (gw2_topics and not asked_again and not interrupted and not stopped
+            and not bound_hit and not turn_flags.gw2_ran and _answered_untooled(final_state)):
+        METRICS.increment("agent.gw2_untooled")
+        logger.warning("the model answered of Guild Wars 2 (%s) with no tool; asked once more",
+                       ", ".join(name for name, _ in gw2_topics))
+        before = final_state
+        beneath = None if turn_flags.gw2_beneath is None else list(turn_flags.gw2_beneath)
+        segments.clear()                 # an interrupted turn's reply is the new one alone
+        if held is not None:
+            held.drop()
+        try:
+            run({"messages": [*_without_the_silence(final_state["messages"]),
+                              ("user", GW2_UNTOOLED.format(parts=_gw2_parts(gw2_topics)))]},
+                {**agent_config, "recursion_limit": min(AGENT_RECURSION_LIMIT, ASKED_AGAIN_STEPS)})
+        except Exception as e:
+            METRICS.increment("agent.gw2_untooled_failed")
+            logger.warning("asking again failed (%s); the reply stands", type(e).__name__)
+            final_state = before
+            turn_flags.gw2_ran = False
+            turn_flags.gw2_beneath = beneath
+    if held is not None:
+        held.let_go()
 
     # Flush the sub-threshold tail, or the last few characters never arrive.
     emitter.finish()
@@ -1780,7 +1898,7 @@ def ask_stuff(
     # Nor from a turn Guild Wars 2 was in: what it says of an account is not
     # for every context that memory reaches.
     if (final_text and base_prompt and not turn_flags.interrupted
-            and not (turn_flags.gw2_ran or turn_flags.gw2_in_view)):
+            and not (turn_flags.gw2_ran or turn_flags.gw2_in_view or turn_flags.gw2_topic)):
         extract_memories_background(user_id_clean, base_prompt, final_text)
 
     # The plans gw2_legendary built, beneath his reply as they are, each

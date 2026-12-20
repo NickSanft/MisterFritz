@@ -3606,6 +3606,59 @@ def forget_asked(user_id: str) -> None:
         _LAST_ASKED.pop(user_id, None)
 
 
+# ── What a turn asks of the account ──────────────────────────────────────────
+
+# The parts of a person's own account their words may ask about, each with
+# the tool that reads it and what it is called (plans/21, A5's first live
+# try: Gemma 4 answered "what are my open items to sell?" and "what is in
+# my delivery box?" with listings and coin it made up, calling no tool).
+# Strong words name the part whatever came before. Weak ones, which mean
+# other things too, count only in a question, and only where Guild Wars 2
+# is the talk already: an answer of a gw2 tool in view, a /gw2 command just
+# run, or the game named.
+_TOPICS = (
+    ("gw2_trading_post", "Trading Post orders, sales or delivery box",
+     r"trading ?post|delivery box|buy orders?|sell orders?|sell listings?",
+     r"sell|selling|sold|bought|buying|listed|listings?|for sale|tp"),
+    ("gw2_wallet", "wallet",
+     r"laurels?|badges? of honou?r|volatile magic|unbound magic|spirit shards?",
+     r"wallet|karma|currenc(?:y|ies)|gold|coins?|gems?|money"),
+    ("gw2_achievements", "achievements", r"achievement points", r"achievements?|collections?"),
+    ("gw2_legendary", "progress toward a legendary",
+     r"legendary (?:weapons?|armou?r|trinkets?|back ?pieces?|rings?|amulets?|accessor(?:y|ies))",
+     r"legendar(?:y|ies)"),
+    ("gw2_find_item", "items", r"material storage",
+     r"shared inventory|bank tabs?|my (?:bank|bags?|inventory|storage)|where (?:is|are) my|"
+     r"how many \w+(?: \w+){0,4} (?:have i|do i have)"),
+    ("gw2_account", "account",
+     r"wizard'?s vault|world boss(?:es)?|hero'?s choice|raid (?:encounters?|wings?)|dungeon paths?|"
+     r"super adventure box|jade bots?|mount skins?|mastery points|fractal level|wvw|world vs\.? world",
+     r"my characters?|fractals?|dailies|masteries|my luck|unlocks?|skins|skiffs?|dyes|minis|gliders|"
+     r"finishers|outfits|novelties|emotes|homestead|my gear"),
+)
+_TOPIC_WORDS = tuple((name, what, re.compile(rf"\b(?:{strong})\b", re.IGNORECASE),
+                      re.compile(rf"\b(?:{weak})\b", re.IGNORECASE)) for name, what, strong, weak in _TOPICS)
+_THE_GAME = re.compile(r"\b(?:gw2|guild ?wars)\b", re.IGNORECASE)
+_A_QUESTION = re.compile(r"\?|^\W*(?:what|what's|whats|how|can|could|would|will|do|does|did|is|are|am|have|has|"
+                         r"which|who|where|when|show|tell|list|give|check|look|see|find|count)\b", re.IGNORECASE)
+TOPICS_NAMED = 2     # parts named in one note
+
+
+def topics(text, offered, in_talk: bool) -> list[tuple[str, str]]:
+    """The parts of their own account `text` asks about, as (tool, what it
+    is called), for the tools `offered` this turn alone, at most
+    TOPICS_NAMED, those strong words name first. Weak words count
+    `in_talk` (or with the game named), and in a question."""
+    if not isinstance(text, str):
+        return []
+    weak_too = (in_talk or bool(_THE_GAME.search(text))) and bool(_A_QUESTION.search(text))
+    offered_words = [topic for topic in _TOPIC_WORDS if topic[0] in offered]
+    strong = [(name, what) for name, what, words, _ in offered_words if words.search(text)]
+    weak = [(name, what) for name, what, words, other in offered_words
+            if weak_too and not words.search(text) and other.search(text)]
+    return (strong + weak)[:TOPICS_NAMED]
+
+
 # ── Character names, for /gw2 equip's autocomplete ──────────────────────────
 
 CHARACTERS_KEPT_S = 600     # how long names are kept (plans/15: ten minutes)
