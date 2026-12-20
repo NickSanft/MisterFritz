@@ -202,10 +202,44 @@ class TestHeldBack(unittest.TestCase):
         self.assertEqual(shown, ["a", "ab"])
         held.hold()
         held("c", "abc", True)
-        self.assertEqual(held.drop(), [("c", "abc", True)])
-        self.assertEqual(held.drop(), [])
+        dropped = held.drop()
+        self.assertEqual((len(dropped), held.drop()), (1, []))
         held("d", "d")
         self.assertEqual(shown, ["a", "ab", "d"])
+        held.replay(dropped)                # wanted after all
+        self.assertEqual(shown, ["a", "ab", "d", "abc"])
+        held.hold()
+        held.replay(dropped)                # holding, it waits
+        self.assertEqual(shown, ["a", "ab", "d", "abc"])
+        held.let_go()
+        self.assertEqual(shown, ["a", "ab", "d", "abc", "abc"])
+
+    def test_his_mood_waits_with_the_words(self):
+        told = []
+        held = mister_fritz._HeldBack(lambda d, acc, restart=False: told.append(acc),
+                                      on_mood=lambda mood: told.append(f"mood {mood}"))
+        held.mood("dry")
+        held("a", "a", True)
+        self.assertEqual(told, [])
+        held.let_go()
+        self.assertEqual(told, ["mood dry", "a"])
+        held.hold()
+        held.mood("weary")
+        held.drop()
+        held.mood("pleased")
+        self.assertEqual(told, ["mood dry", "a", "mood pleased"])
+
+    def test_a_broken_consumer_does_not_end_the_turn(self):
+        def broken(*args):
+            raise RuntimeError("gone")
+        held = mister_fritz._HeldBack(broken, on_mood=broken)
+        held.mood("dry")
+        held("a", "a", True)
+        with self.assertLogs(mister_fritz.logger, "WARNING") as logs:
+            held.let_go()
+            held("b", "ab")
+            held.replay([(broken, ("c",))])
+        self.assertEqual(logs.output, ["WARNING:mister_fritz:a streaming or mood callback raised (non-fatal): gone"] * 4)
 
 
 class TestTheTurn(_ExecutorCase):
@@ -426,7 +460,7 @@ class TestTheTurn(_ExecutorCase):
 
             def began_then_down():
                 yield from _ends(_SELL[0])
-                yield self.written("Begun, then", "m2")
+                yield self.written("Begun", "m2")              # short: a tail the emitter holds
                 raise RuntimeError("ollama down")
             with self.subTest(min_chars=min_chars), patch.object(mister_fritz, "STREAM_MIN_CHARS", min_chars), \
                     self.assertLogs(mister_fritz.logger, "WARNING"):
@@ -437,6 +471,43 @@ class TestTheTurn(_ExecutorCase):
                 self.assertEqual("".join(d for d, _, _ in shown), said)
                 self.assertEqual(shown[-1][1], said)
                 self.assertFalse([s for s in shown if "Begun" in s[1]])
+
+    def test_the_dropped_reply_tells_no_mood(self):
+        """The desk's face: the mood of the reply asked again, never of the
+        one dropped; should asking again fail, of the one that stands."""
+        weary = _SLIP.replace("[mood:dry]", "[mood:weary]")
+
+        def slipped():
+            yield from _ends(_SELL[0])
+            yield self.written(weary, "m1")
+            yield from _ends(*_SELL, AIMessage(content=weary))
+
+        def right():
+            yield self.written(_RIGHT, "m2")
+            yield from _ends(*_SELL, AIMessage(content=_RIGHT))
+
+        def began_then_down():
+            yield from _ends(_SELL[0])
+            yield self.written("[mood:pleased] Begun", "m2")
+            raise RuntimeError("ollama down")
+        for again, moods in ((right, ["dry"]), (began_then_down, ["weary"])):
+            told = []
+            with self.subTest(again=again.__name__), self.assertLogs(mister_fritz.logger, "WARNING"):
+                self.turn(slipped, again, mood_callback=told.append,
+                          streaming_callback=lambda d, acc, restart=False: None)
+            self.assertEqual(told, moods)
+
+    def test_no_mood_asked_none_told(self):
+        """Discord asks for no mood: a held reply's tag tells nobody, and
+        nothing is logged of it."""
+        def right():
+            yield from _ends(_SELL[0])
+            yield self.written(_RIGHT, "m1")
+            yield from _ends(*_SELL, AIMessage(content=_RIGHT))
+        shown = []
+        with self.assertNoLogs(mister_fritz.logger, "WARNING"):
+            self.turn(right, streaming_callback=lambda d, acc, restart=False: shown.append(acc))
+        self.assertEqual(shown[-1], mister_fritz.mood_tags.strip_leading(_RIGHT)[1])
 
     def test_asked_again_streams_on_its_own(self):
         """Asked again with success: what is shown is the new reply alone,

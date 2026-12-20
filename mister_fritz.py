@@ -696,10 +696,12 @@ class _HeldBack:
     after a Guild Wars 2 tool's call, nothing until the reply is whole, as
     one giving a sum of coin no tool gave is asked again (executor):
     Discord edits its message, and the desk speaks, as a reply is
-    written."""
+    written. His mood (on_mood, the desk's face) waits with the words it
+    begins, so a reply dropped tells none."""
 
-    def __init__(self, callback, holding: bool = True):
+    def __init__(self, callback, holding: bool = True, on_mood=None):
         self.callback = callback
+        self.on_mood = on_mood
         self.waiting: list | None = [] if holding else None
 
     def hold(self) -> None:
@@ -708,22 +710,42 @@ class _HeldBack:
             self.waiting = []
 
     def __call__(self, delta: str, accumulated: str, restart: bool = False) -> None:
+        self._pass(self.callback, (delta, accumulated, restart))
+
+    def mood(self, mood: str) -> None:
+        """His mood, for on_mood: it waits as the words do."""
+        self._pass(self.on_mood, (mood,))
+
+    def _pass(self, to, args: tuple) -> None:
         if self.waiting is None:
-            self.callback(delta, accumulated, restart)
+            self._call(to, args)
         else:
-            self.waiting.append((delta, accumulated, restart))
+            self.waiting.append((to, args))
+
+    @staticmethod
+    def _call(to, args: tuple) -> None:
+        try:
+            to(*args)
+        except Exception as e:
+            # A broken consumer must not kill the turn (as _DeltaEmitter).
+            logger.warning("a streaming or mood callback raised (non-fatal): %s", e)
 
     def let_go(self) -> None:
         """What waited, shown in order, and the rest as it comes."""
         waiting, self.waiting = self.waiting, None
-        for call in waiting or ():
-            self.callback(*call)
+        for to, args in waiting or ():
+            self._call(to, args)
 
     def drop(self) -> list:
         """What waited, not shown (returned, should it be wanted after
-        all); the rest as it comes."""
+        all: replay); the rest as it comes."""
         waiting, self.waiting = self.waiting or [], None
         return waiting
+
+    def replay(self, calls: list) -> None:
+        """What drop() returned, as if it came now."""
+        for to, args in calls:
+            self._pass(to, args)
 
 
 class _DeltaEmitter:
@@ -1493,10 +1515,11 @@ def executor(state: EnhancedState, config: RunnableConfig):
     bound_hit: list[bool] = []
     # On a turn about their own Guild Wars 2 account, what is written waits
     # until a tool is called; after a Guild Wars 2 tool's call, until the
-    # reply is whole (_HeldBack).
-    held = (_HeldBack(streaming_callback, holding=bool(gw2_topics))
+    # reply is whole (_HeldBack), and his mood with it.
+    held = (_HeldBack(streaming_callback, holding=bool(gw2_topics), on_mood=mood_callback)
             if gw2_open and streaming_callback is not None else None)
-    emitter = _DeltaEmitter(held or streaming_callback, on_mood=mood_callback)
+    emitter = _DeltaEmitter(held or streaming_callback,
+                            on_mood=held.mood if held is not None and mood_callback is not None else mood_callback)
     # A LIST — even of one mode — is what makes LangGraph tuple its output as
     # (mode, payload); a bare string yields raw payloads instead. Keeping it a
     # list either way makes the loop below uniform.
@@ -1620,8 +1643,9 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # was held back, let go only at a tool call, of which there was none;
     # or nothing streams: Telegram), so it is asked once
     # more, that reply left out, to call the tool. Should that fail, the
-    # reply stands, and what the failed run set is undone: it is no tool's
-    # answer. Once a turn, after any other asking again.
+    # reply stands, shown as it was written, and what the failed run set is
+    # undone: it is no tool's answer. Once a turn, after any other asking
+    # again.
     stopped = cancel_event is not None and cancel_event.is_set()
     gw2_asked_again = False
     if (gw2_topics and not asked_again and not interrupted and not stopped
@@ -1633,8 +1657,8 @@ def executor(state: EnhancedState, config: RunnableConfig):
         before = final_state
         beneath = None if turn_flags.gw2_beneath is None else list(turn_flags.gw2_beneath)
         segments.clear()                 # an interrupted turn's reply is the new one alone
-        if held is not None:
-            held.drop()
+        emitter.flush()                  # its tail is the reply's, and waits with it
+        dropped = held.drop() if held is not None else []
         try:
             run({"messages": [*_without_the_silence(final_state["messages"]),
                               ("user", GW2_UNTOOLED.format(parts=_gw2_parts(gw2_topics)))]},
@@ -1645,6 +1669,10 @@ def executor(state: EnhancedState, config: RunnableConfig):
             final_state = before
             turn_flags.gw2_ran = False
             turn_flags.gw2_beneath = beneath
+            emitter.flush()              # what the run asked again began, its tail too...
+            if held is not None:
+                held.drop()              # ...dropped
+                held.replay(dropped)
 
     # A reply after a Guild Wars 2 tool's call that gives a sum of coin
     # nothing it was shown gives (plans/21: told of Vials listed at "4 gold,
@@ -1681,10 +1709,10 @@ def executor(state: EnhancedState, config: RunnableConfig):
             METRICS.increment("agent.gw2_coin_failed")
             final_state = before
             turn_flags.gw2_beneath = beneath
+            emitter.flush()              # what the run asked again began, its tail too...
             if held is not None:
-                held.drop()              # what the run asked again began
-                for call in dropped:
-                    held(*call)
+                held.drop()              # ...dropped
+                held.replay(dropped)
     if held is not None:
         held.let_go()
 

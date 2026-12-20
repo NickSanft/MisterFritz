@@ -188,6 +188,33 @@ class TestTheTurn(_ExecutorCase):
         self.assertEqual(shown[-1], _READ)
         self.assertEqual(out["messages"][-1].content, _READ)
 
+    def test_the_reply_that_stands_is_shown_and_its_mood_told(self):
+        """Should asking again fail, the made-up reply stands, shown as it
+        was written (the tail the emitter held with it) and its mood told;
+        asked again, its mood is never told."""
+        made_up = "[mood:pleased] " + _MADE_UP
+        first = [self.written(made_up[:-4], "m1"), self.written(made_up[-4:], "m1"),
+                 *_ends(AIMessage(content=made_up))]
+
+        def began_then_down():
+            yield from _ends(_TOOL[0])
+            yield self.written("[mood:weary] Begun", "m2")
+            raise RuntimeError("ollama down")
+        read = [*_ends(_TOOL[0]), *_ends(*_TOOL), self.written("[mood:dry] " + _READ, "m2"),
+                *_ends(*_TOOL, AIMessage(content="[mood:dry] " + _READ))]
+        for min_chars in (1, 7):
+            shown, told = [], []
+            with self.subTest(min_chars=min_chars), patch.object(mister_fritz, "STREAM_MIN_CHARS", min_chars), \
+                    self.assertLogs(mister_fritz.logger, "WARNING"):
+                self.turn(first, began_then_down, mood_callback=told.append,
+                          streaming_callback=lambda d, acc, restart=False: shown.append((d, acc, restart)))
+                self.assertEqual((told, shown[0][2], "".join(d for d, _, _ in shown), shown[-1][1]),
+                                 (["pleased"], True, _MADE_UP, _MADE_UP))
+        told = []
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            self.turn(first, read, mood_callback=told.append, streaming_callback=lambda d, acc, restart=False: None)
+        self.assertEqual(told, ["dry"])
+
     def test_a_reply_with_a_tool_streams_on(self):
         shown = []
 
