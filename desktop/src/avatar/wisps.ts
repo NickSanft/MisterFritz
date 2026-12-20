@@ -87,8 +87,8 @@ const smoothstep = (a: number, b: number, x: number) => {
 
 /** A wisp's picture: white, so the material's colour is all of its colour. A
  * thread of smoke from its foot, which widens and curls as it rises, streaked
- * along its length, and gone by its top. */
-function smoke(): THREE.DataTexture {
+ * along its length, and gone by its top. A burst's too (burst.ts). */
+export function smoke(): THREE.DataTexture {
   const [wide, high] = [TEXELS, Math.round(TEXELS * TALL)];
   const data = new Uint8Array(wide * high * 4);
   for (let y = 0; y < high; y++) {

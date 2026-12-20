@@ -37,7 +37,9 @@
  * His hop (hop.ts, plan 18 M7): when a tool places something on a card, he
  * dissolves (dissolve.ts), the shell moves his window beside the card, and
  * he comes back there, snaps his fingers over it and goes home the same
- * way. His wisps go with the last of him, and come back with him.
+ * way. His wisps go with the last of him, and come back with him; a burst
+ * of them rises as he begins to go, and as he begins to come back, and his
+ * glyphs draw in to the middle of his face (burst.ts, dissolve.ts).
  *
  * The tour (tour.ts, plan 20): the shell hands out its steps (tourLink.ts),
  * and he performs each as a turn of the page's own, its acts for the
@@ -59,13 +61,14 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { PacedLoop } from "./PacedLoop";
 import { ACTS, ACT_NAMES, Director, FIRST_BOW_S, GREET_EVENT, type ActName } from "./acts";
 import { clipsFor } from "./clipFiles";
+import { Burst } from "./burst";
 import { Dissolve } from "./dissolve";
 import { Hop } from "./hop";
 import { MAGENTA, RENDER_GLOBAL, Rehearsal, loopedWork, parseRender, rendererLine, speakingMouth } from "./render";
 import { ACCENT, tintFor } from "./tint";
 import { Wisps } from "./wisps";
 import type { MoodName } from "../shared/protocol";
-import { VrmActor } from "./VrmActor";
+import { VrmActor, isGlyph } from "./VrmActor";
 import { watchTheme } from "../divora/theme";
 import type { Theme } from "../shared/settings";
 import { CALM_FPS, FPS, Pace } from "./pace";
@@ -184,7 +187,8 @@ const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 20);
 scene.add(...lights());
 // Beside him, not on him: his box would grow with them.
 const wisps = new Wisps();
-if (render.wisps) scene.add(wisps.group);
+const burst = new Burst();
+if (render.wisps) scene.add(wisps.group, burst.group);
 /** The window's size in physical pixels (not the canvas's, which stops at
  * 200%): how far and how big his wisps may go. */
 let widthPx = 1;
@@ -431,6 +435,7 @@ const accent = (): string => (theme ? tintFor(theme).accent : ACCENT.brand);
 const dress = (a: VrmActor): void => {
   dressAs(a, theme, motionFactor);
   wisps.wear(theme);
+  burst.wear(theme);
   dissolve?.glow(accent());
 };
 
@@ -571,10 +576,12 @@ const loop = new PacedLoop((dt) => {
   }
   actor?.update(dt);
   vanish(dt);
+  if (dissolve?.takeBurst()) burst.rise(actor?.burstFrom() ?? []);
+  burst.tick(dt, { camera, widthPx, heightPx });
   wisps.tick(dt, { from: actor?.wispsFrom() ?? [], motion: motionFactor, camera, widthPx, heightPx });
   // Nothing of him, wisps and all, while he is gone.
   const vanished = dissolve?.vanished ?? false;
-  wisps.group.visible = !vanished;
+  wisps.group.visible = burst.group.visible = !vanished;
   if (vanished !== goneNow) {
     goneNow = vanished;
     offerShape();
@@ -707,7 +714,7 @@ async function loadActor(): Promise<void> {
 function dissolveFor(a: VrmActor): Dissolve | null {
   let d: Dissolve | null = null;
   try {
-    d = new Dissolve(a.vrm.scene);
+    d = new Dissolve(a.vrm.scene, isGlyph);
     d.glow(accent());
     d.compile(renderer, scene, camera);
     return d;

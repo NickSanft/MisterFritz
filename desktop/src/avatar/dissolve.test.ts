@@ -6,9 +6,9 @@
 import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 import { MOTION_LEVELS } from "../divora/theme";
-import { DISSOLVE_S, Dissolve, EDGE, twinShader, type Compiler } from "./dissolve";
+import { COLLAPSED_BY, DISSOLVE_S, Dissolve, EDGE, twinShader, type Compiler } from "./dissolve";
 import { fritzBytes, standInForImages } from "./testModels";
-import type { VrmActor } from "./VrmActor";
+import { isGlyph, type VrmActor } from "./VrmActor";
 import { loadAs } from "./wear";
 
 const FRAME = 1 / 30;
@@ -176,6 +176,155 @@ describe("the dissolve", () => {
     expect(wearing()).toBe("own");
     expect(twins.every((t) => let_.has(t))).toBe(true);
     expect(own.some((m) => let_.has(m))).toBe(false);
+  });
+});
+
+describe("his glyphs", () => {
+  /** A dissolve on him that draws his glyphs in, gone at once so that its
+   * twins are on him; each material of each mesh, his own and its twin. */
+  async function drawnIn() {
+    const a = await him();
+    const all = (mesh: THREE.Mesh) => [mesh.material].flat() as THREE.Material[];
+    const own = new Map<THREE.Mesh, THREE.Material[]>();
+    a.vrm.scene.traverse((o) => void ((o as THREE.Mesh).isMesh && own.set(o as THREE.Mesh, all(o as THREE.Mesh))));
+    const dissolve = new Dissolve(a.vrm.scene, isGlyph);
+    dissolve.jump(true);
+    const meshes = [...own].flatMap(([mesh, mine]) => mine.map((m, i) => ({ mesh, own: m, twin: all(mesh)[i]! })));
+    const glyphs = meshes.filter((m) => isGlyph(m.own));
+    return { a, dissolve, meshes, glyphs };
+  }
+  const middle = (mesh: THREE.Mesh) =>
+    new THREE.Box3().setFromBufferAttribute(mesh.geometry.getAttribute("position") as THREE.BufferAttribute).getCenter(new THREE.Vector3());
+
+  it("each draw in to the middle of their own mesh, a twin to each, the rest of him as before", async () => {
+    const { meshes, glyphs } = await drawnIn();
+    // His face's three layers, and what he works with and his second hands.
+    expect(glyphs.length).toBeGreaterThan(3);
+    expect(new Set(glyphs.map((g) => g.twin)).size, "a twin for each mesh").toBe(glyphs.length);
+    expect(new Set(glyphs.map((g) => g.own)).size, "though some share a material").toBeLessThan(glyphs.length);
+    const rest = meshes.filter((m) => !isGlyph(m.own));
+    expect(new Set(rest.map((m) => m.twin)).size, "the rest, a twin for each material").toBe(new Set(rest.map((m) => m.own)).size);
+    for (const { own, twin } of rest) expect(twin.customProgramCacheKey()).toBe(`${own.customProgramCacheKey()},dissolve`);
+    const collapse = compiled(glyphs[0]!.twin).uniforms.dissolveCollapse;
+    for (const { mesh, own, twin } of glyphs) {
+      expect(twin.name).toBe(`${own.name} (dissolve)`);
+      expect(twin.customProgramCacheKey()).toBe(`${own.customProgramCacheKey()},dissolve,collapse`);
+      const { uniforms } = compiled(twin);
+      expect((uniforms.dissolveCentre!.value as THREE.Vector3).toArray(), mesh.name).toEqual(middle(mesh).toArray());
+      expect(uniforms.dissolveCollapse, "one for all of them").toBe(collapse);
+    }
+    // His face's layers, to the middle of his face: one place, give or take
+    // the depth they are stacked at.
+    const face = glyphs.filter((g) => !["GlyphProps", "GlyphGhost"].includes(g.own.name)).map((g) => middle(g.mesh));
+    expect(face).toHaveLength(3);
+    for (const c of face) expect([Math.abs(c.x - face[0]!.x), Math.abs(c.y - face[0]!.y), Math.abs(c.z - face[0]!.z)].every((d) => d < 0.005)).toBe(true);
+    // What he works with, each to where it is put away, not to another's.
+    const props = new Set(glyphs.filter((g) => g.own.name === "GlyphProps").map((g) => middle(g.mesh).toArray().join()));
+    expect(props.size).toBeGreaterThan(1);
+  });
+
+  it("are drawn in after his shape keys and before his bones, and aren't cut into patches", async () => {
+    const { glyphs } = await drawnIn();
+    const { vertexShader: v, fragmentShader: f } = compiled(glyphs[0]!.twin);
+    const draw = "transformed = mix(transformed, dissolveCentre, dissolveCollapse);";
+    expect(v.split(draw)).toHaveLength(2);
+    expect(v.indexOf("vDissolveAt = transformed;")).toBeLessThan(v.indexOf(draw));
+    expect(v.indexOf(draw)).toBeLessThan(v.indexOf("#include <skinning_vertex>"));
+    expect(v).toContain("uniform vec3 dissolveCentre;");
+    expect(f).not.toContain("if (dissolveN < dissolveCut) discard;");
+    expect(f).toContain("if (dissolveCut > 1.0 || (dissolvePatches < 0.5 && fract(");
+    expect(f.indexOf("#include <dithering_fragment>")).toBeLessThan(f.indexOf("discard;"));
+  });
+
+  it("are a point by COLLAPSED_BY of his going in patches, and come out from it as he comes back; never as he fades", async () => {
+    const { dissolve, glyphs } = await drawnIn();
+    const { uniforms } = compiled(glyphs[0]!.twin);
+    const collapse = () => uniforms.dissolveCollapse!.value as number;
+    const cut = () => uniforms.dissolveCut!.value as number;
+    expect(COLLAPSED_BY).toBeLessThan(1);
+    dissolve.jump(false);
+    expect(collapse()).toBe(0);
+    dissolve.out("dissolve");
+    const going: number[] = [];
+    const frames = Math.round(DISSOLVE_S / FRAME);
+    for (let i = 0; i < frames; i++) {
+      dissolve.tick(FRAME);
+      going.push(collapse());
+    }
+    for (let i = 1; i < going.length; i++) expect(going[i]!).toBeGreaterThanOrEqual(going[i - 1]!);
+    const point = Math.ceil((COLLAPSED_BY * DISSOLVE_S) / FRAME - 1e-9) - 1;
+    expect(going[point - 1]!).toBeLessThan(1);
+    expect(going[point], "a point, while some of him is left").toBe(1);
+    expect(going.slice(point).every((c) => c === 1)).toBe(true);
+    expect(going[0]!, "gently at first").toBeLessThan(0.05);
+    dissolve.back("dissolve");
+    const coming: number[] = [];
+    for (let i = 0; i < frames; i++) {
+      dissolve.tick(FRAME);
+      coming.push(collapse());
+    }
+    expect(coming[frames - point - 2]!, "still a point").toBe(1);
+    expect(coming.at(-1)).toBe(0);
+    expect(dissolve.whole).toBe(true);
+    // A fade fades them with the rest of him.
+    dissolve.out("fade");
+    for (let i = 0; i < frames; i++) {
+      dissolve.tick(FRAME);
+      expect(collapse()).toBe(0);
+    }
+    expect(cut()).toBeGreaterThan(1);
+  });
+
+  it("aren't drawn in where nothing is picked", async () => {
+    const a = await him();
+    const dissolve = new Dissolve(a.vrm.scene);
+    dissolve.jump(true);
+    for (const m of on(a.vrm.scene)) expect(m.customProgramCacheKey().endsWith(",dissolve")).toBe(true);
+  });
+});
+
+describe("a burst of his wisps, asked for", () => {
+  it("once as he begins to go in patches, and once as he begins to come back so", async () => {
+    const { dissolve } = await ready();
+    expect(dissolve.takeBurst()).toBe(false);
+    dissolve.follow(true, 1);
+    expect([dissolve.takeBurst(), dissolve.takeBurst()]).toEqual([true, false]);
+    for (let i = 0; i < 5; i++) {
+      dissolve.follow(true, 1);
+      dissolve.tick(FRAME);
+      expect(dissolve.takeBurst(), `frame ${i}`).toBe(false);
+    }
+    dissolve.follow(false, 1);
+    expect([dissolve.takeBurst(), dissolve.takeBurst()]).toEqual([true, false]);
+    for (let i = 0; i < 30; i++) {
+      dissolve.follow(false, 1);
+      dissolve.tick(FRAME);
+      expect(dissolve.takeBurst()).toBe(false);
+    }
+    expect(dissolve.whole).toBe(true);
+  });
+
+  it("never as he fades, nor with no motion, nor when he never went", async () => {
+    const { dissolve } = await ready();
+    dissolve.follow(true, MOTION_LEVELS.ambient);
+    for (let i = 0; i < 30; i++) dissolve.tick(FRAME);
+    dissolve.follow(false, MOTION_LEVELS.ambient);
+    expect(dissolve.takeBurst()).toBe(false);
+    for (let i = 0; i < 30; i++) dissolve.tick(FRAME);
+    dissolve.follow(true, 0);
+    dissolve.follow(false, 0);
+    expect(dissolve.takeBurst()).toBe(false);
+    // Asked to go and to come back before a frame: he never went.
+    dissolve.out("dissolve");
+    dissolve.back("dissolve");
+    expect(dissolve.takeBurst()).toBe(false);
+    // Gone at once, the burst asked for is let go of; coming back from
+    // there (as for the tour) asks for one.
+    dissolve.out("dissolve");
+    dissolve.jump(true);
+    expect(dissolve.takeBurst()).toBe(false);
+    dissolve.back("dissolve");
+    expect(dissolve.takeBurst()).toBe(true);
   });
 });
 

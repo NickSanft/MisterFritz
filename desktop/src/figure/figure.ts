@@ -27,8 +27,9 @@ import { MARGIN, frameSpan } from "../avatar/framing";
 import { FPS } from "../avatar/pace";
 import { FOV, dress, lights, pixelRatio } from "../avatar/stage";
 import { ACCENT, tintFor } from "../avatar/tint";
-import type { VrmActor } from "../avatar/VrmActor";
+import { isGlyph, type VrmActor } from "../avatar/VrmActor";
 import { Wisps } from "../avatar/wisps";
+import { Burst } from "../avatar/burst";
 import { loadAs, shipped, wear, type Sources } from "../avatar/wear";
 import { MOTION_LEVELS } from "../divora/theme";
 import { browserClock, type Clock } from "../shared/clock";
@@ -75,6 +76,8 @@ export class Figure {
   private readonly face = new Face();
   /** His wisps, beside him as on the desktop. */
   private readonly wisps = new Wisps();
+  /** And a burst of them as he begins to go, and to come back. */
+  private readonly burst = new Burst();
   /** His going and coming back, for the model he has on. */
   private dissolve: Dissolve | null = null;
   /** Seconds into a round of vanishing, while he is doing that. */
@@ -104,7 +107,7 @@ export class Figure {
     clock: Clock = browserClock,
     private readonly read: ReadClips = (vrm) => clipsFor(vrm, ACT_NAMES),
   ) {
-    this.scene.add(...lights(), this.stand, this.wisps.group);
+    this.scene.add(...lights(), this.stand, this.wisps.group, this.burst.group);
     this.loop = new PacedLoop((dt) => this.tick(dt), FPS, clock);
   }
 
@@ -130,7 +133,7 @@ export class Figure {
       this.stand.add(model.vrm.scene);
       // Ready to go before he is first drawn. A model with a material the
       // twins can't be made for doesn't vanish.
-      const dissolve = new Dissolve(model.vrm.scene);
+      const dissolve = new Dissolve(model.vrm.scene, isGlyph);
       dissolve.glow(this.accent());
       try {
         dissolve.compile(this.renderer, this.scene, this.camera);
@@ -160,6 +163,7 @@ export class Figure {
     this.motion = motion;
     if (this.actor) dress(this.actor, theme, motion);
     this.wisps.wear(theme);
+    this.burst.wear(theme);
     this.dissolve?.glow(this.accent());
     this.stir();
   }
@@ -268,6 +272,7 @@ export class Figure {
     this.loop.stop();
     this.drop();
     this.wisps.dispose();
+    this.burst.dispose();
     this.renderer.dispose();
     // Chromium keeps only so many contexts, and frees one when it likes.
     this.renderer.forceContextLoss();
@@ -301,16 +306,20 @@ export class Figure {
     actor.update(dt);
     this.roll(dt, actor.rounds);
     const ratio = window.devicePixelRatio || 1;
-    this.wisps.tick(dt, { from: actor.wispsFrom(), motion: this.motion, camera: this.camera, widthPx: this.high * this.camera.aspect * ratio, heightPx: this.high * ratio });
+    const eye = { camera: this.camera, widthPx: this.high * this.camera.aspect * ratio, heightPx: this.high * ratio };
     this.vanish(dt);
+    if (this.dissolve?.takeBurst()) this.burst.rise(actor.burstFrom());
+    this.burst.tick(dt, eye);
+    this.wisps.tick(dt, { from: actor.wispsFrom(), motion: this.motion, ...eye });
     if (jumps) actor.settle();
     this.draw();
     this.left -= dt;
     const round = actor.rounds !== this.rounds;
     this.rounds = actor.rounds;
     // Never on his way somewhere, half way through what he does or to a mood,
-    // with his eyes shut, with his wisps on their way out, or any of him gone.
-    if (this.left <= 0 && turntable.still && (round || !actor.playing) && !this.face.easing && !actor.blinking && !this.wisps.fading && (this.dissolve?.whole ?? true)) this.loop.stop();
+    // with his eyes shut, with his wisps on their way out or bursting, or any
+    // of him gone.
+    if (this.left <= 0 && turntable.still && (round || !actor.playing) && !this.face.easing && !actor.blinking && !this.wisps.fading && !this.burst.shown && (this.dissolve?.whole ?? true)) this.loop.stop();
   }
 
   /** Go and come back, over and over, while that was chosen; else come

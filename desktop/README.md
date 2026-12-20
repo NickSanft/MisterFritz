@@ -127,13 +127,15 @@ The wisps are drawn beside him, not on him, so his window, his hit shape and
 his bubble take no notice of them. No edge of one moves faster than 15 of
 your screen's pixels a second, wherever it is, so he is still drawn 15 times
 a second while he only stands there; and together they cover at most 15% of
-his window, in *Settings › Model* too. A model
+his window, in *Settings › Model* too. A burst of them as he vanishes (below)
+covers at most the rest, for half a second. A model
 of yours has neither: they need his tails.
 
 When, answering you at the desk, he leaves himself a note on his desk
 (`desk_note`, in the main README's *Widgets*), he takes it there himself. A ring flares on the study scene
-beside his desk card; he dissolves, comes back beside the card and looks
-down at it, and once the note shows on it he snaps his fingers; then he
+beside his desk card; he dissolves, a burst of wisps rising from him and his
+glyphs drawing in to the middle of his face, comes back beside the card the
+same way and looks down at it, and once the note shows on it he snaps his fingers; then he
 dissolves again and comes back home. If the note doesn't show within 3
 seconds, he comes home without the snap. His circle waits at home, faded,
 until he is back. Below *rich* motion he fades out and in instead of
@@ -1021,7 +1023,12 @@ over until you choose something else, and whatever the motion is set to.
 *Vanish* is how he goes and comes back when he goes to a card (above): a
 patch at a time, each patch's edge lit in the theme's
 accent, or, with *Motion* below *rich*, a plain fade
-([`src/avatar/dissolve.ts`](src/avatar/dissolve.ts)). Each material of his
+([`src/avatar/dissolve.ts`](src/avatar/dissolve.ts)). In patches his glyphs
+aren't cut: they draw in to the middle of his face (and what he holds that
+glows, to where he puts it away), and come out from it as he comes back; and
+a dozen wisps burst from across him as he begins to go and as he begins to
+come back, gone in half a second, before he is
+([`src/avatar/burst.ts`](src/avatar/burst.ts)). Each material of his
 has a twin for it, made and compiled when he is put on, before he is drawn,
 and worn only while any of him is gone. He holds still only once he is all
 there again. He is drawn with the desk's

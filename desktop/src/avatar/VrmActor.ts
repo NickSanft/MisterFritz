@@ -9,7 +9,8 @@
  * through its expressions, each looked for by name.
  *
  * At rich motion his coat's tails drift too, and he says where his wisps
- * rise from (`wispsFrom`, wisps.ts).
+ * rise from (`wispsFrom`, wisps.ts), and a burst of them (`burstFrom`,
+ * burst.ts).
  *
  * He plays clips too (`play`, clips.ts). His breathing, his sway and his
  * gaze are laid over whatever a clip does with him, in each bone's own
@@ -109,6 +110,9 @@ const TAIL = /^(left|right)Tail\d$/;
 const CUFF = 0.88;
 const OUT = { cuff: 0.035, hem: 0.12 };
 const HEM = ["leftTailEnd", "rightTailEnd"] as const;
+/** Where a burst of his wisps rises from, besides where they rise at rest:
+ * across him, from his head to his knees. */
+const ACROSS = ["head", "upperChest", "hips", "leftHand", "rightHand", "leftLowerLeg", "rightLowerLeg"] as const;
 
 /** The bones his breathing, his sway and his gaze turn. */
 const LAID_ON = ["hips", "chest", "upperChest", "leftShoulder", "rightShoulder", "head"] as const;
@@ -126,6 +130,10 @@ export const RIM_FRESNEL = 5;
  * They are authored to glow in grey, and take the theme's accent; whatever
  * else glows on a model of the owner's keeps its own colour. */
 const GLYPH = /^Glyph/;
+/** Whether `m` is a material of his glyphs: his face's, and those of what
+ * he works with and his second hands (fritz_props.py), which glow as they
+ * do. The dissolve draws them in, rather than cutting them. */
+export const isGlyph = (m: THREE.Material): boolean => GLYPH.test(m.name);
 /** His bow tie's pulse for how open a mouth would be: a voice's level raised
  * to this. Most of what he says would open a mouth only a quarter, which is
  * a mouth's whole shape but a hair's breadth on a bow tie. */
@@ -236,6 +244,7 @@ export class VrmActor {
    * a model without tails. */
   private readonly cuffs: [THREE.Object3D, THREE.Object3D][] = [];
   private readonly hem: THREE.Object3D[] = [];
+  private readonly across: THREE.Object3D[] = [];
   private readonly hips: THREE.Object3D | null;
 
   private constructor(
@@ -282,6 +291,10 @@ export class VrmActor {
       for (const side of ["left", "right"] as const) {
         const [elbow, wrist] = [vrm.humanoid?.getRawBoneNode(`${side}LowerArm`), vrm.humanoid?.getRawBoneNode(`${side}Hand`)];
         if (elbow && wrist) this.cuffs.push([elbow, wrist]);
+      }
+      for (const name of ACROSS) {
+        const bone = vrm.humanoid?.getRawBoneNode(name);
+        if (bone) this.across.push(bone);
       }
     }
     this.toons = VrmActor.toonsOf(vrm.scene);
@@ -429,6 +442,14 @@ export class VrmActor {
     const middle = this.hips ? at(this.hips) : new THREE.Vector3();
     const out = (by: number) => (p: THREE.Vector3) => p.add(p.clone().sub(middle).setY(0).normalize().multiplyScalar(by));
     return [...this.cuffs.map(([elbow, wrist]) => out(OUT.cuff)(at(elbow).lerp(at(wrist), CUFF))), ...this.hem.map(at).map(out(OUT.hem))];
+  }
+
+  /** Where a burst of his wisps rises from now, in world metres: across him,
+   * his head to his knees, then where they rise at rest. None on a model
+   * with no tails, as with those. */
+  burstFrom(): THREE.Vector3[] {
+    if (this.hem.length === 0) return [];
+    return [...this.across.map((o) => o.getWorldPosition(new THREE.Vector3())), ...this.wispsFrom()];
   }
 
   /** Lay the tint again on what three-vrm has just put back. His glyphs'

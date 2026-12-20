@@ -610,7 +610,7 @@ describe("his page's hop", () => {
   });
 
   it("offers no shape while none of him is drawn, and his shape again once some is", () => {
-    expect(tick).toContain("  const vanished = dissolve?.vanished ?? false;\n  wisps.group.visible = !vanished;\n" +
+    expect(tick).toContain("  const vanished = dissolve?.vanished ?? false;\n  wisps.group.visible = burst.group.visible = !vanished;\n" +
       "  if (vanished !== goneNow) {\n    goneNow = vanished;\n    offerShape();\n  }\n");
     expect(of("function offerShape(", "\n}\n")).toContain("shapeNow(a !== null && !contextLost && !goneNow, () =>");
     expect(main.split("goneNow = vanished").length - 1).toBe(1);
@@ -622,7 +622,7 @@ describe("his page's hop", () => {
   });
 
   it("has him go or come back before he is drawn, and counts the frame once it is", () => {
-    const order = ["direct(dt, actor);", "actor?.update(dt);", "vanish(dt);", "wisps.group.visible = !vanished;",
+    const order = ["direct(dt, actor);", "actor?.update(dt);", "vanish(dt);", "wisps.group.visible = burst.group.visible = !vanished;",
       "renderer.render(scene, camera);", "hits.keep();", "hop.tick({"];
     const at = order.map((s) => tick.indexOf(s));
     expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true);
@@ -652,7 +652,7 @@ describe("his page's hop", () => {
     expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     const made = of("function dissolveFor(", "\n}\n");
-    expect(made).toContain("d = new Dissolve(a.vrm.scene);\n    d.glow(accent());\n    d.compile(renderer, scene, camera);\n    return d;");
+    expect(made).toContain("d = new Dissolve(a.vrm.scene, isGlyph);\n    d.glow(accent());\n    d.compile(renderer, scene, camera);\n    return d;");
     expect(made).toContain("d?.dispose();");
     expect(of("const dress = ", "\n};")).toContain("dissolve?.glow(accent());");
   });

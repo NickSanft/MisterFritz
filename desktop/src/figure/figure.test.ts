@@ -11,6 +11,7 @@ import fixture from "../avatar/wire.fixture.json";
 import { fritzBytes, placeholderBytes, standInForImages } from "../avatar/testModels";
 import { FPS } from "../avatar/pace";
 import { Wisps } from "../avatar/wisps";
+import { BURST_S } from "../avatar/burst";
 import { DISSOLVE_S, Dissolve, EDGE } from "../avatar/dissolve";
 import { MOTION_LEVELS } from "../divora/theme";
 import type { VrmActor } from "../avatar/VrmActor";
@@ -249,6 +250,37 @@ describe("him on the turntable", () => {
     const sprite = wisps.children[0] as THREE.Sprite;
     let gone = false;
     sprite.material.addEventListener("dispose", () => void (gone = true));
+    figure.close();
+    expect(gone).toBe(true);
+  });
+
+  it("has a burst of his wisps as he begins to vanish and to come back, in patches only, and draws his glyphs in", async () => {
+    const { figure, pen, seconds } = await stood();
+    expect(pen.compiled[0]!.materials.some((m) => m.customProgramCacheKey().endsWith(",dissolve,collapse")), "his glyphs' twins").toBe(true);
+    figure.see(true);
+    seconds(0.2);
+    const burst = pen.scene!.getObjectByName("burst")!;
+    const shown = () => burst.children.some((s) => s.visible);
+    expect([burst.parent, shown()]).toEqual([pen.scene, false]);
+    figure.strike(pose("vanish"));
+    seconds(0.1);
+    expect(shown(), "as he begins to go").toBe(true);
+    seconds(BURST_S);
+    expect(shown()).toBe(false);
+    seconds(VANISH.back - BURST_S);
+    expect(shown(), "as he begins to come back").toBe(true);
+    seconds(BURST_S);
+    expect(shown()).toBe(false);
+    // Below rich he fades, with none.
+    figure.wear({ ...THEME, accent: "ember" }, MOTION_LEVELS.ambient);
+    expect((burst.children[0] as THREE.Sprite).material.color.getHexString(), "in the theme's accent").toBe(new THREE.Color("#F2A857").getHexString());
+    figure.strike(pose("vanish"));
+    for (let i = 0; i < 3 * 30; i++) {
+      seconds(1 / 30);
+      expect(shown(), `frame ${i}`).toBe(false);
+    }
+    let gone = false;
+    (burst.children[0] as THREE.Sprite).material.addEventListener("dispose", () => void (gone = true));
     figure.close();
     expect(gone).toBe(true);
   });
