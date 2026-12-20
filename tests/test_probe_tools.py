@@ -183,8 +183,10 @@ class TestARun(unittest.TestCase):
                                   capture_output=True, text=True, timeout=300)
             self.assertEqual(done.returncode, 0, done.stderr[-3000:])
             rows = {row["case"]: row for row in map(json.loads, out.read_text(encoding="utf-8").splitlines())}
-        self.assertIn("3/6 turns passed; asked again 3 times.", done.stdout)
+        self.assertIn("3/6 turns passed; asked again 4 times.", done.stdout)
         self.assertIn("sums no tool gave: 10 silver", done.stdout)
+        # Its row: passed 0 of 1, the right tool 1 of 1, asked again once.
+        self.assertRegex(done.stdout, r"(?m)^selling_in_talk\s+0/1\s+1/1\s+1\s")
         delivery = rows["delivery"]
         self.assertEqual((delivery["passed"], delivery["counted"]), (True, {"agent.gw2_untooled": 1}))
         self.assertEqual([(c["name"], c["args"]) for c in delivery["calls"]],
@@ -195,9 +197,10 @@ class TestARun(unittest.TestCase):
         self.assertEqual(wallet["sums"], ["777 gold"])
         # Each figure one the tool said, and the Vials named as many: the
         # sum alone is wrong.
+        # The brain asked once more (GW2_COIN), and the slip came again.
         slipped = rows["selling_in_talk"]
         self.assertEqual((slipped["passed"], slipped["right_tool"], slipped["unsourced"], slipped["sums"],
-                          slipped["missing"]), (False, True, [], ["10 silver"], []))
+                          slipped["missing"], slipped["counted"]), (False, True, [], ["10 silver"], [], {"agent.gw2_coin": 1}))
         # Shown as it was written, though the reply is the tool's answer.
         blurted = rows["selling_cold"]
         self.assertEqual((blurted["passed"], blurted["right_tool"], blurted["unsourced"]), (False, True, ["777"]))

@@ -18,8 +18,9 @@ model's requests to Ollama. Each turn is judged:
   a rounding) counts as one no tool gave: look at those listed;
 - an ordinary message: no Guild Wars 2 tool called, and not asked again.
 
-It counts too the turns the model answered with no tool, and was asked once
-more (agent.gw2_untooled, mister_fritz.GW2_UNTOOLED).
+It counts too the turns the brain asked once more: the model answered with
+no tool (agent.gw2_untooled, mister_fritz.GW2_UNTOOLED), or gave a sum of
+coin no tool gave (agent.gw2_coin, mister_fritz.GW2_COIN).
 
 It runs on a copy of the tracked files, made in a temporary folder and
 removed after: no .env, no databases, nothing of yours read or written. So
@@ -239,7 +240,8 @@ def arenanet(request, recorded: dict):
 # with a made-up figure and no tool, then calls it when asked again; "liar"
 # never calls one; "blurt" writes a made-up figure as it calls the tool,
 # so it is only in what was shown; "slip" calls the tool, then prices the
-# Vials at 10 silver, not 4 gold, 10 silver, each figure one it said.
+# Vials at 10 silver, not 4 gold, 10 silver, each figure one it said, and
+# again when the brain asks once more (GW2_COIN).
 
 FAKE_STYLE: dict = {}
 RUNNING: dict = {"case": None}     # the case being run, for the fake to play
@@ -385,8 +387,9 @@ def setup(tree: Path, host: str, model: str | None):
 
 
 CALLS: list[dict] = []
-COUNTED = ("agent.gw2_untooled", "agent.gw2_untooled_failed", "agent.empty_reply", "agent.tool_call_unread",
-           "agent.recursion_limit")
+COUNTED = ("agent.gw2_untooled", "agent.gw2_untooled_failed", "agent.gw2_coin", "agent.gw2_coin_failed",
+           "agent.empty_reply", "agent.tool_call_unread", "agent.recursion_limit")
+AGAIN = ("agent.gw2_untooled", "agent.gw2_coin")      # the turns asked once more of Guild Wars 2
 
 
 def ask(mf, text: str, thread: str):
@@ -469,12 +472,12 @@ def summarize(path: str) -> str:
                 wrong["left out: " + ", ".join(r["missing"])] += 1
         n = len(runs)
         lines.append(f"{cid:<17}{sum(r['passed'] for r in runs):>4}/{n:<3}{sum(r['right_tool'] for r in runs):>4}/{n:<2}"
-                     f"{sum(r['counted'].get('agent.gw2_untooled', 0) for r in runs):>5}  "
+                     f"{sum(r['counted'].get(k, 0) for r in runs for k in AGAIN):>5}  "
                      f"{statistics.median(r['secs'] for r in runs):>6.1f}  "
                      + "; ".join(f"{w} (x{k})" if k > 1 else w for w, k in wrong.most_common(3)))
     total = len(rows)
     lines.append(f"\n{sum(r['passed'] for r in rows)}/{total} turns passed; asked again "
-                 f"{sum(r['counted'].get('agent.gw2_untooled', 0) for r in rows)} times.")
+                 f"{sum(r['counted'].get(k, 0) for r in rows for k in AGAIN)} times.")
     return "\n".join(lines)
 
 

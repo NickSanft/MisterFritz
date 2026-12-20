@@ -67,8 +67,10 @@ and G6; plans/16, L2 to L5).
 """
 from __future__ import annotations
 
+import bisect
 import collections
 import dataclasses
+import itertools
 import logging
 import re
 import sqlite3
@@ -304,6 +306,83 @@ def coins(copper: int) -> str:
     silver, copper = divmod(rest, 100)
     parts = [f"{n:,} {word}" for n, word in ((gold, "gold"), (silver, "silver"), (copper, "copper")) if n]
     return ", ".join(parts) or "0 copper"
+
+
+# A sum of coin as coins() and the model write it: "4 gold, 10 silver",
+# "12 gold and 34 silver", "4.1 gold", its coins largest first; and, in
+# what a person says, as players write it: "35s", "4g 10s", "1.5k gold".
+# Not an item named for its metal ("250 Gold Ore", "5 Silver Doubloons",
+# "Copper-Fed", "Tier 3 Gold"), nor the 2 of Guild Wars 2 before "gold".
+_COIN_VALUE = {"gold": 10000, "silver": 100, "copper": 1, "g": 10000, "s": 100, "c": 1}
+_NOT_AN_ITEM = r"(?!-|(?-i:\s+[A-Z][a-z])|\s+(?:ore|ingots?|doubloons?|nuggets?|bars?|leaf|dust|plated)\b)"
+_COIN_SUM = re.compile(r"(?<!tier )(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*()(gold|silver|copper)s?\b" + _NOT_AN_ITEM,
+                       re.IGNORECASE)
+_COIN_SHORT = re.compile(r"(?<!tier )(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(k\s*)?(gold|silver|copper|g|s|c)s?\b"
+                         + _NOT_AN_ITEM, re.IGNORECASE)
+_COIN_JOIN = re.compile(r"\s*(?:,\s*(?:and\s+)?|and\s+|&\s*)?", re.IGNORECASE)
+_THE_GAME_2 = re.compile(r"\bguild ?wars ?2\b|\bgw ?2\b", re.IGNORECASE)
+# Words that make a sum a rough one: "about 2,300 gold" is to the hundred
+# gold, either way, and "under 5 gold" to the gold.
+_ROUGHLY = re.compile(r"\b(?:about|around|roughly|nearly|almost|approximately|over|under|above|below|less than|"
+                      r"more than|close to|some|upwards of)\s+$", re.IGNORECASE)
+# What the trading post leaves of a price: less its listing fee (5%), its
+# exchange fee (10%), or both; worked out by a reply that speaks of them.
+_AFTER_FEES = (0.95, 0.9, 0.85)
+_FEES_SAID = re.compile(r"\b(?:fees?|tax(?:es)?|cut|keep|after)\b", re.IGNORECASE)
+
+
+def coin_sums(text: str, shorthand: bool = False) -> list[tuple[str, int, float, bool]]:
+    """The sums of coin in `text`: (as written, in copper, to how near,
+    whether rough). "4 gold, 10 silver" is one, of 41,000 copper to the
+    silver (100); "12 gold" one to the gold, "4.1 gold" to 10 silver;
+    "10 silver, 4 gold" is two. With `shorthand`, players' too."""
+    text = re.sub(r"[*_`]+", "", _THE_GAME_2.sub(" ", text or ""))
+    runs: list[dict] = []
+    for m in (_COIN_SHORT if shorthand else _COIN_SUM).finditer(text):
+        unit = _COIN_VALUE[m.group(4).lower()]
+        number = m.group(1).replace(",", "")
+        near = unit / 10 ** (len(m.group(2) or ".") - 1)
+        if m.group(3):
+            unit, near = unit * 1000, near * 1000
+        copper = round(float(number + (m.group(2) or "")) * unit)
+        last = runs[-1] if runs else None
+        if last and unit < last["unit"] and _COIN_JOIN.fullmatch(text, last["end"], m.start()):
+            last.update(end=m.end(), copper=last["copper"] + copper, unit=unit, near=near, number=number,
+                        places=m.group(2))
+        else:
+            runs.append({"start": m.start(), "end": m.end(), "copper": copper, "unit": unit, "near": near,
+                         "number": number, "places": m.group(2),
+                         "rough": bool(_ROUGHLY.search(text, 0, m.start()))})
+    for r in runs:
+        if r["rough"] and not r["places"]:
+            r["near"] *= 10 ** (len(r["number"]) - len(r["number"].rstrip("0")))
+    return [(" ".join(text[r["start"]:r["end"]].split()), r["copper"], r["near"], r["rough"]) for r in runs]
+
+
+def unsourced_coin(said: str, sources) -> list[str]:
+    """The sums of coin `said` gives that none of `sources` does, nor is
+    worked out from them, in order, once each. Worked out: so many of one
+    (a number they say), two added or one taken from another, and, where
+    `said` speaks of fees, any of those less the trading post's. One rounded to its own last coin is
+    given ("12 gold" for 12 gold, 34 silver; "13 gold" for 12 gold, 60
+    silver), and a rough one to its own roughness ("about 2,300 gold");
+    "10 silver" for 4 gold, 10 silver is not (plans/21, the probe of
+    Gemma 4)."""
+    known = [copper for source in sources for _, copper, _, _ in coin_sums(source, shorthand=True)]
+    counts = {n for source in sources for n in (int(f.replace(",", "")) for f in re.findall(r"\d[\d,]*", source or ""))
+              if 2 <= n <= 100_000}
+    worked = {*known, *(k * n for k in known for n in counts),
+              *(a + b for a, b in itertools.combinations(known, 2)),
+              *(abs(a - b) for a, b in itertools.combinations(known, 2))}
+    if _FEES_SAID.search(said or ""):
+        worked |= {round(k * fee) for k in worked for fee in _AFTER_FEES}
+    worked = sorted(worked)
+    made_up: list[str] = []
+    for written, copper, near, rough in coin_sums(said):
+        first = bisect.bisect_right(worked, copper - (near if rough else near / 2))
+        if written not in made_up and not (first < len(worked) and worked[first] < copper + near):
+            made_up.append(written)
+    return made_up
 
 
 # What people call coin, which no currency is named: gold, silver and copper

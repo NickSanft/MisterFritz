@@ -692,13 +692,20 @@ _SEGMENT_UNSET = object()
 class _HeldBack:
     """A streaming callback whose calls wait until let go. On a turn about
     their own Guild Wars 2 account (gw2_tools.topics) nothing of a reply is
-    shown until a tool is called, as one made up without is asked again
-    (executor): Discord edits its message, and the desk speaks, as a reply
-    is written."""
+    shown until a tool is called, as one made up without is asked again;
+    after a Guild Wars 2 tool's call, nothing until the reply is whole, as
+    one giving a sum of coin no tool gave is asked again (executor):
+    Discord edits its message, and the desk speaks, as a reply is
+    written."""
 
-    def __init__(self, callback):
+    def __init__(self, callback, holding: bool = True):
         self.callback = callback
-        self.waiting: list | None = []
+        self.waiting: list | None = [] if holding else None
+
+    def hold(self) -> None:
+        """What comes from now on waits, until let go or dropped."""
+        if self.waiting is None:
+            self.waiting = []
 
     def __call__(self, delta: str, accumulated: str, restart: bool = False) -> None:
         if self.waiting is None:
@@ -712,9 +719,11 @@ class _HeldBack:
         for call in waiting or ():
             self.callback(*call)
 
-    def drop(self) -> None:
-        """What waited, never shown; the rest as it comes."""
-        self.waiting = None
+    def drop(self) -> list:
+        """What waited, not shown (returned, should it be wanted after
+        all); the rest as it comes."""
+        waiting, self.waiting = self.waiting or [], None
+        return waiting
 
 
 class _DeltaEmitter:
@@ -920,6 +929,14 @@ GW2_UNTOOLED = ("(A note from the system, not the person: you answered without c
                 "above that holds it; if they asked something else, answer that.)")
 
 
+# Said to a model whose reply after a gw2 tool gave a sum of coin that
+# nothing it was shown gives, once (executor), with that reply left out:
+# {sums} names each, quoted.
+GW2_COIN = ("(A note from the system, not the person: your answer gave {sums}, which no tool's answer gives, "
+            "nor anything said. Answer again from what the tools said, each sum of coin whole, as they wrote "
+            "it; for one you worked out from them, say how.)")
+
+
 def _gw2_parts(found) -> str:
     """gw2_tools.topics' parts, each with its tool, for GW2_TOPIC_NOTE and
     GW2_UNTOOLED."""
@@ -936,6 +953,21 @@ def _answered_untooled(final_state) -> bool:
         return False
     start = next((i + 1 for i in range(len(messages) - 1, -1, -1) if isinstance(messages[i], HumanMessage)), 0)
     return not any(isinstance(m, ToolMessage) for m in messages[start:])
+
+
+def _unsourced_coin(final_state) -> list[str]:
+    """The sums of coin in the reply the agent's run ended on that nothing
+    it was shown gives (gw2_tools.unsourced_coin): not the system prompt
+    (their memories, his desk note), what was said up to the person's turn
+    and in it, nor a tool's answer since. Its own words since are none: a
+    figure it made up as it called a tool is no source."""
+    messages = (final_state or {}).get("messages") or []
+    if not messages or not isinstance(messages[-1], AIMessage) or messages[-1].tool_calls:
+        return []
+    start = next((i + 1 for i in range(len(messages) - 1, -1, -1) if isinstance(messages[i], HumanMessage)), 0)
+    sources = [_chunk_text(m) for m in messages[:start]]
+    sources += [_chunk_text(m) for m in messages[start:-1] if isinstance(m, ToolMessage)]
+    return gw2_tools.unsourced_coin(_chunk_text(messages[-1]), sources)
 
 
 # What a reply cut short carries into the checkpoint, so the summariser and the
@@ -1460,8 +1492,10 @@ def executor(state: EnhancedState, config: RunnableConfig):
     final_state = None
     bound_hit: list[bool] = []
     # On a turn about their own Guild Wars 2 account, what is written waits
-    # until a tool is called (_HeldBack).
-    held = _HeldBack(streaming_callback) if gw2_topics and streaming_callback is not None else None
+    # until a tool is called; after a Guild Wars 2 tool's call, until the
+    # reply is whole (_HeldBack).
+    held = (_HeldBack(streaming_callback, holding=bool(gw2_topics))
+            if gw2_open and streaming_callback is not None else None)
     emitter = _DeltaEmitter(held or streaming_callback, on_mood=mood_callback)
     # A LIST — even of one mode — is what makes LangGraph tuple its output as
     # (mode, payload); a bare string yields raw payloads instead. Keeping it a
@@ -1508,6 +1542,9 @@ def executor(state: EnhancedState, config: RunnableConfig):
                         if getattr(latest, "tool_calls", None):
                             if held is not None:
                                 held.let_go()
+                                if turn_flags.gw2_ran or any(str(call.get("name", "")).startswith("gw2_")
+                                                             for call in latest.tool_calls):
+                                    held.hold()
                             logger.debug("Detected tool calls: %s", [tc.get('name', '') for tc in latest.tool_calls])
                             if progress_callback:
                                 for tool_call in latest.tool_calls:
@@ -1586,8 +1623,10 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # reply stands, and what the failed run set is undone: it is no tool's
     # answer. Once a turn, after any other asking again.
     stopped = cancel_event is not None and cancel_event.is_set()
+    gw2_asked_again = False
     if (gw2_topics and not asked_again and not interrupted and not stopped
             and not bound_hit and not turn_flags.gw2_ran and _answered_untooled(final_state)):
+        gw2_asked_again = True
         METRICS.increment("agent.gw2_untooled")
         logger.warning("the model answered of Guild Wars 2 (%s) with no tool; asked once more",
                        ", ".join(name for name, _ in gw2_topics))
@@ -1606,6 +1645,46 @@ def executor(state: EnhancedState, config: RunnableConfig):
             final_state = before
             turn_flags.gw2_ran = False
             turn_flags.gw2_beneath = beneath
+
+    # A reply after a Guild Wars 2 tool's call that gives a sum of coin
+    # nothing it was shown gives (plans/21: told of Vials listed at "4 gold,
+    # 10 silver each", Gemma 4 said "10 silver each" in 2 replies of 6,
+    # each figure one the tool said). Nobody has seen it yet (held back
+    # since that call; or nothing streams), so it is asked once more, that
+    # reply left out, with the sums named. Should that fail, or bring no
+    # words (gpt-oss may end a turn so), the reply stands, and is shown as
+    # it was written. Once a turn, after no other asking again; not on a
+    # turn stopped (a turn cut short is one).
+    stopped = cancel_event is not None and cancel_event.is_set()
+    wrong = ([] if asked_again or gw2_asked_again or stopped or bound_hit or not turn_flags.gw2_ran
+             else _unsourced_coin(final_state))
+    if wrong:
+        METRICS.increment("agent.gw2_coin")
+        logger.warning("the model gave %d sum(s) of coin no tool gave; asked once more", len(wrong))
+        before = final_state
+        beneath = None if turn_flags.gw2_beneath is None else list(turn_flags.gw2_beneath)
+        segments.clear()
+        emitter.flush()                  # its tail is the reply's, and waits with it
+        dropped = held.drop() if held is not None else []
+        try:
+            run({"messages": [*final_state["messages"][:-1],
+                              ("user", GW2_COIN.format(sums=" and ".join(f'"{s}"' for s in wrong)))]},
+                {**agent_config, "recursion_limit": min(AGENT_RECURSION_LIMIT, ASKED_AGAIN_STEPS)})
+        except Exception as e:
+            logger.warning("asking again failed (%s); the reply stands", type(e).__name__)
+            stands = True
+        else:
+            stands = not interrupted and _said_nothing(final_state)
+            if stands:
+                logger.warning("asking again brought no words; the reply stands")
+        if stands:
+            METRICS.increment("agent.gw2_coin_failed")
+            final_state = before
+            turn_flags.gw2_beneath = beneath
+            if held is not None:
+                held.drop()              # what the run asked again began
+                for call in dropped:
+                    held(*call)
     if held is not None:
         held.let_go()
 

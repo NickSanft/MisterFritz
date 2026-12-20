@@ -1,0 +1,458 @@
+"""A sum of coin no Guild Wars 2 tool gave (plans/21, the tool probe).
+
+Run against Gemma 4, the probe found it, told of Vials listed at "4 gold,
+10 silver each", answering "10 silver each" in 2 replies of 6, each figure
+one the tool said. A reply after a Guild Wars 2 tool's call waits until it
+is whole, and one giving a sum of coin nothing it was shown gives is asked
+once more, never shown.
+"""
+from unittest.mock import patch
+
+import unittest
+
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage, ToolMessage
+
+import gw2_tools
+import mister_fritz
+
+from test_gw2_tools import _ExecutorCase  # noqa: E402
+from test_gw2_untooled import _TP, _Runs, _ends  # noqa: E402
+
+_LISTED = ("Your 2 sell listings, newest first, 47 gold, 75 silver in all at their prices:\n"
+           "- Glob of Ectoplasm: 25 at 27 silver each\n- Vial of Powerful Blood: 10 at 4 gold, 10 silver each")
+_SELL = [AIMessage(content="", tool_calls=[{"name": "gw2_trading_post", "args": {"what": "selling"}, "id": "c1"}]),
+         ToolMessage(content=_LISTED, name="gw2_trading_post", tool_call_id="c1")]
+_SLIP = "[mood:dry] 25 Globs of Ectoplasm at 27 silver, and 10 Vials of Powerful Blood at 10 silver each, sir."
+_RIGHT = "[mood:dry] 25 Globs of Ectoplasm at 27 silver, and 10 Vials of Powerful Blood at 4 gold, 10 silver each."
+
+
+class TestCoinSums(unittest.TestCase):
+
+    def test_as_coins_writes_them(self):
+        for copper, near in ((1, 1), (99, 1), (100, 100), (10000, 10000), (41000, 100), (123456, 1),
+                             (1234567890, 1), (12340000, 10000)):
+            with self.subTest(copper=copper):
+                self.assertEqual(gw2_tools.coin_sums(gw2_tools.coins(copper)),
+                                 [(gw2_tools.coins(copper), copper, near, False)])
+
+    def test_as_the_model_writes_them(self):
+        self.assertEqual(gw2_tools.coin_sums("10 at 4 gold and 10 silver each, 25 at 27 silvers,\n2 GOLD\n& 3 coppers"),
+                         [("4 gold and 10 silver", 41000, 100, False), ("27 silvers", 2700, 100, False),
+                          ("2 GOLD & 3 coppers", 20003, 1, False)])
+        self.assertEqual(gw2_tools.coin_sums("12 gold, 34 silver, and 56 copper"),
+                         [("12 gold, 34 silver, and 56 copper", 123456, 1, False)])
+        self.assertEqual(gw2_tools.coin_sums("4.1 gold, then 1.25 gold, 5 copper; 4gold"),
+                         [("4.1 gold", 41000, 1000, False), ("1.25 gold, 5 copper", 12505, 1, False),
+                          ("4gold", 40000, 10000, False)])
+        self.assertEqual(gw2_tools.coin_sums("1,234,567 gold and 1234 silver"),
+                         [("1,234,567 gold and 1234 silver", 12345793400, 100, False)])
+        self.assertEqual(gw2_tools.coin_sums("**Vial**: 10 at **4 gold**, **10 silver** each, `_5 copper_`"),
+                         [("4 gold, 10 silver", 41000, 100, False), ("5 copper", 5, 1, False)])
+
+    def test_rough(self):
+        self.assertEqual(gw2_tools.coin_sums("about 2,300 gold; under 5 gold; Some 1.5 gold; nearly 12 gold, 30 silver"),
+                         [("2,300 gold", 23000000, 1000000, True), ("5 gold", 50000, 10000, True),
+                          ("1.5 gold", 15000, 1000, True), ("12 gold, 30 silver", 123000, 1000, True)])
+        self.assertEqual(gw2_tools.coin_sums("awesome 5 gold, moreover 20 gold, about the 5 gold"),
+                         [("5 gold", 50000, 10000, False), ("20 gold", 200000, 10000, False),
+                          ("5 gold", 50000, 10000, False)])
+        self.assertEqual(gw2_tools.coin_sums("about 10.5 gold"), [("10.5 gold", 105000, 1000, True)])
+
+    def test_two_sums_or_none(self):
+        self.assertEqual(gw2_tools.coin_sums("10 silver, 4 gold; 27 silver, 25 silver; 4 gold for 10 silver"),
+                         [("10 silver", 1000, 100, False), ("4 gold", 40000, 10000, False),
+                          ("27 silver", 2700, 100, False), ("25 silver", 2500, 100, False),
+                          ("4 gold", 40000, 10000, False), ("10 silver", 1000, 100, False)])
+        for text in ("10 Vials of Powerful Blood", "gold and karma", "5 goldfish", "", None, "250 Gold Ore",
+                     "250 gold ore", "100 Copper Ingots", "5 Silver Doubloons", "2 Copper-Fed Salvage-o-Matics",
+                     "100 copper ingots", "5 silver doubloons", "3 Gold Fragments",
+                     "Tier 3 Gold", "20 gold bars", "the 10s", "35s"):
+            with self.subTest(text=text):
+                self.assertEqual(gw2_tools.coin_sums(text), [])
+        self.assertEqual(gw2_tools.coin_sums("Your Guild Wars 2 gold, your GW2 gold, your gw 2 gold: 456 gold"),
+                         [("456 gold", 4560000, 10000, False)])
+        self.assertEqual(gw2_tools.coin_sums("at 10 silver I think"), [("10 silver", 1000, 100, False)])
+
+    def test_players_shorthand(self):
+        self.assertEqual(gw2_tools.coin_sums("ecto at 35s? I have 500g, 4g 10s 5c, 1.5k gold and 2k g", shorthand=True),
+                         [("35s", 3500, 100, False), ("500g", 5000000, 10000, False),
+                          ("4g 10s 5c", 41005, 1, False), ("1.5k gold", 15000000, 1000000, False),
+                          ("2k g", 20000000, 10000000, False)])
+        self.assertEqual(gw2_tools.coin_sums("35  s and 2 k  g", shorthand=True),
+                         [("35 s", 3500, 100, False), ("2 k g", 20000000, 10000000, False)])
+        self.assertEqual(gw2_tools.coin_sums("12 gold, 34 silver", shorthand=True),
+                         [("12 gold, 34 silver", 123400, 100, False)])
+        for text in ("10 seconds", "25 at", "Tier 2 g", "250 Gold Ore", "I have 5 cats"):
+            with self.subTest(text=text):
+                self.assertEqual(gw2_tools.coin_sums(text, shorthand=True), [])
+
+    def test_unsourced(self):
+        for said in ("10 at 4 gold, 10 silver each", "4 gold", "about 12 gold", "12 gold, 34 silver",
+                     "12 gold, 34 silver and 56 copper", "4.1 gold", "no coin at all", "47 gold, 75 silver"):
+            with self.subTest(said=said):
+                self.assertEqual(gw2_tools.unsourced_coin(said, [_LISTED, "12 gold, 34 silver, 56 copper"]), [])
+        self.assertEqual(gw2_tools.unsourced_coin("10 at 10 silver each", [_LISTED]), ["10 silver"])
+        self.assertEqual(gw2_tools.unsourced_coin("13 gold, or 10 silver, or 13 gold", ["12 gold, 34 silver"]),
+                         ["13 gold", "10 silver"])
+        self.assertEqual(gw2_tools.unsourced_coin("5 gold", []), ["5 gold"])
+        self.assertEqual(gw2_tools.unsourced_coin("Listing at 35 silver; with 500 gold", ["35s? I have 500g"]), [])
+
+    def test_worked_out(self):
+        # So many at a price, two added or one less another, less fees.
+        for said in ("67 gold, 77 silver", "6 gold, 75 silver", "1,029 gold, 10 silver", "about 41 gold",
+                     "4 gold, 37 silver", "3 gold, 83 silver", "43 gold, 65 silver",
+                     "after fees, 22 silver, 95 copper", "you keep 3 gold, 48 silver, 50 copper",
+                     "less the tax: 5 gold, 73 silver, 75 copper", "the TP's cut leaves 36 gold, 90 silver",
+                     "after the trading post, 22 silver, 95 copper", "less the listing fee, 25 silver, 65 copper"):
+            with self.subTest(said=said):
+                self.assertEqual(gw2_tools.unsourced_coin(said, ["What would 251 cost?", _LISTED]), [])
+        # Less fees only where they are spoken of.
+        self.assertEqual(gw2_tools.unsourced_coin("22 silver, 95 copper", [_LISTED]), ["22 silver, 95 copper"])
+        self.assertEqual(gw2_tools.unsourced_coin("12 gold", ["13 gold"]), ["12 gold"])
+        self.assertEqual(gw2_tools.unsourced_coin("after fees, 12 gold", ["13 gold"]), [])
+        # Nor is the slip of a sum worked out.
+        self.assertEqual(gw2_tools.unsourced_coin("10 at 10 silver", ["2026-12-05: 12 sold", _LISTED]), ["10 silver"])
+        self.assertEqual(gw2_tools.unsourced_coin("54 silver", ["27 silver", "the 1 of them"]), ["54 silver"])
+        self.assertEqual(gw2_tools.unsourced_coin("54 silver", ["27 silver", "the 2 of them"]), [])
+        self.assertEqual(gw2_tools.unsourced_coin("10 gold", ["1 copper, 100,001 of them"]), ["10 gold"])
+        self.assertEqual(gw2_tools.unsourced_coin("10 gold", ["1 copper, 100,000 of them"]), [])
+
+    def test_rounded_or_rough(self):
+        self.assertEqual(gw2_tools.unsourced_coin("13 gold or 12 gold", ["12 gold, 60 silver"]), [])
+        self.assertEqual(gw2_tools.unsourced_coin("13 gold", ["12 gold, 50 silver"]), ["13 gold"])
+        self.assertEqual(gw2_tools.unsourced_coin("12 gold", ["12 gold, 99 silver, 99 copper"]), [])
+        self.assertEqual(gw2_tools.unsourced_coin("12 gold", ["13 gold"]), ["12 gold"])
+        self.assertEqual(gw2_tools.unsourced_coin("4.1 gold", ["4 gold, 19 silver"]), [])
+        self.assertEqual(gw2_tools.unsourced_coin("4.1 gold", ["4 gold, 20 silver"]), ["4.1 gold"])
+        self.assertEqual(gw2_tools.unsourced_coin("about 2,300 gold, under 5 gold", ["2,312 gold", "4 gold, 10 silver"]),
+                         [])
+        self.assertEqual(gw2_tools.unsourced_coin("about 2,300 gold", ["2,400 gold"]), ["2,300 gold"])
+        self.assertEqual(gw2_tools.unsourced_coin("under 5 gold", ["4 gold"]), ["5 gold"])
+        self.assertEqual(gw2_tools.unsourced_coin("about 10.5 gold", ["11 gold, 40 silver"]), ["10.5 gold"])
+
+
+class TestWhatItWasShown(unittest.TestCase):
+
+    def wrong(self, *messages):
+        return mister_fritz._unsourced_coin({"messages": list(messages)})
+
+    def test_what_was_said_and_the_tools_since(self):
+        asked = HumanMessage(content="is that more than 10 gold?")
+        self.assertEqual(self.wrong(SystemMessage(content="persona"), asked, *_SELL, AIMessage(content=_SLIP)),
+                         ["10 silver"])
+        self.assertEqual(self.wrong(asked, *_SELL, AIMessage(content=_RIGHT)), [])
+        self.assertEqual(self.wrong(asked, AIMessage(content="More than 10 gold, sir.")), [])
+        earlier = [HumanMessage(content="my wallet?"), AIMessage(content="12 gold, 34 silver, sir.")]
+        self.assertEqual(self.wrong(*earlier, asked, AIMessage(content="12 gold, sir: yes.")), [])
+        # The system prompt: their memories, his desk note.
+        self.assertEqual(self.wrong(SystemMessage(content="Note: sell at 12 silver"), HumanMessage(content="q"),
+                                    AIMessage(content="That is 12 silver.")), [])
+
+    def test_not_its_own_words_since(self):
+        calling = AIMessage(content="Some 10 silver, I think.", tool_calls=_SELL[0].tool_calls)
+        self.assertEqual(self.wrong(HumanMessage(content="q"), calling, _SELL[1], AIMessage(content=_SLIP)),
+                         ["10 silver"])
+        # A tool of an earlier turn was said before this one: a source.
+        self.assertEqual(self.wrong(HumanMessage(content="a"), *_SELL, AIMessage(content="ok"),
+                                    HumanMessage(content="b"), AIMessage(content="4 gold, 10 silver")), [])
+
+    def test_only_a_reply_of_words(self):
+        self.assertEqual(mister_fritz._unsourced_coin(None), [])
+        self.assertEqual(mister_fritz._unsourced_coin({"messages": []}), [])
+        self.assertEqual(self.wrong(HumanMessage(content="q"), *_SELL), [])
+        calling = AIMessage(content="10 silver?", tool_calls=_SELL[0].tool_calls)
+        self.assertEqual(self.wrong(HumanMessage(content="q"), calling), [])
+
+
+class TestHeldBack(unittest.TestCase):
+
+    def test_hold_and_let_go(self):
+        shown = []
+        held = mister_fritz._HeldBack(lambda d, acc, restart=False: shown.append(acc), holding=False)
+        held("a", "a")
+        held.hold()
+        held("b", "ab")
+        held.hold()                         # holding still: what waited still waits
+        self.assertEqual(shown, ["a"])
+        held.let_go()
+        self.assertEqual(shown, ["a", "ab"])
+        held.hold()
+        held("c", "abc", True)
+        self.assertEqual(held.drop(), [("c", "abc", True)])
+        self.assertEqual(held.drop(), [])
+        held("d", "d")
+        self.assertEqual(shown, ["a", "ab", "d"])
+
+
+class TestTheTurn(_ExecutorCase):
+
+    def setUp(self):
+        super().setUp()
+        self.save(permissions=_TP)
+
+    def turn(self, *scripts, said="What about the Vials?", ran=True, **metadata):
+        runs = _Runs(*scripts)
+        mister_fritz._AGENT_CACHE.clear()
+        flags = metadata.pop("turn_flags", None) or mister_fritz._TurnFlags()
+        flags.gw2_ran = ran
+        state = {"messages": [HumanMessage(content=said, id="h1")], "image_paths": [], "user_image_paths": []}
+        with patch.object(mister_fritz, "create_agent", lambda *a, **k: runs), \
+                patch.object(mister_fritz.METRICS, "increment") as counted:
+            out = mister_fritz.executor(state, config={"metadata": {
+                "user_id": "discord-1", "surface": "discord", "private": True, "turn_flags": flags, **metadata}})
+        return runs, out, [c.args[0] for c in counted.call_args_list]
+
+    @staticmethod
+    def written(text, segment):
+        return ("messages", (AIMessageChunk(content=text, id=segment), {}))
+
+    def test_a_sum_no_tool_gave_is_asked_again(self):
+        with self.assertLogs(mister_fritz.logger, "WARNING") as logs:
+            runs, out, counted = self.turn(_ends(*_SELL, AIMessage(content=_SLIP)),
+                                           _ends(*_SELL, AIMessage(content=_RIGHT)))
+        again = runs.given[1]["messages"]
+        self.assertEqual(again[:-1], _ends(*_SELL)[0][1]["messages"])        # the reply left out
+        self.assertEqual(again[-1], ("user", mister_fritz.GW2_COIN.format(sums='"10 silver"')))
+        self.assertEqual(out["messages"][-1].content, mister_fritz.mood_tags.strip_leading(_RIGHT)[1])
+        self.assertIn("agent.gw2_coin", counted)
+        self.assertEqual(logs.output, ["WARNING:mister_fritz:the model gave 1 sum(s) of coin no tool gave; "
+                                       "asked once more"])
+        self.assertEqual(runs.configs[1]["recursion_limit"],
+                         min(mister_fritz.AGENT_RECURSION_LIMIT, mister_fritz.ASKED_AGAIN_STEPS))
+        self.assertTrue(out["messages"][-1].additional_kwargs.get("gw2"))
+
+    def test_each_named(self):
+        with self.assertLogs(mister_fritz.logger, "WARNING") as logs:
+            runs, _, _ = self.turn(_ends(*_SELL, AIMessage(content="10 silver here, 999 gold there, 10 silver again.")),
+                                   _ends(*_SELL, AIMessage(content=_RIGHT)))
+        self.assertEqual(runs.given[1]["messages"][-1][1],
+                         mister_fritz.GW2_COIN.format(sums='"10 silver" and "999 gold"'))
+        self.assertIn("gave 2 sum(s)", logs.output[0])
+
+    def test_sums_given_are_enough(self):
+        runs, out, counted = self.turn(_ends(*_SELL, AIMessage(content=_RIGHT)))
+        self.assertEqual(len(runs.given), 1)
+        self.assertNotIn("agent.gw2_coin", counted)
+
+    def test_only_after_a_gw2_tool(self):
+        runs, _, counted = self.turn(_ends(AIMessage(content=_SLIP)), said="Good evening!", ran=False)
+        self.assertEqual(len(runs.given), 1)
+        self.assertNotIn("agent.gw2_coin", counted)
+
+    def test_held_until_whole_after_a_gw2_call(self):
+        """Nothing after the call is shown until the reply is checked: the
+        slip never, the one asked again at the end. Before the call, on a
+        turn not about the account, it streams."""
+        shown = []
+        flags = mister_fritz._TurnFlags()
+
+        def slipped():
+            yield self.written("Let me look, sir.", "m1")
+            self.assertEqual(shown, ["Let me look, sir."])          # not such a turn: live
+            yield from _ends(_SELL[0])
+            flags.gw2_ran = True                                    # as the tool, run, sets it
+            yield from _ends(*_SELL)
+            yield self.written(_SLIP, "m2")
+            self.assertEqual(shown, ["Let me look, sir."])          # held after the gw2 call
+            yield from _ends(*_SELL, AIMessage(content=_SLIP))
+
+        def right():
+            yield from _ends(_SELL[0])
+            yield self.written(_RIGHT, "m3")
+            self.assertEqual(shown, ["Let me look, sir."])          # held again after its call
+            yield from _ends(*_SELL, AIMessage(content=_RIGHT))
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            runs, out, counted = self.turn(slipped, right, ran=False, turn_flags=flags,
+                                           streaming_callback=lambda d, acc, restart=False: shown.append(acc))
+        self.assertIn("agent.gw2_coin", counted)
+        self.assertEqual(shown, ["Let me look, sir.", mister_fritz.mood_tags.strip_leading(_RIGHT)[1]])
+
+    def test_another_tool_streams_on(self):
+        shown = []
+        page = [AIMessage(content="", tool_calls=[{"name": "search_web", "args": {}, "id": "w"}]),
+                ToolMessage(content="a page", name="search_web", tool_call_id="w")]
+
+        def searched():
+            yield from _ends(page[0])
+            yield self.written("A page says 3 gold.", "m1")
+            self.assertEqual(shown, ["A page says 3 gold."])
+            yield from _ends(*page, AIMessage(content="A page says 3 gold."))
+        runs, _, counted = self.turn(searched, said="Good evening!", ran=False,
+                                     streaming_callback=lambda d, acc, restart=False: shown.append(acc))
+        self.assertEqual(len(runs.given), 1)
+        # Once a gw2 tool has run in the turn, held after any call.
+        shown.clear()
+
+        def after_gw2():
+            yield from _ends(page[0])
+            yield self.written(_RIGHT, "m1")
+            self.assertEqual(shown, [])
+            yield from _ends(*_SELL, *page, AIMessage(content=_RIGHT))
+        self.turn(after_gw2, streaming_callback=lambda d, acc, restart=False: shown.append(acc))
+        self.assertEqual(shown, [mister_fritz.mood_tags.strip_leading(_RIGHT)[1]])
+
+    def test_asking_again_failing_leaves_the_reply(self):
+        flags = mister_fritz._TurnFlags()
+
+        def part_then_down():
+            yield from _ends(_SELL[0])
+            flags.gw2_beneath = ["a plan"]
+            raise RuntimeError("ollama down")
+        for failing in (RuntimeError("ollama down"), part_then_down):
+            flags.gw2_beneath = None
+            with self.subTest(failing=failing), self.assertLogs(mister_fritz.logger, "WARNING") as logs:
+                runs, out, counted = self.turn(_ends(*_SELL, AIMessage(content=_SLIP)), failing, turn_flags=flags)
+            self.assertEqual(out["messages"][-1].content, mister_fritz.mood_tags.strip_leading(_SLIP)[1])
+            self.assertIn("agent.gw2_coin_failed", counted)
+            self.assertIn("asking again failed (RuntimeError); the reply stands", logs.output[-1])
+            self.assertEqual(len(runs.given), 2)
+            self.assertIsNone(flags.gw2_beneath)
+            self.assertTrue(flags.gw2_ran)                 # the tool did run
+
+    def test_once_a_turn(self):
+        """After the untooled asking again, or a wordless reply's, a slip
+        stands."""
+        flags = mister_fritz._TurnFlags()
+
+        def called_then_slipped():
+            yield from _ends(_SELL[0])
+            flags.gw2_ran = True
+            yield from _ends(*_SELL, AIMessage(content=_SLIP))
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            runs, out, counted = self.turn(_ends(AIMessage(content="Your listings: 9 gold, sir.")),
+                                           called_then_slipped, said="What are my sell listings?", ran=False,
+                                           turn_flags=flags)
+        self.assertEqual(len(runs.given), 2)
+        self.assertIn("agent.gw2_untooled", counted)
+        self.assertNotIn("agent.gw2_coin", counted)
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            runs, _, counted = self.turn(_ends(AIMessage(content="")), _ends(*_SELL, AIMessage(content=_SLIP)))
+        self.assertEqual(len(runs.given), 2)
+        self.assertNotIn("agent.gw2_coin", counted)
+
+    def test_not_when_stopped_or_at_the_bound(self):
+        import threading
+
+        from langgraph.errors import GraphRecursionError
+        stop = threading.Event()
+
+        def cut_short():                    # stopped as it ran
+            yield from _ends(*_SELL, AIMessage(content=_SLIP))
+            stop.set()
+            yield from _ends(*_SELL, AIMessage(content=_SLIP))
+
+        def stopped_at_the_end():           # stopped after its last word
+            yield from _ends(*_SELL, AIMessage(content=_SLIP))
+            stop.set()
+
+        def bound():
+            yield from _ends(*_SELL, AIMessage(content=_SLIP))
+            raise GraphRecursionError("Recursion limit reached")
+        for script in (cut_short, stopped_at_the_end, bound):
+            stop.clear()
+            with self.subTest(script=script.__name__), self.assertNoLogs(mister_fritz.logger, "INFO") \
+                    if script is not bound else self.assertLogs(mister_fritz.logger, "WARNING"):
+                runs, _, counted = self.turn(script, cancel_event=stop)
+            self.assertEqual(len(runs.given), 1)
+            self.assertNotIn("agent.gw2_coin", counted)
+
+    def test_stopped_when_asked_again(self):
+        """The reply of a turn stopped is what was shown: the slip never
+        was, so it is not in it."""
+        import threading
+        stop = threading.Event()
+
+        def slipped():
+            yield from _ends(_SELL[0])
+            yield self.written(_SLIP, "m1")
+            yield from _ends(*_SELL, AIMessage(content=_SLIP))
+
+        def stopped():
+            yield self.written("10 Vials at 4 gold", "m2")
+            stop.set()
+            yield from _ends(*_SELL)
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            _, out, _ = self.turn(slipped, stopped, cancel_event=stop,
+                                  streaming_callback=lambda d, acc, restart=False: None)
+        self.assertEqual(out["messages"][-1].content, "10 Vials at 4 gold" + mister_fritz.INTERRUPTED_MARK)
+
+
+    def test_no_words_asked_again_leaves_the_reply(self):
+        """gpt-oss may end a turn without a word: the reply it was asked
+        for again stands."""
+        with self.assertLogs(mister_fritz.logger, "WARNING") as logs:
+            runs, out, counted = self.turn(_ends(*_SELL, AIMessage(content=_SLIP)),
+                                           _ends(*_SELL, AIMessage(content="[mood:dry] ")))
+        self.assertEqual(out["messages"][-1].content, mister_fritz.mood_tags.strip_leading(_SLIP)[1])
+        self.assertIn("agent.gw2_coin_failed", counted)
+        self.assertEqual(logs.output[-1], "WARNING:mister_fritz:asking again brought no words; the reply stands")
+
+    def test_the_reply_that_stands_is_shown_as_written(self):
+        """Dropped while asked again, shown after all should that fail,
+        each surface from its start (restart): the tail the emitter held
+        with it, and nothing of what the failed run began."""
+        for min_chars in (1, 7):
+            shown = []
+
+            def slipped():
+                yield from _ends(_SELL[0])
+                yield self.written(_SLIP[:-4], "m1")
+                yield self.written(_SLIP[-4:], "m1")           # a tail the emitter may hold
+                yield from _ends(*_SELL, AIMessage(content=_SLIP))
+
+            def began_then_down():
+                yield from _ends(_SELL[0])
+                yield self.written("Begun, then", "m2")
+                raise RuntimeError("ollama down")
+            with self.subTest(min_chars=min_chars), patch.object(mister_fritz, "STREAM_MIN_CHARS", min_chars), \
+                    self.assertLogs(mister_fritz.logger, "WARNING"):
+                self.turn(slipped, began_then_down,
+                          streaming_callback=lambda d, acc, restart=False: shown.append((d, acc, restart)))
+                said = mister_fritz.mood_tags.strip_leading(_SLIP)[1]
+                self.assertEqual(shown[0][2], True)
+                self.assertEqual("".join(d for d, _, _ in shown), said)
+                self.assertEqual(shown[-1][1], said)
+                self.assertFalse([s for s in shown if "Begun" in s[1]])
+
+    def test_asked_again_streams_on_its_own(self):
+        """Asked again with success: what is shown is the new reply alone,
+        from its start, the slip's held tail never."""
+        shown = []
+
+        def slipped():
+            yield from _ends(_SELL[0])
+            yield self.written(_SLIP, "m1")
+            yield from _ends(*_SELL, AIMessage(content=_SLIP))
+
+        def right():
+            yield self.written(_RIGHT, "m2")
+            yield from _ends(*_SELL, AIMessage(content=_RIGHT))
+        with patch.object(mister_fritz, "STREAM_MIN_CHARS", 7), self.assertLogs(mister_fritz.logger, "WARNING"):
+            self.turn(slipped, right, streaming_callback=lambda d, acc, restart=False: shown.append((d, acc, restart)))
+        said = mister_fritz.mood_tags.strip_leading(_RIGHT)[1]
+        self.assertEqual(("".join(d for d, _, _ in shown), shown[0][2], shown[-1][1]), (said, True, said))
+
+    def test_stopped_while_asked_again_shows_no_slip(self):
+        import threading
+        stop = threading.Event()
+        shown = []
+
+        def slipped():
+            yield from _ends(_SELL[0])
+            yield self.written(_SLIP, "m1")
+            yield from _ends(*_SELL, AIMessage(content=_SLIP))
+
+        def wordless_then_stopped():
+            yield from _ends(*_SELL, AIMessage(content=""))
+            stop.set()
+            yield from _ends(*_SELL, AIMessage(content=""))
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            _, out, counted = self.turn(slipped, wordless_then_stopped, cancel_event=stop,
+                                        streaming_callback=lambda d, acc, restart=False: shown.append(acc))
+        self.assertEqual(shown, [])
+        self.assertNotIn("agent.gw2_coin_failed", counted)
+        self.assertTrue(out["messages"][-1].content.endswith(mister_fritz.INTERRUPTED_MARK.strip()))
+
+
+if __name__ == "__main__":
+    unittest.main()
