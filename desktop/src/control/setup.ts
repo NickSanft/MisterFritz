@@ -85,7 +85,9 @@ export type Choice = { [K in keyof Choices]: Record<K, NonNullable<Choices[K]>> 
 
 /** What a Guild Wars 2 key has to allow for all he does with one
  * (gw2_store.py's; without the first, he takes none). */
-export const GW2_PERMISSIONS = ["account", "characters", "inventories", "builds", "progression", "unlocks", "wallet"] as const;
+export const GW2_PERMISSIONS = [
+  "account", "characters", "inventories", "builds", "progression", "unlocks", "wallet", "tradingpost",
+] as const;
 
 /** Why a step couldn't be done: `why` for the page, `say` for the owner. */
 export interface Failed {

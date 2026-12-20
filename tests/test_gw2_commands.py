@@ -81,7 +81,9 @@ class TestTheGroup(CommandsCase):
 
     async def test_every_command_fits_discord(self):
         group = self.cog.gw2
-        self.assertEqual({c.name for c in group.commands}, {"register", "status", "forget", "goal", *_COMMANDS})
+        # tradingpost: its own tests (test_gw2_trading_post), as it is never shared.
+        self.assertEqual({c.name for c in group.commands},
+                         {"register", "status", "forget", "goal", "tradingpost", *_COMMANDS})
         self.assertEqual({c.name for c in self.cog.goal.commands}, {"set", "clear"})
         self.assertIs(self.cog.goal.parent, group)
         self.assertLessEqual(len(group.commands), 25)

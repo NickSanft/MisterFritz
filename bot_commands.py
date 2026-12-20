@@ -417,8 +417,8 @@ _GW2_DATA_AT_ONCE = max(1, fritz_utils.BLOCKING_POOL_SIZE // 4)
 # /help's field, for somebody who has registered a key, and only for them.
 _GW2_HELP = (
     "\u2022 `/gw2 account`, `characters`, `equip`, `masteries`, `vault`, `today`, `unlocks`, `wallet`, `achievements`, "
-    "`find`, `price`, `exchange`, `legendary` \u2014 your account and achievements, the Trading Post and how far "
-    "you are from a legendary, shown only to you unless you `share`\n"
+    "`find`, `price`, `exchange`, `tradingpost`, `legendary` \u2014 your account and achievements, the Trading Post "
+    "and how far you are from a legendary, shown only to you unless you `share` (your own trading post never is)\n"
     "\u2022 `/gw2 goal set`, `/gw2 goal clear` \u2014 the legendary I keep in mind for you, which "
     "`/gw2 legendary` answers for when you name none\n"
     "\u2022 `/gw2 status` \u2014 the key I hold for you, and what it allows\n"
@@ -2127,6 +2127,21 @@ class GW2Commands(commands.Cog):
                          currency: Optional[app_commands.Range[str, 1, 200]] = None, share: bool = False):
         await self._data(interaction, share, "wallet",
                          lambda user: gw2_tools.wallet(user, None, currency or "", called="/gw2 wallet"), currency)
+
+    @gw2.command(name="tradingpost", description="Your trading post: open orders, what you bought or sold, deliveries")
+    @app_commands.describe(what="What to show", days="For bought or sold: only the last this many days (90 at most)",
+                           share="Your trading post is shown only to you, even with this")
+    @app_commands.choices(what=[app_commands.Choice(name=called, value=part) for part, called in (
+        ("buying", "Buy orders"), ("selling", "Sell listings"), ("bought", "Bought, last 90 days"),
+        ("sold", "Sold, last 90 days"), ("delivery", "Delivery box"))])
+    async def gw2_tradingpost(self, interaction: discord.Interaction, what: app_commands.Choice[str],
+                              days: Optional[app_commands.Range[int, 1, 90]] = None, share: bool = False):
+        def run(user: str) -> str:
+            said = gw2_tools.trading_post(user, None, what.value, days, called="/gw2 tradingpost")
+            return f"{gw2_tools.SHOWN_ALONE}\n{said}" if share else said
+        # Spending is private (plans/21, A5): never deferred to the channel,
+        # and the answer says so when share was ticked.
+        await self._data(interaction, False, "tradingpost", run)
 
     @gw2.command(name="find", description="Where your Guild Wars 2 items are, and how many")
     @app_commands.describe(item="The item's name, such as \"Mystic Coin\"", share=_GW2_SHARE)

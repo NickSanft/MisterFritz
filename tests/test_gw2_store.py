@@ -753,13 +753,21 @@ class ArenaNetCase(StoreCase):
 class TestRegistering(ArenaNetCase):
     """G4's validation: the same for Discord's form and the host command."""
 
+    def test_tradingpost_is_used(self):
+        """Since plans/21, A5: a key with it is not told it is never used."""
+        self.arenanet_knows(permissions=("account", "tradingpost", "wvw"))
+        done = gw2_store.register("discord-1", _KEY)
+        self.assertEqual(done.unused, ("wvw",))
+        self.assertNotIn("tradingpost", done.missing)
+        self.assertIn("It also allows wvw, which I never use.", gw2_store.describe(done, again="/gw2 register"))
+
     def test_a_good_key_is_kept_and_described(self):
         self.arenanet_knows()
         done = gw2_store.register("discord-1", f"  {_KEY}\n")
         self.assertEqual(done.row.permissions, ("account", "characters", "pvp", "wallet"))
         self.assertEqual((done.row.account_guid, done.row.account_name, done.row.key_hint),
                          (_GUID, "Zojja.1234", "E8F9"))
-        self.assertEqual(done.missing, ("inventories", "builds", "progression", "unlocks"))
+        self.assertEqual(done.missing, ("inventories", "builds", "progression", "unlocks", "tradingpost"))
         self.assertEqual(done.unused, ("pvp",))
         self.assertEqual(gw2_store.key_for("discord-1"), _KEY)
         said = gw2_store.describe(done, again="/gw2 register")
@@ -767,7 +775,8 @@ class TestRegistering(ArenaNetCase):
                      "characters, pvp and wallet.",
                      "It lacks inventories (your bank, materials and bags), builds (what your "
                      "characters wear), progression (achievements, masteries and the Wizard's "
-                     "Vault) and unlocks (skins, dyes and the rest of your unlocks). Permissions "
+                     "Vault), unlocks (skins, dyes and the rest of your unlocks) and tradingpost (your "
+                     "Trading Post orders and sales). Permissions "
                      "are fixed when a key is made: to add one, make a new key and register it "
                      "with /gw2 register.",
                      "It also allows pvp, which I never use. A key made just for me, with only "
@@ -961,7 +970,7 @@ class TestDescribing(StoreCase):
         said = gw2_store.describe_row(gw2_store.status("discord-1"), user_id="discord-1", again="/gw2 register")
         self.assertTrue(said.startswith(f"Your key for Zojja.1234, ending in E8F9, registered {row.created_at[:10]}. "
                                         "It allows account and wallet."), said)
-        self.assertIn("It lacks characters, inventories, builds, progression and unlocks.", said)
+        self.assertIn("It lacks characters, inventories, builds, progression, unlocks and tradingpost.", said)
         self.assertIn("account.arena.net/applications", said)
         self.assertNotIn("no longer", said)
         self.assertNotIn(_KEY[:36], said)

@@ -59,6 +59,11 @@ and G6; plans/16, L2 to L5).
   bosses), and what it bought from the Wizard's Vault shop this season,
   each place apart, beside the public lists of what there is (asked once a
   day), and says when each reset comes in local time.
+- **The trading post** (A5): gw2_trading_post reads the open buy orders
+  and sell listings, what was bought and sold in the last 90 days (ArenaNet
+  keeps no more), read page by page up to a cap that is said, and the
+  delivery box. It needs the key's tradingpost permission, and is never
+  shared: spending is private.
 """
 from __future__ import annotations
 
@@ -95,7 +100,7 @@ WEB = "web"
 
 # Every tool this module makes.
 NAMES = frozenset({"gw2_account", "gw2_wallet", "gw2_prices", "gw2_find_item", "gw2_legendary", "gw2_goal",
-                   "gw2_achievements"})
+                   "gw2_achievements", "gw2_trading_post"})
 
 # The most a tool tells the model, in characters.
 MAX_CHARS = 3000
@@ -3301,6 +3306,234 @@ ACHIEVEMENTS_LINE = ("The person's own Guild Wars 2 achievements: one by name an
                      "or group, the nearest to done, or their achievement points.")
 
 
+# ── gw2_trading_post: orders, sales and purchases, the delivery box (plans/21, A5)
+
+# what: ArenaNet's list of it, read page by page, newest first.
+_TRADES = {
+    "buying": "/v2/commerce/transactions/current/buys",
+    "selling": "/v2/commerce/transactions/current/sells",
+    "bought": "/v2/commerce/transactions/history/buys",
+    "sold": "/v2/commerce/transactions/history/sells",
+}
+TRADES_PAGE = gw2_client.MAX_IDS    # ArenaNet's most on a page: 200
+TRADES_PAGES_MAX = 5         # pages one answer reads: the newest 1,000, said when there are more
+TRADES_LISTED = 20           # orders, or items, named
+TRADES_DAYS = 90             # how far back ArenaNet keeps what was bought and sold
+# The trading post's cut of a sale: a 5% listing fee, paid when listed, and a
+# 10% exchange fee when it sells (wiki: Trading Post).
+EXCHANGE_FEE_PCT = 10
+SELLER_KEEPS_PCT = 85
+_TradePart = Literal["buying", "selling", "bought", "sold", "delivery"]
+# Other words for a part, a model's, by their letters alone.
+_TRADE_ALSO = {"buy": "buying", "buys": "buying", "buyorders": "buying", "orders": "buying", "bids": "buying",
+               "sell": "selling", "sells": "selling", "sellorders": "selling", "listings": "selling",
+               "listed": "selling", "forsale": "selling", "purchases": "bought", "purchased": "bought",
+               "boughtitems": "bought", "history": "sold", "sales": "sold", "sellhistory": "sold",
+               "deliverybox": "delivery", "pickup": "delivery", "collect": "delivery", "waiting": "delivery"}
+# /gw2 tradingpost's answer with share ticked: spending is never shown to a channel.
+SHOWN_ALONE = "Your trading post is yours alone, so I have shown it only to you."
+
+
+def _loose_trade(said):
+    """The part of gw2_trading_post a model asked for, by any case,
+    spacing or other word (_TRADE_ALSO); anything else as given, to be
+    refused with the parts named."""
+    if not isinstance(said, str):
+        return said
+    letters = re.sub(r"[^a-z]+", "", said.casefold())
+    if letters in _TRADES or letters == "delivery":
+        return letters
+    return _TRADE_ALSO.get(letters, said)
+
+
+def _when(text) -> datetime | None:
+    """ArenaNet's time (2026-12-01T10:00:00+00:00), or None."""
+    try:
+        when = datetime.fromisoformat(text) if isinstance(text, str) else None
+    except ValueError:
+        return None
+    return when if when is not None and when.tzinfo is not None else None
+
+
+def _trade(row) -> bool:
+    """Whether `row` is an order or a sale as ArenaNet gives one."""
+    return (isinstance(row, dict) and (_whole(row.get("item_id")) or 0) > 0
+            and (_whole(row.get("price")) or 0) > 0 and (_whole(row.get("quantity")) or 0) > 0)
+
+
+def _trade_rows(key: str, path: str, taken, since: datetime | None) -> tuple[list[dict], int | None, bool]:
+    """The orders or sales at `path`, newest first, page by page: those
+    since `since` if given, and at most TRADES_PAGES_MAX pages. Them, how
+    many ArenaNet says there are, and whether it stopped with more left.
+    With `since`, an older row is passed over, and a page that ends with
+    one is the last read. A row seen twice by its id (a sale between two
+    pages moves every row down one) counts once."""
+    rows: list[dict] = []
+    seen: set[int] = set()
+    total = None
+    for page in range(TRADES_PAGES_MAX):
+        try:
+            answer = gw2_client.page(path, page, TRADES_PAGE, key=key)
+        except gw2_client.PageOutOfRange:
+            # Past the end: an empty list's page 0, or one that shrank
+            # between pages.
+            return rows, total, False
+        taken()
+        data = answer.data if isinstance(answer.data, list) else []
+        total = answer.total if total is None else total
+        ended_older = False
+        for row in data:
+            if not _trade(row):
+                continue
+            ident = _whole(row.get("id"))
+            if ident is not None:
+                if ident in seen:
+                    continue
+                seen.add(ident)
+            when = _when(row.get("purchased") or row.get("created"))
+            ended_older = since is not None and when is not None and when < since
+            if not ended_older:
+                rows.append(row)
+        if ended_older or len(data) < TRADES_PAGE or (total is not None and (page + 1) * TRADES_PAGE >= total):
+            return rows, total, False
+    return rows, total, True
+
+
+def _item_names(ids) -> dict[int, str]:
+    """The items' names (gw2_items.names); none when they can't be had."""
+    try:
+        return gw2_items.names(ids)
+    except (gw2_client.GW2Error, httpx.HTTPError, sqlite3.Error):
+        return {}
+
+
+def _trade_day(row, field: str) -> str:
+    when = _when(row.get(field))
+    return f"{when:%Y-%m-%d}" if when is not None else ""
+
+
+def _open_orders(what: str, rows: list[dict]) -> list[str]:
+    buying = what == "buying"
+    if not rows:
+        return ["You have no buy orders open." if buying else "You have nothing listed for sale."]
+    worth = sum(r["price"] * r["quantity"] for r in rows)
+    count = len(rows)
+    lines = [f"Your {count:,} buy order{'s' if count != 1 else ''}, newest first, {coins(worth)} in all:" if buying
+             else f"Your {count:,} sell listing{'s' if count != 1 else ''}, newest first, {coins(worth)} in all at "
+                  f"their prices, of which the trading post takes {EXCHANGE_FEE_PCT}% as each sells:"]
+    names = _item_names({r["item_id"] for r in rows[:TRADES_LISTED]})
+    for r in rows[:TRADES_LISTED]:
+        since = _trade_day(r, "created")
+        lines.append(f"- {names.get(r['item_id'], 'an item ArenaNet does not name')}: {r['quantity']:,} at "
+                     f"{coins(r['price'])} each" + (f", since {since}" if since else ""))
+    if count > TRADES_LISTED:
+        lines.append(f"…and {count - TRADES_LISTED:,} more.")
+    return lines
+
+
+def _past_trades(what: str, rows: list[dict], days: int | None) -> list[str]:
+    sold = what == "sold"
+    span = f"the last {days} day{'s' if days != 1 else ''}" if days else f"the last {TRADES_DAYS} days"
+    if not rows:
+        return [f"Nothing {'sold' if sold else 'bought'} on the trading post in {span}."]
+    by_item: dict[int, list] = {}
+    for r in rows:
+        held = by_item.setdefault(r["item_id"], [0, 0, ""])
+        held[0] += r["quantity"]
+        held[1] += r["price"] * r["quantity"]
+        held[2] = held[2] or _trade_day(r, "purchased")         # newest first: the first is the latest
+    spent = sum(h[1] for h in by_item.values())
+    count, items = len(rows), sum(h[0] for h in by_item.values())
+    head = (f"{'Sold' if sold else 'Bought'} on the trading post in {span}: {count:,} "
+            f"{'sale' if sold else 'purchase'}{'s' if count != 1 else ''}, {items:,} item{'s' if items != 1 else ''}, "
+            f"for {coins(spent)}")
+    head += (f"; after the trading post's {100 - SELLER_KEEPS_PCT}% in fees you keep about "
+             f"{coins(spent * SELLER_KEEPS_PCT // 100)}." if sold else ".")
+    lines = [head, "Most coin first:"]
+    order = sorted(by_item, key=lambda i: (-by_item[i][1], i))
+    names = _item_names(order[:TRADES_LISTED])
+    for item_id in order[:TRADES_LISTED]:
+        qty, total, last = by_item[item_id]
+        lines.append(f"- {names.get(item_id, 'an item ArenaNet does not name')}: {qty:,} for {coins(total)}"
+                     + (f", last on {last}" if last else ""))
+    if len(order) > TRADES_LISTED:
+        more = len(order) - TRADES_LISTED
+        lines.append(f"…and {more:,} more item{'s' if more != 1 else ''}.")
+    return lines
+
+
+def _delivery(key: str, taken) -> str:
+    data = gw2_client.get("/v2/commerce/delivery", key=key).data
+    taken()
+    data = data if isinstance(data, dict) else {}
+    copper = max(0, _whole(data.get("coins")) or 0)
+    items: dict[int, int] = {}
+    for e in data.get("items") if isinstance(data.get("items"), list) else ():
+        if isinstance(e, dict) and (_whole(e.get("id")) or 0) > 0 and (_whole(e.get("count")) or 0) > 0:
+            items[e["id"]] = items.get(e["id"], 0) + e["count"]
+    if not copper and not items:
+        return "Nothing waits in your trading post's delivery box."
+    count = sum(items.values())
+    head = "Waiting in your trading post's delivery box: " + " and ".join(
+        bit for bit in (coins(copper) if copper else "", f"{count:,} item{'s' if count != 1 else ''}" if items else "")
+        if bit)
+    if not items:
+        return head + "."
+    order = sorted(items, key=lambda i: (-items[i], i))
+    names = _item_names(order[:TRADES_LISTED])
+    shown = [f"{names.get(i, 'an item ArenaNet does not name')}" + (f" ×{items[i]:,}" if items[i] > 1 else "")
+             for i in order[:TRADES_LISTED]]
+    more = f"; and {len(order) - TRADES_LISTED:,} more" if len(order) > TRADES_LISTED else ""
+    return f"{head}: {'; '.join(shown)}{more}."
+
+
+def trading_post(user_id: str, config, what: str, days: int | None = None, *,
+                 called: str = "gw2_trading_post") -> str:
+    """One part of the trading post (_TRADES, or the delivery box), for
+    gw2_trading_post and /gw2 tradingpost. `days`, for what was bought or
+    sold: only that many back."""
+    what = _loose_trade(what)
+    if what not in _TRADES and what != "delivery":
+        raise ValueError(f"what: {_said_back(what)!r} is no part of the trading post I can read. Give one of "
+                         f"{', '.join([*_TRADES, 'delivery'])}.")
+    if days is not None:
+        days = max(1, min(TRADES_DAYS, int(days))) if what in ("bought", "sold") else None
+
+    def work(key, taken, granted):
+        if what == "delivery":
+            return _delivery(key, taken)
+        since = _utc_now() - timedelta(days=days) if days else None
+        rows, total, stopped = _trade_rows(key, _TRADES[what], taken, since)
+        lines = _open_orders(what, rows) if what in ("buying", "selling") else _past_trades(what, rows, days)
+        if stopped:
+            lines.append(f"(These are the newest {len(rows):,}" + (f" of {total:,}" if total else "")
+                         + ": I read no further.)")
+        return "\n".join(lines)
+
+    return _answer(user_id, config, called, ("tradingpost",), work)
+
+
+def _make_trading_post(user_id: str) -> BaseTool:
+    @tool(parse_docstring=True)
+    def gw2_trading_post(config: RunnableConfig,
+                         what: Annotated[_TradePart, BeforeValidator(_loose_trade)],
+                         days: int | None = None) -> str:
+        """The person's own Guild Wars 2 trading post: open orders, what they bought or sold, and the delivery box.
+
+        Args:
+            config: The RunnableConfig.
+            what: "buying" (open buy orders), "selling" (what is listed for sale), "bought" or "sold" (in the last 90 days, ArenaNet's limit, by item, most coin first), or "delivery" (coin and items waiting to be picked up). For prices, use gw2_prices.
+            days: For "bought" or "sold": only the last this many days, such as 7 for this week; leave it out for all 90.
+        """
+        return trading_post(user_id, config, what, days)
+
+    return gw2_trading_post
+
+
+TRADING_POST_LINE = ("The person's own Guild Wars 2 trading post: open buy orders and sell listings, what they "
+                     "bought or sold in the last 90 days, and the delivery box.")
+
+
 GAME_RULE = ("Guild Wars 2: what you say of the game comes from these gw2 tools, or from a page you read with "
              "search_web or scrape_web, never from memory. Never make up an item, a recipe, a requirement, where "
              "something comes from, or a game mode such as PvP. If a gw2 tool says your call was wrong, call it "
@@ -3440,9 +3673,11 @@ def learn_characters(user_id: str) -> None:
         logger.info("gw2: could not list characters for autocomplete (%s)", type(e).__name__)
 
 
-def make_gw2_tools(user_id: str, permissions) -> dict[str, tuple[BaseTool, str]]:
+def make_gw2_tools(user_id: str, permissions, *, private: bool = False) -> dict[str, tuple[BaseTool, str]]:
     """The tools a person with a usable key is offered, each only with the
-    permissions it needs. `user_id` is resolved, as the executor's is."""
+    permissions it needs. `user_id` is resolved, as the executor's is.
+    `private`: the turn's answer reaches the person alone; without it (a
+    guild channel under GW2_IN_PUBLIC) the trading post is not offered."""
     granted = frozenset(permissions)
     # Every usable key has account (gw2_store.register); each part of
     # gw2_account names any other permission it lacks when asked.
@@ -3458,4 +3693,9 @@ def make_gw2_tools(user_id: str, permissions) -> dict[str, tuple[BaseTool, str]]
         tools["gw2_goal"] = (_make_goal(user_id), GOAL_LINE)
     if "progression" in granted:
         tools["gw2_achievements"] = (_make_achievements(user_id), ACHIEVEMENTS_LINE)
+    # Offered to every key, as gw2_account is: one without tradingpost is
+    # told so by name when asked. Spending is never shown to others
+    # (plans/21, A5, question 7), so only on a private turn.
+    if private is True:
+        tools["gw2_trading_post"] = (_make_trading_post(user_id), TRADING_POST_LINE)
     return tools

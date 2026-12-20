@@ -334,7 +334,8 @@ class TestTheWallet(GW2Case):
         tool = self.wallet()
         self.assertEqual(set(tool.args), {"currency"})
         self.assertEqual(set(gw2_tools.NAMES), {"gw2_account", "gw2_wallet", "gw2_prices", "gw2_find_item",
-                                                "gw2_legendary", "gw2_goal", "gw2_achievements"})
+                                                "gw2_legendary", "gw2_goal", "gw2_achievements",
+                                                "gw2_trading_post"})
 
     def test_offered_only_with_the_wallet_permission(self):
         self.assertEqual(set(gw2_tools.make_gw2_tools("discord-1", ("account", "characters"))),
@@ -2063,6 +2064,17 @@ class TestTheGateInTheExecutor(_ExecutorCase):
         tools, _, _ = self.offered(**_DM)
         self.assertEqual(tools, [])
 
+    def test_the_trading_post_only_on_a_private_turn(self):
+        """plans/21, A5, question 7: spending is never shown to others, so a
+        guild channel under GW2_IN_PUBLIC has the rest but not it."""
+        self.save()
+        with patch.object(fritz_utils, "GW2_IN_PUBLIC", True):
+            public, decided = mister_fritz._per_user_tools("discord-1", **_GUILD)
+        self.assertIn("gw2_account", public)
+        self.assertNotIn("gw2_trading_post", public)
+        self.assertNotIn("gw2_trading_post", decided)
+        self.assertIn("gw2_trading_post", mister_fritz._per_user_tools("discord-1", **_DM)[0])
+
     def test_registering_again_is_a_new_tool_set(self):
         self.save(permissions=("account",))
         tools, _, _ = self.offered(**_DM)
@@ -2087,7 +2099,7 @@ class TestTheGateInTheExecutor(_ExecutorCase):
         rebuilt, _, _ = self.offered(**_DM)
         self.assertEqual(rebuilt, first)
         [key] = [k for k in mister_fritz._AGENT_CACHE if k[2] == "discord-1" and len(k[4]) > 1][-1:]
-        self.assertEqual(key[4], ("gw2_account", "gw2_wallet", "gw2_prices",
+        self.assertEqual(key[4], ("gw2_account", "gw2_wallet", "gw2_prices", "gw2_trading_post",
                                   ("gw2", gw2_store.status("discord-1").rev)))
 
     def test_two_people_in_one_channel_never_share(self):
@@ -2142,7 +2154,7 @@ class TestTheGateInTheExecutor(_ExecutorCase):
                 patch.object(fritz_utils, "COMPANION_TOKEN", "a-test-token"), \
                 patch.object(fritz_utils, "ADMIN_PANEL_PASSWORD", "a-test-password"):
             self.assertEqual(set(mister_fritz._per_user_tools("discord-1", surface="desk", private=True)[0]),
-                             {"desk_note", "gw2_account", "gw2_wallet", "gw2_prices"})
+                             {"desk_note", "gw2_account", "gw2_wallet", "gw2_prices", "gw2_trading_post"})
             for broken in ((gw2_store, "status"), (gw2_store, "usable"), (gw2_tools, "make_gw2_tools"),
                            (gw2_tools, "gate")):
                 with self.subTest(broken=broken[1]), \
@@ -2165,7 +2177,7 @@ class TestTheGateInTheExecutor(_ExecutorCase):
         self.assertEqual(mister_fritz._per_user_tools("discord-1", **_GUILD), ({}, ()))
         self.assertEqual(mister_fritz._per_user_tools("discord-1"), ({}, ()))
         tools, decided = mister_fritz._per_user_tools("discord-1", **_DM)
-        self.assertEqual(decided, ("gw2_account", "gw2_wallet", "gw2_prices",
+        self.assertEqual(decided, ("gw2_account", "gw2_wallet", "gw2_prices", "gw2_trading_post",
                                    ("gw2", gw2_store.status("discord-1").rev)))
         self.assertTrue(mister_fritz._gw2_open(decided))
         self.assertFalse(mister_fritz._gw2_open(("desk_note",)))

@@ -543,6 +543,7 @@ TOOL_NOTICES = {
     "gw2_legendary": "🗡️ Reckoning how far you are from that legendary.",
     "gw2_goal": "🎯 Seeing to your Guild Wars 2 goal.",
     "gw2_achievements": "🏆 Looking over your Guild Wars 2 achievements.",
+    "gw2_trading_post": "📜 Looking over your Trading Post orders.",
     "list_directory": "🗂️ Surveying the workspace.",
     "read_file": "📖 Reading the file.",
     "write_file": "✒️ Setting it down in writing.",
@@ -574,6 +575,7 @@ TOOL_ACTS: dict[str, str] = {
     "gw2_legendary": "read",
     "gw2_goal": "write",
     "gw2_achievements": "read",
+    "gw2_trading_post": "read",
     "list_directory": "read",
     "read_file": "read",
     "write_file": "write",
@@ -1027,7 +1029,7 @@ def _per_user_tools(user_id: str, *, surface: str | None = None,
         if fritz_utils.GW2_ENABLED and user_id and gw2_tools.gate(surface, private):
             row = gw2_store.status(user_id)
             if gw2_store.usable(row):
-                added = gw2_tools.make_gw2_tools(user_id, row.permissions)
+                added = gw2_tools.make_gw2_tools(user_id, row.permissions, private=private is True)
                 opened = (*added, (GW2_GATE, row.rev))
                 tools.update(added)
                 decided += opened

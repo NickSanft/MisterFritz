@@ -153,6 +153,11 @@ class Refused(GW2Error):
     words = "ArenaNet refused that request."
 
 
+class PageOutOfRange(Refused):
+    """400 "page out of range": a page past a collection's end, which an
+    empty collection's page 0 is (plans/21, A5)."""
+
+
 @dataclass(frozen=True)
 class Answer:
     data: object
@@ -228,6 +233,8 @@ def _error(status: int, text: str, path: str) -> GW2Error:
             return TooFew()
         if text.startswith("errbadparam") and path.startswith("/v2/commerce/exchange"):
             return BadAmount()
+        if text.startswith("page out of range"):
+            return PageOutOfRange()
     if status == 403 and "scope" in text:
         return ScopeMissing(tuple(word for word in re.findall(r"[a-z]+", text)
                                   if word in fritz_utils.GW2_SCOPES))

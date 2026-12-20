@@ -864,7 +864,7 @@
     { "unit": "celsius" },
     { "gw2": true }
   ],
-  "gw2Permissions": ["account", "characters", "inventories", "builds", "progression", "unlocks", "wallet"],
+  "gw2Permissions": ["account", "characters", "inventories", "builds", "progression", "unlocks", "wallet", "tradingpost"],
   "bringSamples": {
     "none": { "found": null, "bringing": null, "failed": null, "brought": false },
     "notHis": { "found": null, "bringing": null, "failed": "He has kept nothing in that folder.", "brought": false },

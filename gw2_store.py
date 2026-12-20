@@ -1030,9 +1030,10 @@ RECOMMENDED = {
     "progression": "achievements, masteries and the Wizard's Vault",
     "unlocks": "skins, dyes and the rest of your unlocks",
     "wallet": "your wallet",
+    "tradingpost": "your Trading Post orders and sales",
 }
 # Granted by some keys, used by nothing of Fritz's.
-UNUSED = ("guilds", "pvp", "tradingpost", "wvw")
+UNUSED = ("guilds", "pvp", "wvw")
 # Before the one retry of a tokeninfo that says "invalid key": ArenaNet says
 # it of valid keys at random.
 INVALID_KEY_RETRY_S = 2.0

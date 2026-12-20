@@ -184,11 +184,18 @@ class TestEveryAnswerIsMapped(ClientTestCase):
                               gw2_client.Refused)
 
     def test_any_other_refusal_is_fritzs_bug(self):
-        for status, body in ((400, {"text": "page out of range"}), (403, {"text": "forbidden"}),
-                             (400, {"text": f"no such thing as {SENTINEL}"})):
+        for status, body in ((403, {"text": "forbidden"}), (400, {"text": f"no such thing as {SENTINEL}"})):
             with self.subTest(status=status, body=body), self.assertLogs("gw2_client", "WARNING") as logs:
                 self.assertIsInstance(self.raised(_reply(status, body)), gw2_client.Refused)
             self.assertNotIn(SENTINEL.lower(), " ".join(logs.output).lower())
+
+    def test_a_page_past_the_end(self):
+        """Expected of an empty list's page 0 (plans/21, A5): a refusal,
+        but not Fritz's bug, so not logged."""
+        with self.assertNoLogs("gw2_client", "WARNING"):
+            error = self.raised(_reply(400, {"text": "page out of range. Use page values 0 - -1."}))
+        self.assertIsInstance(error, gw2_client.PageOutOfRange)
+        self.assertIsInstance(error, gw2_client.Refused)
 
     def test_nothing_by_that_id(self):
         self.assertIsInstance(self.raised(_reply(404, {"text": "no such id"}), path="/v2/characters/Nobody"),

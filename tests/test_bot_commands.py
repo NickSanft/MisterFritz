@@ -916,7 +916,8 @@ class TestGuildWars2Registration(ArenaNetCase, unittest.IsolatedAsyncioTestCase)
                          {"register", "status", "forget", "account", "characters", "equip", "masteries", "vault",
                           "unlocks", "wallet", "find", "price", "exchange",     # the data commands: G7
                           "legendary", "goal",                                  # plans/16, L2 and L5
-                          "achievements", "today"})                             # plans/21, A2 and A3
+                          "achievements", "today",                              # plans/21, A2 and A3
+                          "tradingpost"})                                       # plans/21, A5
         for command in (cog.gw2, *cog.gw2.commands):
             self.assertLessEqual(len(command.description), 100)
         form = bot_commands._GW2KeyForm()

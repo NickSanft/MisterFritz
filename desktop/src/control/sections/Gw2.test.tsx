@@ -260,7 +260,7 @@ describe("the first run's Guild Wars 2", () => {
     const { view, openPage } = step();
     const list = view.getByRole("list", { name: "What to do there" });
     for (const p of fixture.gw2Permissions) expect(list).toHaveTextContent(new RegExp(`\\b${p}\\b`));
-    expect(list).toHaveTextContent(/unlocks and wallet\. A key can only read/);
+    expect(list).toHaveTextContent(/unlocks, wallet and tradingpost\. A key can only read/);
     expect(openPage).not.toHaveBeenCalled();
     openPage.mockResolvedValueOnce("No browser.");
     fireEvent.click(view.getByRole("button", { name: "Open" }));
