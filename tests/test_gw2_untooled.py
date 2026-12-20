@@ -30,6 +30,14 @@ class TestWhatTheirWordsAsk(unittest.TestCase):
     def topics(self, text, in_talk=False, offered=_OFFERED):
         return [name for name, _ in gw2_tools.topics(text, offered, in_talk)]
 
+    def test_by_name_alone(self):
+        def named(text):
+            return [name for name, _ in gw2_tools.topics(text, _OFFERED, True, weak=False)]
+        self.assertEqual(self.topics("Is that more than 10 gold?", in_talk=True), ["gw2_wallet"])
+        self.assertEqual(named("Is that more than 10 gold?"), [])
+        self.assertEqual(named("How much gold do I have in GW2?"), [])
+        self.assertEqual(named("What else is in my delivery box, and my gold?"), ["gw2_trading_post"])
+
     def test_the_two_from_the_live_try(self):
         self.assertEqual(self.topics("Could you tell me what my open items are to sell?", in_talk=True),
                          ["gw2_trading_post"])
@@ -269,6 +277,38 @@ class TestTheTurn(_ExecutorCase):
         gw2_tools.note_asked("discord-1", "/gw2 wallet")
         runs, _, _ = self.turn(_ends(AIMessage(content=_READ)), said=said)
         self.assertIn("Guild Wars 2: nothing of their account", self.system(runs.given[0]))
+
+    def test_a_follow_up_answered_from_the_answer_in_view(self):
+        """Of a part not asked by name, with a Guild Wars 2 answer in view: a
+        reply from it stands, no tool called (the probe asked it again in
+        every run); one giving a figure it wasn't shown is asked again, as
+        is one of a part asked by name, and one with no answer in view."""
+        box = "Waiting in your delivery box: 12 gold, 34 silver, 56 copper and 6 items, sir."
+        in_view = [HumanMessage(content="What is in my delivery box?", id="h0"),
+                   AIMessage(content=box, additional_kwargs={"ts": mister_fritz._now_iso(), "gw2": True})]
+
+        def ends(before, said, reply):
+            return [("values", {"messages": [SystemMessage(content="persona"), *before,
+                                             HumanMessage(content=said, id="h1"), AIMessage(content=reply)]})]
+        said = "Is that more than 10 gold?"
+        for asked, reply in ((said, "Indeed, sir: 12 gold, 34 silver and 56 copper, and 6 items besides."),
+                             (said, "It is, by a margin of two gold."), (said, "It is: 2 gold more than 10 gold."),
+                             ("Is that more than 10 gold in Guild Wars 2?", "It is, sir.")):    # the game is no part
+            with self.subTest(stands=(asked, reply)):
+                runs, out, counted = self.turn(ends(in_view, asked, reply), said=asked, before=in_view)
+                self.assertEqual((len(runs.given), out["messages"][-1].content), (1, reply))
+                self.assertNotIn("agent.gw2_untooled", counted)
+        for before, asked, reply in ((in_view, said, "It holds 1,920 gold, sir."),
+                                     (in_view, said, "It holds 12 gold and 9 items, sir."),
+                                     (in_view, "What else is in my delivery box?", box),
+                                     ([], "How much gold do I have?", "Nothing, sir.")):
+            if not before:
+                gw2_tools.note_asked("discord-1", "/gw2 tradingpost")     # the talk, with no answer in view
+            with self.subTest(asked_again=(asked, reply)), self.assertLogs(mister_fritz.logger, "WARNING"):
+                runs, out, counted = self.turn(ends(before, asked, reply), _ends(*_TOOL, AIMessage(content=_READ)),
+                                               said=asked, before=before)
+                self.assertEqual((len(runs.given), out["messages"][-1].content), (2, _READ))
+                self.assertIn("agent.gw2_untooled", counted)
 
     def test_not_for_a_reminder(self):
         runs, _, _ = self.turn(_ends(AIMessage(content=_MADE_UP)), surface="scheduler")

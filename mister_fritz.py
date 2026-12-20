@@ -977,19 +977,33 @@ def _answered_untooled(final_state) -> bool:
     return not any(isinstance(m, ToolMessage) for m in messages[start:])
 
 
-def _unsourced_coin(final_state) -> list[str]:
-    """The sums of coin in the reply the agent's run ended on that nothing
-    it was shown gives (gw2_tools.unsourced_coin): not the system prompt
-    (their memories, his desk note), what was said up to the person's turn
-    and in it, nor a tool's answer since. Its own words since are none: a
-    figure it made up as it called a tool is no source."""
+def _what_it_was_shown(final_state) -> tuple[str, list[str]] | None:
+    """The reply of words the agent's run ended on, and what it was shown:
+    the system prompt (their memories, his desk note), what was said up to
+    the person's turn and in it, and a tool's answer since. Its own words
+    since are none: a figure it made up as it called a tool is no source.
+    None for a run that ended on no such reply."""
     messages = (final_state or {}).get("messages") or []
     if not messages or not isinstance(messages[-1], AIMessage) or messages[-1].tool_calls:
-        return []
+        return None
     start = next((i + 1 for i in range(len(messages) - 1, -1, -1) if isinstance(messages[i], HumanMessage)), 0)
     sources = [_chunk_text(m) for m in messages[:start]]
     sources += [_chunk_text(m) for m in messages[start:-1] if isinstance(m, ToolMessage)]
-    return gw2_tools.unsourced_coin(_chunk_text(messages[-1]), sources)
+    return _chunk_text(messages[-1]), sources
+
+
+def _unsourced_coin(final_state) -> list[str]:
+    """The sums of coin in that reply that nothing it was shown gives
+    (gw2_tools.unsourced_coin)."""
+    shown = _what_it_was_shown(final_state)
+    return [] if shown is None else gw2_tools.unsourced_coin(*shown)
+
+
+def _unshown(final_state) -> list[str]:
+    """The sums of coin and other figures in that reply that nothing it
+    was shown gives (gw2_tools.unshown)."""
+    shown = _what_it_was_shown(final_state)
+    return [] if shown is None else gw2_tools.unshown(*shown)
 
 
 # What a reply cut short carries into the checkpoint, so the summariser and the
@@ -1488,10 +1502,12 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # is the talk with an answer in view, a /gw2 command just run, or what
     # they asked in exchanges since left out (_just_asked).
     gw2_topics: list = []
+    gw2_by_name = False
     if (gw2_open and metadata.get("surface") != "scheduler" and messages
             and isinstance(messages[-1], HumanMessage)):
         gw2_topics = gw2_tools.topics(_chunk_text(messages[-1]), per_user,
                                       turn_flags.gw2_in_view or bool(asked or just_asked))
+        gw2_by_name = bool(gw2_tools.topics(_chunk_text(messages[-1]), per_user, False, weak=False))
         if gw2_topics:
             turn_flags.gw2_topic = True
             system_prompt = system_prompt + "\n\n" + GW2_TOPIC_NOTE.format(parts=_gw2_parts(gw2_topics))
@@ -1645,11 +1661,18 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # more, that reply left out, to call the tool. Should that fail, the
     # reply stands, shown as it was written, and what the failed run set is
     # undone: it is no tool's answer. Once a turn, after any other asking
-    # again.
+    # again. A follow-up of a part not asked by name ("is that more than 10
+    # gold?") may be answered from a Guild Wars 2 answer still in view, as
+    # GW2_TOPIC_NOTE says: a reply giving no figure it wasn't shown stands
+    # (the probe: asked again in every run, and answered so again).
+    # _answered_untooled comes last, so it is asked only of a reply then
+    # asked again: scripts/probe_tools.py keeps what it finds as dropped.
     stopped = cancel_event is not None and cancel_event.is_set()
     gw2_asked_again = False
     if (gw2_topics and not asked_again and not interrupted and not stopped
-            and not bound_hit and not turn_flags.gw2_ran and _answered_untooled(final_state)):
+            and not bound_hit and not turn_flags.gw2_ran
+            and not (turn_flags.gw2_in_view and not gw2_by_name and not _unshown(final_state))
+            and _answered_untooled(final_state)):
         gw2_asked_again = True
         METRICS.increment("agent.gw2_untooled")
         logger.warning("the model answered of Guild Wars 2 (%s) with no tool; asked once more",

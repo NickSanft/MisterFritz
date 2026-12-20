@@ -26,6 +26,23 @@ _SLIP = "[mood:dry] 25 Globs of Ectoplasm at 27 silver, and 10 Vials of Powerful
 _RIGHT = "[mood:dry] 25 Globs of Ectoplasm at 27 silver, and 10 Vials of Powerful Blood at 4 gold, 10 silver each."
 
 
+class TestUnshown(unittest.TestCase):
+    BOX = "Waiting in your trading post's delivery box: 12 gold, 34 silver, 56 copper and 6 items"
+
+    def test_figures_and_sums(self):
+        unshown = gw2_tools.unshown
+        self.assertEqual(unshown("12 gold, 34 silver, 56 copper and 6 items, sir.", [self.BOX]), [])
+        self.assertEqual(unshown("It is: 2 gold more than the 10 gold you said.", [self.BOX, "more than 10 gold?"]),
+                         [])
+        self.assertEqual(unshown("1,920 gold and 9 items, then 9 more", [self.BOX]), ["1,920 gold", "9"])
+        self.assertEqual(unshown("Karma: 1,234,567, or 1234567", ["You have 1,234,567 Karma"]), [])
+        self.assertEqual(unshown("In Guild Wars 2, **6** items", [self.BOX]), [])
+        self.assertEqual(unshown("250 Gold Ore, and 4.5 of them", [self.BOX]), ["250", "4.5"])
+        self.assertEqual(unshown("12,5 or v.5 or 12.", [self.BOX]), [])
+        self.assertEqual(unshown("1,2345", ["1,234"]), [])            # no figure begins in another
+        self.assertEqual(unshown("", [self.BOX]), [])
+
+
 class TestCoinSums(unittest.TestCase):
 
     def test_a_line_ends_the_sum(self):

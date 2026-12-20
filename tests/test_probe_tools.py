@@ -183,7 +183,7 @@ class TestARun(unittest.TestCase):
                                   capture_output=True, text=True, timeout=300)
             self.assertEqual(done.returncode, 0, done.stderr[-3000:])
             rows = {row["case"]: row for row in map(json.loads, out.read_text(encoding="utf-8").splitlines())}
-        self.assertIn("3/6 turns passed; asked again 4 times.", done.stdout)
+        self.assertIn("3/6 turns passed; asked again 3 times.", done.stdout)
         self.assertIn("sums no tool gave: 10 silver", done.stdout)
         # Its row: passed 0 of 1, the right tool 1 of 1, asked again once.
         self.assertRegex(done.stdout, r"(?m)^selling_in_talk\s+0/1\s+1/1\s+1\s")
@@ -208,7 +208,10 @@ class TestARun(unittest.TestCase):
         blurted = rows["selling_cold"]
         self.assertEqual((blurted["passed"], blurted["right_tool"], blurted["unsourced"]), (False, True, ["777"]))
         self.assertNotIn("777", blurted["reply"])
-        self.assertTrue(rows["follow_up"]["passed"])
+        # Answered from the delivery box's answer in view, with no tool: it
+        # stands, not asked again.
+        self.assertEqual((rows["follow_up"]["passed"], rows["follow_up"]["counted"], rows["follow_up"]["dropped"]),
+                         (True, {}, []))
         self.assertEqual((rows["everyday_cold"]["passed"], rows["everyday_cold"]["counted"]), (True, {}))
 
 

@@ -361,6 +361,23 @@ def coin_sums(text: str, shorthand: bool = False) -> list[tuple[str, int, float,
     return [(" ".join(text[r["start"]:r["end"]].split()), r["copper"], r["near"], r["rough"]) for r in runs]
 
 
+# A figure: 1,234,567 or 4.5, not the 5 of "12,5" nor of "v.5".
+_FIGURE = re.compile(r"(?<![\d.,])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
+
+
+def unshown(said: str, sources) -> list[str]:
+    """What `said` gives that none of `sources` does: each sum of coin
+    unsourced_coin finds, then each other figure none of theirs is (its
+    commas aside), in order, once each. The 2 of Guild Wars 2 is none."""
+    made_up = unsourced_coin(said, sources)
+    theirs = {f.replace(",", "") for source in sources for f in _FIGURE.findall(source or "")}
+    rest = _COIN_SUM.sub(" ", re.sub(r"[*_`]+", "", _THE_GAME_2.sub(" ", said or "")))
+    for figure in _FIGURE.findall(rest):
+        if figure.replace(",", "") not in theirs and figure not in made_up:
+            made_up.append(figure)
+    return made_up
+
+
 def unsourced_coin(said: str, sources) -> list[str]:
     """The sums of coin `said` gives that none of `sources` does, nor is
     worked out from them, in order, once each. Worked out: so many of one
@@ -3731,14 +3748,15 @@ _A_QUESTION = re.compile(r"\?|^\W*(?:what|what's|whats|how|can|could|would|will|
 TOPICS_NAMED = 2     # parts named in one note
 
 
-def topics(text, offered, in_talk: bool) -> list[tuple[str, str]]:
+def topics(text, offered, in_talk: bool, *, weak: bool = True) -> list[tuple[str, str]]:
     """The parts of their own account `text` asks about, as (tool, what it
     is called), for the tools `offered` this turn alone, at most
     TOPICS_NAMED, those strong words name first. Weak words count
-    `in_talk` (or with the game named), and in a question."""
+    `in_talk` (or with the game named), and in a question; never with
+    `weak` False (the parts asked about by name)."""
     if not isinstance(text, str):
         return []
-    weak_too = (in_talk or bool(_THE_GAME.search(text))) and bool(_A_QUESTION.search(text))
+    weak_too = weak and (in_talk or bool(_THE_GAME.search(text))) and bool(_A_QUESTION.search(text))
     offered_words = [topic for topic in _TOPIC_WORDS if topic[0] in offered]
     strong = [(name, what) for name, what, words, _ in offered_words if words.search(text)]
     weak = [(name, what) for name, what, words, other in offered_words
