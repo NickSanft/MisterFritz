@@ -933,8 +933,9 @@ GW2_UNTOOLED = ("(A note from the system, not the person: you answered without c
 # nothing it was shown gives, once (executor), with that reply left out:
 # {sums} names each, quoted.
 GW2_COIN = ("(A note from the system, not the person: your answer gave {sums}, which no tool's answer gives, "
-            "nor anything said. Answer again from what the tools said, each sum of coin whole, as they wrote "
-            "it; for one you worked out from them, say how.)")
+            "nor anything said. Answer them as if for the first time, from what the tools said, each sum of "
+            "coin whole as they wrote it (for one you work out from them, say how), and say nothing of this "
+            "note nor of any answer before.)")
 
 
 def _gw2_parts(found) -> str:

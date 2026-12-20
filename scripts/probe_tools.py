@@ -20,7 +20,8 @@ model's requests to Ollama. Each turn is judged:
 
 It counts too the turns the brain asked once more: the model answered with
 no tool (agent.gw2_untooled, mister_fritz.GW2_UNTOOLED), or gave a sum of
-coin no tool gave (agent.gw2_coin, mister_fritz.GW2_COIN).
+coin no tool gave (agent.gw2_coin, mister_fritz.GW2_COIN); each reply so
+dropped, never shown, is kept with its turn ("dropped").
 
 It runs on a copy of the tracked files, made in a temporary folder and
 removed after: no .env, no databases, nothing of yours read or written. So
@@ -382,11 +383,27 @@ def setup(tree: Path, host: str, model: str | None):
 
     made = mister_fritz._agent_middleware
     mister_fritz._agent_middleware = lambda: [Noter(), *made()]
+    # The replies the brain drops to ask again, as it decides to.
+    untooled, unsourced_coin = mister_fritz._answered_untooled, gw2_tools.unsourced_coin
+
+    def answered_untooled(final_state):
+        dropped = untooled(final_state)
+        if dropped:
+            DROPPED.append({"why": "untooled", "reply": mister_fritz._chunk_text(final_state["messages"][-1])[:600]})
+        return dropped
+
+    def unsourced(said, sources):
+        sums = unsourced_coin(said, sources)
+        if sums:
+            DROPPED.append({"why": "coin", "reply": said[:600], "sums": sums})
+        return sums
+    mister_fritz._answered_untooled, gw2_tools.unsourced_coin = answered_untooled, unsourced
     mister_fritz._AGENT_CACHE.clear()
     return mister_fritz, gw2_tools, sand
 
 
 CALLS: list[dict] = []
+DROPPED: list[dict] = []
 COUNTED = ("agent.gw2_untooled", "agent.gw2_untooled_failed", "agent.gw2_coin", "agent.gw2_coin_failed",
            "agent.empty_reply", "agent.tool_call_unread", "agent.recursion_limit")
 AGAIN = ("agent.gw2_untooled", "agent.gw2_coin")      # the turns asked once more of Guild Wars 2
@@ -397,6 +414,7 @@ def ask(mf, text: str, thread: str):
     (each part of the answer as it stood last, as half a figure is not one),
     his reply, and the tools he called."""
     CALLS.clear()
+    DROPPED.clear()
     shown: list[str] = []
 
     def show(delta, accumulated, restart=False):
@@ -436,6 +454,7 @@ def run_case(mf, gw2_tools, case: dict, i: int) -> dict:
         shown, reply, calls = ask(mf, case["prompt"], thread)
     except Exception as e:             # the turn failed outright
         shown, reply, calls, error = [], "", list(CALLS), f"{type(e).__name__}: {str(e)[:200]}"
+    dropped = list(DROPPED)
     secs = time.perf_counter() - t0
     after = mf.METRICS.snapshot()["counters"]
     sources += [c["said"] for c in calls]
@@ -446,7 +465,7 @@ def run_case(mf, gw2_tools, case: dict, i: int) -> dict:
             "counted": {k: after.get(k, 0) - counters.get(k, 0) for k in COUNTED if after.get(k, 0) - counters.get(k, 0)},
             "calls": [{"name": c["name"], "args": c["args"], "error": c["error"], "said": c["said"][:600]}
                       for c in calls],
-            "reply": reply[:1500]}
+            "dropped": dropped, "reply": reply[:1500]}
 
 # ------------------------------------------------------------- the reports
 

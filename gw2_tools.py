@@ -365,9 +365,10 @@ def unsourced_coin(said: str, sources) -> list[str]:
     (a number they say), two added or one taken from another, and, where
     `said` speaks of fees, any of those less the trading post's. One rounded to its own last coin is
     given ("12 gold" for 12 gold, 34 silver; "13 gold" for 12 gold, 60
-    silver), and a rough one to its own roughness ("about 2,300 gold");
-    "10 silver" for 4 gold, 10 silver is not (plans/21, the probe of
-    Gemma 4)."""
+    silver), a rough one to its own roughness ("about 2,300 gold"), and
+    the rest of the sum before it ("456 gold, along with 78 silver and 90
+    copper"); "10 silver" for 4 gold, 10 silver is not (plans/21, the
+    probe of Gemma 4)."""
     known = [copper for source in sources for _, copper, _, _ in coin_sums(source, shorthand=True)]
     counts = {n for source in sources for n in (int(f.replace(",", "")) for f in re.findall(r"\d[\d,]*", source or ""))
               if 2 <= n <= 100_000}
@@ -377,10 +378,15 @@ def unsourced_coin(said: str, sources) -> list[str]:
     if _FEES_SAID.search(said or ""):
         worked |= {round(k * fee) for k in worked for fee in _AFTER_FEES}
     worked = sorted(worked)
-    made_up: list[str] = []
-    for written, copper, near, rough in coin_sums(said):
+
+    def given(copper: int, near: float, rough: bool) -> bool:
         first = bisect.bisect_right(worked, copper - (near if rough else near / 2))
-        if written not in made_up and not (first < len(worked) and worked[first] < copper + near):
+        return first < len(worked) and worked[first] < copper + near
+    sums = coin_sums(said)
+    made_up: list[str] = []
+    for i, (written, copper, near, rough) in enumerate(sums):
+        if (written not in made_up and not given(copper, near, rough)
+                and not (i and given(sums[i - 1][1] + copper, near, rough))):
             made_up.append(written)
     return made_up
 

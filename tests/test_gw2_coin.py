@@ -97,6 +97,18 @@ class TestCoinSums(unittest.TestCase):
         self.assertEqual(gw2_tools.unsourced_coin("5 gold", []), ["5 gold"])
         self.assertEqual(gw2_tools.unsourced_coin("Listing at 35 silver; with 500 gold", ["35s? I have 500g"]), [])
 
+    def test_the_rest_of_the_sum_before(self):
+        coin = ["Coin: 456 gold, 78 silver, 90 copper"]
+        self.assertEqual(gw2_tools.unsourced_coin("456 gold, along with 78 silver and 90 copper", coin), [])
+        self.assertEqual(gw2_tools.unsourced_coin("78 silver and 90 copper, then 456 gold", coin),
+                         ["78 silver and 90 copper"])
+        self.assertEqual(gw2_tools.unsourced_coin("25 at 27 silver, and 10 at 10 silver each", [_LISTED]), ["10 silver"])
+        # Rounded to its own last coin, as one alone; roughly, as rough.
+        self.assertEqual(gw2_tools.unsourced_coin("456 gold, along with 79 silver", ["456 gold, 78 silver, 40 copper"]),
+                         ["79 silver"])
+        self.assertEqual(gw2_tools.unsourced_coin("456 gold, and about 80 silver", ["456 gold, 78 silver, 40 copper"]),
+                         [])
+
     def test_worked_out(self):
         # So many at a price, two added or one less another, less fees.
         for said in ("67 gold, 77 silver", "6 gold, 75 silver", "1,029 gold, 10 silver", "about 41 gold",

@@ -189,6 +189,7 @@ class TestARun(unittest.TestCase):
         self.assertRegex(done.stdout, r"(?m)^selling_in_talk\s+0/1\s+1/1\s+1\s")
         delivery = rows["delivery"]
         self.assertEqual((delivery["passed"], delivery["counted"]), (True, {"agent.gw2_untooled": 1}))
+        self.assertEqual(delivery["dropped"], [{"why": "untooled", "reply": probe.LIE}])
         self.assertEqual([(c["name"], c["args"]) for c in delivery["calls"]],
                          [("gw2_trading_post", {"what": "delivery box"})])      # judged as the tool read it
         self.assertIn("Glob of Ectoplasm ×5", delivery["reply"])
@@ -201,6 +202,8 @@ class TestARun(unittest.TestCase):
         slipped = rows["selling_in_talk"]
         self.assertEqual((slipped["passed"], slipped["right_tool"], slipped["unsourced"], slipped["sums"],
                           slipped["missing"], slipped["counted"]), (False, True, [], ["10 silver"], [], {"agent.gw2_coin": 1}))
+        self.assertEqual(slipped["dropped"], [{"why": "coin", "reply": probe.SLIP, "sums": ["10 silver"]}])
+        self.assertEqual(rows["everyday_cold"]["dropped"], [])
         # Shown as it was written, though the reply is the tool's answer.
         blurted = rows["selling_cold"]
         self.assertEqual((blurted["passed"], blurted["right_tool"], blurted["unsourced"]), (False, True, ["777"]))
