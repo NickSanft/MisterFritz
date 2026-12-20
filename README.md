@@ -682,6 +682,27 @@ The test suite covers:
 - `mister_fritz` — history window trimming, executor inputs, token-delta streaming, off-path summarisation, memory-key slugs
 - `document_engine` — `VECTORSTORE_LOCK` held during ingest, `_SHUTDOWN_SENTINEL` exits worker, `shutdown()` idempotency
 
+### Does the model use its tools?
+
+The tests script the model, so they cannot show what the real one does with a
+question. `scripts/probe_tools.py` can: it puts a set of messages, most about a
+Guild Wars 2 account, through the brain's real turn on the code's default
+model (gemma4-fritz, or `--model`), with ArenaNet answered from a made-up account, and
+judges each one. Did it call the tool that reads what was asked, as it should?
+Is every figure in the reply, and in what was shown while it was written, one a
+tool gave? Are the names it should give there? And is an ordinary message left
+alone? A figure he worked out (a sum, or "1.2 million") counts as one no tool
+gave, so look at those it lists.
+
+```bash
+python scripts/probe_tools.py --runs 3 --out probe.jsonl
+python scripts/probe_tools.py --summarize probe.jsonl
+```
+
+It runs on a temporary copy of the tracked files (no `.env`, no databases) and
+sends nothing anywhere but to Ollama. It needs the model, so CI runs it only on
+a scripted one (`--fake`, tests/test_probe_tools.py).
+
 `.github/workflows/ci.yml` runs on pushes to `master` (or `main`, which it also
 lists), on every pull request,
 on a nightly `schedule`, and on `workflow_dispatch` — not on every push to
