@@ -4,6 +4,8 @@
 
 _Written 18 December 2026, from the tree at `2489f29`. The owner asked how GW2 Efficiency can show achievements and other parts of an account that Fritz can't yet, and asked for a plan for a future phase. The answer comes first; the slices are A1–A6 (A for account). Plan 14's build conventions hold (build plan § 0): tests and mutants in scratch, one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
 
+_Started 19 December 2026: the owner said to go on with the next work, leaving the seven questions unanswered, so every default was taken, as their standing preference asks (below). A6 still waits on their say._
+
 ---
 
 ## Goal
@@ -181,7 +183,7 @@ This is a real change from plan 15, where he keeps no account data at rest and n
 | A5 | `gw2_trading_post`: orders, 90 days of sales and purchases, the delivery box | S–M |
 | A6 | History, only if chosen | M |
 
-**Order:** A1 then A2. After them A3, A4 and A5 are independent, in that order unless the owner says otherwise. A6 comes last and only if chosen (question 2). The whole plan comes after plan 18, with plan 20's tour before or after it on the owner's say (question 1).
+**Order:** A1 then A2. After them A3, A4 and A5 are independent, in that order (question 3). A6 comes last and only if chosen (question 2). Plans 18 and 20 are built, so it starts now (question 1).
 
 **Tests** follow the GW2 suite's habit. They use recorded answers, never a real request: tables for matching names, the `nearest` order and the total of points (with repeats and `point_cap`), with bits hidden once done, ids the index doesn't know, and a key missing *progression* or *tradingpost*. The gate tests cover each new tool: private only, flagged, not in memory. Mutants on the counting.
 
@@ -206,15 +208,17 @@ This is a real change from plan 15, where he keeps no account data at rest and n
 5. **Today's answer is stale.** The game saves only now and then, so a boss killed a minute ago may not show. He says "as of the game's last save".
 6. **History (A6) changes what Fritz keeps.** It is the one slice that keeps account data at rest. Hence off by default, only on the owner's say, and under the key's rules.
 
-## Open questions for the owner
+## The questions, and the defaults taken (19 December 2026)
 
-1. **When:** after plan 18, with plan 20's tour before or after? *Default: plan 20 first, since it was asked first, then this plan.*
-2. **History (A6):** build it? *Default: not now; asked again once A5 is done.*
-3. **Which first after A2:** today's progress (A3), more unlocks (A4) or the trading post (A5)? *Default: A3, A4, A5.*
-4. **"Nearest to done":** leave out dailies, weeklies and repeatables? *Default: yes, unless asked for by name.*
-5. **The total of points:** show it with the warning, or not at all? *Default: show it, with the warning.*
-6. **The desk:** add achievements to the desk's Guild Wars 2 form? *Default: not in this plan; chat and Discord first.*
-7. **Trading post figures:** never shareable, even with `share:`? *Default: never shareable.*
+The owner said to go on with the next work without answering these, so each default was taken. Any of them can still be changed.
+
+1. **When:** after plan 18, with plan 20's tour before or after? **Default taken: plan 20 first, then this plan.** Both are built; this plan starts now.
+2. **History (A6):** build it? **Default taken: not now; asked again once A5 is done.**
+3. **Which first after A2:** today's progress (A3), more unlocks (A4) or the trading post (A5)? **Default taken: A3, A4, A5.**
+4. **"Nearest to done":** leave out dailies, weeklies and repeatables? **Default taken: yes, unless asked for by name.**
+5. **The total of points:** show it with the warning, or not at all? **Default taken: show it, with the warning.**
+6. **The desk:** add achievements to the desk's Guild Wars 2 form? **Default taken: not in this plan; chat and Discord first.**
+7. **Trading post figures:** never shareable, even with `share:`? **Default taken: never shareable.**
 
 ## Decisions to record (proposed for `DECISIONS.md`, continuing from 61)
 
@@ -232,4 +236,4 @@ This is a real change from plan 15, where he keeps no account data at rest and n
 
 ## Appendix: index entry for `plans/README.md`
 
-[21. Achievements, and the rest of what GW2 Efficiency shows](21-gw2-achievements.md) — how GW2 Efficiency shows more of an account. It uses the same public, read-only API, calls more of it, reads stored keys on a schedule for history, keeps its own copy of the public data, and counts across its users. The plan brings Fritz achievements (one, a category, the nearest to done, the total of points), today's and this week's progress, seven more unlocks, and the trading post, all through local indexes and under plan 15's gate. History is only if chosen. Slices A1–A6, after plan 18. Decisions 62–64 proposed.
+[21. Achievements, and the rest of what GW2 Efficiency shows](21-gw2-achievements.md) — how GW2 Efficiency shows more of an account. It uses the same public, read-only API, calls more of it, reads stored keys on a schedule for history, keeps its own copy of the public data, and counts across its users. The plan brings Fritz achievements (one, a category, the nearest to done, the total of points), today's and this week's progress, seven more unlocks, and the trading post, all through local indexes and under plan 15's gate. History is only if chosen. Slices A1–A6, after plan 18. Decisions 62–64 proposed. Started 19 December 2026 with every default taken.
