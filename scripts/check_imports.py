@@ -45,6 +45,7 @@ CORE = [
     "document_engine",
     "file_tools",
     "fritz_utils",
+    "gw2_achievements",
     "gw2_forge",
     "gw2_items",
     "gw2_legendary",

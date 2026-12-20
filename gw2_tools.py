@@ -53,6 +53,7 @@ import collections
 import dataclasses
 import logging
 import re
+import sqlite3
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -64,6 +65,7 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, tool
 
 import fritz_utils
+import gw2_achievements
 import gw2_client
 import gw2_forge
 import gw2_items
@@ -1750,9 +1752,33 @@ def _achievement(entry) -> gw2_legendary.Achievement | None:
 
 def _collections() -> tuple[tuple[gw2_legendary.Achievement, ...], bool]:
     """The achievements of LEGENDARY_CATEGORIES (public), and whether that
-    is all of them: kept a day when it is, and a few minutes when it isn't
-    (ArenaNet's random 404s drop a whole batch). When ArenaNet can't say,
-    none, and it is asked again next time."""
+    is all of them. From the achievement index once it is complete
+    (gw2_achievements, plan 21's A1), whose job this starts when it is due.
+    When the index is not complete, or not whole, ArenaNet is asked as well
+    (_collections_asked), and whichever is whole, or has more, is used."""
+    try:
+        gw2_achievements.kick()
+    except Exception as e:  # noqa: BLE001 - the job not starting costs this answer nothing
+        logger.warning("gw2: the achievement index's job did not start (%s)", type(e).__name__)
+    try:
+        held = gw2_achievements.in_categories(LEGENDARY_CATEGORIES)
+    except sqlite3.Error as e:
+        logger.warning("gw2: the achievement index could not be read (%s)", type(e).__name__)
+        held = None
+    if held is None:
+        return _collections_asked()
+    entries, whole = held
+    found = tuple(a for a in map(_achievement, entries) if a is not None)
+    if whole:
+        return found, True
+    return max((found, False), _collections_asked(), key=lambda got: (got[1], len(got[0])))
+
+
+def _collections_asked() -> tuple[tuple[gw2_legendary.Achievement, ...], bool]:
+    """The achievements of LEGENDARY_CATEGORIES, asked of ArenaNet, and
+    whether that is all of them: kept a day when it is, and a few minutes
+    when it isn't (ArenaNet's random 404s drop a whole batch). When ArenaNet
+    can't say, none, and it is asked again next time."""
     global _COLLECTIONS
     with _COLLECTIONS_LOCK:
         if _COLLECTIONS is not None and time.monotonic() < _COLLECTIONS[0]:

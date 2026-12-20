@@ -28,7 +28,8 @@ SCREAMING = re.compile(r"^[A-Z][A-Z0-9_]{2,}$")
 
 # SCREAMING_CASE first arguments that are not settings.
 NOT_SETTINGS = {
-    "COMMIT": "a SQL statement passed to sqlite3",
+    "BEGIN": "a SQL statement passed to sqlite3: gw2_achievements reads its index as one snapshot",
+    "COMMIT": "likewise",
     "ROLLBACK": "likewise",
     "PATH": "the OS variable the exec scrub always forces through, not a knob",
     "APPDATA": "Windows' own folder for programs' settings: GOOGLE_MCP_CREDENTIALS_DIR's default is in it",

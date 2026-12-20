@@ -16,6 +16,7 @@ except ImportError:  # python-telegram-bot before 20.8
 
 import brain_lock
 import google_mcp
+import gw2_achievements
 import gw2_items
 from fritz_utils import (
     CHROMA_DB_PATH,
@@ -140,9 +141,11 @@ def main():
     # The owner's Google (read-only), loaded on a thread of its own: nothing
     # unless GOOGLE_MCP_ENABLED.
     google_mcp.start()
-    # Guild Wars 2's item index, built or brought up to date on a thread of
-    # its own: nothing unless GW2_ENABLED and somebody has a key.
+    # Guild Wars 2's item and achievement indexes, each built or brought up
+    # to date on a thread of its own: nothing unless GW2_ENABLED and somebody
+    # has a key.
     gw2_items.start()
+    gw2_achievements.start()
     start_metrics_server()
     app = Application.builder().token(TELEGRAM_BOT_TOKEN).build()
     # New messages only: from v20 these filters also match an edit and a

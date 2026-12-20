@@ -6,12 +6,14 @@ behind httpx.MockTransport (test_gw2_item_tools.ItemToolsCase).
 import copy
 import datetime
 import logging
+import sqlite3
 import time
 import unittest
 from unittest.mock import patch
 
 import httpx
 
+import gw2_achievements
 import gw2_client
 import gw2_forge
 import gw2_legendary
@@ -19,6 +21,7 @@ import gw2_store
 import gw2_tools
 import mister_fritz
 
+from test_gw2_achievements import index_achievements  # noqa: E402
 from test_gw2_item_tools import ItemToolsCase  # noqa: E402
 from test_gw2_tools import _Flags, _ok  # noqa: E402
 
@@ -1852,6 +1855,98 @@ class TestASetAsTheGoal(SetsCase):
         self.assertEqual(self.call(self.tool("gw2_goal")), "Your Guild Wars 2 goal is the heavy Dawn Guard set.")
         self.assertEqual(self.plan(None), self.plan("dawn guard", weight="heavy"))
         self.assertTrue(self.plan(None).startswith("What the heavy Dawn Guard set takes"))
+
+
+class TestFromTheAchievementIndex(CollectionsCase):
+    """The collections read from the achievement index once it is complete
+    (plans/21-gw2-achievements.md, A1), and from ArenaNet until then."""
+
+    def asked_for_achievements(self) -> list[str]:
+        return [p for p in self.paths() if p in ("/v2/achievements", "/v2/achievements/categories")]
+
+    def test_read_from_the_index_once_complete(self):
+        said = self.plan("Sunblade")
+        gw2_tools._COLLECTIONS = None
+        self.requests.clear()
+        index_achievements(CATEGORIES, ACHIEVEMENTS)
+        self.assertEqual(self.plan("Sunblade"), said)
+        self.assertEqual(self.asked_for_achievements(), [])
+        self.assertIn("/v2/account/achievements", self.paths())
+        self.assertEqual(self.achievements_kicked, [True, True])
+        # Never kept beside it: the index is read each time.
+        self.assertIsNone(gw2_tools._COLLECTIONS)
+
+    def test_one_missing_from_the_index_is_asked_of_arenanet(self):
+        index_achievements(CATEGORIES, ACHIEVEMENTS[1:])
+        said = self.plan("Sunblade")
+        self.assertIn("- Sunblade I: The Experimental Daysword", said)
+        self.assertNotIn(gw2_tools.COLLECTIONS_SOME, said)
+        self.assertEqual(self.asked_for_achievements(), ["/v2/achievements/categories", "/v2/achievements"])
+        # One held but unusable is not missing: the index alone.
+        self.requests.clear()
+        index_achievements(CATEGORIES, [*ACHIEVEMENTS[1:], {"id": 101, "name": "Broken"}])
+        self.assertNotIn(gw2_tools.COLLECTIONS_SOME, self.plan("Sunblade"))
+        self.assertEqual(self.asked_for_achievements(), [])
+
+    def test_a_category_missing_from_the_index_is_asked_of_arenanet(self):
+        index_achievements(CATEGORIES[1:], ACHIEVEMENTS)
+        said = self.plan("Sunblade")
+        self.assertIn("- Sunblade I: The Experimental Daysword", said)
+        self.assertNotIn(gw2_tools.COLLECTIONS_SOME, said)
+
+    def test_missing_from_both_the_one_with_more(self):
+        index_achievements(CATEGORIES, ACHIEVEMENTS[1:])
+        self.answer("/v2/achievements", _ok(ACHIEVEMENTS[2:]))
+        said = self.plan("Sunblade").splitlines()
+        self.assertEqual(said[-2:], [gw2_tools.COLLECTIONS_SOME, SOURCE])
+        self.assertIn("- Sunblade II: The Perfected Daysword (for Dawnblade): 0 of 2 done.", "\n".join(said))
+        self.assertNotIn("- Sunblade I: The Experimental Daysword", "\n".join(said))
+
+    def test_missing_from_both_arenanet_s_when_it_has_more(self):
+        index_achievements(CATEGORIES, ACHIEVEMENTS[3:])
+        self.answer("/v2/achievements", _ok(ACHIEVEMENTS[1:]))
+        said = self.plan("Sunblade")
+        self.assertIn(gw2_tools.COLLECTIONS_SOME, said)
+        self.assertIn("- Sunblade II: The Perfected Daysword", said)
+        self.assertNotIn("- Sunblade I: The Experimental Daysword", said)
+
+    def test_the_index_s_part_when_arenanet_cannot_say(self):
+        index_achievements(CATEGORIES, ACHIEVEMENTS[1:])
+        self.answer("/v2/achievements/categories", httpx.Response(503, json={"text": "busy"}))
+        said = self.plan("Sunblade")
+        self.assertIn(gw2_tools.COLLECTIONS_SOME, said)
+        self.assertIn("- Sunblade II: The Perfected Daysword", said)
+
+    def test_arenanet_s_when_whole_though_the_index_has_more(self):
+        index_achievements(CATEGORIES, ACHIEVEMENTS[1:])
+        self.answer("/v2/achievements/categories", _ok([{"id": c, "achievements": []}
+                                                         for c in gw2_tools.LEGENDARY_CATEGORIES]))
+        said = self.plan("Sunblade")
+        self.assertNotIn(gw2_tools.COLLECTIONS_SOME, said)
+        self.assertNotIn("Collections on the way", said)
+
+    def test_an_index_never_completed_asks_arenanet(self):
+        index_achievements(CATEGORIES, ACHIEVEMENTS, complete=False)
+        self.plan("Sunblade")
+        self.assertEqual(self.asked_for_achievements(), ["/v2/achievements/categories", "/v2/achievements"])
+
+    def test_an_index_it_cannot_read_asks_arenanet(self):
+        with patch.object(gw2_achievements, "in_categories", side_effect=sqlite3.OperationalError("locked")), \
+                self.assertLogs("gw2_tools", "WARNING") as logged:
+            said = self.plan("Sunblade")
+        self.assertIn("Sunblade I: The Experimental Daysword", said)
+        self.assertEqual(logged.output, ["WARNING:gw2_tools:gw2: the achievement index could not be read "
+                                         "(OperationalError)"])
+        self.assertEqual(self.asked_for_achievements(), ["/v2/achievements/categories", "/v2/achievements"])
+
+    def test_a_job_that_does_not_start_costs_the_answer_nothing(self):
+        index_achievements(CATEGORIES, ACHIEVEMENTS)
+        with patch.object(gw2_achievements, "kick", side_effect=RuntimeError("can't start new thread")), \
+                self.assertLogs("gw2_tools", "WARNING") as logged:
+            said = self.plan("Sunblade")
+        self.assertIn("Sunblade I: The Experimental Daysword", said)
+        self.assertEqual(logged.output, ["WARNING:gw2_tools:gw2: the achievement index's job did not start "
+                                         "(RuntimeError)"])
 
 
 if __name__ == "__main__":

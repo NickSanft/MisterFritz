@@ -2,13 +2,15 @@
 
 A store of each test's own, ArenaNet behind httpx.MockTransport
 (test_gw2_tools.GW2Case), and an item index written straight into fritz.db,
-with the index's job stood in for (gw2_items.kick).
+with the index's job stood in for (gw2_items.kick), and the achievement
+index's too (gw2_achievements.kick).
 """
 from datetime import datetime, timezone
 from unittest.mock import patch
 
 import httpx
 
+import gw2_achievements
 import gw2_client
 import gw2_items
 import gw2_store
@@ -25,14 +27,16 @@ _TRADEABLE = (1, 4, 11, 33, 100, 101, 102, 103, 104, 105, 106)
 
 
 class ItemToolsCase(GW2Case):
-    """The index above, complete; the job's kick recorded, not run; prices
-    asked for afresh."""
+    """The index above, complete; the job's kick recorded, not run, and the
+    achievement index's; prices asked for afresh."""
 
     def setUp(self):
         super().setUp()
         self.kicked: list[bool] = []
+        self.achievements_kicked: list[bool] = []
         for target, name, value in ((gw2_tools, "_PRICES", {}), (gw2_tools, "_ARMORY_ITEMS", None),
-                                    (gw2_items, "kick", lambda: self.kicked.append(True) or False)):
+                                    (gw2_items, "kick", lambda: self.kicked.append(True) or False),
+                                    (gw2_achievements, "kick", lambda: self.achievements_kicked.append(True) or False)):
             patcher = patch.object(target, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)

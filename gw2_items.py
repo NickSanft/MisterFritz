@@ -41,6 +41,10 @@ few MB, all of it public.
   shortest.
 - **An id it lacks** (new since the last listing) is asked of ArenaNet by
   names(), and not kept: only a listing knows whether it trades.
+
+The listing and the fetching (_relist, _fetch) take the index they work on
+(_Index), so the achievement index (gw2_achievements, plan 21's A1) fills its
+table the same way.
 """
 from __future__ import annotations
 
@@ -51,6 +55,7 @@ import sqlite3
 import threading
 import time
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -108,10 +113,25 @@ _SCHEMA = (
 _LOCK = threading.Lock()
 _RUNNING = False
 _FAILED_AT: float | None = None
-# The last listing taken for one cut short (refresh): the same one again is
-# believed.
-_DOUBTED: tuple | None = None
+# The last listing taken for one cut short (_believed), by what it lists: the
+# same one again is believed.
+_DOUBTED: dict[str, tuple] = {}
 _CHECKED_AT: float | None = None
+
+
+@dataclass(frozen=True)
+class _Index:
+    """What the listing and the fetching need of an index: its table, the
+    table of ids ArenaNet would not give, the endpoint that lists them and
+    gives them, how a batch's answer is kept (the ids kept), and how the log
+    names it and them."""
+
+    rows: str
+    skipped: str
+    path: str
+    keep: Callable[[sqlite3.Connection, object], set[int]]
+    label: str
+    noun: str
 
 
 @dataclass(frozen=True)
@@ -230,19 +250,23 @@ def _keep(conn: sqlite3.Connection, entries) -> set[int]:
     return set(named)
 
 
-def _remember(conn: sqlite3.Connection, skipped, *, only: bool) -> None:
-    """`skipped` in gw2_items_skipped: as the whole of it when `only`."""
+ITEMS = _Index("gw2_items", "gw2_items_skipped", "/v2/items", _keep, "gw2 items", "items")
+
+
+def _remember(conn: sqlite3.Connection, skipped, *, only: bool, index: _Index = ITEMS) -> None:
+    """`skipped` in the index's table of them (gw2_items_skipped): as the
+    whole of it when `only`."""
     with _transaction(conn):
         if only:
-            conn.execute("DELETE FROM gw2_items_skipped")
-        conn.executemany("INSERT OR IGNORE INTO gw2_items_skipped (id) VALUES (?)", [(i,) for i in skipped])
+            conn.execute(f"DELETE FROM {index.skipped}")
+        conn.executemany(f"INSERT OR IGNORE INTO {index.skipped} (id) VALUES (?)", [(i,) for i in skipped])
 
 
-def _witnesses(conn: sqlite3.Connection, doubtful: set[int]) -> list[int]:
+def _witnesses(conn: sqlite3.Connection, doubtful: set[int], index: _Index = ITEMS) -> list[int]:
     """Up to WITNESSES items ArenaNet gave (held, this run's too) and not in
     doubt."""
     found: list[int] = []
-    for (item_id,) in conn.execute("SELECT id FROM gw2_items ORDER BY id"):
+    for (item_id,) in conn.execute(f"SELECT id FROM {index.rows} ORDER BY id"):
         if item_id not in doubtful:
             found.append(item_id)
             if len(found) == WITNESSES:
@@ -250,12 +274,12 @@ def _witnesses(conn: sqlite3.Connection, doubtful: set[int]) -> list[int]:
     return found
 
 
-def _still_up(witnesses: list[int]) -> None:
+def _still_up(witnesses: list[int], index: _Index = ITEMS) -> None:
     """Returns once ArenaNet gives one of `witnesses`; raises Unavailable when
     it gives none, or there are none to ask."""
     for item_id in witnesses:
         try:
-            gw2_client.get_many("/v2/items", [item_id], background=True)
+            gw2_client.get_many(index.path, [item_id], background=True)
         except gw2_client.Busy:
             raise
         except gw2_client.Unavailable:
@@ -264,7 +288,8 @@ def _still_up(witnesses: list[int]) -> None:
     raise gw2_client.Unavailable()
 
 
-def _fetch(conn: sqlite3.Connection, wanted: list[int], alone: list[int]) -> tuple[set[int], list[int]]:
+def _fetch(conn: sqlite3.Connection, wanted: list[int], alone: list[int],
+           index: _Index = ITEMS) -> tuple[set[int], list[int]]:
     """`wanted`'s items, asked for MAX_IDS at a time and kept batch by batch,
     then `alone`'s, one at a time: the ids kept, and those ArenaNet would not
     give even alone while it gave another, which become gw2_items_skipped. A
@@ -280,7 +305,7 @@ def _fetch(conn: sqlite3.Connection, wanted: list[int], alone: list[int]) -> tup
         while stack:
             batch = stack.pop()
             try:
-                entries = gw2_client.get_many("/v2/items", batch, background=True)
+                entries = gw2_client.get_many(index.path, batch, background=True)
             except gw2_client.Busy:
                 # Rate limited: no batch is to blame, so none is halved and
                 # no item skipped. The run stops and is tried again later.
@@ -295,7 +320,7 @@ def _fetch(conn: sqlite3.Connection, wanted: list[int], alone: list[int]) -> tup
                     half = len(batch) // 2
                     stack += [batch[half:], batch[:half]]
                 continue
-            kept |= _keep(conn, entries)
+            kept |= index.keep(conn, entries)
         # Each alone, once more: a passing outage may have passed. One that
         # fails again is only skipped while ArenaNet still gives an item it
         # gave before; else ArenaNet is down, and the Unavailable stands.
@@ -303,19 +328,62 @@ def _fetch(conn: sqlite3.Connection, wanted: list[int], alone: list[int]) -> tup
         doubtful = set(suspects) | set(alone)
         for item_id in sorted(doubtful):
             try:
-                entries = gw2_client.get_many("/v2/items", [item_id], background=True)
+                entries = gw2_client.get_many(index.path, [item_id], background=True)
             except gw2_client.Busy:
                 raise
             except gw2_client.Unavailable:
-                _still_up(_witnesses(conn, doubtful))
+                _still_up(_witnesses(conn, doubtful, index), index)
                 skipped.append(item_id)
                 continue
-            kept |= _keep(conn, entries)
+            kept |= index.keep(conn, entries)
     except BaseException:
-        _remember(conn, suspects, only=False)
+        _remember(conn, suspects, only=False, index=index)
         raise
-    _remember(conn, skipped, only=True)
+    _remember(conn, skipped, only=True, index=index)
     return kept, skipped
+
+
+def _believed(what: str, have: set, listed: set, build, label: str, noun: str, gone_max: int = GONE_MAX) -> None:
+    """Returns when `listed`, ArenaNet's list of `what`, may be believed;
+    raises Unavailable when it is taken for one cut short: one that leaves out
+    more than `gone_max` of `have`, or a twentieth if more. The same list
+    again at the next run is believed then, so a game that did drop them
+    never sticks."""
+    if len(have - listed) > max(gone_max, len(have) // 20):
+        seen = (build, len(listed), hash(frozenset(listed)))
+        if seen != _DOUBTED.get(what):
+            _DOUBTED[what] = seen
+            logger.warning("%s: ArenaNet's list leaves out %d %s the index holds; taken for one cut short unless "
+                           "the next run gets the same", label, len(have - listed), noun)
+            raise gw2_client.Unavailable()
+    _DOUBTED.pop(what, None)
+
+
+def _relist(conn: sqlite3.Connection, index: _Index, build, stale_after: float = NAMES_AFTER_S
+            ) -> tuple[set[int], list[int], set[int], list[int], set[int]]:
+    """The index brought up to ArenaNet's list: what it lacks, and what it
+    fetched `stale_after` ago or more, fetched (_fetch); what the list no
+    longer has, dropped. The ids kept, those skipped, those new, those
+    dropped, and those listed. Raises Unavailable for an empty list, or one
+    taken for one cut short (_believed): the index is left as it is, never
+    emptied by it."""
+    listed = set(_whole_ids(gw2_client.get(index.path, background=True).data))
+    if not listed:
+        # An answer gone wrong, not a game without any: never a complete
+        # index of nothing.
+        raise gw2_client.Unavailable()
+    have = {item_id for (item_id,) in conn.execute(f"SELECT id FROM {index.rows}")}
+    _believed(index.rows, have, listed, build, index.label, index.noun)
+    stale = {item_id for (item_id,) in conn.execute(f"SELECT id FROM {index.rows} WHERE fetched_at < ?",
+                                                    (time.time() - stale_after,))}
+    new = listed - have
+    alone = {item_id for (item_id,) in conn.execute(f"SELECT id FROM {index.skipped}")} & listed
+    kept, skipped = _fetch(conn, sorted((new | (stale & listed)) - alone), sorted(alone), index)
+    gone = sorted(have - listed)
+    if gone:
+        with _transaction(conn):
+            conn.executemany(f"DELETE FROM {index.rows} WHERE id = ?", [(i,) for i in gone])
+    return kept, skipped, new, gone, listed
 
 
 def _build() -> int | None:
@@ -341,34 +409,7 @@ def refresh() -> Refreshed:
         if build is not None and build == known_build and _age_s(completed_at) < REFRESH_AFTER_S:
             return Refreshed(listed=False, held=conn.execute("SELECT COUNT(*) FROM gw2_items").fetchone()[0])
 
-        listed = set(_whole_ids(gw2_client.get("/v2/items", background=True).data))
-        if not listed:
-            # An answer gone wrong, not a game without items: never a
-            # complete index of nothing.
-            raise gw2_client.Unavailable()
-        have = {item_id for (item_id,) in conn.execute("SELECT id FROM gw2_items")}
-        global _DOUBTED
-        if len(have - listed) > max(GONE_MAX, len(have) // 20):
-            # Taken for a list cut short, not a game that dropped this many
-            # items: the index is left as it is, never emptied by it. Unless
-            # the same list comes again at the next run: a game that did drop
-            # them is believed then, and the index never sticks.
-            seen = (build, len(listed), hash(frozenset(listed)))
-            if seen != _DOUBTED:
-                _DOUBTED = seen
-                logger.warning("gw2 items: ArenaNet's list leaves out %d items the index holds; taken for "
-                               "one cut short unless the next run gets the same", len(have - listed))
-                raise gw2_client.Unavailable()
-        _DOUBTED = None
-        stale = {item_id for (item_id,) in conn.execute("SELECT id FROM gw2_items WHERE fetched_at < ?",
-                                                        (time.time() - NAMES_AFTER_S,))}
-        new = listed - have
-        alone = {item_id for (item_id,) in conn.execute("SELECT id FROM gw2_items_skipped")} & listed
-        kept, skipped = _fetch(conn, sorted((new | (stale & listed)) - alone), sorted(alone))
-        gone = sorted(have - listed)
-        if gone:
-            with _transaction(conn):
-                conn.executemany("DELETE FROM gw2_items WHERE id = ?", [(i,) for i in gone])
+        kept, skipped, new, gone, _ = _relist(conn, ITEMS, build)
 
         tradeable = _whole_ids(gw2_client.get("/v2/commerce/prices", background=True).data)
         with _transaction(conn):
