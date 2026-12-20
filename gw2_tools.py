@@ -53,6 +53,12 @@ and G6; plans/16, L2 to L5).
   achievement's progress and a collection's steps still to do; a
   category's or group's done, started and points; the nearest to done; or
   the points in all, as the API counts them.
+- **Today and this week** (A3): gw2_account's `today` part reads what the
+  account has done since the daily reset (world bosses, hero's choice
+  chests, time-gated crafts, dungeon paths) and the weekly one (raid
+  bosses), and what it bought from the Wizard's Vault shop this season,
+  each place apart, beside the public lists of what there is (asked once a
+  day), and says when each reset comes in local time.
 """
 from __future__ import annotations
 
@@ -65,6 +71,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal, NamedTuple
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 from pydantic import BeforeValidator
@@ -987,6 +994,255 @@ def _vault(key: str, taken) -> str:
     return "\n".join([*lines, _public_dailies()])
 
 
+# ── today: what is done today and this week (plans/21, A3) ──────────────────
+
+# Public lists of what there is, by path: (asked at, the list), asked at
+# most once a day.
+_PUBLIC_LISTS: dict[str, tuple[float, list]] = {}
+_PUBLIC_LISTS_LOCK = threading.Lock()
+WEEKLY_RESET = (0, 7, 30)       # Monday at 07:30 UTC, when the raids reset
+LEFT_LISTED = 30                # world bosses, chests or crafts still to do, named
+SHOP_LISTED = 12                # Wizard's Vault listings bought from, named
+# Left small in a name made of an id, but for its first word.
+_SMALL_WORDS = frozenset({"a", "an", "and", "at", "in", "of", "on", "the", "to"})
+# (what is kept, what it is called when ArenaNet can't show it, its path)
+_TODAY_READS = (("worldbosses", "the world bosses", "/v2/account/worldbosses"),
+                ("mapchests", "the hero's choice chests", "/v2/account/mapchests"),
+                ("dailycrafting", "the time-gated crafts", "/v2/account/dailycrafting"),
+                ("dungeons", "the dungeon paths", "/v2/account/dungeons"),
+                ("raids", "the raids", "/v2/account/raids"),
+                ("listings", "the Wizard's Vault shop", "/v2/account/wizardsvault/listings"))
+SHOP_DOUBT = ("as ArenaNet shows it, which has been known to show nothing bought when something was")
+
+
+def _public_list(path: str, whole: bool = False) -> list | None:
+    """A public list of what there is (/v2/worldbosses; `whole`, with every
+    one's parts, as /v2/raids?ids=all), asked at most once a day; None when
+    ArenaNet can't give it, since it only tells what is left."""
+    with _PUBLIC_LISTS_LOCK:
+        hit = _PUBLIC_LISTS.get(path)
+        if hit is not None and time.monotonic() - hit[0] < _NAMES_TTL_S:
+            return hit[1]
+    try:
+        data = gw2_client.get(path, params={"ids": "all"} if whole else None).data
+    except (gw2_client.GW2Error, httpx.HTTPError):
+        return None
+    if not isinstance(data, list) or not data:
+        return None
+    with _PUBLIC_LISTS_LOCK:
+        _PUBLIC_LISTS[path] = (time.monotonic(), data)
+    return data
+
+
+def _ids_in(data) -> list[str]:
+    """The ids, in words, of a list ArenaNet gave: each a string, or an
+    object with one; once each, in its order."""
+    found = [d.get("id") if isinstance(d, dict) else d for d in data] if isinstance(data, list) else []
+    return list(dict.fromkeys(i for i in found if isinstance(i, str) and i.strip()))
+
+
+def _id_name(an_id: str, drop: str = "") -> str:
+    """A name made of an id ArenaNet gives in words, less the ending `drop`:
+    "tequatl_the_sunless" is "Tequatl the Sunless"."""
+    words = [w for w in an_id.removesuffix(drop).split("_") if w]
+    name = " ".join(w if n and w in _SMALL_WORDS else w.capitalize() for n, w in enumerate(words))
+    return _tidy(name or an_id, 60)
+
+
+def _zone():
+    """The time zone times are said in (SCHEDULE_TIMEZONE), or UTC when
+    this machine doesn't know it."""
+    try:
+        return ZoneInfo(fritz_utils.SCHEDULE_TIMEZONE)
+    except (ZoneInfoNotFoundError, ValueError):
+        return timezone.utc
+
+
+def _time_of(when: datetime) -> str:
+    return f"{when.strftime('%I:%M %p').lstrip('0')} {when.tzname() or ''}".rstrip()
+
+
+def _next_weekly(now: datetime) -> datetime:
+    """The next weekly reset (WEEKLY_RESET) after `now`, in UTC."""
+    day, hour, minute = WEEKLY_RESET
+    weekly = (now + timedelta(days=(day - now.weekday()) % 7)).replace(hour=hour, minute=minute, second=0,
+                                                                         microsecond=0)
+    return weekly + timedelta(days=7) if weekly <= now else weekly
+
+
+def _resets(now: datetime) -> str:
+    """When the next daily reset (00:00 UTC) and weekly one (WEEKLY_RESET)
+    come, in local time."""
+    zone = _zone()
+    daily = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    here, week = daily.astimezone(zone), _next_weekly(now).astimezone(zone)
+    when = "today" if here.date() == now.astimezone(zone).date() else "tomorrow"
+    return (f"The daily reset is next at {_time_of(here)} {when}, the weekly one (raids) on "
+            f"{week:%A} {week.day} {week:%B} at {_time_of(week)}.")
+
+
+def _daily_lines(title: str, verb: str, done, every, drop: str = "") -> list[str]:
+    """One list of the day's (world bosses, chests or crafts): those done,
+    named, and of the public list `every`, those still to do; without it,
+    those done alone."""
+    done_ids = _ids_in(done)
+    names = "; ".join(_id_name(i, drop) for i in done_ids)
+    if every is None:
+        return [f"{title}: {len(done_ids)} {verb}" + (f": {names}." if names else ".")]
+    listed = _ids_in(every)
+    left = [i for i in listed if i not in set(done_ids)]
+    total = len(set(listed) | set(done_ids))
+    lines = [f"{title}: {len(done_ids)} of {total} {verb}" + (f": {names}." if names else ".")]
+    if left:
+        shown = [_id_name(i, drop) for i in left[:LEFT_LISTED]]
+        more = len(left) - len(shown)
+        lines.append("Still to do: " + "; ".join(shown) + (f"; and {more} more" if more else "") + ".")
+    return lines
+
+
+def _dungeon_lines(done, every) -> list[str]:
+    """The dungeon paths done today, by dungeon, of every path there is."""
+    done_ids = set(_ids_in(done))
+    dungeons = [d for d in every or () if isinstance(d, dict) and isinstance(d.get("id"), str)]
+    parts, known = [], set()
+    for d in dungeons:
+        paths = _ids_in(d.get("paths"))
+        known.update(paths)
+        mine = [p for p in paths if p in done_ids]
+        if mine:
+            parts.append(f"{_id_name(d['id'])} ({', '.join(_id_name(p) for p in mine)})")
+    parts += [_id_name(p) for p in sorted(done_ids - known)]
+    of = f" of {len(known | done_ids)}" if known else ""
+    return [f"Dungeon paths today: {len(done_ids)}{of}" + (": " + "; ".join(parts) + "." if parts else ".")]
+
+
+def _raid_lines(done, every) -> list[str]:
+    """This week's raid encounters (bosses and the checkpoints with loot of
+    their own), wing by wing: all done, none done, or those left. Without
+    the public list, those cleared, named."""
+    done_ids = set(_ids_in(done))
+    wings = []
+    for raid in every or ():
+        for wing in (raid.get("wings") if isinstance(raid, dict) and isinstance(raid.get("wings"), list) else ()):
+            if not isinstance(wing, dict) or not isinstance(wing.get("id"), str):
+                continue
+            events = wing.get("events") if isinstance(wing.get("events"), list) else []
+            bosses = _ids_in(events)
+            if bosses:
+                wings.append((wing["id"], bosses))
+    if not wings:
+        names = "; ".join(_id_name(i) for i in sorted(done_ids))
+        return [f"Raid encounters this week: {len(done_ids)} cleared" + (f": {names}." if names else ".")]
+    killed = sum(1 for _, bosses in wings for b in bosses if b in done_ids)
+    lines = [f"Raid encounters this week: {killed} of {sum(len(bosses) for _, bosses in wings)} cleared."]
+    for wing, bosses in wings:
+        left = [b for b in bosses if b not in done_ids]
+        state = "all done" if not left else "none done" if len(left) == len(bosses) else \
+            "left: " + ", ".join(_id_name(b) for b in left)
+        lines.append(f"- {_id_name(wing)}: {state}")
+    return lines
+
+
+def _shop_lines(listings) -> list[str]:
+    """What was bought from the Wizard's Vault shop this season, and how
+    many listings with a limit have some left."""
+    rows = [r for r in listings if isinstance(r, dict) and _whole(r.get("item_id")) is not None] \
+        if isinstance(listings, list) else []
+    bought = [r for r in rows if _positive(r.get("purchased"))]
+    limited = [r for r in rows if _positive(r.get("purchase_limit"))]
+    left = sum(1 for r in limited if (_positive(r.get("purchased")) or 0) < r["purchase_limit"])
+    still = f"{left} of the {len(limited)} listings with a limit {'has' if left == 1 else 'have'} some left"
+    if not rows:
+        return ["The Wizard's Vault shop lists nothing just now."]
+    if not bought:
+        return [f"The Wizard's Vault shop this season: nothing bought, {SHOP_DOUBT}; {still}."]
+    try:
+        names = gw2_items.names(r["item_id"] for r in bought[:SHOP_LISTED])
+    except (gw2_client.GW2Error, httpx.HTTPError, sqlite3.Error):
+        names = {}      # an extra: each is said without its name
+    lines = [f"The Wizard's Vault shop this season: bought from {len(bought)} of {len(rows)} listings; {still}."]
+    for r in bought[:SHOP_LISTED]:
+        count, limit = _positive(r.get("item_count")) or 1, _positive(r.get("purchase_limit"))
+        name = names.get(r["item_id"]) or "an item ArenaNet doesn't name"
+        lines.append(f"- {name}" + (f" ×{count:,}" if count > 1 else "") + f": bought {r['purchased']:,}"
+                     + (f" of {limit:,}" if limit else ""))
+    if len(bought) > SHOP_LISTED:
+        lines.append(f"- …and {len(bought) - SHOP_LISTED:,} more")
+    return lines
+
+
+def _last_save(key: str, taken) -> datetime | None:
+    """When the game last saved the account (/v2/account's last_modified),
+    or None when ArenaNet can't say."""
+    try:
+        data = gw2_client.get("/v2/account", key=key).data
+    except (gw2_client.Unavailable, gw2_client.Disabled, gw2_client.NotFound, gw2_client.Refused,
+            gw2_client.ScopeMissing, httpx.HTTPError):
+        return None
+    taken()
+    text = data.get("last_modified") if isinstance(data, dict) else None
+    try:
+        when = datetime.fromisoformat(text) if isinstance(text, str) else None     # "Z" read since 3.11
+    except ValueError:
+        return None
+    return when if when is not None and when.tzinfo is not None else None
+
+
+# The parts the daily reset empties; "raids" the weekly one.
+_DAILY_PARTS = frozenset({"worldbosses", "mapchests", "dailycrafting", "dungeons"})
+
+
+def _today(key: str, taken, granted: frozenset) -> str:
+    """What the account has done today and this week, each place read apart
+    (_Reads): one ArenaNet can't show is said, and the rest stands. Only
+    when it can show none is its first error raised. The lists update when
+    the game saves the account, so when it last did so before a reset,
+    what that reset empties is not asked for, and that is said."""
+    reads, got = _Reads(key, granted, taken), {}
+    now = _utc_now()
+    saved = _last_save(key, taken)
+    old_day = saved is not None and saved < now.replace(hour=0, minute=0, second=0, microsecond=0)
+    old_week = saved is not None and saved < _next_weekly(now) - timedelta(days=7)
+
+    def keep(name: str):
+        def read(data) -> bool:
+            got[name] = data
+            return isinstance(data, list)
+        return read
+
+    for name, called, path in _TODAY_READS:
+        if not (old_day and name in _DAILY_PARTS or old_week and name == "raids"):
+            reads.look(called, (), path, keep(name))
+    if not reads.answered and reads.errors and not (old_day or old_week):
+        raise reads.errors[0]
+    lines = [f"Today and this week, as of the game's last save (it can be up to an hour old). {_resets(now)}"]
+    if old_day or old_week:
+        here = saved.astimezone(_zone())
+        what = "today or this week's raids" if old_day and old_week else "today" if old_day else "this week's raids"
+        lines.append(f"Nothing is shown for {what}: the game last saved your account on {here:%A} at "
+                     f"{_time_of(here)}, before the reset, so its lists are from before it. They catch up once "
+                     "you log in.")
+    if isinstance(got.get("worldbosses"), list):
+        lines += _daily_lines("World bosses today", "killed", got["worldbosses"], _public_list("/v2/worldbosses"))
+    if isinstance(got.get("mapchests"), list):
+        lines += _daily_lines("Hero's choice chests today", "opened", got["mapchests"],
+                              _public_list("/v2/mapchests"), drop="_heros_choice_chest")
+    if isinstance(got.get("dailycrafting"), list):
+        lines += _daily_lines("Time-gated crafts today", "made", got["dailycrafting"],
+                              _public_list("/v2/dailycrafting"))
+    if isinstance(got.get("dungeons"), list):
+        lines += _dungeon_lines(got["dungeons"], _public_list("/v2/dungeons", whole=True))
+    if isinstance(got.get("raids"), list):
+        lines += _raid_lines(got["raids"], _public_list("/v2/raids", whole=True))
+    if isinstance(got.get("listings"), list):
+        lines += _shop_lines(got["listings"])
+    if reads.lacking:
+        lines.append("Not shown: " + "; ".join(reads.lacking) + ".")
+    if reads.failed:
+        lines.append(f"ArenaNet couldn't show {_and(reads.failed)} just now.")
+    return "\n".join(lines)
+
+
 _MASTERIES: tuple[float, dict] | None = None
 _MASTERIES_LOCK = threading.Lock()
 TRACKS_LISTED = 12
@@ -1102,6 +1358,7 @@ _SECTIONS = {  # what: the permissions it needs
     "characters": ("characters",),
     "equipment": ("builds", "characters", "inventories"),
     "vault": ("progression",),
+    "today": ("progression",),
     "progress": ("progression",),
     "unlocks": ("unlocks",),
     "bags": ("characters", "inventories"),
@@ -1112,7 +1369,11 @@ _PART_ALSO = {"account": "summary", "overview": "summary", "character": "charact
               "equip": "equipment", "equipped": "equipment", "worn": "equipment", "wizardsvault": "vault",
               "dailies": "vault", "daily": "vault", "masteries": "progress", "mastery": "progress",
               "progression": "progress", "unlock": "unlocks", "bag": "bags", "inventory": "bags",
-              "inventories": "bags", "carried": "bags"}
+              "inventories": "bags", "carried": "bags", "worldboss": "today", "worldbosses": "today",
+              "boss": "today", "bosses": "today", "mapchest": "today", "chest": "today", "heroschoice": "today",
+              "dailycrafting": "today", "timegated": "today", "raid": "today",
+              "dungeon": "today", "thisweek": "today", "shop": "today", "vaultshop": "today",
+              "wizardsvaultshop": "today"}
 # Not "collections": in Guild Wars 2 those are mostly achievements (gw2_legendary's).
 
 
@@ -1129,7 +1390,7 @@ def _loose_part(said):
     return said
 
 
-_Part = Annotated[Literal["summary", "characters", "equipment", "vault", "progress", "unlocks", "bags"],
+_Part = Annotated[Literal["summary", "characters", "equipment", "vault", "today", "progress", "unlocks", "bags"],
                   BeforeValidator(_loose_part)]
 
 
@@ -1192,6 +1453,8 @@ def account(user_id: str, config, what: str, character: str = "", kind: str | No
             return _equipment(key, character, taken, shared, wanted)
         if what == "vault":
             return _vault(key, taken)
+        if what == "today":
+            return _today(key, taken, granted)
         if what == "progress":
             return _progress(key, taken)
         if what == "bags":
@@ -1211,7 +1474,7 @@ def _make_account(user_id: str) -> BaseTool:
 
         Args:
             config: The RunnableConfig.
-            what: "summary" (expansions, hours, fractal level, WvW, daily achievement points), "characters", "equipment" (what one character wears, or one kind of it on every character), "vault" (the Wizard's Vault, and today's and tomorrow's daily fractals, End of Dragons dailies and raid bounties, from ArenaNet itself: ask this, not the web, for them), "progress" (masteries), "unlocks" (how much of a collection) or "bags" (what one character carries in its bags; with no character, the most of each on every character, in one call; where one item is, wherever it is: gw2_find_item).
+            what: "summary" (expansions, hours, fractal level, WvW, daily achievement points), "characters", "equipment" (what one character wears, or one kind of it on every character), "vault" (the Wizard's Vault, and today's and tomorrow's daily fractals, End of Dragons dailies and raid bounties, from ArenaNet itself: ask this, not the web, for them), "today" (what is done today and this week: world bosses, hero's choice chests, time-gated crafts, dungeon paths, raid bosses, and the Wizard's Vault shop), "progress" (masteries), "unlocks" (how much of a collection) or "bags" (what one character carries in its bags; with no character, the most of each on every character, in one call; where one item is, wherever it is: gw2_find_item).
             character: For "equipment" or "bags": the character's name. Leave it out, with slots for equipment, for every character.
             kind: For "unlocks": the collection asked about, such as "skins" for skins (dyes, skins, minis, gliders, mailcarriers, finishers, outfits, recipes, titles, nodes or cats); leave it out only to count every collection.
             slots: For "equipment": which slots, by kind or by name: "gathering" (the harvesting sickle, logging axe and mining pick), "weapons", "armor", "trinkets", "relic", "aquatic", "fishing" or "jade bot", or one slot, such as "mining pick". With no character, them on every character, in one call: ask so, not character by character.
@@ -1226,7 +1489,8 @@ def _make_account(user_id: str) -> BaseTool:
 
 ACCOUNT_LINE = ("The person's own Guild Wars 2 account: a summary, characters, what one wears or one kind of "
                 "equipment on them all (gathering tools, say), what is in their bags, the "
-                "Wizard's Vault and the daily fractals, End of Dragons dailies and raid bounties, masteries, "
+                "Wizard's Vault and the daily fractals, End of Dragons dailies and raid bounties, what is done "
+                "today and this week (world bosses, chests, crafts, dungeons, raids, the vault shop), masteries, "
                 "and unlocked collections.")
 
 

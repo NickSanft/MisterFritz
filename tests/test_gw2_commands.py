@@ -35,6 +35,7 @@ _COMMANDS = {
     "equip": ({"character": "Ana"}, ("account", ("equipment", "Ana"), {"shared": False})),
     "masteries": ({}, ("account", ("progress",), {})),
     "vault": ({}, ("account", ("vault",), {})),
+    "today": ({}, ("account", ("today",), {})),                                                 # plans/21, A3
     "unlocks": ({"kind": None}, ("account", ("unlocks",), {"kind": None})),
     "wallet": ({"currency": None}, ("wallet", ("",), {})),
     "find": ({"item": "mystic coin"}, ("find_item", ("mystic coin",), {})),

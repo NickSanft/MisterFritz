@@ -1420,7 +1420,7 @@ class TestTheAccountTool(AccountCase):
         for name in gw2_tools.UNLOCKS:
             self.assertIn(name, tool.args["kind"]["description"])
         self.assertEqual(tool.args["what"]["enum"],
-                         ["summary", "characters", "equipment", "vault", "progress", "unlocks", "bags"])
+                         ["summary", "characters", "equipment", "vault", "today", "progress", "unlocks", "bags"])
         self.assertEqual(set(gw2_tools._SECTIONS), set(tool.args["what"]["enum"]))
         with self.assertRaises(Exception):
             self.ask("everything")

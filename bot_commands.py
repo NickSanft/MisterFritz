@@ -416,7 +416,7 @@ _GW2_ANSWERED_ALONE = "I could not tell which character you meant, so I have ans
 _GW2_DATA_AT_ONCE = max(1, fritz_utils.BLOCKING_POOL_SIZE // 4)
 # /help's field, for somebody who has registered a key, and only for them.
 _GW2_HELP = (
-    "\u2022 `/gw2 account`, `characters`, `equip`, `masteries`, `vault`, `unlocks`, `wallet`, `achievements`, "
+    "\u2022 `/gw2 account`, `characters`, `equip`, `masteries`, `vault`, `today`, `unlocks`, `wallet`, `achievements`, "
     "`find`, `price`, `exchange`, `legendary` \u2014 your account and achievements, the Trading Post and how far "
     "you are from a legendary, shown only to you unless you `share`\n"
     "\u2022 `/gw2 goal set`, `/gw2 goal clear` \u2014 the legendary I keep in mind for you, which "
@@ -2093,6 +2093,13 @@ class GW2Commands(commands.Cog):
     async def gw2_vault(self, interaction: discord.Interaction, share: bool = False):
         await self._data(interaction, share, "vault",
                          lambda user: gw2_tools.account(user, None, "vault", called="/gw2 vault"))
+
+    @gw2.command(name="today",
+                 description="What you have done today and this week: world bosses, chests, crafts, raids, the shop")
+    @app_commands.describe(share=_GW2_SHARE)
+    async def gw2_today(self, interaction: discord.Interaction, share: bool = False):
+        await self._data(interaction, share, "today",
+                         lambda user: gw2_tools.account(user, None, "today", called="/gw2 today"))
 
     @gw2.command(name="unlocks", description="How much of a Guild Wars 2 collection you have unlocked")
     @app_commands.describe(kind="The collection; leave it out for every one", share=_GW2_SHARE)
