@@ -33,6 +33,12 @@ is asked for once more; one still left out is missing until the next
 listing, and a category held before keeps what it held. in_categories says
 whether what it gives is all of them, and the legendary planner asks
 ArenaNet as well when it is not.
+
+Reading it (plan 21, A2) asks ArenaNet nothing: search() matches an
+achievement's name as the item index matches an item's (exactly, then by
+its start, then anywhere, each as asked and in the singular), within a
+category or group if given; places() matches a category's or group's name
+the same way; entries() and categories_of() give what is kept.
 """
 from __future__ import annotations
 
@@ -43,7 +49,7 @@ import os
 import sqlite3
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import fritz_utils
 import gw2_client
@@ -439,3 +445,167 @@ def in_categories(category_ids) -> tuple[list[dict], bool] | None:
         ids = list(dict.fromkeys(a for c in wanted for a in listed.get(c, ())))
         found = _entries(conn, ids)
     return [found[i] for i in ids if i in found], set(wanted) <= set(listed) and set(ids) <= set(found)
+
+
+# ── Reading it (plan 21, A2) ─────────────────────────────────────────────────
+
+# The most names search() and places() give unless asked for more, and never
+# more than one past it: how a caller tells "these are all" from "more match".
+FOUND_MAX = 5
+NAME_MAX = gw2_items.NAME_MAX
+
+
+@dataclass(frozen=True)
+class Found:
+    """An achievement a name matched: its id and name, the first category
+    of the panel that holds it ("" for none), and whether the name was
+    matched whole."""
+
+    id: int
+    name: str
+    category: str
+    exact: bool
+
+
+@dataclass(frozen=True)
+class Place:
+    """A category or group of the achievement panel a name matched. Its
+    achievements, in the panel's order; a group's categories (each name with
+    its achievements), and a category's group ("" for none)."""
+
+    kind: str       # "category" or "group"
+    name: str
+    achievements: tuple[int, ...]
+    parts: tuple[tuple[str, tuple[int, ...]], ...] = ()
+    group: str = ""
+    exact: bool = False
+
+
+def _listed(text) -> list[int]:
+    try:
+        return _listed_ids(json.loads(text))
+    except (TypeError, ValueError):
+        return []
+
+
+def _categories(conn: sqlite3.Connection) -> list[tuple[int, str, str | None, list[int]]]:
+    """Every category: id, name, group, achievements; in the panel's order."""
+    return [(i, name, group, _listed(listed)) for i, name, group, listed in conn.execute(
+        "SELECT id, name, group_id, achievements FROM gw2_achievement_categories ORDER BY place, id")]
+
+
+def _first_category(conn: sqlite3.Connection, ids) -> dict[int, str]:
+    wanted = set(ids)
+    found: dict[int, str] = {}
+    for _, name, _, listed in _categories(conn):
+        for i in listed:
+            if i in wanted and i not in found:
+                found[i] = name
+    return found
+
+
+def _ready(conn) -> bool:
+    return conn is not None and _completed_at(conn) is not None
+
+
+def search(name: str, *, within=None, limit: int | None = None) -> list[Found]:
+    """Achievements named `name`, among `within` (ids) if given: exactly,
+    then by the start of their name, then anywhere in it; in each, as asked
+    before in the singular, then the shortest. Exact are those named in
+    whole as asked, or if none is, in the singular. None while the index
+    has never been completed. Asks ArenaNet nothing."""
+    asked = gw2_items.fold(name) if isinstance(name, str) else ""
+    if not asked:
+        return []
+    limit = FOUND_MAX if limit is None else max(1, min(FOUND_MAX + 1, limit))
+    among = None if within is None else set(within)
+    best: dict[int, tuple] = {}
+    with _existing() as conn, _snapshot(conn):
+        if not _ready(conn):
+            return []
+        for rank, form in enumerate(gw2_items._singular(asked)):
+            pattern = gw2_items._like(form)
+            for i, achievement, tier in conn.execute(
+                    """SELECT id, name,
+                              CASE WHEN folded = ? THEN 0 WHEN folded LIKE ? ESCAPE '\\' THEN 1 ELSE 2 END AS tier
+                       FROM gw2_achievements WHERE folded LIKE ? ESCAPE '\\'
+                       ORDER BY tier, length(name), name, id""",
+                    (form, f"{pattern}%", f"%{pattern}%")):
+                if among is not None and i not in among:
+                    continue
+                order = (tier, rank, len(achievement), achievement, i)
+                if i not in best or order < best[i][0]:
+                    best[i] = (order, achievement)
+        chosen = sorted(best.items(), key=lambda pair: pair[1][0])[:limit]
+        categories = _first_category(conn, [i for i, _ in chosen])
+    top = _top_rank(order for order, _ in best.values())
+    return [Found(i, achievement, categories.get(i, ""), order[:2] == (0, top))
+            for i, (order, achievement) in chosen]
+
+
+def _top_rank(orders) -> int | None:
+    """The form (as asked, or in the singular) of the whole-name matches
+    among `orders`: an achievement named as asked is the one meant, rather
+    than one named in the singular as well."""
+    return min((order[1] for order in orders if order[0] == 0), default=None)
+
+
+def places(name: str, limit: int | None = None) -> list[Place]:
+    """The categories and groups named `name`, as search() matches (a
+    group first, of two matched as well). None while the index has never
+    been completed. Asks ArenaNet nothing."""
+    asked = gw2_items.fold(name) if isinstance(name, str) else ""
+    if not asked:
+        return []
+    limit = FOUND_MAX if limit is None else max(1, min(FOUND_MAX + 1, limit))
+    forms = gw2_items._singular(asked)
+    with _existing() as conn, _snapshot(conn):
+        if not _ready(conn):
+            return []
+        categories = _categories(conn)
+        groups = list(conn.execute("SELECT id, name, folded FROM gw2_achievement_groups ORDER BY place, id"))
+        folded = dict(conn.execute("SELECT id, folded FROM gw2_achievement_categories"))
+    group_names = {g: n for g, n, _ in groups}
+    best: list[tuple[tuple, Place]] = []
+
+    def matched(text: str):
+        orders = [(0 if text == form else 1 if text.startswith(form) else 2, rank)
+                  for rank, form in enumerate(forms) if form in text]
+        return min(orders) if orders else None
+
+    for g, group_name, group_folded in groups:
+        order = matched(group_folded)
+        if order is not None:
+            parts = tuple((n, tuple(listed)) for _, n, of, listed in categories if of == g)
+            ids = tuple(dict.fromkeys(i for _, listed in parts for i in listed))
+            best.append(((*order, 0, len(group_name), group_name),
+                         Place("group", group_name, ids, parts, exact=order[0] == 0)))
+    for c, category_name, of, listed in categories:
+        order = matched(folded.get(c, ""))
+        if order is not None:
+            best.append(((*order, 1, len(category_name), category_name),
+                         Place("category", category_name, tuple(listed), group=group_names.get(of, ""),
+                               exact=order[0] == 0)))
+    best.sort(key=lambda pair: pair[0])
+    top = _top_rank(order for order, _ in best)
+    return [replace(place, exact=order[:2] == (0, top)) for order, place in best[:limit]]
+
+
+def entries(ids) -> dict[int, dict]:
+    """The achievements of `ids` the index holds, each as ArenaNet gave it
+    (KEPT's fields) with its id. Empty while the index has never been
+    completed. Asks ArenaNet nothing."""
+    wanted = list(dict.fromkeys(i for i in ids if gw2_items._whole(i)))
+    with _existing() as conn, _snapshot(conn):
+        if not _ready(conn):
+            return {}
+        return _entries(conn, wanted)
+
+
+def categories_of(ids) -> dict[int, str]:
+    """The first category of the panel (in its order) that holds each of
+    `ids`; one in none is left out. Asks ArenaNet nothing."""
+    with _existing() as conn, _snapshot(conn):
+        if conn is None:
+            return {}
+        return _first_category(conn, ids)

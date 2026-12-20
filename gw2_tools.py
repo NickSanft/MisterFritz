@@ -46,6 +46,13 @@ and G6; plans/16, L2 to L5).
   can plan, by its whole name (gw2_store.set_goal), for somebody
   gw2_legendary serves; gw2_legendary with no name answers for it. Neither
   sends a key for it.
+- **Achievements** (plans/21-gw2-achievements.md, A2): gw2_achievements
+  finds a name, a category or a group in the achievement index
+  (gw2_achievements) before the key is claimed, so a name it lacks sends
+  nothing, and asks the account's progress as one whole list. One
+  achievement's progress and a collection's steps still to do; a
+  category's or group's done, started and points; the nearest to done; or
+  the points in all, as the API counts them.
 """
 from __future__ import annotations
 
@@ -80,7 +87,8 @@ SURFACES = frozenset({"discord", "telegram", "desk", "scheduler"})
 WEB = "web"
 
 # Every tool this module makes.
-NAMES = frozenset({"gw2_account", "gw2_wallet", "gw2_prices", "gw2_find_item", "gw2_legendary", "gw2_goal"})
+NAMES = frozenset({"gw2_account", "gw2_wallet", "gw2_prices", "gw2_find_item", "gw2_legendary", "gw2_goal",
+                   "gw2_achievements"})
 
 # The most a tool tells the model, in characters.
 MAX_CHARS = 3000
@@ -2482,6 +2490,402 @@ GOAL_LINE = ("The person's saved Guild Wars 2 goal, a legendary or armor set: sa
 # only for a call that was wrong: ArenaNet down, or the index building,
 # is said to the person, never called through (each is retried already),
 # and a weight or a fuller name is the person's to give.
+# ── gw2_achievements (plans/21, A2) ─────────────────────────────────────────
+
+ACHIEVEMENTS_BUILDING = ("I am still putting together Guild Wars 2's list of achievements, which takes a minute or "
+                         "two the first time: ask again shortly.")
+ACHIEVEMENTS_UNREAD = "My list of Guild Wars 2 achievements couldn't be read just now: ask again shortly."
+# Said whenever the points in all are given (plan 21, risk 2).
+POINTS_WARNING = ("as the API counts them, which leaves out some old festival achievements, so the game's panel "
+                  "shows more")
+NEAREST_SHOWN = 10          # the nearest to done, of all
+NEAREST_IN_PLACE = 5        # the nearest to done, in a category or group
+STEPS_LISTED = 10           # a collection's steps still to do, named
+WORDS_MAX = 200             # an achievement's own words, said
+PARTS_LISTED = 25           # a group's categories, each on a line
+# Left out of "nearest": they come round again, so are never nearly done,
+# or the game leaves them out of its own list of the nearly complete.
+_NEVER_NEAR = frozenset({"Daily", "Weekly", "Monthly", "Repeatable", "IgnoreNearlyComplete"})
+EXACT_SHOWN = 3             # achievements, categories or groups of one whole name, each answered
+# Their points are counted in /v2/account's daily_ap and monthly_ap.
+_OWN_FIGURES = frozenset({"Daily", "Weekly", "Monthly"})
+# ArenaNet's colour markup in an achievement's words: <c=@flavor>…</c>.
+_MARKUP = re.compile(r"</?c(?:=[^>]*)?>", re.IGNORECASE)
+
+
+def _words(text) -> str:
+    """An achievement's own words, on one line, without markup, cut at a word."""
+    if not isinstance(text, str):
+        return ""
+    text = " ".join(_MARKUP.sub("", text).split())
+    if len(text) <= WORDS_MAX:
+        return text
+    return text[:WORDS_MAX].rsplit(" ", 1)[0].rstrip(" ,;:.") + "…"
+
+
+def _tiers(data: dict) -> list[tuple[int, int]]:
+    """An achievement's tiers: (count, points), each count above nought."""
+    tiers = data.get("tiers")
+    found = []
+    for t in tiers if isinstance(tiers, list) else ():
+        count = _positive(t.get("count")) if isinstance(t, dict) else None
+        points = _whole(t.get("points")) if isinstance(t, dict) else None
+        if count is not None:
+            found.append((count, max(0, points or 0)))
+    return sorted(found)
+
+
+def _flags_of(data: dict) -> frozenset:
+    flags = data.get("flags")
+    return frozenset(f for f in flags if isinstance(f, str)) if isinstance(flags, list) else frozenset()
+
+
+def _points(data: dict, entry: dict | None) -> tuple[int, int]:
+    """(earned, most) of an achievement's points, as the sites count them:
+    each tier reached (all, once done); for a repeatable one, all its tiers
+    for each time it was finished (`repeated` counts them all, the first
+    too), and the tiers reached in this round; never past its point_cap.
+    `most` is the cap, or its tiers' points; one that repeats with no cap
+    may pass it."""
+    tiers = _tiers(data)
+    total = sum(points for _, points in tiers)
+    cap = _positive(data.get("point_cap"))
+    most = cap if cap is not None else total
+    if not entry:
+        return 0, most
+    current = max(0, _whole(entry.get("current")) or 0)
+    repeats = _positive(entry.get("repeated"))
+    if repeats:
+        # A round whose last tier is reached is one of `repeats` already.
+        last = tiers[-1][0] if tiers else 0
+        earned = repeats * total + sum(points for count, points in tiers if current >= count and current < last)
+    else:
+        done = entry.get("done") is True
+        earned = sum(points for count, points in tiers if done or current >= count)
+    if cap is not None:
+        earned = min(earned, cap)
+    return earned, most
+
+
+def _goal(data: dict, entry: dict | None) -> int:
+    """How much an achievement asks: the account's max, or its last tier's count."""
+    tiers = _tiers(data)
+    return _positive((entry or {}).get("max")) or (tiers[-1][0] if tiers else 0)
+
+
+def _is_done(entry: dict | None) -> bool:
+    return bool(entry) and entry.get("done") is True
+
+
+def _open(data: dict, entry: dict | None) -> tuple[int, int] | None:
+    """(current, goal) of one started and not done, that doesn't come round
+    again and has a count: None for any other."""
+    if not entry or _is_done(entry) or _flags_of(data) & _NEVER_NEAR:
+        return None
+    goal = _goal(data, entry)
+    current = _whole(entry.get("current")) or 0
+    if not goal or current <= 0 or current >= goal:
+        return None
+    return current, goal
+
+
+def _nearest_lines(data: dict[int, dict], progress: dict[int, dict], shown: int, categories=None) -> list[str]:
+    """The achievements of `data` nearest to done (_open), closest first by
+    current / goal, then by fewest to go: at most `shown`, each with its
+    category when `categories` names them."""
+    rows = []
+    for i, d in data.items():
+        got = _open(d, progress.get(i))
+        if got is not None:
+            current, goal = got
+            rows.append((-current / goal, goal - current, _tidy(d.get("name")), i, current, goal))
+    rows.sort()
+    lines = []
+    for _, _, name, i, current, goal in rows[:shown]:
+        where = f" ({categories[i]})" if categories and categories.get(i) else ""
+        lines.append(f"- {name}{where}: {current:,} of {goal:,}")
+    return lines
+
+
+def _account_achievements(key: str, taken) -> dict[int, dict]:
+    """The account's progress, by achievement: the whole list, as the
+    legendary planner asks it (an id with none is simply not in it)."""
+    data = gw2_client.get("/v2/account/achievements", key=key).data
+    taken()
+    if not isinstance(data, list):
+        raise gw2_client.Unavailable()
+    return {e["id"]: e for e in data if isinstance(e, dict) and _whole(e.get("id")) is not None}
+
+
+def _step_words(steps) -> list[str]:
+    """Each of `steps` as said: an item, skin or mini by its name (the item
+    index first), then the step's own words; "" for one with neither."""
+    wanted: dict[str, set[int]] = {}
+    for s in steps:
+        if s.kind in _STEP_NAMES and s.id is not None:
+            wanted.setdefault(s.kind, set()).add(s.id)
+    names: dict[tuple[str, int], str] = {}
+    for kind, ids in wanted.items():
+        try:
+            got = gw2_items.names(ids) if kind == "Item" else _names_of(_STEP_NAMES[kind], ids)
+        except (gw2_client.GW2Error, httpx.HTTPError, sqlite3.Error):
+            continue    # an extra: the step is said by its words alone
+        names.update(((kind, i), name) for i, name in got.items())
+    said = []
+    for s in steps:
+        name, words = names.get((s.kind, s.id)), s.text.rstrip(".")
+        said.append(_clipped(f"{name}: {words}" if name and words else name or words))
+    return said
+
+
+def _one_lines(found: gw2_achievements.Found, data: dict, entry: dict | None) -> list[str]:
+    """One achievement: what it asks, the account's progress and points,
+    and for a collection, its steps still to do."""
+    lines = [found.name + (f" ({found.category})" if found.category else "")]
+    words = _words(data.get("requirement")) or _words(data.get("description"))
+    if words:
+        lines.append(f"It asks: {words}")
+    tiers = _tiers(data)
+    earned, most = _points(data, entry)
+    goal = _goal(data, entry)
+    repeats = "Repeatable" in _flags_of(data)
+    if entry is None:
+        lines.append(f"Not started: 0 of {goal:,}, {_count(most, 'point')}." if goal else "Not started.")
+    elif _is_done(entry) and not repeats:
+        lines.append(f"Done: all {_count(most, 'point')}.")
+    else:
+        current = min(max(0, _whole(entry.get("current")) or 0), goal) if goal else 0
+        reached = sum(1 for count, _ in tiers if current >= count)
+        lines.append(f"Progress: {current:,} of {goal:,}; tier {reached} of {len(tiers)} reached, "
+                     f"{earned:,} of {_count(most, 'point')}." if goal
+                     else f"Started: {earned:,} of {_count(most, 'point')}.")
+    if repeats:
+        again = _positive((entry or {}).get("repeated"))
+        lines.append("It repeats" + (f": finished {_count(again, 'time')} so far" if again else "") + ".")
+    parsed = _achievement({**data, "id": found.id})
+    steps = parsed.steps if parsed is not None else ()
+    if steps and not (_is_done(entry) and not repeats):
+        bits = (entry or {}).get("bits")
+        done = {b for b in bits if _whole(b) is not None} if isinstance(bits, list) else set()
+        left = [s for n, s in enumerate(steps) if n not in done]
+        lines.append(f"Steps done: {len(steps) - len(left):,} of {len(steps):,}.")
+        if left:
+            said = [words for words in _step_words(left[:STEPS_LISTED]) if words]
+            more = len(left) - len(said)
+            lines.append("Still to do: " + "; ".join(said) + (f"; and {more:,} more" if more else "") + "." if said
+                         else f"Still to do: {_count(len(left), 'step')}, which ArenaNet doesn't name just now.")
+    return lines
+
+
+def _counted(data: dict[int, dict], progress: dict[int, dict]) -> tuple[int, int, int, int]:
+    """(done, started and not done, points earned, points in all) of `data`."""
+    done = started = earned = most = 0
+    for i, d in data.items():
+        entry = progress.get(i)
+        got, cap = _points(d, entry)
+        earned, most = earned + got, most + max(cap, got)
+        if _is_done(entry):
+            done += 1
+        elif entry and (_whole(entry.get("current")) or 0) > 0:
+            started += 1
+    return done, started, earned, most
+
+
+def _place_lines(place: gw2_achievements.Place, progress: dict[int, dict]) -> list[str]:
+    """A category or group: done, started and points, a group's categories
+    each on a line, then the nearest to done in it."""
+    data = gw2_achievements.entries(place.achievements)
+    done, started, earned, most = _counted(data, progress)
+    title = place.name + (f" ({place.group})" if place.group else "")
+    lines = [f"{title}: {done:,} of {_count(len(data), 'achievement')} done, {started:,} more started; "
+             f"{earned:,} of {_count(most, 'point')}."]
+    if place.kind == "group":
+        for name, ids in place.parts[:PARTS_LISTED]:
+            part = {i: data[i] for i in ids if i in data}
+            got = _counted(part, progress)
+            lines.append(f"- {name}: {got[0]:,} of {len(part):,} done")
+        if len(place.parts) > PARTS_LISTED:
+            more = len(place.parts) - PARTS_LISTED
+            lines.append(f"- …and {more:,} more categor{'y' if more == 1 else 'ies'}")
+    # A group's: the first of its own categories that lists each.
+    categories = {i: name for name, ids in reversed(place.parts) for i in ids} if place.kind == "group" else None
+    near = _nearest_lines(data, progress, NEAREST_IN_PLACE, categories)
+    if near:
+        lines += ["Nearest to done in it:", *near]
+    unnamed = len(set(place.achievements) - set(data))
+    if unnamed:
+        lines.append(f"{_count(unnamed, 'achievement')} it lists {'is' if unnamed == 1 else 'are'} not in "
+                     "ArenaNet's data, so not counted.")
+    return lines
+
+
+def _unnamed(n: int, what: str) -> str:
+    return (f"{_count(n, 'achievement')} on your account {'is' if n == 1 else 'are'} not in ArenaNet's data (the "
+            f"API doesn't name {'it' if n == 1 else 'them'}), so {what}.")
+
+
+def _nearest_of_all(progress: dict[int, dict]) -> list[str]:
+    data = gw2_achievements.entries(progress)
+    near = _nearest_lines(data, progress, NEAREST_SHOWN, gw2_achievements.categories_of(data))
+    lines = (["Nearest to done (started and not done; dailies, weeklies and repeatables left out):", *near] if near
+             else ["You have no achievement started and not yet done, leaving out dailies, weeklies and "
+                   "repeatables."])
+    unnamed = sum(1 for i, entry in progress.items() if i not in data and not _is_done(entry))
+    if unnamed:
+        lines.append(_unnamed(unnamed, "not listed here"))
+    return lines
+
+
+def _total_lines(key: str, progress: dict[int, dict]) -> list[str]:
+    """The points in all, as the sites count them (_points), with the
+    daily and monthly points /v2/account gives: never what the game says."""
+    data = gw2_achievements.entries(progress)
+    earned = sum(_points(d, progress[i])[0] for i, d in data.items() if not _flags_of(d) & _OWN_FIGURES)
+    done = sum(1 for entry in progress.values() if _is_done(entry))
+    started = sum(1 for entry in progress.values() if not _is_done(entry) and (_whole(entry.get("current")) or 0) > 0)
+    daily = None
+    try:
+        account = gw2_client.get("/v2/account", key=key).data
+        if isinstance(account, dict) and _whole(account.get("daily_ap")) is not None:
+            daily = max(0, account["daily_ap"]) + max(0, _whole(account.get("monthly_ap")) or 0)
+    except (gw2_client.Unavailable, gw2_client.Disabled, gw2_client.NotFound, gw2_client.Refused,
+            httpx.HTTPError):
+        pass
+    lines = [f"Achievement points: {earned + (daily or 0):,}, {POINTS_WARNING}.", f"- From achievements: {earned:,}"]
+    if daily is not None:
+        lines.append(f"- From dailies and monthlies: {daily:,}")
+    lines.append(f"Achievements done: {done:,}; started and not yet done: {started:,}.")
+    after = []
+    if daily is None:
+        after.append("ArenaNet couldn't show the points from dailies and monthlies just now, so they aren't counted.")
+    unnamed = len(set(progress) - set(data))
+    if unnamed:
+        after.append(_unnamed(unnamed, "their points aren't counted"))
+    return lines + after
+
+
+def _choice(asked: str, found: list, what: str, within: str = "") -> tuple[list, bool] | str:
+    """Those of `found` (search() or places()) that `asked` names, and
+    whether more are named so, or what to say instead. Named in whole,
+    each so named, at most EXACT_SHOWN, since no more words could tell two
+    of one name apart; matched only in part, the one, or else the closest
+    few to choose from; or none by that name."""
+    where = f" in {within}" if within else ""
+    if not found:
+        return f"I know of no Guild Wars 2 {what} called {asked!r}{where}."
+    exact = [f for f in found if f.exact]
+    if exact:
+        return exact[:EXACT_SHOWN], len(exact) > EXACT_SHOWN
+    if len(found) == 1:
+        return found, False
+    listed = found[:gw2_achievements.FOUND_MAX]
+    more = len(found) > gw2_achievements.FOUND_MAX
+
+    def said(f) -> str:
+        if isinstance(f, gw2_achievements.Found):
+            return f"{f.name} ({f.category})" if f.category else f.name
+        return f"{f.name} (a group)" if f.kind == "group" else (f"{f.name} ({f.group})" if f.group else f.name)
+
+    names = "; ".join(said(f) for f in listed) + ("; and more" if more else "")
+    return f"No Guild Wars 2 {what} is called {asked!r}{where}. The closest: {names}. Ask which they mean."
+
+
+def achievements(user_id: str, config, name: str = "", category: str = "", nearest: bool = False, *,
+                 called: str = "gw2_achievements") -> str:
+    """The account's achievements, for gw2_achievements and /gw2
+    achievements: one by `name` (within `category`, if given), a category
+    or group, the nearest to done, or with none of them, the points in all.
+    The names are found in the index before the key is claimed."""
+    asked_name = _tidy(name, gw2_achievements.NAME_MAX)
+    asked_place = _tidy(category, gw2_achievements.NAME_MAX)
+    chosen: dict = {"places": [], "more": ""}
+
+    def first():
+        try:
+            gw2_achievements.kick()
+        except Exception as e:  # noqa: BLE001 - the job not starting costs this answer nothing
+            logger.warning("gw2: the achievement index's job did not start (%s)", type(e).__name__)
+        try:
+            if not gw2_achievements.ready():
+                return ACHIEVEMENTS_BUILDING
+            places = []
+            if asked_place:
+                got = _choice(asked_place, gw2_achievements.places(asked_place, gw2_achievements.FOUND_MAX + 1),
+                              "achievement category or group")
+                if isinstance(got, str):
+                    return got
+                places, more = got
+                chosen["places"] = places
+                chosen["more"] = asked_place if more else ""
+            if asked_name:
+                within = tuple(dict.fromkeys(i for p in places for i in p.achievements)) if places else None
+                got = _choice(asked_name, gw2_achievements.search(asked_name, within=within,
+                                                                  limit=gw2_achievements.FOUND_MAX + 1),
+                              "achievement", places[0].name if places else "")
+                if isinstance(got, str):
+                    return got
+                ones, more = got
+                data = gw2_achievements.entries([f.id for f in ones])
+                if any(f.id not in data for f in ones):
+                    return ACHIEVEMENTS_UNREAD
+                chosen["ones"] = [(_placed(f, places), data[f.id]) for f in ones]
+                chosen["more"] = asked_name if more else ""
+        except sqlite3.Error as e:
+            logger.warning("gw2: the achievement index could not be read (%s)", type(e).__name__)
+            return ACHIEVEMENTS_UNREAD
+        return None
+
+    def work(key, taken, _):
+        progress = _account_achievements(key, taken)
+        try:
+            if "ones" in chosen:
+                blocks = [_one_lines(f, data, progress.get(f.id)) for f, data in chosen["ones"]]
+            elif chosen["places"]:
+                blocks = [_place_lines(p, progress) for p in chosen["places"]]
+            else:
+                blocks = [_nearest_of_all(progress) if nearest else _total_lines(key, progress)]
+        except sqlite3.Error as e:
+            logger.warning("gw2: the achievement index could not be read (%s)", type(e).__name__)
+            return ACHIEVEMENTS_UNREAD
+        lines = [line for n, block in enumerate(blocks) for line in ([""] if n else []) + block]
+        after = [f"More are called {chosen['more']!r} as well."] if chosen["more"] else []
+        return _fitted(lines, after)
+
+    return _answer(user_id, config, called, ("progression",), work, first=first)
+
+
+def _placed(found: gw2_achievements.Found, places: list) -> gw2_achievements.Found:
+    """`found` with the category it was found in among `places`: the
+    category asked for, or a group's first own category that lists it."""
+    for place in places:
+        if place.kind == "category" and found.id in place.achievements:
+            return dataclasses.replace(found, category=place.name)
+        for name, ids in place.parts:
+            if found.id in ids:
+                return dataclasses.replace(found, category=name)
+    return found
+
+
+def _make_achievements(user_id: str) -> BaseTool:
+    @tool(parse_docstring=True)
+    def gw2_achievements(config: RunnableConfig, name: str = "", category: str = "", nearest: bool = False) -> str:
+        """The person's own Guild Wars 2 achievements: one by name (its progress, and a collection's steps still to do), a category or group of the achievement panel (how many are done, the points, the nearest to done in it), the nearest to done of all, or with nothing given, their achievement points in all.
+
+        Args:
+            config: The RunnableConfig.
+            name: An achievement's name, such as "Sunblade I: The Experimental Daysword"; leave it empty otherwise.
+            category: A category or group of the achievement panel, such as "Slayer" or "Heart of Thorns"; with a name, where to look for it.
+            nearest: True for the achievements nearest to done, dailies, weeklies and repeatables left out.
+        """
+        return achievements(user_id, config, name, category, nearest)
+
+    return gw2_achievements
+
+
+ACHIEVEMENTS_LINE = ("The person's own Guild Wars 2 achievements: one by name and a collection's steps, a category "
+                     "or group, the nearest to done, or their achievement points.")
+
+
 GAME_RULE = ("Guild Wars 2: what you say of the game comes from these gw2 tools, or from a page you read with "
              "search_web or scrape_web, never from memory. Never make up an item, a recipe, a requirement, where "
              "something comes from, or a game mode such as PvP. If a gw2 tool says your call was wrong, call it "
@@ -2637,4 +3041,6 @@ def make_gw2_tools(user_id: str, permissions) -> dict[str, tuple[BaseTool, str]]
         tools["gw2_find_item"] = (_make_find(user_id), FIND_LINE)
         tools["gw2_legendary"] = (_make_legendary(user_id), LEGENDARY_LINE)
         tools["gw2_goal"] = (_make_goal(user_id), GOAL_LINE)
+    if "progression" in granted:
+        tools["gw2_achievements"] = (_make_achievements(user_id), ACHIEVEMENTS_LINE)
     return tools

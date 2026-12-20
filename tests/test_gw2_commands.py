@@ -23,6 +23,7 @@ import gw2_tools
 from test_bot_commands import FAKE_IDENTITY, _CHAIN, _fake_interaction  # noqa: E402
 from test_gw2_item_tools import ItemToolsCase, _price  # noqa: E402
 import test_gw2_tools  # noqa: E402  (its run of refusals; a class imported would run twice)
+from test_gw2_achievement_tools import PROGRESS, index  # noqa: E402
 from test_gw2_tools import _character, _ok, _refused  # noqa: E402
 
 _ALL = ("account", "builds", "characters", "inventories", "progression", "unlocks", "wallet")
@@ -40,6 +41,8 @@ _COMMANDS = {
     "price": ({"item": "mystic coin"}, ("prices", ("mystic coin",), {})),
     "exchange": ({"gold": 100, "gems": None}, ("prices", ("", 100, 0), {})),
     "legendary": ({"item": "twilight", "weight": None}, ("legendary", ("twilight", None), {})),  # plans/16
+    "achievements": ({"name": None, "category": None, "nearest": False},                       # plans/21
+                     ("achievements", ("", "", False), {})),
 }
 
 
@@ -58,10 +61,10 @@ class CommandsCase(ItemToolsCase, unittest.IsolatedAsyncioTestCase):
     def key(self, user=FAKE_IDENTITY, permissions=_ALL, **account):
         self.save(typed=user, permissions=permissions, **account)
 
-    async def run_command(self, name, share=False, interaction=None, **args):
+    async def run_command(self, which, share=False, interaction=None, **args):
         interaction = interaction or _fake_interaction("someone")
-        command = getattr(self.cog, f"gw2_{name}")
-        await command.callback(self.cog, interaction, **{**_COMMANDS[name][0], **args}, share=share)
+        command = getattr(self.cog, f"gw2_{which}")
+        await command.callback(self.cog, interaction, **{**_COMMANDS[which][0], **args}, share=share)
         return interaction
 
     @staticmethod
@@ -157,8 +160,8 @@ class TestBeforeAnythingRuns(CommandsCase):
         self.key()
         key = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9"
         for name, box in (("equip", "character"), ("wallet", "currency"), ("find", "item"), ("price", "item"),
-                          ("legendary", "item")):
-            with self.subTest(command=name):
+                          ("legendary", "item"), ("achievements", "name"), ("achievements", "category")):
+            with self.subTest(command=name, box=box):
                 interaction = await self.run_command(name, share=True, **{box: f"mine is {key}"})
                 interaction.response.defer.assert_not_awaited()
                 said = self.said(interaction)
@@ -720,6 +723,41 @@ class TestTheGoalCommands(CommandsCase):
 def test_gw2_legendary_forge():
     import test_gw2_legendary
     return test_gw2_legendary.FORGE
+
+
+class TestAchievements(CommandsCase):
+    """/gw2 achievements, run through to the tool (plans/21, A2)."""
+
+    def setUp(self):
+        super().setUp()
+        self.key()
+        index()
+        self.answer("/v2/account/achievements", _ok(PROGRESS))
+        self.answer("/v2/account", _ok({"id": "x", "daily_ap": 100, "monthly_ap": 20}))
+        self.answer("/v2/items", _ok([{"id": 801, "name": "Ember Core"}]))
+        self.answer("/v2/skins", _ok([{"id": 700, "name": "Sun Skin"}]))
+        self.answer("/v2/minis", _ok([{"id": 600, "name": "Mini Sun"}]))
+        gw2_tools._LAST_ASKED.clear()
+        self.addCleanup(gw2_tools._LAST_ASKED.clear)
+
+    async def test_the_nearest_to_the_caller_alone(self):
+        interaction = await self.run_command("achievements", nearest=True)
+        said = self.said(interaction)
+        self.assertEqual(self.flags(interaction), [True])
+        self.assertIn(discord.utils.escape_markdown("- Centaur Slayer (Slayer): 60 of 100"), said[0])
+
+    async def test_one_by_name_in_a_category_noted_for_the_next_turn(self):
+        interaction = await self.run_command("achievements", name="ember collection", category="collections")
+        self.assertIn("Still to do: Sun Skin; Mini Sun; Ember Core.", self.said(interaction)[0])
+        self.assertIn("ember collection", gw2_tools._LAST_ASKED[FAKE_IDENTITY][2])
+        self.assertEqual(gw2_tools._LAST_ASKED[FAKE_IDENTITY][1], "/gw2 achievements")
+
+    async def test_the_points_and_a_place(self):
+        interaction = await self.run_command("achievements")
+        self.assertTrue(self.said(interaction)[0].startswith("Achievement points: 158"))
+        interaction = await self.run_command("achievements", category="slayer")
+        self.assertTrue(self.said(interaction)[0].startswith("Slayer (General): 2 of 3"))
+        self.assertEqual(gw2_tools._LAST_ASKED[FAKE_IDENTITY][3], "slayer")
 
 
 if __name__ == "__main__":

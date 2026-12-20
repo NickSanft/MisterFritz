@@ -416,9 +416,9 @@ _GW2_ANSWERED_ALONE = "I could not tell which character you meant, so I have ans
 _GW2_DATA_AT_ONCE = max(1, fritz_utils.BLOCKING_POOL_SIZE // 4)
 # /help's field, for somebody who has registered a key, and only for them.
 _GW2_HELP = (
-    "\u2022 `/gw2 account`, `characters`, `equip`, `masteries`, `vault`, `unlocks`, `wallet`, `find`, "
-    "`price`, `exchange`, `legendary` \u2014 your account, the Trading Post and how far you are from a "
-    "legendary, shown only to you unless you `share`\n"
+    "\u2022 `/gw2 account`, `characters`, `equip`, `masteries`, `vault`, `unlocks`, `wallet`, `achievements`, "
+    "`find`, `price`, `exchange`, `legendary` \u2014 your account and achievements, the Trading Post and how far "
+    "you are from a legendary, shown only to you unless you `share`\n"
     "\u2022 `/gw2 goal set`, `/gw2 goal clear` \u2014 the legendary I keep in mind for you, which "
     "`/gw2 legendary` answers for when you name none\n"
     "\u2022 `/gw2 status` \u2014 the key I hold for you, and what it allows\n"
@@ -2150,6 +2150,20 @@ class GW2Commands(commands.Cog):
         await self._data(interaction, share, "legendary",
                          lambda user: gw2_tools.legendary(user, None, item, chosen, called="/gw2 legendary"), item,
                          about=item, weight=chosen, goal=not item)
+
+    @gw2.command(name="achievements",
+                 description="Your Guild Wars 2 achievements: one, a category, the nearest to done, or your points")
+    @app_commands.describe(name="An achievement's name; leave everything out for your points",
+                           category="A category or group, such as \"Heart of Thorns\"",
+                           nearest="The achievements nearest to done", share=_GW2_SHARE)
+    async def gw2_achievements(self, interaction: discord.Interaction,
+                               name: Optional[app_commands.Range[str, 1, 100]] = None,
+                               category: Optional[app_commands.Range[str, 1, 100]] = None,
+                               nearest: bool = False, share: bool = False):
+        await self._data(interaction, share, "achievements",
+                         lambda user: gw2_tools.achievements(user, None, name or "", category or "", nearest,
+                                                             called="/gw2 achievements"),
+                         name, category, about=name or category)
 
     @gw2_legendary.autocomplete("item")
     async def _gw2_legendary_item(self, interaction: discord.Interaction,
