@@ -12,7 +12,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 import { invoke } from "@tauri-apps/api/core";
 import type { ActName } from "./acts";
 import { DISSOLVE_S, Dissolve } from "./dissolve";
-import { ASK_S, BEGIN_S, CARD_LOOK, GESTURE, GONE_FRAMES, Hop, SHOWN_FRAMES, WAIT_S, markOf } from "./hop";
+import { ASK_S, BEGIN_S, CARD_LOOK, GESTURE, GONE_FRAMES, Hop, LAY, SHOWN_FRAMES, WAIT_S, markOf } from "./hop";
 import {
   PRESENCE_CMD,
   VISIT_CMD,
@@ -144,7 +144,7 @@ beforeEach(() => {
 });
 
 describe("his hop to a card", () => {
-  it("goes, is moved, comes back at the card, snaps over what he placed, and comes home the same way", async () => {
+  it("goes, is moved, comes back at the card, lays what he placed on it, and comes home the same way", async () => {
     page.hop.heard("desk", desk("12:00"));
     await page.granted(7);
     // Gone first: nothing is sent while any of him is drawn, nor until six
@@ -183,11 +183,11 @@ describe("his hop to a card", () => {
     expect(page.hop.gesture, "not until he is whole").toBeNull();
     page.until(() => page.dissolve.whole);
     page.frame();
-    expect(page.hop.gesture).toBe(GESTURE);
+    expect(page.hop.gesture, "his hand toward the card's side").toBe(LAY.right);
     expect(page.hop.busy).toBe(true);
-    page.doing = GESTURE;
+    page.doing = LAY.right;
     page.frames(60);
-    expect([page.hop.gesture, page.hop.gone, page.sent]).toEqual([GESTURE, false, []]);
+    expect([page.hop.gesture, page.hop.gone, page.sent]).toEqual([LAY.right, false, []]);
     page.doing = null;
     page.frame();
     expect(page.hop.gesture).toBeNull();
@@ -218,7 +218,7 @@ describe("his hop to a card", () => {
     expect(page.sent, "once a turn").toEqual([]);
   });
 
-  it("snaps over the card at once if what he placed came before he did, and once only", async () => {
+  it("lays it on the card at once if what he placed came before he did, and once only", async () => {
     page.hop.heard("desk", desk("12:00"));
     page.place = "desk";
     page.frame();
@@ -233,7 +233,8 @@ describe("his hop to a card", () => {
     page.hop.status(visit(2, "atCard"));
     const frames = page.until(() => page.hop.gesture !== null);
     expect(frames).toBeLessThanOrEqual(DISSOLVE_FRAMES + 1);
-    page.doing = GESTURE;
+    expect(page.hop.gesture).toBe(LAY.left);
+    page.doing = LAY.left;
     page.frame();
     page.doing = null;
     page.frame();
@@ -283,7 +284,7 @@ describe("his hop to a card", () => {
     expect(page.hop.gesture, "another card's").toBeNull();
     page.hop.heard("desk", desk("09:00"));
     page.frame();
-    expect(page.hop.gesture, "his desk's first").toBe(GESTURE);
+    expect(page.hop.gesture, "his desk's first").toBe(LAY.left);
     expect(markOf("desk", desk("09:00"))).toBe("09:00");
     expect(markOf("desk", desk(null))).toBe("");
     expect(markOf("desk", null)).toBe("");
@@ -535,7 +536,7 @@ describe("his hop to a card", () => {
   });
 
   it("begins each visit afresh", async () => {
-    // A snap where he stands, then a visit: he snaps over the card still.
+    // A snap where he stands, then a visit: he lays it on the card still.
     page.refuse = "there's no room beside that card";
     page.place = "desk";
     page.frame();
@@ -552,7 +553,8 @@ describe("his hop to a card", () => {
     await page.atCard(2);
     page.hop.heard("desk", desk("2"));
     page.until(() => page.hop.gesture !== null, DISSOLVE_FRAMES + 2);
-    page.doing = GESTURE;
+    expect(page.hop.gesture).toBe(LAY.left);
+    page.doing = LAY.left;
     page.frame();
     page.doing = null;
     page.until(() => page.sent.length > 0);

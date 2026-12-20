@@ -16,7 +16,9 @@
  *   he is shown: the shell uncloaks him, and only then does he come back,
  *   his eyes on the card.
  * - Once the card shows what he placed (his desk, its note's new `at`; any
- *   other card, any change) and he is whole, he snaps his fingers over it.
+ *   other card, any change) and he is whole, he lays it there: held up, laid
+ *   on the card and pressed down, his hand toward its side of the screen
+ *   (`LAY`).
  *   What it showed before is taken as the tool's notice comes (`placing`):
  *   the card's new frame follows it within milliseconds, long before he
  *   asks.
@@ -49,8 +51,12 @@ export const SHOWN_FRAMES = 2;
 export const WAIT_S = 3;
 /** Seconds for the shell to say a visit it granted is on. */
 export const ASK_S = 3;
-/** What he does over a card, or where he stands when he can't go. */
+/** What he does where he stands when he can't go, and over a card he only
+ * shows. */
 export const GESTURE: ActName = "snap";
+/** What he does over a card he has put something on, by the card's side of
+ * the screen. */
+export const LAY: Readonly<Record<Side, ActName>> = Object.freeze({ left: "lay_left", right: "lay_right" });
 /** Seconds for it to begin, or it isn't played (no room, no clips). */
 export const BEGIN_S = 0.5;
 /** Where his eyes go at the card: to its side, and down to it. */
@@ -127,9 +133,9 @@ export class Hop {
   private before: string | undefined;
   /** What a card showed as a tool of a turn began placing something on it. */
   private placedOn: { turn: string; card: string; mark: string | undefined } | null = null;
-  /** His gesture: asked for, the turn it is for, and whether he has begun
-   * it. */
-  private gesturing: { t: number; turn: string | null; begun: boolean } | null = null;
+  /** His gesture: which, asked for, the turn it is for, and whether he has
+   * begun it. */
+  private gesturing: { act: ActName; t: number; turn: string | null; begun: boolean } | null = null;
   /** He has made it over this visit's card, or can't. */
   private gestured = false;
   /** The turn whose visit he did where he stands. */
@@ -172,7 +178,7 @@ export class Hop {
 
   /** The act he is to do for it. */
   get gesture(): ActName | null {
-    return this.gesturing ? GESTURE : null;
+    return this.gesturing?.act ?? null;
   }
 
   /** Where his eyes are to go: to the card, while he is at it. */
@@ -282,9 +288,9 @@ export class Hop {
     this.gestured = false;
   }
 
-  /** His gesture, where he is, for turn `turn`. */
-  private play(turn: string | null): void {
-    this.gesturing = { t: 0, turn, begun: false };
+  /** His gesture, `act`, where he is, for turn `turn`. */
+  private play(turn: string | null, act: ActName = GESTURE): void {
+    this.gesturing = { act, t: 0, turn, begun: false };
   }
 
   /** His gesture, as it goes. */
@@ -298,7 +304,7 @@ export class Hop {
       return;
     }
     g.t += f.dt;
-    if (f.doing === GESTURE) g.begun = true;
+    if (f.doing === g.act) g.begun = true;
     else if (g.begun || g.t >= BEGIN_S) {
       this.gesturing = null;
       this.gestured = true;
@@ -331,7 +337,7 @@ export class Hop {
           const placed = f.show === true || this.marks.get(v.card) !== this.before;
           if (this.gestured) this.homeward = true;
           else if (this.gesturing === null) {
-            if (placed && f.whole) this.play(f.turn);
+            if (placed && f.whole) this.play(f.turn, f.show === true ? GESTURE : LAY[v.side]);
             else if (this.atS >= WAIT_S) this.homeward = true;
           }
         }

@@ -549,7 +549,7 @@ mod tests {
     fn its_acts_are_his_acts() {
         let f = fixture();
         let names: Vec<&str> = f["actNames"].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
-        assert_eq!(names.len(), 13, "{names:?}");
+        assert_eq!(names.len(), 15, "{names:?}");
         let mut played = 0;
         for s in steps() {
             for act in s.acts.iter().chain(&s.fallback_acts) {

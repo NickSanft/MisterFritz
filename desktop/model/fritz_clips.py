@@ -14,11 +14,17 @@ A .vrma is a glTF binary whose nodes are his bones in the T-pose, none of
 them turned, and whose one animation turns them; an expression is a node
 besides, whose place along x is how much of it shows. The desk's
 three-vrm-animation lays it on whatever model he wears.
+
+A clip may be another as in a mirror (`mirrors`): each bone of one side
+the other's, turned so. Each bone's axes are the world's at the T-pose,
+with x across him, so a turn about x is the same in a mirror and one about
+y or z goes the other way.
 """
 
 import argparse
 import json
 import math
+import re
 import struct
 import sys
 from pathlib import Path
@@ -96,6 +102,52 @@ def turns(keys, i):
 def through(key):
     """Whether what shows goes on through a key: one that says so."""
     return len(key) > 2
+
+
+# --- mirrors -----------------------------------------------------------------
+
+SIDE = re.compile(r"^(left|right)(?=[A-Z])")
+
+
+def other_side(name):
+    """The bone on his other side: rightHand for leftHand; one in his
+    middle is itself."""
+    return SIDE.sub(lambda m: "right" if m[1] == "left" else "left", name)
+
+
+def mirror(turn):
+    """A turn as in a mirror across his middle: about x the same, about y
+    and z the other way."""
+    x, y, z = turn
+    return [x, -y + 0.0, -z + 0.0]
+
+
+def resolved(said, sided=frozenset()):
+    """Each clip by its name, one that `mirrors` another made from it: the
+    same keys and what it brings out, each bone's poses its mirror's. Raises
+    where one can't be: what it mirrors mirrors nothing itself, a bone it
+    turns has to stand as its mirror does, and it brings out nothing that
+    is on one side of him (`sided`), which would stay on that side."""
+    stands, out = said["stands"], {}
+    for name, clip in said["clips"].items():
+        if "mirrors" not in clip:
+            out[name] = clip
+            continue
+        of = said["clips"].get(clip["mirrors"])
+        if set(clip) != {"mirrors"} or of is None or "mirrors" in of:
+            raise ValueError(f"{name}: a mirror says only which of his clips it mirrors, one that mirrors none")
+        if set(of.get("shows", {})) & set(sided):
+            raise ValueError(f"{name}: {sorted(set(of['shows']) & set(sided))} would stay on the same side of him")
+        moves = []
+        for move in of["moves"]:
+            for bone in sorted({b for pose in move["poses"].values() for b in pose}):
+                stood, its = stands.get(bone, (0, 0, 0)), stands.get(other_side(bone), (0, 0, 0))
+                if any(abs(a - b) > 1e-9 for a, b in zip(mirror(stood), its)):
+                    raise ValueError(f"{name}: he doesn't stand with {other_side(bone)} as {bone} in a mirror")
+            moves.append({"keys": move["keys"],
+                          "poses": {p: {other_side(b): mirror(t) for b, t in pose.items()} for p, pose in move["poses"].items()}})
+        out[name] = {**of, "moves": moves}
+    return out
 
 
 # --- clips -------------------------------------------------------------------
@@ -236,7 +288,9 @@ def build(design=rig.DESIGN):
     face = rig.load("face.json", design)
     props = fritz_props.props(rig.load("props.json", design), face, table, garments)
     expressions = [*face["flares"], *(name for prop in props for name in prop.morphs)]
-    return {f"{name}.vrma": vrma(name, clip, said["stands"], bones, copyright, expressions) for name, clip in said["clips"].items()}
+    sided = {name for prop in props if SIDE.match(prop.bone) for name in prop.morphs}
+    return {f"{name}.vrma": vrma(name, clip, said["stands"], bones, copyright, expressions)
+            for name, clip in resolved(said, sided).items()}
 
 
 def stale(files, out):

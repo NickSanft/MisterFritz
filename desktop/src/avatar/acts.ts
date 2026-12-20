@@ -17,7 +17,9 @@
  * - His watch he looks at once a turn, and sees it back in his pocket though
  *   the tool is done sooner; and once for a reminder, which is a turn of the
  *   page's own (state.ts). A snap of his fingers, which sends his second hands
- *   off and has them back, is once a turn too.
+ *   off and has them back, is once a turn too; and so, at a card he has gone
+ *   to, is laying what he has put on it there, his hand toward the card's side
+ *   of the screen (hop.ts).
  * - His mood for an answer he shows with his body too, as soon as he has no
  *   work in hand, once a turn each: pleased he bows a little, a hand on his
  *   breast; alarmed he starts back; weary his shoulders drop. Cut short by
@@ -40,7 +42,7 @@ import type { Play } from "./clips";
 export const GREET_EVENT = "avatar:greet";
 
 export type ActName =
-  | "bow" | "listen" | "read" | "write" | "watch" | "conjure" | "snap"
+  | "bow" | "listen" | "read" | "write" | "watch" | "conjure" | "snap" | "lay_left" | "lay_right"
   | "pleased" | "alarmed" | "weary"
   | "cuff" | "cravat" | "glyphs";
 
@@ -69,6 +71,11 @@ export const ACTS: Readonly<Record<ActName, Act>> = Object.freeze({
   conjure: Object.freeze({ loop: true, from: 0.75, head: true, look: { yaw: 0, pitch: -22 }, fade: 0.45, reach: 0.2875, least: 2 }),
   // A snap of his fingers, and his second hands are off and back.
   snap: Object.freeze({ ...ONCE, loop: false, head: true, fade: 0.35, reach: 0.34 }),
+  // At a card: what he has put on it held up, laid there and pressed down,
+  // with his eyes on it; toward the card's side of the screen, each the
+  // other's mirror.
+  lay_left: Object.freeze({ ...ONCE, loop: false, head: true, look: { yaw: -25, pitch: -12 }, fade: 0.35, reach: 0.335 }),
+  lay_right: Object.freeze({ ...ONCE, loop: false, head: true, look: { yaw: 25, pitch: -12 }, fade: 0.35, reach: 0.335 }),
   // His moods, in his body.
   pleased: Object.freeze({ ...ONCE, loop: false, head: true, fade: 0.25, reach: 0.19 }),
   alarmed: Object.freeze({ ...ONCE, loop: false, head: false, fade: 0.2, reach: 0.297 }),

@@ -468,7 +468,7 @@ When an act says `place` with a card:
    - A summoning ring flares on the scene at the destination (a new `wallpaper:portal` event).
 4. **In, and place.**
    - He reassembles and turns to the card.
-   - When the desk card's new `at` arrives, he lays the note on it with a gesture, the spectral hands helping. If no new `at` comes within 3 s (the tool refused, say), he goes home without the gesture.
+   - When the desk card's new `at` arrives, he lays the note on it with a gesture, the spectral hands helping. If no new `at` comes within 3 s (the tool refused, say), he goes home without the gesture. (As built, after the hop's polish: `lay_left` or `lay_right` by the card's side of the screen, so his right hand for a card on the left; the one is the other as in a mirror, which a clip in `clips.json` may say (`mirrors`) and `fritz_clips.py` makes, each bone of one side the other's. What he placed held up before him, laid down out toward the card and pressed flat, his chest and his eyes turned to it and a nod, his face's glyphs flaring as it lands; 3.4 s, reaching 0.335 of his height out. His own hand lays it, with no spectral hands, which he needs for no note. A card he only shows, as the tour does, has the snap still, and so does doing it where he stands.)
    - His bubble goes with him, since it is in his window.
 5. **Home.** Out, `avatar_visit_home` (cloak, move, the empty frames, uncloak), in. If his home's size differs from his size now (a DPI change during the visit), the shell resizes and moves him while cloaked.
 

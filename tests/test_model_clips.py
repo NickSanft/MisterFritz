@@ -1,4 +1,5 @@
-"""Plan 18, M4 and M5: his clips' files (desktop/model/fritz_clips.py).
+"""Plan 18, M4, M5 and the hop's polish: his clips' files
+(desktop/model/fritz_clips.py).
 
 No Blender in them, so the committed files are built again here and
 compared. How they look on him is the desk's to check, on his own body
@@ -86,7 +87,7 @@ class TestTheCommittedFiles(unittest.TestCase):
     def test_every_one_is_his_and_whole(self):
         said = clips.rig.load("clips.json")
         bones = [b for b in clips.body.bones(clips.rig.load("proportions.json"), clips.rig.load("garments.json")) if b["humanoid"]]
-        for name, clip in said["clips"].items():
+        for name, clip in clips.resolved(said).items():
             with self.subTest(clip=name):
                 f = Read((clips.OUT / f"{name}.vrma").read_bytes())
                 ext = f.json["extensions"]["VRMC_vrm_animation"]
@@ -144,6 +145,55 @@ class TestTheCommittedFiles(unittest.TestCase):
                     x, y, z = turned(q, (0, -1, 0))
                     back, out = math.degrees(math.atan2(-z, -y)), math.degrees(math.atan2(abs(x), -y))
                     self.assertTrue(back < 30 and out < 5, f"{name}: {bone} at {t:.2f} s, {back:.0f}° back and {out:.0f}° out")
+
+
+class TestTheMirror(unittest.TestCase):
+    STANDS = {"leftUpperArm": [0.1, 0, -1.4], "rightUpperArm": [0.1, 0, 1.4]}
+    WAVE = {"seconds": 2, "shows": {"glyph_flare": [[0, 0], [1, 1]]}, "moves": [
+        {"keys": [[0, "stands"], [1, "up"]], "poses": {"up": {"rightUpperArm": [0.2, 0.3, 0.4], "head": [0.1, 0.2, 0]}}}]}
+
+    def resolved(self, clips_said, stands=None, sided=frozenset()):
+        return clips.resolved({"stands": self.STANDS if stands is None else stands, "clips": clips_said}, sided)
+
+    def test_each_bone_of_one_side_the_other_s(self):
+        self.assertEqual([clips.other_side(b) for b in ("leftHand", "rightThumbDistal", "head", "leftEye", "rightLowerLeg")],
+                         ["rightHand", "leftThumbDistal", "head", "rightEye", "leftLowerLeg"])
+        self.assertEqual(clips.mirror([0.2, 0.3, -0.4]), [0.2, -0.3, 0.4])
+        self.assertEqual([math.copysign(1, a) for a in clips.mirror([0, 0, 0])], [1, 1, 1], "no -0.0 written out")
+
+    def test_a_mirror_is_the_same_keys_and_what_it_brings_out(self):
+        got = self.resolved({"wave": self.WAVE, "back": {"mirrors": "wave"}})
+        self.assertIs(got["wave"], self.WAVE)
+        self.assertEqual(got["back"], {"seconds": 2, "shows": self.WAVE["shows"], "moves": [
+            {"keys": [[0, "stands"], [1, "up"]], "poses": {"up": {"leftUpperArm": [0.2, -0.3, -0.4], "head": [0.1, -0.2, 0]}}}]})
+        self.assertEqual(list(got), ["wave", "back"])
+
+    def test_it_says_what_is_wrong(self):
+        for said, why, stands, sided in (
+            ({"wave": self.WAVE, "back": {"mirrors": "nod"}}, "only which of his clips it mirrors", None, ()),
+            ({"wave": self.WAVE, "back": {"mirrors": "wave", "seconds": 1}}, "only which of his clips it mirrors", None, ()),
+            ({"wave": {"mirrors": "back"}, "back": {"mirrors": "wave"}}, "one that mirrors none", None, ()),
+            ({"wave": self.WAVE, "back": {"mirrors": "wave"}}, "doesn't stand with leftUpperArm as rightUpperArm",
+             {"rightUpperArm": [0.1, 0, 1.4]}, ()),
+            ({"wave": self.WAVE, "back": {"mirrors": "wave"}}, r"\['glyph_flare'\] would stay on the same side", None,
+             {"glyph_flare"}),
+        ):
+            with self.subTest(why=why), self.assertRaisesRegex(ValueError, f"(back|wave): .*{why}"):
+                self.resolved(said, stands, sided)
+
+    def test_his_lay_one_way_is_the_other_in_a_mirror(self):
+        """Laying a note on a card to the right of him is laying it on one to
+        his left, turned about; nothing he brings out stays on one side."""
+        left, right = (Read((clips.OUT / f"lay_{s}.vrma").read_bytes()).turns() for s in ("left", "right"))
+        self.assertEqual(set(right), {clips.other_side(b) for b in left})
+        self.assertIn("rightUpperArm", left)
+        for bone, samples in left.items():
+            for (t, (x, y, z, w)), (t2, q2) in zip(samples, right[clips.other_side(bone)], strict=True):
+                self.assertEqual(t, t2)
+                for a, b in zip((x, -y, -z, w), q2):
+                    self.assertAlmostEqual(a, b, places=6, msg=f"{bone} at {t:.2f} s")
+        said = clips.rig.load("clips.json")
+        self.assertEqual(said["clips"]["lay_right"], {"mirrors": "lay_left"})
 
 
 class TestTheTurns(unittest.TestCase):
@@ -287,11 +337,12 @@ class TestTheCommand(unittest.TestCase):
             out = Path(tmp) / "new" / "anims"
             code, said = self.run_it("--check", "--out", out)
             self.assertEqual(code, 1)
-            self.assertIn("alarmed.vrma, bow.vrma, conjure.vrma, cravat.vrma, cuff.vrma, glyphs.vrma, listen.vrma, "
-                          "pleased.vrma, read.vrma, snap.vrma, watch.vrma, weary.vrma, write.vrma", said)
+            self.assertIn("alarmed.vrma, bow.vrma, conjure.vrma, cravat.vrma, cuff.vrma, glyphs.vrma, lay_left.vrma, "
+                          "lay_right.vrma, listen.vrma, pleased.vrma, read.vrma, snap.vrma, watch.vrma, weary.vrma, "
+                          "write.vrma", said)
             self.assertFalse(out.exists(), "--check writes nothing")
             self.assertEqual(self.run_it("--out", out)[0], 0)
-            self.assertEqual(self.run_it("--check", "--out", out), (0, "13 clips, up to date.\n"))
+            self.assertEqual(self.run_it("--check", "--out", out), (0, "15 clips, up to date.\n"))
             bow = out / "bow.vrma"
             bow.write_bytes(bow.read_bytes()[:-1] + b"!")
             (out / "jig.vrma").write_bytes(b"")

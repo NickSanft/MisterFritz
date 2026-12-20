@@ -205,7 +205,8 @@ describe("Settings › Model's turntable", () => {
     const chosen = () => view.getAllByRole("radio").filter((r) => r.getAttribute("aria-checked") === "true").map((r) => r.textContent);
     expect(chosen()).toEqual(["Standing"]);
     const row = (name: string) => within(view.getByRole("radiogroup", { name })).getAllByRole("radio").map((r) => r.textContent);
-    expect(row("What he does")).toEqual(["Bow", "Listen", "Read", "Write", "Check the time", "Conjure", "Snap his fingers", "Vanish"]);
+    expect(row("What he does")).toEqual(["Bow", "Listen", "Read", "Write", "Check the time", "Conjure", "Snap his fingers",
+      "Lay a note to the left", "Lay a note to the right", "Vanish"]);
     expect(row("His moods and habits")).toEqual(["Pleased", "Alarmed", "Weary", "Cuff", "Cravat", "Glyphs"]);
     for (const { id, label } of ANIMATIONS) {
       fireEvent.click(view.getByRole("radio", { name: label }));

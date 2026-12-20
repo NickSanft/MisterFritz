@@ -113,7 +113,7 @@ session — at least 30 minutes, ideally a working day. Along the way:
    - `loop`: `read`, `write` or `conjure`, that work over and over; `speak`,
      his mouth as if he spoke; or `hop`, to the desk's card and back, again
      two seconds after he is home. Nothing new shows on the card, so he
-     comes home without his snap. The card must be on the screen: if not,
+     comes home without laying anything. The card must be on the screen: if not,
      the shell refuses each time and he snaps where he stands.
    - `magenta`: `true` paints a frame of his window solid magenta on each hop
      to the card; a 60 fps recording, stepped frame by frame, should show no

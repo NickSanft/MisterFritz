@@ -87,6 +87,9 @@ export const DOES: readonly NamedPose[] = [
   does("watch", "Check the time"),
   does("conjure", "Conjure"),
   does("snap", "Snap his fingers"),
+  // Toward a card on that side of your screen.
+  does("lay_left", "Lay a note to the left"),
+  does("lay_right", "Lay a note to the right"),
   { id: "vanish", label: "Vanish", pose: null, vanish: true },
 ];
 

@@ -30,6 +30,12 @@ function chance(seed = 7): () => number {
 }
 const design = (name: string) =>
   JSON.parse(readFileSync(fileURLToPath(new URL(`../../model/design/${name}.json`, import.meta.url)), "utf8"));
+/** An act's clip as its file is made: one that mirrors another is that one's
+ * keys and what it brings out (fritz_clips.py). */
+const clipData = (act: ActName) => {
+  const { clips } = design("clips");
+  return clips[act].mirrors ? clips[clips[act].mirrors] : clips[act];
+};
 
 describe("when he does what", () => {
   /** A director, and a page that plays what it says: a bow for `onceS`, or a
@@ -229,7 +235,7 @@ describe("when he does what", () => {
   });
 
   it("takes a third of a second at least to bring in, or put away, what is lit", () => {
-    for (const act of ACT_NAMES) if (design("clips").clips[act].shows) expect(ACTS[act].fade, act).toBeGreaterThan(1 / 3);
+    for (const act of ACT_NAMES) if (clipData(act).shows) expect(ACTS[act].fade, act).toBeGreaterThan(1 / 3);
   });
 
   it("knows its work by the brain's names for it, and any other is none", () => {
@@ -543,7 +549,7 @@ describe.each(ACT_NAMES)("his %s, on his own body", (act) => {
     const shown = Object.values(a.vrm.expressionManager!.customExpressionMap).map((e) => `${e.name}.weight`);
     const tracks = clip.tracks.map((t) => t.name);
     expect(tracks.filter((t) => !turned.includes(t) && !shown.includes(t))).toEqual([]);
-    expect(tracks.filter((t) => shown.includes(t))).toHaveLength(Object.keys(design("clips").clips[act].shows ?? {}).length);
+    expect(tracks.filter((t) => shown.includes(t))).toHaveLength(Object.keys(clipData(act).shows ?? {}).length);
     expect(a.vrm.scene.children, "nothing hung on him").toHaveLength(was);
     expect(clip.duration).toBeGreaterThan(2 * fade - 1e-6);
     expect(clip.duration).toBeLessThanOrEqual(loop ? 8 : act === "watch" ? 6 : act === "bow" ? 3 : 4.5);
@@ -978,7 +984,7 @@ describe("a clip's file on other models", () => {
     vi.stubGlobal("fetch", serve("none of them"));
     try {
       const clips = await clipsFor(a.vrm, ACT_NAMES);
-      expect(asked).toEqual(["bow", "listen", "read", "write", "watch", "conjure", "snap", "pleased", "alarmed", "weary", "cuff", "cravat", "glyphs"].map((name) => `/anims/${name}.vrma`));
+      expect(asked).toEqual(["bow", "listen", "read", "write", "watch", "conjure", "snap", "lay_left", "lay_right", "pleased", "alarmed", "weary", "cuff", "cravat", "glyphs"].map((name) => `/anims/${name}.vrma`));
       expect(Object.entries(clips).map(([n, c]) => [n, c.name])).toEqual(ACT_NAMES.map((n) => [n, n]));
       vi.stubGlobal("fetch", serve("listen"));
       await expect(clipsFor(a.vrm, ACT_NAMES)).rejects.toThrow("/anims/listen.vrma: 404");

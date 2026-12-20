@@ -135,11 +135,13 @@ When, answering you at the desk, he leaves himself a note on his desk
 (`desk_note`, in the main README's *Widgets*), he takes it there himself. A ring flares on the study scene
 beside his desk card; he dissolves, a burst of wisps rising from him and his
 glyphs drawing in to the middle of his face, comes back beside the card the
-same way and looks down at it, and once the note shows on it he snaps his fingers; then he
+same way and looks down at it, and once the note shows on it he lays it
+there: held up before him, laid down out toward the card and pressed flat,
+his face's symbols flaring as it lands; then he
 dissolves again and comes back home. If the note doesn't show within 3
-seconds, he comes home without the snap. His circle waits at home, faded,
+seconds, he comes home without laying it. His circle waits at home, faded,
 until he is back. Below *rich* motion he fades out and in instead of
-dissolving, and with no motion he neither goes nor snaps. While none of him is
+dissolving, and with no motion he neither goes nor gestures. While none of him is
 drawn, a click where he stood is the desktop's. Ask him something, or hold
 push-to-talk, while he is away and he heads home at once; so do Hide,
 Arrange, a change of scale, or anything else the shell is unsure of
@@ -1016,7 +1018,7 @@ It also has him to turn round: drag him, or use *Front*, *Side* and *Back*;
 turns, so his coat's tails swing. The poses bend what is hard to make (his
 shoulders, elbows and hands) and are only for looking at: he never takes one
 on the desktop. *Bow*, *Listen*, *Read*, *Write*, *Check the time*,
-*Conjure* and *Snap his fingers* are his own animations,
+*Conjure*, *Snap his fingers* and *Lay a note* to either side are his own animations,
 the ones he does on the desktop (above); and so are the row after them, his
 three moods, each with the face it has, and his habits. He does each over and
 over until you choose something else, and whatever the motion is set to.
@@ -1057,9 +1059,10 @@ habits of his own, trails wisps, and goes to a card.
 All of him ships with the app, so nobody needs Blender to run it:
 
 - `public/fritz.vrm`, his body: a VRM 1.0 file of about 1.4 MB;
-- `public/anims/*.vrma`, his thirteen clips: `bow`, `listen`, `read`,
-  `write`, `watch`, `conjure` and `snap`; his moods `pleased`, `alarmed`
-  and `weary`; and his habits `cuff`, `cravat` and `glyphs`.
+- `public/anims/*.vrma`, his fifteen clips: `bow`, `listen`, `read`,
+  `write`, `watch`, `conjure`, `snap`, and `lay_left` and `lay_right`,
+  each the other's mirror; his moods `pleased`, `alarmed` and `weary`; and
+  his habits `cuff`, `cravat` and `glyphs`.
 
 How the desk plays them ([`acts.ts`](src/avatar/acts.ts),
 [`clips.ts`](src/avatar/clips.ts)), dissolves him

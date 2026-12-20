@@ -13,7 +13,7 @@ at the middle. His voice, his moods, his blink and where he looks all show on
 them: the ring hangs under his bow tie in a smile or a frown, or stretches
 to an oval. The VRM humanoid armature has helper bones at his shoulders and elbows,
 three bones to each finger and thumb, and a chain of three down each of his
-coat's tails, which swing on VRM spring bones. He has thirteen clips
+coat's tails, which swing on VRM spring bones. He has fifteen clips
 (*His clips*, below), and what he works with: a tome, a quill, a watch, a
 sigil and a second pair of hands.
 
@@ -98,7 +98,11 @@ few poses and when he is in them, as angles; the script eases from one to the
 next, 30 times a second, and writes the files. A clip that `shows` something
 brings out what he works with too: `prop_tome` from nothing to whole, then
 `tome_open`. It eases from key to key there too, or goes on through one marked
-`"on"` without stopping, as his second hands do round their sigil. Nothing
+`"on"` without stopping, as his second hands do round their sigil. One that
+says only `"mirrors"` is another as in a mirror: laying a note on a card to
+his left (`lay_right`) is laying one on a card to his right (`lay_left`),
+each bone of one side the other's, a turn about x the same and about y or z
+the other way. Nothing
 comes or goes in under a third of a second, since much of
 it is lit; and one that is cut short fades in its own time or the next one's,
 whichever is longer (`desktop/src/avatar/clips.ts`). After any change to it, to his bones, or to his props' names:
