@@ -28,6 +28,18 @@ _RIGHT = "[mood:dry] 25 Globs of Ectoplasm at 27 silver, and 10 Vials of Powerfu
 
 class TestCoinSums(unittest.TestCase):
 
+    def test_a_line_ends_the_sum(self):
+        # The probe of 6da91d1: the wallet's answer, its next line a name.
+        wallet = "Coin: 456 gold, 78 silver, 90 copper\nKarma: 1,234,567\nAlso in your wallet:\nLaurel: 87"
+        for shorthand in (False, True):
+            with self.subTest(shorthand=shorthand):
+                self.assertEqual(gw2_tools.coin_sums(wallet, shorthand=shorthand),
+                                 [("456 gold, 78 silver, 90 copper", 4567890, 1, False)])
+                self.assertEqual(gw2_tools.coin_sums("Coin: 2 gold\nIngots: 5", shorthand=shorthand),
+                                 [("2 gold", 20000, 10000, False)])
+        self.assertEqual(gw2_tools.unsourced_coin(
+            "You possess 456 gold, 78 silver, and 90 copper, alongside 1,234,567 Karma.", [wallet]), [])
+
     def test_as_coins_writes_them(self):
         for copper, near in ((1, 1), (99, 1), (100, 100), (10000, 10000), (41000, 100), (123456, 1),
                              (1234567890, 1), (12340000, 10000)):

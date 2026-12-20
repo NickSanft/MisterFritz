@@ -312,9 +312,11 @@ def coins(copper: int) -> str:
 # "12 gold and 34 silver", "4.1 gold", its coins largest first; and, in
 # what a person says, as players write it: "35s", "4g 10s", "1.5k gold".
 # Not an item named for its metal ("250 Gold Ore", "5 Silver Doubloons",
-# "Copper-Fed", "Tier 3 Gold"), nor the 2 of Guild Wars 2 before "gold".
+# "Copper-Fed", "Tier 3 Gold"), nor the 2 of Guild Wars 2 before "gold". An
+# item's name is on the sum's own line: "90 copper" ends the wallet's line
+# "Coin: 456 gold, 78 silver, 90 copper", whose next is "Karma: ..."
 _COIN_VALUE = {"gold": 10000, "silver": 100, "copper": 1, "g": 10000, "s": 100, "c": 1}
-_NOT_AN_ITEM = r"(?!-|(?-i:\s+[A-Z][a-z])|\s+(?:ore|ingots?|doubloons?|nuggets?|bars?|leaf|dust|plated)\b)"
+_NOT_AN_ITEM = r"(?!-|(?-i:[^\S\n]+[A-Z][a-z])|[^\S\n]+(?:ore|ingots?|doubloons?|nuggets?|bars?|leaf|dust|plated)\b)"
 _COIN_SUM = re.compile(r"(?<!tier )(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*()(gold|silver|copper)s?\b" + _NOT_AN_ITEM,
                        re.IGNORECASE)
 _COIN_SHORT = re.compile(r"(?<!tier )(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(k\s*)?(gold|silver|copper|g|s|c)s?\b"
