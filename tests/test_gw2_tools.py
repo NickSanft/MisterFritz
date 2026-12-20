@@ -419,6 +419,7 @@ class AccountCase(GW2Case):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.answer("/v2/account", _ok(_ACCOUNT_DATA))
+        self.answer("/v2/account/luck", _ok([{"id": "luck", "value": 1_234_567}]))
         self.answer("/v2/wvw/matches/overview", _ok(_MATCH))
         self.answer("/v2/achievements/categories", _ok(_CATEGORIES))
         self.answer("/v2/achievements", _ok(_ACHIEVEMENTS))
@@ -449,6 +450,7 @@ class TestTheAccountSummary(AccountCase):
             "Fractal level: 100",
             "WvW rank: 1,234",
             "Daily achievement points: 12,345 of the 15,000 cap earned, 2,655 left.",
+            "Luck: 1,234,567 consumed, of the 4,295,450 for the most magic find luck gives (300%): 3,060,883 to go.",
             "WvW: your team is Red in North America tier 3 this week."]))
         self.assertTrue(flags.gw2_ran)
         # Never a guild's or the account's id; the matchup is public, asked
@@ -458,7 +460,7 @@ class TestTheAccountSummary(AccountCase):
         [match] = self.sent_to("/v2/wvw/matches/overview")
         self.assertEqual(match.url.params["world"], "11005")
         self.assertNotIn("Authorization", match.headers)
-        self.assertEqual(self.keys_sent(), [f"Bearer {_KEY}"])
+        self.assertEqual(self.keys_sent(), [f"Bearer {_KEY}"] * 2)     # the account, and its luck
 
     def test_the_matchup_found_in_all_worlds_or_not_at_all(self):
         self.save(permissions=_ALL)
@@ -475,7 +477,7 @@ class TestTheAccountSummary(AccountCase):
                     self.assertTrue(said.endswith("\n" + line), said)
                 else:
                     self.assertNotIn("WvW: your", said)
-                    self.assertTrue(said.endswith("cap earned, 2,655 left."), said)
+                    self.assertTrue(said.endswith("3,060,883 to go."), said)
 
     def test_no_match_or_no_team(self):
         self.save(permissions=_ALL)
@@ -485,7 +487,7 @@ class TestTheAccountSummary(AccountCase):
             with self.subTest(failing=type(failing).__name__):
                 self.answer("/v2/wvw/matches/overview", failing)
                 said = self.ask("summary")
-                self.assertTrue(said.endswith("2,655 left."), said)
+                self.assertTrue(said.endswith("3,060,883 to go."), said)
         asked = self.asked("/v2/wvw/matches/overview")
         for team in (0, None, "11005", True):
             with self.subTest(team=team):
@@ -503,9 +505,10 @@ class TestTheAccountSummary(AccountCase):
         bare = {k: v for k, v in _ACCOUNT_DATA.items() if k not in ("fractal_level", "daily_ap", "monthly_ap")}
         self.answer("/v2/account", _ok({**bare, "wvw": {"team_id": 11005}}))
         said = self.ask("summary")
-        self.assertIn("Fractal level, WvW rank and daily achievement points need the progression permission, "
-                      "which your key lacks.", said)
+        self.assertIn("Fractal level, WvW rank, daily achievement points and luck need the progression "
+                      "permission, which your key lacks.", said)
         self.assertNotIn("Fractal level:", said)
+        self.assertEqual(self.sent_to("/v2/account/luck"), [])
         self.assertNotIn("WvW rank:", said)
         self.assertIn("WvW: your team is Red", said)
 
@@ -525,12 +528,13 @@ class TestTheAccountSummary(AccountCase):
         self.answer("/v2/account", _ok({"name": " Zoj\nja.1234 ", "age": -3600, "created": "yesterday",
                                         "access": "GuildWars2", "commander": "yes", "guilds": 3,
                                         "daily_ap": True, "fractal_level": 1.5, "wvw": []}))
-        self.assertEqual(self.ask("summary"), "Account: Zoj ja.1234")
+        luck = "\nLuck: 1,234,567 consumed, of the 4,295,450 for the most magic find luck gives (300%): 3,060,883 to go."
+        self.assertEqual(self.ask("summary"), "Account: Zoj ja.1234" + luck)
         self.answer("/v2/account", _ok([]))
-        self.assertEqual(self.ask("summary"), "ArenaNet sent nothing about your account.")
+        self.assertEqual(self.ask("summary"), luck.strip())
         # By the permissions the key has, not by what an answer left out.
         self.save(permissions=tuple(p for p in _ALL if p != "progression"))
-        self.assertEqual(self.ask("summary"), "Fractal level, WvW rank and daily achievement points need the "
+        self.assertEqual(self.ask("summary"), "Fractal level, WvW rank, daily achievement points and luck need the "
                                               "progression permission, which your key lacks.")
 
 
@@ -1172,17 +1176,22 @@ class TestTheUnlocks(AccountCase):
 
     def test_all_of_them(self):
         self.save(permissions=_ALL)
+        self.answer("/v2/account/mounts/types", _ok(["raptor", "roller_beetle"]))
+        self.answer("/v2/mounts/types", _ok(["raptor"], **{"X-Result-Total": "10"}))
         self.assertEqual(self.ask("unlocks"), "\n".join([
             "Dyes: 4 of 4,000", "Skins: 5 of 5,000", "Miniatures: 5 of 5,000", "Glider skins: 7 of 7,000",
             "Mail carriers: 12 of 12,000", "Finishers: 9 of 9,000", "Outfits: 7 of 7,000", "Recipes: 7 of 7,000",
-            "Titles: 6 of 6,000", "Home instance nodes: 5 of 5,000", "Home instance cats: 4 of 4,000"]))
-        self.assertEqual(len(self.keys_sent()), 11)
+            "Titles: 6 of 6,000", "Mounts: 2 of 10: Raptor, Roller Beetle", "Mount skins: 6 of 6,000",
+            "Jade bot skins: 8 of 8,000", "Skiff skins: 6 of 6,000", "Novelties: 9 of 9,000", "Emotes: 6 of 6,000",
+            "Homestead decorations: 11 of 11,000 kinds, 0 in all", "Homestead glyphs: 6 of 6,000",
+            "Home instance nodes: 5 of 5,000", "Home instance cats: 4 of 4,000"]))
+        self.assertEqual(len(self.keys_sent()), 19)
 
     def test_nodes_and_cats_need_progression_too(self):
         self.save(permissions=("account", "unlocks"))
         said = self.ask("unlocks")
-        self.assertTrue(said.endswith("\nTitles: 6 of 6,000\nHome instance nodes and home instance cats need the "
-                                      "progression permission, which your key lacks."), said)
+        self.assertTrue(said.endswith("\nHomestead glyphs: 6 of 6,000\nHome instance nodes and home instance cats "
+                                      "need the progression permission, which your key lacks."), said)
         self.assertEqual(self.asked("/v2/account/home/nodes") + self.asked("/v2/account/home/cats"), 0)
         sent = len(self.keys_sent())
         for kind in ("nodes", "cats"):
@@ -1443,7 +1452,7 @@ class TestTheAccountTool(AccountCase):
         self.assertIn("in one call: ask so, not character by character", slots)
         self.assertIn('or one slot, such as "mining pick"', slots)
         self.assertIn("Leave it out, with slots for equipment, for every character.", character)
-        self.assertIn('For "equipment" or "bags"', character)
+        self.assertIn('For "equipment", "bags" or "characters"', character)
         self.assertIn("one kind of equipment on them all (gathering tools, say)", gw2_tools.ACCOUNT_LINE)
         # Live, asked to check every character's bags, it said no tool could,
         # and sent the person to "a third-party API".
@@ -1488,7 +1497,8 @@ class TestTheAccountTool(AccountCase):
     def test_never_past_the_cap(self):
         self.save(permissions=_ALL)
         self.answer("/v2/characters", _ok([_character("N" * 19 + f"{i:02d}", i) for i in range(60)]))
-        with patch.object(gw2_tools, "CHARACTERS_SHOWN", 60):
+        with patch.object(gw2_tools, "CHARACTERS_SHOWN", 60), patch.object(gw2_tools, "EVERY_CHARACTER_MAX_CHARS",
+                                                                           gw2_tools.MAX_CHARS):
             said = self.ask("characters")
         self.assertLessEqual(len(said), gw2_tools.MAX_CHARS)
         self.assertTrue(said.endswith(gw2_tools._CUT))

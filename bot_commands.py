@@ -2032,11 +2032,20 @@ class GW2Commands(commands.Cog):
         await self._data(interaction, share, "account",
                          lambda user: gw2_tools.account(user, None, "summary", called="/gw2 account"))
 
-    @gw2.command(name="characters", description="Your Guild Wars 2 characters, most played first")
-    @app_commands.describe(share=_GW2_SHARE)
-    async def gw2_characters(self, interaction: discord.Interaction, share: bool = False):
+    @gw2.command(name="characters", description="Your Guild Wars 2 characters, their crafting and hero points")
+    @app_commands.describe(character="One character, with its Super Adventure Box progress; leave it out for all",
+                           share=_GW2_SHARE)
+    async def gw2_characters(self, interaction: discord.Interaction,
+                             character: Optional[app_commands.Range[str, 1, 40]] = None, share: bool = False):
         await self._data(interaction, share, "characters",
-                         lambda user: gw2_tools.account(user, None, "characters", called="/gw2 characters"))
+                         lambda user: gw2_tools.account(user, None, "characters", character or "",
+                                                        called="/gw2 characters", shared=share),
+                         *([character] if character else []))
+
+    @gw2_characters.autocomplete("character")
+    async def _gw2_characters_character(self, interaction: discord.Interaction,
+                                        current: str) -> list[app_commands.Choice[str]]:
+        return await self._gw2_equip_character(interaction, current)
 
     @gw2.command(name="equip", description="What one of your Guild Wars 2 characters wears")
     @app_commands.describe(character="The character's name", share=_GW2_SHARE)

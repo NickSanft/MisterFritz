@@ -449,6 +449,31 @@ def _spaced(token) -> str:
 # The cap on achievement points from dailies, and from the monthlies before
 # they were retired, together (wiki: Daily (achievements)).
 AP_CAP = 15000
+# The luck consumed for the most magic find luck gives, LUCK_MF_MAX percent
+# (wiki: Luck, and API:2/account/luck, which gives the luck consumed, not the
+# magic find it comes to).
+LUCK_CAP = 4_295_450
+LUCK_MF_MAX = 300
+
+
+def _luck(key: str) -> str:
+    """The luck consumed (/v2/account/luck), against LUCK_CAP. An extra of
+    the summary's: if ArenaNet can't show it, that is said, and the rest
+    stands."""
+    try:
+        data = gw2_client.get("/v2/account/luck", key=key).data
+    except (gw2_client.GW2Error, httpx.HTTPError):
+        return "ArenaNet couldn't show your luck just now."
+    if not isinstance(data, list):
+        return "ArenaNet couldn't show your luck just now."
+    luck = next((_whole(e.get("value")) for e in data if isinstance(e, dict) and e.get("id") == "luck"
+                 and _whole(e.get("value")) is not None), 0)
+    if luck <= 0:
+        return "Luck: none consumed yet."
+    if luck >= LUCK_CAP:
+        return f"Luck: {luck:,} consumed, enough for the most magic find luck gives ({LUCK_MF_MAX}%)."
+    return (f"Luck: {luck:,} consumed, of the {LUCK_CAP:,} for the most magic find luck gives "
+            f"({LUCK_MF_MAX}%): {LUCK_CAP - luck:,} to go.")
 
 _ACCESS = {"GuildWars2": "the core game", "PlayForFree": "the free game",
            "HeartOfThorns": "Heart of Thorns", "PathOfFire": "Path of Fire",
@@ -501,8 +526,8 @@ def _summary(key: str, taken, granted: frozenset) -> str:
         lines.append(f"Guilds: {len(account['guilds'])}")
     wvw = account.get("wvw") if isinstance(account.get("wvw"), dict) else {}
     if "progression" not in granted:
-        lines.append("Fractal level, WvW rank and daily achievement points need the progression permission, "
-                     "which your key lacks.")
+        lines.append("Fractal level, WvW rank, daily achievement points and luck need the progression "
+                     "permission, which your key lacks.")
     else:
         if _whole(account.get("fractal_level")) is not None:
             lines.append(f"Fractal level: {account['fractal_level']}")
@@ -514,6 +539,8 @@ def _summary(key: str, taken, granted: frozenset) -> str:
             left = max(0, AP_CAP - total)
             lines.append(f"Daily achievement points: {total:,} of the {AP_CAP:,} cap earned, "
                          + (f"{left:,} left." if left else "so dailies give no more."))
+        lines.append(_luck(key) if "unlocks" in granted
+                     else "Luck needs the unlocks permission as well, which your key lacks.")
     team = _whole(wvw.get("team_id"))
     if team is not None:
         lines.append(_matchup(team) if team > 0 else "WvW: no team just now.")
@@ -521,26 +548,112 @@ def _summary(key: str, taken, granted: frozenset) -> str:
 
 
 CHARACTERS_SHOWN = 20
+# Super Adventure Box's modes, easiest first.
+_SAB_MODES = ("infantile", "normal", "tribulation")
 
 
-def _characters(key: str, taken) -> str:
+def _who(c: dict) -> str:
+    """A character's level, gender, race and profession, and hours played."""
+    level = _whole(c.get("level"))
+    # Given, so the model need not guess a pronoun (it did, live).
+    gender = c.get("gender").lower() if c.get("gender") in ("Male", "Female") else ""
+    what = " ".join(bit for bit in (f"level {level}" if level is not None else "", gender,
+                                     _word(c.get("race")), _word(c.get("profession"))) if bit)
+    played = _hours(c.get("age"))
+    return (what or "a character") + (f", {played} played" if played else "")
+
+
+def _crafts(c: dict) -> str | None:
+    """A character's crafting disciplines and levels, the active ones first
+    ("Artificer 500, Chef 400 (inactive)"); "" for none learned, None when
+    ArenaNet gave no list."""
+    entries = c.get("crafting")
+    if not isinstance(entries, list):
+        return None
+    known = [(e.get("active") is True, e["rating"], e["discipline"]) for e in entries
+             if isinstance(e, dict) and isinstance(e.get("discipline"), str)
+             and re.fullmatch(r"[A-Z][a-z]{2,19}", e["discipline"]) and (_whole(e.get("rating")) or 0) > 0]
+    known.sort(key=lambda k: (not k[0], -k[1], k[2]))
+    return ", ".join(f"{name} {rating}" + ("" if active else " (inactive)") for active, rating, name in known)
+
+
+def _hero_points(c: dict) -> int | None:
+    """The hero points a character has spent, over its training (given
+    with the builds permission); None when ArenaNet gave none."""
+    trees = c.get("training")
+    if not isinstance(trees, list):
+        return None
+    return sum(_whole(t.get("spent")) or 0 for t in trees if isinstance(t, dict))
+
+
+def _sab_lines(key: str, name: str) -> list[str]:
+    """One character's Super Adventure Box: the zones done, world by world
+    and mode by mode, what it has unlocked and the songs it knows. If
+    ArenaNet can't show it, that is said, and the rest stands."""
+    try:
+        data = gw2_client.get(f"/v2/characters/{gw2_client.quote_segment(name)}/sab", key=key).data
+    except (gw2_client.GW2Error, httpx.HTTPError):
+        return ["ArenaNet couldn't show its Super Adventure Box progress just now."]
+    data = data if isinstance(data, dict) else {}
+    done: dict[int, dict[str, set[int]]] = {}
+    for z in data.get("zones") if isinstance(data.get("zones"), list) else ():
+        if isinstance(z, dict) and z.get("mode") in _SAB_MODES and (_whole(z.get("world")) or 0) > 0 \
+                and (_whole(z.get("zone")) or 0) > 0:
+            done.setdefault(z["world"], {}).setdefault(z["mode"], set()).add(z["zone"])
+    worlds = [f"World {w}: " + ", ".join(f"{_and([str(n) for n in sorted(done[w][m])])} on {m}"
+                                         for m in _SAB_MODES if m in done[w]) for w in sorted(done)]
+    found = {part: [_id_name(e["name"]) for e in data.get(part) if isinstance(e, dict)
+                    and isinstance(e.get("name"), str) and _id_name(e["name"])]
+             if isinstance(data.get(part), list) else [] for part in ("unlocks", "songs")}
+    if not worlds and not found["unlocks"] and not found["songs"]:
+        return ["Super Adventure Box: nothing done yet."]
+    lines = ["Super Adventure Box, zones done: " + ("; ".join(worlds) if worlds else "none") + "."]
+    if found["unlocks"]:
+        lines.append("Unlocked there: " + ", ".join(found["unlocks"]) + ".")
+    if found["songs"]:
+        lines.append("Songs: " + ", ".join(found["songs"]) + ".")
+    return lines
+
+
+def _characters(key: str, taken, granted: frozenset = frozenset(), character: str = "",
+                shared: bool = False) -> str:
+    """Every character, most played first, with its crafting and the hero
+    points it has spent; with `character`, that one, and its Super
+    Adventure Box progress. `shared`: a name that matches not one character
+    is answered to the person alone (PrivateAnswer), as equip's is."""
     data = gw2_client.get("/v2/characters", key=key, params={"ids": "all"}).data
     taken()
     found = [c for c in data if isinstance(c, dict) and _tidy(c.get("name"))] if isinstance(data, list) else []
     if not found:
         return "You have no characters."
     found.sort(key=lambda c: -(_whole(c.get("age")) or 0))
-    lines = [f"Your {len(found)} character{'s' if len(found) != 1 else ''}, most played first:"]
-    for c in found[:CHARACTERS_SHOWN]:
-        level = _whole(c.get("level"))
-        # Given, so the model need not guess a pronoun (it did, live).
-        gender = c.get("gender").lower() if c.get("gender") in ("Male", "Female") else ""
-        what = " ".join(bit for bit in (f"level {level}" if level is not None else "", gender,
-                                         _word(c.get("race")), _word(c.get("profession"))) if bit)
-        played = _hours(c.get("age"))
-        lines.append(f"- {_tidy(c['name'], 40)}: {what or 'a character'}" + (f", {played} played" if played else ""))
-    if len(found) > CHARACTERS_SHOWN:
-        lines.append(f"…and {len(found) - CHARACTERS_SHOWN} more.")
+    asked = _tidy(character, 40)
+    if asked:
+        name, said = _pick([c["name"] for c in found], asked)
+        if name is None:
+            if shared:
+                raise PrivateAnswer(said)
+            return said
+        c = next(c for c in found if c["name"] == name)
+        crafts, points = _crafts(c), _hero_points(c)
+        lines = [f"{_tidy(name, 40)}: {_who(c)}."]
+        if crafts is not None:
+            lines.append(f"Crafting: {crafts or 'none learned'}.")
+        if points is not None:
+            lines.append(f"Hero points spent: {points:,}.")
+        lines += (_sab_lines(key, name) if "progression" in granted else
+                  ["Super Adventure Box progress needs the progression permission, which your key lacks."])
+    else:
+        lines = [f"Your {len(found)} character{'s' if len(found) != 1 else ''}, most played first:"]
+        for c in found[:CHARACTERS_SHOWN]:
+            crafts, points = _crafts(c), _hero_points(c)
+            lines.append(f"- {_tidy(c['name'], 40)}: {_who(c)}" + (f"; {points:,} hero points spent" if points
+                                                                   is not None else "")
+                         + (f"; crafts {crafts}" if crafts else ""))
+        if len(found) > CHARACTERS_SHOWN:
+            lines.append(f"…and {len(found) - CHARACTERS_SHOWN} more.")
+    if "builds" not in granted:
+        lines.append("Hero points spent need the builds permission, which your key lacks.")
     return "\n".join(lines)
 
 
@@ -1308,6 +1421,13 @@ UNLOCKS = {
     "outfits": ("/v2/account/outfits", "/v2/outfits", (), "Outfits"),
     "recipes": ("/v2/account/recipes", "/v2/recipes", (), "Recipes"),
     "titles": ("/v2/account/titles", "/v2/titles", (), "Titles"),
+    "mounts": ("/v2/account/mounts/skins", "/v2/mounts/skins", (), "Mount skins"),
+    "jadebots": ("/v2/account/jadebots", "/v2/jadebots", (), "Jade bot skins"),
+    "skiffs": ("/v2/account/skiffs", "/v2/skiffs", (), "Skiff skins"),
+    "novelties": ("/v2/account/novelties", "/v2/novelties", (), "Novelties"),
+    "emotes": ("/v2/account/emotes", "/v2/emotes", (), "Emotes"),
+    "decorations": ("/v2/account/homestead/decorations", "/v2/homestead/decorations", (), "Homestead decorations"),
+    "glyphs": ("/v2/account/homestead/glyphs", "/v2/homestead/glyphs", (), "Homestead glyphs"),
     "nodes": ("/v2/account/home/nodes", "/v2/home/nodes", ("progression",), "Home instance nodes"),
     "cats": ("/v2/account/home/cats", "/v2/home/cats", ("progression",), "Home instance cats"),
 }
@@ -1333,6 +1453,17 @@ def _total(path: str) -> int | None:
     return total
 
 
+def _held(key: str, path: str):
+    """The account's list at `path`; None when ArenaNet has none there (a
+    newer endpoint, one turned off, or one it refuses for a reason that is
+    neither the key nor a permission, such as an expansion the account
+    lacks): said, and the rest stands."""
+    try:
+        return gw2_client.get(path, key=key).data
+    except (gw2_client.NotFound, gw2_client.Disabled, gw2_client.Refused):
+        return None
+
+
 def _unlocks(key: str, kind: str | None, granted: frozenset, taken) -> str:
     kinds = [kind] if kind in UNLOCKS else list(UNLOCKS)
     lines, lacking = [], []
@@ -1341,13 +1472,30 @@ def _unlocks(key: str, kind: str | None, granted: frozenset, taken) -> str:
         if any(scope not in granted for scope in besides):
             lacking.append(called.lower())
             continue
-        held = gw2_client.get(mine, key=key).data
+        if k == "mounts":
+            types = _held(key, "/v2/account/mounts/types")
+            if types is None:
+                lines.append("ArenaNet doesn't show your mounts just now.")
+            else:
+                taken()
+                names = [_id_name(t) for t in _ids_in(types) if _id_name(t)]
+                every = _total("/v2/mounts/types")
+                lines.append(f"Mounts: {len(names):,}" + (f" of {every:,}" if every else "")
+                             + (": " + ", ".join(names) if names else ""))
+        held = _held(key, mine)
+        if held is None:
+            lines.append(f"ArenaNet doesn't show your {called.lower()} just now.")
+            continue
         taken()
         # Finishers include ones with charges left (permanent: false): not unlocked.
-        have = len([h for h in held if not (isinstance(h, dict) and h.get("permanent") is False)]
-                   ) if isinstance(held, list) else 0
+        rows = [h for h in held if not (isinstance(h, dict) and h.get("permanent") is False)
+                ] if isinstance(held, list) else []
         total = _total(everyone)
-        lines.append(f"{called}: {have:,}" + (f" of {total:,}" if total else ""))
+        line = f"{called}: {len(rows):,}" + (f" of {total:,}" if total else "")
+        if k == "decorations":
+            # Each kind held many times over.
+            line += f" kinds, {sum(max(0, _whole(r.get('count')) or 0) for r in rows if isinstance(r, dict)):,} in all"
+        lines.append(line)
     if lacking:
         lines.append(f"{' and '.join(lacking).capitalize()} need the progression permission, which your key lacks.")
     return "\n".join(lines)
@@ -1398,13 +1546,14 @@ def _kind_asked(kind) -> str | None:
     """The collection (UNLOCKS) a model asked gw2_account to count, by any
     case, either number, with or without spaces or "home"; None for none
     (every one). One it can't read is a ValueError, for the model."""
-    folded = re.sub(r"[\s_\-]+", "", str(kind or "")).casefold()
+    folded = re.sub(r"[\s_\-']+", "", str(kind or "")).casefold()
     if not folded:
         return None
-    said = folded.removeprefix("home")      # "home" alone is no one collection
-    for name in UNLOCKS:
-        if said in (name, name.removesuffix("s"), name + "s"):
-            return name
+    said = folded.removeprefix("homestead").removeprefix("home") or folded  # "home" alone is no one collection
+    for form in (said, said.removesuffix("skins"), said.removesuffix("skin")):
+        for name in UNLOCKS:
+            if form and form in (name, name.removesuffix("s"), name + "s", name.removesuffix("ies") + "y"):
+                return name
     raise ValueError(f"kind: {_said_back(kind)!r} is no collection I can count. Give one of "
                      f"{', '.join(UNLOCKS)}, or leave it out to count every one.")
 
@@ -1448,7 +1597,7 @@ def account(user_id: str, config, what: str, character: str = "", kind: str | No
         if what == "summary":
             return _summary(key, taken, granted)
         if what == "characters":
-            return _characters(key, taken)
+            return _characters(key, taken, granted, character, shared)
         if what == "equipment":
             return _equipment(key, character, taken, shared, wanted)
         if what == "vault":
@@ -1462,7 +1611,8 @@ def account(user_id: str, config, what: str, character: str = "", kind: str | No
         return _unlocks(key, kind, granted, taken)
 
     return _answer(user_id, config, called, needs, work, public=_public_dailies if what == "vault" else None,
-                   most=BAGS_MAX_CHARS if what == "bags" else EVERY_CHARACTER_MAX_CHARS if every else None)
+                   most=BAGS_MAX_CHARS if what == "bags" else EVERY_CHARACTER_MAX_CHARS
+                   if every or what == "characters" else None)
 
 
 def _make_account(user_id: str) -> BaseTool:
@@ -1474,9 +1624,9 @@ def _make_account(user_id: str) -> BaseTool:
 
         Args:
             config: The RunnableConfig.
-            what: "summary" (expansions, hours, fractal level, WvW, daily achievement points), "characters", "equipment" (what one character wears, or one kind of it on every character), "vault" (the Wizard's Vault, and today's and tomorrow's daily fractals, End of Dragons dailies and raid bounties, from ArenaNet itself: ask this, not the web, for them), "today" (what is done today and this week: world bosses, hero's choice chests, time-gated crafts, dungeon paths, raid bosses, and the Wizard's Vault shop), "progress" (masteries), "unlocks" (how much of a collection) or "bags" (what one character carries in its bags; with no character, the most of each on every character, in one call; where one item is, wherever it is: gw2_find_item).
-            character: For "equipment" or "bags": the character's name. Leave it out, with slots for equipment, for every character.
-            kind: For "unlocks": the collection asked about, such as "skins" for skins (dyes, skins, minis, gliders, mailcarriers, finishers, outfits, recipes, titles, nodes or cats); leave it out only to count every collection.
+            what: "summary" (expansions, hours, fractal level, WvW, daily achievement points, luck), "characters" (each one's level, crafting and hero points spent; with a character, that one, and its Super Adventure Box progress), "equipment" (what one character wears, or one kind of it on every character), "vault" (the Wizard's Vault, and today's and tomorrow's daily fractals, End of Dragons dailies and raid bounties, from ArenaNet itself: ask this, not the web, for them), "today" (what is done today and this week: world bosses, hero's choice chests, time-gated crafts, dungeon paths, raid bosses, and the Wizard's Vault shop), "progress" (masteries), "unlocks" (how much of a collection) or "bags" (what one character carries in its bags; with no character, the most of each on every character, in one call; where one item is, wherever it is: gw2_find_item).
+            character: For "equipment", "bags" or "characters": the character's name. Leave it out, with slots for equipment, for every character.
+            kind: For "unlocks": the collection asked about, such as "skins" for skins (dyes, skins, minis, gliders, mailcarriers, finishers, outfits, recipes, titles, mounts, jadebots, skiffs, novelties, emotes, decorations, glyphs, nodes or cats); leave it out only to count every collection.
             slots: For "equipment": which slots, by kind or by name: "gathering" (the harvesting sickle, logging axe and mining pick), "weapons", "armor", "trinkets", "relic", "aquatic", "fishing" or "jade bot", or one slot, such as "mining pick". With no character, them on every character, in one call: ask so, not character by character.
         """
         if what == "equipment" and not slots and kind:
@@ -1487,7 +1637,8 @@ def _make_account(user_id: str) -> BaseTool:
     return gw2_account
 
 
-ACCOUNT_LINE = ("The person's own Guild Wars 2 account: a summary, characters, what one wears or one kind of "
+ACCOUNT_LINE = ("The person's own Guild Wars 2 account: a summary (with luck), characters (crafting, hero points, "
+                "Super Adventure Box), what one wears or one kind of "
                 "equipment on them all (gathering tools, say), what is in their bags, the "
                 "Wizard's Vault and the daily fractals, End of Dragons dailies and raid bounties, what is done "
                 "today and this week (world bosses, chests, crafts, dungeons, raids, the vault shop), masteries, "

@@ -31,7 +31,7 @@ _ALL = ("account", "builds", "characters", "inventories", "progression", "unlock
 # (the gw2_tools function, its arguments after user_id and config).
 _COMMANDS = {
     "account": ({}, ("account", ("summary",), {})),
-    "characters": ({}, ("account", ("characters",), {})),
+    "characters": ({}, ("account", ("characters", ""), {"shared": False})),
     "equip": ({"character": "Ana"}, ("account", ("equipment", "Ana"), {"shared": False})),
     "masteries": ({}, ("account", ("progress",), {})),
     "vault": ({}, ("account", ("vault",), {})),
@@ -220,6 +220,21 @@ class TestWhatEachRuns(CommandsCase):
                     interaction = await self.run_command(name)
                     self.assertEqual(calls, [(("discord-9", None, *args), kwargs, f"/gw2 {name}")])
                     self.assertEqual(self.said(interaction), [f"/gw2 {name} said"])
+
+    async def test_one_character(self):
+        """/gw2 characters with a name: that one, with its Super Adventure
+        Box (plans/21, A4); a key typed there is refused like any other."""
+        self.key()
+        calls = []
+
+        def fake(*given, called, **more):
+            calls.append(given[2:])
+            return "said"
+        with patch.object(gw2_tools, "account", fake):
+            await self.run_command("characters", character="Zojja")
+        self.assertEqual(calls, [("characters", "Zojja")])
+        self.assertIs(self.cog.gw2_characters._params["character"].required, False)
+        self.assertIsNotNone(self.cog.gw2_characters._params["character"].autocomplete)
 
     async def test_the_legendary_s_weight(self):
         self.key()
