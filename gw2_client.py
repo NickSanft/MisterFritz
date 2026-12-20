@@ -8,7 +8,8 @@
   overview is a sentence, never a URL, a body or the key. They are
   ValueErrors, so a tool that raises one gives the model its sentence, and
   none has a path in it. A timeout or a dropped connection is left as it is,
-  for ToolRetryMiddleware to try again.
+  for ToolRetryMiddleware to try again; the index jobs, which nothing tries
+  again for, try it again themselves (SLOW_TRIES) before it is raised.
 - One token bucket for the whole process, under ArenaNet's limit, which is per
   IP: every user and the item index share it. The index's job (gw2_items)
   takes a slower lane, and leaves a reserve in the shared bucket for
@@ -47,6 +48,14 @@ JOB_RESERVE = 100
 # Before the one retry of a busy answer (429, 502, 504, and a 503 that is not
 # a part of the API turned off).
 RETRY_AFTER_S = 1.0
+# On the index jobs' lane, a timeout or a dropped connection is tried again
+# this many times, SLOW_WAIT_S apart and then twice that, before it is raised
+# and the run stops: one slow answer among thousands is not ArenaNet down.
+SLOW_TRIES = 2
+SLOW_WAIT_S = 5.0
+# What is tried again: a request that took too long or lost its connection,
+# never one that was answered.
+_PASSING = (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError)
 
 _CLIENT = httpx.Client(
     base_url=BASE_URL,
@@ -251,11 +260,30 @@ def _take(background: bool) -> None:
         _BUCKET.take()
 
 
+def _send(path: str, query: dict, headers, background: bool) -> httpx.Response:
+    """One request, taken from the bucket. In the background a timeout or a
+    dropped connection is tried again SLOW_TRIES times, waiting longer each
+    time, before httpx's own error is raised; anyone else's is raised at
+    once, for the tool middleware."""
+    for retry in range(SLOW_TRIES + 1):
+        _take(background)
+        try:
+            return _CLIENT.get(path, params=query, headers=headers)
+        except _PASSING as e:
+            if not background or retry == SLOW_TRIES:
+                raise
+            # The kind alone: nothing of the request belongs in the log.
+            logger.info("gw2: %s gave no answer (%s); asking again", _endpoint(path), type(e).__name__)
+            _wait(SLOW_WAIT_S * (retry + 1))
+    raise AssertionError("unreachable")
+
+
 def get(path: str, *, key: str | None = None, params: dict | None = None, background: bool = False) -> Answer:
     """GET `path` (/v2/account), with `key` in the Authorization header when
     given, at the pinned schema. Raises a GW2Error for any answer but a
     result; a timeout or a dropped connection propagates as httpx's own.
-    `background` is the item index's job: the slower lane, second."""
+    `background` is the index jobs': the slower lane, second, and patient
+    with a slow answer (_send)."""
     query = dict(params or {})
     if "access_token" in query:
         raise TypeError("a key never goes in a URL")
@@ -266,9 +294,8 @@ def get(path: str, *, key: str | None = None, params: dict | None = None, backgr
             raise NotAKey()
         headers = {"Authorization": f"Bearer {key}"}
     for attempt in (1, 2):
-        _take(background)
         started = time.monotonic()
-        response = _CLIENT.get(path, params=query, headers=headers)
+        response = _send(path, query, headers, background)
         status = response.status_code
         logger.debug("gw2: %s answered %d in %.0f ms", _endpoint(path), status,
                      (time.monotonic() - started) * 1000)

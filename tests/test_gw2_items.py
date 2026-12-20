@@ -230,13 +230,34 @@ class TestTheJob(ItemsCase):
         self.assertEqual(self.arenanet.asked("/v2/commerce/prices"), 2)
         self.assertEqual(self.held()[3][1], 1)
 
+    def test_one_slow_answer_is_asked_again_and_the_run_goes_on(self):
+        slow = []
+
+        def first_time(ids):
+            if 250 in ids and not slow:
+                slow.append(ids)
+                return True
+            return False
+
+        def time_out():
+            raise httpx.ReadTimeout("slow")
+
+        self.answer_batches(first_time, time_out)
+        with self.assertLogs("gw2_client", "INFO") as logged:
+            done = gw2_items.refresh()
+        self.assertEqual((done.added, done.skipped, done.held), (450, 0, 450))
+        self.assertTrue(gw2_items.ready())
+        self.assertEqual(self.arenanet.ids_asked().count(250), 2)    # slow, then its batch again whole
+        self.assertEqual(self.waits, [gw2_client.SLOW_WAIT_S])
+        self.assertEqual(logged.output, ["INFO:gw2_client:gw2: /v2/items gave no answer (ReadTimeout); asking again"])
+
     def test_a_run_that_stops_part_way_keeps_what_it_wrote_and_the_next_asks_the_rest(self):
-        # The network drops on the second batch.
+        # The network drops on the second batch, each time it is asked for.
         batches = []
 
         def dropped(ids):
             batches.append(ids)
-            return len(batches) == 2
+            return ids == batches[min(1, len(batches) - 1)] and len(batches) > 1
 
         def drop():
             raise httpx.ConnectError("dropped")
@@ -245,6 +266,7 @@ class TestTheJob(ItemsCase):
         with self.assertRaises(httpx.ConnectError):
             gw2_items.refresh()
         patcher.stop()
+        self.assertEqual(batches[1:], [batches[1]] * (gw2_client.SLOW_TRIES + 1))     # asked again, then stopped
         self.assertEqual(len(self.held()), 200)
         self.assertFalse(gw2_items.ready())
         before = len(self.arenanet.requests)
@@ -405,7 +427,7 @@ class TestTheJob(ItemsCase):
             return True
 
         def answer():
-            if len(singles) == 2:
+            if len(singles) >= 2:
                 raise httpx.ConnectError("dropped")
             return httpx.Response(500, json={"text": "oops"})
 

@@ -234,9 +234,46 @@ class TestEveryAnswerIsMapped(ClientTestCase):
     def test_a_dropped_connection_is_left_for_the_retry_middleware(self):
         for failure in (httpx.ConnectError("refused"), httpx.ReadTimeout("slow")):
             with self.subTest(failure=type(failure).__name__):
-                self.answer(failure)
+                self.requests.clear()
+                self.answer(failure, _reply(200, {}))
                 with self.assertRaises(type(failure)):
                     gw2_client.get("/v2/account", key=SENTINEL)
+                self.assertEqual((len(self.requests), self.waits), (1, []))     # asked once
+
+    def test_the_index_jobs_ask_again_when_slow(self):
+        """Nothing tries again for the index jobs, so they do: a slow answer
+        or a dropped connection twice, waiting longer each time."""
+        for failure in (httpx.ReadTimeout("slow"), httpx.ConnectError("refused"), httpx.ConnectTimeout("slow"),
+                        httpx.ReadError("reset"), httpx.RemoteProtocolError("cut")):
+            with self.subTest(failure=type(failure).__name__):
+                self.requests.clear()
+                self.waits.clear()
+                self.answer(failure, _reply(200, [1, 2]))
+                self.assertEqual(gw2_client.get("/v2/items", background=True).data, [1, 2])
+                self.assertEqual((len(self.requests), self.waits), (2, [gw2_client.SLOW_WAIT_S]))
+        self.requests.clear()
+        self.waits.clear()
+        self.answer(httpx.ReadTimeout("slow"), httpx.ReadTimeout("slow"), _reply(200, [3]))
+        self.assertEqual(gw2_client.get("/v2/items", background=True).data, [3])
+        self.assertEqual(self.waits, [gw2_client.SLOW_WAIT_S, 2 * gw2_client.SLOW_WAIT_S])
+
+    def test_then_the_run_stops(self):
+        self.answer(httpx.ReadTimeout("slow"))
+        with self.assertLogs("gw2_client", "INFO") as logs, self.assertRaises(httpx.ReadTimeout):
+            gw2_client.get("/v2/items", params={"ids": "1,2"}, background=True)
+        self.assertEqual(len(self.requests), gw2_client.SLOW_TRIES + 1)
+        self.assertEqual(len(self.waits), gw2_client.SLOW_TRIES)
+        self.assertEqual(logs.output, ["INFO:gw2_client:gw2: /v2/items gave no answer (ReadTimeout); asking again"]
+                         * gw2_client.SLOW_TRIES)
+
+    def test_only_a_request_unanswered_is_asked_again(self):
+        for failure in (httpx.UnsupportedProtocol("ftp"), httpx.LocalProtocolError("bad"), ValueError("odd")):
+            with self.subTest(failure=type(failure).__name__):
+                self.requests.clear()
+                self.answer(failure, _reply(200, [1]))
+                with self.assertRaises(type(failure)):
+                    gw2_client.get("/v2/items", background=True)
+                self.assertEqual((len(self.requests), self.waits), (1, []))
 
     def test_every_error_is_a_sentence_for_the_model(self):
         """ValueErrors, so the model is given their words, and with no path in
@@ -330,6 +367,24 @@ class TestTheBucket(unittest.TestCase):
             with self.assertRaises(gw2_client.Unavailable):
                 gw2_client.get("/v2/account")
         self.assertEqual(len(taken), 2)       # the retry too
+
+    def test_the_jobs_take_for_each_ask(self):
+        taken = []
+
+        class Counting:
+            def take(self, n=1):
+                taken.append(n)
+
+        def slow(request):
+            raise httpx.ReadTimeout("slow")
+
+        transport = httpx.MockTransport(slow)
+        with patch.object(gw2_client, "_BUCKET", Counting()), patch.object(gw2_client, "_JOB_BUCKET", Counting()), \
+                patch.object(gw2_client, "_wait", lambda s: None), \
+                patch.object(gw2_client, "_CLIENT", httpx.Client(base_url=gw2_client.BASE_URL, transport=transport)):
+            with self.assertRaises(httpx.ReadTimeout):
+                gw2_client.get("/v2/items", background=True)
+        self.assertEqual(taken, [1, gw2_client.JOB_RESERVE] * (gw2_client.SLOW_TRIES + 1))
 
 
 if __name__ == "__main__":
