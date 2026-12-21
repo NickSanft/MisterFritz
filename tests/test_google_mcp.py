@@ -8,8 +8,12 @@ isError).
 import asyncio
 import base64
 import contextlib
+import http.server
+import json
 import os
+import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -31,6 +35,7 @@ import file_tools
 import fritz_utils
 import google_mcp
 import mister_fritz
+import setup_steps
 
 OWNER = "discord-1"
 ADDRESS = "Owner.Name@example.com"
@@ -293,13 +298,13 @@ class TheServer(_Loaded):
             self.assertEqual(f.read(), "new\n")
 
 
-class SigningIn(_Loaded):
-    """scripts/setup.py --google: a workspace-mcp of its own, with
-    start_google_auth, kept until the owner's tokens are written."""
+class _SignInFakes(_Loaded):
+    """A sign-in's server, faked: start_google_auth's answer, and the owner
+    finishing it in the browser (signs_in) or not."""
 
     def setUp(self):
         super().setUp()
-        self.opened, self.asked, self.said = [], [], []
+        self.opened, self.asked, self.said, self.browsers = [], [], [], []
         self.reply = answer("**ACTION REQUIRED: Google Authentication Needed for Google**\n"
                             "Authorization URL: https://accounts.google.com/o/oauth2/auth?x")
         self.signs_in = True
@@ -307,8 +312,9 @@ class SigningIn(_Loaded):
         p.start()
         self.addCleanup(p.stop)
 
-    def _session(self, signing_in=False):
+    def _session(self, signing_in=False, browser=True):
         test = self
+        self.browsers.append(browser)
 
         class Session:
             async def call_tool(self, name, args):
@@ -328,6 +334,11 @@ class SigningIn(_Loaded):
     def run_sign_in(self, wait_s=1.0):
         with patch.object(google_mcp, "_session", self._session):
             return google_mcp.sign_in(say=self.said.append, wait_s=wait_s)
+
+
+class SigningIn(_SignInFakes):
+    """scripts/setup.py --google: a workspace-mcp of its own, with
+    start_google_auth, kept until the owner's tokens are written."""
 
     def test_its_callback_is_never_on_the_brains_metrics_port(self):
         self.assertEqual(google_mcp.server_env()["WORKSPACE_MCP_PORT"], "8765")
@@ -363,7 +374,7 @@ class SigningIn(_Loaded):
 
     def test_a_server_that_cannot_be_run_is_said_not_raised(self):
         @contextlib.asynccontextmanager
-        async def missing(signing_in=False):
+        async def missing(signing_in=False, browser=True):
             raise FileNotFoundError("uvx")
             yield
 
@@ -376,6 +387,83 @@ class SigningIn(_Loaded):
             with patch.object(fritz_utils, name, None):
                 self.assertFalse(self.run_sign_in())
         self.assertEqual(self.opened, [])
+
+    def test_the_consoles_sign_in_opens_a_browser_of_its_own(self):
+        self.assertTrue(self.run_sign_in())
+        self.assertEqual(self.browsers, [True])
+
+
+class TheDesktopAppsSignIn(_SignInFakes):
+    """google_mcp.py sign-in (plan 25): the desktop app opens the link, and
+    is told why not, in words of the module's own."""
+
+    def step(self, wait_s=1.0):
+        heard = []
+        with patch.object(google_mcp, "_session", self._session), \
+                patch.object(google_mcp, "SIGN_IN_WAIT_S", wait_s):
+            try:
+                done = google_mcp.STEPS["sign-in"]({}, heard.append)
+            except setup_steps.Failed as e:
+                return heard, e
+        return heard, done
+
+    def test_the_link_is_handed_over_and_no_browser_opened(self):
+        heard, done = self.step()
+        self.assertEqual(heard, [{"doing": "browser", "link": "https://accounts.google.com/o/oauth2/auth?x"}])
+        self.assertEqual(done, {"folder": os.path.abspath(self.folder)})
+        self.assertEqual(self.browsers, [False])
+        self.assertEqual(self.opened, [True], "a server for signing in, with start_google_auth")
+
+    def test_its_server_is_given_a_browser_that_opens_nothing(self):
+        self.assertEqual(google_mcp.server_env(signing_in=True, browser=False)["BROWSER"], google_mcp.no_browser())
+        self.assertNotIn("BROWSER", google_mcp.server_env(signing_in=True))
+        self.assertEqual(google_mcp.server_env(browser=True)["BROWSER"], google_mcp.no_browser(),
+                         "never for a call")
+
+    def test_the_link_alone_from_its_markdown(self):
+        self.reply = answer("**ACTION REQUIRED: Google sign-in needed for Google**\n"
+                            "   Authorization URL: https://accounts.google.com/o/oauth2/auth?a=1&b=%2F*\n"
+                            "(`https://accounts.google.com/o/oauth2/auth?a=1`)")
+        heard, _ = self.step()
+        self.assertEqual(heard[0]["link"], "https://accounts.google.com/o/oauth2/auth?a=1&b=%2F")
+        self.assertEqual(len(heard), 1)
+
+    def test_why_not_in_its_own_words(self):
+        # The address is in what workspace-mcp says; never in what is said back.
+        cases = []
+        self.signs_in = False
+        cases.append(("timeout", self.step(wait_s=0.05)))
+        self.reply = answer(f"**Error:** Cannot initiate OAuth flow - callback server unavailable: "
+                            f"Port 8765 is already in use ({ADDRESS})")
+        cases.append(("port", self.step()))
+        self.reply = answer("**Error:** Cannot initiate OAuth flow - callback server unavailable: Failed to start "
+                            "minimal OAuth server on localhost:8765 - server did not respond within 3.0s")
+        cases.append(("server", self.step()))
+        self.reply = answer(f"**Authentication Error:** no client secrets for {ADDRESS}")
+        cases.append(("server", self.step()))
+        # Begun, but with no link to open: nobody could finish it.
+        self.reply = answer(f"**ACTION REQUIRED: Google Authentication Needed for {ADDRESS}**")
+        cases.append(("server", self.step()))
+        with patch.object(fritz_utils, "GOOGLE_OAUTH_CLIENT_SECRET", None):
+            cases.append(("settings", self.step()))
+        for why, (heard, failed) in cases:
+            self.assertIsInstance(failed, setup_steps.Failed, why)
+            self.assertEqual((failed.why, failed.say), (why, google_mcp.NOT_SIGNED_IN_BECAUSE[why]))
+            self.assertNotIn(ADDRESS.lower(), failed.say.lower())
+            # Only one waited out had a link to hand over.
+            self.assertEqual(len(heard), why == "timeout", why)
+
+    def test_a_server_that_cannot_be_run(self):
+        @contextlib.asynccontextmanager
+        async def missing(signing_in=False, browser=True):
+            raise FileNotFoundError(f"no uvx for {ADDRESS}")
+            yield
+
+        with patch.object(google_mcp, "_session", missing), self.assertRaises(setup_steps.Failed) as failed:
+            google_mcp.STEPS["sign-in"]({}, lambda progress: None)
+        # Its kind, which its log won't have; never its words.
+        self.assertEqual((failed.exception.why, failed.exception.say),
+                         ("server", google_mcp.NOT_SIGNED_IN_BECAUSE["server"] + " (FileNotFoundError)"))
 
 
 class Loading(_Loaded):
@@ -1733,6 +1821,283 @@ class AtAGlance(_Loaded):
         with self.assertRaises(ValueError) as failed:
             google_mcp.tools()[google_mcp.GLANCE_TOOL][0].invoke({}, config=_config())
         self.assertEqual(str(failed.exception), google_mcp.NOT_SIGNED_IN, "said once, not once a part")
+
+
+
+class FromItsOwnFolder(_Loaded):
+    """FRITZ_GOOGLE (plan 25): workspace-mcp, fetched by the desktop app,
+    run by this brain's own Python with nothing of his on its path."""
+
+    ARGS = ["--single-user", "--transport", "stdio", "--read-only", "--tools", "gmail", "drive", "calendar",
+            "--disabled-tools", *google_mcp.WITHHELD]
+
+    def test_its_folder_is_run_by_this_python_isolated(self):
+        with patch.object(fritz_utils, "FRITZ_GOOGLE", self.folder):
+            self.assertEqual(google_mcp.server_command(),
+                             (sys.executable, ["-I", "-S", "-c", google_mcp.LAUNCHER, os.path.join(self.folder, "lib"),
+                                               *self.ARGS]))
+            # A program of the owner's own wins.
+            with patch.object(fritz_utils, "GOOGLE_MCP_COMMAND", r"C:\venvs\wm\Scripts\workspace-mcp.exe"):
+                self.assertEqual(google_mcp.server_command()[0], r"C:\venvs\wm\Scripts\workspace-mcp.exe")
+        self.assertEqual(google_mcp.server_command()[0], "uvx", "unset, as before")
+        self.assertIs(google_mcp.DEFAULT_COMMAND, fritz_utils.GOOGLE_MCP_DEFAULT)
+        # Absolute, as the server runs in its token folder.
+        with patch.object(fritz_utils, "FRITZ_GOOGLE", "relative"):
+            self.assertEqual(google_mcp.its_folder(), os.path.join(os.path.abspath("relative"), "lib"))
+
+    def test_port_never_reaches_it(self):
+        # PORT would override WORKSPACE_MCP_PORT, the sign-in's callback.
+        with patch.dict(os.environ, {"PORT": "8000", "PATH": "p"}):
+            self.assertNotIn("PORT", google_mcp.server_env())
+            self.assertNotIn("PORT", google_mcp.server_env(signing_in=True, browser=False))
+        self.assertNotIn("PORT", google_mcp.PASSED_ENV)
+
+    def lib(self):
+        """A workspace-mcp of its own: a main that says what it can see."""
+        lib = Path(self.folder) / "lib"
+        (lib / "extra").mkdir(parents=True)
+        (lib / "main.py").write_text(
+            "import json, sys\n"
+            "def can(name):\n"
+            "    try:\n"
+            "        __import__(name)\n"
+            "        return True\n"
+            "    except ImportError:\n"
+            "        return False\n"
+            "def main():\n"
+            "    import email.utils as std\n"
+            "    print(json.dumps({'argv': sys.argv, 'path': sys.path, 'std': std.__file__,\n"
+            "                      'his': can('fritz_utils'), 'packages': can('langchain_core'),\n"
+            "                      'pth': can('marked'), 'compiled': can('_ctypes')}))\n"
+            "    return 3\n", encoding="utf-8")
+        (lib / "its.pth").write_text("extra\n", encoding="utf-8")
+        (lib / "extra" / "marked.py").write_text("", encoding="utf-8")
+        return lib
+
+    def check(self, ran, lib):
+        self.assertEqual(ran.returncode, 3, ran.stderr)
+        seen = json.loads(ran.stdout)
+        self.assertEqual(seen["argv"], ["workspace-mcp", "--single-user"])
+        self.assertFalse(seen["his"], "his own code")
+        self.assertFalse(seen["packages"], "his own packages")
+        self.assertTrue(seen["pth"], "its .pth files read")
+        self.assertTrue(seen["compiled"], "the standard library's compiled modules (DLLs, lib-dynload)")
+        self.assertIn(os.path.normcase(str(lib)), [os.path.normcase(p) for p in seen["path"]])
+        stdlib = os.path.normcase(os.path.dirname(os.path.dirname(os.path.abspath(json.__file__))))
+        self.assertTrue(os.path.normcase(seen["std"]).startswith(stdlib), seen["std"])
+        return seen
+
+    def test_the_launcher_keeps_the_standard_library_and_its_folder_alone(self):
+        lib = self.lib()
+        here = os.path.dirname(os.path.abspath(fritz_utils.__file__))
+        packages = os.path.dirname(os.path.dirname(os.path.abspath(__import__("langchain_core").__file__)))
+        # His code and his packages first on the path, as the desktop app's
+        # python312._pth puts them, whatever -I and -S say.
+        put = f"import sys;sys.path[:0]=[{here!r},{packages!r}];"
+        ran = subprocess.run([sys.executable, "-I", "-S", "-c", put + google_mcp.LAUNCHER, str(lib), "--single-user"],
+                             capture_output=True, text=True, timeout=60, cwd=self.folder)
+        seen = self.check(ran, lib)
+        self.assertNotIn(os.path.normcase(here), [os.path.normcase(p) for p in seen["path"]])
+
+    @unittest.skipUnless(os.name == "nt", "a python312._pth is Windows' own")
+    def test_under_a_pth_as_the_desktop_apps_python_has(self):
+        """A Python of its own, as the pack's is: python.exe and its DLLs,
+        and a ._pth naming the standard library, his packages and his code."""
+        base = Path(sys.base_prefix)
+        pack = Path(self.folder) / "pack"
+        pack.mkdir()
+        shutil.copy2(base / "python.exe", pack)
+        for dll in base.glob("*.dll"):
+            shutil.copy2(dll, pack)
+        packages = os.path.dirname(os.path.dirname(os.path.abspath(__import__("langchain_core").__file__)))
+        here = os.path.dirname(os.path.abspath(fritz_utils.__file__))
+        name = f"python{sys.version_info.major}{sys.version_info.minor}._pth"
+        (pack / name).write_text("\n".join([str(base / "Lib"), str(base / "DLLs"), packages, here]) + "\n",
+                                 encoding="utf-8")
+        lib = self.lib()
+        # Without it, what the ._pth names is what it sees.
+        bare = subprocess.run([str(pack / "python.exe"), "-I", "-S", "-c",
+                               "import sys,json;print(json.dumps(sys.path))"],
+                              capture_output=True, text=True, timeout=60, cwd=self.folder)
+        self.assertIn(packages, json.loads(bare.stdout), "the ._pth is read: the test is worth something")
+        ran = subprocess.run([str(pack / "python.exe"), "-I", "-S", "-c", google_mcp.LAUNCHER, str(lib), "--single-user"],
+                             capture_output=True, text=True, timeout=60, cwd=self.folder)
+        self.check(ran, lib)
+
+
+class TheDesktopAppsSteps(_Loaded):
+    """google_mcp.py status and forget (plan 25), and the contract they keep."""
+
+    def test_status(self):
+        status = google_mcp.STEPS["status"]
+        self.assertEqual(status({}, None), {"signed_in": False, "folder": os.path.abspath(self.folder), "missing": [],
+                                            "from_its_folder": False})
+        with patch.object(fritz_utils, "FRITZ_GOOGLE", self.folder):
+            self.assertTrue(status({}, None)["from_its_folder"])
+        # Named as workspace-mcp names them, found whatever its case.
+        self.sign_in(ADDRESS.upper())
+        self.assertTrue(status({}, None)["signed_in"])
+        with patch.object(fritz_utils, "GOOGLE_USER_EMAIL", None), \
+                patch.object(fritz_utils, "GOOGLE_OAUTH_CLIENT_SECRET", None):
+            self.assertEqual(status({}, None)["missing"], ["GOOGLE_USER_EMAIL", "GOOGLE_OAUTH_CLIENT_SECRET"])
+            self.assertFalse(status({}, None)["signed_in"], "no address, no tokens of it")
+
+    def tokens(self, **held):
+        path = Path(self.folder) / (quote(ADDRESS, safe="@._-") + ".json")
+        path.write_text(json.dumps(held), encoding="utf-8")
+        return path
+
+    def google(self, code=200, body=b"", redirect=None):
+        """Google's revoke address, on loopback: what it was sent."""
+        sent = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                sent.append((self.path, self.headers.get("Content-Type"), self.rfile.read(length)))
+                self.send_response(code)
+                if redirect:
+                    self.send_header("Location", redirect)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            do_GET = do_POST
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        p = patch.object(google_mcp, "REVOKE_URL", f"http://127.0.0.1:{server.server_port}/revoke")
+        p.start()
+        self.addCleanup(p.stop)
+        return sent, server.server_port
+
+    def test_forget_takes_the_refresh_token_back_then_deletes(self):
+        sent, _ = self.google()
+        path = self.tokens(token="access", refresh_token="refresh", client_secret="client-secret")
+        self.assertEqual(google_mcp.STEPS["forget"]({}, None), {"forgotten": True, "revoked": True})
+        self.assertEqual(sent, [("/revoke", "application/x-www-form-urlencoded", b"token=refresh")])
+        self.assertFalse(path.exists())
+        # Its access token, with no refresh token.
+        self.tokens(token="access")
+        google_mcp.STEPS["forget"]({}, None)
+        self.assertEqual(sent[-1][2], b"token=access")
+
+    def test_one_google_no_longer_knows_is_taken_back(self):
+        self.google(400, b'{"error": "invalid_token"}')
+        path = self.tokens(refresh_token="refresh")
+        self.assertEqual(google_mcp.STEPS["forget"]({}, None), {"forgotten": True, "revoked": True})
+        self.assertFalse(path.exists())
+
+    def test_with_no_answer_deleted_all_the_same_and_said_where(self):
+        for code, body in ((400, b'{"error": "unsupported_token_type"}'), (503, b"")):
+            self.google(code, body)
+            path = self.tokens(refresh_token="refresh")
+            self.assertEqual(google_mcp.STEPS["forget"]({}, None),
+                             {"forgotten": True, "revoked": False, "say": google_mcp.NOT_REVOKED})
+            self.assertFalse(path.exists())
+        # Nobody there at all.
+        _, port = self.google()
+        with patch.object(google_mcp, "REVOKE_URL", "http://127.0.0.1:9/revoke"), \
+                patch.object(google_mcp, "REVOKE_TIMEOUT_S", 5):
+            self.tokens(refresh_token="refresh")
+            self.assertFalse(google_mcp.STEPS["forget"]({}, None)["revoked"])
+        # A file with nothing to send.
+        sent, _ = self.google()
+        for held in ("not json", json.dumps(["refresh"]), json.dumps({"refresh_token": ""})):
+            path = Path(self.folder) / (quote(ADDRESS, safe="@._-") + ".json")
+            path.write_text(held, encoding="utf-8")
+            self.assertFalse(google_mcp.STEPS["forget"]({}, None)["revoked"])
+            self.assertFalse(path.exists())
+        self.assertEqual(sent, [])
+
+    def test_no_redirect_is_followed_with_the_token(self):
+        elsewhere, port = self.google()
+        sent, _ = self.google(302, redirect=f"http://127.0.0.1:{port}/elsewhere")
+        self.tokens(refresh_token="refresh")
+        self.assertFalse(google_mcp.STEPS["forget"]({}, None)["revoked"])
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(elsewhere, [])
+
+    def raw(self, reply: bytes):
+        """Something on loopback answering any request with `reply`, then
+        hanging up: gently, once the whole request is read, or Windows resets
+        the connection and every answer is an OSError."""
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        self.addCleanup(listener.close)
+
+        def answer_once():
+            with contextlib.suppress(OSError):
+                while True:
+                    conn, _ = listener.accept()
+                    with conn:
+                        got = b""
+                        while b"\r\n\r\n" not in got:
+                            got += conn.recv(65536)
+                        head, _, body = got.partition(b"\r\n\r\n")
+                        length = re.search(rb"(?im)^content-length:\s*(\d+)", head)
+                        while len(body) < int(length[1] if length else 0):
+                            body += conn.recv(65536)
+                        conn.sendall(reply)
+                        conn.shutdown(socket.SHUT_WR)
+                        while conn.recv(65536):
+                            pass
+
+        threading.Thread(target=answer_once, daemon=True).start()
+        p = patch.object(google_mcp, "REVOKE_URL", f"http://127.0.0.1:{listener.getsockname()[1]}/revoke")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_an_answer_that_isnt_http_or_breaks_off_still_forgets(self):
+        # BadStatusLine; then an IncompleteRead while the error is read.
+        for reply in (b"garbage\r\n\r\n",
+                      b"HTTP/1.1 400 Bad Request\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n"):
+            self.raw(reply)
+            path = self.tokens(refresh_token="refresh")
+            self.assertEqual(google_mcp.STEPS["forget"]({}, None),
+                             {"forgotten": True, "revoked": False, "say": google_mcp.NOT_REVOKED}, reply)
+            self.assertFalse(path.exists())
+
+    def test_with_no_address_whose_tokens_cant_be_told(self):
+        path = self.tokens(refresh_token="refresh")
+        with patch.object(fritz_utils, "GOOGLE_USER_EMAIL", None), self.assertRaises(setup_steps.Failed) as failed:
+            google_mcp.STEPS["forget"]({}, None)
+        self.assertEqual((failed.exception.why, failed.exception.say), ("settings", google_mcp.NO_ADDRESS_TO_FORGET))
+        self.assertTrue(path.exists())
+
+    def test_nothing_to_forget(self):
+        sent, _ = self.google()
+        self.assertEqual(google_mcp.STEPS["forget"]({}, None), {"forgotten": False, "revoked": False})
+        self.assertEqual(sent, [])
+
+    def test_run_as_the_desktop_app_runs_them(self):
+        """`python google_mcp.py status`, its folder FRITZ_HOME's settings:
+        JSON lines alone on standard output."""
+        home = Path(self.folder) / "home"
+        home.mkdir()
+        (home / ".env").write_text(f"GOOGLE_USER_EMAIL={ADDRESS}\nGOOGLE_MCP_CREDENTIALS_DIR={self.folder}\n",
+                                   encoding="utf-8")
+        self.sign_in()
+        env = {name: os.environ[name] for name in ("PATH", "SYSTEMROOT", "TEMP", "TMP", "APPDATA", "USERPROFILE")
+               if os.environ.get(name)}
+        script = os.path.join(os.path.dirname(os.path.abspath(google_mcp.__file__)), "google_mcp.py")
+        # FRITZ_GOOGLE as the brain is given it: the sign-in runs from there.
+        ran = subprocess.run([sys.executable, script, "status"], input="{}", capture_output=True, text=True,
+                             timeout=120, env={**env, "FRITZ_HOME": str(home), "FRITZ_GOOGLE": self.folder})
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        lines = [json.loads(line) for line in ran.stdout.splitlines()]
+        self.assertEqual(lines, [{"event": "done", "signed_in": True, "folder": os.path.abspath(self.folder),
+                                  "missing": ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"],
+                                  "from_its_folder": True}])
+        wrong = subprocess.run([sys.executable, script, "everything"], input="{}", capture_output=True, text=True,
+                               timeout=120, env={**env, "FRITZ_HOME": str(home)})
+        self.assertEqual((wrong.returncode, wrong.stdout), (2, ""))
 
 
 if __name__ == "__main__":

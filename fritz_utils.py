@@ -476,8 +476,10 @@ COMPANION_TTS: str = os.environ.get("COMPANION_TTS", "local").strip().lower()
 # starts. Read at call time by google_mcp, so tests can set them.
 GOOGLE_MCP_ENABLED: bool = os.environ.get("GOOGLE_MCP_ENABLED", "false").lower() in ("1", "true", "yes")
 # The program that runs workspace-mcp: uvx (which fetches the pinned version
-# itself), or the path of a workspace-mcp installed with pip.
-GOOGLE_MCP_COMMAND: str = os.environ.get("GOOGLE_MCP_COMMAND", "uvx").strip() or "uvx"
+# itself), or the path of a workspace-mcp installed with pip. Left at its
+# default, FRITZ_GOOGLE's folder stands in for it where there is one.
+GOOGLE_MCP_DEFAULT = "uvx"
+GOOGLE_MCP_COMMAND: str = os.environ.get("GOOGLE_MCP_COMMAND", "").strip() or GOOGLE_MCP_DEFAULT
 # The owner's Google address. workspace-mcp asks for it on every call;
 # google_mcp gives it, so the model is never told it.
 GOOGLE_USER_EMAIL: str | None = os.environ.get("GOOGLE_USER_EMAIL", "").strip() or None
@@ -492,6 +494,11 @@ GOOGLE_MCP_CREDENTIALS_DIR: str = (
     os.environ.get("GOOGLE_MCP_CREDENTIALS_DIR", "").strip()
     or os.path.join(os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config"),
                     "com.divora.fritz", "google"))
+# workspace-mcp's packages, when the desktop app has fetched them for the
+# brain it runs (plan 25) and says where: a folder whose `lib` holds them.
+# google_mcp runs workspace-mcp from there with this brain's own Python,
+# unless GOOGLE_MCP_COMMAND names a program of the owner's own.
+FRITZ_GOOGLE: str = os.environ.get("FRITZ_GOOGLE", "").strip()
 
 # ── Guild Wars 2 (plan 15) ─────────────────────────────────────────────────
 # Declared in one batch by G2, ahead of the code that reads them, like plan

@@ -359,11 +359,12 @@ Fritz reading your Gmail, Drive and Google Calendar ([Google, read-only, yours a
 | Variable | Default | Description |
 |---|---|---|
 | `GOOGLE_MCP_ENABLED` | `false` | Starts [workspace-mcp](https://github.com/taylorwilsdon/google_workspace_mcp) as the brain starts, read-only, and offers its Gmail, Drive and Calendar tools on your turns alone (`ROOT_USER`). |
-| `GOOGLE_MCP_COMMAND` | `uvx` | The program that runs workspace-mcp: `uvx` (which fetches workspace-mcp 2.8.0 itself), or the path of a `workspace-mcp` installed with pip in a venv of its own. |
+| `GOOGLE_MCP_COMMAND` | `uvx` | The program that runs workspace-mcp: `uvx` (which fetches workspace-mcp 2.8.0 itself), or the path of a `workspace-mcp` installed with pip in a venv of its own. Left at `uvx` with `FRITZ_GOOGLE` set, the brain runs the one there instead. |
 | `GOOGLE_USER_EMAIL` | — | Your Google address. workspace-mcp asks for it on every call; the brain gives it, and the model is never told it. |
 | `GOOGLE_OAUTH_CLIENT_ID` | — | The OAuth client (a *Desktop app* client) you make for it in Google Cloud. Handed to workspace-mcp alone. |
 | `GOOGLE_OAUTH_CLIENT_SECRET` | — | That client's secret. Handed to workspace-mcp alone. |
 | `GOOGLE_MCP_CREDENTIALS_DIR` | `%APPDATA%\com.divora.fritz\google` | Where workspace-mcp keeps the tokens Google gives it at sign-in, and its log. Never inside the repository. |
+| `FRITZ_GOOGLE` | — | Set by the desktop app for the brain it runs, once it has fetched workspace-mcp for him (plan 25): the folder whose `lib` holds it. The brain's own Python then runs workspace-mcp from there, shut off from his own packages, unless `GOOGLE_MCP_COMMAND` names a program of yours. Leave it alone elsewhere. |
 
 ### Guild Wars 2
 
@@ -974,6 +975,8 @@ python scripts/setup.py --google
 ```
 
 It walks you through those steps, asks for your address and the client's ID and secret (kept in `.env`; `GOOGLE_MCP_ENABLED` too, if you say so), and opens a browser on Google's consent page; sign in and allow it within five minutes. Google answers to workspace-mcp on `localhost:8765` (never its default 8000, the brain's metrics; if 8765 is taken, the first free of the four after it). Your tokens are kept in `GOOGLE_MCP_CREDENTIALS_DIR`, never in `.env`. Restart the brain, and his Google tools are yours.
+
+The desktop app signs in through the same module, for the brain it runs (plan 25): it runs `python google_mcp.py status`, `sign-in` or `forget` with that brain's folder as `FRITZ_HOME` and `FRITZ_GOOGLE` as that brain is given it, as it runs `setup_steps.py` (one JSON object in on standard input, JSON lines out). `status` says whether there are tokens for your address, where they are kept, which of the three settings are missing, and whether workspace-mcp would be run from `FRITZ_GOOGLE`. `sign-in` hands the app Google's link to open, rather than opening a browser itself, and waits five minutes as above. `forget` takes the tokens back from Google (its revoke address, `oauth2.googleapis.com/revoke`) and deletes them; if Google doesn't say it has, it deletes them all the same and says where to take the access back by hand (your Google Account's *Third-party apps & services*, myaccount.google.com/connections). The token file holds the client's secret too, beside the tokens: keep the folder yours.
 
 Until you have signed in, the tools are offered on your turns but make no call, and say so. No call but the sign-in's opens a browser: workspace-mcp opens one for a sign-in whenever your tokens won't do, so every other call's server is given a `BROWSER` that opens nothing (a sign-in page would come up on this computer with nobody there, and couldn't finish, its server ending with the call). If Google asks for a sign-in again later (or a refresh of its tokens fails in passing), he says so too, and makes no call for half an hour, or until you have signed in. A file he can't read (a folder, a Form, one whose owner turned downloads off) is just that, and isn't taken for a sign-in. One call is made at a time.
 

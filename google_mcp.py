@@ -60,6 +60,16 @@ settings, never the brain's secrets, and what it writes to stderr goes to
 its own log in its folder, never into the brain's. Off (GOOGLE_MCP_ENABLED
 false), nothing is started; a server that can't be started is logged, and
 Fritz runs without Google.
+
+A brain the desktop app runs (plan 19) has no uvx: the app fetches
+workspace-mcp's packages into a folder of their own (FRITZ_GOOGLE), and
+this brain's own Python runs it from there, shut off from everything else
+(LAUNCHER). The app sets Google up through this module's steps (plan 25),
+run as `python google_mcp.py status|sign-in|forget` with the brain's
+folder as FRITZ_HOME and FRITZ_GOOGLE as the brain is given it, on
+setup_steps.py's contract (STEPS): whether there are tokens, a sign-in
+whose link the app opens, and a sign-out that takes the tokens back from
+Google before it deletes them.
 """
 from __future__ import annotations
 
@@ -68,6 +78,8 @@ import base64
 import concurrent.futures
 import contextlib
 import functools
+import http.client
+import json
 import logging
 import os
 import re
@@ -75,14 +87,17 @@ import shlex
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 from datetime import date, datetime, timedelta, timezone
-from urllib.parse import unquote
+from urllib.parse import unquote, urlencode
 from zoneinfo import ZoneInfo
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool, tool
 
 import fritz_utils
+import setup_steps
 from companion_protocol import AgendaEvent, AgendaPayload, InboxPayload
 from observability import METRICS
 
@@ -204,6 +219,56 @@ _SIGN_IN_WANTED: tuple[float, float | None] | None = None
 _CALLING = threading.Lock()
 # A turn's two flags (untrusted, read_the_web), looked at and set together.
 _FLAGS_LOCK = threading.Lock()
+# GOOGLE_MCP_COMMAND's default, which FRITZ_GOOGLE's folder stands in for:
+# any other (a uvx by its path among them) is a program of the owner's own,
+# and is run instead.
+DEFAULT_COMMAND = fritz_utils.GOOGLE_MCP_DEFAULT
+# What this brain's Python runs (-I -S -c) to start workspace-mcp from
+# FRITZ_GOOGLE's lib (its first argument; workspace-mcp's own follow): with
+# a sys.path of the standard library and lib alone. -I and -S don't take
+# out what a python312._pth names, and the desktop app's Python has one
+# naming its own packages and his code, which would come before lib; so it
+# keeps only the standard library's folder (json's, never os's: os is
+# frozen, and its __file__ is where Python reckons the library is, not
+# where it was found), the DLLs beside it (Windows), its lib-dynload
+# (elsewhere) and Python's own zip. That is the desktop app's Python and a
+# venv's; not the embeddable package's, whose library is a zip and whose
+# compiled modules sit beside python.exe. Then lib's .pth files are read
+# (pywin32's), and its entry point called (main:main, as its
+# entry_points.txt names it). One line: it is an argument.
+LAUNCHER = (
+    "import json,os,site,sys;"
+    "lib=sys.argv[1];"
+    "std=os.path.dirname(os.path.dirname(os.path.abspath(json.__file__)));"
+    "keep={os.path.normcase(p) for p in (std,os.path.join(os.path.dirname(std),'DLLs'),os.path.join(std,'lib-dynload'))};"
+    "sys.path[:]=[p for p in sys.path if os.path.normcase(os.path.abspath(p)) in keep"
+    " or os.path.basename(p).lower().startswith('python') and p.lower().endswith('.zip')];"
+    "site.addsitedir(lib);"
+    "sys.argv=['workspace-mcp',*sys.argv[2:]];"
+    "from main import main;"
+    "sys.exit(main())"
+)
+# Where Google takes a token back (forget), and how long that may take.
+REVOKE_URL = "https://oauth2.googleapis.com/revoke"
+REVOKE_TIMEOUT_S = 15.0
+# The link in start_google_auth's answer ("Authorization URL: ...").
+_LINK = re.compile(r"https://accounts\.google\.com/[^\s<>()\"'*`]+")
+# How a sign-in ended (_signed_in_how): SIGNED_IN, or one of these, which
+# the desktop app's step says (never workspace-mcp's own words, which can
+# hold the address).
+SIGNED_IN = "done"
+NOT_REVOKED = ("Forgotten here, but Google hasn't said it took the access back, so it may still count him as "
+               "allowed: take that back on your Google Account's Third-party apps & services page "
+               "(myaccount.google.com/connections).")
+NO_ADDRESS_TO_FORGET = ("Forgetting needs your Google address (GOOGLE_USER_EMAIL), to know whose tokens they "
+                        "are.")
+NOT_SIGNED_IN_BECAUSE = {
+    "settings": "Signing in needs your Google address and the client's ID and secret.",
+    "port": f"Google's answer couldn't be waited for: port {SIGN_IN_PORT} and the few after it are taken.",
+    "server": "workspace-mcp couldn't begin a sign-in. Its log, in the token folder, may say more.",
+    "timeout": f"Nothing came back from Google within {SIGN_IN_WAIT_S / 60:.0f} minutes, so no tokens were "
+               "written. If Google refused there, or you pressed Cancel, sign in again.",
+}
 
 
 def credentials_dir() -> str:
@@ -212,14 +277,26 @@ def credentials_dir() -> str:
     return os.path.abspath(os.path.expanduser(os.path.expandvars(fritz_utils.GOOGLE_MCP_CREDENTIALS_DIR)))
 
 
+def its_folder() -> str | None:
+    """FRITZ_GOOGLE's lib, when the desktop app has fetched workspace-mcp
+    there and GOOGLE_MCP_COMMAND is left at its default; else None."""
+    if fritz_utils.FRITZ_GOOGLE and fritz_utils.GOOGLE_MCP_COMMAND == DEFAULT_COMMAND:
+        # Absolute: the server runs in its token folder.
+        return os.path.join(os.path.abspath(fritz_utils.FRITZ_GOOGLE), "lib")
+    return None
+
+
 def server_command(signing_in: bool = False) -> tuple[str, list[str]]:
     """The program that runs workspace-mcp (%VAR%, $VAR and ~ expanded, as
     .env.example writes a venv's), and its arguments; signing in (sign_in),
-    with start_google_auth not withheld."""
+    with start_google_auth not withheld. From FRITZ_GOOGLE's folder, this
+    brain's own Python, by LAUNCHER."""
     program = os.path.expanduser(os.path.expandvars(fritz_utils.GOOGLE_MCP_COMMAND))
     withheld = [t for t in WITHHELD if not (signing_in and t == "start_google_auth")]
     args = ["--single-user", "--transport", "stdio", "--read-only", "--tools", *SERVICES,
             "--disabled-tools", *withheld]
+    if lib := its_folder():
+        return sys.executable, ["-I", "-S", "-c", LAUNCHER, lib, *args]
     # Its name, by either separator (a Windows path read on any system).
     if os.path.splitext(re.split(r"[\\/]", program)[-1])[0].lower() == "uvx":
         args = [PACKAGE, *args]
@@ -240,12 +317,13 @@ def no_browser() -> str:
     return f"{shlex.quote(program)} -c '' %s"
 
 
-def server_env(signing_in: bool = False) -> dict[str, str]:
+def server_env(signing_in: bool = False, browser: bool = True) -> dict[str, str]:
     """The server's whole environment: PASSED_ENV's names from the brain's,
     and its own settings; a BROWSER that opens nothing unless it is for
-    signing in (sign_in)."""
+    signing in (sign_in) with a browser of its own (not the desktop app's
+    sign-in, which opens the link itself)."""
     env = {name: os.environ[name] for name in PASSED_ENV if os.environ.get(name)}
-    if not signing_in:
+    if not (signing_in and browser):
         env["BROWSER"] = no_browser()
     where = credentials_dir()
     env["WORKSPACE_MCP_CREDENTIALS_DIR"] = where
@@ -348,7 +426,7 @@ def _server_log():
 
 
 @contextlib.asynccontextmanager
-async def _session(signing_in: bool = False):
+async def _session(signing_in: bool = False, browser: bool = True):
     """A session with a workspace-mcp of its own, ended (and the server with
     it) as the block is left; the server's stderr to its own log."""
     from mcp import ClientSession, StdioServerParameters
@@ -357,7 +435,7 @@ async def _session(signing_in: bool = False):
     program, args = server_command(signing_in)
     where = credentials_dir()
     with _server_log() as errlog:
-        params = StdioServerParameters(command=program, args=args, env=server_env(signing_in), cwd=where)
+        params = StdioServerParameters(command=program, args=args, env=server_env(signing_in, browser), cwd=where)
         async with stdio_client(params, errlog=errlog) as (read, write), ClientSession(read, write) as session:
             await session.initialize()
             yield session
@@ -388,21 +466,30 @@ def sign_in(say=print, wait_s: float = SIGN_IN_WAIT_S) -> bool:
     the link, for one it couldn't open) and waits on SIGN_IN_PORT for
     Google's answer; kept running until the owner's tokens are written, or
     `wait_s`. Whether they were."""
+    return _signed_in_how(say, wait_s)[0] == SIGNED_IN
+
+
+def _signed_in_how(say, wait_s: float, browser: bool = True) -> tuple[str, str | None]:
+    """sign_in's, and the desktop app's (browser False: the app opens the
+    link, and the sign-in begun needs one): SIGNED_IN, or which of
+    NOT_SIGNED_IN_BECAUSE it wasn't; and, for a server that couldn't be run
+    or never answered, the kind of its failure (no words of its: they can
+    hold the address), which its log won't have."""
     if not (fritz_utils.GOOGLE_USER_EMAIL and fritz_utils.GOOGLE_OAUTH_CLIENT_ID
             and fritz_utils.GOOGLE_OAUTH_CLIENT_SECRET):
         say("Google's sign-in needs GOOGLE_USER_EMAIL, GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET.")
-        return False
+        return "settings", None
     try:
-        return _on_the_loop(_sign_in(say, _tokens_changed_at(), wait_s), wait_s + LOAD_TIMEOUT_S)
+        return _on_the_loop(_sign_in(say, _tokens_changed_at(), wait_s, browser), wait_s + LOAD_TIMEOUT_S), None
     except Exception as e:
         # The owner's own console: what went wrong, said whole (workspace-mcp
         # not found, never answering).
         say(f"workspace-mcp couldn't be run for the sign-in: {type(e).__name__}: {e}")
-        return False
+        return "server", type(e).__name__
 
 
-async def _sign_in(say, before: float | None, wait_s: float) -> bool:
-    async with _session(signing_in=True) as session:
+async def _sign_in(say, before: float | None, wait_s: float, browser: bool = True) -> str:
+    async with _session(signing_in=True, browser=browser) as session:
         started = await session.call_tool("start_google_auth", {"service_name": "Google",
                                                                 EMAIL_ARG: fritz_utils.GOOGLE_USER_EMAIL})
         said = _text(started.content)
@@ -410,15 +497,25 @@ async def _sign_in(say, before: float | None, wait_s: float) -> bool:
         # Its sign-in begun is its "ACTION REQUIRED" (an error it gives as
         # words: "**Error:** ...", a port already taken among them).
         if started.isError or SIGN_IN_WANTED[0] not in said:
-            return False
+            # A port taken is its "Port 8765 is already in use"; a callback
+            # server slow to start, or anything else, is the server's.
+            return "port" if "already in use" in said else "server"
+        if not browser and not _link(said):
+            return "server"
         waited = 0.0
         while waited < wait_s:
             written = _tokens_changed_at()
             if written is not None and written != before:
-                return True
+                return SIGNED_IN
             await asyncio.sleep(SIGN_IN_POLL_S)
             waited += SIGN_IN_POLL_S
-    return False
+    return "timeout"
+
+
+def _link(said: str) -> str | None:
+    """The sign-in's link in start_google_auth's answer, or None."""
+    found = _LINK.search(said)
+    return found.group(0) if found else None
 
 
 def _text(content) -> str:
@@ -1217,3 +1314,93 @@ def _glance_tool() -> BaseTool:
         return _glance(config)
 
     return whats_on_today
+
+
+# ── The desktop app's steps (plan 25) ─────────────────────────────────────
+# Run as `python google_mcp.py <step>` with the brain's folder as
+# FRITZ_HOME, so the settings are the brain's own; setup_steps.py's
+# contract: one JSON object in, JSON lines out, `done` or `failed`.
+
+def _step_status(asked: dict, progress) -> dict:
+    """Whether there are tokens for the address (credentials_file), the
+    folder they are kept in, which of the sign-in's settings are unset, and
+    whether workspace-mcp would be run from FRITZ_GOOGLE's folder."""
+    missing = [name for name in ("GOOGLE_USER_EMAIL", "GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET")
+               if not getattr(fritz_utils, name)]
+    return {"signed_in": credentials_file() is not None, "folder": credentials_dir(), "missing": missing,
+            "from_its_folder": its_folder() is not None}
+
+
+def _step_sign_in(asked: dict, progress) -> dict:
+    """A sign-in whose link the app opens (progress, doing "browser", with
+    it: never in a log, as it is the owner's), kept until the tokens are
+    written or SIGN_IN_WAIT_S; ending the process ends it, and the server."""
+    told = []
+
+    def heard(said: str) -> None:
+        if not told and (link := _link(said)):
+            told.append(link)
+            progress({"doing": "browser", "link": link})
+
+    how, kind = _signed_in_how(heard, SIGN_IN_WAIT_S, browser=False)
+    if how != SIGNED_IN:
+        raise setup_steps.Failed(how, NOT_SIGNED_IN_BECAUSE[how] + (f" ({kind})" if kind else ""))
+    return {"folder": credentials_dir()}
+
+
+def _step_forget(asked: dict, progress) -> dict:
+    """The owner's tokens taken back from Google (_revoke), then deleted;
+    with no answer from Google, deleted all the same, and said where to
+    take the access back by hand. None there: nothing done. With no
+    address, whose they are can't be told: refused."""
+    if not fritz_utils.GOOGLE_USER_EMAIL:
+        raise setup_steps.Failed("settings", NO_ADDRESS_TO_FORGET)
+    path = credentials_file()
+    if path is None:
+        return {"forgotten": False, "revoked": False}
+    revoked = _revoke(path)
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        raise setup_steps.Failed("delete", f"The tokens couldn't be deleted ({type(e).__name__}): "
+                                           f"they are in {credentials_dir()}.") from None
+    return {"forgotten": True, "revoked": revoked} | ({} if revoked else {"say": NOT_REVOKED})
+
+
+def _revoke(path: str) -> bool:
+    """Whether Google took back the tokens in `path` (its refresh token,
+    else its access token), or no longer knew them; never raised, so that
+    forget deletes them whatever Google said. No redirect is followed, as
+    the token goes with it."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            held = json.load(f)
+    except (OSError, ValueError):
+        return False
+    token = (held.get("refresh_token") or held.get("token")) if isinstance(held, dict) else None
+    if not isinstance(token, str) or not token:
+        return False
+    request = urllib.request.Request(REVOKE_URL, data=urlencode({"token": token}).encode("ascii"), method="POST",
+                                     headers={"Content-Type": "application/x-www-form-urlencoded"})
+    try:
+        with urllib.request.build_opener(setup_steps._NoRedirects).open(request, timeout=REVOKE_TIMEOUT_S) as answer:
+            return 200 <= answer.status < 300
+    except urllib.error.HTTPError as e:
+        # One Google no longer knows (taken back already, or lapsed).
+        try:
+            body = e.read(1024)
+        except (OSError, http.client.HTTPException):
+            body = b""
+        return e.code == 400 and b"invalid_token" in body
+    except (OSError, ValueError, http.client.HTTPException):
+        # No answer, or one that isn't HTTP.
+        return False
+
+
+STEPS = {"status": _step_status, "sign-in": _step_sign_in, "forget": _step_forget}
+
+
+if __name__ == "__main__":
+    sys.exit(setup_steps.main(sys.argv[1:], STEPS))
