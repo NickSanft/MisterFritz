@@ -5,7 +5,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EDGE, GAP, HIDDEN, type Envelope } from "./bubble";
-import { LISTENING, NOTHING_TO_SAY, SIGN_SIZE, THINKING, bubbleText, createBubble, signAt } from "./BubbleView";
+import {
+  COUNT_AFTER_S, LISTENING, NOTHING_TO_SAY, SIGN_SIZE, THINKING, bubbleText, counting, createBubble, signAt, thinkingFor,
+} from "./BubbleView";
 import { INITIAL, type TurnView } from "./state";
 
 const SHOWN: Envelope = { visible: true, opacity: 1, scale: 1, blurPx: 0 };
@@ -189,6 +191,9 @@ describe("the bubble in the page", () => {
     contentHeight = 40;
     b.paint(turn(), SHOWN, HEAD, { width: 200, height: 640 });
     expect(q(".bubble-clip").classList.contains("clipped")).toBe(true);
+    // The thinking line's count changes the text with no new revision.
+    b.paint(turn(), SHOWN, HEAD, { width: 200, height: 640 }, false, null, 3000);
+    expect(q(".bubble-clip").classList.contains("clipped")).toBe(false);
   });
 
   it("goes when its envelope does, and comes back as it was", () => {
@@ -199,6 +204,63 @@ describe("the bubble in the page", () => {
     b.paint(turn({ reply: "Hi" }), SHOWN, HEAD, VIEW);
     expect(root.style.display).toBe("flex");
     expect(q(".bubble-text").textContent).toBe("Hi");
+  });
+});
+
+/** Plan 22, R17: a wait says something. */
+describe("the thinking line that counts", () => {
+  it("counts whole seconds once he has thought three with nothing of the reply", () => {
+    expect(COUNT_AFTER_S).toBe(3);
+    expect(counting(7)).toBe("Considering… 7 s");
+    const v = turn();
+    expect(thinkingFor(v, null)).toBeNull();
+    expect(thinkingFor(v, 2999)).toBeNull();
+    expect(thinkingFor(v, 3000)).toBe(3);
+    expect(thinkingFor(v, 7999)).toBe(7);
+    expect(thinkingFor(v, Number.NaN)).toBeNull();
+    expect(thinkingFor(v, Number.POSITIVE_INFINITY)).toBeNull();
+    // Only while it would say "…": not once a word has come, it has ended,
+    // or he listens; while push-to-talk's words are turned into text, yes.
+    expect(thinkingFor(turn({ reply: "Well" }), 9000)).toBeNull();
+    expect(thinkingFor(turn({ reply: "  " }), 9000)).toBe(9);
+    expect(thinkingFor(turn({ ended: true }), 9000)).toBeNull();
+    expect(thinkingFor(turn({ turnId: "ptt-1", phase: "listening" }), 9000)).toBeNull();
+    expect(thinkingFor(turn({ turnId: "ptt-1", phase: "transcribing" }), 9000)).toBe(9);
+  });
+
+  it("says it in place of the bare ellipsis, the progress kept over it", () => {
+    expect(bubbleText(turn(), null).body).toBe(THINKING);
+    expect(bubbleText(turn(), 4).body).toBe("Considering… 4 s");
+    const t = bubbleText(turn({ progress: "Looking it up" }), 12);
+    expect([t.progress, t.body]).toEqual(["Looking it up", "Considering… 12 s"]);
+    // A count never stands in for a reply, listening, or a line of his own.
+    expect(bubbleText(turn({ reply: "Well" }), 4).body).toBe("Well");
+    expect(bubbleText(turn({ turnId: "ptt-1", phase: "listening" }), 4).body).toBe(LISTENING);
+    expect(bubbleText(turn({ ended: true }), 4).body).toBe(NOTHING_TO_SAY);
+  });
+
+  it("is written again only when its second changes, and measured then", () => {
+    const { b, root } = mount();
+    const v = turn();
+    const text = root.querySelector(".bubble-text")!;
+    b.paint(v, SHOWN, HEAD, VIEW, false, null, 0);
+    expect(text.textContent).toBe(THINKING);
+    expect(widthReads).toBe(1);
+    // Every frame of the next three seconds but the one that starts the count.
+    for (let ms = 33; ms < 3000; ms += 33) b.paint(v, SHOWN, HEAD, VIEW, false, null, ms);
+    expect(text.textContent).toBe(THINKING);
+    expect(widthReads).toBe(1);
+    b.paint(v, SHOWN, HEAD, VIEW, false, null, 3000);
+    expect(text.textContent).toBe("Considering… 3 s");
+    expect(widthReads).toBe(2);
+    for (let ms = 3033; ms < 4000; ms += 33) b.paint(v, SHOWN, HEAD, VIEW, false, null, ms);
+    expect(widthReads).toBe(2);
+    b.paint(v, SHOWN, HEAD, VIEW, false, null, 4000);
+    expect(text.textContent).toBe("Considering… 4 s");
+    expect(widthReads).toBe(3);
+    // The reply's first word ends it, with the new revision.
+    b.paint({ ...v, reply: "Indeed", revision: 2 }, SHOWN, HEAD, VIEW, false, null, 4100);
+    expect(text.textContent).toBe("Indeed");
   });
 });
 

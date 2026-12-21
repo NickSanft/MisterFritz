@@ -15,6 +15,9 @@
  * - While push-to-talk is muted (the tray's Microphone off), the muted
  *   sign shows over his head the whole time: in the bubble's corner while
  *   it shows, else on its own where the bubble's tail would point.
+ * - While he thinks and nothing of the reply has come, "…"; after
+ *   `COUNT_AFTER_S`, a line that counts the seconds ("Considering… 7 s"),
+ *   written again only when its second changes (plan 22, R17).
  * - What the brain heard you say (a spoken turn's `stt`) shows over the
  *   reply, in quotes, smaller (PR 10).
  * - While he listens, DivoraVoice's level meter shows under *Listening…*:
@@ -44,6 +47,23 @@ export interface BubbleText {
 /** Shown while he thinks and nothing of the reply has come yet. */
 export const THINKING = "…";
 
+/** After this many seconds of thinking with nothing of the reply, the line
+ * counts them. */
+export const COUNT_AFTER_S = 3;
+
+/** The thinking line once it counts. */
+export const counting = (s: number): string => `Considering… ${s} s`;
+
+/** The whole seconds the thinking line shows, `waitedMs` after the turn
+ * began to wait (null: not known): only while it would say "…", for
+ * COUNT_AFTER_S or more; else null, a bare "…". Pure. */
+export function thinkingFor(v: TurnView, waitedMs: number | null): number | null {
+  if (waitedMs === null || !Number.isFinite(waitedMs)) return null;
+  if (v.ended || v.phase === "listening" || v.reply.trim() !== "") return null;
+  const s = Math.floor(waitedMs / 1000);
+  return s >= COUNT_AFTER_S ? s : null;
+}
+
 /** Shown while push-to-talk is held and he listens. */
 export const LISTENING = "Listening…";
 
@@ -51,7 +71,8 @@ export const LISTENING = "Listening…";
  * a line of his own rather than an empty bubble. */
 export const NOTHING_TO_SAY = "I find I have nothing whatsoever to say on the matter, sir. Do try again.";
 
-export function bubbleText(v: TurnView): BubbleText {
+/** `count`: the seconds the thinking line counts (`thinkingFor`), if any. */
+export function bubbleText(v: TurnView, count: number | null = null): BubbleText {
   const reply = plainText(v.reply);
   const notes: string[] = [];
   if (v.late !== null) notes.push(`A reminder from ${v.late}`);
@@ -61,7 +82,7 @@ export function bubbleText(v: TurnView): BubbleText {
   const note = notes.length ? notes.join(" · ") : null;
   let body = reply;
   if (reply.trim() === "") {
-    if (!v.ended) body = v.phase === "listening" ? LISTENING : THINKING;
+    if (!v.ended) body = v.phase === "listening" ? LISTENING : count === null ? THINKING : counting(count);
     else body = v.apology === null && note === null ? NOTHING_TO_SAY : "";
   }
   const heard = v.heard === null || v.heard.trim() === "" ? null : `“${v.heard.trim()}”`;
@@ -73,8 +94,9 @@ export interface Bubble {
   /** The muted sign shown on its own, while no bubble shows. */
   readonly sign: HTMLElement;
   /** Draw `v` as `env` says, over his head at `anchor`, in a window `view`
-   * big (CSS pixels), with the muted sign while `muted`, and `meter` on the
-   * meter while he listens (empty without it). */
+   * big (CSS pixels), with the muted sign while `muted`, `meter` on the
+   * meter while he listens (empty without it), and the thinking line
+   * counting from `waitedMs` (how long the turn has waited, if known). */
   paint(
     v: TurnView,
     env: Envelope,
@@ -82,6 +104,7 @@ export interface Bubble {
     view: { width: number; height: number },
     muted?: boolean,
     meter?: MeterView | null,
+    waitedMs?: number | null,
   ): void;
 }
 
@@ -181,6 +204,8 @@ export function createBubble(doc: Document, parent: HTMLElement = doc.body): Bub
   };
 
   let revision = -1;
+  /** The seconds the thinking line last showed (null: none). */
+  let counted: number | null = null;
   let measuredFor = -1;
   let width = 0;
   let clipFor = "";
@@ -191,7 +216,7 @@ export function createBubble(doc: Document, parent: HTMLElement = doc.body): Bub
   return {
     element: root,
     sign,
-    paint(v, env, anchor, view, muted = false, meter_ = null) {
+    paint(v, env, anchor, view, muted = false, meter_ = null, waitedMs = null) {
       if (!env.visible) {
         style(root, "root", "display", "none");
         style(sign, "sign", "display", muted ? "flex" : "none");
@@ -205,10 +230,12 @@ export function createBubble(doc: Document, parent: HTMLElement = doc.body): Bub
       style(sign, "sign", "display", "none");
       style(corner, "corner", "display", muted ? "flex" : "none");
       style(root, "root", "display", "flex");
-      const fresh = v.revision !== revision;
+      const count = thinkingFor(v, waitedMs);
+      const fresh = v.revision !== revision || count !== counted;
       if (fresh) {
         revision = v.revision;
-        const t = bubbleText(v);
+        counted = count;
+        const t = bubbleText(v, count);
         row(heard, "heard", "block", heard, t.heard);
         row(progress, "progress", "flex", progressText, t.progress);
         row(text, "text", "block", text, t.body);
@@ -233,8 +260,9 @@ export function createBubble(doc: Document, parent: HTMLElement = doc.body): Bub
       }
       const at = layout(anchor, view, width);
       // The oldest lines fade out at the top only when there are more than
-      // fit: looked at again when the text, the room or the width changes.
-      const clipKey = `${revision}:${round(at.maxHeight)}:${view.width}`;
+      // fit: looked at again when the text (a revision, or the thinking
+      // line's count), the room or the width changes.
+      const clipKey = `${revision}:${counted}:${round(at.maxHeight)}:${view.width}`;
       if (clipKey !== clipFor) {
         clipFor = clipKey;
         toggle(clip, "clip", "clipped", content.offsetHeight > clip.clientHeight + 1);

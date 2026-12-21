@@ -1350,6 +1350,22 @@ pub const RELOAD_EVENT: &str = "avatar:reload";
 /// Esc in an empty prompt. He leaves off what he is doing.
 pub const NEVER_MIND_EVENT: &str = "avatar:never-mind";
 
+/// Why the prompt was refused (prompt.rs's `REFUSED_*`), for a note in his
+/// bubble (plan 22, R17).
+pub const REFUSED_EVENT: &str = "avatar:refused";
+
+/// Tell his page why the prompt was refused: only while he is on the desk,
+/// where a note can be seen; else the log has it, as ever.
+pub fn tell_refused(app: &AppHandle, why: &'static str) {
+    let s = overlay_windows::status(app);
+    if !s.open || s.parked {
+        return;
+    }
+    if let Err(e) = app.emit_to(OVERLAY_LABEL, REFUSED_EVENT, why) {
+        tracing::warn!(error = %e, why, "couldn't tell his page why the prompt was refused");
+    }
+}
+
 /// Never mind: his page cancels the turn shown, stops his voice and lets his
 /// bubble go. Nothing is asked of a page that isn't there.
 pub fn tell_never_mind(app: &AppHandle) {
@@ -2605,6 +2621,11 @@ mod tests {
         assert_eq!(events["cursor"], crate::cursor::CURSOR_EVENT);
         assert_eq!(events["reload"], super::RELOAD_EVENT);
         assert_eq!(events["neverMind"], super::NEVER_MIND_EVENT);
+        assert_eq!(events["refused"], super::REFUSED_EVENT);
+        assert_eq!(
+            fixture["refusedWhy"],
+            serde_json::json!([crate::prompt::REFUSED_ARRANGING, crate::prompt::REFUSED_NOT_GIVEN, crate::prompt::REFUSED_NOT_READY])
+        );
         assert_eq!(events["greet"], crate::prompt::GREET_EVENT);
         assert_eq!(events["loaded"], super::LOADED_EVENT);
         assert_eq!(events["companionStatus"], super::COMPANION_STATUS_EVENT);
@@ -2634,7 +2655,7 @@ mod tests {
         assert_eq!(events["updateStatus"], crate::updates::STATUS_EVENT);
         assert_eq!(events["controlSection"], super::CONTROL_SECTION_EVENT);
         // The tour's nine: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 43, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 44, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -3561,6 +3582,18 @@ mod tests {
         assert!(body("pub fn tell_never_mind(").contains("app.emit_to(OVERLAY_LABEL, NEVER_MIND_EVENT, ())"));
         let code = &all[..all.find("#[cfg(test)]\nmod tests").unwrap()];
         assert_eq!(code.matches("tell_never_mind(").count(), 2, "its definition and the command's call (the tray's is in tray.rs)");
+    }
+
+    /// A refusal's note goes to his page alone, and only while he is on the
+    /// desk where it can be seen (plan 22, R17).
+    #[test]
+    fn a_refusal_is_told_only_while_he_can_be_seen() {
+        let all = include_str!("lib.rs").replace("\r\n", "\n");
+        let at = all.find("pub fn tell_refused(").unwrap();
+        let body = &all[at..at + all[at..].find("\n}\n").unwrap()];
+        let seen = body.find("if !s.open || s.parked {\n        return;\n    }").expect("on the desk, not hidden");
+        let told = body.find("app.emit_to(OVERLAY_LABEL, REFUSED_EVENT, why)").unwrap();
+        assert!(seen < told, "{body}");
     }
 
     /// Push-to-talk's key goes to push_to_talk, presses and releases alike.

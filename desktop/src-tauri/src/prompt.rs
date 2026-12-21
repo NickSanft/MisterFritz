@@ -7,7 +7,10 @@
 //! global-shortcut plugin, whose lock is held there). Nothing opens it
 //! before its page has said it is ready, while Fritz is being arranged, over
 //! the lock screen, another app's fullscreen window, a Direct3D fullscreen
-//! app or presentation mode; a refusal shows nothing and takes nothing. It
+//! app or presentation mode; a refusal shows nothing and takes nothing, and
+//! one the owner would otherwise wonder at (he is being arranged, the page
+//! isn't ready, Windows kept the keyboard) is a note in his bubble, never
+//! over the lock screen or a fullscreen app (plan 22, R17). It
 //! stands centred over his window, just above it (below, with no room
 //! above), on his monitor, at that monitor's DPI; opened by a double-click,
 //! under the pointer, its field where the click was (plan 22, R18). It
@@ -316,7 +319,29 @@ pub(crate) enum Refusal {
     NotGiven,
 }
 
+/// Why the prompt was refused, as his page's note names it (plan 22, R17):
+/// the words are the page's (src/avatar/refused.ts).
+pub const REFUSED_ARRANGING: &str = "arranging";
+pub const REFUSED_NOT_READY: &str = "not_ready";
+pub const REFUSED_NOT_GIVEN: &str = "not_given";
+
 impl Refusal {
+    /// The note his bubble shows for this refusal, if any: only for an open
+    /// the owner asked for where they would see it; never for one over what
+    /// nothing should open over (the lock screen, a fullscreen app), nor for
+    /// a waiting prompt that goes on waiting.
+    pub(crate) fn note(&self, how: Opener, waiting: bool) -> Option<&'static str> {
+        if !how.on_screen() {
+            return None;
+        }
+        match self {
+            Self::Arranging => Some(REFUSED_ARRANGING),
+            Self::NotReady => Some(REFUSED_NOT_READY),
+            Self::NotGiven if !waiting => Some(REFUSED_NOT_GIVEN),
+            _ => None,
+        }
+    }
+
     fn says(&self) -> String {
         match self {
             Self::NoWindow => "there is no prompt window".into(),
@@ -924,6 +949,10 @@ pub fn toggle(app: &AppHandle, how: Opener) {
     // A new open waiting for a click is timed; one its key failed to take
     // into is timed already.
     let waits = matches!(opened, Opened::Waiting(_));
+    let note = match &opened {
+        Opened::Refused(r) => r.note(how, STATE.waiting.load(Ordering::SeqCst)),
+        _ => None,
+    };
     if greets(how, &opened) {
         let _ = app.emit_to(OVERLAY_LABEL, GREET_EVENT, ());
     }
@@ -951,6 +980,9 @@ pub fn toggle(app: &AppHandle, how: Opener) {
         Opened::Refused(r @ Refusal::NotGiven) => tracing::warn!("the prompt stays hidden: {}", r.says()),
         Opened::Refused(r @ Refusal::AlreadyOpen) => tracing::info!("the prompt stays as it is ({}): {}", how.says(), r.says()),
         Opened::Refused(r) => tracing::info!("the prompt stays hidden: {}", r.says()),
+    }
+    if let Some(why) = note {
+        crate::tell_refused(app, why);
     }
     if waits {
         unanswered_after(app, opens(), WAIT_FOR_CLICK);
@@ -1144,7 +1176,7 @@ mod tests {
     use super::{
         activated, close_on, count_open, hotkey_request, open_on, pressed_into_on, prompt_rect, prompt_under, saw_press_on, settle_count,
         uncount_open, waiting_click_open_of, waiting_open_of, Closed, OpenKind, Opened, Opener, Place, PromptDesk, Refusal,
-        State, WhenOpen, Why,
+        State, WhenOpen, Why, REFUSED_ARRANGING, REFUSED_NOT_GIVEN, REFUSED_NOT_READY,
     };
     use crate::keyboard::Keyboard;
     use crate::windows_ext::Bounds;
@@ -1588,6 +1620,43 @@ mod tests {
         assert_eq!(open_on(&s, &d, &d, Opener::Hotkey), Opened::Closed(Closed::HandedTo(NOTEPAD)));
         assert_eq!(d.calls(), ["foreground NOTEPAD", "hide"]);
         assert!(!s.open.load(Ordering::SeqCst));
+    }
+
+    /// A refusal the owner would wonder at is a note in his bubble; one over
+    /// the lock screen or a fullscreen app, a pretend's, or one the waiting
+    /// prompt rides out is not (plan 22, R17).
+    #[test]
+    fn a_refusal_is_noted_only_where_the_owner_would_wonder() {
+        let all = [
+            Refusal::NoWindow,
+            Refusal::NotReady,
+            Refusal::AlreadyOpen,
+            Refusal::Arranging,
+            Refusal::NoPlace,
+            Refusal::Blocked("A fullscreen app".into()),
+            Refusal::NotGiven,
+        ];
+        for how in [Opener::Hotkey, Opener::Click, Opener::Menu] {
+            let noted: Vec<_> = all.iter().map(|r| r.note(how, false)).collect();
+            assert_eq!(
+                noted,
+                [None, Some(REFUSED_NOT_READY), None, Some(REFUSED_ARRANGING), None, None, Some(REFUSED_NOT_GIVEN)],
+                "{how:?}"
+            );
+            assert_eq!(Refusal::NotGiven.note(how, true), None, "the waiting prompt goes on waiting");
+            assert_eq!(Refusal::Arranging.note(how, true), Some(REFUSED_ARRANGING));
+        }
+        for how in [Opener::Pretend, Opener::PretendWait] {
+            assert!(all.iter().all(|r| r.note(how, false).is_none()), "{how:?}");
+        }
+        // The open's note is read before the log's match takes it, and told
+        // after.
+        let src = include_str!("prompt.rs").replace("\r\n", "\n");
+        let at = src.find("pub fn toggle(app: &AppHandle, how: Opener) {").unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        let read = body.find("Opened::Refused(r) => r.note(how, STATE.waiting.load(Ordering::SeqCst)),").unwrap();
+        let told = body.find("if let Some(why) = note {\n        crate::tell_refused(app, why);").unwrap();
+        assert!(read < body.find("match opened {").unwrap() && body.find("match opened {").unwrap() < told, "{body}");
     }
 
     /// The live desk places a double-click's under the pointer, on the

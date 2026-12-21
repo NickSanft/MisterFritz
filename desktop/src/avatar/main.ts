@@ -23,6 +23,10 @@
  * question, Never mind or the link lost stops him at once, and the bubble
  * stays up while he speaks.
  *
+ * A refused prompt (he is being arranged, it isn't ready, Windows kept the
+ * keyboard) is a note in his voice (refused.ts, plan 22, R17); and the
+ * thinking "…" counts the seconds once it has waited three.
+ *
  * Never mind (plan 22, R15), from his menu or Esc in an empty prompt,
  * cancels the brain's turn shown, stops his voice and sends his bubble
  * away; nothing more of that turn is shown or spoken. The page tells the
@@ -135,6 +139,7 @@ import {
   takeSay,
 } from "./companionLink";
 import { GW2_EVENT, linkGw2 } from "./gw2Link";
+import { REFUSED_EVENT, refusalWords } from "./refused";
 import { linkWidgets } from "./widgetLink";
 import { BubbleClock, anchorAbove, charCount, plainText } from "./bubble";
 import { createBubble } from "./BubbleView";
@@ -308,12 +313,17 @@ let contextLost = false;
  * empty, so a click where he stood is the desktop's. */
 let goneNow = false;
 
+/** When the shown turn began to wait for its reply (performance.now()): as
+ * it was asked, or as push-to-talk let go; the thinking line counts from it. */
+let waitingSince: number | null = null;
+
 /** Move the turn on, and the bubble with it: up for a new turn, held once
  * it ends. */
 function apply(e: TurnEvent): void {
   const was = turn;
   turn = reduce(turn, e);
   if (turn === was) return;
+  if (turn.turnId !== was.turnId || (was.phase === "listening" && turn.phase !== "listening")) waitingSince = performance.now();
   // What the card shows now, before what the tool places on it comes.
   if (turn.place !== was.place) hop.placing(turn.turnId, turn.place);
   if (turn.turnId !== was.turnId) bubbleClock.show();
@@ -407,6 +417,12 @@ function neverMind(): void {
   bubbleClock.dismiss();
 }
 void listen<unknown>(NEVER_MIND_EVENT, () => neverMind());
+
+/** A refused prompt, as a note in his voice (plan 22, R17). */
+void listen<unknown>(REFUSED_EVENT, (e) => {
+  const why = refusalWords(e.payload);
+  if (why !== null) apply({ kind: "unheard", why });
+});
 // The link lost mid-turn: the brain sends nothing more for it, and he
 // stops.
 companion.onLink((s) => {
@@ -536,7 +552,8 @@ function paintBubble(dt: number): void {
     ? actor.headScreen(camera, view.width, view.height, anchorAbove(actor.crownAboveHead))
     : { x: view.width / 2, y: view.height * HEADROOM };
   const press = listening() ? pressOf(turn.turnId) : null;
-  bubble.paint(turn, env, anchor, view, muted, press === null ? null : meter.view(press, performance.now()));
+  const now = performance.now();
+  bubble.paint(turn, env, anchor, view, muted, press === null ? null : meter.view(press, now), waitingSince === null ? null : now - waitingSince);
 }
 
 /** Whether push-to-talk is held. */

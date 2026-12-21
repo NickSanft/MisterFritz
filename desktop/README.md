@@ -701,7 +701,9 @@ His replies show in a bubble over his head, on its own panel in the mood's
 `--surface-2` (it floats over whatever is on the desktop, so it never
 trusts the desktop behind it). The prompt (Ctrl+Alt+F, below) or Settings
 › Brain's *Ask him something* asks him: he glances up while
-he thinks, the reply streams in, a tool's notice shows as a smaller line,
+he thinks (the bubble's "…" counts the seconds, "Considering… 7 s", once
+three have passed with nothing of the reply), the reply streams in, a
+tool's notice shows as a smaller line,
 and the brain's last word on the reply replaces what streamed. It holds 6
 seconds, or longer for a long reply (50 ms a character, at most 30
 seconds), and longer while the cursor is over his window (only while his
@@ -732,7 +734,11 @@ in it (see *Clicks on him* above). The key again closes it, or, while it
 waits, gives it the keyboard; a double-click on him again, beside the box,
 closes it. It doesn't open over the lock screen, another
 app's fullscreen window (a game, a video, a presentation), or while you are
-arranging him: the key then does nothing, and takes nothing. Enter asks him. The prompt closes
+arranging him: the key then does nothing, and takes nothing. Where you
+would wonder why (he is being arranged, the box isn't ready yet, or Windows
+kept the keyboard where it was), his bubble says so in his words, while he
+is on the desk; over the lock screen or a fullscreen app, nothing shows.
+Enter asks him. The prompt closes
 once his window has sent the question on to the brain; a refusal (he isn't
 connected, his window is closed) leaves your words in it with the reason.
 Shift+Enter is a new line, ↑ in an empty field brings back the last
