@@ -63,6 +63,10 @@ REFUSAL_WINDOW_SEC = (1.0, 2.0)
 FOOTER_RELAYED = "Sent with /tell from"
 FOOTER_REPLY = "A reply to the message I carried"
 FOOTER_RECEIPT = "Your /tell from"
+# The relay tool's (relay_agent): a message he worded at someone's asking,
+# and their copy of it.
+FOOTER_ASKED = "Carried at their asking from"
+FOOTER_ASKED_RECEIPT = "What I carried for you from"
 
 
 def relay_kind(message, bot_user) -> str | None:
@@ -81,9 +85,9 @@ def relay_kind(message, bot_user) -> str | None:
     footer = message.embeds[0].footer.text if message.embeds else None
     if not footer:
         return None
-    if footer.startswith(FOOTER_RECEIPT):
+    if footer.startswith((FOOTER_RECEIPT, FOOTER_ASKED_RECEIPT)):
         return "receipt"
-    if footer.startswith((FOOTER_RELAYED, FOOTER_REPLY)):
+    if footer.startswith((FOOTER_RELAYED, FOOTER_REPLY, FOOTER_ASKED)):
         return "relay"
     return None
 

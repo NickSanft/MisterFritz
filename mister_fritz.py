@@ -46,6 +46,7 @@ from agent_tools import (
     make_cancel_reminder_tool,
     make_desk_note_tool,
     make_list_schedules_tool,
+    make_relay_tool,
     make_schedule_message_tool,
     search_memories_internal,
     update_user_profile,
@@ -69,6 +70,7 @@ import fritz_utils
 import google_mcp
 import gw2_store
 import gw2_tools
+import relay_service
 import identity_store
 import mood_tags
 import widgets
@@ -537,6 +539,7 @@ TOOL_NOTICES = {
     "list_my_schedules": "📔 Reviewing your engagements.",
     "cancel_reminder": "✂️ Striking that from the diary.",
     "desk_note": "📌 Seeing to the note on my desk.",
+    "relay_message": "✉️ Conveying that to the party in question.",
     "gw2_account": "🗺️ Looking over your Guild Wars 2 account.",
     "gw2_wallet": "💰 Counting your Guild Wars 2 purse.",
     "gw2_prices": "⚖️ Enquiring at the Trading Post.",
@@ -569,6 +572,7 @@ TOOL_ACTS: dict[str, str] = {
     "list_my_schedules": "watch",
     "cancel_reminder": "write",
     "desk_note": "place",
+    "relay_message": "write",
     "gw2_account": "read",
     "gw2_wallet": "read",
     "gw2_prices": "read",
@@ -1176,6 +1180,22 @@ DESK_NOTE_LINE = ("Leave yourself a short note on your desk, the card on your ow
 GW2_GATE = "gw2"
 
 
+RELAY_LINE = "Carry a message by Discord DM to someone the person names in their message."
+
+
+def _relay_offered(metadata: dict) -> bool:
+    """Whether the relay tool (agent_tools.make_relay_tool) is offered this
+    turn: a Discord text turn (main_discord passes "relay"; /voice, the
+    scheduler and every other surface don't), with the relay and its tool
+    switched on, and the bot there to send. The settings are read now, so
+    tests can set them."""
+    turn = metadata.get("relay")
+    return (fritz_utils.RELAY_ENABLED and fritz_utils.RELAY_AGENT_TOOL_ENABLED
+            and metadata.get("surface") == "discord"
+            and isinstance(turn, dict) and bool(turn.get("sender"))
+            and relay_service.can_carry())
+
+
 def _per_user_tools(user_id: str, *, surface: str | None = None,
                     private: bool = False) -> tuple[dict[str, tuple[BaseTool, str]], tuple]:
     """The tools only some people are offered, and what was decided for
@@ -1373,6 +1393,12 @@ def executor(state: EnhancedState, config: RunnableConfig):
             make_cancel_reminder_tool(user_id, schedule_manager),
             "Cancel a scheduled task or reminder by its ID.",
         )
+    # The relay tool is bound to the turn's Discord account and server, so
+    # those are in the cache key below.
+    relay_key = None
+    if _relay_offered(metadata):
+        relay_key = (metadata["relay"]["sender"], metadata["relay"].get("guild_id"))
+        extra_tools["relay_message"] = (make_relay_tool(*relay_key), RELAY_LINE)
     per_user, decided = _per_user_tools(user_id, surface=metadata.get("surface"),
                                         private=metadata.get("private") is True)
     extra_tools.update(per_user)
@@ -1398,8 +1424,11 @@ def executor(state: EnhancedState, config: RunnableConfig):
         # because it is a process singleton; the cached closures hold a strong
         # reference to it, so its id cannot be recycled underneath us. And
         # what _per_user_tools decided, so a change in who is offered what
-        # (the owner, say) is never served a tool set built before it.
-        cache_key = (include_file_tools, channel_id, user_id, id(schedule_manager), decided)
+        # (the owner, say) is never served a tool set built before it. And
+        # the relay tool's account and server (plan 12): user_id is resolved,
+        # so two accounts linked to one person share it, and a channel id
+        # says nothing of a DM's server.
+        cache_key = (include_file_tools, channel_id, user_id, id(schedule_manager), decided, relay_key)
         with _AGENT_CACHE_LOCK:
             cached = _AGENT_CACHE.get(cache_key)
         if cached is None:
@@ -1949,6 +1978,7 @@ def ask_stuff(
     surface: str | None = None,
     private: bool = False,
     act_callback=None,
+    relay: dict | None = None,
 ) -> dict:
     """Process user input and return structured output with text and attachments.
 
@@ -1991,6 +2021,12 @@ def ask_stuff(
     is True. A turn still queued behind another when it is cancelled never
     runs: its text is empty and nothing is recorded. See _StopWhenCancelled for
     what can and cannot be stopped.
+
+    `relay` is the relay tool's part of a Discord text turn (main_discord):
+    the author's account ("sender"), the server ("guild_id", None in a DM),
+    the message as they wrote it ("text") and the members it named
+    ("mentions"). Given, and the relay and its tool switched on, the turn is
+    offered relay_message (agent_tools.make_relay_tool).
 
     A prompt holding a Guild Wars 2 API key or subtoken (secret_shaped) is
     answered with PASTED_KEY_REPLY at once: no model, no checkpoint, no
@@ -2065,6 +2101,7 @@ def ask_stuff(
             "turn_flags": turn_flags,
             "surface": surface,
             "private": private is True,
+            "relay": relay,
             # Its desk's forgettings as it begins (set inside the gate below).
             "desk_since": None,
         }
@@ -2208,7 +2245,7 @@ _MENTIONS_A_PATH = re.compile(r"[A-Za-z]:[\\/]|/[^\s]*/|\\\\")
 # tool's counted as Google's or GW2's, by no name of its own), never with its
 # error's content, which for a bad call is LangGraph's "Error invoking tool
 # ... with kwargs {...}".
-_WORDS_TOOLS = frozenset({"desk_note"})
+_WORDS_TOOLS = frozenset({"desk_note", "relay_message"})
 
 
 def _words_tool(name: str) -> bool:

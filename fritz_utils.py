@@ -394,13 +394,11 @@ TTS_MAX_CONCURRENCY: int = _at_least_one("TTS_MAX_CONCURRENCY", "1")
 # landed, and the default is now TRUE (aecfe90). RELAY_ENABLED=false turns the
 # whole feature off for a server that does not want it.
 RELAY_ENABLED: bool = os.environ.get("RELAY_ENABLED", "true").lower() in ("1", "true", "yes")
-# Reserved for the phase 2 agent tool ("tell Alice I'll be late", with the
-# model choosing the wording). That tool is NOT BUILT: nothing in the tree
-# reads this value except validate_config below, which warns that setting it
-# does nothing. The name is kept so the switch exists before the capability
-# does — flipping it must never be what introduces the ability for a model to
-# DM somebody. Stays FALSE: defaulting it on made every boot log that warning
-# about a setting nobody had chosen.
+# The relay tool (plan 12, phase 2): "tell Alice I'll be late", with the
+# model choosing the wording, carried as /tell is, and only to a name the
+# person wrote in that message (agent_tools.make_relay_tool). Off unless set:
+# it lets a model DM somebody, so turning it on is the operator's decision.
+# Needs RELAY_ENABLED as well; validate_config warns when it is set without.
 RELAY_AGENT_TOOL_ENABLED: bool = os.environ.get("RELAY_AGENT_TOOL_ENABLED", "false").lower() in ("1", "true", "yes")
 RELAY_MAX_BODY_CHARS: int = _at_least_one("RELAY_MAX_BODY_CHARS", "1000")
 RELAY_MAX_PER_SENDER_PER_HOUR: int = _at_least_one("RELAY_MAX_PER_SENDER_PER_HOUR", "10")
@@ -1585,21 +1583,13 @@ def validate_config(*, require_discord: bool = True) -> None:
             "FRITZ_HOME is set in a .env, where it does nothing: it says which .env to read, so it is read "
             "before any. Set it in the environment he is started in.")
 
-    # The knob exists; the tool it was reserved for does not. It used to warn
-    # only when the master switch was ALSO off, which meant the one
-    # configuration that looks like it works — both set to true — was
-    # accepted in silence, while .env.example advertised the feature. An
-    # operator who set it deliberately deserves to be told that nothing
-    # happened.
-    if RELAY_AGENT_TOOL_ENABLED:
+    # The tool carries through the relay, so with the relay off it is never
+    # offered. An operator who set it deliberately is told why nothing happens.
+    if RELAY_AGENT_TOOL_ENABLED and not RELAY_ENABLED:
         logging.getLogger(__name__).warning(
-            "RELAY_AGENT_TOOL_ENABLED=true does nothing: the agent-facing "
-            "relay tool is not built, and no code reads this setting. It is "
-            "reserved so the switch exists before the capability does. "
-            "Nothing is registered, and the model cannot send a direct "
-            "message%s.",
-            "" if RELAY_ENABLED else " (the relay itself is off as well)",
-        )
+            "RELAY_AGENT_TOOL_ENABLED=true does nothing while RELAY_ENABLED=false: "
+            "the relay tool carries messages through the relay, which is off. "
+            "The model is not offered it.")
 
     # purge_expired keeps a relay past retention while it can still be
     # answered, so the reply window wins — and bodies are then held in

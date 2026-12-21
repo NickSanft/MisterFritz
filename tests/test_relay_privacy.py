@@ -1095,8 +1095,10 @@ class TestAReplyToAGoneRelay(ReplyTestCase):
     def test_every_footer_is_built_from_its_marker(self):
         """relay_kind reads these back off DMs already sent, so they are a
         format. Each sender must build its footer from the constant."""
+        import relay_agent
         for module, marker in ((bot_commands, "FOOTER_RELAYED"), (bot_commands, "FOOTER_RECEIPT"),
-                               (relay_router, "FOOTER_REPLY")):
+                               (relay_router, "FOOTER_REPLY"), (relay_agent, "FOOTER_ASKED"),
+                               (relay_agent, "FOOTER_ASKED_RECEIPT")):
             src = pathlib.Path(module.__file__).read_text(encoding="utf-8")
             self.assertIn(f"relay_format.{marker}", src)
 

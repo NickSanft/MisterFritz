@@ -442,7 +442,7 @@ See [Direct-message relay](#direct-message-relay) for what the feature does.
 | Variable | Default | Description |
 |---|---|---|
 | `RELAY_ENABLED` | `true` | Master switch for `/tell` and everything around it. On by default. It sends a DM to somebody who did not ask for it, so leaving it on is a decision about your server; set `false` to turn it off. Turn the feature off here rather than by zeroing a count. |
-| `RELAY_AGENT_TOOL_ENABLED` | `false` | Reserved for the agent-facing relay tool ("tell Alice I'll be late"), which is **not built**. Setting it does nothing today, and Fritz warns at startup if you set it. |
+| `RELAY_AGENT_TOOL_ENABLED` | `false` | The relay tool: ask Fritz in a message to tell someone something, and he words it and carries it as `/tell` does. Off unless set; needs `RELAY_ENABLED` as well, and Fritz warns at startup if it is set without. |
 | `RELAY_MAX_BODY_CHARS` | `1000` | Longest message `/tell` will carry. |
 | `RELAY_MAX_PER_SENDER_PER_HOUR` | `10` | Per-sender rate limit — stops one person nagging. |
 | `RELAY_MAX_INBOUND_PER_RECIPIENT_PER_HOUR` | `10` | Per-recipient inbound limit — the only one that constrains many senders targeting one person. |
@@ -590,7 +590,7 @@ The parts worth knowing before leaving it on:
 - **What `/forget` and `/export` cover.** Both reach relayed messages you sent or received. Fritz cannot unsend a DM already delivered, and the recipient keeps a text-free anchor so they can still block you; `/forget all` says so rather than implying otherwise.
 - **Rate limits are per sender and per recipient.** `RELAY_MAX_PER_SENDER_PER_HOUR` stops one person nagging; `RELAY_MAX_INBOUND_PER_RECIPIENT_PER_HOUR` is the only one that constrains many senders targeting one person.
 
-The agent-facing version of this ("tell Alice I'll be late", with the model choosing the wording) is **not built**. `RELAY_AGENT_TOOL_ENABLED` is reserved for it and does nothing today; Fritz warns at startup if you set it.
+**The relay tool.** With `RELAY_AGENT_TOOL_ENABLED=true` you can ask in a message, in a server or a DM: "@Fritz, tell Sam I'll be late". Fritz words it and carries it as `/tell` does, through the same limits and blocks, with the same buttons for Sam. It goes under your name, with a footer saying the wording is his, and you get a copy in your DMs. In a server he looks for Sam there; in a DM, in each server you share with him. He sends only to a name you typed in that very message, or to someone you mentioned in it, so a note in his memory or a web page can never choose who hears from you, and "tell her" has him ask whom you mean. Someone he finds by searching must have it as their username, which nobody else can have; for a nickname, which anyone may borrow, he asks you to mention them or give the username. Two people who answer to the name, or none, and he asks rather than guesses. In a server, if a message is refused or you have reached a limit, he says why in your DMs rather than in the channel. It is off by default, because it lets a model message somebody. It works only from Discord text messages: not `/voice`, reminders, the web chat or the desk.
 
 ---
 

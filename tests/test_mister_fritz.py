@@ -546,7 +546,8 @@ class TestExecutorTokenStreaming(unittest.TestCase):
 
     def test_each_tool_refusing_guild_wars_2_refuses_it_and_has_a_notice(self):
         self.assertEqual(agent_tools.GW2_REFUSING, frozenset({
-            "scrape_web", "search_web", "save_memory", "schedule_message", "desk_note"}))
+            "scrape_web", "search_web", "save_memory", "schedule_message", "desk_note",
+            "relay_message"}))
         self.assertLessEqual(agent_tools.GW2_REFUSING, set(mister_fritz.TOOL_NOTICES))
         source = inspect.getsource(agent_tools)
         self.assertEqual(source.count("if gw2_tools.in_this_turn(config):"), len(agent_tools.GW2_REFUSING))
@@ -1373,10 +1374,11 @@ class TestTheOwnersDeskNote(unittest.TestCase):
         self.assertTrue(any("tool desk_note failed" in line for line in logs.output))
         self.assertNotIn("private kettle", "\n".join(logs.output))
         self.assertIsNone(self.widgets.note_of("discord-1"))
-        # The only one of Fritz's own tools whose failures are logged without
-        # their words; Google's and Guild Wars 2's are found by name
-        # (google_mcp.is_tool, gw2_tools.is_tool; test_gw2_tools.TestTheFailureLog).
-        self.assertEqual(mister_fritz._WORDS_TOOLS, frozenset({"desk_note"}))
+        # Fritz's own tools whose failures are logged without their words
+        # (relay_message's are someone's message); Google's and Guild Wars 2's
+        # are found by name (google_mcp.is_tool, gw2_tools.is_tool;
+        # test_gw2_tools.TestTheFailureLog).
+        self.assertEqual(mister_fritz._WORDS_TOOLS, frozenset({"desk_note", "relay_message"}))
 
     def test_the_note_is_left_through_a_real_agent_and_its_turn_s_desk_since(self):
         """The tool reads desk_since from the config the agent hands it (the

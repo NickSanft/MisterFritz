@@ -5,6 +5,7 @@ import sys
 import threading
 import time
 import uuid
+from functools import partial
 
 import aiohttp
 import discord
@@ -36,7 +37,9 @@ import identity_store
 from mister_fritz import ask_stuff
 from observability import METRICS, init_logging, start_metrics_server
 from prewarm import configured_models, prewarm_models
+import relay_agent
 import relay_router
+import relay_service
 import relay_store
 from scheduler import ScheduleManager
 # stt is safe at module level: it imports pydub (core) and defers the Whisper
@@ -208,6 +211,28 @@ class StreamingMessageHandler:
             logger.warning("Error in final update: %s", e)
 
 
+def _relay_turn(ctx, user_id: str) -> dict | None:
+    """The relay tool's part of this turn (ask_stuff's `relay`): who wrote
+    it, in which server, the words they typed (relay_agent.typed_words:
+    without Discord's markup or Fritz's names), and the members they
+    mentioned by typing them (raw_mentions: not a reply's ping), with what
+    those answer to. The tool sends only to a name in those
+    (agent_tools.named_in). None for a turn with neither, a voice note
+    alone: its transcript is no one's typing, so the tool is not offered."""
+    me = client.user
+    my_id = getattr(me, "id", None)
+    raw = set(ctx.raw_mentions)
+    typed = [m for m in ctx.mentions if m.id in raw and m.id != my_id][:relay_agent.MAX_MENTIONS]
+    guild = ctx.guild
+    text = relay_agent.typed_words(
+        ctx.content, relay_agent.own_names(me, guild.me if guild is not None else None))
+    if not text and not typed:
+        return None
+    return {"sender": user_id, "guild_id": guild.id if guild is not None else None, "text": text,
+            "mentions": tuple(m.id for m in typed),
+            "mentioned": tuple(sorted(set().union(*(relay_agent.names_of(m) for m in typed))))}
+
+
 def _cleanup_temp_files(paths: list[str], request_id: str) -> None:
     """Remove temporary files created during message processing."""
     for path in paths:
@@ -311,6 +336,9 @@ def start_what_needs_no_discord() -> None:
 async def on_ready():
     global sayer, _schedules_started
     relay_router.ensure_installed(client)
+    # The relay tool's way onto this loop (relay_service), whether or not it
+    # is switched on: mister_fritz offers it only then.
+    relay_service.install(asyncio.get_running_loop(), partial(relay_agent.deliver, client))
     # No `loop` binding needed here any more — run_blocking gets its own.
     # on_message still binds one, for run_coroutine_threadsafe in the
     # streaming/progress callbacks; do not remove that one.
@@ -666,6 +694,7 @@ async def on_message(ctx):
             # channel reads a guild one's (gw2_tools.gate).
             surface="discord",
             private=isinstance(channel, discord.DMChannel),
+            relay=_relay_turn(ctx, user_id),
         )
         METRICS.record_latency("ask_stuff", time.time() - start_time)
     except Exception as e:

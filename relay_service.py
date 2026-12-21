@@ -15,12 +15,14 @@ coroutine run() is given answers in the same shape, and catches its own
 errors: one that escapes is a fault of ours, and said as such.
 
 Neutral ground: it imports neither the brain (mister_fritz) nor the relay's
-router, so either side may use it without reaching the other.
+router, so either side may use it without reaching the other. The send itself
+(relay_agent.deliver, bound to the client) is given to install() by
+main_discord, and reached through relay() (plan 12, PR 9).
 """
 import asyncio
 import concurrent.futures
 import logging
-from typing import Awaitable, Callable, Optional
+from typing import Any, Awaitable, Callable, Optional
 
 from observability import METRICS
 
@@ -38,23 +40,45 @@ BROKE = ("FAILED: something went wrong on my side, and I cannot say whether the 
 ON_THE_LOOP = "FAILED: the relay was asked from the bot's own loop, where it cannot wait. Nothing was sent."
 
 _loop: Optional[asyncio.AbstractEventLoop] = None
+_deliver: Optional[Callable[..., Awaitable[str]]] = None
 
 
-def install(loop: asyncio.AbstractEventLoop) -> None:
-    """The bot's loop, once it runs (main_discord), for run() to send on."""
-    global _loop
+def install(loop: asyncio.AbstractEventLoop,
+            deliver: Optional[Callable[..., Awaitable[str]]] = None) -> None:
+    """The bot's loop, once it runs (main_discord), for run() to send on, and
+    `deliver`, the relay tool's send there (relay_agent.deliver bound to the
+    client), for relay(). A loop given alone keeps the send there was."""
+    global _loop, _deliver
     _loop = loop
+    if deliver is not None:
+        _deliver = deliver
 
 
 def uninstall() -> None:
-    global _loop
+    global _loop, _deliver
     _loop = None
+    _deliver = None
 
 
 def installed() -> bool:
     """Whether run() can send now: a loop given, and running."""
     loop = _loop
     return loop is not None and loop.is_running() and not loop.is_closed()
+
+
+def can_carry() -> bool:
+    """Whether relay() can send now: the loop runs, and the send was given.
+    The relay tool is offered only then (mister_fritz)."""
+    return installed() and _deliver is not None
+
+
+def relay(**request: Any) -> str:
+    """The relay tool's send (`deliver(**request)`'s answer), run on the bot's
+    loop within TIMEOUT_SEC."""
+    deliver = _deliver
+    if deliver is None:
+        return NOT_RUNNING
+    return run(lambda: deliver(**request))
 
 
 def run(make: Callable[[], Awaitable[str]], *, timeout: Optional[float] = None) -> str:

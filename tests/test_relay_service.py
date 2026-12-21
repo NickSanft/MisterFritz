@@ -26,6 +26,48 @@ class _BotLoop:
         self.loop.close()
 
 
+class TestRelay(unittest.TestCase):
+    """relay(): the relay tool's send (relay_agent.deliver, as main_discord
+    installs it), through run() (plan 12, PR 9)."""
+
+    def setUp(self):
+        self.addCleanup(relay_service.uninstall)
+
+    def test_the_request_reaches_the_send_on_the_loop(self):
+        asked = []
+
+        async def deliver(**request):
+            asked.append(request)
+            return "DELIVERED: yes"
+
+        with _BotLoop() as loop:
+            relay_service.install(loop, deliver)
+            self.assertTrue(relay_service.can_carry())
+            said = relay_service.relay(sender="discord-1", name="Sam", body="hi")
+        self.assertEqual(said, "DELIVERED: yes")
+        self.assertEqual(asked, [{"sender": "discord-1", "name": "Sam", "body": "hi"}])
+        self.assertFalse(relay_service.can_carry())                # the loop has stopped
+
+    def test_no_send_given_carries_nothing(self):
+        with _BotLoop() as loop:
+            relay_service.install(loop)
+            self.assertTrue(relay_service.installed())
+            self.assertFalse(relay_service.can_carry())
+            self.assertEqual(relay_service.relay(name="Sam"), relay_service.NOT_RUNNING)
+
+    def test_a_loop_given_again_keeps_the_send(self):
+        async def deliver(**request):
+            return "DELIVERED: yes"
+
+        with _BotLoop() as first:
+            relay_service.install(first, deliver)
+        with _BotLoop() as second:                 # a reconnect's on_ready
+            relay_service.install(second)
+            self.assertEqual(relay_service.relay(), "DELIVERED: yes")
+        relay_service.uninstall()
+        self.assertFalse(relay_service.can_carry())
+
+
 class TestRun(unittest.TestCase):
 
     def setUp(self):
