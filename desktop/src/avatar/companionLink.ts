@@ -41,21 +41,45 @@ export const SAID_CMD = "companion_said";
  * waits for him to finish. */
 export const ANSWERING_CMD = "avatar_answering";
 export const answeringArgs = (on: boolean) => ({ on });
+/** Whether there is anything for Never mind to stop, for the shell: his
+ * menu's item is on only then (plan 22, R15). */
+export const STOPPABLE_CMD = "avatar_stoppable";
+export const stoppableArgs = (on: boolean) => ({ on });
+/** Never mind, from his menu or the prompt: he leaves off. */
+export const NEVER_MIND_EVENT = "avatar:never-mind";
 
-/** Tells the shell whether he is listening, thinking or speaking: the first
- * time it is asked to, and then each change. One that didn't arrive is
- * told again. */
-export class Answering {
+type Call = (cmd: string, args: Record<string, unknown>) => Promise<unknown>;
+
+/** Tells the shell a yes or no of the page's: the first time it is asked
+ * to, and then each change. One that didn't arrive is told again. */
+class Telling {
   private told: boolean | null = null;
 
-  constructor(private readonly call: (cmd: string, args: Record<string, unknown>) => Promise<unknown> = invoke) {}
+  constructor(
+    private readonly cmd: string,
+    private readonly call: Call,
+  ) {}
 
   now(on: boolean): void {
     if (on === this.told) return;
     this.told = on;
-    this.call(ANSWERING_CMD, answeringArgs(on)).catch(() => {
+    this.call(this.cmd, { on }).catch(() => {
       this.told = null;
     });
+  }
+}
+
+/** Tells the shell whether he is listening, thinking or speaking. */
+export class Answering extends Telling {
+  constructor(call: Call = invoke) {
+    super(ANSWERING_CMD, call);
+  }
+}
+
+/** Tells the shell whether Never mind has anything to stop. */
+export class Stoppable extends Telling {
+  constructor(call: Call = invoke) {
+    super(STOPPABLE_CMD, call);
   }
 }
 

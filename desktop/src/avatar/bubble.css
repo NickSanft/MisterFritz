@@ -117,7 +117,7 @@
   box-shadow: 0 0 6px var(--warning);
 }
 
-/* Push-to-talk muted (the tray's Mute push-to-talk): DivoraVoice's muted
+/* Push-to-talk muted (the tray's Microphone off): DivoraVoice's muted
    sigil on a round plate of the panel's own, the whole time. In the
    bubble's top corner while it shows (within the EDGE it keeps from the
    window's edge); on its own, where its tail would point, while it doesn't

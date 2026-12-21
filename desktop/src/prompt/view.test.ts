@@ -3,7 +3,9 @@ import fixture from "../avatar/wire.fixture.json";
 import type { AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
 import { connectionLines, parseCompanionStatus } from "../shared/link";
-import { ASKING, HIDDEN, WAITING_LINE, WAITING_PLACEHOLDER, WINDOW_CLOSED, face, lineFor, status, type PromptStatus } from "./view";
+import { ASKING, HIDDEN, WAITING_PLACEHOLDER, WINDOW_CLOSED, face, lineFor, status, waitingLine, type PromptStatus } from "./view";
+
+const WAITING_LINE = waitingLine(null);
 
 const shown: AvatarStatus = {
   open: true,
@@ -38,6 +40,9 @@ describe("the prompt waiting for a click", () => {
     expect(lineFor(ok, null, true, "waiting")).toEqual({ text: ASKING, alert: false, waiting: false });
     expect(lineFor(ok, null, false, "waiting")).toEqual({ text: WAITING_LINE, alert: false, waiting: true });
     expect(lineFor(wait, null, false, "waiting").text).toBe(WAITING_LINE);
+    // With the prompt's key, it is named.
+    expect(lineFor(ok, null, false, "waiting", "Ctrl+Alt+F").text).toBe(waitingLine("Ctrl+Alt+F"));
+    expect(lineFor(ok, null, false, "typing", "Ctrl+Alt+F").text).toBe("Connected");
     // He can't be asked: the status says why, not the ask for a click.
     expect(lineFor(bad, null, false, "waiting")).toEqual({ text: WINDOW_CLOSED, alert: false, waiting: false });
     expect(lineFor(ok, null, false, "typing")).toEqual({ text: "Connected", alert: false, waiting: false });
@@ -45,7 +50,11 @@ describe("the prompt waiting for a click", () => {
 
   it("asks in words", () => {
     expect(WAITING_PLACEHOLDER).toBe("Click here to type…");
-    expect(WAITING_LINE).toBe("Click in the box to ask him; anywhere else closes it.");
+    // Plan 22, R18: the click it waits for, or the prompt's key, named as
+    // Settings › Hotkeys names it (the Windows key as Win).
+    expect(WAITING_LINE).toBe("Click once to type. Anywhere else closes it.");
+    expect(waitingLine("Ctrl+Alt+F")).toBe("Click once to type, or press Ctrl+Alt+F. Anywhere else closes it.");
+    expect(waitingLine("Super+Shift+Space")).toBe("Click once to type, or press Win+Shift+Space. Anywhere else closes it.");
   });
 });
 

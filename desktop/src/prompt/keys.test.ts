@@ -53,10 +53,14 @@ describe("the prompt's keys", () => {
     }
   });
 
-  it("close on Esc's way up", () => {
+  it("close on Esc's way up, and in an empty field say Never mind too (plan 22, R15)", () => {
     const d = down(key("Escape"));
     expect(d).toEqual({ action: "none", prevent: true, armed: "close" });
     expect(up(key("Escape"), d.armed)).toEqual({ action: "close", prevent: true, armed: null });
+    expect(down(key("Escape"), null, true)).toEqual({ action: "none", prevent: true, armed: "close" });
+    expect(up(key("Escape"), "close", true)).toEqual({ action: "hush", prevent: true, armed: null });
+    // Nothing armed, it is no Esc of the prompt's.
+    expect(up(key("Escape"), null, true).action).toBe("none");
   });
 
   it("bring back the last question with ↑, only in an empty field", () => {

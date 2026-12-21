@@ -106,6 +106,9 @@ type Stage = "hidden" | "in" | "shown" | "hold" | "out";
  *   (the hold paused while the cursor is over him), or `least` if that is
  *   longer, then fades, opacity only. The cursor coming back over him while
  *   it fades brings it back.
+ * - `dismiss()`: Never mind (plan 22, R15). It fades now, from where it is,
+ *   and the cursor over him (where his menu was) doesn't bring it back;
+ *   the next `show()` is a bubble like any other.
  * - `reset()`: gone at once.
  */
 export class BubbleClock {
@@ -119,6 +122,9 @@ export class BubbleClock {
   private held = 0;
   /** Fading, and the cursor over him bringing it back. */
   private back = false;
+  /** Sent away (`dismiss`): the cursor brings it back no more, until the
+   * next `show()`. */
+  private sent = false;
 
   get showing(): boolean {
     return this.stage !== "hidden";
@@ -140,6 +146,7 @@ export class BubbleClock {
   show(): void {
     this.ended = false;
     this.held = 0;
+    this.sent = false;
     if (this.stage === "hidden") {
       this.o = 0;
       this.p = 0;
@@ -152,6 +159,14 @@ export class BubbleClock {
     this.holdFor = Math.max(least, holdMs(chars));
     this.held = 0;
     if (this.stage === "shown") this.stage = "hold";
+  }
+
+  dismiss(): void {
+    if (this.stage === "hidden") return;
+    this.ended = true;
+    this.sent = true;
+    this.back = false;
+    this.stage = "out";
   }
 
   reset(): void {
@@ -185,8 +200,8 @@ export class BubbleClock {
         }
         break;
       case "out":
-        this.back = hovered;
-        this.o = hovered
+        this.back = hovered && !this.sent;
+        this.o = this.back
           ? Math.min(1, this.o + dt / opacityMs(MATERIALISE_MS, motion))
           : Math.max(0, this.o - dt / opacityMs(FADE_MS, motion));
         if (this.o <= 0) {

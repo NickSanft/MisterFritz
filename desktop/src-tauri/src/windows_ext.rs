@@ -46,7 +46,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetTopWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
     IsWindow, IsWindowVisible, IsZoomed, SetForegroundWindow, SetLayeredWindowAttributes,
     SetWindowLongPtrW, SetWindowPos, WindowFromPoint, GA_ROOT, GA_ROOTOWNER, GUITHREADINFO,
-    GUI_INMENUMODE, GUI_INMOVESIZE, GUI_POPUPMENUMODE, GWL_EXSTYLE, GW_HWNDNEXT, GW_HWNDPREV,
+    GUI_INMENUMODE, GUI_INMOVESIZE, GUI_POPUPMENUMODE, GWL_EXSTYLE, GW_HWNDNEXT, GW_HWNDPREV, HWND_TOPMOST,
     GW_OWNER, LWA_ALPHA, SM_CXDOUBLECLK, SM_CYDOUBLECLK, STYLESTRUCT, SWP_FRAMECHANGED,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, WA_INACTIVE,
     WM_ACTIVATE, WM_NCDESTROY, WM_STYLECHANGING, GWL_STYLE, WS_DLGFRAME, WS_EX_APPWINDOW,
@@ -315,6 +315,29 @@ pub fn cloak(window: isize, on: bool) -> bool {
 pub fn dwm_flush() -> bool {
     // SAFETY: no arguments; it only blocks.
     unsafe { DwmFlush() }.is_ok()
+}
+
+/// Raise `window` to the top of the always-on-top windows, without moving,
+/// sizing or activating it: tao shows a window that takes no focus without
+/// raising it, so one made before another always-on-top window stays under
+/// it. Whether Windows took it. Main thread.
+pub fn raise_topmost(window: isize) -> bool {
+    if window == 0 {
+        return false;
+    }
+    // SAFETY: our own window, on its thread.
+    unsafe {
+        SetWindowPos(
+            hwnd(window),
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER,
+        )
+    }
+    .is_ok()
 }
 
 /// Move and size `window` to `b` in one `SetWindowPos`, neither activating

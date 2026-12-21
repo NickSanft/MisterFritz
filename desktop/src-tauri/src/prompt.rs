@@ -9,7 +9,9 @@
 //! the lock screen, another app's fullscreen window, a Direct3D fullscreen
 //! app or presentation mode; a refusal shows nothing and takes nothing. It
 //! stands centred over his window, just above it (below, with no room
-//! above), on his monitor, at that monitor's DPI. It saves who had the
+//! above), on his monitor, at that monitor's DPI; opened by a double-click,
+//! under the pointer, its field where the click was (plan 22, R18). It
+//! saves who had the
 //! keyboard (`keyboard::return_target`), shows without activating, then
 //! takes the keyboard with plain `SetForegroundWindow`; if Windows refuses,
 //! it hides again at once. The key again closes it. Ask Fritz… in his menu
@@ -76,6 +78,9 @@ pub const SIZE: (f64, f64) = (640.0, 120.0);
 /// Logical pixels between the prompt and his window, and kept clear of the
 /// work area's edges.
 const GAP: f64 = 12.0;
+/// Logical pixels from the prompt's top to the middle of its field's first
+/// line (prompt.css: 14 px of padding over a 16 px line at 1.35).
+const FIELD_LINE: f64 = 25.0;
 /// A debug build only: once the prompt's page is first ready, open it as
 /// the hotkey would, but off screen and without taking the keyboard (a live
 /// check's open, with no key pressed).
@@ -357,8 +362,8 @@ pub(crate) trait PromptDesk {
     fn root_owner(&self, hwnd: isize) -> isize;
     /// Whether Fritz is being arranged.
     fn arranging(&self) -> bool;
-    /// Where the prompt would stand now.
-    fn where_to(&self) -> Option<Place>;
+    /// Where the prompt would stand now, opened by `how`.
+    fn where_to(&self, how: Opener) -> Option<Place>;
     /// What, if anything, nothing should open over, for a prompt at `at`.
     fn blocked(&self, at: Bounds) -> Option<String>;
     /// Size and move the prompt to `at` (physical pixels).
@@ -588,11 +593,7 @@ pub(crate) fn close_on(s: &State, k: &impl Keyboard, w: &impl PromptDesk, why: W
 /// centred, its middle a third of the way down. Shrunk to fit a small work
 /// area, and kept inside it, a gap from its edges. Pure.
 pub(crate) fn prompt_rect(anchor: Option<Bounds>, work: Bounds, dpi: u32) -> Bounds {
-    let s = f64::from(dpi.max(48)) / 96.0;
-    #[allow(clippy::cast_possible_truncation)]
-    let (m, w, h) = ((GAP * s).round() as i32, (SIZE.0 * s).round() as i32, (SIZE.1 * s).round() as i32);
-    let w = w.min(work.width() - 2 * m).max(1);
-    let h = h.min(work.height() - 2 * m).max(1);
+    let (_, m, w, h) = sized(work, dpi);
     let (left, top) = match anchor {
         Some(a) => {
             let above = a.top - m - h;
@@ -600,6 +601,32 @@ pub(crate) fn prompt_rect(anchor: Option<Bounds>, work: Bounds, dpi: u32) -> Bou
         }
         None => (work.left + (work.width() - w) / 2, work.top + work.height() / 3 - h / 2),
     };
+    kept_in(left, top, w, h, m, work)
+}
+
+/// Where a double-click's prompt stands (plan 22, R18): centred on the
+/// pointer at `at`, the middle of its field's first line on it, so the
+/// click that waits for one is where the mouse already is; then sized and
+/// kept inside the work area `work` as [`prompt_rect`]'s is. Pure.
+pub(crate) fn prompt_under(at: (i32, i32), work: Bounds, dpi: u32) -> Bounds {
+    let (s, m, w, h) = sized(work, dpi);
+    #[allow(clippy::cast_possible_truncation)]
+    let line = (FIELD_LINE * s).round() as i32;
+    kept_in(at.0 - w / 2, at.1 - line, w, h, m, work)
+}
+
+/// The prompt at `dpi` (a DPI below 48 taken as 48): its scale, and its gap,
+/// width and height in physical pixels, shrunk to fit the work area `work`.
+fn sized(work: Bounds, dpi: u32) -> (f64, i32, i32, i32) {
+    let s = f64::from(dpi.max(48)) / 96.0;
+    #[allow(clippy::cast_possible_truncation)]
+    let (m, w, h) = ((GAP * s).round() as i32, (SIZE.0 * s).round() as i32, (SIZE.1 * s).round() as i32);
+    (s, m, w.min(work.width() - 2 * m).max(1), h.min(work.height() - 2 * m).max(1))
+}
+
+/// A `w` by `h` prompt at (`left`, `top`), kept inside `work`, a gap `m`
+/// from its edges.
+fn kept_in(left: i32, top: i32, w: i32, h: i32, m: i32, work: Bounds) -> Bounds {
     // Never `clamp`, which panics on a work area too small for the gaps.
     let left = left.min(work.right - m - w).max(work.left + m);
     let top = top.min(work.bottom - m - h).max(work.top + m);
@@ -643,7 +670,7 @@ pub(crate) fn open_on(s: &State, k: &impl Keyboard, d: &impl PromptDesk, how: Op
     if d.arranging() {
         return Opened::Refused(Refusal::Arranging);
     }
-    let Some(place) = d.where_to() else {
+    let Some(place) = d.where_to(how) else {
         return Opened::Refused(Refusal::NoPlace);
     };
     if let Some(by) = d.blocked(place.at) {
@@ -743,10 +770,18 @@ impl PromptDesk for Live<'_> {
         overlay_windows::arranging(self.app)
     }
 
-    fn where_to(&self) -> Option<Place> {
+    fn where_to(&self, how: Opener) -> Option<Place> {
         let anchor = overlay_windows::live(self.app)
             .or_else(crate::first_rect)
             .map(overlay_windows::bounds_of);
+        // A double-click's: under the pointer, on its monitor.
+        if how == Opener::Click {
+            let under = windows_ext::cursor_pos()
+                .and_then(|(x, y)| windows_ext::work_area_at(x, y).map(|(work, dpi)| (x, y, work, dpi)));
+            if let Some((x, y, work, dpi)) = under {
+                return Some(Place { at: prompt_under((x, y), work, dpi), anchor, work });
+            }
+        }
         let (work, dpi) = anchor
             .and_then(|a| windows_ext::work_area_at(a.left + a.width() / 2, a.top + a.height() / 2))
             .or_else(windows_ext::primary_work_area)?;
@@ -782,7 +817,13 @@ impl PromptDesk for Live<'_> {
         tracing::debug!("the prompt didn't settle at {}", rect(at));
     }
 
+    /// Above his window first: made at startup, before his, it would stand
+    /// under him, and a double-click's stands over him, where the click it
+    /// waits for would be his (tao shows it without raising it).
     fn show(&self) {
+        if !windows_ext::raise_topmost(STATE.hwnd.load(Ordering::SeqCst)) {
+            tracing::debug!("the prompt couldn't be raised over him");
+        }
         let _ = self.window.show();
     }
 
@@ -1101,7 +1142,7 @@ mod tests {
     use std::sync::atomic::Ordering;
 
     use super::{
-        activated, close_on, count_open, hotkey_request, open_on, pressed_into_on, prompt_rect, saw_press_on, settle_count,
+        activated, close_on, count_open, hotkey_request, open_on, pressed_into_on, prompt_rect, prompt_under, saw_press_on, settle_count,
         uncount_open, waiting_click_open_of, waiting_open_of, Closed, OpenKind, Opened, Opener, Place, PromptDesk, Refusal,
         State, WhenOpen, Why,
     };
@@ -1171,6 +1212,8 @@ mod tests {
         /// even as it refuses the take (`woke` records it too).
         activates_refused: bool,
         calls: RefCell<Vec<String>>,
+        /// The opener each placing was asked for.
+        wheres: RefCell<Vec<Opener>>,
     }
 
     fn fake(fg: isize, takeable: &[isize]) -> Fake {
@@ -1189,6 +1232,7 @@ mod tests {
             pressed: RefCell::default(),
             activates_refused: false,
             calls: RefCell::default(),
+            wheres: RefCell::default(),
         }
     }
 
@@ -1253,7 +1297,8 @@ mod tests {
         fn arranging(&self) -> bool {
             self.arranging
         }
-        fn where_to(&self) -> Option<Place> {
+        fn where_to(&self, how: Opener) -> Option<Place> {
+            self.wheres.borrow_mut().push(how);
             self.place
         }
         fn blocked(&self, _at: Bounds) -> Option<String> {
@@ -1545,6 +1590,30 @@ mod tests {
         assert!(!s.open.load(Ordering::SeqCst));
     }
 
+    /// The live desk places a double-click's under the pointer, on the
+    /// monitor it is on, and every other open by him (plan 22, R18); and
+    /// raises it over his window as it shows it, since a double-click's
+    /// stands over him.
+    #[test]
+    fn the_live_desk_places_a_double_clicks_under_the_pointer() {
+        let src = include_str!("prompt.rs").replace("\r\n", "\n");
+        let at = src.find("    fn where_to(&self, how: Opener) -> Option<Place> {\n        let anchor").expect("the live where_to");
+        let body = &src[at..at + src[at..].find("\n    }\n").unwrap()];
+        let click = body.find("if how == Opener::Click {").expect("a double-click's own");
+        let pointer = body.find("windows_ext::cursor_pos()").unwrap();
+        let monitor = body.find("windows_ext::work_area_at(x, y)").unwrap();
+        let under = body.find("return Some(Place { at: prompt_under((x, y), work, dpi), anchor, work });").unwrap();
+        let by_him = body.find("prompt_rect(anchor, work, dpi)").unwrap();
+        assert!(click < pointer && pointer < monitor && monitor < under && under < by_him, "{body}");
+        let at = src.find("    fn show(&self) {\n        if !windows_ext::raise_topmost(").expect("the live show");
+        let show = &src[at..at + src[at..].find("\n    }\n").unwrap()];
+        assert!(show.find("windows_ext::raise_topmost(STATE.hwnd.load(Ordering::SeqCst))").unwrap() < show.find("self.window.show()").unwrap());
+        let ext = include_str!("windows_ext.rs").replace("\r\n", "\n");
+        let at = ext.find("pub fn raise_topmost(").unwrap();
+        let raise = &ext[at..at + ext[at..].find("\n}\n").unwrap()];
+        assert!(raise.contains("Some(HWND_TOPMOST)") && raise.contains("SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE"), "{raise}");
+    }
+
     /// A pretend open stands off screen at its size, never asks for the
     /// keyboard, saves nobody, and isn't counted as a take; another pretend
     /// while it is open is refused.
@@ -1642,6 +1711,41 @@ mod tests {
         // still answers, never panicking.
         assert_eq!(prompt_rect(None, WORK, 10), prompt_rect(None, WORK, 48));
         let _ = prompt_rect(Some(HIM), b(0, 0, 10, 10), 96);
+    }
+
+    /// A double-click's: centred on the pointer, the middle of its field's
+    /// first line on it, at the monitor's DPI; kept inside the work area as
+    /// prompt_rect's is (plan 22, R18).
+    #[test]
+    fn prompt_under_table() {
+        let b = |l, t, r, bo| Bounds { left: l, top: t, right: r, bottom: bo };
+        // 96 dpi, mid-screen: 640 by 120, its field's first line 25 px down.
+        assert_eq!(prompt_under((960, 500), WORK, 96), b(640, 475, 1280, 595));
+        // 144 dpi: 960 by 180, the line 38 px down (37.5, rounded).
+        let big = b(0, 0, 3840, 2160);
+        assert_eq!(prompt_under((1920, 1000), big, 144), b(1440, 962, 2400, 1142));
+        // By an edge or a corner: kept inside, a gap from each edge.
+        assert_eq!(prompt_under((1910, 1030), WORK, 96), b(1920 - 12 - 640, 1032 - 12 - 120, 1920 - 12, 1032 - 12));
+        assert_eq!(prompt_under((5, 3), WORK, 96), b(12, 12, 652, 132));
+        // A monitor left of and above the primary.
+        let left = b(-1920, -300, 0, 780);
+        assert_eq!(prompt_under((-960, 0), left, 96), b(-1280, -25, -640, 95));
+        // Shrunk to a small work area; never panicking on a tiny one.
+        assert_eq!(prompt_under((300, 200), b(0, 0, 600, 400), 96), b(12, 175, 588, 295));
+        let _ = prompt_under((5, 5), b(0, 0, 10, 10), 96);
+        assert_eq!(prompt_under((960, 500), WORK, 10), prompt_under((960, 500), WORK, 48));
+    }
+
+    /// Each open is placed for its opener: the double-click's under the
+    /// pointer, the others by him.
+    #[test]
+    fn each_open_is_placed_for_its_opener() {
+        for how in [Opener::Click, Opener::Hotkey, Opener::Menu, Opener::Pretend] {
+            let s = ready();
+            let d = fake(NOTEPAD, &[PROMPT]);
+            let _ = open_on(&s, &d, &d, how);
+            assert_eq!(*d.wheres.borrow(), vec![how]);
+        }
     }
 
     #[test]

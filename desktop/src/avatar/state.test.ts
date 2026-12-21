@@ -46,6 +46,27 @@ describe("the turn the bubble shows", () => {
     expect(cancelFirst(v)).toBe("t1");
   });
 
+  /** Never mind (plan 22, R15): the brain's turn ends where it stands, its
+   * words so far kept for the bubble's going; nothing else is touched. */
+  it("ends the brain's turn shown on Never mind, and leaves any other as it is", () => {
+    const dismissed: TurnEvent = { kind: "dismissed" };
+    const on = run(asked("t1"), state("t1"), token("t1", "Let me see"), progress("t1", "Looking it up", "search"));
+    expect(on.progress).not.toBeNull();
+    const v = reduce(on, dismissed);
+    expect(v).toMatchObject({ turnId: "t1", reply: "Let me see", progress: null, act: null, phase: "idle", ended: true });
+    expect(v.revision).toBe(on.revision + 1);
+    expect(cancelFirst(v)).toBeNull();
+    // Over already, or nothing shown: nothing to do.
+    expect(reduce(v, dismissed)).toBe(v);
+    expect(reduce(INITIAL, dismissed)).toBe(INITIAL);
+    const over = run(asked("t2"), done("t2", "Good evening."));
+    expect(reduce(over, dismissed)).toBe(over);
+    // A listening turn is its press's to end.
+    const press = run({ kind: "listening", press: 3 });
+    expect(press.ended).toBe(false);
+    expect(reduce(press, dismissed)).toBe(press);
+  });
+
   it("keeps what the brain heard for the shown turn, until the next", () => {
     const stt = (turn_id: string, text: string) => f({ type: "stt", turn_id, text });
     let v = run(asked("t1"), state("t1"));

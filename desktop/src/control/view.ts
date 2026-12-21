@@ -290,7 +290,7 @@ export function winNamed(text: string): string {
 
 /** Push-to-talk's row while it is muted: its key is let go of. */
 export const PTT_MUTED_LINE =
-  "Muted from the tray: its key is left to other apps until you unmute it there (Mute push-to-talk).";
+  "Muted from the tray: its key is left to other apps until you turn the microphone back on there (Microphone off).";
 
 /**
  * A hotkey row's line: the shell's refusal of the key just tried, as an

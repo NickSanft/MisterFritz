@@ -2,8 +2,9 @@
  * The prompt (Ask Fritz): one field to ask him something, and a line on
  * whether he can be asked now. Enter asks; the shell closes the prompt once
  * the question is taken, and a refusal leaves the draft with the shell's
- * words. Esc closes it and keeps the draft. What keys do is keys.ts's; what
- * the line says is view.ts's.
+ * words. Esc closes it and keeps the draft; with none, it is Never mind too
+ * (plan 22, R15). What keys do is keys.ts's; what the line says is
+ * view.ts's.
  *
  * Every time the window gets the keyboard, the field takes it, with the
  * caret at the end, and any refusal and armed key are forgotten; a question
@@ -14,8 +15,8 @@
  *
  * Shown by a gesture on him that Windows wouldn't give the keyboard to, it
  * waits for a click: until the window has the keyboard, the field says
- * "Click here to type…" and the line asks for a click (unless he can't be
- * asked anyway); any draft stays. Told it waits, it is a new open, as when
+ * "Click here to type…" and the line asks for a click, or the prompt's key
+ * (unless he can't be asked anyway); any draft stays. Told it waits, it is a new open, as when
  * the window gets the keyboard: a refusal or question from the open before
  * is no part of it. The owner's click into it activates the window, and it
  * is the ordinary prompt again.
@@ -32,12 +33,16 @@ export interface PromptProps {
   /** Ask him: null once taken, else why not. */
   say: (text: string) => Promise<string | null>;
   close: () => Promise<void>;
+  /** Never mind: he leaves off what he is doing. */
+  neverMind?: () => Promise<void>;
   /** Hear the window getting, and losing, the keyboard; each returns the
    * unsubscribe. */
   onWindowFocus: (cb: () => void) => () => void;
   onWindowBlur: (cb: () => void) => () => void;
   /** Whether the shell says the prompt waits for a click. */
   waiting?: () => boolean;
+  /** The prompt's key, as bound, for the waiting line. */
+  promptKey?: () => string | null;
 }
 
 export function Prompt(props: PromptProps): JSX.Element {
@@ -48,7 +53,7 @@ export function Prompt(props: PromptProps): JSX.Element {
   /** The window has the keyboard. */
   const [focused, setFocused] = createSignal(document.hasFocus());
   const face = () => faceOf(props.waiting?.() ?? false, focused());
-  const line = () => lineFor(props.status(), refusal(), asking(), face());
+  const line = () => lineFor(props.status(), refusal(), asking(), face(), props.promptKey?.() ?? null);
   /** The last question taken, for ↑ (this page's memory only). */
   let last: string | null = null;
   let armed: Armed = null;
@@ -100,6 +105,10 @@ export function Prompt(props: PromptProps): JSX.Element {
     if (out.prevent) e.preventDefault();
     if (out.action === "send") void send();
     else if (out.action === "close") void props.close().catch(() => {});
+    else if (out.action === "hush") {
+      void props.neverMind?.().catch(() => {});
+      void props.close().catch(() => {});
+    }
     else if (out.action === "recall" && last !== null) put(last);
   };
   // The keyboard stays in the field: a press anywhere else in the window

@@ -409,7 +409,7 @@ pub enum Pressed {
     StartedAfterALostRelease,
     /// Couldn't start a thread to listen on.
     Failed(String),
-    /// Push-to-talk is muted (the tray's Mute push-to-talk): nothing opens.
+    /// Push-to-talk is muted (the tray's Microphone off): nothing opens.
     Muted,
 }
 

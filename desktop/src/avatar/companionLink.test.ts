@@ -11,6 +11,10 @@ import type { CompanionClient, CompanionConfig, LinkStatus } from "../shared/com
 import {
   ANSWERING_CMD,
   Answering,
+  NEVER_MIND_EVENT,
+  STOPPABLE_CMD,
+  Stoppable,
+  stoppableArgs,
   CONFIG_CMD,
   answeringArgs,
   CONFIG_EVENT,
@@ -512,6 +516,53 @@ describe("the companion link's wire", () => {
     expect(call).toHaveBeenCalledTimes(5);
     const main = readFileSync(fileURLToPath(new URL("./main.ts", import.meta.url)), "utf8");
     expect(main).toContain("window.setInterval(() => answering.now(!turn.ended || speech.busy || tour.active), 250);");
+  });
+
+  /** Never mind (plan 22, R15): his menu's item is on only while there is
+   * something to stop, told the same way. */
+  it("tells the shell whether Never mind has anything to stop, once for each change", async () => {
+    expect(STOPPABLE_CMD).toBe(fixture.commands.avatarStoppable.name);
+    expect(Object.keys(stoppableArgs(true))).toEqual(fixture.commands.avatarStoppable.args);
+    expect(NEVER_MIND_EVENT).toBe(fixture.events.neverMind);
+    const call = vi.fn(async (): Promise<unknown> => null);
+    const stoppable = new Stoppable(call);
+    for (const on of [true, true, false, false, true]) stoppable.now(on);
+    expect(call.mock.calls).toEqual([true, false, true].map((on) => ["avatar_stoppable", { on }]));
+    call.mockRejectedValueOnce("the shell is busy");
+    stoppable.now(false);
+    await new Promise((r) => setTimeout(r, 0));
+    stoppable.now(false);
+    expect(call).toHaveBeenCalledTimes(5);
+    const main = readFileSync(fileURLToPath(new URL("./main.ts", import.meta.url)), "utf8");
+    // Not while push-to-talk is held, nor on the tour; else the brain's turn,
+    // his voice or his bubble.
+    expect(main).toContain(
+      "const canStop = (): boolean => !listening() && !tour.active && (cancelFirst(turn) !== null || speech.busy || bubbleClock.standing);",
+    );
+    expect(main).toContain("window.setInterval(() => stoppable.now(canStop()), 250);");
+    expect(main).toContain("void listen<unknown>(NEVER_MIND_EVENT, () => neverMind());");
+  });
+
+  /** What Never mind does: his voice stopped, the brain's turn cancelled
+   * and let go, the bubble sent away; nothing more of it shown or spoken. */
+  it("leaves off on Never mind, and lets the cancelled turn go", () => {
+    const main = readFileSync(fileURLToPath(new URL("./main.ts", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
+    const body = main.slice(main.indexOf("function neverMind(): void {"));
+    const end = body.indexOf("\n}\n");
+    expect(end, "neverMind's end").toBeGreaterThan(0);
+    const fn = body.slice(0, end);
+    const at = (s: string) => {
+      const i = fn.indexOf(s);
+      expect(i, s).toBeGreaterThan(0);
+      return i;
+    };
+    expect(at("if (!canStop()) return;")).toBeLessThan(at("speech.stop();"));
+    expect(at("const old = cancelFirst(turn);")).toBeLessThan(at("companion.cancel(old);"));
+    expect(at("hushed = old;")).toBeLessThan(at('apply({ kind: "dismissed" });'));
+    expect(at('apply({ kind: "dismissed" });')).toBeLessThan(at("bubbleClock.dismiss();"));
+    expect(main).toContain("if (!ofHushed(frame)) apply({ kind: \"frame\", frame });");
+    expect(main).toContain("if (frame.turn_id === turn.turnId && !ofHushed(frame)) speech.hear(frame);");
+    expect(main).toContain("const ofHushed = (frame: { turn_id?: string | null }): boolean => hushed !== null && frame.turn_id === hushed;");
   });
 
   /** The shell's yes is `true` and nothing else; no answer is a no. */

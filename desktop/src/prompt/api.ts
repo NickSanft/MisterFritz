@@ -19,9 +19,11 @@ export function parseWaiting(v: unknown): boolean | null {
 export const CMD = {
   say: "prompt_say",
   close: "prompt_close",
+  neverMind: "never_mind",
   ready: "prompt_ready",
   companionStatus: "companion_status",
   avatarStatus: "avatar_status",
+  hotkeysBound: "hotkeys_bound",
 } as const;
 
 /** The argument objects, by the keys the shell's commands take. */
@@ -54,6 +56,23 @@ export async function ready(): Promise<void> {
 /** Esc: the shell hands the keyboard back and hides the prompt. */
 export async function close(): Promise<void> {
   await invoke(CMD.close);
+}
+
+/** Esc with nothing typed: Never mind, as his menu's (plan 22, R15). */
+export async function neverMind(): Promise<void> {
+  await invoke(CMD.neverMind);
+}
+
+/** The prompt's key as the shell holds it bound (`hotkeys_bound`), or null
+ * when none is, or the answer isn't one. */
+export function promptKeyOf(bound: unknown): string | null {
+  const b = bound as { prompt?: unknown } | null;
+  const key = typeof b === "object" && b !== null ? b.prompt : null;
+  return typeof key === "string" && key !== "" ? key : null;
+}
+
+export async function promptKeyBound(): Promise<string | null> {
+  return promptKeyOf(await invoke<unknown>(CMD.hotkeysBound));
 }
 
 export async function companionStatus(): Promise<LinkStatus | null> {

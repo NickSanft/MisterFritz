@@ -64,18 +64,26 @@ beside him. His body is his to the left and right buttons: a click there
 never reaches the window behind him, while one beside him or in the room
 over his head goes through as before.
 
-Double-click him to ask him something: the prompt opens over him. Windows
-usually keeps the keyboard where it was after a click on him, so the box
-asks you to click in it ("Click here to type…"); Ctrl+Alt+F gives it the
-keyboard at once. A click anywhere but in the box or on him, the
-double-click again or 20 s with no click closes it, and the keyboard stays
-where you left it. On his menu, what you choose decides: *Ask Fritz…*
-gives the box the keyboard, and anything else closes it.
+Double-click him to ask him something: the prompt opens under the pointer,
+its field where you clicked. Windows usually keeps the keyboard where it
+was after a click on him, so the box asks you to click once in it ("Click
+here to type…"), and its line names the prompt's key as it is bound
+("…or press Ctrl+Alt+F"), which gives it the keyboard at once. A click
+anywhere but in the box or on him, a double-click on him again (beside the
+box, which covers where you clicked) or 20 s with no click closes it, and
+the keyboard stays where you left it. On his menu, what you choose
+decides: *Ask Fritz…* gives the box the keyboard, and anything else closes
+it.
 
 Right-click him for his menu, the tray's: it works by mouse, so the app
 you were in keeps the keyboard, and a click elsewhere (or 20 s) closes it.
 Its first item, *Ask Fritz…*, opens the box with the keyboard in it (or
-gives a waiting box the keyboard).
+gives a waiting box the keyboard). Under it, *Never mind* has him leave
+off: the question he is answering is cancelled, his voice stops and his
+bubble goes (the pointer over him doesn't bring it back). It is greyed out
+while there is nothing to stop, and leaves a held push-to-talk and the tour
+(which has its own *Stop*) alone. Esc in the box with nothing typed does
+the same.
 The hook is in only while he can be clicked: never while he
 is hidden or arranged, away at a card, under a fullscreen app or
 presentation mode, on the lock screen or with the display asleep. It keeps no record of where you
@@ -537,7 +545,7 @@ which opens the microphone whatever the brain says and keeps each clip in
 that folder as a WAV until you delete it, sending nothing; outside that
 switch, a clip is never kept.
 
-The tray's *Mute push-to-talk* (in his menu too) mutes it: the microphone
+The tray's *Microphone off* (in his menu too) mutes it: the microphone
 closes if it was open, its key is let go of, so other apps get the chord,
 and a small muted sign, DivoraVoice's struck-through circle, shows over his
 head the whole time (in the bubble's corner while one shows). It is kept in
@@ -715,17 +723,21 @@ in it until you arrange him taller.
 *Ask Fritz* is a small window, hidden until Ctrl+Alt+F (`hotkeys.prompt`),
 *Ask Fritz…* in his menu (the tray icon's, or a right-click on him) or a
 double-click on him opens it, just above Fritz on his monitor (below
-him if there's no room above; where he would stand while he is hidden).
+him if there's no room above; where he would stand while he is hidden);
+a double-click's opens under the pointer instead, centred on it, the
+field's first line where you clicked, kept inside that monitor's work area.
 The key and the menu open it with the keyboard in it; after a double-click Windows
 usually keeps the keyboard where it was, and the box waits for you to click
 in it (see *Clicks on him* above). The key again closes it, or, while it
-waits, gives it the keyboard; the double-click again closes it. It doesn't open over the lock screen, another
+waits, gives it the keyboard; a double-click on him again, beside the box,
+closes it. It doesn't open over the lock screen, another
 app's fullscreen window (a game, a video, a presentation), or while you are
 arranging him: the key then does nothing, and takes nothing. Enter asks him. The prompt closes
 once his window has sent the question on to the brain; a refusal (he isn't
 connected, his window is closed) leaves your words in it with the reason.
 Shift+Enter is a new line, ↑ in an empty field brings back the last
-question, and Esc closes it and keeps what you'd typed. Closed by Enter, Esc
+question, and Esc closes it and keeps what you'd typed; with nothing
+typed, Esc is *Never mind* too. Closed by Enter, Esc
 or Alt+F4, it gives the keyboard back to the window you were in; clicking
 away leaves it where you clicked. Its line says whether he can be asked now,
 in Settings' words. Nothing in it moves, and it uses only the text colours

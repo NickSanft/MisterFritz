@@ -1,8 +1,10 @@
-//! The tray: Ask Fritz…, Show / Hide Fritz, Arrange / Lock, Mute
-//! push-to-talk, Appearance ▸, Update to a newer version… (while there is
-//! one), Settings, Fritz's logs, Quit. Mute
-//! push-to-talk is a check item built once and held, as Ask Fritz… is; its
-//! tick follows `audio.muted`. The menu is rebuilt when Arrange starts or ends (the
+//! The tray: Ask Fritz…, Never mind, Show / Hide Fritz, Arrange / Lock,
+//! Microphone off, Appearance ▸, Update to a newer version… (while there is
+//! one), Settings, Fritz's logs, Quit. Microphone off (push-to-talk muted,
+//! plan 22, R15) is a check item built once and held, as Ask Fritz… is; its
+//! tick follows `audio.muted`. Never mind is held too, and on only while
+//! his page says there is something to stop: a turn, his voice, a bubble
+//! (`stoppable`); it leaves the tour, which has its own Stop, alone. The menu is rebuilt when Arrange starts or ends (the
 //! machine's `RefreshTray`) and when Fritz is parked or shown, since its
 //! items follow both. Show and Hide are separate ids, so a click does what
 //! the label it showed said, whatever the state is by the time it lands.
@@ -44,8 +46,10 @@ const ASK_LABEL: &str = "Ask Fritz…";
 const SHOW: &str = "show";
 const HIDE: &str = "hide";
 const ARRANGE: &str = "arrange";
+const NEVER_MIND: &str = "never_mind";
+const NEVER_MIND_LABEL: &str = "Never mind";
 const MUTE: &str = "mute";
-const MUTE_LABEL: &str = "Mute push-to-talk";
+const MUTE_LABEL: &str = "Microphone off";
 const UPDATE: &str = "update";
 const SETTINGS: &str = "settings";
 const LOGS: &str = "logs";
@@ -144,7 +148,30 @@ fn build_ask(app: &AppHandle) -> tauri::Result<Ask> {
     })
 }
 
-/// Mute push-to-talk, built once and held by every rebuilt menu.
+/// Never mind, built once, off, and held by every rebuilt menu: on and off
+/// as his page says, never rebuilt for it.
+struct Hush {
+    item: MenuItem<Wry>,
+}
+
+fn build_hush(app: &AppHandle) -> tauri::Result<Hush> {
+    Ok(Hush {
+        item: MenuItemBuilder::with_id(NEVER_MIND, NEVER_MIND_LABEL)
+            .enabled(false)
+            .build(app)?,
+    })
+}
+
+/// Never mind on (something to stop) or off.
+pub fn stoppable(app: &AppHandle, on: bool) {
+    if let Some(hush) = app.try_state::<Hush>() {
+        if let Err(e) = hush.item.set_enabled(on) {
+            tracing::warn!(error = %e, on, "couldn't turn the tray's Never mind on or off");
+        }
+    }
+}
+
+/// Microphone off, built once and held by every rebuilt menu.
 struct Mute {
     item: CheckMenuItem<Wry>,
 }
@@ -204,9 +231,9 @@ pub fn retick(app: &AppHandle) {
     if let Some(mute) = app.try_state::<Mute>() {
         let muted = settings::get().audio.muted;
         if let Err(e) = mute.item.set_checked(muted) {
-            tracing::warn!(error = %e, "couldn't tick the tray's Mute push-to-talk");
+            tracing::warn!(error = %e, "couldn't tick the tray's Microphone off");
         }
-        tracing::info!(muted, "the tray's Mute push-to-talk follows the setting");
+        tracing::info!(muted, "the tray's Microphone off follows the setting");
     }
 }
 
@@ -242,15 +269,20 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let ((sh_id, sh_label), arrange) =
         items(status.open, status.parked, overlay_windows::arranging(app));
     let mut m = MenuBuilder::new(app);
-    // Ask Fritz… first, and its separator: the held ones, never built here.
+    // Ask Fritz… first, then Never mind, and Ask's separator: the held
+    // ones, never built here.
     if let Some(ask) = app.try_state::<Ask>() {
-        m = m.item(&ask.item).item(&ask.after);
+        m = m.item(&ask.item);
+        if let Some(hush) = app.try_state::<Hush>() {
+            m = m.item(&hush.item);
+        }
+        m = m.item(&ask.after);
     }
     m = m.text(sh_id, sh_label);
     if let Some((id, label)) = arrange {
         m = m.text(id, label);
     }
-    // The held Mute push-to-talk, never built here.
+    // The held Microphone off, never built here.
     if let Some(mute) = app.try_state::<Mute>() {
         m = m.item(&mute.item);
     }
@@ -272,6 +304,7 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
     app.manage(build_ask(app)?);
+    app.manage(build_hush(app)?);
     app.manage(build_mute(app)?);
     app.manage(build_look(app)?);
     let held = menu(app)?;
@@ -379,6 +412,12 @@ fn on_menu_item(app: &AppHandle, id: &str) {
         TRAY_LOCK_ID => {
             let _ = overlay_windows::set_mode(app, ModeRequest::Locked);
         }
+        // His page leaves off; nothing in the menu changes but its being on,
+        // which his page says next: no rebuild.
+        NEVER_MIND => {
+            crate::tell_never_mind(app);
+            return;
+        }
         // The other of what its tick showed, which is the setting; the tick
         // is put back where the setting says once it has changed. Nothing
         // else in the menu follows it: no rebuild.
@@ -414,7 +453,7 @@ fn on_menu_item(app: &AppHandle, id: &str) {
 mod tests {
     use super::{
         appearance, appearance_change, follows, items, ACCENTS, ARRANGE, ASK, ASK_LABEL, HIDE, LIGHT, LOGS,
-        MOODS, MOTIONS, MUTE, MUTE_LABEL, QUIT, SETTINGS, SHOW, TRAY_ID, UPDATE,
+        MOODS, MOTIONS, MUTE, MUTE_LABEL, NEVER_MIND, NEVER_MIND_LABEL, QUIT, SETTINGS, SHOW, TRAY_ID, UPDATE,
     };
     use crate::overlay_machine::{TRAY_LOCK_ID, TRAY_LOCK_LABEL};
     use crate::settings::{self, Theme};
@@ -615,8 +654,9 @@ mod tests {
         assert_eq!(words("ASK"), 4, "its const, build_ask, closes_wait, and the click's arm");
         assert_eq!(words("ASK_LABEL"), 2, "its const and build_ask");
         let menu = body("fn menu(");
-        let held = menu.find("m = m.item(&ask.item).item(&ask.after);").expect("held, appended");
-        assert!(held < menu.find("m = m.text(sh_id, sh_label);").unwrap(), "first");
+        let held = menu.find("m = m.item(&ask.item);").expect("held, appended");
+        let after = menu.find("m = m.item(&ask.after);").expect("its separator, held");
+        assert!(held < after && after < menu.find("m = m.text(sh_id, sh_label);").unwrap(), "first");
         let build = body("pub fn build(");
         assert!(build.find("app.manage(build_ask(app)?);").unwrap() < build.find("let held = menu(app)?;").unwrap());
         assert_eq!(code.matches("build_ask(").count(), 2, "its definition, and the one call, in build");
@@ -641,7 +681,37 @@ mod tests {
         }
     }
 
-    /// Mute push-to-talk is built once, at the tray's build, ticked as the
+    /// Never mind is built once, off, at the tray's build, and held by every
+    /// menu between Ask Fritz… and its separator; only `stoppable` turns it
+    /// on or off, and a click on it tells his page, rebuilding nothing.
+    #[test]
+    fn never_mind_is_built_once_off_and_held_under_ask() {
+        let src = include_str!("tray.rs").replace("\r\n", "\n");
+        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        let body = |sig: &str| {
+            let at = code.find(sig).unwrap_or_else(|| panic!("no {sig}"));
+            &code[at..at + code[at..].find("\n}\n").unwrap()]
+        };
+        let built = "MenuItemBuilder::with_id(NEVER_MIND, NEVER_MIND_LABEL)\n            .enabled(false)";
+        assert_eq!(code.matches("MenuItemBuilder::with_id(NEVER_MIND").count(), 1);
+        assert!(body("fn build_hush(").contains(built));
+        assert_eq!(code.matches("build_hush(").count(), 2, "its definition, and the one call, in build");
+        let build = body("pub fn build(");
+        assert!(build.find("app.manage(build_hush(app)?);").unwrap() < build.find("let held = menu(app)?;").unwrap());
+        let menu = body("fn menu(");
+        let held = menu.find("m = m.item(&hush.item);").expect("held, appended");
+        assert!(menu.find("m = m.item(&ask.item);").unwrap() < held, "after Ask Fritz…");
+        assert!(held < menu.find("m = m.item(&ask.after);").unwrap(), "before its separator");
+        assert_eq!(code.matches("set_enabled(").count(), 1, "only stoppable turns it on or off");
+        assert!(body("pub fn stoppable(").contains("hush.item.set_enabled(on)"));
+        let at = src.find("fn on_menu_item(").unwrap();
+        let f = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(f.contains("        NEVER_MIND => {\n            crate::tell_never_mind(app);\n            return;\n        }"), "{f}");
+        assert!(super::closes_wait(NEVER_MIND));
+        assert_eq!(NEVER_MIND_LABEL, "Never mind");
+    }
+
+    /// Microphone off is built once, at the tray's build, ticked as the
     /// setting stands, and held by every menu after Show / Hide and Arrange;
     /// retick moves its tick to the setting.
     #[test]
@@ -663,7 +733,7 @@ mod tests {
         assert!(held > menu.find("m = m.text(id, label);").unwrap(), "after Arrange");
         assert!(held < menu.find("m = m.separator();").unwrap(), "before Appearance");
         assert!(body("pub fn retick(").contains("mute.item.set_checked(muted)"));
-        assert_eq!(MUTE_LABEL, "Mute push-to-talk");
+        assert_eq!(MUTE_LABEL, "Microphone off");
     }
 
     /// A click on it sets the other of what the setting says, and rebuilds

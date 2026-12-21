@@ -8,6 +8,7 @@
     "power": "power:display",
     "cursor": "cursor",
     "reload": "avatar:reload",
+    "neverMind": "avatar:never-mind",
     "greet": "avatar:greet",
     "loaded": "avatar:loaded",
     "companionStatus": "companion:status",
@@ -404,6 +405,10 @@
       "name": "avatar_answering",
       "args": ["on"]
     },
+    "avatarStoppable": {
+      "name": "avatar_stoppable",
+      "args": ["on"]
+    },
     "brainHostStatus": {
       "name": "brain_host_status",
       "args": []
@@ -656,6 +661,10 @@
     },
     "promptClose": {
       "name": "prompt_close",
+      "args": []
+    },
+    "neverMind": {
+      "name": "never_mind",
       "args": []
     },
     "promptReady": {

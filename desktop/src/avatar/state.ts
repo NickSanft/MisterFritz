@@ -44,6 +44,9 @@
  * - A step of the tour (tour.ts, plans/20-demo-tour.md) is one as well, over
  *   as it begins: his line is its reply; what he does the tour says. Never
  *   over a turn that is still on either.
+ * - Never mind (plan 22, R15) ends the brain's turn shown where it stands,
+ *   the reply so far kept for the bubble's going; the page cancels it with
+ *   the brain. A listening turn is its press's to end, and is left as it is.
  *
  * `revision` changes whenever what the bubble shows changes, and only then,
  * so the page writes and measures text only when it must.
@@ -86,7 +89,8 @@ export type TurnEvent =
   | { kind: "listening"; press: number }
   | { kind: "unheard"; why: string; press?: number }
   | ({ kind: "reminder" } & Given)
-  | { kind: "tour"; turnId: string; text: string };
+  | { kind: "tour"; turnId: string; text: string }
+  | { kind: "dismissed" };
 
 /** A turn the page made itself, not the brain's: no frame's id is ever
  * one, since the brain's are UUIDs. A press's listening turn, a notice of
@@ -189,6 +193,9 @@ export function reduce(v: TurnView, e: TurnEvent): TurnView {
     case "tour":
       if (!v.ended) return v;
       return { ...INITIAL, turnId: e.turnId, reply: e.text, revision: v.revision + 1 };
+    case "dismissed":
+      if (v.ended || pressOf(v.turnId) !== null) return v;
+      return next(v, { progress: null, act: null, phase: "idle", ended: true });
     case "frame":
       return frame(v, e.frame);
   }

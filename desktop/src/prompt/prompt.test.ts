@@ -10,7 +10,7 @@ import fixture from "../avatar/wire.fixture.json";
 import { COMBOS, contrast, token } from "../shared/testContrast";
 import { COMPANION_STATUS_EVENT } from "../shared/link";
 import { STATUS_EVENT } from "../avatar/status";
-import { CMD, WAITING_EVENT, args, parseWaiting } from "./api";
+import { CMD, WAITING_EVENT, args, parseWaiting, promptKeyOf } from "./api";
 
 const CSS = readFileSync(fileURLToPath(new URL("./prompt.css", import.meta.url)), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const PROMPT_TSX = readFileSync(fileURLToPath(new URL("./Prompt.tsx", import.meta.url)), "utf8");
@@ -23,6 +23,10 @@ describe("the prompt's wire", () => {
     expect(Object.keys(args.say("good evening"))).toEqual(c.promptSay.args);
     expect(CMD.close).toBe(c.promptClose.name);
     expect(c.promptClose.args).toEqual([]);
+    expect(CMD.neverMind).toBe(c.neverMind.name);
+    expect(c.neverMind.args).toEqual([]);
+    expect(CMD.hotkeysBound).toBe(c.hotkeysBound.name);
+    expect(c.hotkeysBound.args).toEqual([]);
     expect(CMD.ready).toBe(c.promptReady.name);
     expect(c.promptReady.args).toEqual([]);
     expect(CMD.companionStatus).toBe(c.companionStatus.name);
@@ -43,6 +47,24 @@ describe("the prompt's wire", () => {
     expect(waits).toBeGreaterThan(0);
     expect(waits).toBeLessThan(mounted);
     expect(MAIN_TSX).toMatch(/waiting=\{waiting\}/);
+  });
+
+  /** The waiting line's key is the one bound, asked at the start and each
+   * time the prompt waits (plan 22, R18). */
+  it("asks which key is bound at the start and each time it waits", () => {
+    const waits = MAIN_TSX.indexOf("await listen<unknown>(WAITING_EVENT,");
+    const asked = MAIN_TSX.indexOf("if (w === true) askKey();");
+    expect(asked).toBeGreaterThan(waits);
+    expect(MAIN_TSX).toMatch(/\n {2}askKey\(\);/);
+    expect(MAIN_TSX).toMatch(/promptKey=\{promptKey\}/);
+    expect(MAIN_TSX).toMatch(/neverMind=\{neverMind\}/);
+  });
+
+  it("reads the prompt's key from what the shell holds bound", () => {
+    expect(promptKeyOf({ prompt: "Ctrl+Alt+F", ptt: "F8" })).toBe("Ctrl+Alt+F");
+    for (const none of [{ prompt: null }, { prompt: "" }, { prompt: 3 }, {}, null, "Ctrl+Alt+F", undefined]) {
+      expect(promptKeyOf(none), JSON.stringify(none)).toBeNull();
+    }
   });
 
   it("hears the events every window hears", () => {
@@ -81,7 +103,7 @@ describe("the prompt's colours", () => {
    * line itself is a live status. */
   it("carry meaning in words, never the dot's colour alone", () => {
     expect(PROMPT_TSX).toMatch(/class=\{`prompt-dot \$\{props\.status\(\)\.tone\}`\} aria-hidden="true"/);
-    expect(PROMPT_TSX).toMatch(/const line = \(\) => lineFor\(props\.status\(\), refusal\(\), asking\(\), face\(\)\);/);
+    expect(PROMPT_TSX).toMatch(/const line = \(\) => lineFor\(props\.status\(\), refusal\(\), asking\(\), face\(\), props\.promptKey\?\.\(\) \?\? null\);/);
     expect(PROMPT_TSX).toMatch(/role="status">\s*\{line\(\)\.text\}/);
   });
 

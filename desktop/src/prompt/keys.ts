@@ -6,6 +6,9 @@
  * armed does nothing: the hotkey that opened the prompt is still being let
  * go as it shows.
  *
+ * Esc in an empty field is Never mind too (plan 22, R15): he leaves off
+ * what he is doing as the prompt closes; with a draft it only closes.
+ *
  * Shift+Enter is a new line. Nothing is armed while an IME is composing:
  * its Enter is the composition's. ↑ in an empty field brings back the last
  * question sent. Tab is swallowed, so the keyboard never leaves the field,
@@ -51,7 +54,8 @@ export interface KeyState {
 }
 
 export interface KeyOutcome {
-  action: "send" | "close" | "recall" | "none";
+  /** `hush`: close, and Never mind. */
+  action: "send" | "close" | "hush" | "recall" | "none";
   /** Whether the browser's own action for the key is prevented. */
   prevent: boolean;
   /** What is armed after the key. */
@@ -72,7 +76,7 @@ export function promptKey(type: "keydown" | "keyup", k: PromptKey, s: KeyState):
   if (composing(k)) return none(false);
   if (type === "keyup") {
     if (k.key === "Enter" && s.armed === "send") return { action: "send", prevent: true, armed: null };
-    if (k.key === "Escape" && s.armed === "close") return { action: "close", prevent: true, armed: null };
+    if (k.key === "Escape" && s.armed === "close") return { action: s.empty ? "hush" : "close", prevent: true, armed: null };
     return none(false);
   }
   if (k.key === "Enter") {

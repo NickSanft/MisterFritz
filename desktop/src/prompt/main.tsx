@@ -15,7 +15,7 @@ import { STATUS_EVENT, parseStatus, type AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
 import { COMPANION_STATUS_EVENT, parseCompanionStatus } from "../shared/link";
 import { afterAsking } from "../shared/asking";
-import { WAITING_EVENT, avatarStatus, close, companionStatus, parseWaiting, ready, say } from "./api";
+import { WAITING_EVENT, avatarStatus, close, companionStatus, neverMind, parseWaiting, promptKeyBound, ready, say } from "./api";
 import { Prompt } from "./Prompt";
 import { status } from "./view";
 
@@ -23,6 +23,14 @@ const [link, setLink] = createSignal<LinkStatus | null>(null);
 const [avatar, setAvatar] = createSignal<AvatarStatus | null>(null);
 /** The shell says the prompt waits for a click. */
 const [waiting, setWaiting] = createSignal(false);
+/** The prompt's key as bound, for the waiting line: asked at the start,
+ * and again each time it waits, so a key changed since is the one named. */
+const [promptKey, setPromptKey] = createSignal<string | null>(null);
+const askKey = (): void => {
+  promptKeyBound().then(setPromptKey, () => {
+    // No answer: the key last heard is named, or none.
+  });
+};
 /** Events heard, so a late answer can't undo a newer event. */
 let linkEvents = 0;
 let avatarEvents = 0;
@@ -62,7 +70,9 @@ async function main(): Promise<void> {
   await listen<unknown>(WAITING_EVENT, (e) => {
     const w = parseWaiting(e.payload);
     if (w !== null) setWaiting(w);
+    if (w === true) askKey();
   });
+  askKey();
   window.addEventListener("focus", () => void ask());
   void ask();
   const root = document.getElementById("root");
@@ -73,9 +83,11 @@ async function main(): Promise<void> {
           status={() => status(link(), avatar())}
           say={say}
           close={close}
+          neverMind={neverMind}
           onWindowFocus={on("focus")}
           onWindowBlur={on("blur")}
           waiting={waiting}
+          promptKey={promptKey}
         />
       ),
       root,

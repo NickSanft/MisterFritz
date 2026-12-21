@@ -113,7 +113,7 @@ export interface ControlSettings {
   brain: Brain;
   avatar: { lookatCursor: boolean; clicks: boolean; vrmPath: string | null };
   hotkeys: Record<HotkeyAction, string>;
-  /** Push-to-talk muted, from the tray's Mute push-to-talk only. */
+  /** Push-to-talk muted, from the tray's Microphone off only. */
   audio: { muted: boolean };
   /** The step the first run was left at; null once it is done, or skipped. */
   firstRun: { at: string | null };

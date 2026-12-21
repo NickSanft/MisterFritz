@@ -1,6 +1,6 @@
 /**
  * Whether push-to-talk is muted (`settings.audio.muted`, which only the
- * tray's Mute push-to-talk sets), for the sign over his head: followed from
+ * tray's Microphone off sets), for the sign over his head: followed from
  * every settings event, and from the settings asked for once listening,
  * unless an event came first (as the theme is, divora/theme.ts).
  */

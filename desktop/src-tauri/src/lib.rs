@@ -374,7 +374,7 @@ fn push_to_talk(app: &AppHandle, pressed: bool) {
 /// as the last one asked.
 static MUTING: Mutex<()> = Mutex::new(());
 
-/// Mute push-to-talk, or unmute it (the tray's Mute push-to-talk). His ears
+/// Mute push-to-talk, or unmute it (the tray's Microphone off). His ears
 /// are told first (muting lets go of a held press, and a press opens
 /// nothing from then on), then it is saved, then its key let go of, so
 /// other apps get the chord, or taken from Windows again; only then is
@@ -860,6 +860,16 @@ async fn avatar_answering(webview: tauri::Webview, on: bool) -> Result<(), Strin
     Ok(())
 }
 
+/// The avatar's page says whether there is anything for Never mind to stop
+/// (a turn, his voice, a bubble standing), when it changes and as it opens:
+/// his menu's item is on only then (plan 22, R15).
+#[tauri::command]
+async fn avatar_stoppable(app: AppHandle, webview: tauri::Webview, on: bool) -> Result<(), String> {
+    from_the_avatar(webview.label())?;
+    tray::stoppable(&app, on);
+    Ok(())
+}
+
 /// Settings › Brain: whether there is a brain for Fritz to run, whether he
 /// runs it, and how it stands (brain_host.rs). Only Fritz's Settings: it
 /// may hold the last lines that brain printed.
@@ -1336,6 +1346,17 @@ pub const CONTROL_LABEL: &str = "control";
 /// Sent to the avatar's page to load its model again (the control window's
 /// "Load it again", after the owner drops a new export in).
 pub const RELOAD_EVENT: &str = "avatar:reload";
+/// Sent to the avatar's page for Never mind (plan 22, R15): his menu's, or
+/// Esc in an empty prompt. He leaves off what he is doing.
+pub const NEVER_MIND_EVENT: &str = "avatar:never-mind";
+
+/// Never mind: his page cancels the turn shown, stops his voice and lets his
+/// bubble go. Nothing is asked of a page that isn't there.
+pub fn tell_never_mind(app: &AppHandle) {
+    if let Err(e) = app.emit_to(OVERLAY_LABEL, NEVER_MIND_EVENT, ()) {
+        tracing::warn!(error = %e, "couldn't tell his page Never mind");
+    }
+}
 /// Shows the control window at start: for a test run, which can't click the
 /// tray. Set to a section's name (`appearance`), it opens there; set to
 /// `wizard`, at the first run.
@@ -1836,8 +1857,10 @@ async fn companion_report(app: AppHandle, webview: tauri::Webview, report: serde
 fn companion_page_gone(app: &AppHandle) {
     companion::forget();
     audio_in::forget_for_page();
-    // Nor is he in the middle of anything, which an update would wait for.
+    // Nor is he in the middle of anything, which an update would wait for,
+    // or Never mind would stop.
     ANSWERING.store(false, Ordering::SeqCst);
+    tray::stoppable(app, false);
     let _ = app.emit(COMPANION_STATUS_EVENT, companion::current(token_present()));
 }
 
@@ -2256,6 +2279,14 @@ async fn prompt_close(app: AppHandle, webview: tauri::Webview) -> Result<(), Str
     Ok(())
 }
 
+/// The prompt's Esc with nothing typed: Never mind, as his menu's is.
+#[tauri::command]
+async fn never_mind(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
+    from_the_prompt(webview.label())?;
+    crate::tell_never_mind(&app);
+    Ok(())
+}
+
 /// The prompt's page has mounted and listens: its hotkey may open it now.
 #[tauri::command]
 async fn prompt_ready(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
@@ -2365,6 +2396,7 @@ pub fn run() {
             look_for_update,
             update_fritz,
             avatar_answering,
+            avatar_stoppable,
             brain_host_status,
             set_brain_hosted,
             restart_brain,
@@ -2386,6 +2418,7 @@ pub fn run() {
             brain_already_here,
             prompt_say,
             prompt_close,
+            never_mind,
             prompt_ready
         ])
         .setup(move |app| {
@@ -2571,6 +2604,7 @@ mod tests {
         assert_eq!(events["status"], crate::overlay_machine::OVERLAY_STATUS_EVENT);
         assert_eq!(events["cursor"], crate::cursor::CURSOR_EVENT);
         assert_eq!(events["reload"], super::RELOAD_EVENT);
+        assert_eq!(events["neverMind"], super::NEVER_MIND_EVENT);
         assert_eq!(events["greet"], crate::prompt::GREET_EVENT);
         assert_eq!(events["loaded"], super::LOADED_EVENT);
         assert_eq!(events["companionStatus"], super::COMPANION_STATUS_EVENT);
@@ -2600,7 +2634,7 @@ mod tests {
         assert_eq!(events["updateStatus"], crate::updates::STATUS_EVENT);
         assert_eq!(events["controlSection"], super::CONTROL_SECTION_EVENT);
         // The tour's nine: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 42, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 43, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -3507,6 +3541,26 @@ mod tests {
         let gone = &gone[..gone.find("\n}\n").unwrap()];
         assert!(gone.contains("audio_in::forget_for_page();"));
         assert!(gone.contains("ANSWERING.store(false, Ordering::SeqCst);"), "an update doesn't wait for him");
+        assert!(gone.contains("tray::stoppable(app, false);"), "nor has Never mind anything to stop");
+    }
+
+    /// Never mind (plan 22, R15): his page alone says whether there is
+    /// anything to stop, the prompt alone asks it from Esc (the tray's is
+    /// the tray's own), and it is told to his page alone.
+    #[test]
+    fn never_mind_is_asked_and_told_by_the_right_windows() {
+        let all = include_str!("lib.rs").replace("\r\n", "\n");
+        let body = |sig: &str| {
+            let at = all.find(sig).unwrap_or_else(|| panic!("no {sig}"));
+            all[at..at + all[at..].find("\n}\n").unwrap()].to_string()
+        };
+        let stoppable = body("async fn avatar_stoppable(");
+        assert!(stoppable.find("from_the_avatar(webview.label())?;").unwrap() < stoppable.find("tray::stoppable(&app, on);").unwrap());
+        let asked = body("async fn never_mind(");
+        assert!(asked.find("from_the_prompt(webview.label())?;").unwrap() < asked.find("crate::tell_never_mind(&app);").unwrap());
+        assert!(body("pub fn tell_never_mind(").contains("app.emit_to(OVERLAY_LABEL, NEVER_MIND_EVENT, ())"));
+        let code = &all[..all.find("#[cfg(test)]\nmod tests").unwrap()];
+        assert_eq!(code.matches("tell_never_mind(").count(), 2, "its definition and the command's call (the tray's is in tray.rs)");
     }
 
     /// Push-to-talk's key goes to push_to_talk, presses and releases alike.
@@ -3538,8 +3592,9 @@ mod tests {
         assert_eq!(cmd.matches("audio_in::").count(), 1, "let go there alone: {cmd}");
     }
 
-    /// Mute push-to-talk, in its order, on a worker (the plugin waits on the
-    /// main thread, where the tray's click comes), one at a time: his ears
+    /// Muting push-to-talk (the tray's Microphone off), in its order, on a
+    /// worker (the plugin waits on the main thread, where the tray's click
+    /// comes), one at a time: his ears
     /// first, so nothing opens from then on and a held press is let go;
     /// then the setting; then the key; then the windows, told once the key
     /// is as it will be; then the tray's tick. Only set_muted mutes.

@@ -20,8 +20,15 @@
  *
  * His voice (speech.ts, PR 10): the brain's sentences for the shown turn
  * are spoken by the shell and played as they come; push-to-talk, a typed
- * question or the link lost stops him at once, and the bubble stays up
- * while he speaks. His mouth follows his voice's level (lipSync.ts), set
+ * question, Never mind or the link lost stops him at once, and the bubble
+ * stays up while he speaks.
+ *
+ * Never mind (plan 22, R15), from his menu or Esc in an empty prompt,
+ * cancels the brain's turn shown, stops his voice and sends his bubble
+ * away; nothing more of that turn is shown or spoken. The page tells the
+ * shell whether there is anything for it to stop, so his menu's item is on
+ * only then. A listening turn is its press's, and the tour has its own
+ * Stop: Never mind leaves both alone. His mouth follows his voice's level (lipSync.ts), set
  * each frame before he is posed.
  *
  * What he does (acts.ts, plan 18 M4): he bows as he first appears and as his
@@ -120,6 +127,8 @@ import {
   parseNothing,
   parseWhy,
   Answering,
+  NEVER_MIND_EVENT,
+  Stoppable,
   SUPERSEDED,
   startCompanion,
   takeClip,
@@ -278,6 +287,15 @@ const pace = new Pace();
  * waits for him. By a timer of its own, so parked he tells it too. */
 const answering = new Answering();
 window.setInterval(() => answering.now(!turn.ended || speech.busy || tour.active), 250);
+/** Whether there is anything for Never mind to stop, told to the shell the
+ * same way: the brain's turn shown, his voice, or his bubble standing. */
+const canStop = (): boolean => !listening() && !tour.active && (cancelFirst(turn) !== null || speech.busy || bubbleClock.standing);
+const stoppable = new Stoppable();
+window.setInterval(() => stoppable.now(canStop()), 250);
+/** The brain's turn Never mind cancelled: what it still sends is let go. */
+let hushed: string | null = null;
+/** A frame of the turn Never mind cancelled. */
+const ofHushed = (frame: { turn_id?: string | null }): boolean => hushed !== null && frame.turn_id === hushed;
 let wasOnline = false;
 /** His shape on the page, sent to the shell as it changes; and whether the
  * WebGL context is lost (a GPU reset), when nothing of him is drawn. */
@@ -362,7 +380,9 @@ function ask(text: string): boolean {
 }
 
 for (const type of ["state", "token", "progress", "done", "error", "stt", "mood"] as const) {
-  companion.on(type, (frame) => apply({ kind: "frame", frame }));
+  companion.on(type, (frame) => {
+    if (!ofHushed(frame)) apply({ kind: "frame", frame });
+  });
 }
 companion.on("reminder", (frame) => reminders.hear(frame.schedule_id, frame.text));
 // What each card shows, so he knows when what he went to place is there.
@@ -370,8 +390,23 @@ companion.on("widget", (frame) => hop.heard(frame.name, frame.payload));
 // His sentences, for the turn shown only: a cancelled turn's last ones
 // still come after a barge-in.
 companion.on("speak", (frame) => {
-  if (frame.turn_id === turn.turnId) speech.hear(frame);
+  if (frame.turn_id === turn.turnId && !ofHushed(frame)) speech.hear(frame);
 });
+
+/** Never mind: the brain's turn shown is cancelled, his voice stopped, and
+ * his bubble sent away. Not while push-to-talk is held, nor on the tour. */
+function neverMind(): void {
+  if (!canStop()) return;
+  speech.stop();
+  const old = cancelFirst(turn);
+  if (old !== null) {
+    companion.cancel(old);
+    hushed = old;
+  }
+  apply({ kind: "dismissed" });
+  bubbleClock.dismiss();
+}
+void listen<unknown>(NEVER_MIND_EVENT, () => neverMind());
 // The link lost mid-turn: the brain sends nothing more for it, and he
 // stops.
 companion.onLink((s) => {

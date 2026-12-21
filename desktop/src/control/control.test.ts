@@ -890,7 +890,8 @@ describe("what Settings › Hotkeys says", () => {
     expect(hotkeyLine("ptt", set, set, null, false)).toEqual({ text: HOTKEY_DOES.ptt, alert: false });
     // Only push-to-talk's row is muted.
     expect(hotkeyLine("prompt", "Ctrl+Alt+F", "Ctrl+Alt+F", null, true)).toEqual({ text: HOTKEY_DOES.prompt, alert: false });
-    expect(PTT_MUTED_LINE).toContain("Mute push-to-talk");
+    // The tray's item by its name (plan 22, R15).
+    expect(PTT_MUTED_LINE).toContain("(Microphone off)");
   });
 
   /** The settings and the shell say Super; the owner's keycap says Win. */

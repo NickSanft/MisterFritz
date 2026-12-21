@@ -443,19 +443,21 @@ describe("the page's use of his voice", () => {
   };
 
   it("speaks the shown turn's sentences only", () => {
-    expect(main).toContain('companion.on("speak", (frame) => {\n  if (frame.turn_id === turn.turnId) speech.hear(frame);\n});');
+    // Never a sentence of the turn Never mind let go (plan 22, R15).
+    expect(main).toContain('companion.on("speak", (frame) => {\n  if (frame.turn_id === turn.turnId && !ofHushed(frame)) speech.hear(frame);\n});');
     // And the tour's line, for its own turn still on, where his voice is.
     expect(main).toContain("if (ready && tour.turn === begun.turnId) speech.hear({ type: \"speak\", turn_id: begun.turnId, seq: 0, text: say, final: true });");
     expect(main.split("speech.hear(").length - 1).toBe(2);
   });
 
-  it("stops him for push-to-talk, a typed question and a lost link, first", () => {
+  it("stops him for push-to-talk, a typed question, Never mind and a lost link, first", () => {
     expect(body("function ask(text: string): boolean {").split("\n")[1].trim()).toBe("speech.stop();");
     const listening = body("void listen<unknown>(PTT_LISTENING_EVENT, (e) => {", "\n});");
     expect(listening).toContain("if (press === null) return;\n  speech.stop();\n  const old = cancelFirst(turn);");
     expect(body("companion.onLink((s) => {", "\n});")).toContain('if (wasOnline && s.link !== "online") {\n    speech.stop();');
+    expect(body("function neverMind(): void {").split("\n").slice(1, 3).map((l) => l.trim())).toEqual(["if (!canStop()) return;", "speech.stop();"]);
     // And for the tour: its next step, it left off, or muted on its panel.
-    expect(main.split("speech.stop()").length - 1).toBe(6);
+    expect(main.split("speech.stop()").length - 1).toBe(7);
   });
 
   it("holds the bubble while he speaks", () => {

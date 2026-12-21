@@ -291,6 +291,70 @@ describe("the bubble's clock", () => {
     expect(c.tick(FRAME, false, 1).opacity, "held until the new turn ends").toBe(1);
   });
 
+  /** Never mind (plan 22, R15): it fades now, from where it is, and the
+   * cursor over him (where his menu was) doesn't bring it back. */
+  it("fades at once when sent away, the cursor bringing it back no more", () => {
+    for (const ended of [false, true]) {
+      const c = new BubbleClock();
+      c.show();
+      frames(c, 500, 1);
+      if (ended) c.end(400);
+      c.dismiss();
+      expect(c.standing, "not standing once sent away").toBe(false);
+      expect(c.moving).toBe(true);
+      const out = frames(c, FADE_MS + 3 * FRAME, 1, true);
+      expect(out[0].opacity, "fading from the first frame, hovered").toBeLessThan(1);
+      for (let i = 1; i < out.length; i++) expect(out[i].opacity).toBeLessThanOrEqual(out[i - 1].opacity);
+      expect(c.showing, "gone within the fade").toBe(false);
+      // The next bubble is like any other: the cursor holds it.
+      c.show();
+      frames(c, 500, 1);
+      c.end(0);
+      until(c, 1, (e) => e.opacity < 1);
+      c.tick(FRAME, true, 1);
+      expect(c.standing, "brought back").toBe(true);
+    }
+  });
+
+  it("a new turn while it fades away is a bubble like any other", () => {
+    const c = new BubbleClock();
+    c.show();
+    frames(c, 500, 1);
+    c.dismiss();
+    frames(c, FADE_MS / 3, 1);
+    expect(c.showing, "still fading").toBe(true);
+    c.show();
+    expect(c.standing, "coming in again").toBe(true);
+    frames(c, 500, 1);
+    c.end(0);
+    until(c, 1, (e) => e.opacity < 1);
+    c.tick(FRAME, true, 1);
+    expect(c.standing, "the cursor brings this one back").toBe(true);
+  });
+
+  it("sent away while it comes in, fades from where it was", () => {
+    const c = new BubbleClock();
+    c.show();
+    const mid = frames(c, 100, 1).at(-1)!.opacity;
+    c.dismiss();
+    const next = c.tick(FRAME, false, 1).opacity;
+    expect(next).toBeLessThan(mid);
+    // Sent away while hidden: nothing to do, and a show after is a show.
+    const h = new BubbleClock();
+    h.dismiss();
+    expect(h.showing).toBe(false);
+    h.show();
+    expect(h.standing).toBe(true);
+    // Reset after a dismiss leaves no trace.
+    c.reset();
+    c.show();
+    frames(c, 500, 1);
+    c.end(0);
+    until(c, 1, (e) => e.opacity < 1);
+    c.tick(FRAME, true, 1);
+    expect(c.standing).toBe(true);
+  });
+
   it("reset hides it at once", () => {
     const c = new BubbleClock();
     c.show();

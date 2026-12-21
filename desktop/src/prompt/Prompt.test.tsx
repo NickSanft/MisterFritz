@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { ASKING, Prompt, type PromptProps } from "./Prompt";
-import { WAITING_LINE, WAITING_PLACEHOLDER, WINDOW_CLOSED, type PromptStatus } from "./view";
+import { WAITING_PLACEHOLDER, WINDOW_CLOSED, waitingLine, type PromptStatus } from "./view";
+
+const WAITING_LINE = waitingLine(null);
 
 const ONLINE: PromptStatus = { tone: "ok", text: "Connected", rule: true };
 const OFFLINE: PromptStatus = { tone: "bad", text: "Can't reach his brain", rule: false };
@@ -12,14 +14,17 @@ const OFFLINE: PromptStatus = { tone: "bad", text: "Can't reach his brain", rule
 function mount(answers: (string | null)[] = [null], status: PromptStatus = ONLINE) {
   const [st, setSt] = createSignal(status);
   const [waiting, setWaiting] = createSignal(false);
+  const [key, setKey] = createSignal<string | null>(null);
   const focus: (() => void)[] = [];
   const blur: (() => void)[] = [];
   const say = vi.fn(async (_text: string) => answers.shift() ?? null);
   const close = vi.fn(async () => {});
+  const neverMind = vi.fn(async () => {});
   const props: PromptProps = {
     status: st,
     say,
     close,
+    neverMind,
     onWindowFocus: (cb) => {
       focus.push(cb);
       return () => {};
@@ -29,6 +34,7 @@ function mount(answers: (string | null)[] = [null], status: PromptStatus = ONLIN
       return () => {};
     },
     waiting,
+    promptKey: key,
   };
   const r = render(() => <Prompt {...props} />);
   const field = r.getByRole("textbox", { name: "Ask Fritz" }) as HTMLTextAreaElement;
@@ -39,7 +45,7 @@ function mount(answers: (string | null)[] = [null], status: PromptStatus = ONLIN
   };
   const settle = () => new Promise((r) => setTimeout(r, 0));
   return {
-    ...r, field, type, press, settle, say, close, setSt, setWaiting,
+    ...r, field, type, press, settle, say, close, neverMind, setSt, setWaiting, setKey,
     focus: () => focus.forEach((f) => f()),
     blur: () => blur.forEach((f) => f()),
   };
@@ -60,6 +66,14 @@ describe("the prompt waiting for a click", () => {
     const line = p.getByRole("status");
     expect(line).toHaveTextContent(WAITING_LINE);
     expect(line).toHaveClass("prompt-waiting");
+  });
+
+  it("names the prompt's key, as bound, which takes the keyboard in too (plan 22, R18)", () => {
+    const p = waitingPrompt();
+    p.setKey("Super+Alt+F");
+    expect(p.getByRole("status")).toHaveTextContent("Click once to type, or press Win+Alt+F. Anywhere else closes it.");
+    p.setKey(null);
+    expect(p.getByRole("status")).toHaveTextContent(WAITING_LINE);
   });
 
   it("waits from the start, in a page loaded hidden", () => {
@@ -216,7 +230,15 @@ describe("the prompt", () => {
     p.type("half a thought");
     p.press("Escape");
     expect(p.close).toHaveBeenCalledOnce();
+    expect(p.neverMind).not.toHaveBeenCalled();
     expect(p.field.value).toBe("half a thought");
+  });
+
+  it("says Never mind as it closes on Esc with nothing typed (plan 22, R15)", () => {
+    const p = mount();
+    p.press("Escape");
+    expect(p.neverMind).toHaveBeenCalledOnce();
+    expect(p.close).toHaveBeenCalledOnce();
   });
 
   it("asks one question at a time", async () => {

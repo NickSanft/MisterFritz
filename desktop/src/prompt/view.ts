@@ -5,6 +5,7 @@
  * repeats them.
  */
 import type { AvatarStatus } from "../avatar/status";
+import { acceleratorToKeys } from "../divora/hotkeys";
 import type { LinkStatus } from "../shared/companion";
 import { connectionLines } from "../shared/link";
 
@@ -28,8 +29,12 @@ export const ASKING = "Asking him…";
 /** The field's placeholder while the prompt waits for a click: Windows
  * kept the keyboard where it was after a gesture on him. */
 export const WAITING_PLACEHOLDER = "Click here to type…";
-/** The line while it waits. */
-export const WAITING_LINE = "Click in the box to ask him; anywhere else closes it.";
+/** The line while it waits, naming the prompt's key as Settings › Hotkeys
+ * shows it (plan 22, R18), if one is bound: it takes the keyboard in too. */
+export function waitingLine(key: string | null): string {
+  if (key === null) return "Click once to type. Anywhere else closes it.";
+  return `Click once to type, or press ${acceleratorToKeys(key).join("+")}. Anywhere else closes it.`;
+}
 
 /** How the prompt looks: asking for a click (it waits and hasn't the
  * keyboard), or ready to type. */
@@ -49,12 +54,12 @@ export interface Line {
 }
 
 /** What the line says: a refusal first, then the question being asked, then
- * (waiting for a click) the ask for one, unless he can't be asked anyway,
- * when the status says why; else the status. */
-export function lineFor(status: PromptStatus, refusal: string | null, asking: boolean, f: Face): Line {
+ * (waiting for a click) the ask for one, with the prompt's `key`, unless he
+ * can't be asked anyway, when the status says why; else the status. */
+export function lineFor(status: PromptStatus, refusal: string | null, asking: boolean, f: Face, key: string | null = null): Line {
   if (refusal !== null) return { text: refusal, alert: true, waiting: false };
   if (asking) return { text: ASKING, alert: false, waiting: false };
-  if (f === "waiting" && status.tone !== "bad") return { text: WAITING_LINE, alert: false, waiting: true };
+  if (f === "waiting" && status.tone !== "bad") return { text: waitingLine(key), alert: false, waiting: true };
   return { text: status.text, alert: false, waiting: false };
 }
 

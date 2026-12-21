@@ -12,7 +12,7 @@
  *   window's width changes), so a held bubble costs the page nothing.
  * - It takes no input: `pointer-events: none`, nothing focusable, so Arrange
  *   drags through it and it never steals a click from the desktop.
- * - While push-to-talk is muted (the tray's Mute push-to-talk), the muted
+ * - While push-to-talk is muted (the tray's Microphone off), the muted
  *   sign shows over his head the whole time: in the bubble's corner while
  *   it shows, else on its own where the bubble's tail would point.
  * - What the brain heard you say (a spoken turn's `stt`) shows over the
