@@ -875,7 +875,7 @@ python ..\scripts\build_brain_pack.py $env:FRITZ_BRAIN_PACK   # his brain, for t
 pnpm tauri build                               # the same build, then the installer
 ```
 
-It is `src-tauri/target/release/bundle/nsis/Mister Fritz_0.8.0_x64-setup.exe`
+It is `src-tauri/target/release/bundle/nsis/Mister Fritz_0.9.0_x64-setup.exe`
 (the version is `tauri.conf.json`'s, kept the same in `package.json` and
 `Cargo.toml`). The first time, the CLI's bundler downloads NSIS 3.11 and
 its `nsis_tauri_utils` plugin (0.5.3) from Tauri's own GitHub releases,
