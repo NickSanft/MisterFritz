@@ -968,12 +968,15 @@ GW2_FIGURES = ("(A note from the system, not the person: your answer gave {figur
 # Said for a turn asking where something in the game comes from
 # (gw2_tools.asks_where_from), and to a model whose reply named a source no
 # tool's answer names (gw2_tools.unsourced_sources), once (executor), with
-# that reply left out: {words} names each, quoted.
+# that reply left out: {words} names each, quoted. The first is told to
+# speak of no note nor instructions: in the probe, Gemma 4 began 2 replies
+# of 3 "My current instructions dictate...".
 GW2_WHERE_NOTE = ("Guild Wars 2: they ask how to get something, or where it comes from. No gw2 tool says that, "
                   "beyond what a legendary's plan says to make or buy, and the web can't be read while Guild Wars 2 "
-                  "is the talk. Say only what a tool's answer says of it; else say that you don't know, and that "
-                  "the Guild Wars 2 Wiki will. Never name a mode, a place, a boss, a drop, a seller or a reward "
-                  "that no tool's answer names.")
+                  "is the talk. Say only what a tool's answer says of it; else, in your own manner, that you don't "
+                  "know, and that the Guild Wars 2 Wiki will. Never name a mode, a place, a boss, a drop, a seller "
+                  "or a reward that no tool's answer names, nor speak of this note, of instructions, or of what you "
+                  "may say.")
 GW2_WHERE_FROM = ("(A note from the system, not the person: your answer named {words} as where it comes from, "
                   "which no tool's answer names. Answer again as if for the first time: say only what a gw2 tool's "
                   "answer says of how to get it, or else that you don't know, and that the Guild Wars 2 Wiki will. "
