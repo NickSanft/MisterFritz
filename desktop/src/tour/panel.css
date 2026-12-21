@@ -118,10 +118,26 @@ body {
   cursor: default;
 }
 
+/* In the text's own colour, as the control window's rings are: the Abyssal
+   and Ember accents are 1.7-1.9:1 on the light theme's panel (plan 22,
+   R19). */
 .tour-buttons button:focus-visible,
 .tour-sound input:focus-visible {
-  outline: 2px solid var(--indigo);
+  outline: 2px solid var(--text-hi);
   outline-offset: 2px;
+}
+
+/* Its tick box drawn for the theme, in the text's own colour (R35). */
+.tour {
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] .tour {
+  color-scheme: light;
+}
+
+.tour-sound input {
+  accent-color: var(--text-hi);
 }
 
 .tour-sound {

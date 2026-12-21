@@ -19,6 +19,18 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Native parts (the list of zones, the sliders, the tick box) drawn for
+   the theme (plan 22, R35): without it they are drawn light in a dark
+   window. Their accent-color is set where they are, in the text's own
+   colour. */
+html {
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
 button,
 input {
   font: inherit;
@@ -100,7 +112,10 @@ input {
   font-weight: 700;
 }
 
+/* Lines that say more, at most about 65 characters long (plan 22, R24):
+   across the whole 680 px they ran to 95-100. */
 .section-desc {
+  max-width: 65ch;
   margin: 0 0 var(--s3);
   color: var(--text-mid);
   font-size: var(--t-sm);
@@ -137,6 +152,7 @@ input {
 /* In --text-mid, not --text-lo: at 12.5 px on the panel --text-lo is under
    4.5:1 in all but one mood, and these lines say how a row works. */
 .row-desc {
+  max-width: 65ch;
   margin-top: 2px;
   color: var(--text-mid);
   font-size: var(--t-sm);
@@ -191,7 +207,7 @@ input {
   background: var(--surface-2);
   color: var(--text-mid);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--t-xs);
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -240,7 +256,7 @@ input {
   align-items: center;
   gap: 5px;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: var(--t-xs);
   letter-spacing: 0.05em;
   color: var(--text-mid);
   white-space: nowrap;
@@ -292,10 +308,10 @@ input {
   cursor: grabbing;
 }
 
+/* The ring the controls have (fritz.css), which a contrast theme keeps. */
 .figure-stage:focus-visible {
-  outline: none;
-  border-color: var(--indigo);
-  box-shadow: 0 0 0 3px rgba(124, 92, 246, 0.3);
+  outline: 2px solid var(--text-hi);
+  outline-offset: 2px;
 }
 
 .figure-canvas {
@@ -462,6 +478,7 @@ input {
 }
 
 .wizard-intro {
+  max-width: 65ch;
   margin: 0 0 var(--s5);
   color: var(--text-mid);
 }
@@ -578,6 +595,7 @@ input {
 }
 
 .part-desc {
+  max-width: 65ch;
   margin: 0 0 var(--s3);
   color: var(--text-mid);
   font-size: var(--t-sm);
@@ -721,8 +739,9 @@ input.check {
   cursor: pointer;
 }
 
-input.check:focus-visible {
-  outline: 2px solid var(--accent);
+input.check:focus-visible,
+.layout-slider input[type="range"]:focus-visible {
+  outline: 2px solid var(--text-hi);
   outline-offset: 2px;
 }
 

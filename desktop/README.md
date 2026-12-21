@@ -177,7 +177,20 @@ repeats, only the newest waits. Those still waiting when the desk is closed are
 gone.
 
 The parchment grain (`theme.grain`) is on the control
-window and the study scene (below), never on him.
+window, beneath its panels and never over its words, and on the study scene
+(below), never on him.
+
+The control window's look is DivoraVoice's lifted components
+(`src/divora/components.css`, left as lifted) with Fritz's own layer over
+them (`src/control/fritz.css`, plan 22's U1.6). Every control shows a focus
+ring in the text's own colour, an outline, which Windows' contrast themes
+keep; in a contrast theme a switch that is on and the chosen segment are
+drawn in the theme's own colours. Fields, switches, the chosen segment and
+the hotkey box have edges of 3:1 or more; the small words that say where
+you are (the eyebrows over each section's title, the title bar's *LOCAL*
+mark) are 11 px in the mid text colour; and a line saying more stops at
+about 65 characters. Native parts (the list of zones, the sliders, the
+tick box, the tour's tick box) are drawn for the theme.
 
 The tray's *Settings…* opens the control window: his brain (where it is,
 the token, and whether he is connected), show or hide him, arrange him, his
@@ -360,7 +373,8 @@ brain's own `setup_steps.py`, as the terminal wizard does:
   minutes and whenever you come back to the window, and at your graphics
   card's memory. It advises Gemma 4 (`gemma4-fritz`, its thinking off)
   from 12 GB, and `llama3.2` below that. `gpt-oss` is yours to choose
-  instead, alone from 16 GB or with `llama3.2` beside it from 24 GB; it was
+  instead, alone from 16 GB or with `llama3.2` beside it from 24 GB (the
+  choice called *gpt-oss + llama3.2*); it was
   slower, and less sure of his tools, when the two were compared. `llava`,
   to look at pictures with, is yours to add. In Settings › Brain the same
   choice changes what he thinks with afterwards. The
@@ -987,7 +1001,11 @@ reaches for @keyframes, animation, transition and smooth scrolling, then,
 after `vite build`, the built page's stylesheets, packages' included; a
 built page it refuses is removed, so the cargo build that follows stops
 rather than embed it. `scripts/check-no-input.mjs` refuses a study-scene
-page that takes a click, a key, a touch or the wheel. `pnpm sync:divora` compares
+page that takes a click, a key, a touch or the wheel.
+`scripts/check-css-vars.mjs` refuses a stylesheet's `var(--name)` that
+names a custom property nothing sets (no stylesheet declares it, and no
+page's code writes it), unless it gives a fallback: an unset one is
+silently nothing, as the first run's tick box's focus ring once was. `pnpm sync:divora` compares
 `src/divora/tokens.css` with DivoraVoice's tokens at the commit its header
 pins (it reads GitHub, so it isn't part of the build; `--sha <sha> --write`
 takes another commit's tokens and pins it).

@@ -14,6 +14,8 @@ import {
   hearingLine, modelLines, onScreenForTour, onThisPc, orPress, SPOKEN_LABEL, standing, TOUR_ASK, TOUR_LATER, updateLine, voiceLine, winNamed,
 } from "./view";
 import { COMBOS, contrast, token } from "../shared/testContrast";
+// @ts-expect-error: plain ESM scripts, no types
+import { filesUnder } from "../../scripts/check-css-vars.mjs";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { LinkStatus } from "../shared/companion";
@@ -994,5 +996,176 @@ describe("Settings › Guild Wars 2's answer", () => {
       { text: "t", enabled: "yes", held: true }, { text: "t", enabled: true, held: "no" }]) {
       expect(parseGw2Answer(bad), JSON.stringify(bad)).toBeNull();
     }
+  });
+});
+
+/** Plan 22, U1.6 (R19, R24, R35): his own layer over the lifted look. */
+describe("the control window's look", () => {
+  const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8").replace(/\r\n/g, "\n");
+  const FRITZ = read("./fritz.css");
+  const CONTROL = read("./control.css");
+  const LIFTED = read("../divora/components.css");
+  const TOUR = read("../tour/panel.css");
+  const FORCED = "@media (forced-colors: active) {";
+  /** Each rule's selectors and body, comments left out; a rule inside a
+   * media block is found too. */
+  const rules = (css: string) =>
+    [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+      sels: m[1].split(",").map((x) => x.trim()).filter(Boolean),
+      body: m[2],
+    }));
+  /** The bodies of every rule naming `sel`. */
+  const bodyOf = (css: string, sel: string) => {
+    const found = rules(css).filter((r) => r.sels.includes(sel)).map((r) => r.body);
+    expect(found.length, sel).toBeGreaterThan(0);
+    return found.join("\n");
+  };
+  /** Outside its contrast-theme block, and inside it. */
+  const plain = (css: string) => (css.includes(FORCED) ? css.slice(0, css.indexOf(FORCED)) : css);
+  const forced = (css: string) => css.slice(css.indexOf(FORCED));
+  const RING = "outline: 2px solid var(--text-hi);";
+  const SURFACES = ["--bg", "--surface-0", "--surface-1", "--surface-2", "--surface-3", "--surface-4"];
+
+  it("is a layer of his own after the lifted one, which stays as it was lifted", () => {
+    const main = read("./main.tsx");
+    const order = ['"../divora/tokens.css"', '"../divora/components.css"', '"./fritz.css"', '"./control.css"'].map((f) => main.indexOf(f));
+    expect(order.every((at) => at > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // What it overrides is still there, as lifted: the buttons' glow, the
+    // faint eyebrow and LOCAL mark, the grain over everything.
+    expect(bodyOf(LIFTED, ".btn-primary:focus-visible")).toContain("outline: none;");
+    expect(bodyOf(LIFTED, ".eyebrow")).toContain("color: var(--text-lo);");
+    expect(bodyOf(LIFTED, ".titlebar-local")).toContain("color: var(--text-dim);");
+    expect(bodyOf(LIFTED, "body.grain::after")).toContain("z-index: 100;");
+  });
+
+  it("gives every control a focus ring that shows, in a colour that stands out everywhere", () => {
+    for (const sel of [".btn", ".icon-btn", ".toggle", ".seg-btn", ".field", ".hotkey-capture"]) {
+      const body = bodyOf(plain(FRITZ), `${sel}:focus-visible`);
+      expect(body, sel).toContain(RING);
+      expect(body, sel).toContain("outline-offset: 2px;");
+    }
+    for (const sel of [".figure-stage:focus-visible", "input.check:focus-visible", '.layout-slider input[type="range"]:focus-visible']) {
+      expect(bodyOf(CONTROL, sel), sel).toContain(RING);
+    }
+    expect(bodyOf(TOUR, ".tour-buttons button:focus-visible")).toContain(RING);
+    expect(bodyOf(TOUR, ".tour-sound input:focus-visible")).toContain(RING);
+    // The lifted rules that take the outline away are only the buttons',
+    // which the ring for every .btn puts back (it comes later, and weighs
+    // the same).
+    const taken = rules(LIFTED).filter((r) => /outline:\s*none/.test(r.body)).flatMap((r) => r.sels);
+    expect(taken).toEqual([".btn-primary:focus-visible", ".btn-secondary:focus-visible"]);
+    // Nothing of his takes an outline away but from what is never a control.
+    expect(FRITZ).not.toMatch(/outline:\s*none/);
+    const away = rules(CONTROL).filter((r) => /outline:\s*none/.test(r.body)).flatMap((r) => r.sels);
+    expect(away).toEqual([".wizard-title:focus:not(:focus-visible)", ".towns:focus"]);
+    for (const [name, selectors] of Object.entries(COMBOS)) {
+      for (const s of SURFACES) {
+        expect(contrast(token("--text-hi", selectors), token(s, selectors)), `ring on ${s}, ${name}`).toBeGreaterThanOrEqual(9.7);
+      }
+    }
+  });
+
+  it("draws a switch that is on, and the chosen segment, in a contrast theme's own colours", () => {
+    const f = forced(FRITZ);
+    expect(bodyOf(f, ".toggle")).toContain("forced-color-adjust: none;");
+    expect(bodyOf(f, ".toggle")).toContain("border-color: CanvasText;");
+    expect(bodyOf(f, ".toggle-knob")).toContain("background: CanvasText;");
+    for (const sel of [".toggle.is-on", ".toggle.tone-danger.is-on", ".toggle.tone-success.is-on"]) {
+      expect(bodyOf(f, sel), sel).toContain("background: Highlight;");
+    }
+    expect(bodyOf(f, ".toggle.is-on .toggle-knob")).toContain("background: HighlightText;");
+    expect(bodyOf(f, ".toggle.is-on:disabled .toggle-knob")).toContain("background: HighlightText;");
+    // Given their own colours, their rings would keep the app's, which can
+    // be the theme's Canvas: in the theme's own text colour instead.
+    for (const sel of [".toggle:focus-visible", ".seg-btn.is-on:focus-visible"]) {
+      expect(bodyOf(f, sel), sel).toContain("outline-color: CanvasText;");
+    }
+    for (const sel of [".seg-btn.is-on", ".seg-btn.is-on.is-accent"]) {
+      const body = bodyOf(f, sel);
+      expect(body, sel).toContain("forced-color-adjust: none;");
+      expect(body, sel).toContain("background: Highlight;");
+      expect(body, sel).toContain("color: HighlightText;");
+    }
+  });
+
+  it("gives controls edges you can find: 3:1 or more on the panel and the track", () => {
+    expect(bodyOf(plain(FRITZ), ":root")).toContain("--control-edge: var(--text-lo);");
+    for (const sel of [".field", ".toggle", ".hotkey-capture"]) {
+      expect(bodyOf(plain(FRITZ), sel), sel).toContain("border-color: var(--control-edge);");
+    }
+    // Not while it listens for a key, when the accent's edge says so.
+    expect(bodyOf(plain(FRITZ), ".hotkey-capture:not(.is-capturing):hover")).toContain("border-color: var(--text-mid);");
+    expect(FRITZ).not.toContain("\n.hotkey-capture:hover");
+    expect(bodyOf(plain(FRITZ), ".seg-btn.is-on")).toContain("box-shadow: inset 0 0 0 1px var(--control-edge), var(--shadow-1);");
+    for (const [name, selectors] of Object.entries(COMBOS)) {
+      for (const s of ["--surface-1", "--surface-2"]) {
+        expect(contrast(token("--text-lo", selectors), token(s, selectors)), `edge on ${s}, ${name}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
+  it("sets the words that orient you at 11 px in --text-mid, which reads wherever they sit", () => {
+    for (const sel of [".eyebrow", ".titlebar-local"]) {
+      const body = bodyOf(plain(FRITZ), sel);
+      expect(body, sel).toContain("font-size: var(--t-xs);");
+      expect(body, sel).toContain("color: var(--text-mid);");
+    }
+    expect(token("--t-xs", [":root"])).toBe("11px");
+    for (const [name, selectors] of Object.entries(COMBOS)) {
+      for (const s of ["--bg", "--surface-0", "--surface-1"]) {
+        expect(contrast(token("--text-mid", selectors), token(s, selectors)), `on ${s}, ${name}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    // Nothing under 11 px in the window's own sheet, but the Layout copy's
+    // chips: a small copy of the screen, each card's name in it.
+    expect([...CONTROL.matchAll(/font-size:\s*([\d.]+)px/g)].map((m) => Number(m[1])).filter((px) => px < 11)).toEqual([]);
+    const micro = rules(CONTROL).filter((r) => r.body.includes("var(--t-micro)")).flatMap((r) => r.sels);
+    expect(micro).toEqual([".layout-chip"]);
+  });
+
+  it("keeps the faint text colours for edges and the study scene's quiet cards, never for words here", () => {
+    const FAINT = /(?<![-\w])color:\s*var\(--text-(?:lo|dim)\)/;
+    // PR 13's quiet cards over the study scene: their small lines are left
+    // as they are, for plan 24 (the desk's style) to take up with the scene.
+    const STUDY_CARDS = [".widget-small", ".desk-empty"];
+    const sheets = filesUnder(fileURLToPath(new URL("..", import.meta.url)), [".css"]) as string[];
+    const faint: string[] = [];
+    for (const file of sheets) {
+      if (file.replace(/\\/g, "/").endsWith("/control/fritz.css")) continue;
+      for (const r of rules(readFileSync(file, "utf8").replace(/\r\n/g, "\n"))) if (FAINT.test(r.body)) faint.push(...r.sels);
+    }
+    expect(faint.sort()).toEqual([".desk-empty", ".eyebrow", ".titlebar-local", ".widget-small"]);
+    for (const sel of faint.filter((x) => !STUDY_CARDS.includes(x))) {
+      // Overridden here, by his own layer, with a colour that reads.
+      expect(bodyOf(plain(FRITZ), sel), sel).toMatch(/(?<![-\w])color:\s*var\(--text-(?:mid|hi)\)/);
+    }
+    expect(FRITZ).not.toMatch(FAINT);
+  });
+
+  it("lays the grain beneath the panels, never over words", () => {
+    expect(bodyOf(plain(FRITZ), "body.grain::after")).toContain("z-index: 0;");
+    const shell = bodyOf(plain(FRITZ), ".shell");
+    expect(shell).toContain("position: relative;");
+    expect(shell).toContain("z-index: 1;");
+    expect(read("./sections/Appearance.tsx")).toContain('desc="A paper texture on this window, beneath its panels, and on the study scene; never over him."');
+  });
+
+  it("stops a line that says more at about 65 characters", () => {
+    for (const sel of [".section-desc", ".row-desc", ".part-desc", ".wizard-intro"]) {
+      expect(bodyOf(CONTROL, sel), sel).toContain("max-width: 65ch;");
+    }
+  });
+
+  it("draws the native parts for the theme, in the text's own colour; the tour's on its panel", () => {
+    expect(bodyOf(CONTROL, "html")).toContain("color-scheme: dark;");
+    expect(bodyOf(CONTROL, ':root[data-theme="light"]')).toContain("color-scheme: light;");
+    expect(bodyOf(CONTROL, '.layout-slider input[type="range"]')).toContain("accent-color: var(--text-hi);");
+    expect(bodyOf(CONTROL, "input.check")).toContain("accent-color: var(--text-hi);");
+    expect(bodyOf(TOUR, ".tour")).toContain("color-scheme: dark;");
+    expect(bodyOf(TOUR, ':root[data-theme="light"] .tour')).toContain("color-scheme: light;");
+    expect(bodyOf(TOUR, ".tour-sound input")).toContain("accent-color: var(--text-hi);");
+    const schemed = rules(TOUR).filter((r) => r.body.includes("color-scheme")).flatMap((r) => r.sels);
+    expect(schemed).toEqual([".tour", ':root[data-theme="light"] .tour']);
   });
 });

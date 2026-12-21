@@ -3,6 +3,7 @@ import { render } from "solid-js/web";
 import "../divora/tokens.css";
 import "../divora/fonts.css";
 import "../divora/components.css";
+import "./fritz.css";
 import "./control.css";
 import { App } from "./App";
 

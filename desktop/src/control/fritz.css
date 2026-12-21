@@ -1,0 +1,128 @@
+/* Fritz's own layer over the lifted DivoraVoice components
+ * (src/divora/components.css), for the control window: what he changes of
+ * their look is kept here, so the lifted file stays as it was lifted.
+ * Imported after it, and before control.css (main.tsx). Plan 22, U1.6
+ * (R19, R24). Nothing here moves. */
+
+/* The edge a control is found by: --text-lo, 3:1 or more on the panel
+   (--surface-1) and the segmented control's track (--surface-2) in every
+   mood and theme (control.test.ts), where the lifted --line and
+   --line-strong edges are 1.1-1.5:1. An edge, never words. */
+:root {
+  --control-edge: var(--text-lo);
+}
+
+/* ---------- Focus rings that show (R19) ---------- */
+/* An outline in the text's own colour, 9.7:1 or more on every surface:
+   Windows' contrast themes keep an outline, where they drop the lifted
+   buttons' glow (a box-shadow, and 1.4-1.65:1 where it shows). */
+.btn:focus-visible,
+.icon-btn:focus-visible,
+.toggle:focus-visible,
+.seg-btn:focus-visible,
+.field:focus-visible,
+.hotkey-capture:focus-visible {
+  outline: 2px solid var(--text-hi);
+  outline-offset: 2px;
+}
+
+/* ---------- Edges you can see (R24) ---------- */
+.field,
+.toggle,
+.hotkey-capture {
+  border-color: var(--control-edge);
+}
+
+/* The lifted hover's violet edge is fainter than the one it replaces.
+   Not while it listens for a key: the accent's edge says so then. */
+.hotkey-capture:not(.is-capturing):hover {
+  border-color: var(--text-mid);
+}
+
+/* The chosen segment: its own edge, where its lighter fill alone is
+   1.2-1.3:1 on the track. */
+.seg-btn.is-on {
+  box-shadow: inset 0 0 0 1px var(--control-edge), var(--shadow-1);
+}
+
+/* ---------- Words that orient you (R24) ---------- */
+/* 11 px in --text-mid, 6.6:1 or more on the window and its title bar,
+   for the lifted eyebrow's 9.5 px --text-lo (3.3-4.9:1) and the LOCAL
+   mark's 10.5 px --text-dim (2.1-3.3:1). Plan 14: nothing under about
+   11 px. */
+.eyebrow,
+.titlebar-local {
+  font-size: var(--t-xs);
+  color: var(--text-mid);
+}
+
+/* ---------- The grain beneath the panels (R24) ---------- */
+/* The lifted grain lies over everything (z-index 100), words too. Here it
+   lies on the window's own background only: the shell is lifted over it,
+   and its panels and bars, which have colours of their own, hide it. */
+body.grain::after {
+  z-index: 0;
+}
+
+.shell {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------- Windows' contrast themes (R19) ---------- */
+/* A contrast theme drops the gradients and shadows the lifted states are
+   drawn in, so a switch that is on, and the chosen segment, would look
+   like the rest: drawn again in the theme's own colours. */
+@media (forced-colors: active) {
+  .toggle {
+    forced-color-adjust: none;
+    background: Canvas;
+    border-color: CanvasText;
+  }
+
+  .toggle-knob {
+    background: CanvasText;
+    box-shadow: none;
+  }
+
+  .toggle.is-on,
+  .toggle.tone-danger.is-on,
+  .toggle.tone-success.is-on {
+    background: Highlight;
+    border-color: Highlight;
+  }
+
+  .toggle.is-on .toggle-knob {
+    background: HighlightText;
+  }
+
+  .toggle:disabled {
+    border-color: GrayText;
+  }
+
+  .toggle:disabled .toggle-knob {
+    background: GrayText;
+  }
+
+  /* GrayText on Highlight all but hides it (1.3-1.7:1). */
+  .toggle.is-on:disabled .toggle-knob {
+    background: HighlightText;
+  }
+
+  .seg-btn.is-on,
+  .seg-btn.is-on.is-accent {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    box-shadow: none;
+  }
+
+  /* With the theme's colours given up for their own, these two keep the
+     app's ring colour too, which can be the theme's Canvas (a light app
+     under a dark contrast theme, or a dark one under a light theme): their
+     ring in the theme's own text colour. */
+  .toggle:focus-visible,
+  .seg-btn.is-on:focus-visible {
+    outline-color: CanvasText;
+  }
+}

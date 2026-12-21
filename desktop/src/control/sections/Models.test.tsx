@@ -82,7 +82,7 @@ describe("the step his models are got at", () => {
     expect(bar).toHaveAttribute("aria-valuenow", "25");
     expect(bar.style.getPropertyValue("--share")).toBe("25%");
     expect(view.getByText("Fetching gpt-oss, 2 of 2")).toHaveAttribute("aria-live", "polite");
-    expect([radio("Both").disabled, eyes().disabled]).toEqual([true, true]);
+    expect([radio("gpt-oss + llama3.2").disabled, eyes().disabled]).toEqual([true, true]);
     const stop = button("Stop");
     fireEvent.click(stop);
     expect(store.stop).toHaveBeenCalledTimes(1);

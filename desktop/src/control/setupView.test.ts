@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MINDS, needs, type Mind, type SetupModels, type SetupOllama, type SetupStatus } from "./setup";
 import { BRING, DONE, OLLAMA, PARIS, STATUS } from "./setupFake";
 import {
-  bringLine, bringingLine, bytesSaid, cardLine, discordLine, fetchRow, foundLine, isDiscordId, learnedLine, mindLine, mindOf, modelsLine, ownerLine, placeName, toGet, zonesByRegion,
+  MIND_LABEL, bringLine, bringingLine, bytesSaid, cardLine, discordLine, fetchRow, foundLine, isDiscordId, learnedLine, mindLine, mindOf, modelsLine, ownerLine, placeName, toGet, zonesByRegion,
 } from "./setupView";
 
 const IDLE: SetupModels = { running: false, names: [], model: null, doing: null, done: null, total: null, failed: null, finished: false };
@@ -216,5 +216,16 @@ describe("the row his models are got by", () => {
 
   it("reads the contract's own samples", () => {
     expect(fetchRow(DONE, DONE.models, OLLAMA, DONE.mind ?? "large", false).label).toBeTruthy();
+  });
+});
+
+/** Plan 22, R35: "Both" read as Gemma 4 and gpt-oss, the two before it. */
+describe("the choices of what he thinks with", () => {
+  it("are each named for the models they are", () => {
+    expect(MINDS.map((m) => MIND_LABEL[m])).toEqual(MINDS.map((m) => ({ gemma: "Gemma 4", large: "gpt-oss", both: "gpt-oss + llama3.2", small: "llama3.2" })[m]));
+    for (const m of MINDS) {
+      const named = needs(m, false).filter((n) => n !== "mxbai-embed-large");
+      for (const model of named) expect(MIND_LABEL[m].toLowerCase().replace(/\s+/g, ""), `${m}: ${model}`).toContain(model.replace("-fritz", ""));
+    }
   });
 });

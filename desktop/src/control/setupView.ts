@@ -26,7 +26,9 @@ export function cardLine(card: SetupStatus["card"]): string {
 }
 
 /** What he thinks with, by each choice. */
-export const MIND_LABEL: Record<Mind, string> = { gemma: "Gemma 4", large: "gpt-oss", both: "Both", small: "llama3.2" };
+/** Each named for the models it is: "Both" read as Gemma 4 and gpt-oss,
+ * the two before it (plan 22, R35). */
+export const MIND_LABEL: Record<Mind, string> = { gemma: "Gemma 4", large: "gpt-oss", both: "gpt-oss + llama3.2", small: "llama3.2" };
 const MIND_SAYS: Record<Mind, string> = {
   gemma: "Gemma 4 does all his thinking, quick and sure: him at his best.",
   large: "gpt-oss does all his thinking, slower than Gemma 4 and less sure of his tools.",

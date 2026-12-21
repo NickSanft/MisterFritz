@@ -17,6 +17,8 @@ import { PAGES, checkBuilt, cssViolations, inlineCss, sourcePass } from "../scri
 import { PINNED, TOKENS, bodyOf, compare, pinnedOf, rewrite, tokenBlock } from "../scripts/sync-divora-tokens.mjs";
 // @ts-expect-error: plain ESM scripts, no types
 import { QUIET_PAGES, inputViolations } from "../scripts/check-no-input.mjs";
+// @ts-expect-error: plain ESM scripts, no types
+import { declared, filesUnder, unset, used, written } from "../scripts/check-css-vars.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const rel = (files: string[]) => files.map((f) => path.relative(root, f).replace(/\\/g, "/")).sort();
@@ -431,5 +433,54 @@ describe("the token sync", () => {
 
   it("refuses a styles.css with no token block", () => {
     expect(() => tokenBlock(".a { color: red }")).toThrow(/no token block/);
+  });
+});
+
+/** Plan 22, U1.6 (R19). */
+describe("the custom-property gate", () => {
+  const css = (file: string, text: string) => ({ file, text });
+
+  it("refuses a var() that names nothing set, at its line", () => {
+    const sheets = [css("a.css", ":root {\n  --text-hi: #fff;\n}\n.x {\n  color: var(--text-hi);\n  outline: 2px solid var(--accent);\n}\n")];
+    expect(unset(sheets, [])).toEqual(["a.css:6: --accent"]);
+  });
+
+  it("knows what any stylesheet declares, and what a page's code writes", () => {
+    expect(declared(".a { --one: 1px; --two-b:2px }")).toEqual(["--one", "--two-b"]);
+    // A var() reads one, it doesn't declare one.
+    expect(declared(".a { width: var(--one); }")).toEqual([]);
+    expect(written('style={{ "--share": `${n}%` }}; style(root, "root", "--tail-x", x); s.setProperty(\'--y\', y);'))
+      .toEqual(["--share", "--tail-x", "--y"]);
+    // A read isn't a write, nor a ternary's branch, nor a comment's mention.
+    expect(written('getPropertyValue("--grain-opacity"); read("--text-dim")')).toEqual([]);
+    expect(written('read(light ? "--surface-0" : "--bg");')).toEqual([]);
+    expect(written('/** `--text-lo`, by theme. */\n// never an inline `--motion`: it\nconst a = 1;', false)).toEqual([]);
+    // Even one shaped as a write.
+    expect(written('// was: el.style.setProperty("--ghost", v);\n/* style={{ "--old": 1 }} */\nconst a = 1;', false)).toEqual([]);
+    // A key on a line of its own, after the one before it.
+    expect(written('style={{\n  "--x": `${l}%`,\n  "--y": `${t}%`,\n}}')).toEqual(["--x", "--y"]);
+    const sheets = [css("a.css", ".a { --gap: 4px; }"), css("b.css", ".b { margin: var(--gap); left: var(--x); }")];
+    expect(unset(sheets, [{ file: "c.tsx", text: '<div style={{ "--x": "1%" }} />' }])).toEqual([]);
+  });
+
+  it("lets a var() with its own fallback, and comments, through", () => {
+    expect(used(".a { color: var(--nothing, red); }")).toEqual([]);
+    expect(used("/* var(--nothing) */\n.a { color: var( --some ); }")).toEqual([{ name: "--some", line: 2 }]);
+  });
+
+  it("passes every stylesheet the desk has", () => {
+    const read = (exts: string[]) =>
+      filesUnder(path.join(root, "src"), exts)
+        .filter((f: string) => !/\.test\.[jt]sx?$/.test(f))
+        .map((f: string) => ({ file: f, text: readFileSync(f, "utf8") }));
+    const sheets = read([".css"]);
+    expect(sheets.length).toBeGreaterThanOrEqual(9);
+    expect(unset(sheets, read([".ts", ".tsx"]))).toEqual([]);
+  });
+
+  it("runs as part of the build", () => {
+    const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
+    expect(pkg.scripts["lint:css-vars"]).toBe("node scripts/check-css-vars.mjs");
+    expect(pkg.scripts.build).toContain("pnpm lint:css-vars && ");
   });
 });
