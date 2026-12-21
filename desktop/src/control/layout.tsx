@@ -14,10 +14,12 @@ export function Row(props: {
   alert?: string | null;
   /** The title says how something goes: a change of it is read out. */
   live?: boolean;
+  /** Greyed: it waits for a row before it. */
+  waiting?: boolean;
   children?: JSX.Element;
 }): JSX.Element {
   return (
-    <div class="row">
+    <div class="row" classList={{ waiting: props.waiting === true }}>
       <div class="row-text">
         <div class="row-title" aria-live={props.live ? "polite" : undefined}>
           {props.title}

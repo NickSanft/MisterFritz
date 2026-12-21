@@ -60,10 +60,28 @@
     "hears": { "here": true, "fetching": null, "failed": null, "size": 0 }
   },
   "googlePartsSamples": {
-    "none": { "here": false, "fetching": null, "failed": null, "size": 44652430 },
-    "fetching": { "here": false, "fetching": { "file": "workspace_mcp-2.8.0-py3-none-any.whl", "got": 44047042, "of": 44652430 }, "failed": null, "size": 605388 },
-    "failed": { "here": false, "fetching": null, "failed": "workspace_mcp-2.8.0-py3-none-any.whl: the connection was dropped", "size": 605388 },
-    "here": { "here": true, "fetching": null, "failed": null, "size": 0 }
+    "none": { "here": false, "anything": false, "fetching": null, "failed": null, "size": 44652430 },
+    "fetching": { "here": false, "anything": true, "fetching": { "file": "workspace_mcp-2.8.0-py3-none-any.whl", "got": 44047042, "of": 44652430 }, "failed": null, "size": 605388 },
+    "failed": { "here": false, "anything": true, "fetching": null, "failed": "workspace_mcp-2.8.0-py3-none-any.whl: the connection was dropped", "size": 605388 },
+    "here": { "here": true, "anything": true, "fetching": null, "failed": null, "size": 0 }
+  },
+  "googleClientSamples": {
+    "none": { "id": null, "secretEnds": null, "address": null },
+    "set": { "id": "123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com", "secretEnds": "wxYz", "address": "owner@example.com" }
+  },
+  "googleClientChecks": {
+    "ids": {
+      "good": ["123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com", "1.apps.googleusercontent.com", "A-b.apps.googleusercontent.com"],
+      "bad": ["", ".apps.googleusercontent.com", "123.apps.googleusercontent.co", "123.apps.googleusercontent.com ", "12 3.apps.googleusercontent.com", "123.apps.googleusercontent.com.evil", "a_b.apps.googleusercontent.com", "a.b.apps.googleusercontent.com", "123456789012-abc", "123456789012-abc.googleusercontent.com"]
+    },
+    "secrets": {
+      "good": ["GOCSPX-abcdefghijklmnopqrstu-wxYz", "older-secret_24-chars-ab", "abcdefgh"],
+      "bad": ["", "abcdefg", "has a space", "GOCSPX-abc#def", "GOCSPX-abc$def", "GOCSPX-abc\\def", "GOCSPX-abcdéfgh", "GOCSPX-abc.defgh"]
+    },
+    "addresses": {
+      "good": ["owner@example.com", "first.last+fritz@mail.example.co.uk", "a@b.c"],
+      "bad": ["", "owner", "@example.com", "owner@", "owner@example", "owner@.example.com", "owner@example.com.", "a@b@example.com", "own er@example.com", "owner#x@example.com", "owner$x@example.com", "\"owner\"@example.com", "ownér@example.com"]
+    }
   },
   "autostartStates": ["on", "off", "offInTaskManager"],
   "hotkeyDefaults": { "prompt": "Ctrl+Alt+F", "arrange": "Ctrl+Alt+A", "park": "Ctrl+Alt+H", "ptt": "Ctrl+Alt+V" },
@@ -405,6 +423,26 @@
     "fetchGoogleParts": {
       "name": "fetch_google_parts",
       "args": []
+    },
+    "stopGoogleParts": {
+      "name": "stop_google_parts",
+      "args": []
+    },
+    "removeGoogleParts": {
+      "name": "remove_google_parts",
+      "args": []
+    },
+    "googleClient": {
+      "name": "google_client",
+      "args": []
+    },
+    "setGoogleClient": {
+      "name": "set_google_client",
+      "args": [
+        "id",
+        "secret",
+        "address"
+      ]
     },
     "updateStatus": {
       "name": "update_status",
@@ -820,6 +858,7 @@
     "layout",
     "model",
     "gw2",
+    "google",
     "diagnostics",
     "about"
   ],
@@ -882,7 +921,10 @@
   },
   "setupEyes": "llava",
   "setupTokens": ["no", "yes", "unreadable"],
-  "setupPages": ["ollama", "discordApplications", "discordInvite", "gw2Keys", "releases"],
+  "setupPages": [
+    "ollama", "discordApplications", "discordInvite", "gw2Keys", "releases",
+    "googleGuards", "googleOwnBrain", "googlePersonal", "googleStart", "googleAudience", "googleClients", "gmailApi", "calendarApi", "driveApi"
+  ],
   "setupUnits": ["fahrenheit", "celsius"],
   "setupChoices": [
     { "timeZone": "Europe/Paris" },

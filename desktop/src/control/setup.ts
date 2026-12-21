@@ -53,7 +53,10 @@ export const TOKENS = ["no", "yes", "unreadable"] as const;
 export type TokenKept = (typeof TOKENS)[number];
 
 /** The pages the shell opens in the owner's browser, by name. */
-export const PAGES = ["ollama", "discordApplications", "discordInvite", "gw2Keys", "releases"] as const;
+export const PAGES = [
+  "ollama", "discordApplications", "discordInvite", "gw2Keys", "releases",
+  "googleGuards", "googleOwnBrain", "googlePersonal", "googleStart", "googleAudience", "googleClients", "gmailApi", "calendarApi", "driveApi",
+] as const;
 export type Page = (typeof PAGES)[number];
 
 /** How warm it is said to be: with the wind in mph, or in km/h. */

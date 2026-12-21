@@ -23,6 +23,7 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use serde::{Deserialize, Serialize};
@@ -680,6 +681,9 @@ pub struct Status {
 struct State {
     fetching: Option<Progress>,
     failed: Option<String>,
+    /// Something else is being done to the folder (`idle`): no fetch
+    /// begins until it is.
+    changing: bool,
 }
 
 /// The fetches into one folder: at most one at a time. hearing.rs has its
@@ -687,6 +691,30 @@ struct State {
 #[derive(Debug, Default, Clone)]
 pub struct Fetches {
     state: Arc<Mutex<State>>,
+    /// The fetch under way was asked to stop.
+    stopping: Arc<AtomicBool>,
+}
+
+/// Why a request ended that a fetch was asked to stop in the middle of.
+const STOPPED: &str = "it was stopped";
+
+/// The network, for a fetch that can be stopped: each request ends at the
+/// next piece of a file once it is, and none starts.
+struct Stoppable<'a> {
+    net: &'a mut dyn Transport,
+    stopping: &'a AtomicBool,
+}
+
+impl Transport for Stoppable<'_> {
+    fn get(&mut self, url: &str, body: &mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<Hop, String> {
+        let stopping = self.stopping;
+        let going = || if stopping.load(Ordering::SeqCst) { Err(STOPPED.to_owned()) } else { Ok(()) };
+        going()?;
+        self.net.get(url, &mut |piece| {
+            going()?;
+            body(piece)
+        })
+    }
 }
 
 /// The fetches into his folder.
@@ -709,6 +737,41 @@ impl Fetches {
         (s.fetching.clone(), s.failed.clone())
     }
 
+    /// Stop the fetch under way at the next piece of a file: the files it
+    /// has whole are kept, for the next to go on from, and nothing is said
+    /// to have failed. A fetch that is putting what it fetched in place
+    /// ends as it would have. Whether one was under way.
+    pub(crate) fn stop(&self) -> bool {
+        let s = self.state();
+        self.stopping.store(true, Ordering::SeqCst);
+        s.fetching.is_some()
+    }
+
+    /// `change` made while no fetch is under way, and none can begin until
+    /// it is done, though how it stands can be read meanwhile; refused
+    /// while `what` is being fetched, or changed already.
+    pub(crate) fn idle<T>(&self, what: &str, change: impl FnOnce() -> T) -> Result<T, String> {
+        {
+            let mut s = self.state();
+            if s.fetching.is_some() {
+                return Err(format!("{what} is being fetched: stop that first"));
+            }
+            if s.changing {
+                return Err(format!("{what} is being changed already"));
+            }
+            s.changing = true;
+        }
+        /// Done with, however `change` ends: a panic too.
+        struct Done<'a>(&'a Fetches);
+        impl Drop for Done<'_> {
+            fn drop(&mut self) {
+                self.0.state().changing = false;
+            }
+        }
+        let _done = Done(self);
+        Ok(change())
+    }
+
     /// Run `job`, which fetches `what` and answers what it fetched, on a
     /// thread of its own, unless one is under way. `tell` is called as it
     /// goes (on each new file and each MB) and at its end, and `done` hears
@@ -726,8 +789,13 @@ impl Fetches {
             if s.fetching.is_some() {
                 return Err(format!("{what} is already being fetched"));
             }
+            if s.changing {
+                return Err(format!("{what} is being changed: try again once it is"));
+            }
             s.fetching = Some(Progress::default());
             s.failed = None;
+            // A stop asked for before this began isn't for this.
+            self.stopping.store(false, Ordering::SeqCst);
         }
         let me = self.clone();
         let spawned = std::thread::Builder::new().name("fetch".into()).spawn(move || {
@@ -735,7 +803,8 @@ impl Fetches {
             // A panic is a failure like any other, so the fetch still ends.
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 net().map_err(failed("the network")).and_then(|mut net| {
-                    job(net.as_mut(), &mut |p| {
+                    let mut net = Stoppable { net: net.as_mut(), stopping: &me.stopping };
+                    job(&mut net, &mut |p| {
                         me.state().fetching = Some(p.clone());
                         let step = (p.file.clone(), p.got >> 20);
                         if said.as_ref() != Some(&step) {
@@ -746,14 +815,18 @@ impl Fetches {
                 })
             }))
             .unwrap_or_else(|_| Err(failed("the fetch")("it stopped unexpectedly".to_owned())));
-            {
+            let stopped = {
                 let mut s = me.state();
+                let stopped = me.stopping.load(Ordering::SeqCst);
                 s.fetching = None;
-                s.failed = result.as_ref().err().map(ToString::to_string);
-            }
+                // Stopped, it failed only as it was asked to.
+                s.failed = result.as_ref().err().filter(|_| !stopped).map(ToString::to_string);
+                stopped
+            };
             match &result {
                 Ok(names) if names.is_empty() => tracing::info!("{what}: every file was already there"),
                 Ok(names) => tracing::info!("{what}: fetched {}", names.join(", ")),
+                Err(_) if stopped => tracing::info!("{what}: the fetch was stopped"),
                 Err(e) => tracing::warn!(%e, "{what}: the fetch failed"),
             }
             tell();
@@ -1070,7 +1143,7 @@ pub(crate) mod tests {
     }
 
     /// The network, faked: what each URL answers, and every URL asked.
-    #[derive(Default)]
+    #[derive(Default, Clone)]
     pub(crate) struct Fake {
         pub served: HashMap<String, Vec<u8>>,
         moved: HashMap<String, String>,
@@ -1700,6 +1773,117 @@ pub(crate) mod tests {
         fn get(&mut self, _: &str, _: &mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<Hop, String> {
             panic!("a fault in the fetch");
         }
+    }
+
+    /// A network that gives one piece of each file, then waits to be let go
+    /// on (by `go`) before it gives the rest, saying when it waits.
+    struct Gated {
+        waiting: std::sync::mpsc::Sender<()>,
+        go: std::sync::mpsc::Receiver<()>,
+    }
+
+    impl Transport for Gated {
+        fn get(&mut self, _: &str, body: &mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<Hop, String> {
+            body(b"first")?;
+            self.waiting.send(()).unwrap();
+            self.go.recv().unwrap();
+            body(b"the rest")?;
+            Ok(Hop::Body)
+        }
+    }
+
+    /// A fetch that is stopped ends at the next piece, with no failure, and
+    /// the next goes on as if none had been: a stop asked for when nothing
+    /// was being fetched stops nothing later.
+    #[test]
+    fn a_fetch_can_be_stopped() {
+        let fetches = Fetches::default();
+        let pieces = Arc::new(Mutex::new(Vec::<Vec<u8>>::new()));
+        let ended = |f: &Fetches| {
+            for _ in 0..500 {
+                if f.standing().0.is_none() {
+                    return f.standing();
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            panic!("the fetch never ended");
+        };
+        let run = |stop_it: bool| {
+            pieces.lock().unwrap().clear();
+            let (waiting, at_gate) = std::sync::mpsc::channel();
+            let (go, gate) = std::sync::mpsc::channel();
+            let net: MakeTransport = Box::new(move || Ok(Box::new(Gated { waiting, go: gate }) as Box<dyn Transport>));
+            let p = pieces.clone();
+            let job = move |net: &mut dyn Transport, _: &mut dyn FnMut(&Progress)| {
+                net.get("https://example.test/a", &mut |piece| {
+                    p.lock().unwrap().push(piece.to_vec());
+                    Ok(())
+                })
+                .map_err(failed("a"))?;
+                Ok(vec!["a".to_owned()])
+            };
+            fetches.run("it", net, job, || {}, |_| {}).unwrap();
+            at_gate.recv().unwrap();
+            if stop_it {
+                assert!(fetches.stop(), "one was under way");
+            }
+            go.send(()).unwrap();
+            ended(&fetches)
+        };
+        assert_eq!(run(true), (None, None), "stopped, it didn't fail");
+        assert_eq!(*pieces.lock().unwrap(), [b"first".to_vec()], "nothing after the stop");
+        assert!(!fetches.stop(), "none under way");
+        assert_eq!(run(false), (None, None));
+        assert_eq!(*pieces.lock().unwrap(), [b"first".to_vec(), b"the rest".to_vec()], "the stops before it stop nothing");
+        // A request asked for once it is stopping never starts.
+        let mut asked = Fake::default();
+        let stopping = AtomicBool::new(true);
+        let mut net = Stoppable { net: &mut asked, stopping: &stopping };
+        assert_eq!(net.get("https://example.test/b", &mut |_| Ok(())), Err(STOPPED.to_owned()));
+        assert!(asked.asked.is_empty());
+        // A failure of its own while it was stopping is the stop's.
+        let net: MakeTransport = Box::new(|| Ok(Box::new(Fake::default()) as Box<dyn Transport>));
+        let f = fetches.clone();
+        let job = move |net: &mut dyn Transport, _: &mut dyn FnMut(&Progress)| {
+            let _ = f.stop();
+            net.get("https://example.test/c", &mut |_| Ok(())).map_err(failed("c"))?;
+            Ok(Vec::new())
+        };
+        fetches.run("it", net, job, || {}, |_| {}).unwrap();
+        assert_eq!(ended(&fetches), (None, None));
+    }
+
+    /// A change made while nothing is being fetched holds back any fetch
+    /// until it is done, and is refused while one is under way.
+    #[test]
+    fn a_change_waits_for_no_fetch() {
+        let fetches = Fetches::default();
+        let made = fetches.idle("it", || {
+            let begun = fetches.run("it", Box::new(|| -> Result<Box<dyn Transport>, String> { unreachable!("no fetch begins") }), |_, _| Ok(Vec::new()), || {}, |_| {});
+            assert_eq!(begun.unwrap_err(), "it is being changed: try again once it is");
+            assert_eq!(fetches.idle("it", || ()), Err("it is being changed already".to_owned()));
+            assert_eq!(fetches.standing(), (None, None), "how it stands can be read meanwhile");
+            7
+        });
+        assert_eq!(made, Ok(7));
+        // One that panics is done with all the same.
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| fetches.idle("it", || panic!("a fault"))));
+        assert!(panicked.is_err());
+        assert_eq!(fetches.idle("it", || "again"), Ok("again"));
+        let (gate, wait) = std::sync::mpsc::channel::<()>();
+        let blocked: MakeTransport = Box::new(move || Err(wait.recv().map_or_else(|e| e.to_string(), |()| "no network".into())));
+        fetches.run("it", blocked, |_, _| Ok(Vec::new()), || {}, |_| {}).unwrap();
+        let refused = fetches.idle("his things", || unreachable!("not while it is fetched"));
+        assert_eq!(refused, Err("his things is being fetched: stop that first".to_owned()));
+        gate.send(()).unwrap();
+        for _ in 0..500 {
+            if fetches.standing().0.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(fetches.standing().1.as_deref(), Some("the network: no network"), "a failure is still one");
+        assert_eq!(fetches.idle("it", || "now"), Ok("now"));
     }
 
     /// A panic on the fetch's thread ends the fetch as a failure, so the

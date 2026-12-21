@@ -38,6 +38,12 @@ export const CMD = {
   fetchVoice: "fetch_voice",
   hearingStatus: "hearing_status",
   fetchHearing: "fetch_hearing",
+  googlePartsStatus: "google_parts_status",
+  fetchGoogleParts: "fetch_google_parts",
+  stopGoogleParts: "stop_google_parts",
+  removeGoogleParts: "remove_google_parts",
+  googleClient: "google_client",
+  setGoogleClient: "set_google_client",
   updateStatus: "update_status",
   lookForUpdate: "look_for_update",
   updateFritz: "update_fritz",
@@ -79,6 +85,8 @@ export const WIDGET_SIZES_EVENT = "widget:sizes";
 export const VOICE_STATUS_EVENT = "voice:status";
 /** The same, of what his brain hears with. */
 export const HEARING_STATUS_EVENT = "hearing:status";
+/** The same, of what his brain reads Google with. */
+export const GOOGLE_PARTS_EVENT = "google:parts";
 /** The brain Fritz runs stands otherwise: its status, anew. */
 export const BRAIN_HOST_EVENT = "brain:host";
 /** Whether there is a newer version, or how far an update is, changed: the
@@ -91,7 +99,7 @@ export type Folder = "logs" | "avatar" | "brain" | "documents";
 
 /** The window's sections, by their ids, in order: what `control_opening`
  * may answer (the shell's CONTROL_SECTIONS; the fixture holds both). */
-export const SECTIONS = ["brain", "fritz", "hotkeys", "voice", "appearance", "layout", "model", "gw2", "diagnostics", "about"] as const;
+export const SECTIONS = ["brain", "fritz", "hotkeys", "voice", "appearance", "layout", "model", "gw2", "google", "diagnostics", "about"] as const;
 export type SectionId = (typeof SECTIONS)[number];
 
 export function parseSection(v: unknown): SectionId | null {
@@ -299,6 +307,38 @@ export function parseHearingStatus(v: unknown): HearingStatus | null {
   return { here: o.here, fetching, failed: o.failed, size: o.size };
 }
 
+/** What the brain Fritz runs reads Google with, as `google_parts_status`
+ * reports it (the shell's google_parts::Status): its hearing's shape, and
+ * whether anything of them is there, whole or not (what Remove takes). */
+export interface GooglePartsStatus extends HearingStatus {
+  anything: boolean;
+}
+
+export function parseGooglePartsStatus(v: unknown): GooglePartsStatus | null {
+  const o = obj(v);
+  if (!o || typeof o.anything !== "boolean") return null;
+  const { anything, ...rest } = o;
+  const s = parseHearingStatus(rest);
+  return s && { ...s, anything };
+}
+
+/** The Google client the owner made and the address he reads, as
+ * `google_client` reports them (the shell's google::Client): the secret by
+ * its last four characters alone, empty for one too short to show any of. */
+export interface GoogleClient {
+  id: string | null;
+  secretEnds: string | null;
+  address: string | null;
+}
+
+export function parseGoogleClient(v: unknown): GoogleClient | null {
+  const o = obj(v);
+  if (!o || Object.keys(o).sort().join() !== "address,id,secretEnds") return null;
+  const text = (x: unknown): x is string | null => x === null || typeof x === "string";
+  if (!text(o.id) || !text(o.secretEnds) || !text(o.address)) return null;
+  return { id: o.id, secretEnds: o.secretEnds, address: o.address };
+}
+
 export const UPDATE_STAGES = ["idle", "looking", "newest", "found", "fetching", "waiting", "updating"] as const;
 export type UpdateStage = (typeof UPDATE_STAGES)[number];
 
@@ -485,6 +525,7 @@ export const args = {
   setAutostart: (on: boolean) => ({ on }),
   placeWidget: (name: WidgetName, p: Place) => ({ name, x: p.x, y: p.y, scale: p.scale }),
   unplaceWidget: (name: WidgetName) => ({ name }),
+  setGoogleClient: (id: string, secret: string | null, address: string) => ({ id, secret, address }),
 };
 
 /** Put a widget's card at `p` on the study scene, and save it: the
@@ -550,6 +591,42 @@ export async function hearingStatus(): Promise<HearingStatus | null> {
  * HEARING_STATUS_EVENT). His brain starts again once it is here. */
 export async function fetchHearing(): Promise<HearingStatus | null> {
   return parseHearingStatus(await invoke<unknown>(CMD.fetchHearing));
+}
+
+/** Whether the brain Fritz runs has what it reads Google with, and any
+ * fetch. */
+export async function googlePartsStatus(): Promise<GooglePartsStatus | null> {
+  return parseGooglePartsStatus(await invoke<unknown>(CMD.googlePartsStatus));
+}
+
+/** Fetch them, as fetchHearing does his hearing (told by
+ * GOOGLE_PARTS_EVENT). He takes them up as he next starts. */
+export async function fetchGoogleParts(): Promise<GooglePartsStatus | null> {
+  return parseGooglePartsStatus(await invoke<unknown>(CMD.fetchGoogleParts));
+}
+
+/** Stop the fetch under way at its next piece: the status as it is asked
+ * (its end is told by GOOGLE_PARTS_EVENT). */
+export async function stopGoogleParts(): Promise<GooglePartsStatus | null> {
+  return parseGooglePartsStatus(await invoke<unknown>(CMD.stopGoogleParts));
+}
+
+/** Remove them: the status after, or the shell's refusal (they are being
+ * fetched, or his brain is reading Google with them). */
+export async function removeGoogleParts(): Promise<GooglePartsStatus | null> {
+  return parseGooglePartsStatus(await invoke<unknown>(CMD.removeGoogleParts));
+}
+
+/** The Google client and address the settings of the brain beside him
+ * have. */
+export async function googleClient(): Promise<GoogleClient | null> {
+  return parseGoogleClient(await invoke<unknown>(CMD.googleClient));
+}
+
+/** Keep a client and address in them (`secret` null keeps the one there,
+ * for the same client): what they have then, or the shell's refusal. */
+export async function setGoogleClient(id: string, secret: string | null, address: string): Promise<GoogleClient | null> {
+  return parseGoogleClient(await invoke<unknown>(CMD.setGoogleClient, args.setGoogleClient(id, secret, address)));
 }
 
 /** Whether there is a newer version of him, as far as he knows. */

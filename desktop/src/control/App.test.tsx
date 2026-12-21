@@ -11,6 +11,7 @@ import { STATUS_EVENT } from "../avatar/status";
 import { openFigure } from "../figure/figure";
 import { Turntable } from "../figure/turntable";
 import { AUTOSTART_DOES, HOTKEY_DOES, PTT_MUTED_LINE, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_ON } from "./view";
+import { OWN_BRAIN } from "./sections/Google";
 
 /** Settings › Model's turntable draws with WebGL, which a test hasn't. */
 vi.mock("../figure/figure", () => ({ openFigure: vi.fn() }));
@@ -75,6 +76,8 @@ beforeEach(() => {
     autostart_status: () => AUTOSTART_OFF,
     voice_status: () => VOICE_NONE,
     hearing_status: () => fixture.hearingStatusSamples.deaf,
+    google_parts_status: () => fixture.googlePartsSamples.none,
+    google_client: () => fixture.googleClientSamples.none,
     update_status: () => fixture.updateSamples.none,
     brain_host_status: () => fixture.brainHostSamples.none,
     widget_layout_view: () => fixture.layoutViewSample,
@@ -1244,5 +1247,99 @@ describe("the first run in the control window", () => {
       "Couldn't fetch his voice: his voice is already being fetched",
     ));
     expect(view.container.querySelector(".problem")).toBeNull();
+  });
+
+  /** Plan 25, W4: Google's parts and the owner's client, for the brain he
+   * runs, through the shell. */
+  it("gives the brain he runs Google's parts and a client, through the shell", async () => {
+    const { none, fetching, here } = fixture.googlePartsSamples;
+    const id = fixture.googleClientSamples.set.id;
+    answers.brain_host_status = () => fixture.brainHostSamples.running;
+    answers.fetch_google_parts = () => ({ ...none, fetching: { file: "", got: 0, of: 0 } });
+    answers.stop_google_parts = () => fetching;
+    answers.remove_google_parts = () => none;
+    answers.set_google_client = (a) => ({ id: a.id, secretEnds: "wxYz", address: a.address });
+    const view = render(() => <App />);
+    const inside = () => within(view.container.querySelector("section#google") as HTMLElement);
+    await waitFor(() => expect(inside().getByRole("button", { name: "Fetch them" })).toBeInTheDocument());
+    fireEvent.click(inside().getByRole("button", { name: "Fetch them" }));
+    await waitFor(() => expect(inside().getByRole("button", { name: "Stop" })).toBeInTheDocument());
+    expect(asked("fetch_google_parts").map((c) => c.args)).toEqual([{}]);
+    fireEvent.click(inside().getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(asked("stop_google_parts").map((c) => c.args)).toEqual([{}]));
+    // Something that isn't a status is no word at all.
+    emit("google:parts", { here: "maybe" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(inside().getByRole("button", { name: "Stopping…" })).toBeDisabled();
+    emit("google:parts", here);
+    await waitFor(() => expect(inside().getByRole("button", { name: "Remove" })).toBeInTheDocument());
+    // Now the client.
+    fireEvent.input(inside().getByLabelText("Your Google client's ID"), { target: { value: id } });
+    fireEvent.input(inside().getByLabelText("Your Google client's secret"), { target: { value: "GOCSPX-abcdefghijklmnopqrstu-wxYz" } });
+    fireEvent.input(inside().getByLabelText("Your Google address"), { target: { value: "owner@example.com" } });
+    fireEvent.click(inside().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(inside().getByText(`${id}. Its secret ends wxYz.`)).toBeInTheDocument());
+    expect(asked("set_google_client").map((c) => c.args)).toEqual([
+      { id, secret: "GOCSPX-abcdefghijklmnopqrstu-wxYz", address: "owner@example.com" },
+    ]);
+    // A read sent before the change, answered after it, doesn't undo it.
+    let late: (v: unknown) => void = () => {};
+    answers.google_parts_status = () => here;
+    answers.google_client = () => new Promise((r) => (late = r));
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(asked("google_client")).toHaveLength(2));
+    fireEvent.click(inside().getByRole("button", { name: "Change" }));
+    fireEvent.input(inside().getByLabelText("Your Google address"), { target: { value: "other@example.com" } });
+    fireEvent.click(inside().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(inside().getByText("other@example.com")).toBeInTheDocument());
+    late(fixture.googleClientSamples.set);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(inside().getByText("other@example.com")).toBeInTheDocument();
+    // Removed once asked; a refusal is said on the row.
+    answers.remove_google_parts = () => {
+      throw "his Google folder is being fetched: stop that first";
+    };
+    fireEvent.click(inside().getByRole("button", { name: "Remove" }));
+    fireEvent.click(inside().getAllByRole("button", { name: "Remove" }).at(-1)!);
+    await waitFor(() => expect(inside().getByRole("alert")).toHaveTextContent(
+      "Couldn't remove what he reads Google with: his Google folder is being fetched: stop that first",
+    ));
+    answers.remove_google_parts = () => none;
+    // A read sent before the removal, answered after it, doesn't undo it.
+    let lateParts: (v: unknown) => void = () => {};
+    answers.google_parts_status = () => new Promise((r) => (lateParts = r));
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(asked("google_parts_status")).toHaveLength(3));
+    fireEvent.click(inside().getByRole("button", { name: "Remove" }));
+    fireEvent.click(inside().getAllByRole("button", { name: "Remove" }).at(-1)!);
+    await waitFor(() => expect(inside().getByRole("button", { name: "Fetch them" })).toBeInTheDocument());
+    expect(asked("remove_google_parts")).toHaveLength(2);
+    expect(inside().queryByRole("alert")).toBeNull();
+    lateParts(here);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(inside().getByRole("button", { name: "Fetch them" })).toBeInTheDocument();
+    expect(inside().queryByRole("button", { name: "Remove" })).toBeNull();
+    // A brain of the owner's: the README's way.
+    emit("brain:host", { ...fixture.brainHostSamples.none, available: true });
+    await waitFor(() => expect(inside().getByText(OWN_BRAIN)).toBeInTheDocument());
+    expect(inside().queryByText("His Google parts")).toBeNull();
+  });
+
+  it("says on Settings › Google's row when his client couldn't be read, until it is kept", async () => {
+    answers.brain_host_status = () => fixture.brainHostSamples.running;
+    answers.google_parts_status = () => fixture.googlePartsSamples.here;
+    answers.google_client = () => {
+      throw "His settings file couldn't be read: denied";
+    };
+    answers.set_google_client = (a) => ({ id: a.id, secretEnds: "wxYz", address: a.address });
+    const view = render(() => <App />);
+    const inside = () => within(view.container.querySelector("section#google") as HTMLElement);
+    await waitFor(() => expect(inside().getByRole("alert")).toHaveTextContent("Couldn't read his Google client: His settings file couldn't be read: denied"));
+    fireEvent.input(inside().getByLabelText("Your Google client's ID"), { target: { value: fixture.googleClientSamples.set.id } });
+    fireEvent.input(inside().getByLabelText("Your Google client's secret"), { target: { value: "GOCSPX-abcdefghijklmnopqrstu-wxYz" } });
+    fireEvent.input(inside().getByLabelText("Your Google address"), { target: { value: "owner@example.com" } });
+    fireEvent.click(inside().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(inside().getByRole("button", { name: "Replace" })).toBeInTheDocument());
+    expect(inside().queryByRole("alert")).toBeNull();
   });
 });

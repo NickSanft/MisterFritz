@@ -163,6 +163,37 @@ input {
   flex: none;
 }
 
+/* A row that waits for one before it: its title as quiet as its words. */
+.row.waiting .row-title {
+  color: var(--text-mid);
+  font-weight: 500;
+}
+
+/* Settings › Google: a client's ID is long and has no spaces. */
+.google-field {
+  width: 280px;
+}
+
+/* The other way to make a client, folded away. */
+.fold {
+  border-top: 1px solid var(--line);
+}
+
+.fold > summary {
+  padding: var(--s3) var(--s4);
+  color: var(--text-mid);
+  font-size: var(--t-sm);
+  cursor: pointer;
+}
+
+.fold > .row {
+  border-top: 1px solid var(--line);
+}
+
+.fold + .row {
+  border-top: 1px solid var(--line);
+}
+
 /* What went wrong on a row: the words carry it, the sigil only marks it. */
 .row-alert {
   display: flex;

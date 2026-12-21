@@ -45,10 +45,10 @@ describe("a key's shape", () => {
 });
 
 describe("Settings › Guild Wars 2", () => {
-  it("is a section of the window, before diagnostics", () => {
+  it("is a section of the window, before Google's", () => {
     const { view } = mount();
     expect(view.container.querySelector("section#gw2")).not.toBeNull();
-    expect(fixture.controlSections.indexOf("gw2")).toBe(fixture.controlSections.indexOf("diagnostics") - 1);
+    expect(fixture.controlSections.indexOf("gw2")).toBe(fixture.controlSections.indexOf("google") - 1);
   });
 
   it("asks what he holds once he's connected, and says it, lines and all", async () => {

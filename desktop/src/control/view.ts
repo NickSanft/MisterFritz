@@ -4,7 +4,7 @@
  */
 import type { AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
-import type { AutostartStatus, BrainHost, HookStatus, HearingStatus, HotkeyAction, ModelInfo, UpdateStatus, VoiceProgress, VoiceStatus } from "./api";
+import type { AutostartStatus, BrainHost, GooglePartsStatus, HookStatus, HearingStatus, HotkeyAction, ModelInfo, UpdateStatus, VoiceProgress, VoiceStatus } from "./api";
 import { connectionLines, type ConnectionLines } from "../shared/link";
 
 /** Whether the brain's address is this PC (a loopback host): shared/companion's,
@@ -62,6 +62,17 @@ export function hearingLine(s: HearingStatus | null): string {
     ? `Fetching it takes about ${bytesLine(s.size)} from PyPI and Hugging Face, once, and every file is checked before it is kept.`
     : "It is fetched already, and has only to be unpacked.";
   return `Not here yet, so you type to him. ${how} Then his brain starts again, and he hears you while you hold push-to-talk.`;
+}
+
+/** Settings › Google: the same, of what his brain reads Google with. */
+export function googlePartsLine(s: GooglePartsStatus | null): string {
+  if (!s) return "Not known yet.";
+  if (s.fetching) return fetchingLine(s.fetching);
+  if (s.here) return "Here: workspace-mcp, and all it needs. He takes them up as he next starts.";
+  const how = s.size
+    ? `Fetching them takes about ${bytesLine(s.size)} from PyPI, once, and each is checked before it is kept.`
+    : "They are fetched already, and have only to be unpacked.";
+  return `Not here yet. He reads Google with workspace-mcp, which isn't in his installer. ${how}`;
 }
 
 /** Settings › About › Newer versions: whether there is one, and what

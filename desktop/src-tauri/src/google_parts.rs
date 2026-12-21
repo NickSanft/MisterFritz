@@ -14,6 +14,10 @@
 //! settings, and only of one that is whole and has this version's packages:
 //! after an update with others he goes without Google until they are
 //! fetched.
+//!
+//! A fetch can be stopped (W4), keeping the packages it has whole for the
+//! next to go on from; and what fetches leave can be removed, though not
+//! while one is under way.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,8 +27,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::updates;
 use crate::voice_fetch::{
-    failed, held, is_right, parts_of, plain_name, room_for, swap_in, unpack, FetchError, Fetches, Files, MakeTransport,
-    Progress, Transport,
+    failed, held, is_right, parts_of, plain_name, rename, room_for, swap_in, unpack, FetchError, Fetches, Files,
+    MakeTransport, Progress, Transport,
 };
 
 /// What Settings › Google hears while a fetch runs, and at its end: a
@@ -109,6 +113,16 @@ fn whole(dir: &Path, pins: &Pins) -> bool {
     let Ok(from) = fs::read_to_string(lib.join(MARK)) else { return false };
     let (files, bytes) = held(&lib, MARK);
     bytes == pins.unpacked && from == pins.mark(files, bytes)
+}
+
+/// What fetches leave in his folder, by name: what Remove takes away.
+fn removable(name: &str) -> bool {
+    matches!(name, "lib" | "lib.new" | "lib.old") || name.ends_with(".whl") || name.ends_with(".part")
+}
+
+/// Whether anything of them is in `dir`, whole or not.
+fn anything(dir: &Path) -> bool {
+    fs::read_dir(dir).into_iter().flatten().flatten().any(|e| removable(&e.file_name().to_string_lossy()))
 }
 
 /// What a fetch was in the middle of when Fritz last stopped, removed: for
@@ -222,6 +236,9 @@ fn put_together(pins: &Pins, dir: &Path) -> Result<(), String> {
 pub struct Status {
     /// All of it is there, by how much there is: nothing is hashed.
     pub here: bool,
+    /// Anything of them is there, whole or not: what Remove takes away (a
+    /// fetch stopped, or older packages after an update).
+    pub anything: bool,
     /// A fetch under way: how far.
     pub fetching: Option<Progress>,
     /// Why the last fetch failed: the file, and why.
@@ -233,7 +250,7 @@ pub struct Status {
 fn status_of(fetches: &Fetches, dir: &Path, pins: &Pins) -> Status {
     // The fetch first: see voice_fetch.rs.
     let (fetching, failed) = fetches.standing();
-    Status { here: whole(dir, pins), fetching, failed, size: wanting(dir, pins) }
+    Status { here: whole(dir, pins), anything: anything(dir), fetching, failed, size: wanting(dir, pins) }
 }
 
 fn start_with(
@@ -270,6 +287,68 @@ pub fn status(home: &Path) -> Result<Status, String> {
 /// answers is the status as the fetch starts.
 pub fn start(home: &Path, net: MakeTransport, tell: impl Fn(&Status) + Send + 'static) -> Result<Status, String> {
     start_with(fetches(), &dir(home), pins()?, net, tell)
+}
+
+fn stop_with(fetches: &Fetches, dir: &Path, pins: &Pins) -> Status {
+    fetches.stop();
+    status_of(fetches, dir, pins)
+}
+
+/// Stop the fetch under way, if there is one, at its next piece of a
+/// package: the packages it has whole are kept, for the next to go on
+/// from. Its end is told as any fetch's is.
+pub fn stop(home: &Path) -> Result<Status, String> {
+    Ok(stop_with(fetches(), &dir(home), pins()?))
+}
+
+/// What fetches leave in `dir` taken away, `lib` first, which Windows won't
+/// move while the brain is reading Google with it, so it is all there or
+/// none of it is. Refused while a fetch is under way. Anything else in the
+/// folder stays, and so does the folder then.
+fn remove_with(fetches: &Fetches, dir: &Path, pins: &Pins) -> Result<Status, String> {
+    fetches.idle(WHAT, || {
+        let (lib, old) = (dir.join("lib"), dir.join("lib.old"));
+        // What a swap, or a removal, may have left before.
+        match fs::remove_dir_all(&old) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("what an earlier fetch left couldn't be deleted ({e}): try again in a moment"));
+            }
+            _ => {}
+        }
+        if lib.exists() {
+            rename(&lib, &old).map_err(|e| {
+                format!("they couldn't be moved aside, as his brain may be reading Google with them ({e}): try again in a moment")
+            })?;
+        }
+        let mut left = None;
+        for folder in [old, dir.join("lib.new")] {
+            match fs::remove_dir_all(folder) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => left = left.or(Some(e)),
+                _ => {}
+            }
+        }
+        for file in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let name = file.file_name().to_string_lossy().into_owned();
+            if removable(&name) && file.file_type().is_ok_and(|t| t.is_file()) {
+                if let Err(e) = fs::remove_file(file.path()) {
+                    left = left.or(Some(e));
+                }
+            }
+        }
+        let _ = fs::remove_dir(dir);
+        left.map_or(Ok(()), |e| {
+            Err(format!("he can't read Google with them now, but not all of them could be deleted ({e}): the next fetch clears what is left"))
+        })
+    })??;
+    tracing::info!("his Google parts: removed");
+    Ok(status_of(fetches, dir, pins))
+}
+
+/// Remove what the brain in `home` reads Google with, unless a fetch is
+/// under way. He goes without Google from then on, until it is fetched
+/// again.
+pub fn remove(home: &Path) -> Result<Status, String> {
+    remove_with(fetches(), &dir(home), pins()?)
 }
 
 #[cfg(test)]
@@ -608,9 +687,9 @@ pub(crate) mod tests {
         let (first, end, pins) = start(true);
         assert!(!first.here, "{first:?}");
         let failed = Some("win-1-py3-none-any.whl: the server answered 404".to_owned());
-        assert_eq!(end, Status { here: false, fetching: None, failed, size: pins.packages[1].size });
+        assert_eq!(end, Status { here: false, anything: true, fetching: None, failed, size: pins.packages[1].size });
         let (_, end, _) = start(false);
-        assert_eq!(end, Status { here: true, fetching: None, failed: None, size: 0 });
+        assert_eq!(end, Status { here: true, anything: true, fetching: None, failed: None, size: 0 });
         // One at a time.
         let (gate, wait) = std::sync::mpsc::channel::<()>();
         let blocked: MakeTransport = Box::new(move || Err(wait.recv().map_or_else(|e| e.to_string(), |()| "no network".into())));
@@ -624,17 +703,166 @@ pub(crate) mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
+    /// A network that gives the first byte of one package, says so, then
+    /// waits to be let go on before it gives the rest.
+    struct Held {
+        net: Fake,
+        at: String,
+        waiting: std::sync::mpsc::Sender<()>,
+        go: std::sync::mpsc::Receiver<()>,
+    }
+
+    impl Transport for Held {
+        fn get(&mut self, url: &str, body: &mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<crate::voice_fetch::Hop, String> {
+            if url != self.at {
+                return self.net.get(url, body);
+            }
+            let data = self.net.served[url].clone();
+            body(&data[..1])?;
+            self.waiting.send(()).unwrap();
+            self.go.recv().unwrap();
+            body(&data[1..])?;
+            Ok(crate::voice_fetch::Hop::Body)
+        }
+    }
+
+    fn ended(fetches: &Fetches, dir: &Path, pins: &Pins) -> Status {
+        for _ in 0..500 {
+            let s = status_of(fetches, dir, pins);
+            if s.fetching.is_none() {
+                return s;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("never ended");
+    }
+
+    /// A fetch that is stopped keeps the packages it has whole, says
+    /// nothing failed, and the next fetches only the rest.
+    #[test]
+    fn a_fetch_stopped_is_gone_on_with_from_where_it_was() {
+        let d = scratch("google-stop");
+        let fetches = Fetches::default();
+        let (pins, net) = fakes("1");
+        let pins: &'static Pins = Box::leak(Box::new(pins));
+        assert_eq!(stop_with(&fetches, &d, pins), status_of(&fetches, &d, pins), "none under way: nothing changes");
+        let (waiting, at_gate) = std::sync::mpsc::channel();
+        let (go, gate) = std::sync::mpsc::channel();
+        let second = pins.packages[1].clone();
+        let held = Held { net: net.clone(), at: second.url.clone(), waiting, go: gate };
+        let made: MakeTransport = Box::new(move || Ok(Box::new(held) as Box<dyn Transport>));
+        start_with(&fetches, &d, pins, made, |_| {}).unwrap();
+        at_gate.recv().unwrap();
+        assert!(stop_with(&fetches, &d, pins).fetching.is_some(), "it ends a moment later, and says so then");
+        go.send(()).unwrap();
+        assert_eq!(ended(&fetches, &d, pins), Status { here: false, anything: true, fetching: None, failed: None, size: second.size });
+        assert!(d.join(&pins.packages[0].name).is_file(), "the first is kept");
+        assert!(!d.join(&second.name).exists() && !d.join(format!("{}.part", second.name)).exists(), "no half of the second");
+        let mut again = net;
+        again.asked.clear();
+        run(pins, &mut again, &d).unwrap();
+        assert_eq!(again.asked, [second.url], "only the rest");
+        assert!(whole(&d, pins));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Removing takes away what fetches leave, and nothing else; never
+    /// while one is under way, nor half of a lib in use.
+    #[test]
+    fn what_was_fetched_can_be_removed() {
+        let d = scratch("google-remove");
+        let fetches = Fetches::default();
+        let (pins, mut net) = fakes("1");
+        let pins: &'static Pins = Box::leak(Box::new(pins));
+        let gone = Status { here: false, anything: false, fetching: None, failed: None, size: sizes(pins) };
+        assert_eq!(status_of(&fetches, &d, pins), gone, "nothing there");
+        run(pins, &mut net, &d).unwrap();
+        assert!(status_of(&fetches, &d, pins).anything);
+        // What a fetch leaves besides: a package, a half, and the folders of
+        // a swap.
+        fs::write(d.join("older-1-py3-none-any.whl"), b"w").unwrap();
+        fs::write(d.join("mcp-2-py3-none-any.whl.part"), b"p").unwrap();
+        fs::create_dir_all(d.join("lib.old/x")).unwrap();
+        fs::create_dir_all(d.join("lib.new/y")).unwrap();
+        assert_eq!(remove_with(&fetches, &d, pins), Ok(gone.clone()));
+        assert!(!d.exists(), "nothing left, nor the folder");
+        assert_eq!(remove_with(&fetches, &d, pins), Ok(gone.clone()), "nothing there: nothing to do");
+        // Each thing a fetch leaves is something there, and nothing else is.
+        fs::create_dir_all(&d).unwrap();
+        for (name, folder) in [("lib", true), ("lib.new", true), ("lib.old", true), ("a-1-py3-none-any.whl", false), ("a.whl.part", false)] {
+            let at = d.join(name);
+            if folder { fs::create_dir(&at).unwrap() } else { fs::write(&at, b"x").unwrap() }
+            assert!(status_of(&fetches, &d, pins).anything, "{name}");
+            if folder { fs::remove_dir(&at).unwrap() } else { fs::remove_file(&at).unwrap() }
+        }
+        fs::write(d.join("notes.txt"), b"mine").unwrap();
+        fs::create_dir(d.join("library")).unwrap();
+        assert!(!status_of(&fetches, &d, pins).anything, "not the owner's");
+        fs::remove_dir_all(&d).unwrap();
+        // Something else there stays, with its folder.
+        run(pins, &mut net, &d).unwrap();
+        fs::write(d.join("notes.txt"), b"mine").unwrap();
+        assert_eq!(remove_with(&fetches, &d, pins), Ok(gone.clone()));
+        assert_eq!(listing(&d), ["notes.txt"]);
+        // A lib in use: all of it stays.
+        run(pins, &mut net, &d).unwrap();
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let _open = fs::OpenOptions::new().read(true).share_mode(0).open(d.join("lib/win32/api.pyd")).unwrap();
+            let refused = remove_with(&fetches, &d, pins).unwrap_err();
+            assert!(refused.starts_with("they couldn't be moved aside, as his brain may be reading Google with them ("), "{refused}");
+            assert!(refused.ends_with("): try again in a moment"), "{refused}");
+        }
+        assert!(whole(&d, pins), "all of it");
+        // An earlier one that can't be deleted is said to be, and all of
+        // this stays.
+        fs::create_dir_all(d.join("lib.old")).unwrap();
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let _open = fs::OpenOptions::new().write(true).create(true).share_mode(0).open(d.join("lib.old/held")).unwrap();
+            let said = remove_with(&fetches, &d, pins).unwrap_err();
+            assert!(said.starts_with("what an earlier fetch left couldn't be deleted ("), "{said}");
+            assert!(said.ends_with("): try again in a moment"), "{said}");
+        }
+        assert!(whole(&d, pins), "all of it still");
+        fs::remove_dir_all(d.join("lib.old")).unwrap();
+        // What can't be deleted is said, though he can't read Google with
+        // them now.
+        fs::create_dir_all(d.join("lib.new")).unwrap();
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let _open = fs::OpenOptions::new().write(true).create(true).share_mode(0).open(d.join("lib.new/held")).unwrap();
+            let said = remove_with(&fetches, &d, pins).unwrap_err();
+            assert!(said.starts_with("he can't read Google with them now, but not all of them could be deleted ("), "{said}");
+            assert!(said.ends_with("): the next fetch clears what is left"), "{said}");
+        }
+        assert!(!whole(&d, pins));
+        assert_eq!(listing(&d), ["lib.new", "lib.new/held", "notes.txt"]);
+        run(pins, &mut net, &d).unwrap();
+        assert!(whole(&d, pins), "the next fetch cleared it");
+        assert!(!d.join("lib.new").exists());
+        // Not while a fetch is under way.
+        let (gate, wait) = std::sync::mpsc::channel::<()>();
+        let blocked: MakeTransport = Box::new(move || Err(wait.recv().map_or_else(|e| e.to_string(), |()| "no network".into())));
+        start_with(&fetches, &d, pins, blocked, |_| {}).unwrap();
+        assert_eq!(remove_with(&fetches, &d, pins).unwrap_err(), "his Google folder is being fetched: stop that first");
+        gate.send(()).unwrap();
+        ended(&fetches, &d, pins);
+        assert!(whole(&d, pins), "still");
+        let _ = fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn the_status_is_the_wire_contract() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
         let samples = &fixture["googlePartsSamples"];
-        let says = |here, size| Status { here, fetching: None, failed: None, size };
+        let says = |here, size| Status { here, anything: here, fetching: None, failed: None, size };
         let all = wanting(Path::new("Z:\\nowhere"), pins().unwrap());
         let last = pins().unwrap().packages.last().unwrap();
         for (name, status) in [
             ("none", says(false, all)),
-            ("fetching", Status { fetching: Some(Progress { file: last.name.clone(), got: all - last.size, of: all }), ..says(false, last.size) }),
-            ("failed", Status { failed: Some(format!("{}: the connection was dropped", last.name)), ..says(false, last.size) }),
+            ("fetching", Status { anything: true, fetching: Some(Progress { file: last.name.clone(), got: all - last.size, of: all }), ..says(false, last.size) }),
+            ("failed", Status { anything: true, failed: Some(format!("{}: the connection was dropped", last.name)), ..says(false, last.size) }),
             ("here", says(true, 0)),
         ] {
             assert_eq!(serde_json::to_value(status).unwrap(), samples[name], "{name}");

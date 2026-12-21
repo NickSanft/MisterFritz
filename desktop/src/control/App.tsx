@@ -17,13 +17,14 @@ import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { STATUS_EVENT, parseStatus, type AvatarStatus } from "../avatar/status";
 import {
-  BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_SECTION_EVENT, HEARING_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
+  BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_SECTION_EVENT, GOOGLE_PARTS_EVENT, HEARING_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
   WIDGET_SIZES_EVENT, WIZARD, arrange,
   autostartStatus, avatarModel, avatarStatus, brainHostStatus, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, getSettings, hearingStatus, gw2Ask,
   getTokenPresent, hotkeysBound, mouseHookStatus, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseLayoutView,
   lookForUpdate, parseSection, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, startTour, unplaceWidget,
   updateFritz, updateStatus, voiceStatus, widgetLayoutView, type AutostartStatus, type BrainHost, type ControlSettings, type HookStatus, type HotkeyAction, type HotkeysBound, type LayoutView,
   type ModelInfo, type UpdateStatus,
+  fetchGoogleParts, googleClient, googlePartsStatus, parseGooglePartsStatus, removeGoogleParts, setGoogleClient, stopGoogleParts, type GoogleClient,
 } from "./api";
 import type { LinkStatus } from "../shared/companion";
 import { afterAsking } from "../shared/asking";
@@ -35,6 +36,7 @@ import { Appearance } from "./sections/Appearance";
 import { Updates, type UpdatesProps } from "./sections/Updates";
 import { StartWithWindows, type StartWithWindowsProps } from "./sections/Autostart";
 import { Brain } from "./sections/Brain";
+import { Google, type GoogleProps } from "./sections/Google";
 import { Gw2, type Gw2Props } from "./sections/Gw2";
 import { HisFigure } from "./sections/HisFigure";
 import { HisSetup } from "./sections/HisSetup";
@@ -119,6 +121,22 @@ export function App(): JSX.Element {
     const took = (v: Status | null, heard: number): void => {
       if (v && heard === events) setStatus(() => v);
     };
+    /** Ask the shell to `act` (fetch, stop, remove): what it answers is
+     * taken unless its word came first, and is its word then; a refusal is
+     * said on the row. */
+    const ask = (act: () => Promise<Status | null>, doing: string): void => {
+      setUnread(null);
+      const heard = events;
+      void act().then(
+        (v) => {
+          if (!v || heard !== events) return;
+          // The shell's word: a read sent before it can't undo it.
+          events += 1;
+          setStatus(() => v);
+        },
+        (e) => setUnread(`Couldn't ${doing}: ${typeof e === "string" ? e : String(e)}`),
+      );
+    };
     return {
       read: (): void => {
         const heard = events;
@@ -134,17 +152,11 @@ export function App(): JSX.Element {
         setStatus(() => v);
       },
       status,
+      ask,
       props: (): FetchProps<Status> => ({
         status: status(),
         unread: unread(),
-        fetch: () => {
-          setUnread(null);
-          const heard = events;
-          void fetch().then(
-            (v) => took(v, heard),
-            (e) => setUnread(`Couldn't fetch ${what}: ${typeof e === "string" ? e : String(e)}`),
-          );
-        },
+        fetch: () => ask(fetch, `fetch ${what}`),
       }),
     };
   };
@@ -153,6 +165,22 @@ export function App(): JSX.Element {
   /** Only the brain Fritz runs is given it. A fetch begun for it goes on
    * when the owner changes to one of their own, and is shown until it ends. */
   const hearingProps = () => ((host()?.available && host()!.hosted) || hearing.status()?.fetching ? hearing.props() : null);
+  /** What the brain Fritz runs reads Google with, for Settings › Google, as
+   * his hearing is. */
+  const google = follow("what he reads Google with", googlePartsStatus, fetchGoogleParts);
+  /** The Google client and address in its settings: read with the rest,
+   * and kept to the shell's answer to a change, which a read sent before it
+   * can't undo. */
+  const [client, setClient] = createSignal<GoogleClient | null>(null);
+  const [clientUnread, setClientUnread] = createSignal<string | null>(null);
+  let clientChanges = 0;
+  const readClient = (): void => {
+    const heard = clientChanges;
+    void googleClient().then((c) => {
+      setClientUnread(null);
+      if (c && heard === clientChanges) setClient(c);
+    }, (e) => setClientUnread(`Couldn't read his Google client: ${typeof e === "string" ? e : String(e)}`));
+  };
   /** A newer version of him, for Settings › About: read with the rest, and
    * kept up to date by the shell's word, as his voice is. */
   const [update, setUpdate] = createSignal<UpdateStatus | null>(null);
@@ -264,6 +292,8 @@ export function App(): JSX.Element {
     readAutostart();
     voice.read();
     hearing.read();
+    google.read();
+    readClient();
     askUpdate(updateStatus, "tell whether there is a newer version");
     readHost();
     // His settings file is the owner's to change too.
@@ -307,6 +337,7 @@ export function App(): JSX.Element {
     // A fetch of his voice, or his hearing, moved on, or ended.
     unlisten.push(listen<unknown>(VOICE_STATUS_EVENT, (e) => voice.told(parseVoiceStatus(e.payload))));
     unlisten.push(listen<unknown>(HEARING_STATUS_EVENT, (e) => hearing.told(parseHearingStatus(e.payload))));
+    unlisten.push(listen<unknown>(GOOGLE_PARTS_EVENT, (e) => google.told(parseGooglePartsStatus(e.payload))));
     unlisten.push(listen<unknown>(UPDATE_STATUS_EVENT, (e) => {
       const u = parseUpdateStatus(e.payload);
       if (!u) return;
@@ -437,6 +468,30 @@ export function App(): JSX.Element {
         (ok) => ({ ok }),
         (e: unknown) => ({ why: typeof e === "string" ? e : String(e) }),
       ),
+  });
+  const googleProps = (): GoogleProps => ({
+    // A fetch begun for the brain Fritz runs is shown until it ends, as his
+    // hearing's is.
+    hosted: host() ? (host()!.available && host()!.hosted) || google.status()?.fetching != null : null,
+    parts: {
+      ...google.props(),
+      stop: () => google.ask(stopGoogleParts, "stop the fetch"),
+      remove: () => google.ask(removeGoogleParts, "remove what he reads Google with"),
+    },
+    client: client(),
+    clientUnread: clientUnread(),
+    saveClient: async (id, secret, address) => {
+      try {
+        const c = await setGoogleClient(id, secret, address);
+        clientChanges += 1;
+        setClientUnread(null);
+        if (c) setClient(c);
+        return null;
+      } catch (e) {
+        return typeof e === "string" ? e : String(e);
+      }
+    },
+    open: (which) => openPage(which).then(() => null, (e: unknown) => (typeof e === "string" ? e : String(e))),
   });
   /** The first run's last step: bring him onto the desktop (opening his
    * window again if need be), then put the first run and this window
@@ -624,6 +679,8 @@ export function App(): JSX.Element {
             </Section>
 
             <Gw2 {...gw2Props()} />
+
+            <Google {...googleProps()} />
 
             <Section id="diagnostics" sigil="search" eyebrow="Diagnostics" title="If something goes wrong" desc="Everything stays on this PC.">
               <Row title="Fritz's logs" desc="startup.log and crash.log, this run's log, and the settings.">

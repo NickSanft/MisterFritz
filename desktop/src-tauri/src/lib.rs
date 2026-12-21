@@ -27,6 +27,7 @@ mod cover;
 mod cursor;
 mod env_file;
 mod foreground_log;
+mod google;
 mod google_parts;
 mod hearing;
 mod hit_shape;
@@ -825,6 +826,49 @@ async fn fetch_google_parts(app: AppHandle, webview: tauri::Webview) -> Result<g
     Ok(status)
 }
 
+/// Settings › Google's *Stop*: the fetch of his Google parts ends at its
+/// next piece, keeping what it has whole. What it answers is the status as
+/// it is asked; its end is told as a fetch's is.
+#[tauri::command]
+async fn stop_google_parts(webview: tauri::Webview) -> Result<google_parts::Status, String> {
+    from_the_control(webview.label())?;
+    google_parts::stop(&brain_host::home())
+}
+
+/// Settings › Google's *Remove*: what his brain reads Google with, deleted,
+/// unless it is being fetched. One the owner runs has its own.
+#[tauri::command]
+async fn remove_google_parts(webview: tauri::Webview) -> Result<google_parts::Status, String> {
+    from_the_control(webview.label())?;
+    waiting(|| google_parts::remove(&brain_host::home())).await
+}
+
+/// Settings › Google: the client the owner made, and the address he reads,
+/// as the settings of the brain beside him have them (google.rs); the
+/// secret by its last four characters alone.
+#[tauri::command]
+async fn google_client(webview: tauri::Webview) -> Result<google::Client, String> {
+    from_the_control(webview.label())?;
+    brain_host::pack().ok_or(brain_host::NO_PACK)?;
+    waiting(|| google::client(&brain_host::home())).await
+}
+
+/// Settings › Google's *Save*: the client and address into the settings of
+/// the brain beside him, which he reads as he starts. `secret` None keeps
+/// the one there.
+#[tauri::command]
+async fn set_google_client(
+    webview: tauri::Webview,
+    id: String,
+    secret: Option<String>,
+    address: String,
+) -> Result<google::Client, String> {
+    from_the_control(webview.label())?;
+    brain_host::pack().ok_or(brain_host::NO_PACK)?;
+    let desk = settings::peek(|s| s.brain.client_id.clone());
+    waiting(move || google::set_client(&brain_host::home(), &desk, &id, secret.as_deref(), &address)).await
+}
+
 /// Whether the brain Fritz runs has what it hears with, and waits to start
 /// again with it.
 static HEARS_NEXT: AtomicBool = AtomicBool::new(false);
@@ -1407,8 +1451,8 @@ const SHOW_SETTINGS_ENV: &str = "FRITZ_SHOW_SETTINGS";
 /// Sent to the control window to show one of its sections, by its id.
 pub const CONTROL_SECTION_EVENT: &str = "control:section";
 /// The control window's sections, by the ids its page gives them, in order.
-pub const CONTROL_SECTIONS: [&str; 10] =
-    ["brain", "fritz", "hotkeys", "voice", "appearance", "layout", "model", "gw2", "diagnostics", "about"];
+pub const CONTROL_SECTIONS: [&str; 11] =
+    ["brain", "fritz", "hotkeys", "voice", "appearance", "layout", "model", "gw2", "google", "diagnostics", "about"];
 /// What `control_opening` answers for the first run, which takes the
 /// control window's place of its sections.
 pub const CONTROL_WIZARD: &str = "wizard";
@@ -2437,6 +2481,10 @@ pub fn run() {
             fetch_hearing,
             google_parts_status,
             fetch_google_parts,
+            stop_google_parts,
+            remove_google_parts,
+            google_client,
+            set_google_client,
             update_status,
             look_for_update,
             update_fritz,
@@ -3190,7 +3238,17 @@ mod tests {
     #[test]
     fn only_the_control_window_fetches_his_voice() {
         let all = include_str!("lib.rs").replace("\r\n", "\n");
-        for cmd in ["fetch_voice", "hearing_status", "fetch_hearing", "google_parts_status", "fetch_google_parts"] {
+        for cmd in [
+            "fetch_voice",
+            "hearing_status",
+            "fetch_hearing",
+            "google_parts_status",
+            "fetch_google_parts",
+            "stop_google_parts",
+            "remove_google_parts",
+            "google_client",
+            "set_google_client",
+        ] {
             let cmd = &all[all.find(&format!("async fn {cmd}(")).unwrap()..];
             let body = &cmd[cmd.find("{\n").unwrap() + 2..];
             assert!(body.starts_with("    from_the_control(webview.label())?;\n"), "{}", &body[..80]);
@@ -3210,6 +3268,19 @@ mod tests {
         assert!(start.map(|step| all.find(step).expect(step)).is_sorted());
         let look = &all[all.find("async fn look_to_bring(").unwrap()..];
         assert!(look[..look.find("\n}\n").unwrap()].contains("None => its.status(),"), "none chosen: as it was");
+    }
+
+    /// His Google client is the settings of the brain beside him: with
+    /// none, there is nothing to read or write, and nothing is.
+    #[test]
+    fn his_google_client_is_for_the_brain_beside_him() {
+        let all = include_str!("lib.rs").replace("\r\n", "\n");
+        for cmd in ["google_client", "set_google_client"] {
+            let cmd = &all[all.find(&format!("async fn {cmd}(")).unwrap()..];
+            let cmd = &cmd[..cmd.find("\n}\n").unwrap()];
+            let then = ["from_the_control(webview.label())?;", "brain_host::pack().ok_or(brain_host::NO_PACK)?;", "waiting("];
+            assert!(then.map(|step| cmd.find(step).expect(step)).is_sorted(), "{cmd}");
+        }
     }
 
     /// His Google parts are fetched only for the brain Fritz runs, never

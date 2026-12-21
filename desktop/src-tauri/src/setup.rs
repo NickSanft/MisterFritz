@@ -582,7 +582,7 @@ pub fn get() -> Result<&'static Setup, String> {
 
 /// Change the settings file in `home`, made first if he has never been
 /// started.
-fn write(home: &Path, client_id: &str, change: impl FnOnce(&str) -> env_file::Change) -> Result<(), String> {
+pub(crate) fn write(home: &Path, client_id: &str, change: impl FnOnce(&str) -> env_file::Change) -> Result<(), String> {
     crate::bring::settled(home)?;
     brain_host::furnish(home, client_id).map_err(|e| format!("His folder couldn't be made: {e}"))?;
     env_file::update(home, change)
@@ -853,6 +853,9 @@ pub fn address(which: &str) -> Result<String, String> {
     get().map_or_else(|_| page(which, None), |setup| setup.page(which))
 }
 
+/// Google Cloud's page that turns an API on, for its name.
+const ENABLE_API: &str = "https://console.cloud.google.com/apis/enableflow;apiid=";
+
 /// The pages a window may have opened, by name: never an address of its own.
 fn page(which: &str, application: Option<&str>) -> Result<String, String> {
     match which {
@@ -860,6 +863,16 @@ fn page(which: &str, application: Option<&str>) -> Result<String, String> {
         "discordApplications" => Ok("https://discord.com/developers/applications".to_owned()),
         "gw2Keys" => Ok("https://account.arena.net/applications".to_owned()),
         "releases" => Ok("https://github.com/NickSanft/MisterFritz/releases".to_owned()),
+        // Settings › Google's: the README's, and Google Cloud's for a client.
+        "googleGuards" => Ok("https://github.com/NickSanft/MisterFritz#google-read-only-yours-alone".to_owned()),
+        "googleOwnBrain" => Ok("https://github.com/NickSanft/MisterFritz#signing-in-to-google".to_owned()),
+        "googlePersonal" => Ok("https://console.cloud.google.com/auth/overview/personal".to_owned()),
+        "googleStart" => Ok("https://console.cloud.google.com/auth/overview".to_owned()),
+        "googleAudience" => Ok("https://console.cloud.google.com/auth/audience".to_owned()),
+        "googleClients" => Ok("https://console.cloud.google.com/auth/clients".to_owned()),
+        "gmailApi" => Ok(format!("{ENABLE_API}gmail.googleapis.com")),
+        "calendarApi" => Ok(format!("{ENABLE_API}calendar-json.googleapis.com")),
+        "driveApi" => Ok(format!("{ENABLE_API}drive.googleapis.com")),
         "discordInvite" => application
             .filter(|id| is_discord_id(id))
             .map(|id| {
@@ -1600,6 +1613,26 @@ mod tests {
         assert_eq!(address("releases").unwrap(), "https://github.com/NickSanft/MisterFritz/releases");
         assert_eq!(address("gw2Keys").unwrap(), page("gw2Keys", None).unwrap());
         assert!(address("discordInvite").is_err());
+        assert_eq!(address("googlePersonal").unwrap(), page("googlePersonal", None).unwrap());
+    }
+
+    /// Settings › Google's pages: the README's two, and Google Cloud's for
+    /// a client and the three APIs, as Google's own guides link them.
+    #[test]
+    fn googles_pages_are_the_readmes_and_google_clouds() {
+        for (which, url) in [
+            ("googleGuards", "https://github.com/NickSanft/MisterFritz#google-read-only-yours-alone"),
+            ("googleOwnBrain", "https://github.com/NickSanft/MisterFritz#signing-in-to-google"),
+            ("googlePersonal", "https://console.cloud.google.com/auth/overview/personal"),
+            ("googleStart", "https://console.cloud.google.com/auth/overview"),
+            ("googleAudience", "https://console.cloud.google.com/auth/audience"),
+            ("googleClients", "https://console.cloud.google.com/auth/clients"),
+            ("gmailApi", "https://console.cloud.google.com/apis/enableflow;apiid=gmail.googleapis.com"),
+            ("calendarApi", "https://console.cloud.google.com/apis/enableflow;apiid=calendar-json.googleapis.com"),
+            ("driveApi", "https://console.cloud.google.com/apis/enableflow;apiid=drive.googleapis.com"),
+        ] {
+            assert_eq!(page(which, None).as_deref(), Ok(url), "{which}");
+        }
     }
 
     #[test]

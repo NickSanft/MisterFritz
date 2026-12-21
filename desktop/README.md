@@ -513,6 +513,31 @@ section says so and takes no key. The root README's
 [Guild Wars 2 accounts](../README.md#guild-wars-2-accounts) says what is
 kept and where Fritz uses it.
 
+Settings › Google gives the brain he runs what it reads your Gmail, Drive
+and Google Calendar with, a row at a time, each greyed until the one before
+is done (plan 25). *His Google parts* fetches workspace-mcp and all it needs
+([`google_parts.rs`](src-tauri/src/google_parts.rs)): about 45 MB from
+PyPI, once, each wheel checked against the size and SHA-256 pinned in
+[`google-assets.json`](google-assets.json), and about 196 MB unpacked in
+`google\`. *Stop* ends a fetch at its next piece (on a connection that has
+stalled, once Windows gives up on it, within a minute), keeping the wheels
+it has whole, and *Fetch them* goes on from there. *Remove* deletes them,
+asked first, and he can't read Google until they are fetched again; it is
+offered for what a stopped or failed fetch left too, and for older packages
+after an update. If it says
+they couldn't be moved aside, his brain is reading Google with them at that
+moment: try again a moment later. *Your Google client* then walks through
+making one in Google Cloud in Personal mode, a button for each page, with
+the External way folded away for an account that can't make a personal app.
+It takes the `client_secret_….json` Google offers (only its ID and secret
+are read from it), or the two pasted, and your Google address, and puts them
+in his `.env` as `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` and
+`GOOGLE_USER_EMAIL` ([`google.rs`](src-tauri/src/google.rs)). The secret is
+shown only by its last four characters, as Google shows it. Signing in, and
+the switch that lets him read, come next. For a brain you run yourself the
+section points to the README's `python scripts/setup.py --google`, on the
+computer that runs it.
+
 A new `brain.clientId` is a new desk to the brain, and an unlinked one.
 What an unlinked desk learned stays under its old id. What a linked one
 learned is under your identity: put the new id on the desk's side of its
