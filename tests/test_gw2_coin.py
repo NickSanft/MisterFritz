@@ -24,6 +24,7 @@ _SELL = [AIMessage(content="", tool_calls=[{"name": "gw2_trading_post", "args": 
          ToolMessage(content=_LISTED, name="gw2_trading_post", tool_call_id="c1")]
 _SLIP = "[mood:dry] 25 Globs of Ectoplasm at 27 silver, and 10 Vials of Powerful Blood at 10 silver each, sir."
 _RIGHT = "[mood:dry] 25 Globs of Ectoplasm at 27 silver, and 10 Vials of Powerful Blood at 4 gold, 10 silver each."
+_MISCOUNT = "[mood:dry] 40 Globs of Ectoplasm at 27 silver, and 10 Vials of Powerful Blood at 4 gold, 10 silver each."
 
 
 class TestUnshown(unittest.TestCase):
@@ -41,6 +42,41 @@ class TestUnshown(unittest.TestCase):
         self.assertEqual(unshown("12,5 or v.5 or 12.", [self.BOX]), [])
         self.assertEqual(unshown("1,2345", ["1,234"]), [])            # no figure begins in another
         self.assertEqual(unshown("", [self.BOX]), [])
+
+
+class TestUnsourcedCounts(unittest.TestCase):
+    """A count no tool gave (the owner's checks, 20 December: told of 52
+    Mystic Clovers held of the 77 Wages of Stars takes, Gemma 4 said 197
+    were still needed, of "250 required")."""
+    PLAN = ("What Wages of Stars takes, beyond what you hold:\n"
+            "- 25 Mystic Clover (77 needed; 52 held)\n- 250 Glob of Ectoplasm (250 needed; 0 held)")
+
+    def test_the_clovers(self):
+        counts = gw2_tools.unsourced_counts
+        said = ("You still require 197 Mystic Clovers. That is the difference between the 250 required and "
+                "the 52 you currently hold.")
+        self.assertEqual(counts(said, [self.PLAN]), ["197"])
+        self.assertEqual(counts(said, ["- 25 Mystic Clover (77 needed; 52 held)"]), ["197", "250"])
+        self.assertEqual(counts("25 more Mystic Clovers: you hold 52 of the 77.", [self.PLAN]), [])
+
+    def test_worked_out_on_one_line(self):
+        counts = gw2_tools.unsourced_counts
+        self.assertEqual(counts("You need 25 more.", ["77 needed; 52 held"]), [])       # 77 less 52
+        self.assertEqual(counts("129 in all.", ["77 needed; 52 held"]), [])              # added
+        self.assertEqual(counts("You need 25 more.", ["77 needed", "52 held"]), ["25"])  # not across lines
+        self.assertEqual(counts("You need 25 more.", ["77 needed\n52 held"]), ["25"])
+
+    def test_what_is_no_count_of_its_own(self):
+        counts = gw2_tools.unsourced_counts
+        source = ["Your 3 characters"]
+        self.assertEqual(counts("9 characters, 4.5 hours", source), [])                  # under COUNT_LEAST
+        self.assertEqual(counts("After the 15% fee, or 10 per cent, at 6:37 PM", source), [])
+        self.assertEqual(counts("250 gold and 12 silver", source), [])                   # unsourced_coin's
+        self.assertEqual(counts("In Guild Wars 2, 22 of them; in GW2, 3", source), ["22"])
+        self.assertEqual(counts("25,000 Research Notes, or 25000; 1,920 and 1,920", ["you need 25000"]),
+                         ["1,920"])
+        self.assertEqual(counts("**40** Globs", source), ["40"])
+        self.assertEqual(counts("", source), [])
 
 
 class TestCoinSums(unittest.TestCase):
@@ -295,6 +331,39 @@ class TestTheTurn(_ExecutorCase):
         self.assertEqual(runs.configs[1]["recursion_limit"],
                          min(mister_fritz.AGENT_RECURSION_LIMIT, mister_fritz.ASKED_AGAIN_STEPS))
         self.assertTrue(out["messages"][-1].additional_kwargs.get("gw2"))
+
+    def test_a_count_no_tool_gave_is_asked_again(self):
+        with self.assertLogs(mister_fritz.logger, "WARNING") as logs:
+            runs, out, counted = self.turn(_ends(*_SELL, AIMessage(content=_MISCOUNT)),
+                                           _ends(*_SELL, AIMessage(content=_RIGHT)))
+        self.assertEqual(runs.given[1]["messages"][:-1], _ends(*_SELL)[0][1]["messages"])
+        self.assertEqual(runs.given[1]["messages"][-1], ("user", mister_fritz.GW2_FIGURES.format(figures='"40"')))
+        self.assertEqual(out["messages"][-1].content, mister_fritz.mood_tags.strip_leading(_RIGHT)[1])
+        self.assertIn("agent.gw2_count", counted)
+        self.assertNotIn("agent.gw2_coin", counted)
+        self.assertEqual(logs.output, ["WARNING:mister_fritz:the model gave 1 count(s) no tool gave; asked once more"])
+
+    def test_a_count_and_a_sum_are_asked_together(self):
+        with self.assertLogs(mister_fritz.logger, "WARNING") as logs:
+            runs, _, counted = self.turn(_ends(*_SELL, AIMessage(content="40 Globs, and Vials at 10 silver each.")),
+                                         _ends(*_SELL, AIMessage(content=_RIGHT)))
+        self.assertEqual(runs.given[1]["messages"][-1][1],
+                         mister_fritz.GW2_FIGURES.format(figures='"10 silver" and "40"'))
+        self.assertEqual(logs.output, ["WARNING:mister_fritz:the model gave 1 count(s) and 1 sum(s) of coin no "
+                                       "tool gave; asked once more"])
+        self.assertEqual([c for c in counted if c.startswith("agent.gw2_")], ["agent.gw2_count"])
+
+    def test_a_miscount_asked_again_failing_stands(self):
+        with self.assertLogs(mister_fritz.logger, "WARNING") as logs:
+            runs, out, counted = self.turn(_ends(*_SELL, AIMessage(content=_MISCOUNT)), RuntimeError("ollama down"))
+        self.assertEqual(out["messages"][-1].content, mister_fritz.mood_tags.strip_leading(_MISCOUNT)[1])
+        self.assertIn("agent.gw2_count_failed", counted)
+        self.assertIn("asking again failed (RuntimeError); the reply stands", logs.output[-1])
+
+    def test_counts_only_after_a_gw2_tool(self):
+        runs, _, counted = self.turn(_ends(AIMessage(content="I counted 40 sheep.")), said="Good evening!", ran=False)
+        self.assertEqual(len(runs.given), 1)
+        self.assertNotIn("agent.gw2_count", counted)
 
     def test_each_named(self):
         with self.assertLogs(mister_fritz.logger, "WARNING") as logs:

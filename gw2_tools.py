@@ -378,6 +378,41 @@ def unshown(said: str, sources) -> list[str]:
     return made_up
 
 
+# A count no tool gave (unsourced_counts) is one of at least this: a smaller
+# one is as often his own count of what he was shown (the characters named,
+# the lines of an answer).
+COUNT_LEAST = 10
+_A_TIME = re.compile(r"\b\d{1,2}:\d{2}\b")
+_A_SHARE = re.compile(r"(?<![\d.,])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:%|per ?cent\b)", re.IGNORECASE)
+
+
+def unsourced_counts(said: str, sources) -> list[str]:
+    """The counts `said` gives that none of `sources` does, in order, once
+    each: figures of COUNT_LEAST or more, outside a sum of coin
+    (unsourced_coin has those), a share ("15%") and a time of day, that no
+    source gives (commas aside) nor works out on one of its lines, two of
+    the line's figures added or one taken from another ("25 more" of "77
+    needed; 52 held"). The 2 of Guild Wars 2 is none. Told of 52 Mystic
+    Clovers held of the 77 Wages of Stars takes, Gemma 4 said 197 were
+    still needed, "the difference between the 250 required and the 52 you
+    currently hold" (the owner's checks, 20 December)."""
+    theirs: set[float] = set()
+    for source in sources:
+        for line in (source or "").splitlines():
+            figures = [float(f.replace(",", "")) for f in _FIGURE.findall(line)]
+            theirs.update(figures)
+            for a, b in itertools.combinations(figures, 2):
+                theirs.update((a + b, abs(a - b)))
+    rest = re.sub(r"[*_`]+", "", _THE_GAME_2.sub(" ", said or ""))
+    rest = _A_TIME.sub(" ", _A_SHARE.sub(" ", _COIN_SUM.sub(" ", rest)))
+    made_up: list[str] = []
+    for figure in _FIGURE.findall(rest):
+        if float(figure.replace(",", "")) >= COUNT_LEAST and float(figure.replace(",", "")) not in theirs \
+                and figure not in made_up:
+            made_up.append(figure)
+    return made_up
+
+
 def unsourced_coin(said: str, sources) -> list[str]:
     """The sums of coin `said` gives that none of `sources` does, nor is
     worked out from them, in order, once each. Worked out: so many of one

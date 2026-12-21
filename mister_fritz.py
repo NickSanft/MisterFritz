@@ -958,6 +958,13 @@ GW2_UNTOOLED = ("(A note from the system, not the person: you answered without c
 GW2_COIN = ("(A note from the system, not the person: your answer gave {sums}, which no tool's answer gives, "
             "nor anything said. Answer again as if for the first time, from what the tools said, each sum of "
             "coin whole as they wrote it, and say nothing of this note nor of any answer before.)")
+# As GW2_COIN, for a reply that gave a count no tool's answer gives
+# (gw2_tools.unsourced_counts): {figures} names each, quoted, its sums of
+# coin no tool gave among them.
+GW2_FIGURES = ("(A note from the system, not the person: your answer gave {figures}, which no tool's answer "
+               "gives, nor anything said. Answer again as if for the first time, from what the tools said, each "
+               "count and each sum of coin as they wrote it, and say nothing of this note nor of any answer "
+               "before.)")
 
 
 def _gw2_parts(found) -> str:
@@ -998,6 +1005,13 @@ def _unsourced_coin(final_state) -> list[str]:
     (gw2_tools.unsourced_coin)."""
     shown = _what_it_was_shown(final_state)
     return [] if shown is None else gw2_tools.unsourced_coin(*shown)
+
+
+def _unsourced_counts(final_state) -> list[str]:
+    """The counts in that reply that nothing it was shown gives
+    (gw2_tools.unsourced_counts)."""
+    shown = _what_it_was_shown(final_state)
+    return [] if shown is None else gw2_tools.unsourced_counts(*shown)
 
 
 def _unshown(final_state) -> list[str]:
@@ -1714,20 +1728,30 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # words (gpt-oss may end a turn so), the reply stands, and is shown as
     # it was written. Once a turn, after no other asking again; not on a
     # turn stopped (a turn cut short is one).
+    # So too a count no tool gave (gw2_tools.unsourced_counts: told of 52
+    # Mystic Clovers held of 77 needed, Gemma 4 said 197 more were needed),
+    # asked with GW2_FIGURES, its sums of coin among the figures named.
     stopped = cancel_event is not None and cancel_event.is_set()
-    wrong = ([] if asked_again or gw2_asked_again or stopped or bound_hit or not turn_flags.gw2_ran
-             else _unsourced_coin(final_state))
-    if wrong:
-        METRICS.increment("agent.gw2_coin")
-        logger.warning("the model gave %d sum(s) of coin no tool gave; asked once more", len(wrong))
+    checked = not (asked_again or gw2_asked_again or stopped or bound_hit or not turn_flags.gw2_ran)
+    wrong = _unsourced_coin(final_state) if checked else []
+    counts = _unsourced_counts(final_state) if checked else []
+    if wrong or counts:
+        kind = "count" if counts else "coin"
+        METRICS.increment(f"agent.gw2_{kind}")
+        if counts:
+            logger.warning("the model gave %d count(s)%s no tool gave; asked once more", len(counts),
+                           f" and {len(wrong)} sum(s) of coin" if wrong else "")
+        else:
+            logger.warning("the model gave %d sum(s) of coin no tool gave; asked once more", len(wrong))
         before = final_state
         beneath = None if turn_flags.gw2_beneath is None else list(turn_flags.gw2_beneath)
         segments.clear()
         emitter.flush()                  # its tail is the reply's, and waits with it
         dropped = held.drop() if held is not None else []
         try:
-            run({"messages": [*final_state["messages"][:-1],
-                              ("user", GW2_COIN.format(sums=" and ".join(f'"{s}"' for s in wrong)))]},
+            note = (GW2_FIGURES.format(figures=" and ".join(f'"{s}"' for s in [*wrong, *counts])) if counts
+                    else GW2_COIN.format(sums=" and ".join(f'"{s}"' for s in wrong)))
+            run({"messages": [*final_state["messages"][:-1], ("user", note)]},
                 {**agent_config, "recursion_limit": min(AGENT_RECURSION_LIMIT, ASKED_AGAIN_STEPS)})
         except Exception as e:
             logger.warning("asking again failed (%s); the reply stands", type(e).__name__)
@@ -1737,7 +1761,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
             if stands:
                 logger.warning("asking again brought no words; the reply stands")
         if stands:
-            METRICS.increment("agent.gw2_coin_failed")
+            METRICS.increment(f"agent.gw2_{kind}_failed")
             final_state = before
             turn_flags.gw2_beneath = beneath
             emitter.flush()              # what the run asked again began, its tail too...
