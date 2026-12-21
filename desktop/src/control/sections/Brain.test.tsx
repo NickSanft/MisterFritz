@@ -370,8 +370,41 @@ describe("Settings › Brain", () => {
       expect(his.view.queryByLabelText("His brain's address")).toBeNull();
       expect(his.view.queryByLabelText("His token")).toBeNull();
       expect(his.view.getByText("Connected")).toBeInTheDocument();
+      // Stopping his brain is asked first (plan 22, R8): Keep it, or Esc,
+      // leaves him run by Fritz, the focus back on the choice.
       fireEvent.click(choice(his.view, "One I run myself"));
+      expect(setHosted.mock.calls).toEqual([[true]]);
+      const asked = his.view.getByRole("group", { name: "Leave his brain to you?" });
+      expect(asked).toHaveAccessibleDescription(/stops, and his Discord bot with it/);
+      expect(document.activeElement).toBe(his.view.getByRole("button", { name: "Keep it" }));
+      fireEvent.click(his.view.getByRole("button", { name: "Keep it" }));
+      expect(his.view.queryByRole("group", { name: "Leave his brain to you?" })).toBeNull();
+      expect(document.activeElement).toBe(choice(his.view, "Here, run by Fritz"));
+      fireEvent.keyDown(choice(his.view, "Here, run by Fritz"), { key: "ArrowRight" });
+      expect(setHosted.mock.calls).toEqual([[true]]);
+      fireEvent.keyDown(his.view.getByRole("button", { name: "Keep it" }), { key: "Escape" });
+      expect(his.view.queryByRole("group", { name: "Leave his brain to you?" })).toBeNull();
+      expect(document.activeElement).toBe(choice(his.view, "Here, run by Fritz"));
+      expect(setHosted.mock.calls).toEqual([[true]]);
+      // Switch does it, the focus back on the choice.
+      fireEvent.click(choice(his.view, "One I run myself"));
+      fireEvent.click(his.view.getByRole("button", { name: "Switch" }));
       expect(setHosted.mock.calls).toEqual([[true], [false]]);
+      expect(his.view.queryByRole("group", { name: "Leave his brain to you?" })).toBeNull();
+      expect(document.activeElement).toBe(choice(his.view, "Here, run by Fritz"));
+    });
+
+    it("asked while Fritz ran it, isn't asked again once it was the owner's since", () => {
+      const [now, setNow] = createSignal<BrainHost>(host("running"));
+      const view = render(() => (
+        <Brain url={URL} link={link("online")} avatar={SHOWN} tokenPresent setUrl={vi.fn()} saveToken={vi.fn()}
+          reconnect={vi.fn()} ask={vi.fn()} host={now()} setHosted={vi.fn()} />
+      ));
+      fireEvent.click(view.getByRole("radio", { name: "One I run myself" }));
+      expect(view.getByRole("group", { name: "Leave his brain to you?" })).toBeInTheDocument();
+      setNow({ ...host("running"), hosted: false, state: "off", url: null });
+      setNow(host("running"));
+      expect(view.queryByRole("group", { name: "Leave his brain to you?" })).toBeNull();
     });
 
     it("says how the brain Fritz runs stands, and offers its log and a restart", () => {

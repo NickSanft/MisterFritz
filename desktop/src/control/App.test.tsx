@@ -859,6 +859,8 @@ describe("the first run in the control window", () => {
       throw "This Fritz came without a brain to run";
     };
     fireEvent.click(choice("One I run myself"));
+    // Asked first (plan 22, R8).
+    fireEvent.click(view.getByRole("button", { name: "Switch" }));
     await waitFor(() => expect(view.container.querySelector(".problem")).toHaveTextContent(
       "Couldn't leave his brain to you: This Fritz came without a brain to run",
     ));
@@ -996,6 +998,8 @@ describe("the first run in the control window", () => {
     await waitFor(() => expect(asked("open_folder").map((c) => c.args)).toEqual([{ which: "documents" }]));
     // Left to the owner, nothing would show that could stop his models.
     fireEvent.click(view.getByRole("radio", { name: "One I run myself" }));
+    expect(asked("set_brain_hosted")).toEqual([]);
+    fireEvent.click(view.getByRole("button", { name: "Switch" }));
     await waitFor(() => expect(asked("set_brain_hosted")).toHaveLength(1));
     expect(asked("stop_setup_models")).toEqual([]);
     emit("setup:models", downloading);
@@ -1004,6 +1008,9 @@ describe("the first run in the control window", () => {
     await waitFor(() => expect(asked("set_brain_hosted")).toHaveLength(2));
     expect(asked("stop_setup_models")).toEqual([]);
     fireEvent.click(view.getByRole("radio", { name: "One I run myself" }));
+    // Not until it is said to switch: his models go on coming meanwhile.
+    expect(asked("stop_setup_models")).toEqual([]);
+    fireEvent.click(view.getByRole("button", { name: "Switch" }));
     await waitFor(() => expect(asked("stop_setup_models")).toHaveLength(1));
     const reads = asked("setup_status").length;
     answers.brain_host_status = () => ({ ...none, available: true });

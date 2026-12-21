@@ -81,7 +81,7 @@ export function HisSetup(props: {
       </Switch>
       <h3 class="part">What he knows of you</h3>
       <p class="part-desc">Each is kept as you choose it, and he starts again with it, which takes a few seconds.</p>
-      <You setup={setup} keyGoes="Settings › Guild Wars 2 takes it." />
+      <You setup={setup} keyGoes="Settings › Guild Wars 2 takes it." host={props.brain.host} />
       <h3 class="part">His things</h3>
       <div class="panel">
         <Row title="His documents" desc="What you put in this folder, he reads, and can find again when you ask.">

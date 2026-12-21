@@ -9,8 +9,8 @@
  * he learned of them at this desk goes to that account. So a number typed by
  * hand is asked about once more, and what he learned goes along only once.
  */
-import { createSignal, For, onMount, Show, Switch, Match, type JSX } from "solid-js";
-import { Row } from "../layout";
+import { createEffect, createSignal, For, on as whenever, onMount, Show, Switch, Match, type JSX } from "solid-js";
+import { Confirm, Row } from "../layout";
 import type { Bot, Failed } from "../setup";
 import type { SetupStore } from "../setupStore";
 import { INTENT_OFF, isDiscordId, learnedLine, ownerLine } from "../setupView";
@@ -37,12 +37,17 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
   const [another, setAnother] = createSignal(false);
   /** The owner isn't who Discord says the bot's is. */
   const [notThem, setNotThem] = createSignal(false);
+  /** Asking whether to forget his bot's token (plan 22, R8). */
+  const [forgetting, setForgetting] = createSignal(false);
+  let forgetButton: HTMLButtonElement | undefined;
   const [id, setId] = createSignal("");
   /** The number typed, to be looked at once more. */
   const [sure, setSure] = createSignal(false);
 
   const status = () => setup.status();
   const has = () => status()?.token === "yes" && !another();
+  // Asked of the bot he had: with a bot or none since, it isn't asked.
+  createEffect(whenever(has, () => setForgetting(false), { defer: true }));
   const his = () => status()?.bot ?? null;
   let tokenField: HTMLInputElement | undefined;
   let idField: HTMLInputElement | undefined;
@@ -128,8 +133,10 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
     });
   const forget = () =>
     during(async () => {
-      setRefused(await setup.forget());
-      tokenField?.focus();
+      const no = await setup.forget();
+      setRefused(no);
+      // Forgotten, the token is asked for; not, the focus stays on Forget.
+      if (!no) tokenField?.focus();
     });
   const open = async (page: "discordApplications" | "discordInvite"): Promise<void> => {
     setRefused(null);
@@ -333,7 +340,7 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
           desc={
             busy() && !his()
               ? "Asking Discord which…"
-              : "Its token is sealed on this PC. Forgotten here, it still works elsewhere, until you press Reset Token on Discord's page."
+              : "Its token is sealed on this PC."
           }
           alert={failed()?.say ?? (his() && !his()!.messageContent ? INTENT_OFF : null)}
         >
@@ -363,11 +370,41 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
             >
               Use another
             </button>
-            <button type="button" class="btn btn-danger" aria-disabled={busy() || undefined} onClick={() => void forget()}>
-              Forget it
-            </button>
           </div>
         </Row>
+        <Show
+          when={forgetting()}
+          fallback={
+            <Row title="Forget his bot" desc="He leaves Discord. Its token still works elsewhere, until you press Reset Token on Discord's page.">
+              <button
+                ref={forgetButton}
+                type="button"
+                class="btn btn-danger"
+                aria-disabled={busy() || undefined}
+                onClick={() => !busy() && setForgetting(true)}
+              >
+                Forget it
+              </button>
+            </Row>
+          }
+        >
+          <Confirm
+            title={`Forget ${his()?.bot ?? "his bot"}?`}
+            desc="He leaves Discord at once, and its token is taken off this PC. To have him back, you paste a token again. Until you press Reset Token on Discord's page, this one still works elsewhere."
+            keep="Keep it"
+            act="Forget it"
+            danger
+            onKeep={() => {
+              setForgetting(false);
+              forgetButton?.focus();
+            }}
+            onAct={() => {
+              setForgetting(false);
+              forgetButton?.focus();
+              void forget();
+            }}
+          />
+        </Show>
         <Row title="His owner there" desc={ownerLine(status()?.owner ?? null, his())} />
         {/* Started again with his token, he may say here that he can't sign in. */}
         <HowHeStands {...props.brain} />

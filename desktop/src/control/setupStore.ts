@@ -39,7 +39,9 @@ export interface SetupStore {
   forget(): Promise<string | null>;
   open(page: Page): Promise<string | null>;
   /** Set one of his settings; null once it is, else why it isn't. One after
-   * another, in the order they were chosen. */
+   * another, in the order they were chosen; one with a newer choice of the
+   * same setting queued behind it is passed over (null), since each starts
+   * his brain again (plan 22, R9). */
   choose(choice: Choice): Promise<string | null>;
   /** Once the last of them is kept, or refused, and read back. */
   settled(): Promise<unknown>;
@@ -82,6 +84,9 @@ export function createSetup(): SetupStore {
    * was chosen last is what stays. */
   let choosing: Promise<unknown> = Promise.resolve();
   let settled: Promise<unknown> = choosing;
+  /** Each setting's newest choice, by its count. */
+  const newest = new Map<string, number>();
+  let chosen = 0;
   let looking: Promise<void> | null = null;
   let asking: Promise<void> | null = null;
 
@@ -178,7 +183,9 @@ export function createSetup(): SetupStore {
     },
     open: (page) => done(() => openPage(page)),
     choose: (choice) => {
-      const mine = choosing.then(() => done(() => chooseSetting(choice)));
+      const [setting, count] = [Object.keys(choice)[0] ?? "", (chosen += 1)];
+      newest.set(setting, count);
+      const mine = choosing.then(() => (newest.get(setting) === count ? done(() => chooseSetting(choice)) : null));
       choosing = mine;
       const whole = mine.then(async (why) => {
         await read();

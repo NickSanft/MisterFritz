@@ -9,11 +9,11 @@
  * what each answer says. The first run has the same rows as a step (plan 19,
  * I5), with how a key is made.
  */
-import { createEffect, createMemo, createSignal, on, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, on, Show, type JSX } from "solid-js";
 import { privateUrl, type LinkStatus } from "../../shared/companion";
 import { GW2_KEY_MAX, type Gw2Action } from "../../shared/protocol";
 import type { Gw2Answer } from "../api";
-import { Row, Section } from "../layout";
+import { Confirm, Row, Section } from "../layout";
 import { GW2_PERMISSIONS } from "../setup";
 
 /** A Guild Wars 2 API key, its white space aside: 8-4-4-4-20-4-4-4-12 hex
@@ -83,6 +83,10 @@ function Gw2Rows(props: Gw2Props): JSX.Element {
   const [busy, setBusy] = createSignal(false);
   const [answer, setAnswer] = createSignal<Gw2Answer | null>(null);
   const [why, setWhy] = createSignal<string | null>(null);
+  /** Asking whether to forget the key he holds (plan 22, R8). */
+  const [forgetting, setForgetting] = createSignal(false);
+  let keyField: HTMLInputElement | undefined;
+  let forgetButton: HTMLButtonElement | undefined;
 
   // A memo: Settings hands over a new link object on each focus and each
   // report, and only his connecting again should ask what he holds.
@@ -165,6 +169,7 @@ function Gw2Rows(props: Gw2Props): JSX.Element {
       <Row title="Give him a key" desc={keyDesc()}>
         <div class="row-line">
           <input
+            ref={keyField}
             type="password"
             class="field mono gw2-key"
             value={key()}
@@ -187,14 +192,43 @@ function Gw2Rows(props: Gw2Props): JSX.Element {
           </button>
         </div>
       </Row>
-      <Row
-        title="Forget it"
-        desc="He deletes the key he holds. Only deleting it at account.arena.net/applications revokes it."
+      <Show
+        when={forgetting()}
+        fallback={
+          <Row
+            title="Forget it"
+            desc="He deletes the key he holds. Only deleting it at account.arena.net/applications revokes it."
+          >
+            <button
+              ref={forgetButton}
+              type="button"
+              class="btn btn-danger"
+              disabled={!forgettable()}
+              onClick={() => forgettable() && setForgetting(true)}
+            >
+              Forget
+            </button>
+          </Row>
+        }
       >
-        <button type="button" class="btn btn-danger" disabled={!forgettable()} onClick={() => void run("forget")}>
-          Forget
-        </button>
-      </Row>
+        <Confirm
+          title="Forget your key?"
+          desc="He deletes the key he holds, and can't look at your account until you give him one again. Only deleting it at account.arena.net/applications revokes it."
+          keep="Keep it"
+          act="Forget"
+          danger
+          onKeep={() => {
+            setForgetting(false);
+            forgetButton?.focus();
+          }}
+          onAct={() => {
+            setForgetting(false);
+            // Where a key goes next, while he forgets this one.
+            keyField?.focus();
+            if (forgettable()) void run("forget");
+          }}
+        />
+      </Show>
     </>
   );
 }

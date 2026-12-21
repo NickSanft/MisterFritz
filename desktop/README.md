@@ -344,7 +344,10 @@ brain's own `setup_steps.py`, as the terminal wizard does:
 
 - **Where his brain runs.** Here, run by Fritz, unless this desk has a token
   already or a brain answers on port 8001: then *One I run myself*, until you
-  say otherwise. Fritz starts it as you press *Continue*.
+  say otherwise. Fritz starts it as you press *Continue*. In Settings,
+  leaving it to you asks first, in place of the choice (*Keep it* or
+  *Switch*, Esc keeping it), since it stops his brain, his bot and any
+  download (plan 22, R8).
 - **Fetch his models.** It looks for Ollama, again every few seconds for two
   minutes and whenever you come back to the window, and at your graphics
   card's memory. It advises Gemma 4 (`gemma4-fritz`, its thinking off)
@@ -366,9 +369,16 @@ brain's own `setup_steps.py`, as the terminal wizard does:
   kept for the desk before is moved to you the next time it starts, after a
   copy beside its folder (`before-link-1`), by `merge_identity.py`. If that
   fails, it starts all the same, and it is tried again at the next two
-  starts.
+  starts. *Forget it*, on a row of its own, asks first, as leaving his
+  brain does.
 - **Tell him about you.** Each of these is kept in his `.env` as you choose
-  it, and he is started again to read it:
+  it, and he is started again to read it; in Settings a row under them
+  says so, then for ten seconds that he is back, or why not (plan 22, R9).
+  A time zone reached with the keys that move the closed list is kept on
+  Enter, on leaving the list, or 1.5 seconds after the last key (Esc
+  before then puts his own back), so
+  he isn't started again for each zone passed; and of two changes of one
+  setting waiting their turn, only the newer is made:
   - *Time zone*, this PC's unless you pick another (`SCHEDULE_TIMEZONE`).
   - *His weather*: the town it is for, which he finds by asking
     [Open-Meteo](https://open-meteo.com/), whom he has the weather from, only
@@ -469,7 +479,8 @@ there), and what an unlinked desk leaves behind, so link the desk before you
 talk to him there.
 
 Settings › Guild Wars 2 gives the brain your Guild Wars 2 API key, shows
-the one it holds (only its last four characters), or deletes it, for the
+the one it holds (only its last four characters), or deletes it (asked
+first, as Discord's *Forget it* is), for the
 desk's identity: for you, once the desk is linked to you, so a key you
 registered on Discord shows there too. It asks through his window, as Ask
 does, and is no turn: nothing of it reaches his bubble, his memory or his

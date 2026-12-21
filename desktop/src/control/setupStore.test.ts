@@ -204,7 +204,7 @@ describe("the setup store", () => {
     const first = later();
     shell.answers.setup_choose = () => first.promise;
     const one = s.choose({ unit: "celsius" });
-    const two = s.choose({ unit: "fahrenheit" });
+    const two = s.choose({ gw2: false });
     await settle();
     // The second waits: what is chosen last is what stays.
     expect(asked("setup_choose").map((c) => c.args)).toEqual([{ choice: { unit: "celsius" } }]);
@@ -214,7 +214,7 @@ describe("the setup store", () => {
     first.answer(null);
     expect(await one).toBeNull();
     expect(await two).toBe("His settings file couldn't be changed.");
-    expect(asked("setup_choose").map((c) => c.args)).toEqual([{ choice: { unit: "celsius" } }, { choice: { unit: "fahrenheit" } }]);
+    expect(asked("setup_choose").map((c) => c.args)).toEqual([{ choice: { unit: "celsius" } }, { choice: { gw2: false } }]);
     // Settled once the last is kept and read back, whichever it is.
     const slow = later();
     shell.answers.setup_choose = () => null;
@@ -232,6 +232,29 @@ describe("the setup store", () => {
     shell.answers.setup_status = () => done;
     expect(await s.choose({ gw2: true })).toBeNull();
     expect(s.status()?.choices).toEqual(done.choices);
+  });
+
+  it("passes over a choice of a setting chosen again before it was sent, since each starts him again", async () => {
+    const s = createSetup();
+    const first = later();
+    shell.answers.setup_choose = () => first.promise;
+    const one = s.choose({ timeZone: "Europe/Paris" });
+    await settle();
+    const two = s.choose({ timeZone: "Europe/Oslo" });
+    const three = s.choose({ unit: "celsius" });
+    const four = s.choose({ timeZone: "Asia/Tokyo" });
+    shell.answers.setup_choose = () => null;
+    first.answer(null);
+    // Passed over, it says nothing went wrong: the newer one is kept.
+    expect(await Promise.all([one, two, three, four])).toEqual([null, null, null, null]);
+    expect(asked("setup_choose").map((c) => c.args)).toEqual([
+      { choice: { timeZone: "Europe/Paris" } },
+      { choice: { unit: "celsius" } },
+      { choice: { timeZone: "Asia/Tokyo" } },
+    ]);
+    // Chosen once more after the rest, it is sent again.
+    expect(await s.choose({ timeZone: "Europe/Oslo" })).toBeNull();
+    expect(asked("setup_choose").at(-1)?.args).toEqual({ choice: { timeZone: "Europe/Oslo" } });
   });
 
   it("finds a town, or says why not", async () => {

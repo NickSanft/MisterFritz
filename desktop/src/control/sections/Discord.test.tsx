@@ -344,18 +344,44 @@ describe("the step, once he has a bot", () => {
     expect(button("Invite him")).toBeInTheDocument();
   });
 
-  it("forgets it on a click, and says if it can't", async () => {
+  it("forgets it once asked again, and says if it can't", async () => {
     const { store, setStatus, button, token, view } = mount(YES);
     await settle();
     expect(view.getByText(/until you press Reset Token/)).toBeInTheDocument();
+    // On a row of its own, away from Use another, and asked first (plan
+    // 22, R8): Keep it, or Esc, forgets nothing.
+    expect(button("Forget it").closest(".row")).not.toBe(button("Use another").closest(".row"));
+    fireEvent.click(button("Forget it"));
+    const asked = () => view.queryByRole("group", { name: /^Forget .+\?$/ });
+    expect(asked()).toHaveAccessibleDescription(/He leaves Discord at once/);
+    expect(document.activeElement).toBe(button("Keep it"));
+    fireEvent.click(button("Keep it"));
+    expect(asked()).toBeNull();
+    expect(document.activeElement).toBe(button("Forget it"));
+    fireEvent.click(button("Forget it"));
+    fireEvent.keyDown(button("Keep it"), { key: "Escape" });
+    expect(asked()).toBeNull();
+    expect(store.forget).not.toHaveBeenCalled();
     store.forget.mockResolvedValueOnce("It can't be deleted.");
     fireEvent.click(button("Forget it"));
+    fireEvent.click(button("Forget it"));
+    // The focus on Forget meanwhile, and after, as it can't be.
+    expect(document.activeElement).toBe(button("Forget it"));
     await settle();
     expect(view.getByRole("alert")).toHaveTextContent("It can't be deleted.");
+    expect(document.activeElement).toBe(button("Forget it"));
+    // Asked of the bot he had, it isn't asked again after Use another.
+    fireEvent.click(button("Forget it"));
+    fireEvent.click(button("Use another"));
+    fireEvent.click(button("Keep his bot"));
+    await settle();
+    expect(asked()).toBeNull();
+    expect(button("Forget it")).toBeInTheDocument();
     store.forget.mockImplementationOnce(async () => {
       setStatus(NO);
       return null;
     });
+    fireEvent.click(button("Forget it"));
     fireEvent.click(button("Forget it"));
     await settle();
     expect(document.activeElement).toBe(token());

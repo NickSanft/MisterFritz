@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
+import fixture from "../../avatar/wire.fixture.json";
+import type { BrainHost } from "../api";
 import type { Choices, Failed, Place } from "../setup";
 import { DONE, fakeSetup, PARIS, STATUS } from "../setupFake";
-import { You } from "./You";
+import { BACK_MS, You, ZONE_REST_MS } from "./You";
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const TEXAS: Place = { name: "Paris, Texas, United States", latitude: 33.66, longitude: -95.56 };
@@ -75,6 +78,109 @@ describe("what he knows of his owner", () => {
       fireEvent.change(zone(), { target: { value: "Asia/Tokyo" } });
       await settle();
       expect(alert("Time zone")).toBeNull();
+    });
+
+    it("arrowed through on the closed list, is kept once the keys rest, not each zone passed (plan 22, R9)", () => {
+      vi.useFakeTimers();
+      try {
+        const { store, zone } = mount();
+        for (const value of ["Europe/Oslo", "Europe/Paris", "Europe/Prague"]) {
+          fireEvent.keyDown(zone(), { key: "ArrowDown" });
+          fireEvent.change(zone(), { target: { value } });
+        }
+        expect(store.choose).not.toHaveBeenCalled();
+        expect(zone().value).toBe("Europe/Prague");
+        vi.advanceTimersByTime(ZONE_REST_MS - 1);
+        expect(store.choose).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1);
+        expect(store.choose.mock.calls).toEqual([[{ timeZone: "Europe/Prague" }]]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("is kept at once on Enter or on leaving the list, put back by Esc, and kept at once when picked with the mouse", async () => {
+      vi.useFakeTimers();
+      try {
+        const { store, zone } = mount({ timeZone: "Europe/Paris" });
+        fireEvent.keyDown(zone(), { key: "ArrowDown" });
+        fireEvent.change(zone(), { target: { value: "Europe/Prague" } });
+        fireEvent.keyDown(zone(), { key: "Enter" });
+        expect(store.choose.mock.calls).toEqual([[{ timeZone: "Europe/Prague" }]]);
+        // Kept already: leaving the list, or the keys resting, sends it no more.
+        fireEvent.blur(zone());
+        await vi.advanceTimersByTimeAsync(ZONE_REST_MS);
+        expect(store.choose).toHaveBeenCalledTimes(1);
+        fireEvent.keyDown(zone(), { key: "ArrowUp" });
+        fireEvent.change(zone(), { target: { value: "Europe/Oslo" } });
+        fireEvent.blur(zone());
+        expect(store.choose).toHaveBeenLastCalledWith({ timeZone: "Europe/Oslo" });
+        await vi.advanceTimersByTimeAsync(0);
+        // Esc before the keys rest: his own again, and nothing sent.
+        fireEvent.keyDown(zone(), { key: "ArrowUp" });
+        fireEvent.change(zone(), { target: { value: "Europe/Rome" } });
+        expect(zone().value).toBe("Europe/Rome");
+        fireEvent.keyDown(zone(), { key: "Escape" });
+        expect(zone().value).toBe("Europe/Paris");
+        await vi.advanceTimersByTimeAsync(ZONE_REST_MS);
+        expect(store.choose).toHaveBeenCalledTimes(2);
+        // Arrowed back to his own: nothing to keep.
+        fireEvent.keyDown(zone(), { key: "ArrowUp" });
+        fireEvent.change(zone(), { target: { value: "Europe/Paris" } });
+        fireEvent.blur(zone());
+        expect(store.choose).toHaveBeenCalledTimes(2);
+        // A key that moves the list, then the mouse: the mouse's pick is
+        // kept at once.
+        fireEvent.keyDown(zone(), { key: "ArrowDown" });
+        fireEvent.pointerDown(zone());
+        fireEvent.change(zone(), { target: { value: "Asia/Tokyo" } });
+        expect(store.choose).toHaveBeenLastCalledWith({ timeZone: "Asia/Tokyo" });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("picked from the opened list, is kept at once, as are keys that move nothing", () => {
+      const { store, zone } = mount({ timeZone: "Europe/Paris" });
+      // Opened by the keys, the list has the rest: no Enter or click is seen here.
+      for (const open of [{ key: "ArrowDown", altKey: true }, { key: "F4" }, { key: " " }]) {
+        fireEvent.keyDown(zone(), open);
+        fireEvent.change(zone(), { target: { value: "Asia/Tokyo" } });
+        expect(store.choose).toHaveBeenLastCalledWith({ timeZone: "Asia/Tokyo" });
+        fireEvent.change(zone(), { target: { value: "Europe/Paris" } });
+        store.choose.mockClear();
+      }
+      // Each key that moves the closed list waits.
+      for (const move of ["ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown", "t"]) {
+        fireEvent.keyDown(zone(), { key: move });
+        fireEvent.change(zone(), { target: { value: "Asia/Tokyo" } });
+        expect(store.choose, move).not.toHaveBeenCalled();
+        fireEvent.keyDown(zone(), { key: "Escape" });
+      }
+    });
+
+    it("chosen back while another is still on its way, is sent too", async () => {
+      const { store, zone } = mount({ timeZone: "Europe/Paris" });
+      const kept = later<string | null>();
+      store.choose.mockReturnValueOnce(kept.promise);
+      fireEvent.change(zone(), { target: { value: "Asia/Tokyo" } });
+      fireEvent.change(zone(), { target: { value: "Europe/Paris" } });
+      expect(store.choose.mock.calls).toEqual([[{ timeZone: "Asia/Tokyo" }], [{ timeZone: "Europe/Paris" }]]);
+      kept.answer(null);
+      await settle();
+    });
+
+    it("arrowed to and left there as Settings closes, is kept", () => {
+      vi.useFakeTimers();
+      try {
+        const { store, zone, view } = mount();
+        fireEvent.keyDown(zone(), { key: "ArrowDown" });
+        fireEvent.change(zone(), { target: { value: "Europe/Prague" } });
+        view.unmount();
+        expect(store.choose.mock.calls).toEqual([[{ timeZone: "Europe/Prague" }]]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("keeps one that the list hasn't got, written into his settings by hand", () => {
@@ -277,6 +383,134 @@ describe("what he knows of his owner", () => {
     // Typing a town is no answer to it.
     fireEvent.input(view.getByLabelText("The town his weather is for"), { target: { value: "Pa" } });
     expect(alert("Units")).toBe("No.");
+  });
+
+  describe("his brain, started again with what was chosen", () => {
+    const { running, failed } = fixture.brainHostSamples as Record<string, BrainHost>;
+    function withHost(start: BrainHost | null) {
+      const [host, setHost] = createSignal<BrainHost | null>(start);
+      const setup = fakeSetup({ status: STATUS });
+      const view = render(() => <You setup={setup.store} keyGoes="" host={host()} />);
+      const said = () => view.queryByText(/^(Starting his brain again…|He's back|His brain isn't running)$/)?.textContent ?? null;
+      const alert = (title: string) =>
+        view.getByText(title, { selector: ".row-title" }).closest(".row")?.querySelector("[role=alert]")?.textContent ?? null;
+      return { ...setup, view, setHost, said, alert };
+    }
+
+    it("says so under the rows while he starts, and when he is back (plan 22, R9)", async () => {
+      const { view, setHost, said } = withHost(running);
+      // Read out as it changes, its first words too: the region is there first.
+      const region = view.container.querySelector(".row-said");
+      expect(region).toHaveAttribute("aria-live", "polite");
+      expect(region).toBeEmptyDOMElement();
+      fireEvent.click(view.getByRole("radio", { name: "°C, km/h" }));
+      // Nothing until it is kept: a refusal would have nothing to take back.
+      expect(said()).toBeNull();
+      await settle();
+      expect(said()).toBe("Starting his brain again…");
+      expect(region).toContainElement(view.getByText("Starting his brain again…"));
+      // Not back before he has gone.
+      setHost({ ...running });
+      expect(said()).toBe("Starting his brain again…");
+      for (const state of ["stopping", "starting"] as const) {
+        setHost({ ...running, state });
+        expect(said()).toBe("Starting his brain again…");
+      }
+      setHost(running);
+      expect(said()).toBe("He's back");
+      // Stopped since by something else (Restart, a crash): no restart of
+      // this row's, and nothing more of it is said.
+      setHost({ ...running, state: "stopping" });
+      expect(said()).toBeNull();
+      setHost(running);
+      expect(said()).toBeNull();
+      // Again, and failed this time: his own words say so, until he is up.
+      fireEvent.click(view.getByRole("switch", { name: "You play Guild Wars 2" }));
+      await settle();
+      expect(said()).toBe("Starting his brain again…");
+      setHost(failed);
+      expect(said()).toBe("His brain isn't running");
+      setHost({ ...running, state: "starting" });
+      expect(said()).toBe("Starting his brain again…");
+      setHost(running);
+      expect(said()).toBe("He's back");
+    });
+
+    it("says he is back for a while only", async () => {
+      vi.useFakeTimers();
+      try {
+        const { view, setHost, said } = withHost(running);
+        fireEvent.click(view.getByRole("radio", { name: "°C, km/h" }));
+        await vi.advanceTimersByTimeAsync(0);
+        setHost({ ...running, state: "stopping" });
+        setHost(running);
+        expect(said()).toBe("He's back");
+        await vi.advanceTimersByTimeAsync(BACK_MS - 1);
+        expect(said()).toBe("He's back");
+        await vi.advanceTimersByTimeAsync(1);
+        expect(said()).toBeNull();
+        // Chosen again before it went: the new restart's, not cut short.
+        fireEvent.click(view.getByRole("radio", { name: "°F, mph" }));
+        await vi.advanceTimersByTimeAsync(0);
+        setHost({ ...running, state: "stopping" });
+        setHost(running);
+        fireEvent.click(view.getByRole("radio", { name: "°C, km/h" }));
+        await vi.advanceTimersByTimeAsync(BACK_MS);
+        expect(said()).toBe("Starting his brain again…");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("kept as he is already going, ends as he is up", async () => {
+      const { view, store, setHost, said } = withHost(running);
+      const kept = later<string | null>();
+      store.choose.mockReturnValueOnce(kept.promise);
+      fireEvent.click(view.getByRole("radio", { name: "°C, km/h" }));
+      // The shell has him go before it answers.
+      setHost({ ...running, state: "stopping" });
+      kept.answer(null);
+      await settle();
+      expect(said()).toBe("Starting his brain again…");
+      setHost({ ...running, state: "starting" });
+      setHost(running);
+      expect(said()).toBe("He's back");
+    });
+
+    it("kept while he is still starting, ends as he is up", async () => {
+      const { view, setHost, said } = withHost({ ...running, state: "starting" });
+      fireEvent.click(view.getByRole("radio", { name: "°C, km/h" }));
+      await settle();
+      expect(said()).toBe("Starting his brain again…");
+      setHost(running);
+      expect(said()).toBe("He's back");
+    });
+
+    it("goes by the newest choice's answer, not an older one refused", async () => {
+      const { view, store, said, alert } = withHost(running);
+      const [one, two] = [later<string | null>(), later<string | null>()];
+      store.choose.mockReturnValueOnce(one.promise).mockReturnValueOnce(two.promise);
+      fireEvent.click(view.getByRole("radio", { name: "°C, km/h" }));
+      fireEvent.click(view.getByRole("switch", { name: "You play Guild Wars 2" }));
+      one.answer("No.");
+      await settle();
+      expect(alert("Units")).toBe("No.");
+      two.answer(null);
+      await settle();
+      expect(said()).toBe("Starting his brain again…");
+    });
+
+    it("says nothing of it without his brain (the first run), nor for a choice refused", async () => {
+      const first = withHost(null);
+      fireEvent.click(first.view.getByRole("radio", { name: "°C, km/h" }));
+      expect(first.said()).toBeNull();
+      first.view.unmount();
+      const { view, store, said } = withHost(running);
+      store.choose.mockResolvedValueOnce("No.");
+      fireEvent.click(view.getByRole("radio", { name: "°C, km/h" }));
+      await settle();
+      expect(said()).toBeNull();
+    });
   });
 
   it("asks nobody anything by itself", async () => {

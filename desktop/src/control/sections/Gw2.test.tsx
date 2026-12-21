@@ -169,6 +169,18 @@ describe("Settings › Guild Wars 2", () => {
     const { view, button } = mount({ ask });
     await settle();
     expect(button("Forget").disabled).toBe(false);
+    // Asked first (plan 22, R8): Keep it, or Esc, forgets nothing.
+    fireEvent.click(button("Forget"));
+    expect(view.getByRole("group", { name: "Forget your key?" })).toHaveAccessibleDescription(/can't look at your account/);
+    expect(document.activeElement).toBe(button("Keep it"));
+    fireEvent.click(button("Keep it"));
+    expect(view.queryByRole("group", { name: "Forget your key?" })).toBeNull();
+    expect(document.activeElement).toBe(button("Forget"));
+    fireEvent.click(button("Forget"));
+    fireEvent.keyDown(button("Keep it"), { key: "Escape" });
+    expect(view.queryByRole("group", { name: "Forget your key?" })).toBeNull();
+    expect(ask).not.toHaveBeenCalledWith("forget", undefined);
+    fireEvent.click(button("Forget"));
     fireEvent.click(button("Forget"));
     await settle();
     expect(ask).toHaveBeenLastCalledWith("forget", undefined);

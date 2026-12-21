@@ -565,6 +565,11 @@ input {
   border-top: 1px solid var(--line);
 }
 
+/* Settings › Brain: how his restart for a choice goes, under the rows. */
+.row + .row-said > .row {
+  border-top: 1px solid var(--line);
+}
+
 /* Settings › Brain, for the one Fritz runs: more panels under the first. */
 .part {
   margin: var(--s5) 0 var(--s2);

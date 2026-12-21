@@ -13,13 +13,13 @@
  * What it says comes from view.ts (`connectionLines`, `hostLines`,
  * `identityLine`).
  */
-import { createSignal, Show, type JSX } from "solid-js";
+import { createEffect, createSignal, on, Show, type JSX } from "solid-js";
 import type { AvatarStatus } from "../../avatar/status";
 import type { LinkStatus } from "../../shared/companion";
 import { Segmented, type SegmentedOption } from "../../divora/components/Segmented";
 import { Sigil } from "../../divora/sigils/Sigil";
 import type { BrainHost } from "../api";
-import { Row, Section } from "../layout";
+import { Confirm, Row, Section } from "../layout";
 import { connectionLines, hostLines, identityLine, onThisPc, winNamed } from "../view";
 
 export type Runs = "fritz" | "mine";
@@ -28,6 +28,12 @@ const RUNS: SegmentedOption<Runs>[] = [
   { value: "mine", label: "One I run myself" },
 ];
 export const RUNS_HERE = "On this PC. It starts with Fritz and stops when he quits.";
+/** What leaving his brain to the owner does, asked before it is done in
+ * Settings (plan 22, R8): an arrow key on the radio group would do it. */
+export const LEAVE_IT = {
+  title: "Leave his brain to you?",
+  desc: "The brain Fritz runs here stops, and his Discord bot with it, and any download of his models. What it knows stays here, for when you switch back.",
+};
 
 export interface BrainProps {
   /** Where his brain answers: `brain.url` in the settings, or that of the
@@ -120,9 +126,16 @@ export function Brain(props: BrainProps): JSX.Element {
   const [question, setQuestion] = createSignal("");
   const [asking, setAsking] = createSignal(false);
   const [asked, setAsked] = createSignal(false);
+  /** Asking whether to stop the brain Fritz runs. */
+  const [leaving, setLeaving] = createSignal(false);
+  let runs: HTMLDivElement | undefined;
+  /** The focus back on the radio group, where it was when it was asked. */
+  const backToRuns = () => runs?.querySelector<HTMLElement>("[aria-checked=true]")?.focus();
 
   const url = () => props.url ?? "";
   const hosted = () => props.host?.hosted === true;
+  // Asked while Fritz ran it: run by the owner since, or again, it isn't.
+  createEffect(on(hosted, () => setLeaving(false), { defer: true }));
   const who = () => identityLine(props.link);
   const here = () => onThisPc(url());
 
@@ -196,11 +209,34 @@ export function Brain(props: BrainProps): JSX.Element {
       more={props.more}
     >
       <Show when={props.host?.available}>
-        <WhereHeRuns
-          value={hosted() ? "fritz" : "mine"}
-          desc={hosted() ? RUNS_HERE : "Wherever you run it. The one Fritz can run here has a memory of its own."}
-          pick={(v) => void props.setHosted?.(v === "fritz")}
-        />
+        <Show
+          when={leaving() && hosted()}
+          fallback={
+            <div ref={runs}>
+              <WhereHeRuns
+                value={hosted() ? "fritz" : "mine"}
+                desc={hosted() ? RUNS_HERE : "Wherever you run it. The one Fritz can run here has a memory of its own."}
+                // Stopping his brain is asked first; starting it isn't.
+                pick={(v) => (v === "mine" && hosted() ? setLeaving(true) : void props.setHosted?.(v === "fritz"))}
+              />
+            </div>
+          }
+        >
+          <Confirm
+            {...LEAVE_IT}
+            keep="Keep it"
+            act="Switch"
+            onKeep={() => {
+              setLeaving(false);
+              backToRuns();
+            }}
+            onAct={() => {
+              setLeaving(false);
+              backToRuns();
+              void props.setHosted?.(false);
+            }}
+          />
+        </Show>
       </Show>
       <Show when={!hosted()}>
         <Row
