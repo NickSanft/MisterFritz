@@ -516,13 +516,15 @@ class TestGoogleKnobs(unittest.TestCase):
     .env.example, and off unless set."""
 
     KNOBS = ("GOOGLE_MCP_ENABLED", "GOOGLE_MCP_COMMAND", "GOOGLE_USER_EMAIL", "GOOGLE_OAUTH_CLIENT_ID",
-             "GOOGLE_OAUTH_CLIENT_SECRET", "GOOGLE_MCP_CREDENTIALS_DIR")
+             "GOOGLE_OAUTH_CLIENT_SECRET", "GOOGLE_MCP_CREDENTIALS_DIR", "FRITZ_GOOGLE")
     REPO = pathlib.Path(__file__).resolve().parents[1]
 
     def test_the_shipped_defaults(self):
         src = (self.REPO / "fritz_utils.py").read_text(encoding="utf-8")
         for expected in ('os.environ.get("GOOGLE_MCP_ENABLED", "false")',
-                         'os.environ.get("GOOGLE_MCP_COMMAND", "uvx").strip() or "uvx"',
+                         'GOOGLE_MCP_DEFAULT = "uvx"',
+                         'os.environ.get("GOOGLE_MCP_COMMAND", "").strip() or GOOGLE_MCP_DEFAULT',
+                         'os.environ.get("FRITZ_GOOGLE", "").strip()',
                          'os.environ.get("GOOGLE_USER_EMAIL", "").strip() or None',
                          '"com.divora.fritz", "google"'):
             with self.subTest(expected=expected):

@@ -40,7 +40,9 @@ from pathlib import Path
 # already pulls in. These are the whole remainder — and the entrypoint never
 # runs them either, so a migration broken by a dependency bump would ship and
 # stay silent until somebody needed it.
-NEVER_REACHED_BY_A_BOOT = ("bring_over", "migrate_db", "migrate_identity", "setup_steps")
+# (setup_steps left it in plan 25: google_mcp, which a boot reaches, runs its
+# steps on its contract.)
+NEVER_REACHED_BY_A_BOOT = ("bring_over", "migrate_db", "migrate_identity")
 
 # A sentence that needs both baked corpora: punkt_tab to split it,
 # averaged_perceptron_tagger_eng to tag it.
