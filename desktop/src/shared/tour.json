@@ -66,10 +66,10 @@
       "cards": ["clock", "weather", "desk", "agenda", "inbox"],
       "cardCaptions": {
         "clock": "The clock keeps the time, as you like it written.",
-        "weather": "The weather where you are, from Open-Meteo.",
+        "weather": "The weather for the place in his settings, from Open-Meteo.",
         "desk": "His desk, where he leaves you a note.",
         "agenda": "Today's agenda, from your Google calendar.",
-        "inbox": "Your inbox: how much is waiting, never the mail itself."
+        "inbox": "Your inbox: how many are unread, and the newest subjects."
       },
       "fallbackCaption": "The study's cards are covered or off just now. Settings › Appearance turns them on.",
       "line": null,

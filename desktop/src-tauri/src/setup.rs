@@ -343,7 +343,8 @@ const LONGITUDE: &str = "WEATHER_LONGITUDE";
 const UNIT: &str = "WEATHER_UNIT";
 const GW2: &str = "GW2_ENABLED";
 /// What the place is called, after where it is: `48.85,2.35 Paris, …`. For
-/// the pages alone; he doesn't read it.
+/// the pages, and for the brain to send with the weather, its card to name
+/// the town (fritz_utils.weather_place_name, which reads it as Place::of).
 const PLACE: &str = "WEATHER_PLACE";
 /// Where his weather is for when his settings don't say (fritz_utils.py).
 const UNSAID: (&str, &str) = ("35.85", "-86.39");

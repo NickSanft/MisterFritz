@@ -307,7 +307,9 @@ class WeatherPayload(BaseModel):
     """Now and today at the brain's WEATHER_LATITUDE and WEATHER_LONGITUDE,
     from Open-Meteo. `code` is the WMO weather code and `summary` its words;
     `observed_at` is Open-Meteo's time for `now`, ISO 8601 with the place's
-    offset."""
+    offset. `place` is what the place is called, as WEATHER_PLACE names it
+    ("Paris, Île-de-France, France") or "Murfreesboro, Tennessee" for the
+    default place, null when it has no name; an older brain leaves it out."""
     temperature: float
     feels_like: float
     high: float
@@ -319,6 +321,7 @@ class WeatherPayload(BaseModel):
     wind_unit: Literal["mph", "km/h"]
     is_day: bool
     observed_at: str
+    place: str | None = None
 
 
 class DeskExchange(BaseModel):

@@ -102,6 +102,12 @@ export function untilNextMinute(p: ClockPayload, elapsedMs: number): number {
 }
 
 export interface WeatherText {
+  /** The town it is for, its name's first part ("Paris" of "Paris,
+   * Île-de-France, France"); null when the brain names none. */
+  town: string | null;
+  /** When Open-Meteo read it, "as of 3:15", as the owner writes the time;
+   * null when that can't be read. */
+  asOf: string | null;
   now: string;
   summary: string;
   feels: string;
@@ -111,9 +117,14 @@ export interface WeatherText {
 
 const deg = (n: number): string => `${Math.round(n)}°`;
 
-/** The weather, as the card says it. */
-export function weatherText(p: WeatherPayload): WeatherText {
+/** The weather, as the card says it, its time in `zone` as deskText's
+ * (plan 22, R5: the card says where and when). */
+export function weatherText(p: WeatherPayload, fmt: ClockFormat = {}, zone?: string): WeatherText {
+  const when = new Date(Date.parse(p.observed_at));
+  const at = hoursAndMinutes(when, fmt, zone) ?? hoursAndMinutes(when, fmt);
   return {
+    town: p.place?.split(",")[0]?.trim() || null,
+    asOf: at ? `as of ${at}` : null,
     now: `${deg(p.temperature)}${p.unit}`,
     summary: p.summary,
     feels: `feels ${deg(p.feels_like)}`,

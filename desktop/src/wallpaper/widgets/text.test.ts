@@ -92,10 +92,38 @@ describe("the weather's words", () => {
       temperature: 51.3, feels_like: 47.9, high: 58.1, low: 39.2, unit: "F", code: 2, summary: "Partly cloudy",
       wind: 7.4, wind_unit: "mph", is_day: true, observed_at: "2026-11-29T15:15-06:00",
     };
-    expect(weatherText(p)).toEqual({ now: "51°F", summary: "Partly cloudy", feels: "feels 48°", range: "58° / 39°", wind: "7 mph" });
+    expect(weatherText(p, { locale: "en-US" }, "America/Chicago")).toEqual({
+      town: null, asOf: "as of 3:15 PM", now: "51°F", summary: "Partly cloudy", feels: "feels 48°", range: "58° / 39°", wind: "7 mph",
+    });
     // Never "-0".
     expect(weatherText({ ...p, unit: "C", wind_unit: "km/h", temperature: -0.4 }).now).toBe("0°C");
     expect(weatherText({ ...p, unit: "C", temperature: -3.6 }).now).toBe("-4°C");
+  });
+
+  it("say where it is for: the town alone, or nothing for no name (plan 22, R5)", () => {
+    const p: WeatherPayload = {
+      temperature: 51.3, feels_like: 47.9, high: 58.1, low: 39.2, unit: "F", code: 2, summary: "Partly cloudy",
+      wind: 7.4, wind_unit: "mph", is_day: true, observed_at: "2026-11-29T15:15-06:00",
+    };
+    expect(weatherText({ ...p, place: "Paris, Île-de-France, France" }).town).toBe("Paris");
+    expect(weatherText({ ...p, place: "Murfreesboro, Tennessee" }).town).toBe("Murfreesboro");
+    expect(weatherText({ ...p, place: "  Reykjavík  " }).town).toBe("Reykjavík");
+    for (const place of [undefined, null, "", " ", ", France"]) expect(weatherText({ ...p, place }).town, String(place)).toBeNull();
+  });
+
+  it("say when it was read, by the clock's zone, as the owner writes the time", () => {
+    const p: WeatherPayload = {
+      temperature: 51.3, feels_like: 47.9, high: 58.1, low: 39.2, unit: "F", code: 2, summary: "Partly cloudy",
+      wind: 7.4, wind_unit: "mph", is_day: true, observed_at: "2026-11-29T15:15-06:00",
+    };
+    // Read at 3:15 PM in Chicago: 21:15 UTC, 4:15 PM in New York.
+    expect(weatherText(p, { locale: "en-US", hour12: false }, "America/Chicago").asOf).toBe("as of 15:15");
+    expect(weatherText(p, { locale: "en-US" }, "America/New_York").asOf).toBe("as of 4:15 PM");
+    expect(weatherText(p, { locale: "en-US" }, "UTC").asOf).toBe("as of 9:15 PM");
+    // A zone this browser doesn't know: the page's own.
+    expect(weatherText(p, { locale: "en-US" }, "Not/A_Zone").asOf).toMatch(/^as of \d{1,2}:\d{2}/);
+    // No time: nothing said of when.
+    expect(weatherText({ ...p, observed_at: "soon" }, { locale: "en-US" }, "UTC").asOf).toBeNull();
   });
 });
 

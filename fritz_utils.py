@@ -8,6 +8,7 @@ import re
 import shutil
 import socket
 import sys
+import unicodedata
 import urllib.request
 from enum import Enum
 
@@ -573,6 +574,16 @@ SCHEDULE_TIMEZONE: str = (os.environ.get("SCHEDULE_TIMEZONE") or "").strip() or 
 # both set empty, there is no weather. Degrees, read by weather_place().
 WEATHER_LATITUDE: str = os.environ.get("WEATHER_LATITUDE", "35.85").strip()
 WEATHER_LONGITUDE: str = os.environ.get("WEATHER_LONGITUDE", "-86.39").strip()
+# What it is called, after where it is (`48.85,2.35 Paris, Île-de-France,
+# France`), for the desk's weather card (plan 22, R5): the desktop app
+# writes it as the owner chooses a town (setup.rs). The name holds only
+# while its numbers are those above, as written there: moved by hand, the
+# place isn't called that any more.
+WEATHER_PLACE: str = os.environ.get("WEATHER_PLACE", "").strip()
+# The default place's name, while its numbers are the default's.
+_WEATHER_DEFAULT = (("35.85", "-86.39"), "Murfreesboro, Tennessee")
+# The longest name sent, as the desktop app keeps it.
+WEATHER_NAME_MAX_CHARS = 200
 # fahrenheit (with wind in mph) or celsius (km/h).
 WEATHER_UNIT: str = os.environ.get("WEATHER_UNIT", "fahrenheit").strip().lower()
 _WEATHER_UNITS = frozenset({"fahrenheit", "celsius"})
@@ -594,6 +605,22 @@ def weather_place() -> tuple[float, float] | None:
     if not (-90 <= place[0] <= 90 and -180 <= place[1] <= 180):
         raise ValueError(f"WEATHER_LATITUDE={lat} or WEATHER_LONGITUDE={lon} is off the globe.")
     return place
+
+
+def weather_place_name() -> str | None:
+    """What the weather's place is called: WEATHER_PLACE's name while its
+    numbers are WEATHER_LATITUDE's and WEATHER_LONGITUDE's, as the desktop
+    app reads it, or the default place's while those are the default's;
+    otherwise None. Cut to WEATHER_NAME_MAX_CHARS, control characters
+    (Unicode's Cc, Rust's char::is_control) taken out."""
+    if not WEATHER_LATITUDE or not WEATHER_LONGITUDE:
+        return None     # no weather
+    at = f"{WEATHER_LATITUDE},{WEATHER_LONGITUDE} "
+    name = WEATHER_PLACE[len(at):] if WEATHER_PLACE.startswith(at) else ""
+    name = "".join(c for c in name if unicodedata.category(c) != "Cc").strip()[:WEATHER_NAME_MAX_CHARS].strip()
+    if not name and (WEATHER_LATITUDE, WEATHER_LONGITUDE) == _WEATHER_DEFAULT[0]:
+        name = _WEATHER_DEFAULT[1]
+    return name or None
 
 
 def plain_ip_address(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:

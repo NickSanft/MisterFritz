@@ -375,8 +375,9 @@ brain's own `setup_steps.py`, as the terminal wizard does:
     when you press *Find* (`Paris, Texas` and a postcode will do too). You say
     which of the towns it is, and it is kept to about a kilometre (`WEATHER_LATITUDE`, `WEATHER_LONGITUDE`). He shows
     none until then. `WEATHER_PLACE` is the same numbers with the town's
-    name, for these pages to show; the brain doesn't read it, and the name is
-    dropped if the numbers are changed by hand.
+    name, for these pages to show and the brain to send with the weather,
+    for its card to name; the name is dropped if the numbers are changed by
+    hand.
   - *Units*, °F with mph or °C with km/h, at first as Windows has it
     (`WEATHER_UNIT`).
   - *You play Guild Wars 2* (`GW2_ENABLED`), off unless you turn it on.
@@ -779,8 +780,9 @@ time in its zone, hours and minutes, kept between its once-a-minute word,
 written as Windows' Region settings write it: its regional format, its
 12- or 24-hour clock and the hour's leading zero (in the digits 0-9; a
 format with its own digits keeps them as it writes them), read as the
-scene starts), the weather (now, what it
-feels like, today's high and low, the wind) and his desk (the last
+scene starts), the weather (its town, by the first part of its name, and
+when Open-Meteo read it, by the clock; now, what it feels like, today's
+high and low, the wind) and his desk (the last
 question and answer at a desk of yours, and when, by the clock; under it,
 the note he left himself there with his `desk_note` tool, and when, on
 three lines at most), and on your own desk with Google on, your agenda

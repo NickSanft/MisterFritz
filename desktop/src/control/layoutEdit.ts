@@ -25,7 +25,8 @@ import { sizeOf, type Size } from "../wallpaper/widgets/measure";
  * cards at their largest with their usual words (their heights are
  * layout.test.ts's). The clock at a 12-hour "10:00 PM" (eight Space Mono
  * glyphs at 34 pixels, and its padding); the weather with a three-figure
- * temperature and a two-figure wind; his desk at its tallest, its question
+ * temperature and a two-figure wind, or its head with a town's name
+ * ("Weather · Murfreesboro", about 240 pixels; a longer one is cut); his desk at its tallest, its question
  * at two lines, his answer at four and his note at three; the agenda at
  * its five events and its line saying there are more; the inbox at its
  * three subjects (the last three each as wide as his desk, fixed). Words

@@ -52,7 +52,7 @@ class TestTheWeather(unittest.TestCase):
     def setUp(self):
         self.cache = widgets._Weather()
         for name, value in (("WEATHER_LATITUDE", "35.85"), ("WEATHER_LONGITUDE", "-86.39"),
-                            ("WEATHER_UNIT", "fahrenheit")):
+                            ("WEATHER_PLACE", ""), ("WEATHER_UNIT", "fahrenheit")):
             p = patch.object(fritz_utils, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -71,10 +71,21 @@ class TestTheWeather(unittest.TestCase):
     def test_its_answer_as_the_payload(self):
         self.assertEqual(widgets.parse_weather(OPEN_METEO_ANSWER), WeatherPayload(
             temperature=51.3, feels_like=47.9, high=58.1, low=39.2, unit="F", code=2, summary="Partly cloudy",
-            wind=7.4, wind_unit="mph", is_day=True, observed_at="2026-11-26T15:15-06:00"))
+            wind=7.4, wind_unit="mph", is_day=True, observed_at="2026-11-26T15:15-06:00",
+            place="Murfreesboro, Tennessee"))
         with patch.object(fritz_utils, "WEATHER_UNIT", "celsius"):
             p = widgets.parse_weather(OPEN_METEO_ANSWER)
         self.assertEqual((p.unit, p.wind_unit), ("C", "km/h"))
+
+    def test_the_payload_names_its_place(self):
+        """The card says where the weather is for (plan 22, R5): the name
+        the desktop app kept beside the numbers, while they are still its."""
+        with patch.object(fritz_utils, "WEATHER_LATITUDE", "48.85"), patch.object(fritz_utils, "WEATHER_LONGITUDE", "2.35"), \
+                patch.object(fritz_utils, "WEATHER_PLACE", "48.85,2.35 Paris, Île-de-France, France"):
+            self.assertEqual(widgets.parse_weather(OPEN_METEO_ANSWER).place, "Paris, Île-de-France, France")
+        with patch.object(fritz_utils, "WEATHER_LATITUDE", "48.86"), patch.object(fritz_utils, "WEATHER_LONGITUDE", "2.35"), \
+                patch.object(fritz_utils, "WEATHER_PLACE", "48.85,2.35 Paris, Île-de-France, France"):
+            self.assertIsNone(widgets.parse_weather(OPEN_METEO_ANSWER).place, "moved by hand")
 
     def test_every_code_has_words(self):
         for code in (0, 1, 2, 3, 45, 48, 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82,

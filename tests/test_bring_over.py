@@ -349,9 +349,9 @@ class TestBringing(BrainCase):
 class TestHisSettings(BrainCase):
     def test_every_setting_the_code_reads_is_decided_on(self):
         kinds = (bring_over.BROUGHT, bring_over.HIS_PLACES, bring_over.LEFT_BEHIND)
-        # WEATHER_PLACE is the app's own, and AUTO_DOWNLOAD_NLTK and
-        # ANONYMIZED_TELEMETRY are read by what he uses.
-        read = set(_settings_the_code_reads()) | {"WEATHER_PLACE", "AUTO_DOWNLOAD_NLTK", "ANONYMIZED_TELEMETRY"}
+        # AUTO_DOWNLOAD_NLTK and ANONYMIZED_TELEMETRY are read by what he
+        # uses.
+        read = set(_settings_the_code_reads()) | {"AUTO_DOWNLOAD_NLTK", "ANONYMIZED_TELEMETRY"}
         self.assertEqual(set().union(*kinds), read)
         self.assertEqual(sum(map(len, kinds)), len(read), "each in one")
 

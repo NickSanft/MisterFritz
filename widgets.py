@@ -159,6 +159,7 @@ def parse_weather(data: dict) -> WeatherPayload:
         wind_unit="mph" if fahrenheit else "km/h",
         is_day=bool(current["is_day"]),
         observed_at=observed.isoformat(timespec="minutes"),
+        place=fritz_utils.weather_place_name(),
     )
 
 

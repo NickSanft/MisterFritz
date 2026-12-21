@@ -66,6 +66,9 @@ describe("the widgets on the scene", () => {
     expect(card(container, "weather")?.textContent).toContain("51°F");
     expect(card(container, "weather")?.textContent).toContain("Partly cloudy");
     expect(card(container, "weather")?.textContent).toContain("feels 48°");
+    // When it was read, by the clock's zone; no town named by an older brain.
+    expect(card(container, "weather")?.querySelector(".weather-at")?.textContent).toBe("as of 3:15 PM");
+    expect(card(container, "weather")?.querySelector(".widget-title")?.textContent?.trim()).toBe("Weather");
     expect(card(container, "desk")?.textContent).toContain("What's on tonight?");
     expect(card(container, "desk")?.textContent).toContain("Nothing at all, sir.");
     expect(card(container, "desk")?.querySelector(".widget-title")?.textContent).toBe("His desk");
@@ -80,6 +83,21 @@ describe("the widgets on the scene", () => {
     expect(other.container.querySelectorAll(".widget")).toHaveLength(0);
     const unknown = render(() => <Widgets {...props({ screen: null })} />);
     expect(unknown.container.querySelectorAll(".widget")).toHaveLength(0);
+  });
+
+  it("name the weather's town in its card's head (plan 22, R5)", () => {
+    const heard = { ...props().heard, weather: { payload: { ...WEATHER, place: "Murfreesboro, Tennessee" }, at: 0 } };
+    const { container } = render(() => <Widgets {...props({ heard })} />);
+    const title = card(container, "weather")!.querySelector(".widget-title")!;
+    expect(title.textContent).toBe("Weather · Murfreesboro");
+    expect(title.querySelector(".weather-town")?.textContent).toBe(" · Murfreesboro");
+  });
+
+  it("say when the weather was read by the clock's zone, not this PC's", () => {
+    // Read at 21:15 UTC: 6:15 AM the next day by a clock kept in Tokyo.
+    const heard = { ...props().heard, clock: { payload: { ...CLOCK, zone: "Asia/Tokyo" }, at: 0 } };
+    const { container } = render(() => <Widgets {...props({ heard })} />);
+    expect(card(container, "weather")!.querySelector(".weather-at")?.textContent).toBe("as of 6:15 AM");
   });
 
   it("draw a card only once its widget has said something it may say", () => {

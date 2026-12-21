@@ -65,6 +65,29 @@
   color: var(--text-mid);
 }
 
+/* "Weather · Paris": a long town's name is cut, not wrapped. */
+.weather-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.weather-town {
+  color: var(--text-mid);
+}
+
+/* The reading, and when it was read at its right. */
+.weather-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.weather-at {
+  margin-left: auto;
+}
+
 .weather-now {
   font-size: var(--t-h1);
 }

@@ -290,7 +290,9 @@ export interface ClockPayload {
  * Now and today at the brain's WEATHER_LATITUDE and WEATHER_LONGITUDE,
  * from Open-Meteo. `code` is the WMO weather code and `summary` its words;
  * `observed_at` is Open-Meteo's time for `now`, ISO 8601 with the place's
- * offset.
+ * offset. `place` is what the place is called, as WEATHER_PLACE names it
+ * ("Paris, Île-de-France, France") or "Murfreesboro, Tennessee" for the
+ * default place, null when it has no name; an older brain leaves it out.
  */
 export interface WeatherPayload {
   temperature: number;
@@ -304,6 +306,7 @@ export interface WeatherPayload {
   wind_unit: "mph" | "km/h";
   is_day: boolean;
   observed_at: string;
+  place?: string | null;
 }
 
 /**
@@ -465,7 +468,7 @@ export function isServerFrame(x: unknown): x is ServerFrame {
 /** Each widget's payload's fields, by the widget's name. */
 const PAYLOAD_CHECKS: ReadonlyMap<string, Check> = new Map<string, Check>([
   ["clock", shape({ now: str, zone: str })],
-  ["weather", shape({ temperature: num, feels_like: num, high: num, low: num, unit: oneOf(["F", "C"]), code: int, summary: str, wind: num, wind_unit: oneOf(["mph", "km/h"]), is_day: bool, observed_at: str })],
+  ["weather", shape({ temperature: num, feels_like: num, high: num, low: num, unit: oneOf(["F", "C"]), code: int, summary: str, wind: num, wind_unit: oneOf(["mph", "km/h"]), is_day: bool, observed_at: str, place: orMissing(orNull(str)) })],
   ["desk", shape({ last: orNull(shape({ asked: str, answered: str, mood: orNull(oneOf(MOOD_NAME_VALUES)), at: str })), note: orNull(shape({ text: str, at: str })) })],
   ["agenda", shape({ day: str, events: listOf(shape({ title: str, start: str, end: str, all_day: bool })), more: bool })],
   ["inbox", shape({ unread: int, more: bool, subjects: listOf(str) })],

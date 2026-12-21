@@ -682,6 +682,40 @@ class TestDesktopCompanionKnobs(unittest.TestCase):
                 self.assertIn(why, str(caught.exception))
                 self.assertIn(why, self._refusal())
 
+    def test_the_weather_place_s_name(self):
+        """WEATHER_PLACE's name while its numbers are the place's, as the
+        desktop app reads it (setup.rs, Place::of); the default's own while
+        the numbers are the default's; otherwise none (plan 22, R5)."""
+        paris = "48.85,2.35 Paris, Île-de-France, France"
+        cases = (
+            (("48.85", "2.35", paris), "Paris, Île-de-France, France"),
+            # Moved by hand, it isn't called that any more; nor written
+            # otherwise than the app writes it.
+            (("48.86", "2.35", paris), None),
+            (("48.850", "2.35", paris), None),
+            (("48.85", "2.35", "48.85,2.35"), None),
+            (("48.85", "2.35", "48.85,2.35 "), None),
+            (("48.85", "2.35", "Paris"), None),
+            (("48.85", "2.35", ""), None),
+            # The default place, named or not.
+            (("35.85", "-86.39", ""), "Murfreesboro, Tennessee"),
+            (("35.85", "-86.39", "35.85,-86.39 Murfreesboro, Tennessee, United States"),
+             "Murfreesboro, Tennessee, United States"),
+            (("35.85", "-86.39", paris), "Murfreesboro, Tennessee"),
+            # No weather.
+            (("", "", ""), None),
+            (("", "", ",  Nowhere"), None),
+            # What the file couldn't show taken out, and kept to the app's length.
+            (("1.00", "2.00", "1.00,2.00 Bad\x1bTown\t"), "BadTown"),
+            # Only those: Rust's char::is_control keeps a no-break space.
+            (("1.00", "2.00", "1.00,2.00 Saint\u00a0Louis"), "Saint\u00a0Louis"),
+            (("1.00", "2.00", "1.00,2.00 " + "x" * 300), "x" * fu.WEATHER_NAME_MAX_CHARS),
+        )
+        for (lat, lon, place), name in cases:
+            with self.subTest(lat=lat, lon=lon, place=place), patch.object(fu, "WEATHER_LATITUDE", lat), \
+                    patch.object(fu, "WEATHER_LONGITUDE", lon), patch.object(fu, "WEATHER_PLACE", place):
+                self.assertEqual(fu.weather_place_name(), name)
+
     def test_a_weather_unit_it_doesnt_know_is_refused(self):
         with patch.object(fu, "WEATHER_UNIT", "kelvin"):
             self.assertIn("WEATHER_UNIT", self._refusal())

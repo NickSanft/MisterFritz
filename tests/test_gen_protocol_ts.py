@@ -120,8 +120,8 @@ class TestWhatIsGenerated(unittest.TestCase):
     def test_a_field_an_older_server_lacks_may_be_missing_and_no_other(self):
         """A newer desk must not refuse an older brain's notices: without
         this it would lose each of them whole."""
-        self.assertEqual(gen.ADDED, {("Progress", "act"), ("Progress", "card")},
-                         "only these: each weakens the desk's check of its frame")
+        self.assertEqual(gen.ADDED, {("Progress", "act"), ("Progress", "card"), ("WeatherPayload", "place")},
+                         "only these: each weakens the desk's check of its frame or payload")
         self.assertIn("  act?: string | null;", self.ts)
         self.assertIn("  card?: string | null;", self.ts)
         self.assertIn('["progress", shape({ type: oneOf(["progress"]), turn_id: str, text: str, '
@@ -130,6 +130,28 @@ class TestWhatIsGenerated(unittest.TestCase):
         older = {"type": "progress", "turn_id": gen.SAMPLE_TEXT["turn_id"], "text": gen.SAMPLE_TEXT["text"]}
         self.assertIn(older, [entry["frame"] for entry in self.fixtures["server"]["valid"]])
         self.assertNotIn(older, [entry["frame"] for entry in self.fixtures["server"]["invalid"]])
+
+    def test_a_payload_field_an_older_brain_lacks_may_be_missing(self):
+        """A newer desk must not refuse an older brain's weather, which has no
+        `place` (plan 22, R5): it would lose the card whole."""
+        self.assertIn("  place?: string | null;", self.ts)
+        self.assertIn("observed_at: str, place: orMissing(orNull(str)) })],", self.ts)
+        full = gen.valid_frame(cp.WeatherPayload)
+        base = {k: v for k, v in full.items() if k != "place"}
+        valid = [e["payload"] for e in self.fixtures["widgets"]["valid"] if e["name"] == "weather"]
+        invalid = [e["payload"] for e in self.fixtures["widgets"]["invalid"] if e["name"] == "weather"]
+        self.assertIn(base, valid)
+        self.assertNotIn(base, invalid)
+        # Its other fields are still required.
+        self.assertIn({k: v for k, v in full.items() if k != "observed_at"}, invalid)
+
+    def test_a_payload_field_with_a_default_is_decided_on(self):
+        """The brain sends a payload's defaults all the same, so a default is
+        either a field an older brain lacks (ADDED), or a mistake."""
+        with mock.patch.object(gen, "ADDED", gen.ADDED - {("WeatherPayload", "place")}):
+            with self.assertRaises(SystemExit) as stopped:
+                gen.render_ts()
+        self.assertIn("WeatherPayload.place has a default", str(stopped.exception))
 
     def test_an_act_from_a_later_server_doesnt_lose_the_notice(self):
         acts = {entry["frame"]["act"] for entry in self.fixtures["server"]["valid"]

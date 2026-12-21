@@ -86,9 +86,10 @@ function Clock(props: { widgets: WidgetsProps }): JSX.Element {
 }
 
 function Weather(props: { widgets: WidgetsProps }): JSX.Element {
+  const zone = () => payloadOf(props.widgets, "clock")?.zone;
   const text = () => {
     const p = payloadOf(props.widgets, "weather");
-    return p ? weatherText(p) : null;
+    return p ? weatherText(p, props.widgets.format, zone()) : null;
   };
   return (
     <Show when={text()}>
@@ -96,9 +97,15 @@ function Weather(props: { widgets: WidgetsProps }): JSX.Element {
         <Card name="weather" widgets={props.widgets}>
           <div class="widget-head">
             <Sigil name="weather" size={16} />
-            <span class="widget-title">Weather</span>
+            <span class="widget-title weather-title">
+              Weather
+              <Show when={t().town}>{(town) => <span class="weather-town"> · {town()}</span>}</Show>
+            </span>
           </div>
-          <div class="weather-now mono">{t().now}</div>
+          <div class="weather-row">
+            <span class="weather-now mono">{t().now}</span>
+            <Show when={t().asOf}>{(asOf) => <span class="widget-small mono weather-at">{asOf()}</span>}</Show>
+          </div>
           <div class="weather-summary">{t().summary}</div>
           <div class="widget-small mono">
             <span>{t().feels}</span> · <span>{t().range}</span> · <span>{t().wind}</span>

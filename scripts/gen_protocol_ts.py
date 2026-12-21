@@ -30,8 +30,10 @@ How Python's types are read:
   become type aliases.
 - A server frame's fields are all required: the server sends model_dump_json,
   defaults included. But for ADDED's, which a brain from before them doesn't
-  send: those may be missing, and a newer desk still takes its frames. A
-  client frame's defaulted fields are optional, but for `type`.
+  send: those may be missing, and a newer desk still takes its frames. So
+  for a widget's payload: a field of its own with a default is one of
+  ADDED's, or the script stops (the models its fields hold have none). A client frame's defaulted fields are optional, but for
+  `type`.
 - Error is emitted as ErrorFrame, so it doesn't shadow the global Error, and
   Mood as MoodFrame, so it isn't taken for settings.ts's Mood (the colours).
 """
@@ -59,9 +61,10 @@ FIXTURES_FILE = "protocol.fixtures.json"
 # The module's own Literal aliases, emitted as named types.
 ALIASES = {"Cap": cp.Cap, "TurnState": cp.TurnState, "ErrorCode": cp.ErrorCode,
            "MoodName": cp.MoodName, "ToolAct": cp.ToolAct, "Gw2Action": cp.Gw2Action}
-# Server frames' fields that came after the first desks, by model: an older
-# brain's frame hasn't them, and refused for that it would be lost whole.
-ADDED = {("Progress", "act"), ("Progress", "card")}
+# Server frames' and widget payloads' fields that came after the first
+# desks, by model: an older brain's frame or payload hasn't them, and refused
+# for that it would be lost whole.
+ADDED = {("Progress", "act"), ("Progress", "card"), ("WeatherPayload", "place")}
 # A TypeScript name for a model whose own would shadow a global (Error) or be
 # taken for another module's type (settings.ts's Mood, the colours).
 RENAMED = {"Error": "ErrorFrame", "Mood": "MoodFrame"}
@@ -310,10 +313,15 @@ def regex(pattern: str) -> str:
 
 
 def render_ts() -> str:
-    by_name = {m.__name__: m for m in SERVER}
+    by_name = {m.__name__: m for m in (*SERVER, *PAYLOADS.values())}
     for model, name in sorted(ADDED):
         if model not in by_name or name not in by_name[model].model_fields or by_name[model].model_fields[name].is_required():
-            raise SystemExit(f"gen_protocol_ts: ADDED names {model}.{name}, which is no server frame's field with a default")
+            raise SystemExit(f"gen_protocol_ts: ADDED names {model}.{name}, which is no server frame's or payload's field with a default")
+    for payload in PAYLOADS.values():
+        for name, field in payload.model_fields.items():
+            if not field.is_required() and not added(payload, name):
+                raise SystemExit(f"gen_protocol_ts: {payload.__name__}.{name} has a default, which the brain sends all "
+                                 "the same: name it in ADDED if an older brain's payload hasn't it, or give it none")
     for shared in BOTH:
         for name, field in shared.model_fields.items():
             if name != "type" and not field.is_required():
@@ -569,7 +577,11 @@ def payload_cases(model: type[BaseModel], base: dict, path: str = "") -> tuple[l
             valid.append((f"with {at} null", {**base, field_name: None}))
         for value in literal_values(field.annotation)[1:]:
             valid.append((f"with {at} {value}", {**base, field_name: [value] if listed else value}))
-        invalid.append((f"without {at}", {k: v for k, v in base.items() if k != field_name}))
+        without = {k: v for k, v in base.items() if k != field_name}
+        if added(model, field_name):
+            valid.append((f"from a brain older than {at}", without))
+        else:
+            invalid.append((f"without {at}", without))
         for why, value in wrong_values(field.annotation):
             invalid.append((f"{at}: {why}", {**base, field_name: value}))
         if is_model(inner) and isinstance(base.get(field_name), dict):
