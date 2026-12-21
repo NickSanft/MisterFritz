@@ -95,13 +95,14 @@ What it decides:
   - It records each wheel's `Requires-Dist`, and whether it has a `*.data` folder.
 - **A test holds the set:** closed (every requirement, under Windows and Python 3.12 markers, is met within it); no package that declares the GPL or LGPL (plan 19's licence check, reused); and no `*.data/purelib` or `*.data/platlib` folder, which unpacking as it stands would leave in the wrong place.
 - **The download is the owner's say** (question 7), as I2's was.
+- *As built:* the script picks each wheel itself, by `packaging`'s tags in pip's order, from PyPI's JSON (which gives its address, size and SHA-256), rather than through `pip download`; all 89 are the builds pip put in the owner's venv. It fetches them itself, with a user agent that names nobody, and checks each against PyPI's size and digest. It works out the tree twice: from the venv, before anything is fetched (`--sizes` stops there), and from the wheels, which must agree. Licence texts that mention the GPL are looked at in the pins' own list, not the pack's, whose notes are of the pack as built: typing-extensions 4.16.0's only names it (as 4.15.0's did for the pack); rich-rst 2.2.0's Docutils is public domain or BSD, without Docutils' one GPL file; pywin32 312's adodbapi is under the LGPL, so the pins name it in pywin32's `leave_out`, which W3 doesn't unpack (the pack deletes it too), and the rest of pywin32 only names the GPL. The parts built into a wheel count too, as its SBOMs list them: cryptography 51.0.0's self_cell (Apache-2.0 OR GPL-2.0-only) and pydantic-core 2.50.5's r-efi (MIT OR Apache-2.0 OR LGPL-2.1-or-later) are taken under the licence that isn't the GPL. Each wheel's `Requires-Python` must hold for the pack's Python. Only pywin32 has a `*.data` folder, of scripts; the test allows nothing else there.
 
 ### W3. Google's parts, fetched on a click
 
-- **`google_parts.rs`**, as `hearing.rs` does: it fetches and checks with `voice_fetch.rs`'s transport, picking up from the last whole file. It unpacks every wheel into `google\lib.new`, swaps that in whole, and marks what it came from. It runs nothing. Settings hears a status event. The user agent is generic.
+- **`google_parts.rs`**, as `hearing.rs` does: it fetches and checks with `voice_fetch.rs`'s transport, picking up from the last whole file. It unpacks every wheel into `google\lib.new`, without each one's `leave_out` folders (W2: pywin32's adodbapi, under the LGPL), swaps that in whole, and marks what it came from. It runs nothing. Settings hears a status event. The user agent is generic.
 - **Its room check uses the pins' unpacked size.** Hearing allows three times the download, and the discovery files grow far more than that.
 - **`brain_host` hands over `FRITZ_GOOGLE`** only for a whole folder of this version's pins. After an update that brings other pins, he goes without Google until they are fetched, and Settings says so.
-- **Size:** about 260 MB unpacked (the owner's venv without `pip`). W2 measures the download; wheels are zips, and the discovery files shrink a long way.
+- **Size:** 89 wheels, 44.7 MB fetched and 196 MB unpacked without what is left out (W2 measured them; the owner's venv, at about 260 MB, has Python's compiled caches too).
 
 ### W4. Settings › Google
 
