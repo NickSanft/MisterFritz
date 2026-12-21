@@ -21,7 +21,9 @@ model's requests to Ollama. Each turn is judged:
 It counts too the turns the brain asked once more: the model answered with
 no tool (agent.gw2_untooled, mister_fritz.GW2_UNTOOLED), or gave a sum of
 coin no tool gave (agent.gw2_coin, mister_fritz.GW2_COIN) or a count
-(agent.gw2_count, mister_fritz.GW2_FIGURES); each reply so
+(agent.gw2_count, mister_fritz.GW2_FIGURES), or named where something
+comes from that no tool named (agent.gw2_where, mister_fritz.GW2_WHERE_FROM);
+each reply so
 dropped, never shown, is kept with its turn ("dropped").
 
 It runs on a copy of the tracked files, made in a temporary folder and
@@ -386,7 +388,7 @@ def setup(tree: Path, host: str, model: str | None):
     mister_fritz._agent_middleware = lambda: [Noter(), *made()]
     # The replies the brain drops to ask again, as it decides to.
     untooled, unsourced_coin = mister_fritz._answered_untooled, gw2_tools.unsourced_coin
-    unsourced_counts = gw2_tools.unsourced_counts
+    unsourced_counts, unsourced_sources = gw2_tools.unsourced_counts, gw2_tools.unsourced_sources
 
     def answered_untooled(final_state):
         dropped = untooled(final_state)
@@ -405,7 +407,12 @@ def setup(tree: Path, host: str, model: str | None):
             DROPPED.append({"why": "count", "reply": said[:600], "counts": counts})
         return counts
     mister_fritz._answered_untooled, gw2_tools.unsourced_coin = answered_untooled, unsourced
-    gw2_tools.unsourced_counts = uncounted
+    def unnamed(said, sources):
+        named = unsourced_sources(said, sources)
+        if named:
+            DROPPED.append({"why": "where", "reply": said[:600], "named": named})
+        return named
+    gw2_tools.unsourced_counts, gw2_tools.unsourced_sources = uncounted, unnamed
     mister_fritz._AGENT_CACHE.clear()
     return mister_fritz, gw2_tools, sand
 
@@ -413,9 +420,9 @@ def setup(tree: Path, host: str, model: str | None):
 CALLS: list[dict] = []
 DROPPED: list[dict] = []
 COUNTED = ("agent.gw2_untooled", "agent.gw2_untooled_failed", "agent.gw2_coin", "agent.gw2_coin_failed",
-           "agent.gw2_count", "agent.gw2_count_failed",
+           "agent.gw2_count", "agent.gw2_count_failed", "agent.gw2_where", "agent.gw2_where_failed",
            "agent.empty_reply", "agent.tool_call_unread", "agent.recursion_limit")
-AGAIN = ("agent.gw2_untooled", "agent.gw2_coin", "agent.gw2_count")   # the turns asked once more of Guild Wars 2
+AGAIN = ("agent.gw2_untooled", "agent.gw2_coin", "agent.gw2_count", "agent.gw2_where")   # asked once more
 
 
 def ask(mf, text: str, thread: str):

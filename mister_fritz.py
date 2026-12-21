@@ -965,6 +965,19 @@ GW2_FIGURES = ("(A note from the system, not the person: your answer gave {figur
                "gives, nor anything said. Answer again as if for the first time, from what the tools said, each "
                "count and each sum of coin as they wrote it, and say nothing of this note nor of any answer "
                "before.)")
+# Said for a turn asking where something in the game comes from
+# (gw2_tools.asks_where_from), and to a model whose reply named a source no
+# tool's answer names (gw2_tools.unsourced_sources), once (executor), with
+# that reply left out: {words} names each, quoted.
+GW2_WHERE_NOTE = ("Guild Wars 2: they ask how to get something, or where it comes from. No gw2 tool says that, "
+                  "beyond what a legendary's plan says to make or buy, and the web can't be read while Guild Wars 2 "
+                  "is the talk. Say only what a tool's answer says of it; else say that you don't know, and that "
+                  "the Guild Wars 2 Wiki will. Never name a mode, a place, a boss, a drop, a seller or a reward "
+                  "that no tool's answer names.")
+GW2_WHERE_FROM = ("(A note from the system, not the person: your answer named {words} as where it comes from, "
+                  "which no tool's answer names. Answer again as if for the first time: say only what a gw2 tool's "
+                  "answer says of how to get it, or else that you don't know, and that the Guild Wars 2 Wiki will. "
+                  "Say nothing of this note nor of any answer before.)")
 
 
 def _gw2_parts(found) -> str:
@@ -1005,6 +1018,19 @@ def _unsourced_coin(final_state) -> list[str]:
     (gw2_tools.unsourced_coin)."""
     shown = _what_it_was_shown(final_state)
     return [] if shown is None else gw2_tools.unsourced_coin(*shown)
+
+
+def _unsourced_sources(final_state) -> list[str]:
+    """The sources that reply names that nothing it was shown names
+    (gw2_tools.unsourced_sources): shown, here, is the person's words, the
+    tools' answers, and its own replies to a gw2 tool's; never the system
+    prompt (whose rules name PvP), nor what it made up before."""
+    messages = (final_state or {}).get("messages") or []
+    if not messages or not isinstance(messages[-1], AIMessage) or messages[-1].tool_calls:
+        return []
+    sources = [_chunk_text(m) for m in messages[:-1]
+               if isinstance(m, (HumanMessage, ToolMessage)) or (isinstance(m, AIMessage) and _marked(m, ("gw2",)))]
+    return gw2_tools.unsourced_sources(_chunk_text(messages[-1]), sources)
 
 
 def _unsourced_counts(final_state) -> list[str]:
@@ -1518,6 +1544,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # they asked in exchanges since left out (_just_asked).
     gw2_topics: list = []
     gw2_by_name = False
+    gw2_where = False
     if (gw2_open and metadata.get("surface") != "scheduler" and messages
             and isinstance(messages[-1], HumanMessage)):
         gw2_topics = gw2_tools.topics(_chunk_text(messages[-1]), per_user,
@@ -1526,6 +1553,11 @@ def executor(state: EnhancedState, config: RunnableConfig):
         if gw2_topics:
             turn_flags.gw2_topic = True
             system_prompt = system_prompt + "\n\n" + GW2_TOPIC_NOTE.format(parts=_gw2_parts(gw2_topics))
+        # Or where something in the game comes from (gw2_tools.asks_where_from).
+        gw2_where = gw2_tools.asks_where_from(_chunk_text(messages[-1]),
+                                              turn_flags.gw2_in_view or bool(asked or just_asked))
+        if gw2_where:
+            system_prompt = system_prompt + "\n\n" + GW2_WHERE_NOTE
     if history:
         # history[-1] IS the current user turn — ask_stuff appended it before
         # the graph ran — so no separate ("user", ...) entry is needed, and
@@ -1547,7 +1579,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # On a turn about their own Guild Wars 2 account, what is written waits
     # until a tool is called; after a Guild Wars 2 tool's call, until the
     # reply is whole (_HeldBack), and his mood with it.
-    held = (_HeldBack(streaming_callback, holding=bool(gw2_topics), on_mood=mood_callback)
+    held = (_HeldBack(streaming_callback, holding=bool(gw2_topics) or gw2_where, on_mood=mood_callback)
             if gw2_open and streaming_callback is not None else None)
     emitter = _DeltaEmitter(held or streaming_callback,
                             on_mood=held.mood if held is not None and mood_callback is not None else mood_callback)
@@ -1719,6 +1751,46 @@ def executor(state: EnhancedState, config: RunnableConfig):
                 held.drop()              # ...dropped
                 held.replay(dropped)
 
+    # A turn asking where something in the game comes from (gw2_where)
+    # whose reply names a source no tool's answer names (asked how to get
+    # Stabilized Dark Energy, Gemma 4 named fractals' final bosses and
+    # achievement rewards, calling no tool). Nobody has seen it yet (held
+    # back from its first word, or since a gw2 tool's call), so it is asked
+    # once more, that reply left out, with the words named (GW2_WHERE_FROM).
+    # Should that fail, or bring no words, the reply stands, shown as it was
+    # written. Once a turn, after no other asking again; not on a turn
+    # stopped, nor once a tool not of Guild Wars 2 let the reply go.
+    stopped = cancel_event is not None and cancel_event.is_set()
+    named = ([] if not gw2_where or asked_again or gw2_asked_again or stopped or bound_hit
+             or not (turn_flags.gw2_ran or _answered_untooled(final_state)) else _unsourced_sources(final_state))
+    if named:
+        METRICS.increment("agent.gw2_where")
+        logger.warning("the model named %d source(s) no tool gave; asked once more", len(named))
+        before = final_state
+        beneath = None if turn_flags.gw2_beneath is None else list(turn_flags.gw2_beneath)
+        segments.clear()
+        emitter.flush()                  # its tail is the reply's, and waits with it
+        dropped = held.drop() if held is not None else []
+        try:
+            run({"messages": [*final_state["messages"][:-1],
+                              ("user", GW2_WHERE_FROM.format(words=" and ".join(f'"{w}"' for w in named)))]},
+                {**agent_config, "recursion_limit": min(AGENT_RECURSION_LIMIT, ASKED_AGAIN_STEPS)})
+        except Exception as e:
+            logger.warning("asking again failed (%s); the reply stands", type(e).__name__)
+            stands = True
+        else:
+            stands = not interrupted and _said_nothing(final_state)
+            if stands:
+                logger.warning("asking again brought no words; the reply stands")
+        if stands:
+            METRICS.increment("agent.gw2_where_failed")
+            final_state = before
+            turn_flags.gw2_beneath = beneath
+            emitter.flush()              # what the run asked again began, its tail too...
+            if held is not None:
+                held.drop()              # ...dropped
+                held.replay(dropped)
+
     # A reply after a Guild Wars 2 tool's call that gives a sum of coin
     # nothing it was shown gives (plans/21: told of Vials listed at "4 gold,
     # 10 silver each", Gemma 4 said "10 silver each" in 2 replies of 6,
@@ -1732,7 +1804,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # Mystic Clovers held of 77 needed, Gemma 4 said 197 more were needed),
     # asked with GW2_FIGURES, its sums of coin among the figures named.
     stopped = cancel_event is not None and cancel_event.is_set()
-    checked = not (asked_again or gw2_asked_again or stopped or bound_hit or not turn_flags.gw2_ran)
+    checked = not (asked_again or gw2_asked_again or named or stopped or bound_hit or not turn_flags.gw2_ran)
     wrong = _unsourced_coin(final_state) if checked else []
     counts = _unsourced_counts(final_state) if checked else []
     if wrong or counts:

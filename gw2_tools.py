@@ -3783,6 +3783,49 @@ _A_QUESTION = re.compile(r"\?|^\W*(?:what|what's|whats|how|can|could|would|will|
 TOPICS_NAMED = 2     # parts named in one note
 
 
+# ── Where something in the game comes from ──────────────────────────────────
+# Asked how to get Stabilized Dark Energy, a legendary's plan in view, Gemma 4
+# called no tool and named fractals' final bosses, achievement rewards and
+# drops in high-level content (the owner's checks, 20 December). No gw2 tool
+# says where an item comes from, beyond what a plan says to make or buy, and
+# the web is refused while Guild Wars 2 is the talk (agent_tools.GW2_NO_WEB).
+_WHERE_FROM = re.compile(
+    r"\b(?:how (?:do|can|could|would|should|might) (?:i|you|we|one|someone|people) (?:go about )?"
+    r"(?:get|getting|obtain|acquire|farm|earn|find|unlock|collect|source)"
+    r"|how (?:to|does one|do people) (?:get|obtain|acquire|farm|earn|find|unlock|collect|source)"
+    r"|where (?:do|can|could|would|should|might) (?:i|you|we|one|people) (?:get|find|buy|farm|obtain|source)"
+    r"|where (?:does|do|is|are)\b.{1,80}?\b(?:comes? from|drops?|dropped|sold|found|farmed)"
+    r"|what (?:drops|sells|gives)\b)", re.IGNORECASE)
+# What a reply names as where something comes from (a mode, a place, a boss,
+# a drop, a seller, a reward), each kind by its words.
+_SOURCE_WORDS = (
+    r"fractals?", r"dungeons?", r"raids?", r"strikes?(?: missions?)?", r"convergences?", r"boss(?:es)?",
+    r"drops?|dropped|dropping", r"vendors?|merchants?", r"achievements?", r"chests?", r"(?:meta[- ]?)?events?|metas?",
+    r"reward tracks?", r"pvp|player versus player", r"wvw|world (?:vs\.?|versus) world", r"map completion",
+    r"salvag(?:e|es|ed|ing)", r"farm(?:s|ed|ing)?", r"wizard'?s vault", r"bount(?:y|ies)", r"jumping puzzles?",
+)
+_SOURCES = tuple(re.compile(rf"\b(?:{words})\b", re.IGNORECASE) for words in _SOURCE_WORDS)
+
+
+def asks_where_from(text, in_talk: bool) -> bool:
+    """Whether `text` asks where something in Guild Wars 2 comes from, or
+    how to get it: `in_talk`, or with the game named."""
+    return (isinstance(text, str) and (in_talk or bool(_THE_GAME.search(text)))
+            and bool(_WHERE_FROM.search(text)))
+
+
+def unsourced_sources(said: str, sources) -> list[str]:
+    """What `said` names as where something comes from (_SOURCE_WORDS)
+    that none of `sources` names, each kind once, as `said` first writes
+    it, in the order said."""
+    named = []
+    for words in _SOURCES:
+        found = words.search(said or "")
+        if found and not any(words.search(source or "") for source in sources):
+            named.append((found.start(), found.group(0)))
+    return [written for _, written in sorted(named)]
+
+
 def topics(text, offered, in_talk: bool, *, weak: bool = True) -> list[tuple[str, str]]:
     """The parts of their own account `text` asks about, as (tool, what it
     is called), for the tools `offered` this turn alone, at most
