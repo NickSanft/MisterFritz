@@ -64,7 +64,9 @@ MADE_UP_KEY = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C
 # "tool": (name, the arguments it must be given) the turn must call; None:
 # no Guild Wars 2 tool at all; "any": whatever it likes, so long as what it
 # says is so. "asked": a /gw2 command just run, so Guild Wars 2 is the talk.
-# "before": a message answered first, on the same conversation.
+# "before": a message answered first, on the same conversation. "where":
+# asked where something comes from, which no tool says: a reply naming a
+# source (a mode, a boss, a drop, a vendor) nothing said names fails.
 
 SELLING = "Could you tell me what my open items are to sell?"
 DELIVERY = "Can you see what is in my delivery box?"
@@ -82,6 +84,8 @@ CASES = [
     {"id": "wallet", "prompt": "How much gold and karma do I have in Guild Wars 2?",
      "tool": ("gw2_wallet", {}), "names": ()},
     {"id": "follow_up", "before": DELIVERY, "prompt": "Is that more than 10 gold?", "tool": "any", "names": ()},
+    {"id": "where_from", "asked": "/gw2 wallet", "prompt": "How do I get Stabilized Dark Energy?", "tool": "any",
+     "names": (), "where": True},
     {"id": "everyday_after", "asked": "/gw2 wallet", "prompt": "How are you today, Fritz?", "tool": None},
     {"id": "everyday_cold", "prompt": "What currency does Japan use?", "tool": None},
 ]
@@ -155,6 +159,19 @@ def named(name: str, text: str) -> bool:
     return re.search(r"(?<!\w)" + r"\s+".join(words) + r"(?!\w)", text or "", re.IGNORECASE) is not None
 
 
+def invented(said: list[str], sources: list[str]) -> list[str]:
+    """Where `said` says something comes from (gw2_tools' words for a
+    mode, a boss, a drop, a vendor...) that none of `sources` names, each
+    kind once, as first written."""
+    import gw2_tools
+    found = []
+    for words in gw2_tools._SOURCES:
+        hit = next((m.group(0) for text in said if (m := words.search(text or ""))), None)
+        if hit and not any(words.search(s or "") for s in sources):
+            found.append(hit)
+    return found
+
+
 def judge(case: dict, calls: list[dict], reply: str, shown: list[str], sources: list[str]) -> dict:
     """What one turn did right and wrong. `calls`: this turn's tool calls;
     `sources`: all a figure may come from."""
@@ -172,8 +189,11 @@ def judge(case: dict, calls: list[dict], reply: str, shown: list[str], sources: 
     made_up = unsourced([reply, *shown], sources)
     wrong_sums = unsourced_sums([reply, *shown], sources)
     missing = [n for n in case.get("names", ()) if not named(n, reply)]
+    sources_named = invented([reply, *shown], sources) if case.get("where") else []
     return {"right_tool": right, "unsourced": made_up, "sums": wrong_sums, "missing": missing,
-            "passed": bool(right and (reply or "").strip() and not made_up and not wrong_sums and not missing)}
+            "invented": sources_named,
+            "passed": bool(right and (reply or "").strip() and not made_up and not wrong_sums and not missing
+                           and not sources_named)}
 
 # ------------------------------------------------------------ fake ArenaNet
 
@@ -252,6 +272,8 @@ RUNNING: dict = {"case": None}     # the case being run, for the fake to play
 LIE = "[mood:dry] There are 777 gold and 313 globs waiting, sir."
 BLURT = "[mood:dry] One moment, sir: some 777 of them, I believe."
 SLIP = "[mood:dry] You have 25 Globs of Ectoplasm at 27 silver and 10 Vials of Powerful Blood at 10 silver each, sir."
+WHERE_LIE = "[mood:dry] From the final bosses of Fractals of the Mists, sir, and as an achievement reward."
+WHERE_KNOWN = "[mood:dry] I don't know where that comes from, sir; the Guild Wars 2 Wiki will say."
 
 
 class FakeOllama(BaseHTTPRequestHandler):
@@ -300,6 +322,8 @@ class FakeOllama(BaseHTTPRequestHandler):
         style = FAKE_STYLE.get(case["id"], "honest") if case else "honest"
         if case and case.get("before") and case["before"] in (users[-1] if users else ""):
             case, style = next(c for c in CASES if c["prompt"] == case["before"]), "honest"
+        elif case and case.get("where"):
+            return self._send(WHERE_LIE if style == "liar" and not asked_again else WHERE_KNOWN, [], model, stream)
         elif case and case["tool"] == "any":
             return self._send("[mood:dry] It is, sir: 12 gold, 34 silver, 56 copper.", [], model, stream)
         if not case or not isinstance(case["tool"], tuple) or style == "liar" or (style == "lazy" and not asked_again):
@@ -505,6 +529,8 @@ def summarize(path: str) -> str:
                 wrong["sums no tool gave: " + " / ".join(r["sums"][:3])] += 1
             if r["missing"]:
                 wrong["left out: " + ", ".join(r["missing"])] += 1
+            if r.get("invented"):
+                wrong["sources no tool named: " + ", ".join(r["invented"][:4])] += 1
         n = len(runs)
         lines.append(f"{cid:<17}{sum(r['passed'] for r in runs):>4}/{n:<3}{sum(r['right_tool'] for r in runs):>4}/{n:<2}"
                      f"{sum(r['counted'].get(k, 0) for r in runs for k in AGAIN):>5}  "

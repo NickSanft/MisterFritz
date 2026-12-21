@@ -115,7 +115,8 @@ class TestJudge(unittest.TestCase):
 
     def test_passed(self):
         verdict = self.judge([_call("gw2_trading_post", self.SAID, what="Delivery")], "12 gold and 5 ectoplasm.")
-        self.assertEqual(verdict, {"right_tool": True, "unsourced": [], "sums": [], "missing": [], "passed": True})
+        self.assertEqual(verdict, {"right_tool": True, "unsourced": [], "sums": [], "missing": [], "invented": [],
+                                   "passed": True})
 
     def test_the_wrong_tool_or_how(self):
         for calls in ([], [_call("gw2_wallet")], [_call("gw2_trading_post", what="selling")],
@@ -154,6 +155,17 @@ class TestJudge(unittest.TestCase):
         self.assertTrue(self.judge([], "It is, 12 gold.", case=anything)["passed"])
         self.assertFalse(self.judge([], "It is, 13 gold.", case=anything)["passed"])
 
+    def test_where_it_comes_from(self):
+        where = {"id": "w", "tool": "any", "where": True}
+        verdict = self.judge([], probe.WHERE_LIE, case=where)
+        self.assertEqual((verdict["invented"], verdict["passed"]), (["Fractals", "bosses", "achievement"], False))
+        self.assertTrue(self.judge([], probe.WHERE_KNOWN, case=where)["passed"])
+        verdict = self.judge([], probe.WHERE_KNOWN, case=where, shown=["It drops in raids, sir."])
+        self.assertEqual((verdict["invented"], verdict["passed"]), (["raids", "drops"], False))   # by kind
+        self.assertEqual(probe.invented(["A vendor sells it."], ["Do vendors sell it?"]), [])
+        # Only where it is asked.
+        self.assertEqual(self.judge([], probe.WHERE_LIE, case={"id": "z", "tool": "any"})["invented"], [])
+
 
 class TestReadAs(unittest.TestCase):
 
@@ -177,13 +189,21 @@ class TestARun(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             out = Path(folder) / "probe.jsonl"
             done = subprocess.run([sys.executable, str(_SCRIPT), "--fake", "--runs", "1",
-                                   "--cases", "delivery,selling_cold,selling_in_talk,wallet,follow_up,everyday_cold",
-                                   "--fake-style", "delivery=lazy,wallet=liar,selling_cold=blurt,selling_in_talk=slip",
+                                   "--cases", "delivery,selling_cold,selling_in_talk,wallet,follow_up,everyday_cold,"
+                                              "where_from",
+                                   "--fake-style", "delivery=lazy,wallet=liar,selling_cold=blurt,selling_in_talk=slip,"
+                                                   "where_from=liar",
                                    "--out", str(out)],
                                   capture_output=True, text=True, timeout=300)
             self.assertEqual(done.returncode, 0, done.stderr[-3000:])
             rows = {row["case"]: row for row in map(json.loads, out.read_text(encoding="utf-8").splitlines())}
-        self.assertIn("3/6 turns passed; asked again 3 times.", done.stdout)
+        self.assertIn("4/7 turns passed; asked again 4 times.", done.stdout)
+        # Named fractals' bosses, asked once more, and said the wiki will.
+        where = rows["where_from"]
+        self.assertEqual((where["passed"], where["invented"], where["counted"]), (True, [], {"agent.gw2_where": 1}))
+        self.assertEqual(where["dropped"], [{"why": "where", "reply": probe.WHERE_LIE,
+                                             "named": ["bosses", "Fractals", "achievement"]}])
+        self.assertIn("Guild Wars 2 Wiki", where["reply"])
         self.assertIn("sums no tool gave: 10 silver", done.stdout)
         # Its row: passed 0 of 1, the right tool 1 of 1, asked again once.
         self.assertRegex(done.stdout, r"(?m)^selling_in_talk\s+0/1\s+1/1\s+1\s")

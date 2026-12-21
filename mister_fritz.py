@@ -988,12 +988,20 @@ def _gw2_parts(found) -> str:
 
 def _answered_untooled(final_state) -> bool:
     """Whether the agent's run ended on a reply of words, with no tool
-    called since the person's turn."""
+    called since the person's turn. Asked only of a reply then asked again
+    (scripts/probe_tools.py keeps what it finds as dropped): elsewhere,
+    _no_tool_since_them."""
     messages = (final_state or {}).get("messages") or []
     if not messages or not isinstance(messages[-1], AIMessage) or messages[-1].tool_calls:
         return False
     if not mood_tags.strip_leading(_chunk_text(messages[-1]))[1].strip():
         return False
+    return _no_tool_since_them(final_state)
+
+
+def _no_tool_since_them(final_state) -> bool:
+    """Whether no tool answered in the run since the person's turn."""
+    messages = (final_state or {}).get("messages") or []
     start = next((i + 1 for i in range(len(messages) - 1, -1, -1) if isinstance(messages[i], HumanMessage)), 0)
     return not any(isinstance(m, ToolMessage) for m in messages[start:])
 
@@ -1762,7 +1770,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # stopped, nor once a tool not of Guild Wars 2 let the reply go.
     stopped = cancel_event is not None and cancel_event.is_set()
     named = ([] if not gw2_where or asked_again or gw2_asked_again or stopped or bound_hit
-             or not (turn_flags.gw2_ran or _answered_untooled(final_state)) else _unsourced_sources(final_state))
+             or not (turn_flags.gw2_ran or _no_tool_since_them(final_state)) else _unsourced_sources(final_state))
     if named:
         METRICS.increment("agent.gw2_where")
         logger.warning("the model named %d source(s) no tool gave; asked once more", len(named))
