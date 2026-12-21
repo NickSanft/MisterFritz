@@ -7,6 +7,7 @@ in each test to control who counts as admin.
 """
 import os
 import shlex
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -507,6 +508,108 @@ class TestExecuteCommand(unittest.TestCase):
             )
         # The literal "&&" is echoed back, proving no shell evaluation happened.
         self.assertIn("&&", result)
+
+
+def _link_dir(target: str, link: str) -> None:
+    """A link at `link` to the folder `target`: a symlink, or on Windows,
+    without the right to make one, a junction (which needs none)."""
+    try:
+        os.symlink(target, link, target_is_directory=True)
+    except OSError:
+        if os.name != "nt":
+            raise
+        import _winapi
+        _winapi.CreateJunction(target, link)
+
+
+class TestLinksOut(unittest.TestCase):
+    """A link in the workspace to a folder or file outside it (plan 13's
+    queued chip): normpath folds ".." as text and follows no link, so one
+    passed containment, and each tool read, wrote or ran through it."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)   # links removed, not followed
+        self.ws, self.out = os.path.join(self.tmp, "ws"), os.path.join(self.tmp, "out")
+        os.makedirs(os.path.join(self.ws, "sub"))
+        os.makedirs(self.out)
+        self.secret = os.path.join(self.out, "secret.txt")
+        with open(self.secret, "w") as f:
+            f.write("the secret\n")
+        with open(os.path.join(self.ws, "mine.txt"), "w") as f:
+            f.write("my own\n")
+        _link_dir(self.out, os.path.join(self.ws, "away"))
+        patcher = patch.object(fritz_utils, "ROOT_USER", _ROOT)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def link_file(self, target, link):
+        try:
+            os.symlink(target, link)
+        except OSError:
+            self.skipTest("no right to make a symlink to a file here (Windows without Developer Mode)")
+
+    def test_no_tool_reaches_through_it(self):
+        for path in ("away", "away/secret.txt", "away/new.txt", "sub/../away/secret.txt"):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "outside the workspace"):
+                file_tools._resolve_safe_path(self.ws, path)
+        with self.assertRaises(ValueError):
+            read_file.invoke({"path": "away/secret.txt"}, config=_config(self.ws))
+        with self.assertRaises(ValueError):
+            write_file.invoke({"path": "away/new.txt", "content": "x"}, config=_config(self.ws))
+        with self.assertRaises(ValueError):
+            write_file.invoke({"path": "away/deeper/new.txt", "content": "x"}, config=_config(self.ws))
+        with self.assertRaises(ValueError):
+            edit_file.invoke({"path": "away/secret.txt", "old_text": "the", "new_text": "a"},
+                             config=_config(self.ws))
+        with self.assertRaises(ValueError):
+            list_directory.invoke({"path": "away"}, config=_config(self.ws))
+        self.assertEqual(sorted(os.listdir(self.out)), ["secret.txt"])
+        with open(self.secret) as f:
+            self.assertEqual(f.read(), "the secret\n")
+
+    def test_a_link_that_stays_inside_and_a_workspace_reached_by_one(self):
+        _link_dir(os.path.join(self.ws, "sub"), os.path.join(self.ws, "here"))
+        self.assertTrue(file_tools._resolve_safe_path(self.ws, "here/x.txt").startswith(self.ws))
+        through = os.path.join(self.tmp, "ws-link")
+        _link_dir(self.ws, through)
+        self.assertIn("my own", read_file.invoke({"path": "mine.txt"}, config=_config(through)))
+
+    def test_listed_by_name_and_never_looked_into(self):
+        listed = list_directory.invoke({"path": "."}, config=_config(self.ws))
+        self.assertIn("mine.txt", listed)
+        self.assertIn("Links that lead outside the workspace (not followed):\n  away", listed)
+        self.assertNotIn("away/", listed)
+
+    def test_search_passes_it_by(self):
+        said = search_files.invoke({"pattern": "secret|my own", "path": "."}, config=_config(self.ws))
+        self.assertIn("mine.txt", said)
+        self.assertNotIn("the secret", said)
+        with self.assertRaises(ValueError):
+            search_files.invoke({"pattern": "secret", "path": "away"}, config=_config(self.ws))
+
+    def test_a_link_to_a_file(self):
+        self.link_file(self.secret, os.path.join(self.ws, "peek.txt"))
+        with self.assertRaises(ValueError):
+            read_file.invoke({"path": "peek.txt"}, config=_config(self.ws))
+        said = search_files.invoke({"pattern": "secret", "path": ".", "file_glob": "*.txt"}, config=_config(self.ws))
+        self.assertNotIn("the secret", said)
+        os.symlink(os.path.join(self.ws, "gone.txt"), os.path.join(self.ws, "dangling.txt"))
+        listed = list_directory.invoke({"path": "."}, config=_config(self.ws))
+        self.assertIn("(not followed):\n  away\n  peek.txt", listed)
+        self.assertIn("  dangling.txt  (can't be read)", listed)       # inside, to nothing
+
+    def test_a_command_s_arguments(self):
+        for command in ("cat away/secret.txt", "git -C away status", "cat --file=away/secret.txt",
+                        "cat --file=/etc/passwd", f"cat {shlex.quote(self.secret)}"):
+            with self.subTest(command=command):
+                said = execute_command.invoke({"command": command, "timeout": 5}, config=_config(self.ws))
+                self.assertIn("outside the workspace", said.lower())
+        for command in ("cat mine.txt", f"cat {shlex.quote(os.path.join(self.ws, 'mine.txt'))}",
+                        'python -c "print(1 + 1)"', "cat --x=1"):
+            with self.subTest(command=command):
+                said = execute_command.invoke({"command": command, "timeout": 5}, config=_config(self.ws))
+                self.assertNotIn("outside the workspace", said.lower())
 
 
 class TestFileToolAuditLog(unittest.TestCase):

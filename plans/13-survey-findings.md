@@ -8,7 +8,7 @@ _October 2026. Produced by a 117-agent survey workflow run against the tree at `
 
 Every file:line below was verified at plan time. The six items in batch A were additionally re-read by hand, because a batch that claims something is broken today has to be right about that.
 
-> Background task chips: the **A2** and **A3** chips are both superseded — that work is done. The `file_tools` symlink hardening under batch C is still queued.
+> Background task chips: the **A2** and **A3** chips are both superseded — that work is done. The `file_tools` symlink hardening under batch C is done too (2026-12-20): containment follows links.
 
 ## Grouping rules
 
@@ -144,7 +144,7 @@ Nothing serialises `ask_stuff` per thread. `thread_id_for` returns the bare iden
 | C2 | `admin_panel.py:86`, `:125`, `:1231`, `admin_templates/*.html` | The five destructive POST routes have no CSRF defence of any kind, and because the panel authenticates with **Basic** rather than a cookie there is no `SameSite` protecting it. A `Sec-Fetch-Site` check inside `_BasicAuthMiddleware`, falling back to an Origin-vs-host compare and allowing the header-less non-browser case. |
 | C3 | `.github/workflows/ci.yml:15`, `release.yml:58`, `:81` | No `permissions:` block on `ci.yml` (which runs PR-head code through `pip install -e` and `conftest.py`) or on `test-image` / `canary-deploy` (which holds cluster credentials). Every third-party action is on a moving tag. Add least-privilege blocks and pin by SHA; `release.yml:17-19`'s `packages: write` is load-bearing — leave it. |
 
-Also here, for sequencing only: the queued **`file_tools` symlink hardening** — `os.path.normpath` collapses `..` textually without following links, so a symlink inside a workspace that points outside it passes containment at `file_tools.py:108-110`, `:506`, `:524`. It has its own chip.
+Also here, for sequencing only: the queued **`file_tools` symlink hardening** — `os.path.normpath` collapses `..` textually without following links, so a symlink inside a workspace that points outside it passes containment at `file_tools.py:108-110`, `:506`, `:524`. It has its own chip. *Done 2026-12-20:* every check follows links (`_real`, `_within`: `os.path.realpath`, symlinks and Windows junctions alike), in `_resolve_safe_path`, `list_directory` and `search_files` (a link leading out is named, never followed), and `execute_command`'s arguments, a `--name=value`'s value too.
 
 > **Closed.** Three commits. Two notes:
 >
@@ -429,7 +429,7 @@ Recorded so they are not re-proposed. Each was killed because the mechanism was 
 |---|---|---|
 | A | 7 (A4 split in two) | **CLOSED** — `15ef73f` (A1), `f165683` (A2), `79421a4` (A3), `e169057` + `00e58d0` (A4a/b), `21eafcf` (A5), `09cc25f` (A6) |
 | B | 4 | **CLOSED** — `07d5e51` (B1), `deb89ed` (B2), `c18128b` (B3), `f944a5c` (B4) |
-| C | 3 (+ queued symlink chip) | **CLOSED** — `9b528c0` (C1), `48ade51` (C2), `aa8492d` (C3). The symlink chip is still queued |
+| C | 3 (+ queued symlink chip) | **CLOSED** — `9b528c0` (C1), `48ade51` (C2), `aa8492d` (C3). The symlink chip closed 2026-12-20 |
 | D | 3 | **CLOSED** — `c076d0f` (versions), `39d1fa7` (ingestion cap), `5eac578` (corpora) |
 | E | 3 | **CLOSED** — `eac8f13` (E1), `4073378` (E2), `36d8a91` (E3) |
 | F | 1, which became 9 | **CLOSED** — see the note under batch F. The item understated it: the release workflow had never once succeeded, CI was red, and three faults in the smoke test were not in the entry at all |

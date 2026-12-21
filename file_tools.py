@@ -102,6 +102,29 @@ def _get_workspace(config: RunnableConfig) -> str:
     return workspace
 
 
+def _real(path: str) -> str:
+    """`path` with each link in it followed, symlinks and Windows junctions
+    alike, as far as it exists (os.path.realpath), in the case the file
+    system compares names in."""
+    try:
+        return os.path.normcase(os.path.realpath(path))
+    except (OSError, ValueError):
+        return os.path.normcase(os.path.normpath(path))
+
+
+def _within(root_real: str, path: str) -> bool:
+    """Whether `path`, each link in it followed, is `root_real` (a path as
+    _real gives it) or within it."""
+    real = _real(path)
+    return real == root_real or real.startswith(root_real.rstrip(os.sep) + os.sep)
+
+
+def _is_link(path: str) -> bool:
+    """A symlink, or a Windows junction: os.path.islink is not true of one,
+    and os.walk goes into it."""
+    return os.path.islink(path) or os.path.isjunction(path)
+
+
 def _resolve_safe_path(workspace: str, relative_path: str) -> str:
     """Resolve a relative path within the workspace, preventing traversal attacks."""
     # Normalize and join
@@ -109,6 +132,13 @@ def _resolve_safe_path(workspace: str, relative_path: str) -> str:
     # Ensure the resolved path is within the workspace
     if not joined.startswith(os.path.normpath(workspace) + os.sep) and joined != os.path.normpath(workspace):
         raise ValueError(f"Path '{relative_path}' resolves outside the workspace. Access denied.")
+    # normpath folds ".." as text, following no link: a link in the workspace
+    # to a folder or file outside it (one a cloned repository brings, say)
+    # passed that, so where the path leads is checked too, the workspace's
+    # own links followed alike. A link swapped between this and the open is
+    # not caught: nothing here makes links, but a program run may.
+    if not _within(_real(workspace), joined):
+        raise ValueError(f"Path '{relative_path}' leads outside the workspace through a link. Access denied.")
     return joined
 
 
@@ -155,13 +185,19 @@ def list_directory(config: RunnableConfig, path: str = ".", include_hidden: bool
     lines = []
     dirs = []
     files = []
+    away = []
+    root_real = _real(workspace)
     for entry in entries:
         full = os.path.join(target, entry)
-        if os.path.isdir(full):
+        if _is_link(full) and not _within(root_real, full):
+            away.append(f"  {entry}")          # named, never looked into
+        elif os.path.isdir(full):
             dirs.append(f"  {entry}/")
         else:
-            size = os.path.getsize(full)
-            files.append(f"  {entry}  ({_format_size(size)})")
+            try:
+                files.append(f"  {entry}  ({_format_size(os.path.getsize(full))})")
+            except OSError:                    # a link to nothing, say
+                files.append(f"  {entry}  (can't be read)")
 
     if dirs:
         lines.append("Directories:")
@@ -169,6 +205,9 @@ def list_directory(config: RunnableConfig, path: str = ".", include_hidden: bool
     if files:
         lines.append("Files:")
         lines.extend(files)
+    if away:
+        lines.append("Links that lead outside the workspace (not followed):")
+        lines.extend(away)
 
     rel = os.path.relpath(target, workspace)
     header = f"Contents of '{rel}':" if rel != '.' else "Contents of workspace root:"
@@ -395,15 +434,24 @@ def search_files(config: RunnableConfig, pattern: str, path: str = ".", file_glo
     # Every file, so only those that read as text, as for "*".
     everything = file_glob == "*" or _glob_parts(file_glob) in (["**"], ["**", "*"])
 
+    # Nor a link that leads outside the workspace, to a folder (os.walk goes
+    # into a Windows junction) or to a file.
+    root_real = _real(workspace)
+
+    def away(path: str) -> bool:
+        return _is_link(path) and not _within(root_real, path)
+
     for root, dirs, files_list in os.walk(target):
         # Skip hidden directories and common non-code directories
         dirs[:] = [d for d in dirs if not d.startswith('.') and d not in {
             'node_modules', '__pycache__', '.git', 'venv', '.venv', 'env',
             'dist', 'build', '.idea', '.vscode'
-        }]
+        } and not away(os.path.join(root, d))]
 
         for filename in files_list:
             full_path = os.path.join(root, filename)
+            if away(full_path):
+                continue
             if not _glob_matches(file_glob, full_path, target, workspace):
                 continue
             if not _is_text_file(full_path) and everything:
@@ -518,7 +566,8 @@ def _validate_command_argv(argv: list[str], workspace: str) -> Optional[str]:
       - argv[0] must be a bare program name, resolved from PATH.
       - argv[0] (lowercased, suffix-stripped) must be in EXEC_ALLOWED_COMMANDS.
       - No argument may contain '..' as a path component or be an absolute path
-        that escapes the workspace.
+        that escapes the workspace, nor lead outside it through a link; nor
+        may the value of one written --name=value.
     """
     if not argv:
         return "Error: Empty command."
@@ -546,7 +595,7 @@ def _validate_command_argv(argv: list[str], workspace: str) -> Optional[str]:
             f"Allowed: {', '.join(sorted(EXEC_ALLOWED_COMMANDS))}."
         )
 
-    workspace_norm = os.path.normpath(os.path.abspath(workspace))
+    root_real = _real(workspace)
     for arg in argv[1:]:
         # Reject explicit parent traversal as a path segment.
         # Split on both separators so we catch ../ and ..\ on either platform.
@@ -563,10 +612,18 @@ def _validate_command_argv(argv: list[str], workspace: str) -> Optional[str]:
         # rooted outside the workspace straight through. _is_rooted() treats
         # anything with a leading separator or a drive prefix as rooted on
         # every platform, which is the property this check actually needs.
-        if _is_rooted(arg):
-            resolved = os.path.normpath(os.path.abspath(arg))
-            if resolved != workspace_norm and not resolved.startswith(workspace_norm + os.sep):
-                return f"Error: Argument '{arg}' resolves outside the workspace."
+        #
+        # Each link followed (_real): a relative argument runs from the
+        # workspace (the subprocess cwd), so one through a link in it to a
+        # folder outside ("cat away/secret", "git -C away") leads out too.
+        # As does the value of --name=value. A string that is no path stays
+        # inside, as no link leads anywhere from it.
+        for each in (arg, *([arg.split("=", 1)[1]] if "=" in arg else [])):
+            if _is_rooted(each):
+                if not _within(root_real, each):
+                    return f"Error: Argument '{arg}' resolves outside the workspace."
+            elif each and not _within(root_real, os.path.join(workspace, each)):
+                return f"Error: Argument '{arg}' leads outside the workspace through a link."
 
     return None
 
