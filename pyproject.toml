@@ -237,6 +237,7 @@ py-modules = [
     "privacy",
     "relay_format",
     "relay_router",
+    "relay_service",
     "relay_store",
     "scheduler",
     "secret_box",

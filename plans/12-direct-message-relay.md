@@ -388,6 +388,8 @@ The tool body runs on a `bot_adapters` pool thread (`run_blocking` → `ask_stuf
 
 *Unblocks:* PR 9. *Risk:* the timeout is the whole PR; without it this is a pool-exhaustion bug.
 
+> **Built (2026-12-20).** `relay_service.py`: `install(loop)` once the bot runs, `installed()`, and `run(make, timeout=)`, which makes `make()`'s coroutine only once the loop is known to run, sends it with `run_coroutine_threadsafe`, and waits at most `TIMEOUT_SEC` (15 s). On expiry the task is cancelled and the answer is `FAILED`, worded so the model says it could not confirm the delivery and does not send again (the DM may already be on its way). A coroutine that raises, or answers other than words, is `FAILED` as a fault of ours; one asked from the loop's own thread is refused at once, never waited on. Counted as `relay.tool_timeout` and `relay.tool_error`. Nothing calls it until PR 9.
+
 **PR 9 — `make_relay_tool`, dark by default.** (M)
 Follow `make_schedule_message_tool` (`agent_tools.py:537-552`) exactly: a factory returning a **synchronous** `@tool` function that returns a plain `str` and catches `Exception` rather than raising. Plain `@tool`, not `parse_docstring=True` — matching the three existing closure tools, and because `parse_docstring` would strip the prose down to the Args lines, which is where all the guardrails live.
 
