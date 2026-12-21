@@ -8,6 +8,7 @@ before importing, but ChatOllama itself is real — we patch the instance after
 import to control what invoke() returns.
 """
 import contextlib
+import inspect
 import json
 import os
 import pathlib
@@ -43,6 +44,7 @@ from langchain.agents.middleware import (  # noqa: E402
     ToolRetryMiddleware,
 )
 
+import agent_tools  # noqa: E402
 import companion_protocol  # noqa: E402
 import fritz_utils  # noqa: E402
 import mister_fritz  # noqa: E402
@@ -498,14 +500,17 @@ class TestExecutorTokenStreaming(unittest.TestCase):
         self.assertEqual(progress, [mister_fritz.TOOL_NOTICES["search_web"]])
         self.assertEqual(len(progress), 1, "the same tool must notify once")
 
-    def _told(self, *names, act_callback=True):
+    def _told(self, *names, act_callback=True, turn_flags=None):
         """What each callback is told, in order, as a turn calls the tools
-        `names` one after another."""
+        `names` one after another (a tuple of names: called together)."""
         told = []
-        calls = [AIMessage(content="", tool_calls=[{"name": n, "args": {}, "id": f"c{i}", "type": "tool_call"}])
-                 for i, n in enumerate(names)]
+        calls = [AIMessage(content="", tool_calls=[{"name": n, "args": {}, "id": f"c{i}{j}", "type": "tool_call"}
+                                                   for j, n in enumerate(each if isinstance(each, tuple) else (each,))])
+                 for i, each in enumerate(names)]
         script = [("values", {"messages": [m]}) for m in (*calls, AIMessage(content="done"))]
         metadata = {"user_id": "tester", "progress_callback": lambda said: told.append(said)}
+        if turn_flags is not None:
+            metadata["turn_flags"] = turn_flags
         if act_callback:
             metadata["act_callback"] = lambda act, card: told.append((act, card))
         with patch.object(mister_fritz, "_get_conversation_agent", return_value=_RecordingAgent(script=script)), \
@@ -519,6 +524,32 @@ class TestExecutorTokenStreaming(unittest.TestCase):
         self.assertEqual(self._told("search_web", "desk_note", "search_web", "roll_dice", "execute_command"),
                          [("read", None), said["search_web"], ("place", "desk"), said["desk_note"],
                           ("snap", None), said["execute_command"]])
+
+    def test_a_tool_refusing_guild_wars_2_is_neither_said_nor_acted(self):
+        """While Guild Wars 2 is in the turn, a note, a memory, a reminder
+        and the web refuse (agent_tools.GW2_REFUSING): the desk was shown
+        him hop to the card for a note never left (the owner's checks,
+        20 December). Other tools are said and acted as ever."""
+        said = mister_fritz.TOOL_NOTICES
+        for mark in ("gw2_ran", "gw2_in_view"):
+            flags = mister_fritz._TurnFlags()
+            setattr(flags, mark, True)
+            self.assertEqual(self._told("desk_note", "save_memory", "search_web", "search_memories",
+                                        turn_flags=flags),
+                             [("read", None), said["search_memories"]], mark)
+        # A gw2 tool called beside one: that one refuses too.
+        self.assertEqual(self._told(("gw2_account", "desk_note")),
+                         [("read", None), said["gw2_account"]])
+        # With no Guild Wars 2 in the turn, each as before.
+        self.assertEqual(self._told("desk_note", "save_memory", turn_flags=mister_fritz._TurnFlags()),
+                         [("place", "desk"), said["desk_note"], ("write", None), said["save_memory"]])
+
+    def test_each_tool_refusing_guild_wars_2_refuses_it_and_has_a_notice(self):
+        self.assertEqual(agent_tools.GW2_REFUSING, frozenset({
+            "scrape_web", "search_web", "save_memory", "schedule_message", "desk_note"}))
+        self.assertLessEqual(agent_tools.GW2_REFUSING, set(mister_fritz.TOOL_NOTICES))
+        source = inspect.getsource(agent_tools)
+        self.assertEqual(source.count("if gw2_tools.in_this_turn(config):"), len(agent_tools.GW2_REFUSING))
 
     def test_a_notice_needs_no_act_nor_anyone_to_tell_it_to(self):
         self.assertEqual(self._told("search_web", act_callback=False), [mister_fritz.TOOL_NOTICES["search_web"]])

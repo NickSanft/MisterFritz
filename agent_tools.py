@@ -634,6 +634,10 @@ GW2_NO_NOTE = ("Not while Guild Wars 2 is in our conversation: the note is shown
 GW2_NO_REMINDER = ("Not while Guild Wars 2 is in our conversation: the reminder is a turn of its "
                    "own later, kept and remembered where your account is not. Nothing is "
                    "scheduled; ask me again once two messages have passed without Guild Wars 2.")
+# The tools that refuse while Guild Wars 2 is in the turn (gw2_tools.in_this_turn),
+# each by its own GW2_NO_ line: mister_fritz then tells nobody of them, nor shows
+# the desk his act for one (a hop to the card for a note never left).
+GW2_REFUSING = frozenset({"scrape_web", "search_web", "save_memory", "schedule_message", "desk_note"})
 
 
 def make_desk_note_tool(user_id: str) -> BaseTool:

@@ -37,6 +37,7 @@ from langgraph.errors import GraphRecursionError
 from langgraph.graph import StateGraph, add_messages
 
 from agent_tools import (
+    GW2_REFUSING,
     add_memory,
     extract_memories_background,
     get_conversation_tools_description,
@@ -1586,8 +1587,15 @@ def executor(state: EnhancedState, config: RunnableConfig):
                                     held.hold()
                             logger.debug("Detected tool calls: %s", [tc.get('name', '') for tc in latest.tool_calls])
                             if progress_callback:
+                                # One that will refuse, as Guild Wars 2 is in
+                                # the turn (a gw2 tool beside it counts: it is
+                                # marked first), is neither said nor acted.
+                                gw2_now = turn_flags.gw2_ran or turn_flags.gw2_in_view or any(
+                                    str(call.get("name", "")).startswith("gw2_") for call in latest.tool_calls)
                                 for tool_call in latest.tool_calls:
                                     tool_name = tool_call.get('name', '')
+                                    if gw2_now and tool_name in GW2_REFUSING:
+                                        continue
                                     # A Google notice only for a tool this turn
                                     # was offered: never to anyone else. And an
                                     # act only with its notice.
