@@ -527,6 +527,7 @@ export function App(): JSX.Element {
             skip={leaveWizard}
             summon={summon}
             tour={tourOffer()}
+            study={{ on: settings()?.wallpaper.on ?? null, set: (on) => void set("wallpaper.on", on, "change that") }}
           />
         </Match>
         <Match when={wizard() === false}>

@@ -769,9 +769,11 @@ Behind your desktop's icons, on every monitor (up to four), Fritz draws his
 study in place of your wallpaper: your colour mood's `--bg` and surfaces as
 one soft light that drifts too slowly to see it move
 ([`wallpaper.html`](wallpaper.html), [`src/wallpaper/`](src/wallpaper)). It is
-on by default (`wallpaper.on`); Settings › Appearance › *Study scene behind
-the icons* turns it off, and your own wallpaper is back at once, as it is
-when Fritz quits. It draws 10 frames a second, at your motion level (slower
+on by default (`wallpaper.on`), and the first run's *Choose his look* says
+so ("His study sits behind your icons, in place of your wallpaper"), with
+*Keep his study* and *Keep my wallpaper* (plan 22, R1). Keep my wallpaper,
+or Settings › Appearance › *Study scene behind the icons*, turns it off, and
+your own wallpaper is back at once, as it is when Fritz quits. It draws 10 frames a second, at your motion level (slower
 at Ambient than Rich, one still frame at Functional), and not at all while
 the display is off, while the PC is locked, or on a monitor another app's
 fullscreen window covers (a game, a video): there it stops without hiding

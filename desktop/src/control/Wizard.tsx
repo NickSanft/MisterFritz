@@ -20,6 +20,7 @@
  * always, else until it has been answered.
  */
 import { createEffect, createMemo, createSignal, For, Match, onMount, Show, Switch, untrack, type JSX } from "solid-js";
+import { Segmented } from "../divora/components/Segmented";
 import { Sigil } from "../divora/sigils/Sigil";
 import type { HotkeysBound, ModelInfo } from "./api";
 import type { LinkStatus } from "../shared/companion";
@@ -33,7 +34,10 @@ import { Models } from "./sections/Models";
 import { FetchHisVoice, LetHimHear, type HearingProps, type VoiceProps } from "./sections/Voice";
 import { You } from "./sections/You";
 import { Row } from "./layout";
-import { SPOKEN_DESC, SPOKEN_LABEL, TOUR_ASK, TOUR_ASK_DESC, TOUR_LATER } from "./view";
+import {
+  SPOKEN_DESC, SPOKEN_LABEL, STUDY_ABOUT, STUDY_CHOICE, STUDY_DESC, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_OFF_DESC, STUDY_ON, TOUR_ASK,
+  TOUR_ASK_DESC, TOUR_LATER,
+} from "./view";
 import type { SetupStore } from "./setupStore";
 import {
   HERE_STEPS, hereLines, leftAt, readyLines, STEP_TITLES, stepAfter, stepBefore, stepIn, stepLine, WIZARD_STEPS, type WizardStep,
@@ -88,6 +92,17 @@ export interface WizardProps {
   summon(): Promise<unknown>;
   /** The tour offered on the last step. */
   tour: TourOffer;
+  /** The study scene, as Choose his look offers it. */
+  study: StudyChoice;
+}
+
+/** The study scene behind the icons (`wallpaper.on`), as the first run's
+ * Choose his look says it is there and offers the wallpaper back (plan 22,
+ * R1): what Settings › Appearance's switch reads and sets. */
+export interface StudyChoice {
+  /** null until the settings are read. */
+  on: boolean | null;
+  set(on: boolean): void;
 }
 
 /** The tour, as the first run's last step offers it (plan 20, T5). */
@@ -299,6 +314,29 @@ export function Wizard(props: WizardProps): JSX.Element {
             <Match when={step() === "look"}>
               <div class="panel">
                 <ModelRows {...props.model} />
+              </div>
+              <div class="panel" data-part="study">
+                <Row
+                  title={props.study.on === null ? STUDY_ABOUT : props.study.on ? STUDY_ON : STUDY_OFF}
+                  desc={props.study.on === false ? STUDY_OFF_DESC : STUDY_DESC}
+                  live
+                >
+                  {/* Nothing chosen until the settings say which is. */}
+                  <Segmented<"study" | "wallpaper" | "unread">
+                    ariaLabel={STUDY_CHOICE}
+                    options={[
+                      { value: "study", label: STUDY_KEEP },
+                      { value: "wallpaper", label: STUDY_MINE },
+                    ]}
+                    value={props.study.on === null ? "unread" : props.study.on ? "study" : "wallpaper"}
+                    disabled={props.study.on === null}
+                    onChange={(to) => {
+                      // The one already chosen, pressed again, is no change.
+                      const on = to === "study";
+                      if (on !== props.study.on) props.study.set(on);
+                    }}
+                  />
+                </Row>
               </div>
             </Match>
             <Match when={step() === "keys"}>

@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { createSignal } from "solid-js";
-import { fireEvent, render } from "@solidjs/testing-library";
+import { fireEvent, render, within } from "@solidjs/testing-library";
 import fixture from "../avatar/wire.fixture.json";
 import { parseStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
 import { HOTKEY_DEFAULTS, parseBrainHost } from "./api";
 import { DONE, fakeSetup, STATUS } from "./setupFake";
 import { Wizard, type WizardProps } from "./Wizard";
-import { SPOKEN_LABEL, TOUR_ASK, TOUR_LATER } from "./view";
+import {
+  SPOKEN_LABEL, STUDY_ABOUT, STUDY_CHOICE, STUDY_DESC, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_OFF_DESC, STUDY_ON, TOUR_ASK, TOUR_LATER,
+} from "./view";
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
@@ -43,6 +45,7 @@ function mount(more: Partial<WizardProps> = {}) {
     skip: vi.fn(),
     summon: vi.fn(async () => {}),
     tour: { ask: true, spoken: true, setSpoken: vi.fn(), answered: vi.fn(), show: vi.fn(async () => {}) },
+    study: { on: true, set: vi.fn() },
     ...more,
   };
   const view = render(() => <Wizard {...props} />);
@@ -530,6 +533,74 @@ describe("the first run", () => {
       fireEvent.click(box);
       expect(tour.setSpoken).toHaveBeenLastCalledWith(true);
       expect(box.checked).toBe(false);
+    });
+  });
+
+  /** Plan 22, R1: on from the start (PR 12), so the first run says so. */
+  describe("the study scene, on Choose his look", () => {
+    const toLook = (m: ReturnType<typeof mount>) => {
+      fireEvent.click(m.button("Continue"));
+      expect(m.heading()).toHaveTextContent("Choose his look");
+      return m.view.getByRole("radiogroup", { name: STUDY_CHOICE });
+    };
+
+    it("says his study takes your wallpaper's place, his study chosen", () => {
+      const m = mount();
+      expect(m.view.queryByRole("radiogroup", { name: STUDY_CHOICE })).toBeNull();
+      const group = toLook(m);
+      expect(m.view.getByText(STUDY_ON)).toBeInTheDocument();
+      expect(m.view.getByText(STUDY_DESC)).toBeInTheDocument();
+      const radios = within(group).getAllByRole("radio");
+      expect(radios.map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([[STUDY_KEEP, "true"], [STUDY_MINE, "false"]]);
+      expect(group.closest("[data-part=study]")).not.toBeNull();
+      // Said as it changes.
+      expect(m.view.getByText(STUDY_ON)).toHaveAttribute("aria-live", "polite");
+      // On no other step.
+      fireEvent.click(m.button("Continue"));
+      expect(m.heading()).toHaveTextContent("Learn his keys");
+      expect(m.view.queryByRole("radiogroup", { name: STUDY_CHOICE })).toBeNull();
+      fireEvent.click(m.button("Continue"));
+      expect(m.view.queryByRole("radiogroup", { name: STUDY_CHOICE })).toBeNull();
+    });
+
+    it("gives your wallpaper back in one click, and says so; his study back the same way", () => {
+      const [on, setOn] = createSignal<boolean | null>(true);
+      const set = vi.fn((v: boolean) => setOn(v));
+      const m = mount({ study: { get on() { return on(); }, set } });
+      const group = toLook(m);
+      fireEvent.click(within(group).getByRole("radio", { name: STUDY_MINE }));
+      expect(set.mock.calls).toEqual([[false]]);
+      expect(m.view.getByText(STUDY_OFF)).toBeInTheDocument();
+      expect(m.view.queryByText(STUDY_ON)).toBeNull();
+      // What it says of the study, not of your wallpaper.
+      expect(m.view.getByText(STUDY_OFF_DESC)).toBeInTheDocument();
+      expect(m.view.queryByText(STUDY_DESC)).toBeNull();
+      // Pressed again, the one chosen is no change.
+      fireEvent.click(within(group).getByRole("radio", { name: STUDY_MINE }));
+      expect(set.mock.calls).toEqual([[false]]);
+      expect(within(group).getByRole("radio", { name: STUDY_MINE })).toHaveAttribute("aria-checked", "true");
+      fireEvent.click(within(group).getByRole("radio", { name: STUDY_KEEP }));
+      expect(set.mock.calls).toEqual([[false], [true]]);
+      expect(m.view.getByText(STUDY_ON)).toBeInTheDocument();
+    });
+
+    it("shows what is so where it is off already, and waits for the settings", () => {
+      const off = mount({ study: { on: false, set: vi.fn() } });
+      toLook(off);
+      expect(off.view.getByText(STUDY_OFF)).toBeInTheDocument();
+      expect(off.view.getByRole("radio", { name: STUDY_MINE })).toHaveAttribute("aria-checked", "true");
+      off.view.unmount();
+      // Unread, it says what the study is, not that it is on, and neither
+      // is chosen.
+      const unknown = mount({ study: { on: null, set: vi.fn() } });
+      const group = toLook(unknown);
+      for (const r of within(group).getAllByRole("radio")) {
+        expect(r).toBeDisabled();
+        expect(r).toHaveAttribute("aria-checked", "false");
+      }
+      expect(unknown.view.getByText(STUDY_ABOUT)).toBeInTheDocument();
+      expect(unknown.view.queryByText(STUDY_ON)).toBeNull();
+      expect(unknown.view.getByText(STUDY_DESC)).toBeInTheDocument();
     });
   });
 

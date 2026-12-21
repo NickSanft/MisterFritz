@@ -10,7 +10,7 @@ import { App, TOUR_LATE, TOUR_WAIT_MS } from "./App";
 import { STATUS_EVENT } from "../avatar/status";
 import { openFigure } from "../figure/figure";
 import { Turntable } from "../figure/turntable";
-import { AUTOSTART_DOES, HOTKEY_DOES, PTT_MUTED_LINE } from "./view";
+import { AUTOSTART_DOES, HOTKEY_DOES, PTT_MUTED_LINE, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_ON } from "./view";
 
 /** Settings › Model's turntable draws with WebGL, which a test hasn't. */
 vi.mock("../figure/figure", () => ({ openFigure: vi.fn() }));
@@ -926,6 +926,25 @@ describe("the first run in the control window", () => {
       fireEvent.click(view.getByRole("button", { name: "Continue" }));
       await waitFor(() => expect(heading(view)).toBe("Choose his look"));
       await waitFor(() => expect(kept.firstRun.at).toBe("look"));
+    });
+
+    /** Plan 22, R1. */
+    it("says on Choose his look that his study takes the wallpaper's place, and Keep my wallpaper turns it off", async () => {
+      kept.firstRun.at = "look";
+      answers.set_setting = (a) => {
+        if (a.path === "firstRun.at") kept = { ...kept, firstRun: { at: a.value as string | null } };
+        if (a.path === "wallpaper.on") kept = { ...kept, wallpaper: { on: a.value as boolean } };
+        return kept;
+      };
+      const view = render(() => <App />);
+      await waitFor(() => expect(heading(view)).toBe("Choose his look"));
+      // Read from the settings, not the row's default.
+      await waitFor(() => expect(view.getByText(STUDY_ON)).toBeInTheDocument());
+      expect(view.getByRole("radio", { name: STUDY_KEEP })).toHaveAttribute("aria-checked", "true");
+      fireEvent.click(view.getByRole("radio", { name: STUDY_MINE }));
+      await waitFor(() => expect(kept.wallpaper.on).toBe(false));
+      expect(asked("set_setting").map((c) => [c.args.path, c.args.value]).filter(([path]) => path === "wallpaper.on")).toEqual([["wallpaper.on", false]]);
+      await waitFor(() => expect(view.getByText(STUDY_OFF)).toBeInTheDocument());
     });
 
     it("starts again while there is nothing to connect to", async () => {

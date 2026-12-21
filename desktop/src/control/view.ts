@@ -154,6 +154,19 @@ export const TOUR_ASK = "Would you like a short tour of what he can do?";
 export const TOUR_ASK_DESC = "About two minutes, on your desktop. Nothing is sent or changed.";
 /** Said once it is put off. */
 export const TOUR_LATER = "Whenever you like: Settings › Fritz › Give a tour.";
+/** The first run's study row (plan 22, R1): the scene is on from the
+ * start (PR 12) and takes the wallpaper's place, so the first run says so,
+ * and gives the wallpaper back in one click. */
+export const STUDY_ON = "His study sits behind your icons, in place of your wallpaper";
+export const STUDY_OFF = "Your wallpaper stays behind your icons";
+/** Before the settings are read: what it is, not whether it is on. */
+export const STUDY_ABOUT = "His study can sit behind your icons, in place of your wallpaper";
+export const STUDY_DESC = "On every monitor, in your colour mood. Settings › Appearance can change it later.";
+export const STUDY_OFF_DESC = "His study is off. Settings › Appearance can bring it back.";
+export const STUDY_CHOICE = "His study or your wallpaper";
+export const STUDY_KEEP = "Keep his study";
+export const STUDY_MINE = "Keep my wallpaper";
+
 /** The tickbox beneath it, as the tour panel's sound toggle says it. */
 export const SPOKEN_LABEL = "He speaks his lines";
 export const SPOKEN_DESC = "Aloud, where his voice is installed. Without it, his bubble carries the words.";

@@ -12,6 +12,7 @@ import {
 import {
   AUTOSTART_DOES, CLICKS_DESC, HOTKEY_DOES, PTT_MUTED_LINE, autostartLine, bytesLine, connectionLines, hookLine, hostLines, hotkeyLine, identityLine, megabytes,
   hearingLine, modelLines, onScreenForTour, onThisPc, orPress, SPOKEN_LABEL, standing, TOUR_ASK, TOUR_LATER, updateLine, voiceLine, winNamed,
+  STUDY_ABOUT, STUDY_CHOICE, STUDY_DESC, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_OFF_DESC, STUDY_ON,
 } from "./view";
 import { COMBOS, contrast, token } from "../shared/testContrast";
 // @ts-expect-error: plain ESM scripts, no types
@@ -711,6 +712,20 @@ describe("what the control window says", () => {
     const big = modelLines({ ...info, bytes: 300 * 1024 * 1024, tooBig: true, changed: true });
     expect(big.title).toBe("Your model is too large to load");
     expect(big.detail).toBe(`${info.path} is 300.0 MB, more than he can load.`);
+  });
+});
+
+/** Plan 22, R1: Settings › Appearance's switch says the same. */
+describe("what the first run says of his study", () => {
+  it("that it takes the wallpaper's place, where it is, and how to keep either", () => {
+    expect([STUDY_ON, STUDY_OFF, STUDY_ABOUT, STUDY_DESC, STUDY_OFF_DESC]).toEqual([
+      "His study sits behind your icons, in place of your wallpaper",
+      "Your wallpaper stays behind your icons",
+      "His study can sit behind your icons, in place of your wallpaper",
+      "On every monitor, in your colour mood. Settings › Appearance can change it later.",
+      "His study is off. Settings › Appearance can bring it back.",
+    ]);
+    expect([STUDY_CHOICE, STUDY_KEEP, STUDY_MINE]).toEqual(["His study or your wallpaper", "Keep his study", "Keep my wallpaper"]);
   });
 });
 
