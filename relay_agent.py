@@ -61,7 +61,11 @@ MAX_MENTIONS = 5
 # How many people an AMBIGUOUS answer names.
 MAX_SHOWN = 5
 
-_ASK = "Ask whom they mean; send only once they mention them, or write the username shown after the @."
+# The people an AMBIGUOUS answer lists are named back to the asker as the
+# tool gave them: asked only "which one?", they could not say (a live turn
+# answered so).
+_ASK = ("Name each of them to them, as written here, and ask whom they mean; send only once they "
+        "mention that one, or write the username shown after the @.")
 NO_SERVER = ("FAILED: I carry messages only between members of a server I am in, and they share "
              "none with me. Nothing was sent.")
 NO_ONE = ("FAILED: no one in a server they share with me answers to {name}. Nothing was sent. "

@@ -697,7 +697,8 @@ def make_relay_tool(sender: str, guild_id: int | None) -> BaseTool:
         message: what to tell them, in plain words, keeping their meaning and adding nothing of
         your own.
         The result begins with DELIVERED, AMBIGUOUS or FAILED. Never say it was sent unless it
-        begins with DELIVERED. On AMBIGUOUS, ask which person they mean. On FAILED, say plainly
+        begins with DELIVERED. On AMBIGUOUS, name each person it lists, as it writes them, and
+        ask which they mean. On FAILED, say plainly
         that it was not carried. After AMBIGUOUS or FAILED, do not try again in the same turn."""
         try:
             # Nothing the owner's mail or files said may choose the words.

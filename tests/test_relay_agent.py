@@ -470,6 +470,15 @@ class TestTheTool(unittest.TestCase):
                                      mentions=(5,))
         self.assertTrue(refused.startswith("FAILED"))
 
+    def test_an_ambiguous_answer_has_him_name_those_it_lists(self):
+        """Asked only "which one?", the person could not say: a live turn
+        answered so, naming no one."""
+        for answer in (relay_agent.MANY, relay_agent.BORROWED, relay_agent.NEAR):
+            with self.subTest(answer=answer[:40]):
+                said = answer.format(name='"Sam"', who="@samwise · Sam, @sam_i_am · Sam")
+                self.assertIn("@samwise · Sam, @sam_i_am · Sam", said)
+                self.assertIn("Name each of them to them", said)
+
     def test_a_turn_with_no_words_of_theirs_refuses(self):
         said, sent = self.call(metadata=False)
         self.assertTrue(said.startswith("FAILED"))
@@ -495,7 +504,7 @@ class TestTheTool(unittest.TestCase):
     def test_its_guardrails_are_in_what_the_model_reads(self):
         description = agent_tools.make_relay_tool(SENDER, None).description
         for part in ("exactly as they wrote it in this message", "Never say it was sent unless",
-                     "DELIVERED", "AMBIGUOUS", "FAILED"):
+                     "DELIVERED", "AMBIGUOUS", "FAILED", "name each person it lists"):
             with self.subTest(part=part):
                 self.assertIn(part, description)
 
