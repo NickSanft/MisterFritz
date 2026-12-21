@@ -357,6 +357,7 @@ and his hotkeys already gone.
 | `fritz.db`, `chroma_store\`, `workspaces\`, … | What it keeps, as any brain does |
 | `backups\` | `fritz.db` as it was before each new version first ran, the last three. A new version isn't started while another program has `fritz.db` open. And what he knew before another's was brought over (*Bringing over what he knows*), as `before-bringing-1` |
 | `hearing\` | What it hears with, once you have had it fetched (*His ears*), about 620 MB |
+| `google\` | What it reads Google with (workspace-mcp), once that has been fetched for it, about 196 MB |
 | `logs\brain.log` | What it prints (*Open his log*), the part before as `.old` past 2 MiB |
 
 The first run sets it up, and Settings › Brain has the same rows from then
@@ -438,9 +439,9 @@ own `bring_over.py`), and he starts again with it.
 - **It takes the place of what he knows here**; the two aren't made one.
   What was here is set aside whole, in `backups\before-bringing-1` in his
   folder. To have it back, quit Fritz, take everything out of his folder but
-  `backups`, `hearing`, `logs`, `output` and `version.txt`, and put in what is
-  in there. Nothing of the other's may stay: a `fritz.db-wal` beside a
-  database it isn't from would spoil it.
+  `backups`, `google`, `hearing`, `logs`, `output` and `version.txt`, and put
+  in what is in there. Nothing of the other's may stay: a `fritz.db-wal`
+  beside a database it isn't from would spoil it.
 - **Nothing is changed in the other folder.** He mustn't be running from
   there while it is copied, and can't be started meanwhile. Afterwards, don't
   run both: on Discord both would answer, and both would send your reminders.

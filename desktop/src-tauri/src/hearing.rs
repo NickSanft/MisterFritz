@@ -22,8 +22,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::updates;
 use crate::voice_fetch::{
-    failed, is_right, parts_of, plain_name, swap_in, unpack, FetchError, Fetches, Files, MakeTransport, Pin, Progress,
-    Transport,
+    failed, held, is_right, parts_of, plain_name, room_for, swap_in, unpack, FetchError, Fetches, Files, MakeTransport, Pin,
+    Progress, Transport,
 };
 
 /// What Settings › Voice hears while a fetch runs, and at its end: a
@@ -60,7 +60,7 @@ pub struct Pins {
 impl Pins {
     /// What `lib` says when it is these packages, and all of them.
     fn mark(&self, lib: &Path) -> String {
-        let (files, bytes) = held(lib);
+        let (files, bytes) = held(lib, MARK);
         let packages: String = self.packages.iter().map(|p| format!("{} {}\n", p.sha256, p.name)).collect();
         format!("{packages}{files} files, {bytes} bytes\n")
     }
@@ -98,19 +98,6 @@ pub fn dir(home: &Path) -> PathBuf {
     home.join("hearing")
 }
 
-/// The files of the packages in `lib`, and their bytes: not its mark, nor
-/// what Python keeps of them as it runs.
-fn held(lib: &Path) -> (u64, u64) {
-    let (mut files, mut bytes) = (0, 0);
-    for entry in fs::read_dir(lib).into_iter().flatten().flatten().filter(|e| e.file_name() != MARK && e.file_name() != "__pycache__") {
-        let Ok(is) = entry.metadata() else { continue };
-        let (f, b) = if is.is_dir() { held(&entry.path()) } else { (1, is.len()) };
-        files += f;
-        bytes += b;
-    }
-    (files, bytes)
-}
-
 /// Whether `lib` is these packages with nothing gone from it since, as a
 /// virus scanner may take a file away.
 fn lib_is_right(dir: &Path, pins: &Pins) -> bool {
@@ -121,16 +108,7 @@ fn lib_is_right(dir: &Path, pins: &Pins) -> bool {
 /// Refused unless there is room for `of` bytes more, with `unpacked` of
 /// them packages, which come to a little under three times that.
 fn room(dir: &Path, of: u64, unpacked: u64, free: fn(&Path) -> Option<u64>) -> Result<(), String> {
-    let needs = of + 3 * unpacked;
-    match free(dir).filter(|free| *free < needs) {
-        // Rounded apart, so the two never read the same.
-        Some(free) => Err(format!(
-            "it needs {:.1} GB free, and there is {:.1} GB",
-            (needs as f64 / 1e8).ceil() / 10.0,
-            (free as f64 / 1e8).floor() / 10.0
-        )),
-        None => Ok(()),
-    }
+    room_for(dir, of + 3 * unpacked, free)
 }
 
 /// What a fetch was in the middle of when Fritz last stopped, removed: for
@@ -206,7 +184,7 @@ fn put_together(pins: &Pins, dir: &Path) -> Result<(), String> {
     let (lib, fresh, old) = (dir.join("lib"), dir.join("lib.new"), dir.join("lib.old"));
     let _ = fs::remove_dir_all(&fresh);
     let _ = fs::remove_dir_all(&old);
-    let place = |name: &str| parts_of(name).ok_or_else(|| format!("an entry goes outside its folder: {name:?}"));
+    let place = |name: &str| parts_of(name).map(Some).ok_or_else(|| format!("an entry goes outside its folder: {name:?}"));
     let made = pins
         .packages
         .iter()

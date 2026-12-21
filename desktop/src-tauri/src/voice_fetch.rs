@@ -455,12 +455,12 @@ fn inside(name: &str, top: &str) -> Result<Vec<String>, String> {
     }
 }
 
-/// Everything in the zip at `zip_path`, put in `into` where `place` has it,
-/// and nothing at all if `place` refuses an entry.
+/// Everything in the zip at `zip_path`, put in `into` where `place` has it
+/// (None: left out), and nothing at all if `place` refuses an entry.
 pub(crate) fn unpack(
     zip_path: &Path,
     into: &Path,
-    place: impl Fn(&str) -> Result<Vec<String>, String>,
+    place: impl Fn(&str) -> Result<Option<Vec<String>>, String>,
 ) -> Result<(), String> {
     let zip = fs::read(zip_path).map_err(|e| format!("couldn't read it: {e}"))?;
     let entries = entries(&zip)?;
@@ -469,6 +469,7 @@ pub(crate) fn unpack(
     let couldnt = |e: std::io::Error| format!("couldn't unpack it: {e}");
     fs::create_dir_all(into).map_err(couldnt)?;
     for (e, parts) in entries.iter().zip(paths) {
+        let Some(parts) = parts else { continue };
         let target = parts.iter().fold(into.to_path_buf(), |p, part| p.join(part));
         if e.name.ends_with(['/', '\\']) {
             fs::create_dir_all(&target).map_err(couldnt)?;
@@ -503,6 +504,33 @@ pub(crate) fn swap_in(fresh: &Path, current: &Path, old: &Path) -> Result<(), St
     Ok(())
 }
 
+/// The files in `lib` and their bytes: not its mark, `mark`, nor what
+/// Python keeps of them as it runs.
+pub(crate) fn held(lib: &Path, mark: &str) -> (u64, u64) {
+    let (mut files, mut bytes) = (0, 0);
+    for entry in fs::read_dir(lib).into_iter().flatten().flatten().filter(|e| e.file_name() != mark && e.file_name() != "__pycache__") {
+        let Ok(is) = entry.metadata() else { continue };
+        let (f, b) = if is.is_dir() { held(&entry.path(), mark) } else { (1, is.len()) };
+        files += f;
+        bytes += b;
+    }
+    (files, bytes)
+}
+
+/// Refused unless `free` says there are `needs` bytes free where `dir` is,
+/// or can't say.
+pub(crate) fn room_for(dir: &Path, needs: u64, free: fn(&Path) -> Option<u64>) -> Result<(), String> {
+    match free(dir).filter(|free| *free < needs) {
+        // Rounded apart, so the two never read the same.
+        Some(free) => Err(format!(
+            "it needs {:.1} GB free, and there is {:.1} GB",
+            (needs as f64 / 1e8).ceil() / 10.0,
+            (free as f64 / 1e8).floor() / 10.0
+        )),
+        None => Ok(()),
+    }
+}
+
 /// espeak-ng's data from its zip, replacing any there before, and only once
 /// the whole of it is unpacked and has `needs`.
 fn unpack_espeak_data(zip_path: &Path, dest: &Path, d: &EspeakData) -> Result<(), String> {
@@ -511,7 +539,7 @@ fn unpack_espeak_data(zip_path: &Path, dest: &Path, d: &EspeakData) -> Result<()
     let _ = fs::remove_dir_all(&fresh);
     let _ = fs::remove_dir_all(&old);
     let result = (|| {
-        unpack(zip_path, &fresh, |name| inside(name, &d.dir))?;
+        unpack(zip_path, &fresh, |name| inside(name, &d.dir).map(Some))?;
         if !fresh.join(&d.needs).is_file() {
             return Err(format!("it has no {}/{}", d.dir, d.needs));
         }

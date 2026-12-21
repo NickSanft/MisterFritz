@@ -27,6 +27,7 @@ mod cover;
 mod cursor;
 mod env_file;
 mod foreground_log;
+mod google_parts;
 mod hearing;
 mod hit_shape;
 mod hook;
@@ -795,6 +796,32 @@ async fn fetch_hearing(app: AppHandle, webview: tauri::Webview) -> Result<hearin
         },
     )?;
     tracing::info!("his hearing: fetching");
+    Ok(status)
+}
+
+/// Settings › Google: whether the brain Fritz runs has what he reads Google
+/// with, and how a fetch stands (google_parts.rs). Only Fritz's Settings.
+#[tauri::command]
+async fn google_parts_status(webview: tauri::Webview) -> Result<google_parts::Status, String> {
+    from_the_control(webview.label())?;
+    google_parts::status(&brain_host::home())
+}
+
+/// Settings › Google's *Fetch them*: what his brain reads Google with,
+/// fetched as his hearing is. He reads it as he starts, with the rest of
+/// Google's settings, so he isn't started again here: Settings leaves that
+/// to the owner, as it could cut short an answer on Discord. One the owner
+/// runs has its own.
+#[tauri::command]
+async fn fetch_google_parts(app: AppHandle, webview: tauri::Webview) -> Result<google_parts::Status, String> {
+    from_the_control(webview.label())?;
+    if !brain_host::hosting() {
+        return Err("it is for the brain Fritz runs, and he runs none".to_owned());
+    }
+    let status = google_parts::start(&brain_host::home(), voice_fetch::winhttp(google_parts::USER_AGENT), move |s| {
+        let _ = app.emit_to(CONTROL_LABEL, google_parts::STATUS_EVENT, s);
+    })?;
+    tracing::info!("his Google parts: fetching");
     Ok(status)
 }
 
@@ -2408,6 +2435,8 @@ pub fn run() {
             fetch_voice,
             hearing_status,
             fetch_hearing,
+            google_parts_status,
+            fetch_google_parts,
             update_status,
             look_for_update,
             update_fritz,
@@ -2463,6 +2492,7 @@ pub fn run() {
             // have come to a long wait, and the port is new at every start.
             let h = handle.clone();
             hearing::clear_unfinished(&brain_host::home());
+            google_parts::clear_unfinished(&brain_host::home());
             if let Err(e) = bring::clear_unfinished(&brain_host::home()) {
                 tracing::warn!(error = %e, "what was left of bringing him over stays for now");
             }
@@ -2649,13 +2679,14 @@ mod tests {
         assert_eq!(events["widgetSizes"], crate::widget_layout::SIZES_EVENT);
         assert_eq!(events["voiceStatus"], crate::voice_fetch::STATUS_EVENT);
         assert_eq!(events["hearingStatus"], crate::hearing::STATUS_EVENT);
+        assert_eq!(events["googleParts"], crate::google_parts::STATUS_EVENT);
         assert_eq!(events["brainHost"], crate::brain_host::STATUS_EVENT);
         assert_eq!(events["bringStatus"], crate::bring::STATUS_EVENT);
         assert_eq!(events["setupModels"], crate::setup::MODELS_EVENT);
         assert_eq!(events["updateStatus"], crate::updates::STATUS_EVENT);
         assert_eq!(events["controlSection"], super::CONTROL_SECTION_EVENT);
         // The tour's nine: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 44, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 45, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -3154,12 +3185,12 @@ mod tests {
         assert!(body.starts_with("    from_the_control(webview.label())?;\n"), "{}", &body[..80]);
     }
 
-    /// Only Settings fetches his voice or his hearing: the check is each
-    /// command's first line, before anything is started.
+    /// Only Settings fetches his voice, his hearing or his Google parts: the
+    /// check is each command's first line, before anything is started.
     #[test]
     fn only_the_control_window_fetches_his_voice() {
         let all = include_str!("lib.rs").replace("\r\n", "\n");
-        for cmd in ["fetch_voice", "hearing_status", "fetch_hearing"] {
+        for cmd in ["fetch_voice", "hearing_status", "fetch_hearing", "google_parts_status", "fetch_google_parts"] {
             let cmd = &all[all.find(&format!("async fn {cmd}(")).unwrap()..];
             let body = &cmd[cmd.find("{\n").unwrap() + 2..];
             assert!(body.starts_with("    from_the_control(webview.label())?;\n"), "{}", &body[..80]);
@@ -3179,6 +3210,23 @@ mod tests {
         assert!(start.map(|step| all.find(step).expect(step)).is_sorted());
         let look = &all[all.find("async fn look_to_bring(").unwrap()..];
         assert!(look[..look.find("\n}\n").unwrap()].contains("None => its.status(),"), "none chosen: as it was");
+    }
+
+    /// His Google parts are fetched only for the brain Fritz runs, never
+    /// start him again (he reads them at the restart Settings leaves to the
+    /// owner), and leave nothing half done at the next start.
+    #[test]
+    fn his_google_parts_are_for_his_own_brain_and_never_restart_him() {
+        let all = include_str!("lib.rs").replace("\r\n", "\n");
+        let cmd = &all[all.find("async fn fetch_google_parts(").unwrap()..];
+        let cmd = &cmd[..cmd.find("\n}\n").unwrap()];
+        assert!(cmd.find("if !brain_host::hosting() {").unwrap() < cmd.find("google_parts::start(").unwrap());
+        assert!(!cmd.contains("restart") && !cmd.contains("once_he_is_done"), "{cmd}");
+        for its in ["voice_fetch::winhttp(google_parts::USER_AGENT)", "app.emit_to(CONTROL_LABEL, google_parts::STATUS_EVENT, s)"] {
+            assert!(cmd.contains(its), "{its}");
+        }
+        let start = ["google_parts::clear_unfinished(&brain_host::home())", "brain_host::init("];
+        assert!(start.map(|step| all.find(step).expect(step)).is_sorted());
     }
 
     /// His brain starts again with his hearing once he has finished what he

@@ -42,6 +42,7 @@
     "widgetSizes": "widget:sizes",
     "voiceStatus": "voice:status",
     "hearingStatus": "hearing:status",
+    "googleParts": "google:parts",
     "brainHost": "brain:host",
     "bringStatus": "bring:status",
     "setupModels": "setup:models",
@@ -57,6 +58,12 @@
     "fetching": { "here": false, "fetching": { "file": "model.bin", "got": 51517881, "of": 535064783 }, "failed": null, "size": 483546902 },
     "failed": { "here": false, "fetching": null, "failed": "model.bin: the connection was dropped", "size": 483546902 },
     "hears": { "here": true, "fetching": null, "failed": null, "size": 0 }
+  },
+  "googlePartsSamples": {
+    "none": { "here": false, "fetching": null, "failed": null, "size": 44652430 },
+    "fetching": { "here": false, "fetching": { "file": "workspace_mcp-2.8.0-py3-none-any.whl", "got": 44047042, "of": 44652430 }, "failed": null, "size": 605388 },
+    "failed": { "here": false, "fetching": null, "failed": "workspace_mcp-2.8.0-py3-none-any.whl: the connection was dropped", "size": 605388 },
+    "here": { "here": true, "fetching": null, "failed": null, "size": 0 }
   },
   "autostartStates": ["on", "off", "offInTaskManager"],
   "hotkeyDefaults": { "prompt": "Ctrl+Alt+F", "arrange": "Ctrl+Alt+A", "park": "Ctrl+Alt+H", "ptt": "Ctrl+Alt+V" },
@@ -389,6 +396,14 @@
     },
     "fetchHearing": {
       "name": "fetch_hearing",
+      "args": []
+    },
+    "googlePartsStatus": {
+      "name": "google_parts_status",
+      "args": []
+    },
+    "fetchGoogleParts": {
+      "name": "fetch_google_parts",
       "args": []
     },
     "updateStatus": {

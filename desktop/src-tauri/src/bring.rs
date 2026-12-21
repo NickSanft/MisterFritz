@@ -41,7 +41,7 @@ const OLD: &str = "bring.old";
 const BACKUPS: &str = "backups";
 /// What in his folder here is this Fritz's own rather than what he knows:
 /// it stays. So do the four above.
-const STAYS: [&str; 6] = [BACKUPS, "hearing", "logs", "output", "version.txt", ".chat_cookie_secret"];
+const STAYS: [&str; 7] = [BACKUPS, "google", "hearing", "logs", "output", "version.txt", ".chat_cookie_secret"];
 
 // ── In its place, as he starts ────────────────────────────────────────────
 
@@ -429,9 +429,9 @@ mod tests {
 
     // ── In its place ──────────────────────────────────────────────────────
 
-    const HERE: [(&str, &str); 15] = [
+    const HERE: [(&str, &str); 16] = [
         (".chat_cookie_secret", "c"), (".env", "here"), ("audit.log", "here"), ("backups/fritz-0.6.0.db", "b"),
-        ("chroma_store/one/data.bin", "here"), ("fritz.db", "here"), ("fritz.db-wal", "here"), ("hearing/lib/x", "h"), ("input/mine.txt", "here"),
+        ("chroma_store/one/data.bin", "here"), ("fritz.db", "here"), ("fritz.db-wal", "here"), ("google/lib/x", "g"), ("hearing/lib/x", "h"), ("input/mine.txt", "here"),
         ("logs/brain.log", "l"), ("mine.db", "here"), ("output/a.png", "o"), ("secrets.bin", "here"), ("version.txt", "0.7.0"),
         ("workspaces/a/w", "here"),
     ];

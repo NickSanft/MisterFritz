@@ -216,7 +216,7 @@ pub(crate) mod tests {
 
     /// Every module of the shell, by name, with its source (the mouse
     /// hook's scans read it too).
-    pub(crate) const SOURCES: [(&str, &str); 45] = [
+    pub(crate) const SOURCES: [(&str, &str); 46] = [
         ("audio_in", include_str!("audio_in.rs")),
         ("autostart", include_str!("autostart.rs")),
         ("avatar_state", include_str!("avatar_state.rs")),
@@ -228,6 +228,7 @@ pub(crate) mod tests {
         ("cursor", include_str!("cursor.rs")),
         ("env_file", include_str!("env_file.rs")),
         ("foreground_log", include_str!("foreground_log.rs")),
+        ("google_parts", include_str!("google_parts.rs")),
         ("hearing", include_str!("hearing.rs")),
         ("hit_shape", include_str!("hit_shape.rs")),
         ("hook", include_str!("hook.rs")),
