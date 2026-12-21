@@ -140,6 +140,17 @@ Tools:
     """
 
 
+# What a typed desk turn is told of his bubble (get_source_info). Under 30
+# words, as a spoken turn is: a 340x640 window's bubble holds about 40, one
+# arranged smaller fewer, and a model told "about N" goes over. The answer
+# in the first sentence, after the mood tag mood_tags.ASK puts first. No
+# standing offer of more, which would end every reply with one.
+DESK_BUBBLE = ("Your reply shows in a small speech bubble over your head that holds only a "
+               "few lines, so put the answer in your first sentence and keep the whole reply "
+               "under 30 words. Only if you left out something they would want, end by "
+               "saying so in a few words; otherwise add nothing.")
+
+
 def get_source_info(source: MessageSource, display_name: str,
                     user_id: str | None = None) -> str:
     """Generate source information based on the messaging platform.
@@ -166,9 +177,12 @@ def get_source_info(source: MessageSource, display_name: str,
         return f"User is speaking from Telegram ({who}). Please answer in 30 words or less."
     # The desk shows his mood on his face (plan 14 PR 11), so only its turns
     # ask for the tag; every reply has one taken off (mood_tags).
+    # A typed reply shows in his bubble alone, which holds a few lines and
+    # drops the oldest past that (desktop BubbleView.ts), the answer with
+    # them: so it is asked to fit (plan 22, R2).
     elif source == MessageSource.DESKTOP_TEXT:
         return (f"User is typing to you at their desk, where you are present as a figure on "
-                f"their screen ({who}). {mood_tags.ASK}")
+                f"their screen ({who}). {DESK_BUBBLE} {mood_tags.ASK}")
     elif source == MessageSource.DESKTOP_VOICE:
         return (f"User is speaking to you at their desk ({who}). Please answer in 30 words or "
                 f"less. {mood_tags.ASK}")

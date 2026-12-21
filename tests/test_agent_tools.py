@@ -80,8 +80,27 @@ class TestFormatPromptAndSource(unittest.TestCase):
         self.assertIn("at their desk", result)
         self.assertIn("name: erin", result)
         self.assertIn("User ID: desktop-erin-pc", result)
-        # A reply typed at the desk appears in a bubble, not over a speaker.
-        self.assertNotIn("30 words", result)
+        # A reply typed at the desk appears in a bubble, not over a speaker:
+        # it isn't framed as a spoken one is...
+        self.assertNotIn("speaking", result)
+        self.assertNotIn("30 words or less", result)
+        # ... but a bubble of a few lines, which drops the oldest past that:
+        # so it is asked for the answer first, short, with no standing offer
+        # of more (plan 22, R2).
+        from mister_fritz import DESK_BUBBLE
+        self.assertIn(DESK_BUBBLE, result)
+        self.assertIn("answer in your first sentence", DESK_BUBBLE)
+        self.assertIn("under 30 words", DESK_BUBBLE)
+        self.assertIn("otherwise add nothing", DESK_BUBBLE)
+
+    def test_only_a_typed_desk_turn_is_told_of_the_bubble(self):
+        """Only a typed desk turn's framing speaks of the bubble: a spoken one
+        has its own 30 words, and no other source's turn is framed for it."""
+        from mister_fritz import DESK_BUBBLE
+        for source in MessageSource:
+            with self.subTest(source=source.name):
+                line = get_source_info(source, "x", "desktop-x")
+                self.assertEqual(DESK_BUBBLE in line, source is MessageSource.DESKTOP_TEXT, line)
 
     def test_get_source_info_desktop_voice(self):
         result = get_source_info(MessageSource.DESKTOP_VOICE, "erin", "desktop-erin-pc")
