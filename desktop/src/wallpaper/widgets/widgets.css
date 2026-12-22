@@ -1,7 +1,8 @@
 /* The study scene's widgets (Widgets.tsx): quiet cards over the scene's
    canvas. Still: no CSS animation or transition anywhere
    (scripts/check-no-css-animation.mjs), and nothing here is ever clicked
-   (the desktop's icons are above the whole scene). */
+   (the desktop's icons are above the whole scene). A card is never faded:
+   one that isn't fresh says so in words (plan 22, R25). */
 
 #widgets {
   position: fixed;
@@ -26,10 +27,10 @@
   font-family: var(--font-ui);
   font-size: var(--t-sm);
   line-height: 1.35;
-}
-
-.widget.stale {
-  opacity: 0.55;
+  /* The cards' small print: a size of its own, over the tokens' smallest
+     (11 pixels), read from across a desk through the card's glass, and in
+     --text-mid (--text-lo is under 4.5:1 there). */
+  --card-small: 12px;
 }
 
 .widget .mono {
@@ -52,8 +53,19 @@
 }
 
 .widget-small {
-  font-size: var(--t-xs);
-  color: var(--text-lo);
+  font-size: var(--card-small);
+  color: var(--text-mid);
+}
+
+/* When a card that isn't fresh was last heard, at its head's right. */
+.widget-as-of {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* That he is without his brain, at the foot of one card. */
+.widget-away {
+  margin-top: 6px;
 }
 
 .clock-time {
@@ -128,17 +140,16 @@
 }
 
 .desk-empty {
-  color: var(--text-lo);
+  color: var(--text-mid);
 }
 
 /* The note he left himself, under the exchange: its 80 characters and its
-   label ("Note, 10:20 PM") take about two lines at 11 pixels, so three
-   leave room for wide letters and the words' wrapping. Its label is in
-   its colour too (--text-lo is under 4.5:1 at this size). */
+   label ("Note, 10:20 PM") take a little over two lines at 12 pixels, so
+   three leave room for wide letters and the words' wrapping. */
 .desk-note {
   -webkit-line-clamp: 3;
   margin-top: 6px;
-  font-size: var(--t-xs);
+  font-size: var(--card-small);
   color: var(--text-mid);
 }
 
@@ -175,6 +186,13 @@
 
 .inbox-count {
   margin-left: auto;
+  white-space: nowrap;
+}
+
+/* With when it was last heard at the head's right, the count sits by the
+   title. */
+.inbox-count:has(+ .widget-as-of) {
+  margin-left: 0;
 }
 
 .agenda-empty,

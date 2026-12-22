@@ -82,6 +82,7 @@ beforeEach(() => {
     update_status: () => fixture.updateSamples.none,
     brain_host_status: () => fixture.brainHostSamples.none,
     widget_layout_view: () => fixture.layoutViewSample,
+    widget_states: () => fixture.widgetStatesSample,
     // Settings › Guild Wars 2 asks what he holds once he's online.
     gw2_ask: () => ({ text: "I hold no Guild Wars 2 key of yours.", enabled: true, held: false }),
     "plugin:event|listen": (a) => {
@@ -732,6 +733,53 @@ describe("the first run in the control window", () => {
     // The window comes forward: asked again.
     window.dispatchEvent(new Event("focus"));
     await waitFor(() => expect(asked("widget_layout_view")).toHaveLength(2));
+  });
+
+  it("says what the study's cards want of a brain the owner runs, without rows it hasn't here", async () => {
+    // Read while Fritz ran it, before the owner took it over.
+    answers.get_settings = () => ({ ...SETTINGS, wallpaper: { on: true } });
+    const all = ["clock", "weather", "desk", "agenda", "inbox"];
+    answers.widget_states = () => ({ fed: all, heard: [] });
+    answers.brain_host_status = () => fixture.brainHostSamples.running;
+    const view = render(() => <App />);
+    const said = () => view.queryByText("What they show")?.parentElement?.querySelector(".row-desc")?.textContent ?? null;
+    await waitFor(() => expect(said()).toContain("Agenda, Inbox: wait for you to sign in to Google."));
+    emit(fixture.events.brainHost, fixture.brainHostSamples.none);
+    await waitFor(() => expect(said()).toContain("Agenda, Inbox: nothing from Google yet."));
+    emit(fixture.events.widgetStates, { fed: ["clock"], heard: [] });
+    await waitFor(() => expect(said()).toContain("Weather: needs a place, in his brain's .env."));
+  });
+
+  it("asks how the study's cards stand, and hears it as that changes", async () => {
+    answers.get_settings = () => ({ ...SETTINGS, wallpaper: { on: true } });
+    answers.brain_host_status = () => fixture.brainHostSamples.running;
+    const view = render(() => <App />);
+    const said = () => view.queryByText("What they show")?.parentElement?.querySelector(".row-desc")?.textContent ?? null;
+    await waitFor(() => expect(said()).toBe(
+      "Clock, His desk: up to date. Weather: nothing from Open-Meteo yet. Agenda, Inbox: need Google, on your own desk.",
+    ));
+    expect(asked("widget_states")).toHaveLength(1);
+    emit(fixture.events.widgetStates, { fed: ["clock"], heard: [{ name: "clock", ttlS: 120, ageMs: 0 }] });
+    await waitFor(() => expect(said()).toContain("Weather: needs a town"));
+    // Something that isn't states is no word at all.
+    emit(fixture.events.widgetStates, { fed: "all", heard: [] });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(said()).toContain("Weather: needs a town");
+    // The link goes.
+    emit(fixture.events.companionStatus, fixture.companionStatusSamples.offline);
+    await waitFor(() => expect(said()).toContain("He is without his brain."));
+    // The window comes forward: asked again. Its answer, late, doesn't undo
+    // what was heard while it was out.
+    emit(fixture.events.companionStatus, fixture.companionStatusSamples.online);
+    let answer = (_: unknown): void => {};
+    answers.widget_states = () => new Promise((resolve) => (answer = resolve));
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(asked("widget_states")).toHaveLength(2));
+    emit(fixture.events.widgetStates, { fed: ["clock", "weather"], heard: [{ name: "clock", ttlS: 120, ageMs: 0 }] });
+    await waitFor(() => expect(said()).toContain("Weather: nothing from Open-Meteo yet"));
+    answer({ fed: ["clock"], heard: [] });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(said()).toContain("Weather: nothing from Open-Meteo yet");
   });
 
   it("says a card the shell won't place in the window's banner, and puts it back", async () => {

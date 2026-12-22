@@ -23,9 +23,11 @@ import "../divora/fonts.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { Adrift } from "../avatar/adrift";
 import { PacedLoop } from "../avatar/PacedLoop";
 import { POWER_EVENT, afterAsking, fetchDisplayOn, parseDisplay } from "../avatar/run";
 import { watchTheme } from "../divora/theme";
+import { HOTKEYS_BOUND_CMD, HOTKEYS_BOUND_EVENT, promptKeyOf } from "../shared/keys";
 import { COMPANION_STATUS_EVENT, parseCompanionStatus } from "../shared/link";
 import { GET_SETTINGS_CMD, SETTINGS_EVENT } from "../shared/settings";
 import { glowAt, paint, rampOf, type Ramp } from "./backdrop";
@@ -71,6 +73,10 @@ let lost = false;
 let covered = false;
 let displayOn = true;
 let online = false;
+/** Ten seconds without his brain: the cards say so then, not at once, so a
+ * link that drops and mends in a moment changes none of them (the threads
+ * go dark at once). */
+const adrift = new Adrift(performance.now());
 /** The scene was covered, uncovered, or out of sight (the display off):
  * its next frame puts the circle where it now is, rather than fading from
  * what it was, so a fullscreen app's coming or going never blinks it. */
@@ -198,6 +204,7 @@ function watchStale(): void {
   covered,
   displayOn,
   online,
+  away: adrift.at(performance.now()),
   width: canvas.width,
   height: canvas.height,
   circle: { x: follow.x, y: follow.y, size: follow.size, presence: follow.presence },
@@ -206,23 +213,29 @@ function watchStale(): void {
   grain: grainOn && grain !== null,
   cards: [...document.querySelectorAll<HTMLElement>(".widget")].map((e) => {
     const r = e.getBoundingClientRect();
-    return { name: e.dataset.widget, stale: e.classList.contains("stale"), text: e.textContent,
+    return { name: e.dataset.widget, stale: !holds(e.dataset.widget ?? "", performance.now()), text: e.textContent,
              x: r.left, y: r.top, width: r.width, height: r.height };
   }),
 });
 
 const isWidget = (name: string): name is WidgetName => (WIDGETS as readonly string[]).includes(name);
 
-/** Each card's freshness now, again when the soonest fresh one goes
- * stale (a timer: no event says so). */
+/** Whether what widget `name`'s card says still holds at `now`: heard
+ * within its time, and he isn't without his brain. */
+const holds = (name: string, now: number): boolean => fresh.lit(name, now, !adrift.at(now));
+
+/** Each card's freshness now, and whether he is without his brain; again
+ * when the soonest fresh one goes stale, or he comes to be without it
+ * (a timer: no event says either). */
 let litTimer: ReturnType<typeof setTimeout> | null = null;
 function refreshLit(): void {
   if (litTimer !== null) clearTimeout(litTimer);
   litTimer = null;
   const now = performance.now();
-  widgets.setLit(Object.fromEntries(WIDGETS.map((n) => [n, fresh.lit(n, now, online)])));
-  const left = fresh.untilStale(now);
-  if (left !== null) litTimer = setTimeout(refreshLit, delayOf(left + 50));
+  widgets.setLit(Object.fromEntries(WIDGETS.map((n) => [n, holds(n, now)])));
+  widgets.setAway(adrift.at(now));
+  const left = Math.min(fresh.untilStale(now) ?? Number.POSITIVE_INFINITY, adrift.untilAdrift(now) ?? Number.POSITIVE_INFINITY);
+  if (left < Number.POSITIVE_INFINITY) litTimer = setTimeout(refreshLit, delayOf(left + 50));
 }
 
 /** The clock card's time, brought up to date now and again as each minute
@@ -416,11 +429,15 @@ async function boot(): Promise<void> {
     if (!s) return;
     linkEvents += 1;
     online = s.link === "online";
+    adrift.heard(online, performance.now());
     refreshLit();
     redrawSoon();
   });
   const link = await asked(STATUS_CMD, () => linkEvents, (v) => parseCompanionStatus(v) ?? undefined);
-  if (link) online = link.link === "online";
+  if (link) {
+    online = link.link === "online";
+    adrift.heard(online, performance.now());
+  }
   // One the brain no longer feeds this desk: its card and node go.
   await me.listen<unknown>(GONE_EVENT, (e) => {
     const names = parseGone(e.payload);
@@ -458,6 +475,16 @@ async function boot(): Promise<void> {
     // A plain browser: none.
   }
   refreshLit();
+
+  // The key that opens Ask Fritz, for his desk's card before anything is
+  // asked at it; again whenever Settings changes one.
+  let keyEvents = 0;
+  await me.listen<unknown>(HOTKEYS_BOUND_EVENT, (e) => {
+    keyEvents += 1;
+    widgets.setAskKey(promptKeyOf(e.payload));
+  });
+  const key = await asked(HOTKEYS_BOUND_CMD, () => keyEvents, promptKeyOf);
+  if (key !== undefined) widgets.setAskKey(key);
 
   // How the owner writes the time (Windows' Regional format), asked once
   // as the scene starts; the widgets' places (settings.widgetLayout); and

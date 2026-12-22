@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
+import { HOTKEYS_BOUND_CMD, HOTKEYS_BOUND_EVENT } from "../shared/keys";
 import { COMPANION_STATUS_EVENT } from "../shared/link";
 import { Freshness, GONE_EVENT, MAX_DELAY_MS, NOW_CMD, SEEN_EVENT, STATUS_CMD, delayOf, parseGone, parseSeen } from "./feed";
 
@@ -24,6 +25,28 @@ describe("the widgets as the shell passes them on", () => {
                        { name: "x", ttlS: 1.5, ageMs: 0, payload: {} }, { name: "x", ttlS: 1 }, { ttlS: 1, ageMs: 0 }]) {
       expect(parseSeen(bad), JSON.stringify(bad)).toBeNull();
     }
+  });
+});
+
+describe("the page's cards (plan 22, R25)", () => {
+  const main = readFileSync(path.join(here, "main.ts"), "utf8").replace(/\r\n/g, "\n");
+
+  it("say he is without his brain ten seconds on, as his own page does, while the threads go dark at once", () => {
+    expect(main).toContain("const adrift = new Adrift(performance.now());");
+    expect(main).toContain("const holds = (name: string, now: number): boolean => fresh.lit(name, now, !adrift.at(now));");
+    expect(main).toContain("  widgets.setLit(Object.fromEntries(WIDGETS.map((n) => [n, holds(n, now)])));\n  widgets.setAway(adrift.at(now));\n");
+    expect(main).toContain("lit: fresh.lit(name, at.now, online)");
+    // Counted from every change of the link, and the answer as it starts.
+    expect(main).toContain('    online = s.link === "online";\n    adrift.heard(online, performance.now());\n    refreshLit();');
+    expect(main).toContain('  if (link) {\n    online = link.link === "online";\n    adrift.heard(online, performance.now());\n  }');
+    // Woken for whichever comes first: a card going stale, or the ten seconds.
+    expect(main).toContain("  const left = Math.min(fresh.untilStale(now) ?? Number.POSITIVE_INFINITY, adrift.untilAdrift(now) ?? Number.POSITIVE_INFINITY);\n  if (left < Number.POSITIVE_INFINITY) litTimer = setTimeout(refreshLit, delayOf(left + 50));");
+  });
+
+  it("name the key that asks him as the shell holds it, asked as it starts and heard as one changes", () => {
+    expect(HOTKEYS_BOUND_CMD).toBe(fixture.commands.hotkeysBound.name);
+    expect(HOTKEYS_BOUND_EVENT).toBe(fixture.events.hotkeysBound);
+    expect(main).toContain("  await me.listen<unknown>(HOTKEYS_BOUND_EVENT, (e) => {\n    keyEvents += 1;\n    widgets.setAskKey(promptKeyOf(e.payload));\n  });\n  const key = await asked(HOTKEYS_BOUND_CMD, () => keyEvents, promptKeyOf);\n  if (key !== undefined) widgets.setAskKey(key);");
   });
 });
 

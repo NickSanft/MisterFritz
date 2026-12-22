@@ -1221,6 +1221,9 @@ class _Glance:
                 return self._held()
             if self.failing:
                 logger.info("google_mcp: the %s can be read again", self.name)
+            # When it came, for the desk's card to say (plan 22, R25): what a
+            # failed look, or a desk's new ask, is given later was read now.
+            payload.read_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
             self.payload, self.fetched, self.failing = payload, time.monotonic(), False
             if not self._of_today(payload):
                 # Midnight came as it was read: the day before's.

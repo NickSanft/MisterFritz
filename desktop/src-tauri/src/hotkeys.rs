@@ -246,6 +246,9 @@ fn id_in(store: &Mutex<Vec<Entry>>, shortcut: &Shortcut) -> Option<&'static str>
     with_bound(store, |b| b.iter().find(|(s, _, _)| s == shortcut).map(|(_, id, _)| *id))
 }
 
+/// To the study scene's windows, once a key has changed: `bound_now`.
+pub const BOUND_EVENT: &str = "hotkeys:bound";
+
 /// Each action's key as registered now, or `None` if it has none: at start
 /// a setting may have fallen back to its default, or Windows refused it.
 pub fn bound_now() -> BTreeMap<&'static str, Option<String>> {

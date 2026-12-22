@@ -5,6 +5,7 @@
 import type { AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
 import type { AutostartStatus, BrainHost, GooglePartsStatus, HookStatus, HearingStatus, HotkeyAction, ModelInfo, UpdateStatus, VoiceProgress, VoiceStatus } from "./api";
+import { winNamed } from "../shared/keys";
 import { HOST_TITLES, connectionLines, type ConnectionLines } from "../shared/link";
 
 /** Whether the brain's address is this PC (a loopback host): shared/companion's,
@@ -304,12 +305,6 @@ export interface HotkeyLine {
   text: string;
   /** The shell's refusal of the key just tried, said as an alert. */
   alert: boolean;
-}
-
-/** Text naming keys, with the Windows key called Win, as its keycap says
- * (the settings and the shell's words call it Super). */
-export function winNamed(text: string): string {
-  return text.replace(/\b(?:Super|Cmd|Command)(?=\+)/gi, "Win");
 }
 
 /** Push-to-talk's row while it is muted: its key is let go of. */

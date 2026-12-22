@@ -961,8 +961,20 @@ someone else, and the brain started again): it says so as the desk
 connects. Each is a
 quiet card: a faint panel in your mood's
 surface, its title in the theme's display face, times and figures in its
-monospace. A card shows once its widget has said something, and dims while
-what it says isn't fresh, as its thread does. They sit in two columns at
+monospace. A card shows once its widget has said something, and explains
+itself in words, never by fading (plan 22, R25): the agenda and the inbox
+say *as of 10:20 PM*, when his brain read them, while they aren't fresh;
+the weather and his desk always say when theirs is from; and the clock
+keeps time by itself, so it says nothing of the kind. A time a day old or
+more is said by its day (*as of Dec 21*). Ten seconds without his brain
+([`adrift.ts`](src/avatar/adrift.ts), as his own page counts them), one
+card, his desk's, says *Without his brain since 10:20 PM*, the time of the
+last word from it, and the agenda and the inbox say when they were read
+whatever their time left; a link that drops and mends sooner changes no
+card (the threads go dark at once). Until something is asked at a desk of
+yours after his brain starts (it keeps the last exchange in memory only),
+his desk says how: *Nothing asked of him here yet. Press Ctrl+Alt+F.*, by
+the key the shell holds for it. They sit in two columns at
 the left of the screen until you move them (the clock, the weather and his
 desk down the first, your agenda and inbox down the second, apart and
 clear of him and his circle at his first spot on a landscape main screen
@@ -994,9 +1006,9 @@ after the last (at once when you let go of a drag or a slider, or put a
 card back), one save at a time, and the scene moves the card when it
 hears the settings. A card moved or sized there is kept on the screen at
 the larger of its size then and its usual one (his desk's at its
-tallest, note and all, so it stays there whatever he says; a desk put
-low down before his note came, so that a note now runs past the bottom,
-needs moving once; the agenda's and the inbox's at their fullest, five
+tallest, note and all, with its line for when he is without his brain, so
+it stays there whatever he says; a desk put low down before either came,
+so that it now runs past the bottom, needs moving once; the agenda's and the inbox's at their fullest, five
 events and a line saying there are more, three subjects; the clock's and the
 weather's at their widest usual words, though longer ones can still
 widen them), and is never sized past the screen; a place saved by hand
@@ -1004,7 +1016,15 @@ need only have its corner from 0 to 99% across and down. The places are set
 only through Settings › Layout's own commands (`place_widget`,
 `unplace_widget`), which check them; `set_setting` refuses
 `widgetLayout`. With the study scene off, the cards aren't drawn, and
-where you put them is kept for when it is on.
+where you put them is kept for when it is on. While it is on, a row under
+the copy, *What they show*, says how they stand
+([`cardStates.ts`](src/control/cardStates.ts)): which are up to date, and
+what the others want, as in *Agenda, Inbox: need Google, on your own
+desk* or *Weather: needs a town*, or how long ago one that isn't fresh was
+heard; with Google on but nobody signed in to it, in a brain Fritz runs,
+that the two wait for you to. The shell tells Settings alone which the brain feeds this desk and
+when each was last heard (`widget_states`, `widget:states`), never what
+one says.
 
 
 How it gets there ([`wallpaper.rs`](src-tauri/src/wallpaper.rs), plumbing from

@@ -1538,6 +1538,10 @@ class AtAGlance(_Loaded):
         self.sign_in()
         self.answers = [answer(mail_text("one"))]
         kept = google_mcp.INBOX.get()
+        read_at = google_mcp.datetime.fromisoformat(kept.read_at)
+        self.assertLess(abs((google_mcp.datetime.now(google_mcp.timezone.utc) - read_at).total_seconds()), 5)
+        # Any time but now's, to see that nothing below says it anew.
+        kept.read_at = "2026-12-07T10:00:00+00:00"
         every = google_mcp.INBOX_EVERY_S
         # Due again: no longer fresh, still held.
         google_mcp.INBOX.fetched -= every
@@ -1553,6 +1557,7 @@ class AtAGlance(_Loaded):
             self.assertIs(google_mcp.INBOX.get(), kept, "said once until it reads again")
         calls = len(self.calls)
         self.assertIs(google_mcp.INBOX.get(), kept, "a desk asks no more within its cadence")
+        self.assertEqual(kept.read_at, "2026-12-07T10:00:00+00:00", "sent again, as read then (plan 22, R25)")
         self.assertEqual(len(self.calls), calls)
         self.answers = [answer("HttpError 500 when requesting: x", error=True)]
         with self.assertRaises(ValueError):

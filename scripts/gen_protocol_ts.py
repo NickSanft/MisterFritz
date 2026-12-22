@@ -64,7 +64,8 @@ ALIASES = {"Cap": cp.Cap, "TurnState": cp.TurnState, "ErrorCode": cp.ErrorCode,
 # Server frames' and widget payloads' fields that came after the first
 # desks, by model: an older brain's frame or payload hasn't them, and refused
 # for that it would be lost whole.
-ADDED = {("Progress", "act"), ("Progress", "card"), ("WeatherPayload", "place")}
+ADDED = {("Progress", "act"), ("Progress", "card"), ("WeatherPayload", "place"),
+         ("AgendaPayload", "read_at"), ("InboxPayload", "read_at")}
 # A TypeScript name for a model whose own would shadow a global (Error) or be
 # taken for another module's type (settings.ts's Mood, the colours).
 RENAMED = {"Error": "ErrorFrame", "Mood": "MoodFrame"}
@@ -122,6 +123,8 @@ SAMPLE_BY_MODEL = {
     ("DeskExchange", "at"): "2026-11-27T03:15:00+00:00",
     ("DeskNote", "text"): "Mind the kettle at four.",
     ("DeskNote", "at"): "2026-11-27T03:20:00+00:00",
+    ("AgendaPayload", "read_at"): "2026-11-27T03:10:00+00:00",
+    ("InboxPayload", "read_at"): "2026-11-27T03:14:00+00:00",
 }
 
 

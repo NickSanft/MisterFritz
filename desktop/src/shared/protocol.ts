@@ -358,24 +358,28 @@ export interface AgendaEvent {
  * The rest of today on the owner's primary calendar (PR 17): from the
  * brain's now (an event under way too) to midnight in its zone, on `day`
  * (YYYY-MM-DD there); the first few events in order, and whether there
- * are `more` after them. Fed to the owner's desks alone.
+ * are `more` after them. `read_at` is when it was read (ISO 8601, UTC),
+ * which a look that fails sends again as it was; an older brain leaves it
+ * out. Fed to the owner's desks alone.
  */
 export interface AgendaPayload {
   day: string;
   events: AgendaEvent[];
   more: boolean;
+  read_at?: string | null;
 }
 
 /**
  * The owner's unread mail in their inbox (PR 17): how many, counted to
  * twenty-five (`more`: that many or more), and the newest few subjects,
- * newest first, each cut to its first eighty or so characters. Fed to the
- * owner's desks alone.
+ * newest first, each cut to its first eighty or so characters. `read_at`
+ * is when it was read, as the agenda's. Fed to the owner's desks alone.
  */
 export interface InboxPayload {
   unread: number;
   more: boolean;
   subjects: string[];
+  read_at?: string | null;
 }
 
 /** Each widget's payload, by its name (a Widget frame's `name`). */
@@ -470,8 +474,8 @@ const PAYLOAD_CHECKS: ReadonlyMap<string, Check> = new Map<string, Check>([
   ["clock", shape({ now: str, zone: str })],
   ["weather", shape({ temperature: num, feels_like: num, high: num, low: num, unit: oneOf(["F", "C"]), code: int, summary: str, wind: num, wind_unit: oneOf(["mph", "km/h"]), is_day: bool, observed_at: str, place: orMissing(orNull(str)) })],
   ["desk", shape({ last: orNull(shape({ asked: str, answered: str, mood: orNull(oneOf(MOOD_NAME_VALUES)), at: str })), note: orNull(shape({ text: str, at: str })) })],
-  ["agenda", shape({ day: str, events: listOf(shape({ title: str, start: str, end: str, all_day: bool })), more: bool })],
-  ["inbox", shape({ unread: int, more: bool, subjects: listOf(str) })],
+  ["agenda", shape({ day: str, events: listOf(shape({ title: str, start: str, end: str, all_day: bool })), more: bool, read_at: orMissing(orNull(str)) })],
+  ["inbox", shape({ unread: int, more: bool, subjects: listOf(str), read_at: orMissing(orNull(str)) })],
 ]);
 
 /** Whether `payload` is widget `name`'s, every field there, of its type.

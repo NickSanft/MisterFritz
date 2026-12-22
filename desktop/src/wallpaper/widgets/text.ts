@@ -8,9 +8,11 @@
  * WebView2 knows
  * only its own language. His desk's times and the owner's agenda are in the
  * clock's zone, so the cards agree, and the agenda keeps to the clock's
- * time between its looks, an event left off once it has ended. Pure: the
- * caller passes the clock.
+ * time between its looks, an event left off once it has ended. A card says
+ * when what it says is from: by the time while that is under a day ago, and
+ * by the day after that (`whenText`). Pure: the caller passes the clock.
  */
+import { winNamed } from "../../shared/keys";
 import type { AgendaPayload, ClockPayload, DeskPayload, InboxPayload, WeatherPayload } from "../../shared/protocol";
 
 /** The shell's word on how the owner writes the time. */
@@ -69,6 +71,46 @@ function hoursAndMinutes(when: Date, fmt: ClockFormat, zone?: string): string | 
   }
 }
 
+const DAY_MS = 24 * 60 * 60_000;
+
+/** When `at` was (milliseconds), as a card says it at `now`: the time, in
+ * `zone` as `fmt` writes it (the page's own zone for one this browser
+ * doesn't know), while it is under a day ago, when no other could be meant
+ * ("10:20 PM"); after that the day ("Dec 21"). `now` null, before the clock
+ * has spoken: the time. Null when `at` is no time. */
+export function whenText(at: number, now: number | null, fmt: ClockFormat = {}, zone?: string): string | null {
+  if (!Number.isFinite(at)) return null;
+  const when = new Date(at);
+  if (now === null || now - at < DAY_MS) return hoursAndMinutes(when, fmt, zone) ?? hoursAndMinutes(when, fmt);
+  const day = (timeZone?: string): string =>
+    new Intl.DateTimeFormat(fmt.locale, { month: "short", day: "numeric", timeZone }).format(when);
+  try {
+    return day(zone);
+  } catch {
+    return day();
+  }
+}
+
+/** "as of 10:20 PM", for a card that isn't fresh; null when `at` can't be
+ * read. */
+export function asOfText(at: number, now: number | null, fmt: ClockFormat = {}, zone?: string): string | null {
+  const when = whenText(at, now, fmt, zone);
+  return when && `as of ${when}`;
+}
+
+/** What the one card that says so says while he is without his brain:
+ * since when, by the last word of it (`last`, null when that isn't known). */
+export function awayText(last: number | null, now: number | null, fmt: ClockFormat = {}, zone?: string): string {
+  const since = last === null ? null : whenText(last, now, fmt, zone);
+  return since ? `Without his brain since ${since}` : "Without his brain";
+}
+
+/** His desk before anything is asked at it: how to ask, by the key the
+ * shell holds for it (null for none). */
+export function deskEmptyText(askKey: string | null): string {
+  return askKey ? `Nothing asked of him here yet. Press ${winNamed(askKey)}.` : "Nothing asked of him here yet.";
+}
+
 export interface ClockText {
   time: string;
   date: string;
@@ -105,8 +147,9 @@ export interface WeatherText {
   /** The town it is for, its name's first part ("Paris" of "Paris,
    * Île-de-France, France"); null when the brain names none. */
   town: string | null;
-  /** When Open-Meteo read it, "as of 3:15", as the owner writes the time;
-   * null when that can't be read. */
+  /** When Open-Meteo read it, "as of 3:15", as the owner writes the time
+   * (a day or more ago, its day: `whenText`); null when that can't be
+   * read. */
   asOf: string | null;
   now: string;
   summary: string;
@@ -117,14 +160,12 @@ export interface WeatherText {
 
 const deg = (n: number): string => `${Math.round(n)}°`;
 
-/** The weather, as the card says it, its time in `zone` as deskText's
- * (plan 22, R5: the card says where and when). */
-export function weatherText(p: WeatherPayload, fmt: ClockFormat = {}, zone?: string): WeatherText {
-  const when = new Date(Date.parse(p.observed_at));
-  const at = hoursAndMinutes(when, fmt, zone) ?? hoursAndMinutes(when, fmt);
+/** The weather, as the card says it at `now`, its time in `zone` as
+ * deskText's (plan 22, R5: the card says where and when). */
+export function weatherText(p: WeatherPayload, fmt: ClockFormat = {}, zone?: string, now: number | null = null): WeatherText {
   return {
     town: p.place?.split(",")[0]?.trim() || null,
-    asOf: at ? `as of ${at}` : null,
+    asOf: asOfText(Date.parse(p.observed_at), now, fmt, zone),
     now: `${deg(p.temperature)}${p.unit}`,
     summary: p.summary,
     feels: `feels ${deg(p.feels_like)}`,
@@ -136,19 +177,18 @@ export function weatherText(p: WeatherPayload, fmt: ClockFormat = {}, zone?: str
 export interface DeskText {
   asked: string;
   answered: string;
-  /** When it ended, as the owner writes it; null when it can't be read. */
+  /** When it ended, as the owner writes it (`whenText`); null when it
+   * can't be read. */
   at: string | null;
 }
 
-/** His desk's last exchange, as the card says it, its time in `zone` (the
- * clock's, so the two cards agree; the page's own without one, or for
- * one this browser doesn't know); null when there is none yet. */
-export function deskText(p: DeskPayload, fmt: ClockFormat = {}, zone?: string): DeskText | null {
+/** His desk's last exchange, as the card says it at `now`, its time in
+ * `zone` (the clock's, so the two cards agree; the page's own without one,
+ * or for one this browser doesn't know); null when there is none yet. */
+export function deskText(p: DeskPayload, fmt: ClockFormat = {}, zone?: string, now: number | null = null): DeskText | null {
   const last = p.last;
   if (!last) return null;
-  const when = new Date(Date.parse(last.at));
-  const at = hoursAndMinutes(when, fmt, zone) ?? hoursAndMinutes(when, fmt);
-  return { asked: last.asked, answered: last.answered, at };
+  return { asked: last.asked, answered: last.answered, at: whenText(Date.parse(last.at), now, fmt, zone) };
 }
 
 export interface DeskNoteText {
@@ -159,13 +199,12 @@ export interface DeskNoteText {
 }
 
 /** The note he left himself on his desk (the brain's desk_note tool), as
- * the card says it, its time in `zone` as deskText's; null when there is
- * none. */
-export function deskNoteText(p: DeskPayload, fmt: ClockFormat = {}, zone?: string): DeskNoteText | null {
+ * the card says it at `now`, its time in `zone` as deskText's; null when
+ * there is none. */
+export function deskNoteText(p: DeskPayload, fmt: ClockFormat = {}, zone?: string, now: number | null = null): DeskNoteText | null {
   const note = p.note;
   if (!note) return null;
-  const when = new Date(Date.parse(note.at));
-  const at = hoursAndMinutes(when, fmt, zone) ?? hoursAndMinutes(when, fmt);
+  const at = whenText(Date.parse(note.at), now, fmt, zone);
   return { label: at ? `Note, ${at}` : "Note", text: note.text };
 }
 
@@ -201,6 +240,8 @@ export interface AgendaText {
   more: boolean;
   /** What the card says when there are no rows; null when there are. */
   empty: string | null;
+  /** It is another day's, so nothing of it is said, nor when it was read. */
+  another: boolean;
 }
 
 /** The owner's agenda as the card says it at `now` (the brain's time, in
@@ -212,7 +253,7 @@ export interface AgendaText {
  * out. */
 export function agendaText(p: AgendaPayload, now: number | null, fmt: ClockFormat = {}, zone?: string): AgendaText {
   const today = now === null ? null : dayIn(now, zone);
-  if (today !== null && p.day !== today) return { rows: [], more: false, empty: "Today's isn't in yet." };
+  if (today !== null && p.day !== today) return { rows: [], more: false, empty: "Today's isn't in yet.", another: true };
   const rows: AgendaRow[] = [];
   for (const e of p.events) {
     if (e.all_day) {
@@ -234,8 +275,8 @@ export function agendaText(p: AgendaPayload, now: number | null, fmt: ClockForma
     const at = hoursAndMinutes(when, fmt, zone) ?? hoursAndMinutes(when, fmt);
     if (at !== null) rows.push({ when: at, title: e.title });
   }
-  if (rows.length > 0) return { rows, more: p.more, empty: null };
-  return { rows, more: p.more, empty: p.more ? "More later today." : "Nothing more today." };
+  if (rows.length > 0) return { rows, more: p.more, empty: null, another: false };
+  return { rows, more: p.more, empty: p.more ? "More later today." : "Nothing more today.", another: false };
 }
 
 export interface InboxText {

@@ -39,6 +39,8 @@
     "tourSound": "tour:sound",
     "widgetSeen": "widget:seen",
     "widgetGone": "widget:gone",
+    "widgetStates": "widget:states",
+    "hotkeysBound": "hotkeys:bound",
     "wallpaperScreen": "wallpaper:screen",
     "widgetSizes": "widget:sizes",
     "voiceStatus": "voice:status",
@@ -619,6 +621,10 @@
       "name": "widgets_now",
       "args": []
     },
+    "widgetStates": {
+      "name": "widget_states",
+      "args": []
+    },
     "placeWidget": {
       "name": "place_widget",
       "args": [
@@ -987,6 +993,13 @@
     "top": 141,
     "right": 3729,
     "bottom": 648
+  },
+  "widgetStatesSample": {
+    "fed": ["clock", "weather", "desk"],
+    "heard": [
+      { "name": "clock", "ttlS": 120, "ageMs": 30000 },
+      { "name": "desk", "ttlS": 0, "ageMs": 900000 }
+    ]
   },
   "layoutViewSample": {
     "work": {

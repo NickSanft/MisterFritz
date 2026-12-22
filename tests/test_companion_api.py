@@ -1507,7 +1507,7 @@ class TestWidgets(CompanionTest):
             self.stack.enter_context(patch.object(fritz_utils, name, value))
         inbox = MagicMock()
         inbox.loaded.return_value = True
-        inbox.get.return_value = InboxPayload(unread=3, more=False, subjects=["Tea"])
+        inbox.get.return_value = InboxPayload(unread=3, more=False, subjects=["Tea"], read_at="2026-12-07T10:00:00+00:00")
         inbox.ttl_left.return_value = 200
         inbox.next_in.return_value = 0.0
         self.stack.enter_context(patch.dict(google_mcp.GLANCES, {"inbox": inbox}))
@@ -1524,7 +1524,7 @@ class TestWidgets(CompanionTest):
         self.subscribe(ws, "inbox")
         self.assertEqual(self.fed(ws)[0], ["inbox"])
         self.assertEqual(self.widget(ws, "inbox"), {"type": "widget", "name": "inbox", "ttl_s": 200, "payload": {
-            "unread": 3, "more": False, "subjects": ["Tea"]}})
+            "unread": 3, "more": False, "subjects": ["Tea"], "read_at": "2026-12-07T10:00:00+00:00"}})
         # And again just after its next look is due (here at once, and
         # SLACK_S past it).
         self.assertEqual(self.widget(ws, "inbox")["name"], "inbox")
@@ -1562,7 +1562,7 @@ class TestWidgets(CompanionTest):
         self.assertEqual(fetched, [], "a look then is only whether they are: no call")
         google_mcp._TOOLS["search_gmail_messages"] = (MagicMock(), "Searches mail.")
         self.assertEqual(self.widget(ws, "inbox", timeout=5.0)["payload"],
-                         {"unread": 1, "more": False, "subjects": ["Tea"]})
+                         {"unread": 1, "more": False, "subjects": ["Tea"], "read_at": ANY})
         self.assertEqual(len(fetched), 1)
 
     def test_no_weather_to_be_had_sends_none(self):

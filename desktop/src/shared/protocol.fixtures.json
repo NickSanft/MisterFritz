@@ -2254,11 +2254,69 @@
               "all_day": true
             }
           ],
+          "more": true,
+          "read_at": "2026-11-27T03:10:00+00:00"
+        }
+      },
+      {
+        "why": "agenda with read_at null",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "events": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "more": true,
+          "read_at": null
+        }
+      },
+      {
+        "why": "agenda from a brain older than read_at",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "events": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
           "more": true
         }
       },
       {
         "why": "inbox",
+        "name": "inbox",
+        "payload": {
+          "unread": 1,
+          "more": true,
+          "subjects": [
+            "subjects"
+          ],
+          "read_at": "2026-11-27T03:14:00+00:00"
+        }
+      },
+      {
+        "why": "inbox with read_at null",
+        "name": "inbox",
+        "payload": {
+          "unread": 1,
+          "more": true,
+          "subjects": [
+            "subjects"
+          ],
+          "read_at": null
+        }
+      },
+      {
+        "why": "inbox from a brain older than read_at",
         "name": "inbox",
         "payload": {
           "unread": 1,
@@ -3377,7 +3435,8 @@
               "all_day": true
             }
           ],
-          "more": true
+          "more": true,
+          "read_at": "2026-11-27T03:10:00+00:00"
         }
       },
       {
@@ -3393,7 +3452,8 @@
               "all_day": true
             }
           ],
-          "more": true
+          "more": true,
+          "read_at": "2026-11-27T03:10:00+00:00"
         }
       },
       {
@@ -3409,7 +3469,8 @@
               "all_day": true
             }
           ],
-          "more": true
+          "more": true,
+          "read_at": "2026-11-27T03:10:00+00:00"
         }
       },
       {
@@ -3417,7 +3478,8 @@
         "name": "agenda",
         "payload": {
           "day": "day",
-          "more": true
+          "more": true,
+          "read_at": "2026-11-27T03:10:00+00:00"
         }
       },
       {
@@ -3426,7 +3488,8 @@
         "payload": {
           "day": "day",
           "events": null,
-          "more": true
+          "more": true,
+          "read_at": "2026-11-27T03:10:00+00:00"
         }
       },
       {
@@ -3435,7 +3498,8 @@
         "payload": {
           "day": "day",
           "events": "x",
-          "more": true
+          "more": true,
+          "read_at": "2026-11-27T03:10:00+00:00"
         }
       },
       {
@@ -3446,7 +3510,8 @@
           "events": [
             null
           ],
-          "more": true
+          "more": true,
+          "read_at": "2026-11-27T03:10:00+00:00"
         }
       },
       {
@@ -3457,7 +3522,8 @@
           "events": [
             "x"
           ],
-          "more": true
+          "more": true,
+          "read_at": "2026-11-27T03:10:00+00:00"
         }
       },
       {
@@ -3472,7 +3538,8 @@
               "end": "end",
               "all_day": true
             }
-          ]
+          ],
+          "read_at": "2026-11-27T03:10:00+00:00"
         }
       },
       {
@@ -3488,7 +3555,8 @@
               "all_day": true
             }
           ],
-          "more": null
+          "more": null,
+          "read_at": "2026-11-27T03:10:00+00:00"
         }
       },
       {
@@ -3504,7 +3572,8 @@
               "all_day": true
             }
           ],
-          "more": "true"
+          "more": "true",
+          "read_at": "2026-11-27T03:10:00+00:00"
         }
       },
       {
@@ -3520,7 +3589,25 @@
               "all_day": true
             }
           ],
-          "more": 1
+          "more": 1,
+          "read_at": "2026-11-27T03:10:00+00:00"
+        }
+      },
+      {
+        "why": "agenda: read_at: a number for a string",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "events": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "more": true,
+          "read_at": 1
         }
       },
       {
@@ -3537,7 +3624,8 @@
                 "all_day": true
               }
             ],
-            "more": true
+            "more": true,
+            "read_at": "2026-11-27T03:10:00+00:00"
           }
         ]
       },
@@ -3548,7 +3636,8 @@
           "more": true,
           "subjects": [
             "subjects"
-          ]
+          ],
+          "read_at": "2026-11-27T03:14:00+00:00"
         }
       },
       {
@@ -3559,7 +3648,8 @@
           "more": true,
           "subjects": [
             "subjects"
-          ]
+          ],
+          "read_at": "2026-11-27T03:14:00+00:00"
         }
       },
       {
@@ -3570,7 +3660,8 @@
           "more": true,
           "subjects": [
             "subjects"
-          ]
+          ],
+          "read_at": "2026-11-27T03:14:00+00:00"
         }
       },
       {
@@ -3581,7 +3672,8 @@
           "more": true,
           "subjects": [
             "subjects"
-          ]
+          ],
+          "read_at": "2026-11-27T03:14:00+00:00"
         }
       },
       {
@@ -3591,7 +3683,8 @@
           "unread": 1,
           "subjects": [
             "subjects"
-          ]
+          ],
+          "read_at": "2026-11-27T03:14:00+00:00"
         }
       },
       {
@@ -3602,7 +3695,8 @@
           "more": null,
           "subjects": [
             "subjects"
-          ]
+          ],
+          "read_at": "2026-11-27T03:14:00+00:00"
         }
       },
       {
@@ -3613,7 +3707,8 @@
           "more": "true",
           "subjects": [
             "subjects"
-          ]
+          ],
+          "read_at": "2026-11-27T03:14:00+00:00"
         }
       },
       {
@@ -3624,7 +3719,8 @@
           "more": 1,
           "subjects": [
             "subjects"
-          ]
+          ],
+          "read_at": "2026-11-27T03:14:00+00:00"
         }
       },
       {
@@ -3632,7 +3728,8 @@
         "name": "inbox",
         "payload": {
           "unread": 1,
-          "more": true
+          "more": true,
+          "read_at": "2026-11-27T03:14:00+00:00"
         }
       },
       {
@@ -3641,7 +3738,8 @@
         "payload": {
           "unread": 1,
           "more": true,
-          "subjects": null
+          "subjects": null,
+          "read_at": "2026-11-27T03:14:00+00:00"
         }
       },
       {
@@ -3650,7 +3748,8 @@
         "payload": {
           "unread": 1,
           "more": true,
-          "subjects": "x"
+          "subjects": "x",
+          "read_at": "2026-11-27T03:14:00+00:00"
         }
       },
       {
@@ -3661,7 +3760,8 @@
           "more": true,
           "subjects": [
             null
-          ]
+          ],
+          "read_at": "2026-11-27T03:14:00+00:00"
         }
       },
       {
@@ -3672,7 +3772,20 @@
           "more": true,
           "subjects": [
             1
-          ]
+          ],
+          "read_at": "2026-11-27T03:14:00+00:00"
+        }
+      },
+      {
+        "why": "inbox: read_at: a number for a string",
+        "name": "inbox",
+        "payload": {
+          "unread": 1,
+          "more": true,
+          "subjects": [
+            "subjects"
+          ],
+          "read_at": 1
         }
       },
       {
@@ -3684,7 +3797,8 @@
             "more": true,
             "subjects": [
               "subjects"
-            ]
+            ],
+            "read_at": "2026-11-27T03:14:00+00:00"
           }
         ]
       }

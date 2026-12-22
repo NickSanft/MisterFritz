@@ -6,6 +6,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { parseStatus, type AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
+import { HOTKEYS_BOUND_CMD, promptKeyOf } from "../shared/keys";
 import { parseCompanionStatus } from "../shared/link";
 
 /** The shell tells the page whether the prompt waits for a click. */
@@ -24,7 +25,7 @@ export const CMD = {
   ready: "prompt_ready",
   companionStatus: "companion_status",
   avatarStatus: "avatar_status",
-  hotkeysBound: "hotkeys_bound",
+  hotkeysBound: HOTKEYS_BOUND_CMD,
 } as const;
 
 /** The argument objects, by the keys the shell's commands take. */
@@ -68,14 +69,6 @@ export async function earlier(): Promise<void> {
 /** Esc with nothing typed: Never mind, as his menu's (plan 22, R15). */
 export async function neverMind(): Promise<void> {
   await invoke(CMD.neverMind);
-}
-
-/** The prompt's key as the shell holds it bound (`hotkeys_bound`), or null
- * when none is, or the answer isn't one. */
-export function promptKeyOf(bound: unknown): string | null {
-  const b = bound as { prompt?: unknown } | null;
-  const key = typeof b === "object" && b !== null ? b.prompt : null;
-  return typeof key === "string" && key !== "" ? key : null;
 }
 
 export async function promptKeyBound(): Promise<string | null> {

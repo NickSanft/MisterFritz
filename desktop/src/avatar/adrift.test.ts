@@ -53,6 +53,17 @@ describe("whether he has been without his brain a while", () => {
     b.heard(false, 9_000);
     expect(b.at(LATER)).toBe(false);
   });
+
+  it("says how long until it says so, for a page that must be woken for it", () => {
+    const a = new Adrift(1_000);
+    expect(a.untilAdrift(1_000)).toBe(ADRIFT_AFTER_MS);
+    expect(a.untilAdrift(LATER - 1)).toBe(1);
+    expect(a.untilAdrift(LATER), "already").toBeNull();
+    a.heard(true, LATER);
+    expect(a.untilAdrift(LATER), "he has it").toBeNull();
+    a.heard(false, 50_000);
+    expect(a.untilAdrift(53_000)).toBe(ADRIFT_AFTER_MS - 3_000);
+  });
 });
 
 describe("his page", () => {

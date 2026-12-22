@@ -13,8 +13,9 @@
 //! `%LOCALAPPDATA%\com.divora.fritz\brain\`.
 //!
 //! The study scene's widget layout commands (`place_widget`,
-//! `unplace_widget`, `widget_sizes_seen`, `widget_layout_view`) follow
-//! LorraineAtelier's (the owner's own app; in docs/LIFTED.md).
+//! `unplace_widget`, `widget_sizes_seen`, `widget_layout_view`; not
+//! `widget_states`) follow LorraineAtelier's (the owner's own app; in
+//! docs/LIFTED.md).
 
 mod audio_in;
 mod autostart;
@@ -1289,9 +1290,15 @@ async fn set_hotkey(
 ) -> Result<Settings, String> {
     from_the_control(webview.label())?;
     let ptt = action == "ptt";
-    let (after, moved) = tauri::async_runtime::spawn_blocking(move || hotkeys::rebind(&app, &action, &accelerator))
+    let on = app.clone();
+    let (after, moved) = tauri::async_runtime::spawn_blocking(move || hotkeys::rebind(&on, &action, &accelerator))
         .await
         .map_err(|e| e.to_string())??;
+    // The study's empty desk names the key that asks him: told once the new
+    // one is held (the settings are heard before it is).
+    for label in wallpaper::labels() {
+        let _ = app.emit_to(label.as_str(), hotkeys::BOUND_EVENT, hotkeys::bound_now());
+    }
     // Push-to-talk on a new key: the old one was let go of, so a release
     // coming for it now is no key of ours, and push-to-talk is let go here
     // (the microphone closes). Kept on the same key, it still lets go itself.
@@ -1405,7 +1412,27 @@ async fn companion_widget(
     for label in wallpaper::labels() {
         let _ = app.emit_to(label.as_str(), widget_feed::SEEN_EVENT, &seen);
     }
+    tell_states(&app);
     Ok(())
+}
+
+/// Tell Settings how the widgets stand (`widget:states`), if it is open:
+/// never what one says. One at a time, each read as it is told: several
+/// widgets come at once, and the last told must be the newest.
+fn tell_states(app: &AppHandle) {
+    static TELLING: Mutex<()> = Mutex::new(());
+    if app.get_webview_window(CONTROL_LABEL).is_some() {
+        let _one = TELLING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _ = app.emit_to(CONTROL_LABEL, widget_feed::STATES_EVENT, widget_feed::states());
+    }
+}
+
+/// How the study scene's widgets stand, for Settings › Layout: which the
+/// brain feeds this desk, and when each was last heard. Only Settings asks.
+#[tauri::command]
+async fn widget_states(webview: tauri::Webview) -> Result<widget_feed::States, String> {
+    from_the_control(webview.label())?;
+    Ok(widget_feed::states())
 }
 
 /// The widgets the brain feeds this desk now, its answer to the avatar
@@ -1420,14 +1447,19 @@ async fn companion_widgets_fed(app: AppHandle, webview: tauri::Webview, names: V
             let _ = app.emit_to(label.as_str(), widget_feed::GONE_EVENT, &gone);
         }
     }
+    tell_states(&app);
     Ok(())
 }
 
 /// Every widget heard so far, with its age: for a study scene page that
-/// starts after them.
+/// starts after them. They say what is in the owner's agenda and inbox, so
+/// only a wallpaper window is answered.
 #[tauri::command]
-async fn widgets_now() -> Vec<widget_feed::Seen> {
-    widget_feed::now()
+async fn widgets_now(webview: tauri::Webview) -> Result<Vec<widget_feed::Seen>, String> {
+    if !wallpaper::is_wallpaper(webview.label()) {
+        return Err("only the study scene asks that".to_owned());
+    }
+    Ok(widget_feed::now())
 }
 
 /// Put one of the study scene's widgets somewhere (Settings › Layout): its
@@ -2027,6 +2059,9 @@ async fn companion_report(app: AppHandle, webview: tauri::Webview, report: serde
     }
     let _ = app.emit(COMPANION_STATUS_EVENT, link_now(s.clone()));
     tray::retip(&app);
+    if s.link != companion::Link::Online && widget_feed::forget_fed() {
+        tell_states(&app);
+    }
     if s.link == companion::Link::Online && !PRETENDED.load(Ordering::SeqCst) {
         let env = std::env::var(PRETEND_SAY_ENV).ok();
         if let Some(text) = companion::pretend_say_text(cfg!(debug_assertions), env) {
@@ -2652,6 +2687,7 @@ pub fn run() {
             companion_widget,
             companion_widgets_fed,
             widgets_now,
+            widget_states,
             place_widget,
             unplace_widget,
             widget_sizes_seen,
@@ -2945,6 +2981,8 @@ mod tests {
         assert_eq!(events["wallpaperSpotlight"], crate::wallpaper::SPOTLIGHT_EVENT);
         assert_eq!(events["widgetSeen"], crate::widget_feed::SEEN_EVENT);
         assert_eq!(events["widgetGone"], crate::widget_feed::GONE_EVENT);
+        assert_eq!(events["widgetStates"], crate::widget_feed::STATES_EVENT);
+        assert_eq!(events["hotkeysBound"], crate::hotkeys::BOUND_EVENT);
         assert_eq!(events["wallpaperScreen"], crate::wallpaper::SCREEN_EVENT);
         assert_eq!(events["widgetSizes"], crate::widget_layout::SIZES_EVENT);
         assert_eq!(events["voiceStatus"], crate::voice_fetch::STATUS_EVENT);
@@ -2958,7 +2996,7 @@ mod tests {
         assert_eq!(events["controlSection"], super::CONTROL_SECTION_EVENT);
         assert_eq!(events["saidKept"], crate::said::KEPT_EVENT);
         // The tour's nine: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 48, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 50, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -3619,6 +3657,33 @@ mod tests {
         assert!(body.contains("app.emit_to(CONTROL_LABEL, widget_layout::SIZES_EVENT, view)"), "to Settings alone");
     }
 
+    /// Settings hears how the widgets stand as one comes and as the brain
+    /// says which it feeds, after either is kept; and the scene hears the
+    /// keys held once a new one is.
+    #[test]
+    fn settings_hears_how_the_widgets_stand_and_the_scene_the_keys() {
+        let src = include_str!("lib.rs").replace("\r\n", "\n");
+        let body = |sig: &str| {
+            let at = src.find(sig).unwrap_or_else(|| panic!("{sig}"));
+            &src[at..at + src[at..].find("\n}\n").unwrap()]
+        };
+        for (name, kept) in [("companion_widget", "widget_feed::keep(&name, ttl_s, payload)?;"), ("companion_widgets_fed", "widget_feed::keep_only(&names);")] {
+            let f = body(&format!("async fn {name}("));
+            assert!(f.find(kept).expect(kept) < f.find("\n    tell_states(&app);\n    Ok(())").expect("told"), "{name}");
+        }
+        let tell = body("fn tell_states(");
+        assert!(tell.contains("app.emit_to(CONTROL_LABEL, widget_feed::STATES_EVENT, widget_feed::states())"), "to Settings alone");
+        assert!(tell.find("TELLING.lock()").expect("held") < tell.find("widget_feed::states()").unwrap(), "read and told in one hold");
+        assert!(body("async fn companion_report(").contains(
+            "if s.link != companion::Link::Online && widget_feed::forget_fed() {\n        tell_states(&app);\n    }"
+        ), "a brain gone feeds nothing");
+        assert!(body("async fn widgets_now(").contains("if !wallpaper::is_wallpaper(webview.label()) {\n        return Err("), "what they say, to the scene alone");
+        let set = body("async fn set_hotkey(");
+        let bound = set.find("hotkeys::rebind(").expect("bound");
+        let told = set.find("for label in wallpaper::labels() {\n        let _ = app.emit_to(label.as_str(), hotkeys::BOUND_EVENT, hotkeys::bound_now());").expect("told");
+        assert!(bound < told, "the new key, once it is held");
+    }
+
     #[test]
     fn only_the_prompt_may_use_its_commands() {
         assert!(super::from_the_prompt(crate::prompt::LABEL).is_ok());
@@ -3820,6 +3885,7 @@ mod tests {
             ("prompt_earlier", "from_the_prompt"),
             ("prompt_ready", "from_the_prompt"),
             ("set_hotkey", "from_the_control"),
+            ("widget_states", "from_the_control"),
             ("update_status", "from_the_control"),
             ("look_for_update", "from_the_control"),
             ("update_fritz", "from_the_control"),

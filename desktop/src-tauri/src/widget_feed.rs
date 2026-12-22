@@ -10,6 +10,11 @@
 //! (`widget:gone`), so the owner's agenda and inbox don't stay on a desk
 //! once Google is off or the desk is someone else's.
 //!
+//! Settings › Layout says how each card stands (plan 22, R25): which the
+//! brain feeds this desk, and when each was last heard, never what any of
+//! them says (`states`; `widget:states`, to Settings alone, as either
+//! changes).
+//!
 //! The study circle reads only whether each is fresh (its threads are lit
 //! while it is); the widgets' cards read the payloads. Only the
 //! avatar's page may hand one in; a name is a widget's (lower case, 32
@@ -27,6 +32,9 @@ use serde_json::Value;
 pub const SEEN_EVENT: &str = "widget:seen";
 /// To each study scene window, the widgets let go of, by name.
 pub const GONE_EVENT: &str = "widget:gone";
+/// To Settings, as a widget comes or the brain says which it feeds: how
+/// they stand (`States`).
+pub const STATES_EVENT: &str = "widget:states";
 /// The most kept: the brain's `WIDGETS_MAX`.
 pub const MAX_WIDGETS: usize = 8;
 /// The largest payload kept, as JSON.
@@ -50,7 +58,29 @@ struct Kept {
     payload: Value,
 }
 
+/// How a kept widget stands: how long it holds and how long ago it came, as
+/// `Seen` has them, and nothing of what it says.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Stands {
+    pub name: String,
+    pub ttl_s: u32,
+    pub age_ms: u64,
+}
+
+/// How the widgets stand, for Settings › Layout.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct States {
+    /// The widgets the brain feeds this desk, by its last word; null before
+    /// it has said, and once it is gone or none are asked for.
+    pub fed: Option<Vec<String>>,
+    /// Those kept, in their names' order.
+    pub heard: Vec<Stands>,
+}
+
 static FEED: Mutex<BTreeMap<String, Kept>> = Mutex::new(BTreeMap::new());
+/// What the brain last said it feeds this desk.
+static FED: Mutex<Option<Vec<String>>> = Mutex::new(None);
 
 fn feed() -> MutexGuard<'static, BTreeMap<String, Kept>> {
     FEED.lock().unwrap_or_else(PoisonError::into_inner)
@@ -93,9 +123,26 @@ pub fn keep(name: &str, ttl_s: u32, payload: Value) -> Result<Seen, String> {
 }
 
 /// Let go of every widget kept but those named in `fed` (what the brain
-/// feeds this desk now); the names let go of, in order.
+/// feeds this desk now), and keep that for `states`; the names let go of,
+/// in order.
 pub fn keep_only(fed: &[String]) -> Vec<String> {
+    *FED.lock().unwrap_or_else(PoisonError::into_inner) = fed_names(fed);
     keep_only_in(&mut feed(), fed)
+}
+
+/// The brain is gone: what it fed is no longer so of the next to answer,
+/// which says for itself. Whether there was a word to let go of. What it
+/// said is kept, for the cards to show.
+pub fn forget_fed() -> bool {
+    FED.lock().unwrap_or_else(PoisonError::into_inner).take().is_some()
+}
+
+/// The widgets named in `fed`, as many as are ever kept. None for none: his
+/// page asks for none while the study scene is off, which says nothing of
+/// what the brain would feed. Pure.
+fn fed_names(fed: &[String]) -> Option<Vec<String>> {
+    let names: Vec<String> = fed.iter().filter(|name| name_ok(name)).take(MAX_WIDGETS).cloned().collect();
+    (!names.is_empty()).then_some(names)
 }
 
 fn keep_only_in(all: &mut BTreeMap<String, Kept>, fed: &[String]) -> Vec<String> {
@@ -122,6 +169,17 @@ pub fn now_at(now: Instant) -> Vec<Seen> {
 /// Every widget kept, with its age now.
 pub fn now() -> Vec<Seen> {
     now_at(Instant::now())
+}
+
+/// How the widgets stand now.
+pub fn states() -> States {
+    let fed = FED.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    States { fed, heard: now().into_iter().map(stands).collect() }
+}
+
+/// `s` without what it says. Pure.
+fn stands(s: Seen) -> Stands {
+    Stands { name: s.name, ttl_s: s.ttl_s, age_ms: s.age_ms }
 }
 
 #[cfg(test)]
@@ -190,5 +248,53 @@ mod tests {
         assert_eq!(keep_only_in(&mut all, &fed), Vec::<String>::new(), "nothing more to let go of");
         assert_eq!(keep_only_in(&mut all, &[]), ["clock", "desk"]);
         assert!(all.is_empty());
+    }
+
+    #[test]
+    fn what_the_brain_feeds_is_kept_as_widgets_names_only() {
+        let names = |all: &[&str]| all.iter().map(|n| (*n).to_owned()).collect::<Vec<String>>();
+        assert_eq!(fed_names(&names(&["weather", "Clock", "", "desk"])), Some(names(&["weather", "desk"])));
+        let many: Vec<String> = (0..20).map(|i| format!("w{i}")).collect();
+        assert_eq!(fed_names(&many), Some(many[..MAX_WIDGETS].to_vec()));
+        assert_eq!(fed_names(&[]), None, "none asked for: nothing said of what it would feed");
+        assert_eq!(fed_names(&names(&["Clock"])), None);
+    }
+
+    /// Settings hears how they stand, on the page's keys (src/control/api.ts
+    /// reads the fixture's sample), and never what one says.
+    #[test]
+    fn how_they_stand_is_the_wire_contract_without_a_payload() {
+        let fixture: Value = serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
+        assert_eq!(fixture["events"]["widgetStates"], STATES_EVENT);
+        let seen = |name: &str, ttl_s, age_ms| Seen { name: name.into(), ttl_s, age_ms, payload: json!({"secret": name}) };
+        let said = States {
+            fed: Some(vec!["clock".into(), "weather".into(), "desk".into()]),
+            heard: [seen("clock", 120, 30_000), seen("desk", 0, 900_000)].into_iter().map(stands).collect(),
+        };
+        let wire = serde_json::to_value(&said).unwrap();
+        assert_eq!(wire, fixture["widgetStatesSample"]);
+        assert!(!wire.to_string().contains("secret"));
+        assert_eq!(serde_json::to_value(States { fed: None, heard: vec![] }).unwrap(), json!({"fed": null, "heard": []}));
+    }
+
+    /// The one test that sets what is fed: the state is the process's.
+    #[test]
+    fn what_is_fed_is_told_from_the_brains_last_word() {
+        assert_eq!(states().fed, None, "nothing before it has said");
+        keep("t-feed-c", 60, json!({"n": 1})).unwrap();
+        let fed: Vec<String> = ["clock", "t-feed-a", "t-feed-b", "t-feed-c"].iter().map(|n| (*n).to_owned()).collect();
+        keep_only(&fed);
+        let now = states();
+        assert_eq!(now.fed, Some(fed));
+        let c = now.heard.iter().find(|s| s.name == "t-feed-c").unwrap();
+        assert_eq!(c.ttl_s, 60);
+        assert!(c.age_ms < 60_000, "{}", c.age_ms);
+        // The brain gone: nothing is fed until the next says, and what was
+        // heard is kept.
+        assert!(forget_fed(), "there was a word: Settings is told");
+        let gone = states();
+        assert_eq!(gone.fed, None);
+        assert!(gone.heard.iter().any(|s| s.name == "t-feed-c"));
+        assert!(!forget_fed(), "said once, however long it is gone");
     }
 }

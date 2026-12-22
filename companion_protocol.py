@@ -365,20 +365,24 @@ class AgendaPayload(BaseModel):
     """The rest of today on the owner's primary calendar (PR 17): from the
     brain's now (an event under way too) to midnight in its zone, on `day`
     (YYYY-MM-DD there); the first few events in order, and whether there
-    are `more` after them. Fed to the owner's desks alone."""
+    are `more` after them. `read_at` is when it was read (ISO 8601, UTC),
+    which a look that fails sends again as it was; an older brain leaves it
+    out. Fed to the owner's desks alone."""
     day: str
     events: list[AgendaEvent]
     more: bool
+    read_at: str | None = None
 
 
 class InboxPayload(BaseModel):
     """The owner's unread mail in their inbox (PR 17): how many, counted to
     twenty-five (`more`: that many or more), and the newest few subjects,
-    newest first, each cut to its first eighty or so characters. Fed to the
-    owner's desks alone."""
+    newest first, each cut to its first eighty or so characters. `read_at`
+    is when it was read, as the agenda's. Fed to the owner's desks alone."""
     unread: int
     more: bool
     subjects: list[str]
+    read_at: str | None = None
 
 
 WIDGET_PAYLOADS: dict[str, type[BaseModel]] = {

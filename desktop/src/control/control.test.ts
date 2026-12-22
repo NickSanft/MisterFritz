@@ -5,15 +5,16 @@ import {
 } from "../avatar/status";
 import {
   AUTOSTART_STATES, BRAIN_HOST_EVENT, BRAIN_HOST_STATES, CMD, COMPANION_STATUS_EVENT, CONTROL_SECTION_EVENT, HEARING_STATUS_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
-  SETTINGS_EVENT, UPDATE_STAGES, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIZARD, args, parseAutostart, parseBrainHost, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound,
+  SETTINGS_EVENT, UPDATE_STAGES, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, args, parseAutostart, parseBrainHost, parseCardStates, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound,
   parseLayoutView, parseHearingStatus, parseModelInfo, parseOpening, parseSection, parseSettings, parseUpdateStatus, parseVoiceStatus, type HookStatus, type ModelInfo,
   type VoiceStatus,
 } from "./api";
 import {
   AUTOSTART_DOES, CLICKS_DESC, HOTKEY_DOES, PTT_MUTED_LINE, autostartLine, bytesLine, connectionLines, hookLine, hostLines, hotkeyLine, identityLine, megabytes,
-  hearingLine, modelLines, onScreenForTour, onThisPc, orPress, SPOKEN_LABEL, standing, TOUR_ASK, TOUR_LATER, updateLine, voiceLine, winNamed,
+  hearingLine, modelLines, onScreenForTour, onThisPc, orPress, SPOKEN_LABEL, standing, TOUR_ASK, TOUR_LATER, updateLine, voiceLine,
   STUDY_ABOUT, STUDY_CHOICE, STUDY_DESC, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_OFF_DESC, STUDY_ON,
 } from "./view";
+import { winNamed } from "../shared/keys";
 import { COMBOS, contrast, token } from "../shared/testContrast";
 import { HOST_TITLES, hostWords, localMark } from "../shared/link";
 import { HOST_WORDS, type HostWord } from "../shared/companion";
@@ -119,8 +120,30 @@ describe("the control window's wire", () => {
     expect(CMD.widgetLayoutView).toBe(c.widgetLayoutView.name);
     expect(c.widgetLayoutView.args).toEqual([]);
     expect(WIDGET_SIZES_EVENT).toBe(fixture.events.widgetSizes);
+    expect(CMD.widgetStates).toBe(c.widgetStates.name);
+    expect(c.widgetStates.args).toEqual([]);
+    expect(WIDGET_STATES_EVENT).toBe(fixture.events.widgetStates);
     // The scene's own command is the scene's, not this window's.
     expect(Object.values(CMD)).not.toContain(c.widgetSizesSeen.name);
+  });
+
+  it("reads how the cards stand strictly, by the page's clock", () => {
+    const sample = fixture.widgetStatesSample;
+    expect(parseCardStates(sample, 1_000_000)).toEqual({
+      fed: ["clock", "weather", "desk"],
+      heard: { clock: { ttlS: 120, at: 970_000 }, desk: { ttlS: 0, at: 100_000 } },
+    });
+    expect(parseCardStates({ fed: null, heard: [] }, 0)).toEqual({ fed: null, heard: {} });
+    // One the scene draws no card for is let be.
+    expect(parseCardStates({ fed: ["radio"], heard: [{ name: "radio", ttlS: 0, ageMs: 0 }] }, 0)).toEqual({ fed: ["radio"], heard: {} });
+    for (const bad of [
+      null, [], {}, { fed: null }, { heard: [] }, { ...sample, fed: "clock" }, { ...sample, fed: [1] }, { ...sample, heard: {} },
+      { ...sample, heard: [null] }, { ...sample, heard: [{ name: "clock", ttlS: 1 }] }, { ...sample, heard: [{ name: "clock", ageMs: 1 }] },
+      { ...sample, heard: [{ name: 5, ttlS: 1, ageMs: 1 }] }, { ...sample, heard: [{ name: "clock", ttlS: -1, ageMs: 1 }] },
+      { ...sample, heard: [{ name: "clock", ttlS: 1, ageMs: 0.5 }] },
+    ]) {
+      expect(parseCardStates(bad, 0), JSON.stringify(bad)).toBeNull();
+    }
   });
 
   it("reads the layout's view strictly", () => {
@@ -1190,19 +1213,16 @@ describe("the control window's look", () => {
     expect(micro).toEqual([".layout-chip"]);
   });
 
-  it("keeps the faint text colours for edges and the study scene's quiet cards, never for words here", () => {
+  it("keeps the faint text colours for edges, never for words, here or on the study scene's cards", () => {
     const FAINT = /(?<![-\w])color:\s*var\(--text-(?:lo|dim)\)/;
-    // PR 13's quiet cards over the study scene: their small lines are left
-    // as they are, for plan 24 (the desk's style) to take up with the scene.
-    const STUDY_CARDS = [".widget-small", ".desk-empty"];
     const sheets = filesUnder(fileURLToPath(new URL("..", import.meta.url)), [".css"]) as string[];
     const faint: string[] = [];
     for (const file of sheets) {
       if (file.replace(/\\/g, "/").endsWith("/control/fritz.css")) continue;
       for (const r of rules(readFileSync(file, "utf8").replace(/\r\n/g, "\n"))) if (FAINT.test(r.body)) faint.push(...r.sels);
     }
-    expect(faint.sort()).toEqual([".desk-empty", ".eyebrow", ".titlebar-local", ".widget-small"]);
-    for (const sel of faint.filter((x) => !STUDY_CARDS.includes(x))) {
+    expect(faint.sort()).toEqual([".eyebrow", ".titlebar-local"]);
+    for (const sel of faint) {
       // Overridden here, by his own layer, with a colour that reads.
       expect(bodyOf(plain(FRITZ), sel), sel).toMatch(/(?<![-\w])color:\s*var\(--text-(?:mid|hi)\)/);
     }

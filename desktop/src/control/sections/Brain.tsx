@@ -20,7 +20,8 @@ import { Segmented, type SegmentedOption } from "../../divora/components/Segment
 import { Sigil } from "../../divora/sigils/Sigil";
 import type { BrainHost } from "../api";
 import { Confirm, Row, Section } from "../layout";
-import { connectionLines, hostLines, identityLine, onThisPc, winNamed } from "../view";
+import { winNamed } from "../../shared/keys";
+import { connectionLines, hostLines, identityLine, onThisPc } from "../view";
 
 export type Runs = "fritz" | "mine";
 const RUNS: SegmentedOption<Runs>[] = [

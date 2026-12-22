@@ -1,7 +1,10 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { render } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
 import { SCREEN_CMD, SCREEN_EVENT, parseScreen, type Screen } from "../screen";
+import { WIDGETS } from "./layout";
 import { Widgets, type WidgetsProps } from "./Widgets";
 
 const PRIMARY: Screen = { primary: true, work: { x: 0, y: 0, width: 1920, height: 1032 } };
@@ -35,6 +38,8 @@ function props(more: Partial<WidgetsProps> = {}): WidgetsProps {
     saved: {},
     heard: { clock: { payload: CLOCK, at: 0 }, weather: { payload: WEATHER, at: 0 }, desk: { payload: DESK, at: 0 } },
     lit: { clock: true, weather: true, desk: true },
+    away: false,
+    askKey: "Ctrl+Alt+F",
     tick: 0,
     dpr: 1,
     height: 960,
@@ -44,6 +49,18 @@ function props(more: Partial<WidgetsProps> = {}): WidgetsProps {
 }
 
 const card = (c: HTMLElement, name: string) => c.querySelector<HTMLElement>(`.widget[data-widget="${name}"]`);
+const MIN = 60_000;
+/** Each widget heard: the clock a minute before the rest, the inbox a
+ * minute after them. */
+const everything = (): WidgetsProps["heard"] => ({
+  clock: { payload: MORNING, at: 0 }, weather: { payload: WEATHER, at: MIN }, desk: { payload: DESK, at: MIN },
+  agenda: { payload: AGENDA, at: MIN }, inbox: { payload: INBOX, at: 2 * MIN },
+});
+/** Each card saying when it was last heard, and what. */
+const asOfs = (c: HTMLElement) =>
+  Object.fromEntries([...c.querySelectorAll<HTMLElement>(".widget-as-of")].map((e) => [e.closest<HTMLElement>(".widget")!.dataset.widget, e.textContent]));
+const aways = (c: HTMLElement) =>
+  Object.fromEntries([...c.querySelectorAll<HTMLElement>(".widget-away")].map((e) => [e.closest<HTMLElement>(".widget")!.dataset.widget, e.textContent]));
 
 describe("the widgets on the scene", () => {
   it("are the shell's wire", () => {
@@ -75,7 +92,8 @@ describe("the widgets on the scene", () => {
     // His desk's time by the clock's zone (Chicago): 21:12 UTC is 3:12 PM.
     expect(card(container, "desk")?.querySelector(".desk-at")?.textContent).toBe("3:12 PM");
     expect(container.querySelector(".clock-time")?.classList.contains("mono")).toBe(true);
-    for (const n of ["clock", "weather", "desk"]) expect(card(container, n)!.classList.contains("stale"), n).toBe(false);
+    expect(asOfs(container)).toEqual({});
+    expect(aways(container)).toEqual({});
   });
 
   it("are nowhere on any other monitor, or before the shell says which this is", () => {
@@ -105,11 +123,81 @@ describe("the widgets on the scene", () => {
     expect(container.querySelectorAll(".widget")).toHaveLength(0);
   });
 
-  it("dim a card while its widget isn't fresh", () => {
-    const { container } = render(() => <Widgets {...props({ lit: { clock: true } })} />);
-    expect(card(container, "clock")!.classList.contains("stale")).toBe(false);
-    expect(card(container, "weather")!.classList.contains("stale")).toBe(true);
-    expect(card(container, "desk")!.classList.contains("stale")).toBe(true);
+  it("say when the agenda and the inbox were last heard while they aren't fresh, and nothing of the kind while they are (plan 22, R25)", () => {
+    // The clock's 10:00 AM came a minute before the agenda, two before the
+    // inbox.
+    const stale = render(() => <Widgets {...props({ heard: everything(), lit: { clock: true, weather: true, desk: true }, tick: 40 * MIN })} />);
+    expect(asOfs(stale.container)).toEqual({ agenda: "as of 10:01 AM", inbox: "as of 10:02 AM" });
+    // At their heads' right, after the count, in the monospace times are in.
+    const line = card(stale.container, "inbox")!.querySelector(".widget-as-of")!;
+    expect(line.parentElement?.classList.contains("widget-head")).toBe(true);
+    expect(line.previousElementSibling?.classList.contains("inbox-count")).toBe(true);
+    expect([...line.classList]).toEqual(["widget-small", "mono", "widget-as-of"]);
+    const fresh = render(() => <Widgets {...props({ heard: everything(), lit: { agenda: true, inbox: true } })} />);
+    expect(asOfs(fresh.container)).toEqual({});
+    // A day on, the day; as the owner writes the time before that. Another
+    // day's agenda says nothing, so neither when that was read.
+    const old = render(() => <Widgets {...props({ heard: everything(), lit: {}, tick: 25 * 60 * MIN })} />);
+    expect(asOfs(old.container)).toEqual({ inbox: "as of Dec 7" });
+    expect(card(old.container, "agenda")!.textContent).toContain("Today's isn't in yet.");
+    expect(card(old.container, "weather")!.querySelector(".weather-at")?.textContent, "the weather's own").toBe("as of Nov 29");
+    expect(card(old.container, "desk")!.querySelector(".desk-at")?.textContent, "and his desk's").toBe("Nov 29");
+    const own = render(() => <Widgets {...props({ heard: everything(), lit: {}, format: { locale: "en-US", hour12: false } })} />);
+    expect(asOfs(own.container).inbox).toBe("as of 10:02");
+    // One fresh and the other not: each by its own time.
+    const one = render(() => <Widgets {...props({ heard: everything(), lit: { inbox: true } })} />);
+    expect(asOfs(one.container)).toEqual({ agenda: "as of 10:01 AM" });
+    // By a clock that hasn't spoken, nothing.
+    const { clock: _, ...rest } = everything();
+    const none = render(() => <Widgets {...props({ heard: rest, lit: {} })} />);
+    expect(asOfs(none.container)).toEqual({});
+  });
+
+  it("say when the brain read them, not when it sent them again (plan 22, R25)", () => {
+    // Read at 9:20 and 9:58, and heard at 10:01 and 10:02: looks since then
+    // failed, or the scene came back on.
+    const heard = { ...everything(), agenda: { payload: { ...AGENDA, read_at: "2026-12-07T15:20:00+00:00" }, at: MIN },
+      inbox: { payload: { ...INBOX, read_at: "2026-12-07T15:58:00+00:00" }, at: 2 * MIN } };
+    const { container } = render(() => <Widgets {...props({ heard, lit: {}, tick: 20 * MIN })} />);
+    expect(asOfs(container)).toEqual({ agenda: "as of 9:20 AM", inbox: "as of 9:58 AM" });
+    // A brain that doesn't know, or says no time: when they were heard.
+    const unsaid = { ...heard, agenda: { payload: { ...AGENDA, read_at: null }, at: MIN }, inbox: { payload: { ...INBOX, read_at: "lately" }, at: 2 * MIN } };
+    const older = render(() => <Widgets {...props({ heard: unsaid, lit: {}, tick: 20 * MIN })} />);
+    expect(asOfs(older.container)).toEqual({ agenda: "as of 10:01 AM", inbox: "as of 10:02 AM" });
+  });
+
+  it("say once that he is without his brain, on his desk's card, else the first drawn", () => {
+    const { container } = render(() => <Widgets {...props({ heard: everything(), lit: {}, away: true, tick: 5 * MIN })} />);
+    // Since the last word of any of them, not the clock's.
+    expect(aways(container)).toEqual({ desk: "Without his brain since 10:02 AM" });
+    expect(card(container, "desk")!.lastElementChild?.classList.contains("widget-away")).toBe(true);
+    const { desk: _, ...rest } = everything();
+    const first = render(() => <Widgets {...props({ heard: rest, lit: {}, away: true })} />);
+    expect(aways(first.container)).toEqual({ clock: "Without his brain since 10:02 AM" });
+    // A payload that isn't the desk's draws no card to say it on.
+    const bad = render(() => <Widgets {...props({ heard: { ...rest, desk: { payload: { last: 3 }, at: 0 } }, lit: {}, away: true })} />);
+    expect(Object.keys(aways(bad.container))).toEqual(["clock"]);
+    // Before the clock has spoken, no time.
+    const alone = render(() => <Widgets {...props({ heard: { inbox: { payload: INBOX, at: 0 } }, lit: {}, away: true })} />);
+    expect(aways(alone.container)).toEqual({ inbox: "Without his brain" });
+    // With his brain, a stale card's time alone.
+    const with_ = render(() => <Widgets {...props({ heard: everything(), lit: {} })} />);
+    expect(aways(with_.container)).toEqual({});
+  });
+
+  it("are never faded, the clock least of all, and their small print can be read", () => {
+    const { container } = render(() => <Widgets {...props({ heard: everything(), lit: {}, away: true })} />);
+    for (const n of WIDGETS) {
+      expect([...card(container, n)!.classList], n).toEqual(["widget"]);
+      expect(card(container, n)!.style.opacity, n).toBe("");
+    }
+    const css = readFileSync(join(process.cwd(), "src", "wallpaper", "widgets", "widgets.css"), "utf8").replace(/\r\n/g, "\n");
+    const rules = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(rules).not.toContain("opacity");
+    // 12 pixels at the least, and --text-mid at the faintest.
+    expect(rules).not.toMatch(/--t-xs|--text-lo|--text-dim/);
+    expect(rules).toContain("--card-small: 12px;");
+    expect(rules).toContain(".widget-small {\n  font-size: var(--card-small);\n  color: var(--text-mid);\n}");
   });
 
   it("write the time as the owner does", () => {
@@ -127,9 +215,11 @@ describe("the widgets on the scene", () => {
     expect(card(container, "desk")?.querySelector(".desk-at")?.textContent).toBe("02:57");
   });
 
-  it("say so when nothing has been asked at a desk yet", () => {
+  it("say how to ask him when nothing has been asked at his desk yet", () => {
     const { container } = render(() => <Widgets {...props({ heard: { desk: { payload: { last: null, note: null }, at: 0 } } })} />);
-    expect(card(container, "desk")?.textContent).toContain("Nothing asked at a desk yet.");
+    expect(card(container, "desk")?.querySelector(".desk-empty")?.textContent).toBe("Nothing asked of him here yet. Press Ctrl+Alt+F.");
+    const keyless = render(() => <Widgets {...props({ askKey: null, heard: { desk: { payload: { last: null, note: null }, at: 0 } } })} />);
+    expect(card(keyless.container, "desk")?.querySelector(".desk-empty")?.textContent).toBe("Nothing asked of him here yet.");
     expect(card(container, "desk")?.querySelector(".desk-note")).toBeNull();
   });
 
@@ -153,7 +243,7 @@ describe("the widgets on the scene", () => {
     expect(line?.previousElementSibling?.classList.contains("desk-answered")).toBe(true);
     // With nothing asked yet, the note still shows.
     const alone = render(() => <Widgets {...props({ heard: { desk: { payload: { last: null, note }, at: 0 } } })} />);
-    expect(card(alone.container, "desk")?.textContent).toContain("Nothing asked at a desk yet.");
+    expect(card(alone.container, "desk")?.textContent).toContain("Nothing asked of him here yet.");
     expect(card(alone.container, "desk")?.querySelector(".desk-note")?.textContent).toMatch(/^Note, \d{1,2}:\d{2} [AP]M Mind the kettle at four\.$/);
   });
 
@@ -179,7 +269,6 @@ describe("the widgets on the scene", () => {
     expect(agenda.querySelector(".agenda-when")?.classList.contains("mono")).toBe(true);
     expect(agenda.querySelector(".agenda-more")).toBeNull();
     expect(agenda.querySelector(".agenda-empty")).toBeNull();
-    expect(agenda.classList.contains("stale")).toBe(false);
   });
 
   it("leave an event off the agenda once it has ended, by the minute the clock keeps", () => {
@@ -217,7 +306,6 @@ describe("the widgets on the scene", () => {
     expect(count?.textContent).toBe("4 unread");
     expect(count?.classList.contains("mono")).toBe(true);
     expect([...inbox.querySelectorAll(".inbox-subject")].map((s) => s.textContent)).toEqual(INBOX.subjects);
-    expect(inbox.classList.contains("stale")).toBe(false);
     const full = render(() => <Widgets {...props({ heard: { inbox: { payload: { ...INBOX, unread: 25, more: true }, at: 0 } } })} />);
     expect(card(full.container, "inbox")?.querySelector(".inbox-count")?.textContent).toBe("25+ unread");
     const none = render(() => <Widgets {...props({ heard: { inbox: { payload: { unread: 0, more: false, subjects: [] }, at: 0 } } })} />);
@@ -225,14 +313,14 @@ describe("the widgets on the scene", () => {
     expect(card(none.container, "inbox")?.querySelector(".inbox-count")).toBeNull();
   });
 
-  it("draw the owner's cards only once the brain has fed them, and dim them as the rest", () => {
+  it("draw the owner's cards only once the brain has fed them", () => {
     const unfed = render(() => <Widgets {...props()} />);
     expect(card(unfed.container, "agenda")).toBeNull();
     expect(card(unfed.container, "inbox")).toBeNull();
     const heard = { clock: { payload: MORNING, at: 0 }, agenda: { payload: AGENDA, at: 0 }, inbox: { payload: INBOX, at: 0 } };
     const { container } = render(() => <Widgets {...props({ heard, lit: { clock: true } })} />);
-    expect(card(container, "agenda")!.classList.contains("stale")).toBe(true);
-    expect(card(container, "inbox")!.classList.contains("stale")).toBe(true);
+    expect(card(container, "agenda")).not.toBeNull();
+    expect(card(container, "inbox")).not.toBeNull();
   });
 
   it("show the agenda as it came before the clock has spoken", () => {

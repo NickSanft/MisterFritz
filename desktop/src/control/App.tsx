@@ -18,11 +18,11 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { STATUS_EVENT, parseStatus, type AvatarStatus } from "../avatar/status";
 import {
   BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_SECTION_EVENT, GOOGLE_PARTS_EVENT, HEARING_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
-  WIDGET_SIZES_EVENT, WIZARD, arrange,
+  WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, arrange,
   autostartStatus, avatarModel, avatarStatus, brainHostStatus, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, getSettings, hearingStatus, gw2Ask,
-  getTokenPresent, hotkeysBound, mouseHookStatus, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseLayoutView,
+  getTokenPresent, hotkeysBound, mouseHookStatus, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseCardStates, parseLayoutView,
   lookForUpdate, parseSection, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, startTour, unplaceWidget,
-  updateFritz, updateStatus, voiceStatus, widgetLayoutView, type AutostartStatus, type BrainHost, type ControlSettings, type HookStatus, type HotkeyAction, type HotkeysBound, type LayoutView,
+  updateFritz, updateStatus, voiceStatus, widgetLayoutView, widgetStates, type AutostartStatus, type BrainHost, type CardStates, type ControlSettings, type HookStatus, type HotkeyAction, type HotkeysBound, type LayoutView,
   type ModelInfo, type UpdateStatus,
   fetchGoogleParts, googleClient, googlePartsStatus, parseGooglePartsStatus, removeGoogleParts, setGoogleClient, stopGoogleParts, type GoogleClient,
   GOOGLE_SIGN_IN_EVENT, forgetGoogle, googleAccount, openGoogleSignIn, parseGoogleAccount, setGoogleEnabled, signInToGoogle, stopGoogleSignIn,
@@ -259,6 +259,16 @@ export function App(): JSX.Element {
    * primary monitor change. */
   const [layoutView, setLayoutView] = createSignal<LayoutView | null>(null);
   let sizesEvents = 0;
+  /** How the cards stand, for Layout: read with the rest, and as the shell
+   * says they changed. */
+  const [cardStates, setCardStates] = createSignal<CardStates | null>(null);
+  let statesEvents = 0;
+  const readStates = (): void => {
+    const heard = statesEvents;
+    void widgetStates().then((s) => {
+      if (s && heard === statesEvents) setCardStates(s);
+    }, () => {});
+  };
   const readLayout = (): void => {
     const heard = sizesEvents;
     void widgetLayoutView().then((v) => {
@@ -326,6 +336,7 @@ export function App(): JSX.Element {
     }
     readHook();
     readLayout();
+    readStates();
     readAutostart();
     voice.read();
     hearing.read();
@@ -371,6 +382,13 @@ export function App(): JSX.Element {
       if (!v) return;
       sizesEvents += 1;
       setLayoutView(v);
+    }));
+    // A card's news came, or the brain said which it feeds this desk.
+    unlisten.push(listen<unknown>(WIDGET_STATES_EVENT, (e) => {
+      const s = parseCardStates(e.payload, performance.now());
+      if (!s) return;
+      statesEvents += 1;
+      setCardStates(s);
     }));
     // A fetch of his voice, or his hearing, moved on, or ended.
     unlisten.push(listen<unknown>(VOICE_STATUS_EVENT, (e) => voice.told(parseVoiceStatus(e.payload))));
@@ -721,6 +739,9 @@ export function App(): JSX.Element {
               saved={settings()?.widgetLayout ?? null}
               view={layoutView()}
               sceneOn={settings()?.wallpaper.on ?? null}
+              states={cardStates()}
+              online={link() ? link()!.link === "online" : null}
+              his={{ here: hostsHim(), signedIn: hostsHim() ? (account()?.signedIn ?? null) : null }}
               place={(name, p) => attempt("place that card", async () => took(await placeWidget(name, p)))}
               reset={(name) => attempt("put that card back", async () => took(await unplaceWidget(name)))}
             />

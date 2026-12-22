@@ -59,6 +59,7 @@ export const CMD = {
   placeWidget: "place_widget",
   unplaceWidget: "unplace_widget",
   widgetLayoutView: "widget_layout_view",
+  widgetStates: "widget_states",
 } as const;
 
 /** The actions a key may be set for, in the order Settings shows them
@@ -86,6 +87,9 @@ export const HOOK_STATUS_EVENT = "hook:status";
 /** What Layout shows changed, as the study scene's report found it (its
  * cards' sizes, or the primary monitor): the layout's view, anew. */
 export const WIDGET_SIZES_EVENT = "widget:sizes";
+/** A widget came, or the brain said which it feeds this desk: how they
+ * stand, anew. */
+export const WIDGET_STATES_EVENT = "widget:states";
 /** A fetch of his voice moved on (each new file and each MB), or ended:
  * the voice's status, anew. */
 export const VOICE_STATUS_EVENT = "voice:status";
@@ -548,6 +552,34 @@ export function parseLayoutView(v: unknown): LayoutView | null {
   return { work, page, sizes: out };
 }
 
+/** How the study's cards stand (`widget_states`, and `widget:states` as
+ * that changes): never what one says. */
+export interface CardStates {
+  /** The widgets the brain feeds this desk, by its last word; null before
+   * it has said. */
+  fed: string[] | null;
+  /** When each was last heard, by the page's clock (milliseconds), and how
+   * long it holds from then (0: until the next). */
+  heard: Partial<Record<WidgetName, { ttlS: number; at: number }>>;
+}
+
+/** The cards' states as the shell says them at `now` by the page's clock,
+ * or null when they aren't that. A widget the scene draws no card for is
+ * left out. */
+export function parseCardStates(v: unknown, now: number): CardStates | null {
+  const o = obj(v);
+  if (!o || !Array.isArray(o.heard)) return null;
+  if (o.fed !== null && !(Array.isArray(o.fed) && o.fed.every((n) => typeof n === "string"))) return null;
+  const heard: CardStates["heard"] = {};
+  const whole = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+  for (const item of o.heard) {
+    const s = obj(item);
+    if (!s || typeof s.name !== "string" || !whole(s.ttlS) || !whole(s.ageMs)) return null;
+    if ((WIDGETS as readonly string[]).includes(s.name)) heard[s.name as WidgetName] = { ttlS: s.ttlS, at: now - s.ageMs };
+  }
+  return { fed: o.fed as string[] | null, heard };
+}
+
 /** The argument objects, by the keys the shell's commands take. */
 export const args = {
   setSetting: (path: string, value: unknown) => ({ path, value }),
@@ -581,6 +613,11 @@ export async function unplaceWidget(name: WidgetName): Promise<ControlSettings |
 /** The primary monitor's work area, and the cards' sizes, now. */
 export async function widgetLayoutView(): Promise<LayoutView | null> {
   return parseLayoutView(await invoke<unknown>(CMD.widgetLayoutView));
+}
+
+/** How the study's cards stand now. */
+export async function widgetStates(): Promise<CardStates | null> {
+  return parseCardStates(await invoke<unknown>(CMD.widgetStates), performance.now());
 }
 
 /** Bind a key to an action and save it: the settings after it, or the

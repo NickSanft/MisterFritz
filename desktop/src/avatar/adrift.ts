@@ -5,7 +5,9 @@
  * moment, or a brain that answers as he starts, shows nothing. The tray's
  * icon keeps the same ten seconds (tray.rs's `ADRIFT_AFTER`; the wire
  * fixture holds both to them), for a narrower case: a brain only on its way
- * doesn't start its count.
+ * doesn't start its count. The study's cards keep them too, before one says
+ * he is without it and the rest say when they were last heard (plan 22,
+ * R25).
  *
  * Counted whether he is drawn or not, by the page's clock, so one hidden
  * meanwhile comes back with it.
@@ -29,5 +31,11 @@ export class Adrift {
 
   at(now: number): boolean {
     return this.since !== null && now - this.since >= ADRIFT_AFTER_MS;
+  }
+
+  /** How long from `now` until he counts as without it, for a timer, in
+   * milliseconds; null while he has it, or once he does. */
+  untilAdrift(now: number): number | null {
+    return this.since === null || this.at(now) ? null : this.since + ADRIFT_AFTER_MS - now;
   }
 }

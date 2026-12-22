@@ -10,7 +10,8 @@ import fixture from "../avatar/wire.fixture.json";
 import { COMBOS, contrast, token } from "../shared/testContrast";
 import { COMPANION_STATUS_EVENT } from "../shared/link";
 import { STATUS_EVENT } from "../avatar/status";
-import { CMD, WAITING_EVENT, args, parseWaiting, promptKeyOf } from "./api";
+import { CMD, WAITING_EVENT, args, parseWaiting } from "./api";
+import { promptKeyOf } from "../shared/keys";
 
 const CSS = readFileSync(fileURLToPath(new URL("./prompt.css", import.meta.url)), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const PROMPT_TSX = readFileSync(fileURLToPath(new URL("./Prompt.tsx", import.meta.url)), "utf8");

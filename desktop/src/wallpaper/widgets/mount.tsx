@@ -24,6 +24,10 @@ export interface WidgetState {
    * from before then is not heard. */
   forget(name: WidgetName, at: number): void;
   setLit(l: Partial<Record<WidgetName, boolean>>): void;
+  /** Whether he has been without his brain for a while. */
+  setAway(on: boolean): void;
+  /** The key that opens Ask Fritz, as the shell holds it; null for none. */
+  setAskKey(key: string | null): void;
   setTick(t: number): void;
   setView(dpr: number, height: number): void;
   setFormat(f: ClockFormat): void;
@@ -63,6 +67,8 @@ export function mountWidgets(
   const [heard, setHeard] = createSignal<Partial<Record<WidgetName, Heard>>>({});
   const gone = new Map<WidgetName, number>();
   const [lit, setLit] = createSignal<Partial<Record<WidgetName, boolean>>>({});
+  const [away, setAway] = createSignal(false);
+  const [askKey, setAskKey] = createSignal<string | null>(null);
   const [tick, setTick] = createSignal(0);
   const [view, setView] = createSignal({ dpr: 1, height: 0 });
   const [format, setFormat] = createSignal<ClockFormat>({});
@@ -153,6 +159,8 @@ export function mountWidgets(
         saved={saved()}
         heard={heard()}
         lit={lit()}
+        away={away()}
+        askKey={askKey()}
         tick={tick()}
         dpr={view().dpr}
         height={view().height}
@@ -181,6 +189,8 @@ export function mountWidgets(
       });
     },
     setLit,
+    setAway,
+    setAskKey,
     setTick,
     setView: (dpr, height) => setView({ dpr, height }),
     setFormat,

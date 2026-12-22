@@ -14,7 +14,9 @@
  * inbox's usual are their tallest, the clock's and the weather's their
  * widest usual words), so it stays there
  * as its words change (only words longer than those still widen the clock
- * or the weather), and is never sized past the screen.
+ * or the weather), and is never sized past the screen. Under the copy, a
+ * row says how the cards stand: which are up to date, and what the others
+ * want (cardStates.ts; plan 22, R25).
  *
  * The plumbing of LorraineAtelier's control.ts layout editor (the owner's
  * own app, at d62b7ec; in docs/LIFTED.md): a chip for each widget on a copy
@@ -37,7 +39,8 @@
  */
 import { createRenderEffect, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
 import { DEFAULTS, MIN_SCALE, WIDGETS, placeOf, type Place, type WidgetName } from "../../wallpaper/widgets/layout";
-import type { LayoutView } from "../api";
+import type { CardStates, LayoutView } from "../api";
+import { CARD_NAMES, cardsLine, type HisBrain } from "../cardStates";
 import { Row, Section } from "../layout";
 import {
   SHIFT_STEP, STEP, USUAL_ASPECT, chipBox, dragged, fitScale, kept, nudged, percentAt, reach, roomOf, samePlace, scaled,
@@ -61,17 +64,6 @@ export const SCALE_STEP = 0.01;
  * leaves room for the rows below it. */
 const COPY_MAX_PX = 300;
 
-/** Each card's name on its chip: the titles the scene gives the weather,
- * his desk, the agenda and the inbox, and the clock's own (its card has
- * none). */
-export const CARD_NAMES: Readonly<Record<WidgetName, string>> = {
-  clock: "Clock",
-  weather: "Weather",
-  desk: "His desk",
-  agenda: "Agenda",
-  inbox: "Inbox",
-};
-
 /** Each card in a sentence. */
 const THE: Readonly<Record<WidgetName, string>> = {
   clock: "the clock",
@@ -83,6 +75,10 @@ const THE: Readonly<Record<WidgetName, string>> = {
 
 const HINT_ID = "layout-hint";
 
+/** How often the cards' states are said anew with nothing heard: a card
+ * goes stale, and its minutes pass, with no event. */
+export const STATES_EVERY_MS = 30_000;
+
 export interface LayoutProps {
   /** The saved places; null until the settings have loaded, and every
    * control waits. */
@@ -93,6 +89,12 @@ export interface LayoutProps {
   /** The study scene's switch (Appearance); null until the settings have
    * loaded. */
   sceneOn: boolean | null;
+  /** How the cards stand; null until the shell has said. */
+  states: CardStates | null;
+  /** Whether he has his brain; null until the shell has said. */
+  online: boolean | null;
+  /** What is known of a brain Fritz runs, for what the cards want. */
+  his: HisBrain;
   /** Save a card's place: whether it was (a refusal is the window's to
    * say). */
   place: (name: WidgetName, p: Place) => Promise<boolean>;
@@ -385,6 +387,16 @@ export function Layout(props: LayoutProps): JSX.Element {
     return 1 + WIDGETS.filter((n) => n !== name && shown(n) > shown(name)).length;
   };
 
+  // How the cards stand, as their states come, the link changes, and the
+  // time passes.
+  const [clock, setClock] = createSignal(performance.now());
+  const timeStates = setInterval(() => setClock(performance.now()), STATES_EVERY_MS);
+  onCleanup(() => clearInterval(timeStates));
+  const standing = () => {
+    clock();
+    return props.sceneOn === true ? cardsLine(props.states, props.online, performance.now(), props.his) : null;
+  };
+
   const now = () => placeNow(chosen());
   const slide = (to: Place) => void moveTo(chosen(), to);
 
@@ -454,6 +466,7 @@ export function Layout(props: LayoutProps): JSX.Element {
       <Show when={props.sceneOn === false}>
         <Row title="The study scene is off" desc="Turn it on in Appearance to see the cards. Where you put them is kept." />
       </Show>
+      <Show when={standing()}>{(line) => <Row title="What they show" desc={line()} />}</Show>
       <Row title={`Where ${THE[chosen()]} sits`} desc="Its top-left corner, across and down your screen less the taskbar.">
         <div class="layout-sliders">
           <Slider

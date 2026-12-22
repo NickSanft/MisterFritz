@@ -21,7 +21,7 @@ describe("Settings › Layout's arithmetic", () => {
     expect(sizeAt("clock", laptop)).toEqual({ w: 15.63, h: 12.05 });
     // 3840x2400 at 200%: a page 1200 tall, so the monitor's own scale is 1.25.
     const big = { work: { width: 3840, height: 2352 }, page: { height: 1200, dpr: 2 }, sizes: {} };
-    expect(sizeAt("weather", big)).toEqual({ w: 16.93, h: 12.97 });
+    expect(sizeAt("weather", big)).toEqual({ w: 17.32, h: 13.07 });
     // No monitor known: as on a 16:10 screen 960 CSS pixels tall.
     const none = sizeAt("desk", { work: null, page: null, sizes: {} });
     expect(none.w).toBeCloseTo((USUAL_PX.desk.width / 960 / USUAL_ASPECT) * 100, 9);
@@ -46,7 +46,7 @@ describe("Settings › Layout's arithmetic", () => {
     expect(roomOf("clock", big)).toEqual({ w: 30, h: usual.h });
     // Unmeasured, its usual size; his desk's usual is its tallest.
     expect(roomOf("desk", { ...big, sizes: {} })).toEqual(sizeAt("desk", { ...big, sizes: {} }));
-    expect(USUAL_PX.desk.height).toBe(210);
+    expect(USUAL_PX.desk.height).toBe(236);
     expect(roomOf("weather", null)).toEqual(sizeAt("weather", null));
   });
 
@@ -54,7 +54,9 @@ describe("Settings › Layout's arithmetic", () => {
     // widgets.css (jsdom lays nothing out): a 1-pixel border and 12 pixels
     // of padding top and bottom; the head (--t-h3, 16 pixels) and 6 below
     // it; the question at two lines and the answer at four (--t-sm, 12.5),
-    // 4 between; the note at three (--t-xs, 11), 6 above it; lines at 1.35.
+    // 4 between; the note at three (the cards' small print, 12), 6 above it;
+    // the line saying he is without his brain (.widget-small, 12), 6 above
+    // it; lines at 1.35.
     const css = readFileSync(join(process.cwd(), "src", "wallpaper", "widgets", "widgets.css"), "utf8");
     // Every rule whose selector list ends with it, together: `.desk-note {`
     // and the shared `.desk-asked,\n.desk-answered,\n.desk-note {` for
@@ -70,11 +72,14 @@ describe("Settings › Layout's arithmetic", () => {
     for (const sel of [".desk-asked", ".desk-answered", ".desk-note"]) {
       expect(css, sel).toMatch(new RegExp(`${sel.replace(".", "\\.")}[,\\s][^{]*\\{[^}]*overflow-wrap: anywhere;`));
     }
-    expect(rule(".desk-note")).toMatch(/-webkit-line-clamp: 3;[\s\S]*margin-top: 6px;\s*font-size: var\(--t-xs\);/);
+    expect(rule(".desk-note")).toMatch(/-webkit-line-clamp: 3;[\s\S]*margin-top: 6px;\s*font-size: var\(--card-small\);/);
+    expect(rule(".widget-away")).toMatch(/^\s*margin-top: 6px;\s*$/);
+    expect(rule(".widget-small")).toMatch(/font-size: var\(--card-small\);/);
+    expect(rule(".widget")).toContain("--card-small: 12px;");
     const tokens = readFileSync(join(process.cwd(), "src", "divora", "tokens.css"), "utf8");
-    for (const [t, px] of [["h3", 16], ["sm", 12.5], ["xs", 11]] as const) expect(tokens).toContain(`--t-${t}: ${px}px;`);
+    for (const [t, px] of [["h3", 16], ["sm", 12.5]] as const) expect(tokens).toContain(`--t-${t}: ${px}px;`);
     const line = 1.35;
-    const tallest = 2 * 1 + 2 * 12 + 16 * line + 6 + 2 * 12.5 * line + 4 + 4 * 12.5 * line + 6 + 3 * 11 * line;
+    const tallest = 2 * 1 + 2 * 12 + 16 * line + 6 + 2 * 12.5 * line + 4 + 4 * 12.5 * line + 6 + 3 * 12 * line + 6 + 12 * line;
     expect(USUAL_PX.desk.height).toBe(Math.ceil(tallest));
   });
 
@@ -82,8 +87,9 @@ describe("Settings › Layout's arithmetic", () => {
     // widgets.css, as his desk's: a 1-pixel border, 12 pixels of padding
     // top and bottom, and the head (--t-h3, 16 pixels) and 6 below it; the
     // agenda's five events a line each (--t-sm, 12.5), and 4 above its
-    // line saying there are more (.widget-small, --t-xs, 11); the inbox's
-    // three subjects a line each, its count in its head; both as wide as
+    // line saying there are more (.widget-small, 12); the inbox's three
+    // subjects a line each, its count in its head, where when each was last
+    // heard goes too, so neither grows as it goes stale; both as wide as
     // his desk, a long title or subject cut short on its line.
     const css = readFileSync(join(process.cwd(), "src", "wallpaper", "widgets", "widgets.css"), "utf8");
     const rule = (sel: string): string =>
@@ -91,10 +97,12 @@ describe("Settings › Layout's arithmetic", () => {
     expect(css).toMatch(/\.widget\[data-widget="agenda"\],\s*\.widget\[data-widget="inbox"\] \{\s*width: 300px;\s*\}/);
     expect(css).toMatch(/\.agenda-title,\s*\.inbox-subject \{\s*white-space: nowrap;\s*overflow: hidden;\s*text-overflow: ellipsis;\s*\}/);
     expect(rule(".agenda-more")).toMatch(/margin-top: 4px;/);
-    expect(rule(".widget-small")).toMatch(/font-size: var\(--t-xs\);/);
+    expect(rule(".widget-small")).toMatch(/font-size: var\(--card-small\);/);
+    expect(rule(".widget-as-of")).toMatch(/white-space: nowrap;/);
+    expect(rule(".inbox-count")).toMatch(/white-space: nowrap;/);
     const line = 1.35;
     const head = 2 * 1 + 2 * 12 + 16 * line + 6;
-    expect(USUAL_PX.agenda).toEqual({ width: 300, height: Math.ceil(head + 5 * 12.5 * line + 4 + 11 * line) });
+    expect(USUAL_PX.agenda).toEqual({ width: 300, height: Math.ceil(head + 5 * 12.5 * line + 4 + 12 * line) });
     expect(USUAL_PX.inbox).toEqual({ width: 300, height: Math.ceil(head + 3 * 12.5 * line) });
   });
 

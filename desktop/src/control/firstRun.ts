@@ -5,7 +5,7 @@
 import type { LinkStatus } from "../shared/companion";
 import type { HotkeysBound, ModelInfo } from "./api";
 import type { SetupModels, SetupStatus } from "./setup";
-import { winNamed } from "./view";
+import { winNamed } from "../shared/keys";
 
 /** The steps when Fritz runs his brain, in order: it has to have models,
  * may be on Discord, and is told a little of its owner. `gw2` is there for

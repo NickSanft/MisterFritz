@@ -5,9 +5,10 @@ import { createSignal } from "solid-js";
 import { fireEvent, render } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
 import { DEFAULTS, type Place, type WidgetName } from "../../wallpaper/widgets/layout";
-import type { LayoutView } from "../api";
+import type { CardStates, LayoutView } from "../api";
 import { sizeAt } from "../layoutEdit";
-import { CARD_NAMES, DRAG_AFTER_PX, Layout, PLACE_STEP, SAVE_AFTER_MS, SCALE_STEP, tenths } from "./Layout";
+import { CARD_NAMES } from "../cardStates";
+import { DRAG_AFTER_PX, Layout, PLACE_STEP, SAVE_AFTER_MS, SCALE_STEP, STATES_EVERY_MS, tenths } from "./Layout";
 
 type Saved = Partial<Record<WidgetName, Place>> | null;
 
@@ -18,7 +19,11 @@ interface Asked {
   answer: (ok: boolean) => void;
 }
 
-function setup(init: { saved?: Saved; view?: LayoutView | null; sceneOn?: boolean | null } = {}) {
+function setup(init: {
+  saved?: Saved; view?: LayoutView | null; sceneOn?: boolean | null; states?: CardStates | null; online?: boolean | null;
+} = {}) {
+  const [states, setStates] = createSignal<CardStates | null>(init.states ?? null);
+  const [online, setOnline] = createSignal<boolean | null>(init.online === undefined ? true : init.online);
   const [saved, setSaved] = createSignal<Saved>(init.saved === undefined ? {} : init.saved);
   const [view, setView] = createSignal<LayoutView | null>(init.view === undefined ? (fixture.layoutViewSample as LayoutView) : init.view);
   const [sceneOn, setSceneOn] = createSignal<boolean | null>(init.sceneOn === undefined ? true : init.sceneOn);
@@ -30,6 +35,9 @@ function setup(init: { saved?: Saved; view?: LayoutView | null; sceneOn?: boolea
       saved={saved()}
       view={view()}
       sceneOn={sceneOn()}
+      states={states()}
+      online={online()}
+      his={{ here: false, signedIn: null }}
       place={(name, p) => ask(name, p)}
       reset={(name) => ask(name, null)}
     />
@@ -43,7 +51,7 @@ function setup(init: { saved?: Saved; view?: LayoutView | null; sceneOn?: boolea
     Object.defineProperty(copy, k, { value: v, configurable: true });
   }
   const chip = (name: WidgetName) => r.container.querySelector<HTMLButtonElement>(`.layout-chip[data-widget="${name}"]`)!;
-  return { ...r, copy, chip, asked, setSaved, setView, setSceneOn };
+  return { ...r, copy, chip, asked, setSaved, setView, setSceneOn, setStates, setOnline };
 }
 
 /** A pointer event as Chromium sends one (jsdom has no PointerEvent). */
@@ -274,16 +282,16 @@ describe("Settings › Layout", () => {
   it("keeps a card on the copy as it is moved or sized, at the larger of its size and its usual one", async () => {
     // His desk is drawn 9.75% by 13.5% at scale 1 (the fixture's sizes),
     // but kept on the screen at its usual size there, at its tallest:
-    // 300 by 210 CSS pixels, 19.53% by 22.32%. So no further than 80.4%
-    // across and 77.6% down.
+    // 300 by 236 CSS pixels, 19.53% by 25.09%. So no further than 80.4%
+    // across and 74.9% down.
     const t = setup();
     const desk = t.chip("desk");
     desk.dispatchEvent(pointer("pointerdown", onCopy(DEFAULTS.desk.x + 1, DEFAULTS.desk.y + 1)));
     desk.dispatchEvent(pointer("pointermove", onCopy(120, 140)));
-    expect(at(desk)).toMatchObject({ left: "80.4%", top: "77.6%" });
+    expect(at(desk)).toMatchObject({ left: "80.4%", top: "74.9%" });
     desk.dispatchEvent(pointer("pointerup", onCopy(120, 140)));
-    expect(t.asked.map((a) => a.place)).toEqual([{ x: 80.4, y: 77.6, scale: 1 }]);
-    t.setSaved({ desk: { x: 80.4, y: 77.6, scale: 1 } });
+    expect(t.asked.map((a) => a.place)).toEqual([{ x: 80.4, y: 74.9, scale: 1 }]);
+    t.setSaved({ desk: { x: 80.4, y: 74.9, scale: 1 } });
     t.asked[0]!.answer(true);
     await settle();
     // Its Across slider ends there too.
@@ -291,7 +299,7 @@ describe("Settings › Layout", () => {
     expect(across.max).toBe("80.4");
     // Bigger, it is drawn in as far as it must be.
     fireEvent.input(t.getByRole("slider", { name: "Size of his desk" }), { target: { value: "2" } });
-    expect(at(desk)).toMatchObject({ left: "60.9%", top: "55.3%" });
+    expect(at(desk)).toMatchObject({ left: "60.9%", top: "49.8%" });
     expect(across.max).toBe("60.9");
     // The arrow keys stop at the edges.
     fireEvent.keyDown(desk, { key: "ArrowRight", shiftKey: true });
@@ -319,7 +327,7 @@ describe("Settings › Layout", () => {
 
   it("takes a card put past its reach hold of again as it is drawn in, so it follows at once", () => {
     // A portrait 1080x1920 primary: the weather, saved at 84.7% on a wider
-    // screen, can be kept no further than 51.8% here.
+    // screen, can be kept no further than 50.7% here.
     const t = setup({
       saved: { weather: { x: 84.7, y: 22, scale: 1 } },
       view: { work: { width: 1080, height: 1872 }, page: { height: 1920, dpr: 1 }, sizes: {} },
@@ -327,16 +335,16 @@ describe("Settings › Layout", () => {
     const weather = t.chip("weather");
     weather.dispatchEvent(pointer("pointerdown", onCopy(90, 25)));
     weather.dispatchEvent(pointer("pointermove", onCopy(91, 25)));
-    expect(at(weather).left).toBe("51.8%");
+    expect(at(weather).left).toBe("50.7%");
     // From there it follows the pointer: 10% left is 10% left.
     weather.dispatchEvent(pointer("pointermove", onCopy(81, 25)));
-    expect(at(weather).left).toBe("41.8%");
+    expect(at(weather).left).toBe("40.7%");
     // Taken hold of again that once only: pushed past the edge again and
     // back, it waits at the edge until the pointer is where it took hold.
     weather.dispatchEvent(pointer("pointermove", onCopy(120, 25)));
-    expect(at(weather).left).toBe("51.8%");
+    expect(at(weather).left).toBe("50.7%");
     weather.dispatchEvent(pointer("pointermove", onCopy(95, 25)));
-    expect(at(weather).left).toBe("51.8%");
+    expect(at(weather).left).toBe("50.7%");
     weather.dispatchEvent(pointer("pointerup", onCopy(95, 25)));
   });
 
@@ -694,6 +702,29 @@ describe("Settings › Layout", () => {
     expect(t.asked.map((a) => [a.name, a.place])).toEqual([["clock", { x: 3, y: 4, scale: 1 }]]);
     t.setSceneOn(true);
     expect(t.queryByText("The study scene is off")).toBeNull();
+  });
+
+  it("says how the cards stand, as that changes and as time passes, while the scene is on (plan 22, R25)", () => {
+    const t = setup();
+    const said = () => t.queryByText("What they show")?.parentElement?.querySelector(".row-desc")?.textContent ?? null;
+    expect(said(), "not before the shell has said").toBeNull();
+    const now = performance.now();
+    t.setStates({ fed: ["clock", "desk", "weather"], heard: { clock: { ttlS: 120, at: now }, desk: { ttlS: 0, at: now }, weather: { ttlS: 1800, at: now } } });
+    expect(said()).toBe("Clock, Weather, His desk: up to date. Agenda, Inbox: need Google, on your own desk.");
+    // The clock's two minutes pass with nothing heard: no event says so.
+    vi.advanceTimersByTime(120_000 + STATES_EVERY_MS);
+    expect(said()).toBe("Clock: last heard 2 min ago. Weather, His desk: up to date. Agenda, Inbox: need Google, on your own desk.");
+    t.setOnline(false);
+    expect(said()).toBe("He is without his brain. The cards keep what he last said, and say when that was.");
+    t.setSceneOn(false);
+    expect(said(), "no cards to say it of").toBeNull();
+  });
+
+  it("stops looking once it closes", () => {
+    const t = setup();
+    expect(vi.getTimerCount()).toBe(1);
+    t.unmount();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("saves a change still waiting when it closes", () => {

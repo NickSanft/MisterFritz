@@ -5,7 +5,8 @@ import {
   isWidgetPayload, type AgendaPayload, type ClockPayload, type DeskPayload, type InboxPayload, type WeatherPayload,
 } from "../../shared/protocol";
 import {
-  CLOCK_FORMAT_CMD, agendaText, clockText, deskNoteText, deskText, inboxText, parseClockFormat, untilNextMinute, weatherText,
+  CLOCK_FORMAT_CMD, agendaText, asOfText, awayText, clockText, deskEmptyText, deskNoteText, deskText, inboxText, parseClockFormat,
+  untilNextMinute, weatherText, whenText,
 } from "./text";
 
 const CLOCK: ClockPayload = { now: "2026-11-29T21:41:07-06:00", zone: "America/Chicago" };
@@ -86,6 +87,60 @@ describe("the clock's words", () => {
   });
 });
 
+describe("when a card's words are from (plan 22, R25)", () => {
+  // 10:20 PM on 21 December in Chicago: the 22nd by UTC.
+  const AT = Date.parse("2026-12-21T22:20:00-06:00");
+  const DAY = 24 * 60 * 60_000;
+  const US = { locale: "en-US" };
+
+  it("is the time while under a day ago, when it can only be the last one", () => {
+    expect(whenText(AT, AT, US, "America/Chicago")).toBe("10:20 PM");
+    expect(whenText(AT, AT + DAY - 1, US, "America/Chicago")).toBe("10:20 PM");
+    expect(whenText(AT, AT - 5_000, US, "America/Chicago"), "a clock a little behind").toBe("10:20 PM");
+    expect(whenText(AT, null, US, "America/Chicago"), "before the clock has spoken").toBe("10:20 PM");
+    expect(whenText(AT, AT, { locale: "en-US", hour12: false }, "America/Chicago")).toBe("22:20");
+  });
+
+  it("is the day after that, in the clock's zone, as the owner writes it", () => {
+    expect(whenText(AT, AT + DAY, US, "America/Chicago")).toBe("Dec 21");
+    expect(whenText(AT, AT + 9 * DAY, US, "UTC")).toBe("Dec 22");
+    expect(whenText(AT, AT + DAY, { locale: "en-GB" }, "America/Chicago")).toBe("21 Dec");
+    // A zone this browser doesn't know: the page's own.
+    expect(whenText(AT, AT + DAY, US, "Mars/Olympus")).toMatch(/^Dec 2[12]$/);
+    expect(whenText(AT, AT, US, "Mars/Olympus")).toMatch(/^\d{1,2}:\d{2} [AP]M$/);
+  });
+
+  it("is nothing for no time", () => {
+    expect(whenText(Number.NaN, AT, US, "UTC")).toBeNull();
+    expect(asOfText(Number.NaN, AT, US, "UTC")).toBeNull();
+  });
+
+  it("is said of a card that isn't fresh, and of his being without his brain", () => {
+    expect(asOfText(AT, AT, US, "America/Chicago")).toBe("as of 10:20 PM");
+    expect(asOfText(AT, AT + DAY, US, "America/Chicago")).toBe("as of Dec 21");
+    expect(awayText(AT, AT + 60_000, US, "America/Chicago")).toBe("Without his brain since 10:20 PM");
+    expect(awayText(AT, AT + 3 * DAY, US, "America/Chicago")).toBe("Without his brain since Dec 21");
+    expect(awayText(null, null, US)).toBe("Without his brain");
+    expect(awayText(Number.NaN, AT, US)).toBe("Without his brain");
+  });
+
+  it("is said by the day of the weather, his desk's exchange and his note too, a day on", () => {
+    const at = new Date(AT).toISOString();
+    const weather: WeatherPayload = {
+      temperature: 51.3, feels_like: 47.9, high: 58.1, low: 39.2, unit: "F", code: 2, summary: "Partly cloudy",
+      wind: 7.4, wind_unit: "mph", is_day: true, observed_at: at,
+    };
+    const desk: DeskPayload = { last: { asked: "a", answered: "b", mood: null, at }, note: { text: "c", at } };
+    const said = (now: number) => [
+      weatherText(weather, US, "America/Chicago", now).asOf,
+      deskText(desk, US, "America/Chicago", now)?.at,
+      deskNoteText(desk, US, "America/Chicago", now)?.label,
+    ];
+    expect(said(AT + 60_000)).toEqual(["as of 10:20 PM", "10:20 PM", "Note, 10:20 PM"]);
+    expect(said(AT + DAY)).toEqual(["as of Dec 21", "Dec 21", "Note, Dec 21"]);
+  });
+});
+
 describe("the weather's words", () => {
   it("round every figure and keep the brain's units", () => {
     const p: WeatherPayload = {
@@ -128,6 +183,12 @@ describe("the weather's words", () => {
 });
 
 describe("his desk's words", () => {
+  it("say how to ask before anything is, by the key the shell holds", () => {
+    expect(deskEmptyText("Ctrl+Alt+F")).toBe("Nothing asked of him here yet. Press Ctrl+Alt+F.");
+    expect(deskEmptyText("Super+Shift+K")).toBe("Nothing asked of him here yet. Press Win+Shift+K.");
+    expect(deskEmptyText(null)).toBe("Nothing asked of him here yet.");
+  });
+
   it("are the last exchange and when it ended, or none yet", () => {
     const p: DeskPayload = { last: { asked: "What's on?", answered: "Nothing, sir.", mood: "dry", at: "2026-11-29T21:12:00Z" }, note: null };
     const t = deskText(p, { locale: "en-US" }, "UTC");
@@ -185,6 +246,7 @@ describe("the agenda's words", () => {
       ],
       more: false,
       empty: null,
+      another: false,
     });
     // As the owner writes the time, in another zone (Kathmandu is 5:45
     // ahead of UTC, still the 7th there at 9:45 PM).
@@ -208,7 +270,7 @@ describe("the agenda's words", () => {
 
   it("say nothing of another day's agenda", () => {
     const after = Date.parse("2026-12-08T00:01:00-06:00");
-    expect(agendaText(AGENDA, after, {}, CHICAGO)).toEqual({ rows: [], more: false, empty: "Today's isn't in yet." });
+    expect(agendaText(AGENDA, after, {}, CHICAGO)).toEqual({ rows: [], more: false, empty: "Today's isn't in yet.", another: true });
     // The day in the clock's zone, not the page's: 4 PM UTC on the 7th is
     // already the 8th in Tokyo.
     const afternoon = Date.parse("2026-12-07T16:00:00Z");
@@ -224,11 +286,11 @@ describe("the agenda's words", () => {
   it("say when there are more, or none", () => {
     expect(agendaText({ ...AGENDA, more: true }, MORNING, {}, CHICAGO).more).toBe(true);
     const none = { day: "2026-12-07", events: [], more: false };
-    expect(agendaText(none, MORNING, {}, CHICAGO)).toEqual({ rows: [], more: false, empty: "Nothing more today." });
+    expect(agendaText(none, MORNING, {}, CHICAGO)).toEqual({ rows: [], more: false, empty: "Nothing more today.", another: false });
     expect(agendaText({ ...none, more: true }, MORNING, {}, CHICAGO).empty).toBe("More later today.");
     // Those shown all ended, more to come past them.
     const ended = { ...AGENDA, events: AGENDA.events.slice(0, 1), more: true };
-    expect(agendaText(ended, MORNING, {}, CHICAGO)).toEqual({ rows: [], more: true, empty: "More later today." });
+    expect(agendaText(ended, MORNING, {}, CHICAGO)).toEqual({ rows: [], more: true, empty: "More later today.", another: false });
   });
 
   it("leave out what can't be read, and never throw", () => {

@@ -54,6 +54,18 @@ describe("the widgets' state on the page", () => {
     expect(el.querySelectorAll(".widget")).toHaveLength(1);
     w.setFormat({ locale: "en-US", hour12: false });
     expect(el.querySelector(".clock-time")!.textContent).toBe("21:41");
+    // Without his brain a while: said on the card there is.
+    expect(el.querySelector(".widget-away")).toBeNull();
+    w.setAway(true);
+    expect(el.querySelector(".widget-away")!.textContent).toBe("Without his brain since 21:41");
+    w.setAway(false);
+    expect(el.querySelector(".widget-away")).toBeNull();
+    // The key that asks him, on his empty desk.
+    w.hear("desk", { last: null, note: null }, 0);
+    expect(el.querySelector(".desk-empty")!.textContent).toBe("Nothing asked of him here yet.");
+    w.setAskKey("Ctrl+Alt+G");
+    expect(el.querySelector(".desk-empty")!.textContent).toBe("Nothing asked of him here yet. Press Ctrl+Alt+G.");
+    w.forget("desk", 1);
     w.setSaved({ clock: { x: 50, y: 50, scale: 1 } });
     expect(el.querySelector<HTMLElement>(".widget")!.style.left).toBe("960px");
     w.setScreen({ primary: false, work: { x: 0, y: 0, width: 1920, height: 1080 } });

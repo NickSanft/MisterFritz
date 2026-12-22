@@ -7,16 +7,21 @@
  * figures in the data monospace. Still: nothing here animates or takes
  * input (the icons above it get every click); a card's words change when
  * the brain's do, and the clock's and the agenda's once a minute (an event
- * left off once it has ended). A card is drawn once its widget has said something, and dims
- * while what it says isn't fresh (the study circle's thread for it is
- * dark then too).
+ * left off once it has ended). A card is drawn once its widget has said
+ * something, and explains itself in words, never by fading (plan 22, R25):
+ * the agenda and the inbox say when they were last heard while they aren't
+ * fresh ("as of 10:20 PM"; the weather and his desk always say when theirs
+ * is from, and the clock keeps time by itself), and while he is without his
+ * brain one card, his desk's, says so.
  */
 import { For, Show, onCleanup, type JSX } from "solid-js";
 import { isWidgetPayload, type WidgetPayloads } from "../../shared/protocol";
 import { Sigil } from "../../divora/sigils/Sigil";
 import type { Screen } from "../screen";
 import { WIDGETS, cssPlace, placeOf, type Place, type WidgetName } from "./layout";
-import { agendaText, clockText, deskNoteText, deskText, inboxText, weatherText, type ClockFormat } from "./text";
+import {
+  agendaText, asOfText, awayText, clockText, deskEmptyText, deskNoteText, deskText, inboxText, weatherText, type ClockFormat,
+} from "./text";
 import "./widgets.css";
 
 /** A widget's newest payload, and when it came by the page's clock (ms). */
@@ -29,7 +34,13 @@ export interface WidgetsProps {
   screen: Screen | null;
   saved: Partial<Record<WidgetName, Place>>;
   heard: Partial<Record<WidgetName, Heard>>;
+  /** Which hold still: heard within their time, and he isn't without his
+   * brain (`away`). */
   lit: Partial<Record<WidgetName, boolean>>;
+  /** He has been without his brain for a while (adrift.ts). */
+  away: boolean;
+  /** The key that opens Ask Fritz, as the shell holds it; null for none. */
+  askKey: string | null;
   /** The page's clock when the clock card (and the agenda's) was last
    * brought up to date. */
   tick: number;
@@ -48,6 +59,53 @@ function payloadOf<K extends WidgetName>(props: WidgetsProps, name: K): WidgetPa
   return h && isWidgetPayload(name, h.payload) ? h.payload : null;
 }
 
+/** Now by the brain's clock, kept since its last word (as the clock card
+ * keeps it), in milliseconds; null before it has spoken. */
+function brainNow(w: WidgetsProps): number | null {
+  const p = payloadOf(w, "clock");
+  const h = w.heard.clock;
+  if (!p || !h) return null;
+  const at = Date.parse(p.now);
+  return Number.isFinite(at) ? at + Math.max(0, w.tick - h.at) : null;
+}
+
+/** When `at` by the page's clock was by the brain's, in milliseconds;
+ * null before the clock has spoken. */
+function brainAt(w: WidgetsProps, at: number): number | null {
+  const p = payloadOf(w, "clock");
+  const h = w.heard.clock;
+  if (!p || !h) return null;
+  const now = Date.parse(p.now);
+  return Number.isFinite(now) ? now + (at - h.at) : null;
+}
+
+const zoneOf = (w: WidgetsProps): string | undefined => payloadOf(w, "clock")?.zone;
+
+/** "as of 10:20 PM", when `name` was read from Google, while it isn't
+ * fresh; null while it is. The brain says when, since one it kept through
+ * a look that failed comes again as new; by an older brain, which doesn't,
+ * when it was last heard, once the clock has spoken. */
+function asOf(w: WidgetsProps, name: "agenda" | "inbox"): string | null {
+  const h = w.heard[name];
+  if (!h || w.lit[name] === true) return null;
+  const read = Date.parse(payloadOf(w, name)?.read_at ?? "");
+  const at = Number.isFinite(read) ? read : brainAt(w, h.at);
+  return at === null ? null : asOfText(at, brainNow(w), w.format, zoneOf(w));
+}
+
+/** The cards in the order one is chosen to say he is without his brain:
+ * his desk, else the first drawn. */
+const AWAY_ON: readonly WidgetName[] = ["desk", ...WIDGETS.filter((n) => n !== "desk")];
+
+/** What `name`'s card says of his being without his brain: words on one
+ * card, null on the rest and while he has it. Since the last word of any
+ * widget, which the clock's makes a minute old at most as the link goes. */
+function awayOn(w: WidgetsProps, name: WidgetName): string | null {
+  if (!w.away || AWAY_ON.find((n) => payloadOf(w, n) !== null) !== name) return null;
+  const last = Math.max(...WIDGETS.map((n) => w.heard[n]?.at ?? Number.NEGATIVE_INFINITY));
+  return awayText(brainAt(w, last), brainNow(w), w.format, zoneOf(w));
+}
+
 function Card(props: { name: WidgetName; widgets: WidgetsProps; children: JSX.Element }): JSX.Element {
   const at = () => {
     const w = props.widgets;
@@ -58,11 +116,11 @@ function Card(props: { name: WidgetName; widgets: WidgetsProps; children: JSX.El
     <div
       ref={(card) => props.widgets.cardAt?.(props.name, card)}
       class="widget"
-      classList={{ stale: props.widgets.lit[props.name] !== true }}
       data-widget={props.name}
       style={{ left: `${at().left}px`, top: `${at().top}px`, transform: `scale(${at().scale})` }}
     >
       {props.children}
+      <Show when={awayOn(props.widgets, props.name)}>{(away) => <div class="widget-small widget-away">{away()}</div>}</Show>
     </div>
   );
 }
@@ -86,10 +144,9 @@ function Clock(props: { widgets: WidgetsProps }): JSX.Element {
 }
 
 function Weather(props: { widgets: WidgetsProps }): JSX.Element {
-  const zone = () => payloadOf(props.widgets, "clock")?.zone;
   const text = () => {
     const p = payloadOf(props.widgets, "weather");
-    return p ? weatherText(p, props.widgets.format, zone()) : null;
+    return p ? weatherText(p, props.widgets.format, zoneOf(props.widgets), brainNow(props.widgets)) : null;
   };
   return (
     <Show when={text()}>
@@ -118,14 +175,13 @@ function Weather(props: { widgets: WidgetsProps }): JSX.Element {
 
 function Desk(props: { widgets: WidgetsProps }): JSX.Element {
   const desk = () => payloadOf(props.widgets, "desk");
-  const zone = () => payloadOf(props.widgets, "clock")?.zone;
   const text = () => {
     const p = desk();
-    return p ? deskText(p, props.widgets.format, zone()) : null;
+    return p ? deskText(p, props.widgets.format, zoneOf(props.widgets), brainNow(props.widgets)) : null;
   };
   const note = () => {
     const p = desk();
-    return p ? deskNoteText(p, props.widgets.format, zone()) : null;
+    return p ? deskNoteText(p, props.widgets.format, zoneOf(props.widgets), brainNow(props.widgets)) : null;
   };
   return (
     <Show when={desk()}>
@@ -135,7 +191,7 @@ function Desk(props: { widgets: WidgetsProps }): JSX.Element {
           <span class="widget-title">His desk</span>
           <Show when={text()?.at}>{(at) => <span class="widget-small mono desk-at">{at()}</span>}</Show>
         </div>
-        <Show when={text()} fallback={<div class="desk-empty">Nothing asked at a desk yet.</div>}>
+        <Show when={text()} fallback={<div class="desk-empty">{deskEmptyText(props.widgets.askKey)}</div>}>
           {(t) => (
             <>
               <div class="desk-asked">{t().asked}</div>
@@ -155,21 +211,10 @@ function Desk(props: { widgets: WidgetsProps }): JSX.Element {
   );
 }
 
-/** Now by the brain's clock, kept since its last word (as the clock card
- * keeps it), in milliseconds; null before it has spoken. */
-function brainNow(w: WidgetsProps): number | null {
-  const p = payloadOf(w, "clock");
-  const h = w.heard.clock;
-  if (!p || !h) return null;
-  const at = Date.parse(p.now);
-  return Number.isFinite(at) ? at + Math.max(0, w.tick - h.at) : null;
-}
-
 function Agenda(props: { widgets: WidgetsProps }): JSX.Element {
   const text = () => {
     const p = payloadOf(props.widgets, "agenda");
-    const zone = payloadOf(props.widgets, "clock")?.zone;
-    return p ? agendaText(p, brainNow(props.widgets), props.widgets.format, zone) : null;
+    return p ? agendaText(p, brainNow(props.widgets), props.widgets.format, zoneOf(props.widgets)) : null;
   };
   return (
     <Show when={text()}>
@@ -178,6 +223,7 @@ function Agenda(props: { widgets: WidgetsProps }): JSX.Element {
           <div class="widget-head">
             <Sigil name="calendar" size={16} />
             <span class="widget-title">Agenda</span>
+            <Show when={!t().another && asOf(props.widgets, "agenda")}>{(at) => <span class="widget-small mono widget-as-of">{at()}</span>}</Show>
           </div>
           <Show when={t().empty}>{(e) => <div class="agenda-empty">{e()}</div>}</Show>
           <Show when={t().rows.length > 0}>
@@ -214,6 +260,7 @@ function Inbox(props: { widgets: WidgetsProps }): JSX.Element {
             <Sigil name="inbox" size={16} />
             <span class="widget-title">Inbox</span>
             <Show when={t().count}>{(c) => <span class="mono inbox-count">{c()}</span>}</Show>
+            <Show when={asOf(props.widgets, "inbox")}>{(at) => <span class="widget-small mono widget-as-of">{at()}</span>}</Show>
           </div>
           <Show when={t().empty}>{(e) => <div class="inbox-empty">{e()}</div>}</Show>
           <For each={t().subjects}>{(s) => <div class="inbox-subject">{s}</div>}</For>
