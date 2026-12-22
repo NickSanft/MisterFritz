@@ -14,9 +14,11 @@
 //!   shell (`said_open`), and only an http or https address with a host, no
 //!   name or password in it, that an entry kept holds ([`link`]): the window
 //!   shows no other.
-//! - **The keyboard:** the person asked for it (his menu, the tray), so the
-//!   window takes the keyboard as it opens (`try_foreground`, never tauri's
-//!   focus call), having saved who had it (`keyboard::return_target`).
+//! - **The keyboard:** the person asked for it (his menu, the tray, the
+//!   prompt's *Earlier ›*), so the window takes the keyboard as it opens
+//!   (`try_foreground`, never tauri's focus call), having saved who had it
+//!   (`keyboard::return_target`), or, asked from the prompt, who the prompt
+//!   took it from.
 //!   Closing, it gives the keyboard back only while it still has it
 //!   (`keyboard::hand_back`); someone gone elsewhere keeps it. His own
 //!   window never takes it. Opened and closed on the main thread, posted.
@@ -264,16 +266,22 @@ pub(crate) trait SaidDesk {
     fn hide(&self);
 }
 
-/// Open the window and give it the keyboard, keeping who had it; open and
-/// in front already, nothing changes.
-pub(crate) fn open_with(k: &impl Keyboard, d: &impl SaidDesk, back_to: &AtomicIsize) {
+/// Open the window and give it the keyboard, keeping who had it: from his
+/// menu or the tray (`from` 0), whoever is in front; from the prompt's
+/// *Earlier ›*, `from`, who the prompt took the keyboard from, not the
+/// prompt, which closes. Open and in front already, nothing changes; asked
+/// from a prompt opened over it (`from` is the window), who it saved
+/// stays.
+pub(crate) fn open_with(k: &impl Keyboard, d: &impl SaidDesk, back_to: &AtomicIsize, from: isize) {
     let ours = d.said();
     if ours == 0 {
         tracing::warn!("there is no What he said window");
         return;
     }
-    if k.foreground() != ours {
-        back_to.store(keyboard::return_target(k.foreground(), ours, k), Ordering::SeqCst);
+    let fg = k.foreground();
+    if fg != ours && from != ours {
+        let who = if from == 0 { keyboard::return_target(fg, ours, k) } else { from };
+        back_to.store(who, Ordering::SeqCst);
     }
     d.show();
     if !k.try_foreground(ours) {
@@ -295,7 +303,13 @@ pub(crate) fn close_with(k: &impl Keyboard, d: &impl SaidDesk, back_to: &AtomicI
 
 /// Open the window: his menu's and the tray's *What he said…*.
 pub fn open(app: &AppHandle) {
-    on_main(app, |app| open_with(&keyboard::Desk::of(app), &Live { app }, &BACK_TO));
+    on_main(app, |app| open_now(app, 0));
+}
+
+/// Open the window now, the keyboard to go back to `from` (as
+/// [`open_with`] takes it): the prompt's *Earlier ›*. Main thread.
+pub fn open_now(app: &AppHandle, from: isize) {
+    open_with(&keyboard::Desk::of(app), &Live { app }, &BACK_TO, from);
 }
 
 /// Close the window: its Close and Esc, and Alt+F4.
@@ -370,6 +384,8 @@ mod tests {
     const BENEATH: isize = 77;
     /// His own window: ours, and never handed the keyboard.
     const HIM: isize = 3;
+    /// The prompt: ours, and closing as What he said opens from it.
+    const PROMPT: isize = 5;
 
     fn turn(reply: &str) -> Report {
         Report { kind: Kind::Turn, asked: Some("what's on today?".into()), reply: reply.into(), apology: None, notices: vec![], cut: false, pictures: 0 }
@@ -555,7 +571,7 @@ mod tests {
             [SAID_WINDOW, SETTINGS, GAME, BENEATH].contains(&hwnd)
         }
         fn owned_by_us(&self, hwnd: isize) -> bool {
-            [SAID_WINDOW, SETTINGS, HIM].contains(&hwnd)
+            [SAID_WINDOW, SETTINGS, HIM, PROMPT].contains(&hwnd)
         }
         fn settings_window(&self) -> isize {
             SETTINGS
@@ -584,11 +600,11 @@ mod tests {
     fn it_takes_the_keyboard_as_it_opens_and_gives_it_back_as_it_closes() {
         let back = AtomicIsize::new(0);
         let d = desk(GAME);
-        open_with(&d, &d, &back);
+        open_with(&d, &d, &back, 0);
         assert_eq!(d.log(), ["show", "keyboard to 7"], "shown first, then given it");
         assert_eq!(back.load(Ordering::SeqCst), GAME);
         // Opened again while in front: who had it before stays saved.
-        open_with(&d, &d, &back);
+        open_with(&d, &d, &back, 0);
         assert_eq!(back.load(Ordering::SeqCst), GAME);
         d.log.borrow_mut().clear();
         close_with(&d, &d, &back);
@@ -600,7 +616,7 @@ mod tests {
     fn closing_without_the_keyboard_leaves_it_where_it_went() {
         let back = AtomicIsize::new(0);
         let d = desk(GAME);
-        open_with(&d, &d, &back);
+        open_with(&d, &d, &back, 0);
         *d.fg.borrow_mut() = SETTINGS;
         d.log.borrow_mut().clear();
         close_with(&d, &d, &back);
@@ -614,22 +630,55 @@ mod tests {
         // gets it back, never him.
         let back = AtomicIsize::new(0);
         let d = desk(HIM);
-        open_with(&d, &d, &back);
+        open_with(&d, &d, &back, 0);
         assert_eq!(back.load(Ordering::SeqCst), BENEATH);
         close_with(&d, &d, &back);
         assert_eq!(*d.fg.borrow(), BENEATH);
         // From Settings, back to Settings.
         let d = desk(SETTINGS);
-        open_with(&d, &d, &back);
+        open_with(&d, &d, &back, 0);
         close_with(&d, &d, &back);
         assert_eq!(*d.fg.borrow(), SETTINGS);
         // Windows refusing, or no window: nothing breaks.
         let d = Desk { refuses: true, ..desk(GAME) };
-        open_with(&d, &d, &back);
+        open_with(&d, &d, &back, 0);
         assert_eq!(d.log(), ["show", "keyboard to 7"]);
         let d = Desk { said: 0, ..desk(GAME) };
-        open_with(&d, &d, &back);
+        open_with(&d, &d, &back, 0);
         assert!(d.log().is_empty());
+    }
+
+    /// From the prompt's Earlier ›, the prompt in front: the keyboard goes
+    /// back to who the prompt took it from, never the prompt, which closes.
+    #[test]
+    fn from_the_prompt_it_keeps_who_the_prompt_took_the_keyboard_from() {
+        let back = AtomicIsize::new(0);
+        let d = desk(PROMPT);
+        open_with(&d, &d, &back, GAME);
+        assert_eq!(d.log(), ["show", "keyboard to 7"]);
+        assert_eq!(back.load(Ordering::SeqCst), GAME);
+        close_with(&d, &d, &back);
+        assert_eq!(*d.fg.borrow(), GAME);
+        // The prompt opened over it: who it saved as it opened stays.
+        let d = desk(GAME);
+        open_with(&d, &d, &back, 0);
+        *d.fg.borrow_mut() = PROMPT;
+        open_with(&d, &d, &back, SAID_WINDOW);
+        assert_eq!(back.load(Ordering::SeqCst), GAME);
+        assert_eq!(*d.fg.borrow(), SAID_WINDOW);
+        // In front already, nothing it is given changes who it saved.
+        open_with(&d, &d, &back, SETTINGS);
+        assert_eq!(back.load(Ordering::SeqCst), GAME);
+    }
+
+    /// His menu's and the tray's open save whoever is in front (`from` 0);
+    /// only the prompt's Earlier › names someone.
+    #[test]
+    fn the_menus_open_saves_whoever_is_in_front() {
+        let src = include_str!("said.rs").replace("\r\n", "\n");
+        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        assert!(code.contains("pub fn open(app: &AppHandle) {\n    on_main(app, |app| open_now(app, 0));\n}"));
+        assert_eq!(code.matches("open_now(").count(), 2, "the menu's, and its own definition");
     }
 
     /// The window tauri.conf.json declares, and what it may do.

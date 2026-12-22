@@ -15,7 +15,7 @@ import { STATUS_EVENT, parseStatus, type AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
 import { COMPANION_STATUS_EVENT, parseCompanionStatus } from "../shared/link";
 import { afterAsking } from "../shared/asking";
-import { WAITING_EVENT, avatarStatus, close, companionStatus, neverMind, parseWaiting, promptKeyBound, ready, say } from "./api";
+import { WAITING_EVENT, avatarStatus, close, companionStatus, earlier, neverMind, parseWaiting, promptKeyBound, ready, say } from "./api";
 import { Prompt } from "./Prompt";
 import { status } from "./view";
 
@@ -84,6 +84,7 @@ async function main(): Promise<void> {
           say={say}
           close={close}
           neverMind={neverMind}
+          earlier={earlier}
           onWindowFocus={on("focus")}
           onWindowBlur={on("blur")}
           waiting={waiting}

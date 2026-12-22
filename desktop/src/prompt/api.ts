@@ -19,6 +19,7 @@ export function parseWaiting(v: unknown): boolean | null {
 export const CMD = {
   say: "prompt_say",
   close: "prompt_close",
+  earlier: "prompt_earlier",
   neverMind: "never_mind",
   ready: "prompt_ready",
   companionStatus: "companion_status",
@@ -56,6 +57,12 @@ export async function ready(): Promise<void> {
 /** Esc: the shell hands the keyboard back and hides the prompt. */
 export async function close(): Promise<void> {
   await invoke(CMD.close);
+}
+
+/** Earlier ›: the shell opens What he said, which takes the keyboard, and
+ * hides the prompt (plan 22, R3). */
+export async function earlier(): Promise<void> {
+  await invoke(CMD.earlier);
 }
 
 /** Esc with nothing typed: Never mind, as his menu's (plan 22, R15). */

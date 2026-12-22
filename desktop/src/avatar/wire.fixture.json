@@ -753,6 +753,10 @@
       "name": "prompt_close",
       "args": []
     },
+    "promptEarlier": {
+      "name": "prompt_earlier",
+      "args": []
+    },
     "neverMind": {
       "name": "never_mind",
       "args": []

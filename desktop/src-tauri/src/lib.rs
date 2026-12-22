@@ -2472,6 +2472,15 @@ async fn prompt_close(app: AppHandle, webview: tauri::Webview) -> Result<(), Str
     Ok(())
 }
 
+/// The prompt's *Earlier ›*: What he said opens in its place, with the
+/// keyboard (`prompt::earlier`).
+#[tauri::command]
+async fn prompt_earlier(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
+    from_the_prompt(webview.label())?;
+    prompt::earlier(&app, prompt::opens());
+    Ok(())
+}
+
 /// The prompt's Esc with nothing typed: Never mind, as his menu's is.
 #[tauri::command]
 async fn never_mind(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
@@ -2623,6 +2632,7 @@ pub fn run() {
             brain_already_here,
             prompt_say,
             prompt_close,
+            prompt_earlier,
             never_mind,
             prompt_ready,
             avatar_said,
@@ -3630,6 +3640,16 @@ mod tests {
         assert!(body("companion_take").trim_end().ends_with("Ok(take_say(id))"), "the shell decides whether it may ask");
     }
 
+    /// Earlier ›, from the prompt alone, opens What he said in place of the
+    /// open it was pressed in.
+    #[test]
+    fn earlier_from_the_prompt_opens_what_he_said() {
+        let src = include_str!("lib.rs").replace("\r\n", "\n");
+        let at = src.find("async fn prompt_earlier(").unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(body.contains("from_the_prompt(webview.label())?;\n    prompt::earlier(&app, prompt::opens());\n    Ok(())"), "{body}");
+    }
+
     /// The prompt closes only once its turn is taken, and with the open it
     /// was asked in (read before the wait, which a new open can outlast).
     #[test]
@@ -3703,6 +3723,7 @@ mod tests {
             ("tts_synthesize", "from_the_avatar"),
             ("prompt_say", "from_the_prompt"),
             ("prompt_close", "from_the_prompt"),
+            ("prompt_earlier", "from_the_prompt"),
             ("prompt_ready", "from_the_prompt"),
             ("set_hotkey", "from_the_control"),
             ("update_status", "from_the_control"),

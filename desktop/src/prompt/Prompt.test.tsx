@@ -11,7 +11,7 @@ const OFFLINE: PromptStatus = { tone: "bad", text: "Can't reach his brain", rule
 
 /** The prompt with a shell that answers `say` with `answers` in turn, and
  * window focus and blur the test fires. */
-function mount(answers: (string | null)[] = [null], status: PromptStatus = ONLINE) {
+function mount(answers: (string | null)[] = [null], status: PromptStatus = ONLINE, withEarlier = true) {
   const [st, setSt] = createSignal(status);
   const [waiting, setWaiting] = createSignal(false);
   const [key, setKey] = createSignal<string | null>(null);
@@ -20,6 +20,7 @@ function mount(answers: (string | null)[] = [null], status: PromptStatus = ONLIN
   const say = vi.fn(async (_text: string) => answers.shift() ?? null);
   const close = vi.fn(async () => {});
   const neverMind = vi.fn(async () => {});
+  const earlier = vi.fn(async () => {});
   const props: PromptProps = {
     status: st,
     say,
@@ -35,6 +36,7 @@ function mount(answers: (string | null)[] = [null], status: PromptStatus = ONLIN
     },
     waiting,
     promptKey: key,
+    ...(withEarlier ? { earlier } : {}),
   };
   const r = render(() => <Prompt {...props} />);
   const field = r.getByRole("textbox", { name: "Ask Fritz" }) as HTMLTextAreaElement;
@@ -45,7 +47,7 @@ function mount(answers: (string | null)[] = [null], status: PromptStatus = ONLIN
   };
   const settle = () => new Promise((r) => setTimeout(r, 0));
   return {
-    ...r, field, type, press, settle, say, close, neverMind, setSt, setWaiting, setKey,
+    ...r, field, type, press, settle, say, close, neverMind, earlier, setSt, setWaiting, setKey,
     focus: () => focus.forEach((f) => f()),
     blur: () => blur.forEach((f) => f()),
   };
@@ -420,6 +422,34 @@ describe("the prompt", () => {
     expect(document.activeElement).toBe(p.field);
     p.press("Escape");
     expect(p.close).toHaveBeenCalledOnce();
+  });
+
+  /** Earlier › opens What he said (the shell closes the prompt); a press on
+   * it leaves the keyboard and the draft in the field. */
+  it("opens What he said from Earlier ›, the draft kept (plan 22, R3)", async () => {
+    const p = mount();
+    p.type("half a thought");
+    const earlier = p.getByRole("button", { name: "Earlier: What he said" });
+    expect(earlier).toHaveTextContent("Earlier ›");
+    expect(earlier).toHaveAttribute("tabindex", "-1");
+    expect(fireEvent.mouseDown(earlier)).toBe(false);
+    expect(document.activeElement).toBe(p.field);
+    fireEvent.click(earlier);
+    await p.settle();
+    expect(p.earlier).toHaveBeenCalledOnce();
+    expect(p.close).not.toHaveBeenCalled();
+    expect(p.say).not.toHaveBeenCalled();
+    expect(p.field.value).toBe("half a thought");
+    // The shell not answering breaks nothing.
+    p.earlier.mockRejectedValueOnce(new Error("gone"));
+    fireEvent.click(earlier);
+    await p.settle();
+    expect(p.earlier).toHaveBeenCalledTimes(2);
+  });
+
+  it("has no Earlier › with nowhere to go", () => {
+    const p = mount([null], ONLINE, false);
+    expect(p.queryByRole("button")).toBeNull();
   });
 
   it("says it is local", () => {

@@ -92,6 +92,25 @@ body {
   color: var(--text-hi);
 }
 
+/* Earlier ›: What he said, in the prompt's place. Never focused (a press
+   on it leaves the keyboard in the field), so it has no focus ring. */
+.prompt-earlier {
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.prompt-earlier:hover {
+  color: var(--text-hi);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .prompt-local {
   flex: none;
   display: inline-flex;

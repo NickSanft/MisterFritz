@@ -816,7 +816,10 @@ question, and Esc closes it and keeps what you'd typed; with nothing
 typed, Esc is *Never mind* too. Closed by Enter, Esc
 or Alt+F4, it gives the keyboard back to the window you were in; clicking
 away leaves it where you clicked. Its line says whether he can be asked now,
-in Settings' words. Nothing in it moves, and it uses only the text colours
+in Settings' words, and ends in *Earlier ›*, which opens *What he said*
+(his last replies, as his menu's *What he said…* does) in the box's place,
+with the keyboard, keeping what you'd typed; closing it gives the keyboard
+back to the window you were in before the box. Nothing in it moves, and it uses only the text colours
 that read well on its panel in every mood.
 
 ## The study scene

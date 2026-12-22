@@ -23,6 +23,8 @@ describe("the prompt's wire", () => {
     expect(Object.keys(args.say("good evening"))).toEqual(c.promptSay.args);
     expect(CMD.close).toBe(c.promptClose.name);
     expect(c.promptClose.args).toEqual([]);
+    expect(CMD.earlier).toBe(c.promptEarlier.name);
+    expect(c.promptEarlier.args).toEqual([]);
     expect(CMD.neverMind).toBe(c.neverMind.name);
     expect(c.neverMind.args).toEqual([]);
     expect(CMD.hotkeysBound).toBe(c.hotkeysBound.name);
@@ -58,6 +60,9 @@ describe("the prompt's wire", () => {
     expect(MAIN_TSX).toMatch(/\n {2}askKey\(\);/);
     expect(MAIN_TSX).toMatch(/promptKey=\{promptKey\}/);
     expect(MAIN_TSX).toMatch(/neverMind=\{neverMind\}/);
+    expect(MAIN_TSX).toMatch(/earlier=\{earlier\}/);
+    // The shell not answering Earlier › is no error of the page's.
+    expect(PROMPT_TSX).toContain("onClick={() => void props.earlier?.().catch(() => {})}");
   });
 
   it("reads the prompt's key from what the shell holds bound", () => {
@@ -105,6 +110,15 @@ describe("the prompt's colours", () => {
     expect(PROMPT_TSX).toMatch(/class=\{`prompt-dot \$\{props\.status\(\)\.tone\}`\} aria-hidden="true"/);
     expect(PROMPT_TSX).toMatch(/const line = \(\) => lineFor\(props\.status\(\), refusal\(\), asking\(\), face\(\), props\.promptKey\?\.\(\) \?\? null\);/);
     expect(PROMPT_TSX).toMatch(/role="status">\s*\{line\(\)\.text\}/);
+  });
+
+  /** Earlier › is the line's own words until pointed at, then the
+   * brightest, underlined: never the dimmer tokens, never a focus ring it
+   * can't have. */
+  it("show Earlier › in the line's words, brighter when pointed at", () => {
+    expect(CSS).toMatch(/\.prompt-earlier \{[^}]*color: inherit;[^}]*cursor: pointer;/);
+    expect(CSS).toMatch(/\.prompt-earlier:hover \{\s*color: var\(--text-hi\);\s*text-decoration: underline;/);
+    expect(CSS).not.toMatch(/\.prompt-earlier:focus/);
   });
 
   it("show the line asking for a click in the brightest text", () => {

@@ -3,8 +3,9 @@
  * whether he can be asked now. Enter asks; the shell closes the prompt once
  * the question is taken, and a refusal leaves the draft with the shell's
  * words. Esc closes it and keeps the draft; with none, it is Never mind too
- * (plan 22, R15). What keys do is keys.ts's; what the line says is
- * view.ts's.
+ * (plan 22, R15). *Earlier ›* on the line opens What he said in its place,
+ * the draft kept (plan 22, R3). What keys do is keys.ts's; what the line
+ * says is view.ts's.
  *
  * Every time the window gets the keyboard, the field takes it, with the
  * caret at the end, and any refusal and armed key are forgotten; a question
@@ -35,6 +36,8 @@ export interface PromptProps {
   close: () => Promise<void>;
   /** Never mind: he leaves off what he is doing. */
   neverMind?: () => Promise<void>;
+  /** Earlier ›: What he said opens, and the prompt closes. */
+  earlier?: () => Promise<void>;
   /** Hear the window getting, and losing, the keyboard; each returns the
    * unsubscribe. */
   onWindowFocus: (cb: () => void) => () => void;
@@ -181,6 +184,19 @@ export function Prompt(props: PromptProps): JSX.Element {
           }
         >
           {(why) => <span class="prompt-line prompt-refusal" role="alert">{why()}</span>}
+        </Show>
+        <Show when={props.earlier}>
+          {/* Never focused: a press on it leaves the keyboard in the field
+              (keepKeyboard), and Tab never leaves it. */}
+          <button
+            type="button"
+            class="prompt-earlier"
+            tabindex={-1}
+            aria-label="Earlier: What he said"
+            onClick={() => void props.earlier?.().catch(() => {})}
+          >
+            Earlier ›
+          </button>
         </Show>
         <span class="prompt-local">
           <Sigil name="lock" size={12} />

@@ -175,6 +175,9 @@ pub enum Why {
     /// The mouse hook went out while it waited: a click elsewhere would go
     /// unseen.
     HookOut,
+    /// Its *Earlier ›*: What he said opened first, given the keyboard
+    /// ([`earlier_on`]).
+    Earlier,
 }
 
 impl Why {
@@ -191,6 +194,7 @@ impl Why {
             Self::Chose => "another choice from his menu",
             Self::Unanswered => "nobody clicked it",
             Self::HookOut => "the mouse hook went out",
+            Self::Earlier => "Earlier ›, for What he said",
         }
     }
 }
@@ -610,6 +614,19 @@ pub(crate) fn close_on(s: &State, k: &impl Keyboard, w: &impl PromptDesk, why: W
     } else {
         Closed::Hidden
     }
+}
+
+/// The prompt's *Earlier ›* (plan 22, R3), if open `open` is still the one
+/// showing: What he said opens (`said`), told who the prompt took the
+/// keyboard from, and takes the keyboard; then the prompt closes, leaving
+/// it there. Should What he said not get it, the prompt still has it and
+/// hands it back as Esc would. Main thread.
+pub(crate) fn earlier_on(s: &State, k: &impl Keyboard, w: &impl PromptDesk, open: u64, said: impl FnOnce(isize)) -> Closed {
+    if !s.open.load(Ordering::SeqCst) || s.opens.load(Ordering::SeqCst) != open {
+        return Closed::NotOpen;
+    }
+    said(s.back_to.load(Ordering::SeqCst));
+    close_on(s, k, w, Why::Earlier, open)
 }
 
 /// Where the prompt stands, in physical pixels, for a monitor's work area
@@ -1105,6 +1122,18 @@ pub fn close_later(app: &AppHandle, why: Why, open: u64) {
     post(app, move |h| close(h, why, open));
 }
 
+/// The prompt's *Earlier ›*: [`earlier_on`] on the real prompt, posted to
+/// the main thread, and its log line.
+pub fn earlier(app: &AppHandle, open: u64) {
+    post(app, move |h| {
+        let Some(w) = h.get_webview_window(LABEL) else {
+            return;
+        };
+        let closed = earlier_on(&STATE, &keyboard::Desk::of(h), &Live { app: h, window: &w }, open, |from| crate::said::open_now(h, from));
+        log_closed(Why::Earlier, closed);
+    });
+}
+
 /// `close_on` on the real prompt, and its log line. Main thread.
 fn close(app: &AppHandle, why: Why, open: u64) {
     let Some(w) = app.get_webview_window(LABEL) else {
@@ -1174,7 +1203,7 @@ mod tests {
     use std::sync::atomic::Ordering;
 
     use super::{
-        activated, close_on, count_open, hotkey_request, open_on, pressed_into_on, prompt_rect, prompt_under, saw_press_on, settle_count,
+        activated, close_on, count_open, earlier_on, hotkey_request, open_on, pressed_into_on, prompt_rect, prompt_under, saw_press_on, settle_count,
         uncount_open, waiting_click_open_of, waiting_open_of, Closed, OpenKind, Opened, Opener, Place, PromptDesk, Refusal,
         State, WhenOpen, Why, REFUSED_ARRANGING, REFUSED_NOT_GIVEN, REFUSED_NOT_READY,
     };
@@ -1384,6 +1413,37 @@ mod tests {
         assert_eq!(close_on(&s, &d, &d, Why::Esc, 1), Closed::HandedTo(NOTEPAD));
         assert_eq!(d.calls(), ["foreground NOTEPAD", "hide"]);
         assert!(is_closed(&s));
+    }
+
+    /// Earlier ›: What he said opens first, told who the prompt took the
+    /// keyboard from, and takes it; the prompt then hides, leaving it there.
+    #[test]
+    fn earlier_opens_what_he_said_then_hides() {
+        let s = opened(NOTEPAD);
+        let d = fake(PROMPT, &[NOTEPAD, BENEATH, SAID]);
+        let told = Cell::new(0);
+        let said = |from: isize| {
+            told.set(from);
+            d.try_foreground(SAID);
+        };
+        assert_eq!(earlier_on(&s, &d, &d, 1, said), Closed::Hidden);
+        assert_eq!(told.get(), NOTEPAD, "told before the prompt forgot it");
+        assert_eq!(d.calls(), ["foreground SAID", "hide"]);
+        assert_eq!(d.fg.get(), SAID);
+        assert!(is_closed(&s));
+        // What he said kept from the keyboard: the prompt hands it back.
+        let s = opened(NOTEPAD);
+        let d = fake(PROMPT, &[NOTEPAD, BENEATH]);
+        assert_eq!(earlier_on(&s, &d, &d, 1, |_| {
+            d.try_foreground(SAID);
+        }), Closed::HandedTo(NOTEPAD));
+        assert_eq!(d.calls(), ["foreground SAID", "foreground NOTEPAD", "hide"]);
+        // Another open's, or none: What he said isn't opened.
+        for (s, open) in [(opened(NOTEPAD), 2), (ready(), 0)] {
+            let d = fake(PROMPT, &[NOTEPAD, SAID]);
+            assert_eq!(earlier_on(&s, &d, &d, open, |_| panic!("not opened")), Closed::NotOpen);
+            assert!(d.calls().is_empty());
+        }
     }
 
     /// Every way out but the owner going elsewhere hands the keyboard back.
@@ -1667,6 +1727,20 @@ mod tests {
         let read = body.find("Opened::Refused(r) => r.note(how, STATE.waiting.load(Ordering::SeqCst)),").unwrap();
         let told = body.find("if let Some(why) = note {\n        crate::tell_refused(app, why);").unwrap();
         assert!(read < body.find("match opened {").unwrap() && body.find("match opened {").unwrap() < told, "{body}");
+    }
+
+    /// The real Earlier › tells What he said who the prompt took the
+    /// keyboard from, opening it on the main thread, and logs the close.
+    #[test]
+    fn the_real_earlier_opens_what_he_said_with_the_prompts_window() {
+        let src = include_str!("prompt.rs").replace("\r\n", "\n");
+        let at = src.find("pub fn earlier(app: &AppHandle, open: u64) {").unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(body.contains("post(app, move |h| {"), "{body}");
+        let closed = body
+            .find("let closed = earlier_on(&STATE, &keyboard::Desk::of(h), &Live { app: h, window: &w }, open, |from| crate::said::open_now(h, from));")
+            .expect("What he said told the prompt's window");
+        assert!(closed < body.find("log_closed(Why::Earlier, closed);").unwrap(), "{body}");
     }
 
     /// The live desk places a double-click's under the pointer, on the
