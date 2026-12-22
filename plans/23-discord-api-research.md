@@ -5,6 +5,10 @@ built yet, and nothing in it overrides [DECISIONS.md](DECISIONS.md) or the
 plans. Where a recommendation would revisit an owner decision, it says which
 one._
 
+_Answered 2026-12-22: [your answers](#the-owners-answers-22-december-2026) to
+the thirteen questions are at the end, with three items they added (R38 to
+R40), and the plan now follows them. Voice channels stay, on discord.py 2.7.1._
+
 ## How this was made
 
 - **A scouting pass** over the Discord side of the brain: about 6,500 lines in
@@ -62,9 +66,10 @@ things stand out against today's API:
    protocol). discord.py 2.6.4 has no DAVE code. And `/join` connects *before*
    it answers, so a friend sees Discord's "The application did not respond"
    rather than Fritz's own error. The fix is discord.py 2.7.1 with the `davey`
-   package held below 0.2 (0.2 joins but plays silence with 2.7.1), or retiring
-   `/join` and `/leave`. If nobody has missed it in nine months, that is itself
-   an answer to whether voice channels matter.
+   package held below 0.2 (0.2 joins but plays silence with 2.7.1). You've
+   chosen that over retiring `/join` and `/leave`. It is half the job: neither
+   the installed app nor your own brain's venv has a speech engine, so he also
+   needs something to speak with (R40).
 2. **A few small gaps let him be summoned or used by accident.** An `@everyone`
    or `@here` post starts a full agent turn. Nothing stops a model-written
    `<@id>` from pinging someone. Most commands inherit whatever the Developer
@@ -87,7 +92,7 @@ discord.py release yet.
 
 | # | Change | Size | Rec |
 |---|---|---|---|
-| 1 | Decide voice: discord.py 2.7.1 with davey 0.1.7, or retire `/join` and `/leave`; either way `/join` answers honestly | M | R1 |
+| 1 | Voice channels work again: discord.py 2.7.1 with davey 0.1.7, and a `/join` that answers honestly | M | R1 |
 | 2 | A client-wide `allowed_mentions` default, so nothing Fritz writes can ping unless meant to | XS | R2 |
 | 3 | `@everyone` and `@here` no longer start a turn | XS | R3 |
 | 4 | Reminders that notify: a fresh message with the reminder itself, addressed to its owner | S | R4 |
@@ -119,9 +124,12 @@ discord.py release yet.
 - **Relay:** persistent `DynamicItem` buttons, a reply modal read from the raw
   payload, mentions off on both legs, member lookup without the members intent.
 - **Voice:** `/join`, `/leave`, and `/voice` playing XTTS output into the voice
-  client when connected, uploading a WAV otherwise.
+  client when connected, uploading a WAV otherwise. Only where the `[voice]`
+  extra (Coqui XTTS, torch) is installed: the desktop app's brain leaves it out
+  (`README.md:14`), and your own venv doesn't have it either (checked
+  2026-12-22), so there `/voice` says he has no voice.
 - **Invite** (desktop): six text permissions, scopes `bot` and
-  `applications.commands` (`desktop/src-tauri/src/setup.rs:845-867`). No
+  `applications.commands` (`desktop/src-tauri/src/setup.rs:848, 880`). No
   Connect or Speak.
 - **Not used:** Components V2 layouts (present in 2.6.4), presence, typing,
   replies, polls, threads, scheduled events, timestamps, forwards, user
@@ -173,13 +181,13 @@ R16 came from a researcher's side note and was checked by me.
 
 ### A. Voice, and the library upgrade it needs
 
-**R1 ◐ Decide voice: discord.py 2.7.1 with davey 0.1.7, or retire `/join` and
-`/leave`** (M to keep, S to retire; urgent). Discord's change log of 2 September
-2025, *Deprecating Non-E2EE Voice Calls*, says only end-to-end encrypted calls
-are supported from 1 March 2026, in server voice channels as in DMs; the voice
-docs say a client that does not send `max_dave_protocol_version` has no DAVE
-support, and the voice gateway closes such a connection with code 4017
-(*E2EE/DAVE protocol required*). The installed 2.6.4 sends no DAVE field
+**R1 ◐ Voice channels work again: discord.py 2.7.1 with davey 0.1.7** (M; chosen
+2026-12-22 over retiring `/join` and `/leave`). Discord's change log of 2
+September 2025, *Deprecating Non-E2EE Voice Calls*, says only end-to-end
+encrypted calls are supported from 1 March 2026, in server voice channels as in
+DMs; the voice docs say a client that does not send `max_dave_protocol_version`
+has no DAVE support, and the voice gateway closes such a connection with code
+4017 (*E2EE/DAVE protocol required*). The installed 2.6.4 sends no DAVE field
 (`site-packages/discord/gateway.py:868-879`) and has no DAVE code at all.
 discord.py issue #10419 (3 March 2026) is exactly this: `channel.connect()` on a
 pre-2.7 install fails five times with 4017, and the maintainers' answer is to
@@ -187,10 +195,11 @@ upgrade. On 4017 the library retries five times with 1, 3, 5, 7 and 9 s sleeps
 (`voice_state.py:398-421`), while `/join` awaits `channel.connect()` before
 sending any response (`bot_commands.py:1324-1339`). The three-second window
 closes long before, so neither "Joined" nor "The channel declined my company"
-can be delivered. `/voice` then never finds a voice client and always uploads
-the WAV (`bot_commands.py:1247-1257`), which is why nothing looked broken.
+can be delivered. `/voice` then never finds a voice client: with a speech engine
+it uploads the WAV (`bot_commands.py:1247-1257`), and without one it says he has
+no voice, so either way nothing looked broken.
 
-*To keep voice:* `discord.py==2.7.1` and a new `davey==0.1.7` line in
+*The change:* `discord.py==2.7.1` and a new `davey==0.1.7` line in
 `requirements.txt`, with a note in the style of the PyNaCl one; the same in
 `pyproject.toml` and a regenerated `desktop/brain/lock.txt`. **Pin davey below
 0.2:** davey 0.2.0 (2 November 2026) and 0.2.1 (12 December 2026) moved key
@@ -205,8 +214,10 @@ Then make `/join` defer first, connect with a shorter timeout, catch the 4017
 close, a timeout and the missing-davey `RuntimeError` separately with copy that
 says voice is unavailable and why, check Connect and Speak for `guild.me` first
 and name the missing one, and `move_to` when already connected elsewhere in the
-server. Report voice readiness once at startup and in `/health` (discord.py and
-davey versions, opus loaded, ffmpeg found). Add Connect and Speak to the
+server. Where he has no speech engine, `/join` says so rather than sitting in the
+channel with nothing to say. Report voice readiness once at startup and in
+`/health` (discord.py and davey versions, opus loaded, ffmpeg found, a speech
+engine or none). Add Connect and Speak to the
 desktop invite (`setup.rs:848`, 274878024704 becomes 274881170432) and
 `integration_type=0` to the link; servers that already invited him need his
 role edited or a re-invite.
@@ -219,13 +230,11 @@ were learned from 2.6.4's source, and it reads the private
 `tests/test_relay_buttons.py` and press a relay button sent *before* the
 upgrade, after it. `handle_tree_error`'s private `_has_any_error_handlers` and
 both modals (2.7.0 makes `Modal` raise at five items) need a look too. davey is
-a third-party, single-maintainer native wheel, so under Decision 9 it needs your
-say and must pass the brain pack's licence check (MIT by classifier; the PyPI
-licence field is empty).
-
-*To retire voice channels instead:* remove `/join`, `/leave` and `/voice`'s
-voice-client branch, keep the upload (or R27's voice message), and fix the
-README rows that advertise playback (`README.md:33, 54, 55`).
+a third-party, single-maintainer native wheel, so under Decision 9 it needed your
+say, which answer 1 gives. It goes in core beside PyNaCl, as R40 lets the
+installed brain speak, and must pass the brain pack's licence check (MIT by
+classifier; the PyPI licence field is empty). *The live check:* the audio is
+proved with any short sound played in a channel, so it doesn't wait for R40.
 
 The upgrade also brings modal checkboxes, radio groups and file upload, the
 `app_commands.Timestamp` transformer, FFmpeg errors reaching `play(after=)`,
@@ -237,31 +246,32 @@ reflected above. *Decisions:* 9 (the hand-reviewed freeze).
 
 **R26 ✔ `/voice` comes to you, speaks in turn, and leaves by itself** (M, after
 R1 if voice stays). Only `/leave` ever disconnects him. `/voice` with no voice
-client says *you* are not connected even when you are sitting in a voice
-channel and he is not (`bot_commands.py:1255`). A second `/voice` while one is
-playing raises `ClientException('Already playing audio.')`, but the block only
-catches `AttributeError` (`bot_commands.py:1258`) and no `after=` is passed, so
-FFmpeg failures are silent. There is no test for `join_slash` or `leave_slash`,
-which is partly how a nine-month outage could go unseen. Join the caller's channel
+client says *you* are not connected even when you are sitting in a voice channel
+and he is not (`bot_commands.py:1255`). A second `/voice` while one is playing
+raises `ClientException('Already playing audio.')`, but the block only catches
+`AttributeError` (`bot_commands.py:1258`) and no `after=` is passed, so FFmpeg
+failures are silent. There is no test for `join_slash` or `leave_slash`, which
+is partly how a nine-month outage could go unseen. Join the caller's channel
 self-deafened when they are in one; queue utterances per server with
 `play(after=...)` advancing the queue and logging errors; leave when no human
-remains (voice-state events need only the non-privileged voice-states intent)
-or after five idle minutes; tests with a fake voice client. Auto-joining is a
-behaviour change for you to agree to.
+remains (voice-state events need only the non-privileged voice-states intent) or
+after five idle minutes; tests with a fake voice client. Joining by himself on
+`/voice` changes how he behaves and wasn't one of the questions: I'll take it as
+written unless you say otherwise.
 
-**R27 ✔ Spoken replies as Opus, then as real voice messages** (M; step 1 is
-XS). Step 1: transcode the XTTS WAV to mono 48 kHz Ogg Opus with the ffmpeg
-already required and upload that (about a tenth of the size, same inline
-player). Step 2: a voice message proper. Discord lets a bot set the
-`IS_VOICE_MESSAGE` flag (1 << 13) on Create Message with exactly one audio
-attachment carrying `duration_secs` and a base64 waveform of up to 256 bytes;
-it shows a tap-to-play bubble and cannot be edited or carry text. discord.py
-can *read* voice messages but cannot send one in any release or on master
-(`file.py:82-89`; upstream PR #10230 open since July 2025), so this needs a
-small `File` subclass and the library's own multipart builder, pinned by a test
-and deleted when upstream ships it. It is the one spoken surface that does not
-depend on DAVE. In servers it needs Send Voice Messages. Answering an incoming
-voice note with a voice message is your call (the desk speaks only voice turns).
+**R27 ✔ Spoken replies as Opus, then as real voice messages** (M; step 1 is XS;
+needs a speech engine, R40). Step 1: transcode the XTTS WAV to mono 48 kHz Ogg
+Opus with the ffmpeg already required and upload that (about a tenth of the
+size, same inline player). Step 2: a voice message proper. Discord lets a bot
+set the `IS_VOICE_MESSAGE` flag (1 << 13) on Create Message with exactly one
+audio attachment carrying `duration_secs` and a base64 waveform of up to 256
+bytes; it shows a tap-to-play bubble and cannot be edited or carry text.
+discord.py can *read* voice messages but cannot send one in any release or on
+master (`file.py:82-89`; upstream PR #10230 open since July 2025), so this needs
+a small `File` subclass and the library's own multipart builder, pinned by a
+test and deleted when upstream ships it. It is the one spoken surface that does
+not depend on DAVE. In servers it needs Send Voice Messages. Answering a voice
+note with one is [R38](#items-the-answers-added).
 
 **R36 ✔ Type to him in a voice channel's chat and hear the answer** (M, after R1
 and R26). Under DAVE every sender's audio is encrypted end to end and
@@ -338,17 +348,17 @@ task...*" (`scheduler.py:132`) and later edits the answer into it
 (`scheduler.py:144`), sending overflow as plain messages. The only message that
 can notify is the placeholder: a DM reminder's lock-screen preview is the
 placeholder text, and in a server nobody is mentioned, so anyone on
-mentions-only notifications never hears of it. Overflow is cut by plain
-slicing rather than the fence-aware chunker (`scheduler.py:136`), and a failed
-turn posts the raw exception (`scheduler.py:286`), which plan 10 removed
-everywhere else. Show typing while the turn runs instead of a placeholder (or
-send the placeholder with `silent=True`), post the reminder as a fresh
-message, and in a server prefix the owner's mention with `allowed_mentions`
-naming only that user. Use `split_into_chunks` and `fritz_error`. Keep
-recurring `/schedule` runs unpinged by default, with a per-schedule or global
-choice. That an edit raises no notification is ordinary client behaviour but
-is not stated in the API docs: a two-minute look on a phone comes first.
-Lands after R2.
+mentions-only notifications never hears of it. Overflow is cut by plain slicing
+rather than the fence-aware chunker (`scheduler.py:136`), and a failed turn
+posts the raw exception (`scheduler.py:286`), which plan 10 removed everywhere
+else. Show typing while the turn runs instead of a placeholder (or send the
+placeholder with `silent=True`), post the reminder as a fresh message, and in a
+server prefix the owner's mention with `allowed_mentions` naming only that user.
+Use `split_into_chunks` and `fritz_error`. Keep recurring `/schedule` runs
+unpinged by default, with a switch on each schedule: a column added the way
+`timezone` was (`scheduler.py:193-197`) and an option on `/schedule add`. That
+an edit raises no notification is ordinary client behaviour but is not stated in
+the API docs: a two-minute look on a phone comes first. Lands after R2.
 
 **R10 ✔ Times as Discord timestamps** (S). `<t:UNIX:STYLE>` renders a moment in
 each reader's own zone and locale, with a live relative style
@@ -389,11 +399,12 @@ chat's *Enough* and the desk pass one (`admin_panel.py:1050, 1085`,
 `companion_api.py:939`). Discord passes none (`main_discord.py:683-698`), so a
 minute-long answer to a mistyped question can't be stopped. Put a one-button
 view on the placeholder; keep in-flight turns by triggering message id with a
-`threading.Event`; a press by the asker (and admins, your call) acknowledges at
-once and sets the event; the final edit removes the view. A Message Delete
-event for the triggering message (non-privileged) sets the same event and
-deletes the placeholder. A plain timed view stays clear of the relay's
-`DynamicItem` hazards; re-check on 2.7.1. Not on voice or scheduled turns.
+`threading.Event`; a press by the asker or an admin acknowledges at once and
+sets the event; the final edit removes the view. A Message Delete event for the
+triggering message (non-privileged; the raw one, as R13 drops the cache) sets
+the same event and deletes the placeholder. A plain timed view stays clear of
+the relay's `DynamicItem` hazards; re-check on 2.7.1. Not on voice or scheduled
+turns.
 
 **R14 ✔ A status line that says whether he can answer** (S). A bot may set its
 own status and one activity (custom text included) with no intent
@@ -446,7 +457,7 @@ pass its images and voice notes through the usual path, label it to the model
 as a forwarded message from someone else (material, not instructions), and run
 the pasted-key check over it. In servers a forward can't also mention him, so
 this is a DM feature. *Decisions:* touches plan 12's rule about third-party
-text reaching the agent (see the questions).
+text reaching the agent; answer 6 settles how.
 
 **R16 ✔ Tell the model where it is speaking** (XS). The per-turn context says
 only "User is texting from Discord" (`mister_fritz.py:168-169`). Adding whether
@@ -464,15 +475,18 @@ the Message Content intent, so this conflicts with R12; in DMs it does not.
 Whether another user's replied-to text reaches an app without the intent is
 not stated in the docs. *Corrected:* proposed together with forwards; the
 checker split it, since forwards in DMs (R11) are small and raise no intent
-question, while this half is M and needs your decision. *Decisions:* plan 12's
-rule on third-party text (see the questions).
+question, while this half is M and needs your decision. *After answers 3 and
+6:* DMs and replies to his own messages for certain; replies to someone else's
+in a server only if R12's live check shows their text arrives, and otherwise
+through R23's menu, which needs no intent. *Decisions:* plan 12's rule on
+third-party text; answer 6 settles how.
 
 ### F. Less data, fewer setup steps
 
 **R12 ✔ Run with no privileged intent** (M, live check first). Without Message
-Content, Discord still sends content, attachments and embeds for DMs to the
-app, messages that mention it, its own messages, and the target of a message
-context menu (`events/gateway.mdx` § Message Content Intent;
+Content, Discord still sends content, attachments and embeds for DMs to the app,
+messages that mention it, its own messages, and the target of a message context
+menu (`events/gateway.mdx` § Message Content Intent;
 `gateway/you-might-not-need-a-privileged-intent.mdx`, new with the 10 June 2026
 policy change, which says an app that can live within those exceptions should
 not ask). That is exactly the set Fritz acts on (`main_discord.py:569-574`); the
@@ -482,21 +496,22 @@ carry a step, an error state and an exit code for it, which the setup script
 calls the setting most often missed. With it off, Discord stops sending him the
 text of conversations he is not in, a stronger promise than code that discards
 it, and upstream issue #10539 (a slow reconnect loop when the intent is off)
-stops mattering. Try it live after R3: a mention with text, with an image and
-with a voice note, a DM, a relay reply in a DM and *Block this sender*. If all
-behave, drop it, switch the prefix to `when_mentioned`, and remove the setup
-step, error and exit code. It rules out mention-free threads (R35) and reading
-another person's replied-to text in servers (R25). The desktop files involved
-have someone's uncommitted edits today.
+stops mattering. Chosen 2026-12-22, if it passes a live check after R3: a
+mention with text, with an image and with a voice note, a DM, a relay reply in a
+DM and *Block this sender*; a mention of his *role* alone, since answer 4 lets
+it summon him and the docs don't say its text still arrives (if it doesn't, he
+asks to be named rather than answer nothing); and a mention written as a reply
+to someone else (R25). If all behave, drop it, switch the prefix to
+`when_mentioned`, and remove the setup step, error and exit code. It rules out
+mention-free threads (R35).
 
-**R28 ◐ Or: let the installer switch the intent on itself** (S, only if R12 is
-declined or its live check fails; otherwise the setup step disappears and this
-is moot). `PATCH /applications/@me` with the bot token may change the three
-limited intent flags, and apps under 10,000 users need no review
-(`resources/application.mdx` § Edit Current Application). After an explicit
-"Turn it on for me": read the flags, OR in 1 << 19, write, read back; on any
-refusal fall back to today's instruction. It is a write to your application,
-so it stays opt-in and says what it changes.
+**R28 ◐ Or: let the installer switch the intent on itself** (S; the fallback,
+only if R12's live check fails). `PATCH /applications/@me` with the bot token
+may change the three limited intent flags, and apps under 10,000 users need no
+review (`resources/application.mdx` § Edit Current Application). After an
+explicit "Turn it on for me": read the flags, OR in 1 << 19, write, read back;
+on any refusal fall back to today's instruction. It is a write to your
+application, so it stays opt-in and says what it changes.
 
 **R13 ✔ Ask only for the events he uses, and drop the message cache** (XS).
 `Intents.default()` also subscribes to typing, reactions, invites, webhooks,
@@ -562,8 +577,8 @@ and `/help`'s hand-written list has drifted: it names `/workspace <path>`,
 now a group, and omits `/tell`, `/relay`, `/forget` and `/export`. Keep a
 name-to-id map from the sync and a helper that falls back to plain text; build
 `/help`'s list from the tree. *Decisions:* plan 13 dropped "relay docs including
-`/help`" as framed; a generated `/help` lists `/tell` and `/relay` (see the
-questions).
+`/help`" as framed; answer 11 lets a generated `/help` list `/tell` and
+`/relay`.
 
 **R22 ✔ Forms in Label, and the reply form shows the message** (S). Since 25
 August 2025 a modal's text input belongs inside a Label (45-character label,
@@ -621,11 +636,11 @@ from the payload so a restart doesn't drop it. Every `/tell` rule holds
 **R29 ✔ A native poll when asked** (M). A message can carry a poll (question up
 to 300 characters, up to 10 answers of 55, up to 32 days, optional
 multi-select); it can't be edited, needs Send Polls, and Fritz can read the
-result of his own poll without any intent. An agent tool
-`create_poll(question, answers, hours)`, server turns only, one open poll per
-channel, refused after a turn that read mail or the web, like the reminder
-tool. Send Polls is not in the invite. A confirm press or an admin limit is
-your call.
+result of his own poll without any intent. An agent tool `create_poll(question,
+answers, hours)`, server turns only, one open poll per channel, refused after a
+turn that read the owner's mail, as the reminder tool is (`agent_tools.py:605`),
+and after the web. Send Polls is not in the invite. A confirm press or an admin
+limit is your call.
 
 **R34 ✔ A server event for group plans** (M). A bot with Create Events can make
 a scheduled event members can mark and see in their own zone
@@ -634,12 +649,13 @@ A server-only tool that proposes the event and creates it after the asker
 presses Confirm. Personal reminders stay on the scheduler. Create Events is not
 in the invite. Modest value for a few small servers.
 
-**R35 ✔ Conversation threads** (M). On "thread this" or a button under a long
-answer, start a thread from the asker's message; in a thread he opened for
-someone, treat that person's messages as addressed to him with no mention, and
-give it its own conversation whatever `THREADS_PER_CHANNEL` says. Mention-free
-reading needs Message Content, so it excludes R12. Create Public Threads is not
-in the invite, and per-thread memory must be covered by `/forget` and `/export`.
+**R35 ✔ Conversation threads** (M; not being built, by answer 3). On "thread
+this" or a button under a long answer, start a thread from the asker's message;
+in a thread he opened for someone, treat that person's messages as addressed to
+him with no mention, and give it its own conversation whatever
+`THREADS_PER_CHANNEL` says. Mention-free reading needs Message Content, so it
+excludes R12. Create Public Threads is not in the invite, and per-thread memory
+must be covered by `/forget` and `/export`.
 
 **R37 ? User install for a few commands: not now** (M). A user-installed command
 follows its installer everywhere, receives only interactions where Fritz isn't
@@ -723,7 +739,9 @@ Not in the 37, but worth knowing:
 
 ## Questions only you can answer
 
-Each has a default I'd take if you'd rather not decide now.
+Each has a default I'd take if you'd rather not decide now. All thirteen were
+answered on 2026-12-22: see
+[your answers](#the-owners-answers-22-december-2026).
 
 1. **Voice channels:** keep them (R1's upgrade with davey 0.1.7, under Decision
    9) or retire `/join` and `/leave`? *Default: a two-minute live `/join` to
@@ -756,7 +774,7 @@ Each has a default I'd take if you'd rather not decide now.
     or always an edit in place? *Default: fresh reply after 30 seconds.*
 11. **A generated `/help` listing `/tell` and `/relay`** (plan 13 dropped
     "relay docs including /help" as framed)? *Default: yes.*
-12. **Voice notes answered with a voice message** (R27 step 4)? *Default: not
+12. **Voice notes answered with a voice message** (now R38)? *Default: not
     yet; ship the Opus upload first.*
 13. **`/gen` and adult content:** the portal gained age-restricted labels on
     10 December 2026. *Default: no change, unless `/gen` can produce adult
@@ -764,21 +782,27 @@ Each has a default I'd take if you'd rather not decide now.
 
 ## A suggested order
 
+_Redrawn 2026-12-22 from your answers. Voice moved to the front, because it is
+broken now and everything after it is then built and tested on 2.7.1 once._
 Small slices, each its own commit or two, in the order I'd ship them:
 
-1. **D0 Live check** (about 15 minutes, no code): `/join` in a voice channel
-   (confirms R1's diagnosis), an `@everyone` post (R3), a reminder seen on a
-   phone (R4, R18), and a voice channel hidden from his role (the obfuscation
-   note). Look at the portal's Installation and Bot pages (questions 1-2).
-2. **D1 Nobody pinged or summoned by accident** (about a day): R2, R3, R5,
-   R6, R8, R13, R17.
-3. **D2 Voice decided:** R1, then R26 if kept; R27 step 1 either way.
+1. **D0 The portal, and one look** (about 15 minutes, yours; no code): untick
+   *User Install* and *Public Bot* (answer 2 says how), and see what your phone
+   shows when a reminder arrives (R4, R18). A `/join` before the upgrade is no
+   longer needed.
+2. **D1 Voice channels work again:** R1. Its live check: a sound heard in a
+   channel, a relay button sent before the upgrade still answering after it, and
+   a voice channel hidden from his role (the obfuscation note).
+3. **D2 Nobody pinged or summoned by accident:** R2, R3, R5, R6, R8, R13, R17, R39.
 4. **D3 Reminders that reach people:** R4, R10, R20.
-5. **D4 While he thinks, and what he reads:** R7, R9, R11, R16, R14.
-6. **D5 The intent:** R12 (or R28), after its live check.
-7. **D6 Commands and forms:** R19, R21, R22, R18, R30, R31, and R15.
-8. **D7 New abilities, as you choose:** R24 then R23, R25, R32, R33, R29,
-   R34, R35, R27 steps 2-4, R36. R37 not now.
+5. **D4 He speaks on Discord:** R40, then R27, R38 and R26.
+6. **D5 While he thinks, and what he reads:** R7, R9, R11, R16, R14.
+7. **D6 The intent:** R12 after its live check (R28 only if it fails).
+8. **D7 Commands and forms:** R19, R21, R22, R18, R30, R31, and R15.
+9. **D8 New abilities, as you choose:** R24 then R23, R25, R32, R33, R29, R34,
+   R36.
+
+Not being built: R35 (answer 3) and R37.
 
 ## Key sources
 
@@ -807,3 +831,132 @@ Small slices, each its own commit or two, in the order I'd ship them:
   reconnect race), #10230 (sending voice messages), #10473 (obfuscated
   channels): https://github.com/Rapptz/discord.py/issues
 - PyPI: https://pypi.org/project/discord.py/, https://pypi.org/project/davey/
+- Read again on 2026-12-22 for the answers: the change log's 10 December 2026
+  entry (age-restricted labels); `topics/permissions.mdx`; diffusers'
+  `pipeline_stable_diffusion_xl.py`, for a safety checker (none).
+
+## The owner's answers (22 December 2026)
+
+Twelve of the thirteen took the default. The first needed a choice, and the
+twelfth added an item.
+
+1. **Voice channels.** **Answer: keep them, and upgrade.** R1 goes first. This is
+   also your say under Decision 9 for `davey`, held at 0.1.7. The live `/join`
+   the default asked for first is dropped: the upgrade's own check covers it.
+2. **The portal.** **Answer: the default,** both unticked. Yours to do, on the
+   bot's page in the Developer Portal: *Installation* › untick *User Install*;
+   *Bot* › untick *Public Bot*. If it won't let you, set *Installation* ›
+   *Install Link* to *None* first (from memory, not from Discord's docs). From
+   then on only you can add him to a server, and the invitation in Settings
+   works for you alone.
+3. **Message Content intent.** **Answer: the default,** dropped if the live check
+   passes. So nothing here may count on reading messages that aren't addressed
+   to him: R35 is out, R25 is narrower, and R28 is only the fallback. Leave the
+   intent on in the portal until R12 ships.
+4. **Who summons him.** **Answer: the default.** `@everyone` and `@here` never do;
+   his own role does. With answer 3, a role mention may arrive without its text,
+   so R12's check now looks.
+5. **Reminder pings.** **Answer: the default.** A one-off reminder pings its
+   owner; a recurring one doesn't, unless its own switch is on.
+6. **Other people's words.** **Answer: the default:** quoted, labelled, without the
+   relay and workspace tools, and not remembered. One rule for R11, R23 and R25:
+   - The quote goes in the turn's context, which is never kept
+     (`mister_fritz.py:192-214`), rather than in the person's own words, so the
+     transcript never holds it. His answer is still kept there, and may repeat
+     some of it. A new turn flag stops the memory extraction, as Guild Wars 2's
+     does (`mister_fritz.py:2196-2198`).
+   - No relay tool, and no workspace, which is what gives a turn its file tools
+     (`mister_fritz.py:1387`).
+   - The turn starts marked as one that has read the web
+     (`_TurnFlags.read_the_web`), so your mail, files and calendar are refused
+     for the rest of it. That goes one step past the default: a forwarded
+     message can be written to steer him just as a web page can.
+   - The cost: a follow-up question a turn later no longer has the quote.
+7. **Stop.** **Answer: the default,** the asker and admins.
+8. **The invite.** **Answer: the default,** one constant, and only what a chosen
+   feature needs: Connect and Speak with R1 (274881170432), then Send Voice
+   Messages with R27's second step (70643625348096). Polls and events add theirs
+   if they are built.
+9. **A visible status.** **Answer: the default,** generic lines that never name a
+   person or a task.
+10. **A long turn's answer.** **Answer: the default,** a fresh reply that pings the
+    asker once a turn has run past 30 seconds.
+11. **A generated `/help`.** **Answer: the default,** `/tell` and `/relay` in it.
+12. **Voice notes answered aloud.** **Answer: the default** (the Opus upload
+    first), **and in the plan.** It is R38.
+13. **`/gen` and adult images.** **Answer: the default,** no change unless `/gen`
+    can make them. Reading the code, nothing stops it: see R39, which keeps the
+    portal as it is.
+
+## Items the answers added
+
+**R38 A voice note gets a voice message back** (M, after R40 and R27). A voice
+note already becomes the prompt when it comes with no typed words
+(`main_discord.py:619-645`), and is answered in text alone. For those turns, ask
+for the short spoken style `/voice` uses (30 words or fewer,
+`mister_fritz.py:172-173`), stream the text as now, and follow it with the same
+words as a voice message through R27's helper. The text always comes first and
+stays: a voice message can't carry words or be edited, and if the speech fails
+nothing is lost.
+- DMs first. In a server, only where he has Send Voice Messages.
+- Never for a typed message, a clip sent with typed words, or a forwarded voice
+  note (R11), which is somebody else's. This matches the desk, which speaks only
+  the turns that were spoken to it.
+- It waits its turn with `/voice` for the speech engine, and one setting turns it
+  off.
+- Its audio is deleted once sent. `/voice` keeps its files in `output/` for reuse
+  (`tts.py:101-108`), which is wrong for a private reply.
+- *Not known:* how long the speech adds. Measure before it ships.
+
+**R39 `/gen` stays fit for everyone** (S). Discord has asked since 10 December
+2026 that an app which can share adult content be labelled for it. The label is
+for the whole app: he would then answer adults only, and run commands only in
+age-restricted channels. `/gen` loads Stable Diffusion XL's base model
+(`image_generator.py:38-43`), whose pipeline has no safety checker, with an
+empty negative prompt (`image_generator.py:184`), and nothing reads the prompt
+first. So put the guard where `/gen` and the agent's image tool both pass, in
+`generate_image`: refuse a plainly adult prompt, in his voice, and always add a
+fixed negative prompt. That makes the case for no label an honest one. It lowers
+the odds and isn't a guarantee. *Not tried:* no image was made; this is from the
+code. It matters only where the `[image]` extra is installed, which your venv
+and the installed app don't have.
+
+**R40 Give him a voice on Discord** (M, before R27, R38 and R26). Every spoken
+item needs a speech engine, and the only one the brain knows is Coqui XTTS in the
+`[voice]` extra: about 2 GB of weights and 4 GB of graphics memory beside his
+language model (`README.md:97`). It isn't in your venv or the installed app. Two
+ways:
+- **The desk's own voice, Kokoro (my pick).** George, on the CPU, from files the
+  desk app already fetches (`desktop/src-tauri/src/kokoro_tts.rs`,
+  `desktop/scripts/fetch_voice.py`). He would sound the same in both places, take
+  nothing from the graphics card, and `/voice` would work in the installed app
+  too. The brain pack already carries `onnxruntime` and `numpy`. The work is a
+  Python twin of the shell's phonemes, tokens and voice pack, held to the shell's
+  output by a test, behind the `generate_speech` that `/voice` calls. *To check
+  first:* that the model runs on the brain's onnxruntime 1.23.2 (the desk uses
+  1.26), and that espeak-ng stays a separate program, fetched and not shipped, as
+  the desk has it.
+- **XTTS, by installing `[voice]`.** No code, but torch, the weights and the
+  graphics memory, and never in the installed app.
+
+### Two new questions, with defaults
+
+14. **His voice on Discord** (R40): Kokoro, or XTTS? *Default: Kokoro, with XTTS
+    still used where `[voice]` is installed and asked for.*
+15. **`/gen`** (R39): the guard, or the age-restricted label? *Default: the guard,
+    and no label.*
+
+## Decisions to record (proposed for `DECISIONS.md`, continuing from 68)
+
+- **69.** Voice channels stay. discord.py is 2.7.1 or later, and `davey` is held
+  below 0.2 until a discord.py release supports it.
+- **70.** Nothing he writes on Discord pings anyone unless that send names who.
+  Three do: a one-off reminder and a slow answer, to the person who asked, and a
+  recurring schedule whose own switch is on.
+- **71.** On Discord he is summoned by a DM, his name or his role, never by
+  `@everyone` or `@here`. Once R12's check passes he asks for no privileged
+  intent, so no feature may count on messages that aren't addressed to him.
+- **72.** Someone else's words in a turn are quoted and labelled. That turn has no
+  relay, file or Google tools, and no memory is made from it.
+- **73.** He is his owner's to add: not a public bot, no user install, and every
+  command is pinned to servers he was invited to and his own DMs.
