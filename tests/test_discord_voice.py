@@ -9,6 +9,7 @@ import importlib.util
 import io
 import pathlib
 import shutil
+import sys
 import types
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -614,13 +615,20 @@ class TestReadiness(unittest.TestCase):
         self.assertIn("Opus wasn't found, FFmpeg wasn't found, he has no speech engine",
                       self.ready(speaks=False, opus=OSError(), ffmpeg=None))
 
-    def test_opus_and_the_encryption_are_really_there(self):
-        """Not stand-ins: what this machine has. A brain without either joins
-        nothing."""
+    def test_the_encryption_is_really_there(self):
+        """Not a stand-in: what this machine has. Without it he joins nothing."""
         self.assertIsNotNone(discord_voice._version("davey"))
+        self.assertTrue(discord.voice_state.has_dave)
+        self.assertTrue(discord.voice_client.has_nacl)
+
+    @unittest.skipUnless(sys.platform == "win32", "elsewhere Opus is the system's, not discord.py's")
+    def test_opus_comes_with_the_library_on_windows(self):
         discord.opus.Encoder.get_opus_version()
-        from discord.voice_state import has_dave
-        self.assertTrue(has_dave)
+
+    def test_the_image_has_opus(self):
+        """On Linux the library brings none, and looks for the system's."""
+        installs = (REPO / "Dockerfile").read_text(encoding="utf-8").split("AS runtime")[1]
+        self.assertRegex(installs, r"(?m)^    libopus0 \\$")
 
 
 if __name__ == "__main__":

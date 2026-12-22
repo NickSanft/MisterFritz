@@ -27,6 +27,7 @@ WORKDIR /app
 
 # Runtime system deps:
 #   ffmpeg      — audio processing (replaces bundled ffmpeg.exe)
+#   libopus0    — voice channels: discord.py brings its own only on Windows
 #   libsndfile1 — required by soundfile / Coqui TTS
 #
 # tesseract-ocr was here for "OCR fallback for scanned PDFs" — but the OCR
@@ -34,6 +35,7 @@ WORKDIR /app
 # imported anywhere in the repo. It was a dead apt layer.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
+    libopus0 \
     libsndfile1 \
     && rm -rf /var/lib/apt/lists/*
 
