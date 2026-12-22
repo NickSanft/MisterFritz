@@ -368,7 +368,7 @@ mod tests {
     use std::sync::mpsc;
 
     fn folder(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("fritz-gaccount-{}-{name}", std::process::id())).join("brain");
+        let d = crate::scratch::run().join(format!("gaccount-{name}")).join("brain");
         let _ = fs::remove_dir_all(d.parent().unwrap());
         fs::create_dir_all(&d).unwrap();
         d

@@ -1082,7 +1082,7 @@ pub(crate) mod tests {
     use std::collections::HashMap;
 
     pub(crate) fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("fritz-voice-fetch-{}-{name}", std::process::id()));
+        let d = crate::scratch::run().join(format!("voice-fetch-{name}"));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d

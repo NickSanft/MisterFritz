@@ -719,7 +719,7 @@ mod tests {
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("fritz-tts-test-{}-{name}", std::process::id()));
+        let d = crate::scratch::run().join(format!("tts-test-{name}"));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d

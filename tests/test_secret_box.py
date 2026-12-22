@@ -6,6 +6,7 @@ its rows) run on CI; the real DPAPI round trip runs where Windows is.
 """
 import hashlib
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -35,6 +36,7 @@ class BoxTestCase(unittest.TestCase):
 
     def setUp(self):
         folder = tempfile.mkdtemp(prefix="fritz-secret-")
+        self.addCleanup(shutil.rmtree, folder, True)
         self.path = os.path.join(folder, "com.divora.fritz", "gw2-secret.bin")
         for target, value in (("SECRET_PATH", self.path), ("_BOX", None), ("_WINDOWS", self.windows),
                               ("_protect", _fake_protect), ("_unprotect", _fake_unprotect)):
@@ -272,7 +274,9 @@ class TestDpapi(unittest.TestCase):
     def test_a_secret_made_and_read_back_through_it(self):
         """mint and a fresh process's load, with the real DPAPI, in a folder
         of the test's own."""
-        path = os.path.join(tempfile.mkdtemp(prefix="fritz-dpapi-"), "gw2-secret.bin")
+        folder = tempfile.mkdtemp(prefix="fritz-dpapi-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = os.path.join(folder, "gw2-secret.bin")
         with patch.object(secret_box, "SECRET_PATH", path), patch.object(secret_box, "_BOX", None), \
                 patch.object(secret_box.fritz_utils, "GW2_KEY_SECRET", None):
             made = secret_box.mint(lambda new_id: None)

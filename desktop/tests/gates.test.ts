@@ -2,7 +2,7 @@
  * The build's gates (scripts/): what they forbid, what they let through, and
  * that they look at everything the avatar page loads, wherever it lives.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -402,6 +402,7 @@ describe("the CSS-motion gate", () => {
     const good = make(":root{--transition-x:1s}.a{opacity:1}");
     expect(checkBuilt(good)).toMatchObject({ found: [], removed: false });
     expect(existsSync(path.join(good, "avatar.html"))).toBe(true);
+    rmSync(good, { recursive: true, force: true });
   });
 });
 

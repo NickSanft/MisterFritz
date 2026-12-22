@@ -24,6 +24,8 @@ from unittest.mock import patch
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
+import conftest
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location("build_brain_pack", REPO / "scripts" / "build_brain_pack.py")
 pack = importlib.util.module_from_spec(_spec)
@@ -39,7 +41,10 @@ AGAIN = "run `python scripts/build_brain_pack.py --lock` on Windows"
 
 class InAFolder(unittest.TestCase):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
+        # Its paths come close to Windows' 259 characters, so it is in %TEMP%
+        # itself, not in the run's sandbox (conftest.py), 21 longer; it
+        # takes itself away.
+        folder = tempfile.TemporaryDirectory(dir=os.path.dirname(conftest._SANDBOX))
         self.addCleanup(folder.cleanup)
         self.tmp = pathlib.Path(folder.name)
 

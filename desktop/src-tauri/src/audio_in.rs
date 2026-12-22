@@ -1190,7 +1190,7 @@ mod tests {
 
     #[test]
     fn a_saved_clip_is_a_wav_of_what_was_gathered() {
-        let dir = std::env::temp_dir().join(format!("fritz-ears-{}", std::process::id()));
+        let dir = crate::scratch::run().join("ears");
         let _ = std::fs::remove_dir_all(&dir);
         save_clip(&dir, Ok(Captured { pcm: vec![5, 0, 6, 0], ended: Ended::Released, peak: 0.0 }));
         let files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
@@ -1481,7 +1481,7 @@ mod tests {
 
     #[test]
     fn nothing_is_saved_for_a_clip_never_started() {
-        let dir = std::env::temp_dir().join(format!("fritz-ears-none-{}", std::process::id()));
+        let dir = crate::scratch::run().join("ears-none");
         let _ = std::fs::remove_dir_all(&dir);
         save_clip(&dir, Ok(Captured::nothing()));
         assert!(!dir.exists() || std::fs::read_dir(&dir).unwrap().count() == 0);

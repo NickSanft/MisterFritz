@@ -45,6 +45,7 @@ mod popup;
 mod power;
 mod prompt;
 mod region;
+mod scratch;
 mod secrets;
 mod settings;
 mod setup;
@@ -3124,7 +3125,7 @@ mod tests {
     /// or nothing at all is no model.
     #[test]
     fn a_model_file_is_stamped() {
-        let dir = std::env::temp_dir().join(format!("fritz-stamp-{}", std::process::id()));
+        let dir = crate::scratch::run().join("stamp");
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("fritz.vrm");
         std::fs::write(&f, b"vrm").unwrap();
@@ -3155,7 +3156,7 @@ mod tests {
     /// unless there is none or it is too large.
     #[test]
     fn the_owners_model_is_read_if_it_can_be() {
-        let dir = std::env::temp_dir().join(format!("fritz-model-{}", std::process::id()));
+        let dir = crate::scratch::run().join("model");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("fritz.vrm");
         std::fs::write(&path, b"glTF").unwrap();

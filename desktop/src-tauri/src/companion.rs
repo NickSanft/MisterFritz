@@ -468,7 +468,7 @@ mod tests {
     }
 
     fn dir(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("fritz-token-{name}-{}", std::process::id()));
+        let d = crate::scratch::run().join(format!("token-{name}"));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d

@@ -136,7 +136,7 @@ mod tests {
 
     #[test]
     fn the_file_is_made_changed_and_left_alone() {
-        let home = std::env::temp_dir().join(format!("fritz-env-{}", std::process::id()));
+        let home = crate::scratch::run().join("env");
         let _ = std::fs::remove_dir_all(&home);
         update(&home, |text| {
             assert_eq!(text, "");

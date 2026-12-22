@@ -118,7 +118,7 @@ mod tests {
     use std::time::{Duration, UNIX_EPOCH};
 
     fn dir(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("fritz-logs-{name}-{}", std::process::id()));
+        let d = crate::scratch::run().join(format!("logs-{name}"));
         let _ = fs::remove_dir_all(&d);
         d
     }

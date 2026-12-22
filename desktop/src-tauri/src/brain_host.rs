@@ -1437,7 +1437,7 @@ mod tests {
     // ── Files ─────────────────────────────────────────────────────────────
 
     fn folder(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("fritz-brain-host-{name}-{}", std::process::id()));
+        let d = crate::scratch::run().join(format!("brain-host-{name}"));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d

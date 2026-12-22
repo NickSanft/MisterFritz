@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn a_token_is_kept_sealed_and_read_back() {
-        let home = std::env::temp_dir().join(format!("fritz-secrets-{}", std::process::id()));
+        let home = crate::scratch::run().join("secrets");
         let _ = std::fs::remove_dir_all(&home);
         let file = home.join(FILE);
         assert!(discord(&home) == Discord::No);

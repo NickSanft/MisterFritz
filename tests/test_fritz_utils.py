@@ -4,6 +4,7 @@ import logging
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import unittest
@@ -948,6 +949,7 @@ class TestGuildWars2Knobs(unittest.TestCase):
         # A folder of the test's own for .env: never a developer's.
         import tempfile
         self.folder = tempfile.mkdtemp(prefix="fritz-dotenv-")
+        self.addCleanup(shutil.rmtree, self.folder, True)
         patcher = patch.object(fu, "_DOTENV_DIR", self.folder)
         patcher.start()
         self.addCleanup(patcher.stop)

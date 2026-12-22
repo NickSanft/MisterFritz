@@ -394,7 +394,7 @@ mod tests {
     const TOKEN: &str = "a-token.that-is.nobodys";
 
     fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("fritz-bring-{}-{name}", std::process::id()));
+        let d = crate::scratch::run().join(format!("bring-{name}"));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(d.join("his")).unwrap();
         fs::create_dir_all(d.join("brain")).unwrap();

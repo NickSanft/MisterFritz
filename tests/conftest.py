@@ -12,10 +12,14 @@ a Chroma store at CHROMA_DB_PATH.
 Hence everything below is a TOP-LEVEL STATEMENT, not a fixture. A fixture
 would run far too late and the artifacts would land in the working tree.
 """
+import atexit
+import gc
 import os
 import re
+import shutil
 import sys
 import tempfile
+import time
 import tomllib
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -69,7 +73,53 @@ def pytest_configure(config):
 #    (e.g. test_admin_panel.py) keep patching on top of these as before.
 # ---------------------------------------------------------------------------
 
-_SANDBOX = tempfile.mkdtemp(prefix="fritz-tests-")
+_RUNS = "fritz-tests-"
+_SANDBOX = tempfile.mkdtemp(prefix=_RUNS)
+
+
+def _tidy_runs_that_ended(temp: str, ours: str, unheld_s: float = 600) -> None:
+    """Takes away the sandboxes in `temp` of runs that have ended: one whose
+    `running` file can be removed, so no run holds it open, or that has none
+    and is older than `unheld_s`. Only on Windows, where an open file can't
+    be removed; elsewhere one can, and CI's machines are thrown away."""
+    if os.name != "nt":
+        return
+    try:
+        entries = list(os.scandir(temp))
+    except OSError:
+        return
+    for entry in entries:
+        if not entry.name.startswith(_RUNS) or entry.name == os.path.basename(ours) \
+                or not entry.is_dir(follow_symlinks=False):
+            continue
+        try:
+            os.remove(os.path.join(entry.path, "running"))
+        except FileNotFoundError:
+            try:
+                if time.time() - entry.stat().st_mtime < unheld_s:
+                    continue  # made a moment ago: about to hold its own
+            except OSError:
+                continue
+        except OSError:
+            continue  # held: a run that's on
+        shutil.rmtree(entry.path, ignore_errors=True)
+
+
+def _end_of_run() -> None:
+    _RUNNING.close()
+    gc.collect()  # closes the databases nothing holds any more
+    shutil.rmtree(_SANDBOX, ignore_errors=True)
+
+
+# Every folder a test makes goes in the run's sandbox, which goes with the
+# run: tests' own folders, left behind by the hundred each run, once put
+# some 135,000 in %TEMP%. A database still open when the run ends keeps its
+# file there, so each run first takes away the sandboxes of runs that have
+# ended.
+_RUNNING = open(os.path.join(_SANDBOX, "running"), "w")
+_tidy_runs_that_ended(tempfile.gettempdir(), _SANDBOX)
+tempfile.tempdir = _SANDBOX
+atexit.register(_end_of_run)
 
 os.environ.setdefault("DB_NAME", os.path.join(_SANDBOX, "fritz.db"))
 os.environ.setdefault("CHAT_DB_NAME", os.path.join(_SANDBOX, "chat_history.db"))

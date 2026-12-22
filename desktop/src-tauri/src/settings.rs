@@ -591,16 +591,20 @@ pub fn validate(s: &Settings) -> Result<(), String> {
     }
 }
 
-/// The data folder: `%APPDATA%\com.divora.fritz`. A test build uses a
-/// folder of its own, so no test reads or writes the owner's.
+/// The data folder: `%APPDATA%\com.divora.fritz`.
+#[cfg(not(test))]
 pub fn app_dir() -> PathBuf {
-    if cfg!(test) {
-        return std::env::temp_dir().join(format!("fritz-test-appdir-{}", std::process::id()));
-    }
     std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir)
         .join(APP_DIR)
+}
+
+/// A test build's: a folder in its run's, so no test reads or writes the
+/// owner's.
+#[cfg(test)]
+pub fn app_dir() -> PathBuf {
+    crate::scratch::run().join("appdir")
 }
 
 /// What `load` found, for the start-up log.
@@ -1026,7 +1030,7 @@ mod tests {
     pub(super) static DELAY_NEXT_WRITE_MS: AtomicU64 = AtomicU64::new(0);
 
     fn dir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("fritz-settings-{name}-{}", std::process::id()));
+        let d = crate::scratch::run().join(format!("settings-{name}"));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d

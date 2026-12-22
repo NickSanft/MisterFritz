@@ -631,7 +631,7 @@ mod tests {
         }
 
         fn with(name: &str, room: fn(&Path) -> Option<u64>, pause: impl Fn(Duration) + Send + Sync + 'static) -> Self {
-            let at = std::env::temp_dir().join(format!("fritz-updates-{}-{name}", std::process::id()));
+            let at = crate::scratch::run().join(format!("updates-{name}"));
             let _ = fs::remove_dir_all(&at);
             let (github, (said, heard)) = (GitHub::default(), mpsc::channel());
             let net = github.clone();
@@ -999,7 +999,7 @@ mod tests {
     /// its place.
     #[test]
     fn the_installer_cant_be_changed_between_the_look_and_the_start() {
-        let at = std::env::temp_dir().join(format!("fritz-updates-{}-kept", std::process::id()));
+        let at = crate::scratch::run().join("updates-kept");
         let _ = fs::remove_dir_all(&at);
         fs::create_dir_all(&at).unwrap();
         let file = at.join("setup.exe");
@@ -1022,7 +1022,7 @@ mod tests {
     /// Started, it waits; let go on, it does what it was told to.
     #[test]
     fn what_is_held_goes_on_only_when_told() {
-        let at = std::env::temp_dir().join(format!("fritz-updates-{}-held", std::process::id()));
+        let at = crate::scratch::run().join("updates-held");
         let _ = fs::remove_dir_all(&at);
         fs::create_dir_all(&at).unwrap();
         let cmd = Path::new(&std::env::var_os("SystemRoot").unwrap()).join("System32").join("cmd.exe");
@@ -1062,7 +1062,7 @@ mod tests {
     /// build never counts as installed. Nor does this one.
     #[test]
     fn only_a_copy_his_installer_put_there_can_be_updated() {
-        let at = std::env::temp_dir().join(format!("fritz-updates-{}-copy", std::process::id()));
+        let at = crate::scratch::run().join("updates-copy");
         let _ = fs::remove_dir_all(&at);
         fs::create_dir_all(&at).unwrap();
         let exe = at.join("mister-fritz-desktop.exe");

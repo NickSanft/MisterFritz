@@ -51,6 +51,7 @@ def churn(case, seed, *, forget, replace, people=40, rounds=4):
     import random
     rng = random.Random(seed)
     folder = tempfile.mkdtemp(prefix="fritz-gw2-churn-")
+    case.addCleanup(shutil.rmtree, folder, True)
     db = os.path.join(folder, "fritz.db")
     scopes = sorted(fritz_utils.GW2_SCOPES)
 
@@ -109,6 +110,8 @@ class StoreCase(unittest.TestCase):
 
     def setUp(self):
         self.folder = tempfile.mkdtemp(prefix="fritz-gw2-")
+        # First, so it goes last: after whatever has its files open.
+        self.addCleanup(shutil.rmtree, self.folder, True)
         self.db = os.path.join(self.folder, "fritz.db")
         self.secret_path = os.path.join(self.folder, "secret", "gw2-secret.bin")
         for target, attr, value in (
@@ -1028,6 +1031,10 @@ class TestTheHostCommand(ArenaNetCase):
 
     def setUp(self):
         super().setUp()
+        # Each run's own folder to start in is in this, which goes after
+        # the test is back where it started: a folder in use stays.
+        self.away = tempfile.mkdtemp(prefix="fritz-elsewhere-")
+        self.addCleanup(shutil.rmtree, self.away, True)
         self.addCleanup(os.chdir, os.getcwd())
         for module, name, value in ((fritz_utils, "BRAIN_FOLDER", self.folder), (gw2_store, "_MUST_EXIST", False)):
             patcher = patch.object(module, name, value)
@@ -1048,7 +1055,7 @@ class TestTheHostCommand(ArenaNetCase):
     def run_it(self, *argv, typed=_KEY):
         out = io.StringIO()
         prompt = MagicMock(side_effect=lambda text: self.typed.append(text) or typed)
-        self.elsewhere = tempfile.mkdtemp(prefix="fritz-elsewhere-")
+        self.elsewhere = tempfile.mkdtemp(dir=self.away)
         os.chdir(self.elsewhere)
         with patch("getpass.getpass", prompt), contextlib.redirect_stdout(out):
             code = gw2_store._main(list(argv))
