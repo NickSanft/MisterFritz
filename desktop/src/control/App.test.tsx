@@ -10,7 +10,7 @@ import { App, TOUR_LATE, TOUR_WAIT_MS } from "./App";
 import { STATUS_EVENT } from "../avatar/status";
 import { openFigure } from "../figure/figure";
 import { Turntable } from "../figure/turntable";
-import { AUTOSTART_DOES, HOTKEY_DOES, PTT_MUTED_LINE, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_ON } from "./view";
+import { AUTOSTART_DOES, HOTKEY_DOES, PTT_MUTED_LINE, QUIET_DESC, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_ON } from "./view";
 import { OWN_BRAIN } from "./sections/Google";
 
 /** Settings › Model's turntable draws with WebGL, which a test hasn't. */
@@ -28,6 +28,7 @@ const SETTINGS = {
   diagnostics: { foregroundLog: false },
   updates: { look: true },
   wallpaper: { on: true },
+  quiet: { asked: false, until: null, withWindows: true },
   tour: { spoken: true, offered: false },
   widgetLayout: {},
   theme: fixture.themeDefaults,
@@ -151,6 +152,17 @@ describe("the control window", () => {
       { path: "avatar.clicks", value: true },
     ]);
     expect(view.getByRole("switch", { name: "His eyes follow the cursor" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("keeps him from heeding Windows, and never asks for his quiet itself", async () => {
+    answers.set_setting = (a) => ({ ...SETTINGS, quiet: { ...SETTINGS.quiet, withWindows: a.value } });
+    const view = render(() => <App />);
+    const toggle = await waitFor(() => view.getByRole("switch", { name: "Quiet when you're busy" }));
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(view.getByText(QUIET_DESC)).toBeInTheDocument();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(view.getByRole("switch", { name: "Quiet when you're busy" })).toHaveAttribute("aria-checked", "false"));
+    expect(asked("set_setting").map((c) => c.args)).toEqual([{ path: "quiet.withWindows", value: false }]);
   });
 
   it("says where the mouse hook stands, as the shell says it, and asks again after the switch and on focus", async () => {

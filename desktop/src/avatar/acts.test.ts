@@ -411,7 +411,7 @@ describe("his page", () => {
     for (const said of [
       "if (!seen && isUp(status)) {\n    seen = true;\n    director.greet(FIRST_BOW_S);",
       "listening: listening(),", "work: hop.gesture ?? work ?? (tour.active ? tour.act : bubbleClock.standing ? turn.act : null),", "turn: rehearsal ? rehearsed : (tour.turn ?? turn.turnId),", "motion: motionFactor,",
-      "mood: tour.active ? null : mood(),", "const busy = !turn.ended || speech.busy || tour.active;", "    busy,\n    alone: !busy && !bubbleClock.standing && !arranging(),",
+      "mood: tour.active ? null : mood(),", "const busy = !turn.ended || speech.busy || tour.active;", "    busy,\n    alone: !busy && !quiet && !bubbleClock.standing && !arranging(),",
       "room: roomBeside(window.innerWidth, window.innerHeight),", "playing: a.playing,",
       "if (act !== undefined) a.play(act && { clip: clips[act], ...ACTS[act] });",
     ]) expect(direct).toContain(said);
@@ -424,10 +424,10 @@ describe("his page", () => {
 
   it("shows a reminder only as its own turn, from the tick, for long enough, and says nothing of it", () => {
     // Heard, queued to show from the tick, and kept for What he said as it came.
-    expect(main).toContain('companion.on("reminder", (frame) => {\n  reminders.hear(frame.schedule_id, frame.text);\n  // Kept as it came, shown or not (R3).\n  void said.send(reminderReport(frame.text));\n});');
+    expect(main).toContain('companion.on("reminder", (frame) => {\n  reminders.hear(frame.schedule_id, frame.text, quiet);\n  // Kept as it came, shown or not (R3).\n  void said.send(reminderReport(frame.text));\n});');
     const tick = of("const loop = new PacedLoop(", "}, FPS);");
     expect(tick).toContain(
-      "  const due = reminders.tick(dt, { turnId: turn.turnId, ended: turn.ended, speaking: speech.busy && !tour.active, standing: bubbleClock.standing, away });\n" +
+      "  const due = reminders.tick(dt, { turnId: turn.turnId, ended: turn.ended, speaking: speech.busy && !tour.active, standing: bubbleClock.standing, away, quiet });\n" +
       '  if (due) {\n    stopTour("reminder");\n    apply({ kind: "reminder", ...due });\n  }\n');
     expect(tick.indexOf("reminders.tick")).toBeLessThan(tick.indexOf("direct(dt, actor)"));
     expect(of("function apply(", "\n}\n")).toContain("bubbleClock.end(chars, isReminder(turn.turnId) ? REMINDER_HOLD_MS : 0);");

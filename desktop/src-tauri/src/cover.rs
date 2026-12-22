@@ -8,6 +8,9 @@
 //! It also tells his page whether the owner is away (plan 22, R13): no key
 //! or mouse for [`AWAY_AFTER`], read from the session's last input as it
 //! changes. Only that is told, to his window alone, and nothing is logged.
+//!
+//! And whether Windows says the owner is busy, for his quiet (quiet.rs, plan
+//! 22, R16).
 
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
 use std::thread;
@@ -174,6 +177,14 @@ pub fn decide(covered: bool, parked: bool, cover_parked: bool, arranging: bool) 
     }
 }
 
+/// What Windows asks his quiet for at this look, `state` and `front` being
+/// what the watch has just heard. A focus session is asked for only while the
+/// owner has him heed Windows.
+fn asks_quiet(state: Option<i32>, front: bool) -> Option<crate::quiet::Why> {
+    let heeds = crate::settings::peek(|s| s.quiet.with_windows);
+    crate::quiet::by_windows(state, front, heeds && windows_ext::focus_session())
+}
+
 pub fn start(app: AppHandle) {
     let spawned = thread::Builder::new()
         .name("fritz-cover-watch".into())
@@ -182,8 +193,11 @@ pub fn start(app: AppHandle) {
             // can only be seen as a fullscreen window, as before.
             let locked = windows_ext::session_locked();
             tracing::info!(?locked, "cover watch started");
-            remember(locked, windows_ext::notification_state(), windows_ext::fullscreen_foreground().is_some());
+            let (state, front) = (windows_ext::notification_state(), windows_ext::fullscreen_foreground().is_some());
+            remember(locked, state, front);
             crate::hook::poke();
+            let mut settled = crate::quiet::Settled::default();
+            crate::quiet::heard(&app, settled.look(crate::quiet::there(locked, state), asks_quiet(state, front)));
             let mut idle = Idle::new(Instant::now());
             loop {
                 thread::sleep(EVERY);
@@ -191,9 +205,11 @@ pub fn start(app: AppHandle) {
                 // and the mouse hook's, which looks again when it changed.
                 let locked = windows_ext::session_locked();
                 let front = windows_ext::fullscreen_foreground().is_some();
-                if remember(locked, windows_ext::notification_state(), front) {
+                let state = windows_ext::notification_state();
+                if remember(locked, state, front) {
                     crate::hook::poke();
                 }
+                crate::quiet::heard(&app, settled.look(crate::quiet::there(locked, state), asks_quiet(state, front)));
                 // Away or back: his page holds a reminder up meanwhile.
                 if remember_away(idle.away(windows_ext::last_input(), Instant::now())) {
                     crate::tell_away(&app, away());

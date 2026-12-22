@@ -44,6 +44,11 @@
  * While the owner is away (away.ts, R13) a reminder's bubble holds, and
  * those that come meanwhile are gathered into one.
  *
+ * His quiet (quiet.ts, plan 22 R16), as the owner or Windows asks for it:
+ * reminders wait until it is over, he has no habits and goes to no card, and
+ * a sign over his head says so. He answers what he is asked, and gives a tour
+ * he is asked for as ever.
+ *
  * His face (face.ts, PR 11): the shown turn's mood, from the brain's `mood`
  * frame, eases in on his model while the bubble stands and out as it goes.
  *
@@ -150,6 +155,7 @@ import { Adrift } from "./adrift";
 import { LevelMeter } from "./meter";
 import { REMINDER_HOLD_MS, Reminders } from "./reminders";
 import { AWAY_EVENT, fetchAway, parseAway } from "./away";
+import { QUIET_EVENT, fetchQuiet, parseQuiet } from "./quiet";
 import { keepPictures } from "./pictures";
 import { SaidSender, reminderReport, reportsFor } from "./said";
 import { INITIAL, cancelFirst, isReminder, pressOf, reduce, type TurnEvent, type TurnView } from "./state";
@@ -250,6 +256,10 @@ let displayEvents = 0;
  * and how many times it has said so. */
 let away = false;
 let awayEvents = 0;
+/** He is to be quiet (the shell says; R16), and how many times it has said
+ * so. */
+let quiet = false;
+let quietEvents = 0;
 /** The last cursor the shell sent (or answered with), and how many it has
  * sent: the gaze is worked out from it every frame, so it holds before the
  * model has loaded, and follows his head when Arrange resizes him. */
@@ -417,7 +427,7 @@ companion.on("done", (frame) => {
   void keepPictures(frame.images).then((kept) => apply({ kind: "kept", turnId: frame.turn_id, kept }));
 });
 companion.on("reminder", (frame) => {
-  reminders.hear(frame.schedule_id, frame.text);
+  reminders.hear(frame.schedule_id, frame.text, quiet);
   // Kept as it came, shown or not (R3).
   void said.send(reminderReport(frame.text));
 });
@@ -584,8 +594,9 @@ function paintBubble(dt: number): void {
   const press = listening() ? pressOf(turn.turnId) : null;
   const now = performance.now();
   // The tour needs no brain: it doesn't show that he hasn't his, nor as he
-  // goes at its end.
-  const signs = { muted, adrift: !tour.active && !tourLeaving && adrift.at(now) };
+  // goes at its end; and it isn't quiet.
+  const onTour = tour.active || tourLeaving;
+  const signs = { muted, adrift: !onTour && adrift.at(now), quiet: !onTour && quiet };
   bubble.paint(turn, env, anchor, view, signs, press === null ? null : meter.view(press, now), waitingSince === null ? null : now - waitingSince);
 }
 
@@ -614,7 +625,7 @@ function direct(dt: number, a: VrmActor): void {
     // The tour's moods are among its acts.
     mood: tour.active ? null : mood(),
     busy,
-    alone: !busy && !bubbleClock.standing && !arranging(),
+    alone: !busy && !quiet && !bubbleClock.standing && !arranging(),
     motion: motionFactor,
     room: roomBeside(window.innerWidth, window.innerHeight),
     playing: a.playing,
@@ -641,7 +652,7 @@ const loop = new PacedLoop((dt) => {
   const silent = !turn.ended && !aloud && turn.phase !== "speaking" && !speech.busy;
   const murmur = words.sample(dt * 1000, silent ? turn.reply.length : null);
   // A reminder doesn't wait for the tour's lines: it ends the tour.
-  const due = reminders.tick(dt, { turnId: turn.turnId, ended: turn.ended, speaking: speech.busy && !tour.active, standing: bubbleClock.standing, away });
+  const due = reminders.tick(dt, { turnId: turn.turnId, ended: turn.ended, speaking: speech.busy && !tour.active, standing: bubbleClock.standing, away, quiet });
   if (due) {
     stopTour("reminder");
     apply({ kind: "reminder", ...due });
@@ -689,7 +700,8 @@ const loop = new PacedLoop((dt) => {
     dt,
     turn: rehearsal ? rehearsed : (tour.turn ?? turn.turnId),
     live: rehearsal ? true : tour.active || !turn.ended,
-    place: rehearsal ? "desk" : tour.active ? tour.place : turn.place,
+    // Quiet, he goes to no card: one he is at already, he comes home from.
+    place: rehearsal ? "desk" : tour.active ? tour.place : quiet ? null : turn.place,
     show: tour.active,
     motion: motionFactor,
     canVanish: dissolve !== null,
@@ -867,6 +879,13 @@ async function main(): Promise<void> {
     awayEvents += 1;
     away = a;
   });
+  // His quiet, as the owner or Windows asks for it, or no longer (R16).
+  await listen<unknown>(QUIET_EVENT, (e) => {
+    const q = parseQuiet(e.payload);
+    if (q === null) return;
+    quietEvents += 1;
+    quiet = q;
+  });
   // His eyes follow the cursor (the shell sends it only on a move, while he
   // is seen and the owner wants it; `active: false` when that stops). Kept,
   // and looked at from the next frame on.
@@ -905,6 +924,11 @@ async function main(): Promise<void> {
   const awayHeard = awayEvents;
   void fetchAway().then((a) => {
     away = afterAsking(a, awayHeard, awayEvents, away);
+  });
+  // And whether he is to be quiet.
+  const quietHeard = quietEvents;
+  void fetchQuiet().then((q) => {
+    quiet = afterAsking(q, quietHeard, quietEvents, quiet);
   });
   draw();
   // Listening: tell the shell, which shows the window. The model may still be

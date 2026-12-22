@@ -143,6 +143,8 @@ export interface ControlSettings {
   theme: Theme;
   /** The study scene behind the icons. */
   wallpaper: { on: boolean };
+  /** He keeps quiet while Windows says the owner is busy (R16). */
+  quiet: { withWindows: boolean };
   /** The tour (plan 20): he says its lines, and the first run has offered
    * it. */
   tour: { spoken: boolean; offered: boolean };
@@ -180,12 +182,13 @@ export function parseSettings(v: unknown): ControlSettings | null {
   const firstRun = obj(o?.firstRun);
   const diagnostics = obj(o?.diagnostics);
   const wallpaper = obj(o?.wallpaper);
+  const quiet = obj(o?.quiet);
   const updates = obj(o?.updates);
   const tour = obj(o?.tour);
   const layout = obj(o?.widgetLayout);
   const theme = parseTheme(o?.theme);
   const brain = parseBrain(o?.brain);
-  if (!brain || !avatar || !hotkeys || !audio || !firstRun || !diagnostics || !updates || !wallpaper || !tour || !layout || !theme) return null;
+  if (!brain || !avatar || !hotkeys || !audio || !firstRun || !diagnostics || !updates || !wallpaper || !quiet || !tour || !layout || !theme) return null;
   if (typeof avatar.lookatCursor !== "boolean" || typeof avatar.clicks !== "boolean") return null;
   if (avatar.vrmPath !== null && typeof avatar.vrmPath !== "string") return null;
   if (!HOTKEY_ACTIONS.every((a) => typeof hotkeys[a] === "string")) return null;
@@ -194,6 +197,7 @@ export function parseSettings(v: unknown): ControlSettings | null {
   if (typeof diagnostics.foregroundLog !== "boolean") return null;
   if (typeof updates.look !== "boolean") return null;
   if (typeof wallpaper.on !== "boolean") return null;
+  if (typeof quiet.withWindows !== "boolean") return null;
   if (typeof tour.spoken !== "boolean" || typeof tour.offered !== "boolean") return null;
   return {
     brain,
@@ -205,6 +209,7 @@ export function parseSettings(v: unknown): ControlSettings | null {
     updates: { look: updates.look },
     theme,
     wallpaper: { on: wallpaper.on },
+    quiet: { withWindows: quiet.withWindows },
     tour: { spoken: tour.spoken, offered: tour.offered },
     widgetLayout: savedLayout(o),
   };

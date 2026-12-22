@@ -1,13 +1,18 @@
 //! How the owner writes the time, from Windows' Region settings (Settings ›
 //! Time & language › Language & region › Regional format, and its short
 //! time: a 12- or 24-hour clock, the hour in one digit or two), for the
-//! study scene's clock (`wallpaper_clock`).
+//! study scene's clock (`wallpaper_clock`), and a time written so
+//! (`time_of`), for the tray's tooltip.
 //! WebView2 knows only its own language, which follows Windows' display
 //! language, not the Regional format, and never the clock's hours.
 
 use serde::Serialize;
 use windows::core::PCWSTR;
-use windows::Win32::Globalization::{GetLocaleInfoEx, GetUserDefaultLocaleName, LOCALE_SSHORTTIME};
+use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+use windows::Win32::Globalization::{
+    GetLocaleInfoEx, GetTimeFormatEx, GetUserDefaultLocaleName, LOCALE_SSHORTTIME, TIME_FORMAT_FLAGS,
+};
+use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
 
 /// The Regional format's locale as a BCP 47 tag (as "en-GB"), whether its
 /// short time is on a 12-hour clock, and its hour's digits (2 for "HH:mm",
@@ -89,6 +94,27 @@ fn short_time() -> Option<String> {
     text_of(&buf, n)
 }
 
+/// 1970 in Windows' file time: hundreds of nanoseconds since 1601.
+const UNIX_IN_FILETIME: u64 = 116_444_736_000_000_000;
+
+/// The time of day at `ms` (Unix time, in milliseconds), here, as the owner
+/// writes a short time; none when Windows won't say.
+pub fn time_of(ms: u64) -> Option<String> {
+    let ticks = ms.checked_mul(10_000)?.checked_add(UNIX_IN_FILETIME)?;
+    let at = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
+    let (mut utc, mut local) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+    let pattern: Vec<u16> = short_time()?.encode_utf16().chain([0]).collect();
+    let mut buf = [0u16; 80];
+    // SAFETY: each is given values of ours to read and to write; the pattern
+    // ends in a NUL, and the buffer is written at most its length of.
+    let n = unsafe {
+        FileTimeToSystemTime(&raw const at, &raw mut utc).ok()?;
+        SystemTimeToTzSpecificLocalTime(None, &raw const utc, &raw mut local).ok()?;
+        GetTimeFormatEx(PCWSTR::null(), TIME_FORMAT_FLAGS(0), Some(&raw const local), PCWSTR(pattern.as_ptr()), Some(&mut buf))
+    };
+    text_of(&buf, n)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -106,6 +132,25 @@ mod tests {
         assert_eq!(hours_of("Hh:mm"), h(false, 1), "another letter is no second digit");
         assert_eq!(hours_of("mm:ss"), None);
         assert_eq!(hours_of(""), None);
+    }
+
+    /// 22:13:20 UTC: 13 minutes past the hour here, or 43 or 58 where the
+    /// clock is a half or three quarters of an hour out; an hour on, the
+    /// same minutes and another hour.
+    #[test]
+    fn a_time_is_written_as_the_owner_writes_one() {
+        let t = time_of(1_700_000_000_000).expect("Windows says");
+        assert!(["13", "43", "58"].iter().any(|m| t.contains(m)), "{t}");
+        assert!(!t.contains(":20"), "no seconds: {t}");
+        assert_ne!(time_of(1_700_003_600_000).unwrap(), t);
+        assert_eq!(time_of(1_700_086_400_000).unwrap(), t, "a day on, the same time");
+        assert_eq!(time_of(u64::MAX), None);
+        assert_eq!(UNIX_IN_FILETIME, 134_774 * 86_400 * 10_000_000, "the days from 1601 to 1970");
+        // Here, not in Greenwich: which a PC there, as CI's is, can't tell.
+        let all = include_str!("region.rs").replace("\r\n", "\n");
+        let src = &all[..all.find("#[cfg(test)]").unwrap()];
+        assert!(src.contains("SystemTimeToTzSpecificLocalTime(None, &raw const utc, &raw mut local).ok()?;"));
+        assert!(src.contains("TIME_FORMAT_FLAGS(0), Some(&raw const local), PCWSTR"));
     }
 
     #[test]

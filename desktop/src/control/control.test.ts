@@ -509,6 +509,7 @@ describe("the control window's wire", () => {
     diagnostics: { foregroundLog: false },
     updates: { look: true },
     wallpaper: { on: true },
+    quiet: { asked: true, until: 1_700_000_000_000, withWindows: true },
     tour: { spoken: true, offered: false },
     widgetLayout: { desk: { x: 40, y: 12.5, scale: 1.25, vertical: false } },
     theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false, wordsStay: "briefly" },
@@ -525,6 +526,7 @@ describe("the control window's wire", () => {
       updates: { look: true },
       theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false, wordsStay: "briefly" },
       wallpaper: { on: true },
+      quiet: { withWindows: true },
       tour: { spoken: true, offered: false },
       widgetLayout: { desk: { x: 40, y: 12.5, scale: 1.25 } },
     });
@@ -553,6 +555,8 @@ describe("the control window's wire", () => {
     expect(parseSettings({ ...settings, diagnostics: {} })).toBeNull();
     expect(parseSettings({ ...settings, wallpaper: { on: false } })?.wallpaper.on).toBe(false);
     expect(parseSettings({ ...settings, wallpaper: {} })).toBeNull();
+    expect(parseSettings({ ...settings, quiet: { withWindows: false } })?.quiet).toEqual({ withWindows: false });
+    for (const quiet of [undefined, {}, { withWindows: "yes" }]) expect(parseSettings({ ...settings, quiet })).toBeNull();
     expect(parseSettings({ ...settings, updates: { look: false } })?.updates.look).toBe(false);
     for (const updates of [undefined, {}, { look: "yes" }]) expect(parseSettings({ ...settings, updates })).toBeNull();
     expect(parseSettings({ ...settings, wallpaper: { on: "yes" } })).toBeNull();

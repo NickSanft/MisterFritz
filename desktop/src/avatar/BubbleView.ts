@@ -16,7 +16,8 @@
  *   sign shows over his head the whole time: in the bubble's corner while
  *   it shows, else on its own where the bubble's tail would point. While he
  *   has been without his brain a while (adrift.ts), a struck-through link
- *   does the same, beside it when both do.
+ *   does the same; and while he is to be quiet (quiet.ts), a "zZ". Beside
+ *   each other when more than one does.
  * - While he thinks and nothing of the reply has come, "…"; after
  *   `COUNT_AFTER_S`, a line that counts the seconds ("Considering… 7 s"),
  *   written again only when its second changes (plan 22, R17).
@@ -88,7 +89,7 @@ export const NOTHING_TO_SAY = "I find I have nothing whatsoever to say on the ma
 export function bubbleText(v: TurnView, count: number | null = null): BubbleText {
   const reply = plainText(v.reply);
   const notes: string[] = [];
-  if (v.gathered > 1) notes.push("While you were away");
+  if (v.gathered > 1) notes.push(v.quieted ? "While I kept quiet" : "While you were away");
   if (v.late !== null) notes.push(`A reminder from ${v.late}`);
   if (v.interrupted) notes.push("Interrupted");
   if (v.pictures > 0) notes.push(picturesNote(v.pictures, v.kept));
@@ -108,6 +109,8 @@ export interface Signs {
   muted?: boolean;
   /** He has been without his brain a while (adrift.ts). */
   adrift?: boolean;
+  /** He is to be quiet (quiet.ts). */
+  quiet?: boolean;
 }
 
 export interface Bubble {
@@ -168,6 +171,21 @@ export const unlinkedSigil = (doc: Document, size: number): SVGSVGElement =>
     ["path", { d: "M7 7 L17 17" }],
   ]);
 
+/** Fritz's own `quiet`, a small z and a great one. */
+export const quietSigil = (doc: Document, size: number): SVGSVGElement =>
+  sigil(doc, size, { "stroke-linejoin": "round" }, [
+    ["path", { d: "M4.5 13.5 L10 13.5 L4.5 19.5 L10 19.5" }],
+    ["path", { d: "M12.5 4.5 L19.5 4.5 L12.5 12.5 L19.5 12.5" }],
+  ]);
+
+/** The signs, in the order they stand: without his brain first, then the
+ * microphone's, then his quiet's. */
+const SIGNS: readonly (readonly [keyof Signs, (doc: Document, size: number) => SVGSVGElement])[] = [
+  ["adrift", unlinkedSigil],
+  ["muted", mutedSigil],
+  ["quiet", quietSigil],
+];
+
 /** A sign on its own: its plate's side, and the room between two (CSS
  * pixels; bubble.css's `.signs`). */
 export const SIGN_SIZE = 26;
@@ -220,14 +238,13 @@ export function createBubble(doc: Document, parent: HTMLElement = doc.body): Bub
   el("span", "orb warn", apology);
   const apologyText = el("span", "bubble-apology-text", apology);
   const note = el("div", "bubble-note", content);
-  /** The signs' row: without his brain first, then the microphone's. */
-  const plates = (into: HTMLElement, size: number): { adrift: HTMLElement; muted: HTMLElement } => {
-    const adrift = el("div", "sign sign-adrift", into);
-    adrift.appendChild(unlinkedSigil(doc, size));
-    const muted = el("div", "sign sign-muted", into);
-    muted.appendChild(mutedSigil(doc, size));
-    return { adrift, muted };
-  };
+  /** The signs' row, each on its plate. */
+  const plates = (into: HTMLElement, size: number): [keyof Signs, HTMLElement][] =>
+    SIGNS.map(([name, drawn]) => {
+      const plate = el("div", `sign sign-${name}`, into);
+      plate.appendChild(drawn(doc, size));
+      return [name, plate];
+    });
   const corner = el("div", "bubble-signs", root);
   const cornerRow = plates(corner, 14);
   const signs = el("div", "signs", parent);
@@ -263,11 +280,13 @@ export function createBubble(doc: Document, parent: HTMLElement = doc.body): Bub
   style(corner, "corner", "display", "none");
   style(signs, "signs", "display", "none");
   /** Show the signs that are on in `e`, or none; how many are. */
-  const showSigns = (e: HTMLElement, name: string, row: { adrift: HTMLElement; muted: HTMLElement }, on: Signs): number => {
-    const { adrift = false, muted = false } = on;
-    style(row.adrift, `${name}.adrift`, "display", adrift ? "flex" : "none");
-    style(row.muted, `${name}.muted`, "display", muted ? "flex" : "none");
-    const count = Number(adrift) + Number(muted);
+  const showSigns = (e: HTMLElement, name: string, row: [keyof Signs, HTMLElement][], on: Signs): number => {
+    let count = 0;
+    for (const [sign, plate] of row) {
+      const shown = on[sign] === true;
+      style(plate, `${name}.${sign}`, "display", shown ? "flex" : "none");
+      if (shown) count += 1;
+    }
     style(e, name, "display", count > 0 ? "flex" : "none");
     return count;
   };

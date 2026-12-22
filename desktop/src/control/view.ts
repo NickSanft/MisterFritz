@@ -12,6 +12,12 @@ import { HOST_TITLES, connectionLines, type ConnectionLines } from "../shared/li
  * beside privateUrl, which Settings › Guild Wars 2 asks. */
 export { onThisPc } from "../shared/companion";
 
+/** What his quiet does, and where the owner asks for it themself (R16). */
+export const QUIET_DESC =
+  "While a fullscreen app is in front, you're presenting or a focus session is on, his reminders wait, he has no habits "
+  + "and he goes to no card. For the same at any time, choose Quiet for an hour or Quiet until I say from his menu or the "
+  + "tray: he still answers what you ask him.";
+
 /** What Settings › Fritz › Clicks on him says the switch does. */
 export const CLICKS_DESC =
   "Double-click him to ask him something; right-click him for his menu. A click on his body is his and never reaches the window behind; around him, clicks go through. While he's on screen, Fritz watches the mouse buttons across the desktop to tell a click on him from one beside him. He keeps no record of where you click.";

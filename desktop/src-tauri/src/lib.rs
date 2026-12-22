@@ -46,6 +46,7 @@ mod popup;
 mod pictures;
 mod power;
 mod prompt;
+mod quiet;
 mod region;
 mod said;
 mod scratch;
@@ -1343,6 +1344,14 @@ async fn avatar_away(webview: tauri::Webview) -> Result<bool, String> {
     Ok(cover::away())
 }
 
+/// Whether he is to be quiet (quiet.rs): for his page as it starts, after
+/// the last `avatar:quiet`. His alone.
+#[tauri::command]
+async fn avatar_quiet(webview: tauri::Webview) -> Result<bool, String> {
+    from_the_avatar(webview.label())?;
+    Ok(quiet::on())
+}
+
 /// Whether the display is on: for a page that starts after the last
 /// `power:display`.
 #[tauri::command]
@@ -1548,6 +1557,10 @@ pub const NEVER_MIND_EVENT: &str = "avatar:never-mind";
 /// minute) or comes back (cover.rs; plan 22, R13): `true` while away.
 pub const AWAY_EVENT: &str = "avatar:away";
 
+/// Sent to the avatar's page as he is to be quiet, or no longer (quiet.rs;
+/// plan 22, R16): `true` while he is.
+pub const QUIET_EVENT: &str = "avatar:quiet";
+
 /// Why the prompt was refused (prompt.rs's `REFUSED_*`), for a note in his
 /// bubble (plan 22, R17).
 pub const REFUSED_EVENT: &str = "avatar:refused";
@@ -1569,6 +1582,14 @@ pub fn tell_refused(app: &AppHandle, why: &'static str) {
 pub fn tell_away(app: &AppHandle, away: bool) {
     if let Err(e) = app.emit_to(OVERLAY_LABEL, AWAY_EVENT, away) {
         tracing::warn!(error = %e, "couldn't tell his page whether the owner is away");
+    }
+}
+
+/// Whether he is to be quiet, to his page alone: his reminders wait, and he
+/// keeps still (plan 22, R16). Not why: the tray's tooltip says that.
+pub fn tell_quiet(app: &AppHandle, quiet: bool) {
+    if let Err(e) = app.emit_to(OVERLAY_LABEL, QUIET_EVENT, quiet) {
+        tracing::warn!(error = %e, "couldn't tell his page whether he is to be quiet");
     }
 }
 
@@ -2679,6 +2700,7 @@ pub fn run() {
             mouse_hook_status,
             power_display,
             avatar_away,
+            avatar_quiet,
             avatar_pictures,
             wallpaper_covered,
             wallpaper_fritz,
@@ -2957,6 +2979,7 @@ mod tests {
         assert_eq!(events["reload"], super::RELOAD_EVENT);
         assert_eq!(events["neverMind"], super::NEVER_MIND_EVENT);
         assert_eq!(events["away"], super::AWAY_EVENT);
+        assert_eq!(events["quiet"], super::QUIET_EVENT);
         assert_eq!(events["refused"], super::REFUSED_EVENT);
         assert_eq!(
             fixture["refusedWhy"],
@@ -2996,7 +3019,7 @@ mod tests {
         assert_eq!(events["controlSection"], super::CONTROL_SECTION_EVENT);
         assert_eq!(events["saidKept"], crate::said::KEPT_EVENT);
         // The tour's nine: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 50, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 51, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -3922,6 +3945,7 @@ mod tests {
             ("avatar_tour_gone", "from_the_avatar"),
             ("avatar_said", "from_the_avatar"),
             ("avatar_away", "from_the_avatar"),
+            ("avatar_quiet", "from_the_avatar"),
             ("avatar_pictures", "from_the_avatar"),
             ("said_now", "from_the_said"),
             ("said_open", "from_the_said"),
@@ -4145,6 +4169,7 @@ mod tests {
         assert!(asked.find("from_the_prompt(webview.label())?;").unwrap() < asked.find("crate::tell_never_mind(&app);").unwrap());
         assert!(body("pub fn tell_never_mind(").contains("app.emit_to(OVERLAY_LABEL, NEVER_MIND_EVENT, ())"));
         assert!(body("pub fn tell_away(").contains("app.emit_to(OVERLAY_LABEL, AWAY_EVENT, away)"), "to his window alone");
+        assert!(body("pub fn tell_quiet(").contains("app.emit_to(OVERLAY_LABEL, QUIET_EVENT, quiet)"), "and his quiet");
         let code = &all[..all.find("#[cfg(test)]\nmod tests").unwrap()];
         assert_eq!(code.matches("tell_never_mind(").count(), 2, "its definition and the command's call (the tray's is in tray.rs)");
     }

@@ -196,6 +196,39 @@ reads only whether a key or the mouse has been used, from Windows' last-input
 time, once a second, and tells only his window; nothing of it is kept or
 logged (`src-tauri/src/cover.rs`, plan 22, R13).
 
+**His quiet.** The tray's *Quiet for an hour* and *Quiet until I say* (in
+his menu too) have him keep out of your way: his reminders wait, his habits
+stop, he goes to no card, and a small "zZ" shows over his head, still, for
+as long as it lasts (not while the tour plays). He still answers what you
+ask him, aloud if you asked aloud. The one that is on is ticked, and
+choosing it again ends it. When it is over, the reminders that waited come
+together in one bubble headed *While I kept quiet*, each with when it came;
+one alone says when it came if that was two minutes or more before. A
+reminder already up as it begins goes in its own time. An hour goes by the
+PC's clock, whether he is running or not (put back to well before it began,
+the clock ends it); both are kept in `quiet` in `settings.json`, and only
+the tray and his menu set them. The reminders that wait are not: he writes
+none of them to disk, so those still waiting when he is quit, updated or the
+PC is shut down are gone from the desk, though each also came to the channel
+it was set in.
+
+He keeps quiet by himself while Windows says you are busy: the app in front
+is fullscreen, on any monitor, you are presenting, a Windows 11 focus session
+is on, or Windows holds notifications back itself (its first hour on a new
+account). It begins, and ends, about two seconds after, so a moment out of a
+game doesn't end it; and while the PC is locked it stays as it was, so a
+reminder that comes then is one from while you were away. Settings › Fritz › *Quiet when you're busy* (`quiet.withWindows`,
+on by default) turns that off. Windows 11's *Do not disturb* alone doesn't
+count, as Windows tells apps nothing of it. The tray icon's tooltip says
+which it is: "quiet until 4:05 PM", "quiet until you say", "quiet while an
+app is fullscreen", "quiet while you present", "quiet while you focus". The
+*Ask Fritz* box still doesn't open over a fullscreen app or a presentation,
+as ever; push-to-talk works. The
+desktop app asks Windows for its notification state, whether the window in
+front is fullscreen, and (only while that setting is on) whether a focus
+session is, once a second. His window is told only whether he is quiet, and
+the log only why (`src-tauri/src/quiet.rs`, plan 22, R16).
+
 The parchment grain (`theme.grain`) is on the control
 window, beneath its panels and never over its words, and on the study scene
 (below), never on him.
@@ -354,8 +387,8 @@ starting…*, *is stopping…* (a restart), *stopped* (it is started again in
 a moment) or *isn't running* (it waits for *Restart*). The *Ask Fritz* box
 says it in amber, or red once it has failed, and keeps it on its line
 rather than asking for a click. The tray icon's tooltip says how his brain
-stands too: "Mister Fritz: Connected", with "· microphone off" and
-"· update ready" after when they are.
+stands too: "Mister Fritz: Connected", with why he is quiet, "· microphone
+off" and "· update ready" after when they are.
 
 Ten seconds without his brain show without a hover. Over his head (in the
 bubble's corner while one shows) is a small struck-through chain, still,
@@ -661,7 +694,7 @@ The tray's *Microphone off* (in his menu too) mutes it: the microphone
 closes if it was open, its key is let go of, so other apps get the chord,
 and a small muted sign, DivoraVoice's struck-through circle, shows over his
 head the whole time (in the bubble's corner while one shows; beside the
-struck-through chain while he hasn't his brain). It is kept in
+struck-through chain while he hasn't his brain, and the "zZ" of his quiet). It is kept in
 `audio.muted` across restarts, and only the tray sets it. Settings ›
 Hotkeys says so on push-to-talk's row, where a new key is refused until it
 is unmuted. Unmuted, its key is taken from Windows again: the setting's, or
@@ -828,7 +861,7 @@ finished bubble up until you ask him again or choose *Never mind* (his
 menu, or Esc in an empty box), or a reminder takes its place. A change
 counts at once, for a bubble already up too, but the tour's lines keep
 their own pace. While words are kept up he keeps to them, as while the
-cursor is over him: his habits wait (plan 22, R14). A turn that fails shows his apology; asking again while he answers
+cursor is over him: his habits wait (plan 22, R14), as they do while he is quiet. A turn that fails shows his apology; asking again while he answers
 stops the first reply. Pictures aren't shown in the bubble yet. Each one he
 conjures is kept in a *Mister Fritz* folder in your Pictures (wherever
 Windows keeps Pictures, OneDrive's included), named by when it came ("Fritz

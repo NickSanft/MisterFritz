@@ -99,7 +99,7 @@ describe("what his page reports", () => {
       { kind: "note", asked: null, reply: "", apology: "I'm being arranged, sir.", notices: [], cut: false, pictures: 0 },
     ]);
     expect(play([{ kind: "tour", turnId: "tour-1", text: "Good evening." }]).said).toEqual([]);
-    expect(play([{ kind: "reminder", id: 1, text: "Tea, sir.", late: null, count: 1 }]).said).toEqual([]);
+    expect(play([{ kind: "reminder", id: 1, text: "Tea, sir.", late: null, count: 1, quiet: false }]).said).toEqual([]);
     expect(play([{ kind: "listening", press: 3 }, { kind: "unheard", why: "I didn't catch that.", press: 3 }]).said).toEqual([]);
     // A turn with nothing in it, Never mind'd at once, isn't kept.
     expect(play([asked("t1"), { kind: "dismissed" }]).said).toEqual([]);

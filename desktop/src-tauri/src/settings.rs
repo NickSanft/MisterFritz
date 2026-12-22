@@ -73,16 +73,18 @@ pub fn migrate(s: &mut Settings) -> Vec<String> {
 
 /// Paths a window may not set: the shell owns where Fritz stands and whether
 /// he is hidden (it saves them as they change), and whether push-to-talk is
-/// muted (the tray's Mute, which lets go of its key, or takes it again); the
-/// version is the file's, not a preference; and starting with Windows is
+/// muted (the tray's Mute, which lets go of its key, or takes it again), or
+/// he was asked to be quiet (the tray's too, quiet.rs); the version is the file's, not a preference; and starting with Windows is
 /// the Startup folder's shortcut, set with `set_autostart` (autostart.rs).
 /// `diagnostics.render` is written by hand, for measuring him.
-const READ_ONLY: [&str; 7] = [
+const READ_ONLY: [&str; 9] = [
     "version",
     "brain.hosted",
     "avatar.rect",
     "avatar.parked",
     "audio.muted",
+    "quiet.asked",
+    "quiet.until",
     "autostart",
     "diagnostics.render",
 ];
@@ -101,6 +103,8 @@ pub struct Settings {
     pub audio: Audio,
     /// PR 12: the study scene behind the icons.
     pub wallpaper: Wallpaper,
+    /// Plan 22 (R16): when he keeps quiet.
+    pub quiet: Quiet,
     /// Phase 3: Lorraine's widget positions, by widget id.
     pub widget_layout: BTreeMap<String, WidgetPos>,
     /// Phase 5 (PR 18): starting with Windows.
@@ -124,6 +128,7 @@ impl Default for Settings {
             hotkeys: Hotkeys::default(),
             audio: Audio::default(),
             wallpaper: Wallpaper::default(),
+            quiet: Quiet::default(),
             widget_layout: BTreeMap::new(),
             autostart: Autostart::default(),
             first_run: FirstRun::default(),
@@ -316,6 +321,26 @@ pub struct Wallpaper {
 impl Default for Wallpaper {
     fn default() -> Self {
         Self { on: true }
+    }
+}
+
+/// When he keeps quiet (quiet.rs): his reminders wait, and he keeps still.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Quiet {
+    /// The owner asked for it, from the tray or his menu.
+    pub asked: bool,
+    /// Until when, in Unix time and milliseconds (*Quiet for an hour*); null
+    /// until the owner says. Nothing unless `asked`.
+    pub until: Option<u64>,
+    /// He keeps quiet too while Windows says the owner is busy (Settings ›
+    /// Fritz › Quiet when you're busy). On by default.
+    pub with_windows: bool,
+}
+
+impl Default for Quiet {
+    fn default() -> Self {
+        Self { asked: false, until: None, with_windows: true }
     }
 }
 
@@ -1670,6 +1695,10 @@ mod tests {
             ("avatar.rect.x", json!(5), "kept by Fritz"),
             ("avatar.parked", json!(true), "kept by Fritz"),
             ("audio.muted", json!(true), "kept by Fritz"),
+            ("quiet.asked", json!(true), "kept by Fritz"),
+            ("quiet.until", json!(5), "kept by Fritz"),
+            ("quiet", serde_json::to_value(Quiet::default()).unwrap(), "Fritz keeps himself"),
+            ("quiet.withWindows", json!("yes"), "quiet.withWindows"),
             ("autostart.wanted", json!(true), "kept by Fritz"),
             ("autostart", serde_json::to_value(Autostart::default()).unwrap(), "kept by Fritz"),
             ("audio", serde_json::to_value(Audio::default()).unwrap(), "Fritz keeps himself"),

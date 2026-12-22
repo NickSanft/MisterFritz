@@ -519,6 +519,16 @@ pub fn notification_state() -> Option<i32> {
     unsafe { SHQueryUserNotificationState() }.ok().map(|s| s.0)
 }
 
+/// Whether a Windows 11 focus session is on. Not where Windows has none
+/// (Windows 10), or won't say. Cheap once asked: a fifth of a millisecond.
+pub fn focus_session() -> bool {
+    use windows::UI::Shell::FocusSessionManager;
+    if !FocusSessionManager::IsSupported().unwrap_or(false) {
+        return false;
+    }
+    FocusSessionManager::GetDefault().and_then(|m| m.IsFocusActive()).unwrap_or(false)
+}
+
 /// The stamp of the session's last key or mouse input (`GetLastInputInfo`,
 /// in Windows' tick count), or `None` if it won't say. Only whether it has
 /// changed means anything ([`crate::cover::Idle`]).

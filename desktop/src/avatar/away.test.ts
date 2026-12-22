@@ -50,6 +50,6 @@ describe("whether the owner is away", () => {
 
   it("holds a reminder up, and only a reminder, and the reminders know", () => {
     expect(main).toContain("const held = hovered || speech.busy || tour.holding || (away && isReminder(turn.turnId));");
-    expect(main).toContain("standing: bubbleClock.standing, away });");
+    expect(main).toContain("standing: bubbleClock.standing, away, quiet });");
   });
 });

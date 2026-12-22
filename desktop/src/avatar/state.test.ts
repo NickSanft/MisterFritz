@@ -157,17 +157,19 @@ describe("the turn the bubble shows", () => {
   });
 
   it("gives a reminder as a turn of the page's own, over as it begins, with a look at his watch", () => {
-    const reminder = (id: number, late: string | null = null): TurnEvent => ({ kind: "reminder", id, text: "Time for tea, sir.", late, count: 1 });
+    const reminder = (id: number, late: string | null = null): TurnEvent => ({ kind: "reminder", id, text: "Time for tea, sir.", late, count: 1, quiet: false });
     const before = run(asked("t1"), progress("t1", "x", "read"), done("t1", "It is done.", { interrupted: true, images: ["a"] }));
     const v = reduce(before, reminder(1, "3:00 PM"));
-    expect(v).toEqual({ ...INITIAL, turnId: "reminder-1", reply: "Time for tea, sir.", late: "3:00 PM", gathered: 1, act: "watch", revision: before.revision + 1 });
+    expect(v).toEqual({ ...INITIAL, turnId: "reminder-1", reply: "Time for tea, sir.", late: "3:00 PM", gathered: 1, quieted: false, act: "watch", revision: before.revision + 1 });
     expect([v.ended, v.phase]).toEqual([true, "idle"]);
     expect([isLocal(v.turnId), isReminder(v.turnId), cancelFirst(v), pressOf(v.turnId)]).toEqual([true, true, null, null]);
     expect(["t1", "ptt-1", "note-2", null].map(isReminder)).toEqual([false, false, false, false]);
     expect(reduce(v, reminder(2)), "the next").toMatchObject({ turnId: "reminder-2", late: null });
     // Gathered while the owner was away (R13): how many, for its note.
-    expect(reduce(v, { kind: "reminder", id: 3, text: "3:00 PM: Tea.\n3:05 PM: Bed.", late: null, count: 2 }).gathered).toBe(2);
-    expect(reduce(v, asked("t9")).gathered, "a turn of the owner's gathers none").toBe(0);
+    expect(reduce(v, { kind: "reminder", id: 3, text: "3:00 PM: Tea.\n3:05 PM: Bed.", late: null, count: 2, quiet: false }).gathered).toBe(2);
+    // Those that waited for his quiet to end (plan 22, R16) say so.
+    expect(reduce(v, { kind: "reminder", id: 3, text: "3:00 PM: Tea.\n3:05 PM: Bed.", late: null, count: 2, quiet: true })).toMatchObject({ gathered: 2, quieted: true });
+    expect(reduce(v, asked("t9")), "a turn of the owner's gathers none").toMatchObject({ gathered: 0, quieted: false });
     // What comes late for the turn before it isn't its own, and it goes as any turn does.
     for (const e of [token("t1", "x"), done("t1", "x"), { kind: "lost" }] as TurnEvent[]) expect(reduce(v, e)).toBe(v);
     for (const e of [asked("t2"), { kind: "listening", press: 3 }, { kind: "unheard", why: "Nothing heard." }] as TurnEvent[]) {
@@ -178,7 +180,7 @@ describe("the turn the bubble shows", () => {
 
   it("gives none over a turn that is still on", () => {
     for (const on of [run(asked("t1"), token("t1", "Good")), run({ kind: "listening", press: 1 })]) {
-      expect(reduce(on, { kind: "reminder", id: 1, text: "Tea.", late: null, count: 1 })).toBe(on);
+      expect(reduce(on, { kind: "reminder", id: 1, text: "Tea.", late: null, count: 1, quiet: false })).toBe(on);
       expect(reduce(on, { kind: "tour", turnId: "tour-1", text: "Good evening." })).toBe(on);
     }
   });
@@ -194,7 +196,7 @@ describe("the turn the bubble shows", () => {
     expect(next).toMatchObject({ turnId: "tour-2", reply: "No face to speak of.", revision: v.revision + 1 });
     // Nothing late of the brain's is its own; a reminder or a turn takes its place.
     for (const e of [token("t1", "x"), done("t1", "x"), { kind: "lost" }] as TurnEvent[]) expect(reduce(v, e)).toBe(v);
-    expect(reduce(v, { kind: "reminder", id: 4, text: "Tea.", late: null, count: 1 }).turnId).toBe("reminder-4");
+    expect(reduce(v, { kind: "reminder", id: 4, text: "Tea.", late: null, count: 1, quiet: false }).turnId).toBe("reminder-4");
     expect(reduce(v, asked("t2")).reply).toBe("");
   });
 

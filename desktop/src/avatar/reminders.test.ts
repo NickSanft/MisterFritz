@@ -10,7 +10,7 @@ import { BubbleClock } from "./bubble";
 import { GAP_MS, LATE_MS, REMINDER_HOLD_MS, REMINDER_PREFIX, Reminders, SEEN_S, WAITS_S, clockTime, type Shown } from "./reminders";
 
 const FRAME = 1 / 15;
-const IDLE: Shown = { turnId: null, ended: true, speaking: false, standing: false, away: false };
+const IDLE: Shown = { turnId: null, ended: true, speaking: false, standing: false, away: false, quiet: false };
 
 /** A page that shows what it is given, its bubble up for `holds` seconds. */
 function page(holds = 5) {
@@ -19,6 +19,7 @@ function page(holds = 5) {
   let view: Shown = IDLE, up = 0;
   const given: string[] = [];
   const counts: number[] = [];
+  const quieted: boolean[] = [];
   const run = (seconds: number, now: Partial<Shown> = {}) => {
     for (let i = 0; i < Math.round(seconds / FRAME); i++) {
       wall += FRAME * 1000;
@@ -30,6 +31,7 @@ function page(holds = 5) {
       up = holds;
       given.push(due.late === null ? due.text : `${due.text} (${due.late})`);
       counts.push(due.count);
+      quieted.push(due.quiet);
     }
     return given.splice(0);
   };
@@ -39,6 +41,10 @@ function page(holds = 5) {
     counts: () => counts.splice(0),
     /** Each from a schedule of its own, unless told. */
     hear: (text: string, schedule = text) => reminders.hear(schedule, text),
+    /** One that fires while he is quiet and isn't drawn: no tick sees it. */
+    hearsQuiet: (text: string) => reminders.hear(text, text, true),
+    /** Whether each given since last asked waited for his quiet to end. */
+    quieted: () => quieted.splice(0),
     /** The owner's turn, or push-to-talk: the view is another's. */
     asks: (turnId: string) => void (view = { ...IDLE, turnId }),
     passes: (ms: number) => void (wall += ms),
@@ -116,9 +122,9 @@ describe("a reminder", () => {
   it("is a turn of its own each time it is given", () => {
     const reminders = new Reminders(() => 0);
     reminders.hear("a", "Tea.");
-    expect(reminders.tick(FRAME, IDLE)).toEqual({ id: 1, text: "Tea.", late: null, count: 1 });
+    expect(reminders.tick(FRAME, IDLE)).toEqual({ id: 1, text: "Tea.", late: null, count: 1, quiet: false });
     expect(reminders.tick(FRAME, { ...IDLE, turnId: "reminder-1", standing: true })).toBeNull();
-    expect(reminders.tick(FRAME, { ...IDLE, turnId: "t1" })).toEqual({ id: 2, text: "Tea.", late: null, count: 1 });
+    expect(reminders.tick(FRAME, { ...IDLE, turnId: "t1" })).toEqual({ id: 2, text: "Tea.", late: null, count: 1, quiet: false });
   });
 
   it("says when it came if its bubble was up while he was away, and stays up again", () => {
@@ -200,6 +206,115 @@ describe("a reminder", () => {
     expect(counts()).toEqual([1, 1]);
   });
 
+  /** Plan 22, R16. */
+  it("waits while he is to be quiet, to be gathered as it ends", () => {
+    const { hear, run, counts, quieted } = page();
+    hear("Tea.");
+    expect(run(200, { quiet: true }), "longer than any waits for a bubble").toEqual([]);
+    hear("Stretch, 1.", "stretch");
+    hear("Stretch, 2.", "stretch");
+    expect(run(60, { quiet: true, away: true }), "nor while the owner is away").toEqual([]);
+    expect(run(FRAME)).toEqual([expect.stringMatching(/^\S.*: Tea\.\n\S.*: Stretch, 2\.$/)]);
+    expect([counts(), quieted()]).toEqual([[2], [true]]);
+    // Over, two at once come one after another again.
+    expect(run(10)).toEqual([]);
+    hear("Lunch.");
+    hear("The papers.");
+    expect(run(4.8)).toEqual(["Lunch."]);
+    expect(run(1)).toEqual(["The papers."]);
+    expect([counts(), quieted()]).toEqual([[1, 1], [false, false]]);
+  });
+
+  it("alone, says when it came once his quiet is over, if that was a while ago", () => {
+    const { hear, run, quieted } = page();
+    hear("Tea.");
+    expect(run(30, { quiet: true })).toEqual([]);
+    expect(run(FRAME)).toEqual(["Tea."]);
+    expect(run(10)).toEqual([]);
+    hear("Bed.");
+    expect(run(LATE_MS / 1000 + 5, { quiet: true })).toEqual([]);
+    expect(run(FRAME)).toEqual([expect.stringMatching(/^Bed\. \(.+\)$/)]);
+    expect(quieted()).toEqual([true, true]);
+  });
+
+  it("leaves one that is up as his quiet begins to go in its time, and gives it again after only if it wasn't read", () => {
+    const { hear, run, asks } = page();
+    hear("Tea.");
+    expect(run(FRAME)).toEqual(["Tea."]);
+    expect(run(60, { quiet: true }), "read, and gone").toEqual([]);
+    asks("t0");
+    expect(run(10), "read while he was quiet").toEqual([]);
+    hear("Bed.");
+    expect(run(FRAME)).toEqual(["Bed."]);
+    asks("t1");
+    expect(run(20, { quiet: true, ended: false }), "taken away at once: it waits").toEqual([]);
+    expect(run(20, { quiet: true })).toEqual([]);
+    expect(run(FRAME)).toEqual(["Bed."]);
+  });
+
+  it("says a held up one again, for when it came, only once his quiet is over", () => {
+    const { hear, run } = page(10_000);
+    hear("Tea.");
+    expect(run(FRAME)).toEqual(["Tea."]);
+    expect(run(LATE_MS / 1000 + 60, { quiet: true })).toEqual([]);
+    expect(run(FRAME)).toEqual([expect.stringMatching(/^Tea\. \(.+\)$/)]);
+  });
+
+  it("waits anew for a bubble that is up as his quiet ends", () => {
+    const { hear, run } = page();
+    hear("Tea.");
+    expect(run(WAITS_S - 5, { turnId: "t1", standing: true })).toEqual([]);
+    expect(run(60, { turnId: "t1", standing: true, quiet: true })).toEqual([]);
+    expect(run(WAITS_S - 5, { turnId: "t1", standing: true }), "still to be read").toEqual([]);
+    expect(run(10, { turnId: "t1", standing: true })).toEqual([expect.stringMatching(/^Tea\. \(.+\)$/)]);
+  });
+
+  it("gathers those that came while he was quiet and wasn't drawn, and says it was his quiet", () => {
+    const { hear, hearsQuiet, run, counts, quieted, passes, asks } = page();
+    hear("Tea.");
+    passes(1000);
+    hearsQuiet("The post.");
+    passes(GAP_MS + 1000);
+    expect(run(FRAME)).toEqual([expect.stringMatching(/Tea\.\n.+The post\.$/)]);
+    // Taken away at once, it is given again as it was.
+    asks("t1");
+    expect(run(6)).toEqual([expect.stringMatching(/Tea\.\n.+The post\.$/)]);
+    expect([counts(), quieted()]).toEqual([[2, 2], [true, true]]);
+  });
+
+  it("says it was his quiet still, of those given as it ended with nobody there to read them", () => {
+    const { hear, run, counts, quieted } = page();
+    hear("Tea.");
+    hear("The post.");
+    expect(run(30, { quiet: true })).toEqual([]);
+    expect(run(60, { away: true }), "given, and held unread").toHaveLength(1);
+    hear("Bed.");
+    expect(run(60, { away: true })).toEqual([]);
+    expect(run(FRAME)).toEqual([expect.stringMatching(/Tea\.\n.+The post\.\n.+Bed\.$/)]);
+    expect([counts(), quieted()]).toEqual([[2, 3], [true, true]]);
+    // Read before the owner went, they aren't given again: Bed alone is for that.
+    hear("Lunch.");
+    hear("The papers.");
+    expect(run(10, { quiet: true })).toEqual([]);
+    expect(run(SEEN_S + 1)).toHaveLength(1);
+    hear("Supper.");
+    expect(run(60, { away: true })).toEqual([]);
+    expect(run(FRAME)).toEqual(["Supper."]);
+    expect([counts(), quieted()]).toEqual([[2, 1], [true, false]]);
+  });
+
+  it("says those an owner who was away missed are for that, once his quiet has had none", () => {
+    const { hear, run, counts, quieted } = page();
+    run(30, { quiet: true });
+    hear("Tea.");
+    expect(run(FRAME, { away: true })).toEqual(["Tea."]);
+    hear("The post.");
+    hear("Bed.");
+    expect(run(30, { away: true })).toEqual([]);
+    expect(run(FRAME)).toHaveLength(1);
+    expect([counts(), quieted()]).toEqual([[1, 3], [false, false]]);
+  });
+
   it("gathers with the one held up only the newest of its schedule's", () => {
     const { hear, run, counts } = page();
     hear("Stretch, 1.", "stretch");
@@ -213,7 +328,7 @@ describe("a reminder", () => {
   });
 
   it("gives one gathered as the owner came back gathered again, if it was taken away at once", () => {
-    const { hear, run, asks, counts, passes } = page();
+    const { hear, run, asks, counts, passes, quieted } = page();
     hear("Tea.");
     expect(run(FRAME, { away: true })).toEqual(["Tea."]);
     passes(10_000);
@@ -224,6 +339,7 @@ describe("a reminder", () => {
     expect(run(3, { ended: false, standing: true })).toEqual([]);
     expect(run(5), "not two minutes old, and still gathered").toEqual([expect.stringMatching(/Tea\.\n.+The post\.$/)]);
     expect(counts()).toEqual([1, 2, 2]);
+    expect(quieted(), "for that still").toEqual([false, false, false]);
   });
 
   it("is given at once to an empty chair, then held until the owner is back", () => {

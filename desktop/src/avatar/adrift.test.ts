@@ -73,6 +73,6 @@ describe("his page", () => {
   });
 
   it("shows it over his head, but not while the tour plays, which needs no brain", () => {
-    expect(main).toContain("  const signs = { muted, adrift: !tour.active && !tourLeaving && adrift.at(now) };\n  bubble.paint(turn, env, anchor, view, signs, press === null");
+    expect(main).toContain("  const onTour = tour.active || tourLeaving;\n  const signs = { muted, adrift: !onTour && adrift.at(now), quiet: !onTour && quiet };\n  bubble.paint(turn, env, anchor, view, signs, press === null");
   });
 });

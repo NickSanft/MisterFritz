@@ -1,8 +1,9 @@
 //! The tray: Ask Fritz…, Never mind, Show / Hide Fritz, Arrange / Lock,
-//! Microphone off, Appearance ▸, Update to a newer version… (while there is
-//! one), Settings, Fritz's logs, Quit. Microphone off (push-to-talk muted,
-//! plan 22, R15) is a check item built once and held, as Ask Fritz… is; its
-//! tick follows `audio.muted`. Never mind is held too, and on only while
+//! Microphone off, Quiet for an hour, Quiet until I say, Appearance ▸, Update
+//! to a newer version… (while there is one), Settings, Fritz's logs, Quit.
+//! Microphone off (push-to-talk muted, plan 22, R15) is a check item built
+//! once and held, as Ask Fritz… is; its tick follows `audio.muted`. So are
+//! the two of his quiet (R16), whose ticks quiet.rs says. Never mind is held too, and on only while
 //! his page says there is something to stop: a turn, his voice, a bubble
 //! (`stoppable`); it leaves the tour, which has its own Stop, alone. The menu is rebuilt when Arrange starts or ends (the
 //! machine's `RefreshTray`) and when Fritz is parked or shown, since its
@@ -61,6 +62,10 @@ const PICTURE: &str = "picture";
 const PICTURE_LABEL: &str = "Open his last picture";
 const MUTE: &str = "mute";
 const MUTE_LABEL: &str = "Microphone off";
+const QUIET_HOUR: &str = "quiet_hour";
+const QUIET_HOUR_LABEL: &str = "Quiet for an hour";
+const QUIET_SAID: &str = "quiet_said";
+const QUIET_SAID_LABEL: &str = "Quiet until I say";
 const UPDATE: &str = "update";
 const LINK: &str = "link";
 const RECONNECT: &str = "reconnect";
@@ -141,9 +146,14 @@ pub(crate) fn link_title(s: &CompanionStatus, open: bool) -> &'static str {
 
 /// The tray icon's tooltip (plan 22, R4): his name and how his brain
 /// stands, as Windows asks a notification icon's to be ("Program name:
-/// status"), with the microphone off or an update ready after.
-pub(crate) fn tip(s: &CompanionStatus, open: bool, muted: bool, update: bool) -> String {
+/// status"), with his quiet and why (R16), the microphone off or an update
+/// ready after.
+pub(crate) fn tip(s: &CompanionStatus, open: bool, quiet: Option<&str>, muted: bool, update: bool) -> String {
     let mut t = format!("Mister Fritz: {}", link_title(s, open));
+    if let Some(why) = quiet {
+        t.push_str(" · ");
+        t.push_str(why);
+    }
     if muted {
         t.push_str(" · microphone off");
     }
@@ -343,7 +353,8 @@ pub fn retip(app: &AppHandle) {
 fn retip_here(app: &AppHandle, may_rebuild: bool) {
     let s = crate::link_here();
     let open = his_window_open(app);
-    let t = tip(&s, open, settings::peek(|s| s.audio.muted), crate::updates::offered().is_some());
+    let quiet = crate::quiet::words();
+    let t = tip(&s, open, quiet.as_deref(), settings::peek(|s| s.audio.muted), crate::updates::offered().is_some());
     if let Some(link) = app.try_state::<LinkItems>() {
         if let Err(e) = link.line.set_text(link_title(&s, open)) {
             tracing::warn!(error = %e, "couldn't say in the tray's menu how his brain stands");
@@ -526,6 +537,36 @@ fn build_mute(app: &AppHandle) -> tauri::Result<Mute> {
     })
 }
 
+/// Quiet for an hour and Quiet until I say, built once and held by every
+/// rebuilt menu: at most one is ticked, and the ticked one ends it.
+struct Hushed {
+    hour: CheckMenuItem<Wry>,
+    said: CheckMenuItem<Wry>,
+}
+
+fn build_quiet(app: &AppHandle) -> tauri::Result<Hushed> {
+    let (hour, said) = crate::quiet::ticks();
+    Ok(Hushed {
+        hour: CheckMenuItemBuilder::with_id(QUIET_HOUR, QUIET_HOUR_LABEL).checked(hour).build(app)?,
+        said: CheckMenuItemBuilder::with_id(QUIET_SAID, QUIET_SAID_LABEL).checked(said).build(app)?,
+    })
+}
+
+/// His quiet changed, or was chosen: its two ticks put where it stands, and
+/// the tooltip said again.
+pub(crate) fn quieted(app: &AppHandle) {
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(quiet) = h.try_state::<Hushed>() {
+            let (hour, said) = crate::quiet::ticks();
+            if let Err(e) = quiet.hour.set_checked(hour).and_then(|()| quiet.said.set_checked(said)) {
+                tracing::warn!(error = %e, "couldn't tick the tray's Quiet");
+            }
+        }
+        retip_here(&h, true);
+    });
+}
+
 /// The Appearance submenu, built once, and its items by id.
 struct Look {
     submenu: Submenu<Wry>,
@@ -643,6 +684,10 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     if let Some(mute) = app.try_state::<Mute>() {
         m = m.item(&mute.item);
     }
+    // His quiet's two, held as it is.
+    if let Some(quiet) = app.try_state::<Hushed>() {
+        m = m.item(&quiet.hour).item(&quiet.said);
+    }
     m = m.separator();
     // The one Appearance submenu: a menu dropped for the next only detaches
     // it (muda removes a child submenu before destroying its parent).
@@ -667,6 +712,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let h = app.clone();
     std::thread::spawn(move || picture_kept(&h, crate::pictures::last().is_some()));
     app.manage(build_mute(app)?);
+    app.manage(build_quiet(app)?);
     app.manage(build_look(app)?);
     app.manage(build_link(app)?);
     let held = menu(app)?;
@@ -808,6 +854,16 @@ fn on_menu_item(app: &AppHandle, id: &str) {
             crate::set_muted(app, !settings::get().audio.muted);
             return;
         }
+        // Each on, or off if it is what is on; both ticks put back where
+        // his quiet stands once it has changed: no rebuild.
+        QUIET_HOUR => {
+            crate::quiet::choose(app, crate::quiet::Pick::Hour);
+            return;
+        }
+        QUIET_SAID => {
+            crate::quiet::choose(app, crate::quiet::Pick::Said);
+            return;
+        }
         // His page asks for its config again and connects anew, as
         // Settings › Brain's Reconnect: what it reports says how it went.
         // The brain Fritz runs, stopped or failed, is restarted instead,
@@ -854,7 +910,7 @@ fn on_menu_item(app: &AppHandle, id: &str) {
 mod tests {
     use super::{
         adrift, again, appearance, appearance_change, down, follows, host_title, items, link_title, marked, out_since,
-        reach, restarts, tip, Reach, ACCENTS, ADRIFT_AFTER, ARRANGE, DOT, RING, ASK, ASK_LABEL, BRAIN, BRAIN_LABEL, HIDE, LIGHT, LINK, LOGS, MOODS, MOTIONS, MUTE, MUTE_LABEL,
+        reach, restarts, tip, Reach, ACCENTS, ADRIFT_AFTER, ARRANGE, DOT, RING, ASK, ASK_LABEL, BRAIN, BRAIN_LABEL, HIDE, LIGHT, LINK, LOGS, MOODS, MOTIONS, MUTE, MUTE_LABEL, QUIET_HOUR, QUIET_HOUR_LABEL, QUIET_SAID, QUIET_SAID_LABEL,
         NEVER_MIND, NEVER_MIND_LABEL, PICTURE, PICTURE_LABEL, QUIT, RECONNECT, RECONNECT_LABEL, RESTART_LABEL, SAID,
         SAID_LABEL, SETTINGS, SHOW, TRAY_ID, UPDATE,
     };
@@ -988,7 +1044,7 @@ mod tests {
     /// another item, or another's for one of them.
     #[test]
     fn every_menu_id_is_unique() {
-        let mut ids: Vec<&str> = vec![ASK, SHOW, HIDE, ARRANGE, TRAY_LOCK_ID, NEVER_MIND, SAID, PICTURE, MUTE, UPDATE, SETTINGS, LOGS, QUIT, TRAY_ID];
+        let mut ids: Vec<&str> = vec![ASK, SHOW, HIDE, ARRANGE, TRAY_LOCK_ID, NEVER_MIND, SAID, PICTURE, MUTE, QUIET_HOUR, QUIET_SAID, UPDATE, SETTINGS, LOGS, QUIT, TRAY_ID];
         ids.extend(appearance(&Theme::default()).iter().flatten().map(|i| i.id));
         let n = ids.len();
         ids.sort_unstable();
@@ -1223,15 +1279,20 @@ mod tests {
         assert_eq!(&Value::Array(words), &fixture["hostWords"]);
         assert_eq!(seen.len(), 14, "{seen:?}");
         let online = link(Link::Online, None, None);
-        assert_eq!(tip(&online, true, false, false), "Mister Fritz: Connected");
-        assert_eq!(tip(&online, true, true, false), "Mister Fritz: Connected · microphone off");
-        assert_eq!(tip(&online, true, false, true), "Mister Fritz: Connected · update ready");
-        assert_eq!(tip(&online, true, true, true), "Mister Fritz: Connected · microphone off · update ready");
+        assert_eq!(tip(&online, true, None, false, false), "Mister Fritz: Connected");
+        assert_eq!(tip(&online, true, None, true, false), "Mister Fritz: Connected · microphone off");
+        assert_eq!(tip(&online, true, None, false, true), "Mister Fritz: Connected · update ready");
+        assert_eq!(tip(&online, true, None, true, true), "Mister Fritz: Connected · microphone off · update ready");
+        let quiet = Some("quiet until 4:05 PM");
+        assert_eq!(tip(&online, true, quiet, false, false), "Mister Fritz: Connected · quiet until 4:05 PM");
+        assert_eq!(tip(&online, true, quiet, true, true), "Mister Fritz: Connected · quiet until 4:05 PM · microphone off · update ready");
         let far = link(Link::Offline, Some(Reason::Unreachable), None);
-        assert_eq!(tip(&far, true, true, true), "Mister Fritz: Can't reach his brain · microphone off · update ready");
+        assert_eq!(tip(&far, true, None, true, true), "Mister Fritz: Can't reach his brain · microphone off · update ready");
         // Windows cuts a notification icon's tooltip at 127 characters.
         for t in &seen {
-            assert!(format!("Mister Fritz: {t} · microphone off · update ready").chars().count() < 128, "{t}");
+            for why in crate::quiet::every_word() {
+                assert!(format!("Mister Fritz: {t} · {why} · microphone off · update ready").chars().count() < 128, "{t} · {why}");
+            }
         }
     }
 
@@ -1413,7 +1474,7 @@ mod tests {
         assert!(here.contains("if may_rebuild && down(&s) != DOWN.load(Ordering::SeqCst) {\n        rebuild(app);\n    }"), "{here}");
         assert!(here.contains("if *last == t {\n        return;\n    }"), "{here}");
         assert!(here.contains("tray.set_tooltip(Some(&t))"), "{here}");
-        assert!(here.contains("let t = tip(&s, open, settings::peek(|s| s.audio.muted), crate::updates::offered().is_some());"), "{here}");
+        assert!(here.contains("let quiet = crate::quiet::words();\n    let t = tip(&s, open, quiet.as_deref(), settings::peek(|s| s.audio.muted), crate::updates::offered().is_some());"), "{here}");
         assert!(body("fn his_window_open(").contains("o.open && o.phase != PhaseName::Closing"), "as push-to-talk has it");
         assert!(body("pub fn retick(").contains("retip(app);"), "the microphone may have changed");
         // Reconnect is Settings › Brain's, or its Restart; Settings › Brain…
@@ -1465,6 +1526,37 @@ mod tests {
         let f = &src[at..at + src[at..].find("\n}\n").unwrap()];
         assert!(f.contains("        MUTE => {\n            crate::set_muted(app, !settings::get().audio.muted);\n            return;\n        }"), "{f}");
         assert!(super::closes_wait(MUTE));
+    }
+
+    /// His quiet (plan 22, R16): the two items built once, ticked as it
+    /// stands, held after Microphone off; a click chooses and rebuilds
+    /// nothing, and both ticks and the tooltip follow on the main thread.
+    #[test]
+    fn his_quiet_is_two_held_ticks_after_the_microphones() {
+        let src = include_str!("tray.rs").replace("\r\n", "\n");
+        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        let body = |sig: &str| {
+            let at = code.find(sig).unwrap_or_else(|| panic!("no {sig}"));
+            &code[at..at + code[at..].find("\n}\n").unwrap()]
+        };
+        let built = body("fn build_quiet(");
+        assert!(built.contains("let (hour, said) = crate::quiet::ticks();"));
+        assert!(built.contains("CheckMenuItemBuilder::with_id(QUIET_HOUR, QUIET_HOUR_LABEL).checked(hour).build(app)?"));
+        assert!(built.contains("CheckMenuItemBuilder::with_id(QUIET_SAID, QUIET_SAID_LABEL).checked(said).build(app)?"));
+        assert_eq!(code.matches("build_quiet(").count(), 2, "its definition, and the one call, in build");
+        let build = body("pub fn build(");
+        assert!(build.find("app.manage(build_quiet(app)?);").unwrap() < build.find("let held = menu(app)?;").unwrap());
+        let menu = body("fn menu(");
+        let held = menu.find("m = m.item(&quiet.hour).item(&quiet.said);").expect("held, appended");
+        assert!(held > menu.find("m = m.item(&mute.item);").unwrap() && held < menu.find("m = m.separator();").unwrap());
+        let click = body("fn on_menu_item(");
+        assert!(click.contains("        QUIET_HOUR => {\n            crate::quiet::choose(app, crate::quiet::Pick::Hour);\n            return;\n        }"));
+        assert!(click.contains("        QUIET_SAID => {\n            crate::quiet::choose(app, crate::quiet::Pick::Said);\n            return;\n        }"));
+        let told = body("pub(crate) fn quieted(");
+        assert!(told.contains("app.run_on_main_thread("));
+        assert!(told.contains("quiet.hour.set_checked(hour).and_then(|()| quiet.said.set_checked(said))"));
+        assert!(told.contains("retip_here(&h, true);"), "the tooltip too");
+        assert_eq!((QUIET_HOUR_LABEL, QUIET_SAID_LABEL), ("Quiet for an hour", "Quiet until I say"));
     }
 
     #[test]

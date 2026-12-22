@@ -35,7 +35,7 @@ export type SigilName =
   | "shield" | "ab" | "bolt" | "wave" | "eye" | "keyboard" | "refresh"
   | "pencil"
   // Fritz's own.
-  | "butler" | "desk" | "calendar" | "inbox" | "weather" | "listening" | "thinking" | "speaking" | "unlinked";
+  | "butler" | "desk" | "calendar" | "inbox" | "weather" | "listening" | "thinking" | "speaking" | "unlinked" | "quiet";
 
 const SIGILS: Record<SigilName, () => JSX.Element> = {
   // ---------- EFFECTS ----------
@@ -479,6 +479,13 @@ const SIGILS: Record<SigilName, () => JSX.Element> = {
       <path d="M11.31 16.57 L8.34 19.54 A2.75 2.75 0 0 1 4.46 15.66 L7.43 12.69" />
       <path d="M12.69 7.43 L15.66 4.46 A2.75 2.75 0 0 1 19.54 8.34 L16.57 11.31" />
       <path d="M7 7 L17 17" />
+    </g>
+  ),
+  // quiet: a small z and a great one: he is to be quiet.
+  quiet: () => (
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4.5 13.5 L10 13.5 L4.5 19.5 L10 19.5" />
+      <path d="M12.5 4.5 L19.5 4.5 L12.5 12.5 L19.5 12.5" />
     </g>
   ),
 };

@@ -50,7 +50,7 @@ import { Voice, type FetchProps } from "./sections/Voice";
 import type { BrainProps } from "./sections/Brain";
 import { openPage } from "./setup";
 import { createSetup } from "./setupStore";
-import { CLICKS_DESC, TOUR_DESC, hookLine, onScreenForTour, orPress, standing } from "./view";
+import { CLICKS_DESC, QUIET_DESC, TOUR_DESC, hookLine, onScreenForTour, orPress, standing } from "./view";
 import type { WizardStep } from "./firstRun";
 import { Wizard, type TourOffer } from "./Wizard";
 import { wearTheme } from "./wear";
@@ -719,6 +719,14 @@ export function App(): JSX.Element {
                   on={settings()?.avatar.clicks ?? false}
                   disabled={!settings()}
                   onChange={(on) => void set("avatar.clicks", on, "change that").then(readHook)}
+                />
+              </Row>
+              <Row title="Quiet when you're busy" desc={QUIET_DESC}>
+                <Toggle
+                  ariaLabel="Quiet when you're busy"
+                  on={settings()?.quiet.withWindows ?? false}
+                  disabled={!settings()}
+                  onChange={(on) => set("quiet.withWindows", on, "change that")}
                 />
               </Row>
               <StartWithWindows {...autostartProps()} />

@@ -631,7 +631,7 @@ describe("his page's hop", () => {
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     const told = of("  hop.tick({", "  });");
     for (const said of ["turn: rehearsal ? rehearsed : (tour.turn ?? turn.turnId),", "live: rehearsal ? true : tour.active || !turn.ended,",
-      'place: rehearsal ? "desk" : tour.active ? tour.place : turn.place,', "show: tour.active,", "motion: motionFactor,",
+      'place: rehearsal ? "desk" : tour.active ? tour.place : quiet ? null : turn.place,', "show: tour.active,", "motion: motionFactor,",
       "canVanish: dissolve !== null,", "vanished,", "whole: dissolve?.whole ?? true,", "doing: director.current,"]) {
       expect(told).toContain(said);
     }

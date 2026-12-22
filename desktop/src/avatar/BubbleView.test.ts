@@ -85,6 +85,9 @@ describe("what the bubble shows of a turn", () => {
     // Plan 22, R13: gathered, they say so; one alone doesn't.
     expect(bubbleText(turn({ ...reminder, gathered: 3 })).note).toBe("While you were away");
     expect(bubbleText(turn({ ...reminder, gathered: 1 })).note).toBeNull();
+    // Plan 22, R16: those that waited for his quiet to end.
+    expect(bubbleText(turn({ ...reminder, gathered: 3, quieted: true })).note).toBe("While I kept quiet");
+    expect(bubbleText(turn({ ...reminder, gathered: 1, quieted: true })).note).toBeNull();
     // Plan 22, R33: that they came, then where they were kept.
     expect(bubbleText(turn({ pictures: 1 })).note).toBe("1 picture came with this");
     expect(bubbleText(turn({ pictures: 1, kept: 1 })).note).toBe("1 picture, kept in Pictures › Mister Fritz");
@@ -327,6 +330,22 @@ describe("the signs over his head", () => {
     }
   });
 
+  it("say he is to be quiet, last of the three, the row centred still", () => {
+    const { b, q } = mount();
+    const corner = q(".bubble-signs");
+    b.paint(turn(), HIDDEN, HEAD, VIEW, { quiet: true });
+    expect(shown(b.signs)).toEqual(["sign sign-quiet"]);
+    expect(b.signs.style.left).toBe(`${HEAD.x - SIGN_SIZE / 2}px`);
+    b.paint(turn(), HIDDEN, HEAD, VIEW, { quiet: true, muted: true, adrift: true });
+    expect(shown(b.signs)).toEqual(["sign sign-adrift", "sign sign-muted", "sign sign-quiet"]);
+    expect(b.signs.style.left).toBe(`${HEAD.x - 1.5 * SIGN_SIZE - SIGN_GAP}px`);
+    b.paint(turn(), SHOWN, HEAD, VIEW, { quiet: true, muted: false });
+    expect(shown(corner)).toEqual(["sign sign-quiet"]);
+    b.paint(turn(), SHOWN, HEAD, VIEW, { quiet: false });
+    expect(corner.style.display).toBe("none");
+    for (const at of [b.signs, corner]) expect(at.querySelectorAll(".sign-quiet svg path")).toHaveLength(2);
+  });
+
   it("follow his head on their own, kept inside the window as the bubble is", () => {
     const { b } = mount();
     b.paint(turn(), HIDDEN, HEAD, VIEW, { muted: true });
@@ -345,7 +364,7 @@ describe("the signs over his head", () => {
     const { b, q } = mount();
     for (const sign of [b.signs, q(".bubble-signs")]) {
       expect(sign.textContent).toBe("");
-      expect([...sign.querySelectorAll("svg")].map((s) => s.getAttribute("aria-hidden"))).toEqual(["true", "true"]);
+      expect([...sign.querySelectorAll("svg")].map((s) => s.getAttribute("aria-hidden"))).toEqual(["true", "true", "true"]);
       expect(sign.querySelector("button, a, input, [tabindex]")).toBeNull();
     }
   });

@@ -10,6 +10,7 @@
     "reload": "avatar:reload",
     "neverMind": "avatar:never-mind",
     "away": "avatar:away",
+    "quiet": "avatar:quiet",
     "refused": "avatar:refused",
     "greet": "avatar:greet",
     "loaded": "avatar:loaded",
@@ -580,6 +581,10 @@
     },
     "avatarAway": {
       "name": "avatar_away",
+      "args": []
+    },
+    "avatarQuiet": {
+      "name": "avatar_quiet",
       "args": []
     },
     "avatarPictures": {
