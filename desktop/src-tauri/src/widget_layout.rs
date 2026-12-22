@@ -89,6 +89,10 @@ pub struct View {
     pub work: Option<Work>,
     /// Null when `work` is.
     pub page: Option<Page>,
+    /// How much of the work area, from its left, the desktop's icons take,
+    /// in physical pixels (`desktop_icons`): a card that hasn't been placed
+    /// starts after them.
+    pub icons: i32,
     /// The cards the scene draws, as it last measured them; none before it
     /// has (a card not drawn yet has none either).
     pub sizes: Sizes,
@@ -204,14 +208,14 @@ pub fn fits(on: (Work, Page), now: (Work, Page)) -> bool {
 /// primary monitor now; a report measured on another (made while the
 /// screen changed, or before the study scene was turned off and the
 /// primary changed) is none of its, since a size is a share of the screen
-/// it was measured on. Pure.
-fn view_of(reports: &BTreeMap<String, Report>, monitors: &[workerw::Monitor]) -> View {
+/// it was measured on. `icons` wide, the desktop's icons there. Pure.
+fn view_of(reports: &BTreeMap<String, Report>, monitors: &[workerw::Monitor], icons: i32) -> View {
     let primary = primary_of(monitors);
     let sizes = primary
         .and_then(|now| reports.values().filter(|r| fits(r.on, now)).max_by_key(|r| r.n))
         .map(|r| r.sizes.clone())
         .unwrap_or_default();
-    View { work: primary.map(|p| p.0), page: primary.map(|p| p.1), sizes }
+    View { work: primary.map(|p| p.0), page: primary.map(|p| p.1), icons: if primary.is_some() { icons } else { 0 }, sizes }
 }
 
 /// Keep page `label`'s newest report, checked, measured on `on`; if what
@@ -223,7 +227,7 @@ pub fn keep_on(
     sizes: Sizes,
     rects: Rects,
     on: Measured,
-    monitors: &[workerw::Monitor],
+    (monitors, icons): (&[workerw::Monitor], i32),
     tell: impl FnOnce(&View),
 ) -> Result<(), String> {
     if let Some(why) = sizes_problem(&sizes).or_else(|| rects_problem(&rects, &sizes)) {
@@ -240,7 +244,7 @@ pub fn keep_on(
             k.reports.remove(&l);
         }
     }
-    let now = view_of(&k.reports, monitors);
+    let now = view_of(&k.reports, monitors, icons);
     if k.told.as_ref() != Some(&now) {
         tell(&now);
         k.told = Some(now);
@@ -248,9 +252,17 @@ pub fn keep_on(
     Ok(())
 }
 
+/// Windows' monitors now, and how much of the primary the icons take.
+fn screens() -> (Vec<workerw::Monitor>, i32) {
+    let monitors = workerw::monitors();
+    let icons = primary_monitor(&monitors).map_or(0, crate::desktop_icons::on);
+    (monitors, icons)
+}
+
 /// `keep_on` with Windows' monitors now.
 pub fn keep(label: &str, sizes: Sizes, rects: Rects, on: Measured, tell: impl FnOnce(&View)) -> Result<(), String> {
-    keep_on(label, sizes, rects, on, &workerw::monitors(), tell)
+    let (monitors, icons) = screens();
+    keep_on(label, sizes, rects, on, (&monitors, icons), tell)
 }
 
 /// Why Fritz can't go to a card, for the log.
@@ -312,9 +324,9 @@ pub fn card_now(label: &str, name: &str, origin: (i32, i32), primary: workerw::M
 /// What Settings › Layout shows now, for Settings, which then has it (so a
 /// report is told it only when it is something else).
 pub fn look() -> View {
-    let monitors = workerw::monitors();
+    let (monitors, icons) = screens();
     let mut k = kept();
-    let now = view_of(&k.reports, &monitors);
+    let now = view_of(&k.reports, &monitors, icons);
     k.told = Some(now.clone());
     now
 }
@@ -391,14 +403,14 @@ mod tests {
         let two = [monitor(0, 1032, 96, false), monitor(1920, 1040, 144, true)];
         let mut heard: Vec<View> = Vec::new();
         let a = sizes(&[("clock", 4.0, 7.0)]);
-        keep_on("wallpaper-0-1", a.clone(), Rects::new(), on(&one[0]), &one, |v| heard.push(v.clone())).unwrap();
+        keep_on("wallpaper-0-1", a.clone(), Rects::new(), on(&one[0]), (&one, 0), |v| heard.push(v.clone())).unwrap();
         assert_eq!(heard.len(), 1);
         assert_eq!((heard[0].work, heard[0].sizes.clone()), (Some(Work { width: 1920, height: 1032 }), a.clone()));
-        keep_on("wallpaper-0-1", a.clone(), Rects::new(), on(&one[0]), &one, |_| panic!("the same again, told")).unwrap();
-        assert!(keep_on("wallpaper-0-1", sizes(&[("clock", 4.0, 0.0)]), Rects::new(), on(&one[0]), &one, |_| panic!("a refusal told")).is_err());
+        keep_on("wallpaper-0-1", a.clone(), Rects::new(), on(&one[0]), (&one, 0), |_| panic!("the same again, told")).unwrap();
+        assert!(keep_on("wallpaper-0-1", sizes(&[("clock", 4.0, 0.0)]), Rects::new(), on(&one[0]), (&one, 0), |_| panic!("a refusal told")).is_err());
         let bad = Measured { width: 0, ..on(&one[0]) };
-        assert!(keep_on("wallpaper-0-1", a.clone(), Rects::new(), bad, &one, |_| panic!("a refusal told")).is_err());
-        assert!(keep_on("wallpaper-0-2", a.clone(), Rects::new(), bad, &one, |_| panic!("a refusal told")).is_err());
+        assert!(keep_on("wallpaper-0-1", a.clone(), Rects::new(), bad, (&one, 0), |_| panic!("a refusal told")).is_err());
+        assert!(keep_on("wallpaper-0-2", a.clone(), Rects::new(), bad, (&one, 0), |_| panic!("a refusal told")).is_err());
         {
             let k = kept();
             assert_eq!(k.reports["wallpaper-0-1"].sizes, a, "a refusal keeps what was");
@@ -406,24 +418,27 @@ mod tests {
         }
         // The primary changes: the first page's report was measured on the
         // old one, so on the new it shows nothing, and that is told.
-        keep_on("wallpaper-0-1", a.clone(), Rects::new(), on(&one[0]), &two, |v| heard.push(v.clone())).unwrap();
+        keep_on("wallpaper-0-1", a.clone(), Rects::new(), on(&one[0]), (&two, 0), |v| heard.push(v.clone())).unwrap();
         assert_eq!(heard.last().unwrap().work, Some(Work { width: 1920, height: 1040 }));
         assert!(heard.last().unwrap().sizes.is_empty());
         // The new primary's page reports: its sizes are shown.
         let b = sizes(&[("clock", 4.0, 7.0), ("desk", 9.0, 12.0)]);
-        keep_on("wallpaper-1-1", b.clone(), Rects::new(), on(&two[1]), &two, |v| heard.push(v.clone())).unwrap();
+        keep_on("wallpaper-1-1", b.clone(), Rects::new(), on(&two[1]), (&two, 0), |v| heard.push(v.clone())).unwrap();
         assert_eq!(heard.last().unwrap().sizes, b);
         // The old page's late report, measured on the old primary, changes nothing.
-        keep_on("wallpaper-0-1", sizes(&[("clock", 9.0, 9.0)]), Rects::new(), on(&one[0]), &two, |_| panic!("an old screen's report told")).unwrap();
-        keep_on("wallpaper-1-1", sizes(&[]), Rects::new(), on(&two[1]), &two, |v| heard.push(v.clone())).unwrap();
+        keep_on("wallpaper-0-1", sizes(&[("clock", 9.0, 9.0)]), Rects::new(), on(&one[0]), (&two, 0), |_| panic!("an old screen's report told")).unwrap();
+        keep_on("wallpaper-1-1", sizes(&[]), Rects::new(), on(&two[1]), (&two, 0), |v| heard.push(v.clone())).unwrap();
         assert!(heard.last().unwrap().sizes.is_empty(), "a card no longer drawn has none");
         assert_eq!(heard.len(), 4);
+        // The same report, with another column of icons there.
+        keep_on("wallpaper-1-1", sizes(&[]), Rects::new(), on(&two[1]), (&two, 114), |v| heard.push(v.clone())).unwrap();
+        assert_eq!((heard.len(), heard.last().unwrap().icons), (5, 114));
         // What Settings asked for is what it has: on these monitors, the
         // first page's report is shown, and a report saying so isn't told.
-        let looked = view_of(&kept().reports, &one);
+        let looked = view_of(&kept().reports, &one, 0);
         kept().told = Some(looked.clone());
         assert_eq!(looked.sizes, sizes(&[("clock", 9.0, 9.0)]));
-        keep_on("wallpaper-0-1", sizes(&[("clock", 9.0, 9.0)]), Rects::new(), on(&one[0]), &one, |_| panic!("what Settings has, told")).unwrap();
+        keep_on("wallpaper-0-1", sizes(&[("clock", 9.0, 9.0)]), Rects::new(), on(&one[0]), (&one, 0), |_| panic!("what Settings has, told")).unwrap();
         // No more than PAGES_KEPT pages are kept, the oldest going first:
         // wallpaper-1-1 is now the oldest, though wallpaper-0-1 comes first
         // by its label.
@@ -432,7 +447,7 @@ mod tests {
         let older = kept().reports["wallpaper-1-1"].n;
         assert!(newer > older);
         for i in 0..PAGES_KEPT - 1 {
-            keep_on(&format!("wallpaper-9-{i}"), a.clone(), Rects::new(), on(&one[0]), &one, |_| {}).unwrap();
+            keep_on(&format!("wallpaper-9-{i}"), a.clone(), Rects::new(), on(&one[0]), (&one, 0), |_| {}).unwrap();
         }
         let k = kept();
         assert_eq!(k.reports.len(), PAGES_KEPT);
@@ -490,17 +505,17 @@ mod tests {
         let mut heard = 0;
         let first = rects(&[("clock", rect(10, 20, 160, 100))]);
         let moved = rects(&[("clock", rect(600, 450, 826, 570))]);
-        keep_on("wallpaper-0-1", a.clone(), first, on(&one[0]), &one, |_| heard += 1).unwrap();
-        keep_on("wallpaper-0-1", a.clone(), moved.clone(), on(&one[0]), &one, |_| heard += 1).unwrap();
+        keep_on("wallpaper-0-1", a.clone(), first, on(&one[0]), (&one, 0), |_| heard += 1).unwrap();
+        keep_on("wallpaper-0-1", a.clone(), moved.clone(), on(&one[0]), (&one, 0), |_| heard += 1).unwrap();
         assert_eq!(heard, 1, "moved: kept, not told");
         assert_eq!(kept().reports["wallpaper-0-1"].rects, moved);
         let refused =
-            keep_on("wallpaper-0-1", a.clone(), rects(&[("desk", rect(0, 0, 1, 1))]), on(&one[0]), &one, |_| panic!("a refusal told"));
+            keep_on("wallpaper-0-1", a.clone(), rects(&[("desk", rect(0, 0, 1, 1))]), on(&one[0]), (&one, 0), |_| panic!("a refusal told"));
         assert_eq!(refused, Err("a place for the desk, with no size".to_owned()));
         assert_eq!(kept().reports["wallpaper-0-1"].rects, moved, "a refusal keeps what was");
         // A bad size is refused before its places are looked at.
         let refused =
-            keep_on("wallpaper-0-1", sizes(&[("dock", 1.0, 1.0)]), rects(&[("dock", rect(0, 0, 1, 1))]), on(&one[0]), &one, |_| {});
+            keep_on("wallpaper-0-1", sizes(&[("dock", 1.0, 1.0)]), rects(&[("dock", rect(0, 0, 1, 1))]), on(&one[0]), (&one, 0), |_| {});
         assert_eq!(refused, Err("a size for something that isn't a widget".to_owned()));
     }
 
@@ -583,10 +598,11 @@ mod tests {
         let other_area = [monitor(0, 1040, 96, true)];
         let a = sizes(&[("clock", 4.0, 7.0)]);
         let kept_one = reports(&[("p", &a, on(&one[0]), 1)]);
-        assert_eq!(view_of(&kept_one, &one).sizes, a);
-        assert!(view_of(&kept_one, &other_dpi).sizes.is_empty());
-        assert!(view_of(&kept_one, &other_area).sizes.is_empty());
-        assert!(view_of(&kept_one, &[]).sizes.is_empty(), "no monitor");
+        assert_eq!(view_of(&kept_one, &one, 0).sizes, a);
+        assert!(view_of(&kept_one, &other_dpi, 0).sizes.is_empty());
+        assert!(view_of(&kept_one, &other_area, 0).sizes.is_empty());
+        assert!(view_of(&kept_one, &[], 0).sizes.is_empty(), "no monitor");
+        assert_eq!((view_of(&kept_one, &one, 76).icons, view_of(&kept_one, &[], 76).icons), (76, 0));
         // 1366x768 at 125%: the page is 614 CSS pixels tall, not 614.4.
         let small = workerw::Monitor {
             bounds: Bounds { left: 0, top: 0, right: 1366, bottom: 768 },
@@ -595,17 +611,17 @@ mod tests {
             primary: true,
         };
         let rounded = Measured { width: 1366, height: 728, page_height: 614.0, dpr: 1.25 };
-        assert_eq!(view_of(&reports(&[("p", &a, rounded, 1)]), &[small]).sizes, a);
+        assert_eq!(view_of(&reports(&[("p", &a, rounded, 1)]), &[small], 0).sizes, a);
         let far = Measured { page_height: 612.0, ..rounded };
-        assert!(view_of(&reports(&[("p", &a, far, 1)]), &[small]).sizes.is_empty());
+        assert!(view_of(&reports(&[("p", &a, far, 1)]), &[small], 0).sizes.is_empty());
         let scaled = Measured { dpr: 1.5, ..rounded };
-        assert!(view_of(&reports(&[("p", &a, scaled, 1)]), &[small]).sizes.is_empty());
+        assert!(view_of(&reports(&[("p", &a, scaled, 1)]), &[small], 0).sizes.is_empty());
         // Of two reports measured on the primary, the newer.
         let b = sizes(&[("desk", 9.0, 9.0)]);
         let two = reports(&[("p", &a, on(&one[0]), 1), ("q", &b, on(&one[0]), 2)]);
-        assert_eq!(view_of(&two, &one).sizes, b);
+        assert_eq!(view_of(&two, &one, 0).sizes, b);
         let two = reports(&[("p", &a, on(&one[0]), 2), ("q", &b, on(&one[0]), 1)]);
-        assert_eq!(view_of(&two, &one).sizes, a);
+        assert_eq!(view_of(&two, &one, 0).sizes, a);
     }
 
     #[test]
@@ -638,7 +654,7 @@ mod tests {
         assert_eq!((work, page), (Work { width: 1920, height: 1040 }, Page { height: 1080.0, dpr: 1.0 }), "none primary");
         assert_eq!(primary_of(&[]), None);
         assert_eq!(primary_of(&[monitor(0, 0, 96, true)]), None, "no area");
-        let none = view_of(&BTreeMap::new(), &[]);
+        let none = view_of(&BTreeMap::new(), &[], 0);
         assert_eq!((none.work, none.page), (None, None));
     }
 
@@ -652,12 +668,13 @@ mod tests {
         let view = View {
             work: Some(Work { width: 3840, height: 2352 }),
             page: Some(Page { height: 1200.0, dpr: 2.0 }),
+            icons: 152,
             sizes: sizes(&[("clock", 4.5, 8.25), ("desk", 9.75, 13.5)]),
         };
         assert_eq!(&serde_json::to_value(&view).unwrap(), sample);
         assert_eq!(
-            serde_json::to_value(View { work: None, page: None, sizes: BTreeMap::new() }).unwrap(),
-            json!({"work": null, "page": null, "sizes": {}})
+            serde_json::to_value(View { work: None, page: None, icons: 0, sizes: BTreeMap::new() }).unwrap(),
+            json!({"work": null, "page": null, "icons": 0, "sizes": {}})
         );
     }
 }

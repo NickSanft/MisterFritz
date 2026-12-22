@@ -13,17 +13,17 @@ const AT = { x: 40, y: 12.5, scale: 1.25 };
 describe("Settings › Layout's arithmetic", () => {
   it("sizes a chip as the scene measured its card, or by its usual size as the scene would draw it", () => {
     // 1920x1080 at 150%: a page 720 CSS pixels tall, a work area 1008 high.
-    const laptop = { work: { width: 1920, height: 1008 }, page: { height: 720, dpr: 1.5 }, sizes: { desk: { w: 9.75, h: 13.5 } } };
+    const laptop = { work: { width: 1920, height: 1008 }, page: { height: 720, dpr: 1.5 }, icons: 0, sizes: { desk: { w: 9.75, h: 13.5 } } };
     expect(sizeAt("desk", laptop)).toEqual({ w: 9.75, h: 13.5 });
     // Unmeasured: its usual pixels, as measure.ts would measure them there.
     const work = { x: 0, y: 0, width: 1920, height: 1008 };
     expect(sizeAt("clock", laptop)).toEqual(sizeOf(USUAL_PX.clock, work, 1.5, 720));
     expect(sizeAt("clock", laptop)).toEqual({ w: 15.63, h: 12.05 });
     // 3840x2400 at 200%: a page 1200 tall, so the monitor's own scale is 1.25.
-    const big = { work: { width: 3840, height: 2352 }, page: { height: 1200, dpr: 2 }, sizes: {} };
+    const big = { work: { width: 3840, height: 2352 }, page: { height: 1200, dpr: 2 }, icons: 0, sizes: {} };
     expect(sizeAt("weather", big)).toEqual({ w: 17.32, h: 13.07 });
     // No monitor known: as on a 16:10 screen 960 CSS pixels tall.
-    const none = sizeAt("desk", { work: null, page: null, sizes: {} });
+    const none = sizeAt("desk", { work: null, page: null, icons: 0, sizes: {} });
     expect(none.w).toBeCloseTo((USUAL_PX.desk.width / 960 / USUAL_ASPECT) * 100, 9);
     expect(none.h).toBeCloseTo((USUAL_PX.desk.height / 960) * 100, 9);
     expect(sizeAt("desk", null)).toEqual(none);
@@ -40,7 +40,7 @@ describe("Settings › Layout's arithmetic", () => {
   });
 
   it("keeps a card on the screen by the larger of its size and its usual one", () => {
-    const big = { work: { width: 3840, height: 2352 }, page: { height: 1200, dpr: 2 }, sizes: { clock: { w: 30, h: 2 } } };
+    const big = { work: { width: 3840, height: 2352 }, page: { height: 1200, dpr: 2 }, icons: 0, sizes: { clock: { w: 30, h: 2 } } };
     // The clock measured wide and short: its width as measured, its height its usual.
     const usual = sizeAt("clock", { ...big, sizes: {} });
     expect(roomOf("clock", big)).toEqual({ w: 30, h: usual.h });

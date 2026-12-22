@@ -18,7 +18,7 @@ import { For, Show, onCleanup, type JSX } from "solid-js";
 import { isWidgetPayload, type WidgetPayloads } from "../../shared/protocol";
 import { Sigil } from "../../divora/sigils/Sigil";
 import type { Screen } from "../screen";
-import { WIDGETS, cssPlace, placeOf, type Place, type WidgetName } from "./layout";
+import { WIDGETS, cssPlace, firstPlaces, placeOf, type Place, type WidgetName } from "./layout";
 import {
   agendaText, asOfText, awayText, clockText, deskEmptyText, deskNoteText, deskText, inboxText, weatherText, type ClockFormat,
 } from "./text";
@@ -109,7 +109,8 @@ function awayOn(w: WidgetsProps, name: WidgetName): string | null {
 function Card(props: { name: WidgetName; widgets: WidgetsProps; children: JSX.Element }): JSX.Element {
   const at = () => {
     const w = props.widgets;
-    return cssPlace(placeOf(props.name, w.saved), w.screen!.work, w.dpr, w.height);
+    const { work, icons } = w.screen!;
+    return cssPlace(placeOf(props.name, w.saved, firstPlaces(work.width, icons, w.dpr, w.height)), work, w.dpr, w.height);
   };
   onCleanup(() => props.widgets.cardAt?.(props.name, null));
   return (

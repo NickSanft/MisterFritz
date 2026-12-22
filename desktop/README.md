@@ -1069,7 +1069,20 @@ the left of the screen until you move them (the clock, the weather and his
 desk down the first, your agenda and inbox down the second, apart and
 clear of him and his circle at his first spot on a landscape main screen
 1280 CSS pixels wide or more; on a narrower one, such as 1920x1080 at 175%
-or 1366x768 at 125%, or one on its side, move them where you want them);
+or 1366x768 at 125%, or one on its side, move them where you want them).
+Your desktop's icons draw over the study, so the first column starts past
+them, and the second makes way as far as leaves him his room: past one
+column of icons on such a screen of 16:10 or wider with the taskbar at its
+foot, and past three on one from 1440 across; with more, or on a squarer
+one, the cards go as far as there is room and the rest of the icons are
+over them. How many columns there are is worked out from how many icons
+Windows has and how far apart
+([`desktop_icons.rs`](src-tauri/src/desktop_icons.rs), which asks Explorer
+for those two numbers and whether they are shown, every half a minute), as
+they fill the screen from the left; where each one is isn't asked, so if
+yours are elsewhere, move the cards. A card moves off a new column of
+icons, and not back as they are deleted until he is started again. One you
+have placed stays where you put it;
 wherever the cards are, his circle keeps its nodes clear of them: where
 they would be with no cards while that is clear, else on a stretch of the
 ring clear of the cards, as long as one has room for them all apart (else

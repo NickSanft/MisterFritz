@@ -5,7 +5,8 @@
  * the taskbar), in percent, and a scale; a widget with no saved place has
  * a default, in two columns at the left, away from Fritz's corner: the
  * clock, the weather and his desk down the first, the owner's agenda and
- * inbox down the second. The size of
+ * inbox down the second, the first clear of the desktop's icons, which
+ * draw over the scene (`firstPlaces`; plan 22, R6). The size of
  * everything follows the monitor's height as well (`uiScale`): on one
  * taller than 960 CSS pixels a widget is the same share of it as on one of
  * 960, up to 2.2 times its size (2112 pixels); on a shorter one it keeps
@@ -39,9 +40,10 @@ export interface Place {
   scale: number;
 }
 
-/** Where each sits until the owner moves it: far enough apart that the
- * cards don't meet on a short screen, and clear of him and his circle on
- * a landscape one 1280 CSS pixels wide (layout.test.ts). */
+/** Where each sits until the owner moves it, on a desktop with no icons
+ * (`firstPlaces` moves them across to clear those): far enough apart that
+ * the cards don't meet on a short screen, and clear of him and his circle
+ * on a landscape one 1280 CSS pixels wide (layout.test.ts). */
 export const DEFAULTS: Readonly<Record<WidgetName, Place>> = {
   clock: { x: 3, y: 3, scale: 1 },
   weather: { x: 3, y: 22, scale: 1 },
@@ -49,6 +51,41 @@ export const DEFAULTS: Readonly<Record<WidgetName, Place>> = {
   agenda: { x: 30, y: 3, scale: 1 },
   inbox: { x: 30, y: 38, scale: 1 },
 };
+
+/** The first column's cards and the second's. */
+const FIRST: readonly WidgetName[] = ["clock", "weather", "desk"];
+/** A card at its widest (widgets.css's max-width), and the least it is kept
+ * from the icons and from the next column, in CSS pixels at the monitor's
+ * scale. */
+const CARD_PX = 300;
+const GAP_PX = 8;
+/** What the second column leaves free at the screen's right, from its left
+ * edge, in the same pixels: its own width, and his first spot and his
+ * circle's (layout.test.ts holds it to them). */
+const REST_PX = 894;
+
+/** Where each sits until the owner moves it, on a work area `width` across
+ * whose first `icons` the desktop's icons take (both in physical pixels),
+ * with the page's `dpr` and height: `DEFAULTS`, the first column moved
+ * across past the icons and the second as far as that needs, but no nearer
+ * him. More icons than that leaves room for are under the cards still, as
+ * is a screen too narrow for the two columns and him. Pure. */
+export function firstPlaces(width: number, icons: number, dpr: number, pageHeight: number): Readonly<Record<WidgetName, Place>> {
+  if (!(width > 0) || !(icons > 0)) return DEFAULTS;
+  const px = uiScale(pageHeight) * (Number.isFinite(dpr) && dpr > 0 ? dpr : 1);
+  const [one, two] = [DEFAULTS.clock.x, DEFAULTS.agenda.x];
+  // In tenths of a percent, as the editor keeps a place: a card is put past
+  // what it clears, and short of what it must leave.
+  const past = (v: number) => Math.ceil((v / width) * 1000 - 1e-6) / 10;
+  const short = (v: number) => Math.floor((v / width) * 1000 + 1e-6) / 10;
+  const column = (CARD_PX + GAP_PX) * px;
+  const last = Math.max(two, short(width - REST_PX * px));
+  const x1 = Math.max(one, Math.min(past(icons + GAP_PX * px), short((last * width) / 100 - column)));
+  const x2 = Math.max(two, Math.min(last, past((x1 * width) / 100 + column)));
+  return Object.fromEntries(
+    WIDGETS.map((n) => [n, { ...DEFAULTS[n], x: FIRST.includes(n) ? x1 : x2 }]),
+  ) as Record<WidgetName, Place>;
+}
 
 /** A widget's own scale, on top of the monitor's: at least and at most. */
 export const MIN_SCALE = 0.5;
@@ -79,9 +116,13 @@ export function savedLayout(settings: unknown): Partial<Record<WidgetName, Place
 
 /** Where widget `name` sits: its saved place, kept on the work area (its
  * corner from 0 to 99 percent, its scale within bounds), else its
- * default. Pure. */
-export function placeOf(name: WidgetName, saved: Partial<Record<WidgetName, Place>>): Place {
-  const p = saved[name] ?? DEFAULTS[name];
+ * `first` place. Pure. */
+export function placeOf(
+  name: WidgetName,
+  saved: Partial<Record<WidgetName, Place>>,
+  first: Readonly<Record<WidgetName, Place>> = DEFAULTS,
+): Place {
+  const p = saved[name] ?? first[name];
   return { x: clamp(p.x, 0, PLACE_MAX), y: clamp(p.y, 0, PLACE_MAX), scale: clamp(p.scale, MIN_SCALE, MAX_SCALE) };
 }
 

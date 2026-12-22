@@ -21,7 +21,7 @@ describe("the widgets' state on the page", () => {
   it("lets go of one the brain no longer feeds: its card goes, and no word of it from before comes back", () => {
     const el = document.createElement("div");
     const w = mountWidgets(el);
-    w.setScreen({ primary: true, work: { x: 0, y: 0, width: 1920, height: 1080 } });
+    w.setScreen({ primary: true, work: { x: 0, y: 0, width: 1920, height: 1080 }, icons: 0 });
     w.setView(1, 1080);
     const INBOX = { unread: 2, more: false, subjects: ["Tea", "Post"] };
     w.hear("inbox", INBOX, 1_000);
@@ -49,7 +49,7 @@ describe("the widgets' state on the page", () => {
     w.hear("clock", CLOCK, 0);
     w.setLit({ clock: true });
     expect(el.querySelectorAll(".widget")).toHaveLength(0);
-    w.setScreen({ primary: true, work: { x: 0, y: 0, width: 1920, height: 1080 } });
+    w.setScreen({ primary: true, work: { x: 0, y: 0, width: 1920, height: 1080 }, icons: 0 });
     w.setView(1, 1080);
     expect(el.querySelectorAll(".widget")).toHaveLength(1);
     w.setFormat({ locale: "en-US", hour12: false });
@@ -68,7 +68,7 @@ describe("the widgets' state on the page", () => {
     w.forget("desk", 1);
     w.setSaved({ clock: { x: 50, y: 50, scale: 1 } });
     expect(el.querySelector<HTMLElement>(".widget")!.style.left).toBe("960px");
-    w.setScreen({ primary: false, work: { x: 0, y: 0, width: 1920, height: 1080 } });
+    w.setScreen({ primary: false, work: { x: 0, y: 0, width: 1920, height: 1080 }, icons: 0 });
     expect(el.querySelectorAll(".widget")).toHaveLength(0);
   });
 });
@@ -152,7 +152,7 @@ describe("the cards' sizes, for Settings › Layout", () => {
       w.setSaved({ clock: { x: 3, y: 3, scale: 2 } });
       w.hear("clock", CLOCK, 0);
       w.setView(1, 1080);
-      w.setScreen({ primary: true, work: WORK });
+      w.setScreen({ primary: true, work: WORK, icons: 0 });
       expect(told).toEqual([{ clock: { w: 8.81, h: 8.72 } }]);
     } finally {
       HTMLElement.prototype.getBoundingClientRect = was;
@@ -174,7 +174,7 @@ describe("the cards' sizes, for Settings › Layout", () => {
       const w = mountWidgets(el, async (s) => told.push(s));
       w.hear("clock", CLOCK, 0);
       w.setView(1, 1080);
-      w.setScreen({ primary: true, work: WORK });
+      w.setScreen({ primary: true, work: WORK, icons: 0 });
       expect(told).toEqual([{ clock: { w: 8.79, h: 8.72 } }]);
       await answered();
       // Sized up after it was drawn: the same card, no new size.
@@ -196,7 +196,7 @@ describe("the cards' sizes, for Settings › Layout", () => {
       const w = mountWidgets(el, async (s) => told.push(s));
       w.hear("clock", CLOCK, 0);
       w.setView(1, 1080);
-      w.setScreen({ primary: true, work: WORK });
+      w.setScreen({ primary: true, work: WORK, icons: 0 });
       // Drawn: watched, and its size said (1080 tall: the monitor's scale is 1.125).
       expect(t.observed.size).toBe(1);
       expect(told).toEqual([{ clock: { w: 8.79, h: 8.72 } }]);
@@ -235,11 +235,11 @@ describe("the cards' sizes, for Settings › Layout", () => {
       await answered();
       // No longer the primary: nothing is drawn, watched or said.
       const before = told.length;
-      w.setScreen({ primary: false, work: WORK });
+      w.setScreen({ primary: false, work: WORK, icons: 0 });
       expect(t.observed.size).toBe(0);
       expect(told).toHaveLength(before);
       // The primary again: said again, though it is what was said before.
-      w.setScreen({ primary: true, work: WORK });
+      w.setScreen({ primary: true, work: WORK, icons: 0 });
       expect(told.at(-1)).toEqual({ clock: { w: 21.09, h: 17.44 }, desk: { w: 35.16, h: 30.52 } });
       expect(told).toHaveLength(before + 1);
     } finally {
@@ -262,7 +262,7 @@ describe("the cards' sizes, for Settings › Layout", () => {
       const w = mountWidgets(el, async (s, r) => told.push([s, r]));
       w.hear("clock", CLOCK, 0);
       w.setView(1.5, 1080);
-      w.setScreen({ primary: true, work: WORK });
+      w.setScreen({ primary: true, work: WORK, icons: 0 });
       expect(told).toHaveLength(1);
       expect(told[0]![1]).toEqual({ clock: { left: 150, top: 75, right: 376, bottom: 196 } });
       await answered();
@@ -301,7 +301,7 @@ describe("the cards' sizes, for Settings › Layout", () => {
       });
       w.hear("clock", CLOCK, 0);
       w.setView(1, 1080);
-      w.setScreen({ primary: true, work: WORK });
+      w.setScreen({ primary: true, work: WORK, icons: 0 });
       expect(told).toHaveLength(1);
       // Two changes while it is out: neither sent yet.
       t.sizes.clock = [170, 80];
@@ -336,18 +336,24 @@ describe("the cards' sizes, for Settings › Layout", () => {
         screens.push(on);
       });
       w.setView(1, 1080);
-      w.setScreen({ primary: true, work: WORK });
+      w.setScreen({ primary: true, work: WORK, icons: 0 });
       expect(told).toEqual([{}]);
       // With the screen it was measured on, for the shell to keep it by.
       expect(screens).toEqual([{ width: 1920, height: 1032, pageHeight: 1080, dpr: 1 }]);
       await answered();
       // The taskbar moves: the same nothing, on another work area.
-      w.setScreen({ primary: true, work: { ...WORK, height: 1000 } });
+      w.setScreen({ primary: true, work: { ...WORK, height: 1000 }, icons: 0 });
       expect(told).toEqual([{}, {}]);
       expect(screens[1]).toEqual({ width: 1920, height: 1000, pageHeight: 1080, dpr: 1 });
       await answered();
-      w.setScreen({ primary: true, work: { ...WORK, height: 1000 } });
+      w.setScreen({ primary: true, work: { ...WORK, height: 1000 }, icons: 0 });
       expect(told, "the same screen again: nothing new").toHaveLength(2);
+      // Another column of icons there: Settings hears of it as a report
+      // comes, whether or not a card moved.
+      await answered();
+      w.setScreen({ primary: true, work: { ...WORK, height: 1000 }, icons: 76 });
+      expect(told).toHaveLength(3);
+      expect(Object.keys(screens[2] as object), "which the shell knows for itself").not.toContain("icons");
     } finally {
       t.restore();
     }
@@ -361,7 +367,7 @@ describe("the cards' sizes, for Settings › Layout", () => {
       const w = mountWidgets(el, () => (n += 1) === 1 ? Promise.reject(new Error("not yet")) : Promise.resolve());
       w.hear("clock", CLOCK, 0);
       w.setView(1, 1080);
-      w.setScreen({ primary: true, work: WORK });
+      w.setScreen({ primary: true, work: WORK, icons: 0 });
       expect(n).toBe(1);
       await answered();
       t.fire();
@@ -380,7 +386,7 @@ describe("the cards' sizes, for Settings › Layout", () => {
       const el = document.createElement("div");
       const w = mountWidgets(el);
       w.hear("clock", CLOCK, 0);
-      w.setScreen({ primary: true, work: WORK });
+      w.setScreen({ primary: true, work: WORK, icons: 0 });
       w.setView(2, 1080);
       expect(el.querySelectorAll(".widget")).toHaveLength(1);
       expect(t.observed.size, "not watched").toBe(0);
@@ -400,7 +406,7 @@ describe("the cards' boxes, for the circle's nodes", () => {
     expect(w.boxes()).toEqual([]);
     w.hear("clock", CLOCK, 0);
     w.hear("weather", { now: {}, today: {} }, 0);
-    w.setScreen({ primary: true, work: WORK });
+    w.setScreen({ primary: true, work: WORK, icons: 0 });
     w.setView(1, 1080);
     const cards = [...el.querySelectorAll<HTMLElement>(".widget")];
     expect(cards.length).toBeGreaterThan(0);
@@ -414,7 +420,7 @@ describe("the cards' boxes, for the circle's nodes", () => {
     expect(w.boxes()).toEqual([]);
     // Off the primary monitor, none drawn.
     clock.getBoundingClientRect = () => ({ left: 10, top: 20, right: 160, bottom: 100, width: 150, height: 80 }) as DOMRect;
-    w.setScreen({ primary: false, work: WORK });
+    w.setScreen({ primary: false, work: WORK, icons: 0 });
     expect(w.boxes()).toEqual([]);
   });
 
@@ -427,7 +433,7 @@ describe("the cards' boxes, for the circle's nodes", () => {
       w.hear("clock", CLOCK, 0);
       w.setView(1, 1080);
       expect(moves, "the view").toBe(1);
-      w.setScreen({ primary: true, work: WORK });
+      w.setScreen({ primary: true, work: WORK, icons: 0 });
       expect(moves, "the screen").toBe(2);
       expect(t.observed.size, "watched for its size").toBe(1);
       t.fire();

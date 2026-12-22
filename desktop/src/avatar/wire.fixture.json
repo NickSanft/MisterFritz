@@ -1022,6 +1022,16 @@
       { "name": "desk", "ttlS": 0, "ageMs": 900000 }
     ]
   },
+  "wallpaperScreenSample": {
+    "primary": true,
+    "work": {
+      "x": 0,
+      "y": 48,
+      "width": 2560,
+      "height": 1392
+    },
+    "icons": 114
+  },
   "layoutViewSample": {
     "work": {
       "width": 3840,
@@ -1031,6 +1041,7 @@
       "height": 1200.0,
       "dpr": 2.0
     },
+    "icons": 152,
     "sizes": {
       "clock": {
         "w": 4.5,

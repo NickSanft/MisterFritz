@@ -78,13 +78,15 @@ export function mountWidgets(
   const cards = new Map<WidgetName, HTMLElement>();
   /** A report: the sizes, the places, and the screen they were measured
    * on, which the shell keeps with them (and shows them only while it is
-   * the primary's). */
+   * the primary's); and, though the shell knows it and isn't told, how much
+   * of that the icons take: Settings hears of a change as a report comes. */
   interface Report {
     sizes: Sizes;
     rects: Rects;
     on: Measured;
+    icons: number;
   }
-  const same = (a: Report, b: Report): boolean => sameScreen(a.on, b.on) && sameSizes(a.sizes, b.sizes) && sameRects(a.rects, b.rects);
+  const same = (a: Report, b: Report): boolean => a.icons === b.icons && sameScreen(a.on, b.on) && sameSizes(a.sizes, b.sizes) && sameRects(a.rects, b.rects);
   /** The last report sent; null when the next must be sent whatever it says. */
   let last: Report | null = null;
   /** The newest report made while one is out, sent once it is answered. */
@@ -122,7 +124,7 @@ export function mountWidgets(
       if (size) sizes[name] = size;
       if (rect) rects[name] = rect;
     }
-    const r: Report = { sizes, rects, on: measuredOn(s.work, v.dpr, v.height) };
+    const r: Report = { sizes, rects, on: measuredOn(s.work, v.dpr, v.height), icons: s.icons };
     if (out) next = r;
     else if (!last || !same(last, r)) send(r);
   };

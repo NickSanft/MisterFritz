@@ -7,7 +7,7 @@ import { SCREEN_CMD, SCREEN_EVENT, parseScreen, type Screen } from "../screen";
 import { WIDGETS } from "./layout";
 import { Widgets, type WidgetsProps } from "./Widgets";
 
-const PRIMARY: Screen = { primary: true, work: { x: 0, y: 0, width: 1920, height: 1032 } };
+const PRIMARY: Screen = { primary: true, work: { x: 0, y: 0, width: 1920, height: 1032 }, icons: 0 };
 const CLOCK = { now: "2026-11-29T21:41:07-06:00", zone: "America/Chicago" };
 const WEATHER = {
   temperature: 51.3, feels_like: 47.9, high: 58.1, low: 39.2, unit: "F", code: 2, summary: "Partly cloudy",
@@ -66,12 +66,11 @@ describe("the widgets on the scene", () => {
   it("are the shell's wire", () => {
     expect(SCREEN_EVENT).toBe(fixture.events.wallpaperScreen);
     expect(SCREEN_CMD).toBe(fixture.commands.wallpaperScreen.name);
-    expect(parseScreen({ primary: true, work: { x: 0, y: 48, width: 10, height: 10 } })).toEqual({
-      primary: true, work: { x: 0, y: 48, width: 10, height: 10 },
-    });
+    expect(parseScreen(fixture.wallpaperScreenSample)).toEqual(fixture.wallpaperScreenSample);
     expect(parseScreen(null)).toBeNull();
-    for (const bad of [undefined, [], { primary: 1, work: PRIMARY.work }, { primary: true },
-                       { primary: true, work: { x: 0, y: 0, width: 0, height: 10 } }, { primary: true, work: { x: 0.5, y: 0, width: 1, height: 1 } }]) {
+    for (const bad of [undefined, [], { ...PRIMARY, primary: 1 }, { primary: true, icons: 0 },
+                       { ...PRIMARY, work: { x: 0, y: 0, width: 0, height: 10 } }, { ...PRIMARY, work: { x: 0.5, y: 0, width: 1, height: 1 } },
+                       { primary: true, work: PRIMARY.work }, { ...PRIMARY, icons: -1 }, { ...PRIMARY, icons: 0.5 }, { ...PRIMARY, icons: "9" }]) {
       expect(parseScreen(bad), JSON.stringify(bad)).toBeUndefined();
     }
   });
@@ -247,10 +246,20 @@ describe("the widgets on the scene", () => {
     expect(card(alone.container, "desk")?.querySelector(".desk-note")?.textContent).toMatch(/^Note, \d{1,2}:\d{2} [AP]M Mind the kettle at four\.$/);
   });
 
+  it("begin past the desktop's icons, which draw over them, unless they were placed", () => {
+    // The owner's own: 3840x2400 at 200%, a column of icons 152 across.
+    const { container } = render(() => (
+      <Widgets {...props({ saved: { weather: { x: 1, y: 25, scale: 1 } }, dpr: 2, height: 1200,
+                           screen: { primary: true, work: { x: 0, y: 0, width: 3840, height: 2400 }, icons: 152 } })} />
+    ));
+    expect(parseFloat(card(container, "clock")!.style.left)).toBeCloseTo(86.4, 9);
+    expect(parseFloat(card(container, "weather")!.style.left)).toBeCloseTo(19.2, 9);
+  });
+
   it("sit at their saved places, scaled with the monitor", () => {
     const { container } = render(() => (
       <Widgets {...props({ saved: { weather: { x: 50, y: 25, scale: 1.5 } }, dpr: 1.5, height: 1600,
-                           screen: { primary: true, work: { x: 0, y: 72, width: 3840, height: 2328 } } })} />
+                           screen: { primary: true, work: { x: 0, y: 72, width: 3840, height: 2328 }, icons: 0 } })} />
     ));
     const w = card(container, "weather")!;
     expect(w.style.left).toBe("1280px");

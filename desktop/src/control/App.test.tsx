@@ -1036,22 +1036,23 @@ describe("the first run in the control window", () => {
     expect(asked("widget_layout_view")).toHaveLength(1);
     await waitFor(() => expect(chip().style.width).toBe(`${fixture.layoutViewSample.sizes.desk.w}%`));
     // The scene's word: it draws his desk at another size.
-    emit(fixture.events.widgetSizes, { work: { width: 1920, height: 1032 }, page: { height: 1080, dpr: 1 }, sizes: { desk: { w: 20, h: 10 } } });
+    emit(fixture.events.widgetSizes, { work: { width: 1920, height: 1032 }, page: { height: 1080, dpr: 1 }, icons: 76, sizes: { desk: { w: 20, h: 10 } } });
     await waitFor(() => expect(chip().style.width).toBe("20%"));
     // Something that isn't a view is no word at all.
-    emit(fixture.events.widgetSizes, { work: "wide", page: null, sizes: {} });
+    emit(fixture.events.widgetSizes, { work: "wide", page: null, icons: 0, sizes: {} });
     await new Promise((r) => setTimeout(r, 0));
     expect(chip().style.width).toBe("20%");
-    // Moved, it is saved through place_widget, and the settings after it are taken.
+    // Moved from its first place, past that screen's icons, it is saved
+    // through place_widget, and the settings after it are taken.
     fireEvent.keyDown(chip(), { key: "ArrowRight" });
     await waitFor(() => expect(asked("place_widget")).toHaveLength(1));
-    expect(asked("place_widget")[0]!.args).toEqual({ name: "desk", x: 4, y: 50, scale: 1 });
+    expect(asked("place_widget")[0]!.args).toEqual({ name: "desk", x: 5.5, y: 50, scale: 1 });
     await waitFor(() => expect(waits(view.getByRole("button", { name: /^Put back / }))).toBe(false));
-    expect(chip().style.getPropertyValue("--x")).toBe("4%");
+    expect(chip().style.getPropertyValue("--x")).toBe("5.5%");
     // Put back, through unplace_widget.
     fireEvent.click(view.getByRole("button", { name: /^Put back / }));
     await waitFor(() => expect(asked("unplace_widget").map((c) => c.args)).toEqual([{ name: "desk" }]));
-    await waitFor(() => expect(chip().style.getPropertyValue("--x")).toBe("3%"));
+    await waitFor(() => expect(chip().style.getPropertyValue("--x")).toBe("4.5%"));
     // The window comes forward: asked again.
     window.dispatchEvent(new Event("focus"));
     await waitFor(() => expect(asked("widget_layout_view")).toHaveLength(2));

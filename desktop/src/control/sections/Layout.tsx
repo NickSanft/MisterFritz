@@ -38,12 +38,12 @@
  * dock's orientation.
  */
 import { createRenderEffect, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
-import { DEFAULTS, MIN_SCALE, WIDGETS, placeOf, type Place, type WidgetName } from "../../wallpaper/widgets/layout";
+import { MIN_SCALE, WIDGETS, placeOf, type Place, type WidgetName } from "../../wallpaper/widgets/layout";
 import type { CardStates, LayoutView } from "../api";
 import { CARD_NAMES, cardsLine, type HisBrain } from "../cardStates";
 import { Act, Row, Section } from "../layout";
 import {
-  SHIFT_STEP, STEP, USUAL_ASPECT, chipBox, dragged, fitScale, kept, nudged, percentAt, reach, roomOf, samePlace, scaled,
+  SHIFT_STEP, STEP, USUAL_ASPECT, chipBox, dragged, firstOn, fitScale, iconsOn, kept, nudged, percentAt, reach, roomOf, samePlace, scaled,
   sizeAt,
 } from "../layoutEdit";
 
@@ -208,11 +208,12 @@ export function Layout(props: LayoutProps): JSX.Element {
   /** Where a card is now: its change not yet saved, else its saved place
    * (kept on the screen, as the scene keeps it, and read to the editor's
    * tenth of a percent and hundredth of the scale, which a place saved by
-   * hand may not be), else its default. */
+   * hand may not be), else its first. */
   const placeNow = (name: WidgetName): Place => {
     const e = edits()[name];
-    if (e) return e.place ?? DEFAULTS[name];
-    return kept(placeOf(name, props.saved ?? {}));
+    const first = firstOn(props.view);
+    if (e) return e.place ?? first[name];
+    return kept(placeOf(name, props.saved ?? {}, first));
   };
   /** Whether a card has a place of its own, for Put back to forget. */
   const placed = (name: WidgetName): boolean => {
@@ -428,6 +429,9 @@ export function Layout(props: LayoutProps): JSX.Element {
           ref={copy}
           style={{ "aspect-ratio": String(aspect()), width: `min(100%, ${Math.round(COPY_MAX_PX * aspect())}px)` }}
         >
+          <Show when={iconsOn(props.view)}>
+            {(wide) => <div class="layout-icons" aria-hidden="true" style={{ width: `${wide()}%` }} />}
+          </Show>
           <For each={WIDGETS}>
             {(name) => {
               const box = () => chipBox(placeNow(name), sized(name));
@@ -462,6 +466,9 @@ export function Layout(props: LayoutProps): JSX.Element {
         <p class="layout-hint" id={HINT_ID}>
           Press a card to choose it, then drag it, or move it with the arrow keys (Shift for bigger steps) or the sliders below.
         </p>
+        <Show when={iconsOn(props.view)}>
+          <p class="layout-hint">Your desktop's icons are usually in the faint band at the left, and draw over the cards.</p>
+        </Show>
       </div>
       <Show when={props.sceneOn === false}>
         <Row title="The study scene is off" desc="Turn it on in Settings › Appearance to see the cards. Where you put them is kept." />

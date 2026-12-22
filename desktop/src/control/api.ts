@@ -534,6 +534,9 @@ export interface LayoutView {
   /** The primary monitor's study scene page: its height in CSS pixels
    * and its scale. Null when the work area is. */
   page: { height: number; dpr: number } | null;
+  /** How much of the work area, from its left, the desktop's icons usually
+   * take, in physical pixels; 0 while they are hidden. */
+  icons: number;
   /** Each card the scene draws, as it last measured it. */
   sizes: Sizes;
 }
@@ -541,11 +544,11 @@ export interface LayoutView {
 const SIZE_KEYS = ["h", "w"].join();
 
 /** The layout's view, or null when it isn't one: a work area of whole
- * pixels and its page (or neither), and each size a widget's, its width
+ * pixels and its page (or neither), the icons' width there, and each size a widget's, its width
  * and height above 0 and at most 100 percent. */
 export function parseLayoutView(v: unknown): LayoutView | null {
   const o = obj(v);
-  if (!o || Object.keys(o).sort().join() !== ["page", "sizes", "work"].join()) return null;
+  if (!o || Object.keys(o).sort().join() !== ["icons", "page", "sizes", "work"].join()) return null;
   if ((o.work === null) !== (o.page === null)) return null;
   let work: LayoutView["work"] = null;
   let page: LayoutView["page"] = null;
@@ -560,6 +563,7 @@ export function parseLayoutView(v: unknown): LayoutView | null {
     work = { width: w.width, height: w.height };
     page = { height: p.height, dpr: p.dpr };
   }
+  if (typeof o.icons !== "number" || !Number.isSafeInteger(o.icons) || o.icons < 0) return null;
   const sizes = obj(o.sizes);
   if (!sizes) return null;
   const out: Sizes = {};
@@ -570,7 +574,7 @@ export function parseLayoutView(v: unknown): LayoutView | null {
     if (!within(size.w) || !within(size.h)) return null;
     out[name as WidgetName] = { w: size.w, h: size.h } satisfies Size;
   }
-  return { work, page, sizes: out };
+  return { work, page, icons: o.icons, sizes: out };
 }
 
 /** How the study's cards stand (`widget_states`, and `widget:states` as

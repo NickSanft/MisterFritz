@@ -935,6 +935,17 @@ input {
   opacity: 0.5;
 }
 
+/* Where the desktop's icons usually are: under the chips, and never
+   pressed. */
+.layout-icons {
+  position: absolute;
+  inset: 0 auto 0 0;
+  box-sizing: border-box;
+  border-right: 1px dashed var(--text-mid);
+  background: color-mix(in srgb, var(--text-mid) 14%, transparent);
+  pointer-events: none;
+}
+
 /* At its card's corner (--x, --y). */
 .layout-chip {
   position: absolute;

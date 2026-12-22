@@ -252,14 +252,16 @@ pub struct Portal {
     pub size: i32,
 }
 
-/// A monitor as its page needs it: whether it is the primary, and its work
-/// area (the monitor less the taskbar) in physical pixels from the
-/// monitor's corner.
+/// A monitor as its page needs it: whether it is the primary, its work area
+/// (the monitor less the taskbar) in physical pixels from the monitor's
+/// corner, and how much of that, from its left, the desktop's icons take
+/// (`desktop_icons`; none but on the primary, where the cards are).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Screen {
     pub primary: bool,
     pub work: Area,
+    pub icons: i32,
 }
 
 /// A rectangle from a monitor's corner, in physical pixels.
@@ -272,8 +274,9 @@ pub struct Area {
     pub height: i32,
 }
 
-/// The page's view of monitor `m`. Pure.
-pub fn screen_of(m: &workerw::Monitor) -> Screen {
+/// The page's view of monitor `m`, `icons` wide the desktop's icons if it is
+/// the primary. Pure.
+pub fn screen_of(m: &workerw::Monitor, icons: i32) -> Screen {
     Screen {
         primary: m.primary,
         work: Area {
@@ -282,6 +285,7 @@ pub fn screen_of(m: &workerw::Monitor) -> Screen {
             width: m.work.width(),
             height: m.work.height(),
         },
+        icons: if m.primary { icons } else { 0 },
     }
 }
 
@@ -519,6 +523,7 @@ fn look(app: &AppHandle, ticked: bool) {
     let monitors = if on { slotted(workerw::monitors()) } else { Vec::new() };
     // Progman is asked only while the scene is wanted.
     let layer = if on { workerw::layer(ticked) } else { None };
+    let icons = monitors.iter().find(|m| m.primary).map_or(0, crate::desktop_icons::on);
     let forced = FORCE.swap(false, Ordering::SeqCst);
     let locked = crate::cover::locked() == Some(true);
     let status = crate::overlay_windows::status(app);
@@ -567,7 +572,7 @@ fn look(app: &AppHandle, ticked: bool) {
         }
         tell_covered(app, i, want, locked);
         tell_fritz(app, i, want.and_then(|g| fritz_on(g.bounds, standing, shown)));
-        tell_screen(app, i, monitors.get(i).map(screen_of));
+        tell_screen(app, i, monitors.get(i).map(|m| screen_of(m, icons)));
     }
 }
 
@@ -1193,29 +1198,31 @@ mod tests {
             dpi: 96,
             primary: false,
         };
-        assert_eq!(screen_of(&m), Screen { primary: false, work: Area { x: 0, y: 0, width: 1920, height: 1032 } });
+        let work = Area { x: 0, y: 0, width: 1920, height: 1032 };
+        assert_eq!(screen_of(&m, 152), Screen { primary: false, work, icons: 0 }, "the icons are the primary's");
         let top_bar = workerw::Monitor {
             bounds: Bounds { left: 0, top: 0, right: 2560, bottom: 1440 },
             work: Bounds { left: 0, top: 48, right: 2560, bottom: 1440 },
             dpi: 144,
             primary: true,
         };
-        assert_eq!(screen_of(&top_bar).work, Area { x: 0, y: 48, width: 2560, height: 1392 });
-        assert!(screen_of(&top_bar).primary);
-        let wire = serde_json::to_value(screen_of(&top_bar)).unwrap();
-        assert_eq!(wire, serde_json::json!({"primary": true, "work": {"x": 0, "y": 48, "width": 2560, "height": 1392}}));
+        assert_eq!(screen_of(&top_bar, 114).work, Area { x: 0, y: 48, width: 2560, height: 1392 });
+        assert!(screen_of(&top_bar, 114).primary);
+        let wire = serde_json::to_value(screen_of(&top_bar, 114)).unwrap();
+        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
+        assert_eq!(wire, fixture["wallpaperScreenSample"]);
         // Told once homed and on each change, as his place is.
         let mut s = Slot { label: Some(label(0, 1)), homed: true, ..Slot::EMPTY };
-        let now = Some(screen_of(&m));
+        let now = Some(screen_of(&m, 0));
         assert_eq!(news(&s.label, s.homed, &mut s.screen, now), Some(label(0, 1)));
         assert_eq!(news(&s.label, s.homed, &mut s.screen, now), None);
         assert_eq!(screen_for(&label(9, 9)), None);
         // Each window is told its own monitor, not the first known.
-        let other = Slot { label: Some(label(1, 1)), homed: true, screen: Some(screen_of(&top_bar)), ..Slot::EMPTY };
+        let other = Slot { label: Some(label(1, 1)), homed: true, screen: Some(screen_of(&top_bar, 114)), ..Slot::EMPTY };
         let unknown = Slot { label: Some(label(2, 1)), ..Slot::EMPTY };
         let all = [s, other, unknown];
-        assert_eq!(slot_of(&all, &label(1, 1)).and_then(|s| s.screen), Some(screen_of(&top_bar)));
-        assert_eq!(slot_of(&all, &label(0, 1)).and_then(|s| s.screen), Some(screen_of(&m)));
+        assert_eq!(slot_of(&all, &label(1, 1)).and_then(|s| s.screen), Some(screen_of(&top_bar, 114)));
+        assert_eq!(slot_of(&all, &label(0, 1)).and_then(|s| s.screen), Some(screen_of(&m, 0)));
         assert!(slot_of(&all, &label(2, 1)).is_some_and(|s| s.screen.is_none()));
         assert!(slot_of(&all, &label(3, 1)).is_none());
     }
@@ -1262,7 +1269,7 @@ mod tests {
             serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
         assert_eq!(serde_json::to_value(portal_on(monitor, at)).unwrap(), fixture["portalSample"]);
         // Only on a page homed and told it is the primary's.
-        let told = |primary| Some(Screen { primary, work: Area { x: 0, y: 0, width: 1, height: 1 } });
+        let told = |primary| Some(Screen { primary, work: Area { x: 0, y: 0, width: 1, height: 1 }, icons: 0 });
         let unhomed = Slot { label: Some(label(0, 1)), screen: told(true), ..Slot::EMPTY };
         let other = Slot { label: Some(label(1, 1)), homed: true, screen: told(false), ..Slot::EMPTY };
         let untold = Slot { label: Some(label(2, 1)), homed: true, ..Slot::EMPTY };
@@ -1381,7 +1388,7 @@ mod tests {
         let mut s =
             Slot { gen: 4, label: Some("x".into()), host: 9, homed: true, covered: true, failures: 2, ..Slot::EMPTY };
         s.fritz = Some(Fritz { x: 0, y: 0, size: 1, shown: true });
-        s.screen = Some(Screen { primary: true, work: Area { x: 0, y: 0, width: 1, height: 1 } });
+        s.screen = Some(Screen { primary: true, work: Area { x: 0, y: 0, width: 1, height: 1 }, icons: 0 });
         s.clear();
         assert_eq!(s.screen, None, "a new page is told its monitor afresh");
         assert_eq!(s.gen, 5, "a homing for what was taken down is ignored");

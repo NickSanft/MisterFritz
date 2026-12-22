@@ -27,6 +27,7 @@ mod clipboard;
 mod companion;
 mod cover;
 mod cursor;
+mod desktop_icons;
 mod env_file;
 mod foreground_log;
 mod google;

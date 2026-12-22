@@ -152,10 +152,15 @@ describe("the control window's wire", () => {
   it("reads the layout's view strictly", () => {
     const sample = fixture.layoutViewSample;
     expect(parseLayoutView(sample)).toEqual(sample);
-    expect(parseLayoutView({ work: null, page: null, sizes: {} })).toEqual({ work: null, page: null, sizes: {} });
+    const none = { work: null, page: null, icons: 0, sizes: {} };
+    expect(parseLayoutView(none)).toEqual(none);
     for (const bad of [
-      null, [], {}, { work: null, page: null }, { sizes: {} }, { ...sample, extra: 1 },
-      { work: sample.work, sizes: {} },
+      null, [], {}, { work: null, page: null, icons: 0 }, { sizes: {} }, { ...sample, extra: 1 },
+      { work: sample.work, icons: 0, sizes: {} },
+      { work: null, page: null, sizes: {} },
+      { ...sample, icons: -1 },
+      { ...sample, icons: 1.5 },
+      { ...sample, icons: null },
       { ...sample, page: null },
       { ...sample, work: null },
       { ...sample, page: { height: 1200 } },

@@ -17,7 +17,7 @@
  * all but out of sight).
  */
 import type { LayoutView } from "./api";
-import { MAX_SCALE, MIN_SCALE, PLACE_MAX, type Place, type WidgetName } from "../wallpaper/widgets/layout";
+import { DEFAULTS, MAX_SCALE, MIN_SCALE, PLACE_MAX, firstPlaces, type Place, type WidgetName } from "../wallpaper/widgets/layout";
 import { sizeOf, type Size } from "../wallpaper/widgets/measure";
 
 /** Each card's usual size at scale 1 in CSS pixels, until the scene has
@@ -71,6 +71,17 @@ export function roomOf(name: WidgetName, view: LayoutView | null): Size {
   const now = sizeAt(name, view);
   const usual = sizeAt(name, view && { ...view, sizes: {} });
   return { w: Math.max(now.w, usual.w), h: Math.max(now.h, usual.h) };
+}
+
+/** Where each card sits until it is placed, as the scene has it. */
+export function firstOn(view: LayoutView | null): Readonly<Record<WidgetName, Place>> {
+  return view?.work && view.page ? firstPlaces(view.work.width, view.icons, view.page.dpr, view.page.height) : DEFAULTS;
+}
+
+/** The width of the copy the desktop's icons usually take, in percent; 0
+ * when there are none, or no screen is known. */
+export function iconsOn(view: LayoutView | null): number {
+  return view?.work ? clamp((view.icons / view.work.width) * 100, 0, 100) : 0;
 }
 
 /** A chip's box on the copy, in percent of it: its card's corner, and its
