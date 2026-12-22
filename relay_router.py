@@ -106,7 +106,7 @@ async def try_route_reply(client, ctx) -> bool:
     if not fritz_utils.RELAY_ENABLED:
         return False
 
-    # Message.type, not MessageReference.type. In discord.py 2.6.4
+    # Message.type, not MessageReference.type. In discord.py 2.7.1
     # MessageReferenceType.reply is a literal alias of `default` (both 0), so
     # testing it would accept pins, crossposts, thread starters and poll
     # results alike. MessageType.reply (19) is the real discriminator, and it
@@ -449,7 +449,7 @@ async def place_block(me: str, target: str, label: str) -> str:
 # DynamicItems, so a button keeps working on a DM sent before the last
 # restart: the relay id rides in the custom_id, and the class that handles it
 # is registered once, at import, by main_discord. Four rules keep that true,
-# each learned from discord.py 2.6.4's source:
+# each learned from discord.py's source (2.6.4's, and the same in 2.7.1's):
 #
 # - A relay view holds ONLY these items, and is never stopped or given a
 #   timeout. Stopping a view that also holds an ordinary custom_id button

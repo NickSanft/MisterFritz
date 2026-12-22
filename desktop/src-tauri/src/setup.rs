@@ -843,9 +843,9 @@ impl Setup {
 }
 
 /// What he asks to be let do in a server: see its channels, write in them
-/// and in their threads, with links' previews and files, and read what was
-/// written before.
-const PERMISSIONS: u64 = 1 << 10 | 1 << 11 | 1 << 38 | 1 << 14 | 1 << 15 | 1 << 16;
+/// and in their threads, with links' previews and files, read what was
+/// written before, and join its voice channels and speak there.
+const PERMISSIONS: u64 = 1 << 10 | 1 << 11 | 1 << 38 | 1 << 14 | 1 << 15 | 1 << 16 | 1 << 20 | 1 << 21;
 
 /// The address of a page a window asks for, with or without a brain beside
 /// him: an invitation alone needs one.
@@ -873,11 +873,12 @@ fn page(which: &str, application: Option<&str>) -> Result<String, String> {
         "gmailApi" => Ok(format!("{ENABLE_API}gmail.googleapis.com")),
         "calendarApi" => Ok(format!("{ENABLE_API}calendar-json.googleapis.com")),
         "driveApi" => Ok(format!("{ENABLE_API}drive.googleapis.com")),
+        // To a server (0), and not to an account of somebody's (1).
         "discordInvite" => application
             .filter(|id| is_discord_id(id))
             .map(|id| {
                 format!(
-                    "https://discord.com/oauth2/authorize?client_id={id}&scope=bot+applications.commands&permissions={PERMISSIONS}"
+                    "https://discord.com/oauth2/authorize?client_id={id}&scope=bot+applications.commands&integration_type=0&permissions={PERMISSIONS}"
                 )
             })
             .ok_or_else(|| "Check his bot's token first.".to_owned()),
@@ -1600,7 +1601,7 @@ mod tests {
             assert!(url.starts_with("https://ollama.com/") || url.starts_with("https://discord.com/"), "{url}");
         }
         let invite = page("discordInvite", Some(APP)).unwrap();
-        assert!(invite.ends_with(&format!("?client_id={APP}&scope=bot+applications.commands&permissions=274878024704")), "{invite}");
+        assert!(invite.ends_with(&format!("?client_id={APP}&scope=bot+applications.commands&integration_type=0&permissions=274881170432")), "{invite}");
         assert!(page("discordInvite", None).is_err());
         assert!(page("discordInvite", Some("1&scope=admin")).is_err());
         assert!(page("https://example.com", Some(APP)).is_err());

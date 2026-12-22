@@ -709,6 +709,31 @@ class TestThePyNaClCeilingIsRecordedWhileItIsCrossed(unittest.TestCase):
         self.assertTrue(hasattr(nacl.utils, "random"))
 
 
+class TestDaveyIsOneDiscordPyCanUse(unittest.TestCase):
+    """davey encrypts his voice calls (plan 23, R1). discord.py 2.7.1 asks for
+    any davey from 0.1.0, and with 0.2 he joins and plays silence, with no
+    error anywhere: so nothing but a pin, and somebody listening, keeps it."""
+
+    def test_it_is_held_below_0_2_wherever_it_is_named(self):
+        from packaging.requirements import Requirement
+        asked = {r.name: r.specifier for r in map(Requirement, _pyproject()["project"]["dependencies"])}
+        self.assertNotIn("0.2.0", asked["davey"])
+        self.assertIn("0.1.7", asked["davey"])
+        self.assertNotIn("2.6.4", asked["discord.py"], "it knows no encrypted calls")
+        pinned = (REPO / "requirements.txt").read_text(encoding="utf-8")
+        locked = (REPO / "desktop" / "brain" / "lock.txt").read_text(encoding="utf-8")
+        for name, theirs in (("davey", "davey"), ("discord.py", "discord-py")):
+            with self.subTest(name):
+                version = re.search(rf"^{re.escape(name)}==(\S+)$", pinned, re.M)[1]
+                self.assertIn(version, asked[name])
+                self.assertIn(f"\n{theirs}=={version} ", locked, "the installer's brain has the same")
+
+    def test_the_reason_stands_at_the_pin(self):
+        head = (REPO / "requirements.txt").read_text(encoding="utf-8").split("\ndavey==")[0][-900:]
+        self.assertIn("silence", head)
+        self.assertIn("#10548", head)
+
+
 class TestTheImageDoesNotFetchCorporaAtImport(unittest.TestCase):
     """`unstructured` downloads two nltk corpora at IMPORT time unless told
     otherwise, so ingesting one .docx reaches the network from an application

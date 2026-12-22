@@ -52,11 +52,11 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | `/lore <query>` | Search local RAG documents |
 | `/gen <prompt>` | Generate an image from a text description |
 | `/voice <message>` | Synthesize speech (plays in voice channel or uploads file) |
-| `/join` / `/leave` | Join or leave the current voice channel |
+| `/join` / `/leave` | Join the voice channel you are in, or leave it. When he can't, he says why |
 | `/draw [n]` | Draw cards from a deck (1–40) |
 | `/cards_remaining` | Check how many cards remain |
 | `/reload_deck` | Reset your deck |
-| `/health` | Show system health and metrics *(ephemeral — only you see it)* |
+| `/health` | Show system health and metrics, and whether he would be heard in a voice channel *(ephemeral — only you see it)* |
 | `/help`, `/about` | Discover bot capabilities and version info |
 | `/workspace enable` | Create a sandboxed workspace and turn on file tools for yourself |
 | `/workspace disable` / `status` | Manage your workspace |
@@ -1074,6 +1074,9 @@ chromadb builds its own settings from the environment and from any `.env` in the
 
 **Bot not responding in Discord**
 Ensure "Message Content Intent" is enabled in the [Discord Developer Portal](https://discord.com/developers/applications) under your bot's settings.
+
+**He won't join a voice channel, or joins and is silent**
+`/join` says what is in the way, and `/health` whether a part is missing: *Voice channels* there, and in the log at every start. Discord takes only voice calls encrypted from end to end since 1 March 2026, which need discord.py 2.7.1 and `davey`, so after an update run `pip install -r requirements.txt` (or `pip install .`) again. `davey` has to stay below 0.2: with a later one he joins, and all he plays is silence. His role needs *Connect* and *Speak*, which a server that invited him before has to grant by hand. `python scripts/try_discord_voice.py` lists the channels he could join; with a channel's number after it, and you in that channel, he joins it, plays four notes and says whether they were encrypted. It needs no speech engine.
 
 **No documents found by `/lore`**
 Add supported files (`.pdf`, `.docx`, `.xlsx`, `.csv`, `.txt`, `.md`) to the `input/` folder. The engine watches for changes and indexes automatically.

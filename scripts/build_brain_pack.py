@@ -132,9 +132,13 @@ Lib\site-packages\win32\lib
 
 # Packages that mention the GPL or the LGPL, or are partly under them, and
 # what a look at that version found. One that isn't here stops the build.
+# davey's is here for what its parts ask: to say where their source is.
 _NAMED = "Its licence text only names the GPL: no part of it is under it."
 LOOKED_AT = {
     "aiohappyeyeballs==2.6.1": _NAMED,
+    "davey==0.1.7": ("Its build has hpke-rs 0.6.1 in it, with hpke-rs-crypto, hpke-rs-libcrux and hpke-rs-rust-crypto, "
+              "unchanged and under the Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/). "
+              "The source is at https://crates.io/crates/hpke-rs/0.6.1."),
     "et-xmlfile==2.0.0": _NAMED,
     "grpcio==1.76.0": _NAMED,
     "lxml==6.0.2": ("Its build for Windows has GNU libiconv 1.17 in it, which is under the LGPL 2.1 or later "

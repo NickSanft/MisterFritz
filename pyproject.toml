@@ -21,7 +21,11 @@ requires-python = ">=3.12"
 # Deliberately torch-free — every dependency that pulls torch lives in an extra.
 dependencies = [
     # chat surfaces
-    "discord.py>=2.6",
+    # 2.7 is the first with the encrypted voice calls Discord takes now, through
+    # davey. Its 2.7.1 joins with davey 0.2 and then plays silence: see the note
+    # at the pin in requirements.txt.
+    "discord.py>=2.7.1",
+    "davey>=0.1.7,<0.2",
     # discord.py's own HTTP client, and no other use of it: main_discord names
     # its errors to tell a Discord that can't be reached from a refusal.
     "aiohttp>=3.11",
@@ -208,6 +212,7 @@ py-modules = [
     "companion_bind",
     "companion_protocol",
     "companion_tts",
+    "discord_voice",
     "document_engine",
     "file_tools",
     "fritz_utils",

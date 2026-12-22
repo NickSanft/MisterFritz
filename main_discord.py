@@ -16,6 +16,7 @@ from admin_panel import start_admin_panel
 from bot_adapters import fritz_error, run_blocking, split_into_chunks  # noqa: F401 — split_into_chunks re-exported for tests
 from bot_commands import FritzCommands, GW2Commands, handle_tree_error
 import brain_lock
+import discord_voice
 import fritz_utils
 import google_mcp
 import gw2_achievements
@@ -411,6 +412,7 @@ async def on_ready():
     cog = client.get_cog("FritzCommands")
     if cog is None:
         await client.add_cog(FritzCommands(client, sayer, schedule_manager))
+        logger.info("Voice channels: %s", discord_voice.readiness(sayer is not None))
     elif cog.sayer is None and sayer is not None:
         # The TTS block above retries while it has not succeeded, and the cog
         # registered on an earlier pass is still holding the None it was given

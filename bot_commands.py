@@ -17,6 +17,7 @@ from discord.ext import commands
 from bot_adapters import fritz_error, run_blocking, split_into_chunks
 from cards import draw_cards, get_remaining_card_number, reload_deck
 from document_engine import query_documents
+import discord_voice
 import fritz_utils
 from fritz_utils import (
     FAST_OLLAMA_MODEL,
@@ -1118,6 +1119,8 @@ class FritzCommands(commands.Cog):
         embed.add_field(name="Messages",
                         value=str(snap["counters"].get("discord_messages", 0)), inline=True)
         embed.add_field(name="Errors", value=str(total_errors), inline=True)
+        embed.add_field(name="Voice channels",
+                        value=discord_voice.readiness(self.sayer is not None), inline=False)
         if snap["latencies"]:
             lat = "\n".join(
                 f"{n}: {s['avg_sec']:.2f}s (n={s['count']})"
@@ -1323,33 +1326,40 @@ class FritzCommands(commands.Cog):
 
     @app_commands.command(name="join", description="Join the voice channel you are currently in")
     async def join_slash(self, interaction: discord.Interaction):
+        METRICS.increment("discord_commands.join")
+        # In a DM it is a User, who is never in one.
+        voice = getattr(interaction.user, "voice", None)
+        channel = voice.channel if voice else None
         try:
-            METRICS.increment("discord_commands.join")
-            if interaction.user.voice and interaction.user.voice.channel:
-                channel = interaction.user.voice.channel
-                await channel.connect()
-                await interaction.response.send_message(f"Joined {channel.name}!")
-            else:
-                await interaction.response.send_message(
-                    "You are not in a voice channel, sir. I cannot join you "
-                    "somewhere you are not.", ephemeral=True
-                )
+            why = discord_voice.refusal(channel, interaction.guild and interaction.guild.me,
+                                        speaks=self.sayer is not None)
+            if why:
+                await interaction.response.send_message(why, ephemeral=True)
+                return
+            # Before the call, which takes longer than the three seconds
+            # Discord waits for an answer.
+            await interaction.response.defer(thinking=True)
+            await interaction.followup.send(await discord_voice.join(channel))
+        except discord_voice.CannotJoin as e:
+            await _reply_error(interaction, "discord_commands.join", e.__cause__ or e, note=str(e))
         except Exception as e:
             await _reply_error(interaction, "discord_commands.join", e,
                                note="The channel declined my company. It happens.")
 
     @app_commands.command(name="leave", description="Leave the current voice channel")
     async def leave_slash(self, interaction: discord.Interaction):
+        METRICS.increment("discord_commands.leave")
         try:
-            METRICS.increment("discord_commands.leave")
-            if interaction.guild.voice_client:
-                await interaction.guild.voice_client.disconnect()
-                await interaction.response.send_message("Disconnected.")
-            else:
+            if not (interaction.guild and interaction.guild.voice_client):
                 await interaction.response.send_message(
                     "I am not in a voice channel. One cannot leave a room one "
                     "was never in.", ephemeral=True
                 )
+                return
+            # He waits for Discord to say he has gone.
+            await interaction.response.defer(thinking=True)
+            await discord_voice.leave(interaction.guild)
+            await interaction.followup.send("Disconnected.")
         except Exception as e:
             await _reply_error(interaction, "discord_commands.leave", e,
                                note="I appear to be stuck. How undignified.")

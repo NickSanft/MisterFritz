@@ -49,12 +49,14 @@ cryptography==46.0.3 \
     --hash=sha256:a9a3008438615669153eb86b26b61e09993921ebdd75385ddd748702c5adfddb
 dataclasses-json==0.6.7 \
     --hash=sha256:0dbf33f26c8d5305befd61b39d2b3414e8a407bedc2834dea9b8d642666fb40a
+davey==0.1.7 \
+    --hash=sha256:d7d3de4ba672750fb79cc67b3da44ba7d66549ef05ce347d180c6bf652f4fecc
 ddgs==9.10.0 \
     --hash=sha256:81233d79309836eb03e7df2a0d2697adc83c47c342713132c0ba618f1f2c6eee
 defusedxml==0.7.1 \
     --hash=sha256:a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61
-discord-py==2.6.4 \
-    --hash=sha256:2783b7fb7f8affa26847bfc025144652c294e8fe6e0f8877c67ed895749eb227
+discord-py==2.7.1 \
+    --hash=sha256:849dca2c63b171146f3a7f3f8acc04248098e9e6203412ce3cf2745f284f7439
 durationpy==0.10 \
     --hash=sha256:3b41e1b601234296b4fb368338fdcd3e13e0b4fb5b67345948f4f2bf9868b286
 emoji==2.15.0 \

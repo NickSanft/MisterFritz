@@ -46,7 +46,7 @@ accelerate==1.12.0
 aiohappyeyeballs==2.6.1
 # 3.14.x, not 3.13.x: fourteen advisories are fixed only there, including a
 # heap read in the C HTTP parser (GHSA-cq5v-8q36-5273) on exactly the path
-# discord.py runs the gateway over. discord.py 2.6.4 allows aiohttp<4.
+# discord.py runs the gateway over. discord.py 2.7.1 allows aiohttp<4.
 aiohttp==3.14.3
 aiosignal==1.4.0
 aiosqlite==0.22.0
@@ -125,13 +125,22 @@ cryptography==46.0.3
 cycler==0.12.1
 dataclasses-json==0.6.7
 dateparser==1.1.8
+# New with discord.py 2.7.1: since 1 March 2026 Discord refuses a voice call
+# that isn't encrypted from end to end, and this does the encrypting. Asked for
+# here and not through discord.py[voice], whose own line is `davey>=0.1.0`.
+#
+# Held below 0.2, which moved its key handling into calls discord.py 2.7.1 never
+# makes: he joins, and all he plays is silence, with no error (discord.py issues
+# #10549 and #10557; the fix, #10548, is in no release yet). Take 0.2 together
+# with the discord.py that asks for it, and listen to him before it ships.
+davey==0.1.7
 ddgs==9.10.0
 decorator==5.2.1
 # New with nltk 3.10.3, and not incidental: the Downloader parses a remote XML
 # index, and parsing it defensively is part of how CVE-2026-33236 was closed.
 defusedxml==0.7.1
 diffusers==0.36.0
-discord.py==2.6.4
+discord.py==2.7.1
 docopt==0.6.2
 durationpy==0.10
 easyocr==1.7.2
@@ -295,7 +304,7 @@ Pygments==2.19.2
 PyMuPDF==1.26.7
 # 1.6.1 → 1.6.2, and ABOVE the ceiling discord.py declares, deliberately.
 #
-# discord.py 2.6.4's own metadata says `PyNaCl<1.6,>=1.5.0; extra == "voice"`.
+# discord.py 2.7.1's own metadata says `PyNaCl<1.6,>=1.5.0; extra == "voice"`.
 # pip never evaluates that, because this file asks for PyNaCl directly rather
 # than for discord.py[voice], so the constraint is invisible to the tooling
 # that would normally enforce it. Recorded here so it is not rediscovered

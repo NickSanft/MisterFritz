@@ -244,6 +244,23 @@ butler's error line. It is M once the sign-off, lock, licence gate and relay
 re-test are counted, and a friend sees a timed-out interaction; both are
 reflected above. *Decisions:* 9 (the hand-reviewed freeze).
 
+> **Built 2026-12-22** (`discord_voice.py`, `scripts/try_discord_voice.py`),
+> not yet heard in a real channel. Where it differs from the text above:
+> - *A 4017 isn't told apart from any other silence.* The library retries it by
+>   itself and says nothing until the time is up, so the reason is in the log
+>   alone. With davey it shouldn't come; without it the library refuses first,
+>   and that is told.
+> - *His call is a class of ours* (`discord_voice.Call`). The library's own
+>   `disconnect` leaves its connecting to go on, so `/leave` could be undone a
+>   moment later, and it waits as long again for Discord to say he has left: 40
+>   seconds for a failed `/join`, and longer than the ten the desktop app gives
+>   his brain to stop. Ours stops the connecting and waits two.
+> - *A move undoes his being deafened*, so it is asked for again.
+> - `/join` refuses without a speech engine, so until R40 it is
+>   `scripts/try_discord_voice.py` that proves the sound.
+> - The licence check found MPL-2.0 code inside davey (`hpke-rs`), unchanged:
+>   the brain pack's notices name it and where its source is.
+
 **R26 ✔ `/voice` comes to you, speaks in turn, and leaves by itself** (M, after
 R1 if voice stays). Only `/leave` ever disconnects him. `/voice` with no voice
 client says *you* are not connected even when you are sitting in a voice channel
