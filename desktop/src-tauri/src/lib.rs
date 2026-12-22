@@ -56,6 +56,7 @@ mod secrets;
 mod settings;
 mod setup;
 mod sharing;
+mod single;
 mod tour;
 mod tour_host;
 mod tour_panel;
@@ -263,8 +264,8 @@ fn leave(app: &AppHandle, why: &str, last: impl FnOnce() + Send + 'static) {
         tray::hide(app);
         let h = app.clone();
         let spawned = std::thread::Builder::new().name("brain-out".into()).spawn(move || {
-            // Let go of at once: a Fritz started again meanwhile takes them
-            // as he starts, or has none.
+            // Let go of at once: they are other apps' again while his brain
+            // goes.
             hotkeys::release(&h);
             brain_host::see_out();
             last();
@@ -1748,6 +1749,20 @@ pub(crate) fn show_control(app: &AppHandle) {
     }
 }
 
+/// Mister Fritz was started again while he runs (single.rs): what was asked
+/// for is Settings, so it opens at once, whatever is in front. While he
+/// quits it doesn't, and that copy waits for him to be gone.
+fn started_again(app: &AppHandle) {
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if !quitting() {
+            show_control(&h);
+            single::answered();
+            tracing::info!("started again while he runs: Settings opened");
+        }
+    });
+}
+
 /// The control window, at one of its sections ([`CONTROL_SECTIONS`]) or a
 /// place in one ([`CONTROL_ANCHORS`]).
 pub(crate) fn show_control_at(app: &AppHandle, section: &str) {
@@ -2731,6 +2746,9 @@ pub fn run() {
         std::process::id(),
         std::env::current_exe().map_or_else(|_| "?".to_owned(), |p| p.display().to_string())
     ));
+    if !single::first() {
+        return;
+    }
     windows_ext::set_dpi_awareness();
     // Before the app is built, so a window's first get_settings sees them.
     let (loaded, repaired) = settings::load();
@@ -2949,6 +2967,8 @@ pub fn run() {
                 }
                 show_control_when_clear(handle.clone());
             }
+            let h = handle.clone();
+            single::listen(move || started_again(&h));
             logs::startup("started");
             Ok(())
         })

@@ -339,6 +339,14 @@ with Windows 11. First it shows [his terms](../LICENSE.txt); its last page
 offers a desktop shortcut and to start him, both ticked. His brain is 32,000
 small files, 670 MB of them, so putting it in takes a minute or three.
 
+There is one Fritz at a time. Start him again while he runs, from the Start
+menu say, and the one that runs opens Settings. Start him while he is still
+quitting (the brain he runs takes a few seconds to go), and he comes once that
+is done. If the one that runs has hung, nothing more happens, and
+`startup.log` says so after half a minute: end it in Task Manager. One you
+started as an administrator can't be asked, so a plain start beside it does
+bring a second. [`single.rs`](src-tauri/src/single.rs) does it.
+
 Quit Fritz first: the installer and the uninstaller each find
 a running Fritz and ask to close him, and OK ends him at once, and the brain
 he runs with him. Either then waits for that brain to let go of its files,
@@ -1286,8 +1294,9 @@ his ears (a release build reads neither).
 A debug build has no brain beside it: `FRITZ_BRAIN_PACK` names one to run, a
 folder made by `python scripts/build_brain_pack.py OUT` at the repository's
 root (a release build never reads it). It uses the same data folder as an
-installed Fritz. `the_real_brain` starts and stops such a pack with a folder
-of its own: `-- --ignored --nocapture the_real_brain`.
+installed Fritz, so quit that one first: started beside it, the build only
+opens the other's Settings. `the_real_brain` starts and stops such a pack
+with a folder of its own: `-- --ignored --nocapture the_real_brain`.
 
 His voice's real tests (espeak-ng's and Kokoro's) need the fetched files, so
 they are `#[ignore]`d: run them with `FRITZ_TTS_TEST_DIR` set to the folder
