@@ -127,6 +127,15 @@ const press = (key: string, more: KeyboardEventInit = {}) =>
   window.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true, bubbles: true, ...more }));
 
 describe("the control window", () => {
+  it("says LOCAL in its title bar only while the shell says his brain is on this PC (plan 22, R4)", async () => {
+    answers.companion_status = () => ({ ...fixture.companionStatusSamples.online, local: true });
+    const view = render(() => <App />);
+    const mark = () => view.container.querySelector(".titlebar-local")?.textContent?.trim();
+    await waitFor(() => expect(mark()).toBe("LOCAL · NO ACCOUNT"));
+    emit("companion:status", { ...fixture.companionStatusSamples.online, local: false });
+    await waitFor(() => expect(mark()).toBe("NO ACCOUNT"));
+  });
+
   it("turns clicks on him off and on, and never his eyes", async () => {
     answers.set_setting = (a) => ({ ...SETTINGS, avatar: { ...SETTINGS.avatar, clicks: a.value } });
     const view = render(() => <App />);

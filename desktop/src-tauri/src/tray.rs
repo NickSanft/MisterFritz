@@ -26,7 +26,8 @@
 //! the check and the swap both run on the main thread, where a menu opens,
 //! so one can't open between them.
 
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::Mutex;
 
 use serde_json::{json, Value};
 use tauri::menu::{
@@ -36,7 +37,8 @@ use tauri::menu::{
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, Wry};
 
-use crate::overlay_machine::{ModeRequest, TRAY_LOCK_ID, TRAY_LOCK_LABEL};
+use crate::companion::{CompanionStatus, Host, Link, Reason};
+use crate::overlay_machine::{ModeRequest, PhaseName, TRAY_LOCK_ID, TRAY_LOCK_LABEL};
 use crate::overlay_windows;
 use crate::settings::{self, Theme};
 
@@ -55,6 +57,12 @@ const PICTURE_LABEL: &str = "Open his last picture";
 const MUTE: &str = "mute";
 const MUTE_LABEL: &str = "Microphone off";
 const UPDATE: &str = "update";
+const LINK: &str = "link";
+const RECONNECT: &str = "reconnect";
+const RECONNECT_LABEL: &str = "Reconnect";
+const RESTART_LABEL: &str = "Restart his brain";
+const BRAIN: &str = "brain";
+const BRAIN_LABEL: &str = "Settings › Brain…";
 const SETTINGS: &str = "settings";
 const LOGS: &str = "logs";
 const QUIT: &str = "quit";
@@ -62,6 +70,157 @@ const QUIT: &str = "quit";
 /// The menu the tray holds now, as Win32 knows it, for his menu; 0 before
 /// the first. Set on the main thread with the menu.
 static HMENU: AtomicIsize = AtomicIsize::new(0);
+/// The tooltip last set, so an unchanged one isn't set again. Main thread.
+static TIP: Mutex<String> = Mutex::new(String::new());
+/// Whether the menu the tray holds starts with how his brain stands. Set
+/// on the main thread with the menu.
+static DOWN: AtomicBool = AtomicBool::new(false);
+/// Whether the menu's second line said Restart his brain when last set: a
+/// click does what it said, not what fits the moment it lands.
+static RESTART_SAID: AtomicBool = AtomicBool::new(false);
+
+/// How the brain Fritz runs stands while it isn't running, in Settings ›
+/// Brain's words (src/shared/link.ts's `HOST_TITLES`).
+pub(crate) fn host_title(h: Host) -> &'static str {
+    match h {
+        Host::Starting => "His brain is starting…",
+        Host::Stopping => "His brain is stopping…",
+        Host::Waiting => "His brain stopped",
+        Host::Failed => "His brain isn't running",
+    }
+}
+
+/// How the link stands, in the words Settings › Brain heads it with
+/// (src/shared/link.ts's `connectionLines`; the fixture's
+/// `linkTitleSamples` hold both to them).
+pub(crate) fn link_title(s: &CompanionStatus, open: bool) -> &'static str {
+    // The brain Fritz runs speaks first while it isn't running, as it
+    // heads Settings › Brain.
+    if let Some(h) = s.host {
+        return host_title(h);
+    }
+    if s.link == Link::Unconfigured {
+        return "He needs his brain's token";
+    }
+    if !open {
+        return "His window is closed";
+    }
+    match s.link {
+        Link::Unconfigured | Link::Connecting => "Connecting…",
+        Link::Online => "Connected",
+        Link::Offline => match s.reason {
+            Some(Reason::Full) => "His brain has all the desks it allows",
+            Some(Reason::Quiet) => "His brain stopped answering",
+            _ => "Can't reach his brain",
+        },
+        Link::Refused => match s.reason {
+            Some(Reason::Token) => "His brain refused the token",
+            Some(Reason::Version) => "His brain speaks another version",
+            _ => "His brain couldn't read his hello",
+        },
+    }
+}
+
+/// The tray icon's tooltip (plan 22, R4): his name and how his brain
+/// stands, as Windows asks a notification icon's to be ("Program name:
+/// status"), with the microphone off or an update ready after.
+pub(crate) fn tip(s: &CompanionStatus, open: bool, muted: bool, update: bool) -> String {
+    let mut t = format!("Mister Fritz: {}", link_title(s, open));
+    if muted {
+        t.push_str(" · microphone off");
+    }
+    if update {
+        t.push_str(" · update ready");
+    }
+    t
+}
+
+/// Whether his menu starts with how his brain stands (plan 22, R4): while
+/// he isn't connected, or the brain Fritz runs isn't running. Connecting…
+/// between tries keeps it, so a brain that can't be reached doesn't
+/// rebuild the menu at every try.
+pub(crate) fn down(s: &CompanionStatus) -> bool {
+    s.link != Link::Online || s.host.is_some()
+}
+
+/// Whether the menu's second line restarts the brain Fritz runs, as
+/// Settings › Brain's Restart does: it stopped, or failed.
+pub(crate) fn restarts(s: &CompanionStatus) -> bool {
+    matches!(s.host, Some(Host::Waiting | Host::Failed))
+}
+
+/// What the menu's second line says, and whether it can do anything: the
+/// brain Fritz runs, stopped or failed, is restarted; one on its way needs
+/// nothing; else Reconnect, with his window open to connect and a token
+/// to connect with.
+pub(crate) fn again(s: &CompanionStatus, open: bool) -> (&'static str, bool) {
+    if restarts(s) {
+        return (RESTART_LABEL, true);
+    }
+    (RECONNECT_LABEL, s.host.is_none() && open && s.link != Link::Unconfigured)
+}
+
+/// His window is there to connect: open, and not closing.
+fn his_window_open(app: &AppHandle) -> bool {
+    let o = overlay_windows::status(app);
+    o.open && o.phase != PhaseName::Closing
+}
+
+/// How his brain stands, Reconnect and Settings › Brain…, built once and
+/// held by every menu that starts with them (a rebuild spends ids).
+struct LinkItems {
+    line: MenuItem<Wry>,
+    reconnect: MenuItem<Wry>,
+    brain: MenuItem<Wry>,
+    after: PredefinedMenuItem<Wry>,
+}
+
+fn build_link(app: &AppHandle) -> tauri::Result<LinkItems> {
+    Ok(LinkItems {
+        line: MenuItemBuilder::with_id(LINK, "Connecting…").enabled(false).build(app)?,
+        reconnect: MenuItemBuilder::with_id(RECONNECT, RECONNECT_LABEL).build(app)?,
+        brain: MenuItemBuilder::with_id(BRAIN, BRAIN_LABEL).build(app)?,
+        after: PredefinedMenuItem::separator(app)?,
+    })
+}
+
+/// Set the tooltip, and the menu's first lines, as things stand now. The
+/// menu is rebuilt only when it starts, or stops, with his brain's state.
+pub fn retip(app: &AppHandle) {
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || retip_here(&h, true));
+}
+
+/// Main thread, so one tooltip can't overtake another. `may_rebuild` is
+/// false when a rebuild has just run (`refresh`): one is enough.
+fn retip_here(app: &AppHandle, may_rebuild: bool) {
+    let s = crate::link_here();
+    let open = his_window_open(app);
+    let t = tip(&s, open, settings::peek(|s| s.audio.muted), crate::updates::offered().is_some());
+    if let Some(link) = app.try_state::<LinkItems>() {
+        if let Err(e) = link.line.set_text(link_title(&s, open)) {
+            tracing::warn!(error = %e, "couldn't say in the tray's menu how his brain stands");
+        }
+        let (label, on) = again(&s, open);
+        match link.reconnect.set_text(label).and_then(|()| link.reconnect.set_enabled(on)) {
+            Ok(()) => RESTART_SAID.store(label == RESTART_LABEL, Ordering::SeqCst),
+            Err(e) => tracing::warn!(error = %e, "couldn't set the tray's Reconnect"),
+        }
+    }
+    if may_rebuild && down(&s) != DOWN.load(Ordering::SeqCst) {
+        rebuild(app);
+    }
+    let mut last = TIP.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if *last == t {
+        return;
+    }
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        match tray.set_tooltip(Some(&t)) {
+            Ok(()) => *last = t,
+            Err(e) => tracing::warn!(error = %e, "couldn't set the tray's tooltip"),
+        }
+    }
+}
 
 /// The Appearance submenu's choices, as Settings › Appearance names them:
 /// (the setting's value, the item's id, its label).
@@ -246,6 +405,8 @@ fn build_look(app: &AppHandle) -> tauri::Result<Look> {
 /// Move the Appearance ticks to where the theme stands, in place: no menu
 /// object is made. Logs what is ticked now, as the menu itself says.
 pub fn retick(app: &AppHandle) {
+    // The microphone may have been turned off or on.
+    retip(app);
     let Some(look) = app.try_state::<Look>() else {
         return;
     };
@@ -304,8 +465,15 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let ((sh_id, sh_label), arrange) =
         items(status.open, status.parked, overlay_windows::arranging(app));
     let mut m = MenuBuilder::new(app);
-    // Ask Fritz… first, then Never mind, and Ask's separator: the held
-    // ones, never built here.
+    // While he isn't connected, how his brain stands first, then Reconnect
+    // and Settings › Brain… (R4): held, never built here.
+    let down = down(&crate::link_here());
+    if let Some(link) = app.try_state::<LinkItems>().filter(|_| down) {
+        m = m.item(&link.line).item(&link.reconnect).item(&link.brain).item(&link.after);
+    }
+    DOWN.store(down, Ordering::SeqCst);
+    // Ask Fritz…, then Never mind, and Ask's separator: the held ones,
+    // never built here.
     if let Some(ask) = app.try_state::<Ask>() {
         m = m.item(&ask.item);
         if let Some(hush) = app.try_state::<Hush>() {
@@ -352,6 +520,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     std::thread::spawn(move || picture_kept(&h, crate::pictures::last().is_some()));
     app.manage(build_mute(app)?);
     app.manage(build_look(app)?);
+    app.manage(build_link(app)?);
     let held = menu(app)?;
     HMENU.store(held.hpopupmenu().unwrap_or(0), Ordering::SeqCst);
     let mut tray = TrayIconBuilder::with_id(TRAY_ID)
@@ -363,14 +532,18 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         tray = tray.icon(icon.clone());
     }
     tray.build(app)?;
+    retip(app);
     Ok(())
 }
 
 /// Rebuild the menu for the current state, on the main thread: inline
-/// when already there, else posted.
+/// when already there, else posted. The tooltip follows too.
 pub fn refresh(app: &AppHandle) {
     let h = app.clone();
-    let _ = app.run_on_main_thread(move || rebuild(&h));
+    let _ = app.run_on_main_thread(move || {
+        rebuild(&h);
+        retip_here(&h, false);
+    });
 }
 
 /// Main thread. While a menu of Fritz's is open the rebuild only marks
@@ -388,7 +561,7 @@ fn rebuild(app: &AppHandle) {
             let held = m.hpopupmenu().unwrap_or(0);
             let _ = tray.set_menu(Some(m));
             HMENU.store(held, Ordering::SeqCst);
-            // The first item's id is Ask Fritz…'s, the same at every rebuild.
+            // The first item's id is a held one's, the same at every rebuild.
             tracing::debug!("the tray menu was rebuilt (its first item's id {})", crate::windows_ext::menu_item_id(held, 0));
         }
         Err(e) => tracing::warn!(error = %e, "couldn't rebuild the tray menu"),
@@ -487,6 +660,24 @@ fn on_menu_item(app: &AppHandle, id: &str) {
             crate::set_muted(app, !settings::get().audio.muted);
             return;
         }
+        // His page asks for its config again and connects anew, as
+        // Settings › Brain's Reconnect: what it reports says how it went.
+        // The brain Fritz runs, stopped or failed, is restarted instead,
+        // when that is what the item said.
+        RECONNECT => {
+            if RESTART_SAID.load(Ordering::SeqCst) {
+                if let Err(e) = crate::brain_host::restart() {
+                    tracing::warn!(error = %e, "couldn't restart his brain from the tray");
+                }
+            } else {
+                crate::reconnect(app);
+            }
+            return;
+        }
+        BRAIN => {
+            crate::show_control_at(app, "brain");
+            return;
+        }
         // About has the buttons: nothing is fetched or put in from here.
         UPDATE => crate::show_control_at(app, "about"),
         SETTINGS => crate::show_control(app),
@@ -514,10 +705,12 @@ fn on_menu_item(app: &AppHandle, id: &str) {
 #[cfg(test)]
 mod tests {
     use super::{
-        appearance, appearance_change, follows, items, ACCENTS, ARRANGE, ASK, ASK_LABEL, HIDE, LIGHT, LOGS,
-        MOODS, MOTIONS, MUTE, MUTE_LABEL, NEVER_MIND, NEVER_MIND_LABEL, PICTURE, PICTURE_LABEL, QUIT, SAID, SAID_LABEL,
-        SETTINGS, SHOW, TRAY_ID, UPDATE,
+        again, appearance, appearance_change, down, follows, host_title, items, link_title, restarts, tip, ACCENTS,
+        ARRANGE, ASK, ASK_LABEL, BRAIN, BRAIN_LABEL, HIDE, LIGHT, LINK, LOGS, MOODS, MOTIONS, MUTE, MUTE_LABEL,
+        NEVER_MIND, NEVER_MIND_LABEL, PICTURE, PICTURE_LABEL, QUIT, RECONNECT, RECONNECT_LABEL, RESTART_LABEL, SAID,
+        SAID_LABEL, SETTINGS, SHOW, TRAY_ID, UPDATE,
     };
+    use crate::companion::{CompanionStatus, Host, Link, Reason};
     use crate::overlay_machine::{TRAY_LOCK_ID, TRAY_LOCK_LABEL};
     use crate::settings::{self, Theme};
     use serde_json::{json, Value};
@@ -678,7 +871,7 @@ mod tests {
         let src = include_str!("tray.rs").replace("\r\n", "\n");
         let at = src.find("pub fn refresh(").unwrap();
         let refresh = &src[at..at + src[at..].find("\n}\n").unwrap()];
-        assert!(refresh.contains("run_on_main_thread(move || rebuild(&h))"), "{refresh}");
+        assert!(refresh.contains("run_on_main_thread(move || {\n        rebuild(&h);"), "{refresh}");
         let at = src.find("fn rebuild(").unwrap();
         let rebuild = &src[at..at + src[at..].find("\n}\n").unwrap()];
         let first = rebuild[rebuild.find('{').unwrap() + 1..].trim_start();
@@ -690,8 +883,8 @@ mod tests {
     }
 
     /// Ask Fritz… and its separator are built once, at the tray's build,
-    /// and every menu holds those two, first: a rebuild spends no id on
-    /// them.
+    /// and every menu holds those two, first (after how his brain stands,
+    /// while he isn't connected): a rebuild spends no id on them.
     #[test]
     fn ask_is_built_once_and_held_first() {
         let src = include_str!("tray.rs").replace("\r\n", "\n");
@@ -701,9 +894,12 @@ mod tests {
             &code[at..at + code[at..].find("\n}\n").unwrap()]
         };
         for built in ["MenuItemBuilder::with_id(ASK, ASK_LABEL)", "PredefinedMenuItem::separator(app)"] {
-            assert_eq!(code.matches(built).count(), 1, "{built}");
-            assert!(body("fn build_ask(").contains(built), "{built} only in build_ask");
+            assert!(body("fn build_ask(").contains(built), "{built} in build_ask");
         }
+        assert_eq!(code.matches("MenuItemBuilder::with_id(ASK, ASK_LABEL)").count(), 1);
+        // The other held separator is under how his brain stands (R4).
+        assert_eq!(code.matches("PredefinedMenuItem::separator(app)").count(), 2);
+        assert!(body("fn build_link(").contains("after: PredefinedMenuItem::separator(app)?,"));
         // Its id and label nowhere else: no other builder makes another.
         let words = |w: &str| {
             code.match_indices(w)
@@ -836,6 +1032,141 @@ mod tests {
         assert!(arm.trim_end().ends_with("return;"), "no rebuild: {arm}");
         assert!(super::closes_wait(PICTURE));
         assert_eq!(PICTURE_LABEL, "Open his last picture");
+    }
+
+    /// The link as the shell would tell it.
+    fn link(link: Link, reason: Option<Reason>, host: Option<Host>) -> CompanionStatus {
+        CompanionStatus { link, reason, host, ..CompanionStatus::before_any_report(true) }
+    }
+
+    /// The tooltip says how his brain stands in Settings › Brain's words
+    /// (plan 22, R4), then the microphone off and an update ready. The
+    /// fixture's table holds the words to every window's (vitest reads it
+    /// against src/shared/link.ts).
+    #[test]
+    fn the_tooltip_says_how_his_brain_stands() {
+        let fixture: Value = serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
+        let rows = fixture["linkTitleSamples"].as_array().unwrap();
+        assert!(rows.len() > 15);
+        let mut seen = std::collections::BTreeSet::new();
+        for row in rows {
+            let s = CompanionStatus {
+                link: serde_json::from_value(row["link"].clone()).unwrap(),
+                reason: serde_json::from_value(row["reason"].clone()).unwrap(),
+                host: serde_json::from_value(row["host"].clone()).unwrap(),
+                ..CompanionStatus::before_any_report(true)
+            };
+            let title = link_title(&s, row["open"].as_bool().unwrap());
+            assert_eq!(title, row["title"].as_str().unwrap(), "{row}");
+            seen.insert(title);
+        }
+        // Every word either side has is in the table, and both sides have
+        // the same words for the brain Fritz runs (vitest holds the page's
+        // HOST_WORDS to the fixture's hostWords).
+        let every = [Host::Starting, Host::Stopping, Host::Waiting, Host::Failed];
+        for h in every {
+            // A new state fails to build here until it is listed.
+            match h {
+                Host::Starting | Host::Stopping | Host::Waiting | Host::Failed => {}
+            }
+            assert!(seen.contains(host_title(h)), "{h:?}");
+        }
+        let words: Vec<Value> = every.iter().map(|h| serde_json::to_value(h).unwrap()).collect();
+        assert_eq!(&Value::Array(words), &fixture["hostWords"]);
+        assert_eq!(seen.len(), 14, "{seen:?}");
+        let online = link(Link::Online, None, None);
+        assert_eq!(tip(&online, true, false, false), "Mister Fritz: Connected");
+        assert_eq!(tip(&online, true, true, false), "Mister Fritz: Connected · microphone off");
+        assert_eq!(tip(&online, true, false, true), "Mister Fritz: Connected · update ready");
+        assert_eq!(tip(&online, true, true, true), "Mister Fritz: Connected · microphone off · update ready");
+        let far = link(Link::Offline, Some(Reason::Unreachable), None);
+        assert_eq!(tip(&far, true, true, true), "Mister Fritz: Can't reach his brain · microphone off · update ready");
+        // Windows cuts a notification icon's tooltip at 127 characters.
+        for t in &seen {
+            assert!(format!("Mister Fritz: {t} · microphone off · update ready").chars().count() < 128, "{t}");
+        }
+    }
+
+    /// His menu starts with how his brain stands while he isn't connected
+    /// or the brain Fritz runs isn't running; its second line reconnects,
+    /// or restarts that brain once it has stopped or failed.
+    #[test]
+    fn his_menu_starts_with_his_brain_while_he_isnt_connected() {
+        assert!(!down(&link(Link::Online, None, None)));
+        assert!(down(&link(Link::Online, None, Some(Host::Stopping))), "a restart, still connected");
+        for l in [Link::Unconfigured, Link::Connecting, Link::Offline, Link::Refused] {
+            assert!(down(&link(l, None, None)), "{l:?}");
+        }
+        let far = link(Link::Offline, Some(Reason::Unreachable), None);
+        assert_eq!(again(&far, true), (RECONNECT_LABEL, true));
+        assert_eq!(again(&link(Link::Refused, Some(Reason::Token), None), true), (RECONNECT_LABEL, true));
+        assert_eq!(again(&link(Link::Unconfigured, None, None), true), (RECONNECT_LABEL, false), "no token to connect with");
+        assert_eq!(again(&far, false), (RECONNECT_LABEL, false), "no window to connect");
+        for h in [Host::Starting, Host::Stopping] {
+            assert_eq!(again(&link(Link::Offline, None, Some(h)), true), (RECONNECT_LABEL, false), "on its way: {h:?}");
+        }
+        for h in [Host::Waiting, Host::Failed] {
+            let s = link(Link::Offline, None, Some(h));
+            assert!(restarts(&s), "{h:?}");
+            assert_eq!(again(&s, true), (RESTART_LABEL, true), "{h:?}");
+            assert_eq!(again(&s, false), (RESTART_LABEL, true), "his window needn't be open: {h:?}");
+        }
+        assert!(!restarts(&far) && !restarts(&link(Link::Offline, None, Some(Host::Starting))));
+        let src = include_str!("tray.rs").replace("\r\n", "\n");
+        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        let body = |sig: &str| {
+            let at = code.find(sig).unwrap_or_else(|| panic!("no {sig}"));
+            &code[at..at + code[at..].find("\n}\n").unwrap()]
+        };
+        // Built once, held: the line greyed, as it is only words.
+        let built = body("fn build_link(");
+        assert!(built.contains("MenuItemBuilder::with_id(LINK, \"Connecting…\").enabled(false).build(app)?"), "{built}");
+        assert!(built.contains("MenuItemBuilder::with_id(RECONNECT, RECONNECT_LABEL).build(app)?"), "{built}");
+        assert!(built.contains("MenuItemBuilder::with_id(BRAIN, BRAIN_LABEL).build(app)?"), "{built}");
+        for id in ["with_id(LINK", "with_id(RECONNECT", "with_id(BRAIN"] {
+            assert_eq!(code.matches(id).count(), 1, "{id}");
+        }
+        let build = body("pub fn build(");
+        assert!(build.find("app.manage(build_link(app)?);").unwrap() < build.find("let held = menu(app)?;").unwrap());
+        assert!(build.find("tray.build(app)?;\n    retip(app);").is_some(), "{build}");
+        // First, only while down, and the menu remembers it.
+        let menu = body("fn menu(");
+        let first = menu.find("let down = down(&crate::link_here());").unwrap();
+        let held = menu
+            .find("if let Some(link) = app.try_state::<LinkItems>().filter(|_| down) {\n        m = m.item(&link.line).item(&link.reconnect).item(&link.brain).item(&link.after);\n    }\n    DOWN.store(down, Ordering::SeqCst);")
+            .expect("held, first, only while down");
+        assert!(first < held && held < menu.find("app.try_state::<Ask>()").unwrap());
+        // The tooltip and the lines are set on the main thread; the menu is
+        // rebuilt only when it starts, or stops, with his brain, and once
+        // for a refresh.
+        assert!(body("pub fn retip(").contains("app.run_on_main_thread(move || retip_here(&h, true));"));
+        let refresh = body("pub fn refresh(");
+        assert!(refresh.contains("run_on_main_thread(move || {\n        rebuild(&h);\n        retip_here(&h, false);\n    });"), "{refresh}");
+        assert!(!refresh.contains("retip(app)"), "{refresh}");
+        let here = body("fn retip_here(");
+        assert!(here.contains("let s = crate::link_here();\n    let open = his_window_open(app);"), "{here}");
+        assert!(here.contains("link.line.set_text(link_title(&s, open))"), "{here}");
+        assert!(here.contains("let (label, on) = again(&s, open);"), "{here}");
+        assert!(here.contains("link.reconnect.set_text(label).and_then(|()| link.reconnect.set_enabled(on))"), "{here}");
+        assert!(here.contains("if may_rebuild && down(&s) != DOWN.load(Ordering::SeqCst) {\n        rebuild(app);\n    }"), "{here}");
+        assert!(here.contains("if *last == t {\n        return;\n    }"), "{here}");
+        assert!(here.contains("tray.set_tooltip(Some(&t))"), "{here}");
+        assert!(here.contains("let t = tip(&s, open, settings::peek(|s| s.audio.muted), crate::updates::offered().is_some());"), "{here}");
+        assert!(body("fn his_window_open(").contains("o.open && o.phase != PhaseName::Closing"), "as push-to-talk has it");
+        assert!(body("pub fn retick(").contains("retip(app);"), "the microphone may have changed");
+        // Reconnect is Settings › Brain's, or its Restart; Settings › Brain…
+        // opens there. Neither rebuilds.
+        let at = src.find("fn on_menu_item(").unwrap();
+        let f = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        let arm = &f[f.find("        RECONNECT => {").expect("its arm")..];
+        let arm = &arm[..arm.find("\n        }\n").unwrap()];
+        assert!(arm.contains("if RESTART_SAID.load(Ordering::SeqCst) {\n                if let Err(e) = crate::brain_host::restart() {"), "{arm}");
+        assert!(here.contains("Ok(()) => RESTART_SAID.store(label == RESTART_LABEL, Ordering::SeqCst),"), "what it said, once it said it: {here}");
+        assert!(arm.contains("} else {\n                crate::reconnect(app);\n            }\n            return;"), "{arm}");
+        assert!(f.contains("        BRAIN => {\n            crate::show_control_at(app, \"brain\");\n            return;\n        }"), "{f}");
+        assert_eq!((RECONNECT_LABEL, RESTART_LABEL, BRAIN_LABEL), ("Reconnect", "Restart his brain", "Settings › Brain…"));
+        assert_eq!((LINK, RECONNECT, BRAIN), ("link", "reconnect", "brain"));
+        assert!(super::closes_wait(RECONNECT) && super::closes_wait(BRAIN));
     }
 
     /// Microphone off is built once, at the tray's build, ticked as the

@@ -5,7 +5,7 @@
 import type { AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
 import type { AutostartStatus, BrainHost, GooglePartsStatus, HookStatus, HearingStatus, HotkeyAction, ModelInfo, UpdateStatus, VoiceProgress, VoiceStatus } from "./api";
-import { connectionLines, type ConnectionLines } from "../shared/link";
+import { HOST_TITLES, connectionLines, type ConnectionLines } from "../shared/link";
 
 /** Whether the brain's address is this PC (a loopback host): shared/companion's,
  * beside privateUrl, which Settings › Guild Wars 2 asks. */
@@ -274,18 +274,18 @@ export function hostLines(h: BrainHost | null): ConnectionLines | null {
       return null;
     case "waiting":
       return {
-        title: "His brain stopped",
+        title: HOST_TITLES.waiting,
         detail: `${h.why ?? ""} Fritz starts it again in ${h.retryIn ?? 0} s.`.trim(),
         tone: "warn",
       };
     case "failed":
-      return { title: "His brain isn't running", detail: h.why ?? "", tone: "bad" };
+      return { title: HOST_TITLES.failed, detail: h.why ?? "", tone: "bad" };
     case "stopping":
-      return { title: "His brain is stopping…", detail: "", tone: "quiet" };
+      return { title: HOST_TITLES.stopping, detail: "", tone: "quiet" };
     case "off":
     case "starting":
       return {
-        title: "His brain is starting…",
+        title: HOST_TITLES.starting,
         detail: h.why ? `Trying again. ${h.why}` : "It takes a few seconds.",
         tone: h.why ? "warn" : "quiet",
       };

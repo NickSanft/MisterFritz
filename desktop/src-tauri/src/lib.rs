@@ -1022,6 +1022,8 @@ async fn set_brain_hosted(app: AppHandle, webview: tauri::Webview, on: bool) -> 
     brain_host::set_hosted(on)?;
     tracing::info!(on, "his brain is run by Fritz");
     let _ = app.emit_to(OVERLAY_LABEL, COMPANION_CONFIG_EVENT, ());
+    // Where his brain is changed, even with his window closed (R4).
+    tell_link(&app);
     Ok(())
 }
 
@@ -1215,6 +1217,11 @@ pub(crate) fn change_setting(
         let _ = app.emit(SETTINGS_EVENT, after);
     })?;
     tracing::info!(path, "setting changed");
+    // A new address may be this PC's or not (R4), even with his window
+    // closed.
+    if path == "brain.url" {
+        tell_link(app);
+    }
     if tray::follows(path) {
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || tray::retick(&handle));
@@ -1990,6 +1997,8 @@ async fn set_token(app: AppHandle, token: String) -> Result<(), String> {
     companion::write_token(&data_dir(), &t).map_err(|e| format!("Couldn't save the token: {e}"))?;
     tracing::info!("the companion token was saved");
     let _ = app.emit_to(OVERLAY_LABEL, COMPANION_CONFIG_EVENT, ());
+    // There is a token now, even with his window closed (R4).
+    tell_link(&app);
     Ok(())
 }
 
@@ -2016,7 +2025,8 @@ async fn companion_report(app: AppHandle, webview: tauri::Webview, report: serde
             tracing::info!("{}", s.describe());
         }
     }
-    let _ = app.emit(COMPANION_STATUS_EVENT, &s);
+    let _ = app.emit(COMPANION_STATUS_EVENT, link_now(s.clone()));
+    tray::retip(&app);
     if s.link == companion::Link::Online && !PRETENDED.load(Ordering::SeqCst) {
         let env = std::env::var(PRETEND_SAY_ENV).ok();
         if let Some(text) = companion::pretend_say_text(cfg!(debug_assertions), env) {
@@ -2034,6 +2044,45 @@ async fn companion_report(app: AppHandle, webview: tauri::Webview, report: serde
     Ok(())
 }
 
+/// Whether the brain the desk reaches runs on this PC (plan 22, R4): the
+/// one Fritz runs, or an address that is this machine. The LOCAL mark says
+/// so only then.
+fn brain_local() -> bool {
+    brain_host::hosting() || loopback(&settings::peek(|s| s.brain.url.clone()))
+}
+
+/// Whether `url`'s host is this machine: localhost, or a loopback address.
+pub(crate) fn loopback(url: &str) -> bool {
+    let Ok(u) = tauri::Url::parse(url) else {
+        return false;
+    };
+    let Some(host) = u.host_str() else {
+        return false;
+    };
+    let host = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
+    let named = host.to_ascii_lowercase();
+    // `*.localhost` is this machine too (RFC 6761), as Settings › Brain's
+    // "On this PC" has it (src/shared/companion.ts's `onThisPc`).
+    named == "localhost" || named.ends_with(".localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+/// The link as every window is told it: the page's last report, with what
+/// only the shell knows (plan 22, R4).
+fn link_now(s: companion::CompanionStatus) -> companion::CompanionStatus {
+    companion::CompanionStatus { local: brain_local(), host: brain_host::word(), ..s }
+}
+
+/// The link now, as every window is told it.
+fn link_here() -> companion::CompanionStatus {
+    link_now(companion::current_with(token_present))
+}
+
+/// Every window, and the tray's tooltip, told how the link stands now.
+fn tell_link(app: &AppHandle) {
+    let _ = app.emit(COMPANION_STATUS_EVENT, link_here());
+    tray::retip(app);
+}
+
 /// His window is gone, and the brain's session with it (his page held it):
 /// its last report is forgotten and every window told, so nothing is asked
 /// of a page that isn't there, nor of the next one before it is online.
@@ -2044,7 +2093,7 @@ fn companion_page_gone(app: &AppHandle) {
     // or Never mind would stop.
     ANSWERING.store(false, Ordering::SeqCst);
     tray::stoppable(app, false);
-    let _ = app.emit(COMPANION_STATUS_EVENT, companion::current(token_present()));
+    tell_link(app);
 }
 
 /// How long the avatar's page has to take a turn it was handed.
@@ -2535,13 +2584,19 @@ async fn prompt_ready(app: AppHandle, webview: tauri::Webview) -> Result<(), Str
 /// The link now, for a window that opens after the last report.
 #[tauri::command]
 async fn companion_status() -> companion::CompanionStatus {
-    companion::current(token_present())
+    link_here()
 }
 
 /// The owner's Reconnect: the avatar's page asks for its config again and
 /// connects anew, even with nothing changed.
 #[tauri::command]
 async fn companion_connect(app: AppHandle) {
+    reconnect(&app);
+}
+
+/// His page asks for its config again and connects anew: Settings ›
+/// Brain's Reconnect, and his menu's while he isn't connected (R4).
+pub(crate) fn reconnect(app: &AppHandle) {
     let _ = app.emit_to(OVERLAY_LABEL, COMPANION_CONFIG_EVENT, ());
 }
 
@@ -2708,6 +2763,8 @@ pub fn run() {
             }
             brain_host::init(app.package_info().version.to_string(), move |s| {
                 let _ = h.emit_to(CONTROL_LABEL, brain_host::STATUS_EVENT, s);
+                // Starting or not is the link's to say too (R4).
+                tell_link(&h);
                 if s.state == brain_host::Standing::Running {
                     let _ = h.emit_to(OVERLAY_LABEL, COMPANION_CONFIG_EVENT, ());
                 }
@@ -3829,6 +3886,82 @@ mod tests {
         let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
         assert!(body.contains("from_the_said(webview.label())?;\n    let url = said::link(&url)?;\n    waiting(move || setup::open(url.as_str())).await"), "{body}");
         assert_eq!(src[..src.find("#[cfg(test)]").unwrap()].matches("said::link(").count(), 1, "said_open's alone");
+    }
+
+    /// The LOCAL mark is true only of a brain on this PC (plan 22, R4): the
+    /// one Fritz runs, or an address that is this machine.
+    #[test]
+    fn a_brain_is_local_only_at_this_machines_address() {
+        for here in [
+            "ws://127.0.0.1:8765/companion",
+            "ws://localhost:8765/companion",
+            "ws://LocalHost:8765/companion",
+            "wss://127.5.0.1/companion",
+            "ws://[::1]:8765/companion",
+            "http://localhost",
+            "ws://fritz.localhost:8765/companion",
+            "ws://Fritz.LOCALHOST/companion",
+        ] {
+            assert!(super::loopback(here), "{here}");
+        }
+        for away in [
+            "ws://192.168.1.20:8765/companion",
+            "ws://fritz.example.com/companion",
+            "ws://localhost.example.com/companion",
+            "ws://notlocalhost/companion",
+            "ws://10.0.0.1/companion",
+            "ws://[fe80::1]:8765/companion",
+            "ws://0.0.0.0:8765/companion",
+            "ws://128.0.0.1/companion",
+            "localhost",
+            "",
+            "not a url",
+        ] {
+            assert!(!super::loopback(away), "{away}");
+        }
+        let src = include_str!("lib.rs").replace("\r\n", "\n");
+        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        let body = |sig: &str| {
+            let at = code.find(sig).unwrap_or_else(|| panic!("no {sig}"));
+            &code[at..at + code[at..].find("\n}\n").unwrap()]
+        };
+        assert!(body("fn brain_local(").contains("brain_host::hosting() || loopback(&settings::peek(|s| s.brain.url.clone()))"));
+        assert!(body("fn link_now(").contains("companion::CompanionStatus { local: brain_local(), host: brain_host::word(), ..s }"));
+        assert!(body("fn link_here(").contains("link_now(companion::current_with(token_present))"), "the token read only before a report");
+    }
+
+    /// Every window, and the tray's tooltip, hear how the link stands with
+    /// what only the shell knows: at every report, when his window goes,
+    /// when a window asks, and when the brain Fritz runs changes.
+    #[test]
+    fn every_window_hears_the_link_with_the_shells_word() {
+        let src = include_str!("lib.rs").replace("\r\n", "\n");
+        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        let body = |sig: &str| {
+            let at = code.find(sig).unwrap_or_else(|| panic!("no {sig}"));
+            &code[at..at + code[at..].find("\n}\n").unwrap()]
+        };
+        let tell = body("fn tell_link(");
+        assert!(tell.contains("app.emit(COMPANION_STATUS_EVENT, link_here())"), "{tell}");
+        assert!(tell.contains("tray::retip(app);"), "{tell}");
+        let report = body("async fn companion_report(");
+        assert!(report.contains("let _ = app.emit(COMPANION_STATUS_EVENT, link_now(s.clone()));\n    tray::retip(&app);"), "{report}");
+        assert!(body("fn companion_page_gone(").contains("tell_link(app);"));
+        assert!(body("async fn companion_status(").contains("link_here()"));
+        // Never the bare report: every emit of the link goes through link_now.
+        assert_eq!(code.matches("emit(COMPANION_STATUS_EVENT, link_now(s.clone()))").count(), 1);
+        assert_eq!(code.matches("emit(COMPANION_STATUS_EVENT, link_here())").count(), 1);
+        assert_eq!(code.matches("emit(COMPANION_STATUS_EVENT").count(), 2);
+        // What changes the shell's word with his window closed tells too.
+        assert!(body("async fn set_token(").contains("tell_link(&app);"));
+        assert!(body("async fn set_brain_hosted(").contains("tell_link(&app);"));
+        assert!(body("pub(crate) fn change_setting(").contains("if path == \"brain.url\" {\n        tell_link(app);\n    }"));
+        let run = body("pub fn run(");
+        assert!(run.contains("let _ = h.emit_to(CONTROL_LABEL, brain_host::STATUS_EVENT, s);\n                // Starting or not is the link's to say too (R4).\n                tell_link(&h);"), "the host's changes");
+        assert!(body("async fn companion_connect(").contains("reconnect(&app);"));
+        assert!(body("pub(crate) fn reconnect(").contains("app.emit_to(OVERLAY_LABEL, COMPANION_CONFIG_EVENT, ())"));
+        let host = include_str!("brain_host.rs").replace("\r\n", "\n");
+        assert!(host.contains("pub fn word() -> Option<crate::companion::Host> {\n    word_of(&hosted()?.host.status())\n}"));
     }
 
     /// His pictures (plan 22, R33): his window's alone, kept off the async

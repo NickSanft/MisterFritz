@@ -340,7 +340,14 @@ describe("the companion link's wire", () => {
       link: "offline", reason: "unreachable", retryIn: 4, identity: null, displayName: null, threadId: null, serverCaps: [],
     };
     expect(Object.keys(reportArgs(status))).toEqual(c.companionReport.args);
-    expect(Object.keys(reportArgs(status).report).sort()).toEqual(fixture.companionStatusKeys);
+    // Where the brain is, and how the one Fritz runs stands, are the
+    // shell's to add (plan 22, R4): the page never says them, even when
+    // told them.
+    const shells = ["local", "host"];
+    expect(Object.keys(reportArgs(status).report).sort()).toEqual(fixture.companionStatusKeys.filter((k) => !shells.includes(k)));
+    const told = Object.keys(reportArgs({ ...status, local: true, host: "failed" }).report);
+    expect(told).not.toContain("local");
+    expect(told).not.toContain("host");
     // What the brain can take goes to the shell as the welcome said it.
     expect(reportArgs({ ...status, link: "online", serverCaps: ["text", "audio-in"] }).report.serverCaps).toEqual(["text", "audio-in"]);
     expect(CONFIG_EVENT).toBe(fixture.events.companionConfig);

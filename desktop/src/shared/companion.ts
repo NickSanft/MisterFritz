@@ -60,6 +60,11 @@ export type Link = "unconfigured" | "connecting" | "online" | "offline" | "refus
 /** Why it is offline or refused. */
 export type Reason = "token" | "version" | "hello" | "full" | "quiet" | "unreachable" | null;
 
+/** How the brain Fritz runs stands while it isn't running: the shell's
+ * word (companion.rs's `Host`), which heads Settings › Brain. */
+export type HostWord = "starting" | "stopping" | "waiting" | "failed";
+export const HOST_WORDS: readonly HostWord[] = ["starting", "stopping", "waiting", "failed"];
+
 export interface CompanionConfig {
   url: string;
   token: string;
@@ -81,6 +86,12 @@ export interface LinkStatus {
   /** The welcome's `server_caps`, while online: what the brain can take
    * (`audio-in`: it can hear). */
   serverCaps: Cap[];
+  /** The shell's word, never the page's (plan 22, R4): the brain it
+   * reaches runs on this PC. */
+  local?: boolean;
+  /** The shell's word: how the brain Fritz runs stands while it isn't
+   * running (plan 22, R4). */
+  host?: HostWord | null;
 }
 
 /** What the client needs of a WebSocket; tests pass a fake. A string is a

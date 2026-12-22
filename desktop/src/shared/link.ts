@@ -4,7 +4,7 @@
  * page reads it strictly and says it in the same words.
  */
 import type { AvatarStatus } from "../avatar/status";
-import type { Link, LinkStatus, Reason } from "./companion";
+import { HOST_WORDS, type HostWord, type Link, type LinkStatus, type Reason } from "./companion";
 import { CAP_VALUES, type Cap } from "./protocol";
 
 /** The avatar's page reported the brain's link (a `LinkStatus`). */
@@ -29,6 +29,10 @@ export function parseCompanionStatus(v: unknown): LinkStatus | null {
   // What the brain can take: the protocol's caps, as the shell keeps them.
   const caps = o.serverCaps;
   if (!Array.isArray(caps) || !caps.every((c) => CAP_VALUES.includes(c as Cap))) return null;
+  // The shell's own word on where the brain is and how the one Fritz runs
+  // stands (R4).
+  if (o.local !== undefined && typeof o.local !== "boolean") return null;
+  if (o.host !== undefined && o.host !== null && !HOST_WORDS.includes(o.host as HostWord)) return null;
   return {
     link: o.link as Link,
     reason: o.reason as Reason,
@@ -37,7 +41,38 @@ export function parseCompanionStatus(v: unknown): LinkStatus | null {
     displayName: o.displayName as string | null,
     threadId: o.threadId as string | null,
     serverCaps: [...(caps as Cap[])],
+    local: o.local === true,
+    host: (o.host ?? null) as HostWord | null,
   };
+}
+
+/** How the brain Fritz runs stands while it isn't running, as Settings ›
+ * Brain heads it (tray.rs's `host_title`; the fixture's linkTitleSamples
+ * hold both to them). */
+export const HOST_TITLES: Record<HostWord, string> = {
+  starting: "His brain is starting…",
+  stopping: "His brain is stopping…",
+  waiting: "His brain stopped",
+  failed: "His brain isn't running",
+};
+
+const HOST_DETAILS: Record<HostWord, string> = {
+  starting: "Fritz has started it; it answers in a minute or so.",
+  stopping: "Fritz starts it again once it has stopped.",
+  waiting: "Fritz starts it again in a moment.",
+  failed: "Fritz doesn't start it again until it is restarted; his log says why.",
+};
+
+/** The brain Fritz runs, with only the link's word for it (Settings ›
+ * Brain says more: control/view.ts's `hostLines`). */
+export function hostWords(h: HostWord): ConnectionLines {
+  return { title: HOST_TITLES[h], detail: HOST_DETAILS[h], tone: h === "failed" ? "bad" : h === "waiting" ? "warn" : "quiet" };
+}
+
+/** The pillar: LOCAL only when the brain he reaches runs on this PC
+ * (plan 22, R4); no account either way. */
+export function localMark(local: boolean): string {
+  return local ? "LOCAL · NO ACCOUNT" : "NO ACCOUNT";
 }
 
 export interface ConnectionLines {
@@ -65,6 +100,9 @@ export function connectionLines(
     };
   }
   if (tokenPresent === null || !s) return { title: "Asking how he's connected…", detail: "", tone: "quiet" };
+  // The brain Fritz runs speaks first while it isn't running, as it heads
+  // Settings › Brain (R4).
+  if (s.host) return hostWords(s.host);
   // His page holds the connection: with his window closed there is none.
   if (avatar && (!avatar.open || avatar.phase === "closed" || avatar.phase === "closing")) {
     return { title: "His window is closed", detail: "Show him and he'll connect to his brain.", tone: "quiet" };

@@ -32,6 +32,7 @@ import type { LinkStatus } from "../shared/companion";
 import { afterAsking } from "../shared/asking";
 import { Toggle } from "../divora/components/Toggle";
 import { Sigil } from "../divora/sigils/Sigil";
+import { localMark } from "../shared/link";
 import { reducedMotion } from "../divora/theme";
 import { Row, Section } from "./layout";
 import { Appearance } from "./sections/Appearance";
@@ -606,7 +607,7 @@ export function App(): JSX.Element {
         <span class="brand" data-tauri-drag-region>Mister Fritz</span>
         <span class="eyebrow" data-tauri-drag-region>Settings</span>
         <span class="titlebar-local" data-tauri-drag-region>
-          <Sigil name="lock" size={13} /> LOCAL · NO ACCOUNT
+          <Sigil name="lock" size={13} /> {localMark(link()?.local === true)}
         </span>
         <div class="titlebar-buttons">
           <button type="button" class="icon-btn" aria-label="Minimise" onClick={() => void getCurrentWindow().minimize()}>

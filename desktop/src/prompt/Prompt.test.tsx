@@ -6,8 +6,8 @@ import { WAITING_PLACEHOLDER, WINDOW_CLOSED, waitingLine, type PromptStatus } fr
 
 const WAITING_LINE = waitingLine(null);
 
-const ONLINE: PromptStatus = { tone: "ok", text: "Connected", rule: true };
-const OFFLINE: PromptStatus = { tone: "bad", text: "Can't reach his brain", rule: false };
+const ONLINE: PromptStatus = { tone: "ok", text: "Connected", rule: true, local: true };
+const OFFLINE: PromptStatus = { tone: "bad", text: "Can't reach his brain", rule: false, local: true };
 
 /** The prompt with a shell that answers `say` with `answers` in turn, and
  * window focus and blur the test fires. */
@@ -128,7 +128,7 @@ describe("the prompt waiting for a click", () => {
   });
 
   it("says why he can't be asked, rather than ask for a click", () => {
-    const p = waitingPrompt({ tone: "bad", text: WINDOW_CLOSED, rule: false });
+    const p = waitingPrompt({ tone: "bad", text: WINDOW_CLOSED, rule: false, local: true });
     expect(p.getByRole("status")).toHaveTextContent(WINDOW_CLOSED);
     expect(p.field).toHaveAttribute("placeholder", WAITING_PLACEHOLDER);
   });
@@ -452,8 +452,11 @@ describe("the prompt", () => {
     expect(p.queryByRole("button")).toBeNull();
   });
 
-  it("says it is local", () => {
+  it("says it is local only when it is (plan 22, R4)", () => {
     const p = mount();
     expect(p.container.querySelector(".prompt-local")).toHaveTextContent("LOCAL · NO ACCOUNT");
+    p.unmount();
+    const far = mount([null], { ...ONLINE, local: false });
+    expect(far.container.querySelector(".prompt-local")?.textContent).toBe("NO ACCOUNT");
   });
 });

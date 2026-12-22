@@ -24,6 +24,7 @@
  */
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Sigil } from "../divora/sigils/Sigil";
+import { localMark } from "../shared/link";
 import { promptKey, type Armed } from "./keys";
 import { ASKING, WAITING_PLACEHOLDER, face as faceOf, lineFor, type PromptStatus } from "./view";
 
@@ -200,7 +201,7 @@ export function Prompt(props: PromptProps): JSX.Element {
         </Show>
         <span class="prompt-local">
           <Sigil name="lock" size={12} />
-          LOCAL · NO ACCOUNT
+          {localMark(props.status().local)}
         </span>
       </div>
       <div class="prompt-rule" style={{ visibility: props.status().rule ? "visible" : "hidden" }} />

@@ -15,6 +15,8 @@ import {
   STUDY_ABOUT, STUDY_CHOICE, STUDY_DESC, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_OFF_DESC, STUDY_ON,
 } from "./view";
 import { COMBOS, contrast, token } from "../shared/testContrast";
+import { HOST_TITLES, hostWords, localMark } from "../shared/link";
+import { HOST_WORDS, type HostWord } from "../shared/companion";
 // @ts-expect-error: plain ESM scripts, no types
 import { filesUnder } from "../../scripts/check-css-vars.mjs";
 import { readFileSync } from "node:fs";
@@ -195,11 +197,25 @@ describe("the control window's wire", () => {
       { ...online, serverCaps: "audio-in" },
       { ...online, serverCaps: [3] },
       { ...online, serverCaps: undefined },
+      // Where the brain is, and how the one Fritz runs stands: the shell's
+      // yes or no, and its words.
+      { ...online, local: "yes" },
+      { ...online, local: null },
+      { ...online, host: "sulking" },
+      { ...online, host: true },
       [online],
       null,
     ]) {
       expect(parseCompanionStatus(bad), JSON.stringify(bad)).toBeNull();
     }
+    const { local: _l, host: _h, ...bare } = online;
+    expect(parseCompanionStatus(bare)).toMatchObject({ local: false, host: null });
+    for (const host of HOST_WORDS) {
+      expect(parseCompanionStatus({ ...online, local: true, host })).toMatchObject({ local: true, host });
+    }
+    // The pillar says LOCAL only of a brain on this PC (plan 22, R4).
+    expect(localMark(true)).toBe("LOCAL · NO ACCOUNT");
+    expect(localMark(false)).toBe("NO ACCOUNT");
   });
 
   /** Settings › Hotkeys: a key is bound through `set_hotkey` (never
@@ -745,6 +761,41 @@ describe("what the control window says of his brain", () => {
       expect(l.detail).toContain("COMPANION_TOKEN");
       expect(l.tone).toBe("warn");
     }
+  });
+
+  it("says every link state in the words the tray has for it (plan 22, R4)", () => {
+    // The fixture's table, which cargo reads against tray.rs's link_title.
+    expect(fixture.linkTitleSamples.length).toBeGreaterThan(15);
+    for (const row of fixture.linkTitleSamples) {
+      const s = link("offline", { link: row.link as LinkStatus["link"], reason: row.reason as LinkStatus["reason"], host: row.host as HostWord | null, retryIn: null });
+      // The shell has a token for the brain it runs.
+      const tokenPresent = row.link !== "unconfigured" || row.host !== null;
+      expect(connectionLines(s, { ...shown, open: row.open }, tokenPresent, URL).title, JSON.stringify(row)).toBe(row.title);
+    }
+  });
+
+  it("says the brain Fritz runs first while it isn't running, as Settings › Brain heads it (plan 22, R4)", () => {
+    for (const h of HOST_WORDS) {
+      for (const name of ["offline", "connecting", "online", "refused"] as const) {
+        expect(connectionLines(link(name, { host: h }), shown, true, URL), `${h} ${name}`).toEqual(hostWords(h));
+      }
+      // Settings › Brain's own heading for that state has the same title.
+      const running = parseBrainHost(fixture.brainHostSamples.running);
+      if (!running) throw new Error("the fixture's running sample");
+      expect(hostLines({ ...running, hosted: true, state: h, why: null, retryIn: 3 })?.title, h).toBe(HOST_TITLES[h]);
+    }
+    expect(HOST_TITLES).toEqual({
+      starting: "His brain is starting…",
+      stopping: "His brain is stopping…",
+      waiting: "His brain stopped",
+      failed: "His brain isn't running",
+    });
+    // The shell's words, as companion.rs's Host serialises them.
+    expect([...HOST_WORDS]).toEqual(fixture.hostWords);
+    expect(hostWords("failed").tone).toBe("bad");
+    expect(hostWords("waiting").tone).toBe("warn");
+    expect(hostWords("starting").tone).toBe("quiet");
+    expect(connectionLines(link("offline"), shown, true, URL).title).toBe("Can't reach his brain");
   });
 
   it("waits to hear before saying anything", () => {

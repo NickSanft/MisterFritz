@@ -1164,6 +1164,30 @@ pub fn hosting() -> bool {
     hosted().is_some()
 }
 
+/// How the brain the desk runs stands while it isn't running (plan 22,
+/// R4), for every window and the tray to say rather than that it can't be
+/// reached. None while it runs, or the desk doesn't run it.
+pub fn word() -> Option<crate::companion::Host> {
+    word_of(&hosted()?.host.status())
+}
+
+/// [`word`] of how he stands, as Settings › Brain heads it: off while he
+/// is to be run is about to start. His own word on being run counts, not
+/// the setting's, which stays on through the last stop at quit.
+fn word_of(s: &Status) -> Option<crate::companion::Host> {
+    use crate::companion::Host;
+    if !s.hosted {
+        return None;
+    }
+    match s.state {
+        Standing::Off | Standing::Starting => Some(Host::Starting),
+        Standing::Stopping => Some(Host::Stopping),
+        Standing::Waiting => Some(Host::Waiting),
+        Standing::Failed => Some(Host::Failed),
+        Standing::Running => None,
+    }
+}
+
 /// Where his brain answers and the token it takes, when the desk runs it.
 /// For the avatar's page alone.
 pub fn connection() -> Option<(String, String)> {
@@ -2038,6 +2062,28 @@ mod tests {
     }
 
     // ── What the app is told ──────────────────────────────────────────────
+
+    /// Every window's word for how he stands (plan 22, R4) is Settings ›
+    /// Brain's: off while he is to be run is about to start, and nothing
+    /// once he runs or isn't his to run (at quit too, while he stops).
+    #[test]
+    fn his_word_is_settings_brain_s() {
+        use crate::companion::Host;
+        let at = |state: Standing, hosted: bool| {
+            super::word_of(&Status { available: true, hosted, state, why: None, retry_in: None, lines: Vec::new(), url: None })
+        };
+        assert_eq!(at(Standing::Off, true), Some(Host::Starting));
+        assert_eq!(at(Standing::Starting, true), Some(Host::Starting));
+        assert_eq!(at(Standing::Stopping, true), Some(Host::Stopping));
+        assert_eq!(at(Standing::Waiting, true), Some(Host::Waiting));
+        assert_eq!(at(Standing::Failed, true), Some(Host::Failed));
+        assert_eq!(at(Standing::Running, true), None);
+        for s in [Standing::Off, Standing::Starting, Standing::Stopping, Standing::Waiting, Standing::Failed, Standing::Running] {
+            assert_eq!(at(s, false), None, "{s:?}");
+        }
+        // A test build runs none.
+        assert_eq!(super::word(), None);
+    }
 
     /// What Settings is sent is the fixture's, and a test build has no
     /// brain to run.

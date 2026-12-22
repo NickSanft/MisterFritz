@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
 import type { AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
-import { connectionLines, parseCompanionStatus } from "../shared/link";
+import { HOST_TITLES, connectionLines, parseCompanionStatus } from "../shared/link";
 import { ASKING, HIDDEN, WAITING_PLACEHOLDER, WINDOW_CLOSED, face, lineFor, status, waitingLine, type PromptStatus } from "./view";
 
 const WAITING_LINE = waitingLine(null);
@@ -33,9 +33,9 @@ describe("the prompt waiting for a click", () => {
   });
 
   it("says a refusal first, then the question asked, then the ask for a click, then the status", () => {
-    const ok: PromptStatus = { tone: "ok", text: "Connected", rule: true };
-    const wait: PromptStatus = { tone: "wait", text: "Connecting…", rule: false };
-    const bad: PromptStatus = { tone: "bad", text: WINDOW_CLOSED, rule: false };
+    const ok: PromptStatus = { tone: "ok", text: "Connected", rule: true, local: false };
+    const wait: PromptStatus = { tone: "wait", text: "Connecting…", rule: false, local: false };
+    const bad: PromptStatus = { tone: "bad", text: WINDOW_CLOSED, rule: false, local: false };
     expect(lineFor(ok, "Not connected to his brain.", true, "waiting")).toEqual({ text: "Not connected to his brain.", alert: true, waiting: false });
     expect(lineFor(ok, null, true, "waiting")).toEqual({ text: ASKING, alert: false, waiting: false });
     expect(lineFor(ok, null, false, "waiting")).toEqual({ text: WAITING_LINE, alert: false, waiting: true });
@@ -69,6 +69,41 @@ describe("what the prompt says", () => {
     }
   });
 
+  it("says how the brain Fritz runs stands, amber while it will answer by itself, red once it failed (plan 22, R4)", () => {
+    const sample = (name: keyof typeof fixture.companionStatusSamples, host: LinkStatus["host"]): LinkStatus => {
+      const s = parseCompanionStatus(fixture.companionStatusSamples[name]);
+      if (!s) throw new Error(name);
+      return { ...s, host };
+    };
+    for (const name of ["offline", "connecting", "unconfigured", "refused", "online"] as const) {
+      for (const h of ["starting", "stopping", "waiting"] as const) {
+        expect(status(sample(name, h), shown), `${name} ${h}`).toEqual({ tone: "wait", text: HOST_TITLES[h], rule: false, local: false, hold: true });
+      }
+      expect(status(sample(name, "failed"), shown), name).toEqual({ tone: "bad", text: "His brain isn't running", rule: false, local: false, hold: true });
+    }
+    expect(status(sample("offline", "starting"), { ...shown, open: false }).text).toBe(WINDOW_CLOSED);
+    expect(status(sample("offline", null), shown).hold).toBeUndefined();
+  });
+
+  it("keeps the brain's state on a prompt waiting for a click, as he can't be asked yet (plan 22, R4)", () => {
+    const starting: PromptStatus = { tone: "wait", text: HOST_TITLES.starting, rule: false, local: true, hold: true };
+    expect(lineFor(starting, null, false, "waiting")).toEqual({ text: HOST_TITLES.starting, alert: false, waiting: false });
+    // Connecting is a moment: the ask for a click still shows.
+    const connecting: PromptStatus = { tone: "wait", text: "Connecting…", rule: false, local: true };
+    expect(lineFor(connecting, null, false, "waiting").waiting).toBe(true);
+    // A refusal and his question still come first.
+    expect(lineFor(starting, "Not connected to his brain.", false, "waiting").text).toBe("Not connected to his brain.");
+    expect(lineFor(starting, null, true, "waiting").text).toBe(ASKING);
+  });
+
+  it("is LOCAL only when the shell says the brain is on this PC", () => {
+    expect(status({ ...online, local: true }, shown).local).toBe(true);
+    expect(status(online, shown).local).toBe(false);
+    expect(status(null, shown).local).toBe(false);
+    expect(status({ ...online, local: true }, { ...shown, open: false }).local).toBe(true);
+    expect(status({ ...online, link: "offline", local: true }, shown).local).toBe(true);
+  });
+
   it("can be asked only while online, the rule under it saying so", () => {
     for (const [name, s] of samples) {
       const got = status(s, shown);
@@ -79,18 +114,18 @@ describe("what the prompt says", () => {
   });
 
   it("says when nothing is heard yet, and waits", () => {
-    expect(status(null, null)).toEqual({ tone: "wait", text: "Asking how he's connected…", rule: false });
+    expect(status(null, null)).toEqual({ tone: "wait", text: "Asking how he's connected…", rule: false, local: false });
     expect(status(null, shown).tone).toBe("wait");
   });
 
   it("says he needs his token, with none", () => {
     const none: LinkStatus = { ...online, link: "unconfigured", identity: null };
-    expect(status(none, shown)).toEqual({ tone: "bad", text: "He needs his brain's token", rule: false });
+    expect(status(none, shown)).toEqual({ tone: "bad", text: "He needs his brain's token", rule: false, local: false });
   });
 
   it("says his window is closed in the shell's words, whatever the link", () => {
     for (const phase of ["closed", "closing"] as const) {
-      expect(status(online, { ...shown, phase })).toEqual({ tone: "bad", text: WINDOW_CLOSED, rule: false });
+      expect(status(online, { ...shown, phase })).toEqual({ tone: "bad", text: WINDOW_CLOSED, rule: false, local: false });
     }
     expect(status(online, { ...shown, open: false }).text).toBe(WINDOW_CLOSED);
     expect(status(null, { ...shown, open: false }).text).toBe(WINDOW_CLOSED);
@@ -98,8 +133,8 @@ describe("what the prompt says", () => {
   });
 
   it("says his answer waits while he is hidden", () => {
-    expect(status(online, { ...shown, parked: true })).toEqual({ tone: "ok", text: HIDDEN, rule: true });
-    expect(status(online, shown)).toEqual({ tone: "ok", text: "Connected", rule: true });
+    expect(status(online, { ...shown, parked: true })).toEqual({ tone: "ok", text: HIDDEN, rule: true, local: false });
+    expect(status(online, shown)).toEqual({ tone: "ok", text: "Connected", rule: true, local: false });
     expect(status(online, null).text).toBe("Connected");
   });
 });

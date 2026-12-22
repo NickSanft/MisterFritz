@@ -79,8 +79,12 @@ it.
 
 Right-click him for his menu, the tray's: it works by mouse, so the app
 you were in keeps the keyboard, and a click elsewhere (or 20 s) closes it.
-Its first item, *Ask Fritz…*, opens the box with the keyboard in it (or
-gives a waiting box the keyboard). Under it, *Never mind* has him leave
+While he isn't connected to his brain, it starts with how his brain stands,
+greyed out ("Can't reach his brain", "His brain is starting…"), then
+*Reconnect* (greyed out with his window closed, no token, or the brain
+Fritz runs on its way; *Restart his brain* once that brain has stopped or
+failed) and *Settings › Brain…*. Otherwise its first item, *Ask Fritz…*, opens the box with the
+keyboard in it (or gives a waiting box the keyboard). Under it, *Never mind* has him leave
 off: the question he is answering is cancelled, his voice stops and his
 bubble goes (the pointer over him doesn't bring it back). It is greyed out
 while there is nothing to stop, and leaves a held push-to-talk and the tour
@@ -204,7 +208,10 @@ keep; in a contrast theme a switch that is on and the chosen segment are
 drawn in the theme's own colours. Fields, switches, the chosen segment and
 the hotkey box have edges of 3:1 or more; the small words that say where
 you are (the eyebrows over each section's title, the title bar's *LOCAL*
-mark) are 11 px in the mid text colour; and a line saying more stops at
+mark) are 11 px in the mid text colour; that mark, and the *Ask Fritz*
+box's, says *LOCAL · NO ACCOUNT* only while his brain is on this PC (the
+one Fritz runs, or an address that is this machine: localhost, a
+`.localhost` name or a loopback address) and *NO ACCOUNT* otherwise; and a line saying more stops at
 about 65 characters. Native parts (the list of zones, the sliders, the
 tick box, the tour's tick box) are drawn for the theme.
 
@@ -341,7 +348,14 @@ pings. A wrong token, a protocol version the brain doesn't speak, or a hello
 it can't read is a refusal, which he never retries by himself (*Reconnect*,
 or a new token, tries again). Anything else (the brain down, full or quiet)
 he retries after 1, 2, 4, 8, 16, then every 30 seconds, and Settings says
-why and when. The protocol's TypeScript (`src/shared/protocol.ts` and its
+why and when. While the brain Fritz runs isn't running, every window says
+how it stands instead, in Settings › Brain's words: *His brain is
+starting…*, *is stopping…* (a restart), *stopped* (it is started again in
+a moment) or *isn't running* (it waits for *Restart*). The *Ask Fritz* box
+says it in amber, or red once it has failed, and keeps it on its line
+rather than asking for a click. The tray icon's tooltip says how his brain
+stands too: "Mister Fritz: Connected", with "· microphone off" and
+"· update ready" after when they are. The protocol's TypeScript (`src/shared/protocol.ts` and its
 fixtures) is generated from the brain's `companion_protocol.py` by
 `python scripts/gen_protocol_ts.py` at the repository's root; the brain's
 pytest fails while they differ.

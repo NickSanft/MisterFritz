@@ -185,6 +185,20 @@ impl Reason {
     }
 }
 
+/// How the brain Fritz runs stands while it isn't running (plan 22, R4):
+/// the shell's word, which heads Settings › Brain (src/control/view.ts's
+/// `hostLines`) and every window's line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Host {
+    Starting,
+    Stopping,
+    /// It failed, and is started again shortly.
+    Waiting,
+    /// It isn't started again until the owner asks.
+    Failed,
+}
+
 /// The link, as the page reports it and the control window shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -201,6 +215,14 @@ pub struct CompanionStatus {
     /// (`audio-in`: it can hear). Only the protocol's caps are kept.
     #[serde(default)]
     pub server_caps: Vec<String>,
+    /// The shell's word, never the page's (plan 22, R4): the brain it
+    /// reaches runs on this PC, so the LOCAL mark is true.
+    #[serde(default)]
+    pub local: bool,
+    /// The shell's word, never the page's: how the brain Fritz runs stands
+    /// while it isn't running.
+    #[serde(default)]
+    pub host: Option<Host>,
 }
 
 /// The protocol's caps (companion_protocol.py's `Cap`): anything else a
@@ -219,6 +241,8 @@ impl CompanionStatus {
             display_name: None,
             thread_id: None,
             server_caps: Vec::new(),
+            local: false,
+            host: None,
         }
     }
 
@@ -279,6 +303,9 @@ pub fn status_from(report: serde_json::Value) -> Result<CompanionStatus, String>
         display_name: printable(s.display_name),
         thread_id: printable(s.thread_id),
         server_caps: caps,
+        // Only the shell says these (lib.rs's `link_now`).
+        local: false,
+        host: None,
         ..s
     })
 }
@@ -373,10 +400,16 @@ pub fn forget() {
 
 /// The link now: the page's last report, or what it will be before one.
 pub fn current(token_present: bool) -> CompanionStatus {
+    current_with(|| token_present)
+}
+
+/// [`current`], asking whether there is a token only before the page's
+/// first report: the answer may be read from the disk.
+pub fn current_with(token_present: impl FnOnce() -> bool) -> CompanionStatus {
     LAST.lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone()
-        .unwrap_or_else(|| CompanionStatus::before_any_report(token_present))
+        .unwrap_or_else(|| CompanionStatus::before_any_report(token_present()))
 }
 
 #[cfg(test)]
@@ -534,7 +567,10 @@ mod tests {
         let s = status_from(ok.clone()).unwrap();
         assert_eq!(s.link, Link::Online);
         assert_eq!(s.describe(), "companion: online as desktop-nick-pc (desktop-nick-pc#desktop)");
-        assert_eq!(serde_json::to_value(&s).unwrap(), ok, "as the page sent it");
+        let mut kept = ok.clone();
+        kept["local"] = json!(false);
+        kept["host"] = json!(null);
+        assert_eq!(serde_json::to_value(&s).unwrap(), kept, "as the page sent it, the shell's word not yet added");
         for bad in [
             json!({"link": "sideways", "reason": null, "retryIn": null, "identity": null, "displayName": null, "threadId": null}),
             json!({"link": "offline", "reason": "sulking", "retryIn": 1, "identity": null, "displayName": null, "threadId": null}),
@@ -562,6 +598,11 @@ mod tests {
         assert_eq!(caps.server_caps, ["audio-in", "text"]);
         assert!(status_from(json!({"link": "online", "serverCaps": "audio-in"})).is_err(), "a list, or nothing");
         assert!(status_from(json!({"link": "online", "serverCaps": [1]})).is_err());
+        // Where his brain is, and whether it starts, are the shell's to say
+        // (plan 22, R4): whatever the page says is dropped.
+        let claimed = status_from(json!({"link": "offline", "local": true, "host": "failed"})).unwrap();
+        assert_eq!((claimed.local, claimed.host), (false, None));
+        assert!(status_from(json!({"link": "offline", "host": "sulking"})).is_err(), "only a word the shell has");
     }
 
     /// He hears only online, to a brain whose welcome offered `audio-in`;

@@ -7,7 +7,7 @@
 import type { AvatarStatus } from "../avatar/status";
 import { acceleratorToKeys } from "../divora/hotkeys";
 import type { LinkStatus } from "../shared/companion";
-import { connectionLines } from "../shared/link";
+import { HOST_TITLES, connectionLines } from "../shared/link";
 
 export interface PromptStatus {
   /** `ok`: he can be asked now; `wait`: not yet; `bad`: not until
@@ -16,6 +16,11 @@ export interface PromptStatus {
   text: string;
   /** The gradient rule under the panel shows only while he can be asked. */
   rule: boolean;
+  /** The brain he reaches runs on this PC: the LOCAL mark is true (R4). */
+  local: boolean;
+  /** He can't be asked for a while, and the line says why over the ask
+   * for a click (R4: the brain Fritz runs isn't running). */
+  hold?: boolean;
 }
 
 /** The shell's own words when his window is closed (companion.rs's
@@ -59,19 +64,23 @@ export interface Line {
 export function lineFor(status: PromptStatus, refusal: string | null, asking: boolean, f: Face, key: string | null = null): Line {
   if (refusal !== null) return { text: refusal, alert: true, waiting: false };
   if (asking) return { text: ASKING, alert: false, waiting: false };
-  if (f === "waiting" && status.tone !== "bad") return { text: waitingLine(key), alert: false, waiting: true };
+  if (f === "waiting" && status.tone !== "bad" && status.hold !== true) return { text: waitingLine(key), alert: false, waiting: true };
   return { text: status.text, alert: false, waiting: false };
 }
 
 export function status(link: LinkStatus | null, avatar: AvatarStatus | null): PromptStatus {
+  const local = link?.local === true;
   if (avatar && (!avatar.open || avatar.phase === "closed" || avatar.phase === "closing")) {
-    return { tone: "bad", text: WINDOW_CLOSED, rule: false };
+    return { tone: "bad", text: WINDOW_CLOSED, rule: false, local };
   }
+  // The brain Fritz runs, while it isn't running: amber while it will
+  // answer by itself, red once it has failed (R4).
+  if (link?.host) return { tone: link.host === "failed" ? "bad" : "wait", text: HOST_TITLES[link.host], rule: false, local, hold: true };
   // With no token there is nothing to connect with, so the link says
   // unconfigured: the shell's first answer, and the page's report.
   const tokenPresent = link === null ? null : link.link !== "unconfigured";
   const { title } = connectionLines(link, avatar, tokenPresent, "");
-  if (link === null || link.link === "connecting") return { tone: "wait", text: title, rule: false };
-  if (link.link === "online") return { tone: "ok", text: avatar?.parked ? HIDDEN : title, rule: true };
-  return { tone: "bad", text: title, rule: false };
+  if (link === null || link.link === "connecting") return { tone: "wait", text: title, rule: false, local };
+  if (link.link === "online") return { tone: "ok", text: avatar?.parked ? HIDDEN : title, rule: true, local };
+  return { tone: "bad", text: title, rule: false, local };
 }
