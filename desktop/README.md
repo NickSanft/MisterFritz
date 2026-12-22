@@ -355,8 +355,20 @@ a moment) or *isn't running* (it waits for *Restart*). The *Ask Fritz* box
 says it in amber, or red once it has failed, and keeps it on its line
 rather than asking for a click. The tray icon's tooltip says how his brain
 stands too: "Mister Fritz: Connected", with "· microphone off" and
-"· update ready" after when they are. The protocol's TypeScript (`src/shared/protocol.ts` and its
-fixtures) is generated from the brain's `companion_protocol.py` by
+"· update ready" after when they are.
+
+Ten seconds without his brain show without a hover. Over his head (in the
+bubble's corner while one shows) is a small struck-through chain, still,
+until he is connected again: whatever the reason, his brain only starting
+or no token yet among them, but not while the tour plays, which needs no
+brain. And the tray icon carries an amber dot in its corner while his brain
+is out of reach: nothing answers, it refused him, or the brain Fritz runs
+stopped or failed. A brain on its way doesn't start that count, and trying
+again neither stops it nor takes the dot off. A link that drops and mends
+sooner shows neither.
+
+The protocol's TypeScript (`src/shared/protocol.ts` and its fixtures) is
+generated from the brain's `companion_protocol.py` by
 `python scripts/gen_protocol_ts.py` at the repository's root; the brain's
 pytest fails while they differ.
 
@@ -648,7 +660,8 @@ switch, a clip is never kept.
 The tray's *Microphone off* (in his menu too) mutes it: the microphone
 closes if it was open, its key is let go of, so other apps get the chord,
 and a small muted sign, DivoraVoice's struck-through circle, shows over his
-head the whole time (in the bubble's corner while one shows). It is kept in
+head the whole time (in the bubble's corner while one shows; beside the
+struck-through chain while he hasn't his brain). It is kept in
 `audio.muted` across restarts, and only the tray sets it. Settings ›
 Hotkeys says so on push-to-talk's row, where a new key is refused until it
 is unmuted. Unmuted, its key is taken from Windows again: the setting's, or

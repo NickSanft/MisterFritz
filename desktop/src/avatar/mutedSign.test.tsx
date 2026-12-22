@@ -1,17 +1,18 @@
 /**
- * The muted sign over his head is DivoraVoice's `muted` sigil, drawn as DOM
- * on his page (which has no Solid): mark for mark the Sigil's own.
+ * The signs over his head are the Sigil set's (DivoraVoice's `muted`, and
+ * Fritz's own `unlinked`), drawn as DOM on his page, which has no Solid:
+ * mark for mark the Sigil's own.
  */
 import { describe, expect, it } from "vitest";
 import { render } from "@solidjs/testing-library";
 import { Sigil } from "../divora/sigils/Sigil";
-import { mutedSigil } from "./BubbleView";
+import { mutedSigil, unlinkedSigil } from "./BubbleView";
 
-describe("the muted sign's sigil", () => {
-  it("is the Sigil set's muted, mark for mark", () => {
-    const { container } = render(() => <Sigil name="muted" size={16} />);
+describe("the signs' sigils", () => {
+  it.each([["muted", mutedSigil], ["unlinked", unlinkedSigil]] as const)("%s is the Sigil set's, mark for mark", (name, drawn) => {
+    const { container } = render(() => <Sigil name={name} size={16} />);
     const theirs = container.querySelector("svg")!;
-    const ours = mutedSigil(document, 16);
+    const ours = drawn(document, 16);
     expect(ours.querySelector("g")!.outerHTML).toBe(theirs.querySelector("g")!.outerHTML);
     for (const attr of ["width", "height", "viewBox", "aria-hidden"]) {
       expect(ours.getAttribute(attr), attr).toBe(theirs.getAttribute(attr));

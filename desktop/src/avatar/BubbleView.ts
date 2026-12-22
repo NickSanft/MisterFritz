@@ -14,7 +14,9 @@
  *   drags through it and it never steals a click from the desktop.
  * - While push-to-talk is muted (the tray's Microphone off), the muted
  *   sign shows over his head the whole time: in the bubble's corner while
- *   it shows, else on its own where the bubble's tail would point.
+ *   it shows, else on its own where the bubble's tail would point. While he
+ *   has been without his brain a while (adrift.ts), a struck-through link
+ *   does the same, beside it when both do.
  * - While he thinks and nothing of the reply has come, "…"; after
  *   `COUNT_AFTER_S`, a line that counts the seconds ("Considering… 7 s"),
  *   written again only when its second changes (plan 22, R17).
@@ -100,12 +102,20 @@ export function bubbleText(v: TurnView, count: number | null = null): BubbleText
   return { heard, progress: v.ended ? null : v.progress, body, apology: v.apology, note };
 }
 
+/** The signs over his head: none unless said. */
+export interface Signs {
+  /** Push-to-talk is muted. */
+  muted?: boolean;
+  /** He has been without his brain a while (adrift.ts). */
+  adrift?: boolean;
+}
+
 export interface Bubble {
   readonly element: HTMLElement;
-  /** The muted sign shown on its own, while no bubble shows. */
-  readonly sign: HTMLElement;
+  /** The signs shown on their own, while no bubble shows. */
+  readonly signs: HTMLElement;
   /** Draw `v` as `env` says, over his head at `anchor`, in a window `view`
-   * big (CSS pixels), with the muted sign while `muted`, `meter` on the
+   * big (CSS pixels), with the `signs` that show, `meter` on the
    * meter while he listens (empty without it), and the thinking line
    * counting from `waitedMs` (how long the turn has waited, if known). */
   paint(
@@ -113,7 +123,7 @@ export interface Bubble {
     env: Envelope,
     anchor: { x: number; y: number },
     view: { width: number; height: number },
-    muted?: boolean,
+    signs?: Signs,
     meter?: MeterView | null,
     waitedMs?: number | null,
   ): void;
@@ -121,10 +131,9 @@ export interface Bubble {
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-/** DivoraVoice's `muted` sigil (src/divora/sigils/Sigil.tsx), a circle
- * struck through, built as DOM: his page has no Solid. Its marks are the
- * Sigil's own (mutedSign.test.tsx). */
-export function mutedSigil(doc: Document, size: number): SVGSVGElement {
+/** A sigil of the set (src/divora/sigils/Sigil.tsx) built as DOM, as his
+ * page has no Solid: `marks` in a group stroked as the set's are. */
+function sigil(doc: Document, size: number, group: Record<string, string>, marks: [string, Record<string, string>][]): SVGSVGElement {
   const make = (tag: string, attrs: Record<string, string>): SVGElement => {
     const e = doc.createElementNS(SVG_NS, tag) as SVGElement;
     for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
@@ -137,25 +146,47 @@ export function mutedSigil(doc: Document, size: number): SVGSVGElement {
     class: "sigil",
     "aria-hidden": "true",
   }) as SVGSVGElement;
-  const g = make("g", { fill: "none", stroke: "currentColor", "stroke-width": "1.5", "stroke-linecap": "round" });
-  g.appendChild(make("circle", { cx: "12", cy: "12", r: "7" }));
-  g.appendChild(make("path", { d: "M7 7 L17 17" }));
+  const g = make("g", { fill: "none", stroke: "currentColor", "stroke-width": "1.5", "stroke-linecap": "round", ...group });
+  for (const [tag, attrs] of marks) g.appendChild(make(tag, attrs));
   svg.appendChild(g);
   return svg;
 }
 
-/** The sign on its own: its plate's side (CSS pixels; bubble.css's
- * `.muted-sign`). */
-export const SIGN_SIZE = 26;
+/** DivoraVoice's `muted`, a circle struck through. Its marks are the
+ * Sigil's own (mutedSign.test.tsx), as `unlinkedSigil`'s are. */
+export const mutedSigil = (doc: Document, size: number): SVGSVGElement =>
+  sigil(doc, size, {}, [
+    ["circle", { cx: "12", cy: "12", r: "7" }],
+    ["path", { d: "M7 7 L17 17" }],
+  ]);
 
-/** Where the sign stands on its own: centred over `anchor`, its bottom
- * `GAP` above it, where the bubble's tail would end, and `EDGE` inside the
- * window, as the bubble keeps (pure, for the tests). */
-export function signAt(anchor: { x: number; y: number }, view: { width: number; height: number }): { left: number; top: number } {
+/** Fritz's own `unlinked`, a chain come apart and struck through. */
+export const unlinkedSigil = (doc: Document, size: number): SVGSVGElement =>
+  sigil(doc, size, { "stroke-linejoin": "round" }, [
+    ["path", { d: "M11.31 16.57 L8.34 19.54 A2.75 2.75 0 0 1 4.46 15.66 L7.43 12.69" }],
+    ["path", { d: "M12.69 7.43 L15.66 4.46 A2.75 2.75 0 0 1 19.54 8.34 L16.57 11.31" }],
+    ["path", { d: "M7 7 L17 17" }],
+  ]);
+
+/** A sign on its own: its plate's side, and the room between two (CSS
+ * pixels; bubble.css's `.signs`). */
+export const SIGN_SIZE = 26;
+export const SIGN_GAP = 6;
+
+/** Where the signs stand on their own, `count` of them in a row: centred
+ * over `anchor`, their bottom `GAP` above it, where the bubble's tail would
+ * end, and `EDGE` inside the window, as the bubble keeps (pure, for the
+ * tests). */
+export function signAt(
+  anchor: { x: number; y: number },
+  view: { width: number; height: number },
+  count = 1,
+): { left: number; top: number } {
+  const across = count * SIGN_SIZE + (count - 1) * SIGN_GAP;
   const ax = Number.isFinite(anchor.x) ? anchor.x : view.width / 2;
   const ay = Number.isFinite(anchor.y) ? anchor.y : 0;
-  const within = (v: number, room: number) => Math.min(Math.max(v, EDGE), Math.max(EDGE, room - SIGN_SIZE - EDGE));
-  return { left: within(ax - SIGN_SIZE / 2, view.width), top: within(ay - GAP - SIGN_SIZE, view.height) };
+  const within = (v: number, size: number, room: number) => Math.min(Math.max(v, EDGE), Math.max(EDGE, room - size - EDGE));
+  return { left: within(ax - across / 2, across, view.width), top: within(ay - GAP - SIGN_SIZE, SIGN_SIZE, view.height) };
 }
 
 /** Whether the turn is his listening: the meter shows. */
@@ -189,10 +220,18 @@ export function createBubble(doc: Document, parent: HTMLElement = doc.body): Bub
   el("span", "orb warn", apology);
   const apologyText = el("span", "bubble-apology-text", apology);
   const note = el("div", "bubble-note", content);
-  const corner = el("div", "bubble-muted", root);
-  corner.appendChild(mutedSigil(doc, 14));
-  const sign = el("div", "muted-sign", parent);
-  sign.appendChild(mutedSigil(doc, 16));
+  /** The signs' row: without his brain first, then the microphone's. */
+  const plates = (into: HTMLElement, size: number): { adrift: HTMLElement; muted: HTMLElement } => {
+    const adrift = el("div", "sign sign-adrift", into);
+    adrift.appendChild(unlinkedSigil(doc, size));
+    const muted = el("div", "sign sign-muted", into);
+    muted.appendChild(mutedSigil(doc, size));
+    return { adrift, muted };
+  };
+  const corner = el("div", "bubble-signs", root);
+  const cornerRow = plates(corner, 14);
+  const signs = el("div", "signs", parent);
+  const signsRow = plates(signs, 16);
 
   const written = new Map<string, string>();
   const style = (e: HTMLElement, name: string, prop: string, value: string): void => {
@@ -222,24 +261,33 @@ export function createBubble(doc: Document, parent: HTMLElement = doc.body): Bub
   let clipFor = "";
   style(root, "root", "display", "none");
   style(corner, "corner", "display", "none");
-  style(sign, "sign", "display", "none");
+  style(signs, "signs", "display", "none");
+  /** Show the signs that are on in `e`, or none; how many are. */
+  const showSigns = (e: HTMLElement, name: string, row: { adrift: HTMLElement; muted: HTMLElement }, on: Signs): number => {
+    const { adrift = false, muted = false } = on;
+    style(row.adrift, `${name}.adrift`, "display", adrift ? "flex" : "none");
+    style(row.muted, `${name}.muted`, "display", muted ? "flex" : "none");
+    const count = Number(adrift) + Number(muted);
+    style(e, name, "display", count > 0 ? "flex" : "none");
+    return count;
+  };
 
   return {
     element: root,
-    sign,
-    paint(v, env, anchor, view, muted = false, meter_ = null, waitedMs = null) {
+    signs,
+    paint(v, env, anchor, view, on = {}, meter_ = null, waitedMs = null) {
       if (!env.visible) {
         style(root, "root", "display", "none");
-        style(sign, "sign", "display", muted ? "flex" : "none");
-        if (muted) {
-          const at = signAt(anchor, view);
-          style(sign, "sign", "left", `${round(at.left)}px`);
-          style(sign, "sign", "top", `${round(at.top)}px`);
+        const count = showSigns(signs, "signs", signsRow, on);
+        if (count > 0) {
+          const at = signAt(anchor, view, count);
+          style(signs, "signs", "left", `${round(at.left)}px`);
+          style(signs, "signs", "top", `${round(at.top)}px`);
         }
         return;
       }
-      style(sign, "sign", "display", "none");
-      style(corner, "corner", "display", muted ? "flex" : "none");
+      style(signs, "signs", "display", "none");
+      showSigns(corner, "corner", cornerRow, on);
       style(root, "root", "display", "flex");
       const count = thinkingFor(v, waitedMs);
       const fresh = v.revision !== revision || count !== counted;

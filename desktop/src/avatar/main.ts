@@ -146,6 +146,7 @@ import { linkWidgets } from "./widgetLink";
 import { BubbleClock, anchorAbove, charCount, plainText } from "./bubble";
 import { createBubble } from "./BubbleView";
 import { watchMuted } from "./muted";
+import { Adrift } from "./adrift";
 import { LevelMeter } from "./meter";
 import { REMINDER_HOLD_MS, Reminders } from "./reminders";
 import { AWAY_EVENT, fetchAway, parseAway } from "./away";
@@ -268,6 +269,8 @@ const companion = new CompanionClient();
 let turn: TurnView = INITIAL;
 /** Push-to-talk muted (`audio.muted`): the sign over his head. */
 let muted = false;
+/** Whether he has been without his brain a while: the other sign. */
+const adrift = new Adrift(performance.now());
 /** The microphone's levels while he listens (`ptt:level`). */
 const meter = new LevelMeter();
 const bubble = createBubble(document);
@@ -454,6 +457,7 @@ companion.onLink((s) => {
     apply({ kind: "lost" });
   }
   wasOnline = s.link === "online";
+  adrift.heard(wasOnline, performance.now());
 });
 
 /** Send press `press`'s clip: the turn's id, or why not. A newer press
@@ -579,7 +583,10 @@ function paintBubble(dt: number): void {
     : { x: view.width / 2, y: view.height * HEADROOM };
   const press = listening() ? pressOf(turn.turnId) : null;
   const now = performance.now();
-  bubble.paint(turn, env, anchor, view, muted, press === null ? null : meter.view(press, now), waitingSince === null ? null : now - waitingSince);
+  // The tour needs no brain: it doesn't show that he hasn't his, nor as he
+  // goes at its end.
+  const signs = { muted, adrift: !tour.active && !tourLeaving && adrift.at(now) };
+  bubble.paint(turn, env, anchor, view, signs, press === null ? null : meter.view(press, now), waitingSince === null ? null : now - waitingSince);
 }
 
 /** Whether push-to-talk is held. */

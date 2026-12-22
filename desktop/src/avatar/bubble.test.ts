@@ -16,6 +16,7 @@ import {
   BUBBLE_MAX_WIDTH, BubbleClock, CROWN_CLEARANCE_M, EDGE, FALLBACK_HEIGHT, GAP, HEAD_CLEARANCE_M, HIDDEN, MIN_BAND, TAIL_DEPTH,
   anchorAbove, charCount, layout, plainText, type Envelope,
 } from "./bubble";
+import { SIGN_GAP, SIGN_SIZE } from "./BubbleView";
 
 const FRAME = 1000 / 30;
 
@@ -650,14 +651,20 @@ describe("the bubble's colours", () => {
     expect(rules).toMatch(/background:\s*var\(--surface-2\)/);
   });
 
-  it("give the muted sign the panel's own plate, a colour that passes on it, and no input", () => {
+  it("give the signs the panel's own plate, a colour that passes on it, and no input", () => {
     const rules = CSS.replace(/\/\*[\s\S]*?\*\//g, "");
-    const sign = rules.match(/\.bubble-muted,\s*\.muted-sign \{[^}]*\}/)?.[0] ?? "";
+    const sign = rules.match(/\n\.sign \{[^}]*\}/)?.[0] ?? "";
     expect(sign).toMatch(/background:\s*var\(--surface-2\)/);
     expect(sign).toMatch(/color:\s*var\(--text-mid\)/);
-    expect(sign).toMatch(/pointer-events:\s*none/);
     expect(sign).toMatch(/display:\s*none/);
-    expect(rules).toMatch(/\.muted-sign \{[^}]*width:\s*26px[^}]*height:\s*26px/);
+    expect(sign).toMatch(/flex:\s*none/);
+    const both = rules.match(/\.bubble-signs,\s*\.signs \{[^}]*\}/)?.[0] ?? "";
+    expect(both).toMatch(/pointer-events:\s*none/);
+    expect(both).toMatch(/display:\s*none/);
+    // What signAt places by (SIGN_SIZE and SIGN_GAP).
+    expect(rules).toMatch(/\n\.signs \.sign \{[^}]*width:\s*26px[^}]*height:\s*26px/);
+    expect(rules).toMatch(/\}\s*\.signs \{[^}]*gap:\s*6px/);
+    expect([SIGN_SIZE, SIGN_GAP]).toEqual([26, 6]);
   });
 
   it("draw the meter as DivoraVoice's, inside the panel's column, hidden until he listens", () => {

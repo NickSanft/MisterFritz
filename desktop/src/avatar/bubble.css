@@ -117,14 +117,21 @@
   box-shadow: 0 0 6px var(--warning);
 }
 
-/* Push-to-talk muted (the tray's Microphone off): DivoraVoice's muted
-   sigil on a round plate of the panel's own, the whole time. In the
-   bubble's top corner while it shows (within the EDGE it keeps from the
-   window's edge); on its own, where its tail would point, while it doesn't
-   (the page sets its place). Static, like the bubble. */
-.bubble-muted,
-.muted-sign {
+/* The signs over his head, each a sigil on a round plate of the panel's
+   own, for as long as it is so: push-to-talk muted (the tray's Microphone
+   off), DivoraVoice's muted; and without his brain a while, a chain struck
+   through. In the bubble's top corner while it shows (within the EDGE it
+   keeps from the window's edge); on their own, where its tail would point,
+   while it doesn't (the page sets their place). Static, like the bubble. */
+.bubble-signs,
+.signs {
   display: none;
+  pointer-events: none;
+  user-select: none;
+}
+.sign {
+  display: none;
+  flex: none;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
@@ -132,19 +139,23 @@
   background: var(--surface-2);
   border: 1px solid var(--line-strong);
   color: var(--text-mid);
-  pointer-events: none;
-  user-select: none;
 }
-.bubble-muted {
+.bubble-signs {
   position: absolute;
   top: -7px;
   right: -7px;
+  gap: 4px;
+}
+.bubble-signs .sign {
   width: 20px;
   height: 20px;
 }
-.muted-sign {
+.signs {
   position: fixed;
   z-index: 1;
+  gap: 6px;
+}
+.signs .sign {
   width: 26px;
   height: 26px;
   box-shadow: var(--shadow-2);

@@ -1254,6 +1254,7 @@
     "threadId"
   ],
   "hostWords": ["starting", "stopping", "waiting", "failed"],
+  "adriftAfterMs": 10000,
   "linkTitleSamples": [
     {"link": "offline", "reason": "unreachable", "host": "starting", "open": true, "title": "His brain is starting…"},
     {"link": "offline", "reason": "unreachable", "host": "stopping", "open": true, "title": "His brain is stopping…"},

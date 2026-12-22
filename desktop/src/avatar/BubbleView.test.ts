@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EDGE, GAP, HIDDEN, type Envelope } from "./bubble";
 import {
-  COUNT_AFTER_S, LISTENING, NOTHING_TO_SAY, SIGN_SIZE, THINKING, bubbleText, counting, createBubble, picturesNote, signAt, thinkingFor,
+  COUNT_AFTER_S, LISTENING, NOTHING_TO_SAY, SIGN_GAP, SIGN_SIZE, THINKING, bubbleText, counting, createBubble, picturesNote, signAt, thinkingFor,
 } from "./BubbleView";
 import { INITIAL, type TurnView } from "./state";
 
@@ -204,7 +204,7 @@ describe("the bubble in the page", () => {
     b.paint(turn(), SHOWN, HEAD, { width: 200, height: 640 });
     expect(q(".bubble-clip").classList.contains("clipped")).toBe(true);
     // The thinking line's count changes the text with no new revision.
-    b.paint(turn(), SHOWN, HEAD, { width: 200, height: 640 }, false, null, 3000);
+    b.paint(turn(), SHOWN, HEAD, { width: 200, height: 640 }, {}, null, 3000);
     expect(q(".bubble-clip").classList.contains("clipped")).toBe(false);
   });
 
@@ -255,65 +255,97 @@ describe("the thinking line that counts", () => {
     const { b, root } = mount();
     const v = turn();
     const text = root.querySelector(".bubble-text")!;
-    b.paint(v, SHOWN, HEAD, VIEW, false, null, 0);
+    b.paint(v, SHOWN, HEAD, VIEW, {}, null, 0);
     expect(text.textContent).toBe(THINKING);
     expect(widthReads).toBe(1);
     // Every frame of the next three seconds but the one that starts the count.
-    for (let ms = 33; ms < 3000; ms += 33) b.paint(v, SHOWN, HEAD, VIEW, false, null, ms);
+    for (let ms = 33; ms < 3000; ms += 33) b.paint(v, SHOWN, HEAD, VIEW, {}, null, ms);
     expect(text.textContent).toBe(THINKING);
     expect(widthReads).toBe(1);
-    b.paint(v, SHOWN, HEAD, VIEW, false, null, 3000);
+    b.paint(v, SHOWN, HEAD, VIEW, {}, null, 3000);
     expect(text.textContent).toBe("Considering… 3 s");
     expect(widthReads).toBe(2);
-    for (let ms = 3033; ms < 4000; ms += 33) b.paint(v, SHOWN, HEAD, VIEW, false, null, ms);
+    for (let ms = 3033; ms < 4000; ms += 33) b.paint(v, SHOWN, HEAD, VIEW, {}, null, ms);
     expect(widthReads).toBe(2);
-    b.paint(v, SHOWN, HEAD, VIEW, false, null, 4000);
+    b.paint(v, SHOWN, HEAD, VIEW, {}, null, 4000);
     expect(text.textContent).toBe("Considering… 4 s");
     expect(widthReads).toBe(3);
     // The reply's first word ends it, with the new revision.
-    b.paint({ ...v, reply: "Indeed", revision: 2 }, SHOWN, HEAD, VIEW, false, null, 4100);
+    b.paint({ ...v, reply: "Indeed", revision: 2 }, SHOWN, HEAD, VIEW, {}, null, 4100);
     expect(text.textContent).toBe("Indeed");
   });
 });
 
-describe("the muted sign", () => {
-  it("shows on its own over his head while no bubble shows, and in the bubble's corner while one does", () => {
+describe("the signs over his head", () => {
+  const shown = (e: Element) =>
+    [...e.children].filter((c) => (c as HTMLElement).style.display === "flex").map((c) => c.className);
+
+  it("show on their own while no bubble shows, and in the bubble's corner while one does", () => {
     const { b, root, q } = mount();
-    const corner = q(".bubble-muted");
-    b.paint(turn(), HIDDEN, HEAD, VIEW, true);
+    const corner = q(".bubble-signs");
+    b.paint(turn(), HIDDEN, HEAD, VIEW, { muted: true });
     expect(root.style.display).toBe("none");
-    expect(b.sign.style.display).toBe("flex");
-    expect(b.sign.parentElement).toBe(document.body);
+    expect(b.signs.style.display).toBe("flex");
+    expect(b.signs.className).toBe("signs");
+    expect(shown(b.signs)).toEqual(["sign sign-muted"]);
+    expect(b.signs.parentElement).toBe(document.body);
     expect(signAt(HEAD, VIEW)).toEqual({ left: HEAD.x - SIGN_SIZE / 2, top: HEAD.y - GAP - SIGN_SIZE });
-    expect([b.sign.style.left, b.sign.style.top]).toEqual([`${HEAD.x - SIGN_SIZE / 2}px`, `${HEAD.y - GAP - SIGN_SIZE}px`]);
-    b.paint(turn(), SHOWN, HEAD, VIEW, true);
-    expect(b.sign.style.display).toBe("none");
+    expect([b.signs.style.left, b.signs.style.top]).toEqual([`${HEAD.x - SIGN_SIZE / 2}px`, `${HEAD.y - GAP - SIGN_SIZE}px`]);
+    b.paint(turn(), SHOWN, HEAD, VIEW, { muted: true });
+    expect(b.signs.style.display).toBe("none");
     expect(corner.style.display).toBe("flex");
+    expect(shown(corner)).toEqual(["sign sign-muted"]);
     expect(corner.parentElement).toBe(root);
-    b.paint(turn(), SHOWN, HEAD, VIEW, false);
+    b.paint(turn(), SHOWN, HEAD, VIEW, {});
     expect(corner.style.display).toBe("none");
-    b.paint(turn(), HIDDEN, HEAD, VIEW, false);
-    expect(b.sign.style.display).toBe("none");
-    // Unmuted is the default: a page that never says so shows none.
+    b.paint(turn(), HIDDEN, HEAD, VIEW, {});
+    expect(b.signs.style.display).toBe("none");
+    // None is the default: a page that never says so shows none.
     b.paint(turn(), HIDDEN, HEAD, VIEW);
-    expect(b.sign.style.display).toBe("none");
+    expect(b.signs.style.display).toBe("none");
   });
 
-  it("follows his head on its own, kept inside the window as the bubble is", () => {
+  it("say he is without his brain, alone or beside the microphone's, centred together", () => {
+    const { b, q } = mount();
+    const corner = q(".bubble-signs");
+    b.paint(turn(), HIDDEN, HEAD, VIEW, { adrift: true });
+    expect(shown(b.signs)).toEqual(["sign sign-adrift"]);
+    expect(b.signs.style.left).toBe(`${HEAD.x - SIGN_SIZE / 2}px`);
+    b.paint(turn(), HIDDEN, HEAD, VIEW, { adrift: true, muted: true });
+    expect(shown(b.signs)).toEqual(["sign sign-adrift", "sign sign-muted"]);
+    expect(b.signs.style.left).toBe(`${HEAD.x - SIGN_SIZE - SIGN_GAP / 2}px`);
+    expect(b.signs.style.top).toBe(`${HEAD.y - GAP - SIGN_SIZE}px`);
+    b.paint(turn(), SHOWN, HEAD, VIEW, { adrift: true, muted: true });
+    expect(shown(corner)).toEqual(["sign sign-adrift", "sign sign-muted"]);
+    // His brain is back: the microphone's stays.
+    b.paint(turn(), SHOWN, HEAD, VIEW, { adrift: false, muted: true });
+    expect(shown(corner)).toEqual(["sign sign-muted"]);
+    // Each is its own sigil.
+    for (const at of [b.signs, corner]) {
+      expect(at.querySelectorAll(".sign-adrift svg path")).toHaveLength(3);
+      expect(at.querySelectorAll(".sign-muted svg circle")).toHaveLength(1);
+    }
+  });
+
+  it("follow his head on their own, kept inside the window as the bubble is", () => {
     const { b } = mount();
-    b.paint(turn(), HIDDEN, HEAD, VIEW, true);
-    b.paint(turn(), HIDDEN, { x: 100, y: 300 }, VIEW, true);
-    expect([b.sign.style.left, b.sign.style.top]).toEqual([`${100 - SIGN_SIZE / 2}px`, `${300 - GAP - SIGN_SIZE}px`]);
+    b.paint(turn(), HIDDEN, HEAD, VIEW, { muted: true });
+    b.paint(turn(), HIDDEN, { x: 100, y: 300 }, VIEW, { muted: true });
+    expect([b.signs.style.left, b.signs.style.top]).toEqual([`${100 - SIGN_SIZE / 2}px`, `${300 - GAP - SIGN_SIZE}px`]);
     expect(signAt({ x: 0, y: 0 }, VIEW)).toEqual({ left: EDGE, top: EDGE });
     expect(signAt({ x: 9999, y: 9999 }, VIEW)).toEqual({ left: VIEW.width - SIGN_SIZE - EDGE, top: VIEW.height - SIGN_SIZE - EDGE });
     expect(signAt({ x: Number.NaN, y: Number.NaN }, VIEW)).toEqual({ left: VIEW.width / 2 - SIGN_SIZE / 2, top: EDGE });
+    // Two: the whole row inside.
+    const two = 2 * SIGN_SIZE + SIGN_GAP;
+    expect(signAt({ x: 0, y: 0 }, VIEW, 2)).toEqual({ left: EDGE, top: EDGE });
+    expect(signAt({ x: 9999, y: 9999 }, VIEW, 2)).toEqual({ left: VIEW.width - two - EDGE, top: VIEW.height - SIGN_SIZE - EDGE });
   });
 
-  it("is a picture only: no text, nothing a reader is told, no input", () => {
+  it("are pictures only: no text, nothing a reader is told, no input", () => {
     const { b, q } = mount();
-    for (const sign of [b.sign, q(".bubble-muted")]) {
+    for (const sign of [b.signs, q(".bubble-signs")]) {
       expect(sign.textContent).toBe("");
-      expect(sign.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+      expect([...sign.querySelectorAll("svg")].map((s) => s.getAttribute("aria-hidden"))).toEqual(["true", "true"]);
       expect(sign.querySelector("button, a, input, [tabindex]")).toBeNull();
     }
   });
@@ -325,7 +357,7 @@ describe("the meter while he listens", () => {
 
   it("shows under Listening…, its level and cap moved at every paint, the bubble not measured again", () => {
     const { b, q } = mount();
-    b.paint(listening(), SHOWN, HEAD, VIEW, false, { level: 0.5, peak: 0.75 });
+    b.paint(listening(), SHOWN, HEAD, VIEW, {}, { level: 0.5, peak: 0.75 });
     expect(q(".bubble-text").textContent).toBe(LISTENING);
     expect(q(".bubble-meter").style.display).toBe("block");
     expect(q(".bubble-meter").classList.contains("hmeter")).toBe(true);
@@ -333,32 +365,32 @@ describe("the meter while he listens", () => {
     expect(q(".hmeter-peak").style.display).toBe("block");
     expect(q(".hmeter-peak").style.left).toBe("calc(75% - 1px)");
     const reads = widthReads;
-    b.paint(listening(), SHOWN, HEAD, VIEW, false, { level: 0.123, peak: 0.75 });
+    b.paint(listening(), SHOWN, HEAD, VIEW, {}, { level: 0.123, peak: 0.75 });
     expect(level(q)).toBe("12.3%");
     expect(widthReads, "the meter's moves aren't measured").toBe(reads);
   });
 
   it("is empty with no level yet, and keeps its cap hidden at 2% or less, as DivoraVoice's", () => {
     const { b, q } = mount();
-    b.paint(listening(), SHOWN, HEAD, VIEW, false, null);
+    b.paint(listening(), SHOWN, HEAD, VIEW, {}, null);
     expect(level(q)).toBe("0%");
     expect(q(".hmeter-peak").style.display).toBe("none");
-    b.paint(listening(), SHOWN, HEAD, VIEW, false, { level: 0.01, peak: 0.02 });
+    b.paint(listening(), SHOWN, HEAD, VIEW, {}, { level: 0.01, peak: 0.02 });
     expect(q(".hmeter-peak").style.display).toBe("none");
-    b.paint(listening(), SHOWN, HEAD, VIEW, false, { level: Number.NaN, peak: 7 });
+    b.paint(listening(), SHOWN, HEAD, VIEW, {}, { level: Number.NaN, peak: 7 });
     expect(level(q)).toBe("0%");
     expect(q(".hmeter-peak").style.left).toBe("calc(100% - 1px)");
   });
 
   it("goes with the listening: hidden for any other turn, and once it ends", () => {
     const { b, q } = mount();
-    b.paint(turn({ reply: "Hi" }), SHOWN, HEAD, VIEW, false, { level: 0.5, peak: 0.5 });
+    b.paint(turn({ reply: "Hi" }), SHOWN, HEAD, VIEW, {}, { level: 0.5, peak: 0.5 });
     expect(q(".bubble-meter").style.display).toBe("none");
-    b.paint(listening(2), SHOWN, HEAD, VIEW, false, { level: 0.5, peak: 0.5 });
+    b.paint(listening(2), SHOWN, HEAD, VIEW, {}, { level: 0.5, peak: 0.5 });
     expect(q(".bubble-meter").style.display).toBe("block");
-    b.paint({ ...listening(3), phase: "transcribing" }, SHOWN, HEAD, VIEW, false, { level: 0.5, peak: 0.5 });
+    b.paint({ ...listening(3), phase: "transcribing" }, SHOWN, HEAD, VIEW, {}, { level: 0.5, peak: 0.5 });
     expect(q(".bubble-meter").style.display).toBe("none");
-    b.paint({ ...listening(4), ended: true }, SHOWN, HEAD, VIEW, false, { level: 0.9, peak: 0.9 });
+    b.paint({ ...listening(4), ended: true }, SHOWN, HEAD, VIEW, {}, { level: 0.9, peak: 0.9 });
     expect(q(".bubble-meter").style.display).toBe("none");
     expect(level(q), "nothing moved once it ended").toBe("50%");
   });

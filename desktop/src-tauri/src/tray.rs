@@ -25,11 +25,16 @@
 //! tray's own window. A rebuild waits while any menu of Fritz's is open:
 //! the check and the swap both run on the main thread, where a menu opens,
 //! so one can't open between them.
+//!
+//! His icon carries a mark, an amber dot, once his brain has been out of
+//! reach for ten seconds (plan 22, R4); the tooltip says why, at once.
 
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
+use tauri::image::Image;
 use tauri::menu::{
     CheckMenuItem, CheckMenuItemBuilder, ContextMenu, Menu, MenuBuilder, MenuEvent, MenuItem, MenuItemBuilder,
     PredefinedMenuItem, Submenu, SubmenuBuilder,
@@ -78,6 +83,19 @@ static DOWN: AtomicBool = AtomicBool::new(false);
 /// Whether the menu's second line said Restart his brain when last set: a
 /// click does what it said, not what fits the moment it lands.
 static RESTART_SAID: AtomicBool = AtomicBool::new(false);
+/// Since when his brain has been out of reach. Main thread.
+static OUT_SINCE: Mutex<Option<Instant>> = Mutex::new(None);
+/// Whether the icon the tray holds carries the mark. Main thread.
+static MARKED: AtomicBool = AtomicBool::new(false);
+/// Whether a look is due because Windows wouldn't change the icon: one at a
+/// time, however often it refuses.
+static REFUSED: AtomicBool = AtomicBool::new(false);
+
+/// How long his brain is out of reach before the icon says so: a link that
+/// drops and mends in a moment doesn't blink it. His page's sign over his
+/// head keeps the same (src/avatar/adrift.ts; the wire fixture holds both
+/// to it).
+const ADRIFT_AFTER: Duration = Duration::from_secs(10);
 
 /// How the brain Fritz runs stands while it isn't running, in Settings ›
 /// Brain's words (src/shared/link.ts's `HOST_TITLES`).
@@ -135,6 +153,134 @@ pub(crate) fn tip(s: &CompanionStatus, open: bool, muted: bool, update: bool) ->
     t
 }
 
+/// How his brain stands for the mark on his icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reach {
+    /// He has it; or nothing tries to reach it (no token yet, or his window
+    /// is closed), which is no trouble.
+    Fine,
+    /// On its way, or being tried: the count since it was last out of reach
+    /// neither starts nor stops, so trying again doesn't blink the mark.
+    Between,
+    /// Nothing answers, it refused him, or the brain Fritz runs stopped.
+    Out,
+}
+
+pub(crate) fn reach(s: &CompanionStatus, open: bool) -> Reach {
+    match s.host {
+        Some(Host::Starting | Host::Stopping) => return Reach::Between,
+        Some(Host::Waiting | Host::Failed) => return Reach::Out,
+        None => {}
+    }
+    if !open {
+        return Reach::Fine;
+    }
+    match s.link {
+        Link::Online | Link::Unconfigured => Reach::Fine,
+        Link::Connecting => Reach::Between,
+        Link::Offline | Link::Refused => Reach::Out,
+    }
+}
+
+/// Since when his brain has been out of reach, `r` being how it stands now.
+pub(crate) fn out_since(was: Option<Instant>, r: Reach, now: Instant) -> Option<Instant> {
+    match r {
+        Reach::Fine => None,
+        Reach::Between => was,
+        Reach::Out => was.or(Some(now)),
+    }
+}
+
+/// Whether the icon carries the mark: out of reach for `ADRIFT_AFTER`.
+pub(crate) fn adrift(since: Option<Instant>, now: Instant) -> bool {
+    since.is_some_and(|t| now.duration_since(t) >= ADRIFT_AFTER)
+}
+
+/// The mark: the theme's --warning, which stands out on a dark taskbar, in
+/// a ring dark enough to set it off from a light one and from his tie.
+const DOT: [u8; 3] = [0xe9, 0xb1, 0x4c];
+const RING: [u8; 3] = [0x0d, 0x0a, 0x16];
+
+/// `rgba`, an icon `w` by `h`, with the mark in its lower right corner, its
+/// size going with the icon's, so it stays legible at the 16 px Windows
+/// draws a tray icon at.
+pub(crate) fn marked(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
+    let mut out = rgba.to_vec();
+    let side = w.min(h) as f32;
+    let (cx, cy) = (w as f32 - side * 0.29, h as f32 - side * 0.29);
+    for (i, px) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let (x, y) = (i as u32 % w, i as u32 / w);
+        let far = (x as f32 + 0.5 - cx).hypot(y as f32 + 0.5 - cy);
+        for (radius, colour) in [(side * 0.29, RING), (side * 0.2, DOT)] {
+            // Its edge smoothed over a pixel, laid over what is there.
+            let over = (radius - far + 0.5).clamp(0.0, 1.0);
+            let under = f32::from(px[3]) / 255.0 * (1.0 - over);
+            let alpha = over + under;
+            if over > 0.0 {
+                for (c, &new) in px.iter_mut().zip(&colour) {
+                    *c = ((f32::from(new) * over + f32::from(*c) * under) / alpha).round() as u8;
+                }
+                px[3] = (alpha * 255.0).round() as u8;
+            }
+        }
+    }
+    out
+}
+
+/// Look at the mark (and the tooltip) again in `ADRIFT_AFTER`; `refused`
+/// when it is Windows that wouldn't change the icon.
+fn look_again(app: &AppHandle, refused: bool) {
+    let h = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(ADRIFT_AFTER);
+        if refused {
+            REFUSED.store(false, Ordering::SeqCst);
+        }
+        retip(&h);
+    });
+}
+
+/// Put the mark on his icon, or take it off, as his brain stands now. Main
+/// thread. The first time it is found out of reach, looks again once the
+/// wait is over; and again if Windows wouldn't change the icon (Explorer
+/// was restarting, say), as nothing else may ask.
+fn mark_here(app: &AppHandle, s: &CompanionStatus, open: bool) {
+    let now = Instant::now();
+    let since = {
+        let mut out = OUT_SINCE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let was = *out;
+        *out = out_since(was, reach(s, open), now);
+        if was.is_none() && out.is_some() {
+            look_again(app, false);
+        }
+        *out
+    };
+    let on = adrift(since, now);
+    if on == MARKED.load(Ordering::SeqCst) {
+        return;
+    }
+    let (Some(tray), Some(icon)) = (app.tray_by_id(TRAY_ID), app.default_window_icon()) else {
+        return;
+    };
+    let icon = if on {
+        Image::new_owned(marked(icon.rgba(), icon.width(), icon.height()), icon.width(), icon.height())
+    } else {
+        icon.clone()
+    };
+    match tray.set_icon(Some(icon)) {
+        Ok(()) => {
+            MARKED.store(on, Ordering::SeqCst);
+            tracing::info!(on, "the tray icon's mark follows his brain");
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, on, "couldn't mark the tray's icon");
+            if !crate::quitting() && !REFUSED.swap(true, Ordering::SeqCst) {
+                look_again(app, true);
+            }
+        }
+    }
+}
+
 /// Whether his menu starts with how his brain stands (plan 22, R4): while
 /// he isn't connected, or the brain Fritz runs isn't running. Connecting…
 /// between tries keeps it, so a brain that can't be reached doesn't
@@ -184,8 +330,9 @@ fn build_link(app: &AppHandle) -> tauri::Result<LinkItems> {
     })
 }
 
-/// Set the tooltip, and the menu's first lines, as things stand now. The
-/// menu is rebuilt only when it starts, or stops, with his brain's state.
+/// Set the tooltip, the icon's mark and the menu's first lines, as things
+/// stand now. The menu is rebuilt only when it starts, or stops, with his
+/// brain's state.
 pub fn retip(app: &AppHandle) {
     let h = app.clone();
     let _ = app.run_on_main_thread(move || retip_here(&h, true));
@@ -210,6 +357,7 @@ fn retip_here(app: &AppHandle, may_rebuild: bool) {
     if may_rebuild && down(&s) != DOWN.load(Ordering::SeqCst) {
         rebuild(app);
     }
+    mark_here(app, &s, open);
     let mut last = TIP.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if *last == t {
         return;
@@ -705,8 +853,8 @@ fn on_menu_item(app: &AppHandle, id: &str) {
 #[cfg(test)]
 mod tests {
     use super::{
-        again, appearance, appearance_change, down, follows, host_title, items, link_title, restarts, tip, ACCENTS,
-        ARRANGE, ASK, ASK_LABEL, BRAIN, BRAIN_LABEL, HIDE, LIGHT, LINK, LOGS, MOODS, MOTIONS, MUTE, MUTE_LABEL,
+        adrift, again, appearance, appearance_change, down, follows, host_title, items, link_title, marked, out_since,
+        reach, restarts, tip, Reach, ACCENTS, ADRIFT_AFTER, ARRANGE, DOT, RING, ASK, ASK_LABEL, BRAIN, BRAIN_LABEL, HIDE, LIGHT, LINK, LOGS, MOODS, MOTIONS, MUTE, MUTE_LABEL,
         NEVER_MIND, NEVER_MIND_LABEL, PICTURE, PICTURE_LABEL, QUIT, RECONNECT, RECONNECT_LABEL, RESTART_LABEL, SAID,
         SAID_LABEL, SETTINGS, SHOW, TRAY_ID, UPDATE,
     };
@@ -1085,6 +1233,120 @@ mod tests {
         for t in &seen {
             assert!(format!("Mister Fritz: {t} · microphone off · update ready").chars().count() < 128, "{t}");
         }
+    }
+
+    /// Out of reach is what a person might have to mend. On its way, or
+    /// being tried again, it is as it was; and he may have no window, or no
+    /// token yet, without anything being wrong.
+    #[test]
+    fn his_icon_is_marked_once_his_brain_is_out_of_reach_a_while() {
+        let fixture: Value = serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
+        assert_eq!(fixture["adriftAfterMs"], json!(ADRIFT_AFTER.as_millis() as u64), "his page's sign waits as long");
+        for (l, r) in [
+            (Link::Online, Reach::Fine),
+            (Link::Unconfigured, Reach::Fine),
+            (Link::Connecting, Reach::Between),
+            (Link::Offline, Reach::Out),
+            (Link::Refused, Reach::Out),
+        ] {
+            assert_eq!(reach(&link(l, None, None), true), r, "{l:?}");
+            assert_eq!(reach(&link(l, None, None), false), Reach::Fine, "his window closed: {l:?}");
+            for (h, r) in [
+                (Host::Starting, Reach::Between),
+                (Host::Stopping, Reach::Between),
+                (Host::Waiting, Reach::Out),
+                (Host::Failed, Reach::Out),
+            ] {
+                for open in [true, false] {
+                    assert_eq!(reach(&link(l, None, Some(h)), open), r, "{l:?} {h:?} {open}");
+                }
+            }
+        }
+        let t0 = std::time::Instant::now();
+        let ms = std::time::Duration::from_millis;
+        let since = out_since(None, Reach::Out, t0);
+        assert_eq!(since, Some(t0));
+        assert!(!adrift(since, t0) && !adrift(since, t0 + ADRIFT_AFTER - ms(1)));
+        assert!(adrift(since, t0 + ADRIFT_AFTER));
+        // Counted from the first, through every try.
+        assert_eq!(out_since(since, Reach::Between, t0 + ms(900)), since);
+        assert_eq!(out_since(since, Reach::Out, t0 + ms(2000)), since);
+        // Mended: nothing, and the next time counts anew.
+        assert_eq!(out_since(since, Reach::Fine, t0 + ms(3000)), None);
+        assert_eq!(out_since(None, Reach::Out, t0 + ms(4000)), Some(t0 + ms(4000)));
+        // The brain he runs, on its way at start, is no trouble however long.
+        assert_eq!(out_since(None, Reach::Between, t0), None);
+        assert!(!adrift(None, t0 + ADRIFT_AFTER * 9));
+        // Set beside the tooltip, on the main thread, and looked at again
+        // once the wait is over.
+        let src = include_str!("tray.rs").replace("\r\n", "\n");
+        let body = |sig: &str| {
+            let at = src.find(sig).unwrap_or_else(|| panic!("no {sig}"));
+            &src[at..at + src[at..].find("\n}\n").unwrap()]
+        };
+        let here = body("fn retip_here(");
+        assert!(here.find("mark_here(app, &s, open);").unwrap() < here.find("if *last == t {").unwrap(), "{here}");
+        let mark = body("fn mark_here(");
+        assert!(mark.contains("*out = out_since(was, reach(s, open), now);"), "{mark}");
+        assert!(mark.contains("if was.is_none() && out.is_some() {\n            look_again(app, false);"), "{mark}");
+        let again = body("fn look_again(");
+        assert!(
+            again.contains("std::thread::sleep(ADRIFT_AFTER);\n        if refused {\n            REFUSED.store(false, Ordering::SeqCst);\n        }\n        retip(&h);"),
+            "{again}"
+        );
+        assert!(mark.contains("let on = adrift(since, now);\n"), "{mark}");
+        assert!(mark.contains("let icon = if on {\n        Image::new_owned(marked("), "{mark}");
+        assert!(mark.contains("    } else {\n        icon.clone()\n    };\n    match tray.set_icon(Some(icon)) {"), "{mark}");
+        // Windows may refuse it, and nothing else may ask: tried again, one
+        // look at a time, but not once he has quit and his icon has gone.
+        assert!(
+            mark.contains("if !crate::quitting() && !REFUSED.swap(true, Ordering::SeqCst) {\n                look_again(app, true);"),
+            "{mark}"
+        );
+        assert!(mark.contains("if on == MARKED.load(Ordering::SeqCst) {\n        return;\n    }"), "only when it changes: {mark}");
+        assert!(mark.contains("Ok(()) => {\n            MARKED.store(on, Ordering::SeqCst);"), "once it is so: {mark}");
+        assert!(mark.contains("marked(icon.rgba(), icon.width(), icon.height())"), "{mark}");
+    }
+
+    /// The mark is a dot in a ring in the lower right corner, and leaves
+    /// the rest of the icon alone, at any size.
+    #[test]
+    fn the_mark_is_a_dot_in_the_icons_corner() {
+        for (w, h) in [(16_u32, 16_u32), (32, 32), (24, 20)] {
+            let plain: Vec<u8> = [10, 20, 30, 0].repeat((w * h) as usize);
+            let m = marked(&plain, w, h);
+            assert_eq!(m.len(), plain.len());
+            let at = |x: u32, y: u32| &m[((y * w + x) * 4) as usize..][..4];
+            let side = w.min(h);
+            let centre = (side as f32 * 0.29) as u32;
+            let [r, g, b] = DOT;
+            assert_eq!(at(w - 1 - centre, h - 1 - centre), [r, g, b, 255], "{w}x{h}");
+            // Straight up from its middle, near its edge: the ring.
+            let [r, g, b] = RING;
+            let up = (side as f32 * (0.29 + 0.25)) as u32;
+            assert_eq!(at(w - 1 - centre, h - 1 - up), [r, g, b, 255], "{w}x{h}");
+            // Nothing past its box, its own corner included.
+            let box_ = (side as f32 * 0.58).ceil() as u32 + 1;
+            for y in 0..h {
+                for x in 0..w {
+                    if x < w - box_ || y < h - box_ {
+                        assert_eq!(at(x, y), [10, 20, 30, 0], "{w}x{h} at {x},{y}");
+                    }
+                }
+            }
+            assert_eq!(at(w - 1, h - 1), [10, 20, 30, 0], "round: {w}x{h}");
+            assert!(at(w - 1, h - 1 - centre)[3] > 200, "to its edge: {w}x{h}");
+            // Over a solid icon it stays solid, its edges between the two.
+            let solid: Vec<u8> = [200, 200, 200, 255].repeat((w * h) as usize);
+            let m = marked(&solid, w, h);
+            assert!(m.as_chunks::<4>().0.iter().all(|px| px[3] == 255), "{w}x{h}");
+            assert!(m.as_chunks::<4>().0.iter().any(|px| (30..190).contains(&px[0])), "{w}x{h}");
+        }
+        // Its colour is the theme's warning.
+        let css = include_str!("../../src/divora/tokens.css");
+        let [r, g, b] = DOT;
+        assert!(css.contains(&format!("--warning: #{r:02X}{g:02X}{b:02X};")), "tokens.css's --warning");
+        assert_eq!(marked(&[], 0, 0), Vec::<u8>::new());
     }
 
     /// His menu starts with how his brain stands while he isn't connected

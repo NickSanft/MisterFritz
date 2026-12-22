@@ -160,7 +160,7 @@ describe("Sigil", () => {
 });
 
 describe("Fritz's own sigils", () => {
-  const FRITZ = ["butler", "desk", "calendar", "inbox", "weather", "listening", "thinking", "speaking"] as const;
+  const FRITZ = ["butler", "desk", "calendar", "inbox", "weather", "listening", "thinking", "speaking", "unlinked"] as const;
 
   it("are in the catalog, and GitHub's mark isn't", () => {
     for (const name of FRITZ) expect(SIGIL_NAMES).toContain(name);

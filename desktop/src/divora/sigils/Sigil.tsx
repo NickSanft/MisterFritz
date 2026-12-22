@@ -35,7 +35,7 @@ export type SigilName =
   | "shield" | "ab" | "bolt" | "wave" | "eye" | "keyboard" | "refresh"
   | "pencil"
   // Fritz's own.
-  | "butler" | "desk" | "calendar" | "inbox" | "weather" | "listening" | "thinking" | "speaking";
+  | "butler" | "desk" | "calendar" | "inbox" | "weather" | "listening" | "thinking" | "speaking" | "unlinked";
 
 const SIGILS: Record<SigilName, () => JSX.Element> = {
   // ---------- EFFECTS ----------
@@ -470,6 +470,15 @@ const SIGILS: Record<SigilName, () => JSX.Element> = {
     <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M6 4.5 H18 A2.5 2.5 0 0 1 20.5 7 V13 A2.5 2.5 0 0 1 18 15.5 H11 L7 19.5 V15.5 H6 A2.5 2.5 0 0 1 3.5 13 V7 A2.5 2.5 0 0 1 6 4.5 Z" />
       <path d="M7.5 8.5 H16.5 M7.5 11.5 H13.5" />
+    </g>
+  ),
+  // unlinked: `link`'s chain on its slant, come apart and struck through as
+  // `muted` is: he hasn't his brain.
+  unlinked: () => (
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M11.31 16.57 L8.34 19.54 A2.75 2.75 0 0 1 4.46 15.66 L7.43 12.69" />
+      <path d="M12.69 7.43 L15.66 4.46 A2.75 2.75 0 0 1 19.54 8.34 L16.57 11.31" />
+      <path d="M7 7 L17 17" />
     </g>
   ),
 };
