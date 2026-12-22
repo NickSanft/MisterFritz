@@ -7,10 +7,10 @@ import { describe, expect, it } from "vitest";
 import { holdMs } from "../shared/motion";
 import type { WordsStay } from "../shared/settings";
 import { BubbleClock } from "./bubble";
-import { LATE_MS, REMINDER_HOLD_MS, REMINDER_PREFIX, Reminders, SEEN_S, WAITS_S, clockTime, type Shown } from "./reminders";
+import { GAP_MS, LATE_MS, REMINDER_HOLD_MS, REMINDER_PREFIX, Reminders, SEEN_S, WAITS_S, clockTime, type Shown } from "./reminders";
 
 const FRAME = 1 / 15;
-const IDLE: Shown = { turnId: null, ended: true, speaking: false, standing: false };
+const IDLE: Shown = { turnId: null, ended: true, speaking: false, standing: false, away: false };
 
 /** A page that shows what it is given, its bubble up for `holds` seconds. */
 function page(holds = 5) {
@@ -18,20 +18,25 @@ function page(holds = 5) {
   const reminders = new Reminders(() => wall);
   let view: Shown = IDLE, up = 0;
   const given: string[] = [];
+  const counts: number[] = [];
   const run = (seconds: number, now: Partial<Shown> = {}) => {
     for (let i = 0; i < Math.round(seconds / FRAME); i++) {
       wall += FRAME * 1000;
-      up -= FRAME;
+      // A reminder's bubble holds while the owner is away (main.ts).
+      if (!(now.away && view.turnId?.startsWith(REMINDER_PREFIX))) up -= FRAME;
       const due = reminders.tick(FRAME, { ...view, standing: up > 0, ...now });
       if (!due) continue;
       view = { ...IDLE, turnId: `${REMINDER_PREFIX}${due.id}` };
       up = holds;
       given.push(due.late === null ? due.text : `${due.text} (${due.late})`);
+      counts.push(due.count);
     }
     return given.splice(0);
   };
   return {
     run,
+    /** How many each given since last asked gathered. */
+    counts: () => counts.splice(0),
     /** Each from a schedule of its own, unless told. */
     hear: (text: string, schedule = text) => reminders.hear(schedule, text),
     /** The owner's turn, or push-to-talk: the view is another's. */
@@ -111,9 +116,9 @@ describe("a reminder", () => {
   it("is a turn of its own each time it is given", () => {
     const reminders = new Reminders(() => 0);
     reminders.hear("a", "Tea.");
-    expect(reminders.tick(FRAME, IDLE)).toEqual({ id: 1, text: "Tea.", late: null });
+    expect(reminders.tick(FRAME, IDLE)).toEqual({ id: 1, text: "Tea.", late: null, count: 1 });
     expect(reminders.tick(FRAME, { ...IDLE, turnId: "reminder-1", standing: true })).toBeNull();
-    expect(reminders.tick(FRAME, { ...IDLE, turnId: "t1" })).toEqual({ id: 2, text: "Tea.", late: null });
+    expect(reminders.tick(FRAME, { ...IDLE, turnId: "t1" })).toEqual({ id: 2, text: "Tea.", late: null, count: 1 });
   });
 
   it("says when it came if its bubble was up while he was away, and stays up again", () => {
@@ -165,6 +170,185 @@ describe("a reminder", () => {
     passes(3 * 3600_000);
     const [said] = run(FRAME);
     expect(said).toMatch(/^The post\. \(.*3.*\d\d.*\)$/);
+  });
+
+  /** Plan 22, R13: reminders that survive an empty chair. */
+  it("holds while the owner is away, and those that come wait to be gathered with it", () => {
+    const { hear, run, counts } = page();
+    hear("Tea.");
+    expect(run(1)).toEqual(["Tea."]);
+    expect(run(600, { away: true }), "held, and nothing more to give").toEqual([]);
+    hear("The post.");
+    expect(run(60, { away: true }), "the post waits for the owner").toEqual([]);
+    hear("Bed.");
+    hear("Stretch, 1.", "stretch");
+    hear("Stretch, 2.", "stretch");
+    expect(run(300, { away: true })).toEqual([]);
+    counts();
+    const [all] = run(FRAME);
+    expect(counts()).toEqual([4]);
+    const lines = all!.split("\n");
+    expect(lines.map((l) => l.replace(/^.+?: /, "")), "oldest first, the newest of a schedule's").toEqual(["Tea.", "The post.", "Bed.", "Stretch, 2."]);
+    expect(lines.every((l) => /^\S.*\d\d.*: /.test(l)), "each says when it came").toBe(true);
+    expect(run(4), "once").toEqual([]);
+    expect(run(60), "and it goes").toEqual([]);
+    // Back at the keyboard, two at once come one after another again.
+    hear("Lunch.");
+    hear("The papers.");
+    expect(run(4.8)).toEqual(["Lunch."]);
+    expect(run(1)).toEqual(["The papers."]);
+    expect(counts()).toEqual([1, 1]);
+  });
+
+  it("gathers with the one held up only the newest of its schedule's", () => {
+    const { hear, run, counts } = page();
+    hear("Stretch, 1.", "stretch");
+    expect(run(FRAME, { away: true })).toEqual(["Stretch, 1."]);
+    hear("Stretch, 2.", "stretch");
+    hear("Tea.");
+    expect(run(60, { away: true })).toEqual([]);
+    const [all] = run(FRAME);
+    expect(all!.split("\n").map((l) => l.replace(/^.+?: /, ""))).toEqual(["Stretch, 2.", "Tea."]);
+    expect(counts()).toEqual([1, 2]);
+  });
+
+  it("gives one gathered as the owner came back gathered again, if it was taken away at once", () => {
+    const { hear, run, asks, counts, passes } = page();
+    hear("Tea.");
+    expect(run(FRAME, { away: true })).toEqual(["Tea."]);
+    passes(10_000);
+    hear("The post.");
+    expect(run(50, { away: true })).toEqual([]);
+    expect(run(FRAME)).toEqual([expect.stringMatching(/Tea\.\n.+The post\.$/)]);
+    asks("t1");
+    expect(run(3, { ended: false, standing: true })).toEqual([]);
+    expect(run(5), "not two minutes old, and still gathered").toEqual([expect.stringMatching(/Tea\.\n.+The post\.$/)]);
+    expect(counts()).toEqual([1, 2, 2]);
+  });
+
+  it("is given at once to an empty chair, then held until the owner is back", () => {
+    const { hear, run, counts, passes } = page();
+    hear("Tea.");
+    expect(run(FRAME, { away: true })).toEqual(["Tea."]);
+    expect(run(900, { away: true })).toEqual([]);
+    expect(counts()).toEqual([1]);
+    passes(1000);
+    expect(run(FRAME), "back: said again with when it came").toEqual([expect.stringMatching(/^Tea\. \(.+\)$/)]);
+    expect(run(4.8)).toEqual([]);
+    expect(run(10), "then it goes as ever").toEqual([]);
+  });
+
+  it("gathers nothing later for one held up alone while the owner was away a little", () => {
+    const { hear, run, counts } = page();
+    hear("Tea.");
+    expect(run(FRAME, { away: true })).toEqual(["Tea."]);
+    expect(run(30, { away: true })).toEqual([]);
+    expect(run(10), "back within two minutes: not said again, and it goes").toEqual([]);
+    hear("Lunch.");
+    hear("The papers.");
+    expect(run(4.8)).toEqual(["Lunch."]);
+    expect(run(1)).toEqual(["The papers."]);
+    expect(counts()).toEqual([1, 1, 1]);
+  });
+
+  it("gathers those that waited for another bubble while the owner was away", () => {
+    const { hear, run, asks, counts } = page();
+    asks("t1");
+    hear("Tea.");
+    hear("The post.");
+    expect(run(30, { standing: true, away: true }), "a reply up, its bubble not held").toEqual([]);
+    expect(run(FRAME, { away: true })).toEqual([expect.stringMatching(/Tea\.\n.+The post\.$/)]);
+    expect(counts()).toEqual([2]);
+  });
+
+  it("gathers those that came while he wasn't drawn: hidden, locked, the display off", () => {
+    const { hear, run, passes, counts } = page();
+    expect(run(1)).toEqual([]);
+    hear("Tea.");
+    hear("The post.");
+    passes(GAP_MS);
+    expect(run(FRAME)).toEqual([expect.stringMatching(/^.+: Tea\.\n.+: The post\.$/)]);
+    expect(counts()).toEqual([2]);
+    // Ten seconds with no tick: the loop runs many times a second while he
+    // is drawn. A pause shorter than that gathers nothing.
+    expect(GAP_MS).toBe(10_000);
+    const short = page();
+    short.run(1);
+    short.hear("Tea.");
+    short.hear("The post.");
+    short.passes(GAP_MS - 2000);
+    expect(short.run(FRAME)).toEqual(["Tea."]);
+    expect(short.counts()).toEqual([1]);
+    // A page that starts with him hidden doesn't tick until he is shown.
+    const hidden = page();
+    hidden.hear("Tea.");
+    hidden.hear("The post.");
+    hidden.passes(GAP_MS);
+    expect(hidden.run(FRAME)).toEqual([expect.stringMatching(/^.+: Tea\.\n.+: The post\.$/)]);
+  });
+
+  it("gathers with the one held over a lock those that came under it, leaving it out if it was read", () => {
+    const { hear, run, passes, counts } = page();
+    hear("Tea.");
+    expect(run(FRAME)).toEqual(["Tea."]);
+    expect(run(SEEN_S + 1), "read").toEqual([]);
+    passes(20 * 60_000);
+    hear("The post.");
+    hear("Bed.");
+    expect(run(FRAME), "one bubble as the owner unlocks").toEqual([expect.stringMatching(/^.+: The post\.\n.+: Bed\.$/)]);
+    expect(counts()).toEqual([1, 2]);
+    // Not read before the lock: it comes with them.
+    const second = page();
+    second.hear("Tea.");
+    expect(second.run(1)).toEqual(["Tea."]);
+    second.passes(20 * 60_000);
+    second.hear("The post.");
+    expect(second.run(FRAME)).toEqual([expect.stringMatching(/Tea\.\n.+The post\.$/)]);
+  });
+
+  it("gives one that came while the owner was away alone, not with one they'd read before they went", () => {
+    const { hear, run, counts } = page();
+    hear("Tea.");
+    expect(run(FRAME)).toEqual(["Tea."]);
+    expect(run(SEEN_S + 1)).toEqual([]);
+    hear("The post.");
+    expect(run(90, { away: true })).toEqual([]);
+    expect(run(FRAME)).toEqual(["The post."]);
+    expect(counts()).toEqual([1, 1]);
+  });
+
+  it("gathers nothing that waited out a long answer the owner sat through", () => {
+    const { hear, run, asks, counts } = page();
+    asks("t1");
+    hear("Tea.");
+    hear("The post.");
+    expect(run(180, { ended: false })).toEqual([]);
+    expect(run(FRAME)).toEqual([expect.stringMatching(/^Tea\. \(.+\)$/)]);
+    expect(run(5)).toEqual([expect.stringMatching(/^The post\. \(.+\)$/)]);
+    expect(counts()).toEqual([1, 1]);
+  });
+
+  it("gives a gathered one again, gathered, if it was taken away before it could be read", () => {
+    const { hear, run, asks, counts } = page();
+    hear("Tea.");
+    hear("The post.");
+    expect(run(FRAME, { away: true }), "both, as they came while away").toHaveLength(1);
+    expect(run(30, { away: true })).toEqual([]);
+    expect(counts()).toEqual([2]);
+    asks("t1");
+    expect(run(3, { ended: false, standing: true })).toEqual([]);
+    expect(run(5), "once his reply's bubble has gone").toEqual([expect.stringMatching(/Tea\.\n.+The post\.$/)]);
+    expect(counts()).toEqual([2]);
+  });
+
+  it("isn't read while the owner is away, so taken away as they come back it is given again", () => {
+    const { hear, run, asks } = page();
+    hear("Tea.");
+    expect(run(FRAME, { away: true })).toEqual(["Tea."]);
+    expect(run(600, { away: true })).toEqual([]);
+    asks("t1");
+    expect(run(3, { ended: false, standing: true })).toEqual([]);
+    expect(run(5), "once his reply's bubble has gone").toEqual([expect.stringMatching(/^Tea\. \(/)]);
   });
 
   it("is none with nothing in it", () => {

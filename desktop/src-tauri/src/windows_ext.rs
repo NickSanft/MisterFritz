@@ -33,7 +33,7 @@ use windows::Win32::UI::HiDpi::{
     GetDpiForMonitor, GetDpiForWindow, GetSystemMetricsForDpi, SetProcessDpiAwarenessContext,
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::Shell::{
     DefSubclassProc, RemoveWindowSubclass, SHQueryUserNotificationState, SetWindowSubclass,
 };
@@ -517,6 +517,15 @@ pub fn busy_now() -> Option<&'static str> {
 pub fn notification_state() -> Option<i32> {
     // SAFETY: no arguments; the state comes back by value.
     unsafe { SHQueryUserNotificationState() }.ok().map(|s| s.0)
+}
+
+/// The stamp of the session's last key or mouse input (`GetLastInputInfo`,
+/// in Windows' tick count), or `None` if it won't say. Only whether it has
+/// changed means anything ([`crate::cover::Idle`]).
+pub fn last_input() -> Option<u32> {
+    let mut info = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    // SAFETY: `info` is a LASTINPUTINFO with its size set, as the call asks.
+    unsafe { GetLastInputInfo(&raw mut info) }.as_bool().then_some(info.dwTime)
 }
 
 /// Whether two rectangles share any area.

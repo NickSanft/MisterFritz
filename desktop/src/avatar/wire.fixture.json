@@ -9,6 +9,7 @@
     "cursor": "cursor",
     "reload": "avatar:reload",
     "neverMind": "avatar:never-mind",
+    "away": "avatar:away",
     "refused": "avatar:refused",
     "greet": "avatar:greet",
     "loaded": "avatar:loaded",
@@ -573,6 +574,10 @@
     },
     "bringOver": {
       "name": "bring_over",
+      "args": []
+    },
+    "avatarAway": {
+      "name": "avatar_away",
       "args": []
     },
     "powerDisplay": {

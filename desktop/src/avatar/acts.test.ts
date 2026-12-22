@@ -427,7 +427,7 @@ describe("his page", () => {
     expect(main).toContain('companion.on("reminder", (frame) => {\n  reminders.hear(frame.schedule_id, frame.text);\n  // Kept as it came, shown or not (R3).\n  void said.send(reminderReport(frame.text));\n});');
     const tick = of("const loop = new PacedLoop(", "}, FPS);");
     expect(tick).toContain(
-      "  const due = reminders.tick(dt, { turnId: turn.turnId, ended: turn.ended, speaking: speech.busy && !tour.active, standing: bubbleClock.standing });\n" +
+      "  const due = reminders.tick(dt, { turnId: turn.turnId, ended: turn.ended, speaking: speech.busy && !tour.active, standing: bubbleClock.standing, away });\n" +
       '  if (due) {\n    stopTour("reminder");\n    apply({ kind: "reminder", ...due });\n  }\n');
     expect(tick.indexOf("reminders.tick")).toBeLessThan(tick.indexOf("direct(dt, actor)"));
     expect(of("function apply(", "\n}\n")).toContain("bubbleClock.end(chars, isReminder(turn.turnId) ? REMINDER_HOLD_MS : 0);");

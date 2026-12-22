@@ -461,7 +461,7 @@ describe("the page's use of his voice", () => {
   });
 
   it("holds the bubble while he speaks", () => {
-    expect(body("function paintBubble(dt: number): void {")).toContain("const stay = touring(turn.turnId) ? \"briefly\" : theme?.wordsStay;\n  const env = bubbleClock.tick(dt * 1000, hovered || speech.busy || tour.holding, motionFactor, stay);");
+    expect(body("function paintBubble(dt: number): void {")).toContain("const stay = touring(turn.turnId) ? \"briefly\" : theme?.wordsStay;\n  const held = hovered || speech.busy || tour.holding || (away && isReminder(turn.turnId));\n  const env = bubbleClock.tick(dt * 1000, held, motionFactor, stay);");
   });
 
   it("moves his mouth from his voice each frame, before he is posed", () => {

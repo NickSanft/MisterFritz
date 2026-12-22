@@ -41,6 +41,8 @@
  *
  * Reminders (reminders.ts, plan 18 M5): one that has fired shows in his
  * bubble, never spoken, once nothing else does, and he looks at his watch.
+ * While the owner is away (away.ts, R13) a reminder's bubble holds, and
+ * those that come meanwhile are gathered into one.
  *
  * His face (face.ts, PR 11): the shown turn's mood, from the brain's `mood`
  * frame, eases in on his model while the bubble stands and out as it goes.
@@ -146,6 +148,7 @@ import { createBubble } from "./BubbleView";
 import { watchMuted } from "./muted";
 import { LevelMeter } from "./meter";
 import { REMINDER_HOLD_MS, Reminders } from "./reminders";
+import { AWAY_EVENT, fetchAway, parseAway } from "./away";
 import { SaidSender, reminderReport, reportsFor } from "./said";
 import { INITIAL, cancelFirst, isReminder, pressOf, reduce, type TurnEvent, type TurnView } from "./state";
 import { loadAs, shipped, wear } from "./wear";
@@ -241,6 +244,10 @@ let displayOn = true;
 /** Display events heard, so a late reply to the start-up question can't
  * undo a newer event. */
 let displayEvents = 0;
+/** The owner is away (no key or mouse for a minute, the shell says; R13),
+ * and how many times it has said so. */
+let away = false;
+let awayEvents = 0;
 /** The last cursor the shell sent (or answered with), and how many it has
  * sent: the gaze is worked out from it every frame, so it holds before the
  * model has loaded, and follows his head when Arrange resizes him. */
@@ -551,13 +558,14 @@ function lookFor(c: CursorFrame, a: VrmActor): Gaze {
 }
 
 /** The bubble this frame: its clock moved on by the frame's time (held
- * while the cursor is over his window, or while he speaks), drawn over his
- * head. */
+ * while the cursor is over his window, while he speaks, or, for a reminder,
+ * while the owner is away), drawn over his head. */
 function paintBubble(dt: number): void {
   const hovered = cursorFrame !== null && cursorFrame.active && cursorFrame.over;
   // The tour's lines keep their own pace, whatever his words' setting.
   const stay = touring(turn.turnId) ? "briefly" : theme?.wordsStay;
-  const env = bubbleClock.tick(dt * 1000, hovered || speech.busy || tour.holding, motionFactor, stay);
+  const held = hovered || speech.busy || tour.holding || (away && isReminder(turn.turnId));
+  const env = bubbleClock.tick(dt * 1000, held, motionFactor, stay);
   const view = { width: window.innerWidth, height: window.innerHeight };
   const anchor = actor
     ? actor.headScreen(camera, view.width, view.height, anchorAbove(actor.crownAboveHead))
@@ -619,7 +627,7 @@ const loop = new PacedLoop((dt) => {
   const silent = !turn.ended && !aloud && turn.phase !== "speaking" && !speech.busy;
   const murmur = words.sample(dt * 1000, silent ? turn.reply.length : null);
   // A reminder doesn't wait for the tour's lines: it ends the tour.
-  const due = reminders.tick(dt, { turnId: turn.turnId, ended: turn.ended, speaking: speech.busy && !tour.active, standing: bubbleClock.standing });
+  const due = reminders.tick(dt, { turnId: turn.turnId, ended: turn.ended, speaking: speech.busy && !tour.active, standing: bubbleClock.standing, away });
   if (due) {
     stopTour("reminder");
     apply({ kind: "reminder", ...due });
@@ -837,6 +845,14 @@ async function main(): Promise<void> {
     displayOn = on;
     draw();
   });
+  // The owner away or back (R13): a reminder holds up meanwhile, and those
+  // that come wait to be gathered with it.
+  await listen<unknown>(AWAY_EVENT, (e) => {
+    const a = parseAway(e.payload);
+    if (a === null) return;
+    awayEvents += 1;
+    away = a;
+  });
   // His eyes follow the cursor (the shell sends it only on a move, while he
   // is seen and the owner wants it; `active: false` when that stops). Kept,
   // and looked at from the next frame on.
@@ -871,6 +887,11 @@ async function main(): Promise<void> {
   // The state now, in case the display went off before the page listened.
   const heard = displayEvents;
   displayOn = afterAsking(await fetchDisplayOn(), heard, displayEvents, displayOn);
+  // Whether the owner is away now: not awaited, as nothing waits on it.
+  const awayHeard = awayEvents;
+  void fetchAway().then((a) => {
+    away = afterAsking(a, awayHeard, awayEvents, away);
+  });
   draw();
   // Listening: tell the shell, which shows the window. The model may still be
   // loading; the window is transparent until it is.

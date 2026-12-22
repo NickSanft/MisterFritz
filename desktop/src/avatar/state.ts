@@ -81,6 +81,9 @@ export interface TurnView {
   place: string | null;
   /** When a reminder came, if that was a while ago. */
   late: string | null;
+  /** How many reminders it gathers: more than one, while you were away
+   * (plan 22, R13). */
+  gathered: number;
   /** Over: done, failed or lost. */
   ended: boolean;
   revision: number;
@@ -126,6 +129,7 @@ export const INITIAL: TurnView = Object.freeze({
   act: null,
   place: null,
   late: null,
+  gathered: 0,
   ended: true,
   revision: 0,
 });
@@ -195,7 +199,7 @@ export function reduce(v: TurnView, e: TurnEvent): TurnView {
       };
     case "reminder":
       if (!v.ended) return v;
-      return { ...INITIAL, turnId: `${REMINDER_PREFIX}${e.id}`, reply: e.text, late: e.late, act: "watch", revision: v.revision + 1 };
+      return { ...INITIAL, turnId: `${REMINDER_PREFIX}${e.id}`, reply: e.text, late: e.late, gathered: e.count, act: "watch", revision: v.revision + 1 };
     case "tour":
       if (!v.ended) return v;
       return { ...INITIAL, turnId: e.turnId, reply: e.text, revision: v.revision + 1 };

@@ -4,10 +4,14 @@
 //! parked; when it goes, he comes back — but only if it was this watch that
 //! parked him. A Hide from the tray or hotkey is the owner's: the watch never
 //! undoes it, and only the owner's is saved (`overlay_windows::owner_parked`).
+//!
+//! It also tells his page whether the owner is away (plan 22, R13): no key
+//! or mouse for [`AWAY_AFTER`], read from the session's last input as it
+//! changes. Only that is told, to his window alone, and nothing is logged.
 
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
 
@@ -23,6 +27,63 @@ static LOCKED: AtomicU8 = AtomicU8::new(0);
 static NOTIFICATION: AtomicI32 = AtomicI32::new(-1);
 /// Another app's fullscreen window was in front at the watch's last look.
 static FULLSCREEN: AtomicBool = AtomicBool::new(false);
+
+/// How long with no key or mouse before the owner counts as away.
+pub const AWAY_AFTER: Duration = Duration::from_secs(60);
+/// The owner was away at the watch's last look.
+static AWAY: AtomicBool = AtomicBool::new(false);
+
+/// When the owner last pressed a key or moved the mouse, as the session's
+/// last-input stamp changes: never its value, which wraps every 49 days,
+/// and needs no clock of Windows' to compare with.
+pub(crate) struct Idle {
+    stamp: Option<u32>,
+    since: Instant,
+    /// Looks in a row Windows wouldn't say.
+    unsaid: u32,
+}
+
+/// Looks in a row with no stamp before the owner counts as there: Windows
+/// not saying can't leave them away for good.
+const UNSAID_LIMIT: u32 = 3;
+
+impl Idle {
+    /// Begun at `now`, as if the owner had just been there.
+    pub(crate) fn new(now: Instant) -> Self {
+        Self { stamp: None, since: now, unsaid: 0 }
+    }
+
+    /// The stamp read at `now`: whether the owner has been away
+    /// [`AWAY_AFTER`] or more. A new stamp is the owner there now. One look
+    /// Windows won't give counts as no change; [`UNSAID_LIMIT`] in a row,
+    /// as the owner there, as his page counts them when it can't ask.
+    pub(crate) fn away(&mut self, stamp: Option<u32>, now: Instant) -> bool {
+        if stamp.is_none() {
+            self.unsaid = self.unsaid.saturating_add(1);
+            if self.unsaid >= UNSAID_LIMIT {
+                return false;
+            }
+        } else {
+            self.unsaid = 0;
+            if stamp != self.stamp {
+                self.stamp = stamp;
+                self.since = now;
+            }
+        }
+        now.saturating_duration_since(self.since) >= AWAY_AFTER
+    }
+}
+
+/// Whether the owner was away at the watch's last look, for his page as it
+/// starts (`avatar_away`).
+pub fn away() -> bool {
+    AWAY.load(Ordering::SeqCst)
+}
+
+/// Keep whether the owner is away; whether that changed.
+fn remember_away(away: bool) -> bool {
+    AWAY.swap(away, Ordering::SeqCst) != away
+}
 
 /// Keep what the watch heard, for [`locked`], [`busy`] and [`fullscreen`];
 /// whether any of it changed.
@@ -123,6 +184,7 @@ pub fn start(app: AppHandle) {
             tracing::info!(?locked, "cover watch started");
             remember(locked, windows_ext::notification_state(), windows_ext::fullscreen_foreground().is_some());
             crate::hook::poke();
+            let mut idle = Idle::new(Instant::now());
             loop {
                 thread::sleep(EVERY);
                 // Each tick, whatever Fritz is doing, for the prompt's gate
@@ -131,6 +193,10 @@ pub fn start(app: AppHandle) {
                 let front = windows_ext::fullscreen_foreground().is_some();
                 if remember(locked, windows_ext::notification_state(), front) {
                     crate::hook::poke();
+                }
+                // Away or back: his page holds a reminder up meanwhile.
+                if remember_away(idle.away(windows_ext::last_input(), Instant::now())) {
+                    crate::tell_away(&app, away());
                 }
                 let status = crate::overlay_windows::status(&app);
                 if !status.open {
@@ -168,7 +234,45 @@ pub fn start(app: AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::{busy, busy_now, covered_by, decide, fullscreen, lock_now, locked, remember};
+    use std::time::{Duration, Instant};
+
+    use super::{away, busy, busy_now, covered_by, decide, fullscreen, lock_now, locked, remember, remember_away, Idle, AWAY_AFTER};
+
+    /// Away once the last-input stamp has stood still a minute; back at its
+    /// next change. A stamp Windows won't give changes nothing, and its
+    /// value is never compared, so its wrap is nothing.
+    #[test]
+    fn the_owner_is_away_once_no_input_has_come_for_a_minute() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut idle = Idle::new(t0);
+        assert!(!idle.away(Some(500), at(0)));
+        assert!(!idle.away(Some(500), at(59)));
+        assert!(idle.away(Some(500), at(60)), "a minute with no input");
+        assert!(idle.away(None, at(61)), "Windows not saying once is no input");
+        assert!(idle.away(None, at(62)));
+        assert!(!idle.away(None, at(63)), "three looks in a row: counted there");
+        assert!(!idle.away(None, at(64)));
+        assert!(idle.away(Some(500), at(65)), "the same stamp again: away still");
+        assert!(!idle.away(Some(3), at(66)), "a new stamp, even a smaller one: back");
+        assert!(!idle.away(None, at(100)));
+        assert!(idle.away(None, at(126)), "a run of no answers starts again after a stamp");
+        // Begun with no stamp: the owner counts as there at the start.
+        let mut idle = Idle::new(t0);
+        assert!(!idle.away(Some(9), at(30)), "the first stamp: there now");
+        assert!(!idle.away(Some(9), at(60)));
+        assert!(idle.away(Some(9), at(90)));
+        let mut idle = Idle::new(t0);
+        assert!(!idle.away(None, at(30)));
+        assert!(!idle.away(None, at(31)));
+        assert!(!idle.away(None, at(600)), "Windows never saying: never away");
+        assert_eq!(AWAY_AFTER, Duration::from_secs(60));
+        // Told only when it changes.
+        remember_away(false);
+        assert!(remember_away(true) && away());
+        assert!(!remember_away(true));
+        assert!(remember_away(false) && !away());
+    }
 
     /// Not busy in the cache is trusted; busy is checked with the shell, and
     /// a game quit a moment ago no longer refuses the press.

@@ -177,6 +177,19 @@ One you talk over in its first three seconds comes back after. Of one that
 repeats, only the newest waits. Those still waiting when the desk is closed are
 gone.
 
+While you are away from the keyboard (no key or mouse for a minute), a
+reminder up stays up, and doesn't count as read; those that fire meanwhile
+wait. When you are back they come together in one bubble headed *While you
+were away*, oldest first, each with when it came, and with the one that was
+up unless you had read it before you went. One that stayed up alone says
+again when it came, if that was two minutes or more before. Those that
+waited for a bubble while you were away, or fired while he wasn't drawn
+(hidden, the lock screen, the display off), are gathered too. If Windows
+won't give the last-input time, you count as there. The desktop app
+reads only whether a key or the mouse has been used, from Windows' last-input
+time, once a second, and tells only his window; nothing of it is kept or
+logged (`src-tauri/src/cover.rs`, plan 22, R13).
+
 The parchment grain (`theme.grain`) is on the control
 window, beneath its panels and never over its words, and on the study scene
 (below), never on him.

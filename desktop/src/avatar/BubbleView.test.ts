@@ -82,6 +82,9 @@ describe("what the bubble shows of a turn", () => {
     const reminder = { turnId: "reminder-1", ended: true, reply: "Time for tea, sir." };
     expect(bubbleText(turn(reminder))).toEqual({ heard: null, progress: null, body: "Time for tea, sir.", apology: null, note: null });
     expect(bubbleText(turn({ ...reminder, late: "3:00 PM" })).note).toBe("A reminder from 3:00 PM");
+    // Plan 22, R13: gathered, they say so; one alone doesn't.
+    expect(bubbleText(turn({ ...reminder, gathered: 3 })).note).toBe("While you were away");
+    expect(bubbleText(turn({ ...reminder, gathered: 1 })).note).toBeNull();
     expect(bubbleText(turn({ pictures: 1 })).note).toBe("1 picture came with this; the bubble can't show it yet");
     expect(bubbleText(turn({ pictures: 3, interrupted: true })).note).toBe(
       "Interrupted · 3 pictures came with this; the bubble can't show them yet",

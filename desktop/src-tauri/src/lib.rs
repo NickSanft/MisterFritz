@@ -1307,6 +1307,14 @@ async fn mouse_hook_status() -> hook::HookStatus {
     hook::status()
 }
 
+/// Whether the owner is away: for his page as it starts, after the last
+/// `avatar:away`. His alone.
+#[tauri::command]
+async fn avatar_away(webview: tauri::Webview) -> Result<bool, String> {
+    from_the_avatar(webview.label())?;
+    Ok(cover::away())
+}
+
 /// Whether the display is on: for a page that starts after the last
 /// `power:display`.
 #[tauri::command]
@@ -1483,6 +1491,10 @@ pub const RELOAD_EVENT: &str = "avatar:reload";
 /// Esc in an empty prompt. He leaves off what he is doing.
 pub const NEVER_MIND_EVENT: &str = "avatar:never-mind";
 
+/// Sent to the avatar's page as the owner goes away (no key or mouse for a
+/// minute) or comes back (cover.rs; plan 22, R13): `true` while away.
+pub const AWAY_EVENT: &str = "avatar:away";
+
 /// Why the prompt was refused (prompt.rs's `REFUSED_*`), for a note in his
 /// bubble (plan 22, R17).
 pub const REFUSED_EVENT: &str = "avatar:refused";
@@ -1496,6 +1508,14 @@ pub fn tell_refused(app: &AppHandle, why: &'static str) {
     }
     if let Err(e) = app.emit_to(OVERLAY_LABEL, REFUSED_EVENT, why) {
         tracing::warn!(error = %e, why, "couldn't tell his page why the prompt was refused");
+    }
+}
+
+/// Whether the owner is away, to his page alone: it holds a reminder up
+/// while they are (plan 22, R13).
+pub fn tell_away(app: &AppHandle, away: bool) {
+    if let Err(e) = app.emit_to(OVERLAY_LABEL, AWAY_EVENT, away) {
+        tracing::warn!(error = %e, "couldn't tell his page whether the owner is away");
     }
 }
 
@@ -2554,6 +2574,7 @@ pub fn run() {
             hotkeys_bound,
             mouse_hook_status,
             power_display,
+            avatar_away,
             wallpaper_covered,
             wallpaper_fritz,
             wallpaper_screen,
@@ -2827,6 +2848,7 @@ mod tests {
         assert_eq!(events["cursor"], crate::cursor::CURSOR_EVENT);
         assert_eq!(events["reload"], super::RELOAD_EVENT);
         assert_eq!(events["neverMind"], super::NEVER_MIND_EVENT);
+        assert_eq!(events["away"], super::AWAY_EVENT);
         assert_eq!(events["refused"], super::REFUSED_EVENT);
         assert_eq!(
             fixture["refusedWhy"],
@@ -2864,7 +2886,7 @@ mod tests {
         assert_eq!(events["controlSection"], super::CONTROL_SECTION_EVENT);
         assert_eq!(events["saidKept"], crate::said::KEPT_EVENT);
         // The tour's nine: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 47, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 48, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -3761,6 +3783,7 @@ mod tests {
             ("avatar_tour_stop", "from_the_avatar"),
             ("avatar_tour_gone", "from_the_avatar"),
             ("avatar_said", "from_the_avatar"),
+            ("avatar_away", "from_the_avatar"),
             ("said_now", "from_the_said"),
             ("said_open", "from_the_said"),
             ("said_close", "from_the_said"),
@@ -3890,6 +3913,7 @@ mod tests {
         let asked = body("async fn never_mind(");
         assert!(asked.find("from_the_prompt(webview.label())?;").unwrap() < asked.find("crate::tell_never_mind(&app);").unwrap());
         assert!(body("pub fn tell_never_mind(").contains("app.emit_to(OVERLAY_LABEL, NEVER_MIND_EVENT, ())"));
+        assert!(body("pub fn tell_away(").contains("app.emit_to(OVERLAY_LABEL, AWAY_EVENT, away)"), "to his window alone");
         let code = &all[..all.find("#[cfg(test)]\nmod tests").unwrap()];
         assert_eq!(code.matches("tell_never_mind(").count(), 2, "its definition and the command's call (the tray's is in tray.rs)");
     }
