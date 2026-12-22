@@ -240,11 +240,62 @@ const OPEN = String.fromCharCode(0xe000);
 const CLOSE = String.fromCharCode(0xe001);
 const KEPT = new RegExp(`${OPEN}(\\d+)${CLOSE}`, "g");
 
-/** The marks of a line outside a fence, other than code. */
-function unmark(line: string): string {
+/** How a link shows: its words and the address's host, "the forecast
+ * (example.com)", as the bubble has room for; or its words and the whole
+ * address, for What he said, which opens it. */
+export type Links = "host" | "address";
+
+/** A link: an image's mark, its words (no "["), and its address, which
+ * holds one level of brackets ("Mars_(planet)") and no more, so each "["
+ * and "(" is tried once, not to the line's end. */
+const LINK = /(!?)\[([^[\]\n]*)\]\(((?:[^()\n]|\([^()\n]*\))*)\)/g;
+/** An http or https address's start (perhaps in <>, after spaces), its
+ * user name and password passed over, and its host, which a backslash ends
+ * as a browser reads it ("evil.example\@weather.gov" is evil.example's); the
+ * rest of it, to a space or a ">", for the whole. */
+const HOST = /^[ \t]*<?https?:\/\/(?:[^\/?#@<> \t\n\r\f\v\\]*@)?([^\/?#:<> \t\n\r\f\v\\]+)/i;
+const ADDRESS = /^[ \t]*<?(https?:\/\/[^<> \t\n\r\f\v]+)/i;
+/** A run of a host's letters, digits, dots and hyphens in a link's words. */
+const NAME = /[A-Za-z0-9.-]+/g;
+
+const asciiLower = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
+/** Whether `words` name `host` whole: one of their runs of letters, digits,
+ * dots and hyphens is it, the run's last dots off, ASCII's case aside
+ * ("Visit example.com." does; "paypal.com" doesn't name pal.com). */
+function names(words: string, host: string): boolean {
+  const h = asciiLower(host);
+  return (words.match(NAME) ?? []).some((run) => asciiLower(run.replace(/\.+$/, "")) === h);
+}
+
+/** A link's words as the bubble shows them: an image's words alone; a
+ * link's, then its host in brackets ("www." off), unless the words name it
+ * already; the host alone for a link with no words. An address that isn't
+ * http or https with a host leaves the words alone. The brain's
+ * widgets._link is this, rule for rule. With `links` "address", the whole
+ * address in place of the host, unless the words are it, set aside by
+ * `keep` so the marks taken off after (bold's "__", italic's "*") leave it
+ * whole. */
+function linked(bang: string, words: string, address: string, links: Links, keep: (s: string) => string): string {
+  if (bang) return words;
+  const host = HOST.exec(address)?.[1];
+  if (!host) return words;
+  if (links === "address") {
+    const url = ADDRESS.exec(address)![1]!;
+    if (words === url) return keep(url);
+    return words === "" ? keep(url) : `${words} (${keep(url)})`;
+  }
+  const shown = host.startsWith("www.") && host.length > 4 ? host.slice(4) : host;
+  if (words === "") return shown;
+  return names(words, shown) || names(words, host) ? words : `${words} (${shown})`;
+}
+
+/** The marks of a line outside a fence, other than code; `keep` sets aside
+ * what they must leave alone. */
+function unmark(line: string, links: Links, keep: (s: string) => string = (s) => s): string {
   return line
     .replace(/^[ \t]{0,3}#{1,6}[ \t]+/, "")
-    .replace(/!?\[([^[\]\n]*)\]\((?:[^()\n]|\([^()\n]*\))*\)/g, "$1")
+    .replace(LINK, (_all, bang: string, words: string, address: string) => linked(bang, words, address, links, keep))
     .replace(/\*\*(?=\S)([^*\n]*?\S)\*\*/g, "$1")
     .replace(/__(?=\S)([^_\n]*?\S)__/g, "$1")
     .replace(/(^|[^*\w])\*(?=\S)([^*\n]*?\S)\*(?![*\w])/g, "$1$2");
@@ -262,17 +313,20 @@ function codeOf(code: string): string {
  * the other marks taken off, then the code put back without its
  * backticks. A line holding the private characters itself (none does)
  * has its marks taken off around the code instead. */
-function plainLine(line: string): string {
+function plainLine(line: string, links: Links): string {
   const code = (_all: string, _run: string, c: string): string => codeOf(c);
-  if (line.includes(OPEN) || line.includes(CLOSE)) return unmark(line).replace(CODE, code);
+  if (line.includes(OPEN) || line.includes(CLOSE)) return unmark(line, links).replace(CODE, code);
   const kept: string[] = [];
-  const set = line.replace(CODE, (_all, _run: string, c: string) => `${OPEN}${kept.push(codeOf(c)) - 1}${CLOSE}`);
-  return unmark(set).replace(KEPT, (_all, i: string) => kept[Number(i)] ?? "");
+  const back = (s: string): string => s.replace(KEPT, (_all, i: string) => kept[Number(i)] ?? "");
+  const keep = (s: string): string => `${OPEN}${kept.push(back(s)) - 1}${CLOSE}`;
+  const set = line.replace(CODE, (_all, _run: string, c: string) => keep(codeOf(c)));
+  return back(unmark(set, links, keep));
 }
 
 /**
  * The reply as the bubble shows it: Markdown's marks taken off (bold,
- * italic, headings, links, code's backticks, code fences' own lines), the
+ * italic, headings, code's backticks, code fences' own lines; a link shows
+ * its words and its host, or its whole address as `links` says), the
  * words, emoji and line breaks kept, and code (in a fenced block, of
  * backticks or tildes, or in backticks) as it was written. A fence closes
  * as CommonMark closes one, so a block may show fences of its own; an
@@ -283,7 +337,7 @@ function plainLine(line: string): string {
  * only ever set as text, never as markup. The brain's widgets.plain is this, rule for rule, for his
  * desk's card.
  */
-export function plainText(s: string): string {
+export function plainText(s: string, links: Links = "host"): string {
   const lines = s.split("\n");
   // The most backticks, and the most tildes, of any closing line from each
   // line on: a fence opens only where a line will close it.
@@ -323,7 +377,7 @@ export function plainText(s: string): string {
       if (marker.trim()) out.push(marker);
       return;
     }
-    out.push(plainLine(line));
+    out.push(plainLine(line, links));
   });
   return out.join("\n");
 }

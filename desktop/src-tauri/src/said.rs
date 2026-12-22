@@ -10,6 +10,10 @@
 //! - **Told to its window only:** each entry kept is sent to the window
 //!   (`emit_to`), never to every window, and the window asks for the list as
 //!   it loads.
+//! - **Links:** the window opens one in the owner's browser through the
+//!   shell (`said_open`), and only an http or https address with a host, no
+//!   name or password in it, that an entry kept holds ([`link`]): the window
+//!   shows no other.
 //! - **The keyboard:** the person asked for it (his menu, the tray), so the
 //!   window takes the keyboard as it opens (`try_foreground`, never tauri's
 //!   focus call), having saved who had it (`keyboard::return_target`).
@@ -198,6 +202,45 @@ pub fn now_ms() -> u64 {
 /// Keep his page's report: what was kept, or why not.
 pub fn keep(r: &Report) -> Result<Kept, String> {
     SAID.lock().unwrap_or_else(PoisonError::into_inner).keep(r, now_ms())
+}
+
+/// The longest address a link may have.
+const LINK_MAX: usize = 2048;
+
+/// `url`, read, if What he said may open it: an http or https address with
+/// a host and no name or password in it, held by an entry in `kept` (the
+/// window shows no other link). Why not, otherwise.
+fn link_in<'a>(url: &str, mut kept: impl Iterator<Item = &'a Kept>) -> Result<tauri::Url, String> {
+    // A backslash is a "/" to a browser, so the host it shows isn't the
+    // one opened ("evil.example\@weather.gov").
+    if url.is_empty() || url.len() > LINK_MAX || url.contains('\\') {
+        return Err("that is no link of his".into());
+    }
+    let read = tauri::Url::parse(url).map_err(|_| "that is no link of his".to_owned())?;
+    // An http or https address is read only with a host.
+    if !matches!(read.scheme(), "http" | "https") {
+        return Err("only a web page's link opens".into());
+    }
+    if !read.username().is_empty() || read.password().is_some() {
+        return Err("a link with a name or password in it doesn't open".into());
+    }
+    let holds = |k: &Kept| {
+        k.reply.contains(url)
+            || k.asked.as_deref().is_some_and(|a| a.contains(url))
+            || k.apology.as_deref().is_some_and(|a| a.contains(url))
+            || k.notices.iter().any(|n| n.contains(url))
+    };
+    if kept.any(holds) {
+        Ok(read)
+    } else {
+        Err("he said no such link".into())
+    }
+}
+
+/// `url`, read, if What he said may open it ([`link_in`], over what is kept
+/// now).
+pub fn link(url: &str) -> Result<tauri::Url, String> {
+    link_in(url, SAID.lock().unwrap_or_else(PoisonError::into_inner).kept.iter())
 }
 
 /// Every entry kept, oldest first.
@@ -414,6 +457,50 @@ mod tests {
         assert_eq!(keys, ["apology", "asked", "at", "cut", "kind", "n", "notices", "pictures", "reply"]);
         assert_eq!(v["kind"], "turn");
         assert!(now_ms() > 1_700_000_000_000);
+    }
+
+    /// A link opens only as an http or https address with a host, no name
+    /// or password in it, that an entry kept holds: in his reply, what was
+    /// asked, his apology or a notice.
+    #[test]
+    fn only_his_web_links_open() {
+        let mut s = Said::new();
+        let words = "See [the forecast](https://example.com/rain?d=1#now), http://localhost:8001/x, https://evil.example\\@weather.gov/, \
+                     https://user:pw@evil.example/, javascript:alert(1), file:///C:/x, mailto:a@b.example, ftp://f.example/";
+        s.keep(&turn(words), 1).unwrap();
+        s.keep(&Report { asked: Some("open https://asked.example/a".into()), apology: Some("see https://sorry.example".into()), notices: vec!["Reading https://notice.example/n".into()], ..turn("ok") }, 2)
+            .unwrap();
+        let open = |url: &str| link_in(url, s.kept.iter());
+        for good in [
+            "https://example.com/rain?d=1#now",
+            "https://example.com/rain",
+            "http://localhost:8001/x",
+            "https://asked.example/a",
+            "https://sorry.example",
+            "https://notice.example/n",
+        ] {
+            let read = open(good).unwrap_or_else(|e| panic!("{good}: {e}"));
+            assert!(matches!(read.scheme(), "http" | "https") && read.host_str().is_some(), "{good}");
+        }
+        assert_eq!(open("https://sorry.example").unwrap().as_str(), "https://sorry.example/", "opened as read");
+        for (bad, why) in [
+            ("https://user:pw@evil.example/", "name or password"),
+            ("javascript:alert(1)", "web page"),
+            ("file:///C:/x", "web page"),
+            ("mailto:a@b.example", "web page"),
+            ("ftp://f.example/", "web page"),
+            ("https://elsewhere.example/", "no such link"),
+            ("", "no link"),
+            ("not a link", "no link"),
+            ("https://evil.example\\@weather.gov/", "no link"),
+        ] {
+            let e = open(bad).expect_err(bad);
+            assert!(e.contains(why), "{bad}: {e}");
+        }
+        let long = format!("https://example.com/{}", "a".repeat(LINK_MAX));
+        s.keep(&turn(&long), 3).unwrap();
+        assert!(link_in(&long, s.kept.iter()).unwrap_err().contains("no link"), "too long");
+        assert!(link_in("https://example.com/rain", std::iter::empty()).is_err(), "nothing kept, nothing opens");
     }
 
     /// Both sides read the same words: his page's report and the entry the

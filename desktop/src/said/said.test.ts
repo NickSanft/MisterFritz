@@ -9,8 +9,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
 import { COMBOS, contrast, token } from "../shared/testContrast";
-import { CMD, KEEP, KEPT_EVENT, close, merged, now, parseEntry, type Entry } from "./api";
-import { asideOf, copyOf, kindOf, replyOf, timeOf } from "./view";
+import { CMD, KEEP, KEPT_EVENT, args, close, merged, now, openLink, parseEntry, type Entry } from "./api";
+import { asideOf, copyOf, kindOf, piecesOf, replyOf, timeOf } from "./view";
 
 const CSS = readFileSync(fileURLToPath(new URL("./said.css", import.meta.url)), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const MAIN_TSX = readFileSync(fileURLToPath(new URL("./main.tsx", import.meta.url)), "utf8");
@@ -26,6 +26,8 @@ describe("its wire", () => {
     expect(c.saidNow.args).toEqual([]);
     expect(CMD.close).toBe(c.saidClose.name);
     expect(c.saidClose.args).toEqual([]);
+    expect(CMD.open).toBe(c.saidOpen.name);
+    expect(Object.keys(args.open("https://a.example"))).toEqual(c.saidOpen.args);
     expect(KEPT_EVENT).toBe(fixture.events.saidKept);
     expect(SAID_RS).toContain(`pub const KEEP: usize = ${KEEP};`);
   });
@@ -79,6 +81,8 @@ describe("its wire", () => {
     expect(await now((async () => "x") as never)).toEqual([]);
     await close(call as never);
     expect(call).toHaveBeenLastCalledWith("said_close", {});
+    await openLink("https://example.com/rain", call as never);
+    expect(call).toHaveBeenLastCalledWith("said_open", { url: "https://example.com/rain" });
   });
 
   it("listens, then asks, and asks again with the keyboard", () => {
@@ -88,6 +92,9 @@ describe("its wire", () => {
     expect(asks).toBeGreaterThan(listening);
     expect(MAIN_TSX).toContain('window.addEventListener("focus", () => void ask());');
     expect(MAIN_TSX).toContain('document.addEventListener("contextmenu", (e) => e.preventDefault());');
+    // No click takes the window to a link: the shell opens it.
+    expect(MAIN_TSX).toContain('for (const type of ["click", "auxclick"]) {\n    document.addEventListener(type, (e) => {\n      if (e.target instanceof Element && e.target.closest("a")) e.preventDefault();');
+    expect(MAIN_TSX).toContain("open={(url) => void openLink(url).catch(() => undefined)}");
   });
 });
 
@@ -101,8 +108,8 @@ describe("its words", () => {
     expect([kindOf(entry(1)), kindOf(entry(1, { kind: "reminder" })), kindOf(entry(1, { kind: "note" }))]).toEqual([null, "Reminder", "A note"]);
   });
 
-  it("shows his reply as the bubble did, with what his tools did and the pictures", () => {
-    expect(replyOf(sample)).toBe("Two things, sir: the dentist at 3, and the forecast says rain.");
+  it("shows his reply as the bubble did, but with each link's whole address, and what his tools did and the pictures", () => {
+    expect(replyOf(sample)).toBe("Two things, sir: the dentist at 3, and the forecast (https://example.com/rain) says rain.");
     expect(asideOf(sample)).toBe("Looking at your calendar");
     expect(asideOf(entry(1, { notices: ["a", "b"], pictures: 2 }))).toBe("a · b · 2 pictures");
     expect(asideOf(entry(1, { notices: [], pictures: 1 }))).toBe("1 picture");
@@ -110,10 +117,27 @@ describe("its words", () => {
   });
 
   it("copies who said what, as text", () => {
-    expect(copyOf(sample)).toBe("You: What's on today?\nFritz: Two things, sir: the dentist at 3, and the forecast says rain.");
+    expect(copyOf(sample)).toBe("You: What's on today?\nFritz: Two things, sir: the dentist at 3, and the forecast (https://example.com/rain) says rain.");
     expect(copyOf(entry(1, { asked: null, reply: "Ow", cut: true, apology: "Forgive me, sir." }))).toBe("Fritz: Ow\n\nForgive me, sir. (cut off)");
     expect(copyOf(entry(1, { kind: "reminder", asked: null, reply: "Stretch, sir." }))).toBe("Reminder: Stretch, sir.");
     expect(copyOf(entry(1, { asked: "hello?", reply: "", apology: null }))).toBe("You: hello?");
+  });
+});
+
+describe("its links", () => {
+  it("are each web address in the text, without what the sentence put after it", () => {
+    expect(piecesOf("no links here")).toEqual(["no links here"]);
+    expect(piecesOf("")).toEqual([]);
+    expect(piecesOf("the forecast (https://example.com/rain) says rain.")).toEqual(["the forecast (", { url: "https://example.com/rain" }, ") says rain."]);
+    expect(piecesOf("See https://a.example/x.")).toEqual(["See ", { url: "https://a.example/x" }, "."]);
+    expect(piecesOf("Mars (https://en.wikipedia.org/wiki/Mars_(planet))")).toEqual(["Mars (", { url: "https://en.wikipedia.org/wiki/Mars_(planet)" }, ")"]);
+    expect(piecesOf("https://a.example, http://b.example:8001/p?q=1#f!")).toEqual([{ url: "https://a.example" }, ", ", { url: "http://b.example:8001/p?q=1#f" }, "!"]);
+    expect(piecesOf('"https://a.example/q" and <https://b.example>')).toEqual(['"', { url: "https://a.example/q" }, '" and <', { url: "https://b.example" }, ">"]);
+    expect(piecesOf("HTTPS://UP.EXAMPLE/x")).toEqual([{ url: "HTTPS://UP.EXAMPLE/x" }]);
+    // A backslash ends it: what follows isn't the host a browser opens.
+    expect(piecesOf("https://evil.example\\@weather.gov/")).toEqual([{ url: "https://evil.example" }, "\\@weather.gov/"]);
+    // No host, no link; nor any other kind of address.
+    expect(piecesOf("https:// and https:///x and ftp://f.example and javascript:alert(1)")).toEqual(["https:// and https:///x and ftp://f.example and javascript:alert(1)"]);
   });
 });
 
@@ -137,7 +161,8 @@ describe("its colours", () => {
     for (const used of CSS.matchAll(/(?<![-\w])color:\s*var\((--text-[\w-]+)\)/g)) {
       expect(["--text-hi", "--text-mid"], used[0]).toContain(used[1]);
     }
-    expect(CSS).toMatch(/\.said button:focus-visible,\s*\.said-list:focus-visible \{\s*outline: 2px solid var\(--text-hi\);/);
+    expect(CSS).toMatch(/\.said button:focus-visible,\s*\.said-list:focus-visible,\s*\.said-link:focus-visible \{\s*outline: 2px solid var\(--text-hi\);/);
+    expect(CSS).toMatch(/\.said-link \{\s*color: var\(--text-hi\);\s*text-decoration: underline;/);
     expect(CSS).toMatch(/@media \(forced-colors: active\)[\s\S]*\.said \{\s*border-color: CanvasText;/);
   });
 });

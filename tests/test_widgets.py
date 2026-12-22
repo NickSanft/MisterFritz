@@ -276,7 +276,7 @@ class TestHisDesk(unittest.TestCase):
             ("__Very__ well.", "Very well."),
             ("Run `ollama ps` now.", "Run ollama ps now."),
             ("## Today\nRain, then sun \u2600\ufe0f", "Today\nRain, then sun \u2600\ufe0f"),
-            ("See [the forecast](https://example.com/x).", "See the forecast."),
+            ("See [the forecast](https://example.com/x).", "See the forecast (example.com)."),
             ("```python\nprint(1)\n```\nDone.", "print(1)\nDone."),
             ("Line one\n\nLine two", "Line one\n\nLine two"),
             ("2 * 3 * 4", "2 * 3 * 4"),
@@ -303,7 +303,7 @@ class TestHisDesk(unittest.TestCase):
             ("Delete the `*.tmp` files and the `*.log` files.", "Delete the *.tmp files and the *.log files."),
             ("`**` raises and `**kwargs` gathers.", "** raises and **kwargs gathers."),
             ("```python\ndef __init__(self):\n    **x\n```\nDone.", "def __init__(self):\n    **x\nDone."),
-            ("**see `x`** and [`y`](https://a.example)", "see x and y"),
+            ("**see `x`** and [`y`](https://a.example)", "see x and y (a.example)"),
             # A fence never closed is none: what follows is text.
             ("Open\n```\n**not code**", "Open\nnot code"),
             ("1. Run this: ```bash\n   ollama ps\n   ```\n2. Then **restart** Fritz.",
@@ -321,8 +321,8 @@ class TestHisDesk(unittest.TestCase):
              "1. Run this: ```bash\n   ollama ps\n2. Then restart Fritz:\n   fritz restart\n3. Done."),
             ("1. ```bash\n   a **b**\n\n   **c**\n   ```\n2. **d**", "1.\n   a **b**\n\n   **c**\n2. d"),
             # A link's words hold no "[", its address one level of brackets.
-            ("[a [b](https://x.example) c", "[a b c"),
-            ("[Mars](https://en.wikipedia.org/wiki/Mars_(planet)) is red", "Mars is red"),
+            ("[a [b](https://x.example) c", "[a b (x.example) c"),
+            ("[Mars](https://en.wikipedia.org/wiki/Mars_(planet)) is red", "Mars (en.wikipedia.org) is red"),
             ("#hashtag and C#", "#hashtag and C#"),
             ("a**b", "a**b"),
             ("**unclosed", "**unclosed"),
@@ -344,7 +344,33 @@ class TestHisDesk(unittest.TestCase):
         # start doesn't take the whole answer with it.
         widgets.record_exchange("desktop-x", "the **code**?", "```python\nprint(1)\n```\n**Done**, [sir](https://x.example).", None)
         last = widgets.desk_payload("desktop-x").last
-        self.assertEqual((last.asked, last.answered), ("the **code**?", "print(1) Done, sir."))
+        self.assertEqual((last.asked, last.answered), ("the **code**?", "print(1) Done, sir (x.example)."))
+
+    def test_a_link_shows_its_host(self):
+        # bubble.test.ts's "a link in the reply", case for case.
+        for md, want in (
+            ('[BBC](https://www.bbc.co.uk/news)', 'BBC (bbc.co.uk)'),
+            ('[example.com](https://example.com/rain)', 'example.com'),
+            ('[](https://x.example/a)', 'x.example'),
+            ('[docs](/relative/path)', 'docs'),
+            ('[mail me](mailto:a@b.example)', 'mail me'),
+            ('[files](ftp://files.example/x)', 'files'),
+            ('[x](https://user:pw@evil.example/y)', 'x (evil.example)'),
+            ('[x](HTTPS://Up.Example:8080/p)', 'x (Up.Example)'),
+            ('[x](<https://a.example/b c>)', 'x (a.example)'),
+            ('[x](https://a.example "Title")', 'x (a.example)'),
+            ('[x]( https://a.example/b)', 'x (a.example)'),
+            ('![logo](https://a.example/l.png)', 'logo'),
+            ('[a](https://a.example) and [b](https://b.example)', 'a (a.example) and b (b.example)'),
+            ('[paypal.com](https://pal.com)', 'paypal.com (pal.com)'),
+            ('[Visit example.com.](https://example.com)', 'Visit example.com.'),
+            ('[www.bbc.co.uk](https://www.bbc.co.uk)', 'www.bbc.co.uk'),
+            ('[EXAMPLE.COM](https://example.com)', 'EXAMPLE.COM'),
+            ('[example.com.evil](https://example.com)', 'example.com.evil (example.com)'),
+            ('[forecast](https://evil.example\\@weather.gov/)', 'forecast (evil.example)'),
+            ('[w](httpſ://example.com/x)', 'w'),
+        ):
+            self.assertEqual(widgets.plain(md), want, md)
 
     def test_nothing_left_once_plain_is_no_exchange(self):
         widgets.record_exchange("desktop-x", "q", "A.", None)

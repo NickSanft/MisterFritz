@@ -18,8 +18,9 @@ function mount(first: Entry[] = [entry(1)], copyOk = true) {
   const copy = vi.fn(async () => {
     if (!copyOk) throw new Error("no clipboard");
   });
-  const r = render(() => <Said entries={entries} close={close} copy={copy} />);
-  return { ...r, entries, setEntries, close, copy };
+  const open = vi.fn();
+  const r = render(() => <Said entries={entries} close={close} copy={copy} open={open} />);
+  return { ...r, entries, setEntries, close, copy, open };
 }
 
 describe("What he said", () => {
@@ -81,7 +82,7 @@ describe("What he said", () => {
       const button = s.getByRole("button", { name: `Copy, ${timeOf(sample.at)}` }) as HTMLButtonElement;
       expect(s.getAllByRole("button", { name: /^Copy, / })).toHaveLength(2);
       fireEvent.click(button);
-      expect(s.copy).toHaveBeenCalledWith("You: What's on today?\nFritz: Two things, sir: the dentist at 3, and the forecast says rain.");
+      expect(s.copy).toHaveBeenCalledWith("You: What's on today?\nFritz: Two things, sir: the dentist at 3, and the forecast (https://example.com/rain) says rain.");
       await vi.waitFor(() => expect(button).toHaveTextContent("Copied"));
       expect(s.getAllByRole("listitem")[1]!.querySelector(".said-copy")).toHaveTextContent("Copy");
       vi.advanceTimersByTime(COPIED_MS);
@@ -132,6 +133,21 @@ describe("What he said", () => {
     s.setEntries([...s.entries(), entry(5)]);
     expect(log.scrollTop).toBe(700);
     expect(s.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows each web link as its address, and a click asks the shell to open it", () => {
+    const s = mount([entry(1, { asked: "is https://asked.example up?", apology: "See https://sorry.example.", notices: ["Reading https://notice.example/n"] })]);
+    const links = s.getAllByRole("link");
+    expect(links.map((a) => a.textContent)).toEqual(["https://asked.example", "https://example.com/rain", "https://sorry.example", "https://notice.example/n"]);
+    expect(links[1]).toHaveAttribute("href", "https://example.com/rain");
+    expect(s.getAllByRole("listitem")[0]!.querySelector(".said-reply")).toHaveTextContent(`${"Two things, sir: the dentist at 3, and the forecast (https://example.com/rain) says rain."}`);
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    links[1]!.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+    expect(s.open).toHaveBeenCalledExactlyOnceWith("https://example.com/rain");
+    // Enter on a link is its click.
+    fireEvent.click(links[0]!);
+    expect(s.open).toHaveBeenLastCalledWith("https://asked.example");
   });
 
   it("is dragged by its header", () => {

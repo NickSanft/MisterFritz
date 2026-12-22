@@ -23,8 +23,46 @@ export function kindOf(e: Entry): string | null {
   return null;
 }
 
-/** His words as the bubble showed them, Markdown's marks taken out. */
-export const replyOf = (e: Entry): string => plainText(e.reply).trim();
+/** His words as the bubble showed them, Markdown's marks taken out, but
+ * each link's whole address after its words, to open or copy. */
+export const replyOf = (e: Entry): string => plainText(e.reply, "address").trim();
+
+/** A run of text, or a web link in it. */
+export type Piece = string | { url: string };
+
+/** An http or https address, to a space, a quote, angle brackets or a
+ * backslash (a "/" to a browser, so what follows isn't the host). */
+const URL_RUN = /https?:\/\/[^\s<>"\\]+/gi;
+/** What ends a sentence, not an address. */
+const TRAILING = new Set([".", ",", ";", ":", "!", "?", "'"]);
+
+const count = (s: string, c: string): number => s.split(c).length - 1;
+
+/** `url` without what a sentence put after it: a full stop, a comma, a
+ * bracket it didn't open ("(see https://a.example/x)."). */
+function trimmed(url: string): string {
+  let u = url;
+  for (;;) {
+    const last = u.at(-1) ?? "";
+    if (TRAILING.has(last) || (last === ")" && count(u, ")") > count(u, "(")) || (last === "]" && count(u, "]") > count(u, "["))) u = u.slice(0, -1);
+    else return u;
+  }
+}
+
+/** `text` as runs of text and the web links in it, in order. Pure. */
+export function piecesOf(text: string): Piece[] {
+  const out: Piece[] = [];
+  let at = 0;
+  for (const m of text.matchAll(URL_RUN)) {
+    const url = trimmed(m[0]);
+    if (!/^https?:\/\/[^/?#]/i.test(url)) continue;
+    if (m.index > at) out.push(text.slice(at, m.index));
+    out.push({ url });
+    at = m.index + url.length;
+  }
+  if (at < text.length) out.push(text.slice(at));
+  return out;
+}
 
 /** What his tools said they were doing, and the pictures he showed. */
 export function asideOf(e: Entry): string | null {

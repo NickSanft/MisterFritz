@@ -36,6 +36,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import string
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -294,10 +295,10 @@ def _changed(identity: str) -> None:
 # backticks closed by a run of the same length, neither touching another
 # backtick: "```ollama ps```" on a line of its own is code, a lone "```" in
 # a sentence is neither) is set aside first, so what is in it keeps every
-# character; then headings' hashes, a link's address (its words kept), bold
-# and italic go; then the code is put back without its backticks (and one
-# space of padding each side). What only looks like a mark ("2 * 3",
-# snake_case, C#) stays.
+# character; then headings' hashes go, a link becomes its words and its
+# host in brackets (_link), and bold and italic go; then the code is put
+# back without its backticks (and one space of padding each side). What
+# only looks like a mark ("2 * 3", snake_case, C#) stays.
 _OPENER = re.compile(r"([ \t]*(?:(?:[-*+]|[0-9]+[.)])[ \t]+)?)(`{3,}|~{3,})([^\n]*)")
 _CLOSER = re.compile(r"[ \t]*(`{3,}|~{3,})[ \t\r]*")
 _BLANK = re.compile(r"[ \t\r]*")
@@ -309,13 +310,48 @@ _SPACE = "".join(map(chr, (0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0xA0, 0x1680, *ra
                           0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF)))
 _S = "[^" + re.escape(_SPACE) + "]"
 _SPACES = re.compile("[" + re.escape(_SPACE) + "]+")
+# An http or https address's start (perhaps in <>, after spaces), its user
+# name and password passed over, and its host, which a backslash ends as
+# a browser reads it ("evil.example\@weather.gov" is evil.example's). ASCII's case alone, as JavaScript's /i without /u
+# ("ſ" is no "s" to it).
+_HOST = re.compile(r"[ \t]*<?https?://(?:[^/?#@<> \t\n\r\f\v\\]*@)?([^/?#:<> \t\n\r\f\v\\]+)", re.IGNORECASE | re.ASCII)
+_NAME = re.compile(r"[A-Za-z0-9.-]+")
+_ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+
+
+def _names(words: str, host: str) -> bool:
+    """Whether `words` name `host` whole (bubble.ts names, rule for rule):
+    one of their runs of letters, digits, dots and hyphens is it, the run's
+    last dots off, ASCII's case aside."""
+    h = host.translate(_ASCII_LOWER)
+    return any(run.rstrip(".").translate(_ASCII_LOWER) == h for run in _NAME.findall(words))
+
+
+def _link(m: re.Match) -> str:
+    """A link's words as the bubble shows them (bubble.ts linked, rule for
+    rule): an image's words alone; a link's, then its host in brackets
+    ("www." off), unless the words name it already; the host alone for a
+    link with no words. An address that isn't http or https with a host
+    leaves the words alone."""
+    bang, words, address = m.group(1), m.group(2), m.group(3)
+    host = _HOST.match(address)
+    if bang or not host:
+        return words
+    shown = host.group(1)
+    if shown.startswith("www.") and len(shown) > 4:
+        shown = shown[4:]
+    if words == "":
+        return shown
+    return words if _names(words, shown) or _names(words, host.group(1)) else f"{words} ({shown})"
+
+
 _MARKS = (
     (re.compile(r"^[ \t]{0,3}#{1,6}[ \t]+"), ""),
     # A link's words hold no "[", and its address one level of brackets
     # ("Mars_(planet)") and no more: each "[" and "(" is then tried once,
     # not to the line's end (a long line of them would take seconds on the
     # event loop).
-    (re.compile(r"!?\[([^\[\]\n]*)\]\((?:[^()\n]|\([^()\n]*\))*\)"), r"\1"),
+    (re.compile(r"(!?)\[([^\[\]\n]*)\]\(((?:[^()\n]|\([^()\n]*\))*)\)"), _link),
     (re.compile(r"\*\*(?=" + _S + r")([^*\n]*?" + _S + r")\*\*"), r"\1"),
     (re.compile(r"__(?=" + _S + r")([^_\n]*?" + _S + r")__"), r"\1"),
     # JavaScript's \w is ASCII only.

@@ -107,6 +107,14 @@ body {
   color: var(--text-mid);
 }
 
+/* A link's words are its address, in the text's own colour, underlined. */
+.said-link {
+  color: var(--text-hi);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 .said-empty {
   margin: 0;
   padding: 16px;
@@ -127,7 +135,8 @@ body {
    and Ember accents are too faint on the light theme's panel (plan 22,
    R35). */
 .said button:focus-visible,
-.said-list:focus-visible {
+.said-list:focus-visible,
+.said-link:focus-visible {
   outline: 2px solid var(--text-hi);
   outline-offset: 2px;
 }

@@ -441,13 +441,59 @@ describe("where the bubble sits", () => {
   });
 });
 
+describe("a link in the reply", () => {
+  // test_widgets.py's test_a_link_shows_its_host, case for case.
+  it("shows its words and its host, the host alone, or its words alone", () => {
+    for (const [md, want] of [
+      ["[BBC](https://www.bbc.co.uk/news)", "BBC (bbc.co.uk)"],
+      ["[example.com](https://example.com/rain)", "example.com"],
+      ["[](https://x.example/a)", "x.example"],
+      ["[docs](/relative/path)", "docs"],
+      ["[mail me](mailto:a@b.example)", "mail me"],
+      ["[files](ftp://files.example/x)", "files"],
+      ["[x](https://user:pw@evil.example/y)", "x (evil.example)"],
+      ["[x](HTTPS://Up.Example:8080/p)", "x (Up.Example)"],
+      ["[x](<https://a.example/b c>)", "x (a.example)"],
+      ["[x](https://a.example \"Title\")", "x (a.example)"],
+      ["[x]( https://a.example/b)", "x (a.example)"],
+      ["![logo](https://a.example/l.png)", "logo"],
+      ["[a](https://a.example) and [b](https://b.example)", "a (a.example) and b (b.example)"],
+      ["[paypal.com](https://pal.com)", "paypal.com (pal.com)"],
+      ["[Visit example.com.](https://example.com)", "Visit example.com."],
+      ["[www.bbc.co.uk](https://www.bbc.co.uk)", "www.bbc.co.uk"],
+      ["[EXAMPLE.COM](https://example.com)", "EXAMPLE.COM"],
+      ["[example.com.evil](https://example.com)", "example.com.evil (example.com)"],
+      ["[forecast](https://evil.example\\@weather.gov/)", "forecast (evil.example)"],
+      ["[w](httpſ://example.com/x)", "w"],
+    ] as const) {
+      expect(plainText(md), md).toBe(want);
+    }
+  });
+
+  it("shows its whole address for What he said, which opens it", () => {
+    expect(plainText("See [the forecast](https://example.com/x).", "address")).toBe("See the forecast (https://example.com/x).");
+    expect(plainText("[https://a.example/b](https://a.example/b)", "address")).toBe("https://a.example/b");
+    expect(plainText("[https://a.example/b](https://a.example/b)")).toBe("https://a.example/b");
+    expect(plainText('[x](<https://a.example/b> "T")', "address")).toBe("x (https://a.example/b)");
+    expect(plainText("[](https://x.example/a)", "address")).toBe("https://x.example/a");
+    expect(plainText("[docs](/rel) and ![logo](https://a.example/l.png)", "address")).toBe("docs and logo");
+    expect(plainText("`[x](https://a.example)` stays code", "address")).toBe("[x](https://a.example) stays code");
+    // Whole: bold's and italic's marks taken off after leave it be.
+    expect(plainText("[docs](https://docs.python.org/3/ref.html#object.__init__) and __more__", "address")).toBe("docs (https://docs.python.org/3/ref.html#object.__init__) and more");
+    expect(plainText("*see* [a](https://a.example/*x*) and `c`", "address")).toBe("see a (https://a.example/*x*) and c");
+    expect(plainText("[__https://a.example/b__](https://a.example/b)", "address")).toBe("https://a.example/b (https://a.example/b)");
+    // The words alone only when they are the address.
+    expect(plainText("[https://a.example/b-c](https://a.example/b)", "address")).toBe("https://a.example/b-c (https://a.example/b)");
+  });
+});
+
 describe("the reply as plain text", () => {
   it("takes Markdown's marks off and keeps the words, emoji and lines", () => {
     expect(plainText("**Good** evening, *sir*.")).toBe("Good evening, sir.");
     expect(plainText("__Very__ well.")).toBe("Very well.");
     expect(plainText("Run `ollama ps` now.")).toBe("Run ollama ps now.");
     expect(plainText("## Today\nRain, then sun ☀️")).toBe("Today\nRain, then sun ☀️");
-    expect(plainText("See [the forecast](https://example.com/x).")).toBe("See the forecast.");
+    expect(plainText("See [the forecast](https://example.com/x).")).toBe("See the forecast (example.com).");
     expect(plainText("```python\nprint(1)\n```\nDone.")).toBe("print(1)\nDone.");
     expect(plainText("Line one\n\nLine two")).toBe("Line one\n\nLine two");
   });
@@ -477,7 +523,7 @@ describe("the reply as plain text", () => {
     expect(plainText("Delete the `*.tmp` files and the `*.log` files.")).toBe("Delete the *.tmp files and the *.log files.");
     expect(plainText("`**` raises and `**kwargs` gathers.")).toBe("** raises and **kwargs gathers.");
     expect(plainText("```python\ndef __init__(self):\n    **x\n```\nDone.")).toBe("def __init__(self):\n    **x\nDone.");
-    expect(plainText("**see `x`** and [`y`](https://a.example)")).toBe("see x and y");
+    expect(plainText("**see `x`** and [`y`](https://a.example)")).toBe("see x and y (a.example)");
     // A fence never closed is none: what follows is text.
     expect(plainText("Open\n```\n**not code**")).toBe("Open\nnot code");
     expect(plainText("1. Run this: ```bash\n   ollama ps\n   ```\n2. Then **restart** Fritz.")).toBe("1. Run this: ```bash\n   ollama ps\n2. Then restart Fritz.");
@@ -494,8 +540,8 @@ describe("the reply as plain text", () => {
       .toBe("1. Run this: ```bash\n   ollama ps\n2. Then restart Fritz:\n   fritz restart\n3. Done.");
     expect(plainText("1. ```bash\n   a **b**\n\n   **c**\n   ```\n2. **d**")).toBe("1.\n   a **b**\n\n   **c**\n2. d");
     // A link's words hold no "[", its address one level of brackets.
-    expect(plainText("[a [b](https://x.example) c")).toBe("[a b c");
-    expect(plainText("[Mars](https://en.wikipedia.org/wiki/Mars_(planet)) is red")).toBe("Mars is red");
+    expect(plainText("[a [b](https://x.example) c")).toBe("[a b (x.example) c");
+    expect(plainText("[Mars](https://en.wikipedia.org/wiki/Mars_(planet)) is red")).toBe("Mars (en.wikipedia.org) is red");
     // A reply holding the private characters a code span waits behind
     // (none does) is taken as it comes, never with code put in their place.
     const [open, close] = [String.fromCharCode(0xe000), String.fromCharCode(0xe001)];

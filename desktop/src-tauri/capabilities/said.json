@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "said",
-  "description": "What he said (plan 22, R3; declared hidden in tauri.conf.json): the events it listens to (said:kept, settings) and moving it by its own title bar, nothing else. Its app commands (said_now, said_close, get_settings) are not ACL-checked without an app manifest, and must be granted here if one is ever added; said_now and said_close check the calling window themselves. It is never given companion_config, a global shortcut, or a window's focus call: the shell gives it the keyboard as it opens, and gives the keyboard back as it closes.",
+  "description": "What he said (plan 22, R3; declared hidden in tauri.conf.json): the events it listens to (said:kept, settings) and moving it by its own title bar, nothing else. Its app commands (said_now, said_open, said_close, get_settings) are not ACL-checked without an app manifest, and must be granted here if one is ever added; said_now, said_open and said_close check the calling window themselves, and said_open opens only a web link an entry kept holds. It is never given companion_config, a global shortcut, or a window's focus call: the shell gives it the keyboard as it opens, and gives the keyboard back as it closes.",
   "windows": ["said"],
   "permissions": [
     "core:event:allow-listen",

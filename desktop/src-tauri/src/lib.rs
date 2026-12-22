@@ -2427,6 +2427,15 @@ async fn said_now(webview: tauri::Webview) -> Result<Vec<said::Kept>, String> {
     Ok(said::all())
 }
 
+/// A link in What he said, opened in the owner's browser: only one an
+/// entry kept holds, an http or https address with a host (`said::link`).
+#[tauri::command]
+async fn said_open(webview: tauri::Webview, url: String) -> Result<(), String> {
+    from_the_said(webview.label())?;
+    let url = said::link(&url)?;
+    waiting(move || setup::open(url.as_str())).await
+}
+
 /// What he said's Close and Esc: the keyboard handed back, then hidden.
 #[tauri::command]
 async fn said_close(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
@@ -2618,6 +2627,7 @@ pub fn run() {
             prompt_ready,
             avatar_said,
             said_now,
+            said_open,
             said_close
         ])
         .setup(move |app| {
@@ -3731,6 +3741,7 @@ mod tests {
             ("avatar_tour_gone", "from_the_avatar"),
             ("avatar_said", "from_the_avatar"),
             ("said_now", "from_the_said"),
+            ("said_open", "from_the_said"),
             ("said_close", "from_the_said"),
         ] {
             let at = src.find(&format!("async fn {name}(")).unwrap_or_else(|| panic!("no command {name}"));
@@ -3753,6 +3764,11 @@ mod tests {
         let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
         assert!(body.contains("let kept = said::keep(&said)?;\n    said::tell(&app, &kept);"), "{body}");
         assert!(!body.contains("emit"), "told through said::tell alone: {body}");
+        // A link opens only once said::link has read it.
+        let at = src.find("async fn said_open(").unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(body.contains("from_the_said(webview.label())?;\n    let url = said::link(&url)?;\n    waiting(move || setup::open(url.as_str())).await"), "{body}");
+        assert_eq!(src[..src.find("#[cfg(test)]").unwrap()].matches("said::link(").count(), 1, "said_open's alone");
     }
 
     /// The pretend say is read only where the build says debug: the one

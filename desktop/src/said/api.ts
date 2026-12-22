@@ -11,8 +11,14 @@ export const KEPT_EVENT = "said:kept";
 
 export const CMD = {
   now: "said_now",
+  open: "said_open",
   close: "said_close",
 } as const;
+
+/** The argument objects, by the keys the shell's commands take. */
+export const args = {
+  open: (url: string) => ({ url }),
+};
 
 /** How many the shell keeps (`said::KEEP`): the page keeps no more. */
 export const KEEP = 20;
@@ -76,6 +82,12 @@ export async function now(call: typeof invoke = invoke): Promise<Entry[]> {
   const got = await call<unknown>(CMD.now, {});
   if (!Array.isArray(got)) return [];
   return got.map(parseEntry).filter((e): e is Entry => e !== null);
+}
+
+/** A link opens in the owner's browser: the shell opens only a web link
+ * an entry it keeps holds. */
+export async function openLink(url: string, call: typeof invoke = invoke): Promise<void> {
+  await call(CMD.open, args.open(url));
 }
 
 /** The window hides, giving the keyboard back. */

@@ -10,7 +10,7 @@
  */
 import { For, Show, createEffect, createSignal, on, onCleanup, onMount, type Accessor } from "solid-js";
 import type { Entry } from "./api";
-import { COPIED, COPY, CUT, EMPTY, TITLE, asideOf, copyOf, kindOf, replyOf, timeOf } from "./view";
+import { COPIED, COPY, CUT, EMPTY, TITLE, asideOf, copyOf, kindOf, piecesOf, replyOf, timeOf } from "./view";
 
 /** How long Copied shows on the button, in milliseconds. */
 export const COPIED_MS = 1500;
@@ -21,6 +21,34 @@ export interface SaidProps {
   entries: Accessor<readonly Entry[]>;
   close: () => void;
   copy: (text: string) => Promise<void>;
+  /** A link's click: the shell opens it in the owner's browser. */
+  open: (url: string) => void;
+}
+
+/** `text` with each web link in it as a link, its address as its words, so
+ * where it goes is what it says. A click asks the shell; the window itself
+ * never goes anywhere. */
+function Linked(props: { text: string; open: (url: string) => void }) {
+  return (
+    <For each={piecesOf(props.text)}>
+      {(p) =>
+        typeof p === "string" ? (
+          p
+        ) : (
+          <a
+            class="said-link"
+            href={p.url}
+            onClick={(e) => {
+              e.preventDefault();
+              props.open(p.url);
+            }}
+          >
+            {p.url}
+          </a>
+        )
+      }
+    </For>
+  );
 }
 
 export function Said(props: SaidProps) {
@@ -98,10 +126,34 @@ export function Said(props: SaidProps) {
                     {copied() === e.n ? COPIED : COPY}
                   </button>
                 </div>
-                <Show when={e.asked}>{(a) => <p class="said-asked">{a()}</p>}</Show>
-                <Show when={replyOf(e)}>{(r) => <p class="said-reply">{r()}</p>}</Show>
-                <Show when={e.apology}>{(a) => <p class="said-apology">{a()}</p>}</Show>
-                <Show when={asideOf(e)}>{(s) => <p class="said-aside">{s()}</p>}</Show>
+                <Show when={e.asked}>
+                  {(a) => (
+                    <p class="said-asked">
+                      <Linked text={a()} open={props.open} />
+                    </p>
+                  )}
+                </Show>
+                <Show when={replyOf(e)}>
+                  {(r) => (
+                    <p class="said-reply">
+                      <Linked text={r()} open={props.open} />
+                    </p>
+                  )}
+                </Show>
+                <Show when={e.apology}>
+                  {(a) => (
+                    <p class="said-apology">
+                      <Linked text={a()} open={props.open} />
+                    </p>
+                  )}
+                </Show>
+                <Show when={asideOf(e)}>
+                  {(s) => (
+                    <p class="said-aside">
+                      <Linked text={s()} open={props.open} />
+                    </p>
+                  )}
+                </Show>
               </li>
             )}
           </For>

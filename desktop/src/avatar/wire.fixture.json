@@ -820,6 +820,12 @@
       "name": "said_now",
       "args": []
     },
+    "saidOpen": {
+      "name": "said_open",
+      "args": [
+        "url"
+      ]
+    },
     "saidClose": {
       "name": "said_close",
       "args": []

@@ -885,7 +885,8 @@ fn page(which: &str, application: Option<&str>) -> Result<String, String> {
     }
 }
 
-/// Open `url`, one of `page`'s, in the owner's browser.
+/// Open `url` in the owner's browser: one of `page`'s, his panel's, or a
+/// link What he said holds (`said::link` reads it first).
 pub fn open(url: &str) -> Result<(), String> {
     use windows::core::{w, HSTRING, PCWSTR};
     use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW};
