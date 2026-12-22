@@ -533,10 +533,30 @@ It takes the `client_secret_….json` Google offers (only its ID and secret
 are read from it), or the two pasted, and your Google address, and puts them
 in his `.env` as `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` and
 `GOOGLE_USER_EMAIL` ([`google.rs`](src-tauri/src/google.rs)). The secret is
-shown only by its last four characters, as Google shows it. Signing in, and
-the switch that lets him read, come next. For a brain you run yourself the
-section points to the README's `python scripts/setup.py --google`, on the
-computer that runs it.
+shown only by its last four characters, as Google shows it.
+
+*Sign in* runs the brain's own `google_mcp.py sign-in`, as the brain is run
+([`google_account.rs`](src-tauri/src/google_account.rs)), and opens Google's
+page in your browser itself, so the page stays open whatever becomes of the
+step; *Open it again* opens it again, and *Stop* ends it. It waits five
+minutes. Google says some refusals only on its own page, so the row names
+the two likeliest (`client_user_mismatch`: an account other than the one
+that made a personal client; `invalid_client`: a client gone, as Google
+deletes one unused for six months), and says that *Cancel* there leaves it
+waiting. Signing in turns on *Let him read it* (`GOOGLE_MCP_ENABLED`). He
+reads all of this as he starts, so that row has *Restart his brain*, and
+nothing here restarts him by itself, as that could cut short an answer on
+Discord. *Forget*, asked first, has Google take back his access, deletes
+his tokens (and if Google doesn't answer, says where to take the access
+back by hand), and turns the switch off; *Forget the client too* empties
+the three settings as well. Whether he is signed in is the brain's `status`
+step's word, asked again once his settings change, or after half a minute,
+as each asking starts Python. If *Fetch again* after an update says the
+old parts couldn't be moved aside, workspace-mcp was running from them at
+that moment (a desk's inbox starts it every two minutes): try again a
+moment later. The first run leaves all of this to Settings, and says so on
+*Summon him*. For a brain you run yourself the section points to the
+README's `python scripts/setup.py --google`, on the computer that runs it.
 
 A new `brain.clientId` is a new desk to the brain, and an unlinked one.
 What an unlinked desk learned stays under its old id. What a linked one

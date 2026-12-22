@@ -55,6 +55,10 @@ const INTROS: Record<WizardStep, string> = {
   ready: "Summon him, and he appears on your desktop. Anything below that isn't ready yet can be seen to in Settings.",
 };
 
+/** Summon him's line for Google, which the first run leaves to Settings. */
+export const GOOGLE_LATER = "Gmail, Calendar and Drive can be his too";
+export const GOOGLE_LATER_DESC = "Settings › Google, when you have a quarter of an hour.";
+
 /** The first step's, for a Fritz who came with a brain to run. */
 const BRAIN_CHOICE = "His brain does the thinking. Fritz came with one he can run here, or he can connect to one you run yourself.";
 /** Under the choice, by what is chosen and whether it is so yet. */
@@ -356,6 +360,7 @@ export function Wizard(props: WizardProps): JSX.Element {
                 <StartWithWindows {...props.autostart} />
                 <FetchHisVoice {...props.voice} quiet />
                 <Show when={props.hearing}>{(hearing) => <LetHimHear {...hearing()} quiet />}</Show>
+                <Row title={GOOGLE_LATER} desc={GOOGLE_LATER_DESC} />
               </div>
               <Show when={offer}>
                 <div class="panel" data-part="tour-offer">

@@ -11,7 +11,7 @@
  * it opens and heard as they change, are the plumbing of LorraineAtelier's
  * control.ts (the owner's own app, at d62b7ec; in docs/LIFTED.md).
  */
-import { createEffect, createSignal, For, Match, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, onMount, Show, Switch, type JSX } from "solid-js";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -25,6 +25,8 @@ import {
   updateFritz, updateStatus, voiceStatus, widgetLayoutView, type AutostartStatus, type BrainHost, type ControlSettings, type HookStatus, type HotkeyAction, type HotkeysBound, type LayoutView,
   type ModelInfo, type UpdateStatus,
   fetchGoogleParts, googleClient, googlePartsStatus, parseGooglePartsStatus, removeGoogleParts, setGoogleClient, stopGoogleParts, type GoogleClient,
+  GOOGLE_SIGN_IN_EVENT, forgetGoogle, googleAccount, openGoogleSignIn, parseGoogleAccount, setGoogleEnabled, signInToGoogle, stopGoogleSignIn,
+  type GoogleAccount,
 } from "./api";
 import type { LinkStatus } from "../shared/companion";
 import { afterAsking } from "../shared/asking";
@@ -212,6 +214,40 @@ export function App(): JSX.Element {
       if (h && heard === hostEvents) setHost(h);
     }, () => {});
   };
+  /** How his sign-in to Google stands, for the brain Fritz runs: read with
+   * the rest, and kept to the shell's word (a sign-in's events, and its
+   * answers), which a read sent before it can't undo. */
+  const [account, setAccount] = createSignal<GoogleAccount | null>(null);
+  const [accountUnread, setAccountUnread] = createSignal<string | null>(null);
+  let accountEvents = 0;
+  const hostsHim = createMemo(() => host()?.available === true && host()!.hosted);
+  const readAccount = (): void => {
+    if (!hostsHim()) return;
+    const heard = accountEvents;
+    void googleAccount().then((a) => {
+      if (heard !== accountEvents) return;
+      setAccountUnread(null);
+      if (a) setAccount(a);
+    }, (e) => {
+      if (heard === accountEvents) setAccountUnread(`Couldn't tell whether he is signed in to Google: ${typeof e === "string" ? e : String(e)}`);
+    });
+  };
+  /** One of the account's acts: any read asked before it is older than
+   * its answer, or its refusal. */
+  const askAccount = (act: () => Promise<GoogleAccount | null>, doing: string, then?: () => void): Promise<void> => {
+    setAccountUnread(null);
+    const heard = ++accountEvents;
+    return act().then((a) => {
+      if (a && heard === accountEvents) {
+        accountEvents += 1;
+        setAccount(a);
+      }
+      then?.();
+    }, (e) => {
+      setAccountUnread(`Couldn't ${doing}: ${typeof e === "string" ? e : String(e)}`);
+    });
+  };
+  createEffect(on(hostsHim, (hosts) => hosts && readAccount()));
   /** How far that brain is set up, for the first run: kept here, as his
    * models go on downloading whatever shows. */
   const setup = createSetup();
@@ -294,6 +330,7 @@ export function App(): JSX.Element {
     hearing.read();
     google.read();
     readClient();
+    readAccount();
     askUpdate(updateStatus, "tell whether there is a newer version");
     readHost();
     // His settings file is the owner's to change too.
@@ -338,6 +375,13 @@ export function App(): JSX.Element {
     unlisten.push(listen<unknown>(VOICE_STATUS_EVENT, (e) => voice.told(parseVoiceStatus(e.payload))));
     unlisten.push(listen<unknown>(HEARING_STATUS_EVENT, (e) => hearing.told(parseHearingStatus(e.payload))));
     unlisten.push(listen<unknown>(GOOGLE_PARTS_EVENT, (e) => google.told(parseGooglePartsStatus(e.payload))));
+    unlisten.push(listen<unknown>(GOOGLE_SIGN_IN_EVENT, (e) => {
+      const a = parseGoogleAccount(e.payload);
+      if (!a) return;
+      accountEvents += 1;
+      setAccountUnread(null);
+      setAccount(a);
+    }));
     unlisten.push(listen<unknown>(UPDATE_STATUS_EVENT, (e) => {
       const u = parseUpdateStatus(e.payload);
       if (!u) return;
@@ -482,16 +526,29 @@ export function App(): JSX.Element {
     clientUnread: clientUnread(),
     saveClient: async (id, secret, address) => {
       try {
+        const before = client()?.address ?? null;
         const c = await setGoogleClient(id, secret, address);
         clientChanges += 1;
         setClientUnread(null);
         if (c) setClient(c);
+        // Signed in is of the address: another isn't known until asked.
+        accountEvents += 1;
+        if (c && c.address !== before) setAccount((a) => a && { ...a, signedIn: null });
+        readAccount();
         return null;
       } catch (e) {
         return typeof e === "string" ? e : String(e);
       }
     },
     open: (which) => openPage(which).then(() => null, (e: unknown) => (typeof e === "string" ? e : String(e))),
+    account: account(),
+    accountUnread: accountUnread(),
+    signIn: () => askAccount(signInToGoogle, "begin the sign-in"),
+    openAgain: () => askAccount(openGoogleSignIn, "open Google's page"),
+    stopSignIn: () => askAccount(stopGoogleSignIn, "stop the sign-in"),
+    setEnabled: (on) => askAccount(() => setGoogleEnabled(on), on ? "let him read Google" : "stop him reading Google"),
+    forget: (clientToo) => askAccount(() => forgetGoogle(clientToo), "forget his sign-in", clientToo ? readClient : undefined),
+    restart: () => void attempt("restart his brain", restartBrain),
   });
   /** The first run's last step: bring him onto the desktop (opening his
    * window again if need be), then put the first run and this window

@@ -5,12 +5,14 @@
  * parts (google_parts.rs), fetched, stopped and gone on with, or removed;
  * then the client the owner makes in Google Cloud, by Google's own pages,
  * taken from the file Google offers or pasted, and kept in his settings
- * with their address (google.rs). Signing in, the switch that lets him read
- * and Forget are W4's second half. A brain the owner runs is set up on its
- * own computer, as the README says.
+ * with their address (google.rs); the sign-in, whose page opens in the
+ * owner's browser; the switch that lets him read, with his brain's restart,
+ * which these settings wait for; and Forget (google_account.rs). A brain the
+ * owner runs is set up on its own computer, as the README says.
  */
 import { createEffect, createSignal, For, Match, on, Show, Switch, type JSX } from "solid-js";
-import type { GoogleClient, GooglePartsStatus } from "../api";
+import type { GoogleAccount, GoogleClient, GooglePartsStatus } from "../api";
+import { Toggle } from "../../divora/components/Toggle";
 import { CLIENT_FILE_MOST, clientFromFile, ID_END, isAddress, isClientId, isClientSecret, NOT_A_CLIENTS_FILE } from "../google";
 import { Confirm, Row, Section } from "../layout";
 import type { Page } from "../setup";
@@ -30,12 +32,32 @@ export interface GoogleProps {
   saveClient(id: string, secret: string | null, address: string): Promise<string | null>;
   /** Open one of the pages: null once it is, else why not. */
   open(which: Page): Promise<string | null>;
+  /** How his sign-in stands; null until that is known. */
+  account: GoogleAccount | null;
+  /** Why it couldn't be told, or the last ask about it was refused. */
+  accountUnread: string | null;
+  signIn(): void;
+  openAgain(): void;
+  stopSignIn(): void;
+  setEnabled(on: boolean): void;
+  forget(clientToo: boolean): Promise<void>;
+  /** Restart the brain Fritz runs, for him to read these settings. */
+  restart(): void;
 }
 
 export const WHAT_HE_READS =
   "Your Gmail, Drive and Google Calendar: read-only, and only for you. He reads them when you ask, and for your agenda and inbox cards. Nothing goes anywhere but Google.";
 export const OWN_BRAIN =
   "Google is set up on the computer that runs his brain: there, python scripts/setup.py --google walks you through it, as the README says.";
+export const SIGN_IN_STARTING = "Getting Google's page ready…";
+export const SIGN_IN_WAITING =
+  "A browser opened on Google's page. Choose your account and allow read-only access. This waits five minutes.";
+export const IF_GOOGLE_REFUSES =
+  "If Google warns that the app isn't verified, it's your own client: choose Advanced, then go on. client_user_mismatch means another account than the one that made the client: sign in as that one. invalid_client means the client is gone, as Google deletes one unused for six months: make another. Cancel there leaves this waiting: press Stop, then sign in again.";
+export const LET_HIM_READ =
+  "He reads these settings, your client and his parts as he starts: restart his brain for a change to count.";
+export const FORGET_DESC =
+  "Google is asked to take back his access, and his tokens here are deleted. Your client stays, so signing in again is one click.";
 
 export function Google(props: GoogleProps): JSX.Element {
   return (
@@ -63,6 +85,17 @@ export function Google(props: GoogleProps): JSX.Element {
             save={props.saveClient}
             open={props.open}
           />
+          <SignIn
+            ready={props.parts.status?.here === true && kept(props.client)}
+            address={props.client?.address ?? null}
+            account={props.account}
+            unread={props.accountUnread}
+            signIn={props.signIn}
+            openAgain={props.openAgain}
+            stop={props.stopSignIn}
+          />
+          <LetHimRead account={props.account} setEnabled={props.setEnabled} restart={props.restart} />
+          <Forget account={props.account} forget={props.forget} />
         </Match>
       </Switch>
     </Section>
@@ -220,6 +253,119 @@ function Client(props: {
         )}
       </Match>
     </Switch>
+  );
+}
+
+/** The sign-in: waiting for the client, begun, under way on Google's page
+ * (opened again, or stopped), failed, or done. */
+function SignIn(props: {
+  ready: boolean;
+  address: string | null;
+  account: GoogleAccount | null;
+  unread: string | null;
+  signIn(): void;
+  openAgain(): void;
+  stop(): void;
+}): JSX.Element {
+  const a = () => props.account;
+  const alert = () => props.unread ?? a()?.failed?.say ?? a()?.said ?? null;
+  return (
+    <Switch fallback={<Row waiting title="Sign in" desc="Once your client is kept." alert={alert()} />}>
+      <Match when={a()?.signingIn}>
+        <Row title="Signing in" desc={a()?.linked ? SIGN_IN_WAITING : SIGN_IN_STARTING} alert={alert()} live>
+          <div class="row-line">
+            <Show when={a()?.linked}>
+              <button type="button" class="btn btn-secondary" onClick={() => props.openAgain()}>
+                Open it again
+              </button>
+            </Show>
+            <button type="button" class="btn btn-secondary" onClick={() => props.stop()}>
+              Stop
+            </button>
+          </div>
+        </Row>
+        <Show when={a()?.linked}>
+          <Row title="If Google refuses" desc={IF_GOOGLE_REFUSES} />
+        </Show>
+      </Match>
+      <Match when={a()?.signedIn === true}>
+        <Row title="Signed in" desc={`As ${props.address ?? "your Google address"}.`} alert={alert()} />
+      </Match>
+      <Match when={props.ready && a() === null && props.unread === null}>
+        <Row title="Sign in" desc="Not known yet." />
+      </Match>
+      <Match when={props.ready}>
+        <Row title="Sign in" desc={`Google's page opens in your browser, for you to let him read as ${props.address}, read-only.`} alert={alert()}>
+          <button type="button" class="btn btn-primary" onClick={() => props.signIn()}>
+            Sign in
+          </button>
+        </Row>
+      </Match>
+    </Switch>
+  );
+}
+
+/** The switch, and the restart his settings wait for. */
+function LetHimRead(props: { account: GoogleAccount | null; setEnabled(on: boolean): void; restart(): void }): JSX.Element {
+  return (
+    <Show
+      when={props.account?.signedIn === true || props.account?.enabled === true}
+      fallback={<Row waiting title="Let him read it" desc="Once he is signed in." />}
+    >
+      <Row title="Let him read it" desc={LET_HIM_READ}>
+        <div class="row-line">
+          <button type="button" class="btn btn-secondary" onClick={() => props.restart()}>
+            Restart his brain
+          </button>
+          <Toggle on={props.account?.enabled ?? false} ariaLabel="Let him read it" onChange={(on: boolean) => props.setEnabled(on)} />
+        </div>
+      </Row>
+    </Show>
+  );
+}
+
+/** Forget his sign-in, once asked, and the client with it if the owner
+ * says: greyed until he is signed in, and while he signs in again. */
+function Forget(props: { account: GoogleAccount | null; forget(clientToo: boolean): Promise<void> }): JSX.Element {
+  const [asking, setAsking] = createSignal(false);
+  const [forgetting, setForgetting] = createSignal(false);
+  let button: HTMLButtonElement | undefined;
+  const done = (clientToo: boolean) => {
+    setAsking(false);
+    setForgetting(true);
+    void Promise.resolve(props.forget(clientToo)).finally(() => setForgetting(false));
+  };
+  return (
+    <Show
+      when={props.account?.signedIn === true && !props.account.signingIn}
+      fallback={<Row waiting title="Forget" desc={props.account?.signingIn ? "Once the sign-in ends." : "Once he is signed in."} />}
+    >
+      <Show
+        when={asking()}
+        fallback={
+          <Row title="Forget" desc={FORGET_DESC}>
+            <button ref={button} type="button" class="btn btn-secondary" disabled={forgetting()} onClick={() => setAsking(true)}>
+              {forgetting() ? "Forgetting…" : "Forget"}
+            </button>
+          </Row>
+        }
+      >
+        <Confirm
+          title="Forget his Google sign-in?"
+          desc="He stops reading Google once his brain restarts. Your client can stay, for signing in again, or go too."
+          keep="Keep it"
+          act="Forget"
+          also="Forget the client too"
+          danger
+          onKeep={() => {
+            setAsking(false);
+            button?.focus();
+          }}
+          onAct={() => done(false)}
+          onAlso={() => done(true)}
+        />
+      </Show>
+    </Show>
   );
 }
 

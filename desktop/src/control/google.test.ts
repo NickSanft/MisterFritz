@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
-import { CMD, GOOGLE_PARTS_EVENT, args, parseGoogleClient, parseGooglePartsStatus } from "./api";
+import { CMD, GOOGLE_PARTS_EVENT, GOOGLE_SIGN_IN_EVENT, args, parseGoogleAccount, parseGoogleClient, parseGooglePartsStatus } from "./api";
 import {
   A_WEB_CLIENT, CLIENT_FILE_MOST, ID_END, NO_SECRET_IN_IT, NOT_A_CLIENTS_FILE, clientFromFile, isAddress, isClientId, isClientSecret,
 } from "./google";
@@ -43,6 +43,37 @@ describe("Settings › Google's wire", () => {
       noAnything, { ...none, anything: "yes" },
     ]) {
       expect(parseGooglePartsStatus(bad), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
+  it("signs in, switches and forgets by the shell's commands, and reads its word strictly", () => {
+    const c = fixture.commands;
+    for (const name of ["googleAccount", "signInToGoogle", "openGoogleSignIn", "stopGoogleSignIn", "setGoogleEnabled", "forgetGoogle"] as const) {
+      expect(CMD[name], name).toBe(c[name].name);
+    }
+    expect(Object.keys(args.setGoogleEnabled(true))).toEqual(c.setGoogleEnabled.args);
+    expect(args.setGoogleEnabled(false)).toEqual({ on: false });
+    expect(Object.keys(args.forgetGoogle(true))).toEqual(c.forgetGoogle.args);
+    expect(args.forgetGoogle(false)).toEqual({ clientToo: false });
+    expect(GOOGLE_SIGN_IN_EVENT).toBe(fixture.events.googleSignIn);
+    for (const good of Object.values(fixture.googleAccountSamples)) expect(parseGoogleAccount(good)).toEqual(good);
+    const { failed, out } = fixture.googleAccountSamples;
+    for (const bad of [
+      null,
+      [],
+      { ...out, signedIn: "yes" },
+      { ...out, enabled: null },
+      { ...out, signingIn: 1 },
+      { ...out, linked: undefined },
+      { ...out, said: 3 },
+      { ...out, extra: true },
+      { ...out, failed: "timeout" },
+      { ...failed, failed: { why: "timeout" } },
+      { ...failed, failed: { ...failed.failed, more: 1 } },
+      { ...failed, failed: { why: 1, say: "x" } },
+      { ...failed, failed: { why: "x", say: null } },
+    ]) {
+      expect(parseGoogleAccount(bad), JSON.stringify(bad)).toBeNull();
     }
   });
 

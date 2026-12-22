@@ -28,6 +28,7 @@ mod cursor;
 mod env_file;
 mod foreground_log;
 mod google;
+mod google_account;
 mod google_parts;
 mod hearing;
 mod hit_shape;
@@ -867,6 +868,65 @@ async fn set_google_client(
     brain_host::pack().ok_or(brain_host::NO_PACK)?;
     let desk = settings::peek(|s| s.brain.client_id.clone());
     waiting(move || google::set_client(&brain_host::home(), &desk, &id, secret.as_deref(), &address)).await
+}
+
+/// Settings › Google: whether the brain beside him is signed in to Google
+/// (google_mcp.py's status, asked again once his settings change), whether
+/// he reads it as he starts, and how a sign-in stands (google_account.rs).
+#[tauri::command]
+async fn google_account(webview: tauri::Webview) -> Result<google_account::Account, String> {
+    from_the_control(webview.label())?;
+    let accounts = google_account::get()?;
+    waiting(move || accounts.account()).await
+}
+
+/// Settings › Google's *Sign in*, for the brain Fritz runs: Google's page
+/// opened in the owner's browser, and its end told as it comes. It turns
+/// the switch on, and doesn't start him again: he reads it at the restart
+/// Settings leaves to the owner.
+#[tauri::command]
+async fn sign_in_to_google(app: AppHandle, webview: tauri::Webview) -> Result<google_account::Account, String> {
+    from_the_control(webview.label())?;
+    if !brain_host::hosting() {
+        return Err("it is for the brain Fritz runs, and he runs none".to_owned());
+    }
+    google_account::get()?.sign_in(move |a| {
+        let _ = app.emit_to(CONTROL_LABEL, google_account::SIGN_IN_EVENT, a);
+    })
+}
+
+/// Settings › Google's *Open it again*: the sign-in's page on Google.
+#[tauri::command]
+async fn open_google_sign_in(webview: tauri::Webview) -> Result<google_account::Account, String> {
+    from_the_control(webview.label())?;
+    let accounts = google_account::get()?;
+    waiting(move || accounts.open_again()).await
+}
+
+/// Settings › Google's *Stop*: the sign-in ends, failing nothing, and says
+/// so as it does.
+#[tauri::command]
+async fn stop_google_sign_in(webview: tauri::Webview) -> Result<google_account::Account, String> {
+    from_the_control(webview.label())?;
+    google_account::get()?.stop_sign_in()
+}
+
+/// Settings › Google's switch: whether he reads Google as he starts.
+#[tauri::command]
+async fn set_google_enabled(webview: tauri::Webview, on: bool) -> Result<google_account::Account, String> {
+    from_the_control(webview.label())?;
+    let accounts = google_account::get()?;
+    waiting(move || accounts.set_enabled(on)).await
+}
+
+/// Settings › Google's *Forget*: his tokens taken back from Google and
+/// deleted, and the switch off; with `client_too`, his client and address
+/// emptied as well.
+#[tauri::command]
+async fn forget_google(webview: tauri::Webview, client_too: bool) -> Result<google_account::Account, String> {
+    from_the_control(webview.label())?;
+    let accounts = google_account::get()?;
+    waiting(move || accounts.forget(client_too)).await
 }
 
 /// Whether the brain Fritz runs has what it hears with, and waits to start
@@ -2485,6 +2545,12 @@ pub fn run() {
             remove_google_parts,
             google_client,
             set_google_client,
+            google_account,
+            sign_in_to_google,
+            open_google_sign_in,
+            stop_google_sign_in,
+            set_google_enabled,
+            forget_google,
             update_status,
             look_for_update,
             update_fritz,
@@ -2728,13 +2794,14 @@ mod tests {
         assert_eq!(events["voiceStatus"], crate::voice_fetch::STATUS_EVENT);
         assert_eq!(events["hearingStatus"], crate::hearing::STATUS_EVENT);
         assert_eq!(events["googleParts"], crate::google_parts::STATUS_EVENT);
+        assert_eq!(events["googleSignIn"], crate::google_account::SIGN_IN_EVENT);
         assert_eq!(events["brainHost"], crate::brain_host::STATUS_EVENT);
         assert_eq!(events["bringStatus"], crate::bring::STATUS_EVENT);
         assert_eq!(events["setupModels"], crate::setup::MODELS_EVENT);
         assert_eq!(events["updateStatus"], crate::updates::STATUS_EVENT);
         assert_eq!(events["controlSection"], super::CONTROL_SECTION_EVENT);
         // The tour's nine: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 45, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 46, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -3248,6 +3315,12 @@ mod tests {
             "remove_google_parts",
             "google_client",
             "set_google_client",
+            "google_account",
+            "sign_in_to_google",
+            "open_google_sign_in",
+            "stop_google_sign_in",
+            "set_google_enabled",
+            "forget_google",
         ] {
             let cmd = &all[all.find(&format!("async fn {cmd}(")).unwrap()..];
             let body = &cmd[cmd.find("{\n").unwrap() + 2..];
@@ -3281,6 +3354,24 @@ mod tests {
             let then = ["from_the_control(webview.label())?;", "brain_host::pack().ok_or(brain_host::NO_PACK)?;", "waiting("];
             assert!(then.map(|step| cmd.find(step).expect(step)).is_sorted(), "{cmd}");
         }
+    }
+
+    /// His Google account is the brain beside him's, signed in to only for
+    /// the one Fritz runs, and nothing of it starts him again: he reads it
+    /// at the restart Settings leaves to the owner.
+    #[test]
+    fn his_google_account_is_the_brains_beside_him_and_never_restarts_him() {
+        let all = include_str!("lib.rs").replace("\r\n", "\n");
+        for cmd in ["google_account", "sign_in_to_google", "open_google_sign_in", "stop_google_sign_in", "set_google_enabled", "forget_google"] {
+            let cmd = &all[all.find(&format!("async fn {cmd}(")).unwrap()..];
+            let cmd = &cmd[..cmd.find("\n}\n").unwrap()];
+            assert!(cmd.contains("google_account::get()?"), "{cmd}");
+            assert!(!cmd.contains("restart") && !cmd.contains("once_he_is_done"), "{cmd}");
+        }
+        let cmd = &all[all.find("async fn sign_in_to_google(").unwrap()..];
+        let cmd = &cmd[..cmd.find("\n}\n").unwrap()];
+        let then = ["if !brain_host::hosting() {", "google_account::get()?.sign_in(", "app.emit_to(CONTROL_LABEL, google_account::SIGN_IN_EVENT, a)"];
+        assert!(then.map(|step| cmd.find(step).expect(step)).is_sorted());
     }
 
     /// His Google parts are fetched only for the brain Fritz runs, never

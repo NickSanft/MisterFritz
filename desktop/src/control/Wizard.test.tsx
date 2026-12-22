@@ -6,7 +6,7 @@ import { parseStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
 import { HOTKEY_DEFAULTS, parseBrainHost } from "./api";
 import { DONE, fakeSetup, STATUS } from "./setupFake";
-import { Wizard, type WizardProps } from "./Wizard";
+import { GOOGLE_LATER, GOOGLE_LATER_DESC, Wizard, type WizardProps } from "./Wizard";
 import {
   SPOKEN_LABEL, STUDY_ABOUT, STUDY_CHOICE, STUDY_DESC, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_OFF_DESC, STUDY_ON, TOUR_ASK, TOUR_LATER,
 } from "./view";
@@ -250,6 +250,9 @@ describe("the first run", () => {
       // Both off until the owner says: starting with Windows, and his voice.
       expect(view.getByRole("switch", { name: "Start with Windows" })).toHaveAttribute("aria-checked", "false");
       expect(view.getByText("His voice", { selector: ".row-title" })).toBeInTheDocument();
+      // Google is left to Settings, with a line to say so.
+      expect(view.getByText(GOOGLE_LATER, { selector: ".row-title" }).closest(".row")).toHaveTextContent(GOOGLE_LATER_DESC);
+      expect(GOOGLE_LATER_DESC).toBe("Settings › Google, when you have a quarter of an hour.");
     });
 
     it("offers his voice at the last, less loudly than Summon Fritz", async () => {

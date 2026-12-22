@@ -61,8 +61,11 @@ export function Confirm(props: {
   act: string;
   /** The act loses something (a key, a token): the danger button. */
   danger?: boolean;
+  /** A second act, with more lost, after the first: its words. */
+  also?: string;
   onKeep(): void;
   onAct(): void;
+  onAlso?(): void;
 }): JSX.Element {
   const id = createUniqueId();
   let back: HTMLButtonElement | undefined;
@@ -96,6 +99,11 @@ export function Confirm(props: {
           <button type="button" class={props.danger ? "btn btn-danger" : "btn btn-primary"} onClick={() => props.onAct()}>
             {props.act}
           </button>
+          <Show when={props.also}>
+            <button type="button" class={props.danger ? "btn btn-danger" : "btn btn-primary"} onClick={() => props.onAlso?.()}>
+              {props.also}
+            </button>
+          </Show>
         </div>
       </div>
     </div>

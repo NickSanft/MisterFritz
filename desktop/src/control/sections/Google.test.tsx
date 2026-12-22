@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { createSignal } from "solid-js";
-import { fireEvent, render } from "@solidjs/testing-library";
+import { fireEvent, render, waitFor } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
-import type { GoogleClient, GooglePartsStatus } from "../api";
+import type { GoogleAccount, GoogleClient, GooglePartsStatus } from "../api";
 import { A_WEB_CLIENT } from "../google";
-import { Google, OWN_BRAIN, WHAT_HE_READS, type GoogleProps } from "./Google";
+import {
+  FORGET_DESC, Google, IF_GOOGLE_REFUSES, LET_HIM_READ, OWN_BRAIN, SIGN_IN_STARTING, SIGN_IN_WAITING, WHAT_HE_READS, type GoogleProps,
+} from "./Google";
 
 const parts = (name: keyof typeof fixture.googlePartsSamples): GooglePartsStatus =>
   fixture.googlePartsSamples[name] as GooglePartsStatus;
@@ -13,6 +15,26 @@ const KEPT = fixture.googleClientSamples.set as GoogleClient;
 const AN_ID = KEPT.id!;
 const A_SECRET = "GOCSPX-abcdefghijklmnopqrstu-wxYz";
 const settle = () => new Promise((r) => setTimeout(r, 0));
+const account = (name: keyof typeof fixture.googleAccountSamples, more: Partial<GoogleAccount> = {}): GoogleAccount => ({
+  ...(fixture.googleAccountSamples[name] as GoogleAccount),
+  ...more,
+});
+/** A row's alert, by its title. */
+const alertOf = (view: ReturnType<typeof render>, title: string) =>
+  view.getByText(title, { selector: ".row-title" }).closest(".row")!.querySelector("[role=alert]")?.textContent ?? null;
+
+/** Forget's row greyed, with nothing to press, and why. */
+function forgetWaits(view: ReturnType<typeof render>, why: string): void {
+  const row = view.getByText("Forget", { selector: ".row-title" }).closest(".row")!;
+  expect(row).toHaveClass("waiting");
+  expect(row.querySelector(".row-desc")).toHaveTextContent(why);
+  expect(view.queryByRole("button", { name: "Forget" })).toBeNull();
+}
+
+/** The account's rows, for a render that has nothing to do with them. */
+const NO_ACCOUNT = {
+  account: null, accountUnread: null, signIn() {}, openAgain() {}, stopSignIn() {}, setEnabled() {}, async forget() {}, restart() {},
+} satisfies Partial<GoogleProps>;
 
 function mount(more: Partial<GoogleProps> = {}, status: GooglePartsStatus | null = parts("here")) {
   const fetch = vi.fn();
@@ -20,6 +42,7 @@ function mount(more: Partial<GoogleProps> = {}, status: GooglePartsStatus | null
   const remove = vi.fn();
   const saveClient = vi.fn(async (..._a: Parameters<GoogleProps["saveClient"]>): Promise<string | null> => null);
   const open = vi.fn(async (..._a: Parameters<GoogleProps["open"]>): Promise<string | null> => null);
+  const [signIn, openAgain, stopSignIn, setEnabled, forget, restart] = [vi.fn(), vi.fn(), vi.fn(), vi.fn(), vi.fn(), vi.fn()];
   const props: GoogleProps = {
     hosted: true,
     parts: { status, unread: null, fetch, stop, remove },
@@ -27,13 +50,22 @@ function mount(more: Partial<GoogleProps> = {}, status: GooglePartsStatus | null
     clientUnread: null,
     saveClient,
     open,
+    account: null,
+    accountUnread: null,
+    signIn,
+    openAgain,
+    stopSignIn,
+    setEnabled,
+    forget,
+    restart,
     ...more,
   };
   const view = render(() => <Google {...props} />);
   const button = (name: string | RegExp) => view.getByRole("button", { name }) as HTMLButtonElement;
   const field = (name: string) => view.getByLabelText(name) as HTMLInputElement;
   const type = (name: string, value: string) => fireEvent.input(field(name), { target: { value } });
-  return { view, fetch, stop, remove, saveClient: (more.saveClient as typeof saveClient | undefined) ?? saveClient, open, button, field, type };
+  const saved = (more.saveClient as typeof saveClient | undefined) ?? saveClient;
+  return { view, fetch, stop, remove, saveClient: saved, open, button, field, type, signIn, openAgain, stopSignIn, setEnabled, forget, restart };
 }
 
 describe("Settings › Google", () => {
@@ -97,6 +129,7 @@ describe("Settings › Google", () => {
         clientUnread={null}
         saveClient={async () => null}
         open={async () => null}
+        {...NO_ACCOUNT}
       />
     ));
     const stopButton = () => view.getByRole("button", { name: /^Stop/ }) as HTMLButtonElement;
@@ -153,7 +186,7 @@ describe("Settings › Google", () => {
 
   it("opens Google's pages for a personal client, its APIs, and the other way, folded away", () => {
     const { view, button, open } = mount();
-    expect(view.container.querySelector(".row.waiting"), "nothing waits").toBeNull();
+    expect(view.queryByText("Once his Google parts are here."), "the client waits for nothing").toBeNull();
     fireEvent.click(button("Open Google's page for a personal app"));
     fireEvent.click(button("Turn on the Gmail API"));
     fireEvent.click(button("Turn on the Google Calendar API"));
@@ -271,6 +304,7 @@ describe("Settings › Google", () => {
         clientUnread={null}
         saveClient={async () => null}
         open={async () => null}
+        {...NO_ACCOUNT}
       />
     ));
     const id = () => view.getByLabelText("Your Google client's ID") as HTMLInputElement;
@@ -282,5 +316,121 @@ describe("Settings › Google", () => {
     fireEvent.input(id(), { target: { value: "typed" } });
     setClient({ id: "9.apps.googleusercontent.com", secretEnds: null, address: "other@example.com" });
     expect(id().value).toBe("typed");
+  });
+});
+
+describe("Settings › Google's sign-in, switch and Forget", () => {
+  it("waits for the client, then signs in as the address kept, saying why the last didn't", () => {
+    const none = mount({ account: account("out") });
+    expect(none.view.getByText("Once your client is kept.", { selector: ".row-desc" }).closest(".row")).toHaveClass("waiting");
+    const waits = none.view.getAllByText("Once he is signed in.", { selector: ".row-desc" }).map((d) => d.closest(".row")!);
+    expect(waits.map((r) => r.querySelector(".row-title")?.textContent)).toEqual(["Let him read it", "Forget"]);
+    for (const row of waits) expect(row).toHaveClass("waiting");
+    forgetWaits(none.view, "Once he is signed in.");
+    none.view.unmount();
+    // Not known yet: nothing to press.
+    const unknown = mount({ client: KEPT });
+    expect(unknown.view.getByText("Not known yet.", { selector: ".row-desc" })).toBeTruthy();
+    expect(unknown.view.queryByRole("button", { name: "Sign in" })).toBeNull();
+    unknown.view.unmount();
+    const m = mount({ client: KEPT, account: account("out") });
+    expect(m.view.getByText("Google's page opens in your browser, for you to let him read as owner@example.com, read-only.")).toBeTruthy();
+    fireEvent.click(m.button("Sign in"));
+    expect(m.signIn).toHaveBeenCalledTimes(1);
+    m.view.unmount();
+    const failed = mount({ client: KEPT, account: account("failed") });
+    expect(alertOf(failed.view, "Sign in")).toBe(fixture.googleAccountSamples.failed.failed.say);
+    failed.view.unmount();
+    // What couldn't be told is said, and Sign in is there all the same.
+    const unread = mount({ client: KEPT, accountUnread: "Couldn't tell: no" });
+    expect(alertOf(unread.view, "Sign in")).toBe("Couldn't tell: no");
+    expect(unread.button("Sign in")).toBeTruthy();
+  });
+
+  it("while it signs in: Stop, then Open it again and what Google may refuse", () => {
+    const starting = mount({ client: KEPT, account: account("starting") });
+    expect(starting.view.getByText(SIGN_IN_STARTING)).toBeTruthy();
+    expect(starting.view.queryByRole("button", { name: "Open it again" })).toBeNull();
+    expect(starting.view.queryByText(IF_GOOGLE_REFUSES)).toBeNull();
+    fireEvent.click(starting.button("Stop"));
+    expect(starting.stopSignIn).toHaveBeenCalledTimes(1);
+    starting.view.unmount();
+    const waiting = mount({ client: KEPT, account: account("waiting") });
+    expect(waiting.view.getByText(SIGN_IN_WAITING)).toBeTruthy();
+    expect(waiting.view.getByText(IF_GOOGLE_REFUSES)).toBeTruthy();
+    fireEvent.click(waiting.button("Open it again"));
+    expect(waiting.openAgain).toHaveBeenCalledTimes(1);
+    expect(waiting.signIn).not.toHaveBeenCalled();
+    waiting.view.unmount();
+    // Its page that couldn't be opened is said in its place.
+    const unopened = mount({ client: KEPT, account: account("waiting", { failed: { why: "browser", say: "Couldn't open it." } }) });
+    expect(alertOf(unopened.view, "Signing in")).toBe("Couldn't open it.");
+    expect(unopened.button("Open it again")).toBeTruthy();
+    unopened.view.unmount();
+    // Signed in already, signing in again: no Forget meanwhile.
+    const again = mount({ client: KEPT, account: account("in", { signingIn: true }) });
+    expect(again.view.getByText("Signing in", { selector: ".row-title" })).toBeTruthy();
+    forgetWaits(again.view, "Once the sign-in ends.");
+  });
+
+  it("signed in: the switch, the restart his settings wait for, and Forget, asked first", async () => {
+    const m = mount({ client: KEPT, account: account("in") });
+    expect(m.view.getByText("As owner@example.com.")).toBeTruthy();
+    expect(m.view.getByText(LET_HIM_READ)).toBeTruthy();
+    const toggle = m.view.getByRole("switch", { name: "Let him read it" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(toggle);
+    expect(m.setEnabled).toHaveBeenCalledWith(false);
+    fireEvent.click(m.button("Restart his brain"));
+    expect(m.restart).toHaveBeenCalledTimes(1);
+    expect(m.view.getByText(FORGET_DESC)).toBeTruthy();
+    fireEvent.click(m.button("Forget"));
+    expect(m.view.getByText("Forget his Google sign-in?")).toBeTruthy();
+    fireEvent.click(m.button("Keep it"));
+    expect(m.forget).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(m.button("Forget"));
+    fireEvent.click(m.button("Forget"));
+    fireEvent.click(m.view.getAllByRole("button", { name: "Forget" }).at(-1)!);
+    expect(m.forget).toHaveBeenLastCalledWith(false);
+    fireEvent.click(await waitFor(() => m.button("Forget")));
+    expect(m.button("Forget the client too").className).toMatch(/btn-danger/);
+    fireEvent.click(m.button("Forget the client too"));
+    expect(m.forget).toHaveBeenLastCalledWith(true);
+    expect(m.forget).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the switch while it is on, signed in or not, and says what Forget said", () => {
+    const m = mount({ client: KEPT, account: account("out", { enabled: true }) });
+    expect(m.view.getByRole("switch", { name: "Let him read it" })).toHaveAttribute("aria-checked", "true");
+    forgetWaits(m.view, "Once he is signed in.");
+    m.view.unmount();
+    const off = mount({ client: KEPT, account: account("in", { enabled: false }) });
+    expect(off.view.getByRole("switch", { name: "Let him read it" })).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(off.view.getByRole("switch", { name: "Let him read it" }));
+    expect(off.setEnabled).toHaveBeenCalledWith(true);
+    off.view.unmount();
+    // The client forgotten too: what Google didn't say is said still.
+    const said = mount({ account: account("forgotten") });
+    expect(alertOf(said.view, "Sign in")).toBe(fixture.googleAccountSamples.forgotten.said);
+  });
+
+  it("says Forget is under way until it is answered", async () => {
+    let answered: () => void = () => {};
+    const forget = vi.fn((_clientToo: boolean) => new Promise<void>((r) => (answered = r)));
+    const m = mount({ client: KEPT, account: account("in"), forget });
+    fireEvent.click(m.button("Forget"));
+    fireEvent.click(m.view.getAllByRole("button", { name: "Forget" }).at(-1)!);
+    expect(forget).toHaveBeenCalledWith(false);
+    expect(m.button("Forgetting…")).toBeDisabled();
+    expect(m.view.queryByRole("button", { name: "Forget" })).toBeNull();
+    answered();
+    await waitFor(() => expect(m.button("Forget")).not.toBeDisabled());
+  });
+
+  it("has none of it for a brain the owner runs", () => {
+    const m = mount({ hosted: false, client: KEPT, account: account("in") });
+    expect(m.view.queryByText("Signed in", { selector: ".row-title" })).toBeNull();
+    expect(m.view.queryByRole("switch")).toBeNull();
+    expect(m.view.queryByText("Forget", { selector: ".row-title" })).toBeNull();
   });
 });

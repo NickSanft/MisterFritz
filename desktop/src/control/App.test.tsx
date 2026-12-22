@@ -78,6 +78,7 @@ beforeEach(() => {
     hearing_status: () => fixture.hearingStatusSamples.deaf,
     google_parts_status: () => fixture.googlePartsSamples.none,
     google_client: () => fixture.googleClientSamples.none,
+    google_account: () => fixture.googleAccountSamples.out,
     update_status: () => fixture.updateSamples.none,
     brain_host_status: () => fixture.brainHostSamples.none,
     widget_layout_view: () => fixture.layoutViewSample,
@@ -1323,6 +1324,140 @@ describe("the first run in the control window", () => {
     emit("brain:host", { ...fixture.brainHostSamples.none, available: true });
     await waitFor(() => expect(inside().getByText(OWN_BRAIN)).toBeInTheDocument());
     expect(inside().queryByText("His Google parts")).toBeNull();
+  });
+
+  /** Plan 25, W4: the sign-in, the switch and Forget, for the brain he
+   * runs, through the shell, followed by its word. */
+  it("signs the brain he runs in to Google, lets him read it, and forgets, through the shell", async () => {
+    const { starting, waiting, in: signedIn, out, forgotten } = fixture.googleAccountSamples;
+    answers.brain_host_status = () => fixture.brainHostSamples.running;
+    answers.google_parts_status = () => fixture.googlePartsSamples.here;
+    answers.google_client = () => fixture.googleClientSamples.set;
+    answers.sign_in_to_google = () => starting;
+    answers.open_google_sign_in = () => waiting;
+    answers.restart_brain = () => null;
+    const view = render(() => <App />);
+    const inside = () => within(view.container.querySelector("section#google") as HTMLElement);
+    await waitFor(() => expect(inside().getByRole("button", { name: "Sign in" })).toBeInTheDocument());
+    fireEvent.click(inside().getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(inside().getByText("Signing in", { selector: ".row-title" })).toBeInTheDocument());
+    expect(asked("sign_in_to_google").map((c) => c.args)).toEqual([{}]);
+    answers.stop_google_sign_in = () => starting;
+    fireEvent.click(inside().getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(asked("stop_google_sign_in").map((c) => c.args)).toEqual([{}]));
+    expect(asked("sign_in_to_google")).toHaveLength(1);
+    emit("google:sign-in", waiting);
+    fireEvent.click(await waitFor(() => inside().getByRole("button", { name: "Open it again" })));
+    await waitFor(() => expect(asked("open_google_sign_in").map((c) => c.args)).toEqual([{}]));
+    // Something that isn't an account is no word at all.
+    emit("google:sign-in", { signedIn: "maybe" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(inside().getByRole("button", { name: "Open it again" })).toBeInTheDocument();
+    // A read sent before its end, answered after it, doesn't undo it.
+    let late: (v: unknown) => void = () => {};
+    answers.google_account = () => new Promise((r) => (late = r));
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(asked("google_account").length).toBeGreaterThanOrEqual(2));
+    emit("google:sign-in", signedIn);
+    await waitFor(() => expect(inside().getByText("As owner@example.com.")).toBeInTheDocument());
+    late(out);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(inside().getByText("As owner@example.com.")).toBeInTheDocument();
+    // The switch, and the restart.
+    // A read asked while it is under way, answered after it, doesn't undo
+    // it either.
+    const toggle = () => inside().getByRole("switch", { name: "Let him read it" });
+    expect(toggle()).toHaveAttribute("aria-checked", "true");
+    let toggled: (v: unknown) => void = () => {};
+    answers.set_google_enabled = () => new Promise((r) => (toggled = r));
+    fireEvent.click(toggle());
+    await waitFor(() => expect(asked("set_google_enabled").map((c) => c.args)).toEqual([{ on: false }]));
+    answers.google_account = () => new Promise((r) => (late = r));
+    const reading = asked("google_account").length;
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(asked("google_account").length).toBeGreaterThan(reading));
+    toggled({ ...signedIn, enabled: false });
+    await waitFor(() => expect(toggle()).toHaveAttribute("aria-checked", "false"));
+    late(signedIn);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(toggle()).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(inside().getByRole("button", { name: "Restart his brain" }));
+    await waitFor(() => expect(asked("restart_brain")).toHaveLength(1));
+    // Forget, refused, then the client too. A read sent before the
+    // refusal, answered after it, leaves what it says.
+    answers.google_account = () => new Promise((r) => (late = r));
+    const before = asked("google_account").length;
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(asked("google_account").length).toBeGreaterThan(before));
+    answers.forget_google = () => {
+      throw "A sign-in is under way: stop it first.";
+    };
+    fireEvent.click(inside().getByRole("button", { name: "Forget" }));
+    fireEvent.click(inside().getAllByRole("button", { name: "Forget" }).at(-1)!);
+    const refused = "Couldn't forget his sign-in: A sign-in is under way: stop it first.";
+    await waitFor(() => expect(inside().getByRole("alert")).toHaveTextContent(refused));
+    late(signedIn);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(inside().getByRole("alert")).toHaveTextContent(refused);
+    // Nor does one that fails.
+    let failing: (e: unknown) => void = () => {};
+    answers.google_account = () => new Promise((_, no) => (failing = no));
+    const readsThen = asked("google_account").length;
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(asked("google_account").length).toBeGreaterThan(readsThen));
+    fireEvent.click(await waitFor(() => inside().getByRole("button", { name: "Forget" })));
+    fireEvent.click(inside().getAllByRole("button", { name: "Forget" }).at(-1)!);
+    await waitFor(() => expect(asked("forget_google")).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 0));
+    failing("denied");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(inside().getByRole("alert")).toHaveTextContent(refused);
+    answers.forget_google = () => forgotten;
+    answers.google_account = () => forgotten;
+    answers.google_client = () => fixture.googleClientSamples.none;
+    const clientReads = asked("google_client").length;
+    fireEvent.click(await waitFor(() => inside().getByRole("button", { name: "Forget" })));
+    fireEvent.click(inside().getByRole("button", { name: "Forget the client too" }));
+    await waitFor(() => expect(inside().getByRole("alert")).toHaveTextContent(forgotten.said!));
+    expect(asked("forget_google").map((c) => c.args)).toEqual([{ clientToo: false }, { clientToo: false }, { clientToo: true }]);
+    await waitFor(() => expect(asked("google_client").length).toBe(clientReads + 1));
+    await waitFor(() => expect(inside().getByText("Sign in", { selector: ".row-title" }).closest(".row")).toHaveClass("waiting"));
+    // A brain of the owner's: asked no more.
+    const reads = asked("google_account").length;
+    answers.brain_host_status = () => ({ ...fixture.brainHostSamples.none, available: true });
+    emit("brain:host", { ...fixture.brainHostSamples.none, available: true });
+    await waitFor(() => expect(inside().queryByText("Sign in", { selector: ".row-title" })).toBeNull());
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(asked("google_account")).toHaveLength(reads);
+  });
+
+  it("asks again whether he is signed in once the client is saved", async () => {
+    answers.brain_host_status = () => fixture.brainHostSamples.running;
+    answers.google_parts_status = () => fixture.googlePartsSamples.here;
+    answers.google_account = () => fixture.googleAccountSamples.in;
+    answers.set_google_client = (a) => ({ id: a.id, secretEnds: "wxYz", address: a.address });
+    const view = render(() => <App />);
+    const inside = () => within(view.container.querySelector("section#google") as HTMLElement);
+    await waitFor(() => expect(inside().getByText("Signed in", { selector: ".row-title" })).toBeInTheDocument());
+    // Another address isn't known to be signed in until it is asked, and
+    // a read asked before the save doesn't say it is.
+    const reading: ((v: unknown) => void)[] = [];
+    answers.google_account = () => new Promise((r) => reading.push(r));
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(reading.length).toBeGreaterThan(0));
+    const before = reading.length;
+    fireEvent.input(inside().getByLabelText("Your Google client's ID"), { target: { value: fixture.googleClientSamples.set.id } });
+    fireEvent.input(inside().getByLabelText("Your Google client's secret"), { target: { value: "GOCSPX-abcdefghijklmnopqrstu-wxYz" } });
+    fireEvent.input(inside().getByLabelText("Your Google address"), { target: { value: "owner@example.com" } });
+    fireEvent.click(inside().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(reading).toHaveLength(before + 1));
+    await waitFor(() => expect(inside().getByRole("button", { name: "Sign in" })).toBeInTheDocument());
+    for (const old of reading.slice(0, before)) old(fixture.googleAccountSamples.in);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(inside().queryByText("Signed in", { selector: ".row-title" })).toBeNull();
+    reading[before](fixture.googleAccountSamples.in);
+    await waitFor(() => expect(inside().getByText("As owner@example.com.")).toBeInTheDocument());
   });
 
   it("says on Settings › Google's row when his client couldn't be read, until it is kept", async () => {

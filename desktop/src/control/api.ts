@@ -44,6 +44,12 @@ export const CMD = {
   removeGoogleParts: "remove_google_parts",
   googleClient: "google_client",
   setGoogleClient: "set_google_client",
+  googleAccount: "google_account",
+  signInToGoogle: "sign_in_to_google",
+  openGoogleSignIn: "open_google_sign_in",
+  stopGoogleSignIn: "stop_google_sign_in",
+  setGoogleEnabled: "set_google_enabled",
+  forgetGoogle: "forget_google",
   updateStatus: "update_status",
   lookForUpdate: "look_for_update",
   updateFritz: "update_fritz",
@@ -87,6 +93,8 @@ export const VOICE_STATUS_EVENT = "voice:status";
 export const HEARING_STATUS_EVENT = "hearing:status";
 /** The same, of what his brain reads Google with. */
 export const GOOGLE_PARTS_EVENT = "google:parts";
+/** A sign-in to Google went on, or ended: how the account stands, anew. */
+export const GOOGLE_SIGN_IN_EVENT = "google:sign-in";
 /** The brain Fritz runs stands otherwise: its status, anew. */
 export const BRAIN_HOST_EVENT = "brain:host";
 /** Whether there is a newer version, or how far an update is, changed: the
@@ -339,6 +347,35 @@ export function parseGoogleClient(v: unknown): GoogleClient | null {
   return { id: o.id, secretEnds: o.secretEnds, address: o.address };
 }
 
+/** How Settings › Google's last rows stand, as `google_account` reports it
+ * (the shell's google_account::Account): signed in (null until the brain's
+ * status step has said), whether he reads Google as he starts, a sign-in
+ * under way and whether it has Google's page, why the last one failed,
+ * and what Forget said. */
+export interface GoogleAccount {
+  signedIn: boolean | null;
+  enabled: boolean;
+  signingIn: boolean;
+  linked: boolean;
+  failed: { why: string; say: string } | null;
+  said: string | null;
+}
+
+export function parseGoogleAccount(v: unknown): GoogleAccount | null {
+  const o = obj(v);
+  if (!o || Object.keys(o).sort().join() !== "enabled,failed,linked,said,signedIn,signingIn") return null;
+  if (o.signedIn !== null && typeof o.signedIn !== "boolean") return null;
+  if (typeof o.enabled !== "boolean" || typeof o.signingIn !== "boolean" || typeof o.linked !== "boolean") return null;
+  if (o.said !== null && typeof o.said !== "string") return null;
+  let failed: GoogleAccount["failed"] = null;
+  if (o.failed !== null) {
+    const f = obj(o.failed);
+    if (!f || Object.keys(f).sort().join() !== "say,why" || typeof f.why !== "string" || typeof f.say !== "string") return null;
+    failed = { why: f.why, say: f.say };
+  }
+  return { signedIn: o.signedIn, enabled: o.enabled, signingIn: o.signingIn, linked: o.linked, failed, said: o.said };
+}
+
 export const UPDATE_STAGES = ["idle", "looking", "newest", "found", "fetching", "waiting", "updating"] as const;
 export type UpdateStage = (typeof UPDATE_STAGES)[number];
 
@@ -526,6 +563,8 @@ export const args = {
   placeWidget: (name: WidgetName, p: Place) => ({ name, x: p.x, y: p.y, scale: p.scale }),
   unplaceWidget: (name: WidgetName) => ({ name }),
   setGoogleClient: (id: string, secret: string | null, address: string) => ({ id, secret, address }),
+  setGoogleEnabled: (on: boolean) => ({ on }),
+  forgetGoogle: (clientToo: boolean) => ({ clientToo }),
 };
 
 /** Put a widget's card at `p` on the study scene, and save it: the
@@ -627,6 +666,39 @@ export async function googleClient(): Promise<GoogleClient | null> {
  * for the same client): what they have then, or the shell's refusal. */
 export async function setGoogleClient(id: string, secret: string | null, address: string): Promise<GoogleClient | null> {
   return parseGoogleClient(await invoke<unknown>(CMD.setGoogleClient, args.setGoogleClient(id, secret, address)));
+}
+
+/** Whether the brain beside him is signed in to Google, whether he reads it
+ * as he starts, and how a sign-in stands. */
+export async function googleAccount(): Promise<GoogleAccount | null> {
+  return parseGoogleAccount(await invoke<unknown>(CMD.googleAccount));
+}
+
+/** Begin a sign-in, for the brain Fritz runs: how it stands as it begins
+ * (it goes on, and ends, by GOOGLE_SIGN_IN_EVENT). */
+export async function signInToGoogle(): Promise<GoogleAccount | null> {
+  return parseGoogleAccount(await invoke<unknown>(CMD.signInToGoogle));
+}
+
+/** Open the sign-in's page on Google again. */
+export async function openGoogleSignIn(): Promise<GoogleAccount | null> {
+  return parseGoogleAccount(await invoke<unknown>(CMD.openGoogleSignIn));
+}
+
+/** Stop the sign-in (its end is told by GOOGLE_SIGN_IN_EVENT). */
+export async function stopGoogleSignIn(): Promise<GoogleAccount | null> {
+  return parseGoogleAccount(await invoke<unknown>(CMD.stopGoogleSignIn));
+}
+
+/** Whether he reads Google as he starts, into his settings. */
+export async function setGoogleEnabled(on: boolean): Promise<GoogleAccount | null> {
+  return parseGoogleAccount(await invoke<unknown>(CMD.setGoogleEnabled, args.setGoogleEnabled(on)));
+}
+
+/** Forget his sign-in (and with `clientToo`, the client and address): how
+ * it stands then, or the shell's refusal. */
+export async function forgetGoogle(clientToo: boolean): Promise<GoogleAccount | null> {
+  return parseGoogleAccount(await invoke<unknown>(CMD.forgetGoogle, args.forgetGoogle(clientToo)));
 }
 
 /** Whether there is a newer version of him, as far as he knows. */

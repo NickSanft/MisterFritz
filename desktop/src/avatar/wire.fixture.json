@@ -43,6 +43,7 @@
     "voiceStatus": "voice:status",
     "hearingStatus": "hearing:status",
     "googleParts": "google:parts",
+    "googleSignIn": "google:sign-in",
     "brainHost": "brain:host",
     "bringStatus": "bring:status",
     "setupModels": "setup:models",
@@ -68,6 +69,15 @@
   "googleClientSamples": {
     "none": { "id": null, "secretEnds": null, "address": null },
     "set": { "id": "123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com", "secretEnds": "wxYz", "address": "owner@example.com" }
+  },
+  "googleAccountSamples": {
+    "unknown": { "signedIn": null, "enabled": false, "signingIn": false, "linked": false, "failed": null, "said": null },
+    "out": { "signedIn": false, "enabled": false, "signingIn": false, "linked": false, "failed": null, "said": null },
+    "starting": { "signedIn": false, "enabled": false, "signingIn": true, "linked": false, "failed": null, "said": null },
+    "waiting": { "signedIn": false, "enabled": false, "signingIn": true, "linked": true, "failed": null, "said": null },
+    "failed": { "signedIn": null, "enabled": false, "signingIn": false, "linked": false, "failed": { "why": "timeout", "say": "Nothing came back from Google within 5 minutes, so no tokens were written. If Google refused there, or you pressed Cancel, sign in again." }, "said": null },
+    "in": { "signedIn": true, "enabled": true, "signingIn": false, "linked": false, "failed": null, "said": null },
+    "forgotten": { "signedIn": false, "enabled": false, "signingIn": false, "linked": false, "failed": null, "said": "Forgotten here, but Google hasn't said it took the access back, so it may still count him as allowed: take that back on your Google Account's Third-party apps & services page (myaccount.google.com/connections)." }
   },
   "googleClientChecks": {
     "ids": {
@@ -443,6 +453,30 @@
         "secret",
         "address"
       ]
+    },
+    "googleAccount": {
+      "name": "google_account",
+      "args": []
+    },
+    "signInToGoogle": {
+      "name": "sign_in_to_google",
+      "args": []
+    },
+    "openGoogleSignIn": {
+      "name": "open_google_sign_in",
+      "args": []
+    },
+    "stopGoogleSignIn": {
+      "name": "stop_google_sign_in",
+      "args": []
+    },
+    "setGoogleEnabled": {
+      "name": "set_google_enabled",
+      "args": ["on"]
+    },
+    "forgetGoogle": {
+      "name": "forget_google",
+      "args": ["clientToo"]
     },
     "updateStatus": {
       "name": "update_status",
