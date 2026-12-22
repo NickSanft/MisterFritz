@@ -150,6 +150,7 @@ Its rows, top to bottom. Each waits, greyed, until the one before is done:
   - It checks that `mcp`, `pydantic` and `main` are imported from the folder, not from the pack.
   - It runs only where the trial already runs (tags and manual runs).
 - **The owner's check**, on a Windows user without the venv: fetch, make a client, sign in, ask "what's on today?", then *Forget*.
+- *As built:* `scripts/try_google_parts.py PACK`, the step after `try_installer.py` (Python may leave its caches in the pack, which the installer has carried by then). It fetches the wheels with the pack's own checked fetch, unpacks them as `google_parts.rs` does (the size pinned, what is left out left out), and has the pack's Python run the brain's own `google_mcp.load()`, which lists workspace-mcp's tools by the launcher; then the launcher's `sys.path`, ending with a probe in place of `main`, finds `mcp`, `pydantic` and `main`. The 15 are named in the script, as workspace-mcp 2.8.0 lists them here (`check_drive_file_public_access` among them). It refuses a wheel the desk's zip reader would (a zip64, a name that isn't UTF-8, an entry encrypted or packed other than stored or deflated), and compares paths by their long names, as GitHub's machine's TEMP is a short one (`RUNNER~1`). Tried on this PC with the brain's venv standing in for the pack, from W2's wheels; the pack itself is tried on GitHub's machine, on a tag or a run by hand.
 
 ## Slices
 

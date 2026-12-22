@@ -99,6 +99,14 @@ jobs:
           INSTALLER: ${{ steps.installer.outputs.name }}
         run: python scripts/try_installer.py "out\$env:INSTALLER" "$env:RUNNER_TEMP\brain"
 
+      # Google's parts as the desktop app fetches them for the brain it runs
+      # (plan 25): checked by hash, unpacked into a folder of their own, and
+      # started by the pack's own Python as he starts them, to list his
+      # tools. No sign-in, and no call to Google. Last, as Python may leave
+      # its caches in the pack, which the installer has already carried.
+      - name: Start Google's parts in his brain, as he would
+        run: python scripts/try_google_parts.py "$env:RUNNER_TEMP\brain"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: installer
