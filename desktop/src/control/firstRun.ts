@@ -62,6 +62,8 @@ export function stepLine(s: WizardStep, steps: readonly WizardStep[] = WIZARD_ST
 
 export interface ReadyLine {
   text: string;
+  /** Said under it. */
+  desc?: string;
   /** `warn` for what keeps him from working until it's seen to. */
   tone: "ok" | "warn" | "quiet";
   /** The step that sees to it, with a button to go there (plan 22, R22). */
@@ -89,12 +91,14 @@ function lookLine(m: ModelInfo | null): ReadyLine {
 }
 
 /** The last step's lines: whether he can reach his brain, what he wears,
- * and the key that asks him something. */
+ * and the ways to reach him (plan 22, R7): his key, a double-click, and his
+ * menu, on him and on his icon. `clicks`: those on him are his. */
 export function readyLines(
   link: LinkStatus | null,
   model: ModelInfo | null,
   bound: HotkeysBound | null,
   tokenPresent: boolean | null,
+  clicks: boolean,
 ): ReadyLine[] {
   const brain: ReadyLine =
     link?.link === "online"
@@ -107,9 +111,15 @@ export function readyLines(
     bound === null
       ? { text: "His keys are in Settings › Hotkeys.", tone: "quiet" }
       : bound.prompt
-        ? { text: winNamed(`Press ${bound.prompt} in any app to ask him something.`), tone: "ok" }
+        ? { text: winNamed(`Press ${bound.prompt} in any app${clicks ? ", or double-click him," : ""} to ask him something.`), tone: "ok" }
         : { text: "His prompt key isn't working: pick another.", tone: "warn", step: "keys" };
-  return [brain, look, keys];
+  // Windows keeps a new icon out of sight until it is dragged out.
+  const menu: ReadyLine = {
+    text: `Right-click ${clicks ? "him, or " : ""}his icon by the clock${clicks ? "," : ""} for his menu.`,
+    desc: "If his icon isn't there, it is behind the ^ beside the clock: drag it out to keep it in sight.",
+    tone: "ok",
+  };
+  return [brain, look, keys, menu];
 }
 
 /** What the last step says besides of a brain Fritz runs: whether he has

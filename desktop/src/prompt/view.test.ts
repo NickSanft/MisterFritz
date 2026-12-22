@@ -3,7 +3,7 @@ import fixture from "../avatar/wire.fixture.json";
 import type { AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
 import { HOST_TITLES, connectionLines, parseCompanionStatus } from "../shared/link";
-import { ASKING, HIDDEN, WAITING_PLACEHOLDER, WINDOW_CLOSED, face, lineFor, status, waitingLine, type PromptStatus } from "./view";
+import { ASKING, HIDDEN, WAITING_PLACEHOLDER, WINDOW_CLOSED, face, keysLine, lineFor, namesKeys, status, waitingLine, type PromptStatus } from "./view";
 
 const WAITING_LINE = waitingLine(null);
 
@@ -55,6 +55,24 @@ describe("the prompt waiting for a click", () => {
     expect(WAITING_LINE).toBe("Click once to type. Anywhere else closes it.");
     expect(waitingLine("Ctrl+Alt+F")).toBe("Click once to type, or press Ctrl+Alt+F. Anywhere else closes it.");
     expect(waitingLine("Super+Shift+Space")).toBe("Click once to type, or press Win+Shift+Space. Anywhere else closes it.");
+  });
+});
+
+describe("the field's keys", () => {
+  it("are named, ↑'s once there is a question for it (plan 22, R7)", () => {
+    expect(keysLine(false)).toBe("Enter asks · Shift+Enter new line");
+    expect(keysLine(true)).toBe("Enter asks · Shift+Enter new line · ↑ last question");
+  });
+
+  it("have the line only with nothing typed and nothing else to say", () => {
+    const ok: PromptStatus = { tone: "ok", text: "Connected", rule: true, local: false };
+    const plain = { ...ok, plain: true };
+    expect(namesKeys(plain, null, false, "typing", true)).toBe(true);
+    expect(namesKeys(plain, null, false, "typing", false), "something typed").toBe(false);
+    expect(namesKeys(ok, null, false, "typing", true), "his status says more").toBe(false);
+    expect(namesKeys(plain, "No.", false, "typing", true), "a refusal").toBe(false);
+    expect(namesKeys(plain, null, true, "typing", true), "asking").toBe(false);
+    expect(namesKeys(plain, null, false, "waiting", true), "it wants a click").toBe(false);
   });
 });
 
@@ -134,7 +152,7 @@ describe("what the prompt says", () => {
 
   it("says his answer waits while he is hidden", () => {
     expect(status(online, { ...shown, parked: true })).toEqual({ tone: "ok", text: HIDDEN, rule: true, local: false });
-    expect(status(online, shown)).toEqual({ tone: "ok", text: "Connected", rule: true, local: false });
+    expect(status(online, shown)).toEqual({ tone: "ok", text: "Connected", rule: true, local: false, plain: true });
     expect(status(online, null).text).toBe("Connected");
   });
 });

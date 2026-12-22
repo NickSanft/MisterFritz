@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EDGE, GAP, HIDDEN, type Envelope } from "./bubble";
 import {
+  ASKED_MAX, askedShort,
   COUNT_AFTER_S, LISTENING, NOTHING_TO_SAY, SIGN_GAP, SIGN_SIZE, THINKING, bubbleText, counting, createBubble, picturesNote, signAt, thinkingFor,
 } from "./BubbleView";
 import { INITIAL, type TurnView } from "./state";
@@ -41,7 +42,7 @@ describe("what the bubble shows of a turn", () => {
     expect(bubbleText({ ...INITIAL, turnId: "ptt-1", phase: "transcribing", ended: false }).body).toBe(THINKING);
   });
 
-  it("what the brain heard, in quotes, over the reply; nothing for a typed turn", () => {
+  it("what the brain heard, in quotes, over the reply", () => {
     expect(bubbleText(turn()).heard).toBeNull();
     expect(bubbleText(turn({ heard: "  what time is it " })).heard).toBe("“what time is it”");
     expect(bubbleText(turn({ heard: "   " })).heard).toBeNull();
@@ -54,6 +55,26 @@ describe("what the bubble shows of a turn", () => {
     expect(heard.nextElementSibling?.className, "first, over the rest").toBe("bubble-progress");
     b.paint(turn({ heard: null, revision: 3 }), SHOWN, HEAD, VIEW);
     expect(heard.style.display).toBe("none");
+  });
+
+  it("what was typed, said back the same way, cut short (plan 22, R7)", () => {
+    expect(bubbleText(turn({ asked: "What time\n is it?  " })).heard).toBe("“What time is it?”");
+    expect(bubbleText(turn({ asked: "What time is it?", ended: true, reply: "Half past nine." })).heard).toBe("“What time is it?”");
+    expect(bubbleText(turn({ asked: " \n " })).heard).toBeNull();
+    // What he heard is said as he heard it, whole.
+    const long = "word ".repeat(40).trim();
+    expect(bubbleText(turn({ asked: "typed", heard: long })).heard).toBe(`“${long}”`);
+    expect(bubbleText(turn({ asked: long })).heard).toBe(`“${askedShort(long)}”`);
+  });
+
+  it("cuts a long question after a word, or through one too long to end", () => {
+    expect(askedShort("x".repeat(ASKED_MAX))).toBe("x".repeat(ASKED_MAX));
+    expect(askedShort("x".repeat(ASKED_MAX + 1))).toBe(`${"x".repeat(ASKED_MAX - 1)}…`);
+    expect(askedShort("word ".repeat(40))).toBe(`${"word ".repeat(15).trim()}…`);
+    // A space in its first half alone would leave too little of it.
+    expect(askedShort(`Look at ${"x".repeat(100)}`)).toBe(`Look at ${"x".repeat(ASKED_MAX - 9)}…`);
+    // By the character, never half of one.
+    expect(askedShort("🎩".repeat(ASKED_MAX + 5))).toBe(`${"🎩".repeat(ASKED_MAX - 1)}…`);
   });
 
   it("an ellipsis while he thinks, the reply as it comes", () => {

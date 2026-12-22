@@ -45,7 +45,7 @@ use tauri::{AppHandle, Manager, Wry};
 
 use crate::companion::{CompanionStatus, Host, Link, Reason};
 use crate::overlay_machine::{ModeRequest, PhaseName, TRAY_LOCK_ID, TRAY_LOCK_LABEL};
-use crate::overlay_windows;
+use crate::{hotkeys, overlay_windows};
 use crate::settings::{self, Theme};
 
 const TRAY_ID: &str = "fritz";
@@ -463,9 +463,32 @@ struct Ask {
     after: PredefinedMenuItem<Wry>,
 }
 
+/// `label` with its key beside it, where Windows puts a menu's: after a tab.
+fn keyed(label: &str, key: Option<&str>) -> String {
+    key.map_or_else(|| label.to_owned(), |k| format!("{label}\t{}", hotkeys::shown(k)))
+}
+
+/// `label` with the key `action` has now, if it has one (plan 22, R7).
+fn with_key(label: &str, action: &str) -> String {
+    keyed(label, hotkeys::bound_now().remove(action).flatten().as_deref())
+}
+
+/// A key was changed: the menu says the new one.
+pub fn rekey(app: &AppHandle) {
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(ask) = h.try_state::<Ask>() {
+            if let Err(e) = ask.item.set_text(with_key(ASK_LABEL, "prompt")) {
+                tracing::warn!(error = %e, "couldn't put the new key in the tray's menu");
+            }
+        }
+        rebuild(&h);
+    });
+}
+
 fn build_ask(app: &AppHandle) -> tauri::Result<Ask> {
     Ok(Ask {
-        item: MenuItemBuilder::with_id(ASK, ASK_LABEL).build(app)?,
+        item: MenuItemBuilder::with_id(ASK, with_key(ASK_LABEL, "prompt")).build(app)?,
         after: PredefinedMenuItem::separator(app)?,
     })
 }
@@ -676,9 +699,9 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         }
         m = m.item(&ask.after);
     }
-    m = m.text(sh_id, sh_label);
+    m = m.text(sh_id, with_key(sh_label, "park"));
     if let Some((id, label)) = arrange {
-        m = m.text(id, label);
+        m = m.text(id, with_key(label, "arrange"));
     }
     // The held Microphone off, never built here.
     if let Some(mute) = app.try_state::<Mute>() {
@@ -813,7 +836,7 @@ fn on_menu_item(app: &AppHandle, id: &str) {
         SHOW => crate::show_avatar(app),
         HIDE => {
             crate::tour_host::stop(app, crate::tour::Stop::Hide);
-            overlay_windows::set_parked(app, true);
+            crate::tips::hide(app);
         }
         ARRANGE => {
             crate::tour_host::stop(app, crate::tour::Stop::Arrange);
@@ -1090,6 +1113,27 @@ mod tests {
         assert!(rebuild.find("HMENU.store(held").unwrap() > rebuild.find("tray.set_menu(Some(m))").unwrap());
     }
 
+    /// The keys shown beside Ask, Show or Hide, and Arrange (plan 22, R7):
+    /// as Windows holds them, after a tab, and none where there is none; a
+    /// changed one is put in on the main thread, Ask's own item kept.
+    #[test]
+    fn a_key_is_beside_its_item() {
+        assert_eq!(super::keyed(ASK_LABEL, Some("Ctrl+Alt+F")), "Ask Fritz…\tCtrl+Alt+F");
+        assert_eq!(super::keyed("Hide Fritz", Some("Super+F9")), "Hide Fritz\tWin+F9");
+        assert_eq!(super::keyed("Hide Fritz", None), "Hide Fritz");
+        let src = include_str!("tray.rs").replace("\r\n", "\n");
+        let at = src.find("pub fn rekey(").unwrap();
+        let rekey = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(rekey.contains("app.run_on_main_thread(move || {"), "{rekey}");
+        assert!(rekey.find("ask.item.set_text(with_key(ASK_LABEL, \"prompt\"))").unwrap() < rekey.find("rebuild(&h);").unwrap(), "{rekey}");
+        let lib = include_str!("lib.rs").replace("\r\n", "\n");
+        let set = &lib[lib.find("async fn set_hotkey(").unwrap()..];
+        let set = &set[..set.find("\n}\n").unwrap()];
+        assert!(set.find("hotkeys::rebind(").unwrap() < set.find("tray::rekey(&app);").unwrap(), "once the new one is held");
+        let (keys, tray) = (lib.find("            hotkeys::register(&handle").unwrap(), lib.find("            tray::build(&handle)?;").unwrap());
+        assert!(keys < tray, "held before the menu first names them");
+    }
+
     /// Ask Fritz… and its separator are built once, at the tray's build,
     /// and every menu holds those two, first (after how his brain stands,
     /// while he isn't connected): a rebuild spends no id on them.
@@ -1101,10 +1145,10 @@ mod tests {
             let at = code.find(sig).unwrap_or_else(|| panic!("no {sig}"));
             &code[at..at + code[at..].find("\n}\n").unwrap()]
         };
-        for built in ["MenuItemBuilder::with_id(ASK, ASK_LABEL)", "PredefinedMenuItem::separator(app)"] {
+        for built in ["MenuItemBuilder::with_id(ASK, with_key(ASK_LABEL, \"prompt\"))", "PredefinedMenuItem::separator(app)"] {
             assert!(body("fn build_ask(").contains(built), "{built} in build_ask");
         }
-        assert_eq!(code.matches("MenuItemBuilder::with_id(ASK, ASK_LABEL)").count(), 1);
+        assert_eq!(code.matches("MenuItemBuilder::with_id(ASK").count(), 1);
         // The other held separator is under how his brain stands (R4).
         assert_eq!(code.matches("PredefinedMenuItem::separator(app)").count(), 2);
         assert!(body("fn build_link(").contains("after: PredefinedMenuItem::separator(app)?,"));
@@ -1119,11 +1163,11 @@ mod tests {
                 .count()
         };
         assert_eq!(words("ASK"), 4, "its const, build_ask, closes_wait, and the click's arm");
-        assert_eq!(words("ASK_LABEL"), 2, "its const and build_ask");
+        assert_eq!(words("ASK_LABEL"), 3, "its const, build_ask, and its new key");
         let menu = body("fn menu(");
         let held = menu.find("m = m.item(&ask.item);").expect("held, appended");
         let after = menu.find("m = m.item(&ask.after);").expect("its separator, held");
-        assert!(held < after && after < menu.find("m = m.text(sh_id, sh_label);").unwrap(), "first");
+        assert!(held < after && after < menu.find("m = m.text(sh_id, with_key(sh_label, \"park\"));").unwrap(), "first");
         let build = body("pub fn build(");
         assert!(build.find("app.manage(build_ask(app)?);").unwrap() < build.find("let held = menu(app)?;").unwrap());
         assert_eq!(code.matches("build_ask(").count(), 2, "its definition, and the one call, in build");
@@ -1515,7 +1559,7 @@ mod tests {
         assert!(build.find("app.manage(build_mute(app)?);").unwrap() < build.find("let held = menu(app)?;").unwrap());
         let menu = body("fn menu(");
         let held = menu.find("m = m.item(&mute.item);").expect("held, appended");
-        assert!(held > menu.find("m = m.text(id, label);").unwrap(), "after Arrange");
+        assert!(held > menu.find("m = m.text(id, with_key(label, \"arrange\"));").unwrap(), "after Arrange");
         assert!(held < menu.find("m = m.separator();").unwrap(), "before Appearance");
         assert!(body("pub fn retick(").contains("mute.item.set_checked(muted)"));
         assert_eq!(MUTE_LABEL, "Microphone off");

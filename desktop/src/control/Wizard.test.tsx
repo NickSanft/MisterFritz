@@ -43,6 +43,7 @@ function mount(more: Partial<WizardProps> = {}) {
     link: fixture.companionStatusSamples.online as LinkStatus,
     modelInfo: null,
     bound: { ...HOTKEY_DEFAULTS },
+    clicks: true,
     tokenPresent: true,
     keeps: true,
     later: vi.fn(async () => {}),
@@ -129,7 +130,7 @@ describe("the first run", () => {
       fireEvent.click(button("Continue"));
       await settle();
       // Nothing there of a brain Fritz doesn't run.
-      expect(view.container.querySelectorAll(".wizard-content .panel")[0].querySelectorAll(".row")).toHaveLength(3);
+      expect(view.container.querySelectorAll(".wizard-content .panel")[0].querySelectorAll(".row")).toHaveLength(4);
       expect(view.container.querySelector(".wizard-intro")).toHaveTextContent(/can be seen to now, or later in Settings\.$/);
     });
 
@@ -246,8 +247,10 @@ describe("the first run", () => {
         expect.stringMatching(/^No models were fetched/),
         `His bot on Discord is ${DONE.bot!.bot}.`,
         expect.any(String),
-        expect.any(String),
+        expect.stringMatching(/^Press Ctrl\+Alt\+F in any app, or double-click him,/),
+        "Right-click him, or his icon by the clock, for his menu.",
       ]);
+      expect(view.getByText(/it is behind the \^ beside the clock/)).toBeInTheDocument();
       setModels({ ...STATUS.models, running: true });
       expect(view.getByText(/His models are still coming/)).toBeInTheDocument();
       // Both off until the owner says: starting with Windows, and his voice.
@@ -483,9 +486,15 @@ describe("the first run", () => {
     fireEvent.click(button("Continue"));
     expect(heading()).toHaveTextContent("Summon him");
     expect(view.getByText("He's connected to his brain.")).toBeInTheDocument();
-    expect(view.getByText("Press Ctrl+Alt+F in any app to ask him something.")).toBeInTheDocument();
+    expect(view.getByText("Press Ctrl+Alt+F in any app, or double-click him, to ask him something.")).toBeInTheDocument();
     expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
     expect(button("Summon Fritz")).toBeInTheDocument();
+  });
+
+  it("names no click on him while clicks on him are off", () => {
+    const { view } = mount({ clicks: false, from: "ready" });
+    expect(view.getByText("Press Ctrl+Alt+F in any app to ask him something.")).toBeInTheDocument();
+    expect(view.getByText("Right-click his icon by the clock for his menu.")).toBeInTheDocument();
   });
 
   it("Summon Fritz, on the last step only, summons him once", async () => {

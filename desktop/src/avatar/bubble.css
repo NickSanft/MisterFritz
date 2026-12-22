@@ -81,8 +81,8 @@
   display: none;
 }
 
-/* What the brain heard you say, a spoken turn's: over the reply, quoted,
-   smaller and quieter. */
+/* What you asked, as the brain heard it or as you typed it: over the reply,
+   quoted, smaller and quieter. */
 .bubble-heard {
   display: none;
   font: italic 500 var(--t-xs) / 1.4 var(--font-ui);

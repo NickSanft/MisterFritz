@@ -258,6 +258,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     if lock().phase() == Phase::Idle {
         *places() = places_now();
     }
+    crate::tips::settled();
     if !step(app, Input::Start { hidden, settings_open }) {
         return Err(ON_ALREADY.to_owned());
     }
@@ -603,7 +604,7 @@ mod tests {
         assert!(now.contains("if !crate::settings::get().brain.hosted {\n        return None;\n    }"), "{now}");
         let start = &src[src.find("pub fn start(").unwrap()..];
         let start = &start[..start.find("\n}\n").unwrap()];
-        assert!(start.contains("if lock().phase() == Phase::Idle {\n        *places() = places_now();\n    }\n    if !step(app, Input::Start { hidden, settings_open }) {"), "{start}");
+        assert!(start.contains("if lock().phase() == Phase::Idle {\n        *places() = places_now();\n    }\n    crate::tips::settled();\n    if !step(app, Input::Start { hidden, settings_open }) {"), "{start}");
     }
 
     /// The panel hears the card rung and the fallback as the tour has them.
@@ -697,7 +698,7 @@ mod tests {
         let mode = body(&lib, "async fn set_avatar_mode(");
         assert!(mode.contains("if req == ModeRequest::Arrange {\n        tour_host::stop(&app, Stop::Arrange);"), "{mode}");
         let tray = include_str!("tray.rs").replace("\r\n", "\n");
-        assert!(tray.contains("        HIDE => {\n            crate::tour_host::stop(app, crate::tour::Stop::Hide);\n            overlay_windows::set_parked(app, true);"));
+        assert!(tray.contains("        HIDE => {\n            crate::tour_host::stop(app, crate::tour::Stop::Hide);\n            crate::tips::hide(app);"));
         assert!(tray.contains("        ARRANGE => {\n            crate::tour_host::stop(app, crate::tour::Stop::Arrange);\n"));
         let windows = include_str!("overlay_windows.rs").replace("\r\n", "\n");
         assert!(windows.contains("let _ = step(app, Input::Destroyed);\n            // A tour on has no page to play it now (plan 20).\n            crate::tour_host::stop(app, crate::tour::Stop::Window);"));
@@ -710,6 +711,6 @@ mod tests {
         let cover = include_str!("cover.rs").replace("\r\n", "\n");
         assert!(cover.contains("Some(true) => {\n                        crate::tour_host::stop(&app, crate::tour::Stop::Fullscreen);"));
         let saved = include_str!("avatar_state.rs").replace("\r\n", "\n");
-        assert!(saved.contains("let owner_parked = crate::overlay_windows::owner_parked(app) || crate::tour_host::showing_him();"));
+        assert!(saved.contains("let owner_parked = crate::overlay_windows::owner_parked(app) || crate::tour_host::showing_him() || crate::tips::going();"));
     }
 }

@@ -147,6 +147,7 @@ import {
 } from "./companionLink";
 import { GW2_EVENT, linkGw2 } from "./gw2Link";
 import { REFUSED_EVENT, refusalWords } from "./refused";
+import { TIP_EVENT, mayTip, parseTip, sendTipped, tipWords } from "./tips";
 import { linkWidgets } from "./widgetLink";
 import { BubbleClock, anchorAbove, charCount, plainText } from "./bubble";
 import { createBubble } from "./BubbleView";
@@ -459,6 +460,20 @@ void listen<unknown>(REFUSED_EVENT, (e) => {
   const why = refusalWords(e.payload);
   if (why !== null) apply({ kind: "unheard", why });
 });
+
+/** The turn his goodbye is, until he has gone. */
+let goodbye: string | null = null;
+/** A way to reach him, told once, for what the owner did (plan 22, R7). */
+void listen<unknown>(TIP_EVENT, (e) => {
+  const tip = parseTip(e.payload);
+  if (tip === null) return;
+  const may = mayTip({ ended: turn.ended, speaking: speech.busy, standing: bubbleClock.standing, touring: tour.active || tourLeaving, quiet, hidden: status?.parked === true });
+  if (may) {
+    apply({ kind: "tip", text: tipWords(tip) });
+    if (tip.tip === "hide") goodbye = turn.turnId;
+  }
+  sendTipped(tip.tip, may).catch((err) => console.warn("avatar: couldn't say whether a tip showed", err));
+});
 // The link lost mid-turn: the brain sends nothing more for it, and he
 // stops.
 companion.onLink((s) => {
@@ -751,6 +766,15 @@ function onStatus(next: AvatarStatus | null): void {
   if (next.phase === "shown" && was?.phase !== "shown") paintIn = 2; // two frames drawn since shown
   if (next.mode === "arrange" && was?.mode !== "arrange") lastBeat = 0; // beat at once
   hop.status(next.visit);
+  // His goodbye goes with him: he doesn't come back saying it. Painted now,
+  // as nothing draws while he is hidden.
+  if (next.parked && goodbye !== null) {
+    if (turn.turnId === goodbye) {
+      bubbleClock.reset();
+      paintBubble(0);
+    }
+    goodbye = null;
+  }
   // Hidden again after the tour: whole for when he is next shown.
   if (next.parked && tourLeaving) {
     tourLeaving = false;

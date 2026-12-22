@@ -264,6 +264,14 @@ fn bound_in(store: &Mutex<Vec<Entry>>) -> BTreeMap<&'static str, Option<String>>
     })
 }
 
+/// `accel` as the keyboard has it: the Windows key is Win, where the
+/// settings say Super (divora/hotkeys.ts's `acceleratorToKeys`).
+pub fn shown(accel: &str) -> String {
+    let keys = accel.split('+').map(str::trim).filter(|k| !k.is_empty());
+    let win = |k: &str| ["SUPER", "CMD", "COMMAND"].contains(&k.to_ascii_uppercase().as_str());
+    keys.map(|k| if win(k) { "Win" } else { k }).collect::<Vec<_>>().join("+")
+}
+
 /// Bind `accel` to `action` and save it: the settings saved, and whether
 /// the action moved to a new key (`rebind_with`). From a command's worker
 /// thread only (the plugin waits on the main thread), one rebind at a time.
@@ -418,6 +426,13 @@ fn put(store: &Mutex<Vec<Entry>>, id: &'static str, s: Shortcut, accel: &str) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_key_is_shown_by_its_keycaps() {
+        for (accel, keys) in [("Ctrl+Alt+F", "Ctrl+Alt+F"), ("Super+F9", "Win+F9"), ("ctrl + CMD+K", "ctrl+Win+K"), ("F13", "F13"), ("", "")] {
+            assert_eq!(super::shown(accel), keys, "{accel}");
+        }
+    }
+
     use std::cell::RefCell;
     use std::sync::Mutex;
 

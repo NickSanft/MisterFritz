@@ -22,7 +22,8 @@
  *   `COUNT_AFTER_S`, a line that counts the seconds ("Considering… 7 s"),
  *   written again only when its second changes (plan 22, R17).
  * - What the brain heard you say (a spoken turn's `stt`) shows over the
- *   reply, in quotes, smaller (PR 10).
+ *   reply, in quotes, smaller (PR 10); so does what you typed, cut short
+ *   (plan 22, R7).
  * - While he listens, DivoraVoice's level meter shows under *Listening…*:
  *   shown or hidden with the turn (so the bubble is measured as ever), its
  *   level and cap moved at every paint (meter.ts).
@@ -40,7 +41,7 @@ import type { TurnView } from "./state";
 
 /** What the bubble shows, worked out from the turn (pure, for the tests). */
 export interface BubbleText {
-  /** What the brain heard, quoted; null for a typed turn. */
+  /** What was asked, quoted: as the brain heard it, or as it was typed. */
   heard: string | null;
   progress: string | null;
   body: string;
@@ -85,6 +86,21 @@ export const LISTENING = "Listening…";
  * a line of his own rather than an empty bubble. */
 export const NOTHING_TO_SAY = "I find I have nothing whatsoever to say on the matter, sir. Do try again.";
 
+/** The most of a typed question the bubble says back, which has room for a
+ * few lines: enough to know it by. One he heard shows whole, as it may not
+ * be what was said. */
+export const ASKED_MAX = 80;
+
+/** `text` in one line of at most `ASKED_MAX` characters, cut after a word
+ * if one ends in its later half. Pure. */
+export function askedShort(text: string): string {
+  const all = [...text.trim().replace(/\s+/g, " ")];
+  if (all.length <= ASKED_MAX) return all.join("");
+  const cut = all.slice(0, ASKED_MAX - 1);
+  const word = cut.lastIndexOf(" ");
+  return `${cut.slice(0, word >= ASKED_MAX / 2 ? word : undefined).join("").trimEnd()}…`;
+}
+
 /** `count`: the seconds the thinking line counts (`thinkingFor`), if any. */
 export function bubbleText(v: TurnView, count: number | null = null): BubbleText {
   const reply = plainText(v.reply);
@@ -99,7 +115,8 @@ export function bubbleText(v: TurnView, count: number | null = null): BubbleText
     if (!v.ended) body = v.phase === "listening" ? LISTENING : count === null ? THINKING : counting(count);
     else body = v.apology === null && note === null ? NOTHING_TO_SAY : "";
   }
-  const heard = v.heard === null || v.heard.trim() === "" ? null : `“${v.heard.trim()}”`;
+  const asked = v.heard?.trim() || askedShort(v.asked ?? "");
+  const heard = asked === "" ? null : `“${asked}”`;
   return { heard, progress: v.ended ? null : v.progress, body, apology: v.apology, note };
 }
 

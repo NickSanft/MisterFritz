@@ -90,6 +90,8 @@ export interface WizardProps {
   link: LinkStatus | null;
   modelInfo: ModelInfo | null;
   bound: HotkeysBound | null;
+  /** Clicks on him are his (Settings › Fritz). */
+  clicks: boolean;
   tokenPresent: boolean | null;
   /** The step it was left at, to go on from there. */
   from?: string | null;
@@ -295,7 +297,7 @@ export function Wizard(props: WizardProps): JSX.Element {
   };
   /** In the steps' order: what a brain Fritz runs needs after the brain. */
   const lines = () => {
-    const [brain, ...rest] = readyLines(props.link, props.modelInfo, props.bound, props.tokenPresent);
+    const [brain, ...rest] = readyLines(props.link, props.modelInfo, props.bound, props.tokenPresent, props.clicks);
     return [brain, ...(here() ? hereLines(props.setup.status(), props.setup.models()) : []), ...rest];
   };
   const nextLabel = () => {
@@ -417,7 +419,7 @@ export function Wizard(props: WizardProps): JSX.Element {
                 {/* By their place: said anew, a line's button keeps the focus. */}
                 <Index each={lines()}>
                   {(line) => (
-                    <Row title={line().text}>
+                    <Row title={line().text} desc={line().desc}>
                       <div class="row-line">
                         <Show when={line().step}>
                           {(s) => {

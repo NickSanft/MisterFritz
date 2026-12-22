@@ -2,7 +2,8 @@
  * The prompt (Ask Fritz): one field to ask him something, and a line on
  * whether he can be asked now. Enter asks; the shell closes the prompt once
  * the question is taken, and a refusal leaves the draft with the shell's
- * words. Esc closes it and keeps the draft; with none, it is Never mind too
+ * words. While nothing is typed and he can be asked, the line names the
+ * field's keys (plan 22, R7). Esc closes it and keeps the draft; with none, it is Never mind too
  * (plan 22, R15). *Earlier ›* on the line opens What he said in its place,
  * the draft kept (plan 22, R3). What keys do is keys.ts's; what the line
  * says is view.ts's.
@@ -26,7 +27,7 @@ import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, t
 import { Sigil } from "../divora/sigils/Sigil";
 import { localMark } from "../shared/link";
 import { promptKey, type Armed } from "./keys";
-import { ASKING, WAITING_PLACEHOLDER, face as faceOf, lineFor, type PromptStatus } from "./view";
+import { ASKING, WAITING_PLACEHOLDER, face as faceOf, keysLine, lineFor, namesKeys, type PromptStatus } from "./view";
 
 export { ASKING };
 
@@ -59,7 +60,9 @@ export function Prompt(props: PromptProps): JSX.Element {
   const face = () => faceOf(props.waiting?.() ?? false, focused());
   const line = () => lineFor(props.status(), refusal(), asking(), face(), props.promptKey?.() ?? null);
   /** The last question taken, for ↑ (this page's memory only). */
-  let last: string | null = null;
+  const [last, setLast] = createSignal<string | null>(null);
+  /** The line names the keys. */
+  const keys = () => namesKeys(props.status(), refusal(), asking(), face(), draft() === "");
   let armed: Armed = null;
   /** Bumped at each open (the window getting the keyboard, or told it waits
    * without it): a question's answer counts only in the open it was asked in. */
@@ -92,7 +95,7 @@ export function Prompt(props: PromptProps): JSX.Element {
     try {
       const why = await props.say(text);
       if (why === null) {
-        last = text;
+        setLast(text);
         // Asked: not a draft any more, whichever open it was asked in,
         // unless the owner has typed something else since.
         if (field.value === text) put("");
@@ -113,7 +116,10 @@ export function Prompt(props: PromptProps): JSX.Element {
       void props.neverMind?.().catch(() => {});
       void props.close().catch(() => {});
     }
-    else if (out.action === "recall" && last !== null) put(last);
+    else if (out.action === "recall") {
+      const question = last();
+      if (question !== null) put(question);
+    }
   };
   // The keyboard stays in the field: a press anywhere else in the window
   // (the line, the border, the corners) would leave it with the page.
@@ -163,6 +169,7 @@ export function Prompt(props: PromptProps): JSX.Element {
         class="prompt-field"
         rows={2}
         aria-label="Ask Fritz"
+        aria-describedby="prompt-keys"
         placeholder={face() === "waiting" ? WAITING_PLACEHOLDER : "Ask Fritz…"}
         autocomplete="off"
         spellcheck={true}
@@ -179,9 +186,16 @@ export function Prompt(props: PromptProps): JSX.Element {
         <Show
           when={refusal()}
           fallback={
-            <span class={line().waiting ? "prompt-line prompt-waiting" : "prompt-line"} role="status">
-              {line().text}
-            </span>
+            <>
+              {/* Read out as it changes, so not as the keys come and go:
+                  they are the field's description. */}
+              <span classList={{ "prompt-line": true, "prompt-waiting": line().waiting, "prompt-unseen": keys() }} role="status">
+                {line().text}
+              </span>
+              <span id="prompt-keys" class="prompt-line" hidden={!keys()}>
+                {keysLine(last() !== null)}
+              </span>
+            </>
           }
         >
           {(why) => <span class="prompt-line prompt-refusal" role="alert">{why()}</span>}

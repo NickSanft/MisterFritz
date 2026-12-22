@@ -105,38 +105,45 @@ describe("the first run's steps, when Fritz runs his brain", () => {
 
 describe("what the first run's last step says", () => {
   it("all set: connected, his model, his prompt key", () => {
-    expect(readyLines(link("online"), WEARING, HELD, true)).toEqual([
+    expect(readyLines(link("online"), WEARING, HELD, true, true)).toEqual([
       { text: "He's connected to his brain.", tone: "ok" },
       { text: "He wears your model.", tone: "ok" },
-      { text: "Press Ctrl+Alt+F in any app to ask him something.", tone: "ok" },
+      { text: "Press Ctrl+Alt+F in any app, or double-click him, to ask him something.", tone: "ok" },
+      { text: "Right-click him, or his icon by the clock, for his menu.", desc: expect.stringMatching(/behind the \^ beside the clock/), tone: "ok" },
     ]);
+  });
+
+  it("names no click on him while clicks on him aren't his", () => {
+    const [, , key, menu] = readyLines(link("online"), WEARING, HELD, true, false);
+    expect(key.text).toBe("Press Ctrl+Alt+F in any app to ask him something.");
+    expect(menu.text).toBe("Right-click his icon by the clock for his menu.");
   });
 
   it("what still needs seeing to, and where", () => {
     const [noToken, placeholder, noKey] = readyLines(link("unconfigured"), { ...WEARING, found: false, wearing: "placeholder" },
-      { ...HELD, prompt: null }, false);
+      { ...HELD, prompt: null }, false, true);
     expect(noToken).toEqual({ text: "He has no access code yet, so he can't reach his brain.", tone: "warn", step: "brain" });
     expect(placeholder).toEqual(
       { text: "His own body didn't load, so he wears the placeholder.", tone: "warn", step: "look" },
     );
     expect(noKey).toEqual({ text: "His prompt key isn't working: pick another.", tone: "warn", step: "keys" });
     // A token, but not connected: its step says why.
-    expect(readyLines(link("refused"), WEARING, HELD, true)[0]).toEqual(
+    expect(readyLines(link("refused"), WEARING, HELD, true, true)[0]).toEqual(
       { text: "He isn't connected to his brain yet.", tone: "warn", step: "brain" },
     );
     // Before the shell says whether there is a token, no token is claimed.
-    expect(readyLines(null, WEARING, HELD, null)[0]).toEqual(
+    expect(readyLines(null, WEARING, HELD, null, true)[0]).toEqual(
       { text: "He isn't connected to his brain yet.", tone: "warn", step: "brain" },
     );
   });
 
   it("his own body is nothing to see to, unless a model is there that he isn't in", () => {
     const own = { ...WEARING, found: false, bytes: null, wearing: "fritz" } as const;
-    expect(readyLines(link("online"), own, HELD, true)[1]).toEqual({ text: "He wears his own body.", tone: "ok" });
-    expect(readyLines(link("online"), { ...own, found: true }, HELD, true)[1]).toEqual(
+    expect(readyLines(link("online"), own, HELD, true, true)[1]).toEqual({ text: "He wears his own body.", tone: "ok" });
+    expect(readyLines(link("online"), { ...own, found: true }, HELD, true, true)[1]).toEqual(
       { text: "He wears his own body until yours is loaded.", tone: "quiet", step: "look" },
     );
-    expect(readyLines(link("online"), { ...own, from: "setting" }, HELD, true)[1]).toEqual(
+    expect(readyLines(link("online"), { ...own, from: "setting" }, HELD, true, true)[1]).toEqual(
       { text: "He wears his own body, for your model isn't where you chose it.", tone: "warn", step: "look" },
     );
   });
@@ -144,18 +151,18 @@ describe("what the first run's last step says", () => {
   it("a model not yet loaded, or the shell yet to say, isn't claimed", () => {
     // A new export there, or the old one gone: he still wears the last one.
     for (const m of [{ ...WEARING, changed: true }, { ...WEARING, found: false, changed: true }]) {
-      expect(readyLines(link("online"), m, HELD, true)[1]).toEqual(
+      expect(readyLines(link("online"), m, HELD, true, true)[1]).toEqual(
         { text: "He wears the model he loaded last, until it's loaded again.", tone: "quiet", step: "look" },
       );
     }
     for (const m of [null, { ...WEARING, wearing: null }, { ...WEARING, found: false, bytes: null, wearing: null }]) {
-      expect(readyLines(link("online"), m, HELD, true)[1]).toEqual({ text: "What he wears is in Settings › Model.", tone: "quiet" });
+      expect(readyLines(link("online"), m, HELD, true, true)[1]).toEqual({ text: "What he wears is in Settings › Model.", tone: "quiet" });
     }
-    expect(readyLines(link("online"), WEARING, null, true)[2]).toEqual({ text: "His keys are in Settings › Hotkeys.", tone: "quiet" });
+    expect(readyLines(link("online"), WEARING, null, true, true)[2]).toEqual({ text: "His keys are in Settings › Hotkeys.", tone: "quiet" });
   });
 
   it("calls the Windows key Win", () => {
-    expect(readyLines(link("online"), WEARING, { ...HELD, prompt: "Ctrl+Super+F" }, true)[2].text)
-      .toBe("Press Ctrl+Win+F in any app to ask him something.");
+    expect(readyLines(link("online"), WEARING, { ...HELD, prompt: "Ctrl+Super+F" }, true, true)[2].text)
+      .toBe("Press Ctrl+Win+F in any app, or double-click him, to ask him something.");
   });
 });

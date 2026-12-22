@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { ASKING, Prompt, type PromptProps } from "./Prompt";
-import { WAITING_PLACEHOLDER, WINDOW_CLOSED, waitingLine, type PromptStatus } from "./view";
+import { WAITING_PLACEHOLDER, WINDOW_CLOSED, keysLine, waitingLine, type PromptStatus } from "./view";
 
 const WAITING_LINE = waitingLine(null);
 
@@ -450,6 +450,31 @@ describe("the prompt", () => {
   it("has no Earlier › with nowhere to go", () => {
     const p = mount([null], ONLINE, false);
     expect(p.queryByRole("button")).toBeNull();
+  });
+
+  it("names the field's keys while nothing is typed and he can be asked (plan 22, R7)", async () => {
+    const p = mount([null], { ...ONLINE, plain: true });
+    const line = p.getByRole("status");
+    const keys = document.getElementById("prompt-keys")!;
+    expect(keys).toBeVisible();
+    expect(keys).toHaveTextContent(keysLine(false));
+    // The status keeps its words for a screen reader, which reads the keys
+    // as the field's description, not each time they come and go.
+    expect(line).toHaveClass("prompt-unseen");
+    expect(line).toHaveTextContent("Connected");
+    expect(p.field).toHaveAccessibleDescription(keysLine(false));
+    p.type("Hello");
+    expect(keys).not.toBeVisible();
+    expect(line).not.toHaveClass("prompt-unseen");
+    p.press("Enter");
+    await p.settle();
+    expect(keys).toBeVisible();
+    expect(keys).toHaveTextContent(keysLine(true));
+    // Anything else to say has the line.
+    p.setSt(OFFLINE);
+    expect(keys).not.toBeVisible();
+    expect(line).not.toHaveClass("prompt-unseen");
+    expect(line).toHaveTextContent("Can't reach his brain");
   });
 
   it("says it is local only when it is (plan 22, R4)", () => {

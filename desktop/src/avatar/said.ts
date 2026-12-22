@@ -7,7 +7,7 @@
  *
  * Reported: a turn of the brain's as it ends (answered, failed, Never
  * mind'd, or the link lost), or as a new one takes its place before it
- * ended (cut off); a note (a refused box, the shell's words). Not: the
+ * ended (cut off); a note (a refused box, the shell's words, a tip). Not: the
  * tour's lines, a press that heard nothing (no clip sent, or one the brain
  * heard nothing in), nor a reminder shown (reported as it came, so one
  * missed while he was put away is there too).
@@ -75,8 +75,8 @@ export function reportsFor(was: TurnView, now: TurnView, e: TurnEvent): Report[]
   if (!ended || now.turnId === null) return out;
   if (brains(now.turnId)) {
     if (readable(now)) out.push(turnOf(now, e.kind === "dismissed" || e.kind === "lost"));
-  } else if (now.turnId.startsWith(NOTE_PREFIX) && now.apology !== null) {
-    out.push(report("note", { apology: now.apology }));
+  } else if (now.turnId.startsWith(NOTE_PREFIX) && (now.apology !== null || now.reply !== "")) {
+    out.push(report("note", { reply: now.reply, apology: now.apology }));
   }
   return out;
 }

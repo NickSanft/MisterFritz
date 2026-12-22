@@ -44,6 +44,8 @@
  * - A step of the tour (tour.ts, plans/20-demo-tour.md) is one as well, over
  *   as it begins: his line is its reply; what he does the tour says. Never
  *   over a turn that is still on either.
+ * - A tip (tips.ts), how to reach him, is a note of the page's own, over
+ *   as it begins, and never over a turn that is still on.
  * - Never mind (plan 22, R15) ends the brain's turn shown where it stands,
  *   the reply so far kept for the bubble's going; the page cancels it with
  *   the brain. A listening turn is its press's to end, and is left as it is.
@@ -102,12 +104,13 @@ export type TurnEvent =
   | { kind: "unheard"; why: string; press?: number }
   | ({ kind: "reminder" } & Given)
   | { kind: "tour"; turnId: string; text: string }
+  | { kind: "tip"; text: string }
   | { kind: "dismissed" }
   | { kind: "kept"; turnId: string; kept: number };
 
 /** A turn the page made itself, not the brain's: no frame's id is ever
  * one, since the brain's are UUIDs. A press's listening turn, a notice of
- * why something went unheard, a reminder, or a step of the tour. */
+ * why something went unheard or a tip, a reminder, or a step of the tour. */
 export const PRESS_PREFIX = "ptt-";
 export const NOTE_PREFIX = "note-";
 export const isLocal = (turnId: string | null): boolean =>
@@ -211,6 +214,9 @@ export function reduce(v: TurnView, e: TurnEvent): TurnView {
     case "tour":
       if (!v.ended) return v;
       return { ...INITIAL, turnId: e.turnId, reply: e.text, revision: v.revision + 1 };
+    case "tip":
+      if (!v.ended) return v;
+      return { ...INITIAL, turnId: `${NOTE_PREFIX}${v.revision + 1}`, reply: e.text, revision: v.revision + 1 };
     case "dismissed":
       if (v.ended || pressOf(v.turnId) !== null) return v;
       return next(v, { progress: null, act: null, phase: "idle", ended: true });

@@ -34,6 +34,17 @@ A brain he runs himself keeps its things apart, in
 The pictures he conjures go to a *Mister Fritz* folder in your Pictures
 (*His speech bubble*).
 
+He tells of the ways to reach him twice, once each, and only for something
+you did (`tips.rs`, plan 22, R7). A lone click on him, which does nothing
+else, has his bubble say that a double-click or the prompt's key asks him
+something and a right-click brings his menu. The first *Hide Fritz* from his
+menu has him say which key brings him back, and he goes 6 seconds later; a
+second *Hide Fritz*, or the key, hides him at once, and Arrange or a tour
+has him stay. Neither shows over a reply, on the tour or while he is quiet:
+it waits for the next time. One you have shown you know (a double-click on
+him, the key that hides him) is never told. `tips.click` and `tips.hide` in
+`settings.json` say which are done.
+
 The hotkeys are `hotkeys.arrange` (Ctrl+Alt+A), `hotkeys.park`
 (Ctrl+Alt+H), `hotkeys.prompt` (Ctrl+Alt+F) and push-to-talk's
 `hotkeys.ptt` (Ctrl+Alt+V), registered at start and set in Settings ›
@@ -84,7 +95,9 @@ greyed out ("Can't reach his brain", "His brain is starting…"), then
 *Reconnect* (greyed out with his window closed, no token, or the brain
 Fritz runs on its way; *Restart his brain* once that brain has stopped or
 failed) and *Settings › Brain…*. Otherwise its first item, *Ask Fritz…*, opens the box with the
-keyboard in it (or gives a waiting box the keyboard). Under it, *Never mind* has him leave
+keyboard in it (or gives a waiting box the keyboard). Its key stands
+beside it, as those of *Hide Fritz* (or *Show*) and *Arrange* beside theirs,
+as they are bound now. Under *Ask Fritz…*, *Never mind* has him leave
 off: the question he is answering is cancelled, his voice stops and his
 bubble goes (the pointer over him doesn't bring it back). It is greyed out
 while there is nothing to stop, and leaves a held push-to-talk and the tour
@@ -969,6 +982,11 @@ is on the desk; over the lock screen or a fullscreen app, nothing shows.
 Enter asks him. The prompt closes
 once his window has sent the question on to the brain; a refusal (he isn't
 connected, his window is closed) leaves your words in it with the reason.
+Under the empty field a line names its keys: *Enter asks · Shift+Enter new
+line · ↑ last question* (the last once there is one). It goes as you type,
+and gives way to anything his line has to say. His bubble shows a typed
+question, cut to 80 characters, in quotes over his reply, as it does one
+you spoke.
 Shift+Enter is a new line, ↑ in an empty field brings back the last
 question, and Esc closes it and keeps what you'd typed; with nothing
 typed, Esc is *Never mind* too. Closed by Enter, Esc

@@ -151,6 +151,8 @@ pub(crate) struct Counts {
     /// His menu was asked for and no real press has come since: a menu
     /// late to open (the main thread busy) opens only while this holds.
     asked: AtomicBool,
+    /// Left clicks on him that may begin a double-click, as they are let go.
+    firsts: AtomicU64,
 }
 
 impl Counts {
@@ -165,6 +167,7 @@ impl Counts {
             slowest_ns: AtomicU64::new(0),
             put_back: AtomicU32::new(0),
             asked: AtomicBool::new(false),
+            firsts: AtomicU64::new(0),
         }
     }
 }
@@ -455,6 +458,11 @@ fn decide(
     let a = applied(his, g, &e, ACTS);
     if a.swallow {
         counts.taken.fetch_add(1, Ordering::Relaxed);
+        // A click, not a press held or dragged: let go in the time and the
+        // place a double-click's second would have.
+        if e.edge == Edge::Up && e.button == Button::Left && t.first.is_some_and(|first| within(first, &e, s.limits())) {
+            counts.firsts.fetch_add(1, Ordering::Relaxed);
+        }
     }
     if matches!(a.act, Some(Gesture::Menu { .. })) {
         counts.asked.store(true, Ordering::SeqCst);
@@ -1084,6 +1092,35 @@ pub fn start(app: AppHandle, while_hidden: bool, pretend: Option<Pretend>) {
     }
 }
 
+/// The left clicks on him, as the owner thread sees them: one that nothing
+/// followed is a lone click, which does nothing (PR 5), and gets a tip.
+#[derive(Default)]
+pub(crate) struct Lone {
+    seen: u64,
+    due: Option<Instant>,
+}
+
+impl Lone {
+    /// `firsts` counted by `now`: whether the last was a lone click, once
+    /// `wait` (Windows' double-click time) has gone by with nothing after it.
+    pub(crate) fn look(&mut self, firsts: u64, now: Instant, wait: impl FnOnce() -> Duration) -> bool {
+        if firsts != self.seen {
+            self.seen = firsts;
+            self.due = Some(now + wait());
+        }
+        let lone = self.due.is_some_and(|due| now >= due);
+        if lone {
+            self.due = None;
+        }
+        lone
+    }
+
+    /// A gesture came: the `firsts` counted by then were its.
+    pub(crate) fn gesture(&mut self, firsts: u64) {
+        *self = Self { seen: firsts, due: None };
+    }
+}
+
 /// The owner thread's loop.
 fn owner(app: &AppHandle, rx: &mpsc::Receiver<Msg>, while_hidden: bool, mut pretend: Option<Pretend>) {
     let _alive = Alive(&FLAGS);
@@ -1095,6 +1132,7 @@ fn owner(app: &AppHandle, rx: &mpsc::Receiver<Msg>, while_hidden: bool, mut pret
     let mut summed = Instant::now();
     let mut panic_said = false;
     let mut back_said = false;
+    let mut lone = Lone::default();
     loop {
         match rx.recv_timeout(LOOK) {
             Ok(Msg::Stop(ack)) => {
@@ -1104,9 +1142,17 @@ fn owner(app: &AppHandle, rx: &mpsc::Receiver<Msg>, while_hidden: bool, mut pret
                 let _ = ack.send(());
                 return;
             }
-            Ok(Msg::Gesture { g, would, menu, waiting, pretend }) => act(app, g, would, menu, waiting, pretend),
+            Ok(Msg::Gesture { g, would, menu, waiting, pretend }) => {
+                lone.gesture(COUNTS.firsts.load(Ordering::Relaxed));
+                act(app, g, would, menu, waiting, pretend);
+            }
             Ok(Msg::Poke) | Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
+        }
+        let wait = || Duration::from_millis(windows_ext::double_click_limits(overlay_windows::mirror().hwnd).0.into());
+        if lone.look(COUNTS.firsts.load(Ordering::Relaxed), Instant::now(), wait) {
+            tracing::debug!("a click on him, and no second");
+            crate::tips::clicked(app);
         }
         let clicks = crate::settings::peek(|s| s.avatar.clicks);
         CLICKS_ON.store(clicks, Ordering::SeqCst);
@@ -1248,7 +1294,10 @@ fn act(app: &AppHandle, g: Gesture, would: bool, menu: u32, waiting: u64, preten
     let in_prompt = |at| windows_ext::window_bounds(crate::prompt::hwnd()).is_some_and(|b| crate::hit_shape::holds(b, at));
     let spared = |at| spares(in_prompt(at), menu, || on_menu(at));
     match prompt_of(g, would, waiting, pretend, spared) {
-        ToPrompt::Open => crate::prompt::toggle_later(app, crate::prompt::Opener::Click),
+        ToPrompt::Open => {
+            crate::tips::learn(app, crate::tips::Tip::Click);
+            crate::prompt::toggle_later(app, crate::prompt::Opener::Click);
+        }
         ToPrompt::Pretend => crate::prompt::toggle_later(app, crate::prompt::Opener::PretendWait),
         ToPrompt::Close(open) => crate::prompt::close_later(app, crate::prompt::Why::Elsewhere, open),
         ToPrompt::Saw(open, fg) => crate::prompt::saw_press_later(app, open, fg),
@@ -2088,7 +2137,7 @@ mod tests {
         // His menu ends as the hook goes out, and one not yet open never opens.
         let owner = body(&src, "fn owner(");
         assert!(
-            owner.contains("Ok(Msg::Gesture { g, would, menu, waiting, pretend }) => act(app, g, would, menu, waiting, pretend),"),
+            owner.contains("Ok(Msg::Gesture { g, would, menu, waiting, pretend }) => {\n                lone.gesture(COUNTS.firsts.load(Ordering::Relaxed));\n                act(app, g, would, menu, waiting, pretend);"),
             "acted under the menu and the wait the press was made under"
         );
         // The procedure reads which menu is up after clearing the answer.
@@ -2098,6 +2147,82 @@ mod tests {
         let removed = &removed[..removed.find("Change::Same").unwrap()];
         assert!(removed.contains("COUNTS.asked.store(false, Ordering::SeqCst);"));
         assert!(removed.contains("if let Some(up) = end_on_out(crate::popup::his_menu()) {\n                    crate::popup::end(up, crate::popup::Ended::HookOut);"));
+    }
+
+    /// A press on him with nothing after it is a lone click, told once its
+    /// double-click time is up; a gesture, or a press since, puts it off.
+    #[test]
+    fn a_lone_click_is_told_once_its_time_is_up() {
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let wait = || Duration::from_millis(500);
+        let mut l = Lone::default();
+        assert!(!l.look(0, at(0), || panic!("no press, no wait to ask for")));
+        assert!(!l.look(1, at(100), wait));
+        assert!(!l.look(1, at(599), wait));
+        assert!(l.look(1, at(600), wait));
+        assert!(!l.look(1, at(2000), wait), "once");
+        // Another press before the time is up: its own time.
+        assert!(!l.look(2, at(3000), wait));
+        assert!(!l.look(3, at(3400), wait));
+        assert!(!l.look(3, at(3600), wait));
+        assert!(l.look(3, at(3900), wait));
+        // The second of a double-click, or a right-click, came: none is left,
+        // seen already or not.
+        assert!(!l.look(4, at(5000), wait));
+        l.gesture(4);
+        assert!(!l.look(4, at(9000), wait));
+        l.gesture(5);
+        assert!(!l.look(5, at(9000), wait));
+        assert!(!l.look(5, at(9900), wait));
+    }
+
+    /// Only a left press on him that may begin a double-click is counted.
+    #[test]
+    fn a_first_press_on_him_is_counted_for_the_lone_click() {
+        let info = |time: u32| MSLLHOOKSTRUCT { pt: POINT { x: 50, y: 50 }, time, ..Default::default() };
+        let c = Counts::new();
+        let mut t = Tracker::NEW;
+        let firsts = || c.firsts.load(Ordering::Relaxed);
+        let mut on = |s: &FakeScene, cx: Ctx, msg: u32, time: u32| {
+            decide(s, &mut t, || cx, &c, msg, &info(time), |_| {});
+        };
+        let s = scene();
+        on(&s, FREE, WM_RBUTTONDOWN, 0);
+        on(&s, FREE, WM_RBUTTONUP, 5);
+        assert_eq!(firsts(), 0, "a right-click");
+        on(&s, FREE, WM_LBUTTONDOWN, 1000);
+        assert_eq!(firsts(), 0, "not let go yet");
+        on(&s, FREE, WM_LBUTTONUP, 1005);
+        assert_eq!(firsts(), 1);
+        on(&s, FREE, WM_LBUTTONDOWN, 1100);
+        on(&s, FREE, WM_LBUTTONUP, 1105);
+        assert_eq!(firsts(), 1, "a double-click's second");
+        on(&s, FREE, WM_LBUTTONDOWN, 5000);
+        on(&s, FREE, WM_RBUTTONUP, 5002);
+        assert_eq!(firsts(), 1, "another button's release");
+        on(&s, FREE, WM_LBUTTONUP, 5005);
+        assert_eq!(firsts(), 2);
+        let not_his = FakeScene { covered: true, ..scene() };
+        on(&not_his, FREE, WM_LBUTTONDOWN, 9000);
+        on(&not_his, FREE, WM_LBUTTONUP, 9005);
+        assert_eq!(firsts(), 2, "one that wasn't his");
+        on(&s, Ctx { menu: 1, ..FREE }, WM_LBUTTONDOWN, 12_000);
+        on(&s, FREE, WM_LBUTTONUP, 12_005);
+        assert_eq!(firsts(), 2, "one that closed his menu");
+        on(&s, FREE, WM_LBUTTONDOWN, 15_000);
+        on(&s, FREE, WM_LBUTTONUP, 17_000);
+        assert_eq!(firsts(), 2, "one held down");
+        // Dragged off him: let go elsewhere.
+        on(&s, FREE, WM_LBUTTONDOWN, 20_000);
+        let far = MSLLHOOKSTRUCT { pt: POINT { x: 90, y: 50 }, time: 20_100, ..Default::default() };
+        decide(&s, &mut t, || FREE, &c, WM_LBUTTONUP, &far, |_| {});
+        assert_eq!(c.firsts.load(Ordering::Relaxed), 2, "a drag");
+        // The right button's release, with a left press since its own.
+        for (msg, time) in [(WM_RBUTTONDOWN, 30_000), (WM_LBUTTONDOWN, 30_010), (WM_RBUTTONUP, 30_020)] {
+            decide(&s, &mut t, || FREE, &c, msg, &info(time), |_| {});
+        }
+        assert_eq!(c.firsts.load(Ordering::Relaxed), 2, "the right's release");
     }
 
     #[test]
@@ -2346,7 +2471,7 @@ mod tests {
             "let in_prompt = |at| windows_ext::window_bounds(crate::prompt::hwnd()).is_some_and(|b| crate::hit_shape::holds(b, at));",
             "let spared = |at| spares(in_prompt(at), menu, || on_menu(at));",
             "match prompt_of(g, would, waiting, pretend, spared) {",
-            "ToPrompt::Open => crate::prompt::toggle_later(app, crate::prompt::Opener::Click),",
+            "ToPrompt::Open => {\n            crate::tips::learn(app, crate::tips::Tip::Click);\n            crate::prompt::toggle_later(app, crate::prompt::Opener::Click);",
             "ToPrompt::Pretend => crate::prompt::toggle_later(app, crate::prompt::Opener::PretendWait),",
             "ToPrompt::Close(open) => crate::prompt::close_later(app, crate::prompt::Why::Elsewhere, open),",
             "ToPrompt::Saw(open, fg) => crate::prompt::saw_press_later(app, open, fg),",

@@ -433,12 +433,15 @@ fn place_window(window: &WebviewWindow, rect: OverlayRect) {
 
 /// `set_avatar_mode`, the tray's Arrange / Lock and the hotkey.
 pub fn set_mode(app: &AppHandle, req: ModeRequest) -> Result<OverlayStatus, String> {
+    // Arranged, he stays: no goodbye goes on.
+    crate::tips::settled();
     step(app, Input::Mode(req)).map_err(|r| r.message().to_owned())
 }
 
 /// The owner's Hide or Show (the tray, the hotkey, the saved state at
 /// start). Whatever the cover watch did before, the park is the owner's now.
 pub fn set_parked(app: &AppHandle, on: bool) -> OverlayStatus {
+    crate::tips::settled();
     let Some(s) = shared(app) else {
         return closed();
     };

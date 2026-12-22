@@ -57,6 +57,7 @@ mod settings;
 mod setup;
 mod sharing;
 mod single;
+mod tips;
 mod tour;
 mod tour_host;
 mod tour_panel;
@@ -310,6 +311,7 @@ fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
                 let status = overlay_windows::status(app);
                 if status.open && !status.parked {
                     overlay_windows::set_parked(app, true);
+                    tips::learn(app, tips::Tip::Hide);
                 } else {
                     show_avatar(app);
                 }
@@ -1306,6 +1308,7 @@ async fn set_hotkey(
     for label in wallpaper::labels() {
         let _ = app.emit_to(label.as_str(), hotkeys::BOUND_EVENT, hotkeys::bound_now());
     }
+    tray::rekey(&app);
     // Push-to-talk on a new key: the old one was let go of, so a release
     // coming for it now is no key of ours, and push-to-talk is let go here
     // (the microphone closes). Kept on the same key, it still lets go itself.
@@ -2632,6 +2635,13 @@ async fn avatar_said(app: AppHandle, webview: tauri::Webview, said: said::Report
     Ok(())
 }
 
+/// His page's answer to a tip offered it (tips.rs): whether it showed.
+#[tauri::command]
+async fn avatar_tipped(app: AppHandle, webview: tauri::Webview, tip: String, shown: bool) -> Result<(), String> {
+    from_the_avatar(webview.label())?;
+    tips::answered(&app, &tip, shown)
+}
+
 /// What he said's commands are its own.
 fn from_the_said(label: &str) -> Result<(), String> {
     if label == said::LABEL {
@@ -2872,6 +2882,7 @@ pub fn run() {
             never_mind,
             prompt_ready,
             avatar_said,
+            avatar_tipped,
             said_now,
             said_open,
             said_close
@@ -2938,10 +2949,11 @@ pub fn run() {
             // Muted at the last quit, muted still: told before any key is
             // taken, so no press can open the microphone first.
             audio_in::set_muted(s.audio.muted);
+            // Before the tray, whose menu shows them.
+            hotkeys::register(&handle, &s.hotkeys, s.audio.muted);
             tray::build(&handle)?;
             // His menu is the tray's, shown on its window.
             popup::adopt(&handle);
-            hotkeys::register(&handle, &s.hotkeys, s.audio.muted);
             if let Some(path) = foreground_log_path(&s) {
                 foreground_log::start(handle.clone(), path);
             } else {
@@ -3125,6 +3137,7 @@ mod tests {
         assert_eq!(events["away"], super::AWAY_EVENT);
         assert_eq!(events["quiet"], super::QUIET_EVENT);
         assert_eq!(events["refused"], super::REFUSED_EVENT);
+        assert_eq!(events["tip"], crate::tips::TIP_EVENT);
         assert_eq!(
             fixture["refusedWhy"],
             serde_json::json!([crate::prompt::REFUSED_ARRANGING, crate::prompt::REFUSED_NOT_GIVEN, crate::prompt::REFUSED_NOT_READY])
@@ -3163,7 +3176,7 @@ mod tests {
         assert_eq!(events["controlSection"], super::CONTROL_SECTION_EVENT);
         assert_eq!(events["saidKept"], crate::said::KEPT_EVENT);
         // The tour's nine: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 51, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 52, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -4097,6 +4110,7 @@ mod tests {
             ("avatar_tour_stop", "from_the_avatar"),
             ("avatar_tour_gone", "from_the_avatar"),
             ("avatar_said", "from_the_avatar"),
+            ("avatar_tipped", "from_the_avatar"),
             ("avatar_away", "from_the_avatar"),
             ("avatar_quiet", "from_the_avatar"),
             ("sharing_refused", "from_the_control"),

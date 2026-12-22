@@ -18,6 +18,9 @@ export interface PromptStatus {
   rule: boolean;
   /** The brain he reaches runs on this PC: the LOCAL mark is true (R4). */
   local: boolean;
+  /** The status is only that he is connected, which the dot and the rule
+   * say too: with nothing typed, the keys are named in its place. */
+  plain?: boolean;
   /** He can't be asked for a while, and the line says why over the ask
    * for a click (R4: the brain Fritz runs isn't running). */
   hold?: boolean;
@@ -68,6 +71,17 @@ export function lineFor(status: PromptStatus, refusal: string | null, asking: bo
   return { text: status.text, alert: false, waiting: false };
 }
 
+/** The field's keys (keys.ts), for the line while nothing is typed (plan 22,
+ * R7); ↑'s only once there is a question for it to bring back. */
+export function keysLine(last: boolean): string {
+  return ["Enter asks", "Shift+Enter new line", ...(last ? ["↑ last question"] : [])].join(" · ");
+}
+
+/** Whether the line names the keys: nothing typed, and nothing else to say. */
+export function namesKeys(status: PromptStatus, refusal: string | null, asking: boolean, f: Face, empty: boolean): boolean {
+  return empty && status.plain === true && refusal === null && !asking && f === "typing";
+}
+
 export function status(link: LinkStatus | null, avatar: AvatarStatus | null): PromptStatus {
   const local = link?.local === true;
   if (avatar && (!avatar.open || avatar.phase === "closed" || avatar.phase === "closing")) {
@@ -81,6 +95,9 @@ export function status(link: LinkStatus | null, avatar: AvatarStatus | null): Pr
   const tokenPresent = link === null ? null : link.link !== "unconfigured";
   const { title } = connectionLines(link, avatar, tokenPresent, "");
   if (link === null || link.link === "connecting") return { tone: "wait", text: title, rule: false, local };
-  if (link.link === "online") return { tone: "ok", text: avatar?.parked ? HIDDEN : title, rule: true, local };
+  if (link.link === "online") {
+    const plain = avatar?.parked !== true;
+    return { tone: "ok", text: plain ? title : HIDDEN, rule: true, local, ...(plain ? { plain } : {}) };
+  }
   return { tone: "bad", text: title, rule: false, local };
 }

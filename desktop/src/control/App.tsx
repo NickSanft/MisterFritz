@@ -802,6 +802,7 @@ function Page(props: { failures: Failures }): JSX.Element {
             link={link()}
             modelInfo={model()}
             bound={bound()}
+            clicks={settings()?.avatar.clicks ?? true}
             tokenPresent={tokenPresent()}
             from={first() ? unfinished() : null}
             reached={reached}

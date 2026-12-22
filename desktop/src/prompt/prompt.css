@@ -87,6 +87,23 @@ body {
   color: var(--text-hi);
 }
 
+/* Never two lines, over which the field would lose a line of its own. */
+#prompt-keys {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The status while the keys have its place: for a screen reader alone. */
+.prompt-unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* The ask for a click, while the prompt waits for one. */
 .prompt-waiting {
   color: var(--text-hi);

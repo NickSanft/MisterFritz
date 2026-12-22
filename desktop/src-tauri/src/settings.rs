@@ -115,6 +115,8 @@ pub struct Settings {
     pub updates: Updates,
     /// Plan 20: the tour of him.
     pub tour: Tour,
+    /// Plan 22 (R7): the ways to reach him he has told of.
+    pub tips: Tips,
     pub diagnostics: Diagnostics,
 }
 
@@ -134,6 +136,7 @@ impl Default for Settings {
             first_run: FirstRun::default(),
             updates: Updates::default(),
             tour: Tour::default(),
+            tips: Tips::default(),
             diagnostics: Diagnostics::default(),
         }
     }
@@ -405,6 +408,16 @@ impl Default for Updates {
     fn default() -> Self {
         Self { look: true }
     }
+}
+
+/// Told once each, or known without (tips.rs).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Tips {
+    /// What a double-click and a right-click on him do.
+    pub click: bool,
+    /// How to have him back once he is hidden.
+    pub hide: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

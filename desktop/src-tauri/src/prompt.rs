@@ -885,6 +885,15 @@ pub fn opens() -> u64 {
     STATE.opens.load(Ordering::SeqCst)
 }
 
+/// The prompt is open, whether or not it waits for a click.
+pub fn is_open() -> bool {
+    is_open_of(&STATE)
+}
+
+fn is_open_of(s: &State) -> bool {
+    s.open.load(Ordering::SeqCst)
+}
+
 /// How many opens took the keyboard (the owner's, never a pretend one), for
 /// the foreground log: a PROMPT line needs a new one.
 pub fn takes() -> u64 {
@@ -1204,7 +1213,7 @@ mod tests {
 
     use super::{
         activated, close_on, count_open, earlier_on, hotkey_request, open_on, pressed_into_on, prompt_rect, prompt_under, saw_press_on, settle_count,
-        uncount_open, waiting_click_open_of, waiting_open_of, Closed, OpenKind, Opened, Opener, Place, PromptDesk, Refusal,
+        is_open_of, uncount_open, waiting_click_open_of, waiting_open_of, Closed, OpenKind, Opened, Opener, Place, PromptDesk, Refusal,
         State, WhenOpen, Why, REFUSED_ARRANGING, REFUSED_NOT_GIVEN, REFUSED_NOT_READY,
     };
     use crate::keyboard::Keyboard;
@@ -2660,8 +2669,10 @@ mod tests {
         assert_eq!(waiting_open_of(&s), 0);
         let (s, d) = waiting_click();
         assert_eq!(waiting_open_of(&s), 1);
+        assert!(is_open_of(&s));
         assert_eq!(close_on(&s, &d, &d, Why::Unanswered, 1), Closed::Hidden);
         assert_eq!(waiting_open_of(&s), 0);
+        assert!(!is_open_of(&s));
     }
 
     /// He bows to an open the owner sees, once: not to a pretend, nor as the

@@ -12,6 +12,7 @@
     "away": "avatar:away",
     "quiet": "avatar:quiet",
     "refused": "avatar:refused",
+    "tip": "avatar:tip",
     "greet": "avatar:greet",
     "loaded": "avatar:loaded",
     "companionStatus": "companion:status",
@@ -297,6 +298,8 @@
   "portalSample": { "x": 280, "y": 684, "size": 600 },
   "pttWhyKeys": ["why"],
   "refusedWhy": ["arranging", "not_given", "not_ready"],
+  "tips": ["click", "hide"],
+  "tipSample": { "tip": "click", "key": "Ctrl+Alt+F" },
   "pttListeningKeys": ["press"],
   "pttNothingKeys": ["press", "why"],
   "pttClipKeys": ["id", "millis", "press"],
@@ -850,6 +853,13 @@
       "name": "avatar_said",
       "args": [
         "said"
+      ]
+    },
+    "avatarTipped": {
+      "name": "avatar_tipped",
+      "args": [
+        "tip",
+        "shown"
       ]
     },
     "saidNow": {

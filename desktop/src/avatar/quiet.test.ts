@@ -51,13 +51,14 @@ describe("whether he is to be quiet", () => {
   /** His habits, his hops and his reminders alone: a question, its answer,
    * his voice and his bow go on. Each line's own test holds its place
    * (acts, hop, away and adrift.test.ts); this one, that there are no more. */
-  it("stops his habits, his hops and his reminders, says so over his head, and nothing else", () => {
+  it("stops his habits, his hops, his reminders and his tips, says so over his head, and nothing else", () => {
     const code = main.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
     const uses = code.split("\n").filter((l) => /\bquiet\b/.test(l)).map((l) => l.trim());
     expect(uses).toEqual([
       'import { QUIET_EVENT, fetchQuiet, parseQuiet } from "./quiet";',
       "let quiet = false;",
       "reminders.hear(frame.schedule_id, frame.text, quiet);",
+      "const may = mayTip({ ended: turn.ended, speaking: speech.busy, standing: bubbleClock.standing, touring: tour.active || tourLeaving, quiet, hidden: status?.parked === true });",
       "const signs = { muted, adrift: !onTour && adrift.at(now), quiet: !onTour && quiet };",
       "alone: !busy && !quiet && !bubbleClock.standing && !arranging(),",
       "const due = reminders.tick(dt, { turnId: turn.turnId, ended: turn.ended, speaking: speech.busy && !tour.active, standing: bubbleClock.standing, away, quiet });",
