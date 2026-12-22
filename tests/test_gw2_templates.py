@@ -177,7 +177,7 @@ class TestOneCharacter(Templates):
 
     def test_rarity_the_stats_an_item_always_has_and_its_other_templates(self):
         self.assertEqual(self.ask("equipment", character="Zojja Two"), "\n".join([
-            self._WORN, "Its other equipment templates, by number:", _ZOJJA.split("\n")[2]]))
+            self._WORN, "Zojja Two's other equipment templates, not worn now, by number:", _ZOJJA.split("\n")[2]]))
         [asked] = self.sent_to(self._TABS)
         self.assertEqual(asked.url.params["tabs"], "all")
 
@@ -217,7 +217,8 @@ class TestOneCharacter(Templates):
     def test_wearing_nothing_its_templates_are_still_said(self):
         self.answer("/v2/characters/Zojja Two/equipment", _ok({"equipment": []}))
         self.assertTrue(self.ask("equipment", character="Zojja Two").startswith(
-            "Zojja Two wears nothing ArenaNet lists.\nIts other equipment templates, by number:\n  2: weapons"))
+            "Zojja Two wears nothing ArenaNet lists.\nZojja Two's other equipment templates, not worn now, by number:\n"
+            "  2: weapons"))
 
 
 class TestTheirWords(unittest.TestCase):

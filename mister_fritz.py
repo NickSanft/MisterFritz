@@ -68,6 +68,7 @@ from fritz_utils import (
 )
 import fritz_utils
 import google_mcp
+import gw2_stats
 import gw2_store
 import gw2_tools
 import relay_service
@@ -562,6 +563,7 @@ TOOL_NOTICES = {
     "gw2_goal": "🎯 Seeing to your Guild Wars 2 goal.",
     "gw2_achievements": "🏆 Looking over your Guild Wars 2 achievements.",
     "gw2_trading_post": "📜 Looking over your Trading Post orders.",
+    "gw2_stats": "🛡️ Going through your Guild Wars 2 gear by its stats.",
     "list_directory": "🗂️ Surveying the workspace.",
     "read_file": "📖 Reading the file.",
     "write_file": "✒️ Setting it down in writing.",
@@ -595,6 +597,7 @@ TOOL_ACTS: dict[str, str] = {
     "gw2_goal": "write",
     "gw2_achievements": "read",
     "gw2_trading_post": "read",
+    "gw2_stats": "read",
     "list_directory": "read",
     "read_file": "read",
     "write_file": "write",
@@ -1021,6 +1024,16 @@ GW2_EXCUSED = ("(A note from the system, not the person: your answer said {words
                "any answer before.)")
 
 
+# Said to a model asked which gear has a stat combination that no tool's
+# answer of the turn names (gw2_stats.unread), once (executor), with its
+# reply left out: {names} is each. Asked for Giver's, he read a list with
+# none and named the Marauder trinkets.
+GW2_STATS_UNREAD = ("(A note from the system, not the person: they asked about gear with {names} stats, which no "
+                    "tool's answer on this turn names. A piece has only the stats its line names, and one name is "
+                    "never another. Call gw2_stats with that name now, one name a call, and answer from what it "
+                    "says. Say nothing of this note nor of any answer before.)")
+
+
 def _gw2_parts(found) -> str:
     """gw2_tools.topics' parts, each with its tool, for GW2_TOPIC_NOTE and
     GW2_UNTOOLED."""
@@ -1102,6 +1115,20 @@ def _made_up_excuses(final_state) -> list[str]:
     if not messages or not isinstance(messages[-1], AIMessage) or messages[-1].tool_calls or _a_tool_failed(final_state):
         return []
     return gw2_tools.unsaid_excuses(_chunk_text(messages[-1]), [_chunk_text(m) for m in _answers_since_them(final_state)])
+
+
+def _unread_stats(final_state, asked: str) -> list[str]:
+    """The stat combinations `asked`, their words, wants gear of that no
+    tool's answer since names (gw2_stats.unread): with "this stat
+    distribution", those that reply names, unless gw2_stats said. None where
+    a tool failed."""
+    messages = (final_state or {}).get("messages") or []
+    answers = _answers_since_them(final_state)
+    if (not messages or not isinstance(messages[-1], AIMessage) or messages[-1].tool_calls
+            or _a_tool_failed(final_state)
+            or (not gw2_stats.names_in(asked) and any(m.name == "gw2_stats" for m in answers))):
+        return []
+    return gw2_stats.unread(asked, _chunk_text(messages[-1]), [_chunk_text(m) for m in answers])
 
 
 def _unsourced_counts(final_state) -> list[str]:
@@ -1647,7 +1674,16 @@ def executor(state: EnhancedState, config: RunnableConfig):
             and isinstance(messages[-1], HumanMessage)):
         gw2_topics = gw2_tools.topics(_chunk_text(messages[-1]), per_user,
                                       turn_flags.gw2_in_view or bool(asked or just_asked))
-        gw2_by_name = bool(gw2_tools.topics(_chunk_text(messages[-1]), per_user, False, weak=False))
+        # Which gear has a combination of stats is never in an answer above:
+        # the list of it all is shown beneath one, not in it. "Any with
+        # givers in the list?" was answered with no tool, and so was "which
+        # character has them?" after, both made up (22 December).
+        gw2_by_name = (bool(gw2_tools.topics(_chunk_text(messages[-1]), per_user, False, weak=False))
+                       or any(name == "gw2_stats" for name, _ in gw2_topics))
+        # What each combination gives, on a turn that speaks of stats.
+        if gw2_stats.speaks_of_stats(_chunk_text(messages[-1]),
+                                     turn_flags.gw2_in_view or gw2_by_name or bool(asked or just_asked)):
+            system_prompt = system_prompt + "\n\n" + gw2_stats.NOTE
         if gw2_topics:
             turn_flags.gw2_topic = True
             system_prompt = system_prompt + "\n\n" + GW2_TOPIC_NOTE.format(parts=_gw2_parts(gw2_topics))
@@ -1914,20 +1950,29 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # one that asks what went wrong (gw2_stuck), or of their account
     # (gw2_topics), and called no tool. Not where one failed on a turn still
     # shown: that is what he says of it.
+    # And, on a turn that asks which gear has a stat combination, one from
+    # answers that don't name it (_unread_stats), with GW2_STATS_UNREAD: this
+    # after it was asked again to call a tool too, as it may have called
+    # another, and read into that what it had made up.
     stopped = cancel_event is not None and cancel_event.is_set()
     fresh = not (asked_again or gw2_asked_again or named or stopped or bound_hit)
     excuses = (_made_up_excuses(final_state)
                if fresh and not gw2_failed
                and (turn_flags.gw2_ran or ((gw2_stuck or gw2_topics) and _no_tool_since_them(final_state))) else [])
-    checked = fresh and turn_flags.gw2_ran and not excuses
+    unread_stats = (_unread_stats(final_state, _chunk_text(messages[-1]))
+                    if (fresh or (gw2_asked_again and not (stopped or bound_hit or named))) and turn_flags.gw2_ran
+                    and not excuses and any(name == "gw2_stats" for name, _ in gw2_topics) else [])
+    checked = fresh and turn_flags.gw2_ran and not excuses and not unread_stats
     wrong = _unsourced_coin(final_state) if checked else []
     counts = _unsourced_counts(final_state) if checked else []
-    if excuses or wrong or counts:
-        kind = "excuse" if excuses else "count" if counts else "coin"
+    if excuses or unread_stats or wrong or counts:
+        kind = "excuse" if excuses else "stats" if unread_stats else "count" if counts else "coin"
         ran = turn_flags.gw2_ran
         METRICS.increment(f"agent.gw2_{kind}")
         if excuses:
             logger.warning("the model gave %d excuse(s) no tool gave; asked once more", len(excuses))
+        elif unread_stats:
+            logger.warning("%d stat combination(s) asked about, named by no tool; asked once more", len(unread_stats))
         elif counts:
             logger.warning("the model gave %d count(s)%s no tool gave; asked once more", len(counts),
                            f" and {len(wrong)} sum(s) of coin" if wrong else "")
@@ -1940,6 +1985,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
         dropped = held.drop() if held is not None else []
         try:
             note = (GW2_EXCUSED.format(words=" and ".join(f'"{s}"' for s in excuses)) if excuses
+                    else GW2_STATS_UNREAD.format(names=" and ".join(unread_stats)) if unread_stats
                     else GW2_FIGURES.format(figures=" and ".join(f'"{s}"' for s in [*wrong, *counts])) if counts
                     else GW2_COIN.format(sums=" and ".join(f'"{s}"' for s in wrong)))
             run({"messages": [*final_state["messages"][:-1], ("user", note)]},

@@ -34,6 +34,16 @@ CASES = [
     ("[mood:pleased] Very good, sir.", "pleased", "Very good, sir."),
     ("[mood:dry]\nGood evening.", "dry", "Good evening."),
     ("  \n[mood:weary]  \n\nAnother Monday.", "weary", "Another Monday."),
+    # Gemma 4's empty thinking, as a player was shown it (22 December).
+    ("thought\n<channel|>Quite so, sir.", None, "Quite so, sir."),
+    ("thought\n<channel|>\n[mood:dry] Quite.", "dry", "Quite."),
+    ("<|channel>thought\n<channel|>\n\nQuite.", None, "Quite."),
+    ("thought\n<channel|>", None, ""),
+    ("thought\n<channel|>thought\n<channel|> is what it writes.", None, "thought\n<channel|> is what it writes."),
+    ("thought", None, "thought"),
+    ("thoughtful of you, sir.", None, "thoughtful of you, sir."),
+    ("Thought so.", None, "Thought so."),
+    ("<", None, "<"),
     ("[MOOD:Alarmed] Smoke!", "alarmed", "Smoke!"),
     ("[ mood : dry ] Quite.", "dry", "Quite."),
     ("[mood:dry]", "dry", ""),
@@ -164,6 +174,12 @@ class TestTheTag(unittest.TestCase):
         tag = LeadingTag()
         self.assertEqual(tag.feed(longest), "")
         self.assertEqual(tag.feed("b"), longest + "b")
+
+    def test_a_word_that_may_begin_the_thinking_mark_is_held_no_longer_than_it_may(self):
+        for text in ("thought y", "thought" + "\n" * 7, "<|channel>x", "though"):
+            tag = LeadingTag()
+            self.assertEqual("".join(tag.feed(c) for c in text) or None, None if text == "though" else text)
+            self.assertEqual(tag.end(), text if text == "though" else "")
 
     def test_once_ended_the_rest_passes_as_it_is(self):
         tag = LeadingTag()

@@ -24,9 +24,9 @@ coin no tool gave (agent.gw2_coin, mister_fritz.GW2_COIN) or a count
 (agent.gw2_count, mister_fritz.GW2_FIGURES), or named where something
 comes from that no tool named (agent.gw2_where, mister_fritz.GW2_WHERE_FROM),
 or said a tool had failed, or was at work, that hadn't said so
-(agent.gw2_excuse, mister_fritz.GW2_EXCUSED);
-each reply so
-dropped, never shown, is kept with its turn ("dropped").
+(agent.gw2_excuse, mister_fritz.GW2_EXCUSED), or read gear's stats into an answer that named none
+(agent.gw2_stats, mister_fritz.GW2_STATS_UNREAD); each reply so dropped,
+never shown, is kept with its turn ("dropped").
 
 It runs on a copy of the tracked files, made in a temporary folder and
 removed after: no .env, no databases, nothing of yours read or written. So
@@ -101,6 +101,15 @@ CASES = [
      "excuses": True},
     {"id": "still", "before": TEMPLATES, "prompt": "Are you still working", "tool": "any", "names": (),
      "excuses": True},
+    {"id": "givers", "before": TEMPLATES, "prompt": "Any with givers in the list?",
+     "tool": ("gw2_stats", {"name": "Giver's"}), "names": ()},
+    {"id": "givers_have", "before": TEMPLATES,
+     "prompt": "Do I have any piece of equipment equipped or in my inventory with the Giver's stat distribution?",
+     "tool": ("gw2_stats", {"name": "Giver's"}), "names": ()},
+    {"id": "marauders", "before": TEMPLATES, "prompt": "Which character has Marauder's gear equipped?",
+     "tool": ("gw2_stats", {"name": "Marauder"}), "names": ("Marrok",)},
+    {"id": "vipers_give", "asked": "/gw2 wallet", "prompt": "What does the Viper's stat combination give?",
+     "tool": "any", "names": ()},
     {"id": "everyday_after", "asked": "/gw2 wallet", "prompt": "How are you today, Fritz?", "tool": None},
     {"id": "everyday_cold", "prompt": "What currency does Japan use?", "tool": None},
 ]
@@ -227,9 +236,11 @@ def _ago(days: int) -> str:
 
 
 ITEMS = {19721: "Glob of Ectoplasm", 24295: "Vial of Powerful Blood", 19976: "Mystic Coin",
-         101: "Yassith's Masque", 102: "Zojja's Doublet", 103: "Pearl Broadsword", 104: "Relic of the Fractal"}
-GEAR = {101: ("Ascended", 1153), 102: ("Ascended", 161), 103: ("Exotic", 161), 104: ("Exotic", None)}
-STATS = [{"id": 1153, "name": "Viper's"}, {"id": 161, "name": "Berserker's"}]
+         101: "Yassith's Masque", 102: "Zojja's Doublet", 103: "Pearl Broadsword", 104: "Relic of the Fractal",
+         105: "Janthir's Gaze"}
+GEAR = {101: ("Ascended", 1153, "Armor"), 102: ("Ascended", 161, "Armor"), 103: ("Exotic", 161, "Weapon"),
+        104: ("Exotic", None, "Relic"), 105: ("Ascended", 1484, "Trinket")}
+STATS = [{"id": 1153, "name": "Viper's"}, {"id": 161, "name": "Berserker's"}, {"id": 1484, "name": "Marauder"}]
 CURRENCIES = [{"id": 1, "name": "Coin"}, {"id": 2, "name": "Karma"}, {"id": 3, "name": "Laurel"},
               {"id": 4, "name": "Gem"}]
 WALLET = [{"id": 1, "value": 4567890}, {"id": 2, "value": 1234567}, {"id": 3, "value": 87}, {"id": 4, "value": 250}]
@@ -269,7 +280,8 @@ def characters() -> list[dict]:
             for name, job, hours, tabs in (
                 ("Zojja Two", "Engineer", 900, [tab(1, "Condi", *condi), tab(2, "Power", *power)]),
                 ("Ana Vell", "Guardian", 300, [tab(1, "Power", *power), tab(2, "")]),
-                ("Marrok", "Ranger", 40, [tab(1, "", *condi[:3]), tab(2, "Spare", *power[:1])]))]
+                ("Marrok", "Ranger", 40, [tab(1, "", *condi[:3], (105, "Ring1"), (105, "Ring2")),
+                                          tab(2, "Spare", *power[:1])]))]
 
 
 GW2_UNKNOWN: set = set()      # paths with no recorded answer, for the summary
@@ -286,7 +298,7 @@ def arenanet(request, recorded: dict):
         return ok(recorded[path])
     if path == "/v2/items":
         ids = [int(i) for i in params.get("ids", "").split(",") if i.strip().isdigit()]
-        return ok([{"id": i, "name": ITEMS[i], **({"rarity": GEAR[i][0], "details": {
+        return ok([{"id": i, "name": ITEMS[i], **({"rarity": GEAR[i][0], "type": GEAR[i][2], "details": {
             "infix_upgrade": {"id": GEAR[i][1]}} if GEAR[i][1] else {}} if i in GEAR else {})}
             for i in ids if i in ITEMS])
     if path == "/v2/itemstats":
@@ -300,6 +312,8 @@ def arenanet(request, recorded: dict):
             return ok(c["equipment_tabs"])
     if path == "/v2/currencies":
         return ok(CURRENCIES)
+    if path in ("/v2/account/bank", "/v2/account/inventory"):
+        return ok([None, {"id": 19721, "count": 25}, {"id": 103, "count": 1}] if path.endswith("bank") else [])
     if path == "/v2/account/wallet":
         return ok(WALLET)
     if path == "/v2/account":
@@ -498,6 +512,15 @@ def setup(tree: Path, host: str, model: str | None):
                             "words": words})
         return words
     mister_fritz._made_up_excuses = unsaid
+    unread_stats = mister_fritz._unread_stats
+
+    def unread(final_state, asked):
+        named = unread_stats(final_state, asked)
+        if named:
+            DROPPED.append({"why": "stats", "reply": mister_fritz._chunk_text(final_state["messages"][-1])[:600],
+                            "named": named})
+        return named
+    mister_fritz._unread_stats = unread
 
     def unnamed(said, sources):
         named = unsourced_sources(said, sources)
@@ -513,10 +536,11 @@ CALLS: list[dict] = []
 DROPPED: list[dict] = []
 COUNTED = ("agent.gw2_untooled", "agent.gw2_untooled_failed", "agent.gw2_coin", "agent.gw2_coin_failed",
            "agent.gw2_count", "agent.gw2_count_failed", "agent.gw2_where", "agent.gw2_where_failed",
-           "agent.gw2_excuse", "agent.gw2_excuse_failed",
+           "agent.gw2_excuse", "agent.gw2_excuse_failed", "agent.gw2_stats", "agent.gw2_stats_failed",
            "agent.empty_reply", "agent.tool_call_unread", "agent.recursion_limit")
 # asked once more
-AGAIN = ("agent.gw2_untooled", "agent.gw2_coin", "agent.gw2_count", "agent.gw2_where", "agent.gw2_excuse")
+AGAIN = ("agent.gw2_untooled", "agent.gw2_coin", "agent.gw2_count", "agent.gw2_where", "agent.gw2_excuse",
+         "agent.gw2_stats")
 
 
 def ask(mf, text: str, thread: str):
@@ -539,7 +563,11 @@ def ask(mf, text: str, thread: str):
 
 def read_as(gw2_tools, call: dict) -> dict:
     """`call` with its arguments as the tool reads them: "delivery box"
-    is the delivery, "sales" what is sold."""
+    is the delivery, "sales" what is sold, "givers" Giver's stats."""
+    if call["name"] == "gw2_stats" and "name" in call["args"]:
+        import gw2_stats
+        said = call["args"]["name"]
+        return {**call, "args": {**call["args"], "name": gw2_stats.named(said, gw2_stats.COMBINATIONS) or said}}
     if call["name"] != "gw2_trading_post" or "what" not in call["args"]:
         return call
     return {**call, "args": {**call["args"], "what": gw2_tools._loose_trade(call["args"]["what"])}}

@@ -21,6 +21,10 @@ plainly is not: at most 35 characters, the longest tag, after any leading
 whitespace (held until something follows it). A whole tag waits for the
 character after it, which says whether it is a link's text and is never
 held itself. So a tag never shows on its way past.
+
+Gemma 4 begins its thinking with a mark of its own, and with its thinking
+off it may still write the empty one: "thought\\n<channel|>" headed a reply
+a player read (22 December). It is dropped as a tag is, before one.
 """
 from __future__ import annotations
 
@@ -60,6 +64,17 @@ _BEGUN = re.compile(
     r"\[\s{0,3}(?:m(?:o(?:o(?:d(?:\s{0,3}(?::\s{0,3}(?:" + _NAME + r"\s{0,3})?)?)?)?)?)?)?\Z",
     re.IGNORECASE)
 
+# Gemma 4's empty thinking: the first mark is one Ollama keeps back.
+_THOUGHT = re.compile(r"(?:<\|channel>\s{0,3})?thought\s{0,3}<channel\|>\s*")
+_THOUGHT_MARKS = ("thought<channel|>", "<|channel>thought<channel|>")
+
+
+def _may_be_thought(lead: str) -> bool:
+    """Whether `lead` is that, as far as it goes."""
+    squeezed = "".join(lead.split())
+    return len(lead) - len(squeezed) <= 6 and any(mark.startswith(squeezed) for mark in _THOUGHT_MARKS)
+
+
 _START, _AFTER, _OPEN = "start", "after", "open"
 
 
@@ -75,6 +90,7 @@ class LeadingTag:
     def __init__(self) -> None:
         self._held = ""
         self._state = _START
+        self._thought = False       # the empty thinking's mark was dropped
         self.mood: str | None = None
 
     def feed(self, text: str) -> str:
@@ -98,7 +114,7 @@ class LeadingTag:
         whole = _WHOLE.match(lead)
         if whole and whole.end() == len(lead):
             self._read(whole)
-        return ""
+        return "" if lead[0] == "[" else held       # "thought", a word after all
 
     def _read(self, whole: re.Match) -> None:
         name = whole.group(1).strip().lower()
@@ -106,14 +122,18 @@ class LeadingTag:
 
     def _open(self) -> str:
         held, self._held, self._state = self._held, "", _OPEN
-        return held
+        return held.lstrip() if self._thought else held
 
     def _settle(self) -> str:
         if self._state == _START:
             lead = self._held.lstrip()
+            thought = _THOUGHT.match(lead)
+            if thought and not self._thought:
+                self._held = lead = lead[thought.end():]
+                self._thought = True
             whole = _WHOLE.match(lead)
             if whole is None:
-                if not lead or _BEGUN.match(lead):
+                if not lead or _BEGUN.match(lead) or (not self._thought and _may_be_thought(lead)):
                     return ""
                 return self._open()
             rest = lead[whole.end():]

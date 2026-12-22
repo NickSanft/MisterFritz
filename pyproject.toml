@@ -222,6 +222,7 @@ py-modules = [
     "gw2_client",
     "gw2_forge",
     "gw2_legendary",
+    "gw2_stats",
     "gw2_items",
     "gw2_store",
     "gw2_tools",

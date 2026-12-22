@@ -49,6 +49,7 @@ CORE = [
     "gw2_forge",
     "gw2_items",
     "gw2_legendary",
+    "gw2_stats",
     "gw2_store",
     "gw2_tools",
     "identity_store",

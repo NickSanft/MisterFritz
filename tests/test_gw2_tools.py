@@ -335,7 +335,7 @@ class TestTheWallet(GW2Case):
         self.assertEqual(set(tool.args), {"currency"})
         self.assertEqual(set(gw2_tools.NAMES), {"gw2_account", "gw2_wallet", "gw2_prices", "gw2_find_item",
                                                 "gw2_legendary", "gw2_goal", "gw2_achievements",
-                                                "gw2_trading_post"})
+                                                "gw2_trading_post", "gw2_stats"})
 
     def test_offered_only_with_the_wallet_permission(self):
         self.assertEqual(set(gw2_tools.make_gw2_tools("discord-1", ("account", "characters"))),

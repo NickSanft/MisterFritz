@@ -91,6 +91,7 @@ import gw2_client
 import gw2_forge
 import gw2_items
 import gw2_legendary
+import gw2_stats
 import gw2_store
 
 logger = logging.getLogger(__name__)
@@ -102,7 +103,7 @@ WEB = "web"
 
 # Every tool this module makes.
 NAMES = frozenset({"gw2_account", "gw2_wallet", "gw2_prices", "gw2_find_item", "gw2_legendary", "gw2_goal",
-                   "gw2_achievements", "gw2_trading_post"})
+                   "gw2_achievements", "gw2_trading_post", "gw2_stats"})
 
 # The most a tool tells the model, in characters.
 MAX_CHARS = 3000
@@ -937,13 +938,15 @@ def _names_of(path: str, ids) -> dict[int, str]:
     return found
 
 
-def _gear(ids) -> dict[int, tuple[str, str, int | None]]:
+def _gear(ids, kinds: dict[int, str] | None = None) -> dict[int, tuple[str, str, int | None]]:
     """Each of `ids` at /v2/items, no key sent: its name, its rarity, and
     the stats it always has (None: they are chosen, so its wearer's entry
-    says them, or it has none)."""
+    says them, or it has none). `kinds`, if given, gets each one's type."""
     found = {}
     for entry in gw2_client.get_many("/v2/items", sorted(ids)) if ids else ():
         if isinstance(entry, dict) and _whole(entry.get("id")) is not None and _tidy(entry.get("name")):
+            if kinds is not None:
+                kinds[entry["id"]] = _tidy(entry.get("type"), 20)
             details = entry.get("details")
             infix = details.get("infix_upgrade") if isinstance(details, dict) else None
             found[entry["id"]] = (_tidy(entry["name"]), _tidy(entry.get("rarity"), 20),
@@ -1115,7 +1118,10 @@ def _other_templates(key: str, name: str) -> list[str]:
     except (gw2_client.GW2Error, httpx.HTTPError):       # what it wears stands
         return ["ArenaNet doesn't show its other equipment templates just now."]
     others = [tab for tab in _tabs_of(data) if tab[3] and not tab[2]]
-    return ["Its other equipment templates, by number:", *_template_lines([others])[0]] if others else []
+    # Whose they are, and that they aren't worn, said here: one of these was
+    # taken for what another character wore (22 December).
+    return ([f"{_tidy(name, 40)}'s other equipment templates, not worn now, by number:", *_template_lines([others])[0]]
+            if others else [])
 
 
 def _every_character_s_templates(key: str, taken, beneath: list[str] | None = None,
@@ -2398,6 +2404,170 @@ def _make_find(user_id: str) -> BaseTool:
 
 FIND_LINE = ("Where the person's own Guild Wars 2 items are: the bank, material storage, bags, gear and the "
              "legendary armory.")
+
+
+# ── gw2_stats: which gear has a stat combination ────────────────────────────
+# Asked "do I have any piece with this stat distribution?" (Giver's),
+# Fritz read the list of every template, which had none, and named the
+# Marauder trinkets in it (22 December; gw2_stats).
+
+# What can have stats and be worn: a jewel or a rune has them too, and isn't.
+_HAS_STATS = frozenset({"Armor", "Weapon", "Trinket", "Back"})
+STATS_ITEMS_SHOWN = 8       # pieces named, in a bag or the bank
+
+
+def _stat_combination(asked: str) -> tuple[str, tuple[str, ...]] | str:
+    """The combination `asked` names and what it gives, else what to say: a
+    name not kept here is looked for among ArenaNet's own, as a new one."""
+    name = gw2_stats.named(asked, gw2_stats.COMBINATIONS)
+    if name is not None:
+        return name, gw2_stats.COMBINATIONS[name]
+    several = gw2_stats.names_in(asked)
+    if len(several) > 1:
+        return f"One combination at a time: ask for {several[0]}, then for {_and(several[1:])}."
+    listed = _public_list("/v2/itemstats", whole=True)
+    theirs = gw2_stats.sets_of(listed)
+    name = gw2_stats.named(asked, theirs)
+    if name is not None:
+        return _tidy(name, 40), theirs[name]
+    known = {**gw2_stats.COMBINATIONS, **theirs}
+    near = gw2_stats.nearest(asked, known)
+    return ((f"Guild Wars 2 has no stats called {_tidy(asked, 40)!r}." if listed is not None else
+             f"I know no stats called {_tidy(asked, 40)!r}, and ArenaNet couldn't show its list of them just now.")
+            + (f" The nearest: {' or '.join(near)}." if near else "") + f" There are: {', '.join(sorted(known))}.")
+
+
+def _stats_line(name: str, sets: tuple[str, ...]) -> str:
+    return f"{name} gives {gw2_stats.gives(sets)}."
+
+
+def _pieces(slots) -> list[dict]:
+    """What of `slots` (ArenaNet's, or null) may be gear: gear never
+    stacks, so nothing of which there are more."""
+    return [e for e in slots if isinstance(e, dict) and _whole(e.get("id")) is not None
+            and e.get("count", 1) == 1] if isinstance(slots, list) else []
+
+
+def _with_stats(reads: _Reads, name: str, line: str) -> str:
+    """`line`, what `name` gives, then each piece of the account's gear that
+    has it: by character and equipment template, and in their bags, the
+    bank and the shared inventory slots; or that none has, and what was not
+    searched."""
+    worn: list[tuple[str, list[dict]]] = []        # (whose template, its pieces)
+    kept: list[tuple[str, list[dict]]] = []        # (where, what may be gear)
+    people: list[str] = []
+
+    def characters(data) -> None:
+        found = [c for c in data if isinstance(c, dict) and _tidy(c.get("name"))] if isinstance(data, list) else []
+        for c in sorted(found, key=lambda c: -(_whole(c.get("age")) or 0)):
+            who = _tidy(c["name"], 40)
+            people.append(who)
+            tabs = _tabs_of(c.get("equipment_tabs"))
+            if not tabs and "builds" in reads.granted:      # what it wears, at least
+                worn.append((f"{who} (worn now)", _worn_of(c.get("equipment"), None)))
+            for number, called, active, pieces in tabs:
+                worn.append((f"{who}, equipment template {number}" + (f" “{called}”" if called else "")
+                             + (" (worn now)" if active else ""), pieces))
+            bags = c.get("bags") if isinstance(c.get("bags"), list) else []
+            kept.append((f"{who}'s bags", [e for bag in bags if isinstance(bag, dict)
+                                           for e in _pieces(bag.get("inventory"))]))
+
+    searched = []
+    if "builds" not in reads.granted:
+        reads.lacking.append(_needs("what your characters wear", ("builds",)))
+    if reads.look("your characters' equipment templates and bags", ("characters",), "/v2/characters", characters,
+                  params={"ids": "all"}):
+        whose = "your one character's" if len(people) == 1 else f"your {len(people)} characters'"
+        searched.append(f"{whose} equipment templates and bags" if "builds" in reads.granted else f"{whose} bags")
+    for called, path in (("your bank", "/v2/account/bank"), ("your shared inventory slots", "/v2/account/inventory")):
+        place = called.removeprefix("your ").capitalize()
+        if reads.look(called, (), path, lambda d, place=place: kept.append((place, _pieces(d)))):
+            searched.append(called)
+    if not reads.answered and reads.errors:
+        raise reads.errors[0]
+
+    kinds: dict[int, str] = {}
+    gear = _gear({e["id"] for _, pieces in (*worn, *kept) for e in pieces}, kinds)
+    # In a bag, what is no gear goes; an item ArenaNet doesn't name is some
+    # when stats were chosen for it.
+    kept = [(where, [e for e in pieces if (kinds[e["id"]] in _HAS_STATS if e["id"] in kinds else _stat(e) is not None)])
+            for where, pieces in kept]
+    every = [e for _, pieces in (*worn, *kept) for e in pieces]
+    # Every one ArenaNet lists, the blank names too: the gear a character
+    # starts in has stats of none, which are not these.
+    ids = {_made_of(e, gear)[1] for e in every} - {None}
+    called = {entry["id"]: _tidy(entry.get("name"))
+              for entry in (gw2_client.get_many("/v2/itemstats", sorted(ids)) if ids else ())
+              if isinstance(entry, dict) and _whole(entry.get("id")) is not None}
+    want = gw2_stats.key_of(name)
+    having = {i for i, stat in called.items() if gw2_stats.key_of(stat) == want}
+    # Those that may have it, for all ArenaNet says.
+    unsure = sum(1 for e in every if (_made_of(e, gear)[1] not in called if _made_of(e, gear)[1] is not None
+                                      else e["id"] not in gear))
+
+    def has(e) -> bool:
+        return _made_of(e, gear)[1] in having
+
+    lines = []
+    for where, pieces in worn:
+        parts = []
+        total = sum(1 for e in pieces if has(e))
+        for kind, slots in (*SLOT_GROUPS.items(), ("other", None)):
+            of = [e for e in pieces if has(e) and (e["slot"] in slots if slots else e["slot"] not in _SLOTS)]
+            if of:
+                counts = collections.Counter(_made_of(e, gear)[0] or "of no rarity named" for e in of)
+                parts.append(f"{kind} " + ", ".join(f"{n} {rarity}" for rarity, n in counts.most_common()))
+        if parts:
+            lines.append(f"- {where}, {_count(total, 'piece')}: " + "; ".join(parts))
+    for where, pieces in kept:
+        of = [f"{gear[e['id']][0]} ({_made_of(e, gear)[0]})" if e["id"] in gear else UNNAMED for e in pieces if has(e)]
+        if of:
+            more = len(of) - STATS_ITEMS_SHOWN
+            lines.append(f"- {where}, {_count(len(of), 'piece')}: " + ", ".join(of[:STATS_ITEMS_SHOWN]) + (f", and {more} more" if more > 0 else ""))
+    after = []
+    if not lines and searched:
+        after.append(f"No gear searched has {name} stats: not in {_and(searched)}. Gear with other stats is not {name}.")
+    if unsure:
+        after.append(f"ArenaNet doesn't name the stats of {_count(unsure, 'other piece')}, so I can't tell whether "
+                     f"{'it has' if unsure == 1 else 'they have'} them.")
+    after += reads.unread()
+    head = [f"Your gear with {name} stats (a piece in several templates is in each):"] if lines else []
+    return _fitted([line, *head, *lines], after, EVERY_CHARACTER_MAX_CHARS)
+
+
+def stats(user_id: str, config, name: str, *, called: str = "gw2_stats") -> str:
+    """What a stat combination gives, and the person's gear that has it."""
+    looked: list = []
+
+    def first():
+        found = _stat_combination(name)       # before the key is claimed
+        if isinstance(found, str):
+            return found
+        looked.append(found)
+        return None
+
+    return _answer(user_id, config, called, ("inventories",),
+                   lambda key, taken, granted: _with_stats(_Reads(key, granted, taken), looked[0][0],
+                                                           _stats_line(*looked[0])),
+                   first=first, most=EVERY_CHARACTER_MAX_CHARS)
+
+
+def _make_stats(user_id: str) -> BaseTool:
+    @tool(parse_docstring=True)
+    def gw2_stats(config: RunnableConfig, name: str) -> str:
+        """Which of the person's own Guild Wars 2 gear has a stat combination, such as Viper's or Marauder's, and what it gives: on every character's equipment templates, in their bags, the bank and the shared inventory slots, in one call.
+
+        Args:
+            config: The RunnableConfig.
+            name: The combination's name, one at a time, such as "Viper's", "Giver's" or "Celestial".
+        """
+        return stats(user_id, config, name)
+
+    return gw2_stats
+
+
+STATS_LINE = ("Which of the person's own Guild Wars 2 gear has a stat combination by name (Viper's, Marauder's, "
+              "Giver's), worn or in bags and the bank, and what that combination gives.")
 
 
 # ── gw2_legendary and gw2_goal (plans/16, L2 to L5) ─────────────────────────
@@ -4059,6 +4229,10 @@ def topics(text, offered, in_talk: bool, *, weak: bool = True) -> list[tuple[str
     strong = [(name, what) for name, what, words, _ in offered_words if words.search(text)]
     weak = [(name, what) for name, what, words, other in offered_words
             if weak_too and not words.search(text) and other.search(text)]
+    # Which gear has a combination of stats is asked by its name, or as
+    # "this stat distribution": that tool's alone, whatever says "equipped".
+    if "gw2_stats" in offered and gw2_stats.asks_of_their_gear(text, in_talk or bool(_THE_GAME.search(text))):
+        return [("gw2_stats", "gear with a stat combination"), *strong][:TOPICS_NAMED]
     return (strong + weak)[:TOPICS_NAMED]
 
 
@@ -4145,6 +4319,7 @@ def make_gw2_tools(user_id: str, permissions, *, private: bool = False) -> dict[
     tools["gw2_prices"] = (_make_prices(user_id), PRICES_LINE)
     if "inventories" in granted:
         tools["gw2_find_item"] = (_make_find(user_id), FIND_LINE)
+        tools["gw2_stats"] = (_make_stats(user_id), STATS_LINE)
         tools["gw2_legendary"] = (_make_legendary(user_id), LEGENDARY_LINE)
         tools["gw2_goal"] = (_make_goal(user_id), GOAL_LINE)
     if "progression" in granted:
