@@ -86,7 +86,7 @@ beforeEach(() => {
     brain_host_status: () => fixture.brainHostSamples.none,
     widget_layout_view: () => fixture.layoutViewSample,
     widget_states: () => fixture.widgetStatesSample,
-    // Settings › Guild Wars 2 asks what he holds once he's online.
+    // Settings › About you asks what he holds once he's online.
     gw2_ask: () => ({ text: "I hold no Guild Wars 2 key of yours.", enabled: true, held: false }),
     "plugin:event|listen": (a) => {
       const event = a.event as string;
@@ -517,6 +517,19 @@ describe("the first run in the control window", () => {
     answer("wizard");
     await waitFor(() => expect(wizard(view)).not.toBeNull());
     expect(sections(view)).toBeNull();
+  });
+
+  it("reads what only the sections show once they do", async () => {
+    answers.control_opening = () => "wizard";
+    answers.brain_host_status = () => fixture.brainHostSamples.running;
+    answers.setup_status = () => fixture.setupSamples.fresh;
+    answers.bring_status = () => fixture.bringSamples.none;
+    const view = render(() => <App />);
+    await waitFor(() => expect(wizard(view)).not.toBeNull());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(asked("bring_status")).toEqual([]);
+    fireEvent.click(view.getByRole("button", { name: "Skip setup" }));
+    await waitFor(() => expect(asked("bring_status")).toHaveLength(1));
   });
 
   it("Skip setup shows the sections again", async () => {
@@ -1131,21 +1144,27 @@ describe("the first run in the control window", () => {
     answers.open_folder = () => null;
     answers.stop_setup_models = () => null;
     answers.set_brain_hosted = () => null;
-    answers.gw2_ask = () => ({ text: "Guild Wars 2 is off on my side.", enabled: false, held: null });
     const view = render(() => <App />);
-    const brain = () => view.container.querySelector<HTMLElement>("section#brain")!;
-    await waitFor(() => expect(view.getByText("What he knows of you")).toBeInTheDocument());
-    expect(brain()).toContainElement(view.getByText("What he knows of you"));
-    await waitFor(() => expect(asked("setup_status")).toHaveLength(1));
-    // A key for a game they don't play: where to say that they do.
-    const way = await waitFor(() => view.getByRole("button", { name: "Settings › Brain › You play Guild Wars 2" }));
-    expect(way.closest(".row-desc")).toHaveTextContent("He takes no key while Settings › Brain › You play Guild Wars 2 is off.");
+    const rows = (section: string) => [...view.container.querySelectorAll(`section#${section} .row-title`)].map((r) => r.textContent);
+    await waitFor(() => expect(rows("you")).toEqual(["Time zone", "His weather", "Units", "You play Guild Wars 2"]));
+    expect(rows("brain").at(-1)).toBe("His models");
+    expect(rows("discord")).toEqual(["His bot"]);
+    expect(rows("data").slice(0, 3)).toEqual(["His documents", "His panel", "His settings file"]);
+    expect(rows("data")).toContain("Bring over what he knows");
+    expect(view.getAllByRole("button", { name: /^(Discord|Documents & data)$/ })).toHaveLength(2);
+    expect(asked("setup_status")).toHaveLength(1);
+    // A game they don't play: he is asked nothing about its key.
+    expect(asked("gw2_ask")).toEqual([]);
     // Nothing of his is asked for by this alone.
     for (const cmd of ["setup_ollama", "check_discord", "find_place"]) expect(asked(cmd), cmd).toEqual([]);
     // His settings file, changed by hand meanwhile.
     answers.setup_status = () => ({ ...fresh, choices: { ...fresh.choices, unit: "celsius" } });
     window.dispatchEvent(new Event("focus"));
     await waitFor(() => expect(view.getByRole("radio", { name: "°C, km/h" })).toHaveAttribute("aria-checked", "true"));
+    // He runs, so his panel is there; and the row under where he runs is
+    // parted from it as the others are.
+    expect(view.getByRole("button", { name: "Open his panel" })).not.toHaveAttribute("aria-disabled");
+    expect(view.container.querySelector("section#brain .runs + .row .row-title")).toHaveTextContent("Connected");
     fireEvent.click(view.getByRole("button", { name: "Open his documents" }));
     await waitFor(() => expect(asked("open_folder").map((c) => c.args)).toEqual([{ which: "documents" }]));
     // Left to the owner, nothing would show that could stop his models.
@@ -1167,7 +1186,10 @@ describe("the first run in the control window", () => {
     const reads = asked("setup_status").length;
     answers.brain_host_status = () => ({ ...none, available: true });
     emit("brain:host", { ...none, available: true });
-    await waitFor(() => expect(view.queryByText("What he knows of you")).toBeNull());
+    await waitFor(() => expect(rows("you").slice(0, 2)).toEqual(["Time zone, weather and units", "What he holds"]));
+    expect(rows("brain")).not.toContain("His models");
+    expect([rows("discord"), rows("data")]).toEqual([[], []]);
+    expect(view.queryAllByRole("button", { name: /^(Discord|Documents & data)$/ })).toEqual([]);
     window.dispatchEvent(new Event("focus"));
     await new Promise((r) => setTimeout(r, 0));
     expect(asked("setup_status")).toHaveLength(reads);
@@ -1322,27 +1344,30 @@ describe("the first run in the control window", () => {
   });
 
   it("has a list of its sections, in the page's order, each headed by its name", async () => {
-    const view = render(() => <App />);
-    await waitFor(() => expect(view.container.querySelector("section#about")).not.toBeNull());
-    expect(view.getByRole("heading", { level: 1 })).toHaveTextContent("Settings");
-    const names = view.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect([...view.container.querySelectorAll("main > section")].map((s) => s.id)).toEqual(fixture.controlSections);
-    expect(within(view.getByRole("navigation", { name: "Settings' sections" })).getAllByRole("button").map((b) => b.textContent)).toEqual(names);
-    expect(names).toHaveLength(fixture.controlSections.length);
+    answers.setup_status = () => fixture.setupSamples.fresh;
+    for (const [host, without] of [["none", ["data", "discord"]], ["running", []]] as const) {
+      answers.brain_host_status = () => fixture.brainHostSamples[host];
+      const view = render(() => <App />);
+      const ids = () => [...view.container.querySelectorAll("main > section")].map((s) => s.id);
+      const want = fixture.controlSections.filter((s) => !(without as readonly string[]).includes(s));
+      await waitFor(() => expect(ids()).toEqual(want));
+      expect(view.getByRole("heading", { level: 1 })).toHaveTextContent("Settings");
+      const names = view.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+      expect(within(view.getByRole("navigation", { name: "Settings' sections" })).getAllByRole("button").map((b) => b.textContent)).toEqual(names);
+      expect(names).toHaveLength(want.length);
+      view.unmount();
+    }
   });
 
   /** Each place the tray or a line can name is on the page, once, under the
    * words it is said by, where the focus lands. */
   it("has every place there is a way to, by its words", async () => {
-    answers.brain_host_status = () => fixture.brainHostSamples.running;
-    answers.setup_status = () => fixture.setupSamples.fresh;
     const view = render(() => <App />);
     const at = (id: string) => view.container.querySelectorAll(`main [id="${id}"]`);
-    await waitFor(() => expect(at("brain-gw2")).toHaveLength(1));
+    await waitFor(() => expect(at("about-updates")).toHaveLength(1));
     for (const [id, words] of Object.entries(WITHIN)) {
       expect(at(id), id).toHaveLength(1);
-      const lands = at(id)[0].matches('[tabindex="-1"]') ? at(id)[0] : at(id)[0].querySelector('[tabindex="-1"]');
-      expect(lands?.textContent, id).toBe(words);
+      expect(at(id)[0].querySelector('[tabindex="-1"]')?.textContent, id).toBe(words);
       expect(at(id)[0].closest("section")!.id, id).toBe(id.split("-")[0]);
     }
   });

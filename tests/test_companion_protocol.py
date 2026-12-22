@@ -96,7 +96,7 @@ class TestTheClientFrames(unittest.TestCase):
 
 
 class TestTheGw2Frames(unittest.TestCase):
-    """Settings › Guild Wars 2 (plan 15 G8): a key comes with register, only
+    """Settings › About you (plan 15 G8): a key comes with register, only
     with register, and is never echoed by a refusal."""
 
     KEY = "0" * 8 + "-" + "1" * 4 + "-" + "2" * 4 + "-" + "3" * 4 + "-" + "4" * 20 + "-" + "5" * 4 \

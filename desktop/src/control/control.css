@@ -240,7 +240,6 @@ input {
 
 /* Where going to one leaves it: a little below the top. */
 .section,
-.part,
 .row[id] {
   scroll-margin-top: var(--s5);
 }
@@ -275,7 +274,6 @@ input {
 /* What going to a place puts the focus on (Rail.tsx): its ring shows for
    a keyboard, and for whoever comes from the tray. */
 .section h2:focus-visible,
-.part:focus-visible,
 .row-title:focus-visible {
   outline: 2px solid var(--text-hi);
   outline-offset: 1px;
@@ -458,7 +456,6 @@ input {
 }
 
 /* His answer keeps its lines: the key, what it lacks, how to revoke it. */
-#gw2 .row-desc,
 .gw2-rows .row-desc {
   white-space: pre-line;
 }
@@ -798,16 +795,17 @@ input {
   padding-left: var(--s6);
 }
 
-.towns + .row {
+.towns + .row,
+.runs + .row {
   border-top: 1px solid var(--line);
 }
 
-/* Settings › Brain: how his restart for a choice goes, under the rows. */
+/* Settings › About you: how his restart for a choice goes, under the rows. */
 .row + .row-said > .row {
   border-top: 1px solid var(--line);
 }
 
-/* Settings › Brain, for the one Fritz runs: more panels under the first. */
+/* A part of a section with a name of its own: more panels under the first. */
 .part {
   width: fit-content;
   margin: var(--s5) 0 var(--s2);

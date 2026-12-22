@@ -5,7 +5,7 @@ import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SECTIONS, type SectionId } from "./api";
 import { Goes, Linked, Row, Section } from "./layout";
-import { GROUPS, NAMED } from "./places";
+import { GROUPS, NAMED, ONLY_HIS } from "./places";
 import { createGoing, Rail, Sections, type Going } from "./Rail";
 
 let came: string[];
@@ -32,11 +32,10 @@ function page(without: string[] = []) {
   const view = render(() => {
     going = createGoing();
     return (
-      <Sections going={going}>
+      <Sections going={going} sections={SECTIONS.filter((s) => !without.includes(s))}>
         {SECTIONS.filter((s) => !without.includes(s)).map((s) => (
           <Section id={s} line={`${s}'s line`} desc="More.">
             {s === "about" && !without.includes("about-updates") ? <Row id="about-updates" title="Newer versions" /> : null}
-            {s === "brain" && !without.includes("brain-you") ? <h3 id="brain-you" tabindex="-1">What he knows of you</h3> : null}
           </Section>
         ))}
       </Sections>
@@ -62,7 +61,8 @@ describe("Settings' list of sections", () => {
   it("lists each by its plain name in its group, and goes to the one pressed", () => {
     const go = vi.fn();
     const [at, setAt] = createSignal<SectionId>("fritz");
-    const view = render(() => <Rail at={at()} go={go} />);
+    const [sections, setSections] = createSignal<readonly SectionId[]>(SECTIONS);
+    const view = render(() => <Rail sections={sections()} at={at()} go={go} />);
     const nav = view.getByRole("navigation", { name: "Settings' sections" });
     for (const g of GROUPS) {
       const list = within(nav).getByRole("list", { name: g.name });
@@ -70,11 +70,17 @@ describe("Settings' list of sections", () => {
     }
     // A narrow window shows the sigil alone: its name is the tooltip.
     for (const b of within(nav).getAllByRole("button")) expect(b).toHaveAttribute("title", b.textContent!);
-    fireEvent.click(within(nav).getByRole("button", { name: "Guild Wars 2" }));
-    expect(go.mock.calls).toEqual([["gw2"]]);
+    fireEvent.click(within(nav).getByRole("button", { name: "Documents & data" }));
+    expect(go.mock.calls).toEqual([["data"]]);
     expect(within(nav).getByRole("button", { name: "Fritz" })).toHaveAttribute("aria-current", "true");
     setAt("voice");
     expect(within(nav).getAllByRole("button").filter((b) => b.hasAttribute("aria-current")).map((b) => b.textContent)).toEqual(["Voice"]);
+    // Only the ones on the page: a brain of the owner's own has two fewer.
+    const voice = within(nav).getByRole("button", { name: "Voice" });
+    setSections(SECTIONS.filter((s) => !ONLY_HIS.includes(s)));
+    expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(
+      ["Fritz", "Hotkeys", "Voice", "Model", "Brain", "About you", "Appearance", "Layout", "Google", "Diagnostics", "About"]);
+    expect(within(nav).getByRole("button", { name: "Voice" }), "the rest are left as they were").toBe(voice);
   });
 
   it("heads each section with the name the list gives it, his line under it", () => {
@@ -98,20 +104,27 @@ describe("Settings' list of sections", () => {
     expect(marked()).toEqual(["Layout"]);
   });
 
-  it("goes to a place in one, by its row's title or its heading, or to the section without it", () => {
+  it("goes to a place in one, by its row's title, or to the section without it, or to Brain without that", () => {
     const here = page();
     here.going.go("about-updates");
     expect(document.activeElement).toBe(here.view.getByText("Newer versions"));
-    here.going.go("brain-you");
-    expect(document.activeElement).toBe(here.view.getByRole("heading", { name: "What he knows of you" }));
-    expect(here.marked()).toEqual(["Brain"]);
-    expect(came).toEqual(["about-updates", "brain-you"]);
+    expect(here.marked()).toEqual(["About"]);
+    expect(came).toEqual(["about-updates"]);
     here.view.unmount();
     came = [];
-    const elsewhere = page(["brain-you"]);
-    elsewhere.going.go("brain-you");
-    expect(came).toEqual(["brain"]);
-    expect(document.activeElement).toBe(elsewhere.view.getByRole("heading", { name: "Brain" }));
+    const elsewhere = page(["about-updates", ...ONLY_HIS]);
+    elsewhere.going.go("about-updates");
+    expect(came).toEqual(["about"]);
+    expect(document.activeElement).toBe(elsewhere.view.getByRole("heading", { name: "About" }));
+    // What only the brain Fritz runs has: where that is chosen.
+    for (const s of ONLY_HIS) {
+      came = [];
+      elsewhere.going.go("fritz");
+      elsewhere.going.go(s);
+      expect(came).toEqual(["fritz", "brain"]);
+      expect(document.activeElement).toBe(elsewhere.view.getByRole("heading", { name: "Brain" }));
+      expect(elsewhere.marked()).toEqual(["Brain"]);
+    }
   });
 
   it("marks the one being read as the page scrolls", () => {

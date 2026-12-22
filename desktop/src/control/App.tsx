@@ -18,7 +18,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { STATUS_EVENT, parseStatus, type AvatarStatus } from "../avatar/status";
 import {
-  BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_SECTION_EVENT, GOOGLE_PARTS_EVENT, HEARING_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
+  SECTIONS, BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_SECTION_EVENT, GOOGLE_PARTS_EVENT, HEARING_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
   WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, arrange,
   autostartStatus, avatarModel, avatarStatus, brainHostStatus, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, getSettings, hearingStatus, gw2Ask,
   getTokenPresent, hotkeysBound, mouseHookStatus, sharingRefused, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseCardStates, parseLayoutView,
@@ -36,14 +36,15 @@ import { Sigil } from "../divora/sigils/Sigil";
 import { localMark } from "../shared/link";
 import { reducedMotion } from "../divora/theme";
 import { Goes, Linked, Row, Section } from "./layout";
+import { AboutYou } from "./sections/AboutYou";
 import { Appearance } from "./sections/Appearance";
 import { Updates, type UpdatesProps } from "./sections/Updates";
 import { StartWithWindows, type StartWithWindowsProps } from "./sections/Autostart";
 import { Brain } from "./sections/Brain";
 import { Google, type GoogleProps } from "./sections/Google";
-import { Gw2, type Gw2Props } from "./sections/Gw2";
+import type { Gw2Props } from "./sections/Gw2";
 import { HisFigure } from "./sections/HisFigure";
-import { HisSetup } from "./sections/HisSetup";
+import { HisData, HisDiscord, HisModels, readsHim } from "./sections/HisSetup";
 import { Hotkeys, type HotkeysProps } from "./sections/Hotkeys";
 import { Layout } from "./sections/Layout";
 import { ModelRows, type ModelRowsProps } from "./sections/Model";
@@ -55,6 +56,7 @@ import { CLICKS_DESC, QUIET_DESC, SHARING_DESC, SHARING_REFUSED, TOUR_DESC, hook
 import type { WizardStep } from "./firstRun";
 import { Wizard, type TourOffer } from "./Wizard";
 import { wearTheme } from "./wear";
+import { ONLY_HIS } from "./places";
 import { createGoing, Sections } from "./Rail";
 
 /** How long a tour asked for at the first run's end waits for him to be on
@@ -264,6 +266,8 @@ export function App(): JSX.Element {
   /** How far that brain is set up, for the first run: kept here, as his
    * models go on downloading whatever shows. */
   const setup = createSetup();
+  /** The sections on the page. */
+  const sections = createMemo(() => SECTIONS.filter((s) => hostsHim() || !ONLY_HIS.includes(s)));
   /** Where his brain answers: the one Fritz runs, else the settings'. */
   const brainUrl = () => (host()?.hosted ? host()!.url : null) ?? settings()?.brain.url ?? null;
   /** The primary monitor and the scene's cards, for Layout: read with the
@@ -290,6 +294,7 @@ export function App(): JSX.Element {
   /** The first run, shown in place of the sections; null until the shell
    * has said where to open, so neither view shows only to be replaced. */
   const [wizard, setWizard] = createSignal<boolean | null>(null);
+  readsHim(setup, () => (wizard() === false ? host() : null));
   /** It is the first run itself, not one replayed from About: where it
    * stands is kept, and a Fritz quit in the middle takes it up again. */
   const [first, setFirst] = createSignal(false);
@@ -677,7 +682,7 @@ export function App(): JSX.Element {
           />
         </Match>
         <Match when={wizard() === false}>
-          <Sections going={going}>
+          <Sections going={going} sections={sections()}>
             <Section id="fritz" line="Where he is" desc={here().line}>
               <Row
                 title={here().offerShow ? "Show him" : "Hide him"}
@@ -761,16 +766,17 @@ export function App(): JSX.Element {
               <ModelRows {...modelProps()} />
             </Section>
 
-            <Brain
-              {...brainProps()}
-              more={
-                <HisSetup
-                  setup={setup}
-                  brain={brainProps()}
-                  openDocuments={() => void attempt("open his documents", () => openFolder("documents"))}
-                />
-              }
-            />
+            <Brain {...brainProps()} more={<Show when={hostsHim()}><HisModels setup={setup} /></Show>} />
+
+            <AboutYou setup={setup} host={host()} gw2={gw2Props()} />
+
+            <Show when={hostsHim()}>
+              <HisData
+                setup={setup}
+                up={host()?.state === "running"}
+                openDocuments={() => void attempt("open his documents", () => openFolder("documents"))}
+              />
+            </Show>
 
             <Appearance
               theme={settings()?.theme ?? null}
@@ -790,7 +796,9 @@ export function App(): JSX.Element {
               reset={(name) => attempt("put that card back", async () => took(await unplaceWidget(name)))}
             />
 
-            <Gw2 {...gw2Props()} />
+            <Show when={hostsHim()}>
+              <HisDiscord setup={setup} brain={brainProps()} />
+            </Show>
 
             <Google {...googleProps()} />
 

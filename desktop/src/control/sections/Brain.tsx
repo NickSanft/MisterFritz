@@ -64,7 +64,7 @@ export interface BrainProps {
   reconnect(): void;
   /** Ask him something; whether the shell took it (if not, it says why). */
   ask(text: string): Promise<boolean>;
-  /** How the one Fritz runs is set up (HisSetup.tsx), under the rest. */
+  /** What the one Fritz runs thinks with (HisSetup.tsx), under the rest. */
   more?: JSX.Element;
 }
 
@@ -211,7 +211,7 @@ export function Brain(props: BrainProps): JSX.Element {
         <Show
           when={leaving() && hosted()}
           fallback={
-            <div ref={runs}>
+            <div ref={runs} class="runs">
               <WhereHeRuns
                 value={hosted() ? "fritz" : "mine"}
                 desc={hosted() ? RUNS_HERE : "Wherever you run it. The one Fritz can run here has a memory of its own."}

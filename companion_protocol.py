@@ -36,7 +36,7 @@ Where this differs from the plan's sketch, and why:
   from before the fields sends neither, so TypeScript has them optional
   (gen_protocol_ts's ADDED); and an act is any string there, since a desk
   that refused a later brain's new one would lose the notice with it.
-- gw2 and gw2_said (plan 15 G8) are Settings › Guild Wars 2: register a
+- gw2 and gw2_said (plan 15 G8) are Settings › About you's: register a
   key, see the one held, or forget it, answered under the same ask_id.
   They are not turns: nothing reaches the model, the history or a desk's
   card. A key is at most GW2_KEY_MAX characters (72, and white space a
@@ -85,7 +85,7 @@ MoodName = Literal["dry", "pleased", "alarmed", "weary"]
 ToolAct = Literal["read", "write", "watch", "conjure", "snap", "place"]
 # The most widgets one subscribe may name.
 WIDGETS_MAX = 8
-# What Settings › Guild Wars 2 asks of the brain (G8).
+# What Settings › About you asks of the brain about Guild Wars 2 (G8).
 Gw2Action = Literal["register", "status", "forget"]
 # A GW2 key is 72 characters; a paste may bring white space with it (as
 # Discord's form allows).
@@ -135,7 +135,7 @@ class Subscribe(BaseModel):
 
 
 class Gw2(BaseModel):
-    """Settings › Guild Wars 2 (G8): register `key` (register only, and
+    """Settings › About you (G8): register `key` (register only, and
     then required), or see or forget the key held for this desk's
     identity. Answered by a gw2_said with the same ask_id."""
     type: Literal["gw2"] = "gw2"

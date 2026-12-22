@@ -193,7 +193,7 @@ describe("the control window's wire", () => {
     expect(CMD.companionConnect).toBe(c.companionConnect.name);
     expect(CMD.companionSay).toBe(c.companionSay.name);
     expect(Object.keys(args.companionSay("good evening"))).toEqual(c.companionSay.args);
-    // Settings › Guild Wars 2 (G8): the key goes as null when there is none.
+    // Settings › About you (G8): the key goes as null when there is none.
     expect(CMD.gw2Ask).toBe(c.gw2Ask.name);
     expect(Object.keys(args.gw2Ask("status"))).toEqual(c.gw2Ask.args);
     expect(args.gw2Ask("status")).toEqual({ action: "status", key: null });
@@ -1057,6 +1057,11 @@ describe("what Settings › Hotkeys says", () => {
     expect(loFails, "--text-lo fails in all but one mood, which is why it changed").toBe(Object.keys(COMBOS).length - 1);
   });
 
+  it("keeps the lines of what he says of a Guild Wars 2 key", () => {
+    const css = readFileSync(fileURLToPath(new URL("./control.css", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
+    expect(css).toContain("\n.gw2-rows .row-desc {\n  white-space: pre-line;\n}");
+  });
+
   /** The first run's words: its step line in --text-mid (not the
    * eyebrow's --text-lo) on the page, the rail in --text-mid on
    * --surface-1, and the numbers and ticks in the text's colours on
@@ -1084,7 +1089,7 @@ describe("what Settings › Hotkeys says", () => {
   });
 });
 
-describe("Settings › Guild Wars 2's answer", () => {
+describe("Guild Wars 2's answer, for Settings › About you", () => {
   it("is the brain's words, whether it's on, and whether a key is held", () => {
     expect(parseGw2Answer({ text: "t", enabled: true, held: true })).toEqual({ text: "t", enabled: true, held: true });
     expect(parseGw2Answer({ text: "t", enabled: false, held: null })).toEqual({ text: "t", enabled: false, held: null });
@@ -1142,7 +1147,7 @@ describe("the control window's look", () => {
       expect(body, sel).toContain("outline-offset: 2px;");
     }
     // What going to a place puts the focus on.
-    for (const sel of [".section h2:focus-visible", ".part:focus-visible", ".row-title:focus-visible", ".figure-stage:focus-visible", "input.check:focus-visible", '.layout-slider input[type="range"]:focus-visible']) {
+    for (const sel of [".section h2:focus-visible", ".row-title:focus-visible", ".figure-stage:focus-visible", "input.check:focus-visible", '.layout-slider input[type="range"]:focus-visible']) {
       expect(bodyOf(CONTROL, sel), sel).toContain(RING);
     }
     expect(bodyOf(TOUR, ".tour-buttons button:focus-visible")).toContain(RING);

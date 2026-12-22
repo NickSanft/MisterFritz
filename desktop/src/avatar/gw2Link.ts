@@ -1,6 +1,6 @@
 /**
- * Settings › Guild Wars 2 (plan 15 G8), the avatar page's part: the page
- * holds the brain's session, so the shell hands it each request
+ * Settings › About you's Guild Wars 2 (plan 15 G8), the avatar page's part:
+ * the page holds the brain's session, so the shell hands it each request
  * (`companion:gw2`: `{id, action, key?}`) and the page answers the shell
  * once (`companion_gw2_answer`) with the brain's `gw2_said`, or why there
  * is none:

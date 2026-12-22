@@ -1,7 +1,8 @@
 /**
  * What is said of setting up a brain Fritz runs, in the first run's steps
- * and in Settings › Brain (sections/Models.tsx, Discord.tsx, You.tsx,
- * BringOver.tsx and HisSetup.tsx draw it): pure, so it is tested without a window.
+ * and in Settings › Brain, About you, Documents & data and Discord
+ * (sections/Models.tsx, Discord.tsx, You.tsx, BringOver.tsx and
+ * HisSetup.tsx draw it): pure, so it is tested without a window.
  */
 import {
   EYES, MINDS, MIND_NEEDS, needs, type Bot, type BringStatus, type Found, type Mind, type Place, type SetupModels, type SetupOllama,

@@ -107,9 +107,9 @@ pub const COMPANION_CONFIG_EVENT: &str = "companion:config";
 /// (`companion_take`), asks it only if the shell still waits for it, and
 /// answers `companion_said` with whether it went on.
 pub const COMPANION_SAY_EVENT: &str = "companion:say";
-/// Sent to the avatar's page with `{id, action, key?}`: Settings › Guild
-/// Wars 2 asks the brain to register a key, or to say or forget the one it
-/// holds (plan 15 G8). The page sends it on and answers
+/// Sent to the avatar's page with `{id, action, key?}`: Settings › About you
+/// asks the brain to register a Guild Wars 2 key, or to say or forget the
+/// one it holds (plan 15 G8). The page sends it on and answers
 /// `companion_gw2_answer` once, with the brain's words or why there are none.
 pub const COMPANION_GW2_EVENT: &str = "companion:gw2";
 /// Sent to the avatar's page with `{press}`, from the ears' own thread, as
@@ -1619,11 +1619,11 @@ const SHOW_SETTINGS_ENV: &str = "FRITZ_SHOW_SETTINGS";
 /// one, by its id.
 pub const CONTROL_SECTION_EVENT: &str = "control:section";
 /// The control window's sections, by the ids its page gives them, in order.
-pub const CONTROL_SECTIONS: [&str; 11] =
-    ["fritz", "hotkeys", "voice", "model", "brain", "appearance", "layout", "gw2", "google", "diagnostics", "about"];
+pub const CONTROL_SECTIONS: [&str; 13] = [
+    "fritz", "hotkeys", "voice", "model", "brain", "you", "data", "appearance", "layout", "discord", "google", "diagnostics", "about",
+];
 /// The places within them it can be opened at: a section's id and a word.
-pub const CONTROL_ANCHORS: [&str; 6] =
-    ["fritz-tour", "fritz-autostart", "brain-discord", "brain-you", "brain-gw2", "about-updates"];
+pub const CONTROL_ANCHORS: [&str; 3] = ["fritz-tour", "fritz-autostart", "about-updates"];
 /// What `control_opening` answers for the first run, which takes the
 /// control window's place of its sections.
 pub const CONTROL_WIZARD: &str = "wizard";
@@ -2335,13 +2335,13 @@ async fn companion_said(webview: tauri::Webview, id: u64, sent: bool) -> Result<
     Ok(())
 }
 
-// ── Settings › Guild Wars 2 (plan 15 G8) ────────────────────────────────
+// ── Settings › About you: Guild Wars 2 (plan 15 G8) ─────────────────
 
 /// The longest key Settings sends: the protocol's GW2_KEY_MAX (held to
 /// protocol.ts by a test). A key is 72 characters; a paste brings white
 /// space, which the brain takes out.
 const GW2_KEY_MAX: usize = 100;
-/// How long Settings › Guild Wars 2 waits for his page: the page waits 70
+/// How long Settings › About you waits for his page: the page waits 70
 /// seconds for the brain, which asks ArenaNet.
 const GW2_WAIT: Duration = Duration::from_secs(75);
 /// How long an answer his page sent as that wait ended is given to arrive.
@@ -2442,7 +2442,7 @@ fn gw2_outcome(answer: &serde_json::Value) -> Result<Gw2Said, &'static str> {
     }
 }
 
-/// Settings › Guild Wars 2: register a key, or see or forget the one his
+/// Settings › About you: register a Guild Wars 2 key, or see or forget the one his
 /// brain holds for this desk, through the avatar's page (it holds the
 /// session). Refused, with why, when his window is closed or the link isn't
 /// online. Logs the action and whether it was answered, never the key nor
@@ -2475,8 +2475,8 @@ async fn gw2_ask(app: AppHandle, webview: tauri::Webview, action: String, key: O
     stop_awaiting_gw2(id);
     let outcome = heard.as_ref().map_or(Err(GW2_UNSURE), gw2_outcome);
     match &outcome {
-        Ok(_) => tracing::info!("Settings › Guild Wars 2: {action} answered"),
-        Err(why) => tracing::warn!("Settings › Guild Wars 2: {action} not answered: {why}"),
+        Ok(_) => tracing::info!("Settings › About you: Guild Wars 2 {action} answered"),
+        Err(why) => tracing::warn!("Settings › About you: Guild Wars 2 {action} not answered: {why}"),
     }
     outcome.map_err(str::to_owned)
 }
@@ -4445,7 +4445,7 @@ mod tests {
         assert!(ts.contains(&format!("export const SAY_MAX_CHARS = {};", crate::companion::SAY_MAX_CHARS)));
     }
 
-    /// Settings › Guild Wars 2: what may be asked, as the protocol takes it.
+    /// Settings › About you, Guild Wars 2: what may be asked, as the protocol takes it.
     #[test]
     fn a_gw2_request_is_one_the_protocol_takes() {
         let ts = include_str!("../../src/shared/protocol.ts");

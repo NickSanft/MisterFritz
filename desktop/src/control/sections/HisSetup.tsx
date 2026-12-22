@@ -1,121 +1,163 @@
 /**
- * Settings › Brain, for the brain Fritz runs (plan 19, I5): what the first
- * run set up, to change at any time. His models and his bot are opened by
- * their rows, as each looks around when it shows: for Ollama, or with
- * Discord. His settings file, his documents and his panel are the owner's
- * to look into.
+ * What the first run set up for the brain Fritz runs (plan 19, I5), to
+ * change at any time: his models, in Settings › Brain, and the two sections
+ * only that brain has (plan 22, R29), Discord and Documents & data. His
+ * models and his bot are opened by their rows, as each looks around when it
+ * shows: for Ollama, or with Discord. His settings file, his documents and
+ * his panel are the owner's to look into.
  */
-import { createEffect, createMemo, createSignal, Match, on, Show, Switch, type JSX } from "solid-js";
-import { Row } from "../layout";
+import { createEffect, createMemo, createSignal, on, Show, type JSX } from "solid-js";
+import type { BrainHost } from "../api";
+import { Row, Section } from "../layout";
+import type { SetupStatus } from "../setup";
 import type { SetupStore } from "../setupStore";
 import { discordLine, modelsLine } from "../setupView";
 import type { BrainProps } from "./Brain";
 import { BringOver } from "./BringOver";
 import { Discord } from "./Discord";
 import { Models } from "./Models";
-import { You } from "./You";
 
-type Opened = "models" | "discord";
-
-export function HisSetup(props: {
-  setup: SetupStore;
-  brain: BrainProps;
-  /** Open the folder he looks for documents in. */
-  openDocuments(): void;
-}): JSX.Element {
-  const { setup } = props;
-  const runsHere = createMemo(() => props.brain.host?.available === true && props.brain.host.hosted);
+/** Reads how he is set up for the sections that show it: once Fritz runs
+ * him, and again once he has started with what was brought over, which is in
+ * its place then, and his. `host` is null while they don't show. */
+export function readsHim(setup: SetupStore, host: () => BrainHost | null): void {
+  const runsHere = createMemo(() => host()?.available === true && host()!.hosted);
   createEffect(() => {
     if (!runsHere()) return;
     void setup.read();
     void setup.readBring();
   });
-  const [opened, setOpened] = createSignal<Opened | null>(null);
+  const up = createMemo(() => host()?.state === "running");
+  createEffect(on(up, (is) => void (is && runsHere() && setup.bring()?.brought && setup.read())));
+}
+
+/** A row that says how a part of him is set up, and opens what changes it. */
+function Opens(props: {
+  setup: SetupStore;
+  title: string;
+  desc(status: SetupStatus): string;
+  /** The button's name to a screen reader. */
+  label: string;
+  open: boolean;
+  set(open: boolean): void;
+}): JSX.Element {
+  return (
+    <Show when={props.setup.status()} fallback={<Row title={props.title} desc="Looking…" alert={props.setup.unread()} />}>
+      {(status) => (
+        <Row title={props.title} desc={props.desc(status())}>
+          <button
+            type="button"
+            class="btn btn-secondary"
+            aria-expanded={props.open}
+            aria-label={props.label}
+            onClick={() => props.set(!props.open)}
+          >
+            {props.open ? "Done" : "Change"}
+          </button>
+        </Row>
+      )}
+    </Show>
+  );
+}
+
+/** Under Settings › Brain's own rows: what he thinks with. */
+export function HisModels(props: { setup: SetupStore }): JSX.Element {
+  const [open, setOpen] = createSignal(false);
+  return (
+    <>
+      <div class="panel">
+        <Opens
+          setup={props.setup}
+          title="His models"
+          desc={(s) => modelsLine(s, props.setup.models())}
+          label="Change his models"
+          open={open()}
+          set={setOpen}
+        />
+      </div>
+      <Show when={open()}>
+        <Models setup={props.setup} />
+      </Show>
+    </>
+  );
+}
+
+/** Settings › Discord. */
+export function HisDiscord(props: { setup: SetupStore; brain: BrainProps }): JSX.Element {
+  const [open, setOpen] = createSignal(false);
+  return (
+    <Section
+      id="discord"
+      line="Where else he answers"
+      desc="With a bot of his own he answers on Discord too. Without one he is on your desktop alone, and his recurring schedules don't run."
+      more={
+        <Show when={open()}>
+          <Discord setup={props.setup} brain={props.brain} />
+        </Show>
+      }
+    >
+      <Opens setup={props.setup} title="His bot" desc={discordLine} label="Change how he is on Discord" open={open()} set={setOpen} />
+    </Section>
+  );
+}
+
+/** Settings › Documents & data. */
+export function HisData(props: {
+  setup: SetupStore;
+  /** He is running: his panel is only there then. */
+  up: boolean;
+  /** Open the folder he looks for documents in. */
+  openDocuments(): void;
+}): JSX.Element {
   /** Why his file or his panel didn't open. */
   const [refused, setRefused] = createSignal<{ what: "file" | "panel"; why: string } | null>(null);
   const why = (what: string) => (refused()?.what === what ? refused()!.why : null);
   const open = async (what: "file" | "panel"): Promise<void> => {
     setRefused(null);
-    const no = await (what === "file" ? setup.openSettings() : setup.openPanel());
+    const no = await (what === "file" ? props.setup.openSettings() : props.setup.openPanel());
     if (no) setRefused({ what, why: no });
   };
-  const up = createMemo(() => props.brain.host?.state === "running");
-  // What was brought over is in its place, and his, once he has started.
-  createEffect(on(up, (is) => void (is && runsHere() && setup.bring()?.brought && setup.read()), { defer: true }));
-  const Opener = (its: { what: Opened; label: string }) => (
-    <button
-      type="button"
-      class="btn btn-secondary"
-      aria-expanded={opened() === its.what}
-      aria-label={its.label}
-      onClick={() => setOpened(opened() === its.what ? null : its.what)}
-    >
-      {opened() === its.what ? "Done" : "Change"}
-    </button>
-  );
-
   return (
-    <Show when={runsHere()}>
-      <h3 class="part">What he has</h3>
-      <div class="panel">
-        <Show when={setup.status()} fallback={<Row title="How he is set up" desc="Looking…" alert={setup.unread()} />}>
-          {(status) => (
-            <>
-              <Row title="His models" desc={modelsLine(status(), setup.models())}>
-                <Opener what="models" label="Change his models" />
-              </Row>
-              <Row id="brain-discord" title="Discord" desc={discordLine(status())}>
-                <Opener what="discord" label="Change how he is on Discord" />
-              </Row>
-            </>
-          )}
-        </Show>
-      </div>
-      <Switch>
-        <Match when={opened() === "models"}>
-          <Models setup={setup} />
-        </Match>
-        <Match when={opened() === "discord"}>
-          <Discord setup={setup} brain={props.brain} />
-        </Match>
-      </Switch>
-      <h3 class="part" id="brain-you" tabindex="-1">What he knows of you</h3>
-      <p class="part-desc">Each is kept as you choose it, and he starts again with it, which takes a few seconds.</p>
-      <You setup={setup} keyGoes="Settings › Guild Wars 2 takes it." host={props.brain.host} />
-      <h3 class="part">His things</h3>
-      <div class="panel">
-        <Row title="His documents" desc="What you put in this folder, he reads, and can find again when you ask.">
-          <button type="button" class="btn btn-secondary" aria-label="Open his documents" onClick={() => props.openDocuments()}>
-            Open
-          </button>
-        </Row>
-        <Row
-          title="His panel"
-          desc="His documents, his schedules and the people he knows, in your browser. It asks for a password: Fritz copies it, so paste it there. Any name will do."
-          alert={why("panel")}
+    <Section
+      id="data"
+      line="What he reads, and what he keeps"
+      desc="All of it stays on this PC."
+      more={
+        <>
+          <h3 class="part">If you ran him yourself before</h3>
+          <BringOver setup={props.setup} />
+        </>
+      }
+    >
+      <Row title="His documents" desc="What you put in this folder, he reads, and can find again when you ask.">
+        <button type="button" class="btn btn-secondary" aria-label="Open his documents" onClick={() => props.openDocuments()}>
+          Open
+        </button>
+      </Row>
+      <Row
+        title="His panel"
+        desc="His documents, his schedules and the people he knows, in your browser. It asks for a password: Fritz copies it, so paste it there. Any name will do."
+        alert={why("panel")}
+      >
+        <button
+          type="button"
+          class="btn btn-secondary"
+          aria-label="Open his panel"
+          aria-disabled={!props.up || undefined}
+          onClick={() => props.up && void open("panel")}
         >
-          <button
-            type="button"
-            class="btn btn-secondary"
-            aria-label="Open his panel"
-            aria-disabled={!up() || undefined}
-            onClick={() => up() && void open("panel")}
-          >
-            Open
-          </button>
-        </Row>
-        <Row
-          title="His settings file"
-          desc="Everything else, by the names in the README. Save it, then press Restart above: he reads it as he starts."
-          alert={why("file")}
-        >
-          <button type="button" class="btn btn-secondary" aria-label="Open his settings file" onClick={() => void open("file")}>
-            Open
-          </button>
-        </Row>
-      </div>
-      <h3 class="part">If you ran him yourself before</h3>
-      <BringOver setup={setup} />
-    </Show>
+          Open
+        </button>
+      </Row>
+      <Row
+        title="His settings file"
+        desc="Everything else, by the names in the README. Save it, then press Restart in Settings › Brain: he reads it as he starts."
+        alert={why("file")}
+      >
+        <button type="button" class="btn btn-secondary" aria-label="Open his settings file" onClick={() => void open("file")}>
+          Open
+        </button>
+      </Row>
+    </Section>
   );
 }

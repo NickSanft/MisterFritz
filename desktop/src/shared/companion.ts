@@ -25,7 +25,7 @@
  *   avatar page on each welcome whose brain offers them
  *   (src/avatar/widgetLink.ts).
  *
- * - Settings › Guild Wars 2 (`gw2`, plan 15 G8) goes to any brain online;
+ * - Settings › About you (`gw2`, plan 15 G8) goes to any brain online;
  *   a key, only over a private link (`privateUrl`: wss://, or a brain on
  *   this PC), so it never crosses a network in the clear. The brain checks
  *   too, but by then a key would have crossed it.
@@ -360,7 +360,7 @@ export class CompanionClient {
     return this.send(subscribeFrame(widgets));
   }
 
-  /** Settings › Guild Wars 2: ask the brain to register `key` (register
+  /** Settings › About you: ask the brain to register the GW2 `key` (register
    * only), or to say or forget the key it holds; it answers with a
    * `gw2_said` under `askId`. A key goes only over a private link
    * (`privateUrl` of the brain's address), whatever the brain would say. */

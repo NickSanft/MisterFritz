@@ -5,9 +5,10 @@ import fixture from "../../avatar/wire.fixture.json";
 import { parseStatus } from "../../avatar/status";
 import type { LinkStatus } from "../../shared/companion";
 import { parseBrainHost } from "../api";
+import { Goes } from "../layout";
 import { BRING, DONE, fakeSetup, STATUS } from "../setupFake";
 import type { BrainProps } from "./Brain";
-import { HisSetup } from "./HisSetup";
+import { HisData, HisDiscord, HisModels, readsHim } from "./HisSetup";
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const { none, running, failed } = fixture.brainHostSamples;
@@ -15,6 +16,7 @@ const HIS = parseBrainHost(running)!;
 const DOWN = parseBrainHost(failed)!;
 const MINE = parseBrainHost({ ...none, available: true })!;
 
+/** His parts, as Settings has them, but for what is between them. */
 function mount(first: typeof HIS | null = HIS, more: Parameters<typeof fakeSetup>[0] = {}) {
   const setup = fakeSetup(more);
   const [host, setHost] = createSignal(first);
@@ -31,26 +33,35 @@ function mount(first: typeof HIS | null = HIS, more: Parameters<typeof fakeSetup
     restart: vi.fn(),
   };
   const openDocuments = vi.fn();
-  const view = render(() => <HisSetup setup={setup.store} brain={brain} openDocuments={openDocuments} />);
+  const go = vi.fn();
+  const view = render(() => {
+    readsHim(setup.store, host);
+    return (
+      <Goes.Provider value={go}>
+        <HisModels setup={setup.store} />
+        <HisData setup={setup.store} up={host()?.state === "running"} openDocuments={openDocuments} />
+        <HisDiscord setup={setup.store} brain={brain} />
+      </Goes.Provider>
+    );
+  });
   const button = (name: string) => view.getByRole("button", { name }) as HTMLButtonElement;
-  return { view, ...setup, setHost, openDocuments, button };
+  return { view, ...setup, setHost, openDocuments, go, button };
 }
 
-describe("Settings › Brain, for the one Fritz runs", () => {
-  it("shows nothing for a brain of the owner's, and reads nothing", async () => {
+describe("reading how the brain Fritz runs is set up", () => {
+  it("reads nothing for a brain of the owner's", async () => {
     for (const host of [null, MINE, parseBrainHost(none)!]) {
       const { view, store } = mount(host);
-      expect(view.container).toBeEmptyDOMElement();
       await settle();
       expect(store.read).not.toHaveBeenCalled();
+      expect(store.readBring).not.toHaveBeenCalled();
       view.unmount();
     }
   });
 
-  it("reads how he is set up once he is run here, and not at each thing he says", async () => {
-    const { view, store, setHost } = mount(MINE);
+  it("reads it once he is run here, and not at each thing he says", async () => {
+    const { store, setHost } = mount(MINE);
     setHost(HIS);
-    expect(view.getByText("What he knows of you")).toBeInTheDocument();
     expect(store.read).toHaveBeenCalledTimes(1);
     setHost({ ...HIS, lines: ["said"] });
     setHost(DOWN);
@@ -59,7 +70,7 @@ describe("Settings › Brain, for the one Fritz runs", () => {
     expect(store.check).not.toHaveBeenCalled();
   });
 
-  it("reads how he is set up again once he has started with what was brought over", () => {
+  it("reads it again once he has started with what was brought over", () => {
     const { view, store, setHost, setBring } = mount();
     expect(store.readBring).toHaveBeenCalledTimes(1);
     expect(view.getByText("Bring over what he knows")).toBeInTheDocument();
@@ -74,41 +85,43 @@ describe("Settings › Brain, for the one Fritz runs", () => {
     expect(store.read).toHaveBeenCalledTimes(2);
   });
 
-  it("says why when that can't be read", () => {
+  it("says why when that can't be read, on each row that waits for it", () => {
     const { view, setUnread } = mount(HIS, { status: null });
-    expect(view.getByText("Looking…")).toBeInTheDocument();
+    expect(view.getAllByText("Looking…").map((d) => d.closest(".row")!.querySelector(".row-title")!.textContent)).toEqual(["His models", "His bot"]);
     setUnread("His settings can't be read.");
-    expect(view.getAllByRole("alert")[0]).toHaveTextContent("His settings can't be read.");
+    expect(view.getAllByRole("alert").map((a) => a.textContent)).toEqual(["His settings can't be read.", "His settings can't be read."]);
   });
+});
 
-  it("opens his models and his bot one at a time, and looks around only then", async () => {
+describe("his models and his bot, in Settings", () => {
+  it("opens each on a press, and looks around only then", async () => {
     const { view, store, button } = mount(HIS, { status: DONE });
     expect(view.getByText("He thinks with gpt-oss.")).toBeInTheDocument();
     expect(view.getByText(`His bot there is ${DONE.bot!.bot}.`)).toBeInTheDocument();
     const models = () => button("Change his models");
     const discord = () => button("Change how he is on Discord");
     expect([models(), discord()].map((b) => [b.textContent, b.getAttribute("aria-expanded")])).toEqual([["Change", "false"], ["Change", "false"]]);
+    expect(store.look).not.toHaveBeenCalled();
     fireEvent.click(models());
     await settle();
     expect(store.look).toHaveBeenCalledTimes(1);
     expect(view.getByText("Ollama is running")).toBeInTheDocument();
     expect([models().textContent, models().getAttribute("aria-expanded")]).toEqual(["Done", "true"]);
+    // In a section of its own now, his bot leaves them open.
     fireEvent.click(discord());
     await settle();
-    expect(view.queryByText("Ollama is running")).toBeNull();
-    expect(view.getByText("Add him to a server")).toBeInTheDocument();
-    expect([models().textContent, discord().textContent]).toEqual(["Change", "Done"]);
+    expect(view.getByText("Add him to a server").closest("section")!.id).toBe("discord");
+    expect(view.getByText("Ollama is running")).toBeInTheDocument();
+    fireEvent.click(models());
     fireEvent.click(discord());
+    expect(view.queryByText("Ollama is running")).toBeNull();
     expect(view.queryByText("Add him to a server")).toBeNull();
+    // A panel stands in none.
+    expect(view.container.querySelector(".panel .panel")).toBeNull();
   });
+});
 
-  it("has his owner's rows, with the key's own section named", () => {
-    const { view, store } = mount();
-    expect(view.getByText(/Settings › Guild Wars 2 takes it\./)).toBeInTheDocument();
-    fireEvent.click(view.getByRole("switch", { name: "You play Guild Wars 2" }));
-    expect(store.choose.mock.calls).toEqual([[{ gw2: true }]]);
-  });
-
+describe("Settings › Documents & data", () => {
   it("opens his documents, his settings file and his panel, each saying its own refusal", async () => {
     const { view, store, openDocuments, button } = mount(HIS, { status: STATUS });
     const alerts = () => view.queryAllByRole("alert").map((a) => [a.closest(".row")!.querySelector(".row-title")!.textContent, a.textContent]);
@@ -126,6 +139,14 @@ describe("Settings › Brain, for the one Fritz runs", () => {
     await settle();
     expect(alerts()).toEqual([]);
     expect([store.openSettings.mock.calls.length, store.openPanel.mock.calls.length]).toEqual([1, 2]);
+  });
+
+  it("has a way to the Restart that has him read his settings file", () => {
+    const { button, go } = mount();
+    const way = button("Settings › Brain");
+    expect(way.closest(".row")!.querySelector(".row-title")).toHaveTextContent("His settings file");
+    fireEvent.click(way);
+    expect(go.mock.calls).toEqual([["brain"]]);
   });
 
   it("opens his panel only while he runs, for there is none otherwise", async () => {

@@ -48,8 +48,8 @@ const INTROS: Record<WizardStep, string> = {
   brain: "Paste the COMPANION_TOKEN from his brain's .env, and he connects. Then try him with a question.",
   models: "He thinks with models that Ollama runs, on this PC unless you have pointed him at another, and not with a company's. They are large: go on with the rest while they come.",
   discord: "If you want him to be. With a bot of his own he answers on Discord too. Without one he is on your desktop alone, and his recurring schedules don't run.",
-  you: "Each is kept as you choose it, and he starts again with it, which takes a few seconds. Settings › Brain has these too.",
-  gw2: "With a key you make, he looks at your account when you ask about it. You can also give him one later, in Settings › Guild Wars 2.",
+  you: "Each is kept as you choose it, and he starts again with it, which takes a few seconds. Settings › About you has these too.",
+  gw2: "With a key you make, he looks at your account when you ask about it. You can also give him one later, in Settings › About you.",
   look: "He has a body of his own. To dress him in a model of yours instead, put it in his folder.",
   keys: "These work in every app. Change any now, or later in Settings.",
   ready: "Summon him, and he appears on your desktop. Anything below that isn't ready yet can be seen to in Settings.",
@@ -306,7 +306,9 @@ export function Wizard(props: WizardProps): JSX.Element {
               <Discord setup={props.setup} brain={props.brain} />
             </Match>
             <Match when={step() === "you"}>
-              <You setup={props.setup} keyGoes="The next step takes it." />
+              <div class="panel">
+                <You setup={props.setup} keyGoes="The next step takes it." />
+              </div>
               <div class="panel">
                 {/* Started again with each, he may say here that he can't. */}
                 <HowHeStands {...props.brain} />

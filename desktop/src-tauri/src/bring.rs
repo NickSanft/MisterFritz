@@ -30,7 +30,7 @@ use crate::settings;
 use crate::setup::{self, Failed, Steps};
 use crate::voice_fetch::rename;
 
-/// What Settings › Brain hears while he is brought over, and at its end: a
+/// What Settings › Documents & data hears while he is brought over, and at its end: a
 /// [`Status`], to the control window alone.
 pub const STATUS_EVENT: &str = "bring:status";
 

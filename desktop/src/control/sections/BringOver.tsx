@@ -1,6 +1,6 @@
 /**
- * Settings › Brain's *Bring over what he knows* (plan 19, I7): from the
- * folder the owner ran him from before, to the brain Fritz runs. The owner
+ * Settings › Documents & data's *Bring over what he knows* (plan 19, I7;
+ * plan 22, R29): from the folder the owner ran him from before, to the brain Fritz runs. The owner
  * chooses it in Windows' own window; what is there, and what becomes of what
  * he knows here, is said before anything is copied. The copying is the
  * shell's, and goes on whichever page shows (setupStore.ts).

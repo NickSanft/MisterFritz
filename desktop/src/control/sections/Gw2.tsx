@@ -1,8 +1,8 @@
 /**
- * Settings › Guild Wars 2 (plan 15 G8): the API key he reads the owner's
- * Guild Wars 2 account with. Each request goes to his brain through his
- * window (the shell's `gw2_ask`); a key goes only over a private link, a
- * brain on this PC or wss://, so the form never offers to send one
+ * Guild Wars 2, in Settings › About you (plan 15 G8; plan 22, R29): the API
+ * key he reads the owner's account with. Each request goes to his brain
+ * through his window (the shell's `gw2_ask`); a key goes only over a private
+ * link, a brain on this PC or wss://, so the form never offers to send one
  * elsewhere (and his page refuses it there too). The field is cleared once
  * a key is sent, whatever the answer: nothing of it is kept here. What he
  * holds is asked once he's connected, each time he connects again, and is
@@ -13,7 +13,7 @@ import { createEffect, createMemo, createSignal, on, Show, type JSX } from "soli
 import { privateUrl, type LinkStatus } from "../../shared/companion";
 import { GW2_KEY_MAX, type Gw2Action } from "../../shared/protocol";
 import type { Gw2Answer } from "../api";
-import { Confirm, Row, Section } from "../layout";
+import { Confirm, Row } from "../layout";
 import { GW2_PERMISSIONS } from "../setup";
 
 /** A Guild Wars 2 API key, its white space aside: 8-4-4-4-20-4-4-4-12 hex
@@ -32,21 +32,10 @@ export interface Gw2Props {
   /** `brain.url` in the settings; null before they are read. */
   url: string | null;
   link: LinkStatus | null;
-  /** His brain is the one Fritz runs, so Settings › Brain can turn it on. */
+  /** His brain is the one Fritz runs, so *You play Guild Wars 2* turns it
+   * on: off meanwhile, he is starting again, and will take a key. */
   hosted?: boolean;
   ask(action: Gw2Action, key?: string): Promise<Gw2Result>;
-}
-
-export function Gw2(props: Gw2Props): JSX.Element {
-  return (
-    <Section
-      id="gw2"
-      line="Your account, when you ask"
-      desc="With an API key of yours, he reads your Guild Wars 2 account when you ask about it. The key stays with his brain: only its last four characters are ever shown."
-    >
-      <Gw2Rows {...props} />
-    </Section>
-  );
 }
 
 /** The first run's step: how a key is made, then the rows that take it. */
@@ -76,7 +65,7 @@ export function Gw2Step(props: Gw2Props & { openPage(): Promise<string | null> }
   );
 }
 
-function Gw2Rows(props: Gw2Props): JSX.Element {
+export function Gw2Rows(props: Gw2Props): JSX.Element {
   const [key, setKey] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [answer, setAnswer] = createSignal<Gw2Answer | null>(null);
@@ -92,19 +81,25 @@ function Gw2Rows(props: Gw2Props): JSX.Element {
   const privateLink = () => props.url !== null && privateUrl(props.url);
   /** Off on his brain, once it has said so. */
   const off = () => answer()?.enabled === false;
+  /** Off on a brain of the owner's, there is nothing to do here about it:
+   * what it said is all there is. */
+  const takesKeys = createMemo(() => !off() || props.hosted === true);
   /** No key goes from here: off on his brain, or a link that isn't private. */
   const fieldDisabled = createMemo(() => off() || (props.url !== null && !privateLink()));
   const registrable = () => online() && privateLink() && !off() && looksLikeAKey(key()) && !busy();
   const forgettable = () => online() && !off() && answer()?.held !== false && !busy();
 
-  const run = async (action: Gw2Action, k?: string): Promise<void> => {
+  /** `unasked`, it wasn't the owner's press: if it fails as he goes (to
+   * start again with what was just chosen, say), he is asked again once he
+   * is back, and the row says so meanwhile. */
+  const run = async (action: Gw2Action, k?: string, unasked = false): Promise<void> => {
     if (busy()) return;
     setBusy(true);
     setWhy(null);
     try {
       const got = await props.ask(action, k);
       if ("ok" in got) setAnswer(got.ok);
-      else setWhy(got.why);
+      else if (!unasked || online()) setWhy(got.why);
     } finally {
       setBusy(false);
     }
@@ -121,7 +116,7 @@ function Gw2Rows(props: Gw2Props): JSX.Element {
   // What he holds, once he's connected, and each time he connects again.
   createEffect(
     on(online, (now) => {
-      if (now) void run("status");
+      if (now) void run("status", undefined, true);
     }),
   );
 
@@ -133,18 +128,18 @@ function Gw2Rows(props: Gw2Props): JSX.Element {
     }),
   );
 
+  // The question went with its row: it isn't there when that comes back.
+  createEffect(() => void (off() && setForgetting(false)));
+
   const heldDesc = () => {
     const said = answer();
+    if (off() && props.hosted) return "Once he has started again with Guild Wars 2 on, he'll say.";
     if (said) return said.text;
     if (busy()) return "Asking him…";
     return online() ? "Press Check to ask him." : "Once he's connected, he'll say.";
   };
   const keyDesc = () => {
-    if (off()) {
-      return props.hosted
-        ? "He takes no key while Settings › Brain › You play Guild Wars 2 is off."
-        : "Guild Wars 2 is off on his brain (GW2_ENABLED), so he takes no key.";
-    }
+    if (off()) return "He takes one once he has started again with Guild Wars 2 on.";
     if (props.url !== null && !privateLink()) {
       return "His brain is on another machine and the link isn't encrypted (wss://), so a key isn't sent from here. Register it on Discord with /gw2 register instead.";
     }
@@ -164,68 +159,70 @@ function Gw2Rows(props: Gw2Props): JSX.Element {
           Check
         </button>
       </Row>
-      <Row title="Give him a key" desc={keyDesc()}>
-        <div class="row-line">
-          <input
-            ref={keyField}
-            type="password"
-            class="field mono gw2-key"
-            value={key()}
-            placeholder="Paste your API key"
-            aria-label="Your Guild Wars 2 API key"
-            maxLength={GW2_KEY_MAX}
-            spellcheck={false}
-            autocomplete="off"
-            disabled={fieldDisabled()}
-            onInput={(e) => setKey(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                void register();
-              }
+      <Show when={takesKeys()}>
+        <Row title="Give him a key" desc={keyDesc()}>
+          <div class="row-line">
+            <input
+              ref={keyField}
+              type="password"
+              class="field mono gw2-key"
+              value={key()}
+              placeholder="Paste your API key"
+              aria-label="Your Guild Wars 2 API key"
+              maxLength={GW2_KEY_MAX}
+              spellcheck={false}
+              autocomplete="off"
+              disabled={fieldDisabled()}
+              onInput={(e) => setKey(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void register();
+                }
+              }}
+            />
+            <button type="button" class="btn btn-secondary" disabled={!registrable()} onClick={() => void register()}>
+              Register
+            </button>
+          </div>
+        </Row>
+        <Show
+          when={forgetting()}
+          fallback={
+            <Row
+              title="Forget it"
+              desc="He deletes the key he holds. Only deleting it at account.arena.net/applications revokes it."
+            >
+              <button
+                ref={forgetButton}
+                type="button"
+                class="btn btn-danger"
+                disabled={!forgettable()}
+                onClick={() => forgettable() && setForgetting(true)}
+              >
+                Forget
+              </button>
+            </Row>
+          }
+        >
+          <Confirm
+            title="Forget your key?"
+            desc="He deletes the key he holds, and can't look at your account until you give him one again. Only deleting it at account.arena.net/applications revokes it."
+            keep="Keep it"
+            act="Forget"
+            danger
+            onKeep={() => {
+              setForgetting(false);
+              forgetButton?.focus();
+            }}
+            onAct={() => {
+              setForgetting(false);
+              // Where a key goes next, while he forgets this one.
+              keyField?.focus();
+              if (forgettable()) void run("forget");
             }}
           />
-          <button type="button" class="btn btn-secondary" disabled={!registrable()} onClick={() => void register()}>
-            Register
-          </button>
-        </div>
-      </Row>
-      <Show
-        when={forgetting()}
-        fallback={
-          <Row
-            title="Forget it"
-            desc="He deletes the key he holds. Only deleting it at account.arena.net/applications revokes it."
-          >
-            <button
-              ref={forgetButton}
-              type="button"
-              class="btn btn-danger"
-              disabled={!forgettable()}
-              onClick={() => forgettable() && setForgetting(true)}
-            >
-              Forget
-            </button>
-          </Row>
-        }
-      >
-        <Confirm
-          title="Forget your key?"
-          desc="He deletes the key he holds, and can't look at your account until you give him one again. Only deleting it at account.arena.net/applications revokes it."
-          keep="Keep it"
-          act="Forget"
-          danger
-          onKeep={() => {
-            setForgetting(false);
-            forgetButton?.focus();
-          }}
-          onAct={() => {
-            setForgetting(false);
-            // Where a key goes next, while he forgets this one.
-            keyField?.focus();
-            if (forgettable()) void run("forget");
-          }}
-        />
+        </Show>
       </Show>
     </>
   );

@@ -9,7 +9,7 @@ import { winNamed } from "../shared/keys";
 import { HOST_TITLES, connectionLines, type ConnectionLines } from "../shared/link";
 
 /** Whether the brain's address is this PC (a loopback host): shared/companion's,
- * beside privateUrl, which Settings › Guild Wars 2 asks. */
+ * beside privateUrl, which Settings › About you asks. */
 export { onThisPc } from "../shared/companion";
 
 /** What his quiet does, and where the owner asks for it themself (R16). */

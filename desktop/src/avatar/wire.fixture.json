@@ -972,9 +972,11 @@
     "voice",
     "model",
     "brain",
+    "you",
+    "data",
     "appearance",
     "layout",
-    "gw2",
+    "discord",
     "google",
     "diagnostics",
     "about"
@@ -982,9 +984,6 @@
   "controlAnchors": [
     "fritz-tour",
     "fritz-autostart",
-    "brain-discord",
-    "brain-you",
-    "brain-gw2",
     "about-updates"
   ],
   "widgetLayout": {

@@ -92,7 +92,7 @@ to every desk connected as its owner (scheduler.CompanionSink), as a
 `reminder` frame with its id and what Fritz said; from the scheduler's loop
 to each session's own.
 
-Settings › Guild Wars 2 (plan 15 G8): a `gw2` registers a key, or sees or
+Settings › About you (plan 15 G8): a `gw2` registers a GW2 key, or sees or
 forgets the one held, for the desk's own id as typed, as Discord's /gw2
 register, status and forget hand the store theirs (so a desk linked by
 IDENTITY_LINKS finds its primary's key). It is answered by a `gw2_said`, on
@@ -270,7 +270,7 @@ class _Session:
         # The widgets it asked for (`subscribe`), and the tasks feeding them.
         self.widgets: frozenset[str] = frozenset()
         self.feed: list[asyncio.Task] = []
-        # Settings › Guild Wars 2 (G8): whether a key may come over this
+        # Settings › About you (G8): whether a key may come over this
         # connection, and whether a request of its is still being answered.
         self.private = _private_link(ws)
         self.gw2_busy = False
@@ -567,10 +567,10 @@ async def _send_widget(session: _Session, name: str) -> None:
         session.send(Widget(name=name, payload=payload.model_dump(mode="json"), ttl_s=ttl_s))
 
 
-# ── Settings › Guild Wars 2 (plan 15 G8) ─────────────────────────────────────
+# ── Settings › About you: Guild Wars 2 (plan 15 G8) ──────────────────────────
 
 # How a key is registered again, as the form's answers say it.
-GW2_AGAIN = "Settings › Guild Wars 2"
+GW2_AGAIN = "Settings › About you"
 _COPY_GW2_OFF = "Guild Wars 2 is off on my side (GW2_ENABLED), so I keep no key here."
 _COPY_GW2_BUSY = "One moment: I am still at your last Guild Wars 2 request."
 _COPY_GW2_NOT_PRIVATE = ("I take a key only over a private link: from a desk on the machine I run "
@@ -601,7 +601,7 @@ def _private_link(ws: WebSocket) -> bool:
 
 
 def _gw2(session: _Session, frame: Gw2) -> None:
-    """Settings › Guild Wars 2 asks something: answered on the pool, one at a
+    """Settings › About you asks something: answered on the pool, one at a
     time per desk, since registering asks ArenaNet."""
     if session.gw2_busy:
         session.send(Gw2Said(ask_id=frame.ask_id, text=_COPY_GW2_BUSY,

@@ -112,11 +112,11 @@ export type Folder = "logs" | "avatar" | "brain" | "documents";
 
 /** The window's sections, by their ids, in order (the shell's
  * CONTROL_SECTIONS; the fixture holds both). */
-export const SECTIONS = ["fritz", "hotkeys", "voice", "model", "brain", "appearance", "layout", "gw2", "google", "diagnostics", "about"] as const;
+export const SECTIONS = ["fritz", "hotkeys", "voice", "model", "brain", "you", "data", "appearance", "layout", "discord", "google", "diagnostics", "about"] as const;
 export type SectionId = (typeof SECTIONS)[number];
 /** The places within them (the shell's CONTROL_ANCHORS), each its section's
  * id and a word. */
-export const ANCHORS = ["fritz-tour", "fritz-autostart", "brain-discord", "brain-you", "brain-gw2", "about-updates"] as const;
+export const ANCHORS = ["fritz-tour", "fritz-autostart", "about-updates"] as const;
 export type AnchorId = (typeof ANCHORS)[number];
 /** Somewhere in Settings: a section, or a place in one. */
 export type Spot = SectionId | AnchorId;
@@ -866,7 +866,7 @@ export async function companionSay(text: string): Promise<void> {
   await invoke(CMD.companionSay, args.companionSay(text));
 }
 
-/** The brain's answer to Settings › Guild Wars 2: its words, whether Guild
+/** The brain's answer to Settings › About you: its words, whether Guild
  * Wars 2 is on there, and whether it holds a key for this desk now (null:
  * it couldn't tell). */
 export interface Gw2Answer {

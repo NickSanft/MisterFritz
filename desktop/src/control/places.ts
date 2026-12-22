@@ -15,32 +15,35 @@ export const NAMED: Record<SectionId, { name: string; sigil: SigilName }> = {
   voice: { name: "Voice", sigil: "speaking" },
   model: { name: "Model", sigil: "image" },
   brain: { name: "Brain", sigil: "link" },
+  you: { name: "About you", sigil: "badge" },
+  data: { name: "Documents & data", sigil: "folder" },
   appearance: { name: "Appearance", sigil: "eye" },
   layout: { name: "Layout", sigil: "screen" },
-  gw2: { name: "Guild Wars 2", sigil: "shield" },
+  discord: { name: "Discord", sigil: "chat" },
   google: { name: "Google", sigil: "inbox" },
   diagnostics: { name: "Diagnostics", sigil: "search" },
   about: { name: "About", sigil: "info" },
 };
 
-/** The places within a section, by the words on the row or heading there. */
+/** The places within a section, by the words on the row there. */
 export const WITHIN: Record<AnchorId, string> = {
   "fritz-tour": "Give a tour",
   "fritz-autostart": "Start with Windows",
-  "brain-discord": "Discord",
-  "brain-you": "What he knows of you",
-  "brain-gw2": "You play Guild Wars 2",
   "about-updates": "Newer versions",
 };
 
 /** The list's groups: the page's sections, in the page's order. */
 export const GROUPS: readonly { name: string; sections: readonly SectionId[] }[] = [
   { name: "Him", sections: ["fritz", "hotkeys", "voice", "model"] },
-  { name: "His brain", sections: ["brain"] },
+  { name: "His brain", sections: ["brain", "you", "data"] },
   { name: "The desk", sections: ["appearance", "layout"] },
-  { name: "Connections", sections: ["gw2", "google"] },
+  { name: "Connections", sections: ["discord", "google"] },
   { name: "The app", sections: ["diagnostics", "about"] },
 ];
+
+/** The sections only the brain Fritz runs has: one of the owner's own has
+ * these in its .env and its folder, which aren't Fritz's to change. */
+export const ONLY_HIS: readonly SectionId[] = ["data", "discord"];
 
 /** The section a place is in, itself if it is one. */
 export function sectionOf(at: Spot): SectionId {

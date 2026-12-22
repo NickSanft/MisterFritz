@@ -5,11 +5,11 @@ import fixture from "../../avatar/wire.fixture.json";
 import type { LinkStatus } from "../../shared/companion";
 import { GW2_KEY_MAX } from "../../shared/protocol";
 import type { Gw2Answer } from "../api";
-import { Gw2, Gw2Step, GW2_KEY_SHAPE, looksLikeAKey, type Gw2Props, type Gw2Result } from "./Gw2";
+import { Gw2Rows, Gw2Step, GW2_KEY_SHAPE, looksLikeAKey, type Gw2Props, type Gw2Result } from "./Gw2";
 
 const HERE = "ws://127.0.0.1:8001/companion";
 const KEY = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9";
-const NONE: Gw2Answer = { text: "I hold no Guild Wars 2 key of yours. Settings › Guild Wars 2 gives me one.", enabled: true, held: false };
+const NONE: Gw2Answer = { text: "I hold no Guild Wars 2 key of yours. Settings › About you gives me one.", enabled: true, held: false };
 const HELD: Gw2Answer = {
   text: "Your key for Example.1234, ending in E8F9, registered 2026-12-12. It allows account and wallet.\nOnly deleting it at account.arena.net/applications revokes it.",
   enabled: true,
@@ -23,7 +23,7 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 function mount(more: Partial<Gw2Props> = {}, answer: Gw2Result = { ok: NONE }) {
   const ask = vi.fn(async (..._a: Parameters<Gw2Props["ask"]>) => answer);
   const props: Gw2Props = { url: HERE, link: link("online"), ask, ...more };
-  const view = render(() => <Gw2 {...props} />);
+  const view = render(() => <Gw2Rows {...props} />);
   const field = () => view.getByLabelText("Your Guild Wars 2 API key") as HTMLInputElement;
   const button = (name: string) => view.getByRole("button", { name }) as HTMLButtonElement;
   return { view, props, ask: (more.ask as typeof ask | undefined) ?? ask, field, button };
@@ -44,13 +44,7 @@ describe("a key's shape", () => {
   });
 });
 
-describe("Settings › Guild Wars 2", () => {
-  it("is a section of the window, before Google's", () => {
-    const { view } = mount();
-    expect(view.container.querySelector("section#gw2")).not.toBeNull();
-    expect(fixture.controlSections.indexOf("gw2")).toBe(fixture.controlSections.indexOf("google") - 1);
-  });
-
+describe("the Guild Wars 2 rows in Settings › About you", () => {
   it("asks what he holds once he's connected, and says it, lines and all", async () => {
     const { view, ask } = mount({}, { ok: HELD });
     await settle();
@@ -62,7 +56,7 @@ describe("Settings › Guild Wars 2", () => {
   it("asks nothing while he isn't connected, and asks once he is", async () => {
     const [now, setNow] = createSignal<LinkStatus>(link("offline"));
     const ask = vi.fn(async () => ({ ok: NONE }) as Gw2Result);
-    const view = render(() => <Gw2 url={HERE} link={now()} ask={ask} />);
+    const view = render(() => <Gw2Rows url={HERE} link={now()} ask={ask} />);
     await settle();
     expect(ask).not.toHaveBeenCalled();
     expect(view.getByText("Once he's connected, he'll say.")).toBeInTheDocument();
@@ -76,7 +70,7 @@ describe("Settings › Guild Wars 2", () => {
   it("asks again only when he connects again, not on each report while connected", async () => {
     const [now, setNow] = createSignal<LinkStatus>({ ...link("online") });
     const ask = vi.fn(async () => ({ ok: NONE }) as Gw2Result);
-    render(() => <Gw2 url={HERE} link={now()} ask={ask} />);
+    render(() => <Gw2Rows url={HERE} link={now()} ask={ask} />);
     await settle();
     expect(ask).toHaveBeenCalledTimes(1);
     // Settings reads the link afresh on each focus: a new object, still online.
@@ -147,7 +141,7 @@ describe("Settings › Guild Wars 2", () => {
   it("won't send a key typed before the link stopped being private", async () => {
     const [url, setUrl] = createSignal<string | null>(HERE);
     const ask = vi.fn(async (..._a: Parameters<Gw2Props["ask"]>) => ({ ok: NONE }) as Gw2Result);
-    const view = render(() => <Gw2 url={url()} link={link("online")} ask={ask} />);
+    const view = render(() => <Gw2Rows url={url()} link={link("online")} ask={ask} />);
     await settle();
     const field = view.getByLabelText("Your Guild Wars 2 API key") as HTMLInputElement;
     const register = view.getByRole("button", { name: "Register" }) as HTMLButtonElement;
@@ -188,38 +182,117 @@ describe("Settings › Guild Wars 2", () => {
     expect(button("Forget").disabled).toBe(true);
   });
 
-  it("with Guild Wars 2 off on his brain, takes no key and forgets none", async () => {
-    const { view, field, button } = mount({}, { ok: OFF });
+  it("with Guild Wars 2 off on a brain of the owner's, says so and asks for nothing", async () => {
+    let next: Gw2Result = { ok: OFF };
+    const { view, field, button } = mount({ ask: vi.fn(async () => next) });
     await settle();
     expect(view.getByText(OFF.text)).toBeInTheDocument();
-    expect(view.getByText(/off on his brain \(GW2_ENABLED\), so he takes no key/)).toBeInTheDocument();
+    expect(view.container.querySelectorAll(".row")).toHaveLength(1);
+    expect(view.queryByLabelText("Your Guild Wars 2 API key")).toBeNull();
+    expect(view.queryByRole("button", { name: "Forget" })).toBeNull();
+    // On again, and he is asked: there it all is.
+    next = { ok: NONE };
+    fireEvent.click(button("Check"));
+    await settle();
+    expect(field().disabled).toBe(false);
+    expect(view.container.querySelectorAll(".row")).toHaveLength(3);
+  });
+
+  it("with it off on the brain Fritz runs, waits for him to start again with it", async () => {
+    const { view, field, button } = mount({ hosted: true }, { ok: OFF });
+    await settle();
+    expect(view.getByText("He takes one once he has started again with Guild Wars 2 on.")).toBeInTheDocument();
     expect(field().disabled).toBe(true);
     expect(button("Register").disabled).toBe(true);
     expect(button("Forget").disabled).toBe(true);
     expect(button("Check").disabled).toBe(false);
   });
 
-  it("won't send a key typed before the brain said Guild Wars 2 is off", async () => {
-    let next: Gw2Result = { ok: NONE };
-    const ask = vi.fn(async (..._a: Parameters<Gw2Props["ask"]>) => next);
-    const { field, button } = mount({ ask });
-    await settle();
+  it("turned on just now, sends nothing before he has said he is on, and calls it no failure that he goes", async () => {
+    const [now, setNow] = createSignal<LinkStatus>(link("online"));
+    let answer!: (r: Gw2Result) => void;
+    const ask = vi.fn((..._a: Parameters<Gw2Props["ask"]>) => new Promise<Gw2Result>((r) => (answer = r)));
+    const view = render(() => <Gw2Rows url={HERE} link={now()} hosted ask={ask} />);
+    const field = () => view.getByLabelText("Your Guild Wars 2 API key") as HTMLInputElement;
+    // Pasted at once: the one about to go is asked first, and says no.
     fireEvent.input(field(), { target: { value: KEY } });
-    expect(button("Register").disabled).toBe(false);
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(ask.mock.calls).toEqual([["status", undefined]]);
+    answer({ ok: OFF });
+    await settle();
+    expect(field()).toBeDisabled();
+    expect(view.getByText("Once he has started again with Guild Wars 2 on, he'll say.")).toBeInTheDocument();
+    // Asked again as he goes, by nobody's press.
+    setNow(link("offline"));
+    setNow(link("online"));
+    expect(ask).toHaveBeenCalledTimes(2);
+    setNow(link("offline"));
+    answer({ why: "He isn't connected to his brain just now." });
+    await settle();
+    expect(view.queryByRole("alert")).toBeNull();
+    // Back, and on.
+    setNow(link("online"));
+    answer({ ok: NONE });
+    await settle();
+    expect(ask).toHaveBeenCalledTimes(3);
+    expect(view.getByText(NONE.text)).toBeInTheDocument();
+    expect(field()).toBeEnabled();
+    // The owner's own press says why, whether he is there or not.
+    fireEvent.click(view.getByRole("button", { name: "Check" }));
+    setNow(link("offline"));
+    answer({ why: "He isn't connected to his brain just now." });
+    await settle();
+    expect(view.getByRole("alert")).toHaveTextContent("He isn't connected");
+  });
+
+  it("asks no more whether to forget the key once its row has gone", async () => {
+    let next: Gw2Result = { ok: HELD };
+    const { view, button } = mount({ ask: vi.fn(async () => next) });
+    await settle();
+    fireEvent.click(button("Forget"));
+    expect(view.getByRole("group", { name: "Forget your key?" })).toBeInTheDocument();
     next = { ok: OFF };
     fireEvent.click(button("Check"));
     await settle();
-    expect(button("Register").disabled).toBe(true);
-    expect(field().value).toBe("");
-    fireEvent.keyDown(field(), { key: "Enter" });
-    expect(ask.mock.calls.filter(([action]) => action === "register")).toEqual([]);
+    next = { ok: HELD };
+    button("Check").focus();
+    fireEvent.click(button("Check"));
+    await settle();
+    expect(view.queryByRole("group", { name: "Forget your key?" })).toBeNull();
+    expect(button("Forget")).toBeEnabled();
+  });
+
+  it("won't send a key typed before the brain said Guild Wars 2 is off", async () => {
+    for (const hosted of [true, false]) {
+      let next: Gw2Result = { ok: NONE };
+      const ask = vi.fn(async (..._a: Parameters<Gw2Props["ask"]>) => next);
+      const { view, field, button } = mount({ ask, hosted });
+      await settle();
+      fireEvent.input(field(), { target: { value: KEY } });
+      expect(button("Register").disabled).toBe(false);
+      next = { ok: OFF };
+      fireEvent.click(button("Check"));
+      await settle();
+      if (hosted) {
+        expect(button("Register").disabled).toBe(true);
+        expect(field().value).toBe("");
+        fireEvent.keyDown(field(), { key: "Enter" });
+      }
+      // On again, it isn't there to be sent by the next Enter either.
+      next = { ok: NONE };
+      fireEvent.click(button("Check"));
+      await settle();
+      expect(field().value, String(hosted)).toBe("");
+      expect(ask.mock.calls.filter(([action]) => action === "register")).toEqual([]);
+      view.unmount();
+    }
   });
 
   it("doesn't ask again while the first is unanswered, if the link comes and goes", async () => {
     const [now, setNow] = createSignal<LinkStatus>(link("online"));
     let release!: (r: Gw2Result) => void;
     const ask = vi.fn(() => new Promise<Gw2Result>((r) => (release = r)));
-    render(() => <Gw2 url={HERE} link={now()} ask={ask} />);
+    render(() => <Gw2Rows url={HERE} link={now()} ask={ask} />);
     await settle();
     setNow(link("offline"));
     setNow(link("online"));
@@ -292,14 +365,5 @@ describe("the first run's Guild Wars 2", () => {
     await settle();
     expect(ask).toHaveBeenLastCalledWith("register", KEY);
     expect((view.getByLabelText("Your Guild Wars 2 API key") as HTMLInputElement).value).toBe("");
-  });
-
-  it("says where it is turned on: in Settings for the brain Fritz runs, by its name for another", async () => {
-    for (const [hosted, said] of [[true, /Settings › Brain › You play Guild Wars 2 is off/], [false, /GW2_ENABLED/]] as const) {
-      const { view } = mount({ hosted }, { ok: OFF });
-      await settle();
-      expect(view.getAllByText(said).length, String(said)).toBeGreaterThan(0);
-      view.unmount();
-    }
   });
 });

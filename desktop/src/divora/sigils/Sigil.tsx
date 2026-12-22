@@ -35,7 +35,7 @@ export type SigilName =
   | "shield" | "ab" | "bolt" | "wave" | "eye" | "keyboard" | "refresh"
   | "pencil"
   // Fritz's own.
-  | "butler" | "desk" | "calendar" | "inbox" | "weather" | "listening" | "thinking" | "speaking" | "unlinked" | "quiet";
+  | "butler" | "desk" | "calendar" | "inbox" | "weather" | "listening" | "thinking" | "speaking" | "unlinked" | "quiet" | "badge" | "chat";
 
 const SIGILS: Record<SigilName, () => JSX.Element> = {
   // ---------- EFFECTS ----------
@@ -463,6 +463,21 @@ const SIGILS: Record<SigilName, () => JSX.Element> = {
       <circle cx="8" cy="17.5" r="1.4" />
       <circle cx="5.5" cy="20.5" r="0.9" />
       <path d="M8.5 9.25 h0.01 M12 9.25 h0.01 M15.5 9.25 h0.01" stroke-width="2.2" />
+    </g>
+  ),
+  // badge: a card with who it is of, and lines about them.
+  badge: () => (
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3.5" y="5.5" width="17" height="13" rx="2.5" />
+      <circle cx="8.7" cy="10.4" r="1.7" />
+      <path d="M6 15.5 C6.3 13.9 7.3 13.3 8.7 13.3 C10.1 13.3 11.1 13.9 11.4 15.5 M14 10 H17.5 M14 13.5 H16.5" />
+    </g>
+  ),
+  // chat: two speech balloons, one answering the other.
+  chat: () => (
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5.5 4.5 H12.5 A2 2 0 0 1 14.5 6.5 V10 A2 2 0 0 1 12.5 12 H9 L6 14.5 V12 H5.5 A2 2 0 0 1 3.5 10 V6.5 A2 2 0 0 1 5.5 4.5 Z" />
+      <path d="M17.5 9.5 H18.5 A2 2 0 0 1 20.5 11.5 V15 A2 2 0 0 1 18.5 17 H18 V19.5 L15 17 H11.5 A2 2 0 0 1 9.7 15.8" />
     </g>
   ),
   // speaking: a speech balloon with its lines.

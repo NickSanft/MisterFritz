@@ -87,7 +87,7 @@ export interface Subscribe {
 }
 
 /**
- * Settings › Guild Wars 2 (G8): register `key` (register only, and
+ * Settings › About you (G8): register `key` (register only, and
  * then required), or see or forget the key held for this desk's
  * identity. Answered by a gw2_said with the same ask_id.
  */

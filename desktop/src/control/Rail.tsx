@@ -6,11 +6,16 @@
  */
 import { createSignal, createUniqueId, For, onCleanup, onMount, type Accessor, type JSX } from "solid-js";
 import { Sigil } from "../divora/sigils/Sigil";
-import { SECTIONS, type Spot, type SectionId } from "./api";
+import { SECTIONS, type SectionId, type Spot } from "./api";
 import { Goes } from "./layout";
 import { GROUPS, NAMED, reading, sectionOf } from "./places";
 
-export function Rail(props: { at: SectionId; go(to: SectionId): void }): JSX.Element {
+export function Rail(props: {
+  /** The ones on the page. */
+  sections: readonly SectionId[];
+  at: SectionId;
+  go(to: SectionId): void;
+}): JSX.Element {
   const id = createUniqueId();
   return (
     <nav class="rail" aria-label="Settings' sections">
@@ -21,7 +26,7 @@ export function Rail(props: { at: SectionId; go(to: SectionId): void }): JSX.Ele
               {group.name}
             </div>
             <ul aria-labelledby={`${id}-${i()}`}>
-              <For each={group.sections}>
+              <For each={group.sections.filter((s) => props.sections.includes(s))}>
                 {(s) => (
                   <li>
                     <button
@@ -47,7 +52,7 @@ export function Rail(props: { at: SectionId; go(to: SectionId): void }): JSX.Ele
 
 /** The sections in one page, their list beside them, and the way to any of
  * them for the links among their rows. */
-export function Sections(props: { going: Going; children: JSX.Element }): JSX.Element {
+export function Sections(props: { going: Going; sections: readonly SectionId[]; children: JSX.Element }): JSX.Element {
   // Another size of window has another section in its upper third.
   const sized = () => props.going.scrolled();
   onMount(() => window.addEventListener("resize", sized));
@@ -55,7 +60,7 @@ export function Sections(props: { going: Going; children: JSX.Element }): JSX.El
   return (
     <Goes.Provider value={props.going.go}>
       <div class="settings">
-        <Rail at={props.going.at()} go={props.going.go} />
+        <Rail sections={props.sections} at={props.going.at()} go={props.going.go} />
         <main class="sections" ref={props.going.view} onScroll={props.going.scrolled}>
           {props.children}
         </main>
@@ -69,8 +74,9 @@ export interface Going {
   at: Accessor<SectionId>;
   /** Go to a place: it comes to the top of the view, and its heading (or
    * its row's title) takes the focus, so a keyboard or Narrator carries on
-   * from there. A place that isn't on the page (what a brain on another PC
-   * hasn't) is its section's. */
+   * from there. A place that isn't on the page is its section's, and a
+   * section that isn't (one only the brain Fritz runs has) is Brain's,
+   * where that is chosen. */
   go(to: Spot): void;
   /** The scroller, as it is made. */
   view(el: HTMLElement): void;
@@ -89,14 +95,14 @@ export function createGoing(): Going {
   return {
     at,
     go(to) {
-      const there = view?.querySelector<HTMLElement>(`#${to}`) ?? view?.querySelector<HTMLElement>(`#${sectionOf(to)}`);
+      const there = [to, sectionOf(to), "brain"].map((id) => view?.querySelector<HTMLElement>(`#${id}`)).find(Boolean);
       if (!view || !there) return;
       // Never smoothly: motion here follows the theme, and this is a jump,
       // not a flourish.
       there.scrollIntoView({ block: "start" });
-      (there.matches('[tabindex="-1"]') ? there : there.querySelector<HTMLElement>('[tabindex="-1"]'))?.focus({ preventScroll: true });
+      there.querySelector<HTMLElement>('[tabindex="-1"]')?.focus({ preventScroll: true });
       held = view.scrollTop;
-      setAt(sectionOf(to));
+      setAt(sectionOf(there.id as Spot));
     },
     view(el) {
       view = el;

@@ -464,9 +464,13 @@ and his hotkeys already gone.
 | `google-tokens\` | What Google gave it at sign-in (Settings › Google), its client's secret among it, and workspace-mcp's logs, which name your address. Keep it yours |
 | `logs\brain.log` | What it prints (*Open his log*), the part before as `.old` past 2 MiB |
 
-The first run sets it up, and Settings › Brain has the same rows from then
-on. The shell's part is [`setup.rs`](src-tauri/src/setup.rs), which runs the
-brain's own `setup_steps.py`, as the terminal wizard does:
+The first run sets it up, and Settings has the same rows from then on (plan
+22, R29): where he runs and his models in Brain, and the rest in *About
+you*, *Discord* and *Documents & data*. The last two show only while Fritz
+runs his brain, as one you run has those in its `.env` and its own folder;
+*About you* then has your Guild Wars 2 key alone. The shell's part is
+[`setup.rs`](src-tauri/src/setup.rs), which runs the brain's own
+`setup_steps.py`, as the terminal wizard does:
 
 - **Where his brain runs.** Here, run by Fritz, unless this desk has a token
   already or a brain answers on port 8001: then *One I run myself*, until you
@@ -520,25 +524,27 @@ brain's own `setup_steps.py`, as the terminal wizard does:
   - *You play Guild Wars 2* (`GW2_ENABLED`), off unless you turn it on.
 - **Let him see Guild Wars 2**, for those who play. It opens ArenaNet's page
   for API keys in your browser, says which permissions he uses (all of them
-  only read), and takes the key as Settings › Guild Wars 2 does.
+  only read), and takes the key as Settings › About you does.
 
-In Settings › Brain there are three buttons more. *Open his documents* opens
-the folder he indexes (`DOC_FOLDER`, `input\` beside his `.env`). *Open his
+Settings › Documents & data has three buttons more. *His documents* opens
+the folder he indexes (`DOC_FOLDER`, `input\` beside his `.env`). *His
 settings file* opens his `.env` in Notepad, for the rest of what the
-repository README's table names; *Restart* has him read it. *Open his panel*,
-while he runs, opens his admin panel in your browser and copies its password,
-which is new at each start. It is copied as a password manager does, so it
-stays out of Windows' clipboard history and off your other devices.
+repository README's table names; *Restart* in Settings › Brain has him read
+it. *His panel*, while he runs, opens his admin panel in your browser and
+copies its password, which is new at each start. It is copied as a password
+manager does, so it stays out of Windows' clipboard history and off your
+other devices.
 
 ### Bringing over what he knows
 
 Who ran him from this repository first has a brain with years in it, and an
-installed Fritz whose own is empty. Settings › Brain's *Choose the folder*
-asks for the one he was run from, the folder his `.env` and `fritz.db` are
-in, and says what is there: how many conversations and documents, how much
-it is, when it was last used, and what would be otherwise here. *Bring him
-over* then copies it ([`bring.rs`](src-tauri/src/bring.rs), with the brain's
-own `bring_over.py`), and he starts again with it.
+installed Fritz whose own is empty. Settings › Documents & data's *Choose
+the folder* asks for the one he was run from, the folder his `.env` and
+`fritz.db` are in, and says what is there: how many conversations and
+documents, how much it is, when it was last used, and what would be
+otherwise here. *Bring him over* then copies it
+([`bring.rs`](src-tauri/src/bring.rs), with the brain's own
+`bring_over.py`), and he starts again with it.
 
 - **It takes the place of what he knows here**; the two aren't made one.
   What was here is set aside whole, in `backups\before-bringing-1` in his
@@ -605,17 +611,18 @@ to the desk; the conversation and files don't, and no reminder can be set
 there), and what an unlinked desk leaves behind, so link the desk before you
 talk to him there.
 
-Settings › Guild Wars 2 gives the brain your Guild Wars 2 API key, shows
-the one it holds (only its last four characters), or deletes it (asked
-first, as Discord's *Forget it* is), for the
-desk's identity: for you, once the desk is linked to you, so a key you
-registered on Discord shows there too. It asks through his window, as Ask
-does, and is no turn: nothing of it reaches his bubble, his memory or his
-desk. A key goes only to a brain on this PC or over `wss://`; the field is
-cleared as soon as it is sent. With `GW2_ENABLED` off on the brain, the
-section says so and takes no key. The root README's
-[Guild Wars 2 accounts](../README.md#guild-wars-2-accounts) says what is
-kept and where Fritz uses it.
+Settings › About you gives the brain your Guild Wars 2 API key, shows the
+one it holds (only its last four characters), or deletes it (asked first, as
+Discord's *Forget it* is), for the desk's identity: for you, once the desk
+is linked to you, so a key you registered on Discord shows there too. It
+asks through his window, as Ask does, and is no turn: nothing of it reaches
+his bubble, his memory or his desk. For the brain Fritz runs, its rows are
+there once *You play Guild Wars 2*, over them, is on; he is started again
+with it first. A key goes only to a brain on this PC or over `wss://`; the
+field is cleared as soon as it is sent. With `GW2_ENABLED` off on a brain
+you run, the section says so and asks for no key. The root README's [Guild
+Wars 2 accounts](../README.md#guild-wars-2-accounts) says what is kept and
+where Fritz uses it.
 
 Settings › Google gives the brain he runs what it reads your Gmail, Drive
 and Google Calendar with, a row at a time, each greyed until the one before
@@ -1233,9 +1240,9 @@ parent, never in the real wallpaper layer.
 a run nobody clicks; set to a section (`brain`, `hotkeys`, `appearance`,
 `model`, …), or to a place in one (`about-updates`; `CONTROL_ANCHORS` in
 `lib.rs` has them all), it opens there, and set to `wizard`, at the first
-run. What the brain he runs has (`brain-you`, say) is read after the window
-opens, so for those it opens at Brain. Without a
-token it opens at the first run anyway. In a debug build,
+run. The two that only the brain Fritz runs has (`data`, `discord`) come
+once the window has heard of it, so for those it may open at Brain. Without
+a token it opens at the first run anyway. In a debug build,
 `FRITZ_PRETEND_SAY` asks the brain its text once he first connects, as Ask
 would, and `FRITZ_SAVE_CLIPS` set to a folder opens the microphone while
 push-to-talk is held and saves each clip there as a WAV, for a live check of

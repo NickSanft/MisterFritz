@@ -23,14 +23,18 @@ describe("Settings' places", () => {
 
   it("has each place within a section", () => {
     for (const s of SECTIONS) expect(sectionOf(s)).toBe(s);
-    expect(ANCHORS.map(sectionOf)).toEqual(["fritz", "fritz", "brain", "brain", "brain", "about"]);
+    expect(ANCHORS.map(sectionOf)).toEqual(["fritz", "fritz", "about"]);
     expect(Object.keys(WITHIN)).toEqual([...ANCHORS]);
   });
 
   it("finds the places a line names, and keeps every word of it", () => {
     expect(mentions("Nothing here.")).toEqual(["Nothing here."]);
     expect(mentions("")).toEqual([]);
-    expect(mentions("Settings › Guild Wars 2 takes it.")).toEqual([{ to: "gw2", said: "Settings › Guild Wars 2" }, " takes it."]);
+    expect(mentions("Settings › Documents & data takes it.")).toEqual([{ to: "data", said: "Settings › Documents & data" }, " takes it."]);
+    // Two that start alike.
+    expect(mentions("Settings › About you, not Settings › About.")).toEqual([
+      { to: "you", said: "Settings › About you" }, ", not ", { to: "about", said: "Settings › About" }, ".",
+    ]);
     expect(mentions("Later: Settings › Fritz › Give a tour, or Settings › Voice.")).toEqual([
       "Later: ", { to: "fritz-tour", said: "Settings › Fritz › Give a tour" }, ", or ", { to: "voice", said: "Settings › Voice" }, ".",
     ]);

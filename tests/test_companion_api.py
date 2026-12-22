@@ -1929,7 +1929,7 @@ class TestOverARealSocket(CompanionTest):
 
 
 class TestTheGw2Form(CompanionTest):
-    """Settings › Guild Wars 2 (plan 15 G8): a gw2 asks the store as
+    """Settings › About you (plan 15 G8): a gw2 asks the store as
     Discord's /gw2 commands do, for the desk's own id; it is not a turn, a
     key comes only over a private link, and it is never logged."""
 

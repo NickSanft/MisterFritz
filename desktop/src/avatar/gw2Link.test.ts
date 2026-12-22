@@ -1,5 +1,5 @@
 /**
- * Settings › Guild Wars 2, the page's part (gw2Link.ts): what the shell
+ * Settings › About you's Guild Wars 2, the page's part (gw2Link.ts): what the shell
  * hands over is sent on, and the shell is answered once, with the brain's
  * words or why there are none. The key is never logged.
  */

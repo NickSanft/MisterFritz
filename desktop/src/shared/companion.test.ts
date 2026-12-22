@@ -635,7 +635,7 @@ describe("sending a clip", () => {
   });
 });
 
-describe("Settings › Guild Wars 2 (gw2)", () => {
+describe("Settings › About you (gw2)", () => {
   const KEY = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9";
 
   /** Online to a brain at `url`. */
