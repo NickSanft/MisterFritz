@@ -172,7 +172,7 @@ Each is one commit or two, with the owner's review.
     - **With no town he shows no weather.** The terminal's default, the owner's own town, is no default for anyone else: his `.env` is made with both coordinates empty. The units are Windows' own until chosen.
     - **His models and his bot open by a button in Settings**, as each looks around when it shows: for Ollama, or with Discord.
     - **His panel's password is copied when it is opened**, marked to stay out of Windows' clipboard history and its cloud. It is new at each start and in no file.
-    - **A setup left halfway is taken up again** at the step it was left at, kept as `firstRun.at` in `settings.json`. Skipped, summoned from, or at its last step with nothing left to do, it is forgotten; a replay keeps nothing.
+    - **A setup left halfway is taken up again** at the step it was left at, kept as `firstRun.at` in `settings.json`. Skipped, summoned from, or at its last step with nothing left to do, it is forgotten; a replay keeps nothing. (Since plan 22's R22, *Skip setup* is *Finish later*, which keeps the step and offers it at the top of Settings; *Skip the rest* there is what forgets it.)
     - **With no town, a desk is told that it is fed no weather**, so a card of the last one goes. That is the brain's side (`widgets.fed_to`), and true of any brain.
     - **No real town was looked up**: the lookup is tested against answers written from Open-Meteo's documentation.
 - **I6. Publishing (M).** `installer.yml`, the README's *Install* section put first, the licence files, About's link. Then a hand run, the owner installs that build, and the first tag. **Both the run and the tag need the owner's say.**

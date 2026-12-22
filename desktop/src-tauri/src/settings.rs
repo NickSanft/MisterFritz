@@ -361,13 +361,16 @@ pub struct Autostart {
 }
 
 /// The first run, taken up again at the next start when Fritz was quit in
-/// the middle of it.
+/// the middle of it, or from Settings when the owner put the rest off.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct FirstRun {
     /// The step it was at, by the page's name for it; null once it is done,
     /// or was skipped.
     pub at: Option<String>,
+    /// The owner left it for later: Settings offers to go on with it, and it
+    /// doesn't open by itself at the next start.
+    pub later: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -1789,6 +1792,14 @@ mod tests {
         let left = with_value(&s, "firstRun.at", json!("gw2")).unwrap();
         assert_eq!(left.first_run.at.as_deref(), Some("gw2"));
         assert_eq!(with_value(&left, "firstRun.at", Value::Null).unwrap().first_run.at, None);
+        // Both at once, as the page sets them.
+        assert!(!s.first_run.later);
+        let later = with_value(&s, "firstRun", json!({ "at": "discord", "later": true })).unwrap();
+        assert_eq!(later.first_run, FirstRun { at: Some("discord".into()), later: true });
+        assert_eq!(with_value(&later, "firstRun", json!({ "at": null, "later": false })).unwrap(), s);
+        // Left halfway by a Fritz who couldn't put it off, it wasn't.
+        let old: FirstRun = serde_json::from_value(json!({ "at": "you" })).unwrap();
+        assert_eq!(old, FirstRun { at: Some("you".into()), later: false });
         let mut odd = s.clone();
         odd.first_run.at = Some("a step".into());
         assert_eq!(repair(&mut odd).len(), 1);

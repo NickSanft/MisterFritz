@@ -409,15 +409,20 @@ by step](../README.md#another-pc-step-by-step). Until there is a token,
 Settings shows at every start with the first run in place of its sections:
 four steps (connect his brain, choose his look, learn his keys, summon him;
 three or four more for [the brain he runs
-himself](#the-brain-he-runs-himself)), with *Skip setup* at every step and
-*Summon Fritz* at the last, which brings him onto the desktop and puts
-Settings away. Left in the middle, its window closed or Fritz quit, it opens
-again at the next start, at the step it was left at (`firstRun.at` in
-`settings.json`), until it is skipped or its last step is reached; with his
-brain run by Fritz, that also takes having his models. It waits to show while
-the lock screen, a fullscreen app or a presentation is in front, and never
-opens over them. About › *Replay the first run* shows it again, from its first
-step.
+himself](#the-brain-he-runs-himself)), with *Summon Fritz* at the last, which
+brings him onto the desktop and puts Settings away. The steps it has been to
+are buttons in its list, ticked unless something is wrong with them (no models
+were fetched), and what the last one says isn't ready has a button to the step
+that sees to it. Left in the middle, its window closed or Fritz quit,
+it opens again at the next start, at the step it was left at (`firstRun.at` in
+`settings.json`), until its last step is reached; with his brain run by Fritz,
+that also takes having his models. *Finish later*, at every step until then,
+leaves it for Settings, where *Setup isn't finished* comes before everything
+else with *Continue setup*, from that step, and *Skip the rest*, asked about
+once; it doesn't open by itself then (`firstRun.later`), but for a Fritz with
+no token yet (plan 22, R22). The first run waits to show while the lock screen,
+a fullscreen app or a presentation is in front, and never opens over them.
+About › *Replay the first run* shows it again, from its first step.
 
 His own window holds the connection (the control window only hears of it):
 it says hello, is online once the brain welcomes it, and answers the brain's

@@ -507,7 +507,7 @@ describe("the control window's wire", () => {
     avatar: { rect: null, scale: 1, parked: false, vrmPath: null, lookatCursor: true, clicks: true, hiddenFromCapture: true },
     hotkeys: { prompt: "Ctrl+Alt+F", ptt: "Ctrl+Alt+V", arrange: "Ctrl+Alt+A", park: "Ctrl+Alt+H" },
     audio: { inputDevice: null, outputDevice: null, muted: false, ttsVoice: "bm_george" },
-    firstRun: { at: "discord" },
+    firstRun: { at: "discord", later: true },
     diagnostics: { foregroundLog: false },
     updates: { look: true },
     wallpaper: { on: true },
@@ -523,7 +523,7 @@ describe("the control window's wire", () => {
       avatar: { lookatCursor: true, clicks: true, hiddenFromCapture: true, vrmPath: null },
       hotkeys: { prompt: "Ctrl+Alt+F", arrange: "Ctrl+Alt+A", park: "Ctrl+Alt+H", ptt: "Ctrl+Alt+V" },
       audio: { muted: false },
-      firstRun: { at: "discord" },
+      firstRun: { at: "discord", later: true },
       diagnostics: { foregroundLog: false },
       updates: { look: true },
       theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false, wordsStay: "briefly" },
@@ -536,8 +536,8 @@ describe("the control window's wire", () => {
     for (const tour of [undefined, {}, { spoken: true }, { offered: false }, { spoken: "yes", offered: false }, { spoken: true, offered: 1 }]) {
       expect(parseSettings({ ...settings, tour }), JSON.stringify(tour)).toBeNull();
     }
-    expect(parseSettings({ ...settings, firstRun: { at: null } })?.firstRun).toEqual({ at: null });
-    for (const firstRun of [undefined, {}, { at: 3 }]) expect(parseSettings({ ...settings, firstRun })).toBeNull();
+    expect(parseSettings({ ...settings, firstRun: { at: null, later: false } })?.firstRun).toEqual({ at: null, later: false });
+    for (const firstRun of [undefined, {}, { at: 3, later: false }, { at: null }, { at: null, later: "no" }]) expect(parseSettings({ ...settings, firstRun })).toBeNull();
     const { prompt: _p, ...noPrompt } = settings.hotkeys;
     expect(parseSettings({ ...settings, hotkeys: noPrompt })).toBeNull();
     const { ptt: _t, ...noPtt } = settings.hotkeys;
@@ -1178,13 +1178,13 @@ describe("the control window's look", () => {
   });
 
   it("gives every control a focus ring that shows, in a colour that stands out everywhere", () => {
-    for (const sel of [".btn", ".icon-btn", ".toggle", ".seg-btn", ".field", ".hotkey-capture", ".rail-item", ".goes"]) {
+    for (const sel of [".btn", ".icon-btn", ".toggle", ".seg-btn", ".field", ".hotkey-capture", ".rail-item", ".wizard-go", ".goes"]) {
       const body = bodyOf(plain(FRITZ), `${sel}:focus-visible`);
       expect(body, sel).toContain(RING);
       expect(body, sel).toContain("outline-offset: 2px;");
     }
     // What going to a place puts the focus on.
-    for (const sel of [".section h2:focus-visible", ".row-title:focus-visible", ".figure-stage:focus-visible", "input.check:focus-visible", '.layout-slider input[type="range"]:focus-visible']) {
+    for (const sel of [".section h2:focus-visible", ".row-title:focus-visible", ".figure-stage:focus-visible", ".unfinished:focus-visible", "input.check:focus-visible", '.layout-slider input[type="range"]:focus-visible']) {
       expect(bodyOf(CONTROL, sel), sel).toContain(RING);
     }
     expect(bodyOf(TOUR, ".tour-buttons button:focus-visible")).toContain(RING);
@@ -1197,7 +1197,7 @@ describe("the control window's look", () => {
     // Nothing of his takes an outline away but from what is never a control.
     expect(FRITZ).not.toMatch(/outline:\s*none/);
     const away = rules(CONTROL).filter((r) => /outline:\s*none/.test(r.body)).flatMap((r) => r.sels);
-    expect(away).toEqual([".wizard-title:focus:not(:focus-visible)", ".towns:focus"]);
+    expect(away).toEqual([".unfinished:focus", ".wizard-title:focus:not(:focus-visible)", ".towns:focus"]);
     for (const [name, selectors] of Object.entries(COMBOS)) {
       for (const s of SURFACES) {
         expect(contrast(token("--text-hi", selectors), token(s, selectors)), `ring on ${s}, ${name}`).toBeGreaterThanOrEqual(9.7);

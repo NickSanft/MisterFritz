@@ -603,10 +603,26 @@ input {
   font-size: var(--t-sm);
 }
 
+/* A first run left for later, above the sections (Unfinished.tsx). */
+.unfinished {
+  max-width: 680px;
+  margin: 0 auto var(--s7);
+}
+
+/* The focus comes to it from the first run; it is no control. */
+.unfinished:focus {
+  outline: none;
+}
+
+.unfinished:focus-visible {
+  outline: 2px solid var(--text-hi);
+  outline-offset: 1px;
+}
+
 /* ---------- The first run (Wizard.tsx) ---------- */
 /* In place of the sections: a rail of the steps, the step, and a footer of
-   Skip, Back and Continue, after DivoraVoice's first-run layout. Nothing
-   in it moves. */
+   the way out, Back and Continue, after DivoraVoice's first-run layout.
+   Nothing in it moves. */
 .wizard {
   flex: 1;
   min-height: 0;
@@ -653,6 +669,25 @@ input {
   gap: 10px;
   color: var(--text-mid);
   font-size: var(--t-sm);
+}
+
+/* A step it has been to, to go back to: the whole line is the button. */
+.wizard-go {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  border-radius: var(--r-sm);
+  color: inherit;
+  font-size: inherit;
+  text-align: left;
+}
+
+.wizard-go:not([aria-disabled="true"]):hover {
+  color: var(--text-hi);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .wizard-step.is-current {

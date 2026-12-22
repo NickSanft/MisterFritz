@@ -42,7 +42,8 @@ function mount(more: Partial<WizardProps> = {}) {
     modelInfo: null,
     bound: { ...HOTKEY_DEFAULTS },
     tokenPresent: true,
-    skip: vi.fn(),
+    keeps: true,
+    later: vi.fn(async () => {}),
     summon: vi.fn(async () => {}),
     tour: { ask: true, spoken: true, setSpoken: vi.fn(), answered: vi.fn(), show: vi.fn(async () => {}) },
     study: { on: true, set: vi.fn() },
@@ -127,7 +128,7 @@ describe("the first run", () => {
       await settle();
       // Nothing there of a brain Fritz doesn't run.
       expect(view.container.querySelectorAll(".wizard-content .panel")[0].querySelectorAll(".row")).toHaveLength(3);
-      expect(view.container.querySelector(".wizard-intro")).toHaveTextContent(/can be seen to in Settings\.$/);
+      expect(view.container.querySelector(".wizard-intro")).toHaveTextContent(/can be seen to now, or later in Settings\.$/);
     });
 
     it("goes on to the next of the seven, though the shell says so before its brain does", async () => {
@@ -312,6 +313,14 @@ describe("the first run", () => {
       fireEvent.click(button("Continue"));
       await settle();
       expect(heading()).toHaveTextContent("Tell him about you");
+      // Nor by the rail (plan 22, R22).
+      // Been to, and none fetched: not done.
+      const back = button("Fetch his models");
+      // Nor is there a bot, which he can do without.
+      expect(button("Put him on Discord, done")).toBeInTheDocument();
+      expect(back).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(back);
+      expect(heading()).toHaveTextContent("Tell him about you");
       setStatus({ ...STATUS, choices: { ...STATUS.choices, gw2: true } });
       kept(null);
       await settle();
@@ -319,14 +328,92 @@ describe("the first run", () => {
       expect(store.settled).toHaveBeenCalledTimes(1);
     });
 
-    it("keeps that Fritz is to run him at once, for he would pass for set up", async () => {
+    /** Plan 22, R22: only Continue has Fritz run his brain. */
+    it("lets the rail past its first step only once Fritz runs his brain", async () => {
+      const { runs, setHost, button, heading } = offer({ token: true });
+      fireEvent.click(runs("One I run myself"));
+      await settle();
+      fireEvent.click(button("Continue"));
+      await settle();
+      fireEvent.click(button("Back"));
+      const look = () => button("Choose his look");
+      expect(look()).not.toHaveAttribute("aria-disabled");
+      fireEvent.click(runs("Here, run by Fritz"));
+      setHost(READY);
+      await settle();
+      expect(look()).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(look());
+      expect(heading()).toHaveTextContent("Connect his brain");
+      setHost(HIS);
+      expect(look()).not.toHaveAttribute("aria-disabled");
+      fireEvent.click(look());
+      expect(heading()).toHaveTextContent("Choose his look");
+    });
+
+    it("keeps that this step was reached once a choice is made in it, for he would pass for set up", async () => {
       const reached = vi.fn();
       const { runs } = offer({ props: { reached } });
       expect(reached).not.toHaveBeenCalled();
       fireEvent.click(runs("Here, run by Fritz"));
       fireEvent.click(runs("One I run myself"));
       await settle();
-      expect(reached.mock.calls).toEqual([["brain"], [null]]);
+      expect(reached.mock.calls).toEqual([["brain"]]);
+    });
+
+    /** Plan 22, R22. */
+    it("is over once his models come while its last step shows, and isn't once they are gone", async () => {
+      const reached = vi.fn();
+      const { view, setStatus, button } = offer({ host: HIS, props: { from: "keys", reached } });
+      fireEvent.click(button("Continue"));
+      await settle();
+      expect(button("Finish later")).toBeInTheDocument();
+      // On the line that goes, the focus goes to the heading.
+      const line = view.getByText(/^No models were fetched/).closest(".row") as HTMLElement;
+      within(line).getByRole("button").focus();
+      setStatus({ ...STATUS, mind: "large" });
+      expect(button("Go to Settings")).toBeInTheDocument();
+      expect(document.activeElement).toBe(view.container.querySelector("h2.wizard-title"));
+      setStatus({ ...STATUS, mind: "large", choices: { ...STATUS.choices } });
+      setStatus(STATUS);
+      expect(reached.mock.calls).toEqual([["ready"], [null], ["ready"]]);
+      // Nor from another step.
+      fireEvent.click(button("Back"));
+      setStatus({ ...STATUS, mind: "large" });
+      expect(reached.mock.calls.slice(3)).toEqual([["keys"]]);
+    });
+
+    it("is over at once, taken up at its last step with all there by now", () => {
+      const at = (more: Partial<WizardProps>) => {
+        const reached = vi.fn();
+        mount({ from: "ready", reached, ...more }).view.unmount();
+        return reached.mock.calls;
+      };
+      expect(at({})).toEqual([[null]]);
+      expect(at({ tokenPresent: false })).toEqual([["ready"]]);
+      expect(at({ from: "keys" })).toEqual([]);
+    });
+
+    it("comes to nothing more once it is left while something was waited for", async () => {
+      const reached = vi.fn();
+      const { view, store, button, heading } = offer({ host: HIS, props: { from: "you", reached, later: vi.fn(() => new Promise<void>(() => {})) } });
+      let kept: (v: unknown) => void = () => {};
+      store.settled.mockReturnValueOnce(new Promise((r) => (kept = r)));
+      fireEvent.click(button("Continue"));
+      fireEvent.click(button("Finish later"));
+      kept(null);
+      await settle();
+      expect(heading()).toHaveTextContent("Tell him about you");
+      expect(reached).not.toHaveBeenCalled();
+      view.unmount();
+      // Nor does Fritz run a brain for it.
+      const first = offer({ another: null });
+      let looked!: () => void;
+      first.store.lookForAnother.mockReturnValueOnce(new Promise<void>((r) => (looked = r)));
+      fireEvent.click(first.button("Continue"));
+      first.view.unmount();
+      looked();
+      await settle();
+      expect(first.setHosted).not.toHaveBeenCalled();
     });
 
     it("is over at its last step, unless he has nothing to think with", async () => {
@@ -480,16 +567,17 @@ describe("the first run", () => {
         m.props.tour.show = vi.fn(pending);
         toLast(m);
         fireEvent.click(m.button(by));
-        for (const name of ["Skip setup", "Back", "Not now"]) {
+        // With a brain to connect to, there is nothing left to finish.
+        for (const name of ["Go to Settings", "Back", "Not now"]) {
           expect(m.button(name), `${by}: ${name}`).toHaveAttribute("aria-disabled", "true");
           fireEvent.click(m.button(name));
         }
-        expect(m.props.skip, by).not.toHaveBeenCalled();
+        expect(m.props.later, by).not.toHaveBeenCalled();
         expect(m.heading(), by).toHaveTextContent("Summon him");
         expect(m.view.queryByText(TOUR_LATER), by).toBeNull();
         done();
         await settle();
-        for (const name of ["Skip setup", "Back", "Not now"]) expect(m.button(name), `${by}: ${name}`).not.toHaveAttribute("aria-disabled");
+        for (const name of ["Go to Settings", "Back", "Not now"]) expect(m.button(name), `${by}: ${name}`).not.toHaveAttribute("aria-disabled");
         m.view.unmount();
       }
     });
@@ -620,11 +708,124 @@ describe("the first run", () => {
     expect(toggle).toHaveAttribute("aria-checked", "false");
   });
 
-  it("Skip setup leaves it, from any step", () => {
-    const { button, props } = mount();
+  /** Plan 22, R22. */
+  it("Finish later leaves it at the step it is on, once; with nothing left to do, it goes to Settings", async () => {
+    let gone!: () => void;
+    const later = vi.fn(() => new Promise<void>((r) => (gone = r)));
+    const { button, view } = mount({ later });
     fireEvent.click(button("Continue"));
-    fireEvent.click(button("Skip setup"));
-    expect(props.skip).toHaveBeenCalledTimes(1);
+    fireEvent.click(button("Finish later"));
+    fireEvent.click(button("Finish later"));
+    expect(later.mock.calls).toEqual([["look"]]);
+    gone();
+    await settle();
+    fireEvent.click(button("Continue"));
+    fireEvent.click(button("Continue"));
+    expect(view.queryByRole("button", { name: "Finish later" })).toBeNull();
+    fireEvent.click(button("Go to Settings"));
+    expect(later.mock.calls).toEqual([["look"], [null]]);
+    view.unmount();
+    // No brain to connect to yet: not finished.
+    const none = mount({ tokenPresent: false });
+    for (let i = 0; i < 3; i += 1) fireEvent.click(none.button("Continue"));
+    fireEvent.click(none.button("Finish later"));
+    expect(none.props.later).toHaveBeenCalledWith("ready");
+    none.view.unmount();
+    // One replayed keeps no place to come back to.
+    expect(mount({ keeps: false }).button("Go to Settings")).toBeInTheDocument();
+  });
+
+  /** Plan 22, R22. */
+  describe("the steps it has been to", () => {
+    const rail = (view: ReturnType<typeof mount>["view"]) => within(view.getByRole("navigation", { name: "First run" }));
+    const names = (view: ReturnType<typeof mount>["view"]) => rail(view).queryAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
+
+    it("are buttons to go there, forward too, those before the furthest read out as done", () => {
+      const reached = vi.fn();
+      const { view, button, heading, current } = mount({ reached });
+      expect(names(view)).toEqual([]);
+      for (let i = 0; i < 3; i += 1) fireEvent.click(button("Continue"));
+      expect(names(view)).toEqual(["Connect his brain, done", "Choose his look, done", "Learn his keys, done"]);
+      reached.mockClear();
+      fireEvent.click(button("Choose his look, done"));
+      expect(heading()).toHaveTextContent("Choose his look");
+      expect(document.activeElement).toBe(heading());
+      expect(current()).toContain("Choose his look");
+      expect(reached.mock.calls).toEqual([["look"]]);
+      // The one furthest on was come to, not done; the one it is on is no way anywhere.
+      expect(names(view)).toEqual(["Connect his brain, done", "Learn his keys, done", "4Summon him"]);
+      expect(view.container.querySelectorAll(".wizard-step.is-done")).toHaveLength(2);
+      fireEvent.click(rail(view).getByRole("button", { name: "Summon him" }));
+      expect(heading()).toHaveTextContent("Summon him");
+      expect(reached).toHaveBeenLastCalledWith(null);
+    });
+
+    it("are those up to where it was left, taken up again", () => {
+      const { view, heading } = mount({ from: "keys" });
+      expect(heading()).toHaveTextContent("Learn his keys");
+      expect(names(view)).toEqual(["Connect his brain, done", "Choose his look, done"]);
+    });
+
+    it("can't be gone to while he is being summoned, by the rail or a line", async () => {
+      let done!: () => void;
+      const { view, button, heading } = mount({ summon: vi.fn(() => new Promise<void>((r) => (done = r))), bound: { ...HOTKEY_DEFAULTS, prompt: null } });
+      for (let i = 0; i < 3; i += 1) fireEvent.click(button("Continue"));
+      fireEvent.click(button("Summon Fritz"));
+      const ways = [button("Choose his look, done"), ...view.getAllByRole("button", { name: "Learn his keys" })];
+      expect(ways).toHaveLength(3);
+      for (const way of ways) {
+        expect(way).toHaveAttribute("aria-disabled", "true");
+        fireEvent.click(way);
+        expect(heading()).toHaveTextContent("Summon him");
+      }
+      done();
+      await settle();
+      for (const way of ways) expect(way).not.toHaveAttribute("aria-disabled");
+    });
+
+    it("has no tour shown while where it was left is being kept", async () => {
+      const { button, props } = mount({ from: "ready", later: vi.fn(() => new Promise<void>(() => {})) });
+      fireEvent.click(button("Go to Settings"));
+      expect(button("Show me")).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(button("Show me"));
+      await settle();
+      expect(props.tour.show).not.toHaveBeenCalled();
+      expect(props.tour.answered).not.toHaveBeenCalled();
+    });
+
+    it("can't be gone to while where it was left is being kept", async () => {
+      let gone!: () => void;
+      const { button, heading } = mount({ later: vi.fn(() => new Promise<void>((r) => (gone = r))) });
+      fireEvent.click(button("Continue"));
+      fireEvent.click(button("Finish later"));
+      const ways = [button("Connect his brain, done"), button("Continue")];
+      for (const way of ways) {
+        expect(way).toHaveAttribute("aria-disabled", "true");
+        fireEvent.click(way);
+        expect(heading()).toHaveTextContent("Choose his look");
+      }
+      gone();
+      await settle();
+      for (const way of ways) expect(way).not.toHaveAttribute("aria-disabled");
+    });
+
+    it("are where the last step's lines lead for what isn't ready, keeping the focus as they are said anew", () => {
+      const [told, tell] = createSignal(fixture.companionStatusSamples.refused as LinkStatus);
+      const props = mount();
+      props.view.unmount();
+      const view = render(() => <Wizard {...props.props} from="ready" link={told()} bound={{ ...HOTKEY_DEFAULTS, prompt: null }} />);
+      const line = (text: string) => within(view.getByText(text, { selector: ".row-title" }).closest(".row") as HTMLElement);
+      const brain = line("He isn't connected to his brain yet.").getByRole("button", { name: "Connect his brain" });
+      expect(brain).toHaveAccessibleDescription("He isn't connected to his brain yet.");
+      brain.focus();
+      tell({ ...(fixture.companionStatusSamples.refused as LinkStatus) });
+      expect(document.activeElement).toBe(brain);
+      fireEvent.click(line("His prompt key isn't working: pick another.").getByRole("button", { name: "Learn his keys" }));
+      expect(view.container.querySelector("h2.wizard-title")).toHaveTextContent("Learn his keys");
+      fireEvent.click(view.getByRole("button", { name: "Continue" }));
+      tell(fixture.companionStatusSamples.online as LinkStatus);
+      expect(line("He's connected to his brain.").queryByRole("button")).toBeNull();
+    });
   });
 
   it("Esc does nothing here: Brain's field still has its own Esc", () => {
@@ -635,7 +836,7 @@ describe("the first run", () => {
     fireEvent.input(address, { target: { value: "ws://elsewhere/companion" } });
     fireEvent.keyDown(address, { key: "Escape" });
     expect(address.value).toBe("ws://127.0.0.1:8001/companion");
-    expect(props.skip).not.toHaveBeenCalled();
+    expect(props.later).not.toHaveBeenCalled();
     expect(heading()).toHaveTextContent("Connect his brain");
   });
 
@@ -643,7 +844,7 @@ describe("the first run", () => {
     const write = vi.spyOn(Storage.prototype, "setItem");
     const { button, view } = mount();
     for (let i = 0; i < 3; i += 1) fireEvent.click(button("Continue"));
-    fireEvent.click(button("Skip setup"));
+    fireEvent.click(button("Go to Settings"));
     view.unmount();
     expect(write).not.toHaveBeenCalled();
   });

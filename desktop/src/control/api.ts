@@ -142,8 +142,9 @@ export interface ControlSettings {
   hotkeys: Record<HotkeyAction, string>;
   /** Push-to-talk muted, from the tray's Microphone off only. */
   audio: { muted: boolean };
-  /** The step the first run was left at; null once it is done, or skipped. */
-  firstRun: { at: string | null };
+  /** The step the first run was left at, null once it is done, or skipped;
+   * `later`, the owner put the rest off. */
+  firstRun: { at: string | null; later: boolean };
   diagnostics: { foregroundLog: boolean };
   /** Look for a newer version once a day. */
   updates: { look: boolean };
@@ -202,6 +203,7 @@ export function parseSettings(v: unknown): ControlSettings | null {
   if (!HOTKEY_ACTIONS.every((a) => typeof hotkeys[a] === "string")) return null;
   if (typeof audio.muted !== "boolean") return null;
   if (firstRun.at !== null && typeof firstRun.at !== "string") return null;
+  if (typeof firstRun.later !== "boolean") return null;
   if (typeof diagnostics.foregroundLog !== "boolean") return null;
   if (typeof updates.look !== "boolean") return null;
   if (typeof wallpaper.on !== "boolean") return null;
@@ -217,7 +219,7 @@ export function parseSettings(v: unknown): ControlSettings | null {
     },
     hotkeys: Object.fromEntries(HOTKEY_ACTIONS.map((a) => [a, hotkeys[a] as string])) as Record<HotkeyAction, string>,
     audio: { muted: audio.muted },
-    firstRun: { at: firstRun.at },
+    firstRun: { at: firstRun.at, later: firstRun.later },
     diagnostics: { foregroundLog: diagnostics.foregroundLog },
     updates: { look: updates.look },
     theme,

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
 import type { LinkStatus } from "../shared/companion";
 import type { ModelInfo } from "./api";
-import { HERE_STEPS, hereLines, leftAt, readyLines, STEP_TITLES, stepAfter, stepBefore, stepIn, stepLine, WIZARD_STEPS } from "./firstRun";
+import { beenTo, HERE_STEPS, hereLines, leftAt, readyLines, STEP_TITLES, stepAfter, stepBefore, stepIn, stepLine, stepsWith, WIZARD_STEPS } from "./firstRun";
 import { DONE, STATUS } from "./setupFake";
 
 const link = (name: keyof typeof fixture.companionStatusSamples): LinkStatus =>
@@ -62,6 +62,18 @@ describe("the first run's steps, when Fritz runs his brain", () => {
     expect(stepIn("brain", [])).toBe("brain");
   });
 
+  it("are his own with a brain he runs, Guild Wars 2's while the owner plays it", () => {
+    expect(stepsWith(true, true)).toEqual([...HERE_STEPS]);
+    expect(stepsWith(true, false)).toEqual(HERE_STEPS.filter((s) => s !== "gw2"));
+    expect(stepsWith(false, true)).toEqual([...WIZARD_STEPS]);
+  });
+
+  it("have all been to, up to where they were left", () => {
+    expect(beenTo("brain")).toEqual(["brain"]);
+    expect(beenTo("you")).toEqual(["brain", "models", "discord", "you"]);
+    expect(beenTo("ready")).toEqual([...HERE_STEPS]);
+  });
+
   it("are taken up where they were left, when there is such a one", () => {
     expect(HERE_STEPS.map(leftAt)).toEqual([...HERE_STEPS]);
     for (const at of [null, undefined, "", "wardrobe"]) expect(leftAt(at), String(at)).toBeNull();
@@ -77,17 +89,17 @@ describe("the first run's steps, when Fritz runs his brain", () => {
       hereLines({ ...STATUS, mind: null, token: "no", bot: null, ...more }, { ...STATUS.models, running });
     expect(hereLines(null, null)).toEqual([]);
     expect(said({})).toEqual([
-      { text: expect.stringMatching(/^No models were fetched.*step 2.*can't answer/), tone: "warn" },
-      { text: expect.stringMatching(/isn't on Discord. Step 3/), tone: "quiet" },
+      { text: "No models were fetched for him here. Without any, he can't answer.", tone: "warn", step: "models" },
+      { text: "He isn't on Discord. He can be, if you want him to.", tone: "quiet", step: "discord" },
     ]);
     expect(said({ mind: "large" })[0]).toEqual({ text: "He has his models.", tone: "ok" });
-    expect(said({}, true)[0]).toEqual({ text: expect.stringMatching(/still coming/), tone: "warn" });
+    expect(said({}, true)[0]).toEqual({ text: expect.stringMatching(/still coming/), tone: "warn", step: "models" });
     // With some to think with already, he needn't wait for his eyes.
     expect(said({ mind: "large" }, true)[0]).toEqual({ text: "He has his models, and more are coming.", tone: "ok" });
     expect(said({ token: "yes" })[1]).toEqual({ text: "He has a bot on Discord.", tone: "ok" });
     expect(said({ token: "yes", bot: DONE.bot })[1]).toEqual({ text: `His bot on Discord is ${DONE.bot!.bot}.`, tone: "ok" });
-    expect(said({ token: "yes", bot: { ...DONE.bot!, messageContent: false } })[1]).toEqual({ text: expect.stringMatching(/can't connect/), tone: "warn" });
-    expect(said({ token: "unreadable" })[1]).toEqual({ text: expect.stringMatching(/paste it again in step 3/), tone: "warn" });
+    expect(said({ token: "yes", bot: { ...DONE.bot!, messageContent: false } })[1]).toEqual({ text: expect.stringMatching(/can't connect/), tone: "warn", step: "discord" });
+    expect(said({ token: "unreadable" })[1]).toEqual({ text: expect.stringMatching(/pasted again/), tone: "warn", step: "discord" });
   });
 });
 
@@ -103,18 +115,18 @@ describe("what the first run's last step says", () => {
   it("what still needs seeing to, and where", () => {
     const [noToken, placeholder, noKey] = readyLines(link("unconfigured"), { ...WEARING, found: false, wearing: "placeholder" },
       { ...HELD, prompt: null }, false);
-    expect(noToken).toEqual({ text: "He has no access code yet, so he can't reach his brain: paste it in Settings › Brain.", tone: "warn" });
+    expect(noToken).toEqual({ text: "He has no access code yet, so he can't reach his brain.", tone: "warn", step: "brain" });
     expect(placeholder).toEqual(
-      { text: "His own body didn't load, so he wears the placeholder: Settings › Model says more.", tone: "warn" },
+      { text: "His own body didn't load, so he wears the placeholder.", tone: "warn", step: "look" },
     );
-    expect(noKey).toEqual({ text: "His prompt key isn't working: pick another in Settings › Hotkeys.", tone: "warn" });
-    // A token, but not connected: Brain says why.
+    expect(noKey).toEqual({ text: "His prompt key isn't working: pick another.", tone: "warn", step: "keys" });
+    // A token, but not connected: its step says why.
     expect(readyLines(link("refused"), WEARING, HELD, true)[0]).toEqual(
-      { text: "He isn't connected to his brain yet: Settings › Brain says why.", tone: "warn" },
+      { text: "He isn't connected to his brain yet.", tone: "warn", step: "brain" },
     );
     // Before the shell says whether there is a token, no token is claimed.
     expect(readyLines(null, WEARING, HELD, null)[0]).toEqual(
-      { text: "He isn't connected to his brain yet: Settings › Brain says why.", tone: "warn" },
+      { text: "He isn't connected to his brain yet.", tone: "warn", step: "brain" },
     );
   });
 
@@ -122,10 +134,10 @@ describe("what the first run's last step says", () => {
     const own = { ...WEARING, found: false, bytes: null, wearing: "fritz" } as const;
     expect(readyLines(link("online"), own, HELD, true)[1]).toEqual({ text: "He wears his own body.", tone: "ok" });
     expect(readyLines(link("online"), { ...own, found: true }, HELD, true)[1]).toEqual(
-      { text: "He wears his own body until yours is loaded: Settings › Model says more.", tone: "quiet" },
+      { text: "He wears his own body until yours is loaded.", tone: "quiet", step: "look" },
     );
     expect(readyLines(link("online"), { ...own, from: "setting" }, HELD, true)[1]).toEqual(
-      { text: "He wears his own body, for there's no model where his settings say: Settings › Model says more.", tone: "warn" },
+      { text: "He wears his own body, for there's no model where his settings say.", tone: "warn", step: "look" },
     );
   });
 
@@ -133,7 +145,7 @@ describe("what the first run's last step says", () => {
     // A new export there, or the old one gone: he still wears the last one.
     for (const m of [{ ...WEARING, changed: true }, { ...WEARING, found: false, changed: true }]) {
       expect(readyLines(link("online"), m, HELD, true)[1]).toEqual(
-        { text: "He wears the model he loaded last, until it's loaded again in Settings › Model.", tone: "quiet" },
+        { text: "He wears the model he loaded last, until it's loaded again.", tone: "quiet", step: "look" },
       );
     }
     for (const m of [null, { ...WEARING, wearing: null }, { ...WEARING, found: false, bytes: null, wearing: null }]) {

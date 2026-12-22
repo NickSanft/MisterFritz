@@ -49,12 +49,13 @@ import { HisData, HisDiscord, HisModels, readsHim } from "./sections/HisSetup";
 import { Hotkeys, type HotkeysProps } from "./sections/Hotkeys";
 import { Layout, THE } from "./sections/Layout";
 import { ModelRows, type ModelRowsProps } from "./sections/Model";
+import { Unfinished } from "./sections/Unfinished";
 import { Voice, type FetchProps } from "./sections/Voice";
 import type { BrainProps } from "./sections/Brain";
 import { openPage } from "./setup";
 import { createSetup } from "./setupStore";
 import { CHANGES, CLICKS_DESC, QUIET_DESC, SHARING_DESC, SHARING_REFUSED, TOUR_DESC, clicksAlert, hookLine, onScreenForTour, orPress, standing, type Change } from "./view";
-import type { WizardStep } from "./firstRun";
+import { leftAt, stepIn, stepsWith, type WizardStep } from "./firstRun";
 import { Wizard, type TourOffer } from "./Wizard";
 import { wearTheme } from "./wear";
 import { ONLY_HIS } from "./places";
@@ -307,14 +308,38 @@ function Page(props: { failures: Failures }): JSX.Element {
   /** It is the first run itself, not one replayed from About: where it
    * stands is kept, and a Fritz quit in the middle takes it up again. */
   const [first, setFirst] = createSignal(false);
+  const keepPlace = async (at: string | null, later = false): Promise<void> => took(await setSetting("firstRun", { at, later }));
   const reached = (step: WizardStep | null): void => {
-    if (first()) void setSetting("firstRun.at", step).then(took, () => {});
+    if (first()) void keepPlace(step).catch(() => {});
   };
-  const leaveWizard = (): void => {
-    reached(null);
+  /** The first run itself, at the step it was left at. Under way from here
+   * on, whether or not it had been put off: quit in the middle, it opens at
+   * the next start. */
+  const openFirst = (): void => {
+    const was = settings()?.firstRun;
+    if (was?.later) void keepPlace(was.at).catch(() => {});
+    setFirst(true);
+    setWizard(true);
+  };
+  /** The sections in its place, the focus on the first thing they say. */
+  const showSections = (to = ".unfinished, #fritz h2"): void => {
     setFirst(false);
     setWizard(false);
+    shell?.querySelector<HTMLElement>(to)?.focus({ preventScroll: true });
   };
+  /** Finish later: it goes on from `step`, by the row Settings has for it
+   * (plan 22, R22), and no more opens by itself as Fritz starts. Nothing
+   * left to do in it, it is done. */
+  const later = async (step: WizardStep | null): Promise<void> => {
+    if (first()) await attempt("setup", "keep where you left setup", () => keepPlace(step, step !== null));
+    showSections();
+  };
+  /** Where a first run left for later goes on from; with nothing to connect
+   * to, its first step isn't done. */
+  const unfinished = createMemo((): WizardStep | null => {
+    const at = settings()?.firstRun.at;
+    return at == null ? null : ((tokenPresent() && leftAt(at)) || "brain");
+  });
   /** Where the page is, and the way to its places. */
   const going = createGoing();
   /** Link reports heard, so a late answer to `companion_status` can't undo
@@ -486,8 +511,7 @@ function Page(props: { failures: Failures }): JSX.Element {
     void Promise.all([refresh(), opening]).then(([, at]) => {
       if (at === WIZARD) {
         // Once the settings are read: they say where it was left.
-        setFirst(true);
-        setWizard(true);
+        openFirst();
       } else if (at) going.go(at);
     });
   });
@@ -609,7 +633,9 @@ function Page(props: { failures: Failures }): JSX.Element {
     });
     if (!shown) return false;
     failures.clearAll();
-    leaveWizard();
+    // Done, by a replay too: nothing is left to go on with.
+    if (unfinished()) void keepPlace(null).catch(() => {});
+    showSections("#fritz h2");
     await getCurrentWindow().hide();
     return true;
   };
@@ -717,10 +743,10 @@ function Page(props: { failures: Failures }): JSX.Element {
             modelInfo={model()}
             bound={bound()}
             tokenPresent={tokenPresent()}
-            // With nothing to connect to, its first step isn't done.
-            from={first() && tokenPresent() ? settings()?.firstRun.at : null}
+            from={first() ? unfinished() : null}
             reached={reached}
-            skip={leaveWizard}
+            keeps={first()}
+            later={later}
             summon={summon}
             tour={tourOffer()}
             study={{ on: settings()?.wallpaper.on ?? null, set: (on) => void set("wallpaper.on", on) }}
@@ -728,6 +754,21 @@ function Page(props: { failures: Failures }): JSX.Element {
         </Match>
         <Match when={wizard() === false}>
           <Sections going={going} sections={sections()}>
+            <Show when={unfinished()}>
+              {(at) => (
+                <Unfinished
+                  // As the first run finds it: where his brain runs may have changed since.
+                  at={host() ? stepIn(at(), stepsWith(hostsHim(), setup.status()?.choices.gw2 !== false)) : at()}
+                  hasBrain={tokenPresent() !== false}
+                  resume={openFirst}
+                  skip={async () => {
+                    const gone = await attempt("setup", "skip the rest of setup", () => keepPlace(null));
+                    if (gone) shell?.querySelector<HTMLElement>("#fritz h2")?.focus({ preventScroll: true });
+                    return gone;
+                  }}
+                />
+              )}
+            </Show>
             <Section id="fritz" line="Where he is" desc={here().line}>
               <Row
                 title={here().offerShow ? "Show him" : "Hide him"}

@@ -12,6 +12,7 @@ import { openFigure } from "../figure/figure";
 import { Turntable } from "../figure/turntable";
 import { AUTOSTART_DOES, CHANGES, HOTKEY_DOES, PTT_MUTED_LINE, QUIET_DESC, SHARING_DESC, SHARING_REFUSED, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_ON, TOUR_DESC, type Change } from "./view";
 import { OWN_BRAIN } from "./sections/Google";
+import { SKIP_REST, SKIP_REST_NO_BRAIN } from "./sections/Unfinished";
 import { WITHIN } from "./places";
 import { waits } from "./waits";
 
@@ -26,7 +27,7 @@ const SETTINGS = {
   avatar: { rect: null, scale: 1, parked: false, vrmPath: null, lookatCursor: true, clicks: true, hiddenFromCapture: false },
   hotkeys: { prompt: "Ctrl+Alt+F", ptt: "Ctrl+Alt+V", arrange: "Ctrl+Alt+A", park: "Ctrl+Alt+H" },
   audio: { inputDevice: null, outputDevice: null, muted: false, ttsVoice: "bm_george" },
-  firstRun: { at: null as string | null },
+  firstRun: { at: null as string | null, later: false },
   diagnostics: { foregroundLog: false },
   updates: { look: true },
   wallpaper: { on: true },
@@ -134,6 +135,12 @@ type View = ReturnType<typeof render>;
 const rowOf = (view: View, title: string): HTMLElement =>
   [...view.container.querySelectorAll(".row-title")].find((t) => t.textContent === title)?.closest<HTMLElement>(".row") as HTMLElement;
 const saidOn = (view: View, title: string): string | null => rowOf(view, title).querySelector("[role=alert]")?.textContent ?? null;
+
+/** The first run, left for Settings: once where it was left is kept. */
+const leaves = async (view: View): Promise<void> => {
+  fireEvent.click(view.getByRole("button", { name: /^(Finish later|Go to Settings)$/ }));
+  await waitFor(() => expect(view.container.querySelector("[data-view=wizard]")).toBeNull());
+};
 
 /** What the page scrolls to, by its id, while a test runs. */
 const scrolls = (): string[] => {
@@ -571,17 +578,22 @@ describe("the first run in the control window", () => {
     await waitFor(() => expect(wizard(view)).not.toBeNull());
     await new Promise((r) => setTimeout(r, 0));
     expect(asked("bring_status")).toEqual([]);
-    fireEvent.click(view.getByRole("button", { name: "Skip setup" }));
+    await leaves(view);
     await waitFor(() => expect(asked("bring_status")).toHaveLength(1));
   });
 
-  it("Skip setup shows the sections again", async () => {
+  it("shows the sections again once it is left, though where it was left can't be kept", async () => {
     answers.control_opening = () => "wizard";
     const view = render(() => <App />);
     await waitFor(() => expect(wizard(view)).not.toBeNull());
-    fireEvent.click(view.getByRole("button", { name: "Skip setup" }));
-    expect(wizard(view)).toBeNull();
+    answers.set_setting = () => {
+      throw "The disk is full.";
+    };
+    await leaves(view);
     expect(sections(view)).not.toBeNull();
+    // With no row for it here, the window's foot says so.
+    expect(view.container.querySelector(".problem")).toHaveTextContent("Couldn't keep where you left setup: The disk is full.");
+    expect(document.activeElement).toBe(view.container.querySelector("#fritz h2"));
   });
 
   it("Summon brings him out, then puts the first run and the window away, in that order", async () => {
@@ -772,7 +784,7 @@ describe("the first run in the control window", () => {
       const view = render(() => <App />);
       await last(view);
       expect(view.queryByRole("button", { name: "Show me" })).toBeNull();
-      fireEvent.click(view.getByRole("button", { name: "Skip setup" }));
+      await leaves(view);
       fireEvent.click(view.getByRole("button", { name: "Replay" }));
       for (let i = 0; i < 3; i += 1) fireEvent.click(view.getByRole("button", { name: "Continue" }));
       await waitFor(() => expect(heading(view)).toBe("Summon him"));
@@ -839,7 +851,7 @@ describe("the first run in the control window", () => {
     fireEvent.click(view.getByRole("button", { name: "Load" }));
     await waitFor(() => expect(asked("reload_model")).toHaveLength(1));
     expect(asked("open_folder").map((c) => c.args)).toEqual([{ which: "avatar" }]);
-    fireEvent.click(view.getByRole("button", { name: "Skip setup" }));
+    await leaves(view);
     // And the same rows in Settings › Model.
     const model = view.container.querySelector("section#model")!;
     for (const name of ["Open", "Load"]) fireEvent.click([...model.querySelectorAll("button")].find((b) => b.textContent === name)!);
@@ -947,7 +959,7 @@ describe("the first run in the control window", () => {
     fireEvent.click(view.getByRole("button", { name: "Continue" }));
     fireEvent.click(view.getByRole("button", { name: "Continue" }));
     expect(heading(view)).toBe("Learn his keys");
-    fireEvent.click(view.getByRole("button", { name: "Skip setup" }));
+    await leaves(view);
     fireEvent.click(view.getByRole("button", { name: "Replay" }));
     expect(wizard(view)).not.toBeNull();
     expect(heading(view)).toBe("Connect his brain");
@@ -1108,13 +1120,18 @@ describe("the first run in the control window", () => {
   /** Plan 19, I5: a first run left halfway is taken up again. */
   describe("a first run left halfway", () => {
     let kept: typeof SETTINGS;
-    const steps = () => asked("set_setting").map((c) => [c.args.path, c.args.value]).filter(([path]) => path === "firstRun.at");
+    /** What was kept of it, in turn. */
+    const steps = () => asked("set_setting").filter((c) => c.args.path === "firstRun").map((c) => c.args.value as typeof SETTINGS.firstRun);
+    const at = (step: string | null, later = false) => ({ at: step, later });
+    /** The row Settings has for it, by the name read out as it takes the focus. */
+    const SETUP = /^Setup isn't finished: it goes on from “.+”$/;
+    const setup = (view: View) => within(view.getByRole("group", { name: SETUP }));
     beforeEach(() => {
       kept = structuredClone(SETTINGS);
       answers.control_opening = () => "wizard";
       answers.get_settings = () => kept;
       answers.set_setting = (a) => {
-        if (a.path === "firstRun.at") kept = { ...kept, firstRun: { at: a.value as string | null } };
+        if (a.path === "firstRun") kept = { ...kept, firstRun: a.value as typeof SETTINGS.firstRun };
         return kept;
       };
     });
@@ -1136,7 +1153,7 @@ describe("the first run in the control window", () => {
     it("says on Choose his look that his study takes the wallpaper's place, and Keep my wallpaper turns it off", async () => {
       kept.firstRun.at = "look";
       answers.set_setting = (a) => {
-        if (a.path === "firstRun.at") kept = { ...kept, firstRun: { at: a.value as string | null } };
+        if (a.path === "firstRun") kept = { ...kept, firstRun: a.value as typeof SETTINGS.firstRun };
         if (a.path === "wallpaper.on") kept = { ...kept, wallpaper: { on: a.value as boolean } };
         return kept;
       };
@@ -1173,21 +1190,179 @@ describe("the first run in the control window", () => {
       await waitFor(() => expect(wizard(view)).not.toBeNull());
       for (let i = 0; i < 3; i += 1) fireEvent.click(view.getByRole("button", { name: "Continue" }));
       // Its window closed here, there is nothing left to come back for.
-      await waitFor(() => expect(steps()).toEqual([["firstRun.at", "look"], ["firstRun.at", "keys"], ["firstRun.at", null]]));
+      await waitFor(() => expect(steps()).toEqual([at("look"), at("keys"), at(null)]));
       fireEvent.click(view.getByRole("button", { name: "Summon Fritz" }));
       await waitFor(() => expect(wizard(view)).toBeNull());
-      await waitFor(() => expect(steps()).toHaveLength(4));
-      expect(kept.firstRun.at).toBeNull();
+      expect(steps()).toHaveLength(3);
+      expect(kept.firstRun).toEqual(at(null));
+      expect(view.queryByRole("group", { name: SETUP })).toBeNull();
     });
 
-    it("is done with once it is skipped, and one replayed is no first run", async () => {
+    /** Plan 22, R22. */
+    it("put off, waits at the top of Settings and goes on from there", async () => {
       const view = render(() => <App />);
       await waitFor(() => expect(wizard(view)).not.toBeNull());
       fireEvent.click(view.getByRole("button", { name: "Continue" }));
-      fireEvent.click(view.getByRole("button", { name: "Skip setup" }));
-      await waitFor(() => expect(steps()).toEqual([["firstRun.at", "look"], ["firstRun.at", null]]));
+      fireEvent.click(view.getByRole("button", { name: "Continue" }));
+      await leaves(view);
+      expect(steps()).toEqual([at("look"), at("keys"), at("keys", true)]);
+      // The first thing on the page, and what the focus comes to.
+      const group = view.getByRole("group", { name: SETUP });
+      expect(sections(view)!.firstElementChild).toBe(group);
+      expect(document.activeElement).toBe(group);
+      expect(group).toHaveAccessibleName("Setup isn't finished: it goes on from “Learn his keys”");
+      expect(group).toHaveTextContent("Setup isn't finishedIt goes on from “Learn his keys”. What you've set so far is kept.");
+      fireEvent.click(setup(view).getByRole("button", { name: "Continue setup" }));
+      expect(heading(view)).toBe("Learn his keys");
+      expect(document.activeElement).toBe(view.container.querySelector(".wizard-title"));
+      // Under way again: quit now, it opens at the next start.
+      await waitFor(() => expect(kept.firstRun).toEqual(at("keys")));
+      fireEvent.click(view.getByRole("button", { name: "Back" }));
+      await waitFor(() => expect(kept.firstRun).toEqual(at("look")));
+      fireEvent.click(view.getByRole("button", { name: "Learn his keys" }));
+      fireEvent.click(view.getByRole("button", { name: "Continue" }));
+      await waitFor(() => expect(kept.firstRun).toEqual(at(null)));
+      // Nothing left to do in it.
+      await leaves(view);
+      expect(kept.firstRun).toEqual(at(null));
+      expect(view.queryByRole("group", { name: SETUP })).toBeNull();
+      expect(document.activeElement).toBe(view.container.querySelector("#fritz h2"));
+    });
+
+    it("put off, is in Settings at the next start, from its first step while there is nothing to connect to", async () => {
+      answers.control_opening = () => null;
+      kept.firstRun = at("keys", true);
+      const view = render(() => <App />);
+      await waitFor(() => expect(setup(view).getByText(/goes on from “Learn his keys”/)).toBeInTheDocument());
+      answers.get_token_present = () => false;
+      window.dispatchEvent(new Event("focus"));
+      await waitFor(() => expect(setup(view).getByText(/goes on from “Connect his brain”/)).toBeInTheDocument());
+      fireEvent.click(setup(view).getByRole("button", { name: "Continue setup" }));
+      expect(heading(view)).toBe("Connect his brain");
+      view.unmount();
+      // A step of a Fritz who has others.
+      answers.get_token_present = () => true;
+      kept.firstRun = at("wardrobe", true);
+      const other = render(() => <App />);
+      await waitFor(() => expect(setup(other).getByText(/goes on from “Connect his brain”/)).toBeInTheDocument());
+    });
+
+    it("put off, is under way again once it opens by itself for want of an access code", async () => {
+      answers.get_token_present = () => false;
+      kept.firstRun = at("keys", true);
+      const view = render(() => <App />);
+      await waitFor(() => expect(wizard(view)).not.toBeNull());
+      expect(heading(view)).toBe("Connect his brain");
+      // Its place is no further back for it.
+      await waitFor(() => expect(kept.firstRun).toEqual(at("keys")));
+      view.unmount();
+      // One that wasn't put off is left as it is.
+      const before = steps().length;
+      const again = render(() => <App />);
+      await waitFor(() => expect(wizard(again)).not.toBeNull());
+      expect(steps()).toHaveLength(before);
+    });
+
+    it("says the step it will be at, wherever his brain runs by now", async () => {
+      answers.control_opening = () => null;
+      kept.firstRun = at("models", true);
+      const view = render(() => <App />);
+      // Left with one Fritz ran, and the owner runs one now.
+      await waitFor(() => expect(setup(view).getByText(/goes on from “Connect his brain”/)).toBeInTheDocument());
+      fireEvent.click(setup(view).getByRole("button", { name: "Continue setup" }));
+      expect(heading(view)).toBe("Connect his brain");
+      view.unmount();
+      answers.brain_host_status = () => fixture.brainHostSamples.running;
+      answers.setup_status = () => fixture.setupSamples.fresh;
+      const his = render(() => <App />);
+      await waitFor(() => expect(setup(his).getByText(/goes on from “Fetch his models”/)).toBeInTheDocument());
+      his.unmount();
+      // Its step for Guild Wars 2 is there while the owner plays it.
+      kept.firstRun = at("gw2", true);
+      const not = render(() => <App />);
+      await waitFor(() => expect(setup(not).getByText(/goes on from “Tell him about you”/)).toBeInTheDocument());
+      not.unmount();
+      // Not known yet whether: as it was left.
+      answers.setup_status = () => {
+        throw "Not now.";
+      };
+      const unread = render(() => <App />);
+      // Fritz is known to run his brain, as its sections show.
+      await waitFor(() => expect(unread.container.querySelector("section#discord")).not.toBeNull());
+      expect(setup(unread).getByText(/goes on from “Let him see Guild Wars 2”/)).toBeInTheDocument();
+      unread.unmount();
+      answers.setup_status = () => ({ ...fixture.setupSamples.fresh, choices: { ...fixture.setupSamples.fresh.choices, gw2: true } });
+      const plays = render(() => <App />);
+      await waitFor(() => expect(asked("setup_status").length).toBeGreaterThan(0));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(setup(plays).getByText(/goes on from “Let him see Guild Wars 2”/)).toBeInTheDocument();
+    });
+
+    it("is skipped only once that has been asked about, and says when it can't be", async () => {
+      answers.control_opening = () => null;
+      kept.firstRun = at("look", true);
+      const view = render(() => <App />);
+      const press = (name: string) => fireEvent.click(setup(view).getByRole("button", { name }));
+      await waitFor(() => expect(setup(view).getByRole("button", { name: "Skip the rest" })).toBeInTheDocument());
+      press("Skip the rest");
+      const question = () => view.getByRole("group", { name: "Skip the rest of setup?" });
+      expect(question()).toHaveAccessibleDescription(SKIP_REST);
+      expect(document.activeElement).toHaveTextContent("Keep it");
+      press("Keep it");
+      expect(document.activeElement).toBe(setup(view).getByRole("button", { name: "Skip the rest" }));
+      expect(steps()).toEqual([]);
+      const keep = answers.set_setting;
+      answers.set_setting = () => {
+        throw "No.";
+      };
+      press("Skip the rest");
+      press("Skip the rest");
+      await waitFor(() => expect(saidOn(view, "Setup isn't finished")).toBe("Couldn't skip the rest of setup: No."));
+      expect(document.activeElement).toBe(setup(view).getByRole("button", { name: "Skip the rest" }));
+      answers.set_setting = keep;
+      press("Skip the rest");
+      press("Skip the rest");
+      await waitFor(() => expect(view.queryByRole("group", { name: SETUP })).toBeNull());
+      expect(kept.firstRun).toEqual(at(null));
+      await waitFor(() => expect(document.activeElement).toBe(view.container.querySelector("#fritz h2")));
+    });
+
+    it("says before it is skipped that it opens at each start while he has no brain", async () => {
+      answers.control_opening = () => null;
+      answers.get_token_present = () => false;
+      kept.firstRun = at("brain", true);
+      const view = render(() => <App />);
+      fireEvent.click(await waitFor(() => setup(view).getByRole("button", { name: "Skip the rest" })));
+      expect(view.getByRole("group", { name: "Skip the rest of setup?" })).toHaveAccessibleDescription(`${SKIP_REST} ${SKIP_REST_NO_BRAIN}`);
+    });
+
+    it("is done by a replay that summons him", async () => {
+      answers.control_opening = () => null;
+      answers.set_parked = () => ON_SCREEN;
+      answers["plugin:window|hide"] = () => null;
+      kept.firstRun = at("look", true);
+      const view = render(() => <App />);
+      await waitFor(() => expect(setup(view).getByRole("button", { name: "Continue setup" })).toBeInTheDocument());
+      fireEvent.click(view.getByRole("button", { name: "Replay" }));
+      expect(heading(view)).toBe("Connect his brain");
+      expect(view.getByRole("button", { name: "Go to Settings" })).toBeInTheDocument();
+      for (let i = 0; i < 3; i += 1) fireEvent.click(view.getByRole("button", { name: "Continue" }));
+      expect(steps()).toEqual([]);
+      fireEvent.click(view.getByRole("button", { name: "Summon Fritz" }));
+      await waitFor(() => expect(wizard(view)).toBeNull());
+      // Not on the row, which goes.
+      expect(document.activeElement).toBe(view.container.querySelector("#fritz h2"));
+      await waitFor(() => expect(kept.firstRun).toEqual(at(null)));
+    });
+
+    it("replayed, is no first run", async () => {
+      const view = render(() => <App />);
+      await waitFor(() => expect(wizard(view)).not.toBeNull());
+      fireEvent.click(view.getByRole("button", { name: "Continue" }));
+      await leaves(view);
+      await waitFor(() => expect(steps()).toEqual([at("look"), at("look", true)]));
       // Nor does it start anywhere but at its first step, whatever is kept.
-      kept = { ...kept, firstRun: { at: "keys" } };
+      kept = { ...kept, firstRun: at("keys") };
       const reads = asked("get_settings").length;
       window.dispatchEvent(new Event("focus"));
       await waitFor(() => expect(asked("get_settings")).toHaveLength(reads + 1));
@@ -1195,7 +1370,7 @@ describe("the first run in the control window", () => {
       fireEvent.click(view.getByRole("button", { name: "Replay" }));
       expect(heading(view)).toBe("Connect his brain");
       fireEvent.click(view.getByRole("button", { name: "Continue" }));
-      fireEvent.click(view.getByRole("button", { name: "Skip setup" }));
+      await leaves(view);
       await new Promise((r) => setTimeout(r, 0));
       expect(steps()).toHaveLength(2);
     });
@@ -1384,7 +1559,7 @@ describe("the first run in the control window", () => {
       expect(document.activeElement).toBe(focused);
       expect(wizard(view)).not.toBeNull();
       // The sections come back at their top, and the list says so.
-      fireEvent.click(view.getByRole("button", { name: "Skip setup" }));
+      await leaves(view);
       expect(view.container.querySelector("nav [aria-current]")).toHaveTextContent("Fritz");
       view.unmount();
       // Named at the start, it is gone to once the page has been read.

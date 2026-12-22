@@ -4,22 +4,25 @@
  * Fritz runs himself also has to have models, may be on Discord, and is
  * told a little of its owner: those steps come after the first (plan 19, I4
  * and I5). Fritz's own code, following the layout of DivoraVoice's
- * first-run wizard (a rail of steps, the step, a footer of Skip, Back and
- * Continue).
+ * first-run wizard (a rail of steps, the step, a footer of the way out,
+ * Back and Continue).
  *
  * The steps are the sections' own rows (Brain, the Model rows, Hotkeys),
  * so the first run sets up exactly what Settings does. Each step's heading
  * takes the focus as it comes (inside the page only), and a live line says
  * where the run stands. Esc does nothing here. The first run shows whenever
  * there is no token yet, from About, and again at the step it was left at
- * when Fritz was quit in the middle of it (`from`, `reached`).
+ * when Fritz was quit in the middle of it (`from`, `reached`). *Finish
+ * later* leaves it for Settings, which has it go on from there (plan 22,
+ * R22). The steps it has been to can be gone to again, by the rail and by
+ * what the last one says isn't ready.
  *
  * Its last step ends by offering the tour (plan 20, T5): *Show me* summons
  * him and gives it once he is on screen, *Not now* says where it lives, and
  * the tickbox beneath says whether he speaks its lines. Asked on a replay
  * always, else until it has been answered.
  */
-import { createEffect, createMemo, createSignal, For, Match, onMount, Show, Switch, untrack, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, Match, on, onCleanup, onMount, Show, Switch, untrack, type JSX } from "solid-js";
 import { Segmented } from "../divora/components/Segmented";
 import { Sigil } from "../divora/sigils/Sigil";
 import type { HotkeysBound, ModelInfo } from "./api";
@@ -40,7 +43,7 @@ import {
 } from "./view";
 import type { SetupStore } from "./setupStore";
 import {
-  HERE_STEPS, hereLines, leftAt, readyLines, STEP_TITLES, stepAfter, stepBefore, stepIn, stepLine, WIZARD_STEPS, type WizardStep,
+  beenTo, hereLines, leftAt, readyLines, STEP_TITLES, stepAfter, stepBefore, stepIn, stepLine, stepsWith, type WizardStep,
 } from "./firstRun";
 
 /** What each step says under its heading. */
@@ -52,7 +55,7 @@ const INTROS: Record<WizardStep, string> = {
   gw2: "With a key you make, he looks at your account when you ask about it. You can also give him one later, in Settings › About you.",
   look: "He has a body of his own. To dress him in a model of yours instead, put it in his folder.",
   keys: "These work in every app. Change any now, or later in Settings.",
-  ready: "Summon him, and he appears on your desktop. Anything below that isn't ready yet can be seen to in Settings.",
+  ready: "Summon him, and he appears on your desktop. Anything below that isn't ready yet can be seen to now, or later in Settings.",
 };
 
 /** Summon him's line for Google, which the first run leaves to Settings. */
@@ -89,8 +92,11 @@ export interface WizardProps {
   /** Each step it comes to, for the next time; null once there is nothing
    * left to do in it. */
   reached?(step: WizardStep | null): void;
-  /** Leave the first run for the sections. */
-  skip(): void;
+  /** It is kept where it is left (the first run itself, not a replay). */
+  keeps: boolean;
+  /** Leave the first run for the sections, to go on from `step` another
+   * time; null once there is nothing left to do in it. */
+  later(step: WizardStep | null): Promise<unknown>;
   /** Bring him onto the desktop and close the first run; refused, the
    * first run stays and the window's banner says why. */
   summon(): Promise<unknown>;
@@ -123,6 +129,20 @@ export interface TourOffer {
   /** Show me: summon him as Summon Fritz does, then give the tour once he
    * is on screen. */
   show(): Promise<void>;
+}
+
+/** A step in the rail: its number, or a tick, and its name. */
+function StepName(props: { step: WizardStep; n: number; done: boolean }): JSX.Element {
+  return (
+    <>
+      <span class="wizard-num" aria-hidden="true">
+        <Show when={props.done} fallback={String(props.n)}>
+          <Sigil name="check" size={12} />
+        </Show>
+      </span>
+      <span>{STEP_TITLES[props.step]}</span>
+    </>
+  );
 }
 
 export function Wizard(props: WizardProps): JSX.Element {
@@ -159,9 +179,32 @@ export function Wizard(props: WizardProps): JSX.Element {
     picked() ?? (hosted() || (props.brain.tokenPresent === false && !props.setup.another()) ? "fritz" : "mine");
   const here = () => available() && runs() === "fritz";
   const plays = () => props.setup.status()?.choices.gw2 === true;
-  const steps = () => (here() ? HERE_STEPS.filter((s) => s !== "gw2" || plays()) : WIZARD_STEPS);
+  const steps = () => stepsWith(here(), plays());
   const step = createMemo(() => stepIn(wanted(), steps()));
   const at = () => steps().indexOf(step());
+  /** The steps it has been to, and the last of them: those before are done,
+   * but for one the last step says something is wrong with. */
+  const [been, setBeen] = createSignal<readonly WizardStep[]>(untrack(() => beenTo(wanted())));
+  const furthest = () => steps().filter((s) => been().includes(s)).at(-1);
+  const wrong = (s: WizardStep) => lines().some((l) => l.step === s && l.tone === "warn");
+  const done = (s: WizardStep) => s !== step() && s !== furthest() && been().includes(s) && !wrong(s);
+  /** At the first step, Continue is what has Fritz run his brain: no way
+   * past it to the steps that need one. */
+  const hosting = () => step() === "brain" && here() && !hosted();
+  const free = () => !busy() && !leaving() && !hosting();
+  /** The end of it, unless he has nothing to think with yet, or to connect
+   * to. */
+  const over = (s: WizardStep) => s === "ready" && (here() ? props.setup.status()?.mind != null : props.tokenPresent !== false);
+  /** What is kept of it, said once: the step, or null at the end of it. */
+  let told: WizardStep | null | undefined;
+  const tell = (at: WizardStep | null): void => {
+    if (at === told) return;
+    told = at;
+    props.reached?.(at);
+  };
+  // His models come, or his access code, while the last step shows, or came
+  // before it was taken up again: the end of it, with nobody going anywhere.
+  createEffect(on(createMemo(() => over(step())), (is) => step() === "ready" && tell(is ? null : "ready")));
   const intro = () => (step() === "brain" && available() ? BRAIN_CHOICE : INTROS[step()]);
   const runsDesc = () => {
     if (here()) return hosted() ? RUNS_HERE : RUNS_NEXT;
@@ -175,19 +218,24 @@ export function Wizard(props: WizardProps): JSX.Element {
   createEffect(() => void (runsHere() && props.setup.read()));
   const choose = (v: Runs) => {
     pick(v);
-    // Run by Fritz he is connected, and would pass for set up.
-    props.reached?.(v === "fritz" ? "brain" : null);
+    // Run by Fritz, or once a code is pasted, he would pass for set up.
+    tell("brain");
     void props.brain.setHosted?.(v === "fritz");
   };
   const go = (s: WizardStep | null) => {
     if (!s) return;
+    // Left as it is: nothing heard later changes the steps after it.
+    if (step() === "brain") pick(here() ? "fritz" : "mine");
     setStep(s);
-    // The last is the end of it, unless he has nothing to think with yet.
-    const over = s === "ready" && !(here() && props.setup.status()?.mind == null);
-    props.reached?.(over ? null : s);
+    setBeen((was) => (was.includes(s) ? was : [...was, s]));
+    tell(over(s) ? null : s);
     heading?.focus();
   };
   onMount(() => heading?.focus());
+  /** Left while something was being waited for: nothing comes of it. */
+  let gone = false;
+  onCleanup(() => (gone = true));
+  const left = () => leaving() || gone;
   const next = async () => {
     if (busy()) return;
     setBusy(true);
@@ -195,6 +243,7 @@ export function Wizard(props: WizardProps): JSX.Element {
       if (step() === "brain" && here() && !hosted()) {
         // Nobody has chosen, so not before it's known that none is here.
         if (!picked()) await props.setup.lookForAnother();
+        if (left()) return;
         if (!here()) {
           heading?.focus();
           return;
@@ -206,8 +255,7 @@ export function Wizard(props: WizardProps): JSX.Element {
       }
       // What was just chosen says which step is next.
       if (step() === "you") await props.setup.settled();
-      // Left as it is: nothing heard later changes the steps after it.
-      if (step() === "brain") pick(here() ? "fritz" : "mine");
+      if (left()) return;
       const after = stepAfter(step(), steps());
       if (after) go(after);
       else {
@@ -261,15 +309,20 @@ export function Wizard(props: WizardProps): JSX.Element {
           <For each={steps()}>
             {(s, i) => (
               <li
-                classList={{ "wizard-step": true, "is-current": s === step(), "is-done": i() < at() }}
+                classList={{ "wizard-step": true, "is-current": s === step(), "is-done": done(s) }}
                 aria-current={s === step() ? "step" : undefined}
               >
-                <span class="wizard-num" aria-hidden="true">
-                  <Show when={i() < at()} fallback={String(i() + 1)}>
-                    <Sigil name="check" size={12} />
-                  </Show>
-                </span>
-                <span>{STEP_TITLES[s]}</span>
+                <Show when={s !== step() && been().includes(s)} fallback={<StepName step={s} n={i() + 1} done={false} />}>
+                  <button
+                    type="button"
+                    class="wizard-go"
+                    aria-label={done(s) ? `${STEP_TITLES[s]}, done` : undefined}
+                    aria-disabled={!free() || undefined}
+                    onClick={() => free() && go(s)}
+                  >
+                    <StepName step={s} n={i() + 1} done={done(s)} />
+                  </button>
+                </Show>
               </li>
             )}
           </For>
@@ -351,13 +404,28 @@ export function Wizard(props: WizardProps): JSX.Element {
             </Match>
             <Match when={step() === "ready"}>
               <div class="panel">
-                <For each={lines()}>
+                {/* By their place: said anew, a line's button keeps the focus. */}
+                <Index each={lines()}>
                   {(line) => (
-                    <Row title={line.text}>
-                      <span classList={{ dot: true, [`tone-${line.tone}`]: true }} />
+                    <Row title={line().text}>
+                      <div class="row-line">
+                        <Show when={line().step}>
+                          {(s) => {
+                            let way: HTMLButtonElement | undefined;
+                            // Ready after all, its button goes: not the focus.
+                            onCleanup(() => document.activeElement === way && heading?.focus());
+                            return (
+                              <Act ref={way} class="btn btn-secondary btn-sm" can={free()} onClick={() => go(s())}>
+                                {STEP_TITLES[s()]}
+                              </Act>
+                            );
+                          }}
+                        </Show>
+                        <span classList={{ dot: true, [`tone-${line().tone}`]: true }} />
+                      </div>
                     </Row>
                   )}
-                </For>
+                </Index>
               </div>
               <div class="panel">
                 <StartWithWindows {...props.autostart} />
@@ -369,7 +437,7 @@ export function Wizard(props: WizardProps): JSX.Element {
                 <div class="panel" data-part="tour-offer">
                   <Row title={later() ? TOUR_LATER : TOUR_ASK} desc={later() ? undefined : TOUR_ASK_DESC} live>
                     <Show when={!later()}>
-                      <Act class="btn btn-secondary" can={!busy()} onClick={() => void showMe()}>
+                      <Act class="btn btn-secondary" can={!busy() && !leaving()} onClick={() => void showMe()}>
                         Show me
                       </Act>
                       <Act class="btn btn-ghost" can={!leaving()} onClick={notNow}>
@@ -387,8 +455,13 @@ export function Wizard(props: WizardProps): JSX.Element {
         </div>
 
         <div class="wizard-footer">
-          <button type="button" class="btn btn-ghost btn-sm" aria-disabled={leaving() || undefined} onClick={() => leaving() || props.skip()}>
-            Skip setup
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
+            aria-disabled={leaving() || undefined}
+            onClick={() => leaving() || void leave(() => props.later(over(step()) ? null : step()))}
+          >
+            {props.keeps && !over(step()) ? "Finish later" : "Go to Settings"}
           </button>
           <span class="wizard-spacer" />
           <Show when={at() > 0}>
@@ -396,7 +469,7 @@ export function Wizard(props: WizardProps): JSX.Element {
               Back
             </button>
           </Show>
-          <button type="button" class="btn btn-primary" aria-disabled={busy() || undefined} onClick={() => void next()} ref={primary}>
+          <button type="button" class="btn btn-primary" aria-disabled={busy() || leaving() || undefined} onClick={() => void next()} ref={primary}>
             {nextLabel()}
           </button>
         </div>

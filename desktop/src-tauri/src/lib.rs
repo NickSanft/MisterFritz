@@ -1712,9 +1712,14 @@ fn token_present() -> bool {
     brain_host::hosting() || companion::read_token(&data_dir()).is_some()
 }
 
-/// Whether Fritz was quit in the middle of the first run.
+/// Whether Fritz was quit in the middle of the first run. Left for later,
+/// it was not: that waits in Settings.
 fn left_halfway() -> bool {
-    settings::peek(|s| s.first_run.at.is_some())
+    settings::peek(|s| halfway(&s.first_run))
+}
+
+fn halfway(first_run: &settings::FirstRun) -> bool {
+    first_run.at.is_some() && !first_run.later
 }
 
 /// Where the control window's page scrolls to once it has loaded.
@@ -3090,6 +3095,10 @@ mod tests {
         assert_eq!(super::opening(None, false, false), Some("wizard"));
         assert_eq!(super::opening(Some("1"), false, false), Some("wizard"));
         assert_eq!(super::opening(None, true, true), Some("wizard"), "left halfway");
+        let left = |at: Option<&str>, later| super::halfway(&crate::settings::FirstRun { at: at.map(str::to_owned), later });
+        assert!(left(Some("you"), false));
+        assert!(!left(Some("you"), true), "put off by the owner");
+        assert!(!left(None, false));
         assert_eq!(super::opening(Some("model"), true, true), Some("model"));
         assert_eq!(opening(Some("wizard")), Some("wizard"));
         assert_eq!(opening(Some(" Wizard ")), Some("wizard"));

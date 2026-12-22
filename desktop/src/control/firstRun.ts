@@ -41,12 +41,19 @@ export function stepBefore(s: WizardStep, steps: readonly WizardStep[] = WIZARD_
  * (any more, or yet, as the first run is taken up again before his brain
  * has been heard of). */
 export function stepIn(s: WizardStep, steps: readonly WizardStep[]): WizardStep {
-  const until = HERE_STEPS.slice(0, HERE_STEPS.indexOf(s) + 1);
-  return until.filter((x) => steps.includes(x)).at(-1) ?? "brain";
+  return beenTo(s).filter((x) => steps.includes(x)).at(-1) ?? "brain";
 }
 
 /** The step a first run was left at, when it was and there is such a one. */
 export const leftAt = (at: string | null | undefined): WizardStep | null => HERE_STEPS.find((s) => s === at) ?? null;
+
+/** The steps there are, with a brain Fritz runs here or the owner's own. */
+export const stepsWith = (here: boolean, plays: boolean): readonly WizardStep[] =>
+  here ? HERE_STEPS.filter((s) => s !== "gw2" || plays) : WIZARD_STEPS;
+
+/** The steps a first run taken up at `at` has been to: that one, and those
+ * before it. */
+export const beenTo = (at: WizardStep): readonly WizardStep[] => HERE_STEPS.slice(0, HERE_STEPS.indexOf(at) + 1);
 
 /** Where the first run stands, as the live line says it. */
 export function stepLine(s: WizardStep, steps: readonly WizardStep[] = WIZARD_STEPS): string {
@@ -57,6 +64,8 @@ export interface ReadyLine {
   text: string;
   /** `warn` for what keeps him from working until it's seen to. */
   tone: "ok" | "warn" | "quiet";
+  /** The step that sees to it, with a button to go there (plan 22, R22). */
+  step?: WizardStep;
 }
 
 /** What he wears: nothing claimed before his page has loaded a model. */
@@ -64,15 +73,15 @@ function lookLine(m: ModelInfo | null): ReadyLine {
   if (m?.wearing === "export") {
     return m.found && !m.changed
       ? { text: "He wears your model.", tone: "ok" }
-      : { text: "He wears the model he loaded last, until it's loaded again in Settings › Model.", tone: "quiet" };
+      : { text: "He wears the model he loaded last, until it's loaded again.", tone: "quiet", step: "look" };
   }
   if (m?.wearing === "placeholder") {
-    return { text: "His own body didn't load, so he wears the placeholder: Settings › Model says more.", tone: "warn" };
+    return { text: "His own body didn't load, so he wears the placeholder.", tone: "warn", step: "look" };
   }
   if (m?.wearing === "fritz") {
-    if (m.found) return { text: "He wears his own body until yours is loaded: Settings › Model says more.", tone: "quiet" };
+    if (m.found) return { text: "He wears his own body until yours is loaded.", tone: "quiet", step: "look" };
     if (m.from === "setting") {
-      return { text: "He wears his own body, for there's no model where his settings say: Settings › Model says more.", tone: "warn" };
+      return { text: "He wears his own body, for there's no model where his settings say.", tone: "warn", step: "look" };
     }
     return { text: "He wears his own body.", tone: "ok" };
   }
@@ -91,15 +100,15 @@ export function readyLines(
     link?.link === "online"
       ? { text: "He's connected to his brain.", tone: "ok" }
       : tokenPresent === false
-        ? { text: "He has no access code yet, so he can't reach his brain: paste it in Settings › Brain.", tone: "warn" }
-        : { text: "He isn't connected to his brain yet: Settings › Brain says why.", tone: "warn" };
+        ? { text: "He has no access code yet, so he can't reach his brain.", tone: "warn", step: "brain" }
+        : { text: "He isn't connected to his brain yet.", tone: "warn", step: "brain" };
   const look = lookLine(model);
   const keys: ReadyLine =
     bound === null
       ? { text: "His keys are in Settings › Hotkeys.", tone: "quiet" }
       : bound.prompt
         ? { text: winNamed(`Press ${bound.prompt} in any app to ask him something.`), tone: "ok" }
-        : { text: "His prompt key isn't working: pick another in Settings › Hotkeys.", tone: "warn" };
+        : { text: "His prompt key isn't working: pick another.", tone: "warn", step: "keys" };
   return [brain, look, keys];
 }
 
@@ -110,15 +119,15 @@ export function hereLines(status: SetupStatus | null, models: SetupModels | null
   const mind: ReadyLine = status.mind
     ? { text: models?.running ? "He has his models, and more are coming." : "He has his models.", tone: "ok" }
     : models?.running
-      ? { text: "His models are still coming: he can answer once they're here.", tone: "warn" }
-      : { text: "No models were fetched for him here: step 2 does that. Without any, he can't answer.", tone: "warn" };
+      ? { text: "His models are still coming: he can answer once they're here.", tone: "warn", step: "models" }
+      : { text: "No models were fetched for him here. Without any, he can't answer.", tone: "warn", step: "models" };
   const discord: ReadyLine =
     status.token === "yes"
       ? status.bot && !status.bot.messageContent
-        ? { text: "His bot can't connect: its Message Content Intent is off. Step 3 says where it is.", tone: "warn" }
+        ? { text: "His bot can't connect: its Message Content Intent is off.", tone: "warn", step: "discord" }
         : { text: status.bot ? `His bot on Discord is ${status.bot.bot}.` : "He has a bot on Discord.", tone: "ok" }
       : status.token === "unreadable"
-        ? { text: "His bot's token can't be read any more: paste it again in step 3.", tone: "warn" }
-        : { text: "He isn't on Discord. Step 3 is there if you want him to be.", tone: "quiet" };
+        ? { text: "His bot's token can't be read any more: it has to be pasted again.", tone: "warn", step: "discord" }
+        : { text: "He isn't on Discord. He can be, if you want him to.", tone: "quiet", step: "discord" };
   return [mind, discord];
 }

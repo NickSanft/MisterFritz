@@ -23,6 +23,7 @@
 .field:focus-visible,
 .hotkey-capture:focus-visible,
 .rail-item:focus-visible,
+.wizard-go:focus-visible,
 .goes:focus-visible {
   outline: 2px solid var(--text-hi);
   outline-offset: 2px;
