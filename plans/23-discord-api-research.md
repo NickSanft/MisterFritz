@@ -245,7 +245,12 @@ re-test are counted, and a friend sees a timed-out interaction; both are
 reflected above. *Decisions:* 9 (the hand-reviewed freeze).
 
 > **Built 2026-12-22** (`discord_voice.py`, `scripts/try_discord_voice.py`),
-> not yet heard in a real channel. Where it differs from the text above:
+> and heard in a real channel that day. *The first try wasn't heard:* four notes
+> at a fifth of full volume, begun a fifth of a second after he came in, though
+> every packet was encrypted. Twelve seconds at half volume, begun after five,
+> were. Which of the three did it wasn't looked into, so R26 and R40 should not
+> let him speak the moment he arrives, and should find out how long is enough.
+> Where it differs from the text above:
 > - *A 4017 isn't told apart from any other silence.* The library retries it by
 >   itself and says nothing until the time is up, so the reason is in the log
 >   alone. With davey it shouldn't come; without it the library refuses first,

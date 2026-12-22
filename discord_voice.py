@@ -125,7 +125,9 @@ async def join(channel) -> str:
             # Discord gave him another server).
             while (here := guild.voice_client) and not here.is_connected() and clock() < until:
                 await asyncio.sleep(LOOK_EVERY_SEC)
-            if here is None and clock() < until:
+            # The library's own time is up with ours, or a moment before it, as
+            # timers go: that is no answer, not an end.
+            if here is None and until - clock() > LOOK_EVERY_SEC:
                 raise CannotJoin(f"The call to {channel.name} was ended before I was through, sir.") from None
             if here is None or not here.is_connected():
                 if here is not None:

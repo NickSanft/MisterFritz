@@ -302,7 +302,7 @@ class TestTheLibrarysOwnCall(unittest.IsolatedAsyncioTestCase):
         for patched in (patch.object(of, "_connect_websocket", connect_websocket),
                         patch.object(of, "_handshake_websocket", handshake),
                         patch.object(discord_voice, "LEAVE_TIMEOUT_SEC", 0.05),
-                        patch.object(discord_voice, "LOOK_EVERY_SEC", 0.01)):
+                        patch.object(discord_voice, "LOOK_EVERY_SEC", 0.02)):
             patched.start()
             self.addCleanup(patched.stop)
 
@@ -413,17 +413,21 @@ class TestTheLibrarysOwnCall(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(server.voice_client, "nothing is left to stand in the next one's way")
 
     async def test_the_library_gives_up_as_the_time_does(self):
-        """Neither is first for certain, and it is no answer either way."""
-        server = Server()
+        """Neither is first for certain (Windows' timers may be 16 ms early),
+        and it is no answer either way."""
+        for after, says in ((0, "did not put me through"), (-0.016, "did not put me through"),
+                            (-JOIN_TIMEOUT_SEC / 2, "was ended before I was through")):
+            with self.subTest(after=after):
+                server = Server()
+                clock = types.SimpleNamespace(now=0.0)
 
-        async def given_up(room, **how):
-            clock.now += JOIN_TIMEOUT_SEC
-            raise asyncio.CancelledError
-        clock = types.SimpleNamespace(now=0.0)
-        with patch.object(Room, "connect", given_up), \
-             patch.object(asyncio.get_running_loop(), "time", lambda: clock.now), \
-             self.assertRaisesRegex(CannotJoin, "did not put me through"):
-            await discord_voice.join(server.channels[1])
+                async def given_up(room, **how):
+                    clock.now += JOIN_TIMEOUT_SEC + after
+                    raise asyncio.CancelledError
+                with patch.object(Room, "connect", given_up), \
+                     patch.object(asyncio.get_running_loop(), "time", lambda: clock.now), \
+                     self.assertRaisesRegex(CannotJoin, says):
+                    await discord_voice.join(server.channels[1])
 
     async def test_whoever_asked_is_gone(self):
         server = Server()
@@ -535,15 +539,17 @@ class TestTheTry(unittest.IsolatedAsyncioTestCase):
         """Two channels of 16-bit samples at 48,000 a second, starting and
         ending in silence, and never loud."""
         samples = array.array("h", self.script.notes())
-        self.assertEqual(len(samples), 2 * 4 * int(48_000 * 0.45))
+        self.assertEqual(len(samples), 2 * 3 * 4 * int(48_000 * 0.45))
         self.assertEqual(samples[0::2], samples[1::2])
         self.assertLess(max(abs(s) for s in samples[:20]), 40)
         self.assertLess(max(abs(s) for s in samples[-20:]), 40)
-        self.assertTrue(5_000 < max(samples) < 8_000)
+        self.assertTrue(12_000 < max(samples) < 18_000)
+        self.assertLess(len(samples) / 2 / 48_000, self.script.PLAY_SEC - 5, "with time to spare")
 
     async def play(self, keys=True, successes=90, failures=0, lost=False, error=None):
         channel = Channel()
         connect = channel.connect
+        self.waited = []
 
         async def with_keys(**how):
             call = await connect(**how)
@@ -554,6 +560,7 @@ class TestTheTry(unittest.IsolatedAsyncioTestCase):
                     successes=successes, failures=failures)
 
             def play(source, after):
+                self.waited = [w.args[0] for w in self.script.asyncio.sleep.await_args_list]
                 call.connected = not lost
                 after(error)
             call.play = play
@@ -566,7 +573,7 @@ class TestTheTry(unittest.IsolatedAsyncioTestCase):
         return went, said.getvalue()
 
     async def test_it_says_whether_the_notes_were_encrypted_and_played(self):
-        for how, says in (({}, "played, encrypted from end to end"), ({"keys": False}, "NOT encrypted"),
+        for how, says in (({}, "played, 3 times, encrypted from end to end"), ({"keys": False}, "NOT encrypted"),
                           ({"failures": 3}, "NOT encrypted"),
                           ({"successes": 0}, "NOT encrypted"), ({"lost": True}, "The call was lost"),
                           ({"error": OSError("no")}, "couldn't be played: OSError('no')")):
@@ -574,6 +581,16 @@ class TestTheTry(unittest.IsolatedAsyncioTestCase):
                 went, said = await self.play(**how)
                 self.assertEqual(went, how == {})
                 self.assertIn(says, said)
+
+    async def test_he_is_there_a_while_before_the_first_note(self):
+        """Played as he came in, nobody heard them, and it said all was well."""
+        await self.play()
+        self.assertEqual(self.waited[-1], self.script.SETTLE_SEC)
+        self.assertGreaterEqual(self.script.SETTLE_SEC, 5)
+
+    async def test_what_went_unencrypted_is_counted(self):
+        self.assertIn("(90 encrypted, 3 not)", (await self.play(failures=3))[1])
+        self.assertIn("(no keys)", (await self.play(keys=False))[1])
 
     def test_it_wont_take_him_out_of_a_call_or_play_to_nobody(self):
         channel = Channel()

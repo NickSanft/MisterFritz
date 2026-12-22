@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Is he heard in a Discord voice channel? Joins one, plays four notes, leaves.
+"""Is he heard in a Discord voice channel? Joins one, plays some notes, leaves.
 
     python scripts/try_discord_voice.py               # the channels he could try
     python scripts/try_discord_voice.py CHANNEL_ID    # be in it, and listen
@@ -37,19 +37,25 @@ import fritz_utils  # noqa: E402
 RATE = 48_000                       # what Discord plays, in two channels
 NOTES = (392.0, 523.25, 659.25, 784.0)
 NOTE_SEC = 0.45
+TIMES = 3
+LOUD = 0.5
+# How long to be in the channel before the first note. The one time these were
+# played as he came in, once and at 0.2, nobody heard them, though all was
+# well by what follows here; after five seconds, at 0.5, they were heard.
+SETTLE_SEC = 5.0
 # How long he may take to log in, and then to have played it.
 LOGIN_SEC = 30.0
 PLAY_SEC = 15.0
 
 
 def notes() -> bytes:
-    """The four notes, as the 16-bit samples Discord plays: quiet, and each
-    faded in and out, so none clicks."""
+    """The notes, as the 16-bit samples Discord plays: each faded in and out,
+    so none clicks."""
     samples = array.array("h")
     n = int(RATE * NOTE_SEC)
-    for pitch in NOTES:
+    for pitch in NOTES * TIMES:
         for i in range(n):
-            loud = 0.2 * math.sin(math.pi * i / n)
+            loud = LOUD * math.sin(math.pi * i / n)
             samples.extend([int(32_767 * loud * math.sin(2 * math.pi * pitch * i / RATE))] * 2)
     if sys.byteorder == "big":
         samples.byteswap()
@@ -75,6 +81,7 @@ async def play(channel) -> bool:
             if call._connection.can_encrypt:
                 break
             await asyncio.sleep(0.1)
+        await asyncio.sleep(SETTLE_SEC)
         over: asyncio.Future = asyncio.get_running_loop().create_future()
         loop = asyncio.get_running_loop()
         call.play(discord.PCMAudio(io.BytesIO(notes())),
@@ -91,9 +98,10 @@ async def play(channel) -> bool:
         session = call._connection.dave_session
         done = session.get_encryption_stats() if session else None
         if not (done and done.successes and not done.failures):
-            print(f"Four notes were sent, but NOT encrypted: nobody can have heard them. ({done or 'no keys'})")
+            how = f"{done.successes} encrypted, {done.failures} not" if done else "no keys"
+            print(f"The notes were sent, but NOT encrypted: nobody can have heard them. ({how})")
             return False
-        print("Four notes were played, encrypted from end to end. Did you hear them?")
+        print(f"Four notes were played, {TIMES} times, encrypted from end to end. Did you hear them?")
         return True
     finally:
         await discord_voice.leave(channel.guild)
@@ -139,7 +147,7 @@ async def main(channel_id: int | None) -> int:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Play four notes in a Discord voice channel, as Fritz.")
+    parser = argparse.ArgumentParser(description="Play some notes in a Discord voice channel, as Fritz.")
     parser.add_argument("channel", nargs="?", type=int, help="the channel's id (none: list them)")
     parser.add_argument("--verbose", action="store_true", help="what discord.py says of the call")
     args = parser.parse_args()
