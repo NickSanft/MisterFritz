@@ -22,6 +22,7 @@ mod autostart;
 mod avatar_state;
 mod brain_host;
 mod bring;
+mod choose;
 mod clipboard;
 mod companion;
 mod cover;
@@ -2018,6 +2019,50 @@ async fn reload_model(app: AppHandle) {
     let _ = app.emit_to(OVERLAY_LABEL, RELOAD_EVENT, ());
 }
 
+/// A model of the owner's, chosen in Windows' own window, for him to wear
+/// from where it is (`avatar.vrmPath`): `reload_model` has him put it on. One
+/// that isn't a VRM is refused with nothing changed; None when none was
+/// chosen. Only Fritz's Settings.
+#[tauri::command]
+async fn choose_model(app: AppHandle, webview: tauri::Webview) -> Result<Option<Settings>, String> {
+    from_the_control(webview.label())?;
+    let over = webview.window().hwnd().map_err(|e| e.to_string())?.0 as isize;
+    waiting(move || -> Result<Option<Settings>, String> {
+        let Some(file) = choose::model(over)? else { return Ok(None) };
+        let path = to_wear(&file)?;
+        change_setting(&app, "avatar.vrmPath", serde_json::Value::String(path)).map(Some)
+    })
+    .await
+}
+
+/// The path of a model he can try on, or why `file` is none. A VRM is a
+/// binary glTF file: its name, its version, how long it is, and first of its
+/// parts what is in it, as JSON, with the VRM's own under `extensions` (`VRM`
+/// for version 0, `VRMC_vrm` for 1). The rest is for his page to read, which
+/// says what it couldn't (`avatar_loaded`).
+fn to_wear(file: &std::path::Path) -> Result<String, String> {
+    use std::io::Read;
+    let name = file.file_name().unwrap_or(file.as_os_str()).to_string_lossy();
+    let it = stamp(file).ok_or_else(|| format!("{name} isn't there any more."))?;
+    if it.len > MAX_VRM_BYTES {
+        return Err(format!("{name} is {} MB, and he can load up to {}.", it.len.div_ceil(1 << 20), MAX_VRM_BYTES >> 20));
+    }
+    let unread = |e: std::io::Error| format!("{name} couldn't be read: {e}");
+    let mut f = std::fs::File::open(file).map_err(unread)?;
+    let (mut head, mut json) = (Vec::new(), Vec::new());
+    f.by_ref().take(20).read_to_end(&mut head).map_err(unread)?;
+    let length = |at: usize| head.get(at..at + 4).map_or(0, |b| u64::from(u32::from_le_bytes([b[0], b[1], b[2], b[3]])));
+    if head.starts_with(b"glTF") && length(8) > it.len {
+        return Err(format!("{name} isn't all there: it may still be on its way."));
+    }
+    f.take(length(12)).read_to_end(&mut json).map_err(unread)?;
+    let of = serde_json::from_slice::<serde_json::Value>(&json).unwrap_or_default();
+    if !head.starts_with(b"glTF") || !["VRM", "VRMC_vrm"].iter().any(|vrm| of["extensions"][vrm].is_object()) {
+        return Err(format!("{name} isn't a VRM model."));
+    }
+    file.to_str().map(str::to_owned).ok_or_else(|| format!("{name} has a name he can't keep: rename it, or one of its folders."))
+}
+
 /// What the avatar's page connects with: the brain's URL, the token (null
 /// when there is none) and this desk's id and name.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -2742,6 +2787,7 @@ pub fn run() {
             model_bytes,
             open_folder,
             reload_model,
+            choose_model,
             avatar_loaded,
             avatar_page,
             set_hit_rects,
@@ -2920,6 +2966,8 @@ pub fn run() {
             if window.label() == OVERLAY_LABEL {
                 overlay_windows::on_window_event(window.app_handle(), event);
                 if matches!(event, WindowEvent::Destroyed) {
+                    // Nothing is worn by a page that is gone.
+                    *WEARING.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     companion_page_gone(window.app_handle());
                     hit_shape::forget();
                 }
@@ -2973,6 +3021,58 @@ mod tests {
             }
         }
         key
+    }
+
+    /// What was chosen is looked at before it is kept, and he puts it on once
+    /// it is.
+    #[test]
+    fn a_chosen_model_is_one_he_can_try_on() {
+        let dir = crate::scratch::run().join("choose-model");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |name: &str, bytes: &[u8]| {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            super::to_wear(&path).map(|p| assert_eq!(p, path.to_str().unwrap()))
+        };
+        let glb = |starts: &[u8], json: &str| {
+            let part = [&(json.len() as u32).to_le_bytes()[..], b"JSON", json.as_bytes()].concat();
+            [starts, &2u32.to_le_bytes(), &(12 + part.len() as u32).to_le_bytes(), &part].concat()
+        };
+        let mine = glb(b"glTF", r#"{"asset":{},"extensions":{"VRM":{"meta":{}}}}  "#);
+        assert_eq!(file("mine.vrm", &mine), Ok(()));
+        assert_eq!(file("newer.vrm", &glb(b"glTF", r#"{"extensions":{"VRMC_vrm":{}}}"#)), Ok(()));
+        for (name, bytes) in [
+            ("picture.vrm", b"\x89PNG".to_vec()),
+            ("short.vrm", b"gl".to_vec()),
+            ("empty.vrm", Vec::new()),
+            ("start.vrm", b"glTF".to_vec()),
+            ("other.vrm", glb(b"GLTF", r#"{"extensions":{"VRM":{}}}"#)),
+            // A glTF of something else, or that only names a VRM.
+            ("chair.vrm", glb(b"glTF", r#"{"asset":{"generator":"VRM"},"extensions":{"KHR_lights":{}}}"#)),
+            ("used.vrm", glb(b"glTF", r#"{"extensionsUsed":["VRM"]}"#)),
+            ("torn.vrm", glb(b"glTF", r#"{"extensions":{"VRM":"#)),
+        ] {
+            assert_eq!(file(name, &bytes), Err(format!("{name} isn't a VRM model.")));
+        }
+        assert_eq!(file("half.vrm", &mine[..mine.len() - 1]), Err("half.vrm isn't all there: it may still be on its way.".into()));
+        // The two the app carries are read as his page reads them.
+        for his in ["fritz.vrm", "placeholder.vrm"] {
+            let his = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../public").join(his);
+            assert!(super::to_wear(&his).is_ok(), "{}", his.display());
+        }
+        assert_eq!(super::to_wear(&dir.join("gone.vrm")), Err("gone.vrm isn't there any more.".into()));
+        assert_eq!(super::to_wear(&dir), Err("choose-model isn't there any more.".into()), "a folder");
+        // Its size alone is looked at: nothing of it is written, or read.
+        let big = dir.join("big.vrm");
+        std::fs::File::create(&big).unwrap().set_len(super::MAX_VRM_BYTES + 1).unwrap();
+        assert_eq!(super::to_wear(&big), Err("big.vrm is 257 MB, and he can load up to 256.".into()));
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let src = include_str!("lib.rs").replace("\r\n", "\n");
+        let cmd = &src[src.find("async fn choose_model(").unwrap()..];
+        let cmd = &cmd[..cmd.find("\n}\n").unwrap()];
+        let then = ["from_the_control(webview.label())?;", "choose::model(over)?", "return Ok(None)", "to_wear(&file)?", "change_setting(&app, \"avatar.vrmPath\""];
+        assert!(then.map(|step| cmd.find(step).expect(step)).is_sorted(), "{cmd}");
     }
 
     /// The owner's model: `avatar.vrmPath` when set, else `avatar\fritz.vrm`
@@ -3945,6 +4045,7 @@ mod tests {
             ("update_fritz", "from_the_control"),
             ("avatar_answering", "from_the_avatar"),
             ("model_bytes", "looks_at_him"),
+            ("choose_model", "from_the_control"),
             ("brain_host_status", "from_the_control"),
             ("set_brain_hosted", "from_the_control"),
             ("restart_brain", "from_the_control"),
@@ -4374,6 +4475,7 @@ mod tests {
         let body = &src[at..at + src[at..].find("\n        })\n").unwrap()];
         let gone = &body[body.find("if matches!(event, WindowEvent::Destroyed) {").unwrap()..];
         assert!(gone[..gone.find('}').unwrap()].contains("hit_shape::forget();"), "{gone}");
+        assert!(gone[..gone.find('}').unwrap()].contains("into_inner()) = None;"), "nor is anything worn: {gone}");
         // The page's number is the shell's count, asked by his page alone.
         let at = src.find("async fn avatar_page(").unwrap();
         assert!(src[at..at + 200].contains("Ok(hit_shape::page())"));

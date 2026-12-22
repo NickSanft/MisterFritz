@@ -26,7 +26,7 @@ opens it):
 | `startup.log`, `crash.log` | A line per start, stop and resume, and every panic. Kept across runs (the previous one as `.old` past 64 KiB): read these after a start that died |
 | `logs\fritz.log` | This run's detailed log, started afresh each run |
 | `diagnostics\foreground.log` | Spike 0's foreground logger, **off** unless `diagnostics.foregroundLog` is `true` (read at start): it writes other apps' window titles |
-| `avatar\fritz.vrm` | The owner's model, if there is one (or `avatar.vrmPath`) |
+| `avatar\fritz.vrm` | The owner's model, if there is one and none was chosen in Settings (`avatar.vrmPath`) |
 | `tts\` | His voice (Kokoro, espeak-ng, ONNX Runtime), about 137 MB (122 MB fetched), once Settings › Voice or [`scripts/fetch_voice.py`](scripts/fetch_voice.py) has put it there (*His voice*) |
 
 A brain he runs himself keeps its things apart, in
@@ -296,7 +296,7 @@ that can't be pressed yet keeps the keyboard's focus, and its row says what it
 waits for; a screen reader reads it, and the row's title, with the button
 ("Open, Fritz's logs"; plan 22, R23).
 
-Closing the window only hides it. The rest (`avatar.vrmPath`, `brain.clientId` and
+Closing the window only hides it. The rest (`brain.clientId` and
 `brain.clientName`) is still set by editing `settings.json` with Fritz quit,
 until the sections for them land.
 
@@ -1284,18 +1284,18 @@ they are `#[ignore]`d: run them with `FRITZ_TTS_TEST_DIR` set to the folder
 
 The first of these that loads:
 
-1. A model of yours: `%APPDATA%\com.divora.fritz\avatar\fritz.vrm`, or the
-   file `avatar.vrmPath` points at. The app only reads it, and it is never
-   committed.
+1. A model of yours: the one you chose in Settings › Model or the first run
+   (`avatar.vrmPath`), else `%APPDATA%\com.divora.fritz\avatar\fritz.vrm`.
+   The app only reads it, and it is never committed.
 2. His own body, `public/fritz.vrm`, which ships with the app (the next
    section).
 3. The placeholder, `public/placeholder.vrm`, if even that won't load. It is
    generated and CC0: `python scripts/make_placeholder_vrm.py` rewrites it,
    byte for byte. The tests use it too.
 
-So to see his own body, move your model out of that folder (and clear
-`avatar.vrmPath`, if you set it), then load him again. Settings › Model
-says which he wears, and why when it isn't the one you meant.
+So to see his own body, press *Take it off* in Settings › Model for one you
+chose, and move the one in his folder out of it and load him again. Settings ›
+Model says which he wears, and why when it isn't the one you meant.
 
 It also has him to turn round: drag him, or use *Front*, *Side* and *Back*;
 **+** comes closer, and then a drag up or down moves over him. It is he who
@@ -1422,13 +1422,19 @@ has the rest, and what to do if a headless export ever fails.
 
 ### A model of yours instead
 
-A VRM of yours always wins. Put it in his folder as
-`%APPDATA%\com.divora.fritz\avatar\fritz.vrm` (the first run's *Choose his
-look* says so), or point `avatar.vrmPath` at it; it can be up to 256 MiB.
-The app only reads it: it never moves it, changes it or commits it. To have
-his own body back, move your file out of that folder (and clear
-`avatar.vrmPath`, if you set it), then load him again. Settings › Model
-says which he wears, and why when it isn't the one you meant.
+A VRM of yours always wins. *Choose…*, beside *A model of yours* in the first
+run's *Choose his look* and in Settings › Model, has you pick a `.vrm` file in
+Windows' own window ([`choose.rs`](src-tauri/src/choose.rs)), and he puts it
+on at once (plan 22, R11). It can be up to 256 MiB. A file with no VRM in it, or
+a larger one, is refused, and what he wears stays; one he then can't load
+leaves him in his own body, and the row says why. He wears it from where it is
+(`avatar.vrmPath`): the app only reads it, and never moves it, changes it or
+commits it, so leave it there. *Take it off* gives him his own body back, or
+the model in his folder if there is one.
+
+Or put it in his folder as `%APPDATA%\com.divora.fritz\avatar\fritz.vrm` and
+press *Load*: he wears that one while none is chosen. To have his own body back
+from it, move your file out of that folder, then load him again.
 
 A model of yours keeps its own face, which shows his moods as a person's
 expressions (*His face*). It mimes his work with its arms, with no tome or

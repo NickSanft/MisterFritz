@@ -81,7 +81,7 @@ function lookLine(m: ModelInfo | null): ReadyLine {
   if (m?.wearing === "fritz") {
     if (m.found) return { text: "He wears his own body until yours is loaded.", tone: "quiet", step: "look" };
     if (m.from === "setting") {
-      return { text: "He wears his own body, for there's no model where his settings say.", tone: "warn", step: "look" };
+      return { text: "He wears his own body, for your model isn't where you chose it.", tone: "warn", step: "look" };
     }
     return { text: "He wears his own body.", tone: "ok" };
   }

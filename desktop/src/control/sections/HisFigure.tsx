@@ -2,7 +2,8 @@
  * Settings › Model's turntable: him, to turn round and look at closely. Drag
  * him, or use the arrow keys; the buttons turn him to a side, and he does
  * each of his animations over and over. Under Advanced, poses that bend what
- * is hard to make.
+ * is hard to make. The first run's Choose his look has him smaller, only to
+ * turn round (`brief`).
  * src/figure/figure.ts draws him, loaded only once he is in view.
  */
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
@@ -41,6 +42,8 @@ export interface HisFigureProps {
   /** The file there isn't the one he loaded: what is put on here is what
    * loading it again would put him in. */
   changed: boolean;
+  /** Smaller, with only the ways to turn him: the first run's. */
+  brief?: boolean;
   /** Tests open one of their own. */
   open?: (canvas: HTMLCanvasElement) => Promise<Opened>;
 }
@@ -197,7 +200,7 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
           <div
             ref={stage}
             class="figure-stage"
-            classList={{ "is-closer": !at().whole }}
+            classList={{ "is-closer": !at().whole, "is-brief": props.brief === true }}
             role="slider"
             tabindex="0"
             aria-label="Turn him round"
@@ -231,40 +234,43 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
             <For each={SIDES}>
               {(s) => (
                 <Act class="btn btn-secondary btn-sm" can={shown()} onClick={() => move((t) => t.face(s.deg))}>
-                  {s.label}
+                  {/* The first run has a Back of its own. */}
+                  {props.brief ? `His ${s.label.toLowerCase()}` : s.label}
                 </Act>
               )}
             </For>
           </div>
-          <For each={[["What he does", DOES], ["His moods and habits", [STANDING, ...HIS_OWN]]] as const}>
-            {([name, acts]) => (
-              <Segmented
-                ariaLabel={name}
-                options={acts.map((d) => ({ value: d.id, label: d.label, disabled: stiff() !== null && !!d.act }))}
-                value={pose()}
-                disabled={!shown()}
-                onChange={setPose}
-              />
-            )}
-          </For>
-          <div class="row-line">
-            <Act
-              class="btn btn-secondary btn-sm"
-              aria-label="Further away"
-              can={shown() && !at().whole}
-              onClick={() => move((t) => t.closer(-1))}
-            >
-              –
-            </Act>
-            <Act
-              class="btn btn-secondary btn-sm"
-              aria-label="Closer"
-              can={shown() && !at().closest}
-              onClick={() => move((t) => t.closer(1))}
-            >
-              +
-            </Act>
-          </div>
+          <Show when={!props.brief}>
+            <For each={[["What he does", DOES], ["His moods and habits", [STANDING, ...HIS_OWN]]] as const}>
+              {([name, acts]) => (
+                <Segmented
+                  ariaLabel={name}
+                  options={acts.map((d) => ({ value: d.id, label: d.label, disabled: stiff() !== null && !!d.act }))}
+                  value={pose()}
+                  disabled={!shown()}
+                  onChange={setPose}
+                />
+              )}
+            </For>
+            <div class="row-line">
+              <Act
+                class="btn btn-secondary btn-sm"
+                aria-label="Further away"
+                can={shown() && !at().whole}
+                onClick={() => move((t) => t.closer(-1))}
+              >
+                –
+              </Act>
+              <Act
+                class="btn btn-secondary btn-sm"
+                aria-label="Closer"
+                can={shown() && !at().closest}
+                onClick={() => move((t) => t.closer(1))}
+              >
+                +
+              </Act>
+            </div>
+          </Show>
         </div>
         <p class="figure-hint">
           Drag him to turn him{at().whole ? "." : ", and up or down to see the rest of him."}
@@ -272,24 +278,22 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
           <Show when={stiff()}>{(why) => <> He can't do his animations in this model: {why()}</>}</Show>
         </p>
       </div>
-      <Advanced id="model">
-        <Row
-          title="Hard poses"
-          desc="Each bends what is hard to make, so a crease or a tear in a model shows. He never takes one on the desktop. Standing, above, ends it."
-        >
-          <Segmented
-            ariaLabel="Hard poses"
-            options={HARD.map((p) => ({ value: p.id, label: p.label }))}
-            value={pose()}
-            disabled={!shown()}
-            onChange={setPose}
-          />
-        </Row>
-        <Row
-          title="A model kept elsewhere"
-          desc={"avatar.vrmPath in settings.json, beside his logs, names its file in place of the one in his folder. Quit Fritz before you change it, or the change is lost. In the path, each \\ is written twice."}
-        />
-      </Advanced>
+      <Show when={!props.brief}>
+        <Advanced id="model">
+          <Row
+            title="Hard poses"
+            desc="Each bends what is hard to make, so a crease or a tear in a model shows. He never takes one on the desktop. Standing, above, ends it."
+          >
+            <Segmented
+              ariaLabel="Hard poses"
+              options={HARD.map((p) => ({ value: p.id, label: p.label }))}
+              value={pose()}
+              disabled={!shown()}
+              onChange={setPose}
+            />
+          </Row>
+        </Advanced>
+      </Show>
     </>
   );
 }

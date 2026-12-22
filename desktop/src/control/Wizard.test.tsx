@@ -4,6 +4,7 @@ import { fireEvent, render, within } from "@solidjs/testing-library";
 import fixture from "../avatar/wire.fixture.json";
 import { parseStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
+import type { Theme } from "../shared/settings";
 import { HOTKEY_DEFAULTS, parseBrainHost } from "./api";
 import { DONE, fakeSetup, STATUS } from "./setupFake";
 import { GOOGLE_LATER, GOOGLE_LATER_DESC, Wizard, type WizardProps } from "./Wizard";
@@ -27,7 +28,8 @@ function mount(more: Partial<WizardProps> = {}) {
       ask: vi.fn(async () => true),
     },
     setup: fakeSetup().store,
-    model: { model: null, openFolder: vi.fn(), reload: vi.fn() },
+    model: { model: null, changing: false, choose: vi.fn(async () => {}), takeOff: vi.fn(), openFolder: vi.fn(), reload: vi.fn() },
+    look: { theme: { ...fixture.themeDefaults } as Theme, lessMotion: false, loads: 0, changed: false, set: vi.fn() },
     hotkeys: { keys: { ...HOTKEY_DEFAULTS }, bound: { ...HOTKEY_DEFAULTS }, muted: false, set: vi.fn(async () => null) },
     gw2: {
       url: "ws://127.0.0.1:8001/companion",
@@ -467,7 +469,7 @@ describe("the first run", () => {
     expect(heading()).toHaveTextContent("Choose his look");
     expect(document.activeElement).toBe(heading());
     expect(view.getByText("Step 2 of 4: Choose his look")).toBeInTheDocument();
-    expect(view.getByRole("button", { name: "Open" })).toBeInTheDocument();
+    expect(view.getByRole("button", { name: "Choose…" })).toBeInTheDocument();
     fireEvent.click(button("Continue"));
     expect(heading()).toHaveTextContent("Learn his keys");
     expect(view.getByRole("button", { name: "Ask Fritz hotkey: Ctrl Alt F" })).toBeInTheDocument();
@@ -625,6 +627,26 @@ describe("the first run", () => {
       expect(tour.setSpoken).toHaveBeenLastCalledWith(true);
       expect(box.checked).toBe(false);
     });
+  });
+
+  /** Plan 22, R11: something to choose, and him to see it on. */
+  it("has his colours to choose on Choose his look, with him over them to turn round, and one of yours to dress him in", () => {
+    const m = mount();
+    fireEvent.click(m.button("Continue"));
+    expect(m.heading()).toHaveTextContent("Choose his look");
+    expect([...m.view.container.querySelectorAll("[data-part]")].map((p) => p.getAttribute("data-part"))).toEqual(["figure", "colours", "model", "study"]);
+    // Only to turn him: what he does is Settings › Model's.
+    expect(m.view.getByRole("slider", { name: "Turn him round" })).toHaveClass("is-brief");
+    expect(m.view.queryByRole("radiogroup", { name: "What he does" })).toBeNull();
+    const pick = (group: string, name: string) => fireEvent.click(within(m.view.getByRole("radiogroup", { name: group })).getByRole("radio", { name }));
+    pick("Theme", "Light");
+    pick("Colour mood", "Midnight");
+    pick("Accent", "Ember");
+    expect((m.props.look.set as Mock).mock.calls).toEqual([["theme.theme", "light"], ["theme.mood", "midnight"], ["theme.accent", "ember"]]);
+    expect(m.view.queryByRole("radiogroup", { name: "Motion" })).toBeNull();
+    fireEvent.click(m.button("Choose…"));
+    expect(m.props.model.choose).toHaveBeenCalledTimes(1);
+    expect(m.view.queryByRole("button", { name: "Open" })).toBeNull();
   });
 
   /** Plan 22, R1: on from the start (PR 12), so the first run says so. */

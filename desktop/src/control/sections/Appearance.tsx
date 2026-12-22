@@ -76,15 +76,13 @@ export interface AppearanceProps {
   set: (path: Change, value: unknown) => void;
 }
 
-export function Appearance(props: AppearanceProps): JSX.Element {
+/** The three that say what colours he and this window wear: here, and in the
+ * first run's Choose his look (plan 22, R11). */
+export function Colours(props: Pick<AppearanceProps, "theme" | "set">): JSX.Element {
   const t = () => props.theme;
   const off = () => !t();
   return (
-    <Section
-      id="appearance"
-      line="How the house looks"
-      desc="He and this window both wear these, and change as soon as you pick."
-    >
+    <>
       <Row title="Theme" desc="Light, for a bright room." act="theme.theme">
         <Segmented
           ariaLabel="Theme"
@@ -113,6 +111,20 @@ export function Appearance(props: AppearanceProps): JSX.Element {
           onChange={(v) => props.set("theme.accent", v)}
         />
       </Row>
+    </>
+  );
+}
+
+export function Appearance(props: AppearanceProps): JSX.Element {
+  const t = () => props.theme;
+  const off = () => !t();
+  return (
+    <Section
+      id="appearance"
+      line="How the house looks"
+      desc="He and this window both wear these, and change as soon as you pick."
+    >
+      <Colours theme={props.theme} set={props.set} />
       <Row title="Motion" desc={motionLine(t(), props.lessMotion)} act="theme.motion">
         <Segmented
           ariaLabel="Motion"

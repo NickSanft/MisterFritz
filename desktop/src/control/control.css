@@ -554,6 +554,11 @@ input {
   touch-action: pan-y;
 }
 
+/* The first run's, over the colours that show on him. */
+.figure-stage.is-brief {
+  height: 260px;
+}
+
 .figure-stage.is-closer {
   touch-action: none;
 }

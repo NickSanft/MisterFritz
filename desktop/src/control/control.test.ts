@@ -68,6 +68,8 @@ describe("the control window's wire", () => {
     expect(Object.keys(args.openFolder("logs"))).toEqual(c.openFolder.args);
     expect(CMD.reloadModel).toBe(c.reloadModel.name);
     expect(c.reloadModel.args).toEqual([]);
+    expect(CMD.chooseModel).toBe(c.chooseModel.name);
+    expect(c.chooseModel.args).toEqual([]);
     expect(CMD.mode).toBe(c.mode.name);
     expect(fixture.modeRequests).toContain(args.mode("arrange").mode);
   });
@@ -688,11 +690,11 @@ describe("what the control window says", () => {
     expect(ok.tone).toBe("ok");
     expect(ok.detail).toContain("12.0 MB");
     expect(modelLines({ ...info, found: false, bytes: null }).tone).toBe("quiet");
-    expect(modelLines({ ...info, found: false, bytes: null }).detail).toContain(info.path);
+    expect(modelLines({ ...info, found: false, bytes: null }).detail).not.toContain(info.path);
     const missing = modelLines({ ...info, from: "setting", found: false, bytes: null });
     expect(missing.tone).toBe("warn");
-    expect(missing.title).toBe("No model where his settings say");
-    expect(missing.detail).toMatch(/ Advanced, in Settings › Model, says where that is set\.$/);
+    expect(missing.title).toBe("Your model isn't where you chose it");
+    expect(missing.detail).toMatch(/ Choose it again, or take it off\.$/);
     const big = { ...info, bytes: 300 * 1024 * 1024, tooBig: true, wearing: "fritz", loadError: "it is larger" } as const;
     expect(modelLines(big).tone).toBe("warn");
     expect(modelLines(big).detail).toBe(`${info.path} is 300.0 MB, more than he can load. He wears his own body.`);
@@ -717,12 +719,12 @@ describe("what the control window says", () => {
     const own = { ...info, found: false, bytes: null, wearing: "fritz" } as const;
     expect(modelLines(own)).toEqual({
       title: "His own body",
-      detail: `To dress him in a model of yours, put it at ${info.path}, then load it.`,
+      detail: "You can dress him in a model of yours instead.",
       tone: "ok",
     });
     // Pointed at a file that isn't there: that's worth a word.
-    expect(modelLines({ ...own, from: "setting" }).detail).toBe(`There is nothing at ${info.path}. He wears his own body. Advanced, in Settings › Model, says where that is set.`);
-    expect(modelLines({ ...own, from: "setting", wearing: null }).detail).toBe(`There is nothing at ${info.path}. Advanced, in Settings › Model, says where that is set.`);
+    expect(modelLines({ ...own, from: "setting" }).detail).toBe(`There is nothing at ${info.path}. He wears his own body. Choose it again, or take it off.`);
+    expect(modelLines({ ...own, from: "setting", wearing: null }).detail).toBe(`There is nothing at ${info.path}. Choose it again, or take it off.`);
     // His own body is no use either: never called "His own body", and why.
     const broken = { ...own, wearing: "placeholder", loadError: "/fritz.vrm: 404" } as const;
     expect(modelLines(broken)).toEqual({
@@ -731,7 +733,7 @@ describe("what the control window says", () => {
       tone: "warn",
     });
     expect(modelLines({ ...broken, from: "setting" }).detail).toBe(
-      `There is nothing at ${info.path}. His own body didn't load either (/fritz.vrm: 404), so he wears the placeholder. Advanced, in Settings › Model, says where that is set.`,
+      `There is nothing at ${info.path}. His own body didn't load either (/fritz.vrm: 404), so he wears the placeholder. Choose it again, or take it off.`,
     );
     // With no reason given, or one that was of a file since taken away.
     for (const was of [{ loadError: null }, { changed: true }]) {

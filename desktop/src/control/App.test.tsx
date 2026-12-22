@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, waitFor, within } from "@solidjs/testing-library";
 import fixture from "../avatar/wire.fixture.json";
-import { App, TOUR_LATE, TOUR_WAIT_MS } from "./App";
+import { App, CHANGING_MS, TOUR_LATE, TOUR_WAIT_MS } from "./App";
 import { STATUS_EVENT } from "../avatar/status";
 import { openFigure } from "../figure/figure";
 import { Turntable } from "../figure/turntable";
@@ -840,23 +840,188 @@ describe("the first run in the control window", () => {
     expect(saidOn(view, "His brain's access code")).toBe("Couldn't save the access code: The access code has a space in it.");
   });
 
-  it("its look step opens his folder and loads his model, as Settings' Model rows do", async () => {
+  /** Plan 22, R11: his model, chosen in Windows' own window. */
+  describe("dressing him in a model of the owner's", () => {
+    let kept: typeof SETTINGS;
+    let model: typeof MODEL;
+    const mine = "D:\\models\\mine.vrm";
+    const chosen = () => (kept = { ...kept, avatar: { ...kept.avatar, vrmPath: mine as unknown as null } });
+    /** What the first of the rows says he wears. */
+    const title = (view: View) => rowOf(view, "A model of yours")?.previousElementSibling?.querySelector(".row-title")?.textContent;
+    const worn = { ...MODEL, from: "setting", path: mine, found: true, bytes: 5 };
+    const press = (view: View, name: string) => fireEvent.click(view.getByRole("button", { name }));
+    beforeEach(() => {
+      kept = SETTINGS;
+      model = { ...MODEL, found: false, bytes: null, wearing: "fritz" } as unknown as typeof MODEL;
+      answers.get_settings = () => kept;
+      answers.avatar_model = () => model;
+      answers.reload_model = () => null;
+      answers.open_folder = () => null;
+      answers.set_setting = (a) => (kept = a.path === "avatar.vrmPath" ? { ...kept, avatar: { ...kept.avatar, vrmPath: a.value as null } } : kept);
+      answers.choose_model = () => chosen();
+    });
+
+    it("in the first run: he is changing until his page says what he wears", async () => {
+      answers.control_opening = () => "wizard";
+      const view = render(() => <App />);
+      await waitFor(() => expect(wizard(view)).not.toBeNull());
+      press(view, "Continue");
+      expect(title(view)).toBe("His own body");
+      press(view, "Choose…");
+      await waitFor(() => expect(title(view)).toBe("He's getting changed…"));
+      expect(asked("choose_model").map((c) => c.args)).toEqual([{}]);
+      expect(asked("reload_model")).toHaveLength(1);
+      model = { ...worn, wearing: "export" } as unknown as typeof MODEL;
+      emit("avatar:loaded", null);
+      await waitFor(() => expect(title(view)).toBe("Your model"));
+      press(view, "Take it off");
+      await waitFor(() => expect(asked("reload_model")).toHaveLength(2));
+      expect(asked("set_setting").map((c) => c.args).filter((a) => a.path !== "firstRun")).toEqual([{ path: "avatar.vrmPath", value: null }]);
+      await waitFor(() => expect(title(view)).toBe("He's getting changed…"));
+    });
+
+    it("changes nothing when none is chosen, and says why one can't be worn", async () => {
+      const view = render(() => <App />);
+      await waitFor(() => expect(title(view)).toBe("His own body"));
+      answers.choose_model = () => null;
+      press(view, "Choose…");
+      await waitFor(() => expect(waits(view.getByRole("button", { name: "Choose…" }))).toBe(false));
+      expect(title(view)).toBe("His own body");
+      answers.choose_model = () => {
+        throw "picture.vrm isn't a VRM model.";
+      };
+      press(view, "Choose…");
+      await waitFor(() => expect(saidOn(view, "A model of yours")).toBe("Couldn't dress him in that: picture.vrm isn't a VRM model."));
+      expect(title(view)).toBe("His own body");
+    });
+
+    it("says what he will wear with his window closed, when no page says so", async () => {
+      answers.avatar_status = () => ({ ...fixture.statusSamples.arranging, open: false });
+      const view = render(() => <App />);
+      await waitFor(() => expect(title(view)).toBe("His own body"));
+      model = { ...worn, wearing: null } as unknown as typeof MODEL;
+      press(view, "Choose…");
+      await waitFor(() => expect(title(view)).toBe("Your model"));
+    });
+
+    it("is no longer changing once his window is closed on it", async () => {
+      const view = render(() => <App />);
+      await waitFor(() => expect(title(view)).toBe("His own body"));
+      press(view, "Load");
+      await waitFor(() => expect(title(view)).toBe("He's getting changed…"));
+      model = { ...worn, wearing: null } as unknown as typeof MODEL;
+      emit("avatar:status", { ...fixture.statusSamples.arranging, open: false });
+      await waitFor(() => expect(title(view), "as the shell has it now").toBe("Your model"));
+      emit("avatar:status", fixture.statusSamples.arranging);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(title(view), "shown again, he puts it on from the start").toBe("Your model");
+    });
+
+    it("goes on changing until the last of what was asked of him is on", async () => {
+      const view = render(() => <App />);
+      await waitFor(() => expect(title(view)).toBe("His own body"));
+      press(view, "Choose…");
+      await waitFor(() => expect(asked("reload_model")).toHaveLength(1));
+      press(view, "Load");
+      await waitFor(() => expect(asked("reload_model")).toHaveLength(2));
+      const looks = asked("avatar_model").length;
+      emit("avatar:loaded", null);
+      await waitFor(() => expect(asked("avatar_model")).toHaveLength(looks + 1));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(title(view)).toBe("He's getting changed…");
+      emit("avatar:loaded", null);
+      await waitFor(() => expect(title(view)).toBe("His own body"));
+      // One more than was asked for, as at his start, is no debt.
+      emit("avatar:loaded", null);
+      await waitFor(() => expect(asked("avatar_model")).toHaveLength(looks + 3));
+      await new Promise((r) => setTimeout(r, 0));
+      press(view, "Load");
+      await new Promise((r) => setTimeout(r, 0));
+      expect(title(view)).toBe("He's getting changed…");
+    });
+
+    it("stops waiting for a page that never says, and looks again", async () => {
+      const view = render(() => <App />);
+      await waitFor(() => expect(title(view)).toBe("His own body"));
+      vi.useFakeTimers();
+      try {
+        press(view, "Load");
+        await vi.advanceTimersByTimeAsync(CHANGING_MS - 1);
+        expect(title(view)).toBe("He's getting changed…");
+        model = { ...worn, wearing: "fritz", changed: true } as unknown as typeof MODEL;
+        await vi.advanceTimersByTimeAsync(1);
+        expect(title(view)).toBe("A new model is here");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("waits for nothing when his page was quicker than the shell's answer", async () => {
+      answers.reload_model = () => {
+        emit("avatar:loaded", null);
+        return null;
+      };
+      const view = render(() => <App />);
+      await waitFor(() => expect(title(view)).toBe("His own body"));
+      press(view, "Load");
+      await waitFor(() => expect(asked("avatar_model").length).toBeGreaterThan(1));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(title(view)).toBe("His own body");
+    });
+
+    it("opens his folder from Settings", async () => {
+      const view = render(() => <App />);
+      await waitFor(() => expect(title(view)).toBe("His own body"));
+      fireEvent.click(within(rowOf(view, "His model's folder")).getByRole("button", { name: "Open" }));
+      await waitFor(() => expect(asked("open_folder").map((c) => c.args)).toEqual([{ which: "avatar" }]));
+    });
+  });
+
+  /** A colour picked is worn at once: only another model has him loaded
+   * again, for that takes a moment and up to 256 MB. */
+  it("loads him to turn round once, and again only for another model, in the first run and in Settings", async () => {
+    let theme = SETTINGS.theme;
     answers.control_opening = () => "wizard";
-    answers.open_folder = () => null;
-    answers.reload_model = () => null;
-    const view = render(() => <App />);
-    await waitFor(() => expect(wizard(view)).not.toBeNull());
-    fireEvent.click(view.getByRole("button", { name: "Continue" }));
-    fireEvent.click(view.getByRole("button", { name: "Open" }));
-    fireEvent.click(view.getByRole("button", { name: "Load" }));
-    await waitFor(() => expect(asked("reload_model")).toHaveLength(1));
-    expect(asked("open_folder").map((c) => c.args)).toEqual([{ which: "avatar" }]);
-    await leaves(view);
-    // And the same rows in Settings › Model.
-    const model = view.container.querySelector("section#model")!;
-    for (const name of ["Open", "Load"]) fireEvent.click([...model.querySelectorAll("button")].find((b) => b.textContent === name)!);
-    await waitFor(() => expect(asked("reload_model")).toHaveLength(2));
-    expect(asked("open_folder")).toHaveLength(2);
+    answers.get_settings = () => ({ ...SETTINGS, theme });
+    answers.set_setting = (a) => {
+      if (a.path === "theme.accent") theme = { ...theme, accent: a.value as string };
+      return { ...SETTINGS, theme };
+    };
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(private readonly cb: (e: { isIntersecting: boolean }[]) => void) {}
+      observe() {
+        this.cb([{ isIntersecting: true }]);
+      }
+      disconnect() {}
+    });
+    vi.stubGlobal("ResizeObserver", class {
+      observe() {}
+      disconnect() {}
+    });
+    const drawn = {
+      turntable: new Turntable(), load: vi.fn(async () => {}), wear: vi.fn(), strike: vi.fn(), resize: vi.fn(), see: vi.fn(), attend: vi.fn(), stir: vi.fn(), close: vi.fn(),
+    };
+    vi.mocked(openFigure).mockReturnValue(drawn as never);
+    try {
+      const view = render(() => <App />);
+      await waitFor(() => expect(wizard(view)).not.toBeNull());
+      fireEvent.click(view.getByRole("button", { name: "Continue" }));
+      const worn = (accent: string) => waitFor(() => expect(drawn.wear.mock.lastCall?.[0]).toMatchObject({ accent }));
+      await waitFor(() => expect(drawn.load).toHaveBeenCalledTimes(1));
+      fireEvent.click(view.getByRole("radio", { name: "Ember" }));
+      await worn("ember");
+      expect(drawn.load).toHaveBeenCalledTimes(1);
+      emit("avatar:loaded", null);
+      await waitFor(() => expect(drawn.load).toHaveBeenCalledTimes(2));
+      await leaves(view);
+      expect(drawn.close).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(drawn.load).toHaveBeenCalledTimes(3));
+      fireEvent.click(view.getByRole("radio", { name: "Abyssal" }));
+      await worn("abyssal");
+      expect(drawn.load).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("places the widgets through the shell, and hears how big the scene draws them", async () => {

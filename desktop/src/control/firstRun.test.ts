@@ -137,7 +137,7 @@ describe("what the first run's last step says", () => {
       { text: "He wears his own body until yours is loaded.", tone: "quiet", step: "look" },
     );
     expect(readyLines(link("online"), { ...own, from: "setting" }, HELD, true)[1]).toEqual(
-      { text: "He wears his own body, for there's no model where his settings say.", tone: "warn", step: "look" },
+      { text: "He wears his own body, for your model isn't where you chose it.", tone: "warn", step: "look" },
     );
   });
 

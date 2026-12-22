@@ -32,6 +32,8 @@ import { Brain, HowHeStands, RUNS_HERE, WhereHeRuns, type BrainProps, type Runs 
 import { Discord } from "./sections/Discord";
 import { Gw2Step, type Gw2Props } from "./sections/Gw2";
 import { Hotkeys, type HotkeysProps } from "./sections/Hotkeys";
+import { Colours, type AppearanceProps } from "./sections/Appearance";
+import { HisFigure, type HisFigureProps } from "./sections/HisFigure";
 import { ModelRows, type ModelRowsProps } from "./sections/Model";
 import { Models } from "./sections/Models";
 import { FetchHisVoice, LetHimHear, type HearingProps, type VoiceProps } from "./sections/Voice";
@@ -53,7 +55,7 @@ const INTROS: Record<WizardStep, string> = {
   discord: "If you want him to be. With a bot of his own he answers on Discord too. Without one he is on your desktop alone, and his recurring schedules don't run.",
   you: "Each is kept as you choose it, and he starts again with it, which takes a few seconds. Settings › About you has these too.",
   gw2: "With a key you make, he looks at your account when you ask about it. You can also give him one later, in Settings › About you.",
-  look: "He has a body of his own. To dress him in a model of yours instead, put it in his folder.",
+  look: "He has a body of his own. These colours are his and this window's, and change as you pick. A model of yours can take his body's place.",
   keys: "These work in every app. Change any now, or later in Settings.",
   ready: "Summon him, and he appears on your desktop. Anything below that isn't ready yet can be seen to now, or later in Settings.",
 };
@@ -75,6 +77,8 @@ export interface WizardProps {
   /** How far a brain Fritz runs is set up. */
   setup: SetupStore;
   model: ModelRowsProps;
+  /** Him to turn round, and the colours he wears. */
+  look: Omit<HisFigureProps, "brief"> & Pick<AppearanceProps, "set">;
   hotkeys: HotkeysProps;
   gw2: Gw2Props;
   /** The last step offers both, off until the owner turns them on. */
@@ -371,8 +375,14 @@ export function Wizard(props: WizardProps): JSX.Element {
               <Gw2Step {...props.gw2} openPage={() => props.setup.open("gw2Keys")} />
             </Match>
             <Match when={step() === "look"}>
-              <div class="panel">
-                <ModelRows {...props.model} />
+              <div class="panel" data-part="figure">
+                <HisFigure {...props.look} brief />
+              </div>
+              <div class="panel" data-part="colours">
+                <Colours theme={props.look.theme} set={props.look.set} />
+              </div>
+              <div class="panel" data-part="model">
+                <ModelRows {...props.model} brief />
               </div>
               <div class="panel" data-part="study">
                 <Row

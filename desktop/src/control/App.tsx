@@ -20,7 +20,7 @@ import { STATUS_EVENT, parseStatus, type AvatarStatus } from "../avatar/status";
 import {
   SECTIONS, BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_SECTION_EVENT, GOOGLE_PARTS_EVENT, HEARING_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
   WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, arrange,
-  autostartStatus, avatarModel, avatarStatus, brainHostStatus, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, getSettings, hearingStatus, gw2Ask,
+  autostartStatus, avatarModel, avatarStatus, brainHostStatus, chooseModel, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, getSettings, hearingStatus, gw2Ask,
   getTokenPresent, hotkeysBound, mouseHookStatus, sharingRefused, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseCardStates, parseLayoutView,
   lookForUpdate, parseSpot, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, startTour, unplaceWidget,
   updateFritz, updateStatus, voiceStatus, widgetLayoutView, widgetStates, type AutostartStatus, type BrainHost, type CardStates, type ControlSettings, type HookStatus, type HotkeyAction, type HotkeysBound, type LayoutView,
@@ -56,7 +56,7 @@ import { openPage } from "./setup";
 import { createSetup } from "./setupStore";
 import { CHANGES, CLICKS_DESC, QUIET_DESC, SHARING_DESC, SHARING_REFUSED, TOUR_DESC, clicksAlert, hookLine, onScreenForTour, orPress, standing, type Change } from "./view";
 import { leftAt, stepIn, stepsWith, type WizardStep } from "./firstRun";
-import { Wizard, type TourOffer } from "./Wizard";
+import { Wizard, type TourOffer, type WizardProps } from "./Wizard";
 import { wearTheme } from "./wear";
 import { ONLY_HIS } from "./places";
 import { createGoing, Sections } from "./Rail";
@@ -64,6 +64,10 @@ import { createGoing, Sections } from "./Rail";
 /** How long a tour asked for at the first run's end waits for him to be on
  * screen: his window may have had to open again. */
 export const TOUR_WAIT_MS = 15_000;
+
+/** How long he is said to be changing with no word of it from his page, which
+ * a model too much for it can end. Loading a large one takes seconds. */
+export const CHANGING_MS = 60_000;
 /** Said when he didn't come on screen for it in time. */
 export const TOUR_LATE = "Couldn't give a tour: he didn't come on screen in time. Settings › Fritz › Give a tour has it whenever you like.";
 
@@ -84,6 +88,9 @@ function Page(props: { failures: Failures }): JSX.Element {
   /** Models he has loaded since this window opened: his figure in Settings ›
    * Model puts each on too. */
   const [loads, setLoads] = createSignal(0);
+  /** Models he was asked to put on, that his page hasn't said the end of. */
+  const [changing, setChanging] = createSignal(0);
+  let changingWait: ReturnType<typeof setTimeout> | undefined;
   const [version, setVersion] = createSignal("");
   const { failures } = props;
   const [link, setLink] = createSignal<LinkStatus | null>(null);
@@ -491,7 +498,7 @@ function Page(props: { failures: Failures }): JSX.Element {
     // wears now, and why if not the export.
     unlisten.push(listen<unknown>(LOADED_EVENT, () => {
       setLoads((n) => n + 1);
-      void avatarModel().then(setModel, () => {});
+      void lookAtModel().then(() => setChanging((n) => Math.max(0, n - 1)));
     }));
     // The owner may have dropped a model in the folder since: look again
     // whenever the window comes forward.
@@ -570,11 +577,63 @@ function Page(props: { failures: Failures }): JSX.Element {
     muted: settings()?.audio.muted ?? false,
     set: rebind,
   });
+  const lookAtModel = () => avatarModel().then(setModel, () => {});
+  const notChanging = (): void => {
+    clearTimeout(changingWait);
+    setChanging(0);
+    void lookAtModel();
+  };
+  /** Have him put on what his settings now say. `first` settles that, or
+   * settles on nothing (false). His page says when he has it on, or couldn't;
+   * with his window closed there is no page to ask, nor to wait for. */
+  const dress = (act: string, what: string, first?: () => Promise<boolean>): Promise<unknown> =>
+    attempt(act, what, async () => {
+      if (first && !(await first())) return;
+      if (!status()?.open) {
+        setLoads((n) => n + 1);
+        return void lookAtModel();
+      }
+      setChanging((n) => n + 1);
+      clearTimeout(changingWait);
+      changingWait = setTimeout(notChanging, CHANGING_MS);
+      await reloadModel();
+    });
+  // His window closed on it: what he was putting on, he isn't.
+  createEffect(on(() => status()?.open === false, (closed) => closed && notChanging(), { defer: true }));
+  onCleanup(() => clearTimeout(changingWait));
   const modelProps = (): ModelRowsProps => ({
     model: model(),
+    changing: changing() > 0,
+    choose: () =>
+      dress("model.own", "dress him in that", async () => {
+        const s = await chooseModel();
+        took(s);
+        return s !== null;
+      }),
+    takeOff: () =>
+      void dress("model.own", "take it off him", async () => {
+        took(await setSetting("avatar.vrmPath", null));
+        return true;
+      }),
     openFolder: () => void attempt("model.folder", "open his model's folder", () => openFolder("avatar")),
-    reload: () => void attempt("model.load", "load his model", reloadModel),
+    reload: () => void dress("model.load", "load his model"),
   });
+  /** Each asked for by itself: a new colour is no reason to load him again. */
+  const figureProps: WizardProps["look"] = {
+    get theme() {
+      return settings()?.theme ?? null;
+    },
+    get lessMotion() {
+      return lessMotion();
+    },
+    get loads() {
+      return loads();
+    },
+    get changed() {
+      return model()?.changed ?? false;
+    },
+    set: (path, value) => void set(path, value),
+  };
   const gw2Props = (): Gw2Props => ({
     url: brainUrl(),
     link: link(),
@@ -734,6 +793,7 @@ function Page(props: { failures: Failures }): JSX.Element {
             brain={brainProps()}
             setup={setup}
             model={modelProps()}
+            look={figureProps}
             hotkeys={hotkeysProps()}
             gw2={gw2Props()}
             autostart={autostartProps()}
@@ -851,7 +911,7 @@ function Page(props: { failures: Failures }): JSX.Element {
               line="What he looks like"
               desc="His own body, or a VRM model of yours in its place."
             >
-              <HisFigure theme={settings()?.theme ?? null} lessMotion={lessMotion()} loads={loads()} changed={model()?.changed ?? false} />
+              <HisFigure {...figureProps} />
               <ModelRows {...modelProps()} />
             </Section>
 

@@ -21,6 +21,7 @@ export const CMD = {
   avatarModel: "avatar_model",
   openFolder: "open_folder",
   reloadModel: "reload_model",
+  chooseModel: "choose_model",
   mode: "set_avatar_mode",
   controlOpening: "control_opening",
   getTokenPresent: "get_token_present",
@@ -829,6 +830,12 @@ export async function openFolder(which: Folder): Promise<void> {
 
 export async function reloadModel(): Promise<void> {
   await invoke(CMD.reloadModel);
+}
+
+/** Have the owner choose a model of theirs in Windows' own window, and him
+ * put it on; null when they chose none. */
+export async function chooseModel(): Promise<ControlSettings | null> {
+  return parseSettings(await invoke<unknown>(CMD.chooseModel));
 }
 
 /** Where to open (`FRITZ_SHOW_SETTINGS=appearance`, or the first run with

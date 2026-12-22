@@ -334,54 +334,7 @@ fn copied(steps: &dyn Steps, home: &Path, folder: &Path, desk: &str, got: &mut d
 /// Have the owner choose a folder, in Windows' own window over the window
 /// `over`; None when they don't. Waits for them.
 pub fn choose_folder(over: isize) -> Result<Option<PathBuf>, String> {
-    crate::autostart::with_com(move || {
-        use windows::core::w;
-        use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
-        let said = |e: windows::core::Error| format!("The window to choose a folder in didn't open: {}", e.message());
-        let dialog = folder_dialog().map_err(said)?;
-        // SAFETY: the dialog is this thread's own, with COM started on it, and
-        // the window it is over is Fritz's, or none by the time it opens,
-        // which Windows answers with an error.
-        unsafe {
-            dialog.SetTitle(w!("Where you ran him from")).map_err(said)?;
-            match dialog.Show(Some(HWND(over as *mut _))) {
-                Err(e) if e.code() == ERROR_CANCELLED.to_hresult() => return Ok(None),
-                shown => shown.map_err(said)?,
-            }
-            chosen(&dialog).map(Some).map_err(said)
-        }
-    })
-}
-
-/// The window itself, for one folder that is on a disk.
-fn folder_dialog() -> windows::core::Result<windows::Win32::UI::Shell::IFileOpenDialog> {
-    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
-    use windows::Win32::UI::Shell::{
-        FileOpenDialog, IFileOpenDialog, FOS_DONTADDTORECENT, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS,
-    };
-    // SAFETY: plain COM calls on an object made here, with COM started by
-    // whoever asks.
-    unsafe {
-        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
-        let options = dialog.GetOptions()?;
-        dialog.SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_DONTADDTORECENT)?;
-        Ok(dialog)
-    }
-}
-
-/// The folder chosen in `dialog`.
-fn chosen(dialog: &windows::Win32::UI::Shell::IFileOpenDialog) -> windows::core::Result<PathBuf> {
-    use std::os::windows::ffi::OsStringExt;
-    use windows::Win32::System::Com::CoTaskMemFree;
-    use windows::Win32::UI::Shell::SIGDN_FILESYSPATH;
-    // SAFETY: the name is Windows' own zero-ended string, copied before it is
-    // given back, once.
-    unsafe {
-        let name = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
-        let path = OsString::from_wide(name.as_wide());
-        CoTaskMemFree(Some(name.0.cast_const().cast()));
-        Ok(path.into())
-    }
+    crate::choose::folder(over, "Where you ran him from")
 }
 
 #[cfg(test)]
@@ -848,18 +801,5 @@ mod tests {
         for (name, _) in serde_json::to_value(f).unwrap().as_object().unwrap().iter().filter(|(n, _)| *n != "discord") {
             assert!(its.contains(&format!("        \"{name}\": ")), "{name}");
         }
-    }
-
-    /// Made as it would be shown, and not shown.
-    #[test]
-    fn only_a_folder_can_be_chosen() {
-        use windows::Win32::UI::Shell::{FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS};
-        let options = crate::autostart::with_com(|| {
-            let dialog = folder_dialog().map_err(|e| e.message())?;
-            // SAFETY: asks the object made above what it was told.
-            unsafe { dialog.GetOptions() }.map_err(|e| e.message())
-        });
-        let options = options.unwrap();
-        assert!(options.contains(FOS_PICKFOLDERS) && options.contains(FOS_FORCEFILESYSTEM));
     }
 }

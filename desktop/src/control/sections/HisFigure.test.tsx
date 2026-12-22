@@ -227,13 +227,28 @@ describe("Settings › Model's turntable", () => {
     const radios = (at: Element) => [...at.querySelectorAll("[role=radio]")].map((r) => r.textContent);
     expect(radios(fold)).toEqual(POSES.slice(1).map((p) => p.label));
     expect(radios(view.container.querySelector(".figure")!)).toEqual([...DOES.map((d) => d.label), "Standing", ...HIS_OWN.map((d) => d.label)]);
-    // An edit made while he runs is saved over (settings.rs).
-    expect(view.getByText("A model kept elsewhere").closest(".row")).toHaveTextContent(/avatar\.vrmPath in settings\.json.*Quit Fritz before you change it.*each \\ is written twice/);
     fireEvent.click(view.getByRole("radio", { name: "Fists" }));
     const standing = view.getByRole("radio", { name: "Standing" });
     expect(standing).toHaveAttribute("aria-checked", "false");
     fireEvent.click(standing);
     expect(f.strike).toHaveBeenLastCalledWith(POSES[0]);
+  });
+
+  /** Plan 22, R11. */
+  it("is only to turn round in the first run", async () => {
+    const f = figure();
+    const { view, stage, button } = shown(f, { brief: true });
+    sight(true);
+    await waitFor(() => expect(waits(button("His front"))).toBe(false));
+    expect(stage).toHaveClass("is-brief");
+    // The first run has a Back of its own.
+    expect(view.getAllByRole("button").map((b) => b.textContent)).toEqual(["His front", "His side", "His back"]);
+    expect(view.queryAllByRole("radio")).toEqual([]);
+    expect(view.container.querySelector("details.fold")).toBeNull();
+    fireEvent.click(button("His back"));
+    expect(f.turntable.facing).toBe(180);
+    fireEvent.keyDown(stage, { key: "ArrowRight" });
+    expect(f.stir).toHaveBeenCalledTimes(2);
   });
 
   it("says why a model can't do them, and stands him up if he was at one", async () => {

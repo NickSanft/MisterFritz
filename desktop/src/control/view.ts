@@ -257,6 +257,13 @@ export interface ModelLines {
   tone: "ok" | "warn" | "quiet";
 }
 
+/** While he puts another model on. */
+export const CHANGING: ModelLines = { title: "He's getting changed…", detail: "", tone: "quiet" };
+
+/** The row to choose one of the owner's, before and after. */
+export const OWN_MODEL = "A VRM file (.vrm), wherever you keep it. He only reads it.";
+export const OWN_MODEL_ON = "He wears it from where you keep it, so leave it there.";
+
 export function modelLines(m: ModelInfo | null): ModelLines {
   if (!m) return { title: "Looking for his model…", detail: "", tone: "quiet" };
   const why = (m.loadError ?? "it couldn't be used").replace(/[\s.]+$/, "");
@@ -307,8 +314,8 @@ export function modelLines(m: ModelInfo | null): ModelLines {
   }
   if (m.from === "setting") {
     return {
-      title: "No model where his settings say",
-      detail: `There is nothing at ${m.path}.${worn(reason)} Advanced, in Settings › Model, says where that is set.`,
+      title: "Your model isn't where you chose it",
+      detail: `There is nothing at ${m.path}.${worn(reason)} Choose it again, or take it off.`,
       tone: "warn",
     };
   }
@@ -321,7 +328,7 @@ export function modelLines(m: ModelInfo | null): ModelLines {
   }
   return {
     title: "His own body",
-    detail: `To dress him in a model of yours, put it at ${m.path}, then load it.`,
+    detail: "You can dress him in a model of yours instead.",
     tone: m.wearing === "fritz" ? "ok" : "quiet",
   };
 }
