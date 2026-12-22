@@ -32,6 +32,7 @@ export const CMD = {
   gw2Ask: "gw2_ask",
   setHotkey: "set_hotkey",
   hotkeysBound: "hotkeys_bound",
+  hotkeysTyped: "hotkeys_typed",
   mouseHookStatus: "mouse_hook_status",
   sharingRefused: "sharing_refused",
   autostartStatus: "autostart_status",
@@ -79,6 +80,21 @@ export const HOTKEY_DEFAULTS: Record<HotkeyAction, string> = {
 
 /** Each action's key as Windows holds it now, or null when it has none. */
 export type HotkeysBound = Record<HotkeyAction, string | null>;
+
+/** What a key he holds would type on one of the owner's keyboards, were it
+ * not his (the shell's altgr.rs): AltGr is Ctrl and Alt together. */
+export interface HotkeyTyped {
+  /** The key as it is held, in the settings' words. */
+  key: string;
+  types: string;
+  /** The keyboard's language in English, or "". */
+  keyboard: string;
+  /** A key that types nothing, to have instead; null if there is none. */
+  instead: string | null;
+}
+
+/** Each action's, or null where its key types nothing. */
+export type HotkeysTyped = Record<HotkeyAction, HotkeyTyped | null>;
 
 export { SETTINGS_EVENT };
 /** The avatar's page has loaded a model: ask `avatar_model` again. */
@@ -524,6 +540,20 @@ export function parseHotkeysBound(v: unknown): HotkeysBound | null {
   return Object.fromEntries(HOTKEY_ACTIONS.map((a) => [a, o[a] as string | null])) as HotkeysBound;
 }
 
+/** `hotkeys_typed`'s answer, or null when it isn't one: exactly the
+ * actions, each null or what its key types. */
+export function parseHotkeysTyped(v: unknown): HotkeysTyped | null {
+  const o = obj(v);
+  if (!o || Object.keys(o).sort().join() !== [...HOTKEY_ACTIONS].sort().join()) return null;
+  for (const a of HOTKEY_ACTIONS) {
+    if (o[a] === null) continue;
+    const t = obj(o[a]);
+    if (!t || typeof t.key !== "string" || typeof t.types !== "string" || typeof t.keyboard !== "string") return null;
+    if (t.instead !== null && typeof t.instead !== "string") return null;
+  }
+  return o as unknown as HotkeysTyped;
+}
+
 /** What Settings › Layout shows (`widget_layout_view`, and `widget:sizes`
  * when the scene's report finds it changed: its cards' sizes, or the
  * primary monitor). */
@@ -654,6 +684,11 @@ export async function setHotkey(action: HotkeyAction, accelerator: string): Prom
 /** Each action's key as Windows holds it now. */
 export async function hotkeysBound(): Promise<HotkeysBound | null> {
   return parseHotkeysBound(await invoke<unknown>(CMD.hotkeysBound));
+}
+
+/** What each action's key would type, were it not his. */
+export async function hotkeysTyped(): Promise<HotkeysTyped | null> {
+  return parseHotkeysTyped(await invoke<unknown>(CMD.hotkeysTyped));
 }
 
 /** The mouse hook now. */

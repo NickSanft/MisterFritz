@@ -21,9 +21,9 @@ import {
   SECTIONS, BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_SECTION_EVENT, GOOGLE_PARTS_EVENT, HEARING_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
   WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, arrange,
   autostartStatus, avatarModel, avatarStatus, brainHostStatus, chooseModel, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, getSettings, hearingStatus, gw2Ask,
-  getTokenPresent, hotkeysBound, mouseHookStatus, sharingRefused, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseCardStates, parseLayoutView,
+  getTokenPresent, hotkeysBound, hotkeysTyped, mouseHookStatus, sharingRefused, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseCardStates, parseLayoutView,
   lookForUpdate, parseSpot, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, startTour, unplaceWidget,
-  updateFritz, updateStatus, voiceStatus, widgetLayoutView, widgetStates, type AutostartStatus, type BrainHost, type CardStates, type ControlSettings, type HookStatus, type HotkeyAction, type HotkeysBound, type LayoutView,
+  updateFritz, updateStatus, voiceStatus, widgetLayoutView, widgetStates, type AutostartStatus, type BrainHost, type CardStates, type ControlSettings, type HookStatus, type HotkeysTyped, type HotkeyAction, type HotkeysBound, type LayoutView,
   type ModelInfo, type UpdateStatus,
   fetchGoogleParts, googleClient, googlePartsStatus, parseGooglePartsStatus, removeGoogleParts, setGoogleClient, stopGoogleParts, type GoogleClient,
   GOOGLE_SIGN_IN_EVENT, forgetGoogle, googleAccount, openGoogleSignIn, parseGoogleAccount, setGoogleEnabled, signInToGoogle, stopGoogleSignIn,
@@ -97,6 +97,7 @@ function Page(props: { failures: Failures }): JSX.Element {
   const [tokenPresent, setTokenPresent] = createSignal<boolean | null>(null);
   /** The keys the shell holds now, which may not be the ones set. */
   const [bound, setBound] = createSignal<HotkeysBound | null>(null);
+  const [typed, setTyped] = createSignal<HotkeysTyped | null>(null);
   /** The mouse hook, for Diagnostics: read with the rest, and kept up to
    * date by the shell's word whenever it goes in or out. */
   const [hook, setHook] = createSignal<HookStatus | null>(null);
@@ -117,6 +118,18 @@ function Page(props: { failures: Failures }): JSX.Element {
     void sharingRefused().then((r) => {
       if (r !== null && ask === sharedAsks) setShared(r);
     }, () => {});
+  };
+  /** What his keys would type, asked with them: a keyboard may have been
+   * added since. The newest answer is kept. */
+  let typedAsks = 0;
+  const readTyped = async (): Promise<void> => {
+    const ask = ++typedAsks;
+    const t = await hotkeysTyped().catch(() => null);
+    if (t && ask === typedAsks) setTyped(t);
+  };
+  /** What he holds, and what those keys would type, asked again. */
+  const readKeys = async (): Promise<void> => {
+    await Promise.all([hotkeysBound().then((b) => b && setBound(b), () => {}), readTyped()]);
   };
   /** Starting with Windows, for Settings › Fritz and the first run's last
    * step: read with the rest, and kept to the shell's answer to a change. */
@@ -391,6 +404,7 @@ function Page(props: { failures: Failures }): JSX.Element {
     } catch (e) {
       failures.fail("asking", `Couldn't ask Fritz how he is: ${typeof e === "string" ? e : String(e)}`);
     }
+    void readTyped();
     readHook();
     readShared();
     readLayout();
@@ -422,7 +436,7 @@ function Page(props: { failures: Failures }): JSX.Element {
       // Muted or unmuted from the tray: push-to-talk's key was let go of,
       // or taken again, before this was said, so what is held is asked anew.
       if (s && was !== undefined && s.audio.muted !== was) {
-        void hotkeysBound().then((b) => b && setBound(b), () => {});
+        void readKeys();
       }
     }));
     // The mouse hook went in or out.
@@ -541,7 +555,7 @@ function Page(props: { failures: Failures }): JSX.Element {
     } catch (e) {
       return typeof e === "string" ? e : String(e);
     } finally {
-      await hotkeysBound().then((b) => b && setBound(b), () => {});
+      await readKeys();
     }
   };
   const saveToken = async (token: string) => {
@@ -574,6 +588,7 @@ function Page(props: { failures: Failures }): JSX.Element {
   const hotkeysProps = (): HotkeysProps => ({
     keys: settings()?.hotkeys ?? null,
     bound: bound(),
+    typed: typed(),
     muted: settings()?.audio.muted ?? false,
     set: rebind,
   });

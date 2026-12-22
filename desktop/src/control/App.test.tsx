@@ -75,6 +75,7 @@ beforeEach(() => {
     get_token_present: () => true,
     companion_status: () => fixture.companionStatusSamples.online,
     hotkeys_bound: () => ({ prompt: "Ctrl+Alt+F", arrange: "Ctrl+Alt+A", park: "Ctrl+Alt+H", ptt: "Ctrl+Alt+V" }),
+    hotkeys_typed: () => ({ prompt: null, arrange: null, park: null, ptt: null }),
     control_opening: () => null,
     mouse_hook_status: () => HOOK_OUT,
     sharing_refused: () => false,
@@ -440,6 +441,44 @@ describe("the control window", () => {
     // What is held, asked again, is what the row goes by: the new key works.
     await waitFor(() => expect(view.getByText(HOTKEY_DOES.prompt)).toBeInTheDocument());
     expect(view.queryByText(/^Working on /)).toBeNull();
+  });
+
+  it("says what a key would type, asked again with the keys and as the window comes forward", async () => {
+    const none = { prompt: null, arrange: null, park: null, ptt: null };
+    answers.hotkeys_typed = () => fixture.hotkeysTypedSample;
+    const view = render(() => <App />);
+    const use = await waitFor(() => view.getByRole("button", { name: "Arrange him: Use Win+Alt+A" }));
+    expect(view.getByText(/AltGr\+A no longer types “ą” on your Polish keyboard/)).toBeInTheDocument();
+    // Taken: what is held and what it types are both asked again.
+    const count = () => asked("hotkeys_typed").length;
+    const before = count();
+    answers.set_hotkey = () => ({ ...SETTINGS, hotkeys: { ...SETTINGS.hotkeys, arrange: "Super+Alt+A" } });
+    answers.hotkeys_bound = () => ({ prompt: "Ctrl+Alt+F", arrange: "Super+Alt+A", park: "Ctrl+Alt+H", ptt: "Ctrl+Alt+V" });
+    answers.hotkeys_typed = () => none;
+    fireEvent.click(use);
+    await waitFor(() => expect(view.getByRole("button", { name: "Arrange him hotkey: Win Alt A" })).toBeInTheDocument());
+    await waitFor(() => expect(count()).toBe(before + 1));
+    expect(asked("set_hotkey").map((c) => c.args)).toEqual([{ action: "arrange", accelerator: "Super+Alt+A" }]);
+    await waitFor(() => expect(view.getByText(HOTKEY_DOES.arrange)).toBeInTheDocument());
+    // A keyboard added since: seen as the window comes forward. Of two
+    // asks, the newest answer is kept.
+    let late: (v: unknown) => void = () => {};
+    answers.hotkeys_typed = () => new Promise((r) => (late = r));
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(count()).toBe(before + 2));
+    answers.hotkeys_typed = () => ({ ...none, ptt: { key: "Ctrl+Alt+V", types: "@", keyboard: "Czech", instead: "Super+Alt+V" } });
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(view.getByText(/AltGr\+V no longer types “@” on your Czech keyboard/)).toBeInTheDocument());
+    late(none);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(view.getByText(/AltGr\+V no longer types “@”/)).toBeInTheDocument();
+    // Not told, it keeps what it had.
+    answers.hotkeys_typed = () => { throw new Error("no"); };
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(count()).toBe(before + 4));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(view.getByText(/AltGr\+V no longer types “@”/)).toBeInTheDocument();
+    expect(view.queryByText(/Couldn't ask Fritz how he is/)).toBeNull();
   });
 
   it("has him to turn round in Settings › Model, in the theme, and in what he loads next", async () => {

@@ -56,6 +56,12 @@ its row with the old one still working. A chord Fritz or another app
 already holds does its job instead of reaching the field. Each row says
 when the key set isn't the one working (it fell back to its default at
 start, or Windows wouldn't give it), and *Default* puts the default back.
+AltGr, on the keyboards that have it, is Ctrl and Alt together to Windows,
+so Ctrl+Alt+A takes the ą of a Polish keyboard from every app. A key that
+would type something on one of your keyboards says what on its row, and
+*Use Win+Alt+A* beside it is one that types nothing (*Ctrl+Win+Alt+A* where
+Windows or an app has the first); such a key is told of, never refused ([`altgr.rs`](src-tauri/src/altgr.rs), plan 22, R26). Adding Shift
+is seldom a way out: AltGr+Shift+A is Ą.
 Push-to-talk moved to a new key lets go of the microphone if it was open,
 since the old key's release no longer reaches Fritz. A key edited into
 `settings.json` by hand takes effect at the next start. Push-to-talk's was

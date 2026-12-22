@@ -2,27 +2,30 @@ import { describe, expect, it, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { fireEvent, render } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
-import { HOTKEY_DEFAULTS, type HotkeyAction, type HotkeysBound } from "../api";
-import { HOTKEY_DOES, PTT_MUTED_LINE } from "../view";
+import { HOTKEY_DEFAULTS, type HotkeyAction, type HotkeysBound, type HotkeysTyped } from "../api";
+import { HOTKEY_DOES, PTT_MUTED_LINE, typedLine } from "../view";
 import { Hotkeys, HOTKEY_TITLES, type HotkeysProps } from "./Hotkeys";
 import { waits } from "../waits";
 
 const DEFAULTS = { ...HOTKEY_DEFAULTS };
 const BOUND: HotkeysBound = { ...HOTKEY_DEFAULTS };
+/** On a Polish keyboard, as the shell says it. */
+const POLISH = fixture.hotkeysTypedSample as HotkeysTyped;
 
 /** The section over settings the test can change, as the shell's answers
  * and settings:changed would. */
 function mount(more: Partial<HotkeysProps> = {}, keys: Record<HotkeyAction, string> | null = DEFAULTS) {
   const [k, setKeys] = createSignal(keys);
   const [b, setBound] = createSignal<HotkeysBound | null>(more.bound === undefined ? BOUND : more.bound);
+  const [t, setTyped] = createSignal<HotkeysTyped | null>(more.typed ?? null);
   const [m, setMuted] = createSignal(more.muted ?? false);
   const set = vi.fn(more.set ?? (async (_a: HotkeyAction, _k: string): Promise<string | null> => null));
-  const view = render(() => <Hotkeys keys={k()} bound={b()} muted={m()} set={set} />);
+  const view = render(() => <Hotkeys keys={k()} bound={b()} typed={t()} muted={m()} set={set} />);
   const capture = (action: HotkeyAction) =>
     view.getByRole("button", { name: new RegExp(`^${HOTKEY_TITLES[action]} hotkey:`) });
   const reset = (action: HotkeyAction) =>
     view.getByRole("button", { name: `${HOTKEY_TITLES[action]}: Default (${HOTKEY_DEFAULTS[action]})` }) as HTMLButtonElement;
-  return { view, set, setKeys, setBound, setMuted, capture, reset };
+  return { view, set, setKeys, setBound, setTyped, setMuted, capture, reset };
 }
 
 /** A key pressed anywhere in the window, as the capture listens for it. */
@@ -97,6 +100,67 @@ describe("Settings › Hotkeys", () => {
     await settle();
     expect(view.queryByRole("alert")).toBeNull();
     expect(view.getByText(HOTKEY_DOES.arrange)).toBeInTheDocument();
+  });
+
+  it("a key that types a character says which, with one beside it that doesn't", async () => {
+    const { view, set, setKeys, setBound, setTyped, capture } = mount({ typed: POLISH });
+    const said = "AltGr is Ctrl and Alt together, so AltGr+A no longer types “ą” on your Polish keyboard, in any app, while this key is his.";
+    const line = view.getByText(`${HOTKEY_DOES.arrange} ${said}`);
+    expect(line.closest(".row")).toHaveTextContent("Arrange him");
+    expect(view.queryByRole("alert"), "its owner's call, not a fault").toBeNull();
+    const use = view.getByRole("button", { name: /: Use / });
+    expect(use).toHaveAccessibleName("Arrange him: Use Win+Alt+A");
+    expect(use).toHaveTextContent("Use Win+Alt+A");
+    expect(use, "why, read out with it").toHaveAccessibleDescription(said);
+    // The rows whose keys type nothing are as they were.
+    for (const a of ["prompt", "park", "ptt"] as const) expect(view.getByText(HOTKEY_DOES[a])).toBeInTheDocument();
+    // Pressed: bound as any key is. It goes, and the focus stays on its row.
+    use.focus();
+    fireEvent.click(use);
+    expect(set.mock.calls).toEqual([["arrange", "Super+Alt+A"]]);
+    expect(view.queryByRole("button", { name: /: Use / })).toBeNull();
+    expect(capture("arrange")).toHaveFocus();
+    setKeys({ ...DEFAULTS, arrange: "Super+Alt+A" });
+    setBound({ ...BOUND, arrange: "Super+Alt+A" });
+    await settle();
+    // What the old key typed is no longer told, though still the last answer.
+    expect(view.getByText(HOTKEY_DOES.arrange)).toBeInTheDocument();
+    setTyped({ ...POLISH, arrange: null });
+    expect(view.getByText(HOTKEY_DOES.arrange)).toBeInTheDocument();
+    expect(view.queryByRole("button", { name: /: Use / })).toBeNull();
+  });
+
+  it("the key offered is refused as any is, and the shell's next one offered", async () => {
+    const why = "Another app already uses Super+Alt+A: pick another.";
+    const { view, setTyped } = mount({ typed: POLISH, set: async () => why });
+    fireEvent.click(view.getByRole("button", { name: /: Use / }));
+    await settle();
+    expect(view.getByRole("alert")).toHaveTextContent("Another app already uses Win+Alt+A: pick another.");
+    expect(view.getByRole("alert")).not.toHaveTextContent("AltGr");
+    // Asked again after a try, it has Windows' word on that one.
+    setTyped({ ...POLISH, arrange: { ...POLISH.arrange!, instead: "Ctrl+Super+Alt+A" } });
+    expect(view.getByRole("button", { name: "Arrange him: Use Ctrl+Win+Alt+A" })).toBeInTheDocument();
+    expect(view.queryByRole("button", { name: "Arrange him: Use Win+Alt+A" })).toBeNull();
+  });
+
+  it("only the key held is told of, and none is offered where there is none", () => {
+    const { view, setBound, setTyped } = mount({ typed: POLISH });
+    setTyped({ ...POLISH, arrange: { ...POLISH.arrange!, instead: null } });
+    expect(view.getByText(/no longer types “ą”/)).toBeInTheDocument();
+    expect(view.queryByRole("button", { name: /: Use / })).toBeNull();
+    for (const held of [null, "Ctrl+Alt+J"]) {
+      setBound({ ...BOUND, arrange: held });
+      expect(view.queryByText(/AltGr/), String(held)).toBeNull();
+    }
+  });
+
+  it("what a key types is said by its AltGr name, whatever it types", () => {
+    const line = (more: object) => typedLine({ ...POLISH.arrange!, ...more });
+    expect(line({ key: "alt + Control+Shift+A", types: "Ą" })).toContain("so AltGr+Shift+A no longer types “Ą” on your Polish");
+    expect(line({ key: "Ctrl+Alt+Space", types: "\u00a0" })).toContain("AltGr+Space no longer types an invisible character on");
+    expect(line({ types: "\u200d" }), "Syriac's joiner").toContain("types an invisible character on");
+    expect(line({ types: "\u05b0" }), "Hebrew's sheva").toContain("types “◌\u05b0” on");
+    expect(line({ keyboard: "" })).toContain("types “ą” on your keyboard, in any app");
   });
 
   it("only the latest key tried on a row is answered there", async () => {

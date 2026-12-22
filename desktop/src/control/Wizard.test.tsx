@@ -30,7 +30,7 @@ function mount(more: Partial<WizardProps> = {}) {
     setup: fakeSetup().store,
     model: { model: null, changing: false, choose: vi.fn(async () => {}), takeOff: vi.fn(), openFolder: vi.fn(), reload: vi.fn() },
     look: { theme: { ...fixture.themeDefaults } as Theme, lessMotion: false, loads: 0, changed: false, set: vi.fn() },
-    hotkeys: { keys: { ...HOTKEY_DEFAULTS }, bound: { ...HOTKEY_DEFAULTS }, muted: false, set: vi.fn(async () => null) },
+    hotkeys: { keys: { ...HOTKEY_DEFAULTS }, bound: { ...HOTKEY_DEFAULTS }, typed: null, muted: false, set: vi.fn(async () => null) },
     gw2: {
       url: "ws://127.0.0.1:8001/companion",
       link: fixture.companionStatusSamples.online as LinkStatus,

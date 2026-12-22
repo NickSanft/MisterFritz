@@ -17,6 +17,7 @@
 //! `widget_states`) follow LorraineAtelier's (the owner's own app; in
 //! docs/LIFTED.md).
 
+mod altgr;
 mod audio_in;
 mod autostart;
 mod avatar_state;
@@ -1323,6 +1324,16 @@ async fn set_hotkey(
 #[tauri::command]
 async fn hotkeys_bound() -> std::collections::BTreeMap<&'static str, Option<String>> {
     hotkeys::bound_now()
+}
+
+/// What each action's key, as held now, would type on the owner's keyboards
+/// were it not Fritz's, or null (altgr.rs), for Settings › Hotkeys.
+#[tauri::command]
+async fn hotkeys_typed(
+    webview: tauri::Webview,
+) -> Result<std::collections::BTreeMap<&'static str, Option<altgr::Typed>>, String> {
+    from_the_control(webview.label())?;
+    Ok(altgr::now())
 }
 
 /// The mouse hook: in or out and why, and what it has counted, for
@@ -2792,6 +2803,7 @@ pub fn run() {
             autostart_status,
             set_autostart,
             hotkeys_bound,
+            hotkeys_typed,
             mouse_hook_status,
             sharing_refused,
             power_display,
@@ -4114,6 +4126,7 @@ mod tests {
             ("avatar_away", "from_the_avatar"),
             ("avatar_quiet", "from_the_avatar"),
             ("sharing_refused", "from_the_control"),
+            ("hotkeys_typed", "from_the_control"),
             ("avatar_pictures", "from_the_avatar"),
             ("said_now", "from_the_said"),
             ("said_open", "from_the_said"),

@@ -21,6 +21,7 @@ use std::sync::Mutex;
 use tauri::AppHandle;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
 
+use crate::altgr::{self, Keyboards, Typed};
 use crate::overlay_machine::HOTKEY_ARRANGE;
 use crate::settings::{Hotkeys, Settings};
 
@@ -104,7 +105,8 @@ fn is_spare(key: Code) -> bool {
 /// itself (Ctrl+C, Alt+F, Ctrl+F5) would stop working everywhere: a key
 /// needs Ctrl and Alt together, or Win, unless it is F13 to F24. (On a
 /// layout with AltGr, Ctrl+Alt and a letter types a character: such a
-/// chord is the owner's call, as the defaults are.)
+/// chord is the owner's call, as the defaults are, and Settings says what
+/// it would type: altgr.rs.)
 pub fn chord_problem(s: &Shortcut) -> Option<&'static str> {
     let win = s.mods.intersects(Modifiers::SUPER | Modifiers::META);
     let ctrl = s.mods.contains(Modifiers::CONTROL);
@@ -125,7 +127,7 @@ pub fn chord_problem(s: &Shortcut) -> Option<&'static str> {
 pub fn check(h: &Hotkeys, action: &str, accel: &str, bound: &[Entry]) -> Result<Shortcut, String> {
     let id = id_for(action).ok_or_else(|| format!("Fritz has no hotkey {action:?}."))?;
     let accel = accel.trim();
-    let s = Shortcut::from_str(accel).map_err(|e| format!("Fritz can't use {accel:?} as a key: {e}"))?;
+    let s = Shortcut::from_str(accel).map_err(|_| unreadable(accel))?;
     if let Some(why) = chord_problem(&s) {
         return Err(why.to_owned());
     }
@@ -138,6 +140,31 @@ pub fn check(h: &Hotkeys, action: &str, accel: &str, bound: &[Entry]) -> Result<
         return Err(format!("{accel} is already Fritz's key to {}.", does(other_id)));
     }
     Ok(s)
+}
+
+/// The owner's words for a key that doesn't parse. Settings' field reads a
+/// key by what it types, and with AltGr's keys down (Ctrl and Alt, on the
+/// layouts that have it) that is the character alone: `Ą`, `Dead` for an
+/// accent, or `AltGraph` for AltGr itself. With Ctrl, Alt or Win in it, it
+/// is a key Fritz has no name for (`Ф`, `!`), which types nothing.
+fn unreadable(accel: &str) -> String {
+    let key = if accel.ends_with('+') { "+" } else { accel.rsplit('+').next().unwrap_or_default().trim() };
+    if key == "AltGraph" {
+        return "AltGr types your keyboard's other characters, so it can't be in one of Fritz's keys: \
+                hold Win and the left Alt with a letter instead."
+            .to_owned();
+    }
+    let held = accel.split('+').any(|k| ["ctrl", "alt", "super"].contains(&k.trim().to_ascii_lowercase().as_str()));
+    if key == "Dead" || key.chars().count() == 1 {
+        let what = if key == "Dead" { "an accent".to_owned() } else { format!("\u{201C}{key}\u{201D}") };
+        if held {
+            format!("Fritz can't use {what} in a key: he knows A to Z, 0 to 9, F1 to F24 and a few more.")
+        } else {
+            format!("That types {what} on your keyboard, so it can't be Fritz's: hold Win and the left Alt with a letter instead.")
+        }
+    } else {
+        format!("Fritz can't use {accel:?} as a key: it isn't one he knows.")
+    }
 }
 
 /// The owner's words for a key Windows wouldn't register. The plugin's
@@ -262,6 +289,23 @@ fn bound_in(store: &Mutex<Vec<Entry>>) -> BTreeMap<&'static str, Option<String>>
             .map(|(name, id, _)| (*name, b.iter().find(|(_, i, _)| i == id).map(|(_, _, a)| a.clone())))
             .collect()
     })
+}
+
+/// Each action's key as registered now, with what it would type on the
+/// owner's keyboards (altgr.rs), or `None`: for one that types nothing, or
+/// an action with no key. The one offered in its place passes `check`, and
+/// Windows would give it.
+pub(crate) fn typing_now(on: &impl Keyboards) -> BTreeMap<&'static str, Option<Typed>> {
+    typing_in(&BOUND, &crate::settings::get().hotkeys, on)
+}
+
+fn typing_in(store: &Mutex<Vec<Entry>>, h: &Hotkeys, on: &impl Keyboards) -> BTreeMap<&'static str, Option<Typed>> {
+    let bound = with_bound(store, |b| b.clone());
+    let of = |name: &str, id: &str| {
+        let (s, _, accel) = bound.iter().find(|(_, i, _)| *i == id)?;
+        altgr::typing(s, accel, on, |k| check(h, name, k, &bound).is_ok_and(|s| on.gives(&s)))
+    };
+    ACTIONS.iter().map(|(name, id, _)| (*name, of(name, id))).collect()
 }
 
 /// `accel` as the keyboard has it: the Windows key is Win, where the
@@ -648,13 +692,53 @@ mod tests {
             ("prompt", "F", NEEDS_A_MODIFIER),
             ("prompt", "Shift+F", NEEDS_A_MODIFIER),
             ("prompt", "Ctrl+S", APPS_OWN_KEYS),
-            ("prompt", "Ctrl+Alt+Nope", "Fritz can't use \"Ctrl+Alt+Nope\" as a key: "),
-            ("prompt", "", "Fritz can't use \"\" as a key: "),
+            ("prompt", "Ctrl+Alt+Nope", "Fritz can't use \"Ctrl+Alt+Nope\" as a key: it isn't one he knows."),
+            ("prompt", "", "Fritz can't use \"\" as a key: it isn't one he knows."),
+            // As Settings' field reads them with AltGr's keys down.
+            ("prompt", "Ą", "That types \u{201C}Ą\u{201D} on your keyboard, so it can't be Fritz's: hold Win and the left Alt"),
+            ("prompt", "Shift+!", "That types \u{201C}!\u{201D} on your keyboard"),
+            ("prompt", "Dead", "That types an accent on your keyboard"),
+            ("prompt", "AltGraph", "AltGr types your keyboard's other characters"),
+            // Not typed: Win+Alt+A on a Russian keyboard, Ctrl+Alt+Shift+1.
+            ("prompt", "Alt+Super+Ф", "Fritz can't use \u{201C}Ф\u{201D} in a key: he knows A to Z, 0 to 9"),
+            ("prompt", "Ctrl+Alt+Shift+!", "Fritz can't use \u{201C}!\u{201D} in a key: he knows"),
+            ("prompt", "Ctrl+Alt++", "Fritz can't use \u{201C}+\u{201D} in a key: he knows"),
+            ("prompt", "Super+Dead", "Fritz can't use an accent in a key: he knows"),
             ("nope", "Ctrl+Alt+Shift+F13", "Fritz has no hotkey \"nope\"."),
         ] {
             let err = check(&d, action, accel, &bound).unwrap_err();
             assert!(err.starts_with(says), "{action} {accel:?}: {err}");
         }
+    }
+
+    /// What each held key would type, for Settings: of what is held, not of
+    /// the setting, and offering none that is another action's.
+    #[test]
+    fn a_key_that_types_a_character_is_told_with_one_to_have_instead() {
+        use super::typing_in;
+        use crate::altgr::{tests::{CZECH, POLISH}, Typed};
+        let d = Hotkeys::default();
+        let store = Mutex::new(bindings(&d));
+        let polish = typing_in(&store, &d, &POLISH);
+        assert_eq!(polish.keys().copied().collect::<Vec<_>>(), ["arrange", "park", "prompt", "ptt"]);
+        let a = Typed { key: "Ctrl+Alt+A".into(), types: "ą".into(), keyboard: "Polish".into(), instead: Some("Super+Alt+A".into()) };
+        assert_eq!(polish["arrange"], Some(a));
+        assert!(["park", "prompt", "ptt"].iter().all(|n| polish[n].is_none()), "{polish:?}");
+        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
+        assert_eq!(serde_json::to_value(&polish).unwrap(), fixture["hotkeysTypedSample"], "as the page reads it");
+        let czech = typing_in(&store, &d, &CZECH);
+        let types = |n: &str| czech[n].as_ref().map(|t| (t.types.as_str(), t.instead.as_deref()));
+        // Win+Alt+F is another's (Fake): the next is offered.
+        assert_eq!((types("prompt"), types("ptt")), (Some(("[", Some("Ctrl+Super+Alt+F"))), Some(("@", Some("Super+Alt+V")))));
+        // Win+Alt+A is his key to hide him: the next is offered. Set to
+        // another, Arrange still holds the key it types with.
+        let h = Hotkeys { park: "Alt+Super+A".into(), arrange: "Ctrl+Alt+Nope".into(), ..Hotkeys::default() };
+        let taken = typing_in(&Mutex::new(bindings(&h)), &h, &POLISH);
+        assert_eq!(taken["arrange"].as_ref().unwrap().instead.as_deref(), Some("Ctrl+Super+Alt+A"));
+        assert_eq!(taken["park"], None);
+        // No key held, as with push-to-talk muted: none to tell of.
+        with_bound(&store, |b| b.retain(|(_, id, _)| *id != PTT));
+        assert_eq!(typing_in(&store, &d, &CZECH)["ptt"], None);
     }
 
     /// A key is another action's both as set and as bound: one that fell

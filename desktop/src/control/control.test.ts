@@ -5,7 +5,7 @@ import {
 } from "../avatar/status";
 import {
   AUTOSTART_STATES, BRAIN_HOST_EVENT, BRAIN_HOST_STATES, CMD, COMPANION_STATUS_EVENT, CONTROL_SECTION_EVENT, HEARING_STATUS_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
-  SETTINGS_EVENT, UPDATE_STAGES, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, args, parseAutostart, parseBrainHost, parseCardStates, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound,
+  SETTINGS_EVENT, UPDATE_STAGES, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, args, parseAutostart, parseBrainHost, parseCardStates, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound, parseHotkeysTyped,
   parseLayoutView, parseHearingStatus, parseModelInfo, parseOpening, parseSpot, ANCHORS, parseSettings, parseUpdateStatus, parseVoiceStatus, type HookStatus, type ModelInfo,
   type VoiceStatus,
 } from "./api";
@@ -273,6 +273,32 @@ describe("the control window's wire", () => {
       { ...bound, park: undefined },
     ]) {
       expect(parseHotkeysBound(bad), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
+  /** What his keys would type: read strictly, as the shell's own tests
+   * have it (`hotkeysTypedSample`). */
+  it("reads what his keys type strictly", () => {
+    expect(CMD.hotkeysTyped).toBe(fixture.commands.hotkeysTyped.name);
+    expect(fixture.commands.hotkeysTyped.args).toEqual([]);
+    const good = fixture.hotkeysTypedSample;
+    expect(parseHotkeysTyped(good)).toEqual(good);
+    const none = { ...good, arrange: { ...good.arrange, instead: null } };
+    expect(parseHotkeysTyped(none)).toEqual(none);
+    const { ptt: _, ...short } = good;
+    for (const bad of [
+      null,
+      [good],
+      short,
+      { ...good, mute: null },
+      { ...good, ptt: undefined },
+      { ...good, ptt: "@" },
+      { ...good, arrange: { ...good.arrange, key: 3 } },
+      { ...good, arrange: { ...good.arrange, types: null } },
+      { ...good, arrange: { ...good.arrange, keyboard: undefined } },
+      { ...good, arrange: { ...good.arrange, instead: undefined } },
+    ]) {
+      expect(parseHotkeysTyped(bad), JSON.stringify(bad)).toBeNull();
     }
   });
 

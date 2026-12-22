@@ -5,13 +5,18 @@
  * checks it, takes it from Windows, saves it, and only then lets the old
  * one go. A refusal is said on its row, the old key still showing and
  * still working; the settings that come back are what every row shows.
+ *
+ * A key that would type a character on one of the owner's keyboards (plan
+ * 22, R26: AltGr is Ctrl and Alt together) says which on its row, and has
+ * one beside it that types nothing. It is never refused.
  */
-import { batch, createEffect, createMemo, createSignal, For, on, type JSX } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, For, on, Show, type JSX } from "solid-js";
 import { HotkeyCapture } from "../../divora/components/HotkeyCapture";
 import { acceleratorToKeys, keysToAccelerator } from "../../divora/hotkeys";
-import { HOTKEY_ACTIONS, HOTKEY_DEFAULTS, type HotkeyAction, type HotkeysBound } from "../api";
+import { winNamed } from "../../shared/keys";
+import { HOTKEY_ACTIONS, HOTKEY_DEFAULTS, type HotkeyAction, type HotkeysBound, type HotkeysTyped } from "../api";
 import { Act, Row, Section } from "../layout";
-import { hotkeyLine } from "../view";
+import { hotkeyLine, typedLine } from "../view";
 
 /** Each row's name. */
 export const HOTKEY_TITLES: Record<HotkeyAction, string> = {
@@ -26,6 +31,8 @@ export interface HotkeysProps {
   keys: Record<HotkeyAction, string> | null;
   /** The keys the shell holds now; null until it has said. */
   bound: HotkeysBound | null;
+  /** What those would type; null until the shell has said. */
+  typed: HotkeysTyped | null;
   /** Push-to-talk muted from the tray: its row says so, and a key tried
    * on it is refused by the shell until it is unmuted. */
   muted: boolean;
@@ -74,11 +81,19 @@ export function Hotkeys(props: HotkeysProps): JSX.Element {
         {(action) => {
           const setting = () => props.keys?.[action] ?? null;
           const busy = () => trying()[action] === true;
+          /** What its key keeps from being typed: of the one held now, as
+           * the two are read apart. */
+          const typed = () => {
+            const t = busy() ? null : props.typed?.[action];
+            return t && t.key === props.bound?.[action] ? t : null;
+          };
           const line = () => {
             const s = setting();
             if (s === null) return null;
             const active = busy() ? undefined : props.bound?.[action];
-            return hotkeyLine(action, s, active, refusals()[action] ?? null, props.muted);
+            const said = hotkeyLine(action, s, active, refusals()[action] ?? null, props.muted);
+            const t = typed();
+            return t && !said.alert ? { text: `${said.text} ${typedLine(t)}`, alert: false } : said;
           };
           const name = HOTKEY_TITLES[action];
           return (
@@ -107,6 +122,22 @@ export function Hotkeys(props: HotkeysProps): JSX.Element {
                         ? `${name} hotkey: ${acceleratorToKeys(setting()!).join(" ")}`
                         : `${name} hotkey: not set`}
                 />
+                <Show when={typed()?.instead}>
+                  {(instead) => (
+                    <Act
+                      class="btn btn-ghost btn-sm"
+                      aria-label={`${name}: Use ${winNamed(instead())}`}
+                      title={typed() ? typedLine(typed()!) : undefined}
+                      onClick={(e) => {
+                        // It goes as the key is tried: the focus stays on the row.
+                        e.currentTarget.parentElement?.querySelector<HTMLElement>(".hotkey-capture")?.focus();
+                        void tryKey(action, instead());
+                      }}
+                    >
+                      Use {winNamed(instead())}
+                    </Act>
+                  )}
+                </Show>
                 <Act
                   class="btn btn-ghost btn-sm"
                   aria-label={`${name}: Default (${HOTKEY_DEFAULTS[action]})`}

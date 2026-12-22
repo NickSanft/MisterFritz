@@ -4,7 +4,7 @@
  */
 import type { AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
-import type { AutostartStatus, BrainHost, GooglePartsStatus, HookStatus, HearingStatus, HotkeyAction, ModelInfo, UpdateStatus, VoiceProgress, VoiceStatus } from "./api";
+import type { AutostartStatus, BrainHost, GooglePartsStatus, HookStatus, HearingStatus, HotkeyAction, HotkeyTyped, ModelInfo, UpdateStatus, VoiceProgress, VoiceStatus } from "./api";
 import { winNamed } from "../shared/keys";
 import { HOST_TITLES, connectionLines, type ConnectionLines } from "../shared/link";
 
@@ -407,6 +407,16 @@ export function hotkeyLine(
   if (refusal) return { text: winNamed(status ? `${refusal} ${status}` : refusal), alert: true };
   if (status) return { text: winNamed(status), alert: false };
   return { text: HOTKEY_DOES[action], alert: false };
+}
+
+/** What a key of his keeps the owner from typing, for its row: AltGr's keys
+ * are Ctrl and Alt, so on a Polish keyboard Ctrl+Alt+A is AltGr+A, an ą. */
+export function typedLine(t: HotkeyTyped): string {
+  const altgr = ["AltGr", ...t.key.split("+").map((k) => k.trim()).filter((k) => !/^(?:ctrl|control|alt|option)$/i.test(k))].join("+");
+  // A space or a joiner shows as nothing, and a mark needs a letter's place.
+  const types = /^[\p{Z}\p{Cf}]*$/u.test(t.types) ? "an invisible character" : `“${/^\p{M}/u.test(t.types) ? "◌" : ""}${t.types}”`;
+  const on = t.keyboard ? `your ${t.keyboard} keyboard` : "your keyboard";
+  return `AltGr is Ctrl and Alt together, so ${altgr} no longer types ${types} on ${on}, in any app, while this key is his.`;
 }
 
 /** "Or press Ctrl+Alt+H.", for a row whose action has a key; "" if none. */

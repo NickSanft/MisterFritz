@@ -60,6 +60,12 @@
     "arrange": "avatar:arrange"
   },
   "hotkeyActions": ["arrange", "park", "prompt", "ptt"],
+  "hotkeysTypedSample": {
+    "arrange": { "key": "Ctrl+Alt+A", "types": "ą", "keyboard": "Polish", "instead": "Super+Alt+A" },
+    "park": null,
+    "prompt": null,
+    "ptt": null
+  },
   "hearingStatusSamples": {
     "deaf": { "here": false, "fetching": null, "failed": null, "size": 535064783 },
     "fetching": { "here": false, "fetching": { "file": "model.bin", "got": 51517881, "of": 535064783 }, "failed": null, "size": 483546902 },
@@ -405,6 +411,10 @@
     },
     "hotkeysBound": {
       "name": "hotkeys_bound",
+      "args": []
+    },
+    "hotkeysTyped": {
+      "name": "hotkeys_typed",
       "args": []
     },
     "mouseHookStatus": {
