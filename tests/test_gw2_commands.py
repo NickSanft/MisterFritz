@@ -113,7 +113,7 @@ class TestTheGroup(CommandsCase):
                              (1, gw2_tools.EXCHANGE_MAX))
             self.assertFalse(options["exchange"][amount].required)
         for name, longest, required in (("find", 100, True), ("price", 100, True), ("legendary", 100, False),
-                                        ("set", 100, True), ("equip", 40, True)):
+                                        ("set", 100, True), ("equip", 40, False)):
             parameter = options[name]["item" if name != "equip" else "character"]
             # A string's lengths are kept as its min_value and max_value.
             self.assertEqual((parameter.required, parameter.min_value, parameter.max_value), (required, 1, longest))
@@ -202,6 +202,17 @@ class TestBeforeAnythingRuns(CommandsCase):
         interaction.response.defer.assert_awaited_once_with(ephemeral=False, thinking=True)
         self.assertEqual(self.said(interaction), [bot_commands._GW2_ANSWERED_ALONE,
                                                   "You have no character called 'Zed'. Yours are: Ana."])
+        self.assertEqual(self.flags(interaction), [False, True])
+
+    async def test_equip_with_no_name_is_every_character_and_never_the_channel_s(self):
+        self.key()
+        with patch.object(gw2_tools, "account", return_value="Every template.") as run:
+            alone = await self.run_command("equip", character=None)
+        self.assertEqual(self.said(alone), ["Every template."])
+        self.assertEqual((run.call_args.args[2:], run.call_args.kwargs),
+                         (("equipment", ""), {"called": "/gw2 equip", "shared": False}))
+        interaction = await self.run_command("equip", share=True, character=None)   # the real one: it says no name to share
+        self.assertEqual(self.said(interaction)[0], bot_commands._GW2_ANSWERED_ALONE)
         self.assertEqual(self.flags(interaction), [False, True])
         self.assertEqual(self.cog._gw2_running, set())
 

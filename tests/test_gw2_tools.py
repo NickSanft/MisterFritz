@@ -618,7 +618,6 @@ class TestWhatOneWears(AccountCase):
 
     def test_which_character(self):
         self.save(permissions=_ALL)
-        self.assertEqual(self.ask("equipment"), "Which character? Yours are: Zojja Two, Ana, Anabel.")
         self.assertEqual(self.ask("equipment", character="Zed"),
                          "You have no character called 'Zed'. Yours are: Zojja Two, Ana, Anabel.")
         self.assertEqual(self.ask("equipment", character="an"), "Which of these? Ana, Anabel.")
@@ -827,18 +826,18 @@ class TestOneKindOnEveryCharacter(AccountCase):
         self.assertEqual(self.ask("equipment", character="zojja", slots="armor"),
                          "What Zojja Two wears now, of its armor:\nHead: Perfected Envoy Helmet (Berserker's)")
         self.assertTrue(self.ask("equipment", character="zojja").startswith("What Zojja Two wears now:\nHead:"))
-        self.assertEqual(self.ask("equipment"), "Which character? Yours are: Zojja Two, Ana, Anabel.")
 
     def test_a_slot_group_given_as_kind(self):
         """With thinking off, Gemma 4 asked for the gathering tools with
         kind="gathering" (the collections' argument), was told "Which
         character?", and read each character in turn."""
-        # A kind that names no slots is left out, as before.
-        self.assertEqual(self.ask("equipment", kind="skins"), "Which character? Yours are: Zojja Two, Ana, Anabel.")
-        self.assertEqual(self.ask("equipment", kind=" "), "Which character? Yours are: Zojja Two, Ana, Anabel.")
         self.assertEqual(self.ask("equipment", character="zojja", kind="Harvesting tools"),
                          self.ask("equipment", character="zojja", slots="gathering"))
         self.every([("Zojja Two", 900, self._GATHERING), ("Ana", 40, self._ANA)])
+        # A kind that names no slots is left out, as before.
+        for kind in ("skins", " "):
+            self.assertEqual(self.ask("equipment", kind=kind), self.ask("equipment"))
+        self.assertTrue(self.ask("equipment").startswith("Each of your 2 characters' equipment templates"))
         want = self.ask("equipment", slots="gathering")
         self.assertTrue(want.startswith("What each character wears now, of their gathering"))
         before = len(self.requests)
@@ -884,10 +883,13 @@ class TestOneKindOnEveryCharacter(AccountCase):
         self.answer("/v2/characters", _ok(names))
         for name in names[:1]:
             self.answer(f"/v2/characters/{name}/equipment", _ok({"equipment": worn}))
-        with patch.object(gw2_tools, "MAX_CHARS", 150):              # one character keeps the usual cap
-            for slots in ("armor", None):
+        # One character's slots keep the usual cap; all it wears, with its
+        # other templates after, has the longer one.
+        for cap, slots in (("MAX_CHARS", "armor"), ("EVERY_CHARACTER_MAX_CHARS", None)):
+            with patch.object(gw2_tools, cap, 150):
                 named = self.ask("equipment", character="Character number 00", slots=slots)
                 self.assertTrue(named.endswith(gw2_tools._CUT) and len(named) <= 150, named)
+        with patch.object(gw2_tools, "MAX_CHARS", 150):
             self.every([(name, 100 - i, worn) for i, name in enumerate(names)])
             self.assertEqual(self.ask("equipment", slots="armor"), said)
 
@@ -1452,7 +1454,12 @@ class TestTheAccountTool(AccountCase):
         self.assertIn('"gathering" (the harvesting sickle, logging axe and mining pick)', slots)
         self.assertIn("in one call: ask so, not character by character", slots)
         self.assertIn('or one slot, such as "mining pick"', slots)
-        self.assertIn("Leave it out, with slots for equipment, for every character.", character)
+        self.assertIn("Leave it out for every character.", character)
+        # Asked for every character's templates, with each piece's tier and
+        # stats, he was told "Which character?" and made up the rest.
+        self.assertIn("with no character, every equipment template of every character, with rarity and stats, in "
+                      "one call", what)
+        self.assertIn("every character's equipment templates with rarity and stats", gw2_tools.ACCOUNT_LINE)
         self.assertIn('For "equipment", "bags" or "characters"', character)
         self.assertIn("one kind of equipment on them all (gathering tools, say)", gw2_tools.ACCOUNT_LINE)
         # Live, asked to check every character's bags, it said no tool could,

@@ -2080,13 +2080,14 @@ class GW2Commands(commands.Cog):
                                         current: str) -> list[app_commands.Choice[str]]:
         return await self._gw2_equip_character(interaction, current)
 
-    @gw2.command(name="equip", description="What one of your Guild Wars 2 characters wears")
-    @app_commands.describe(character="The character's name", share=_GW2_SHARE)
-    async def gw2_equip(self, interaction: discord.Interaction, character: app_commands.Range[str, 1, 40],
-                        share: bool = False):
+    @gw2.command(name="equip", description="What a Guild Wars 2 character wears, or every one's equipment templates")
+    @app_commands.describe(character="The character's name; leave it out for every character's templates",
+                           share=_GW2_SHARE)
+    async def gw2_equip(self, interaction: discord.Interaction,
+                        character: Optional[app_commands.Range[str, 1, 40]] = None, share: bool = False):
         await self._data(interaction, share, "equip",
-                         lambda user: gw2_tools.account(user, None, "equipment", character, called="/gw2 equip",
-                                                        shared=share), character)
+                         lambda user: gw2_tools.account(user, None, "equipment", character or "", called="/gw2 equip",
+                                                        shared=share), *([character] if character else []))
 
     @gw2_equip.autocomplete("character")
     async def _gw2_equip_character(self, interaction: discord.Interaction,

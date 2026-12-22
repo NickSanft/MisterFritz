@@ -5,7 +5,9 @@ import importlib.util
 import pathlib
 import unittest
 from datetime import datetime, timezone
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from bot_adapters import split_into_chunks
 
 _HAS_TELEGRAM = importlib.util.find_spec("telegram") is not None
 _SOURCE = pathlib.Path(__file__).resolve().parent.parent / "main_telegram.py"
@@ -48,6 +50,32 @@ class TestOnlyNewMessages(unittest.TestCase):
             with self.subTest(update=sorted(update.to_dict().keys() - {"update_id"})):
                 self.assertFalse(text_handler.check_update(update))
                 self.assertFalse(voice_handler.check_update(update))
+
+
+class TestTheWholeReply(unittest.IsolatedAsyncioTestCase):
+    """A legendary's plan was cut at 4,096 characters, and nothing said."""
+
+    async def test_a_long_one_goes_in_pieces(self):
+        tree = ast.parse(_SOURCE.read_text(encoding="utf-8"))
+        [found] = [node for node in tree.body if isinstance(node, ast.AsyncFunctionDef) and node.name == "_reply"]
+        most = next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign)
+                    and node.targets[0].id == "TELEGRAM_MAX")
+        self.assertLessEqual(most, 4096)
+        space = {"Update": object, "split_into_chunks": split_into_chunks, "TELEGRAM_MAX": most,
+                 "_reply_options": lambda user: {"to": user}}
+        exec(compile(ast.Module(body=[found], type_ignores=[]), "main_telegram.py", "exec"), space)
+        for reply in ("Short, sir.", "\n".join(f"- line {i} of the plan" for i in range(600))):
+            update = MagicMock()
+            update.message.reply_text = AsyncMock()
+            await space["_reply"](update, reply, "telegram-1")
+            sent = update.message.reply_text.await_args_list
+            self.assertEqual("\n".join(c.args[0] for c in sent).split(), reply.split())
+            self.assertTrue(all(len(c.args[0]) <= most and c.kwargs == {"to": "telegram-1"} for c in sent))
+            self.assertEqual(len(sent) > 1, len(reply) > most)
+        # And both handlers send by it.
+        source = _SOURCE.read_text(encoding="utf-8")
+        self.assertEqual(source.count("await _reply(update, reply, user_id)"), 2)
+        self.assertNotIn("reply[:", source)
 
 
 if __name__ == "__main__":

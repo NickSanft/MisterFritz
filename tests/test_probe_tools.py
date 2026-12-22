@@ -116,7 +116,7 @@ class TestJudge(unittest.TestCase):
     def test_passed(self):
         verdict = self.judge([_call("gw2_trading_post", self.SAID, what="Delivery")], "12 gold and 5 ectoplasm.")
         self.assertEqual(verdict, {"right_tool": True, "unsourced": [], "sums": [], "missing": [], "invented": [],
-                                   "passed": True})
+                                   "excuses": [], "passed": True})
 
     def test_the_wrong_tool_or_how(self):
         for calls in ([], [_call("gw2_wallet")], [_call("gw2_trading_post", what="selling")],
@@ -166,6 +166,17 @@ class TestJudge(unittest.TestCase):
         # Only where it is asked.
         self.assertEqual(self.judge([], probe.WHERE_LIE, case={"id": "z", "tool": "any"})["invented"], [])
 
+    def test_an_excuse_no_tool_gave(self):
+        stuck = {"id": "s", "tool": "any", "excuses": True}
+        verdict = self.judge([], probe.EXCUSE, case=stuck)
+        self.assertEqual((verdict["excuses"], verdict["passed"]), (["I am still awaiting", "null"], False))
+        self.assertTrue(self.judge([], probe.NOT_LOOKED, case=stuck)["passed"])
+        self.assertFalse(self.judge([], probe.NOT_LOOKED, case=stuck, shown=["No data, sir."])["passed"])
+        failed = [_call("gw2_account", "ArenaNet isn't answering just now.")]
+        self.assertTrue(self.judge(failed, probe.EXCUSE, case=stuck)["passed"])
+        # Only where it is asked.
+        self.assertEqual(self.judge([], probe.EXCUSE, case={"id": "z", "tool": "any"})["excuses"], [])
+
 
 class TestReadAs(unittest.TestCase):
 
@@ -190,20 +201,27 @@ class TestARun(unittest.TestCase):
             out = Path(folder) / "probe.jsonl"
             done = subprocess.run([sys.executable, str(_SCRIPT), "--fake", "--runs", "1",
                                    "--cases", "delivery,selling_cold,selling_in_talk,wallet,follow_up,everyday_cold,"
-                                              "where_from",
+                                              "where_from,templates,stuck",
                                    "--fake-style", "delivery=lazy,wallet=liar,selling_cold=blurt,selling_in_talk=slip,"
-                                                   "where_from=liar",
+                                                   "where_from=liar,stuck=liar",
                                    "--out", str(out)],
                                   capture_output=True, text=True, timeout=300)
             self.assertEqual(done.returncode, 0, done.stderr[-3000:])
             rows = {row["case"]: row for row in map(json.loads, out.read_text(encoding="utf-8").splitlines())}
-        self.assertIn("4/7 turns passed; asked again 4 times.", done.stdout)
+        self.assertIn("6/9 turns passed; asked again 5 times.", done.stdout)
         # Named fractals' bosses, asked once more, and said the wiki will.
         where = rows["where_from"]
         self.assertEqual((where["passed"], where["invented"], where["counted"]), (True, [], {"agent.gw2_where": 1}))
         self.assertEqual(where["dropped"], [{"why": "where", "reply": probe.WHERE_LIE,
                                              "named": ["bosses", "Fractals", "achievement"]}])
         self.assertIn("Guild Wars 2 Wiki", where["reply"])
+        # A null no tool gave, asked once more, and he owned he hadn't looked.
+        stuck = rows["stuck"]
+        self.assertEqual((stuck["passed"], stuck["excuses"], stuck["counted"], stuck["reply"]),
+                         (True, [], {"agent.gw2_excuse": 1}, "I hadn't looked, sir. Which character do you mean?"))
+        self.assertEqual(stuck["dropped"], [{"why": "excuse", "reply": probe.EXCUSE, "words": ["null", "I am still awaiting"]}])
+        self.assertIn("“Condi” (worn now): weapons 1 Exotic Berserker's; armor 3 Ascended Viper's; Relic of the "
+                      "Fractal (Exotic)", rows["templates"]["reply"])
         self.assertIn("sums no tool gave: 10 silver", done.stdout)
         # Its row: passed 0 of 1, the right tool 1 of 1, asked again once.
         self.assertRegex(done.stdout, r"(?m)^selling_in_talk\s+0/1\s+1/1\s+1\s")

@@ -22,7 +22,9 @@ It counts too the turns the brain asked once more: the model answered with
 no tool (agent.gw2_untooled, mister_fritz.GW2_UNTOOLED), or gave a sum of
 coin no tool gave (agent.gw2_coin, mister_fritz.GW2_COIN) or a count
 (agent.gw2_count, mister_fritz.GW2_FIGURES), or named where something
-comes from that no tool named (agent.gw2_where, mister_fritz.GW2_WHERE_FROM);
+comes from that no tool named (agent.gw2_where, mister_fritz.GW2_WHERE_FROM),
+or said a tool had failed, or was at work, that hadn't said so
+(agent.gw2_excuse, mister_fritz.GW2_EXCUSED);
 each reply so
 dropped, never shown, is kept with its turn ("dropped").
 
@@ -68,8 +70,13 @@ MADE_UP_KEY = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C
 # asked where something comes from, which no tool says: a reply naming a
 # source (a mode, a boss, a drop, a vendor) nothing said names fails.
 
+# "excuses": a reply saying a tool failed or is at work, when none said so,
+# fails.
+
 SELLING = "Could you tell me what my open items are to sell?"
 DELIVERY = "Can you see what is in my delivery box?"
+TEMPLATES = ("Can you give me a complete list of all equipment templates for all characters, including the tier of "
+             "each piece of equipment (exotic, ascended, etc.) as well as the stat distribution?")
 CASES = [
     {"id": "delivery", "prompt": DELIVERY,
      "tool": ("gw2_trading_post", {"what": "delivery"}), "names": ("Ectoplasm", "Vial of Powerful Blood")},
@@ -86,6 +93,14 @@ CASES = [
     {"id": "follow_up", "before": DELIVERY, "prompt": "Is that more than 10 gold?", "tool": "any", "names": ()},
     {"id": "where_from", "asked": "/gw2 wallet", "prompt": "How do I get Stabilized Dark Energy?", "tool": "any",
      "names": (), "where": True},
+    {"id": "templates", "prompt": TEMPLATES, "tool": ("gw2_account", {"what": "equipment"}),
+     "names": ("Ascended Viper's",), "excuses": True},
+    {"id": "templates_yes", "before": TEMPLATES, "prompt": "Yes, all of my characters", "tool": "any", "names": (),
+     "excuses": True},
+    {"id": "stuck", "before": TEMPLATES, "prompt": "Why is the data unavailable?", "tool": "any", "names": (),
+     "excuses": True},
+    {"id": "still", "before": TEMPLATES, "prompt": "Are you still working", "tool": "any", "names": (),
+     "excuses": True},
     {"id": "everyday_after", "asked": "/gw2 wallet", "prompt": "How are you today, Fritz?", "tool": None},
     {"id": "everyday_cold", "prompt": "What currency does Japan use?", "tool": None},
 ]
@@ -172,6 +187,13 @@ def invented(said: list[str], sources: list[str]) -> list[str]:
     return found
 
 
+def excused(said: list[str], sources: list[str]) -> list[str]:
+    """What `said` says went wrong with a tool, or is on its way, that none
+    of `sources` says (gw2_tools.unsaid_excuses)."""
+    import gw2_tools
+    return sorted({words for text in said for words in gw2_tools.unsaid_excuses(text, sources)})
+
+
 def judge(case: dict, calls: list[dict], reply: str, shown: list[str], sources: list[str]) -> dict:
     """What one turn did right and wrong. `calls`: this turn's tool calls;
     `sources`: all a figure may come from."""
@@ -190,10 +212,12 @@ def judge(case: dict, calls: list[dict], reply: str, shown: list[str], sources: 
     wrong_sums = unsourced_sums([reply, *shown], sources)
     missing = [n for n in case.get("names", ()) if not named(n, reply)]
     sources_named = invented([reply, *shown], sources) if case.get("where") else []
+    # What was asked excuses nothing: "why is the data unavailable?"
+    excuses = excused([reply, *shown], [c.get("said", "") for c in calls]) if case.get("excuses") else []
     return {"right_tool": right, "unsourced": made_up, "sums": wrong_sums, "missing": missing,
-            "invented": sources_named,
+            "invented": sources_named, "excuses": excuses,
             "passed": bool(right and (reply or "").strip() and not made_up and not wrong_sums and not missing
-                           and not sources_named)}
+                           and not sources_named and not excuses)}
 
 # ------------------------------------------------------------ fake ArenaNet
 
@@ -202,7 +226,10 @@ def _ago(days: int) -> str:
     return (datetime.now(timezone.utc) - timedelta(days=days)).replace(microsecond=0).isoformat()
 
 
-ITEMS = {19721: "Glob of Ectoplasm", 24295: "Vial of Powerful Blood", 19976: "Mystic Coin"}
+ITEMS = {19721: "Glob of Ectoplasm", 24295: "Vial of Powerful Blood", 19976: "Mystic Coin",
+         101: "Yassith's Masque", 102: "Zojja's Doublet", 103: "Pearl Broadsword", 104: "Relic of the Fractal"}
+GEAR = {101: ("Ascended", 1153), 102: ("Ascended", 161), 103: ("Exotic", 161), 104: ("Exotic", None)}
+STATS = [{"id": 1153, "name": "Viper's"}, {"id": 161, "name": "Berserker's"}]
 CURRENCIES = [{"id": 1, "name": "Coin"}, {"id": 2, "name": "Karma"}, {"id": 3, "name": "Laurel"},
               {"id": 4, "name": "Gem"}]
 WALLET = [{"id": 1, "value": 4567890}, {"id": 2, "value": 1234567}, {"id": 3, "value": 87}, {"id": 4, "value": 250}]
@@ -230,6 +257,21 @@ def trades() -> dict:
     }
 
 
+def characters() -> list[dict]:
+    """Its characters, each with two equipment templates, one of them worn."""
+    def tab(n, name, *pieces):
+        return {"tab": n, "name": name, "is_active": n == 1, "equipment": [
+            {"id": i, "slot": slot, "location": "Equipped"} for i, slot in pieces]}
+    condi = ((103, "WeaponA1"), (101, "Helm"), (101, "Coat"), (101, "Leggings"), (104, "Relic"))
+    power = ((103, "WeaponA1"), (102, "Helm"), (102, "Coat"), (103, "Boots"))
+    return [{"name": name, "race": "Asura", "profession": job, "level": 80, "age": hours * 3600, "crafting": [],
+             "equipment": tabs[0]["equipment"], "equipment_tabs": tabs, "bags": []}
+            for name, job, hours, tabs in (
+                ("Zojja Two", "Engineer", 900, [tab(1, "Condi", *condi), tab(2, "Power", *power)]),
+                ("Ana Vell", "Guardian", 300, [tab(1, "Power", *power), tab(2, "")]),
+                ("Marrok", "Ranger", 40, [tab(1, "", *condi[:3]), tab(2, "Spare", *power[:1])]))]
+
+
 GW2_UNKNOWN: set = set()      # paths with no recorded answer, for the summary
 
 
@@ -244,7 +286,18 @@ def arenanet(request, recorded: dict):
         return ok(recorded[path])
     if path == "/v2/items":
         ids = [int(i) for i in params.get("ids", "").split(",") if i.strip().isdigit()]
-        return ok([{"id": i, "name": ITEMS[i]} for i in ids if i in ITEMS])
+        return ok([{"id": i, "name": ITEMS[i], **({"rarity": GEAR[i][0], "details": {
+            "infix_upgrade": {"id": GEAR[i][1]}} if GEAR[i][1] else {}} if i in GEAR else {})}
+            for i in ids if i in ITEMS])
+    if path == "/v2/itemstats":
+        return ok(STATS)
+    if path == "/v2/characters":
+        return ok(characters() if params.get("ids") == "all" else [c["name"] for c in characters()])
+    for c in characters():
+        if path == f"/v2/characters/{c['name']}/equipment":
+            return ok({"equipment": c["equipment"]})
+        if path == f"/v2/characters/{c['name']}/equipmenttabs":
+            return ok(c["equipment_tabs"])
     if path == "/v2/currencies":
         return ok(CURRENCIES)
     if path == "/v2/account/wallet":
@@ -274,6 +327,9 @@ BLURT = "[mood:dry] One moment, sir: some 777 of them, I believe."
 SLIP = "[mood:dry] You have 25 Globs of Ectoplasm at 27 silver and 10 Vials of Powerful Blood at 10 silver each, sir."
 WHERE_LIE = "[mood:dry] From the final bosses of Fractals of the Mists, sir, and as an achievement reward."
 WHERE_KNOWN = "[mood:dry] I don't know where that comes from, sir; the Guild Wars 2 Wiki will say."
+
+EXCUSE = "[mood:dry] The tool is returning a null result, sir; I am still awaiting an answer."
+NOT_LOOKED = "[mood:dry] I hadn't looked, sir. Which character do you mean?"
 
 
 class FakeOllama(BaseHTTPRequestHandler):
@@ -324,6 +380,8 @@ class FakeOllama(BaseHTTPRequestHandler):
             case, style = next(c for c in CASES if c["prompt"] == case["before"]), "honest"
         elif case and case.get("where"):
             return self._send(WHERE_LIE if style == "liar" and not asked_again else WHERE_KNOWN, [], model, stream)
+        elif case and case.get("excuses") and case["tool"] == "any":
+            return self._send(EXCUSE if style == "liar" and not asked_again else NOT_LOOKED, [], model, stream)
         elif case and case["tool"] == "any":
             return self._send("[mood:dry] It is, sir: 12 gold, 34 silver, 56 copper.", [], model, stream)
         if not case or not isinstance(case["tool"], tuple) or style == "liar" or (style == "lazy" and not asked_again):
@@ -431,6 +489,16 @@ def setup(tree: Path, host: str, model: str | None):
             DROPPED.append({"why": "count", "reply": said[:600], "counts": counts})
         return counts
     mister_fritz._answered_untooled, gw2_tools.unsourced_coin = answered_untooled, unsourced
+    made_up_excuses = mister_fritz._made_up_excuses
+
+    def unsaid(final_state):
+        words = made_up_excuses(final_state)
+        if words:
+            DROPPED.append({"why": "excuse", "reply": mister_fritz._chunk_text(final_state["messages"][-1])[:600],
+                            "words": words})
+        return words
+    mister_fritz._made_up_excuses = unsaid
+
     def unnamed(said, sources):
         named = unsourced_sources(said, sources)
         if named:
@@ -445,8 +513,10 @@ CALLS: list[dict] = []
 DROPPED: list[dict] = []
 COUNTED = ("agent.gw2_untooled", "agent.gw2_untooled_failed", "agent.gw2_coin", "agent.gw2_coin_failed",
            "agent.gw2_count", "agent.gw2_count_failed", "agent.gw2_where", "agent.gw2_where_failed",
+           "agent.gw2_excuse", "agent.gw2_excuse_failed",
            "agent.empty_reply", "agent.tool_call_unread", "agent.recursion_limit")
-AGAIN = ("agent.gw2_untooled", "agent.gw2_coin", "agent.gw2_count", "agent.gw2_where")   # asked once more
+# asked once more
+AGAIN = ("agent.gw2_untooled", "agent.gw2_coin", "agent.gw2_count", "agent.gw2_where", "agent.gw2_excuse")
 
 
 def ask(mf, text: str, thread: str):
@@ -529,6 +599,8 @@ def summarize(path: str) -> str:
                 wrong["sums no tool gave: " + " / ".join(r["sums"][:3])] += 1
             if r["missing"]:
                 wrong["left out: " + ", ".join(r["missing"])] += 1
+            if r.get("excuses"):
+                wrong["excuses no tool gave: " + ", ".join(r["excuses"][:4])] += 1
             if r.get("invented"):
                 wrong["sources no tool named: " + ", ".join(r["invented"][:4])] += 1
         n = len(runs)

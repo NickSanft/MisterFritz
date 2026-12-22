@@ -1001,6 +1001,26 @@ GW2_WHERE_FROM = ("(A note from the system, not the person: your answer named {w
                   "Say nothing of this note nor of any answer before.)")
 
 
+# Said for a turn asking what went wrong, or whether he is done, where Guild
+# Wars 2 is the talk (gw2_tools.asks_if_stuck).
+GW2_STUCK_NOTE = ("Guild Wars 2: nothing goes on between messages. What no tool gave you on the turn they asked is "
+                  "not on its way, and no tool of yours is still at work. If something they asked of their "
+                  "account is unanswered, call the gw2 tool that reads it now, for all of it that one call gives, "
+                  "and answer from what it says. Never say that a tool failed, gave nothing, or needs more time "
+                  "unless its answer on this turn says so.")
+# The same, where a tool did fail on a turn still shown (marked "gw2_failed").
+GW2_STUCK_FAILED = ("Guild Wars 2: a tool could not answer when they asked before, as you told them. Nothing goes on "
+                    "between messages: call it again now, and answer from what it says this time.")
+# Said to a model whose reply says that something went wrong, or is on its
+# way, that no tool's answer says (gw2_tools.unsaid_excuses), once
+# (executor), with that reply left out: {words} names each, quoted.
+GW2_EXCUSED = ("(A note from the system, not the person: your answer said {words}, which no tool's answer says: none "
+               "failed, and nothing is fetched once you have answered. If something they asked of their Guild "
+               "Wars 2 account is unanswered, call the gw2 tool that reads it now and answer from what it says; if "
+               "it asks which one, or can't give what they want, say that plainly. Say nothing of this note nor of "
+               "any answer before.)")
+
+
 def _gw2_parts(found) -> str:
     """gw2_tools.topics' parts, each with its tool, for GW2_TOPIC_NOTE and
     GW2_UNTOOLED."""
@@ -1060,6 +1080,28 @@ def _unsourced_sources(final_state) -> list[str]:
     sources = [_chunk_text(m) for m in messages[:-1]
                if isinstance(m, (HumanMessage, ToolMessage)) or (isinstance(m, AIMessage) and _marked(m, ("gw2",)))]
     return gw2_tools.unsourced_sources(_chunk_text(messages[-1]), sources)
+
+
+def _answers_since_them(final_state) -> list[ToolMessage]:
+    """The tools' answers since the person's turn."""
+    messages = (final_state or {}).get("messages") or []
+    start = next((i + 1 for i in range(len(messages) - 1, -1, -1) if isinstance(messages[i], HumanMessage)), 0)
+    return [m for m in messages[start:] if isinstance(m, ToolMessage)]
+
+
+def _a_tool_failed(final_state) -> bool:
+    """Whether a tool failed, or said something did, since their turn."""
+    return any(m.status == "error" or gw2_tools.says_it_failed(_chunk_text(m)) for m in _answers_since_them(final_state))
+
+
+def _made_up_excuses(final_state) -> list[str]:
+    """What that reply says went wrong, or is on its way, that no tool's
+    answer since the person's turn says (gw2_tools.unsaid_excuses). None
+    where a tool did fail on it."""
+    messages = (final_state or {}).get("messages") or []
+    if not messages or not isinstance(messages[-1], AIMessage) or messages[-1].tool_calls or _a_tool_failed(final_state):
+        return []
+    return gw2_tools.unsaid_excuses(_chunk_text(messages[-1]), [_chunk_text(m) for m in _answers_since_them(final_state)])
 
 
 def _unsourced_counts(final_state) -> list[str]:
@@ -1599,6 +1641,8 @@ def executor(state: EnhancedState, config: RunnableConfig):
     gw2_topics: list = []
     gw2_by_name = False
     gw2_where = False
+    gw2_stuck = False
+    gw2_failed = False
     if (gw2_open and metadata.get("surface") != "scheduler" and messages
             and isinstance(messages[-1], HumanMessage)):
         gw2_topics = gw2_tools.topics(_chunk_text(messages[-1]), per_user,
@@ -1612,6 +1656,13 @@ def executor(state: EnhancedState, config: RunnableConfig):
                                               turn_flags.gw2_in_view or bool(asked or just_asked))
         if gw2_where:
             system_prompt = system_prompt + "\n\n" + GW2_WHERE_NOTE
+        # Or what went wrong with it, or whether he is done.
+        gw2_stuck = gw2_tools.asks_if_stuck(_chunk_text(messages[-1]),
+                                            turn_flags.gw2_in_view or bool(asked or just_asked))
+        # A reply that saw a tool fail is no excuse, nor what is said of it.
+        gw2_failed = any(isinstance(m, AIMessage) and _marked(m, ("gw2_failed",)) for m in history)
+        if gw2_stuck:
+            system_prompt = system_prompt + "\n\n" + (GW2_STUCK_FAILED if gw2_failed else GW2_STUCK_NOTE)
     if history:
         # history[-1] IS the current user turn — ask_stuff appended it before
         # the graph ran — so no separate ("user", ...) entry is needed, and
@@ -1633,7 +1684,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # On a turn about their own Guild Wars 2 account, what is written waits
     # until a tool is called; after a Guild Wars 2 tool's call, until the
     # reply is whole (_HeldBack), and his mood with it.
-    held = (_HeldBack(streaming_callback, holding=bool(gw2_topics) or gw2_where, on_mood=mood_callback)
+    held = (_HeldBack(streaming_callback, holding=bool(gw2_topics) or gw2_where or gw2_stuck, on_mood=mood_callback)
             if gw2_open and streaming_callback is not None else None)
     emitter = _DeltaEmitter(held or streaming_callback,
                             on_mood=held.mood if held is not None and mood_callback is not None else mood_callback)
@@ -1857,14 +1908,27 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # So too a count no tool gave (gw2_tools.unsourced_counts: told of 52
     # Mystic Clovers held of 77 needed, Gemma 4 said 197 more were needed),
     # asked with GW2_FIGURES, its sums of coin among the figures named.
+    # And before either, one that says a tool failed, or that something is on
+    # its way, when no tool said so (gw2_tools.unsaid_excuses: "the tool is
+    # returning a null result"), asked with GW2_EXCUSED: on such a turn, or
+    # one that asks what went wrong (gw2_stuck), or of their account
+    # (gw2_topics), and called no tool. Not where one failed on a turn still
+    # shown: that is what he says of it.
     stopped = cancel_event is not None and cancel_event.is_set()
-    checked = not (asked_again or gw2_asked_again or named or stopped or bound_hit or not turn_flags.gw2_ran)
+    fresh = not (asked_again or gw2_asked_again or named or stopped or bound_hit)
+    excuses = (_made_up_excuses(final_state)
+               if fresh and not gw2_failed
+               and (turn_flags.gw2_ran or ((gw2_stuck or gw2_topics) and _no_tool_since_them(final_state))) else [])
+    checked = fresh and turn_flags.gw2_ran and not excuses
     wrong = _unsourced_coin(final_state) if checked else []
     counts = _unsourced_counts(final_state) if checked else []
-    if wrong or counts:
-        kind = "count" if counts else "coin"
+    if excuses or wrong or counts:
+        kind = "excuse" if excuses else "count" if counts else "coin"
+        ran = turn_flags.gw2_ran
         METRICS.increment(f"agent.gw2_{kind}")
-        if counts:
+        if excuses:
+            logger.warning("the model gave %d excuse(s) no tool gave; asked once more", len(excuses))
+        elif counts:
             logger.warning("the model gave %d count(s)%s no tool gave; asked once more", len(counts),
                            f" and {len(wrong)} sum(s) of coin" if wrong else "")
         else:
@@ -1875,7 +1939,8 @@ def executor(state: EnhancedState, config: RunnableConfig):
         emitter.flush()                  # its tail is the reply's, and waits with it
         dropped = held.drop() if held is not None else []
         try:
-            note = (GW2_FIGURES.format(figures=" and ".join(f'"{s}"' for s in [*wrong, *counts])) if counts
+            note = (GW2_EXCUSED.format(words=" and ".join(f'"{s}"' for s in excuses)) if excuses
+                    else GW2_FIGURES.format(figures=" and ".join(f'"{s}"' for s in [*wrong, *counts])) if counts
                     else GW2_COIN.format(sums=" and ".join(f'"{s}"' for s in wrong)))
             run({"messages": [*final_state["messages"][:-1], ("user", note)]},
                 {**agent_config, "recursion_limit": min(AGENT_RECURSION_LIMIT, ASKED_AGAIN_STEPS)})
@@ -1889,6 +1954,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
         if stands:
             METRICS.increment(f"agent.gw2_{kind}_failed")
             final_state = before
+            turn_flags.gw2_ran = ran
             turn_flags.gw2_beneath = beneath
             emitter.flush()              # what the run asked again began, its tail too...
             if held is not None:
@@ -1948,6 +2014,8 @@ def executor(state: EnhancedState, config: RunnableConfig):
     said = {"ts": _now_iso()}
     if turn_flags.gw2_ran:
         said["gw2"] = True
+        if _a_tool_failed(final_state):
+            said["gw2_failed"] = True
     elif turn_flags.gw2_in_view:
         said["gw2_seen"] = True
     return {

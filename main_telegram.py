@@ -15,6 +15,7 @@ except ImportError:  # python-telegram-bot before 20.8
     LinkPreviewOptions = None
 
 import brain_lock
+from bot_adapters import split_into_chunks
 import google_mcp
 import gw2_achievements
 import gw2_items
@@ -32,6 +33,10 @@ from stt import transcribe
 
 init_logging()
 logger = logging.getLogger(__name__)
+
+# The most sent in one message. Telegram takes 4,096, but counts an emoji as
+# two.
+TELEGRAM_MAX = 4000
 
 
 def _identity(update: Update) -> tuple[str, str]:
@@ -72,6 +77,13 @@ def _chat_key(update: Update) -> str | None:
     return str(chat.id) if chat is not None and chat.id is not None else None
 
 
+async def _reply(update: Update, reply: str, user_id: str) -> None:
+    """All of `reply`, in as many messages as it takes: a legendary's plan,
+    or every character's gear, is longer than Telegram's one."""
+    for piece in split_into_chunks(reply, TELEGRAM_MAX):
+        await update.message.reply_text(piece, **_reply_options(user_id))
+
+
 async def handle_text(update: Update, context) -> None:
     user_id, display = _identity(update)
     channel_key = _chat_key(update)
@@ -88,8 +100,7 @@ async def handle_text(update: Update, context) -> None:
         ),
     )
     reply = response_data.get("text") or "I appear to have misplaced my thoughts."
-    # Telegram max message length is 4096 characters
-    await update.message.reply_text(reply[:4096], **_reply_options(user_id))
+    await _reply(update, reply, user_id)
 
 
 async def handle_voice(update: Update, context) -> None:
@@ -119,7 +130,7 @@ async def handle_voice(update: Update, context) -> None:
             ),
         )
         reply = response_data.get("text") or "Most peculiar — I have no response."
-        await update.message.reply_text(reply[:4096], **_reply_options(user_id))
+        await _reply(update, reply, user_id)
     finally:
         if os.path.exists(ogg_path):
             os.remove(ogg_path)

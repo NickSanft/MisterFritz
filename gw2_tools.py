@@ -937,6 +937,20 @@ def _names_of(path: str, ids) -> dict[int, str]:
     return found
 
 
+def _gear(ids) -> dict[int, tuple[str, str, int | None]]:
+    """Each of `ids` at /v2/items, no key sent: its name, its rarity, and
+    the stats it always has (None: they are chosen, so its wearer's entry
+    says them, or it has none)."""
+    found = {}
+    for entry in gw2_client.get_many("/v2/items", sorted(ids)) if ids else ():
+        if isinstance(entry, dict) and _whole(entry.get("id")) is not None and _tidy(entry.get("name")):
+            details = entry.get("details")
+            infix = details.get("infix_upgrade") if isinstance(details, dict) else None
+            found[entry["id"]] = (_tidy(entry["name"]), _tidy(entry.get("rarity"), 20),
+                                  _whole(infix.get("id")) if isinstance(infix, dict) else None)
+    return found
+
+
 def _worn(key: str, name: str, group: tuple[str, ...] | None) -> list[dict]:
     """What `name` wears now, of `group`'s slots or all (_worn_of)."""
     data = gw2_client.get(f"/v2/characters/{gw2_client.quote_segment(name)}/equipment", key=key).data
@@ -962,16 +976,29 @@ def _stat(entry) -> int | None:
     return _whole(entry["stats"].get("id")) if isinstance(entry.get("stats"), dict) else None
 
 
+def _made_of(entry, gear) -> tuple[str, int | None]:
+    """The rarity and the stats' id of a piece worn: the stats chosen for
+    it, or else those its item always has. ArenaNet gives most pieces' with
+    the item alone, so a line said nothing of them (205 of 228 on the
+    owner's account)."""
+    _, rarity, always = gear.get(entry["id"], ("", "", None))
+    chosen = _stat(entry)
+    return rarity, always if chosen is None else chosen
+
+
 def _wearing(worn: list[dict]) -> list[str]:
-    """Each of `worn`, a line: its slot, item, stats, upgrades and infusions,
-    by the public names (no key sent)."""
-    items = _names_of("/v2/items", {e["id"] for e in worn} | {u for e in worn for u in _upgrades(e)})
-    stats = _names_of("/v2/itemstats", {_stat(e) for e in worn} - {None})
+    """Each of `worn`, a line: its slot, item, rarity, stats, upgrades and
+    infusions, by the public names (no key sent)."""
+    gear = _gear({e["id"] for e in worn} | {u for e in worn for u in _upgrades(e)})
+    items = {i: name for i, (name, _, _) in gear.items()}
+    stats = _names_of("/v2/itemstats", {_made_of(e, gear)[1] for e in worn} - {None})
     lines = []
     for e in worn:
         line = f"{_SLOTS.get(e['slot']) or _spaced(e['slot'])}: {items.get(e['id'], 'an item ArenaNet does not name')}"
-        if stats.get(_stat(e)):
-            line += f" ({stats[_stat(e)]})"
+        rarity, stat = _made_of(e, gear)
+        made = ", ".join(filter(None, (rarity, stats.get(stat))))
+        if made:
+            line += f" ({made})"
         named = [items[u] for u in _upgrades(e) if u in items]
         if named:
             line += " with " + ", ".join(named)
@@ -983,11 +1010,16 @@ def _wearing(worn: list[dict]) -> list[str]:
 
 
 def _equipment(key: str, character: str, taken, shared: bool = False,
-               wanted: tuple[str, tuple[str, ...]] | None = None) -> str:
-    """What one character wears, or `wanted` (_slots_asked) of it; with no
-    character but `wanted`, that on every character."""
+               wanted: tuple[str, tuple[str, ...]] | None = None, beneath: list[str] | None = None,
+               most: int = EVERY_CHARACTER_MAX_CHARS) -> str:
+    """What one character wears, and what its other equipment templates
+    hold, or `wanted` (_slots_asked) of what it wears. With no character,
+    that on every character, or else every equipment template of each
+    (`beneath`, `most`: _every_character_s_templates)."""
     slots, group = wanted or (None, None)
-    if not _tidy(character, 40) and group is not None:
+    if not _tidy(character, 40):
+        if group is None:
+            return _every_character_s_templates(key, taken, beneath, most)
         return _every_character_wears(key, slots, group, taken)
     name, said = _which_character(key, _tidy(character, 40), taken)
     if name is None:
@@ -996,11 +1028,126 @@ def _equipment(key: str, character: str, taken, shared: bool = False,
         return said
     worn = _worn(key, name, group)
     shown = _tidy(name, 40)
+    # Shared, what it wears is all that was asked to be shown.
+    others = _other_templates(key, name) if group is None and not shared else []
     if not worn:
-        return f"{shown} wears nothing ArenaNet lists" + (
-            f" in its {slots} slot{'s' if len(group) > 1 else ''}." if group else ".")
+        return "\n".join([f"{shown} wears nothing ArenaNet lists" + (
+            f" in its {slots} slot{'s' if len(group) > 1 else ''}." if group else "."), *others])
     head = f"What {shown} wears now" + (f", of its {slots}:" if group else ":")
-    return "\n".join([head, *_wearing(worn)])
+    return "\n".join([head, *_wearing(worn), *others])
+
+
+# ── Equipment templates ──────────────────────────────────────────────────────
+# A player asked for "a complete list of all equipment templates for all
+# characters", with each piece's tier and stats. gw2_account answered "Which
+# character? Yours are…", and Fritz, asked for them all, wrote "[Data
+# unavailable]" by the first and said the tool gave him null (22 December).
+# So with no character it is every template of every one: by kind, how many
+# pieces of which rarity and stats, as eighteen characters' pieces by name
+# are more than a reply, or a model, can carry.
+
+# Said to the model before that list, where the person is shown it whole
+# beneath his reply (turn_flags.gw2_beneath), as BENEATH is of a plan.
+TEMPLATES_BENEATH = ("The person is shown this whole list beneath your reply, every line as it is written, so "
+                     "don't write it out again, nor say that any of it is missing. Say in a sentence or two what "
+                     "it shows, or answer what they asked from these lines. For one character's pieces by name, "
+                     "call this again with that character.")
+# The most of it shown beneath a reply: about six of Discord's messages.
+TEMPLATES_MAX_CHARS = 12_000
+_LEFT_BENEATH = "…and {n} more character{s}, in the list they are shown."
+
+
+def _tabs_of(tabs) -> list[tuple[int, str, bool, list[dict]]]:
+    """A character's equipment templates: each one's number, the name it was
+    given, whether it is the one worn, and its pieces."""
+    found = []
+    for tab in tabs if isinstance(tabs, list) else ():
+        if isinstance(tab, dict) and _whole(tab.get("tab")) is not None:
+            pieces = tab.get("equipment")
+            found.append((tab["tab"], _tidy(tab.get("name"), 40), tab.get("is_active") is True,
+                          [e for e in pieces if isinstance(e, dict) and isinstance(e.get("slot"), str)
+                           and _whole(e.get("id")) is not None] if isinstance(pieces, list) else []))
+    return sorted(found, key=lambda t: t[0])
+
+
+def _template_lines(templates: list[list[tuple[int, str, bool, list[dict]]]]) -> list[list[str]]:
+    """Each character's `templates`, a line each, by the public names (asked
+    once, for them all): 'weapons 3 Ascended Viper's; armor …', the relic by
+    its name, and the empty ones together."""
+    pieces = [e for tabs in templates for *_, worn in tabs for e in worn]
+    gear = _gear({e["id"] for e in pieces})
+    stats = _names_of("/v2/itemstats", {_made_of(e, gear)[1] for e in pieces} - {None})
+
+    def made(e) -> str:
+        rarity, stat = _made_of(e, gear)
+        return " ".join(filter(None, (rarity, stats.get(stat)))) or "ArenaNet does not name"
+
+    def line(number: int, name: str, active: bool, worn: list[dict]) -> str:
+        parts = []
+        for kind, slots in (*SLOT_GROUPS.items(), ("other", None)):
+            of = [e for e in worn if (e["slot"] in slots if slots else e["slot"] not in _SLOTS)]
+            if kind == "relic":
+                parts += [f"{gear[e['id']][0]} ({made(e)})" if e["id"] in gear else f"a relic {made(e)}" for e in of]
+            elif of:
+                counts = collections.Counter(made(e) for e in of)
+                parts.append(f"{kind} " + ", ".join(f"{n} {what}" for what, n in counts.most_common()))
+        return (f"  {number}" + (f" “{name}”" if name else "") + (" (worn now)" if active else "")
+                + ": " + "; ".join(parts))
+
+    lines = []
+    for tabs in templates:
+        empty = [str(number) for number, _, _, worn in tabs if not worn]
+        lines.append([line(*tab) for tab in tabs if tab[3]]
+                     + ([f"  empty: {_and(empty)}"] if empty else []))
+    return lines
+
+
+def _other_templates(key: str, name: str) -> list[str]:
+    """What the equipment templates `name` isn't wearing hold, with a line
+    before them; none, where it has none with anything in it."""
+    try:
+        data = gw2_client.get(f"/v2/characters/{gw2_client.quote_segment(name)}/equipmenttabs", key=key,
+                              params={"tabs": "all"}).data
+    except gw2_client.KeyNotAccepted:
+        raise
+    except (gw2_client.NotFound, gw2_client.Disabled, gw2_client.Refused):
+        return []
+    except (gw2_client.GW2Error, httpx.HTTPError):       # what it wears stands
+        return ["ArenaNet doesn't show its other equipment templates just now."]
+    others = [tab for tab in _tabs_of(data) if tab[3] and not tab[2]]
+    return ["Its other equipment templates, by number:", *_template_lines([others])[0]] if others else []
+
+
+def _every_character_s_templates(key: str, taken, beneath: list[str] | None = None,
+                                 most: int = EVERY_CHARACTER_MAX_CHARS) -> str:
+    """Every equipment template of each character, most played first, in one
+    keyed request: only whole characters that fit in `most` characters,
+    how many are left out said. `beneath`, if
+    given, gets the list the person is shown (TEMPLATES_MAX_CHARS), and the
+    model is told so (TEMPLATES_BENEATH)."""
+    data = gw2_client.get("/v2/characters", key=key, params={"ids": "all"}).data
+    taken()
+    found = [c for c in data if isinstance(c, dict) and _tidy(c.get("name"))] if isinstance(data, list) else []
+    if not found:
+        return "You have no characters."
+    found.sort(key=lambda c: -(_whole(c.get("age")) or 0))
+    shown = found[:CHARACTERS_SHOWN]
+    each = _template_lines([_tabs_of(c.get("equipment_tabs")) for c in shown])
+    blocks = ["\n".join([f"- {_tidy(c['name'], 40)}", *(lines or ["  ArenaNet lists no equipment templates"])])
+              for c, lines in zip(shown, each)]
+    head = (f"Each of your {len(found)} characters' equipment templates, by number, most played first:"
+            if len(found) > 1 else "Your one character's equipment templates, by number:")
+
+    def left(said):
+        return lambda n: said.format(n=n, s="" if n == 1 else "s")
+
+    if beneath is None:
+        return _as_fit(head, blocks, left(_LEFT_OUT), most, of=len(found))
+    whole = _as_fit(head, blocks, left(_LEFT_OUT), TEMPLATES_MAX_CHARS, of=len(found))
+    beneath.append(whole)
+    room = most - len(TEMPLATES_BENEATH) - 1
+    return f"{TEMPLATES_BENEATH}\n" + (
+        whole if len(whole) <= room else _as_fit(head, blocks, left(_LEFT_BENEATH), room, of=len(found)))
 
 
 def _every_character_wears(key: str, slots: str, group: tuple[str, ...], taken) -> str:
@@ -1726,14 +1873,20 @@ def account(user_id: str, config, what: str, character: str = "", kind: str | No
     commands. `shared`: for others to see too, so equipment and bags raise
     PrivateAnswer rather than list the characters. `slots`: for equipment,
     which slots (_slots_asked), and with no `character`, them on every
-    character."""
+    character; with neither, every character's equipment templates."""
     needs = _SECTIONS[what]
     wanted = _slots_asked(slots) if what == "equipment" else None
-    every = (wanted is not None or what == "bags") and not _tidy(character, 40)
+    every = what in ("equipment", "bags") and not _tidy(character, 40)
     if every and shared:
         # Every character's name, for others to see: refused before the key
         # is sent, or a try is spent on it (gw2_store.take_try).
         raise PrivateAnswer("Which character? Name one to show it here.")
+    most = (BAGS_MAX_CHARS if what == "bags" else EVERY_CHARACTER_MAX_CHARS if every or what == "characters"
+            else None)
+    if what == "equipment" and wanted is None:
+        # Of one, its other templates come after what it wears. Of them all,
+        # the command shows the person the list itself.
+        most = TEMPLATES_MAX_CHARS if every and called != "gw2_account" else EVERY_CHARACTER_MAX_CHARS
     if what == "unlocks" and kind in UNLOCKS:
         needs = needs + UNLOCKS[kind][2]
 
@@ -1743,7 +1896,11 @@ def account(user_id: str, config, what: str, character: str = "", kind: str | No
         if what == "characters":
             return _characters(key, taken, granted, character, shared)
         if what == "equipment":
-            return _equipment(key, character, taken, shared, wanted)
+            # Where his reply is read, the list goes beneath it. The command
+            # shows it itself.
+            kept = getattr(_flags(config), "gw2_beneath", None) if called == "gw2_account" else None
+            return _equipment(key, character, taken, shared, wanted, kept if isinstance(kept, list) else None,
+                              most or EVERY_CHARACTER_MAX_CHARS)
         if what == "vault":
             return _vault(key, taken)
         if what == "today":
@@ -1755,8 +1912,7 @@ def account(user_id: str, config, what: str, character: str = "", kind: str | No
         return _unlocks(key, kind, granted, taken)
 
     return _answer(user_id, config, called, needs, work, public=_public_dailies if what == "vault" else None,
-                   most=BAGS_MAX_CHARS if what == "bags" else EVERY_CHARACTER_MAX_CHARS
-                   if every or what == "characters" else None)
+                   most=most)
 
 
 def _make_account(user_id: str) -> BaseTool:
@@ -1768,8 +1924,8 @@ def _make_account(user_id: str) -> BaseTool:
 
         Args:
             config: The RunnableConfig.
-            what: "summary" (expansions, hours, fractal level, WvW, daily achievement points, luck), "characters" (each one's level, crafting and hero points spent; with a character, that one, and its Super Adventure Box progress), "equipment" (what one character wears, or one kind of it on every character), "vault" (the Wizard's Vault, and today's and tomorrow's daily fractals, End of Dragons dailies and raid bounties, from ArenaNet itself: ask this, not the web, for them), "today" (what is done today and this week: world bosses, hero's choice chests, time-gated crafts, dungeon paths, raid bosses, and the Wizard's Vault shop), "progress" (masteries), "unlocks" (how much of a collection) or "bags" (what one character carries in its bags; with no character, the most of each on every character, in one call; where one item is, wherever it is: gw2_find_item).
-            character: For "equipment", "bags" or "characters": the character's name. Leave it out, with slots for equipment, for every character.
+            what: "summary" (expansions, hours, fractal level, WvW, daily achievement points, luck), "characters" (each one's level, crafting and hero points spent; with a character, that one, and its Super Adventure Box progress), "equipment" (what one character wears, each piece with its rarity and stats, and its other equipment templates; with no character, every equipment template of every character, with rarity and stats, in one call; with slots, one kind of it), "vault" (the Wizard's Vault, and today's and tomorrow's daily fractals, End of Dragons dailies and raid bounties, from ArenaNet itself: ask this, not the web, for them), "today" (what is done today and this week: world bosses, hero's choice chests, time-gated crafts, dungeon paths, raid bosses, and the Wizard's Vault shop), "progress" (masteries), "unlocks" (how much of a collection) or "bags" (what one character carries in its bags; with no character, the most of each on every character, in one call; where one item is, wherever it is: gw2_find_item).
+            character: For "equipment", "bags" or "characters": the character's name. Leave it out for every character.
             kind: For "unlocks": the collection asked about, such as "skins" for skins (dyes, skins, minis, gliders, mailcarriers, finishers, outfits, recipes, titles, mounts, jadebots, skiffs, novelties, emotes, decorations, glyphs, nodes or cats); leave it out only to count every collection.
             slots: For "equipment": which slots, by kind or by name: "gathering" (the harvesting sickle, logging axe and mining pick), "weapons", "armor", "trinkets", "relic", "aquatic", "fishing" or "jade bot", or one slot, such as "mining pick". With no character, them on every character, in one call: ask so, not character by character.
         """
@@ -1782,8 +1938,8 @@ def _make_account(user_id: str) -> BaseTool:
 
 
 ACCOUNT_LINE = ("The person's own Guild Wars 2 account: a summary (with luck), characters (crafting, hero points, "
-                "Super Adventure Box), what one wears or one kind of "
-                "equipment on them all (gathering tools, say), what is in their bags, the "
+                "Super Adventure Box), what one wears, every character's equipment templates with rarity and "
+                "stats, or one kind of equipment on them all (gathering tools, say), what is in their bags, the "
                 "Wizard's Vault and the daily fractals, End of Dragons dailies and raid bounties, what is done "
                 "today and this week (world bosses, chests, crafts, dungeons, raids, the vault shop), masteries, "
                 "and unlocked collections.")
@@ -3771,15 +3927,17 @@ _TOPICS = (
      r"how many \w+(?: \w+){0,4} (?:have i|do i have)"),
     ("gw2_account", "account",
      r"wizard'?s vault|world boss(?:es)?|hero'?s choice|raid (?:encounters?|wings?)|dungeon paths?|"
-     r"super adventure box|jade bots?|mount skins?|mastery points|fractal level|wvw|world vs\.? world",
-     r"my characters?|fractals?|dailies|masteries|my luck|unlocks?|skins|skiffs?|dyes|minis|gliders|"
-     r"finishers|outfits|novelties|emotes|homestead|my gear"),
+     r"super adventure box|jade bots?|mount skins?|mastery points|fractal level|wvw|world vs\.? world|"
+     r"equipment templates?",
+     r"my characters?|all (?:the |of (?:the|them) )?characters|equipment|equipped|fractals?|dailies|masteries|my luck|unlocks?|skins|skiffs?|dyes|minis|gliders|"
+     r"finishers|outfits|novelties|emotes|homestead|gear"),
 )
 _TOPIC_WORDS = tuple((name, what, re.compile(rf"\b(?:{strong})\b", re.IGNORECASE),
                       re.compile(rf"\b(?:{weak})\b", re.IGNORECASE)) for name, what, strong, weak in _TOPICS)
 _THE_GAME = re.compile(r"\b(?:gw2|guild ?wars)\b", re.IGNORECASE)
 _A_QUESTION = re.compile(r"\?|^\W*(?:what|what's|whats|how|can|could|would|will|do|does|did|is|are|am|have|has|"
-                         r"which|who|where|when|show|tell|list|give|check|look|see|find|count)\b", re.IGNORECASE)
+                         r"which|who|where|when|show|tell|list|give|check|look|see|find|count|"
+                         r"yes,? (?:please|all|every|each|do))\b", re.IGNORECASE)
 TOPICS_NAMED = 2     # parts named in one note
 
 
@@ -3824,6 +3982,68 @@ def unsourced_sources(said: str, sources) -> list[str]:
         if found and not any(words.search(source or "") for source in sources):
             named.append((found.start(), found.group(0)))
     return [written for _, written in sorted(named)]
+
+
+# ── What he says went wrong, or is on its way ────────────────────────────────
+# Told "Which character?", he wrote "[Data unavailable]"; asked why, that the
+# tool gave him null and that he'd ask it again; asked if he was still
+# working, that he was waiting for an answer (22 December). He had called no
+# tool for either, and nothing goes on once a reply is given.
+_STUCK = re.compile(
+    r"\bwhy\b.*\b(?:unavailable|missing|null|empty|blank|not (?:available|working|showing|there)|"
+    r"(?:is|are|does|did|ca|wo|could)n['’]t)\b"
+    r"|\bstill (?:working|there|looking|trying|waiting|at it|going|unavailable|nothing|null)\b"
+    r"|\b(?:any|no) (?:progress|update|news|answer|results?|data)\b"
+    r"|\b(?:try|look|check|ask) (?:it |that |them |for it )?(?:again|once more)\b"
+    r"|\bdid (?:it|that|you) (?:work|fail|finish|find|get)\b|\bwhat (?:happened|went wrong)\b"
+    r"|\b(?:unavailable|null)\b|\b(?:is|are) (?:it|you) (?:done|finished|ready|stuck)\b", re.IGNORECASE)
+# Of a tool's data, not of a thing: "not available on the Trading Post" and
+# "you are still working toward Aurora" are answers.
+_WENT_WRONG = re.compile(
+    r"\b(?:data|information|details?|results?|records?|entr(?:y|ies)|tools?|systems?|quer(?:y|ies)|requests?|"
+    r"responses?|servers?|api|interface)\b[^.!?\n]{0,60}?\b(?:unavailable|inaccessible|uncooperative|unresponsive|"
+    r"not (?:\w+ )?available|return(?:s|ed|ing)? (?:nothing|no results?|an? (?:error|empty)))\b"
+    r"(?! (?:on|at|from) )"
+    r"|(?<=[\[(:])[\s*_]*(?:\w+ )?(?:unavailable|not available)\b(?! (?:on|at|from) )"
+    r"|\bnull\b|\bno data\b|\bmalfunction\w*"
+    r"|\btechnical (?:limitation|difficult|issue|problem|fault|hitch)\w*", re.IGNORECASE)
+_ON_ITS_WAY = re.compile(
+    r"\bI(?:['’]m| am)\b(?: \w+){0,3} awaiting\b"
+    r"|\bI(?:['’]m| am)\b(?: \w+){0,2} (?:still|currently|presently)(?: \w+){0,2} (?:waiting|working|retrieving|"
+    r"fetching|processing|gathering|querying|compiling|searching|looking|trying)\b"
+    r"|\b(?:one|a) moment,? (?:if you )?please\b|\bre-?quer(?:y|ying)\b|\bbear with me\b"
+    r"|\b(?:shall|will|['’]ll) (?:persevere|keep trying|report back|let you know|inform you|try (?:it )?again)\b"
+    r"|\b(?:shall|will|['’]ll) (?:attempt|try) to (?:retrieve|fetch|query|access|coax|obtain|read)\b",
+    re.IGNORECASE)
+# How a tool says that ArenaNet, its data or their key can't answer: every
+# one's words (tests/test_gw2_templates.py), and none of an answer's, "no
+# team just now", nor an item "ArenaNet does not name".
+_A_TOOL_FAILED = re.compile(
+    r"\bArenaNet(?:'s API)? (?:isn't|doesn't|couldn't|could not|is failing|has refused)\b|\bpublic dailies just now\b"
+    r"|\b(?:your|usable Guild Wars 2) key\b|\b(?:can't|couldn't) be read\b|\bI can't (?:plan|tell)\b"
+    r"|\bstill putting together\b|\bnot complete yet\b|\bfailed\b|\berrors?\b|\btimed out\b", re.IGNORECASE)
+
+
+def says_it_failed(said: str) -> bool:
+    """Whether a tool's answer says that something went wrong."""
+    return bool(_A_TOOL_FAILED.search(said or ""))
+
+
+def asks_if_stuck(text, in_talk: bool) -> bool:
+    """Whether `text` asks what went wrong, or whether he is done, where
+    Guild Wars 2 is the talk (or is named)."""
+    return (isinstance(text, str) and (in_talk or bool(_THE_GAME.search(text)))
+            and bool(_STUCK.search(text)))
+
+
+def unsaid_excuses(said: str, sources) -> list[str]:
+    """What `said` says went wrong with a tool, or is on its way, as it
+    writes it, each kind once: none where one of `sources`, the tools'
+    answers of the turn, says that something did."""
+    if any(says_it_failed(source) for source in sources):
+        return []
+    hits = (words.search(said or "") for words in (_WENT_WRONG, _ON_ITS_WAY))
+    return [hit.group(0).strip(" *_\n") for hit in hits if hit]
 
 
 def topics(text, offered, in_talk: bool, *, weak: bool = True) -> list[tuple[str, str]]:
