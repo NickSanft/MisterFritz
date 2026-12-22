@@ -443,7 +443,7 @@ class TestTheAnotherPCWalkthroughIsTheDesks(unittest.TestCase):
                 self.assertIn(name.lower(), shown)
                 # The name the window shows, which needn't be the id (gw2's
                 # is "Guild Wars 2").
-                self.assertIn(f'eyebrow="{name}"', self.desk)
+                self.assertIn(f'{name.lower()}: {{ name: "{name}"', self.desk)
 
     def test_the_log_line_it_quotes_is_the_brains(self):
         said = re.search(r"`Desktop companion also at (\S+) \(COMPANION_BIND\)`",

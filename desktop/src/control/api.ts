@@ -105,28 +105,34 @@ export const BRAIN_HOST_EVENT = "brain:host";
 /** Whether there is a newer version, or how far an update is, changed: the
  * update's status, anew. */
 export const UPDATE_STATUS_EVENT = "update:status";
-/** Show a section, by its id (the tray's *Update to …*). */
+/** Show a section, or a place in one, by its id (the tray's *Update to …*). */
 export const CONTROL_SECTION_EVENT = "control:section";
 
 export type Folder = "logs" | "avatar" | "brain" | "documents";
 
-/** The window's sections, by their ids, in order: what `control_opening`
- * may answer (the shell's CONTROL_SECTIONS; the fixture holds both). */
-export const SECTIONS = ["brain", "fritz", "hotkeys", "voice", "appearance", "layout", "model", "gw2", "google", "diagnostics", "about"] as const;
+/** The window's sections, by their ids, in order (the shell's
+ * CONTROL_SECTIONS; the fixture holds both). */
+export const SECTIONS = ["fritz", "hotkeys", "voice", "model", "brain", "appearance", "layout", "gw2", "google", "diagnostics", "about"] as const;
 export type SectionId = (typeof SECTIONS)[number];
+/** The places within them (the shell's CONTROL_ANCHORS), each its section's
+ * id and a word. */
+export const ANCHORS = ["fritz-tour", "fritz-autostart", "brain-discord", "brain-you", "brain-gw2", "about-updates"] as const;
+export type AnchorId = (typeof ANCHORS)[number];
+/** Somewhere in Settings: a section, or a place in one. */
+export type Spot = SectionId | AnchorId;
 
-export function parseSection(v: unknown): SectionId | null {
-  return (SECTIONS as readonly unknown[]).includes(v) ? (v as SectionId) : null;
+export function parseSpot(v: unknown): Spot | null {
+  return ([...SECTIONS, ...ANCHORS] as readonly unknown[]).includes(v) ? (v as Spot) : null;
 }
 
 /** What `control_opening` answers for the first run (the shell's
  * CONTROL_WIZARD), which takes the sections' place while it is open. */
 export const WIZARD = "wizard";
-/** Where the window opens: a section, or the first run. */
-export type Opening = SectionId | typeof WIZARD;
+/** Where the window opens: a place in it, or the first run. */
+export type Opening = Spot | typeof WIZARD;
 
 export function parseOpening(v: unknown): Opening | null {
-  return v === WIZARD ? WIZARD : parseSection(v);
+  return v === WIZARD ? WIZARD : parseSpot(v);
 }
 
 /** The settings the control window reads (the shell has more). */

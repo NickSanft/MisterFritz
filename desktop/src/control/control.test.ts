@@ -6,7 +6,7 @@ import {
 import {
   AUTOSTART_STATES, BRAIN_HOST_EVENT, BRAIN_HOST_STATES, CMD, COMPANION_STATUS_EVENT, CONTROL_SECTION_EVENT, HEARING_STATUS_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
   SETTINGS_EVENT, UPDATE_STAGES, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, args, parseAutostart, parseBrainHost, parseCardStates, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound,
-  parseLayoutView, parseHearingStatus, parseModelInfo, parseOpening, parseSection, parseSettings, parseUpdateStatus, parseVoiceStatus, type HookStatus, type ModelInfo,
+  parseLayoutView, parseHearingStatus, parseModelInfo, parseOpening, parseSpot, ANCHORS, parseSettings, parseUpdateStatus, parseVoiceStatus, type HookStatus, type ModelInfo,
   type VoiceStatus,
 } from "./api";
 import {
@@ -94,18 +94,19 @@ describe("the control window's wire", () => {
     expect(CMD.controlOpening).toBe(fixture.commands.controlOpening.name);
     expect(fixture.commands.controlOpening.args).toEqual([]);
     expect([...SECTIONS]).toEqual(fixture.controlSections);
-    for (const s of SECTIONS) expect(parseSection(s)).toBe(s);
-    for (const bad of [null, "", "Appearance", "Brain", 1, {}]) expect(parseSection(bad)).toBeNull();
-    expect(SECTIONS[0], "Brain comes first").toBe("brain");
+    expect([...ANCHORS]).toEqual(fixture.controlAnchors);
+    for (const s of [...SECTIONS, ...ANCHORS]) expect(parseSpot(s)).toBe(s);
+    for (const bad of [null, "", "Appearance", "Brain", "brain-", "brain-nowhere", 1, {}]) expect(parseSpot(bad)).toBeNull();
+    expect(SECTIONS[0], "Fritz comes first").toBe("fritz");
   });
 
   /** The first run: the shell's CONTROL_WIZARD, which no section is. */
   it("opens at the first run when the shell says so", () => {
     expect(WIZARD).toBe(fixture.controlWizard);
     expect(parseOpening("wizard")).toBe("wizard");
-    for (const s of SECTIONS) expect(parseOpening(s)).toBe(s);
+    for (const s of [...SECTIONS, ...ANCHORS]) expect(parseOpening(s)).toBe(s);
     for (const bad of [null, "", "Wizard", "wizards", 1, {}]) expect(parseOpening(bad)).toBeNull();
-    expect(parseSection("wizard"), "not a section").toBeNull();
+    expect(parseSpot("wizard"), "not a section").toBeNull();
   });
 
   /** Settings › Layout places the scene's widgets by their own commands,
@@ -1135,12 +1136,13 @@ describe("the control window's look", () => {
   });
 
   it("gives every control a focus ring that shows, in a colour that stands out everywhere", () => {
-    for (const sel of [".btn", ".icon-btn", ".toggle", ".seg-btn", ".field", ".hotkey-capture"]) {
+    for (const sel of [".btn", ".icon-btn", ".toggle", ".seg-btn", ".field", ".hotkey-capture", ".rail-item", ".goes"]) {
       const body = bodyOf(plain(FRITZ), `${sel}:focus-visible`);
       expect(body, sel).toContain(RING);
       expect(body, sel).toContain("outline-offset: 2px;");
     }
-    for (const sel of [".figure-stage:focus-visible", "input.check:focus-visible", '.layout-slider input[type="range"]:focus-visible']) {
+    // What going to a place puts the focus on.
+    for (const sel of [".section h2:focus-visible", ".part:focus-visible", ".row-title:focus-visible", ".figure-stage:focus-visible", "input.check:focus-visible", '.layout-slider input[type="range"]:focus-visible']) {
       expect(bodyOf(CONTROL, sel), sel).toContain(RING);
     }
     expect(bodyOf(TOUR, ".tour-buttons button:focus-visible")).toContain(RING);
@@ -1233,6 +1235,48 @@ describe("the control window's look", () => {
       expect(bodyOf(plain(FRITZ), sel), sel).toMatch(/(?<![-\w])color:\s*var\(--text-(?:mid|hi)\)/);
     }
     expect(FRITZ).not.toMatch(FAINT);
+  });
+
+  /** The sections' list (R10): --text-mid on --surface-1, and the one being
+   * read in --text-hi on --surface-3, marked by more than its colour. */
+  it("draws the sections' list to be read, in every mood and a contrast theme", () => {
+    const CSS = CONTROL.slice(0, CONTROL.indexOf("@media (max-width: 899px)"));
+    expect(bodyOf(CSS, ".rail")).toContain("background: var(--surface-1);");
+    expect(bodyOf(CSS, ".rail-item")).toContain("color: var(--text-mid);");
+    expect(bodyOf(CSS, ".rail-name")).toContain("color: var(--text-mid);");
+    const now = bodyOf(CSS, ".rail-item[aria-current]");
+    expect(now).toContain("color: var(--text-hi);");
+    expect(now).toContain("background: var(--surface-3);");
+    expect(now).toContain("font-weight: 600;");
+    expect(bodyOf(CSS, ".rail-item[aria-current]::before")).toContain("background: var(--text-hi);");
+    expect(bodyOf(CONTROL, ".goes")).toContain("text-decoration: underline;");
+    for (const [name, selectors] of Object.entries(COMBOS)) {
+      const t = (n: string) => token(n, selectors);
+      expect(contrast(t("--text-mid"), t("--surface-1")), name).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(t("--text-mid"), t("--surface-2")), `hovered, ${name}`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(t("--text-hi"), t("--surface-3")), `read, ${name}`).toBeGreaterThanOrEqual(4.5);
+    }
+    const contrastTheme = CONTROL.slice(CONTROL.indexOf(FORCED));
+    const chosen = bodyOf(contrastTheme, ".rail-item[aria-current]");
+    for (const part of ["forced-color-adjust: none;", "color: HighlightText;", "background: Highlight;"]) expect(chosen).toContain(part);
+    expect(bodyOf(contrastTheme, ".rail-item[aria-current]:focus-visible")).toContain("outline-color: CanvasText;");
+  });
+
+  /** As it opens the list has its names; the narrowest it can be, only the
+   * sigils, their names hidden from the eye alone. */
+  it("shows the list's names in the window as it opens, and its sigils alone in a narrow one", () => {
+    const conf = JSON.parse(read("../../src-tauri/tauri.conf.json"));
+    const size = conf.app.windows.find((w: { label: string }) => w.label === "control");
+    const narrow = Number(CONTROL.match(/@media \(max-width: (\d+)px\)/)![1]);
+    expect(size.width).toBeGreaterThan(narrow);
+    expect(size.minWidth).toBeLessThanOrEqual(narrow);
+    // The list, the widest column and what is around it all fit.
+    const px = (body: string, prop: string) => Number(body.match(new RegExp(`(?<![-\\w])${prop}: (\\d+)px`))![1]);
+    expect(px(bodyOf(CONTROL.slice(0, CONTROL.indexOf("@media (max-width")), ".rail"), "width") + px(bodyOf(CONTROL, ".section"), "max-width") + 40).toBeLessThanOrEqual(size.width);
+    const small = CONTROL.slice(CONTROL.indexOf("@media (max-width: 899px)"), CONTROL.indexOf(FORCED));
+    const hidden = bodyOf(small, ".rail-label");
+    expect(hidden).toContain("clip-path: inset(50%);");
+    expect(small).not.toMatch(/display:\s*none|visibility:\s*hidden/);
   });
 
   it("lays the grain beneath the panels, never over words", () => {

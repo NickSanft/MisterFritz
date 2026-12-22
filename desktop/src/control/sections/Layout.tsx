@@ -414,9 +414,7 @@ export function Layout(props: LayoutProps): JSX.Element {
   return (
     <Section
       id="layout"
-      sigil="screen"
-      eyebrow="Layout"
-      title="Where his widgets sit"
+      line="Where his widgets sit"
       desc="The clock, the weather, his desk, and your agenda and inbox (on your own desk, with Google on), on the study scene of your main screen."
     >
       <div class="layout-editor">
@@ -464,7 +462,7 @@ export function Layout(props: LayoutProps): JSX.Element {
         </p>
       </div>
       <Show when={props.sceneOn === false}>
-        <Row title="The study scene is off" desc="Turn it on in Appearance to see the cards. Where you put them is kept." />
+        <Row title="The study scene is off" desc="Turn it on in Settings › Appearance to see the cards. Where you put them is kept." />
       </Show>
       <Show when={standing()}>{(line) => <Row title="What they show" desc={line()} />}</Show>
       <Row title={`Where ${THE[chosen()]} sits`} desc="Its top-left corner, across and down your screen less the taskbar.">

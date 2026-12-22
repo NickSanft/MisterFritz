@@ -1,11 +1,39 @@
 /**
- * The control window's page shape, DivoraVoice's Settings: a section is a
- * sigil, an eyebrow, a title and a line, then a panel of rows, each a label
- * (and a line saying more) with its control on the right.
+ * The control window's page shape, after DivoraVoice's Settings: a section
+ * is a sigil, its plain name, his line for it and one that says more, then
+ * a panel of rows, each a label (and a line saying more) with its control
+ * on the right.
  */
-import { createUniqueId, onMount, Show, type JSX } from "solid-js";
-import { Sigil, type SigilName } from "../divora/sigils/Sigil";
-import type { SectionId } from "./api";
+import { createContext, createMemo, createUniqueId, For, onMount, Show, useContext, type JSX } from "solid-js";
+import { Sigil } from "../divora/sigils/Sigil";
+import type { AnchorId, SectionId, Spot } from "./api";
+import { mentions, NAMED } from "./places";
+
+/** The way to a place in Settings, for what is drawn among its sections.
+ * The first run gives none: its links would end it halfway. */
+export const Goes = createContext<(to: Spot) => void>();
+
+/** Words as they are, but that "Settings › Voice" among them goes there,
+ * where there is a way to go. */
+export function Linked(props: { text: string }): JSX.Element {
+  const go = useContext(Goes);
+  if (!go) return <>{props.text}</>;
+  // The same words said again draw nothing anew: a link keeps the focus.
+  const text = createMemo(() => props.text);
+  return (
+    <For each={mentions(text())}>
+      {(piece) =>
+        typeof piece === "string" ? (
+          piece
+        ) : (
+          <button type="button" class="goes" onClick={() => go(piece.to)}>
+            {piece.said}
+          </button>
+        )
+      }
+    </For>
+  );
+}
 
 export function Row(props: {
   title: string;
@@ -16,26 +44,32 @@ export function Row(props: {
   live?: boolean;
   /** Greyed: it waits for a row before it. */
   waiting?: boolean;
+  /** A place to go to: its title takes the focus on arriving. */
+  id?: AnchorId;
   children?: JSX.Element;
 }): JSX.Element {
   return (
-    <div class="row" classList={{ waiting: props.waiting === true }}>
+    <div class="row" classList={{ waiting: props.waiting === true }} id={props.id}>
       <div class="row-text">
-        <div class="row-title" aria-live={props.live ? "polite" : undefined}>
+        <div class="row-title" aria-live={props.live ? "polite" : undefined} tabindex={props.id ? -1 : undefined}>
           {props.title}
         </div>
         <Show
           when={props.alert}
           fallback={
             <Show when={props.desc}>
-              <div class="row-desc">{props.desc}</div>
+              <div class="row-desc">
+                <Linked text={props.desc!} />
+              </div>
             </Show>
           }
         >
           {(said) => (
             <div class="row-desc row-alert" role="alert">
               <Sigil name="warning" size={13} class="row-alert-sigil" />
-              {said()}
+              <span>
+                <Linked text={said()} />
+              </span>
             </div>
           )}
         </Show>
@@ -112,9 +146,8 @@ export function Confirm(props: {
 
 export function Section(props: {
   id: SectionId;
-  sigil?: SigilName;
-  eyebrow: string;
-  title: string;
+  /** His line for it, under its plain name. */
+  line: string;
   desc: string;
   children: JSX.Element;
   /** What comes after its panel, in panels of its own. */
@@ -123,13 +156,9 @@ export function Section(props: {
   return (
     <section class="section" id={props.id}>
       <div class="section-head">
-        <Show when={props.sigil}>
-          {(name) => <Sigil name={name()} size={19} class="section-sigil" />}
-        </Show>
-        <div>
-          <div class="eyebrow">{props.eyebrow}</div>
-          <h2>{props.title}</h2>
-        </div>
+        <Sigil name={NAMED[props.id].sigil} size={19} class="section-sigil" />
+        <h2 tabindex="-1">{NAMED[props.id].name}</h2>
+        <p class="section-line">{props.line}</p>
       </div>
       <p class="section-desc">{props.desc}</p>
       <div class="panel">{props.children}</div>

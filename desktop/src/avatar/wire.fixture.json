@@ -967,17 +967,25 @@
   ],
   "controlWizard": "wizard",
   "controlSections": [
-    "brain",
     "fritz",
     "hotkeys",
     "voice",
+    "model",
+    "brain",
     "appearance",
     "layout",
-    "model",
     "gw2",
     "google",
     "diagnostics",
     "about"
+  ],
+  "controlAnchors": [
+    "fritz-tour",
+    "fritz-autostart",
+    "brain-discord",
+    "brain-you",
+    "brain-gw2",
+    "about-updates"
   ],
   "widgetLayout": {
     "widgets": [

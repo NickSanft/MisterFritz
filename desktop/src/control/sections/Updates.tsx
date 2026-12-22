@@ -31,7 +31,7 @@ export function Updates(props: UpdatesProps): JSX.Element {
   const still = () => found() || stage() === "idle" || stage() === "newest";
   return (
     <>
-      <Row title="Newer versions" desc={updateLine(props.status)} alert={props.unread ?? props.status?.failed}>
+      <Row id="about-updates" title="Newer versions" desc={updateLine(props.status)} alert={props.unread ?? props.status?.failed}>
         <div class="row-line">
           {/* A release that was taken back, or built again, fails each time:
               looking again is the way on. */}

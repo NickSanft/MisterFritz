@@ -1,6 +1,7 @@
 /* The control window's layout, on the lifted DivoraVoice tokens and
- * components (src/divora/). DivoraVoice's Settings shape: an eyebrow, a
- * title and a line, then a panel of rows, at most 680 px wide. */
+ * components (src/divora/). After DivoraVoice's Settings: a section's name,
+ * his line for it and one that says more, then a panel of rows, at most
+ * 680 px wide; and the sections' list down the side. */
 
 *,
 *::before,
@@ -64,6 +65,12 @@ input {
   font-size: var(--t-h3);
 }
 
+/* The window's name for what it shows: its look is the eyebrow's. */
+.titlebar h1 {
+  margin: 0;
+  font-weight: 400;
+}
+
 .titlebar .titlebar-local {
   margin-left: auto;
 }
@@ -79,8 +86,147 @@ input {
   background: var(--surface-2);
 }
 
+/* The sections, and their list down the side (Rail.tsx). */
+.settings {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.rail {
+  flex: none;
+  width: 196px;
+  overflow-y: auto;
+  padding: var(--s4) var(--s3);
+  background: var(--surface-1);
+  border-right: 1px solid var(--line);
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-4) transparent;
+}
+
+.rail-group + .rail-group {
+  margin-top: var(--s3);
+}
+
+.rail-name {
+  padding: 0 var(--s2) var(--s1);
+  color: var(--text-mid);
+  font-size: var(--t-xs);
+}
+
+.rail ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rail-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 var(--s2);
+  border-radius: var(--r-sm);
+  color: var(--text-mid);
+  font-size: var(--t-sm);
+  text-align: left;
+}
+
+.rail-item svg {
+  flex: none;
+}
+
+.rail-item:hover {
+  color: var(--text-hi);
+  background: var(--surface-2);
+}
+
+/* The one being read: said by weight, fill and a bar, never colour alone. */
+.rail-item[aria-current] {
+  color: var(--text-hi);
+  background: var(--surface-3);
+  font-weight: 600;
+}
+
+.rail-item[aria-current]::before {
+  content: "";
+  position: absolute;
+  inset: 8px auto 8px 0;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--text-hi);
+}
+
+/* A narrow window has no room for the names beside the rows: the sigils,
+   and a line between the groups. The names are still read out. */
+@media (max-width: 899px) {
+  .rail {
+    width: 56px;
+    padding: var(--s3) var(--s2);
+  }
+
+  .rail-name,
+  .rail-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .rail-group {
+    position: relative;
+  }
+
+  .rail-group + .rail-group {
+    margin-top: var(--s2);
+    padding-top: var(--s2);
+    border-top: 1px solid var(--line);
+  }
+
+  .rail-item {
+    justify-content: center;
+    padding: 0;
+  }
+}
+
+/* A short one: closer together, so the whole list still shows. */
+@media (max-height: 580px) {
+  .rail {
+    padding-block: var(--s2);
+  }
+
+  .rail-group + .rail-group {
+    margin-top: var(--s2);
+  }
+
+  .rail-item {
+    min-height: 28px;
+  }
+}
+
+@media (forced-colors: active) {
+  .rail-item[aria-current] {
+    forced-color-adjust: none;
+    color: HighlightText;
+    background: Highlight;
+  }
+
+  .rail-item[aria-current]::before {
+    background: HighlightText;
+  }
+
+  .rail-item[aria-current]:focus-visible {
+    outline-color: CanvasText;
+  }
+}
+
 .sections {
   flex: 1;
+  min-width: 0;
   overflow-y: auto;
   padding: var(--s6) var(--s5) var(--s8);
   scrollbar-width: thin;
@@ -90,14 +236,21 @@ input {
 .section {
   max-width: 680px;
   margin: 0 auto var(--s7);
-  /* Where FRITZ_SHOW_SETTINGS=<section> leaves it. */
+}
+
+/* Where going to one leaves it: a little below the top. */
+.section,
+.part,
+.row[id] {
   scroll-margin-top: var(--s5);
 }
 
+/* The sigil beside the name, his line under it. */
 .section-head {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto 1fr;
   align-items: center;
-  gap: 10px;
+  column-gap: 10px;
 }
 
 .section-sigil {
@@ -106,10 +259,46 @@ input {
 }
 
 .section h2 {
-  margin: var(--s1) 0 var(--s1);
+  width: fit-content;
+  margin: 0;
   font-family: var(--font-display);
   font-size: var(--t-h2);
   font-weight: 700;
+}
+
+.section-line {
+  grid-column: 2;
+  margin: 2px 0 var(--s2);
+  color: var(--text-hi);
+}
+
+/* What going to a place puts the focus on (Rail.tsx): its ring shows for
+   a keyboard, and for whoever comes from the tray. */
+.section h2:focus-visible,
+.part:focus-visible,
+.row-title:focus-visible {
+  outline: 2px solid var(--text-hi);
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+
+/* No wider than its words, so the ring is about them. */
+.row[id] .row-title {
+  width: fit-content;
+}
+
+/* A way to a place in Settings, among the words that name it. */
+.goes {
+  display: inline;
+  padding: 0;
+  color: var(--text-hi);
+  text-align: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.goes:hover {
+  text-decoration-thickness: 2px;
 }
 
 /* Lines that say more, at most about 65 characters long (plan 22, R24):
@@ -620,6 +809,7 @@ input {
 
 /* Settings › Brain, for the one Fritz runs: more panels under the first. */
 .part {
+  width: fit-content;
   margin: var(--s5) 0 var(--s2);
   font-size: var(--t-h3);
   font-weight: 600;

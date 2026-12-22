@@ -41,9 +41,7 @@ export function Gw2(props: Gw2Props): JSX.Element {
   return (
     <Section
       id="gw2"
-      sigil="shield"
-      eyebrow="Guild Wars 2"
-      title="Your account, when you ask"
+      line="Your account, when you ask"
       desc="With an API key of yours, he reads your Guild Wars 2 account when you ask about it. The key stays with his brain: only its last four characters are ever shown."
     >
       <Gw2Rows {...props} />
@@ -144,7 +142,7 @@ function Gw2Rows(props: Gw2Props): JSX.Element {
   const keyDesc = () => {
     if (off()) {
       return props.hosted
-        ? "He takes no key while Settings › Brain says you don't play Guild Wars 2."
+        ? "He takes no key while Settings › Brain › You play Guild Wars 2 is off."
         : "Guild Wars 2 is off on his brain (GW2_ENABLED), so he takes no key.";
     }
     if (props.url !== null && !privateLink()) {

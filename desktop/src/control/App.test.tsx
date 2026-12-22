@@ -12,6 +12,7 @@ import { openFigure } from "../figure/figure";
 import { Turntable } from "../figure/turntable";
 import { AUTOSTART_DOES, HOTKEY_DOES, PTT_MUTED_LINE, QUIET_DESC, SHARING_DESC, SHARING_REFUSED, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_ON } from "./view";
 import { OWN_BRAIN } from "./sections/Google";
+import { WITHIN } from "./places";
 
 /** Settings › Model's turntable draws with WebGL, which a test hasn't. */
 vi.mock("../figure/figure", () => ({ openFigure: vi.fn() }));
@@ -172,7 +173,7 @@ describe("the control window", () => {
     const view = render(() => <App />);
     const toggle = await waitFor(() => view.getByRole("switch", { name }));
     expect(toggle, "off until the owner says").toHaveAttribute("aria-checked", "false");
-    expect(view.getByText(SHARING_DESC)).toBeInTheDocument();
+    expect(toggle.closest(".row")!.querySelector(".row-desc")).toHaveTextContent(SHARING_DESC);
     fireEvent.click(toggle);
     await waitFor(() => expect(view.getByRole("switch", { name })).toHaveAttribute("aria-checked", "true"));
     expect(asked("set_setting").map((c) => c.args)).toEqual([{ path: "avatar.hiddenFromCapture", value: true }]);
@@ -1137,7 +1138,8 @@ describe("the first run in the control window", () => {
     expect(brain()).toContainElement(view.getByText("What he knows of you"));
     await waitFor(() => expect(asked("setup_status")).toHaveLength(1));
     // A key for a game they don't play: where to say that they do.
-    await waitFor(() => expect(view.getByText(/He takes no key while Settings › Brain says/)).toBeInTheDocument());
+    const way = await waitFor(() => view.getByRole("button", { name: "Settings › Brain › You play Guild Wars 2" }));
+    expect(way.closest(".row-desc")).toHaveTextContent("He takes no key while Settings › Brain › You play Guild Wars 2 is off.");
     // Nothing of his is asked for by this alone.
     for (const cmd of ["setup_ollama", "check_discord", "find_place"]) expect(asked(cmd), cmd).toEqual([]);
     // His settings file, changed by hand meanwhile.
@@ -1280,20 +1282,93 @@ describe("the first run in the control window", () => {
       emit("control:section", "nowhere");
       emit("control:section", "about");
       await waitFor(() => expect(shown).toEqual(["about"]));
+      expect(document.activeElement, "a keyboard carries on from there").toBe(view.getByRole("heading", { name: "About" }));
+      emit("control:section", "about-updates");
+      expect(shown).toEqual(["about", "about-updates"]);
+      expect(document.activeElement).toBe(view.getByText("Newer versions"));
       fireEvent.click(view.getByRole("button", { name: "Replay" }));
-      emit("control:section", "about");
+      const focused = document.activeElement;
+      // His brain's own rows are in the first run too: it stays put.
+      for (const at of ["about", "brain"]) emit("control:section", at);
       await new Promise((r) => setTimeout(r, 0));
-      expect(shown).toEqual(["about"]);
+      expect(shown).toEqual(["about", "about-updates"]);
+      expect(document.activeElement).toBe(focused);
       expect(wizard(view)).not.toBeNull();
+      // The sections come back at their top, and the list says so.
+      fireEvent.click(view.getByRole("button", { name: "Skip setup" }));
+      expect(view.container.querySelector("nav [aria-current]")).toHaveTextContent("Fritz");
+      view.unmount();
+      // Named at the start, it is gone to once the page has been read.
+      shown.length = 0;
+      answers.control_opening = () => "about-updates";
+      const named = render(() => <App />);
+      await waitFor(() => expect(shown).toEqual(["about-updates"]));
+      expect(document.activeElement).toBe(named.getByText("Newer versions"));
     } finally {
       Element.prototype.scrollIntoView = before;
     }
   });
 
-  it("credits the weather's and the towns' sources", async () => {
+  it("credits the weather's and the towns' sources, with every licence, folded under About", async () => {
     const view = render(() => <App />);
     await waitFor(() => expect(view.container.querySelector("section#about")).not.toBeNull());
-    expect(view.container.querySelector("section#about")).toHaveTextContent(/Open-Meteo\.com \(CC BY 4\.0\).*GeoNames/);
+    const fold = view.container.querySelector<HTMLDetailsElement>("section#about details")!;
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector("summary")).toHaveTextContent("Credits and licences");
+    expect(fold).toHaveTextContent(/Open-Meteo\.com \(CC BY 4\.0\).*GeoNames/);
+    expect(fold).toHaveTextContent(/DivoraVoiceMod \(MIT.*SIL Open Font License.*LICENSES\.txt/);
+    // Whether there is a newer version comes before all of it.
+    expect(view.container.querySelector("section#about .row")).toHaveAttribute("id", "about-updates");
+  });
+
+  it("has a list of its sections, in the page's order, each headed by its name", async () => {
+    const view = render(() => <App />);
+    await waitFor(() => expect(view.container.querySelector("section#about")).not.toBeNull());
+    expect(view.getByRole("heading", { level: 1 })).toHaveTextContent("Settings");
+    const names = view.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect([...view.container.querySelectorAll("main > section")].map((s) => s.id)).toEqual(fixture.controlSections);
+    expect(within(view.getByRole("navigation", { name: "Settings' sections" })).getAllByRole("button").map((b) => b.textContent)).toEqual(names);
+    expect(names).toHaveLength(fixture.controlSections.length);
+  });
+
+  /** Each place the tray or a line can name is on the page, once, under the
+   * words it is said by, where the focus lands. */
+  it("has every place there is a way to, by its words", async () => {
+    answers.brain_host_status = () => fixture.brainHostSamples.running;
+    answers.setup_status = () => fixture.setupSamples.fresh;
+    const view = render(() => <App />);
+    const at = (id: string) => view.container.querySelectorAll(`main [id="${id}"]`);
+    await waitFor(() => expect(at("brain-gw2")).toHaveLength(1));
+    for (const [id, words] of Object.entries(WITHIN)) {
+      expect(at(id), id).toHaveLength(1);
+      const lands = at(id)[0].matches('[tabindex="-1"]') ? at(id)[0] : at(id)[0].querySelector('[tabindex="-1"]');
+      expect(lands?.textContent, id).toBe(words);
+      expect(at(id)[0].closest("section")!.id, id).toBe(id.split("-")[0]);
+    }
+  });
+
+  it("makes a way of what the banner says too, but not over the first run", async () => {
+    const shown: string[] = [];
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown.push(this.id);
+    };
+    try {
+      answers.set_setting = () => {
+        throw "his voice isn't installed: fetch it in Settings › Voice";
+      };
+      const view = render(() => <App />);
+      fireEvent.click(await waitFor(() => view.getByRole("switch", { name: "Clicks on him" })));
+      const banner = await waitFor(() => view.getByRole("alert"));
+      expect(banner).toHaveTextContent("Couldn't change that: his voice isn't installed: fetch it in Settings › Voice");
+      fireEvent.click(within(banner).getByRole("button", { name: "Settings › Voice" }));
+      expect(shown).toEqual(["voice"]);
+      fireEvent.click(view.getByRole("button", { name: "Replay" }));
+      expect(within(view.getByRole("alert")).queryByRole("button")).toBeNull();
+      expect(view.getByRole("alert")).toHaveTextContent(/fetch it in Settings › Voice$/);
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
   });
 
   it("stays at his brain, and says why, when the shell won't run it", async () => {

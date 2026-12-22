@@ -22,7 +22,7 @@ export interface StartWithWindowsProps {
 
 export function StartWithWindows(props: StartWithWindowsProps): JSX.Element {
   return (
-    <Row title="Start with Windows" desc={autostartLine(props.status)} alert={props.unread}>
+    <Row id="fritz-autostart" title="Start with Windows" desc={autostartLine(props.status)} alert={props.unread}>
       <Toggle
         ariaLabel="Start with Windows"
         on={props.status?.state === "on"}

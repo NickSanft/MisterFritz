@@ -1,9 +1,10 @@
 /**
- * The control window (tray > Settings…): his brain, where Fritz is, his
- * keys, his voice (plan 17 PR 21), how the house looks, where his widgets
- * sit, his model, your Guild Wars 2 key (plan 15 G8), and diagnostics; or, at the first run (no token yet) and from About, the
- * first-run wizard in their place.
- * Plan 14 spreads it across PRs 2-4 and 8: Voice comes with PR 8.
+ * The control window (tray > Settings…): a list of its sections down the
+ * side (Rail.tsx), and the sections in one page: where Fritz is, his keys,
+ * his voice, his model, his brain, how the house looks, where his widgets
+ * sit, your Guild Wars 2 key, Google, diagnostics and the app itself; or,
+ * at the first run (no token yet) and from About, the first-run wizard in
+ * their place.
  *
  * What it shows comes from the shell (status events, settings:changed,
  * companion:status and a fresh read whenever the window is focused); what
@@ -21,7 +22,7 @@ import {
   WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, arrange,
   autostartStatus, avatarModel, avatarStatus, brainHostStatus, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, getSettings, hearingStatus, gw2Ask,
   getTokenPresent, hotkeysBound, mouseHookStatus, sharingRefused, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseCardStates, parseLayoutView,
-  lookForUpdate, parseSection, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, startTour, unplaceWidget,
+  lookForUpdate, parseSpot, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, startTour, unplaceWidget,
   updateFritz, updateStatus, voiceStatus, widgetLayoutView, widgetStates, type AutostartStatus, type BrainHost, type CardStates, type ControlSettings, type HookStatus, type HotkeyAction, type HotkeysBound, type LayoutView,
   type ModelInfo, type UpdateStatus,
   fetchGoogleParts, googleClient, googlePartsStatus, parseGooglePartsStatus, removeGoogleParts, setGoogleClient, stopGoogleParts, type GoogleClient,
@@ -34,7 +35,7 @@ import { Toggle } from "../divora/components/Toggle";
 import { Sigil } from "../divora/sigils/Sigil";
 import { localMark } from "../shared/link";
 import { reducedMotion } from "../divora/theme";
-import { Row, Section } from "./layout";
+import { Goes, Linked, Row, Section } from "./layout";
 import { Appearance } from "./sections/Appearance";
 import { Updates, type UpdatesProps } from "./sections/Updates";
 import { StartWithWindows, type StartWithWindowsProps } from "./sections/Autostart";
@@ -54,6 +55,7 @@ import { CLICKS_DESC, QUIET_DESC, SHARING_DESC, SHARING_REFUSED, TOUR_DESC, hook
 import type { WizardStep } from "./firstRun";
 import { Wizard, type TourOffer } from "./Wizard";
 import { wearTheme } from "./wear";
+import { createGoing, Sections } from "./Rail";
 
 /** How long a tour asked for at the first run's end waits for him to be on
  * screen: his window may have had to open again. */
@@ -299,6 +301,8 @@ export function App(): JSX.Element {
     setFirst(false);
     setWizard(false);
   };
+  /** Where the page is, and the way to its places. */
+  const going = createGoing();
   /** Link reports heard, so a late answer to `companion_status` can't undo
    * a newer one. */
   let linkEvents = 0;
@@ -419,10 +423,11 @@ export function App(): JSX.Element {
       setUpdateUnread(null);
       setUpdate(u);
     }));
-    // The tray's way to a section. The first run stays where it is.
+    // The tray's way to a section, or a place in one. The first run stays
+    // where it is.
     unlisten.push(listen<unknown>(CONTROL_SECTION_EVENT, (e) => {
-      const at = parseSection(e.payload);
-      if (at) document.getElementById(at)?.scrollIntoView({ block: "start" });
+      const at = parseSpot(e.payload);
+      if (at && wizard() === false) going.go(at);
     }));
     // The brain Fritz runs stands otherwise; run by him or not any more,
     // whether there is a token to connect with changes too.
@@ -462,8 +467,7 @@ export function App(): JSX.Element {
     void getVersion().then(setVersion, () => setVersion("?"));
     // Open at the first run (no token yet), or at the section the shell
     // names (FRITZ_SHOW_SETTINGS=appearance) once what's above it has its
-    // content. Never smoothly: motion here follows the theme, and this is a
-    // jump, not a flourish.
+    // content.
     const opening = controlOpening().catch(() => null);
     void opening.then((at) => at !== WIZARD && setWizard(false));
     void Promise.all([refresh(), opening]).then(([, at]) => {
@@ -471,7 +475,7 @@ export function App(): JSX.Element {
         // Once the settings are read: they say where it was left.
         setFirst(true);
         setWizard(true);
-      } else if (at) document.getElementById(at)?.scrollIntoView({ block: "start" });
+      } else if (at) going.go(at);
     });
   });
   onCleanup(() => {
@@ -634,7 +638,7 @@ export function App(): JSX.Element {
     <div class="shell">
       <header class="titlebar" data-tauri-drag-region>
         <span class="brand" data-tauri-drag-region>Mister Fritz</span>
-        <span class="eyebrow" data-tauri-drag-region>Settings</span>
+        <h1 class="eyebrow" data-tauri-drag-region>Settings</h1>
         <span class="titlebar-local" data-tauri-drag-region>
           <Sigil name="lock" size={13} /> {localMark(link()?.local === true)}
         </span>
@@ -673,19 +677,8 @@ export function App(): JSX.Element {
           />
         </Match>
         <Match when={wizard() === false}>
-          <main class="sections">
-            <Brain
-              {...brainProps()}
-              more={
-                <HisSetup
-                  setup={setup}
-                  brain={brainProps()}
-                  openDocuments={() => void attempt("open his documents", () => openFolder("documents"))}
-                />
-              }
-            />
-
-            <Section id="fritz" sigil="butler" eyebrow="Fritz" title="Where he is" desc={here().line}>
+          <Sections going={going}>
+            <Section id="fritz" line="Where he is" desc={here().line}>
               <Row
                 title={here().offerShow ? "Show him" : "Hide him"}
                 desc={orPress(bound()?.park) || undefined}
@@ -711,7 +704,7 @@ export function App(): JSX.Element {
                   Arrange…
                 </button>
               </Row>
-              <Row title="Give a tour" desc={TOUR_DESC}>
+              <Row id="fritz-tour" title="Give a tour" desc={TOUR_DESC}>
                 <button type="button" class="btn btn-secondary" disabled={!here().canTour} onClick={() => attempt("give a tour", startTour)}>
                   Give a tour
                 </button>
@@ -759,6 +752,26 @@ export function App(): JSX.Element {
 
             <Voice {...voice.props()} hearing={hearingProps()} />
 
+            <Section
+              id="model"
+              line="What he looks like"
+              desc="His own body, or a VRM model of yours in its place."
+            >
+              <HisFigure theme={settings()?.theme ?? null} lessMotion={lessMotion()} loads={loads()} changed={model()?.changed ?? false} />
+              <ModelRows {...modelProps()} />
+            </Section>
+
+            <Brain
+              {...brainProps()}
+              more={
+                <HisSetup
+                  setup={setup}
+                  brain={brainProps()}
+                  openDocuments={() => void attempt("open his documents", () => openFolder("documents"))}
+                />
+              }
+            />
+
             <Appearance
               theme={settings()?.theme ?? null}
               wallpaper={settings()?.wallpaper.on ?? null}
@@ -777,22 +790,11 @@ export function App(): JSX.Element {
               reset={(name) => attempt("put that card back", async () => took(await unplaceWidget(name)))}
             />
 
-            <Section
-              id="model"
-              sigil="image"
-              eyebrow="Model"
-              title="What he looks like"
-              desc="His own body, or a VRM model of yours in its place."
-            >
-              <HisFigure theme={settings()?.theme ?? null} lessMotion={lessMotion()} loads={loads()} changed={model()?.changed ?? false} />
-              <ModelRows {...modelProps()} />
-            </Section>
-
             <Gw2 {...gw2Props()} />
 
             <Google {...googleProps()} />
 
-            <Section id="diagnostics" sigil="search" eyebrow="Diagnostics" title="If something goes wrong" desc="Everything stays on this PC.">
+            <Section id="diagnostics" line="If something goes wrong" desc="Everything stays on this PC.">
               <Row title="Fritz's logs" desc="startup.log and crash.log, this run's log, and the settings.">
                 <button type="button" class="btn btn-secondary" onClick={() => attempt("open the logs", () => openFolder("logs"))}>
                   Open
@@ -812,30 +814,37 @@ export function App(): JSX.Element {
               <Row title="The mouse hook" desc={hookLine(hook())} />
             </Section>
 
-            <Section id="about" sigil="info" eyebrow="About" title={`Mister Fritz ${version()}`} desc="Fritz's body on the Windows desktop.">
+            <Section id="about" line={`Mister Fritz ${version()}`} desc="Fritz's body on the Windows desktop.">
               <Updates {...updatesProps()} />
-              <For each={[
-                "Parts of the window shell, and this window's styling, controls and sigils, are lifted from DivoraVoiceMod (MIT, Copyright (c) 2026 Divora Contributors).",
-                "The typefaces are Bricolage Grotesque, Space Grotesk and Space Mono, under the SIL Open Font License.",
-                "Some plumbing follows the owner's LorraineAtelier.",
-                "The weather and its towns come from Open-Meteo.com (CC BY 4.0), which has the towns from GeoNames.",
-                "What else he is made of, and every licence, is in LICENSES.txt, where he is installed.",
-              ]}>
-                {(line) => <Row title={line} />}
-              </For>
               <Row title="Replay the first run" desc="Its steps again, from his brain to summoning him.">
                 <button type="button" class="btn btn-secondary" onClick={() => setWizard(true)}>
                   Replay
                 </button>
               </Row>
+              <details class="fold">
+                <summary>Credits and licences</summary>
+                <For each={[
+                  "Parts of the window shell, and this window's styling, controls and sigils, are lifted from DivoraVoiceMod (MIT, Copyright (c) 2026 Divora Contributors).",
+                  "The typefaces are Bricolage Grotesque, Space Grotesk and Space Mono, under the SIL Open Font License.",
+                  "Some plumbing follows the owner's LorraineAtelier.",
+                  "The weather and its towns come from Open-Meteo.com (CC BY 4.0), which has the towns from GeoNames.",
+                  "What else he is made of, and every licence, is in LICENSES.txt, where he is installed.",
+                ]}>
+                  {(line) => <Row title={line} />}
+                </For>
+              </details>
             </Section>
-          </main>
+          </Sections>
         </Match>
       </Switch>
 
       <Show when={problem()}>
         <div class="problem" role="alert">
-          {problem()}
+          <Show when={wizard() === false} fallback={problem()}>
+            <Goes.Provider value={going.go}>
+              <Linked text={problem()!} />
+            </Goes.Provider>
+          </Show>
         </div>
       </Show>
     </div>

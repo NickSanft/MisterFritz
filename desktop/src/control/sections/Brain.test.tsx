@@ -36,11 +36,11 @@ function mount(more: Partial<BrainProps> = {}) {
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 describe("Settings › Brain", () => {
-  it("is the first section, which the first run opens at, under its sigil", () => {
+  it("is a section of the window, after what is his, under its sigil", () => {
     const { view } = mount();
     const section = view.container.querySelector("section#brain");
     expect(section).not.toBeNull();
-    expect(fixture.controlSections[0]).toBe("brain");
+    expect(fixture.controlSections.indexOf("brain")).toBe(fixture.controlSections.indexOf("model") + 1);
     expect(section!.querySelector("svg.section-sigil")).not.toBeNull();
   });
 

@@ -21,7 +21,9 @@
 .toggle:focus-visible,
 .seg-btn:focus-visible,
 .field:focus-visible,
-.hotkey-capture:focus-visible {
+.hotkey-capture:focus-visible,
+.rail-item:focus-visible,
+.goes:focus-visible {
   outline: 2px solid var(--text-hi);
   outline-offset: 2px;
 }

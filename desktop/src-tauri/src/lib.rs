@@ -1612,24 +1612,28 @@ pub fn tell_never_mind(app: &AppHandle) {
     }
 }
 /// Shows the control window at start: for a test run, which can't click the
-/// tray. Set to a section's name (`appearance`), it opens there; set to
-/// `wizard`, at the first run.
+/// tray. Set to a section's name (`appearance`), or a place in one
+/// (`about-updates`), it opens there; set to `wizard`, at the first run.
 const SHOW_SETTINGS_ENV: &str = "FRITZ_SHOW_SETTINGS";
-/// Sent to the control window to show one of its sections, by its id.
+/// Sent to the control window to show one of its sections, or a place in
+/// one, by its id.
 pub const CONTROL_SECTION_EVENT: &str = "control:section";
 /// The control window's sections, by the ids its page gives them, in order.
 pub const CONTROL_SECTIONS: [&str; 11] =
-    ["brain", "fritz", "hotkeys", "voice", "appearance", "layout", "model", "gw2", "google", "diagnostics", "about"];
+    ["fritz", "hotkeys", "voice", "model", "brain", "appearance", "layout", "gw2", "google", "diagnostics", "about"];
+/// The places within them it can be opened at: a section's id and a word.
+pub const CONTROL_ANCHORS: [&str; 6] =
+    ["fritz-tour", "fritz-autostart", "brain-discord", "brain-you", "brain-gw2", "about-updates"];
 /// What `control_opening` answers for the first run, which takes the
 /// control window's place of its sections.
 pub const CONTROL_WIZARD: &str = "wizard";
 
-/// Where the control window opens: the section `FRITZ_SHOW_SETTINGS` names,
-/// if it names one; else the first run, when it names that, there is no
+/// Where the control window opens: the section, or the place in one, that
+/// `FRITZ_SHOW_SETTINGS` names, if it names one; else the first run, when it names that, there is no
 /// token yet, or it was left `halfway`; else nowhere in particular.
 fn opening(env: Option<&str>, token_present: bool, halfway: bool) -> Option<&'static str> {
     let want = env.map(str::trim);
-    let named = want.and_then(|want| CONTROL_SECTIONS.iter().copied().find(|s| s.eq_ignore_ascii_case(want)));
+    let named = want.and_then(|want| CONTROL_SECTIONS.iter().chain(&CONTROL_ANCHORS).copied().find(|s| s.eq_ignore_ascii_case(want)));
     let wizard = want.is_some_and(|w| w.eq_ignore_ascii_case(CONTROL_WIZARD)) || !token_present || halfway;
     named.or_else(|| wizard.then_some(CONTROL_WIZARD))
 }
@@ -1737,7 +1741,8 @@ pub(crate) fn show_control(app: &AppHandle) {
     }
 }
 
-/// The control window, at one of its sections ([`CONTROL_SECTIONS`]).
+/// The control window, at one of its sections ([`CONTROL_SECTIONS`]) or a
+/// place in one ([`CONTROL_ANCHORS`]).
 pub(crate) fn show_control_at(app: &AppHandle, section: &str) {
     show_control(app);
     let _ = app.emit_to(CONTROL_LABEL, CONTROL_SECTION_EVENT, section);
@@ -3091,7 +3096,7 @@ mod tests {
         assert_eq!(opening(Some("wizards")), None);
         assert_eq!(super::CONTROL_WIZARD, "wizard");
         assert_eq!(super::opening(Some("model"), false, false), Some("model"));
-        assert_eq!(super::CONTROL_SECTIONS[0], "brain", "first in the window");
+        assert_eq!(super::CONTROL_SECTIONS[0], "fritz", "first in the window");
         let fixture: Value =
             serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
         let want: Vec<&str> = fixture["controlSections"]
@@ -3101,8 +3106,12 @@ mod tests {
             .map(|s| s.as_str().unwrap())
             .collect();
         assert_eq!(super::CONTROL_SECTIONS.to_vec(), want);
-        for s in super::CONTROL_SECTIONS {
+        assert_eq!(fixture["controlAnchors"], serde_json::json!(super::CONTROL_ANCHORS));
+        for s in super::CONTROL_SECTIONS.into_iter().chain(super::CONTROL_ANCHORS) {
             assert_eq!(opening(Some(s)), Some(s));
+        }
+        for a in super::CONTROL_ANCHORS {
+            assert!(super::CONTROL_SECTIONS.contains(&a.split('-').next().unwrap()), "{a} is in a section");
         }
         assert_eq!(fixture["controlWizard"], super::CONTROL_WIZARD);
         assert!(!super::CONTROL_SECTIONS.contains(&super::CONTROL_WIZARD), "the wizard isn't a section");

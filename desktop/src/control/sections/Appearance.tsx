@@ -81,9 +81,7 @@ export function Appearance(props: AppearanceProps): JSX.Element {
   return (
     <Section
       id="appearance"
-      sigil="eye"
-      eyebrow="Appearance"
-      title="How the house looks"
+      line="How the house looks"
       desc="He and this window both wear these, and change as soon as you pick."
     >
       <Row title="Theme" desc="Light, for a bright room.">

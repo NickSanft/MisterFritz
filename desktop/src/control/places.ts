@@ -1,0 +1,83 @@
+/**
+ * Where Settings can be gone to (plan 22, R10): its sections, by the plain
+ * names their headings and the list down the side both take from here, and
+ * the places within them a link or the tray lands on. "Settings › Voice",
+ * said anywhere in the window, is found by `mentions` and drawn as a way
+ * there (layout.tsx's `Linked`).
+ */
+import type { SigilName } from "../divora/sigils/Sigil";
+import { SECTIONS, type AnchorId, type Spot, type SectionId } from "./api";
+
+/** Each section's name, as its heading says it, and its sigil. */
+export const NAMED: Record<SectionId, { name: string; sigil: SigilName }> = {
+  fritz: { name: "Fritz", sigil: "butler" },
+  hotkeys: { name: "Hotkeys", sigil: "keyboard" },
+  voice: { name: "Voice", sigil: "speaking" },
+  model: { name: "Model", sigil: "image" },
+  brain: { name: "Brain", sigil: "link" },
+  appearance: { name: "Appearance", sigil: "eye" },
+  layout: { name: "Layout", sigil: "screen" },
+  gw2: { name: "Guild Wars 2", sigil: "shield" },
+  google: { name: "Google", sigil: "inbox" },
+  diagnostics: { name: "Diagnostics", sigil: "search" },
+  about: { name: "About", sigil: "info" },
+};
+
+/** The places within a section, by the words on the row or heading there. */
+export const WITHIN: Record<AnchorId, string> = {
+  "fritz-tour": "Give a tour",
+  "fritz-autostart": "Start with Windows",
+  "brain-discord": "Discord",
+  "brain-you": "What he knows of you",
+  "brain-gw2": "You play Guild Wars 2",
+  "about-updates": "Newer versions",
+};
+
+/** The list's groups: the page's sections, in the page's order. */
+export const GROUPS: readonly { name: string; sections: readonly SectionId[] }[] = [
+  { name: "Him", sections: ["fritz", "hotkeys", "voice", "model"] },
+  { name: "His brain", sections: ["brain"] },
+  { name: "The desk", sections: ["appearance", "layout"] },
+  { name: "Connections", sections: ["gw2", "google"] },
+  { name: "The app", sections: ["diagnostics", "about"] },
+];
+
+/** The section a place is in, itself if it is one. */
+export function sectionOf(at: Spot): SectionId {
+  return at.split("-")[0] as SectionId;
+}
+
+/** Each place by how it is said after "Settings › ". */
+const SAID = new Map<string, Spot>([
+  ...SECTIONS.map((s): [string, Spot] => [NAMED[s].name, s]),
+  ...(Object.entries(WITHIN) as [AnchorId, string][]).map(([a, name]): [string, Spot] => [`${NAMED[sectionOf(a)].name} › ${name}`, a]),
+]);
+/** The longest first, so a place within a section is never cut short. */
+const MENTION = new RegExp(`Settings › (${[...SAID.keys()].sort((a, b) => b.length - a.length).join("|")})(?![\\w-])`, "g");
+
+/** `text` in pieces: what it says, and the places in Settings it names. */
+export function mentions(text: string): (string | { to: Spot; said: string })[] {
+  const out: (string | { to: Spot; said: string })[] = [];
+  let from = 0;
+  for (const m of text.matchAll(MENTION)) {
+    if (m.index > from) out.push(text.slice(from, m.index));
+    out.push({ to: SAID.get(m[1])!, said: m[0] });
+    from = m.index + m[0].length;
+  }
+  if (from < text.length) out.push(text.slice(from));
+  return out;
+}
+
+/** Which section is being read: the last whose top has come within the
+ * upper third of the view. Where there is little `left` to scroll the line
+ * comes down with it, to the view's foot at the page's end, so that each of
+ * the last ones has its turn however tall the window. `tops` are from the
+ * view's own top, in the page's order. */
+export function reading(tops: readonly number[], height: number, left: number): number {
+  const line = Math.max(height / 3, height - left);
+  let at = 0;
+  tops.forEach((top, i) => {
+    if (top <= line) at = i;
+  });
+  return at;
+}

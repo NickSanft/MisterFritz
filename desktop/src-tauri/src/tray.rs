@@ -883,7 +883,7 @@ fn on_menu_item(app: &AppHandle, id: &str) {
             return;
         }
         // About has the buttons: nothing is fetched or put in from here.
-        UPDATE => crate::show_control_at(app, "about"),
+        UPDATE => crate::show_control_at(app, "about-updates"),
         SETTINGS => crate::show_control(app),
         LOGS => {
             let _ = std::process::Command::new("explorer")
@@ -1064,7 +1064,11 @@ mod tests {
         let src = include_str!("tray.rs").replace("\r\n", "\n");
         let code = &src[..src.find("#[cfg(test)]").unwrap()];
         assert!(code.contains("if let Some(version) = crate::updates::offered() {\n        m = m.text(UPDATE, format!(\"Update to {version}…\"));\n    }"));
-        assert!(code.contains("        UPDATE => crate::show_control_at(app, \"about\"),\n"));
+        assert!(code.contains("        UPDATE => crate::show_control_at(app, \"about-updates\"),\n"));
+        // Wherever the tray goes is a place the window has.
+        for at in code.split("show_control_at(app, \"").skip(1).map(|s| s.split('"').next().unwrap()) {
+            assert!(crate::CONTROL_SECTIONS.contains(&at) || crate::CONTROL_ANCHORS.contains(&at), "{at}");
+        }
         assert!(crate::CONTROL_SECTIONS.contains(&"about"));
         assert!(!code.contains("updates::get"));
     }

@@ -63,9 +63,7 @@ export function Google(props: GoogleProps): JSX.Element {
   return (
     <Section
       id="google"
-      sigil="inbox"
-      eyebrow="Google"
-      title="Your Gmail, Drive and Calendar"
+      line="Your Gmail, Drive and Calendar"
       desc="Read-only and only for you, through a Google client you make yourself: a quarter of an hour, once."
     >
       <Opens title="What he'd read" desc={WHAT_HE_READS} label="How it's guarded" page="googleGuards" open={props.open} />

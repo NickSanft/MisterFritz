@@ -67,9 +67,7 @@ export function Hotkeys(props: HotkeysProps): JSX.Element {
   return (
     <Section
       id="hotkeys"
-      sigil="keyboard"
-      eyebrow="Hotkeys"
-      title="His keys"
+      line="His keys"
       desc="They work in every app and change at once. A key Fritz or another app already uses does its job rather than being captured."
     >
       <For each={HOTKEY_ACTIONS}>

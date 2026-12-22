@@ -311,6 +311,7 @@ export function You(props: {
               />
             </Row>
             <Row
+              id="brain-gw2"
               title="You play Guild Wars 2"
               desc={`He can look at your account when you ask about it, with a key you make. ${props.keyGoes}`}
               alert={why("gw2")}

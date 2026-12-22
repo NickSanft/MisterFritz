@@ -295,7 +295,7 @@ describe("the first run's Guild Wars 2", () => {
   });
 
   it("says where it is turned on: in Settings for the brain Fritz runs, by its name for another", async () => {
-    for (const [hosted, said] of [[true, /Settings › Brain says you don't play/], [false, /GW2_ENABLED/]] as const) {
+    for (const [hosted, said] of [[true, /Settings › Brain › You play Guild Wars 2 is off/], [false, /GW2_ENABLED/]] as const) {
       const { view } = mount({ hosted }, { ok: OFF });
       await settle();
       expect(view.getAllByText(said).length, String(said)).toBeGreaterThan(0);

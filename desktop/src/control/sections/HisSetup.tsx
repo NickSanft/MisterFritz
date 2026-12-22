@@ -64,7 +64,7 @@ export function HisSetup(props: {
               <Row title="His models" desc={modelsLine(status(), setup.models())}>
                 <Opener what="models" label="Change his models" />
               </Row>
-              <Row title="Discord" desc={discordLine(status())}>
+              <Row id="brain-discord" title="Discord" desc={discordLine(status())}>
                 <Opener what="discord" label="Change how he is on Discord" />
               </Row>
             </>
@@ -79,7 +79,7 @@ export function HisSetup(props: {
           <Discord setup={setup} brain={props.brain} />
         </Match>
       </Switch>
-      <h3 class="part">What he knows of you</h3>
+      <h3 class="part" id="brain-you" tabindex="-1">What he knows of you</h3>
       <p class="part-desc">Each is kept as you choose it, and he starts again with it, which takes a few seconds.</p>
       <You setup={setup} keyGoes="Settings › Guild Wars 2 takes it." host={props.brain.host} />
       <h3 class="part">His things</h3>

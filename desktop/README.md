@@ -255,23 +255,33 @@ The control window's look is DivoraVoice's lifted components
 (`src/divora/components.css`, left as lifted) with Fritz's own layer over
 them (`src/control/fritz.css`, plan 22's U1.6). Every control shows a focus
 ring in the text's own colour, an outline, which Windows' contrast themes
-keep; in a contrast theme a switch that is on and the chosen segment are
-drawn in the theme's own colours. Fields, switches, the chosen segment and
+keep; in a contrast theme a switch that is on, the chosen segment and the
+section being read are drawn in the theme's own colours. Fields, switches, the chosen segment and
 the hotkey box have edges of 3:1 or more; the small words that say where
-you are (the eyebrows over each section's title, the title bar's *LOCAL*
-mark) are 11 px in the mid text colour; that mark, and the *Ask Fritz*
-box's, says *LOCAL · NO ACCOUNT* only while his brain is on this PC (the
+you are (the title bar's *Settings* and its *LOCAL* mark, the names of the
+list's groups) are 11 px in the mid text colour; that mark, and the *Ask
+Fritz* box's, says *LOCAL · NO ACCOUNT* only while his brain is on this PC (the
 one Fritz runs, or an address that is this machine: localhost, a
 `.localhost` name or a loopback address) and *NO ACCOUNT* otherwise; and a line saying more stops at
 about 65 characters. Native parts (the list of zones, the sliders, the
 tick box, the tour's tick box) are drawn for the theme.
 
-The tray's *Settings…* opens the control window: his brain (where it is,
-the token, and whether he is connected), show or hide him, arrange him, his
-eyes following the cursor, starting him with Windows, his hotkeys, the theme, which model he wears
-(with its folder, and loading it again after you drop in a new export), his
-logs, and the foreground log, and a question to ask him. Closing it only
-hides it. The rest (`avatar.vrmPath`, `brain.clientId` and
+The tray's *Settings…* opens the control window: one page of sections,
+with their list down its left side in five groups. *Him* has Fritz (show,
+hide or arrange him, his tour, what he does by himself, starting him with
+Windows), Hotkeys, Voice and Model; *His brain* has Brain (where it is, the
+token, whether he is connected, a question to ask him, and all that
+[the brain he runs himself](#the-brain-he-runs-himself) has); *The desk* has
+Appearance and Layout; *Connections* has Guild Wars 2 and Google; *The app*
+has Diagnostics (his logs, and the foreground log) and About (newer
+versions, the first run again, credits and licences). A click in the list,
+or on a *Settings › …* that a row or the banner names, goes there and puts
+the keyboard on the heading, or the row, it goes to; the list marks the
+section being read as you scroll. Under 900 px wide the list is its sigils
+alone, each named by its tooltip. The names, the order and the places a link
+can land on are in [`places.ts`](src/control/places.ts) (plan 22, R10). In
+the first run such a line is words only: a link would end it halfway.
+Closing the window only hides it. The rest (`avatar.vrmPath`, `brain.clientId` and
 `brain.clientName`) is still set by editing `settings.json` with Fritz quit,
 until the sections for them land.
 
@@ -1221,7 +1231,10 @@ parent, never in the real wallpaper layer.
 
 `FRITZ_SHOW_SETTINGS` set to anything shows the control window at start, for
 a run nobody clicks; set to a section (`brain`, `hotkeys`, `appearance`,
-`model`, …) it opens there, and set to `wizard`, at the first run. Without a
+`model`, …), or to a place in one (`about-updates`; `CONTROL_ANCHORS` in
+`lib.rs` has them all), it opens there, and set to `wizard`, at the first
+run. What the brain he runs has (`brain-you`, say) is read after the window
+opens, so for those it opens at Brain. Without a
 token it opens at the first run anyway. In a debug build,
 `FRITZ_PRETEND_SAY` asks the brain its text once he first connects, as Ask
 would, and `FRITZ_SAVE_CLIPS` set to a folder opens the microphone while

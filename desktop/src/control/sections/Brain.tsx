@@ -203,9 +203,7 @@ export function Brain(props: BrainProps): JSX.Element {
   return (
     <Section
       id="brain"
-      sigil="link"
-      eyebrow="Brain"
-      title="Where his mind is"
+      line="Where his mind is"
       desc="His brain does the thinking, on this PC or another; this desk connects to it."
       more={props.more}
     >
