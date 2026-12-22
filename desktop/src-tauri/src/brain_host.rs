@@ -41,7 +41,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use crate::google_parts;
+use crate::google;
 use crate::hearing;
 use crate::secrets::{self, Discord};
 
@@ -547,8 +547,8 @@ fn callable(host: &str) -> String {
 
 /// His environment: what is passed on of `pc`'s, and what is set for him,
 /// which wins over the same name in his .env. `discord` is his bot's token,
-/// and `hearing` and `google` the folders of what he hears and reads Google
-/// with, if he has them whole.
+/// `hearing` the folder of what he hears with, if he has it whole, and
+/// `google` what he is told of Google (`google::told`).
 #[allow(clippy::too_many_arguments)]
 fn environment(
     pc: impl IntoIterator<Item = (OsString, OsString)>,
@@ -558,7 +558,7 @@ fn environment(
     ports: Ports,
     discord: Option<&str>,
     hearing: Option<PathBuf>,
-    google: Option<PathBuf>,
+    google: Vec<(OsString, OsString)>,
 ) -> Vec<(OsString, OsString)> {
     let mut his = passed_on(pc);
     let on = || OsString::from("true");
@@ -577,7 +577,7 @@ fn environment(
     }
     his.extend(discord.map(|token| ("DISCORD_BOT_TOKEN".into(), token.into())));
     his.extend(hearing.map(|folder| ("FRITZ_HEARING".into(), folder.into())));
-    his.extend(google.map(|folder| ("FRITZ_GOOGLE".into(), folder.into())));
+    his.extend(google);
     his
 }
 
@@ -1075,7 +1075,7 @@ fn made_ready(
         }
     };
     let env = |discord: Option<&str>| {
-        environment(std::env::vars_os(), pack, home, pairing, ports, discord, hearing::his(home), google_parts::his(home))
+        environment(std::env::vars_os(), pack, home, pairing, ports, discord, hearing::his(home), google::told(home))
     };
     let mut log = Log::open(home, LOG_CAP);
     let mv = |identity: &str, copy: &Path| {
@@ -1625,7 +1625,7 @@ mod tests {
             Ports { panel: 5001, metrics: 5002 },
             Some("his-bots-token"),
             Some(r"C:\h\hearing".into()),
-            Some(r"C:\h\google".into()),
+            vec![("FRITZ_GOOGLE".into(), r"C:\h\google".into()), (google::OWN.into(), r"C:\h\google-tokens".into())],
         );
         let env: Vec<(&str, &str)> = env.iter().map(|(a, b)| (a.to_str().unwrap(), b.to_str().unwrap())).collect();
         let want = [
@@ -1645,6 +1645,7 @@ mod tests {
             ("DISCORD_BOT_TOKEN", "his-bots-token"),
             ("FRITZ_HEARING", r"C:\h\hearing"),
             ("FRITZ_GOOGLE", r"C:\h\google"),
+            ("FRITZ_GOOGLE_TOKENS", r"C:\h\google-tokens"),
         ];
         assert_eq!(env, want);
     }
@@ -1747,7 +1748,7 @@ mod tests {
         let (pack, home) = (Pack(r"C:\p".into()), Path::new(r"C:\h"));
         for (discord, program) in [(None, r"C:\p\app\main_local.py"), (Some("his-bots-token"), r"C:\p\app\main_discord.py")] {
             let ports = Ports { panel: 1, metrics: 2 };
-            let env = environment([("PATH".into(), "x".into())], &pack, home, &pairing(), ports, discord, None, None);
+            let env = environment([("PATH".into(), "x".into())], &pack, home, &pairing(), ports, discord, None, Vec::new());
             let c = command(&pack, home, env, discord.is_some());
             assert_eq!(c.get_program(), OsStr::new(r"C:\p\python\python.exe"));
             assert_eq!(c.get_args().collect::<Vec<_>>(), ["-X", "utf8", program]);
@@ -1789,8 +1790,11 @@ mod tests {
             c.get_envs().find(|(name, _)| *name == "FRITZ_GOOGLE").and_then(|(_, at)| at.map(OsStr::to_owned))
         };
         assert_eq!(reads(&c), None);
-        google_parts::tests::pretend(&home);
+        crate::google_parts::tests::pretend(&home);
         assert_eq!(reads(&ready()), Some(home.join("google").into()));
+        // And keeps Google's tokens in his own folder.
+        let tokens = ready().get_envs().find(|(name, _)| *name == google::OWN).and_then(|(_, at)| at.map(OsStr::to_owned));
+        assert_eq!(tokens, Some(home.join("google-tokens").into()));
         // One only another PC could open is no reason not to start.
         put(&home.join(secrets::FILE), "sealed elsewhere");
         let c = ready();

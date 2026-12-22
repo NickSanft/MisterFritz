@@ -12,16 +12,32 @@
 //!   Google's end, the secret by the characters Google's have, the address
 //!   by its shape. The window checks the same, from the same samples
 //!   (`googleClientChecks` in the wire fixture).
+//! - **His tokens are his own**: what Google gives him at sign-in is kept in
+//!   his folder (`OWN_TOKENS`, which he is told of as `OWN`). Left to
+//!   himself he would keep it where a brain the owner runs does, whatever
+//!   his folder, so that Settings would show that brain's sign-in, another
+//!   client's, as his, and *Forget* would take that brain's access away. A
+//!   folder his settings name wins, as he reads them himself: *Bring him
+//!   over* names the one his sign-in was in, with his client. Another
+//!   client empties it, as the sign-in there was the one before's.
 
+use std::ffi::OsString;
 use std::path::Path;
 
 use serde::Serialize;
 
-use crate::{env_file, setup};
+use crate::{env_file, google_parts, setup};
 
 pub const ADDRESS: &str = "GOOGLE_USER_EMAIL";
 pub const ID: &str = "GOOGLE_OAUTH_CLIENT_ID";
 pub const SECRET: &str = "GOOGLE_OAUTH_CLIENT_SECRET";
+/// Where workspace-mcp keeps what Google gives him at sign-in, and its log.
+pub const TOKENS: &str = "GOOGLE_MCP_CREDENTIALS_DIR";
+/// His own folder for them, which `TOKENS` in his settings wins over: he
+/// reads them himself, so nothing here need.
+pub const OWN: &str = "FRITZ_GOOGLE_TOKENS";
+/// In his folder, his own.
+pub const OWN_TOKENS: &str = "google-tokens";
 
 /// How every Google client's ID ends.
 pub const ID_END: &str = ".apps.googleusercontent.com";
@@ -61,6 +77,24 @@ impl Client {
         };
         Self { id: set_in(env, ID), secret_ends: set_in(env, SECRET).map(ends), address: set_in(env, ADDRESS) }
     }
+}
+
+/// What the brain in `home` is told of Google as he starts, and the steps
+/// with him, so that they see what he will: his parts' folder when they are
+/// whole, and his own token folder.
+pub fn told(home: &Path) -> Vec<(OsString, OsString)> {
+    let mut env: Vec<(OsString, OsString)> = Vec::new();
+    env.extend(google_parts::his(home).map(|folder| ("FRITZ_GOOGLE".into(), folder.into())));
+    env.push((OWN.into(), home.join(OWN_TOKENS).into()));
+    env
+}
+
+/// What emptying his client in `env` sets: the client and address, and a
+/// token folder named for its sign-in, so that he keeps his own again.
+pub fn without_client(env: &str) -> Vec<(&'static str, String)> {
+    let mut values: Vec<_> = [ID, SECRET, ADDRESS].map(|name| (name, String::new())).into();
+    values.extend(set_in(env, TOKENS).map(|_| (TOKENS, String::new())));
+    values
 }
 
 /// The client and address in his settings in `home`.
@@ -121,6 +155,10 @@ pub fn set_client(home: &Path, desk: &str, id: &str, secret: Option<&str>, addre
             None => {}
         }
         values.push((ADDRESS, address.to_owned()));
+        // A folder named for the one before's sign-in isn't this one's.
+        if now.id.as_deref() != Some(id) && set_in(env, TOKENS).is_some() {
+            values.push((TOKENS, String::new()));
+        }
         Ok(values)
     })?;
     tracing::info!(secret = secret.is_some(), "Settings › Google: his client was set");
@@ -139,6 +177,50 @@ mod tests {
         let _ = fs::remove_dir_all(d.parent().unwrap());
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    /// His own token folder, whatever his settings say, as he reads them
+    /// himself; and his parts only when they are whole.
+    #[test]
+    fn he_is_told_of_tokens_of_his_own() {
+        let home = folder("told");
+        let told = |home: &Path| {
+            told(home).into_iter().map(|(n, v)| (n.into_string().unwrap(), PathBuf::from(v))).collect::<Vec<_>>()
+        };
+        let own = ("FRITZ_GOOGLE_TOKENS".to_owned(), home.join("google-tokens"));
+        assert_eq!(told(&home), vec![own.clone()], "no settings: his own");
+        fs::write(home.join(".env"), "GOOGLE_MCP_CREDENTIALS_DIR=C:\\keys\n").unwrap();
+        assert_eq!(told(&home), vec![own.clone()], "his settings are his to read");
+        crate::google_parts::tests::pretend(&home);
+        assert_eq!(told(&home), [("FRITZ_GOOGLE".to_owned(), home.join("google")), own]);
+        let _ = fs::remove_dir_all(home.parent().unwrap());
+    }
+
+    /// A token folder his settings name is the client's it came with: kept
+    /// for that client, emptied for another, or with the client.
+    #[test]
+    fn another_client_has_his_own_tokens_again() {
+        let home = folder("another");
+        let named = |home: &Path| env_file::get(&env_file::read(home).unwrap(), TOKENS);
+        fs::write(home.join(".env"), format!("{TOKENS}=C:\\theirs\r\n")).unwrap();
+        set_client(&home, "test-pc", AN_ID, Some(SECRET_NOW), "owner@example.com").unwrap();
+        assert_eq!(named(&home).as_deref(), Some(""), "a first client isn't the one it was named for");
+        fs::write(home.join(".env"), format!("{ID}={AN_ID}\r\n{SECRET}={SECRET_NOW}\r\n{TOKENS}=C:\\theirs\r\n")).unwrap();
+        set_client(&home, "test-pc", AN_ID, None, "other@example.com").unwrap();
+        assert_eq!(named(&home).as_deref(), Some("C:\\theirs"), "the same client keeps it");
+        set_client(&home, "test-pc", &AN_ID.replacen('1', "9", 1), Some(SECRET_NOW), "other@example.com").unwrap();
+        assert_eq!(named(&home).as_deref(), Some(""), "another empties it");
+        // None named: none written.
+        fs::write(home.join(".env"), format!("{ID}={AN_ID}\r\n")).unwrap();
+        set_client(&home, "test-pc", &AN_ID.replacen('1', "8", 1), Some(SECRET_NOW), "owner@example.com").unwrap();
+        assert_eq!(named(&home), None);
+        // Emptying the client, the same.
+        let all = |v: Vec<(&'static str, String)>| v.into_iter().map(|(n, _)| n).collect::<Vec<_>>();
+        assert_eq!(all(without_client("GOOGLE_OAUTH_CLIENT_ID=x\n")), [ID, SECRET, ADDRESS]);
+        assert_eq!(all(without_client("GOOGLE_MCP_CREDENTIALS_DIR=\n")), [ID, SECRET, ADDRESS]);
+        assert_eq!(all(without_client("GOOGLE_MCP_CREDENTIALS_DIR=C:\\theirs\n")), [ID, SECRET, ADDRESS, TOKENS]);
+        assert!(without_client("GOOGLE_MCP_CREDENTIALS_DIR=C:\\theirs\n").iter().all(|(_, v)| v.is_empty()));
+        let _ = fs::remove_dir_all(home.parent().unwrap());
     }
 
     const SECRET_NOW: &str = "GOCSPX-abcdefghijklmnopqrstu-wxYz";

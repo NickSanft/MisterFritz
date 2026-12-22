@@ -489,9 +489,13 @@ GOOGLE_OAUTH_CLIENT_ID: str | None = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", ""
 GOOGLE_OAUTH_CLIENT_SECRET: str | None = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "").strip() or None
 # Where workspace-mcp keeps the tokens it is given at sign-in, and its log:
 # beside the desktop app's own settings (%APPDATA%\com.divora.fritz\google)
-# unless set. Never inside the repository.
+# unless set. Never inside the repository. The brain the desktop app runs is
+# told of a folder of its own (FRITZ_GOOGLE_TOKENS, google.rs), which his
+# settings win over: else the two would share one sign-in, each its own
+# client's.
 GOOGLE_MCP_CREDENTIALS_DIR: str = (
     os.environ.get("GOOGLE_MCP_CREDENTIALS_DIR", "").strip()
+    or os.environ.get("FRITZ_GOOGLE_TOKENS", "").strip()
     or os.path.join(os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config"),
                     "com.divora.fritz", "google"))
 # workspace-mcp's packages, when the desktop app has fetched them for the

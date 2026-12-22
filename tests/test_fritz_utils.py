@@ -517,6 +517,9 @@ class TestGoogleKnobs(unittest.TestCase):
 
     KNOBS = ("GOOGLE_MCP_ENABLED", "GOOGLE_MCP_COMMAND", "GOOGLE_USER_EMAIL", "GOOGLE_OAUTH_CLIENT_ID",
              "GOOGLE_OAUTH_CLIENT_SECRET", "GOOGLE_MCP_CREDENTIALS_DIR", "FRITZ_GOOGLE")
+    # And the desktop app's own token folder for its brain, read into
+    # GOOGLE_MCP_CREDENTIALS_DIR rather than a knob of its own.
+    DOCUMENTED = (*KNOBS, "FRITZ_GOOGLE_TOKENS")
     REPO = pathlib.Path(__file__).resolve().parents[1]
 
     def test_the_shipped_defaults(self):
@@ -525,6 +528,7 @@ class TestGoogleKnobs(unittest.TestCase):
                          'GOOGLE_MCP_DEFAULT = "uvx"',
                          'os.environ.get("GOOGLE_MCP_COMMAND", "").strip() or GOOGLE_MCP_DEFAULT',
                          'os.environ.get("FRITZ_GOOGLE", "").strip()',
+                         'or os.environ.get("FRITZ_GOOGLE_TOKENS", "").strip()',
                          'os.environ.get("GOOGLE_USER_EMAIL", "").strip() or None',
                          '"com.divora.fritz", "google"'):
             with self.subTest(expected=expected):
@@ -542,12 +546,12 @@ class TestGoogleKnobs(unittest.TestCase):
         readme = (self.REPO / "README.md").read_text(encoding="utf-8")
         section = readme[readme.index("### Google, read-only\n"):]
         section = section[:section.index("\n### ", 1)]
-        self.assertEqual(re.findall(r"^\| `([A-Z_]+)` \|", section, flags=re.M), list(self.KNOBS))
+        self.assertEqual(re.findall(r"^\| `([A-Z_]+)` \|", section, flags=re.M), list(self.DOCUMENTED))
         self.assertNotIn("Reserved", section)
         env = (self.REPO / ".env.example").read_text(encoding="utf-8")
         block = env[env.index("Google, read-only, yours alone"):]
         block = block[:block.index("\n\n")]
-        self.assertEqual(re.findall(r"^# ([A-Z_]+)=", block, flags=re.M), list(self.KNOBS))
+        self.assertEqual(re.findall(r"^# ([A-Z_]+)=", block, flags=re.M), list(self.DOCUMENTED))
         self.assertNotIn("RESERVED", block)
 
 

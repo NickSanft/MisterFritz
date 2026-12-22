@@ -2099,6 +2099,29 @@ class TheDesktopAppsSteps(_Loaded):
                                timeout=120, env={**env, "FRITZ_HOME": str(home)})
         self.assertEqual((wrong.returncode, wrong.stdout), (2, ""))
 
+    def test_the_desktop_apps_brain_keeps_tokens_of_his_own(self):
+        """FRITZ_GOOGLE_TOKENS, as the desktop app tells its brain, unless
+        his settings name a folder, as python-dotenv reads them."""
+        home, roaming = Path(self.folder) / "home", Path(self.folder) / "roaming"
+        home.mkdir()
+        own, theirs = str(Path(self.folder) / "google-tokens"), str(Path(self.folder) / "theirs")
+        env = {name: os.environ[name] for name in ("PATH", "SYSTEMROOT", "TEMP", "TMP", "USERPROFILE")
+               if os.environ.get(name)} | {"FRITZ_HOME": str(home), "APPDATA": str(roaming)}
+        script = os.path.join(os.path.dirname(os.path.abspath(google_mcp.__file__)), "google_mcp.py")
+        for settings, told, want in (
+            ("", own, own),
+            (f"GOOGLE_MCP_CREDENTIALS_DIR={theirs}\n", own, theirs),
+            ("GOOGLE_MCP_CREDENTIALS_DIR=\n", own, own),
+            ("GOOGLE_MCP_CREDENTIALS_DIR=${FRITZ_TEST_NOWHERE}\n", own, own),
+            ("", None, str(roaming / "com.divora.fritz" / "google")),
+        ):
+            with self.subTest(settings=settings, told=told):
+                (home / ".env").write_text(f"GOOGLE_USER_EMAIL={ADDRESS}\n{settings}", encoding="utf-8")
+                ran = subprocess.run([sys.executable, script, "status"], input="{}", capture_output=True, text=True,
+                                     timeout=120, env=env | ({"FRITZ_GOOGLE_TOKENS": told} if told else {}))
+                self.assertEqual(ran.returncode, 0, ran.stderr)
+                self.assertEqual(json.loads(ran.stdout.splitlines()[-1])["folder"], os.path.abspath(want))
+
 
 if __name__ == "__main__":
     unittest.main()

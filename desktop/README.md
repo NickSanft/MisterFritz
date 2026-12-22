@@ -358,6 +358,7 @@ and his hotkeys already gone.
 | `backups\` | `fritz.db` as it was before each new version first ran, the last three. A new version isn't started while another program has `fritz.db` open. And what he knew before another's was brought over (*Bringing over what he knows*), as `before-bringing-1` |
 | `hearing\` | What it hears with, once you have had it fetched (*His ears*), about 620 MB |
 | `google\` | What it reads Google with (workspace-mcp), once that has been fetched for it, about 196 MB |
+| `google-tokens\` | What Google gave it at sign-in (Settings › Google), its client's secret among it, and workspace-mcp's logs, which name your address. Keep it yours |
 | `logs\brain.log` | What it prints (*Open his log*), the part before as `.old` past 2 MiB |
 
 The first run sets it up, and Settings › Brain has the same rows from then
@@ -549,7 +550,16 @@ nothing here restarts him by itself, as that could cut short an answer on
 Discord. *Forget*, asked first, has Google take back his access, deletes
 his tokens (and if Google doesn't answer, says where to take the access
 back by hand), and turns the switch off; *Forget the client too* empties
-the three settings as well. Whether he is signed in is the brain's `status`
+the three settings as well. His tokens are his own: in `google-tokens` in
+his folder (`FRITZ_GOOGLE_TOKENS`), unless his `.env` names a folder
+(`GOOGLE_MCP_CREDENTIALS_DIR`). A brain you run yourself keeps its own in
+`%APPDATA%\com.divora.fritz\google`, which this section shows and forgets
+only for a brain brought over from it (*Bring him over* names that folder,
+with its client, so its sign-in comes along). Saving a client other than
+the one there (a first one too), or *Forget the client too*, empties a
+folder his `.env` names, as its sign-in was another client's. *Forget* asks Google to take back the client's
+access to your account, which may end it for a brain of yours signed in
+with the same client too. Whether he is signed in is the brain's `status`
 step's word, asked again once his settings change, or after half a minute,
 as each asking starts Python. If *Fetch again* after an update says the
 old parts couldn't be moved aside, workspace-mcp was running from them at

@@ -422,6 +422,46 @@ class TestHisSettings(BrainCase):
                     self.assertEqual(self.env()["GOOGLE_MCP_COMMAND"], "keys" if given == "keys" else str(want))
                     shutil.rmtree(self.into)
 
+    def test_his_sign_in_comes_with_his_client(self):
+        """Settings naming no token folder: the one he kept them in there,
+        named, as the desk gives a brain without one a folder of its own."""
+        self.furnish()
+        appdata = str(self.tmp / "roaming")
+        with patch.dict(os.environ, {"APPDATA": appdata}):
+            for lines, want in (
+                ((f"ROOT_USER={OWNER}",), None),
+                (("GOOGLE_MCP_ENABLED=true", "GOOGLE_USER_EMAIL=owner@example.com"), None),
+                (("GOOGLE_OAUTH_CLIENT_ID=",), None),
+                (("GOOGLE_OAUTH_CLIENT_ID=1-x.apps.googleusercontent.com",),
+                 os.path.join(appdata, "com.divora.fritz", "google")),
+            ):
+                with self.subTest(lines):
+                    self.settings(*lines)
+                    self.bring()
+                    self.assertEqual(self.env().get("GOOGLE_MCP_CREDENTIALS_DIR"), want)
+                    shutil.rmtree(self.into)
+            # From a folder a desk ran: its own.
+            (self.folder / "google-tokens").mkdir()
+            self.settings("GOOGLE_OAUTH_CLIENT_ID=1-x.apps.googleusercontent.com")
+            self.bring()
+            self.assertEqual(self.env().get("GOOGLE_MCP_CREDENTIALS_DIR"), str(self.folder / "google-tokens"))
+
+    def test_the_token_folder_there_is_his_own_default(self):
+        """As fritz_utils.py has it, for a brain whose settings name none."""
+        home = self.tmp / "no-settings"
+        home.mkdir()
+        for appdata in (str(self.tmp / "roaming"), ""):
+            with self.subTest(appdata=appdata):
+                env = {k: v for k, v in os.environ.items()
+                       if k.upper() not in ("GOOGLE_MCP_CREDENTIALS_DIR", "FRITZ_GOOGLE_TOKENS", "APPDATA")}
+                env |= {"FRITZ_HOME": str(home), **({"APPDATA": appdata} if appdata else {})}
+                said = subprocess.run(
+                    [sys.executable, "-c", "import fritz_utils; print(fritz_utils.GOOGLE_MCP_CREDENTIALS_DIR)"],
+                    cwd=Path(bring_over.__file__).parent, env=env, capture_output=True, text=True, timeout=120,
+                    check=True).stdout.strip()
+                with patch.dict(os.environ, env, clear=True):
+                    self.assertEqual(bring_over._tokens_there(), said)
+
     def test_whose_this_desk_is(self):
         """Linked to his owner, unless he knew it by itself, or there is no
         owner it could be."""

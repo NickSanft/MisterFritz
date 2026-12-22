@@ -71,6 +71,8 @@ What it decides:
 - **Gmail or Drive refused:** the steps stay *External* and *Publish app*, as `scripts/setup.py` has them now, warning and all.
 - **No secret needed:** the secret becomes optional in W1's steps and W4's row.
 
+*As done (21 December 2026, by Claude with the owner, in a project of its own, on the owner's Workspace account):* with its secret, the sign-in and all three reads worked. With its ID alone Google refused the token exchange (`client_secret is missing`), so the secret stays required, as W4 has it. The steps stay Personal mode's. A personal `@gmail.com` account is still untried.
+
 ### W1. The brain runs workspace-mcp from a folder of its own
 
 - **A new setting, `FRITZ_GOOGLE`**: the `google` folder in his data folder, with the packages in `google\lib`, as `FRITZ_HEARING` names `hearing` with its own `lib`. The desk sets it only when the folder is whole and holds this version's pins.
@@ -151,6 +153,7 @@ Its rows, top to bottom. Each waits, greyed, until the one before is done:
   - It runs only where the trial already runs (tags and manual runs).
 - **The owner's check**, on a Windows user without the venv: fetch, make a client, sign in, ask "what's on today?", then *Forget*.
 - *As built:* `scripts/try_google_parts.py PACK`, the step after `try_installer.py` (Python may leave its caches in the pack, which the installer has carried by then). It fetches the wheels with the pack's own checked fetch, unpacks them as `google_parts.rs` does (the size pinned, what is left out left out), and has the pack's Python run the brain's own `google_mcp.load()`, which lists workspace-mcp's tools by the launcher; then the launcher's `sys.path`, ending with a probe in place of `main`, finds `mcp`, `pydantic` and `main`. The 15 are named in the script, as workspace-mcp 2.8.0 lists them here (`check_drive_file_public_access` among them). It refuses a wheel the desk's zip reader would (a zip64, a name that isn't UTF-8, an entry encrypted or packed other than stored or deflated), and compares paths by their long names, as GitHub's machine's TEMP is a short one (`RUNNER~1`). Tried on this PC with the brain's venv standing in for the pack, from W2's wheels; the pack itself is tried on GitHub's machine, on a tag or a run by hand.
+- *The owner's check, as done (21 December 2026):* the run's installer, on the owner's own Windows user (their settings and tokens set aside first and put back after), through to *Forget*: he answered "what's on today?" from the calendar and inbox, and *Forget* revoked the client at Google. It found one thing: the brain the desk runs kept its tokens where a brain the owner runs does (the default, whatever `FRITZ_HOME` is), so Settings showed that brain's sign-in, another client's, as his, and *Forget* would have revoked it. Now the desk tells him of a token folder of his own, `google-tokens` in his folder (`FRITZ_GOOGLE_TOKENS`, by `google::told`, for him and his steps alike), which `GOOGLE_MCP_CREDENTIALS_DIR` in his `.env` wins over, as python-dotenv reads it (the desk doesn't read it for this: its reading and dotenv's differ at the edges). *Bring him over*, bringing a client, names the folder its sign-in was in, so that it comes along as before; saving another client, or *Forget the client too*, empties a folder `.env` names. A brain brought over by 0.8 or 0.9 that read Google from the shared folder, through the owner's own workspace-mcp, starts signed out, and is signed in again in Settings › Google. *Forget* asks Google to revoke the client's access to the account, which may end it for another brain signed in with the same client too (not tried): said in the desktop README.
 
 ## Slices
 
@@ -210,6 +213,7 @@ W1 doesn't need W0's answer, so it can start at once; W4 needs everything before
 - **65.** An installed brain runs workspace-mcp from a folder of its own, fetched on a click and pinned by hash, under its own Python with `-I -S` and a `sys.path` of the standard library and that folder alone. Never from the pack's packages, and never by `uvx`.
 - **66.** The Google client secret is a setting, in `.env` with the client ID: Google counts a desktop client's secret public, and workspace-mcp's token file holds it too. The refresh token is the secret that matters; it stays workspace-mcp's own file, and *Forget* revokes it at Google.
 - **67.** The Google Cloud setup stays the owner's, in a project of their own, in Personal mode where Google allows it. Fritz has no OAuth client of his own.
+- **68.** The brain the desktop app runs keeps Google's tokens in a folder of its own unless its settings name one: never, by default, where a brain the owner runs keeps theirs.
 
 ## Sources (read 21 December 2026)
 

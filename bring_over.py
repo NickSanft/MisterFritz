@@ -82,7 +82,8 @@ AS_HE_DOES = {"COMPANION_BIND": "127.0.0.1", "WHISPER_COMPUTE_TYPE": "int8", "WH
 # Those the app sets itself, or that mean nothing to its brain.
 LEFT_BEHIND = frozenset({
     *MISSED, "ADMIN_PANEL_PASSWORD", "ADMIN_PANEL_PORT", "AUTO_DOWNLOAD_NLTK", "CHAT_COOKIE_SECRET", "CHROMA_PATH",
-    "COMPANION_ENABLED", "COMPANION_TOKEN", "DISCORD_BOT_TOKEN", "FRITZ_GOOGLE", "FRITZ_HEARING", "FRITZ_HOME",
+    "COMPANION_ENABLED", "COMPANION_TOKEN", "DISCORD_BOT_TOKEN", "FRITZ_GOOGLE", "FRITZ_GOOGLE_TOKENS", "FRITZ_HEARING",
+    "FRITZ_HOME",
     "FRITZ_STOP_WITH_STDIN",
     "FRITZ_WRITE_DIAGRAMS", "METRICS_HOST", "METRICS_PORT",
 })
@@ -475,6 +476,13 @@ def _from_there(brain: Brain, path: str) -> str:
     return path if os.path.isabs(whole) else str(brain.folder / whole)
 
 
+def _tokens_there() -> str:
+    """Where a brain whose settings name no token folder keeps Google's
+    tokens, as fritz_utils.py has it, whatever his folder."""
+    return os.path.join(os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config"),
+                        "com.divora.fritz", "google")
+
+
 def _thinks_with(brain: Brain) -> dict[str, str]:
     """What he thinks with where his settings don't say: as his own
     fritz_utils.py has it, where that is in his folder, and as an older one
@@ -493,6 +501,12 @@ def _his_settings(brain: Brain, desk: str) -> str:
     its |= {name: value for name, value in {**_thinks_with(brain), "ROOT_USER": desk}.items() if not its.get(name)}
     if folder := its.get("GOOGLE_MCP_CREDENTIALS_DIR"):
         its["GOOGLE_MCP_CREDENTIALS_DIR"] = _from_there(brain, folder)
+    elif its.get("GOOGLE_OAUTH_CLIENT_ID"):
+        # His sign-in comes with his client: named, as the desk tells a brain
+        # whose settings name none of a token folder of its own. One a desk
+        # ran there kept its own.
+        desks = brain.folder / "google-tokens"
+        its["GOOGLE_MCP_CREDENTIALS_DIR"] = str(desks) if desks.is_dir() else _tokens_there()
     # One by its name alone is looked for on this PC.
     if re.search(r"[\\/]", program := its.get("GOOGLE_MCP_COMMAND", "")):
         its["GOOGLE_MCP_COMMAND"] = _from_there(brain, program)

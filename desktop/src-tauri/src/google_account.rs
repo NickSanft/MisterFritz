@@ -4,8 +4,9 @@
 //!
 //! - **The steps are google_mcp.py's** (`status`, `sign-in`, `forget`), run
 //!   with the brain's own Python as he is: his folder as `FRITZ_HOME` and
-//!   working folder, and `FRITZ_GOOGLE` when his parts are whole, so they
-//!   see what he will. setup_steps.py's contract, through setup.rs.
+//!   working folder, and what he is told of Google (`google::told`: his
+//!   parts, his own token folder), so they see what he will.
+//!   setup_steps.py's contract, through setup.rs.
 //! - **The sign-in** goes on by itself, as his models do, and says how it
 //!   goes (`SIGN_IN_EVENT`). Its link is opened here, outside the step's
 //!   job, so the browser outlives the step, and is kept for *Open it
@@ -29,7 +30,7 @@ use serde_json::{json, Value};
 
 use crate::brain_host::{self, Job};
 use crate::setup::{self, Failed, Steps};
-use crate::{env_file, google, google_parts, settings};
+use crate::{env_file, google, settings};
 
 /// What Settings hears as a sign-in goes on, and at its end: an
 /// [`Account`], to the control window alone.
@@ -95,11 +96,11 @@ impl Steps for HisSteps {
 }
 
 /// What the steps are run with: what is passed on of `pc`'s, his folder,
-/// and his parts' when they are whole, as he is given them.
+/// and what he is told of Google, as he is given them.
 fn his_env(pc: impl IntoIterator<Item = (OsString, OsString)>, home: &Path) -> Vec<(OsString, OsString)> {
     let mut env = brain_host::passed_on(pc);
     env.push(("FRITZ_HOME".into(), home.into()));
-    env.extend(google_parts::his(home).map(|folder| ("FRITZ_GOOGLE".into(), folder.into())));
+    env.extend(google::told(home));
     env
 }
 
@@ -344,11 +345,13 @@ impl Accounts {
             (s.failed, s.said) = (None, forgot.say.clone());
         }
         tracing::info!(forgotten = forgot.forgotten, revoked = forgot.revoked, client_too, "Settings › Google: forgotten");
-        let mut off = vec![(ENABLED, "false".to_owned())];
-        if client_too {
-            off.extend([google::ID, google::SECRET, google::ADDRESS].map(|name| (name, String::new())));
-        }
-        setup::write(&self.home, &(self.desk)(), |_| Ok(off))
+        setup::write(&self.home, &(self.desk)(), |env| {
+            let mut off = vec![(ENABLED, "false".to_owned())];
+            if client_too {
+                off.extend(google::without_client(env));
+            }
+            Ok(off)
+        })
             .map_err(|e| format!("His tokens are forgotten, but his settings couldn't be changed: {e}"))?;
         // Nothing of his is left for the address: no step need say so.
         let env = settings_of(&self.home)?;
@@ -488,7 +491,14 @@ mod tests {
     #[test]
     fn the_steps_see_what_he_will() {
         let home = folder("env");
-        let pc = [("PATH", r"C:\Windows"), ("FRITZ_HOME", r"C:\elsewhere"), ("GOOGLE_MCP_ENABLED", "true"), ("SystemRoot", r"C:\Windows")]
+        let pc = [
+            ("PATH", r"C:\Windows"),
+            ("FRITZ_HOME", r"C:\elsewhere"),
+            ("GOOGLE_MCP_ENABLED", "true"),
+            ("GOOGLE_MCP_CREDENTIALS_DIR", r"C:\theirs"),
+            ("FRITZ_GOOGLE_TOKENS", r"C:\theirs"),
+            ("SystemRoot", r"C:\Windows"),
+        ]
             .map(|(n, v)| (OsString::from(n), OsString::from(v)));
         let names = |env: &[(OsString, OsString)]| env.iter().map(|(n, v)| (n.to_string_lossy().into_owned(), v.clone())).collect::<Vec<_>>();
         let env = names(&his_env(pc.clone(), &home));
@@ -496,7 +506,9 @@ mod tests {
         assert_eq!(homes, [&("FRITZ_HOME".to_owned(), OsString::from(&home))], "his own, and only his");
         assert!(!env.iter().any(|(n, _)| n == "FRITZ_GOOGLE"), "no parts, none to see");
         assert!(!env.iter().any(|(n, _)| n == "GOOGLE_MCP_ENABLED"), "nothing of Google's but from his settings");
-        google_parts::tests::pretend(&home);
+        let tokens: Vec<_> = env.iter().filter(|(n, _)| n.to_ascii_uppercase().contains("TOKENS") || n.eq_ignore_ascii_case(google::TOKENS)).collect();
+        assert_eq!(tokens, [&("FRITZ_GOOGLE_TOKENS".to_owned(), OsString::from(home.join("google-tokens")))], "his own, as he is told");
+        crate::google_parts::tests::pretend(&home);
         let env = names(&his_env(pc, &home));
         assert_eq!(env.iter().find(|(n, _)| n == "FRITZ_GOOGLE").map(|(_, v)| v.clone()), Some(home.join("google").into()));
         let code = include_str!("google_account.rs").replace("\r\n", "\n");
@@ -674,8 +686,10 @@ mod tests {
         // Google didn't say: said so. And the client too.
         let not = "Forgotten here, but Google hasn't said it took the access back.";
         set.answer(done(json!({ "forgotten": true, "revoked": false, "say": not })));
+        setup::write(&set.accounts.home, desk, |_| Ok(vec![(google::TOKENS, "C:/theirs".to_owned())])).unwrap();
         assert_eq!(set.accounts.forget(true).unwrap().said.as_deref(), Some(not));
         assert_eq!(google::client(&set.accounts.home).unwrap(), google::Client { id: None, secret_ends: None, address: None });
+        assert_eq!(set.env(google::TOKENS).as_deref(), Some(""), "a folder named for its sign-in, with it");
         // Refused: nothing changed.
         set.accounts.set_enabled(true).unwrap();
         set.answer(Err(Failed { why: "delete".into(), say: "The tokens couldn't be deleted.".into() }));
