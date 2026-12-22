@@ -16,7 +16,9 @@
 use std::ffi::c_void;
 
 use windows::core::{w, BOOL, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{
+    COLORREF, ERROR_INVALID_WINDOW_HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
+};
 use windows::Win32::Graphics::Dwm::{
     DwmFlush, DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_CLOAK, DWMWA_CLOAKED,
     DWMWA_EXTENDED_FRAME_BOUNDS,
@@ -45,11 +47,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetShellWindow,
     GetTopWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
     IsWindow, IsWindowVisible, IsZoomed, SetForegroundWindow, SetLayeredWindowAttributes,
-    SetWindowLongPtrW, SetWindowPos, WindowFromPoint, GA_ROOT, GA_ROOTOWNER, GUITHREADINFO,
+    SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, WindowFromPoint, GA_ROOT, GA_ROOTOWNER, GUITHREADINFO,
     GUI_INMENUMODE, GUI_INMOVESIZE, GUI_POPUPMENUMODE, GWL_EXSTYLE, GW_HWNDNEXT, GW_HWNDPREV, HWND_TOPMOST,
     GW_OWNER, LWA_ALPHA, SM_CXDOUBLECLK, SM_CYDOUBLECLK, STYLESTRUCT, SWP_FRAMECHANGED,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, WA_INACTIVE,
-    WM_ACTIVATE, WM_NCDESTROY, WM_STYLECHANGING, GWL_STYLE, WS_DLGFRAME, WS_EX_APPWINDOW,
+    WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_ACTIVATE, WM_NCDESTROY, WM_STYLECHANGING, GWL_STYLE, WS_DLGFRAME, WS_EX_APPWINDOW,
     WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_THICKFRAME, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     WS_EX_TRANSPARENT,
 };
@@ -128,6 +130,23 @@ pub fn make_layered_opaque(window: isize) -> bool {
     }
     // SAFETY: a window handle; a stale or unlayered one only makes it fail.
     unsafe { SetLayeredWindowAttributes(hwnd(window), COLORREF(0), 255, LWA_ALPHA) }.is_ok()
+}
+
+/// Keep a top-level `window` of ours out of whatever captures the screen, or
+/// let it show again. It lasts for the window's life, hidden or shown,
+/// whatever becomes of its style. None, or one that is gone, needs nothing.
+/// Any thread: it doesn't wait for the window's own.
+pub fn hide_from_capture(window: isize, on: bool) -> Result<(), String> {
+    if window == 0 {
+        return Ok(());
+    }
+    let affinity = if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+    // SAFETY: a window handle; a stale one only makes the call fail.
+    match unsafe { SetWindowDisplayAffinity(hwnd(window), affinity) } {
+        Err(e) if e.code() == ERROR_INVALID_WINDOW_HANDLE.to_hresult() => Ok(()),
+        Err(e) => Err(format!("Windows wouldn't {} ({})", if on { "keep him out of screen shares" } else { "let screen shares show him" }, e.message())),
+        Ok(()) => Ok(()),
+    }
 }
 
 /// An extended style with `WS_EX_TOOLWINDOW` on and `WS_EX_APPWINDOW` off:
@@ -1250,6 +1269,68 @@ pub(crate) mod tests {
         assert!(!make_layered_opaque(0));
         assert!(!apply_toolwindow(0));
         assert_eq!(window_bounds(0), None);
+    }
+
+    /// A window inside `outer`, gone with it.
+    pub(crate) fn inside(outer: &Hidden) -> isize {
+        use windows::Win32::UI::WindowsAndMessaging::WS_CHILD;
+        // SAFETY: a predefined class, inside our own window.
+        let child = unsafe {
+            CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("inside"), WS_CHILD, 0, 0, 5, 5, Some(outer.0), None, None, None)
+        };
+        child.unwrap().0 as isize
+    }
+
+    /// No window, and one that is gone, need nothing; one inside another,
+    /// as the study scene's are, Windows refuses.
+    #[test]
+    fn only_a_top_level_window_can_be_kept_out_of_captures() {
+        use super::hide_from_capture;
+        assert_eq!(hide_from_capture(0, true), Ok(()));
+        let win = Hidden::new(WINDOW_EX_STYLE(0));
+        let no = hide_from_capture(inside(&win), true).unwrap_err();
+        assert!(no.starts_with("Windows wouldn't keep him out of screen shares ("), "{no}");
+        let gone = win.id();
+        drop(win);
+        assert_eq!(hide_from_capture(gone, true), Ok(()));
+        assert_eq!(hide_from_capture(gone, false), Ok(()));
+    }
+
+    /// `cargo test -- --ignored kept_out_of_captures`, on a PC with a
+    /// desktop: a window as his is Locked (layered, click-through), wholly
+    /// transparent, shown a moment without the keyboard. Windows says how a
+    /// window stands only while it shows.
+    #[test]
+    #[ignore = "shows a transparent window, and needs a desktop to show it on"]
+    fn a_window_like_his_is_kept_out_of_captures_and_let_show_again() {
+        use super::hide_from_capture;
+        use windows::Win32::Foundation::COLORREF;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowDisplayAffinity, SetLayeredWindowAttributes, ShowWindow, LWA_ALPHA, SW_HIDE, SW_SHOWNOACTIVATE,
+            WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
+        };
+        let win = Hidden::new(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
+        let stands = || {
+            let mut a = u32::MAX;
+            // SAFETY: our own window, and a value of ours to write.
+            unsafe { GetWindowDisplayAffinity(win.0, &raw mut a) }.unwrap();
+            a
+        };
+        let show = |on: bool| {
+            // SAFETY: our own window.
+            let _ = unsafe { ShowWindow(win.0, if on { SW_SHOWNOACTIVATE } else { SW_HIDE }) };
+        };
+        // SAFETY: our own layered window.
+        unsafe { SetLayeredWindowAttributes(win.0, COLORREF(0), 0, LWA_ALPHA) }.unwrap();
+        assert_eq!(hide_from_capture(win.id(), true), Ok(()), "before it has ever shown");
+        for _ in 0..2 {
+            show(true);
+            assert_eq!(stands(), WDA_EXCLUDEFROMCAPTURE.0);
+            show(false);
+        }
+        assert_eq!(hide_from_capture(win.id(), false), Ok(()));
+        show(true);
+        assert_eq!(stands(), WDA_NONE.0);
     }
 
     #[test]

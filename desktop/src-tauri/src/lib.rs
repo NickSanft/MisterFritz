@@ -53,6 +53,7 @@ mod scratch;
 mod secrets;
 mod settings;
 mod setup;
+mod sharing;
 mod tour;
 mod tour_host;
 mod tour_panel;
@@ -1215,9 +1216,11 @@ pub(crate) fn change_setting(
     path: &str,
     value: serde_json::Value,
 ) -> Result<Settings, String> {
-    let after = settings::set(path, value, |after| {
+    let announce = |after: &Settings| {
         let _ = app.emit(SETTINGS_EVENT, after);
-    })?;
+    };
+    // Kept out of screen shares: his windows are told, then it is saved.
+    let after = if path == sharing::PATH { sharing::set(app, value, announce)? } else { settings::set(path, value, announce)? };
     tracing::info!(path, "setting changed");
     // A new address may be this PC's or not (R4), even with his window
     // closed.
@@ -1321,6 +1324,14 @@ async fn hotkeys_bound() -> std::collections::BTreeMap<&'static str, Option<Stri
 #[tauri::command]
 async fn mouse_hook_status() -> hook::HookStatus {
     hook::status()
+}
+
+/// Whether Windows lets one of his windows show in screen shares though the
+/// setting says not (sharing.rs), for Settings › Fritz's row. Settings' alone.
+#[tauri::command]
+async fn sharing_refused(webview: tauri::Webview) -> Result<bool, String> {
+    from_the_control(webview.label())?;
+    Ok(sharing::refused())
 }
 
 /// A turn's pictures, as the brain sent them, kept in Pictures › Mister
@@ -2698,6 +2709,7 @@ pub fn run() {
             set_autostart,
             hotkeys_bound,
             mouse_hook_status,
+            sharing_refused,
             power_display,
             avatar_away,
             avatar_quiet,
@@ -2844,6 +2856,7 @@ pub fn run() {
             hit_shape::init();
             overlay_windows::init(app);
             prompt::adopt(app);
+            sharing::at_start(&handle);
             if s.avatar.parked {
                 overlay_windows::set_parked(&handle, true);
             }
@@ -3946,6 +3959,7 @@ mod tests {
             ("avatar_said", "from_the_avatar"),
             ("avatar_away", "from_the_avatar"),
             ("avatar_quiet", "from_the_avatar"),
+            ("sharing_refused", "from_the_control"),
             ("avatar_pictures", "from_the_avatar"),
             ("said_now", "from_the_said"),
             ("said_open", "from_the_said"),

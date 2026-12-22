@@ -272,6 +272,7 @@ describe("the control window's wire", () => {
    * `mouse_hook_status` and heard as `hook:status`, strictly. */
   it("reads the mouse hook's status strictly", () => {
     expect(CMD.mouseHookStatus).toBe(fixture.commands.mouseHookStatus.name);
+    expect(CMD.sharingRefused).toBe(fixture.commands.sharingRefused.name);
     expect(fixture.commands.mouseHookStatus.args).toEqual([]);
     expect(HOOK_STATUS_EVENT).toBe(fixture.events.hookStatus);
     expect(HOOK_KEYS).toEqual([...fixture.hookStatusKeys].sort());
@@ -502,7 +503,7 @@ describe("the control window's wire", () => {
   const settings = {
     version: 1,
     brain: { url: "ws://127.0.0.1:8001/companion", clientId: "nick-pc", clientName: "NICK-PC" },
-    avatar: { rect: null, scale: 1, parked: false, vrmPath: null, lookatCursor: true, clicks: true },
+    avatar: { rect: null, scale: 1, parked: false, vrmPath: null, lookatCursor: true, clicks: true, hiddenFromCapture: true },
     hotkeys: { prompt: "Ctrl+Alt+F", ptt: "Ctrl+Alt+V", arrange: "Ctrl+Alt+A", park: "Ctrl+Alt+H" },
     audio: { inputDevice: null, outputDevice: null, muted: false, ttsVoice: "bm_george" },
     firstRun: { at: "discord" },
@@ -518,7 +519,7 @@ describe("the control window's wire", () => {
   it("reads the settings it uses, strictly", () => {
     expect(parseSettings(settings)).toEqual({
       brain: { url: "ws://127.0.0.1:8001/companion", clientId: "nick-pc", clientName: "NICK-PC" },
-      avatar: { lookatCursor: true, clicks: true, vrmPath: null },
+      avatar: { lookatCursor: true, clicks: true, hiddenFromCapture: true, vrmPath: null },
       hotkeys: { prompt: "Ctrl+Alt+F", arrange: "Ctrl+Alt+A", park: "Ctrl+Alt+H", ptt: "Ctrl+Alt+V" },
       audio: { muted: false },
       firstRun: { at: "discord" },
@@ -548,6 +549,7 @@ describe("the control window's wire", () => {
     expect(parseSettings({ ...settings, avatar: { ...settings.avatar, lookatCursor: "yes" } })).toBeNull();
     expect(parseSettings({ ...settings, avatar: { ...settings.avatar, clicks: false } })?.avatar.clicks).toBe(false);
     expect(parseSettings({ ...settings, avatar: { ...settings.avatar, clicks: "yes" } })).toBeNull();
+    for (const hiddenFromCapture of [undefined, "yes", 1]) expect(parseSettings({ ...settings, avatar: { ...settings.avatar, hiddenFromCapture } })).toBeNull();
     const { clicks: _c, ...noClicks } = settings.avatar;
     expect(parseSettings({ ...settings, avatar: noClicks })).toBeNull();
     expect(parseSettings({ ...settings, avatar: { ...settings.avatar, vrmPath: 3 } })).toBeNull();

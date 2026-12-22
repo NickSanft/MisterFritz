@@ -196,6 +196,9 @@ pub struct Avatar {
     /// Whether a press on his body is his (Settings › Fritz › Clicks on
     /// him): the mouse hook goes in only while it is on.
     pub clicks: bool,
+    /// Whether his windows are kept out of screen shares and recordings
+    /// (sharing.rs).
+    pub hidden_from_capture: bool,
 }
 
 impl Default for Avatar {
@@ -207,6 +210,7 @@ impl Default for Avatar {
             vrm_path: None,
             lookat_cursor: true,
             clicks: true,
+            hidden_from_capture: false,
         }
     }
 }
@@ -1705,6 +1709,7 @@ mod tests {
             ("avatar.nonsense", json!(1), "no setting"),
             ("avatar.lookatCursor", json!("yes"), "avatar.lookatCursor"),
             ("avatar.clicks", json!("yes"), "avatar.clicks"),
+            ("avatar.hiddenFromCapture", json!("yes"), "avatar.hiddenFromCapture"),
             ("brain.hosted", json!(true), "kept by Fritz"),
             ("brain", json!({"url": "ws://elsewhere/companion"}), "Fritz keeps himself"),
             ("theme", json!({"mood": "ink"}), "set whole"),

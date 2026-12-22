@@ -4,8 +4,8 @@
 //! The avatar window's shell — the glue that runs [`OverlayCore`]'s effects
 //! on the real window: building, placing, showing, parking and closing it,
 //! its click-through, the page's handshake and beats, the hotkey, the
-//! watchdog and the lease. DivoraVoice's recorder hooks, capture protection
-//! and charm serving are gone; parking, `focusable(false)`, Alt-Tab and
+//! watchdog and the lease. DivoraVoice's recorder hooks and charm serving are
+//! gone, and its capture protection is sharing.rs's; parking, `focusable(false)`, Alt-Tab and
 //! Lorraine's browser arguments are new.
 //!
 //! Threads and locks. `core` is a leaf: while holding it, code only
@@ -318,6 +318,8 @@ async fn build_window(
     let hwnd = window_id(&window);
     shared.hwnd.store(hwnd, Ordering::SeqCst);
     HWND_NOW.store(hwnd, Ordering::SeqCst);
+    // Out of screen shares, if the owner has him so, before he can show.
+    crate::sharing::adopt(hwnd);
     let _ = app.run_on_main_thread(move || {
         if !crate::non_rude::mark_non_rude(hwnd) {
             tracing::warn!("couldn't mark the avatar window NonRudeHWND");

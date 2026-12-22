@@ -407,6 +407,10 @@
       "name": "mouse_hook_status",
       "args": []
     },
+    "sharingRefused": {
+      "name": "sharing_refused",
+      "args": []
+    },
     "autostartStatus": {
       "name": "autostart_status",
       "args": []

@@ -10,7 +10,7 @@ import { App, TOUR_LATE, TOUR_WAIT_MS } from "./App";
 import { STATUS_EVENT } from "../avatar/status";
 import { openFigure } from "../figure/figure";
 import { Turntable } from "../figure/turntable";
-import { AUTOSTART_DOES, HOTKEY_DOES, PTT_MUTED_LINE, QUIET_DESC, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_ON } from "./view";
+import { AUTOSTART_DOES, HOTKEY_DOES, PTT_MUTED_LINE, QUIET_DESC, SHARING_DESC, SHARING_REFUSED, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_ON } from "./view";
 import { OWN_BRAIN } from "./sections/Google";
 
 /** Settings › Model's turntable draws with WebGL, which a test hasn't. */
@@ -21,7 +21,7 @@ type Args = Record<string, unknown>;
 const SETTINGS = {
   version: 1,
   brain: { url: "ws://127.0.0.1:8001/companion", clientId: "nick-pc", clientName: "NICK-PC" },
-  avatar: { rect: null, scale: 1, parked: false, vrmPath: null, lookatCursor: true, clicks: true },
+  avatar: { rect: null, scale: 1, parked: false, vrmPath: null, lookatCursor: true, clicks: true, hiddenFromCapture: false },
   hotkeys: { prompt: "Ctrl+Alt+F", ptt: "Ctrl+Alt+V", arrange: "Ctrl+Alt+A", park: "Ctrl+Alt+H" },
   audio: { inputDevice: null, outputDevice: null, muted: false, ttsVoice: "bm_george" },
   firstRun: { at: null as string | null },
@@ -74,6 +74,7 @@ beforeEach(() => {
     hotkeys_bound: () => ({ prompt: "Ctrl+Alt+F", arrange: "Ctrl+Alt+A", park: "Ctrl+Alt+H", ptt: "Ctrl+Alt+V" }),
     control_opening: () => null,
     mouse_hook_status: () => HOOK_OUT,
+    sharing_refused: () => false,
     autostart_status: () => AUTOSTART_OFF,
     voice_status: () => VOICE_NONE,
     hearing_status: () => fixture.hearingStatusSamples.deaf,
@@ -163,6 +164,63 @@ describe("the control window", () => {
     fireEvent.click(toggle);
     await waitFor(() => expect(view.getByRole("switch", { name: "Quiet when you're busy" })).toHaveAttribute("aria-checked", "false"));
     expect(asked("set_setting").map((c) => c.args)).toEqual([{ path: "quiet.withWindows", value: false }]);
+  });
+
+  it("keeps him out of screen shares, says what still shows, and says so when Windows won't", async () => {
+    const name = "Keep him out of screen shares and recordings";
+    answers.set_setting = (a) => ({ ...SETTINGS, avatar: { ...SETTINGS.avatar, hiddenFromCapture: a.value } });
+    const view = render(() => <App />);
+    const toggle = await waitFor(() => view.getByRole("switch", { name }));
+    expect(toggle, "off until the owner says").toHaveAttribute("aria-checked", "false");
+    expect(view.getByText(SHARING_DESC)).toBeInTheDocument();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(view.getByRole("switch", { name })).toHaveAttribute("aria-checked", "true"));
+    expect(asked("set_setting").map((c) => c.args)).toEqual([{ path: "avatar.hiddenFromCapture", value: true }]);
+    answers.set_setting = () => {
+      throw "Windows wouldn't let screen shares show him (No.)";
+    };
+    fireEvent.click(view.getByRole("switch", { name }));
+    await waitFor(() => expect(view.getByText(/Couldn't change that: Windows wouldn't let screen shares show him/)).toBeInTheDocument());
+    expect(view.getByRole("switch", { name }), "as it still is").toHaveAttribute("aria-checked", "true");
+  });
+
+  it("says when Windows lets screen shares show him all the same, until a change holds", async () => {
+    const name = "Keep him out of screen shares and recordings";
+    const kept = (on: boolean) => ({ ...SETTINGS, avatar: { ...SETTINGS.avatar, hiddenFromCapture: on } });
+    answers.get_settings = () => kept(true);
+    answers.sharing_refused = () => true;
+    const view = render(() => <App />);
+    await waitFor(() => expect(view.getByText(SHARING_REFUSED)).toBeInTheDocument());
+    const settled = () => new Promise((r) => setTimeout(r, 20));
+    const count = () => asked("sharing_refused").length;
+    // An answer that isn't one changes nothing, either way.
+    const again = async (answer: unknown) => {
+      const before = count();
+      answers.sharing_refused = () => answer;
+      window.dispatchEvent(new Event("focus"));
+      await waitFor(() => expect(count()).toBeGreaterThan(before));
+      await settled();
+    };
+    await again("yes");
+    expect(view.getByText(SHARING_REFUSED)).toBeInTheDocument();
+    answers.set_setting = (a) => kept(a.value as boolean);
+    let late!: (r: boolean) => void;
+    answers.sharing_refused = () => new Promise<boolean>((r) => (late = r));
+    const off = count();
+    fireEvent.click(view.getByRole("switch", { name }));
+    await waitFor(() => expect(view.getByRole("switch", { name })).toHaveAttribute("aria-checked", "false"));
+    await waitFor(() => expect(count(), "asked again after the change").toBe(off + 1));
+    expect(view.queryByText(SHARING_REFUSED), "off, there is nothing to refuse").toBeNull();
+    answers.sharing_refused = () => false;
+    fireEvent.click(view.getByRole("switch", { name }));
+    await waitFor(() => expect(view.getByRole("switch", { name })).toHaveAttribute("aria-checked", "true"));
+    await waitFor(() => expect(count()).toBe(off + 2));
+    await waitFor(() => expect(view.queryByText(SHARING_REFUSED)).toBeNull());
+    late(true);
+    await settled();
+    expect(view.queryByText(SHARING_REFUSED), "an older answer than the newest").toBeNull();
+    await again("yes");
+    expect(view.queryByText(SHARING_REFUSED)).toBeNull();
   });
 
   it("says where the mouse hook stands, as the shell says it, and asks again after the switch and on focus", async () => {

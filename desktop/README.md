@@ -229,6 +229,24 @@ front is fullscreen, and (only while that setting is on) whether a focus
 session is, once a second. His window is told only whether he is quiet, and
 the log only why (`src-tauri/src/quiet.rs`, plan 22, R16).
 
+**Out of screen shares.** Settings › Fritz › *Keep him out of screen shares
+and recordings* (`avatar.hiddenFromCapture`, off by default, so a recorder
+like OBS sees him) has Windows leave his windows out of whatever captures
+the screen: a call you share it in, a recording, your own screenshots, and
+remote control apps, which then don't show him to you either. You still see
+him; what captures the screen gets what is behind him. It takes himself
+with his bubble, the *Ask Fritz* box, *What he said* and the tour's panel.
+It can't take the study scene, which lives in the desktop's own layer, so
+its cards (your inbox's subjects and his desk's last exchange among them)
+still show where no window covers them, unless you turn the scene off
+(Settings › Appearance); nor his menu, which is Windows' own; nor his
+voice, which a recording of the PC's sound still hears; and Settings is left
+to show. If Windows refuses as you change it, Settings says so and the
+switch stays as it was; if it refuses later (as he starts, or as his window
+is made again), the row says so. Like every setting it goes back to its
+default, off, in a run whose `settings.json` can't be read
+(`src-tauri/src/sharing.rs`, plan 22, R16).
+
 The parchment grain (`theme.grain`) is on the control
 window, beneath its panels and never over its words, and on the study scene
 (below), never on him.

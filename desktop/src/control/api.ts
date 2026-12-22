@@ -32,6 +32,7 @@ export const CMD = {
   setHotkey: "set_hotkey",
   hotkeysBound: "hotkeys_bound",
   mouseHookStatus: "mouse_hook_status",
+  sharingRefused: "sharing_refused",
   autostartStatus: "autostart_status",
   setAutostart: "set_autostart",
   voiceStatus: "voice_status",
@@ -131,7 +132,7 @@ export function parseOpening(v: unknown): Opening | null {
 /** The settings the control window reads (the shell has more). */
 export interface ControlSettings {
   brain: Brain;
-  avatar: { lookatCursor: boolean; clicks: boolean; vrmPath: string | null };
+  avatar: { lookatCursor: boolean; clicks: boolean; hiddenFromCapture: boolean; vrmPath: string | null };
   hotkeys: Record<HotkeyAction, string>;
   /** Push-to-talk muted, from the tray's Microphone off only. */
   audio: { muted: boolean };
@@ -190,6 +191,7 @@ export function parseSettings(v: unknown): ControlSettings | null {
   const brain = parseBrain(o?.brain);
   if (!brain || !avatar || !hotkeys || !audio || !firstRun || !diagnostics || !updates || !wallpaper || !quiet || !tour || !layout || !theme) return null;
   if (typeof avatar.lookatCursor !== "boolean" || typeof avatar.clicks !== "boolean") return null;
+  if (typeof avatar.hiddenFromCapture !== "boolean") return null;
   if (avatar.vrmPath !== null && typeof avatar.vrmPath !== "string") return null;
   if (!HOTKEY_ACTIONS.every((a) => typeof hotkeys[a] === "string")) return null;
   if (typeof audio.muted !== "boolean") return null;
@@ -201,7 +203,12 @@ export function parseSettings(v: unknown): ControlSettings | null {
   if (typeof tour.spoken !== "boolean" || typeof tour.offered !== "boolean") return null;
   return {
     brain,
-    avatar: { lookatCursor: avatar.lookatCursor, clicks: avatar.clicks, vrmPath: avatar.vrmPath as string | null },
+    avatar: {
+      lookatCursor: avatar.lookatCursor,
+      clicks: avatar.clicks,
+      hiddenFromCapture: avatar.hiddenFromCapture,
+      vrmPath: avatar.vrmPath as string | null,
+    },
     hotkeys: Object.fromEntries(HOTKEY_ACTIONS.map((a) => [a, hotkeys[a] as string])) as Record<HotkeyAction, string>,
     audio: { muted: audio.muted },
     firstRun: { at: firstRun.at },
@@ -639,6 +646,13 @@ export async function hotkeysBound(): Promise<HotkeysBound | null> {
 /** The mouse hook now. */
 export async function mouseHookStatus(): Promise<HookStatus | null> {
   return parseHookStatus(await invoke<unknown>(CMD.mouseHookStatus));
+}
+
+/** Whether Windows lets one of his windows show in screen shares though the
+ * setting says not; null if the shell says neither. */
+export async function sharingRefused(): Promise<boolean | null> {
+  const r = await invoke<unknown>(CMD.sharingRefused);
+  return typeof r === "boolean" ? r : null;
 }
 
 /** Whether he starts with Windows now. */

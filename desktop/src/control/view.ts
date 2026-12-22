@@ -18,6 +18,16 @@ export const QUIET_DESC =
   + "and he goes to no card. For the same at any time, choose Quiet for an hour or Quiet until I say from his menu or the "
   + "tray: he still answers what you ask him.";
 
+/** What keeping him out of screen shares takes, and what it can't (R16). */
+export const SHARING_DESC =
+  "What you share, record or take a screenshot of shows what is behind him instead: himself and his bubble, the Ask Fritz "
+  + "box, What he said and the tour's panel. A remote control app won't show him either. His voice is still heard, and "
+  + "Settings, his menu and the study scene still show: its cards have his last answer and your inbox's subjects on them "
+  + "(Appearance turns it off).";
+/** Windows refused one of his windows as he started, or as it was made. */
+export const SHARING_REFUSED =
+  "Windows is letting screen shares show some of him all the same. Turn this off and on again, or start him again.";
+
 /** What Settings › Fritz › Clicks on him says the switch does. */
 export const CLICKS_DESC =
   "Double-click him to ask him something; right-click him for his menu. A click on his body is his and never reaches the window behind; around him, clicks go through. While he's on screen, Fritz watches the mouse buttons across the desktop to tell a click on him from one beside him. He keeps no record of where you click.";

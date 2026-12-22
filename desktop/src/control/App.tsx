@@ -20,7 +20,7 @@ import {
   BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_SECTION_EVENT, GOOGLE_PARTS_EVENT, HEARING_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
   WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, arrange,
   autostartStatus, avatarModel, avatarStatus, brainHostStatus, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, getSettings, hearingStatus, gw2Ask,
-  getTokenPresent, hotkeysBound, mouseHookStatus, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseCardStates, parseLayoutView,
+  getTokenPresent, hotkeysBound, mouseHookStatus, sharingRefused, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseCardStates, parseLayoutView,
   lookForUpdate, parseSection, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, startTour, unplaceWidget,
   updateFritz, updateStatus, voiceStatus, widgetLayoutView, widgetStates, type AutostartStatus, type BrainHost, type CardStates, type ControlSettings, type HookStatus, type HotkeyAction, type HotkeysBound, type LayoutView,
   type ModelInfo, type UpdateStatus,
@@ -50,7 +50,7 @@ import { Voice, type FetchProps } from "./sections/Voice";
 import type { BrainProps } from "./sections/Brain";
 import { openPage } from "./setup";
 import { createSetup } from "./setupStore";
-import { CLICKS_DESC, QUIET_DESC, TOUR_DESC, hookLine, onScreenForTour, orPress, standing } from "./view";
+import { CLICKS_DESC, QUIET_DESC, SHARING_DESC, SHARING_REFUSED, TOUR_DESC, hookLine, onScreenForTour, orPress, standing } from "./view";
 import type { WizardStep } from "./firstRun";
 import { Wizard, type TourOffer } from "./Wizard";
 import { wearTheme } from "./wear";
@@ -83,6 +83,16 @@ export function App(): JSX.Element {
     const heard = hookEvents;
     void mouseHookStatus().then((h) => {
       if (h && heard === hookEvents) setHook(h);
+    }, () => {});
+  };
+  /** Windows refused to keep one of his windows out of screen shares: asked
+   * as the hook is, the newest answer kept. */
+  const [shared, setShared] = createSignal(false);
+  let sharedAsks = 0;
+  const readShared = (): void => {
+    const ask = ++sharedAsks;
+    void sharingRefused().then((r) => {
+      if (r !== null && ask === sharedAsks) setShared(r);
     }, () => {});
   };
   /** Starting with Windows, for Settings › Fritz and the first run's last
@@ -335,6 +345,7 @@ export function App(): JSX.Element {
       setProblem(`Couldn't ${ASKING}: ${typeof e === "string" ? e : String(e)}`);
     }
     readHook();
+    readShared();
     readLayout();
     readStates();
     readAutostart();
@@ -727,6 +738,18 @@ export function App(): JSX.Element {
                   on={settings()?.quiet.withWindows ?? false}
                   disabled={!settings()}
                   onChange={(on) => set("quiet.withWindows", on, "change that")}
+                />
+              </Row>
+              <Row
+                title="Keep him out of screen shares and recordings"
+                desc={SHARING_DESC}
+                alert={shared() && settings()?.avatar.hiddenFromCapture ? SHARING_REFUSED : null}
+              >
+                <Toggle
+                  ariaLabel="Keep him out of screen shares and recordings"
+                  on={settings()?.avatar.hiddenFromCapture ?? false}
+                  disabled={!settings()}
+                  onChange={(on) => void set("avatar.hiddenFromCapture", on, "change that").then(readShared)}
                 />
               </Row>
               <StartWithWindows {...autostartProps()} />
