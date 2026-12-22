@@ -271,6 +271,9 @@ def gather_discord(existing: str | None) -> tuple[str, dict | None]:
             bot = setup_steps.discord(token)
             success(f"The token is good: the bot is {bot['bot']}")
             _see_to_the_intent(token, bot)
+            if bot.get("public"):
+                warn("Anyone can add this bot to a server of theirs, and use him there: its Public Bot is on.")
+                print("  To keep that to yourself, turn it off on the bot's page: Bot > Public Bot, then Save.")
             return token, bot
         except setup_steps.Failed as e:
             err(e.say)

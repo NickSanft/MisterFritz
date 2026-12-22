@@ -125,8 +125,10 @@ class TestDiscordIsAway(LoginCase):
                     up.append(stack.enter_context(_discord_on(self.port, 503)))
 
             with self.assertLogs("main_discord", "WARNING") as said, self.assertNoLogs("asyncio", "ERROR"):
-                self.assertEqual(self.run_discord(between), 0)
+                with self.assertLogs("discord_servers", "WARNING") as warned:
+                    self.assertEqual(self.run_discord(between), 0)
                 gc.collect()            # an unclosed session is said as it is collected
+            self.assertEqual(len(warned.output), 1, "that anyone can add him, once he is in")
         self.assertEqual(self.waits, [5, 10, 20])
         self.assertEqual(len(said.output), 3)
         for line in said.output:

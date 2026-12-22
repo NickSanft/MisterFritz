@@ -6,6 +6,8 @@ from diffusers import AutoPipelineForText2Image
 import torch
 import xformers  # noqa: F401  — registers optimised attention kernels in PyTorch on import
 
+import image_guard
+
 output_directory = "output"
 method = "cpu"
 dtype = torch.float16
@@ -181,19 +183,33 @@ def encode_prompt_xl(pipeline, prompt, negative_prompt=""):
 
     return prompt_embeds, negative_prompt_embeds, pooled_prompt_embeds, negative_pooled_prompt_embeds
 
+def fits(pipeline, prompt):
+    """Whether the model reads the whole prompt at once, in 77 tokens."""
+    tokenizer = pipeline.tokenizer
+    return len(tokenizer(prompt, truncation=False).input_ids) <= tokenizer.model_max_length
+
+
 def generate_image(prompt, negative_prompt="", num_inference_steps=25, guidance_scale=12):
     """
     Generate an image from a text prompt using SDXL.
 
+    Every picture is made through here, /gen's and the agent's: so it is here
+    that a plainly adult prompt is refused (image_guard.Refused), before the
+    model is loaded for it.
+
     Args:
         prompt: Text description of the image to generate
-        negative_prompt: Things to avoid in the generation (default: "")
+        negative_prompt: Things to avoid in the generation, besides what
+            image_guard always steers it from (default: "")
         num_inference_steps: Number of denoising steps (default: 25, range: 20-50)
         guidance_scale: How closely to follow the prompt (default: 7.5, range: 5-15)
 
     Returns:
         Path to the saved image file
     """
+    image_guard.check(prompt)
+    negative_prompt = image_guard.negative(negative_prompt)
+
     # Get the cached pipeline instance. Takes and RELEASES the lock — the
     # lock is not re-entrant, so it must not still be held below.
     pipeline = get_pipeline()
@@ -203,17 +219,19 @@ def generate_image(prompt, negative_prompt="", num_inference_steps=25, guidance_
     # asyncio semaphore covers /gen; this also covers the agent-tool path,
     # which has no semaphore.
     with _PIPELINE_LOCK:
-        # Encode the prompt to bypass 77 token limit
-        prompt_embeds, negative_prompt_embeds, pooled_prompt_embeds, negative_pooled_prompt_embeds = encode_prompt_xl(
-            pipeline, prompt, negative_prompt
-        )
+        said = {}
+        if fits(pipeline, prompt):
+            # The pipeline's own encoding, which pads both prompts to the
+            # full 77 tokens. encode_prompt_xl cuts the negative one to the
+            # length of the prompt: of "a cat", three words of it were left.
+            said = {"prompt": prompt, "negative_prompt": negative_prompt}
+        else:
+            # Encode the prompt to bypass 77 token limit
+            (said["prompt_embeds"], said["negative_prompt_embeds"], said["pooled_prompt_embeds"],
+             said["negative_pooled_prompt_embeds"]) = encode_prompt_xl(pipeline, prompt, negative_prompt)
 
-        # Generate the image using the prompt embeddings
         image = pipeline(
-            prompt_embeds=prompt_embeds,
-            negative_prompt_embeds=negative_prompt_embeds,
-            pooled_prompt_embeds=pooled_prompt_embeds,
-            negative_pooled_prompt_embeds=negative_pooled_prompt_embeds,
+            **said,
             num_inference_steps=num_inference_steps,
             guidance_scale=guidance_scale
         ).images[0]

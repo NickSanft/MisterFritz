@@ -50,7 +50,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 |---|---|
 | `/hello` | Greet the bot |
 | `/lore <query>` | Search local RAG documents |
-| `/gen <prompt>` | Generate an image from a text description |
+| `/gen <prompt>` | Generate an image from a text description. A plainly adult one he declines |
 | `/voice <message>` | Synthesize speech (plays in voice channel or uploads file) |
 | `/join` / `/leave` | Join the voice channel you are in, or leave it. When he can't, he says why |
 | `/draw [n]` | Draw cards from a deck (1–40) |
@@ -75,7 +75,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | `/gw2 achievements` | Your Guild Wars 2 achievements: one by name, and a collection's steps still to do; a category or group of the achievement panel; the nearest to done; or, with nothing given, your achievement points |
 | `/gw2 legendary` / `goal set` / `goal clear` | How far you are from a legendary, or a legendary armor set: what you hold toward it, what is still to make and to get, roughly its cost, and the collections on the way. `goal set` keeps one in mind, which `/gw2 legendary` with no name answers for |
 
-Direct messages or `@mentions` trigger the full agent with all tools.
+Direct messages or `@mentions` trigger the full agent with all tools. In a server, mentioning the role Discord gave him there does too, where that server lets you; `@everyone` and `@here` don't. Nothing he writes pings anyone, whoever it names.
 Attach images or Discord voice messages — Fritz can analyze both.
 
 A relayed DM also carries **Apps → Block this sender** and `[Reply]` / `[Not now]` / `[Block sender]` buttons, so a recipient never has to learn a command to answer it or to stop it.
@@ -333,6 +333,7 @@ All settings can be set as environment variables or in a `.env` file. `.env.exam
 |---|---|---|
 | `DISCORD_BOT_TOKEN` | — | **Required** for `main_discord.py`. Your Discord bot token. `main_local.py` runs without it. |
 | `ROOT_USER` | — | **Required.** Canonical identity with admin privileges (`/workspace set`, `/schedule list_all`, and `execute_command` while `EXEC_REQUIRE_ADMIN` is on). Use `discord-<your numeric id>`, not your username — see [Identity](#identity). |
+| `DISCORD_ALLOWED_GUILDS` | — | The Discord servers he stays in: their numeric ids, with commas between them. He leaves any other, once he has told `ROOT_USER`: those he is in already as he starts, and any he is added to. Unset, he stays wherever he is added. An entry that is no id stops him at the start, and a list with none of his servers in it is taken for a mistake: he stays, and says so. |
 | `ADMIN_USERS` | — | Comma-separated additional admin identities, same canonical form. Anyone listed gets the same powers as `ROOT_USER`. |
 | `THREADS_PER_CHANNEL` | `false` | One conversation thread per channel instead of one per person. Turning it on branches every existing conversation — see [Identity](#identity). |
 | `ADMIN_LEGACY_NAME_MATCH` | `false` | Also match `ROOT_USER`/`ADMIN_USERS` against display names. Compatibility shim only; with it on, taking your username takes your admin rights. |
@@ -1074,6 +1075,9 @@ chromadb builds its own settings from the environment and from any `.env` in the
 
 **Bot not responding in Discord**
 Ensure "Message Content Intent" is enabled in the [Discord Developer Portal](https://discord.com/developers/applications) under your bot's settings.
+
+**Someone added him to a server that isn't yours**
+While *Public Bot* is on, under *Bot* on his page in the [Discord Developer Portal](https://discord.com/developers/applications), anyone who has his id can add him to a server they manage, and use him there on your PC. His log says so at each start, setup and the desktop app's Settings › Discord do too, and `ROOT_USER` gets a private message naming any server he is added to while he is running. Turn it off, and only you can add him; if Discord refuses, set *Installation* › *Install Link* to *None* first. To have him out of the servers that aren't yours, put the ids of those that are in `DISCORD_ALLOWED_GUILDS` (his log lists them all with their ids at each start) and start him again.
 
 **He won't join a voice channel, or joins and is silent**
 `/join` says what is in the way, and `/health` whether a part is missing: *Voice channels* there, and in the log at every start. Discord takes only voice calls encrypted from end to end since 1 March 2026, which need discord.py 2.7.1 and `davey`, so after an update run `pip install -r requirements.txt` (or `pip install .`) again. `davey` has to stay below 0.2: with a later one he joins, and all he plays is silence. His role needs *Connect* and *Speak*, which a server that invited him before has to grant by hand. On Linux he also needs the system's Opus (`apt install libopus0`); on Windows it comes with discord.py. `python scripts/try_discord_voice.py` lists the channels he could join; with a channel's number after it, and you in that channel, he joins it, waits a few seconds, plays some notes and says whether they were encrypted. It needs no speech engine.

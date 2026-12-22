@@ -1138,7 +1138,8 @@
           "id": "223456789012345678",
           "name": "Nick"
         },
-        "messageContent": true
+        "messageContent": true,
+        "public": false
       },
       "owner": "223456789012345678",
       "choices": {
@@ -1195,7 +1196,8 @@
         "id": "223456789012345678",
         "name": "Nick"
       },
-      "messageContent": true
+      "messageContent": true,
+      "public": false
     }
   },
   "brainHostStates": ["off", "starting", "running", "waiting", "stopping", "failed"],

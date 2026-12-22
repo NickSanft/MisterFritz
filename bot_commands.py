@@ -42,6 +42,7 @@ from observability import METRICS, audit_log, get_health_snapshot
 import gw2_client
 import gw2_store
 import gw2_tools
+import image_guard
 import privacy
 from scheduler import when as schedule_when
 import relay_format
@@ -769,6 +770,13 @@ class _ForgetBlocksView(discord.ui.View):
             logger.info("could not withdraw forget-blocks buttons: %s", type(e).__name__)
 
 
+def _echo(text: str, most: int = 1500) -> str:
+    """What someone typed, said back in a message that has to fit Discord's
+    2,000 characters. The options' own limits (app_commands.Range) keep it
+    short already, and Discord is what holds to them."""
+    return text if len(text) <= most else text[:most - 1] + "…"
+
+
 class FritzCommands(commands.Cog):
     """All MisterFritz slash commands."""
 
@@ -795,7 +803,9 @@ class FritzCommands(commands.Cog):
         self._block_sender_menu = app_commands.ContextMenu(
             name="Block this sender",
             callback=self.block_sender_from_message,
-            allowed_contexts=app_commands.AppCommandContext(dm_channel=True),
+            # Laid over the bot's own (main_discord.make_client), so what it
+            # isn't for is said too.
+            allowed_contexts=app_commands.AppCommandContext(guild=False, dm_channel=True),
             allowed_installs=app_commands.AppInstallationType(guild=True),
         )
 
@@ -824,9 +834,9 @@ class FritzCommands(commands.Cog):
     async def schedule_add(
         self,
         interaction: discord.Interaction,
-        every: str,
-        prompt: str,
-        description: Optional[str] = None,
+        every: app_commands.Range[str, 1, 100],
+        prompt: app_commands.Range[str, 1, 1500],
+        description: Optional[app_commands.Range[str, 1, 100]] = None,
     ):
         METRICS.increment("discord_commands.schedule_add")
         if fritz_utils.secret_shaped(prompt) or fritz_utils.secret_shaped(description):
@@ -855,7 +865,7 @@ class FritzCommands(commands.Cog):
             await interaction.response.send_message(
                 f"✅ Schedule `{schedule_id}` created.\n"
                 f"**When:** {schedule_when(made)}\n"
-                f"**Prompt:** {prompt}",
+                f"**Prompt:** {_echo(prompt)}",
                 ephemeral=True,
             )
         except ValueError as e:
@@ -890,7 +900,8 @@ class FritzCommands(commands.Cog):
 
     @schedule.command(name="remove", description="Remove a scheduled task by its ID")
     @app_commands.describe(schedule_id="The schedule ID shown in /schedule list")
-    async def schedule_remove(self, interaction: discord.Interaction, schedule_id: str):
+    async def schedule_remove(self, interaction: discord.Interaction,
+                              schedule_id: app_commands.Range[str, 1, 32]):
         METRICS.increment("discord_commands.schedule_remove")
         if self.schedule_manager is None:
             await interaction.response.send_message("Scheduler is not available.", ephemeral=True)
@@ -1198,7 +1209,8 @@ class FritzCommands(commands.Cog):
 
     @app_commands.command(name="voice", description="Generate audio from text")
     @app_commands.describe(message="The text you want the bot to say")
-    async def voice_slash(self, interaction: discord.Interaction, message: str):
+    async def voice_slash(self, interaction: discord.Interaction,
+                          message: app_commands.Range[str, 1, 1500]):
         if fritz_utils.secret_shaped(message):
             # Before the defer, which is public, so this answer can be
             # private: /voice says its text back to the channel.
@@ -1252,7 +1264,7 @@ class FritzCommands(commands.Cog):
                 interaction.guild.voice_client.play(
                     discord.FFmpegPCMAudio(executable=FFMPEG_PATH, source=output_file)
                 )
-                await interaction.followup.send(f"Playing voice for: '{message}'")
+                await interaction.followup.send(f"Playing voice for: '{_echo(message)}'")
             else:
                 await interaction.followup.send(
                     "You are not connected to a voice channel, uploading as a file...",
@@ -1265,7 +1277,14 @@ class FritzCommands(commands.Cog):
 
     @app_commands.command(name="gen", description="Generate an image based on a prompt")
     @app_commands.describe(prompt="The image description")
-    async def gen_slash(self, interaction: discord.Interaction, prompt: str):
+    async def gen_slash(self, interaction: discord.Interaction, prompt: app_commands.Range[str, 1, 1000]):
+        try:
+            # generate_image asks as well. Here it is before the defer, which
+            # is public, so that the refusal is between him and who asked.
+            image_guard.check(prompt)
+        except image_guard.Refused as e:
+            await interaction.response.send_message(str(e), ephemeral=True)
+            return
         await interaction.response.defer(thinking=True)
         logger.info("Image generation request: %s", prompt)
         try:
@@ -1301,7 +1320,7 @@ class FritzCommands(commands.Cog):
 
     @app_commands.command(name="lore", description="Query the document engine for lore")
     @app_commands.describe(query="The question about the lore")
-    async def lore_slash(self, interaction: discord.Interaction, query: str):
+    async def lore_slash(self, interaction: discord.Interaction, query: app_commands.Range[str, 1, 1000]):
         await interaction.response.defer(thinking=True)
         logger.info("Lore request: %s", query)
         # The first call also triggers document_engine.initialize_vectorstore(),
@@ -1324,7 +1343,9 @@ class FritzCommands(commands.Cog):
 
     # ── Voice channel ─────────────────────────────────────────────────────────
 
+    # In a server alone: there is no voice channel in a DM to join or leave.
     @app_commands.command(name="join", description="Join the voice channel you are currently in")
+    @app_commands.allowed_contexts(guilds=True, dms=False)
     async def join_slash(self, interaction: discord.Interaction):
         METRICS.increment("discord_commands.join")
         # In a DM it is a User, who is never in one.
@@ -1347,6 +1368,7 @@ class FritzCommands(commands.Cog):
                                note="The channel declined my company. It happens.")
 
     @app_commands.command(name="leave", description="Leave the current voice channel")
+    @app_commands.allowed_contexts(guilds=True, dms=False)
     async def leave_slash(self, interaction: discord.Interaction):
         METRICS.increment("discord_commands.leave")
         try:
@@ -1422,7 +1444,7 @@ class FritzCommands(commands.Cog):
         description="(Admin) Register an existing directory as your workspace",
     )
     @app_commands.describe(path="Absolute or ~ path to a directory on the bot host")
-    async def workspace_set(self, interaction: discord.Interaction, path: str):
+    async def workspace_set(self, interaction: discord.Interaction, path: app_commands.Range[str, 1, 260]):
         METRICS.increment("discord_commands.workspace.set")
         if not await _require_admin(interaction):
             return
@@ -1455,7 +1477,8 @@ class FritzCommands(commands.Cog):
         name="tell",
         description="Carry a message to someone in this server, by DM",
         guild_only=True,
-        allowed_contexts=app_commands.AppCommandContext(guild=True),
+        # Laid over the bot's own (main_discord.make_client), which has DMs.
+        allowed_contexts=app_commands.AppCommandContext(guild=True, dm_channel=False),
         allowed_installs=app_commands.AppInstallationType(guild=True),
     )
 
@@ -1729,7 +1752,7 @@ class FritzCommands(commands.Cog):
 
     @relay.command(name="block", description="Refuse messages relayed to you by one particular person")
     @app_commands.describe(who="Someone who has sent you a message through me, or their user ID")
-    async def relay_block(self, interaction: discord.Interaction, who: str):
+    async def relay_block(self, interaction: discord.Interaction, who: app_commands.Range[str, 1, 100]):
         METRICS.increment("discord_commands.relay.block")
         await interaction.response.defer(ephemeral=True, thinking=True)
         me = _identity(interaction)
@@ -1774,7 +1797,7 @@ class FritzCommands(commands.Cog):
 
     @relay.command(name="unblock", description="Let someone send you messages through me again")
     @app_commands.describe(who="One of the people you have blocked, or Everyone")
-    async def relay_unblock(self, interaction: discord.Interaction, who: str):
+    async def relay_unblock(self, interaction: discord.Interaction, who: app_commands.Range[str, 1, 100]):
         METRICS.increment("discord_commands.relay.unblock")
         await interaction.response.defer(ephemeral=True, thinking=True)
         me = _identity(interaction)

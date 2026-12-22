@@ -234,6 +234,55 @@ class TestAPastedKeyIsRefused(unittest.IsolatedAsyncioTestCase):
         self.assertIn("/gw2 register", fritz_utils.GW2_REGISTER_POINTER)
 
 
+class TestWhatIsTypedArrivesWhole(unittest.IsolatedAsyncioTestCase):
+    """Plan 23, R8. Discord's options take several lines since September 2026;
+    and what they hold is said back in a message of at most 2,000."""
+
+    LINES = "one\n\n  two\nthree"
+
+    async def test_schedule_add(self):
+        manager = MagicMock()
+        manager.add_schedule.return_value = "abc12345"
+        cog, interaction = _make_cog(schedule_manager=manager), _fake_interaction("someone")
+        await cog.schedule_add.callback(cog, interaction, every="1h", prompt=self.LINES, description="a\nb")
+        kept = manager.add_schedule.call_args.kwargs
+        self.assertEqual((kept["prompt"], kept["description"]), (self.LINES, "a\nb"))
+        self.assertIn(self.LINES, interaction.response.send_message.await_args.args[0])
+
+    async def test_a_schedule_that_was_made_is_said_to_be(self):
+        """Past the limit the confirmation failed, and he said that the
+        schedule had."""
+        manager = MagicMock()
+        manager.add_schedule.return_value = "abc12345"
+        cog, interaction = _make_cog(schedule_manager=manager), _fake_interaction("someone")
+        await cog.schedule_add.callback(cog, interaction, every="1h" + " " * 98, prompt="x" * 4000)
+        said = interaction.response.send_message.await_args.args[0]
+        self.assertLessEqual(len(said), 2000)
+        self.assertTrue(said.startswith("✅") and said.endswith("x…"))
+        self.assertEqual(len(manager.add_schedule.call_args.kwargs["prompt"]), 4000, "only what is said back is cut")
+
+    async def test_lore_and_gen(self):
+        cog = _make_cog()
+        with unittest.mock.patch("bot_commands.query_documents", return_value="found") as asked:
+            await cog.lore_slash.callback(cog, _fake_interaction("someone"), query=self.LINES)
+        asked.assert_called_once_with(self.LINES)
+        with unittest.mock.patch("bot_commands._render_image", return_value="out.png") as drawn, \
+                unittest.mock.patch("bot_commands.discord.File", MagicMock()):
+            await cog.gen_slash.callback(cog, _fake_interaction("someone"), prompt=self.LINES)
+        drawn.assert_called_once_with(self.LINES)
+
+    async def test_voice(self):
+        cog, interaction = _make_cog(), _fake_interaction("someone")
+        cog.sayer.generate_speech = MagicMock(return_value="out.wav")
+        interaction.guild = MagicMock()          # in a voice channel there
+        for said, back in ((self.LINES, self.LINES), ("y" * 4000, "y" * 1499 + "…")):
+            with unittest.mock.patch("bot_commands.ask_stuff", return_value={"text": "spoken"}) as asked, \
+                    unittest.mock.patch("bot_commands.discord.FFmpegPCMAudio", MagicMock()):
+                await cog.voice_slash.callback(cog, interaction, message=said)
+            self.assertEqual(asked.call_args.args[0], said)
+            self.assertEqual(interaction.followup.send.await_args.args[0], f"Playing voice for: '{back}'")
+
+
 class TestScheduleRemoveOpenToAll(unittest.IsolatedAsyncioTestCase):
     """Phase 7c: any user can remove their own schedules. The scheduler
     enforces per-user ownership via remove_schedule's PermissionError."""

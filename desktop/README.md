@@ -515,7 +515,8 @@ runs his brain, as one you run has those in its `.env` and its own folder;
   checked with Discord, with *Message Content Intent* on, before it is kept,
   and is only given to the brain, in its environment. Discord says whose the
   bot is, so the step asks *Is that you?*, and for your account's number only
-  if it isn't. With one, the brain runs
+  if it isn't. While the bot's *Public Bot* setting is on, Settings › Discord
+  says that anyone can add him to a server. With a bot, the brain runs
   `main_discord.py` and not `main_local.py`. Your Discord account becomes its
   `ROOT_USER`, and this desk is linked to it in `IDENTITY_LINKS`. What it had
   kept for the desk before is moved to you the next time it starts, after a

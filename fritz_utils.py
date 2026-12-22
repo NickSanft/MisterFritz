@@ -825,6 +825,23 @@ ADMIN_USERS: frozenset[str] = frozenset(
 )
 
 
+def _discord_ids(name: str) -> frozenset[int]:
+    """The setting `name`, as Discord numbers with commas between them. What
+    is none is a ValueError at start, as a mistyped number is: left out, the
+    server it was meant for would be one he leaves."""
+    given = [part.strip() for part in os.environ.get(name, "").split(",") if part.strip()]
+    for part in given:
+        if not re.fullmatch(r"[0-9]{15,20}", part):
+            raise ValueError(f"{name} has {part!r}: it takes Discord server IDs, of 15 to 20 digits, with commas "
+                             "between them")
+    return frozenset(map(int, given))
+
+
+# The Discord servers he stays in (discord_servers). Unset, every one he is
+# added to.
+DISCORD_ALLOWED_GUILDS: frozenset[int] = _discord_ids("DISCORD_ALLOWED_GUILDS")
+
+
 # ---------------------------------------------------------------------------
 # Identity
 # ---------------------------------------------------------------------------

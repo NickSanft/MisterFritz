@@ -251,7 +251,7 @@ class TestIdentityRecordedOnlyForRealTurns(unittest.TestCase):
                / "main_discord.py").read_text(encoding="utf-8")
         body = src.split("async def on_message(", 1)[1]
         self_guard = body.index("ctx.author == client.user")
-        mention_guard = body.index("client.user.mentioned_in(ctx)")
+        mention_guard = body.index("not _addressed(ctx)")
         record = body.index("identity_store.record(")
         self.assertGreater(record, self_guard,
                            "identity_store.record runs before the self-check — "
@@ -378,6 +378,9 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
         installed = patch.object(main_discord.relay_router, "ensure_installed", MagicMock())
         installed.start()
         self.addCleanup(installed.stop)
+        look = patch.object(main_discord.discord_servers, "look", AsyncMock())
+        self.looked = look.start()
+        self.addCleanup(look.stop)
 
     def _loading_tts(self, outcome):
         """Patch the one run_blocking call on_ready makes - the TTS load."""
@@ -393,6 +396,7 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
         self.client.add_cog.assert_awaited_once_with(self.cog)
         self.assertIs(self.client.tree.on_error, main_discord.handle_tree_error)
         self.client.tree.sync.assert_awaited_once()
+        self.looked.assert_awaited_once_with(self.client)
 
 
 class TestTheGuildWars2Cog(OnReadyCase):
@@ -816,6 +820,7 @@ class TestAVoiceNoteThatCouldNotBeReadSaysSo(unittest.IsolatedAsyncioTestCase):
         ctx.channel.send = AsyncMock()
         ctx.channel.typing = MagicMock()
         ctx.guild = None
+        ctx.mentions = [MagicMock(id=1)]
         attachment = MagicMock()
         attachment.content_type = "audio/ogg"
         attachment.filename = "voice.ogg"
@@ -826,12 +831,10 @@ class TestAVoiceNoteThatCouldNotBeReadSaysSo(unittest.IsolatedAsyncioTestCase):
 
     @staticmethod
     def _client():
-        """on_message needs a bot user: a guild message is only for Fritz
-        if client.user is mentioned in it, and client.user is None outside a
-        live gateway connection."""
+        """on_message needs a bot user, whom _message mentions: client.user
+        is None outside a live gateway connection."""
         client = MagicMock()
-        client.user = MagicMock()
-        client.user.mentioned_in = MagicMock(return_value=True)
+        client.user = MagicMock(id=1)
         client.get_command = MagicMock(return_value=None)
         return client
 
@@ -924,6 +927,7 @@ class TestAGuildMessageHoldingAKey(unittest.IsolatedAsyncioTestCase):
         ctx.channel.permissions_for = MagicMock(
             return_value=MagicMock(manage_messages=may_delete))
         ctx.guild = MagicMock() if guild else None
+        ctx.mentions = [MagicMock(id=1)]
         ctx.delete = AsyncMock(side_effect=delete_fails)
         ctx.attachments = []
         return ctx

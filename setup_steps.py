@@ -291,8 +291,9 @@ def _owner(application: dict) -> dict | None:
 
 
 def discord(token: str) -> dict:
-    """Ask Discord whose token this is: the bot, the person who owns it, and
-    whether the Message Content Intent is on (without it, he can't connect)."""
+    """Ask Discord whose token this is: the bot, the person who owns it,
+    whether the Message Content Intent is on (without it, he can't connect),
+    and whether anyone can add the bot to a server (its Public Bot setting)."""
     token = token.strip() if isinstance(token, str) else ""
     # Nothing else may reach a header: Python's refusal would quote it.
     if not re.fullmatch(r"[\w.=-]+", token, re.ASCII):
@@ -305,7 +306,8 @@ def discord(token: str) -> dict:
         return {"bot": str((said.get("bot") or {}).get("username") or said["name"]),
                 "application_id": str(said["id"]),
                 "owner": _owner(said),
-                "message_content": bool(int(said.get("flags") or 0) & _MESSAGE_CONTENT)}
+                "message_content": bool(int(said.get("flags") or 0) & _MESSAGE_CONTENT),
+                "public": said.get("bot_public") is True}
     except urllib.error.HTTPError as e:
         if e.code == 401:
             raise Failed("refused", "Discord refused the token. Copy it again from the Bot page: "

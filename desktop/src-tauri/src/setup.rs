@@ -187,8 +187,8 @@ pub struct Owner {
     pub name: String,
 }
 
-/// What Discord says of a token: the bot, whose it is, and whether it may
-/// read what is written to it. Read in the step's names, told in the page's.
+/// What Discord says of a token: the bot, whose it is, whether it may read
+/// what is written to it, and whether anyone can add it to a server. Read in the step's names, told in the page's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all(serialize = "camelCase"))]
 pub struct Bot {
@@ -196,6 +196,10 @@ pub struct Bot {
     pub application_id: String,
     pub owner: Option<Owner>,
     pub message_content: bool,
+    /// Anyone can add it to a server: its Public Bot setting is on. Not said
+    /// by a brain from before it was asked.
+    #[serde(default)]
+    pub public: bool,
 }
 
 /// The token Discord was asked about last, if it knew it.
@@ -1668,6 +1672,10 @@ mod tests {
             serde_json::to_value(v).unwrap()
         }
         let fritz: Bot = read(bot(true)).unwrap();
+        assert!(!fritz.public, "a brain from before it was asked");
+        let mut anyones = bot(true);
+        anyones["public"] = json!(true);
+        assert!(read::<Bot>(anyones).unwrap().public);
         let fresh = Status {
             card: None,
             advised: Mind::Small,

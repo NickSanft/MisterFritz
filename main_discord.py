@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import logging
 import os
 import sys
@@ -16,6 +17,7 @@ from admin_panel import start_admin_panel
 from bot_adapters import fritz_error, run_blocking, split_into_chunks  # noqa: F401 — split_into_chunks re-exported for tests
 from bot_commands import FritzCommands, GW2Commands, handle_tree_error
 import brain_lock
+import discord_servers
 import discord_voice
 import fritz_utils
 import google_mcp
@@ -286,11 +288,40 @@ async def _refuse_pasted_key(ctx) -> None:
 
 
 command_prefix = "$"
-intents = discord.Intents.default()
-intents.message_content = True
-# No help command: there are no prefix commands for it to list, and its
-# "No command called ..." said back whatever followed $help, a key included.
-client = commands.Bot(command_prefix=command_prefix, intents=intents, help_command=None)
+
+
+def make_client() -> commands.Bot:
+    """The bot, with what holds for all he says and every command he has
+    (plan 23, D2)."""
+    return commands.Bot(
+        command_prefix=command_prefix,
+        # The events he uses, and no others. One that is missing fails without
+        # a word, so a feature that needs another adds it here, and to
+        # tests/test_discord_client.py, which says what each is for.
+        intents=discord.Intents(guilds=True, guild_messages=True, dm_messages=True, message_content=True,
+                                voice_states=True),
+        # He looks nothing up in the last thousand messages of every channel
+        # he can read, so they aren't kept in memory.
+        max_messages=None,
+        # No help command: there are no prefix commands for it to list, and
+        # its "No command called ..." said back whatever followed $help, a key
+        # included.
+        help_command=None,
+        # Discord pings whoever a message names. His hold what a model wrote,
+        # which may be what a web page or the person asking had it write; so
+        # none of them pings anyone, unless the send itself says whom.
+        allowed_mentions=discord.AllowedMentions.none(),
+        # His commands are there in a server he was added to and in a DM with
+        # him. A command that says neither follows an account he was installed
+        # to into any server, if the bot's page allows that. What a command
+        # says of its own is laid over these, so one for a DM alone has to
+        # say that it isn't for servers.
+        allowed_installs=discord.app_commands.AppInstallationType(guild=True, user=False),
+        allowed_contexts=discord.app_commands.AppCommandContext(guild=True, dm_channel=True, private_channel=False),
+    )
+
+
+client = make_client()
 
 # The relayed DM's buttons. Registered HERE, at import, and not beside add_cog
 # in on_ready as plan 12 first said. on_ready loads TTS (~17 s) before add_cog,
@@ -435,6 +466,7 @@ async def on_ready():
     # must skip commands that have their own handler - discord.py calls both.
     client.tree.on_error = handle_tree_error
     logger.info("Logged in as %s", client.user)
+    await discord_servers.look(client)
     # Deliberately NOT guarded to once per process. The command set does not
     # change across reconnects, so this is usually redundant work, but it is
     # also the only step that repairs a first sync which failed — and before
@@ -446,6 +478,11 @@ async def on_ready():
         print(f"Synced {len(synced)} command(s)")
     except Exception as e:
         print(f"Failed to sync commands: {e}")
+
+
+@client.event
+async def on_guild_join(guild):
+    await discord_servers.joined(client, guild)
 
 
 async def relay_housekeeping(schedule_manager) -> None:
@@ -525,6 +562,33 @@ def make_streaming_callback(handler, loop, min_interval=None):
     return streaming_callback
 
 
+def _addressed(ctx) -> bool:
+    """Whether a message in a server is to him: it mentions him (a reply that
+    pings him does), or the role Discord gave him there, which it offers
+    beside his name. Not discord.py's mentioned_in, which says so of every
+    @everyone and @here as well: each announcement was then a turn, and its
+    author in the identity roster."""
+    if any(user.id == client.user.id for user in ctx.mentions):
+        return True
+    his = ctx.guild.self_role if ctx.guild is not None else None
+    # Its words as well: whether Discord counts it as mentioned, for someone
+    # who may not ping that role, its docs don't say.
+    return his is not None and (any(role.id == his.id for role in ctx.role_mentions)
+                                or his.id in ctx.raw_role_mentions)
+
+
+@contextlib.asynccontextmanager
+async def _typing(channel):
+    """He is seen typing in `channel` meanwhile. Where Discord won't have it,
+    what he does goes on without."""
+    async with contextlib.AsyncExitStack() as shown:
+        try:
+            await shown.enter_async_context(channel.typing())
+        except _DISCORD_AWAY as e:
+            logger.warning("He couldn't be shown typing: %s", type(e).__name__)
+        yield
+
+
 @client.event
 async def on_message(ctx):
     # THE IDENTITY BOUNDARY. Everything downstream keys off `user_id`, which is
@@ -572,7 +636,7 @@ async def on_message(ctx):
         if await relay_router.try_route_reply(client, ctx):
             METRICS.increment("relay.replies_routed")
             return
-    elif not client.user.mentioned_in(ctx):
+    elif not _addressed(ctx):
         return
 
     # Recorded AFTER the early returns, not before. Above the self-check this
@@ -606,45 +670,48 @@ async def on_message(ctx):
     source = MessageSource.DISCORD_TEXT
     if ctx.attachments:
         logger.info("Processing %d attachment(s) for %s", len(ctx.attachments), request_id)
-        for attachment in ctx.attachments:
-            if attachment.content_type and attachment.content_type.startswith('image/'):
-                source = MessageSource.DISCORD_TEXT_AND_IMAGE
-                try:
-                    os.makedirs("temp_images", exist_ok=True)
-                    file_path = os.path.join("temp_images", f"{safe_user_token(user_id)}_{attachment.id}_{attachment.filename}")
-                    await attachment.save(file_path)
-                    user_image_paths.append(file_path)
-                    logger.info("Saved image %s for %s", file_path, request_id)
-                except Exception as e:
-                    METRICS.record_error("attachment_save", e)
-                    logger.warning("Error saving image attachment: %s", e)
-            elif attachment.content_type and attachment.content_type.startswith('audio/'):
-                # The image branch above already had this try/except; without
-                # it a save or transcription failure escaped on_message
-                # entirely and the user got no reply at all.
-                try:
-                    os.makedirs("temp_audio", exist_ok=True)
-                    file_path = os.path.join("temp_audio", f"{safe_user_token(user_id)}_{attachment.id}_{attachment.filename}")
-                    await attachment.save(file_path)
-                    temp_audio_paths.append(file_path)
-                    logger.info("Saved audio %s for %s", file_path, request_id)
-                    had_audio = True
-                    heard = await speech_to_text(file_path)
-                    if heard is None:
-                        voice_failed = True
-                    elif heard:
-                        # Keep the first clip that actually said something, so
-                        # one unreadable attachment cannot mask a good one.
-                        voice_text = voice_text or heard
-                    if voice_text and not message_clean:
-                        message_clean = voice_text
-                    # How much at INFO, the words only at DEBUG (as stt's
-                    # own): they are the speaker's, and may ask for his mail.
-                    logger.info("Voice text: %s", "unreadable" if heard is None else f"{len(heard)} characters")
-                    logger.debug("Voice text: %r", heard)
-                except Exception as e:
-                    METRICS.record_error("attachment_audio", e)
-                    logger.warning("Error handling audio attachment: %s", e)
+        # Fetched and listened to before anything is said: a long voice note
+        # was met with silence until then.
+        async with _typing(ctx.channel):
+            for attachment in ctx.attachments:
+                if attachment.content_type and attachment.content_type.startswith('image/'):
+                    source = MessageSource.DISCORD_TEXT_AND_IMAGE
+                    try:
+                        os.makedirs("temp_images", exist_ok=True)
+                        file_path = os.path.join("temp_images", f"{safe_user_token(user_id)}_{attachment.id}_{attachment.filename}")
+                        await attachment.save(file_path)
+                        user_image_paths.append(file_path)
+                        logger.info("Saved image %s for %s", file_path, request_id)
+                    except Exception as e:
+                        METRICS.record_error("attachment_save", e)
+                        logger.warning("Error saving image attachment: %s", e)
+                elif attachment.content_type and attachment.content_type.startswith('audio/'):
+                    # The image branch above already had this try/except; without
+                    # it a save or transcription failure escaped on_message
+                    # entirely and the user got no reply at all.
+                    try:
+                        os.makedirs("temp_audio", exist_ok=True)
+                        file_path = os.path.join("temp_audio", f"{safe_user_token(user_id)}_{attachment.id}_{attachment.filename}")
+                        await attachment.save(file_path)
+                        temp_audio_paths.append(file_path)
+                        logger.info("Saved audio %s for %s", file_path, request_id)
+                        had_audio = True
+                        heard = await speech_to_text(file_path)
+                        if heard is None:
+                            voice_failed = True
+                        elif heard:
+                            # Keep the first clip that actually said something, so
+                            # one unreadable attachment cannot mask a good one.
+                            voice_text = voice_text or heard
+                        if voice_text and not message_clean:
+                            message_clean = voice_text
+                        # How much at INFO, the words only at DEBUG (as stt's
+                        # own): they are the speaker's, and may ask for his mail.
+                        logger.info("Voice text: %s", "unreadable" if heard is None else f"{len(heard)} characters")
+                        logger.debug("Voice text: %r", heard)
+                    except Exception as e:
+                        METRICS.record_error("attachment_audio", e)
+                        logger.warning("Error handling audio attachment: %s", e)
 
     # A voice note that IS the message, and could not be read, is the only
     # thing there is to answer. message_clean was left as None or "" here and
@@ -770,6 +837,7 @@ async def _log_in(token: str) -> None:
     while True:
         try:
             await client.login(token)
+            discord_servers.warn_if_public(client)
             return
         except _DISCORD_AWAY as e:
             logger.warning("Discord can't be reached (%s: %s). Everything else is up; trying again in %d s.",

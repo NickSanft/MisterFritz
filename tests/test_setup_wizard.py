@@ -191,6 +191,12 @@ class TestTheDiscordBot(WizardCase):
         self.gather(None, answers, prompts=["new"], confirms=[True, True, True])
         self.assertEqual([c.args for c in self.discord.call_args_list], [("new",)] * 4)
 
+    def test_a_bot_anyone_can_add_is_said_so(self):
+        self.gather(None, [{**BOT, "public": True}], prompts=["new"])
+        self.assertIn("Public Bot", self.warn.call_args.args[0])
+        self.gather(None, [{**BOT, "public": False}], prompts=["new"])
+        self.warn.assert_not_called()
+
     def test_a_token_reset_while_they_turn_it_on_is_asked_for_again(self):
         """Both are on the same page, and the dead one was kept."""
         self.assertEqual(self.gather(None, [INTENT_OFF, _failed("refused"), BOT], confirms=[True], prompts=["a", "b"]),

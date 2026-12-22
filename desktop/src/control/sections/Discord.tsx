@@ -335,6 +335,28 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
             Invite him
           </Act>
         </Row>
+        {/* Once nothing worse is said of his bot. */}
+        <Show when={his()?.messageContent && his()!.public && !failed()}>
+          <Row
+            title="Anyone can add him to a server"
+            desc="And use him there, on this PC. To keep that to yourself, turn off Public Bot on Discord's page: it's under Bot. You can still add him."
+            failed={refused.said("discordApplications")}
+          >
+            <div class="row-line">
+              <Act class="btn btn-secondary" onClick={() => void open("discordApplications")}>
+                Open
+              </Act>
+              <Act
+                class="btn btn-secondary"
+                aria-busy={busy() || undefined}
+                // Off, the row goes, and takes the focus with it.
+                onClick={() => void ask().then(() => (failed() || !his()?.public) && on(kept))}
+              >
+                Check again
+              </Act>
+            </div>
+          </Row>
+        </Show>
         <Row
           title={his() ? `${his()!.bot} is his bot` : "He has a bot on Discord"}
           desc={

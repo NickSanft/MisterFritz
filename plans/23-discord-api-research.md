@@ -306,6 +306,21 @@ push-to-talk without anyone listening to the room. Opt in per `/join`.
 
 ### B. Nobody summoned or pinged by accident
 
+> **D2 built 2026-12-22:** R2, R3, R5, R6, R8, R13, R17 and R39
+> (`main_discord.make_client`, `discord_servers.py`, `image_guard.py`). Not
+> tried on Discord, nor any picture made. Where it differs from the text:
+> - **R5.** A command's own contexts are laid over the bot's, so with a default
+>   set `/tell` would have been offered in DMs too, and *Block this sender* in
+>   servers. Each says now where it isn't.
+> - **R6.** A server he was added to while he was off is not told of, unless
+>   `DISCORD_ALLOWED_GUILDS` is set: then he says so and leaves it as he logs
+>   in. The log lists every server with its id at each start. A list with none
+>   of his servers in it is taken for a mistake, and he leaves none.
+> - **R39.** A negative prompt had next to no effect on a short prompt:
+>   `encode_prompt_xl` cuts it to the prompt's own length, three words of it
+>   for "a cat". Prompts that fit in 77 tokens go through the pipeline's own
+>   encoding now. The words refused are English ones.
+
 **R2 ✔ A client-wide `allowed_mentions` default** (XS). Without
 `allowed_mentions`, Discord parses every mention in a message's content, on
 sends and on edits alike (`resources/message.mdx` § Allowed Mentions, § Edit

@@ -144,12 +144,13 @@ class TestARoutedReplyStopsDead(OnMessageTestCase):
         """Relayed messages only ever arrive in DMs."""
         router = AsyncMock(return_value=True)
         # A stand-in client: the real one has user=None without a gateway, and
-        # the guild path needs client.user.mentioned_in.
+        # a message in a server has to mention it.
         fake_client = MagicMock()
-        fake_client.user.mentioned_in = MagicMock(return_value=True)
+        fake_client.user.id = 1
         with patch.object(main_discord.relay_router, "try_route_reply", router), \
              patch.object(main_discord, "client", fake_client):
             ctx = _dm("hello")
+            ctx.mentions = [MagicMock(id=1)]
             ctx.channel = MagicMock(spec=discord.TextChannel)
             ctx.channel.id = 5
             ctx.channel.send = AsyncMock(return_value=MagicMock(edit=AsyncMock()))
@@ -172,7 +173,7 @@ class TestTheHookSitsWhereItMust(unittest.TestCase):
         self_guard = body.index("ctx.author == client.user")
         prefix_guard = body.index("ctx.content.startswith(command_prefix)")
         hook = body.index("relay_router.try_route_reply")
-        mention_guard = body.index("client.user.mentioned_in(ctx)")
+        mention_guard = body.index("not _addressed(ctx)")
         record = body.index("identity_store.record(")
         counter = body.index('METRICS.increment("discord_messages")')
         placeholder = body.index("thinking...")
