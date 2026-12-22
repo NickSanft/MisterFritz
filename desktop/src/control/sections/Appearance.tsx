@@ -8,7 +8,7 @@ import type { JSX } from "solid-js";
 import { Segmented, type SegmentedOption } from "../../divora/components/Segmented";
 import { Toggle } from "../../divora/components/Toggle";
 import { MOTION_LEVELS, motionLevel, type MotionLevel } from "../../divora/theme";
-import type { Theme } from "../../shared/settings";
+import type { Theme, WordsStay } from "../../shared/settings";
 import { Row, Section } from "../layout";
 
 const THEMES: SegmentedOption<Theme["theme"]>[] = [
@@ -30,6 +30,24 @@ const MOTIONS: SegmentedOption<MotionLevel>[] = [
   { value: "ambient", label: "Ambient" },
   { value: "rich", label: "Rich" },
 ];
+const WORDS: SegmentedOption<WordsStay>[] = [
+  { value: "briefly", label: "Briefly" },
+  { value: "longer", label: "Longer" },
+  { value: "untilCleared", label: "Until I clear them" },
+];
+
+/** What the His words stay row says each choice does (motion.ts
+ * `holdMs`; plan 22, R14). */
+export function wordsLine(stay: WordsStay): string {
+  switch (stay) {
+    case "briefly":
+      return "A reply stays 6 to 30 seconds, by its length, then fades.";
+    case "longer":
+      return "Three times as long: 18 seconds to a minute and a half.";
+    case "untilCleared":
+      return "Until you ask him again or choose Never mind (his menu, or Esc in an empty box). A reminder still comes.";
+  }
+}
 
 /** What the motion row says: what the level does, or that Windows has him
  * keeping still whatever it is. */
@@ -116,6 +134,15 @@ export function Appearance(props: AppearanceProps): JSX.Element {
           on={t()?.motionUser ?? false}
           disabled={off()}
           onChange={(on) => props.set("theme.motionUser", on)}
+        />
+      </Row>
+      <Row title="His words stay" desc={wordsLine(t()?.wordsStay ?? "briefly")}>
+        <Segmented
+          ariaLabel="His words stay"
+          options={WORDS}
+          value={t()?.wordsStay ?? "briefly"}
+          disabled={off()}
+          onChange={(v) => props.set("theme.wordsStay", v)}
         />
       </Row>
       <Row

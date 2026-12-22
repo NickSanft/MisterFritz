@@ -4,7 +4,8 @@ import { fireEvent, render, within } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
 import { parseTheme, type Theme } from "../../shared/settings";
 import { wearTheme } from "../wear";
-import { Appearance, motionLine } from "./Appearance";
+import { HOLD_MAX_MS, HOLD_MS, LONGER } from "../../shared/motion";
+import { Appearance, motionLine, wordsLine } from "./Appearance";
 
 const DEFAULTS: Theme = parseTheme(fixture.themeDefaults)!;
 const theme = (more: Partial<Theme> = {}): Theme => ({ ...DEFAULTS, ...more });
@@ -38,6 +39,7 @@ describe("Settings › Appearance", () => {
     expect(picked(view, "Colour mood")).toBe("Ink + candle");
     expect(picked(view, "Accent")).toBe("Brand");
     expect(picked(view, "Motion")).toBe("Ambient");
+    expect(picked(view, "His words stay")).toBe("Briefly");
     expect(view.getByRole("switch", { name: "Parchment grain" })).toHaveAttribute("aria-checked", "true");
     expect(view.getByRole("switch", { name: "Keep his motion when Windows asks for less" }))
       .toHaveAttribute("aria-checked", "false");
@@ -47,6 +49,7 @@ describe("Settings › Appearance", () => {
     expect(picked(other.view, "Colour mood")).toBe("Midnight");
     expect(picked(other.view, "Accent")).toBe("Ember");
     expect(picked(other.view, "Motion")).toBe("Rich");
+    expect(picked(other.view, "His words stay")).toBe("Briefly");
     expect(other.view.getByRole("switch", { name: "Parchment grain" })).toHaveAttribute("aria-checked", "false");
     expect(other.view.getByRole("switch", { name: "Keep his motion when Windows asks for less" }))
       .toHaveAttribute("aria-checked", "true");
@@ -94,6 +97,8 @@ describe("Settings › Appearance", () => {
     fireEvent.click(view.getByRole("radio", { name: "Rich" }));
     fireEvent.click(view.getByRole("radio", { name: "Functional" }));
     fireEvent.click(view.getByRole("switch", { name: "Keep his motion when Windows asks for less" }));
+    fireEvent.click(view.getByRole("radio", { name: "Until I clear them" }));
+    fireEvent.click(view.getByRole("radio", { name: "Longer" }));
     fireEvent.click(view.getByRole("switch", { name: "Parchment grain" }));
     expect(set.mock.calls).toEqual([
       ["theme.theme", "light"],
@@ -105,6 +110,8 @@ describe("Settings › Appearance", () => {
       ["theme.motion", fixture.motionLevels.rich],
       ["theme.motion", fixture.motionLevels.functional],
       ["theme.motionUser", true],
+      ["theme.wordsStay", "untilCleared"],
+      ["theme.wordsStay", "longer"],
       ["theme.grain", false],
     ]);
   });
@@ -147,6 +154,28 @@ describe("Settings › Appearance", () => {
     const free = mount(theme({ motion: 1 }), false);
     expect(motionRow(free.view)).toContain("He sways freely.");
     expect(free.view.container.textContent).not.toContain("right now");
+  });
+
+  /** His words stay (plan 22, R14): each choice as the settings say it,
+   * and what it does, in the bubble's own numbers. */
+  it("shows how long his words stay, and says what each choice does", () => {
+    const row = (v: ReturnType<typeof render>) => v.getByRole("radiogroup", { name: "His words stay" }).closest(".row")!.textContent!;
+    for (const [stay, label] of [["briefly", "Briefly"], ["longer", "Longer"], ["untilCleared", "Until I clear them"]] as const) {
+      const { view } = mount(theme({ wordsStay: stay }));
+      expect(picked(view, "His words stay")).toBe(label);
+      expect(row(view)).toContain(wordsLine(stay));
+      view.unmount();
+    }
+    expect(wordsLine("briefly")).toContain(`${HOLD_MS / 1000} to ${HOLD_MAX_MS / 1000} seconds`);
+    expect(wordsLine("longer")).toContain(`${(HOLD_MS * LONGER) / 1000} seconds to a minute and a half`);
+    expect(HOLD_MAX_MS * LONGER).toBe(90_000);
+    expect(wordsLine("longer")).toMatch(/^Three times/);
+    expect(LONGER).toBe(3);
+    expect(wordsLine("untilCleared")).toContain("Never mind");
+    expect(wordsLine("untilCleared")).toContain("A reminder still comes.");
+    // Before the settings: Briefly, waiting.
+    const none = mount(null);
+    expect(row(none.view)).toContain(wordsLine("briefly"));
   });
 
   it("says what each level does", () => {

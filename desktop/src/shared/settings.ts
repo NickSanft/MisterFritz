@@ -12,6 +12,10 @@ export const GET_SETTINGS_CMD = "get_settings";
 export type ThemeName = "dark" | "light";
 export type Mood = "ink" | "dusk" | "midnight";
 export type Accent = "brand" | "abyssal" | "ember";
+/** How long a finished reply stays in his bubble (plan 22, R14): as long
+ * as it needs to be read, three times that, or until cleared (motion.ts
+ * `holdMs`). */
+export type WordsStay = "briefly" | "longer" | "untilCleared";
 
 /** `settings.theme`. Plan 14 § 7 Q9's defaults are the shell's
  * (`Theme::default`), pinned to wire.fixture.json's `themeDefaults`. */
@@ -25,11 +29,15 @@ export interface Theme {
   grain: boolean;
   /** Keep his motion when Windows asks for less. */
   motionUser: boolean;
+  /** Settings › Appearance › His words stay. */
+  wordsStay: WordsStay;
 }
 
 const THEMES: readonly ThemeName[] = ["dark", "light"];
 const MOODS: readonly Mood[] = ["ink", "dusk", "midnight"];
 const ACCENTS: readonly Accent[] = ["brand", "abyssal", "ember"];
+/** `theme.wordsStay`'s choices, the shell's `WORDS_STAY`. */
+export const WORDS_STAY: readonly WordsStay[] = ["briefly", "longer", "untilCleared"];
 
 function obj(v: unknown): Record<string, unknown> | null {
   return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
@@ -64,6 +72,7 @@ export function parseTheme(v: unknown): Theme | null {
   if (!ACCENTS.includes(t.accent as Accent)) return null;
   if (typeof t.motion !== "number" || !(t.motion >= 0 && t.motion <= 1)) return null;
   if (typeof t.grain !== "boolean" || typeof t.motionUser !== "boolean") return null;
+  if (!WORDS_STAY.includes(t.wordsStay as WordsStay)) return null;
   return {
     theme: t.theme as ThemeName,
     mood: t.mood as Mood,
@@ -71,5 +80,6 @@ export function parseTheme(v: unknown): Theme | null {
     motion: t.motion,
     grain: t.grain,
     motionUser: t.motionUser,
+    wordsStay: t.wordsStay as WordsStay,
   };
 }

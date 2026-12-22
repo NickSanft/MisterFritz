@@ -168,9 +168,10 @@ nothing of him flashes at the card before he is there.
 
 A reminder that fires while the desk is connected shows in his bubble too, as
 well as wherever else it goes, with a look at his watch. He never says it
-aloud, so it stays up for half a minute. It waits for the answer he is giving,
-and for that to have been up long enough to read
-(`src/avatar/reminders.ts`); and while he is hidden, under a fullscreen app or
+aloud, so it stays up for half a minute (a minute and a half at *His words
+stay: Longer*, until you clear it at *Until I clear them*). It waits for the
+answer he is giving, and for that to have been up long enough to read, but
+no more than 100 seconds for a bubble held up (`src/avatar/reminders.ts`); and while he is hidden, under a fullscreen app or
 behind the lock screen, it waits until he is back, and then says when it came.
 One you talk over in its first three seconds comes back after. Of one that
 repeats, only the newest waits. Those still waiting when the desk is closed are
@@ -778,7 +779,14 @@ and the brain's last word on the reply replaces what streamed. It holds 6
 seconds, or longer for a long reply (50 ms a character, at most 30
 seconds), and longer while the cursor is over his window (only while his
 eyes follow the cursor: otherwise the app hears nothing of it), then
-fades. A turn that fails shows his apology; asking again while he answers
+fades. Settings › Appearance › *His words stay* (`theme.wordsStay`) sets
+that hold: *Briefly* is the one just described, *Longer* three times it
+(18 seconds to a minute and a half), and *Until I clear them* keeps the
+finished bubble up until you ask him again or choose *Never mind* (his
+menu, or Esc in an empty box), or a reminder takes its place. A change
+counts at once, for a bubble already up too, but the tour's lines keep
+their own pace. While words are kept up he keeps to them, as while the
+cursor is over him: his habits wait (plan 22, R14). A turn that fails shows his apology; asking again while he answers
 stops the first reply. Pictures aren't shown in the bubble yet: it says
 how many came. With no motion, the bubble only fades in and out, and he
 doesn't glance or tilt. While he is hidden (the tray, the hotkey, or a

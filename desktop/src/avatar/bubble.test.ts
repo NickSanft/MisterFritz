@@ -9,8 +9,9 @@ import { describe, expect, it } from "vitest";
 import { COMBOS, contrast, token } from "../shared/testContrast";
 import {
   CROSSFADE_MS, FADE_MS, HOLD_MAX_MS, HOLD_MS, MATERIALISE_BLUR_FROM_PX, MATERIALISE_MS, MATERIALISE_SCALE_FROM,
-  easeOutCubic, holdMs, opacityMs, smoothstep, transformMs,
+  LONGER, easeOutCubic, holdMs, opacityMs, smoothstep, transformMs,
 } from "../shared/motion";
+import type { WordsStay } from "../shared/settings";
 import {
   BUBBLE_MAX_WIDTH, BubbleClock, CROWN_CLEARANCE_M, EDGE, FALLBACK_HEIGHT, GAP, HEAD_CLEARANCE_M, HIDDEN, MIN_BAND, TAIL_DEPTH,
   anchorAbove, charCount, layout, plainText, type Envelope,
@@ -25,11 +26,14 @@ function frames(clock: BubbleClock, ms: number, motion: number, hovered = false)
   return out;
 }
 
-/** The ms from the first frame until `pred` holds. */
-function until(clock: BubbleClock, motion: number, pred: (e: Envelope) => boolean, hovered = false, limit = 60_000): number {
+/** The ms from the first frame until `pred` holds, his words staying as
+ * `stay` says. */
+function until(
+  clock: BubbleClock, motion: number, pred: (e: Envelope) => boolean, hovered = false, limit = 60_000, stay?: WordsStay,
+): number {
   let t = 0;
   for (; t < limit; t += FRAME) {
-    if (pred(clock.tick(FRAME, hovered, motion))) return t + FRAME;
+    if (pred(clock.tick(FRAME, hovered, motion, stay))) return t + FRAME;
   }
   return Number.POSITIVE_INFINITY;
 }
@@ -54,6 +58,23 @@ describe("the motion spec", () => {
     expect(holdMs(200)).toBe(10_000);
     expect(holdMs(100_000)).toBe(HOLD_MAX_MS);
     expect(holdMs(Number.NaN)).toBe(HOLD_MS);
+    expect(holdMs(200, "briefly")).toBe(10_000);
+  });
+
+  /** His words stay (plan 22, R14): Longer, three times Briefly; Until I
+   * clear them, for ever, which turns the time limit off (WCAG 2.2.1). */
+  it("holds three times as long at Longer, and for ever until cleared", () => {
+    expect(LONGER).toBe(3);
+    expect(holdMs(0, "longer")).toBe(18_000);
+    expect(holdMs(200, "longer")).toBe(30_000);
+    expect(holdMs(100_000, "longer")).toBe(90_000);
+    expect(holdMs(Number.NaN, "longer")).toBe(18_000);
+    for (const chars of [0, 200, 100_000, Number.NaN]) expect(holdMs(chars, "untilCleared")).toBe(Infinity);
+    // A reminder's least, three times as long too.
+    expect(holdMs(20, "briefly", 30_000)).toBe(30_000);
+    expect(holdMs(20, "longer", 30_000)).toBe(90_000);
+    expect(holdMs(1000, "briefly", 10_000)).toBe(30_000);
+    expect(holdMs(20, "untilCleared", 30_000)).toBe(Infinity);
   });
 
   it("eases from 0 to 1, never past", () => {
@@ -214,6 +235,46 @@ describe("the bubble's clock", () => {
     frames(c, 500, 1);
     c.end(400);
     expect(until(c, 1, (e) => e.opacity < 1)).toBeGreaterThanOrEqual(holdMs(400));
+  });
+
+  it("holds as his words stay, a change counting at once", () => {
+    const up = (least = 0) => {
+      const c = new BubbleClock();
+      c.show();
+      frames(c, 500, 1);
+      c.end(0, least);
+      return c;
+    };
+    // Longer: three times Briefly's.
+    const left = until(up(), 1, (e) => e.opacity < 1, false, 60_000, "longer");
+    expect(left).toBeGreaterThanOrEqual(18_000 - FRAME);
+    expect(left).toBeLessThan(18_000 + 3 * FRAME);
+    // Until cleared: an hour, and still up, a reminder's too.
+    for (const least of [0, 30_000]) {
+      const c = up(least);
+      for (let i = 0; i < 60; i++) expect(c.tick(60_000, false, 1, "untilCleared").opacity).toBe(1);
+      expect(c.standing).toBe(true);
+      expect(c.moving).toBe(false);
+      // Briefly again: the hour is past its hold, so it fades now.
+      expect(c.tick(FRAME, false, 1, "briefly").opacity).toBe(1);
+      expect(c.standing, "fading at the next frame").toBe(false);
+    }
+    // Cleared: Never mind, or a new turn.
+    const kept = up();
+    kept.tick(600_000, false, 1, "untilCleared");
+    kept.dismiss();
+    expect(until(kept, 1, (e) => !e.visible, false, 60_000, "untilCleared")).toBeLessThan(FADE_MS + 2 * FRAME);
+    const next = up();
+    next.tick(600_000, false, 1, "untilCleared");
+    next.show();
+    frames(next, 500, 1);
+    next.end(0);
+    expect(until(next, 1, (e) => e.opacity < 1)).toBeLessThan(HOLD_MS + 3 * FRAME);
+    // Longer chosen mid-hold lengthens the hold under way.
+    const mid = up();
+    frames(mid, HOLD_MS - 1000, 1);
+    const rest = until(mid, 1, (e) => e.opacity < 1, false, 60_000, "longer");
+    expect(rest).toBeGreaterThanOrEqual(18_000 - HOLD_MS + 1000 - 2 * FRAME);
   });
 
   it("an ended turn still materialises in full before its hold", () => {

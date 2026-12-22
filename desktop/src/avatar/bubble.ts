@@ -12,6 +12,7 @@ import {
   FADE_MS, MATERIALISE_BLUR_FROM_PX, MATERIALISE_MS, MATERIALISE_SCALE_FROM, easeOutCubic, holdMs, opacityMs,
   smoothstep, transformMs,
 } from "../shared/motion";
+import type { WordsStay } from "../shared/settings";
 
 /** The widest the bubble grows, in CSS pixels. */
 export const BUBBLE_MAX_WIDTH = 300;
@@ -102,9 +103,12 @@ type Stage = "hidden" | "in" | "shown" | "hold" | "out";
  * - `show()`: a turn began. It materialises (scale 0.6 to 1 and blur 8 px
  *   to none over 400 ms × motion; opacity over at least 330 ms), or, when
  *   already up, stays up for the new turn.
- * - `end(chars)`: the turn is over. Once fully in, it holds `holdMs(chars)`
- *   (the hold paused while the cursor is over him), or `least` if that is
- *   longer, then fades, opacity only. The cursor coming back over him while
+ * - `end(chars, least)`: the turn is over. Once fully in, it holds
+ *   `holdMs(chars, stay, least)`, as his words stay when `tick` is given
+ *   them (a change of the setting counts at once, for a bubble holding
+ *   too); the hold paused while the cursor is over him; then it fades,
+ *   opacity only. Kept until cleared, it holds until the next `show()` or
+ *   `dismiss()`. The cursor coming back over him while
  *   it fades brings it back.
  * - `dismiss()`: Never mind (plan 22, R15). It fades now, from where it is,
  *   and the cursor over him (where his menu was) doesn't bring it back;
@@ -118,7 +122,9 @@ export class BubbleClock {
   /** The materialise's progress, 0 to 1. */
   private p = 0;
   private ended = false;
-  private holdFor = 0;
+  /** The reply's length, and the least it holds, from `end`. */
+  private chars = 0;
+  private least = 0;
   private held = 0;
   /** Fading, and the cursor over him bringing it back. */
   private back = false;
@@ -156,7 +162,8 @@ export class BubbleClock {
 
   end(chars: number, least = 0): void {
     this.ended = true;
-    this.holdFor = Math.max(least, holdMs(chars));
+    this.chars = chars;
+    this.least = least;
     this.held = 0;
     if (this.stage === "shown") this.stage = "hold";
   }
@@ -178,7 +185,7 @@ export class BubbleClock {
     this.back = false;
   }
 
-  tick(dtMs: number, hovered: boolean, motion: number): Envelope {
+  tick(dtMs: number, hovered: boolean, motion: number, stay: WordsStay = "briefly"): Envelope {
     const dt = Number.isFinite(dtMs) ? Math.max(0, dtMs) : 0;
     switch (this.stage) {
       case "hidden":
@@ -194,7 +201,7 @@ export class BubbleClock {
         break;
       case "hold":
         if (!hovered) this.held += dt;
-        if (this.held >= this.holdFor) {
+        if (this.held >= holdMs(this.chars, stay, this.least)) {
           this.stage = "out";
           this.back = false;
         }

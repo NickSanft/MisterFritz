@@ -9,10 +9,15 @@
  * - A finished reply holds long enough to read: HOLD_MS at least,
  *   READ_MS_PER_CHAR a character, never more than HOLD_MAX_MS (the plan's
  *   "fades 6 s after done", lengthened for long replies; READ_MS_PER_CHAR = 0
- *   would give the plan's literal 6 s).
+ *   would give the plan's literal 6 s), or a reminder's least if that is
+ *   longer. That is *His words stay: Briefly*; *Longer* holds LONGER times
+ *   as long, a reminder too, and *Until I clear them* until he is asked
+ *   again or told Never mind, or a reminder takes its place (plan 22,
+ *   R14).
  *
  * On the avatar's page these are driven by the paced loop, never by CSS.
  */
+import type { WordsStay } from "./settings";
 
 /** The materialise: from this scale and blur to none, over this long. */
 export const MATERIALISE_MS = 400;
@@ -26,6 +31,8 @@ export const CROSSFADE_MS = 330;
 export const HOLD_MS = 6000;
 export const READ_MS_PER_CHAR = 50;
 export const HOLD_MAX_MS = 30_000;
+/** How many times Briefly's hold Longer's is. */
+export const LONGER = 3;
 
 function unit(v: number): number {
   return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
@@ -42,10 +49,14 @@ export function opacityMs(base: number, motion: number): number {
   return Math.max(CROSSFADE_MS, base * unit(motion));
 }
 
-/** How long a reply of `chars` characters holds once done. */
-export function holdMs(chars: number): number {
+/** How long a reply of `chars` characters holds once done, `least` at the
+ * least (a reminder's), as his words `stay`: for ever (Infinity) until
+ * cleared. */
+export function holdMs(chars: number, stay: WordsStay = "briefly", least = 0): number {
+  if (stay === "untilCleared") return Infinity;
   const c = Number.isFinite(chars) ? Math.max(0, chars) : 0;
-  return Math.min(HOLD_MAX_MS, Math.max(HOLD_MS, c * READ_MS_PER_CHAR));
+  const briefly = Math.max(least, Math.min(HOLD_MAX_MS, Math.max(HOLD_MS, c * READ_MS_PER_CHAR)));
+  return stay === "longer" ? briefly * LONGER : briefly;
 }
 
 /** Fast, then settling: for the materialise. */

@@ -215,6 +215,9 @@ pub struct Theme {
     pub motion: f32,
     pub grain: bool,
     pub motion_user: bool,
+    /// How long a finished reply stays in his bubble (Settings › Appearance
+    /// › *His words stay*, plan 22, R14): one of [`WORDS_STAY`].
+    pub words_stay: String,
 }
 
 impl Default for Theme {
@@ -227,6 +230,7 @@ impl Default for Theme {
             motion: 0.6,
             grain: true,
             motion_user: false,
+            words_stay: "briefly".to_owned(),
         }
     }
 }
@@ -236,6 +240,9 @@ impl Default for Theme {
 pub const THEMES: [&str; 2] = ["dark", "light"];
 pub const MOODS: [&str; 3] = ["ink", "dusk", "midnight"];
 pub const ACCENTS: [&str; 3] = ["brand", "abyssal", "ember"];
+/// What `theme.wordsStay` may be: the bubble's holds (src/shared/motion.ts
+/// `holdMs`), as long as a reply needs, three times that, or until cleared.
+pub const WORDS_STAY: [&str; 3] = ["briefly", "longer", "untilCleared"];
 
 /// The motion level `theme.motion` stands for, snapped as the pages snap it
 /// (src/divora/theme.ts's `motionLevel`, after DivoraVoice): none is
@@ -546,6 +553,7 @@ pub fn repair(s: &mut Settings) -> Vec<String> {
         ("theme.theme", &mut s.theme.theme, &THEMES[..], &d.theme.theme),
         ("theme.mood", &mut s.theme.mood, &MOODS[..], &d.theme.mood),
         ("theme.accent", &mut s.theme.accent, &ACCENTS[..], &d.theme.accent),
+        ("theme.wordsStay", &mut s.theme.words_stay, &WORDS_STAY[..], &d.theme.words_stay),
     ] {
         if !ok.contains(&value.as_str()) {
             fixed.push(format!("{field} is {value:?}, not one of {ok:?}"));
@@ -1208,6 +1216,8 @@ mod tests {
                 assert_eq!(&got[k], v, "{k}");
             }
         }
+        // His words stay's choices, as the pages offer them (settings.ts).
+        assert_eq!(fixture["wordsStay"], json!(WORDS_STAY));
     }
 
     /// The tray snaps `theme.motion` as the pages do: the fixture's rows,
@@ -1278,6 +1288,7 @@ mod tests {
         let (s, loaded) = read(&d.join(FILE));
         assert_eq!(loaded, Loaded::Read);
         assert!(s.avatar.parked && s.avatar.lookat_cursor && s.avatar.clicks, "a file without clicks has them on");
+        assert_eq!(s.theme.words_stay, "briefly", "a file without wordsStay holds his words briefly");
         assert_eq!(s.hotkeys.park, "Ctrl+Shift+H");
         assert_eq!(s.hotkeys.arrange, "Ctrl+Alt+A");
     }
@@ -1671,6 +1682,8 @@ mod tests {
             ("avatar", serde_json::to_value(Avatar::default()).unwrap(), "Fritz keeps himself"),
             ("theme", json!("dark"), "group of settings"),
             ("theme.mood", json!("violet"), "theme.mood"),
+            ("theme.wordsStay", json!("forever"), "theme.wordsStay"),
+            ("theme.wordsStay", json!(true), "theme.wordsStay"),
             ("theme.motion", json!(3), "between 0 and 1"),
             ("avatar.scale", json!(0), "between 0.25 and 4"),
             ("avatar.vrmPath", json!("  "), "empty"),

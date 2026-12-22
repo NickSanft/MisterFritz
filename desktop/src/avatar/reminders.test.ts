@@ -4,6 +4,8 @@
  * came if that is a while ago.
  */
 import { describe, expect, it } from "vitest";
+import { holdMs } from "../shared/motion";
+import type { WordsStay } from "../shared/settings";
 import { BubbleClock } from "./bubble";
 import { LATE_MS, REMINDER_HOLD_MS, REMINDER_PREFIX, Reminders, SEEN_S, WAITS_S, clockTime, type Shown } from "./reminders";
 
@@ -65,8 +67,13 @@ describe("a reminder", () => {
     // Another turn's bubble is waited for anew.
     run(FRAME, { turnId: "t2", ended: false, standing: true });
     expect(run(WAITS_S - 1, { turnId: "t2", standing: true })).toEqual([]);
-    expect(run(1.1, { turnId: "t2", standing: true })).toEqual(["Tea."]);
-    expect(WAITS_S * 1000, "longer than any bubble stays up by itself").toBeGreaterThan(REMINDER_HOLD_MS);
+    // Over two minutes on: it says when it came.
+    expect(run(1.1, { turnId: "t2", standing: true })).toEqual([expect.stringMatching(/^Tea\. \(.+\)$/)]);
+    // Longer than any bubble stays up by itself, at Longer too: a long
+    // reply's, and a reminder's.
+    for (const least of [0, REMINDER_HOLD_MS]) {
+      expect(WAITS_S * 1000, String(least)).toBeGreaterThan(holdMs(100_000, "longer", least));
+    }
   });
 
   it("shows one after another, each for as long as its bubble is up", () => {
@@ -191,5 +198,22 @@ describe("its bubble", () => {
     expect(stays(20, REMINDER_HOLD_MS)).toBeGreaterThan(30);
     expect(stays(20)).toBeLessThan(8);
     expect(stays(400, 10_000)).toBeCloseTo(stays(400), 5);
+  });
+
+  /** His words stay (plan 22, R14): three times as long at Longer, the
+   * least too; until cleared, held up. */
+  it("stays three times as long at Longer, and until cleared at Until I clear them", () => {
+    const held = (stay: WordsStay) => {
+      const c = new BubbleClock();
+      c.show();
+      c.end(20, REMINDER_HOLD_MS);
+      let s = 0;
+      for (; c.showing && s < 200; s += FRAME) c.tick(FRAME * 1000, false, 1, stay);
+      return s;
+    };
+    expect(held("briefly")).toBeLessThan(32);
+    expect(held("longer")).toBeGreaterThan(90);
+    expect(held("longer")).toBeLessThan(92);
+    expect(held("untilCleared")).toBeGreaterThanOrEqual(200);
   });
 });

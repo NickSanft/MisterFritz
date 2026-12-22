@@ -472,7 +472,7 @@ describe("the control window's wire", () => {
     wallpaper: { on: true },
     tour: { spoken: true, offered: false },
     widgetLayout: { desk: { x: 40, y: 12.5, scale: 1.25, vertical: false } },
-    theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false },
+    theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false, wordsStay: "briefly" },
   };
 
   it("reads the settings it uses, strictly", () => {
@@ -484,7 +484,7 @@ describe("the control window's wire", () => {
       firstRun: { at: "discord" },
       diagnostics: { foregroundLog: false },
       updates: { look: true },
-      theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false },
+      theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false, wordsStay: "briefly" },
       wallpaper: { on: true },
       tour: { spoken: true, offered: false },
       widgetLayout: { desk: { x: 40, y: 12.5, scale: 1.25 } },

@@ -555,7 +555,9 @@ function lookFor(c: CursorFrame, a: VrmActor): Gaze {
  * head. */
 function paintBubble(dt: number): void {
   const hovered = cursorFrame !== null && cursorFrame.active && cursorFrame.over;
-  const env = bubbleClock.tick(dt * 1000, hovered || speech.busy || tour.holding, motionFactor);
+  // The tour's lines keep their own pace, whatever his words' setting.
+  const stay = touring(turn.turnId) ? "briefly" : theme?.wordsStay;
+  const env = bubbleClock.tick(dt * 1000, hovered || speech.busy || tour.holding, motionFactor, stay);
   const view = { width: window.innerWidth, height: window.innerHeight };
   const anchor = actor
     ? actor.headScreen(camera, view.width, view.height, anchorAbove(actor.crownAboveHead))

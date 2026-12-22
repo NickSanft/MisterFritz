@@ -91,7 +91,7 @@ describe("his glyphs' glow", () => {
   it("is in the accent of the theme he is dressed in", async () => {
     const { actor, glow, want, near } = await lit();
     for (const accent of ["abyssal", "ember"] as const) {
-      dress(actor, { theme: "dark", mood: "ink", accent, motion: 1, motionUser: false, grain: true }, 1);
+      dress(actor, { theme: "dark", mood: "ink", accent, motion: 1, motionUser: false, grain: true, wordsStay: "briefly" }, 1);
       near(glow("GlyphRing"), want("GlyphRing", 0, 0, ACCENT[accent]), accent);
     }
   });

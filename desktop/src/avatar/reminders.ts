@@ -5,7 +5,9 @@
  *
  * - One waits for the turn in flight to end, for his voice to be done, and
  *   for the bubble that is up to go, so it takes no reply away unread; but
- *   not for ever, since the cursor left on him holds a bubble up.
+ *   not for ever, since the cursor left on him holds a bubble up, and so
+ *   does *His words stay: Until I clear them* (plan 22, R14). It waits
+ *   longer than any bubble holds by itself, at *Longer* too.
  * - One taken away before it had been up for SEEN_S (a question asked, or
  *   push-to-talk, in that moment) is given again.
  * - Moved on only by the page's tick, as his bubble is: while he is parked
@@ -22,10 +24,12 @@
 
 /** Seconds one has to have been up to count as seen. */
 export const SEEN_S = 3;
-/** Seconds the next waits, at the most, for a bubble that is held up. */
-export const WAITS_S = 60;
-/** How long one stays up at the least: nothing is heard of it, so it has to
- * be there when the owner next looks. */
+/** Seconds the next waits, at the most, for a bubble that is held up:
+ * longer than any holds by itself (90 s, at Longer). */
+export const WAITS_S = 100;
+/** How long one stays up at the least, at Briefly (three times it at
+ * Longer): nothing is heard of it, so it has to be there when the owner
+ * next looks. */
 export const REMINDER_HOLD_MS = 30_000;
 /** One that came longer ago than this says when. */
 export const LATE_MS = 2 * 60_000;
