@@ -4,7 +4,7 @@
  */
 import type { JSX } from "solid-js";
 import type { ModelInfo } from "../api";
-import { Row } from "../layout";
+import { Act, Row } from "../layout";
 import { modelLines } from "../view";
 
 export interface ModelRowsProps {
@@ -21,15 +21,15 @@ export function ModelRows(props: ModelRowsProps): JSX.Element {
       <Row title={lines().title} desc={lines().detail}>
         <span classList={{ dot: true, [`tone-${lines().tone}`]: true }} />
       </Row>
-      <Row title="His model's folder" desc="Where a model of yours goes, named fritz.vrm.">
-        <button type="button" class="btn btn-secondary" onClick={() => props.openFolder()}>
+      <Row title="His model's folder" desc="Where a model of yours goes, named fritz.vrm." act="model.folder">
+        <Act class="btn btn-secondary" onClick={() => props.openFolder()}>
           Open
-        </button>
+        </Act>
       </Row>
-      <Row title="Load it again" desc="After you've put a model in place, or taken yours away.">
-        <button type="button" class="btn btn-secondary" onClick={() => props.reload()}>
+      <Row title="Load it again" desc="After you've put a model in place, or taken yours away." act="model.load">
+        <Act class="btn btn-secondary" onClick={() => props.reload()}>
           Load
-        </button>
+        </Act>
       </Row>
     </>
   );

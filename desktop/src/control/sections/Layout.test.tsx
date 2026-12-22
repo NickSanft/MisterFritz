@@ -9,6 +9,7 @@ import type { CardStates, LayoutView } from "../api";
 import { sizeAt } from "../layoutEdit";
 import { CARD_NAMES } from "../cardStates";
 import { DRAG_AFTER_PX, Layout, PLACE_STEP, SAVE_AFTER_MS, SCALE_STEP, STATES_EVERY_MS, tenths } from "./Layout";
+import { waits } from "../waits";
 
 type Saved = Partial<Record<WidgetName, Place>> | null;
 
@@ -16,6 +17,7 @@ type Saved = Partial<Record<WidgetName, Place>> | null;
 interface Asked {
   name: WidgetName;
   place: Place | null;
+  sized?: boolean;
   answer: (ok: boolean) => void;
 }
 
@@ -28,8 +30,8 @@ function setup(init: {
   const [view, setView] = createSignal<LayoutView | null>(init.view === undefined ? (fixture.layoutViewSample as LayoutView) : init.view);
   const [sceneOn, setSceneOn] = createSignal<boolean | null>(init.sceneOn === undefined ? true : init.sceneOn);
   const asked: Asked[] = [];
-  const ask = (name: WidgetName, place: Place | null) =>
-    new Promise<boolean>((resolve) => asked.push({ name, place, answer: resolve }));
+  const ask = (name: WidgetName, place: Place | null, sized?: boolean) =>
+    new Promise<boolean>((resolve) => asked.push({ name, place, sized, answer: resolve }));
   const r = render(() => (
     <Layout
       saved={saved()}
@@ -38,7 +40,7 @@ function setup(init: {
       states={states()}
       online={online()}
       his={{ here: false, signedIn: null }}
-      place={(name, p) => ask(name, p)}
+      place={(name, p, sized) => ask(name, p, sized)}
       reset={(name) => ask(name, null)}
     />
   ));
@@ -129,7 +131,7 @@ describe("Settings › Layout", () => {
     const sliders = t.getAllByRole("slider");
     expect(sliders).toHaveLength(3);
     for (const s of sliders) expect(s.hasAttribute("disabled")).toBe(true);
-    expect(t.getByRole("button", { name: /^Put back / }).hasAttribute("disabled")).toBe(true);
+    expect(waits(t.getByRole("button", { name: /^Put back / }))).toBe(true);
     t.chip("clock").dispatchEvent(pointer("pointerdown", onCopy(4, 4)));
     fireEvent.keyDown(t.chip("clock"), { key: "ArrowRight" });
     vi.advanceTimersByTime(SAVE_AFTER_MS * 2);
@@ -671,24 +673,26 @@ describe("Settings › Layout", () => {
     const t = setup({ saved: { desk: { x: 60, y: 70, scale: 2 } } });
     const back = t.getByRole("button", { name: /^Put back / });
     // The clock has no place of its own to forget.
-    expect(back.hasAttribute("disabled")).toBe(true);
+    expect(waits(back)).toBe(true);
     fireEvent.click(t.chip("desk"));
     expect(t.getByText("Put his desk back")).toBeTruthy();
     // Its name says which card it puts back.
     expect(back.getAttribute("aria-label")).toBe("Put back his desk");
-    expect(back.hasAttribute("disabled")).toBe(false);
+    expect(waits(back)).toBe(false);
+    expect(t.getByText("Where it sat at first, at its first size.")).toBeTruthy();
     back.focus();
     fireEvent.click(back);
     expect(t.asked.map((a) => [a.name, a.place])).toEqual([["desk", null]]);
-    // Disabled as it is pressed: the focus goes to his desk's chip, not the page.
+    // Nothing more for it to do: the focus goes to his desk's chip.
     expect(document.activeElement).toBe(t.chip("desk"));
     expect(at(t.chip("desk"))).toMatchObject({ left: `${DEFAULTS.desk.x}%`, top: `${DEFAULTS.desk.y}%` });
-    expect(back.hasAttribute("disabled")).toBe(true);
+    expect(waits(back)).toBe(true);
+    expect(t.getByText("It is where it sat at first, at its first size.")).toBeTruthy();
     t.setSaved({});
     t.asked[0]!.answer(true);
     await settle();
     expect(at(t.chip("desk")).left).toBe(`${DEFAULTS.desk.x}%`);
-    expect(back.hasAttribute("disabled")).toBe(true);
+    expect(waits(back)).toBe(true);
   });
 
   it("says when the study scene is off, and keeps working", () => {

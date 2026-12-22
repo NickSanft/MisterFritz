@@ -5,6 +5,7 @@ import fixture from "../../avatar/wire.fixture.json";
 import { HOTKEY_DEFAULTS, type HotkeyAction, type HotkeysBound } from "../api";
 import { HOTKEY_DOES, PTT_MUTED_LINE } from "../view";
 import { Hotkeys, HOTKEY_TITLES, type HotkeysProps } from "./Hotkeys";
+import { waits } from "../waits";
 
 const DEFAULTS = { ...HOTKEY_DEFAULTS };
 const BOUND: HotkeysBound = { ...HOTKEY_DEFAULTS };
@@ -161,15 +162,15 @@ describe("Settings › Hotkeys", () => {
     await settle();
     expect(view.queryByText(/^Working on/)).toBeNull();
     expect(view.getByText(HOTKEY_DOES.prompt)).toBeInTheDocument();
-    expect(view.getByRole("button", { name: "Ask Fritz: Default (Ctrl+Alt+F)" })).toBeDisabled();
+    expect(waits(view.getByRole("button", { name: "Ask Fritz: Default (Ctrl+Alt+F)" }))).toBe(true);
     setBound({ ...BOUND, prompt: "Ctrl+Alt+K" });
     answer(null);
     await settle();
     expect(view.queryByText(/^Working on/)).toBeNull();
-    expect(view.getByRole("button", { name: "Ask Fritz: Default (Ctrl+Alt+F)" })).toBeEnabled();
+    expect(waits(view.getByRole("button", { name: "Ask Fritz: Default (Ctrl+Alt+F)" }))).toBe(false);
   });
 
-  it("Default from the keyboard keeps the focus in its row", async () => {
+  it("Default keeps the focus it was pressed with, and says why it waits then", async () => {
     const state = { setKeys: (_: Record<HotkeyAction, string>) => {} };
     const set = vi.fn<HotkeysProps["set"]>(async () => {
       state.setKeys({ ...DEFAULTS });
@@ -181,8 +182,10 @@ describe("Settings › Hotkeys", () => {
     fireEvent.click(m.reset("arrange"), { detail: 0 });
     await settle();
     await settle();
-    expect(m.reset("arrange")).toBeDisabled();
-    expect(document.activeElement).toBe(m.capture("arrange"));
+    expect(waits(m.reset("arrange"))).toBe(true);
+    expect(document.activeElement).toBe(m.reset("arrange"));
+    // What the key does is no reason: a screen reader hears this alone.
+    expect(m.reset("arrange")).toHaveAccessibleDescription("It has its default already");
   });
 
   it("a held Enter acts once in a row: its repeats click nothing", () => {
@@ -198,14 +201,15 @@ describe("Settings › Hotkeys", () => {
 
   it("Default sends the default, and waits while the key is it", async () => {
     const { set, reset, setKeys } = mount({}, { ...DEFAULTS, prompt: "Ctrl+Alt+K" });
-    expect(reset("prompt").disabled).toBe(false);
-    expect(reset("arrange").disabled).toBe(true);
-    expect(reset("park").disabled).toBe(true);
+    expect(waits(reset("prompt"))).toBe(false);
+    expect(reset("prompt")).not.toHaveAttribute("title");
+    expect(waits(reset("arrange"))).toBe(true);
+    expect(waits(reset("park"))).toBe(true);
     fireEvent.click(reset("prompt"));
     await settle();
     expect(set.mock.calls).toEqual([["prompt", "Ctrl+Alt+F"]]);
     setKeys({ ...DEFAULTS });
-    expect(reset("prompt").disabled).toBe(true);
+    expect(waits(reset("prompt"))).toBe(true);
   });
 
   it("says push-to-talk is muted on its row, and the shell's refusal of a key tried there", async () => {
@@ -235,7 +239,7 @@ describe("Settings › Hotkeys", () => {
   it("waits for the settings, and for the shell to say what it holds", () => {
     const { view, capture, reset, setKeys, setBound } = mount({ bound: null }, null);
     expect(capture("prompt")).toHaveAccessibleName("Ask Fritz hotkey: not set");
-    expect(reset("prompt").disabled).toBe(true);
+    expect(waits(reset("prompt"))).toBe(true);
     expect(view.queryByText(HOTKEY_DOES.prompt)).toBeNull();
     setKeys({ ...DEFAULTS });
     // Until the shell says, the key set is taken to be the one working.

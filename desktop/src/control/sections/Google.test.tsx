@@ -7,6 +7,7 @@ import { A_WEB_CLIENT } from "../google";
 import {
   FORGET_DESC, Google, IF_GOOGLE_REFUSES, LET_HIM_READ, OWN_BRAIN, SIGN_IN_STARTING, SIGN_IN_WAITING, WHAT_HE_READS, type GoogleProps,
 } from "./Google";
+import { waits } from "../waits";
 
 const parts = (name: keyof typeof fixture.googlePartsSamples): GooglePartsStatus =>
   fixture.googlePartsSamples[name] as GooglePartsStatus;
@@ -38,7 +39,7 @@ const NO_ACCOUNT = {
 
 function mount(more: Partial<GoogleProps> = {}, status: GooglePartsStatus | null = parts("here")) {
   const fetch = vi.fn();
-  const stop = vi.fn();
+  const stop = vi.fn(async () => true);
   const remove = vi.fn();
   const saveClient = vi.fn(async (..._a: Parameters<GoogleProps["saveClient"]>): Promise<string | null> => null);
   const open = vi.fn(async (..._a: Parameters<GoogleProps["open"]>): Promise<string | null> => null);
@@ -117,14 +118,14 @@ describe("Settings › Google", () => {
     expect(unknown.view.queryAllByRole("button").map((b) => b.textContent)).toEqual(["How it's guarded"]);
   });
 
-  it("says it is stopping until the fetch ends, or the stop is refused", () => {
+  it("says it is stopping until the fetch ends, or the stop is refused", async () => {
     const [status, setStatus] = createSignal<GooglePartsStatus | null>(parts("fetching"));
-    const [unread, setUnread] = createSignal<string | null>(null);
-    const stop = vi.fn();
+    const stop = vi.fn(async () => true);
+    stop.mockResolvedValueOnce(false);
     const view = render(() => (
       <Google
         hosted
-        parts={{ status: status(), unread: unread(), fetch() {}, stop, remove() {} }}
+        parts={{ status: status(), unread: null, fetch() {}, stop, remove() {} }}
         client={NO_CLIENT}
         clientUnread={null}
         saveClient={async () => null}
@@ -136,15 +137,17 @@ describe("Settings › Google", () => {
     fireEvent.click(stopButton());
     expect(stop).toHaveBeenCalledTimes(1);
     expect(stopButton().textContent).toBe("Stopping…");
-    expect(stopButton().disabled).toBe(true);
+    expect(waits(stopButton())).toBe(true);
     // Still under way, a moment later: still stopping.
     setStatus({ ...parts("fetching"), fetching: { file: "x", got: 2, of: 3 } });
     expect(stopButton().textContent).toBe("Stopping…");
-    setUnread("Couldn't stop the fetch: no");
+    // Refused.
+    await settle();
     expect(stopButton().textContent).toBe("Stop");
-    expect(stopButton().disabled).toBe(false);
-    setUnread(null);
+    expect(waits(stopButton())).toBe(false);
     fireEvent.click(stopButton());
+    await settle();
+    expect(stopButton().textContent, "taken, it is still stopping").toBe("Stopping…");
     setStatus(parts("failed"));
     setStatus(parts("fetching"));
     expect(stopButton().textContent, "a new fetch can be stopped").toBe("Stop");
@@ -202,22 +205,47 @@ describe("Settings › Google", () => {
     ]);
   });
 
+  it("sends a client once, however often Save is pressed meanwhile", async () => {
+    let answer!: (why: string | null) => void;
+    const saveClient = vi.fn(() => new Promise<string | null>((r) => (answer = r)));
+    const { button, type } = mount({ saveClient });
+    type("Your Google client's ID", AN_ID);
+    type("Your Google client's secret", A_SECRET);
+    type("Your Google address", "owner@example.com");
+    fireEvent.click(button("Save"));
+    expect(waits(button("Save"))).toBe(true);
+    fireEvent.click(button("Save"));
+    expect(saveClient).toHaveBeenCalledTimes(1);
+    answer("No.");
+    await settle();
+    expect(waits(button("Save")), "to try again").toBe(false);
+  });
+
   it("keeps a client pasted only once it looks like Google's, and clears its secret", async () => {
     const { button, type, field, saveClient, view } = mount();
     const save = button("Save");
-    expect(save.disabled).toBe(true);
+    const line = () => save.closest(".row")!.querySelector(".row-desc")!.textContent;
+    expect(waits(save)).toBe(true);
+    expect(line()).toBe("Still to give: the client's ID, its secret and your Google address.");
     type("Your Google client's ID", `  ${AN_ID} `);
     type("Your Google client's secret", A_SECRET);
-    expect(save.disabled, "no address").toBe(true);
+    expect(waits(save), "no address").toBe(true);
+    expect(line()).toBe("Still to give: your Google address.");
     type("Your Google address", "owner");
-    expect(save.disabled, "not an address").toBe(true);
+    expect(waits(save), "not an address").toBe(true);
+    expect(line()).toBe("Still to give: a whole address.");
     type("Your Google address", "owner@example.com");
-    expect(save.disabled).toBe(false);
+    expect(waits(save)).toBe(false);
+    expect(line()).toBe("They go into his settings, which he reads as he starts.");
     type("Your Google client's ID", "1234.example.com");
-    expect(save.disabled, "not Google's").toBe(true);
+    expect(waits(save), "not Google's").toBe(true);
     type("Your Google client's ID", AN_ID);
     type("Your Google client's secret", "short");
-    expect(save.disabled, "no secret of Google's").toBe(true);
+    expect(waits(save), "no secret of Google's").toBe(true);
+    expect(line()).toBe("Still to give: the secret as Google gives it.");
+    type("Your Google client's ID", "1234.example.com");
+    expect(line()).toBe("Still to give: an ID that ends .apps.googleusercontent.com and the secret as Google gives it.");
+    type("Your Google client's ID", AN_ID);
     type("Your Google client's secret", A_SECRET);
     fireEvent.keyDown(field("Your Google address"), { key: "Enter" });
     expect(saveClient).toHaveBeenCalledWith(AN_ID, A_SECRET, "owner@example.com");
@@ -257,7 +285,7 @@ describe("Settings › Google", () => {
     expect(view.queryByRole("alert")).toBeNull();
     expect(field("Your Google client's ID").value).toBe(AN_ID);
     expect(field("Your Google client's secret").value).toBe(A_SECRET);
-    expect(button("Save").disabled, "the address is still wanted").toBe(true);
+    expect(waits(button("Save")), "the address is still wanted").toBe(true);
     // Too big to be Google's: not read.
     const big = JSON.stringify({ installed: { client_id: "9.apps.googleusercontent.com", client_secret: A_SECRET } });
     await choose("big.json", big + " ".repeat(64 * 1024 + 1 - big.length));
@@ -278,9 +306,9 @@ describe("Settings › Google", () => {
     expect(field("Your Google client's secret").value).toBe("");
     expect(view.getByText("He has its secret, ending wxYz: leave this empty to keep it.")).toBeTruthy();
     type("Your Google address", "other@example.com");
-    expect(button("Save").disabled, "the same client keeps its secret").toBe(false);
+    expect(waits(button("Save")), "the same client keeps its secret").toBe(false);
     type("Your Google client's ID", AN_ID.replace("1", "9"));
-    expect(button("Save").disabled, "another client needs its own").toBe(true);
+    expect(waits(button("Save")), "another client needs its own").toBe(true);
     type("Your Google client's ID", AN_ID);
     fireEvent.click(button("Save"));
     expect(saveClient).toHaveBeenCalledWith(AN_ID, null, "other@example.com");
@@ -299,7 +327,7 @@ describe("Settings › Google", () => {
     const view = render(() => (
       <Google
         hosted
-        parts={{ status: parts("here"), unread: null, fetch() {}, stop() {}, remove() {} }}
+        parts={{ status: parts("here"), unread: null, fetch() {}, async stop() { return true; }, remove() {} }}
         client={client()}
         clientUnread={null}
         saveClient={async () => null}
@@ -421,10 +449,10 @@ describe("Settings › Google's sign-in, switch and Forget", () => {
     fireEvent.click(m.button("Forget"));
     fireEvent.click(m.view.getAllByRole("button", { name: "Forget" }).at(-1)!);
     expect(forget).toHaveBeenCalledWith(false);
-    expect(m.button("Forgetting…")).toBeDisabled();
+    expect(waits(m.button("Forgetting…"))).toBe(true);
     expect(m.view.queryByRole("button", { name: "Forget" })).toBeNull();
     answered();
-    await waitFor(() => expect(m.button("Forget")).not.toBeDisabled());
+    await waitFor(() => expect(waits(m.button("Forget"))).toBe(false));
   });
 
   it("has none of it for a brain the owner runs", () => {

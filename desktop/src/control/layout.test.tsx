@@ -1,9 +1,13 @@
 /** The page's shape: a section's Advanced, closed until it is opened and
- * then left as it was (plan 22, R21). */
+ * then left as it was (plan 22, R21); a row that says its own failures, and
+ * its buttons, which say what they wait for (R23). */
 import { fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SectionId } from "./api";
-import { Advanced, ADVANCED_KEY, Row } from "./layout";
+import { createSignal } from "solid-js";
+import { createFailures } from "./failures";
+import { Act, Advanced, ADVANCED_KEY, createRefusals, Failing, Row } from "./layout";
+import { waits } from "./waits";
 
 const kept = (): unknown => JSON.parse(localStorage.getItem(ADVANCED_KEY) ?? "null");
 
@@ -68,5 +72,146 @@ describe("a section's Advanced", () => {
     fireEvent.click(summary);
     await waitFor(() => expect(set).toHaveBeenCalled());
     expect(details.open).toBe(true);
+  });
+});
+
+describe("a row's button", () => {
+  function row(more: { label?: string; desc?: string; alert?: string } = {}) {
+    const [can, setCan] = createSignal<boolean | undefined>(undefined);
+    const press = vi.fn();
+    const view = render(() => (
+      <Row title="His panel" desc={more.desc ?? "Once he's running."} alert={more.alert}>
+        <Act class="btn" can={can()} aria-label={more.label} onClick={press}>
+          Open
+        </Act>
+      </Row>
+    ));
+    return { view, press, setCan, button: view.getByRole("button") };
+  }
+
+  it("is read out with its row's title, and with what it waits for while it does", () => {
+    const { button, press, setCan } = row();
+    expect(button).toHaveAccessibleName("Open");
+    expect(button).toHaveAccessibleDescription("His panel");
+    expect(waits(button)).toBe(false);
+    fireEvent.click(button);
+    expect(press).toHaveBeenCalledTimes(1);
+    setCan(false);
+    expect(waits(button)).toBe(true);
+    expect(button).toHaveAccessibleDescription("His panel Once he's running.");
+    // Still there for the focus, and a press does nothing.
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    fireEvent.click(button);
+    expect(press).toHaveBeenCalledTimes(1);
+    setCan(true);
+    expect(waits(button)).toBe(false);
+    fireEvent.click(button);
+    expect(press).toHaveBeenCalledTimes(2);
+  });
+
+  it("with words of its own for it all, is described only by what it waits for", () => {
+    const { button, setCan } = row({ label: "Open his panel", alert: "He isn't running." });
+    expect(button).not.toHaveAttribute("aria-describedby");
+    setCan(false);
+    expect(button).toHaveAccessibleDescription("He isn't running.");
+  });
+
+  it("is described by its own title, where that says what it waits for", () => {
+    const view = render(() => (
+      <Row title="Ask Fritz" desc="Opens the prompt.">
+        <Act can={false} aria-label="Default" title="It has its default already" onClick={() => {}}>
+          Default
+        </Act>
+      </Row>
+    ));
+    expect(view.getByRole("button")).toHaveAccessibleDescription("It has its default already");
+  });
+
+  it("points at no line where its row has none", () => {
+    const view = render(() => (
+      <Row title="His brain is stopping…">
+        <Act can={false} onClick={() => {}}>Restart</Act>
+      </Row>
+    ));
+    const ids = view.getByRole("button").getAttribute("aria-describedby")!.split(" ");
+    expect(ids.map((id) => document.getElementById(id)?.textContent)).toEqual(["His brain is stopping…"]);
+  });
+
+  it("off any row, is described by nothing", () => {
+    const view = render(() => <Act can={false} onClick={() => {}}>Closer</Act>);
+    expect(view.getByRole("button")).not.toHaveAttribute("aria-describedby");
+    expect(view.getByRole("button")).toHaveAttribute("type", "button");
+  });
+});
+
+describe("a row's failure", () => {
+  it("is said under its line, and as an alert, until it is tried again", () => {
+    const failures = createFailures();
+    const [there, setThere] = createSignal(true);
+    const view = render(() => (
+      <Failing.Provider value={failures}>
+        {there() ? <Row title="Fritz's logs" desc="What he noted." act="logs" /> : null}
+        <Row title="Another" desc="Of its own." act="other" />
+      </Failing.Provider>
+    ));
+    expect(view.queryByRole("alert")).toBeNull();
+    failures.fail("logs", "Couldn't open the logs: no.");
+    expect(view.getByRole("alert").closest(".row")).toHaveTextContent(/^Fritz's logsWhat he noted\.Couldn't open the logs: no\.$/);
+    expect(failures.elsewhere()).toBeNull();
+    failures.clear("logs");
+    expect(view.queryByRole("alert")).toBeNull();
+    // Off the page, its failures are the window's to say.
+    setThere(false);
+    failures.fail("logs", "Couldn't open the logs: no.");
+    expect(failures.elsewhere()?.act).toBe("logs");
+    setThere(true);
+    expect(failures.elsewhere()).toBeNull();
+    expect(view.getByRole("alert").closest(".row")).toHaveTextContent(/^Fritz's logs/);
+  });
+
+  it("kept by its section, is said under its line, each on its own, until the window is closed", () => {
+    const failures = createFailures();
+    let refused!: ReturnType<typeof createRefusals<"file" | "panel">>;
+    const Section = () => {
+      refused = createRefusals<"file" | "panel">();
+      return (
+        <>
+          <Row title="His file" desc="His .env." failed={refused.said("file")} />
+          <Row title="His panel" desc="Once he's running." failed={refused.said("panel")}>
+            <Act can={false} onClick={() => {}}>Open</Act>
+          </Row>
+        </>
+      );
+    };
+    const view = render(() => (
+      <Failing.Provider value={failures}>
+        <Section />
+      </Failing.Provider>
+    ));
+    const said = () => view.queryAllByRole("alert").map((a) => a.closest(".row")!.textContent);
+    refused.say("file", "No.");
+    refused.say("panel", "Not now.");
+    expect(said()).toEqual(["His fileHis .env.No.", "His panelOnce he's running.Not now.Open"]);
+    // What its button waits for is still what is read out with it.
+    expect(view.getByRole("button")).toHaveAccessibleDescription("His panel Once he's running.");
+    refused.say("file", null);
+    expect(said()).toHaveLength(1);
+    failures.clearAll();
+    expect(said()).toEqual([]);
+    refused.say("file", "No.");
+    failures.clearAll();
+    expect(said(), "each time it is closed").toEqual([]);
+  });
+
+  it("stands beside what is wrong with the row itself", () => {
+    const failures = createFailures();
+    const view = render(() => (
+      <Failing.Provider value={failures}>
+        <Row title="Clicks on him" desc="Yes." alert="This stopped working." act="clicks" />
+      </Failing.Provider>
+    ));
+    failures.fail("clicks", "Couldn't change it.");
+    expect(view.getAllByRole("alert").map((a) => a.textContent)).toEqual(["This stopped working.", "Couldn't change it."]);
   });
 });

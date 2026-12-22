@@ -437,9 +437,23 @@ input {
   border-top: 1px solid var(--line);
 }
 
+/* A button that waits (layout.tsx's Act): there for the focus, but lit by
+   neither the pointer nor a press. */
 .btn[aria-disabled="true"] {
   opacity: 0.4;
   cursor: not-allowed;
+  filter: none;
+  transform: none;
+}
+
+.btn-secondary[aria-disabled="true"]:hover {
+  background: var(--surface-3);
+  border-color: var(--line-strong);
+}
+
+.btn-ghost[aria-disabled="true"]:hover {
+  color: var(--text-mid);
+  background: transparent;
 }
 
 .row-line {
@@ -481,13 +495,34 @@ input {
   white-space: nowrap;
 }
 
+/* What went wrong that no row says (failures.ts), at the window's foot. */
 .problem {
   flex: none;
-  padding: var(--s3) var(--s5);
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s2) var(--s4) var(--s2) var(--s5);
   border-top: 1px solid rgba(242, 86, 122, 0.25);
   background: var(--danger-bg);
-  color: var(--danger);
+  color: var(--text-hi);
   font-size: var(--t-sm);
+}
+
+.problem-sigil {
+  flex: none;
+  color: var(--danger);
+}
+
+.problem-said {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Worth knowing, but nothing broke. */
+.problem.info {
+  border-top-color: var(--line-strong);
+  background: var(--surface-2);
 }
 
 /* ---------- Him, to turn round (sections/HisFigure.tsx) ---------- */

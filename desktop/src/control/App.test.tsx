@@ -10,9 +10,10 @@ import { App, TOUR_LATE, TOUR_WAIT_MS } from "./App";
 import { STATUS_EVENT } from "../avatar/status";
 import { openFigure } from "../figure/figure";
 import { Turntable } from "../figure/turntable";
-import { AUTOSTART_DOES, HOTKEY_DOES, PTT_MUTED_LINE, QUIET_DESC, SHARING_DESC, SHARING_REFUSED, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_ON } from "./view";
+import { AUTOSTART_DOES, CHANGES, HOTKEY_DOES, PTT_MUTED_LINE, QUIET_DESC, SHARING_DESC, SHARING_REFUSED, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_ON, TOUR_DESC, type Change } from "./view";
 import { OWN_BRAIN } from "./sections/Google";
 import { WITHIN } from "./places";
+import { waits } from "./waits";
 
 /** Settings › Model's turntable draws with WebGL, which a test hasn't. */
 vi.mock("../figure/figure", () => ({ openFigure: vi.fn() }));
@@ -120,11 +121,28 @@ beforeEach(() => {
   });
 });
 
+const UNSCROLLED = Element.prototype.scrollIntoView;
 afterEach(() => {
+  Element.prototype.scrollIntoView = UNSCROLLED;
   document.documentElement.removeAttribute("data-theme");
 });
 
 const asked = (cmd: string) => calls.filter((c) => c.cmd === cmd);
+
+type View = ReturnType<typeof render>;
+/** The row with this title, and what it says went wrong, if anything. */
+const rowOf = (view: View, title: string): HTMLElement =>
+  [...view.container.querySelectorAll(".row-title")].find((t) => t.textContent === title)?.closest<HTMLElement>(".row") as HTMLElement;
+const saidOn = (view: View, title: string): string | null => rowOf(view, title).querySelector("[role=alert]")?.textContent ?? null;
+
+/** What the page scrolls to, by its id, while a test runs. */
+const scrolls = (): string[] => {
+  const shown: string[] = [];
+  Element.prototype.scrollIntoView = function (this: Element) {
+    shown.push(this.id);
+  };
+  return shown;
+};
 
 /** A key pressed anywhere in the window, as the capture listens for it. */
 const press = (key: string, more: KeyboardEventInit = {}) =>
@@ -181,7 +199,7 @@ describe("the control window", () => {
       throw "Windows wouldn't let screen shares show him (No.)";
     };
     fireEvent.click(view.getByRole("switch", { name }));
-    await waitFor(() => expect(view.getByText(/Couldn't change that: Windows wouldn't let screen shares show him/)).toBeInTheDocument());
+    await waitFor(() => expect(saidOn(view, name)).toBe("Couldn't change whether screen shares show him: Windows wouldn't let screen shares show him (No.)"));
     expect(view.getByRole("switch", { name }), "as it still is").toHaveAttribute("aria-checked", "true");
   });
 
@@ -319,7 +337,7 @@ describe("the control window", () => {
     const view = render(() => <App />);
     vi.unstubAllEnvs();
     const button = () => view.getByRole("button", { name: "Give a tour" });
-    await waitFor(() => expect(button()).toBeEnabled());
+    await waitFor(() => expect(waits(button())).toBe(false));
     fireEvent.click(button());
     await waitFor(() => expect(asked("tour_start")).toHaveLength(1));
     expect(asked("tour_start")[0].args).toEqual({});
@@ -327,18 +345,17 @@ describe("the control window", () => {
       throw "Fritz is being arranged: lock him in place first.";
     };
     fireEvent.click(button());
-    await waitFor(() => expect(view.container.querySelector(".problem")).toHaveTextContent(
-      "Couldn't give a tour: Fritz is being arranged: lock him in place first.",
-    ));
-    // Greyed out while he is arranged or his window closes; hidden, he is
-    // shown for it.
+    await waitFor(() => expect(saidOn(view, "Give a tour")).toBe("Couldn't give a tour: Fritz is being arranged: lock him in place first."));
+    // Unavailable while he is arranged or his window closes, and its row
+    // says so; hidden, he is shown for it.
     for (const [s, on] of [["arranging", false], ["watchdog", false], ["closed", false], ["parked", true]] as const) {
       emit(STATUS_EVENT, fixture.statusSamples[s]);
-      await waitFor(() => expect(button().hasAttribute("disabled"), s).toBe(!on));
+      await waitFor(() => expect(waits(button()), s).toBe(!on));
+      expect(rowOf(view, "Give a tour").querySelector(".row-desc"), s).toHaveTextContent(on ? TOUR_DESC : /^(Press Esc|Show him) first/);
     }
   });
 
-  it("says a refused Start with Windows in the banner, the switch as it was", async () => {
+  it("says a refused Start with Windows on its row, the switch as it was", async () => {
     answers.set_autostart = () => {
       throw "couldn't save the shortcut: Access is denied.";
     };
@@ -346,9 +363,7 @@ describe("the control window", () => {
     const toggle = () => view.getByRole("switch", { name: "Start with Windows" });
     await waitFor(() => expect(toggle()).toBeEnabled());
     fireEvent.click(toggle());
-    await waitFor(() => expect(view.container.querySelector(".problem")).toHaveTextContent(
-      "Couldn't start him with Windows: couldn't save the shortcut: Access is denied.",
-    ));
+    await waitFor(() => expect(saidOn(view, "Start with Windows")).toBe("Couldn't start him with Windows: couldn't save the shortcut: Access is denied."));
     expect(toggle()).toHaveAttribute("aria-checked", "false");
   });
 
@@ -392,6 +407,7 @@ describe("the control window", () => {
 
   it("names the key Windows holds, not the one set, and none when it holds none", async () => {
     answers.get_settings = () => ({ ...SETTINGS, hotkeys: { ...SETTINGS.hotkeys, arrange: "Ctrl+Alt+Nope" } });
+    answers.avatar_status = () => ({ ...ON_SCREEN, canArrange: true });
     answers.hotkeys_bound = () => ({ prompt: "Ctrl+Alt+F", arrange: "Ctrl+Alt+A", park: null, ptt: "Ctrl+Alt+V" });
     const view = render(() => <App />);
     await waitFor(() => expect(view.getByText(/Esc locks him there\. Or press Ctrl\+Alt\+A\.$/)).toBeInTheDocument());
@@ -689,13 +705,21 @@ describe("the first run in the control window", () => {
       wait.held[0]!();
       await waitFor(() => expect(asked("plugin:window|show")).toHaveLength(1));
       expect(view.container.querySelector(".problem")).toHaveTextContent(TOUR_LATE);
+      // Worth knowing, but nothing broke (plan 22, R23).
+      expect(view.container.querySelector(".problem")).toHaveClass("info");
+      expect(view.container.querySelector(".problem-sigil")).toBeNull();
       // Nor later.
       emit(STATUS_EVENT, ON_SCREEN);
       await new Promise((r) => setTimeout(r, 0));
       expect(asked("tour_start")).toEqual([]);
+      // Given one from his section, it has no more to say.
+      answers.tour_start = () => null;
+      fireEvent.click(view.getByRole("button", { name: "Give a tour" }));
+      await waitFor(() => expect(view.container.querySelector(".problem")).toBeNull());
     });
 
-    it("brings this window back to say why a tour was refused", async () => {
+    it("brings this window back to say why a tour was refused, at its row", async () => {
+      const shown = scrolls();
       answers.set_parked = () => ON_SCREEN;
       answers.tour_start = () => {
         throw "Fritz has stepped aside for a fullscreen app.";
@@ -704,7 +728,10 @@ describe("the first run in the control window", () => {
       await last(view);
       fireEvent.click(view.getByRole("button", { name: "Show me" }));
       await waitFor(() => expect(asked("plugin:window|show")).toHaveLength(1));
-      expect(view.container.querySelector(".problem")).toHaveTextContent("Couldn't give a tour: Fritz has stepped aside for a fullscreen app.");
+      expect(saidOn(view, "Give a tour")).toBe("Couldn't give a tour: Fritz has stepped aside for a fullscreen app.");
+      expect(view.container.querySelector(".problem")).toBeNull();
+      expect(shown).toEqual(["fritz-tour"]);
+      expect(document.activeElement).toBe(rowOf(view, "Give a tour").querySelector(".row-title"));
     });
 
     it("leaves the first run as it was when the summon is refused, and gives no tour", async () => {
@@ -730,6 +757,13 @@ describe("the first run in the control window", () => {
       await waitFor(() => expect(kept.tour.spoken).toBe(false));
       await waitFor(() => expect(box.checked).toBe(false));
       expect(set()).toEqual([["tour.spoken", false]]);
+      // Refused, its row says so (plan 22, R23).
+      answers.set_setting = () => {
+        throw "No.";
+      };
+      fireEvent.click(box);
+      await waitFor(() => expect(saidOn(view, "He speaks his lines")).toBe("Couldn't change whether he speaks his lines: No."));
+      expect(view.container.querySelector(".problem")).toBeNull();
     });
 
     it("isn't asked at a first run once answered, but is on a replay", async () => {
@@ -786,12 +820,12 @@ describe("the first run in the control window", () => {
     fireEvent.input(token, { target: { value: "abc 123" } });
     // Alt-Tab: the field loses the focus to no element of the page.
     fireEvent.blur(token, { relatedTarget: null });
-    await waitFor(() => expect(view.container.querySelector(".problem")).toHaveTextContent("The access code has a space in it."));
+    await waitFor(() => expect(saidOn(view, "His brain's access code")).toContain("The access code has a space in it."));
     const before = asked("get_settings").length;
     window.dispatchEvent(new Event("focus"));
     await waitFor(() => expect(asked("get_settings").length).toBe(before + 1));
     await new Promise((r) => setTimeout(r, 0));
-    expect(view.container.querySelector(".problem")).toHaveTextContent("Couldn't save the access code: The access code has a space in it.");
+    expect(saidOn(view, "His brain's access code")).toBe("Couldn't save the access code: The access code has a space in it.");
   });
 
   it("its look step opens his folder and loads his model, as Settings' Model rows do", async () => {
@@ -835,7 +869,7 @@ describe("the first run in the control window", () => {
     fireEvent.keyDown(chip(), { key: "ArrowRight" });
     await waitFor(() => expect(asked("place_widget")).toHaveLength(1));
     expect(asked("place_widget")[0]!.args).toEqual({ name: "desk", x: 4, y: 50, scale: 1 });
-    await waitFor(() => expect(view.getByRole("button", { name: /^Put back / })).not.toBeDisabled());
+    await waitFor(() => expect(waits(view.getByRole("button", { name: /^Put back / }))).toBe(false));
     expect(chip().style.getPropertyValue("--x")).toBe("4%");
     // Put back, through unplace_widget.
     fireEvent.click(view.getByRole("button", { name: /^Put back / }));
@@ -893,7 +927,7 @@ describe("the first run in the control window", () => {
     expect(said()).toContain("Weather: nothing from Open-Meteo yet");
   });
 
-  it("says a card the shell won't place in the window's banner, and puts it back", async () => {
+  it("says a card the shell won't place on its row, and puts it back", async () => {
     answers.place_widget = () => {
       throw "the clock's x 100 isn't from 0 to 99";
     };
@@ -902,7 +936,7 @@ describe("the first run in the control window", () => {
     await waitFor(() => expect(chip().disabled).toBe(false));
     fireEvent.keyDown(chip(), { key: "ArrowDown" });
     expect(chip().style.getPropertyValue("--y")).toBe("4%");
-    await waitFor(() => expect(view.getByRole("alert")).toHaveTextContent("Couldn't place that card: the clock's x 100"));
+    await waitFor(() => expect(saidOn(view, "Where the clock sits")).toBe("Couldn't place the clock: the clock's x 100 isn't from 0 to 99"));
     await waitFor(() => expect(chip().style.getPropertyValue("--y")).toBe("3%"));
   });
 
@@ -923,9 +957,9 @@ describe("the first run in the control window", () => {
     answers.fetch_voice = () => ({ ...VOICE_NONE, fetching: { file: "", got: 0, of: 0 } });
     const view = render(() => <App />);
     const button = () => view.getByRole("button", { name: "Fetch his voice" });
-    await waitFor(() => expect(button()).toBeEnabled());
+    await waitFor(() => expect(waits(button())).toBe(false));
     fireEvent.click(button());
-    await waitFor(() => expect(button()).toBeDisabled());
+    await waitFor(() => expect(waits(button())).toBe(true));
     expect(asked("fetch_voice").map((c) => c.args)).toEqual([{}]);
     expect(view.getByText("Looking at what is here already…")).toBeInTheDocument();
     emit("voice:status", { ...VOICE_NONE, fetching: { file: "onnxruntime.dll", got: 6_500_000, of: 13_026_427 } });
@@ -948,14 +982,14 @@ describe("the first run in the control window", () => {
     answers.brain_host_status = () => ({ ...none, available: true });
     const view = render(() => <App />);
     await waitFor(() => expect(asked("hearing_status")).toHaveLength(1));
-    await waitFor(() => expect(view.getByRole("button", { name: "Fetch his voice" })).toBeEnabled());
+    await waitFor(() => expect(waits(view.getByRole("button", { name: "Fetch his voice" }))).toBe(false));
     expect(row()).toBeNull();
     emit("brain:host", running);
     await waitFor(() => expect(row()).not.toBeNull());
     const button = () => view.getByRole("button", { name: "Let him hear you" });
-    expect(button()).toBeEnabled();
+    expect(waits(button())).toBe(false);
     fireEvent.click(button());
-    await waitFor(() => expect(button()).toBeDisabled());
+    await waitFor(() => expect(waits(button())).toBe(true));
     expect(asked("fetch_hearing").map((c) => c.args)).toEqual([{}]);
     expect(asked("fetch_voice")).toEqual([]);
     emit("hearing:status", fetching);
@@ -970,7 +1004,7 @@ describe("the first run in the control window", () => {
     expect(view.getByText("Fetching model.bin: 51.5 MB of 535.1 MB.")).toBeInTheDocument();
     emit("hearing:status", hears);
     await waitFor(() => expect(view.getByText(/^Here\. He hears you/)).toBeInTheDocument());
-    expect(view.getByRole("button", { name: "Fetch his voice" })).toBeEnabled();
+    expect(waits(view.getByRole("button", { name: "Fetch his voice" }))).toBe(false);
     // No brain of Fritz's: no row.
     emit("brain:host", { ...none, available: true });
     await waitFor(() => expect(row()).toBeNull());
@@ -982,7 +1016,7 @@ describe("the first run in the control window", () => {
       throw "his hearing is already being fetched";
     };
     const view = render(() => <App />);
-    await waitFor(() => expect(view.getByRole("button", { name: "Let him hear you" })).toBeEnabled());
+    await waitFor(() => expect(waits(view.getByRole("button", { name: "Let him hear you" }))).toBe(false));
     fireEvent.click(view.getByRole("button", { name: "Let him hear you" }));
     const alert = () => view.getByText("His hearing", { selector: ".row-title" }).closest(".row")!.querySelector("[role=alert]");
     const refused = "Couldn't fetch his hearing: his hearing is already being fetched";
@@ -1033,9 +1067,7 @@ describe("the first run in the control window", () => {
     fireEvent.click(choice("One I run myself"));
     // Asked first (plan 22, R8).
     fireEvent.click(view.getByRole("button", { name: "Switch" }));
-    await waitFor(() => expect(view.container.querySelector(".problem")).toHaveTextContent(
-      "Couldn't leave his brain to you: This Fritz came without a brain to run",
-    ));
+    await waitFor(() => expect(saidOn(view, "Where his brain runs")).toBe("Couldn't leave his brain to you: This Fritz came without a brain to run"));
   });
 
   /** Plan 19, I4: the first run of a Fritz with a brain of his own, and the
@@ -1117,6 +1149,13 @@ describe("the first run in the control window", () => {
       await waitFor(() => expect(kept.wallpaper.on).toBe(false));
       expect(asked("set_setting").map((c) => [c.args.path, c.args.value]).filter(([path]) => path === "wallpaper.on")).toEqual([["wallpaper.on", false]]);
       await waitFor(() => expect(view.getByText(STUDY_OFF)).toBeInTheDocument());
+      // Refused, its row says so (plan 22, R23).
+      answers.set_setting = () => {
+        throw "No.";
+      };
+      fireEvent.click(view.getByRole("radio", { name: STUDY_KEEP }));
+      await waitFor(() => expect(saidOn(view, STUDY_OFF)).toBe("Couldn't change whether his study is behind your icons: No."));
+      expect(view.container.querySelector(".problem")).toBeNull();
     });
 
     it("starts again while there is nothing to connect to", async () => {
@@ -1254,7 +1293,7 @@ describe("the first run in the control window", () => {
     fireEvent.click(button("Look now"));
     await waitFor(() => expect(asked("look_for_update").map((c) => c.args)).toEqual([{}]));
     emit("update:status", { ...idle, stage: "looking" });
-    await waitFor(() => expect(button("Look now")).toBeDisabled());
+    await waitFor(() => expect(waits(button("Look now"))).toBe(true));
     emit("update:status", newest);
     await waitFor(() => expect(about()).toHaveTextContent(/This is the newest\. He last looked on .*2026/));
     // The answer to the click, older than what was said meanwhile.
@@ -1264,8 +1303,9 @@ describe("the first run in the control window", () => {
 
     // The daily look found one.
     emit("update:status", found);
-    await waitFor(() => expect(button("Update to 0.8.0")).toBeEnabled());
+    await waitFor(() => expect(waits(button("Update to 0.8.0"))).toBe(false));
     expect(about()).toHaveTextContent(/0\.8\.0 is out\. Updating fetches it \(127\.6 MB, from GitHub\)/);
+    answers.open_page = () => null;
     fireEvent.click(button("What's new"));
     await waitFor(() => expect(asked("open_page").map((c) => c.args)).toEqual([{ which: "releases" }]));
     answers.update_fritz = () => {
@@ -1278,21 +1318,21 @@ describe("the first run in the control window", () => {
     await waitFor(() => expect(about()).toHaveTextContent("Fetching 0.8.0: 34.6 MB of 127.6 MB."));
     expect(within(about()).queryByRole("alert")).toBeNull();
     for (const stage of ["waiting", "updating"]) {
-      expect(button("Update to 0.8.0")).toBeDisabled();
+      expect(waits(button("Update to 0.8.0"))).toBe(true);
       emit("update:status", { ...fetching, stage });
       await waitFor(() => expect(about()).toHaveTextContent(stage === "waiting" ? "once he has finished" : "He closes now"));
     }
     expect(asked("update_fritz")).toHaveLength(2);
     emit("update:status", { ...found, failed: "Couldn't update him: the download stopped." });
     await waitFor(() => expect(within(about()).getByRole("alert")).toHaveTextContent("Couldn't update him: the download stopped."));
-    expect(button("Update to 0.8.0")).toBeEnabled();
+    expect(waits(button("Update to 0.8.0"))).toBe(false);
     // Taken back, say, and another published since.
     expect(within(about()).queryByRole("button", { name: "What's new" })).toBeNull();
     expect(asked("look_for_update")).toHaveLength(1);
     answers.look_for_update = () => ({ ...found, version: "0.8.1" });
     fireEvent.click(button("Look again"));
-    await waitFor(() => expect(button("Update to 0.8.1")).toBeEnabled());
-    expect(button("What's new")).toBeEnabled();
+    await waitFor(() => expect(waits(button("Update to 0.8.1"))).toBe(false));
+    expect(waits(button("What's new"))).toBe(false);
     expect(asked("look_for_update")).toHaveLength(2);
   });
 
@@ -1401,28 +1441,360 @@ describe("the first run in the control window", () => {
     }
   });
 
-  it("makes a way of what the banner says too, but not over the first run", async () => {
-    const shown: string[] = [];
-    const before = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = function (this: Element) {
-      shown.push(this.id);
+  it("makes a way of what a refusal says, on its row and at the foot, but not over the first run", async () => {
+    const shown = scrolls();
+    answers.set_setting = () => {
+      throw "his voice isn't installed: fetch it in Settings › Voice";
     };
-    try {
-      answers.set_setting = () => {
-        throw "his voice isn't installed: fetch it in Settings › Voice";
+    const view = render(() => <App />);
+    fireEvent.click(await waitFor(() => view.getByRole("switch", { name: "Clicks on him" })));
+    const alert = await waitFor(() => view.getByRole("alert"));
+    expect(alert).toHaveTextContent("Couldn't change whether you can click him: his voice isn't installed: fetch it in Settings › Voice");
+    fireEvent.click(within(alert).getByRole("button", { name: "Settings › Voice" }));
+    expect(shown).toEqual(["voice"]);
+    // How he is has no row: the window's foot says it.
+    answers.avatar_status = () => {
+      throw "see Settings › Diagnostics";
+    };
+    window.dispatchEvent(new Event("focus"));
+    const said = () => view.container.querySelector<HTMLElement>(".problem [role=alert]")!;
+    await waitFor(() => expect(said()).not.toBeNull());
+    const foot = said();
+    expect(foot).toHaveTextContent("Couldn't ask Fritz how he is: see Settings › Diagnostics");
+    fireEvent.click(within(foot).getByRole("button", { name: "Settings › Diagnostics" }));
+    expect(shown).toEqual(["voice", "diagnostics"]);
+    fireEvent.click(view.getByRole("button", { name: "Replay" }));
+    // What a row said is that row's: it doesn't follow to the first run.
+    expect(within(view.getByRole("alert")).queryByRole("button")).toBeNull();
+    expect(view.getByRole("alert")).toHaveTextContent(/^Couldn't ask Fritz how he is: see Settings › Diagnostics$/);
+  });
+
+  /** Plan 22, R23: what goes wrong is said where it was pressed. */
+  describe("what goes wrong", () => {
+    const REFUSED = "No, not now.";
+    const no = () => {
+      throw REFUSED;
+    };
+    const his = { ...fixture.brainHostSamples.running, available: true };
+    const press = (view: View, title: string, name: string | RegExp) =>
+      fireEvent.click(within(rowOf(view, title)).getByRole("button", { name }));
+
+    it("is said on the row of each setting, by name, and never at the foot", async () => {
+      answers.set_setting = no;
+      answers.autostart_status = () => AUTOSTART_OFF;
+      answers.update_status = () => fixture.updateSamples.newest;
+      const rows: Record<Exclude<Change, "tour.spoken" | "brain.url">, [title: string, choice?: string]> = {
+        "avatar.clicks": ["Clicks on him"],
+        "avatar.hiddenFromCapture": ["Keep him out of screen shares and recordings"],
+        "avatar.lookatCursor": ["His eyes follow the cursor"],
+        "diagnostics.foregroundLog": ["Record which app has the keyboard"],
+        "quiet.withWindows": ["Quiet when you're busy"],
+        "theme.accent": ["Accent", "Violet"],
+        "theme.grain": ["Parchment grain"],
+        "theme.mood": ["Colour mood", "Midnight"],
+        "theme.motion": ["Motion", "Rich"],
+        "theme.motionUser": ["Keep his motion when Windows asks for less"],
+        "theme.theme": ["Theme", "Light"],
+        "theme.wordsStay": ["His words stay", "Longer"],
+        "updates.look": ["Look for one once a day"],
+        "wallpaper.on": ["Study scene behind the icons"],
       };
       const view = render(() => <App />);
-      fireEvent.click(await waitFor(() => view.getByRole("switch", { name: "Clicks on him" })));
-      const banner = await waitFor(() => view.getByRole("alert"));
-      expect(banner).toHaveTextContent("Couldn't change that: his voice isn't installed: fetch it in Settings › Voice");
-      fireEvent.click(within(banner).getByRole("button", { name: "Settings › Voice" }));
-      expect(shown).toEqual(["voice"]);
-      fireEvent.click(view.getByRole("button", { name: "Replay" }));
-      expect(within(view.getByRole("alert")).queryByRole("button")).toBeNull();
-      expect(view.getByRole("alert")).toHaveTextContent(/fetch it in Settings › Voice$/);
-    } finally {
-      Element.prototype.scrollIntoView = before;
-    }
+      await waitFor(() => expect(view.getByRole("switch", { name: "Parchment grain" })).toBeEnabled());
+      await waitFor(() => expect(rowOf(view, "Look for one once a day")).toBeTruthy());
+      for (const [path, [title, choice]] of Object.entries(rows)) {
+        const row = within(rowOf(view, title));
+        const radios = choice ? row.getAllByRole("radio") : [];
+        fireEvent.click(choice ? radios.find((r) => r.getAttribute("aria-checked") === "false")! : row.getByRole("switch"));
+        await waitFor(() => expect(saidOn(view, title), path).toBe(`Couldn't change ${CHANGES[path as Change]}: ${REFUSED}`));
+        expect(asked("set_setting").at(-1)!.args.path, title).toBe(path);
+      }
+      // Each stays while others are tried, and none is the window's.
+      expect(view.getAllByRole("alert")).toHaveLength(Object.keys(rows).length);
+      expect(view.container.querySelector(".problem")).toBeNull();
+    });
+
+    it("is said on the row of each thing he is asked to do", async () => {
+      answers.avatar_status = () => ({ ...ON_SCREEN, mode: "locked", canArrange: true });
+      for (const c of ["set_parked", "set_avatar_mode", "open_folder", "reload_model", "open_page", "companion_connect", "companion_say", "set_setting", "unplace_widget"]) answers[c] = no;
+      answers.get_settings = () => ({ ...SETTINGS, widgetLayout: { clock: { x: 10, y: 10, scale: 1 } } });
+      const view = render(() => <App />);
+      await waitFor(() => expect(waits(view.getByRole("button", { name: "Arrange…" }))).toBe(false));
+      const asks: [title: string, button: string, what: string][] = [
+        ["Hide him", "Hide", "hide him"],
+        ["Arrange him", "Arrange…", "arrange him"],
+        ["His model's folder", "Open", "open his model's folder"],
+        ["Load it again", "Load", "load his model"],
+        ["His brain's access code", "Reconnect", "reconnect"],
+        ["Put the clock back", "Put back the clock", "put the clock back"],
+        ["Fritz's logs", "Open", "open the logs"],
+        ["Newer versions", "Releases", "open his releases page"],
+      ];
+      for (const [title, button, what] of asks) {
+        press(view, title, button);
+        await waitFor(() => expect(saidOn(view, title), title).toBe(`Couldn't ${what}: ${REFUSED}`));
+      }
+      fireEvent.input(view.getByLabelText("Ask him something"), { target: { value: "Good evening" } });
+      press(view, "Ask him something", "Ask");
+      await waitFor(() => expect(saidOn(view, "Ask him something")).toBe(`Couldn't ask him: ${REFUSED}`));
+      const address = view.getByLabelText("His brain's address");
+      fireEvent.input(address, { target: { value: "http://elsewhere:8900" } });
+      fireEvent.keyDown(address, { key: "Enter" });
+      await waitFor(() => expect(saidOn(view, "Where his brain is")).toBe(`Couldn't change his brain's address: ${REFUSED}`));
+      expect(view.container.querySelector(".problem")).toBeNull();
+      // Its line is still there: what it is, then what went wrong.
+      expect(rowOf(view, "Fritz's logs").querySelector(".row-desc")).toHaveTextContent(/^What he noted as he started/);
+    });
+
+    it("goes once it is tried again, and stays while anything else is", async () => {
+      answers.open_folder = no;
+      const view = render(() => <App />);
+      await waitFor(() => expect(view.getByRole("switch", { name: "Clicks on him" })).toBeEnabled());
+      press(view, "Fritz's logs", "Open");
+      await waitFor(() => expect(saidOn(view, "Fritz's logs")).toBe(`Couldn't open the logs: ${REFUSED}`));
+      answers.set_setting = () => SETTINGS;
+      fireEvent.click(view.getByRole("switch", { name: "Clicks on him" }));
+      await waitFor(() => expect(asked("set_setting")).toHaveLength(1));
+      expect(saidOn(view, "Fritz's logs")).not.toBeNull();
+      let open!: () => void;
+      answers.open_folder = () => new Promise<void>((r) => (open = r));
+      press(view, "Fritz's logs", "Open");
+      expect(saidOn(view, "Fritz's logs"), "at once, so the same again is said again").toBeNull();
+      open();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(saidOn(view, "Fritz's logs")).toBeNull();
+    });
+
+    it("is said on the one row that was pressed, where two have the button", async () => {
+      answers.brain_host_status = () => his;
+      answers.setup_status = () => (fixture.setupSamples.done);
+      answers.restart_brain = no;
+      answers.open_folder = no;
+      const view = render(() => <App />);
+      const restarts = () => view.getAllByRole("button", { name: "Restart" });
+      // Brain's, and Discord's.
+      fireEvent.click(await waitFor(() => view.getByRole("button", { name: "Change how he is on Discord" })));
+      await waitFor(() => expect(restarts()).toHaveLength(2));
+      for (const button of restarts()) {
+        fireEvent.click(button);
+        const row = button.closest(".row")!;
+        await waitFor(() => expect(row.querySelector("[role=alert]")).toHaveTextContent(`Couldn't restart his brain: ${REFUSED}`));
+        fireEvent.click(within(row as HTMLElement).getByRole("button", { name: "Open his log" }));
+        await waitFor(() => expect(row.querySelector("[role=alert]")).toHaveTextContent(`Couldn't open his log: ${REFUSED}`));
+        expect(view.getAllByText(new RegExp(`^Couldn't open his log`))).toHaveLength(restarts().indexOf(button) + 1);
+      }
+    });
+
+    it("is said on the row of each thing Google is asked for, and no read takes it away", async () => {
+      answers.brain_host_status = () => his;
+      answers.google_parts_status = () => fixture.googlePartsSamples.here;
+      answers.google_client = () => fixture.googleClientSamples.set;
+      answers.google_account = () => fixture.googleAccountSamples.in;
+      answers.look_for_update = no;
+      answers.update_status = () => fixture.updateSamples.newest;
+      for (const c of ["set_google_enabled", "forget_google", "remove_google_parts"]) answers[c] = no;
+      const view = render(() => <App />);
+      await waitFor(() => expect(view.getByText("Signed in", { selector: ".row-title" })).toBeInTheDocument());
+      const on = within(rowOf(view, "Let him read it")).getByRole("switch").getAttribute("aria-checked") === "true";
+      fireEvent.click(within(rowOf(view, "Let him read it")).getByRole("switch"));
+      press(view, "Forget", "Forget");
+      fireEvent.click(within(view.getByRole("group", { name: "Forget his Google sign-in?" })).getByRole("button", { name: "Forget" }));
+      press(view, "His Google parts", "Remove");
+      fireEvent.click(within(view.getByRole("group", { name: "Remove his Google parts?" })).getByRole("button", { name: "Remove" }));
+      press(view, "Newer versions", "Look now");
+      const each = () => ["Signed in", "Let him read it", "Forget", "His Google parts", "Newer versions"].map((title) => saidOn(view, title));
+      const refused = [
+        null,
+        `Couldn't ${on ? "stop him reading Google" : "let him read Google"}: ${REFUSED}`,
+        `Couldn't forget his sign-in: ${REFUSED}`,
+        `Couldn't remove what he reads Google with: ${REFUSED}`,
+        `Couldn't look for a newer version: ${REFUSED}`,
+      ];
+      await waitFor(() => expect(each()).toEqual(refused));
+      // The window left and come back to: everything is read afresh.
+      const reads = asked("google_account").length;
+      window.dispatchEvent(new Event("focus"));
+      await waitFor(() => expect(asked("google_account").length).toBeGreaterThan(reads));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(each()).toEqual(refused);
+      expect(view.container.querySelector(".problem")).toBeNull();
+      // The shell's own word of one is newer than its refusal.
+      emit("update:status", fixture.updateSamples.newest);
+      emit("google:parts", fixture.googlePartsSamples.here);
+      await waitFor(() => expect(each()).toEqual([...refused.slice(0, 3), null, null]));
+    });
+
+    it("of the sign-in goes with the shell's next word of it", async () => {
+      answers.brain_host_status = () => his;
+      answers.google_parts_status = () => fixture.googlePartsSamples.here;
+      answers.google_client = () => fixture.googleClientSamples.set;
+      answers.sign_in_to_google = no;
+      const view = render(() => <App />);
+      await waitFor(() => expect(view.getByRole("button", { name: "Sign in" })).toBeInTheDocument());
+      press(view, "Sign in", "Sign in");
+      await waitFor(() => expect(saidOn(view, "Sign in")).toBe(`Couldn't begin the sign-in: ${REFUSED}`));
+      emit("google:sign-in", fixture.googleAccountSamples.out);
+      await waitFor(() => expect(saidOn(view, "Sign in")).toBeNull());
+    });
+
+    it("is said of a card's size on its size's row, and of its place on its place's", async () => {
+      answers.place_widget = no;
+      const view = render(() => <App />);
+      const size = await waitFor(() => view.getByRole("slider", { name: "Size of the clock" }));
+      await waitFor(() => expect(size).toBeEnabled());
+      fireEvent.input(size, { target: { value: "1.5" } });
+      fireEvent.change(size);
+      await waitFor(() => expect(saidOn(view, "Size of the clock")).toBe(`Couldn't resize the clock: ${REFUSED}`));
+      expect(saidOn(view, "Where the clock sits")).toBeNull();
+      const down = view.getByRole("slider", { name: "How far down the clock sits" });
+      fireEvent.input(down, { target: { value: "30" } });
+      fireEvent.change(down);
+      await waitFor(() => expect(saidOn(view, "Where the clock sits")).toBe(`Couldn't place the clock: ${REFUSED}`));
+      expect(saidOn(view, "Size of the clock")).not.toBeNull();
+    });
+
+    it("goes once what couldn't be done to him has been done some other way", async () => {
+      answers.avatar_status = () => ({ ...ON_SCREEN, mode: "locked", canArrange: true });
+      answers.set_parked = no;
+      answers.set_avatar_mode = no;
+      const view = render(() => <App />);
+      await waitFor(() => expect(waits(view.getByRole("button", { name: "Arrange…" }))).toBe(false));
+      press(view, "Hide him", "Hide");
+      press(view, "Arrange him", "Arrange…");
+      await waitFor(() => expect(saidOn(view, "Arrange him")).not.toBeNull());
+      expect(saidOn(view, "Hide him")).not.toBeNull();
+      // Asked again, he stands as he did: it is still so.
+      window.dispatchEvent(new Event("focus"));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(saidOn(view, "Hide him")).not.toBeNull();
+      // Hidden by his key.
+      answers.avatar_status = () => ({ ...ON_SCREEN, mode: "locked", canArrange: true, parked: true });
+      window.dispatchEvent(new Event("focus"));
+      await waitFor(() => expect(rowOf(view, "Show him")).toBeTruthy());
+      expect([saidOn(view, "Show him"), saidOn(view, "Arrange him")]).toEqual([null, null]);
+      // Arranged from his menu: he is on screen before and after.
+      answers.avatar_status = () => ({ ...ON_SCREEN, mode: "locked", canArrange: true });
+      window.dispatchEvent(new Event("focus"));
+      await waitFor(() => expect(waits(view.getByRole("button", { name: "Arrange…" }))).toBe(false));
+      press(view, "Arrange him", "Arrange…");
+      await waitFor(() => expect(saidOn(view, "Arrange him")).not.toBeNull());
+      answers.avatar_status = () => ({ ...ON_SCREEN, mode: "arrange" });
+      window.dispatchEvent(new Event("focus"));
+      await waitFor(() => expect(saidOn(view, "Arrange him")).toBeNull());
+    });
+
+    it("goes once his brain's address is left as it is", async () => {
+      answers.set_setting = no;
+      const view = render(() => <App />);
+      const address = await waitFor(() => view.getByLabelText("His brain's address") as HTMLInputElement);
+      await waitFor(() => expect(address).toBeEnabled());
+      const kept = address.value;
+      const refuse = async () => {
+        fireEvent.input(address, { target: { value: "http://elsewhere:8900" } });
+        fireEvent.keyDown(address, { key: "Enter" });
+        await waitFor(() => expect(saidOn(view, "Where his brain is")).not.toBeNull());
+      };
+      await refuse();
+      fireEvent.keyDown(address, { key: "Escape" });
+      expect([address.value, saidOn(view, "Where his brain is")]).toEqual([kept, null]);
+      await refuse();
+      fireEvent.input(address, { target: { value: kept } });
+      fireEvent.blur(address);
+      expect(saidOn(view, "Where his brain is")).toBeNull();
+    });
+
+    it("is put away at the foot with its ×, the focus going to what is being read", async () => {
+      answers.avatar_status = no;
+      const view = render(() => <App />);
+      const foot = () => view.container.querySelector(".problem");
+      await waitFor(() => expect(foot()).toHaveTextContent(`Couldn't ask Fritz how he is: ${REFUSED}`));
+      expect(foot()).not.toHaveClass("info");
+      expect(foot()!.querySelector(".problem-sigil")).not.toBeNull();
+      const away = view.getByRole("button", { name: "Dismiss" });
+      away.focus();
+      fireEvent.click(away);
+      expect(foot()).toBeNull();
+      expect(document.activeElement).toBe(view.container.querySelector("#fritz h2"));
+      // Asked again, it is said again; answered, it goes.
+      window.dispatchEvent(new Event("focus"));
+      await waitFor(() => expect(foot()).not.toBeNull());
+      answers.avatar_status = () => ON_SCREEN;
+      window.dispatchEvent(new Event("focus"));
+      await waitFor(() => expect(foot()).toBeNull());
+    });
+
+    it("is put away in the first run too, whose summon has no row", async () => {
+      answers.control_opening = () => "wizard";
+      answers.set_parked = no;
+      const view = render(() => <App />);
+      await waitFor(() => expect(wizard(view)).not.toBeNull());
+      for (let i = 0; i < 6 && !view.queryByRole("button", { name: "Summon Fritz" }); i += 1) {
+        fireEvent.click(view.getByRole("button", { name: "Continue" }));
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      fireEvent.click(view.getByRole("button", { name: "Summon Fritz" }));
+      await waitFor(() => expect(view.container.querySelector(".problem")).toHaveTextContent(`Couldn't summon him: ${REFUSED}`));
+      fireEvent.click(view.getByRole("button", { name: "Dismiss" }));
+      expect(view.container.querySelector(".problem")).toBeNull();
+      expect(document.activeElement).toBe(view.container.querySelector(".wizard-title"));
+    });
+
+    it("of the first run is gone once he is summoned, which closes the window too", async () => {
+      answers.control_opening = () => "wizard";
+      answers.set_setting = (a) => (a.path === "wallpaper.on" ? no() : SETTINGS);
+      answers.set_parked = () => ON_SCREEN;
+      answers["plugin:window|hide"] = () => null;
+      const view = render(() => <App />);
+      await waitFor(() => expect(wizard(view)).not.toBeNull());
+      for (let i = 0; i < 6 && !view.queryByRole("button", { name: "Summon Fritz" }); i += 1) {
+        const mine = view.queryByRole("radio", { name: STUDY_MINE });
+        if (mine) {
+          fireEvent.click(mine);
+          await waitFor(() => expect(view.getByRole("alert")).toHaveTextContent("Couldn't change whether his study is behind your icons"));
+        }
+        fireEvent.click(view.getByRole("button", { name: "Continue" }));
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      expect(asked("set_setting").map((c) => c.args.path)).toContain("wallpaper.on");
+      fireEvent.click(view.getByRole("button", { name: "Summon Fritz" }));
+      await waitFor(() => expect(asked("plugin:window|hide")).toHaveLength(1));
+      await waitFor(() => expect(rowOf(view, "Study scene behind the icons")).toBeTruthy());
+      expect(saidOn(view, "Study scene behind the icons")).toBeNull();
+    });
+
+    it("is gone once the window has been closed with its ×", async () => {
+      answers.open_folder = no;
+      answers["plugin:window|hide"] = () => null;
+      const view = render(() => <App />);
+      await waitFor(() => expect(view.getByRole("switch", { name: "Clicks on him" })).toBeEnabled());
+      press(view, "Fritz's logs", "Open");
+      await waitFor(() => expect(saidOn(view, "Fritz's logs")).not.toBeNull());
+      fireEvent.click(view.getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(asked("plugin:window|hide")).toHaveLength(1));
+      expect(saidOn(view, "Fritz's logs")).toBeNull();
+    });
+  });
+
+  it("says what Hide, Arrange and Give a tour wait for, before anything is known of him and after", async () => {
+    let answer!: (s: unknown) => void;
+    answers.avatar_status = () => new Promise((r) => (answer = r));
+    const view = render(() => <App />);
+    const line = (title: string) => rowOf(view, title).querySelector(".row-desc")?.textContent;
+    const button = (name: string) => view.getByRole("button", { name });
+    await waitFor(() => expect(waits(button("Hide"))).toBe(true));
+    for (const title of ["Hide him", "Arrange him", "Give a tour"]) expect(line(title), title).toBe("Waiting for Fritz…");
+    // Read out with the button: its row, and what it waits for.
+    expect(button("Arrange…")).toHaveAccessibleDescription("Arrange him Waiting for Fritz…");
+    expect(button("Give a tour")).toHaveAccessibleDescription("Waiting for Fritz…");
+    fireEvent.click(button("Arrange…"));
+    fireEvent.click(button("Hide"));
+    expect([asked("set_avatar_mode"), asked("set_parked")]).toEqual([[], []]);
+    answer({ ...ON_SCREEN, mode: "locked", canArrange: true });
+    await waitFor(() => expect(waits(button("Arrange…"))).toBe(false));
+    expect(line("Arrange him")).toMatch(/^Drag him where you like/);
+    expect(button("Arrange…")).toHaveAccessibleDescription("Arrange him");
+    expect(button("Give a tour")).not.toHaveAttribute("aria-describedby");
+    expect(within(rowOf(view, "Fritz's logs")).getByRole("button")).toHaveAccessibleDescription("Fritz's logs");
   });
 
   it("stays at his brain, and says why, when the shell won't run it", async () => {
@@ -1436,7 +1808,7 @@ describe("the first run in the control window", () => {
     const view = render(() => <App />);
     await waitFor(() => expect(view.getByText(/Press Continue, and Fritz starts it/)).toBeInTheDocument());
     fireEvent.click(view.getByRole("button", { name: "Continue" }));
-    await waitFor(() => expect(view.container.querySelector(".problem")).toHaveTextContent("settings.json can't be written"));
+    await waitFor(() => expect(saidOn(view, "Where his brain runs")).toBe("Couldn't have Fritz run his brain: settings.json can't be written"));
     expect(view.getByRole("heading", { name: "Connect his brain" })).toBeInTheDocument();
   });
 
@@ -1457,7 +1829,7 @@ describe("the first run in the control window", () => {
     answers.fetch_voice = () => new Promise((r) => (answer = r));
     const view = render(() => <App />);
     const button = () => view.getByRole("button", { name: /Fetch/ });
-    await waitFor(() => expect(button()).toBeEnabled());
+    await waitFor(() => expect(waits(button())).toBe(false));
     fireEvent.click(button());
     await waitFor(() => expect(asked("fetch_voice")).toHaveLength(1));
     // The fetch failed at once, and said so before the command answered.
@@ -1465,14 +1837,14 @@ describe("the first run in the control window", () => {
     await waitFor(() => expect(button()).toHaveTextContent("Fetch again"));
     answer({ ...VOICE_NONE, fetching: { file: "", got: 0, of: 0 } });
     await new Promise((r) => setTimeout(r, 0));
-    expect(button()).toBeEnabled();
+    expect(waits(button())).toBe(false);
     expect(view.getByText("The last fetch stopped: the network: no route")).toBeInTheDocument();
   });
 
   it("a read sent before the shell's word can't undo it", async () => {
     let answer: (v: unknown) => void = () => {};
     const view = render(() => <App />);
-    await waitFor(() => expect(view.getByRole("button", { name: "Fetch his voice" })).toBeEnabled());
+    await waitFor(() => expect(waits(view.getByRole("button", { name: "Fetch his voice" }))).toBe(false));
     answers.voice_status = () => new Promise((r) => (answer = r));
     window.dispatchEvent(new Event("focus"));
     await waitFor(() => expect(asked("voice_status")).toHaveLength(2));
@@ -1527,7 +1899,7 @@ describe("the first run in the control window", () => {
     // Something that isn't a status is no word at all.
     emit("google:parts", { here: "maybe" });
     await new Promise((r) => setTimeout(r, 0));
-    expect(inside().getByRole("button", { name: "Stopping…" })).toBeDisabled();
+    expect(waits(inside().getByRole("button", { name: "Stopping…" }))).toBe(true);
     emit("google:parts", here);
     await waitFor(() => expect(inside().getByRole("button", { name: "Remove" })).toBeInTheDocument());
     // Now the client.

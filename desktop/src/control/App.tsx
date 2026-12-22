@@ -35,7 +35,8 @@ import { Toggle } from "../divora/components/Toggle";
 import { Sigil } from "../divora/sigils/Sigil";
 import { localMark } from "../shared/link";
 import { reducedMotion } from "../divora/theme";
-import { Advanced, Goes, Linked, Row, Section } from "./layout";
+import { createFailures, type Failures } from "./failures";
+import { Act, Advanced, Failing, Goes, Linked, Row, Section } from "./layout";
 import { AboutYou } from "./sections/AboutYou";
 import { Appearance } from "./sections/Appearance";
 import { Updates, type UpdatesProps } from "./sections/Updates";
@@ -46,13 +47,13 @@ import type { Gw2Props } from "./sections/Gw2";
 import { HisFigure } from "./sections/HisFigure";
 import { HisData, HisDiscord, HisModels, readsHim } from "./sections/HisSetup";
 import { Hotkeys, type HotkeysProps } from "./sections/Hotkeys";
-import { Layout } from "./sections/Layout";
+import { Layout, THE } from "./sections/Layout";
 import { ModelRows, type ModelRowsProps } from "./sections/Model";
 import { Voice, type FetchProps } from "./sections/Voice";
 import type { BrainProps } from "./sections/Brain";
 import { openPage } from "./setup";
 import { createSetup } from "./setupStore";
-import { CLICKS_DESC, QUIET_DESC, SHARING_DESC, SHARING_REFUSED, TOUR_DESC, clicksAlert, hookLine, onScreenForTour, orPress, standing } from "./view";
+import { CHANGES, CLICKS_DESC, QUIET_DESC, SHARING_DESC, SHARING_REFUSED, TOUR_DESC, clicksAlert, hookLine, onScreenForTour, orPress, standing, type Change } from "./view";
 import type { WizardStep } from "./firstRun";
 import { Wizard, type TourOffer } from "./Wizard";
 import { wearTheme } from "./wear";
@@ -66,6 +67,16 @@ export const TOUR_WAIT_MS = 15_000;
 export const TOUR_LATE = "Couldn't give a tour: he didn't come on screen in time. Settings › Fritz › Give a tour has it whenever you like.";
 
 export function App(): JSX.Element {
+  // What went wrong, each on the row that did it, or at the foot.
+  const failures = createFailures();
+  return (
+    <Failing.Provider value={failures}>
+      <Page failures={failures} />
+    </Failing.Provider>
+  );
+}
+
+function Page(props: { failures: Failures }): JSX.Element {
   const [status, setStatus] = createSignal<AvatarStatus | null>(null);
   const [settings, setSettings] = createSignal<ControlSettings | null>(null);
   const [model, setModel] = createSignal<ModelInfo | null>(null);
@@ -73,7 +84,7 @@ export function App(): JSX.Element {
    * Model puts each on too. */
   const [loads, setLoads] = createSignal(0);
   const [version, setVersion] = createSignal("");
-  const [problem, setProblem] = createSignal<string | null>(null);
+  const { failures } = props;
   const [link, setLink] = createSignal<LinkStatus | null>(null);
   const [tokenPresent, setTokenPresent] = createSignal<boolean | null>(null);
   /** The keys the shell holds now, which may not be the ones set. */
@@ -117,7 +128,7 @@ export function App(): JSX.Element {
   const autostartProps = (): StartWithWindowsProps => ({
     status: autostart(),
     unread: autostartUnread(),
-    set: (on) => void attempt(on ? "start him with Windows" : "stop him starting with Windows", async () => {
+    set: (on) => void attempt("autostart", on ? "start him with Windows" : "stop him starting with Windows", async () => {
       const a = await setAutostart(on);
       if (a) {
         autostartChanges += 1;
@@ -127,10 +138,10 @@ export function App(): JSX.Element {
   });
   /** What the shell fetches for Settings › Voice: how it stands is read with
    * the rest, and kept up to date by the shell's word as a fetch goes and
-   * when it ends. */
-  const follow = <Status extends object>(what: string, read: () => Promise<Status | null>, fetch: () => Promise<Status | null>) => {
+   * when it ends. Its row is called `act` (failures.ts). */
+  const follow = <Status extends object>(act: string, what: string, read: () => Promise<Status | null>, fetch: () => Promise<Status | null>) => {
     const [status, setStatus] = createSignal<Status | null>(null);
-    /** Why the last read failed, or the fetch was refused. */
+    /** Why the last read failed. */
     const [unread, setUnread] = createSignal<string | null>(null);
     /** The shell's word heard, counted, so an answer sent before it (the
      * fetch's first status, or a read) can't undo it. */
@@ -138,21 +149,19 @@ export function App(): JSX.Element {
     const took = (v: Status | null, heard: number): void => {
       if (v && heard === events) setStatus(() => v);
     };
-    /** Ask the shell to `act` (fetch, stop, remove): what it answers is
+    /** Ask the shell to `run` (fetch, stop, remove): what it answers is
      * taken unless its word came first, and is its word then; a refusal is
-     * said on the row. */
-    const ask = (act: () => Promise<Status | null>, doing: string): void => {
+     * said on the row, and a read later doesn't take it away. */
+    const ask = (run: () => Promise<Status | null>, doing: string): Promise<boolean> => {
       setUnread(null);
       const heard = events;
-      void act().then(
-        (v) => {
-          if (!v || heard !== events) return;
-          // The shell's word: a read sent before it can't undo it.
-          events += 1;
-          setStatus(() => v);
-        },
-        (e) => setUnread(`Couldn't ${doing}: ${typeof e === "string" ? e : String(e)}`),
-      );
+      return attempt(act, doing, async () => {
+        const v = await run();
+        if (!v || heard !== events) return;
+        // The shell's word: a read sent before it can't undo it.
+        events += 1;
+        setStatus(() => v);
+      });
     };
     return {
       read: (): void => {
@@ -166,6 +175,7 @@ export function App(): JSX.Element {
         if (!v) return;
         events += 1;
         setUnread(null);
+        failures.clear(act);
         setStatus(() => v);
       },
       status,
@@ -173,18 +183,19 @@ export function App(): JSX.Element {
       props: (): FetchProps<Status> => ({
         status: status(),
         unread: unread(),
-        fetch: () => ask(fetch, `fetch ${what}`),
+        act,
+        fetch: () => void ask(fetch, `fetch ${what}`),
       }),
     };
   };
-  const voice = follow("his voice", voiceStatus, fetchVoice);
-  const hearing = follow("his hearing", hearingStatus, fetchHearing);
+  const voice = follow("voice.fetch", "his voice", voiceStatus, fetchVoice);
+  const hearing = follow("hearing.fetch", "his hearing", hearingStatus, fetchHearing);
   /** Only the brain Fritz runs is given it. A fetch begun for it goes on
    * when the owner changes to one of their own, and is shown until it ends. */
   const hearingProps = () => ((host()?.available && host()!.hosted) || hearing.status()?.fetching ? hearing.props() : null);
   /** What the brain Fritz runs reads Google with, for Settings › Google, as
    * his hearing is. */
-  const google = follow("what he reads Google with", googlePartsStatus, fetchGoogleParts);
+  const google = follow("google.parts", "what he reads Google with", googlePartsStatus, fetchGoogleParts);
   /** The Google client and address in its settings: read with the rest,
    * and kept to the shell's answer to a change, which a read sent before it
    * can't undo. */
@@ -203,21 +214,20 @@ export function App(): JSX.Element {
   const [update, setUpdate] = createSignal<UpdateStatus | null>(null);
   const [updateUnread, setUpdateUnread] = createSignal<string | null>(null);
   let updateEvents = 0;
-  const askUpdate = (ask: () => Promise<UpdateStatus | null>, what: string): void => {
+  const readUpdate = async (ask = updateStatus): Promise<void> => {
     const heard = updateEvents;
+    const u = await ask();
     setUpdateUnread(null);
-    void ask().then((u) => {
-      if (u && heard === updateEvents) setUpdate(u);
-    }, (e) => setUpdateUnread(`Couldn't ${what}: ${typeof e === "string" ? e : String(e)}`));
+    if (u && heard === updateEvents) setUpdate(u);
   };
   const updatesProps = (): UpdatesProps => ({
     status: update(),
     unread: updateUnread(),
     daily: settings()?.updates.look ?? null,
-    setDaily: (on) => void set("updates.look", on, "change that"),
-    look: () => askUpdate(lookForUpdate, "look for a newer version"),
-    update: () => askUpdate(updateFritz, "update him"),
-    open: () => void attempt("open his releases page", () => openPage("releases")),
+    setDaily: (on) => void set("updates.look", on),
+    look: () => void attempt("updates", "look for a newer version", () => readUpdate(lookForUpdate)),
+    update: () => void attempt("updates", "update him", () => readUpdate(updateFritz)),
+    open: () => void attempt("updates", "open his releases page", () => openPage("releases")),
   });
   /** The brain Fritz runs, or could, for Settings › Brain: read with the
    * rest, and kept up to date by the shell's word. */
@@ -247,19 +257,18 @@ export function App(): JSX.Element {
       if (heard === accountEvents) setAccountUnread(`Couldn't tell whether he is signed in to Google: ${typeof e === "string" ? e : String(e)}`);
     });
   };
-  /** One of the account's acts: any read asked before it is older than
-   * its answer, or its refusal. */
-  const askAccount = (act: () => Promise<GoogleAccount | null>, doing: string, then?: () => void): Promise<void> => {
+  /** One of the account's acts, on the row called `act`: any read asked
+   * before it is older than its answer, or its refusal. */
+  const askAccount = (act: string, run: () => Promise<GoogleAccount | null>, doing: string, then?: () => void): Promise<boolean> => {
     setAccountUnread(null);
     const heard = ++accountEvents;
-    return act().then((a) => {
+    return attempt(act, doing, async () => {
+      const a = await run();
       if (a && heard === accountEvents) {
         accountEvents += 1;
         setAccount(a);
       }
       then?.();
-    }, (e) => {
-      setAccountUnread(`Couldn't ${doing}: ${typeof e === "string" ? e : String(e)}`);
     });
   };
   createEffect(on(hostsHim, (hosts) => hosts && readAccount()));
@@ -319,24 +328,21 @@ export function App(): JSX.Element {
     setSettings(s);
     wearTheme(document, s.theme, reduced.now());
   };
-  /** What the window's own look at the shell is called in the banner. */
-  const ASKING = "ask Fritz how he is";
-  /** Run a command, showing what went wrong rather than nothing; whether
-   * it went through. */
-  const attempt = async (what: string, act: () => Promise<unknown>): Promise<boolean> => {
-    setProblem(null);
+  /** Run a command, `what` it does said on the row called `act` if it
+   * fails (failures.ts), rather than nothing; whether it went through. */
+  const attempt = async (act: string, what: string, run: () => Promise<unknown>): Promise<boolean> => {
+    failures.clear(act);
     try {
-      await act();
+      await run();
+      failures.clear(act);
       return true;
     } catch (e) {
-      setProblem(`Couldn't ${what}: ${typeof e === "string" ? e : String(e)}`);
+      failures.fail(act, `Couldn't ${what}: ${typeof e === "string" ? e : String(e)}`);
       return false;
     }
   };
-  /** Ask the shell how everything stands. Its own failure goes in the
-   * banner, and only that is cleared when it next succeeds: another
-   * command's refusal (a token refused while the window was away) stays to
-   * be read when the window comes back. */
+  /** Ask the shell how everything stands. Its own failure has no row: it is
+   * said at the window's foot until it next succeeds. */
   const refresh = async (): Promise<void> => {
     try {
       const heard = linkEvents;
@@ -349,9 +355,9 @@ export function App(): JSX.Element {
       setTokenPresent(tp);
       if (bo) setBound(bo);
       if (li) setLink(afterAsking<LinkStatus | null>(li, heard, linkEvents, link()));
-      if (problem()?.startsWith(`Couldn't ${ASKING}:`)) setProblem(null);
+      failures.clear("asking");
     } catch (e) {
-      setProblem(`Couldn't ${ASKING}: ${typeof e === "string" ? e : String(e)}`);
+      failures.fail("asking", `Couldn't ask Fritz how he is: ${typeof e === "string" ? e : String(e)}`);
     }
     readHook();
     readShared();
@@ -363,7 +369,7 @@ export function App(): JSX.Element {
     google.read();
     readClient();
     readAccount();
-    askUpdate(updateStatus, "tell whether there is a newer version");
+    void readUpdate().catch((e) => setUpdateUnread(`Couldn't tell whether there is a newer version: ${typeof e === "string" ? e : String(e)}`));
     readHost();
     // His settings file is the owner's to change too.
     if (host()?.hosted) void setup.read();
@@ -419,6 +425,7 @@ export function App(): JSX.Element {
       if (!a) return;
       accountEvents += 1;
       setAccountUnread(null);
+      failures.clear("google.signIn");
       setAccount(a);
     }));
     unlisten.push(listen<unknown>(UPDATE_STATUS_EVENT, (e) => {
@@ -426,6 +433,7 @@ export function App(): JSX.Element {
       if (!u) return;
       updateEvents += 1;
       setUpdateUnread(null);
+      failures.clear("updates");
       setUpdate(u);
     }));
     // The tray's way to a section, or a place in one. The first run stays
@@ -489,8 +497,9 @@ export function App(): JSX.Element {
     for (const u of unlisten) void u.then((f) => f());
   });
 
-  const set = (path: string, value: unknown, what: string) =>
-    attempt(what, async () => took(await setSetting(path, value)));
+  /** Change a setting: its path is what its row goes by. */
+  const set = (path: Change, value: unknown) =>
+    attempt(path, `change ${CHANGES[path]}`, async () => took(await setSetting(path, value)));
   /** Bind a key: null once it is bound and saved, else the shell's words,
    * said on its own row rather than the window's banner. What the shell
    * holds is asked again either way. */
@@ -505,7 +514,7 @@ export function App(): JSX.Element {
     }
   };
   const saveToken = async (token: string) => {
-    const ok = await attempt("save the access code", () => setToken(token));
+    const ok = await attempt("brain.code", "save the access code", () => setToken(token));
     if (ok) setTokenPresent(true);
     return ok;
   };
@@ -518,18 +527,18 @@ export function App(): JSX.Element {
       // His models go on coming whatever shows: left to the owner, nothing
       // shows that would stop them.
       if (!on && setup.models()?.running) void setup.stop();
-      return attempt(on ? "have Fritz run his brain" : "leave his brain to you", () => setBrainHosted(on));
+      return attempt("brain.hosted", on ? "have Fritz run his brain" : "leave his brain to you", () => setBrainHosted(on));
     },
-    restart: () => void attempt("restart his brain", restartBrain),
-    openLog: () => void attempt("open his log", () => openFolder("brain")),
+    restart: (row) => void attempt(row, "restart his brain", restartBrain),
+    openLog: (row) => void attempt(row, "open his log", () => openFolder("brain")),
     link: link(),
     avatar: status(),
     tokenPresent: tokenPresent(),
     promptKey: bound()?.prompt ?? null,
-    setUrl: (url) => set("brain.url", url, "change his brain's address"),
+    setUrl: (url) => set("brain.url", url),
     saveToken,
-    reconnect: () => void attempt("reconnect", companionConnect),
-    ask: (text) => attempt("ask him", () => companionSay(text)),
+    reconnect: () => void attempt("brain.code", "reconnect", companionConnect),
+    ask: (text) => attempt("brain.ask", "ask him", () => companionSay(text)),
   });
   const hotkeysProps = (): HotkeysProps => ({
     keys: settings()?.hotkeys ?? null,
@@ -539,8 +548,8 @@ export function App(): JSX.Element {
   });
   const modelProps = (): ModelRowsProps => ({
     model: model(),
-    openFolder: () => void attempt("open the folder", () => openFolder("avatar")),
-    reload: () => void attempt("load his model", reloadModel),
+    openFolder: () => void attempt("model.folder", "open his model's folder", () => openFolder("avatar")),
+    reload: () => void attempt("model.load", "load his model", reloadModel),
   });
   const gw2Props = (): Gw2Props => ({
     url: brainUrl(),
@@ -559,7 +568,7 @@ export function App(): JSX.Element {
     parts: {
       ...google.props(),
       stop: () => google.ask(stopGoogleParts, "stop the fetch"),
-      remove: () => google.ask(removeGoogleParts, "remove what he reads Google with"),
+      remove: () => void google.ask(removeGoogleParts, "remove what he reads Google with"),
     },
     client: client(),
     clientUnread: clientUnread(),
@@ -582,25 +591,34 @@ export function App(): JSX.Element {
     open: (which) => openPage(which).then(() => null, (e: unknown) => (typeof e === "string" ? e : String(e))),
     account: account(),
     accountUnread: accountUnread(),
-    signIn: () => askAccount(signInToGoogle, "begin the sign-in"),
-    openAgain: () => askAccount(openGoogleSignIn, "open Google's page"),
-    stopSignIn: () => askAccount(stopGoogleSignIn, "stop the sign-in"),
-    setEnabled: (on) => askAccount(() => setGoogleEnabled(on), on ? "let him read Google" : "stop him reading Google"),
-    forget: (clientToo) => askAccount(() => forgetGoogle(clientToo), "forget his sign-in", clientToo ? readClient : undefined),
-    restart: () => void attempt("restart his brain", restartBrain),
+    signIn: () => void askAccount("google.signIn", signInToGoogle, "begin the sign-in"),
+    openAgain: () => void askAccount("google.signIn", openGoogleSignIn, "open Google's page"),
+    stopSignIn: () => void askAccount("google.signIn", stopGoogleSignIn, "stop the sign-in"),
+    setEnabled: (on) => void askAccount("google.read", () => setGoogleEnabled(on), on ? "let him read Google" : "stop him reading Google"),
+    forget: (clientToo) => askAccount("google.forget", () => forgetGoogle(clientToo), "forget his sign-in", clientToo ? readClient : undefined),
+    restart: () => void attempt("google.read", "restart his brain", restartBrain),
   });
   /** The first run's last step: bring him onto the desktop (opening his
    * window again if need be), then put the first run and this window
-   * away, as the × does. Refused, both stay, and the banner says why. */
+   * away, as the × does. Refused, both stay, and it says why at its foot:
+   * the first run has no row for him. */
   const summon = async (): Promise<boolean> => {
-    const shown = await attempt("summon him", async () => {
+    const shown = await attempt("show", "summon him", async () => {
       const s = await setParked(false);
       if (s) setStatus(s);
     });
     if (!shown) return false;
+    failures.clearAll();
     leaveWizard();
     await getCurrentWindow().hide();
     return true;
+  };
+  /** What the tour that came too late is called: no row's to say, and gone
+   * once one is given. */
+  const LATE = "tour.late";
+  const giveTour = (): Promise<boolean> => {
+    failures.clear(LATE);
+    return attempt("tour", "give a tour", startTour);
   };
   /** The first run's Show me summoned him: a tour is due once he is on
    * screen, for TOUR_WAIT_MS at most (each by its number; null with none). */
@@ -615,7 +633,7 @@ export function App(): JSX.Element {
     tourWait = setTimeout(() => {
       if (tourDue() !== due) return;
       setTourDue(null);
-      setProblem(TOUR_LATE);
+      failures.fail(LATE, TOUR_LATE, true);
       void getCurrentWindow().show();
     }, TOUR_WAIT_MS);
   };
@@ -624,13 +642,17 @@ export function App(): JSX.Element {
     if (tourDue() === null || !onScreenForTour(status())) return;
     // Its wait, when it runs out, finds none due.
     setTourDue(null);
-    // Refused, this window comes back to say why.
-    void attempt("give a tour", startTour).then((given) => given || void getCurrentWindow().show());
+    // Refused, this window comes back to say why, at its row.
+    void giveTour().then((given) => {
+      if (given) return;
+      going.go("fritz-tour");
+      void getCurrentWindow().show();
+    });
   });
   const tourOffer = (): TourOffer => ({
     ask: !first() || settings()?.tour.offered !== true,
     spoken: settings()?.tour.spoken ?? true,
-    setSpoken: (on) => void set("tour.spoken", on, "change that"),
+    setSpoken: (on) => void set("tour.spoken", on),
     answered: () => void setSetting("tour.offered", true).then(took, () => {}),
     show: async () => {
       if (await summon()) dueTour();
@@ -638,9 +660,23 @@ export function App(): JSX.Element {
   });
 
   const here = () => standing(status());
+  // Shown, hidden or arranged since, by his keys or his menu: what couldn't
+  // be done to him then says nothing of him now.
+  createEffect(on(createMemo(() => `${here().offerShow} ${status()?.mode}`), () => {
+    failures.clear("show");
+    failures.clear("arrange");
+  }, { defer: true }));
+
+  let shell: HTMLDivElement | undefined;
+  /** What is said at the foot, put away: the focus goes from its button to
+   * the heading of what is being read, not to nothing. */
+  const putAway = (act: string): void => {
+    failures.clear(act);
+    shell?.querySelector<HTMLElement>(`#${going.at()} h2, .wizard-title`)?.focus({ preventScroll: true });
+  };
 
   return (
-    <div class="shell">
+    <div class="shell" ref={shell}>
       <header class="titlebar" data-tauri-drag-region>
         <span class="brand" data-tauri-drag-region>Mister Fritz</span>
         <h1 class="eyebrow" data-tauri-drag-region>Settings</h1>
@@ -651,7 +687,16 @@ export function App(): JSX.Element {
           <button type="button" class="icon-btn" aria-label="Minimise" onClick={() => void getCurrentWindow().minimize()}>
             –
           </button>
-          <button type="button" class="icon-btn" aria-label="Close" onClick={() => void getCurrentWindow().hide()}>
+          <button
+            type="button"
+            class="icon-btn"
+            aria-label="Close"
+            onClick={() => {
+              // Read by now: opened again later, it would be old news.
+              failures.clearAll();
+              void getCurrentWindow().hide();
+            }}
+          >
             ×
           </button>
         </div>
@@ -678,7 +723,7 @@ export function App(): JSX.Element {
             skip={leaveWizard}
             summon={summon}
             tour={tourOffer()}
-            study={{ on: settings()?.wallpaper.on ?? null, set: (on) => void set("wallpaper.on", on, "change that") }}
+            study={{ on: settings()?.wallpaper.on ?? null, set: (on) => void set("wallpaper.on", on) }}
           />
         </Match>
         <Match when={wizard() === false}>
@@ -686,68 +731,71 @@ export function App(): JSX.Element {
             <Section id="fritz" line="Where he is" desc={here().line}>
               <Row
                 title={here().offerShow ? "Show him" : "Hide him"}
-                desc={orPress(bound()?.park) || undefined}
+                desc={status() ? orPress(bound()?.park) || undefined : here().line}
+                act="show"
               >
-                <button
-                  type="button"
+                <Act
                   class="btn btn-secondary"
-                  disabled={!status()}
-                  onClick={() => attempt(here().offerShow ? "show him" : "hide him", async () => {
+                  can={status() !== null}
+                  onClick={() => void attempt("show", here().offerShow ? "show him" : "hide him", async () => {
                     const s = await setParked(!here().offerShow);
                     if (s) setStatus(s);
                   })}
                 >
                   {here().offerShow ? "Show" : "Hide"}
-                </button>
+                </Act>
               </Row>
               <Row
                 title="Arrange him"
-                desc={`Drag him where you like and resize him from the corner; Esc locks him there.${
+                desc={here().arrangeWaits ?? `Drag him where you like and resize him from the corner; Esc locks him there.${
                   orPress(bound()?.arrange) ? ` ${orPress(bound()?.arrange)}` : ""}`}
+                act="arrange"
               >
-                <button type="button" class="btn btn-secondary" disabled={!here().canArrange} onClick={() => attempt("arrange him", arrange)}>
+                <Act class="btn btn-secondary" can={here().arrangeWaits === null} onClick={() => void attempt("arrange", "arrange him", arrange)}>
                   Arrange…
-                </button>
+                </Act>
               </Row>
-              <Row id="fritz-tour" title="Give a tour" desc={TOUR_DESC}>
-                <button type="button" class="btn btn-secondary" disabled={!here().canTour} onClick={() => attempt("give a tour", startTour)}>
+              <Row id="fritz-tour" title="Give a tour" desc={here().tourWaits ?? TOUR_DESC} act="tour">
+                {/* Named, so its row's title, the same words, isn't read out again. */}
+                <Act class="btn btn-secondary" aria-label="Give a tour" can={here().tourWaits === null} onClick={() => void giveTour()}>
                   Give a tour
-                </button>
+                </Act>
               </Row>
-              <Row title="His eyes follow the cursor" desc="His head turns a little toward it too.">
+              <Row title="His eyes follow the cursor" desc="His head turns a little toward it too." act="avatar.lookatCursor">
                 <Toggle
                   ariaLabel="His eyes follow the cursor"
                   on={settings()?.avatar.lookatCursor ?? false}
                   disabled={!settings()}
-                  onChange={(on) => set("avatar.lookatCursor", on, "change that")}
+                  onChange={(on) => void set("avatar.lookatCursor", on)}
                 />
               </Row>
-              <Row title="Clicks on him" desc={CLICKS_DESC} alert={clicksAlert(hook())}>
+              <Row title="Clicks on him" desc={CLICKS_DESC} alert={clicksAlert(hook())} act="avatar.clicks">
                 <Toggle
                   ariaLabel="Clicks on him"
                   on={settings()?.avatar.clicks ?? false}
                   disabled={!settings()}
-                  onChange={(on) => void set("avatar.clicks", on, "change that").then(readHook)}
+                  onChange={(on) => void set("avatar.clicks", on).then(readHook)}
                 />
               </Row>
-              <Row title="Quiet when you're busy" desc={QUIET_DESC}>
+              <Row title="Quiet when you're busy" desc={QUIET_DESC} act="quiet.withWindows">
                 <Toggle
                   ariaLabel="Quiet when you're busy"
                   on={settings()?.quiet.withWindows ?? false}
                   disabled={!settings()}
-                  onChange={(on) => set("quiet.withWindows", on, "change that")}
+                  onChange={(on) => void set("quiet.withWindows", on)}
                 />
               </Row>
               <Row
                 title="Keep him out of screen shares and recordings"
                 desc={SHARING_DESC}
                 alert={shared() && settings()?.avatar.hiddenFromCapture ? SHARING_REFUSED : null}
+                act="avatar.hiddenFromCapture"
               >
                 <Toggle
                   ariaLabel="Keep him out of screen shares and recordings"
                   on={settings()?.avatar.hiddenFromCapture ?? false}
                   disabled={!settings()}
-                  onChange={(on) => void set("avatar.hiddenFromCapture", on, "change that").then(readShared)}
+                  onChange={(on) => void set("avatar.hiddenFromCapture", on).then(readShared)}
                 />
               </Row>
               <StartWithWindows {...autostartProps()} />
@@ -774,7 +822,7 @@ export function App(): JSX.Element {
               <HisData
                 setup={setup}
                 up={host()?.state === "running"}
-                openDocuments={() => void attempt("open his documents", () => openFolder("documents"))}
+                openDocuments={() => void attempt("documents", "open his documents", () => openFolder("documents"))}
               />
             </Show>
 
@@ -782,7 +830,7 @@ export function App(): JSX.Element {
               theme={settings()?.theme ?? null}
               wallpaper={settings()?.wallpaper.on ?? null}
               lessMotion={lessMotion()}
-              set={(path, value) => void set(path, value, "change that")}
+              set={(path, value) => void set(path, value)}
             />
 
             <Layout
@@ -792,8 +840,8 @@ export function App(): JSX.Element {
               states={cardStates()}
               online={link() ? link()!.link === "online" : null}
               his={{ here: hostsHim(), signedIn: hostsHim() ? (account()?.signedIn ?? null) : null }}
-              place={(name, p) => attempt("place that card", async () => took(await placeWidget(name, p)))}
-              reset={(name) => attempt("put that card back", async () => took(await unplaceWidget(name)))}
+              place={(name, p, sized) => attempt(sized ? "layout.size" : "layout.place", `${sized ? "resize" : "place"} ${THE[name]}`, async () => took(await placeWidget(name, p)))}
+              reset={(name) => attempt("layout.reset", `put ${THE[name]} back`, async () => took(await unplaceWidget(name)))}
             />
 
             <Show when={hostsHim()}>
@@ -803,21 +851,22 @@ export function App(): JSX.Element {
             <Google {...googleProps()} />
 
             <Section id="diagnostics" line="If something goes wrong" desc="Everything stays on this PC.">
-              <Row title="Fritz's logs" desc="What he noted as he started and as he ran, and of any crash. His settings are there too.">
-                <button type="button" class="btn btn-secondary" onClick={() => attempt("open the logs", () => openFolder("logs"))}>
+              <Row title="Fritz's logs" desc="What he noted as he started and as he ran, and of any crash. His settings are there too." act="logs">
+                <Act class="btn btn-secondary" onClick={() => void attempt("logs", "open the logs", () => openFolder("logs"))}>
                   Open
-                </button>
+                </Act>
               </Row>
               <Advanced id="diagnostics">
                 <Row
                   title="Record which app has the keyboard"
                   desc="To see whether Fritz ever takes it from the app you're in. From the next start, he writes other apps' window titles to diagnostics\foreground.log."
+                  act="diagnostics.foregroundLog"
                 >
                   <Toggle
                     ariaLabel="Record which app has the keyboard"
                     on={settings()?.diagnostics.foregroundLog ?? false}
                     disabled={!settings()}
-                    onChange={(on) => set("diagnostics.foregroundLog", on, "change that")}
+                    onChange={(on) => void set("diagnostics.foregroundLog", on)}
                   />
                 </Row>
                 <Row title="The mouse hook" desc={hookLine(hook())} />
@@ -827,9 +876,9 @@ export function App(): JSX.Element {
             <Section id="about" line={`Mister Fritz ${version()}`} desc="Fritz's body on the Windows desktop.">
               <Updates {...updatesProps()} />
               <Row title="Replay the first run" desc="Its steps again, from his brain to summoning him.">
-                <button type="button" class="btn btn-secondary" onClick={() => setWizard(true)}>
+                <Act class="btn btn-secondary" onClick={() => setWizard(true)}>
                   Replay
-                </button>
+                </Act>
               </Row>
               <details class="fold">
                 <summary>Credits and licences</summary>
@@ -849,14 +898,24 @@ export function App(): JSX.Element {
         </Match>
       </Switch>
 
-      <Show when={problem()}>
-        <div class="problem" role="alert">
-          <Show when={wizard() === false} fallback={problem()}>
-            <Goes.Provider value={going.go}>
-              <Linked text={problem()!} />
-            </Goes.Provider>
-          </Show>
-        </div>
+      <Show when={failures.elsewhere()}>
+        {(f) => (
+          <div class="problem" classList={{ info: f().info }}>
+            <Show when={!f().info}>
+              <Sigil name="warning" size={15} class="problem-sigil" />
+            </Show>
+            <span class="problem-said" role="alert">
+              <Show when={wizard() === false} fallback={f().say}>
+                <Goes.Provider value={going.go}>
+                  <Linked text={f().say} />
+                </Goes.Provider>
+              </Show>
+            </span>
+            <button type="button" class="icon-btn" aria-label="Dismiss" onClick={() => putAway(f().act)}>
+              ×
+            </button>
+          </div>
+        )}
       </Show>
     </div>
   );

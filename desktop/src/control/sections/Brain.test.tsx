@@ -6,6 +6,7 @@ import { parseStatus, type AvatarStatus } from "../../avatar/status";
 import type { LinkStatus } from "../../shared/companion";
 import { parseBrainHost, type BrainHost } from "../api";
 import { Brain, type BrainProps } from "./Brain";
+import { waits } from "../waits";
 
 const URL = "ws://127.0.0.1:8001/companion";
 const SHOWN: AvatarStatus = { ...parseStatus(fixture.statusSamples.arranging)!, mode: "locked" };
@@ -143,9 +144,9 @@ describe("Settings › Brain", () => {
     const { props, token, button } = mount({ tokenPresent: false, link: link("unconfigured") });
     expect(token().type).toBe("password");
     expect(button()).toHaveTextContent("Connect");
-    expect(button()).toBeDisabled();
+    expect(waits(button())).toBe(true);
     fireEvent.input(token(), { target: { value: "t0k-pasted" } });
-    expect(button()).toBeEnabled();
+    expect(waits(button())).toBe(false);
     fireEvent.click(button());
     await settle();
     expect(props.saveToken).toHaveBeenCalledWith("t0k-pasted");
@@ -181,9 +182,9 @@ describe("Settings › Brain", () => {
 
   it("asks him something while he's connected, then says where the answer is", async () => {
     const { props, question, askButton, view } = mount();
-    expect(askButton()).toBeDisabled();
+    expect(waits(askButton())).toBe(true);
     fireEvent.input(question(), { target: { value: "good evening" } });
-    expect(askButton()).toBeEnabled();
+    expect(waits(askButton())).toBe(false);
     fireEvent.click(askButton());
     await settle();
     expect(props.ask).toHaveBeenCalledWith("good evening");
@@ -209,7 +210,7 @@ describe("Settings › Brain", () => {
   it("asks nothing blank, and nothing until he's connected", async () => {
     const blank = mount();
     fireEvent.input(blank.question(), { target: { value: "   " } });
-    expect(blank.askButton()).toBeDisabled();
+    expect(waits(blank.askButton())).toBe(true);
     fireEvent.keyDown(blank.question(), { key: "Enter" });
     await settle();
     expect(blank.props.ask).not.toHaveBeenCalled();
@@ -219,7 +220,7 @@ describe("Settings › Brain", () => {
       // Unavailable, not disabled: a reconnect never drops the focus from it.
       expect(away.question(), name).toHaveAttribute("aria-disabled", "true");
       expect(away.question(), name).toBeEnabled();
-      expect(away.askButton(), name).toBeDisabled();
+      expect(waits(away.askButton()), name).toBe(true);
       expect(away.view.getByText("Once he's connected, you can try him from here.")).toBeInTheDocument();
       away.view.unmount();
     }
@@ -241,10 +242,10 @@ describe("Settings › Brain", () => {
     const question = view.getByLabelText("Ask him something") as HTMLInputElement;
     const askButton = view.getByRole("button", { name: "Ask" }) as HTMLButtonElement;
     fireEvent.input(question, { target: { value: "good evening" } });
-    expect(askButton).toBeEnabled();
+    expect(waits(askButton)).toBe(false);
     question.focus();
     setNow(link("offline"));
-    expect(askButton).toBeDisabled();
+    expect(waits(askButton)).toBe(true);
     expect(question).toHaveAttribute("aria-disabled", "true");
     expect(document.activeElement, "the focus stays in the field").toBe(question);
     fireEvent.keyDown(question, { key: "Enter" });
@@ -265,7 +266,7 @@ describe("Settings › Brain", () => {
     fireEvent.input(question(), { target: { value: "good evening" } });
     fireEvent.click(askButton());
     fireEvent.keyDown(question(), { key: "Enter" });
-    expect(askButton()).toBeDisabled();
+    expect(waits(askButton())).toBe(true);
     answer(true);
     await settle();
     expect(ask).toHaveBeenCalledOnce();
@@ -310,7 +311,7 @@ describe("Settings › Brain", () => {
     const { token, button } = mount({ tokenPresent: false, saveToken });
     fireEvent.input(token(), { target: { value: "t0k-pasted" } });
     fireEvent.click(button());
-    expect(button()).toBeEnabled();
+    expect(waits(button())).toBe(false);
     expect(button()).toHaveAttribute("aria-busy", "true");
     fireEvent.click(button());
     done(true);
@@ -344,7 +345,7 @@ describe("Settings › Brain", () => {
     fireEvent.click(button());
     await settle();
     expect(saveToken).toHaveBeenCalledTimes(1);
-    expect(button()).toBeDisabled();
+    expect(waits(button())).toBe(true);
     expect(document.activeElement).toBe(token());
     // Taken, the button stays where the focus is, as Reconnect.
     const ok = mount({ tokenPresent: true, saveToken: vi.fn(async () => true) });
@@ -359,14 +360,14 @@ describe("Settings › Brain", () => {
    * keycap's name; with no key held, it says nothing of one. */
   it("names the prompt's key for anywhere else", () => {
     const { view } = mount({ promptKey: "Ctrl+Alt+F" });
-    expect(view.getByText("Try him: his answer shows over his head. Anywhere else, press Ctrl+Alt+F.")).toBeInTheDocument();
+    expect(view.getByText("Type something to ask him: his answer shows over his head. Anywhere else, press Ctrl+Alt+F.")).toBeInTheDocument();
     view.unmount();
     const win = mount({ promptKey: "Ctrl+Super+F", link: link("offline") });
     expect(win.view.getByText(/^Once he's connected, you can try him from here\. Anywhere else, press Ctrl\+Win\+F\.$/))
       .toBeInTheDocument();
     win.view.unmount();
     const none = mount({ promptKey: null });
-    expect(none.view.getByText("Try him: his answer shows over his head.")).toBeInTheDocument();
+    expect(none.view.getByText("Type something to ask him: his answer shows over his head.")).toBeInTheDocument();
     expect(none.view.queryByText(/Anywhere else/)).toBeNull();
   });
 

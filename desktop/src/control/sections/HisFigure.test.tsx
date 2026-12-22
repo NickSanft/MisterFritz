@@ -8,6 +8,7 @@ import type { Theme } from "../../shared/settings";
 import { ANIMATIONS, DOES, HIS_OWN, POSES } from "../../figure/poses";
 import { CLOSER, CLOSEST, Turntable } from "../../figure/turntable";
 import { HisFigure, type HisFigureProps, type Opened } from "./HisFigure";
+import { waits } from "../waits";
 
 const THEME = { ...fixture.themeDefaults, motion: 1, motionUser: false } as Theme;
 
@@ -68,7 +69,7 @@ function shown(f: Opened = figure(), more: Partial<HisFigureProps> = {}) {
   const button = (name: string) => view.getByRole("button", { name });
   const ready = async () => {
     sight(true);
-    await waitFor(() => expect(button("Front")).toBeEnabled());
+    await waitFor(() => expect(waits(button("Front"))).toBe(false));
   };
   return { view, open, stage, button, ready, setLoads, setTheme, setChanged };
 }
@@ -80,7 +81,7 @@ describe("Settings › Model's turntable", () => {
     sight(false);
     expect(open).not.toHaveBeenCalled();
     expect(view.getByText("He's getting dressed…")).toBeInTheDocument();
-    for (const name of ["Front", "Closer", "Further away"]) expect(button(name)).toBeDisabled();
+    for (const name of ["Front", "Closer", "Further away"]) expect(waits(button(name))).toBe(true);
     expect(view.getByRole("radio", { name: "Bow" })).toBeDisabled();
     await ready();
     expect(open).toHaveBeenCalledWith(stage.querySelector("canvas"));
@@ -170,7 +171,7 @@ describe("Settings › Model's turntable", () => {
     const f = figure();
     const { view, button, stage, ready } = shown(f);
     await ready();
-    expect(button("Further away")).toBeDisabled();
+    expect(waits(button("Further away"))).toBe(true);
     expect(view.getByText("Drag him to turn him.")).toBeInTheDocument();
     fireEvent.click(button("Closer"));
     expect(view.getByText("Drag him to turn him, and up or down to see the rest of him.")).toBeInTheDocument();
@@ -180,12 +181,12 @@ describe("Settings › Model's turntable", () => {
     expect(f.turntable.at.rise, "by the stage's own height").toBeCloseTo(0.5 + 40 / 400 / (CLOSER - 1));
     const steps = Math.round(Math.log(CLOSEST) / Math.log(CLOSER));
     for (let i = 1; i < steps; i++) {
-      expect(button("Closer")).not.toBeDisabled();
+      expect(waits(button("Closer"))).toBe(false);
       fireEvent.click(button("Closer"));
     }
-    expect(button("Closer")).toBeDisabled();
+    expect(waits(button("Closer"))).toBe(true);
     for (let i = 0; i < steps; i++) fireEvent.click(button("Further away"));
-    expect(button("Further away")).toBeDisabled();
+    expect(waits(button("Further away"))).toBe(true);
   });
 
   it("puts him in a pose, standing at first", async () => {
@@ -326,10 +327,10 @@ describe("Settings › Model's turntable", () => {
     sight(true);
     expect(await view.findByRole("alert")).toHaveTextContent("He can't be shown here: Error creating WebGL context.");
     expect(view.getByRole("alert").closest("[role=slider]"), "which would keep it from being read out").toBeNull();
-    expect(button("Front")).toBeDisabled();
+    expect(waits(button("Front"))).toBe(true);
     why = null;
     setLoads(1);
-    await waitFor(() => expect(button("Front")).toBeEnabled());
+    await waitFor(() => expect(waits(button("Front"))).toBe(false));
     expect(view.queryByRole("alert")).toBeNull();
     f.load.mockRejectedValueOnce("/fritz.vrm: 404");
     setLoads(2);

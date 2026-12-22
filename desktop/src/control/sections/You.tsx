@@ -15,7 +15,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, type 
 import { Segmented, type SegmentedOption } from "../../divora/components/Segmented";
 import { Toggle } from "../../divora/components/Toggle";
 import type { BrainHost } from "../api";
-import { Row } from "../layout";
+import { Act, createRefusals, Row } from "../layout";
 import type { Choice, Choices, Place, Unit } from "../setup";
 import type { SetupStore } from "../setupStore";
 import { placeName, zonesByRegion } from "../setupView";
@@ -48,8 +48,7 @@ export function You(props: {
 }): JSX.Element {
   const { setup } = props;
   /** Why what was chosen on a row isn't so. */
-  const [refused, setRefused] = createSignal<{ row: keyof Choices; why: string } | null>(null);
-  const why = (row: keyof Choices) => (refused()?.row === row ? refused()!.why : null);
+  const refused = createRefusals<keyof Choices>();
   /** Where his restart for what was chosen here is: sent (not yet
    * answered, so a refusal shows nothing of it), kept (he is to go),
    * under way, or done (he is back). Null before anything is chosen, a
@@ -60,13 +59,13 @@ export function You(props: {
   let chosen = 0;
   let back: ReturnType<typeof setTimeout> | undefined;
   const choose = async (row: keyof Choices, choice: Choice): Promise<boolean> => {
-    setRefused(null);
+    refused.say(row, null);
     clearTimeout(back);
     const mine = (chosen += 1);
     const before = restart() === "done" ? null : restart();
     setRestart("sent");
     const no = await setup.choose(choice);
-    if (no) setRefused({ row, why: no });
+    refused.say(row, no);
     if (mine === chosen && restart() === "sent") {
       // Refused, nothing was kept, and he isn't started again for it. Kept,
       // he is to go; gone already, or going, the next he is up is the end.
@@ -162,7 +161,7 @@ export function You(props: {
     looks += 1;
     setFinding(false);
     setFound(null);
-    if (why("place")) setRefused(null);
+    refused.say("place", null);
   };
   const findable = () => town().trim().length >= 2;
   const find = async (): Promise<void> => {
@@ -173,9 +172,9 @@ export function You(props: {
     const said = await setup.findPlace(town().trim());
     if (mine !== looks) return;
     setFinding(false);
-    if ("failed" in said) setRefused({ row: "place", why: said.failed.say });
+    if ("failed" in said) refused.say("place", said.failed.say);
     else if (said.places.length === 0) {
-      setRefused({ row: "place", why: "No town by that name was found. Try its name by itself, or its postcode." });
+      refused.say("place", "No town by that name was found. Try its name by itself, or its postcode.");
     } else {
       setFound(said.places);
       // To the towns, for whoever is waiting for them, and not to a button:
@@ -206,7 +205,7 @@ export function You(props: {
     <Show when={choices()} fallback={<Row title="His settings" desc="Reading them…" alert={setup.unread()} />}>
       {(his) => (
         <>
-          <Row title="Time zone" desc="What his clock shows, and what new schedules are made in." alert={why("timeZone")}>
+          <Row title="Time zone" desc="What his clock shows, and what new schedules are made in." failed={refused.said("timeZone")}>
             <select
               class="field zone"
               aria-label="Time zone"
@@ -238,7 +237,7 @@ export function You(props: {
               </For>
             </select>
           </Row>
-          <Row title="His weather" desc={weatherLine()} alert={why("place")}>
+          <Row title="His weather" desc={weatherLine()} failed={refused.said("place")}>
             <Show
               when={place() && !changing()}
               fallback={
@@ -263,30 +262,29 @@ export function You(props: {
                       void find();
                     }}
                   />
-                  <button
-                    type="button"
+                  <Act
                     class="btn btn-secondary"
-                    disabled={!findable()}
+                    can={findable()}
                     aria-busy={finding() || undefined}
                     onClick={() => void find()}
                   >
                     Find
-                  </button>
+                  </Act>
                   <Show when={place()}>
-                    <button type="button" class="btn btn-ghost" onClick={() => settle(false)}>
+                    <Act class="btn btn-ghost" onClick={() => settle(false)}>
                       Keep it
-                    </button>
+                    </Act>
                   </Show>
                 </div>
               }
             >
               <div class="row-line">
-                <button ref={change} type="button" class="btn btn-secondary" onClick={() => settle(true)}>
+                <Act ref={change} class="btn btn-secondary" onClick={() => settle(true)}>
                   Change
-                </button>
-                <button type="button" class="btn btn-secondary" onClick={() => void pick(null)}>
+                </Act>
+                <Act class="btn btn-secondary" onClick={() => void pick(null)}>
                   No weather
-                </button>
+                </Act>
               </div>
             </Show>
           </Row>
@@ -294,14 +292,14 @@ export function You(props: {
             <For each={found() ?? []}>
               {(p) => (
                 <Row title={p.name}>
-                  <button type="button" class="btn btn-secondary" aria-label={`This one: ${p.name}`} onClick={() => void pick(p)}>
+                  <Act class="btn btn-secondary" aria-label={`This one: ${p.name}`} onClick={() => void pick(p)}>
                     This one
-                  </button>
+                  </Act>
                 </Row>
               )}
             </For>
           </div>
-          <Row title="Units" desc="For his weather, and its wind." alert={why("unit")}>
+          <Row title="Units" desc="For his weather, and its wind." failed={refused.said("unit")}>
             <Segmented
               ariaLabel="Units"
               options={UNIT_OPTIONS}
@@ -312,7 +310,7 @@ export function You(props: {
           <Row
             title="You play Guild Wars 2"
             desc={`He can look at your account when you ask about it, with a key you make. ${props.keyGoes}`}
-            alert={why("gw2")}
+            failed={refused.said("gw2")}
           >
             <Toggle ariaLabel="You play Guild Wars 2" on={his().gw2} onChange={(gw2) => void choose("gw2", { gw2 })} />
           </Row>

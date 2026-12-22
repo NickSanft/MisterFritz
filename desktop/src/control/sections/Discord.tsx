@@ -10,7 +10,7 @@
  * hand is asked about once more, and what he learned goes along only once.
  */
 import { createEffect, createSignal, For, on as whenever, onMount, Show, Switch, Match, type JSX } from "solid-js";
-import { Confirm, Row } from "../layout";
+import { Act, Confirm, createRefusals, Row } from "../layout";
 import type { Bot, Failed } from "../setup";
 import type { SetupStore } from "../setupStore";
 import { INTENT_OFF, isDiscordId, learnedLine, ownerLine } from "../setupView";
@@ -32,7 +32,7 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
   const [bot, setBot] = createSignal<Bot | null>(null);
   const [failed, setFailed] = createSignal<Failed | null>(null);
   /** Why something else came to nothing. */
-  const [refused, setRefused] = createSignal<string | null>(null);
+  const refused = createRefusals<"discordApplications" | "discordInvite" | "keep" | "forget">();
   /** Another token is wanted than the one he has. */
   const [another, setAnother] = createSignal(false);
   /** The owner isn't who Discord says the bot's is. */
@@ -54,12 +54,11 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
   let answer: HTMLDivElement | undefined;
   let kept: HTMLDivElement | undefined;
 
-  /** One thing at a time, what went wrong before it forgotten. */
+  /** One thing at a time, what Discord last said forgotten. */
   const during = async (act: () => Promise<void>): Promise<void> => {
     if (busy()) return;
     setBusy(true);
     setFailed(null);
-    setRefused(null);
     try {
       await act();
     } finally {
@@ -120,11 +119,10 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
     });
   const keep = (owner: string | null) =>
     during(async () => {
+      refused.say("keep", null);
       const why = await setup.keep(owner);
-      if (why) {
-        setRefused(why);
-        return;
-      }
+      refused.say("keep", why);
+      if (why) return;
       setToken("");
       setId("");
       setAnother(false);
@@ -133,14 +131,15 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
     });
   const forget = () =>
     during(async () => {
+      refused.say("forget", null);
       const no = await setup.forget();
-      setRefused(no);
+      refused.say("forget", no);
       // Forgotten, the token is asked for; not, the focus stays on Forget.
       if (!no) tokenField?.focus();
     });
   const open = async (page: "discordApplications" | "discordInvite"): Promise<void> => {
-    setRefused(null);
-    setRefused(await setup.open(page));
+    refused.say(page, null);
+    refused.say(page, await setup.open(page));
   };
 
   onMount(() => void setup.read().then(() => (has() && !his() ? ask() : undefined)));
@@ -163,6 +162,8 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
   };
   const goOn = (): void => {
     if (!isDiscordId(id().trim())) return;
+    // Another number: what was said of the last isn't of it.
+    refused.say("keep", null);
     setSure(true);
     on(answer);
   };
@@ -174,17 +175,17 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
       fallback={
         <>
           <div class="panel">
-            <Row title="Discord's developer page" desc="It opens in your browser, where you sign in. Any Discord account will do." alert={bot() ? null : (refused() ?? setup.unread())}>
-              <button type="button" class="btn btn-secondary" onClick={() => void open("discordApplications")}>
+            <Row title="Discord's developer page" desc="It opens in your browser, where you sign in. Any Discord account will do." alert={bot() ? null : setup.unread()} failed={refused.said("discordApplications")}>
+              <Act class="btn btn-secondary" onClick={() => void open("discordApplications")}>
                 Open
-              </button>
+              </Act>
             </Row>
             <ol class="to-do" aria-label="What to do there">
               <For each={STEPS}>{(s) => <li>{s}</li>}</For>
             </ol>
             <Row
               title="His bot's token"
-              desc={asking() ? "Asking Discord about it…" : "Fritz checks it with Discord, then seals it on this PC. It isn't shown again."}
+              desc={asking() ? "Asking Discord about it…" : "Paste it here: Fritz checks it with Discord, then seals it on this PC. It isn't shown again."}
               alert={
                 failed()?.say ??
                 (status()?.token === "unreadable" && !bot() ? "Windows can't open the one he had, so it has to be pasted again." : null)
@@ -206,22 +207,21 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
                   }}
                   onKeyDown={enter(check)}
                 />
-                <button
-                  type="button"
+                <Act
                   class="btn btn-secondary"
-                  disabled={token().trim() === ""}
+                  can={token().trim() !== ""}
                   aria-busy={busy() || undefined}
                   onClick={() => void check()}
                 >
                   Check
-                </button>
+                </Act>
               </div>
             </Row>
             <Show when={another()}>
               <Row title="Or leave it as it is" desc="He keeps the bot he has.">
-                <button type="button" class="btn btn-ghost" aria-disabled={busy() || undefined} onClick={leave}>
+                <Act class="btn btn-ghost" can={!busy()} onClick={leave}>
                   Keep his bot
-                </button>
+                </Act>
               </Row>
             </Show>
           </div>
@@ -232,9 +232,9 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
                   <Switch>
                     <Match when={!b().messageContent}>
                       <Row title={question()} alert={INTENT_OFF}>
-                        <button type="button" class="btn btn-primary" aria-busy={busy() || undefined} onClick={() => void check()}>
+                        <Act class="btn btn-primary" aria-busy={busy() || undefined} onClick={() => void check()}>
                           Check again
-                        </button>
+                        </Act>
                       </Row>
                     </Match>
                     <Match when={b().owner && !notThem()}>
@@ -244,11 +244,10 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
                           "Then he knows you there and at this desk as one person, and does for you what he does only for his owner.",
                           status()?.owner ? learnedLine(status()!.owner, b().owner!.id) : "",
                         ].join(" ")}
-                        alert={refused()}
+                        failed={refused.said("keep")}
                       >
                         <div class="row-line">
-                          <button
-                            type="button"
+                          <Act
                             class="btn btn-secondary"
                             onClick={() => {
                               setNotThem(true);
@@ -256,10 +255,10 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
                             }}
                           >
                             No
-                          </button>
-                          <button type="button" class="btn btn-primary" aria-busy={busy() || undefined} onClick={() => void keep(null)}>
+                          </Act>
+                          <Act class="btn btn-primary" aria-busy={busy() || undefined} onClick={() => void keep(null)}>
                             Yes, that's me
-                          </button>
+                          </Act>
                         </div>
                       </Row>
                     </Match>
@@ -267,11 +266,10 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
                       <Row
                         title={question()}
                         desc={`Look once more: whoever has this number is his owner from now on. ${learnedLine(status()?.owner ?? null, id().trim())}`}
-                        alert={refused()}
+                        failed={refused.said("keep")}
                       >
                         <div class="row-line">
-                          <button
-                            type="button"
+                          <Act
                             class="btn btn-secondary"
                             onClick={() => {
                               setSure(false);
@@ -279,17 +277,17 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
                             }}
                           >
                             Change it
-                          </button>
-                          <button type="button" class="btn btn-primary" aria-busy={busy() || undefined} onClick={() => void keep(id().trim())}>
+                          </Act>
+                          <Act class="btn btn-primary" aria-busy={busy() || undefined} onClick={() => void keep(id().trim())}>
                             Yes, that's me
-                          </button>
+                          </Act>
                         </div>
                       </Row>
                     </Match>
                     <Match when={true}>
                       <Row
                         title={question()}
-                        desc="Not your name: in Discord's settings, under Advanced, turn on Developer Mode. Then right-click your name and press Copy User ID."
+                        desc="15 to 20 digits, not your name: in Discord's settings, under Advanced, turn on Developer Mode. Then right-click your name and press Copy User ID."
                       >
                         <div class="row-line">
                           <input
@@ -305,9 +303,9 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
                             onInput={(e) => setId(e.currentTarget.value)}
                             onKeyDown={enter(goOn)}
                           />
-                          <button type="button" class="btn btn-primary" disabled={!isDiscordId(id().trim())} onClick={goOn}>
+                          <Act class="btn btn-primary" can={isDiscordId(id().trim())} onClick={goOn}>
                             Go on
-                          </button>
+                          </Act>
                         </div>
                       </Row>
                     </Match>
@@ -322,18 +320,20 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
       <div class="panel" ref={kept}>
         <Row
           title="Add him to a server"
-          desc="Discord asks you which. He answers there when he's mentioned, and in a private message."
-          alert={refused()}
+          desc={
+            his()
+              ? "Discord asks you which. He answers there when he's mentioned, and in a private message."
+              : "Once Discord has said which bot is his. He answers there when he's mentioned, and in a private message."
+          }
+          failed={refused.said("discordInvite")}
         >
-          <button
-            type="button"
+          <Act
             class="btn btn-primary"
-            // Unavailable rather than disabled: the focus comes here first.
-            aria-disabled={!his() || busy() || undefined}
-            onClick={() => his() && !busy() && void open("discordInvite")}
+            can={his() !== null && !busy()}
+            onClick={() => void open("discordInvite")}
           >
             Invite him
-          </button>
+          </Act>
         </Row>
         <Row
           title={his() ? `${his()!.bot} is his bot` : "He has a bot on Discord"}
@@ -346,45 +346,40 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
         >
           <div class="row-line">
             <Show when={failed() || !his()?.messageContent}>
-              <button
-                type="button"
+              <Act
                 class="btn btn-secondary"
                 aria-busy={busy() || undefined}
                 // All well, it goes, and takes the focus with it.
                 onClick={() => void ask().then(() => his()?.messageContent && on(kept))}
               >
                 Check again
-              </button>
+              </Act>
             </Show>
-            <button
-              type="button"
+            <Act
               class="btn btn-secondary"
-              aria-disabled={busy() || undefined}
+              can={!busy()}
               onClick={() => {
-                if (busy()) return;
                 setAnother(true);
                 setFailed(null);
-                setRefused(null);
                 tokenField?.focus();
               }}
             >
               Use another
-            </button>
+            </Act>
           </div>
         </Row>
         <Show
           when={forgetting()}
           fallback={
-            <Row title="Forget his bot" desc="He leaves Discord. Its token still works elsewhere, until you press Reset Token on Discord's page.">
-              <button
+            <Row title="Forget his bot" desc="He leaves Discord. Its token still works elsewhere, until you press Reset Token on Discord's page." failed={refused.said("forget")}>
+              <Act
                 ref={forgetButton}
-                type="button"
                 class="btn btn-danger"
-                aria-disabled={busy() || undefined}
-                onClick={() => !busy() && setForgetting(true)}
+                can={!busy()}
+                onClick={() => setForgetting(true)}
               >
                 Forget it
-              </button>
+              </Act>
             </Row>
           }
         >

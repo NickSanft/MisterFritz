@@ -6,6 +6,7 @@ import type { LinkStatus } from "../../shared/companion";
 import { GW2_KEY_MAX } from "../../shared/protocol";
 import type { Gw2Answer } from "../api";
 import { Gw2Rows, Gw2Step, GW2_KEY_SHAPE, looksLikeAKey, type Gw2Props, type Gw2Result } from "./Gw2";
+import { waits } from "../waits";
 
 const HERE = "ws://127.0.0.1:8001/companion";
 const KEY = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9";
@@ -60,7 +61,7 @@ describe("the Guild Wars 2 rows in Settings › About you", () => {
     await settle();
     expect(ask).not.toHaveBeenCalled();
     expect(view.getByText("Once he's connected, he'll say.")).toBeInTheDocument();
-    expect((view.getByRole("button", { name: "Check" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(waits(view.getByRole("button", { name: "Check" }))).toBe(true);
     setNow(link("online"));
     await settle();
     expect(ask).toHaveBeenCalledTimes(1);
@@ -89,15 +90,15 @@ describe("the Guild Wars 2 rows in Settings › About you", () => {
     const ask = vi.fn((action: string) => (action === "register" ? new Promise<Gw2Result>((r) => (release = r)) : Promise.resolve({ ok: NONE } as Gw2Result)));
     const { field, button } = mount({ ask });
     await settle();
-    expect(button("Register").disabled).toBe(true);
+    expect(waits(button("Register"))).toBe(true);
     fireEvent.input(field(), { target: { value: `  ${KEY} ` } });
-    expect(button("Register").disabled).toBe(false);
+    expect(waits(button("Register"))).toBe(false);
     fireEvent.click(button("Register"));
     expect(ask).toHaveBeenLastCalledWith("register", `  ${KEY} `);
     expect(field().value, "cleared at once").toBe("");
     release({ ok: HELD });
     await settle();
-    expect(button("Forget").disabled).toBe(false);
+    expect(waits(button("Forget"))).toBe(false);
   });
 
   it("registers on Enter, and clears the field even when refused", async () => {
@@ -109,7 +110,32 @@ describe("the Guild Wars 2 rows in Settings › About you", () => {
     await settle();
     expect(ask).toHaveBeenLastCalledWith("register", KEY);
     expect(field().value).toBe("");
-    expect(view.getByRole("alert")).toHaveTextContent("He isn't connected to his brain just now.");
+    // On its own row; what he holds has nothing to do with it.
+    const why = view.getByRole("alert");
+    expect(why).toHaveTextContent("He isn't connected to his brain just now.");
+    expect(why.closest(".row")!.querySelector(".row-title")).toHaveTextContent("Give him a key");
+  });
+
+  it("says each refusal on its own row until that is asked again, and what he holds from any answer", async () => {
+    const refuse: Record<string, boolean> = { status: true, register: true, forget: true };
+    const ask = vi.fn(async (action: string) => (refuse[action] ? { why: `No ${action}.` } : { ok: HELD }) as Gw2Result);
+    const { view, field, button } = mount({ ask });
+    const said = () => view.queryAllByRole("alert").map((a) => [a.closest(".row")!.querySelector(".row-title")!.textContent, a.textContent]);
+    const register = async () => {
+      fireEvent.input(field(), { target: { value: KEY } });
+      fireEvent.click(button("Register"));
+      await settle();
+    };
+    await settle();
+    await register();
+    fireEvent.click(button("Forget"));
+    fireEvent.click(button("Forget"));
+    await settle();
+    const [held, key, forget] = [["What he holds", "No status."], ["Give him a key", "No register."], ["Forget it", "No forget."]];
+    expect(said()).toEqual([held, key, forget]);
+    refuse.register = false;
+    await register();
+    expect(said()).toEqual([forget]);
   });
 
   it("never offers to send something that isn't a key", async () => {
@@ -117,7 +143,7 @@ describe("the Guild Wars 2 rows in Settings › About you", () => {
     await settle();
     for (const typed of ["hello", KEY.slice(0, 36), `${KEY}0`]) {
       fireEvent.input(field(), { target: { value: typed } });
-      expect(button("Register").disabled, typed).toBe(true);
+      expect(waits(button("Register")), typed).toBe(true);
       fireEvent.keyDown(field(), { key: "Enter" });
     }
     expect(ask.mock.calls.filter(([action]) => action === "register")).toEqual([]);
@@ -129,13 +155,13 @@ describe("the Guild Wars 2 rows in Settings › About you", () => {
     const { view, field, button } = mount({ url: "ws://192.168.1.20:8001/companion" });
     await settle();
     expect(field().disabled).toBe(true);
-    expect(button("Register").disabled).toBe(true);
+    expect(waits(button("Register"))).toBe(true);
     expect(view.getByText(/the link isn't encrypted \(wss:\/\/\), so a key isn't sent from here/)).toBeInTheDocument();
     // Over TLS it may.
     const tls = mount({ url: "wss://brain.example.net/companion" });
     await settle();
     fireEvent.input(tls.field(), { target: { value: KEY } });
-    expect(tls.button("Register").disabled).toBe(false);
+    expect(waits(tls.button("Register"))).toBe(false);
   });
 
   it("won't send a key typed before the link stopped being private", async () => {
@@ -146,15 +172,15 @@ describe("the Guild Wars 2 rows in Settings › About you", () => {
     const field = view.getByLabelText("Your Guild Wars 2 API key") as HTMLInputElement;
     const register = view.getByRole("button", { name: "Register" }) as HTMLButtonElement;
     fireEvent.input(field, { target: { value: KEY } });
-    expect(register.disabled).toBe(false);
+    expect(waits(register)).toBe(false);
     setUrl("ws://192.168.1.20:8001/companion");
-    expect(register.disabled).toBe(true);
+    expect(waits(register)).toBe(true);
     expect(field.value, "a disabled field can't be cleared by hand, so it is cleared").toBe("");
     fireEvent.keyDown(field, { key: "Enter" });
     setUrl(HERE);
     expect(field.disabled).toBe(false);
     fireEvent.keyDown(field, { key: "Enter" });
-    expect(register.disabled, "nothing kept to send").toBe(true);
+    expect(waits(register), "nothing kept to send").toBe(true);
     expect(ask.mock.calls.filter(([action]) => action === "register")).toEqual([]);
   });
 
@@ -162,7 +188,7 @@ describe("the Guild Wars 2 rows in Settings › About you", () => {
     const ask = vi.fn(async (action: string) => ({ ok: action === "forget" ? { ...NONE, text: "I have deleted your Guild Wars 2 key." } : HELD }) as Gw2Result);
     const { view, button } = mount({ ask });
     await settle();
-    expect(button("Forget").disabled).toBe(false);
+    expect(waits(button("Forget"))).toBe(false);
     // Asked first (plan 22, R8): Keep it, or Esc, forgets nothing.
     fireEvent.click(button("Forget"));
     expect(view.getByRole("group", { name: "Forget your key?" })).toHaveAccessibleDescription(/can't look at your account/);
@@ -179,7 +205,7 @@ describe("the Guild Wars 2 rows in Settings › About you", () => {
     await settle();
     expect(ask).toHaveBeenLastCalledWith("forget", undefined);
     expect(view.getByText("I have deleted your Guild Wars 2 key.")).toBeInTheDocument();
-    expect(button("Forget").disabled).toBe(true);
+    expect(waits(button("Forget"))).toBe(true);
   });
 
   it("with Guild Wars 2 off on a brain of the owner's, says so and asks for nothing", async () => {
@@ -203,9 +229,9 @@ describe("the Guild Wars 2 rows in Settings › About you", () => {
     await settle();
     expect(view.getByText("He takes one once he has started again with Guild Wars 2 on.")).toBeInTheDocument();
     expect(field().disabled).toBe(true);
-    expect(button("Register").disabled).toBe(true);
-    expect(button("Forget").disabled).toBe(true);
-    expect(button("Check").disabled).toBe(false);
+    expect(waits(button("Register"))).toBe(true);
+    expect(waits(button("Forget"))).toBe(true);
+    expect(waits(button("Check"))).toBe(false);
   });
 
   it("turned on just now, sends nothing before he has said he is on, and calls it no failure that he goes", async () => {
@@ -259,7 +285,7 @@ describe("the Guild Wars 2 rows in Settings › About you", () => {
     fireEvent.click(button("Check"));
     await settle();
     expect(view.queryByRole("group", { name: "Forget your key?" })).toBeNull();
-    expect(button("Forget")).toBeEnabled();
+    expect(waits(button("Forget"))).toBe(false);
   });
 
   it("won't send a key typed before the brain said Guild Wars 2 is off", async () => {
@@ -269,12 +295,12 @@ describe("the Guild Wars 2 rows in Settings › About you", () => {
       const { view, field, button } = mount({ ask, hosted });
       await settle();
       fireEvent.input(field(), { target: { value: KEY } });
-      expect(button("Register").disabled).toBe(false);
+      expect(waits(button("Register"))).toBe(false);
       next = { ok: OFF };
       fireEvent.click(button("Check"));
       await settle();
       if (hosted) {
-        expect(button("Register").disabled).toBe(true);
+        expect(waits(button("Register"))).toBe(true);
         expect(field().value).toBe("");
         fireEvent.keyDown(field(), { key: "Enter" });
       }
@@ -302,14 +328,49 @@ describe("the Guild Wars 2 rows in Settings › About you", () => {
     await settle();
   });
 
+  it("says on each row what its button waits for (plan 22, R23)", async () => {
+    const [now, setNow] = createSignal<LinkStatus>(link("offline"));
+    let answer: Gw2Result = { ok: HELD };
+    const view = render(() => <Gw2Rows url={HERE} link={now()} ask={async () => answer} />);
+    const field = () => view.getByLabelText("Your Guild Wars 2 API key");
+    const line = (name: string) => view.getByRole("button", { name }).closest(".row")!.querySelector(".row-desc")!.textContent!;
+    const waiting = () => ["Check", "Register", "Forget"].map((name) => waits(view.getByRole("button", { name })));
+    expect(waiting()).toEqual([true, true, true]);
+    expect(line("Check")).toBe("Once he's connected, he'll say.");
+    expect(line("Register")).toMatch(/^Once he's connected, he takes one\. Make one at account\.arena\.net/);
+    expect(line("Forget")).toBe("Once he's connected, he can delete the key he holds.");
+    setNow(link("online"));
+    await settle();
+    expect(waiting()).toEqual([false, true, false]);
+    expect(line("Register")).toMatch(/^Make one at/);
+    expect(line("Forget")).toMatch(/^He deletes the key he holds\./);
+    fireEvent.input(field(), { target: { value: KEY.slice(0, 36) } });
+    expect(line("Register")).toBe("That isn't a whole key: copy all of it, from account.arena.net/applications.");
+    fireEvent.input(field(), { target: { value: KEY } });
+    expect(line("Register")).toMatch(/^Make one at/);
+    // Gone again, what he said stands, and who can say more.
+    setNow(link("offline"));
+    expect(line("Check")).toBe(`${HELD.text}\nOnce he's connected, he can say again.`);
+    answer = { ok: NONE };
+    setNow(link("online"));
+    await settle();
+    expect(waiting()).toEqual([false, false, true]);
+    expect(line("Forget")).toBe("He holds none.");
+    answer = { ok: OFF };
+    view.unmount();
+    const hosted = mount({ hosted: true }, answer);
+    await settle();
+    expect(hosted.button("Forget")).toHaveAccessibleDescription("Forget it Once he has started again with Guild Wars 2 on.");
+  });
+
   it("asks one thing at a time", async () => {
     let release!: (r: Gw2Result) => void;
     const ask = vi.fn(() => new Promise<Gw2Result>((r) => (release = r)));
     const { button } = mount({ ask });
     await settle();
     expect(ask).toHaveBeenCalledTimes(1);
-    expect(button("Check").disabled).toBe(true);
-    expect(button("Forget").disabled).toBe(true);
+    expect(waits(button("Check"))).toBe(true);
+    expect(waits(button("Forget"))).toBe(true);
     fireEvent.click(button("Check"));
     expect(ask).toHaveBeenCalledTimes(1);
     release({ ok: HELD });

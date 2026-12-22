@@ -41,7 +41,7 @@ import { createRenderEffect, createSignal, For, onCleanup, Show, type JSX } from
 import { DEFAULTS, MIN_SCALE, WIDGETS, placeOf, type Place, type WidgetName } from "../../wallpaper/widgets/layout";
 import type { CardStates, LayoutView } from "../api";
 import { CARD_NAMES, cardsLine, type HisBrain } from "../cardStates";
-import { Row, Section } from "../layout";
+import { Act, Row, Section } from "../layout";
 import {
   SHIFT_STEP, STEP, USUAL_ASPECT, chipBox, dragged, fitScale, kept, nudged, percentAt, reach, roomOf, samePlace, scaled,
   sizeAt,
@@ -65,7 +65,7 @@ export const SCALE_STEP = 0.01;
 const COPY_MAX_PX = 300;
 
 /** Each card in a sentence. */
-const THE: Readonly<Record<WidgetName, string>> = {
+export const THE: Readonly<Record<WidgetName, string>> = {
   clock: "the clock",
   weather: "the weather",
   desk: "his desk",
@@ -95,9 +95,9 @@ export interface LayoutProps {
   online: boolean | null;
   /** What is known of a brain Fritz runs, for what the cards want. */
   his: HisBrain;
-  /** Save a card's place: whether it was (a refusal is the window's to
-   * say). */
-  place: (name: WidgetName, p: Place) => Promise<boolean>;
+  /** Save a card's place, or its size (`sized`): whether it was (its row
+   * says a refusal). */
+  place: (name: WidgetName, p: Place, sized: boolean) => Promise<boolean>;
   /** Put a card back: whether it was. */
   reset: (name: WidgetName) => Promise<boolean>;
 }
@@ -106,6 +106,8 @@ export interface LayoutProps {
  * newer change from the one being saved. */
 interface Edit {
   place: Place | null;
+  /** It was sized, not moved. */
+  sized: boolean;
   n: number;
 }
 
@@ -242,7 +244,7 @@ export function Layout(props: LayoutProps): JSX.Element {
         ready.delete(name);
         const e = edits()[name];
         if (!e) continue;
-        await (e.place ? props.place(name, e.place) : props.reset(name)).catch(() => false);
+        await (e.place ? props.place(name, e.place, e.sized) : props.reset(name)).catch(() => false);
         // Saved, the settings now say where it is; refused, they say where
         // it still is. Either way the change is done with, unless there is
         // a newer one, which waits or is ready.
@@ -281,10 +283,10 @@ export function Layout(props: LayoutProps): JSX.Element {
 
   /** Card `name` changed: shown at once, saved a moment after the last
    * change (or now). */
-  const change = (name: WidgetName, place: Place | null, now = false): void => {
+  const change = (name: WidgetName, place: Place | null, { now = false, sized = false } = {}): void => {
     sizing = null;
     n += 1;
-    const edit: Edit = { place, n };
+    const edit: Edit = { place, sized, n };
     setEdits((all) => ({ ...all, [name]: edit }));
     // Ready behind another card's save, it waits its moment again.
     ready.delete(name);
@@ -294,9 +296,9 @@ export function Layout(props: LayoutProps): JSX.Element {
     else timer = setTimeout(saveNow, SAVE_AFTER_MS);
   };
   /** Card `name` to `to`, if that moves it: whether it did. */
-  const moveTo = (name: WidgetName, to: Place): boolean => {
+  const moveTo = (name: WidgetName, to: Place, sized = false): boolean => {
     if (samePlace(to, placeNow(name))) return false;
-    change(name, to);
+    change(name, to, { sized });
     return true;
   };
   // Closed with a change waiting: it is saved, not lost.
@@ -367,11 +369,11 @@ export function Layout(props: LayoutProps): JSX.Element {
   };
 
   /** Put the chosen card back, and leave the focus on its chip, scrolled
-   * into sight if need be: Put back is disabled as it is pressed, which
-   * would drop the focus to the page. */
+   * into sight if need be: there the arrow keys move it again, and Put back
+   * has no more to do. */
   const putBack = (): void => {
     const name = chosen();
-    change(name, null, true);
+    change(name, null, { now: true });
     chipEls[name]?.focus();
   };
 
@@ -407,7 +409,7 @@ export function Layout(props: LayoutProps): JSX.Element {
     const from = sizing && samePlace(sizing.to, at) ? sizing.from : at;
     const to = scaled({ ...from, scale: at.scale }, scale, room(name));
     // Its own change, which forgets where it worked from; remembered again.
-    moveTo(name, to);
+    moveTo(name, to, true);
     sizing = { from, to };
   };
 
@@ -465,7 +467,7 @@ export function Layout(props: LayoutProps): JSX.Element {
         <Row title="The study scene is off" desc="Turn it on in Settings › Appearance to see the cards. Where you put them is kept." />
       </Show>
       <Show when={standing()}>{(line) => <Row title="What they show" desc={line()} />}</Show>
-      <Row title={`Where ${THE[chosen()]} sits`} desc="Its top-left corner, across and down your screen less the taskbar.">
+      <Row title={`Where ${THE[chosen()]} sits`} desc="Its top-left corner, across and down your screen less the taskbar." act="layout.place">
         <div class="layout-sliders">
           <Slider
             name="Across"
@@ -495,7 +497,7 @@ export function Layout(props: LayoutProps): JSX.Element {
           />
         </div>
       </Row>
-      <Row title={`Size of ${THE[chosen()]}`} desc="On top of your screen's own scale.">
+      <Row title={`Size of ${THE[chosen()]}`} desc="On top of your screen's own scale." act="layout.size">
         <Slider
           label={`Size of ${THE[chosen()]}`}
           min={MIN_SCALE}
@@ -508,17 +510,20 @@ export function Layout(props: LayoutProps): JSX.Element {
           onLetGo={saveNow}
         />
       </Row>
-      <Row title={`Put ${THE[chosen()]} back`} desc="Where it sat at first, at its first size.">
-        <button
-          type="button"
+      <Row
+        title={`Put ${THE[chosen()]} back`}
+        desc={off() || placed(chosen()) ? "Where it sat at first, at its first size." : "It is where it sat at first, at its first size."}
+        act="layout.reset"
+      >
+        <Act
           class="btn btn-secondary"
           // Its own words first, whole, as a voice command says them.
           aria-label={`Put back ${THE[chosen()]}`}
-          disabled={off() || !placed(chosen())}
+          can={placed(chosen())}
           onClick={putBack}
         >
           Put back
-        </button>
+        </Act>
       </Row>
     </Section>
   );

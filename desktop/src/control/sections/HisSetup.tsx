@@ -8,7 +8,7 @@
  */
 import { createEffect, createMemo, createSignal, on, Show, type JSX } from "solid-js";
 import type { BrainHost } from "../api";
-import { Advanced, Row, Section } from "../layout";
+import { Act, Advanced, createRefusals, Row, Section } from "../layout";
 import type { SetupStatus } from "../setup";
 import type { SetupStore } from "../setupStore";
 import { discordLine, modelsLine } from "../setupView";
@@ -45,15 +45,14 @@ function Opens(props: {
     <Show when={props.setup.status()} fallback={<Row title={props.title} desc="Looking…" alert={props.setup.unread()} />}>
       {(status) => (
         <Row title={props.title} desc={props.desc(status())}>
-          <button
-            type="button"
+          <Act
             class="btn btn-secondary"
             aria-expanded={props.open}
             aria-label={props.label}
             onClick={() => props.set(!props.open)}
           >
             {props.open ? "Done" : "Change"}
-          </button>
+          </Act>
         </Row>
       )}
     </Show>
@@ -110,12 +109,10 @@ export function HisData(props: {
   openDocuments(): void;
 }): JSX.Element {
   /** Why his file or his panel didn't open. */
-  const [refused, setRefused] = createSignal<{ what: "file" | "panel"; why: string } | null>(null);
-  const why = (what: string) => (refused()?.what === what ? refused()!.why : null);
+  const refused = createRefusals<"file" | "panel">();
   const open = async (what: "file" | "panel"): Promise<void> => {
-    setRefused(null);
-    const no = await (what === "file" ? props.setup.openSettings() : props.setup.openPanel());
-    if (no) setRefused({ what, why: no });
+    refused.say(what, null);
+    refused.say(what, await (what === "file" ? props.setup.openSettings() : props.setup.openPanel()));
   };
   return (
     <Section
@@ -129,35 +126,38 @@ export function HisData(props: {
         </>
       }
     >
-      <Row title="His documents" desc="What you put in this folder, he reads, and can find again when you ask.">
-        <button type="button" class="btn btn-secondary" aria-label="Open his documents" onClick={() => props.openDocuments()}>
+      <Row title="His documents" desc="What you put in this folder, he reads, and can find again when you ask." act="documents">
+        <Act class="btn btn-secondary" aria-label="Open his documents" onClick={() => props.openDocuments()}>
           Open
-        </button>
+        </Act>
       </Row>
       <Row
         title="His panel"
-        desc="His documents, his schedules and the people he knows, in your browser. It asks for a password: Fritz copies it, so paste it there. Any name will do."
-        alert={why("panel")}
+        desc={
+          props.up
+            ? "His documents, his schedules and the people he knows, in your browser. It asks for a password: Fritz copies it, so paste it there. Any name will do."
+            : "Once his brain is running: his documents, his schedules and the people he knows, in your browser."
+        }
+        failed={refused.said("panel")}
       >
-        <button
-          type="button"
+        <Act
           class="btn btn-secondary"
           aria-label="Open his panel"
-          aria-disabled={!props.up || undefined}
-          onClick={() => props.up && void open("panel")}
+          can={props.up}
+          onClick={() => void open("panel")}
         >
           Open
-        </button>
+        </Act>
       </Row>
       <Advanced id="data">
         <Row
           title="His settings file"
           desc="His brain's .env: everything else, by the names in the README. Save it, then press Restart in Settings › Brain: he reads it as he starts."
-          alert={why("file")}
+          failed={refused.said("file")}
         >
-          <button type="button" class="btn btn-secondary" aria-label="Open his settings file" onClick={() => void open("file")}>
+          <Act class="btn btn-secondary" aria-label="Open his settings file" onClick={() => void open("file")}>
             Open
-          </button>
+          </Act>
         </Row>
       </Advanced>
     </Section>

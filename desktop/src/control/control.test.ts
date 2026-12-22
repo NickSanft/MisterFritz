@@ -609,30 +609,33 @@ describe("the control window's wire", () => {
 
 describe("what the control window says", () => {
   it("where he is", () => {
-    expect(standing(null)).toEqual({ line: "Waiting for Fritz…", offerShow: false, canArrange: false, canTour: false });
+    const wait = "Waiting for Fritz…";
+    expect(standing(null)).toEqual({ line: wait, offerShow: false, arrangeWaits: wait, tourWaits: wait });
     const shown: AvatarStatus = { ...status("arranging"), mode: "locked", canArrange: true };
-    expect(standing(shown)).toEqual({ line: "He's on your desktop.", offerShow: false, canArrange: true, canTour: true });
+    expect(standing(shown)).toEqual({ line: "He's on your desktop.", offerShow: false, arrangeWaits: null, tourWaits: null });
+    expect(standing({ ...shown, canArrange: false }).arrangeWaits).toBe("In a moment: he's still getting ready.");
     const parked = standing(status("parked"));
     expect(parked.offerShow).toBe(true);
-    expect(parked.canArrange).toBe(false);
+    expect(parked.arrangeWaits).toBe("Show him first: he's out of sight.");
     expect(parked.line).toContain("out of sight");
     // Hidden, a tour shows him, and hides him again after.
-    expect(parked.canTour).toBe(true);
-    expect(standing({ ...status("parked"), mode: "arrange" }).canTour).toBe(false);
+    expect(parked.tourWaits).toBeNull();
+    expect(standing({ ...status("parked"), mode: "arrange" }).tourWaits).toBe("Show him first, then press Esc: you were arranging him.");
     const closed = standing(status("closed"));
     expect(closed.offerShow).toBe(true);
     expect(closed.line).toContain("closed");
-    expect(closed.canTour).toBe(false);
+    const shut = "Show him first: his window is closed.";
+    expect([closed.arrangeWaits, closed.tourWaits]).toEqual([shut, shut]);
     const closing = standing(status("watchdog"));
     expect(closing.offerShow).toBe(true);
-    expect(closing.canTour).toBe(false);
-    expect(standing({ ...shown, open: false }).canTour).toBe(false);
-    expect(standing({ ...shown, phase: "closed" }).canTour).toBe(false);
+    expect(closing.tourWaits).toBe(shut);
+    expect(standing({ ...shown, open: false }).tourWaits).toBe(shut);
+    expect(standing({ ...shown, phase: "closed" }).tourWaits).toBe(shut);
     const arranging = standing(status("arranging"));
-    expect(arranging.canArrange).toBe(false);
+    expect(arranging.arrangeWaits).toBe("You're arranging him now: press Esc when he's where you want him.");
     expect(arranging.offerShow).toBe(false);
     expect(arranging.line).toContain("Esc");
-    expect(arranging.canTour).toBe(false);
+    expect(arranging.tourWaits).toBe("Press Esc first: you're arranging him.");
   });
 
   it("when he is on screen for a tour asked for at the first run's end", () => {

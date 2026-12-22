@@ -10,7 +10,7 @@ import { batch, createEffect, createMemo, createSignal, For, on, type JSX } from
 import { HotkeyCapture } from "../../divora/components/HotkeyCapture";
 import { acceleratorToKeys, keysToAccelerator } from "../../divora/hotkeys";
 import { HOTKEY_ACTIONS, HOTKEY_DEFAULTS, type HotkeyAction, type HotkeysBound } from "../api";
-import { Row, Section } from "../layout";
+import { Act, Row, Section } from "../layout";
 import { hotkeyLine } from "../view";
 
 /** Each row's name. */
@@ -68,7 +68,7 @@ export function Hotkeys(props: HotkeysProps): JSX.Element {
     <Section
       id="hotkeys"
       line="His keys"
-      desc="They work in every app and change at once. A key Fritz or another app already uses does its job rather than being captured."
+      desc="They work in every app and change at once. A key Fritz or another app already uses does its job rather than being captured. Default brings back the key he came with, where it was changed."
     >
       <For each={HOTKEY_ACTIONS}>
         {(action) => {
@@ -90,9 +90,9 @@ export function Hotkeys(props: HotkeysProps): JSX.Element {
               <div
                 class="row-line"
                 // A held Enter repeats, and each repeat clicks the focused
-                // button: after Default that is the capture, which would arm
-                // and take Enter, again and again. Only the first press acts;
-                // an armed capture still hears every key (on the window).
+                // button: the capture would arm and take Enter, again and
+                // again. Only the first press acts; an armed capture still
+                // hears every key (on the window).
                 onKeyDown={(e) => {
                   if (e.repeat && e.key === "Enter") e.preventDefault();
                 }}
@@ -107,24 +107,15 @@ export function Hotkeys(props: HotkeysProps): JSX.Element {
                         ? `${name} hotkey: ${acceleratorToKeys(setting()!).join(" ")}`
                         : `${name} hotkey: not set`}
                 />
-                <button
-                  type="button"
+                <Act
                   class="btn btn-ghost btn-sm"
                   aria-label={`${name}: Default (${HOTKEY_DEFAULTS[action]})`}
-                  disabled={setting() === null || setting() === HOTKEY_DEFAULTS[action] || busy()}
-                  onClick={async (e) => {
-                    // From the keyboard, the focus stays in the row: the
-                    // button is disabled while it tries, and for good once
-                    // the default is back, which would drop it to the page.
-                    const button = e.currentTarget;
-                    const field = button.previousElementSibling as HTMLElement | null;
-                    const fromKeys = e.detail === 0;
-                    await tryKey(action, HOTKEY_DEFAULTS[action]);
-                    if (fromKeys) (button.disabled ? field : button)?.focus();
-                  }}
+                  title={setting() === HOTKEY_DEFAULTS[action] ? "It has its default already" : undefined}
+                  can={setting() !== null && setting() !== HOTKEY_DEFAULTS[action] && !busy()}
+                  onClick={() => void tryKey(action, HOTKEY_DEFAULTS[action])}
                 >
                   Default
-                </button>
+                </Act>
               </div>
             </Row>
           );

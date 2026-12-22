@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render } from "@solidjs/testing-library";
 import { needs, type SetupModels, type SetupOllama, type SetupStatus } from "../setup";
 import { fakeSetup, OLLAMA, STATUS } from "../setupFake";
-import { LOOK_AGAIN_MS, LOOKS, Models } from "./Models";
+import { LOOK_AGAIN_MS, LOOKS, Models, WHILE_FETCHING } from "./Models";
 
 const NONE: SetupOllama = {
   version: "0.40.22",
@@ -83,6 +83,7 @@ describe("the step his models are got at", () => {
     expect(bar.style.getPropertyValue("--share")).toBe("25%");
     expect(view.getByText("Fetching gpt-oss, 2 of 2")).toHaveAttribute("aria-live", "polite");
     expect([radio("gpt-oss + llama3.2").disabled, eyes().disabled]).toEqual([true, true]);
+    expect(radio("gpt-oss + llama3.2").closest(".row")).toHaveTextContent(WHILE_FETCHING);
     const stop = button("Stop");
     fireEvent.click(stop);
     expect(store.stop).toHaveBeenCalledTimes(1);
@@ -114,7 +115,7 @@ describe("the step his models are got at", () => {
     fireEvent.click(button("Try again"));
     await settle();
     expect(store.get).toHaveBeenCalledTimes(1);
-    expect(view.getByRole("alert")).toHaveTextContent("He is getting them already.");
+    expect(view.getAllByRole("alert").map((a) => a.textContent)).toEqual(["Ollama stopped answering.", "He is getting them already."]);
     fireEvent.click(button("Try again"));
     // Asked again, what was said of the last time is gone at once.
     expect(view.getByRole("alert")).toHaveTextContent("Ollama stopped answering.");

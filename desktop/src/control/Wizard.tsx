@@ -33,7 +33,7 @@ import { ModelRows, type ModelRowsProps } from "./sections/Model";
 import { Models } from "./sections/Models";
 import { FetchHisVoice, LetHimHear, type HearingProps, type VoiceProps } from "./sections/Voice";
 import { You } from "./sections/You";
-import { Row } from "./layout";
+import { Act, Row } from "./layout";
 import {
   SPOKEN_DESC, SPOKEN_LABEL, STUDY_ABOUT, STUDY_CHOICE, STUDY_DESC, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_OFF_DESC, STUDY_ON, TOUR_ASK,
   TOUR_ASK_DESC, TOUR_LATER,
@@ -200,7 +200,7 @@ export function Wizard(props: WizardProps): JSX.Element {
           return;
         }
         // Fritz runs it from now on. Refused, this stays at its step, and
-        // the window's banner says why.
+        // its row says why.
         pick("fritz");
         if (!(await props.brain.setHosted?.(true))) return;
       }
@@ -325,6 +325,7 @@ export function Wizard(props: WizardProps): JSX.Element {
                 <Row
                   title={props.study.on === null ? STUDY_ABOUT : props.study.on ? STUDY_ON : STUDY_OFF}
                   desc={props.study.on === false ? STUDY_OFF_DESC : STUDY_DESC}
+                  act="wallpaper.on"
                   live
                 >
                   {/* Nothing chosen until the settings say which is. */}
@@ -368,15 +369,15 @@ export function Wizard(props: WizardProps): JSX.Element {
                 <div class="panel" data-part="tour-offer">
                   <Row title={later() ? TOUR_LATER : TOUR_ASK} desc={later() ? undefined : TOUR_ASK_DESC} live>
                     <Show when={!later()}>
-                      <button type="button" class="btn btn-secondary" aria-disabled={busy() || undefined} onClick={() => void showMe()}>
+                      <Act class="btn btn-secondary" can={!busy()} onClick={() => void showMe()}>
                         Show me
-                      </button>
-                      <button type="button" class="btn btn-ghost" aria-disabled={leaving() || undefined} onClick={notNow}>
+                      </Act>
+                      <Act class="btn btn-ghost" can={!leaving()} onClick={notNow}>
                         Not now
-                      </button>
+                      </Act>
                     </Show>
                   </Row>
-                  <Row title={SPOKEN_LABEL} desc={SPOKEN_DESC}>
+                  <Row title={SPOKEN_LABEL} desc={SPOKEN_DESC} act="tour.spoken">
                     <input type="checkbox" class="check" aria-label={SPOKEN_LABEL} checked={props.tour.spoken} onChange={tick} />
                   </Row>
                 </div>

@@ -8,6 +8,7 @@ import type { Bot, SetupStatus } from "../setup";
 import { fakeSetup, STATUS } from "../setupFake";
 import type { BrainProps } from "./Brain";
 import { Discord } from "./Discord";
+import { waits } from "../waits";
 
 const NICK = "223456789012345678";
 const OTHER = "323456789012345678";
@@ -56,9 +57,9 @@ describe("the step his bot is made at", () => {
     // A secret: not shown, not remembered by the browser.
     expect(token().type).toBe("password");
     expect(token().autocomplete).toBe("off");
-    expect(button("Check")).toBeDisabled();
+    expect(waits(button("Check"))).toBe(true);
     fireEvent.input(token(), { target: { value: "  " } });
-    expect(button("Check")).toBeDisabled();
+    expect(waits(button("Check"))).toBe(true);
     fireEvent.keyDown(token(), { key: "Enter" });
     expect(store.check).not.toHaveBeenCalled();
     fireEvent.input(token(), { target: { value: "a-token" } });
@@ -98,7 +99,7 @@ describe("the step his bot is made at", () => {
     fireEvent.click(button("No"));
     expect(document.activeElement).toBe(number());
     fireEvent.input(number(), { target: { value: "nick" } });
-    expect(button("Go on")).toBeDisabled();
+    expect(waits(button("Go on"))).toBe(true);
     fireEvent.keyDown(number(), { key: "Enter" });
     expect(view.queryByRole("button", { name: "Yes, that's me" })).toBeNull();
     fireEvent.input(number(), { target: { value: ` ${OTHER} ` } });
@@ -238,6 +239,27 @@ describe("the step his bot is made at", () => {
     expect(view.queryByRole("alert")).toBeNull();
   });
 
+  it("says when the page didn't open though a bot was checked, and forgets a number that wasn't kept with another", async () => {
+    const { store, button, paste, view } = mount();
+    await paste("a-token", { ...BOT, owner: null });
+    store.open.mockResolvedValueOnce("Windows has no browser.");
+    fireEvent.click(button("Open"));
+    await settle();
+    expect(view.getByRole("alert").closest(".row")).toBe(button("Open").closest(".row"));
+    fireEvent.click(button("Open"));
+    await settle();
+    fireEvent.input(view.getByRole("textbox", { name: "Your number on Discord" }), { target: { value: "123456789012345678" } });
+    fireEvent.click(button("Go on"));
+    store.keep.mockResolvedValueOnce("Windows wouldn't seal it.");
+    fireEvent.click(button("Yes, that's me"));
+    await settle();
+    expect(view.getByRole("alert")).toHaveTextContent("Windows wouldn't seal it.");
+    fireEvent.click(button("Change it"));
+    fireEvent.click(button("Go on"));
+    expect(button("Yes, that's me")).toBeInTheDocument();
+    expect(view.queryByRole("alert")).toBeNull();
+  });
+
   it("says why it wasn't kept, with everything still there", async () => {
     const { store, button, token, paste, view } = mount();
     await paste("a-token", BOT);
@@ -273,14 +295,26 @@ describe("the step, once he has a bot", () => {
     expect(store.check).toHaveBeenCalledWith(null);
     expect(view.getByText("Asking Discord which…")).toBeInTheDocument();
     expect(button("Invite him")).toHaveAttribute("aria-disabled", "true");
+    expect(button("Invite him")).toHaveAccessibleDescription(/^Add him to a server Once Discord has said which bot is his\./);
     fireEvent.click(button("Invite him"));
     expect(store.open).not.toHaveBeenCalled();
     answer({ bot: BOT });
     await settle();
     expect(view.getByText("Fritz is his bot")).toBeInTheDocument();
     expect(button("Invite him")).not.toHaveAttribute("aria-disabled");
+    expect(view.getByText(/^Discord asks you which\./)).toBeInTheDocument();
     fireEvent.click(button("Invite him"));
     expect(store.open).toHaveBeenCalledWith("discordInvite");
+  });
+
+  it("says on its own row when the page to invite him from didn't open", async () => {
+    const { store, button, view } = mount(YES);
+    await settle();
+    store.open.mockResolvedValueOnce("Windows has no browser.");
+    fireEvent.click(button("Invite him"));
+    await settle();
+    expect(view.getByRole("alert")).toHaveTextContent("Windows has no browser.");
+    expect(view.getByRole("alert").closest(".row")).toBe(button("Invite him").closest(".row"));
   });
 
   it("doesn't ask again when it is known", async () => {
@@ -369,6 +403,7 @@ describe("the step, once he has a bot", () => {
     expect(document.activeElement).toBe(button("Forget it"));
     await settle();
     expect(view.getByRole("alert")).toHaveTextContent("It can't be deleted.");
+    expect(view.getByRole("alert").closest(".row")).toBe(button("Forget it").closest(".row"));
     expect(document.activeElement).toBe(button("Forget it"));
     // Asked of the bot he had, it isn't asked again after Use another.
     fireEvent.click(button("Forget it"));

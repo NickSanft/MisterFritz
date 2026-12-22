@@ -13,13 +13,13 @@
  * What it says comes from view.ts (`connectionLines`, `hostLines`,
  * `identityLine`).
  */
-import { createEffect, createSignal, on, Show, type JSX } from "solid-js";
+import { createEffect, createSignal, createUniqueId, on, Show, useContext, type JSX } from "solid-js";
 import type { AvatarStatus } from "../../avatar/status";
 import type { LinkStatus } from "../../shared/companion";
 import { Segmented, type SegmentedOption } from "../../divora/components/Segmented";
 import { Sigil } from "../../divora/sigils/Sigil";
 import type { BrainHost } from "../api";
-import { Advanced, Confirm, Row, Section } from "../layout";
+import { Act, Advanced, Confirm, Failing, Row, Section } from "../layout";
 import { winNamed } from "../../shared/keys";
 import { connectionLines, hostLines, identityLine, onThisPc } from "../view";
 
@@ -45,10 +45,11 @@ export interface BrainProps {
   /** Have Fritz run his brain, or leave it to the owner; whether the
    * shell took it (if not, it says why). */
   setHosted?(on: boolean): Promise<boolean>;
-  /** Stop the brain Fritz runs and start it anew. */
-  restart?(): void;
-  /** Open the folder of what that brain printed. */
-  openLog?(): void;
+  /** Stop the brain Fritz runs and start it anew, for the row named `row`,
+   * which says why if it can't be. */
+  restart?(row: string): void;
+  /** Open the folder of what that brain printed, for that row too. */
+  openLog?(row: string): void;
   link: LinkStatus | null;
   avatar: AvatarStatus | null;
   /** null until the shell has said. */
@@ -71,7 +72,7 @@ export interface BrainProps {
 /** Whether Fritz runs his brain. */
 export function WhereHeRuns(props: { value: Runs; desc: string; pick(v: Runs): void }): JSX.Element {
   return (
-    <Row title="Where his brain runs" desc={props.desc}>
+    <Row title="Where his brain runs" desc={props.desc} act="brain.hosted">
       <Segmented ariaLabel="Where his brain runs" options={RUNS} value={props.value} onChange={props.pick} />
     </Row>
   );
@@ -89,24 +90,24 @@ export function HowHeStands(
   // both of.
   const restartable = () => ["running", "waiting", "failed"].includes(props.host?.state ?? "");
   const printed = () => (hosted() ? (props.host?.lines ?? []) : []);
+  // Brain and Discord each have this row: what goes wrong is said on the
+  // one that was pressed.
+  const row = `brain.stands.${createUniqueId()}`;
   return (
     <>
-      <Row title={lines().title} desc={lines().detail || undefined}>
+      <Row title={lines().title} desc={lines().detail || undefined} act={row}>
         <div class="row-line">
           <Show when={hosted()}>
-            <button type="button" class="btn btn-secondary" onClick={() => props.openLog?.()}>
+            <Act class="btn btn-secondary" onClick={() => props.openLog?.(row)}>
               Open his log
-            </button>
-            <button
-              type="button"
+            </Act>
+            <Act
               class="btn btn-secondary"
-              // Unavailable rather than disabled: pressed, it is at once,
-              // and a button disabled under the focus drops it to the page.
-              aria-disabled={!restartable() || undefined}
-              onClick={() => restartable() && props.restart?.()}
+              can={restartable()}
+              onClick={() => props.restart?.(row)}
             >
               Restart
-            </button>
+            </Act>
           </Show>
           <span classList={{ dot: true, [`tone-${lines().tone}`]: true }} />
         </div>
@@ -140,11 +141,17 @@ export function Brain(props: BrainProps): JSX.Element {
   const who = () => identityLine(props.link);
   const here = () => onThisPc(url());
 
+  const failures = useContext(Failing);
+  /** The address as it is kept, after all: one refused isn't tried now. */
+  const keepUrl = (): void => {
+    setUrlDraft(null);
+    failures?.clear("brain.url");
+  };
   const commitUrl = async () => {
     const draft = urlDraft();
     if (draft === null) return;
     if (draft === url()) {
-      setUrlDraft(null);
+      keepUrl();
       return;
     }
     // Refused, the draft stays, so it can be mended; the shell says why.
@@ -170,8 +177,8 @@ export function Brain(props: BrainProps): JSX.Element {
       setToken("");
       setSaving(false);
     }
-    // Refused with no token saved, Connect is disabled now: the focus it
-    // had goes to the emptied field, for the next try, not to the page.
+    // Refused with no token saved, Connect has nothing to send now: the
+    // focus it had goes to the emptied field, for the next try.
     if (pressed && !took && props.tokenPresent !== true) tokenField?.focus();
   };
 
@@ -195,7 +202,7 @@ export function Brain(props: BrainProps): JSX.Element {
     const said = asked()
       ? "He's answering on your desktop."
       : online()
-        ? "Try him: his answer shows over his head."
+        ? "Type something to ask him: his answer shows over his head."
         : "Once he's connected, you can try him from here.";
     return props.promptKey ? `${said} ${winNamed(`Anywhere else, press ${props.promptKey}.`)}` : said;
   };
@@ -241,6 +248,7 @@ export function Brain(props: BrainProps): JSX.Element {
         <Row
           title="Where his brain is"
           desc={props.url === null ? undefined : here() ? "On this PC." : "On another machine."}
+          act="brain.url"
         >
           <div class="row-line">
             <Show when={props.url !== null && here()}>
@@ -262,7 +270,7 @@ export function Brain(props: BrainProps): JSX.Element {
                   e.preventDefault();
                   void commitUrl();
                 } else if (e.key === "Escape") {
-                  setUrlDraft(null);
+                  keepUrl();
                 }
               }}
               onBlur={() => void commitUrl()}
@@ -276,6 +284,7 @@ export function Brain(props: BrainProps): JSX.Element {
               ? "Saved. Paste a new one to replace it, or reconnect with this one."
               : "It lets this desk in. Copy it from that brain's .env, where it is COMPANION_TOKEN. It is kept beside his settings, never shown again."
           }
+          act="brain.code"
         >
           <div class="row-line">
             <input
@@ -302,14 +311,11 @@ export function Brain(props: BrainProps): JSX.Element {
                 if (pasted() && e.relatedTarget !== connectButton) void connect();
               }}
             />
-            <button
+            <Act
               ref={connectButton}
-              type="button"
               class="btn btn-secondary"
-              // Busy rather than disabled while it saves: a button disabled
-              // under the focus drops it to the page. `connect` ignores a
-              // second press meanwhile.
-              disabled={!pasted() && props.tokenPresent !== true}
+              // While it saves it is busy: `connect` ignores a second press.
+              can={pasted() || props.tokenPresent === true}
               aria-busy={saving() || undefined}
               onClick={() => void connect()}
               onBlur={(e) => {
@@ -317,12 +323,12 @@ export function Brain(props: BrainProps): JSX.Element {
               }}
             >
               {!pasted() && props.tokenPresent ? "Reconnect" : "Connect"}
-            </button>
+            </Act>
           </div>
         </Row>
       </Show>
       <HowHeStands {...props} />
-      <Row title="Ask him something" desc={askDesc()}>
+      <Row title="Ask him something" desc={askDesc()} act="brain.ask">
         <div class="row-line">
           <input
             type="text"
@@ -347,9 +353,9 @@ export function Brain(props: BrainProps): JSX.Element {
               }
             }}
           />
-          <button type="button" class="btn btn-secondary" disabled={!askable()} onClick={() => void ask()}>
+          <Act class="btn btn-secondary" can={askable()} onClick={() => void ask()}>
             Ask
-          </button>
+          </Act>
         </div>
       </Row>
       <Advanced id="brain">

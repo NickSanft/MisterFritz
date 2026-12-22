@@ -10,6 +10,7 @@ import { Toggle } from "../../divora/components/Toggle";
 import { MOTION_LEVELS, motionLevel, type MotionLevel } from "../../divora/theme";
 import type { Theme, WordsStay } from "../../shared/settings";
 import { Row, Section } from "../layout";
+import type { Change } from "../view";
 
 const THEMES: SegmentedOption<Theme["theme"]>[] = [
   { value: "dark", label: "Dark" },
@@ -72,7 +73,7 @@ export interface AppearanceProps {
   wallpaper: boolean | null;
   /** Windows is asking apps for less motion (its Animation effects off). */
   lessMotion: boolean;
-  set: (path: string, value: unknown) => void;
+  set: (path: Change, value: unknown) => void;
 }
 
 export function Appearance(props: AppearanceProps): JSX.Element {
@@ -84,7 +85,7 @@ export function Appearance(props: AppearanceProps): JSX.Element {
       line="How the house looks"
       desc="He and this window both wear these, and change as soon as you pick."
     >
-      <Row title="Theme" desc="Light, for a bright room.">
+      <Row title="Theme" desc="Light, for a bright room." act="theme.theme">
         <Segmented
           ariaLabel="Theme"
           options={THEMES}
@@ -93,7 +94,7 @@ export function Appearance(props: AppearanceProps): JSX.Element {
           onChange={(v) => props.set("theme.theme", v)}
         />
       </Row>
-      <Row title="Colour mood" desc="Ink + candle is his own.">
+      <Row title="Colour mood" desc="Ink + candle is his own." act="theme.mood">
         <Segmented
           ariaLabel="Colour mood"
           options={MOODS}
@@ -102,7 +103,7 @@ export function Appearance(props: AppearanceProps): JSX.Element {
           onChange={(v) => props.set("theme.mood", v)}
         />
       </Row>
-      <Row title="Accent" desc="His face and his rim light, and this window's highlights.">
+      <Row title="Accent" desc="His face and his rim light, and this window's highlights." act="theme.accent">
         <Segmented
           ariaLabel="Accent"
           accent
@@ -112,7 +113,7 @@ export function Appearance(props: AppearanceProps): JSX.Element {
           onChange={(v) => props.set("theme.accent", v)}
         />
       </Row>
-      <Row title="Motion" desc={motionLine(t(), props.lessMotion)}>
+      <Row title="Motion" desc={motionLine(t(), props.lessMotion)} act="theme.motion">
         <Segmented
           ariaLabel="Motion"
           options={MOTIONS}
@@ -126,6 +127,7 @@ export function Appearance(props: AppearanceProps): JSX.Element {
         desc={props.lessMotion
           ? "Windows is asking for less motion right now."
           : "For when Windows' Animation effects are turned off."}
+        act="theme.motionUser"
       >
         <Toggle
           ariaLabel="Keep his motion when Windows asks for less"
@@ -134,7 +136,7 @@ export function Appearance(props: AppearanceProps): JSX.Element {
           onChange={(on) => props.set("theme.motionUser", on)}
         />
       </Row>
-      <Row title="His words stay" desc={wordsLine(t()?.wordsStay ?? "briefly")}>
+      <Row title="His words stay" desc={wordsLine(t()?.wordsStay ?? "briefly")} act="theme.wordsStay">
         <Segmented
           ariaLabel="His words stay"
           options={WORDS}
@@ -146,6 +148,7 @@ export function Appearance(props: AppearanceProps): JSX.Element {
       <Row
         title="Study scene behind the icons"
         desc="His study, in your colour mood, drawn on every monitor in place of your wallpaper. Off gives your wallpaper back."
+        act="wallpaper.on"
       >
         <Toggle
           ariaLabel="Study scene behind the icons"
@@ -154,7 +157,7 @@ export function Appearance(props: AppearanceProps): JSX.Element {
           onChange={(on) => props.set("wallpaper.on", on)}
         />
       </Row>
-      <Row title="Parchment grain" desc="A paper texture on this window, beneath its panels, and on the study scene; never over him.">
+      <Row title="Parchment grain" desc="A paper texture on this window, beneath its panels, and on the study scene; never over him." act="theme.grain">
         <Toggle
           ariaLabel="Parchment grain"
           on={t()?.grain ?? false}

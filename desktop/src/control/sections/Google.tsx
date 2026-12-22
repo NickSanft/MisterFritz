@@ -14,7 +14,7 @@ import { createEffect, createSignal, For, Match, on, Show, Switch, type JSX } fr
 import type { GoogleAccount, GoogleClient, GooglePartsStatus } from "../api";
 import { Toggle } from "../../divora/components/Toggle";
 import { CLIENT_FILE_MOST, clientFromFile, ID_END, isAddress, isClientId, isClientSecret, NOT_A_CLIENTS_FILE } from "../google";
-import { Confirm, Row, Section } from "../layout";
+import { Act, Confirm, createRefusals, Row, Section } from "../layout";
 import type { Page } from "../setup";
 import { googlePartsLine } from "../view";
 import type { FetchProps } from "./Voice";
@@ -23,7 +23,7 @@ export interface GoogleProps {
   /** The brain is the one Fritz runs, or a fetch for it is under way; null
    * until that is known. */
   hosted: boolean | null;
-  parts: FetchProps<GooglePartsStatus> & { stop(): void; remove(): void };
+  parts: FetchProps<GooglePartsStatus> & { stop(): Promise<boolean>; remove(): void };
   client: GoogleClient | null;
   /** Why the client couldn't be read. */
   clientUnread: string | null;
@@ -34,13 +34,13 @@ export interface GoogleProps {
   open(which: Page): Promise<string | null>;
   /** How his sign-in stands; null until that is known. */
   account: GoogleAccount | null;
-  /** Why it couldn't be told, or the last ask about it was refused. */
+  /** Why it couldn't be told. */
   accountUnread: string | null;
   signIn(): void;
   openAgain(): void;
   stopSignIn(): void;
   setEnabled(on: boolean): void;
-  forget(clientToo: boolean): Promise<void>;
+  forget(clientToo: boolean): Promise<unknown>;
   /** Restart the brain Fritz runs, for him to read these settings. */
   restart(): void;
 }
@@ -102,12 +102,12 @@ export function Google(props: GoogleProps): JSX.Element {
 
 /** A row whose button opens a page, saying why if it couldn't. */
 function Opens(props: { title: string; desc: string; label: string; page: Page; open: GoogleProps["open"]; name?: string }): JSX.Element {
-  const [why, setWhy] = createSignal<string | null>(null);
+  const refused = createRefusals<"open">();
   return (
-    <Row title={props.title} desc={props.desc} alert={why()}>
-      <button type="button" class="btn btn-secondary" aria-label={props.name} onClick={() => void props.open(props.page).then(setWhy)}>
+    <Row title={props.title} desc={props.desc} failed={refused.said("open")}>
+      <Act class="btn btn-secondary" aria-label={props.name} onClick={() => void props.open(props.page).then((why) => refused.say("open", why))}>
         {props.label}
-      </button>
+      </Act>
     </Row>
   );
 }
@@ -118,11 +118,7 @@ function Parts(props: GoogleProps["parts"]): JSX.Element {
   const [removing, setRemoving] = createSignal(false);
   /** Stop was pressed: a stalled connection may take a minute to end. */
   const [stopping, setStopping] = createSignal(false);
-  createEffect(
-    on([() => props.status?.fetching == null, () => props.unread], ([ended, refused]) => {
-      if (ended || refused) setStopping(false);
-    }),
-  );
+  createEffect(on(() => props.status?.fetching == null, (ended) => ended && setStopping(false)));
   let removeButton: HTMLButtonElement | undefined;
   const failed = () => props.status?.failed ?? null;
   const alert = () => props.unread ?? (failed() ? `The last fetch stopped: ${failed()}` : null);
@@ -130,33 +126,32 @@ function Parts(props: GoogleProps["parts"]): JSX.Element {
     <Show
       when={removing()}
       fallback={
-        <Row title="His Google parts" desc={googlePartsLine(props.status)} alert={alert()}>
+        <Row title="His Google parts" desc={googlePartsLine(props.status)} alert={alert()} act={props.act}>
           <Switch>
             <Match when={props.status?.fetching}>
-              <button
-                type="button"
+              <Act
                 class="btn btn-secondary"
-                disabled={stopping()}
+                can={!stopping()}
                 onClick={() => {
                   setStopping(true);
-                  props.stop();
+                  void props.stop().then((stopped) => stopped || setStopping(false));
                 }}
               >
                 {stopping() ? "Stopping…" : "Stop"}
-              </button>
+              </Act>
             </Match>
             <Match when={props.status}>
               {(s) => (
                 <div class="row-line">
                   <Show when={s().anything}>
-                    <button ref={removeButton} type="button" class="btn btn-secondary" onClick={() => setRemoving(true)}>
+                    <Act ref={removeButton} class="btn btn-secondary" onClick={() => setRemoving(true)}>
                       Remove
-                    </button>
+                    </Act>
                   </Show>
                   <Show when={!s().here}>
-                    <button type="button" class="btn btn-primary" onClick={() => props.fetch()}>
+                    <Act class="btn btn-primary" onClick={() => props.fetch()}>
                       {failed() ? "Fetch again" : "Fetch them"}
-                    </button>
+                    </Act>
                   </Show>
                 </div>
               )}
@@ -238,14 +233,14 @@ function Client(props: {
               desc={`${c().id}. ${c().secretEnds ? `Its secret ends ${c().secretEnds}.` : "Its secret is kept."}`}
               alert={props.unread}
             >
-              <button type="button" class="btn btn-secondary" onClick={() => setEditing(true)}>
+              <Act class="btn btn-secondary" onClick={() => setEditing(true)}>
                 Replace
-              </button>
+              </Act>
             </Row>
             <Row title="Your Google address" desc={c().address}>
-              <button type="button" class="btn btn-secondary" onClick={() => setEditing(true)}>
+              <Act class="btn btn-secondary" onClick={() => setEditing(true)}>
                 Change
-              </button>
+              </Act>
             </Row>
           </>
         )}
@@ -268,18 +263,18 @@ function SignIn(props: {
   const a = () => props.account;
   const alert = () => props.unread ?? a()?.failed?.say ?? a()?.said ?? null;
   return (
-    <Switch fallback={<Row waiting title="Sign in" desc="Once your client is kept." alert={alert()} />}>
+    <Switch fallback={<Row waiting title="Sign in" desc="Once your client is kept." alert={alert()} act="google.signIn" />}>
       <Match when={a()?.signingIn}>
-        <Row title="Signing in" desc={a()?.linked ? SIGN_IN_WAITING : SIGN_IN_STARTING} alert={alert()} live>
+        <Row title="Signing in" desc={a()?.linked ? SIGN_IN_WAITING : SIGN_IN_STARTING} alert={alert()} act="google.signIn" live>
           <div class="row-line">
             <Show when={a()?.linked}>
-              <button type="button" class="btn btn-secondary" onClick={() => props.openAgain()}>
+              <Act class="btn btn-secondary" onClick={() => props.openAgain()}>
                 Open it again
-              </button>
+              </Act>
             </Show>
-            <button type="button" class="btn btn-secondary" onClick={() => props.stop()}>
+            <Act class="btn btn-secondary" onClick={() => props.stop()}>
               Stop
-            </button>
+            </Act>
           </div>
         </Row>
         <Show when={a()?.linked}>
@@ -287,16 +282,17 @@ function SignIn(props: {
         </Show>
       </Match>
       <Match when={a()?.signedIn === true}>
-        <Row title="Signed in" desc={`As ${props.address ?? "your Google address"}.`} alert={alert()} />
+        <Row title="Signed in" desc={`As ${props.address ?? "your Google address"}.`} alert={alert()} act="google.signIn" />
       </Match>
       <Match when={props.ready && a() === null && props.unread === null}>
         <Row title="Sign in" desc="Not known yet." />
       </Match>
       <Match when={props.ready}>
-        <Row title="Sign in" desc={`Google's page opens in your browser, for you to let him read as ${props.address}, read-only.`} alert={alert()}>
-          <button type="button" class="btn btn-primary" onClick={() => props.signIn()}>
+        <Row title="Sign in" desc={`Google's page opens in your browser, for you to let him read as ${props.address}, read-only.`} alert={alert()} act="google.signIn">
+          {/* Named, so its row's title, the same words, isn't read out again. */}
+          <Act class="btn btn-primary" aria-label="Sign in" onClick={() => props.signIn()}>
             Sign in
-          </button>
+          </Act>
         </Row>
       </Match>
     </Switch>
@@ -308,13 +304,13 @@ function LetHimRead(props: { account: GoogleAccount | null; setEnabled(on: boole
   return (
     <Show
       when={props.account?.signedIn === true || props.account?.enabled === true}
-      fallback={<Row waiting title="Let him read it" desc="Once he is signed in." />}
+      fallback={<Row waiting title="Let him read it" desc="Once he is signed in." act="google.read" />}
     >
-      <Row title="Let him read it" desc={LET_HIM_READ}>
+      <Row title="Let him read it" desc={LET_HIM_READ} act="google.read">
         <div class="row-line">
-          <button type="button" class="btn btn-secondary" onClick={() => props.restart()}>
+          <Act class="btn btn-secondary" onClick={() => props.restart()}>
             Restart his brain
-          </button>
+          </Act>
           <Toggle on={props.account?.enabled ?? false} ariaLabel="Let him read it" onChange={(on: boolean) => props.setEnabled(on)} />
         </div>
       </Row>
@@ -324,7 +320,7 @@ function LetHimRead(props: { account: GoogleAccount | null; setEnabled(on: boole
 
 /** Forget his sign-in, once asked, and the client with it if the owner
  * says: greyed until he is signed in, and while he signs in again. */
-function Forget(props: { account: GoogleAccount | null; forget(clientToo: boolean): Promise<void> }): JSX.Element {
+function Forget(props: { account: GoogleAccount | null; forget: GoogleProps["forget"] }): JSX.Element {
   const [asking, setAsking] = createSignal(false);
   const [forgetting, setForgetting] = createSignal(false);
   let button: HTMLButtonElement | undefined;
@@ -336,15 +332,15 @@ function Forget(props: { account: GoogleAccount | null; forget(clientToo: boolea
   return (
     <Show
       when={props.account?.signedIn === true && !props.account.signingIn}
-      fallback={<Row waiting title="Forget" desc={props.account?.signingIn ? "Once the sign-in ends." : "Once he is signed in."} />}
+      fallback={<Row waiting title="Forget" desc={props.account?.signingIn ? "Once the sign-in ends." : "Once he is signed in."} act="google.forget" />}
     >
       <Show
         when={asking()}
         fallback={
-          <Row title="Forget" desc={FORGET_DESC}>
-            <button ref={button} type="button" class="btn btn-secondary" disabled={forgetting()} onClick={() => setAsking(true)}>
+          <Row title="Forget" desc={FORGET_DESC} act="google.forget">
+            <Act ref={button} class="btn btn-secondary" can={!forgetting()} onClick={() => setAsking(true)}>
               {forgetting() ? "Forgetting…" : "Forget"}
-            </button>
+            </Act>
           </Row>
         }
       >
@@ -369,7 +365,7 @@ function Forget(props: { account: GoogleAccount | null; forget(clientToo: boolea
 
 /** How a client is made: in Personal mode, with the other way folded away. */
 function ClientSteps(props: { open: GoogleProps["open"] }): JSX.Element {
-  const [why, setWhy] = createSignal<string | null>(null);
+  const refused = createRefusals<"open">();
   const apis = [
     ["gmailApi", "Gmail", "Gmail"],
     ["calendarApi", "Calendar", "Google Calendar"],
@@ -388,14 +384,14 @@ function ClientSteps(props: { open: GoogleProps["open"] }): JSX.Element {
       <Row
         title="Turn on its APIs"
         desc="In the project that page made, turn on the Gmail, Google Calendar and Google Drive APIs: each page has an Enable button."
-        alert={why()}
+        failed={refused.said("open")}
       >
         <div class="row-line">
           <For each={apis}>
             {([page, label, name]) => (
-              <button type="button" class="btn btn-secondary" aria-label={`Turn on the ${name} API`} onClick={() => void props.open(page).then(setWhy)}>
+              <Act class="btn btn-secondary" aria-label={`Turn on the ${name} API`} onClick={() => void props.open(page).then((why) => refused.say("open", why))}>
                 {label}
-              </button>
+              </Act>
             )}
           </For>
         </div>
@@ -431,6 +427,9 @@ function ClientSteps(props: { open: GoogleProps["open"] }): JSX.Element {
   );
 }
 
+/** "a", "a and b", or "a, b and c". */
+const listed = (them: readonly string[]): string => [them.slice(0, -1).join(", "), them.at(-1)].filter(Boolean).join(" and ");
+
 /** What is taken of a client: from Google's file, or pasted; and the
  * address. */
 function ClientForm(props: {
@@ -444,8 +443,7 @@ function ClientForm(props: {
   const [id, setId] = createSignal("");
   const [secret, setSecret] = createSignal("");
   const [address, setAddress] = createSignal("");
-  const [fileWhy, setFileWhy] = createSignal<string | null>(null);
-  const [why, setWhy] = createSignal<string | null>(null);
+  const refused = createRefusals<"file" | "save">();
   const [busy, setBusy] = createSignal(false);
   let file: HTMLInputElement | undefined;
   /** Typed in, or loaded: what is read later doesn't replace it. */
@@ -463,29 +461,34 @@ function ClientForm(props: {
 
   /** With no secret given, the one kept stays, for the same client alone. */
   const keeps = () => props.client?.secretEnds != null && props.client.id === id().trim();
-  const ready = () =>
-    !busy() &&
-    isClientId(id().trim()) &&
-    (secret().trim() === "" ? keeps() : isClientSecret(secret().trim())) &&
-    isAddress(address().trim());
+  /** What Save waits for, in the order it is asked for. */
+  const wanted = (): string[] => {
+    const [i, s, a] = [id().trim(), secret().trim(), address().trim()];
+    return [
+      isClientId(i) ? "" : i === "" ? "the client's ID" : `an ID that ends ${ID_END}`,
+      (s === "" ? keeps() : isClientSecret(s)) ? "" : s === "" ? "its secret" : "the secret as Google gives it",
+      isAddress(a) ? "" : a === "" ? "your Google address" : "a whole address",
+    ].filter(Boolean);
+  };
+  const ready = () => !busy() && wanted().length === 0;
 
   const load = async (f: File | undefined): Promise<void> => {
-    setFileWhy(null);
+    refused.say("file", null);
     if (!f) return;
     if (f.size > CLIENT_FILE_MOST) {
-      setFileWhy(NOT_A_CLIENTS_FILE);
+      refused.say("file", NOT_A_CLIENTS_FILE);
       return;
     }
     let text: string;
     try {
       text = await readText(f);
     } catch (e) {
-      setFileWhy(`It couldn't be read: ${String(e)}`);
+      refused.say("file", `It couldn't be read: ${String(e)}`);
       return;
     }
     const got = clientFromFile(text);
     if ("why" in got) {
-      setFileWhy(got.why);
+      refused.say("file", got.why);
       return;
     }
     touched = true;
@@ -496,11 +499,11 @@ function ClientForm(props: {
   const save = async (): Promise<void> => {
     if (!ready()) return;
     setBusy(true);
-    setWhy(null);
+    refused.say("save", null);
     try {
       const said = await props.save(id().trim(), secret().trim() || null, address().trim());
       if (said) {
-        setWhy(said);
+        refused.say("save", said);
         return;
       }
       setSecret("");
@@ -529,7 +532,7 @@ function ClientForm(props: {
 
   return (
     <>
-      <Row title="Load the file you downloaded" desc="Google's client_secret_….json: only the client's ID and secret are read from it." alert={fileWhy()}>
+      <Row title="Load the file you downloaded" desc="Google's client_secret_….json: only the client's ID and secret are read from it." failed={refused.said("file")}>
         <input
           ref={file}
           type="file"
@@ -542,9 +545,9 @@ function ClientForm(props: {
             void load(f);
           }}
         />
-        <button type="button" class="btn btn-secondary" onClick={() => file?.click()}>
+        <Act class="btn btn-secondary" onClick={() => file?.click()}>
           Load…
-        </button>
+        </Act>
       </Row>
       <Row title="Or paste its ID" desc={`It ends ${ID_END}.`}>
         <input
@@ -586,18 +589,22 @@ function ClientForm(props: {
           {...field(setAddress)}
         />
       </Row>
-      <Row title="Keep them" desc="They go into his settings, which he reads as he starts." alert={why() ?? props.unread}>
+      <Row
+        title="Keep them"
+        desc={wanted().length > 0 ? `Still to give: ${listed(wanted())}.` : "They go into his settings, which he reads as he starts."}
+        failed={refused.said("save") ?? props.unread}
+      >
         <div class="row-line">
           <Show when={props.cancel}>
             {(cancel) => (
-              <button type="button" class="btn btn-secondary" onClick={() => cancel()()}>
+              <Act class="btn btn-secondary" onClick={() => cancel()()}>
                 Cancel
-              </button>
+              </Act>
             )}
           </Show>
-          <button type="button" class="btn btn-primary" disabled={!ready()} aria-busy={busy() || undefined} onClick={() => void save()}>
+          <Act class="btn btn-primary" can={ready()} aria-busy={busy() || undefined} onClick={() => void save()}>
             Save
-          </button>
+          </Act>
         </div>
       </Row>
     </>

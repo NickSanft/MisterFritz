@@ -10,12 +10,14 @@
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Segmented, type SegmentedOption } from "../../divora/components/Segmented";
 import { Toggle } from "../../divora/components/Toggle";
-import { Row } from "../layout";
+import { Act, createRefusals, Row } from "../layout";
 import { EYES, MINDS, type Mind } from "../setup";
 import type { SetupStore } from "../setupStore";
 import { MIND_LABEL, bytesSaid, fetchRow, mindLine, mindOf } from "../setupView";
 
 const OPTIONS: SegmentedOption<Mind>[] = MINDS.map((m) => ({ value: m, label: MIND_LABEL[m] }));
+/** Why the choice waits, once a download has begun. */
+export const WHILE_FETCHING = "His models are coming. Press Stop below to choose another.";
 /** How often it looks for an Ollama that isn't there yet, and how many
  * times after each thing the owner does: it takes a while to start. */
 export const LOOK_AGAIN_MS = 5000;
@@ -26,7 +28,7 @@ export function Models(props: { setup: SetupStore }): JSX.Element {
   const [pickedMind, pickMind] = createSignal<Mind | null>(null);
   const [pickedEyes, pickEyes] = createSignal<boolean | null>(null);
   /** Why a press came to nothing. */
-  const [refused, setRefused] = createSignal<string | null>(null);
+  const refused = createRefusals<"ollama" | "models">();
   let panel: HTMLDivElement | undefined;
 
   const asked = () => setup.models()?.names ?? [];
@@ -76,13 +78,13 @@ export function Models(props: { setup: SetupStore }): JSX.Element {
     const act = row()?.act;
     if (!act || pressing) return;
     pressing = true;
-    setRefused(null);
-    setRefused(act === "stop" ? await setup.stop() : await setup.get(mind(), eyes()));
+    refused.say("models", null);
+    refused.say("models", act === "stop" ? await setup.stop() : await setup.get(mind(), eyes()));
     pressing = false;
   };
   const openOllama = async (): Promise<void> => {
     const why = await setup.open("ollama");
-    if (!there()) setRefused(why);
+    if (!there()) refused.say("ollama", why);
     lookAfresh();
   };
 
@@ -97,7 +99,8 @@ export function Models(props: { setup: SetupStore }): JSX.Element {
   };
   createEffect(
     on(there, (is) => {
-      setRefused(null);
+      refused.say("ollama", null);
+      refused.say("models", null);
       if (!is) lookAfresh();
       // The rows are others now: what had the focus may have gone with them.
       if (document.activeElement === document.body) panel?.querySelector<HTMLElement>("button:not([tabindex='-1'])")?.focus();
@@ -110,20 +113,21 @@ export function Models(props: { setup: SetupStore }): JSX.Element {
         live
         title={there() ? "Ollama is running" : missing() ? "Ollama isn't here yet" : "Ollama"}
         desc={ollamaLine()}
-        alert={there() ? null : (refused() ?? (missing() ? null : setup.noOllama()?.say))}
+        alert={there() || missing() ? null : setup.noOllama()?.say}
+        failed={refused.said("ollama")}
       >
         <Show
           when={!there() && setup.noOllama()}
           fallback={<span classList={{ dot: true, "tone-ok": there(), "tone-quiet": !there() }} />}
         >
           <div class="row-line">
-            <button type="button" class="btn btn-secondary" onClick={lookAfresh}>
+            <Act class="btn btn-secondary" onClick={lookAfresh}>
               Look again
-            </button>
+            </Act>
             <Show when={missing()}>
-              <button type="button" class="btn btn-primary" onClick={() => void openOllama()}>
+              <Act class="btn btn-primary" onClick={() => void openOllama()}>
                 Get Ollama
-              </button>
+              </Act>
             </Show>
           </div>
         </Show>
@@ -132,7 +136,7 @@ export function Models(props: { setup: SetupStore }): JSX.Element {
         <Show when={setup.status()} fallback={<Row title="His models" desc="Looking at this PC…" alert={setup.unread()} />}>
           {(status) => (
             <>
-              <Row title="What he thinks with" desc={mindLine(status(), mind())}>
+              <Row title="What he thinks with" desc={running() ? WHILE_FETCHING : mindLine(status(), mind())}>
                 <Segmented ariaLabel="What he thinks with" options={OPTIONS} value={mind()} disabled={running()} onChange={pickMind} />
               </Row>
               <Show
@@ -153,17 +157,14 @@ export function Models(props: { setup: SetupStore }): JSX.Element {
               <Show when={row()}>
                 {(r) => (
                   <>
-                    <Row live title={r().title} desc={r().detail || undefined} alert={refused() ?? r().alert}>
-                      <button
-                        type="button"
+                    <Row live title={r().title} desc={r().detail || undefined} alert={r().alert} failed={refused.said("models")}>
+                      <Act
                         classList={{ btn: true, "btn-primary": r().act === "get", "btn-secondary": r().act !== "get" }}
-                        // Unavailable rather than disabled once it's done: a
-                        // button disabled under the focus drops it.
-                        aria-disabled={!r().act || undefined}
+                        can={r().act !== null}
                         onClick={() => void press()}
                       >
                         {r().label}
-                      </button>
+                      </Act>
                     </Row>
                     <Show when={r().share !== null}>
                       <div

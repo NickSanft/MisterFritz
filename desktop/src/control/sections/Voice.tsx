@@ -8,14 +8,16 @@
  */
 import { Show, type JSX } from "solid-js";
 import type { HearingStatus, VoiceStatus } from "../api";
-import { Row, Section } from "../layout";
+import { Act, Row, Section } from "../layout";
 import { hearingLine, voiceLine } from "../view";
 
 export interface FetchProps<Status> {
   /** null until the shell has said. */
   status: Status | null;
-  /** Why the shell couldn't say, or wouldn't fetch, said on the row. */
+  /** Why the shell couldn't say, said on the row. */
   unread?: string | null;
+  /** What its row's failures go by (failures.ts): why it wouldn't fetch. */
+  act?: string;
   fetch(): void;
   /** Beside another button that matters more. */
   quiet?: boolean;
@@ -29,17 +31,16 @@ function Fetched(props: FetchProps<VoiceStatus | HearingStatus> & { title: strin
   // A fetch starts with the last one's failure cleared.
   const alert = () => props.unread ?? (failed() ? `The last fetch stopped: ${failed()}` : null);
   return (
-    <Row title={props.title} desc={props.line} alert={alert()}>
+    <Row title={props.title} desc={props.line} alert={alert()} act={props.act}>
       <Show when={props.status && !props.here}>
-        <button
-          type="button"
+        <Act
           class={props.quiet ? "btn btn-secondary" : "btn btn-primary"}
-          disabled={props.status?.fetching != null}
+          can={props.status?.fetching == null}
           aria-label={failed() ? `${props.label}: fetch again` : undefined}
           onClick={() => props.fetch()}
         >
           {failed() ? "Fetch again" : props.label}
-        </button>
+        </Act>
       </Show>
     </Row>
   );

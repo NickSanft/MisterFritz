@@ -4,9 +4,10 @@
  * a panel of rows, each a label (and a line saying more) with its control
  * on the right.
  */
-import { createContext, createMemo, createUniqueId, For, onMount, Show, useContext, type JSX } from "solid-js";
+import { createContext, createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, onMount, Show, splitProps, useContext, type JSX } from "solid-js";
 import { Sigil } from "../divora/sigils/Sigil";
 import type { AnchorId, SectionId, Spot } from "./api";
+import type { Failures } from "./failures";
 import { mentions, NAMED } from "./places";
 
 /** The way to a place in Settings, for what is drawn among its sections.
@@ -35,11 +36,82 @@ export function Linked(props: { text: string }): JSX.Element {
   );
 }
 
+/** What went wrong lately, for the rows to say their own (failures.ts). */
+export const Failing = createContext<Failures>();
+
+/** What a section asks for by itself and was refused, each for the row it
+ * was pressed on (Row's `failed`): kept as the others are, until it is tried
+ * again or the window is closed. */
+export function createRefusals<What extends string>(): {
+  said(what: What): string | null;
+  /** `why` is null as it is tried, and once it went through. */
+  say(what: What, why: string | null): void;
+} {
+  type Said = Partial<Record<What, string | null>>;
+  const [all, setAll] = createSignal<Said>({});
+  const failures = useContext(Failing);
+  createEffect(on(() => failures?.closed(), () => setAll({}), { defer: true }));
+  return {
+    said: (what) => all()[what] ?? null,
+    say: (what, why) => void setAll((was) => ({ ...was, [what]: why }) as Said),
+  };
+}
+
+/** A row's title and its line (while it has one), by their ids, for the
+ * buttons on it. */
+const OnRow = createContext<{ title: string; desc(): string }>();
+
+/**
+ * A row's button (plan 22, R23). It is described by its row's title, so
+ * what is read out is "Open, Fritz's logs", but for one whose own label says
+ * it all. While it can't be pressed (`can` is false) it is unavailable
+ * rather than disabled: the focus can still come to it, or stay on it, and
+ * its row's line, which says what it waits for, is read out with it, or its
+ * own `title`, where that is what says so.
+ */
+export function Act(
+  props: Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "type" | "disabled" | "aria-disabled" | "aria-describedby" | "onClick"> & {
+    can?: boolean;
+    onClick(e: MouseEvent & { currentTarget: HTMLButtonElement }): void;
+  },
+): JSX.Element {
+  const [own, rest] = splitProps(props, ["can", "onClick"]);
+  const row = useContext(OnRow);
+  const waits = () => own.can === false;
+  const says = () => [rest["aria-label"] ? "" : row?.title, waits() && !rest.title ? row?.desc() : ""].filter(Boolean).join(" ");
+  return (
+    <button
+      {...rest}
+      type="button"
+      aria-disabled={waits() || undefined}
+      aria-describedby={says() || undefined}
+      onClick={(e) => waits() || own.onClick(e)}
+    />
+  );
+}
+
+function Alert(props: { id?: string; text: string }): JSX.Element {
+  return (
+    <div class="row-desc row-alert" role="alert" id={props.id}>
+      <Sigil name="warning" size={13} class="row-alert-sigil" />
+      <span>
+        <Linked text={props.text} />
+      </span>
+    </div>
+  );
+}
+
 export function Row(props: {
   title: string;
   desc?: string;
-  /** Said in place of `desc`, as an alert: what went wrong on this row. */
+  /** Said in place of `desc`, as an alert: what is wrong with this row. */
   alert?: string | null;
+  /** What it does, by the name its failures go by: one is said under its
+   * line until it is tried again (failures.ts). */
+  act?: string;
+  /** What went wrong doing it, where its section keeps that (createRefusals):
+   * said under its line too, which may be what its button waits for. */
+  failed?: string | null;
   /** The title says how something goes: a change of it is read out. */
   live?: boolean;
   /** Greyed: it waits for a row before it. */
@@ -48,33 +120,35 @@ export function Row(props: {
   id?: AnchorId;
   children?: JSX.Element;
 }): JSX.Element {
+  const id = createUniqueId();
+  const says = { title: `${id}-title`, desc: `${id}-desc` };
+  const failures = useContext(Failing);
+  createEffect(() => {
+    if (props.act && failures) onCleanup(failures.shows(props.act));
+  });
   return (
     <div class="row" classList={{ waiting: props.waiting === true }} id={props.id}>
       <div class="row-text">
-        <div class="row-title" aria-live={props.live ? "polite" : undefined} tabindex={props.id ? -1 : undefined}>
+        <div class="row-title" id={says.title} aria-live={props.live ? "polite" : undefined} tabindex={props.id ? -1 : undefined}>
           {props.title}
         </div>
         <Show
           when={props.alert}
           fallback={
             <Show when={props.desc}>
-              <div class="row-desc">
+              <div class="row-desc" id={says.desc}>
                 <Linked text={props.desc!} />
               </div>
             </Show>
           }
         >
-          {(said) => (
-            <div class="row-desc row-alert" role="alert">
-              <Sigil name="warning" size={13} class="row-alert-sigil" />
-              <span>
-                <Linked text={said()} />
-              </span>
-            </div>
-          )}
+          {(said) => <Alert id={says.desc} text={said()} />}
         </Show>
+        <Show when={failures?.said(props.act) ?? props.failed}>{(said) => <Alert text={said()} />}</Show>
       </div>
-      <div class="row-control">{props.children}</div>
+      <OnRow.Provider value={{ title: says.title, desc: () => (props.alert || props.desc ? says.desc : "") }}>
+        <div class="row-control">{props.children}</div>
+      </OnRow.Provider>
     </div>
   );
 }

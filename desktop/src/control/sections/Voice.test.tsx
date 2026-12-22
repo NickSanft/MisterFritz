@@ -3,6 +3,7 @@ import { fireEvent, render } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
 import type { HearingStatus, VoiceStatus } from "../api";
 import { Voice, type HearingProps } from "./Voice";
+import { waits } from "../waits";
 
 const NONE: VoiceStatus = { installed: false, missing: ["onnxruntime.dll"], fetching: null, failed: null, size: 121_758_895 };
 
@@ -39,7 +40,7 @@ describe("Settings › Voice", () => {
 
   it("can't be pressed again while a fetch is under way, and shows how far", () => {
     const { view, button, fetch } = mount({ ...NONE, fetching: { file: "voices-divora.bin", got: 1_000_000, of: 3_655_785 } });
-    expect(button()).toBeDisabled();
+    expect(waits(button()!)).toBe(true);
     fireEvent.click(button()!);
     expect(fetch).not.toHaveBeenCalled();
     expect(view.getByText("Fetching voices-divora.bin: 1.0 MB of 3.7 MB.")).toBeInTheDocument();
@@ -50,7 +51,7 @@ describe("Settings › Voice", () => {
     const { view, button } = mount({ ...NONE, failed: "kokoro-config.json: its SHA-256 isn't the one pinned" });
     expect(view.getByRole("alert")).toHaveTextContent("The last fetch stopped: kokoro-config.json: its SHA-256 isn't the one pinned");
     expect(button()).toHaveTextContent("Fetch again");
-    expect(button()).toBeEnabled();
+    expect(waits(button()!)).toBe(false);
   });
 
   it("says the shell's refusal on its row, over a failure", () => {
@@ -88,7 +89,7 @@ describe("Settings › Voice", () => {
 
     it("follows a fetch, and offers it again after one that failed", () => {
       const going = his({ ...DEAF, fetching: { file: "model.bin", got: 48_900_000, of: 535_064_783 } });
-      expect(going.button()).toBeDisabled();
+      expect(waits(going.button()!)).toBe(true);
       expect(going.view.getByText("Fetching model.bin: 48.9 MB of 535.1 MB.")).toBeInTheDocument();
       going.view.unmount();
       const failed = his({ ...DEAF, failed: "model.bin: the connection was dropped" });

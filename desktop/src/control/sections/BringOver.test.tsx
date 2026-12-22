@@ -72,7 +72,7 @@ describe("bringing over what he knows", () => {
     store.findHim.mockResolvedValueOnce("The window didn't open.");
     fireEvent.click(button("Choose the folder")!);
     await settle();
-    expect(alerts()).toEqual([[find, "The window didn't open."]]);
+    expect(alerts()).toEqual([[find, "He has kept nothing in that folder."], [find, "The window didn't open."]]);
     setBring({ ...BRING.found, failed: "It couldn't be read." });
     fireEvent.click(button("Another folder")!);
     await settle();
@@ -80,6 +80,6 @@ describe("bringing over what he knows", () => {
     store.bringHim.mockResolvedValueOnce("Press Restart above first.");
     fireEvent.click(button("Bring him over")!);
     await settle();
-    expect(alerts()).toEqual([[bring, "Press Restart above first."]]);
+    expect(alerts()).toEqual([[bring, "It couldn't be read."], [bring, "Press Restart above first."]]);
   });
 });

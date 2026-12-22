@@ -8,7 +8,7 @@
  * What it says comes from setupView.ts.
  */
 import { createEffect, createSignal, on, Show, type JSX } from "solid-js";
-import { Row } from "../layout";
+import { Act, createRefusals, Row } from "../layout";
 import type { SetupStore } from "../setupStore";
 import { bringLine, bringingLine, foundLine } from "../setupView";
 
@@ -17,18 +17,16 @@ export function BringOver(props: { setup: SetupStore }): JSX.Element {
   /** What was pressed and isn't answered yet, and why a press came to
    * nothing. */
   const [pressed, setPressed] = createSignal<"find" | "bring" | null>(null);
-  const [refused, setRefused] = createSignal<{ what: "find" | "bring"; why: string } | null>(null);
+  const refused = createRefusals<"find" | "bring">();
   let panel: HTMLDivElement | undefined;
 
   const found = () => setup.bring()?.found ?? null;
   const busy = () => pressed() !== null || Boolean(setup.bring()?.bringing);
-  const why = (what: "find" | "bring") => (refused()?.what === what ? refused()!.why : null);
   const press = async (what: "find" | "bring"): Promise<void> => {
     if (busy()) return;
     setPressed(what);
-    setRefused(null);
-    const no = await (what === "find" ? setup.findHim() : setup.bringHim());
-    if (no) setRefused({ what, why: no });
+    refused.say(what, null);
+    refused.say(what, await (what === "find" ? setup.findHim() : setup.bringHim()));
     setPressed(null);
   };
   // Once he is brought over the rows about it go, with what had the focus.
@@ -44,20 +42,21 @@ export function BringOver(props: { setup: SetupStore }): JSX.Element {
         live
         title={bringLine(setup.bring()).title}
         desc={bringLine(setup.bring()).detail}
-        alert={why("find") ?? (found() ? null : setup.bring()?.failed)}
+        alert={found() ? null : setup.bring()?.failed}
+        failed={refused.said("find")}
       >
-        <button type="button" class="btn btn-secondary" aria-disabled={busy() || undefined} onClick={() => void press("find")}>
+        <Act class="btn btn-secondary" can={!busy()} onClick={() => void press("find")}>
           {found() ? "Another folder" : "Choose the folder"}
-        </button>
+        </Act>
       </Row>
       <Show when={found()}>
         {(f) => (
           <>
             <Row title="What is there" desc={foundLine(f())} />
-            <Row live title={bringingLine(setup.bring()!).title} desc={bringingLine(setup.bring()!).detail} alert={why("bring") ?? setup.bring()!.failed}>
-              <button type="button" class="btn btn-primary" aria-disabled={busy() || undefined} onClick={() => void press("bring")}>
+            <Row live title={bringingLine(setup.bring()!).title} desc={bringingLine(setup.bring()!).detail} alert={setup.bring()!.failed} failed={refused.said("bring")}>
+              <Act class="btn btn-primary" can={!busy()} onClick={() => void press("bring")}>
                 Bring him over
-              </button>
+              </Act>
             </Row>
             <Show when={bringingLine(setup.bring()!).share !== null}>
               <div

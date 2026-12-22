@@ -13,7 +13,7 @@ import { createEffect, createMemo, createSignal, on, Show, type JSX } from "soli
 import { privateUrl, type LinkStatus } from "../../shared/companion";
 import { GW2_KEY_MAX, type Gw2Action } from "../../shared/protocol";
 import type { Gw2Answer } from "../api";
-import { Confirm, Row } from "../layout";
+import { Act, Confirm, createRefusals, Row } from "../layout";
 import { GW2_PERMISSIONS } from "../setup";
 
 /** A Guild Wars 2 API key, its white space aside: 8-4-4-4-20-4-4-4-12 hex
@@ -40,15 +40,15 @@ export interface Gw2Props {
 
 /** The first run's step: how a key is made, then the rows that take it. */
 export function Gw2Step(props: Gw2Props & { openPage(): Promise<string | null> }): JSX.Element {
-  const [refused, setRefused] = createSignal<string | null>(null);
+  const refused = createRefusals<"open">();
   const most = GW2_PERMISSIONS.slice(0, -1).join(", ");
   return (
     <>
       <div class="panel">
-        <Row title="ArenaNet's page for keys" desc="It opens in your browser, where you sign in to your Guild Wars 2 account." alert={refused()}>
-          <button type="button" class="btn btn-secondary" onClick={() => void props.openPage().then(setRefused)}>
+        <Row title="ArenaNet's page for keys" desc="It opens in your browser, where you sign in to your Guild Wars 2 account." failed={refused.said("open")}>
+          <Act class="btn btn-secondary" onClick={() => void props.openPage().then((why) => refused.say("open", why))}>
             Open
-          </button>
+          </Act>
         </Row>
         <ol class="to-do" aria-label="What to do there">
           <li>Press New Key, and give it any name.</li>
@@ -69,7 +69,7 @@ export function Gw2Rows(props: Gw2Props): JSX.Element {
   const [key, setKey] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [answer, setAnswer] = createSignal<Gw2Answer | null>(null);
-  const [why, setWhy] = createSignal<string | null>(null);
+  const refused = createRefusals<Gw2Action>();
   /** Asking whether to forget the key he holds (plan 22, R8). */
   const [forgetting, setForgetting] = createSignal(false);
   let keyField: HTMLInputElement | undefined;
@@ -95,11 +95,14 @@ export function Gw2Rows(props: Gw2Props): JSX.Element {
   const run = async (action: Gw2Action, k?: string, unasked = false): Promise<void> => {
     if (busy()) return;
     setBusy(true);
-    setWhy(null);
+    refused.say(action, null);
     try {
       const got = await props.ask(action, k);
-      if ("ok" in got) setAnswer(got.ok);
-      else if (!unasked || online()) setWhy(got.why);
+      if ("ok" in got) {
+        setAnswer(got.ok);
+        // Each answer says what he holds.
+        refused.say("status", null);
+      } else if (!unasked || online()) refused.say(action, got.why);
     } finally {
       setBusy(false);
     }
@@ -134,7 +137,7 @@ export function Gw2Rows(props: Gw2Props): JSX.Element {
   const heldDesc = () => {
     const said = answer();
     if (off() && props.hosted) return "Once he has started again with Guild Wars 2 on, he'll say.";
-    if (said) return said.text;
+    if (said) return online() ? said.text : `${said.text}\nOnce he's connected, he can say again.`;
     if (busy()) return "Asking him…";
     return online() ? "Press Check to ask him." : "Once he's connected, he'll say.";
   };
@@ -143,24 +146,33 @@ export function Gw2Rows(props: Gw2Props): JSX.Element {
     if (props.url !== null && !privateLink()) {
       return "His brain is on another machine and the link isn't encrypted (wss://), so a key isn't sent from here. Register it on Discord with /gw2 register instead.";
     }
-    return "Make one at account.arena.net/applications and paste it whole. It goes to his brain and is cleared from here at once.";
+    if (key().trim() !== "" && !looksLikeAKey(key())) {
+      return "That isn't a whole key: copy all of it, from account.arena.net/applications.";
+    }
+    const then = online() ? "" : "Once he's connected, he takes one. ";
+    return `${then}Make one at account.arena.net/applications and paste it whole. It goes to his brain and is cleared from here at once.`;
+  };
+  const forgetDesc = () => {
+    if (off()) return "Once he has started again with Guild Wars 2 on.";
+    if (!online()) return "Once he's connected, he can delete the key he holds.";
+    if (answer()?.held === false) return "He holds none.";
+    return "He deletes the key he holds. Only deleting it at account.arena.net/applications revokes it.";
   };
 
   return (
     <>
-      <Row title="What he holds" desc={heldDesc()} alert={why()}>
-        <button
-          type="button"
+      <Row title="What he holds" desc={heldDesc()} failed={refused.said("status")}>
+        <Act
           class="btn btn-secondary"
-          disabled={!online() || busy()}
+          can={online() && !busy()}
           aria-busy={busy() || undefined}
           onClick={() => void run("status")}
         >
           Check
-        </button>
+        </Act>
       </Row>
       <Show when={takesKeys()}>
-        <Row title="Give him a key" desc={keyDesc()}>
+        <Row title="Give him a key" desc={keyDesc()} failed={refused.said("register")}>
           <div class="row-line">
             <input
               ref={keyField}
@@ -181,9 +193,9 @@ export function Gw2Rows(props: Gw2Props): JSX.Element {
                 }
               }}
             />
-            <button type="button" class="btn btn-secondary" disabled={!registrable()} onClick={() => void register()}>
+            <Act class="btn btn-secondary" can={registrable()} onClick={() => void register()}>
               Register
-            </button>
+            </Act>
           </div>
         </Row>
         <Show
@@ -191,17 +203,17 @@ export function Gw2Rows(props: Gw2Props): JSX.Element {
           fallback={
             <Row
               title="Forget it"
-              desc="He deletes the key he holds. Only deleting it at account.arena.net/applications revokes it."
+              desc={forgetDesc()}
+              failed={refused.said("forget")}
             >
-              <button
+              <Act
                 ref={forgetButton}
-                type="button"
                 class="btn btn-danger"
-                disabled={!forgettable()}
-                onClick={() => forgettable() && setForgetting(true)}
+                can={forgettable()}
+                onClick={() => setForgetting(true)}
               >
                 Forget
-              </button>
+              </Act>
             </Row>
           }
         >

@@ -8,7 +8,7 @@
 import { Show, type JSX } from "solid-js";
 import { Toggle } from "../../divora/components/Toggle";
 import type { UpdateStatus } from "../api";
-import { Row } from "../layout";
+import { Act, Row } from "../layout";
 import { updateLine } from "../view";
 
 export interface UpdatesProps {
@@ -31,31 +31,30 @@ export function Updates(props: UpdatesProps): JSX.Element {
   const still = () => found() || stage() === "idle" || stage() === "newest";
   return (
     <>
-      <Row id="about-updates" title="Newer versions" desc={updateLine(props.status)} alert={props.unread ?? props.status?.failed}>
+      <Row id="about-updates" title="Newer versions" desc={updateLine(props.status)} alert={props.unread ?? props.status?.failed} act="updates">
         <div class="row-line">
           {/* A release that was taken back, or built again, fails each time:
               looking again is the way on. */}
           <Show
             when={found() && props.status?.failed}
             fallback={
-              <button type="button" class="btn btn-secondary" onClick={() => props.open()}>
+              <Act class="btn btn-secondary" onClick={() => props.open()}>
                 {props.status?.version ? "What's new" : "Releases"}
-              </button>
+              </Act>
             }
           >
-            <button type="button" class="btn btn-secondary" onClick={() => props.look()}>
+            <Act class="btn btn-secondary" onClick={() => props.look()}>
               Look again
-            </button>
+            </Act>
           </Show>
           <Show when={props.status?.available}>
-            <button
-              type="button"
+            <Act
               class={found() ? "btn btn-primary" : "btn btn-secondary"}
-              disabled={!still()}
+              can={still()}
               onClick={() => (found() ? props.update() : props.look())}
             >
               {props.status?.version ? `Update to ${props.status.version}` : "Look now"}
-            </button>
+            </Act>
           </Show>
         </div>
       </Row>
@@ -63,6 +62,7 @@ export function Updates(props: UpdatesProps): JSX.Element {
         <Row
           title="Look for one once a day"
           desc="He asks GitHub which version is the newest, and tells it nothing of you or this PC. He only says so here and in the tray: nothing is fetched until you press Update."
+          act="updates.look"
         >
           <Toggle
             ariaLabel="Look for a newer version once a day"

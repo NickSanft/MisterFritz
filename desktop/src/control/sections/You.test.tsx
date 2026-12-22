@@ -6,6 +6,7 @@ import type { BrainHost } from "../api";
 import type { Choices, Failed, Place } from "../setup";
 import { DONE, fakeSetup, PARIS, STATUS } from "../setupFake";
 import { BACK_MS, You, ZONE_REST_MS } from "./You";
+import { waits } from "../waits";
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const TEXAS: Place = { name: "Paris, Texas, United States", latitude: 33.66, longitude: -95.56 };
@@ -196,9 +197,9 @@ describe("what he knows of his owner", () => {
       const { view, store, row, button, town, found, type, now } = mount();
       town().focus();
       expect(row("His weather")).toHaveTextContent(/He shows none yet\..*Open-Meteo, a free weather service, is asked/);
-      expect(button("Find")).toBeDisabled();
+      expect(waits(button("Find"))).toBe(true);
       type(" P ");
-      expect(button("Find")).toBeDisabled();
+      expect(waits(button("Find"))).toBe(true);
       fireEvent.keyDown(town(), { key: "Enter" });
       expect(store.findPlace).not.toHaveBeenCalled();
       type(" Paris ");
@@ -372,17 +373,22 @@ describe("what he knows of his owner", () => {
     expect(alert("You play Guild Wars 2")).toBe("No.");
   });
 
-  it("says one refusal at a time, on the row it is of", async () => {
+  it("says each refusal on the row it is of, until that is tried again", async () => {
     const { view, store, alert, zone } = mount();
     store.choose.mockResolvedValue("No.");
     fireEvent.change(zone(), { target: { value: "Asia/Tokyo" } });
     await settle();
     fireEvent.click(view.getByRole("radio", { name: "°C, km/h" }));
     await settle();
-    expect([alert("Time zone"), alert("Units")]).toEqual([null, "No."]);
+    expect([alert("Time zone"), alert("Units")]).toEqual(["No.", "No."]);
     // Typing a town is no answer to it.
     fireEvent.input(view.getByLabelText("The town his weather is for"), { target: { value: "Pa" } });
     expect(alert("Units")).toBe("No.");
+    store.choose.mockResolvedValue(null);
+    fireEvent.click(view.getByRole("radio", { name: "°C, km/h" }));
+    expect(alert("Units"), "at once, so the same again is said again").toBeNull();
+    await settle();
+    expect([alert("Time zone"), alert("Units")]).toEqual(["No.", null]);
   });
 
   describe("his brain, started again with what was chosen", () => {

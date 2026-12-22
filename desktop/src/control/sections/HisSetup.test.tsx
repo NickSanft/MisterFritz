@@ -134,10 +134,13 @@ describe("Settings › Documents & data", () => {
     store.openPanel.mockResolvedValueOnce("He isn't running.");
     fireEvent.click(button("Open his panel"));
     await settle();
-    expect(alerts()).toEqual([["His panel", "He isn't running."]]);
+    // Each stays on its own row until that is tried again, under its line.
+    const file = ["His settings file", "Notepad didn't start."];
+    expect(alerts()).toEqual([["His panel", "He isn't running."], file]);
+    expect(view.getByText(/^His documents, his schedules and the people he knows/)).toBeInTheDocument();
     fireEvent.click(button("Open his panel"));
     await settle();
-    expect(alerts()).toEqual([]);
+    expect(alerts()).toEqual([file]);
     expect([store.openSettings.mock.calls.length, store.openPanel.mock.calls.length]).toEqual([1, 2]);
   });
 
@@ -155,6 +158,7 @@ describe("Settings › Documents & data", () => {
   it("opens his panel only while he runs, for there is none otherwise", async () => {
     const { store, setHost, button } = mount(DOWN);
     expect(button("Open his panel")).toHaveAttribute("aria-disabled", "true");
+    expect(button("Open his panel")).toHaveAccessibleDescription(/^Once his brain is running: /);
     fireEvent.click(button("Open his panel"));
     await settle();
     expect(store.openPanel).not.toHaveBeenCalled();

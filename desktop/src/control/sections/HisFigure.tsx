@@ -13,7 +13,7 @@ import type { Theme } from "../../shared/settings";
 import type { Figure } from "../../figure/figure";
 import { ANIMATIONS, DOES, HIS_OWN, POSES } from "../../figure/poses";
 import { seenFrom } from "../../figure/turntable";
-import { Advanced, Row } from "../layout";
+import { Act, Advanced, Row } from "../layout";
 
 /** Degrees an arrow key turns him, and the share of him Up and Down move by. */
 const KEY_TURN = 15;
@@ -230,9 +230,9 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
           <div class="row-line">
             <For each={SIDES}>
               {(s) => (
-                <button type="button" class="btn btn-secondary btn-sm" disabled={!shown()} onClick={() => move((t) => t.face(s.deg))}>
+                <Act class="btn btn-secondary btn-sm" can={shown()} onClick={() => move((t) => t.face(s.deg))}>
                   {s.label}
-                </button>
+                </Act>
               )}
             </For>
           </div>
@@ -248,24 +248,22 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
             )}
           </For>
           <div class="row-line">
-            <button
-              type="button"
+            <Act
               class="btn btn-secondary btn-sm"
               aria-label="Further away"
-              disabled={!shown() || at().whole}
+              can={shown() && !at().whole}
               onClick={() => move((t) => t.closer(-1))}
             >
               –
-            </button>
-            <button
-              type="button"
+            </Act>
+            <Act
               class="btn btn-secondary btn-sm"
               aria-label="Closer"
-              disabled={!shown() || at().closest}
+              can={shown() && !at().closest}
               onClick={() => move((t) => t.closer(1))}
             >
               +
-            </button>
+            </Act>
           </div>
         </div>
         <p class="figure-hint">

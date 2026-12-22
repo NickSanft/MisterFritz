@@ -157,34 +157,64 @@ export function clicksAlert(s: HookStatus | null): string | null {
   return null;
 }
 
+/** What each setting changed here is called when it can't be: "Couldn't
+ * change …". Each is by its path in his settings, which is also the name its
+ * row goes by (failures.ts). */
+export const CHANGES = {
+  "avatar.clicks": "whether you can click him",
+  "avatar.hiddenFromCapture": "whether screen shares show him",
+  "avatar.lookatCursor": "whether his eyes follow the cursor",
+  "brain.url": "his brain's address",
+  "diagnostics.foregroundLog": "whether he records which app has the keyboard",
+  "quiet.withWindows": "whether he's quiet when you're busy",
+  "theme.accent": "the accent",
+  "theme.grain": "the parchment grain",
+  "theme.mood": "the colour mood",
+  "theme.motion": "how much moves",
+  "theme.motionUser": "whether he keeps his motion",
+  "theme.theme": "the theme",
+  "theme.wordsStay": "how long his words stay",
+  "tour.spoken": "whether he speaks his lines",
+  "updates.look": "whether he looks for a newer version",
+  "wallpaper.on": "whether his study is behind your icons",
+} as const;
+export type Change = keyof typeof CHANGES;
+
 export interface Standing {
   /** One line on where he is. */
   line: string;
   /** Whether the button offers to show him (else to hide him). */
   offerShow: boolean;
-  canArrange: boolean;
-  /** Give a tour may be pressed: his window up and him not being
-   * arranged. The shell says why for the rest. */
-  canTour: boolean;
+  /** What *Arrange…* waits for, in its row; null when it may be pressed. */
+  arrangeWaits: string | null;
+  /** And *Give a tour*: his window up, and him not being arranged. The
+   * shell says why for the rest. */
+  tourWaits: string | null;
 }
 
 export function standing(s: AvatarStatus | null): Standing {
-  if (!s) return { line: "Waiting for Fritz…", offerShow: false, canArrange: false, canTour: false };
+  if (!s) return { line: "Waiting for Fritz…", offerShow: false, arrangeWaits: "Waiting for Fritz…", tourWaits: "Waiting for Fritz…" };
   if (!s.open || s.phase === "closed" || s.phase === "closing") {
-    return { line: "His window is closed. Show him to open it again.", offerShow: true, canArrange: false, canTour: false };
+    const waits = "Show him first: his window is closed.";
+    return { line: "His window is closed. Show him to open it again.", offerShow: true, arrangeWaits: waits, tourWaits: waits };
   }
   if (s.parked) {
     return {
       line: "He's out of sight: hidden, or stepped aside for a fullscreen app or the lock screen.",
       offerShow: true,
-      canArrange: false,
-      canTour: s.mode !== "arrange",
+      arrangeWaits: "Show him first: he's out of sight.",
+      tourWaits: s.mode === "arrange" ? "Show him first, then press Esc: you were arranging him." : null,
     };
   }
   if (s.mode === "arrange") {
-    return { line: "You're arranging him: drag him, then press Esc.", offerShow: false, canArrange: false, canTour: false };
+    return {
+      line: "You're arranging him: drag him, then press Esc.",
+      offerShow: false,
+      arrangeWaits: "You're arranging him now: press Esc when he's where you want him.",
+      tourWaits: "Press Esc first: you're arranging him.",
+    };
   }
-  return { line: "He's on your desktop.", offerShow: false, canArrange: s.canArrange, canTour: true };
+  return { line: "He's on your desktop.", offerShow: false, arrangeWaits: s.canArrange ? null : "In a moment: he's still getting ready.", tourWaits: null };
 }
 
 /** He is on screen and free: what a tour asked for at the first run's end

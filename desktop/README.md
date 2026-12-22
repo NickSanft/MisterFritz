@@ -279,13 +279,24 @@ and licences). Documents & data and Discord are there only for [the brain he
 runs himself](#the-brain-he-runs-himself). What is for whoever looks after him
 is under *Advanced* in Model, Brain, Documents & data and Diagnostics: closed
 at first, and then left as you leave it (plan 22, R21). A click in the list,
-or on a *Settings › …* that a row or the banner names, goes there and puts the
-keyboard on the heading, or the row, it goes to; the list marks the section
-being read as you scroll. Under 900 px wide the list is its sigils alone, each
-named by its tooltip. The names, the order and the places a link can land on
-are in [`places.ts`](src/control/places.ts) (plan 22, R10). In the first run
-such a line is words only: a link would end it halfway. Closing the window
-only hides it. The rest (`avatar.vrmPath`, `brain.clientId` and
+or on a *Settings › …* that a row or the window's foot names, goes there and
+puts the keyboard on the heading, or the row, it goes to; the list marks the
+section being read as you scroll. Under 900 px wide the list is its sigils
+alone, each named by its tooltip. The names, the order and the places a link
+can land on are in [`places.ts`](src/control/places.ts) (plan 22, R10). In the
+first run such a line is words only: a link would end it halfway.
+
+What goes wrong is said on the row it was pressed on, under its line
+("Couldn't open the logs: …"), until it is tried again or the window is
+closed with its ×; a key's refusal goes, too, once Windows is asked again
+which keys he holds, as the window comes forward. What has no row there (the
+first run's last step, asking Fritz how he is) is said at the window's foot,
+with a × to put it away ([`failures.ts`](src/control/failures.ts)). A button
+that can't be pressed yet keeps the keyboard's focus, and its row says what it
+waits for; a screen reader reads it, and the row's title, with the button
+("Open, Fritz's logs"; plan 22, R23).
+
+Closing the window only hides it. The rest (`avatar.vrmPath`, `brain.clientId` and
 `brain.clientName`) is still set by editing `settings.json` with Fritz quit,
 until the sections for them land.
 
