@@ -511,10 +511,10 @@ pub(crate) fn saw_press_on(s: &State, k: &impl Keyboard, w: &impl PromptDesk, op
     if !s.open.load(Ordering::SeqCst) || s.opens.load(Ordering::SeqCst) != open {
         return false;
     }
-    // Nobody, or a window of ours but Settings (the prompt itself, in use
-    // already; the tray's menu): the press says nothing of the owner's app,
-    // and the save from its open stands.
-    let saved = !(fg == 0 || (k.owned_by_us(fg) && fg != k.settings_window()));
+    // Nobody, or a window of ours but Settings and What he said (the prompt
+    // itself, in use already; the tray's menu): the press says nothing of
+    // the owner's app, and the save from its open stands.
+    let saved = !(fg == 0 || (k.owned_by_us(fg) && !keyboard::returnable(k, fg)));
     if saved {
         let ours = s.hwnd.load(Ordering::SeqCst);
         s.back_to.store(keyboard::return_target(fg, ours, k), Ordering::SeqCst);
@@ -1188,6 +1188,8 @@ mod tests {
     const TRAY: isize = 9;
     /// The control window.
     const SETTINGS: isize = 30;
+    /// What he said.
+    const SAID: isize = 31;
     const NOTEPAD: isize = 42;
     /// The app in use, which `next_app_window` answers.
     const BENEATH: isize = 77;
@@ -1198,6 +1200,7 @@ mod tests {
             POPUP => "POPUP",
             TRAY => "TRAY",
             SETTINGS => "SETTINGS",
+            SAID => "SAID",
             NOTEPAD => "NOTEPAD",
             BENEATH => "BENEATH",
             0 => "nobody",
@@ -1301,10 +1304,13 @@ mod tests {
             self.takeable.contains(&hwnd)
         }
         fn owned_by_us(&self, hwnd: isize) -> bool {
-            [PROMPT, POPUP, TRAY, SETTINGS].contains(&hwnd)
+            [PROMPT, POPUP, TRAY, SETTINGS, SAID].contains(&hwnd)
         }
         fn settings_window(&self) -> isize {
             SETTINGS
+        }
+        fn said_window(&self) -> isize {
+            SAID
         }
         fn next_app_window(&self, skip: isize, also: isize) -> isize {
             assert_eq!((skip, also), (PROMPT, SETTINGS), "passes over the prompt, counts the control window");
@@ -1552,11 +1558,15 @@ mod tests {
             // Had, by the open's own word (no activation seen here).
             assert!(s.took.load(Ordering::SeqCst), "{}", name(fg));
         }
-        // Opened from Settings, the keyboard goes back to Settings.
-        let s = ready();
-        let d = fake(SETTINGS, &[SETTINGS, PROMPT, BENEATH]);
-        open_on(&s, &d, &d, Opener::Hotkey);
-        assert_eq!(s.back_to.load(Ordering::SeqCst), SETTINGS);
+        // Opened from Settings, the keyboard goes back to Settings; from
+        // What he said, to What he said (it would be buried by the app
+        // beneath just as the reply came).
+        for from in [SETTINGS, SAID] {
+            let s = ready();
+            let d = fake(from, &[from, PROMPT, BENEATH]);
+            open_on(&s, &d, &d, Opener::Hotkey);
+            assert_eq!(s.back_to.load(Ordering::SeqCst), from, "{}", name(from));
+        }
     }
 
     /// Windows refused the keyboard: the prompt hides again at once, and
@@ -2560,11 +2570,13 @@ mod tests {
         let (s, d) = waiting_click();
         assert!(saw_press_on(&s, &d, &d, 1, 55));
         assert_eq!(s.back_to.load(Ordering::SeqCst), BENEATH);
-        // Settings is a window the keyboard goes back to.
-        let (s, mut d) = waiting_click();
-        d.takeable.push(SETTINGS);
-        assert!(saw_press_on(&s, &d, &d, 1, SETTINGS));
-        assert_eq!(s.back_to.load(Ordering::SeqCst), SETTINGS);
+        // Settings and What he said are windows the keyboard goes back to.
+        for from in [SETTINGS, SAID] {
+            let (s, mut d) = waiting_click();
+            d.takeable.push(from);
+            assert!(saw_press_on(&s, &d, &d, 1, from), "{}", name(from));
+            assert_eq!(s.back_to.load(Ordering::SeqCst), from, "{}", name(from));
+        }
     }
 
     /// The hook reads which open waits: none, or the one showing.

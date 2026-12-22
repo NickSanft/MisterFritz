@@ -48,6 +48,8 @@ const HIDE: &str = "hide";
 const ARRANGE: &str = "arrange";
 const NEVER_MIND: &str = "never_mind";
 const NEVER_MIND_LABEL: &str = "Never mind";
+const SAID: &str = "said";
+const SAID_LABEL: &str = "What he said…";
 const MUTE: &str = "mute";
 const MUTE_LABEL: &str = "Microphone off";
 const UPDATE: &str = "update";
@@ -160,6 +162,16 @@ fn build_hush(app: &AppHandle) -> tauri::Result<Hush> {
             .enabled(false)
             .build(app)?,
     })
+}
+
+/// What he said…, built once and held by every rebuilt menu (plan 22, R3):
+/// nothing about it changes.
+struct Said {
+    item: MenuItem<Wry>,
+}
+
+fn build_said(app: &AppHandle) -> tauri::Result<Said> {
+    Ok(Said { item: MenuItemBuilder::with_id(SAID, SAID_LABEL).build(app)? })
 }
 
 /// Never mind on (something to stop) or off.
@@ -276,6 +288,9 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         if let Some(hush) = app.try_state::<Hush>() {
             m = m.item(&hush.item);
         }
+        if let Some(said) = app.try_state::<Said>() {
+            m = m.item(&said.item);
+        }
         m = m.item(&ask.after);
     }
     m = m.text(sh_id, sh_label);
@@ -305,6 +320,7 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
     app.manage(build_ask(app)?);
     app.manage(build_hush(app)?);
+    app.manage(build_said(app)?);
     app.manage(build_mute(app)?);
     app.manage(build_look(app)?);
     let held = menu(app)?;
@@ -418,6 +434,11 @@ fn on_menu_item(app: &AppHandle, id: &str) {
             crate::tell_never_mind(app);
             return;
         }
+        // Its window opens; nothing in the menu changes: no rebuild.
+        SAID => {
+            crate::said::open(app);
+            return;
+        }
         // The other of what its tick showed, which is the setting; the tick
         // is put back where the setting says once it has changed. Nothing
         // else in the menu follows it: no rebuild.
@@ -453,7 +474,8 @@ fn on_menu_item(app: &AppHandle, id: &str) {
 mod tests {
     use super::{
         appearance, appearance_change, follows, items, ACCENTS, ARRANGE, ASK, ASK_LABEL, HIDE, LIGHT, LOGS,
-        MOODS, MOTIONS, MUTE, MUTE_LABEL, NEVER_MIND, NEVER_MIND_LABEL, QUIT, SETTINGS, SHOW, TRAY_ID, UPDATE,
+        MOODS, MOTIONS, MUTE, MUTE_LABEL, NEVER_MIND, NEVER_MIND_LABEL, QUIT, SAID, SAID_LABEL, SETTINGS, SHOW, TRAY_ID,
+        UPDATE,
     };
     use crate::overlay_machine::{TRAY_LOCK_ID, TRAY_LOCK_LABEL};
     use crate::settings::{self, Theme};
@@ -584,7 +606,7 @@ mod tests {
     /// another item, or another's for one of them.
     #[test]
     fn every_menu_id_is_unique() {
-        let mut ids: Vec<&str> = vec![ASK, SHOW, HIDE, ARRANGE, TRAY_LOCK_ID, MUTE, UPDATE, SETTINGS, LOGS, QUIT, TRAY_ID];
+        let mut ids: Vec<&str> = vec![ASK, SHOW, HIDE, ARRANGE, TRAY_LOCK_ID, NEVER_MIND, SAID, MUTE, UPDATE, SETTINGS, LOGS, QUIT, TRAY_ID];
         ids.extend(appearance(&Theme::default()).iter().flatten().map(|i| i.id));
         let n = ids.len();
         ids.sort_unstable();
@@ -709,6 +731,33 @@ mod tests {
         assert!(f.contains("        NEVER_MIND => {\n            crate::tell_never_mind(app);\n            return;\n        }"), "{f}");
         assert!(super::closes_wait(NEVER_MIND));
         assert_eq!(NEVER_MIND_LABEL, "Never mind");
+    }
+
+    /// What he said… is built once, at the tray's build, and held by every
+    /// menu after Never mind, before Ask's separator; a click on it opens
+    /// its window and rebuilds nothing.
+    #[test]
+    fn what_he_said_is_built_once_and_held_under_never_mind() {
+        let src = include_str!("tray.rs").replace("\r\n", "\n");
+        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        let body = |sig: &str| {
+            let at = code.find(sig).unwrap_or_else(|| panic!("no {sig}"));
+            &code[at..at + code[at..].find("\n}\n").unwrap()]
+        };
+        assert_eq!(code.matches("MenuItemBuilder::with_id(SAID").count(), 1);
+        assert!(body("fn build_said(").contains("MenuItemBuilder::with_id(SAID, SAID_LABEL).build(app)?"));
+        assert_eq!(code.matches("build_said(").count(), 2, "its definition, and the one call, in build");
+        let build = body("pub fn build(");
+        assert!(build.find("app.manage(build_said(app)?);").unwrap() < build.find("let held = menu(app)?;").unwrap());
+        let menu = body("fn menu(");
+        let held = menu.find("m = m.item(&said.item);").expect("held, appended");
+        assert!(menu.find("m = m.item(&hush.item);").unwrap() < held, "after Never mind");
+        assert!(held < menu.find("m = m.item(&ask.after);").unwrap(), "before Ask's separator");
+        let at = src.find("fn on_menu_item(").unwrap();
+        let f = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(f.contains("        SAID => {\n            crate::said::open(app);\n            return;\n        }"), "{f}");
+        assert!(super::closes_wait(SAID), "a choice: a prompt waiting for a click closes");
+        assert_eq!(SAID_LABEL, "What he said…");
     }
 
     /// Microphone off is built once, at the tray's build, ticked as the

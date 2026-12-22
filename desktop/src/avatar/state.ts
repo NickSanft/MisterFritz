@@ -69,6 +69,10 @@ export interface TurnView {
   interrupted: boolean;
   /** What the brain heard the owner say, for a spoken turn (its `stt`). */
   heard: string | null;
+  /** What was typed, for a turn asked so (What he said, R3). */
+  asked: string | null;
+  /** What his tools said they were doing, each once, the first eight. */
+  notices: readonly string[];
   /** His mood for the reply, the newest the brain told (its `mood`). */
   mood: MoodName | null;
   /** What he does while a tool runs, or for a reminder. */
@@ -83,7 +87,7 @@ export interface TurnView {
 }
 
 export type TurnEvent =
-  | { kind: "asked"; turnId: string }
+  | { kind: "asked"; turnId: string; text?: string }
   | { kind: "frame"; frame: ServerFrame }
   | { kind: "lost" }
   | { kind: "listening"; press: number }
@@ -116,6 +120,8 @@ export const INITIAL: TurnView = Object.freeze({
   pictures: 0,
   interrupted: false,
   heard: null,
+  asked: null,
+  notices: Object.freeze([]) as readonly string[],
   mood: null,
   act: null,
   place: null,
@@ -163,7 +169,7 @@ export function cancelFirst(v: TurnView): string | null {
 export function reduce(v: TurnView, e: TurnEvent): TurnView {
   switch (e.kind) {
     case "asked":
-      return { ...INITIAL, turnId: e.turnId, phase: "thinking", ended: false, revision: v.revision + 1 };
+      return { ...INITIAL, turnId: e.turnId, asked: e.text ?? null, phase: "thinking", ended: false, revision: v.revision + 1 };
     case "lost":
       if (v.turnId === null || v.ended || isLocal(v.turnId)) return v;
       return next(v, { apology: LOST_APOLOGY, progress: null, act: null, phase: "idle", ended: true });
@@ -201,6 +207,16 @@ export function reduce(v: TurnView, e: TurnEvent): TurnView {
   }
 }
 
+/** The most tool notices a turn keeps, for What he said. */
+export const NOTICES_KEPT = 8;
+
+/** `notices` with `text` after them, unless it is there already, blank,
+ * or there are enough. */
+function noted(notices: readonly string[], text: string): readonly string[] {
+  const t = text.trim();
+  return t === "" || notices.includes(t) || notices.length >= NOTICES_KEPT ? notices : [...notices, t];
+}
+
 /** The card a tool's notice says it places something on, if it does. */
 function placeOf(f: { act?: string | null; card?: string | null }): string | null {
   return f.act === "place" && typeof f.card === "string" && f.card !== "" ? f.card : null;
@@ -214,7 +230,7 @@ function frame(v: TurnView, f: ServerFrame): TurnView {
     case "token":
       return next(v, { reply: f.restart ? f.delta : v.reply + f.delta, act: null });
     case "progress":
-      return next(v, { progress: f.text, act: workOf(f.act) ?? v.act, place: placeOf(f) ?? v.place });
+      return next(v, { progress: f.text, notices: noted(v.notices, f.text), act: workOf(f.act) ?? v.act, place: placeOf(f) ?? v.place });
     case "stt":
       return next(v, { heard: f.text });
     case "mood":

@@ -146,6 +146,7 @@ import { createBubble } from "./BubbleView";
 import { watchMuted } from "./muted";
 import { LevelMeter } from "./meter";
 import { REMINDER_HOLD_MS, Reminders } from "./reminders";
+import { SaidSender, reminderReport, reportsFor } from "./said";
 import { INITIAL, cancelFirst, isReminder, pressOf, reduce, type TurnEvent, type TurnView } from "./state";
 import { loadAs, shipped, wear } from "./wear";
 import { HitPublisher, shapeNow, stamped } from "./hitShape";
@@ -297,6 +298,8 @@ window.setInterval(() => answering.now(!turn.ended || speech.busy || tour.active
 const canStop = (): boolean => !listening() && !tour.active && (cancelFirst(turn) !== null || speech.busy || bubbleClock.standing);
 const stoppable = new Stoppable();
 window.setInterval(() => stoppable.now(canStop()), 250);
+/** What he said's entries, sent to the shell in order (R3). */
+const said = new SaidSender();
 /** The brain's turn Never mind cancelled: what it still sends is let go. */
 let hushed: string | null = null;
 /** A frame of the turn Never mind cancelled. */
@@ -323,6 +326,8 @@ function apply(e: TurnEvent): void {
   const was = turn;
   turn = reduce(turn, e);
   if (turn === was) return;
+  // What he said: each turn as it ends, kept by the shell (R3).
+  for (const r of reportsFor(was, turn, e)) void said.send(r);
   if (turn.turnId !== was.turnId || (was.phase === "listening" && turn.phase !== "listening")) waitingSince = performance.now();
   // What the card shows now, before what the tool places on it comes.
   if (turn.place !== was.place) hop.placing(turn.turnId, turn.place);
@@ -385,7 +390,7 @@ function ask(text: string): boolean {
     console.warn("avatar: couldn't ask the brain (not online, or nothing to ask)");
     return false;
   }
-  apply({ kind: "asked", turnId: id });
+  apply({ kind: "asked", turnId: id, text });
   return true;
 }
 
@@ -394,7 +399,11 @@ for (const type of ["state", "token", "progress", "done", "error", "stt", "mood"
     if (!ofHushed(frame)) apply({ kind: "frame", frame });
   });
 }
-companion.on("reminder", (frame) => reminders.hear(frame.schedule_id, frame.text));
+companion.on("reminder", (frame) => {
+  reminders.hear(frame.schedule_id, frame.text);
+  // Kept as it came, shown or not (R3).
+  void said.send(reminderReport(frame.text));
+});
 // What each card shows, so he knows when what he went to place is there.
 companion.on("widget", (frame) => hop.heard(frame.name, frame.payload));
 // His sentences, for the turn shown only: a cancelled turn's last ones

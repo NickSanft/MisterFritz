@@ -1020,7 +1020,7 @@ one they ask about.
   does not compile. Move tauri, tauri-build, tauri-runtime, tauri-runtime-wry
   and tauri-utils together, never one at a time.
 - **The pages are embedded in the exe at compile time**: after any change to
-  a page (`avatar.html`, `control.html`, `prompt.html`, `tour.html`, `wallpaper.html`) or under `src/` or `public/`, run
+  a page (`avatar.html`, `control.html`, `prompt.html`, `said.html`, `tour.html`, `wallpaper.html`) or under `src/` or `public/`, run
   `pnpm build` *and* the cargo build again.
 - **Quit Fritz before you build.** Windows won't let cargo replace an exe
   that is running, so a build while he is up ends with `error: failed to

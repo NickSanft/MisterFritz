@@ -1,0 +1,144 @@
+/* What he said: a window of its own, reading back what he said this
+   session. Nothing in it moves (scripts/check-no-css-animation.mjs and
+   check-paced.mjs read this page too), and its text uses only the tokens
+   that are AA on --surface-1 in every mood (said.test.ts): never
+   --text-lo or --text-dim. */
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--surface-1);
+}
+
+#root {
+  height: 100%;
+}
+
+.said {
+  box-sizing: border-box;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-1);
+  border: 1px solid var(--line-strong);
+  font-family: var(--font-ui);
+  color: var(--text-hi);
+}
+
+.said-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 10px 16px;
+  border-bottom: 1px solid var(--line-strong);
+  cursor: default;
+  user-select: none;
+}
+
+.said-title {
+  margin: 0;
+  font-size: var(--t-h3);
+  line-height: 1.25;
+  color: var(--text-hi);
+}
+
+.said-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 8px 16px 16px;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.said-entry {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.said-entry:last-child {
+  border-bottom: none;
+}
+
+.said-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+  line-height: 1.3;
+  letter-spacing: 0.06em;
+  color: var(--text-mid);
+}
+
+.said-copy {
+  margin-left: auto;
+}
+
+.said-asked,
+.said-reply,
+.said-apology,
+.said-aside {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.said-asked {
+  color: var(--text-mid);
+}
+
+.said-asked::before {
+  content: "You: ";
+}
+
+.said-reply,
+.said-apology {
+  line-height: 1.45;
+  color: var(--text-hi);
+}
+
+.said-aside {
+  font-size: var(--t-xs);
+  color: var(--text-mid);
+}
+
+.said-empty {
+  margin: 0;
+  padding: 16px;
+  color: var(--text-mid);
+}
+
+.said button {
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  font: inherit;
+  color: var(--text-hi);
+  cursor: pointer;
+}
+
+/* In the text's own colour, as the control window's rings are: the Abyssal
+   and Ember accents are too faint on the light theme's panel (plan 22,
+   R35). */
+.said button:focus-visible,
+.said-list:focus-visible {
+  outline: 2px solid var(--text-hi);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .said {
+    border-color: CanvasText;
+  }
+
+  .said-entry,
+  .said-head {
+    border-color: CanvasText;
+  }
+}

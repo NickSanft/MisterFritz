@@ -738,16 +738,17 @@ pub fn pick_app(in_z_order: &[(isize, bool)], desktop: isize) -> isize {
 }
 
 /// Whether the z-order walk passes `id` over as ours: every window of this
-/// process but `also` (the control window, an ordinary app window).
-fn passed_over_as_ours(id: isize, also: isize) -> bool {
-    id != also && owned_by_us(id)
+/// process but those in `also` (the control window and What he said,
+/// ordinary app windows; 0 for none).
+fn passed_over_as_ours(id: isize, also: [isize; 2]) -> bool {
+    !also.contains(&id) && owned_by_us(id)
 }
 
 /// The app in use, from the top of the z-order, that isn't `skip`; failing
 /// any, the desktop (`GetShellWindow`), so a Lock always has somewhere to
 /// hand the keyboard. 0 only with no shell at all. Our own windows are
-/// passed over, but `also` (0: none).
-pub fn next_app_window(skip: isize, also: isize) -> isize {
+/// passed over, but those in `also` (0: none).
+pub fn next_app_window(skip: isize, also: [isize; 2]) -> isize {
     let mut apps: Vec<(isize, bool)> = Vec::new();
     // SAFETY: plain queries walking the top-level z-order; a window that goes
     // mid-walk only ends the walk early.
@@ -1624,23 +1625,25 @@ pub(crate) mod tests {
     #[test]
     fn there_is_always_somewhere_to_hand_the_keyboard() {
         let win = Hidden::new(WINDOW_EX_STYLE(0));
-        let to = next_app_window(win.id(), 0);
+        let to = next_app_window(win.id(), [0, 0]);
         assert_ne!(to, 0);
         assert_ne!(to, win.id());
     }
 
-    /// The walk passes over every window of ours but the one named (the
-    /// control window); no one else's is ever passed over as ours.
+    /// The walk passes over every window of ours but the ones named (the
+    /// control window, What he said); no one else's is ever passed over as
+    /// ours.
     #[test]
-    fn only_the_named_window_of_ours_is_an_app() {
+    fn only_the_named_windows_of_ours_are_apps() {
         let win = Hidden::new(WINDOW_EX_STYLE(0));
         let other = Hidden::new(WINDOW_EX_STYLE(0));
-        assert!(passed_over_as_ours(win.id(), 0));
-        assert!(passed_over_as_ours(win.id(), other.id()));
-        assert!(!passed_over_as_ours(win.id(), win.id()));
+        assert!(passed_over_as_ours(win.id(), [0, 0]));
+        assert!(passed_over_as_ours(win.id(), [other.id(), 0]));
+        assert!(!passed_over_as_ours(win.id(), [win.id(), 0]));
+        assert!(!passed_over_as_ours(win.id(), [other.id(), win.id()]));
         // SAFETY: a plain query.
         let shell = unsafe { GetShellWindow() }.0 as isize;
-        assert!(!passed_over_as_ours(shell, 0));
+        assert!(!passed_over_as_ours(shell, [0, 0]));
     }
 
     #[test]

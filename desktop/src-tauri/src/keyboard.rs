@@ -30,11 +30,15 @@ pub(crate) trait Keyboard {
     /// The control window (tray > Settings), or 0: the one window of ours
     /// the keyboard is handed back to after Arrange.
     fn settings_window(&self) -> isize;
+    /// What he said (plan 22, R3), or 0: read and copied from as the control
+    /// window is used, so the keyboard goes back to it the same way.
+    fn said_window(&self) -> isize;
     /// The app in use: the top ordinary app window that isn't `skip`
     /// (always-on-top ones only if there is no other), else the desktop.
     /// Where the keyboard goes when there's nobody saved to give it back to.
     /// Our own windows never count, except `also` (the control window, or
-    /// 0): visible and not minimised, it is an app like any other.
+    /// 0) and What he said: visible and not minimised, each is an app like
+    /// any other.
     fn next_app_window(&self, skip: isize, also: isize) -> isize;
 }
 
@@ -43,18 +47,23 @@ pub(crate) trait Keyboard {
 /// from the tray finds the tray's own hidden window in the foreground (the
 /// menu put it there), which can never take the keyboard back.
 ///
-/// Of our own windows, only the control window counts, both as `fg` and in
-/// the z-order: Arrange started from it, or from the tray while it was in
-/// use, hands the keyboard back to it, not to the app beneath (which would
-/// come up over it).
+/// Of our own windows, only the control window and What he said count
+/// ([`returnable`]), both as `fg` and in the z-order: Arrange or the prompt
+/// started from one, or from the tray while it was in use, hands the
+/// keyboard back to it, not to the app beneath (which would come up over
+/// it).
 pub(crate) fn return_target(fg: isize, ours: isize, n: &impl Keyboard) -> isize {
-    let settings = n.settings_window();
-    let ours_but_returnable = |w: isize| !n.owned_by_us(w) || (w != 0 && w == settings);
-    if fg != 0 && fg != ours && ours_but_returnable(fg) && n.can_take_foreground(fg) {
+    if fg != 0 && fg != ours && (!n.owned_by_us(fg) || returnable(n, fg)) && n.can_take_foreground(fg) {
         fg
     } else {
-        n.next_app_window(ours, settings)
+        n.next_app_window(ours, n.settings_window())
     }
+}
+
+/// Whether `w` is a window of ours the keyboard goes back to as it would
+/// to someone else's app: the control window, or What he said.
+pub(crate) fn returnable(n: &impl Keyboard, w: isize) -> bool {
+    w != 0 && (w == n.settings_window() || w == n.said_window())
 }
 
 /// Who gets the keyboard from `ours` when it is done: the window saved
@@ -68,18 +77,20 @@ pub(crate) fn hand_back(saved: isize, ours: isize, n: &impl Keyboard) -> isize {
     }
 }
 
-/// Windows' own answers, with the control window's HWND (0 when there is
-/// none): the one real [`Keyboard`].
-pub(crate) struct Desk(pub(crate) isize);
+/// Windows' own answers, with the control window's HWND and What he said's
+/// (0 for one there is none of): the one real [`Keyboard`].
+pub(crate) struct Desk(pub(crate) isize, pub(crate) isize);
 
 impl Desk {
-    /// The desktop now, with the control window the app declares.
+    /// The desktop now, with the control window and What he said, as the
+    /// app declares them.
     pub(crate) fn of(app: &tauri::AppHandle) -> Self {
-        let settings = app
-            .get_webview_window(crate::CONTROL_LABEL)
-            .and_then(|w| w.hwnd().ok())
-            .map_or(0, |h| h.0 as isize);
-        Self(settings)
+        let hwnd = |label: &str| {
+            app.get_webview_window(label)
+                .and_then(|w| w.hwnd().ok())
+                .map_or(0, |h| h.0 as isize)
+        };
+        Self(hwnd(crate::CONTROL_LABEL), hwnd(crate::said::LABEL))
     }
 }
 
@@ -104,8 +115,12 @@ impl Keyboard for Desk {
         self.0
     }
 
+    fn said_window(&self) -> isize {
+        self.1
+    }
+
     fn next_app_window(&self, skip: isize, also: isize) -> isize {
-        windows_ext::next_app_window(skip, also)
+        windows_ext::next_app_window(skip, [also, self.1])
     }
 }
 
@@ -113,7 +128,7 @@ impl Keyboard for Desk {
 pub(crate) mod tests {
     use std::collections::BTreeSet;
 
-    use super::{hand_back, return_target, Keyboard};
+    use super::{hand_back, return_target, returnable, Keyboard};
 
     const OURS: isize = 7;
     const GAME: isize = 42;
@@ -121,6 +136,8 @@ pub(crate) mod tests {
     const TRAY: isize = 9;
     /// The control window.
     const SETTINGS: isize = 30;
+    /// What he said.
+    const SAID: isize = 31;
     /// The app beneath in z-order, which `next_app_window` answers.
     const BENEATH: isize = 77;
 
@@ -130,14 +147,16 @@ pub(crate) mod tests {
         takeable: Vec<isize>,
         ours: Vec<isize>,
         settings: isize,
+        said: isize,
         asked: std::cell::RefCell<Vec<(isize, isize)>>,
     }
 
     fn desk(takeable: &[isize], settings: isize) -> Desk {
         Desk {
             takeable: takeable.to_vec(),
-            ours: vec![OURS, TRAY, SETTINGS],
+            ours: vec![OURS, TRAY, SETTINGS, SAID],
             settings,
+            said: 0,
             asked: std::cell::RefCell::default(),
         }
     }
@@ -157,6 +176,9 @@ pub(crate) mod tests {
         }
         fn settings_window(&self) -> isize {
             self.settings
+        }
+        fn said_window(&self) -> isize {
+            self.said
         }
         fn next_app_window(&self, skip: isize, also: isize) -> isize {
             self.asked.borrow_mut().push((skip, also));
@@ -196,6 +218,31 @@ pub(crate) mod tests {
         assert_eq!(return_target(OURS, OURS, &d), BENEATH);
     }
 
+    /// What he said gets the keyboard back as the control window does: the
+    /// prompt asked from it, or Arrange begun over it, leaves it in front;
+    /// while it can take the keyboard, and only as itself.
+    #[test]
+    fn what_he_said_gets_the_keyboard_back_too() {
+        let usable = [GAME, BENEATH, SETTINGS, SAID, TRAY, OURS];
+        let said = Desk { said: SAID, ..desk(&usable, SETTINGS) };
+        assert_eq!(return_target(SAID, OURS, &said), SAID);
+        assert_eq!(return_target(SETTINGS, OURS, &said), SETTINGS, "the control window still");
+        assert_eq!(return_target(TRAY, OURS, &said), BENEATH);
+        assert_eq!(return_target(SAID, SAID, &said), BENEATH, "never to itself");
+        let gone = Desk { said: SAID, ..desk(&[BENEATH], SETTINGS) };
+        assert_eq!(return_target(SAID, OURS, &gone), BENEATH);
+        let none = desk(&usable, SETTINGS);
+        assert_eq!(return_target(SAID, OURS, &none), BENEATH, "with no such window, ours like any other");
+        assert!(returnable(&said, SAID) && returnable(&said, SETTINGS));
+        assert!(!returnable(&said, TRAY) && !returnable(&said, 0) && !returnable(&none, SAID));
+        let zero = Desk { said: 0, settings: 0, ..desk(&usable, 0) };
+        assert!(!returnable(&zero, 0), "0 is no window, whatever the desk says");
+        // The real desk names both, and counts both in its walk.
+        let src = include_str!("keyboard.rs").replace("\r\n", "\n");
+        assert!(src.contains("Self(hwnd(crate::CONTROL_LABEL), hwnd(crate::said::LABEL))"));
+        assert!(src.contains("windows_ext::next_app_window(skip, [also, self.1])"));
+    }
+
     /// The saved window if it can still take the keyboard; else the app in
     /// use, passing over `ours` and counting the control window.
     #[test]
@@ -216,7 +263,7 @@ pub(crate) mod tests {
 
     /// Every module of the shell, by name, with its source (the mouse
     /// hook's scans read it too).
-    pub(crate) const SOURCES: [(&str, &str); 49] = [
+    pub(crate) const SOURCES: [(&str, &str); 50] = [
         ("audio_in", include_str!("audio_in.rs")),
         ("autostart", include_str!("autostart.rs")),
         ("avatar_state", include_str!("avatar_state.rs")),
@@ -248,6 +295,7 @@ pub(crate) mod tests {
         ("power", include_str!("power.rs")),
         ("prompt", include_str!("prompt.rs")),
         ("region", include_str!("region.rs")),
+        ("said", include_str!("said.rs")),
         ("scratch", include_str!("scratch.rs")),
         ("secrets", include_str!("secrets.rs")),
         ("settings", include_str!("settings.rs")),

@@ -19,7 +19,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 /** The pages drawn over (or behind) the owner's desktop, whose webviews
  * never sleep. */
-export const PAGES = ["avatar.html", "prompt.html", "tour.html", "wallpaper.html"];
+export const PAGES = ["avatar.html", "prompt.html", "said.html", "tour.html", "wallpaper.html"];
 
 export const FORBIDDEN = [
   [/@keyframes\b/, "a CSS @keyframes animation"],

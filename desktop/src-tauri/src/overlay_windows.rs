@@ -551,7 +551,7 @@ pub fn on_window_event(app: &AppHandle, event: &WindowEvent) {
     };
     match event {
         WindowEvent::CloseRequested { .. } => {
-            going(&shared, &Desktop(None, keyboard::Desk(0)));
+            going(&shared, &Desktop(None, keyboard::Desk(0, 0)));
             let _ = step(app, Input::CloseRequested);
         }
         WindowEvent::Destroyed => {
@@ -598,7 +598,7 @@ pub fn live(app: &AppHandle) -> Option<OverlayRect> {
 }
 
 fn spot(app: &AppHandle, live: bool) -> Option<OverlayRect> {
-    spot_on(&*shared(app)?, live, &Desktop(None, keyboard::Desk(0)))
+    spot_on(&*shared(app)?, live, &Desktop(None, keyboard::Desk(0, 0)))
 }
 
 /// The window's bounds, unless it is parked or, for home, away at a card:
@@ -620,7 +620,7 @@ fn spot_on(shared: &OverlayShared, live: bool, n: &impl Native) -> Option<Overla
 /// (the window isn't closed through `CloseRequested` then).
 pub fn before_exit(app: &AppHandle) {
     if let Some(shared) = shared(app) {
-        going(&shared, &Desktop(None, keyboard::Desk(0)));
+        going(&shared, &Desktop(None, keyboard::Desk(0, 0)));
     }
 }
 
@@ -1404,6 +1404,10 @@ impl Keyboard for Desktop {
         self.1.settings_window()
     }
 
+    fn said_window(&self) -> isize {
+        self.1.said_window()
+    }
+
     fn next_app_window(&self, skip: isize, also: isize) -> isize {
         self.1.next_app_window(skip, also)
     }
@@ -1549,6 +1553,9 @@ mod tests {
         }
         fn settings_window(&self) -> isize {
             self.settings
+        }
+        fn said_window(&self) -> isize {
+            0
         }
         fn next_app_window(&self, skip: isize, also: isize) -> isize {
             self.z

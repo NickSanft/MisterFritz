@@ -423,7 +423,8 @@ describe("his page", () => {
   });
 
   it("shows a reminder only as its own turn, from the tick, for long enough, and says nothing of it", () => {
-    expect(main).toContain('companion.on("reminder", (frame) => reminders.hear(frame.schedule_id, frame.text));');
+    // Heard, queued to show from the tick, and kept for What he said as it came.
+    expect(main).toContain('companion.on("reminder", (frame) => {\n  reminders.hear(frame.schedule_id, frame.text);\n  // Kept as it came, shown or not (R3).\n  void said.send(reminderReport(frame.text));\n});');
     const tick = of("const loop = new PacedLoop(", "}, FPS);");
     expect(tick).toContain(
       "  const due = reminders.tick(dt, { turnId: turn.turnId, ended: turn.ended, speaking: speech.busy && !tour.active, standing: bubbleClock.standing });\n" +

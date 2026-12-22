@@ -180,7 +180,7 @@ describe("what the prompt page loads", () => {
   const r = reached(path.join(root, "prompt.html"), { root });
 
   it("is read by both gates", () => {
-    expect(PAGES).toEqual(["avatar.html", "prompt.html", "tour.html", "wallpaper.html"]);
+    expect(PAGES).toEqual(["avatar.html", "prompt.html", "said.html", "tour.html", "wallpaper.html"]);
     expect(PACED_PAGES).toBe(PAGES);
     expect(sourcePass("prompt.html").found).toEqual([]);
     const files = rel(targets(path.join(root, "prompt.html")));
@@ -236,6 +236,30 @@ describe("what the tour's panel loads", () => {
 
   it("loads only the tokens, the fonts and its own stylesheet, and never the control window or tests", () => {
     expect(rel(r.css)).toEqual(["src/divora/fonts.css", "src/divora/tokens.css", "src/tour/panel.css"]);
+    const code = rel(r.code);
+    expect(code.some((f: string) => f.startsWith("src/control/"))).toBe(false);
+    expect(code.some((f: string) => f.includes(".test.") || /\/test[A-Z]/.test(f))).toBe(false);
+  });
+});
+
+describe("what What he said loads", () => {
+  const page = path.join(root, "said.html");
+  const r = reached(page, { root });
+
+  it("is read by both gates, and passes them", () => {
+    expect(PAGES).toContain("said.html");
+    expect(QUIET_PAGES).not.toContain("said.html");
+    expect(r.missing).toEqual([]);
+    expect(sourcePass("said.html").found).toEqual([]);
+    const files = rel(targets(page));
+    expect(files).toEqual(expect.arrayContaining(["said.html", "src/said/main.tsx", "src/said/Said.tsx", "src/said/view.ts", "src/said/api.ts"]));
+    for (const f of targets(page)) {
+      expect(violations(readFileSync(f, "utf8"), f.endsWith(".html"), /\.[jt]sx$/.test(f)), f).toEqual([]);
+    }
+  });
+
+  it("loads only the tokens, the fonts and its own stylesheet, and never the control window or tests", () => {
+    expect(rel(r.css)).toEqual(["src/divora/fonts.css", "src/divora/tokens.css", "src/said/said.css"]);
     const code = rel(r.code);
     expect(code.some((f: string) => f.startsWith("src/control/"))).toBe(false);
     expect(code.some((f: string) => f.includes(".test.") || /\/test[A-Z]/.test(f))).toBe(false);

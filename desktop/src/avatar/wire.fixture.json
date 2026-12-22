@@ -48,7 +48,8 @@
     "bringStatus": "bring:status",
     "setupModels": "setup:models",
     "updateStatus": "update:status",
-    "controlSection": "control:section"
+    "controlSection": "control:section",
+    "saidKept": "said:kept"
   },
   "hotkeys": {
     "arrange": "avatar:arrange"
@@ -808,8 +809,51 @@
       "args": [
         "on"
       ]
+    },
+    "avatarSaid": {
+      "name": "avatar_said",
+      "args": [
+        "said"
+      ]
+    },
+    "saidNow": {
+      "name": "said_now",
+      "args": []
+    },
+    "saidClose": {
+      "name": "said_close",
+      "args": []
     }
   },
+  "saidReportSample": {
+    "kind": "turn",
+    "asked": "What's on today?",
+    "reply": "**Two things**, sir: the dentist at 3, and [the forecast](https://example.com/rain) says rain.",
+    "apology": null,
+    "notices": [
+      "Looking at your calendar"
+    ],
+    "cut": false,
+    "pictures": 0
+  },
+  "saidSample": {
+    "n": 7,
+    "at": 1766361600000,
+    "kind": "turn",
+    "asked": "What's on today?",
+    "reply": "**Two things**, sir: the dentist at 3, and [the forecast](https://example.com/rain) says rain.",
+    "apology": null,
+    "notices": [
+      "Looking at your calendar"
+    ],
+    "cut": false,
+    "pictures": 0
+  },
+  "saidKinds": [
+    "turn",
+    "note",
+    "reminder"
+  ],
   "cursorKeys": [
     "active",
     "height",

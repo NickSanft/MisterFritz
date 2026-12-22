@@ -45,6 +45,7 @@ mod popup;
 mod power;
 mod prompt;
 mod region;
+mod said;
 mod scratch;
 mod secrets;
 mod settings;
@@ -2399,6 +2400,41 @@ async fn companion_say(app: AppHandle, text: String) -> Result<(), String> {
     ask_the_brain(&app, &text, "Settings").await
 }
 
+/// His page's word on a turn as it ended, a note in his voice, or a
+/// reminder as it came (plan 22, R3): kept for What he said, in memory
+/// only, and sent to its window alone.
+#[tauri::command]
+async fn avatar_said(app: AppHandle, webview: tauri::Webview, said: said::Report) -> Result<(), String> {
+    from_the_avatar(webview.label())?;
+    let kept = said::keep(&said)?;
+    said::tell(&app, &kept);
+    Ok(())
+}
+
+/// What he said's commands are its own.
+fn from_the_said(label: &str) -> Result<(), String> {
+    if label == said::LABEL {
+        Ok(())
+    } else {
+        Err(format!("only What he said may do that, not {label:?}"))
+    }
+}
+
+/// Every entry kept, oldest first, for What he said as it loads.
+#[tauri::command]
+async fn said_now(webview: tauri::Webview) -> Result<Vec<said::Kept>, String> {
+    from_the_said(webview.label())?;
+    Ok(said::all())
+}
+
+/// What he said's Close and Esc: the keyboard handed back, then hidden.
+#[tauri::command]
+async fn said_close(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
+    from_the_said(webview.label())?;
+    said::close(&app);
+    Ok(())
+}
+
 /// The prompt's commands are its own.
 fn from_the_prompt(label: &str) -> Result<(), String> {
     if label == prompt::LABEL {
@@ -2579,7 +2615,10 @@ pub fn run() {
             prompt_say,
             prompt_close,
             never_mind,
-            prompt_ready
+            prompt_ready,
+            avatar_said,
+            said_now,
+            said_close
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -2694,6 +2733,8 @@ pub fn run() {
                 prompt::on_window_event(window.app_handle(), event);
             } else if window.label() == tour_panel::LABEL {
                 tour_panel::on_window_event(window.app_handle(), event);
+            } else if window.label() == said::LABEL {
+                said::on_window_event(window.app_handle(), event);
             } else if wallpaper::is_wallpaper(window.label()) {
                 // Only the shell takes the study scene down (it destroys,
                 // which asks no one): a close from anyone else is refused.
@@ -2801,8 +2842,9 @@ mod tests {
         assert_eq!(events["setupModels"], crate::setup::MODELS_EVENT);
         assert_eq!(events["updateStatus"], crate::updates::STATUS_EVENT);
         assert_eq!(events["controlSection"], super::CONTROL_SECTION_EVENT);
+        assert_eq!(events["saidKept"], crate::said::KEPT_EVENT);
         // The tour's nine: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 46, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 47, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -2954,9 +2996,11 @@ mod tests {
         let events = &code[code.find(".on_window_event(").unwrap()..];
         let prompt = events.find("prompt::on_window_event(").expect("a prompt branch");
         let panel = events.find("} else if window.label() == tour_panel::LABEL {\n                tour_panel::on_window_event(window.app_handle(), event);").expect("a panel branch");
+        let said = events.find("} else if window.label() == said::LABEL {\n                said::on_window_event(window.app_handle(), event);").expect("a said branch");
         let hide = events.find("hides_on_close(window.label())").expect("the hide rule");
-        assert!(prompt < hide && panel < hide);
+        assert!(prompt < hide && panel < hide && said < hide);
         assert!(!super::hides_on_close(crate::tour_panel::LABEL));
+        assert!(!super::hides_on_close(crate::said::LABEL), "its close hands the keyboard back first");
     }
 
     /// Only the panel presses the tour's buttons or sets its sound.
@@ -3685,12 +3729,30 @@ mod tests {
             ("avatar_tour_shows", "from_the_avatar"),
             ("avatar_tour_stop", "from_the_avatar"),
             ("avatar_tour_gone", "from_the_avatar"),
+            ("avatar_said", "from_the_avatar"),
+            ("said_now", "from_the_said"),
+            ("said_close", "from_the_said"),
         ] {
             let at = src.find(&format!("async fn {name}(")).unwrap_or_else(|| panic!("no command {name}"));
             let body = &src[at + src[at..].find('{').unwrap() + 1..];
             let first = body.lines().map(str::trim).find(|l| !l.is_empty()).unwrap();
             assert_eq!(first, format!("{guard}(webview.label())?;"), "{name}");
         }
+    }
+
+    /// What he said's list is its own to read and close; only his page adds
+    /// to it, and each entry goes to that window alone (plan 22, R3).
+    #[test]
+    fn only_what_he_said_reads_his_words() {
+        assert!(super::from_the_said(crate::said::LABEL).is_ok());
+        for other in [super::CONTROL_LABEL, crate::overlay_machine::OVERLAY_LABEL, crate::prompt::LABEL, crate::tour_panel::LABEL, "wallpaper-0", ""] {
+            assert!(super::from_the_said(other).is_err(), "{other:?}");
+        }
+        let src = include_str!("lib.rs").replace("\r\n", "\n");
+        let at = src.find("async fn avatar_said(").unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(body.contains("let kept = said::keep(&said)?;\n    said::tell(&app, &kept);"), "{body}");
+        assert!(!body.contains("emit"), "told through said::tell alone: {body}");
     }
 
     /// The pretend say is read only where the build says debug: the one

@@ -331,6 +331,9 @@ mod tests {
         fn settings_window(&self) -> isize {
             SETTINGS
         }
+        fn said_window(&self) -> isize {
+            0
+        }
         fn next_app_window(&self, _skip: isize, _also: isize) -> isize {
             BENEATH
         }
