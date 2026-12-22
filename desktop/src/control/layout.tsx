@@ -144,6 +144,41 @@ export function Confirm(props: {
   );
 }
 
+/** Which sections' Advanced this window had open, in its page's own
+ * storage: how the window was left is no setting of his. */
+export const ADVANCED_KEY = "fritz.advanced";
+
+function openOnes(): unknown[] {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(ADVANCED_KEY) ?? "[]");
+    return Array.isArray(kept) ? kept : [];
+  } catch {
+    return [];
+  }
+}
+
+const ADVANCED = "Advanced";
+
+/** A section's rows for whoever looks after him rather than talks to him
+ * (plan 22, R21): closed until it's opened, and then left as it was. What
+ * goes wrong is never said here alone. */
+export function Advanced(props: { id: SectionId; children: JSX.Element }): JSX.Element {
+  const keep = (open: boolean): void => {
+    const others = openOnes().filter((id) => id !== props.id);
+    try {
+      localStorage.setItem(ADVANCED_KEY, JSON.stringify(open ? [...others, props.id] : others));
+    } catch {
+      // Not kept, it is closed the next time.
+    }
+  };
+  return (
+    <details class="fold" open={openOnes().includes(props.id)} onToggle={(e) => keep(e.currentTarget.open)}>
+      <summary aria-label={`${ADVANCED}, ${NAMED[props.id].name}`}>{ADVANCED}</summary>
+      {props.children}
+    </details>
+  );
+}
+
 export function Section(props: {
   id: SectionId;
   /** His line for it, under its plain name. */

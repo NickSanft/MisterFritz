@@ -39,7 +39,7 @@ pub const RETRY_MAX_S: u32 = 3600;
 pub fn token_from(pasted: &str) -> Result<String, String> {
     let t = value_of(pasted)?;
     if value_of(&t).as_deref() != Ok(t.as_str()) {
-        return Err("The token is itself quoted, or a COMPANION_TOKEN= line: paste the token alone.".to_owned());
+        return Err("The access code is itself quoted, or a COMPANION_TOKEN= line: paste the code alone.".to_owned());
     }
     Ok(t)
 }
@@ -52,27 +52,27 @@ fn value_of(pasted: &str) -> Result<String, String> {
     }
     let quoted = t.starts_with(['"', '\'']);
     t = if quoted {
-        unquoted(t).ok_or("The token's quotes don't close as the brain's .env reads them.")?
+        unquoted(t).ok_or("The access code's quotes don't close as the brain's .env reads them.")?
     } else {
         without_comment(t)
     };
     if quoted && t.contains('\\') {
-        return Err("The token has a backslash inside its quotes, which the brain's .env reads as an escape.".to_owned());
+        return Err("The access code has a backslash inside its quotes, which the brain's .env reads as an escape.".to_owned());
     }
     if t.contains("${") {
-        return Err("The token has \"${\" in it, which the brain's .env reads as a variable.".to_owned());
+        return Err("The access code has \"${\" in it, which the brain's .env reads as a variable.".to_owned());
     }
     if t.is_empty() {
-        return Err("The token is empty: paste COMPANION_TOKEN from the brain's .env.".to_owned());
+        return Err("The access code is empty: paste COMPANION_TOKEN from the brain's .env.".to_owned());
     }
     if t.chars().any(char::is_whitespace) {
-        return Err("The token has a space in it, which COMPANION_TOKEN never has.".to_owned());
+        return Err("The access code has a space in it, which it never has.".to_owned());
     }
     if t.chars().any(char::is_control) {
-        return Err("The token has a control character in it.".to_owned());
+        return Err("The access code has a control character in it.".to_owned());
     }
     if t.chars().count() > TOKEN_MAX_CHARS {
-        return Err(format!("The token is longer than {TOKEN_MAX_CHARS} characters."));
+        return Err(format!("The access code is longer than {TOKEN_MAX_CHARS} characters."));
     }
     Ok(t.to_owned())
 }
@@ -489,7 +489,7 @@ mod tests {
         // A token that would read back otherwise once saved (read_token reads
         // the file as a pasted line, for a hand edit).
         for bad in ["COMPANION_TOKEN='\"abc\"#x'", "COMPANION_TOKEN=\"'abc'\"", "COMPANION_TOKEN=COMPANION_TOKEN=abc"] {
-            assert!(token_from(bad).unwrap_err().contains("paste the token alone"), "{bad:?}");
+            assert!(token_from(bad).unwrap_err().contains("paste the code alone"), "{bad:?}");
         }
         // Only a quote opens a quoted value: a token beginning and ending
         // with the same letter is whole.

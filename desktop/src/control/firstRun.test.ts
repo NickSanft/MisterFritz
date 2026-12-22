@@ -103,7 +103,7 @@ describe("what the first run's last step says", () => {
   it("what still needs seeing to, and where", () => {
     const [noToken, placeholder, noKey] = readyLines(link("unconfigured"), { ...WEARING, found: false, wearing: "placeholder" },
       { ...HELD, prompt: null }, false);
-    expect(noToken).toEqual({ text: "There's no token yet, so he can't reach his brain: paste it in Settings › Brain.", tone: "warn" });
+    expect(noToken).toEqual({ text: "He has no access code yet, so he can't reach his brain: paste it in Settings › Brain.", tone: "warn" });
     expect(placeholder).toEqual(
       { text: "His own body didn't load, so he wears the placeholder: Settings › Model says more.", tone: "warn" },
     );
@@ -125,7 +125,7 @@ describe("what the first run's last step says", () => {
       { text: "He wears his own body until yours is loaded: Settings › Model says more.", tone: "quiet" },
     );
     expect(readyLines(link("online"), { ...own, from: "setting" }, HELD, true)[1]).toEqual(
-      { text: "He wears his own body: there's no model where avatar.vrmPath points.", tone: "warn" },
+      { text: "He wears his own body, for there's no model where his settings say: Settings › Model says more.", tone: "warn" },
     );
   });
 

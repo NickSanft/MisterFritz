@@ -21,7 +21,7 @@ export function ModelRows(props: ModelRowsProps): JSX.Element {
       <Row title={lines().title} desc={lines().detail}>
         <span classList={{ dot: true, [`tone-${lines().tone}`]: true }} />
       </Row>
-      <Row title="His model's folder" desc="Where avatar\fritz.vrm goes, unless avatar.vrmPath points elsewhere.">
+      <Row title="His model's folder" desc="Where a model of yours goes, named fritz.vrm.">
         <button type="button" class="btn btn-secondary" onClick={() => props.openFolder()}>
           Open
         </button>

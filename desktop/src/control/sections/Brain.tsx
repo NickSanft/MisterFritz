@@ -19,7 +19,7 @@ import type { LinkStatus } from "../../shared/companion";
 import { Segmented, type SegmentedOption } from "../../divora/components/Segmented";
 import { Sigil } from "../../divora/sigils/Sigil";
 import type { BrainHost } from "../api";
-import { Confirm, Row, Section } from "../layout";
+import { Advanced, Confirm, Row, Section } from "../layout";
 import { winNamed } from "../../shared/keys";
 import { connectionLines, hostLines, identityLine, onThisPc } from "../view";
 
@@ -84,7 +84,7 @@ export function HowHeStands(
 ): JSX.Element {
   const hosted = () => props.host?.hosted === true;
   const lines = () =>
-    hostLines(props.host ?? null) ?? connectionLines(props.link, props.avatar, props.tokenPresent, props.url ?? "");
+    hostLines(props.host ?? null) ?? connectionLines(props.link, props.avatar, props.tokenPresent, props.url ?? "", hosted());
   // Neither while it is starting nor while it stops, which a restart is
   // both of.
   const restartable = () => ["running", "waiting", "failed"].includes(props.host?.state ?? "");
@@ -270,11 +270,11 @@ export function Brain(props: BrainProps): JSX.Element {
           </div>
         </Row>
         <Row
-          title="His token"
+          title="His brain's access code"
           desc={
             props.tokenPresent
               ? "Saved. Paste a new one to replace it, or reconnect with this one."
-              : "COMPANION_TOKEN, from the brain's .env. It is kept beside his settings, never shown again."
+              : "It lets this desk in. Copy it from that brain's .env, where it is COMPANION_TOKEN. It is kept beside his settings, never shown again."
           }
         >
           <div class="row-line">
@@ -283,8 +283,8 @@ export function Brain(props: BrainProps): JSX.Element {
               type="password"
               class="field mono"
               value={token()}
-              placeholder={props.tokenPresent ? "Saved" : "Paste the token"}
-              aria-label="His token"
+              placeholder={props.tokenPresent ? "Saved" : "Paste the code"}
+              aria-label="His brain's access code"
               spellcheck={false}
               autocomplete="off"
               onInput={(e) => setToken(e.currentTarget.value)}
@@ -322,9 +322,6 @@ export function Brain(props: BrainProps): JSX.Element {
         </Row>
       </Show>
       <HowHeStands {...props} />
-      <Show when={who()}>
-        <Row title="Who he is to it" desc={who()!} />
-      </Show>
       <Row title="Ask him something" desc={askDesc()}>
         <div class="row-line">
           <input
@@ -355,6 +352,15 @@ export function Brain(props: BrainProps): JSX.Element {
           </button>
         </div>
       </Row>
+      <Advanced id="brain">
+        <Row title="Who he is to it" desc={who() ?? "Once he's connected, it's said here."} />
+        <Show when={!hosted()}>
+          <Row
+            title="What its .env calls these"
+            desc="COMPANION_TOKEN is the access code, COMPANION_ENABLED lets desks in, and COMPANION_MAX_CLIENTS is how many it takes at once."
+          />
+        </Show>
+      </Advanced>
     </Section>
   );
 }

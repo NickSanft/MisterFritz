@@ -325,7 +325,8 @@
   ],
   "hookOff": {
     "switch": "clicks on him are off in Settings",
-    "hidden": "he's hidden"
+    "hidden": "he's hidden",
+    "refused": "Windows refused it"
   },
   "hitShape": { "maxRects": 6, "bands": 12, "minMove": 2, "keepMs": 5000, "staleMs": 15000, "most": 0.85 },
   "hitRectsSample": {
@@ -1293,8 +1294,8 @@
     {"link": "unconfigured", "reason": null, "host": "starting", "open": true, "title": "His brain is starting…"},
     {"link": "online", "reason": null, "host": "stopping", "open": true, "title": "His brain is stopping…"},
     {"link": "offline", "reason": "unreachable", "host": "failed", "open": false, "title": "His brain isn't running"},
-    {"link": "unconfigured", "reason": null, "host": null, "open": true, "title": "He needs his brain's token"},
-    {"link": "unconfigured", "reason": null, "host": null, "open": false, "title": "He needs his brain's token"},
+    {"link": "unconfigured", "reason": null, "host": null, "open": true, "title": "He needs his brain's access code"},
+    {"link": "unconfigured", "reason": null, "host": null, "open": false, "title": "He needs his brain's access code"},
     {"link": "connecting", "reason": null, "host": null, "open": true, "title": "Connecting…"},
     {"link": "connecting", "reason": null, "host": null, "open": false, "title": "His window is closed"},
     {"link": "online", "reason": null, "host": null, "open": true, "title": "Connected"},
@@ -1303,7 +1304,7 @@
     {"link": "offline", "reason": null, "host": null, "open": true, "title": "Can't reach his brain"},
     {"link": "offline", "reason": "full", "host": null, "open": true, "title": "His brain has all the desks it allows"},
     {"link": "offline", "reason": "quiet", "host": null, "open": true, "title": "His brain stopped answering"},
-    {"link": "refused", "reason": "token", "host": null, "open": true, "title": "His brain refused the token"},
+    {"link": "refused", "reason": "token", "host": null, "open": true, "title": "His brain refused the access code"},
     {"link": "refused", "reason": "version", "host": null, "open": true, "title": "His brain speaks another version"},
     {"link": "refused", "reason": "hello", "host": null, "open": true, "title": "His brain couldn't read his hello"}
   ],

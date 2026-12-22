@@ -5,7 +5,7 @@ import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fixture from "../../avatar/wire.fixture.json";
 import type { Theme } from "../../shared/settings";
-import { ANIMATIONS, POSES } from "../../figure/poses";
+import { ANIMATIONS, DOES, HIS_OWN, POSES } from "../../figure/poses";
 import { CLOSER, CLOSEST, Turntable } from "../../figure/turntable";
 import { HisFigure, type HisFigureProps, type Opened } from "./HisFigure";
 
@@ -207,7 +207,7 @@ describe("Settings › Model's turntable", () => {
     const row = (name: string) => within(view.getByRole("radiogroup", { name })).getAllByRole("radio").map((r) => r.textContent);
     expect(row("What he does")).toEqual(["Bow", "Listen", "Read", "Write", "Check the time", "Conjure", "Snap his fingers",
       "Lay a note to the left", "Lay a note to the right", "Vanish"]);
-    expect(row("His moods and habits")).toEqual(["Pleased", "Alarmed", "Weary", "Cuff", "Cravat", "Glyphs"]);
+    expect(row("His moods and habits")).toEqual(["Standing", "Pleased", "Alarmed", "Weary", "Cuff", "Cravat", "Glyphs"]);
     for (const { id, label } of ANIMATIONS) {
       fireEvent.click(view.getByRole("radio", { name: label }));
       expect(f.strike).toHaveBeenLastCalledWith(ANIMATIONS.find((d) => d.id === id));
@@ -216,6 +216,23 @@ describe("Settings › Model's turntable", () => {
     fireEvent.click(view.getByRole("radio", { name: "Stride" }));
     expect(f.strike).toHaveBeenLastCalledWith(POSES.find((p) => p.id === "stride"));
     expect(chosen()).toEqual(["Stride"]);
+  });
+
+  it("keeps the poses he never takes under Advanced, and the way back from them in view (plan 22, R21)", async () => {
+    const f = figure();
+    const { view, ready } = shown(f);
+    await ready();
+    const fold = view.container.querySelector("details.fold")!;
+    const radios = (at: Element) => [...at.querySelectorAll("[role=radio]")].map((r) => r.textContent);
+    expect(radios(fold)).toEqual(POSES.slice(1).map((p) => p.label));
+    expect(radios(view.container.querySelector(".figure")!)).toEqual([...DOES.map((d) => d.label), "Standing", ...HIS_OWN.map((d) => d.label)]);
+    // An edit made while he runs is saved over (settings.rs).
+    expect(view.getByText("A model kept elsewhere").closest(".row")).toHaveTextContent(/avatar\.vrmPath in settings\.json.*Quit Fritz before you change it.*each \\ is written twice/);
+    fireEvent.click(view.getByRole("radio", { name: "Fists" }));
+    const standing = view.getByRole("radio", { name: "Standing" });
+    expect(standing).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(standing);
+    expect(f.strike).toHaveBeenLastCalledWith(POSES[0]);
   });
 
   it("says why a model can't do them, and stands him up if he was at one", async () => {

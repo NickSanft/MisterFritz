@@ -10,7 +10,7 @@ import {
   type VoiceStatus,
 } from "./api";
 import {
-  AUTOSTART_DOES, CLICKS_DESC, HOTKEY_DOES, PTT_MUTED_LINE, autostartLine, bytesLine, connectionLines, hookLine, hostLines, hotkeyLine, identityLine, megabytes,
+  AUTOSTART_DOES, CLICKS_DESC, HOOK_REFUSED, HOTKEY_DOES, PTT_MUTED_LINE, autostartLine, bytesLine, clicksAlert, connectionLines, hookLine, hostLines, hotkeyLine, identityLine, megabytes,
   hearingLine, modelLines, onScreenForTour, onThisPc, orPress, SPOKEN_LABEL, standing, TOUR_ASK, TOUR_LATER, updateLine, voiceLine,
   STUDY_ABOUT, STUDY_CHOICE, STUDY_DESC, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_OFF_DESC, STUDY_ON,
 } from "./view";
@@ -688,7 +688,8 @@ describe("what the control window says", () => {
     expect(modelLines({ ...info, found: false, bytes: null }).detail).toContain(info.path);
     const missing = modelLines({ ...info, from: "setting", found: false, bytes: null });
     expect(missing.tone).toBe("warn");
-    expect(missing.title).toContain("vrmPath");
+    expect(missing.title).toBe("No model where his settings say");
+    expect(missing.detail).toMatch(/ Advanced, in Settings › Model, says where that is set\.$/);
     const big = { ...info, bytes: 300 * 1024 * 1024, tooBig: true, wearing: "fritz", loadError: "it is larger" } as const;
     expect(modelLines(big).tone).toBe("warn");
     expect(modelLines(big).detail).toBe(`${info.path} is 300.0 MB, more than he can load. He wears his own body.`);
@@ -717,8 +718,8 @@ describe("what the control window says", () => {
       tone: "ok",
     });
     // Pointed at a file that isn't there: that's worth a word.
-    expect(modelLines({ ...own, from: "setting" }).detail).toBe(`There is nothing at ${info.path}. He wears his own body.`);
-    expect(modelLines({ ...own, from: "setting", wearing: null }).detail).toBe(`There is nothing at ${info.path}.`);
+    expect(modelLines({ ...own, from: "setting" }).detail).toBe(`There is nothing at ${info.path}. He wears his own body. Advanced, in Settings › Model, says where that is set.`);
+    expect(modelLines({ ...own, from: "setting", wearing: null }).detail).toBe(`There is nothing at ${info.path}. Advanced, in Settings › Model, says where that is set.`);
     // His own body is no use either: never called "His own body", and why.
     const broken = { ...own, wearing: "placeholder", loadError: "/fritz.vrm: 404" } as const;
     expect(modelLines(broken)).toEqual({
@@ -727,7 +728,7 @@ describe("what the control window says", () => {
       tone: "warn",
     });
     expect(modelLines({ ...broken, from: "setting" }).detail).toBe(
-      `There is nothing at ${info.path}. His own body didn't load either (/fritz.vrm: 404), so he wears the placeholder.`,
+      `There is nothing at ${info.path}. His own body didn't load either (/fritz.vrm: 404), so he wears the placeholder. Advanced, in Settings › Model, says where that is set.`,
     );
     // With no reason given, or one that was of a file since taken away.
     for (const was of [{ loadError: null }, { changed: true }]) {
@@ -784,11 +785,11 @@ describe("what the control window says of his brain", () => {
     return { ...s, ...more };
   };
 
-  it("asks for the token first", () => {
+  it("asks for the access code first", () => {
     for (const s of [null, link("online"), link("refused")]) {
       const l = connectionLines(s, shown, false, URL);
-      expect(l.title).toBe("He needs his brain's token");
-      expect(l.detail).toContain("COMPANION_TOKEN");
+      expect(l.title).toBe("He needs his brain's access code");
+      expect(l.detail).toBe("Paste it above, then press Connect.");
       expect(l.tone).toBe("warn");
     }
   });
@@ -853,12 +854,17 @@ describe("what the control window says of his brain", () => {
   it("while he tries again: why, and when", () => {
     const unreachable = connectionLines(link("offline"), shown, true, URL);
     expect(unreachable.title).toBe("Can't reach his brain");
-    expect(unreachable.detail).toBe(`Nothing answers at ${URL}: is the brain running, with COMPANION_ENABLED on? Trying again in 4 s.`);
+    expect(unreachable.detail).toBe(`Nothing answers at ${URL}: is the brain running, and set to let desks in? Advanced, below, says what lets them in. Trying again in 4 s.`);
+    // The brain Fritz runs is set by him: there is nothing to look up.
+    expect(connectionLines(link("offline"), shown, true, URL, true).detail).toBe(`Nothing answers at ${URL}. Trying again in 4 s.`);
     expect(unreachable.tone).toBe("warn");
     expect(connectionLines(link("offline", { retryIn: null }), shown, true, URL).detail).toContain("Trying again now.");
     const full = connectionLines(link("offline", { reason: "full", retryIn: 30 }), shown, true, URL);
     expect(full.title).toContain("all the desks");
-    expect(full.detail).toBe("COMPANION_MAX_CLIENTS desks are connected to it already. Trying again in 30 s.");
+    expect(full.detail).toBe("As many as it takes are connected to it already: Advanced, below, says what sets how many. Trying again in 30 s.");
+    expect(connectionLines(link("offline", { reason: "full", retryIn: 30 }), shown, true, URL, true).detail).toBe(
+      "As many as it takes are connected to it already. Trying again in 30 s.",
+    );
     const quiet = connectionLines(link("offline", { reason: "quiet", retryIn: 1 }), shown, true, URL);
     expect(quiet.title).toBe("His brain stopped answering");
     expect(quiet.tone).toBe("warn");
@@ -866,7 +872,7 @@ describe("what the control window says of his brain", () => {
 
   it("each refusal, and what to do about it", () => {
     const token = connectionLines(link("refused"), shown, true, URL);
-    expect(token.title).toBe("His brain refused the token");
+    expect(token.title).toBe("His brain refused the access code");
     expect(token.detail).toContain("COMPANION_TOKEN");
     expect(token.tone).toBe("bad");
     const version = connectionLines(link("refused", { reason: "version" }), shown, true, URL);
@@ -927,6 +933,29 @@ describe("what Settings says of clicks on him", () => {
     expect(hookLine({ ...HOOK_IN, panicked: true })).toBe(
       "In while he's on screen; the slowest answer took 0.04 ms. It failed, and lets every click through until it is put in again: turn Clicks on him off and on.",
     );
+  });
+});
+
+describe("what Clicks on him says when it doesn't work (plan 22, R21)", () => {
+  it("says so, and what mends it: the hook's own line is under Advanced", () => {
+    expect(HOOK_REFUSED).toBe(fixture.hookOff.refused);
+    expect(clicksAlert({ ...HOOK_IN, panicked: true })).toBe(
+      "This stopped working, so every click goes through him. Turn it off and on again, and it works.",
+    );
+    expect(clicksAlert({ ...HOOK_OUT, why: HOOK_REFUSED })).toBe(
+      "Windows won't let Fritz see clicks just now, so every one goes through him. He keeps trying.",
+    );
+  });
+
+  it("says nothing while it works, isn't known, or is out for a reason of its own", () => {
+    for (const s of [null, HOOK_IN, HOOK_OUT, { ...HOOK_OUT, why: null }, { ...HOOK_OUT, on: false, why: fixture.hookOff.switch },
+      // Failed, but out since: it goes in again by itself.
+      { ...HOOK_OUT, panicked: true },
+      // Turned off since Windows refused it.
+      { ...HOOK_OUT, on: false, why: HOOK_REFUSED },
+    ]) {
+      expect(clicksAlert(s), JSON.stringify(s)).toBeNull();
+    }
   });
 });
 
@@ -1055,6 +1084,11 @@ describe("what Settings › Hotkeys says", () => {
       if (contrast(token("--text-lo", selectors), s1) < 4.5) loFails += 1;
     }
     expect(loFails, "--text-lo fails in all but one mood, which is why it changed").toBe(Object.keys(COMBOS).length - 1);
+  });
+
+  it("sets a fold's rows in, so what follows it isn't taken for part of it", () => {
+    const css = readFileSync(fileURLToPath(new URL("./control.css", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
+    expect(css).toMatch(/\n\.fold > \.row \{\n {2}padding-left: calc\(var\(--s4\) \+ var\(--s6\)\);/);
   });
 
   it("keeps the lines of what he says of a Guild Wars 2 key", () => {

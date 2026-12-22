@@ -35,7 +35,7 @@ import { Toggle } from "../divora/components/Toggle";
 import { Sigil } from "../divora/sigils/Sigil";
 import { localMark } from "../shared/link";
 import { reducedMotion } from "../divora/theme";
-import { Goes, Linked, Row, Section } from "./layout";
+import { Advanced, Goes, Linked, Row, Section } from "./layout";
 import { AboutYou } from "./sections/AboutYou";
 import { Appearance } from "./sections/Appearance";
 import { Updates, type UpdatesProps } from "./sections/Updates";
@@ -52,7 +52,7 @@ import { Voice, type FetchProps } from "./sections/Voice";
 import type { BrainProps } from "./sections/Brain";
 import { openPage } from "./setup";
 import { createSetup } from "./setupStore";
-import { CLICKS_DESC, QUIET_DESC, SHARING_DESC, SHARING_REFUSED, TOUR_DESC, hookLine, onScreenForTour, orPress, standing } from "./view";
+import { CLICKS_DESC, QUIET_DESC, SHARING_DESC, SHARING_REFUSED, TOUR_DESC, clicksAlert, hookLine, onScreenForTour, orPress, standing } from "./view";
 import type { WizardStep } from "./firstRun";
 import { Wizard, type TourOffer } from "./Wizard";
 import { wearTheme } from "./wear";
@@ -505,7 +505,7 @@ export function App(): JSX.Element {
     }
   };
   const saveToken = async (token: string) => {
-    const ok = await attempt("save the token", () => setToken(token));
+    const ok = await attempt("save the access code", () => setToken(token));
     if (ok) setTokenPresent(true);
     return ok;
   };
@@ -722,7 +722,7 @@ export function App(): JSX.Element {
                   onChange={(on) => set("avatar.lookatCursor", on, "change that")}
                 />
               </Row>
-              <Row title="Clicks on him" desc={CLICKS_DESC}>
+              <Row title="Clicks on him" desc={CLICKS_DESC} alert={clicksAlert(hook())}>
                 <Toggle
                   ariaLabel="Clicks on him"
                   on={settings()?.avatar.clicks ?? false}
@@ -803,23 +803,25 @@ export function App(): JSX.Element {
             <Google {...googleProps()} />
 
             <Section id="diagnostics" line="If something goes wrong" desc="Everything stays on this PC.">
-              <Row title="Fritz's logs" desc="startup.log and crash.log, this run's log, and the settings.">
+              <Row title="Fritz's logs" desc="What he noted as he started and as he ran, and of any crash. His settings are there too.">
                 <button type="button" class="btn btn-secondary" onClick={() => attempt("open the logs", () => openFolder("logs"))}>
                   Open
                 </button>
               </Row>
-              <Row
-                title="Record which app has the keyboard"
-                desc="Spike 0's check that Fritz never takes it. From the next start; it writes other apps' window titles to diagnostics\foreground.log."
-              >
-                <Toggle
-                  ariaLabel="Record which app has the keyboard"
-                  on={settings()?.diagnostics.foregroundLog ?? false}
-                  disabled={!settings()}
-                  onChange={(on) => set("diagnostics.foregroundLog", on, "change that")}
-                />
-              </Row>
-              <Row title="The mouse hook" desc={hookLine(hook())} />
+              <Advanced id="diagnostics">
+                <Row
+                  title="Record which app has the keyboard"
+                  desc="To see whether Fritz ever takes it from the app you're in. From the next start, he writes other apps' window titles to diagnostics\foreground.log."
+                >
+                  <Toggle
+                    ariaLabel="Record which app has the keyboard"
+                    on={settings()?.diagnostics.foregroundLog ?? false}
+                    disabled={!settings()}
+                    onChange={(on) => set("diagnostics.foregroundLog", on, "change that")}
+                  />
+                </Row>
+                <Row title="The mouse hook" desc={hookLine(hook())} />
+              </Advanced>
             </Section>
 
             <Section id="about" line={`Mister Fritz ${version()}`} desc="Fritz's body on the Windows desktop.">
@@ -835,6 +837,7 @@ export function App(): JSX.Element {
                   "Parts of the window shell, and this window's styling, controls and sigils, are lifted from DivoraVoiceMod (MIT, Copyright (c) 2026 Divora Contributors).",
                   "The typefaces are Bricolage Grotesque, Space Grotesk and Space Mono, under the SIL Open Font License.",
                   "Some plumbing follows the owner's LorraineAtelier.",
+                  "He speaks with Kokoro, espeak-ng and ONNX Runtime, and reads Google with workspace-mcp.",
                   "The weather and its towns come from Open-Meteo.com (CC BY 4.0), which has the towns from GeoNames.",
                   "What else he is made of, and every licence, is in LICENSES.txt, where he is installed.",
                 ]}>

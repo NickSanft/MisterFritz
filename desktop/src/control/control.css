@@ -373,7 +373,9 @@ input {
   cursor: pointer;
 }
 
+/* Set in, so what follows an open fold isn't taken for part of it. */
 .fold > .row {
+  padding-left: calc(var(--s4) + var(--s6));
   border-top: 1px solid var(--line);
 }
 

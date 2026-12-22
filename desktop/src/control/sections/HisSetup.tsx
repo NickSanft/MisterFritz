@@ -8,7 +8,7 @@
  */
 import { createEffect, createMemo, createSignal, on, Show, type JSX } from "solid-js";
 import type { BrainHost } from "../api";
-import { Row, Section } from "../layout";
+import { Advanced, Row, Section } from "../layout";
 import type { SetupStatus } from "../setup";
 import type { SetupStore } from "../setupStore";
 import { discordLine, modelsLine } from "../setupView";
@@ -149,15 +149,17 @@ export function HisData(props: {
           Open
         </button>
       </Row>
-      <Row
-        title="His settings file"
-        desc="Everything else, by the names in the README. Save it, then press Restart in Settings › Brain: he reads it as he starts."
-        alert={why("file")}
-      >
-        <button type="button" class="btn btn-secondary" aria-label="Open his settings file" onClick={() => void open("file")}>
-          Open
-        </button>
-      </Row>
+      <Advanced id="data">
+        <Row
+          title="His settings file"
+          desc="His brain's .env: everything else, by the names in the README. Save it, then press Restart in Settings › Brain: he reads it as he starts."
+          alert={why("file")}
+        >
+          <button type="button" class="btn btn-secondary" aria-label="Open his settings file" onClick={() => void open("file")}>
+            Open
+          </button>
+        </Row>
+      </Advanced>
     </Section>
   );
 }

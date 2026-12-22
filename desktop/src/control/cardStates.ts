@@ -21,7 +21,7 @@ export const CARD_NAMES: Readonly<Record<WidgetName, string>> = {
 
 /** What Settings knows of a brain Fritz runs himself. */
 export interface HisBrain {
-  /** Fritz runs it, so Brain has its rows, His weather among them. */
+  /** Fritz runs it, so Settings › About you has His weather. */
   here: boolean;
   /** Whether he is signed in to Google there; null when not known, or for
    * a brain of the owner's own. */
@@ -33,7 +33,7 @@ export interface HisBrain {
  * (widgets.py's `fed_to`, which feeds both or neither); any other, a brain
  * that doesn't know it. */
 function unfed(name: WidgetName, his: HisBrain): string {
-  if (name === "weather") return his.here ? "needs a town (Brain › His weather)" : "needs a place, in his brain's .env";
+  if (name === "weather") return his.here ? "needs a town (Settings › About you)" : "needs a place, in his brain's own settings file";
   if (name === "agenda" || name === "inbox") return "need Google, on your own desk";
   return "not sent by this brain";
 }

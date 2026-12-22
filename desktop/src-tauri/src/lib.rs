@@ -2063,7 +2063,7 @@ async fn get_token_present() -> bool {
 #[tauri::command]
 async fn set_token(app: AppHandle, token: String) -> Result<(), String> {
     let t = companion::token_from(&token)?;
-    companion::write_token(&data_dir(), &t).map_err(|e| format!("Couldn't save the token: {e}"))?;
+    companion::write_token(&data_dir(), &t).map_err(|e| format!("Couldn't save the access code: {e}"))?;
     tracing::info!("the companion token was saved");
     let _ = app.emit_to(OVERLAY_LABEL, COMPANION_CONFIG_EVENT, ());
     // There is a token now, even with his window closed (R4).

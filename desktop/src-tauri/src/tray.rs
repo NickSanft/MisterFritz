@@ -123,7 +123,7 @@ pub(crate) fn link_title(s: &CompanionStatus, open: bool) -> &'static str {
         return host_title(h);
     }
     if s.link == Link::Unconfigured {
-        return "He needs his brain's token";
+        return "He needs his brain's access code";
     }
     if !open {
         return "His window is closed";
@@ -137,7 +137,7 @@ pub(crate) fn link_title(s: &CompanionStatus, open: bool) -> &'static str {
             _ => "Can't reach his brain",
         },
         Link::Refused => match s.reason {
-            Some(Reason::Token) => "His brain refused the token",
+            Some(Reason::Token) => "His brain refused the access code",
             Some(Reason::Version) => "His brain speaks another version",
             _ => "His brain couldn't read his hello",
         },

@@ -874,7 +874,7 @@ COMPANION_ENABLED=true
 COMPANION_TOKEN=...
 ```
 
-Run the brain natively, as `python main_local.py` (no Discord) or `python main_discord.py`, then [install](#install) or build the app ([desktop/README.md](desktop/README.md)), choose *One I run myself* if it asks where his brain runs, paste the token into its Settings › Brain and press *Connect*. The app looks for the brain at `ws://127.0.0.1:8001/companion`; if you have changed `ADMIN_PANEL_PORT`, change *Where his brain is*, just above the token, to match.
+Run the brain natively, as `python main_local.py` (no Discord) or `python main_discord.py`, then [install](#install) or build the app ([desktop/README.md](desktop/README.md)), choose *One I run myself* if it asks where his brain runs, paste that token into its Settings › Brain, as *His brain's access code*, and press *Connect*. The app looks for the brain at `ws://127.0.0.1:8001/companion`; if you have changed `ADMIN_PANEL_PORT`, change *Where his brain is*, just above the code, to match.
 
 Two ways of running the brain cannot serve the desk today: `main_telegram.py` never starts the web server, and the Docker Compose bot (Option B) publishes no port for it and listens on its container's own loopback. For a desk on another PC, see [From another PC](#from-another-pc).
 
@@ -900,14 +900,14 @@ To be yourself at the desk, link it to your own identity in `.env`, then restart
 IDENTITY_LINKS=desktop-nick-pc=discord-123456789012345678
 ```
 
-The desk goes on the left, copied as Settings › Brain shows it; your identity goes on the right (if you are the owner, what `ROOT_USER` is). Every link goes on the one line, separated by commas: a second `IDENTITY_LINKS` line replaces the first. As it starts, the brain says what it read, and warns about a link that can never work (a wrong case, a PC's name pasted as Windows shows it, a username where a Discord id belongs, a pair written backwards). When the desk connects, it logs which identity the desk is:
+The desk goes on the left, copied as Settings › Brain shows it (*Who he is to it*, under *Advanced*); your identity goes on the right (if you are the owner, what `ROOT_USER` is). Every link goes on the one line, separated by commas: a second `IDENTITY_LINKS` line replaces the first. As it starts, the brain says what it read, and warns about a link that can never work (a wrong case, a PC's name pasted as Windows shows it, a username where a Discord id belongs, a pair written backwards). When the desk connects, it logs which identity the desk is:
 
 ```
 IDENTITY_LINKS: read as desktop-nick-pc=discord-123456789012345678 (ROOT_USER).
 companion: desktop-nick-pc connected as discord-123456789012345678 (linked by IDENTITY_LINKS)
 ```
 
-Settings › Brain then shows your identity in place of the desk's. When a desk connects as itself while other desks are linked, its line in the log names them, which is how a link copied from an example shows itself.
+That row then shows your identity in place of the desk's. When a desk connects as itself while other desks are linked, its line in the log names them, which is how a link copied from an example shows itself.
 
 What the link does, and what it does not:
 
@@ -930,7 +930,7 @@ A desk on another PC reaches the brain over [Tailscale](https://tailscale.com). 
 COMPANION_BIND=100.101.102.103
 ```
 
-On the other PC, Settings › Brain takes `ws://100.101.102.103:8001/companion` and the same token. The panel and the web chat stay on `127.0.0.1`, and so does `/companion` for a desk on this PC; anything else asked on the Tailscale address is a 404.
+On the other PC, Settings › Brain takes `ws://100.101.102.103:8001/companion` and the same `COMPANION_TOKEN`, as *His brain's access code*. The panel and the web chat stay on `127.0.0.1`, and so does `/companion` for a desk on this PC; anything else asked on the Tailscale address is a 404.
 
 - **One IP address,** written plainly (no brackets, port or zone). The brain refuses a host name, or an address meaning every interface. It warns about an address outside Tailscale's ranges (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`): anyone who can reach that address can try the token, and nothing on the way encrypts it.
 - **It comes and goes with Tailscale.** The address is on this PC only while Tailscale is connected and signed in (at boot, before anyone signs in, only with Tailscale's *Unattended mode*). While it isn't there the brain says so once and tries again every 30 seconds; when it goes, the brain stops listening there, and listens again once it's back. A desk on this PC is served throughout.
@@ -949,8 +949,8 @@ Nothing new to build: the installer, Settings › Brain and `IDENTITY_LINKS` do 
 1. **On the other PC, see whether Smart App Control is on** (Windows Security › App & browser control). Where it is, the unsigned installer and Fritz's exe are likely blocked: [desktop/README.md](desktop/README.md#installing) says what the choices are.
 2. **Install Tailscale on both PCs,** signed in to one tailnet. On this PC, turn on Tailscale's [*Unattended mode*](https://tailscale.com/kb/1088) if the other desk should reach the brain before anyone has signed in to Windows here.
 3. **On this PC, name its Tailscale address** (`tailscale ip -4`) as `COMPANION_BIND` in `.env`, as above, and restart the brain. Once it listens there, its log says so, with the address the other desk takes: `Desktop companion also at ws://100.101.102.103:8001/companion (COMPANION_BIND)`.
-4. **On the other PC, install Fritz** ([desktop/README.md](desktop/README.md#installing)). His first run asks where his brain runs: choose *One I run myself*. In its *Connect his brain* step (or Settings › Brain later), set *Where his brain is* to that address, paste the same `COMPANION_TOKEN` and press *Connect*, but don't try him with a question yet: until step 5 that desk is a stranger to him, and what he learns there stays behind. If he has a model of yours, copy it to that PC too (`avatar\fritz.vrm` in `%APPDATA%\com.divora.fritz`: *Choose his look*); the first run's last step offers *Start with Windows*. Then fetch his voice in Settings › Voice (*Fetch his voice*, about 122 MB from GitHub and PyPI), so he speaks there too.
-5. **Make that desk you,** before you ask it anything: copy *Who he is to it* from the other PC's Settings › Brain into `IDENTITY_LINKS` on this PC, on the one line with any link already there, and restart the brain ([Who the desk is](#who-the-desk-is)). Settings › Brain there then shows your identity, and he is yours to ask.
+4. **On the other PC, install Fritz** ([desktop/README.md](desktop/README.md#installing)). His first run asks where his brain runs: choose *One I run myself*. In its *Connect his brain* step (or Settings › Brain later), set *Where his brain is* to that address, paste the same `COMPANION_TOKEN` as *His brain's access code* and press *Connect*, but don't try him with a question yet: until step 5 that desk is a stranger to him, and what he learns there stays behind. If he has a model of yours, copy it to that PC too (`avatar\fritz.vrm` in `%APPDATA%\com.divora.fritz`: *Choose his look*); the first run's last step offers *Start with Windows*. Then fetch his voice in Settings › Voice (*Fetch his voice*, about 122 MB from GitHub and PyPI), so he speaks there too.
+5. **Make that desk you,** before you ask it anything: copy *Who he is to it* from the other PC's Settings › Brain (under *Advanced*) into `IDENTITY_LINKS` on this PC, on the one line with any link already there, and restart the brain ([Who the desk is](#who-the-desk-is)). That row then shows your identity, and he is yours to ask.
 6. **Optionally, narrow the tailnet,** so that only the desk's PC reaches `tcp:8001` on this one (the tailnet, above).
 
 **What each PC keeps.** Each desk keeps its own settings, window places, hotkeys, token, voice and model, in its own `%APPDATA%\com.divora.fritz` ([desktop/README.md](desktop/README.md#what-it-keeps-and-where)), and starts with Windows only where you turned that on. What he remembers of you, his conversations, and his desk widget's last exchange and note are the brain's, so every desk linked to you sees the same (two desks linked to you share one desk conversation). Your reminders come from the brain to every desk linked to you too ([Widgets](#widgets)). One `COMPANION_TOKEN` serves every desk: taking one PC's access away means a new token on the brain and on every other desk. Tokens per device are left out for now ([plan 17](plans/17-desktop-phase-5.md), question 7).

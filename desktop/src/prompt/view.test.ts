@@ -120,7 +120,7 @@ describe("what the prompt says", () => {
 
   it("says he needs his token, with none", () => {
     const none: LinkStatus = { ...online, link: "unconfigured", identity: null };
-    expect(status(none, shown)).toEqual({ tone: "bad", text: "He needs his brain's token", rule: false, local: false });
+    expect(status(none, shown)).toEqual({ tone: "bad", text: "He needs his brain's access code", rule: false, local: false });
   });
 
   it("says his window is closed in the shell's words, whatever the link", () => {

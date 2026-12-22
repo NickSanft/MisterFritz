@@ -96,8 +96,9 @@ presentation mode, on the lock screen or with the display asleep. It keeps no re
 click (the log names gestures, never a point), ignores clicks a script or a
 remote tool injects, and lets the middle button, the wheel and moves pass
 untouched. Settings › Fritz › *Clicks on him* (`avatar.clicks`, on by
-default) turns it off, and Settings › Diagnostics › *The mouse hook* says
-whether it is in, why not, and the slowest answer it gave.
+default) turns it off, and says so when it doesn't work; *The mouse hook*, in
+Settings › Diagnostics under *Advanced*, says whether it is in, why not, and
+the slowest answer it gave.
 
 Both windows wear `settings.theme`: the mood (`ink`, `dusk`, `midnight`),
 the accent (`brand`, `abyssal`, `ember`), dark or light, and the motion
@@ -269,19 +270,22 @@ tick box, the tour's tick box) are drawn for the theme.
 The tray's *Settings…* opens the control window: one page of sections,
 with their list down its left side in five groups. *Him* has Fritz (show,
 hide or arrange him, his tour, what he does by himself, starting him with
-Windows), Hotkeys, Voice and Model; *His brain* has Brain (where it is, the
-token, whether he is connected, a question to ask him, and all that
-[the brain he runs himself](#the-brain-he-runs-himself) has); *The desk* has
-Appearance and Layout; *Connections* has Guild Wars 2 and Google; *The app*
-has Diagnostics (his logs, and the foreground log) and About (newer
-versions, the first run again, credits and licences). A click in the list,
-or on a *Settings › …* that a row or the banner names, goes there and puts
-the keyboard on the heading, or the row, it goes to; the list marks the
-section being read as you scroll. Under 900 px wide the list is its sigils
-alone, each named by its tooltip. The names, the order and the places a link
-can land on are in [`places.ts`](src/control/places.ts) (plan 22, R10). In
-the first run such a line is words only: a link would end it halfway.
-Closing the window only hides it. The rest (`avatar.vrmPath`, `brain.clientId` and
+Windows), Hotkeys, Voice and Model; *His brain* has Brain (where it is, its
+access code, whether he is connected, a question to ask him), About you (your
+town and time zone, your Guild Wars 2 key) and Documents & data; *The desk*
+has Appearance and Layout; *Connections* has Discord and Google; *The app* has
+Diagnostics (his logs) and About (newer versions, the first run again, credits
+and licences). Documents & data and Discord are there only for [the brain he
+runs himself](#the-brain-he-runs-himself). What is for whoever looks after him
+is under *Advanced* in Model, Brain, Documents & data and Diagnostics: closed
+at first, and then left as you leave it (plan 22, R21). A click in the list,
+or on a *Settings › …* that a row or the banner names, goes there and puts the
+keyboard on the heading, or the row, it goes to; the list marks the section
+being read as you scroll. Under 900 px wide the list is its sigils alone, each
+named by its tooltip. The names, the order and the places a link can land on
+are in [`places.ts`](src/control/places.ts) (plan 22, R10). In the first run
+such a line is words only: a link would end it halfway. Closing the window
+only hides it. The rest (`avatar.vrmPath`, `brain.clientId` and
 `brain.clientName`) is still set by editing `settings.json` with Fritz quit,
 until the sections for them land.
 
@@ -387,21 +391,22 @@ unsigned build for malware (*Build* says what to do).
 He connects to the brain's `/companion` WebSocket at `brain.url`
 (`ws://127.0.0.1:8001/companion`, the admin panel's port), with the brain's
 `COMPANION_TOKEN`: start the brain with `COMPANION_ENABLED=true` and a
-`COMPANION_TOKEN` of 32 characters or more in its `.env`, then paste the
-token into Settings › Brain and press *Connect*. For a brain on another PC
-(over Tailscale), see the repository README's [Another PC, step by
-step](../README.md#another-pc-step-by-step). Until there is a token,
+`COMPANION_TOKEN` of 32 characters or more in its `.env`, then paste that into
+Settings › Brain as *His brain's access code* and press *Connect*. For a brain
+on another PC (over Tailscale), see the repository README's [Another PC, step
+by step](../README.md#another-pc-step-by-step). Until there is a token,
 Settings shows at every start with the first run in place of its sections:
 four steps (connect his brain, choose his look, learn his keys, summon him;
-three or four more for [the brain he runs himself](#the-brain-he-runs-himself)),
-with *Skip setup* at every step and *Summon Fritz* at the last, which brings
-him onto the desktop and puts Settings away. Left in the middle, its window
-closed or Fritz quit, it opens again at the next start, at the step it was
-left at (`firstRun.at` in `settings.json`), until it is skipped or its last
-step is reached; with his brain run by Fritz, that also takes having his
-models. It waits to show while the lock screen, a fullscreen app or
-a presentation is in front, and never opens over them. About › *Replay the
-first run* shows it again, from its first step.
+three or four more for [the brain he runs
+himself](#the-brain-he-runs-himself)), with *Skip setup* at every step and
+*Summon Fritz* at the last, which brings him onto the desktop and puts
+Settings away. Left in the middle, its window closed or Fritz quit, it opens
+again at the next start, at the step it was left at (`firstRun.at` in
+`settings.json`), until it is skipped or its last step is reached; with his
+brain run by Fritz, that also takes having his models. It waits to show while
+the lock screen, a fullscreen app or a presentation is in front, and never
+opens over them. About › *Replay the first run* shows it again, from its first
+step.
 
 His own window holds the connection (the control window only hears of it):
 it says hello, is online once the brain welcomes it, and answers the brain's
@@ -528,12 +533,12 @@ runs his brain, as one you run has those in its `.env` and its own folder;
 
 Settings › Documents & data has three buttons more. *His documents* opens
 the folder he indexes (`DOC_FOLDER`, `input\` beside his `.env`). *His
-settings file* opens his `.env` in Notepad, for the rest of what the
-repository README's table names; *Restart* in Settings › Brain has him read
-it. *His panel*, while he runs, opens his admin panel in your browser and
-copies its password, which is new at each start. It is copied as a password
-manager does, so it stays out of Windows' clipboard history and off your
-other devices.
+settings file*, under *Advanced*, opens his `.env` in Notepad, for the rest of
+what the repository README's table names; *Restart* in Settings › Brain has
+him read it. *His panel*, while he runs, opens his admin panel in your browser
+and copies its password, which is new at each start. It is copied as a
+password manager does, so it stays out of Windows' clipboard history and off
+your other devices.
 
 ### Bringing over what he knows
 
@@ -598,16 +603,16 @@ put back to it at the next start and saved, and the log says so, and a
 `settings.json` deleted or set aside starts from it too. On a renamed PC,
 either gives the desk the id of its new name: a new desk to the brain.
 
-While he is connected, Settings › Brain's *Who he is to it* says who he is
-to the brain, whom he is talking with, and in which thread, for example
-`desktop-nick-pc, talking with NICK_PC, in the thread desktop-nick-pc#desktop.`
-Unlinked, the desk is a person of its own to him, called by the PC's name.
-To be yourself at the desk, copy the identity from that row into the brain's
-`IDENTITY_LINKS` (`desktop-nick-pc=discord-<your id>`) and restart the
-brain: the row then names your identity. The root README's
-[Desktop companion](../README.md#desktop-companion) section says what a link
-carries and what it doesn't (his memories of you do, and your reminders come
-to the desk; the conversation and files don't, and no reminder can be set
+While he is connected, *Who he is to it*, in Settings › Brain under
+*Advanced*, says who he is to the brain, whom he is talking with, and in which
+thread, for example `desktop-nick-pc, talking with NICK_PC, in the thread
+desktop-nick-pc#desktop.` Unlinked, the desk is a person of its own to him,
+called by the PC's name. To be yourself at the desk, copy the identity from
+that row into the brain's `IDENTITY_LINKS` (`desktop-nick-pc=discord-<your
+id>`) and restart the brain: the row then names your identity. The root
+README's [Desktop companion](../README.md#desktop-companion) section says what
+a link carries and what it doesn't (his memories of you do, and your reminders
+come to the desk; the conversation and files don't, and no reminder can be set
 there), and what an unlinked desk leaves behind, so link the desk before you
 talk to him there.
 
@@ -1278,32 +1283,31 @@ says which he wears, and why when it isn't the one you meant.
 
 It also has him to turn round: drag him, or use *Front*, *Side* and *Back*;
 **+** comes closer, and then a drag up or down moves over him. It is he who
-turns, so his coat's tails swing. The poses bend what is hard to make (his
-shoulders, elbows and hands) and are only for looking at: he never takes one
-on the desktop. *Bow*, *Listen*, *Read*, *Write*, *Check the time*,
-*Conjure*, *Snap his fingers* and *Lay a note* to either side are his own animations,
-the ones he does on the desktop (above); and so are the row after them, his
-three moods, each with the face it has, and his habits. He does each over and
-over until you choose something else, and whatever the motion is set to.
-*Vanish* is how he goes and comes back when he goes to a card (above): a
-patch at a time, each patch's edge lit in the theme's
-accent, or, with *Motion* below *rich*, a plain fade
+turns, so his coat's tails swing. The *Hard poses* under *Advanced* bend what
+is hard to make (his shoulders, elbows and hands) and are only for looking at:
+he never takes one on the desktop, and *Standing* ends one. *Bow*, *Listen*,
+*Read*, *Write*, *Check the time*, *Conjure*, *Snap his fingers* and *Lay a
+note* to either side are his own animations, the ones he does on the desktop
+(above); and so are the row after them, his three moods, each with the face it
+has, and his habits. He does each over and over until you choose something
+else, and whatever the motion is set to. *Vanish* is how he goes and comes
+back when he goes to a card (above): a patch at a time, each patch's edge lit
+in the theme's accent, or, with *Motion* below *rich*, a plain fade
 ([`src/avatar/dissolve.ts`](src/avatar/dissolve.ts)). In patches his glyphs
 aren't cut: they draw in to the middle of his face (and what he holds that
-glows, to where he puts it away), and come out from it as he comes back; and
-a dozen wisps burst from across him as he begins to go and as he begins to
-come back, gone in half a second, before he is
-([`src/avatar/burst.ts`](src/avatar/burst.ts)). Each material of his
-has a twin for it, made and compiled when he is put on, before he is drawn,
-and worn only while any of him is gone. He holds still only once he is all
-there again. He is drawn with the desk's
-own lights, tint, motion and wisps
+glows, to where he puts it away), and come out from it as he comes back; and a
+dozen wisps burst from across him as he begins to go and as he begins to come
+back, gone in half a second, before he is
+([`src/avatar/burst.ts`](src/avatar/burst.ts)). Each material of his has a
+twin for it, made and compiled when he is put on, before he is drawn, and worn
+only while any of him is gone. He holds still only once he is all there again.
+He is drawn with the desk's own lights, tint, motion and wisps
 ([`src/avatar/stage.ts`](src/avatar/stage.ts)) by
-[`src/figure/figure.ts`](src/figure/figure.ts), which is loaded, three.js
-and all, only once that section is in view. He holds still, and nothing is
-drawn, 20 seconds after you last touched him, or once another window is in use
-and the pointer isn't over him (an animation goes to the end of its round
-first), and as soon as the section is out of view.
+[`src/figure/figure.ts`](src/figure/figure.ts), which is loaded, three.js and
+all, only once that section is in view. He holds still, and nothing is drawn,
+20 seconds after you last touched him, or once another window is in use and
+the pointer isn't over him (an animation goes to the end of its round first),
+and as soon as the section is out of view.
 
 ## His body
 

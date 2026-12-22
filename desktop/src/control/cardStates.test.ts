@@ -20,16 +20,16 @@ describe("how the study's cards stand, in Settings \u203a Layout (plan 22, R25)"
   it("says what one the brain doesn't feed this desk wants", () => {
     const { clock, desk } = heard();
     expect(cardsLine({ fed: ["clock", "desk"], heard: { clock, desk } }, true, NOW, HERE)).toBe(
-      "Clock, His desk: up to date. Weather: needs a town (Brain \u203a His weather). Agenda, Inbox: need Google, on your own desk.",
+      "Clock, His desk: up to date. Weather: needs a town (Settings \u203a About you). Agenda, Inbox: need Google, on your own desk.",
     );
     // One it no longer feeds isn't up to date for having been heard once.
     expect(cardsLine({ fed: ["clock", "desk", "weather"], heard: heard() }, true, NOW, HERE)).toContain("Agenda, Inbox: need Google");
     expect(cardsLine({ fed: ["weather"], heard: heard() }, true, NOW, HERE)).toContain("Clock, His desk: not sent by this brain.");
   });
 
-  it("names Brain's row for the town only for a brain Fritz runs, which has it", () => {
+  it("names the way to his town only for a brain Fritz runs, which has it here", () => {
     const states = { fed: ["clock", "desk"], heard: heard() };
-    expect(cardsLine(states, true, NOW, { here: false, signedIn: null })).toContain("Weather: needs a place, in his brain's .env.");
+    expect(cardsLine(states, true, NOW, { here: false, signedIn: null })).toContain("Weather: needs a place, in his brain's own settings file.");
   });
 
   it("says the owner's two wait on them while he isn't signed in to Google", () => {

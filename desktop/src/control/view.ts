@@ -85,11 +85,11 @@ export function hearingLine(s: HearingStatus | null): string {
 export function googlePartsLine(s: GooglePartsStatus | null): string {
   if (!s) return "Not known yet.";
   if (s.fetching) return fetchingLine(s.fetching);
-  if (s.here) return "Here: workspace-mcp, and all it needs. He takes them up as he next starts.";
+  if (s.here) return "Here. He takes them up as he next starts.";
   const how = s.size
     ? `Fetching them takes about ${bytesLine(s.size)} from PyPI, once, and each is checked before it is kept.`
     : "They are fetched already, and have only to be unpacked.";
-  return `Not here yet. He reads Google with workspace-mcp, which isn't in his installer. ${how}`;
+  return `Not here yet. What he reads Google with isn't in his installer. ${how}`;
 }
 
 /** Settings › About › Newer versions: whether there is one, and what
@@ -139,6 +139,22 @@ export function hookLine(s: HookStatus | null): string {
       ? " It failed, and lets every click through until it is put in again: turn Clicks on him off and on."
       : " It failed, and lets every click through until it goes in again.";
   return head + back + failed;
+}
+
+/** The shell's word (hook.rs) for a hook Windows won't take. */
+export const HOOK_REFUSED = "Windows refused it";
+
+/** What *Clicks on him* says while it is on and doesn't work: what the
+ * hook's own line says is under Advanced. null: it works, or is out for a
+ * reason of its own. */
+export function clicksAlert(s: HookStatus | null): string | null {
+  if (s?.installed && s.panicked) {
+    return "This stopped working, so every click goes through him. Turn it off and on again, and it works.";
+  }
+  if (s?.on && s.why === HOOK_REFUSED) {
+    return "Windows won't let Fritz see clicks just now, so every one goes through him. He keeps trying.";
+  }
+  return null;
 }
 
 export interface Standing {
@@ -261,8 +277,8 @@ export function modelLines(m: ModelInfo | null): ModelLines {
   }
   if (m.from === "setting") {
     return {
-      title: "No model where avatar.vrmPath points",
-      detail: `There is nothing at ${m.path}.${worn(reason)}`,
+      title: "No model where his settings say",
+      detail: `There is nothing at ${m.path}.${worn(reason)} Advanced, in Settings › Model, says where that is set.`,
       tone: "warn",
     };
   }

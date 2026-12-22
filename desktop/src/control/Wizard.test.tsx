@@ -64,7 +64,7 @@ describe("the first run", () => {
     expect(heading()).toHaveTextContent("Connect his brain");
     expect(document.activeElement).toBe(heading());
     expect(current()).toContain("Connect his brain");
-    expect(view.getByLabelText("His token")).toBeInTheDocument();
+    expect(view.getByLabelText("His brain's access code")).toBeInTheDocument();
     expect(view.getByText("Step 1 of 4: Connect his brain")).toHaveAttribute("aria-live", "polite");
     expect(view.queryByRole("button", { name: "Back" })).toBeNull();
   });
@@ -98,7 +98,7 @@ describe("the first run", () => {
       expect([on(), steps()]).toEqual(["Here, run by Fritz", 7]);
       expect(view.getByText(/Press Continue, and Fritz starts it/)).toBeInTheDocument();
       // Nobody is told to paste a token with nowhere to paste it.
-      expect(view.queryByLabelText("His token")).toBeNull();
+      expect(view.queryByLabelText("His brain's access code")).toBeNull();
       expect(view.container.textContent).not.toMatch(/COMPANION_TOKEN/);
       expect(store.lookForAnother).toHaveBeenCalledTimes(1);
       expect(store.read).not.toHaveBeenCalled();
@@ -116,7 +116,7 @@ describe("the first run", () => {
       setAnother(true);
       expect([on(), steps()]).toEqual(["One I run myself", 4]);
       expect(view.getByText(/One is answering on this PC already/)).toBeInTheDocument();
-      expect(view.getByLabelText("His token")).toBeInTheDocument();
+      expect(view.getByLabelText("His brain's access code")).toBeInTheDocument();
       fireEvent.click(button("Continue"));
       await settle();
       expect(setHosted).not.toHaveBeenCalled();
@@ -164,7 +164,7 @@ describe("the first run", () => {
       const { view, store, on, steps } = offer({ token: true });
       expect([on(), steps()]).toEqual(["One I run myself", 4]);
       expect(store.lookForAnother).not.toHaveBeenCalled();
-      expect(view.getByText(/^Paste the COMPANION_TOKEN from its .env below/)).toBeInTheDocument();
+      expect(view.getByText(/^Paste its access code below, and he connects/)).toBeInTheDocument();
       // Before the shell has said, nothing is offered for them.
       view.unmount();
       expect(offer({ token: null }).on()).toBe("One I run myself");
@@ -174,7 +174,7 @@ describe("the first run", () => {
       const { view, setHosted, runs, on, steps } = offer();
       fireEvent.click(runs("One I run myself"));
       expect([on(), steps()]).toEqual(["One I run myself", 4]);
-      expect(view.getByLabelText("His token")).toBeInTheDocument();
+      expect(view.getByLabelText("His brain's access code")).toBeInTheDocument();
       fireEvent.click(runs("Here, run by Fritz"));
       await settle();
       expect(setHosted.mock.calls).toEqual([[false], [true]]);

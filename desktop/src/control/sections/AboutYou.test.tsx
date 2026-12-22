@@ -83,7 +83,7 @@ describe("Settings › About you", () => {
     const { view, rows, ask } = mount(MINE, { status: DONE });
     await settle();
     expect(rows()).toEqual(["Time zone, weather and units", ...KEY_ROWS]);
-    expect(view.getByText(/has these in its \.env, by the names in the README/)).toBeInTheDocument();
+    expect(view.getByText(/has these in its own settings file: the README says how/)).toBeInTheDocument();
     expect(view.container.querySelector(".section-desc")).not.toHaveTextContent("starts again");
     expect(ask).toHaveBeenCalledTimes(1);
   });

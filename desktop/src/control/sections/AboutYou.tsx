@@ -48,7 +48,7 @@ export function AboutYou(props: {
         fallback={
           <Row
             title="Time zone, weather and units"
-            desc={props.host ? "The brain you run yourself has these in its .env, by the names in the README." : "Looking…"}
+            desc={props.host ? "The brain you run yourself has these in its own settings file: the README says how." : "Looking…"}
           />
         }
       >

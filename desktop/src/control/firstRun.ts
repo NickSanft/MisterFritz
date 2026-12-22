@@ -72,7 +72,7 @@ function lookLine(m: ModelInfo | null): ReadyLine {
   if (m?.wearing === "fritz") {
     if (m.found) return { text: "He wears his own body until yours is loaded: Settings › Model says more.", tone: "quiet" };
     if (m.from === "setting") {
-      return { text: "He wears his own body: there's no model where avatar.vrmPath points.", tone: "warn" };
+      return { text: "He wears his own body, for there's no model where his settings say: Settings › Model says more.", tone: "warn" };
     }
     return { text: "He wears his own body.", tone: "ok" };
   }
@@ -91,7 +91,7 @@ export function readyLines(
     link?.link === "online"
       ? { text: "He's connected to his brain.", tone: "ok" }
       : tokenPresent === false
-        ? { text: "There's no token yet, so he can't reach his brain: paste it in Settings › Brain.", tone: "warn" }
+        ? { text: "He has no access code yet, so he can't reach his brain: paste it in Settings › Brain.", tone: "warn" }
         : { text: "He isn't connected to his brain yet: Settings › Brain says why.", tone: "warn" };
   const look = lookLine(model);
   const keys: ReadyLine =

@@ -2569,5 +2569,6 @@ mod tests {
         assert_eq!(fixture["events"]["hookStatus"], STATUS_EVENT);
         assert_eq!(fixture["hookOff"]["switch"], OFF_SWITCH);
         assert_eq!(fixture["hookOff"]["hidden"], OFF_HIDDEN);
+        assert_eq!(fixture["hookOff"]["refused"], OFF_REFUSED);
     }
 }

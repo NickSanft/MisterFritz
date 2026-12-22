@@ -45,7 +45,7 @@ import {
 
 /** What each step says under its heading. */
 const INTROS: Record<WizardStep, string> = {
-  brain: "Paste the COMPANION_TOKEN from his brain's .env, and he connects. Then try him with a question.",
+  brain: "Paste his brain's access code, and he connects. Then try him with a question.",
   models: "He thinks with models that Ollama runs, on this PC unless you have pointed him at another, and not with a company's. They are large: go on with the rest while they come.",
   discord: "If you want him to be. With a bot of his own he answers on Discord too. Without one he is on your desktop alone, and his recurring schedules don't run.",
   you: "Each is kept as you choose it, and he starts again with it, which takes a few seconds. Settings › About you has these too.",
@@ -63,9 +63,9 @@ export const GOOGLE_LATER_DESC = "Settings › Google, when you have a quarter o
 const BRAIN_CHOICE = "His brain does the thinking. Fritz came with one he can run here, or he can connect to one you run yourself.";
 /** Under the choice, by what is chosen and whether it is so yet. */
 const RUNS_NEXT = "On this PC, with nothing to paste. Press Continue, and Fritz starts it.";
-const RUNS_MINE = "Paste the COMPANION_TOKEN from its .env below, and he connects.";
+const RUNS_MINE = "Paste its access code below, and he connects.";
 const RUNS_ANOTHER =
-  "One is answering on this PC already. If it's yours, paste its COMPANION_TOKEN below: the one Fritz runs would have a memory of its own.";
+  "One is answering on this PC already. If it's yours, paste its access code below: the one Fritz runs would have a memory of its own.";
 
 export interface WizardProps {
   brain: BrainProps;

@@ -26,7 +26,7 @@ function mount(more: Partial<BrainProps> = {}) {
   };
   const view = render(() => <Brain {...props} />);
   const address = () => view.getByLabelText("His brain's address") as HTMLInputElement;
-  const token = () => view.getByLabelText("His token") as HTMLInputElement;
+  const token = () => view.getByLabelText("His brain's access code") as HTMLInputElement;
   const button = () => view.getByRole("button", { name: /connect/i }) as HTMLButtonElement;
   const question = () => view.getByLabelText("Ask him something") as HTMLInputElement;
   const askButton = () => view.getByRole("button", { name: "Ask" }) as HTMLButtonElement;
@@ -53,11 +53,39 @@ describe("Settings › Brain", () => {
     expect(view.container.querySelector(".dot.tone-ok")).not.toBeNull();
   });
 
-  it("says why he isn't connected, and hides who he is", () => {
+  it("says why he isn't connected, and who he is once he is", () => {
     const { view } = mount({ link: link("refused") });
-    expect(view.getByText("His brain refused the token")).toBeInTheDocument();
+    expect(view.getByText("His brain refused the access code")).toBeInTheDocument();
     expect(view.container.querySelector(".dot.tone-bad")).not.toBeNull();
-    expect(view.queryByText("Who he is to it")).toBeNull();
+    expect(view.getByText("Who he is to it").closest(".row")).toHaveTextContent("Once he's connected, it's said here.");
+  });
+
+  it("keeps who he is to it, and an own brain's names for things, under Advanced (plan 22, R21)", () => {
+    const names = /COMPANION_TOKEN is the access code, COMPANION_ENABLED lets desks in, and COMPANION_MAX_CLIENTS/;
+    const mine = mount();
+    const fold = mine.view.container.querySelector("details.fold")!;
+    expect(mine.view.getByText("Who he is to it").closest("details")).toBe(fold);
+    expect(mine.view.getByText(names).closest("details")).toBe(fold);
+    // With a code saved, nothing outside it says one of them.
+    const outside = mine.view.container.cloneNode(true) as HTMLElement;
+    outside.querySelector("details")!.remove();
+    expect(outside.textContent).not.toMatch(/COMPANION_|\.env/);
+    mine.view.unmount();
+    // Without one, its row says where it is copied from.
+    const none = mount({ tokenPresent: false });
+    expect(none.view.getByText("His brain's access code").closest(".row")).toHaveTextContent(/that brain's \.env, where it is COMPANION_TOKEN/);
+    none.view.unmount();
+    const his = mount({ host: parseBrainHost(fixture.brainHostSamples.running) });
+    expect(his.view.getByText("Who he is to it")).toBeInTheDocument();
+    expect(his.view.queryByText(names)).toBeNull();
+    his.view.unmount();
+    // Out of reach, only the owner's brain has something there to look up.
+    for (const [host, says] of [[null, true], [parseBrainHost(fixture.brainHostSamples.running), false]] as const) {
+      const { view } = mount({ host, link: link("offline") });
+      const row = view.getByText("Can't reach his brain").closest(".row")!;
+      expect(/Advanced, below, says what lets them in/.test(row.textContent!), String(says)).toBe(says);
+      view.unmount();
+    }
   });
 
   it("says when the brain is on this PC", () => {
@@ -368,7 +396,7 @@ describe("Settings › Brain", () => {
       const his = mount({ host: host("running"), setHosted });
       expect(choice(his.view, "Here, run by Fritz")).toHaveAttribute("aria-checked", "true");
       expect(his.view.queryByLabelText("His brain's address")).toBeNull();
-      expect(his.view.queryByLabelText("His token")).toBeNull();
+      expect(his.view.queryByLabelText("His brain's access code")).toBeNull();
       expect(his.view.getByText("Connected")).toBeInTheDocument();
       // Stopping his brain is asked first (plan 22, R8): Keep it, or Esc,
       // leaves him run by Fritz, the focus back on the choice.

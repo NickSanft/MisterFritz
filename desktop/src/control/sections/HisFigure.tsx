@@ -1,7 +1,8 @@
 /**
  * Settings › Model's turntable: him, to turn round and look at closely. Drag
- * him, or use the arrow keys; the buttons turn him to a side, the poses bend
- * what is hard to make, and he does each of his animations over and over.
+ * him, or use the arrow keys; the buttons turn him to a side, and he does
+ * each of his animations over and over. Under Advanced, poses that bend what
+ * is hard to make.
  * src/figure/figure.ts draws him, loaded only once he is in view.
  */
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
@@ -12,6 +13,7 @@ import type { Theme } from "../../shared/settings";
 import type { Figure } from "../../figure/figure";
 import { ANIMATIONS, DOES, HIS_OWN, POSES } from "../../figure/poses";
 import { seenFrom } from "../../figure/turntable";
+import { Advanced, Row } from "../layout";
 
 /** Degrees an arrow key turns him, and the share of him Up and Down move by. */
 const KEY_TURN = 15;
@@ -22,6 +24,10 @@ const SIDES: readonly { label: string; deg: number }[] = [
   { label: "Side", deg: 90 },
   { label: "Back", deg: 180 },
 ];
+
+/** Standing, the way back from any of the others, is always in view: at
+ * rest, with his moods. */
+const [STANDING, ...HARD] = POSES;
 
 export type Opened = Pick<Figure, "turntable" | "load" | "wear" | "strike" | "resize" | "see" | "attend" | "stir" | "close">;
 
@@ -48,7 +54,7 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
   const [shown, setShown] = createSignal(false);
   const [problem, setProblem] = createSignal<string | null>(null);
   /** The pose he is in, or the animation he is at. */
-  const [pose, setPose] = createSignal(POSES[0].id);
+  const [pose, setPose] = createSignal(STANDING.id);
   /** Why this model can't do his animations. */
   const [stiff, setStiff] = createSignal<string | null>(null);
   /** What the turntable was last told, for the buttons and the words. */
@@ -64,7 +70,7 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
       (why) => {
         setShown(true);
         setStiff(why);
-        if (why !== null && ANIMATIONS.some((d) => d.id === pose() && d.act)) setPose(POSES[0].id);
+        if (why !== null && ANIMATIONS.some((d) => d.id === pose() && d.act)) setPose(STANDING.id);
         setProblem(null);
         setAhead(props.changed);
       },
@@ -183,96 +189,109 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
   });
 
   return (
-    <div class="figure">
-      {/* What is said over him is beside the slider, not in it: what is in a
-          slider is never read out. */}
-      <div class="figure-view">
-        <div
-          ref={stage}
-          class="figure-stage"
-          classList={{ "is-closer": !at().whole }}
-          role="slider"
-          tabindex="0"
-          aria-label="Turn him round"
-          aria-valuemin={-180}
-          aria-valuemax={180}
-          aria-valuenow={at().facing}
-          aria-valuetext={seenFrom(at().facing)}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={letGo}
-          onPointerCancel={letGo}
-          onPointerEnter={() => figure()?.attend(true)}
-          onPointerLeave={() => figure()?.attend(document.hasFocus())}
-          onKeyDown={onKeyDown}
-        >
-          <canvas ref={canvas} class="figure-canvas" />
+    <>
+      <div class="figure">
+        {/* What is said over him is beside the slider, not in it: what is in a
+            slider is never read out. */}
+        <div class="figure-view">
+          <div
+            ref={stage}
+            class="figure-stage"
+            classList={{ "is-closer": !at().whole }}
+            role="slider"
+            tabindex="0"
+            aria-label="Turn him round"
+            aria-valuemin={-180}
+            aria-valuemax={180}
+            aria-valuenow={at().facing}
+            aria-valuetext={seenFrom(at().facing)}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={letGo}
+            onPointerCancel={letGo}
+            onPointerEnter={() => figure()?.attend(true)}
+            onPointerLeave={() => figure()?.attend(document.hasFocus())}
+            onKeyDown={onKeyDown}
+          >
+            <canvas ref={canvas} class="figure-canvas" />
+          </div>
+          <Show when={!shown() && !problem()}>
+            <div class="figure-word">He's getting dressed…</div>
+          </Show>
+          <Show when={problem()}>
+            {(why) => (
+              <div class="figure-word" role="alert">
+                <Sigil name="warning" size={13} class="row-alert-sigil" /> He can't be shown here: {why()}
+              </div>
+            )}
+          </Show>
         </div>
-        <Show when={!shown() && !problem()}>
-          <div class="figure-word">He's getting dressed…</div>
-        </Show>
-        <Show when={problem()}>
-          {(why) => (
-            <div class="figure-word" role="alert">
-              <Sigil name="warning" size={13} class="row-alert-sigil" /> He can't be shown here: {why()}
-            </div>
-          )}
-        </Show>
-      </div>
-      <div class="figure-bar">
-        <div class="row-line">
-          <For each={SIDES}>
-            {(s) => (
-              <button type="button" class="btn btn-secondary btn-sm" disabled={!shown()} onClick={() => move((t) => t.face(s.deg))}>
-                {s.label}
-              </button>
+        <div class="figure-bar">
+          <div class="row-line">
+            <For each={SIDES}>
+              {(s) => (
+                <button type="button" class="btn btn-secondary btn-sm" disabled={!shown()} onClick={() => move((t) => t.face(s.deg))}>
+                  {s.label}
+                </button>
+              )}
+            </For>
+          </div>
+          <For each={[["What he does", DOES], ["His moods and habits", [STANDING, ...HIS_OWN]]] as const}>
+            {([name, acts]) => (
+              <Segmented
+                ariaLabel={name}
+                options={acts.map((d) => ({ value: d.id, label: d.label, disabled: stiff() !== null && !!d.act }))}
+                value={pose()}
+                disabled={!shown()}
+                onChange={setPose}
+              />
             )}
           </For>
+          <div class="row-line">
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              aria-label="Further away"
+              disabled={!shown() || at().whole}
+              onClick={() => move((t) => t.closer(-1))}
+            >
+              –
+            </button>
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              aria-label="Closer"
+              disabled={!shown() || at().closest}
+              onClick={() => move((t) => t.closer(1))}
+            >
+              +
+            </button>
+          </div>
         </div>
-        <Segmented
-          ariaLabel="His pose"
-          options={POSES.map((p) => ({ value: p.id, label: p.label }))}
-          value={pose()}
-          disabled={!shown()}
-          onChange={setPose}
-        />
-        <For each={[["What he does", DOES], ["His moods and habits", HIS_OWN]] as const}>
-          {([name, acts]) => (
-            <Segmented
-              ariaLabel={name}
-              options={acts.map((d) => ({ value: d.id, label: d.label, disabled: stiff() !== null && !!d.act }))}
-              value={pose()}
-              disabled={!shown()}
-              onChange={setPose}
-            />
-          )}
-        </For>
-        <div class="row-line">
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm"
-            aria-label="Further away"
-            disabled={!shown() || at().whole}
-            onClick={() => move((t) => t.closer(-1))}
-          >
-            –
-          </button>
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm"
-            aria-label="Closer"
-            disabled={!shown() || at().closest}
-            onClick={() => move((t) => t.closer(1))}
-          >
-            +
-          </button>
-        </div>
+        <p class="figure-hint">
+          Drag him to turn him{at().whole ? "." : ", and up or down to see the rest of him."}
+          <Show when={ahead()}> This is the model that's there now: load it again and he wears it.</Show>
+          <Show when={stiff()}>{(why) => <> He can't do his animations in this model: {why()}</>}</Show>
+        </p>
       </div>
-      <p class="figure-hint">
-        Drag him to turn him{at().whole ? "." : ", and up or down to see the rest of him."}
-        <Show when={ahead()}> This is the model that's there now: load it again and he wears it.</Show>
-        <Show when={stiff()}>{(why) => <> He can't do his animations in this model: {why()}</>}</Show>
-      </p>
-    </div>
+      <Advanced id="model">
+        <Row
+          title="Hard poses"
+          desc="Each bends what is hard to make, so a crease or a tear in a model shows. He never takes one on the desktop. Standing, above, ends it."
+        >
+          <Segmented
+            ariaLabel="Hard poses"
+            options={HARD.map((p) => ({ value: p.id, label: p.label }))}
+            value={pose()}
+            disabled={!shown()}
+            onChange={setPose}
+          />
+        </Row>
+        <Row
+          title="A model kept elsewhere"
+          desc={"avatar.vrmPath in settings.json, beside his logs, names its file in place of the one in his folder. Quit Fritz before you change it, or the change is lost. In the path, each \\ is written twice."}
+        />
+      </Advanced>
+    </>
   );
 }

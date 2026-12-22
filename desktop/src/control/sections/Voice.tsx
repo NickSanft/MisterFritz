@@ -64,7 +64,7 @@ export function Voice(props: VoiceProps & { /** null where Fritz runs no brain. 
     <Section
       id="voice"
       line="His voice"
-      desc="Kokoro speaks for him on this PC, with espeak-ng and ONNX Runtime."
+      desc="He speaks with a voice made on this PC."
     >
       <FetchHisVoice {...props} />
       <Show when={props.hearing}>{(hearing) => <LetHimHear {...hearing()} />}</Show>

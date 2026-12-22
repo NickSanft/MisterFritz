@@ -248,6 +248,33 @@ describe("the control window", () => {
     expect(asked("mouse_hook_status").length).toBe(before + 2);
   });
 
+  it("says on Clicks on him that it doesn't work, not under Advanced alone (plan 22, R21)", async () => {
+    const view = render(() => <App />);
+    await waitFor(() => expect(view.getByText("Out: he's hidden.").closest("details")).not.toBeNull());
+    expect(view.getByRole("switch", { name: "Record which app has the keyboard" }).closest("details")).not.toBeNull();
+    const row = () => view.getByRole("switch", { name: "Clicks on him" }).closest(".row")!;
+    expect(row().querySelector("[role=alert]")).toBeNull();
+    emit("hook:status", { ...HOOK_IN, panicked: true });
+    await waitFor(() => expect(row().querySelector("[role=alert]")).toHaveTextContent("This stopped working"));
+    emit("hook:status", HOOK_IN);
+    await waitFor(() => expect(row().querySelector("[role=alert]")).toBeNull());
+  });
+
+  /** Whoever installed him never has to know what his parts are called. */
+  it("says nothing in a developer's words outside Advanced, for a brain Fritz runs (plan 22, R21)", async () => {
+    answers.brain_host_status = () => fixture.brainHostSamples.running;
+    answers.setup_status = () => fixture.setupSamples.fresh;
+    const view = render(() => <App />);
+    await waitFor(() => expect(view.container.querySelector("section#data details")).not.toBeNull());
+    const page = view.container.cloneNode(true) as HTMLElement;
+    for (const fold of page.querySelectorAll("details")) fold.remove();
+    const words = /[A-Z]{3,}_[A-Z]+|\.env\b|settings\.json|vrmPath|Spike|hook|espeak|ONNX|workspace-mcp|foreground\.log|README|\btoken/;
+    for (const row of page.querySelectorAll(".row, .section-desc, .section-line, .figure")) expect(row.textContent).not.toMatch(words);
+    expect([...view.container.querySelectorAll("details > summary[aria-label]")].map((s) => s.getAttribute("aria-label"))).toEqual([
+      "Advanced, Model", "Advanced, Brain", "Advanced, Documents & data", "Advanced, Diagnostics",
+    ]);
+  });
+
   it("an answer read before the shell's word can't undo it", async () => {
     let answer: (v: unknown) => void = () => {};
     answers.mouse_hook_status = () => new Promise((r) => (answer = r));
@@ -735,7 +762,7 @@ describe("the first run in the control window", () => {
     answers.set_token = () => null;
     const view = render(() => <App />);
     await waitFor(() => expect(wizard(view)).not.toBeNull());
-    const token = view.getByLabelText("His token") as HTMLInputElement;
+    const token = view.getByLabelText("His brain's access code") as HTMLInputElement;
     token.focus();
     fireEvent.input(token, { target: { value: "t0k-pasted" } });
     // Pressing Continue takes the focus from the field first.
@@ -750,21 +777,21 @@ describe("the first run in the control window", () => {
     answers.control_opening = () => "wizard";
     answers.get_token_present = () => false;
     answers.set_token = () => {
-      throw "The token has a space in it.";
+      throw "The access code has a space in it.";
     };
     const view = render(() => <App />);
     await waitFor(() => expect(wizard(view)).not.toBeNull());
-    const token = view.getByLabelText("His token") as HTMLInputElement;
+    const token = view.getByLabelText("His brain's access code") as HTMLInputElement;
     token.focus();
     fireEvent.input(token, { target: { value: "abc 123" } });
     // Alt-Tab: the field loses the focus to no element of the page.
     fireEvent.blur(token, { relatedTarget: null });
-    await waitFor(() => expect(view.container.querySelector(".problem")).toHaveTextContent("The token has a space in it."));
+    await waitFor(() => expect(view.container.querySelector(".problem")).toHaveTextContent("The access code has a space in it."));
     const before = asked("get_settings").length;
     window.dispatchEvent(new Event("focus"));
     await waitFor(() => expect(asked("get_settings").length).toBe(before + 1));
     await new Promise((r) => setTimeout(r, 0));
-    expect(view.container.querySelector(".problem")).toHaveTextContent("Couldn't save the token: The token has a space in it.");
+    expect(view.container.querySelector(".problem")).toHaveTextContent("Couldn't save the access code: The access code has a space in it.");
   });
 
   it("its look step opens his folder and loads his model, as Settings' Model rows do", async () => {
@@ -831,7 +858,7 @@ describe("the first run in the control window", () => {
     emit(fixture.events.brainHost, fixture.brainHostSamples.none);
     await waitFor(() => expect(said()).toContain("Agenda, Inbox: nothing from Google yet."));
     emit(fixture.events.widgetStates, { fed: ["clock"], heard: [] });
-    await waitFor(() => expect(said()).toContain("Weather: needs a place, in his brain's .env."));
+    await waitFor(() => expect(said()).toContain("Weather: needs a place, in his brain's own settings file."));
   });
 
   it("asks how the study's cards stand, and hears it as that changes", async () => {
@@ -1337,6 +1364,8 @@ describe("the first run in the control window", () => {
     const fold = view.container.querySelector<HTMLDetailsElement>("section#about details")!;
     expect(fold.open).toBe(false);
     expect(fold.querySelector("summary")).toHaveTextContent("Credits and licences");
+    // What he speaks and reads Google with, which no row names.
+    expect(fold).toHaveTextContent(/Kokoro, espeak-ng and ONNX Runtime, and reads Google with workspace-mcp/);
     expect(fold).toHaveTextContent(/Open-Meteo\.com \(CC BY 4\.0\).*GeoNames/);
     expect(fold).toHaveTextContent(/DivoraVoiceMod \(MIT.*SIL Open Font License.*LICENSES\.txt/);
     // Whether there is a newer version comes before all of it.

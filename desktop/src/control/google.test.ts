@@ -108,11 +108,11 @@ describe("Settings › Google's wire", () => {
     const { none, fetching, failed, here } = fixture.googlePartsSamples;
     expect(googlePartsLine(null)).toBe("Not known yet.");
     expect(googlePartsLine(none)).toBe(
-      "Not here yet. He reads Google with workspace-mcp, which isn't in his installer. Fetching them takes about 44.7 MB from PyPI, once, and each is checked before it is kept.",
+      "Not here yet. What he reads Google with isn't in his installer. Fetching them takes about 44.7 MB from PyPI, once, and each is checked before it is kept.",
     );
     expect(googlePartsLine(failed)).toMatch(/ about 0\.6 MB /);
     expect(googlePartsLine(fetching)).toBe("Fetching workspace_mcp-2.8.0-py3-none-any.whl: 44.0 MB of 44.7 MB.");
-    expect(googlePartsLine(here)).toBe("Here: workspace-mcp, and all it needs. He takes them up as he next starts.");
+    expect(googlePartsLine(here)).toBe("Here. He takes them up as he next starts.");
     expect(googlePartsLine({ ...failed, size: 0 })).toMatch(/ They are fetched already, and have only to be unpacked\.$/);
   });
 });

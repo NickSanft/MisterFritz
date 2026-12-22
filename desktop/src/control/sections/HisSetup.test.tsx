@@ -145,6 +145,9 @@ describe("Settings › Documents & data", () => {
     const { button, go } = mount();
     const way = button("Settings › Brain");
     expect(way.closest(".row")!.querySelector(".row-title")).toHaveTextContent("His settings file");
+    // It is for whoever looks after him: under Advanced (plan 22, R21).
+    expect(way.closest("details")!.querySelector("summary")).toHaveAccessibleName("Advanced, Documents & data");
+    expect(button("Open his panel").closest("details")).toBeNull();
     fireEvent.click(way);
     expect(go.mock.calls).toEqual([["brain"]]);
   });

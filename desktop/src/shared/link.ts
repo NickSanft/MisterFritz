@@ -85,17 +85,19 @@ export interface ConnectionLines {
 
 /** Whether he connects, from what the avatar's page last reported. `url`
  * is the brain's address in the settings; `tokenPresent` is null until the
- * shell has said. */
+ * shell has said. A brain Fritz runs (`hosted`) has nothing of these for
+ * the owner to look up. */
 export function connectionLines(
   s: LinkStatus | null,
   avatar: AvatarStatus | null,
   tokenPresent: boolean | null,
   url: string,
+  hosted = false,
 ): ConnectionLines {
   if (tokenPresent === false) {
     return {
-      title: "He needs his brain's token",
-      detail: "Paste COMPANION_TOKEN from the brain's .env, then press Connect.",
+      title: "He needs his brain's access code",
+      detail: "Paste it above, then press Connect.",
       tone: "warn",
     };
   }
@@ -118,7 +120,7 @@ export function connectionLines(
       if (s.reason === "full") {
         return {
           title: "His brain has all the desks it allows",
-          detail: `COMPANION_MAX_CLIENTS desks are connected to it already. ${wait}`,
+          detail: `As many as it takes are connected to it already${hosted ? "." : ": Advanced, below, says what sets how many."} ${wait}`,
           tone: "warn",
         };
       }
@@ -129,14 +131,16 @@ export function connectionLines(
       // its /companion route is off.
       return {
         title: "Can't reach his brain",
-        detail: `Nothing answers at ${url}: is the brain running, with COMPANION_ENABLED on? ${wait}`,
+        detail: hosted
+          ? `Nothing answers at ${url}. ${wait}`
+          : `Nothing answers at ${url}: is the brain running, and set to let desks in? Advanced, below, says what lets them in. ${wait}`,
         tone: "warn",
       };
     case "refused":
       if (s.reason === "token") {
         return {
-          title: "His brain refused the token",
-          detail: "Paste COMPANION_TOKEN from the brain's .env again, then Connect.",
+          title: "His brain refused the access code",
+          detail: "Copy COMPANION_TOKEN from the brain's .env again, paste it above, then press Connect.",
           tone: "bad",
         };
       }
