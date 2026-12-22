@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EDGE, GAP, HIDDEN, type Envelope } from "./bubble";
 import {
-  COUNT_AFTER_S, LISTENING, NOTHING_TO_SAY, SIGN_SIZE, THINKING, bubbleText, counting, createBubble, signAt, thinkingFor,
+  COUNT_AFTER_S, LISTENING, NOTHING_TO_SAY, SIGN_SIZE, THINKING, bubbleText, counting, createBubble, picturesNote, signAt, thinkingFor,
 } from "./BubbleView";
 import { INITIAL, type TurnView } from "./state";
 
@@ -85,10 +85,19 @@ describe("what the bubble shows of a turn", () => {
     // Plan 22, R13: gathered, they say so; one alone doesn't.
     expect(bubbleText(turn({ ...reminder, gathered: 3 })).note).toBe("While you were away");
     expect(bubbleText(turn({ ...reminder, gathered: 1 })).note).toBeNull();
-    expect(bubbleText(turn({ pictures: 1 })).note).toBe("1 picture came with this; the bubble can't show it yet");
-    expect(bubbleText(turn({ pictures: 3, interrupted: true })).note).toBe(
-      "Interrupted · 3 pictures came with this; the bubble can't show them yet",
-    );
+    // Plan 22, R33: that they came, then where they were kept.
+    expect(bubbleText(turn({ pictures: 1 })).note).toBe("1 picture came with this");
+    expect(bubbleText(turn({ pictures: 1, kept: 1 })).note).toBe("1 picture, kept in Pictures › Mister Fritz");
+    expect(bubbleText(turn({ pictures: 3, interrupted: true, kept: 3 })).note).toBe("Interrupted · 3 pictures, kept in Pictures › Mister Fritz");
+  });
+
+  it("says how many of his pictures were kept, and where", () => {
+    expect(picturesNote(1, null)).toBe("1 picture came with this");
+    expect(picturesNote(2, null)).toBe("2 pictures came with this");
+    expect(picturesNote(2, 2)).toBe("2 pictures, kept in Pictures › Mister Fritz");
+    expect(picturesNote(3, 1)).toBe("3 pictures; 1 kept in Pictures › Mister Fritz");
+    expect(picturesNote(1, 0)).toBe("1 picture came with this, but it couldn't be kept");
+    expect(picturesNote(4, 0)).toBe("4 pictures came with this, but they couldn't be kept");
   });
 });
 

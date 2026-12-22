@@ -32,6 +32,7 @@
  */
 import { EDGE, GAP, layout, plainText, type Envelope } from "./bubble";
 import type { MeterView } from "./meter";
+import { PICTURES_PLACE } from "./pictures";
 import type { TurnView } from "./state";
 
 /** What the bubble shows, worked out from the turn (pure, for the tests). */
@@ -64,6 +65,16 @@ export function thinkingFor(v: TurnView, waitedMs: number | null): number | null
   return s >= COUNT_AFTER_S ? s : null;
 }
 
+/** What his note says of a turn's pictures (plan 22, R33): that they came,
+ * until the shell has said how many it kept in Pictures › Mister Fritz. */
+export function picturesNote(pictures: number, kept: number | null): string {
+  const n = pictures === 1 ? "1 picture" : `${pictures} pictures`;
+  if (kept === null) return `${n} came with this`;
+  if (kept >= pictures) return `${n}, kept in ${PICTURES_PLACE}`;
+  if (kept > 0) return `${n}; ${kept} kept in ${PICTURES_PLACE}`;
+  return pictures === 1 ? "1 picture came with this, but it couldn't be kept" : `${n} came with this, but they couldn't be kept`;
+}
+
 /** Shown while push-to-talk is held and he listens. */
 export const LISTENING = "Listening…";
 
@@ -78,8 +89,7 @@ export function bubbleText(v: TurnView, count: number | null = null): BubbleText
   if (v.gathered > 1) notes.push("While you were away");
   if (v.late !== null) notes.push(`A reminder from ${v.late}`);
   if (v.interrupted) notes.push("Interrupted");
-  if (v.pictures === 1) notes.push("1 picture came with this; the bubble can't show it yet");
-  else if (v.pictures > 1) notes.push(`${v.pictures} pictures came with this; the bubble can't show them yet`);
+  if (v.pictures > 0) notes.push(picturesNote(v.pictures, v.kept));
   const note = notes.length ? notes.join(" · ") : null;
   let body = reply;
   if (reply.trim() === "") {

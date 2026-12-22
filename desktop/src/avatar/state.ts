@@ -66,6 +66,9 @@ export interface TurnView {
   progress: string | null;
   apology: string | null;
   pictures: number;
+  /** How many of them the shell kept in Pictures › Mister Fritz (plan 22,
+   * R33), once it has said; null until then. */
+  kept: number | null;
   interrupted: boolean;
   /** What the brain heard the owner say, for a spoken turn (its `stt`). */
   heard: string | null;
@@ -97,7 +100,8 @@ export type TurnEvent =
   | { kind: "unheard"; why: string; press?: number }
   | ({ kind: "reminder" } & Given)
   | { kind: "tour"; turnId: string; text: string }
-  | { kind: "dismissed" };
+  | { kind: "dismissed" }
+  | { kind: "kept"; turnId: string; kept: number };
 
 /** A turn the page made itself, not the brain's: no frame's id is ever
  * one, since the brain's are UUIDs. A press's listening turn, a notice of
@@ -121,6 +125,7 @@ export const INITIAL: TurnView = Object.freeze({
   progress: null,
   apology: null,
   pictures: 0,
+  kept: null,
   interrupted: false,
   heard: null,
   asked: null,
@@ -142,7 +147,7 @@ export const LOST_APOLOGY =
 export const INTERRUPTED_MARK = " [interrupted]";
 
 /** The fields the bubble shows: a change to any of them is a new revision. */
-const SHOWN = ["turnId", "reply", "progress", "apology", "pictures", "interrupted", "heard", "ended"] as const;
+const SHOWN = ["turnId", "reply", "progress", "apology", "pictures", "kept", "interrupted", "heard", "ended"] as const;
 
 function next(v: TurnView, change: Partial<TurnView>): TurnView {
   const out = { ...v, ...change };
@@ -206,6 +211,10 @@ export function reduce(v: TurnView, e: TurnEvent): TurnView {
     case "dismissed":
       if (v.ended || pressOf(v.turnId) !== null) return v;
       return next(v, { progress: null, act: null, phase: "idle", ended: true });
+    case "kept":
+      // Its own turn's, once it has pictures; another's is no matter.
+      if (e.turnId !== v.turnId || v.pictures === 0) return v;
+      return next(v, { kept: Math.max(0, Math.min(v.pictures, e.kept)) });
     case "frame":
       return frame(v, e.frame);
   }

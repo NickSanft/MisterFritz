@@ -42,6 +42,7 @@ mod non_rude;
 mod overlay_machine;
 mod overlay_windows;
 mod popup;
+mod pictures;
 mod power;
 mod prompt;
 mod region;
@@ -1305,6 +1306,19 @@ async fn hotkeys_bound() -> std::collections::BTreeMap<&'static str, Option<Stri
 #[tauri::command]
 async fn mouse_hook_status() -> hook::HookStatus {
     hook::status()
+}
+
+/// A turn's pictures, as the brain sent them, kept in Pictures › Mister
+/// Fritz (plan 22, R33), named by `stamp`, the time his page heard them.
+/// His alone. Open his last picture goes on once one is kept.
+#[tauri::command]
+async fn avatar_pictures(app: AppHandle, webview: tauri::Webview, stamp: String, images: Vec<String>) -> Result<pictures::Kept, String> {
+    from_the_avatar(webview.label())?;
+    let kept = waiting(move || pictures::save(&stamp, &images)).await?;
+    if kept.kept > 0 {
+        tray::picture_kept(&app, true);
+    }
+    Ok(kept)
 }
 
 /// Whether the owner is away: for his page as it starts, after the last
@@ -2575,6 +2589,7 @@ pub fn run() {
             mouse_hook_status,
             power_display,
             avatar_away,
+            avatar_pictures,
             wallpaper_covered,
             wallpaper_fritz,
             wallpaper_screen,
@@ -3784,6 +3799,7 @@ mod tests {
             ("avatar_tour_gone", "from_the_avatar"),
             ("avatar_said", "from_the_avatar"),
             ("avatar_away", "from_the_avatar"),
+            ("avatar_pictures", "from_the_avatar"),
             ("said_now", "from_the_said"),
             ("said_open", "from_the_said"),
             ("said_close", "from_the_said"),
@@ -3813,6 +3829,22 @@ mod tests {
         let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
         assert!(body.contains("from_the_said(webview.label())?;\n    let url = said::link(&url)?;\n    waiting(move || setup::open(url.as_str())).await"), "{body}");
         assert_eq!(src[..src.find("#[cfg(test)]").unwrap()].matches("said::link(").count(), 1, "said_open's alone");
+    }
+
+    /// His pictures (plan 22, R33): his window's alone, kept off the async
+    /// thread, and Open his last picture turned on only once one is kept.
+    #[test]
+    fn his_pictures_are_his_windows_to_keep() {
+        let src = include_str!("lib.rs").replace("\r\n", "\n");
+        let at = src.find("async fn avatar_pictures(").unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(
+            body.contains(
+                "from_the_avatar(webview.label())?;\n    let kept = waiting(move || pictures::save(&stamp, &images)).await?;\n    \
+                 if kept.kept > 0 {\n        tray::picture_kept(&app, true);\n    }\n    Ok(kept)"
+            ),
+            "{body}"
+        );
     }
 
     /// The pretend say is read only where the build says debug: the one

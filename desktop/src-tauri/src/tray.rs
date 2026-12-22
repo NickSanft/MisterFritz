@@ -50,6 +50,8 @@ const NEVER_MIND: &str = "never_mind";
 const NEVER_MIND_LABEL: &str = "Never mind";
 const SAID: &str = "said";
 const SAID_LABEL: &str = "What he said…";
+const PICTURE: &str = "picture";
+const PICTURE_LABEL: &str = "Open his last picture";
 const MUTE: &str = "mute";
 const MUTE_LABEL: &str = "Microphone off";
 const UPDATE: &str = "update";
@@ -174,6 +176,27 @@ fn build_said(app: &AppHandle) -> tauri::Result<Said> {
     Ok(Said { item: MenuItemBuilder::with_id(SAID, SAID_LABEL).build(app)? })
 }
 
+/// Open his last picture, built once and held by every rebuilt menu (plan
+/// 22, R33): off until Pictures › Mister Fritz is found to hold a picture
+/// of his, which is looked for off the main thread, as the folder may be
+/// large or far away (OneDrive's, or a share).
+struct Picture {
+    item: MenuItem<Wry>,
+}
+
+fn build_picture(app: &AppHandle) -> tauri::Result<Picture> {
+    Ok(Picture { item: MenuItemBuilder::with_id(PICTURE, PICTURE_LABEL).enabled(false).build(app)? })
+}
+
+/// Open his last picture on (a picture is kept, or there is one) or off.
+pub fn picture_kept(app: &AppHandle, on: bool) {
+    if let Some(picture) = app.try_state::<Picture>() {
+        if let Err(e) = picture.item.set_enabled(on) {
+            tracing::warn!(error = %e, on, "couldn't turn the tray's Open his last picture on or off");
+        }
+    }
+}
+
 /// Never mind on (something to stop) or off.
 pub fn stoppable(app: &AppHandle, on: bool) {
     if let Some(hush) = app.try_state::<Hush>() {
@@ -291,6 +314,9 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         if let Some(said) = app.try_state::<Said>() {
             m = m.item(&said.item);
         }
+        if let Some(picture) = app.try_state::<Picture>() {
+            m = m.item(&picture.item);
+        }
         m = m.item(&ask.after);
     }
     m = m.text(sh_id, sh_label);
@@ -321,6 +347,9 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     app.manage(build_ask(app)?);
     app.manage(build_hush(app)?);
     app.manage(build_said(app)?);
+    app.manage(build_picture(app)?);
+    let h = app.clone();
+    std::thread::spawn(move || picture_kept(&h, crate::pictures::last().is_some()));
     app.manage(build_mute(app)?);
     app.manage(build_look(app)?);
     let held = menu(app)?;
@@ -439,6 +468,18 @@ fn on_menu_item(app: &AppHandle, id: &str) {
             crate::said::open(app);
             return;
         }
+        // Opened off this thread, as Windows may take a moment; if there is
+        // none any more (the owner moved them), the item goes off.
+        PICTURE => {
+            let app = app.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = crate::pictures::open_last() {
+                    tracing::warn!(error = %e, "couldn't open his last picture");
+                    picture_kept(&app, crate::pictures::last().is_some());
+                }
+            });
+            return;
+        }
         // The other of what its tick showed, which is the setting; the tick
         // is put back where the setting says once it has changed. Nothing
         // else in the menu follows it: no rebuild.
@@ -474,8 +515,8 @@ fn on_menu_item(app: &AppHandle, id: &str) {
 mod tests {
     use super::{
         appearance, appearance_change, follows, items, ACCENTS, ARRANGE, ASK, ASK_LABEL, HIDE, LIGHT, LOGS,
-        MOODS, MOTIONS, MUTE, MUTE_LABEL, NEVER_MIND, NEVER_MIND_LABEL, QUIT, SAID, SAID_LABEL, SETTINGS, SHOW, TRAY_ID,
-        UPDATE,
+        MOODS, MOTIONS, MUTE, MUTE_LABEL, NEVER_MIND, NEVER_MIND_LABEL, PICTURE, PICTURE_LABEL, QUIT, SAID, SAID_LABEL,
+        SETTINGS, SHOW, TRAY_ID, UPDATE,
     };
     use crate::overlay_machine::{TRAY_LOCK_ID, TRAY_LOCK_LABEL};
     use crate::settings::{self, Theme};
@@ -606,7 +647,7 @@ mod tests {
     /// another item, or another's for one of them.
     #[test]
     fn every_menu_id_is_unique() {
-        let mut ids: Vec<&str> = vec![ASK, SHOW, HIDE, ARRANGE, TRAY_LOCK_ID, NEVER_MIND, SAID, MUTE, UPDATE, SETTINGS, LOGS, QUIT, TRAY_ID];
+        let mut ids: Vec<&str> = vec![ASK, SHOW, HIDE, ARRANGE, TRAY_LOCK_ID, NEVER_MIND, SAID, PICTURE, MUTE, UPDATE, SETTINGS, LOGS, QUIT, TRAY_ID];
         ids.extend(appearance(&Theme::default()).iter().flatten().map(|i| i.id));
         let n = ids.len();
         ids.sort_unstable();
@@ -724,7 +765,7 @@ mod tests {
         let held = menu.find("m = m.item(&hush.item);").expect("held, appended");
         assert!(menu.find("m = m.item(&ask.item);").unwrap() < held, "after Ask Fritz…");
         assert!(held < menu.find("m = m.item(&ask.after);").unwrap(), "before its separator");
-        assert_eq!(code.matches("set_enabled(").count(), 1, "only stoppable turns it on or off");
+        assert_eq!(code.matches("hush.item.set_enabled(").count(), 1, "only stoppable turns it on or off");
         assert!(body("pub fn stoppable(").contains("hush.item.set_enabled(on)"));
         let at = src.find("fn on_menu_item(").unwrap();
         let f = &src[at..at + src[at..].find("\n}\n").unwrap()];
@@ -758,6 +799,43 @@ mod tests {
         assert!(f.contains("        SAID => {\n            crate::said::open(app);\n            return;\n        }"), "{f}");
         assert!(super::closes_wait(SAID), "a choice: a prompt waiting for a click closes");
         assert_eq!(SAID_LABEL, "What he said…");
+    }
+
+    /// Open his last picture (plan 22, R33) is built once, off, and turned
+    /// on off the main thread if there is a picture; held after What he
+    /// said…; a click opens it off the menu's thread, rebuilds nothing, and
+    /// turns it off if there is none any more.
+    #[test]
+    fn open_his_last_picture_is_built_once_and_held_under_what_he_said() {
+        let src = include_str!("tray.rs").replace("\r\n", "\n");
+        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        let body = |sig: &str| {
+            let at = code.find(sig).unwrap_or_else(|| panic!("no {sig}"));
+            &code[at..at + code[at..].find("\n}\n").unwrap()]
+        };
+        assert_eq!(code.matches("MenuItemBuilder::with_id(PICTURE").count(), 1);
+        assert!(body("fn build_picture(").contains("MenuItemBuilder::with_id(PICTURE, PICTURE_LABEL).enabled(false).build(app)?"));
+        assert_eq!(code.matches("build_picture(").count(), 2, "its definition, and the one call, in build");
+        let build = body("pub fn build(");
+        assert!(build.find("app.manage(build_picture(app)?);").unwrap() < build.find("let held = menu(app)?;").unwrap());
+        let looked = build
+            .find("app.manage(build_picture(app)?);\n    let h = app.clone();\n    std::thread::spawn(move || picture_kept(&h, crate::pictures::last().is_some()));")
+            .expect("looked for off the main thread, once it is held");
+        assert!(looked < build.find("let held = menu(app)?;").unwrap());
+        let menu = body("fn menu(");
+        let held = menu.find("m = m.item(&picture.item);").expect("held, appended");
+        assert!(menu.find("m = m.item(&said.item);").unwrap() < held, "after What he said…");
+        assert!(held < menu.find("m = m.item(&ask.after);").unwrap(), "before Ask's separator");
+        assert!(body("pub fn picture_kept(").contains("picture.item.set_enabled(on)"));
+        let at = src.find("fn on_menu_item(").unwrap();
+        let f = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        let arm = &f[f.find("        PICTURE => {").expect("its arm")..];
+        let arm = &arm[..arm.find("\n        }\n").unwrap()];
+        assert!(arm.contains("std::thread::spawn(move || {\n                if let Err(e) = crate::pictures::open_last() {"), "{arm}");
+        assert!(arm.contains("picture_kept(&app, crate::pictures::last().is_some());"), "{arm}");
+        assert!(arm.trim_end().ends_with("return;"), "no rebuild: {arm}");
+        assert!(super::closes_wait(PICTURE));
+        assert_eq!(PICTURE_LABEL, "Open his last picture");
     }
 
     /// Microphone off is built once, at the tray's build, ticked as the

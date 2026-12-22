@@ -233,6 +233,22 @@ describe("the turn the bubble shows", () => {
     expect(JSON.stringify(v)).not.toContain("base64");
   });
 
+  /** Plan 22, R33: how many the shell kept, for the note: its own turn's
+   * only, never more than came, and anew for each turn. */
+  it("keeps how many of its pictures the shell kept", () => {
+    const v = run(asked("t1"), done("t1", "Here.", { images: ["a", "b"] }));
+    expect(v.kept).toBeNull();
+    const kept = reduce(v, { kind: "kept", turnId: "t1", kept: 2 });
+    expect(kept.kept).toBe(2);
+    expect(kept.revision, "the note changes").toBe(v.revision + 1);
+    expect(reduce(v, { kind: "kept", turnId: "t1", kept: 9 }).kept, "no more than came").toBe(2);
+    expect(reduce(v, { kind: "kept", turnId: "t1", kept: -1 }).kept).toBe(0);
+    expect(reduce(v, { kind: "kept", turnId: "t0", kept: 1 }), "another turn's").toBe(v);
+    const none = run(asked("t2"), done("t2", "No pictures."));
+    expect(reduce(none, { kind: "kept", turnId: "t2", kept: 0 }), "a turn with none").toBe(none);
+    expect(reduce(kept, asked("t3")).kept, "a new turn").toBeNull();
+  });
+
   it("ends a failed turn with his apology, its backticks taken off, the reply so far kept", () => {
     const v = run(asked("t1"), token("t1", "Let me see"), progress("t1", "🔎"),
       error("t1", "I'm afraid something went wrong, sir. (ref `ab12cd34`)"), state("t1", "idle"));

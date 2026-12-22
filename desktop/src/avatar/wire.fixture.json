@@ -580,6 +580,13 @@
       "name": "avatar_away",
       "args": []
     },
+    "avatarPictures": {
+      "name": "avatar_pictures",
+      "args": [
+        "stamp",
+        "images"
+      ]
+    },
     "powerDisplay": {
       "name": "power_display",
       "args": []

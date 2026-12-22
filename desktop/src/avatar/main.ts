@@ -149,6 +149,7 @@ import { watchMuted } from "./muted";
 import { LevelMeter } from "./meter";
 import { REMINDER_HOLD_MS, Reminders } from "./reminders";
 import { AWAY_EVENT, fetchAway, parseAway } from "./away";
+import { keepPictures } from "./pictures";
 import { SaidSender, reminderReport, reportsFor } from "./said";
 import { INITIAL, cancelFirst, isReminder, pressOf, reduce, type TurnEvent, type TurnView } from "./state";
 import { loadAs, shipped, wear } from "./wear";
@@ -406,6 +407,12 @@ for (const type of ["state", "token", "progress", "done", "error", "stt", "mood"
     if (!ofHushed(frame)) apply({ kind: "frame", frame });
   });
 }
+// His pictures, kept in Pictures › Mister Fritz (R33), whichever turn they
+// came with; his note says so once the shell has, for the turn shown.
+companion.on("done", (frame) => {
+  if (ofHushed(frame) || frame.images.length === 0) return;
+  void keepPictures(frame.images).then((kept) => apply({ kind: "kept", turnId: frame.turn_id, kept }));
+});
 companion.on("reminder", (frame) => {
   reminders.hear(frame.schedule_id, frame.text);
   // Kept as it came, shown or not (R3).

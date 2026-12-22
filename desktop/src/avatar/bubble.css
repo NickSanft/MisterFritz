@@ -192,7 +192,7 @@
   flex: none;
 }
 
-/* Interrupted, or pictures it can't show yet. */
+/* Interrupted, a reminder's time, or where his pictures were kept. */
 .bubble-note {
   display: none;
   font: 500 var(--t-xs) / 1.4 var(--font-ui);

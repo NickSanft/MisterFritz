@@ -31,6 +31,8 @@ opens it):
 
 A brain he runs himself keeps its things apart, in
 `%LOCALAPPDATA%\com.divora.fritz\brain\` (*The brain he runs himself*).
+The pictures he conjures go to a *Mister Fritz* folder in your Pictures
+(*His speech bubble*).
 
 The hotkeys are `hotkeys.arrange` (Ctrl+Alt+A), `hotkeys.park`
 (Ctrl+Alt+H), `hotkeys.prompt` (Ctrl+Alt+F) and push-to-talk's
@@ -800,8 +802,18 @@ menu, or Esc in an empty box), or a reminder takes its place. A change
 counts at once, for a bubble already up too, but the tour's lines keep
 their own pace. While words are kept up he keeps to them, as while the
 cursor is over him: his habits wait (plan 22, R14). A turn that fails shows his apology; asking again while he answers
-stops the first reply. Pictures aren't shown in the bubble yet: it says
-how many came. With no motion, the bubble only fades in and out, and he
+stops the first reply. Pictures aren't shown in the bubble yet. Each one he
+conjures is kept in a *Mister Fritz* folder in your Pictures (wherever
+Windows keeps Pictures, OneDrive's included), named by when it came ("Fritz
+2026-12-22 15.04.05.png"), never over a file there, and the bubble's note
+says so: "1 picture, kept in Pictures › Mister Fritz". His menu's *Open his
+last picture*, under *What he said…*, opens the newest picture in that
+folder in your picture viewer. It is greyed out until there is one (it
+looks as the app starts, and turns on as he keeps one); if you empty the
+folder, choosing it finds nothing and greys it again.
+Only a PNG, JPEG, GIF or WebP the brain sent, of 8 MiB or less and whose
+bytes are that kind, is kept, eight to a reply at most
+(`src-tauri/src/pictures.rs`, plan 22, R33). With no motion, the bubble only fades in and out, and he
 doesn't glance or tilt. While he is hidden (the tray, the hotkey, or a
 fullscreen app on his monitor) the bubble waits, so a reply that came
 meanwhile is there to read when he is back.

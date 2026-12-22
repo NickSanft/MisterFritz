@@ -55,6 +55,10 @@ describe("what his page reports", () => {
     expect(said).toEqual([
       turn({ asked: "What's on today?", reply: "Two things, sir.", notices: ["Looking at your calendar", "Reading your inbox"], pictures: 1 }),
     ]);
+    // How many were kept (R33) changes the note, not what he said.
+    const after = play([asked("t2"), done("t2", "One.", { images: ["a.png"] }), { kind: "kept", turnId: "t2", kept: 1 }]);
+    expect(after.view.kept).toBe(1);
+    expect(after.said).toHaveLength(1);
   });
 
   it("says nothing until it ends, nor twice", () => {
