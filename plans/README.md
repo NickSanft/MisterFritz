@@ -48,6 +48,8 @@ This file is the integration layer: what to build once, what collides with what,
 
 [21. Achievements, and the rest of what GW2 Efficiency shows](21-gw2-achievements.md) — how GW2 Efficiency shows more of an account. It uses the same public, read-only API, calls more of it, reads stored keys on a schedule for history, keeps its own copy of the public data, and counts across its users. The plan brings Fritz achievements (one, a category, the nearest to done, the total of points), today's and this week's progress, seven more unlocks, and the trading post, all through local indexes and under plan 15's gate. History is only if chosen. Slices A1–A6, started 19 December 2026 with every default taken. Decisions 62–64 proposed.
 
+[26. Lighter: what Fritz costs this PC](26-efficiency.md) — research into the brain's and the desk's use of memory, CPU and GPU, from Ollama's logs, the brain run against a stand-in and the desk's pages measured in Edge. No growing leak was found. The plan caps the RAM Ollama's model server keeps (17.6 GiB at its worst) and lets the models go when Fritz stops, puts what changes last in the prompt so each message isn't read whole again, draws the study scene in two canvases and not at all under a maximised window, tries Gemma for pictures in place of llava, and lets go of his voice, his hearing and Settings' second Fritz when they are idle. Slices E0–E7, written 22 December 2026, not started; five questions, each with a default. Decisions 74–78 proposed.
+
 ---
 
 ## A discovery that reframes item 1
