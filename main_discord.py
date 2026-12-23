@@ -45,8 +45,9 @@ import relay_router
 import relay_service
 import relay_store
 from scheduler import ScheduleManager
+import speech
 # stt is safe at module level: it imports pydub (core) and defers the Whisper
-# model itself. tts is NOT — see the deferred import in on_ready.
+# model itself. tts is NOT — see speech.Xtts, which imports it.
 from stt import transcribe as _whisper_transcribe
 import workspace_store
 
@@ -334,7 +335,6 @@ client = make_client()
 # form submissions.
 relay_router.install(client)
 
-sayer = None
 schedule_manager = None
 _schedules_started = False
 _models_prewarmed = False
@@ -367,7 +367,7 @@ def start_what_needs_no_discord() -> None:
 
 @client.event
 async def on_ready():
-    global sayer, _schedules_started
+    global _schedules_started
     relay_router.ensure_installed(client)
     # The relay tool's way onto this loop (relay_service), whether or not it
     # is switched on: mister_fritz offers it only then.
@@ -375,47 +375,11 @@ async def on_ready():
     # No `loop` binding needed here any more — run_blocking gets its own.
     # on_message still binds one, for run_coroutine_threadsafe in the
     # streaming/progress callbacks; do not remove that one.
-    if sayer is None:
-        # Both the import AND the construction go into the worker thread.
-        #
-        # Deferring the import off module scope keeps the [voice] extra
-        # optional, but running it here would still execute tts's module body —
-        # torch plus TTS.api, ~17s measured — on the event loop. That is long
-        # enough to trip discord.py's "heartbeat blocked for more than 10
-        # seconds" warning on every boot with [voice] installed. Absent the
-        # extra, /voice reports itself unavailable and everything else works.
-        def _load_tts():
-            from tts import TTSEngine
-            return TTSEngine()
-
-        logger.info("Loading TTS engine...")
-        try:
-            sayer = await run_blocking(_load_tts)
-        except ImportError as e:
-            logger.warning(
-                "TTS unavailable (%s). /voice is disabled; install the [voice] "
-                "extra to enable it.", e,
-            )
-        except Exception:
-            # The extra is installed but the engine will not come up: a failed
-            # download of the ~2GB XTTS weights, a CUDA OOM, a corrupt model
-            # cache, a device string this build does not support. TTSEngine
-            # logs and re-raises every one of those, and none is an ImportError.
-            #
-            # Letting it escape costs the whole boot, not just /voice. Every
-            # line below this block would be skipped: no scheduler, no relay
-            # housekeeping, no admin panel, no pre-warm, and - the one that
-            # looks like a different bug entirely - no add_cog, so the bot
-            # logs in and sits there with no slash commands and nothing in the
-            # log to connect the two. /voice reporting itself unavailable is
-            # the better failure, and the one README.md:157 promises.
-            logger.exception(
-                "TTS failed to load, so /voice is disabled. Everything else "
-                "starts normally; reinstall or reconfigure the [voice] extra "
-                "to re-enable it."
-            )
-        else:
-            logger.info("TTS engine ready")
+    # In a worker thread, the import of it too: XTTS's takes some 17 seconds,
+    # and this loop is Discord's heartbeat, which may not wait for ten. It
+    # raises nothing: what follows (the schedules, the panel, the slash
+    # commands) is not his voice's to stop.
+    await run_blocking(speech.load)
     # discord.py dispatches `ready` on every READY, not only the first, so
     # everything below here runs again on each gateway reconnect — routine on a
     # home connection. It is all process-wide, and each step is guarded on its
@@ -441,18 +405,9 @@ async def on_ready():
     # Re-entrant by design, and it registers its hourly purge on whichever
     # scheduler it is handed — which is now always the surviving one.
     await relay_housekeeping(schedule_manager)
-    cog = client.get_cog("FritzCommands")
-    if cog is None:
-        await client.add_cog(FritzCommands(client, sayer, schedule_manager))
-        logger.info("Voice channels: %s", discord_voice.readiness(sayer is not None))
-    elif cog.sayer is None and sayer is not None:
-        # The TTS block above retries while it has not succeeded, and the cog
-        # registered on an earlier pass is still holding the None it was given
-        # then. Without this the retry could never take effect: /voice would
-        # report itself unavailable for the life of the process even after the
-        # engine finally came up.
-        cog.sayer = sayer
-        logger.info("TTS engine attached to the command cog that was already registered")
+    if client.get_cog("FritzCommands") is None:
+        await client.add_cog(FritzCommands(client, schedule_manager))
+        logger.info("Voice channels: %s", discord_voice.readiness(speech.voice() is not None))
     if fritz_utils.GW2_ENABLED and client.get_cog("GW2Commands") is None:
         # /gw2 (plan 15, G4) is there only while Guild Wars 2 is on, and the
         # sync below takes it away again once it is off. Guarded like the cog

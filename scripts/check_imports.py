@@ -53,6 +53,7 @@ CORE = [
     "gw2_store",
     "gw2_tools",
     "identity_store",
+    "kokoro_voice",
     "lifeline",
     "main_discord",
     "migrate_db",
@@ -66,6 +67,7 @@ CORE = [
     "scheduler",
     "secret_box",
     "setup_steps",
+    "speech",
     "storage",
     "workspace_store",
 ]

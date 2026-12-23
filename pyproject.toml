@@ -119,6 +119,10 @@ dependencies = [
     # only with torch, so a core install read no spreadsheet, and its one sign
     # was a warning in the log.
     "networkx>=3.4",
+    # His voice on Discord (kokoro_voice.py). chromadb brings both already;
+    # declared because the brain now imports them.
+    "numpy>=2.0",
+    "onnxruntime>=1.20",
     # audio preprocessing. stt.py imports pydub at module level; the Whisper
     # model itself is deferred and lives in [voice].
     "pydub>=0.25",
@@ -229,6 +233,7 @@ py-modules = [
     "identity_store",
     "image_generator",
     "image_guard",
+    "kokoro_voice",
     "lifeline",
     "main_discord",
     "main_local",
@@ -251,6 +256,7 @@ py-modules = [
     "scheduler",
     "secret_box",
     "setup_steps",
+    "speech",
     "storage",
     "stt",
     "tts",

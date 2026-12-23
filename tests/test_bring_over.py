@@ -105,7 +105,7 @@ class BrainCase(unittest.TestCase):
 class TestWhatIsThere(BrainCase):
     def test_a_look_says_what_there_is(self):
         self.furnish(OWNER, OWNER + "#42", "web-guest",
-                     env=("WHISPER_DEVICE=cuda", "WHISPER_COMPUTE_TYPE=float16", "COMPANION_BIND=127.0.0.1", "FFMPEG_PATH=",
+                     env=("WHISPER_DEVICE=cuda", "WHISPER_COMPUTE_TYPE=float16", "COMPANION_BIND=127.0.0.1", "VOICE_ENGINE=Kokoro", "FFMPEG_PATH=",
                           "WHISPER_MODEL=Small",
                           "TELEGRAM_BOT_TOKEN=1:x"))
         found = self.look()

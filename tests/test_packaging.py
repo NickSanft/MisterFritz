@@ -345,14 +345,18 @@ class TestHeavyImportsRunOffTheEventLoop(unittest.TestCase):
         self.assertNotIn("from image_generator import", gen)
 
     def test_tts_load_imports_inside_the_offloaded_callable(self):
-        src = self._source("main_discord.py")
-        loader = src.split("def _load_tts(", 1)[1].split("\n        logger", 1)[0]
-        self.assertIn("from tts import TTSEngine", loader)
-        # The on_ready body must not import tts directly.
-        on_ready = src.split("async def on_ready(", 1)[1].split("\n@", 1)[0]
-        stripped = on_ready.replace(loader, "")
-        self.assertNotIn("from tts import", stripped)
-        self.assertIn("run_blocking(_load_tts)", on_ready)
+        """speech.Xtts imports it as it is made, speech.load makes it, and
+        on_ready has a worker do that."""
+        src = self._source("speech.py")
+        self.assertEqual(src.count("from tts import"), 1)
+        made = src.split("class Xtts", 1)[1].split("def say(", 1)[0]
+        self.assertIn("\n        from tts import TTSEngine\n", made)
+        self.assertEqual(src.count("Xtts()"), 1)
+        self.assertIn("Xtts()", src.split("def load(", 1)[1].split("\ndef ", 1)[0])
+        self.assertIn("await run_blocking(speech.load)", self._source("main_discord.py"))
+        for name in ("main_discord.py", "bot_commands.py"):
+            self.assertNotIn("import tts", self._source(name))
+            self.assertNotIn("from tts", self._source(name))
 
 
 

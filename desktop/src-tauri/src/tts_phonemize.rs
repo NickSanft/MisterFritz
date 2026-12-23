@@ -329,6 +329,24 @@ mod tests {
         assert_eq!(clean_ipa(raw), "həlˈəʊ world");
     }
 
+    /// The brain reads espeak-ng's answer as the desk does (kokoro_voice.py,
+    /// plan 23's R40): voice-cases.json holds both to it.
+    #[test]
+    fn the_brain_reads_it_the_same() {
+        let cases: serde_json::Value = serde_json::from_str(include_str!("../voice-cases.json")).unwrap();
+        let ipa = cases["ipa"].as_array().unwrap();
+        assert!(ipa.len() > 5);
+        for case in ipa {
+            assert_eq!(clean_ipa(case["raw"].as_str().unwrap()), case["clean"].as_str().unwrap(), "{case}");
+        }
+        let args = cases["args"].as_array().unwrap();
+        assert_eq!(args.len(), 2);
+        for case in args {
+            let wanted: Vec<String> = serde_json::from_value(case["args"].clone()).unwrap();
+            assert_eq!(espeak_args(case["lang"].as_str().unwrap(), case["data"].as_str().map(Path::new)), wanted);
+        }
+    }
+
     #[test]
     fn clean_ipa_empty_is_empty() {
         assert_eq!(clean_ipa("   \n  "), "");

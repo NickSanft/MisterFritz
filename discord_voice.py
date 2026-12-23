@@ -13,14 +13,11 @@ import asyncio
 import contextlib
 import logging
 import re
-import shutil
 import weakref
 from importlib import metadata
 
 import discord
 import discord.voice_state
-
-from fritz_utils import FFMPEG_PATH
 
 logger = logging.getLogger(__name__)
 
@@ -36,8 +33,6 @@ LOOK_EVERY_SEC = 0.25
 # is silence, with no error anywhere.
 DAVEY_BELOW = (0, 2)
 
-NO_VOICE = ("I have no voice on this instance, so I should only be sitting there. "
-            "Install the optional speech dependencies with `pip install \".[voice]\"` and restart me.")
 NOT_THERE = "You are not in a voice channel, sir. I cannot join you somewhere you are not."
 
 # What he needs in a channel, by discord.py's name and Discord's. Each is
@@ -73,13 +68,13 @@ class Call(discord.VoiceClient):
                 await super().disconnect(force=force)
 
 
-def refusal(channel, me, speaks: bool) -> str | None:
+def refusal(channel, me, no_voice: str | None) -> str | None:
     """Why he won't try `channel`, as far as can be told without asking
-    Discord; None when he will."""
+    Discord; None when he will. `no_voice`: why he has none, when he hasn't."""
     if channel is None:
         return NOT_THERE
-    if not speaks:
-        return NO_VOICE
+    if no_voice:
+        return no_voice
     if isinstance(channel, discord.StageChannel):
         return "That is a stage, sir, and nobody hears its audience. An ordinary voice channel, if you please."
     allowed = channel.permissions_for(me)
@@ -182,8 +177,6 @@ def readiness(speaks: bool) -> str:
         discord.opus.Encoder.get_opus_version()
     except Exception:
         missing.append("Opus wasn't found")
-    if shutil.which(FFMPEG_PATH) is None:
-        missing.append("FFmpeg wasn't found")
     if not speaks:
         missing.append("he has no speech engine")
     parts = f"discord.py {discord.__version__}, davey {_version('davey') or 'none'}"

@@ -9,6 +9,7 @@ so we exercise the underlying callback (the .callback attribute) directly with
 a fake Interaction object. That sidesteps the need for a live Discord client.
 """
 import asyncio
+import contextlib
 import logging
 import os
 import sqlite3
@@ -28,6 +29,7 @@ import fritz_utils  # noqa: E402
 import gw2_client  # noqa: E402
 import gw2_store  # noqa: E402
 import httpx  # noqa: E402
+import numpy as np  # noqa: E402
 import privacy  # noqa: E402  - for PrivacyOperationFailed
 import bot_commands  # noqa: E402
 from bot_commands import FritzCommands, _require_admin  # noqa: E402
@@ -74,9 +76,17 @@ def _fake_interaction(username: str, user_id: int = FAKE_USER_ID) -> MagicMock:
 def _make_cog(schedule_manager=None) -> FritzCommands:
     return FritzCommands(
         bot=MagicMock(),
-        sayer=MagicMock(),
         schedule_manager=schedule_manager,
     )
+
+
+@contextlib.contextmanager
+def _voice(says=None):
+    """His voice, there, which says anything in a fiftieth of a second."""
+    speaker = MagicMock()
+    speaker.say.side_effect = says or (lambda text: np.full(480, 0.5, np.float32))
+    with unittest.mock.patch("bot_commands.speech.voice", return_value=speaker):
+        yield speaker
 
 
 def _patch_admins(root: str | None = ROOT_NAME, extras: tuple[str, ...] = (),
@@ -217,11 +227,11 @@ class TestAPastedKeyIsRefused(unittest.IsolatedAsyncioTestCase):
     async def test_voice_before_its_public_defer(self):
         cog = _make_cog()
         interaction = _fake_interaction("someone")
-        with unittest.mock.patch("bot_commands.ask_stuff") as ask:
+        with unittest.mock.patch("bot_commands.ask_stuff") as ask, _voice() as speaker:
             await cog.voice_slash.callback(cog, interaction, message=f"read this: {_GW2_KEY}")
         self.assertEqual(self._only_said(interaction), fritz_utils.PASTED_KEY_REPLY)
         ask.assert_not_called()
-        cog.sayer.generate_speech.assert_not_called()
+        speaker.say.assert_not_called()
 
     async def test_with_gw2_on_each_points_at_gw2_register(self):
         """G4: the way to give Fritz a key that is not a chat message."""
@@ -277,11 +287,9 @@ class TestWhatIsTypedArrivesWhole(unittest.IsolatedAsyncioTestCase):
 
     async def test_voice(self):
         cog, interaction = _make_cog(), _fake_interaction("someone")
-        cog.sayer.generate_speech = MagicMock(return_value="out.wav")
         interaction.guild = MagicMock()          # in a voice channel there
         for said, back in ((self.LINES, self.LINES), ("y" * 4000, "y" * 1499 + "…")):
-            with unittest.mock.patch("bot_commands.ask_stuff", return_value={"text": "spoken"}) as asked, \
-                    unittest.mock.patch("bot_commands.discord.FFmpegPCMAudio", MagicMock()):
+            with unittest.mock.patch("bot_commands.ask_stuff", return_value={"text": "spoken"}) as asked, _voice():
                 await cog.voice_slash.callback(cog, interaction, message=said)
             self.assertEqual(asked.call_args.args[0], said)
             self.assertEqual(interaction.followup.send.await_args.args[0], f"Playing voice for: '{back}'")
@@ -601,13 +609,11 @@ class TestBlockingWorkIsOffloaded(unittest.IsolatedAsyncioTestCase):
 
         def fake_speech(text):
             seen["tts"] = threading.get_ident()
-            return "out.wav"
+            return np.ones(480, np.float32)
 
         cog = _make_cog()
-        cog.sayer.generate_speech = fake_speech
         interaction = _fake_interaction("someone")
-        with unittest.mock.patch("bot_commands.ask_stuff", fake_ask), \
-             unittest.mock.patch("bot_commands.discord.File", MagicMock()):
+        with unittest.mock.patch("bot_commands.ask_stuff", fake_ask), _voice(fake_speech):
             await cog.voice_slash.callback(cog, interaction, message="say this")
         self.assertNotEqual(seen["ask"], loop_thread)
         self.assertNotEqual(seen["tts"], loop_thread)
@@ -622,13 +628,70 @@ class TestBlockingWorkIsOffloaded(unittest.IsolatedAsyncioTestCase):
             raise RuntimeError("ollama down")
 
         interaction.response.is_done = MagicMock(return_value=True)
-        with unittest.mock.patch("bot_commands.ask_stuff", boom):
+        with unittest.mock.patch("bot_commands.ask_stuff", boom), _voice():
             await cog.voice_slash.callback(cog, interaction, message="say this")
         interaction.followup.send.assert_awaited_once()
         sent = interaction.followup.send.await_args.args[0]
         # Butler copy plus a log ref — the exception itself stays in the log.
         self.assertNotIn("ollama down", sent)
         self.assertIn("did not go to plan", sent)
+
+
+class TestVoice(unittest.IsolatedAsyncioTestCase):
+    """/voice, plan 23's R40: in his own voice, with no FFmpeg and no file."""
+
+    async def ask(self, interaction, reply="Good evening, sir.", says=None):
+        cog = _make_cog()
+        interaction.response.is_done = MagicMock(side_effect=lambda: interaction.response.defer.await_count > 0)
+        with unittest.mock.patch("bot_commands.ask_stuff", return_value={"text": reply}) as self.asked, \
+                _voice(says) as self.speaker:
+            await cog.voice_slash.callback(cog, interaction, message="say this")
+
+    async def test_it_is_sent_when_he_is_in_no_channel(self):
+        interaction = _fake_interaction("someone")
+        await self.ask(interaction)
+        self.speaker.say.assert_called_once_with("Good evening, sir.")
+        (said,), how = interaction.followup.send.await_args
+        self.assertIn("no voice channel here", said)
+        self.assertEqual(how["file"].filename, "fritz.wav")
+        np.testing.assert_allclose(bot_commands.speech.read_wav(how["file"].fp.read()), np.full(480, 0.5), atol=1e-4)
+
+    async def test_and_played_when_he_is_in_one(self):
+        interaction = _fake_interaction("someone")
+        interaction.guild = MagicMock()
+        await self.ask(interaction)
+        [(source,)] = [call.args for call in interaction.guild.voice_client.play.call_args_list]
+        self.assertEqual(len(source.read()), 3840)
+        interaction.followup.send.assert_awaited_once_with("Playing voice for: 'say this'")
+
+    async def test_without_a_voice_he_says_so_to_them_alone_and_asks_nothing(self):
+        interaction = _fake_interaction("someone")
+        with unittest.mock.patch("bot_commands.ask_stuff") as asked, \
+                unittest.mock.patch("bot_commands.speech.voice", return_value=None):
+            cog = _make_cog()
+            await cog.voice_slash.callback(cog, interaction, message="say this")
+            interaction.response.send_message.assert_awaited_once_with(bot_commands.speech.lacking(), ephemeral=True)
+        asked.assert_not_called()
+        interaction.response.defer.assert_not_awaited()
+
+    async def test_what_has_no_words_in_it_is_written(self):
+        for reply, written in (("\U0001f642", ["\U0001f642"]), ("", ["I have nothing to say to that, sir."])):
+            interaction = _fake_interaction("someone")
+            interaction.guild = MagicMock()
+
+            def nothing(text):
+                raise bot_commands.speech.NothingToSay
+            await self.ask(interaction, reply, nothing)
+            self.assertEqual([call.args[0] for call in interaction.followup.send.await_args_list], written)
+            interaction.guild.voice_client.play.assert_not_called()
+
+    async def test_a_call_that_wont_play_it_is_answered(self):
+        interaction = _fake_interaction("someone")
+        interaction.guild = MagicMock()
+        interaction.guild.voice_client.play.side_effect = discord.ClientException("Already playing audio.")
+        with self.assertLogs("bot_adapters", "ERROR"):
+            await self.ask(interaction)
+        self.assertIn("did not go to plan", interaction.followup.send.await_args.args[0])
 
 
 class TestGpuSerialisation(unittest.IsolatedAsyncioTestCase):

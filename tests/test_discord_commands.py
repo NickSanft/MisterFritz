@@ -1,12 +1,13 @@
 """
 Tests for Discord-specific utilities in main_discord.py.
 
-main_discord.py has module-level side-effects (TTSEngine init, bot creation).
+main_discord.py has module-level side-effects (bot creation).
 We mock the heavy modules before importing so no Discord connection or TTS
 model load is required.
 """
 import asyncio
 import pathlib
+import threading
 import time
 import unittest
 
@@ -18,6 +19,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import admin_panel  # noqa: E402
 import main_discord  # noqa: E402
+import speech  # noqa: E402
 from main_discord import split_into_chunks, StreamingMessageHandler  # noqa: E402
 
 
@@ -334,7 +336,6 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
         self.client.tree.sync = AsyncMock(return_value=[])
         self.scheduler = MagicMock()
         self.cog = MagicMock()
-        self.cog.sayer = MagicMock(name="already-held-engine")
         self.gw2_cog = MagicMock(name="gw2-cog")
 
         # A real registry rather than a bare mock: on_ready asks get_cog
@@ -354,6 +355,7 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
         for module, name, value in (
             (main_discord, "_models_prewarmed", False),
             (main_discord, "_schedules_started", False),
+            (speech, "_voice", None),           # so his voice is looked for
             (admin_panel, "_PANEL_THREAD", None),
         ):
             patcher = patch.object(module, name, value)
@@ -362,7 +364,6 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
 
         replacements = {
             "client": self.client,
-            "sayer": None,                      # so the TTS branch is entered
             "schedule_manager": None,
             "ScheduleManager": MagicMock(return_value=self.scheduler),
             "relay_housekeeping": AsyncMock(),
@@ -383,8 +384,9 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(look.stop)
 
     def _loading_tts(self, outcome):
-        """Patch the one run_blocking call on_ready makes - the TTS load."""
-        return patch.object(main_discord, "run_blocking", AsyncMock(**outcome))
+        """What comes of XTTS, the slow voice he may have at start: Kokoro's
+        files are never there in a test (conftest)."""
+        return patch.object(speech, "Xtts", MagicMock(**outcome))
 
     def assert_the_bot_came_up(self):
         """The assertions that matter: a boot that stops early is silent."""
@@ -451,39 +453,38 @@ class TestABrokenVoiceExtraDoesNotTakeTheBootWithIt(OnReadyCase):
 
     async def test_the_commands_still_register(self):
         with self._loading_tts({"side_effect": RuntimeError("CUDA out of memory")}):
-            with self.assertLogs("main_discord", level="ERROR"):
+            with self.assertLogs("speech", level="ERROR"):
                 await main_discord.on_ready()
         self.assert_the_bot_came_up()
-
-    async def test_voice_is_the_only_thing_lost(self):
-        """sayer stays None, which is what makes /voice report itself
-        unavailable rather than half-work."""
-        with self._loading_tts({"side_effect": RuntimeError("no CUDA device")}):
-            with self.assertLogs("main_discord", level="ERROR"):
-                await main_discord.on_ready()
-        self.assertIsNone(main_discord.sayer)
-        self.assertIsNone(main_discord.FritzCommands.call_args.args[1])
+        self.assertIsNone(speech.voice(), "his voice is the only thing lost")
 
     async def test_an_absent_extra_keeps_its_own_wording(self):
         """README.md:157 promises an absent extra reports itself unavailable
         rather than crashing. That path is a warning about installing the
         extra; a present-but-broken one is an error. Keep them distinct."""
         with self._loading_tts({"side_effect": ImportError("No module named 'TTS'")}):
-            with self.assertLogs("main_discord", level="WARNING") as caught:
+            with self.assertLogs(level="WARNING") as caught:
                 await main_discord.on_ready()
         # The level is the distinction, not the wording: both messages
         # mention the extra, so only "WARNING and nothing worse" says this
         # path is still the ordinary absent-extra one.
         self.assertEqual([r.levelname for r in caught.records], ["WARNING"])
-        self.assertIn("install the [voice]", "; ".join(caught.output))
+        self.assertIn("the [voice] extra isn't installed", "; ".join(caught.output))
         self.assert_the_bot_came_up()
 
-    async def test_a_working_engine_is_handed_to_the_cog(self):
-        engine = MagicMock(name="TTSEngine")
-        with self._loading_tts({"return_value": engine}):
+    async def test_it_is_loaded_away_from_the_loop(self):
+        """Its import alone takes 17 seconds, and Discord drops a bot whose
+        heart stops for ten."""
+        engine, where = MagicMock(name="Xtts"), []
+
+        def load():
+            where.append(threading.current_thread())
+            return engine
+        with self._loading_tts({"side_effect": load}), self.assertLogs(level="INFO") as log:
             await main_discord.on_ready()
-        self.assertIs(main_discord.sayer, engine)
-        self.assertIs(main_discord.FritzCommands.call_args.args[1], engine)
+        self.assertIsNot(where[0], threading.main_thread())
+        self.assertIs(speech.voice(), engine)
+        self.assertNotIn("no speech engine", next(line for line in log.output if "Voice channels:" in line))
         self.assert_the_bot_came_up()
 
 
@@ -522,7 +523,7 @@ class TestWhatNeedsNoDiscord(OnReadyCase):
         main_discord.ScheduleManager.assert_called_once_with(self.client)
         self.scheduler.start.assert_called_once_with()
         main_discord.prewarm_models.assert_called_once()
-        self.assertIs(main_discord.FritzCommands.call_args.args[2], self.scheduler)
+        self.assertIs(main_discord.FritzCommands.call_args.args[1], self.scheduler)
 
     async def test_schedules_that_failed_to_start_are_tried_at_the_next_ready(self):
         self.scheduler.start.side_effect = [RuntimeError("the database is locked"), None]
@@ -563,7 +564,7 @@ class TestOnReadyIsIdempotent(OnReadyCase):
             await self.reconnect()
         built = main_discord.ScheduleManager.return_value
         self.assertIs(main_discord.schedule_manager, built)
-        self.assertIs(main_discord.FritzCommands.call_args.args[2], built)
+        self.assertIs(main_discord.FritzCommands.call_args.args[1], built)
         for call in main_discord.relay_housekeeping.await_args_list:
             self.assertIs(call.args[0], built)
 
@@ -611,27 +612,15 @@ class TestOnReadyIsIdempotent(OnReadyCase):
         self.assertEqual(self.client.tree.sync.await_count, 3)
         self.assertIs(self.client.tree.on_error, main_discord.handle_tree_error)
 
-    async def test_a_tts_engine_that_arrives_late_reaches_the_live_cog(self):
-        """TTS is retried while it has not succeeded, so the engine can turn up
-        after the cog was registered holding None. Without attaching it, the
-        retry is inert and /voice stays unavailable for the whole process."""
-        engine = MagicMock(name="TTSEngine")
-        self.cog.sayer = None
-        with self._loading_tts({"side_effect": RuntimeError("model download failed")}):
-            with self.assertLogs("main_discord", level="ERROR"):
+    async def test_a_voice_that_wouldnt_load_is_tried_again(self):
+        engine = MagicMock(name="Xtts")
+        with self._loading_tts({"side_effect": [RuntimeError("model download failed"), engine]}) as xtts:
+            with self.assertLogs("speech", level="ERROR"):
                 await main_discord.on_ready()
-        self.assertIsNone(self.cogs["FritzCommands"].sayer)
-
-        with self._loading_tts({"return_value": engine}):
-            await main_discord.on_ready()
-        self.assertIs(self.cogs["FritzCommands"].sayer, engine)
-
-    async def test_a_cog_that_already_has_an_engine_is_left_alone(self):
-        engine = MagicMock(name="TTSEngine")
-        with self._loading_tts({"return_value": engine}):
-            await self.reconnect()
-        held = self.cogs["FritzCommands"].sayer
-        self.assertIsNot(held, engine, "the first cog's own engine was replaced")
+            self.assertIsNone(speech.voice())
+            await self.reconnect(times=3)
+        self.assertIs(speech.voice(), engine)
+        self.assertEqual(xtts.call_count, 2, "and once it is there, it is kept")
 
 
 class TestTheAdminPanelBindsItsPortOnce(unittest.TestCase):

@@ -372,7 +372,7 @@ def cuda_hint() -> None:
         # Expected on a core install: torch lives in the [image] and [voice]
         # extras, not the core set. Not a problem unless you want those.
         info("PyTorch is not installed — the core set is deliberately torch-free.")
-        info('Only needed for /gen and /voice: pip install ".[image,voice]"')
+        info('Only needed for /gen, and for /voice with XTTS: pip install ".[image,voice]"')
         return
     if torch.cuda.is_available():
         success(f"CUDA available — device: {torch.cuda.get_device_name(0)}")

@@ -8,7 +8,6 @@ import contextlib
 import importlib.util
 import io
 import pathlib
-import shutil
 import sys
 import types
 import unittest
@@ -17,7 +16,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import discord
 
 import discord_voice
-from discord_voice import CannotJoin, JOIN_TIMEOUT_SEC, NO_VOICE, NOT_THERE
+import speech
+from discord_voice import CannotJoin, JOIN_TIMEOUT_SEC, NOT_THERE
 from tests.test_bot_commands import _fake_interaction, _make_cog
 
 ME = object()
@@ -84,20 +84,20 @@ class Call:
 
 class TestWhyHeWontTry(unittest.TestCase):
     def test_nothing_is_wrong(self):
-        self.assertIsNone(discord_voice.refusal(Channel(), ME, True))
+        self.assertIsNone(discord_voice.refusal(Channel(), ME, None))
 
     def test_whoever_asks_is_in_none(self):
-        self.assertEqual(discord_voice.refusal(None, None, True), NOT_THERE)
+        self.assertEqual(discord_voice.refusal(None, None, None), NOT_THERE)
         # First: he can't know where to go, whatever else is missing.
-        self.assertEqual(discord_voice.refusal(None, None, False), NOT_THERE)
+        self.assertEqual(discord_voice.refusal(None, None, "No voice."), NOT_THERE)
 
     def test_he_has_nothing_to_speak_with(self):
-        self.assertEqual(discord_voice.refusal(Channel(), ME, False), NO_VOICE)
+        self.assertEqual(discord_voice.refusal(Channel(), ME, "No voice."), "No voice.")
 
     def test_the_permission_he_lacks_is_named(self):
         for name, theirs in (("view_channel", "View Channel"), ("connect", "Connect"), ("speak", "Speak")):
             with self.subTest(name):
-                why = discord_voice.refusal(Channel(permissions=_permissions(**{name: False})), ME, True)
+                why = discord_voice.refusal(Channel(permissions=_permissions(**{name: False})), ME, None)
                 self.assertIn(f"*{theirs}*", why)
                 self.assertIn("The Lounge", why)
 
@@ -105,21 +105,21 @@ class TestWhyHeWontTry(unittest.TestCase):
         """The library takes Speak away with Connect, and everything with View
         Channel: the first of them is what there is to grant."""
         none = discord.Permissions.none()
-        self.assertIn("*View Channel*", discord_voice.refusal(Channel(permissions=none), ME, True))
+        self.assertIn("*View Channel*", discord_voice.refusal(Channel(permissions=none), ME, None))
         only = discord.Permissions(view_channel=True)
-        self.assertIn("*Connect*", discord_voice.refusal(Channel(permissions=only), ME, True))
+        self.assertIn("*Connect*", discord_voice.refusal(Channel(permissions=only), ME, None))
 
     def test_the_channel_is_full(self):
         full = Channel(user_limit=2, members=["a", "b"])
-        self.assertIn("The Lounge is full", discord_voice.refusal(full, ME, True))
-        self.assertIsNone(discord_voice.refusal(Channel(user_limit=3, members=["a", "b"]), ME, True))
-        self.assertIsNone(discord_voice.refusal(Channel(user_limit=0, members=["a", "b"]), ME, True), "no limit")
-        self.assertIsNone(discord_voice.refusal(Channel(user_limit=2, members=["a", ME]), ME, True), "he is in it")
+        self.assertIn("The Lounge is full", discord_voice.refusal(full, ME, None))
+        self.assertIsNone(discord_voice.refusal(Channel(user_limit=3, members=["a", "b"]), ME, None))
+        self.assertIsNone(discord_voice.refusal(Channel(user_limit=0, members=["a", "b"]), ME, None), "no limit")
+        self.assertIsNone(discord_voice.refusal(Channel(user_limit=2, members=["a", ME]), ME, None), "he is in it")
         allowed = _permissions(move_members=True)
-        self.assertIsNone(discord_voice.refusal(Channel(permissions=allowed, user_limit=2, members=["a", "b"]), ME, True))
+        self.assertIsNone(discord_voice.refusal(Channel(permissions=allowed, user_limit=2, members=["a", "b"]), ME, None))
 
     def test_a_stage_isnt_for_him(self):
-        self.assertIn("stage", discord_voice.refusal(MagicMock(spec=discord.StageChannel), ME, True))
+        self.assertIn("stage", discord_voice.refusal(MagicMock(spec=discord.StageChannel), ME, None))
 
 
 class TestJoining(unittest.IsolatedAsyncioTestCase):
@@ -448,11 +448,10 @@ class TestTheCommands(unittest.IsolatedAsyncioTestCase):
         interaction.user.voice = types.SimpleNamespace(channel=channel) if channel else None
         return interaction
 
-    async def join(self, interaction, **cog):
+    async def join(self, interaction, voice=True):
         fritz = _make_cog()
-        for name, value in cog.items():
-            setattr(fritz, name, value)
-        await fritz.join_slash.callback(fritz, interaction)
+        with patch.object(speech, "voice", lambda: voice):
+            await fritz.join_slash.callback(fritz, interaction)
 
     async def test_join_answers_discord_before_it_calls(self):
         """Discord waits three seconds for an answer, and a call takes longer:
@@ -472,7 +471,7 @@ class TestTheCommands(unittest.IsolatedAsyncioTestCase):
     async def test_join_says_what_it_can_at_once_and_to_them_alone(self):
         for channel, cog, says in (
             (None, {}, NOT_THERE),
-            (Channel(), {"sayer": None}, NO_VOICE),
+            (Channel(), {"voice": None}, "I have no voice on this instance"),
             (Channel(permissions=_permissions(speak=False)), {}, "Speak"),
         ):
             with self.subTest(says):
@@ -517,14 +516,14 @@ class TestTheCommands(unittest.IsolatedAsyncioTestCase):
 
     async def test_health_says_whether_he_would_be_heard(self):
         cog = _make_cog()
-        for sayer in (None, MagicMock()):
-            cog.sayer = sayer
+        for voice in (None, MagicMock()):
             interaction = _fake_interaction("someone")
-            await cog.health_slash.callback(cog, interaction)
+            with patch.object(speech, "voice", lambda: voice):
+                await cog.health_slash.callback(cog, interaction)
             embed = interaction.response.send_message.await_args.kwargs["embed"]
             said = next(f.value for f in embed.fields if f.name == "Voice channels")
-            self.assertEqual(said, discord_voice.readiness(sayer is not None))
-            self.assertEqual("speech engine" in said, sayer is None)
+            self.assertEqual(said, discord_voice.readiness(voice is not None))
+            self.assertEqual("speech engine" in said, voice is None)
 
 
 class TestTheTry(unittest.IsolatedAsyncioTestCase):
@@ -605,11 +604,10 @@ class TestTheTry(unittest.IsolatedAsyncioTestCase):
 
 
 class TestReadiness(unittest.TestCase):
-    def ready(self, speaks=True, versions=None, opus=None, ffmpeg="ffmpeg"):
+    def ready(self, speaks=True, versions=None, opus=None):
         versions = {"davey": "0.1.7", "PyNaCl": "1.6.2"} if versions is None else versions
         with patch.object(discord_voice, "_version", versions.get), \
-             patch.object(discord.opus.Encoder, "get_opus_version", MagicMock(side_effect=opus, return_value="1.5")), \
-             patch.object(shutil, "which", lambda path: ffmpeg):
+             patch.object(discord.opus.Encoder, "get_opus_version", MagicMock(side_effect=opus, return_value="1.5")):
             return discord_voice.readiness(speaks)
 
     def test_all_of_it_is_there(self):
@@ -627,10 +625,8 @@ class TestReadiness(unittest.TestCase):
         with patch.object(discord.voice_client, "has_nacl", False):
             self.assertIn("not ready: PyNaCl couldn't be loaded (", self.ready())
         self.assertIn("not ready: Opus wasn't found (", self.ready(opus=discord.opus.OpusNotLoaded()))
-        self.assertIn("not ready: FFmpeg wasn't found (", self.ready(ffmpeg=None))
         self.assertIn("not ready: he has no speech engine (", self.ready(speaks=False))
-        self.assertIn("Opus wasn't found, FFmpeg wasn't found, he has no speech engine",
-                      self.ready(speaks=False, opus=OSError(), ffmpeg=None))
+        self.assertIn("Opus wasn't found, he has no speech engine", self.ready(speaks=False, opus=OSError()))
 
     def test_the_encryption_is_really_there(self):
         """Not a stand-in: what this machine has. Without it he joins nothing."""

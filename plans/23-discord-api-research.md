@@ -1002,6 +1002,30 @@ ways:
 - **XTTS, by installing `[voice]`.** No code, but torch, the weights and the
   graphics memory, and never in the installed app.
 
+> **Built 2026-12-23** (`kokoro_voice.py`, `speech.py`). Both checks passed: the
+> model runs on onnxruntime 1.23.2, and espeak-ng is run where the desk's fetch
+> put it, never shipped. The desk and the brain make the same phonemes, the same
+> tokens and as many samples of the same four sentences, one of them with a
+> pound sign, a time and a Polish name. `desktop/src-tauri/voice-cases.json` holds the two together:
+> the tests of each read it, and the four sentences are compared by hand, with
+> the fetched voice. Where it differs from the text:
+> - *He says samples, not a file.* `generate_speech` gave the path of a WAV kept
+>   in `output/`; now a voice has `say`, which gives the sound itself, and
+>   nothing is kept. XTTS sits behind the same `say`, and its file goes once it
+>   is read.
+> - *FFmpeg isn't needed.* The library encodes Opus itself and only wants 48,000
+>   samples a second in two channels; the one between each two of his 24,000 is
+>   worked out here. So `/health` no longer asks for FFmpeg, and R27 can do
+>   without it too.
+> - *A voice fetched while he runs is his at once*, in XTTS's place too.
+> - *XTTS still speaks where Kokoro isn't fetched* and the extra is installed,
+>   asked for or not, as it does today.
+> - *Its memory is given back after each line.* By default it is kept, and grew to
+>   575 MB after fifteen seconds of speech; this way it stays near 210, at the
+>   same speed. He takes about half as long over a line as the line lasts.
+> - Not tried: `/voice` on Discord itself, XTTS (it isn't installed here), and
+>   any of it on Linux.
+
 ### Two new questions, with defaults
 
 14. **His voice on Discord** (R40): Kokoro, or XTTS? *Default: Kokoro, with XTTS

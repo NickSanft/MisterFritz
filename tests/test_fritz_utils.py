@@ -817,7 +817,8 @@ class TestDesktopCompanionKnobs(unittest.TestCase):
         and a padded wildcard is still refused."""
         repo = pathlib.Path(__file__).resolve().parents[1]
         probe = ("import fritz_utils as f, json\n"
-                 "out = {'tts': f.COMPANION_TTS, 'bind': f.COMPANION_BIND}\n"
+                 "out = {'tts': f.COMPANION_TTS, 'bind': f.COMPANION_BIND,\n"
+                 "       'voice': [f.VOICE_ENGINE, f.KOKORO_VOICE, f.KOKORO_DIR]}\n"
                  "try:\n    f.validate_config(); out['started'] = True\n"
                  "except RuntimeError as e:\n    out['started'] = str(e)\n"
                  "print(json.dumps(out))")
@@ -831,6 +832,14 @@ class TestDesktopCompanionKnobs(unittest.TestCase):
 
         out = parse(COMPANION_TTS=" XTTS ", COMPANION_BIND=" 127.0.0.1 ")
         self.assertEqual((out["tts"], out["bind"], out["started"]), ("xtts", "127.0.0.1", True))
+        # His voice on Discord (plan 23, R40): a name left empty in .env is
+        # none given.
+        self.assertEqual(out["voice"][:2], ["kokoro", "bm_george"])
+        self.assertEqual(parse(VOICE_ENGINE=" ", KOKORO_VOICE=" ", KOKORO_DIR=" ", APPDATA="here")["voice"],
+                         ["kokoro", "bm_george", os.path.join("here", "com.divora.fritz", "tts")])
+        self.assertEqual(parse(VOICE_ENGINE=" XTTS ", KOKORO_VOICE=" bf_emma ", KOKORO_DIR=" there ")["voice"],
+                         ["xtts", "bf_emma", "there"])
+        self.assertIn("VOICE_ENGINE='piper' is not one of kokoro, xtts", parse(VOICE_ENGINE="piper")["started"])
         out = parse(COMPANION_BIND=" 0.0.0.0 ")
         self.assertIn("every network interface", out["started"])
 

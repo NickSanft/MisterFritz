@@ -111,10 +111,9 @@ def check_the_command_surface_builds() -> str:
         for cog in ("FritzCommands", "GW2Commands"):
             if client.get_cog(cog) is not None:
                 await client.remove_cog(cog)
-        # sayer=None is the documented degraded state (/voice reports itself
-        # unavailable); schedule_manager=None keeps APScheduler stopped, since
-        # starting a scheduler in a preflight would leave jobs behind.
-        await client.add_cog(FritzCommands(client, None, None))
+        # schedule_manager=None keeps APScheduler stopped, since starting a
+        # scheduler in a preflight would leave jobs behind.
+        await client.add_cog(FritzCommands(client))
         # /gw2 too, whether GW2_ENABLED is on here or not: on_ready adds it
         # where it is, and a cog that fails to build loses /gw2 at the sync.
         await client.add_cog(GW2Commands(client))

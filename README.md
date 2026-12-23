@@ -11,8 +11,9 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 - **What it takes:** 64-bit Windows 11 (he hasn't been tried on 10), about 1.5 GB free while he installs and half that once he has, and about 3 to 20 GB for his models, which setup fetches when you say so. [System Requirements](#system-requirements) has what each asks of the graphics card.
 - **Windows will warn you.** The installer isn't signed, so SmartScreen says *Windows protected your PC*: choose *More info*, then *Run anyway*. Where Smart App Control is on, Windows blocks it: [desktop/README.md](desktop/README.md#installing) has the choices.
 - **To check the file,** hold what `Get-FileHash` says of it to `SHA256SUMS.txt`, beside it in the release. With the [GitHub CLI](https://cli.github.com), `gh attestation verify <the file> --repo NickSanft/MisterFritz` says whether this repository built it.
-- **What he does without, installed:** making pictures (`/gen`), speaking on Discord (`/voice`) and reading scanned PDFs. What those need is too big for an installer, or under a licence that asks more. Run him from this repository for them.
+- **What he does without, installed:** making pictures (`/gen`) and reading scanned PDFs. What those need is too big for an installer, or under a licence that asks more. Run him from this repository for them.
 - **He hears you once you say so.** Settings › Voice offers *Let him hear you*: about 535 MB, fetched once and checked. Then he hears push-to-talk, and voice messages on Discord. Until then, type to him.
+- **He speaks once you have fetched his voice.** The same page has it, about 122 MB: he then speaks at your desk, and on Discord with `/voice`.
 - **If you ran him from this repository before,** Settings › Documents & data's *Bring over what he knows* copies it all from that folder: his memories, his conversations, his documents, his settings and his place on Discord. Nothing there is changed. Don't run both after that.
 - **He updates himself, when you say so.** Once a day he asks GitHub whether there is a newer version, which Settings › About can turn off. *Update* there fetches it and checks it while he carries on, and lists what is new in it; it goes in when you press *Restart now*, or as you quit him. The tray's menu says when there is one. Version 0.6.0 can't yet: run the next installer over it.
 - **What he remembers stays on your PC,** in `%LOCALAPPDATA%\com.divora.fritz\brain`. Upgrading and uninstalling leave it there, unless you tick *Delete the application data*, which takes all of it.
@@ -30,7 +31,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | Document RAG | Query local Word/PDF documents with `/lore` |
 | Web Integration | Live web search (DuckDuckGo) and website scraping |
 | Image Generation | Text-to-image via Stable Diffusion XL (GPU-accelerated, long-prompt capable) |
-| Voice Synthesis | Text-to-speech via Coqui XTTS v2 (plays in voice channel or uploads as file) |
+| Voice Synthesis | Speaks on Discord as he can at your desk (Kokoro, on the processor), or with Coqui XTTS v2: in a voice channel, or as a file |
 | Vision Analysis | Analyze user-attached images via LLaVA |
 | File Operations | Sandboxed file read/write/edit/search in a workspace of your own (`/workspace enable`); running programs is for admins only |
 | Scheduled tasks | Recurring prompts and one-shot reminders via `/schedule`, delivered in the channel they were set in, and to your desktop app when it is connected; and reminders asked for at the desktop app, which show there and need no Discord |
@@ -51,7 +52,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | `/hello` | Greet the bot |
 | `/lore <query>` | Search local RAG documents |
 | `/gen <prompt>` | Generate an image from a text description. A plainly adult one he declines |
-| `/voice <message>` | Synthesize speech (plays in voice channel or uploads file) |
+| `/voice <message>` | He answers aloud: in the voice channel he is in, or else as a file |
 | `/join` / `/leave` | Join the voice channel you are in, or leave it. When he can't, he says why |
 | `/draw [n]` | Draw cards from a deck (1–40) |
 | `/cards_remaining` | Check how many cards remain |
@@ -94,7 +95,8 @@ Mister Fritz runs the LLMs locally via Ollama, so hardware is the dominant cost.
 | `llava` (vision) | ~5 GB | ~8 GB | Only loaded when an image is analysed. |
 | `mxbai-embed-large` (embeddings) | ~1 GB | ~2 GB | Always loaded for RAG and memory. |
 | Stable Diffusion XL (image gen) | ~8 GB | not viable on CPU | First run downloads ~7 GB of weights. |
-| Coqui XTTS v2 (TTS) | ~2 GB | ~4 GB | First run downloads ~2 GB of weights. |
+| Kokoro (his voice) | none | ~0.2 GB | Runs on four of the processor's cores, and takes about half as long as the speech lasts. |
+| Coqui XTTS v2 (his voice, the other choice) | ~2 GB | ~4 GB | First run downloads ~2 GB of weights. |
 
 The `gemma4-fritz`, `gpt-oss` and `llama3.2` figures are as loaded at the
 modelfiles' 32k context (`num_ctx 32768`), measured with Ollama 0.40.16. Ollama
@@ -156,11 +158,12 @@ ollama create -f modelfiles/gpt-oss-20b-modelfile.txt gpt-oss
 ollama run gpt-oss /bye
 ```
 
-### 3. FFmpeg (for voice features)
+### 3. FFmpeg (optional, for hearing voice notes)
+He hears a voice note without it too, with faster-whisper's own decoder, and needs none to speak.
 - **Windows**: `winget install Gyan.FFmpeg`, or put `ffmpeg.exe` and `ffprobe.exe` in the folder Fritz is started in. Docker builds install FFmpeg via `apt-get`.
 - **macOS/Linux**: `brew install ffmpeg` or `apt-get install -y ffmpeg`
 
-### 4. PyTorch with CUDA (optional — for GPU-accelerated image generation and TTS)
+### 4. PyTorch with CUDA (optional — for GPU-accelerated image generation and XTTS)
 
 Only needed if you install the `image` or `voice` extras. Install torch *first*,
 from the index matching your hardware, so pip does not pull generic CUDA wheels:
@@ -198,7 +201,7 @@ the multi-GB GPU stack. Optional features live in extras:
 
 | Extra | Enables | Pulls torch |
 |---|---|---|
-| `voice` | `/voice` text-to-speech and Whisper transcription | yes |
+| `voice` | Whisper transcription, and Coqui XTTS for `/voice` | yes |
 | `image` | `/gen` image generation (SDXL) | yes |
 | `ocr` | OCR fallback for scanned PDFs | yes |
 | `telegram` | `main_telegram.py` | no |
@@ -210,8 +213,10 @@ pip install ".[voice,image]"    # several
 pip install ".[all]"            # everything
 ```
 
-Without an extra its feature reports itself unavailable rather than crashing:
-`/voice` replies that it has no voice, and scanned-PDF OCR is skipped.
+Without an extra its feature is unavailable, and nothing else is: `/gen`
+answers with an apology, the log names the package it lacks, and scanned-PDF
+OCR is skipped. `/voice` needs none: it speaks with
+[what the desk speaks with](#voice-and-transcription), once that is fetched.
 
 > Dependencies are declared in `pyproject.toml`'s `[project]` table;
 > `requirements.txt` is the pinned lock of that set. Add new dependencies to
@@ -313,7 +318,7 @@ Everything the bot writes is bind-mounted, so `docker compose down` and image up
 | `./data/workspaces/` | Per-user sandboxes from `/workspace enable` |
 | `./data/audit.log` | `/forget` and `/export` events, kept so a deletion is reconstructable after the data is gone |
 | `./chroma_store/` | Semantic memories and the document index |
-| `./input/`, `./output/` | The watched folder, and generated images and audio |
+| `./input/`, `./output/` | The watched folder, and generated images |
 
 `./data` is the one to back up: it is the only place a lost file cannot be rebuilt from something else. The block list is the sharpest example — [DECISIONS.md](plans/DECISIONS.md) #22 deliberately keeps a block out of `/forget all` so that a privacy command can never be a safety regression, and before these mounts existed a container restart undid someone's block with no command run and no audit line.
 
@@ -350,7 +355,7 @@ For the desktop app of [plan 14](plans/14-desktop-companion.md); [Desktop compan
 | `COMPANION_ENABLED` | `false` | Serves the `/companion` WebSocket the desktop app talks to, at `ws://127.0.0.1:ADMIN_PANEL_PORT/companion`. It runs in the admin panel's web server, so it needs `ADMIN_PANEL_PASSWORD` set as well. |
 | `COMPANION_TOKEN` | — | The only gate on `/companion`: the panel's Basic auth and same-origin checks do not apply to a WebSocket. Deliberately separate from `CHAT_PASSWORD` and `ADMIN_PANEL_PASSWORD`. Whoever holds it can be any desk, and a desk `IDENTITY_LINKS` links to you is you: your memories, your name, your desk conversation, and with a Guild Wars 2 key registered, your account through his GW2 tools. Required when `COMPANION_ENABLED` is true; use at least 32 random characters. |
 | `COMPANION_MAX_CLIENTS` | `2` | Desktop clients connected at once. One more is turned away (close code 4409). |
-| `COMPANION_TTS` | `local` | Who speaks his replies to what you said aloud (a typed question is answered in the bubble alone, unless the desktop app's Settings › Voice › *Read typed answers aloud* is on): `local`, the desktop app voicing the sentences the brain sends it with Kokoro, once its voice is fetched (see [Talking to him](#talking-to-him)); `xtts`, the brain with the `/voice` engine, not built yet, so nothing is spoken and Fritz warns at startup; or `off`. |
+| `COMPANION_TTS` | `local` | Who speaks his replies to what you said aloud (a typed question is answered in the bubble alone, unless the desktop app's Settings › Voice › *Read typed answers aloud* is on): `local`, the desktop app voicing the sentences the brain sends it with Kokoro, once its voice is fetched (see [Talking to him](#talking-to-him)); `xtts`, the brain itself, not built yet, so nothing is spoken and Fritz warns at startup; or `off`. |
 | `COMPANION_BIND` | `127.0.0.1` | A second address `/companion` alone listens on, for a desk on another PC: one IP address of this PC, its Tailscale address ([From another PC](#from-another-pc)). The panel, the chat and `/companion` itself stay on `127.0.0.1`; left there, nothing more listens. Refused: a host name, brackets, a port or an IPv6 zone, the `::ffff:` form of an IPv4 address, and any address meaning "every interface" (`0.0.0.0`, `::` and their other spellings) or an empty value. An address outside Tailscale's ranges is warned about. |
 
 ### Google, read-only
@@ -420,7 +425,7 @@ What the brain feeds a desktop app that asks for widgets (plan 14, PR 14): the c
 | `DISCORD_STREAM_MIN_INTERVAL` | `1.5` | Minimum seconds between Discord message edits while a reply streams. |
 | `BLOCKING_POOL_SIZE` | `8` | Workers in the shared pool that keeps LLM, STT and TTS work off the Discord event loop. One turn occupies one worker for its whole duration. |
 | `IMAGE_GEN_MAX_CONCURRENCY` | `1` | Concurrent SDXL renders. GPU-bound; keep at 1 unless you have VRAM to spare. |
-| `TTS_MAX_CONCURRENCY` | `1` | Concurrent XTTS syntheses, same reasoning. |
+| `TTS_MAX_CONCURRENCY` | `1` | Replies made into speech for Discord at once. Each voice says one line at a time whatever this is. |
 
 ### Documents, memory store and databases
 
@@ -479,8 +484,13 @@ See [Direct-message relay](#direct-message-relay) for what the feature does.
 
 ### Voice and transcription
 
+On Discord (`/voice`) he speaks with the engine he has at your desk, Kokoro, on the processor: as George, unless `KOKORO_VOICE` names another (the one chosen in the desktop app is the desk's alone). Fetch his voice in the desktop app (Settings › Voice), or with `python desktop/scripts/fetch_voice.py`; about 122 MB, once, and he needs no restart. On Linux fetch it with `--dest`, name the folder in `KOKORO_DIR`, and install the system's `espeak-ng` (from the code: it hasn't been tried there). The Docker image has neither the script nor `espeak-ng`, so there he speaks with XTTS alone. Until it is fetched he speaks with XTTS if the `voice` extra is installed, and otherwise says what he lacks. What he says is never written to a file that stays.
+
 | Variable | Default | Description |
 |---|---|---|
+| `VOICE_ENGINE` | `kokoro` | What speaks on Discord: `kokoro`, or `xtts`, the `voice` extra's Coqui XTTS, on the graphics card. Anything else refuses to start. |
+| `KOKORO_DIR` | the desktop app's | The folder Kokoro and espeak-ng are in: `%APPDATA%\com.divora.fritz\tts` unless set. |
+| `KOKORO_VOICE` | `bm_george` | Which of Kokoro's seven voices: `bm_george`, `bf_emma`, `am_michael`, `am_puck`, `af_heart`, `af_bella` or `af_aoede`. The desk's is chosen in the desktop app. |
 | `WHISPER_MODEL` | `small` | `tiny` / `base` / `small` / `medium` / `large-v2` / `large-v3`. |
 | `WHISPER_DEVICE` | `cpu` | Set `cuda` if a GPU is available. |
 | `WHISPER_COMPUTE_TYPE` | `int8` | `int8` (fastest CPU), `float16` (best GPU), `float32` (accurate CPU). |
@@ -1098,7 +1108,7 @@ Ensure "Message Content Intent" is enabled in the [Discord Developer Portal](htt
 While *Public Bot* is on, under *Bot* on his page in the [Discord Developer Portal](https://discord.com/developers/applications), anyone who has his id can add him to a server they manage, and use him there on your PC. His log says so at each start, setup and the desktop app's Settings › Discord do too, and `ROOT_USER` gets a private message naming any server he is added to while he is running. Turn it off, and only you can add him; if Discord refuses, set *Installation* › *Install Link* to *None* first. To have him out of the servers that aren't yours, put the ids of those that are in `DISCORD_ALLOWED_GUILDS` (his log lists them all with their ids at each start) and start him again.
 
 **He won't join a voice channel, or joins and is silent**
-`/join` says what is in the way, and `/health` whether a part is missing: *Voice channels* there, and in the log at every start. Discord takes only voice calls encrypted from end to end since 1 March 2026, which need discord.py 2.7.1 and `davey`, so after an update run `pip install -r requirements.txt` (or `pip install .`) again. `davey` has to stay below 0.2: with a later one he joins, and all he plays is silence. His role needs *Connect* and *Speak*, which a server that invited him before has to grant by hand. On Linux he also needs the system's Opus (`apt install libopus0`); on Windows it comes with discord.py. `python scripts/try_discord_voice.py` lists the channels he could join; with a channel's number after it, and you in that channel, he joins it, waits a few seconds, plays some notes and says whether they were encrypted. It needs no speech engine.
+`/join` says what is in the way, and `/health` whether a part is missing: *Voice channels* there, and in the log at every start. Discord takes only voice calls encrypted from end to end since 1 March 2026, which need discord.py 2.7.1 and `davey`, so after an update run `pip install -r requirements.txt` (or `pip install .`) again. `davey` has to stay below 0.2: with a later one he joins, and all he plays is silence. His role needs *Connect* and *Speak*, which a server that invited him before has to grant by hand. On Linux he also needs the system's Opus (`apt install libopus0`); on Windows it comes with discord.py. `python scripts/try_discord_voice.py` lists the channels he could join; with a channel's number after it, and you in that channel, he joins it, waits a few seconds, plays some notes and says whether they were encrypted. It needs no voice.
 
 **No documents found by `/lore`**
 Add supported files (`.pdf`, `.docx`, `.xlsx`, `.csv`, `.txt`, `.md`) to the `input/` folder. The engine watches for changes and indexes automatically.

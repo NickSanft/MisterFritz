@@ -182,7 +182,7 @@ class TestWhereHisCommandsAre(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
         self.bot = _bot()
-        await self.bot.add_cog(bot_commands.FritzCommands(self.bot, None))
+        await self.bot.add_cog(bot_commands.FritzCommands(self.bot))
         await self.bot.add_cog(bot_commands.GW2Commands(self.bot))
         kinds = (discord.AppCommandType.chat_input, discord.AppCommandType.message, discord.AppCommandType.user)
         self.sent = {c.name: c.to_dict(self.bot.tree) for kind in kinds for c in self.bot.tree.get_commands(type=kind)}

@@ -118,7 +118,7 @@ class TestTheCommand(unittest.IsolatedAsyncioTestCase):
         interaction = MagicMock()
         interaction.response.send_message = AsyncMock()
         interaction.response.defer = AsyncMock()
-        cog = bot_commands.FritzCommands(MagicMock(), None)
+        cog = bot_commands.FritzCommands(MagicMock())
         with patch.object(bot_commands, "_render_image") as drawn:
             await cog.gen_slash.callback(cog, interaction, "a nude woman")
         interaction.response.send_message.assert_awaited_once_with(image_guard.REFUSAL, ephemeral=True)

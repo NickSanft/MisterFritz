@@ -165,6 +165,32 @@ mod tests {
         assert_eq!(split_text("hi", 0), Vec::<String>::new());
     }
 
+    /// The brain cuts and counts as the desk does (kokoro_voice.py, plan
+    /// 23's R40): voice-cases.json holds both to it.
+    #[test]
+    fn the_brain_makes_the_same_of_it() {
+        let cases: serde_json::Value = serde_json::from_str(include_str!("../voice-cases.json")).unwrap();
+        assert_eq!(cases["maxPhonemes"], MAX_PHONEME_LENGTH);
+        let split = cases["split"].as_array().unwrap();
+        assert!(split.len() > 8);
+        for case in split {
+            let wanted: Vec<String> = serde_json::from_value(case["pieces"].clone()).unwrap();
+            let max = case["max"].as_u64().unwrap() as usize;
+            assert_eq!(split_text(case["text"].as_str().unwrap(), max), wanted, "{case}");
+        }
+        let vocab = parse_vocab(cases["config"].as_str().unwrap()).unwrap();
+        assert_eq!(vocab.len(), 7);
+        let tokens = cases["tokens"].as_array().unwrap();
+        assert!(tokens.len() > 4);
+        for case in tokens {
+            let wanted: Vec<i64> = serde_json::from_value(case["ids"].clone()).unwrap();
+            assert_eq!(phonemes_to_ids(case["phonemes"].as_str().unwrap(), &vocab), wanted, "{case}");
+        }
+        let cut = &cases["tokensCut"];
+        let many = cut["phoneme"].as_str().unwrap().repeat(cut["times"].as_u64().unwrap() as usize);
+        assert_eq!(cut["ids"], phonemes_to_ids(&many, &vocab).len());
+    }
+
     #[test]
     fn parse_vocab_reads_single_char_keys() {
         let json = r#"{ "vocab": { "h": 50, "o": 57, "ab": 99 } }"#;

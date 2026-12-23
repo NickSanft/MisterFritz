@@ -1007,7 +1007,9 @@ data is unpacked beside the old (every path checked to stay inside its
 folder) and swapped in whole, and a file already there and right isn't
 fetched again. Nothing fetched is run by the fetch; the shell later runs
 espeak-ng and loads ONNX Runtime from these files, which is why each is
-pinned. The app's fetch ([`voice_fetch.rs`](src-tauri/src/voice_fetch.rs))
+pinned. The brain speaks on Discord with the same files (`kokoro_voice.py`),
+but for ONNX Runtime, which it has as a package; `src-tauri/voice-cases.json`
+holds the two to the same answers. The app's fetch ([`voice_fetch.rs`](src-tauri/src/voice_fetch.rs))
 uses Windows' own WinHTTP, so the system's proxy settings apply, and
 follows a redirect only to another https address; the script's `--check`
 says whether they are all there and right, without the network. ONNX Runtime needs Microsoft's Visual

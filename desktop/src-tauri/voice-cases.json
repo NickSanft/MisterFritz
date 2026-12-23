@@ -1,0 +1,99 @@
+{
+  "about": "What the desk's voice (src/tts_phonemize.rs, src/tts_tokens.rs, src/kokoro_tts.rs) and the brain's twin of it (kokoro_voice.py) both have to make of the same words. The tests of each read this, so neither can be changed alone. \"spoken\" needs the fetched voice: those are run by hand, with FRITZ_TTS_TEST_DIR set to its folder.",
+  "sampleRate": 24000,
+  "maxTextChars": 2000,
+  "chunkChars": 300,
+  "maxPhonemes": 510,
+  "threads": 4,
+  "styleDim": 256,
+  "files": ["kokoro-v1.0.int8.onnx", "voices-divora.bin", "kokoro-config.json"],
+  "defaultVoice": "bm_george",
+  "voices": {"af_heart": "en-us", "af_bella": "en-us", "af_aoede": "en-us", "am_michael": "en-us", "am_puck": "en-us", "bf_emma": "en-gb", "bm_george": "en-gb"},
+  "chunks": [
+    {"text": "", "pieces": []},
+    {"text": "  ", "pieces": []},
+    {"text": "...", "pieces": []},
+    {"text": "!? * -", "pieces": []},
+    {"text": "Good evening, sir.", "pieces": ["Good evening, sir."]},
+    {"text": "  It is 3.50, e.g. here.  ", "pieces": ["It is 3.50, e.g. here."]},
+    {"text": "It is 1 — no, 2!", "pieces": ["It is 1 — no, 2!"]},
+    {"text": "Été", "pieces": ["Été"]},
+    {"text": "你好", "pieces": ["你好"]},
+    {"text": "½", "pieces": ["½"]},
+    {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "pieces": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]},
+    {"text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b", "pieces": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "b"]},
+    {"text": "It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50.!", "pieces": ["It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50. It is 3.50.!"]},
+    {"text": "One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. ", "pieces": ["One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir."]},
+    {"text": "One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. One moment, sir. 3.50 e.g. here… ... !!! And so on\nnew line", "pieces": ["One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "One moment, sir.", "3.", "50 e.", "g.", "here…", "And so on", "new line"]},
+    {"text": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word end. Ok.", "pieces": ["word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word", "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word end.", "Ok."]},
+    {"text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "pieces": ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"]}
+  ],
+  "split": [
+    {"text": "Hello there. How are you?  Fine!", "max": 100, "pieces": ["Hello there.", "How are you?", "Fine!"]},
+    {"text": "one two three four five", "max": 9, "pieces": ["one two", "three", "four five"]},
+    {"text": "   ", "max": 100, "pieces": []},
+    {"text": "hi", "max": 0, "pieces": []},
+    {"text": "no stop", "max": 7, "pieces": ["no stop"]},
+    {"text": "a  b", "max": 4, "pieces": ["a  b"]},
+    {"text": "a  b", "max": 3, "pieces": ["a b"]},
+    {"text": "no stop", "max": 6, "pieces": ["no", "stop"]},
+    {"text": "a…b\nc..d", "max": 50, "pieces": ["a…", "b", "c.", ".", "d"]},
+    {"text": "unbreakable words here.", "max": 4, "pieces": ["unbreakable", "words", "here."]},
+    {"text": "  tabs\tand such, wide　space ", "max": 10, "pieces": ["tabs and", "such, wide", "space"]},
+    {"text": "éééé éééé", "max": 9, "pieces": ["éééé éééé"]},
+    {"text": "éééé éééé", "max": 8, "pieces": ["éééé", "éééé"]}
+  ],
+  "halves": [
+    {"text": "one two three four", "halves": ["one two", "three four"]},
+    {"text": "ab cd", "halves": ["ab", "cd"]},
+    {"text": "a b c", "halves": ["a", "b c"]},
+    {"text": "word", "halves": null},
+    {"text": "", "halves": null},
+    {"text": " word", "halves": null},
+    {"text": "word ", "halves": null},
+    {"text": "a  b", "halves": ["a", "b"]},
+    {"text": "a   b", "halves": ["a", "b"]},
+    {"text": "abcdefgh i", "halves": ["abcdefgh", "i"]},
+    {"text": "éé ééééé é", "halves": ["éé", "ééééé é"]},
+    {"text": "a\nb", "halves": ["a", "b"]},
+    {"text": "one　two", "halves": ["one", "two"]}
+  ],
+  "ipa": [
+    {"raw": "  h͡ə(en)l‍ˈəʊ \n world  ", "clean": "həlˈəʊ world"},
+    {"raw": "   \n  ", "clean": ""},
+    {"raw": "", "clean": ""},
+    {"raw": "(en)bɔ̃(fr)", "clean": "bɔ̃"},
+    {"raw": "a (b (c) d) e", "clean": "a d e"},
+    {"raw": "open (never shut", "clean": "open"},
+    {"raw": "a\r\nb\tc", "clean": "a b c"},
+    {"raw": " t͡ʃˈɪːz ", "clean": "tʃˈɪːz"},
+    {"raw": "a ) b", "clean": "a b"},
+    {"raw": "a  b", "clean": "a  b"}
+  ],
+  "args": [
+    {"lang": "en-gb", "data": null, "args": ["-q", "--ipa", "-v", "en-gb", "--stdin"]},
+    {"lang": "en-us", "data": "voice", "args": ["-q", "--ipa", "-v", "en-us", "--path", "voice", "--stdin"]}
+  ],
+  "config": "{\"vocab\": {\"h\": 50, \"ɛ\": 86, \"l\": 54, \"o\": 57, \"ʊ\": 135, \"ˈ\": 156, \" \": 16, \"ab\": 99}, \"other\": 1}",
+  "tokens": [
+    {"phonemes": "hɛlˈoʊZ", "ids": [0, 50, 86, 54, 156, 57, 135, 0]},
+    {"phonemes": "", "ids": [0, 0]},
+    {"phonemes": "ZZ", "ids": [0, 0]},
+    {"phonemes": "o l", "ids": [0, 57, 16, 54, 0]},
+    {"phonemes": "ab", "ids": [0, 0]}
+  ],
+  "tokensCut": {"phoneme": "o", "times": 560, "ids": 512},
+  "styleRow": [
+    {"ids": 2, "rows": 510, "row": 0},
+    {"ids": 3, "rows": 510, "row": 1},
+    {"ids": 100, "rows": 510, "row": 98},
+    {"ids": 511, "rows": 510, "row": 509},
+    {"ids": 512, "rows": 510, "row": 509}
+  ],
+  "spoken": [
+    {"voice": "bm_george", "text": "Good evening, sir. I trust this voice will do.", "phonemes": "ɡˈʊd ˈiːvnɪŋ sˈɜː aɪ tɹˈʌst ðɪs vˈɔɪs wɪl dˈuː", "ids": [0, 92, 156, 135, 46, 16, 156, 51, 158, 64, 56, 102, 112, 16, 61, 156, 87, 158, 16, 43, 102, 16, 62, 123, 156, 138, 61, 62, 16, 81, 102, 61, 16, 64, 156, 76, 102, 61, 16, 65, 102, 54, 16, 46, 156, 63, 158, 0], "samples": 88800},
+    {"voice": "bm_george", "text": "It is half past nine — shall I draw the curtains?", "phonemes": "ɪt ɪz hˈɑːf pˈast nˈaɪn ʃˌal aɪ dɹˈɔː ðə kˈɜːtənz", "ids": [0, 102, 62, 16, 102, 68, 16, 50, 156, 69, 158, 48, 16, 58, 156, 43, 61, 62, 16, 56, 156, 43, 102, 56, 16, 131, 157, 43, 54, 16, 43, 102, 16, 46, 123, 156, 76, 158, 16, 81, 83, 16, 53, 156, 87, 158, 62, 83, 56, 68, 0], "samples": 93000},
+    {"voice": "am_puck", "text": "I’ve £3.50, a café at 7:45, and Mr. Żukowski’s No. 42", "phonemes": "aɪv pˈaʊnd θɹˈiː pɔɪnt fˈaɪv zˈiəɹoʊ ɐ kæfˈeɪ æt sˈɛvən fˈɔːɹɾi fˈaɪv ænd mˈɪstɚ zjuːkˈaʊskɪz nˈoʊ fˈɔːɹɾi tˈuː", "ids": [0, 43, 102, 64, 16, 58, 156, 43, 135, 56, 46, 16, 119, 123, 156, 51, 158, 16, 58, 76, 102, 56, 62, 16, 48, 156, 43, 102, 64, 16, 68, 156, 51, 83, 123, 57, 135, 16, 70, 16, 53, 72, 48, 156, 47, 102, 16, 72, 62, 16, 61, 156, 86, 64, 83, 56, 16, 48, 156, 76, 158, 123, 125, 51, 16, 48, 156, 43, 102, 64, 16, 72, 56, 46, 16, 55, 156, 102, 61, 62, 85, 16, 68, 52, 63, 158, 53, 156, 43, 135, 61, 53, 102, 68, 16, 56, 156, 57, 135, 16, 48, 156, 76, 158, 123, 125, 51, 16, 62, 156, 63, 158, 0], "samples": 169800},
+    {"voice": "af_heart", "text": "Buy milk", "phonemes": "bˈaɪ mˈɪlk", "ids": [0, 44, 156, 43, 102, 16, 55, 156, 102, 54, 53, 0], "samples": 34800}
+  ]
+}

@@ -22,7 +22,6 @@ import discord_voice
 import fritz_utils
 from fritz_utils import (
     FAST_OLLAMA_MODEL,
-    FFMPEG_PATH,
     IMAGE_GEN_MAX_CONCURRENCY,
     MessageSource,
     THINKING_OLLAMA_MODEL,
@@ -36,7 +35,7 @@ import identity_store
 # import path of main_discord — so importing them here makes the entire
 # multi-GB GPU stack a hard requirement just to START the bot, even for someone
 # who never runs /gen or /voice. They are deferred to the point of use; see
-# gen_slash below and main_discord's TTS bootstrap. This mirrors what
+# gen_slash below and speech.load. This mirrors what
 # agent_tools.generate_image already does.
 from mister_fritz import ask_stuff
 from observability import METRICS, audit_log, get_health_snapshot
@@ -50,6 +49,7 @@ from scheduler import when as schedule_when
 import relay_format
 import relay_router
 import relay_store
+import speech
 import workspace_store
 
 logger = logging.getLogger(__name__)
@@ -801,13 +801,10 @@ def _next_line(manager, schedule: dict) -> str | None:
 class FritzCommands(commands.Cog):
     """All MisterFritz slash commands."""
 
-    # `sayer` is a tts.TTSEngine, left untyped so the annotation does not drag
-    # torch back into the import graph. None when the [voice] extra is absent.
-    def __init__(self, bot: commands.Bot, sayer, schedule_manager=None):
+    def __init__(self, bot: commands.Bot, schedule_manager=None):
         self.bot = bot
-        self.sayer = sayer
         self.schedule_manager = schedule_manager
-        # Admission control for the GPU-bound commands. Waiters park on the
+        # Admission control for the slow commands. Waiters park on the
         # event loop, NOT on a pool thread, so a queue of /gen requests can
         # never starve the shared blocking pool of workers.
         #
@@ -1195,7 +1192,7 @@ class FritzCommands(commands.Cog):
                         value=str(snap["counters"].get("discord_messages", 0)), inline=True)
         embed.add_field(name="Errors", value=str(total_errors), inline=True)
         embed.add_field(name="Voice channels",
-                        value=discord_voice.readiness(self.sayer is not None), inline=False)
+                        value=discord_voice.readiness(speech.voice() is not None), inline=False)
         if snap["latencies"]:
             lat = "\n".join(
                 f"{n}: {s['avg_sec']:.2f}s (n={s['count']})"
@@ -1282,18 +1279,11 @@ class FritzCommands(commands.Cog):
             await interaction.response.send_message(
                 fritz_utils.with_gw2_pointer(fritz_utils.PASTED_KEY_REPLY), ephemeral=True)
             return
-        await interaction.response.defer(thinking=True)
-        if self.sayer is None:
-            # Core-only install: the [voice] extra is not present, so there is
-            # no TTS engine. Say so plainly rather than raising AttributeError
-            # into the generic error handler.
-            await interaction.followup.send(
-                "I regret that I have no voice on this instance. "
-                "Install the optional speech dependencies with "
-                "`pip install \".[voice]\"` and restart me.",
-                ephemeral=True,
-            )
+        if why := speech.lacking():
+            # Before it too, for the same reason.
+            await interaction.response.send_message(why, ephemeral=True)
             return
+        await interaction.response.defer(thinking=True)
         try:
             with METRICS.time_block("discord_commands.voice"):
                 response_data = await run_blocking(
@@ -1313,9 +1303,7 @@ class FritzCommands(commands.Cog):
                 METRICS.record_latency("discord_commands.voice.tts.queue",
                                        time.perf_counter() - queued_at)
                 with METRICS.time_block("discord_commands.voice.tts"):
-                    output_file = await run_blocking(
-                        self.sayer.generate_speech, original_response,
-                    )
+                    said = await run_blocking(speech.say, speech.voice(), original_response)
         except Exception as e:
             # Previously absent: a failure in either call raised out of the
             # handler, leaving the deferred interaction hanging with a spinner
@@ -1324,17 +1312,19 @@ class FritzCommands(commands.Cog):
             await _reply_error(interaction, "discord_commands.voice", e, record=False)
             return
         try:
-            if interaction.guild and interaction.guild.voice_client:
-                interaction.guild.voice_client.play(
-                    discord.FFmpegPCMAudio(executable=FFMPEG_PATH, source=output_file)
-                )
+            if said is None:
+                # No word in it: an emoji, a rule of dashes.
+                for chunk in split_into_chunks(original_response) or ["I have nothing to say to that, sir."]:
+                    await interaction.followup.send(chunk)
+            elif interaction.guild and interaction.guild.voice_client:
+                interaction.guild.voice_client.play(await run_blocking(speech.for_a_channel, said))
                 await interaction.followup.send(f"Playing voice for: '{_echo(message)}'")
             else:
                 await interaction.followup.send(
-                    "You are not connected to a voice channel, uploading as a file...",
-                    files=[discord.File(output_file)],
+                    "I am in no voice channel here, so I send it instead, sir.",
+                    file=discord.File(io.BytesIO(speech.as_wav(said)), "fritz.wav"),
                 )
-        except AttributeError as e:
+        except discord.DiscordException as e:
             # No record= here: this block is OUTSIDE the time_block above, so
             # nothing has recorded this failure yet.
             await _reply_error(interaction, "discord_commands.voice", e)
@@ -1417,7 +1407,7 @@ class FritzCommands(commands.Cog):
         channel = voice.channel if voice else None
         try:
             why = discord_voice.refusal(channel, interaction.guild and interaction.guild.me,
-                                        speaks=self.sayer is not None)
+                                        speech.lacking())
             if why:
                 await interaction.response.send_message(why, ephemeral=True)
                 return

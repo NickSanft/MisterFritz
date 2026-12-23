@@ -275,7 +275,7 @@ class TestRegistration(unittest.TestCase):
         src = (REPO / "main_discord.py").read_text(encoding="utf-8")
         body = src.split("async def on_ready(", 1)[1].split("\nasync def ", 1)[0]
         self.assertLess(body.index("relay_router.ensure_installed(client)"),
-                        body.index("await run_blocking(_load_tts)"))
+                        body.index("await run_blocking(speech.load)"))
 
     def test_on_readys_check_repairs_a_bare_client_loudly(self):
         bot = commands.Bot(command_prefix="$", intents=discord.Intents.default())

@@ -5,8 +5,8 @@
     python scripts/try_discord_voice.py CHANNEL_ID    # be in it, and listen
 
 It is him, with his own token (DISCORD_BOT_TOKEN, from the environment or
-.env) and /join's own code (discord_voice.py), so it needs no speech engine
-and no FFmpeg. He may be running meanwhile, but not in a voice channel of that
+.env) and /join's own code (discord_voice.py), so it needs no speech
+engine. He may be running meanwhile, but not in a voice channel of that
 server: he has one place in each, and this would take it. It hears no messages
 and answers none. It says whether what he played was encrypted from end to
 end, which Discord has asked of every voice call since 1 March 2026; whether
@@ -68,7 +68,7 @@ def in_the_way(channel) -> str | None:
         return f"He is in {me.voice.channel.name} already, and this would take him out of it: /leave first."
     if not channel.voice_states:
         return f"Nobody is in {channel.name}. Join it yourself first, to agree the keys and to listen."
-    return discord_voice.refusal(channel, me, True)
+    return discord_voice.refusal(channel, me, None)
 
 
 async def play(channel) -> bool:
@@ -130,7 +130,7 @@ async def main(channel_id: int | None) -> int:
             for guild in client.guilds:
                 for channel in guild.voice_channels:
                     print(f"{channel.id}  {guild.name} > {channel.name}  "
-                          f"{discord_voice.refusal(channel, guild.me, True) or 'he can join it'}")
+                          f"{discord_voice.refusal(channel, guild.me, None) or 'he can join it'}")
             return 0
         channel = client.get_channel(channel_id)
         if not isinstance(channel, discord.VoiceChannel):

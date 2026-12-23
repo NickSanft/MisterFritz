@@ -378,7 +378,7 @@ DOC_MAX_FILE_MB: int = _at_least_one("DOC_MAX_FILE_MB", "100")
 # GPU-bound — leave at 1 unless you have VRAM to burn.
 IMAGE_GEN_MAX_CONCURRENCY: int = _at_least_one("IMAGE_GEN_MAX_CONCURRENCY", "1")
 
-# Concurrent XTTS syntheses permitted by the /voice semaphore.
+# Lines spoken at once for Discord (/voice).
 TTS_MAX_CONCURRENCY: int = _at_least_one("TTS_MAX_CONCURRENCY", "1")
 
 # ── Direct-message relay ────────────────────────────────────────────────────
@@ -468,8 +468,8 @@ COMPANION_TOKEN: str | None = os.environ.get("COMPANION_TOKEN") or None
 COMPANION_BIND: str = os.environ.get("COMPANION_BIND", "127.0.0.1").strip()
 COMPANION_MAX_CLIENTS: int = _at_least_one("COMPANION_MAX_CLIENTS", "2")
 # Who speaks the desk's replies to what it said aloud: "local" (the desktop
-# app voices the sentences companion_api sends it), "xtts" (the brain, with
-# the /voice engine: not built yet) or "off" (nothing spoken).
+# app voices the sentences companion_api sends it), "xtts" (the brain
+# itself: not built yet) or "off" (nothing spoken).
 COMPANION_TTS: str = os.environ.get("COMPANION_TTS", "local").strip().lower()
 # Read-only Gmail, Drive and Calendar for ROOT_USER alone (plan 14, PR 15:
 # google_mcp.py), through workspace-mcp, an MCP server the brain starts as it
@@ -1405,6 +1405,24 @@ FFMPEG_PATH: str = os.environ.get("FFMPEG_PATH") or _find_binary("ffmpeg", "./ff
 FFPROBE_PATH: str = os.environ.get("FFPROBE_PATH") or _find_binary("ffprobe", "./ffprobe.exe")
 
 # ---------------------------------------------------------------------------
+# His voice on Discord (speech.py)
+# ---------------------------------------------------------------------------
+
+# "kokoro", what the desk speaks with, on the processor; or "xtts", the [voice]
+# extra's, on the graphics card. The extra also speaks, if it is installed,
+# while Kokoro's files aren't fetched.
+VOICE_ENGINE: str = os.environ.get("VOICE_ENGINE", "").strip().lower() or "kokoro"
+_VOICE_ENGINES = frozenset({"kokoro", "xtts"})
+# Kokoro's files, and espeak-ng: where the desktop app and
+# desktop/scripts/fetch_voice.py put them, unless set.
+KOKORO_DIR: str = (
+    os.environ.get("KOKORO_DIR", "").strip()
+    or os.path.join(os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config"),
+                    "com.divora.fritz", "tts"))
+# Which of the seven voices it has (kokoro_voice.VOICES).
+KOKORO_VOICE: str = os.environ.get("KOKORO_VOICE", "").strip() or "bm_george"
+
+# ---------------------------------------------------------------------------
 # Whisper STT (faster-whisper)
 # ---------------------------------------------------------------------------
 
@@ -1659,6 +1677,9 @@ def validate_config(*, require_discord: bool = True) -> None:
             RELAY_REPLY_WINDOW_MIN / 1440, RELAY_RETENTION_DAYS,
         )
 
+    if VOICE_ENGINE not in _VOICE_ENGINES:
+        raise RuntimeError(f"VOICE_ENGINE={VOICE_ENGINE!r} is not one of {', '.join(sorted(_VOICE_ENGINES))}.")
+
     _validate_companion_knobs()
     _validate_identity_links()
 
@@ -1791,8 +1812,8 @@ def _validate_companion_knobs() -> None:
             )
     if COMPANION_TTS == "xtts":
         log.warning(
-            "COMPANION_TTS=xtts does nothing yet: the brain's own speech is not "
-            "built (plan 14, PR 9 left it for later), so the desk is sent no "
+            "COMPANION_TTS=xtts does nothing yet: the brain's speaking for the desk is "
+            "not built (plan 14, PR 9 left it for later), so the desk is sent no "
             "speech at all. Use local to have the desk voice its replies."
         )
     if GOOGLE_MCP_ENABLED and not GOOGLE_USER_EMAIL:

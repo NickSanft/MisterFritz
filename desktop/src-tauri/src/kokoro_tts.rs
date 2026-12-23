@@ -668,6 +668,73 @@ mod tests {
         assert_eq!(style_for(&p, "af_heart", &[0, 5, 0]), None);
     }
 
+    fn cases() -> serde_json::Value {
+        serde_json::from_str(include_str!("../voice-cases.json")).unwrap()
+    }
+
+    /// The brain says it as the desk does (kokoro_voice.py, plan 23's R40):
+    /// voice-cases.json holds both to it.
+    #[test]
+    fn the_brain_says_it_the_same() {
+        let cases = cases();
+        for (name, ours) in [
+            ("sampleRate", SAMPLE_RATE as usize),
+            ("maxTextChars", MAX_TEXT_CHARS),
+            ("chunkChars", CHUNK_CHARS),
+            ("threads", THREADS),
+            ("styleDim", STYLE_DIM),
+        ] {
+            assert_eq!(cases[name], ours, "{name}");
+        }
+        assert_eq!(cases["files"], serde_json::json!([MODEL_FILE, VOICES_FILE, CONFIG_FILE]));
+        assert_eq!(cases["defaultVoice"], DEFAULT_VOICE);
+        let voices = cases["voices"].as_object().unwrap();
+        assert_eq!(voices.len(), PRESET_VOICES.len());
+        for (id, _, lang) in PRESET_VOICES {
+            assert_eq!(voices[*id], *lang, "{id}");
+        }
+        let pieces = cases["chunks"].as_array().unwrap();
+        assert!(pieces.len() > 10);
+        for case in pieces {
+            let wanted: Vec<String> = serde_json::from_value(case["pieces"].clone()).unwrap();
+            assert_eq!(chunks(case["text"].as_str().unwrap()), wanted, "{case}");
+        }
+        let cut = cases["halves"].as_array().unwrap();
+        assert!(cut.len() > 10);
+        for case in cut {
+            let wanted: Option<(String, String)> = serde_json::from_value(case["halves"].clone()).unwrap();
+            let ours = halves(case["text"].as_str().unwrap()).map(|(a, b)| (a.to_string(), b.to_string()));
+            assert_eq!(ours, wanted, "{case}");
+        }
+        for case in cases["styleRow"].as_array().unwrap() {
+            let rows = case["rows"].as_u64().unwrap() as u32;
+            let pack = pack_from(&pack_of(&["bm_george"], rows, 1)).unwrap();
+            let ids = vec![0; case["ids"].as_u64().unwrap() as usize];
+            let row = case["row"].as_u64().unwrap() as f32;
+            assert_eq!(style_for(&pack, "bm_george", &ids), Some(&[row * 10.0][..]), "{case}");
+        }
+    }
+
+    /// The same words, the same phonemes, the same tokens, and sound of the
+    /// same length, though the brain's ONNX Runtime is another version. Needs
+    /// the fetched files, as `he_speaks` does.
+    #[test]
+    #[ignore = "needs the fetched voice (FRITZ_TTS_TEST_DIR)"]
+    fn the_brain_really_says_it_the_same() {
+        let dir = PathBuf::from(std::env::var_os("FRITZ_TTS_TEST_DIR").expect("FRITZ_TTS_TEST_DIR"));
+        let vocab = tts_tokens::parse_vocab(&std::fs::read_to_string(dir.join(CONFIG_FILE)).unwrap()).unwrap();
+        let phonemizer = Phonemizer::from_dir(&dir);
+        for case in cases()["spoken"].as_array().unwrap() {
+            let (id, lang) = voice(case["voice"].as_str().unwrap());
+            let text = case["text"].as_str().unwrap();
+            let phonemes = phonemizer.phonemize(text, lang).unwrap();
+            assert_eq!(phonemes, case["phonemes"].as_str().unwrap(), "{text}");
+            let ids: Vec<i64> = serde_json::from_value(case["ids"].clone()).unwrap();
+            assert_eq!(tts_tokens::phonemes_to_ids(&phonemes, &vocab), ids, "{text}");
+            assert_eq!(synthesize_in(&dir, text, id).unwrap().len() as u64, case["samples"], "{text}");
+        }
+    }
+
     #[test]
     fn a_sentence_that_fits_is_said_whole() {
         for s in [

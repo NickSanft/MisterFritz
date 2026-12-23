@@ -49,7 +49,7 @@ BROUGHT = frozenset({
     "GOOGLE_MCP_CREDENTIALS_DIR", "GOOGLE_MCP_ENABLED", "GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET",
     "GOOGLE_USER_EMAIL", "GW2_ENABLED", "GW2_IN_PUBLIC", "GW2_KEY_SECRET", "GW2_WEB_ENABLED", "HISTORY_TOKEN_BUDGET",
     "IDENTITY_LINKS",
-    "IMAGE_GEN_MAX_CONCURRENCY", "LOG_FORMAT", "LOG_LEVEL", "MAX_FILE_SIZE_BYTES", "MAX_READ_LINES",
+    "IMAGE_GEN_MAX_CONCURRENCY", "KOKORO_VOICE", "LOG_FORMAT", "LOG_LEVEL", "MAX_FILE_SIZE_BYTES", "MAX_READ_LINES",
     "MAX_SCHEDULES_PER_USER", "MEMORY_EXTRACT_MIN_REPLY_CHARS", "MEMORY_EXTRACT_MIN_USER_CHARS",
     "MEMORY_INJECT_MAX_CHARS", "OLLAMA_HOST", "OLLAMA_KEEP_ALIVE", "OLLAMA_THINK", "OLLAMA_TIMEOUT", "RELAY_AGENT_TOOL_ENABLED",
     "RELAY_ENABLED", "RELAY_MAX_BODY_CHARS", "RELAY_MAX_INBOUND_PER_RECIPIENT_PER_HOUR",
@@ -71,13 +71,15 @@ MISSED = {
     "COMPANION_BIND": "He answers this PC alone.",
     "FFMPEG_PATH": "He looks for ffmpeg himself.",
     "FFPROBE_PATH": "He looks for ffmpeg himself.",
+    "KOKORO_DIR": "He speaks with the voice Settings › Voice fetches.",
     "TELEGRAM_BOT_TOKEN": "He isn't on Telegram.",
+    "VOICE_ENGINE": "He speaks with the voice Settings › Voice fetches.",
     "WHISPER_COMPUTE_TYPE": "He hears with the processor.",
     "WHISPER_DEVICE": "He hears with the processor.",
     "WHISPER_MODEL": "He hears with Whisper's small model.",
 }
 # What some of them say where he does that anyway.
-AS_HE_DOES = {"COMPANION_BIND": "127.0.0.1", "WHISPER_COMPUTE_TYPE": "int8", "WHISPER_DEVICE": "cpu",
+AS_HE_DOES = {"COMPANION_BIND": "127.0.0.1", "VOICE_ENGINE": "kokoro", "WHISPER_COMPUTE_TYPE": "int8", "WHISPER_DEVICE": "cpu",
               "WHISPER_MODEL": "small"}
 # Those the app sets itself, or that mean nothing to its brain.
 LEFT_BEHIND = frozenset({

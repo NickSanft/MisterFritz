@@ -146,6 +146,10 @@ os.environ.setdefault("FRITZ_WRITE_DIAGRAMS", "0")
 # COMPANION_TOKEN gets "", which it reads as unset: removing it instead would let
 # load_dotenv, which only fills names that are missing, supply one from .env.
 for _name, _default in (("COMPANION_ENABLED", "false"), ("COMPANION_TOKEN", ""),
+                        # Never the voice this PC may have fetched, which a
+                        # test would load and speak with.
+                        ("VOICE_ENGINE", "kokoro"), ("KOKORO_DIR", os.path.join(_SANDBOX, "no-voice")),
+                        ("KOKORO_VOICE", "bm_george"),
                         ("COMPANION_BIND", "127.0.0.1"), ("COMPANION_MAX_CLIENTS", "2"),
                         ("COMPANION_TTS", "local"), ("GOOGLE_MCP_ENABLED", "false"),
                         # PR 14's: the zone fixed rather than the host's, and
