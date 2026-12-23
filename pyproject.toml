@@ -218,6 +218,7 @@ py-modules = [
     "companion_tts",
     "discord_servers",
     "discord_voice",
+    "voice_message",
     "document_engine",
     "file_tools",
     "fritz_utils",

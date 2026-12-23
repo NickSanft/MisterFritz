@@ -68,6 +68,7 @@ CORE = [
     "secret_box",
     "setup_steps",
     "speech",
+    "voice_message",
     "storage",
     "workspace_store",
 ]

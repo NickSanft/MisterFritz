@@ -591,6 +591,86 @@ class TestTheTry(unittest.IsolatedAsyncioTestCase):
         self.assertIn("(90 encrypted, 3 not)", (await self.play(failures=3))[1])
         self.assertIn("(no keys)", (await self.play(keys=False))[1])
 
+    async def message(self, sound=b"OggS", writes=None, **sent):
+        sent = types.SimpleNamespace(**{
+            "flags": discord.MessageFlags(voice=True), "jump_url": "https://discord.com/channels/1/2/3",
+            "attachments": [MagicMock(duration=5.4)], **sent}) if sent != {"none": True} else None
+        voice_message = self.script.voice_message
+        with contextlib.redirect_stdout(io.StringIO()) as said, \
+             patch.object(voice_message, "ogg_opus", return_value=sound) as made, \
+             patch.object(voice_message, "send", AsyncMock(return_value=sent)) as self.sent:
+            self.chat = MagicMock(send=AsyncMock(return_value="the line", side_effect=writes))
+            went = await self.script.message(self.chat)
+        self.samples = made.call_args.args[0]
+        return went, said.getvalue()
+
+    async def test_the_notes_go_as_a_voice_message(self):
+        went, said = await self.message()
+        self.assertTrue(went)
+        self.assertIn("a voice message of 5.4 seconds: https://discord.com/channels/1/2/3", said)
+        self.sent.assert_awaited_once_with(self.chat, b"OggS", self.samples, "the line")
+        self.assertEqual(len(self.samples), 3 * 4 * int(24_000 * 0.45), "at the rate of his voice")
+        self.assertTrue(0.4 < self.samples.max() < 0.55)
+
+    async def test_and_it_says_when_they_didnt(self):
+        for how, says in (({"none": True}, "Send Voice Messages"), ({"sound": None}, "Opus wasn't found"),
+                          ({"flags": discord.MessageFlags()}, "NOT as a voice message"),
+                          ({"attachments": []}, "NOT as a voice message"),
+                          ({"attachments": [MagicMock(**{"is_voice_message.return_value": False})]},
+                           "NOT as a voice message")):
+            with self.subTest(says):
+                went, said = await self.message(**how)
+                self.assertFalse(went)
+                self.assertIn(says, said)
+        went, said = await self.message(writes=discord.Forbidden(
+            types.SimpleNamespace(status=403, reason="Forbidden"), "Missing Permissions"))
+        self.assertFalse(went)
+        self.assertIn("He can't write there: 403 Forbidden", said)
+        self.sent.assert_not_awaited()
+
+    async def test_what_it_is_told_to_do_is_what_it_does(self):
+        """The whole of it, but for Discord."""
+        chat = MagicMock(spec=discord.TextChannel)
+
+        class Client:
+            def __init__(self, intents):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                pass
+
+            async def login(self, token):
+                pass
+
+            async def connect(self):
+                await asyncio.Event().wait()
+
+            async def wait_until_ready(self):
+                pass
+
+            def get_channel(self, id):
+                return {5: chat}.get(id)
+
+            async def fetch_channel(self, id):
+                if id == 7:         # a direct message
+                    return chat
+                raise discord.NotFound(types.SimpleNamespace(status=404, reason="Not Found"), "Unknown Channel")
+
+        for channel, went, code in ((5, True, 0), (5, False, 1), (7, True, 0), (6, True, 1)):
+            with self.subTest(channel=channel, went=went), contextlib.redirect_stdout(io.StringIO()) as said, \
+                 patch.object(self.script.discord, "Client", Client), \
+                 patch.object(self.script.fritz_utils, "DISCORD_BOT_TOKEN", "x"), \
+                 patch.object(self.script, "message", AsyncMock(return_value=went)) as message, \
+                 patch.object(self.script, "play", AsyncMock()) as play:
+                self.assertEqual(await self.script.main(channel, as_message=True), code)
+                self.assertEqual(message.await_count, channel != 6)
+                self.assertEqual("He sees no channel of that number" in said.getvalue(), channel == 6)
+                self.assertEqual(await self.script.main(channel), 1, "nor is it a voice channel")
+                play.assert_not_awaited()
+
     def test_it_wont_take_him_out_of_a_call_or_play_to_nobody(self):
         channel = Channel()
         me = channel.guild.me = types.SimpleNamespace(voice=None)

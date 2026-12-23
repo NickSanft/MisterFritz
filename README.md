@@ -31,7 +31,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | Document RAG | Query local Word/PDF documents with `/lore` |
 | Web Integration | Live web search (DuckDuckGo) and website scraping |
 | Image Generation | Text-to-image via Stable Diffusion XL (GPU-accelerated, long-prompt capable) |
-| Voice Synthesis | Speaks on Discord as he can at your desk (Kokoro, on the processor), or with Coqui XTTS v2: in a voice channel, or as a file |
+| Voice Synthesis | Speaks on Discord as he can at your desk (Kokoro, on the processor), or with Coqui XTTS v2: in a voice channel, or as a voice message |
 | Vision Analysis | Analyze user-attached images via LLaVA |
 | File Operations | Sandboxed file read/write/edit/search in a workspace of your own (`/workspace enable`); running programs is for admins only |
 | Scheduled tasks | Recurring prompts and one-shot reminders via `/schedule`, delivered in the channel they were set in, and to your desktop app when it is connected; and reminders asked for at the desktop app, which show there and need no Discord |
@@ -52,7 +52,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | `/hello` | Greet the bot |
 | `/lore <query>` | Search local RAG documents |
 | `/gen <prompt>` | Generate an image from a text description. A plainly adult one he declines |
-| `/voice <message>` | He answers aloud: in the voice channel he is in, or else as a file |
+| `/voice <message>` | He answers aloud: in the voice channel he is in, or else in a voice message |
 | `/join` / `/leave` | Join the voice channel you are in, or leave it. When he can't, he says why |
 | `/draw [n]` | Draw cards from a deck (1–40) |
 | `/cards_remaining` | Check how many cards remain |
@@ -485,6 +485,8 @@ See [Direct-message relay](#direct-message-relay) for what the feature does.
 ### Voice and transcription
 
 On Discord (`/voice`) he speaks with the engine he has at your desk, Kokoro, on the processor: as George, unless `KOKORO_VOICE` names another (the one chosen in the desktop app is the desk's alone). Fetch his voice in the desktop app (Settings › Voice), or with `python desktop/scripts/fetch_voice.py`; about 122 MB, once, and he needs no restart. On Linux fetch it with `--dest`, name the folder in `KOKORO_DIR`, and install the system's `espeak-ng` (from the code: it hasn't been tried there). The Docker image has neither the script nor `espeak-ng`, so there he speaks with XTTS alone. Until it is fetched he speaks with XTTS if the `voice` extra is installed, and otherwise says what he lacks. What he says is never written to a file that stays.
+
+Where he is in no voice channel he sends what he says as a Discord voice message, the kind with a play button and a waveform. In a server his role needs *Send Voice Messages* for that; without it, it comes as an Ogg Opus file, and as a WAV where Opus isn't installed (it comes with discord.py on Windows; elsewhere it is the system's `libopus0`).
 
 | Variable | Default | Description |
 |---|---|---|
@@ -1108,7 +1110,7 @@ Ensure "Message Content Intent" is enabled in the [Discord Developer Portal](htt
 While *Public Bot* is on, under *Bot* on his page in the [Discord Developer Portal](https://discord.com/developers/applications), anyone who has his id can add him to a server they manage, and use him there on your PC. His log says so at each start, setup and the desktop app's Settings › Discord do too, and `ROOT_USER` gets a private message naming any server he is added to while he is running. Turn it off, and only you can add him; if Discord refuses, set *Installation* › *Install Link* to *None* first. To have him out of the servers that aren't yours, put the ids of those that are in `DISCORD_ALLOWED_GUILDS` (his log lists them all with their ids at each start) and start him again.
 
 **He won't join a voice channel, or joins and is silent**
-`/join` says what is in the way, and `/health` whether a part is missing: *Voice channels* there, and in the log at every start. Discord takes only voice calls encrypted from end to end since 1 March 2026, which need discord.py 2.7.1 and `davey`, so after an update run `pip install -r requirements.txt` (or `pip install .`) again. `davey` has to stay below 0.2: with a later one he joins, and all he plays is silence. His role needs *Connect* and *Speak*, which a server that invited him before has to grant by hand. On Linux he also needs the system's Opus (`apt install libopus0`); on Windows it comes with discord.py. `python scripts/try_discord_voice.py` lists the channels he could join; with a channel's number after it, and you in that channel, he joins it, waits a few seconds, plays some notes and says whether they were encrypted. It needs no voice.
+`/join` says what is in the way, and `/health` whether a part is missing: *Voice channels* there, and in the log at every start. Discord takes only voice calls encrypted from end to end since 1 March 2026, which need discord.py 2.7.1 and `davey`, so after an update run `pip install -r requirements.txt` (or `pip install .`) again. `davey` has to stay below 0.2: with a later one he joins, and all he plays is silence. His role needs *Connect* and *Speak*, and *Send Voice Messages* to send one, which a server that invited him before has to grant by hand. On Linux he also needs the system's Opus (`apt install libopus0`); on Windows it comes with discord.py. `python scripts/try_discord_voice.py` lists the channels he could join; with a channel's number after it, and you in that channel, he joins it, waits a few seconds, plays some notes and says whether they were encrypted. With `--message` before the number of any channel he can write in, he sends the notes there as a voice message under a line of words, and says whether Discord took it for one. Neither needs his voice.
 
 **No documents found by `/lore`**
 Add supported files (`.pdf`, `.docx`, `.xlsx`, `.csv`, `.txt`, `.md`) to the `input/` folder. The engine watches for changes and indexes automatically.

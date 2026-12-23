@@ -611,12 +611,17 @@ class TestBlockingWorkIsOffloaded(unittest.IsolatedAsyncioTestCase):
             seen["tts"] = threading.get_ident()
             return np.ones(480, np.float32)
 
+        def fake_opus(said):
+            seen["opus"] = threading.get_ident()
+
         cog = _make_cog()
         interaction = _fake_interaction("someone")
-        with unittest.mock.patch("bot_commands.ask_stuff", fake_ask), _voice(fake_speech):
+        interaction.followup.send.return_value = MagicMock(edit=AsyncMock())
+        with unittest.mock.patch("bot_commands.ask_stuff", fake_ask), _voice(fake_speech), \
+                unittest.mock.patch("bot_commands.voice_message.ogg_opus", fake_opus):
             await cog.voice_slash.callback(cog, interaction, message="say this")
-        self.assertNotEqual(seen["ask"], loop_thread)
-        self.assertNotEqual(seen["tts"], loop_thread)
+        self.assertEqual(set(seen), {"ask", "tts", "opus"})
+        self.assertNotIn(loop_thread, seen.values())
 
     async def test_voice_answers_the_deferred_interaction_on_failure(self):
         # Without the try/except a raised exception left the interaction
@@ -647,14 +652,45 @@ class TestVoice(unittest.IsolatedAsyncioTestCase):
                 _voice(says) as self.speaker:
             await cog.voice_slash.callback(cog, interaction, message="say this")
 
-    async def test_it_is_sent_when_he_is_in_no_channel(self):
+    @contextlib.contextmanager
+    def _sending(self, sound=b"OggS", takes=True):
+        with unittest.mock.patch("bot_commands.voice_message.ogg_opus", return_value=sound) as made, \
+                unittest.mock.patch("bot_commands.voice_message.send", AsyncMock(return_value=takes or None)) as sent:
+            yield made, sent
+
+    async def test_it_is_a_voice_message_when_he_is_in_no_channel(self):
+        """In reply to his answer, so that it shows whose it is: two people
+        may ask at once."""
         interaction = _fake_interaction("someone")
-        await self.ask(interaction)
+        answer = interaction.followup.send.return_value = MagicMock(edit=AsyncMock())
+        with self._sending() as (made, sent):
+            await self.ask(interaction)
         self.speaker.say.assert_called_once_with("Good evening, sir.")
-        (said,), how = interaction.followup.send.await_args
-        self.assertIn("no voice channel here", said)
-        self.assertEqual(how["file"].filename, "fritz.wav")
-        np.testing.assert_allclose(bot_commands.speech.read_wav(how["file"].fp.read()), np.full(480, 0.5), atol=1e-4)
+        (channel, sound, said, under), _ = sent.await_args
+        self.assertIs(channel, interaction.channel)
+        self.assertIs(under, answer)
+        self.assertEqual((sound, len(said)), (b"OggS", 480))
+        self.assertIs(made.call_args.args[0], said)
+        interaction.followup.send.assert_awaited_once_with("I am in no voice channel here, so I send it instead, sir.")
+        answer.edit.assert_not_awaited()
+
+    async def test_or_a_file_where_he_may_not_send_one(self):
+        for how, name in (({"takes": False}, "fritz.ogg"), ({"channel": None}, "fritz.ogg"), ({"sound": None}, "fritz.wav")):
+            with self.subTest(how):
+                interaction = _fake_interaction("someone")
+                interaction.channel = how.pop("channel", interaction.channel)
+                answer = interaction.followup.send.return_value = MagicMock(edit=AsyncMock())
+                with self._sending(**how) as (_, sent):
+                    await self.ask(interaction)
+                interaction.followup.send.assert_awaited_once()
+                [file] = answer.edit.await_args.kwargs["attachments"]
+                self.assertEqual(file.filename, name)
+                self.assertEqual(sent.await_count, "takes" in how)
+                sound = file.fp.read()
+                if name == "fritz.ogg":
+                    self.assertEqual(sound, b"OggS")
+                else:
+                    np.testing.assert_allclose(bot_commands.speech.read_wav(sound), np.full(480, 0.5), atol=1e-4)
 
     async def test_and_played_when_he_is_in_one(self):
         interaction = _fake_interaction("someone")

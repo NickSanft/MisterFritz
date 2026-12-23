@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Is he heard in a Discord voice channel? Joins one, plays some notes, leaves.
+Or sends the notes to a channel's chat, as a voice message.
 
-    python scripts/try_discord_voice.py               # the channels he could try
-    python scripts/try_discord_voice.py CHANNEL_ID    # be in it, and listen
+    python scripts/try_discord_voice.py                         # the voice channels he could try
+    python scripts/try_discord_voice.py CHANNEL_ID              # be in it, and listen
+    python scripts/try_discord_voice.py --message CHANNEL_ID    # any channel he can write in
 
 It is him, with his own token (DISCORD_BOT_TOKEN, from the environment or
 .env) and /join's own code (discord_voice.py), so it needs no speech
@@ -14,13 +16,20 @@ it was heard, only someone in the channel can. The keys are agreed with who is
 there, so somebody must be. Run it after a change of discord.py or davey: with
 a davey the library doesn't know how to use he joins, and there is silence.
 
-Exits with 0 when the notes were played in an encrypted call, else 1.
+A voice message is sent as /voice sends one, in reply to a line of words and
+with its own code (voice_message.py), which adds to what discord.py sends: it
+says whether Discord took it for one. Run that after a change of discord.py
+too.
+
+Exits with 0 when the notes were played in an encrypted call, or were sent and
+are a voice message, else 1.
 """
 from __future__ import annotations
 
 import argparse
 import array
 import asyncio
+import contextlib
 import io
 import logging
 import math
@@ -30,9 +39,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import discord  # noqa: E402
+import numpy as np  # noqa: E402
 
 import discord_voice  # noqa: E402
 import fritz_utils  # noqa: E402
+import voice_message  # noqa: E402
+from kokoro_voice import SAMPLE_RATE  # noqa: E402
 
 RATE = 48_000                       # what Discord plays, in two channels
 NOTES = (392.0, 523.25, 659.25, 784.0)
@@ -107,7 +119,32 @@ async def play(channel) -> bool:
         await discord_voice.leave(channel.guild)
 
 
-async def main(channel_id: int | None) -> int:
+async def message(channel) -> bool:
+    """Send the notes to `channel`; whether Discord has them as a voice message."""
+    # One channel of the two, at his voice's own rate.
+    samples = np.frombuffer(notes(), "<i2")[::2 * RATE // SAMPLE_RATE] / np.float32(32_768)
+    sound = voice_message.ogg_opus(samples)
+    if sound is None:
+        print("Opus wasn't found, so there is no sound to send.")
+        return False
+    try:
+        line = await channel.send("A few notes, to see whether a voice message arrives:")
+    except discord.HTTPException as e:
+        print(f"He can't write there: {e}")
+        return False
+    sent = await voice_message.send(channel, sound, samples, line)
+    if sent is None:
+        print("Discord wouldn't have it: see above for why. His role needs Send Voice Messages there.")
+        return False
+    if not (sent.flags.voice and sent.attachments and sent.attachments[0].is_voice_message()):
+        print(f"It was sent, but NOT as a voice message: {sent.jump_url}")
+        return False
+    print(f"The notes were sent as a voice message of {sent.attachments[0].duration:.1f} seconds: {sent.jump_url}\n"
+          "Does it play, on a phone as well?")
+    return True
+
+
+async def main(channel_id: int | None, as_message: bool = False) -> int:
     if not fritz_utils.DISCORD_BOT_TOKEN:
         print("DISCORD_BOT_TOKEN isn't set, in the environment or in .env.")
         return 1
@@ -133,6 +170,15 @@ async def main(channel_id: int | None) -> int:
                           f"{discord_voice.refusal(channel, guild.me, None) or 'he can join it'}")
             return 0
         channel = client.get_channel(channel_id)
+        if as_message:
+            if channel is None:
+                # A direct message or an archived thread, which he isn't told of.
+                with contextlib.suppress(discord.HTTPException, discord.InvalidData):
+                    channel = await client.fetch_channel(channel_id)
+            if not isinstance(channel, discord.abc.Messageable):
+                print("He sees no channel of that number to write in.")
+                return 1
+            return 0 if await message(channel) else 1
         if not isinstance(channel, discord.VoiceChannel):
             print("He is in no server with a voice channel of that number.")
             return 1
@@ -148,8 +194,12 @@ async def main(channel_id: int | None) -> int:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Play some notes in a Discord voice channel, as Fritz.")
-    parser.add_argument("channel", nargs="?", type=int, help="the channel's id (none: list them)")
+    parser.add_argument("channel", nargs="?", type=int, help="the channel's id (none: list the voice channels)")
+    parser.add_argument("--message", action="store_true", help="send the notes to its chat instead, as a voice message")
     parser.add_argument("--verbose", action="store_true", help="what discord.py says of the call")
     args = parser.parse_args()
+    if args.message and args.channel is None:
+        parser.error("--message needs the channel's id")
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING)
-    sys.exit(asyncio.run(main(args.channel)))
+    logging.getLogger("voice_message").setLevel(logging.INFO)       # why Discord wouldn't have it
+    sys.exit(asyncio.run(main(args.channel, args.message)))

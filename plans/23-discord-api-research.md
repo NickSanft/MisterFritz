@@ -295,6 +295,27 @@ test and deleted when upstream ships it. It is the one spoken surface that does
 not depend on DAVE. In servers it needs Send Voice Messages. Answering a voice
 note with one is [R38](#items-the-answers-added).
 
+> **Built 2026-12-23** (`voice_message.py`), both steps at once. Where it
+> differs from the text:
+> - *No FFmpeg.* The library's own Opus encoder, which it has for calls, makes
+>   the packets, and the Ogg file around them is written here. 7.7 seconds of
+>   him are 30 KB, where the WAV was 370, and take under a tenth of a second.
+> - *A `File` subclass isn't enough.* Discord reads the length and the waveform
+>   only of an attachment whose own type begins with `audio/`, and the library
+>   calls every file `application/octet-stream`. That is put right in what its
+>   multipart builder gives back.
+> - *It is never the answer to the command.* Discord's documents list the flag
+>   for a message in a channel and for a command's first answer, but not for a
+>   deferred one, and `/voice` has to defer. So he answers the command, and sends
+>   the voice message as a reply to that answer, which shows whose it is.
+> - *Nothing is asked before it is tried.* Where Discord won't have it, the same
+>   sound is put with the answer as a file.
+> - The invitation in the desktop app asks for Send Voice Messages now
+>   (70643625348096).
+> - `scripts/try_discord_voice.py --message CHANNEL_ID` sends one, and says
+>   whether Discord took it for one. Not tried yet, nor on a phone; the
+>   documents don't say whether one may be a reply.
+
 **R36 ✔ Type to him in a voice channel's chat and hear the answer** (M, after R1
 and R26). Under DAVE every sender's audio is encrypted end to end and
 discord.py has no receive path, so a live spoken conversation is not buildable

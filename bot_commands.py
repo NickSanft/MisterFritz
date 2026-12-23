@@ -50,6 +50,7 @@ import relay_format
 import relay_router
 import relay_store
 import speech
+import voice_message
 import workspace_store
 
 logger = logging.getLogger(__name__)
@@ -1320,10 +1321,13 @@ class FritzCommands(commands.Cog):
                 interaction.guild.voice_client.play(await run_blocking(speech.for_a_channel, said))
                 await interaction.followup.send(f"Playing voice for: '{_echo(message)}'")
             else:
-                await interaction.followup.send(
-                    "I am in no voice channel here, so I send it instead, sir.",
-                    file=discord.File(io.BytesIO(speech.as_wav(said)), "fritz.wav"),
-                )
+                sound = await run_blocking(voice_message.ogg_opus, said)
+                answer = await interaction.followup.send("I am in no voice channel here, so I send it instead, sir.")
+                # In reply to that, and not as it: this command was put off.
+                if not (sound and interaction.channel
+                        and await voice_message.send(interaction.channel, sound, said, answer)):
+                    file = discord.File(io.BytesIO(sound or speech.as_wav(said)), "fritz.ogg" if sound else "fritz.wav")
+                    await answer.edit(attachments=[file])
         except discord.DiscordException as e:
             # No record= here: this block is OUTSIDE the time_block above, so
             # nothing has recorded this failure yet.
