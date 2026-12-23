@@ -81,7 +81,7 @@ class TestStreamingMessageHandler(unittest.IsolatedAsyncioTestCase):
     async def test_final_update_short_text(self):
         handler, msg = self._make_handler()
         await handler.final_update("Short response")
-        msg.edit.assert_called_with(content="Short response")
+        msg.edit.assert_called_with(content="Short response", view=None)
 
     async def test_final_update_long_text_truncated_in_edit(self):
         handler, msg = self._make_handler()
@@ -382,6 +382,10 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
         look = patch.object(main_discord.discord_servers, "look", AsyncMock())
         self.looked = look.start()
         self.addCleanup(look.stop)
+        # His own asks the Ollama of whoever runs the tests.
+        status = patch.object(main_discord.discord_status, "LINE", MagicMock())
+        self.status = status.start()
+        self.addCleanup(status.stop)
 
     def _loading_tts(self, outcome):
         """What comes of XTTS, the slow voice he may have at start: Kokoro's
@@ -471,6 +475,30 @@ class TestABrokenVoiceExtraDoesNotTakeTheBootWithIt(OnReadyCase):
         self.assertEqual([r.levelname for r in caught.records], ["WARNING"])
         self.assertIn("the [voice] extra isn't installed", "; ".join(caught.output))
         self.assert_the_bot_came_up()
+
+    async def test_his_status_doesnt_wait_for_it(self):
+        kept = []
+
+        def load():
+            kept.append(self.status.keep.call_count)
+            return MagicMock()
+        with self._loading_tts({"side_effect": load}):
+            await main_discord.on_ready()
+        self.assertEqual(kept, [1])
+        client, warming = self.status.keep.call_args.args
+        self.assertIs(client, self.client)
+        # The thread prewarm_models gave: none, when there is nothing to warm.
+        main_discord.prewarm_models.return_value.is_alive.return_value = False
+        self.assertFalse(warming())
+        main_discord.prewarm_models.return_value.is_alive.return_value = True
+        self.assertTrue(warming())
+        with patch.object(main_discord, "_warming", None):
+            self.assertFalse(warming())
+        # Discord forgets it with the connection.
+        await main_discord.on_ready()
+        self.assertEqual(self.status.keep.call_count, 2)
+        await main_discord.on_resumed()
+        self.status.again.assert_called_once_with()
 
     async def test_it_is_loaded_away_from_the_loop(self):
         """Its import alone takes 17 seconds, and Discord drops a bot whose
@@ -793,7 +821,7 @@ class TestADeletedPlaceholderDoesNotWedgeTheTurn(unittest.IsolatedAsyncioTestCas
     async def test_a_working_placeholder_is_still_edited_not_re_sent(self):
         handler, message = self._handler()
         await asyncio.wait_for(handler.final_update("short answer"), timeout=5)
-        message.edit.assert_awaited_with(content="short answer")
+        message.edit.assert_awaited_with(content="short answer", view=None)
         message.channel.send.assert_not_awaited()
 
 

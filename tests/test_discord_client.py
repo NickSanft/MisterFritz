@@ -158,7 +158,7 @@ class TestWhatDiscordTellsHim(unittest.TestCase):
 
     FOR = {
         "guilds": "servers, their channels and roles, and being added to one (discord_servers)",
-        "guild_messages": "what is said to him in a server",
+        "guild_messages": "what is said to him in a server, and taken back (discord_turns)",
         "dm_messages": "what is said to him in private, and the replies the relay carries",
         "message_content": "the words of both",
         "voice_states": "who is in which voice channel (/join, /voice), when nobody is left, and his own call",
@@ -172,9 +172,10 @@ class TestWhatDiscordTellsHim(unittest.TestCase):
 
     def test_nothing_of_his_listens_for_what_he_is_not_told(self):
         """Every event he handles is one of those above, or his own."""
-        heard = {"on_ready", "on_message", "on_guild_join", "on_interaction"}
+        heard = {"on_ready", "on_resumed", "on_message", "on_raw_message_delete", "on_raw_bulk_message_delete",
+                 "on_guild_join", "on_interaction"}
         here = {name for name in vars(main_discord.client) if name.startswith("on_")}
-        self.assertLessEqual(here | set(main_discord.client.extra_events), heard)
+        self.assertEqual(here | set(main_discord.client.extra_events), heard)
 
 
 class TestWhereHisCommandsAre(unittest.IsolatedAsyncioTestCase):

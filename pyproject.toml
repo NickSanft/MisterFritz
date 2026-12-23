@@ -217,6 +217,8 @@ py-modules = [
     "companion_protocol",
     "companion_tts",
     "discord_servers",
+    "discord_status",
+    "discord_turns",
     "discord_voice",
     "voice_message",
     "document_engine",

@@ -18,6 +18,8 @@ from bot_adapters import fritz_error, run_blocking, split_into_chunks  # noqa: F
 from bot_commands import FritzCommands, GW2Commands, handle_tree_error
 import brain_lock
 import discord_servers
+import discord_status
+import discord_turns
 import discord_voice
 import fritz_utils
 import google_mcp
@@ -37,7 +39,7 @@ from fritz_utils import (
     validate_config,
 )
 import identity_store
-from mister_fritz import ask_stuff
+from mister_fritz import INTERRUPTED_MARK, ask_stuff
 from observability import METRICS, init_logging, start_metrics_server
 from prewarm import configured_models, prewarm_models
 import relay_agent
@@ -84,6 +86,9 @@ class StreamingMessageHandler:
         # Set once the placeholder is beyond saving, so a long stream stops
         # re-attempting an edit that cannot work. See _perform_update.
         self.gave_up = False
+        # His answer is whole, or isn't wanted any more: nothing under way is
+        # shown after that.
+        self.closed = False
 
     def _compose(self, body: str) -> str:
         """Render the status line plus the streamed body, tail-windowed to fit.
@@ -106,14 +111,18 @@ class StreamingMessageHandler:
 
     async def update_text(self, new_text: str):
         """Update the message with new text, respecting rate limits."""
-        if self.gave_up:
+        if self.gave_up or self.closed:
             # The placeholder is gone or unreachable. Without this, every
             # token in the rest of the stream would mount another attempt.
             return
         self.pending_text = new_text
         if not self.is_updating:
             self.is_updating = True
-            await self._perform_update()
+            try:
+                await self._perform_update()
+            finally:
+                # However it ended: final_update waits for it.
+                self.is_updating = False
 
     # How many times a failing edit is retried before live updating stops.
     # There was no bound: a 404 was retried every two seconds for the life of
@@ -150,6 +159,9 @@ class StreamingMessageHandler:
                 time_since_last = time.time() - self.last_update_time
                 if time_since_last < self.min_update_interval:
                     await asyncio.sleep(self.min_update_interval - time_since_last)
+                if self.closed:
+                    self.is_updating = False
+                    return
                 try:
                     await self.message.edit(content=rendered, **self.quiet_edit)
                     self.current_text = body
@@ -164,15 +176,18 @@ class StreamingMessageHandler:
                     # cleared, so the loop re-rendered the same edit every two
                     # seconds for the life of the process. final_update waits
                     # on is_updating, so the turn never completed at all.
-                    logger.warning("Placeholder is beyond editing (%s): %s",
-                                   type(e).__name__, e)
+                    if not self.closed:
+                        logger.warning("Placeholder is beyond editing (%s): %s",
+                                       type(e).__name__, e)
                     self.gave_up = True
                     self.is_updating = False
                     return
-                except discord.errors.HTTPException as e:
+                except _DISCORD_AWAY as e:
+                    # A connection lost part-way is not discord.py's to tell:
+                    # it comes as aiohttp's error, or the system's.
                     attempts += 1
-                    logger.warning("Error editing message (attempt %d of %d): %s",
-                                   attempts, self.MAX_EDIT_ATTEMPTS, e)
+                    logger.warning("Error editing message (attempt %d of %d): %s: %s",
+                                   attempts, self.MAX_EDIT_ATTEMPTS, type(e).__name__, e)
                     if attempts >= self.MAX_EDIT_ATTEMPTS:
                         # Still transient as far as we can tell, but the stream
                         # has to end: the reply itself is delivered by
@@ -191,6 +206,7 @@ class StreamingMessageHandler:
         Chunking lives here rather than in on_message, which used to re-chunk
         the same text a second time with its own copy of the logic.
         """
+        self.closed = True
         while self.is_updating:
             await asyncio.sleep(0.1)
         # The progress line disappears along with the reply it described.
@@ -199,7 +215,7 @@ class StreamingMessageHandler:
         channel = self.message.channel
         try:
             try:
-                await self.message.edit(content=chunks[0], **self.quiet_edit)
+                await self._last_edit(chunks[0])
             except (discord.NotFound, discord.Forbidden) as e:
                 # The placeholder is gone — usually because somebody deleted
                 # it mid-reply. The answer still exists and the channel is
@@ -213,8 +229,33 @@ class StreamingMessageHandler:
                 await channel.send(chunk, **self.quiet_send)
             if files:
                 await channel.send(files=files)
-        except discord.errors.HTTPException as e:
-            logger.warning("Error in final update: %s", e)
+        except _DISCORD_AWAY as e:
+            logger.warning("Error in final update: %s: %s", type(e).__name__, e)
+
+    async def _last_edit(self, text: str):
+        for again in (True, False):
+            try:
+                # Without the button that stops him: he is done.
+                await self.message.edit(content=text, view=None, **self.quiet_edit)
+                return
+            except _DISCORD_AWAY as e:
+                # Discord's no is one. An error of its own isn't, and
+                # discord.py tries again after only some of those (no 503).
+                refused = isinstance(e, discord.HTTPException) and not isinstance(e, discord.DiscordServerError)
+                if refused or not again:
+                    raise
+                logger.warning("The last edit didn't get through (%s): once more", type(e).__name__)
+                await asyncio.sleep(2)
+
+    async def withdraw(self):
+        """Take the placeholder away, with whatever is in it."""
+        self.closed = True
+        try:
+            await self.message.delete()
+        except discord.NotFound:
+            pass
+        except _DISCORD_AWAY as e:
+            logger.warning("The answer to a message that is gone couldn't be taken away: %s", type(e).__name__)
 
 
 def _relay_turn(ctx, user_id: str) -> dict | None:
@@ -336,10 +377,13 @@ client = make_client()
 # this module and checks it too. Also adds the listener that handles [Reply]
 # form submissions.
 relay_router.install(client)
+# And the one that stops him, for the same reason.
+discord_turns.install(client)
 
 schedule_manager = None
 _schedules_started = False
 _models_prewarmed = False
+_warming = None         # the thread that loads the models
 
 
 def start_what_needs_no_discord() -> None:
@@ -351,7 +395,7 @@ def start_what_needs_no_discord() -> None:
     guard is in start_admin_panel, because the port belongs to the process
     rather than to its caller.
     """
-    global schedule_manager, _models_prewarmed
+    global schedule_manager, _models_prewarmed, _warming
     if schedule_manager is None:
         # Built for its store, which the panel's Forget, export and
         # /schedules read, as under main_local. on_ready starts it, but for
@@ -363,7 +407,7 @@ def start_what_needs_no_discord() -> None:
         # Pre-warm Ollama in a daemon thread so the first message doesn't pay
         # model-load lag. Once per process: a reconnect does not cool the
         # models, and re-warming three of them costs real GPU time.
-        prewarm_models(**configured_models())
+        _warming = prewarm_models(**configured_models())
         _models_prewarmed = True
 
 
@@ -374,6 +418,8 @@ async def on_ready():
     # The relay tool's way onto this loop (relay_service), whether or not it
     # is switched on: mister_fritz offers it only then.
     relay_service.install(asyncio.get_running_loop(), partial(relay_agent.deliver, client))
+    # Before his voice, which can take its time.
+    discord_status.LINE.keep(client, lambda: _warming is not None and _warming.is_alive())
     # No `loop` binding needed here any more — run_blocking gets its own.
     # on_message still binds one, for run_coroutine_threadsafe in the
     # streaming/progress callbacks; do not remove that one.
@@ -436,6 +482,22 @@ async def on_ready():
         print(f"Synced {len(synced)} command(s)")
     except Exception as e:
         print(f"Failed to sync commands: {e}")
+
+
+@client.event
+async def on_resumed():
+    discord_status.LINE.again()
+
+
+@client.event
+async def on_raw_message_delete(gone):
+    await discord_turns.withdrawn(gone.message_id)
+
+
+@client.event
+async def on_raw_bulk_message_delete(gone):
+    for message_id in gone.message_ids:
+        await discord_turns.withdrawn(message_id)
 
 
 @client.event
@@ -592,7 +654,6 @@ async def on_message(ctx):
     user_id = canonical_user_id("discord", ctx.author.id)
     author = ctx.author.display_name or ctx.author.name
     channel = ctx.channel
-    message_clean = ctx.clean_content
     if ctx.author == client.user:
         return
     if ctx.content.startswith(command_prefix):
@@ -647,6 +708,19 @@ async def on_message(ctx):
         return
 
     METRICS.increment("discord_messages")
+    with discord_turns.taking(ctx.id, ctx.author.id) as turn, discord_status.LINE.attending():
+        await _answer(ctx, turn, user_id, author)
+
+
+# Said where he was stopped: beneath what he had written, or in its place.
+STOPPED = "*I stopped there, as asked.*"
+STOPPED_UNSAID = "*Very well. I shall say no more of it.*"
+
+
+async def _answer(ctx, turn: discord_turns.Turn, user_id: str, author: str) -> None:
+    """on_message's answer to a message that is for the agent, for as long as
+    `turn` isn't stopped and its message is there."""
+    channel, message_clean = ctx.channel, ctx.clean_content
     request_id = str(uuid.uuid4())[:8]
     logger.info("Incoming message %s from %s", request_id, author)
 
@@ -707,6 +781,10 @@ async def on_message(ctx):
                         METRICS.record_error("attachment_audio", e)
                         logger.warning("Error handling audio attachment: %s", e)
 
+    if turn.withdrawn:
+        _cleanup_temp_files(user_image_paths + temp_audio_paths, request_id)
+        return
+
     # A voice note that IS the message, and could not be read, is the only
     # thing there is to answer. message_clean was left as None or "" here and
     # went to the agent as the prompt, so Fritz replied to nothing at all with
@@ -734,12 +812,16 @@ async def on_message(ctx):
         if speaker:
             source = MessageSource.DISCORD_VOICE_NOTE
 
-    if user_image_paths:
-        status_msg = await ctx.channel.send(f"✍️ *Analyzing {len(user_image_paths)} image(s)...*")
-    else:
-        status_msg = await ctx.channel.send("✍️ *Mister Fritz is thinking...*")
+    thinking = (f"✍️ *Analyzing {len(user_image_paths)} image(s)...*" if user_image_paths
+                else "✍️ *Mister Fritz is thinking...*")
+    status_msg = await ctx.channel.send(thinking, view=discord_turns.stop_button(turn))
 
     streaming_handler = StreamingMessageHandler(status_msg, loop, quiet_links=google_mcp.quiet_links(user_id))
+    turn.shows(streaming_handler)
+    if turn.withdrawn:          # as that was being sent
+        await streaming_handler.withdraw()
+        _cleanup_temp_files(user_image_paths + temp_audio_paths, request_id)
+        return
     streaming_callback = make_streaming_callback(streaming_handler, loop)
 
     def progress_callback(message: str):
@@ -747,7 +829,8 @@ async def on_message(ctx):
         # notice — and because these are scheduled onto the loop from a worker
         # thread, they could land BELOW the placeholder they were describing.
         # Now they render inside it and vanish with the reply.
-        asyncio.run_coroutine_threadsafe(streaming_handler.set_status(message), loop)
+        if not turn.cancel.is_set():        # it says that he is stopping
+            asyncio.run_coroutine_threadsafe(streaming_handler.set_status(message), loop)
 
     try:
         start_time = time.time()
@@ -767,16 +850,28 @@ async def on_message(ctx):
             private=isinstance(channel, discord.DMChannel),
             relay=_relay_turn(ctx, user_id),
             discord_id=ctx.author.id,
+            cancel_event=turn.cancel,
         )
         METRICS.record_latency("ask_stuff", time.time() - start_time)
     except Exception as e:
-        await status_msg.edit(content=fritz_error("ask_stuff", e))
-        _cleanup_temp_files(user_image_paths + temp_audio_paths, request_id)
-        return
+        discord_status.LINE.doubt()
+        response_data = {"text": fritz_error("ask_stuff", e)}
+        speaker = None
 
     logger.debug("Response data for %s: %s", request_id, response_data)
 
-    if not response_data or not response_data.get("text"):
+    if turn.withdrawn:
+        # Again, in case Discord wasn't there as the message went.
+        await streaming_handler.withdraw()
+        _cleanup_temp_files(user_image_paths + temp_audio_paths, request_id)
+        return
+    turn.answered = True
+
+    if response_data and response_data.get("interrupted"):
+        said = response_data["text"].removesuffix(INTERRUPTED_MARK.strip()).rstrip()
+        original_response = f"{said}\n\n{STOPPED}" if said else STOPPED_UNSAID
+        own_words, image_paths, speaker = original_response, [], None
+    elif not response_data or not response_data.get("text"):
         original_response = (
             "I find I have nothing whatsoever to say on the matter. "
             "A rare occurrence, and not one I intend to dwell upon. Do try again."

@@ -19,6 +19,7 @@ from discord.ext import commands
 from bot_adapters import fritz_error, run_blocking, split_into_chunks
 from cards import draw_cards, get_remaining_card_number, reload_deck
 from document_engine import query_documents
+import discord_status
 import discord_voice
 import fritz_utils
 from fritz_utils import (
@@ -1300,7 +1301,7 @@ class FritzCommands(commands.Cog):
             await interaction.response.send_message(why, ephemeral=True)
             return
         await interaction.response.defer(thinking=True)
-        with discord_voice.wanted(interaction.guild):
+        with discord_voice.wanted(interaction.guild), discord_status.LINE.attending():
             await self._answer_aloud(interaction, message)
 
     async def _answer_aloud(self, interaction: discord.Interaction, message: str) -> None:
@@ -1324,6 +1325,7 @@ class FritzCommands(commands.Cog):
             # handler, leaving the deferred interaction hanging with a spinner
             # until Discord timed it out.
             # record=False — see the note in gen_slash.
+            discord_status.LINE.doubt()
             await _reply_error(interaction, "discord_commands.voice", e, record=False)
             await coming
             return
@@ -1405,7 +1407,7 @@ class FritzCommands(commands.Cog):
             async with self._image_semaphore:
                 METRICS.record_latency("discord_commands.gen.queue",
                                        time.perf_counter() - queued_at)
-                with METRICS.time_block("discord_commands.gen"):
+                with discord_status.LINE.attending(), METRICS.time_block("discord_commands.gen"):
                     # The import goes INSIDE the offloaded callable, not beside
                     # it. Deferring it off module scope keeps [image] optional,
                     # but executing it here would still run image_generator's
@@ -1429,7 +1431,7 @@ class FritzCommands(commands.Cog):
         # The first call also triggers document_engine.initialize_vectorstore(),
         # which walks DOC_FOLDER and ingests the whole corpus — unbounded
         # first-call latency, previously on the event loop.
-        with METRICS.time_block("discord_commands.lore"):
+        with discord_status.LINE.attending(), METRICS.time_block("discord_commands.lore"):
             original_response = await run_blocking(query_documents, query)
         # Continuations go through followup, not channel.send: the latter posts
         # detached messages that can interleave with other traffic. The old

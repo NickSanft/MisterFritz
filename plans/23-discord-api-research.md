@@ -510,6 +510,22 @@ the same event and deletes the placeholder. A plain timed view stays clear of
 the relay's `DynamicItem` hazards; re-check on 2.7.1. Not on voice or scheduled
 turns.
 
+> **Built 2026-12-23** (`discord_turns.py`). Where it differs from the text:
+> - *The button is a `DynamicItem` after all,* by the relay's rules. A plain view
+>   is forgotten when he is started again, and one left on an answer he never
+>   finished would fail with Discord's own words. This one says there is nothing
+>   left to stop, and goes.
+> - Stopped, he keeps what he had written and says that he stopped. Pictures and
+>   the voice message of a voice note don't come with it.
+> - The message taken back while its voice note is still being listened to, or
+>   just as he begins, never reaches the model.
+> - A live edit that lost its connection left him waiting for it for ever, so the
+>   answer never came. That was older than this, and would have kept his status
+>   at *attending* as well (R14). It is tried again now, and so is the last one.
+> - Known: the conversation keeps a stopped turn he had begun on, as the web
+>   chat's does, and keeps one whose message was deleted.
+> - Not tried on Discord.
+
 **R14 ✔ A status line that says whether he can answer** (S). A bot may set its
 own status and one activity (custom text included) with no intent
 (`events/gateway-events.mdx` § Update Presence); none is set today
@@ -520,6 +536,19 @@ with "Attending to a request" while a turn runs, and an indisposed line when
 Ollama can't be reached. Change it only on state transitions, at most every
 15 seconds. It shows the same in every server and DM, so never name the person
 or the task. Wording is yours.
+
+> **Built 2026-12-23** (`discord_status.py`). Where it differs from the text:
+> - He is *attending* only while he answers a message on Discord, `/voice`,
+>   `/lore` or `/gen`. What he does at the desk or in the web chat isn't
+>   Discord's to know.
+> - Ollama is asked for once a minute, every 15 seconds while it isn't there, and
+>   at once when an answer to a message or a `/voice` failed. Being without it
+>   goes before everything else, and an error of a proxy in front of it counts.
+> - He says that he is waking for ten minutes at most.
+> - It begins on the first connection, not as he logs in: until then he shows a
+>   bare dot, for some seconds. discord.py 2.7.1 sends what is given at the
+>   login under a name Discord no longer documents.
+> - Not tried on Discord.
 
 **R17 ✔ Typing while a voice note is fetched and transcribed** (XS).
 Attachments are downloaded and transcribed before the placeholder is sent

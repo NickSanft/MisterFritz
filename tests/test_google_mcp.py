@@ -1349,7 +1349,7 @@ class DiscordWithoutPreviews(unittest.IsolatedAsyncioTestCase):
         msg.edit.reset_mock()
         plain = StreamingMessageHandler(msg, asyncio.get_running_loop(), min_update_interval=0.0)
         await plain.final_update("z")
-        msg.edit.assert_called_with(content="z")
+        msg.edit.assert_called_with(content="z", view=None)
 
 
 class TheBrainsOwnLog(unittest.TestCase):

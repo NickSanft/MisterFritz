@@ -79,6 +79,10 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 Direct messages or `@mentions` trigger the full agent with all tools. In a server, mentioning the role Discord gave him there does too, where that server lets you; `@everyone` and `@here` don't. Nothing he writes pings anyone, whoever it names, but a reminder, which mentions the person it is for ([Scheduling](#scheduling)).
 Attach images or Discord voice messages — Fritz can analyze both. Once he has [a voice](#voice-and-transcription), a voice message is answered in writing and then with one of his own.
 
+While he works on an answer to a message, there is a **Stop** button beneath it, for whoever asked and for his admins. He stops at the next word and leaves what he had written; a model that is still being loaded, or a tool he is using, he finishes with first. Delete the message you asked with, and he stops as well and takes his answer away. Either way the conversation keeps what was asked and what he had said by then, unless he hadn't begun on it.
+
+His status says whether he can answer: *At your service*, *Attending to a request* while he answers somebody on Discord, *Waking up* while his models load, and *Indisposed* when Ollama can't be reached. Everybody who shares a server with him sees the same one, and it names nobody.
+
 A relayed DM also carries **Apps → Block this sender** and `[Reply]` / `[Not now]` / `[Block sender]` buttons, so a recipient never has to learn a command to answer it or to stop it.
 
 ---
