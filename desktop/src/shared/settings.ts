@@ -16,6 +16,7 @@ export type Accent = "brand" | "abyssal" | "ember";
  * as it needs to be read, three times that, or until cleared (motion.ts
  * `holdMs`). */
 export type WordsStay = "briefly" | "longer" | "untilCleared";
+export type TextSize = "100" | "115" | "130";
 
 /** `settings.theme`. Plan 14 § 7 Q9's defaults are the shell's
  * (`Theme::default`), pinned to wire.fixture.json's `themeDefaults`. */
@@ -31,6 +32,8 @@ export interface Theme {
   motionUser: boolean;
   /** Settings › Appearance › His words stay. */
   wordsStay: WordsStay;
+  /** Settings › Appearance › Text size, in percent. */
+  textSize: TextSize;
 }
 
 const THEMES: readonly ThemeName[] = ["dark", "light"];
@@ -38,6 +41,12 @@ const MOODS: readonly Mood[] = ["ink", "dusk", "midnight"];
 const ACCENTS: readonly Accent[] = ["brand", "abyssal", "ember"];
 /** `theme.wordsStay`'s choices, the shell's `WORDS_STAY`. */
 export const WORDS_STAY: readonly WordsStay[] = ["briefly", "longer", "untilCleared"];
+/** `theme.textSize`'s, the shell's `TEXT_SIZES`. */
+export const TEXT_SIZES: readonly TextSize[] = ["100", "115", "130"];
+
+/** How many times larger *Text size* has text: for his bubble and the
+ * study's cards, whose pages the shell doesn't zoom (text_size.rs). */
+export const textScale = (t: Pick<Theme, "textSize">): number => Number(t.textSize) / 100;
 
 function obj(v: unknown): Record<string, unknown> | null {
   return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
@@ -73,6 +82,7 @@ export function parseTheme(v: unknown): Theme | null {
   if (typeof t.motion !== "number" || !(t.motion >= 0 && t.motion <= 1)) return null;
   if (typeof t.grain !== "boolean" || typeof t.motionUser !== "boolean") return null;
   if (!WORDS_STAY.includes(t.wordsStay as WordsStay)) return null;
+  if (!TEXT_SIZES.includes(t.textSize as TextSize)) return null;
   return {
     theme: t.theme as ThemeName,
     mood: t.mood as Mood,
@@ -81,5 +91,6 @@ export function parseTheme(v: unknown): Theme | null {
     grain: t.grain,
     motionUser: t.motionUser,
     wordsStay: t.wordsStay as WordsStay,
+    textSize: t.textSize as TextSize,
   };
 }

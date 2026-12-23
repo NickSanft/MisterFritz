@@ -172,6 +172,7 @@ export const CHANGES = {
   "theme.mood": "the colour mood",
   "theme.motion": "how much moves",
   "theme.motionUser": "whether he keeps his motion",
+  "theme.textSize": "the size of text",
   "theme.theme": "the theme",
   "theme.wordsStay": "how long his words stay",
   "tour.spoken": "whether he speaks his lines",

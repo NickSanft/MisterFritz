@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fixture from "../../avatar/wire.fixture.json";
 import { MAX_SCALE, MIN_SCALE, PLACE_MAX, WIDGETS } from "./layout";
-import { SIZES_CMD, measuredOn, rectOf, sameRects, sameScreen, sameSizes, sizeOf, sizesArgs } from "./measure";
+import { SIZES_CMD, USUAL_PX, held, measuredOn, reach, rectOf, sameRects, sameScreen, sameSizes, sizeOf, sizesArgs } from "./measure";
 
 const WORK = { x: 0, y: 0, width: 1920, height: 1032 };
 
@@ -50,7 +50,7 @@ describe("the cards measured for Settings › Layout", () => {
     // A place as the shell reads it (widget_layout.rs's Rect).
     expect(rectOf({ left: 1428.2, top: 70.6, right: 1864.3, bottom: 323.9 }, 2)).toEqual(fixture.rectSample);
     // The screen as the shell reads it (widget_layout.rs's Measured).
-    expect(Object.keys(measuredOn(WORK, 2, 1200)).sort()).toEqual(Object.keys(fixture.measuredSample).sort());
+    expect(Object.keys(measuredOn(WORK, 2, 1200, 1)).sort()).toEqual(Object.keys(fixture.measuredSample).sort());
     expect([...WIDGETS]).toEqual(fixture.widgetLayout.widgets);
     expect(PLACE_MAX).toBe(fixture.widgetLayout.placeMax);
     expect(MIN_SCALE).toBe(fixture.widgetLayout.scaleMin);
@@ -59,29 +59,54 @@ describe("the cards measured for Settings › Layout", () => {
 
   it("are each card's size at scale 1, as a share of the work area, the monitor's scale in it", () => {
     // 1080 CSS pixels tall: the monitor's own scale is 1.125.
-    expect(sizeOf({ width: 150, height: 80 }, WORK, 1, 1080)).toEqual({ w: 8.79, h: 8.72 });
+    expect(sizeOf({ width: 150, height: 80 }, WORK, 1, 1080, 1)).toEqual({ w: 8.79, h: 8.72 });
     // At 200%, twice the physical pixels of the same work area.
-    expect(sizeOf({ width: 150, height: 80 }, WORK, 2, 1080)).toEqual({ w: 17.58, h: 17.44 });
+    expect(sizeOf({ width: 150, height: 80 }, WORK, 2, 1080, 1)).toEqual({ w: 17.58, h: 17.44 });
+    // At Text size 130%, its text and all of it 1.3 times as large.
+    expect(sizeOf({ width: 150, height: 80 }, WORK, 1, 1080, 1.3)).toEqual({ w: 11.43, h: 11.34 });
     // Shorter than 960, the card keeps its size.
-    expect(sizeOf({ width: 192, height: 103.2 }, WORK, 1, 700)).toEqual({ w: 10, h: 10 });
+    expect(sizeOf({ width: 192, height: 103.2 }, WORK, 1, 700, 1)).toEqual({ w: 10, h: 10 });
     // A bad scale is 1.
-    expect(sizeOf({ width: 192, height: 103.2 }, WORK, Number.NaN, 700)).toEqual({ w: 10, h: 10 });
-    expect(sizeOf({ width: 192, height: 103.2 }, WORK, 0, 700)).toEqual({ w: 10, h: 10 });
-    expect(sizeOf({ width: 192, height: 103.2 }, WORK, -2, 700)).toEqual({ w: 10, h: 10 });
-    expect(sizeOf({ width: 192, height: 103.2 }, WORK, Number.POSITIVE_INFINITY, 700)).toEqual({ w: 10, h: 10 });
+    expect(sizeOf({ width: 192, height: 103.2 }, WORK, Number.NaN, 700, 1)).toEqual({ w: 10, h: 10 });
+    expect(sizeOf({ width: 192, height: 103.2 }, WORK, 0, 700, 1)).toEqual({ w: 10, h: 10 });
+    expect(sizeOf({ width: 192, height: 103.2 }, WORK, -2, 700, 1)).toEqual({ w: 10, h: 10 });
+    expect(sizeOf({ width: 192, height: 103.2 }, WORK, Number.POSITIVE_INFINITY, 700, 1)).toEqual({ w: 10, h: 10 });
     // Never more than the screen, and nothing while not laid out.
-    expect(sizeOf({ width: 4000, height: 2000 }, WORK, 1, 700)).toEqual({ w: 100, h: 100 });
-    expect(sizeOf({ width: 0, height: 80 }, WORK, 1, 1080)).toBeNull();
-    expect(sizeOf({ width: 150, height: 0 }, WORK, 1, 1080)).toBeNull();
-    expect(sizeOf({ width: 0.001, height: 80 }, WORK, 1, 1080)).toBeNull();
+    expect(sizeOf({ width: 4000, height: 2000 }, WORK, 1, 700, 1)).toEqual({ w: 100, h: 100 });
+    expect(sizeOf({ width: 0, height: 80 }, WORK, 1, 1080, 1)).toBeNull();
+    expect(sizeOf({ width: 150, height: 0 }, WORK, 1, 1080, 1)).toBeNull();
+    expect(sizeOf({ width: 0.001, height: 80 }, WORK, 1, 1080, 1)).toBeNull();
+  });
+
+  it("keep a placed card on the screen as larger text grows it, its place as it was", () => {
+    // His desk against the right and bottom edges, as Layout kept it at 100%.
+    const edge = { x: 82.4, y: 74.2, scale: 1 };
+    const size = (text: number) => sizeOf(USUAL_PX.desk, WORK, 1, 1080, text)!;
+    expect(edge).toMatchObject(reach(edge, size(1)));
+    expect(held("desk", edge, WORK, 1, 1080, 1)).toBe(edge);
+    for (const text of [1.15, 1.3]) {
+      const p = held("desk", edge, WORK, 1, 1080, text);
+      expect(p).toEqual({ ...edge, ...reach(edge, size(text)) });
+      expect(p.x + size(text).w, `${text}`).toBeLessThanOrEqual(100);
+      expect(p.y + size(text).h, `${text}`).toBeLessThanOrEqual(100);
+      expect(p.x + size(text).w, "no further in than it must be").toBeGreaterThan(99.8);
+    }
+    // One with room stays, and each way is by itself; its own scale counts.
+    const inside = { x: 40, y: 12.5, scale: 1 };
+    expect(held("desk", inside, WORK, 1, 1080, 1.3)).toEqual(inside);
+    expect(held("desk", { ...inside, x: 82.4 }, WORK, 1, 1080, 1.3)).toEqual({ ...inside, x: 77.1 });
+    expect(held("desk", { x: 60, y: 0, scale: 2 }, WORK, 1, 1080, 1.3).x).toBe(54.3);
+    // Larger than the screen: at its corner.
+    expect(held("desk", { x: 50, y: 50, scale: 2.5 }, { ...WORK, width: 600, height: 400 }, 1, 1080, 1.3)).toEqual({ x: 0, y: 0, scale: 2.5 });
   });
 
   it("say the screen they were measured on", () => {
-    expect(measuredOn({ x: 0, y: 48, width: 3840, height: 2352 }, 2, 1200)).toEqual(fixture.measuredSample);
-    expect(measuredOn(WORK, Number.NaN, 1080).dpr).toBe(1);
-    const a = measuredOn(WORK, 1, 1080);
+    expect(measuredOn({ x: 0, y: 48, width: 3840, height: 2352 }, 2, 1200, 1)).toEqual(fixture.measuredSample);
+    expect(measuredOn(WORK, Number.NaN, 1080, 1).dpr).toBe(1);
+    expect(measuredOn(WORK, 1, 1080, 1.3).text).toBe(1.3);
+    const a = measuredOn(WORK, 1, 1080, 1);
     expect(sameScreen(a, { ...a })).toBe(true);
-    for (const k of ["width", "height", "pageHeight", "dpr"] as const) expect(sameScreen(a, { ...a, [k]: a[k] + 1 }), k).toBe(false);
+    for (const k of ["width", "height", "pageHeight", "dpr", "text"] as const) expect(sameScreen(a, { ...a, [k]: a[k] + 1 }), k).toBe(false);
   });
 
   it("are said again only when they change", () => {

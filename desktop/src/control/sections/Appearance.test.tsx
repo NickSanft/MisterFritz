@@ -1,11 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { fireEvent, render, within } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
 import { parseTheme, type Theme } from "../../shared/settings";
 import { wearTheme } from "../wear";
 import { HOLD_MAX_MS, HOLD_MS, LONGER } from "../../shared/motion";
-import { Appearance, motionLine, wordsLine } from "./Appearance";
+import { Appearance, ZOOM_WAIT_MS, motionLine, wordsLine } from "./Appearance";
 
 const DEFAULTS: Theme = parseTheme(fixture.themeDefaults)!;
 const theme = (more: Partial<Theme> = {}): Theme => ({ ...DEFAULTS, ...more });
@@ -99,6 +99,8 @@ describe("Settings › Appearance", () => {
     fireEvent.click(view.getByRole("switch", { name: "Keep his motion when Windows asks for less" }));
     fireEvent.click(view.getByRole("radio", { name: "Until I clear them" }));
     fireEvent.click(view.getByRole("radio", { name: "Longer" }));
+    fireEvent.click(view.getByRole("radio", { name: "130%" }));
+    fireEvent.click(view.getByRole("radio", { name: "115%" }));
     fireEvent.click(view.getByRole("switch", { name: "Parchment grain" }));
     expect(set.mock.calls).toEqual([
       ["theme.theme", "light"],
@@ -112,8 +114,42 @@ describe("Settings › Appearance", () => {
       ["theme.motionUser", true],
       ["theme.wordsStay", "untilCleared"],
       ["theme.wordsStay", "longer"],
+      ["theme.textSize", "130"],
+      ["theme.textSize", "115"],
       ["theme.grain", false],
     ]);
+  });
+
+  it("keeps the Text size row in view as the window it zooms changes size, and only then", () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const { view } = mount(DEFAULTS);
+    expect(picked(view, "Text size")).toBe("100%");
+    expect(picked(mount(theme({ textSize: "115" })).view, "Text size")).toBe("115%");
+    const row = view.getByRole("radiogroup", { name: "Text size" }).closest(".row")!;
+    const seen = vi.fn();
+    row.scrollIntoView = seen;
+    const resized = () => window.dispatchEvent(new Event("resize"));
+    const pick = (name: string) => {
+      const radio = view.getByRole("radio", { name });
+      radio.focus();
+      fireEvent.click(radio);
+    };
+    // The one it has already zooms nothing.
+    pick("100%");
+    resized();
+    expect(seen).not.toHaveBeenCalled();
+    // Two in a row: after each of their zooms, once each.
+    pick("115%");
+    pick("130%");
+    expect(seen).not.toHaveBeenCalled();
+    resized();
+    resized();
+    expect(seen.mock.calls).toEqual([[{ block: "nearest" }], [{ block: "nearest" }]]);
+    // A size the owner gives the window later moves nothing.
+    vi.advanceTimersByTime(ZOOM_WAIT_MS);
+    resized();
+    expect(seen).toHaveBeenCalledTimes(2);
   });
 
   it("shows what the settings say, not what was clicked", () => {

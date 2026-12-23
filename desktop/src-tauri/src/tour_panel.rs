@@ -27,6 +27,7 @@ use std::sync::{Mutex, PoisonError};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent};
 
 use crate::keyboard::{self, Keyboard};
+use crate::text_size::Text;
 use crate::tour::{Effect, Stop};
 use crate::windows_ext::{self, Bounds};
 use crate::{overlay_windows, settings, visit, wallpaper, widget_layout, workerw};
@@ -43,8 +44,8 @@ pub fn is_its(e: &Effect) -> bool {
     matches!(e, Effect::OpenPanel | Effect::ClosePanel | Effect::HideSettings | Effect::RestoreSettings | Effect::GrowPanel(_))
 }
 
-/// The panel's size in physical pixels at `scale` (a monitor's DPI / 96),
-/// `big` for Up close.
+/// The panel's size in physical pixels at `scale` (a monitor's DPI / 96,
+/// times how much larger its text is: `Text::both`), `big` for Up close.
 pub fn size_at(scale: f64, big: bool) -> (i32, i32) {
     #[allow(clippy::cast_possible_truncation)]
     let px = |v: f64| (v * scale).round() as i32;
@@ -169,6 +170,15 @@ fn window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(LABEL)
 }
 
+/// Its text's size has changed (text_size.rs): placed again at its size
+/// for that, if it is up.
+pub fn fit(app: &AppHandle) {
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        crate::logs::guard("tour panel text size", || Live { app: &h }.grow_panel(BIG.load(Ordering::SeqCst)));
+    });
+}
+
 /// Where the panel goes now, in physical pixels: beside where he stands
 /// (where he would, hidden), on his monitor, clear of the cards there.
 fn where_to(app: &AppHandle) -> Option<Bounds> {
@@ -176,7 +186,7 @@ fn where_to(app: &AppHandle) -> Option<Bounds> {
     let (work, dpi) = windows_ext::work_area_at(him.left + him.width() / 2, him.top + him.height() / 2)
         .or_else(windows_ext::primary_work_area)?;
     let scale = f64::from(dpi.max(48)) / 96.0;
-    let size = fitted(size_at(scale, BIG.load(Ordering::SeqCst)), work);
+    let size = fitted(size_at(scale * Text::now().both(), BIG.load(Ordering::SeqCst)), work);
     let at = visit::panel_spot(size, him, &cards_on(work), work, scale);
     Some(Bounds { left: at.0, top: at.1, right: at.0 + size.0, bottom: at.1 + size.1 })
 }
@@ -541,6 +551,9 @@ mod tests {
         assert_eq!(size_at(1.5, false), (540, 330));
         assert_eq!(size_at(1.25, false), (450, 275));
         assert_eq!(size_at(1.15, false), (414, 253), "rounded, not cut");
+        // Larger text, up or not: the size is asked for again as it changes.
+        let fit = include_str!("tour_panel.rs").replace("\r\n", "\n");
+        assert!(fit.contains("Live { app: &h }.grow_panel(BIG.load(Ordering::SeqCst))"));
         // Grown for Up close, and never past the work area.
         assert_eq!(size_at(1.0, true), (360, 600));
         assert_eq!(size_at(1.5, true), (540, 900));
@@ -552,6 +565,6 @@ mod tests {
         // Placed at the size it is to be: the code, not this test, says so.
         let src = include_str!("tour_panel.rs").replace("\r\n", "\n");
         let code = &src[..src.find("#[cfg(test)]").unwrap()];
-        assert!(code.contains("let size = fitted(size_at(scale, BIG.load(Ordering::SeqCst)), work);"));
+        assert!(code.contains("let size = fitted(size_at(scale * Text::now().both(), BIG.load(Ordering::SeqCst)), work);"));
     }
 }

@@ -8,7 +8,7 @@ import type { JSX } from "solid-js";
 import { Segmented, type SegmentedOption } from "../../divora/components/Segmented";
 import { Toggle } from "../../divora/components/Toggle";
 import { MOTION_LEVELS, motionLevel, type MotionLevel } from "../../divora/theme";
-import type { Theme, WordsStay } from "../../shared/settings";
+import { TEXT_SIZES, type TextSize, type Theme, type WordsStay } from "../../shared/settings";
 import { Row, Section } from "../layout";
 import type { Change } from "../view";
 
@@ -37,6 +37,8 @@ const WORDS: SegmentedOption<WordsStay>[] = [
   { value: "untilCleared", label: "Until I clear them" },
 ];
 
+const TEXTS: SegmentedOption<TextSize>[] = TEXT_SIZES.map((v) => ({ value: v, label: `${v}%` }));
+
 /** What the His words stay row says each choice does (motion.ts
  * `holdMs`; plan 22, R14). */
 export function wordsLine(stay: WordsStay): string {
@@ -48,6 +50,22 @@ export function wordsLine(stay: WordsStay): string {
     case "untilCleared":
       return "Until you ask him again or choose Never mind (his menu, or Esc in an empty box). A reminder still comes.";
   }
+}
+
+/** How long after a Text size is picked its zoom is waited for. */
+export const ZOOM_WAIT_MS = 1000;
+
+/** *Text size* zooms this window too, and moves what is on it: the row
+ * picked on is kept in view as the window takes its new size, and left
+ * alone after that (a refused pick zooms nothing). */
+let following: AbortController | undefined;
+function keepInView(): void {
+  const row = document.activeElement?.closest(".row");
+  following?.abort();
+  const follow = new AbortController();
+  following = follow;
+  window.addEventListener("resize", () => row?.scrollIntoView({ block: "nearest" }), { signal: follow.signal });
+  setTimeout(() => follow.abort(), ZOOM_WAIT_MS);
 }
 
 /** What the motion row says: what the level does, or that Windows has him
@@ -125,6 +143,22 @@ export function Appearance(props: AppearanceProps): JSX.Element {
       desc="He and this window both wear these, and change as soon as you pick."
     >
       <Colours theme={props.theme} set={props.set} />
+      <Row
+        title="Text size"
+        desc="His words, the prompt, the study's cards and these windows. If text is larger in Windows, this adds to it."
+        act="theme.textSize"
+      >
+        <Segmented
+          ariaLabel="Text size"
+          options={TEXTS}
+          value={t()?.textSize ?? "100"}
+          disabled={off()}
+          onChange={(v) => {
+            if (v !== t()?.textSize) keepInView();
+            props.set("theme.textSize", v);
+          }}
+        />
+      </Row>
       <Row title="Motion" desc={motionLine(t(), props.lessMotion)} act="theme.motion">
         <Segmented
           ariaLabel="Motion"

@@ -1070,3 +1070,88 @@ input.check:focus-visible,
   color: var(--text-mid);
   font-size: var(--t-sm);
 }
+
+/* Little room: a small window, or large text, which leaves a page as much
+   less of it (plan 22, R34: Text size, and Windows' own). A row's control
+   goes under its words where the two don't fit side by side, and nothing is
+   wider than its row. Last, so it outweighs the widths given above. */
+@media (max-width: 720px) {
+  .row {
+    flex-wrap: wrap;
+    row-gap: var(--s2);
+  }
+
+  .row-text {
+    flex: 1 1 220px;
+  }
+
+  .row-control {
+    flex: 0 1 auto;
+    max-width: 100%;
+  }
+
+  .row-line,
+  .seg,
+  .layout-slider {
+    flex-wrap: wrap;
+  }
+
+  .row-control .field {
+    max-width: 100%;
+  }
+
+  /* The window's own buttons are never pushed off its bar. */
+  .brand,
+  .titlebar .titlebar-local {
+    white-space: nowrap;
+  }
+
+  .titlebar h1,
+  .titlebar .titlebar-local {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  /* All of it goes before any of his name does. */
+  .titlebar .titlebar-local {
+    flex-shrink: 100;
+  }
+
+  .titlebar-buttons {
+    flex: none;
+  }
+
+  /* The first run's steps by their numbers, as the sections' list goes by
+     its sigils. The names are still read out. */
+  .wizard-rail {
+    width: 56px;
+    align-items: center;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--surface-4) transparent;
+    padding: var(--s4) var(--s2);
+  }
+
+  .wizard-brand span,
+  .wizard-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .wizard-step {
+    position: relative;
+  }
+
+  .wizard-content {
+    padding: var(--s5) var(--s4);
+  }
+
+  .wizard-footer {
+    flex-wrap: wrap;
+    padding: var(--s3) var(--s4);
+  }
+}

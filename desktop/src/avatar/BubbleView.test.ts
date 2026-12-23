@@ -232,6 +232,26 @@ describe("the bubble in the page", () => {
     expect(q(".bubble-clip").classList.contains("clipped")).toBe(false);
   });
 
+  it("takes a larger text size, its width and what fits measured anew, and its widest with it", () => {
+    const { b, root } = mount();
+    const wide = { width: 900, height: 640 };
+    b.paint(turn({ reply: "Good evening." }), SHOWN, HEAD, wide);
+    expect(root.style.maxWidth).toBe("300px");
+    expect(root.style.getPropertyValue("--text-scale"), "the sheet's own").toBe("");
+    const reads = widthReads;
+    b.setText(1);
+    b.paint(turn({ reply: "Good evening." }), SHOWN, HEAD, wide);
+    expect(widthReads, "the size it had").toBe(reads);
+    b.setText(1.3);
+    b.paint(turn({ reply: "Good evening." }), SHOWN, HEAD, wide);
+    expect(root.style.getPropertyValue("--text-scale")).toBe("1.3");
+    expect(root.style.maxWidth).toBe("390px");
+    expect(widthReads).toBe(reads + 1);
+    b.setText(1);
+    b.paint(turn({ reply: "Good evening." }), SHOWN, HEAD, wide);
+    expect([root.style.getPropertyValue("--text-scale"), root.style.maxWidth]).toEqual(["1", "300px"]);
+  });
+
   it("goes when its envelope does, and comes back as it was", () => {
     const { b, root, q } = mount();
     b.paint(turn({ reply: "Hi" }), SHOWN, HEAD, VIEW);

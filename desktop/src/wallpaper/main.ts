@@ -30,7 +30,7 @@ import { POWER_EVENT, afterAsking, fetchDisplayOn, parseDisplay } from "../avata
 import { watchTheme } from "../divora/theme";
 import { HOTKEYS_BOUND_CMD, HOTKEYS_BOUND_EVENT, promptKeyOf } from "../shared/keys";
 import { COMPANION_STATUS_EVENT, parseCompanionStatus } from "../shared/link";
-import { GET_SETTINGS_CMD, SETTINGS_EVENT } from "../shared/settings";
+import { GET_SETTINGS_CMD, SETTINGS_EVENT, textScale } from "../shared/settings";
 import { glowAt, paint, rampOf, type Ramp } from "./backdrop";
 import { NODES, drawCircle, inkOf, makeGlyphs, nodeAngles, nodeArc, nodesShown, radiusFor, type Ink } from "./circle";
 import { Freshness, GONE_EVENT, NOW_CMD, SEEN_EVENT, STATUS_CMD, delayOf, parseGone, parseSeen } from "./feed";
@@ -348,6 +348,7 @@ async function boot(): Promise<void> {
     grain = grainOf(style);
     grainOn = t.grain;
     repaint.reset();
+    widgets.setText(textScale(t));
     run.setTheme(motion.factor);
   });
 

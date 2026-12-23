@@ -981,9 +981,11 @@
     "motion": 0.6,
     "grain": true,
     "motionUser": false,
-    "wordsStay": "briefly"
+    "wordsStay": "briefly",
+    "textSize": "100"
   },
   "wordsStay": ["briefly", "longer", "untilCleared"],
+  "textSizes": ["100", "115", "130"],
   "motionLevels": {
     "functional": 0,
     "ambient": 0.6,
@@ -1034,7 +1036,8 @@
     "width": 3840,
     "height": 2352,
     "pageHeight": 1200.0,
-    "dpr": 2.0
+    "dpr": 2.0,
+    "text": 1.0
   },
   "rectSample": {
     "left": 2856,
@@ -1066,7 +1069,8 @@
     },
     "page": {
       "height": 1200.0,
-      "dpr": 2.0
+      "dpr": 2.0,
+      "text": 1.0
     },
     "icons": 152,
     "sizes": {

@@ -182,6 +182,12 @@ describe("the cards' sizes, for Settings › Layout", () => {
       t.fire();
       await answered();
       expect(told).toHaveLength(1);
+      // At a larger Text size: drawn larger, and measured as drawn.
+      w.setText(1.3);
+      t.fire();
+      expect(told.at(-1)).toEqual({ clock: { w: 11.43, h: 11.34 } });
+      await answered();
+      expect(told, "never at the size before, on the way").toHaveLength(2);
     } finally {
       HTMLElement.prototype.getBoundingClientRect = was;
       t.restore();
@@ -211,6 +217,16 @@ describe("the cards' sizes, for Settings › Layout", () => {
       await answered();
       // At 200%: the same card, twice the share of the same pixels.
       w.setView(2, 1080);
+      expect(told.at(-1)).toEqual({ clock: { w: 21.09, h: 17.44 } });
+      await answered();
+      // At Text size 130%, and back; told the same again, nothing.
+      w.setText(1.3);
+      expect(told.at(-1)).toEqual({ clock: { w: 27.42, h: 22.67 } });
+      await answered();
+      const drawn = told.length;
+      w.setText(1.3);
+      expect(told).toHaveLength(drawn);
+      w.setText(1);
       expect(told.at(-1)).toEqual({ clock: { w: 21.09, h: 17.44 } });
       await answered();
       // A place or scale isn't a size.
@@ -339,12 +355,12 @@ describe("the cards' sizes, for Settings › Layout", () => {
       w.setScreen({ primary: true, work: WORK, icons: 0 });
       expect(told).toEqual([{}]);
       // With the screen it was measured on, for the shell to keep it by.
-      expect(screens).toEqual([{ width: 1920, height: 1032, pageHeight: 1080, dpr: 1 }]);
+      expect(screens).toEqual([{ width: 1920, height: 1032, pageHeight: 1080, dpr: 1, text: 1 }]);
       await answered();
       // The taskbar moves: the same nothing, on another work area.
       w.setScreen({ primary: true, work: { ...WORK, height: 1000 }, icons: 0 });
       expect(told).toEqual([{}, {}]);
-      expect(screens[1]).toEqual({ width: 1920, height: 1000, pageHeight: 1080, dpr: 1 });
+      expect(screens[1]).toEqual({ width: 1920, height: 1000, pageHeight: 1080, dpr: 1, text: 1 });
       await answered();
       w.setScreen({ primary: true, work: { ...WORK, height: 1000 }, icons: 0 });
       expect(told, "the same screen again: nothing new").toHaveLength(2);
@@ -354,6 +370,13 @@ describe("the cards' sizes, for Settings › Layout", () => {
       w.setScreen({ primary: true, work: { ...WORK, height: 1000 }, icons: 76 });
       expect(told).toHaveLength(3);
       expect(Object.keys(screens[2] as object), "which the shell knows for itself").not.toContain("icons");
+      await answered();
+      // Another Text size, kept as the monitor's scale changes.
+      w.setText(1.3);
+      expect(screens[3]).toEqual({ width: 1920, height: 1000, pageHeight: 1080, dpr: 1, text: 1.3 });
+      await answered();
+      w.setView(1.5, 720);
+      expect(screens.at(-1)).toEqual({ width: 1920, height: 1000, pageHeight: 720, dpr: 1.5, text: 1.3 });
     } finally {
       t.restore();
     }

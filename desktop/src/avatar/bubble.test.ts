@@ -464,6 +464,9 @@ describe("where the bubble sits", () => {
     expect(small.maxWidth).toBe(120 - 2 * EDGE);
     expect(small.left).toBe(EDGE);
     expect(layout({ x: 0, y: 200 }, { width: 10, height: 640 }, 50).maxWidth).toBe(0);
+    // Its text larger, it is as much wider, still inside the window.
+    expect(layout({ x: 400, y: 200 }, { width: 800, height: 640 }, 9999, 1.3).maxWidth).toBe(390);
+    expect(layout({ x: 170, y: 200 }, view, 9999, 1.3).maxWidth).toBe(340 - 2 * EDGE);
   });
 
   it("falls back to the top of the window, over him, when there's no room over his head", () => {
@@ -473,6 +476,10 @@ describe("where the bubble sits", () => {
     expect(low.bottom).toBeNull();
     expect(low.maxHeight).toBe(Math.round(640 * FALLBACK_HEIGHT));
     expect(layout({ x: 170, y: MIN_BAND + GAP + TAIL_DEPTH + EDGE }, view, 200).fallback).toBe(false);
+    // Larger text needs more room for as many lines.
+    const over = GAP + TAIL_DEPTH + EDGE;
+    expect(layout({ x: 170, y: MIN_BAND * 1.3 + over - 1 }, view, 200, 1.3).fallback).toBe(true);
+    expect(layout({ x: 170, y: MIN_BAND * 1.3 + over }, view, 200, 1.3).fallback).toBe(false);
   });
 
   it("never sits below the window's bottom edge", () => {
@@ -639,6 +646,21 @@ describe("the bubble's colours", () => {
         const ratio = contrast(token(text, selectors), panel);
         expect(ratio, `${text} on ${name}`).toBeGreaterThanOrEqual(4.5);
       }
+    }
+  });
+
+  it("has every size of its text follow Text size, and no other page's sheet does", () => {
+    const at = (p: string) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), "utf8");
+    const sizes = [...at("./bubble.css").matchAll(/^\s*font(?:-size)?:(.*)$/gm)].map((m) => m[1]!);
+    expect(sizes).toHaveLength(4);
+    for (const s of sizes) expect(s).toMatch(/calc\(var\(--t-(body|xs)\) \* var\(--text-scale\)\)/);
+    // The shell zooms those pages, and the cards are scaled whole.
+    for (const p of ["../control/control.css", "../control/fritz.css", "../prompt/prompt.css", "../tour/panel.css", "../said/said.css", "../wallpaper/widgets/widgets.css"]) {
+      expect(at(p), p).not.toContain("--text-scale");
+    }
+    for (const [page, line] of [["./main.ts", "bubble.setText(textScale(t));"], ["../wallpaper/main.ts", "widgets.setText(textScale(t));"]] as const) {
+      const src = at(page);
+      expect(src.slice(src.indexOf("await watchTheme("), src.indexOf("await watchTheme(") + 700), page).toContain(line);
     }
   });
 

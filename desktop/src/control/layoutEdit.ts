@@ -18,27 +18,9 @@
  */
 import type { LayoutView } from "./api";
 import { DEFAULTS, MAX_SCALE, MIN_SCALE, PLACE_MAX, firstPlaces, type Place, type WidgetName } from "../wallpaper/widgets/layout";
-import { sizeOf, type Size } from "../wallpaper/widgets/measure";
+import { USUAL_PX, held, reach, sizeOf, type Size } from "../wallpaper/widgets/measure";
 
-/** Each card's usual size at scale 1 in CSS pixels, until the scene has
- * measured it, and the least it is kept on the screen by: widgets.css's
- * cards at their largest with their usual words (their heights are
- * layout.test.ts's). The clock at a 12-hour "10:00 PM" (eight Space Mono
- * glyphs at 34 pixels, and its padding); the weather with a three-figure
- * temperatures and a two-figure wind on its last line, wider than its head
- * with a town's name ("Weather · Murfreesboro", about 240 pixels; a longer
- * one is cut); his desk at its tallest, its question at two lines, his
- * answer at four, his note at three and its line saying he is without his
- * brain; the agenda at its five events and its line saying there are more;
- * the inbox at its three subjects (the last three each as wide as his desk, fixed). Words
- * longer than these can still widen the clock or the weather. */
-export const USUAL_PX: Readonly<Record<WidgetName, { width: number; height: number }>> = {
-  clock: { width: 200, height: 81 },
-  weather: { width: 266, height: 123 },
-  desk: { width: 300, height: 236 },
-  agenda: { width: 300, height: 159 },
-  inbox: { width: 300, height: 105 },
-};
+export { USUAL_PX, reach };
 
 /** The copy's shape until Windows says: a 16:10 screen. */
 export const USUAL_ASPECT = 16 / 10;
@@ -55,7 +37,7 @@ export function sizeAt(name: WidgetName, view: LayoutView | null): Size {
   if (seen) return seen;
   const px = USUAL_PX[name];
   if (view?.work && view.page) {
-    const usual = sizeOf(px, { x: 0, y: 0, ...view.work }, view.page.dpr, view.page.height);
+    const usual = sizeOf(px, { x: 0, y: 0, ...view.work }, view.page.dpr, view.page.height, view.page.text);
     if (usual) return usual;
   }
   return { w: (px.width / 960 / USUAL_ASPECT) * 100, h: (px.height / 960) * 100 };
@@ -75,7 +57,13 @@ export function roomOf(name: WidgetName, view: LayoutView | null): Size {
 
 /** Where each card sits until it is placed, as the scene has it. */
 export function firstOn(view: LayoutView | null): Readonly<Record<WidgetName, Place>> {
-  return view?.work && view.page ? firstPlaces(view.work.width, view.icons, view.page.dpr, view.page.height) : DEFAULTS;
+  return view?.work && view.page ? firstPlaces(view.work.width, view.icons, view.page.dpr, view.page.height, view.page.text) : DEFAULTS;
+}
+
+/** Where the scene draws a card whose place is `p`: there, or, with larger
+ * text, drawn in as far as keeps it on the screen (measure.ts's `held`). */
+export function drawnAt(name: WidgetName, p: Place, view: LayoutView | null): Place {
+  return view?.work && view.page ? held(name, p, { x: 0, y: 0, ...view.work }, view.page.dpr, view.page.height, view.page.text) : p;
 }
 
 /** The width of the copy the desktop's icons usually take, in percent; 0
@@ -88,14 +76,6 @@ export function iconsOn(view: LayoutView | null): number {
  * card's size at its scale. */
 export function chipBox(place: Place, size: Size): { left: number; top: number; width: number; height: number } {
   return { left: place.x, top: place.y, width: size.w * place.scale, height: size.h * place.scale };
-}
-
-/** The furthest across and down a card at `p` can be put, its size at
- * scale 1 being `size`, and still be wholly on the screen: to a tenth of a
- * percent, from 0 to 99. */
-export function reach(p: Place, size: Size): { x: number; y: number } {
-  const room = (s: number) => clamp(Math.floor((100 - s) * 10) / 10, 0, PLACE_MAX);
-  return { x: room(size.w * p.scale), y: room(size.h * p.scale) };
 }
 
 /** The largest scale a card of `size` at scale 1 can be drawn at and

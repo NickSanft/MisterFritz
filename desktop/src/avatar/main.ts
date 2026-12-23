@@ -89,7 +89,7 @@ import { Wisps } from "./wisps";
 import type { MoodName } from "../shared/protocol";
 import { VrmActor, isGlyph } from "./VrmActor";
 import { watchTheme } from "../divora/theme";
-import type { Theme } from "../shared/settings";
+import { textScale, type Theme } from "../shared/settings";
 import { CALM_FPS, FPS, Pace } from "./pace";
 import { FOV, MAX_PIXEL_RATIO, dress as dressAs, lights, pixelRatio } from "./stage";
 import { HEADROOM, MARGIN, frameSpan, roomBeside } from "./framing";
@@ -945,6 +945,7 @@ async function main(): Promise<void> {
   await watchTheme(document.documentElement, (t, motion) => {
     theme = t;
     motionFactor = motion.factor;
+    bubble.setText(textScale(t));
     if (actor) dress(actor);
   });
   // Push-to-talk muted from the tray: the sign over his head, from the

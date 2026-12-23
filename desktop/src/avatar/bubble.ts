@@ -14,7 +14,7 @@ import {
 } from "../shared/motion";
 import type { WordsStay } from "../shared/settings";
 
-/** The widest the bubble grows, in CSS pixels. */
+/** The widest the bubble grows, in CSS pixels, its text at its first size. */
 export const BUBBLE_MAX_WIDTH = 300;
 /** Kept this far inside the window's edges. */
 export const EDGE = 8;
@@ -23,8 +23,8 @@ export const GAP = 6;
 /** How far the tail reaches below the panel (bubble.css: a 12-pixel square,
  * turned 45°, centred on the panel's bottom edge, reaches 8.5). */
 export const TAIL_DEPTH = 8;
-/** Below this much room over his head, it sits at the top of the window
- * instead, over him. */
+/** Below this much room over his head, its text at its first size, it sits
+ * at the top of the window instead, over him. */
 export const MIN_BAND = 64;
 /** The point the bubble points at: this far above his head bone at least,
  * in metres, and never lower than CROWN_CLEARANCE_M over the top of the
@@ -37,8 +37,11 @@ export const CROWN_CLEARANCE_M = 0.02;
 export function anchorAbove(crownAboveHead: number): number {
   return Number.isFinite(crownAboveHead) ? Math.max(HEAD_CLEARANCE_M, crownAboveHead + CROWN_CLEARANCE_M) : HEAD_CLEARANCE_M;
 }
-/** The share of the window the bubble may take when it sits over him. */
-export const FALLBACK_HEIGHT = 0.4;
+/** The share of the window the bubble may take when it sits over him: most
+ * of it, since only a small window has no room over his head. At Windows'
+ * largest text (225%) his first window is 151 by 284 CSS pixels, where 0.4
+ * showed the last 50 or so letters of an answer. */
+export const FALLBACK_HEIGHT = 0.7;
 /** The tail keeps this far from the bubble's corners. */
 const TAIL_INSET = 16;
 
@@ -60,13 +63,15 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 /** Where a bubble `measuredWidth` wide goes, in a window `view` big, for
- * his head at `anchor` (CSS pixels on the page). */
+ * his head at `anchor` (CSS pixels on the page), its text `text` times
+ * larger than at first (Settings › Appearance › Text size). */
 export function layout(
   anchor: { x: number; y: number },
   view: { width: number; height: number },
   measuredWidth: number,
+  text = 1,
 ): BubbleLayout {
-  const maxWidth = Math.max(0, Math.min(BUBBLE_MAX_WIDTH, view.width - 2 * EDGE));
+  const maxWidth = Math.max(0, Math.min(BUBBLE_MAX_WIDTH * text, view.width - 2 * EDGE));
   const width = clamp(Number.isFinite(measuredWidth) ? measuredWidth : maxWidth, 0, maxWidth);
   const ax = Number.isFinite(anchor.x) ? anchor.x : view.width / 2;
   const ay = Number.isFinite(anchor.y) ? anchor.y : 0;
@@ -77,7 +82,7 @@ export function layout(
   // to the top edge.
   const tip = Math.min(ay - GAP - TAIL_DEPTH, view.height - EDGE);
   const band = tip - EDGE;
-  if (band < MIN_BAND) {
+  if (band < MIN_BAND * text) {
     return {
       left, top: EDGE, bottom: null, maxWidth,
       maxHeight: Math.max(0, Math.round(view.height * FALLBACK_HEIGHT)), tailX, fallback: true,

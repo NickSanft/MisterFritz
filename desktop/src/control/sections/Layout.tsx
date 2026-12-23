@@ -43,7 +43,7 @@ import type { CardStates, LayoutView } from "../api";
 import { CARD_NAMES, cardsLine, type HisBrain } from "../cardStates";
 import { Act, Row, Section } from "../layout";
 import {
-  SHIFT_STEP, STEP, USUAL_ASPECT, chipBox, dragged, firstOn, fitScale, iconsOn, kept, nudged, percentAt, reach, roomOf, samePlace, scaled,
+  SHIFT_STEP, STEP, USUAL_ASPECT, chipBox, dragged, drawnAt, firstOn, fitScale, iconsOn, kept, nudged, percentAt, reach, roomOf, samePlace, scaled,
   sizeAt,
 } from "../layoutEdit";
 
@@ -206,14 +206,14 @@ export function Layout(props: LayoutProps): JSX.Element {
   const off = () => props.saved === null;
 
   /** Where a card is now: its change not yet saved, else its saved place
-   * (kept on the screen, as the scene keeps it, and read to the editor's
-   * tenth of a percent and hundredth of the scale, which a place saved by
-   * hand may not be), else its first. */
+   * (kept on the screen, as the scene keeps it, larger text and all, and
+   * read to the editor's tenth of a percent and hundredth of the scale,
+   * which a place saved by hand may not be), else its first. */
   const placeNow = (name: WidgetName): Place => {
     const e = edits()[name];
     const first = firstOn(props.view);
-    if (e) return e.place ?? first[name];
-    return kept(placeOf(name, props.saved ?? {}, first));
+    if (e?.place) return e.place;
+    return drawnAt(name, e ? first[name] : kept(placeOf(name, props.saved ?? {}, first)), props.view);
   };
   /** Whether a card has a place of its own, for Put back to forget. */
   const placed = (name: WidgetName): boolean => {

@@ -152,6 +152,8 @@ describe("the control window's wire", () => {
   it("reads the layout's view strictly", () => {
     const sample = fixture.layoutViewSample;
     expect(parseLayoutView(sample)).toEqual(sample);
+    const larger = { ...sample, page: { ...sample.page, text: 1.3 } };
+    expect(parseLayoutView(larger)).toEqual(larger);
     const none = { work: null, page: null, icons: 0, sizes: {} };
     expect(parseLayoutView(none)).toEqual(none);
     for (const bad of [
@@ -164,9 +166,11 @@ describe("the control window's wire", () => {
       { ...sample, page: null },
       { ...sample, work: null },
       { ...sample, page: { height: 1200 } },
-      { ...sample, page: { height: 1200, dpr: 0 } },
-      { ...sample, page: { height: Number.POSITIVE_INFINITY, dpr: 2 } },
-      { ...sample, page: { height: 1200, dpr: 2, x: 1 } },
+      { ...sample, page: { height: 1200, dpr: 0, text: 1 } },
+      { ...sample, page: { height: 1200, dpr: 2, text: 0 } },
+      { ...sample, page: { height: 1200, dpr: 2 } },
+      { ...sample, page: { height: Number.POSITIVE_INFINITY, dpr: 2, text: 1 } },
+      { ...sample, page: { height: 1200, dpr: 2, text: 1, x: 1 } },
       { ...sample, work: { width: 0, height: 10 } },
       { ...sample, work: { width: 10.5, height: 10 } },
       { ...sample, work: { width: 10, height: 0 } },
@@ -547,7 +551,7 @@ describe("the control window's wire", () => {
     quiet: { asked: true, until: 1_700_000_000_000, withWindows: true },
     tour: { spoken: true, offered: false },
     widgetLayout: { desk: { x: 40, y: 12.5, scale: 1.25, vertical: false } },
-    theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false, wordsStay: "briefly" },
+    theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false, wordsStay: "briefly", textSize: "100" },
   };
 
   it("reads the settings it uses, strictly", () => {
@@ -559,7 +563,7 @@ describe("the control window's wire", () => {
       firstRun: { at: "discord", later: true },
       diagnostics: { foregroundLog: false },
       updates: { look: true },
-      theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false, wordsStay: "briefly" },
+      theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false, wordsStay: "briefly", textSize: "100" },
       wallpaper: { on: true },
       quiet: { withWindows: true },
       tour: { spoken: true, offered: false },
@@ -1125,6 +1129,34 @@ describe("what Settings › Hotkeys says", () => {
   it("sets a fold's rows in, so what follows it isn't taken for part of it", () => {
     const css = readFileSync(fileURLToPath(new URL("./control.css", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
     expect(css).toMatch(/\n\.fold > \.row \{\n {2}padding-left: calc\(var\(--s4\) \+ var\(--s6\)\);/);
+  });
+
+  /** Large text leaves a page as much less room (plan 22, R34): what
+   * wraps, and what goes to a reader alone, in a block after every rule it
+   * outweighs. jsdom lays nothing out: seen in a browser at 338 to 769
+   * pixels across. */
+  it("wraps its rows, and leaves the first run its numbers, with little room", () => {
+    const css = readFileSync(fileURLToPath(new URL("./control.css", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
+    const at = css.indexOf("@media (max-width: 720px) {");
+    expect(at).toBeGreaterThan(css.lastIndexOf("\n.layout-slider"));
+    const little = css.slice(at);
+    expect(little.endsWith("\n}\n") && !little.slice(1).includes("\n@media"), "the last block").toBe(true);
+    const rule = (sel: string) => {
+      const i = little.indexOf(`\n  ${sel} {`);
+      expect(i, sel).toBeGreaterThan(0);
+      return little.slice(i, little.indexOf("}", i));
+    };
+    expect(rule(".row")).toContain("flex-wrap: wrap;");
+    expect(rule(".row-text")).toContain("flex: 1 1 220px;");
+    expect(rule(".row-control")).toMatch(/flex: 0 1 auto;\n\s+max-width: 100%;/);
+    expect(rule(".row-line,\n  .seg,\n  .layout-slider")).toContain("flex-wrap: wrap;");
+    expect(rule(".row-control .field")).toContain("max-width: 100%;");
+    expect(rule(".titlebar h1,\n  .titlebar .titlebar-local")).toMatch(/min-width: 0;\n\s+overflow: hidden;/);
+    expect(rule(".titlebar-buttons")).toContain("flex: none;");
+    expect(rule(".wizard-rail")).toMatch(/width: 56px;[^}]*overflow-y: auto;/);
+    expect(rule(".wizard-brand span,\n  .wizard-name")).toContain("clip-path: inset(50%);");
+    expect(little, "read out still").not.toContain("display: none");
+    expect(readFileSync(fileURLToPath(new URL("./Wizard.tsx", import.meta.url)), "utf8")).toContain('<span class="wizard-name">{STEP_TITLES[props.step]}</span>');
   });
 
   it("keeps the lines of what he says of a Guild Wars 2 key", () => {

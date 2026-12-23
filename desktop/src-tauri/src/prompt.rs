@@ -630,12 +630,13 @@ pub(crate) fn earlier_on(s: &State, k: &impl Keyboard, w: &impl PromptDesk, open
 }
 
 /// Where the prompt stands, in physical pixels, for a monitor's work area
-/// `work` at `dpi`: centred on his window `anchor`, its bottom a gap above
+/// `work` at `dpi`, its text `text` times larger than at first
+/// (`Text::both`): centred on his window `anchor`, its bottom a gap above
 /// his top, or a gap below him when there is no room above; with no anchor,
 /// centred, its middle a third of the way down. Shrunk to fit a small work
 /// area, and kept inside it, a gap from its edges. Pure.
-pub(crate) fn prompt_rect(anchor: Option<Bounds>, work: Bounds, dpi: u32) -> Bounds {
-    let (_, m, w, h) = sized(work, dpi);
+pub(crate) fn prompt_rect(anchor: Option<Bounds>, work: Bounds, dpi: u32, text: f64) -> Bounds {
+    let (_, m, w, h) = sized(work, dpi, text);
     let (left, top) = match anchor {
         Some(a) => {
             let above = a.top - m - h;
@@ -650,19 +651,21 @@ pub(crate) fn prompt_rect(anchor: Option<Bounds>, work: Bounds, dpi: u32) -> Bou
 /// pointer at `at`, the middle of its field's first line on it, so the
 /// click that waits for one is where the mouse already is; then sized and
 /// kept inside the work area `work` as [`prompt_rect`]'s is. Pure.
-pub(crate) fn prompt_under(at: (i32, i32), work: Bounds, dpi: u32) -> Bounds {
-    let (s, m, w, h) = sized(work, dpi);
+pub(crate) fn prompt_under(at: (i32, i32), work: Bounds, dpi: u32, text: f64) -> Bounds {
+    let (s, m, w, h) = sized(work, dpi, text);
     #[allow(clippy::cast_possible_truncation)]
     let line = (FIELD_LINE * s).round() as i32;
     kept_in(at.0 - w / 2, at.1 - line, w, h, m, work)
 }
 
-/// The prompt at `dpi` (a DPI below 48 taken as 48): its scale, and its gap,
-/// width and height in physical pixels, shrunk to fit the work area `work`.
-fn sized(work: Bounds, dpi: u32) -> (f64, i32, i32, i32) {
-    let s = f64::from(dpi.max(48)) / 96.0;
+/// The prompt at `dpi` (a DPI below 48 taken as 48), all in it `text` times
+/// larger than at first: its page's scale, and its gap, width and height in
+/// physical pixels, shrunk to fit the work area `work`.
+fn sized(work: Bounds, dpi: u32, text: f64) -> (f64, i32, i32, i32) {
+    let screen = f64::from(dpi.max(48)) / 96.0;
+    let s = screen * text;
     #[allow(clippy::cast_possible_truncation)]
-    let (m, w, h) = ((GAP * s).round() as i32, (SIZE.0 * s).round() as i32, (SIZE.1 * s).round() as i32);
+    let (m, w, h) = ((GAP * screen).round() as i32, (SIZE.0 * s).round() as i32, (SIZE.1 * s).round() as i32);
     (s, m, w.min(work.width() - 2 * m).max(1), h.min(work.height() - 2 * m).max(1))
 }
 
@@ -813,6 +816,7 @@ impl PromptDesk for Live<'_> {
     }
 
     fn where_to(&self, how: Opener) -> Option<Place> {
+        let text = crate::text_size::Text::now().both();
         let anchor = overlay_windows::live(self.app)
             .or_else(crate::first_rect)
             .map(overlay_windows::bounds_of);
@@ -821,13 +825,13 @@ impl PromptDesk for Live<'_> {
             let under = windows_ext::cursor_pos()
                 .and_then(|(x, y)| windows_ext::work_area_at(x, y).map(|(work, dpi)| (x, y, work, dpi)));
             if let Some((x, y, work, dpi)) = under {
-                return Some(Place { at: prompt_under((x, y), work, dpi), anchor, work });
+                return Some(Place { at: prompt_under((x, y), work, dpi, text), anchor, work });
             }
         }
         let (work, dpi) = anchor
             .and_then(|a| windows_ext::work_area_at(a.left + a.width() / 2, a.top + a.height() / 2))
             .or_else(windows_ext::primary_work_area)?;
-        Some(Place { at: prompt_rect(anchor, work, dpi), anchor, work })
+        Some(Place { at: prompt_rect(anchor, work, dpi, text), anchor, work })
     }
 
     /// The lock and the shell's busy states as the cover watch last heard
@@ -1252,7 +1256,7 @@ mod tests {
     const WORK: Bounds = Bounds { left: 0, top: 0, right: 1920, bottom: 1032 };
 
     fn place() -> Place {
-        Place { at: prompt_rect(Some(HIM), WORK, 96), anchor: Some(HIM), work: WORK }
+        Place { at: prompt_rect(Some(HIM), WORK, 96, 1.0), anchor: Some(HIM), work: WORK }
     }
 
     fn rect(b: Bounds) -> String {
@@ -1759,13 +1763,13 @@ mod tests {
     #[test]
     fn the_live_desk_places_a_double_clicks_under_the_pointer() {
         let src = include_str!("prompt.rs").replace("\r\n", "\n");
-        let at = src.find("    fn where_to(&self, how: Opener) -> Option<Place> {\n        let anchor").expect("the live where_to");
+        let at = src.find("    fn where_to(&self, how: Opener) -> Option<Place> {\n        let text = crate::text_size::Text::now().both();\n        let anchor").expect("the live where_to");
         let body = &src[at..at + src[at..].find("\n    }\n").unwrap()];
         let click = body.find("if how == Opener::Click {").expect("a double-click's own");
         let pointer = body.find("windows_ext::cursor_pos()").unwrap();
         let monitor = body.find("windows_ext::work_area_at(x, y)").unwrap();
-        let under = body.find("return Some(Place { at: prompt_under((x, y), work, dpi), anchor, work });").unwrap();
-        let by_him = body.find("prompt_rect(anchor, work, dpi)").unwrap();
+        let under = body.find("return Some(Place { at: prompt_under((x, y), work, dpi, text), anchor, work });").unwrap();
+        let by_him = body.find("prompt_rect(anchor, work, dpi, text)").unwrap();
         assert!(click < pointer && pointer < monitor && monitor < under && under < by_him, "{body}");
         let at = src.find("    fn show(&self) {\n        if !windows_ext::raise_topmost(").expect("the live show");
         let show = &src[at..at + src[at..].find("\n    }\n").unwrap()];
@@ -1838,41 +1842,47 @@ mod tests {
     fn prompt_rect_table() {
         let b = |l, t, r, bo| Bounds { left: l, top: t, right: r, bottom: bo };
         // 96 dpi, him at the bottom right: above him, a 12 px gap.
-        let at = prompt_rect(Some(HIM), WORK, 96);
+        let at = prompt_rect(Some(HIM), WORK, 96, 1.0);
         // Centred on him it would run past the right edge: kept inside it.
         assert_eq!(at, b(1920 - 12 - 640, 268, 1920 - 12, 388));
         let mid = b(600, 500, 940, 1000);
-        assert_eq!(prompt_rect(Some(mid), WORK, 96), b(450, 368, 1090, 488));
+        assert_eq!(prompt_rect(Some(mid), WORK, 96, 1.0), b(450, 368, 1090, 488));
         // 144 and 192 dpi: the size and the gap scale.
         let big = b(0, 0, 3840, 2160);
         let him = b(1500, 1000, 2180, 2000);
-        assert_eq!(prompt_rect(Some(him), big, 144), b(1360, 802, 2320, 982));
-        assert_eq!(prompt_rect(Some(him), big, 192), b(1200, 736, 2480, 976));
+        assert_eq!(prompt_rect(Some(him), big, 144, 1.0), b(1360, 802, 2320, 982));
+        assert_eq!(prompt_rect(Some(him), big, 192, 1.0), b(1200, 736, 2480, 976));
         // Near the top: below him.
         let high = b(600, 40, 940, 400);
-        assert_eq!(prompt_rect(Some(high), WORK, 96), b(450, 412, 1090, 532));
+        assert_eq!(prompt_rect(Some(high), WORK, 96, 1.0), b(450, 412, 1090, 532));
         // Exactly room above (its top on the work area's gap): above.
         let edge = b(600, 12 + 120 + 12, 940, 500);
-        assert_eq!(prompt_rect(Some(edge), WORK, 96).top, 12);
+        assert_eq!(prompt_rect(Some(edge), WORK, 96, 1.0).top, 12);
         // One pixel less: below.
         let edge = b(600, 12 + 120 + 11, 940, 500);
-        assert_eq!(prompt_rect(Some(edge), WORK, 96).top, 500 + 12);
+        assert_eq!(prompt_rect(Some(edge), WORK, 96, 1.0).top, 500 + 12);
         // No room above or below: kept inside, a gap from the bottom.
         let tall = b(600, 20, 940, 1030);
-        assert_eq!(prompt_rect(Some(tall), WORK, 96), b(450, 1032 - 12 - 120, 1090, 1032 - 12));
+        assert_eq!(prompt_rect(Some(tall), WORK, 96, 1.0), b(450, 1032 - 12 - 120, 1090, 1032 - 12));
         // No anchor: centred, its middle a third of the way down.
-        assert_eq!(prompt_rect(None, WORK, 96), b(640, 344 - 60, 1280, 344 + 60));
+        assert_eq!(prompt_rect(None, WORK, 96, 1.0), b(640, 344 - 60, 1280, 344 + 60));
         // A work area narrower than the prompt: shrunk to fit, inside it.
         let small = b(0, 0, 600, 400);
-        assert_eq!(prompt_rect(None, small, 96), b(12, 133 - 60, 588, 133 + 60));
+        assert_eq!(prompt_rect(None, small, 96, 1.0), b(12, 133 - 60, 588, 133 + 60));
         // A monitor left of and above the primary.
         let left = b(-1920, -300, 0, 780);
-        let there = prompt_rect(Some(b(-800, 100, -460, 740)), left, 96);
+        let there = prompt_rect(Some(b(-800, 100, -460, 740)), left, 96, 1.0);
         assert_eq!(there, b(-950, -32, -310, 88));
         // A DPI below 48 is taken as 48; a work area too small for the gaps
         // still answers, never panicking.
-        assert_eq!(prompt_rect(None, WORK, 10), prompt_rect(None, WORK, 48));
-        let _ = prompt_rect(Some(HIM), b(0, 0, 10, 10), 96);
+        assert_eq!(prompt_rect(None, WORK, 10, 1.0), prompt_rect(None, WORK, 48, 1.0));
+        let _ = prompt_rect(Some(HIM), b(0, 0, 10, 10), 96, 1.0);
+        // Larger text (text_size.rs): as many times larger itself, as far as
+        // the screen has room, its gap the same.
+        assert_eq!(prompt_rect(None, WORK, 96, 1.3), b(960 - 416, 344 - 78, 960 + 416, 344 + 78));
+        assert_eq!(prompt_rect(Some(edge), WORK, 96, 1.3).top, 500 + 12, "no room above for it");
+        assert_eq!(prompt_rect(None, big, 144, 2.25).width(), 2160);
+        assert_eq!(prompt_rect(None, small, 96, 2.25), b(12, 12, 588, 282));
     }
 
     /// A double-click's: centred on the pointer, the middle of its field's
@@ -1882,20 +1892,23 @@ mod tests {
     fn prompt_under_table() {
         let b = |l, t, r, bo| Bounds { left: l, top: t, right: r, bottom: bo };
         // 96 dpi, mid-screen: 640 by 120, its field's first line 25 px down.
-        assert_eq!(prompt_under((960, 500), WORK, 96), b(640, 475, 1280, 595));
+        assert_eq!(prompt_under((960, 500), WORK, 96, 1.0), b(640, 475, 1280, 595));
         // 144 dpi: 960 by 180, the line 38 px down (37.5, rounded).
         let big = b(0, 0, 3840, 2160);
-        assert_eq!(prompt_under((1920, 1000), big, 144), b(1440, 962, 2400, 1142));
+        assert_eq!(prompt_under((1920, 1000), big, 144, 1.0), b(1440, 962, 2400, 1142));
         // By an edge or a corner: kept inside, a gap from each edge.
-        assert_eq!(prompt_under((1910, 1030), WORK, 96), b(1920 - 12 - 640, 1032 - 12 - 120, 1920 - 12, 1032 - 12));
-        assert_eq!(prompt_under((5, 3), WORK, 96), b(12, 12, 652, 132));
+        assert_eq!(prompt_under((1910, 1030), WORK, 96, 1.0), b(1920 - 12 - 640, 1032 - 12 - 120, 1920 - 12, 1032 - 12));
+        assert_eq!(prompt_under((5, 3), WORK, 96, 1.0), b(12, 12, 652, 132));
         // A monitor left of and above the primary.
         let left = b(-1920, -300, 0, 780);
-        assert_eq!(prompt_under((-960, 0), left, 96), b(-1280, -25, -640, 95));
+        assert_eq!(prompt_under((-960, 0), left, 96, 1.0), b(-1280, -25, -640, 95));
         // Shrunk to a small work area; never panicking on a tiny one.
-        assert_eq!(prompt_under((300, 200), b(0, 0, 600, 400), 96), b(12, 175, 588, 295));
-        let _ = prompt_under((5, 5), b(0, 0, 10, 10), 96);
-        assert_eq!(prompt_under((960, 500), WORK, 10), prompt_under((960, 500), WORK, 48));
+        assert_eq!(prompt_under((300, 200), b(0, 0, 600, 400), 96, 1.0), b(12, 175, 588, 295));
+        let _ = prompt_under((5, 5), b(0, 0, 10, 10), 96, 1.0);
+        // With larger text its first line is further down, and still under
+        // the pointer.
+        assert_eq!(prompt_under((960, 500), WORK, 96, 2.0), b(320, 450, 1600, 690));
+        assert_eq!(prompt_under((960, 500), WORK, 10, 1.0), prompt_under((960, 500), WORK, 48, 1.0));
     }
 
     /// Each open is placed for its opener: the double-click's under the

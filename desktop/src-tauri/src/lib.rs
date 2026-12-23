@@ -59,6 +59,7 @@ mod settings;
 mod setup;
 mod sharing;
 mod single;
+mod text_size;
 mod tips;
 mod tour;
 mod tour_host;
@@ -1238,6 +1239,9 @@ pub(crate) fn change_setting(
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || tray::retick(&handle));
     }
+    if path == text_size::PATH {
+        text_size::changed(app);
+    }
     // Clicks on him turned off (or on) take the mouse hook out (or put it in).
     hook::poke();
     // The study scene turned on or off, or a new mood for its backdrop.
@@ -1550,9 +1554,15 @@ async fn widget_sizes_seen(
     if !wallpaper::screen_for(label).is_some_and(|s| s.primary) {
         return Err("only the primary monitor's study scene draws the widgets".to_owned());
     }
-    widget_layout::keep(label, sizes, rects, screen, |view| {
+    let resized = widget_layout::keep(label, sizes, rects, screen, |view| {
         let _ = app.emit_to(CONTROL_LABEL, widget_layout::SIZES_EVENT, view);
-    })
+    })?;
+    // The tour's panel was placed for the new size of text before the cards
+    // were there at it: clear of them now.
+    if resized {
+        tour_panel::fit(&app);
+    }
+    Ok(())
 }
 
 /// What Settings › Layout shows: the primary monitor's work area and page,
@@ -2968,6 +2978,7 @@ pub fn run() {
             hit_shape::init();
             overlay_windows::init(app);
             prompt::adopt(app);
+            text_size::at_start(&handle);
             sharing::at_start(&handle);
             if s.avatar.parked {
                 overlay_windows::set_parked(&handle, true);
@@ -3869,6 +3880,7 @@ mod tests {
         let kept = body.find("widget_layout::keep(label, sizes, rects, screen, |view| {").expect("kept");
         assert!(wallpaper < primary && primary < kept, "checked before it is kept");
         assert!(body.contains("app.emit_to(CONTROL_LABEL, widget_layout::SIZES_EVENT, view)"), "to Settings alone");
+        assert!(body.find("    if resized {\n        tour_panel::fit(&app);\n    }\n").expect("the panel") > kept, "the panel after the cards");
     }
 
     /// Settings hears how the widgets stand as one comes and as the brain

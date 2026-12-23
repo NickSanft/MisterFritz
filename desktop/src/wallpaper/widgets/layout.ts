@@ -7,7 +7,7 @@
  * clock, the weather and his desk down the first, the owner's agenda and
  * inbox down the second, the first clear of the desktop's icons, which
  * draw over the scene (`firstPlaces`; plan 22, R6). The size of
- * everything follows the monitor's height as well (`uiScale`): on one
+ * everything follows the monitor's height as well (`cardScale`): on one
  * taller than 960 CSS pixels a widget is the same share of it as on one of
  * 960, up to 2.2 times its size (2112 pixels); on a shorter one it keeps
  * its size, and the defaults leave room for each card down a column to a
@@ -59,27 +59,28 @@ const FIRST: readonly WidgetName[] = ["clock", "weather", "desk"];
  * scale. */
 const CARD_PX = 300;
 const GAP_PX = 8;
-/** What the second column leaves free at the screen's right, from its left
- * edge, in the same pixels: its own width, and his first spot and his
- * circle's (layout.test.ts holds it to them). */
-const REST_PX = 894;
+/** What the second column leaves free at the screen's right, past its own
+ * width: his first spot and his circle's (layout.test.ts holds it to
+ * them), in CSS pixels at the monitor's scale, whatever the size of text. */
+const HIS_PX = 594;
 
 /** Where each sits until the owner moves it, on a work area `width` across
  * whose first `icons` the desktop's icons take (both in physical pixels),
- * with the page's `dpr` and height: `DEFAULTS`, the first column moved
+ * with the page's `dpr` and height and its cards `text` times larger
+ * (Text size): `DEFAULTS`, the first column moved
  * across past the icons and the second as far as that needs, but no nearer
  * him. More icons than that leaves room for are under the cards still, as
  * is a screen too narrow for the two columns and him. Pure. */
-export function firstPlaces(width: number, icons: number, dpr: number, pageHeight: number): Readonly<Record<WidgetName, Place>> {
+export function firstPlaces(width: number, icons: number, dpr: number, pageHeight: number, text: number): Readonly<Record<WidgetName, Place>> {
   if (!(width > 0) || !(icons > 0)) return DEFAULTS;
-  const px = uiScale(pageHeight) * (Number.isFinite(dpr) && dpr > 0 ? dpr : 1);
+  const [px, his] = [text, 1].map((t) => cardScale(pageHeight, t) * (Number.isFinite(dpr) && dpr > 0 ? dpr : 1)) as [number, number];
   const [one, two] = [DEFAULTS.clock.x, DEFAULTS.agenda.x];
   // In tenths of a percent, as the editor keeps a place: a card is put past
   // what it clears, and short of what it must leave.
   const past = (v: number) => Math.ceil((v / width) * 1000 - 1e-6) / 10;
   const short = (v: number) => Math.floor((v / width) * 1000 + 1e-6) / 10;
   const column = (CARD_PX + GAP_PX) * px;
-  const last = Math.max(two, short(width - REST_PX * px));
+  const last = Math.max(two, short(width - CARD_PX * px - HIS_PX * his));
   const x1 = Math.max(one, Math.min(past(icons + GAP_PX * px), short((last * width) / 100 - column)));
   const x2 = Math.max(two, Math.min(last, past((x1 * width) / 100 + column)));
   return Object.fromEntries(
@@ -132,14 +133,19 @@ export function uiScale(height: number): number {
   return Number.isFinite(height) ? clamp(height / 960, 1, 2.2) : 1;
 }
 
+/** How large a card at scale 1 is drawn on that page: the monitor's own
+ * scale, times how much larger Settings › Appearance › Text size has text
+ * (a card grows whole, as a zoomed window does). Pure. */
+export const cardScale = (height: number, text: number): number => uiScale(height) * text;
+
 /** Where on the page a widget at `place` goes, in CSS pixels, for a work
- * area in physical ones and the page's `dpr`: its left and top, and its
- * scale. Pure. */
-export function cssPlace(place: Place, work: Area, dpr: number, pageHeight: number): { left: number; top: number; scale: number } {
+ * area in physical ones, the page's `dpr` and its text's size: its left
+ * and top, and its scale. Pure. */
+export function cssPlace(place: Place, work: Area, dpr: number, pageHeight: number, text: number): { left: number; top: number; scale: number } {
   const d = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
   return {
     left: (work.x + (work.width * place.x) / 100) / d,
     top: (work.y + (work.height * place.y) / 100) / d,
-    scale: place.scale * uiScale(pageHeight),
+    scale: place.scale * cardScale(pageHeight, text),
   };
 }

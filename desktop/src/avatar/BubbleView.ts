@@ -134,6 +134,8 @@ export interface Bubble {
   readonly element: HTMLElement;
   /** The signs shown on their own, while no bubble shows. */
   readonly signs: HTMLElement;
+  /** Its text `scale` times larger than at first, from its next paint. */
+  setText(scale: number): void;
   /** Draw `v` as `env` says, over his head at `anchor`, in a window `view`
    * big (CSS pixels), with the `signs` that show, `meter` on the
    * meter while he listens (empty without it), and the thinking line
@@ -293,6 +295,8 @@ export function createBubble(doc: Document, parent: HTMLElement = doc.body): Bub
   let measuredFor = -1;
   let width = 0;
   let clipFor = "";
+  /** How much larger its text is (Settings › Appearance › Text size). */
+  let textSize = 1;
   style(root, "root", "display", "none");
   style(corner, "corner", "display", "none");
   style(signs, "signs", "display", "none");
@@ -311,6 +315,14 @@ export function createBubble(doc: Document, parent: HTMLElement = doc.body): Bub
   return {
     element: root,
     signs,
+    setText(scale) {
+      if (scale === textSize) return;
+      textSize = scale;
+      style(root, "root", "--text-scale", String(scale));
+      // Its width and what fits in it are measured anew.
+      measuredFor = -1;
+      clipFor = "";
+    },
     paint(v, env, anchor, view, on = {}, meter_ = null, waitedMs = null) {
       if (!env.visible) {
         style(root, "root", "display", "none");
@@ -346,14 +358,14 @@ export function createBubble(doc: Document, parent: HTMLElement = doc.body): Bub
         style(meterPeak, "meterPeak", "left", `calc(${round(clamp01(m.peak) * 100, 1)}% - 1px)`);
       }
       // Its widest and tallest first, then its own width as laid out in that.
-      const room = layout(anchor, view, Number.POSITIVE_INFINITY);
+      const room = layout(anchor, view, Number.POSITIVE_INFINITY, textSize);
       style(root, "root", "max-width", `${round(room.maxWidth)}px`);
       style(root, "root", "max-height", `${round(room.maxHeight)}px`);
       if (fresh || measuredFor !== view.width) {
         measuredFor = view.width;
         width = root.offsetWidth;
       }
-      const at = layout(anchor, view, width);
+      const at = layout(anchor, view, width, textSize);
       // The oldest lines fade out at the top only when there are more than
       // fit: looked at again when the text (a revision, or the thinking
       // line's count), the room or the width changes.

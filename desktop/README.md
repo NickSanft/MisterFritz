@@ -286,6 +286,22 @@ that listen as those two do; neither has been heard reading it yet. To hear one
 without him, start it and run, in `src-tauri`,
 `cargo test --lib -- --ignored a_screen_reader_to_try_it_with`.
 
+**Text size** (Settings › Appearance, `theme.textSize`: 100, 115 or 130%,
+plan 22, R34) makes his words larger in every window, on top of Windows' own
+Text size, which WebView2 already gives every page
+(`src-tauri/src/text_size.rs`). Settings, the prompt, the tour's panel and
+*What he said* are zoomed, as a browser zooms a page; the prompt and the panel
+are as many times larger, and Settings and *What he said* open larger when Fritz
+next starts, as far as the screen has room. With less room than its words want,
+Settings puts each row's button under the row, and the first run shows its steps
+as numbers. His own window and the study aren't zoomed: his bubble's text and
+the study's cards grow by themselves. Less of a long answer then fits over his
+head at once; all of it is in *What he said*. A card you have placed
+at the screen's right or bottom is drawn in as far as keeps it on the screen,
+and goes back once text is smaller. On a screen under 1,500 pixels wide (as
+Windows counts them, after its own scaling and its Text size), or with cards
+placed side by side, cards may touch at 130%: Settings › Layout moves them.
+
 The parchment grain (`theme.grain`) is on the control
 window, beneath its panels and never over its words, and on the study scene
 (below), never on him.

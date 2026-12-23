@@ -4,7 +4,7 @@
  * and tells the shell (`widget_sizes_seen`), which passes it on to Settings
  * (`widget:sizes`). A size is a card's at its own scale 1, in percent of
  * the work area's width and height, with the monitor's own scale
- * (`uiScale`) in it, so Settings draws a chip at any scale from it.
+ * (`cardScale`) in it, so Settings draws a chip at any scale from it.
  *
  * The plumbing of LorraineAtelier's reported widget geometry (the owner's
  * own app, at d62b7ec; in docs/LIFTED.md): each widget's size as a share of
@@ -19,7 +19,7 @@
  * drawn, so with its scale; the shell adds where the monitor is.
  */
 import type { Area } from "../screen";
-import { WIDGETS, uiScale, type WidgetName } from "./layout";
+import { PLACE_MAX, WIDGETS, cardScale, type Place, type WidgetName } from "./layout";
 
 export const SIZES_CMD = "widget_sizes_seen";
 
@@ -44,38 +44,39 @@ export interface Rect {
 export type Rects = Partial<Record<WidgetName, Rect>>;
 
 /** The screen sizes were measured on, as the page has it: its work area in
- * physical pixels, its own height in CSS pixels, and its scale. The shell
- * shows them only while that is the primary monitor's. */
+ * physical pixels, its own height in CSS pixels, its scale, and how much
+ * larger its cards are for Text size. The shell shows them only while that is the primary monitor's. */
 export interface Measured {
   width: number;
   height: number;
   pageHeight: number;
   dpr: number;
+  text: number;
 }
 
 /** `widget_sizes_seen`'s arguments, by the keys the shell takes. */
 export const sizesArgs = (sizes: Sizes, rects: Rects, screen: Measured) => ({ sizes, rects, screen });
 
-/** The screen a page with `work` (physical pixels), `dpr` and `pageHeight`
- * (CSS pixels) measures on. Pure. */
-export function measuredOn(work: Area, dpr: number, pageHeight: number): Measured {
-  return { width: work.width, height: work.height, pageHeight, dpr: Number.isFinite(dpr) && dpr > 0 ? dpr : 1 };
+/** The screen a page with `work` (physical pixels), `dpr`, `pageHeight`
+ * (CSS pixels) and `text` measures on. Pure. */
+export function measuredOn(work: Area, dpr: number, pageHeight: number, text: number): Measured {
+  return { width: work.width, height: work.height, pageHeight, dpr: Number.isFinite(dpr) && dpr > 0 ? dpr : 1, text };
 }
 
 /** Whether two screens are the same. Pure. */
 export const sameScreen = (a: Measured, b: Measured): boolean =>
-  a.width === b.width && a.height === b.height && a.pageHeight === b.pageHeight && a.dpr === b.dpr;
+  a.width === b.width && a.height === b.height && a.pageHeight === b.pageHeight && a.dpr === b.dpr && a.text === b.text;
 
 const hundredths = (v: number): number => Math.round(v * 100) / 100;
 
 /** A card `box` CSS pixels big before its scale (mount.tsx's `boxOf`: its
  * drawn box less that scale, to the fraction of a pixel), on a page at
- * `dpr` and `pageHeight` CSS pixels tall, as a share of `work` (physical
+ * `dpr` and `pageHeight` CSS pixels tall with its text `text` times larger, as a share of `work` (physical
  * pixels); null while it has no size (not laid out yet). At most the whole
  * work area. Pure. */
-export function sizeOf(box: { width: number; height: number }, work: Area, dpr: number, pageHeight: number): Size | null {
+export function sizeOf(box: { width: number; height: number }, work: Area, dpr: number, pageHeight: number, text: number): Size | null {
   const d = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
-  const k = uiScale(pageHeight) * d * 100;
+  const k = cardScale(pageHeight, text) * d * 100;
   const w = hundredths((box.width * k) / work.width);
   const h = hundredths((box.height * k) / work.height);
   if (!(w > 0) || !(h > 0)) return null;
@@ -111,4 +112,45 @@ export function sameSizes(a: Sizes, b: Sizes): boolean {
     const y = b[n];
     return x === y || (x !== undefined && y !== undefined && x.w === y.w && x.h === y.h);
   });
+}
+
+/** Each card's usual size at scale 1 in CSS pixels, until the scene has
+ * measured it, and the least it is kept on the screen by: widgets.css's
+ * cards at their largest with their usual words (their heights are
+ * layout.test.ts's). The clock at a 12-hour "10:00 PM" (eight Space Mono
+ * glyphs at 34 pixels, and its padding); the weather with a three-figure
+ * temperatures and a two-figure wind on its last line, wider than its head
+ * with a town's name ("Weather · Murfreesboro", about 240 pixels; a longer
+ * one is cut); his desk at its tallest, its question at two lines, his
+ * answer at four, his note at three and its line saying he is without his
+ * brain; the agenda at its five events and its line saying there are more;
+ * the inbox at its three subjects (the last three each as wide as his desk, fixed). Words
+ * longer than these can still widen the clock or the weather. */
+export const USUAL_PX: Readonly<Record<WidgetName, { width: number; height: number }>> = {
+  clock: { width: 200, height: 81 },
+  weather: { width: 266, height: 123 },
+  desk: { width: 300, height: 236 },
+  agenda: { width: 300, height: 159 },
+  inbox: { width: 300, height: 105 },
+};
+
+/** The furthest across and down a card at `p` can be put, its size at
+ * scale 1 being `size`, and still be wholly on the screen: to a tenth of a
+ * percent, from 0 to 99. */
+export function reach(p: Place, size: Size): { x: number; y: number } {
+  const room = (s: number) => Math.min(PLACE_MAX, Math.max(0, Math.floor((100 - s) * 10) / 10));
+  return { x: room(size.w * p.scale), y: room(size.h * p.scale) };
+}
+
+/** Where the card at `place` is drawn with its text `text` times larger
+ * (Text size), on that work area and page. A place is kept on the screen as
+ * it is saved, by its card's size then, and larger text grows the card from
+ * its corner: it is drawn in as far as keeps it, at its usual size, wholly
+ * on the screen. The place itself is as it was, and the card back at it once
+ * text is. At the first size, the place. Pure. */
+export function held(name: WidgetName, place: Place, work: Area, dpr: number, pageHeight: number, text: number): Place {
+  const size = text > 1 ? sizeOf(USUAL_PX[name], work, dpr, pageHeight, text) : null;
+  if (!size) return place;
+  const far = reach(place, size);
+  return { ...place, x: Math.min(place.x, far.x), y: Math.min(place.y, far.y) };
 }

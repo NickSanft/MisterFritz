@@ -1075,7 +1075,7 @@ describe("the first run in the control window", () => {
     expect(asked("widget_layout_view")).toHaveLength(1);
     await waitFor(() => expect(chip().style.width).toBe(`${fixture.layoutViewSample.sizes.desk.w}%`));
     // The scene's word: it draws his desk at another size.
-    emit(fixture.events.widgetSizes, { work: { width: 1920, height: 1032 }, page: { height: 1080, dpr: 1 }, icons: 76, sizes: { desk: { w: 20, h: 10 } } });
+    emit(fixture.events.widgetSizes, { work: { width: 1920, height: 1032 }, page: { height: 1080, dpr: 1, text: 1 }, icons: 76, sizes: { desk: { w: 20, h: 10 } } });
     await waitFor(() => expect(chip().style.width).toBe("20%"));
     // Something that isn't a view is no word at all.
     emit(fixture.events.widgetSizes, { work: "wide", page: null, icons: 0, sizes: {} });
@@ -1095,6 +1095,13 @@ describe("the first run in the control window", () => {
     // The window comes forward: asked again.
     window.dispatchEvent(new Event("focus"));
     await waitFor(() => expect(asked("widget_layout_view")).toHaveLength(2));
+    // Another Text size, which the scene says nothing of while it is off:
+    // asked again, and not for the rest of the look.
+    emit("settings:changed", { ...SETTINGS, theme: { ...SETTINGS.theme, textSize: "130" } });
+    await waitFor(() => expect(asked("widget_layout_view")).toHaveLength(3));
+    emit("settings:changed", { ...SETTINGS, theme: { ...SETTINGS.theme, textSize: "130", accent: "abyssal" } });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(asked("widget_layout_view")).toHaveLength(3);
   });
 
   it("says what the study's cards want of a brain the owner runs, without rows it hasn't here", async () => {
@@ -1874,6 +1881,7 @@ describe("the first run in the control window", () => {
         "theme.mood": ["Colour mood", "Midnight"],
         "theme.motion": ["Motion", "Rich"],
         "theme.motionUser": ["Keep his motion when Windows asks for less"],
+        "theme.textSize": ["Text size", "130%"],
         "theme.theme": ["Theme", "Light"],
         "theme.wordsStay": ["His words stay", "Longer"],
         "updates.look": ["Look for one once a day"],

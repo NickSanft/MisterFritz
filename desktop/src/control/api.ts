@@ -562,8 +562,9 @@ export interface LayoutView {
    * shape. Null when Windows names no monitor with an area. */
   work: { width: number; height: number } | null;
   /** The primary monitor's study scene page: its height in CSS pixels
-   * and its scale. Null when the work area is. */
-  page: { height: number; dpr: number } | null;
+   * and its scale, and how much larger its cards are for Text size. Null
+   * when the work area is. */
+  page: { height: number; dpr: number; text: number } | null;
   /** How much of the work area, from its left, the desktop's icons usually
    * take, in physical pixels; 0 while they are hidden. */
   icons: number;
@@ -586,12 +587,12 @@ export function parseLayoutView(v: unknown): LayoutView | null {
     const w = obj(o.work);
     const p = obj(o.page);
     if (!w || Object.keys(w).sort().join() !== ["height", "width"].join()) return null;
-    if (!p || Object.keys(p).sort().join() !== ["dpr", "height"].join()) return null;
+    if (!p || Object.keys(p).sort().join() !== ["dpr", "height", "text"].join()) return null;
     const whole = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n > 0;
     const above = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
-    if (!whole(w.width) || !whole(w.height) || !above(p.height) || !above(p.dpr)) return null;
+    if (!whole(w.width) || !whole(w.height) || !above(p.height) || !above(p.dpr) || !above(p.text)) return null;
     work = { width: w.width, height: w.height };
-    page = { height: p.height, dpr: p.dpr };
+    page = { height: p.height, dpr: p.dpr, text: p.text };
   }
   if (typeof o.icons !== "number" || !Number.isSafeInteger(o.icons) || o.icons < 0) return null;
   const sizes = obj(o.sizes);

@@ -146,7 +146,7 @@ function StepName(props: { step: WizardStep; n: number; done: boolean }): JSX.El
           <Sigil name="check" size={12} />
         </Show>
       </span>
-      <span>{STEP_TITLES[props.step]}</span>
+      <span class="wizard-name">{STEP_TITLES[props.step]}</span>
     </>
   );
 }
@@ -309,7 +309,8 @@ export function Wizard(props: WizardProps): JSX.Element {
     <div class="wizard" data-view="wizard">
       <nav class="wizard-rail" aria-label="First run">
         <div class="wizard-brand">
-          <Sigil name="butler" size={22} /> Mister Fritz
+          <Sigil name="butler" size={22} />
+          <span>Mister Fritz</span>
         </div>
         <ol class="wizard-steps">
           <For each={steps()}>

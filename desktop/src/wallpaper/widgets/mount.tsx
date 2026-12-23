@@ -11,7 +11,7 @@ import { createEffect, createSignal, on } from "solid-js";
 import { render } from "solid-js/web";
 import type { Box } from "../circle";
 import type { Screen } from "../screen";
-import { placeOf, uiScale, type Place, type WidgetName } from "./layout";
+import { cardScale, placeOf, type Place, type WidgetName } from "./layout";
 import { measuredOn, rectOf, sameRects, sameScreen, sameSizes, sizeOf, type Measured, type Rects, type Sizes } from "./measure";
 import type { ClockFormat } from "./text";
 import { Widgets, type Heard } from "./Widgets";
@@ -30,6 +30,8 @@ export interface WidgetState {
   setAskKey(key: string | null): void;
   setTick(t: number): void;
   setView(dpr: number, height: number): void;
+  /** How much larger the cards are (Settings › Appearance › Text size). */
+  setText(scale: number): void;
   setFormat(f: ClockFormat): void;
   /** When the clock was last heard, by the page's clock; null before. */
   clockAt(): number | null;
@@ -70,7 +72,7 @@ export function mountWidgets(
   const [away, setAway] = createSignal(false);
   const [askKey, setAskKey] = createSignal<string | null>(null);
   const [tick, setTick] = createSignal(0);
-  const [view, setView] = createSignal({ dpr: 1, height: 0 });
+  const [view, setView] = createSignal({ dpr: 1, height: 0, text: 1 });
   const [format, setFormat] = createSignal<ClockFormat>({});
 
   // The cards drawn now, watched for their size: their words, the fonts
@@ -117,14 +119,14 @@ export function mountWidgets(
     const sizes: Sizes = {};
     const rects: Rects = {};
     for (const [name, card] of cards) {
-      const size = sizeOf(boxOf(card, placeOf(name, saved()).scale * uiScale(v.height)), s.work, v.dpr, v.height);
+      const size = sizeOf(boxOf(card, placeOf(name, saved()).scale * cardScale(v.height, v.text)), s.work, v.dpr, v.height, v.text);
       // A place only with a size: the shell takes no place for a card it
       // has no size of.
       const rect = size && rectOf(card.getBoundingClientRect(), v.dpr);
       if (size) sizes[name] = size;
       if (rect) rects[name] = rect;
     }
-    const r: Report = { sizes, rects, on: measuredOn(s.work, v.dpr, v.height), icons: s.icons };
+    const r: Report = { sizes, rects, on: measuredOn(s.work, v.dpr, v.height, v.text), icons: s.icons };
     if (out) next = r;
     else if (!last || !same(last, r)) send(r);
   };
@@ -166,6 +168,7 @@ export function mountWidgets(
         tick={tick()}
         dpr={view().dpr}
         height={view().height}
+        text={view().text}
         format={format()}
         cardAt={cardAt}
       />
@@ -194,7 +197,8 @@ export function mountWidgets(
     setAway,
     setAskKey,
     setTick,
-    setView: (dpr, height) => setView({ dpr, height }),
+    setView: (dpr, height) => setView((v) => ({ ...v, dpr, height })),
+    setText: (text) => setView((v) => (v.text === text ? v : { ...v, text })),
     setFormat,
     clockAt: () => heard().clock?.at ?? null,
     clockPayload: () => heard().clock?.payload,

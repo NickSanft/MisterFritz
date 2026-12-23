@@ -5,7 +5,7 @@ import { HEADROOM } from "../../avatar/framing";
 import { WIDGET_NAMES } from "../../shared/protocol";
 import { USUAL_PX } from "../../control/layoutEdit";
 import { NODES, NODE_R, nodeAngles, nodeAt, openArc, radiusFor } from "../circle";
-import { DEFAULTS, MAX_SCALE, MIN_SCALE, WIDGETS, cssPlace, firstPlaces, placeOf, savedLayout, uiScale, type WidgetName } from "./layout";
+import { DEFAULTS, MAX_SCALE, MIN_SCALE, WIDGETS, cardScale, cssPlace, firstPlaces, placeOf, savedLayout, uiScale, type WidgetName } from "./layout";
 
 /** The default columns, top to bottom: the clock, the weather and his desk
  * down the first, the owner's agenda and inbox down the second. */
@@ -74,11 +74,15 @@ describe("the widgets laid out", () => {
       [1280, 720], [1536, 864], [1920, 1080], [1536, 960], [1920, 1200], [1280, 800], [1366, 768], [1368, 912], [1440, 900],
       [1600, 900], [2048, 1152], [2560, 1440], [3440, 1440], [3840, 2160],
     ] as const;
-    for (const [width, height] of screens) {
-      const on = `on ${width}x${height}`;
+    // At each Text size, on the screens with room for the cards at it: at
+    // 130% a card is 390 pixels wide.
+    const at = ([[1, 1280], [1.15, 1368], [1.3, 1536]] as const).flatMap(([text, least]) =>
+      screens.filter(([width]) => width >= least).map(([width, height]) => [width, height, text] as const));
+    for (const [width, height, text] of at) {
+      const on = `on ${width}x${height} at ${text}`;
       const work = height - 48;
-      const scale = uiScale(height);
-      const first = firstPlaces(width, columns * 76, 1, height);
+      const scale = cardScale(height, text);
+      const first = firstPlaces(width, columns * 76, 1, height, text);
       const cards = WIDGETS.map((n): [WidgetName, Box] => {
         const [l, t] = [(first[n].x * width) / 100, (first[n].y * work) / 100];
         return [n, { l, t, r: l + USUAL_PX[n].width * scale, b: t + USUAL_PX[n].height * scale }];
@@ -92,7 +96,7 @@ describe("the widgets laid out", () => {
         expect(c.r <= width && c.b <= work, `the ${n} ${on}`).toBe(true);
         // One column of icons is clear on every such screen, two on all but
         // the three narrowest, three on those from 1440 across.
-        if (columns <= 1 || (columns === 2 && width > 1370) || (columns === 3 && width >= 1440)) {
+        if ((columns <= 1 && (text === 1 || width >= 1600)) || (text === 1 && ((columns === 2 && width > 1370) || (columns === 3 && width >= 1440)))) {
           expect(c.l, `the ${n} and the icons ${on}`).toBeGreaterThanOrEqual(columns * 76);
         }
         expect(meet(c, him), `the ${n} and him ${on}`).toBe(false);
@@ -106,14 +110,17 @@ describe("the widgets laid out", () => {
   });
 
   it("move across past the desktop's icons, no further, and no nearer him", () => {
-    const x = (...a: Parameters<typeof firstPlaces>) => [firstPlaces(...a).clock.x, firstPlaces(...a).agenda.x];
+    const x = (width: number, icons: number, dpr: number, height: number, text = 1) => {
+      const first = firstPlaces(width, icons, dpr, height, text);
+      return [first.clock.x, first.agenda.x];
+    };
     // The owner's own: 3840x2400 at 200%, a column of icons 152 across, the
     // cards at 1.25: past them and 8 pixels of the card's own.
     expect(x(3840, 152, 2, 1200)).toEqual([4.5, 30]);
     // Four columns: the second column makes way too, by a card and a gap.
     expect(x(3840, 4 * 152, 2, 1200)).toEqual([16.4, 36.5]);
     // The whole of a column goes across, and nothing else changes.
-    const moved = firstPlaces(3840, 4 * 152, 2, 1200);
+    const moved = firstPlaces(3840, 4 * 152, 2, 1200, 1);
     for (const n of WIDGETS) {
       expect(moved[n]).toEqual({ ...DEFAULTS[n], x: COLUMNS[0]!.includes(n) ? 16.4 : 36.5 });
     }
@@ -130,9 +137,13 @@ describe("the widgets laid out", () => {
     expect(x(1080, 76, 1, 1920)).toEqual([3, 30]);
     // No icons, or no screen.
     for (const none of [[1920, 0], [0, 76], [Number.NaN, 76], [1920, Number.NaN]] as const) {
-      expect(firstPlaces(none[0], none[1], 1, 1080), String(none)).toBe(DEFAULTS);
+      expect(firstPlaces(none[0], none[1], 1, 1080, 1), String(none)).toBe(DEFAULTS);
     }
     expect(x(1920, 76, 0, 1080)).toEqual(x(1920, 76, 1, 1080));
+    // Larger cards need more room between the columns, and he no more.
+    expect(x(3840, 4 * 152, 2, 1200, 1.3)).toEqual([9.8, 35.9]);
+    expect(x(1920, 5000, 1, 1080, 1.3)[1]! * 19.2).toBeLessThanOrEqual(1920 - (300 * 1.3 + 594) * (1080 / 960));
+    expect(x(1920, 5000, 1, 1080, 1.3)[1]! * 19.2).toBeGreaterThan(1920 - (300 * 1.3 + 594) * (1080 / 960) - 2);
   });
 
   it("read the saved places strictly, by name", () => {
@@ -147,7 +158,7 @@ describe("the widgets laid out", () => {
   it("place each at its saved place, kept on the work area, else its default", () => {
     expect(placeOf("weather", {})).toEqual(DEFAULTS.weather);
     expect(placeOf("weather", { weather: { x: 40, y: 60, scale: 2 } })).toEqual({ x: 40, y: 60, scale: 2 });
-    const first = firstPlaces(3840, 152, 2, 1200);
+    const first = firstPlaces(3840, 152, 2, 1200, 1);
     expect(placeOf("weather", {}, first)).toEqual(first.weather);
     expect(placeOf("weather", { weather: { x: 1, y: 60, scale: 2 } }, first).x).toBe(1);
     expect(placeOf("clock", { clock: { x: -5, y: 120, scale: 9 } })).toEqual({ x: 0, y: 99, scale: 2.5 });
@@ -161,15 +172,19 @@ describe("the widgets laid out", () => {
     expect(uiScale(1600)).toBeCloseTo(1600 / 960, 9);
     expect(uiScale(5000)).toBe(2.2);
     expect(uiScale(Number.NaN)).toBe(1);
+    // And Text size on top of it, even at its most.
+    expect(cardScale(960, 1.15)).toBe(1.15);
+    expect(cardScale(5000, 1.3)).toBeCloseTo(2.2 * 1.3, 9);
+    expect(cssPlace({ x: 0, y: 0, scale: 2 }, { x: 0, y: 0, width: 1920, height: 1040 }, 1, 800, 1.3).scale).toBeCloseTo(2.6, 9);
   });
 
   it("go on the page in its own pixels, from the work area's corner", () => {
     // A 3840x2400 monitor at 150%, its taskbar 72 px at the bottom.
     const work = { x: 0, y: 0, width: 3840, height: 2328 };
-    expect(cssPlace({ x: 50, y: 50, scale: 1 }, work, 1.5, 1600)).toEqual({ left: 1280, top: 776, scale: 1600 / 960 });
+    expect(cssPlace({ x: 50, y: 50, scale: 1 }, work, 1.5, 1600, 1)).toEqual({ left: 1280, top: 776, scale: 1600 / 960 });
     // A taskbar at the top: the corner is below it.
     const top = { x: 0, y: 48, width: 1920, height: 1032 };
-    expect(cssPlace({ x: 0, y: 0, scale: 2 }, top, 1, 800)).toEqual({ left: 0, top: 48, scale: 2 });
-    expect(cssPlace({ x: 10, y: 10, scale: 1 }, top, 0, 800).left).toBeCloseTo(192, 9);
+    expect(cssPlace({ x: 0, y: 0, scale: 2 }, top, 1, 800, 1)).toEqual({ left: 0, top: 48, scale: 2 });
+    expect(cssPlace({ x: 10, y: 10, scale: 1 }, top, 0, 800, 1).left).toBeCloseTo(192, 9);
   });
 });

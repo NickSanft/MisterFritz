@@ -15,6 +15,9 @@
  * desktop/LICENSES/DivoraVoiceMod.txt. The rest is Fritz's own.
  */
 .bubble {
+  /* How much larger its text is (Settings › Appearance › Text size), as
+     BubbleView.ts sets it. */
+  --text-scale: 1;
   position: fixed;
   z-index: 1;
   display: none;
@@ -30,7 +33,7 @@
   border-radius: var(--r-lg);
   box-shadow: var(--shadow-2);
   color: var(--text-hi);
-  font: 400 var(--t-body) / 1.45 var(--font-ui);
+  font: 400 calc(var(--t-body) * var(--text-scale)) / 1.45 var(--font-ui);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   pointer-events: none;
@@ -85,7 +88,7 @@
    quoted, smaller and quieter. */
 .bubble-heard {
   display: none;
-  font: italic 500 var(--t-xs) / 1.4 var(--font-ui);
+  font: italic 500 calc(var(--t-xs) * var(--text-scale)) / 1.4 var(--font-ui);
   color: var(--text-mid);
 }
 
@@ -97,7 +100,7 @@
   gap: var(--s2);
 }
 .bubble-progress {
-  font: 500 var(--t-xs) / 1.4 var(--font-ui);
+  font: 500 calc(var(--t-xs) * var(--text-scale)) / 1.4 var(--font-ui);
   color: var(--text-mid);
 }
 .bubble-apology {
@@ -206,6 +209,6 @@
 /* Interrupted, a reminder's time, or where his pictures were kept. */
 .bubble-note {
   display: none;
-  font: 500 var(--t-xs) / 1.4 var(--font-ui);
+  font: 500 calc(var(--t-xs) * var(--text-scale)) / 1.4 var(--font-ui);
   color: var(--text-mid);
 }

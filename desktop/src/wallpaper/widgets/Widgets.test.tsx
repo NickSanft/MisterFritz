@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { render } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
 import { SCREEN_CMD, SCREEN_EVENT, parseScreen, type Screen } from "../screen";
-import { WIDGETS } from "./layout";
+import { WIDGETS, cssPlace, firstPlaces } from "./layout";
 import { Widgets, type WidgetsProps } from "./Widgets";
 
 const PRIMARY: Screen = { primary: true, work: { x: 0, y: 0, width: 1920, height: 1032 }, icons: 0 };
@@ -43,6 +43,7 @@ function props(more: Partial<WidgetsProps> = {}): WidgetsProps {
     tick: 0,
     dpr: 1,
     height: 960,
+    text: 1,
     format: { locale: "en-US" },
     ...more,
   };
@@ -265,6 +266,42 @@ describe("the widgets on the scene", () => {
     expect(w.style.left).toBe("1280px");
     expect(w.style.top).toBe(`${(72 + 2328 * 0.25) / 1.5}px`);
     expect(w.style.transform).toBe(`scale(${1.5 * (1600 / 960)})`);
+  });
+
+  it("stay on the screen as Text size grows them", () => {
+    const left = (text: number) => {
+      const { container, unmount } = render(() => <Widgets {...props({ text, saved: { desk: { x: 80, y: 10, scale: 1 } } })} />);
+      const x = card(container, "desk")!.style.left;
+      unmount();
+      return parseFloat(x);
+    };
+    const { x, width } = PRIMARY.work;
+    expect(left(1)).toBeCloseTo(x + width * 0.8, 6);
+    expect(left(1.3)).toBeLessThan(x + width * 0.8);
+    expect(left(1.3) + 300 * 1.3).toBeLessThanOrEqual(x + width);
+  });
+
+  it("grow with Text size: a placed one where it is, the rest where they go at that size", () => {
+    const at = (text: number) => {
+      const { container, unmount } = render(() => (
+        <Widgets {...props({ text, heard: everything(), lit: { clock: true, weather: true, desk: true, agenda: true, inbox: true }, saved: { weather: { x: 50, y: 25, scale: 1.5 } }, dpr: 1.5, height: 1600,
+                             screen: { primary: true, work: { x: 0, y: 72, width: 3840, height: 2328 }, icons: 300 } })} />
+      ));
+      const of = (name: string) => {
+        const { left, top, transform } = card(container, name)!.style;
+        return { left, top, transform };
+      };
+      const all = { weather: of("weather"), agenda: of("agenda") };
+      unmount();
+      return all;
+    };
+    const plain = at(1);
+    const large = at(1.3);
+    expect(large.weather).toEqual({ ...plain.weather, transform: `scale(${1.5 * ((1600 / 960) * 1.3)})` });
+    // One not placed is where firstPlaces puts it at that size.
+    const first = firstPlaces(3840, 300, 1.5, 1600, 1.3);
+    expect(first.agenda.x).toBeGreaterThan(firstPlaces(3840, 300, 1.5, 1600, 1).agenda.x);
+    expect(large.agenda.left).toBe(`${cssPlace(first.agenda, { x: 0, y: 72, width: 3840, height: 2328 }, 1.5, 1600, 1.3).left}px`);
   });
 
   it("show the owner's agenda: what is left of today, by the clock's time", () => {

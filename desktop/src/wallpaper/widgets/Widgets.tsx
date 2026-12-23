@@ -19,6 +19,7 @@ import { isWidgetPayload, type WidgetPayloads } from "../../shared/protocol";
 import { Sigil } from "../../divora/sigils/Sigil";
 import type { Screen } from "../screen";
 import { WIDGETS, cssPlace, firstPlaces, placeOf, type Place, type WidgetName } from "./layout";
+import { held } from "./measure";
 import {
   agendaText, asOfText, awayText, clockText, deskEmptyText, deskNoteText, deskText, inboxText, weatherText, type ClockFormat,
 } from "./text";
@@ -45,6 +46,8 @@ export interface WidgetsProps {
    * brought up to date. */
   tick: number;
   dpr: number;
+  /** How much larger the cards are (Text size). */
+  text: number;
   height: number;
   /** How the owner writes the time. */
   format: ClockFormat;
@@ -110,7 +113,8 @@ function Card(props: { name: WidgetName; widgets: WidgetsProps; children: JSX.El
   const at = () => {
     const w = props.widgets;
     const { work, icons } = w.screen!;
-    return cssPlace(placeOf(props.name, w.saved, firstPlaces(work.width, icons, w.dpr, w.height)), work, w.dpr, w.height);
+    const place = placeOf(props.name, w.saved, firstPlaces(work.width, icons, w.dpr, w.height, w.text));
+    return cssPlace(held(props.name, place, work, w.dpr, w.height, w.text), work, w.dpr, w.height, w.text);
   };
   onCleanup(() => props.widgets.cardAt?.(props.name, null));
   return (

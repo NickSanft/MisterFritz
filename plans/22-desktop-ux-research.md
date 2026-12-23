@@ -560,7 +560,18 @@ region, and says it changed (announce.rs), as Microsoft shows for Win32; ten
 seconds later they are taken off it, so nothing stale is left to find. The words
 have to be set by the thread his window is of, which another program fetches
 them from. What he says aloud isn't told as well. Not yet heard with Narrator or
-NVDA themselves. *Text size* is still to come.
+NVDA themselves.
+*As built (2026-12-22), the second half, Text size:* `theme.textSize`, in
+Settings › Appearance. The four flat windows are zoomed (text_size.rs), which in
+WebView2 is one window's own and lasts through a reload; his bubble and the
+study's cards scale their own text, since their pages draw to the window's size.
+The prompt and the tour are sized by the text's scale rather than measured, so
+what fits at 100% fits at any size. Windows' own Text size is in every page's
+pixels already: the shell now counts it, for those two windows and for the
+cards' places, which it refused at anything but 100%. At 225% Settings and the
+first run had rows running off the side, now wrapped, and his bubble showed the
+last 50 letters of an answer, now over twice that. Seen as pages at the sizes
+225% leaves them, not with Windows' own setting changed.
 
 ### G. Finish and polish
 

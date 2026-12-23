@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
-import { WORDS_STAY, parseTheme, type Theme } from "../shared/settings";
+import { TEXT_SIZES, WORDS_STAY, parseTheme, textScale, type Theme } from "../shared/settings";
 import {
   MOTION_LEVELS, applyTheme, effectiveMotion, motionLevel, themeAttributes, watchTheme, type ReducedMotion,
 } from "./theme";
@@ -33,6 +33,10 @@ describe("the theme contract", () => {
     for (const stay of WORDS_STAY) expect(parseTheme({ ...defaults, wordsStay: stay })?.wordsStay).toBe(stay);
     for (const bad of ["forever", "Briefly", true, undefined]) expect(parseTheme({ ...defaults, wordsStay: bad }), String(bad)).toBeNull();
     expect(WORDS_STAY).toEqual(fixture.wordsStay);
+    for (const size of TEXT_SIZES) expect(parseTheme({ ...defaults, textSize: size })?.textSize).toBe(size);
+    for (const bad of ["200", 115, undefined]) expect(parseTheme({ ...defaults, textSize: bad }), String(bad)).toBeNull();
+    expect(TEXT_SIZES).toEqual(fixture.textSizes);
+    expect(TEXT_SIZES.map((textSize) => textScale({ textSize }))).toEqual([1, 1.15, 1.3]);
     expect(parseTheme(null)).toBeNull();
   });
 

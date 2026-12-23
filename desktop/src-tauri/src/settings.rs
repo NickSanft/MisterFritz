@@ -230,6 +230,9 @@ pub struct Theme {
     /// How long a finished reply stays in his bubble (Settings › Appearance
     /// › *His words stay*, plan 22, R14): one of [`WORDS_STAY`].
     pub words_stay: String,
+    /// How large his words are in every window, in percent (Settings ›
+    /// Appearance › *Text size*, plan 22, R34): one of [`TEXT_SIZES`].
+    pub text_size: String,
 }
 
 impl Default for Theme {
@@ -243,6 +246,7 @@ impl Default for Theme {
             grain: true,
             motion_user: false,
             words_stay: "briefly".to_owned(),
+            text_size: "100".to_owned(),
         }
     }
 }
@@ -255,6 +259,8 @@ pub const ACCENTS: [&str; 3] = ["brand", "abyssal", "ember"];
 /// What `theme.wordsStay` may be: the bubble's holds (src/shared/motion.ts
 /// `holdMs`), as long as a reply needs, three times that, or until cleared.
 pub const WORDS_STAY: [&str; 3] = ["briefly", "longer", "untilCleared"];
+/// What `theme.textSize` may be: percentages (text_size.rs).
+pub const TEXT_SIZES: [&str; 3] = ["100", "115", "130"];
 
 /// The motion level `theme.motion` stands for, snapped as the pages snap it
 /// (src/divora/theme.ts's `motionLevel`, after DivoraVoice): none is
@@ -599,6 +605,7 @@ pub fn repair(s: &mut Settings) -> Vec<String> {
         ("theme.mood", &mut s.theme.mood, &MOODS[..], &d.theme.mood),
         ("theme.accent", &mut s.theme.accent, &ACCENTS[..], &d.theme.accent),
         ("theme.wordsStay", &mut s.theme.words_stay, &WORDS_STAY[..], &d.theme.words_stay),
+        ("theme.textSize", &mut s.theme.text_size, &TEXT_SIZES[..], &d.theme.text_size),
     ] {
         if !ok.contains(&value.as_str()) {
             fixed.push(format!("{field} is {value:?}, not one of {ok:?}"));
@@ -1263,6 +1270,7 @@ mod tests {
         }
         // His words stay's choices, as the pages offer them (settings.ts).
         assert_eq!(fixture["wordsStay"], json!(WORDS_STAY));
+        assert_eq!(fixture["textSizes"], json!(TEXT_SIZES));
     }
 
     /// The tray snaps `theme.motion` as the pages do: the fixture's rows,
@@ -1334,6 +1342,7 @@ mod tests {
         assert_eq!(loaded, Loaded::Read);
         assert!(s.avatar.parked && s.avatar.lookat_cursor && s.avatar.clicks, "a file without clicks has them on");
         assert_eq!(s.theme.words_stay, "briefly", "a file without wordsStay holds his words briefly");
+        assert_eq!(s.theme.text_size, "100", "a file without textSize has text at its first size");
         assert_eq!(s.hotkeys.park, "Ctrl+Shift+H");
         assert_eq!(s.hotkeys.arrange, "Ctrl+Alt+A");
     }
@@ -1734,6 +1743,8 @@ mod tests {
             ("theme.mood", json!("violet"), "theme.mood"),
             ("theme.wordsStay", json!("forever"), "theme.wordsStay"),
             ("theme.wordsStay", json!(true), "theme.wordsStay"),
+            ("theme.textSize", json!("200"), "theme.textSize"),
+            ("theme.textSize", json!(115), "theme.textSize"),
             ("theme.motion", json!(3), "between 0 and 1"),
             ("avatar.scale", json!(0), "between 0.25 and 4"),
             ("avatar.vrmPath", json!("  "), "empty"),

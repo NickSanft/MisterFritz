@@ -370,8 +370,12 @@ function Page(props: { failures: Failures }): JSX.Element {
   const [lessMotion, setLessMotion] = createSignal(reduced.now());
   const took = (s: ControlSettings | null) => {
     if (!s) return;
+    const was = settings()?.theme.textSize;
     setSettings(s);
     wearTheme(document, s.theme, reduced.now());
+    // Layout's cards are as many times larger: the scene says so once it has
+    // drawn them, but only while it is on.
+    if (was !== undefined && was !== s.theme.textSize) readLayout();
   };
   /** Run a command, `what` it does said on the row called `act` if it
    * fails (failures.ts), rather than nothing; whether it went through. */

@@ -116,6 +116,22 @@ describe("Settings › Layout", () => {
     expect(t.chip("desk").getAttribute("aria-pressed")).toBe("false");
   });
 
+  it("shows a card at the edge drawn in as larger text needs, and saves nothing for it", async () => {
+    const sample = { ...(fixture.layoutViewSample as LayoutView), sizes: {} };
+    const t = setup({ saved: { desk: { x: 80, y: 40, scale: 1 } }, view: sample });
+    expect(at(t.chip("desk")).left).toBe("80%");
+    t.setView({ ...sample, page: { ...sample.page!, text: 1.3 } });
+    const { left, top, width } = at(t.chip("desk"));
+    expect(parseFloat(left)).toBeLessThan(80);
+    expect(parseFloat(left) + parseFloat(width)).toBeLessThanOrEqual(100);
+    expect(top).toBe("40%");
+    vi.advanceTimersByTime(1000);
+    await settle();
+    expect(t.asked).toEqual([]);
+    t.setView(sample);
+    expect(at(t.chip("desk")).left).toBe("80%");
+  });
+
   it("begins the cards after the desktop's icons, in a band it says the meaning of", () => {
     const says = /icons are usually in the faint band/;
     const t = setup({ saved: { inbox: { x: 2, y: 38, scale: 1 } }, view: fixture.layoutViewSample as LayoutView });
@@ -141,7 +157,7 @@ describe("Settings › Layout", () => {
   it("follows the scene's sizes and the monitor as the shell says them", () => {
     const t = setup({ view: null });
     expect(t.copy.style.aspectRatio).toBe(String(16 / 10));
-    t.setView({ work: { width: 1000, height: 1000 }, page: { height: 1000, dpr: 1 }, icons: 0, sizes: { clock: { w: 20, h: 10 } } });
+    t.setView({ work: { width: 1000, height: 1000 }, page: { height: 1000, dpr: 1, text: 1 }, icons: 0, sizes: { clock: { w: 20, h: 10 } } });
     expect(t.copy.style.aspectRatio).toBe("1");
     expect(t.chip("clock").style.width).toBe("20%");
   });
@@ -354,7 +370,7 @@ describe("Settings › Layout", () => {
     // screen, can be kept no further than 50.7% here.
     const t = setup({
       saved: { weather: { x: 84.7, y: 22, scale: 1 } },
-      view: { work: { width: 1080, height: 1872 }, page: { height: 1920, dpr: 1 }, icons: 0, sizes: {} },
+      view: { work: { width: 1080, height: 1872 }, page: { height: 1920, dpr: 1, text: 1 }, icons: 0, sizes: {} },
     });
     const weather = t.chip("weather");
     weather.dispatchEvent(pointer("pointerdown", onCopy(90, 25)));
@@ -442,7 +458,7 @@ describe("Settings › Layout", () => {
   it("puts every slider's ends and values on its step", () => {
     // Off the grid, a range input holds a value to the step below: the end
     // could not be reached, and the thumb would disagree with its words.
-    const t = setup({ view: { work: { width: 1080, height: 1872 }, page: { height: 1920, dpr: 1 }, icons: 0, sizes: {} } });
+    const t = setup({ view: { work: { width: 1080, height: 1872 }, page: { height: 1920, dpr: 1, text: 1 }, icons: 0, sizes: {} } });
     fireEvent.click(t.chip("desk"));
     const on = (v: number, min: number, step: number) => Math.abs((v - min) / step - Math.round((v - min) / step)) < 1e-6;
     for (const s of t.getAllByRole("slider") as HTMLInputElement[]) {
@@ -456,7 +472,7 @@ describe("Settings › Layout", () => {
   it("stops the size slider at the largest size that fits the screen", () => {
     // A portrait 1080x1920 primary at 100%: his desk, 300 CSS pixels at the
     // monitor's scale of 2, is 55.56% of the width, and fits up to 1.79.
-    const t = setup({ view: { work: { width: 1080, height: 1872 }, page: { height: 1920, dpr: 1 }, icons: 0, sizes: {} } });
+    const t = setup({ view: { work: { width: 1080, height: 1872 }, page: { height: 1920, dpr: 1, text: 1 }, icons: 0, sizes: {} } });
     fireEvent.click(t.chip("desk"));
     const size = t.getByRole("slider", { name: "Size of his desk" }) as HTMLInputElement;
     expect(size.max).toBe("1.79");
