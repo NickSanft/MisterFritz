@@ -127,6 +127,15 @@ class TestTheFile(unittest.TestCase):
         self.assertLess(np.sqrt(np.mean((heard - wanted) ** 2)), 0.2 * np.sqrt(np.mean(wanted ** 2)))
 
 
+class TestWhetherHeCan(unittest.TestCase):
+
+    def test_only_with_an_opus(self):
+        with patch.object(discord.opus.Encoder, "get_opus_version", return_value="libopus 1.4"):
+            self.assertTrue(vm.possible())
+        with patch.object(discord.opus.Encoder, "get_opus_version", side_effect=discord.opus.OpusNotLoaded):
+            self.assertFalse(vm.possible())
+
+
 class TestHowLoudItIs(unittest.TestCase):
     def drawn(self, samples):
         return list(base64.b64decode(vm.waveform(samples)))

@@ -88,6 +88,15 @@ def _page(number: int, packets: list[bytes], ticks: int, flags: int = 0) -> byte
     return head + struct.pack("<I", _crc(head + bytes(4) + rest)) + rest
 
 
+def possible() -> bool:
+    """Whether there is an Opus here to make one with."""
+    try:
+        discord.opus.Encoder.get_opus_version()
+    except discord.opus.OpusNotLoaded:
+        return False
+    return True
+
+
 def ogg_opus(samples: np.ndarray) -> bytes | None:
     """`samples` (24,000 a second, from -1 to 1) as an Ogg Opus file; None
     where there is no Opus. Slow: for a worker thread."""

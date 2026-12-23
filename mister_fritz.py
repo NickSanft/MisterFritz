@@ -171,7 +171,7 @@ def get_source_info(source: MessageSource, display_name: str,
         return f"User is texting from Discord ({who})"
     elif source == MessageSource.DISCORD_TEXT_AND_IMAGE:
         return f"User is texting from Discord with and has an image that the analyze_image tool has the path for already. ({who})"
-    elif source == MessageSource.DISCORD_VOICE:
+    elif source in (MessageSource.DISCORD_VOICE, MessageSource.DISCORD_VOICE_NOTE):
         return f"User is speaking from Discord ({who}). Please answer in 30 words or less."
     elif source == MessageSource.TELEGRAM_TEXT:
         return f"User is texting from Telegram ({who})"
@@ -2240,7 +2240,8 @@ def ask_stuff(
 
     turn_flags = _TurnFlags()
     # Room for a legendary plan beneath his reply where it is read whole:
-    # not /voice on Discord, which speaks it.
+    # not /voice on Discord, which only speaks it. The answer to a voice note
+    # is read as well.
     if surface in BENEATH_SURFACES and source != MessageSource.DISCORD_VOICE:
         turn_flags.gw2_beneath = []
 
@@ -2352,12 +2353,15 @@ def ask_stuff(
     # 18, M9), and no model can cut what it never writes. Only in what the
     # person is shown: the checkpoint keeps his own words, so the model never
     # reads a whole plan as one it wrote (and writes the next one out).
+    own_words = final_text
     plans = list(dict.fromkeys(turn_flags.gw2_beneath or ()))
     if plans and isinstance(final_text, str):
         final_text = "\n\n".join(part for part in (final_text.rstrip(), *plans) if part)
 
     return {
         "text": final_text,
+        # Without the plans, which nobody wants to have read out.
+        "own_words": own_words,
         "image_paths": image_paths,
         "timestamp": get_current_time_internal(),
         "interrupted": turn_flags.interrupted,

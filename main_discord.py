@@ -49,6 +49,7 @@ import speech
 # stt is safe at module level: it imports pydub (core) and defers the Whisper
 # model itself. tts is NOT — see speech.Xtts, which imports it.
 from stt import transcribe as _whisper_transcribe
+import voice_message
 import workspace_store
 
 init_logging()
@@ -195,6 +196,7 @@ class StreamingMessageHandler:
         # The progress line disappears along with the reply it described.
         self.status_text = None
         chunks = split_into_chunks(final_text) or [final_text]
+        channel = self.message.channel
         try:
             try:
                 await self.message.edit(content=chunks[0], **self.quiet_edit)
@@ -206,11 +208,11 @@ class StreamingMessageHandler:
                 logger.warning("Placeholder unusable (%s); sending the reply "
                                "to the channel instead", type(e).__name__)
                 self.gave_up = True
-                await self.message.channel.send(chunks[0], **self.quiet_send)
+                self.message = await channel.send(chunks[0], **self.quiet_send)
             for chunk in chunks[1:]:
-                await self.message.channel.send(chunk, **self.quiet_send)
+                await channel.send(chunk, **self.quiet_send)
             if files:
-                await self.message.channel.send(files=files)
+                await channel.send(files=files)
         except discord.errors.HTTPException as e:
             logger.warning("Error in final update: %s", e)
 
@@ -545,6 +547,42 @@ async def _typing(channel):
         yield
 
 
+def _speaker_for(ctx) -> speech.Voice | None:
+    """Who says his answer to a voice note once more, as a voice message
+    (plan 23, R38): his voice, or None where he only writes. In a server his
+    role needs Send Voice Messages for one, and there has to be an Opus to
+    make it with."""
+    if not fritz_utils.DISCORD_VOICE_REPLIES:
+        return None
+    if ctx.guild is not None:
+        try:
+            if not ctx.channel.permissions_for(ctx.guild.me).send_voice_messages:
+                return None
+        except discord.ClientException:
+            return None         # a thread whose channel he doesn't know
+    speaker = speech.voice()
+    return speaker if speaker and voice_message.possible() else None
+
+
+async def _say_it_too(speaker: speech.Voice, text: str, under: discord.Message) -> None:
+    """`text`, which `under` has in writing, once more as a voice message in
+    reply to it. The written answer is there by then and stays, so whatever
+    goes wrong with this one is for the log alone."""
+    try:
+        async with _typing(under.channel):
+            # aloud() counts its own failures. One that Discord won't have is
+            # only in the log, as it is of /voice (voice_message.send).
+            said = await client.get_cog("FritzCommands").aloud(speaker, text)
+            if said is None:
+                logger.info("No voice message: there is no word in the answer.")
+                return
+            with METRICS.time_block("voice_reply"):
+                sound = await run_blocking(voice_message.ogg_opus, said)
+                await voice_message.send(under.channel, sound, said, under)
+    except Exception:
+        logger.warning("An answer wasn't said aloud", exc_info=True)
+
+
 @client.event
 async def on_message(ctx):
     # THE IDENTITY BOUNDARY. Everything downstream keys off `user_id`, which is
@@ -688,6 +726,14 @@ async def on_message(ctx):
         _cleanup_temp_files(user_image_paths + temp_audio_paths, request_id)
         return
 
+    # Spoken to, he answers aloud as well: a voice note alone, not one that
+    # came with typed words or a picture.
+    speaker = None
+    if voice_text and not ctx.clean_content and source is MessageSource.DISCORD_TEXT:
+        speaker = _speaker_for(ctx)
+        if speaker:
+            source = MessageSource.DISCORD_VOICE_NOTE
+
     if user_image_paths:
         status_msg = await ctx.channel.send(f"✍️ *Analyzing {len(user_image_paths)} image(s)...*")
     else:
@@ -735,9 +781,11 @@ async def on_message(ctx):
             "I find I have nothing whatsoever to say on the matter. "
             "A rare occurrence, and not one I intend to dwell upon. Do try again."
         )
+        own_words = original_response
         image_paths = []
     else:
         original_response = response_data["text"]
+        own_words = response_data.get("own_words", original_response)
         image_paths = response_data.get("image_paths", [])
 
     files = []
@@ -752,6 +800,9 @@ async def on_message(ctx):
     await streaming_handler.final_update(original_response, files)
 
     _cleanup_temp_files(user_image_paths + temp_audio_paths, request_id)
+
+    if speaker:
+        await _say_it_too(speaker, own_words, streaming_handler.message)
 
 
 async def speech_to_text(file_path: str) -> str | None:

@@ -1421,6 +1421,9 @@ KOKORO_DIR: str = (
                     "com.divora.fritz", "tts"))
 # Which of the seven voices it has (kokoro_voice.VOICES).
 KOKORO_VOICE: str = os.environ.get("KOKORO_VOICE", "").strip() or "bm_george"
+# Whether a voice note is answered with a voice message, after the written
+# answer. False: in writing alone, and not kept short for it.
+DISCORD_VOICE_REPLIES: bool = (os.environ.get("DISCORD_VOICE_REPLIES", "").strip().lower() or "true") in ("1", "true", "yes")
 
 # ---------------------------------------------------------------------------
 # Whisper STT (faster-whisper)
@@ -1873,3 +1876,5 @@ class MessageSource(Enum):
     TELEGRAM_VOICE = 5,
     DESKTOP_TEXT = 6,
     DESKTOP_VOICE = 7,
+    # Answered in writing, and aloud after it; DISCORD_VOICE is /voice's.
+    DISCORD_VOICE_NOTE = 8,

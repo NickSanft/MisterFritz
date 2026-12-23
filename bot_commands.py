@@ -1269,6 +1269,20 @@ class FritzCommands(commands.Cog):
 
     # ── AI / content ──────────────────────────────────────────────────────────
 
+    async def aloud(self, speaker: speech.Voice, text: str):
+        """`text` as `speaker` says it (speech.say: samples, or None when
+        there is no word in it), once whoever asked before has theirs: /voice
+        and the voice notes (main_discord) wait in one line."""
+        # The wait is timed apart: a /voice that waits on another user's
+        # synthesis should not report that wait as its own work. See the note
+        # in gen_slash.
+        queued_at = time.perf_counter()
+        async with self._tts_semaphore:
+            METRICS.record_latency("discord_commands.voice.tts.queue",
+                                   time.perf_counter() - queued_at)
+            with METRICS.time_block("discord_commands.voice.tts"):
+                return await run_blocking(speech.say, speaker, text)
+
     @app_commands.command(name="voice", description="Generate audio from text")
     @app_commands.describe(message="The text you want the bot to say")
     async def voice_slash(self, interaction: discord.Interaction,
@@ -1296,15 +1310,8 @@ class FritzCommands(commands.Cog):
                     surface="discord", private=False,
                 )
                 original_response = response_data["text"]
-            # Outside the agent timer, and the synthesis is timed separately:
-            # a /voice that waits on another user's synthesis should not report
-            # that wait as its own work. See the note in gen_slash.
-            queued_at = time.perf_counter()
-            async with self._tts_semaphore:
-                METRICS.record_latency("discord_commands.voice.tts.queue",
-                                       time.perf_counter() - queued_at)
-                with METRICS.time_block("discord_commands.voice.tts"):
-                    said = await run_blocking(speech.say, speech.voice(), original_response)
+            # Outside the agent timer: aloud() has its own.
+            said = await self.aloud(speech.voice(), original_response)
         except Exception as e:
             # Previously absent: a failure in either call raised out of the
             # handler, leaving the deferred interaction hanging with a spinner

@@ -658,6 +658,36 @@ class TestVoice(unittest.IsolatedAsyncioTestCase):
                 unittest.mock.patch("bot_commands.voice_message.send", AsyncMock(return_value=takes or None)) as sent:
             yield made, sent
 
+    async def test_whoever_asks_waits_until_the_last_has_theirs(self):
+        """/voice and a voice note's answer (main_discord, R38) in one line:
+        TTS_MAX_CONCURRENCY is for the two together."""
+        cog, now, most = _make_cog(), [], []
+
+        def says(text):
+            now.append(text)
+            most.append(len(now))
+            time.sleep(0.02)
+            now.remove(text)
+            return np.full(480, 0.5, np.float32)
+
+        with _voice(says) as speaker, self._sending(), \
+                unittest.mock.patch.object(bot_commands.METRICS, "record_latency") as timed, \
+                unittest.mock.patch("bot_commands.ask_stuff", return_value={"text": "Three."}):
+            *said, _ = await asyncio.gather(
+                cog.aloud(speaker, "One."), cog.aloud(speaker, "Two."), cog.aloud(speaker, "<@42>"),
+                cog.voice_slash.callback(cog, _fake_interaction("someone"), message="say three"))
+        self.assertEqual([None if s is None else len(s) for s in said], [480, 480, None])
+        self.assertEqual(most, [1, 1, 1])
+        # The wait and the work, each by itself.
+        names = [c.args[0] for c in timed.call_args_list]
+        self.assertEqual([names.count(f"discord_commands.voice.tts{of}") for of in (".queue", "")], [4, 4])
+        # A failure is counted once, here: whoever asked only says so.
+        with unittest.mock.patch.object(bot_commands.METRICS, "record_error") as counted:
+            speaker.say.side_effect = fails = OSError("no espeak-ng")
+            with self.assertRaises(OSError):
+                await cog.aloud(speaker, "Four.")
+        counted.assert_called_once_with("discord_commands.voice.tts", fails)
+
     async def test_it_is_a_voice_message_when_he_is_in_no_channel(self):
         """In reply to his answer, so that it shows whose it is: two people
         may ask at once."""

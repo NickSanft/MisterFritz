@@ -315,8 +315,8 @@ note with one is [R38](#items-the-answers-added).
 > - `scripts/try_discord_voice.py --message CHANNEL_ID` sends one, and says
 >   whether Discord took it for one. Tried 2026-12-23 in a server: it did, and as
 >   a reply, which the documents say nothing of. Read back, it has the flag, the
->   length, the waveform and `audio/ogg`. Whether it plays, on a phone too, is for
->   ears; `/voice` itself wasn't tried.
+>   length, the waveform and `audio/ogg`. The owner says it plays. `/voice` itself
+>   wasn't tried.
 
 **R36 ✔ Type to him in a voice channel's chat and hear the answer** (M, after R1
 and R26). Under DAVE every sender's audio is encrypted end to end and
@@ -993,6 +993,23 @@ nothing is lost.
 - Its audio is deleted once sent. `/voice` keeps its files in `output/` for reuse
   (`tts.py:101-108`), which is wrong for a private reply.
 - *Not known:* how long the speech adds. Measure before it ships.
+
+> **Built 2026-12-23** (`main_discord.py`). Where it differs from the text:
+> - *What the speech adds:* half as long as it lasts, on this PC with Kokoro. An
+>   answer of thirty words is 11 seconds, and comes 5½ after the writing; one of
+>   three words, 1 to 2. He is seen typing meanwhile.
+> - *Nothing is kept.* The clip he was sent is deleted before the answer is made
+>   into speech. The sound of that is only in memory; XTTS writes a file for each
+>   sentence, which goes once it is read.
+> - *A legendary plan is still beneath the written answer,* and isn't read out.
+>   So a voice note is a source of its own (`DISCORD_VOICE_NOTE`), and `/voice`
+>   keeps its own.
+> - *A clip with a picture* is answered in writing, as one with typed words is.
+> - Where he has no voice, no Opus, or may not send one, it is as it was: in
+>   writing, at its usual length. `DISCORD_VOICE_REPLIES=false` makes it so everywhere.
+> - A forwarded voice note isn't heard at all yet (R11), so it can't be answered
+>   aloud. R11 must keep it so.
+> - Not tried on Discord.
 
 **R39 `/gen` stays fit for everyone** (S). Discord has asked since 10 December
 2026 that an app which can share adult content be labelled for it. The label is

@@ -913,6 +913,149 @@ class TestAVoiceNoteThatCouldNotBeReadSaysSo(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(asked.call_args.args[0], "and what about this")
 
 
+class TestAVoiceNoteIsAnsweredAloudToo(unittest.IsolatedAsyncioTestCase):
+    """Plan 23, R38: in writing as ever, and then once more as a voice
+    message."""
+
+    def setUp(self):
+        self.did = []
+        self.speaker = MagicMock()
+        self.samples = [0.5] * 480
+        self.answer = {"text": "An hour ago, sir.\n\nPlan A", "own_words": "An hour ago, sir.", "image_paths": []}
+
+    def _message(self, server=None, **kw):
+        """In a DM, or in a server where his role may send them, or not."""
+        ctx = TestAVoiceNoteThatCouldNotBeReadSaysSo()._message(**kw)
+        ctx.channel.send.return_value = self.placeholder = MagicMock(
+            channel=ctx.channel, edit=AsyncMock(side_effect=lambda content, **_: self.did.append(content)))
+        typing = ctx.channel.typing.return_value
+        typing.__aenter__.side_effect = lambda *_: self.did.append("typing")
+        typing.__aexit__.side_effect = lambda *_: self.did.append("typed")
+        if server is not None:
+            ctx.guild = MagicMock()
+            ctx.channel.permissions_for = MagicMock(return_value=discord.Permissions(send_voice_messages=server))
+        return ctx
+
+    async def _on_message(self, ctx, heard="when is dinner", aloud=None, sent=None, opus=True):
+        client = self.client = TestAVoiceNoteThatCouldNotBeReadSaysSo._client()
+        self.aloud = client.get_cog.return_value.aloud = AsyncMock(
+            side_effect=aloud or (lambda *_: self.did.append("made") or self.samples))
+        with patch.object(main_discord, "client", client), \
+                patch.object(main_discord, "speech_to_text", AsyncMock(return_value=heard)), \
+                patch.object(main_discord, "ask_stuff", MagicMock(return_value=self.answer)) as asked, \
+                patch.object(main_discord, "_cleanup_temp_files", lambda *_: self.did.append("tidied")), \
+                patch.object(main_discord.os, "makedirs", MagicMock()), \
+                patch.object(main_discord.workspace_store, "get", MagicMock(return_value=None)), \
+                patch.object(main_discord.identity_store, "record", MagicMock()), \
+                patch.object(main_discord.speech, "voice", MagicMock(return_value=self.speaker)), \
+                patch.object(main_discord.voice_message, "possible", MagicMock(return_value=opus)), \
+                patch.object(main_discord.voice_message, "ogg_opus", MagicMock(return_value=b"OggS")) as self.packed, \
+                patch.object(main_discord.voice_message, "send", AsyncMock(
+                    side_effect=sent or (lambda *_: self.did.append("sent")))) as self.sent:
+            await main_discord.on_message(ctx)
+        return asked.call_args.args[1] if asked.called else None
+
+    async def test_in_writing_and_then_aloud(self):
+        for server in (None, True):         # a DM; a server
+            with self.subTest(server=server):
+                self.did.clear()
+                ctx = self._message(server=server)
+                source = await self._on_message(ctx)
+                # Asked to keep it short, as what is said is.
+                self.assertIs(source, main_discord.MessageSource.DISCORD_VOICE_NOTE)
+                # The whole answer is there first, and the clip is gone before
+                # the slow part, over which he is seen typing again.
+                self.assertEqual(self.did, ["typing", "typed", self.answer["text"], "tidied",
+                                            "typing", "made", "sent", "typed"])
+                # What he said himself, without what was put beneath it.
+                self.client.get_cog.assert_called_once_with("FritzCommands")
+                self.aloud.assert_awaited_once_with(self.speaker, "An hour ago, sir.")
+                self.packed.assert_called_once_with(self.samples)
+                self.sent.assert_awaited_once_with(ctx.channel, b"OggS", self.samples, self.placeholder)
+                if server:
+                    ctx.channel.permissions_for.assert_called_once_with(ctx.guild.me)
+
+    async def test_it_stands_under_the_answer_wherever_that_went(self):
+        """Somebody deleted the placeholder, so the answer is a message of its
+        own, and what is said aloud a reply to that one."""
+        ctx = self._message(server=True)
+        gone = discord.NotFound(MagicMock(status=404, reason="Not Found"), "Unknown Message")
+        self.placeholder.edit.side_effect = gone
+        own = MagicMock(channel=ctx.channel)
+        ctx.channel.send.side_effect = [self.placeholder, own]
+        await self._on_message(ctx)
+        self.assertEqual(ctx.channel.send.await_args_list[1].args, (self.answer["text"],))
+        self.assertIs(self.sent.await_args.args[3], own)
+
+    async def test_and_what_he_says_when_he_has_no_answer(self):
+        self.answer = None
+        await self._on_message(self._message())
+        self.assertIn("nothing whatsoever to say", self.aloud.await_args.args[1])
+        self.answer = {"text": "Quite so.", "image_paths": []}      # from a stand-in for the agent
+        await self._on_message(self._message())
+        self.aloud.assert_awaited_once_with(self.speaker, "Quite so.")
+
+    async def _only_written(self, ctx, source="DISCORD_TEXT", **how):
+        self.did.clear()
+        self.assertIs(await self._on_message(ctx, **how), main_discord.MessageSource[source])
+        self.assertEqual(self.did[-2:], [self.answer["text"], "tidied"])
+        self.aloud.assert_not_awaited()
+        self.sent.assert_not_awaited()
+
+    async def test_only_a_voice_note_by_itself(self):
+        picture = MagicMock(content_type="image/png", filename="cat.png", id=8, save=AsyncMock())
+        with self.subTest("typed"):
+            await self._only_written(self._message(content="when is dinner", audio=False))
+        with self.subTest("a clip with typed words"):
+            await self._only_written(self._message(content="what is she saying"))
+        with self.subTest("a file, and no word at all"):
+            ctx = self._message()
+            ctx.attachments[0].content_type = "application/pdf"
+            await self._only_written(ctx)
+        with self.subTest("a clip and a picture"):
+            ctx = self._message()
+            ctx.attachments.append(picture)
+            await self._only_written(ctx, "DISCORD_TEXT_AND_IMAGE")
+
+    async def test_and_only_where_he_can(self):
+        with self.subTest("a server where he may not"):
+            await self._only_written(self._message(server=False))
+        with self.subTest("a thread whose channel he doesn't know"):
+            ctx = self._message(server=True)
+            ctx.channel.permissions_for.side_effect = discord.ClientException("Parent channel not found")
+            await self._only_written(ctx)
+        with self.subTest("the setting is off"), \
+                patch.object(main_discord.fritz_utils, "DISCORD_VOICE_REPLIES", False):
+            await self._only_written(self._message())
+        with self.subTest("there is no Opus"):
+            await self._only_written(self._message(), opus=False)
+        with self.subTest("he has no voice"):
+            self.speaker = None
+            await self._only_written(self._message())
+
+    async def test_one_he_couldnt_make_out_is_answered_in_writing(self):
+        for heard in (None, ""):
+            with self.subTest(heard=heard):
+                self.assertIsNone(await self._on_message(self._message(), heard=heard), "nothing was asked")
+                self.aloud.assert_not_awaited()
+                self.sent.assert_not_awaited()
+
+    async def test_whatever_goes_wrong_with_it_the_answer_stands(self):
+        fails = ConnectionResetError("gone")
+        # What aloud() raises it has counted itself (the cog's own test).
+        for how, says, count in (({"aloud": fails}, "wasn't said aloud", 0), ({"sent": fails}, "wasn't said aloud", 1),
+                                 ({"aloud": lambda *_: None}, "no word in the answer", 0)):
+            with self.subTest(says=says, how=list(how)):
+                self.did.clear()
+                with self.assertLogs(main_discord.logger, "INFO") as logs, \
+                        patch.object(main_discord.METRICS, "record_error") as counted:
+                    await self._on_message(self._message(), **how)
+                self.assertEqual([c.args for c in counted.call_args_list], [("voice_reply", fails)] * count)
+                self.assertEqual([d for d in self.did[2:] if d != "made"],
+                                 [self.answer["text"], "tidied", "typing", "typed"])
+                self.assertIn(says, "\n".join(logs.output))
+
+
 class TestAGuildMessageHoldingAKey(unittest.IsolatedAsyncioTestCase):
     """plans/15-guild-wars-2.md G1. A key in a guild channel is in front of
     everyone until the message goes: Fritz deletes it when he may and it holds

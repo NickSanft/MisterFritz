@@ -1159,6 +1159,7 @@ class TestThePlanBeneathHisReply(unittest.TestCase):
              patch.object(mister_fritz.identity_store, "record"):
             result = mister_fritz.ask_stuff("how far am I from Sunblade?", source, "discord-1",
                                             display_name="nick", surface=surface)
+        self.own_words = result["own_words"]
         return seen[0], result["text"], extract
 
     def test_room_where_his_reply_is_read_whole(self):
@@ -1167,6 +1168,8 @@ class TestThePlanBeneathHisReply(unittest.TestCase):
             with self.subTest(surface=surface):
                 self.assertEqual(self._ask(text, surface)[0], [])
         self.assertEqual(mister_fritz.BENEATH_SURFACES, {"discord", "telegram", "web"})
+        # The answer to a voice note is said aloud as well, without the plan.
+        self.assertEqual(self._ask(mister_fritz.MessageSource.DISCORD_VOICE_NOTE, "discord")[0], [])
         # /voice speaks it, the desk's bubble drops all but its last lines,
         # a reminder's post is cut at 2,000 characters.
         for source, surface in ((mister_fritz.MessageSource.DISCORD_VOICE, "discord"),
@@ -1181,6 +1184,7 @@ class TestThePlanBeneathHisReply(unittest.TestCase):
         _, said, extract = self._ask(mister_fritz.MessageSource.DISCORD_TEXT, "discord",
                                      ("Plan A", "Plan B", "Plan A"))
         self.assertEqual(said, "Nearly there, sir.\n\nPlan A\n\nPlan B")
+        self.assertEqual(self.own_words, "Nearly there, sir. \n")      # all that is said aloud
         # No plan built: as he said it. A reply of no words: the plan alone.
         self.assertEqual(self._ask(mister_fritz.MessageSource.DISCORD_TEXT, "discord")[1],
                          "Nearly there, sir. \n")

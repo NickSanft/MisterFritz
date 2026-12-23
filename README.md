@@ -31,7 +31,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | Document RAG | Query local Word/PDF documents with `/lore` |
 | Web Integration | Live web search (DuckDuckGo) and website scraping |
 | Image Generation | Text-to-image via Stable Diffusion XL (GPU-accelerated, long-prompt capable) |
-| Voice Synthesis | Speaks on Discord as he can at your desk (Kokoro, on the processor), or with Coqui XTTS v2: in a voice channel, or as a voice message |
+| Voice Synthesis | Speaks on Discord as he can at your desk (Kokoro, on the processor), or with Coqui XTTS v2: in a voice channel, or as a voice message, with which he answers a voice note too |
 | Vision Analysis | Analyze user-attached images via LLaVA |
 | File Operations | Sandboxed file read/write/edit/search in a workspace of your own (`/workspace enable`); running programs is for admins only |
 | Scheduled tasks | Recurring prompts and one-shot reminders via `/schedule`, delivered in the channel they were set in, and to your desktop app when it is connected; and reminders asked for at the desktop app, which show there and need no Discord |
@@ -77,7 +77,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | `/gw2 legendary` / `goal set` / `goal clear` | How far you are from a legendary, or a legendary armor set: what you hold toward it, what is still to make and to get, roughly its cost, and the collections on the way. `goal set` keeps one in mind, which `/gw2 legendary` with no name answers for |
 
 Direct messages or `@mentions` trigger the full agent with all tools. In a server, mentioning the role Discord gave him there does too, where that server lets you; `@everyone` and `@here` don't. Nothing he writes pings anyone, whoever it names, but a reminder, which mentions the person it is for ([Scheduling](#scheduling)).
-Attach images or Discord voice messages — Fritz can analyze both.
+Attach images or Discord voice messages — Fritz can analyze both. Once he has [a voice](#voice-and-transcription), a voice message is answered in writing and then with one of his own.
 
 A relayed DM also carries **Apps → Block this sender** and `[Reply]` / `[Not now]` / `[Block sender]` buttons, so a recipient never has to learn a command to answer it or to stop it.
 
@@ -425,7 +425,7 @@ What the brain feeds a desktop app that asks for widgets (plan 14, PR 14): the c
 | `DISCORD_STREAM_MIN_INTERVAL` | `1.5` | Minimum seconds between Discord message edits while a reply streams. |
 | `BLOCKING_POOL_SIZE` | `8` | Workers in the shared pool that keeps LLM, STT and TTS work off the Discord event loop. One turn occupies one worker for its whole duration. |
 | `IMAGE_GEN_MAX_CONCURRENCY` | `1` | Concurrent SDXL renders. GPU-bound; keep at 1 unless you have VRAM to spare. |
-| `TTS_MAX_CONCURRENCY` | `1` | Replies made into speech for Discord at once. Each voice says one line at a time whatever this is. |
+| `TTS_MAX_CONCURRENCY` | `1` | Replies made into speech for Discord at once, `/voice`'s and the voice notes' together. Each voice says one line at a time whatever this is. |
 
 ### Documents, memory store and databases
 
@@ -488,11 +488,14 @@ On Discord (`/voice`) he speaks with the engine he has at your desk, Kokoro, on 
 
 Where he is in no voice channel he sends what he says as a Discord voice message, the kind with a play button and a waveform. In a server his role needs *Send Voice Messages* for that; without it, it comes as an Ogg Opus file, and as a WAV where Opus isn't installed (it comes with discord.py on Windows; elsewhere it is the system's `libopus0`).
 
+A voice note sent to him is answered in writing, and then with the same words as a voice message: in a direct message, and in a server where his role has *Send Voice Messages*. He is asked to keep such an answer to thirty words, and the voice comes some five seconds after the writing. What is typed is answered in writing alone, and so is a clip sent with typed words or a picture. Where he has no voice yet, or Opus isn't installed, a voice note is answered in writing alone too, at the usual length. `DISCORD_VOICE_REPLIES=false` turns it off.
+
 | Variable | Default | Description |
 |---|---|---|
 | `VOICE_ENGINE` | `kokoro` | What speaks on Discord: `kokoro`, or `xtts`, the `voice` extra's Coqui XTTS, on the graphics card. Anything else refuses to start. |
 | `KOKORO_DIR` | the desktop app's | The folder Kokoro and espeak-ng are in: `%APPDATA%\com.divora.fritz\tts` unless set. |
 | `KOKORO_VOICE` | `bm_george` | Which of Kokoro's seven voices: `bm_george`, `bf_emma`, `am_michael`, `am_puck`, `af_heart`, `af_bella` or `af_aoede`. The desk's is chosen in the desktop app. |
+| `DISCORD_VOICE_REPLIES` | `true` | Whether a voice note on Discord is answered with a voice message, after the written answer. `false`: in writing alone, at its usual length. |
 | `WHISPER_MODEL` | `small` | `tiny` / `base` / `small` / `medium` / `large-v2` / `large-v3`. |
 | `WHISPER_DEVICE` | `cpu` | Set `cuda` if a GPU is available. |
 | `WHISPER_COMPUTE_TYPE` | `int8` | `int8` (fastest CPU), `float16` (best GPU), `float32` (accurate CPU). |
