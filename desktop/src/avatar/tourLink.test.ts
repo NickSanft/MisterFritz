@@ -136,7 +136,7 @@ describe("his page, as main.ts carries the tour out", () => {
       "const begun = tour.perform(m);",
       "if (begun.bubble !== null) apply({ kind: \"tour\", turnId: begun.turnId, text: begun.bubble });",
       "else if (touring(turn.turnId)) bubbleClock.end(0);",
-      "if (say === null) return;",
+      "if (say === null) return line(false);",
     ];
     const at = order.map((s) => perform.indexOf(s));
     expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true);

@@ -64,6 +64,9 @@ export interface Given {
   count: number;
   /** One of them waited for his quiet to end. */
   quiet: boolean;
+  /** The one that is up and has been read, given only to say when it came:
+   * a screen reader isn't told it twice (announce.ts). */
+  again?: true;
 }
 
 /** How things stand this frame. */
@@ -202,7 +205,10 @@ export class Reminders {
       if (!shown.away && now - this.looked > LATE_MS) {
         this.looked = now;
         const alone = on.items.length === 1 ? on.items[0]! : null;
-        if (shown.standing && alone && clockTime(alone.at, now) !== on.given.late) return this.give([alone]);
+        if (shown.standing && alone && clockTime(alone.at, now) !== on.given.late) {
+          const read = this.up >= SEEN_S || on.given.again === true;
+          return Object.assign(this.give([alone]), read ? { again: true as const } : {});
+        }
       }
     }
     if (this.waiting.length === 0 || !free) {

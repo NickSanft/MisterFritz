@@ -128,6 +128,62 @@ describe("his voice on his page", () => {
   });
   afterEach(() => warn.mockRestore());
 
+  it("says a turn aloud once some of it is to be heard, not one stopped or failed first", async () => {
+    expect(speech.says(null)).toBe(false);
+    speech.hear(speak("t1", 0, "", true));
+    expect(speech.says("t1"), "nothing in it").toBe(false);
+    speech.hear(speak("t2", 0, "One."));
+    expect([speech.says("t2"), speech.says("t1"), speech.says(null)]).toEqual([true, false, false]);
+    speech.stop();
+    expect(speech.says("t2"), "stopped before it was heard").toBe(false);
+    speech.hear(speak("t3", 0, "One."));
+    await shell.answer("no voice");
+    await shell.answer("no voice");
+    expect(speech.says("t3"), "his voice failed").toBe(false);
+    speech.hear(speak("t4", 0, "One."));
+    await shell.answer(1);
+    out.sources.at(-1)!.end();
+    expect(speech.busy).toBe(false);
+    expect(speech.says("t4"), "heard to its end").toBe(true);
+    speech.hear(speak("t5", 0, "", true));
+    expect(speech.says("t5"), "another turn, with nothing in it").toBe(false);
+  });
+
+  it("tells of a turn not all of which could be heard, when nothing of it is left to say", async () => {
+    const unsaid: string[] = [];
+    speech = new Speech({ audio: () => out, speak: shell.speak, clock, unsaid: (id) => unsaid.push(id) });
+    // The last sentence, which comes with the end of the turn, is the one
+    // that fails: until then he says it.
+    speech.hear(speak("t1", 0, "One.", true));
+    expect(speech.says("t1")).toBe(true);
+    await shell.answer("no voice");
+    expect([unsaid, speech.says("t1")]).toEqual([["t1"], false]);
+    // One of three: told once the last has been heard.
+    for (const [seq, text] of ["One.", "Two.", "Three."].entries()) speech.hear(speak("t2", seq, text, seq === 2));
+    await shell.answer(1);
+    await shell.answer("no voice");
+    await shell.answer(1);
+    expect(unsaid).toEqual(["t1"]);
+    out.sources.at(-2)!.end();
+    expect(unsaid, "one still plays").toEqual(["t1"]);
+    out.sources.at(-1)!.end();
+    expect(unsaid).toEqual(["t1", "t2"]);
+    // Its audio not playing at all.
+    speech.hear(speak("t3", 0, "One.", true));
+    await shell.answer(1);
+    clock.advance(1_000 + STALL_MARGIN_MS + 100);
+    expect(unsaid).toEqual(["t1", "t2", "t3"]);
+    expect(speech.says("t3")).toBe(false);
+    // All heard, or stopped: nothing to tell.
+    speech.hear(speak("t4", 0, "One.", true));
+    await shell.answer(1);
+    out.sources.at(-1)!.end();
+    speech.hear(speak("t5", 0, "One.", true));
+    speech.stop();
+    await shell.answer("no voice");
+    expect(unsaid).toHaveLength(3);
+  });
+
   it("speaks the sentences one at a time, in order, back to back", async () => {
     speech.hear(speak("t1", 0, "Good evening, sir."));
     speech.hear(speak("t1", 1, "It is half past nine."));

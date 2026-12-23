@@ -156,6 +156,7 @@ import { watchMuted } from "./muted";
 import { Adrift } from "./adrift";
 import { LevelMeter } from "./meter";
 import { REMINDER_HOLD_MS, Reminders } from "./reminders";
+import { announce, Teller } from "./announce";
 import { AWAY_EVENT, fetchAway, parseAway } from "./away";
 import { QUIET_EVENT, fetchQuiet, parseQuiet } from "./quiet";
 import { keepPictures } from "./pictures";
@@ -288,8 +289,10 @@ const meter = new LevelMeter();
 const bubble = createBubble(document);
 const bubbleClock = new BubbleClock();
 const reminders = new Reminders();
+/** A screen reader told what he says (R34). */
+const teller = new Teller(announce);
 /** His voice: the brain's sentences, spoken by the shell, played here. */
-const speech = new Speech({ audio: () => new AudioContext(), speak: (text) => speakSentence(text), clock: browserClock });
+const speech = new Speech({ audio: () => new AudioContext(), speak: (text) => speakSentence(text), clock: browserClock, unsaid: (id) => teller.unsaid(id) });
 /** His mouth, from what his voice plays. */
 const lips = new LipSync();
 const words = new Murmur();
@@ -350,7 +353,10 @@ function apply(e: TurnEvent): void {
   turn = reduce(turn, e);
   if (turn === was) return;
   // What he said: each turn as it ends, kept by the shell (R3).
-  for (const r of reportsFor(was, turn, e)) void said.send(r);
+  const reports = reportsFor(was, turn, e);
+  for (const r of reports) void said.send(r);
+  // And told to a screen reader, unless he says it aloud (R34).
+  teller.moved(was, turn, e, { aloud: speech.says(turn.turnId), reported: reports.length > 0 });
   if (turn.turnId !== was.turnId || (was.phase === "listening" && turn.phase !== "listening")) waitingSince = performance.now();
   // What the card shows now, before what the tool places on it comes.
   if (turn.place !== was.place) hop.placing(turn.turnId, turn.place);
@@ -395,8 +401,12 @@ function perform(payload: unknown): void {
   // No line: the last step's goes the sooner.
   else if (touring(turn.turnId)) bubbleClock.end(0);
   const say = begun.say;
-  if (say === null) return;
+  const line = (aloud: boolean): void => {
+    if (begun.bubble !== null && tour.turn === begun.turnId) teller.line(begun.turnId, begun.bubble, aloud);
+  };
+  if (say === null) return line(false);
   void voiceReady().then((ready) => {
+    line(ready);
     if (ready && tour.turn === begun.turnId) speech.hear({ type: "speak", turn_id: begun.turnId, seq: 0, text: say, final: true });
   });
 }
@@ -479,9 +489,12 @@ void listen<unknown>(TIP_EVENT, (e) => {
 // The link lost mid-turn: the brain sends nothing more for it, and he
 // stops.
 companion.onLink((s) => {
+  // An answer that is whole, which he was still saying.
+  const saying = turn.ended && speech.busy;
   if (wasOnline && s.link !== "online") {
     speech.stop();
     apply({ kind: "lost" });
+    if (saying) teller.unsaid(turn.turnId);
   }
   wasOnline = s.link === "online";
   adrift.heard(wasOnline, performance.now());

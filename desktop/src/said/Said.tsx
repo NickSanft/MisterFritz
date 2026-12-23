@@ -111,54 +111,57 @@ export function Said(props: SaidProps) {
           Close
         </button>
       </header>
-      <Show when={props.entries().length > 0} fallback={<p class="said-empty">{EMPTY}</p>}>
-        <ol class="said-list" role="log" aria-live="polite" aria-label={TITLE} ref={list} onScroll={onScroll}>
-          <For each={props.entries()}>
-            {(e) => (
-              <li class="said-entry" classList={{ "is-cut": e.cut, [`is-${e.kind}`]: true }}>
-                <div class="said-meta">
-                  <time dateTime={new Date(e.at).toISOString()}>{timeOf(e.at)}</time>
-                  <Show when={kindOf(e)}>{(k) => <span class="said-kind">{k()}</span>}</Show>
-                  <Show when={e.cut}>
-                    <span class="said-cut">{CUT}</span>
-                  </Show>
-                  <button type="button" class="said-copy" aria-label={`${COPY}, ${timeOf(e.at)}`} onClick={() => copy(e)}>
-                    {copied() === e.n ? COPIED : COPY}
-                  </button>
-                </div>
-                <Show when={e.asked}>
-                  {(a) => (
-                    <p class="said-asked">
-                      <Linked text={a()} open={props.open} />
-                    </p>
-                  )}
-                </Show>
-                <Show when={replyOf(e)}>
-                  {(r) => (
-                    <p class="said-reply">
-                      <Linked text={r()} open={props.open} />
-                    </p>
-                  )}
-                </Show>
-                <Show when={e.apology}>
-                  {(a) => (
-                    <p class="said-apology">
-                      <Linked text={a()} open={props.open} />
-                    </p>
-                  )}
-                </Show>
-                <Show when={asideOf(e)}>
-                  {(s) => (
-                    <p class="said-aside">
-                      <Linked text={s()} open={props.open} />
-                    </p>
-                  )}
-                </Show>
-              </li>
-            )}
-          </For>
-        </ol>
+      <Show when={props.entries().length === 0}>
+        <p class="said-empty">{EMPTY}</p>
       </Show>
+      {/* There from the start: a screen reader reads what comes to a live
+          region, not one that comes with its first words already in it. */}
+      <ol class="said-list" role="log" aria-live="polite" aria-label={TITLE} ref={list} onScroll={onScroll}>
+        <For each={props.entries()}>
+          {(e) => (
+            <li class="said-entry" classList={{ "is-cut": e.cut, [`is-${e.kind}`]: true }}>
+              <div class="said-meta">
+                <time dateTime={new Date(e.at).toISOString()}>{timeOf(e.at)}</time>
+                <Show when={kindOf(e)}>{(k) => <span class="said-kind">{k()}</span>}</Show>
+                <Show when={e.cut}>
+                  <span class="said-cut">{CUT}</span>
+                </Show>
+                <button type="button" class="said-copy" aria-label={`${COPY}, ${timeOf(e.at)}`} onClick={() => copy(e)}>
+                  {copied() === e.n ? COPIED : COPY}
+                </button>
+              </div>
+              <Show when={e.asked}>
+                {(a) => (
+                  <p class="said-asked">
+                    <Linked text={a()} open={props.open} />
+                  </p>
+                )}
+              </Show>
+              <Show when={replyOf(e)}>
+                {(r) => (
+                  <p class="said-reply">
+                    <Linked text={r()} open={props.open} />
+                  </p>
+                )}
+              </Show>
+              <Show when={e.apology}>
+                {(a) => (
+                  <p class="said-apology">
+                    <Linked text={a()} open={props.open} />
+                  </p>
+                )}
+              </Show>
+              <Show when={asideOf(e)}>
+                {(s) => (
+                  <p class="said-aside">
+                    <Linked text={s()} open={props.open} />
+                  </p>
+                )}
+              </Show>
+            </li>
+          )}
+        </For>
+      </ol>
     </main>
   );
 }

@@ -272,6 +272,20 @@ is made again), the row says so. Like every setting it goes back to its
 default, off, in a run whose `settings.json` can't be read
 (`src-tauri/src/sharing.rs`, plan 22, R16).
 
+**A screen reader is told what he says** (`src-tauri/src/announce.rs`,
+`src/avatar/announce.ts`, plan 22, R34), whatever app is in front. Each answer
+is told once, as it ends and never word by word; so are his apologies, his
+notes, his lines on the tour and each reminder as his bubble shows it. What he
+says aloud isn't, unless his voice fails him, nor an answer you sent away with
+*Never mind*. A very long one is cut, and says the rest is in *What he said*,
+which, in front, is read as it fills instead. There is nothing to turn on. The
+words are his window's name for ten seconds, where any program on the PC can
+read them, marked as a live region, and then gone from it. It is built the way
+Microsoft shows for Narrator and NVDA's own code takes, and tested with programs
+that listen as those two do; neither has been heard reading it yet. To hear one
+without him, start it and run, in `src-tauri`,
+`cargo test --lib -- --ignored a_screen_reader_to_try_it_with`.
+
 The parchment grain (`theme.grain`) is on the control
 window, beneath its panels and never over its words, and on the study scene
 (below), never on him.

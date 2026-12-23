@@ -18,6 +18,7 @@
 //! docs/LIFTED.md).
 
 mod altgr;
+mod announce;
 mod audio_in;
 mod autostart;
 mod avatar_state;
@@ -2646,6 +2647,18 @@ async fn avatar_said(app: AppHandle, webview: tauri::Webview, said: said::Report
     Ok(())
 }
 
+/// What his bubble says now that a turn has ended, for a screen reader
+/// (announce.rs; plan 22, R34). One *What he said* has too (`logged`) is
+/// read there while that window is in front, its list being a live one.
+#[tauri::command]
+async fn avatar_announce(app: AppHandle, webview: tauri::Webview, words: String, logged: bool) -> Result<(), String> {
+    from_the_avatar(webview.label())?;
+    if logged && said::in_front(&app) {
+        return Ok(());
+    }
+    waiting(move || announce::say(&app, &words)).await
+}
+
 /// His page's answer to a tip offered it (tips.rs): whether it showed.
 #[tauri::command]
 async fn avatar_tipped(app: AppHandle, webview: tauri::Webview, tip: String, shown: bool) -> Result<(), String> {
@@ -2894,6 +2907,7 @@ pub fn run() {
             never_mind,
             prompt_ready,
             avatar_said,
+            avatar_announce,
             avatar_tipped,
             said_now,
             said_open,
@@ -4122,6 +4136,7 @@ mod tests {
             ("avatar_tour_stop", "from_the_avatar"),
             ("avatar_tour_gone", "from_the_avatar"),
             ("avatar_said", "from_the_avatar"),
+            ("avatar_announce", "from_the_avatar"),
             ("avatar_tipped", "from_the_avatar"),
             ("avatar_away", "from_the_avatar"),
             ("avatar_quiet", "from_the_avatar"),

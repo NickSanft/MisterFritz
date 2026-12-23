@@ -105,7 +105,7 @@ pub struct Kept {
 
 /// `text` with no control characters but line breaks and tabs, its ends
 /// trimmed, and cut to `max` characters, marked with an ellipsis.
-fn clean(text: &str, max: usize) -> String {
+pub(crate) fn clean(text: &str, max: usize) -> String {
     let kept: String = text
         .replace("\r\n", "\n")
         .chars()
@@ -299,6 +299,12 @@ pub(crate) fn close_with(k: &impl Keyboard, d: &impl SaidDesk, back_to: &AtomicI
         k.try_foreground(keyboard::hand_back(saved, ours, k));
     }
     d.hide();
+}
+
+/// The window is in front, so a screen reader reads what comes to it.
+pub fn in_front(app: &AppHandle) -> bool {
+    let ours = Live { app }.said();
+    ours != 0 && crate::windows_ext::foreground_window() == ours
 }
 
 /// Open the window: his menu's and the tray's *What he said…*.

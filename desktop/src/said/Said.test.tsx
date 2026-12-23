@@ -38,12 +38,15 @@ describe("What he said", () => {
     expect(s.getAllByRole("listitem")).toHaveLength(3);
   });
 
-  it("says so when there is nothing yet", () => {
+  it("says so when there is nothing yet, its live list there for the first to come to", () => {
     const s = mount([]);
-    expect(s.queryByRole("log")).toBeNull();
+    const log = s.getByRole("log");
+    expect(log).toBeEmptyDOMElement();
     expect(s.getByText(EMPTY)).toBeInTheDocument();
     s.setEntries([entry(1)]);
-    expect(s.getByRole("log")).toBeInTheDocument();
+    expect(s.getByRole("log")).toBe(log);
+    expect(s.getAllByRole("listitem")).toHaveLength(1);
+    expect(s.queryByText(EMPTY)).toBeNull();
   });
 
   it("marks one cut off, names a reminder, and shows an apology and what his tools did", () => {

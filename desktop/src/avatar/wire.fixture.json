@@ -865,6 +865,13 @@
         "said"
       ]
     },
+    "avatarAnnounce": {
+      "name": "avatar_announce",
+      "args": [
+        "words",
+        "logged"
+      ]
+    },
     "avatarTipped": {
       "name": "avatar_tipped",
       "args": [

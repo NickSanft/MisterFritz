@@ -71,6 +71,9 @@ export interface SpeechDeps {
   audio(): OutLike;
   /** One sentence spoken by the shell. */
   speak(text: string): Promise<Spoken>;
+  /** Not all of turn `turnId` could be heard, though nobody stopped him:
+   * told when nothing of it is left to say. */
+  unsaid?(turnId: string): void;
   clock: Clock;
 }
 
@@ -97,6 +100,10 @@ export class Speech {
   private waiting: string[] = [];
   /** The highest sequence number taken for this turn. */
   private lastSeq = -1;
+  /** A sentence of this turn's has been set playing. */
+  private sounded = false;
+  /** One of this turn's couldn't be spoken, or its audio didn't play. */
+  private broke = false;
   private asking = false;
   /** Each sentence scheduled and not yet ended, with its stall watch. */
   private playing = new Map<SourceLike, unknown>();
@@ -120,6 +127,13 @@ export class Speech {
     return this.asking || this.waiting.length > 0 || this.playing.size > 0;
   }
 
+  /** He says turn `turnId` aloud: some of it has played, or is to. Not one
+   * stopped before it was heard, nor one his voice has failed so far (it
+   * may yet: `unsaid`). */
+  says(turnId: string | null): boolean {
+    return turnId !== null && turnId === this.turnId && !this.broke && (this.sounded || this.busy);
+  }
+
   /** What his mouth reads: null before he first speaks. */
   get analyser(): AnalyserLike | null {
     return this.bus;
@@ -136,6 +150,7 @@ export class Speech {
       this.stop();
       this.turnId = f.turn_id;
       this.lastSeq = -1;
+      this.sounded = this.broke = false;
     }
     // A repeat, or a turn stopped.
     if (!Number.isSafeInteger(f.seq) || f.seq <= this.lastSeq) return;
@@ -189,7 +204,7 @@ export class Speech {
         if ("samples" in spoken) this.play(spoken.samples);
         else this.failed(spoken.why);
         this.next();
-        this.quiet();
+        this.over();
       });
   }
 
@@ -214,11 +229,12 @@ export class Speech {
       this.deps.clock.clearTimeout(watch);
       if (!this.playing.delete(src)) return;
       this.counts.spoken += 1;
-      this.quiet();
+      this.over();
     };
     this.playing.set(src, watch);
     src.start(at);
     this.endsAt = ends;
+    this.sounded = true;
     this.counts.started += 1;
   }
 
@@ -227,10 +243,13 @@ export class Speech {
   private stalled(): void {
     this.counts.stuck += 1;
     console.warn(`avatar: his voice isn't playing (audio context ${this.audioState}); this turn goes unsaid`);
+    this.broke = true;
     this.halt();
+    this.over();
   }
 
   private failed(why: string): void {
+    this.broke = true;
     this.counts.failed += 1;
     // Once a turn: a voice that isn't installed would say so every sentence.
     if (this.warnedFor === this.turnId) return;
@@ -275,6 +294,13 @@ export class Speech {
       this.quietTimer = null;
     }
     if (this.out?.state === "suspended") this.audio();
+  }
+
+  /** A sentence is over with: if it was the last there is, and not all of
+   * them could be heard, that is told. */
+  private over(): void {
+    if (this.broke && !this.busy && this.turnId !== null) this.deps.unsaid?.(this.turnId);
+    this.quiet();
   }
 
   /** Quiet now: the context is suspended unless he speaks again first. */

@@ -552,6 +552,15 @@ never-focused page, since Microsoft warns that the stale text stays findable.
 Add *Text size* (100/115/130%) across every window, size the prompt and tour from
 their content, and test at Windows' 225% text size. *Support:* Microsoft's UIA
 Notification event guidance; WCAG 4.1.3; WebView2 text scaling.
+*As built (2026-12-22), the first half, screen readers:* not with a UIA
+Notification event. NVDA drops those from an app that isn't in front, and his
+never is. It does take a live region changing on a window that stays on top, so
+his window is given the words as its accessible name, marked a polite live
+region, and says it changed (announce.rs), as Microsoft shows for Win32; ten
+seconds later they are taken off it, so nothing stale is left to find. The words
+have to be set by the thread his window is of, which another program fetches
+them from. What he says aloud isn't told as well. Not yet heard with Narrator or
+NVDA themselves. *Text size* is still to come.
 
 ### G. Finish and polish
 

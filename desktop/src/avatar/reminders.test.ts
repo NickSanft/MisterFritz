@@ -20,6 +20,7 @@ function page(holds = 5) {
   const given: string[] = [];
   const counts: number[] = [];
   const quieted: boolean[] = [];
+  const agains: boolean[] = [];
   const run = (seconds: number, now: Partial<Shown> = {}) => {
     for (let i = 0; i < Math.round(seconds / FRAME); i++) {
       wall += FRAME * 1000;
@@ -32,6 +33,7 @@ function page(holds = 5) {
       given.push(due.late === null ? due.text : `${due.text} (${due.late})`);
       counts.push(due.count);
       quieted.push(due.quiet);
+      agains.push(due.again ?? false);
     }
     return given.splice(0);
   };
@@ -48,6 +50,8 @@ function page(holds = 5) {
     hearsQuiet: (text: string) => reminders.hear(text, text, true),
     /** Whether each given since last asked waited for his quiet to end. */
     quieted: () => quieted.splice(0),
+    /** Whether each given since last asked had been read already. */
+    agains: () => agains.splice(0),
     /** The owner's turn, or push-to-talk: the view is another's. */
     asks: (turnId: string) => void (view = { ...IDLE, turnId }),
     passes: (ms: number) => void (wall += ms),
@@ -343,6 +347,23 @@ describe("a reminder", () => {
     expect(run(5), "not two minutes old, and still gathered").toEqual([expect.stringMatching(/Tea\.\n.+The post\.$/)]);
     expect(counts()).toEqual([1, 2, 2]);
     expect(quieted(), "for that still").toEqual([false, false, false]);
+  });
+
+  it("given only to say when it came is one read already, or not", () => {
+    const { hear, run, agains, passes } = page(10_000);
+    hear("Tea.");
+    run(SEEN_S + 1);
+    passes(LATE_MS);
+    run(FRAME);
+    // The next day, though it had hardly been up since.
+    passes(24 * 3600_000);
+    run(FRAME);
+    expect(agains(), "read").toEqual([false, true, true]);
+    const other = page(10_000);
+    other.hear("Tea.");
+    other.run(900, { away: true });
+    other.run(FRAME);
+    expect(other.agains(), "given to an empty chair").toEqual([false, false]);
   });
 
   it("is given at once to an empty chair, then held until the owner is back", () => {

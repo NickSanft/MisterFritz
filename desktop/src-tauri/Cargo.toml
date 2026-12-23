@@ -57,7 +57,8 @@ custom-protocol = ["tauri/custom-protocol"]
 # shortcut's exe) and Win32_System_Registry (Task Manager's switch). His
 # voice's fetch (voice_fetch.rs) adds Win32_Networking_WinHttp; the panel's
 # password on the clipboard (clipboard.rs) Win32_System_DataExchange and
-# Win32_System_Memory.
+# Win32_System_Memory; his words for a screen reader (announce.rs)
+# Win32_UI_Accessibility.
 windows = { version = "0.61", features = [
   "UI_Shell",
   "Win32_Devices_FunctionDiscovery",
@@ -84,6 +85,7 @@ windows = { version = "0.61", features = [
   "Win32_System_Threading",
   "Win32_System_Time",
   "Win32_System_Variant",
+  "Win32_UI_Accessibility",
   "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
