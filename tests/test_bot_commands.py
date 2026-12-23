@@ -288,8 +288,12 @@ class TestWhatIsTypedArrivesWhole(unittest.IsolatedAsyncioTestCase):
     async def test_voice(self):
         cog, interaction = _make_cog(), _fake_interaction("someone")
         interaction.guild = MagicMock()          # in a voice channel there
+        begun = asyncio.get_running_loop().create_future()
+        begun.set_result(True)
+        interaction.guild.voice_client.say.return_value = (0, begun)
         for said, back in ((self.LINES, self.LINES), ("y" * 4000, "y" * 1499 + "…")):
-            with unittest.mock.patch("bot_commands.ask_stuff", return_value={"text": "spoken"}) as asked, _voice():
+            with unittest.mock.patch("bot_commands.ask_stuff", return_value={"text": "spoken"}) as asked, _voice(), \
+                    unittest.mock.patch("bot_commands.discord_voice.come", AsyncMock()):
                 await cog.voice_slash.callback(cog, interaction, message=said)
             self.assertEqual(asked.call_args.args[0], said)
             self.assertEqual(interaction.followup.send.await_args.args[0], f"Playing voice for: '{back}'")
@@ -701,7 +705,7 @@ class TestVoice(unittest.IsolatedAsyncioTestCase):
         self.assertIs(under, answer)
         self.assertEqual((sound, len(said)), (b"OggS", 480))
         self.assertIs(made.call_args.args[0], said)
-        interaction.followup.send.assert_awaited_once_with("I am in no voice channel here, so I send it instead, sir.")
+        interaction.followup.send.assert_awaited_once_with("I am in no voice channel here, sir. I send it instead.")
         answer.edit.assert_not_awaited()
 
     async def test_or_a_file_where_he_may_not_send_one(self):
@@ -722,14 +726,6 @@ class TestVoice(unittest.IsolatedAsyncioTestCase):
                 else:
                     np.testing.assert_allclose(bot_commands.speech.read_wav(sound), np.full(480, 0.5), atol=1e-4)
 
-    async def test_and_played_when_he_is_in_one(self):
-        interaction = _fake_interaction("someone")
-        interaction.guild = MagicMock()
-        await self.ask(interaction)
-        [(source,)] = [call.args for call in interaction.guild.voice_client.play.call_args_list]
-        self.assertEqual(len(source.read()), 3840)
-        interaction.followup.send.assert_awaited_once_with("Playing voice for: 'say this'")
-
     async def test_without_a_voice_he_says_so_to_them_alone_and_asks_nothing(self):
         interaction = _fake_interaction("someone")
         with unittest.mock.patch("bot_commands.ask_stuff") as asked, \
@@ -743,19 +739,16 @@ class TestVoice(unittest.IsolatedAsyncioTestCase):
     async def test_what_has_no_words_in_it_is_written(self):
         for reply, written in (("\U0001f642", ["\U0001f642"]), ("", ["I have nothing to say to that, sir."])):
             interaction = _fake_interaction("someone")
-            interaction.guild = MagicMock()
 
             def nothing(text):
                 raise bot_commands.speech.NothingToSay
             await self.ask(interaction, reply, nothing)
             self.assertEqual([call.args[0] for call in interaction.followup.send.await_args_list], written)
-            interaction.guild.voice_client.play.assert_not_called()
 
-    async def test_a_call_that_wont_play_it_is_answered(self):
+    async def test_an_answer_discord_wont_take_is_said_to_have_failed(self):
         interaction = _fake_interaction("someone")
-        interaction.guild = MagicMock()
-        interaction.guild.voice_client.play.side_effect = discord.ClientException("Already playing audio.")
-        with self.assertLogs("bot_adapters", "ERROR"):
+        interaction.followup.send.side_effect = [discord.ClientException("no"), None]
+        with self._sending(), self.assertLogs("bot_adapters", "ERROR"):
             await self.ask(interaction)
         self.assertIn("did not go to plan", interaction.followup.send.await_args.args[0])
 

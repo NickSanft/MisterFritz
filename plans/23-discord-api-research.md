@@ -281,6 +281,22 @@ after five idle minutes; tests with a fake voice client. Joining by himself on
 `/voice` changes how he behaves and wasn't one of the questions: I'll take it as
 written unless you say otherwise.
 
+> **Built 2026-12-23** (`discord_voice.Call`, `come`, `leave_if_alone`). Where it
+> differs from the text:
+> - *He comes in while he thinks,* so the time before anybody can hear him is
+>   mostly spent by the time he has his answer. He says nothing until his call
+>   has been through, with its keys agreed, for five seconds: what was heard in
+>   R1's try. How much less would do wasn't tried, and matters less now.
+> - *`/voice` takes him from nobody.* Speaking, or with something still to say, he
+>   stays in that channel, and whoever asks from another gets a voice message.
+>   `/join` moves him all the same.
+> - *Nothing asked for is lost.* What he hadn't begun when he was shown out, or
+>   hadn't been able to say for 20 seconds, comes as a voice message.
+> - *Whoever asks from no voice channel* is still answered in the one he is in.
+> - He leaves at once when only bots are left, without a while of grace: the next
+>   `/voice` brings him back.
+> - Not tried on Discord.
+
 **R27 ✔ Spoken replies as Opus, then as real voice messages** (M; step 1 is XS;
 needs a speech engine, R40). Step 1: transcode the XTTS WAV to mono 48 kHz Ogg
 Opus with the ffmpeg already required and upload that (about a tenth of the

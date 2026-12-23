@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import hashlib
 import hmac
 import io
@@ -1299,6 +1300,8 @@ class FritzCommands(commands.Cog):
             await interaction.response.send_message(why, ephemeral=True)
             return
         await interaction.response.defer(thinking=True)
+        # While he thinks of it, as he isn't heard the moment he comes in.
+        coming = asyncio.create_task(self._come(interaction))
         try:
             with METRICS.time_block("discord_commands.voice"):
                 response_data = await run_blocking(
@@ -1318,27 +1321,58 @@ class FritzCommands(commands.Cog):
             # until Discord timed it out.
             # record=False — see the note in gen_slash.
             await _reply_error(interaction, "discord_commands.voice", e, record=False)
+            await coming
             return
         try:
             if said is None:
                 # No word in it: an emoji, a rule of dashes.
                 for chunk in split_into_chunks(original_response) or ["I have nothing to say to that, sir."]:
                     await interaction.followup.send(chunk)
-            elif interaction.guild and interaction.guild.voice_client:
-                interaction.guild.voice_client.play(await run_blocking(speech.for_a_channel, said))
-                await interaction.followup.send(f"Playing voice for: '{_echo(message)}'")
+                await coming
+                return
+            why_not = await coming
+            if why_not is None or isinstance(why_not, discord_voice.NotNow):
+                sound = await run_blocking(speech.for_a_channel, said)
+                # They, or he, may be somewhere else by now.
+                why_not = await self._come(interaction)
+            if why_not is None:
+                before, begun = interaction.guild.voice_client.say(sound)
+                in_turn = f", after the {'one' if before == 1 else before} before it" if before else ""
+                answer = await interaction.followup.send(f"Playing voice for: '{_echo(message)}'{in_turn}")
+                if await begun:
+                    return
+                with contextlib.suppress(discord.HTTPException):
+                    await answer.edit(content="I could not say it in the channel after all, so I send it instead, sir.")
             else:
-                sound = await run_blocking(voice_message.ogg_opus, said)
-                answer = await interaction.followup.send("I am in no voice channel here, so I send it instead, sir.")
-                # In reply to that, and not as it: this command was put off.
-                if not (sound and interaction.channel
-                        and await voice_message.send(interaction.channel, sound, said, answer)):
-                    file = discord.File(io.BytesIO(sound or speech.as_wav(said)), "fritz.ogg" if sound else "fritz.wav")
-                    await answer.edit(attachments=[file])
+                answer = await interaction.followup.send(f"{why_not} I send it instead.")
+            sound = await run_blocking(voice_message.ogg_opus, said)
+            # In reply to that, and not as it: this command was put off.
+            if not (sound and interaction.channel
+                    and await voice_message.send(interaction.channel, sound, said, answer)):
+                file = discord.File(io.BytesIO(sound or speech.as_wav(said)), "fritz.ogg" if sound else "fritz.wav")
+                await answer.edit(attachments=[file])
         except discord.DiscordException as e:
             # No record= here: this block is OUTSIDE the time_block above, so
             # nothing has recorded this failure yet.
             await _reply_error(interaction, "discord_commands.voice", e)
+
+    async def _come(self, interaction: discord.Interaction) -> discord_voice.CannotJoin | None:
+        """Be where whoever asked can hear him: in the voice channel they are
+        in or, with them in none, the one he is in. None, or why he isn't."""
+        if interaction.guild is None:
+            return discord_voice.CannotJoin("I am in no voice channel here, sir.")
+        voice = interaction.user.voice
+        try:
+            await discord_voice.come(interaction.guild, voice and voice.channel)
+            return None
+        except discord_voice.CannotJoin as e:
+            why, failed = e, e.__cause__
+        except Exception as e:
+            why, failed = discord_voice.CannotJoin("The channel declined my company. It happens."), e
+        if failed:
+            METRICS.record_error("discord_commands.voice.join", failed)
+            logger.warning("He couldn't come to say it", exc_info=failed)
+        return why
 
     @app_commands.command(name="gen", description="Generate an image based on a prompt")
     @app_commands.describe(prompt="The image description")
@@ -1450,6 +1484,12 @@ class FritzCommands(commands.Cog):
         except Exception as e:
             await _reply_error(interaction, "discord_commands.leave", e,
                                note="I appear to be stuck. How undignified.")
+
+    @commands.Cog.listener()
+    async def on_voice_state_update(self, member, before, after):
+        """Somebody came into a voice channel, or left one."""
+        if before.channel != after.channel:
+            await discord_voice.leave_if_alone(member.guild)
 
     # ── File workspace ────────────────────────────────────────────────────────
 

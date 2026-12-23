@@ -51,10 +51,6 @@ NOTES = (392.0, 523.25, 659.25, 784.0)
 NOTE_SEC = 0.45
 TIMES = 3
 LOUD = 0.5
-# How long to be in the channel before the first note. The one time these were
-# played as he came in, once and at 0.2, nobody heard them, though all was
-# well by what follows here; after five seconds, at 0.5, they were heard.
-SETTLE_SEC = 5.0
 # How long he may take to log in, and then to have played it.
 LOGIN_SEC = 30.0
 PLAY_SEC = 15.0
@@ -93,7 +89,9 @@ async def play(channel) -> bool:
             if call._connection.can_encrypt:
                 break
             await asyncio.sleep(0.1)
-        await asyncio.sleep(SETTLE_SEC)
+        # Played as he came in, once and at 0.2, nobody heard them, though all
+        # was well by what follows here; after this long, at 0.5, they were.
+        await asyncio.sleep(discord_voice.SETTLE_SEC)
         over: asyncio.Future = asyncio.get_running_loop().create_future()
         loop = asyncio.get_running_loop()
         call.play(discord.PCMAudio(io.BytesIO(notes())),

@@ -161,7 +161,7 @@ class TestWhatDiscordTellsHim(unittest.TestCase):
         "guild_messages": "what is said to him in a server",
         "dm_messages": "what is said to him in private, and the replies the relay carries",
         "message_content": "the words of both",
-        "voice_states": "who is in which voice channel (/join), and his own call",
+        "voice_states": "who is in which voice channel (/join, /voice), when nobody is left, and his own call",
     }
 
     def test_he_asks_for_what_he_uses_and_no_more(self):

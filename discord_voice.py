@@ -1,5 +1,5 @@
-"""Into a server's voice channel, out of it again, and whether he would be
-heard there (plan 23, R1).
+"""Into a server's voice channel, what he says there, out of it again, and
+whether he would be heard (plan 23, R1 and R26).
 
 Since 1 March 2026 Discord takes only voice calls that are encrypted from end
 to end (its DAVE protocol). discord.py does that from 2.7 on, with davey; the
@@ -10,6 +10,7 @@ told after JOIN_TIMEOUT_SEC all the same.
 from __future__ import annotations
 
 import asyncio
+import collections
 import contextlib
 import logging
 import re
@@ -27,8 +28,15 @@ JOIN_TIMEOUT_SEC = 20.0
 # is as long as the joining was given; the desktop app gives his brain ten
 # seconds to stop, and stopping ends his calls.
 LEAVE_TIMEOUT_SEC = 2.0
-# How often to look whether a call the library began again is through.
+# How often to look how a call is doing.
 LOOK_EVERY_SEC = 0.25
+# How long his call has to have been through, its keys agreed, before he says
+# anything. What was said a fifth of a second after he came in, nobody heard,
+# though all went out as it should; after five seconds they did. How much less
+# would do wasn't tried.
+SETTLE_SEC = 5.0
+# How long he stays with nothing to say.
+IDLE_SEC = 300.0
 # The first davey that discord.py 2.7.1 can't use: he joins, and all he plays
 # is silence, with no error anywhere.
 DAVEY_BELOW = (0, 2)
@@ -42,14 +50,123 @@ _NEEDS = (("view_channel", "View Channel"), ("connect", "Connect"), ("speak", "S
 # One at a time through each server's door: two who ask at once would each
 # find him not there yet. Weak, so a server's goes once nobody holds it.
 _doors: weakref.WeakValueDictionary[int, asyncio.Lock] = weakref.WeakValueDictionary()
+# Each server's last call. The library's own list forgets them all when
+# Discord has it begin anew, and ends none of them.
+_calls: weakref.WeakValueDictionary[int, "Call"] = weakref.WeakValueDictionary()
 
 
 class CannotJoin(Exception):
     """Why he isn't in the channel, in words for whoever asked."""
 
 
+class NotNow(CannotJoin):
+    """And he hasn't tried: it may be otherwise in a moment."""
+
+
+def _door(guild) -> asyncio.Lock:
+    return _doors.setdefault(guild.id, asyncio.Lock())
+
+
 class Call(discord.VoiceClient):
-    """The library's call, but one that ends when it is told to."""
+    """The library's call, but one that ends when it is told to, that says
+    what it is given one after another, and that ends by itself once there has
+    been nothing to say for a while."""
+
+    def __init__(self, client, channel):
+        super().__init__(client, channel)
+        self.over = False           # it has ended, or is ending
+        # What he is to say, the one he is saying first, and for each a future:
+        # whether he began it.
+        self._line: collections.deque[tuple[discord.AudioSource, asyncio.Future[bool]]] = collections.deque()
+        self._last = self.loop.time()       # when he was last wanted here
+        _calls[channel.guild.id] = self
+        self._talk = self.loop.create_task(self._speak(), name="His voice")
+
+    @property
+    def busy(self) -> bool:
+        return bool(self._line)
+
+    def stay(self) -> None:
+        """Somebody wants him here: his while with nothing to say begins anew."""
+        self._last = self.loop.time()
+
+    def say(self, sound: discord.AudioSource) -> tuple[int, asyncio.Future[bool]]:
+        """Say `sound`, after whatever he was given before it. How many those
+        are, and what will be True once he begins it, or False if he won't:
+        his call is over first, or he wouldn't be heard, or it can't be played."""
+        before, begun = len(self._line), self.loop.create_future()
+        if self.over:
+            begun.set_result(False)
+        else:
+            self._line.append((sound, begun))
+        return before, begun
+
+    async def _speak(self) -> None:
+        """For as long as the call lasts: say what is in line, or leave."""
+        guild, where, since, due = self.guild, None, self.loop.time(), None
+        while True:
+            # A call made again, even as he spoke, has another socket.
+            now, at = self.loop.time(), (getattr(self.channel, "id", None), self.ws)
+            if not (self.is_connected() and self._connection.can_encrypt and at == where):
+                where, since = at, now      # not through, or somewhere else
+            if self._line:
+                due = due or now
+                if now - since >= SETTLE_SEC:
+                    await self._say(*self._line[0])
+                    self._line.popleft()
+                    due = None
+                    self.stay()
+                elif now - due >= JOIN_TIMEOUT_SEC:
+                    # Without its keys the library would play it to nobody.
+                    logger.warning("He couldn't be heard in %s for %.0f seconds, so he didn't say it.",
+                                   self.channel, JOIN_TIMEOUT_SEC)
+                    _tell(self._line.popleft()[1], False)
+                    due = None
+                    async with _door(guild):
+                        if not self.is_connected():
+                            # The library doesn't always make a lost call
+                            # again, and the next can't be made with it there.
+                            await self.disconnect(force=True)
+                            return
+            elif now - self._last >= IDLE_SEC:
+                async with _door(guild):        # not while somebody has him stay
+                    if not self._line and self.loop.time() - self._last >= IDLE_SEC:
+                        logger.info("Nothing to say in %s for %.0f minutes, so he leaves.", self.channel, IDLE_SEC / 60)
+                        await self.disconnect(force=True)
+                        return
+            await asyncio.sleep(LOOK_EVERY_SEC)
+
+    async def _say(self, sound: discord.AudioSource, begun: asyncio.Future[bool]) -> None:
+        ended = self.loop.create_future()
+        try:
+            # If the call was lost in the middle of the last one, the library
+            # still takes that one to be playing.
+            self.stop()
+            # What is given as `after` is called from the library's own thread.
+            self.play(sound, after=lambda error: self.loop.call_soon_threadsafe(_tell, ended, error))
+        except Exception:
+            logger.exception("He couldn't say it in %s", self.channel)
+            _tell(begun, False)
+            return
+        _tell(begun, True)
+        if error := await ended:
+            logger.warning("What he said in %s broke off", self.channel, exc_info=error)
+
+    def _end(self) -> None:
+        """Nothing more is said here, and whoever waits for it is told."""
+        # Not twice: it may be ending the call itself, and has the server's door
+        # until it has.
+        if not self.over and self._talk is not asyncio.current_task():
+            self._talk.cancel()
+        self.over = True
+        while self._line:
+            _tell(self._line.popleft()[1], False)
+
+    def cleanup(self) -> None:
+        # However it ended: somebody may have shown him out.
+        self._end()
+        if self.guild.voice_client is self:     # the library's takes out whichever is there
+            super().cleanup()
 
     async def disconnect(self, *, force: bool = False) -> None:
         """Leave, and stop connecting. The library's own leaves what it has
@@ -57,6 +174,7 @@ class Call(discord.VoiceClient):
         takes him back in, and later ends whatever call he has by then. It is
         the library that calls this when a call takes too long, and as he
         stops."""
+        self._end()
         ours = self._connection     # with names of its own, which a newer one may change
         for under_way in (ours._connector, ours._runner):
             if under_way:
@@ -66,6 +184,11 @@ class Call(discord.VoiceClient):
         with contextlib.suppress(TimeoutError):
             async with asyncio.timeout(LEAVE_TIMEOUT_SEC):
                 await super().disconnect(force=force)
+
+
+def _tell(whoever: asyncio.Future, what) -> None:
+    if not whoever.done():
+        whoever.set_result(what)
 
 
 def refusal(channel, me, no_voice: str | None) -> str | None:
@@ -91,57 +214,67 @@ def refusal(channel, me, no_voice: str | None) -> str | None:
 async def join(channel) -> str:
     """Be in `channel`, from wherever in its server he is; what to say of it.
     Raises CannotJoin with why he isn't."""
+    async with _door(channel.guild):
+        return await _join(channel)
+
+
+async def _join(channel) -> str:
+    """That, by whoever has the server's door."""
     guild, clock = channel.guild, asyncio.get_running_loop().time
-    door = _doors.setdefault(guild.id, asyncio.Lock())
-    async with door:
-        until = clock() + JOIN_TIMEOUT_SEC
-        here, was = guild.voice_client, None
-        try:
-            if here is not None and here.is_connected():
-                was = here.channel.id
-                if was == channel.id:
-                    return f"I am already in {channel.name}, sir."
-                await here.move_to(channel, timeout=JOIN_TIMEOUT_SEC)
-                if _in(here, channel):
-                    # A move undoes it.
-                    await guild.change_voice_state(channel=channel, self_deaf=True)
-            else:
-                if here is not None:
-                    # One that lost its call: the library lets nobody in while
-                    # it is there.
-                    await here.disconnect(force=True)
-                # Deaf: he hears nobody, and his name in the channel says so.
-                here = await channel.connect(cls=Call, timeout=JOIN_TIMEOUT_SEC, self_deaf=True)
-        except asyncio.CancelledError:
-            if asyncio.current_task().cancelling():
-                raise                   # whoever asked is gone
-            # Not us: the call being made was stopped, by /leave, or by the
-            # library, to begin it again (somebody moved him meanwhile, or
-            # Discord gave him another server).
-            while (here := guild.voice_client) and not here.is_connected() and clock() < until:
-                await asyncio.sleep(LOOK_EVERY_SEC)
-            # The library's own time is up with ours, or a moment before it, as
-            # timers go: that is no answer, not an end.
-            if here is None and until - clock() > LOOK_EVERY_SEC:
-                raise CannotJoin(f"The call to {channel.name} was ended before I was through, sir.") from None
-            if here is None or not here.is_connected():
-                if here is not None:
-                    await here.disconnect(force=True)
-                raise CannotJoin(_unanswered(channel)) from None
-        except asyncio.TimeoutError as e:
-            raise CannotJoin(_unanswered(channel)) from e
-        except RuntimeError as e:
-            # The library's, for PyNaCl or davey that isn't installed.
-            raise CannotJoin("Voice channels need a part I was installed without. My log says which: "
-                             "`pip install -r requirements.txt`, or `pip install .`, puts it in.") from e
-        except discord.DiscordException as e:
-            raise CannotJoin(f"Discord would not have me in {channel.name}. My log has what it said.") from e
-        if _in(here, channel):
-            return f"Joined {channel.name}!"
-        if here.is_connected() and here.channel and here.channel.id != was:
-            raise CannotJoin(f"Somebody has put me in {here.channel.name} instead, sir.")
-        # A move it gave up on raises nothing.
-        raise CannotJoin(_unanswered(channel))
+    until = clock() + JOIN_TIMEOUT_SEC
+    here, was = guild.voice_client, None
+    try:
+        if here is not None and here.is_connected():
+            was = here.channel.id
+            here.stay()
+            if was == channel.id:
+                return f"I am already in {channel.name}, sir."
+            await here.move_to(channel, timeout=JOIN_TIMEOUT_SEC)
+            if _in(here, channel):
+                # A move undoes it.
+                await guild.change_voice_state(channel=channel, self_deaf=True)
+        else:
+            if here is not None:
+                # One that lost its call: the library lets nobody in while
+                # it is there.
+                await here.disconnect(force=True)
+            lost = _calls.get(guild.id)
+            if lost is not None and not lost.over:
+                # One the library has lost: once it had nothing to say, it
+                # would take him out of the call he has by then.
+                await lost.disconnect(force=True)
+            # Deaf: he hears nobody, and his name in the channel says so.
+            here = await channel.connect(cls=Call, timeout=JOIN_TIMEOUT_SEC, self_deaf=True)
+    except asyncio.CancelledError:
+        if asyncio.current_task().cancelling():
+            raise                   # whoever asked is gone
+        # Not us: the call being made was stopped, by /leave, or by the
+        # library, to begin it again (somebody moved him meanwhile, or
+        # Discord gave him another server).
+        while (here := guild.voice_client) and not here.is_connected() and clock() < until:
+            await asyncio.sleep(LOOK_EVERY_SEC)
+        # The library's own time is up with ours, or a moment before it, as
+        # timers go: that is no answer, not an end.
+        if here is None and until - clock() > LOOK_EVERY_SEC:
+            raise CannotJoin(f"The call to {channel.name} was ended before I was through, sir.") from None
+        if here is None or not here.is_connected():
+            if here is not None:
+                await here.disconnect(force=True)
+            raise CannotJoin(_unanswered(channel)) from None
+    except asyncio.TimeoutError as e:
+        raise CannotJoin(_unanswered(channel)) from e
+    except RuntimeError as e:
+        # The library's, for PyNaCl or davey that isn't installed.
+        raise CannotJoin("Voice channels need a part I was installed without. My log says which: "
+                         "`pip install -r requirements.txt`, or `pip install .`, puts it in.") from e
+    except discord.DiscordException as e:
+        raise CannotJoin(f"Discord would not have me in {channel.name}. My log has what it said.") from e
+    if _in(here, channel):
+        return f"Joined {channel.name}!"
+    if here.is_connected() and here.channel and here.channel.id != was:
+        raise CannotJoin(f"Somebody has put me in {here.channel.name} instead, sir.")
+    # A move it gave up on raises nothing.
+    raise CannotJoin(_unanswered(channel))
 
 
 def _in(call, channel) -> bool:
@@ -151,6 +284,40 @@ def _in(call, channel) -> bool:
 def _unanswered(channel) -> str:
     return (f"Discord did not put me through to {channel.name} within {JOIN_TIMEOUT_SEC:.0f} seconds. "
             "My log has what it said, if it said anything.")
+
+
+async def come(guild, channel) -> None:
+    """Be in the server's `channel`, or with None in whichever he is in, to
+    say something there. Raises CannotJoin with why he isn't. What he is given
+    before anything else is waited for, he says there."""
+    async with _door(guild):        # not while somebody else has him come or go
+        here = guild.voice_client
+        if here is not None and not here.over:
+            if channel is None or getattr(here.channel, "id", None) == channel.id:
+                # Or being called again: what he is given waits for that.
+                here.stay()
+                return
+            if here.busy:
+                raise NotNow(f"I am speaking in {here.channel.name} just now, sir.")
+        if channel is None:
+            raise NotNow("I am in no voice channel here, sir.")
+        if why := refusal(channel, guild.me, None):
+            raise NotNow(why)
+        await _join(channel)
+
+
+async def leave_if_alone(guild) -> None:
+    """Leave the server's voice channel if nobody else is in it but bots."""
+    async with _door(guild):        # not while he is on his way in
+        here = guild.voice_client
+        if here is None or here.channel is None:
+            return
+        there = [guild.get_member(i) for i in here.channel.voice_states]
+        # Somebody he doesn't know is taken for a person. With himself not
+        # there either, he is leaving already.
+        if guild.me in there and all(member and member.bot for member in there):
+            logger.info("Nobody is left in %s, so he leaves.", here.channel)
+            await here.disconnect(force=True)
 
 
 async def leave(guild) -> bool:

@@ -9,6 +9,7 @@ import importlib.util
 import io
 import pathlib
 import sys
+import threading
 import types
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -17,8 +18,8 @@ import discord
 
 import discord_voice
 import speech
-from discord_voice import CannotJoin, JOIN_TIMEOUT_SEC, NOT_THERE
-from tests.test_bot_commands import _fake_interaction, _make_cog
+from discord_voice import CannotJoin, JOIN_TIMEOUT_SEC, NOT_THERE, NotNow
+from tests.test_bot_commands import _fake_interaction, _make_cog, _voice
 
 ME = object()
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -34,6 +35,7 @@ class Channel:
     def __init__(self, id=1, guild=None, name="The Lounge", permissions=None, user_limit=0, members=()):
         self.id, self.name, self.user_limit, self.members = id, name, user_limit, list(members)
         self.guild = guild or types.SimpleNamespace(id=9, voice_client=None, me=ME, change_voice_state=AsyncMock())
+        self.voice_states = {}
         self._permissions = _permissions() if permissions is None else permissions
         self.asked = []
         self.refuses = None
@@ -63,6 +65,19 @@ class Call:
         self.channel, self.connected = channel, connected
         self.moves, self.moved = [], True
         self.left = []
+        self.over = self.busy = False
+        self.stays, self.given = 0, []
+        self.begins = True
+
+    def stay(self):
+        self.stays += 1
+
+    def say(self, sound):
+        """What was in line before it, and whether he begins it: at once here."""
+        self.given.append(sound)
+        begun = asyncio.get_running_loop().create_future()
+        begun.set_result(self.begins)
+        return len(self.given) - 1, begun
 
     def is_connected(self):
         return self.connected
@@ -203,6 +218,157 @@ class TestJoining(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(call.left, [True])
 
 
+class TestComingToSaySomething(unittest.IsolatedAsyncioTestCase):
+    """R26: /voice's own way in, which takes him from nobody."""
+
+    async def test_from_nowhere(self):
+        channel = Channel()
+        with self.assertRaisesRegex(NotNow, "I am in no voice channel here"):
+            await discord_voice.come(channel.guild, None)
+        await discord_voice.come(channel.guild, channel)
+        self.assertTrue(channel.guild.voice_client.is_connected())
+
+    async def test_he_is_there(self):
+        channel = Channel()
+        # Through, or being called again; and whoever asks is there or in none.
+        for connected, asked in ((True, channel), (False, channel), (True, None)):
+            here = channel.guild.voice_client = Call(channel, connected=connected)
+            await discord_voice.come(channel.guild, asked)
+            self.assertIs(channel.guild.voice_client, here)
+            self.assertEqual((channel.asked, here.left, here.stays), ([], [], 1))
+
+    async def test_he_is_leaving(self):
+        channel = Channel()
+        leaving = channel.guild.voice_client = Call(channel, connected=False)
+        leaving.over = True
+        with self.assertRaises(NotNow):
+            await discord_voice.come(channel.guild, None)
+        await discord_voice.come(channel.guild, channel)
+        self.assertIsNot(channel.guild.voice_client, leaving)
+        self.assertTrue(channel.guild.voice_client.is_connected())
+
+    async def test_he_is_somewhere_else(self):
+        den = Channel(id=2, name="The Den")
+        lounge = Channel(guild=den.guild)
+        here = den.guild.voice_client = Call(den)
+        here.busy = True
+        with self.assertRaisesRegex(NotNow, "I am speaking in The Den just now"):
+            await discord_voice.come(den.guild, lounge)
+        self.assertEqual(here.moves, [])
+        here.busy = False
+        await discord_voice.come(den.guild, lounge)
+        self.assertEqual((here.moves, here.stays), ([(1, JOIN_TIMEOUT_SEC)], 1))
+
+    async def test_two_ask_from_two_channels(self):
+        """On his way to one, he is still in the other by what the library
+        says: what is said to him then was for whoever is in the other."""
+        den = Channel(id=2, name="The Den")
+        lounge, guild, held = Channel(guild=den.guild), den.guild, asyncio.Event()
+        here = guild.voice_client = Call(lounge)
+        move_to = here.move_to
+
+        async def slowly(channel, **how):
+            await held.wait()
+            await move_to(channel, **how)
+        here.move_to = slowly
+
+        async def asks(channel):
+            await discord_voice.come(guild, channel)
+            here.busy = True        # without waiting for anything else first
+            return here.channel.name
+        first, second, anywhere = (asyncio.create_task(asks(channel)) for channel in (den, lounge, None))
+        await asyncio.sleep(0.02)
+        self.assertFalse(second.done() or anywhere.done())
+        held.set()
+        self.assertEqual(await first, "The Den")
+        with self.assertRaisesRegex(NotNow, "I am speaking in The Den just now"):
+            await second
+        self.assertEqual(await anywhere, "The Den")
+
+    async def test_he_may_not(self):
+        channel = Channel(permissions=_permissions(speak=False))
+        with self.assertRaisesRegex(NotNow, "Speak"):
+            await discord_voice.come(channel.guild, channel)
+        self.assertEqual(channel.asked, [])
+
+    async def test_he_tried(self):
+        channel = Channel()
+        channel.refuses = asyncio.TimeoutError()
+        with self.assertRaises(CannotJoin) as caught:
+            await discord_voice.come(channel.guild, channel)
+        self.assertNotIsInstance(caught.exception, NotNow)
+
+
+class TestLeftAlone(unittest.IsolatedAsyncioTestCase):
+    async def left(self, *there, known=True):
+        """Whether he leaves a channel these are in: himself (1), a bot (2),
+        people (3 and 4)."""
+        channel = Channel()
+        guild = channel.guild
+        guild.me = types.SimpleNamespace(id=1, bot=True)
+        guild.get_member = lambda i: types.SimpleNamespace(id=i, bot=i < 3) if known or i == 1 else None
+        channel.voice_states = dict.fromkeys(there)
+        call = guild.voice_client = Call(channel)
+        await discord_voice.leave_if_alone(guild)
+        return call.left == [True]
+
+    async def test_only_when_nobody_else_is_there(self):
+        self.assertTrue(await self.left(1))
+        self.assertTrue(await self.left(1, 2), "another bot is no company")
+        self.assertFalse(await self.left(1, 3))
+        self.assertFalse(await self.left(1, 2, 3, 4))
+        self.assertFalse(await self.left(1, 2, known=False), "somebody he can't tell is taken for a person")
+        self.assertFalse(await self.left(), "he is on his way out already")
+
+    async def test_in_no_channel(self):
+        guild = types.SimpleNamespace(id=9, voice_client=None)
+        await discord_voice.leave_if_alone(guild)
+        guild.voice_client = Call(None)     # nor in one he knows
+        await discord_voice.leave_if_alone(guild)
+        self.assertEqual(guild.voice_client.left, [])
+
+    async def test_whoever_had_him_come_leaves_meanwhile(self):
+        """He looks once he is in, not while he is let in: that would have
+        ended the call being made."""
+        channel = Channel()
+        guild = channel.guild
+        guild.me = types.SimpleNamespace(id=1, bot=True)
+        channel.permissions_for = lambda member: _permissions()
+        guild.get_member = lambda i: guild.me
+        channel.voice_states = {1: None}
+        held = asyncio.Event()
+
+        async def connect(**how):
+            guild.voice_client = Call(channel, connected=False)
+            await held.wait()
+            guild.voice_client.connected = True
+            return guild.voice_client
+        channel.connect = connect
+        joining = asyncio.create_task(discord_voice.join(channel))
+        await asyncio.sleep(0.01)
+        looking = asyncio.create_task(discord_voice.leave_if_alone(guild))
+        await asyncio.sleep(0.01)
+        self.assertEqual(guild.voice_client.left, [])
+        held.set()
+        self.assertEqual(await joining, "Joined The Lounge!")
+        await looking
+        self.assertIsNone(guild.voice_client)
+
+    async def test_he_looks_when_somebody_comes_or_goes(self):
+        cog = _make_cog()
+        self.assertIn(("on_voice_state_update", cog.on_voice_state_update), cog.get_listeners())
+        member = MagicMock()
+        lounge, den = (types.SimpleNamespace(channel=Channel(id=i)) for i in (1, 2))
+        nowhere = types.SimpleNamespace(channel=None)
+        with patch.object(discord_voice, "leave_if_alone", AsyncMock()) as looks:
+            await cog.on_voice_state_update(member, lounge, lounge)     # muted, say
+            looks.assert_not_awaited()
+            for before, after in ((lounge, den), (lounge, nowhere), (nowhere, den)):
+                await cog.on_voice_state_update(member, before, after)
+                looks.assert_awaited_once_with(member.guild)
+                looks.reset_mock()
+
+
 class Server:
     """Discord, as far as discord.py's own voice client asks it for anything:
     where he is, and a voice server to talk to."""
@@ -213,7 +379,7 @@ class Server:
         self.me = types.SimpleNamespace(voice=None)
         self.answers = True         # to being asked to put him somewhere
         user = types.SimpleNamespace(id=42)
-        client = types.SimpleNamespace(user=user)
+        client = types.SimpleNamespace(user=user, loop=asyncio.get_running_loop())
         client._connection = self.state = types.SimpleNamespace(
             loop=asyncio.get_running_loop(), user=user, _get_client=lambda: client,
             _get_voice_client=self.calls.get, _add_voice_client=self.calls.__setitem__,
@@ -246,6 +412,11 @@ class Server:
 
 
 class Room(discord.abc.Connectable):
+    user_limit = 0
+
+    def permissions_for(self, member):
+        return _permissions()
+
     def __init__(self, guild, id, name):
         self.guild, self.id, self.name, self._state = guild, id, name, guild.state
 
@@ -263,6 +434,9 @@ class Socket:
     def __init__(self):
         self.closed = asyncio.get_running_loop().create_future()
 
+    async def speak(self, state):
+        pass
+
     async def close(self, code=1000):
         if not self.closed.done():
             self.closed.set_result(code)
@@ -272,9 +446,8 @@ class Socket:
         raise discord.ConnectionClosed(types.SimpleNamespace(close_code=code), shard_id=None, code=code)
 
 
-class TestTheLibrarysOwnCall(unittest.IsolatedAsyncioTestCase):
-    """What a call of discord.py's really does while it is made, moved and
-    ended: it is the one that retries, waits and starts over."""
+class LibraryCase(unittest.IsolatedAsyncioTestCase):
+    """A call of discord.py's own, to no Discord."""
 
     def setUp(self):
         self.arrives = None     # what Discord does as he reaches a voice server
@@ -305,6 +478,7 @@ class TestTheLibrarysOwnCall(unittest.IsolatedAsyncioTestCase):
                         patch.object(discord_voice, "LOOK_EVERY_SEC", 0.02)):
             patched.start()
             self.addCleanup(patched.stop)
+        self.addCleanup(discord_voice._calls.clear)     # each has a server 9
 
     async def timed(self, doing):
         clock = asyncio.get_running_loop().time
@@ -318,6 +492,11 @@ class TestTheLibrarysOwnCall(unittest.IsolatedAsyncioTestCase):
             while not true():
                 await asyncio.sleep(0.005)
 
+
+class TestTheLibrarysOwnCall(LibraryCase):
+    """What a call of discord.py's really does while it is made, moved and
+    ended: it is the one that retries, waits and starts over."""
+
     async def test_in_across_and_out(self):
         server = Server()
         self.assertEqual(await discord_voice.join(server.channels[1]), "Joined The Lounge!")
@@ -329,6 +508,49 @@ class TestTheLibrarysOwnCall(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await discord_voice.leave(server))
         self.assertEqual((server.voice_client, server.asked[-1]), (None, (None, False)))
         self.assertEqual(await discord_voice.join(server.channels[1]), "Joined The Lounge!", "and in again")
+        await discord_voice.leave(server)
+
+    async def test_a_call_the_library_forgot(self):
+        """As it does when Discord has it begin anew. It ended none of them,
+        and Discord gives him one in a server: the old one's end would be the
+        new one's."""
+        server = Server()
+        await discord_voice.join(server.channels[1])
+        forgotten = server.voice_client
+        server.calls.clear()
+        self.assertEqual(await discord_voice.join(server.channels[1]), "Joined The Lounge!")
+        self.assertTrue(forgotten.over)
+        self.assertTrue(server.voice_client.is_connected())
+        self.assertIsNot(server.voice_client, forgotten)
+        self.assertEqual(server.asked, [(1, True), (None, False), (1, True)])
+        # Once.
+        await discord_voice.leave(server)
+        await discord_voice.join(server.channels[1])
+        self.assertEqual(server.asked[3:], [(None, False), (1, True)])
+        await discord_voice.leave(server)
+
+    async def test_shown_out_as_a_lost_call_is_being_replaced(self):
+        """The old one's end, coming late, isn't the new one's. Discord says
+        nothing of one it had put out already."""
+        server = Server()
+        await discord_voice.join(server.channels[1])
+        lost = server.voice_client
+        lost._connection.state = LOST
+        puts_him_in = server.puts_him_in
+
+        async def says_nothing_of_leaving(channel, *how):
+            if channel is not None:
+                await puts_him_in(channel, *how)
+        server.puts_him_in = says_nothing_of_leaving
+        with patch.object(discord_voice, "LEAVE_TIMEOUT_SEC", 0.4):
+            joining = asyncio.create_task(discord_voice.join(server.channels[1]))
+            await asyncio.sleep(0.2)
+            leaving = asyncio.create_task(discord_voice.leave(server))
+            self.assertEqual(await joining, "Joined The Lounge!")
+            self.assertFalse(leaving.done())
+            await leaving
+        self.assertIsNot(server.voice_client, lost)
+        self.assertTrue(server.voice_client and server.voice_client.is_connected())
         await discord_voice.leave(server)
 
     async def test_no_answer_is_told_when_it_was_said_to_be(self):
@@ -440,6 +662,307 @@ class TestTheLibrarysOwnCall(unittest.IsolatedAsyncioTestCase):
         await discord_voice.leave(server)
 
 
+class Sound(discord.AudioSource):
+    """So many packets of it, already Opus."""
+
+    def __init__(self, packets=1):
+        self.left = packets
+
+    def is_opus(self):
+        return True
+
+    def read(self):
+        self.left -= 1
+        return b"a packet" if self.left >= 0 else b""
+
+
+LOST = discord.voice_state.ConnectionFlowState.disconnected
+THROUGH = discord.voice_state.ConnectionFlowState.connected
+
+
+class Clock:
+    """The loop, with a clock that can be put forward."""
+
+    def __init__(self):
+        self.loop, self.ahead = asyncio.get_running_loop(), 0.0
+
+    def time(self):
+        return self.loop.time() + self.ahead
+
+    def __getattr__(self, name):
+        return getattr(self.loop, name)
+
+
+class TestHeSpeaksInTurn(LibraryCase):
+    """R26, in the library's own call. What plays a sound is ours but in the
+    last of these."""
+
+    async def asyncSetUp(self):
+        self.keys = True
+        self.playing, self.played, self.breaks = None, [], None
+        test = self
+
+        def play(call, sound, *, after):
+            if test.breaks:
+                raise test.breaks
+            test.assertIsNone(test.playing, "one at a time")
+            test.playing = sound
+            test.played.append(sound)
+            test.after = after
+        for patched in (patch.object(discord.voice_state.VoiceConnectionState, "can_encrypt", property(lambda _: test.keys)),
+                        patch.object(discord_voice.Call, "play", play),
+                        patch.object(discord_voice, "LOOK_EVERY_SEC", 0.005)):
+            patched.start()
+            self.addCleanup(patched.stop)
+        self.server = Server()
+        self.clock = self.server.state.loop = Clock()
+        await self.joins()
+        self.addAsyncCleanup(discord_voice.leave, self.server)
+
+    async def joins(self):
+        """And has been there a while."""
+        await discord_voice.join(self.server.channels[1])
+        self.call = self.server.voice_client
+        await self.later(0)
+        await self.later(discord_voice.SETTLE_SEC)
+
+    async def later(self, seconds):
+        """That much later, and he has looked since."""
+        self.clock.ahead += seconds
+        await asyncio.sleep(0.05)
+
+    def ends(self, error=None):
+        """As the library says it: from a thread of its own."""
+        self.playing = None
+        threading.Thread(target=self.after, args=(error,)).start()
+
+    async def says(self, sound):
+        await self.until(lambda: self.playing is sound)
+
+    async def told(self, begun):
+        return await asyncio.wait_for(begun, 5)
+
+    async def test_one_after_another(self):
+        self.assertFalse(self.call.busy)
+        given = [self.call.say(sound) for sound in ("one", "two", "three")]
+        self.assertEqual([before for before, _ in given], [0, 1, 2])
+        self.assertTrue(self.call.busy)
+        for sound, (_, begun) in zip(("one", "two", "three"), given, strict=True):
+            await self.says(sound)
+            self.assertIs(await self.told(begun), True)
+            await self.later(0)
+            self.assertEqual([b.done() for _, b in given], [n < len(self.played) for n in range(3)])
+            self.ends()
+        await self.until(lambda: not self.call.busy)
+        self.assertEqual(self.call.say("four")[0], 0)
+        await self.says("four")
+
+    async def test_not_the_moment_he_is_there(self):
+        """Nobody heard that, though the library sent it encrypted and all."""
+        async def goes_elsewhere():
+            await discord_voice.join(self.server.channels[2])
+
+        async def is_put_elsewhere():
+            self.call.channel = self.server.channels[1]     # by Discord, and no more than that
+
+        async def is_called_again():
+            self.call._connection.state = LOST
+            await self.later(0)
+            self.call._connection.state = THROUGH
+
+        async def has_no_keys():
+            self.keys = False
+            await self.later(0)
+            self.keys = True
+
+        async def is_given_another_server():
+            before = self.call.ws
+            await self.server.gives_him("b.example")
+            await self.until(lambda: self.call.ws is not before and self.call.is_connected())
+        for happens, as_he_speaks in ((goes_elsewhere, False), (is_put_elsewhere, False), (is_called_again, False),
+                                      (has_no_keys, False), (is_given_another_server, False),
+                                      (is_given_another_server, True)):
+            with self.subTest(happens.__name__, as_he_speaks=as_he_speaks):
+                self.call.say("one")
+                await self.says("one")      # where he has been a while, at once
+                if as_he_speaks:
+                    await happens()
+                self.ends()
+                await self.until(lambda: not self.call.busy)
+                if not as_he_speaks:
+                    await happens()
+                await self.later(0)
+                self.call.say("two")
+                await self.later(3)
+                self.assertIsNone(self.playing)
+                await self.later(2.1)
+                await self.says("two")
+                self.ends()
+
+    async def test_what_nobody_would_hear_isnt_said(self):
+        self.call.say("heard")
+        await self.says("heard")
+        self.ends()
+        self.keys = False
+        await self.later(100)
+        one, two = (self.call.say(sound)[1] for sound in ("one", "two"))
+        await self.later(0)
+        await self.later(JOIN_TIMEOUT_SEC - 3)
+        self.assertFalse(one.done())
+        with self.assertLogs(discord_voice.logger, "WARNING"):
+            await self.later(3.1)
+        self.assertIs(await self.told(one), False)
+        self.assertFalse(two.done(), "it has a time of its own")
+        self.keys = True
+        await self.later(5.1)
+        await self.says("two")
+        self.assertIs(await self.told(two), True)
+
+    async def test_a_lost_call_nobody_makes_again(self):
+        """The library doesn't, when it can't reach the server: with it there
+        he would be in the channel, and mute, for as long as somebody asks."""
+        self.call._connection.state = LOST
+        begun = [self.call.say(sound)[1] for sound in ("one", "two")]
+        await self.later(0)
+        with self.assertLogs(discord_voice.logger, "WARNING"):
+            await self.later(JOIN_TIMEOUT_SEC + 0.1)
+        self.assertEqual([await self.told(b) for b in begun], [False, False])
+        await self.until(self.call._talk.done)
+        self.assertIsNone(self.server.voice_client)
+        await discord_voice.come(self.server, self.server.channels[1])
+        self.assertTrue(self.server.voice_client.is_connected())
+
+    async def test_what_he_hadnt_begun_when_it_ended(self):
+        async def shown_out():
+            await self.server.puts_him_in(None)
+        for ends in (lambda: discord_voice.leave(self.server), shown_out):
+            with self.subTest(ends):
+                await self.joins()
+                self.playing, call = None, self.call
+                begun = [call.say(sound)[1] for sound in ("one", "two", "three")]
+                await self.says("one")
+                await ends()
+                self.assertEqual([await self.told(b) for b in begun], [True, False, False])
+                self.assertEqual((call.over, call.busy), (True, False))
+                before, late = call.say("four")
+                self.assertEqual((before, await self.told(late)), (0, False))
+                await self.until(call._talk.done)
+                self.assertIsNone(self.server.voice_client)
+
+    async def test_whoever_asked_is_told_as_he_is_shown_out(self):
+        """Not once Discord has said he is gone, which may take its time."""
+        self.keys = False
+        begun = self.call.say("one")[1]
+        self.server.answers = False
+        with patch.object(discord_voice, "LEAVE_TIMEOUT_SEC", 60):
+            leaving = asyncio.create_task(discord_voice.leave(self.server))
+            self.assertIs(await self.told(begun), False)
+            self.assertFalse(leaving.done())
+            self.assertTrue(self.call.over)
+            leaving.cancel()
+
+    async def test_one_that_goes_wrong_isnt_the_last(self):
+        self.breaks = discord.ClientException("Not connected to voice.")
+        with self.assertLogs(discord_voice.logger, "ERROR") as log:
+            self.assertIs(await self.told(self.call.say("one")[1]), False)
+        self.assertIn("Not connected to voice.", log.output[0])
+        self.breaks = None
+        two, three = (self.call.say(sound)[1] for sound in ("two", "three"))
+        await self.says("two")
+        with self.assertLogs(discord_voice.logger, "WARNING") as log:
+            self.ends(OSError("the sound card is on fire"))
+            await self.says("three")
+        self.assertIn("on fire", log.output[0])
+        self.assertEqual([await self.told(b) for b in (two, three)], [True, True])
+
+    async def test_somebody_who_no_longer_waits(self):
+        self.call.say("one")[1].cancel()
+        self.call.say("two")
+        await self.says("one")
+        self.ends()
+        await self.says("two")
+
+    async def test_he_leaves_when_there_is_nothing_to_say(self):
+        self.call.say("one")
+        await self.says("one")
+        await self.later(400)       # a long one
+        self.ends()
+        await self.until(lambda: not self.call.busy)
+        await self.later(297)
+        self.assertFalse(self.call.over)
+        await discord_voice.join(self.server.channels[1])       # "I am already in"
+        await self.later(297)
+        self.assertFalse(self.call.over)
+        await self.later(3.1)
+        await self.until(lambda: self.server.voice_client is None)
+        self.assertEqual(self.server.asked[-1], (None, False))
+        await self.until(self.call._talk.done)
+        self.assertIsNone(self.call._talk.exception())
+
+    async def test_but_not_from_under_somebody(self):
+        """Whoever has him stay just then holds the door."""
+        async with discord_voice._door(self.server):
+            await self.later(301)
+            self.call.stay()
+        await self.later(0)
+        self.assertFalse(self.call.over)
+        async with discord_voice._door(self.server):
+            await self.later(301)
+            self.call.say("one")
+        await self.says("one")
+        self.assertFalse(self.call.over)
+
+    def test_nothing_of_the_librarys_goes_by_these_names(self):
+        ours = {name for name in vars(discord_voice.Call) if not name.startswith("__")} - {"disconnect", "cleanup", "play"}
+        self.assertEqual({name for name in ours if hasattr(discord.VoiceClient, name)}, set())
+        plain = discord.VoiceClient(self.server.state._get_client(), self.server.channels[1])
+        self.assertEqual({"over", "_line", "_last", "_talk"} & set(vars(plain)), set())
+
+    async def test_with_the_librarys_own_player(self):
+        sent = []
+        with patch.object(discord_voice.Call, "play", discord.VoiceClient.play), \
+                patch.object(discord_voice.Call, "send_audio_packet", lambda call, data, encode: sent.append((data, encode))):
+            begun = [self.call.say(Sound(packets))[1] for packets in (2, 1)]
+            self.assertEqual([await self.told(b) for b in begun], [True, True])
+            await self.until(lambda: not self.call.busy)
+        self.assertEqual(sent.count((b"a packet", False)), 3)
+
+    async def test_he_has_the_door_until_he_is_out(self):
+        """/leave comes as he ends a lost call: whoever has him come next has
+        to wait until that is over."""
+        self.call._connection.state = LOST
+        self.call.say("one")
+        await self.later(0)
+        self.server.answers = False
+        with patch.object(discord_voice, "LEAVE_TIMEOUT_SEC", 0.5), self.assertLogs(discord_voice.logger, "WARNING"):
+            await self.later(JOIN_TIMEOUT_SEC + 0.1)
+            self.assertTrue(discord_voice._door(self.server).locked())
+            leaving = asyncio.create_task(discord_voice.leave(self.server))
+            await asyncio.sleep(0.05)
+            self.assertTrue(discord_voice._door(self.server).locked())
+            await self.until(self.call._talk.done)
+            await leaving
+        self.assertFalse(discord_voice._door(self.server).locked())
+        self.assertIsNone(self.server.voice_client)
+
+    async def test_after_a_call_that_was_lost_as_he_spoke(self):
+        """The library's player gives up on that sound without saying it has
+        ended, and then plays no other: "Already playing audio."."""
+        with patch.object(discord_voice.Call, "play", discord.VoiceClient.play), \
+                patch.object(discord_voice.Call, "send_audio_packet", MagicMock()):
+            self.assertIs(await self.told(self.call.say(Sound(10**6))[1]), True)
+            self.call._connection.timeout = 0.05        # it waits as long to be called again
+            self.call._connection.state = LOST
+            await self.until(lambda: not self.call.busy)
+            self.call._connection.state = THROUGH
+            self.assertTrue(self.call.is_playing())
+            begun = self.call.say(Sound())[1]
+            await self.later(0)
+            await self.later(5.1)
+            self.assertIs(await self.told(begun), True)
+            await self.until(lambda: not self.call.busy)
+
+
 class TestTheCommands(unittest.IsolatedAsyncioTestCase):
     def asked_in(self, channel):
         interaction = _fake_interaction("someone")
@@ -514,6 +1037,140 @@ class TestTheCommands(unittest.IsolatedAsyncioTestCase):
         interaction.followup.send.assert_awaited_once_with("Disconnected.")
         self.assertIsNone(channel.guild.voice_client)
 
+    async def voice(self, interaction, reply="Good evening, sir.", meanwhile=None, edit=None):
+        """/voice; `meanwhile` happens while he thinks of his answer."""
+        fritz = _make_cog()
+        interaction.followup.send = AsyncMock(return_value=MagicMock(edit=AsyncMock(side_effect=edit)))
+        self.answer = interaction.followup.send.return_value
+
+        def thinks(*_, **__):
+            if meanwhile:
+                asyncio.run_coroutine_threadsafe(meanwhile(), loop).result(5)
+            if isinstance(reply, Exception):
+                raise reply
+            return {"text": reply}
+        loop = asyncio.get_running_loop()
+        with patch("bot_commands.ask_stuff", thinks), _voice(), \
+                patch("bot_commands.voice_message.ogg_opus", return_value=b"OggS"), \
+                patch("bot_commands.voice_message.send", AsyncMock()) as self.sent:
+            await fritz.voice_slash.callback(fritz, interaction, message="say this")
+        return [call.args[0] for call in interaction.followup.send.await_args_list]
+
+    def slowly(self, connect):
+        async def connects(**how):
+            await asyncio.sleep(0.2)
+            return await connect(**how)
+        return connects
+
+    async def test_voice_comes_to_whoever_asks(self):
+        """While he thinks: he isn't heard the moment he is there."""
+        channel = Channel()
+
+        async def there():
+            async with asyncio.timeout(5):
+                while not (channel.guild.voice_client and channel.guild.voice_client.is_connected()):
+                    await asyncio.sleep(0)
+        self.assertEqual(await self.voice(self.asked_in(channel), meanwhile=there), ["Playing voice for: 'say this'"])
+        [sound] = channel.guild.voice_client.given
+        self.assertEqual(len(sound.read()), 3840)
+        self.sent.assert_not_awaited()
+
+    async def test_voice_says_what_is_before_it(self):
+        channel = Channel()
+        said = []
+        for _ in range(3):
+            said += await self.voice(self.asked_in(channel))
+        self.assertEqual(said, ["Playing voice for: 'say this'", "Playing voice for: 'say this', after the one before it",
+                                "Playing voice for: 'say this', after the 2 before it"])
+        self.assertEqual(len(channel.asked), 1)
+
+    async def test_voice_from_somebody_in_no_channel(self):
+        """He says it where he is, as before."""
+        channel = Channel()
+        await discord_voice.join(channel)
+        interaction = self.asked_in(channel)
+        interaction.user.voice = None
+        self.assertEqual(await self.voice(interaction), ["Playing voice for: 'say this'"])
+        self.assertEqual(len(channel.guild.voice_client.given), 1)
+        # But he isn't had back into one he is just leaving.
+        channel.guild.voice_client.over = True
+        self.assertEqual(await self.voice(interaction), ["I am in no voice channel here, sir. I send it instead."])
+        self.assertEqual(len(channel.asked), 1)
+        self.sent.assert_awaited_once()
+
+    async def test_voice_follows_them(self):
+        """They went to another channel while he thought."""
+        lounge = Channel()
+        den = Channel(id=2, name="The Den", guild=lounge.guild)
+        interaction = self.asked_in(lounge)
+
+        async def moves():
+            interaction.user.voice = types.SimpleNamespace(channel=den)
+        await self.voice(interaction, meanwhile=moves)
+        call = lounge.guild.voice_client
+        self.assertEqual((call.channel.name, len(call.given)), ("The Den", 1))
+
+    async def test_what_was_in_the_way_as_they_asked_may_be_gone(self):
+        lounge = Channel()
+        den = Channel(id=2, name="The Den", guild=lounge.guild)
+        interaction = self.asked_in(lounge)
+        await discord_voice.join(den)
+        call = lounge.guild.voice_client
+        call.busy = True
+
+        async def falls_silent():
+            await asyncio.sleep(0.05)
+            call.busy = False
+        self.assertEqual(await self.voice(interaction, meanwhile=falls_silent), ["Playing voice for: 'say this'"])
+        self.assertEqual((call.channel.name, len(call.given)), ("The Lounge", 1))
+        # Or they come into one themselves.
+        await discord_voice.leave(lounge.guild)
+        interaction = self.asked_in(lounge)
+        interaction.user.voice = None
+
+        async def comes_in():
+            await asyncio.sleep(0.05)
+            interaction.user.voice = types.SimpleNamespace(channel=lounge)
+        self.assertEqual(await self.voice(interaction, meanwhile=comes_in), ["Playing voice for: 'say this'"])
+
+    async def test_voice_sends_what_it_cant_say_there(self):
+        for how, says in ((lambda c: setattr(c, "_permissions", _permissions(connect=False)), "my role lacks *Connect* there"),
+                          (lambda c: setattr(c, "refuses", asyncio.TimeoutError()), "within 20 seconds"),
+                          (lambda c: setattr(c, "refuses", ZeroDivisionError("?")), "The channel declined my company")):
+            with self.subTest(says):
+                channel = Channel()
+                how(channel)
+                with patch("bot_commands.METRICS.record_error") as counted, \
+                        self.assertLogs("bot_commands", "WARNING") if channel.refuses else contextlib.nullcontext():
+                    [said] = await self.voice(self.asked_in(channel))
+                self.assertIn(says, said)
+                self.assertTrue(said.endswith(" I send it instead."), said)
+                self.assertEqual(len(channel.asked), bool(channel.refuses), "he tries it once")
+                self.assertEqual([c.args for c in counted.call_args_list],
+                                 [("discord_commands.voice.join", channel.refuses)] if channel.refuses else [])
+                self.assertIs(self.sent.await_args.args[3], self.answer)
+
+    async def test_voice_sends_what_he_didnt_get_to_say(self):
+        channel = Channel()
+        await discord_voice.join(channel)
+        channel.guild.voice_client.begins = False
+        for gone in (None, discord.NotFound(MagicMock(status=404, reason="Not Found"), "Unknown Message")):
+            self.assertEqual(len(await self.voice(self.asked_in(channel), edit=gone)), 1)
+            self.assertIn("could not say it in the channel", self.answer.edit.await_args.kwargs["content"])
+            self.sent.assert_awaited_once()
+            self.assertIs(self.sent.await_args.args[3], self.answer)
+
+    async def test_voice_with_nothing_to_say_leaves_nobody_waiting(self):
+        """He is on his way in when it turns out there is nothing to say."""
+        for reply in ("\U0001f642", RuntimeError("no model")):
+            channel = Channel()
+            channel.connect = self.slowly(channel.connect)
+            with contextlib.nullcontext() if isinstance(reply, str) else self.assertLogs("bot_adapters", "ERROR"), \
+                    patch("bot_commands.speech.say", return_value=None):
+                await self.voice(self.asked_in(channel), reply=reply)
+            self.assertTrue(channel.guild.voice_client.is_connected())
+            self.assertEqual(channel.guild.voice_client.given, [])
+
     async def test_health_says_whether_he_would_be_heard(self):
         cog = _make_cog()
         for voice in (None, MagicMock()):
@@ -584,8 +1241,8 @@ class TestTheTry(unittest.IsolatedAsyncioTestCase):
     async def test_he_is_there_a_while_before_the_first_note(self):
         """Played as he came in, nobody heard them, and it said all was well."""
         await self.play()
-        self.assertEqual(self.waited[-1], self.script.SETTLE_SEC)
-        self.assertGreaterEqual(self.script.SETTLE_SEC, 5)
+        self.assertEqual(self.waited[-1], discord_voice.SETTLE_SEC)
+        self.assertGreaterEqual(discord_voice.SETTLE_SEC, 5)
 
     async def test_what_went_unencrypted_is_counted(self):
         self.assertIn("(90 encrypted, 3 not)", (await self.play(failures=3))[1])
