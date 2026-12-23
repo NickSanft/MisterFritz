@@ -8,7 +8,7 @@ import { DEFAULTS, type Place, type WidgetName } from "../../wallpaper/widgets/l
 import type { CardStates, LayoutView } from "../api";
 import { sizeAt } from "../layoutEdit";
 import { CARD_NAMES } from "../cardStates";
-import { DRAG_AFTER_PX, Layout, PLACE_STEP, SAVE_AFTER_MS, SCALE_STEP, STATES_EVERY_MS, tenths } from "./Layout";
+import { DRAG_AFTER_PX, Layout, PLACE_STEP, RUN_MS, SAVE_AFTER_MS, SCALE_STEP, STATES_EVERY_MS, UNDO_MAX, tenths } from "./Layout";
 import { waits } from "../waits";
 
 type Saved = Partial<Record<WidgetName, Place>> | null;
@@ -56,9 +56,11 @@ function setup(init: {
   return { ...r, copy, chip, asked, setSaved, setView, setSceneOn, setStates, setOnline };
 }
 
-/** A pointer event as Chromium sends one (jsdom has no PointerEvent). */
-function pointer(type: string, at: { x: number; y: number }, button = 0, id = 7): MouseEvent {
-  const e = new MouseEvent(type, { clientX: at.x, clientY: at.y, button, bubbles: true, cancelable: true });
+/** A pointer event as Chromium sends one (jsdom has no PointerEvent), with
+ * Alt held but where `free` is false: a card goes where the pointer has it,
+ * and on no line. */
+function pointer(type: string, at: { x: number; y: number }, button = 0, id = 7, free = true): MouseEvent {
+  const e = new MouseEvent(type, { clientX: at.x, clientY: at.y, button, altKey: free, bubbles: true, cancelable: true });
   Object.defineProperty(e, "pointerId", { value: id });
   return e;
 }
@@ -110,7 +112,7 @@ describe("Settings › Layout", () => {
     expect(t.chip("weather").style.width).toBe(`${sizeAt("weather", { ...(sample as LayoutView), sizes: {} }).w}%`);
     // The copy is the primary monitor's work area's shape.
     expect(t.copy.style.aspectRatio).toBe(String(aspect));
-    expect(t.chip("desk").getAttribute("aria-label")).toBe("His desk: 40% across, 12.5% down");
+    expect(t.chip("desk").getAttribute("aria-label")).toBe("His desk: 40% across, 12.5% down, over another card");
     // The clock is chosen to begin with.
     expect(t.chip("clock").getAttribute("aria-pressed")).toBe("true");
     expect(t.chip("desk").getAttribute("aria-pressed")).toBe("false");
@@ -760,6 +762,309 @@ describe("Settings › Layout", () => {
     expect(said()).toBe("He is without his brain. The cards keep what he last said, and say when that was.");
     t.setSceneOn(false);
     expect(said(), "no cards to say it of").toBeNull();
+  });
+
+  describe("lining up, overlaps and undoing (plan 22, R27)", () => {
+    const line = (t: ReturnType<typeof setup>, way: "across" | "down") => t.copy.querySelector<HTMLElement>(`.layout-line.${way}`);
+    const over = (t: ReturnType<typeof setup>) => t.container.querySelector(".layout-over")!.textContent;
+    const button = (t: ReturnType<typeof setup>, name: string) => t.getByRole("button", { name });
+    const undo = "Undo the last change";
+    const were = "Back to how they were";
+    /** The settings as each save so far leaves them, answered. */
+    const saveAll = async (t: ReturnType<typeof setup>, saved: Partial<Record<WidgetName, Place>> = {}) => {
+      const now = { ...saved };
+      for (let i = 0; i < t.asked.length; i++) {
+        const { name, place, answer } = t.asked[i]!;
+        if (place) now[name] = place;
+        else delete now[name];
+        t.setSaved({ ...now });
+        answer(true);
+        await settle();
+      }
+      return now;
+    };
+    const drag = (t: ReturnType<typeof setup>, name: WidgetName, from: [number, number], to: [number, number][], free = true) => {
+      const chip = t.chip(name);
+      chip.dispatchEvent(pointer("pointerdown", onCopy(...from), 0, 7, free));
+      for (const p of to) chip.dispatchEvent(pointer("pointermove", onCopy(...p), 0, 7, free));
+      return () => chip.dispatchEvent(pointer("pointerup", onCopy(...to.at(-1)!), 0, 7, free));
+    };
+
+    it("puts a dragged card on the line its edge is near, and shows the line until it is let go", () => {
+      const t = setup({ saved: { desk: { x: 50, y: 60, scale: 1 } } });
+      // The clock's corner to within six of the copy's 400 pixels of his desk's.
+      const done = drag(t, "clock", [3, 3], [[49.2, 33]], false);
+      expect(at(t.chip("clock"))).toMatchObject({ left: "50%", top: "33%" });
+      expect(line(t, "across")!.style.left).toBe("50%");
+      expect(line(t, "across")!.getAttribute("aria-hidden")).toBe("true");
+      expect(line(t, "down")).toBeNull();
+      // Alt lets go of the line, as it is held.
+      t.chip("clock").dispatchEvent(pointer("pointermove", onCopy(49.2, 33)));
+      expect(at(t.chip("clock")).left).toBe("49.2%");
+      expect(line(t, "across")).toBeNull();
+      t.chip("clock").dispatchEvent(pointer("pointermove", onCopy(49.2, 33), 0, 7, false));
+      expect(line(t, "across")).not.toBeNull();
+      done();
+      expect(line(t, "across")).toBeNull();
+      expect(t.asked.map((a) => a.place)).toEqual([{ x: 50, y: 33, scale: 1 }]);
+    });
+
+    it("keeps Alt, let go of after a drag, from opening the window's menu, and leaves it alone else", () => {
+      const t = setup();
+      const alt = () => fireEvent.keyUp(t.chip("clock"), { key: "Alt" });
+      expect(alt(), "not taken").toBe(true);
+      drag(t, "clock", [3, 3], [[40, 40]])();
+      expect(fireEvent.keyUp(t.chip("clock"), { key: "Shift" })).toBe(true);
+      expect(alt()).toBe(false);
+      expect(alt()).toBe(true);
+      // And after a step by the keys, on a chip or a slider.
+      for (const el of [t.chip("clock"), t.getByRole("slider", { name: "How far across the clock sits" })]) {
+        fireEvent.keyDown(el, { key: "ArrowRight", altKey: true });
+        expect(alt()).toBe(false);
+      }
+      fireEvent.keyDown(t.chip("clock"), { key: "ArrowRight" });
+      expect(alt()).toBe(true);
+    });
+
+    it("moves a card by tenths with Alt and the arrow keys, on its chip and its sliders", () => {
+      const t = setup();
+      fireEvent.keyDown(t.chip("clock"), { key: "ArrowRight", altKey: true });
+      expect(at(t.chip("clock")).left).toBe("3.1%");
+      fireEvent.keyDown(t.getByRole("slider", { name: "How far down the clock sits" }), { key: "ArrowDown", altKey: true });
+      expect(at(t.chip("clock")).top).toBe("2.9%");
+    });
+
+    it("marks the cards over one another and names them, but for one the scene doesn't draw", () => {
+      const t = setup();
+      expect(over(t)).toBe("");
+      expect(t.container.querySelector(".layout-chip.over")).toBeNull();
+      t.setSaved({ clock: { x: 31, y: 4, scale: 1 } });
+      expect(over(t)).toBe("The clock and your agenda lie over one another.");
+      expect([...t.container.querySelectorAll<HTMLElement>(".layout-chip.over")].map((c) => c.dataset.widget)).toEqual(["clock", "agenda"]);
+      expect(t.chip("agenda").getAttribute("aria-label")).toBe("Agenda: 30% across, 3% down, over another card");
+      t.setSaved({ clock: { x: 31, y: 4, scale: 1 }, desk: { x: 31, y: 4, scale: 1 } });
+      expect(over(t)).toBe("The clock, his desk and your agenda lie over one another.");
+      // The brain feeds this desk no agenda: there is no card there.
+      const states = (fed: string[] | null): CardStates => ({ fed, heard: {} });
+      t.setSaved({ clock: { x: 31, y: 4, scale: 1 } });
+      t.setStates(states(["clock", "weather", "desk"]));
+      expect(over(t)).toBe("");
+      t.setStates(states(null));
+      expect(over(t), "not said yet").not.toBe("");
+      // Without his brain, the cards are those it last said.
+      t.setOnline(false);
+      t.setStates(states([]));
+      expect(over(t), "nothing known of them").not.toBe("");
+      const at = performance.now();
+      t.setStates({ fed: [], heard: { clock: { ttlS: 0, at }, desk: { ttlS: 0, at } } });
+      expect(over(t)).toBe("");
+      t.setStates({ fed: [], heard: { clock: { ttlS: 0, at }, agenda: { ttlS: 0, at } } });
+      expect(over(t)).toBe("The clock and your agenda lie over one another.");
+    });
+
+    it("undoes a whole drag at once, with Ctrl+Z or its button", async () => {
+      const t = setup({ saved: { desk: { x: 60, y: 40.25, scale: 1 } } });
+      expect(waits(button(t, undo))).toBe(true);
+      expect(waits(button(t, were))).toBe(true);
+      expect(t.getByText("None to take back.")).toBeTruthy();
+      const done = drag(t, "desk", [61, 41], [[50, 30], [45, 25], [20, 20]]);
+      // Not while it is dragged.
+      fireEvent.keyDown(t.chip("desk"), { key: "z", ctrlKey: true });
+      expect(at(t.chip("desk")).left).not.toBe("60%");
+      done();
+      let saved = await saveAll(t, { desk: { x: 60, y: 40.25, scale: 1 } });
+      expect(waits(button(t, undo))).toBe(false);
+      // Other chords are nobody's, and Z alone.
+      for (const more of [{}, { ctrlKey: true, shiftKey: true }, { ctrlKey: true, altKey: true }]) {
+        expect(fireEvent.keyDown(t.chip("desk"), { key: "z", ...more })).toBe(true);
+      }
+      t.asked.length = 0;
+      // Wherever in the section the focus is, the key taken.
+      expect(fireEvent.keyDown(t.getByRole("slider", { name: "Size of his desk" }), { key: "Z", ctrlKey: true })).toBe(false);
+      // As it was saved, not as the copy rounds it.
+      expect(t.asked.map((a) => [a.name, a.place])).toEqual([["desk", { x: 60, y: 40.25, scale: 1 }]]);
+      expect(t.getByRole("status").textContent).toBe("Undone: his desk, now 60% across, 40.3% down.");
+      saved = await saveAll(t, saved);
+      expect(saved.desk).toEqual({ x: 60, y: 40.25, scale: 1 });
+      expect(waits(button(t, undo))).toBe(true);
+      // Nothing left: nothing asked.
+      t.asked.length = 0;
+      fireEvent.keyDown(t.chip("desk"), { key: "z", ctrlKey: true });
+      expect(t.asked).toHaveLength(0);
+    });
+
+    it("undoes a run of one card's keys at once, and another's, or a later one, apart", async () => {
+      const t = setup();
+      const key = (name: WidgetName, k: string) => fireEvent.keyDown(t.chip(name), { key: k });
+      key("clock", "ArrowRight");
+      vi.advanceTimersByTime(RUN_MS - 1);
+      key("clock", "ArrowRight");
+      vi.advanceTimersByTime(RUN_MS - 1);
+      key("clock", "ArrowDown");
+      key("weather", "ArrowRight");
+      vi.advanceTimersByTime(RUN_MS);
+      key("weather", "ArrowRight");
+      const x = (name: WidgetName) => at(t.chip(name)).left;
+      expect([x("clock"), at(t.chip("clock")).top, x("weather")]).toEqual(["5%", "4%", "5%"]);
+      fireEvent.click(button(t, undo));
+      expect([x("clock"), x("weather")]).toEqual(["5%", "4%"]);
+      fireEvent.click(button(t, undo));
+      expect([x("clock"), x("weather")]).toEqual(["5%", "3%"]);
+      expect(t.chip("weather").getAttribute("aria-pressed"), "the card it moved is chosen").toBe("true");
+      fireEvent.click(button(t, undo));
+      expect(t.chip("clock").getAttribute("aria-pressed")).toBe("true");
+      expect([x("clock"), at(t.chip("clock")).top]).toEqual(["3%", "3%"]);
+      expect(waits(button(t, undo))).toBe(true);
+      // One that had no place of its own has none again.
+      await saveAll(t);
+      expect(t.asked.at(-1)).toMatchObject({ name: "clock", place: null });
+    });
+
+    it("undoes a slider's whole drag at once, however long it is held, and its keys' run apart", () => {
+      const t = setup();
+      const slider = t.getByRole("slider", { name: "How far across the clock sits" }) as HTMLInputElement;
+      const to = (v: string) => fireEvent.input(slider, { target: { value: v } });
+      fireEvent.pointerDown(slider);
+      to("10");
+      vi.advanceTimersByTime(RUN_MS * 5);
+      to("20");
+      fireEvent.keyDown(slider, { key: "z", ctrlKey: true });
+      expect(at(t.chip("clock")).left, "not while it is held").toBe("20%");
+      fireEvent.pointerUp(slider);
+      fireEvent.keyDown(slider, { key: "ArrowRight" });
+      expect(at(t.chip("clock")).left).toBe("21%");
+      fireEvent.click(button(t, undo));
+      expect(at(t.chip("clock")).left).toBe("20%");
+      // Let go of elsewhere, or taken from the pointer: let go of too, and
+      // saved. Another button takes no hold.
+      const gone: (() => void)[] = [
+        () => fireEvent.pointerUp(document.body), () => fireEvent.pointerCancel(slider), () => window.dispatchEvent(new Event("blur")),
+      ];
+      for (const lost of gone) {
+        fireEvent.pointerDown(slider);
+        to("30");
+        lost();
+        fireEvent.click(button(t, undo));
+        expect(at(t.chip("clock")).left).toBe("20%");
+      }
+      slider.dispatchEvent(new MouseEvent("pointerdown", { button: 2, bubbles: true }));
+      fireEvent.click(button(t, undo));
+      expect(at(t.chip("clock")).left).toBe("3%");
+    });
+
+    it("puts every card back at once, and how they were, each undone as one", async () => {
+      const start = { clock: { x: 40, y: 70, scale: 1 }, desk: { x: 60, y: 10, scale: 1.5 } };
+      const t = setup({ saved: start });
+      const lefts = () => (["clock", "weather", "desk"] as const).map((n) => at(t.chip(n)).left);
+      fireEvent.keyDown(t.chip("weather"), { key: "ArrowRight", shiftKey: true });
+      let saved = (vi.advanceTimersByTime(RUN_MS), await saveAll(t, start));
+      expect(lefts()).toEqual(["40%", "8%", "60%"]);
+      t.asked.length = 0;
+      fireEvent.click(button(t, "Put all back"));
+      expect(lefts()).toEqual(["3%", "3%", "3%"]);
+      expect(t.getByRole("status").textContent).toBe("Every card is back where it sat at first.");
+      saved = await saveAll(t, saved);
+      expect(saved).toEqual({});
+      expect(waits(button(t, "Put all back"))).toBe(true);
+      expect(t.getByText("They are where they sat at first, at their first size.")).toBeTruthy();
+      fireEvent.click(button(t, undo));
+      expect(lefts()).toEqual(["40%", "8%", "60%"]);
+      expect(t.getByRole("status").textContent).toBe("Undone: the clock, the weather and his desk.");
+      // How they were: before the first change here, however many since.
+      fireEvent.click(button(t, were));
+      expect(lefts()).toEqual(["40%", "3%", "60%"]);
+      expect(t.getByRole("status").textContent).toBe("Every card is back where it was.");
+      expect(waits(button(t, were))).toBe(true);
+      fireEvent.click(button(t, undo));
+      expect(lefts()).toEqual(["40%", "8%", "60%"]);
+      expect(waits(button(t, were))).toBe(false);
+    });
+
+    it("undoes Put back, and passes over a change the shell refused", async () => {
+      const t = setup({ saved: { clock: { x: 40, y: 70, scale: 2 } } });
+      fireEvent.click(button(t, "Put back the clock"));
+      t.setSaved({});
+      t.asked[0]!.answer(true);
+      await settle();
+      fireEvent.keyDown(t.chip("weather"), { key: "ArrowRight" });
+      vi.advanceTimersByTime(SAVE_AFTER_MS);
+      t.asked[1]!.answer(false);
+      await settle();
+      expect(at(t.chip("weather")).left).toBe("3%");
+      fireEvent.click(button(t, undo));
+      expect(t.asked.slice(2).map((a) => [a.name, a.place])).toEqual([["clock", { x: 40, y: 70, scale: 2 }]]);
+      expect(at(t.chip("weather")).left).toBe("3%");
+    });
+
+    it("has an undoing the shell refused to try again, and says the same twice as twice", async () => {
+      const t = setup({ saved: { clock: { x: 10, y: 10, scale: 1 } } });
+      const right = () => fireEvent.keyDown(t.chip("clock"), { key: "ArrowRight" });
+      const left = () => at(t.chip("clock")).left;
+      right();
+      vi.advanceTimersByTime(RUN_MS);
+      const first = await saveAll(t);
+      right();
+      vi.advanceTimersByTime(RUN_MS);
+      await saveAll(t, first);
+      expect(left()).toBe("12%");
+      for (const how of [false, true]) {
+        t.asked.length = 0;
+        fireEvent.click(button(t, undo));
+        expect(left()).toBe("11%");
+        expect(t.asked).toHaveLength(1);
+        if (how) t.setSaved({ clock: t.asked[0]!.place! });
+        t.asked[0]!.answer(how);
+        await settle();
+        expect(left()).toBe(how ? "11%" : "12%");
+      }
+      // Moved to the same place again, and undone again: said again.
+      const said = () => t.getByRole("status").textContent!;
+      const once = said();
+      expect(once.trim()).toBe("Undone: the clock, now 11% across, 10% down.");
+      right();
+      vi.advanceTimersByTime(RUN_MS);
+      fireEvent.click(button(t, undo));
+      expect(said().trim()).toBe(once.trim());
+      expect(said()).not.toBe(once);
+      fireEvent.click(button(t, undo));
+      expect(left()).toBe("10%");
+      expect(waits(button(t, undo))).toBe(true);
+    });
+
+    it("forgets a refused undoing once another has gone further back", async () => {
+      const t = setup({ saved: { clock: { x: 10, y: 10, scale: 1 } } });
+      for (let i = 0; i < 2; i++) {
+        fireEvent.keyDown(t.chip("clock"), { key: "ArrowRight" });
+        vi.advanceTimersByTime(RUN_MS);
+      }
+      await saveAll(t);
+      t.asked.length = 0;
+      fireEvent.click(button(t, undo));
+      fireEvent.click(button(t, undo));
+      t.asked[0]!.answer(false);
+      await settle();
+      expect(at(t.chip("clock")).left).toBe("10%");
+      expect(waits(button(t, undo)), "nothing to go forward to").toBe(true);
+    });
+
+    it("goes back no more than so many changes", () => {
+      const t = setup();
+      for (let i = 0; i < UNDO_MAX + 3; i++) {
+        fireEvent.keyDown(t.chip("clock"), { key: i % 2 ? "ArrowLeft" : "ArrowRight" });
+        vi.advanceTimersByTime(RUN_MS);
+      }
+      let n = 0;
+      while (!waits(button(t, undo)) && n < UNDO_MAX * 2) {
+        fireEvent.click(button(t, undo));
+        n += 1;
+      }
+      expect(n).toBe(UNDO_MAX);
+      // As after the third of them all, a step to the right.
+      expect(at(t.chip("clock")).left).toBe("4%");
+      expect(t.getByText("Undo goes back no further. Back to how they were does.")).toBeTruthy();
+      fireEvent.click(button(t, were));
+      expect(at(t.chip("clock")).left).toBe("3%");
+    });
   });
 
   it("stops looking once it closes", () => {

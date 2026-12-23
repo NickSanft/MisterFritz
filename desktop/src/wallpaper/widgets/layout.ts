@@ -58,7 +58,7 @@ const FIRST: readonly WidgetName[] = ["clock", "weather", "desk"];
  * from the icons and from the next column, in CSS pixels at the monitor's
  * scale. */
 const CARD_PX = 300;
-const GAP_PX = 8;
+export const GAP_PX = 8;
 /** What the second column leaves free at the screen's right, past its own
  * width: his first spot and his circle's (layout.test.ts holds it to
  * them), in CSS pixels at the monitor's scale, whatever the size of text. */

@@ -1159,6 +1159,18 @@ describe("what Settings › Hotkeys says", () => {
     expect(readFileSync(fileURLToPath(new URL("./Wizard.tsx", import.meta.url)), "utf8")).toContain('<span class="wizard-name">{STEP_TITLES[props.step]}</span>');
   });
 
+  it("has what Layout says to a reader alone lie in the editor, never far down a page that would scroll to it", () => {
+    const css = readFileSync(fileURLToPath(new URL("./control.css", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
+    const rule = (sel: string) => css.slice(css.indexOf(`\n${sel} {`), css.indexOf("}", css.indexOf(`\n${sel} {`)));
+    expect(rule(".layout-told")).toMatch(/position: absolute;[\s\S]*clip-path: inset\(50%\);/);
+    expect(rule(".layout-editor")).toContain("position: relative;");
+    expect(rule(".layout-over"), "its line kept with nothing to say").toContain("min-height: 1lh;");
+    // Over every chip (they go to six), and never in the pointer's way.
+    expect(rule(".layout-line")).toMatch(/z-index: 9;[\s\S]*pointer-events: none;/);
+    // The mark outweighs the chosen chip's border, which stays as wide.
+    expect(css.indexOf("\n.layout-chip.over {")).toBeGreaterThan(css.indexOf("\n.layout-chip.chosen {"));
+  });
+
   it("keeps the lines of what he says of a Guild Wars 2 key", () => {
     const css = readFileSync(fileURLToPath(new URL("./control.css", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
     expect(css).toContain("\n.gw2-rows .row-desc {\n  white-space: pre-line;\n}");

@@ -583,6 +583,14 @@ copy. Add Ctrl+Z, *Put all back* and *Back to how they were*, snapping to edges
 (Alt bypasses), outlined overlaps, and *Move his cards…* in the tray.
 *Corrected:* drag and sliders already move in 0.1% steps; only the arrow keys
 step 1%, so add Alt+arrow for fine steps.
+*As built (2026-12-22), the first half, the editor's own:* *Undo* (and Ctrl+Z
+with the focus in Layout), *Back to how they were* and *Put all back*, each
+undone as one; a dragged card put on the screen's edges, the icons' band and
+the other cards' edges, or a gap beside one, with the line shown and Alt to
+pass it; overlapping cards with a broken edge and named under the copy, but for
+one the brain doesn't feed; Alt with the arrow keys for a tenth of a percent,
+on the chips and the sliders. There is no redo. *Peek*, the real result in the
+copy and *Move his cards…* are still to come.
 
 **R35 ✔ Polish** (S, low). Model choice *Both* reads as Gemma plus gpt-oss but
 means gpt-oss plus llama3.2 (`setupView.ts:28-33`). Secret fields can't be

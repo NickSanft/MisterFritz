@@ -14,10 +14,11 @@
  * all; the arrow keys move a chip too; places are rounded as they are
  * saved; a card moved or sized here is kept on the screen, at the larger
  * of its size and its usual one (hers could be put with its corner at 99%,
- * all but out of sight).
+ * all but out of sight); a dragged card is put on the line its edge comes
+ * near, and cards over one another are told (hers did neither).
  */
 import type { LayoutView } from "./api";
-import { DEFAULTS, MAX_SCALE, MIN_SCALE, PLACE_MAX, firstPlaces, type Place, type WidgetName } from "../wallpaper/widgets/layout";
+import { DEFAULTS, GAP_PX, MAX_SCALE, MIN_SCALE, PLACE_MAX, cardScale, firstPlaces, type Place, type WidgetName } from "../wallpaper/widgets/layout";
 import { USUAL_PX, held, reach, sizeOf, type Size } from "../wallpaper/widgets/measure";
 
 export { USUAL_PX, reach };
@@ -72,9 +73,17 @@ export function iconsOn(view: LayoutView | null): number {
   return view?.work ? clamp((view.icons / view.work.width) * 100, 0, 100) : 0;
 }
 
+/** A box on the copy, in percent of it. */
+export interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 /** A chip's box on the copy, in percent of it: its card's corner, and its
  * card's size at its scale. */
-export function chipBox(place: Place, size: Size): { left: number; top: number; width: number; height: number } {
+export function chipBox(place: Place, size: Size): Box {
   return { left: place.x, top: place.y, width: size.w * place.scale, height: size.h * place.scale };
 }
 
@@ -120,9 +129,88 @@ export function dragged(p: Place, grab: { x: number; y: number }, pointer: { x: 
   return kept({ x: pointer.x - grab.x, y: pointer.y - grab.y, scale: p.scale }, size);
 }
 
-/** The arrow keys' steps: a percent a press, five with Shift. */
+/** How near a line, in the copy's own pixels, a dragged card's edge is put
+ * on it. */
+export const SNAP_PX = 6;
+
+/** The lines a dragged card was put on, across and down the copy in percent
+ * of it: null where it was put on none. */
+export interface Lines {
+  x: number | null;
+  y: number | null;
+}
+
+/** What is kept between a card and the next beside it, or the desktop's
+ * icons, across and down in percent of the screen: as the first places
+ * keep. */
+export function gapOn(view: LayoutView | null): { x: number; y: number } {
+  if (!view?.work || !view.page) return { x: (GAP_PX / 960 / USUAL_ASPECT) * 100, y: (GAP_PX / 960) * 100 };
+  const px = GAP_PX * cardScale(view.page.height, view.page.text) * view.page.dpr * 100;
+  return { x: px / view.work.width, y: px / view.work.height };
+}
+
+/** One way, across or down: the nearest of the places in `to` (each with
+ * the line it puts the card on) within `near` of `at` and no further than
+ * `far`; or `at`, on no line. (None is before 0: the edge is nearer.) */
+function nearest(at: number, near: number, far: number, to: readonly (readonly [place: number, line: number])[]): readonly [number, number | null] {
+  let best: readonly [number, number] | null = null;
+  for (const t of to) {
+    if (t[0] > far || Math.abs(t[0] - at) > near) continue;
+    if (!best || Math.abs(t[0] - at) < Math.abs(best[0] - at)) best = t;
+  }
+  return best ?? [at, null];
+}
+
+/** A dragged card at `p`, put on the line its edge is near: the screen's
+ * edges, the `icons`' band (its width) and a gap, another card's edge
+ * across or down from it, or a gap beside one it is level with. `size` is
+ * its own at scale 1 as it is drawn, `room` what it is kept on the screen
+ * by, `others` the other cards' boxes, `near` how near counts: all in
+ * percent of the screen. Pure. */
+export function snapped(
+  p: Place,
+  size: Size,
+  room: Size,
+  others: readonly Box[],
+  { icons, gap, near }: { icons: number; gap: { x: number; y: number }; near: { x: number; y: number } },
+): { place: Place; lines: Lines } {
+  const far = reach(p, room);
+  const { width, height } = chipBox(p, size);
+  const level = (a: number, along: number, b: number, long: number) => a < b + long && b < a + along;
+  const across: [number, number][] = [[0, 0]];
+  const down: [number, number][] = [[0, 0]];
+  // A card smaller now than usual is stopped short of the far edges, for
+  // its room: on no line there. (Its reach is cut to a tenth.)
+  if (far.x + width > 99.8) across.push([far.x, 100]);
+  if (far.y + height > 99.8) down.push([far.y, 100]);
+  if (icons > 0) across.push([icons + gap.x, icons + gap.x]);
+  for (const b of others) {
+    const [right, bottom] = [b.left + b.width, b.top + b.height];
+    across.push([b.left, b.left], [right - width, right]);
+    down.push([b.top, b.top], [bottom - height, bottom]);
+    if (level(p.y, height, b.top, b.height)) across.push([right + gap.x, right + gap.x], [b.left - gap.x - width, b.left - gap.x]);
+    if (level(p.x, width, b.left, b.width)) down.push([bottom + gap.y, bottom + gap.y], [b.top - gap.y - height, b.top - gap.y]);
+  }
+  const [x, atX] = nearest(p.x, near.x, far.x, across);
+  const [y, atY] = nearest(p.y, near.y, far.y, down);
+  return { place: kept({ ...p, x, y }), lines: { x: atX, y: atY } };
+}
+
+/** Whether one card lies over another: by more than the tenth of a percent
+ * a place is rounded to, both ways. */
+export function overlaps(a: Box, b: Box): boolean {
+  const over = (at: number, along: number, to: number, long: number) => Math.min(at + along, to + long) - Math.max(at, to) > 0.1;
+  return over(a.left, a.width, b.left, b.width) && over(a.top, a.height, b.top, b.height);
+}
+
+/** The arrow keys' steps: a percent a press, five with Shift, a tenth with
+ * Alt. */
 export const STEP = 1;
 export const SHIFT_STEP = 5;
+export const FINE_STEP = 0.1;
+
+/** How far an arrow key moves a card, with the keys held as in `e`. */
+export const stepOf = (e: { shiftKey: boolean; altKey: boolean }): number => (e.altKey ? FINE_STEP : e.shiftKey ? SHIFT_STEP : STEP);
 
 const ARROWS: Readonly<Record<string, [number, number]>> = {
   ArrowLeft: [-1, 0],
@@ -131,12 +219,11 @@ const ARROWS: Readonly<Record<string, [number, number]>> = {
   ArrowDown: [0, 1],
 };
 
-/** Where an arrow key moves a card at `p`, kept on the screen (wholly,
- * given its `size`); null for any other key. */
-export function nudged(p: Place, key: string, shift: boolean, size?: Size): Place | null {
+/** Where an arrow key moves a card at `p`, `step` percent a press, kept on
+ * the screen (wholly, given its `size`); null for any other key. */
+export function nudged(p: Place, key: string, step: number, size?: Size): Place | null {
   const d = ARROWS[key];
   if (!d) return null;
-  const step = shift ? SHIFT_STEP : STEP;
   return kept({ x: p.x + d[0] * step, y: p.y + d[1] * step, scale: p.scale }, size);
 }
 
@@ -146,6 +233,13 @@ export function nudged(p: Place, key: string, shift: boolean, size?: Size): Plac
 export function scaled(p: Place, scale: number, size?: Size): Place {
   return kept({ ...p, scale: Number.isFinite(scale) ? scale : p.scale }, size);
 }
+
+/** Where the cards were before a change: each it touches, with its place, or
+ * null for one that had none of its own. */
+export type Step = Partial<Record<WidgetName, Place | null>>;
+
+/** Whether two cards' own places are the same, null for none. */
+export const sameOwn = (a: Place | null, b: Place | null): boolean => (a && b ? samePlace(a, b) : a === b);
 
 /** Whether two places are the same. */
 export const samePlace = (a: Place, b: Place): boolean => a.x === b.x && a.y === b.y && a.scale === b.scale;

@@ -904,6 +904,9 @@ input {
 /* Settings › Layout (sections/Layout.tsx): a small copy of the main
    screen's work area, a chip for each of the study scene's cards. */
 .layout-editor {
+  /* What is for a screen reader alone is placed in it, not on the page,
+     which would then scroll as far as that. */
+  position: relative;
   padding: var(--s4);
   border-bottom: 1px solid var(--line);
 }
@@ -979,8 +982,35 @@ input {
   font-weight: 700;
 }
 
+/* Lying over another: a broken edge, in the warning's colour, and its name
+   under the copy. */
+.layout-chip.over {
+  border-color: var(--warning);
+  border-style: dashed;
+}
+
 .layout-chip.dragging {
   cursor: grabbing;
+}
+
+/* The line a dragged card has been put on, over every chip. */
+.layout-line {
+  position: absolute;
+  z-index: 9;
+  background: var(--text-hi);
+  pointer-events: none;
+}
+
+.layout-line.across {
+  inset-block: 0;
+  width: 2px;
+  transform: translateX(-50%);
+}
+
+.layout-line.down {
+  inset-inline: 0;
+  height: 2px;
+  transform: translateY(-50%);
 }
 
 /* Inside the chip, so the copy's edge never clips it, and apart from the
@@ -1003,6 +1033,14 @@ input {
     border: 3px solid Highlight;
   }
 
+  .layout-chip.over {
+    border-style: dashed;
+  }
+
+  .layout-line {
+    background: Highlight;
+  }
+
   .layout-chip:focus-visible {
     outline-color: CanvasText;
     outline-offset: -6px;
@@ -1014,6 +1052,22 @@ input {
   color: var(--text-mid);
   font-size: var(--t-xs);
   text-align: center;
+}
+
+/* As tall with nothing to say, so the rows below keep their place. */
+.layout-over {
+  min-height: 1lh;
+}
+
+/* For a screen reader alone. */
+.layout-told {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .layout-sliders {

@@ -3,9 +3,14 @@
  * sit on the primary monitor, and how big each is drawn, on a small copy of
  * its work area (the monitor less the taskbar). Press a card's chip to
  * choose it (or Space or Enter on it), and drag it, or move it with the
- * arrow keys (Shift for bigger steps); the sliders put the chosen card
- * across and down, and size it; Put back returns it to where it sat at
- * first, at its first size. A change shows here at once and is saved a
+ * arrow keys (Shift for bigger steps, Alt for finer); the sliders put the
+ * chosen card across and down, and size it; Put back returns it to where it
+ * sat at first, at its first size, and Put all back every one. A dragged
+ * card is put on the line its edge comes near, the screen's or another
+ * card's, unless Alt is held; cards that lie over one another are marked,
+ * and named under the copy. Undo (or Ctrl+Z in the section) takes back the
+ * last change, a whole drag or a run of keys at a time, and Back to how
+ * they were all of them (plan 22, R27). A change shows here at once and is saved a
  * moment after the last, or at once when a drag or a slider is let go of
  * or a card put back (`place_widget`, `unplace_widget`), one save at a
  * time, in the order made; the scene moves the card when it hears the
@@ -34,17 +39,17 @@
  * reader's own keys work them, a percent a press as the chips' do); a chip showing less of itself on the copy
  * lies over one showing more; a card moved or sized here is kept on the
  * screen at the larger of its size and its usual one (his desk's, the
- * agenda's and the inbox's at their tallest); none of her widgets or her
- * dock's orientation.
+ * agenda's and the inbox's at their tallest); the lines, the marks and the
+ * undoing; none of her widgets or her dock's orientation.
  */
-import { createRenderEffect, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
+import { createMemo, createRenderEffect, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
 import { MIN_SCALE, WIDGETS, placeOf, type Place, type WidgetName } from "../../wallpaper/widgets/layout";
 import type { CardStates, LayoutView } from "../api";
 import { CARD_NAMES, cardsLine, type HisBrain } from "../cardStates";
 import { Act, Row, Section } from "../layout";
 import {
-  SHIFT_STEP, STEP, USUAL_ASPECT, chipBox, dragged, drawnAt, firstOn, fitScale, iconsOn, kept, nudged, percentAt, reach, roomOf, samePlace, scaled,
-  sizeAt,
+  SNAP_PX, USUAL_ASPECT, chipBox, dragged, drawnAt, firstOn, fitScale, gapOn, iconsOn, kept, nudged, overlaps, percentAt, reach, roomOf,
+  sameOwn, samePlace, scaled, sizeAt, snapped, stepOf, type Lines, type Step,
 } from "../layoutEdit";
 
 /** How long after the last change it is saved (Lorraine's wait). */
@@ -60,6 +65,13 @@ export const DRAG_AFTER_PX = 4;
 export const PLACE_STEP = 0.1;
 export const SCALE_STEP = 0.01;
 
+/** How long after a key's step the next is still the same change, for
+ * Undo to take back together. */
+export const RUN_MS = 1000;
+
+/** How many changes Undo goes back. */
+export const UNDO_MAX = 100;
+
 /** The copy's height at most, in CSS pixels, so a tall monitor's copy
  * leaves room for the rows below it. */
 const COPY_MAX_PX = 300;
@@ -74,6 +86,12 @@ export const THE: Readonly<Record<WidgetName, string>> = {
 };
 
 const HINT_ID = "layout-hint";
+
+const LIST = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** Cards in a sentence: "the clock, the weather and his desk". */
+const listed = (names: readonly WidgetName[]): string => LIST.format(names.map((n) => THE[n])).replace(", and ", " and ");
+const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** How often the cards' states are said anew with nothing heard: a card
  * goes stale, and its minutes pass, with no event. */
@@ -108,8 +126,12 @@ interface Edit {
   place: Place | null;
   /** It was sized, not moved. */
   sized: boolean;
+  /** Undo made it. */
+  undone: boolean;
   n: number;
 }
+
+const NO_LINES: Lines = { x: null, y: null };
 
 const firstOf = (s: Set<WidgetName>): WidgetName | undefined => s.values().next().value;
 
@@ -140,18 +162,19 @@ function Slider(p: {
   shown: string;
   disabled: boolean;
   onValue: (v: number) => void;
+  /** Taken hold of with the pointer, and let go of. */
+  onTake: () => void;
   onLetGo: () => void;
-  /** The arrow keys' step, if not the slider's own (Shift for five). */
-  keyStep?: number;
+  /** The arrow keys step it as they do a chip (stepOf), not by its own. */
+  steps?: boolean;
 }): JSX.Element {
   let input: HTMLInputElement | undefined;
   const onKey = (e: KeyboardEvent): void => {
     const dir = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
-    if (p.keyStep === undefined || dir === undefined) return;
+    if (!p.steps || dir === undefined) return;
     e.preventDefault();
-    const step = p.keyStep * (e.shiftKey ? SHIFT_STEP : 1);
     // The place it gives is kept on the screen (kept), as every place is.
-    p.onValue(p.value + dir * step);
+    p.onValue(p.value + dir * stepOf(e));
   };
   // Its bounds, then its value, in one go: a range input holds a value to
   // the bounds it has as the value is set, and Solid would set each in an
@@ -187,6 +210,8 @@ function Slider(p: {
         aria-valuetext={p.shown}
         onInput={(e) => p.onValue(Number(e.currentTarget.value))}
         onKeyDown={onKey}
+        // Another button takes hold of nothing (and tells of no letting go).
+        onPointerDown={(e) => e.button || p.onTake()}
         onPointerUp={() => p.onLetGo()}
       />
       {/* The slider says its value itself (aria-valuetext); this is for the eye. */}
@@ -212,14 +237,17 @@ export function Layout(props: LayoutProps): JSX.Element {
   const placeNow = (name: WidgetName): Place => {
     const e = edits()[name];
     const first = firstOn(props.view);
-    if (e?.place) return e.place;
-    return drawnAt(name, e ? first[name] : kept(placeOf(name, props.saved ?? {}, first)), props.view);
+    return drawnAt(name, e ? (e.place ?? first[name]) : kept(placeOf(name, props.saved ?? {}, first)), props.view);
+  };
+  /** The place of its own a card has now, as it is saved (its change not yet
+   * saved, else its saved one), whatever it is drawn at; null for none. */
+  const own = (name: WidgetName): Place | null => {
+    const e = edits()[name];
+    if (e) return e.place;
+    return props.saved?.[name] ? placeOf(name, props.saved) : null;
   };
   /** Whether a card has a place of its own, for Put back to forget. */
-  const placed = (name: WidgetName): boolean => {
-    const e = edits()[name];
-    return e ? e.place !== null : props.saved?.[name] !== undefined;
-  };
+  const placed = (name: WidgetName): boolean => own(name) !== null;
   /** A card's size at scale 1 on the copy, as it is drawn there. */
   const sized = (name: WidgetName) => sizeAt(name, props.view);
   /** The room it is kept on the screen by: at the least its usual size. */
@@ -245,7 +273,9 @@ export function Layout(props: LayoutProps): JSX.Element {
         ready.delete(name);
         const e = edits()[name];
         if (!e) continue;
-        await (e.place ? props.place(name, e.place, e.sized) : props.reset(name)).catch(() => false);
+        const went = await (e.place ? props.place(name, e.place, e.sized) : props.reset(name)).catch(() => false);
+        // An undoing refused is there to try again.
+        if (!went && e.undone && edits()[name]?.n === e.n) setPast((all) => [...all, { [name]: e.place }]);
         // Saved, the settings now say where it is; refused, they say where
         // it still is. Either way the change is done with, unless there is
         // a newer one, which waits or is ready.
@@ -282,12 +312,41 @@ export function Layout(props: LayoutProps): JSX.Element {
     setChosen(name);
   };
 
+  // What Undo takes back: where the cards were before each change, a whole
+  // drag or a run of one slider's or one card's keys being one, and where
+  // they were before the first of all.
+  const [past, setPast] = createSignal<readonly Step[]>([]);
+  const [first, setFirst] = createSignal<Step | null>(null);
+  /** While the pointer has hold of a slider: its letting go, wherever that
+   * is, and Windows taking the pointer away. */
+  let held: AbortController | null = null;
+  /** The change under way, and until when a key's step is still its. */
+  let run: { as: string; until: number } | null = null;
+  const busy = (): boolean => dragging() !== null || held !== null;
+  const placesOf = (names: readonly WidgetName[]): Step => Object.fromEntries(names.map((n) => [n, own(n)]));
+  const differs = (step: Step): WidgetName[] => WIDGETS.filter((n) => step[n] !== undefined && !sameOwn(step[n]!, own(n)));
+  /** The cards `names` are about to change, as part of the change `as` if
+   * that is still under way. */
+  const remember = (names: readonly WidgetName[], as?: string): void => {
+    const now = performance.now();
+    const same = as !== undefined && run?.as === as && (busy() || now < run.until);
+    run = as === undefined ? null : { as, until: now + RUN_MS };
+    if (same) return;
+    if (!first()) setFirst(placesOf(WIDGETS));
+    setPast((all) => [...all, placesOf(names)].slice(-UNDO_MAX));
+  };
+  /** What was last done to them all, or undone, for a screen reader: the
+   * chips move, and only the one with the focus says where to. The same
+   * again is said again, by a space more. */
+  const [told, setTold] = createSignal("");
+  const tell = (said: string): void => void setTold((was) => (was === said ? `${said}\u00a0` : said));
+
   /** Card `name` changed: shown at once, saved a moment after the last
    * change (or now). */
-  const change = (name: WidgetName, place: Place | null, { now = false, sized = false } = {}): void => {
+  const change = (name: WidgetName, place: Place | null, { now = false, sized = false, undone = false } = {}): void => {
     sizing = null;
     n += 1;
-    const edit: Edit = { place, sized, n };
+    const edit: Edit = { place, sized, undone, n };
     setEdits((all) => ({ ...all, [name]: edit }));
     // Ready behind another card's save, it waits its moment again.
     ready.delete(name);
@@ -296,16 +355,67 @@ export function Layout(props: LayoutProps): JSX.Element {
     if (now) saveNow();
     else timer = setTimeout(saveNow, SAVE_AFTER_MS);
   };
-  /** Card `name` to `to`, if that moves it: whether it did. */
-  const moveTo = (name: WidgetName, to: Place, sized = false): boolean => {
+  /** Card `name` to `to`, if that moves it, as part of the change `as`:
+   * whether it did. */
+  const moveTo = (name: WidgetName, to: Place, as: string, sized = false): boolean => {
     if (samePlace(to, placeNow(name))) return false;
+    remember([name], `${as} ${name}`);
     change(name, to, { sized });
     return true;
+  };
+  /** The cards of `step` that aren't, to where it has them, at once: which
+   * they were. */
+  const restore = (step: Step, undone = false): WidgetName[] => {
+    const names = differs(step);
+    for (const name of names) change(name, step[name]!, { undone });
+    saveNow();
+    if (names.length === 1) choose(names[0]!);
+    return names;
+  };
+  /** The newest change that is still one (a refused save took its own
+   * back). */
+  const undoable = createMemo((): number => {
+    let i = past().length - 1;
+    while (i >= 0 && differs(past()[i]!).length === 0) i -= 1;
+    return i;
+  });
+  const undo = (): void => {
+    const i = undoable();
+    if (busy() || i < 0) return;
+    const step = past()[i]!;
+    run = null;
+    setPast((all) => all.slice(0, i));
+    const names = restore(step, true);
+    const at = placeNow(names[0]!);
+    tell(`Undone: ${listed(names)}${names.length === 1 ? `, now ${tenths(at.x)}% across, ${tenths(at.y)}% down` : ""}.`);
+  };
+  /** Whether the cards are other than before the first change. */
+  const changed = (): boolean => first() !== null && differs(first()!).length > 0;
+  /** Every card to where `step` has it, which Undo takes back as one. */
+  const all = (step: Step, said: string): void => {
+    remember(differs(step));
+    restore(step);
+    tell(said);
   };
   // Closed with a change waiting: it is saved, not lost.
   onCleanup(() => {
     if (timer !== undefined) saveNow();
   });
+
+  // The lines the dragged card is on, shown while it is.
+  const [lines, setLines] = createSignal<Lines>(NO_LINES);
+  const boxOf = (name: WidgetName) => chipBox(placeNow(name), sized(name));
+  /** Card `name`, dragged to `to` on a copy `inner` pixels big, on the lines
+   * it is near. */
+  const lined = (name: WidgetName, to: Place, inner: { width: number; height: number }) =>
+    snapped(to, sized(name), room(name), WIDGETS.filter((n) => n !== name).map(boxOf), {
+      icons: iconsOn(props.view),
+      gap: gapOn(props.view),
+      near: { x: (SNAP_PX / Math.max(1, inner.width)) * 100, y: (SNAP_PX / Math.max(1, inner.height)) * 100 },
+    });
+  /** Alt was held through a drag, or an arrow key's step: let go of, it
+   * would open the window's own menu, and that take the next key. */
+  let altUsed = false;
 
   // A chip is disabled until the settings have loaded, and Solid hands a
   // disabled button no events, so none of these sees one before then.
@@ -330,6 +440,7 @@ export function Layout(props: LayoutProps): JSX.Element {
     const start = { x: e.clientX, y: e.clientY };
     let drag = false;
     let moved = false;
+    run = null;
     const onMove = (ev: PointerEvent): void => {
       if (ev.pointerId !== id || !copy) return;
       drag ||= Math.hypot(ev.clientX - start.x, ev.clientY - start.y) >= DRAG_AFTER_PX;
@@ -340,7 +451,11 @@ export function Layout(props: LayoutProps): JSX.Element {
         grab = { x: pointer.x - to.x, y: pointer.y - to.y };
         regrab = false;
       }
-      moved = moveTo(name, to) || moved;
+      // Where the pointer has it, and no line, with Alt held.
+      altUsed ||= ev.altKey;
+      const on = ev.altKey ? { place: to, lines: NO_LINES } : lined(name, to, innerOf(copy));
+      setLines(on.lines);
+      moved = moveTo(name, on.place, "drag") || moved;
     };
     const done = (ev: PointerEvent): void => {
       if (ev.pointerId !== id) return;
@@ -350,6 +465,8 @@ export function Layout(props: LayoutProps): JSX.Element {
       chip.removeEventListener("lostpointercapture", done);
       if (chip.hasPointerCapture?.(id)) chip.releasePointerCapture(id);
       setDragging(null);
+      setLines(NO_LINES);
+      run = null;
       // Let go of: saved now, not after the wait.
       if (moved) saveNow();
     };
@@ -362,11 +479,23 @@ export function Layout(props: LayoutProps): JSX.Element {
   };
 
   const onKey = (e: KeyboardEvent, name: WidgetName): void => {
-    const to = nudged(placeNow(name), e.key, e.shiftKey, room(name));
+    const to = nudged(placeNow(name), e.key, stepOf(e), room(name));
     if (!to) return;
     e.preventDefault();
     choose(name);
-    moveTo(name, to);
+    moveTo(name, to, "keys");
+  };
+  /** The section's own: Ctrl+Z. */
+  const onAnyKey = (e: KeyboardEvent): void => {
+    altUsed ||= e.altKey && e.key.startsWith("Arrow");
+    if (e.key.toLowerCase() !== "z" || !e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
+    e.preventDefault();
+    undo();
+  };
+  const onKeyUp = (e: KeyboardEvent): void => {
+    if (e.key !== "Alt" || !altUsed) return;
+    e.preventDefault();
+    altUsed = false;
   };
 
   /** Put the chosen card back, and leave the focus on its chip, scrolled
@@ -374,9 +503,23 @@ export function Layout(props: LayoutProps): JSX.Element {
    * has no more to do. */
   const putBack = (): void => {
     const name = chosen();
+    remember([name]);
     change(name, null, { now: true });
     chipEls[name]?.focus();
   };
+
+  /** Whether the scene draws a card, as far as is known: with the brain
+   * there, those it feeds this desk; without it, those it last said. */
+  const drawn = (name: WidgetName): boolean => {
+    const { fed, heard } = props.states ?? { fed: null, heard: {} };
+    if (props.online === true) return !fed || fed.includes(name);
+    return Object.keys(heard).length === 0 || heard[name] !== undefined;
+  };
+  /** The cards lying over another, of those. */
+  const over = createMemo((): WidgetName[] => {
+    const shown = WIDGETS.filter(drawn).map((n) => [n, boxOf(n)] as const);
+    return shown.filter(([n, b]) => shown.some(([m, c]) => m !== n && overlaps(b, c))).map(([n]) => n);
+  });
 
   /** Each chip's place in the stack: one showing less of itself on the
    * copy over one showing more, so a chip inside another, or mostly past
@@ -384,7 +527,7 @@ export function Layout(props: LayoutProps): JSX.Element {
   const layer = (name: WidgetName): number => {
     if (dragging() === name) return WIDGETS.length + 1;
     const shown = (n: WidgetName) => {
-      const b = chipBox(placeNow(n), sized(n));
+      const b = boxOf(n);
       return Math.min(b.width, 100 - b.left) * Math.min(b.height, 100 - b.top);
     };
     return 1 + WIDGETS.filter((n) => n !== name && shown(n) > shown(name)).length;
@@ -401,7 +544,20 @@ export function Layout(props: LayoutProps): JSX.Element {
   };
 
   const now = () => placeNow(chosen());
-  const slide = (to: Place) => void moveTo(chosen(), to);
+  const slide = (as: "across" | "down", to: Place) => void moveTo(chosen(), to, as);
+  const letGo = (): void => {
+    held?.abort();
+    held = null;
+    run = null;
+    saveNow();
+  };
+  const take = (): void => {
+    held?.abort();
+    held = new AbortController();
+    run = null;
+    for (const gone of ["pointerup", "pointercancel", "blur"]) window.addEventListener(gone, letGo, { signal: held.signal });
+  };
+  onCleanup(() => held?.abort());
 
   /** The size slider's next step, from where it works (`sizing`). */
   const size = (scale: number): void => {
@@ -410,7 +566,7 @@ export function Layout(props: LayoutProps): JSX.Element {
     const from = sizing && samePlace(sizing.to, at) ? sizing.from : at;
     const to = scaled({ ...from, scale: at.scale }, scale, room(name));
     // Its own change, which forgets where it worked from; remembered again.
-    moveTo(name, to, true);
+    moveTo(name, to, "size", true);
     sizing = { from, to };
   };
 
@@ -419,6 +575,8 @@ export function Layout(props: LayoutProps): JSX.Element {
       id="layout"
       line="Where his widgets sit"
       desc="The clock, the weather, his desk, and your agenda and inbox (on your own desk, with Google on), on the study scene of your main screen."
+      onKeyDown={onAnyKey}
+      onKeyUp={onKeyUp}
     >
       <div class="layout-editor">
         <div
@@ -434,15 +592,15 @@ export function Layout(props: LayoutProps): JSX.Element {
           </Show>
           <For each={WIDGETS}>
             {(name) => {
-              const box = () => chipBox(placeNow(name), sized(name));
+              const box = () => boxOf(name);
               return (
                 <button
                   type="button"
                   class="layout-chip"
-                  classList={{ chosen: chosen() === name, dragging: dragging() === name }}
+                  classList={{ chosen: chosen() === name, dragging: dragging() === name, over: over().includes(name) }}
                   ref={(el) => (chipEls[name] = el)}
                   aria-pressed={chosen() === name}
-                  aria-label={`${CARD_NAMES[name]}: ${tenths(placeNow(name).x)}% across, ${tenths(placeNow(name).y)}% down`}
+                  aria-label={`${CARD_NAMES[name]}: ${tenths(placeNow(name).x)}% across, ${tenths(placeNow(name).y)}% down${over().includes(name) ? ", over another card" : ""}`}
                   aria-describedby={HINT_ID}
                   disabled={off()}
                   data-widget={name}
@@ -462,9 +620,21 @@ export function Layout(props: LayoutProps): JSX.Element {
               );
             }}
           </For>
+          <Show when={lines().x !== null}>
+            <div class="layout-line across" aria-hidden="true" style={{ left: `${lines().x}%` }} />
+          </Show>
+          <Show when={lines().y !== null}>
+            <div class="layout-line down" aria-hidden="true" style={{ top: `${lines().y}%` }} />
+          </Show>
         </div>
+        {/* Always there, so the rows below keep their place as it comes and goes. */}
+        <p class="layout-hint layout-over">{over().length > 0 ? `${sentence(listed(over()))} lie over one another.` : ""}</p>
         <p class="layout-hint" id={HINT_ID}>
-          Press a card to choose it, then drag it, or move it with the arrow keys (Shift for bigger steps) or the sliders below.
+          Press a card to choose it, then drag it, or move it with the arrow keys (Shift for bigger steps, Alt for finer) or the sliders below. A dragged
+          card lines up with the edges and the other cards, unless you hold Alt.
+        </p>
+        <p class="layout-told" role="status">
+          {told()}
         </p>
         <Show when={iconsOn(props.view)}>
           <p class="layout-hint">Your desktop's icons are usually in the faint band at the left, and draw over the cards.</p>
@@ -484,10 +654,11 @@ export function Layout(props: LayoutProps): JSX.Element {
             step={PLACE_STEP}
             value={now().x}
             shown={`${tenths(now().x)}% across`}
-            keyStep={STEP}
+            steps
             disabled={off()}
-            onValue={(x) => slide(kept({ ...now(), x }, room(chosen())))}
-            onLetGo={saveNow}
+            onValue={(x) => slide("across", kept({ ...now(), x }, room(chosen())))}
+            onTake={take}
+            onLetGo={letGo}
           />
           <Slider
             name="Down"
@@ -497,10 +668,11 @@ export function Layout(props: LayoutProps): JSX.Element {
             step={PLACE_STEP}
             value={now().y}
             shown={`${tenths(now().y)}% down`}
-            keyStep={STEP}
+            steps
             disabled={off()}
-            onValue={(y) => slide(kept({ ...now(), y }, room(chosen())))}
-            onLetGo={saveNow}
+            onValue={(y) => slide("down", kept({ ...now(), y }, room(chosen())))}
+            onTake={take}
+            onLetGo={letGo}
           />
         </div>
       </Row>
@@ -514,8 +686,31 @@ export function Layout(props: LayoutProps): JSX.Element {
           shown={`${Math.round(now().scale * 100)}%`}
           disabled={off()}
           onValue={size}
-          onLetGo={saveNow}
+          onTake={take}
+          onLetGo={letGo}
         />
+      </Row>
+      <Row
+        title="Your changes here"
+        desc={
+          undoable() >= 0
+            ? "Undo takes back the last one, as Ctrl+Z does here. Back to how they were takes back them all."
+            : changed() ? "Undo goes back no further. Back to how they were does." : "None to take back."
+        }
+      >
+        <div class="row-line">
+          <Act class="btn btn-secondary" aria-label="Undo the last change" can={undoable() >= 0} onClick={undo}>
+            Undo
+          </Act>
+          <Act
+            class="btn btn-secondary"
+            aria-label="Back to how they were"
+            can={changed()}
+            onClick={() => all(first()!, "Every card is back where it was.")}
+          >
+            Back to how they were
+          </Act>
+        </div>
       </Row>
       <Row
         title={`Put ${THE[chosen()]} back`}
@@ -530,6 +725,19 @@ export function Layout(props: LayoutProps): JSX.Element {
           onClick={putBack}
         >
           Put back
+        </Act>
+      </Row>
+      <Row
+        title="Put every card back"
+        desc={off() || WIDGETS.some(placed) ? "Where they sat at first, at their first size." : "They are where they sat at first, at their first size."}
+      >
+        <Act
+          class="btn btn-secondary"
+          aria-label="Put all back"
+          can={WIDGETS.some(placed)}
+          onClick={() => all(Object.fromEntries(WIDGETS.map((n) => [n, null])), "Every card is back where it sat at first.")}
+        >
+          Put all back
         </Act>
       </Row>
     </Section>

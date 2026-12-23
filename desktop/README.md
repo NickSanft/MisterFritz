@@ -1181,10 +1181,17 @@ is shown at its usual size on that screen; it says where each card is
 too, in the monitor's own pixels, for Fritz's hop to one, plan 18's M7).
 Press a chip to choose it (or
 Space or Enter on it) and drag it, or move it with the arrow keys (Shift
-for five steps); the *Across* and *Down* sliders put the chosen card
+for five steps, Alt for a tenth of one). A dragged card is put on the line
+its edge comes near: the screen's edges, the icons' band, another card's
+edges, or a small gap beside one; hold Alt to put it anywhere. Cards that
+lie over one another have a broken edge and are named under the copy, but
+for one the brain doesn't feed this desk, which isn't drawn. The *Across* and *Down* sliders put the chosen card
 without a drag, and the size slider draws it from half to two and a half
 times its size, on top of the screen's own scale; *Put back* returns it
-to where it sat at first. A change shows at once and is saved a moment
+to where it sat at first, and *Put all back* every card. *Undo*, or Ctrl+Z
+while the focus is in Layout, takes back the last change (a whole drag, or
+a run of keys, is one; the last 100 are kept until Settings is loaded
+anew), and *Back to how they were* all of them. A change shows at once and is saved a moment
 after the last (at once when you let go of a drag or a slider, or put a
 card back), one save at a time, and the scene moves the card when it
 hears the settings. A card moved or sized there is kept on the screen at

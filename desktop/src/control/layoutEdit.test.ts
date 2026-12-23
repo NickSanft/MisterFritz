@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { MAX_SCALE, MIN_SCALE, PLACE_MAX, firstPlaces } from "../wallpaper/widgets/layout";
 import { sizeOf } from "../wallpaper/widgets/measure";
 import {
-  SHIFT_STEP, STEP, USUAL_ASPECT, USUAL_PX, chipBox, dragged, drawnAt, firstOn, fitScale, kept, nudged, percentAt, reach, roomOf, samePlace, scaled,
+  FINE_STEP, SHIFT_STEP, STEP, USUAL_ASPECT, USUAL_PX, chipBox, dragged, drawnAt, firstOn, fitScale, gapOn, kept, nudged, overlaps, percentAt, reach, roomOf, sameOwn, samePlace, scaled,
+  snapped, stepOf,
   sizeAt,
 } from "./layoutEdit";
 
@@ -155,7 +156,7 @@ describe("Settings › Layout's arithmetic", () => {
     // The scale bounded first, and the reach worked out at it.
     expect(kept({ x: 95, y: 95, scale: 9 }, desk)).toEqual({ x: 75.6, y: 66.2, scale: MAX_SCALE });
     expect(dragged({ x: 0, y: 0, scale: 1 }, { x: 0, y: 0 }, { x: 100, y: 100 }, desk)).toEqual({ x: 90.2, y: 86.5, scale: 1 });
-    expect(nudged({ x: 90, y: 86, scale: 1 }, "ArrowRight", true, desk)).toEqual({ x: 90.2, y: 86, scale: 1 });
+    expect(nudged({ x: 90, y: 86, scale: 1 }, "ArrowRight", SHIFT_STEP, desk)).toEqual({ x: 90.2, y: 86, scale: 1 });
     expect(scaled({ x: 90, y: 50, scale: 1 }, 2, desk)).toEqual({ x: 80.5, y: 50, scale: 2 });
   });
 
@@ -176,13 +177,106 @@ describe("Settings › Layout's arithmetic", () => {
   it("moves a card with the arrow keys, further with Shift, on the screen", () => {
     expect(STEP).toBe(1);
     expect(SHIFT_STEP).toBe(5);
-    expect(nudged(AT, "ArrowRight", false)).toEqual({ x: 41, y: 12.5, scale: 1.25 });
-    expect(nudged(AT, "ArrowLeft", false)).toEqual({ x: 39, y: 12.5, scale: 1.25 });
-    expect(nudged(AT, "ArrowUp", true)).toEqual({ x: 40, y: 7.5, scale: 1.25 });
-    expect(nudged(AT, "ArrowDown", true)).toEqual({ x: 40, y: 17.5, scale: 1.25 });
-    expect(nudged({ x: 0, y: 98, scale: 1 }, "ArrowLeft", true)).toEqual({ x: 0, y: 98, scale: 1 });
-    expect(nudged({ x: 0, y: 98, scale: 1 }, "ArrowDown", true)).toEqual({ x: 0, y: PLACE_MAX, scale: 1 });
-    for (const key of ["Enter", " ", "a", "Home", "arrowright"]) expect(nudged(AT, key, false), key).toBeNull();
+    expect(nudged(AT, "ArrowRight", STEP)).toEqual({ x: 41, y: 12.5, scale: 1.25 });
+    expect(nudged(AT, "ArrowLeft", STEP)).toEqual({ x: 39, y: 12.5, scale: 1.25 });
+    expect(nudged(AT, "ArrowUp", SHIFT_STEP)).toEqual({ x: 40, y: 7.5, scale: 1.25 });
+    expect(nudged(AT, "ArrowDown", SHIFT_STEP)).toEqual({ x: 40, y: 17.5, scale: 1.25 });
+    expect(nudged({ x: 0, y: 98, scale: 1 }, "ArrowLeft", SHIFT_STEP)).toEqual({ x: 0, y: 98, scale: 1 });
+    expect(nudged({ x: 0, y: 98, scale: 1 }, "ArrowDown", SHIFT_STEP)).toEqual({ x: 0, y: PLACE_MAX, scale: 1 });
+    for (const key of ["Enter", " ", "a", "Home", "arrowright"]) expect(nudged(AT, key, STEP), key).toBeNull();
+  });
+
+  it("steps by five with Shift, and by a tenth with Alt, whatever else is held", () => {
+    expect(stepOf({ shiftKey: false, altKey: false })).toBe(STEP);
+    expect(stepOf({ shiftKey: true, altKey: false })).toBe(SHIFT_STEP);
+    expect([stepOf({ shiftKey: false, altKey: true }), stepOf({ shiftKey: true, altKey: true })]).toEqual([FINE_STEP, FINE_STEP]);
+    expect(nudged(AT, "ArrowRight", FINE_STEP)).toEqual({ x: 40.1, y: 12.5, scale: 1.25 });
+  });
+
+  it("keeps the first places' gap between cards", () => {
+    // Eight CSS pixels at the monitor's 1.25 and its 200%, on 3840 by 2352.
+    const view = { work: { width: 3840, height: 2352 }, page: { height: 1200, dpr: 2, text: 1 }, icons: 0, sizes: {} };
+    expect(gapOn(view).x).toBeCloseTo((8 * 1.25 * 2 * 100) / 3840, 9);
+    expect(gapOn(view).y).toBeCloseTo((8 * 1.25 * 2 * 100) / 2352, 9);
+    expect(gapOn({ ...view, page: { ...view.page, text: 1.3 } }).x).toBeCloseTo((8 * 1.25 * 1.3 * 2 * 100) / 3840, 9);
+    expect(gapOn(null).x).toBeCloseTo(gapOn(null).y / USUAL_ASPECT, 9);
+  });
+
+  describe("puts a dragged card on a line", () => {
+    const size = { w: 10, h: 20 };
+    const on = { icons: 0, gap: { x: 1, y: 2 }, near: { x: 1.5, y: 1.5 } };
+    const other = { left: 50, top: 40, width: 15, height: 25 };
+    const to = (x: number, y: number, more: Partial<typeof on> = {}, others = [other], scale = 1) => snapped({ x, y, scale }, size, size, others, { ...on, ...more });
+
+    it("the screen's edges, from inside and no nearer than so near", () => {
+      expect(to(1.5, 1.4)).toEqual({ place: { x: 0, y: 0, scale: 1 }, lines: { x: 0, y: 0 } });
+      expect(to(1.6, 1.6)).toEqual({ place: { x: 1.6, y: 1.6, scale: 1 }, lines: { x: null, y: null } });
+      expect(to(88.6, 78.6)).toEqual({ place: { x: 90, y: 80, scale: 1 }, lines: { x: 100, y: 100 } });
+      // At the size it is drawn, its scale and all.
+      expect(to(78.8, 5, {}, [], 2)).toMatchObject({ place: { x: 80 }, lines: { x: 100 } });
+      // Smaller than its room, it stops short of the edge: no line there.
+      const small = snapped({ x: 85, y: 70, scale: 1 }, size, { w: 15, h: 30 }, [], on);
+      expect(small).toEqual({ place: { x: 85, y: 70, scale: 1 }, lines: { x: null, y: null } });
+      // Nor on another card's that is past where it may go.
+      const past = [{ left: 86, top: 71, width: 5, height: 5 }];
+      expect(snapped({ x: 85, y: 70, scale: 1 }, size, { w: 15, h: 30 }, past, on)).toEqual(small);
+      expect(snapped({ x: 85, y: 70, scale: 1 }, size, { w: 12, h: 25 }, past, on)).toEqual({ place: { x: 86, y: 71, scale: 1 }, lines: { x: 86, y: 71 } });
+      // Its reach is a tenth's worth, so short of the edge by less than one.
+      expect(snapped({ x: 89, y: 5, scale: 1 }, { w: 10.05, h: 20 }, { w: 10.05, h: 20 }, [], on)).toMatchObject({ place: { x: 89.9 }, lines: { x: 100 } });
+    });
+
+    it("the icons' band, with a gap, while there is one", () => {
+      expect(to(9, 5, { icons: 7 })).toEqual({ place: { x: 8, y: 5, scale: 1 }, lines: { x: 8, y: null } });
+      expect(to(2, 5).lines.x).toBeNull();
+    });
+
+    it("another card's edges, wherever it is down the screen", () => {
+      expect(to(51, 5)).toMatchObject({ place: { x: 50 }, lines: { x: 50 } });
+      // Its right edge on the other's: 65 less its own width.
+      expect(to(54, 5)).toMatchObject({ place: { x: 55 }, lines: { x: 65 } });
+      expect(to(20, 41)).toMatchObject({ place: { y: 40 }, lines: { y: 40 } });
+      expect(to(20, 46)).toMatchObject({ place: { y: 45 }, lines: { y: 65 } });
+    });
+
+    it("a gap beside a card it is level with, and only then", () => {
+      expect(to(65, 50)).toMatchObject({ place: { x: 66 }, lines: { x: 66 } });
+      expect(to(40, 50)).toMatchObject({ place: { x: 39 }, lines: { x: 49 } });
+      expect(to(52, 66)).toMatchObject({ place: { y: 67 }, lines: { y: 67 } });
+      expect(to(52, 19)).toMatchObject({ place: { y: 18 }, lines: { y: 38 } });
+      expect(to(66.5, 5).lines.x, "above it").toBeNull();
+      expect(to(20, 67.5).lines.y, "left of it").toBeNull();
+      expect(to(66.5, 20.1).place.x, "level by a tenth").toBe(66);
+      expect(to(66.5, 20).place.x, "just above it").toBe(66.5);
+    });
+
+    it("to a tenth, as every place is saved, the line where the edge is", () => {
+      expect(to(65, 50, { gap: { x: 1.04, y: 2 } })).toEqual({ place: { x: 66, y: 50, scale: 1 }, lines: { x: 66.04, y: null } });
+    });
+
+    it("the nearest of two, and none off the screen", () => {
+      const near = [{ left: 30, top: 0, width: 5, height: 5 }, { left: 32, top: 0, width: 5, height: 5 }];
+      expect(to(31.2, 50, {}, near).place.x).toBe(32);
+      expect(to(30.8, 50, {}, near).place.x).toBe(30);
+      expect(to(90, 5, {}, [{ left: 91, top: 50, width: 9, height: 9 }]).place.x).toBe(90);
+      expect(to(0.2, 5, {}, [{ left: 5, top: 50, width: 4, height: 9 }]).lines.x).toBe(0);
+    });
+  });
+
+  it("has cards over one another by more than a place's rounding, both ways", () => {
+    const a = { left: 10, top: 10, width: 10, height: 10 };
+    expect(overlaps(a, { ...a })).toBe(true);
+    expect(overlaps(a, { ...a, left: 19.8 })).toBe(true);
+    expect(overlaps(a, { ...a, left: 19.95 })).toBe(false);
+    expect(overlaps(a, { ...a, top: 19.95 })).toBe(false);
+    expect(overlaps({ ...a, left: 19.95 }, a)).toBe(false);
+    expect(overlaps(a, { left: 0, top: 0, width: 100, height: 100 }), "one inside another").toBe(true);
+    expect(overlaps(a, { ...a, left: 40, top: 40 })).toBe(false);
+  });
+
+  it("tells a card's own place from none", () => {
+    expect(sameOwn(null, null)).toBe(true);
+    expect(sameOwn(AT, { ...AT })).toBe(true);
+    expect(sameOwn(AT, null) || sameOwn(null, AT) || sameOwn(AT, { ...AT, x: 1 })).toBe(false);
   });
 
   it("sizes a card within bounds, its corner kept", () => {

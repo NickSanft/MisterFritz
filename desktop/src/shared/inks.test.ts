@@ -100,6 +100,15 @@ describe("his inks", () => {
       }
     }
     expect(his(".btn-danger:hover"), "no stronger under the pointer").toContain("background: var(--danger-bg);");
+    // The edge of a card over another in Settings › Layout, on the copy and
+    // on its own chip.
+    expect(sheet("control/control.css")).toMatch(/\n\.layout-chip\.over \{\n\s+border-color: var\(--warning\);\n\s+border-style: dashed;\n\}/);
+    for (const [name, look] of Object.entries(LOOKS)) {
+      const bg = token("--bg", look);
+      for (const s of [bg, over(token("--accent-bg", look), bg)]) {
+        expect(contrast(token("--warning", look), s), `a card over another, ${name}`).toBeGreaterThanOrEqual(3);
+      }
+    }
   });
 
   it("are what every sheet draws the accent in, but where it only decorates", () => {

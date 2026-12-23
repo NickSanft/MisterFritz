@@ -261,9 +261,12 @@ export function Section(props: {
   children: JSX.Element;
   /** What comes after its panel, in panels of its own. */
   more?: JSX.Element;
+  /** Keys for the section as a whole, wherever in it the focus is. */
+  onKeyDown?(e: KeyboardEvent): void;
+  onKeyUp?(e: KeyboardEvent): void;
 }): JSX.Element {
   return (
-    <section class="section" id={props.id}>
+    <section class="section" id={props.id} onKeyDown={(e) => props.onKeyDown?.(e)} onKeyUp={(e) => props.onKeyUp?.(e)}>
       <div class="section-head">
         <Sigil name={NAMED[props.id].sigil} size={19} class="section-sigil" />
         <h2 tabindex="-1">{NAMED[props.id].name}</h2>
