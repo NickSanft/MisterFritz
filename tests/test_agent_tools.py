@@ -399,8 +399,29 @@ class TestTheOneShotReminderBelongsToWhoeverAskedForIt(unittest.TestCase):
     def test_the_caller_is_who_the_job_runs_as(self):
         reply = self._tool().invoke({"delay_minutes": 10, "message": "stand up"})
         self.manager.schedule_once.assert_called_once_with(
-            4242, self.CALLER, 10, "stand up")
+            4242, self.CALLER, 10, "stand up", mention=None)
         self.assertIn("ab12cd34", reply)
+
+    def test_it_mentions_the_account_that_asked_on_this_turn(self):
+        """Not the one it was made for: the tool is kept, and serves every
+        account linked to the caller (plan 23, R4)."""
+        tool = self._tool()
+        for asker in (111, 222):
+            tool.invoke({"delay_minutes": 10, "message": "stand up"}, config={"metadata": {"discord_id": asker}})
+            self.assertEqual(self.manager.schedule_once.call_args.kwargs, {"mention": asker})
+
+    def test_it_gives_the_time_for_discord_to_show(self):
+        """Plan 23, R10: worked out here, and shown where each reader is."""
+        due = datetime.now(timezone.utc) + timedelta(minutes=90)
+        tool = self._tool()
+        reply = tool.invoke({"delay_minutes": 90, "message": "stand up"})
+        read = re.fullmatch(r"Scheduled \(ID: ab12cd34\) for <t:(\d+):F> \(<t:(\d+):R>\)\.", reply)
+        self.assertIsNotNone(read, reply)
+        self.assertEqual(read.group(1), read.group(2))
+        self.assertAlmostEqual(int(read.group(1)), due.timestamp(), delta=20)
+        self.assertIn("copied exactly", " ".join(tool.description.split()))
+        # And not of what the turn hands it.
+        self.assertEqual(set(tool.args), {"delay_minutes", "message"})
 
     def test_no_placeholder_identity_survives(self):
         """The specific regression: the value must be the caller's, and must

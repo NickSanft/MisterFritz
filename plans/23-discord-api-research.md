@@ -380,6 +380,32 @@ off by default. No new intent or permission.
 
 ### C. Reminders that reach people
 
+> **D3 built 2026-12-23:** R4, R10 and R20 (`scheduler.DiscordChannelSink`,
+> `scheduler.stamp`, the autocompletes in `bot_commands.py`). R33 is for later.
+> Not tried on Discord, nor with the real model, which has to copy the time's
+> tags as they are. Where it differs from the text:
+> - **R4.** He is seen typing, with no placeholder. Whether he may write in a
+>   server's channel is asked before the turn, and being refused as he begins to
+>   type counts as well; the placeholder used to find both out. Whether Discord
+>   refuses that much in a DM shut to him isn't known: if not, it is found out
+>   once the turn is done. A one-off reminder whose turn fails still says what it was for. It mentions
+>   the account that asked, which goes with the turn (`ask_stuff`'s
+>   `discord_id`): for linked accounts the identity is another's.
+> - **R10.** The next run is on the list's rows and in the answer to
+>   `/schedule add`. A reminder set at the desk shows its moment there too. The
+>   tags are for Discord alone: the reply as it is kept, for the web chat and
+>   later turns, has the time in words (`scheduler.unstamped`).
+> - **R20.** What is typed for `every`, if it is a schedule and no preset's, is
+>   said back above the presets that begin so.
+> - **Found on the way.** APScheduler counts a cron's days of the week from
+>   Monday, so `1-5` ran from Tuesday to Saturday. They are read as a cron's
+>   now and kept as names; a schedule made before runs as it did. An interval
+>   counted from his last start, so a daily one never ran on a PC started every
+>   day; it counts from when it was made. `0m` ran every second, and is refused. A list of six long prompts passed Discord's 6,000
+>   characters and was never shown.
+> - **Not here.** One-off reminders set on Discord are still only in memory: a
+>   restart loses them, and `/schedule list` doesn't show them.
+
 **R4 ✔ Reminders that notify** (S). The Discord sink sends "⏰ *Running scheduled
 task...*" (`scheduler.py:132`) and later edits the answer into it
 (`scheduler.py:144`), sending overflow as plain messages. The only message that

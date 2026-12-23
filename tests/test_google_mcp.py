@@ -1319,17 +1319,17 @@ class ScheduledRepliesWithoutPreviews(_Loaded):
 
     def test_the_owners_scheduled_reply_goes_without_previews(self):
         import scheduler
-        status, channel = MagicMock(), MagicMock()
-        status.edit, channel.send = AsyncMock(), AsyncMock()
-        sink = scheduler.DiscordChannelSink(bot=None, channel_id=1)
-        sink.status, sink.channel = status, channel
+        channel = MagicMock()
+        channel.send = AsyncMock()
+        sink = scheduler.DiscordChannelSink(bot=None, channel_id=1, mention=7)
+        sink.channel = channel
         asyncio.run(sink.deliver(OWNER, "x" * 2500, schedule_id="s1"))
-        self.assertIs(status.edit.call_args.kwargs.get("suppress"), True)
-        self.assertIs(channel.send.call_args.kwargs.get("suppress_embeds"), True)
+        self.assertEqual([c.kwargs.get("suppress_embeds") for c in channel.send.call_args_list], [True, True])
         # Anyone else's, as ever.
-        status.edit.reset_mock()
+        channel.send.reset_mock()
+        sink.mention = None
         asyncio.run(sink.deliver("discord-999", "hello", schedule_id="s2"))
-        status.edit.assert_called_once_with(content="hello")
+        channel.send.assert_called_once_with("hello")
 
 
 class DiscordWithoutPreviews(unittest.IsolatedAsyncioTestCase):

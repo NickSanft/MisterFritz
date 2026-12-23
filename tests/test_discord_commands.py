@@ -901,6 +901,9 @@ class TestAVoiceNoteThatCouldNotBeReadSaysSo(unittest.IsolatedAsyncioTestCase):
         asked = await self._on_message(ctx, heard="what is the time")
         asked.assert_called_once()
         self.assertEqual(asked.call_args.args[0], "what is the time")
+        # The account itself, not who it is linked to: a reminder set on the
+        # turn mentions it.
+        self.assertEqual(asked.call_args.kwargs["discord_id"], 4242)
 
     async def test_a_clips_words_are_logged_only_at_debug(self):
         """How much was heard at INFO, as stt logs it: the words are the

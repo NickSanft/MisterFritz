@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import time
+from datetime import datetime, timezone
 from typing import Optional
 
 import discord
@@ -44,6 +45,7 @@ import gw2_store
 import gw2_tools
 import image_guard
 import privacy
+import scheduler
 from scheduler import when as schedule_when
 import relay_format
 import relay_router
@@ -777,6 +779,25 @@ def _echo(text: str, most: int = 1500) -> str:
     return text if len(text) <= most else text[:most - 1] + "…"
 
 
+# What /schedule add offers for `every`. Anything else can be typed.
+_PRESETS = (
+    ("Every morning at 9:00", "0 9 * * *"),
+    ("Weekdays at 8:00", "0 8 * * mon-fri"),
+    ("Every hour", "1h"),
+    ("Every 30 minutes", "30m"),
+    ("Mondays at 9:00", "0 9 * * mon"),
+)
+
+
+def _next_line(manager, schedule: dict) -> str | None:
+    """When a schedule next runs, as each reader's Discord shows a moment."""
+    due = scheduler.due(schedule["schedule"])
+    if due is not None and due <= datetime.now(timezone.utc):
+        return f"It was for {scheduler.stamp(due)}, and waits for your desktop."
+    at = manager.next_run(schedule["id"])
+    return None if at is None else f"Next: {scheduler.stamp(at)}"
+
+
 class FritzCommands(commands.Cog):
     """All MisterFritz slash commands."""
 
@@ -827,9 +848,10 @@ class FritzCommands(commands.Cog):
 
     @schedule.command(name="add", description="Schedule a recurring Fritz prompt in this channel")
     @app_commands.describe(
-        every="When to run: interval ('30m', '2h', '1d') or cron ('0 9 * * *')",
+        every="When to run: choose one, or type an interval ('30m', '2h', '1d') or a cron ('0 9 * * *')",
         prompt="What to ask Fritz each time",
         description="Optional label to help identify this schedule",
+        ping="Mention you each time, so that you are notified (a private message always notifies you)",
     )
     async def schedule_add(
         self,
@@ -837,6 +859,7 @@ class FritzCommands(commands.Cog):
         every: app_commands.Range[str, 1, 100],
         prompt: app_commands.Range[str, 1, 1500],
         description: Optional[app_commands.Range[str, 1, 100]] = None,
+        ping: bool = False,
     ):
         METRICS.increment("discord_commands.schedule_add")
         if fritz_utils.secret_shaped(prompt) or fritz_utils.secret_shaped(description):
@@ -860,18 +883,38 @@ class FritzCommands(commands.Cog):
                 prompt=prompt,
                 schedule_expr=every,
                 description=description or "",
+                ping=interaction.user.id if ping else None,
             )
-            made = {"schedule": every, "timezone": fritz_utils.SCHEDULE_TIMEZONE}
+            made = {"id": schedule_id, "schedule": scheduler.read_every(every), "timezone": fritz_utils.SCHEDULE_TIMEZONE}
+            coming = _next_line(self.schedule_manager, made)
             await interaction.response.send_message(
                 f"✅ Schedule `{schedule_id}` created.\n"
                 f"**When:** {schedule_when(made)}\n"
-                f"**Prompt:** {_echo(prompt)}",
+                + (f"{coming}\n" if coming else "")
+                + f"**Prompt:** {_echo(prompt)}",
                 ephemeral=True,
             )
         except ValueError as e:
             await interaction.response.send_message(f"❌ {e}", ephemeral=True)
         except Exception as e:
             await _reply_error(interaction, "discord_commands.schedule_add", e)
+
+    @schedule_add.autocomplete("every")
+    async def _schedule_add_every(self, interaction: discord.Interaction,
+                                  current: str) -> list[app_commands.Choice[str]]:
+        needle = current.casefold().strip()
+        zone = f" ({fritz_utils.SCHEDULE_TIMEZONE})"
+        out = [app_commands.Choice(name=name + (zone if scheduler.is_cron(every) else ""), value=every)
+               for name, every in _PRESETS if needle in name.casefold() or every.startswith(needle)]
+        if scheduler.can_run(current):
+            # Theirs, said back, and first: "0 8 * * mon" also begins the
+            # weekdays', and with nothing to choose Discord would say that
+            # nothing matched.
+            typed = scheduler.read_every(current)
+            if typed not in [choice.value for choice in out]:
+                said = schedule_when({"schedule": typed, "timezone": fritz_utils.SCHEDULE_TIMEZONE})
+                out.insert(0, app_commands.Choice(name=_plain(said.replace("`", ""))[:100], value=current.strip()[:100]))
+        return out
 
     @schedule.command(name="list", description="List your active scheduled tasks")
     async def schedule_list(self, interaction: discord.Interaction):
@@ -886,20 +929,24 @@ class FritzCommands(commands.Cog):
             )
             return
         embed = discord.Embed(title="Your scheduled tasks", colour=FRITZ_COLOUR)
-        for s in schedules[:25]:          # Discord caps an embed at 25 fields
+        shown = schedules[:25]            # Discord caps an embed at 25 fields
+        # And at 6,000 characters in all, which a few long prompts pass; a
+        # field's name at 256, of which the label goes first, and its value
+        # at 1,024.
+        names = []
+        for s in shown:
             label = f" — {s['description']}" if s["description"] else ""
-            embed.add_field(
-                # Discord refuses a field name past 256 characters; the label goes first.
-                name=f"`{s['id']}` · {schedule_when(s)}{label}"[:256],
-                value=s["prompt"][:1024],  # per-field value cap
-                inline=False,
-            )
+            names.append(f"`{s['id']}` · {schedule_when(s)}{label}"[:min(256, 4000 // len(shown))])
+        most = min(1024, (5900 - sum(map(len, names))) // len(shown))
+        for s, name in zip(shown, names):
+            about = [_next_line(self.schedule_manager, s), "Mentions you each time." if s.get("ping") else None, s["prompt"]]
+            embed.add_field(name=name, value=_echo("\n".join(filter(None, about)), most), inline=False)
         if len(schedules) > 25:
             embed.set_footer(text=f"Showing 25 of {len(schedules)}.")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @schedule.command(name="remove", description="Remove a scheduled task by its ID")
-    @app_commands.describe(schedule_id="The schedule ID shown in /schedule list")
+    @app_commands.describe(schedule_id="Choose one, or give the ID /schedule list shows")
     async def schedule_remove(self, interaction: discord.Interaction,
                               schedule_id: app_commands.Range[str, 1, 32]):
         METRICS.increment("discord_commands.schedule_remove")
@@ -920,6 +967,23 @@ class FritzCommands(commands.Cog):
             await interaction.response.send_message(f"❌ {e}", ephemeral=True)
         except Exception as e:
             await _reply_error(interaction, "discord_commands.schedule_remove", e)
+
+    @schedule_remove.autocomplete("schedule_id")
+    async def _schedule_remove_which(self, interaction: discord.Interaction,
+                                     current: str) -> list[app_commands.Choice[str]]:
+        # Read on the event loop, and the id not recorded: see _relay_block_who.
+        if self.schedule_manager is None:
+            return []
+        me = canonical_user_id("discord", interaction.user.id)
+        needle = current.casefold().strip()
+        out = []
+        for s in self.schedule_manager.list_schedules(me):
+            which = f" — {schedule_when(s)} · {s['id']}".replace("`", "")
+            about = _echo(_plain(" ".join((s["description"] or s["prompt"]).split())), max(20, 100 - len(which)))
+            name = (about + which)[:100]
+            if needle in name.casefold():
+                out.append(app_commands.Choice(name=name, value=s["id"]))
+        return out[:25]
 
     @schedule.command(name="list_all", description="(Admin) List scheduled tasks across all users")
     async def schedule_list_all(self, interaction: discord.Interaction):

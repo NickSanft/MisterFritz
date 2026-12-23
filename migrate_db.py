@@ -161,7 +161,8 @@ def _ensure_target_schema(conn: sqlite3.Connection) -> None:
             schedule_expr TEXT NOT NULL,
             description TEXT,
             created_at TEXT NOT NULL,
-            timezone TEXT
+            timezone TEXT,
+            ping INTEGER
         )
     """)
     conn.execute(

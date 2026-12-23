@@ -12,6 +12,7 @@ import discord
 
 import bot_commands
 import main_discord
+import scheduler
 
 FRITZ, OTHER, HIS_ROLE = 111111111111111111, 222222222222222222, 333333333333333333
 CHANNEL = 444444444444444444
@@ -62,6 +63,15 @@ class TestNobodyIsPinged(unittest.IsolatedAsyncioTestCase):
         """R4's reminders and R18's long turns will."""
         await self.channel.send(self.WORDS, allowed_mentions=discord.AllowedMentions(users=[discord.Object(OTHER)]))
         self.assertEqual(self.sent(self.http.send_message)["allowed_mentions"], {"parse": [], "users": [OTHER]})
+
+    async def test_a_reminder_pings_whom_it_is_for_alone(self):
+        """R4, as Discord is sent it, over the bot's own default."""
+        sink = scheduler.DiscordChannelSink(self.bot, CHANNEL, mention=OTHER + 1)
+        sink.channel = self.channel
+        await sink.deliver("discord-1", self.WORDS, schedule_id="sid1")
+        payload = self.sent(self.http.send_message)
+        self.assertEqual(payload["content"], f"<@{OTHER + 1}> {self.WORDS}")
+        self.assertEqual(payload["allowed_mentions"], {"parse": [], "users": [OTHER + 1]})
 
     async def test_a_commands_answers_read_the_same_default(self):
         """discord.py's own: an interaction's answer and what follows it are
@@ -209,6 +219,8 @@ class TestWhereHisCommandsAre(unittest.IsolatedAsyncioTestCase):
             with self.subTest(name):
                 self.assertGreaterEqual(option.get("min_length", 0), 1)
                 self.assertLessEqual(option.get("max_length", 6000), 1500)
+        self.assertTrue(found["schedule add every"]["autocomplete"])
+        self.assertTrue(found["schedule remove schedule_id"]["autocomplete"])
         self.assertEqual({n: found[n]["max_length"] for n in (
             "schedule add every", "schedule add prompt", "schedule add description", "schedule remove schedule_id",
             "voice message", "gen prompt", "lore query", "workspace set path", "relay block who", "relay unblock who")},

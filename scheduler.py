@@ -8,6 +8,11 @@ Supported schedule expressions:
   Interval:  '30m', '2h', '1d'
   Cron:      '0 9 * * *'  (minute hour day month day_of_week)
 
+A cron's days of the week are kept by name ('mon-fri'), read as every cron
+does: 0 and 7 are Sunday. APScheduler counts from Monday, so a typed '1-5'
+ran from Tuesday to Saturday; one made before this still runs on the days it
+always has.
+
 A cron's hours are in the zone the schedule was made in (plan 14 PR 14,
 plan 13 Q1): SCHEDULE_TIMEZONE at the time, kept in its row, so a reminder
 keeps meaning 9am there across a daylight-saving change or a move of the
@@ -23,6 +28,11 @@ desk connected), then every desktop app connected as the schedule's owner
 (companion_api, a `reminder` frame), including one that connected while the
 turn ran. A reminder with nowhere to go when it fires is not run.
 
+On Discord it is a message of its own (plan 23, R4): an edit notifies
+nobody, and it used to be edited into a line that said a task was running.
+In a server a one-off reminder mentions who asked for it, and a schedule
+whoever made it, if they said so. A DM notifies them as it is.
+
 A reminder set at the desk (plan 22) is another thing: words Fritz wrote as
 he set it, shown on the owner's desks as he wrote them, with no turn when it
 fires, so it is on time whatever the model is doing. It needs no Discord. It
@@ -32,6 +42,7 @@ was closed with before it could show it, comes once it can, and says when it
 was for.
 """
 import asyncio
+import contextlib
 import functools
 import logging
 import re
@@ -47,16 +58,14 @@ from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
 import fritz_utils
+from bot_adapters import fritz_error, split_into_chunks
 from fritz_utils import MAX_SCHEDULES_PER_USER, SCHEDULE_DB, SCHEDULE_MIN_DELAY_MIN, MessageSource, resolve_identity
 import identity_store
 
 logger = logging.getLogger(__name__)
 
 _INTERVAL_RE = re.compile(r'^(\d+)([mhd])$')
-
-# Discord refuses a message over this many characters.
-_DISCORD_MAX_CHARS = 2000
-
+_LONGEST_MIN = 3650 * 24 * 60       # ten years; Windows' clock ends in the year 3000
 
 # The channel of a reminder set at the desk, which has none: no Discord id is 0.
 THE_DESK = 0
@@ -73,6 +82,56 @@ CLOCK_LOOK_S = 30
 
 def is_cron(schedule_expr: str) -> bool:
     return len(schedule_expr.strip().split()) == 5
+
+
+# As a cron counts them, and as APScheduler does.
+_FROM_SUNDAY = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
+_FROM_MONDAY = _FROM_SUNDAY[1:] + _FROM_SUNDAY[:1]
+_WEEKDAYS_RE = re.compile(r"(?:(\*)|(0*[0-7]|[a-z]{3})(?:-(0*[0-7]|[a-z]{3}))?)(?:/(\d+))?")
+
+
+def read_every(typed: str) -> str:
+    """A schedule as it is kept, from what was typed: a cron's days of the
+    week by name. Raises ValueError for days it can't read, which APScheduler
+    might take and count from Monday."""
+    fields = typed.split()
+    if len(fields) == 5:
+        fields[4] = _weekdays(fields[4].lower())
+    return " ".join(fields)
+
+
+def _weekdays(field: str) -> str:
+    days = set()
+    for part in field.split(","):
+        try:
+            every, first, last, step = _WEEKDAYS_RE.fullmatch(part).groups()
+            start = 0 if every else _weekday(first)
+            end = _weekday(last) if last else 6 if every or step else start
+            if end < start:
+                end += 7        # "fri-mon" goes round the week's end
+            days.update(d % 7 for d in range(start, end + 1, int(step or 1)))
+        except (AttributeError, ValueError):
+            raise ValueError(f"I can't read '{field}' as days of the week. Use names or numbers, "
+                             "like 'mon-fri', '1-5' or 'sat,sun'; 0 and 7 are Sunday.") from None
+    if len(days) == 7:
+        return "*"
+    kept = [i for i, name in enumerate(_FROM_MONDAY) if _weekday(name) in days]
+    if len(kept) > 2 and kept[-1] - kept[0] == len(kept) - 1:
+        return f"{_FROM_MONDAY[kept[0]]}-{_FROM_MONDAY[kept[-1]]}"
+    return ",".join(_FROM_MONDAY[i] for i in kept)
+
+
+def _weekday(day: str) -> int:
+    return int(day) if day.isdigit() else _FROM_SUNDAY.index(day)
+
+
+def can_run(typed: str) -> bool:
+    """Whether `typed` is a schedule that ScheduleManager.add_schedule takes."""
+    try:
+        ScheduleManager._parse_trigger(read_every(typed))
+    except ValueError:
+        return False
+    return True
 
 
 _HOSTS_ZONE = "the host's zone"
@@ -127,9 +186,34 @@ def _there(at: datetime, zone: str | None) -> datetime:
     return at.astimezone(ZoneInfo(zone) if zone and zone_loads(zone) else None)
 
 
+def stamp(at: datetime) -> str:
+    """`at` for Discord alone, which shows each reader the day and the time
+    where they are, and how long until then."""
+    return f"{discord.utils.format_dt(at, 'F')} ({discord.utils.format_dt(at, 'R')})"
+
+
+_STAMP_RE = re.compile(r"(```.*?```|`[^`\n]*`)|<t:(\d{1,11})(?::[a-zA-Z])?>(?: \(<t:\2:R>\))?", re.DOTALL)
+
+
+def unstamped(text: str) -> str:
+    """`text` with each of Discord's times (`stamp`) in words, by
+    SCHEDULE_TIMEZONE, for where Discord isn't there to show them. One in
+    code is to be copied, and stays."""
+    return _STAMP_RE.sub(lambda m: m[1] or moment(datetime.fromtimestamp(0, timezone.utc) + timedelta(seconds=int(m[2])),
+                                                  fritz_utils.SCHEDULE_TIMEZONE), text)
+
+
 _DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 _CLOCKS = ("%H:%M", "%H:%M:%S", "%I:%M %p", "%I:%M%p", "%I %p", "%I%p")
 _AT_RE = re.compile(r"(?:(?:on +)?(\d{4}-\d\d-\d\d|(?!at\b)[a-z]+)(?:t|,? +))?(?:at +)?(\d.*)")
+
+
+def _made_at(created_at: str) -> datetime | None:
+    try:
+        at = datetime.fromisoformat(created_at)
+    except ValueError:
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
 def next_time(at: str, now: datetime | None = None) -> datetime:
@@ -192,9 +276,9 @@ def when(schedule: dict) -> str:
 
 class DeliverySink(Protocol):
     """Somewhere a reminder can go (plan 14 PR 14). `ready` says whether it
-    can take this one now (and gets ready for it: Discord's placeholder);
-    `deliver` hands it the answer, and says whether it went. `private`, once
-    ready, says whether only the schedule's owner reads it there."""
+    can take this one now; `deliver` hands it the answer, and says whether it
+    went. `private`, once ready, says whether only the schedule's owner reads
+    it there. One with an `at_work` is in that context while the turn runs."""
 
     name: str
     private: bool
@@ -205,16 +289,18 @@ class DeliverySink(Protocol):
 
 
 class DiscordChannelSink:
-    """The schedule's Discord channel, as before: a placeholder while the turn
-    runs, then the answer in it, in chunks Discord takes. A channel the cache
-    has lost is fetched; one gone, or no longer readable, can't take it."""
+    """The schedule's Discord channel: he is seen typing there while the turn
+    runs, then the answer comes as a new message, in chunks Discord takes.
+    `mention` is the Discord account it is for, which it mentions in a server.
+    A channel the cache has lost is fetched; one gone, or where he may no
+    longer read or write, can't take it. A DM may be known to be shut to him
+    only once he writes there."""
 
     name = "discord"
 
-    def __init__(self, bot, channel_id: int):
-        self.bot, self.channel_id = bot, channel_id
+    def __init__(self, bot, channel_id: int, mention: int | None = None):
+        self.bot, self.channel_id, self.mention = bot, channel_id, mention
         self.channel = None
-        self.status = None
 
     @property
     def private(self) -> bool:
@@ -234,22 +320,46 @@ class DiscordChannelSink:
             except discord.Forbidden:
                 logger.warning("No permission to access channel %d for schedule %s", self.channel_id, schedule_id)
                 return False
+        if not self._may_write(channel):
+            # Asked before the turn, which would be for nothing.
+            logger.warning("No permission to write in channel %d for schedule %s", self.channel_id, schedule_id)
+            return False
         self.channel = channel
-        self.status = await channel.send("⏰ *Running scheduled task...*")
         return True
 
+    @staticmethod
+    def _may_write(channel) -> bool:
+        me = getattr(getattr(channel, "guild", None), "me", None)
+        if me is None:
+            return True     # a DM, or a server he knows too little of to say
+        try:
+            may = channel.permissions_for(me)
+        except discord.ClientException:
+            return True     # a thread whose channel the cache doesn't have
+        if isinstance(channel, discord.Thread):
+            return may.send_messages_in_threads and (not channel.locked or may.manage_threads)
+        return may.send_messages
+
+    def at_work(self):
+        return self.channel.typing()
+
     async def deliver(self, identity: str, text: str, *, schedule_id: str) -> bool:
-        chunks = [text[i:i + _DISCORD_MAX_CHARS] for i in range(0, len(text), _DISCORD_MAX_CHARS)]
-        if not chunks:
-            return False
         # The owner's turn, with Google on, may have read their mail: no
         # link previews, which would have Discord fetch a URL it holds
         # (google_mcp.quiet_links). Nothing passed otherwise, as before.
         import google_mcp
-        quiet = google_mcp.quiet_links(identity)
-        await self.status.edit(content=chunks[0], **({"suppress": True} if quiet else {}))
-        for chunk in chunks[1:]:
-            await self.channel.send(chunk, **({"suppress_embeds": True} if quiet else {}))
+        how = {"suppress_embeds": True} if google_mcp.quiet_links(identity) else {}
+        pings = {}
+        if self.mention is not None and not self.private:
+            # On a line of its own over several: a list or a heading that
+            # comes first is one only at a line's start.
+            text = f"<@{self.mention}>" + ("\n" if "\n" in text else " ") + text
+            # Them alone, whoever else the text names (main_discord.make_client).
+            pings["allowed_mentions"] = discord.AllowedMentions(
+                everyone=False, roles=False, replied_user=False, users=[discord.Object(self.mention)])
+        for chunk in split_into_chunks(text):
+            await self.channel.send(chunk, **how, **pings)
+            pings = {}
         return True
 
 
@@ -269,7 +379,7 @@ class CompanionSink:
 
     async def deliver(self, identity: str, text: str, *, schedule_id: str) -> bool:
         import companion_api
-        return companion_api.deliver_reminder(identity, text, schedule_id) > 0
+        return companion_api.deliver_reminder(identity, unstamped(text), schedule_id) > 0
 
 
 class _Scheduler(AsyncIOScheduler):
@@ -306,7 +416,8 @@ class ScheduleManager:
                     schedule_expr TEXT NOT NULL,
                     description TEXT,
                     created_at TEXT NOT NULL,
-                    timezone TEXT
+                    timezone TEXT,
+                    ping INTEGER
                 )
             """)
             # A table made before the zone was kept (plan 14 PR 14): its rows
@@ -314,26 +425,34 @@ class ScheduleManager:
             columns = {row[1] for row in conn.execute("PRAGMA table_info(schedules)")}
             if "timezone" not in columns:
                 conn.execute("ALTER TABLE schedules ADD COLUMN timezone TEXT")
+            # The Discord account each run mentions; none does unless asked
+            # to, nor one made before it could be (plan 23, R4).
+            if "ping" not in columns:
+                conn.execute("ALTER TABLE schedules ADD COLUMN ping INTEGER")
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_schedules_user_id ON schedules(user_id)"
             )
             conn.commit()
 
-    def _parse_trigger(self, schedule_expr: str, zone: str | None = None):
+    @staticmethod
+    def _parse_trigger(schedule_expr: str, zone: str | None = None, made: datetime | None = None):
         """Parse a schedule expression into an APScheduler trigger, a cron's
-        hours in `zone` (None: the host's).
+        hours in `zone` (None: the host's). An interval counts from when it
+        was `made` (None: now), which a restart doesn't move: counted from
+        his start, a daily one never ran on a PC started every day.
 
         Raises ValueError if the expression is not recognised.
         """
         m = _INTERVAL_RE.match(schedule_expr.strip())
         if m:
-            value, unit = int(m.group(1)), m.group(2)
-            if unit == 'm':
-                return IntervalTrigger(minutes=value)
-            elif unit == 'h':
-                return IntervalTrigger(hours=value)
-            else:
-                return IntervalTrigger(days=value)
+            minutes = int(m.group(1)) * {'m': 1, 'h': 60, 'd': 24 * 60}[m.group(2)]
+            if not minutes:
+                # APScheduler would run it every second.
+                raise ValueError(f"'{schedule_expr.strip()}' is no time at all. The shortest interval is '1m'.")
+            if minutes > _LONGEST_MIN:
+                raise ValueError(f"'{schedule_expr.strip()}' is too long an interval. The longest is '{_LONGEST_MIN // 1440}d'.")
+            return IntervalTrigger(minutes=minutes,
+                                   start_date=(made or datetime.now(timezone.utc)) + timedelta(minutes=minutes))
 
         parts = schedule_expr.strip().split()
         if len(parts) == 5:
@@ -350,59 +469,79 @@ class ScheduleManager:
             "or a 5-part cron expression like '0 9 * * *'."
         )
 
-    def _sinks(self, channel_id: int) -> list[DeliverySink]:
+    def _sinks(self, channel_id: int, mention: int | None = None) -> list[DeliverySink]:
         """Where a reminder may go, in order: its Discord channel first, so a
         reminder with no desk connected goes as it always did."""
-        return [DiscordChannelSink(self.bot, channel_id), CompanionSink()]
+        return [DiscordChannelSink(self.bot, channel_id, mention), CompanionSink()]
 
-    async def _run_task(self, schedule_id: str, user_id: str, channel_id: int, prompt: str):
+    async def _run_task(self, schedule_id: str, user_id: str, channel_id: int, prompt: str,
+                        mention: int | None = None, once: bool = False):
         """Execute a scheduled task and deliver the result through every sink
-        that can take it: the Discord channel, then the owner's desks."""
+        that can take it: the Discord channel, then the owner's desks.
+        `once` is a one-off reminder, whose prompt is what to say then."""
         from mister_fritz import ask_stuff
 
         logger.info("Running scheduled task %s for %s", schedule_id, user_id)
         identity = resolve_identity(user_id)
-        sinks, ready = self._sinks(channel_id), []
+        sinks, ready = self._sinks(channel_id, mention), []
         for sink in sinks:
             try:
                 if await sink.ready(identity, schedule_id):
                     ready.append(sink)
             except Exception:
                 logger.exception("Schedule %s: the %s sink failed to get ready", schedule_id, sink.name)
-        if not ready:
-            logger.warning("Schedule %s has nowhere to go (channel %d unreachable, no desk of its owner "
-                           "connected) — skipping", schedule_id, channel_id)
-            return
-
-        # Private only when everywhere it may go is: Guild Wars 2's gate
-        # (gw2_tools.gate) goes by it.
-        private = all(getattr(s, "private", False) is True
-                      for s in sinks if s in ready or getattr(s, "late", False))
+        # A one-off reminder's words are said whatever comes of its turn.
+        words = f"It is time for what you had me remind you of: “{prompt}”." if once else None
         loop = asyncio.get_running_loop()
-        try:
-            # A cron job has no live user object, which is exactly why the
-            # alias table exists: without it Fritz would greet the owner as
-            # "discord-123456789" every morning.
-            display = identity_store.display_name(user_id)
-            response_data = await loop.run_in_executor(
-                None,
-                lambda: ask_stuff(
-                    prompt, MessageSource.LOCAL, user_id,
-                    display_name=display, channel_key=str(channel_id),
-                    # Queue behind a live conversation on this thread rather
-                    # than being turned away: the text that comes back is
-                    # posted to the channel as the reminder, so a refusal
-                    # would be delivered as the reminder and the real one
-                    # lost. A schedule fires once per period, so this cannot
-                    # pile up.
-                    may_wait=True,
-                    surface="scheduler", private=private,
-                ),
-            )
-            text = response_data.get("text") or "No response generated."
-        except Exception as e:
-            logger.exception("Scheduled task %s failed", schedule_id)
-            text = f"❌ Scheduled task failed: {e}"
+        async with contextlib.AsyncExitStack() as shown:
+            for sink in list(ready):
+                if hasattr(sink, "at_work"):
+                    try:
+                        await shown.enter_async_context(sink.at_work())
+                    except discord.Forbidden:
+                        # Nor would he be let write there, once the turn is done.
+                        logger.warning("Schedule %s: he may not write in channel %d", schedule_id, channel_id)
+                        ready.remove(sink)
+                    except Exception as e:
+                        logger.warning("Schedule %s: he couldn't be shown at work: %s", schedule_id, type(e).__name__)
+            if not ready:
+                logger.warning("Schedule %s has nowhere to go (channel %d unreachable, no desk of its owner "
+                               "connected) — skipping", schedule_id, channel_id)
+                return
+
+            # Private only when everywhere it may go is: Guild Wars 2's gate
+            # (gw2_tools.gate) goes by it.
+            private = all(getattr(s, "private", False) is True
+                          for s in sinks if s in ready or getattr(s, "late", False))
+            try:
+                # A cron job has no live user object, which is exactly why the
+                # alias table exists: without it Fritz would greet the owner as
+                # "discord-123456789" every morning.
+                display = identity_store.display_name(user_id)
+                response_data = await loop.run_in_executor(
+                    None,
+                    lambda: ask_stuff(
+                        prompt, MessageSource.LOCAL, user_id,
+                        display_name=display, channel_key=str(channel_id),
+                        # Queue behind a live conversation on this thread rather
+                        # than being turned away: the text that comes back is
+                        # posted to the channel as the reminder, so a refusal
+                        # would be delivered as the reminder and the real one
+                        # lost. A schedule fires once per period, so this cannot
+                        # pile up.
+                        may_wait=True,
+                        surface="scheduler", private=private,
+                    ),
+                )
+                text = (response_data.get("text") or "").strip()
+                if words and (not text or response_data.get("bound_hit")):
+                    text = f"{words}\n\n{text}".strip()
+                text = text or f"I find I have nothing to say this time for the task you scheduled, `{schedule_id}`."
+            except Exception as e:
+                logger.error("Schedule %s: its turn failed", schedule_id)
+                text = fritz_error("scheduled_task", e, note=(
+                    f"{words} I meant to put it better, but something went wrong." if once else
+                    f"The task you scheduled, `{schedule_id}`, did not go to plan, I'm afraid."))
 
         delivered = []
         # Those that were ready, and those that look again as they deliver.
@@ -488,13 +627,16 @@ class ScheduleManager:
         prompt: str,
         schedule_expr: str,
         description: str = "",
+        ping: int | None = None,
     ) -> str:
-        """Register a new schedule. Returns the short schedule ID.
+        """Register a new schedule. Returns the short schedule ID. `ping` is the
+        Discord account each run mentions, in a server.
 
         Raises ValueError on bad schedule_expr or when the user is already at
         MAX_SCHEDULES_PER_USER.
         """
         zone = fritz_utils.SCHEDULE_TIMEZONE
+        schedule_expr = read_every(schedule_expr)
         trigger = self._parse_trigger(schedule_expr, zone)  # raises ValueError on invalid
 
         with sqlite3.connect(SCHEDULE_DB) as conn:
@@ -511,16 +653,16 @@ class ScheduleManager:
             now = datetime.now(timezone.utc).isoformat()
             conn.execute(
                 "INSERT INTO schedules (id, user_id, channel_id, guild_id, prompt, schedule_expr, "
-                "description, created_at, timezone) VALUES (?,?,?,?,?,?,?,?,?)",
+                "description, created_at, timezone, ping) VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (schedule_id, user_id, channel_id, guild_id, prompt,
-                 schedule_expr, description or None, now, zone),
+                 schedule_expr, description or None, now, zone, ping),
             )
             conn.commit()
 
         self.scheduler.add_job(
             self._run_task,
             trigger=trigger,
-            args=[schedule_id, user_id, channel_id, prompt],
+            args=[schedule_id, user_id, channel_id, prompt, ping],
             id=schedule_id,
         )
         logger.info("Added schedule %s for %s: %s (%s)", schedule_id, user_id, schedule_expr, zone)
@@ -549,11 +691,16 @@ class ScheduleManager:
         logger.info("Removed schedule %s", schedule_id)
         return True
 
+    def next_run(self, schedule_id: str) -> datetime | None:
+        """When a schedule next runs. None for one that won't: gone, or never
+        restored; and until the scheduler has started."""
+        return getattr(self.scheduler.get_job(schedule_id), "next_run_time", None)
+
     def _jobs_for(self, user_id: str) -> list:
         """Live jobs whose owner is user_id.
 
         Every job this class registers carries
-        `[schedule_id, user_id, channel_id, prompt]` as its args, so the owner
+        `[schedule_id, user_id, channel_id, prompt, …]` as its args, so the owner
         is args[1] whether the job was persisted or not. Callers decide which
         kind they are looking at: a persisted one has a row in the schedules
         table, a one-shot never does.
@@ -598,7 +745,7 @@ class ScheduleManager:
         """Return all schedules belonging to user_id."""
         with sqlite3.connect(SCHEDULE_DB) as conn:
             rows = conn.execute(
-                "SELECT id, prompt, schedule_expr, created_at, description, timezone "
+                "SELECT id, prompt, schedule_expr, created_at, description, timezone, ping "
                 "FROM schedules WHERE user_id = ? ORDER BY created_at",
                 (user_id,),
             ).fetchall()
@@ -610,6 +757,7 @@ class ScheduleManager:
                 "created": r[3],
                 "description": r[4] or "",
                 "timezone": r[5],
+                "ping": r[6] is not None,
             }
             for r in rows
         ]
@@ -676,8 +824,10 @@ class ScheduleManager:
         user_id: str,
         delay_minutes: int,
         prompt: str,
+        mention: int | None = None,
     ) -> str:
-        """Register a one-shot job that fires once after delay_minutes. Not persisted to DB."""
+        """Register a one-shot job that fires once after delay_minutes. Not persisted to DB.
+        `mention` is the Discord account that asked, which it mentions in a server."""
         if delay_minutes < SCHEDULE_MIN_DELAY_MIN:
             raise ValueError(f"Delay must be at least {SCHEDULE_MIN_DELAY_MIN} minute(s).")
         schedule_id = str(uuid.uuid4())[:8]
@@ -685,7 +835,7 @@ class ScheduleManager:
         self.scheduler.add_job(
             self._run_task,
             trigger=DateTrigger(run_date=run_at),
-            args=[schedule_id, user_id, channel_id, prompt],
+            args=[schedule_id, user_id, channel_id, prompt, mention, True],
             id=schedule_id,
         )
         logger.info("One-shot task %s for %s in %dm", schedule_id, user_id, delay_minutes)
@@ -699,11 +849,11 @@ class ScheduleManager:
         without it, the rest."""
         with sqlite3.connect(SCHEDULE_DB) as conn:
             rows = conn.execute(
-                "SELECT id, user_id, channel_id, prompt, schedule_expr, timezone FROM schedules"
+                "SELECT id, user_id, channel_id, prompt, schedule_expr, timezone, ping, created_at FROM schedules"
             ).fetchall()
 
         restored = 0
-        for schedule_id, user_id, channel_id, prompt, schedule_expr, zone in rows:
+        for schedule_id, user_id, channel_id, prompt, schedule_expr, zone, ping, created_at in rows:
             try:
                 at = due(schedule_expr)
                 if at is not None:
@@ -719,11 +869,11 @@ class ScheduleManager:
                 # again. An interval has no zone to miss; a bad expression is
                 # another matter, and goes to the warning below.
                 unknown = zone is not None and is_cron(schedule_expr) and not zone_loads(zone)
-                trigger = self._parse_trigger(schedule_expr, None if unknown else zone)
+                trigger = self._parse_trigger(schedule_expr, None if unknown else zone, _made_at(created_at))
                 self.scheduler.add_job(
                     self._run_task,
                     trigger=trigger,
-                    args=[schedule_id, user_id, channel_id, prompt],
+                    args=[schedule_id, user_id, channel_id, prompt, ping],
                     id=schedule_id,
                     replace_existing=True,
                 )

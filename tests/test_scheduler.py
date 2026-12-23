@@ -1,5 +1,7 @@
 import asyncio
+import contextlib
 import os
+import re
 import sqlite3
 import tempfile
 import sys
@@ -261,6 +263,158 @@ class TestParseTrigger(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.manager._parse_trigger("0 9 * *")  # only 4 parts
 
+    def test_no_time_at_all_and_forever_are_refused(self):
+        """APScheduler takes no time for a second: "0m" was a turn each
+        second."""
+        for every, why in (("0m", "The shortest interval is '1m'"), ("00h", "The shortest interval is '1m'"),
+                           ("99999999999d", "too long an interval"), ("3651d", "The longest is '3650d'")):
+            with self.subTest(every=every):
+                with self.assertRaisesRegex(ValueError, why):
+                    self.manager.add_schedule("user1", 111, 999, "ping", every)
+        self.assertEqual(self.manager.list_schedules("user1"), [])
+
+
+class TestACronsDaysOfTheWeek(unittest.TestCase):
+    """0 and 7 are Sunday in a cron. APScheduler's 0 is Monday, and what was
+    typed went to it as it was: "1-5" ran from Tuesday to Saturday."""
+
+    @staticmethod
+    def _runs_on(expr: str) -> str:
+        import scheduler
+        trigger, at, days = scheduler.ScheduleManager._parse_trigger(expr, "UTC"), NOON, set()
+        for _ in range(14):
+            at = trigger.get_next_fire_time(None, at)
+            days.add(at.weekday())
+            at += timedelta(minutes=1)
+        return " ".join("Mon Tue Wed Thu Fri Sat Sun".split()[d] for d in sorted(days))
+
+    def test_they_run_on_the_days_a_cron_means(self):
+        import scheduler
+        for typed, kept, runs in (
+                ("1-5", "mon-fri", "Mon Tue Wed Thu Fri"), ("0", "sun", "Sun"), ("7", "sun", "Sun"), ("1", "mon", "Mon"),
+                ("7-2", "mon,tue,sun", "Mon Tue Sun"), ("0-7", "*", "Mon Tue Wed Thu Fri Sat Sun"),
+                ("7-7", "sun", "Sun"), ("01-05", "mon-fri", "Mon Tue Wed Thu Fri"), ("00", "sun", "Sun"),
+                ("6,0", "sat,sun", "Sat Sun"), ("5-7", "fri-sun", "Fri Sat Sun"), ("1,3,5", "mon,wed,fri", "Mon Wed Fri"),
+                ("*/2", "tue,thu,sat,sun", "Tue Thu Sat Sun"), ("1-5/2", "mon,wed,fri", "Mon Wed Fri"), ("3/2", "wed,fri", "Wed Fri"),
+                ("0-6", "*", "Mon Tue Wed Thu Fri Sat Sun"), ("sun-thu", "mon,tue,wed,thu,sun", "Mon Tue Wed Thu Sun"),
+                ("fri-mon", "mon,fri,sat,sun", "Mon Fri Sat Sun"), ("MON-FRI", "mon-fri", "Mon Tue Wed Thu Fri"),
+                ("*", "*", "Mon Tue Wed Thu Fri Sat Sun")):
+            with self.subTest(typed=typed):
+                expr = scheduler.read_every(f" 0  9 * * {typed} ")
+                self.assertEqual(expr, f"0 9 * * {kept}")
+                self.assertEqual(self._runs_on(expr), runs)
+
+    def test_what_cant_be_read_is_refused(self):
+        """Days he can't read as well, some of which APScheduler would take,
+        and count from Monday: "1,mon#1" ran each Monday and Tuesday."""
+        import scheduler
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            manager, _ = _make_manager(os.path.join(folder, "s.db"))
+            for typed in ("0 9 * * 8", "0 9 * * */0", "0 9 * * xyz", "0 9 * * 1-", "0 9 * * 1,mon#1", "0 9 * * 10"):
+                with self.subTest(typed=typed):
+                    self.assertFalse(scheduler.can_run(typed))
+                    with self.assertRaisesRegex(ValueError, "I can't read '.+' as days of the week"):
+                        manager.add_schedule("user1", 111, 999, "ping", typed)
+            self.assertEqual(manager.list_schedules("user1"), [])
+        for typed in ("61 9 * * 1", "0 9 * *", "teatime", "1w", ""):
+            self.assertFalse(scheduler.can_run(typed), typed)
+        for typed in ("30m", " 2h ", "0 9 * * 1", "0 9 * * 01"):
+            self.assertTrue(scheduler.can_run(typed), typed)
+
+    def test_it_is_kept_as_it_was_meant_and_an_old_one_runs_as_it_did(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            manager, _ = _make_manager(os.path.join(folder, "s.db"))
+            manager.add_schedule("user1", 111, 999, "ping", "0 9 * * 1")
+            self.assertEqual(manager.list_schedules("user1")[0]["schedule"], "0 9 * * mon")
+            with sqlite3.connect(os.path.join(folder, "s.db")) as c:
+                c.execute("UPDATE schedules SET schedule_expr = '0 9 * * 1'")
+            manager.scheduler.reset_mock()
+            manager.start()
+            trigger = manager.scheduler.add_job.call_args_list[0].kwargs["trigger"]
+            self.assertEqual(trigger.get_next_fire_time(None, NOON).strftime("%A"), "Tuesday")
+
+
+class TestWhenItNextRuns(unittest.IsolatedAsyncioTestCase):
+    """Plan 23, R10, of the scheduler itself."""
+
+    async def asyncSetUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.manager, self.module = _make_manager(os.path.join(folder.name, "s.db"))
+        self.manager.scheduler = self.module._Scheduler()
+
+    async def test_as_the_scheduler_has_it(self):
+        early = self.manager.add_schedule("discord-1", 111, 999, "ping", "2h")
+        self.assertIsNone(self.manager.next_run(early), "nothing runs until it has started")
+        self.manager.start()
+        self.addCleanup(self.manager.stop)
+        now = datetime.now(timezone.utc)
+        self.assertAlmostEqual((self.manager.next_run(early) - now).total_seconds(), 7200, delta=60)
+        daily = self.manager.add_schedule("discord-1", 111, 999, "ping", "0 9 * * *")
+        self.assertEqual((self.manager.next_run(daily).hour, self.manager.next_run(daily).minute), (9, 0))
+        soon = self.manager.schedule_once(4242, "discord-1", 10, "tea")
+        self.assertAlmostEqual((self.manager.next_run(soon) - now).total_seconds(), 600, delta=60)
+        longest = self.manager.add_schedule("discord-1", 111, 999, "ping", "3650d")
+        self.assertEqual((self.manager.next_run(longest) - now).days, 3650)
+        self.manager.remove_schedule(daily, "discord-1")
+        self.assertIsNone(self.manager.next_run(daily))
+
+    async def test_an_interval_counts_from_when_it_was_made_not_from_his_start(self):
+        """From his start, a daily one never ran on a PC started every day."""
+        daily = self.manager.add_schedule("discord-1", 111, 999, "ping", "1d")
+        now = datetime.now(timezone.utc)
+        naive = (now - timedelta(hours=1)).replace(tzinfo=None)
+        for made, hours in ((now - timedelta(hours=20), 4), (now - timedelta(days=9, hours=1), 23), (naive, 23), ("now", 24)):
+            with self.subTest(made=str(made)):
+                with sqlite3.connect(self.module.SCHEDULE_DB) as c:
+                    c.execute("UPDATE schedules SET created_at = ?", (made if isinstance(made, str) else made.isoformat(),))
+                again = self.module.ScheduleManager(None)
+                again.start()
+                self.addCleanup(again.stop)
+                self.assertAlmostEqual((again.next_run(daily) - now).total_seconds(), hours * 3600, delta=60)
+
+    async def test_whom_each_is_for_goes_with_it_and_over_a_restart(self):
+        pinged = self.manager.add_schedule("discord-1", 111, 999, "ping", "2h", ping=77)
+        quiet = self.manager.add_schedule("discord-1", 111, 999, "ping", "2h")
+        once = self.manager.schedule_once(4242, "discord-1", 10, "tea", mention=88)
+
+        def args(manager, job):
+            return manager.scheduler.get_job(job).args
+        self.assertEqual([args(self.manager, j)[3:] for j in (pinged, quiet, once)],
+                         [("ping", 77), ("ping", None), ("tea", 88, True)])
+        self.assertEqual({s["id"]: s["ping"] for s in self.manager.list_schedules("discord-1")}, {pinged: True, quiet: False})
+        again = self.module.ScheduleManager(None)
+        again.start()
+        self.addCleanup(again.stop)
+        self.assertEqual([args(again, j)[3:] for j in (pinged, quiet)], [("ping", 77), ("ping", None)])
+
+    async def test_the_jobs_run_with_what_they_hold(self):
+        """The arguments a job was booked with are those _run_task takes."""
+        import inspect
+        self.manager.add_schedule("discord-1", 111, 999, "ping", "2h", ping=77)
+        self.manager.schedule_once(4242, "discord-1", 10, "tea", mention=88)
+        bound = [inspect.signature(self.manager._run_task).bind(*job.args).arguments
+                 for job in self.manager.scheduler.get_jobs()]
+        self.assertEqual(sorted((b["prompt"], b["mention"], b.get("once", False)) for b in bound),
+                         [("ping", 77, False), ("tea", 88, True)])
+
+    def test_a_moment_as_discord_shows_it_and_in_words(self):
+        import fritz_utils
+        self.assertEqual(self.module.stamp(NOON), "<t:1798131600:F> (<t:1798131600:R>)")
+        then = self.module.moment(NOON, "America/Chicago")
+        self.assertIn(" at 11:00 (America/Chicago)", then)
+        with patch.object(fritz_utils, "SCHEDULE_TIMEZONE", "America/Chicago"):
+            for said, words in (
+                    (f"I shall, on {self.module.stamp(NOON)}, sir.", f"I shall, on {then}, sir."),
+                    ("<t:1798131600:R>, or <t:1798131600>", f"{then}, or {then}"),
+                    ("<t:1798131600:t> (<t:1798135200:R>)", f"{then} ({then.replace('11:00', '12:00')})"),
+                    ("a <t:soon> b <tr> <t:99999999999999:F>", "a <t:soon> b <tr> <t:99999999999999:F>"),
+                    ("`<t:1798131600:F>` is <t:1798131600:F>", f"`<t:1798131600:F>` is {then}"),
+                    ("```\n<t:1798131600:F>\n```\n<t:1798131600:F>", f"```\n<t:1798131600:F>\n```\n{then}")):
+                with self.subTest(said=said):
+                    self.assertEqual(self.module.unstamped(said), words)
+            self.assertIn(" 5138 at ", self.module.unstamped("<t:99999999999:F>"))
+
 
 class TestAOneShotCanBeCancelledAndForgotten(unittest.TestCase):
     """`schedule_once` deliberately does not persist - a reminder that missed
@@ -386,10 +540,12 @@ class RunTaskCase(unittest.IsolatedAsyncioTestCase):
     @staticmethod
     def _channel():
         channel = MagicMock()
-        status = MagicMock()
-        status.edit = AsyncMock()
-        channel.send = AsyncMock(return_value=status)
-        return channel, status
+        channel.send = AsyncMock()
+        return channel
+
+    @staticmethod
+    def _said(channel) -> list[str]:
+        return [c.args[0] for c in channel.send.await_args_list]
 
     @staticmethod
     def _discord_error(cls, status: int):
@@ -398,7 +554,7 @@ class RunTaskCase(unittest.IsolatedAsyncioTestCase):
         return cls(response, {"code": 0, "message": "no"})
 
     async def _run(self, manager, scheduler_module, *, answer="the reminder",
-                   raises=None, ask=None):
+                   raises=None, ask=None, words="stand up", **how):
         # Imported before sys.modules is patched, or it (and all it brings)
         # is thrown away with the patch, and a later import builds a second.
         import companion_api  # noqa: F401
@@ -409,7 +565,7 @@ class RunTaskCase(unittest.IsolatedAsyncioTestCase):
                         {"mister_fritz": MagicMock(ask_stuff=ask)}):
             with patch.object(scheduler_module.identity_store, "display_name",
                               return_value="Nick"):
-                await manager._run_task("sid1", "discord-1", 4242, "stand up")
+                await manager._run_task("sid1", "discord-1", 4242, words, **how)
         return ask
 
 
@@ -418,13 +574,12 @@ class TestAReminderFiresIntoWhateverTheChannelIsNow(RunTaskCase):
         """get_channel only sees what is cached, and a bot restarted since the
         schedule was made has nothing cached."""
         manager, module = self._manager()
-        channel, status = self._channel()
+        channel = self._channel()
         manager.bot.get_channel.return_value = None
         manager.bot.fetch_channel = AsyncMock(return_value=channel)
         await self._run(manager, module)
         manager.bot.fetch_channel.assert_awaited_once_with(4242)
-        status.edit.assert_awaited_once()
-        self.assertIn("the reminder", status.edit.await_args.kwargs["content"])
+        self.assertEqual(self._said(channel), ["the reminder"])
 
     async def test_a_deleted_channel_is_skipped_not_raised(self):
         """An exception here would escape into APScheduler's job runner, which
@@ -454,34 +609,198 @@ class TestAReminderFiresIntoWhateverTheChannelIsNow(RunTaskCase):
         """Rather than vanishing: somebody asked to be reminded, and silence
         is indistinguishable from the reminder never having been set."""
         manager, module = self._manager()
-        channel, status = self._channel()
-        manager.bot.get_channel.return_value = channel
-        with self.assertLogs("scheduler", level="ERROR"):
+        manager.bot.get_channel.return_value = channel = self._channel()
+        with self.assertLogs(level="ERROR") as logs:
             await self._run(manager, module, raises=RuntimeError("ollama is down"))
-        said = status.edit.await_args.kwargs["content"]
-        self.assertIn("failed", said)
-        self.assertIn("ollama is down", said)
+        [said] = self._said(channel)
+        self.assertIn("The task you scheduled, `sid1`, did not go to plan", said)
+        # Why is for the log, which its ref finds.
+        self.assertNotIn("ollama", said)
+        ref = re.search(r"\(ref `(\w+)`\)", said).group(1)
+        self.assertIn("ollama is down", "\n".join(logs.output))
+        self.assertIn(f"[{ref}] scheduled_task failed", "\n".join(logs.output))
+
+    async def test_a_one_off_reminders_words_are_said_whatever_comes_of_its_turn(self):
+        manager, module = self._manager()
+        manager.bot.get_channel.return_value = channel = self._channel()
+        with self.assertLogs(level="ERROR"):
+            await self._run(manager, module, raises=RuntimeError("ollama is down"), words="call your mother", once=True)
+        await self._run(manager, module, answer="  ", words="call your mother", once=True)
+        failed, empty = self._said(channel)
+        self.assertTrue(failed.startswith("It is time for what you had me remind you of: “call your mother”. I meant to "
+                                          "put it better, but something went wrong. (ref `"), failed)
+        self.assertEqual(empty, "It is time for what you had me remind you of: “call your mother”.")
+
+        # And when he went round in circles, which raises nothing.
+        gave_up = {"text": "I found myself going round in circles.", "bound_hit": True}
+        for once, before in ((True, "It is time for what you had me remind you of: “call your mother”.\n\n"), (False, "")):
+            channel.send.reset_mock()
+            await self._run(manager, module, ask=MagicMock(return_value=gave_up), words="call your mother", once=once)
+            self.assertEqual(self._said(channel), [before + gave_up["text"]])
+
+    async def test_a_time_is_discords_there_and_in_words_on_a_desk(self):
+        """In what he says, and in the words he was given to say."""
+        words = "the raid is at <t:1798131600:t>"
+        for how in ({"answer": "Sir, " + words}, {"answer": ""}, {"raises": RuntimeError("down")}):
+            manager, module = self._manager()
+            manager.bot.get_channel.return_value = channel = self._channel()
+            with self.subTest(how=how), patch.object(module.CompanionSink, "ready", AsyncMock(return_value=True)), \
+                    patch("companion_api.deliver_reminder", return_value=1) as desk:
+                with self.assertLogs(level="ERROR") if "raises" in how else contextlib.nullcontext():
+                    await self._run(manager, module, words=words, once=True, **how)
+                self.assertIn(words, self._said(channel)[0])
+                [shown] = [c.args[1] for c in desk.call_args_list]
+                self.assertIn(f"the raid is at {module.moment(NOON, module.fritz_utils.SCHEDULE_TIMEZONE)}", shown)
+                self.assertNotIn("<t:", shown)
 
     async def test_an_empty_answer_still_posts_something(self):
         manager, module = self._manager()
-        channel, status = self._channel()
-        manager.bot.get_channel.return_value = channel
-        await self._run(manager, module, answer="")
-        self.assertIn("No response generated",
-                      status.edit.await_args.kwargs["content"])
+        for answer in ("", None, " \n"):
+            with self.subTest(answer=answer):
+                manager.bot.get_channel.return_value = channel = self._channel()
+                await self._run(manager, module, answer=answer)
+                self.assertEqual(self._said(channel),
+                                 ["I find I have nothing to say this time for the task you scheduled, `sid1`."])
 
-    async def test_a_long_answer_is_chunked_across_follow_up_sends(self):
-        """Discord refuses anything over 2000 characters, and the placeholder
-        can only hold the first chunk."""
+    async def test_a_long_answer_goes_in_chunks_that_keep_its_code_whole(self):
+        """Discord refuses anything over 2000 characters."""
         manager, module = self._manager()
-        channel, status = self._channel()
+        manager.bot.get_channel.return_value = channel = self._channel()
+        await self._run(manager, module, answer="Here:\n```py\n" + "print('tea')\n" * 300 + "```")
+        said = self._said(channel)
+        self.assertGreater(len(said), 1)
+        for chunk in said:
+            self.assertLessEqual(len(chunk), 2000)
+            self.assertEqual(chunk.count("```") % 2, 0, chunk[-40:])
+
+    async def test_one_he_may_not_write_in_is_skipped(self):
+        """Before the turn, which was the placeholder's part."""
+        import discord
+        for kind, denied in ((discord.TextChannel, "send_messages"), (discord.Thread, "send_messages_in_threads")):
+            may = discord.Permissions.all()
+            for allowed in (True, False):
+                with self.subTest(kind=kind.__name__, allowed=allowed):
+                    may.update(**{denied: allowed})
+                    channel = MagicMock(spec=kind, guild=MagicMock(), send=AsyncMock())
+                    channel.permissions_for.return_value = may
+                    manager, module = self._manager()
+                    manager.bot.get_channel.return_value = channel
+                    if allowed:
+                        ask = await self._run(manager, module)
+                    else:
+                        with self.assertLogs("scheduler", level="WARNING") as logs:
+                            ask = await self._run(manager, module)
+                        self.assertIn("No permission to write in channel 4242", logs.output[0])
+                    self.assertEqual((ask.called, channel.send.await_count), (allowed, int(allowed)))
+                    channel.permissions_for.assert_called_with(channel.guild.me)
+
+    async def test_a_locked_thread_is_for_who_manages_them(self):
+        import discord
+        for locked, manages, allowed in ((True, False, False), (True, True, True), (False, False, True)):
+            with self.subTest(locked=locked, manages=manages):
+                may = discord.Permissions.all()
+                may.update(manage_threads=manages)
+                thread = MagicMock(spec=discord.Thread, guild=MagicMock(), locked=locked, send=AsyncMock())
+                thread.permissions_for.return_value = may
+                manager, module = self._manager()
+                manager.bot.get_channel.return_value = thread
+                self.assertEqual((await self._run(manager, module)).called, allowed)
+
+    async def test_refused_as_he_begins_the_turn_isnt_run_for_it(self):
+        """A DM shut to him, which has no permissions to ask about."""
+        import discord
+        shut = MagicMock(spec=discord.DMChannel, send=AsyncMock())
+        shut.typing.return_value.__aenter__.side_effect = self._discord_error(discord.Forbidden, 403)
+        manager, module = self._manager()
+        manager.bot.get_channel.return_value = shut
+        with self.assertLogs("scheduler", level="WARNING") as logs:
+            ask = await self._run(manager, module)
+        ask.assert_not_called()
+        shut.send.assert_not_awaited()
+        self.assertIn("nowhere to go", logs.output[-1])
+        # A desk of theirs still has it.
+        with patch.object(module.CompanionSink, "ready", AsyncMock(return_value=True)), \
+                patch.object(module.CompanionSink, "deliver", AsyncMock(return_value=True)) as desk, \
+                self.assertLogs("scheduler", level="WARNING"):
+            ask = await self._run(manager, module)
+        ask.assert_called_once()
+        desk.assert_awaited_once()
+        shut.send.assert_not_awaited()
+
+    async def test_not_knowing_whether_he_may_he_tries(self):
+        import discord
+        orphan = MagicMock(spec=discord.Thread, guild=MagicMock(), send=AsyncMock())
+        orphan.permissions_for.side_effect = discord.ClientException("Parent channel not found")
+        unknown = MagicMock(spec=discord.TextChannel, guild=MagicMock(me=None), send=AsyncMock())
+        for channel in (orphan, unknown):
+            manager, module = self._manager()
+            manager.bot.get_channel.return_value = channel
+            await self._run(manager, module)
+            channel.send.assert_awaited_once()
+
+
+class TestAReminderNotifies(RunTaskCase):
+    """Plan 23, R4: it is a new message, and in a server mentions whom it is
+    for: a one-off always, a schedule if whoever made it said so."""
+
+    HER = 123456789012345678
+
+    async def sent(self, channel, answer="Tea, ma'am.", **how):
+        manager, module = self._manager()
         manager.bot.get_channel.return_value = channel
-        await self._run(manager, module, answer="y" * 4500)
-        first = status.edit.await_args.kwargs["content"]
-        self.assertEqual(len(first), 2000)
-        # The placeholder send is call one; the rest are the extra chunks.
-        extra = [c.args[0] for c in channel.send.await_args_list[1:]]
-        self.assertEqual(len(first) + sum(len(c) for c in extra), 4500)
+        await self._run(manager, module, answer=answer, **how)
+        return channel.send.await_args_list
+
+    async def test_whom_it_is_for_and_nobody_else(self):
+        [said] = await self.sent(self._channel(), f"Tea. <@99> @everyone <@{self.HER}>", mention=self.HER)
+        self.assertEqual(said.args[0], f"<@{self.HER}> Tea. <@99> @everyone <@{self.HER}>")
+        self.assertEqual(said.kwargs["allowed_mentions"].to_dict(), {"parse": [], "users": [self.HER]})
+
+    async def test_nobody_unless_asked(self):
+        [said] = await self.sent(self._channel())
+        self.assertEqual((said.args, said.kwargs), (("Tea, ma'am.",), {}))
+
+    async def test_not_in_a_dm_which_notifies_as_it_is(self):
+        import discord
+        dm = MagicMock(spec=discord.DMChannel, send=AsyncMock())
+        [said] = await self.sent(dm, mention=self.HER)
+        self.assertEqual((said.args, said.kwargs), (("Tea, ma'am.",), {}))
+
+    async def test_a_list_still_begins_a_line_and_only_the_first_message_pings(self):
+        first, *rest = await self.sent(self._channel(), "# Today\n" + "- tea\n" * 500, mention=self.HER)
+        self.assertTrue(first.args[0].startswith(f"<@{self.HER}>\n# Today\n- tea\n"), first.args[0][:60])
+        self.assertLessEqual(len(first.args[0]), 2000)
+        self.assertTrue(rest)
+        for said in rest:
+            self.assertNotIn("allowed_mentions", said.kwargs)
+
+    async def test_he_is_seen_typing_until_the_turn_is_done(self):
+        order = []
+        channel = self._channel()
+
+        class Typing:
+            async def __aenter__(self):
+                order.append("typing")
+
+            async def __aexit__(self, *exc):
+                order.append("done")
+
+        channel.typing = Typing
+        channel.send.side_effect = lambda *a, **k: order.append("said")
+        await self.sent(channel, ask=MagicMock(side_effect=lambda *a, **k: order.append("turn") or {"text": "Tea."}))
+        self.assertEqual(order, ["typing", "turn", "done", "said"])
+        order.clear()
+        with self.assertLogs(level="ERROR"):
+            await self.sent(channel, raises=RuntimeError("down"))
+        self.assertEqual(order, ["typing", "done", "said"])
+
+    async def test_not_being_seen_typing_costs_nothing_else(self):
+        channel = self._channel()
+        channel.typing.side_effect = OSError("no network")
+        with self.assertLogs("scheduler", level="WARNING") as logs:
+            [said] = await self.sent(channel)
+        self.assertEqual(said.args, ("Tea, ma'am.",))
+        self.assertIn("couldn't be shown at work: OSError", logs.output[0])
 
 
 class TestTheZoneItWasMadeIn(unittest.TestCase):
@@ -556,8 +875,9 @@ class TestTheZoneItWasMadeIn(unittest.TestCase):
         manager, module = self.manager()
         with sqlite3.connect(self.db_path) as c:
             columns = [r[1] for r in c.execute("PRAGMA table_info(schedules)")]
-        self.assertEqual(columns[-1], "timezone")
+        self.assertEqual(columns[-2:], ["timezone", "ping"])
         self.assertIsNone(manager.list_schedules("discord-1")[0]["timezone"])
+        self.assertIs(manager.list_schedules("discord-1")[0]["ping"], False)
         manager.start()
         trigger = next(c.kwargs["trigger"] for c in manager.scheduler.add_job.call_args_list
                        if c.kwargs.get("id") == "old00001")
@@ -652,7 +972,7 @@ class TestAReminderSaysWhetherItIsPrivate(RunTaskCase):
             manager.bot.get_channel.return_value = None
             manager.bot.fetch_channel = AsyncMock(side_effect=self._discord_error(discord.NotFound, 404))
         else:
-            sent_channel, _ = self._channel()
+            sent_channel = self._channel()
             if channel is not None:
                 channel.send = sent_channel.send
             manager.bot.get_channel.return_value = channel or sent_channel
@@ -705,12 +1025,12 @@ class TestAReminderGoesWhereverItCan(RunTaskCase):
 
     async def test_to_the_channel_and_then_the_desk(self):
         manager, module = self._manager()
-        channel, status = self._channel()
+        channel = self._channel()
         manager.bot.get_channel.return_value = channel
         sent = self.desks()
         with self.assertLogs("scheduler", level="INFO") as logs:
             await self._run(manager, module, answer="Time for tea, sir.")
-        self.assertEqual(status.edit.await_args.kwargs["content"], "Time for tea, sir.")
+        self.assertEqual(self._said(channel), ["Time for tea, sir."])
         self.assertEqual(sent, [("discord-1", "Time for tea, sir.", "sid1")])
         self.assertIn("delivered to discord, desk", "; ".join(logs.output))
 
@@ -737,7 +1057,7 @@ class TestAReminderGoesWhereverItCan(RunTaskCase):
         import discord
         import companion_api
         manager, module = self._manager()
-        channel, status = self._channel()
+        channel = self._channel()
         manager.bot.get_channel.return_value = channel   # the turn runs for the channel
         desks = [0]
         sent = []
@@ -750,21 +1070,6 @@ class TestAReminderGoesWhereverItCan(RunTaskCase):
                 patch.object(companion_api, "deliver_reminder", lambda identity, text, sid: sent.append(text) or desks[0]):
             await self._run(manager, module, ask=MagicMock(side_effect=answering))
         self.assertEqual(sent, ["Late, sir."])
-
-    async def test_discords_placeholder_goes_up_before_the_turn(self):
-        manager, module = self._manager()
-        channel, status = self._channel()
-        manager.bot.get_channel.return_value = channel
-        self.desks(count=0)
-        seen = []
-
-        def answering(*a, **k):
-            seen.append(channel.send.await_count)
-            return {"text": "Tea, sir.", "image_paths": []}
-
-        await self._run(manager, module, ask=MagicMock(side_effect=answering))
-        self.assertEqual(seen, [1], "the placeholder was up when the turn ran")
-        self.assertIn("Running scheduled task", channel.send.await_args_list[0].args[0])
 
     async def test_nowhere_to_go_is_not_run(self):
         import discord
@@ -792,9 +1097,9 @@ class TestAReminderGoesWhereverItCan(RunTaskCase):
 
     async def test_a_sink_that_fails_leaves_the_others(self):
         manager, module = self._manager()
-        channel, status = self._channel()
+        channel = self._channel()
         manager.bot.get_channel.return_value = channel
-        status.edit = AsyncMock(side_effect=RuntimeError("discord fell over"))
+        channel.send.side_effect = RuntimeError("discord fell over")
         sent = self.desks()
         with self.assertLogs("scheduler", level="ERROR"):
             await self._run(manager, module, answer="Still, sir.")

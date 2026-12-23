@@ -1037,6 +1037,28 @@ class TestAskStuffIdentity(unittest.TestCase):
                 "hello", mister_fritz.MessageSource.LOCAL, user_id, **kwargs)
         return captured["config"]
 
+    def test_what_the_turn_reports_reaches_whoever_asked(self):
+        """The reply as Discord is to show it, though the one kept, and
+        remembered, has its times in words; and that the bound was hit."""
+        def stream(payload, config, **_):
+            flags = config["metadata"]["turn_flags"]
+            flags.stamped, flags.bound_hit = "At <t:1798131600:F>.", True
+            yield {"messages": [AIMessage(content="At eleven.")]}
+        with patch.object(mister_fritz.app, "stream", side_effect=stream), \
+                patch.object(mister_fritz, "extract_memories_background") as remembered:
+            said = mister_fritz.ask_stuff("when?", mister_fritz.MessageSource.LOCAL, "discord-1", surface="discord")
+        self.assertEqual((said["text"], said["bound_hit"]), ("At <t:1798131600:F>.", True))
+        remembered.assert_called_once_with("discord-1", "when?", "At eleven.")
+        with patch.object(mister_fritz.app, "stream", side_effect=lambda *a, **k: iter([{"messages": [AIMessage(content="Tea.")]}])), \
+                patch.object(mister_fritz, "extract_memories_background"):
+            said = mister_fritz.ask_stuff("tea?", mister_fritz.MessageSource.LOCAL, "discord-1", surface="discord")
+        self.assertEqual((said["text"], said["bound_hit"]), ("Tea.", False))
+
+    def test_the_discord_account_that_asked_reaches_metadata(self):
+        """Whom a reminder set on the turn mentions (plan 23, R4)."""
+        self.assertEqual(self._invoke("discord-1", discord_id=2)["metadata"]["discord_id"], 2)
+        self.assertIsNone(self._invoke("web-alice")["metadata"]["discord_id"])
+
     def test_identity_reaches_metadata_verbatim(self):
         uid = "web-alice_smith-42"
         config = self._invoke(uid)
@@ -2111,11 +2133,29 @@ class TestAWordlessReplyIsAskedAgain(unittest.TestCase):
             from langgraph.errors import GraphRecursionError
             yield ("values", {"messages": [AIMessage(content="")]})
             raise GraphRecursionError("Recursion limit of 40 reached")
+        flags = mister_fritz._TurnFlags()
         with self.assertLogs(mister_fritz.logger, "WARNING"):
-            agent, out, counted = self._turn(bound())
+            agent, out, counted = self._turn(bound(), turn_flags=flags)
+        self.assertTrue(flags.bound_hit)
         self.assertEqual(len(agent.given), 1)
         self.assertIn("round in circles", out["messages"][-1].content)
         self.assertNotIn("agent.empty_reply", counted)
+
+    def test_a_time_on_discord_is_kept_in_words(self):
+        """`<t:...>` is one to Discord alone: the web chat, a later turn
+        elsewhere and what is remembered of this one read what is kept."""
+        import scheduler
+        reply = "I shall remind you on <t:1798131600:F> (<t:1798131600:R>), sir."
+        for surface, shown in (("discord", reply), ("scheduler", reply), ("desk", None)):
+            with self.subTest(surface=surface):
+                flags = mister_fritz._TurnFlags()
+                _, out, _ = self._turn(self._ran(AIMessage(content=reply)), surface=surface, turn_flags=flags)
+                self.assertEqual(out["messages"][-1].content, scheduler.unstamped(reply))
+                self.assertNotIn("<t:", out["messages"][-1].content)
+                self.assertEqual(flags.stamped, shown)
+        flags = mister_fritz._TurnFlags()
+        self._turn(self._ran(AIMessage(content="At nine, sir.")), surface="discord", turn_flags=flags)
+        self.assertIsNone(flags.stamped)
 
     def test_a_failed_asking_again_ends_the_turn_as_it_was(self):
         def fails():

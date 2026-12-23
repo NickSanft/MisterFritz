@@ -63,8 +63,8 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | `/workspace set <path>` | (Admin only) Register an arbitrary host path as your workspace |
 | `/forget memories` / `conversation` / `schedules` / `all` | Delete stored data Fritz has about you |
 | `/export` | Download a JSON snapshot of everything Fritz has stored about you |
-| `/schedule add <cron\|interval> <prompt>` | Schedule a recurring prompt in this channel (a cron's hours are in `SCHEDULE_TIMEZONE`, kept with it) |
-| `/schedule list` / `remove <id>` | See or cancel your schedules |
+| `/schedule add <when> <prompt>` | Schedule a recurring prompt in this channel: choose when from a few offered (every morning at 9, weekdays at 8…), or type an interval or a cron. `ping` has it mention you each time ([Scheduling](#scheduling)) |
+| `/schedule list` / `remove` | See your schedules, and when each next runs where you are; or choose one to cancel |
 | `/schedule list_all` | (Admin only) Schedules across all users |
 | `/tell <member> <message>` | Carry your exact words to that member by DM, attributed to you. On unless `RELAY_ENABLED=false` |
 | `/relay block <member>` / `block-everyone` | Refuse messages relayed to you, from one person or from everyone |
@@ -75,7 +75,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | `/gw2 achievements` | Your Guild Wars 2 achievements: one by name, and a collection's steps still to do; a category or group of the achievement panel; the nearest to done; or, with nothing given, your achievement points |
 | `/gw2 legendary` / `goal set` / `goal clear` | How far you are from a legendary, or a legendary armor set: what you hold toward it, what is still to make and to get, roughly its cost, and the collections on the way. `goal set` keeps one in mind, which `/gw2 legendary` with no name answers for |
 
-Direct messages or `@mentions` trigger the full agent with all tools. In a server, mentioning the role Discord gave him there does too, where that server lets you; `@everyone` and `@here` don't. Nothing he writes pings anyone, whoever it names.
+Direct messages or `@mentions` trigger the full agent with all tools. In a server, mentioning the role Discord gave him there does too, where that server lets you; `@everyone` and `@here` don't. Nothing he writes pings anyone, whoever it names, but a reminder, which mentions the person it is for ([Scheduling](#scheduling)).
 Attach images or Discord voice messages — Fritz can analyze both.
 
 A relayed DM also carries **Apps → Block this sender** and `[Reply]` / `[Not now]` / `[Block sender]` buttons, so a recipient never has to learn a command to answer it or to stop it.
@@ -459,6 +459,11 @@ See [Direct-message relay](#direct-message-relay) for what the feature does.
 |---|---|---|
 | `SCHEDULE_MIN_DELAY_MIN` | `1` | Minimum delay in minutes for a one-shot reminder. |
 | `MAX_SCHEDULES_PER_USER` | `10` | Recurring schedules per person. An abuse cap; raise it for a trusted server. |
+
+- **What comes on Discord is a new message**, so it notifies whoever has notifications on there; while he works on it he is seen typing. A one-off reminder ("remind me in ten minutes") also mentions you in a server, and only you. What `/schedule add` makes doesn't, unless you set its `ping`. In a DM neither needs to.
+- **An interval** is a number and `m`, `h` or `d` (`30m`, `2h`, `1d`), from a minute to ten years, and counts from when it was made, whenever he was last started.
+- **A cron** is five fields: minute, hour, day, month and day of the week (`0 9 * * mon-fri`). Its hours are in `SCHEDULE_TIMEZONE`, kept with it. Days of the week can be names or numbers, where `0` and `7` are Sunday, and are kept as names. A schedule made before he read them so (the changelog says from which version) with a number there still runs a day later than the number says (`1` on a Tuesday), as it always has; `/schedule list` shows when, and making it again puts it right.
+- **When something goes wrong** he says so with a `ref` to look for in his log, and a one-off reminder still says what it was for.
 
 ### File tools and `execute_command`
 

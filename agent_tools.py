@@ -602,7 +602,9 @@ def make_schedule_message_tool(user_id: str, channel_id: int, schedule_manager) 
     def schedule_message(delay_minutes: int, message: str, config: RunnableConfig) -> str:
         """Schedule a one-time message to be sent in the current Discord channel after a delay.
         Use this when the user asks you to remind them of something or say something in N minutes.
-        delay_minutes must be a positive integer. message is what Fritz should say when the time arrives."""
+        delay_minutes must be a positive integer. message is what Fritz should say when the time arrives.
+        The answer gives the time as <t:...> tags. Tell them the time with those, copied exactly:
+        Discord shows each reader the day and time where they are."""
         # Nor after reading the web, when that turn would have the owner's
         # Google: a page could have written it to read theirs and say it here.
         refused = _no_reminder(user_id, config, GW2_NO_REMINDER,
@@ -610,8 +612,13 @@ def make_schedule_message_tool(user_id: str, channel_id: int, schedule_manager) 
         if refused:
             return refused
         try:
-            sid = schedule_manager.schedule_once(channel_id, user_id, delay_minutes, message)
-            return f"Scheduled (ID: {sid}). Will deliver in {delay_minutes} minute(s)."
+            # Who asked, for it to mention: the turn's own, never of the
+            # tool's, whose closure serves everyone linked to `user_id`.
+            asker = (config.get("metadata") or {}).get("discord_id")
+            sid = schedule_manager.schedule_once(channel_id, user_id, delay_minutes, message, mention=asker)
+            from scheduler import stamp
+            at = datetime.now(timezone.utc) + timedelta(minutes=delay_minutes)
+            return f"Scheduled (ID: {sid}) for {stamp(at)}."
         except Exception as e:
             logger.warning("schedule_message tool failed: %s", e)
             return f"Failed to schedule: {e}"

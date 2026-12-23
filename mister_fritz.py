@@ -1199,6 +1199,12 @@ class _TurnFlags:
         # (gw2_tools.topics): whatever the reply says of it, no memory is
         # extracted from the turn.
         self.gw2_topic = False
+        # The turn hit its super-step bound: the reply is an apology.
+        self.bound_hit = False
+        # The reply as Discord is to show it, with its times as `<t:...>`,
+        # where what is kept has them in words; else None. A schedule's too,
+        # which may go there (its desk's sink puts them in words).
+        self.stamped: str | None = None
 
 
 class _StopWhenCancelled(BaseCallbackHandler):
@@ -2038,6 +2044,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
         if isinstance(resp, str):
             resp = mood_tags.strip_leading(resp)[1]
     if bound_hit and not interrupted:
+        turn_flags.bound_hit = True
         METRICS.increment("agent.recursion_limit")
         logger.warning("a turn hit the %d-super-step bound", AGENT_RECURSION_LIMIT)
         stopped = ("I found myself going round in circles with my own tools, so I "
@@ -2063,6 +2070,15 @@ def executor(state: EnhancedState, config: RunnableConfig):
             if (isinstance(msg, ToolMessage) and getattr(msg, "name", None) == "generate_image"
                     and msg.status != "error"):
                 image_paths.append(msg.content)
+
+    # A time as schedule_message gives it (scheduler.stamp) is one on Discord
+    # alone. Kept in words: the web chat, a later turn anywhere and what is
+    # remembered of this one all read it.
+    if isinstance(resp, str) and "<t:" in resp:
+        from scheduler import unstamped
+        if metadata.get("surface") in ("discord", "scheduler"):
+            turn_flags.stamped = resp
+        resp = unstamped(resp)
 
     # Bare strings are coerced to HumanMessage by the add_messages reducer,
     # which makes the checkpointed transcript an unbroken run of user turns
@@ -2119,6 +2135,7 @@ def ask_stuff(
     private: bool = False,
     act_callback=None,
     relay: dict | None = None,
+    discord_id: int | None = None,
 ) -> dict:
     """Process user input and return structured output with text and attachments.
 
@@ -2167,6 +2184,9 @@ def ask_stuff(
     the message as they wrote it ("text") and the members it named
     ("mentions"). Given, and the relay and its tool switched on, the turn is
     offered relay_message (agent_tools.make_relay_tool).
+
+    `discord_id` is the Discord account that asked, which a reminder set on
+    the turn mentions. `user_id` may not say: linked, it is another's.
 
     A prompt holding a Guild Wars 2 API key or subtoken (secret_shaped) is
     answered with PASTED_KEY_REPLY at once: no model, no checkpoint, no
@@ -2242,6 +2262,7 @@ def ask_stuff(
             "surface": surface,
             "private": private is True,
             "relay": relay,
+            "discord_id": discord_id,
             # Its desk's forgettings as it begins (set inside the gate below).
             "desk_since": None,
         }
@@ -2323,6 +2344,9 @@ def ask_stuff(
             and not (turn_flags.gw2_ran or turn_flags.gw2_in_view or turn_flags.gw2_topic)):
         extract_memories_background(user_id_clean, base_prompt, final_text)
 
+    if turn_flags.stamped is not None:
+        final_text = turn_flags.stamped
+
     # The plans gw2_legendary built, beneath his reply as they are, each
     # once: Gemma 4 gave the Incinerator's 55 lines in four sentences (plan
     # 18, M9), and no model can cut what it never writes. Only in what the
@@ -2337,6 +2361,7 @@ def ask_stuff(
         "image_paths": image_paths,
         "timestamp": get_current_time_internal(),
         "interrupted": turn_flags.interrupted,
+        "bound_hit": turn_flags.bound_hit,
     }
 
 

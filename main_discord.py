@@ -765,6 +765,7 @@ async def on_message(ctx):
             surface="discord",
             private=isinstance(channel, discord.DMChannel),
             relay=_relay_turn(ctx, user_id),
+            discord_id=ctx.author.id,
         )
         METRICS.record_latency("ask_stuff", time.time() - start_time)
     except Exception as e:

@@ -10,10 +10,14 @@ a fake Interaction object. That sidesteps the need for a live Discord client.
 """
 import asyncio
 import logging
+import os
 import sqlite3
+import sys
+import tempfile
 import threading
 import time
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 # bot_commands pulls in mister_fritz → agent_tools → ddgs, plus document_engine
@@ -317,6 +321,165 @@ class TestScheduleListOpenToAll(unittest.IsolatedAsyncioTestCase):
             await cog.schedule_list.callback(cog, interaction)
         # list_schedules is read-only and per-user, so it's open by design.
         manager.list_schedules.assert_called_once_with(FAKE_IDENTITY)
+
+
+class TestSchedulesOnDiscord(unittest.IsolatedAsyncioTestCase):
+    """Plan 23, R4, R10 and R20, over a scheduler that is running."""
+
+    NOW = 1_798_131_600         # 24 December 2026, 17:00 UTC
+
+    async def asyncSetUp(self):
+        import scheduler
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        for p in (patch.object(scheduler, "SCHEDULE_DB", os.path.join(folder.name, "s.db")),
+                  patch.object(fritz_utils, "SCHEDULE_TIMEZONE", "America/Chicago")):
+            p.start()
+            self.addCleanup(p.stop)
+        self.manager = scheduler.ScheduleManager(None)
+        self.manager.start()
+        self.addCleanup(self.manager.stop)
+        self.cog = _make_cog(schedule_manager=self.manager)
+
+    async def add(self, every, prompt="the weather", description=None, who=FAKE_USER_ID, **how):
+        interaction = _fake_interaction("someone", who)
+        await self.cog.schedule_add.callback(self.cog, interaction, every=every, prompt=prompt, description=description, **how)
+        call = interaction.response.send_message.await_args
+        self.assertTrue(call.kwargs["ephemeral"])
+        return call.args[0]
+
+    async def fields(self):
+        interaction = _fake_interaction("someone")
+        await self.cog.schedule_list.callback(self.cog, interaction)
+        embed = interaction.response.send_message.await_args.kwargs["embed"]
+        return embed, embed.fields
+
+    def mine(self):
+        return self.manager.list_schedules(FAKE_IDENTITY)
+
+    async def test_when_it_next_runs_where_the_reader_is(self):
+        said = await self.add("0 9 * * 1-5")
+        [made] = self.mine()
+        at = self.manager.next_run(made["id"])
+        self.assertEqual((at.hour, made["schedule"]), (9, "0 9 * * mon-fri"))
+        tags = f"Next: <t:{int(at.timestamp())}:F> (<t:{int(at.timestamp())}:R>)"
+        self.assertEqual(said, f"✅ Schedule `{made['id']}` created.\n**When:** every `0 9 * * mon-fri` (America/Chicago)\n"
+                               f"{tags}\n**Prompt:** the weather")
+        _, [field] = await self.fields()
+        self.assertEqual(field.value, f"{tags}\nthe weather")
+
+    async def test_one_that_wont_run_again_says_no_time(self):
+        await self.add("1h")
+        self.manager.scheduler.remove_all_jobs()
+        _, [field] = await self.fields()
+        self.assertEqual(field.value, "the weather")
+
+    async def test_a_reminder_at_the_desk_says_its_moment_or_that_it_waits(self):
+        soon = datetime.fromtimestamp(self.NOW, timezone.utc) + timedelta(days=36500)
+        self.manager.remind(FAKE_IDENTITY, soon, "Tea.")
+        with patch.object(self.manager, "_book_reminder"):
+            self.manager.remind(FAKE_IDENTITY, datetime.fromtimestamp(1_000_000_000, timezone.utc), "Cake.")
+        _, fields = await self.fields()
+        self.assertEqual([f.value for f in fields], [
+            f"Next: <t:{int(soon.timestamp())}:F> (<t:{int(soon.timestamp())}:R>)\nTea.",
+            "It was for <t:1000000000:F> (<t:1000000000:R>), and waits for your desktop.\nCake."])
+
+    async def test_it_mentions_whoever_asks_it_to(self):
+        await self.add("1h", ping=True)
+        await self.add("2h")
+        self.assertEqual([j.args[4] for j in sorted(self.manager.scheduler.get_jobs(), key=lambda j: j.next_run_time)
+                          if not j.id.startswith("_")], [FAKE_USER_ID, None])
+        _, (first, second) = await self.fields()
+        self.assertIn("\nMentions you each time.\n", first.value)
+        self.assertNotIn("Mentions", second.value)
+
+    async def test_what_cant_be_kept_says_why(self):
+        for every, why in (("teatime", "Invalid schedule 'teatime'"), ("0m", "The shortest interval is '1m'")):
+            self.assertIn(why, await self.add(every))
+        self.assertEqual(self.mine(), [])
+
+    async def test_a_long_list_fits_in_one_message(self):
+        """Discord refuses an embed over 6,000 characters in all: six long
+        prompts were enough for the list never to be shown."""
+        with patch.object(sys.modules["scheduler"], "MAX_SCHEDULES_PER_USER", 40):
+            for i in range(30):
+                await self.add("*/5,*/7 9 * * mon,wed,fri", prompt=f"{i} " + "p" * 1400, description="d" * 100, ping=True)
+        for count in (30, 10, 6, 1):
+            for s in self.mine()[count:]:
+                self.manager.remove_schedule(s["id"], FAKE_IDENTITY)
+            with self.subTest(count=count):
+                embed, fields = await self.fields()
+                self.assertLessEqual(len(embed), 6000)
+                self.assertEqual(len(fields), min(count, 25))
+                for i, f in enumerate(fields):
+                    self.assertLessEqual(len(f.name), 256)
+                    self.assertLessEqual(len(f.value), 1024)
+                    self.assertRegex(f.value, rf"^Next: <t:\d+:F> \(<t:\d+:R>\)\nMentions you each time\.\n{i} p")
+                    self.assertTrue(f.value.endswith("…"))
+
+    async def test_the_presets_are_offered_and_each_can_be_kept(self):
+        offered = await self.cog._schedule_add_every(_fake_interaction("someone"), "")
+        self.assertEqual([(c.name, c.value) for c in offered], [
+            ("Every morning at 9:00 (America/Chicago)", "0 9 * * *"), ("Weekdays at 8:00 (America/Chicago)", "0 8 * * mon-fri"),
+            ("Every hour", "1h"), ("Every 30 minutes", "30m"), ("Mondays at 9:00 (America/Chicago)", "0 9 * * mon")])
+        for choice in offered:
+            self.assertIn("created", await self.add(choice.value))
+        self.assertEqual([s["schedule"] for s in self.mine()], [c.value for c in offered])
+
+    async def test_what_is_typed_narrows_them_or_is_said_back(self):
+        async def offered(typed):
+            return [(c.name, c.value) for c in await self.cog._schedule_add_every(_fake_interaction("someone"), typed)]
+        self.assertEqual([v for _, v in await offered(" MONDAY")], ["0 9 * * mon"])
+        self.assertEqual(await offered("30m"), [("Every 30 minutes", "30m")])
+        self.assertEqual([v for _, v in await offered("0 9")], ["0 9 * * *", "0 9 * * mon"])
+        self.assertEqual(await offered("45m"), [("every 45m", "45m")])
+        self.assertEqual(await offered("15 7 * * 0"), [("every 15 7 * * sun (America/Chicago)", "15 7 * * 0")])
+        self.assertIn("every `15 7 * * sun` (America/Chicago)", await self.add("15 7 * * 0"))
+        # One that another begins with isn't taken for it.
+        self.assertEqual(await offered("0 8 * * mon"), [("every 0 8 * * mon (America/Chicago)", "0 8 * * mon"),
+                                                        ("Weekdays at 8:00 (America/Chicago)", "0 8 * * mon-fri")])
+        self.assertEqual(await offered("0 9 * * mon"), [("Mondays at 9:00 (America/Chicago)", "0 9 * * mon")])
+        self.assertEqual([v for _, v in await offered("0 9 * * 1")], ["0 9 * * 1"])
+        self.assertIn("I can't read 'mon#2' as days of the week", await self.add("0 9 * * mon#2"))
+        for typed in ("teatime", "0m", "0 9 * 13 *", "0 9 * * mon#2"):
+            self.assertEqual(await offered(typed), [], typed)
+
+    async def test_ones_own_are_offered_to_remove(self):
+        await self.add("1h", description="Morning  weather")
+        await self.add("0 9 * * *", prompt="what is\non my `calendar` today " + "x" * 200)
+        await self.add("1h", prompt="not theirs", who=999)
+        self.manager.remind(FAKE_IDENTITY, datetime(2126, 12, 24, 15, tzinfo=timezone.utc), "Tea.")
+        weather, calendar, tea = self.mine()
+
+        async def offered(typed):
+            return await self.cog._schedule_remove_which(_fake_interaction("someone"), typed)
+        choices = await offered("")
+        self.assertEqual([c.value for c in choices], [s["id"] for s in (weather, calendar, tea)])
+        self.assertEqual(choices[0].name, f"Morning weather — every 1h · {weather['id']}")
+        self.assertTrue(choices[1].name.startswith("what is on my `calendar` today xx"), choices[1].name)
+        self.assertTrue(choices[1].name.endswith(f"… — every 0 9 * * * (America/Chicago) · {calendar['id']}"), choices[1].name)
+        self.assertLessEqual(max(len(c.name) for c in choices), 100)
+        self.assertEqual(choices[2].name, f"Tea. — once, Tuesday 24 December 2126 at 09:00 (America/Chicago) · {tea['id']}")
+        for typed, found in (("WEATHER", [weather]), (calendar["id"][:5], [calendar]), ("once", [tea]), ("theirs", [])):
+            self.assertEqual([c.value for c in await offered(typed)], [s["id"] for s in found], typed)
+        interaction = _fake_interaction("someone")
+        await self.cog.schedule_remove.callback(self.cog, interaction, schedule_id=choices[0].value)
+        self.assertEqual(self.mine(), [calendar, tea])
+
+    async def test_offering_records_nobody_and_waits_for_no_pool(self):
+        await self.add("1h")
+        with patch.object(bot_commands.identity_store, "record", side_effect=AssertionError("recorded")), \
+                patch.object(bot_commands, "run_blocking", AsyncMock(side_effect=AssertionError("used the pool"))):
+            self.assertEqual(len(await self.cog._schedule_remove_which(_fake_interaction("someone"), "")), 1)
+        self.assertEqual(await _make_cog()._schedule_remove_which(_fake_interaction("someone"), ""), [])
+
+    async def test_no_more_than_discord_takes_are_offered(self):
+        manager = MagicMock()
+        manager.list_schedules.return_value = [
+            {"id": f"id{i:06}", "schedule": "*/5 " * 30, "description": "", "prompt": "p" * 300} for i in range(40)]
+        choices = await _make_cog(schedule_manager=manager)._schedule_remove_which(_fake_interaction("someone"), "")
+        self.assertEqual(len(choices), 25)
+        self.assertLessEqual(max(len(c.name) for c in choices), 100)
 
 
 class TestScheduleListAllAdminOnly(unittest.IsolatedAsyncioTestCase):
