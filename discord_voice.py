@@ -78,6 +78,7 @@ class Call(discord.VoiceClient):
     been nothing to say for a while."""
 
     def __init__(self, client, channel):
+        self._first = channel       # that he was called to
         super().__init__(client, channel)
         self.over = False           # it has ended, or is ending
         self.asked_to_stay = False  # by /join
@@ -87,6 +88,12 @@ class Call(discord.VoiceClient):
         self._last = self.loop.time()       # when he was last wanted here
         _calls[channel.guild.id] = self
         self._talk = self.loop.create_task(self._speak(), name="His voice")
+
+    @property
+    def guild(self):
+        """The library's own asks the channel for it, and there is none once
+        Discord has put him in one the library doesn't know."""
+        return self._first.guild
 
     @property
     def busy(self) -> bool:
@@ -178,7 +185,7 @@ class Call(discord.VoiceClient):
         # However it ended: somebody may have shown him out.
         self._end()
         if self.guild.voice_client is self:     # the library's takes out whichever is there
-            super().cleanup()
+            self.client._connection._remove_voice_client(self.guild.id)
 
     async def disconnect(self, *, force: bool = False) -> None:
         """Leave, and stop connecting. The library's own leaves what it has
@@ -187,6 +194,7 @@ class Call(discord.VoiceClient):
         the library that calls this when a call takes too long, and as he
         stops."""
         self._end()
+        self.channel = self.channel or self._first      # it is asked for the server, to leave
         ours = self._connection     # with names of its own, which a newer one may change
         for under_way in (ours._connector, ours._runner):
             if under_way:
@@ -227,13 +235,11 @@ async def join(channel) -> str:
     """Be in `channel`, from wherever in its server he is, and stay; what to
     say of it. Raises CannotJoin with why he isn't."""
     async with _door(channel.guild):
-        said = await _join(channel)
-        channel.guild.voice_client.asked_to_stay = True
-        return said
+        return await _join(channel, stays=True)
 
 
-async def _join(channel) -> str:
-    """That, by whoever has the server's door."""
+async def _join(channel, *, stays: bool) -> str:
+    """That, by whoever has the server's door. `stays`: as /join has him do."""
     guild, clock = channel.guild, asyncio.get_running_loop().time
     until = clock() + JOIN_TIMEOUT_SEC
     here, was = guild.voice_client, None
@@ -242,6 +248,7 @@ async def _join(channel) -> str:
             was = here.channel.id
             here.stay()
             if was == channel.id:
+                here.asked_to_stay = here.asked_to_stay or stays
                 return f"I am already in {channel.name}, sir."
             await here.move_to(channel, timeout=JOIN_TIMEOUT_SEC)
             if _in(here, channel):
@@ -256,6 +263,7 @@ async def _join(channel) -> str:
             if lost is not None and not lost.over:
                 # One the library has lost: once it had nothing to say, it
                 # would take him out of the call he has by then.
+                stays = stays or (lost.asked_to_stay and getattr(lost.channel, "id", None) == channel.id)
                 await lost.disconnect(force=True)
             # Deaf: he hears nobody, and his name in the channel says so.
             here = await channel.connect(cls=Call, timeout=JOIN_TIMEOUT_SEC, self_deaf=True)
@@ -283,9 +291,13 @@ async def _join(channel) -> str:
                          "`pip install -r requirements.txt`, or `pip install .`, puts it in.") from e
     except discord.DiscordException as e:
         raise CannotJoin(f"Discord would not have me in {channel.name}. My log has what it said.") from e
+    # Of the call he has made, whichever the library knows of by now.
+    elsewhere = here.is_connected() and here.channel and here.channel.id != was
+    if elsewhere:
+        here.asked_to_stay = stays
     if _in(here, channel):
         return f"Joined {channel.name}!"
-    if here.is_connected() and here.channel and here.channel.id != was:
+    if elsewhere:
         raise CannotJoin(f"Somebody has put me in {here.channel.name} instead, sir.")
     # A move it gave up on raises nothing.
     raise CannotJoin(_unanswered(channel))
@@ -317,14 +329,13 @@ async def come(guild, channel) -> None:
             raise NotNow("I am in no voice channel here, sir.")
         if why := refusal(channel, guild.me, None):
             raise NotNow(why)
-        await _join(channel)
-        guild.voice_client.asked_to_stay = False    # /join had him in the other
+        await _join(channel, stays=False)       # though /join had him in the other
 
 
 @contextlib.contextmanager
 def wanted(guild):
     """Meanwhile he is thinking of something to say in the server's channel,
-    and doesn't leave it for having nothing."""
+    and has as long before he leaves it as if /join had him there."""
     if guild is None:
         yield
         return

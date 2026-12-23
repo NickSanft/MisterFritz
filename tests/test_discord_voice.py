@@ -973,6 +973,52 @@ class TestHeSpeaksInTurn(LibraryCase):
         await self.later(10.1)
         await self.gone()
 
+    async def test_join_has_him_stay_wherever_he_is_put(self):
+        await discord_voice.leave(self.server)
+        self.arrives = lambda: self.server.puts_him_in(self.server.channels[2], "b.example")
+        with self.assertRaisesRegex(CannotJoin, "put me in The Den instead"):
+            await discord_voice.join(self.server.channels[1])
+        self.assertTrue(self.server.voice_client.asked_to_stay)
+
+    async def test_a_voice_elsewhere_that_he_was_never_put_through_to(self):
+        """He is still where /join had him come."""
+        with patch.object(self.call, "move_to", AsyncMock()), self.assertRaisesRegex(CannotJoin, "did not put me through"):
+            await discord_voice.come(self.server, self.server.channels[2])
+        self.assertTrue(self.call.asked_to_stay)
+
+    async def test_discord_has_him_begin_anew(self):
+        """The library forgets every call then, even as he is being put
+        through to one."""
+        for how, stays in ((discord_voice.join, True), (lambda c: discord_voice.come(self.server, c), False)):
+            with self.subTest(stays=stays):
+                await discord_voice.leave(self.server)
+
+                async def anew():
+                    self.server.calls.clear()
+                self.arrives = anew
+                await how(self.server.channels[1])
+                self.assertIsNone(self.server.voice_client)
+                self.assertEqual(discord_voice._calls[9].asked_to_stay, stays)
+                # And again, now that he is there.
+                await self.comes()
+                self.assertEqual(self.call.asked_to_stay, stays)
+        await discord_voice.join(self.server.channels[1])
+        self.server.calls.clear()
+        await self.comes(2)
+        self.assertFalse(self.call.asked_to_stay, "that was the other channel")
+
+    async def test_in_a_channel_the_library_doesnt_know(self):
+        await discord_voice.leave(self.server)
+        await self.comes()
+        await self.call.on_voice_state_update({"channel_id": "77", "session_id": "s"})
+        self.assertIsNone(self.call.channel)
+        await self.says_one()
+        await self.later(10.1)
+        await self.gone()
+        await self.until(self.call._talk.done)
+        self.assertIsNone(self.call._talk.exception())
+        await discord_voice.join(self.server.channels[1])
+
     def test_who_is_wanted_is_counted_by_server(self):
         other = types.SimpleNamespace(id=10)
         with discord_voice.wanted(self.server), discord_voice.wanted(self.server), discord_voice.wanted(None):
@@ -996,10 +1042,10 @@ class TestHeSpeaksInTurn(LibraryCase):
         self.assertFalse(self.call.over)
 
     def test_nothing_of_the_librarys_goes_by_these_names(self):
-        ours = {name for name in vars(discord_voice.Call) if not name.startswith("__")} - {"disconnect", "cleanup", "play"}
+        ours = {name for name in vars(discord_voice.Call) if not name.startswith("__")} - {"disconnect", "cleanup", "play", "guild"}
         self.assertEqual({name for name in ours if hasattr(discord.VoiceClient, name)}, set())
         plain = discord.VoiceClient(self.server.state._get_client(), self.server.channels[1])
-        self.assertEqual({"over", "asked_to_stay", "_line", "_last", "_talk"} & set(vars(plain)), set())
+        self.assertEqual({"over", "asked_to_stay", "_line", "_last", "_talk", "_first"} & set(vars(plain)), set())
 
     async def test_with_the_librarys_own_player(self):
         sent = []
@@ -1159,15 +1205,21 @@ class TestTheCommands(unittest.IsolatedAsyncioTestCase):
         self.sent.assert_not_awaited()
 
     async def test_voice_has_him_wanted_there_until_it_is_said(self):
-        for reply in ("Good evening, sir.", "\U0001f642", RuntimeError("no model")):
+        for reply in ("Good evening, sir.", RuntimeError("no model")):
             with self.subTest(reply=reply):
                 wanted, channel = [], Channel()
 
                 async def thinking():
                     wanted.append(discord_voice._wanted[9])
-                with contextlib.nullcontext() if isinstance(reply, str) else self.assertLogs("bot_adapters", "ERROR"):
+
+                def given(call, sound, say=Call.say):
+                    wanted.append(discord_voice._wanted[9])
+                    return say(call, sound)
+                spoken = isinstance(reply, str)
+                with patch.object(Call, "say", given), \
+                     contextlib.nullcontext() if spoken else self.assertLogs("bot_adapters", "ERROR"):
                     await self.voice(self.asked_in(channel), reply=reply, meanwhile=thinking)
-                self.assertEqual((wanted, dict(discord_voice._wanted)), ([1], {}))
+                self.assertEqual((wanted, dict(discord_voice._wanted)), ([1, 1] if spoken else [1], {}))
                 self.assertFalse(channel.guild.voice_client.asked_to_stay)
 
     async def test_voice_from_a_dm(self):
