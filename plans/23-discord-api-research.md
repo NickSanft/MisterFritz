@@ -313,8 +313,10 @@ note with one is [R38](#items-the-answers-added).
 > - The invitation in the desktop app asks for Send Voice Messages now
 >   (70643625348096).
 > - `scripts/try_discord_voice.py --message CHANNEL_ID` sends one, and says
->   whether Discord took it for one. Not tried yet, nor on a phone; the
->   documents don't say whether one may be a reply.
+>   whether Discord took it for one. Tried 2026-12-23 in a server: it did, and as
+>   a reply, which the documents say nothing of. Read back, it has the flag, the
+>   length, the waveform and `audio/ogg`. Whether it plays, on a phone too, is for
+>   ears; `/voice` itself wasn't tried.
 
 **R36 ✔ Type to him in a voice channel's chat and hear the answer** (M, after R1
 and R26). Under DAVE every sender's audio is encrypted end to end and
