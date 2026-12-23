@@ -79,7 +79,8 @@ pub const FRITZ_EVENT: &str = "wallpaper:fritz";
 /// To the primary monitor's wallpaper window: a ring flares where Fritz
 /// will appear beside a card ([`Portal`]).
 pub const PORTAL_EVENT: &str = "wallpaper:portal";
-/// The tour rings a card (plan 20, T4): the same ring, round the card.
+/// A card is rung (study.rs), by the tour (plan 20, T4) or for what he put
+/// on it (plan 22, R28): the same ring, round the card.
 /// Payload: [`Portal`], as [`spotlight_on`] has it.
 pub const SPOTLIGHT_EVENT: &str = "wallpaper:spotlight";
 /// The ring's radius as it begins, as a share of its size (portal.ts's
@@ -1235,10 +1236,10 @@ mod tests {
         assert!(slot_of(&all, &label(3, 1)).is_none());
     }
 
-    /// The tour's ring round a card: at its middle, and all of it clear of
+    /// The ring round a card (study.rs): at its middle, and all of it clear of
     /// its corners as it begins, by 8 px at 100%.
     #[test]
-    fn the_tours_ring_goes_round_a_card() {
+    fn the_ring_goes_round_a_card() {
         let monitor = Bounds { left: 1920, top: 100, right: 3840, bottom: 1180 };
         // 300 by 400: half its diagonal 250, and 8 more, over 0.22 of its
         // size for its radius, and 0.86 of that for its innermost line.

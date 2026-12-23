@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { ANNOUNCE_CMD, announce, announceArgs, announcementFor, Teller, THE_REST, TOLD_MAX, type Announcement, type Told } from "./announce";
-import { NOTHING_TO_SAY } from "./BubbleView";
+import { BEHIND, NOTHING_TO_SAY } from "./BubbleView";
 import { reportsFor } from "./said";
 import { INITIAL, LOST_APOLOGY, reduce, type TurnEvent, type TurnView } from "./state";
 import type { ServerFrame } from "../shared/protocol";
@@ -51,6 +51,30 @@ describe("what a screen reader is told", () => {
   it("is that pictures came, once, though they are kept later", () => {
     const events = [asked("t1", "Draw"), done("t1", "Here, sir.", ["a", "b"]), { kind: "kept", turnId: "t1", kept: 2 } as TurnEvent];
     expect(words(events)).toEqual(["Fritz: 2 pictures came with this. Here, sir."]);
+  });
+
+  it("is that his note is behind a window, with his answer or, come after it, by itself (R28)", () => {
+    const behind: TurnEvent = { kind: "behind", turnId: "t1" };
+    const over = done("t1", "Noted, sir.");
+    expect(play([asked("t1", "Note it"), behind, over]).told).toEqual([{ words: `Fritz: ${BEHIND}. Noted, sir.`, logged: true }]);
+    expect(play([asked("t1", "Note it"), over, behind, behind]).told).toEqual([
+      { words: "Fritz: Noted, sir.", logged: true },
+      { words: `Fritz: ${BEHIND}.`, logged: false },
+    ]);
+    // He says the answer aloud, not the line.
+    expect(words([asked("t1"), behind, over], { aloud: true })).toEqual([`Fritz: ${BEHIND}.`]);
+    // Nor is it told in place of the answer, if his voice then fails him.
+    const told: string[] = [];
+    const teller = new Teller((a) => told.push(a.words));
+    let view = reduce(INITIAL, asked("t1"));
+    for (const e of [over, behind]) {
+      const next = reduce(view, e);
+      teller.moved(view, next, e, { aloud: true, reported: true });
+      view = next;
+    }
+    expect(told).toEqual([`Fritz: ${BEHIND}.`]);
+    teller.unsaid("t1");
+    expect(told).toEqual([`Fritz: ${BEHIND}.`, "Fritz: Noted, sir."]);
   });
 
   it("is a note, a tip, and a press nothing came of, which What he said hasn't", () => {

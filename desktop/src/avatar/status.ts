@@ -24,6 +24,7 @@ export const VRM_CMD = "avatar_vrm";
 export const VISIT_CMD = "avatar_visit";
 export const PRESENCE_CMD = "avatar_presence";
 export const VISIT_HOME_CMD = "avatar_visit_home";
+export const PLACED_CMD = "avatar_placed";
 /** His renderer's line, once a load, for the desk's log (render.ts). */
 export const RENDERER_CMD = "avatar_renderer";
 /** The control window's "Load it again": the page loads its model anew. */
@@ -130,6 +131,7 @@ export const vrmArgs = () => ({});
 export const visitArgs = (instance: number, card: string) => ({ instance, card });
 export const presenceArgs = (instance: number, gen: number, shown: boolean) => ({ instance, gen, shown });
 export const visitHomeArgs = (instance: number, gen: number) => ({ instance, gen });
+export const placedArgs = (instance: number, card: string) => ({ instance, card });
 export const rendererArgs = (line: string) => ({ line });
 
 export async function sendHandshake(instance: number, stage: HandshakeStage): Promise<void> {
@@ -164,6 +166,17 @@ export async function askVisit(instance: number, card: string): Promise<string |
     return null;
   } catch (e) {
     return typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
+  }
+}
+
+/** What he put on `card` shows there: the shell rings it if it is on show.
+ * Whether a window hides it instead; not when that can't be known. */
+export async function sendPlaced(instance: number, card: string): Promise<boolean> {
+  try {
+    return (await invoke(PLACED_CMD, placedArgs(instance, card))) === true;
+  } catch (e) {
+    console.warn(`avatar: ${PLACED_CMD}(${card}) failed`, e);
+    return false;
   }
 }
 

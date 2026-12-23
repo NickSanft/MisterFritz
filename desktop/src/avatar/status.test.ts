@@ -11,6 +11,7 @@ import {
   NO_READY_GLOBAL,
   PRESENCE_CMD,
   STATUS_EVENT,
+  PLACED_CMD,
   VISIT_CMD,
   VISIT_HOME_CMD,
   VRM_CMD,
@@ -21,6 +22,7 @@ import {
   RENDERER_CMD,
   rendererArgs,
   visitArgs,
+  placedArgs,
   visitHomeArgs,
   vrmArgs,
   pageInstance,
@@ -97,6 +99,8 @@ describe("the avatar's wire contract", () => {
     expect(Object.keys(visitArgs(1, "desk"))).toEqual(c.visit.args);
     expect(Object.keys(presenceArgs(1, 2, true))).toEqual(c.presence.args);
     expect(Object.keys(visitHomeArgs(1, 2))).toEqual(c.visitHome.args);
+    expect(PLACED_CMD).toBe(c.placed.name);
+    expect(Object.keys(placedArgs(1, "desk"))).toEqual(c.placed.args);
     // His renderer's line (render.ts).
     expect(RENDERER_CMD).toBe(c.renderer.name);
     expect(Object.keys(rendererArgs("a line"))).toEqual(c.renderer.args);

@@ -119,7 +119,7 @@
 
 .desk-asked,
 .desk-answered,
-.desk-note {
+.desk-note-text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   overflow: hidden;
@@ -143,14 +143,26 @@
   color: var(--text-mid);
 }
 
-/* The note he left himself, under the exchange: its 80 characters and its
-   label ("Note, 10:20 PM") take a little over two lines at 12 pixels, so
-   three leave room for wide letters and the words' wrapping. */
+/* The note he left himself, over the exchange and in larger words
+   than it: its 80 characters take a little over two lines at 14 pixels, so
+   three leave room for wide letters and the words' wrapping. What was said
+   gives it the room: a line of the question and three of the answer, so the
+   card grows no taller than its place on a small screen. */
 .desk-note {
+  margin-bottom: 8px;
+}
+
+.desk-note-text {
   -webkit-line-clamp: 3;
-  margin-top: 6px;
-  font-size: var(--card-small);
-  color: var(--text-mid);
+  font-size: var(--t-body);
+}
+
+.desk-note ~ .desk-asked {
+  -webkit-line-clamp: 1;
+}
+
+.desk-note ~ .desk-answered {
+  -webkit-line-clamp: 3;
 }
 
 /* The owner's agenda and inbox (PR 17), as wide as his desk: a line an

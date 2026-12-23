@@ -60,6 +60,7 @@ mod settings;
 mod setup;
 mod sharing;
 mod single;
+mod study;
 mod text_size;
 mod tips;
 mod tour;
@@ -567,6 +568,17 @@ async fn avatar_presence(
 ) -> Result<OverlayStatus, String> {
     from_the_avatar(webview.label())?;
     overlay_windows::presence(app, instance, gen, shown).await
+}
+
+/// What his page's tool placed on `card` shows there now: he has just laid
+/// it down, or isn't going to (plan 22, R28). The card is rung if it is on
+/// show; the answer is whether a window hides it, which he then says.
+#[tauri::command]
+async fn avatar_placed(app: AppHandle, webview: tauri::Webview, instance: u32, card: String) -> Result<bool, String> {
+    from_the_avatar(webview.label())?;
+    his_page_now(&app, instance)?;
+    let card = study::card_named(&card).ok_or_else(|| format!("there is no card {card:?}"))?;
+    Ok(study::placed(&app, card))
 }
 
 /// Give a tour (plan 20): Settings › Fritz's row, and the first run's
@@ -2827,6 +2839,7 @@ pub fn run() {
             avatar_visit,
             avatar_presence,
             avatar_visit_home,
+            avatar_placed,
             avatar_renderer,
             tour_start,
             tour_status,
@@ -4162,6 +4175,7 @@ mod tests {
             ("avatar_visit", "from_the_avatar"),
             ("avatar_presence", "from_the_avatar"),
             ("avatar_visit_home", "from_the_avatar"),
+            ("avatar_placed", "from_the_avatar"),
             ("avatar_renderer", "from_the_avatar"),
             ("tour_start", "from_the_control"),
             ("tour_status", "from_the_tour"),
@@ -4188,6 +4202,20 @@ mod tests {
             let first = body.lines().map(str::trim).find(|l| !l.is_empty()).unwrap();
             assert_eq!(first, format!("{guard}(webview.label())?;"), "{name}");
         }
+    }
+
+    /// Only his page as it is now has a card rung for what he put on it, and
+    /// it hears whether a window hides that card (plan 22, R28).
+    #[test]
+    fn his_page_hears_whether_his_card_is_hidden() {
+        let src = include_str!("lib.rs").replace("\r\n", "\n");
+        let at = src.find("async fn avatar_placed(").unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(body.ends_with(concat!(
+            "    from_the_avatar(webview.label())?;\n    his_page_now(&app, instance)?;\n",
+            "    let card = study::card_named(&card).ok_or_else(|| format!(\"there is no card {card:?}\"))?;\n",
+            "    Ok(study::placed(&app, card))"
+        )), "{body}");
     }
 
     /// What he said's list is its own to read and close; only his page adds

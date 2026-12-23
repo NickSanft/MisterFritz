@@ -416,7 +416,8 @@ async function boot(): Promise<void> {
     portal.flare(at, performance.now());
     loop.setFps(MOVING_FPS);
   });
-  // The tour rings a card (plan 20, T4): the same ring, round it.
+  // A card rung, by the tour (plan 20, T4) or as he has put something on it
+  // (plan 22, R28): the same ring, round it.
   await me.listen<unknown>(SPOTLIGHT_EVENT, (e) => {
     const at = parsePortal(e.payload);
     if (at === undefined || run.now !== "loop") return;

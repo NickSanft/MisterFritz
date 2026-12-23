@@ -251,6 +251,20 @@ describe("the turn the bubble shows", () => {
     expect(reduce(kept, asked("t3")).kept, "a new turn").toBeNull();
   });
 
+  /** Plan 22, R28: the note this turn left is behind a window. */
+  it("keeps that the note he left is behind a window, for its own turn", () => {
+    const v = run(asked("t1"), token("t1", "Noted, sir."));
+    expect(v.behind).toBe(false);
+    const behind = reduce(v, { kind: "behind", turnId: "t1" });
+    expect([behind.behind, behind.revision]).toEqual([true, v.revision + 1]);
+    expect(reduce(behind, { kind: "behind", turnId: "t1" }), "once").toBe(behind);
+    expect(reduce(v, { kind: "behind", turnId: "t0" }), "another turn's").toBe(v);
+    const ended = reduce(v, done("t1", "Noted, sir."));
+    expect(reduce(ended, { kind: "behind", turnId: "t1" }).behind, "the turn over").toBe(true);
+    expect(reduce(behind, done("t1", "Noted, sir.")).behind).toBe(true);
+    expect(reduce(behind, asked("t2")).behind, "a new turn").toBe(false);
+  });
+
   it("ends a failed turn with his apology, its backticks taken off, the reply so far kept", () => {
     const v = run(asked("t1"), token("t1", "Let me see"), progress("t1", "🔎"),
       error("t1", "I'm afraid something went wrong, sir. (ref `ab12cd34`)"), state("t1", "idle"));

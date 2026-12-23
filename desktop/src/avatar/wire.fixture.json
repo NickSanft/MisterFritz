@@ -386,6 +386,10 @@
       "name": "avatar_visit_home",
       "args": ["instance", "gen"]
     },
+    "placed": {
+      "name": "avatar_placed",
+      "args": ["instance", "card"]
+    },
     "renderer": {
       "name": "avatar_renderer",
       "args": ["line"]

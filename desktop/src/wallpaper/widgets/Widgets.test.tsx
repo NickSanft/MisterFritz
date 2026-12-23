@@ -223,7 +223,7 @@ describe("the widgets on the scene", () => {
     expect(card(container, "desk")?.querySelector(".desk-note")).toBeNull();
   });
 
-  it("show the note he left himself on his desk, under the exchange, by the clock's time", () => {
+  it("show the note he left himself first on his desk, before the exchange, by the clock's time", () => {
     const note = { text: "Mind the kettle at four.", at: "2026-11-29T21:20:00Z" };
     // The clock in Kathmandu, 5:45 ahead of UTC (no machine's own zone, so
     // the card's wiring of the clock's zone shows): 21:20 UTC is 3:05 AM.
@@ -231,20 +231,23 @@ describe("the widgets on the scene", () => {
     const heard = { clock: { payload: clock, at: 0 }, desk: { payload: { ...DESK, note }, at: 0 } };
     const { container } = render(() => <Widgets {...props({ heard })} />);
     const line = card(container, "desk")?.querySelector(".desk-note");
-    expect(line?.textContent).toBe("Note, 3:05 AM Mind the kettle at four.");
-    // Its label in the note's own colour, not the small print's (--text-lo
-    // is under 4.5:1 at this size), in the monospace times are in.
-    const label = line?.querySelector("span");
-    expect(label?.textContent).toBe("Note, 3:05 AM");
-    expect([...(label?.classList ?? [])]).toEqual(["mono"]);
+    // Its label in the small print, in the monospace times are in; six
+    // minutes old, it is a new one.
+    expect([...(line?.children ?? [])].map((e) => [e.className, e.textContent])).toEqual([
+      ["widget-small mono", "New note · 3:05 AM"],
+      ["desk-note-text", "Mind the kettle at four."],
+    ]);
     // In the owner's own format, as the clock and the exchange are.
     const own = render(() => <Widgets {...props({ heard, format: { locale: "en-US", hour12: false } })} />);
-    expect(card(own.container, "desk")?.querySelector(".desk-note span")?.textContent).toBe("Note, 03:05");
-    expect(line?.previousElementSibling?.classList.contains("desk-answered")).toBe(true);
+    expect(card(own.container, "desk")?.querySelector(".desk-note .mono")?.textContent).toBe("New note · 03:05");
+    expect([...(line?.parentElement?.children ?? [])].map((e) => e.className)).toEqual(["widget-head", "desk-note", "desk-asked", "desk-answered"]);
+    // An hour on, by the clock as it keeps the time, it is a note like any.
+    const later = render(() => <Widgets {...props({ heard, tick: 60 * MIN })} />);
+    expect(card(later.container, "desk")?.querySelector(".desk-note .mono")?.textContent).toBe("Note · 3:05 AM");
     // With nothing asked yet, the note still shows.
     const alone = render(() => <Widgets {...props({ heard: { desk: { payload: { last: null, note }, at: 0 } } })} />);
     expect(card(alone.container, "desk")?.textContent).toContain("Nothing asked of him here yet.");
-    expect(card(alone.container, "desk")?.querySelector(".desk-note")?.textContent).toMatch(/^Note, \d{1,2}:\d{2} [AP]M Mind the kettle at four\.$/);
+    expect(card(alone.container, "desk")?.querySelector(".desk-note")?.textContent).toMatch(/^Note · \d{1,2}:\d{2} [AP]MMind the kettle at four\.$/);
   });
 
   it("begin past the desktop's icons, which draw over them, unless they were placed", () => {

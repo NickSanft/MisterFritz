@@ -6,8 +6,9 @@
  * surface, a title in the display face (used nowhere else), times and
  * figures in the data monospace. Still: nothing here animates or takes
  * input (the icons above it get every click); a card's words change when
- * the brain's do, and the clock's and the agenda's once a minute (an event
- * left off once it has ended). A card is drawn once its widget has said
+ * the brain's do, and once a minute with the time: the clock's, the
+ * agenda's (an event left off once it has ended), and how old the others
+ * are (his note a new one for an hour). A card is drawn once its widget has said
  * something, and explains itself in words, never by fading (plan 22, R25):
  * the agenda and the inbox say when they were last heard while they aren't
  * fresh ("as of 10:20 PM"; the weather and his desk always say when theirs
@@ -196,19 +197,21 @@ function Desk(props: { widgets: WidgetsProps }): JSX.Element {
           <span class="widget-title">His desk</span>
           <Show when={text()?.at}>{(at) => <span class="widget-small mono desk-at">{at()}</span>}</Show>
         </div>
+        {/* What he meant to be seen, before what was said (plan 22, R28). */}
+        <Show when={note()}>
+          {(n) => (
+            <div class="desk-note">
+              <div class="widget-small mono">{n().label}</div>
+              <div class="desk-note-text">{n().text}</div>
+            </div>
+          )}
+        </Show>
         <Show when={text()} fallback={<div class="desk-empty">{deskEmptyText(props.widgets.askKey)}</div>}>
           {(t) => (
             <>
               <div class="desk-asked">{t().asked}</div>
               <div class="desk-answered">{t().answered}</div>
             </>
-          )}
-        </Show>
-        <Show when={note()}>
-          {(n) => (
-            <div class="desk-note">
-              <span class="mono">{n().label}</span> {n().text}
-            </div>
           )}
         </Show>
       </Card>

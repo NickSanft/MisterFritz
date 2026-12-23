@@ -166,31 +166,37 @@ covers at most the rest, for half a second. A model
 of yours has neither: they need his tails.
 
 When, answering you at the desk, he leaves himself a note on his desk
-(`desk_note`, in the main README's *Widgets*), he takes it there himself. A ring flares on the study scene
-beside his desk card; he dissolves, a burst of wisps rising from him and his
-glyphs drawing in to the middle of his face, comes back beside the card the
-same way and looks down at it, and once the note shows on it he lays it
-there: held up before him, laid down out toward the card and pressed flat,
-his face's symbols flaring as it lands; then he
-dissolves again and comes back home. If the note doesn't show within 3
-seconds, he comes home without laying it. His circle waits at home, faded,
-until he is back. Below *rich* motion he fades out and in instead of
-dissolving, and with no motion he neither goes nor gestures. While none of him is
-drawn, a click where he stood is the desktop's. Ask him something, or hold
-push-to-talk, while he is away and he heads home at once; so do Hide,
-Arrange, a change of scale, or anything else the shell is unsure of
-([`hop.ts`](src/avatar/hop.ts), [`visit.rs`](src-tauri/src/visit.rs),
+(`desk_note`, in the main README's *Widgets*), he takes it there himself. A
+ring flares on the study scene beside his desk card; he dissolves, a burst of
+wisps rising from him and his glyphs drawing in to the middle of his face,
+comes back beside the card the same way and looks down at it, and once the note
+shows on it he lays it there: held up before him, laid down out toward the card
+and pressed flat, his face's symbols flaring as it lands, and a ring opens
+round the card itself (the tour's: [`study.rs`](src-tauri/src/study.rs)); then
+he dissolves again and comes back home. If the note doesn't show within 3
+seconds, he comes home without laying it, and the card is rung if it shows one
+after all. His circle waits at home, faded, until he is back. Below *rich*
+motion he fades out and in instead of dissolving, and with no motion he neither
+goes nor gestures. While none of him is drawn, a click where he stood is the
+desktop's. Ask him something, or hold push-to-talk, while he is away and he
+heads home at once; so do Hide, Arrange, a change of scale, or anything else
+the shell is unsure of ([`hop.ts`](src/avatar/hop.ts),
+[`visit.rs`](src-tauri/src/visit.rs),
 [`overlay_machine.rs`](src-tauri/src/overlay_machine.rs)).
 
-He goes only where he can be seen to go: with the study scene on and the
-card drawn on your primary monitor; with him on that monitor, at its scale
-and in his place (not being arranged or hidden); the display on, no
-fullscreen app over it, and room beside the card; and no window over the
-card, not even Settings or his prompt. Otherwise he snaps his fingers where
-he stands, and the desk's log says why, naming a window in the way by its
-class and process id, never its title. While his window moves to the card
-and back it is cloaked (Windows still composes it, but never shows it), so
-nothing of him flashes at the card before he is there.
+He goes only where he can be seen to go: with the study scene on and the card
+drawn on your primary monitor; with him on that monitor, at its scale and in
+his place (not being arranged or hidden); the display on, no fullscreen app
+over it, and room beside the card; and no window over the card, not even
+Settings or his prompt. Otherwise he snaps his fingers where he stands, and the
+desk's log says why, naming a window in the way by its class and process id,
+never its title. The note is on the card all the same: it is rung where it is,
+or, with a window over it, a line under his answer says *I've left a note on my
+desk card, behind your windows*. That line is said with no motion too, when he
+doesn't go and the study draws no ring. While he is quiet, with the study off,
+or with the card not drawn, there is neither the ring nor the line. While his
+window moves to the card and back it is cloaked (Windows still composes it, but
+never shows it), so nothing of him flashes at the card before he is there.
 
 Ask him to remind you of something and it shows in his bubble when the time
 comes, with Discord or without; one that falls due while the PC sleeps or he is
@@ -1118,9 +1124,11 @@ format with its own digits keeps them as it writes them), read as the
 scene starts), the weather (its town, by the first part of its name, and
 when Open-Meteo read it, by the clock; now, what it feels like, today's
 high and low, the wind) and his desk (the last
-question and answer at a desk of yours, and when, by the clock; under it,
-the note he left himself there with his `desk_note` tool, and when, on
-three lines at most), and on your own desk with Google on, your agenda
+question and answer at a desk of yours, and when, by the clock; over it,
+in larger words than theirs, the note he left himself there with his
+`desk_note` tool, on three lines at most, and when: a *New note* for its
+first hour. With a note there the question has one line, not two, and the
+answer three, not four), and on your own desk with Google on, your agenda
 (what is left of today on your calendar, by the brain's clock: an event
 under way as *now*, a day's as *all day*, the rest at their start in the
 brain's zone, written as the clock is; five at most, then *and more

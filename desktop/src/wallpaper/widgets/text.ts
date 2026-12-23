@@ -191,9 +191,13 @@ export function deskText(p: DeskPayload, fmt: ClockFormat = {}, zone?: string, n
   return { asked: last.asked, answered: last.answered, at: whenText(Date.parse(last.at), now, fmt, zone) };
 }
 
+/** How long his note is a new one, to someone who had a window over it. */
+export const NEW_MS = 60 * 60_000;
+
 export interface DeskNoteText {
-  /** What the card says before the note: "Note", and when he left it as
-   * the owner writes the time, if that can be read. */
+  /** What the card says over the note: "Note", or "New note" for its first
+   * hour, and when he left it as the owner writes the time, if that can be
+   * read. */
   label: string;
   text: string;
 }
@@ -204,8 +208,10 @@ export interface DeskNoteText {
 export function deskNoteText(p: DeskPayload, fmt: ClockFormat = {}, zone?: string, now: number | null = null): DeskNoteText | null {
   const note = p.note;
   if (!note) return null;
-  const at = whenText(Date.parse(note.at), now, fmt, zone);
-  return { label: at ? `Note, ${at}` : "Note", text: note.text };
+  const left = Date.parse(note.at);
+  const at = whenText(left, now, fmt, zone);
+  const what = now !== null && now - left < NEW_MS ? "New note" : "Note";
+  return { label: at ? `${what} · ${at}` : what, text: note.text };
 }
 
 /** The day `when` is in `zone` (the page's own when absent), as

@@ -359,6 +359,16 @@ the note (the tour's spotlight already does this; keep it on `repaint.ts`'s patc
 path, within M8's GPU bound). Label the note "New note · 10:20" and put it first,
 at body size. When he can't go, add "I've left it on my desk card, behind your
 windows."
+*As built (2026-12-22):* the ring opens round the card as his hand comes down
+on it, 1.35 s into the clip, by the same path as the tour's; the one where he
+lands stays. The note is first, 14 px over the card's 12.5, *New note* for its
+first hour; the exchange under it loses a line of the question and one of the
+answer, so the card is no taller (229 px at most, not 236). When he doesn't
+go, whatever the reason but *Quiet*, his page asks the shell once the note has
+shown for 0.3 s: the card is ringed where it is (not in a still scene, with no
+motion), or, if a window is over it, his bubble's note says so. It reads "I've
+left a note on my desk card, behind your windows": his answer above it may be
+about something else, so "it" wouldn't say what.
 
 **R30 ✔ The tour says why it stopped, and offers to carry on** (M, medium).
 Any interruption ends the tour, and only the avatar hears why

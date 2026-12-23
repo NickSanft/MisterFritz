@@ -5,7 +5,7 @@ import {
   isWidgetPayload, type AgendaPayload, type ClockPayload, type DeskPayload, type InboxPayload, type WeatherPayload,
 } from "../../shared/protocol";
 import {
-  CLOCK_FORMAT_CMD, agendaText, asOfText, awayText, clockText, deskEmptyText, deskNoteText, deskText, inboxText, parseClockFormat,
+  CLOCK_FORMAT_CMD, NEW_MS, agendaText, asOfText, awayText, clockText, deskEmptyText, deskNoteText, deskText, inboxText, parseClockFormat,
   untilNextMinute, weatherText, whenText,
 } from "./text";
 
@@ -136,8 +136,8 @@ describe("when a card's words are from (plan 22, R25)", () => {
       deskText(desk, US, "America/Chicago", now)?.at,
       deskNoteText(desk, US, "America/Chicago", now)?.label,
     ];
-    expect(said(AT + 60_000)).toEqual(["as of 10:20 PM", "10:20 PM", "Note, 10:20 PM"]);
-    expect(said(AT + DAY)).toEqual(["as of Dec 21", "Dec 21", "Note, Dec 21"]);
+    expect(said(AT + 60_000)).toEqual(["as of 10:20 PM", "10:20 PM", "New note · 10:20 PM"]);
+    expect(said(AT + DAY)).toEqual(["as of Dec 21", "Dec 21", "Note · Dec 21"]);
   });
 });
 
@@ -206,16 +206,24 @@ describe("his desk's words", () => {
     expect(deskText({ last: { ...p.last!, at: "later" }, note: null }, { locale: "en-US" }, "UTC")?.at).toBeNull();
   });
 
-  it("end with his note and when he left it, or none", () => {
+  it("have his note and when he left it, or none", () => {
     const p: DeskPayload = { last: null, note: { text: "Mind the kettle at four.", at: "2026-11-29T21:20:00Z" } };
-    expect(deskNoteText(p, { locale: "en-US" }, "UTC")).toEqual({ label: "Note, 9:20 PM", text: "Mind the kettle at four." });
+    expect(deskNoteText(p, { locale: "en-US" }, "UTC")).toEqual({ label: "Note · 9:20 PM", text: "Mind the kettle at four." });
     // In the clock's zone, as the owner writes the time.
-    expect(deskNoteText(p, { locale: "en-US", hour12: false }, "America/Chicago")?.label).toBe("Note, 15:20");
+    expect(deskNoteText(p, { locale: "en-US", hour12: false }, "America/Chicago")?.label).toBe("Note · 15:20");
     // A zone this browser doesn't know: the page's own.
-    expect(deskNoteText(p, { locale: "en-US" }, "Mars/Olympus")?.label).toMatch(/^Note, \d{1,2}:\d{2} [AP]M$/);
+    expect(deskNoteText(p, { locale: "en-US" }, "Mars/Olympus")?.label).toMatch(/^Note · \d{1,2}:\d{2} [AP]M$/);
     // A time it can't read: the note alone.
     expect(deskNoteText({ ...p, note: { ...p.note!, at: "later" } }, { locale: "en-US" }, "UTC")).toEqual({ label: "Note", text: "Mind the kettle at four." });
     expect(deskNoteText({ last: null, note: null })).toBeNull();
+    // A new one for its first hour, by the brain's clock; not before that
+    // has spoken, when nobody knows how old it is.
+    const left = Date.parse(p.note!.at);
+    const label = (now: number | null, note = p.note!) => deskNoteText({ last: null, note }, { locale: "en-US" }, "UTC", now)?.label;
+    expect([label(left), label(left + NEW_MS - 1), label(left + NEW_MS)]).toEqual(["New note · 9:20 PM", "New note · 9:20 PM", "Note · 9:20 PM"]);
+    expect(label(left - 60_000), "the brain's clock put back").toBe("New note · 9:20 PM");
+    expect(label(left, { ...p.note!, at: "later" })).toBe("Note");
+    expect(NEW_MS).toBe(3_600_000);
   });
 });
 

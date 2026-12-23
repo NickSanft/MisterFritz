@@ -54,8 +54,8 @@
  *
  * His hop (hop.ts, plan 18 M7): when a tool places something on a card, he
  * dissolves (dissolve.ts), the shell moves his window beside the card, and
- * he comes back there, snaps his fingers over it and goes home the same
- * way. His wisps go with the last of him, and come back with him; a burst
+ * he comes back there, lays it down, and goes home the same way; the shell
+ * rings the card, or he says it is behind a window. His wisps go with the last of him, and come back with him; a burst
  * of them rises as he begins to go, and as he begins to come back, and his
  * glyphs draw in to the middle of his face (burst.ts, dissolve.ts).
  *
@@ -179,6 +179,7 @@ import {
   sendHandshake,
   sendPresence,
   sendRenderer,
+  sendPlaced,
   sendVisitHome,
   type AvatarStatus,
 } from "./status";
@@ -236,6 +237,10 @@ const hop = new Hop({
   visit: (card) => askVisit(instance, card),
   presence: (gen, shown) => void sendPresence(instance, gen, shown),
   home: (gen) => void sendVisitHome(instance, gen),
+  // Rung on the study; or, behind a window, his bubble says so while it stands.
+  placed: (card, turnId) => void sendPlaced(instance, card).then((hidden) => {
+    if (hidden && card === "desk" && bubbleClock.standing) apply({ kind: "behind", turnId });
+  }),
 });
 /** The tour's step on, as the shell hands them out: his acts for as long as
  * their clips run on the model he wears, as the theme's motion allows. */
@@ -361,7 +366,8 @@ function apply(e: TurnEvent): void {
   // What the card shows now, before what the tool places on it comes.
   if (turn.place !== was.place) hop.placing(turn.turnId, turn.place);
   if (turn.turnId !== was.turnId) bubbleClock.show();
-  if (turn.ended && (!was.ended || turn.turnId !== was.turnId)) {
+  // Once more for the line that his note is behind a window, come after it.
+  if (turn.ended && (!was.ended || turn.turnId !== was.turnId || turn.behind !== was.behind)) {
     const chars = charCount(plainText(turn.reply)) + charCount(turn.apology ?? "");
     bubbleClock.end(chars, isReminder(turn.turnId) ? REMINDER_HOLD_MS : 0);
   }
@@ -445,7 +451,7 @@ companion.on("reminder", (frame) => {
   void said.send(reminderReport(frame.text));
 });
 // What each card shows, so he knows when what he went to place is there.
-companion.on("widget", (frame) => hop.heard(frame.name, frame.payload));
+companion.on("widget", (frame) => hop.heard(frame.name, frame.payload, turn.ended ? null : turn.turnId, quiet));
 // His sentences, for the turn shown only: a cancelled turn's last ones
 // still come after a barge-in.
 companion.on("speak", (frame) => {

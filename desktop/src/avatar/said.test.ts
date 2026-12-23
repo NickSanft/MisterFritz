@@ -59,6 +59,10 @@ describe("what his page reports", () => {
     const after = play([asked("t2"), done("t2", "One.", { images: ["a.png"] }), { kind: "kept", turnId: "t2", kept: 1 }]);
     expect(after.view.kept).toBe(1);
     expect(after.said).toHaveLength(1);
+    // Nor that his note is behind a window (R28).
+    const hidden = play([asked("t3"), done("t3", "Noted."), { kind: "behind", turnId: "t3" }]);
+    expect(hidden.view.behind).toBe(true);
+    expect(hidden.said).toHaveLength(1);
   });
 
   it("says nothing until it ends, nor twice", () => {

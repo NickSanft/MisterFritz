@@ -109,6 +109,11 @@ describe("what the bubble shows of a turn", () => {
     // Plan 22, R16: those that waited for his quiet to end.
     expect(bubbleText(turn({ ...reminder, gathered: 3, quieted: true })).note).toBe("While I kept quiet");
     expect(bubbleText(turn({ ...reminder, gathered: 1, quieted: true })).note).toBeNull();
+    // Plan 22, R28: where the note he left is, when it can't be seen.
+    expect(bubbleText(turn({ reply: "Noted, sir.", behind: true }))).toMatchObject({
+      body: "Noted, sir.", note: "I've left a note on my desk card, behind your windows",
+    });
+    expect(bubbleText(turn({ behind: true, interrupted: true })).note).toBe("Interrupted · I've left a note on my desk card, behind your windows");
     // Plan 22, R33: that they came, then where they were kept.
     expect(bubbleText(turn({ pictures: 1 })).note).toBe("1 picture came with this");
     expect(bubbleText(turn({ pictures: 1, kept: 1 })).note).toBe("1 picture, kept in Pictures › Mister Fritz");

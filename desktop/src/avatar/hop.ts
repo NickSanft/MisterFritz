@@ -18,13 +18,22 @@
  * - Once the card shows what he placed (his desk, its note's new `at`; any
  *   other card, any change) and he is whole, he lays it there: held up, laid
  *   on the card and pressed down, his hand toward its side of the screen
- *   (`LAY`).
+ *   (`LAY`). As it lands there (LANDS_S) he says so (`placed`), and the
+ *   shell rings the card itself (plan 22, R28).
  *   What it showed before is taken as the tool's notice comes (`placing`):
  *   the card's new frame follows it within milliseconds, long before he
  *   asks.
  *   If it shows nothing new within WAIT_S of his arrival (the tool refused,
  *   say), he goes home without. On a visit only to show a card (the tour,
  *   plan 20), nothing is placed: he snaps over it once he is whole.
+ * - Not going, with no motion among the rest, or home again without laying
+ *   it, he says what he placed is on the card all the same, once it has
+ *   shown there for SETTLE_S: the shell rings the card where it is (a still
+ *   scene draws no ring), or, with a window over it, his bubble says where
+ *   he left it. Once a placing either way, and only of what came to the card
+ *   while the turn that placed it was on: not another conversation's note,
+ *   nor one taken off, nor anything of the tour's. Never while he is quiet,
+ *   nor after, for what showed meanwhile.
  * - Home the same way: gone, the frames, `avatar_visit_home`, moved, the
  *   frames, shown, back.
  * - A new turn sends him home: before he has gone, the visit just ends.
@@ -57,6 +66,12 @@ export const GESTURE: ActName = "snap";
 /** What he does over a card he has put something on, by the card's side of
  * the screen. */
 export const LAY: Readonly<Record<Side, ActName>> = Object.freeze({ left: "lay_left", right: "lay_right" });
+/** Seconds into it that his hand is on the card (clips.json's `lays`). */
+export const LANDS_S = 1.35;
+/** Seconds a card has shown what he placed before it is told without a
+ * visit: the scene's word on where its cards are now comes a few frames
+ * after a card has grown (measure.ts). */
+export const SETTLE_S = 0.3;
 /** Seconds for it to begin, or it isn't played (no room, no clips). */
 export const BEGIN_S = 0.5;
 /** Where his eyes go at the card: to its side, and down to it. */
@@ -73,6 +88,9 @@ export interface HopSends {
   presence(gen: number, shown: boolean): void;
   /** Home now. */
   home(gen: number): void;
+  /** What a tool of turn `turn` placed on `card` shows there: he has just
+   * laid it down, or he isn't going to. */
+  placed(card: string, turn: string): void;
 }
 
 /** How things stood as the frame just drawn was drawn. */
@@ -96,6 +114,22 @@ export interface HopFrame {
    * placed on it. */
   show?: boolean;
 }
+
+/** What a tool of a turn places on a card. */
+interface Placing {
+  turn: string;
+  card: string;
+  /** What the card showed as it began (none, never heard from), and what it
+   * has shown since, while the turn was on. */
+  before: string | undefined;
+  now: string | undefined;
+  /** Seconds it has shown that, on no visit. */
+  shownS: number;
+}
+
+/** It is on its card: not a note taken off his desk, which leaves nothing
+ * there to look at. */
+const isOn = (p: Placing): boolean => p.now !== p.before && p.now !== "";
 
 /** What a card shows that he would have placed: his desk's note's time,
  * any other card's whole payload. */
@@ -131,11 +165,12 @@ export class Hop {
    * asked. */
   private readonly marks = new Map<string, string>();
   private before: string | undefined;
-  /** What a card showed as a tool of a turn began placing something on it. */
-  private placedOn: { turn: string; card: string; mark: string | undefined } | null = null;
-  /** His gesture: which, asked for, the turn it is for, and whether he has
-   * begun it. */
-  private gesturing: { act: ActName; t: number; turn: string | null; begun: boolean } | null = null;
+  /** What a tool is placing on a card, until it is told (`placed`), or
+   * passed over. */
+  private toTell: Placing | null = null;
+  /** His gesture: which, asked for, the turn it is for, whether he has
+   * begun it, and the seconds he has been at it. */
+  private gesturing: { act: ActName; t: number; turn: string | null; begun: boolean; at: number } | null = null;
   /** He has made it over this visit's card, or can't. */
   private gestured = false;
   /** The turn whose visit he did where he stands. */
@@ -195,12 +230,21 @@ export class Hop {
   /** A tool of turn `turn` places something on `card`: its notice has just
    * come, before anything it changes. */
   placing(turn: string | null, card: string | null): void {
-    if (turn !== null && card !== null) this.placedOn = { turn, card, mark: this.marks.get(card) };
+    if (turn === null || card === null) return;
+    const before = this.marks.get(card);
+    this.toTell = { turn, card, before, now: before, shownS: 0 };
   }
 
-  /** A widget the brain sent. */
-  heard(card: string, payload: unknown): void {
-    this.marks.set(card, markOf(card, payload));
+  /** A widget the brain sent, with `on` the turn still on (its tools' work
+   * comes to a card before it ends), and whether he is quiet. */
+  heard(card: string, payload: unknown, on: string | null, quiet: boolean): void {
+    const mark = markOf(card, payload);
+    this.marks.set(card, mark);
+    const p = this.toTell;
+    if (p === null || p.card !== card || p.turn !== on || p.now === mark) return;
+    p.now = mark;
+    p.shownS = 0;
+    if (quiet) this.toTell = null;
   }
 
   /** Turn `turn`'s visit was done where he stands, or will be: the shell
@@ -260,14 +304,30 @@ export class Hop {
     this.carryOn(f);
     const v = this.visit;
     if (v !== null) this.leg(v, f);
+    else if (this.asking === null) this.placedAlone(f);
+  }
+
+  /** What the turn's tool placed is on its card, and he isn't laying it
+   * there: told, once the scene knows where its card is. */
+  private placedAlone(f: HopFrame): void {
+    const p = this.toTell;
+    if (p === null || p.turn !== f.turn || !isOn(p)) return;
+    p.shownS += f.dt;
+    if (p.shownS >= SETTLE_S) this.tell(p, f);
+  }
+
+  /** Once; quiet (sent to no card), it is passed over, not kept for after. */
+  private tell(p: Placing, f: HopFrame): void {
+    this.toTell = null;
+    if (f.place !== null) this.sends.placed(p.card, p.turn);
   }
 
   private ask(card: string, turn: string): void {
     const asking = { card, since: 0 };
     this.asking = asking;
     this.turn = turn;
-    const p = this.placedOn;
-    this.before = p !== null && p.turn === turn && p.card === card ? p.mark : this.marks.get(card);
+    const p = this.toTell;
+    this.before = p !== null && p.turn === turn && p.card === card ? p.before : this.marks.get(card);
     const answered = (why: string | null) => {
       if (this.asking !== asking) return;
       if (why === null) return; // the status says it is on
@@ -290,7 +350,7 @@ export class Hop {
 
   /** His gesture, `act`, where he is, for turn `turn`. */
   private play(turn: string | null, act: ActName = GESTURE): void {
-    this.gesturing = { act, t: 0, turn, begun: false };
+    this.gesturing = { act, t: 0, turn, begun: false, at: 0 };
   }
 
   /** His gesture, as it goes. */
@@ -304,8 +364,10 @@ export class Hop {
       return;
     }
     g.t += f.dt;
-    if (f.doing === g.act) g.begun = true;
-    else if (g.begun || g.t >= BEGIN_S) {
+    if (f.doing === g.act) {
+      g.begun = true;
+      g.at += f.dt;
+    } else if (g.begun || g.t >= BEGIN_S) {
       this.gesturing = null;
       this.gestured = true;
     }
@@ -335,6 +397,10 @@ export class Hop {
         this.atS += f.dt;
         if (!this.homeward) {
           const placed = f.show === true || this.marks.get(v.card) !== this.before;
+          // On the card as his hand comes down, or without it if he couldn't.
+          const laid = this.gestured || (this.gesturing?.at ?? 0) >= LANDS_S;
+          const p = this.toTell;
+          if (laid && p !== null && p.turn === this.turn && p.card === v.card && isOn(p)) this.tell(p, f);
           if (this.gestured) this.homeward = true;
           else if (this.gesturing === null) {
             if (placed && f.whole) this.play(f.turn, f.show === true ? GESTURE : LAY[v.side]);

@@ -69,6 +69,9 @@ export function thinkingFor(v: TurnView, waitedMs: number | null): number | null
   return s >= COUNT_AFTER_S ? s : null;
 }
 
+/** That the note he left is where it can't be seen (plan 22, R28). */
+export const BEHIND = "I've left a note on my desk card, behind your windows";
+
 /** What his note says of a turn's pictures (plan 22, R33): that they came,
  * until the shell has said how many it kept in Pictures › Mister Fritz. */
 export function picturesNote(pictures: number, kept: number | null): string {
@@ -109,6 +112,7 @@ export function bubbleText(v: TurnView, count: number | null = null): BubbleText
   if (v.late !== null) notes.push(`A reminder from ${v.late}`);
   if (v.interrupted) notes.push("Interrupted");
   if (v.pictures > 0) notes.push(picturesNote(v.pictures, v.kept));
+  if (v.behind) notes.push(BEHIND);
   const note = notes.length ? notes.join(" · ") : null;
   let body = reply;
   if (reply.trim() === "") {

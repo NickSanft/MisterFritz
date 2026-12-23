@@ -121,15 +121,15 @@ export function sameSizes(a: Sizes, b: Sizes): boolean {
  * glyphs at 34 pixels, and its padding); the weather with a three-figure
  * temperatures and a two-figure wind on its last line, wider than its head
  * with a town's name ("Weather · Murfreesboro", about 240 pixels; a longer
- * one is cut); his desk at its tallest, its question at two lines, his
- * answer at four, his note at three and its line saying he is without his
- * brain; the agenda at its five events and its line saying there are more;
+ * one is cut); his desk at its tallest, his note at three lines under its
+ * label, its question at one, his answer at three and its line saying he is
+ * without his brain; the agenda at its five events and its line saying there are more;
  * the inbox at its three subjects (the last three each as wide as his desk, fixed). Words
  * longer than these can still widen the clock or the weather. */
 export const USUAL_PX: Readonly<Record<WidgetName, { width: number; height: number }>> = {
   clock: { width: 200, height: 81 },
   weather: { width: 266, height: 123 },
-  desk: { width: 300, height: 236 },
+  desk: { width: 300, height: 229 },
   agenda: { width: 300, height: 159 },
   inbox: { width: 300, height: 105 },
 };

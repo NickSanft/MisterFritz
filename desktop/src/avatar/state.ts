@@ -29,7 +29,8 @@
  *   until the next turn. The bubble doesn't show it: no new revision.
  * - A tool that places something on a card (the act `place`, plan 18 M7)
  *   has the card kept for his hop (hop.ts) until the next turn. Not shown
- *   either.
+ *   either. That the note is on his desk's card behind a window (`behind`,
+ *   plan 22 R28) is: the shell has looked, once the card has it.
  * - Push-to-talk (PR 8): listening is a turn of its own, under a local id
  *   (its press's number) no brain frame carries, until the clip is sent and
  *   the brain's turn (`asked`) takes its place. Unheard (the clip came to
@@ -91,6 +92,8 @@ export interface TurnView {
   gathered: number;
   /** Those waited for his quiet to end. */
   quieted: boolean;
+  /** The note this turn left is on his desk's card, behind a window. */
+  behind: boolean;
   /** Over: done, failed or lost. */
   ended: boolean;
   revision: number;
@@ -106,7 +109,8 @@ export type TurnEvent =
   | { kind: "tour"; turnId: string; text: string }
   | { kind: "tip"; text: string }
   | { kind: "dismissed" }
-  | { kind: "kept"; turnId: string; kept: number };
+  | { kind: "kept"; turnId: string; kept: number }
+  | { kind: "behind"; turnId: string };
 
 /** A turn the page made itself, not the brain's: no frame's id is ever
  * one, since the brain's are UUIDs. A press's listening turn, a notice of
@@ -141,6 +145,7 @@ export const INITIAL: TurnView = Object.freeze({
   late: null,
   gathered: 0,
   quieted: false,
+  behind: false,
   ended: true,
   revision: 0,
 });
@@ -153,7 +158,7 @@ export const LOST_APOLOGY =
 export const INTERRUPTED_MARK = " [interrupted]";
 
 /** The fields the bubble shows: a change to any of them is a new revision. */
-const SHOWN = ["turnId", "reply", "progress", "apology", "pictures", "kept", "interrupted", "heard", "ended"] as const;
+const SHOWN = ["turnId", "reply", "progress", "apology", "pictures", "kept", "interrupted", "heard", "behind", "ended"] as const;
 
 function next(v: TurnView, change: Partial<TurnView>): TurnView {
   const out = { ...v, ...change };
@@ -224,6 +229,8 @@ export function reduce(v: TurnView, e: TurnEvent): TurnView {
       // Its own turn's, once it has pictures; another's is no matter.
       if (e.turnId !== v.turnId || v.pictures === 0) return v;
       return next(v, { kept: Math.max(0, Math.min(v.pictures, e.kept)) });
+    case "behind":
+      return e.turnId === v.turnId ? next(v, { behind: true }) : v;
     case "frame":
       return frame(v, e.frame);
   }

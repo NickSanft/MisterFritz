@@ -431,6 +431,7 @@ describe("his page", () => {
       '  if (due) {\n    stopTour("reminder");\n    apply({ kind: "reminder", ...due });\n  }\n' +
       "  for (const id of reminders.read()) companion.shown(id);\n");
     expect(tick.indexOf("reminders.tick")).toBeLessThan(tick.indexOf("direct(dt, actor)"));
+    expect(of("function apply(", "\n}\n")).toContain("if (turn.ended && (!was.ended || turn.turnId !== was.turnId || turn.behind !== was.behind)) {\n    const chars = ");
     expect(of("function apply(", "\n}\n")).toContain("bubbleClock.end(chars, isReminder(turn.turnId) ? REMINDER_HOLD_MS : 0);");
   });
 

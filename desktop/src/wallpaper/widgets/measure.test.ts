@@ -80,7 +80,7 @@ describe("the cards measured for Settings › Layout", () => {
 
   it("keep a placed card on the screen as larger text grows it, its place as it was", () => {
     // His desk against the right and bottom edges, as Layout kept it at 100%.
-    const edge = { x: 82.4, y: 74.2, scale: 1 };
+    const edge = { x: 82.4, y: 75, scale: 1 };
     const size = (text: number) => sizeOf(USUAL_PX.desk, WORK, 1, 1080, text)!;
     expect(edge).toMatchObject(reach(edge, size(1)));
     expect(held("desk", edge, WORK, 1, 1080, 1)).toBe(edge);

@@ -6,19 +6,20 @@
  * the accent, opens a little as he comes, and fades once he has: PORTAL_S
  * in all, about what his going and coming back take.
  *
- * Only while the scene runs its loop: a still scene (no motion) has no hop
- * to mark, and a covered one shows nothing. Timed by the page's clock, not
+ * Only while the scene runs its loop: a still scene (no motion) draws no
+ * ring, and a covered one shows nothing. Timed by the page's clock, not
  * by frames drawn, so one cut short by a cover never comes back later.
- * The tour rings each of the study's cards the same way (plans/20-demo-
- * tour.md, T4: `wallpaper:spotlight`), the ring at the card's middle and
- * sized by the shell to clear its corners.
+ * A card itself is rung the same way (`wallpaper:spotlight`): each the tour
+ * shows (plans/20-demo-tour.md, T4), and the one he has put something on
+ * (plan 22, R28), the ring at the card's middle and sized by the shell to
+ * clear its corners.
  *
  * Pure geometry and drawing, for the paced loop in main.ts.
  */
 import type { Ink } from "./circle";
 
 export const PORTAL_EVENT = "wallpaper:portal";
-/** The tour rings a card: the same payload, round it. */
+/** A card is rung: the same payload, round it. */
 export const SPOTLIGHT_EVENT = "wallpaper:spotlight";
 
 /** Seconds it shows; to come in; and to fade, at its end. */

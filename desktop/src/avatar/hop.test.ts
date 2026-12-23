@@ -12,12 +12,14 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 import { invoke } from "@tauri-apps/api/core";
 import type { ActName } from "./acts";
 import { DISSOLVE_S, Dissolve } from "./dissolve";
-import { ASK_S, BEGIN_S, CARD_LOOK, GESTURE, GONE_FRAMES, Hop, LAY, SHOWN_FRAMES, WAIT_S, markOf } from "./hop";
+import { ASK_S, BEGIN_S, CARD_LOOK, GESTURE, GONE_FRAMES, Hop, LANDS_S, LAY, SETTLE_S, SHOWN_FRAMES, WAIT_S, markOf } from "./hop";
 import {
+  PLACED_CMD,
   PRESENCE_CMD,
   VISIT_CMD,
   VISIT_HOME_CMD,
   askVisit,
+  sendPlaced,
   sendPresence,
   sendVisitHome,
   type Side,
@@ -42,7 +44,14 @@ class Page {
     visit: (card) => askVisit(INSTANCE, card),
     presence: (gen, shown) => void sendPresence(INSTANCE, gen, shown),
     home: (gen) => void sendVisitHome(INSTANCE, gen),
+    placed: (card, turnId) => void sendPlaced(INSTANCE, card).then((hidden) => {
+      this.told.push([turnId, hidden]);
+    }),
   });
+  /** The turns whose placing was told, and whether a window hid it. */
+  readonly told: [string, boolean][] = [];
+  /** What the shell answers when it is told so. */
+  hidden: unknown = false;
   turn: string | null = "t1";
   live = true;
   place: string | null = null;
@@ -50,6 +59,7 @@ class Page {
   canVanish = true;
   doing: ActName | null = null;
   show = false;
+  quiet = false;
   /** What the shell was sent, in order. */
   readonly sent: [string, unknown][] = [];
   /** Each frame as main.ts asks before drawing it: none of him in it, and
@@ -71,8 +81,24 @@ class Page {
         return null;
       }
       if (cmd === VISIT_CMD && this.refuse !== null) throw this.refuse;
+      if (cmd === PLACED_CMD) {
+        if (this.hidden instanceof Error) throw this.hidden;
+        return this.hidden;
+      }
       return null;
     });
+  }
+
+  /** A tool's notice that it places something on a card. */
+  placing(turn: string | null, card: string | null): void {
+    this.noticed = true;
+    this.hop.placing(turn, card);
+  }
+  private noticed = false;
+
+  /** A widget's frame, as main.ts hands it on. */
+  heard(card: string, payload: unknown): void {
+    this.hop.heard(card, payload, this.live ? this.turn : null, this.quiet);
   }
 
   /** One frame, as main.ts draws it. */
@@ -119,6 +145,7 @@ class Page {
   /** Asked for `card` (default the desk) and granted visit `gen`. */
   async granted(gen = 7, card = "desk"): Promise<void> {
     this.place = card;
+    if (!this.show && !this.noticed) this.placing(this.turn, card);
     this.frame();
     await settle();
     expect(this.take()).toEqual([[VISIT_CMD, { instance: INSTANCE, card }]]);
@@ -145,7 +172,7 @@ beforeEach(() => {
 
 describe("his hop to a card", () => {
   it("goes, is moved, comes back at the card, lays what he placed on it, and comes home the same way", async () => {
-    page.hop.heard("desk", desk("12:00"));
+    page.heard("desk", desk("12:00"));
     await page.granted(7);
     // Gone first: nothing is sent while any of him is drawn, nor until six
     // frames have been drawn with none of him.
@@ -178,15 +205,20 @@ describe("his hop to a card", () => {
     expect(page.hop.look).toEqual(CARD_LOOK.right);
     page.frame();
     expect(page.dissolve.vanished).toBe(false);
-    page.hop.heard("desk", desk("12:01"));
+    page.heard("desk", desk("12:01"));
     page.frame();
     expect(page.hop.gesture, "not until he is whole").toBeNull();
     page.until(() => page.dissolve.whole);
     page.frame();
     expect(page.hop.gesture, "his hand toward the card's side").toBe(LAY.right);
     expect(page.hop.busy).toBe(true);
+    // As his hand comes down on it the shell is told, once: the card is rung.
     page.doing = LAY.right;
-    page.frames(60);
+    const landed = page.until(() => page.sent.length > 0);
+    expect(landed * FRAME).toBeCloseTo(LANDS_S, 1);
+    expect(landed * FRAME, "not before").toBeGreaterThanOrEqual(LANDS_S - 1e-9);
+    expect(page.take()).toEqual([[PLACED_CMD, { instance: INSTANCE, card: "desk" }]]);
+    page.frames(20);
     expect([page.hop.gesture, page.hop.gone, page.sent]).toEqual([LAY.right, false, []]);
     page.doing = null;
     page.frame();
@@ -219,10 +251,11 @@ describe("his hop to a card", () => {
   });
 
   it("lays it on the card at once if what he placed came before he did, and once only", async () => {
-    page.hop.heard("desk", desk("12:00"));
+    page.heard("desk", desk("12:00"));
+    page.placing("t1", "desk");
     page.place = "desk";
     page.frame();
-    page.hop.heard("desk", desk("12:01"));
+    page.heard("desk", desk("12:01"));
     await settle();
     page.take();
     page.hop.status(visit(2, "granted"));
@@ -245,7 +278,7 @@ describe("his hop to a card", () => {
   });
 
   it("goes home without his gesture if the card shows nothing new in time", async () => {
-    page.hop.heard("desk", desk("12:00"));
+    page.heard("desk", desk("12:00"));
     await page.atCard(3);
     const waited = page.until(() => page.hop.gone);
     expect(waited * FRAME).toBeCloseTo(WAIT_S, 1);
@@ -253,13 +286,13 @@ describe("his hop to a card", () => {
     page.until(() => page.sent.length > 0);
     expect(page.take()).toEqual([[VISIT_HOME_CMD, { instance: INSTANCE, gen: 3 }]]);
     // A note too late: he is on his way.
-    page.hop.heard("desk", desk("12:05"));
+    page.heard("desk", desk("12:05"));
     page.frames(30);
     expect([page.hop.gesture, page.hop.gone]).toEqual([null, true]);
   });
 
   it("snaps over a card he only shows, with nothing placed, once he is whole", async () => {
-    page.hop.heard("desk", desk("12:00"));
+    page.heard("desk", desk("12:00"));
     page.show = true;
     await page.atCard(4);
     expect(page.hop.gesture, "not until he is whole").toBeNull();
@@ -278,11 +311,11 @@ describe("his hop to a card", () => {
   it("goes for a card never heard from, and for any card's change", async () => {
     await page.atCard(5);
     page.frames(10);
-    page.hop.heard("weather", { now: 1 });
+    page.heard("weather", { now: 1 });
     page.until(() => page.dissolve.whole);
     page.frame();
     expect(page.hop.gesture, "another card's").toBeNull();
-    page.hop.heard("desk", desk("09:00"));
+    page.heard("desk", desk("09:00"));
     page.frame();
     expect(page.hop.gesture, "his desk's first").toBe(LAY.left);
     expect(markOf("desk", desk("09:00"))).toBe("09:00");
@@ -320,6 +353,341 @@ describe("his hop to a card", () => {
     page.frame();
     await settle();
     expect(page.take()).toEqual([[VISIT_CMD, { instance: INSTANCE, card: "desk" }]]);
+  });
+
+  describe("says what he placed is on the card", () => {
+    const PLACED = [PLACED_CMD, { instance: INSTANCE, card: "desk" }];
+    /** Frames for the scene to say where its card now is. */
+    const SETTLED = Math.ceil(SETTLE_S / FRAME);
+    /** A tool's notice, then the card's new note, as main.ts hears them. */
+    const leaves = (turn: string, at: string | null) => {
+      page.placing(turn, "desk");
+      page.place = "desk";
+      return () => page.heard("desk", desk(at));
+    };
+
+    it("once it shows there when he isn't let go, and whether a window hides it", async () => {
+      page.heard("desk", desk("12:00"));
+      page.refuse = "a window covers the card (class Notepad, pid 7)";
+      page.hidden = true;
+      const shows = leaves("t1", "12:01");
+      page.frame();
+      await settle();
+      page.take();
+      page.frames(20);
+      expect(page.sent, "nothing new on it yet").toEqual([]);
+      shows();
+      // Not at once: the card may have grown, and the scene has yet to say.
+      const waited = page.until(() => page.sent.length > 0);
+      expect(waited * FRAME).toBeCloseTo(SETTLE_S, 1);
+      expect(waited * FRAME).toBeGreaterThanOrEqual(SETTLE_S - 1e-9);
+      expect(SETTLE_S, "while his fingers are still up").toBeLessThanOrEqual(0.5);
+      expect(page.take()).toEqual([PLACED]);
+      await settle();
+      expect(page.told).toEqual([["t1", true]]);
+      // Once a turn, whatever the card shows after.
+      page.heard("desk", desk("12:02"));
+      page.frames(20);
+      expect(page.sent).toEqual([]);
+      // The next turn's is its own.
+      page.turn = "t2";
+      page.hidden = false;
+      const again = leaves("t2", "12:03");
+      page.frame();
+      await settle();
+      page.take();
+      again();
+      page.frames(SETTLED + 1);
+      expect(page.take()).toEqual([PLACED]);
+      await settle();
+      expect(page.told).toEqual([["t1", true], ["t2", false]]);
+    });
+
+    it("once the turn is over too, but never of another turn's card, nor of a note taken away", async () => {
+      page.heard("desk", desk("12:00"));
+      page.refuse = "no";
+      const gone = leaves("t1", null);
+      page.frame();
+      await settle();
+      page.take();
+      gone();
+      page.frames(SETTLED + 5);
+      expect(page.sent, "nothing there to look at").toEqual([]);
+      // Another in its place: the seconds are its own.
+      page.heard("desk", desk("12:01"));
+      page.live = false;
+      page.frames(SETTLED - 1);
+      expect(page.sent, "the card has only just grown").toEqual([]);
+      page.frames(2);
+      expect(page.take(), "though the turn is over").toEqual([PLACED]);
+      // A turn that places nothing: the card's change is another's.
+      page.turn = "t2";
+      page.live = true;
+      page.place = null;
+      page.heard("desk", desk("12:02"));
+      page.frames(SETTLED + 5);
+      page.place = "desk";
+      page.frame();
+      await settle();
+      page.frames(SETTLED + 5);
+      expect(page.take().filter(([cmd]) => cmd === PLACED_CMD)).toEqual([]);
+    });
+
+    it("with no motion, when he neither goes nor snaps, and where he can't vanish", async () => {
+      page.motion = 0;
+      leaves("t1", "12:01")();
+      page.frames(SETTLED + 1);
+      expect(page.take()).toEqual([PLACED]);
+      expect(page.hop.gesture).toBeNull();
+      page.motion = 1;
+      page.canVanish = false;
+      page.turn = "t2";
+      leaves("t2", "12:02")();
+      page.frame();
+      expect(page.hop.gesture).toBe(GESTURE);
+      page.frames(SETTLED);
+      expect(page.take()).toEqual([PLACED]);
+    });
+
+    it("never while he is quiet (sent to no card), nor once he may go again", async () => {
+      for (const drawn of [true, false]) {
+        const turn = `t-${drawn}`;
+        page.turn = turn;
+        page.live = true;
+        const shows = leaves(turn, `12:0${drawn ? 1 : 2}`);
+        [page.quiet, page.place] = [true, null];
+        shows();
+        // Hidden, or the display off, no frame is drawn all the while.
+        if (drawn) page.frames(SETTLED + 5);
+        page.live = false;
+        expect(page.sent, "kept quiet").toEqual([]);
+        // An hour on, his quiet over: that turn is still the last.
+        [page.quiet, page.place] = [false, "desk"];
+        page.frames(SETTLED + 5);
+        expect(page.sent, `not out of the blue, drawn ${drawn}`).toEqual([]);
+      }
+      // Quiet that begins once it shows; and over before it does.
+      page.turn = "t2";
+      page.live = true;
+      page.refuse = "no";
+      leaves("t2", "12:03")();
+      page.place = null;
+      page.frames(SETTLED + 5);
+      page.place = "desk";
+      page.live = false;
+      page.frames(SETTLED + 5);
+      expect(page.sent).toEqual([]);
+      page.turn = "t3";
+      page.live = true;
+      const after = leaves("t3", "12:04");
+      [page.quiet, page.place] = [true, null];
+      page.frames(5);
+      [page.quiet, page.place] = [false, "desk"];
+      page.frame();
+      await settle();
+      expect(page.take(), "refused").toEqual([[VISIT_CMD, { instance: INSTANCE, card: "desk" }]]);
+      after();
+      page.frames(SETTLED + 1);
+      expect(page.take()).toEqual([PLACED]);
+    });
+
+    it("nor when his quiet begins while he is at the card, though he lays it", async () => {
+      page.heard("desk", desk("12:00"));
+      await page.atCard(3);
+      page.heard("desk", desk("12:01"));
+      page.until(() => page.hop.gesture !== null);
+      page.place = null;
+      page.doing = LAY.left;
+      page.frames(Math.ceil(LANDS_S / FRAME) + 5);
+      page.doing = null;
+      page.until(() => page.hop.gone);
+      page.place = "desk";
+      expect(page.sent).toEqual([]);
+    });
+
+    it("not of a note another conversation leaves, the turn that took his off being over", async () => {
+      page.heard("desk", desk("12:00"));
+      page.motion = 0;
+      const off = leaves("t1", null);
+      off();
+      page.frames(SETTLED + 5);
+      page.live = false;
+      page.heard("desk", desk("19:00"));
+      page.frames(SETTLED + 5);
+      expect(page.sent, "hours after, from Discord").toEqual([]);
+      // Nor one the tool wouldn't leave.
+      page.turn = "t2";
+      page.live = true;
+      page.placing("t2", "desk");
+      page.frames(SETTLED + 5);
+      page.live = false;
+      page.heard("desk", desk("20:00"));
+      page.frames(SETTLED + 5);
+      expect(page.sent).toEqual([]);
+    });
+
+    it("not while the shell has yet to say whether he may go", async () => {
+      page.hold = true;
+      leaves("t1", "12:01")();
+      page.frames(SETTLED + 5);
+      expect(page.take(), "asked, not answered").toEqual([[VISIT_CMD, { instance: INSTANCE, card: "desk" }]]);
+    });
+
+    it("when he couldn't lay it, over the card", async () => {
+      page.heard("desk", desk("12:00"));
+      await page.atCard(3);
+      page.heard("desk", desk("12:01"));
+      page.until(() => page.hop.gesture !== null);
+      // Never begun: his model has no such clip, or no room for it.
+      const frames = page.until(() => page.sent.length > 0);
+      expect(frames * FRAME).toBeCloseTo(BEGIN_S, 1);
+      expect(page.take()).toEqual([PLACED]);
+    });
+
+    it("when it shows only once he is on his way, as he is home again", async () => {
+      page.heard("desk", desk("12:00"));
+      page.placing("t1", "desk");
+      await page.atCard(3);
+      page.until(() => page.hop.gone);
+      page.heard("desk", desk("12:05"));
+      page.until(() => page.sent.length > 0);
+      expect(page.take()).toEqual([[VISIT_HOME_CMD, { instance: INSTANCE, gen: 3 }]]);
+      page.frames(5);
+      expect(page.sent, "not on the way").toEqual([]);
+      page.hop.status(null);
+      page.frames(SETTLED + 1);
+      expect(page.take()).toEqual([PLACED]);
+    });
+
+    it("not of a turn's note that shows once another turn is on, though it goes to the same card", async () => {
+      page.heard("desk", desk("12:00"));
+      const shows = leaves("t1", "12:01");
+      page.refuse = "no";
+      page.frame();
+      await settle();
+      // The tour's step at his desk, as main.ts hands it on: no tool's.
+      page.turn = "tour-7";
+      page.show = true;
+      shows();
+      page.frame();
+      await settle();
+      page.frames(SETTLED + 5);
+      expect(page.take().filter(([cmd]) => cmd === PLACED_CMD)).toEqual([]);
+    });
+
+    it("counts from what is on his desk now, not from another card's news, nor the same note said again", async () => {
+      page.motion = 0;
+      page.heard("desk", desk("12:00"));
+      leaves("t1", "12:01")();
+      page.frames(SETTLED - 2);
+      // The brain says the card again (what was said there), and the weather.
+      page.heard("desk", desk("12:01"));
+      page.heard("weather", { now: 1 });
+      page.frames(1);
+      expect(page.sent).toEqual([]);
+      page.frames(2);
+      expect(page.take()).toEqual([PLACED]);
+      // Written anew before it was told: the card has grown again.
+      page.turn = "t2";
+      const again = leaves("t2", "12:02");
+      again();
+      page.frames(SETTLED - 2);
+      page.heard("desk", desk("12:03"));
+      page.frames(SETTLED - 1);
+      expect(page.sent).toEqual([]);
+      page.frames(2);
+      expect(page.take()).toEqual([PLACED]);
+      // And only the weather's news, with nothing put on his desk.
+      page.turn = "t3";
+      page.placing("t3", "desk");
+      page.heard("weather", { now: 2 });
+      page.frames(SETTLED + 5);
+      expect(page.sent).toEqual([]);
+    });
+
+    it("not once another turn has begun, nor on that one's visit to the card", async () => {
+      page.motion = 0;
+      page.heard("desk", desk("12:00"));
+      leaves("t1", "12:01")();
+      page.frames(SETTLED - 3);
+      page.turn = "tour-1";
+      page.frames(SETTLED + 5);
+      expect(page.sent).toEqual([]);
+      page.motion = 1;
+      page.turn = "tour-2";
+      page.show = true;
+      await page.atCard(5);
+      page.until(() => page.hop.gesture !== null);
+      page.doing = GESTURE;
+      page.frames(Math.ceil(LANDS_S / FRAME) + 5);
+      page.doing = null;
+      page.until(() => page.hop.gone);
+      expect(page.sent).toEqual([]);
+    });
+
+    it("not as he lays another card's, nor when what he does there is take the note off", async () => {
+      page.heard("desk", desk("12:00"));
+      await page.atCard(4);
+      page.heard("desk", desk("12:01"));
+      page.until(() => page.hop.gesture !== null);
+      page.placing("t1", "clock");
+      page.heard("clock", { now: 1 });
+      page.doing = LAY.left;
+      page.frames(Math.ceil(LANDS_S / FRAME) + 5);
+      page.doing = null;
+      page.until(() => page.hop.gone);
+      expect(page.sent).toEqual([]);
+
+      const off = new Page();
+      off.heard("desk", desk("12:00"));
+      await off.atCard(4);
+      off.heard("desk", desk(null));
+      off.until(() => off.hop.gesture !== null);
+      off.doing = LAY.left;
+      off.frames(Math.ceil(LANDS_S / FRAME) + 5);
+      off.doing = null;
+      off.until(() => off.hop.gone);
+      expect(off.sent).toEqual([]);
+    });
+
+    it("not of the tour's card, on which he puts nothing", async () => {
+      page.heard("desk", desk("12:00"));
+      page.show = true;
+      await page.atCard(4);
+      page.until(() => page.hop.gesture !== null);
+      page.doing = GESTURE;
+      page.frames(20);
+      // Stopped as he snaps: the same turn, but no tour's any more, with a
+      // note of before on the card.
+      page.show = false;
+      page.frames(60);
+      page.doing = null;
+      page.until(() => page.hop.gone);
+      expect(page.sent).toEqual([]);
+    });
+
+    it("nor hidden when the shell can't say", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      expect(await sendPlaced(INSTANCE, "desk")).toBe(false);
+      page.hidden = true;
+      expect(await sendPlaced(INSTANCE, "desk")).toBe(true);
+      page.hidden = "yes";
+      expect(await sendPlaced(INSTANCE, "desk")).toBe(false);
+      page.hidden = new Error("window 4 isn't his now");
+      expect(await sendPlaced(INSTANCE, "desk")).toBe(false);
+      expect(warn).toHaveBeenCalledTimes(1);
+      warn.mockRestore();
+    });
+
+    it("as his hand comes down, in the clip itself", () => {
+      const clips = JSON.parse(readFileSync(fileURLToPath(new URL("../../model/design/clips.json", import.meta.url)), "utf8")) as {
+        clips: Record<string, { seconds: number; moves: { keys: [number, string][] }[] }>;
+      };
+      const lay = clips.clips.lay_left!;
+      const hand = lay.moves.find((m) => m.keys.some(([, pose]) => pose === "lays"))!;
+      expect(hand.keys.find(([, pose]) => pose === "lays")![0]).toBe(LANDS_S);
+      expect(LANDS_S).toBeLessThan(lay.seconds);
+    });
   });
 
   it("gives his gesture up if it can't begin", async () => {
@@ -425,10 +793,10 @@ describe("his hop to a card", () => {
 
     // At the card: he goes as he would, without his gesture.
     page = new Page();
-    page.hop.heard("desk", desk("1"));
+    page.heard("desk", desk("1"));
     await page.atCard(3);
     page.until(() => page.dissolve.whole);
-    page.hop.heard("desk", desk("2"));
+    page.heard("desk", desk("2"));
     page.turn = "t2";
     page.frame();
     expect([page.hop.gone, page.hop.gesture]).toEqual([true, null]);
@@ -447,18 +815,18 @@ describe("his hop to a card", () => {
   });
 
   it("knows what the card showed as the tool's notice came, though the card changed before he asked", async () => {
-    page.hop.heard("desk", desk("12:00"));
-    page.hop.placing("t1", "desk");
-    page.hop.heard("desk", desk("12:01"));
+    page.heard("desk", desk("12:00"));
+    page.placing("t1", "desk");
+    page.heard("desk", desk("12:01"));
     page.place = "desk";
     await page.atCard(6);
     page.until(() => page.hop.gesture !== null, DISSOLVE_FRAMES + 2);
     // Another turn's, or another card's, notice is no word on this one.
     for (const [turn, card] of [["t0", "desk"], ["t1", "clock"], [null, "desk"], ["t1", null]] as const) {
       const other = new Page();
-      other.hop.heard("desk", desk("12:00"));
-      other.hop.placing(turn, card);
-      other.hop.heard("desk", desk("12:01"));
+      other.heard("desk", desk("12:00"));
+      other.placing(turn, card);
+      other.heard("desk", desk("12:01"));
       await other.atCard(6);
       other.frames(DISSOLVE_FRAMES + 2);
       expect(other.hop.gesture, `${turn} ${card}`).toBeNull();
@@ -549,9 +917,9 @@ describe("his hop to a card", () => {
     page.refuse = null;
     page.turn = "t2";
     page.take();
-    page.hop.heard("desk", desk("1"));
+    page.heard("desk", desk("1"));
     await page.atCard(2);
-    page.hop.heard("desk", desk("2"));
+    page.heard("desk", desk("2"));
     page.until(() => page.hop.gesture !== null, DISSOLVE_FRAMES + 2);
     expect(page.hop.gesture).toBe(LAY.left);
     page.doing = LAY.left;
@@ -601,8 +969,11 @@ describe("his page's hop", () => {
 
   it("sends what the hop asks, with this window's number", () => {
     expect(main).toContain("const hop = new Hop({\n  visit: (card) => askVisit(instance, card),\n" +
-      "  presence: (gen, shown) => void sendPresence(instance, gen, shown),\n  home: (gen) => void sendVisitHome(instance, gen),\n});");
-    expect(main).toContain('companion.on("widget", (frame) => hop.heard(frame.name, frame.payload));');
+      "  presence: (gen, shown) => void sendPresence(instance, gen, shown),\n  home: (gen) => void sendVisitHome(instance, gen),\n" +
+      "  // Rung on the study; or, behind a window, his bubble says so while it stands.\n" +
+      "  placed: (card, turnId) => void sendPlaced(instance, card).then((hidden) => {\n" +
+      "    if (hidden && card === \"desk\" && bubbleClock.standing) apply({ kind: \"behind\", turnId });\n  }),\n});");
+    expect(main).toContain('companion.on("widget", (frame) => hop.heard(frame.name, frame.payload, turn.ended ? null : turn.turnId, quiet));');
   });
 
   it("tells it what a card shows as a tool's notice says it will place something there", () => {
