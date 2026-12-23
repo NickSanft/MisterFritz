@@ -5,20 +5,30 @@
  * - **The caption** is the step's own. Where it has none, its places stand
  *   in, by name, each marked on or in Settings where Fritz knows (he runs
  *   the brain). The
- *   study's is each card's own as it is rung, and none between. A step that
- *   falls back shows its fallback caption instead. Moods has none: its
- *   title alone.
- * - **The dots**: one a step, those done, the one on, and those to come.
+ *   study's is each card's own as it is rung, and none between. One that
+ *   can't be shown says why instead (plan 22, R30), and is tried again by
+ *   *Try again* where that may mend it.
+ * - **The dots**: one a step, those done, the one on, and those to come;
+ *   a click goes to it.
  * - **The keys:** → or Enter for next, ← for back, Space to pause or go on,
  *   Esc to stop. Not with Ctrl, Alt or the Windows key, nor a key held down
  *   (one press, one step), and Enter or Space on one of its buttons or its
  *   toggle is that control's own.
  */
-import { TOUR, type TourStep } from "../shared/tour";
+import { TOUR, fallbackCaption, type TourStep, type Why } from "../shared/tour";
 
-/** What the panel asks the shell to do. */
-export const PRESSES = ["next", "back", "pause", "resume", "stop"] as const;
+/** What the panel asks the shell to do; `go` names the step to go to. */
+export const PRESSES = ["next", "back", "pause", "resume", "stop", "go"] as const;
 export type Press = (typeof PRESSES)[number];
+
+/** The key each button has, as it is drawn on it, and as a reader is told
+ * it (`aria-keyshortcuts`). */
+export const KEYS = {
+  back: { drawn: "←", told: "ArrowLeft" },
+  pause: { drawn: "Space", told: "Space" },
+  next: { drawn: "→", told: "ArrowRight" },
+  stop: { drawn: "Esc", told: "Escape" },
+} as const;
 
 /** Between the names of the places he is elsewhere. */
 export const PLACE_JOIN = " · ";
@@ -29,18 +39,20 @@ export const MARK_JOIN = ": ";
 /** What a step shows now, as the shell has it. */
 export interface Showing {
   card: string | null;
-  fallback: boolean;
+  /** Why it can't be shown, if it can't. */
+  fallback: Why | null;
   /** Which of his places are on; none known, they go unmarked. */
   placesOn?: readonly string[] | null;
 }
 
-const NOTHING: Showing = Object.freeze({ card: null, fallback: false });
+const NOTHING: Showing = Object.freeze({ card: null, fallback: null });
 
-/** The step's caption: its fallback caption if it falls back, the card's
- * own while one is rung, else its own, else its places' names; none for a
- * step with none of them. */
+/** The step's caption: why it can't be shown if it can't, the card's own
+ * while one is rung, else its own, else its places' names; none for a step
+ * with none of them. */
 export function captionOf(step: TourStep, showing: Showing = NOTHING): string | null {
-  if (showing.fallback && step.fallbackCaption) return step.fallbackCaption;
+  const fell = showing.fallback === null ? null : fallbackCaption(step, showing.fallback);
+  if (fell !== null) return fell;
   const card = showing.card === null ? undefined : step.cardCaptions?.[showing.card];
   if (card) return card;
   if (step.caption !== null) return step.caption;

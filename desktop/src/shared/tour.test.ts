@@ -10,7 +10,8 @@ import { BUBBLE_MAX_WIDTH } from "../avatar/bubble";
 import fixture from "../avatar/wire.fixture.json";
 import { WIDGETS } from "../wallpaper/widgets/layout";
 import {
-  BUBBLE_LINE_CHARS, BUBBLE_MAX_LINES, GAP, KEY_GAPS, TOUR, TOUR_PHASES, TOUR_STOPS, bubbleLines, daypart, fill, stepSeconds, wordsSeconds,
+  BUBBLE_LINE_CHARS, BUBBLE_MAX_LINES, GAP, KEY_GAPS, TOUR, TOUR_PHASES, TOUR_STOPS, WHYS, asWhy, bubbleLines, daypart, fallbackCaption,
+  fallbackSeconds, fill, mends, stepSeconds, wordsSeconds,
   type Daypart, type Filling, type TourStep,
 } from "./tour";
 
@@ -41,8 +42,8 @@ describe("the tour's script", () => {
       expect(s.title.trim(), s.id).not.toBe("");
       if (s.caption !== null) expect(s.caption.trim(), s.id).not.toBe("");
     }
-    // As the plan has it: moods has none; the study's cards and the places carry theirs.
-    expect(steps.filter((s) => s.caption === null).map((s) => s.id)).toEqual(["study", "elsewhere", "moods"]);
+    // The study's cards and the places carry theirs.
+    expect(steps.filter((s) => s.caption === null).map((s) => s.id)).toEqual(["study", "elsewhere"]);
   });
 
   it("has him come into view first, and go back as he was last", () => {
@@ -65,20 +66,42 @@ describe("the tour's script", () => {
     expect(steps.flatMap((s) => s.cards ?? [])).toEqual([...WIDGETS]);
     for (const s of steps.filter((s) => s.cards)) {
       expect(Object.keys(s.cardCaptions ?? {}), s.id).toEqual(s.cards);
-      expect(s.fallbackCaption, s.id).toBeTruthy();
     }
     const hops = steps.filter((s) => s.hop);
     expect(hops.map((s) => s.hop)).toEqual(["desk"]);
     expect(WIDGETS).toContain(hops[0]!.hop);
     // Where it can't be shown, he snaps his fingers, and says why.
     expect(hops[0]!.fallbackActs).toEqual(["snap"]);
-    expect(hops[0]!.fallbackCaption).toBeTruthy();
+  });
+
+  it("says why a step can't be shown, and to try again only where that may mend it", () => {
+    expect([...WHYS]).toEqual(fixture.tourWhys); // as visit.rs has them
+    for (const why of WHYS) expect(asWhy(why)).toBe(why);
+    for (const not of [null, undefined, true, "", "Covered", {}]) expect(asWhy(not), String(not)).toBeNull();
+    expect(WHYS.filter(mends)).toEqual(["covered", "other"]);
+    expect(mends(null)).toBe(false);
+    const fall = steps.filter((s) => s.fallbackCaptions);
+    expect(fall.map((s) => s.id)).toEqual(["study", "hop"]);
+    // The hop has a line for each; the study for what can befall it.
+    expect(Object.keys(fall[0]!.fallbackCaptions!)).toEqual(["covered", "off", "undrawn", "other"]);
+    expect(Object.keys(fall[1]!.fallbackCaptions!)).toEqual([...WHYS]);
+    for (const s of fall) {
+      for (const why of WHYS) {
+        const line = fallbackCaption(s, why)!;
+        expect(line, `${s.id}: ${why}`).toBe(s.fallbackCaptions![why] ?? s.fallbackCaptions!.other);
+        if (s.fallbackCaptions![why]) expect(line.includes("Try again"), line).toBe(mends(why));
+        expect(line.includes("Win+D"), line).toBe(why === "covered");
+      }
+      expect(new Set(Object.values(s.fallbackCaptions!)).size).toBe(Object.keys(s.fallbackCaptions!).length);
+    }
+    expect(fallbackCaption(steps[0]!, "covered")).toBeNull();
+    expect(fallbackSeconds(steps[0]!, "covered")).toBe(0);
   });
 
   it("fills only the gaps it knows, and only in what he says", () => {
     for (const s of steps) {
       for (const gap of gapsIn(s.line)) expect(["daypart", "summon", "talk"], s.id).toContain(gap);
-      for (const text of [s.title, s.caption, s.fallbackCaption, s.example, ...Object.values(s.cardCaptions ?? {}), ...Object.values(s.placeNames ?? {})]) {
+      for (const text of [s.title, s.caption, ...Object.values(s.fallbackCaptions ?? {}), s.example, ...Object.values(s.cardCaptions ?? {}), ...Object.values(s.placeNames ?? {})]) {
         expect(gapsIn(text), s.id).toEqual([]);
       }
     }
@@ -180,13 +203,20 @@ describe("how long a step lasts", () => {
   });
 
   it("rings only the cards on show, and gives a fallback caption its reading time", () => {
-    const study = step({ cards: ["clock", "weather", "desk"] });
-    expect(stepSeconds(study, null, seconds, { cards: 2, fallback: null })).toBe(2 * TOUR.ringS + TOUR.pauseS);
     const ten = "one two three four five six seven eight nine ten";
-    expect(stepSeconds(study, null, seconds, { cards: 0, fallback: ten })).toBe(10 / TOUR.wordsPerSecond + TOUR.pauseS);
-    // The longest still wins: his line over a short fallback, a long one over his line.
-    expect(stepSeconds(step({}), ten, seconds, { cards: 0, fallback: "Off." })).toBe(10 / TOUR.wordsPerSecond + TOUR.pauseS);
-    expect(stepSeconds(step({ seconds: 10 }), null, seconds, { cards: 0, fallback: ten })).toBe(10 + TOUR.pauseS);
+    const falls = { fallbackCaptions: { covered: ten, off: ten, other: "Not now." } };
+    const study = step({ cards: ["clock", "weather", "desk"], ...falls });
+    expect(stepSeconds(study, null, seconds, { cards: 2, fallback: null })).toBe(2 * TOUR.ringS + TOUR.pauseS);
+    const read = 10 / TOUR.wordsPerSecond;
+    expect(stepSeconds(study, null, seconds, { cards: 0, fallback: "off" })).toBe(read + TOUR.pauseS);
+    // Time to try again too, where that may mend it.
+    expect(TOUR.tryS).toBeGreaterThanOrEqual(5);
+    expect(stepSeconds(study, null, seconds, { cards: 0, fallback: "covered" })).toBe(read + TOUR.tryS + TOUR.pauseS);
+    // One with no line of its own: the line for any.
+    expect(stepSeconds(study, null, seconds, { cards: 0, fallback: "room" })).toBe(2 / TOUR.wordsPerSecond + TOUR.pauseS);
+    // The longest still wins: his line over a short fallback, his own length over a long one.
+    expect(stepSeconds(step(falls), ten, seconds, { cards: 0, fallback: "room" })).toBe(read + TOUR.pauseS);
+    expect(stepSeconds(step({ seconds: 10, ...falls }), null, seconds, { cards: 0, fallback: "off" })).toBe(10 + TOUR.pauseS);
   });
 });
 

@@ -18,15 +18,17 @@
 //! The steps are `src/shared/tour.json`, which his page reads too.
 //!
 //! What a step shows as it goes (T4) is his page's to say ([`Input::Shows`]):
-//! the study's card rung now, and whether the step falls back for what it
-//! can't show. The tour keeps it for the panel, and rings each card on the
-//! study scene as it comes ([`Effect::Spotlight`]).
+//! the study's card rung now, why the step falls back if it can't be shown
+//! ([`Why`]), and how long it lasts. The tour keeps it for the panel, and
+//! rings each card on the study scene as it comes ([`Effect::Spotlight`]).
 
 // Some of it is for the panel and the study (T3, T4): only the tests read
 // that yet.
 #![cfg_attr(not(test), allow(dead_code))]
 
 use serde::{Deserialize, Serialize};
+
+use crate::visit::Why;
 
 /// The script, as both sides read it.
 pub const SCRIPT_JSON: &str = include_str!("../../src/shared/tour.json");
@@ -191,6 +193,9 @@ pub enum Input {
     Next,
     /// The panel's Back (←).
     Back,
+    /// A dot of the panel's, or its Try again: step `n`, from its start,
+    /// the one on or any other of the script's.
+    GoTo(usize),
     /// The panel's Pause, and play again (Space).
     Pause,
     Resume,
@@ -200,9 +205,10 @@ pub enum Input {
     /// every `HideHim` with it, even when he is hidden already.
     Hidden,
     /// His page says what step turn `turn` shows now: the card rung (none
-    /// before, between and after them), and whether it falls back for what
-    /// it can't show. A card not the step's, or an older turn's, is nothing.
-    Shows { turn: u32, card: Option<&'static str>, fallback: bool },
+    /// before, between and after them), why it falls back if it can't be
+    /// shown, and how long it lasts, in milliseconds. A card not the step's,
+    /// or an older turn's, is nothing.
+    Shows { turn: u32, card: Option<&'static str>, fallback: Option<Why>, lasts_ms: u32 },
 }
 
 /// What the shell does.
@@ -242,25 +248,30 @@ pub enum Effect {
 }
 
 /// What the panel is told.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TourStatus {
     /// "idle", "starting", "step" or "ending".
     pub phase: &'static str,
     pub step: Option<usize>,
     pub steps: usize,
+    /// The step's turn, new each time one is begun; 0 with none on.
+    pub turn: u32,
     pub paused: bool,
     /// The card rung now, its caption the panel's.
     pub card: Option<&'static str>,
-    /// The step falls back, its fallback caption the panel's.
-    pub fallback: bool,
+    /// Why the step falls back, if it does: the panel's caption for it.
+    pub fallback: Option<Why>,
+    /// How long the step lasts, in milliseconds; 0 until his page has said.
+    pub lasts_ms: u32,
 }
 
 /// What a step shows now, as his page says: nothing yet as it begins.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Shows {
     card: Option<&'static str>,
-    fallback: bool,
+    fallback: Option<Why>,
+    lasts_ms: u32,
 }
 
 /// The tour, as a pure state.
@@ -357,7 +368,16 @@ impl TourCore {
             Phase::Step(n) => ("step", Some(n)),
             Phase::Ending => ("ending", None),
         };
-        TourStatus { phase, step, steps: self.steps, paused: self.paused, card: self.shows.card, fallback: self.shows.fallback }
+        TourStatus {
+            phase,
+            step,
+            steps: self.steps,
+            turn: step.map_or(0, |_| self.turns),
+            paused: self.paused,
+            card: self.shows.card,
+            fallback: self.shows.fallback,
+            lasts_ms: self.shows.lasts_ms,
+        }
     }
 
     /// One input, and what the shell must do for it.
@@ -381,6 +401,7 @@ impl TourCore {
             }
             (Phase::Step(n), Input::Next) => self.after(n),
             (Phase::Step(n), Input::Back) => self.go_to(n.saturating_sub(1)),
+            (Phase::Step(_), Input::GoTo(n)) if n < self.steps => self.go_to(n),
             (Phase::Step(_), Input::Pause) if !self.paused => {
                 self.paused = true;
                 vec![Effect::Pause]
@@ -395,11 +416,11 @@ impl TourCore {
                     vec![Effect::Resume]
                 }
             }
-            (Phase::Step(n), Input::Shows { turn, card, fallback })
+            (Phase::Step(n), Input::Shows { turn, card, fallback, lasts_ms })
                 if turn == self.turns && card.is_none_or(|c| self.cards.get(n).is_some_and(|cs| cs.iter().any(|s| s == c))) =>
             {
                 let rung = card.filter(|c| self.shows.card != Some(*c));
-                self.shows = Shows { card, fallback };
+                self.shows = Shows { card, fallback, lasts_ms };
                 rung.map(Effect::Spotlight).into_iter().collect()
             }
             // He is hidden again.
@@ -664,7 +685,7 @@ mod tests {
     #[test]
     fn played_through_step_by_step() {
         let mut t = begun(3);
-        assert_eq!(t.status(), TourStatus { phase: "step", step: Some(0), steps: 3, paused: false, card: None, fallback: false });
+        assert_eq!(t.status(), TourStatus { phase: "step", step: Some(0), steps: 3, turn: 1, ..TourStatus::default() });
         assert_eq!(t.step(done(1)), [perform(1, 2)]);
         assert_eq!(t.step(done(2)), [perform(2, 3)]);
         assert_eq!(t.step(done(3)), [Effect::Halt(Stop::Finished), Effect::ClosePanel]);
@@ -1023,17 +1044,56 @@ mod tests {
     #[test]
     fn the_status_says_where_it_is() {
         let mut t = TourCore::new(4);
-        assert_eq!(t.status(), TourStatus { phase: "idle", step: None, steps: 4, paused: false, card: None, fallback: false });
+        assert_eq!(t.status(), TourStatus { phase: "idle", steps: 4, ..TourStatus::default() });
         t.step(Input::Start { hidden: true, settings_open: false });
-        assert_eq!(t.status(), TourStatus { phase: "starting", step: None, steps: 4, paused: false, card: None, fallback: false });
+        assert_eq!(t.status(), TourStatus { phase: "starting", steps: 4, ..TourStatus::default() });
         t.step(Input::Shown);
         t.step(Input::Next);
         t.step(Input::Pause);
-        assert_eq!(t.status(), TourStatus { phase: "step", step: Some(1), steps: 4, paused: true, card: None, fallback: false });
+        assert_eq!(t.status(), TourStatus { phase: "step", step: Some(1), steps: 4, turn: 2, paused: true, ..TourStatus::default() });
+        t.step(Input::Shows { turn: 2, card: None, fallback: Some(Why::Away), lasts_ms: 7800 });
         let json = serde_json::to_value(t.status()).unwrap();
-        assert_eq!(json, serde_json::json!({"phase": "step", "step": 1, "steps": 4, "paused": true, "card": null, "fallback": false}));
+        assert_eq!(
+            json,
+            serde_json::json!({"phase": "step", "step": 1, "steps": 4, "turn": 2, "paused": true, "card": null, "fallback": "away", "lastsMs": 7800})
+        );
         t.step(Input::Stop(Stop::Panel));
-        assert_eq!(t.status(), TourStatus { phase: "ending", step: None, steps: 4, paused: false, card: None, fallback: false });
+        assert_eq!(t.status(), TourStatus { phase: "ending", steps: 4, ..TourStatus::default() });
+    }
+
+    /// A dot, or Try again: any step of the script's, the one on too, begun
+    /// anew and held if the tour is; nothing off a step, or past the last.
+    #[test]
+    fn it_goes_to_the_step_asked_for() {
+        let mut t = TourCore::new(4);
+        assert_eq!(t.step(Input::GoTo(2)), []);
+        t.step(Input::Start { hidden: true, settings_open: false });
+        assert_eq!(t.step(Input::GoTo(2)), [], "he isn't on screen yet");
+        t.step(Input::Shown);
+        assert_eq!(t.step(Input::GoTo(2)), [perform(2, 2)]);
+        t.step(Input::Shows { turn: 2, card: None, fallback: Some(Why::Covered), lasts_ms: 9000 });
+        assert_eq!((t.status().fallback, t.status().lasts_ms), (Some(Why::Covered), 9000));
+        // The same again: a new turn, showing nothing yet.
+        assert_eq!(t.step(Input::GoTo(2)), [perform(2, 3)]);
+        assert_eq!(t.status(), TourStatus { phase: "step", step: Some(2), steps: 4, turn: 3, ..TourStatus::default() });
+        assert_eq!(t.step(done(2)), [], "the turn it had is over");
+        // Done while held, then somewhere else: that is all it was.
+        t.step(Input::Pause);
+        t.step(done(3));
+        assert_eq!(t.step(Input::GoTo(0)), [held(0, 4)]);
+        assert_eq!(t.step(Input::Resume), [Effect::Resume]);
+        assert_eq!(t.step(Input::GoTo(4)), []);
+        assert_eq!(t.step(Input::GoTo(3)), [perform(3, 5)]);
+        t.step(Input::Stop(Stop::Panel));
+        assert_eq!(t.step(Input::GoTo(1)), []);
+        // To Up close and away, the panel grown for it.
+        let specs = steps();
+        let up = specs.iter().position(|s| s.up_close).unwrap();
+        let mut t = TourCore::of(specs);
+        t.step(Input::Start { hidden: false, settings_open: false });
+        assert_eq!(t.step(Input::GoTo(up)), [Effect::GrowPanel(true), perform(up, 2)]);
+        assert_eq!(t.step(Input::GoTo(up)), [perform(up, 3)]);
+        assert_eq!(t.step(Input::GoTo(0)), [Effect::GrowPanel(false), perform(0, 4)]);
     }
 
     /// The study: each card his page rings is rung on the scene once as it
@@ -1045,12 +1105,13 @@ mod tests {
         let study = specs.iter().position(|s| s.id == "study").unwrap();
         let hop = specs.iter().position(|s| s.id == "hop").unwrap();
         let mut t = TourCore::of(specs);
-        let shows = |turn, card, fallback| Input::Shows { turn, card, fallback };
+        let shows = |turn, card, no: bool| Input::Shows { turn, card, fallback: no.then_some(Why::Covered), lasts_ms: 5000 };
+        let falls = |t: &TourCore| t.status().fallback.is_some();
         // Nothing before a tour, and nothing while he is being shown.
         assert_eq!(t.step(shows(0, Some("clock"), false)), []);
         t.step(Input::Start { hidden: true, settings_open: false });
         assert_eq!(t.step(shows(0, Some("clock"), true)), []);
-        assert_eq!((t.status().card, t.status().fallback), (None, false));
+        assert_eq!((t.status().card, falls(&t), t.status().lasts_ms), (None, false, 0));
         t.step(Input::Shown);
         for _ in 0..study {
             t.step(Input::Next);
@@ -1058,7 +1119,7 @@ mod tests {
         let turn = 1 + study as u32;
         assert_eq!(t.status().step, Some(study));
         assert_eq!(t.step(shows(turn, Some("clock"), false)), [Effect::Spotlight("clock")]);
-        assert_eq!((t.status().card, t.status().fallback), (Some("clock"), false));
+        assert_eq!((t.status().card, falls(&t), t.status().lasts_ms), (Some("clock"), false, 5000));
         // Said again, it isn't rung again.
         assert_eq!(t.step(shows(turn, Some("clock"), false)), []);
         assert_eq!(t.step(shows(turn, Some("weather"), false)), [Effect::Spotlight("weather")]);
@@ -1066,33 +1127,33 @@ mod tests {
         assert_eq!(t.step(shows(turn - 1, Some("desk"), true)), []);
         assert_eq!(t.step(shows(turn + 1, Some("desk"), true)), []);
         assert_eq!(t.step(shows(turn, Some("nowhere"), true)), []);
-        assert_eq!((t.status().card, t.status().fallback), (Some("weather"), false));
+        assert_eq!((t.status().card, falls(&t)), (Some("weather"), false));
         // Between cards and after them, none; a fallback, kept.
         assert_eq!(t.step(shows(turn, None, true)), []);
-        assert_eq!((t.status().card, t.status().fallback), (None, true));
+        assert_eq!((t.status().card, t.status().fallback), (None, Some(Why::Covered)));
         // The same card again after none is rung again.
         assert_eq!(t.step(shows(turn, Some("weather"), false)), [Effect::Spotlight("weather")]);
         // A step with no cards rings none, and falls back all the same.
         t.step(Input::Next);
         assert_eq!(t.status().step, Some(hop));
-        assert_eq!((t.status().card, t.status().fallback), (None, false), "gone with its step");
+        assert_eq!((t.status().card, falls(&t), t.status().lasts_ms), (None, false, 0), "gone with its step");
         assert_eq!(t.step(shows(turn + 1, Some("desk"), false)), []);
         assert_eq!(t.step(shows(turn + 1, None, true)), []);
-        assert!(t.status().fallback);
+        assert!(falls(&t));
         // Back, its turn new: what it showed is gone.
         t.step(Input::Back);
-        assert_eq!((t.status().card, t.status().fallback), (None, false));
+        assert_eq!((t.status().card, falls(&t)), (None, false));
         assert_eq!(t.step(shows(turn, Some("clock"), false)), [], "the study's last turn is an older one now");
         assert_eq!(t.step(shows(turn + 2, Some("inbox"), false)), [Effect::Spotlight("inbox")]);
         // And at the end, nothing.
         t.step(Input::Stop(Stop::Panel));
-        assert_eq!((t.status().card, t.status().fallback), (None, false));
+        assert_eq!((t.status().card, falls(&t)), (None, false));
         assert_eq!(t.step(shows(turn + 2, Some("inbox"), false)), []);
         // A tour with no script cards rings none.
         let mut bare = begun(2);
         assert_eq!(bare.step(shows(1, Some("clock"), false)), []);
         assert_eq!(bare.step(shows(1, None, true)), []);
-        assert!(bare.status().fallback);
+        assert!(falls(&bare));
     }
 
     /// Any run of inputs: the panel opens and closes in turn, a step is
@@ -1110,7 +1171,7 @@ mod tests {
             let mut showing = false;
             let mut last_turn: u32 = 0;
             for _ in 0..60 {
-                let input = match rand(10) {
+                let input = match rand(11) {
                     0 => Input::Start { hidden: rand(2) == 0, settings_open: rand(2) == 0 },
                     1 => Input::Shown,
                     2 => done(last_turn.saturating_sub(rand(2) as u32)),
@@ -1120,6 +1181,7 @@ mod tests {
                     6 => Input::Resume,
                     7 => Input::Stop(Stop::ALL[rand(12) as usize]),
                     8 => Input::CarryOn { hidden: rand(2) == 0, settings_open: rand(2) == 0 },
+                    9 => Input::GoTo(rand(7) as usize),
                     _ => Input::Hidden,
                 };
                 let (before, left) = (t.phase(), t.left());

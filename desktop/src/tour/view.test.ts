@@ -3,8 +3,8 @@
  * and keys.
  */
 import { describe, expect, it } from "vitest";
-import { TOUR, type TourStep } from "../shared/tour";
-import { MARK_JOIN, PLACE_JOIN, captionOf, dots, keyPress, nextLabel, pauseLabel, stepLabel, type PanelKey } from "./view";
+import { TOUR, WHYS, type TourStep } from "../shared/tour";
+import { KEYS, MARK_JOIN, PLACE_JOIN, captionOf, dots, keyPress, nextLabel, pauseLabel, stepLabel, type PanelKey } from "./view";
 
 const step = (id: string): TourStep => TOUR.steps.find((s) => s.id === id)!;
 const key = (k: string, more: Partial<PanelKey> = {}): PanelKey => ({ key: k, ctrlKey: false, altKey: false, metaKey: false, repeat: false, onControl: false, ...more });
@@ -20,7 +20,7 @@ describe("a step's caption", () => {
   });
 
   it("is none for a step with neither", () => {
-    expect(captionOf(step("moods"))).toBeNull();
+    expect(captionOf({ ...step("moods"), caption: null })).toBeNull();
     // The study's cards are captioned one by one with its ring (T4).
     expect(captionOf(step("study"))).toBeNull();
     expect(captionOf({ ...step("elsewhere"), places: [] })).toBeNull();
@@ -29,14 +29,14 @@ describe("a step's caption", () => {
 
   it("marks each place on or in Settings where Fritz knows", () => {
     const elsewhere = step("elsewhere");
-    const marked = (placesOn: readonly string[] | null) => captionOf(elsewhere, { card: null, fallback: false, placesOn });
+    const marked = (placesOn: readonly string[] | null) => captionOf(elsewhere, { card: null, fallback: null, placesOn });
     expect(marked(["discord", "gw2"])).toBe(
       [`Discord${MARK_JOIN}on`, `The web chat${MARK_JOIN}in Settings`, `Guild Wars 2${MARK_JOIN}on`, `Google${MARK_JOIN}in Settings`].join(PLACE_JOIN),
     );
     expect(marked([])).toBe(["Discord", "The web chat", "Guild Wars 2", "Google"].map((n) => `${n}${MARK_JOIN}in Settings`).join(PLACE_JOIN));
     // Not known: named alone; and alone where the script has no marks.
     expect(marked(null)).toBe(["Discord", "The web chat", "Guild Wars 2", "Google"].join(PLACE_JOIN));
-    expect(captionOf({ ...elsewhere, placeMarks: undefined }, { card: null, fallback: false, placesOn: ["gw2"] })).toBe(
+    expect(captionOf({ ...elsewhere, placeMarks: undefined }, { card: null, fallback: null, placesOn: ["gw2"] })).toBe(
       ["Discord", "The web chat", "Guild Wars 2", "Google"].join(PLACE_JOIN),
     );
   });
@@ -45,9 +45,9 @@ describe("a step's caption", () => {
     // About 48 of its characters to a line, 328 px over a 13 px character.
     const all = TOUR.steps.flatMap((s) => [
       captionOf(s),
-      captionOf(s, { card: null, fallback: true }),
-      captionOf(s, { card: null, fallback: false, placesOn: [] }),
-      ...(s.cards ?? []).map((card) => captionOf(s, { card, fallback: false })),
+      ...WHYS.map((fallback) => captionOf(s, { card: null, fallback })),
+      captionOf(s, { card: null, fallback: null, placesOn: [] }),
+      ...(s.cards ?? []).map((card) => captionOf(s, { card, fallback: null })),
     ]);
     for (const c of all) if (c !== null) expect(c.length, c).toBeLessThanOrEqual(140);
   });
@@ -55,21 +55,23 @@ describe("a step's caption", () => {
   it("is the study's card's own as it is rung, and none between", () => {
     const study = step("study");
     for (const card of study.cards!) {
-      expect(captionOf(study, { card, fallback: false }), card).toBe(study.cardCaptions![card]);
+      expect(captionOf(study, { card, fallback: null }), card).toBe(study.cardCaptions![card]);
     }
-    expect(captionOf(study, { card: null, fallback: false })).toBeNull();
+    expect(captionOf(study, { card: null, fallback: null })).toBeNull();
     // A card it has no line for: its own caption, if any.
-    expect(captionOf(study, { card: "nowhere", fallback: false })).toBeNull();
-    expect(captionOf(step("hop"), { card: "desk", fallback: false })).toBe(step("hop").caption);
+    expect(captionOf(study, { card: "nowhere", fallback: null })).toBeNull();
+    expect(captionOf(step("hop"), { card: "desk", fallback: null })).toBe(step("hop").caption);
   });
 
-  it("is its fallback caption when it falls back, if it has one", () => {
-    expect(captionOf(step("study"), { card: null, fallback: true })).toBe(step("study").fallbackCaption);
-    expect(captionOf(step("study"), { card: "clock", fallback: true })).toBe(step("study").fallbackCaption);
-    expect(captionOf(step("hop"), { card: null, fallback: true })).toBe(step("hop").fallbackCaption);
-    // Without one, as if it didn't.
-    expect(captionOf(step("talk"), { card: null, fallback: true })).toBe(step("talk").caption);
-    expect(captionOf({ ...step("hop"), fallbackCaption: "" }, { card: null, fallback: true })).toBe(step("hop").caption);
+  it("says why a step can't be shown, if it has a line for that", () => {
+    const lines = { study: step("study").fallbackCaptions!, hop: step("hop").fallbackCaptions! };
+    expect(captionOf(step("study"), { card: null, fallback: "covered" })).toBe(lines.study.covered);
+    expect(captionOf(step("study"), { card: "clock", fallback: "off" })).toBe(lines.study.off);
+    expect(captionOf(step("study"), { card: null, fallback: "room" }), "none of its own").toBe(lines.study.other);
+    for (const why of WHYS) expect(captionOf(step("hop"), { card: null, fallback: why }), why).toBe(lines.hop[why]);
+    // Without one, as if it could be.
+    expect(captionOf(step("talk"), { card: null, fallback: "covered" })).toBe(step("talk").caption);
+    expect(captionOf({ ...step("hop"), fallbackCaptions: { other: "" } }, { card: null, fallback: "covered" })).toBe(step("hop").caption);
   });
 });
 
@@ -123,6 +125,11 @@ describe("its keys", () => {
       expect(keyPress(key("ArrowRight", { [mod]: true }), false), mod).toBeNull();
       expect(keyPress(key("Escape", { [mod]: true }), false), mod).toBeNull();
     }
+    // Each button's key, as it is drawn on it, does what the button does.
+    expect(Object.entries(KEYS).map(([does, k]) => [does, keyPress(key(k.told === "Space" ? " " : k.told), false)])).toEqual(
+      ["back", "pause", "next", "stop"].map((does) => [does, does]),
+    );
+    expect(Object.values(KEYS).map((k) => k.drawn)).toEqual(["←", "Space", "→", "Esc"]);
     // Shift changes nothing.
     expect(keyPress({ ...key("ArrowLeft"), shiftKey: true } as PanelKey, false)).toBe("back");
     for (const other of ["a", "Tab", "ArrowUp", "ArrowDown", "Backspace", "F5"]) expect(keyPress(key(other), false), other).toBeNull();

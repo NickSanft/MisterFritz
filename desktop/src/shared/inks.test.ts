@@ -84,7 +84,7 @@ describe("his inks", () => {
     const moves = FRITZ.slice(FRITZ.indexOf("@keyframes listening {"), FRITZ.indexOf("\n}\n", FRITZ.indexOf("@keyframes listening {")));
     expect(moves.match(/[\w-]+(?=:)/g)).toEqual(["box-shadow", "box-shadow"]);
     // The step the tour is at is told by its shape, not its colour alone.
-    expect(sheet("tour/panel.css")).toMatch(/\.tour-dot\.now \{\s*width: 18px;/);
+    expect(sheet("tour/panel.css")).toMatch(/\.tour-dot\.now::before \{\s*width: 18px;/);
   });
 
   it("say well, take care and gone wrong at 3:1 or more, and in words at 4.5:1", () => {

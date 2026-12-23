@@ -388,9 +388,21 @@ once he quits. There is none after the last step, nor from the first, which only
 says why. Settings isn't opened for it, nor scrolled to it. A tour can now begin
 in the middle, so the study looks which cards are on show only once Settings is
 out of the way, the hop waits until he has come into view, and one given while he
-is being hidden after the last has him back for it. The panel's half
-(why a step can't run, the progress line, *Paused*, the key hints, the dots,
-Moods' caption, Up close's length) is still to come.
+is being hidden after the last has him back for it.
+*As built, second half (2026-12-22):* the panel. The shell gives a reason with
+each refusal (a window in front, the study off, no card sent by his brain yet, he
+off the main screen, no room beside the card, anything else; his page adds a model
+that can't vanish), and `tour.json` has a caption for each. A button plays the step again, *Try again*,
+rather than the panel sending you to Back: only where a window is in the way or it
+is soon over, as the rest take Settings or Arrange, and the step then waits 6
+seconds longer. The panel stays up under Win+D, as topmost windows do (by
+Microsoft's account of it; not yet tried). The progress line runs along the
+panel's top edge, on a timer of the panel's own from the length his page gives the
+step: held while paused, not drawn with no motion. *Paused* is beside the count and
+told to screen readers, each button has its key on it, and each dot is a 24 px
+button that goes to its step, left out of Tab's way as the arrows go step by step.
+Up close is 15 seconds, not 24: any less and the tour would be under the two
+minutes it is said to take.
 
 **R31 ✔ Updates: notes in the app, a real progress bar, "when I quit"** (M,
 medium). *What's new* opens the browser, progress is a sentence with no Cancel,

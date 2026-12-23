@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
 import { COMBOS, contrast, token } from "../shared/testContrast";
-import { TOUR } from "../shared/tour";
+import { TOUR, WHYS } from "../shared/tour";
 import { CMD, PANEL_EVENT, args, newer, parsePanelStatus, type PanelStatus } from "./api";
 import { PRESSES } from "./view";
 
@@ -26,6 +26,8 @@ describe("the panel's wire", () => {
     expect(c.tourStatus.args).toEqual([]);
     expect(CMD.press).toBe(c.tourPress.name);
     expect(Object.keys(args.press("next"))).toEqual(c.tourPress.args);
+    expect(args.press("next")).toEqual({ what: "next", step: null });
+    expect(args.press("go", 0)).toEqual({ what: "go", step: 0 });
     expect(CMD.sound).toBe(c.tourSound.name);
     expect(Object.keys(args.sound(false))).toEqual(c.tourSound.args);
     // Every press it makes is one the shell knows.
@@ -38,10 +40,12 @@ describe("the panel's wire", () => {
     expect(parsePanelStatus(at(0, { phase: "step", step: 0 }))).toEqual(at(0, { phase: "step", step: 0 }));
     expect(parsePanelStatus(at(9, { phase: "step", step: 12, paused: true, spoken: true }))).toEqual(at(9, { phase: "step", step: 12, paused: true, spoken: true }));
     // The study's card rung, and a step that falls back.
-    const rung = at(3, { phase: "step", step: STUDY, card: "inbox", fallback: false });
+    const rung = at(3, { phase: "step", step: STUDY, turn: 9, card: "inbox", fallback: null, lastsMs: 17000 });
     expect(parsePanelStatus(rung)).toEqual(rung);
-    const fell = at(3, { phase: "step", step: STUDY + 1, card: null, fallback: true });
-    expect(parsePanelStatus(fell)).toEqual(fell);
+    for (const fallback of WHYS) {
+      const fell = at(3, { phase: "step", step: STUDY + 1, card: null, fallback });
+      expect(parsePanelStatus(fell)).toEqual(fell);
+    }
     // His places on, as the tour began.
     for (const placesOn of [[], ["gw2", "web"], ["discord", "web", "gw2", "google"]]) {
       expect(parsePanelStatus(at(2, { placesOn }))?.placesOn).toEqual(placesOn);
@@ -61,9 +65,9 @@ describe("the panel's wire", () => {
       { ...sample, paused: "no" },
       { ...sample, spoken: undefined },
       // A card and a fallback are a step's, its own card.
-      { ...sample, fallback: undefined },
-      { ...sample, fallback: 1 },
-      { ...sample, fallback: true },
+      ...[undefined, 1, true, "covered"].map((fallback) => ({ ...sample, fallback })),
+      ...[undefined, false, "Covered", "gone"].map((fallback) => ({ ...sample, phase: "step", step: STUDY, fallback })),
+      ...[undefined, null, -1, 0.5, "9"].flatMap((n) => [{ ...sample, turn: n }, { ...sample, lastsMs: n }]),
       { ...sample, card: "clock" },
       { ...sample, phase: "step", step: STUDY, card: "portal" },
       { ...sample, phase: "step", step: STUDY, card: 3 },
@@ -125,6 +129,29 @@ describe("the panel's colours", () => {
 
   it("show where the panel ends, and which step is on, in high contrast too", () => {
     expect(CSS).toMatch(/@media \(forced-colors: active\)[\s\S]*\.tour \{\s*border-color: CanvasText;/);
-    expect(CSS).toMatch(/@media \(forced-colors: active\)[\s\S]*\.tour-dot\.now \{\s*background: Highlight;/);
+    expect(CSS).toMatch(/@media \(forced-colors: active\)[\s\S]*\.tour-dot\.now::before \{\s*background: Highlight;/);
+    expect(CSS).toMatch(/@media \(forced-colors: active\)[\s\S]*\.tour-line-done \{\s*background: Highlight;/);
+  });
+
+  /** A control's outline and the line are told from the panel by 3:1
+   * (WCAG 1.4.11), and a dot is a control now. */
+  it("draw a dot and the line at 3:1 on the panel", () => {
+    expect(CSS).toMatch(/\.tour-dot::before \{[^}]*border: 1px solid var\(--text-mid\);/);
+    expect(CSS).toMatch(/\.tour-line-done \{[^}]*background: var\(--accent-ink\);/);
+    for (const [name, selectors] of Object.entries(COMBOS)) {
+      const panel = token("--surface-1", selectors);
+      for (const mark of ["--text-mid", "--accent-ink"]) expect(contrast(token(mark, selectors), panel), `${mark} on ${name}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  /** WCAG 2.5.8, in the panel's own width. */
+  it("give each dot 24 px to click, all of them in a row that fits", () => {
+    const dot = /\.tour-dot \{[^}]*\}/.exec(CSS)![0];
+    expect(dot).toMatch(/width: 24px;\s*height: 24px;/);
+    const conf = JSON.parse(readFileSync(fileURLToPath(new URL("../../src-tauri/tauri.conf.json", import.meta.url)), "utf8")) as { app: { windows: { label: string; width: number }[] } };
+    const wide = conf.app.windows.find((w) => w.label === "tour")!.width;
+    expect(CSS).toMatch(/\.tour \{[^}]*padding: 12px 16px;/);
+    expect(24 * TOUR.steps.length).toBeLessThanOrEqual(wide - 2 * 16);
+    expect(/\.tour-again \{[^}]*\}/.exec(CSS)![0]).toContain("min-height: 24px;");
   });
 });

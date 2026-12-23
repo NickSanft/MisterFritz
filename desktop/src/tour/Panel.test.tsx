@@ -3,17 +3,18 @@
  * live caption and sound toggle.
  */
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render } from "@solidjs/testing-library";
+import { fireEvent, render, within } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
-import { TOUR } from "../shared/tour";
+import { TOUR, WHYS, mends } from "../shared/tour";
 import type { PanelStatus } from "./api";
-import { PANEL_TITLE, Panel, SOUND_LABEL, STARTING } from "./Panel";
+import { PANEL_TITLE, PAUSED, Panel, SOUND_LABEL, STARTING, TRY_AGAIN } from "./Panel";
+import { MOST_MS, TICK_MS } from "./StepLine";
 import { captionOf } from "./view";
 import { Turntable } from "../figure/turntable";
 import type { Reeled } from "./UpClose";
 
 const N = TOUR.steps.length;
-const status = (more: Partial<PanelStatus> = {}): PanelStatus => ({ seq: 1, phase: "step", step: 0, steps: N, paused: false, spoken: true, card: null, fallback: false, placesOn: null, ...more });
+const status = (more: Partial<PanelStatus> = {}): PanelStatus => ({ seq: 1, phase: "step", step: 0, steps: N, turn: 1, paused: false, spoken: true, card: null, fallback: null, lastsMs: 0, placesOn: null, ...more });
 
 function mount(first: PanelStatus | null = status(), keeps = true) {
   const [st, setSt] = createSignal<PanelStatus | null>(first);
@@ -119,6 +120,37 @@ describe("the panel's keys", () => {
     expect(p.press.mock.calls.map((c) => c[0])).toEqual(["back", "stop"]);
   });
 
+  it("are the panel's again after a click with the pointer, and stay put for the keyboard's own", () => {
+    const p = mount(status({ step: 2 }));
+    const main = p.getByRole("main");
+    for (const name of ["Next", "Back", "Pause", "Stop"]) {
+      p.button(name).focus();
+      fireEvent.click(p.button(name), { detail: 1 });
+      expect(document.activeElement, name).toBe(main);
+    }
+    expect(p.press.mock.calls.map((c) => c[0])).toEqual(["next", "back", "pause", "stop"]);
+    p.key(" ", {}, document.activeElement!);
+    expect(p.press).toHaveBeenLastCalledWith("pause");
+    // Enter or Space on a button is a click of its own, with no detail.
+    p.button("Next").focus();
+    fireEvent.click(p.button("Next"), { detail: 0 });
+    expect(document.activeElement).toBe(p.button("Next"));
+    // The sound toggle, on it or its words; and by Space.
+    const box = p.getByRole("checkbox", { name: SOUND_LABEL });
+    box.focus();
+    fireEvent.pointerDown(p.getByText(SOUND_LABEL));
+    fireEvent.click(box);
+    expect(document.activeElement).toBe(main);
+    box.focus();
+    fireEvent.click(box);
+    expect(document.activeElement).toBe(box);
+    // Pressed on it and let go elsewhere: the next key forgets it.
+    fireEvent.pointerDown(box);
+    p.key(" ", {}, box);
+    fireEvent.click(box);
+    expect(document.activeElement).toBe(box);
+  });
+
   it("do only what the tour can do now", () => {
     const p = mount(status({ phase: "starting", step: null }));
     p.key("ArrowRight");
@@ -171,11 +203,11 @@ describe("what the panel shows", () => {
     expect(now).toHaveTextContent(captionOf(step)!);
     expect(p.getByText(`Step 2 of ${N}`)).toBeInTheDocument();
     expect(p.getByRole("main", { name: PANEL_TITLE })).toBeInTheDocument();
-    // A step with no caption: its title alone.
+    // What his face shows, for whoever can't see it, or is looking here.
     const moods = TOUR.steps.findIndex((s) => s.id === "moods");
     p.setSt(status({ step: moods }));
-    expect(now.querySelector(".tour-caption")).toBeNull();
     expect(p.getByRole("heading", { name: "Moods" })).toBeInTheDocument();
+    for (const mood of ["alarmed", "weary", "pleased"]) expect(now).toHaveTextContent(mood);
     // Elsewhere: its places.
     const elsewhere = TOUR.steps.findIndex((s) => s.id === "elsewhere");
     p.setSt(status({ step: elsewhere }));
@@ -189,9 +221,11 @@ describe("what the panel shows", () => {
     p.setSt(status({ step: studyAt, card: "weather" }));
     expect(now).toHaveTextContent(study.cardCaptions!.weather!);
     p.setSt(status({ step: studyAt, card: null }));
-    expect(now.querySelector(".tour-caption")).toBeNull();
-    p.setSt(status({ step: studyAt, fallback: true }));
-    expect(now).toHaveTextContent(study.fallbackCaption!);
+    expect(now.querySelector(".tour-caption"), "between two: its title alone").toBeNull();
+    p.setSt(status({ step: studyAt, fallback: "covered" }));
+    expect(now).toHaveTextContent(study.fallbackCaptions!.covered!);
+    p.setSt(status({ step: studyAt, fallback: "off" }));
+    expect(now).toHaveTextContent(study.fallbackCaptions!.off!);
     // No step on: the panel's name.
     p.setSt(status({ phase: "starting", step: null }));
     expect(p.getByRole("heading", { name: PANEL_TITLE })).toBeInTheDocument();
@@ -199,15 +233,162 @@ describe("what the panel shows", () => {
 
   it("has a dot a step, the one on marked as the current step", () => {
     const p = mount(status({ step: 2 }));
-    const dots = p.getAllByRole("listitem");
+    expect(p.getAllByRole("listitem")).toHaveLength(N);
+    const dots = within(p.getByRole("list", { name: "Steps" })).getAllByRole("button") as HTMLButtonElement[];
     expect(dots).toHaveLength(N);
-    expect(p.getByRole("list", { name: "Steps" })).toBeInTheDocument();
+    expect(dots.map((d) => d.title)).toEqual(TOUR.steps.map((s) => s.title));
     expect(dots.map((d) => d.className)).toEqual(Array.from({ length: N }, (_, i) => `tour-dot ${i < 2 ? "done" : i === 2 ? "now" : "ahead"}`));
     expect(dots[2]).toHaveAttribute("aria-current", "step");
     expect(dots[1]).not.toHaveAttribute("aria-current");
     expect(dots[0]).toHaveAttribute("aria-label", `${TOUR.steps[0]!.title}, done`);
     expect(dots[2]).toHaveAttribute("aria-label", `${TOUR.steps[2]!.title}, on now`);
     expect(dots[3]).toHaveAttribute("aria-label", `${TOUR.steps[3]!.title}, to come`);
+  });
+
+  it("goes to a dot's step by a click, the keyboard back on the panel", () => {
+    const p = mount(status({ step: 2 }));
+    const dot = (i: number) => p.getByRole("button", { name: new RegExp(`^${TOUR.steps[i]!.title}, `) }) as HTMLButtonElement;
+    const far = dot(9);
+    for (const i of [9, 0, 2]) {
+      dot(i).focus();
+      fireEvent.click(dot(i));
+      expect(p.press).toHaveBeenLastCalledWith("go", i);
+      expect(document.activeElement).toBe(p.getByRole("main"));
+    }
+    // Space is Pause still, not the dot again.
+    p.key(" ", {}, document.activeElement!);
+    expect(p.press).toHaveBeenLastCalledWith("pause");
+    // Not among the stops of Tab, which has the buttons.
+    for (const [i] of TOUR.steps.entries()) expect(dot(i).tabIndex, String(i)).toBe(-1);
+    // The same dots as the steps go by: a click begun on one isn't lost.
+    p.setSt(status({ step: 9, turn: 2 }));
+    expect(dot(9)).toBe(far);
+    expect(far).toHaveAttribute("aria-current", "step");
+    // None before a step is on.
+    p.setSt(status({ phase: "starting", step: null, turn: 0 }));
+    for (const [i] of TOUR.steps.entries()) expect(dot(i), String(i)).toBeDisabled();
+  });
+
+  it("offers to try again only what that may mend, from its start", () => {
+    const hop = TOUR.steps.findIndex((s) => s.hop);
+    const p = mount(status({ step: hop }));
+    const again = () => p.queryByRole("button", { name: TRY_AGAIN });
+    expect(again()).toBeNull();
+    for (const why of WHYS) {
+      p.setSt(status({ step: hop, fallback: why }));
+      expect(again() !== null, why).toBe(mends(why));
+    }
+    p.setSt(status({ step: hop, fallback: "covered" }));
+    again()!.focus();
+    fireEvent.click(again()!);
+    expect(p.press.mock.calls).toEqual([["go", hop]]);
+    expect(document.activeElement).toBe(p.getByRole("main"));
+    // Enter and Space on it are its own.
+    p.key("Enter", {}, again()!);
+    p.key(" ", {}, again()!);
+    expect(p.press).toHaveBeenCalledTimes(1);
+    // Not in what is read out as the step changes: its caption names it.
+    expect(p.container.querySelector(".tour-now")!.contains(again())).toBe(false);
+    p.setSt(status({ step: hop, turn: 2 }));
+    expect(again()).toBeNull();
+  });
+
+  it("says it is paused, and tells a reader so", () => {
+    const p = mount(status({ step: 2 }));
+    const told = p.getByRole("status");
+    expect(told).toBeEmptyDOMElement();
+    p.setSt(status({ step: 2, paused: true }));
+    expect(p.getByRole("status")).toBe(told);
+    expect(told).toHaveTextContent(PAUSED);
+    expect(p.getByText(`Step 3 of ${N}`)).toBeInTheDocument();
+    p.setSt(status({ step: 2 }));
+    expect(told).toBeEmptyDOMElement();
+  });
+
+  it("draws each button's key on it, its name still its own", () => {
+    const p = mount(status({ step: 2 }));
+    for (const [name, key, told] of [["Back", "←", "ArrowLeft"], ["Pause", "Space", "Space"], ["Next", "→", "ArrowRight"], ["Stop", "Esc", "Escape"]] as const) {
+      expect(p.button(name), name).toHaveAttribute("aria-keyshortcuts", told);
+      expect(p.button(name).textContent, name).toBe(`${name}${key}`);
+      expect(within(p.button(name)).getByText(key)).toHaveAttribute("aria-hidden", "true");
+    }
+  });
+});
+
+describe("the line along its top", () => {
+  const look = (motion: number) => () => ({ theme: { motion } as never, motion });
+  const line = (r: { container: HTMLElement }) => r.container.querySelector<HTMLElement>(".tour-line-done");
+  const far = (r: { container: HTMLElement }) => Number.parseFloat(line(r)!.style.width);
+
+  it("goes as far as the step has, held with it, and begins again with another", () => {
+    vi.useFakeTimers();
+    try {
+      const [st, setSt] = createSignal<PanelStatus | null>(status({ step: 3, turn: 5, lastsMs: 10_000 }));
+      const r = render(() => <Panel status={st} press={vi.fn(async () => {})} sound={vi.fn(async () => true)} look={look(1)} />);
+      expect(far(r)).toBe(0);
+      vi.advanceTimersByTime(4000);
+      expect(far(r)).toBeCloseTo(40, 0);
+      // Another word of the same step: it goes on.
+      setSt(status({ seq: 2, step: 3, turn: 5, lastsMs: 10_000, spoken: false }));
+      vi.advanceTimersByTime(1000);
+      expect(far(r)).toBeCloseTo(50, 0);
+      setSt(status({ seq: 3, step: 3, turn: 5, lastsMs: 10_000, paused: true }));
+      vi.advanceTimersByTime(60_000);
+      expect(far(r)).toBeCloseTo(50, 0);
+      setSt(status({ seq: 4, step: 3, turn: 5, lastsMs: 10_000 }));
+      vi.advanceTimersByTime(1000);
+      expect(far(r)).toBeCloseTo(60, 0);
+      // The step again, how long not said yet; then it is.
+      setSt(status({ seq: 5, step: 3, turn: 6 }));
+      expect(far(r)).toBe(0);
+      vi.advanceTimersByTime(500);
+      expect(far(r)).toBe(0);
+      setSt(status({ seq: 6, step: 3, turn: 6, lastsMs: 5000 }));
+      vi.advanceTimersByTime(2500);
+      expect(far(r)).toBeCloseTo(50, 0);
+      // It turns out longer; and no further than its end.
+      setSt(status({ seq: 7, step: 3, turn: 6, lastsMs: 10_000 }));
+      expect(far(r)).toBeCloseTo(25, 0);
+      vi.advanceTimersByTime(30_000);
+      expect(far(r)).toBe(100);
+      // A reader has the count.
+      expect(line(r)!.parentElement).toHaveAttribute("aria-hidden", "true");
+      // Over: it isn't there, nor its timer.
+      setSt(status({ seq: 8, phase: "ending", step: null, turn: 0 }));
+      expect(line(r)).toBeNull();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("isn't drawn with no motion, nor before the theme says", () => {
+    const on = status({ step: 3, turn: 5, lastsMs: 10_000 });
+    const [motion, setMotion] = createSignal(0);
+    const r = render(() => <Panel status={() => on} press={vi.fn(async () => {})} sound={vi.fn(async () => true)} look={() => look(motion())()} />);
+    expect(line(r)).toBeNull();
+    setMotion(0.3);
+    expect(line(r)).not.toBeNull();
+    setMotion(0);
+    expect(line(r)).toBeNull();
+    const p = mount(on);
+    expect(line(p)).toBeNull();
+  });
+
+  it("counts no more than a second of a gap: the step wasn't played in it", () => {
+    vi.useFakeTimers();
+    const now = vi.spyOn(performance, "now");
+    try {
+      let t = 0;
+      now.mockImplementation(() => t);
+      const r = render(() => <Panel status={() => status({ step: 3, turn: 5, lastsMs: 10_000 })} press={vi.fn(async () => {})} sound={vi.fn(async () => true)} look={look(1)} />);
+      t = 3_600_000;
+      vi.advanceTimersByTime(TICK_MS);
+      expect(far(r)).toBe(MOST_MS / 100);
+    } finally {
+      now.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });
 

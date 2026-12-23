@@ -16,7 +16,7 @@ import type { Theme } from "../shared/settings";
 import { TOUR } from "../shared/tour";
 
 /** Degrees he turns a second: once round over the step. */
-export const SPIN = 360 / (TOUR.steps.find((s) => s.upClose)?.seconds ?? 24);
+export const SPIN = 360 / (TOUR.steps.find((s) => s.upClose)?.seconds ?? 15);
 /** Said where he can't be drawn. */
 export const NO_FIGURE = "His figure can't be drawn here.";
 

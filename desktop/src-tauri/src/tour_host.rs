@@ -31,11 +31,15 @@
 //! - **Carried on** (plan 22, R30): where the last one stopped, and why, is
 //!   told Settings alone ([`LEFT_EVENT`], numbered as the panel's status
 //!   is), before it is brought back, so its row offers to carry on.
-//! - **The study** (T4; study.rs): each step is handed the cards it rings that are on
-//!   show on the primary monitor's scene, by the hop's own test, so none
-//!   another window covers (none with the scene off, so it falls back); his page says which it rings as it goes
-//!   (`avatar_tour_shows`), and the scene rings each in turn
-//!   (`wallpaper:spotlight`), the panel showing its caption.
+//! - **The study** (T4; study.rs): each step is handed the cards it rings
+//!   that are on show on the primary monitor's scene, by the hop's own test,
+//!   so none another window covers, or why none is; his page says which it
+//!   rings as it goes (`avatar_tour_shows`), and the scene rings each in
+//!   turn (`wallpaper:spotlight`), the panel showing its caption.
+//! - **What it can't show** (plan 22, R30): why, for the panel to say
+//!   ([`Why`]), and to be tried again from its start; and how long the step
+//!   lasts, for the panel's line. Both by way of his page, which knows when
+//!   his hop was refused.
 //! - **Elsewhere** (T4): which of his other places are on, read as a tour
 //!   starts from his brain's own settings, only when Fritz runs his brain
 //!   (`brain.hosted`); a brain the person runs is theirs, and its places
@@ -54,6 +58,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::overlay_machine::{Mode, OverlayStatus, PhaseName, HOTKEY_ARRANGE, OVERLAY_LABEL};
 use crate::tour::{self, Effect, Input, Left, Phase, Stop, TourCore};
+use crate::visit::Why;
 
 /// His page performs a step. Payload: [`StepPayload`].
 pub const STEP_EVENT: &str = "tour:step";
@@ -106,8 +111,10 @@ pub struct StepPayload {
     pub spoken: bool,
     pub keys: Keys,
     /// The step's cards on show now, in the script's order, to ring in
-    /// turn: none for a step with none, or with the study scene off.
+    /// turn: none for a step with none.
     pub cards: Vec<String>,
+    /// Why none of a step's cards is on show, if none is.
+    pub unseen: Option<Why>,
 }
 
 /// Where the tour stands, for the panel: `seq` grows with every change,
@@ -120,12 +127,16 @@ pub struct PanelStatus {
     pub phase: &'static str,
     pub step: Option<usize>,
     pub steps: usize,
+    /// The step's turn: the panel times each from its start.
+    pub turn: u32,
     pub paused: bool,
     /// `tour.spoken`: the sound toggle.
     pub spoken: bool,
-    /// The card rung now, and whether the step falls back (T4).
+    /// The card rung now, and why the step falls back, if it does (T4).
     pub card: Option<&'static str>,
-    pub fallback: bool,
+    pub fallback: Option<Why>,
+    /// How long the step lasts, in milliseconds; 0 until that is known.
+    pub lasts_ms: u32,
     /// Which of his other places are on, as the tour began; none when
     /// that isn't Fritz's to know.
     pub places_on: Option<Vec<&'static str>>,
@@ -145,7 +156,19 @@ fn left_of(core: &TourCore) -> LeftStatus {
 }
 
 fn panel_of(s: tour::TourStatus, seq: u64, spoken: bool, places_on: Option<Vec<&'static str>>) -> PanelStatus {
-    PanelStatus { seq, phase: s.phase, step: s.step, steps: s.steps, paused: s.paused, spoken, card: s.card, fallback: s.fallback, places_on }
+    PanelStatus {
+        seq,
+        phase: s.phase,
+        step: s.step,
+        steps: s.steps,
+        turn: s.turn,
+        paused: s.paused,
+        spoken,
+        card: s.card,
+        fallback: s.fallback,
+        lasts_ms: s.lasts_ms,
+        places_on,
+    }
 }
 
 /// `s` as a change: numbered after every status before it.
@@ -191,14 +214,16 @@ fn places_now() -> Option<Vec<&'static str>> {
     Some(places_on(&env, discord))
 }
 
-/// The panel's buttons and keys, by the names its page gives them.
-pub fn press_input(what: &str) -> Option<Input> {
-    match what {
-        "next" => Some(Input::Next),
-        "back" => Some(Input::Back),
-        "pause" => Some(Input::Pause),
-        "resume" => Some(Input::Resume),
-        "stop" => Some(Input::Stop(Stop::Panel)),
+/// The panel's buttons and keys, by the names its page gives them: `go`,
+/// its dots' and Try again's, with the step to go to, the others with none.
+pub fn press_input(what: &str, step: Option<usize>) -> Option<Input> {
+    match (what, step) {
+        ("next", None) => Some(Input::Next),
+        ("back", None) => Some(Input::Back),
+        ("pause", None) => Some(Input::Pause),
+        ("resume", None) => Some(Input::Resume),
+        ("stop", None) => Some(Input::Stop(Stop::Panel)),
+        ("go", Some(n)) => Some(Input::GoTo(n)),
         _ => None,
     }
 }
@@ -374,20 +399,20 @@ pub fn left_status() -> LeftStatus {
 }
 
 /// A press of the panel's: `what` is one of `press_input`'s names.
-pub fn press(app: &AppHandle, what: &str) -> Result<(), String> {
-    let input = press_input(what).ok_or_else(|| format!("the tour's panel has no {what:?}"))?;
+pub fn press(app: &AppHandle, what: &str, at: Option<usize>) -> Result<(), String> {
+    let input = press_input(what, at).ok_or_else(|| format!("the tour's panel has no {what:?} to {at:?}"))?;
     step(app, input);
     Ok(())
 }
 
 /// What his page says step turn `turn` shows now: the card it rings, by
-/// its name, and whether it falls back.
-pub fn shows(app: &AppHandle, turn: u32, card: Option<&str>, fallback: bool) -> Result<(), String> {
+/// its name, why it falls back, if it does, and how long it lasts.
+pub fn shows(app: &AppHandle, turn: u32, card: Option<&str>, fallback: Option<Why>, lasts_ms: u32) -> Result<(), String> {
     let card = match card {
         None => None,
         Some(c) => Some(crate::study::card_named(c).ok_or_else(|| format!("there is no card {c:?}"))?),
     };
-    step(app, Input::Shows { turn, card, fallback });
+    step(app, Input::Shows { turn, card, fallback, lasts_ms });
     Ok(())
 }
 
@@ -437,7 +462,7 @@ fn carry(app: &AppHandle, effect: Effect) {
             let id = tour::steps().get(step).map_or("?", |s| s.id.as_str());
             tracing::info!(step, id, "the tour: a step begins");
             match tour::steps().get(step).filter(|s| !s.cards.is_empty()) {
-                None => perform(app, step, turn, paused, Vec::new()),
+                None => perform(app, step, turn, paused, Ok(Vec::new())),
                 // Which of its cards are on show is looked at once the
                 // panel's part is done: a tour carried on from here has only
                 // just put Settings away, and it lies over them till then.
@@ -467,10 +492,12 @@ fn carry(app: &AppHandle, effect: Effect) {
     }
 }
 
-/// Step `step` handed to his page, with the cards it is to ring.
-fn perform(app: &AppHandle, step: usize, turn: u32, paused: bool, cards: Vec<String>) {
+/// Step `step` handed to his page, with the cards it is to ring, or why
+/// none of them can be.
+fn perform(app: &AppHandle, step: usize, turn: u32, paused: bool, seen: Result<Vec<String>, Why>) {
+    let (cards, unseen) = seen.map_or_else(|why| (Vec::new(), Some(why)), |cards| (cards, None));
     let s = crate::settings::get();
-    emit(app, STEP_EVENT, StepPayload { step, turn, paused, spoken: s.tour.spoken, keys: keys_of(&s.hotkeys), cards });
+    emit(app, STEP_EVENT, StepPayload { step, turn, paused, spoken: s.tour.spoken, keys: keys_of(&s.hotkeys), cards, unseen });
 }
 
 fn emit<P: Serialize + Clone>(app: &AppHandle, event: &str, payload: P) {
@@ -526,12 +553,14 @@ mod tests {
         assert_eq!(serde_json::to_value(panel_of(status, 4, false, None)).unwrap(), f["tourPanelSample"]);
         let presses: Vec<&str> = f["tourPresses"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
         for p in &presses {
-            assert!(press_input(p).is_some(), "{p}");
+            assert!(press_input(p, (*p == "go").then_some(3)).is_some(), "{p}");
         }
-        assert_eq!(presses, ["next", "back", "pause", "resume", "stop"]);
+        assert_eq!(presses, ["next", "back", "pause", "resume", "stop", "go"]);
         let keys = Keys { prompt: Some("Ctrl+Alt+F".into()), ptt: None };
-        let step = StepPayload { step: 7, turn: 5, paused: true, spoken: true, keys, cards: vec!["clock".into(), "desk".into()] };
+        let step = StepPayload { step: 7, turn: 5, paused: true, spoken: true, keys, cards: vec!["clock".into(), "desk".into()], unseen: None };
         assert_eq!(serde_json::to_value(&step).unwrap(), f["tourStepSample"]);
+        let none = StepPayload { cards: Vec::new(), unseen: Some(Why::Covered), ..step };
+        assert_eq!(serde_json::to_value(&none).unwrap()["unseen"], "covered");
         assert_eq!(serde_json::to_value(HaltPayload { why: Stop::PushToTalk }).unwrap(), json!({"why": "pushToTalk"}));
         let left = |left| serde_json::to_value(LeftStatus { seq: 9, left }).unwrap();
         assert_eq!(left(Some(Left { why: Stop::PushToTalk, step: 7 })), f["tourLeftSample"]);
@@ -540,14 +569,18 @@ mod tests {
 
     #[test]
     fn the_panels_presses_step_the_tour() {
-        assert_eq!(press_input("next"), Some(Input::Next));
-        assert_eq!(press_input("back"), Some(Input::Back));
-        assert_eq!(press_input("pause"), Some(Input::Pause));
-        assert_eq!(press_input("resume"), Some(Input::Resume));
-        assert_eq!(press_input("stop"), Some(Input::Stop(Stop::Panel)));
+        assert_eq!(press_input("next", None), Some(Input::Next));
+        assert_eq!(press_input("back", None), Some(Input::Back));
+        assert_eq!(press_input("pause", None), Some(Input::Pause));
+        assert_eq!(press_input("resume", None), Some(Input::Resume));
+        assert_eq!(press_input("stop", None), Some(Input::Stop(Stop::Panel)));
+        assert_eq!(press_input("go", Some(0)), Some(Input::GoTo(0)));
+        assert_eq!(press_input("go", Some(12)), Some(Input::GoTo(12)));
+        assert_eq!(press_input("go", None), None, "nowhere to go");
         for other in ["", "Next", "finish", "start", " stop"] {
-            assert_eq!(press_input(other), None, "{other:?}");
+            assert_eq!(press_input(other, None), None, "{other:?}");
         }
+        assert_eq!(press_input("next", Some(3)), None);
         // Each change is numbered after the last, so the newest wins.
         let s = TourCore::new(13).status();
         let (a, b) = (numbered(s.clone(), true), numbered(s, false));
@@ -588,7 +621,7 @@ mod tests {
         let carry = body("fn carry(");
         // A step with cards looks at them once Settings is out of the way,
         // and is handed over only while it is still the one on.
-        assert!(carry.contains("match tour::steps().get(step).filter(|s| !s.cards.is_empty()) {\n                None => perform(app, step, turn, paused, Vec::new()),"), "{carry}");
+        assert!(carry.contains("match tour::steps().get(step).filter(|s| !s.cards.is_empty()) {\n                None => perform(app, step, turn, paused, Ok(Vec::new())),"), "{carry}");
         assert!(carry.contains(concat!(
             "crate::tour_panel::once_carried(app, move || {\n",
             "                        let cards = crate::study::shown(&h, &spec.cards);\n",
@@ -597,7 +630,7 @@ mod tests {
             "                            perform(&h, step, turn, paused, cards);",
         )), "{carry}");
         assert_eq!(src.matches("study::shown(").count(), 1, "looked at nowhere sooner");
-        assert!(body("fn perform(").contains("let s = crate::settings::get();\n    emit(app, STEP_EVENT, StepPayload { step, turn, paused, spoken: s.tour.spoken, keys: keys_of(&s.hotkeys), cards });"));
+        assert!(body("fn perform(").contains("let (cards, unseen) = seen.map_or_else(|why| (Vec::new(), Some(why)), |cards| (cards, None));\n    let s = crate::settings::get();\n    emit(app, STEP_EVENT, StepPayload { step, turn, paused, spoken: s.tour.spoken, keys: keys_of(&s.hotkeys), cards, unseen });"));
         // A tour given as he goes: whether he is hidden is read, and the
         // tour begun, with his going over or not begun. What waits for the
         // main thread or reads files comes before.
@@ -654,16 +687,18 @@ mod tests {
         assert!(start.contains("if matches!(lock().phase(), Phase::Idle | Phase::Ending) {\n        *places() = places_now();\n    }\n    let _giving = GIVING.lock().unwrap_or_else(PoisonError::into_inner);\n    let s = crate::overlay_windows::status(app);\n    let hidden = may_start(&s, crate::overlay_windows::stood_aside(app)).map_err(str::to_owned)?;\n    crate::tips::settled();\n    let input = if carry_on { Input::CarryOn { hidden, settings_open } } else { Input::Start { hidden, settings_open } };\n    if !step(app, input) {"), "{start}");
     }
 
-    /// The panel hears the card rung and the fallback as the tour has them.
+    /// The panel hears the card rung, the fallback and the step's length as
+    /// the tour has them.
     #[test]
     fn the_panel_hears_what_the_step_shows() {
-        let s = tour::TourStatus { phase: "step", step: Some(7), steps: 13, paused: false, card: Some("desk"), fallback: true };
-        let p = panel_of(s, 9, true, None);
-        assert_eq!((p.card, p.fallback, p.step, p.seq), (Some("desk"), true, Some(7), 9));
-        let json = serde_json::to_value(&p).unwrap();
-        assert_eq!((json["card"].clone(), json["fallback"].clone()), (json!("desk"), json!(true)));
+        let s = tour::TourStatus { phase: "step", step: Some(7), steps: 13, turn: 4, paused: true, card: Some("desk"), fallback: Some(Why::Off), lasts_ms: 6400 };
+        let json = serde_json::to_value(panel_of(s, 9, true, None)).unwrap();
+        assert_eq!(
+            json,
+            json!({"seq": 9, "phase": "step", "step": 7, "steps": 13, "turn": 4, "paused": true, "spoken": true, "card": "desk", "fallback": "off", "lastsMs": 6400, "placesOn": null})
+        );
         // And his places as the tour began.
-        let p = panel_of(tour::TourStatus { phase: "idle", step: None, steps: 13, paused: false, card: None, fallback: false }, 1, false, Some(vec!["web", "gw2"]));
+        let p = panel_of(TourCore::new(13).status(), 1, false, Some(vec!["web", "gw2"]));
         assert_eq!(p.places_on, Some(vec!["web", "gw2"]));
         assert_eq!(serde_json::to_value(&p).unwrap()["placesOn"], json!(["web", "gw2"]));
     }

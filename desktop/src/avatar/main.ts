@@ -749,7 +749,8 @@ const loop = new PacedLoop((dt) => {
     doing: director.current,
   });
   // The tour's hop was done where he stands: the step falls back.
-  if (tour.active && hop.stayedFor(tour.turn)) tour.fallBack();
+  const stayed = tour.active ? hop.stayedFor(tour.turn) : null;
+  if (stayed !== null) tour.fallBack(stayed);
   // What the step shows, for the panel and the study's ring, as it changes;
   // said before the step is done, which would make it an older turn's.
   const shows = tour.showsNow();

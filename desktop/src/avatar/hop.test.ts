@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 import { invoke } from "@tauri-apps/api/core";
+import { WHYS } from "../shared/tour";
 import type { ActName } from "./acts";
 import { DISSOLVE_S, Dissolve } from "./dissolve";
 import { ASK_S, BEGIN_S, CARD_LOOK, GESTURE, GONE_FRAMES, Hop, LANDS_S, LAY, SETTLE_S, SHOWN_FRAMES, WAIT_S, markOf } from "./hop";
@@ -26,6 +27,7 @@ import {
   type VisitStage,
   type VisitStatus,
 } from "./status";
+import fixture from "./wire.fixture.json";
 
 const FRAME = 1 / 30;
 const INSTANCE = 4;
@@ -66,7 +68,7 @@ class Page {
    * the hop's `leaving` and `firstGone` (render.ts's `magenta`). */
   readonly drawn: { vanished: boolean; leaving: boolean; firstGone: boolean }[] = [];
   /** Why the shell refuses a visit; none, it grants it. */
-  refuse: string | null = null;
+  refuse: unknown = null;
   /** Answers to visits held back, to give when a test says. */
   hold = false;
   readonly held: (() => void)[] = [];
@@ -348,8 +350,8 @@ describe("his hop to a card", () => {
 
   it("does it where he stands when the shell won't let him go, once a turn", async () => {
     // Nothing done where he stands yet, for no turn either.
-    expect(page.hop.stayedFor(null)).toBe(false);
-    page.refuse = "a fullscreen app covers the primary monitor";
+    expect(page.hop.stayedFor(null)).toBeNull();
+    page.refuse = { why: "covered", text: "a fullscreen app covers the primary monitor" };
     page.place = "desk";
     page.frame();
     await settle();
@@ -365,10 +367,10 @@ describe("his hop to a card", () => {
     page.frames(30);
     expect([page.sent, page.hop.gesture], "once a turn").toEqual([[], null]);
     expect(page.dissolve.whole).toBe(true);
-    // Refused for this turn alone: the tour's hop says so.
-    expect(page.hop.stayedFor(page.turn)).toBe(true);
-    expect(page.hop.stayedFor("t2")).toBe(false);
-    expect(page.hop.stayedFor(null)).toBe(false);
+    // Refused for this turn alone: the tour's hop says so, and why.
+    expect(page.hop.stayedFor(page.turn)).toBe("covered");
+    expect(page.hop.stayedFor("t2")).toBeNull();
+    expect(page.hop.stayedFor(null)).toBeNull();
     // The next turn may go.
     page.turn = "t2";
     page.refuse = null;
@@ -723,13 +725,24 @@ describe("his hop to a card", () => {
     expect(frames * FRAME).toBeCloseTo(BEGIN_S, 1);
   });
 
+  it("hears why from the shell, and that it was something for any answer it doesn't know", async () => {
+    const asked = async (refuse: unknown) => {
+      page.refuse = refuse;
+      return await askVisit(INSTANCE, "desk");
+    };
+    expect(await asked(null)).toBeNull();
+    expect(await asked(fixture.visitRefusedSample)).toBe("away");
+    for (const why of WHYS) expect(await asked({ why, text: "" })).toBe(why);
+    for (const other of ["the overlay isn't open", { why: "gone" }, {}, new Error("no")]) expect(await asked(other), String(other)).toBe("other");
+  });
+
   it("does nothing with no motion, and snaps where he stands where he can't vanish", async () => {
     page.motion = 0;
     page.place = "desk";
     page.frames(5);
     await settle();
     expect([page.sent, page.hop.gesture, page.hop.busy]).toEqual([[], null, false]);
-    expect(page.hop.stayedFor(page.turn), "nothing done where he stands: nothing done").toBe(false);
+    expect(page.hop.stayedFor(page.turn), "nothing done where he stands: nothing done").toBeNull();
     page.motion = 1;
     page.frames(5);
     expect(page.sent, "nor later that turn").toEqual([]);
@@ -738,8 +751,8 @@ describe("his hop to a card", () => {
     page.frame();
     await settle();
     expect([page.sent, page.hop.gesture]).toEqual([[], GESTURE]);
-    // Done where he stands: the tour's hop says it fell back.
-    expect([page.hop.stayedFor("t2"), page.hop.stayedFor("t1")]).toEqual([true, false]);
+    // Done where he stands: the tour's hop says it fell back, for his model.
+    expect([page.hop.stayedFor("t2"), page.hop.stayedFor("t1")]).toEqual(["model", null]);
   });
 
   it("asks only while the turn is on, and only for a card", async () => {

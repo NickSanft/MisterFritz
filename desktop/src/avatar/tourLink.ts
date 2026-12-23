@@ -26,7 +26,8 @@ export const TOUR_STAY_EVENT = "tour:stay";
 export const TOUR_SOUND_EVENT = "tour:sound";
 
 export const TOUR_STEP_DONE_CMD = "avatar_tour_step_done";
-/** What a step shows now (T4): the card rung, and whether it falls back. */
+/** What a step shows now (T4): the card rung, why it falls back, if it does,
+ * and how long it lasts. */
 export const TOUR_SHOWS_CMD = "avatar_tour_shows";
 export const TOUR_STOP_CMD = "avatar_tour_stop";
 export const TOUR_GONE_CMD = "avatar_tour_gone";
@@ -37,7 +38,7 @@ export const TOUR_STOPS: readonly string[] = fixture.tourStops;
 export type PageStop = "turn" | "reminder";
 
 export const stepDoneArgs = (instance: number, turn: number) => ({ instance, turn });
-export const showsArgs = (instance: number, s: ShowsMessage) => ({ instance, turn: s.turn, card: s.card, fallback: s.fallback });
+export const showsArgs = (instance: number, s: ShowsMessage) => ({ instance, turn: s.turn, card: s.card, fallback: s.fallback, lastsMs: s.lastsMs });
 export const tourStopArgs = (instance: number, why: PageStop) => ({ instance, why });
 /** `tour:sound`'s payload: whether he may say his lines now. */
 export const parseSound = (v: unknown): boolean | null => (typeof v === "boolean" ? v : null);

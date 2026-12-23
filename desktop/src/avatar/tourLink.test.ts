@@ -50,7 +50,7 @@ describe("the tour's names", () => {
     expect(Object.keys(tourStopArgs(1, "turn"))).toEqual(c.tourStop.args);
     expect(Object.keys(tourGoneArgs(1))).toEqual(c.tourGone.args);
     expect(TOUR_SHOWS_CMD).toBe(c.tourShows.name);
-    expect(Object.keys(showsArgs(1, { turn: 2, card: null, fallback: false }))).toEqual(c.tourShows.args);
+    expect(Object.keys(showsArgs(1, { turn: 2, card: null, fallback: null, lastsMs: 1 }))).toEqual(c.tourShows.args);
     // The stops the page may ask for are the shell's (tour.rs's from_page).
     expect(fixture.tourPageStops).toEqual(["turn", "reminder"]);
     expect(fixture.tourPageStops.every((s) => fixture.tourStops.includes(s))).toBe(true);
@@ -80,12 +80,12 @@ describe("the page's answers", () => {
     await sendStepDone(4, 7, call);
     await sendTourStop(4, "reminder", call);
     await sendTourGone(4, call);
-    await sendShows(4, { turn: 8, card: "desk", fallback: true }, call);
+    await sendShows(4, { turn: 8, card: "desk", fallback: "covered", lastsMs: 9400 }, call);
     expect(call.mock.calls).toEqual([
       [TOUR_STEP_DONE_CMD, { instance: 4, turn: 7 }],
       [TOUR_STOP_CMD, { instance: 4, why: "reminder" }],
       [TOUR_GONE_CMD, { instance: 4 }],
-      [TOUR_SHOWS_CMD, { instance: 4, turn: 8, card: "desk", fallback: true }],
+      [TOUR_SHOWS_CMD, { instance: 4, turn: 8, card: "desk", fallback: "covered", lastsMs: 9400 }],
     ]);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const fails = vi.fn(async () => {
@@ -94,7 +94,7 @@ describe("the page's answers", () => {
     await expect(sendStepDone(3, 1, fails)).resolves.toBeUndefined();
     await expect(sendTourStop(3, "turn", fails)).resolves.toBeUndefined();
     await expect(sendTourGone(3, fails)).resolves.toBeUndefined();
-    await expect(sendShows(3, { turn: 1, card: null, fallback: true }, fails)).resolves.toBeUndefined();
+    await expect(sendShows(3, { turn: 1, card: null, fallback: "other", lastsMs: 1 }, fails)).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalledTimes(4);
     expect(String(warn.mock.calls[0]![0])).toContain(TOUR_STEP_DONE_CMD);
     warn.mockRestore();
@@ -163,9 +163,9 @@ describe("his page, as main.ts carries the tour out", () => {
     const shows = tick.indexOf("  const shows = tour.showsNow();\n  if (shows !== null) void sendShows(instance, shows);\n");
     expect(shows).toBeGreaterThan(hopped);
     expect(shows).toBeLessThan(done);
-    // A hop done where he stands makes the step fall back, before what it
-    // shows is told.
-    const fell = tick.indexOf("  if (tour.active && hop.stayedFor(tour.turn)) tour.fallBack();\n");
+    // A hop done where he stands makes the step fall back, for the reason
+    // he had, before what it shows is told.
+    const fell = tick.indexOf("  const stayed = tour.active ? hop.stayedFor(tour.turn) : null;\n  if (stayed !== null) tour.fallBack(stayed);\n");
     expect(fell).toBeGreaterThan(hopped);
     expect(fell).toBeLessThan(shows);
     expect(tick).toContain("if (tourLeaving && !tourGoneTold && (dissolve === null || vanished)) {\n    tourGoneTold = true;\n    void sendTourGone(instance);\n  }");

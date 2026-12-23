@@ -17,12 +17,12 @@
  *   would be; hop.ts goes there through the shell's own checks.
  * - **The study's cards** (T4): those on show, as the shell hands them, each
  *   rung TOUR.ringS seconds in turn; with none on show the step falls back
- *   (the panel shows its fallback caption, for as long as it takes to
- *   read). What it shows is told the shell as it changes.
+ *   (the panel says why, for as long as it takes to read, and longer where
+ *   trying again may mend it). What it shows, and how long it lasts, is
+ *   told the shell as it changes.
  * - **Falling back** for the hop: the shell refused his visit, or his model
  *   can't vanish, so he snaps where he stands, and the step falls back too,
- *   lasting at least as long from then as its fallback caption takes to
- *   read. With no motion there is no hop, nor any snap: the step is as it
+ *   lasting at least as long from then as that takes. With no motion there is no hop, nor any snap: the step is as it
  *   is.
  * - **Done**: once its acts, its words, its cards and its own length have all
  *   had their time, and the pause after, and he is home from any hop, the
@@ -30,7 +30,7 @@
  *
  * A turn handed out anew (Back, or a step played again) begins it again.
  */
-import { TOUR, fill, stepSeconds, wordsSeconds, type Daypart, type TourStep } from "../shared/tour";
+import { TOUR, asWhy, fallbackCaption, fallbackSeconds, fill, stepSeconds, type Daypart, type TourStep, type Why } from "../shared/tour";
 import type { MoodName } from "../shared/protocol";
 import { ACT_NAMES, type ActName } from "./acts";
 
@@ -46,7 +46,7 @@ export interface TourKeys {
 
 /** A step as the shell hands it (`tour_host.rs`'s `StepPayload`): the step,
  * its turn, whether it starts held, whether he says it aloud, the keys his
- * line names, and its cards on show, to ring. */
+ * line names, its cards on show, to ring, and why none is, if none is. */
 export interface StepMessage {
   step: number;
   turn: number;
@@ -54,12 +54,15 @@ export interface StepMessage {
   spoken: boolean;
   keys: TourKeys;
   cards: string[];
+  unseen: Why | null;
 }
 
-/** What a step shows now: the card rung, and whether it falls back. */
+/** What a step shows now: the card rung, why it falls back, if it does, and
+ * how long it lasts, in milliseconds. */
 export interface Shows {
   card: string | null;
-  fallback: boolean;
+  fallback: Why | null;
+  lastsMs: number;
 }
 
 /** What turn `turn` shows, for the shell (`avatar_tour_shows`). */
@@ -82,7 +85,9 @@ export function parseStep(v: unknown): StepMessage | null {
   const its = TOUR.steps[o.step]!.cards ?? [];
   const cards: unknown = o.cards;
   if (!Array.isArray(cards) || !cards.every((c: unknown, i) => typeof c === "string" && its.includes(c) && cards.indexOf(c) === i)) return null;
-  return { step: o.step, turn: o.turn, paused: o.paused, spoken: o.spoken, keys: { prompt: k.prompt, ptt: k.ptt }, cards: [...(cards as string[])] };
+  const unseen = asWhy(o.unseen);
+  if (o.unseen !== null && unseen === null) return null;
+  return { step: o.step, turn: o.turn, paused: o.paused, spoken: o.spoken, keys: { prompt: k.prompt, ptt: k.ptt }, cards: [...(cards as string[])], unseen };
 }
 
 /** The acts named for a mood, and the mood each is. */
@@ -115,7 +120,7 @@ export class Tour {
     seconds: number;
     said: string | null;
     cards: string[];
-    fallback: boolean;
+    fallback: Why | null;
     /** What the shell was last told it shows. */
     told: Shows;
   } | null = null;
@@ -161,31 +166,31 @@ export class Tour {
   }
 
   /** What the step shows now: the card rung (none once they all have been),
-   * and whether it falls back. */
+   * why it falls back, if it does, and how long it lasts. */
   get shows(): Shows | null {
     const on = this.on;
     if (!on) return null;
-    return { card: on.cards[Math.floor(this.t / TOUR.ringS)] ?? null, fallback: on.fallback };
+    return { card: on.cards[Math.floor(this.t / TOUR.ringS)] ?? null, fallback: on.fallback, lastsMs: Math.round(on.seconds * 1000) };
   }
 
   /** What the step shows, for the shell, once each time it changes; null
-   * otherwise. As a step begins it shows nothing, as the shell has it. */
+   * otherwise. As a step begins it shows nothing, as the shell has it, and
+   * lasts it doesn't know how long. */
   showsNow(): ShowsMessage | null {
     const on = this.on;
     const s = this.shows;
-    if (!on || !s || (s.card === on.told.card && s.fallback === on.told.fallback)) return null;
+    if (!on || !s || (s.card === on.told.card && s.fallback === on.told.fallback && s.lastsMs === on.told.lastsMs)) return null;
     on.told = s;
     return { turn: on.n, ...s };
   }
 
-  /** The step falls back from now on, if it can (it has a fallback
-   * caption), and lasts long enough from now to read it. */
-  fallBack(): void {
+  /** The step falls back from now on, for `why`, if there is anything to
+   * say of it, and lasts long enough from now for that. */
+  fallBack(why: Why): void {
     const on = this.on;
-    const caption = on?.step.fallbackCaption;
-    if (!on || !caption || on.fallback) return;
-    on.fallback = true;
-    on.seconds = Math.max(on.seconds, this.t + wordsSeconds(caption) + TOUR.pauseS);
+    if (!on || on.fallback !== null || fallbackCaption(on.step, why) === null) return;
+    on.fallback = why;
+    on.seconds = Math.max(on.seconds, this.t + fallbackSeconds(on.step, why) + TOUR.pauseS);
   }
 
   /** Held: the step's time stands still. */
@@ -200,10 +205,9 @@ export class Tour {
     const said = step.line === null ? null : fill(step.line, { daypart: this.deps.daypart(), keys: m.keys });
     const acts = step.acts.filter(isAct);
     // Its cards, and none on show: it falls back.
-    const fallback = (step.cards?.length ?? 0) > 0 && m.cards.length === 0;
-    const shown = { cards: m.cards.length, fallback: fallback ? (step.fallbackCaption ?? null) : null };
-    const seconds = stepSeconds(step, said, (a) => (isAct(a) ? this.secondsOf(a) : 0), shown);
-    this.on = { n: m.turn, step, acts, seconds, said, cards: m.cards, fallback, told: { card: null, fallback: false } };
+    const fallback = (step.cards?.length ?? 0) > 0 && m.cards.length === 0 ? (m.unseen ?? "other") : null;
+    const seconds = stepSeconds(step, said, (a) => (isAct(a) ? this.secondsOf(a) : 0), { cards: m.cards.length, fallback });
+    this.on = { n: m.turn, step, acts, seconds, said, cards: m.cards, fallback, told: { card: null, fallback: null, lastsMs: 0 } };
     this.t = 0;
     this.paused = m.paused;
     this.told = false;

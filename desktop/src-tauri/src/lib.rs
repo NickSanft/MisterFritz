@@ -551,7 +551,7 @@ async fn avatar_visit(
     webview: tauri::Webview,
     instance: u32,
     card: String,
-) -> Result<OverlayStatus, String> {
+) -> Result<OverlayStatus, visit::Refused> {
     from_the_avatar(webview.label())?;
     overlay_windows::visit(app, instance, card).await
 }
@@ -623,11 +623,11 @@ async fn tour_status(webview: tauri::Webview) -> Result<tour_host::PanelStatus, 
 }
 
 /// The panel's buttons and keys: `what` is next, back, pause, resume or
-/// stop.
+/// stop; or go, to step `step` (a dot, or Try again).
 #[tauri::command]
-async fn tour_press(app: AppHandle, webview: tauri::Webview, what: String) -> Result<(), String> {
+async fn tour_press(app: AppHandle, webview: tauri::Webview, what: String, step: Option<usize>) -> Result<(), String> {
     from_the_tour(webview.label())?;
-    tour_host::press(&app, &what)
+    tour_host::press(&app, &what, step)
 }
 
 /// The panel's sound toggle: kept as `tour.spoken`, then his page and the
@@ -659,7 +659,7 @@ async fn avatar_tour_step_done(app: AppHandle, webview: tauri::Webview, instance
 }
 
 /// His page says what step turn `turn` shows now (plan 20, T4): the card it
-/// rings, and whether it falls back.
+/// rings, why it falls back, if it does, and how long it lasts.
 #[tauri::command]
 async fn avatar_tour_shows(
     app: AppHandle,
@@ -667,11 +667,12 @@ async fn avatar_tour_shows(
     instance: u32,
     turn: u32,
     card: Option<String>,
-    fallback: bool,
+    fallback: Option<visit::Why>,
+    lasts_ms: u32,
 ) -> Result<(), String> {
     from_the_avatar(webview.label())?;
     his_page_now(&app, instance)?;
-    tour_host::shows(&app, turn, card.as_deref(), fallback)
+    tour_host::shows(&app, turn, card.as_deref(), fallback, lasts_ms)
 }
 
 /// His page stops the tour, for what only it hears of: a turn asked at the

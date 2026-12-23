@@ -5,6 +5,8 @@
 //! `windows_ext::card_cover`. The tour's panel is placed clear of him and
 //! of the cards by `panel_spot` (plan 20, T3).
 
+use serde::{Deserialize, Serialize};
+
 use crate::overlay_machine::Side;
 use crate::windows_ext::{intersects, passes_clicks, Bounds};
 use crate::workerw::Monitor;
@@ -151,6 +153,16 @@ pub enum Cover {
     TooMany,
 }
 
+impl Cover {
+    /// What the tour says of it: only a window is the person's to move.
+    pub fn why(&self) -> Why {
+        match self {
+            Self::Window { .. } => Why::Covered,
+            Self::Lost | Self::TooMany => Why::Other,
+        }
+    }
+}
+
 impl std::fmt::Display for Cover {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -287,6 +299,61 @@ fn look<W: Laid>(w: &W, inner: Bounds, ours: isize) -> Seen {
     }
 }
 
+/// Why something of the tour's can't be shown just now, as its panel says it
+/// (plan 22, R30): the names `tour.json` has a caption for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Why {
+    /// A window is in front of it.
+    Covered,
+    /// The study scene is turned off.
+    Off,
+    /// The scene draws no such card: his brain hasn't sent it since Fritz
+    /// started.
+    Undrawn,
+    /// He isn't on the primary monitor, where the cards are.
+    Away,
+    /// He can't stand beside the card where it is.
+    Room,
+    /// His model can't vanish: his page's to say, never the shell's.
+    Model,
+    /// Anything else: soon over, or not the person's to mend.
+    Other,
+}
+
+/// Why he can't go to a card: for the tour, and in words, for the log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Refused {
+    pub why: Why,
+    pub text: String,
+}
+
+impl From<&str> for Refused {
+    fn from(text: &str) -> Self {
+        let why = match text {
+            FULLSCREEN => Why::Covered,
+            SCENE_OFF => Why::Off,
+            crate::widget_layout::NOT_DRAWN => Why::Undrawn,
+            OFF_PRIMARY | OTHER_SCALE => Why::Away,
+            NO_ROOM | crate::widget_layout::OFF_WORK => Why::Room,
+            _ => Why::Other,
+        };
+        Self { why, text: text.to_owned() }
+    }
+}
+
+impl From<String> for Refused {
+    fn from(text: String) -> Self {
+        Self::from(text.as_str())
+    }
+}
+
+impl From<Cover> for Refused {
+    fn from(c: Cover) -> Self {
+        Self { why: c.why(), text: c.to_string() }
+    }
+}
+
 /// Why he can't go, for the page and the log (the card's own reasons are
 /// `widget_layout`'s, and a cover's its `Display`).
 pub const DISPLAY_OFF: &str = "the display is off";
@@ -296,6 +363,7 @@ pub const OFF_PRIMARY: &str = "he isn't on the primary monitor";
 pub const OTHER_SCALE: &str = "his window's scale isn't the primary monitor's";
 pub const FULLSCREEN: &str = "a fullscreen app covers the primary monitor";
 pub const NO_SCENE: &str = "the study scene isn't on the primary monitor";
+pub const SCENE_OFF: &str = "the study scene is turned off";
 pub const NO_SHAPE: &str = "his shape isn't known yet";
 pub const NO_ROOM: &str = "there's no room beside that card";
 
@@ -345,9 +413,9 @@ pub struct Trip {
 /// keeps his size within one monitor can't change his scale, and
 /// `spot_beside` keeps him wholly on the primary's work area. Pure but for
 /// what `s` reads.
-pub fn plan(s: &impl Sight) -> Result<Trip, String> {
+pub fn plan(s: &impl Sight) -> Result<Trip, Refused> {
     if !s.display_on() {
-        return Err(DISPLAY_OFF.to_owned());
+        return Err(DISPLAY_OFF.into());
     }
     let m = s.primary().ok_or(NO_PRIMARY)?;
     let window = s.window().ok_or(NO_WINDOW)?;
@@ -357,19 +425,19 @@ pub fn plan(s: &impl Sight) -> Result<Trip, String> {
     );
     let on = |near: i32, far: i32, twice: i64| twice >= 2 * i64::from(near) && twice < 2 * i64::from(far);
     if !(on(m.bounds.left, m.bounds.right, middle.0) && on(m.bounds.top, m.bounds.bottom, middle.1)) {
-        return Err(OFF_PRIMARY.to_owned());
+        return Err(OFF_PRIMARY.into());
     }
     if s.window_dpi() != m.dpi {
-        return Err(OTHER_SCALE.to_owned());
+        return Err(OTHER_SCALE.into());
     }
     if s.fullscreen_over(m.bounds) {
-        return Err(FULLSCREEN.to_owned());
+        return Err(FULLSCREEN.into());
     }
     let (card, page) = s.card(m)?;
     let body = s.body(window).ok_or(NO_SHAPE)?;
     let scale = f64::from(m.dpi) / 96.0;
     let spot = spot_beside(card, window, body, m.work, scale).ok_or(NO_ROOM)?;
-    s.cover(card, m.work, scale).map_err(|c| c.to_string())?;
+    s.cover(card, m.work, scale)?;
     let at = Bounds {
         left: spot.0,
         top: spot.1,
@@ -920,28 +988,48 @@ mod tests {
 
     #[test]
     fn he_stays_unless_all_of_it_holds() {
-        let off = |what: &str| -> Result<Trip, String> { Err(what.to_owned()) };
-        // Each refusal, in turn, and nothing read after it.
-        let cases: Vec<(Seen, &str, usize)> = vec![
-            (Seen { display: false, ..seen() }, DISPLAY_OFF, 1),
-            (Seen { primary: None, ..seen() }, NO_PRIMARY, 2),
-            (Seen { window: None, ..seen() }, NO_WINDOW, 3),
-            (Seen { window: Some(b(1800, 400, 2200, 1000)), ..seen() }, OFF_PRIMARY, 3),
-            (Seen { dpi: 96, ..seen() }, OTHER_SCALE, 4),
-            (Seen { dpi: 0, ..seen() }, OTHER_SCALE, 4),
-            (Seen { fullscreen: true, ..seen() }, FULLSCREEN, 5),
-            (Seen { card: Err(NO_SCENE), ..seen() }, NO_SCENE, 6),
-            (Seen { card: Err(crate::widget_layout::NOT_DRAWN), ..seen() }, crate::widget_layout::NOT_DRAWN, 6),
-            (Seen { body: None, ..seen() }, NO_SHAPE, 7),
-            (Seen { card: Ok(b(0, 300, 1920, 600)), ..seen() }, NO_ROOM, 7),
+        use crate::widget_layout::{NOT_AT_CORNER, NOT_DRAWN, NOT_MEASURED, OFF_WORK};
+        let off = |why: Why, what: &str| -> Result<Trip, Refused> { Err(Refused { why, text: what.to_owned() }) };
+        // Each refusal, in turn, and nothing read after it; and what the
+        // tour says of it.
+        let cases: Vec<(Seen, &str, usize, Why)> = vec![
+            (Seen { display: false, ..seen() }, DISPLAY_OFF, 1, Why::Other),
+            (Seen { primary: None, ..seen() }, NO_PRIMARY, 2, Why::Other),
+            (Seen { window: None, ..seen() }, NO_WINDOW, 3, Why::Other),
+            (Seen { window: Some(b(1800, 400, 2200, 1000)), ..seen() }, OFF_PRIMARY, 3, Why::Away),
+            (Seen { dpi: 96, ..seen() }, OTHER_SCALE, 4, Why::Away),
+            (Seen { dpi: 0, ..seen() }, OTHER_SCALE, 4, Why::Away),
+            (Seen { fullscreen: true, ..seen() }, FULLSCREEN, 5, Why::Covered),
+            (Seen { card: Err(NO_SCENE), ..seen() }, NO_SCENE, 6, Why::Other),
+            (Seen { card: Err(SCENE_OFF), ..seen() }, SCENE_OFF, 6, Why::Off),
+            (Seen { card: Err(NOT_MEASURED), ..seen() }, NOT_MEASURED, 6, Why::Other),
+            (Seen { card: Err(NOT_AT_CORNER), ..seen() }, NOT_AT_CORNER, 6, Why::Other),
+            (Seen { card: Err(NOT_DRAWN), ..seen() }, NOT_DRAWN, 6, Why::Undrawn),
+            (Seen { card: Err(OFF_WORK), ..seen() }, OFF_WORK, 6, Why::Room),
+            (Seen { body: None, ..seen() }, NO_SHAPE, 7, Why::Other),
+            (Seen { card: Ok(b(0, 300, 1920, 600)), ..seen() }, NO_ROOM, 7, Why::Room),
         ];
-        for (s, why, reads) in cases {
-            assert_eq!(plan(&s), off(why), "{why}");
-            assert_eq!(s.read().len(), reads, "{why}: {:?}", s.read());
+        for (s, text, reads, why) in cases {
+            assert_eq!(plan(&s), off(why, text), "{text}");
+            assert_eq!(s.read().len(), reads, "{text}: {:?}", s.read());
         }
         let s = Seen { cover: Err(Cover::Window { class: "Notepad".into(), pid: 4 }), ..seen() };
-        assert_eq!(plan(&s), off("a window covers the card (class Notepad, pid 4)"));
-        assert_eq!(plan(&Seen { cover: Err(Cover::Lost), ..seen() }), off(&Cover::Lost.to_string()));
+        assert_eq!(plan(&s), off(Why::Covered, "a window covers the card (class Notepad, pid 4)"));
+        for not in [Cover::Lost, Cover::TooMany] {
+            let text = not.to_string();
+            assert_eq!(plan(&Seen { cover: Err(not), ..seen() }), off(Why::Other, &text));
+        }
+    }
+
+    /// As his page reads them: the names the script has captions for.
+    #[test]
+    fn a_refusal_is_as_his_page_reads_it() {
+        let f: serde_json::Value = serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
+        let all = [Why::Covered, Why::Off, Why::Undrawn, Why::Away, Why::Room, Why::Model, Why::Other];
+        assert_eq!(serde_json::to_value(all).unwrap(), f["tourWhys"]);
+        assert_eq!(serde_json::to_value(Refused::from(OFF_PRIMARY)).unwrap(), f["visitRefusedSample"]);
+        // From a command's own check, in its words.
+        assert_eq!(Refused::from("not his window".to_owned()), Refused { why: Why::Other, text: "not his window".into() });
     }
 
     #[test]
@@ -950,7 +1038,7 @@ mod tests {
         // just off, each edge of the primary.
         let at = |dx: i32, dy: i32| b(1500 + dx, 400 + dy, 1900 + dx, 1000 + dy);
         let goes = |w: Bounds| plan(&Seen { window: Some(w), ..seen() });
-        let refused = |w: Bounds| goes(w) == Err(OFF_PRIMARY.to_owned());
+        let refused = |w: Bounds| goes(w) == Err(OFF_PRIMARY.into());
         // Its right edge is off it: a middle at x 1920 is not on.
         assert!(!refused(at(219, 0)));
         assert!(refused(at(220, 0)));

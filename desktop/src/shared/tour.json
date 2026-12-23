@@ -1,8 +1,9 @@
 {
-  "about": "The tour (plans/20-demo-tour.md): its steps, read by the shell (tour.rs) and his page (src/shared/tour.ts), and held to both by their tests. Each step has an id, a title, a caption for the panel (or null), and what he says (line, or null), with {daypart}, {summon} and {talk} filled in: the time of day, and his prompt and push-to-talk keys (unbound: the words in unboundKeys). acts are played one after another; an act named for a mood (pleased, alarmed, weary) is shown as that mood, in his face too. cards are rung in turn, ringS seconds each, with a line each in cardCaptions; hop is the card he visits, and fallbackActs and fallbackCaption what the step does when it can't be shown. appear: he comes into view (the vanish run backwards, if he was hidden); leave: he goes back as he was. seconds is a step's own length, where it is longer than his acts and his words. A step lasts as long as the longest of those, and pauseS more; he says wordsPerSecond words a second. example is shown as one, never as his own. places are where else he answers, each named (placeNames) and marked on or in Settings (placeMarks), never a server, a person or an id. A step with no caption has its cards' lines or its places in the panel, or nothing.",
+  "about": "The tour (plans/20-demo-tour.md): its steps, read by the shell (tour.rs) and his page (src/shared/tour.ts), and held to both by their tests. Each step has an id, a title, a caption for the panel (or null), and what he says (line, or null), with {daypart}, {summon} and {talk} filled in: the time of day, and his prompt and push-to-talk keys (unbound: the words in unboundKeys). acts are played one after another; an act named for a mood (pleased, alarmed, weary) is shown as that mood, in his face too. cards are rung in turn, ringS seconds each, with a line each in cardCaptions; hop is the card he visits. fallbackActs are what the step does when it can't be shown, and fallbackCaptions what the panel says then, by the reason (covered, off, undrawn, away, room, model), other for any without its own; one the person can mend from where they are (covered, other) has the panel's Try again, and tryS more seconds to press it. appear: he comes into view (the vanish run backwards, if he was hidden); leave: he goes back as he was. seconds is a step's own length, where it is longer than his acts and his words. A step lasts as long as the longest of those, and pauseS more; he says wordsPerSecond words a second. example is shown as one, never as his own. places are where else he answers, each named (placeNames) and marked on or in Settings (placeMarks), never a server, a person or an id. A step with no caption has its cards' lines or its places in the panel.",
   "pauseS": 2,
   "wordsPerSecond": 2.5,
   "ringS": 3,
+  "tryS": 6,
   "unboundKeys": {
     "summon": "your prompt key",
     "talk": "your push-to-talk key"
@@ -71,7 +72,12 @@
         "agenda": "Today's agenda, from your Google calendar.",
         "inbox": "Your inbox: how many are unread, and the newest subjects."
       },
-      "fallbackCaption": "The study's cards are covered or off just now. Settings › Appearance turns them on.",
+      "fallbackCaptions": {
+        "covered": "Your windows are in front of his cards. Press Win+D to clear them away, then Try again.",
+        "off": "His study is off, and his cards with it. Settings › Appearance turns it on.",
+        "undrawn": "His cards come from his brain, which hasn't sent them yet. Settings › Brain says how it stands.",
+        "other": "His cards can't be shown just now. Try again in a moment."
+      },
       "line": null,
       "caption": null
     },
@@ -82,7 +88,15 @@
       "hop": "desk",
       "seconds": 10,
       "fallbackActs": ["snap"],
-      "fallbackCaption": "He goes to a card when he can. Just now his desk card is covered, away or off, or he can't vanish in this model.",
+      "fallbackCaptions": {
+        "covered": "A window is in front of his desk card, so he stays here. Press Win+D, then Try again.",
+        "off": "His desk card is part of his study, which is off. Settings › Appearance turns it on.",
+        "undrawn": "His desk card comes from his brain, which hasn't sent it yet. Settings › Brain says how it stands.",
+        "away": "He goes to his cards only on your main screen, and he isn't on it. Arrange moves him there.",
+        "room": "He can't stand beside his desk card where it is. Settings › Layout moves it.",
+        "model": "He vanishes to get there, and the model he wears can't. His own body can: Settings › Model.",
+        "other": "He can't go to his desk card just now. Try again in a moment."
+      },
       "line": "When I leave a note on my desk, I take it there myself.",
       "caption": "He visits a card when he puts something on it."
     },
@@ -109,14 +123,14 @@
       "title": "Moods",
       "acts": ["alarmed", "weary", "pleased"],
       "line": "I have moods. Mostly composed.",
-      "caption": null
+      "caption": "They show in his face and in how he stands: alarmed, weary, pleased."
     },
     {
       "id": "upClose",
       "title": "Up close",
       "acts": [],
       "upClose": true,
-      "seconds": 24,
+      "seconds": 15,
       "line": null,
       "caption": "His own body, built for him. Drag to turn him."
     },

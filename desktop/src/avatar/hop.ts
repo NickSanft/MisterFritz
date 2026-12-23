@@ -47,6 +47,7 @@
  * Kept pure: main.ts says how things stand after each frame and as each
  * status comes, and sends what this asks.
  */
+import type { Why } from "../shared/tour";
 import type { ActName } from "./acts";
 import type { Gaze } from "./look";
 import type { Side, VisitStatus } from "./status";
@@ -83,7 +84,7 @@ export const CARD_LOOK: Readonly<Record<Side, Gaze>> = Object.freeze({
 /** What the hop asks of the shell. */
 export interface HopSends {
   /** May he go to `card`? Null if so, else why not. */
-  visit(card: string): Promise<string | null>;
+  visit(card: string): Promise<Why | null>;
   /** None of him is drawn, or he may be seen again. */
   presence(gen: number, shown: boolean): void;
   /** Home now. */
@@ -173,8 +174,8 @@ export class Hop {
   private gesturing: { act: ActName; t: number; turn: string | null; begun: boolean; at: number } | null = null;
   /** He has made it over this visit's card, or can't. */
   private gestured = false;
-  /** The turn whose visit he did where he stands. */
-  private stayed: string | null = null;
+  /** The turn whose visit he did where he stands, and why. */
+  private stayed: { turn: string; why: Why } | null = null;
 
   constructor(private readonly sends: HopSends) {}
 
@@ -247,11 +248,11 @@ export class Hop {
     if (quiet) this.toTell = null;
   }
 
-  /** Turn `turn`'s visit was done where he stands, or will be: the shell
-   * refused it, or his model can't vanish (the tour's hop says it fell
-   * back). Never with no motion, where there is none. */
-  stayedFor(turn: string | null): boolean {
-    return turn !== null && this.stayed === turn;
+  /** Why turn `turn`'s visit was done where he stands, or will be: the
+   * shell refused it, or his model can't vanish (the tour's hop says so);
+   * null if it wasn't. Never with no motion, where there is none. */
+  stayedFor(turn: string | null): Why | null {
+    return this.stayed !== null && this.stayed.turn === turn ? this.stayed.why : null;
   }
 
   /** The visit in the shell's status, as it changes. */
@@ -300,7 +301,7 @@ export class Hop {
       if (f.motion > 0) {
         if (f.canVanish) this.ask(f.place, f.turn);
         else {
-          this.stayed = f.turn;
+          this.stayed = { turn: f.turn, why: "model" };
           this.play(f.turn);
         }
       }
@@ -332,14 +333,14 @@ export class Hop {
     this.turn = turn;
     const p = this.toTell;
     this.before = p !== null && p.turn === turn && p.card === card ? p.before : this.marks.get(card);
-    const answered = (why: string | null) => {
+    const answered = (why: Why | null) => {
       if (this.asking !== asking) return;
       if (why === null) return; // the status says it is on
       this.asking = null;
-      this.stayed = turn;
+      this.stayed = { turn, why };
       this.play(turn);
     };
-    this.sends.visit(card).then(answered, (e: unknown) => answered(e instanceof Error ? e.message : String(e)));
+    this.sends.visit(card).then(answered, () => answered("other"));
   }
 
   private begin(v: VisitStatus): void {

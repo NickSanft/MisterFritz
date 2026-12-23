@@ -1484,17 +1484,28 @@ minutes ([plan 20](../plans/20-demo-tour.md)): he bows, shows his face and
 moods, reads, writes, conjures and looks at his watch, rings each card of
 the study, goes to his desk card and back, names where else he is, and
 turns round up close. A small panel beside him carries each step's caption
-and Back, Pause, Next and Stop (←, Space, → or Enter, Esc). It is scripted
-and local: nothing goes to his brain or anywhere else, nothing of his
-memory, schedules or cards is touched, and it needs no brain at all. Your
-own business ends it at once (his keys, a question, a reminder, Hide,
-Arrange, a fullscreen app), and he goes back as he was, hidden again if he
-was hidden. The row then says why it stopped and offers to carry on from that
-step (*Carry on*), or to *Start again*; it does until a tour is next given, or
-Fritz quits. One stopped on its last step has nothing left to carry on, and one
-stopped on its first is given from its start. At *functional* motion he doesn't move: each step shows its
-caption, his bubble and his face. He says his lines aloud where his voice
-is installed, unless *He speaks his lines* is unticked (`tour.spoken` in
+and Back, Pause, Next and Stop, each with its key on it (←, Space, →, Esc;
+Enter is Next too). A line along its top edge says how far the step has got,
+and holds while the tour is paused; a click on a dot goes to its step. It is
+scripted and local: nothing goes to his brain or anywhere else, nothing of
+his memory, schedules or cards is touched, and it needs no brain at all.
+
+A step that can't be shown says why: your windows are in front of his cards,
+his study is off, his brain hasn't sent his cards yet, he isn't on your main
+screen, there is no room for him beside the card, or the model he wears can't
+vanish. Where that is a window (Win+D clears them all; the panel stays) or
+something soon over, *Try again* plays the step again, and the step waits a
+little longer for it.
+
+Your own business ends the tour at once (his keys, a question, a reminder,
+Hide, Arrange, a fullscreen app), and he goes back as he was, hidden again if
+he was hidden. The row then says why it stopped and offers to carry on from
+that step (*Carry on*), or to *Start again*; it does until a tour is next
+given, or Fritz quits. One stopped on its last step has nothing left to carry
+on, and one stopped on its first is given from its start. At *functional*
+motion he doesn't move: each step shows its caption, his bubble and his face,
+and the panel draws no line. He says his lines aloud where his voice is
+installed, unless *He speaks his lines* is unticked (`tour.spoken` in
 `settings.json`, also the panel's sound toggle). The first run's last step
 offers it (*Show me*, *Not now*) until it has been answered
 (`tour.offered`), and again on every replay.

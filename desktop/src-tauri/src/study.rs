@@ -11,7 +11,7 @@
 
 use tauri::AppHandle;
 
-use crate::visit::Cover;
+use crate::visit::{self, Cover, Why};
 use crate::windows_ext::Bounds;
 
 /// The scene on the primary monitor: its page, its host's corner, and the
@@ -50,16 +50,52 @@ pub fn card_named(name: &str) -> Option<&'static str> {
     crate::settings::WIDGETS.into_iter().find(|w| *w == name)
 }
 
-/// Of `cards`, the ones on show now, in their order: none without the
-/// study, nor when none are asked for (the scene isn't looked at then).
-pub fn shown(app: &AppHandle, cards: &[String]) -> Vec<String> {
+/// Why there is no scene on the primary monitor: turned off, or not there
+/// for now (its page is starting, or Windows gave it no place).
+pub fn no_scene() -> &'static str {
+    if crate::settings::get().wallpaper.on {
+        visit::NO_SCENE
+    } else {
+        visit::SCENE_OFF
+    }
+}
+
+/// Of `cards`, the ones on show now, in their order; or, with none of them
+/// on show, why. None when none are asked for (the scene isn't looked at
+/// then).
+pub fn shown(app: &AppHandle, cards: &[String]) -> Result<Vec<String>, Why> {
     if cards.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let Some(s) = study() else {
-        return Vec::new();
+        return Err(visit::Refused::from(no_scene()).why);
     };
-    cards.iter().filter(|c| card_on(app, &s, c).is_ok()).cloned().collect()
+    sorted(cards.iter().map(|c| (c, card_on(app, &s, c).map(|_| ()))))
+}
+
+/// The cards on show of `each`, looked at in turn, or why none is: a window
+/// in front of one of them before anything else, as it is the person's to
+/// move; and that none is drawn only when none is. Pure.
+fn sorted<'a>(each: impl Iterator<Item = (&'a String, Result<(), Unseen>)>) -> Result<Vec<String>, Why> {
+    let mut on = Vec::new();
+    let mut whys = Vec::new();
+    for (card, seen) in each {
+        match seen {
+            Ok(()) => on.push(card.clone()),
+            Err(Unseen::Undrawn(text)) => whys.push(visit::Refused::from(text).why),
+            Err(Unseen::Covered(c)) => whys.push(c.why()),
+        }
+    }
+    if !on.is_empty() {
+        return Ok(on);
+    }
+    Err(if whys.contains(&Why::Covered) {
+        Why::Covered
+    } else if whys.iter().all(|w| *w == Why::Undrawn) {
+        Why::Undrawn
+    } else {
+        Why::Other
+    })
 }
 
 /// Ring `card` where it is now, if it is on show; if not, why. None without
@@ -148,7 +184,29 @@ mod tests {
         }
         assert!(body(&src, "pub fn placed(").ends_with("\n    }\n    hidden(how.as_ref())"));
         let shown = body(&src, "pub fn shown(");
-        assert!(shown.contains("{\n    if cards.is_empty() {\n        return Vec::new();\n    }"), "asked for none, it never looks");
-        assert!(shown.ends_with("cards.iter().filter(|c| card_on(app, &s, c).is_ok()).cloned().collect()"), "{shown}");
+        assert!(shown.contains("{\n    if cards.is_empty() {\n        return Ok(Vec::new());\n    }"), "asked for none, it never looks");
+        assert!(shown.contains("let Some(s) = study() else {\n        return Err(visit::Refused::from(no_scene()).why);\n    };"), "{shown}");
+        assert!(shown.ends_with("sorted(cards.iter().map(|c| (c, card_on(app, &s, c).map(|_| ()))))"), "{shown}");
+        assert!(body(&src, "pub fn no_scene(").contains("if crate::settings::get().wallpaper.on {\n        visit::NO_SCENE\n    } else {\n        visit::SCENE_OFF"));
+    }
+
+    /// The tour rings those on show, and says why when none is.
+    #[test]
+    fn a_window_over_a_card_is_why_before_anything_else() {
+        let cards = ["clock".to_owned(), "weather".to_owned(), "desk".to_owned()];
+        let window = || Err(Unseen::Covered(Cover::Window { class: "Notepad".into(), pid: 7 }));
+        let undrawn = || Err(Unseen::Undrawn(crate::widget_layout::NOT_DRAWN));
+        let lost = || Err(Unseen::Covered(Cover::Lost));
+        let look = |each: [Result<(), Unseen>; 3]| sorted(cards.iter().zip(each));
+        assert_eq!(look([Ok(()), Ok(()), Ok(())]).unwrap(), cards);
+        assert_eq!(look([window(), Ok(()), undrawn()]).unwrap(), ["weather"], "one is enough");
+        for each in [[window(), window(), window()], [window(), undrawn(), lost()], [undrawn(), lost(), window()]] {
+            assert_eq!(look(each), Err(Why::Covered));
+        }
+        // No card heard of yet; but one that is only lost may be back.
+        assert_eq!(look([undrawn(), undrawn(), undrawn()]), Err(Why::Undrawn));
+        assert_eq!(look([undrawn(), lost(), undrawn()]), Err(Why::Other));
+        let unmeasured = || Err(Unseen::Undrawn(crate::widget_layout::NOT_MEASURED));
+        assert_eq!(look([unmeasured(), unmeasured(), unmeasured()]), Err(Why::Other));
     }
 }

@@ -13,6 +13,7 @@
  * undo a newer park (DivoraVoice's page works the same way).
  */
 import { invoke } from "@tauri-apps/api/core";
+import { asWhy, type Why } from "../shared/tour";
 
 export const STATUS_EVENT = "avatar:status";
 export const HANDSHAKE_CMD = "avatar_handshake";
@@ -159,13 +160,14 @@ export async function requestLock(): Promise<void> {
 }
 
 /** May he go to `card`? Null if so (the status says how it goes), else
- * why not, in the shell's words. */
-export async function askVisit(instance: number, card: string): Promise<string | null> {
+ * why not, as the tour says it (visit.rs's `Refused`; its words are in the
+ * shell's log). */
+export async function askVisit(instance: number, card: string): Promise<Why | null> {
   try {
     await invoke(VISIT_CMD, visitArgs(instance, card));
     return null;
   } catch (e) {
-    return typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
+    return asWhy((e as { why?: unknown } | null | undefined)?.why) ?? "other";
   }
 }
 

@@ -271,7 +271,21 @@
     "cards": [
       "clock",
       "desk"
-    ]
+    ],
+    "unseen": null
+  },
+  "tourWhys": [
+    "covered",
+    "off",
+    "undrawn",
+    "away",
+    "room",
+    "model",
+    "other"
+  ],
+  "visitRefusedSample": {
+    "why": "away",
+    "text": "he isn't on the primary monitor"
   },
   "tourLeftSample": {
     "seq": 9,
@@ -285,10 +299,12 @@
     "phase": "idle",
     "step": null,
     "steps": 13,
+    "turn": 0,
     "paused": false,
     "spoken": false,
     "card": null,
-    "fallback": false,
+    "fallback": null,
+    "lastsMs": 0,
     "placesOn": null
   },
   "tourPresses": [
@@ -296,7 +312,8 @@
     "back",
     "pause",
     "resume",
-    "stop"
+    "stop",
+    "go"
   ],
   "debug": {
     "noReadyEnv": "FRITZ_PRETEND_AVATAR_NO_READY",
@@ -849,7 +866,8 @@
         "instance",
         "turn",
         "card",
-        "fallback"
+        "fallback",
+        "lastsMs"
       ]
     },
     "tourStop": {
@@ -872,7 +890,8 @@
     "tourPress": {
       "name": "tour_press",
       "args": [
-        "what"
+        "what",
+        "step"
       ]
     },
     "tourSound": {

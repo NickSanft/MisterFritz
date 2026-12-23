@@ -51,7 +51,7 @@ use crate::overlay_machine::{
     PRETEND_NO_READY_ENV, R1_RUNG, RENDER_GLOBAL, WATCHDOG,
 };
 use crate::keyboard::{self, Keyboard};
-use crate::visit;
+use crate::visit::{self, Refused};
 use crate::windows_ext::{self, Bounds};
 
 /// Lorraine's WebView2 arguments, byte-identical in every window this app
@@ -1156,23 +1156,23 @@ pub async fn visit_home(app: AppHandle, instance: u32, gen: u32) -> Result<Overl
 
 /// `avatar_visit`, from the page: may he go to the card `card`? Granted,
 /// the status, his visit in it; refused, why.
-pub async fn visit(app: AppHandle, instance: u32, card: String) -> Result<OverlayStatus, String> {
+pub async fn visit(app: AppHandle, instance: u32, card: String) -> Result<OverlayStatus, Refused> {
     let card = crate::settings::WIDGETS.into_iter().find(|w| *w == card).ok_or(NO_SUCH_CARD)?;
     on_main_with(&app, move |h| ask_now(h, instance, card)).await
 }
 
 /// The ask, on the main thread: nothing moves him between what it reads
 /// and the step. Granted, the ring flares where he will appear.
-fn ask_now(app: &AppHandle, instance: u32, card: &'static str) -> Result<OverlayStatus, String> {
+fn ask_now(app: &AppHandle, instance: u32, card: &'static str) -> Result<OverlayStatus, Refused> {
     let Some(shared) = shared(app) else {
-        return Err(Refusal::NotOpen.message().to_owned());
+        return Err(Refusal::NotOpen.message().into());
     };
     let sight = Seeing { hwnd: shared.hwnd.load(Ordering::SeqCst), instance, card };
     let asked = ask_on(&shared, instance, &sight).and_then(|trip| {
         let back = rect_of(trip.back);
         step(app, Input::Visit { instance, card, spot: trip.spot, side: trip.side, back })
             .map(|_| trip)
-            .map_err(|r| r.message().to_owned())
+            .map_err(|r| r.message().into())
     });
     match asked {
         Ok(trip) => {
@@ -1183,9 +1183,9 @@ fn ask_now(app: &AppHandle, instance: u32, card: &'static str) -> Result<Overlay
             let _ = crate::logs::guard("avatar portal", || crate::wallpaper::portal(app, &trip.page, trip.monitor, trip.at));
             Ok(now)
         }
-        Err(why) => {
-            tracing::info!(card, %why, "avatar: no visit to a card");
-            Err(why)
+        Err(no) => {
+            tracing::info!(card, why = %no.text, "avatar: no visit to a card");
+            Err(no)
         }
     }
 }
@@ -1194,10 +1194,10 @@ fn ask_now(app: &AppHandle, instance: u32, card: &'static str) -> Result<Overlay
 /// machine's refusals first (the cheapest, and the ones the page should
 /// hear), then a window not home (still at a card from a move Windows
 /// refused, or still parked, its unpark not yet run), then `visit::plan`.
-fn ask_on(shared: &OverlayShared, instance: u32, sight: &impl visit::Sight) -> Result<visit::Trip, String> {
-    shared.core().may_ask(instance).map_err(|r| r.message().to_owned())?;
+fn ask_on(shared: &OverlayShared, instance: u32, sight: &impl visit::Sight) -> Result<visit::Trip, Refused> {
+    shared.core().may_ask(instance).map_err(Refusal::message)?;
     if shared.window_away.load(Ordering::SeqCst) || shared.window_parked.load(Ordering::SeqCst) {
-        return Err(NOT_HOME.to_owned());
+        return Err(NOT_HOME.into());
     }
     visit::plan(sight)
 }
@@ -1232,7 +1232,7 @@ impl visit::Sight for Seeing {
     }
 
     fn card(&self, primary: crate::workerw::Monitor) -> Result<(Bounds, String), &'static str> {
-        let (label, origin) = crate::wallpaper::primary_scene().ok_or(visit::NO_SCENE)?;
+        let (label, origin) = crate::wallpaper::primary_scene().ok_or_else(crate::study::no_scene)?;
         crate::widget_layout::card_now(&label, self.card, origin, primary).map(|card| (card, label))
     }
 
@@ -1253,10 +1253,10 @@ async fn on_main(app: &AppHandle, input: Input) -> Result<OverlayStatus, String>
 }
 
 /// `f` on the main thread, and its answer. From a command.
-async fn on_main_with(
+async fn on_main_with<E: From<&'static str> + Send + 'static>(
     app: &AppHandle,
-    f: impl FnOnce(&AppHandle) -> Result<OverlayStatus, String> + Send + 'static,
-) -> Result<OverlayStatus, String> {
+    f: impl FnOnce(&AppHandle) -> Result<OverlayStatus, E> + Send + 'static,
+) -> Result<OverlayStatus, E> {
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     let h = app.clone();
     app.run_on_main_thread(move || {
@@ -1264,10 +1264,10 @@ async fn on_main_with(
             let _ = tx.send(r);
         }
     })
-    .map_err(|_| NOT_STEPPED.to_owned())?;
+    .map_err(|_| NOT_STEPPED)?;
     match tauri::async_runtime::spawn_blocking(move || rx.recv()).await {
         Ok(Ok(r)) => r,
-        _ => Err(NOT_STEPPED.to_owned()),
+        _ => Err(NOT_STEPPED.into()),
     }
 }
 
@@ -2497,14 +2497,15 @@ mod tests {
         assert!(body(&src, "presence").contains("on_main(&app, Input::Presence { instance, gen, shown }).await"));
         assert!(body(&src, "visit_home").contains("on_main(&app, Input::VisitHome { instance, gen }).await"));
         assert!(body(&src, "on_main").contains("on_main_with(app, move |h| step(h, input).map(|_| status(h))"));
-        let with = body(&src, "on_main_with");
+        let with = &src[src.find("async fn on_main_with<").unwrap()..];
+        let with = &with[..with.find("\n}\n").unwrap()];
         assert!(with.contains("app.run_on_main_thread(move ||"));
         assert!(with.contains("crate::logs::guard(\"avatar visit\", || f(&h))"));
         // The ask: on the main thread too; read, then stepped, and only
         // then the ring.
         assert!(body(&src, "visit").contains("on_main_with(&app, move |h| ask_now(h, instance, card)).await"));
         let ask = body(&src, "ask_now");
-        let order = ["ask_on(&shared, instance, &sight)", "step(app, Input::Visit {", "Ok(trip) => {", "let now = status(app);", "crate::wallpaper::portal(app, &trip.page, trip.monitor, trip.at)", "Ok(now)", "Err(why) => {"];
+        let order = ["ask_on(&shared, instance, &sight)", "step(app, Input::Visit {", "Ok(trip) => {", "let now = status(app);", "crate::wallpaper::portal(app, &trip.page, trip.monitor, trip.at)", "Ok(now)", "Err(no) => {"];
         assert!(order.map(|s| ask.find(s).expect(s)).is_sorted(), "{ask}");
         let leave = body(&src, "leave");
         let order = ["for _ in 0..flushes {", "windows_ext::dwm_flush()", "h.run_on_main_thread(", "arrive_now(&a, gen, to)"];
@@ -2540,7 +2541,7 @@ mod tests {
             let end = at + seeing[at..].find("\n    }\n").unwrap();
             assert!(seeing[at..end].contains(call), "{name}");
         }
-        assert!(seeing.contains("crate::wallpaper::primary_scene().ok_or(visit::NO_SCENE)?"));
+        assert!(seeing.contains("crate::wallpaper::primary_scene().ok_or_else(crate::study::no_scene)?"));
         let ask = body(&src, "ask_now");
         assert!(ask.contains("Seeing { hwnd: shared.hwnd.load(Ordering::SeqCst), instance, card }"));
         assert!(ask.contains("let back = rect_of(trip.back);"));
@@ -2613,7 +2614,7 @@ mod tests {
     #[test]
     fn the_ask_asks_the_machine_first() {
         use crate::overlay_machine::{Mode, ARRANGING, NOT_OPEN, PARKED, STARTING, VISITING};
-        let refused = |shared: &OverlayShared, instance: u32| ask_on(shared, instance, &Unread).unwrap_err();
+        let refused = |shared: &OverlayShared, instance: u32| ask_on(shared, instance, &Unread).unwrap_err().text;
         assert_eq!(refused(&with_window(Phase::Closed), 1), NOT_OPEN);
         assert_eq!(refused(&with_window(Phase::Starting { instance: 1 }), 1), STARTING);
         assert_eq!(refused(&with_window(Phase::Painted { instance: 1 }), 2), NOT_OPEN, "a page since closed");
@@ -2635,7 +2636,7 @@ mod tests {
         // Otherwise the plan's answer, the screen read.
         let ready = with_window(Phase::Painted { instance: 1 });
         let off = DisplayOff(Cell::new(false));
-        assert_eq!(ask_on(&ready, 1, &off).unwrap_err(), crate::visit::DISPLAY_OFF);
+        assert_eq!(ask_on(&ready, 1, &off).unwrap_err().text, crate::visit::DISPLAY_OFF);
         assert!(off.0.get());
     }
 

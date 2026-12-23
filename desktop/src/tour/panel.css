@@ -1,6 +1,7 @@
 /* The tour's panel: a small window of its own, beside him while he shows
-   what he can do. Nothing in it moves (scripts/check-no-css-animation.mjs
-   and check-paced.mjs read this page too), and its text uses only the
+   what he can do. Nothing in it is animated here
+   (scripts/check-no-css-animation.mjs and check-paced.mjs read this page
+   too: StepLine.tsx moves its own line), and its text uses only the
    tokens that are AA on --surface-1 in every mood (panel.test.ts): never
    --text-lo or --text-dim. */
 
@@ -17,6 +18,7 @@ body {
 }
 
 .tour {
+  position: relative;
   box-sizing: border-box;
   height: 100%;
   display: flex;
@@ -47,9 +49,55 @@ body {
   color: var(--text-mid);
 }
 
-.tour-now {
+.tour-where {
+  display: flex;
+  gap: 8px;
+}
+
+/* Inside the line's height: the row is no taller for it. */
+.tour-paused {
+  margin: -2px 0;
+  padding: 1px 6px;
+  border: 1px solid var(--text-mid);
+  border-radius: 999px;
+  color: var(--text-hi);
+}
+
+/* How far the step has got, along the panel's top edge: beside the text,
+   it takes none of its room. */
+.tour-line {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+}
+
+.tour-line-done {
+  height: 100%;
+  background: var(--accent-ink);
+}
+
+.tour-body {
+  position: relative;
   flex: 1;
   min-height: 0;
+}
+
+/* Level with the title, which is short: the caption keeps the whole width. */
+.tour-again {
+  position: absolute;
+  top: -3px;
+  right: 0;
+  min-height: 24px;
+  padding: 0 12px;
+  border: 1px solid var(--accent-ink);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  font: inherit;
+  font-size: var(--t-sm);
+  color: var(--text-hi);
+  cursor: pointer;
 }
 
 .tour-title {
@@ -66,30 +114,52 @@ body {
   color: var(--text-mid);
 }
 
+/* Each 24 px to click (WCAG 2.5.8), its dot in the middle: thirteen are
+   312 px of the panel's 328, the first dot level with the text, and the row
+   as tall as its dots and a little more. */
 .tour-dots {
   display: flex;
-  gap: 6px;
-  margin: 0;
+  margin: -4px -8px;
   padding: 0;
   list-style: none;
 }
 
 .tour-dot {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.tour-dot:disabled {
+  cursor: default;
+}
+
+.tour-dot::before {
+  content: "";
   box-sizing: border-box;
   width: 8px;
   height: 8px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--text-mid);
   border-radius: 50%;
 }
 
-.tour-dot.done {
+.tour-dot:enabled:hover::before {
+  border-color: var(--text-hi);
+  outline: 1px solid var(--text-hi);
+}
+
+.tour-dot.done::before {
   background: var(--text-mid);
-  border-color: var(--text-mid);
 }
 
 /* Longer too: beside the light theme's deeper accents the finished ones
    are much the same colour. */
-.tour-dot.now {
+.tour-dot.now::before {
   width: 18px;
   border-radius: 999px;
   background: var(--accent-ink);
@@ -103,6 +173,10 @@ body {
 
 .tour-buttons button {
   flex: 1;
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: 5px;
   padding: 6px 0;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-md);
@@ -113,8 +187,23 @@ body {
   cursor: pointer;
 }
 
+/* Room for Space, its key, and for Esc. */
+.tour-buttons .tour-pause {
+  flex: 1.35;
+}
+
+.tour-buttons .tour-stop {
+  flex: 1.1;
+}
+
 .tour-buttons .tour-next {
   border-color: var(--accent-ink);
+}
+
+.tour-key {
+  font-family: var(--font-mono);
+  font-size: var(--t-xs);
+  color: var(--text-mid);
 }
 
 .tour-buttons button:disabled {
@@ -126,6 +215,8 @@ body {
    and Ember accents are 1.7-1.9:1 on the light theme's panel (plan 22,
    R19). */
 .tour-buttons button:focus-visible,
+.tour-again:focus-visible,
+.tour-dot:focus-visible,
 .tour-sound input:focus-visible {
   outline: 2px solid var(--text-hi);
   outline-offset: 2px;
@@ -154,7 +245,7 @@ body {
 
 /* Up close: his figure, between the step and its dots, taking the room
    the panel grew by. */
-.tour.is-up-close .tour-now {
+.tour.is-up-close .tour-body {
   flex: none;
 }
 
@@ -201,15 +292,19 @@ body {
     border-color: CanvasText;
   }
 
-  .tour-dot {
+  .tour-dot::before {
     border-color: CanvasText;
   }
 
-  .tour-dot.done {
+  .tour-dot.done::before {
     background: CanvasText;
   }
 
-  .tour-dot.now {
+  .tour-dot.now::before {
+    background: Highlight;
+  }
+
+  .tour-line-done {
     background: Highlight;
   }
 }

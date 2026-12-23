@@ -14,6 +14,16 @@ export const TOUR_STOPS = [
 ] as const;
 export type TourStop = (typeof TOUR_STOPS)[number];
 
+/** Why a step can't be shown (visit.rs's `Why`): a window in front, his
+ * study off, no card his brain has sent yet, he off the main screen, no room
+ * for him beside the card, a model that can't vanish, or anything else. */
+export const WHYS = ["covered", "off", "undrawn", "away", "room", "model", "other"] as const;
+export type Why = (typeof WHYS)[number];
+export const asWhy = (v: unknown): Why | null => ((WHYS as readonly unknown[]).includes(v) ? (v as Why) : null);
+/** Those a try again may mend, from where the person is: a window moved, or
+ * a moment gone by. The rest take Settings, or Arrange, which end the tour. */
+export const mends = (why: Why | null): boolean => why === "covered" || why === "other";
+
 export type Daypart = "morning" | "afternoon" | "evening";
 /** His keys, as Settings names them (the hotkey actions). */
 export type KeyAction = "prompt" | "ptt";
@@ -39,7 +49,9 @@ export interface TourStep {
   /** Its own length, in seconds. */
   seconds?: number;
   fallbackActs?: string[];
-  fallbackCaption?: string;
+  /** What the panel says when it can't be shown, by why; `other` for any
+   * without a line of its own. */
+  fallbackCaptions?: Partial<Record<Why, string>>;
   example?: string;
   places?: string[];
   placeNames?: Record<string, string>;
@@ -50,6 +62,8 @@ export interface TourScript {
   pauseS: number;
   wordsPerSecond: number;
   ringS: number;
+  /** Seconds more to try again in, where that may mend it. */
+  tryS: number;
   unboundKeys: Record<KeyGap, string>;
   steps: TourStep[];
 }
@@ -94,21 +108,32 @@ export function wordsSeconds(text: string | null): number {
   return words / TOUR.wordsPerSecond;
 }
 
+/** What the panel says of a step that can't be shown for `why`: none for a
+ * step with nothing to say of it, which goes on as it is. */
+export const fallbackCaption = (step: TourStep, why: Why): string | null => step.fallbackCaptions?.[why] || step.fallbackCaptions?.other || null;
+
+/** Seconds a step is given once it can't be shown for `why`: to read what
+ * the panel says, and, where that may mend it, to try again. */
+export function fallbackSeconds(step: TourStep, why: Why): number {
+  const caption = fallbackCaption(step, why);
+  return caption === null ? 0 : wordsSeconds(caption) + (mends(why) ? TOUR.tryS : 0);
+}
+
 /** What a step shows as it is performed (T4): the cards on show, to ring,
- * and the fallback caption it shows instead, if it falls back. */
+ * and why it can't be shown, if it can't. */
 export interface Shown {
   cards: number;
-  fallback: string | null;
+  fallback: Why | null;
 }
 
 /** How long a step lasts: its acts one after another (`actSeconds` each), his
  * words (`line`, filled), its cards rung (those `shown`, else all of them),
- * the time to read its fallback caption, or its own length, whichever is
- * longest, and the pause. */
+ * the time its fallback takes, or its own length, whichever is longest, and
+ * the pause. */
 export function stepSeconds(step: TourStep, line: string | null, actSeconds: (act: string) => number, shown?: Shown): number {
   const acts = step.acts.reduce((sum, act) => sum + actSeconds(act), 0);
   const rung = (shown ? shown.cards : (step.cards?.length ?? 0)) * TOUR.ringS;
-  const words = Math.max(wordsSeconds(line), wordsSeconds(shown?.fallback ?? null));
+  const words = Math.max(wordsSeconds(line), shown?.fallback ? fallbackSeconds(step, shown.fallback) : 0);
   return Math.max(acts, words, rung, step.seconds ?? 0) + TOUR.pauseS;
 }
 
