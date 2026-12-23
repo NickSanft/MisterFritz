@@ -295,7 +295,9 @@ written unless you say otherwise.
 > - *Whoever asks from no voice channel* is still answered in the one he is in.
 > - He leaves at once when only bots are left, without a while of grace: the next
 >   `/voice` brings him back.
-> - Not tried on Discord.
+> - *Come for `/voice` alone, he leaves ten seconds after he has said it.* The
+>   five idle minutes are for `/join`. The owner tried it on Discord the same day
+>   (`/voice`, heard) and took his staying for a fault.
 
 **R27 ✔ Spoken replies as Opus, then as real voice messages** (M; step 1 is XS;
 needs a speech engine, R40). Step 1: transcode the XTTS WAV to mono 48 kHz Ogg

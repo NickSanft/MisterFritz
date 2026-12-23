@@ -53,7 +53,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | `/lore <query>` | Search local RAG documents |
 | `/gen <prompt>` | Generate an image from a text description. A plainly adult one he declines |
 | `/voice <message>` | He answers aloud: in the voice channel you are in, which he joins for it, or else in a voice message |
-| `/join` / `/leave` | Join the voice channel you are in, or leave it. When he can't, he says why. He leaves by himself once only bots are left there, or after five minutes with nothing to say |
+| `/join` / `/leave` | Join the voice channel you are in, or leave it. When he can't, he says why. He leaves by himself once only bots are left there, or after five minutes with nothing to say (ten seconds, where he came for `/voice` alone) |
 | `/draw [n]` | Draw cards from a deck (1–40) |
 | `/cards_remaining` | Check how many cards remain |
 | `/reload_deck` | Reset your deck |
@@ -486,7 +486,7 @@ See [Direct-message relay](#direct-message-relay) for what the feature does.
 
 On Discord (`/voice`) he speaks with the engine he has at your desk, Kokoro, on the processor: as George, unless `KOKORO_VOICE` names another (the one chosen in the desktop app is the desk's alone). Fetch his voice in the desktop app (Settings › Voice), or with `python desktop/scripts/fetch_voice.py`; about 122 MB, once, and he needs no restart. On Linux fetch it with `--dest`, name the folder in `KOKORO_DIR`, and install the system's `espeak-ng` (from the code: it hasn't been tried there). The Docker image has neither the script nor `espeak-ng`, so there he speaks with XTTS alone. Until it is fetched he speaks with XTTS if the `voice` extra is installed, and otherwise says what he lacks. What he says is never written to a file that stays.
 
-With `/voice` he comes to the voice channel you are in, and says it there. What several people ask for he says one after another. While he is saying something in one channel, `/voice` from another in the same server doesn't take him away; `/join` does. If you are in none, he says it in the one he is in.
+With `/voice` he comes to the voice channel you are in, and says it there. What several people ask for he says one after another. While he is saying something in one channel, `/voice` from another in the same server doesn't take him away; `/join` does. If you are in none, he says it in the one he is in. He leaves some ten seconds after the last of it; have him stay with `/join`, and he is there until he has had nothing to say for five minutes. Either way he goes once only bots are left.
 
 Where he is in no voice channel, or can't come to yours, he sends what he says as a Discord voice message, the kind with a play button and a waveform. In a server his role needs *Send Voice Messages* for that; without it, it comes as an Ogg Opus file, and as a WAV where Opus isn't installed (it comes with discord.py on Windows; elsewhere it is the system's `libopus0`).
 

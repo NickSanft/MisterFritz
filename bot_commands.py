@@ -1300,6 +1300,10 @@ class FritzCommands(commands.Cog):
             await interaction.response.send_message(why, ephemeral=True)
             return
         await interaction.response.defer(thinking=True)
+        with discord_voice.wanted(interaction.guild):
+            await self._answer_aloud(interaction, message)
+
+    async def _answer_aloud(self, interaction: discord.Interaction, message: str) -> None:
         # While he thinks of it, as he isn't heard the moment he comes in.
         coming = asyncio.create_task(self._come(interaction))
         try:

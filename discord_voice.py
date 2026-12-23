@@ -35,8 +35,11 @@ LOOK_EVERY_SEC = 0.25
 # though all went out as it should; after five seconds they did. How much less
 # would do wasn't tried.
 SETTLE_SEC = 5.0
-# How long he stays with nothing to say.
+# How long he stays with nothing to say where /join had him come,
 IDLE_SEC = 300.0
+# and where he came for /voice alone, once he has said it. Coming back takes
+# no longer than it takes him to think of the next.
+LINGER_SEC = 10.0
 # The first davey that discord.py 2.7.1 can't use: he joins, and all he plays
 # is silence, with no error anywhere.
 DAVEY_BELOW = (0, 2)
@@ -53,6 +56,8 @@ _doors: weakref.WeakValueDictionary[int, asyncio.Lock] = weakref.WeakValueDictio
 # Each server's last call. The library's own list forgets them all when
 # Discord has it begin anew, and ends none of them.
 _calls: weakref.WeakValueDictionary[int, "Call"] = weakref.WeakValueDictionary()
+# How many are having him think of something to say in each server.
+_wanted: collections.Counter[int] = collections.Counter()
 
 
 class CannotJoin(Exception):
@@ -75,6 +80,7 @@ class Call(discord.VoiceClient):
     def __init__(self, client, channel):
         super().__init__(client, channel)
         self.over = False           # it has ended, or is ending
+        self.asked_to_stay = False  # by /join
         # What he is to say, the one he is saying first, and for each a future:
         # whether he began it.
         self._line: collections.deque[tuple[discord.AudioSource, asyncio.Future[bool]]] = collections.deque()
@@ -89,6 +95,12 @@ class Call(discord.VoiceClient):
     def stay(self) -> None:
         """Somebody wants him here: his while with nothing to say begins anew."""
         self._last = self.loop.time()
+
+    def _done_here(self) -> bool:
+        if self._line:
+            return False
+        stays = IDLE_SEC if self.asked_to_stay or _wanted[self.guild.id] else LINGER_SEC
+        return self.loop.time() - self._last >= stays
 
     def say(self, sound: discord.AudioSource) -> tuple[int, asyncio.Future[bool]]:
         """Say `sound`, after whatever he was given before it. How many those
@@ -128,10 +140,10 @@ class Call(discord.VoiceClient):
                             # again, and the next can't be made with it there.
                             await self.disconnect(force=True)
                             return
-            elif now - self._last >= IDLE_SEC:
+            elif self._done_here():
                 async with _door(guild):        # not while somebody has him stay
-                    if not self._line and self.loop.time() - self._last >= IDLE_SEC:
-                        logger.info("Nothing to say in %s for %.0f minutes, so he leaves.", self.channel, IDLE_SEC / 60)
+                    if self._done_here():
+                        logger.info("Nothing more to say in %s, so he leaves.", self.channel)
                         await self.disconnect(force=True)
                         return
             await asyncio.sleep(LOOK_EVERY_SEC)
@@ -212,10 +224,12 @@ def refusal(channel, me, no_voice: str | None) -> str | None:
 
 
 async def join(channel) -> str:
-    """Be in `channel`, from wherever in its server he is; what to say of it.
-    Raises CannotJoin with why he isn't."""
+    """Be in `channel`, from wherever in its server he is, and stay; what to
+    say of it. Raises CannotJoin with why he isn't."""
     async with _door(channel.guild):
-        return await _join(channel)
+        said = await _join(channel)
+        channel.guild.voice_client.asked_to_stay = True
+        return said
 
 
 async def _join(channel) -> str:
@@ -304,6 +318,23 @@ async def come(guild, channel) -> None:
         if why := refusal(channel, guild.me, None):
             raise NotNow(why)
         await _join(channel)
+        guild.voice_client.asked_to_stay = False    # /join had him in the other
+
+
+@contextlib.contextmanager
+def wanted(guild):
+    """Meanwhile he is thinking of something to say in the server's channel,
+    and doesn't leave it for having nothing."""
+    if guild is None:
+        yield
+        return
+    _wanted[guild.id] += 1
+    try:
+        yield
+    finally:
+        _wanted[guild.id] -= 1
+        if not _wanted[guild.id]:
+            del _wanted[guild.id]
 
 
 async def leave_if_alone(guild) -> None:
