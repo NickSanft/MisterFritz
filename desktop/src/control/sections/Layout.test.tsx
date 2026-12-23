@@ -5,7 +5,7 @@ import { createSignal } from "solid-js";
 import { fireEvent, render } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
 import { DEFAULTS, type Place, type WidgetName } from "../../wallpaper/widgets/layout";
-import type { CardStates, LayoutView } from "../api";
+import type { CardStates, CardWords, LayoutView } from "../api";
 import { sizeAt } from "../layoutEdit";
 import { CARD_NAMES } from "../cardStates";
 import { DRAG_AFTER_PX, Layout, PLACE_STEP, RUN_MS, SAVE_AFTER_MS, SCALE_STEP, STATES_EVERY_MS, UNDO_MAX, tenths } from "./Layout";
@@ -23,12 +23,15 @@ interface Asked {
 
 function setup(init: {
   saved?: Saved; view?: LayoutView | null; sceneOn?: boolean | null; states?: CardStates | null; online?: boolean | null;
+  words?: CardWords;
 } = {}) {
   const [states, setStates] = createSignal<CardStates | null>(init.states ?? null);
   const [online, setOnline] = createSignal<boolean | null>(init.online === undefined ? true : init.online);
   const [saved, setSaved] = createSignal<Saved>(init.saved === undefined ? {} : init.saved);
   const [view, setView] = createSignal<LayoutView | null>(init.view === undefined ? { ...(fixture.layoutViewSample as LayoutView), icons: 0 } : init.view);
   const [sceneOn, setSceneOn] = createSignal<boolean | null>(init.sceneOn === undefined ? true : init.sceneOn);
+  const [words, setWords] = createSignal<CardWords>(init.words ?? {});
+  const peek = vi.fn();
   const asked: Asked[] = [];
   const ask = (name: WidgetName, place: Place | null, sized?: boolean) =>
     new Promise<boolean>((resolve) => asked.push({ name, place, sized, answer: resolve }));
@@ -38,10 +41,14 @@ function setup(init: {
       view={view()}
       sceneOn={sceneOn()}
       states={states()}
+      words={words()}
+      askKey="Ctrl+Alt+F"
+      format={{ locale: "en-US", hour12: true, hourDigits: 1 }}
       online={online()}
       his={{ here: false, signedIn: null }}
       place={(name, p, sized) => ask(name, p, sized)}
       reset={(name) => ask(name, null)}
+      peek={peek}
     />
   ));
   const copy = r.container.querySelector<HTMLElement>(".layout-copy")!;
@@ -53,7 +60,7 @@ function setup(init: {
     Object.defineProperty(copy, k, { value: v, configurable: true });
   }
   const chip = (name: WidgetName) => r.container.querySelector<HTMLButtonElement>(`.layout-chip[data-widget="${name}"]`)!;
-  return { ...r, copy, chip, asked, setSaved, setView, setSceneOn, setStates, setOnline };
+  return { ...r, copy, chip, asked, setSaved, setView, setSceneOn, setStates, setOnline, setWords, peek };
 }
 
 /** A pointer event as Chromium sends one (jsdom has no PointerEvent), with
@@ -159,7 +166,7 @@ describe("Settings › Layout", () => {
   it("follows the scene's sizes and the monitor as the shell says them", () => {
     const t = setup({ view: null });
     expect(t.copy.style.aspectRatio).toBe(String(16 / 10));
-    t.setView({ work: { width: 1000, height: 1000 }, page: { height: 1000, dpr: 1, text: 1 }, icons: 0, sizes: { clock: { w: 20, h: 10 } } });
+    t.setView({ work: { width: 1000, height: 1000 }, page: { height: 1000, dpr: 1, text: 1 }, icons: 0, him: null, sizes: { clock: { w: 20, h: 10 } } });
     expect(t.copy.style.aspectRatio).toBe("1");
     expect(t.chip("clock").style.width).toBe("20%");
   });
@@ -372,7 +379,7 @@ describe("Settings › Layout", () => {
     // screen, can be kept no further than 50.7% here.
     const t = setup({
       saved: { weather: { x: 84.7, y: 22, scale: 1 } },
-      view: { work: { width: 1080, height: 1872 }, page: { height: 1920, dpr: 1, text: 1 }, icons: 0, sizes: {} },
+      view: { work: { width: 1080, height: 1872 }, page: { height: 1920, dpr: 1, text: 1 }, icons: 0, him: null, sizes: {} },
     });
     const weather = t.chip("weather");
     weather.dispatchEvent(pointer("pointerdown", onCopy(90, 25)));
@@ -460,7 +467,7 @@ describe("Settings › Layout", () => {
   it("puts every slider's ends and values on its step", () => {
     // Off the grid, a range input holds a value to the step below: the end
     // could not be reached, and the thumb would disagree with its words.
-    const t = setup({ view: { work: { width: 1080, height: 1872 }, page: { height: 1920, dpr: 1, text: 1 }, icons: 0, sizes: {} } });
+    const t = setup({ view: { work: { width: 1080, height: 1872 }, page: { height: 1920, dpr: 1, text: 1 }, icons: 0, him: null, sizes: {} } });
     fireEvent.click(t.chip("desk"));
     const on = (v: number, min: number, step: number) => Math.abs((v - min) / step - Math.round((v - min) / step)) < 1e-6;
     for (const s of t.getAllByRole("slider") as HTMLInputElement[]) {
@@ -474,7 +481,7 @@ describe("Settings › Layout", () => {
   it("stops the size slider at the largest size that fits the screen", () => {
     // A portrait 1080x1920 primary at 100%: his desk, 300 CSS pixels at the
     // monitor's scale of 2, is 55.56% of the width, and fits up to 1.79.
-    const t = setup({ view: { work: { width: 1080, height: 1872 }, page: { height: 1920, dpr: 1, text: 1 }, icons: 0, sizes: {} } });
+    const t = setup({ view: { work: { width: 1080, height: 1872 }, page: { height: 1920, dpr: 1, text: 1 }, icons: 0, him: null, sizes: {} } });
     fireEvent.click(t.chip("desk"));
     const size = t.getByRole("slider", { name: "Size of his desk" }) as HTMLInputElement;
     expect(size.max).toBe("1.79");
@@ -762,6 +769,216 @@ describe("Settings › Layout", () => {
     expect(said()).toBe("He is without his brain. The cards keep what he last said, and say when that was.");
     t.setSceneOn(false);
     expect(said(), "no cards to say it of").toBeNull();
+  });
+
+  describe("the study itself, and a peek at it (plan 22, R27)", () => {
+    let told: (() => void)[] = [];
+    beforeEach(() => {
+      told = [];
+      vi.stubGlobal("ResizeObserver", class {
+        constructor(tell: () => void) { told.push(tell); }
+        observe() {}
+        disconnect() { told = []; }
+      });
+    });
+    afterEach(() => void vi.unstubAllGlobals());
+    const CLOCK = { payload: { now: "2026-12-07T10:00:00-06:00", zone: "America/Chicago" }, at: 0, ttlS: 0 };
+    const DESK = { payload: { last: null, note: null }, at: 0, ttlS: 0 };
+    const wide = (t: ReturnType<typeof setup>, width: number) => {
+      Object.defineProperty(t.copy, "clientWidth", { value: width, configurable: true });
+      told.forEach((tell) => tell());
+    };
+    const drawn = (t: ReturnType<typeof setup>) => [...t.copy.querySelectorAll<HTMLElement>(".layout-cards .widget")].map((e) => e.dataset.widget);
+    const peeks = (t: ReturnType<typeof setup>) => t.getByRole("button", { name: "Peek" });
+
+    it("draws the cards heard under chips with no name, where there is room to read them", () => {
+      const t = setup({ words: { clock: CLOCK, desk: DESK, weather: { payload: { temperature: "hot" }, at: 0, ttlS: 0 } } });
+      expect(drawn(t)).toEqual([]);
+      wide(t, 400);
+      expect(drawn(t), "too small to read").toEqual([]);
+      expect(t.chip("clock").textContent).toBe("Clock");
+      wide(t, 640);
+      expect(drawn(t)).toEqual(["clock", "desk"]);
+      expect(t.copy.querySelector(".desk-empty")!.textContent).toContain("Ctrl+Alt+F");
+      const names = (["clock", "weather", "desk"] as const).map((n) => [t.chip(n).textContent, t.chip(n).classList.contains("real")]);
+      expect(names).toEqual([["", true], ["Weather", false], ["", true]]);
+      expect(t.chip("clock").getAttribute("aria-label")).toBe("Clock: 3% across, 3% down");
+      t.setWords({ desk: DESK });
+      expect([drawn(t), t.chip("clock").textContent]).toEqual([["desk"], "Clock"]);
+      // With the scene off its words are nowhere, here either.
+      t.setSceneOn(false);
+      expect([drawn(t), t.chip("desk").textContent]).toEqual([[], "His desk"]);
+      t.setSceneOn(true);
+      expect(drawn(t)).toEqual(["desk"]);
+      t.setView(null);
+      expect(drawn(t)).toEqual([]);
+      expect(told).toHaveLength(1);
+      t.unmount();
+      expect(told, "watches the copy no more").toHaveLength(0);
+    });
+
+    it("names a card made too small to read, and a clock the scene can't tell the time by", () => {
+      const t = setup({ words: { clock: CLOCK, desk: DESK } });
+      wide(t, 640);
+      fireEvent.click(t.chip("desk"));
+      const size = t.getByRole("slider", { name: "Size of his desk" });
+      const named = () => [t.chip("desk").textContent, t.chip("desk").classList.contains("real"), t.chip("clock").textContent];
+      expect(named()).toEqual(["", true, ""]);
+      fireEvent.input(size, { target: { value: "0.5" } });
+      expect(named()).toEqual(["His desk", false, ""]);
+      // Large enough again; and it alone, on a copy too small for the rest.
+      fireEvent.input(size, { target: { value: "1.75" } });
+      wide(t, 400);
+      expect(named()).toEqual(["", true, "Clock"]);
+      wide(t, 640);
+      t.setWords({ clock: { ...CLOCK, payload: { ...CLOCK.payload, zone: "Mars/Olympus" } } });
+      expect([drawn(t), t.chip("clock").textContent]).toEqual([[], "Clock"]);
+    });
+
+    it("takes the card that is seen where two lie over one another, one inside another all the same", () => {
+      const at = (x: number, y: number, scale = 1): Place => ({ x, y, scale });
+      const z = (t: ReturnType<typeof setup>, n: WidgetName) => Number(t.chip(n).style.zIndex);
+      const sizes = { weather: { w: 10, h: 10 }, desk: { w: 20, h: 20 } };
+      const view = { work: { width: 1920, height: 1040 }, page: { height: 1080, dpr: 1, text: 1 }, icons: 0, him: null, sizes };
+      const WEATHER = { temperature: 51.3, feels_like: 47.9, high: 58.1, low: 39.2, unit: "F", code: 2, summary: "Partly cloudy", wind: 7.4,
+        wind_unit: "mph", is_day: true, observed_at: "2026-12-07T09:45-06:00" };
+      const words = { clock: CLOCK, desk: DESK, weather: { payload: WEATHER, at: 0, ttlS: 0 } };
+      const t = setup({ view, words, saved: { weather: at(35, 35), desk: at(40, 40) } });
+      // Named, the smaller is on top; drawn, his desk is painted over it.
+      expect(z(t, "weather")).toBeGreaterThan(z(t, "desk"));
+      wide(t, 700);
+      expect(drawn(t)).toEqual(["clock", "weather", "desk"]);
+      // Out past any one of its sides, there is some of it to press.
+      for (const [x, y] of [[35, 35], [35, 45], [55, 45], [45, 35], [45, 55]] as const) {
+        t.setSaved({ weather: at(x, y), desk: at(40, 40) });
+        expect(z(t, "weather"), `${x}, ${y}`).toBeLessThan(z(t, "desk"));
+      }
+      // Under his desk altogether, it could be pressed nowhere.
+      t.setSaved({ weather: at(45, 45), desk: at(40, 40) });
+      expect(z(t, "weather")).toBeGreaterThan(z(t, "desk"));
+      // Put on its far edges, and past them by what its place is rounded.
+      t.setSaved({ weather: at(50.1, 50.1), desk: at(40, 40) });
+      expect(z(t, "weather")).toBeGreaterThan(z(t, "desk"));
+      // One too small to read has its name over any drawn.
+      t.setSaved({ weather: at(35, 35, 0.5), desk: at(38, 38) });
+      expect([t.chip("weather").textContent, z(t, "weather") > z(t, "desk")]).toEqual(["Weather", true]);
+    });
+
+    it("has the cards drawn over the chips of those the scene doesn't draw", () => {
+      const saved = { clock: { x: 40, y: 40, scale: 1 }, agenda: { x: 39, y: 39, scale: 2 } };
+      const t = setup({ words: { clock: CLOCK, desk: DESK }, saved });
+      const z = (n: WidgetName) => Number(t.chip(n).style.zIndex);
+      const cards = () => Number(t.copy.querySelector<HTMLElement>(".layout-cards")!.style.zIndex);
+      // By name alone, by size, as ever, whether anything was heard for one.
+      expect(z("clock")).toBeGreaterThan(z("agenda"));
+      t.setSaved({ desk: { x: 10, y: 10, scale: 2 }, weather: { x: 12, y: 12, scale: 1 } });
+      expect(z("weather")).toBeGreaterThan(z("desk"));
+      t.setSaved(saved);
+      wide(t, 640);
+      expect(drawn(t)).toEqual(["clock", "desk"]);
+      for (const n of ["weather", "agenda", "inbox"] as const) expect(z(n), n).toBeLessThan(cards());
+      for (const n of ["clock", "desk"] as const) expect(z(n), n).toBeGreaterThanOrEqual(cards());
+      // The bigger of those under the smaller; and the clock, inside one,
+      // still where the scene paints it, under his desk.
+      expect(z("weather")).toBeGreaterThan(z("agenda"));
+      expect(z("clock")).toBeLessThan(z("desk"));
+      // One of them, dragged, is over all.
+      t.chip("agenda").dispatchEvent(pointer("pointerdown", onCopy(40, 40)));
+      expect(z("agenda")).toBeGreaterThan(z("desk"));
+      t.chip("agenda").dispatchEvent(pointer("pointerup", onCopy(40, 40)));
+    });
+
+    it("keeps the drawn clock's time while Layout is open", () => {
+      vi.useFakeTimers();
+      try {
+        const t = setup({ words: { clock: { ...CLOCK, at: performance.now() } } });
+        wide(t, 640);
+        const time = () => t.copy.querySelector(".clock-time")!.textContent;
+        expect(time()).toContain("10:00");
+        vi.advanceTimersByTime(3 * 60_000);
+        expect(time()).toContain("10:03");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("moves a card with its chip, before it is saved, and puts it back with it", () => {
+      const t = setup({ words: { clock: CLOCK }, saved: { clock: { x: 10, y: 20, scale: 1 } } });
+      wide(t, 640);
+      const left = () => t.copy.querySelector<HTMLElement>('.widget[data-widget="clock"]')!.style.left;
+      expect(left()).toBe("192px");
+      fireEvent.keyDown(t.chip("clock"), { key: "ArrowRight" });
+      expect(left()).toBe("211.2px");
+      fireEvent.click(t.getByRole("button", { name: "Put back the clock" }));
+      expect(left()).toBe("57.6px");
+    });
+
+    it("outlines him where he stands, and says so while he is there", () => {
+      const t = setup();
+      const said = () => t.queryByText("Fritz's window is outlined where he stands, with his circle's ring round him.");
+      const ring = () => t.copy.querySelector(".layout-ring");
+      expect(ring()).not.toBeNull();
+      // The study off, he stands there with no circle.
+      t.setSceneOn(false);
+      expect([ring(), said()]).toEqual([null, null]);
+      expect(t.getByText("Fritz's window is outlined where he stands.")).toBeTruthy();
+      t.setSceneOn(true);
+      expect(parseFloat(t.copy.querySelector<HTMLElement>(".layout-him")!.style.left)).toBeCloseTo((2600 * 100) / 3840);
+      expect(said()).not.toBeNull();
+      t.setView({ ...(fixture.layoutViewSample as LayoutView), him: null });
+      expect([t.copy.querySelector(".layout-him, .layout-ring"), said()]).toEqual([null, null]);
+    });
+
+    it("peeks once a press, by the mouse, the keys or a voice command, with the last change saved", () => {
+      const t = setup();
+      const press = (type: string, init: MouseEventInit, pointerType = "mouse") =>
+        peeks(t).dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, ...init }), { pointerType }));
+      fireEvent.keyDown(t.chip("clock"), { key: "ArrowRight" });
+      expect(t.asked).toHaveLength(0);
+      press("pointerdown", { button: 0 });
+      expect(t.asked, "saved first").toHaveLength(1);
+      press("click", { detail: 1 });
+      expect(t.peek).toHaveBeenCalledTimes(1);
+      press("pointerdown", { button: 2 });
+      expect(t.peek).toHaveBeenCalledTimes(1);
+      // A key held repeats; and is no click besides.
+      for (const [key, n] of [[" ", 2], ["Enter", 3]] as const) {
+        expect(fireEvent.keyDown(peeks(t), { key })).toBe(false);
+        expect(fireEvent.keyDown(peeks(t), { key, repeat: true })).toBe(false);
+        expect(t.peek).toHaveBeenCalledTimes(n);
+      }
+      expect(fireEvent.keyDown(peeks(t), { key: "Tab" })).toBe(true);
+      press("click", { detail: 0 }, "");
+      expect(t.peek).toHaveBeenCalledTimes(4);
+      // A finger's or a pen's is one as it lifts, a tap or held long.
+      for (const [way, n] of [["touch", 5], ["pen", 6]] as const) {
+        press("pointerdown", { button: 0 }, way);
+        expect(t.peek).toHaveBeenCalledTimes(n - 1);
+        press("pointerup", { button: 0 }, way);
+        press("click", { detail: 1 }, way);
+        expect(t.peek).toHaveBeenCalledTimes(n);
+      }
+      press("pointerup", { button: 0 });
+      expect(t.peek).toHaveBeenCalledTimes(6);
+    });
+
+    it("has nothing to peek at while the study scene is off, or before the settings are here", () => {
+      const t = setup({ sceneOn: false });
+      const all = () => {
+        peeks(t).dispatchEvent(Object.assign(new MouseEvent("pointerdown", { bubbles: true }), { pointerType: "mouse" }));
+        fireEvent.keyDown(peeks(t), { key: "Enter" });
+        peeks(t).click();
+      };
+      expect(waits(peeks(t))).toBe(true);
+      expect(t.getByText("There are none to see while the study scene is off.")).toBeTruthy();
+      all();
+      t.setSceneOn(true);
+      expect(waits(peeks(t))).toBe(false);
+      t.setSaved(null);
+      expect(waits(peeks(t))).toBe(true);
+      all();
+      expect(t.peek).not.toHaveBeenCalled();
+    });
   });
 
   describe("lining up, overlaps and undoing (plan 22, R27)", () => {

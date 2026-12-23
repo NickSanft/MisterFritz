@@ -14,32 +14,32 @@ const AT = { x: 40, y: 12.5, scale: 1.25 };
 describe("Settings › Layout's arithmetic", () => {
   it("sizes a chip as the scene measured its card, or by its usual size as the scene would draw it", () => {
     // 1920x1080 at 150%: a page 720 CSS pixels tall, a work area 1008 high.
-    const laptop = { work: { width: 1920, height: 1008 }, page: { height: 720, dpr: 1.5, text: 1 }, icons: 0, sizes: { desk: { w: 9.75, h: 13.5 } } };
+    const laptop = { work: { width: 1920, height: 1008 }, page: { height: 720, dpr: 1.5, text: 1 }, icons: 0, him: null, sizes: { desk: { w: 9.75, h: 13.5 } } };
     expect(sizeAt("desk", laptop)).toEqual({ w: 9.75, h: 13.5 });
     // Unmeasured: its usual pixels, as measure.ts would measure them there.
     const work = { x: 0, y: 0, width: 1920, height: 1008 };
     expect(sizeAt("clock", laptop)).toEqual(sizeOf(USUAL_PX.clock, work, 1.5, 720, 1));
     expect(sizeAt("clock", laptop)).toEqual({ w: 15.63, h: 12.05 });
     // 3840x2400 at 200%: a page 1200 tall, so the monitor's own scale is 1.25.
-    const big = { work: { width: 3840, height: 2352 }, page: { height: 1200, dpr: 2, text: 1 }, icons: 0, sizes: {} };
+    const big = { work: { width: 3840, height: 2352 }, page: { height: 1200, dpr: 2, text: 1 }, icons: 0, him: null, sizes: {} };
     expect(sizeAt("weather", big)).toEqual({ w: 17.32, h: 13.07 });
     // At a larger Text size: that much larger, as the scene draws it.
     const larger = sizeAt("weather", { ...big, page: { ...big.page, text: 1.3 } });
     expect(larger).toEqual(sizeOf(USUAL_PX.weather, { x: 0, y: 0, ...big.work }, 2, 1200, 1.3));
     expect(larger.w).toBeCloseTo(17.32 * 1.3, 1);
     // And a card not placed yet goes where the scene puts it at that size.
-    const icons = { ...big, icons: 152, page: { ...big.page, text: 1.3 } };
+    const icons = { ...big, icons: 152, him: null, page: { ...big.page, text: 1.3 } };
     expect(firstOn(icons)).toEqual(firstPlaces(3840, 152, 2, 1200, 1.3));
     expect(firstOn(icons)).not.toEqual(firstOn({ ...icons, page: big.page }));
     // No monitor known: as on a 16:10 screen 960 CSS pixels tall.
-    const none = sizeAt("desk", { work: null, page: null, icons: 0, sizes: {} });
+    const none = sizeAt("desk", { work: null, page: null, icons: 0, him: null, sizes: {} });
     expect(none.w).toBeCloseTo((USUAL_PX.desk.width / 960 / USUAL_ASPECT) * 100, 9);
     expect(none.h).toBeCloseTo((USUAL_PX.desk.height / 960) * 100, 9);
     expect(sizeAt("desk", null)).toEqual(none);
   });
 
   it("has a card where the scene draws it, and leaves one put there where it is", () => {
-    const view = { work: { width: 1920, height: 1032 }, page: { height: 1080, dpr: 1, text: 1.3 }, icons: 0, sizes: { desk: { w: 22.85, h: 20.1 } } };
+    const view = { work: { width: 1920, height: 1032 }, page: { height: 1080, dpr: 1, text: 1.3 }, icons: 0, him: null, sizes: { desk: { w: 22.85, h: 20.1 } } };
     const edge = { x: 82.4, y: 74.2, scale: 1 };
     expect(drawnAt("desk", edge, view)).toEqual({ x: 77.1, y: 66.5, scale: 1 });
     expect(drawnAt("desk", edge, { ...view, page: { ...view.page, text: 1 } })).toEqual(edge);
@@ -62,7 +62,7 @@ describe("Settings › Layout's arithmetic", () => {
   });
 
   it("keeps a card on the screen by the larger of its size and its usual one", () => {
-    const big = { work: { width: 3840, height: 2352 }, page: { height: 1200, dpr: 2, text: 1 }, icons: 0, sizes: { clock: { w: 30, h: 2 } } };
+    const big = { work: { width: 3840, height: 2352 }, page: { height: 1200, dpr: 2, text: 1 }, icons: 0, him: null, sizes: { clock: { w: 30, h: 2 } } };
     // The clock measured wide and short: its width as measured, its height its usual.
     const usual = sizeAt("clock", { ...big, sizes: {} });
     expect(roomOf("clock", big)).toEqual({ w: 30, h: usual.h });
@@ -195,7 +195,7 @@ describe("Settings › Layout's arithmetic", () => {
 
   it("keeps the first places' gap between cards", () => {
     // Eight CSS pixels at the monitor's 1.25 and its 200%, on 3840 by 2352.
-    const view = { work: { width: 3840, height: 2352 }, page: { height: 1200, dpr: 2, text: 1 }, icons: 0, sizes: {} };
+    const view = { work: { width: 3840, height: 2352 }, page: { height: 1200, dpr: 2, text: 1 }, icons: 0, him: null, sizes: {} };
     expect(gapOn(view).x).toBeCloseTo((8 * 1.25 * 2 * 100) / 3840, 9);
     expect(gapOn(view).y).toBeCloseTo((8 * 1.25 * 2 * 100) / 2352, 9);
     expect(gapOn({ ...view, page: { ...view.page, text: 1.3 } }).x).toBeCloseTo((8 * 1.25 * 1.3 * 2 * 100) / 3840, 9);
@@ -204,7 +204,7 @@ describe("Settings › Layout's arithmetic", () => {
 
   describe("puts a dragged card on a line", () => {
     const size = { w: 10, h: 20 };
-    const on = { icons: 0, gap: { x: 1, y: 2 }, near: { x: 1.5, y: 1.5 } };
+    const on = { icons: 0, him: null, gap: { x: 1, y: 2 }, near: { x: 1.5, y: 1.5 } };
     const other = { left: 50, top: 40, width: 15, height: 25 };
     const to = (x: number, y: number, more: Partial<typeof on> = {}, others = [other], scale = 1) => snapped({ x, y, scale }, size, size, others, { ...on, ...more });
 
@@ -226,7 +226,7 @@ describe("Settings › Layout's arithmetic", () => {
     });
 
     it("the icons' band, with a gap, while there is one", () => {
-      expect(to(9, 5, { icons: 7 })).toEqual({ place: { x: 8, y: 5, scale: 1 }, lines: { x: 8, y: null } });
+      expect(to(9, 5, { icons: 7, him: null })).toEqual({ place: { x: 8, y: 5, scale: 1 }, lines: { x: 8, y: null } });
       expect(to(2, 5).lines.x).toBeNull();
     });
 

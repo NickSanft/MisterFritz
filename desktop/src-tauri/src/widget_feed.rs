@@ -11,9 +11,10 @@
 //! once Google is off or the desk is someone else's.
 //!
 //! Settings › Layout says how each card stands (plan 22, R25): which the
-//! brain feeds this desk, and when each was last heard, never what any of
-//! them says (`states`; `widget:states`, to Settings alone, as either
-//! changes).
+//! brain feeds this desk, and when each was last heard, with none of their
+//! words (`states`; `widget:states`, to Settings alone, as either changes).
+//! It asks for those apart, by `widgets_now` too, to draw its small copy of
+//! the cards (R27).
 //!
 //! The study circle reads only whether each is fresh (its threads are lit
 //! while it is); the widgets' cards read the payloads. Only the

@@ -975,6 +975,47 @@ input {
   user-select: none;
 }
 
+/* One whose card is drawn under it is its edge alone. */
+.layout-chip.real {
+  background: none;
+}
+
+/* The study's cards, on a page of its own size drawn small
+   (LayoutScene.tsx). */
+.layout-cards {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+/* Fritz where he stands: his window, over the cards and their chips as on the
+   desktop, and his circle's ring round his core, under them as in the study. */
+.layout-him,
+.layout-ring {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--text-mid);
+  pointer-events: none;
+}
+
+.layout-him {
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-style: dotted;
+  color: var(--text-mid);
+  font-size: var(--t-xs);
+}
+
+.layout-ring {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
 /* The chosen card: a border in the text's own colour, which stands out
    from the others in every theme, mood and accent, and bold words. */
 .layout-chip.chosen {

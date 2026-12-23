@@ -22,6 +22,10 @@
 //! pixels from the monitor's corner, rounded outward, its scale in it, so
 //! Fritz can hop to it without the shell working out the layout again. A
 //! card's place changes no size, so Settings isn't told of it.
+//!
+//! Where Fritz himself stands there is in the view too (plan 22, R27), so
+//! the copy shows the cards beside him and his circle: his window, and his
+//! core, as the study scene's watch finds them (`he_stands`).
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -85,6 +89,28 @@ pub struct Page {
     pub text: f64,
 }
 
+/// Fritz on the primary monitor, in physical pixels from its work area's
+/// corner: his window, and his core, the middle of his circle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Him {
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+    pub x: i32,
+    pub y: i32,
+}
+
+/// Fritz on `monitor`, for his window at `at`: there only if his core is, as
+/// the study scene has it. Pure.
+fn him_on(monitor: &workerw::Monitor, at: Option<Bounds>) -> Option<Him> {
+    let at = at?;
+    crate::wallpaper::fritz_on(monitor.bounds, Some(at), true)?;
+    let (x, y) = crate::wallpaper::core_of(at);
+    let (left, top) = (monitor.work.left, monitor.work.top);
+    Some(Him { left: at.left - left, top: at.top - top, width: at.width(), height: at.height(), x: x - left, y: y - top })
+}
+
 /// What Settings › Layout shows.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct View {
@@ -99,6 +125,8 @@ pub struct View {
     /// The cards the scene draws, as it last measured them; none before it
     /// has (a card not drawn yet has none either).
     pub sizes: Sizes,
+    /// Fritz, where he stands; null while he is hidden, or elsewhere.
+    pub him: Option<Him>,
 }
 
 /// The screen a report's sizes were measured on, as its page had it: the
@@ -133,9 +161,28 @@ struct Kept {
     reports: BTreeMap<String, Report>,
     n: u64,
     told: Option<View>,
+    /// His window on the screen while he is shown.
+    him: Option<Bounds>,
 }
 
-static KEPT: Mutex<Kept> = Mutex::new(Kept { reports: BTreeMap::new(), n: 0, told: None });
+impl Kept {
+    const NONE: Kept = Kept { reports: BTreeMap::new(), n: 0, told: None, him: None };
+
+    /// The view on `screens`; `tell` hears it if Settings doesn't have it.
+    fn say(&mut self, screens: Screens, tell: impl FnOnce(&View)) {
+        let now = view_of(&self.reports, screens, self.him);
+        if self.told.as_ref() != Some(&now) {
+            tell(&now);
+            self.told = Some(now);
+        }
+    }
+}
+
+/// Windows' monitors, how much of the primary the icons take, and the size
+/// of text.
+type Screens<'a> = (&'a [workerw::Monitor], i32, Text);
+
+static KEPT: Mutex<Kept> = Mutex::new(Kept::NONE);
 
 fn kept() -> MutexGuard<'static, Kept> {
     KEPT.lock().unwrap_or_else(PoisonError::into_inner)
@@ -216,14 +263,20 @@ pub fn fits(on: (Work, Page), now: (Work, Page)) -> bool {
 /// screen changed, or before the study scene was turned off and the
 /// primary changed) is none of its, since a size is a share of the screen
 /// it was measured on. `icons` wide, the desktop's icons there; text as
-/// `text` has it. Pure.
-fn view_of(reports: &BTreeMap<String, Report>, monitors: &[workerw::Monitor], icons: i32, text: Text) -> View {
+/// `text` has it; his window at `him`. Pure.
+fn view_of(reports: &BTreeMap<String, Report>, (monitors, icons, text): Screens, him: Option<Bounds>) -> View {
     let primary = primary_of(monitors, text);
     let sizes = primary
         .and_then(|now| reports.values().filter(|r| fits(r.on, now)).max_by_key(|r| r.n))
         .map(|r| r.sizes.clone())
         .unwrap_or_default();
-    View { work: primary.map(|p| p.0), page: primary.map(|p| p.1), icons: if primary.is_some() { icons } else { 0 }, sizes }
+    View {
+        work: primary.map(|p| p.0),
+        page: primary.map(|p| p.1),
+        icons: if primary.is_some() { icons } else { 0 },
+        sizes,
+        him: primary.and(primary_monitor(monitors)).and_then(|m| him_on(m, him)),
+    }
 }
 
 /// Keep page `label`'s newest report, checked, measured on `on`; if what
@@ -236,7 +289,7 @@ pub fn keep_on(
     sizes: Sizes,
     rects: Rects,
     on: Measured,
-    (monitors, icons, text): (&[workerw::Monitor], i32, Text),
+    screens: Screens,
     tell: impl FnOnce(&View),
 ) -> Result<bool, String> {
     if let Some(why) = sizes_problem(&sizes).or_else(|| rects_problem(&rects, &sizes)) {
@@ -254,12 +307,28 @@ pub fn keep_on(
             k.reports.remove(&l);
         }
     }
-    let now = view_of(&k.reports, monitors, icons, text);
-    if k.told.as_ref() != Some(&now) {
-        tell(&now);
-        k.told = Some(now);
-    }
+    k.say(screens, tell);
     Ok(resized)
+}
+
+/// Where his window is on the screen, or none while he isn't shown, at each
+/// of the study scene's ticks; `tell` hears the view if that changed what
+/// Settings shows. Before Settings has asked for one, its own look will
+/// have him.
+pub fn he_stands(at: Option<Bounds>, tell: impl FnOnce(&View)) {
+    if kept().him == at {
+        return;
+    }
+    let (monitors, icons, text) = screens();
+    he_stands_on(at, (&monitors, icons, text), tell);
+}
+
+fn he_stands_on(at: Option<Bounds>, screens: Screens, tell: impl FnOnce(&View)) {
+    let mut k = kept();
+    k.him = at;
+    if k.told.is_some() {
+        k.say(screens, tell);
+    }
 }
 
 /// Windows' monitors now, how much of the primary the icons take, and the
@@ -339,7 +408,7 @@ pub fn card_now(label: &str, name: &str, origin: (i32, i32), primary: workerw::M
 pub fn look() -> View {
     let (monitors, icons, text) = screens();
     let mut k = kept();
-    let now = view_of(&k.reports, &monitors, icons, text);
+    let now = view_of(&k.reports, (&monitors, icons, text), k.him);
     k.told = Some(now.clone());
     now
 }
@@ -414,7 +483,7 @@ mod tests {
     #[test]
     fn the_newest_report_is_kept_and_told_when_it_changes() {
         let _one = serial();
-        *kept() = Kept { reports: BTreeMap::new(), n: 0, told: None };
+        *kept() = Kept::NONE;
         let one = [monitor(0, 1032, 96, true)];
         let two = [monitor(0, 1032, 96, false), monitor(1920, 1040, 144, true)];
         let mut heard: Vec<View> = Vec::new();
@@ -451,7 +520,7 @@ mod tests {
         assert_eq!((heard.len(), heard.last().unwrap().icons), (5, 114));
         // What Settings asked for is what it has: on these monitors, the
         // first page's report is shown, and a report saying so isn't told.
-        let looked = view_of(&kept().reports, &one, 0, PLAIN);
+        let looked = view_of(&kept().reports, (&one, 0, PLAIN), None);
         kept().told = Some(looked.clone());
         assert_eq!(looked.sizes, sizes(&[("clock", 9.0, 9.0)]));
         keep_on("wallpaper-0-1", sizes(&[("clock", 9.0, 9.0)]), Rects::new(), on(&one[0]), (&one, 0, PLAIN), |_| panic!("what Settings has, told")).unwrap();
@@ -526,7 +595,7 @@ mod tests {
     #[test]
     fn a_place_is_kept_and_tells_settings_nothing() {
         let _one = serial();
-        *kept() = Kept { reports: BTreeMap::new(), n: 0, told: None };
+        *kept() = Kept::NONE;
         let one = [monitor(0, 1032, 96, true)];
         let a = sizes(&[("clock", 4.0, 7.0)]);
         let mut heard = 0;
@@ -625,15 +694,15 @@ mod tests {
         let other_area = [monitor(0, 1040, 96, true)];
         let a = sizes(&[("clock", 4.0, 7.0)]);
         let kept_one = reports(&[("p", &a, on(&one[0]), 1)]);
-        assert_eq!(view_of(&kept_one, &one, 0, PLAIN).sizes, a);
-        assert!(view_of(&kept_one, &other_dpi, 0, PLAIN).sizes.is_empty());
-        assert!(view_of(&kept_one, &other_area, 0, PLAIN).sizes.is_empty());
-        assert!(view_of(&kept_one, &[], 0, PLAIN).sizes.is_empty(), "no monitor");
+        assert_eq!(view_of(&kept_one, (&one, 0, PLAIN), None).sizes, a);
+        assert!(view_of(&kept_one, (&other_dpi, 0, PLAIN), None).sizes.is_empty());
+        assert!(view_of(&kept_one, (&other_area, 0, PLAIN), None).sizes.is_empty());
+        assert!(view_of(&kept_one, (&[], 0, PLAIN), None).sizes.is_empty(), "no monitor");
         // Measured before the text changed: a card's size no more.
         for text in [Text { windows: 1.0, ours: 1.15 }, Text { windows: 1.5, ours: 1.0 }] {
-            assert!(view_of(&kept_one, &one, 0, text).sizes.is_empty(), "{text:?}");
+            assert!(view_of(&kept_one, (&one, 0, text), None).sizes.is_empty(), "{text:?}");
         }
-        assert_eq!((view_of(&kept_one, &one, 76, PLAIN).icons, view_of(&kept_one, &[], 76, PLAIN).icons), (76, 0));
+        assert_eq!((view_of(&kept_one, (&one, 76, PLAIN), None).icons, view_of(&kept_one, (&[], 76, PLAIN), None).icons), (76, 0));
         // 1366x768 at 125%: the page is 614 CSS pixels tall, not 614.4.
         let small = workerw::Monitor {
             bounds: Bounds { left: 0, top: 0, right: 1366, bottom: 768 },
@@ -642,17 +711,17 @@ mod tests {
             primary: true,
         };
         let rounded = Measured { width: 1366, height: 728, page_height: 614.0, dpr: 1.25, text: 1.0 };
-        assert_eq!(view_of(&reports(&[("p", &a, rounded, 1)]), &[small], 0, PLAIN).sizes, a);
+        assert_eq!(view_of(&reports(&[("p", &a, rounded, 1)]), (&[small], 0, PLAIN), None).sizes, a);
         let far = Measured { page_height: 612.0, ..rounded };
-        assert!(view_of(&reports(&[("p", &a, far, 1)]), &[small], 0, PLAIN).sizes.is_empty());
+        assert!(view_of(&reports(&[("p", &a, far, 1)]), (&[small], 0, PLAIN), None).sizes.is_empty());
         let scaled = Measured { dpr: 1.5, ..rounded };
-        assert!(view_of(&reports(&[("p", &a, scaled, 1)]), &[small], 0, PLAIN).sizes.is_empty());
+        assert!(view_of(&reports(&[("p", &a, scaled, 1)]), (&[small], 0, PLAIN), None).sizes.is_empty());
         // Of two reports measured on the primary, the newer.
         let b = sizes(&[("desk", 9.0, 9.0)]);
         let two = reports(&[("p", &a, on(&one[0]), 1), ("q", &b, on(&one[0]), 2)]);
-        assert_eq!(view_of(&two, &one, 0, PLAIN).sizes, b);
+        assert_eq!(view_of(&two, (&one, 0, PLAIN), None).sizes, b);
         let two = reports(&[("p", &a, on(&one[0]), 2), ("q", &b, on(&one[0]), 1)]);
-        assert_eq!(view_of(&two, &one, 0, PLAIN).sizes, a);
+        assert_eq!(view_of(&two, (&one, 0, PLAIN), None).sizes, a);
     }
 
     #[test]
@@ -690,8 +759,59 @@ mod tests {
         // fewer; the setting's is the page's own to draw its cards by.
         let (_, page) = primary_of(&[monitor(0, 1040, 96, true)], Text { windows: 2.25, ours: 1.3 }).unwrap();
         assert_eq!(page, Page { height: 480.0, dpr: 2.25, text: 1.3 });
-        let none = view_of(&BTreeMap::new(), &[], 0, PLAIN);
+        let none = view_of(&BTreeMap::new(), (&[], 0, PLAIN), None);
         assert_eq!((none.work, none.page), (None, None));
+    }
+
+    /// Fritz is where he stands on the primary's work area, wherever that
+    /// begins; nowhere while his core is on another monitor, or he is
+    /// hidden.
+    #[test]
+    fn he_is_on_the_copy_where_he_stands() {
+        let m = workerw::Monitor { work: Bounds { left: 1980, top: 40, right: 3840, bottom: 1080 }, ..monitor(1920, 1080, 96, true) };
+        let at = Bounds { left: 3000, top: 300, right: 3480, bottom: 940 };
+        let (x, y) = crate::wallpaper::core_of(at);
+        let him = him_on(&m, Some(at)).unwrap();
+        assert_eq!(him, Him { left: 1020, top: 260, width: 480, height: 640, x: x - 1980, y: y - 40 });
+        assert_eq!((him.x, him.y > him.height / 2), (1260, true), "his middle, below his window's");
+        // Part of him is past its left edge, and the taskbar's: still there.
+        assert_eq!(him_on(&m, Some(Bounds { left: 1700, right: 2180, ..at })).map(|h| h.left), Some(-280));
+        assert_eq!(him_on(&m, Some(Bounds { left: 1600, right: 2080, ..at })), None, "his core on the one beside it");
+        assert_eq!(him_on(&m, None), None);
+        let two = [monitor(0, 1032, 96, false), m];
+        assert_eq!(view_of(&BTreeMap::new(), (&two, 0, PLAIN), Some(at)).him, Some(him));
+        assert_eq!(view_of(&BTreeMap::new(), (&[], 0, PLAIN), Some(at)).him, None, "no monitor");
+    }
+
+    /// Settings hears of him as he comes, goes or moves, once it has asked;
+    /// not of a move that leaves what it shows as it was.
+    #[test]
+    fn settings_hears_where_he_stands() {
+        let _one = serial();
+        *kept() = Kept::NONE;
+        let m = [monitor(0, 1032, 96, true)];
+        let at = Bounds { left: 1000, top: 300, right: 1480, bottom: 940 };
+        let heard = std::cell::RefCell::new(Vec::new());
+        let stands = |at| he_stands_on(at, (&m, 0, PLAIN), |v| heard.borrow_mut().push(v.him.map(|h| h.left)));
+        stands(Some(at));
+        assert!(heard.borrow().is_empty(), "nothing asked yet");
+        assert_eq!(kept().him, Some(at));
+        kept().told = Some(view_of(&BTreeMap::new(), (&m, 0, PLAIN), Some(at)));
+        stands(Some(at));
+        stands(Some(Bounds { left: 1100, right: 1580, ..at }));
+        stands(Some(Bounds { left: 2100, right: 2580, ..at }));
+        stands(Some(Bounds { left: 2200, right: 2680, ..at }));
+        stands(None);
+        stands(Some(at));
+        assert_eq!(*heard.borrow(), [Some(1100), None, Some(1000)], "off the primary is as good as gone");
+        // Asked at its ticks, where he is shown, by the scene's watch alone;
+        // told to Settings alone.
+        let watch = include_str!("wallpaper.rs").replace("\r\n", "\n");
+        assert!(watch.contains("    let here = status.open && !status.parked;\n"));
+        assert!(watch.contains(
+            "    if ticked {\n        crate::widget_layout::he_stands(standing.filter(|_| here), |view| {\n            let _ = app.emit_to(crate::CONTROL_LABEL, crate::widget_layout::SIZES_EVENT, view);"
+        ));
+        *kept() = Kept::NONE;
     }
 
     /// The view's keys are the page's (src/control/api.ts reads the
@@ -706,11 +826,12 @@ mod tests {
             page: Some(Page { height: 1200.0, dpr: 2.0, text: 1.0 }),
             icons: 152,
             sizes: sizes(&[("clock", 4.5, 8.25), ("desk", 9.75, 13.5)]),
+            him: Some(Him { left: 2600, top: 1000, width: 960, height: 1280, x: 3080, y: 1736 }),
         };
         assert_eq!(&serde_json::to_value(&view).unwrap(), sample);
         assert_eq!(
-            serde_json::to_value(View { work: None, page: None, icons: 0, sizes: BTreeMap::new() }).unwrap(),
-            json!({"work": null, "page": null, "icons": 0, "sizes": {}})
+            serde_json::to_value(View { work: None, page: None, icons: 0, sizes: BTreeMap::new(), him: None }).unwrap(),
+            json!({"work": null, "page": null, "icons": 0, "sizes": {}, "him": null})
         );
     }
 }

@@ -1,5 +1,5 @@
 //! The tray: Ask Fritz…, Never mind, Show / Hide Fritz, Arrange / Lock,
-//! Microphone off, Quiet for an hour, Quiet until I say, Appearance ▸, Update
+//! Move his cards… (Settings › Layout), Microphone off, Quiet for an hour, Quiet until I say, Appearance ▸, Update
 //! to a newer version… (while there is one), Settings, Fritz's logs, Quit.
 //! Microphone off (push-to-talk muted, plan 22, R15) is a check item built
 //! once and held, as Ask Fritz… is; its tick follows `audio.muted`. So are
@@ -54,6 +54,8 @@ const ASK_LABEL: &str = "Ask Fritz…";
 const SHOW: &str = "show";
 const HIDE: &str = "hide";
 const ARRANGE: &str = "arrange";
+const CARDS: &str = "cards";
+const CARDS_LABEL: &str = "Move his cards…";
 const NEVER_MIND: &str = "never_mind";
 const NEVER_MIND_LABEL: &str = "Never mind";
 const SAID: &str = "said";
@@ -552,6 +554,16 @@ struct Mute {
     item: CheckMenuItem<Wry>,
 }
 
+/// Move his cards…, beside Arrange Fritz… (plan 22, R27): built once and
+/// held by every rebuilt menu, as Ask Fritz… is.
+struct Cards {
+    item: MenuItem<Wry>,
+}
+
+fn build_cards(app: &AppHandle) -> tauri::Result<Cards> {
+    Ok(Cards { item: MenuItemBuilder::with_id(CARDS, CARDS_LABEL).build(app)? })
+}
+
 fn build_mute(app: &AppHandle) -> tauri::Result<Mute> {
     Ok(Mute {
         item: CheckMenuItemBuilder::with_id(MUTE, MUTE_LABEL)
@@ -703,7 +715,10 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     if let Some((id, label)) = arrange {
         m = m.text(id, with_key(label, "arrange"));
     }
-    // The held Microphone off, never built here.
+    // The held Move his cards…, then Microphone off, never built here.
+    if let Some(cards) = app.try_state::<Cards>() {
+        m = m.item(&cards.item);
+    }
     if let Some(mute) = app.try_state::<Mute>() {
         m = m.item(&mute.item);
     }
@@ -734,6 +749,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     app.manage(build_picture(app)?);
     let h = app.clone();
     std::thread::spawn(move || picture_kept(&h, crate::pictures::last().is_some()));
+    app.manage(build_cards(app)?);
     app.manage(build_mute(app)?);
     app.manage(build_quiet(app)?);
     app.manage(build_look(app)?);
@@ -870,6 +886,10 @@ fn on_menu_item(app: &AppHandle, id: &str) {
             });
             return;
         }
+        CARDS => {
+            crate::show_control_at(app, "layout");
+            return;
+        }
         // The other of what its tick showed, which is the setting; the tick
         // is put back where the setting says once it has changed. Nothing
         // else in the menu follows it: no rebuild.
@@ -933,7 +953,7 @@ fn on_menu_item(app: &AppHandle, id: &str) {
 mod tests {
     use super::{
         adrift, again, appearance, appearance_change, down, follows, host_title, items, link_title, marked, out_since,
-        reach, restarts, tip, Reach, ACCENTS, ADRIFT_AFTER, ARRANGE, DOT, RING, ASK, ASK_LABEL, BRAIN, BRAIN_LABEL, HIDE, LIGHT, LINK, LOGS, MOODS, MOTIONS, MUTE, MUTE_LABEL, QUIET_HOUR, QUIET_HOUR_LABEL, QUIET_SAID, QUIET_SAID_LABEL,
+        reach, restarts, tip, Reach, ACCENTS, ADRIFT_AFTER, ARRANGE, DOT, RING, ASK, ASK_LABEL, BRAIN, BRAIN_LABEL, CARDS, CARDS_LABEL, HIDE, LIGHT, LINK, LOGS, MOODS, MOTIONS, MUTE, MUTE_LABEL, QUIET_HOUR, QUIET_HOUR_LABEL, QUIET_SAID, QUIET_SAID_LABEL,
         NEVER_MIND, NEVER_MIND_LABEL, PICTURE, PICTURE_LABEL, QUIT, RECONNECT, RECONNECT_LABEL, RESTART_LABEL, SAID,
         SAID_LABEL, SETTINGS, SHOW, TRAY_ID, UPDATE,
     };
@@ -1067,7 +1087,7 @@ mod tests {
     /// another item, or another's for one of them.
     #[test]
     fn every_menu_id_is_unique() {
-        let mut ids: Vec<&str> = vec![ASK, SHOW, HIDE, ARRANGE, TRAY_LOCK_ID, NEVER_MIND, SAID, PICTURE, MUTE, QUIET_HOUR, QUIET_SAID, UPDATE, SETTINGS, LOGS, QUIT, TRAY_ID];
+        let mut ids: Vec<&str> = vec![ASK, SHOW, HIDE, ARRANGE, TRAY_LOCK_ID, CARDS, NEVER_MIND, SAID, PICTURE, MUTE, QUIET_HOUR, QUIET_SAID, UPDATE, SETTINGS, LOGS, QUIT, TRAY_ID];
         ids.extend(appearance(&Theme::default()).iter().flatten().map(|i| i.id));
         let n = ids.len();
         ids.sort_unstable();
@@ -1538,6 +1558,29 @@ mod tests {
         assert_eq!((RECONNECT_LABEL, RESTART_LABEL, BRAIN_LABEL), ("Reconnect", "Restart his brain", "Settings › Brain…"));
         assert_eq!((LINK, RECONNECT, BRAIN), ("link", "reconnect", "brain"));
         assert!(super::closes_wait(RECONNECT) && super::closes_wait(BRAIN));
+    }
+
+    /// Move his cards… is built once, held after Show / Hide and Arrange and
+    /// before Microphone off, and opens Settings › Layout.
+    #[test]
+    fn his_cards_are_moved_from_beside_arrange() {
+        let src = include_str!("tray.rs").replace("\r\n", "\n");
+        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        let body = |sig: &str| {
+            let at = code.find(sig).unwrap_or_else(|| panic!("no {sig}"));
+            &code[at..at + code[at..].find("\n}\n").unwrap()]
+        };
+        assert_eq!(code.matches("with_id(CARDS").count(), 1);
+        assert_eq!(code.matches("build_cards(").count(), 2, "its definition, and the one call, in build");
+        let build = body("pub fn build(");
+        assert!(build.find("app.manage(build_cards(app)?);").unwrap() < build.find("let held = menu(app)?;").unwrap());
+        let menu = body("fn menu(");
+        let held = menu.find("m = m.item(&cards.item);").expect("held, appended");
+        assert!(held > menu.find("m = m.text(id, with_key(label, \"arrange\"));").unwrap(), "after Arrange");
+        assert!(held < menu.find("m = m.item(&mute.item);").unwrap(), "before Microphone off");
+        assert!(body("fn on_menu_item(").contains("        CARDS => {\n            crate::show_control_at(app, \"layout\");\n            return;\n        }"));
+        assert!(super::closes_wait(CARDS));
+        assert_eq!(CARDS_LABEL, "Move his cards…");
     }
 
     /// Microphone off is built once, at the tray's build, ticked as the

@@ -10,7 +10,10 @@
  * card's, unless Alt is held; cards that lie over one another are marked,
  * and named under the copy. Undo (or Ctrl+Z in the section) takes back the
  * last change, a whole drag or a run of keys at a time, and Back to how
- * they were all of them (plan 22, R27). A change shows here at once and is saved a
+ * they were all of them (plan 22, R27). The copy draws the cards as the
+ * study does, words and all, where there is room to read one's title, and
+ * Fritz where he stands (LayoutScene.tsx); Peek puts Settings out of sight
+ * while it is held. A change shows here at once and is saved a
  * moment after the last, or at once when a drag or a slider is let go of
  * or a card put back (`place_widget`, `unplace_widget`), one save at a
  * time, in the order made; the scene moves the card when it hears the
@@ -42,15 +45,19 @@
  * agenda's and the inbox's at their tallest); the lines, the marks and the
  * undoing; none of her widgets or her dock's orientation.
  */
-import { createMemo, createRenderEffect, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
+import { createMemo, createRenderEffect, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { isWidgetPayload, type ClockPayload } from "../../shared/protocol";
+import { clockText, type ClockFormat } from "../../wallpaper/widgets/text";
 import { MIN_SCALE, WIDGETS, placeOf, type Place, type WidgetName } from "../../wallpaper/widgets/layout";
-import type { CardStates, LayoutView } from "../api";
+import type { CardStates, CardWords, LayoutView } from "../api";
 import { CARD_NAMES, cardsLine, type HisBrain } from "../cardStates";
 import { Act, Row, Section } from "../layout";
 import {
   SNAP_PX, USUAL_ASPECT, chipBox, dragged, drawnAt, firstOn, fitScale, gapOn, iconsOn, kept, nudged, overlaps, percentAt, reach, roomOf,
   sameOwn, samePlace, scaled, sizeAt, snapped, stepOf, type Lines, type Step,
 } from "../layoutEdit";
+
+import { CardsOnCopy, HimOnCopy, himOn, readable, smallBy } from "./LayoutScene";
 
 /** How long after the last change it is saved (Lorraine's wait). */
 export const SAVE_AFTER_MS = 60;
@@ -72,9 +79,11 @@ export const RUN_MS = 1000;
 /** How many changes Undo goes back. */
 export const UNDO_MAX = 100;
 
-/** The copy's height at most, in CSS pixels, so a tall monitor's copy
- * leaves room for the rows below it. */
-const COPY_MAX_PX = 300;
+/** The copy's height at most, in CSS pixels and in percent of the window's
+ * height, so the window as it first opens has it whole, with a word of what
+ * is below it. */
+const COPY_MAX_PX = 400;
+const COPY_MAX_VH = 58;
 
 /** Each card in a sentence. */
 export const THE: Readonly<Record<WidgetName, string>> = {
@@ -109,6 +118,12 @@ export interface LayoutProps {
   sceneOn: boolean | null;
   /** How the cards stand; null until the shell has said. */
   states: CardStates | null;
+  /** What the cards say, those heard. */
+  words: CardWords;
+  /** The key that opens Ask Fritz, as his desk's empty card names it. */
+  askKey: string | null;
+  /** How the owner writes the time. */
+  format: ClockFormat;
   /** Whether he has his brain; null until the shell has said. */
   online: boolean | null;
   /** What is known of a brain Fritz runs, for what the cards want. */
@@ -118,6 +133,8 @@ export interface LayoutProps {
   place: (name: WidgetName, p: Place, sized: boolean) => Promise<boolean>;
   /** Put a card back: whether it was. */
   reset: (name: WidgetName) => Promise<boolean>;
+  /** Put Settings out of sight while the button is held. */
+  peek: () => void;
 }
 
 /** A change not saved yet: a place, or null for Put back; `n` tells a
@@ -521,16 +538,32 @@ export function Layout(props: LayoutProps): JSX.Element {
     return shown.filter(([n, b]) => shown.some(([m, c]) => m !== n && overlaps(b, c))).map(([n]) => n);
   });
 
-  /** Each chip's place in the stack: one showing less of itself on the
-   * copy over one showing more, so a chip inside another, or mostly past
-   * an edge, can still be pressed; the one being dragged over all. */
+  /** What shows on the copy of a chip. */
+  const shownOf = (name: WidgetName) => {
+    const b = boxOf(name);
+    const [right, bottom] = [Math.min(100, b.left + b.width), Math.min(100, b.top + b.height)];
+    return { left: b.left, top: b.top, right, bottom, area: (right - b.left) * (bottom - b.top) };
+  };
+  /** Each chip's place in the stack, from 1. While the copy draws cards,
+   * the chips where the scene draws nothing are under them all. Over those,
+   * the cards drawn, as the scene paints them (WIDGETS' order), so a press
+   * takes the one that is seen. Over them, one showing less of itself over
+   * one showing more, so a chip inside another, or mostly past an edge, can
+   * still be pressed; the one being dragged over all. */
   const layer = (name: WidgetName): number => {
     if (dragging() === name) return WIDGETS.length + 1;
-    const shown = (n: WidgetName) => {
-      const b = boxOf(n);
-      return Math.min(b.width, 100 - b.left) * Math.min(b.height, 100 - b.top);
-    };
-    return 1 + WIDGETS.filter((n) => n !== name && shown(n) > shown(name)).length;
+    const at = WIDGETS.map((n, i) => {
+      const a = shownOf(n);
+      if (undrawn(n)) return -20_000 - a.area;
+      // A place is kept to a tenth of a percent, so one put on another's
+      // far edge may be past it by half that.
+      const inside = WIDGETS.filter((m) => m !== n && !undrawn(m)).map(shownOf)
+        .some((b) => a.left >= b.left - 0.1 && a.top >= b.top - 0.1 && a.right <= b.right + 0.1 && a.bottom <= b.bottom + 0.1);
+      // The scene's order, under any size: none is over 100 by 100.
+      return real(n) && !inside ? i - WIDGETS.length - 10_000 : -a.area;
+    });
+    const mine = at[WIDGETS.indexOf(name)]!;
+    return 1 + at.filter((other) => other < mine).length;
   };
 
   // How the cards stand, as their states come, the link changes, and the
@@ -541,6 +574,45 @@ export function Layout(props: LayoutProps): JSX.Element {
   const standing = () => {
     clock();
     return props.sceneOn === true ? cardsLine(props.states, props.online, performance.now(), props.his) : null;
+  };
+
+  // The cards themselves, small, on a copy with the room to read them.
+  const [across, setAcross] = createSignal(0);
+  onMount(() => {
+    if (!copy || typeof ResizeObserver !== "function") return;
+    const el = copy;
+    const sized = new ResizeObserver(() => setAcross(el.clientWidth));
+    sized.observe(el);
+    onCleanup(() => sized.disconnect());
+  });
+  const by = createMemo(() => smallBy(props.view, across()));
+  const places = createMemo(() => {
+    const out: Partial<Record<WidgetName, Place>> = {};
+    for (const name of WIDGETS) out[name] = own(name) ?? undefined;
+    return out;
+  });
+  /** Whether there is something for the scene to draw on a card. A clock
+   * whose zone this browser doesn't know has no card there either. */
+  const says = (name: WidgetName): boolean => {
+    const p = props.words[name]?.payload;
+    return isWidgetPayload(name, p) && (name !== "clock" || clockText(p as ClockPayload, 0, props.format) !== null);
+  };
+  /** Whether the copy draws a card itself, its words and all, under a chip
+   * that needs no name then: one the scene draws, large enough here for its
+   * title to be read. */
+  const real = (name: WidgetName): boolean =>
+    props.sceneOn === true && readable(props.view, by(), placeNow(name).scale) && says(name);
+  /** Whether a chip stands, on a copy that draws cards, for one the scene
+   * doesn't draw. */
+  const undrawn = (name: WidgetName): boolean => WIDGETS.some(real) && !says(name);
+
+  /** Whether there is a study to look at. */
+  const seen = () => !off() && props.sceneOn !== false;
+  const peek = (): void => {
+    if (!seen()) return;
+    // As it is here: the scene moves a card once it is saved.
+    saveNow();
+    props.peek();
   };
 
   const now = () => placeNow(chosen());
@@ -585,10 +657,29 @@ export function Layout(props: LayoutProps): JSX.Element {
           role="group"
           aria-label="Your main screen, less the taskbar"
           ref={copy}
-          style={{ "aspect-ratio": String(aspect()), width: `min(100%, ${Math.round(COPY_MAX_PX * aspect())}px)` }}
+          style={{
+            "aspect-ratio": String(aspect()),
+            width: `min(100%, ${Math.round(COPY_MAX_PX * aspect())}px, ${Math.round(COPY_MAX_VH * aspect())}vh)`,
+          }}
         >
           <Show when={iconsOn(props.view)}>
             {(wide) => <div class="layout-icons" aria-hidden="true" style={{ width: `${wide()}%` }} />}
+          </Show>
+          <HimOnCopy view={props.view} ring={props.sceneOn === true} />
+          <Show when={WIDGETS.some(real) && by()}>
+            {(small) => (
+              <CardsOnCopy
+                view={props.view!}
+                by={small()}
+                layer={1 + WIDGETS.filter(undrawn).length}
+                places={places()}
+                words={props.words}
+                online={props.online}
+                askKey={props.askKey}
+                format={props.format}
+                tick={clock()}
+              />
+            )}
           </Show>
           <For each={WIDGETS}>
             {(name) => {
@@ -597,7 +688,7 @@ export function Layout(props: LayoutProps): JSX.Element {
                 <button
                   type="button"
                   class="layout-chip"
-                  classList={{ chosen: chosen() === name, dragging: dragging() === name, over: over().includes(name) }}
+                  classList={{ chosen: chosen() === name, dragging: dragging() === name, over: over().includes(name), real: real(name) }}
                   ref={(el) => (chipEls[name] = el)}
                   aria-pressed={chosen() === name}
                   aria-label={`${CARD_NAMES[name]}: ${tenths(placeNow(name).x)}% across, ${tenths(placeNow(name).y)}% down${over().includes(name) ? ", over another card" : ""}`}
@@ -615,7 +706,7 @@ export function Layout(props: LayoutProps): JSX.Element {
                   onKeyDown={(e) => onKey(e, name)}
                   onClick={() => choose(name)}
                 >
-                  {CARD_NAMES[name]}
+                  {real(name) ? "" : CARD_NAMES[name]}
                 </button>
               );
             }}
@@ -639,10 +730,42 @@ export function Layout(props: LayoutProps): JSX.Element {
         <Show when={iconsOn(props.view)}>
           <p class="layout-hint">Your desktop's icons are usually in the faint band at the left, and draw over the cards.</p>
         </Show>
+        <Show when={himOn(props.view)}>
+          <p class="layout-hint">Fritz's window is outlined where he stands{props.sceneOn === true ? ", with his circle's ring round him" : ""}.</p>
+        </Show>
       </div>
       <Show when={props.sceneOn === false}>
         <Row title="The study scene is off" desc="Turn it on in Settings › Appearance to see the cards. Where you put them is kept." />
       </Show>
+      <Row
+        title="See them on your desktop"
+        desc={
+          props.sceneOn === false
+            ? "There are none to see while the study scene is off."
+            : "Settings goes out of sight while you hold this, for two seconds at least. Other windows stay where they are."
+        }
+        act="layout.peek"
+      >
+        <Act
+          class="btn btn-secondary"
+          can={seen()}
+          onPointerDown={(e) => e.button === 0 && e.pointerType === "mouse" && peek()}
+          onKeyDown={(e) => {
+            if (e.key !== " " && e.key !== "Enter") return;
+            // Its press, as a held one repeats, is one peek; and no click.
+            e.preventDefault();
+            if (!e.repeat) peek();
+          }}
+          // A finger's or a pen's as it lifts: Windows doesn't say it is held,
+          // and it may turn out a scroll, which ends without this. Held long,
+          // it is no click either.
+          onPointerUp={(e) => e.pointerType !== "mouse" && peek()}
+          // One nothing pressed: a voice command's, or a screen reader's.
+          onClick={(e) => !(e as MouseEvent & { pointerType?: string }).pointerType && peek()}
+        >
+          Peek
+        </Act>
+      </Row>
       <Show when={standing()}>{(line) => <Row title="What they show" desc={line()} />}</Show>
       <Row title={`Where ${THE[chosen()]} sits`} desc="Its top-left corner, across and down your screen less the taskbar." act="layout.place">
         <div class="layout-sliders">

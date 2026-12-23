@@ -5,7 +5,7 @@ import {
 } from "../avatar/status";
 import {
   AUTOSTART_STATES, BRAIN_HOST_EVENT, BRAIN_HOST_STATES, CMD, COMPANION_STATUS_EVENT, CONTROL_SECTION_EVENT, HEARING_STATUS_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
-  SETTINGS_EVENT, UPDATE_STAGES, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, args, parseAutostart, parseBrainHost, parseCardStates, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound, parseHotkeysTyped,
+  SETTINGS_EVENT, UPDATE_STAGES, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, args, parseAutostart, parseBrainHost, parseCardStates, parseCardWords, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound, parseHotkeysTyped,
   parseLayoutView, parseHearingStatus, parseModelInfo, parseOpening, parseSpot, ANCHORS, parseSettings, parseUpdateStatus, parseVoiceStatus, type HookStatus, type ModelInfo,
   type VoiceStatus,
 } from "./api";
@@ -126,6 +126,11 @@ describe("the control window's wire", () => {
     expect(CMD.widgetStates).toBe(c.widgetStates.name);
     expect(c.widgetStates.args).toEqual([]);
     expect(WIDGET_STATES_EVENT).toBe(fixture.events.widgetStates);
+    // What Layout's copy draws, and its Peek.
+    for (const [mine, shells] of [[CMD.widgetsNow, c.widgetsNow], [CMD.clockFormat, c.wallpaperClock], [CMD.peekStudy, c.peekStudy]] as const) {
+      expect(mine).toBe(shells.name);
+      expect(shells.args).toEqual([]);
+    }
     // The scene's own command is the scene's, not this window's.
     expect(Object.values(CMD)).not.toContain(c.widgetSizesSeen.name);
   });
@@ -149,17 +154,34 @@ describe("the control window's wire", () => {
     }
   });
 
+  it("reads what the cards say strictly, by the page's clock", () => {
+    const seen = { name: "clock", ttlS: 120, ageMs: 30_000, payload: { now: "x" } };
+    expect(parseCardWords([seen, { ...seen, name: "radio" }], 1_000_000)).toEqual({ clock: { payload: { now: "x" }, at: 970_000, ttlS: 120 } });
+    expect(parseCardWords([], 0)).toEqual({});
+    for (const bad of [null, {}, "clock", [null], [{ ...seen, name: 5 }], [seen, { ...seen, ageMs: -1 }], [{ ...seen, ttlS: "1" }]]) {
+      expect(parseCardWords(bad, 0), JSON.stringify(bad)).toBeNull();
+    }
+  });
+
   it("reads the layout's view strictly", () => {
     const sample = fixture.layoutViewSample;
     expect(parseLayoutView(sample)).toEqual(sample);
     const larger = { ...sample, page: { ...sample.page, text: 1.3 } };
     expect(parseLayoutView(larger)).toEqual(larger);
-    const none = { work: null, page: null, icons: 0, sizes: {} };
+    const none = { work: null, page: null, icons: 0, sizes: {}, him: null };
     expect(parseLayoutView(none)).toEqual(none);
     for (const bad of [
-      null, [], {}, { work: null, page: null, icons: 0 }, { sizes: {} }, { ...sample, extra: 1 },
-      { work: sample.work, icons: 0, sizes: {} },
-      { work: null, page: null, sizes: {} },
+      null, [], {}, { work: null, page: null, icons: 0, him: null }, { sizes: {} }, { ...sample, extra: 1 },
+      { work: sample.work, icons: 0, sizes: {}, him: null },
+      { work: null, page: null, sizes: {}, him: null },
+      { work: null, page: null, icons: 0, sizes: {} },
+      { ...sample, him: undefined },
+      { ...sample, him: [] },
+      { ...sample, him: { ...sample.him, x: undefined } },
+      { ...sample, him: { ...sample.him, z: 1 } },
+      { ...sample, him: { ...sample.him, left: 0.5 } },
+      { ...sample, him: { ...sample.him, width: 0 } },
+      { ...sample, him: { ...sample.him, height: -1 } },
       { ...sample, icons: -1 },
       { ...sample, icons: 1.5 },
       { ...sample, icons: null },

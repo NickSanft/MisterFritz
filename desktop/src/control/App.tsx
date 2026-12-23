@@ -23,7 +23,7 @@ import {
   autostartStatus, avatarModel, avatarStatus, brainHostStatus, chooseModel, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, getSettings, hearingStatus, gw2Ask,
   getTokenPresent, hotkeysBound, hotkeysTyped, mouseHookStatus, sharingRefused, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseCardStates, parseLayoutView,
   lookForUpdate, parseSpot, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, startTour, unplaceWidget,
-  updateFritz, updateStatus, voiceStatus, widgetLayoutView, widgetStates, type AutostartStatus, type BrainHost, type CardStates, type ControlSettings, type HookStatus, type HotkeysTyped, type HotkeyAction, type HotkeysBound, type LayoutView,
+  updateFritz, updateStatus, voiceStatus, widgetLayoutView, widgetStates, widgetsNow, clockFormat, peekStudy, type AutostartStatus, type BrainHost, type CardStates, type CardWords, type ControlSettings, type HookStatus, type HotkeysTyped, type HotkeyAction, type HotkeysBound, type LayoutView,
   type ModelInfo, type UpdateStatus,
   fetchGoogleParts, googleClient, googlePartsStatus, parseGooglePartsStatus, removeGoogleParts, setGoogleClient, stopGoogleParts, type GoogleClient,
   GOOGLE_SIGN_IN_EVENT, forgetGoogle, googleAccount, openGoogleSignIn, parseGoogleAccount, setGoogleEnabled, signInToGoogle, stopGoogleSignIn,
@@ -48,6 +48,7 @@ import { HisFigure } from "./sections/HisFigure";
 import { HisData, HisDiscord, HisModels, readsHim } from "./sections/HisSetup";
 import { Hotkeys, type HotkeysProps } from "./sections/Hotkeys";
 import { Layout, THE } from "./sections/Layout";
+import type { ClockFormat } from "../wallpaper/widgets/text";
 import { ModelRows, type ModelRowsProps } from "./sections/Model";
 import { Unfinished } from "./sections/Unfinished";
 import { Voice, type FetchProps } from "./sections/Voice";
@@ -315,6 +316,20 @@ function Page(props: { failures: Failures }): JSX.Element {
       if (s && heard === statesEvents) setCardStates(s);
     }, () => {});
   };
+  /** What each card says, for Layout's copy, which draws them: asked for
+   * with their states, and after each word of a change in those. The last
+   * asked is the one kept. */
+  const [cardWords, setCardWords] = createSignal<CardWords>({});
+  let wordsAsked = 0;
+  const readWords = (): void => {
+    const asked = (wordsAsked += 1);
+    void widgetsNow().then((w) => {
+      if (w && asked === wordsAsked) setCardWords(w);
+    }, () => {});
+  };
+  /** How the owner writes the time, for the clock's card. */
+  const [timeFormat, setTimeFormat] = createSignal<ClockFormat>({});
+  const readFormat = (): void => void clockFormat().then(setTimeFormat, () => {});
   const readLayout = (): void => {
     const heard = sizesEvents;
     void widgetLayoutView().then((v) => {
@@ -413,6 +428,8 @@ function Page(props: { failures: Failures }): JSX.Element {
     readShared();
     readLayout();
     readStates();
+    readWords();
+    readFormat();
     readAutostart();
     voice.read();
     hearing.read();
@@ -465,6 +482,7 @@ function Page(props: { failures: Failures }): JSX.Element {
       if (!s) return;
       statesEvents += 1;
       setCardStates(s);
+      readWords();
     }));
     // A fetch of his voice, or his hearing, moved on, or ended.
     unlisten.push(listen<unknown>(VOICE_STATUS_EVENT, (e) => voice.told(parseVoiceStatus(e.payload))));
@@ -959,10 +977,14 @@ function Page(props: { failures: Failures }): JSX.Element {
               view={layoutView()}
               sceneOn={settings()?.wallpaper.on ?? null}
               states={cardStates()}
+              words={cardWords()}
+              askKey={bound()?.prompt ?? null}
+              format={timeFormat()}
               online={link() ? link()!.link === "online" : null}
               his={{ here: hostsHim(), signedIn: hostsHim() ? (account()?.signedIn ?? null) : null }}
               place={(name, p, sized) => attempt(sized ? "layout.size" : "layout.place", `${sized ? "resize" : "place"} ${THE[name]}`, async () => took(await placeWidget(name, p)))}
               reset={(name) => attempt("layout.reset", `put ${THE[name]} back`, async () => took(await unplaceWidget(name)))}
+              peek={() => void attempt("layout.peek", "show you the study", peekStudy)}
             />
 
             <Show when={hostsHim()}>

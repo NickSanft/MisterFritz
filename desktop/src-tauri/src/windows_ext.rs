@@ -35,7 +35,9 @@ use windows::Win32::UI::HiDpi::{
     GetDpiForMonitor, GetDpiForWindow, GetSystemMetricsForDpi, SetProcessDpiAwarenessContext,
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetDoubleClickTime, GetLastInputInfo, LASTINPUTINFO};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, GetDoubleClickTime, GetLastInputInfo, LASTINPUTINFO, VK_LBUTTON, VK_RBUTTON, VK_RETURN, VK_SPACE,
+};
 use windows::Win32::UI::Shell::{
     DefSubclassProc, RemoveWindowSubclass, SHQueryUserNotificationState, SetWindowSubclass,
 };
@@ -327,6 +329,16 @@ pub fn cloak(window: isize, on: bool) -> bool {
         )
     }
     .is_ok()
+}
+
+/// Whether what presses a button is down now: a mouse's button (either: the
+/// two may be swapped), Space or Enter. Only while Settings is out of sight
+/// for a peek (peek.rs).
+pub fn pressing() -> bool {
+    [VK_LBUTTON, VK_RBUTTON, VK_SPACE, VK_RETURN]
+        .into_iter()
+        // SAFETY: a plain query; its top bit is whether the key is down.
+        .any(|key| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0)
 }
 
 /// Wait for the desktop's next composition, so what was changed before it

@@ -47,6 +47,7 @@ mod non_rude;
 mod overlay_machine;
 mod overlay_windows;
 mod popup;
+mod peek;
 mod pictures;
 mod power;
 mod prompt;
@@ -1428,14 +1429,21 @@ async fn wallpaper_screen(webview: tauri::Webview) -> Result<Option<wallpaper::S
     Ok(wallpaper::screen_for(label))
 }
 
+/// The windows that draw the cards: the study scene's, and Settings, whose
+/// Layout shows them small (plan 22, R27).
+fn draws_the_cards(label: &str) -> Result<(), String> {
+    if wallpaper::is_wallpaper(label) || label == CONTROL_LABEL {
+        return Ok(());
+    }
+    Err("only the study scene and Settings ask that".to_owned())
+}
+
 /// How the owner writes the time (Windows' Regional format, and its 12- or
-/// 24-hour clock), for the study scene's clock: WebView2 knows only its own
-/// language. Only a wallpaper window is answered.
+/// 24-hour clock), for the clock's card: WebView2 knows only its own
+/// language. Only a window that draws the cards is answered.
 #[tauri::command]
 async fn wallpaper_clock(webview: tauri::Webview) -> Result<region::ClockFormat, String> {
-    if !wallpaper::is_wallpaper(webview.label()) {
-        return Err("only the study scene asks that".to_owned());
-    }
+    draws_the_cards(webview.label())?;
     Ok(region::clock_format())
 }
 
@@ -1458,9 +1466,10 @@ async fn companion_widget(
     Ok(())
 }
 
-/// Tell Settings how the widgets stand (`widget:states`), if it is open:
-/// never what one says. One at a time, each read as it is told: several
-/// widgets come at once, and the last told must be the newest.
+/// Tell Settings how the widgets stand (`widget:states`), if it is open: not
+/// what one says, which it asks for (`widgets_now`). One at a time, each
+/// read as it is told: several widgets come at once, and the last told must
+/// be the newest.
 fn tell_states(app: &AppHandle) {
     static TELLING: Mutex<()> = Mutex::new(());
     if app.get_webview_window(CONTROL_LABEL).is_some() {
@@ -1494,14 +1503,21 @@ async fn companion_widgets_fed(app: AppHandle, webview: tauri::Webview, names: V
 }
 
 /// Every widget heard so far, with its age: for a study scene page that
-/// starts after them. They say what is in the owner's agenda and inbox, so
-/// only a wallpaper window is answered.
+/// starts after them, and for Settings › Layout, which draws the cards as
+/// they are. They say what is in the owner's agenda and inbox, so only a
+/// window that draws the cards is answered.
 #[tauri::command]
 async fn widgets_now(webview: tauri::Webview) -> Result<Vec<widget_feed::Seen>, String> {
-    if !wallpaper::is_wallpaper(webview.label()) {
-        return Err("only the study scene asks that".to_owned());
-    }
+    draws_the_cards(webview.label())?;
     Ok(widget_feed::now())
+}
+
+/// Settings › Layout's Peek: Settings out of sight while its button is held
+/// (peek.rs). Answered once it is back. Only Settings asks.
+#[tauri::command]
+async fn peek_study(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
+    from_the_control(webview.label())?;
+    tauri::async_runtime::spawn_blocking(move || peek::study(&app)).await.map_err(|e| e.to_string())?
 }
 
 /// Put one of the study scene's widgets somewhere (Settings › Layout): its
@@ -1770,6 +1786,7 @@ pub(crate) fn show_control(app: &AppHandle) {
     let _ = w.show();
     let _ = w.unminimize();
     if let Ok(h) = w.hwnd() {
+        peek::end(h.0 as isize);
         windows_ext::try_foreground(h.0 as isize);
     }
 }
@@ -2840,6 +2857,7 @@ pub fn run() {
             companion_widget,
             companion_widgets_fed,
             widgets_now,
+            peek_study,
             widget_states,
             place_widget,
             unplace_widget,
@@ -3903,7 +3921,10 @@ mod tests {
         assert!(body("async fn companion_report(").contains(
             "if s.link != companion::Link::Online && widget_feed::forget_fed() {\n        tell_states(&app);\n    }"
         ), "a brain gone feeds nothing");
-        assert!(body("async fn widgets_now(").contains("if !wallpaper::is_wallpaper(webview.label()) {\n        return Err("), "what they say, to the scene alone");
+        // What they say, to the two that draw the cards.
+        for (label, asks) in [("wallpaper-0-1", true), (super::CONTROL_LABEL, true), (crate::prompt::LABEL, false), (crate::overlay_machine::OVERLAY_LABEL, false), (crate::tour_panel::LABEL, false), ("", false)] {
+            assert_eq!(super::draws_the_cards(label).is_ok(), asks, "{label:?}");
+        }
         let set = body("async fn set_hotkey(");
         let bound = set.find("hotkeys::rebind(").expect("bound");
         let told = set.find("for label in wallpaper::labels() {\n        let _ = app.emit_to(label.as_str(), hotkeys::BOUND_EVENT, hotkeys::bound_now());").expect("told");
@@ -4112,6 +4133,9 @@ mod tests {
             ("prompt_ready", "from_the_prompt"),
             ("set_hotkey", "from_the_control"),
             ("widget_states", "from_the_control"),
+            ("peek_study", "from_the_control"),
+            ("widgets_now", "draws_the_cards"),
+            ("wallpaper_clock", "draws_the_cards"),
             ("update_status", "from_the_control"),
             ("look_for_update", "from_the_control"),
             ("update_fritz", "from_the_control"),

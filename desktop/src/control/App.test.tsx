@@ -1075,10 +1075,10 @@ describe("the first run in the control window", () => {
     expect(asked("widget_layout_view")).toHaveLength(1);
     await waitFor(() => expect(chip().style.width).toBe(`${fixture.layoutViewSample.sizes.desk.w}%`));
     // The scene's word: it draws his desk at another size.
-    emit(fixture.events.widgetSizes, { work: { width: 1920, height: 1032 }, page: { height: 1080, dpr: 1, text: 1 }, icons: 76, sizes: { desk: { w: 20, h: 10 } } });
+    emit(fixture.events.widgetSizes, { work: { width: 1920, height: 1032 }, page: { height: 1080, dpr: 1, text: 1 }, icons: 76, sizes: { desk: { w: 20, h: 10 } }, him: null });
     await waitFor(() => expect(chip().style.width).toBe("20%"));
     // Something that isn't a view is no word at all.
-    emit(fixture.events.widgetSizes, { work: "wide", page: null, icons: 0, sizes: {} });
+    emit(fixture.events.widgetSizes, { work: "wide", page: null, icons: 0, sizes: {}, him: null });
     await new Promise((r) => setTimeout(r, 0));
     expect(chip().style.width).toBe("20%");
     // Moved from its first place, past that screen's icons, it is saved
@@ -1149,6 +1149,66 @@ describe("the first run in the control window", () => {
     answer({ fed: ["clock"], heard: [] });
     await new Promise((r) => setTimeout(r, 0));
     expect(said()).toContain("Weather: nothing from Open-Meteo yet");
+  });
+
+  it("draws the study's cards on Layout's copy with what they say now, and peeks at them", async () => {
+    const observed: { el: Element; tell: () => void }[] = [];
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private readonly tell: () => void) {}
+      observe(el: Element) { observed.push({ el, tell: this.tell }); }
+      disconnect() {}
+      unobserve() {}
+    });
+    answers.get_settings = () => ({ ...SETTINGS, wallpaper: { on: true } });
+    answers.wallpaper_clock = () => ({ locale: "en-US", hour12: false, hourDigits: 2 });
+    const says = (now: string) => [
+      { name: "clock", ttlS: 0, ageMs: 0, payload: { now, zone: "America/Chicago" } },
+      { name: "desk", ttlS: 0, ageMs: 0, payload: { last: null, note: null } },
+    ];
+    answers.widgets_now = () => says("2026-12-07T09:00:00-06:00");
+    answers.peek_study = () => null;
+    const view = render(() => <App />);
+    const copy = () => view.container.querySelector<HTMLElement>(".layout-copy")!;
+    await waitFor(() => expect(asked("widgets_now")).toHaveLength(1));
+    Object.defineProperty(copy(), "clientWidth", { value: 640 });
+    observed.filter((o) => o.el === copy()).forEach((o) => o.tell());
+    await waitFor(() => expect(copy().querySelector(".clock-time")?.textContent).toBe("09:00"));
+    expect(asked("wallpaper_clock")).toHaveLength(1);
+    // His desk's empty card names the prompt's key, as it is bound.
+    expect(copy().querySelector(".desk-empty")!.textContent).toContain("Ctrl+Alt+F");
+    // A word of how they stand: what they say is asked again, and an
+    // answer to an earlier ask, come late, isn't kept.
+    let late = (_: unknown): void => {};
+    answers.widgets_now = () => new Promise((resolve) => (late = resolve));
+    emit(fixture.events.widgetStates, { fed: ["clock"], heard: [] });
+    await waitFor(() => expect(asked("widgets_now")).toHaveLength(2));
+    answers.widgets_now = () => says("2026-12-07T09:02:00-06:00");
+    emit(fixture.events.widgetStates, { fed: ["clock"], heard: [] });
+    await waitFor(() => expect(copy().querySelector(".clock-time")?.textContent).toBe("09:02"));
+    late(says("2026-12-07T09:01:00-06:00"));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(copy().querySelector(".clock-time")?.textContent).toBe("09:02");
+    // One the brain feeds no more goes.
+    answers.widgets_now = () => [];
+    emit(fixture.events.widgetStates, { fed: ["weather"], heard: [] });
+    await waitFor(() => expect(copy().querySelector(".clock-time")).toBeNull());
+    // Peek, by the shell; its refusal is said on its row.
+    const peek = view.getByRole("button", { name: "Peek" });
+    peek.click();
+    await waitFor(() => expect(asked("peek_study")).toHaveLength(1));
+    answers.peek_study = () => {
+      throw "Windows wouldn't put Settings out of sight";
+    };
+    peek.click();
+    await waitFor(() => expect(peek.closest(".row")!.querySelector('[role="alert"]')?.textContent).toBe(
+      "Couldn't show you the study: Windows wouldn't put Settings out of sight",
+    ));
+    // Windows' clock may have changed since: asked again with the rest.
+    answers.widgets_now = () => says("2026-12-07T13:05:00-06:00");
+    answers.wallpaper_clock = () => ({ locale: "en-US", hour12: true, hourDigits: 1 });
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(copy().querySelector(".clock-time")?.textContent).toMatch(/^1:05\sPM$/));
+    vi.unstubAllGlobals();
   });
 
   it("says a card the shell won't place on its row, and puts it back", async () => {

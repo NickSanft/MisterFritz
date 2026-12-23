@@ -527,6 +527,7 @@ fn look(app: &AppHandle, ticked: bool) {
     let forced = FORCE.swap(false, Ordering::SeqCst);
     let locked = crate::cover::locked() == Some(true);
     let status = crate::overlay_windows::status(app);
+    let here = status.open && !status.parked;
     let shown = shown(status.open, status.parked, status.visit.is_some());
     let standing = crate::overlay_windows::standing(app).map(|r| Bounds {
         left: r.x,
@@ -534,6 +535,13 @@ fn look(app: &AppHandle, ticked: bool) {
         right: r.x.saturating_add(i32::try_from(r.width).unwrap_or(0)),
         bottom: r.y.saturating_add(i32::try_from(r.height).unwrap_or(0)),
     });
+    // For Settings › Layout's copy, whether the scene is on or not; at the
+    // ticks only, as he is dragged far oftener.
+    if ticked {
+        crate::widget_layout::he_stands(standing.filter(|_| here), |view| {
+            let _ = app.emit_to(crate::CONTROL_LABEL, crate::widget_layout::SIZES_EVENT, view);
+        });
+    }
     for i in 0..MAX_SLOTS {
         let want = monitors.get(i).map(|m| Geometry { bounds: m.bounds, dpi: m.dpi });
         // Twice at most: a window built now is homed now, not a tick later.

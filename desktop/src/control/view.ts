@@ -22,8 +22,8 @@ export const QUIET_DESC =
 export const SHARING_DESC =
   "What you share, record or take a screenshot of shows what is behind him instead: himself and his bubble, the Ask Fritz "
   + "box, What he said and the tour's panel. A remote control app won't show him either. His voice is still heard, and "
-  + "Settings, his menu and the study scene still show: its cards have his last answer and your inbox's subjects on them "
-  + "(Settings › Appearance turns it off).";
+  + "Settings, his menu and the study scene still show: its cards, and the copy of them in Settings › Layout, have his last "
+  + "answer, your agenda and your inbox's subjects on them (Settings › Appearance turns the scene off, and the copy then only names them).";
 /** Windows refused one of his windows as he started, or as it was made. */
 export const SHARING_REFUSED =
   "Windows is letting screen shares show some of him all the same. Turn this off and on again, or start him again.";

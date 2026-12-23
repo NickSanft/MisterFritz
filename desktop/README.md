@@ -266,7 +266,8 @@ its cards (your inbox's subjects and his desk's last exchange among them)
 still show where no window covers them, unless you turn the scene off
 (Settings › Appearance); nor his menu, which is Windows' own; nor his
 voice, which a recording of the PC's sound still hears; and Settings is left
-to show. If Windows refuses as you change it, Settings says so and the
+to show, with the cards drawn small in Settings › Layout while the scene is
+on. If Windows refuses as you change it, Settings says so and the
 switch stays as it was; if it refuses later (as he starts, or as his window
 is made again), the row says so. Like every setting it goes back to its
 default, off, in a run whose `settings.json` can't be read
@@ -1179,6 +1180,19 @@ for each card at its card's size (the scene measures its cards and says,
 [`widget_layout.rs`](src-tauri/src/widget_layout.rs); a card not drawn yet
 is shown at its usual size on that screen; it says where each card is
 too, in the monitor's own pixels, for Fritz's hop to one, plan 18's M7).
+While the scene is on, the copy draws the cards themselves by the scene's
+own code, words and all
+([`LayoutScene.tsx`](src/control/sections/LayoutScene.tsx)), with the chip
+as the edge round one; a card whose title would be too small to read there
+(in a narrow window, on a very wide screen, or one you made small), or for
+which nothing has been heard, has a chip with its name instead. Fritz's window is outlined where he
+stands, over the cards as on the desktop, with his circle's ring while the
+scene draws one. *Peek* puts
+Settings out of sight while you hold it with the mouse, Space or Enter, so
+you see the scene behind it: two seconds at least, thirty at most, and two
+once a finger or a pen lifts from it ([`peek.rs`](src-tauri/src/peek.rs)); other apps' windows stay
+where they are. *Move his cards…*, on the tray's menu and his, opens Settings
+here.
 Press a chip to choose it (or
 Space or Enter on it) and drag it, or move it with the arrow keys (Shift
 for five steps, Alt for a tenth of one). A dragged card is put on the line
@@ -1212,10 +1226,11 @@ the copy, *What they show*, says how they stand
 what the others want, as in *Agenda, Inbox: need Google, on your own
 desk* or *Weather: needs a town*, or how long ago one that isn't fresh was
 heard; with Google on but nobody signed in to it, in a brain Fritz runs,
-that the two wait for you to. The shell tells Settings alone which the brain feeds this desk and
-when each was last heard (`widget_states`, `widget:states`), never what
-one says.
-
+that the two wait for you to. The shell tells Settings alone which the brain
+feeds this desk and when each was last heard (`widget_states`,
+`widget:states`), and not in that what one says. Their words it gives to the
+study scene and, for the copy, to Settings when it asks (`widgets_now`); no
+other window.
 
 How it gets there ([`wallpaper.rs`](src-tauri/src/wallpaper.rs), plumbing from
 Lorraine): each monitor's page lives in a hidden window of its own. The

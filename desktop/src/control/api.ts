@@ -9,7 +9,9 @@ import type { LinkStatus } from "../shared/companion";
 import { parseCompanionStatus } from "../shared/link";
 import type { Gw2Action } from "../shared/protocol";
 import { SETTINGS_EVENT, parseBrain, parseTheme, type Brain, type Theme } from "../shared/settings";
+import { parseSeen } from "../wallpaper/feed";
 import { WIDGETS, savedLayout, type Place, type WidgetName } from "../wallpaper/widgets/layout";
+import { parseClockFormat, type ClockFormat } from "../wallpaper/widgets/text";
 import type { Size, Sizes } from "../wallpaper/widgets/measure";
 
 export const CMD = {
@@ -63,6 +65,9 @@ export const CMD = {
   unplaceWidget: "unplace_widget",
   widgetLayoutView: "widget_layout_view",
   widgetStates: "widget_states",
+  widgetsNow: "widgets_now",
+  clockFormat: "wallpaper_clock",
+  peekStudy: "peek_study",
 } as const;
 
 /** The actions a key may be set for, in the order Settings shows them
@@ -570,16 +575,31 @@ export interface LayoutView {
   icons: number;
   /** Each card the scene draws, as it last measured it. */
   sizes: Sizes;
+  /** Fritz's window, and his core (the middle of his circle), in physical
+   * pixels from the work area's corner; null while he isn't shown there. */
+  him: { left: number; top: number; width: number; height: number; x: number; y: number } | null;
 }
 
 const SIZE_KEYS = ["h", "w"].join();
+const HIM_KEYS = ["left", "top", "width", "height", "x", "y"] as const;
+
+/** Fritz in the layout's view: whole pixels, and a window with an area;
+ * undefined when it isn't that. */
+function parseHim(v: unknown): LayoutView["him"] | undefined {
+  if (v === null) return null;
+  const o = obj(v);
+  if (!o || Object.keys(o).length !== HIM_KEYS.length || !HIM_KEYS.every((k) => Number.isSafeInteger(o[k]))) return undefined;
+  const him = o as unknown as NonNullable<LayoutView["him"]>;
+  return him.width > 0 && him.height > 0 ? him : undefined;
+}
 
 /** The layout's view, or null when it isn't one: a work area of whole
- * pixels and its page (or neither), the icons' width there, and each size a widget's, its width
- * and height above 0 and at most 100 percent. */
+ * pixels and its page (or neither), the icons' width there, each size a
+ * widget's, its width and height above 0 and at most 100 percent, and Fritz
+ * or null. */
 export function parseLayoutView(v: unknown): LayoutView | null {
   const o = obj(v);
-  if (!o || Object.keys(o).sort().join() !== ["icons", "page", "sizes", "work"].join()) return null;
+  if (!o || Object.keys(o).sort().join() !== ["him", "icons", "page", "sizes", "work"].join()) return null;
   if ((o.work === null) !== (o.page === null)) return null;
   let work: LayoutView["work"] = null;
   let page: LayoutView["page"] = null;
@@ -605,11 +625,14 @@ export function parseLayoutView(v: unknown): LayoutView | null {
     if (!within(size.w) || !within(size.h)) return null;
     out[name as WidgetName] = { w: size.w, h: size.h } satisfies Size;
   }
-  return { work, page, icons: o.icons, sizes: out };
+  const him = parseHim(o.him);
+  if (him === undefined) return null;
+  return { work, page, icons: o.icons, sizes: out, him };
 }
 
 /** How the study's cards stand (`widget_states`, and `widget:states` as
- * that changes): never what one says. */
+ * that changes), without what one says, which is asked for apart
+ * (`widgetsNow`). */
 export interface CardStates {
   /** The widgets the brain feeds this desk, by its last word; null before
    * it has said. */
@@ -634,6 +657,25 @@ export function parseCardStates(v: unknown, now: number): CardStates | null {
     if ((WIDGETS as readonly string[]).includes(s.name)) heard[s.name as WidgetName] = { ttlS: s.ttlS, at: now - s.ageMs };
   }
   return { fed: o.fed as string[] | null, heard };
+}
+
+/** What each card says, when it was heard by the page's clock
+ * (milliseconds), and how long it holds from then (0: until the next). The
+ * card checks what it says (protocol.ts `isWidgetPayload`). */
+export type CardWords = Partial<Record<WidgetName, { payload: unknown; at: number; ttlS: number }>>;
+
+/** The cards' words as the shell says them at `now` by the page's clock
+ * (`widgets_now`), or null when they aren't that. A widget the scene draws
+ * no card for is left out. */
+export function parseCardWords(v: unknown, now: number): CardWords | null {
+  if (!Array.isArray(v)) return null;
+  const out: CardWords = {};
+  for (const item of v) {
+    const s = parseSeen(item);
+    if (!s) return null;
+    if ((WIDGETS as readonly string[]).includes(s.name)) out[s.name as WidgetName] = { payload: s.payload, at: now - s.ageMs, ttlS: s.ttlS };
+  }
+  return out;
 }
 
 /** The argument objects, by the keys the shell's commands take. */
@@ -674,6 +716,22 @@ export async function widgetLayoutView(): Promise<LayoutView | null> {
 /** How the study's cards stand now. */
 export async function widgetStates(): Promise<CardStates | null> {
   return parseCardStates(await invoke<unknown>(CMD.widgetStates), performance.now());
+}
+
+/** What the study's cards say now. */
+export async function widgetsNow(): Promise<CardWords | null> {
+  return parseCardWords(await invoke<unknown>(CMD.widgetsNow), performance.now());
+}
+
+/** How the owner writes the time, for the clock's card. */
+export async function clockFormat(): Promise<ClockFormat> {
+  return parseClockFormat(await invoke<unknown>(CMD.clockFormat));
+}
+
+/** Put Settings out of sight while its button is held; done once it is
+ * back. */
+export async function peekStudy(): Promise<void> {
+  await invoke<unknown>(CMD.peekStudy);
 }
 
 /** Bind a key to an action and save it: the settings after it, or the

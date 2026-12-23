@@ -648,6 +648,10 @@
       "name": "widget_states",
       "args": []
     },
+    "peekStudy": {
+      "name": "peek_study",
+      "args": []
+    },
     "placeWidget": {
       "name": "place_widget",
       "args": [
@@ -1082,6 +1086,14 @@
         "w": 9.75,
         "h": 13.5
       }
+    },
+    "him": {
+      "left": 2600,
+      "top": 1000,
+      "width": 960,
+      "height": 1280,
+      "x": 3080,
+      "y": 1736
     }
   },
   "companionConfigKeys": [

@@ -589,8 +589,18 @@ undone as one; a dragged card put on the screen's edges, the icons' band and
 the other cards' edges, or a gap beside one, with the line shown and Alt to
 pass it; overlapping cards with a broken edge and named under the copy, but for
 one the brain doesn't feed; Alt with the arrow keys for a tenth of a percent,
-on the chips and the sliders. There is no redo. *Peek*, the real result in the
-copy and *Move his cards…* are still to come.
+on the chips and the sliders. There is no redo.
+*As built (2026-12-22), the second half:* the copy draws the cards by the
+study's own code, with their words, while the scene is on, and is up to 400 px
+high for it, not 300; a card whose title would be under 5.5 px there keeps its
+named chip. His window and his circle's ring are drawn where they are, and aren't counted as
+overlaps, as he stands in front of the cards and hops to them. *Peek* cloaks
+Settings rather than hiding it as the tour does, so the keyboard, the taskbar
+and the order of the windows stay as they were; it lasts while the mouse
+button, Space or Enter is held, two seconds at least and thirty at most (two once a
+finger or a pen lifts, which Windows doesn't say is held), and ends if Settings is asked for. *Move his cards…* is on the tray's menu and his,
+after *Arrange*. To draw them, Settings may ask the shell for the cards' words
+(`widgets_now`), which only the study scene could.
 
 **R35 ✔ Polish** (S, low). Model choice *Both* reads as Gemma plus gpt-oss but
 means gpt-oss plus llama3.2 (`setupView.ts:28-33`). Secret fields can't be
