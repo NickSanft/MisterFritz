@@ -9,7 +9,11 @@ export const SETTINGS_EVENT = "settings:changed";
 /** The settings now, for a page that starts after the last event. */
 export const GET_SETTINGS_CMD = "get_settings";
 
+/** The two looks there are. */
 export type ThemeName = "dark" | "light";
+/** What `theme.theme` may be: one of them, or whichever Windows has its
+ * apps in (plan 22, R35). */
+export type ThemeChoice = ThemeName | "system";
 export type Mood = "ink" | "dusk" | "midnight";
 export type Accent = "brand" | "abyssal" | "ember";
 /** How long a finished reply stays in his bubble (plan 22, R14): as long
@@ -21,7 +25,7 @@ export type TextSize = "100" | "115" | "130";
 /** `settings.theme`. Plan 14 § 7 Q9's defaults are the shell's
  * (`Theme::default`), pinned to wire.fixture.json's `themeDefaults`. */
 export interface Theme {
-  theme: ThemeName;
+  theme: ThemeChoice;
   mood: Mood;
   accent: Accent;
   /** 0 to 1; snapped to a level (theme.ts `motionLevel`). */
@@ -36,7 +40,17 @@ export interface Theme {
   textSize: TextSize;
 }
 
-const THEMES: readonly ThemeName[] = ["dark", "light"];
+/** The theme as it is worn: what a page draws itself in, never "system". */
+export type WornTheme = Omit<Theme, "theme"> & { theme: ThemeName };
+
+/** `t` as it is worn while Windows has its apps light, or doesn't. */
+export const wornTheme = (t: Theme, windowsLight: boolean): WornTheme => ({
+  ...t,
+  theme: t.theme !== "system" ? t.theme : windowsLight ? "light" : "dark",
+});
+
+/** `theme.theme`'s choices, the shell's `THEMES`. */
+export const THEMES: readonly ThemeChoice[] = ["dark", "light", "system"];
 const MOODS: readonly Mood[] = ["ink", "dusk", "midnight"];
 const ACCENTS: readonly Accent[] = ["brand", "abyssal", "ember"];
 /** `theme.wordsStay`'s choices, the shell's `WORDS_STAY`. */
@@ -76,7 +90,7 @@ export function parseBrain(v: unknown): Brain | null {
 export function parseTheme(v: unknown): Theme | null {
   const t = obj(v);
   if (!t) return null;
-  if (!THEMES.includes(t.theme as ThemeName)) return null;
+  if (!THEMES.includes(t.theme as ThemeChoice)) return null;
   if (!MOODS.includes(t.mood as Mood)) return null;
   if (!ACCENTS.includes(t.accent as Accent)) return null;
   if (typeof t.motion !== "number" || !(t.motion >= 0 && t.motion <= 1)) return null;
@@ -84,7 +98,7 @@ export function parseTheme(v: unknown): Theme | null {
   if (!WORDS_STAY.includes(t.wordsStay as WordsStay)) return null;
   if (!TEXT_SIZES.includes(t.textSize as TextSize)) return null;
   return {
-    theme: t.theme as ThemeName,
+    theme: t.theme as ThemeChoice,
     mood: t.mood as Mood,
     accent: t.accent as Accent,
     motion: t.motion,

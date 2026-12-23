@@ -317,13 +317,13 @@ pub(crate) fn measure(
 pub fn trouble(code: i32, doing: &str) -> String {
     match code as u32 {
         // E_NOTFOUND (HRESULT_FROM_WIN32(ERROR_NOT_FOUND)): no capture device.
-        0x8007_0490 => "There's no microphone for him to listen with.".to_owned(),
+        0x8007_0490 => "There's no microphone to listen with.".to_owned(),
         // E_ACCESSDENIED: the privacy switch for desktop apps is off.
         0x8007_0005 => "Windows isn't letting desktop apps use the microphone (Settings › Privacy & security › \
                         Microphone)."
             .to_owned(),
         // AUDCLNT_E_DEVICE_INVALIDATED: unplugged, or disabled, while open.
-        0x8889_0004 => "The microphone went away while he was listening.".to_owned(),
+        0x8889_0004 => "The microphone went away while it was in use.".to_owned(),
         // AUDCLNT_E_SERVICE_NOT_RUNNING.
         0x8889_0010 => "Windows' audio service isn't running.".to_owned(),
         _ => format!("The microphone couldn't be used ({doing}: 0x{:08X}).", code as u32),
@@ -1136,7 +1136,7 @@ mod tests {
         fn drain(&mut self, take: &mut dyn FnMut(Packet<'_>) -> bool) -> Result<(), String> {
             self.drains += 1;
             if self.fail_at == Some(self.drains) {
-                return Err("The microphone went away while he was listening.".to_owned());
+                return Err("The microphone went away while it was in use.".to_owned());
             }
             for p in self.batches.pop_front().unwrap_or_default() {
                 let go = match &p {
@@ -1284,7 +1284,7 @@ mod tests {
         let mut fake = Fake::new(vec![vec![sound(80, 3277)]; 9]);
         fake.fail_at = Some(3);
         let got = measure(&mut fake, &AtomicBool::new(false), TRY_FOR, &ticking(Duration::from_millis(50)), &mut |_| {});
-        assert_eq!(got.unwrap_err(), "The microphone went away while he was listening.");
+        assert_eq!(got.unwrap_err(), "The microphone went away while it was in use.");
     }
 
     #[test]
@@ -1467,7 +1467,7 @@ mod tests {
         let mut fake = Fake::new(vec![vec![sound(160, 1)]; 5]);
         fake.fail_at = Some(3);
         let err = gather(&mut fake, &stop, &ticking(Duration::from_millis(1)), &mut |_| {}).unwrap_err();
-        assert_eq!(err, "The microphone went away while he was listening.");
+        assert_eq!(err, "The microphone went away while it was in use.");
     }
 
     #[test]
@@ -1522,9 +1522,9 @@ mod tests {
 
     #[test]
     fn trouble_is_said_in_the_owners_words() {
-        assert_eq!(trouble(0x8007_0490_u32 as i32, "x"), "There's no microphone for him to listen with.");
+        assert_eq!(trouble(0x8007_0490_u32 as i32, "x"), "There's no microphone to listen with.");
         assert!(trouble(0x8007_0005_u32 as i32, "x").starts_with("Windows isn't letting desktop apps use the microphone"));
-        assert_eq!(trouble(0x8889_0004_u32 as i32, "x"), "The microphone went away while he was listening.");
+        assert_eq!(trouble(0x8889_0004_u32 as i32, "x"), "The microphone went away while it was in use.");
         assert_eq!(trouble(0x8889_0010_u32 as i32, "x"), "Windows' audio service isn't running.");
         assert_eq!(
             trouble(0x8000_4005_u32 as i32, "opening the microphone"),
@@ -1543,7 +1543,7 @@ mod tests {
 
     #[test]
     fn the_microphone_opens_only_on_a_press_with_somewhere_to_put_the_clip() {
-        let deaf = Err("His brain can't hear yet: type to him instead.");
+        let deaf = Err("My brain can't hear yet: type to me instead.");
         for heard in [Ok(()), deaf] {
             assert_eq!(on_edge(false, Some("C:\\clips".into()), heard), Edge::LetGo);
             assert_eq!(on_edge(false, None, heard), Edge::LetGo);
@@ -1551,7 +1551,7 @@ mod tests {
             assert_eq!(on_edge(true, Some("C:\\clips".into()), heard), Edge::Save(PathBuf::from("C:\\clips")));
         }
         assert_eq!(on_edge(true, None, Ok(())), Edge::Send);
-        assert_eq!(on_edge(true, None, deaf), Edge::StayClosed("His brain can't hear yet: type to him instead."));
+        assert_eq!(on_edge(true, None, deaf), Edge::StayClosed("My brain can't hear yet: type to me instead."));
     }
 
     /// Whoever is told he listens is told before the device opens, so
@@ -1563,7 +1563,7 @@ mod tests {
         let (a, b) = (order.clone(), order.clone());
         let open = started_then(move || a.lock().unwrap().push("told"), move || {
             b.lock().unwrap().push("opened");
-            Err::<Watched, _>("There's no microphone for him to listen with.".to_owned())
+            Err::<Watched, _>("There's no microphone to listen with.".to_owned())
         });
         let stop = AtomicBool::new(false);
         let _ = listen(&stop, open, &mut |_| {});
@@ -1730,7 +1730,7 @@ mod tests {
         let (done, clips) = done_channel();
         let open = move || {
             assert!(e.throw_away(), "it can be, from the press on");
-            Err::<Fed, _>("There's no microphone for him to listen with.".to_owned())
+            Err::<Fed, _>("There's no microphone to listen with.".to_owned())
         };
         assert_eq!(e.press(Instant::now(), open, |_| {}, done), Pressed::Started);
         assert_eq!(clips.recv_timeout(LONG).unwrap().unwrap().ended, Ended::ThrownAway);
@@ -1788,8 +1788,8 @@ mod tests {
         assert_eq!(trial.run(e, never, short, &mut |_| {}).unwrap_err(), TRY_HELD);
         assert!(e.release());
         clips.recv_timeout(LONG).unwrap().unwrap();
-        let none = || Err::<Fed, _>("There's no microphone for him to listen with.".to_owned());
-        assert_eq!(trial.run(e, none, short, &mut |_| {}).unwrap_err(), "There's no microphone for him to listen with.");
+        let none = || Err::<Fed, _>("There's no microphone to listen with.".to_owned());
+        assert_eq!(trial.run(e, none, short, &mut |_| {}).unwrap_err(), "There's no microphone to listen with.");
         let (_feed, fed) = mpsc::channel::<Vec<u8>>();
         assert_eq!(trial.run(e, || Ok(Fed::new(fed)), short, &mut |_| {}), Ok(Tried { heard: Some(Heard::Nothing) }));
         assert!(trial.lock().is_none(), "over");
@@ -1893,8 +1893,8 @@ mod tests {
         let e = ears();
         let (done, clips) = done_channel();
         let t = Instant::now();
-        assert_eq!(e.press(t, || Err::<Fed, _>("There's no microphone for him to listen with.".into()), |_| {}, done), Pressed::Started);
-        assert_eq!(clips.recv_timeout(LONG).unwrap().unwrap_err(), "There's no microphone for him to listen with.");
+        assert_eq!(e.press(t, || Err::<Fed, _>("There's no microphone to listen with.".into()), |_| {}, done), Pressed::Started);
+        assert_eq!(clips.recv_timeout(LONG).unwrap().unwrap_err(), "There's no microphone to listen with.");
         thread::sleep(Duration::from_millis(20));
         let (again, _) = done_channel();
         assert_eq!(
@@ -2014,8 +2014,8 @@ mod tests {
         let clip = listen(&stop, || -> Result<Watched, String> { panic!("opened") }, &mut |_| {}).unwrap();
         assert!(clip.pcm.is_empty());
         let stop = AtomicBool::new(false);
-        let err = listen(&stop, || -> Result<Watched, String> { Err("There's no microphone for him to listen with.".into()) }, &mut |_| {});
-        assert_eq!(err.unwrap_err(), "There's no microphone for him to listen with.");
+        let err = listen(&stop, || -> Result<Watched, String> { Err("There's no microphone to listen with.".into()) }, &mut |_| {});
+        assert_eq!(err.unwrap_err(), "There's no microphone to listen with.");
     }
 
     #[test]

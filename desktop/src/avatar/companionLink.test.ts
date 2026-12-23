@@ -397,7 +397,7 @@ describe("the companion link's wire", () => {
     for (const bad of [null, {}, { press: 0 }, { press: -1 }, { press: 1.5 }, { press: "3" }]) {
       expect(parseListening(bad), JSON.stringify(bad)).toBeNull();
     }
-    const nothing = { press: 3, thrown: false, why: "That was too short for him to hear." };
+    const nothing = { press: 3, thrown: false, why: "That was too short for me to hear." };
     expect(Object.keys(nothing).sort()).toEqual(fixture.pttNothingKeys);
     expect(parseNothing(nothing)).toEqual(nothing);
     expect(parseNothing({ ...nothing, thrown: true })).toEqual({ ...nothing, thrown: true });

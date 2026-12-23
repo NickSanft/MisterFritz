@@ -90,12 +90,14 @@ export class SceneRun {
   }
 
   /** A theme, with the motion factor it brings (0, 0.6 or 1): its colours
-   * are drawn at once, not at the next frame. */
+   * are drawn at once, not at the next frame, and under a cover too, where
+   * a theme left to Windows can change by itself. */
   setTheme(factor: number): void {
     this.factor = Number.isFinite(factor) && factor > 0 ? factor : 0;
     this.themed = true;
     this.apply();
-    if (this.now === "loop") this.paint(this.t, 0);
+    if (this.covered) this.keep();
+    else if (this.now === "loop") this.paint(this.t, 0);
   }
 
   /** Something the scene shows changed (a resize, new colours): drawn now,

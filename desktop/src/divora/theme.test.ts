@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
-import { TEXT_SIZES, WORDS_STAY, parseTheme, textScale, type Theme } from "../shared/settings";
+import { TEXT_SIZES, THEMES, WORDS_STAY, parseTheme, textScale, wornTheme, type WornTheme } from "../shared/settings";
 import {
-  MOTION_LEVELS, applyTheme, effectiveMotion, motionLevel, themeAttributes, watchTheme, type ReducedMotion,
+  MOTION_LEVELS, applyTheme, effectiveMotion, motionLevel, reducedMotion, themeAttributes, watchTheme, windowsLight, type Asked,
 } from "./theme";
 
-const defaults = fixture.themeDefaults as Theme;
+const defaults = fixture.themeDefaults as WornTheme;
 
 /** A root that records its attributes, and anything set inline. */
 function fakeRoot() {
@@ -30,6 +30,9 @@ describe("the theme contract", () => {
     expect(parseTheme({ ...defaults, motion: "0.6" })).toBeNull();
     expect(parseTheme({ ...defaults, grain: undefined })).toBeNull();
     expect(parseTheme({ ...defaults, motionUser: 1 })).toBeNull();
+    for (const theme of THEMES) expect(parseTheme({ ...defaults, theme })?.theme).toBe(theme);
+    for (const bad of ["System", "auto", null]) expect(parseTheme({ ...defaults, theme: bad }), String(bad)).toBeNull();
+    expect(THEMES).toEqual(fixture.themes);
     for (const stay of WORDS_STAY) expect(parseTheme({ ...defaults, wordsStay: stay })?.wordsStay).toBe(stay);
     for (const bad of ["forever", "Briefly", true, undefined]) expect(parseTheme({ ...defaults, wordsStay: bad }), String(bad)).toBeNull();
     expect(WORDS_STAY).toEqual(fixture.wordsStay);
@@ -38,6 +41,45 @@ describe("the theme contract", () => {
     expect(TEXT_SIZES).toEqual(fixture.textSizes);
     expect(TEXT_SIZES.map((textSize) => textScale({ textSize }))).toEqual([1, 1.15, 1.3]);
     expect(parseTheme(null)).toBeNull();
+  });
+
+  /** Plan 22, R35: which it is, is Windows' to say, only for "system". */
+  it("wears what Windows has for a theme left to it, and what was picked otherwise", () => {
+    for (const light of [true, false]) {
+      expect(wornTheme({ ...defaults, theme: "system", mood: "dusk" }, light)).toEqual({ ...defaults, theme: light ? "light" : "dark", mood: "dusk" });
+      for (const theme of ["dark", "light"] as const) expect(wornTheme({ ...defaults, theme }, light).theme).toBe(theme);
+    }
+  });
+
+  it("asks the page for less motion and for light, and hears each change until let go", () => {
+    const media = new Map<string, { matches: boolean; cbs: Set<() => void> }>();
+    const win = {
+      matchMedia: (query: string) => {
+        const m = { matches: false, cbs: new Set<() => void>() };
+        media.set(query, m);
+        return {
+          get matches() {
+            return m.matches;
+          },
+          addEventListener: (_: string, cb: () => void) => void m.cbs.add(cb),
+          removeEventListener: (_: string, cb: () => void) => void m.cbs.delete(cb),
+        };
+      },
+    } as unknown as Pick<Window, "matchMedia">;
+    for (const [asked, query] of [
+      [reducedMotion(win), "(prefers-reduced-motion: reduce)"],
+      [windowsLight(win), "(prefers-color-scheme: light)"],
+    ] as const) {
+      const m = media.get(query)!;
+      let heard = 0;
+      const off = asked.onChange(() => (heard += 1));
+      expect(asked.now()).toBe(false);
+      m.matches = true;
+      m.cbs.forEach((cb) => cb());
+      expect([asked.now(), heard]).toEqual([true, 1]);
+      off();
+      expect(m.cbs.size).toBe(0);
+    }
   });
 
   it("snaps motion to the levels tokens.css knows", () => {
@@ -88,23 +130,41 @@ describe("the theme contract", () => {
 describe("watching the theme", () => {
   function deps(answer: unknown) {
     let hear: (s: unknown) => void = () => {};
-    let changed: () => void = () => {};
-    let reduced = false;
     let release: (v: unknown) => void = () => {};
-    const asked = new Promise((r) => (release = r));
-    const r: ReducedMotion = { now: () => reduced, onChange: (cb) => ((changed = cb), () => {}) };
+    const answered = new Promise((r) => (release = r));
+    const heard = new Set<() => void>();
+    /** One of Windows' switches, and its change. */
+    const flag = () => {
+      let on = false;
+      const cbs = new Set<() => void>();
+      const asked: Asked = {
+        now: () => on,
+        onChange: (cb) => {
+          cbs.add(cb);
+          heard.add(cb);
+          return () => void (cbs.delete(cb), heard.delete(cb));
+        },
+      };
+      return { asked, set: (to: boolean) => ((on = to), cbs.forEach((cb) => cb())) };
+    };
+    const [reduced, light] = [flag(), flag()];
     return {
-      deps: { listen: async (cb: (s: unknown) => void) => ((hear = cb), () => {}), ask: () => asked, reduced: r },
+      deps: {
+        listen: async (cb: (s: unknown) => void) => ((hear = cb), () => {}),
+        ask: () => answered,
+        reduced: reduced.asked,
+        light: light.asked,
+      },
+      /** How many of them it still hears. */
+      hears: () => heard.size,
       hear: (s: unknown) => hear(s),
       answer: async () => {
         release(answer);
-        await asked;
+        await answered;
         await Promise.resolve();
       },
-      setReduced: (on: boolean) => {
-        reduced = on;
-        changed();
-      },
+      setReduced: reduced.set,
+      setLight: light.set,
     };
   }
 
@@ -139,5 +199,29 @@ describe("watching the theme", () => {
     d.hear({ theme: { ...defaults, mood: "violet" } });
     expect(factors).toEqual([1, 0]);
     expect(root.attrs.get("data-motion")).toBe("functional");
+  });
+
+  it("follows Windows' light and dark for a theme left to it, and only then", async () => {
+    const d = deps({ theme: { ...defaults, theme: "system" } });
+    const root = fakeRoot();
+    const seen: string[] = [];
+    const stop = await watchTheme(root, (t) => seen.push(t.theme), d.deps);
+    // Before it knows the theme there is nothing to wear.
+    d.setLight(true);
+    expect(seen).toEqual([]);
+    await d.answer();
+    expect([seen, root.attrs.get("data-theme")]).toEqual([["light"], "light"]);
+    d.setLight(false);
+    expect(root.attrs.has("data-theme")).toBe(false);
+    d.setLight(true);
+    expect([seen, root.attrs.get("data-theme")]).toEqual([["light", "dark", "light"], "light"]);
+    d.hear({ theme: { ...defaults, theme: "dark" } });
+    d.setLight(false);
+    d.setLight(true);
+    expect(seen, "picked: Windows' is no matter").toEqual(["light", "dark", "light", "dark"]);
+    expect(root.attrs.has("data-theme")).toBe(false);
+    expect(d.hears()).toBe(2);
+    stop();
+    expect(d.hears()).toBe(0);
   });
 });

@@ -4,7 +4,7 @@
  * looks the same in both.
  */
 import * as THREE from "three";
-import type { Theme } from "../shared/settings";
+import type { WornTheme } from "../shared/settings";
 import { tintFor } from "./tint";
 import type { VrmActor } from "./VrmActor";
 
@@ -20,7 +20,7 @@ export function lights(): THREE.Light[] {
 
 /** Tint him and set his motion from the theme (none heard yet: his own
  * colours). */
-export function dress(actor: VrmActor, theme: Theme | null, motionFactor: number): void {
+export function dress(actor: VrmActor, theme: WornTheme | null, motionFactor: number): void {
   actor.setMotion(motionFactor);
   if (theme) {
     const t = tintFor(theme);

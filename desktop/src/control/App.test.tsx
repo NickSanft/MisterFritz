@@ -664,6 +664,52 @@ describe("the control window", () => {
     }
   });
 
+  /** Plan 22, R35: *Same as Windows*. */
+  it("wears what Windows has for a theme left to it, he too, and changes as Windows does", async () => {
+    const asks = new Map<string, { matches: boolean; cbs: Set<() => void> }>();
+    Object.assign(window, {
+      matchMedia: (media: string) => {
+        const m = { media, matches: false, cbs: new Set<() => void>(), addEventListener: (_: string, cb: () => void) => void m.cbs.add(cb), removeEventListener: (_: string, cb: () => void) => void m.cbs.delete(cb) };
+        asks.set(media, m);
+        return m;
+      },
+    });
+    const light = (on: boolean) => {
+      const m = asks.get("(prefers-color-scheme: light)")!;
+      m.matches = on;
+      m.cbs.forEach((cb) => cb());
+    };
+    answers.get_settings = () => ({ ...SETTINGS, theme: { ...SETTINGS.theme, theme: "system" } });
+    const view = render(() => <App />);
+    const line = () => view.getByRole("radiogroup", { name: "Theme" }).closest(".row")!.querySelector(".row-desc")!.textContent;
+    await waitFor(() => expect(line()).toBe("As Windows has its apps: dark, just now."));
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+    light(true);
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(line()).toBe("As Windows has its apps: light, just now.");
+    // One picked is worn whatever Windows has.
+    emit("settings:changed", { ...SETTINGS, theme: { ...SETTINGS.theme, theme: "dark" } });
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBeUndefined());
+    light(false);
+    light(true);
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+    view.unmount();
+    expect([...asks.values()].map((m) => m.cbs.size)).toEqual([0, 0]);
+  });
+
+  it("hides a secret it was showing as it is closed", async () => {
+    answers.get_token_present = () => false;
+    const view = render(() => <App />);
+    const token = (await waitFor(() => view.getByLabelText("His brain's access code"))) as HTMLInputElement;
+    for (const how of [true, false]) {
+      fireEvent.input(token, { target: { value: "t0k-pasted" } });
+      fireEvent.click(token.closest(".secret")!.querySelector("button")!);
+      expect(token.type).toBe("text");
+      emit(fixture.events.controlClosed, how);
+      expect([token.type, token.value]).toEqual(["password", "t0k-pasted"]);
+    }
+  });
+
   it("a hotkey's refusal outlives a change to another setting", async () => {
     const why = "Another app already uses Ctrl+Alt+K: pick another.";
     answers.set_hotkey = () => {
@@ -989,7 +1035,7 @@ describe("the first run in the control window", () => {
     await waitFor(() => expect(view.getByText("Fetching model.bin: 51.5 MB of 535.1 MB.")).toBeInTheDocument());
   });
 
-  it("a token pasted on its first step is saved when the owner moves on, Connect or not", async () => {
+  it("a token pasted on its first step is saved when the owner moves on by Continue", async () => {
     answers.control_opening = () => "wizard";
     answers.get_token_present = () => false;
     answers.companion_status = () => fixture.companionStatusSamples.unconfigured;
@@ -1002,9 +1048,31 @@ describe("the first run in the control window", () => {
     // Pressing Continue takes the focus from the field first.
     const next = view.getByRole("button", { name: "Continue" });
     next.focus();
+    expect(asked("set_token")).toEqual([]);
     fireEvent.click(next);
     await waitFor(() => expect(asked("set_token").map((c) => c.args)).toEqual([{ token: "t0k-pasted" }]));
-    expect(view.container.querySelector("h2.wizard-title")?.textContent).toBe("Choose his look");
+    await waitFor(() => expect(view.container.querySelector("h2.wizard-title")?.textContent).toBe("Choose his look"));
+  });
+
+  it("a token refused as the owner moves on keeps its step, and says why", async () => {
+    answers.control_opening = () => "wizard";
+    answers.get_token_present = () => false;
+    answers.set_token = () => {
+      throw "The access code has a space in it.";
+    };
+    const view = render(() => <App />);
+    await waitFor(() => expect(wizard(view)).not.toBeNull());
+    const token = view.getByLabelText("His brain's access code") as HTMLInputElement;
+    fireEvent.input(token, { target: { value: "abc 123" } });
+    fireEvent.click(view.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(saidOn(view, "His brain's access code")).toContain("The access code has a space in it."));
+    expect(view.container.querySelector("h2.wizard-title")?.textContent).toBe("Connect his brain");
+    // Emptied, there is nothing to save: the next press goes on.
+    await waitFor(() => expect(token.value).toBe(""));
+    await waitFor(() => expect(view.getByRole("button", { name: "Continue" })).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(view.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(view.container.querySelector("h2.wizard-title")?.textContent).toBe("Choose his look"));
+    expect(asked("set_token")).toHaveLength(1);
   });
 
   it("a token refused while the window was away is still said when it comes back", async () => {
@@ -1018,8 +1086,7 @@ describe("the first run in the control window", () => {
     const token = view.getByLabelText("His brain's access code") as HTMLInputElement;
     token.focus();
     fireEvent.input(token, { target: { value: "abc 123" } });
-    // Alt-Tab: the field loses the focus to no element of the page.
-    fireEvent.blur(token, { relatedTarget: null });
+    fireEvent.keyDown(token, { key: "Enter" });
     await waitFor(() => expect(saidOn(view, "His brain's access code")).toContain("The access code has a space in it."));
     const before = asked("get_settings").length;
     window.dispatchEvent(new Event("focus"));
@@ -1371,6 +1438,27 @@ describe("the first run in the control window", () => {
     expect(chip().style.getPropertyValue("--y")).toBe("4%");
     await waitFor(() => expect(saidOn(view, "Where the clock sits")).toBe("Couldn't place the clock: the clock's x 100 isn't from 0 to 99"));
     await waitFor(() => expect(chip().style.getPropertyValue("--y")).toBe("3%"));
+  });
+
+  /** Its field goes with the sections, and comes with the first run. */
+  it("keeps an access code pasted in Settings as the first run opens over it", async () => {
+    answers.get_token_present = () => true;
+    answers.set_token = () => null;
+    const view = render(() => <App />);
+    const field = () => view.getByLabelText("His brain's access code") as HTMLInputElement;
+    await waitFor(() => expect(field()).toBeInTheDocument());
+    fireEvent.input(field(), { target: { value: "t0k-pasted" } });
+    fireEvent.click(view.getByRole("button", { name: "Replay" }));
+    expect(wizard(view)).not.toBeNull();
+    expect([field().value, field().type]).toEqual(["t0k-pasted", "password"]);
+    expect(rowOf(view, "His brain's access code")).toHaveTextContent("Not saved yet: press Connect, or Enter.");
+    expect(asked("set_token")).toEqual([]);
+    fireEvent.click(view.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(heading(view)).toBe("Choose his look"));
+    expect(asked("set_token").map((c) => c.args)).toEqual([{ token: "t0k-pasted" }]);
+    // Saved, it is in neither place any more.
+    await leaves(view);
+    expect(field().value).toBe("");
   });
 
   it("About's Replay opens it again, at its first step", async () => {
@@ -1774,6 +1862,30 @@ describe("the first run in the control window", () => {
       // Not on the row, which goes.
       expect(document.activeElement).toBe(view.container.querySelector("#fritz h2"));
       await waitFor(() => expect(kept.firstRun).toEqual(at(null)));
+    });
+
+    /** Pasted in Settings, it says whose brain he is to have. */
+    it("goes on with a code pasted in Settings, not with the brain Fritz could run", async () => {
+      const none = fixture.brainHostSamples.none;
+      answers.brain_host_status = () => ({ ...none, available: true });
+      answers.brain_already_here = () => false;
+      answers.set_brain_hosted = () => null;
+      answers.get_token_present = () => false;
+      answers.set_token = () => null;
+      const view = render(() => <App />);
+      await waitFor(() => expect(wizard(view)).not.toBeNull());
+      await waitFor(() => expect(view.getByRole("radio", { name: "Here, run by Fritz" })).toHaveAttribute("aria-checked", "true"));
+      await leaves(view);
+      await waitFor(() => expect(setup(view).getByRole("button", { name: "Continue setup" })).toBeInTheDocument());
+      const field = () => view.getByLabelText("His brain's access code") as HTMLInputElement;
+      fireEvent.input(field(), { target: { value: "t0k-pasted" } });
+      fireEvent.click(view.getByRole("button", { name: "Continue setup" }));
+      expect(heading(view)).toBe("Connect his brain");
+      expect(field().value).toBe("t0k-pasted");
+      expect(view.getByRole("radio", { name: "One I run myself" })).toHaveAttribute("aria-checked", "true");
+      fireEvent.click(view.getByRole("button", { name: "Continue" }));
+      await waitFor(() => expect(asked("set_token").map((c) => c.args)).toEqual([{ token: "t0k-pasted" }]));
+      expect(asked("set_brain_hosted")).toEqual([]);
     });
 
     it("replayed, is no first run", async () => {

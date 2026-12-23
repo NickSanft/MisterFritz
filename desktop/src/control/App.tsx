@@ -34,7 +34,7 @@ import { afterAsking } from "../shared/asking";
 import { Toggle } from "../divora/components/Toggle";
 import { Sigil } from "../divora/sigils/Sigil";
 import { localMark } from "../shared/link";
-import { reducedMotion } from "../divora/theme";
+import { reducedMotion, windowsLight } from "../divora/theme";
 import { createFailures, type Failures } from "./failures";
 import { Act, Advanced, Failing, Goes, Linked, Row, Section } from "./layout";
 import { AboutYou } from "./sections/AboutYou";
@@ -58,6 +58,8 @@ import { createSetup } from "./setupStore";
 import { CHANGES, CLICKS_DESC, QUIET_DESC, SHARING_DESC, SHARING_REFUSED, clicksAlert, hookLine, onScreenForTour, orPress, standing, tourRow, type Change } from "./view";
 import { leftAt, stepIn, stepsWith, type WizardStep } from "./firstRun";
 import { Wizard, type TourOffer, type WizardProps } from "./Wizard";
+import { wornTheme, type Theme } from "../shared/settings";
+import { hideSecrets } from "./Secret";
 import { wearTheme } from "./wear";
 import { ONLY_HIS } from "./places";
 import { createGoing, Sections } from "./Rail";
@@ -227,6 +229,7 @@ function Page(props: { failures: Failures }): JSX.Element {
     audition.forget();
     mic.stop();
     mic.forget();
+    hideSecrets();
   };
   createEffect(on(failures.closed, hush, { defer: true }));
   onCleanup(hush);
@@ -415,11 +418,14 @@ function Page(props: { failures: Failures }): JSX.Element {
 
   const reduced = reducedMotion();
   const [lessMotion, setLessMotion] = createSignal(reduced.now());
+  const light = windowsLight();
+  const [isLight, setIsLight] = createSignal(light.now());
+  const wear = (t: Theme): void => wearTheme(document, wornTheme(t, light.now()), reduced.now());
   const took = (s: ControlSettings | null) => {
     if (!s) return;
     const was = settings()?.theme.textSize;
     setSettings(s);
-    wearTheme(document, s.theme, reduced.now());
+    wear(s.theme);
     // Layout's cards are as many times larger: the scene says so once it has
     // drawn them, but only while it is on.
     if (was !== undefined && was !== s.theme.textSize) readLayout();
@@ -478,7 +484,7 @@ function Page(props: { failures: Failures }): JSX.Element {
 
   const unlisten: Promise<UnlistenFn>[] = [];
   const onFocus = () => void refresh();
-  let offReduced = () => {};
+  let offAsked = () => {};
   onMount(() => {
     unlisten.push(listen<unknown>(STATUS_EVENT, (e) => {
       const s = parseStatus(e.payload);
@@ -584,12 +590,16 @@ function Page(props: { failures: Failures }): JSX.Element {
     // The owner may have dropped a model in the folder since: look again
     // whenever the window comes forward.
     window.addEventListener("focus", onFocus);
-    // Windows asking for less motion (or no longer) changes the level.
-    offReduced = reduced.onChange(() => {
+    // Windows asking for less motion (or no longer) changes the level, and
+    // its light or dark a theme left to it.
+    const asked = (): void => {
       setLessMotion(reduced.now());
+      setIsLight(light.now());
       const s = settings();
-      if (s) wearTheme(document, s.theme, reduced.now());
-    });
+      if (s) wear(s.theme);
+    };
+    const off = [reduced.onChange(asked), light.onChange(asked)];
+    offAsked = () => off.forEach((f) => f());
     void getVersion().then(setVersion, () => setVersion("?"));
     // Open at the first run (no token yet), or at the section the shell
     // names (FRITZ_SHOW_SETTINGS=appearance) once what's above it has its
@@ -605,7 +615,7 @@ function Page(props: { failures: Failures }): JSX.Element {
   });
   onCleanup(() => {
     window.removeEventListener("focus", onFocus);
-    offReduced();
+    offAsked();
     for (const u of unlisten) void u.then((f) => f());
   });
 
@@ -632,7 +642,12 @@ function Page(props: { failures: Failures }): JSX.Element {
   };
 
   /** The sections' props, which the first run's steps share. */
+  /** An access code pasted and not saved yet. Here, so that it isn't lost
+   * without a word as the first run opens over Settings, or as his brain is
+   * handed over and back in it. */
+  const code = createSignal("");
   const brainProps = (): BrainProps => ({
+    draft: code,
     url: brainUrl(),
     host: host(),
     setHosted: (on) => {
@@ -703,7 +718,8 @@ function Page(props: { failures: Failures }): JSX.Element {
   /** Each asked for by itself: a new colour is no reason to load him again. */
   const figureProps: WizardProps["look"] = {
     get theme() {
-      return settings()?.theme ?? null;
+      const s = settings();
+      return s ? wornTheme(s.theme, isLight()) : null;
     },
     get lessMotion() {
       return lessMotion();
@@ -714,7 +730,6 @@ function Page(props: { failures: Failures }): JSX.Element {
     get changed() {
       return model()?.changed ?? false;
     },
-    set: (path, value) => void set(path, value),
   };
   const gw2Props = (): Gw2Props => ({
     url: brainUrl(),
@@ -878,6 +893,7 @@ function Page(props: { failures: Failures }): JSX.Element {
             setup={setup}
             model={modelProps()}
             look={figureProps}
+            colours={{ theme: settings()?.theme ?? null, windowsLight: isLight(), set: (path, value) => void set(path, value) }}
             hotkeys={hotkeysProps()}
             gw2={gw2Props()}
             autostart={autostartProps()}
@@ -1047,6 +1063,7 @@ function Page(props: { failures: Failures }): JSX.Element {
               theme={settings()?.theme ?? null}
               wallpaper={settings()?.wallpaper.on ?? null}
               lessMotion={lessMotion()}
+              windowsLight={isLight()}
               set={(path, value) => void set(path, value)}
             />
 

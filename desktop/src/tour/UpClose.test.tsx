@@ -8,11 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
 import { ANIMATIONS, DOES, HIS_OWN, POSES } from "../figure/poses";
 import { DEG_PER_PX, Turntable } from "../figure/turntable";
-import type { Theme } from "../shared/settings";
+import type { WornTheme } from "../shared/settings";
 import { TOUR } from "../shared/tour";
 import { NO_FIGURE, SPIN, UpClose, type Look, type Reeled } from "./UpClose";
 
-const THEME = { ...fixture.themeDefaults, motion: 1, motionUser: false } as Theme;
+const THEME = { ...fixture.themeDefaults, motion: 1, motionUser: false } as WornTheme;
 
 let resized: () => void;
 let box: string | undefined;
@@ -91,7 +91,7 @@ describe("the tour's Up close", () => {
     s.setLook({ theme: THEME, motion: 0.6 });
     expect(s.f.wear).toHaveBeenLastCalledWith(THEME, 0.6);
     expect(s.f.reel).toHaveBeenCalledWith(ANIMATIONS, SPIN);
-    s.setLook({ theme: { ...THEME, accent: "ember" } as Theme, motion: 1 });
+    s.setLook({ theme: { ...THEME, accent: "ember" } as WornTheme, motion: 1 });
     expect(s.f.wear).toHaveBeenLastCalledWith(expect.objectContaining({ accent: "ember" }), 1);
     // Another look that moves: not begun again.
     expect(s.f.reel).toHaveBeenCalledTimes(1);

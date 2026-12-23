@@ -35,7 +35,8 @@ export function parseTip(payload: unknown): Offer | null {
 /** His words for it. */
 export function tipWords({ tip, key }: Offer, news = whatsNew): string {
   if (tip === "updated") {
-    return `I am ${news.version} now, sir. New: ${news.notes[0]} ${news.notes.length > 1 ? "The rest is" : "It is"} in Settings, under About.`;
+    // The note is the changelog's, which speaks of him: quoted.
+    return `I am ${news.version} now, sir. New: “${news.notes[0]}” ${news.notes.length > 1 ? "The rest is" : "It is"} in Settings, under About.`;
   }
   const k = key === null ? null : winNamed(key);
   if (tip === "click") {

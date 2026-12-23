@@ -12,7 +12,7 @@
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show, type Accessor } from "solid-js";
 import type { Figure } from "../figure/figure";
 import { ANIMATIONS, POSES } from "../figure/poses";
-import type { Theme } from "../shared/settings";
+import type { WornTheme } from "../shared/settings";
 import { TOUR } from "../shared/tour";
 
 /** Degrees he turns a second: once round over the step. */
@@ -24,7 +24,7 @@ export type Reeled = Pick<Figure, "turntable" | "load" | "wear" | "reel" | "stri
 
 /** The theme, and how much things move by it (its motion's factor). */
 export interface Look {
-  theme: Theme;
+  theme: WornTheme;
   motion: number;
 }
 

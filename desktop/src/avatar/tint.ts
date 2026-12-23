@@ -7,7 +7,7 @@
  * tint.test.ts checks every one against tokens.css, so a sync of the tokens
  * can't leave them behind.
  */
-import type { Theme } from "../shared/settings";
+import type { WornTheme } from "../shared/settings";
 
 export interface Tint {
   /** sRGB hex: what his outlines lean toward. */
@@ -19,21 +19,21 @@ export interface Tint {
 }
 
 /** `--text-lo`, by theme then mood. */
-export const OUTLINE: Readonly<Record<Theme["theme"], Record<Theme["mood"], string>>> = {
+export const OUTLINE: Readonly<Record<WornTheme["theme"], Record<WornTheme["mood"], string>>> = {
   dark: { ink: "#75694f", dusk: "#6E6590", midnight: "#5d6178" },
   light: { ink: "#837560", dusk: "#6f6690", midnight: "#6b7290" },
 };
 
 /** `--indigo`, by accent (the light theme keeps the accent's). */
-export const ACCENT: Readonly<Record<Theme["accent"], string>> = {
+export const ACCENT: Readonly<Record<WornTheme["accent"], string>> = {
   brand: "#6D5BF0",
   abyssal: "#4ABDE0",
   ember: "#F2A857",
 };
 
 /** A light page shows a rim more, so it gets less. */
-export const RIM_STRENGTH: Readonly<Record<Theme["theme"], number>> = { dark: 0.25, light: 0.15 };
+export const RIM_STRENGTH: Readonly<Record<WornTheme["theme"], number>> = { dark: 0.25, light: 0.15 };
 
-export function tintFor(t: Pick<Theme, "theme" | "mood" | "accent">): Tint {
+export function tintFor(t: Pick<WornTheme, "theme" | "mood" | "accent">): Tint {
   return { outline: OUTLINE[t.theme][t.mood], accent: ACCENT[t.accent], rimStrength: RIM_STRENGTH[t.theme] };
 }

@@ -10,6 +10,7 @@
  * reads its own words, not his), and a reminder as it is shown (not as it
  * comes: kept for the owner's return, or for his quiet to end, it is told
  * with the bubble; nor again when its bubble, still up, says when it came).
+ * And, as Arrange begins, that he is being arranged, and the way out of it.
  * That the note he left is behind a window goes with the answer, or by
  * itself when that has gone before it.
  *
@@ -29,6 +30,10 @@ export const announceArgs = (words: string, logged: boolean) => ({ words, logged
 /** The most of an answer told, in characters: some two minutes of it. */
 export const TOLD_MAX = 2_000;
 export const THE_REST = "The rest is in What he said.";
+
+/** Told as Arrange begins, as its card (avatar.html) says it: he has the
+ * keyboard then, and Esc gives it back. */
+export const ARRANGE_TOLD = "Arranging Fritz: drag to move, corner to resize, Esc to set him down.";
 
 export interface Announcement {
   words: string;

@@ -167,13 +167,35 @@ describe("when the study scene draws", () => {
     expect(painted.length, "and only once").toBe(n + 1);
   });
 
+  /** Windows can go dark by itself behind a game or the lock screen, and
+   * *Same as Windows* with it: the cards change by their CSS, the canvas
+   * only if it is drawn (plan 22, R35). */
+  it("paints the kept frame in a new theme's colours under a cover, or owes it to the display", () => {
+    const { loop, painted, run } = scene();
+    run.setTheme(1);
+    run.setCovered(true);
+    const n = painted.length;
+    run.setTheme(1);
+    expect(painted.length).toBe(n + 1);
+    expect(loop.running, "the loop stays stopped").toBe(false);
+    run.setDisplay(false);
+    run.setTheme(0);
+    expect(painted.length, "not with the display off").toBe(n + 1);
+    run.setDisplay(true);
+    expect(painted.length, "once it is back").toBe(n + 2);
+    run.setCovered(false);
+    const seen = painted.length;
+    run.setTheme(0);
+    expect(painted.length, "in the open, a still scene's one frame").toBe(seen + 1);
+  });
+
   it("paints none before the first theme, and leaves an uncovered scene to its loop", () => {
     const { painted, run } = scene();
     run.setCovered(true);
     expect(run.placed()).toBe("covered");
     expect(painted).toEqual([]);
     run.setTheme(1);
-    expect(painted, "a theme under a cover draws nothing").toEqual([]);
+    expect(painted, "the frame kept, now that it has its colours").toHaveLength(1);
     run.setCovered(false);
     const n = painted.length;
     expect(run.placed()).toBe("loop");

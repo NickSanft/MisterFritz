@@ -65,7 +65,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use windows::Win32::Foundation::RECT;
 
 use crate::settings::Theme;
-use crate::windows_ext::{hwnd, Bounds};
+use crate::windows_ext::{apps_are_light, hwnd, Bounds};
 use crate::workerw::{self, Found};
 
 /// Every wallpaper window's label starts so (capabilities/wallpaper.json).
@@ -405,9 +405,16 @@ pub fn is_wallpaper(label: &str) -> bool {
 }
 
 /// The mood's `--bg` (src/divora/tokens.css), which the scene is drawn on
-/// and its hosts and webviews show before the page paints. Pure.
-pub fn backdrop(theme: &Theme) -> (u8, u8, u8) {
-    match (theme.theme.as_str(), theme.mood.as_str()) {
+/// and its hosts and webviews show before the page paints.
+/// `windows_light`: whether Windows has its apps light, asked only for a
+/// theme left to it. Pure.
+pub fn backdrop(theme: &Theme, windows_light: impl FnOnce() -> bool) -> (u8, u8, u8) {
+    let worn = match theme.theme.as_str() {
+        "system" if windows_light() => "light",
+        "system" => "dark",
+        chosen => chosen,
+    };
+    match (worn, theme.mood.as_str()) {
         ("light", "ink") => (0xef, 0xe9, 0xdf),
         ("light", "midnight") => (0xe1, 0xe4, 0xee),
         ("light", _) => (0xe6, 0xe2, 0xf1),
@@ -520,7 +527,7 @@ pub fn resumed() {
 /// of the 600 ms ticks (what counts looks counts only those).
 fn look(app: &AppHandle, ticked: bool) {
     let (on, theme) = crate::settings::peek(|s| (s.wallpaper.on, s.theme.clone()));
-    crate::host::set_backdrop(backdrop(&theme));
+    crate::host::set_backdrop(backdrop(&theme, apps_are_light));
     let monitors = if on { slotted(workerw::monitors()) } else { Vec::new() };
     // Progman is asked only while the scene is wanted.
     let layer = if on { workerw::layer(ticked) } else { None };
@@ -666,7 +673,7 @@ fn build(app: &AppHandle, i: usize, g: Geometry, theme: &Theme) -> bool {
     };
     let name = label(i, gen);
     let (w, h) = logical_size(g);
-    let (r, gr, b) = backdrop(theme);
+    let (r, gr, b) = backdrop(theme, apps_are_light);
     let built = WebviewWindowBuilder::new(app, &name, WebviewUrl::App(PAGE.into()))
         .title(TITLE)
         .inner_size(w, h)
@@ -1379,7 +1386,10 @@ mod tests {
             ("light", "midnight", ":root[data-theme=\"light\"][data-mood=\"midnight\"]"),
         ] {
             let t = Theme { theme: theme.into(), mood: mood.into(), ..Theme::default() };
-            assert_eq!(backdrop(&t), bg_of(selector), "{theme} {mood}");
+            assert_eq!(backdrop(&t, || panic!("Windows isn't asked")), bg_of(selector), "{theme} {mood}");
+            // Left to Windows: the same, by what it says.
+            let t = Theme { theme: "system".into(), ..t };
+            assert_eq!(backdrop(&t, || theme == "light"), bg_of(selector), "{theme} {mood}, as Windows has it");
         }
     }
 

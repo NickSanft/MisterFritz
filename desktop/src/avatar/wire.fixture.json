@@ -340,8 +340,8 @@
   "pttLevelKeys": ["level", "press"],
   "pttLimits": { "clipSeconds": 30, "levelEveryMs": 50, "faint": 0.01, "silent": 0.0005 },
   "pttWords": {
-    "brainCantHear": "His brain can't hear yet: type to him instead.",
-    "notConnected": "He isn't connected to his brain just now."
+    "brainCantHear": "My brain can't hear yet: type to me instead.",
+    "notConnected": "I'm not connected to my brain just now."
   },
   "voice": {
     "sampleRate": 24000,
@@ -1073,6 +1073,7 @@
     "wordsStay": "briefly",
     "textSize": "100"
   },
+  "themes": ["dark", "light", "system"],
   "wordsStay": ["briefly", "longer", "untilCleared"],
   "textSizes": ["100", "115", "130"],
   "motionLevels": {

@@ -17,7 +17,7 @@ use std::ffi::c_void;
 
 use windows::core::{w, BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    COLORREF, ERROR_INVALID_WINDOW_HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
+    COLORREF, ERROR_INVALID_WINDOW_HANDLE, ERROR_SUCCESS, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
 use windows::Win32::Graphics::Dwm::{
     DwmFlush, DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_CLOAK, DWMWA_CLOAKED,
@@ -31,6 +31,7 @@ use windows::Win32::System::RemoteDesktop::{
     WTSFreeMemory, WTSQuerySessionInformationW, WTSSessionInfoEx, WTSINFOEXW,
     WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTS_SESSIONSTATE_UNLOCK,
 };
+use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows::Win32::UI::HiDpi::{
     GetDpiForMonitor, GetDpiForWindow, GetSystemMetricsForDpi, SetProcessDpiAwarenessContext,
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI,
@@ -422,6 +423,35 @@ fn work_and_dpi(mon: HMONITOR) -> Option<(Bounds, u32)> {
     // SAFETY: a monitor handle and two out-pointers.
     let _ = unsafe { GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &raw mut dx, &raw mut dy) };
     Some((Bounds::of(info.rcWork), dx.max(48)))
+}
+
+/// Whether Windows has its apps light (Personalisation › Colours), as the
+/// pages are told it: by tao, which passes on this one value. A contrast
+/// theme doesn't come into it. tao means to count one as light, but asks
+/// Windows for it with a size of 0, which Windows refuses (0.35.3's
+/// `is_high_contrast`; tried 2026-12-23).
+pub fn apps_are_light() -> bool {
+    light_value().unwrap_or(true)
+}
+
+/// `AppsUseLightTheme`, if it was ever set; Windows is light until it is.
+fn light_value() -> Option<bool> {
+    let mut value = 0u32;
+    let mut len = size_of::<u32>() as u32;
+    // SAFETY: the value and its length are this function's own, and the
+    // length says how much of it Windows may write.
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
+            w!("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut value).cast()),
+            Some(&raw mut len),
+        )
+    };
+    (r == ERROR_SUCCESS).then_some(value != 0)
 }
 
 /// The primary monitor's work area (the desktop less the taskbar) and its
@@ -1306,6 +1336,17 @@ pub(crate) mod tests {
         drop(win);
         assert_eq!(hide_from_capture(gone, true), Ok(()));
         assert_eq!(hide_from_capture(gone, false), Ok(()));
+    }
+
+    /// Against the other way to ask: its own text is light on dark apps.
+    #[test]
+    #[ignore = "asks this PC's own colours"]
+    fn windows_light_or_dark_is_what_its_own_text_says() {
+        use windows::UI::ViewManagement::{UIColorType, UISettings};
+        let text = UISettings::new().unwrap().GetColorValue(UIColorType::Foreground).unwrap();
+        let (light, sum) = (super::apps_are_light(), u32::from(text.R) + u32::from(text.G) + u32::from(text.B));
+        eprintln!("AppsUseLightTheme {:?}, so light {light}; its text sums to {sum}", super::light_value());
+        assert_eq!(light, sum < 3 * 128);
     }
 
     /// `cargo test -- --ignored kept_out_of_captures`, on a PC with a

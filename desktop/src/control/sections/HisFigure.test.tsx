@@ -4,13 +4,13 @@ import { fireEvent, render, waitFor, within } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fixture from "../../avatar/wire.fixture.json";
-import type { Theme } from "../../shared/settings";
+import type { WornTheme } from "../../shared/settings";
 import { ANIMATIONS, DOES, HIS_OWN, POSES } from "../../figure/poses";
 import { CLOSER, CLOSEST, Turntable } from "../../figure/turntable";
 import { HisFigure, type HisFigureProps, type Opened } from "./HisFigure";
 import { waits } from "../waits";
 
-const THEME = { ...fixture.themeDefaults, motion: 1, motionUser: false } as Theme;
+const THEME = { ...fixture.themeDefaults, motion: 1, motionUser: false } as WornTheme;
 
 /** What watches the stage's place and its size, for the test to call. */
 let sight: (inView: boolean) => void;
@@ -60,7 +60,7 @@ function figure() {
 function shown(f: Opened = figure(), more: Partial<HisFigureProps> = {}) {
   const open = vi.fn(async (_: HTMLCanvasElement) => f);
   const [loads, setLoads] = createSignal(0);
-  const [theme, setTheme] = createSignal<Theme | null>(THEME);
+  const [theme, setTheme] = createSignal<WornTheme | null>(THEME);
   const [changed, setChanged] = createSignal(false);
   const view = render(() => <HisFigure theme={theme()} lessMotion={false} loads={loads()} changed={changed()} open={open} {...more} />);
   const stage = view.getByRole("slider", { name: "Turn him round" });

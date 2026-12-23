@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { MOTION_LEVELS } from "../divora/theme";
-import type { Theme } from "../shared/settings";
+import type { WornTheme } from "../shared/settings";
 import { ACCENT } from "./tint";
 import { FOV } from "./stage";
 import { fritzBytes, placeholderBytes, standInForImages } from "./testModels";
@@ -282,7 +282,7 @@ describe("his wisps", () => {
     const wisps = new Wisps();
     const colour = () => (wisps.group.children[0] as THREE.Sprite).material.color.getHexString();
     expect(colour()).toBe(new THREE.Color(ACCENT.brand).getHexString());
-    wisps.wear({ ...(fixture.themeDefaults as Theme), accent: "ember" });
+    wisps.wear({ ...(fixture.themeDefaults as WornTheme), accent: "ember" });
     expect(new Set((wisps.group.children as THREE.Sprite[]).map((s) => s.material.color.getHexString()))).toEqual(new Set([new THREE.Color(ACCENT.ember).getHexString()]));
   });
 });

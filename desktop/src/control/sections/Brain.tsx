@@ -13,13 +13,14 @@
  * What it says comes from view.ts (`connectionLines`, `hostLines`,
  * `identityLine`).
  */
-import { createEffect, createSignal, createUniqueId, on, Show, useContext, type JSX } from "solid-js";
+import { createEffect, createSignal, createUniqueId, on, onCleanup, Show, useContext, type JSX, type Signal } from "solid-js";
 import type { AvatarStatus } from "../../avatar/status";
 import type { LinkStatus } from "../../shared/companion";
 import { Segmented, type SegmentedOption } from "../../divora/components/Segmented";
 import { Sigil } from "../../divora/sigils/Sigil";
 import type { BrainHost } from "../api";
 import { Act, Advanced, Confirm, Failing, Row, Section } from "../layout";
+import { Secret } from "../Secret";
 import { winNamed } from "../../shared/keys";
 import { connectionLines, hostLines, identityLine, onThisPc } from "../view";
 
@@ -61,6 +62,12 @@ export interface BrainProps {
   setUrl(url: string): Promise<boolean>;
   /** Save a pasted token; whether the shell took it. */
   saveToken(token: string): Promise<boolean>;
+  /** What is pasted as the token and not saved yet, kept by whoever shows
+   * this: the first run and Settings take turns with the field. */
+  draft?: Signal<string>;
+  /** Told how to save a token pasted here and not saved yet, and null once
+   * there is none: the first run's, whose steps take the field away. */
+  unsaved?(save: (() => Promise<boolean>) | null): void;
   /** Connect again with the saved token. */
   reconnect(): void;
   /** Ask him something; whether the shell took it (if not, it says why). */
@@ -123,7 +130,7 @@ export function HowHeStands(
 
 export function Brain(props: BrainProps): JSX.Element {
   const [urlDraft, setUrlDraft] = createSignal<string | null>(null);
-  const [token, setToken] = createSignal("");
+  const [token, setToken] = props.draft ?? createSignal("");
   const [saving, setSaving] = createSignal(false);
   const [question, setQuestion] = createSignal("");
   const [asking, setAsking] = createSignal(false);
@@ -161,22 +168,29 @@ export function Brain(props: BrainProps): JSX.Element {
   const pasted = () => token().trim() !== "";
   let tokenField: HTMLInputElement | undefined;
   let connectButton: HTMLButtonElement | undefined;
+  const saveIt = async (): Promise<boolean> => {
+    setSaving(true);
+    try {
+      return await props.saveToken(token());
+    } finally {
+      // Taken or not, the field is cleared: the token isn't kept here.
+      setToken("");
+      setSaving(false);
+    }
+  };
+  let under: Promise<boolean> | null = null;
+  /** Save what is pasted, once: asked for again meanwhile, the same save. */
+  const save = (): Promise<boolean> => (under ??= saveIt().finally(() => (under = null)));
+  createEffect(() => props.unsaved?.(pasted() ? save : null));
+  onCleanup(() => props.unsaved?.(null));
   const connect = async () => {
     if (saving()) return;
     if (!pasted()) {
       if (props.tokenPresent) props.reconnect();
       return;
     }
-    setSaving(true);
     const pressed = document.activeElement === connectButton;
-    let took = false;
-    try {
-      // Taken or not, the field is cleared: the token isn't kept here.
-      took = await props.saveToken(token());
-    } finally {
-      setToken("");
-      setSaving(false);
-    }
+    const took = await save();
     // Refused with no token saved, Connect has nothing to send now: the
     // focus it had goes to the emptied field, for the next try.
     if (pressed && !took && props.tokenPresent !== true) tokenField?.focus();
@@ -280,47 +294,33 @@ export function Brain(props: BrainProps): JSX.Element {
         <Row
           title="His brain's access code"
           desc={
-            props.tokenPresent
+            pasted()
+              ? "Not saved yet: press Connect, or Enter. It is kept beside his settings, never shown again."
+              : props.tokenPresent
               ? "Saved. Paste a new one to replace it, or reconnect with this one."
               : "It lets this desk in. Copy it from that brain's .env, where it is COMPANION_TOKEN. It is kept beside his settings, never shown again."
           }
           act="brain.code"
         >
           <div class="row-line">
-            <input
-              ref={tokenField}
-              type="password"
-              class="field mono"
+            <Secret
+              ref={(el) => (tokenField = el)}
+              class="access-code"
+              label="His brain's access code"
               value={token()}
+              set={setToken}
+              enter={() => void connect()}
               placeholder={props.tokenPresent ? "Saved" : "Paste the code"}
-              aria-label="His brain's access code"
-              spellcheck={false}
-              autocomplete="off"
-              onInput={(e) => setToken(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  void connect();
-                }
-              }}
-              // A token pasted and left (for the first run's Continue, or
-              // anywhere else) is saved, as the address is: never kept here.
-              // Left for its own Connect, that saves it, once: saved here as
-              // well, the press would land on a Reconnect.
-              onBlur={(e) => {
-                if (pasted() && e.relatedTarget !== connectButton) void connect();
-              }}
             />
             <Act
               ref={connectButton}
               class="btn btn-secondary"
               // While it saves it is busy: `connect` ignores a second press.
               can={pasted() || props.tokenPresent === true}
+              // That it isn't saved yet.
+              reads={pasted()}
               aria-busy={saving() || undefined}
               onClick={() => void connect()}
-              onBlur={(e) => {
-                if (pasted() && e.relatedTarget !== tokenField) void connect();
-              }}
             >
               {!pasted() && props.tokenPresent ? "Reconnect" : "Connect"}
             </Act>

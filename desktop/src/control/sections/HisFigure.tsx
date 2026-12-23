@@ -10,7 +10,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import { effectiveMotion } from "../../divora/theme";
 import { Segmented } from "../../divora/components/Segmented";
 import { Sigil } from "../../divora/sigils/Sigil";
-import type { Theme } from "../../shared/settings";
+import type { WornTheme } from "../../shared/settings";
 import type { Figure } from "../../figure/figure";
 import { ANIMATIONS, DOES, HIS_OWN, POSES } from "../../figure/poses";
 import { seenFrom } from "../../figure/turntable";
@@ -34,7 +34,7 @@ export type Opened = Pick<Figure, "turntable" | "load" | "wear" | "strike" | "re
 
 export interface HisFigureProps {
   /** null until the settings have loaded. */
-  theme: Theme | null;
+  theme: WornTheme | null;
   lessMotion: boolean;
   /** How many models he has loaded on the desktop since this window opened:
    * each is put on here too. */

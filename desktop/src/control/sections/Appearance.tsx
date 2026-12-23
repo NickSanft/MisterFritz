@@ -15,6 +15,7 @@ import type { Change } from "../view";
 const THEMES: SegmentedOption<Theme["theme"]>[] = [
   { value: "dark", label: "Dark" },
   { value: "light", label: "Light" },
+  { value: "system", label: "Same as Windows" },
 ];
 const MOODS: SegmentedOption<Theme["mood"]>[] = [
   { value: "ink", label: "Ink + candle" },
@@ -38,6 +39,12 @@ const WORDS: SegmentedOption<WordsStay>[] = [
 ];
 
 const TEXTS: SegmentedOption<TextSize>[] = TEXT_SIZES.map((v) => ({ value: v, label: `${v}%` }));
+
+/** What the Theme row says: which it is now, for one left to Windows. */
+export function themeLine(t: Theme | null, windowsLight: boolean): string {
+  if (t?.theme !== "system") return "Light, for a bright room.";
+  return `As Windows has its apps: ${windowsLight ? "light" : "dark"}, just now.`;
+}
 
 /** What the His words stay row says each choice does (motion.ts
  * `holdMs`; plan 22, R14). */
@@ -91,17 +98,20 @@ export interface AppearanceProps {
   wallpaper: boolean | null;
   /** Windows is asking apps for less motion (its Animation effects off). */
   lessMotion: boolean;
+  /** Windows has its apps light (its Personalisation › Colours). */
+  windowsLight: boolean;
   set: (path: Change, value: unknown) => void;
 }
 
 /** The three that say what colours he and this window wear: here, and in the
  * first run's Choose his look (plan 22, R11). */
-export function Colours(props: Pick<AppearanceProps, "theme" | "set">): JSX.Element {
+export type ColoursProps = Pick<AppearanceProps, "theme" | "windowsLight" | "set">;
+export function Colours(props: ColoursProps): JSX.Element {
   const t = () => props.theme;
   const off = () => !t();
   return (
     <>
-      <Row title="Theme" desc="Light, for a bright room." act="theme.theme">
+      <Row title="Theme" desc={themeLine(t(), props.windowsLight)} act="theme.theme">
         <Segmented
           ariaLabel="Theme"
           options={THEMES}
@@ -142,7 +152,7 @@ export function Appearance(props: AppearanceProps): JSX.Element {
       line="How the house looks"
       desc="He and this window both wear these, and change as soon as you pick."
     >
-      <Colours theme={props.theme} set={props.set} />
+      <Colours theme={props.theme} windowsLight={props.windowsLight} set={props.set} />
       <Row
         title="Text size"
         desc="His words, the prompt, the study's cards and these windows. If text is larger in Windows, this adds to it."

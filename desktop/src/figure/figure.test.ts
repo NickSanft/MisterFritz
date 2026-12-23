@@ -18,7 +18,7 @@ import type { VrmActor } from "../avatar/VrmActor";
 import { clipFor, readClip } from "../avatar/clipFiles";
 import { ACTS, ACT_NAMES, type ActName } from "../avatar/acts";
 import { loadAs, type Sources } from "../avatar/wear";
-import type { Theme } from "../shared/settings";
+import type { WornTheme } from "../shared/settings";
 import { FakeClock } from "../shared/testClock";
 import { Figure, HIS_MODEL, MODEL_BYTES, REEL_S, REST_S, STIRS_S, VANISH, type ReadClips, type Renderer } from "./figure";
 import { DEG_PER_PX } from "./turntable";
@@ -26,7 +26,7 @@ import { ANIMATIONS, POSES } from "./poses";
 
 standInForImages();
 vi.stubGlobal("window", { devicePixelRatio: 1.5 });
-const THEME = fixture.themeDefaults as Theme;
+const THEME = fixture.themeDefaults as WornTheme;
 const pose = (id: string) => [...POSES, ...ANIMATIONS].find((p) => p.id === id)!;
 
 /** His animations, from their files. */

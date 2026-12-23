@@ -16,6 +16,7 @@ import {
   BUBBLE_MAX_WIDTH, BubbleClock, CROWN_CLEARANCE_M, EDGE, FALLBACK_HEIGHT, GAP, HEAD_CLEARANCE_M, HIDDEN, MIN_BAND, TAIL_DEPTH,
   anchorAbove, charCount, layout, plainText, type Envelope,
 } from "./bubble";
+import { ARRANGE_TOLD } from "./announce";
 import { SIGN_GAP, SIGN_SIZE } from "./BubbleView";
 
 const FRAME = 1000 / 30;
@@ -652,13 +653,13 @@ describe("the bubble's colours", () => {
   it("has every size of its text follow Text size, and no other page's sheet does", () => {
     const at = (p: string) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), "utf8");
     const sizes = [...at("./bubble.css").matchAll(/^\s*font(?:-size)?:(.*)$/gm)].map((m) => m[1]!);
-    expect(sizes).toHaveLength(4);
+    expect(sizes).toHaveLength(5);
     for (const s of sizes) expect(s).toMatch(/calc\(var\(--t-(body|xs)\) \* var\(--text-scale\)\)/);
     // The shell zooms those pages, and the cards are scaled whole.
     for (const p of ["../control/control.css", "../control/fritz.css", "../prompt/prompt.css", "../tour/panel.css", "../said/said.css", "../wallpaper/widgets/widgets.css"]) {
       expect(at(p), p).not.toContain("--text-scale");
     }
-    for (const [page, line] of [["./main.ts", "bubble.setText(textScale(t));"], ["../wallpaper/main.ts", "widgets.setText(textScale(t));"]] as const) {
+    for (const [page, line] of [["./main.ts", "bubble.setText(textScale(t));"], ["./main.ts", 'document.getElementById("hint")!.style.setProperty("--text-scale", String(textScale(t)));'], ["../wallpaper/main.ts", "widgets.setText(textScale(t));"]] as const) {
       const src = at(page);
       expect(src.slice(src.indexOf("await watchTheme("), src.indexOf("await watchTheme(") + 700), page).toContain(line);
     }
@@ -671,6 +672,27 @@ describe("the bubble's colours", () => {
     expect(rules).not.toMatch(/--text-lo\b/);
     expect(rules).not.toMatch(/--text-dim\b/);
     expect(rules).toMatch(/background:\s*var\(--surface-2\)/);
+  });
+
+  /** Plan 22, R35: a still card, in Arrange alone, that he is dragged by. */
+  it("have Arrange say what can be done, on a card like his bubble's, and out of the pointer's way", () => {
+    const html = readFileSync(fileURLToPath(new URL("../../avatar.html", import.meta.url)), "utf8");
+    const card = html.match(/<div id="hint" class="arrange-hint" aria-hidden="true">(.*)<\/div>/)?.[1] ?? "";
+    const parts = [...card.matchAll(/<span>([^<]*)<\/span>/g)].map((m) => m[1]!);
+    expect(parts).toEqual(["Drag to move", "corner to resize", "Esc to set him down"]);
+    // A screen reader is told the same, as it begins.
+    expect(ARRANGE_TOLD.toLowerCase()).toBe(`arranging fritz: ${parts.join(", ").toLowerCase()}.`);
+    const main = readFileSync(fileURLToPath(new URL("./main.ts", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
+    expect(main).toContain(`  if (next.mode === "arrange" && was?.mode !== "arrange") {
+    lastBeat = 0; // beat at once
+    void announce({ words: ARRANGE_TOLD, logged: false });
+  }`);
+    const rules = CSS.replace(/\/\*[\s\S]*?\*\//g, "");
+    const hint = rules.match(/\n\.arrange-hint \{[^}]*\}/)?.[0] ?? "";
+    for (const rule of [/display:\s*none/, /pointer-events:\s*none/, /background:\s*var\(--surface-2\)/, /color:\s*var\(--text-hi\)/]) expect(hint).toMatch(rule);
+    expect(rules).toMatch(/body\.arranging \.arrange-hint \{\s*display:\s*block;\s*\}/);
+    // Small, the last of them alone: the way out.
+    expect(rules).toMatch(/@media \(max-width: 200px\) \{\s*\.arrange-hint span:not\(:last-child\) \{\s*display:\s*none;/);
   });
 
   it("give the signs the panel's own plate, a colour that passes on it, and no input", () => {

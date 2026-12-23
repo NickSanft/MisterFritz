@@ -704,6 +704,23 @@ everything in his bubble first person. Show a still hint card in Arrange mode
 ("Drag to move · corner to resize · Esc to set him down"). In the hotkey capture,
 pulse only the border.
 
+*As built (2026-12-23):* the model labels, Settings' and the tour's
+`color-scheme` came with U1, the hotkey capture's still words with R20. The
+rest: *Same as Windows* (`theme.theme` is `system`) in Settings, the first run
+and the tray, not the default. Each page asks `prefers-color-scheme`, which
+the shell's window library hands WebView2 from Windows and keeps up to date,
+so nothing of the shell's tells them; the shell asks Windows itself only for
+the colour it paints behind the study before its page is there. The secrets'
+eye is one field (`Secret.tsx`) in the four places; the access code is saved
+by Connect or Enter, and by leaving the first run's step, since its field goes
+with it. The prompt's and *What he said*'s scrollbars follow the theme, on
+their panels and not the page, which is transparent. In his bubble the lines
+that spoke of him are his; a release's note, which is the changelog's, is
+quoted. "Sir" stays: it is his manner, and the brain says it as well, so a way
+to be called something else would be the brain's to learn. Arrange's card is
+still, in the page, and never in the pointer's way. Not tried: Windows
+switched between light and dark for real, and the card on him.
+
 ## Found along the way
 
 Not in the 35, but worth knowing:
@@ -786,7 +803,8 @@ Small slices, each its own commit or two, in the order I'd ship them:
 5. **U5 First launch:** R6, R7, R26, the tray-overflow hint and the
    single-instance check, and the desk-only reminders question.
 6. **U6 Accessibility:** R20, R34.
-7. **U7 Polish:** R27, R28, R30, R31, R32 and the rest of R35.
+7. **U7 Polish:** R27, R28, R30, R31, R32 and the rest of R35. Done
+   2026-12-23, and with it all seven.
 
 ## Key sources
 

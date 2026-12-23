@@ -11,6 +11,7 @@
  */
 import { createEffect, createSignal, For, on as whenever, onMount, Show, Switch, Match, type JSX } from "solid-js";
 import { Act, Confirm, createRefusals, Row } from "../layout";
+import { Secret } from "../Secret";
 import type { Bot, Failed } from "../setup";
 import type { SetupStore } from "../setupStore";
 import { INTENT_OFF, isDiscordId, learnedLine, ownerLine } from "../setupView";
@@ -192,20 +193,17 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
               }
             >
               <div class="row-line">
-                <input
-                  ref={tokenField}
-                  type="password"
-                  class="field mono bot-token"
+                <Secret
+                  ref={(el) => (tokenField = el)}
+                  class="bot-token"
+                  label="His bot's token"
                   value={token()}
-                  placeholder="Paste the token"
-                  aria-label="His bot's token"
-                  spellcheck={false}
-                  autocomplete="off"
-                  onInput={(e) => {
-                    setToken(e.currentTarget.value);
+                  set={(v) => {
+                    setToken(v);
                     anew();
                   }}
-                  onKeyDown={enter(check)}
+                  enter={() => void check()}
+                  placeholder="Paste the token"
                 />
                 <Act
                   class="btn btn-secondary"

@@ -5,7 +5,7 @@
  */
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import type { Theme } from "../shared/settings";
+import type { WornTheme } from "../shared/settings";
 import { BURST, BURST_RISE, BURST_S, BURST_SIZE_M, BURST_WAIT_S, Burst, type BurstFrame } from "./burst";
 import { DISSOLVE_S } from "./dissolve";
 import { FOV } from "./stage";
@@ -163,7 +163,7 @@ describe("a burst of his wisps", () => {
     expect(burst.group.name).toBe("burst");
     const colours = () => new Set(puffs(burst).map((s) => s.material.color.getHexString()));
     expect(colours()).toEqual(new Set([new THREE.Color(ACCENT.brand).getHexString()]));
-    burst.wear({ ...(fixture.themeDefaults as Theme), accent: "ember" });
+    burst.wear({ ...(fixture.themeDefaults as WornTheme), accent: "ember" });
     expect(colours()).toEqual(new Set([new THREE.Color(ACCENT.ember).getHexString()]));
     for (const s of puffs(burst)) {
       expect(s.center.toArray()).toEqual([0.5, 0]);

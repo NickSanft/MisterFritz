@@ -83,7 +83,7 @@ export function picturesNote(pictures: number, kept: number | null): string {
   if (kept === null) return `${n} came with this`;
   if (kept >= pictures) return `${n}, kept in ${PICTURES_PLACE}`;
   if (kept > 0) return `${n}; ${kept} kept in ${PICTURES_PLACE}`;
-  return pictures === 1 ? "1 picture came with this, but it couldn't be kept" : `${n} came with this, but they couldn't be kept`;
+  return `${n} came with this, but I couldn't keep ${pictures === 1 ? "it" : "them"}`;
 }
 
 /** Shown while push-to-talk is held and he listens. */

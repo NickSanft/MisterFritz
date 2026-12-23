@@ -33,7 +33,7 @@ import { Burst } from "../avatar/burst";
 import { loadAs, shipped, wear, type Sources } from "../avatar/wear";
 import { MOTION_LEVELS } from "../divora/theme";
 import { browserClock, type Clock } from "../shared/clock";
-import type { Theme } from "../shared/settings";
+import type { WornTheme } from "../shared/settings";
 import type { NamedPose } from "./poses";
 import { Turntable } from "./turntable";
 
@@ -69,7 +69,7 @@ export class Figure {
   /** How often they had gone round, as of the last frame. */
   private rounds = 0;
   private span = { bottom: 0, top: 1 };
-  private theme: Theme | null = null;
+  private theme: WornTheme | null = null;
   private motion = 1;
   private pose: NamedPose | null = null;
   /** His face, for the mood he is put in. */
@@ -158,7 +158,7 @@ export class Figure {
     return loaded;
   }
 
-  wear(theme: Theme, motion: number): void {
+  wear(theme: WornTheme, motion: number): void {
     this.theme = theme;
     this.motion = motion;
     if (this.actor) dress(this.actor, theme, motion);

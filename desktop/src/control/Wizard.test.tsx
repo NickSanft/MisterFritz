@@ -4,7 +4,7 @@ import { fireEvent, render, within } from "@solidjs/testing-library";
 import fixture from "../avatar/wire.fixture.json";
 import { parseStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
-import type { Theme } from "../shared/settings";
+import type { Theme, WornTheme } from "../shared/settings";
 import { HOTKEY_DEFAULTS, parseBrainHost } from "./api";
 import { DONE, fakeSetup, STATUS } from "./setupFake";
 import { GOOGLE_LATER, GOOGLE_LATER_DESC, Wizard, type WizardProps } from "./Wizard";
@@ -29,7 +29,8 @@ function mount(more: Partial<WizardProps> = {}) {
     },
     setup: fakeSetup().store,
     model: { model: null, changing: false, choose: vi.fn(async () => {}), takeOff: vi.fn(), openFolder: vi.fn(), reload: vi.fn() },
-    look: { theme: { ...fixture.themeDefaults } as Theme, lessMotion: false, loads: 0, changed: false, set: vi.fn() },
+    look: { theme: { ...fixture.themeDefaults } as WornTheme, lessMotion: false, loads: 0, changed: false },
+    colours: { theme: { ...fixture.themeDefaults } as Theme, windowsLight: false, set: vi.fn() },
     hotkeys: { keys: { ...HOTKEY_DEFAULTS }, bound: { ...HOTKEY_DEFAULTS }, typed: null, muted: false, set: vi.fn(async () => null) },
     gw2: {
       url: "ws://127.0.0.1:8001/companion",
@@ -168,7 +169,7 @@ describe("the first run", () => {
       const { view, store, on, steps } = offer({ token: true });
       expect([on(), steps()]).toEqual(["One I run myself", 4]);
       expect(store.lookForAnother).not.toHaveBeenCalled();
-      expect(view.getByText(/^Paste its access code below, and he connects/)).toBeInTheDocument();
+      expect(view.getByText(/^Paste its access code below and press Connect/)).toBeInTheDocument();
       // Before the shell has said, nothing is offered for them.
       view.unmount();
       expect(offer({ token: null }).on()).toBe("One I run myself");
@@ -331,6 +332,28 @@ describe("the first run", () => {
       await settle();
       expect(heading()).toHaveTextContent("Let him see Guild Wars 2");
       expect(store.settled).toHaveBeenCalledTimes(1);
+    });
+
+    /** Plan 22, R35: an arrow key there chooses at once. */
+    it("keeps a code pasted for the owner's own while it looks at the other", async () => {
+      const draft = createSignal("");
+      const saveToken = vi.fn(async () => true);
+      const base = mount();
+      base.view.unmount();
+      const { runs, view, button } = offer({ token: false, props: { brain: { ...base.props.brain, tokenPresent: false, host: READY, saveToken, draft } } });
+      const field = () => view.queryByLabelText("His brain's access code") as HTMLInputElement | null;
+      fireEvent.click(runs("One I run myself"));
+      fireEvent.input(field()!, { target: { value: "t0k-pasted" } });
+      fireEvent.click(view.getByRole("button", { name: "Show what's typed" }));
+      expect(field()!.type).toBe("text");
+      fireEvent.click(runs("Here, run by Fritz"));
+      expect(field()).toBeNull();
+      fireEvent.click(runs("One I run myself"));
+      expect([field()!.value, field()!.type]).toEqual(["t0k-pasted", "password"]);
+      fireEvent.click(button("Continue"));
+      await settle();
+      expect(saveToken.mock.calls).toEqual([["t0k-pasted"]]);
+      expect(draft[0]()).toBe("");
     });
 
     /** Plan 22, R22: only Continue has Fritz run his brain. */
@@ -638,6 +661,80 @@ describe("the first run", () => {
     });
   });
 
+  /** Plan 22, R35: nothing saves a pasted code but Connect, Enter, or
+   * leaving the step whose field it is in. */
+  describe("a code pasted at the first step and not saved yet", () => {
+    const pasted = (took = true) => {
+      const saveToken = vi.fn(async () => took);
+      const m = mount();
+      m.view.unmount();
+      const shown = mount({ brain: { ...m.props.brain, saveToken } });
+      const paste = () => fireEvent.input(shown.view.getByLabelText("His brain's access code"), { target: { value: "t0k" } });
+      const look = () => shown.view.getByRole("button", { name: /^Choose his look/ });
+      return { ...shown, saveToken, paste, look };
+    };
+
+    it("is saved by Continue, the list and Finish later, each once, before the step is left", async () => {
+      const { button, heading, paste, look, saveToken, props } = pasted();
+      fireEvent.click(button("Continue"));
+      expect(heading(), "nothing pasted: nothing to wait for").toHaveTextContent("Choose his look");
+      const back = () => fireEvent.click(button("Connect his brain, done"));
+      back();
+      expect(heading()).toHaveTextContent("Connect his brain");
+      paste();
+      fireEvent.click(look());
+      expect(heading()).toHaveTextContent("Connect his brain");
+      // A second press while it saves goes nowhere else.
+      fireEvent.click(button("Continue"));
+      await settle();
+      expect(heading()).toHaveTextContent("Choose his look");
+      expect(saveToken.mock.calls).toEqual([["t0k"]]);
+      back();
+      paste();
+      fireEvent.click(button("Continue"));
+      await settle();
+      expect(heading()).toHaveTextContent("Choose his look");
+      expect(saveToken).toHaveBeenCalledTimes(2);
+      back();
+      paste();
+      fireEvent.click(button("Finish later"));
+      expect(props.later).not.toHaveBeenCalled();
+      await settle();
+      expect(saveToken).toHaveBeenCalledTimes(3);
+      expect(props.later).toHaveBeenCalledWith("brain");
+    });
+
+    it("refused, keeps the step, by whichever; then there is nothing left to save", async () => {
+      const { button, heading, paste, look, saveToken, props } = pasted(false);
+      fireEvent.click(button("Continue"));
+      fireEvent.click(button("Connect his brain, done"));
+      for (const go of [() => button("Continue"), look, () => button("Finish later")]) {
+        paste();
+        fireEvent.click(go());
+        await settle();
+        expect(heading()).toHaveTextContent("Connect his brain");
+      }
+      expect(saveToken).toHaveBeenCalledTimes(3);
+      expect(props.later).not.toHaveBeenCalled();
+      fireEvent.click(button("Continue"));
+      expect(heading()).toHaveTextContent("Choose his look");
+    });
+  });
+
+  /** Only gone to look: the code saved already isn't the one pasted. */
+  it("leaves a pasted code as it was as a replay is left for Settings", async () => {
+    const draft = createSignal("t0k-pasted");
+    const plain = mount();
+    plain.view.unmount();
+    const { button, view, props } = mount({ keeps: false, brain: { ...plain.props.brain, draft } });
+    expect((view.getByLabelText("His brain's access code") as HTMLInputElement).value).toBe("t0k-pasted");
+    fireEvent.click(button("Go to Settings"));
+    await settle();
+    expect(props.later).toHaveBeenCalledOnce();
+    expect(props.brain.saveToken).not.toHaveBeenCalled();
+    expect(draft[0]()).toBe("t0k-pasted");
+  });
+
   /** Plan 22, R11: something to choose, and him to see it on. */
   it("has his colours to choose on Choose his look, with him over them to turn round, and one of yours to dress him in", () => {
     const m = mount();
@@ -651,7 +748,7 @@ describe("the first run", () => {
     pick("Theme", "Light");
     pick("Colour mood", "Midnight");
     pick("Accent", "Ember");
-    expect((m.props.look.set as Mock).mock.calls).toEqual([["theme.theme", "light"], ["theme.mood", "midnight"], ["theme.accent", "ember"]]);
+    expect((m.props.colours.set as Mock).mock.calls).toEqual([["theme.theme", "light"], ["theme.mood", "midnight"], ["theme.accent", "ember"]]);
     expect(m.view.queryByRole("radiogroup", { name: "Motion" })).toBeNull();
     fireEvent.click(m.button("Choose…"));
     expect(m.props.model.choose).toHaveBeenCalledTimes(1);

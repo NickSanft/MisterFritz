@@ -17,7 +17,7 @@
  */
 import * as THREE from "three";
 import { MOTION_LEVELS } from "../divora/theme";
-import type { Theme } from "../shared/settings";
+import type { WornTheme } from "../shared/settings";
 import { ACCENT, tintFor } from "./tint";
 
 /** Physical pixels a second that any edge of a wisp moves by, at the most. */
@@ -140,7 +140,7 @@ export class Wisps {
   }
 
   /** In the theme's accent (none heard yet: his own). */
-  wear(theme: Theme | null): void {
+  wear(theme: WornTheme | null): void {
     const colour = theme ? tintFor(theme).accent : ACCENT.brand;
     for (const w of this.wisps) w.material.color.set(colour);
   }

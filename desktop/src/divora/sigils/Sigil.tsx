@@ -35,7 +35,7 @@ export type SigilName =
   | "shield" | "ab" | "bolt" | "wave" | "eye" | "keyboard" | "refresh"
   | "pencil"
   // Fritz's own.
-  | "butler" | "desk" | "calendar" | "inbox" | "weather" | "listening" | "thinking" | "speaking" | "unlinked" | "quiet" | "badge" | "chat";
+  | "butler" | "desk" | "calendar" | "inbox" | "weather" | "listening" | "thinking" | "speaking" | "unlinked" | "quiet" | "badge" | "chat" | "unseen";
 
 const SIGILS: Record<SigilName, () => JSX.Element> = {
   // ---------- EFFECTS ----------
@@ -501,6 +501,15 @@ const SIGILS: Record<SigilName, () => JSX.Element> = {
     <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <path d="M4.5 13.5 L10 13.5 L4.5 19.5 L10 19.5" />
       <path d="M12.5 4.5 L19.5 4.5 L12.5 12.5 L19.5 12.5" />
+    </g>
+  ),
+  // unseen: `eye` struck through as `muted` is, only further, to cross it:
+  // what shows is hidden again.
+  unseen: () => (
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 12 s3.5 -6 9 -6 9 6 9 6 -3.5 6 -9 6 -9 -6 -9 -6Z" />
+      <circle cx="12" cy="12" r="2.4" />
+      <path d="M5 5 L19 19" />
     </g>
   ),
 };

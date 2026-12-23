@@ -27,6 +27,15 @@ body {
   color: var(--text-hi);
 }
 
+/* Its scrollbar drawn for the theme (plan 22, R35). */
+.said {
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] .said {
+  color-scheme: light;
+}
+
 .said-head {
   display: flex;
   align-items: center;

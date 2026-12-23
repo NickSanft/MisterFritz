@@ -98,9 +98,9 @@ describe("Settings' microphone", () => {
     void mic.start();
     mic.stop();
     expect(calls).toEqual(["try_microphone", "stop_trying"]);
-    fail("There's no microphone for him to listen with.");
+    fail("There's no microphone to listen with.");
     await settle();
-    expect([mic.trying(), mic.why()]).toEqual([false, "Couldn't try it: There's no microphone for him to listen with."]);
+    expect([mic.trying(), mic.why()]).toEqual([false, "Couldn't try it: There's no microphone to listen with."]);
     mic.forget();
     expect(mic.why()).toBeNull();
   });

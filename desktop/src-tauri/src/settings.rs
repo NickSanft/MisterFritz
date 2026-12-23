@@ -256,7 +256,10 @@ impl Default for Theme {
 
 /// What `theme.theme`, `theme.mood` and `theme.accent` may be: tokens.css's
 /// blocks, the pages' (src/shared/settings.ts) and the tray's choices.
-pub const THEMES: [&str; 2] = ["dark", "light"];
+/// "system" is whichever Windows has its apps in: the pages work that out
+/// themselves (src/divora/theme.ts), and the scene's backdrop asks
+/// `windows_ext::apps_are_light`.
+pub const THEMES: [&str; 3] = ["dark", "light", "system"];
 pub const MOODS: [&str; 3] = ["ink", "dusk", "midnight"];
 pub const ACCENTS: [&str; 3] = ["brand", "abyssal", "ember"];
 /// What `theme.wordsStay` may be: the bubble's holds (src/shared/motion.ts
@@ -1279,7 +1282,8 @@ mod tests {
                 assert_eq!(&got[k], v, "{k}");
             }
         }
-        // His words stay's choices, as the pages offer them (settings.ts).
+        // The choices, as the pages offer them (settings.ts).
+        assert_eq!(fixture["themes"], json!(THEMES));
         assert_eq!(fixture["wordsStay"], json!(WORDS_STAY));
         assert_eq!(fixture["textSizes"], json!(TEXT_SIZES));
     }

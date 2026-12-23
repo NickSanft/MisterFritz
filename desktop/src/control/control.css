@@ -555,6 +555,35 @@ input {
   width: 280px;
 }
 
+/* A secret's field (Secret.tsx), its eye laid over its end: the room for it
+   is always kept, so nothing moves as it comes. */
+.secret {
+  position: relative;
+  display: inline-flex;
+}
+
+.secret .field {
+  padding-right: 32px;
+}
+
+/* Edge's own eye, which leaves with the focus. */
+.secret .field::-ms-reveal {
+  display: none;
+}
+
+.secret-eye {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-sm);
+}
+
+.access-code {
+  width: 220px;
+}
+
 /* His answer keeps its lines: the key, what it lacks, how to revoke it. */
 .gw2-rows .row-desc {
   white-space: pre-line;
@@ -1279,6 +1308,15 @@ input.check:focus-visible,
 
   .row-control .field {
     max-width: 100%;
+  }
+
+  /* A secret's field shrinks with its box, which is no wider than the row. */
+  .secret {
+    max-width: 100%;
+  }
+
+  .secret .field {
+    min-width: 0;
   }
 
   /* The window's own buttons are never pushed off its bar. */

@@ -14,6 +14,7 @@ import { privateUrl, type LinkStatus } from "../../shared/companion";
 import { GW2_KEY_MAX, type Gw2Action } from "../../shared/protocol";
 import type { Gw2Answer } from "../api";
 import { Act, Confirm, createRefusals, Row } from "../layout";
+import { Secret } from "../Secret";
 import { GW2_PERMISSIONS } from "../setup";
 
 /** A Guild Wars 2 API key, its white space aside: 8-4-4-4-20-4-4-4-12 hex
@@ -174,24 +175,16 @@ export function Gw2Rows(props: Gw2Props): JSX.Element {
       <Show when={takesKeys()}>
         <Row title="Give him a key" desc={keyDesc()} failed={refused.said("register")}>
           <div class="row-line">
-            <input
-              ref={keyField}
-              type="password"
-              class="field mono gw2-key"
+            <Secret
+              ref={(el) => (keyField = el)}
+              class="gw2-key"
+              label="Your Guild Wars 2 API key"
               value={key()}
+              set={setKey}
+              enter={() => void register()}
               placeholder="Paste your API key"
-              aria-label="Your Guild Wars 2 API key"
               maxLength={GW2_KEY_MAX}
-              spellcheck={false}
-              autocomplete="off"
               disabled={fieldDisabled()}
-              onInput={(e) => setKey(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  void register();
-                }
-              }}
             />
             <Act class="btn btn-secondary" can={registrable()} onClick={() => void register()}>
               Register

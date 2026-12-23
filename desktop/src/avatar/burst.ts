@@ -15,7 +15,7 @@
  * and the camera and the window's size every frame.
  */
 import * as THREE from "three";
-import type { Theme } from "../shared/settings";
+import type { WornTheme } from "../shared/settings";
 import { ACCENT, tintFor } from "./tint";
 import { AREA, PEAK, TALL, smoke, type WispFrame } from "./wisps";
 
@@ -74,7 +74,7 @@ export class Burst {
   }
 
   /** In the theme's accent (none heard yet: his own). */
-  wear(theme: Theme | null): void {
+  wear(theme: WornTheme | null): void {
     const colour = theme ? tintFor(theme).accent : ACCENT.brand;
     for (const p of this.puffs) p.material.color.set(colour);
   }

@@ -154,8 +154,8 @@ pub const PTT_ESC_EVENT: &str = "ptt:esc";
 pub const PTT_CLIP_EVENT: &str = "ptt:clip";
 /// What he says of a clip the owner threw away.
 pub const THROWN_AWAY: &str = "Forgotten, sir.";
-/// A clip too short to be anything said.
-pub const TOO_SHORT: &str = "That was too short for him to hear: hold the key while you speak.";
+/// What he says of one too short to be anything said.
+pub const TOO_SHORT: &str = "That was too short for me to hear: hold the key while you speak.";
 /// A debug build only: once the link is first online, ask the brain this,
 /// through the same path as Ask (a live check's turn with no click).
 pub const PRETEND_SAY_ENV: &str = "FRITZ_PRETEND_SAY";
@@ -3465,7 +3465,23 @@ mod tests {
         assert_eq!(super::ptt_listening_payload(2), serde_json::json!({ "press": 2 }));
         // The page says why a clip went unheard in the shell's own words.
         assert_eq!(fixture["pttWords"]["brainCantHear"], crate::companion::BRAIN_CANT_HEAR);
-        assert_eq!(fixture["pttWords"]["notConnected"], crate::companion::NOT_CONNECTED);
+        assert_eq!(fixture["pttWords"]["notConnected"], crate::companion::PTT_NOT_CONNECTED);
+        // Shown in his bubble, so he says them of himself (plan 22, R35),
+        // and those Settings' try of the microphone shows too, of nobody.
+        let codes = [0x8007_0490, 0x8007_0005, 0x8889_0004, 0x8889_0010, 0x8000_4005_u32];
+        let troubles = codes.map(|c| crate::audio_in::trouble(c as i32, "opening the microphone"));
+        let his = [
+            crate::companion::BRAIN_CANT_HEAR,
+            crate::companion::HE_COULD_HEAR,
+            crate::companion::HE_WILL_HEAR,
+            crate::companion::PTT_NOT_CONNECTED,
+            super::TOO_SHORT,
+            super::THROWN_AWAY,
+        ];
+        for line in his.into_iter().chain(troubles.iter().map(String::as_str)) {
+            let words: Vec<String> = line.split(|c: char| !c.is_alphabetic()).map(str::to_lowercase).collect();
+            assert!(!words.iter().any(|w| ["he", "him", "his", "fritz"].contains(&w.as_str())), "{line}");
+        }
         // His voice's samples, as the page reads them (PR 10).
         assert_eq!(fixture["voice"]["sampleRate"], crate::kokoro_tts::SAMPLE_RATE);
         assert_eq!(fixture["voice"]["maxChars"], crate::kokoro_tts::MAX_TEXT_CHARS);

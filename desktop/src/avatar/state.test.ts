@@ -398,17 +398,17 @@ describe("push-to-talk's turns", () => {
 
   it("another press's outcome never ends the press listening now", () => {
     const v = run(listening, { kind: "listening", press: 2 });
-    expect(reduce(v, unheard("That was too short for him to hear.", 1))).toBe(v);
-    const own = reduce(v, unheard("That was too short for him to hear.", 2));
-    expect(own).toMatchObject({ turnId: `${PRESS_PREFIX}2`, apology: "That was too short for him to hear.", ended: true });
+    expect(reduce(v, unheard("That was too short for me to hear.", 1))).toBe(v);
+    const own = reduce(v, unheard("That was too short for me to hear.", 2));
+    expect(own).toMatchObject({ turnId: `${PRESS_PREFIX}2`, apology: "That was too short for me to hear.", ended: true });
   });
 
   it("a link lost while listening leaves the turn to its clip", () => {
     const v = run(listening);
     expect(reduce(v, { kind: "lost" })).toBe(v);
-    const after = run(listening, { kind: "lost" }, unheard("He isn't connected to his brain just now.", 1));
+    const after = run(listening, { kind: "lost" }, unheard("I'm not connected to my brain just now.", 1));
     expect(after).toMatchObject({
-      turnId: v.turnId, phase: "idle", apology: "He isn't connected to his brain just now.", ended: true,
+      turnId: v.turnId, phase: "idle", apology: "I'm not connected to my brain just now.", ended: true,
     });
   });
 
@@ -419,15 +419,15 @@ describe("push-to-talk's turns", () => {
 
   it("a refusal, a newer press's, never ends the press listening: its notice until its own outcome", () => {
     const v = run(listening);
-    const refused = reduce(v, unheard("He isn't connected to his brain just now."));
-    expect(refused).toMatchObject({ turnId: v.turnId, phase: "listening", progress: "He isn't connected to his brain just now.", ended: false });
-    const own = reduce(refused, unheard("He isn't connected to his brain just now.", 1));
-    expect(own).toMatchObject({ turnId: v.turnId, apology: "He isn't connected to his brain just now.", progress: null, ended: true });
+    const refused = reduce(v, unheard("I'm not connected to my brain just now."));
+    expect(refused).toMatchObject({ turnId: v.turnId, phase: "listening", progress: "I'm not connected to my brain just now.", ended: false });
+    const own = reduce(refused, unheard("I'm not connected to my brain just now.", 1));
+    expect(own).toMatchObject({ turnId: v.turnId, apology: "I'm not connected to my brain just now.", progress: null, ended: true });
   });
 
   it("unheard ends a listening turn with why", () => {
-    const v = run(listening, unheard("That was too short for him to hear.", 1));
-    expect(v).toMatchObject({ phase: "idle", apology: "That was too short for him to hear.", ended: true });
+    const v = run(listening, unheard("That was too short for me to hear.", 1));
+    expect(v).toMatchObject({ phase: "idle", apology: "That was too short for me to hear.", ended: true });
     expect(isLocal(v.turnId)).toBe(true);
   });
 
@@ -441,7 +441,7 @@ describe("push-to-talk's turns", () => {
       expect(reduce(other, thrown(1))).toBe(other);
     }
     expect(reduce(run(listening), thrown()), "of no press").toEqual(run(listening));
-    const over = run(listening, { kind: "unheard", why: "The microphone went away while he was listening.", press: 1 });
+    const over = run(listening, { kind: "unheard", why: "The microphone went away while it was in use.", press: 1 });
     expect(reduce(over, thrown(1)), "nothing to one that is over").toBe(over);
   });
 
@@ -458,8 +458,8 @@ describe("push-to-talk's turns", () => {
   });
 
   it("unheard with nothing showing shows why on its own", () => {
-    const v = run(unheard("His brain can't hear yet: type to him instead."));
-    expect(v).toMatchObject({ phase: "idle", apology: "His brain can't hear yet: type to him instead.", ended: true });
+    const v = run(unheard("My brain can't hear yet: type to me instead."));
+    expect(v).toMatchObject({ phase: "idle", apology: "My brain can't hear yet: type to me instead.", ended: true });
     expect(isLocal(v.turnId)).toBe(true);
     // After a turn that ended, too: a new local turn, so the bubble comes up.
     const after = run(asked("t1"), done("t1", "Quite."), unheard("x"));
@@ -469,12 +469,12 @@ describe("push-to-talk's turns", () => {
 
   it("unheard over a reply the brain is still giving is its notice, the reply kept", () => {
     const giving = run(asked("t1"), token("t1", "Well, sir"));
-    const v = reduce(giving, unheard("His brain can't hear yet: type to him instead."));
+    const v = reduce(giving, unheard("My brain can't hear yet: type to me instead."));
     expect(v).toMatchObject({
-      turnId: "t1", reply: "Well, sir", progress: "His brain can't hear yet: type to him instead.", ended: false,
+      turnId: "t1", reply: "Well, sir", progress: "My brain can't hear yet: type to me instead.", ended: false,
     });
     expect(v.revision).toBeGreaterThan(giving.revision);
-    expect(reduce(v, unheard("His brain can't hear yet: type to him instead."))).toBe(v);
+    expect(reduce(v, unheard("My brain can't hear yet: type to me instead."))).toBe(v);
     expect(reduce(v, done("t1", "Well, sir."))).toMatchObject({ progress: null, ended: true, reply: "Well, sir." });
   });
 

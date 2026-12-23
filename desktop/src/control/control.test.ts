@@ -1295,6 +1295,8 @@ describe("what Settings › Hotkeys says", () => {
     expect(rule(".row-control")).toMatch(/flex: 0 1 auto;\n\s+max-width: 100%;/);
     expect(rule(".row-line,\n  .seg,\n  .layout-slider")).toContain("flex-wrap: wrap;");
     expect(rule(".row-control .field")).toContain("max-width: 100%;");
+    expect(rule(".secret")).toContain("max-width: 100%;");
+    expect(rule(".secret .field")).toContain("min-width: 0;");
     expect(rule(".titlebar h1,\n  .titlebar .titlebar-local")).toMatch(/min-width: 0;\n\s+overflow: hidden;/);
     expect(rule(".titlebar-buttons")).toContain("flex: none;");
     expect(rule(".wizard-rail")).toMatch(/width: 56px;[^}]*overflow-y: auto;/);
@@ -1556,7 +1558,7 @@ describe("the control window's look", () => {
     }
   });
 
-  it("draws the native parts for the theme, in the text's own colour; the tour's on its panel", () => {
+  it("draws the native parts for the theme, in the text's own colour; the others' on their panels", () => {
     expect(bodyOf(CONTROL, "html")).toContain("color-scheme: dark;");
     expect(bodyOf(CONTROL, ':root[data-theme="light"]')).toContain("color-scheme: light;");
     expect(bodyOf(CONTROL, '.layout-slider input[type="range"]')).toContain("accent-color: var(--text-hi);");
@@ -1564,7 +1566,11 @@ describe("the control window's look", () => {
     expect(bodyOf(TOUR, ".tour")).toContain("color-scheme: dark;");
     expect(bodyOf(TOUR, ':root[data-theme="light"] .tour')).toContain("color-scheme: light;");
     expect(bodyOf(TOUR, ".tour-sound input")).toContain("accent-color: var(--text-hi);");
-    const schemed = rules(TOUR).filter((r) => r.body.includes("color-scheme")).flatMap((r) => r.sels);
-    expect(schemed).toEqual([".tour", ':root[data-theme="light"] .tour']);
+    // Never on the page itself, which is transparent in the tour and the
+    // prompt: a scheme there would be painted behind it.
+    for (const [css, panel] of [[TOUR, ".tour"], [read("../prompt/prompt.css"), ".prompt"], [read("../said/said.css"), ".said"]] as const) {
+      const schemed = rules(css).filter((r) => r.body.includes("color-scheme")).map((r) => [r.sels, r.body.trim()]);
+      expect(schemed).toEqual([[[panel], "color-scheme: dark;"], [[`:root[data-theme="light"] ${panel}`], "color-scheme: light;"]]);
+    }
   });
 });

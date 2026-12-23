@@ -89,7 +89,7 @@ import { Wisps } from "./wisps";
 import type { MoodName } from "../shared/protocol";
 import { VrmActor, isGlyph } from "./VrmActor";
 import { watchTheme } from "../divora/theme";
-import { textScale, type Theme } from "../shared/settings";
+import { textScale, type WornTheme } from "../shared/settings";
 import { CALM_FPS, FPS, Pace } from "./pace";
 import { FOV, MAX_PIXEL_RATIO, dress as dressAs, lights, pixelRatio } from "./stage";
 import { HEADROOM, MARGIN, frameSpan, roomBeside } from "./framing";
@@ -159,7 +159,7 @@ import { Adrift } from "./adrift";
 import { Hearing } from "./hearing";
 import { LevelMeter } from "./meter";
 import { REMINDER_HOLD_MS, Reminders } from "./reminders";
-import { announce, Teller } from "./announce";
+import { announce, ARRANGE_TOLD, Teller } from "./announce";
 import { AWAY_EVENT, fetchAway, parseAway } from "./away";
 import { QUIET_EVENT, fetchQuiet, parseQuiet } from "./quiet";
 import { keepPictures } from "./pictures";
@@ -280,7 +280,7 @@ let paintIn = -1; // frames until the painted handshake; -1 = not due
 let lastBeat = 0;
 /** The owner's theme, once heard, and the motion it allows: kept, so a model
  * loaded later is tinted and paced the same. */
-let theme: Theme | null = null;
+let theme: WornTheme | null = null;
 let motionFactor = 1;
 /** The device's one session with the brain (the control window has none:
  * it hears the link through the shell). */
@@ -811,7 +811,10 @@ function onStatus(next: AvatarStatus | null): void {
   status = next;
   document.body.classList.toggle("arranging", next.mode === "arrange");
   if (next.phase === "shown" && was?.phase !== "shown") paintIn = 2; // two frames drawn since shown
-  if (next.mode === "arrange" && was?.mode !== "arrange") lastBeat = 0; // beat at once
+  if (next.mode === "arrange" && was?.mode !== "arrange") {
+    lastBeat = 0; // beat at once
+    void announce({ words: ARRANGE_TOLD, logged: false });
+  }
   hop.status(next.visit);
   // His goodbye goes with him: he doesn't come back saying it. Painted now,
   // as nothing draws while he is hidden.
@@ -977,6 +980,7 @@ async function main(): Promise<void> {
     theme = t;
     motionFactor = motion.factor;
     bubble.setText(textScale(t));
+    document.getElementById("hint")!.style.setProperty("--text-scale", String(textScale(t)));
     if (actor) dress(actor);
   });
   // Push-to-talk muted (Microphone off): the sign over his head, from the

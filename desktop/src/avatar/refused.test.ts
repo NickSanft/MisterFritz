@@ -8,6 +8,11 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import fixture from "./wire.fixture.json";
+import { BEHIND, FULL, LISTENING, NOTHING_TO_SAY, TOO_QUIET, counting, lasting, picturesNote } from "./BubbleView";
+import { CLIP_GONE } from "./companionLink";
+import { ESC_THROWS, HARDLY, NO_SOUND } from "./hearing";
+import { LOST_APOLOGY } from "./state";
+import { tipWords } from "./tips";
 import { REFUSAL_WORDS, REFUSED_EVENT, refusalWords } from "./refused";
 
 describe("a refused prompt", () => {
@@ -39,6 +44,21 @@ describe("a refused prompt", () => {
     expect(main).toContain(
       'void listen<unknown>(REFUSED_EVENT, (e) => {\n  const why = refusalWords(e.payload);\n  if (why !== null) apply({ kind: "unheard", why });\n});',
     );
+  });
+});
+
+/** Plan 22, R35: his bubble is his voice, so he says it of himself. The
+ * shell's lines are held the same way (lib.rs, at `pttWords`). */
+describe("his own lines, in his bubble", () => {
+  it("never speak of him", () => {
+    const pictures = [picturesNote(1, null), picturesNote(2, null), picturesNote(2, 2), picturesNote(3, 1), picturesNote(1, 0), picturesNote(4, 0)];
+    const tips = (["click", "hide"] as const).flatMap((tip) => [tipWords({ tip, key: null }), tipWords({ tip, key: "Ctrl+Alt+F" })]);
+    const all = [
+      ...Object.values(REFUSAL_WORDS), ...Object.values(TOO_QUIET), ...Object.values(fixture.pttWords), ...pictures, ...tips,
+      BEHIND, FULL, LISTENING, NOTHING_TO_SAY, counting(4), lasting(3), CLIP_GONE, ESC_THROWS, HARDLY, NO_SOUND, LOST_APOLOGY,
+    ];
+    for (const line of all) expect(line).not.toMatch(/\b(he|him|his)\b/i);
+    expect(all.length).toBeGreaterThan(25);
   });
 });
 

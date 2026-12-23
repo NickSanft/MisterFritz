@@ -2,17 +2,17 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { fireEvent, render, within } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
-import { parseTheme, type Theme } from "../../shared/settings";
+import { THEMES, parseTheme, wornTheme, type Theme } from "../../shared/settings";
 import { wearTheme } from "../wear";
 import { HOLD_MAX_MS, HOLD_MS, LONGER } from "../../shared/motion";
-import { Appearance, ZOOM_WAIT_MS, motionLine, wordsLine } from "./Appearance";
+import { Appearance, ZOOM_WAIT_MS, motionLine, themeLine, wordsLine } from "./Appearance";
 
 const DEFAULTS: Theme = parseTheme(fixture.themeDefaults)!;
 const theme = (more: Partial<Theme> = {}): Theme => ({ ...DEFAULTS, ...more });
 
-function mount(t: Theme | null, lessMotion = false, wallpaper: boolean | null = t ? true : null) {
+function mount(t: Theme | null, lessMotion = false, wallpaper: boolean | null = t ? true : null, windowsLight = false) {
   const set = vi.fn();
-  const view = render(() => <Appearance theme={t} wallpaper={wallpaper} lessMotion={lessMotion} set={set} />);
+  const view = render(() => <Appearance theme={t} wallpaper={wallpaper} lessMotion={lessMotion} windowsLight={windowsLight} set={set} />);
   return { view, set };
 }
 
@@ -53,6 +53,27 @@ describe("Settings › Appearance", () => {
     expect(other.view.getByRole("switch", { name: "Parchment grain" })).toHaveAttribute("aria-checked", "false");
     expect(other.view.getByRole("switch", { name: "Keep his motion when Windows asks for less" }))
       .toHaveAttribute("aria-checked", "true");
+  });
+
+  it("offers every theme the settings take, and says which Windows has for one left to it", () => {
+    const { view, set } = mount(DEFAULTS, false, true, true);
+    const group = view.getByRole("radiogroup", { name: "Theme" });
+    const radios = within(group).getAllByRole("radio");
+    expect(radios.map((r) => r.textContent)).toEqual(["Dark", "Light", "Same as Windows"]);
+    const line = () => group.closest(".row")!.querySelector(".row-desc")!.textContent;
+    expect(line()).toBe("Light, for a bright room.");
+    fireEvent.click(radios[2]);
+    fireEvent.click(radios[1]);
+    expect(set.mock.calls).toEqual([["theme.theme", "system"], ["theme.theme", "light"]]);
+    expect(THEMES).toEqual(["dark", "light", "system"]);
+    view.unmount();
+    for (const light of [true, false]) {
+      const m = mount(theme({ theme: "system" }), false, true, light);
+      expect(picked(m.view, "Theme")).toBe("Same as Windows");
+      expect(m.view.getByText(`As Windows has its apps: ${light ? "light" : "dark"}, just now.`)).toBeInTheDocument();
+      m.view.unmount();
+    }
+    expect(themeLine(null, true)).toBe("Light, for a bright room.");
   });
 
   it("shows and sets the study scene behind the icons, on by default", () => {
@@ -155,7 +176,7 @@ describe("Settings › Appearance", () => {
   it("shows what the settings say, not what was clicked", () => {
     const set = vi.fn();
     const [t, setT] = createSignal<Theme>(DEFAULTS);
-    const view = render(() => <Appearance theme={t()} wallpaper={true} lessMotion={false} set={set} />);
+    const view = render(() => <Appearance theme={t()} wallpaper={true} lessMotion={false} windowsLight={false} set={set} />);
     fireEvent.click(view.getByRole("radio", { name: "Midnight" }));
     expect(set).toHaveBeenCalledWith("theme.mood", "midnight");
     expect(picked(view, "Colour mood")).toBe("Ink + candle");
@@ -226,18 +247,18 @@ describe("Settings › Appearance", () => {
 
 describe("the theme on the control window", () => {
   it("puts the grain on this window only while the setting is on", () => {
-    wearTheme(document, theme({ grain: true }), false);
+    wearTheme(document, wornTheme(theme({ grain: true }), false), false);
     expect(document.body.classList.contains("grain")).toBe(true);
     expect(document.documentElement.getAttribute("data-mood")).toBe("ink");
-    wearTheme(document, theme({ grain: false, mood: "midnight" }), false);
+    wearTheme(document, wornTheme(theme({ grain: false, mood: "midnight" }), false), false);
     expect(document.body.classList.contains("grain")).toBe(false);
     expect(document.documentElement.getAttribute("data-mood")).toBe("midnight");
   });
 
   it("takes the shared attributes, reduced motion included", () => {
-    wearTheme(document, theme({ motion: 1 }), true);
+    wearTheme(document, wornTheme(theme({ motion: 1 }), false), true);
     expect(document.documentElement.getAttribute("data-motion")).toBe("functional");
-    wearTheme(document, theme({ motion: 1, motionUser: true }), true);
+    wearTheme(document, wornTheme(theme({ motion: 1, motionUser: true }), false), true);
     expect(document.documentElement.getAttribute("data-motion")).toBe("rich");
     expect(document.documentElement.style.getPropertyValue("--motion")).toBe("");
   });

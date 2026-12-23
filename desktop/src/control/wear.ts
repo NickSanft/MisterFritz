@@ -5,9 +5,9 @@
  * scene behind the icons draws a grain of its own, src/wallpaper/grain.ts).
  */
 import { applyTheme } from "../divora/theme";
-import type { Theme } from "../shared/settings";
+import type { WornTheme } from "../shared/settings";
 
-export function wearTheme(doc: Pick<Document, "documentElement" | "body">, t: Theme, reduced: boolean): void {
+export function wearTheme(doc: Pick<Document, "documentElement" | "body">, t: WornTheme, reduced: boolean): void {
   applyTheme(doc.documentElement, t, reduced);
   doc.body.classList.toggle("grain", t.grain);
 }

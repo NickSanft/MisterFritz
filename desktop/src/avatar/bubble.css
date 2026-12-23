@@ -164,6 +164,48 @@
   box-shadow: var(--shadow-2);
 }
 
+/* Arrange's card (plan 22, R35): what can be done with him just now, at the
+   foot of his window, between its edge and the grip in its corner. Still,
+   and never in the pointer's way: he is dragged by it too. */
+.arrange-hint {
+  /* As the bubble's: main.ts sets it. */
+  --text-scale: 1;
+  display: none;
+  position: fixed;
+  z-index: 2;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 44px);
+  padding: var(--s2) var(--s3);
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-2);
+  color: var(--text-hi);
+  font: 500 calc(var(--t-xs) * var(--text-scale)) / 1.5 var(--font-ui);
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+}
+body.arranging .arrange-hint {
+  display: block;
+}
+.arrange-hint span {
+  display: inline-block;
+}
+.arrange-hint span:not(:last-child)::after {
+  content: "\00a0·";
+}
+/* Made small, he would be all card: the way out alone. */
+@media (max-width: 200px) {
+  .arrange-hint span:not(:last-child) {
+    display: none;
+  }
+}
+
 /* The level meter while he listens, under "Listening…": DivoraVoice's
    horizontal meter, its level emerald→gold→crimson with a cap in the text's
    colour. From .hmeter to .hmeter-peak, verbatim but taken out of its

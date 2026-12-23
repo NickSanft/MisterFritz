@@ -27,6 +27,15 @@ body {
   border-radius: var(--r-lg);
 }
 
+/* A long question's scrollbar drawn for the theme (plan 22, R35). */
+.prompt {
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] .prompt {
+  color-scheme: light;
+}
+
 .prompt-field {
   flex: 1;
   min-height: 0;

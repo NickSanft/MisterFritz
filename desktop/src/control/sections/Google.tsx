@@ -15,6 +15,7 @@ import type { GoogleAccount, GoogleClient, GooglePartsStatus } from "../api";
 import { Toggle } from "../../divora/components/Toggle";
 import { CLIENT_FILE_MOST, clientFromFile, ID_END, isAddress, isClientId, isClientSecret, NOT_A_CLIENTS_FILE } from "../google";
 import { Act, Confirm, createRefusals, Row, Section } from "../layout";
+import { Secret } from "../Secret";
 import type { Page } from "../setup";
 import { googlePartsLine } from "../view";
 import type { FetchProps } from "./Voice";
@@ -518,13 +519,15 @@ function ClientForm(props: {
       void save();
     }
   };
+  /** `set`, by hand: what is saved already doesn't replace it. */
+  const typed = (set: (v: string) => void) => (v: string) => {
+    touched = true;
+    set(v);
+  };
   /** A field's handlers: its value is set beside them, where it is
    * followed. */
   const field = (set: (v: string) => void) => ({
-    onInput: (e: InputEvent & { currentTarget: HTMLInputElement }) => {
-      touched = true;
-      set(e.currentTarget.value);
-    },
+    onInput: (e: InputEvent & { currentTarget: HTMLInputElement }) => typed(set)(e.currentTarget.value),
     onKeyDown: onEnter,
     spellcheck: false,
     autocomplete: "off",
@@ -568,14 +571,14 @@ function ClientForm(props: {
             : "Afterwards it is shown by its last four characters, as Google shows it."
         }
       >
-        <input
-          type="password"
-          class="field mono google-field"
-          placeholder={keeps() ? "Kept" : "GOCSPX-…"}
-          aria-label="Your Google client's secret"
-          maxLength={254}
+        <Secret
+          class="google-field"
+          label="Your Google client's secret"
           value={secret()}
-          {...field(setSecret)}
+          set={typed(setSecret)}
+          enter={() => void save()}
+          placeholder={keeps() ? "Kept" : "GOCSPX-…"}
+          maxLength={254}
         />
       </Row>
       <Row title="Your Google address" desc="The account that made the client: the one he reads.">

@@ -20,7 +20,7 @@
 //! theme change (from here or the control window) only moves its ticks. muda
 //! gives each menu object it makes an id that is never reused, and matches a
 //! click by the id's low 16 bits, so every object built shortens the tray's
-//! life: rebuilding the submenu's fourteen objects for each change would
+//! life: rebuilding the submenu's sixteen objects for each change would
 //! spend them three times as fast.
 //!
 //! His menu (a right-click on him) is this menu, shown by popup.rs on the
@@ -397,7 +397,11 @@ const ACCENTS: [(&str, &str, &str); 3] = [
     ("abyssal", "appearance:accent:abyssal", "Abyssal accent"),
     ("ember", "appearance:accent:ember", "Ember accent"),
 ];
-const LIGHT: (&str, &str) = ("appearance:light", "Light theme");
+const THEMES: [(&str, &str, &str); 3] = [
+    ("dark", "appearance:theme:dark", "Dark theme"),
+    ("light", "appearance:theme:light", "Light theme"),
+    ("system", "appearance:theme:system", "Same theme as Windows"),
+];
 /// (the level, the value a pick sets: the level's own, as Settings sets it,
 /// the item's id, its label).
 const MOTIONS: [(&str, f64, &str, &str); 3] = [
@@ -414,8 +418,8 @@ pub struct AppearanceItem {
     pub checked: bool,
 }
 
-/// The Appearance submenu for `t`: the mood, the accent, the light theme and
-/// the motion level, each group checked where the theme stands.
+/// The Appearance submenu for `t`: the mood, the accent, the theme and the
+/// motion level, each group checked where the theme stands.
 pub fn appearance(t: &Theme) -> [Vec<AppearanceItem>; 4] {
     let pick = |group: &[(&'static str, &'static str, &'static str)], now: &str| {
         group
@@ -427,7 +431,7 @@ pub fn appearance(t: &Theme) -> [Vec<AppearanceItem>; 4] {
     [
         pick(&MOODS, &t.mood),
         pick(&ACCENTS, &t.accent),
-        vec![AppearanceItem { id: LIGHT.0, label: LIGHT.1, checked: t.theme == "light" }],
+        pick(&THEMES, &t.theme),
         MOTIONS
             .iter()
             .map(|&(value, _, id, label)| AppearanceItem { id, label, checked: value == level })
@@ -435,13 +439,11 @@ pub fn appearance(t: &Theme) -> [Vec<AppearanceItem>; 4] {
     ]
 }
 
-/// The setting a click on Appearance item `id` changes, and to what, from
-/// theme `t`: Light theme turns the light theme on or off; the others set
-/// what they name. `None` for an id that isn't one of them.
-pub fn appearance_change(id: &str, t: &Theme) -> Option<(&'static str, Value)> {
-    if id == LIGHT.0 {
-        let next = if t.theme == "light" { "dark" } else { "light" };
-        return Some(("theme.theme", json!(next)));
+/// The setting a click on Appearance item `id` changes, and to what. `None`
+/// for an id that isn't one of them.
+pub fn appearance_change(id: &str) -> Option<(&'static str, Value)> {
+    if let Some(&(value, ..)) = THEMES.iter().find(|t| t.1 == id) {
+        return Some(("theme.theme", json!(value)));
     }
     if let Some(&(value, ..)) = MOODS.iter().find(|m| m.1 == id) {
         return Some(("theme.mood", json!(value)));
@@ -943,7 +945,7 @@ fn on_menu_item(app: &AppHandle, id: &str) {
         QUIT => crate::quit(app, false),
         QUIT_UPDATING => crate::quit(app, true),
         _ => {
-            if let Some((path, value)) = appearance_change(id, &settings::get().theme) {
+            if let Some((path, value)) = appearance_change(id) {
                 if let Err(e) = crate::change_setting(app, path, value) {
                     tracing::warn!(path, error = %e, "the tray's change was refused");
                 }
@@ -961,7 +963,7 @@ fn on_menu_item(app: &AppHandle, id: &str) {
 mod tests {
     use super::{
         adrift, again, appearance, appearance_change, down, follows, host_title, items, link_title, marked, out_since,
-        reach, restarts, tip, Reach, ACCENTS, ADRIFT_AFTER, ARRANGE, DOT, RING, ASK, ASK_LABEL, BRAIN, BRAIN_LABEL, CARDS, CARDS_LABEL, HIDE, LIGHT, LINK, LOGS, MOODS, MOTIONS, MUTE, MUTE_LABEL, QUIET_HOUR, QUIET_HOUR_LABEL, QUIET_SAID, QUIET_SAID_LABEL,
+        reach, restarts, tip, Reach, ACCENTS, ADRIFT_AFTER, ARRANGE, DOT, RING, ASK, ASK_LABEL, BRAIN, BRAIN_LABEL, CARDS, CARDS_LABEL, HIDE, THEMES, LINK, LOGS, MOODS, MOTIONS, MUTE, MUTE_LABEL, QUIET_HOUR, QUIET_HOUR_LABEL, QUIET_SAID, QUIET_SAID_LABEL,
         NEVER_MIND, NEVER_MIND_LABEL, PICTURE, PICTURE_LABEL, QUIT, QUIT_UPDATING, RECONNECT, RECONNECT_LABEL, quit_item, RESTART_LABEL, SAID,
         SAID_LABEL, SETTINGS, SHOW, TRAY_ID, UPDATE,
     };
@@ -1007,7 +1009,7 @@ mod tests {
     }
 
     /// The submenu offers exactly what the settings accept: every mood and
-    /// accent, and the two themes as Light theme on or off.
+    /// accent and theme.
     #[test]
     fn appearance_offers_what_the_settings_accept() {
         let offered = |group: &[(&'static str, &'static str, &'static str)]| {
@@ -1022,7 +1024,7 @@ mod tests {
         };
         assert_eq!(offered(&MOODS), sorted(&settings::MOODS));
         assert_eq!(offered(&ACCENTS), sorted(&settings::ACCENTS));
-        assert_eq!(sorted(&settings::THEMES), ["dark", "light"], "Light theme is on or off");
+        assert_eq!(offered(&THEMES), sorted(&settings::THEMES));
     }
 
     /// Each group ticks exactly the one the theme is on, for every value the
@@ -1034,11 +1036,10 @@ mod tests {
             for accent in settings::ACCENTS {
                 for th in settings::THEMES {
                     let t = theme(th, mood, accent, 0.6);
-                    let [moods, accents, lights, motions] = appearance(&t);
+                    let [moods, accents, themes, motions] = appearance(&t);
                     assert_eq!(checked(&moods), [format!("appearance:mood:{mood}")]);
                     assert_eq!(checked(&accents), [format!("appearance:accent:{accent}")]);
-                    assert_eq!(lights.len(), 1);
-                    assert_eq!(lights[0].checked, th == "light");
+                    assert_eq!(checked(&themes), [format!("appearance:theme:{th}")]);
                     assert_eq!(checked(&motions), ["appearance:motion:ambient"]);
                 }
             }
@@ -1052,34 +1053,28 @@ mod tests {
             assert_eq!(checked(&appearance(&t)[3]), [want.as_str()], "{m}");
         }
         // Every pick is one the settings take.
-        let d = Theme::default();
-        for item in appearance(&d).iter().flatten() {
-            let (path, value) = appearance_change(item.id, &d).unwrap();
+        for item in appearance(&Theme::default()).iter().flatten() {
+            let (path, value) = appearance_change(item.id).unwrap();
             settings::with_value(&settings::Settings::default(), path, value)
                 .unwrap_or_else(|e| panic!("{}: {e}", item.id));
         }
     }
 
-    /// A click sets what it names; Light theme turns the light theme on, or
-    /// off; a motion item sets its level's own value, as Settings does.
+    /// A click sets what it names; a motion item sets its level's own
+    /// value, as Settings does.
     #[test]
     fn a_click_changes_what_it_says() {
-        let d = theme("dark", "ink", "brand", 0.6);
-        for (value, id, _) in MOODS {
-            assert_eq!(appearance_change(id, &d), Some(("theme.mood", json!(value))));
+        for (path, group) in [("theme.mood", MOODS), ("theme.accent", ACCENTS), ("theme.theme", THEMES)] {
+            for (value, id, _) in group {
+                assert_eq!(appearance_change(id), Some((path, json!(value))));
+            }
         }
-        for (value, id, _) in ACCENTS {
-            assert_eq!(appearance_change(id, &d), Some(("theme.accent", json!(value))));
-        }
-        assert_eq!(appearance_change(LIGHT.0, &d), Some(("theme.theme", json!("light"))));
-        let l = theme("light", "ink", "brand", 0.6);
-        assert_eq!(appearance_change(LIGHT.0, &l), Some(("theme.theme", json!("dark"))));
         let fixture: Value =
             serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
         let levels = fixture["motionLevels"].as_object().unwrap();
         assert_eq!(levels.len(), MOTIONS.len());
         for (level, _, id, _) in MOTIONS {
-            let (path, value) = appearance_change(id, &d).unwrap();
+            let (path, value) = appearance_change(id).unwrap();
             assert_eq!(path, "theme.motion");
             assert_eq!(value.as_f64(), levels[level].as_f64(), "{level}");
             // and that value is the level it says
@@ -1087,7 +1082,7 @@ mod tests {
             assert_eq!(settings::motion_level(m), level);
         }
         for other in ["", "appearance:", "appearance:mood:violet", "appearance:light:x", SHOW, QUIT] {
-            assert_eq!(appearance_change(other, &d), None, "{other}");
+            assert_eq!(appearance_change(other), None, "{other}");
         }
     }
 
@@ -1231,7 +1226,7 @@ mod tests {
             .expect("a choice closes a waiting prompt");
         assert!(close < f.find("    match id {").unwrap(), "before the choice runs");
         assert!(!super::closes_wait(ASK));
-        for other in [SHOW, HIDE, ARRANGE, TRAY_LOCK_ID, SETTINGS, LOGS, QUIT, QUIT_UPDATING, LIGHT.0, MOODS[0].1] {
+        for other in [SHOW, HIDE, ARRANGE, TRAY_LOCK_ID, SETTINGS, LOGS, QUIT, QUIT_UPDATING, THEMES[0].1, MOODS[0].1] {
             assert!(super::closes_wait(other), "{other}");
         }
     }

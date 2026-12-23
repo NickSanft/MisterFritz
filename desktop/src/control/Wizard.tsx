@@ -32,7 +32,7 @@ import { Brain, HowHeStands, RUNS_HERE, WhereHeRuns, type BrainProps, type Runs 
 import { Discord } from "./sections/Discord";
 import { Gw2Step, type Gw2Props } from "./sections/Gw2";
 import { Hotkeys, type HotkeysProps } from "./sections/Hotkeys";
-import { Colours, type AppearanceProps } from "./sections/Appearance";
+import { Colours, type ColoursProps } from "./sections/Appearance";
 import { HisFigure, type HisFigureProps } from "./sections/HisFigure";
 import { ModelRows, type ModelRowsProps } from "./sections/Model";
 import { Models } from "./sections/Models";
@@ -50,7 +50,7 @@ import {
 
 /** What each step says under its heading. */
 const INTROS: Record<WizardStep, string> = {
-  brain: "Paste his brain's access code, and he connects. Then try him with a question.",
+  brain: "Paste his brain's access code and press Connect. Then try him with a question.",
   models: "He thinks with models that Ollama runs, on this PC unless you have pointed him at another, and not with a company's. They are large: go on with the rest while they come.",
   discord: "If you want him to be. With a bot of his own he answers on Discord too. Without one he is on your desktop alone, and can still remind you of things there.",
   you: "Each is kept as you choose it, and he starts again with it, which takes a few seconds. Settings › About you has these too.",
@@ -68,7 +68,7 @@ export const GOOGLE_LATER_DESC = "Settings › Google, when you have a quarter o
 const BRAIN_CHOICE = "His brain does the thinking. Fritz came with one he can run here, or he can connect to one you run yourself.";
 /** Under the choice, by what is chosen and whether it is so yet. */
 const RUNS_NEXT = "On this PC, with nothing to paste. Press Continue, and Fritz starts it.";
-const RUNS_MINE = "Paste its access code below, and he connects.";
+const RUNS_MINE = "Paste its access code below and press Connect.";
 const RUNS_ANOTHER =
   "One is answering on this PC already. If it's yours, paste its access code below: the one Fritz runs would have a memory of its own.";
 
@@ -78,7 +78,8 @@ export interface WizardProps {
   setup: SetupStore;
   model: ModelRowsProps;
   /** Him to turn round, and the colours he wears. */
-  look: Omit<HisFigureProps, "brief"> & Pick<AppearanceProps, "set">;
+  look: Omit<HisFigureProps, "brief">;
+  colours: ColoursProps;
   hotkeys: HotkeysProps;
   gw2: Gw2Props;
   /** The last step offers both, off until the owner turns them on. */
@@ -179,10 +180,13 @@ export function Wizard(props: WizardProps): JSX.Element {
   };
   const available = () => props.brain.host?.available === true;
   const hosted = () => props.brain.host?.hosted === true;
+  /** The code of one of the owner's own, pasted in Settings and not saved
+   * as this opened. Read once: refused, it is emptied, and the choice stays. */
+  const pasted = untrack(() => (props.brain.draft?.[0]() ?? "").trim() !== "");
   /** Where his brain is to run. Fritz runs it unless the owner has one:
-   * said here, saved already, or answering on this PC. */
+   * said here, saved already, answering on this PC, or its code pasted. */
   const runs = (): Runs =>
-    picked() ?? (hosted() || (props.brain.tokenPresent === false && !props.setup.another()) ? "fritz" : "mine");
+    picked() ?? (hosted() || (props.brain.tokenPresent === false && !props.setup.another() && !pasted) ? "fritz" : "mine");
   const here = () => available() && runs() === "fritz";
   const plays = () => props.setup.status()?.choices.gw2 === true;
   const steps = () => stepsWith(here(), plays());
@@ -242,10 +246,33 @@ export function Wizard(props: WizardProps): JSX.Element {
   let gone = false;
   onCleanup(() => (gone = true));
   const left = () => leaving() || gone;
+  /** How to save an access code pasted at the first step and not saved yet:
+   * its field goes with the step, so moving on saves it, by Continue, the
+   * list or Finish later. Refused, the step stays, and its row says why. A
+   * replay's Go to Settings goes on to nothing: it leaves the code as it
+   * was, in Settings' own field. */
+  let unsaved: (() => Promise<boolean>) | null = null;
+  const revisit = async (s: WizardStep): Promise<void> => {
+    if (!free()) return;
+    if (unsaved !== null) {
+      setBusy(true);
+      try {
+        if (!(await unsaved()) || left()) return;
+      } finally {
+        setBusy(false);
+      }
+    }
+    go(s);
+  };
+  const finishLater = async (): Promise<void> => {
+    if (props.keeps && unsaved !== null && !(await unsaved())) return;
+    await props.later(over(step()) ? null : step());
+  };
   const next = async () => {
     if (busy()) return;
     setBusy(true);
     try {
+      if (unsaved !== null && (!(await unsaved()) || left())) return;
       if (step() === "brain" && here() && !hosted()) {
         // Nobody has chosen, so not before it's known that none is here.
         if (!picked()) await props.setup.lookForAnother();
@@ -325,7 +352,7 @@ export function Wizard(props: WizardProps): JSX.Element {
                     class="wizard-go"
                     aria-label={done(s) ? `${STEP_TITLES[s]}, done` : undefined}
                     aria-disabled={!free() || undefined}
-                    onClick={() => free() && go(s)}
+                    onClick={() => void revisit(s)}
                   >
                     <StepName step={s} n={i() + 1} done={done(s)} />
                   </button>
@@ -356,7 +383,7 @@ export function Wizard(props: WizardProps): JSX.Element {
                 </div>
               </Show>
               <Show when={!here()}>
-                <Brain {...props.brain} host={null} />
+                <Brain {...props.brain} host={null} unsaved={(save) => (unsaved = save)} />
               </Show>
             </Match>
             <Match when={step() === "models"}>
@@ -382,7 +409,7 @@ export function Wizard(props: WizardProps): JSX.Element {
                 <HisFigure {...props.look} brief />
               </div>
               <div class="panel" data-part="colours">
-                <Colours theme={props.look.theme} set={props.look.set} />
+                <Colours {...props.colours} />
               </div>
               <div class="panel" data-part="model">
                 <ModelRows {...props.model} brief />
@@ -472,7 +499,7 @@ export function Wizard(props: WizardProps): JSX.Element {
             type="button"
             class="btn btn-ghost btn-sm"
             aria-disabled={leaving() || undefined}
-            onClick={() => leaving() || void leave(() => props.later(over(step()) ? null : step()))}
+            onClick={() => leaving() || void leave(finishLater)}
           >
             {props.keeps && !over(step()) ? "Finish later" : "Go to Settings"}
           </button>

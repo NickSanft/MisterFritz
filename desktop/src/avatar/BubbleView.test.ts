@@ -125,8 +125,8 @@ describe("what the bubble shows of a turn", () => {
     expect(picturesNote(2, null)).toBe("2 pictures came with this");
     expect(picturesNote(2, 2)).toBe("2 pictures, kept in Pictures › Mister Fritz");
     expect(picturesNote(3, 1)).toBe("3 pictures; 1 kept in Pictures › Mister Fritz");
-    expect(picturesNote(1, 0)).toBe("1 picture came with this, but it couldn't be kept");
-    expect(picturesNote(4, 0)).toBe("4 pictures came with this, but they couldn't be kept");
+    expect(picturesNote(1, 0)).toBe("1 picture came with this, but I couldn't keep it");
+    expect(picturesNote(4, 0)).toBe("4 pictures came with this, but I couldn't keep them");
   });
 });
 

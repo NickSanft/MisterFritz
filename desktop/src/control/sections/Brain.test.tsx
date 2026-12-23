@@ -272,31 +272,64 @@ describe("Settings › Brain", () => {
     expect(ask).toHaveBeenCalledOnce();
   });
 
-  /** A token pasted and left is saved, as the address is: the first run's
-   * Continue takes the field away, and it is never kept here. */
-  it("saves a pasted token when the field is left, and nothing when it is empty", async () => {
-    const { token, props } = mount({ tokenPresent: false });
-    fireEvent.blur(token());
-    expect(props.saveToken).not.toHaveBeenCalled();
+  /** Plan 22, R35: seen to be right first, then saved by Connect or Enter. */
+  it("keeps a pasted token to itself until Connect or Enter, and says so", async () => {
+    const { token, button, props, view } = mount({ tokenPresent: false });
+    const row = () => token().closest(".row")!.querySelector(".row-desc")!;
+    expect(row()).toHaveTextContent(/^It lets this desk in/);
     fireEvent.input(token(), { target: { value: "  " } });
-    fireEvent.blur(token());
-    expect(props.saveToken).not.toHaveBeenCalled();
+    expect(row()).toHaveTextContent(/^It lets this desk in/);
     fireEvent.input(token(), { target: { value: "t0k-pasted" } });
+    expect(row()).toHaveTextContent(/^Not saved yet: press Connect, or Enter/);
+    // The button says so too, to whoever comes to it.
+    expect(button()).toHaveAccessibleDescription(/Not saved yet/);
     fireEvent.blur(token());
+    fireEvent.blur(token(), { relatedTarget: button() });
+    fireEvent.blur(button(), { relatedTarget: null });
+    await settle();
+    expect(props.saveToken).not.toHaveBeenCalled();
+    expect(token().value).toBe("t0k-pasted");
+    fireEvent.click(view.getByRole("button", { name: "Show what's typed" }));
+    expect(token().type).toBe("text");
+    fireEvent.keyDown(token(), { key: "Enter" });
     await settle();
     expect(props.saveToken).toHaveBeenCalledWith("t0k-pasted");
-    expect(token().value).toBe("");
+    expect([token().value, token().type]).toEqual(["", "password"]);
+    expect(row()).toHaveTextContent(/^It lets this desk in/);
   });
 
-  /** Left for its own Connect, the field doesn't save: the press does,
-   * once, so a refusal stays said and nothing reconnects after it. */
+  /** The first run's steps take the field away: they save it first. */
+  it("says how to save what is pasted, once for all who ask, and that there is none", async () => {
+    let done: (ok: boolean) => void = () => {};
+    const saveToken = vi.fn(() => new Promise<boolean>((r) => { done = r; }));
+    let how: (() => Promise<boolean>) | null = null;
+    const { token, button, view } = mount({ tokenPresent: false, saveToken, unsaved: (save) => (how = save) });
+    expect(how).toBeNull();
+    fireEvent.input(token(), { target: { value: " " } });
+    expect(how).toBeNull();
+    fireEvent.input(token(), { target: { value: "t0k-pasted" } });
+    fireEvent.click(button());
+    const [one, two] = [how!(), how!()] as Promise<boolean>[];
+    done(true);
+    expect(await Promise.all([one, two])).toEqual([true, true]);
+    expect(saveToken).toHaveBeenCalledTimes(1);
+    expect(how).toBeNull();
+    fireEvent.input(token(), { target: { value: "another" } });
+    const again = how!() as Promise<boolean>;
+    done(false);
+    expect(await again).toBe(false);
+    expect(saveToken).toHaveBeenLastCalledWith("another");
+    fireEvent.input(token(), { target: { value: "a third" } });
+    expect(how).not.toBeNull();
+    view.unmount();
+    expect(how).toBeNull();
+  });
+
+  /** Once, so a refusal stays said and nothing reconnects after it. */
   it("a press on Connect saves a pasted token once, and a refusal stays", async () => {
     const saveToken = vi.fn(async () => false);
     const { token, button, props } = mount({ tokenPresent: true, saveToken });
     fireEvent.input(token(), { target: { value: "abc 123" } });
-    // A press focuses the button first: the field's blur names it.
-    fireEvent.blur(token(), { relatedTarget: button() });
-    expect(saveToken).not.toHaveBeenCalled();
     fireEvent.click(button());
     await settle();
     expect(saveToken).toHaveBeenCalledTimes(1);
@@ -318,21 +351,6 @@ describe("Settings › Brain", () => {
     await settle();
     expect(saveToken).toHaveBeenCalledTimes(1);
     expect(button()).not.toHaveAttribute("aria-busy");
-  });
-
-  /** Tabbed past its Connect without pressing it, a pasted token is saved
-   * all the same; back to the field to mend it, it isn't. */
-  it("a pasted token is saved when Connect is left too, but not for the field", async () => {
-    const { token, button, props } = mount({ tokenPresent: false });
-    fireEvent.input(token(), { target: { value: "t0k-pasted" } });
-    fireEvent.blur(token(), { relatedTarget: button() });
-    fireEvent.blur(button(), { relatedTarget: token() });
-    expect(props.saveToken).not.toHaveBeenCalled();
-    fireEvent.blur(token(), { relatedTarget: button() });
-    fireEvent.blur(button(), { relatedTarget: null });
-    await settle();
-    expect(props.saveToken).toHaveBeenCalledTimes(1);
-    expect(props.saveToken).toHaveBeenCalledWith("t0k-pasted");
   });
 
   /** Refused with no token saved, Connect has nothing left to do: the

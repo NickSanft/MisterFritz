@@ -40,11 +40,11 @@ describe("a tip", () => {
   it("says what he has become, what is new first in it, and where the rest is", () => {
     const told = { tip: "updated", key: null } as const;
     const news = { version: "0.8.0", notes: ["He updates himself.", "His cards line up."] };
-    expect(tipWords(told, news)).toBe("I am 0.8.0 now, sir. New: He updates himself. The rest is in Settings, under About.");
-    expect(tipWords(told, { ...news, notes: ["He updates himself."] })).toBe("I am 0.8.0 now, sir. New: He updates himself. It is in Settings, under About.");
+    expect(tipWords(told, news)).toBe("I am 0.8.0 now, sir. New: “He updates himself.” The rest is in Settings, under About.");
+    expect(tipWords(told, { ...news, notes: ["He updates himself."] })).toBe("I am 0.8.0 now, sir. New: “He updates himself.” It is in Settings, under About.");
     // This version's, which has to be read in his bubble.
     const words = tipWords(told);
-    expect(words).toContain(`I am ${whatsNew.version} now, sir. New: ${whatsNew.notes[0]} `);
+    expect(words).toContain(`I am ${whatsNew.version} now, sir. New: “${whatsNew.notes[0]}” `);
     expect(words.length).toBeLessThan(260);
   });
 

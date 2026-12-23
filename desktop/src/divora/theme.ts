@@ -11,13 +11,16 @@
  * functional. The continuous `theme.motion` snaps to a level as DivoraVoice
  * does (src/App.tsx 168-177, src/overlay.tsx 111-124 at 62ed6a5).
  *
+ * So is a theme left to Windows (*Same as Windows*): what a page is handed
+ * is the theme as it is worn, dark or light (settings.ts `wornTheme`).
+ *
  * DivoraVoice's default mood (violet, the plan's "dusk") and accent ("brand")
  * are its plain :root, so they set no attribute.
  */
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { afterAsking } from "../shared/asking";
-import { GET_SETTINGS_CMD, SETTINGS_EVENT, parseTheme, type Theme } from "../shared/settings";
+import { GET_SETTINGS_CMD, SETTINGS_EVENT, parseTheme, wornTheme, type Theme, type WornTheme } from "../shared/settings";
 
 export type MotionLevel = "functional" | "ambient" | "rich";
 
@@ -47,7 +50,7 @@ export function effectiveMotion(t: Pick<Theme, "motion" | "motionUser">, reduced
 type ThemeAttribute = "data-theme" | "data-mood" | "data-accent" | "data-motion" | "data-motion-user";
 
 /** The attributes for `t`: null removes one. */
-export function themeAttributes(t: Theme, reduced: boolean): Record<ThemeAttribute, string | null> {
+export function themeAttributes(t: WornTheme, reduced: boolean): Record<ThemeAttribute, string | null> {
   return {
     "data-theme": t.theme === "light" ? "light" : null,
     "data-mood": t.mood === "ink" || t.mood === "midnight" ? t.mood : null,
@@ -59,14 +62,15 @@ export function themeAttributes(t: Theme, reduced: boolean): Record<ThemeAttribu
 
 /** Set `t`'s attributes on `root` (the page's <html>), removing stale ones.
  * Never an inline `--motion` (see above). */
-export function applyTheme(root: Pick<Element, "setAttribute" | "removeAttribute">, t: Theme, reduced: boolean): void {
+export function applyTheme(root: Pick<Element, "setAttribute" | "removeAttribute">, t: WornTheme, reduced: boolean): void {
   for (const [name, value] of Object.entries(themeAttributes(t, reduced))) {
     if (value === null) root.removeAttribute(name);
     else root.setAttribute(name, value);
   }
 }
 
-export interface ReducedMotion {
+/** Something Windows asks of every page, on or off. */
+export interface Asked {
   now(): boolean;
   /** Called on every change; returns the unsubscribe. */
   onChange(cb: () => void): () => void;
@@ -74,8 +78,17 @@ export interface ReducedMotion {
 
 /** Whether Windows asks for less motion (WebView2 follows its "Animation
  * effects" switch), and when that changes. */
-export function reducedMotion(win: Pick<Window, "matchMedia"> = window): ReducedMotion {
-  const q = win.matchMedia("(prefers-reduced-motion: reduce)");
+export const reducedMotion = (win: Pick<Window, "matchMedia"> = window): Asked =>
+  asks(win, "(prefers-reduced-motion: reduce)");
+
+/** Whether Windows has its apps light (Personalisation › Colours). The
+ * shell's window library hands that to WebView2, for all the pages at once,
+ * as each window opens and when it changes. */
+export const windowsLight = (win: Pick<Window, "matchMedia"> = window): Asked =>
+  asks(win, "(prefers-color-scheme: light)");
+
+function asks(win: Pick<Window, "matchMedia">, query: string): Asked {
+  const q = win.matchMedia(query);
   return {
     now: () => q.matches,
     onChange(cb) {
@@ -97,23 +110,26 @@ export function themeOf(settings: unknown): Theme | null {
 export interface ThemeWatchDeps {
   listen(cb: (settings: unknown) => void): Promise<() => void>;
   ask(): Promise<unknown>;
-  reduced: ReducedMotion;
+  reduced: Asked;
+  light: Asked;
 }
 
 const tauriDeps = (): ThemeWatchDeps => ({
   listen: (cb) => listen<unknown>(SETTINGS_EVENT, (e) => cb(e.payload)),
   ask: () => invoke<unknown>(GET_SETTINGS_CMD),
   reduced: reducedMotion(),
+  light: windowsLight(),
 });
 
 /** Keep `root` in the owner's theme: from every `settings:changed`, from the
  * settings asked for once listening (unless an event came first), and again
- * whenever Windows' reduced-motion switch changes. `onTheme` hears every
- * application, with the motion to follow. Resolves once listening, without
- * waiting for the answer, so a page can start without it. */
+ * whenever Windows' reduced-motion switch changes, or, for a theme left to
+ * Windows, its light or dark. `onTheme` hears every application, with the
+ * theme as it is worn and the motion to follow. Resolves once listening,
+ * without waiting for the answer, so a page can start without it. */
 export async function watchTheme(
   root: Pick<Element, "setAttribute" | "removeAttribute">,
-  onTheme: (t: Theme, motion: Motion) => void,
+  onTheme: (t: WornTheme, motion: Motion) => void,
   deps: ThemeWatchDeps = tauriDeps(),
 ): Promise<() => void> {
   let current: Theme | null = null;
@@ -121,8 +137,9 @@ export async function watchTheme(
   const apply = () => {
     if (!current) return;
     const reduced = deps.reduced.now();
-    applyTheme(root, current, reduced);
-    onTheme(current, effectiveMotion(current, reduced));
+    const worn = wornTheme(current, deps.light.now());
+    applyTheme(root, worn, reduced);
+    onTheme(worn, effectiveMotion(worn, reduced));
   };
   const unlisten = await deps.listen((settings) => {
     const t = themeOf(settings);
@@ -132,6 +149,7 @@ export async function watchTheme(
     apply();
   });
   const offReduced = deps.reduced.onChange(apply);
+  const offLight = deps.light.onChange(() => void (current?.theme === "system" && apply()));
   const before = events;
   void deps
     .ask()
@@ -150,5 +168,6 @@ export async function watchTheme(
   return () => {
     unlisten();
     offReduced();
+    offLight();
   };
 }

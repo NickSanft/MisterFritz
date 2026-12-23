@@ -255,17 +255,18 @@ export type ClipOutcome =
   | { kind: "unsent"; why: string; press: number }
   | { kind: "bad" };
 
-/** Why a clip can't be heard: the shell's words (companion.rs's
- * BRAIN_CANT_HEAR and NOT_CONNECTED; the wire fixture holds both to them). */
-export const BRAIN_CANT_HEAR = "His brain can't hear yet: type to him instead.";
-export const NOT_CONNECTED = "He isn't connected to his brain just now.";
+/** Why he can't hear a clip, as his bubble says it: the shell's words
+ * (companion.rs's BRAIN_CANT_HEAR and PTT_NOT_CONNECTED; the wire fixture
+ * holds both to them). */
+export const BRAIN_CANT_HEAR = "My brain can't hear yet: type to me instead.";
+export const NOT_CONNECTED = "I'm not connected to my brain just now.";
 
 /** A clip not sent because a newer press is listening (for the log: the
  * page shows the newer press). */
 export const SUPERSEDED = "Spoken again before it was sent: only the newer clip goes to him.";
 
 /** A clip couldn't be taken from the shell (it waited too long). */
-export const CLIP_GONE = "What you said was lost on its way to his brain: say it again.";
+export const CLIP_GONE = "What you said was lost on its way to my brain: say it again.";
 
 /** What the page does with a `ptt:clip`: takes it, sends it (`send` gives
  * the turn's id, or why not), and answers the shell either way. */

@@ -45,6 +45,12 @@ it waits for the next time. One you have shown you know (a double-click on
 him, the key that hides him) is never told. `tips.click` and `tips.hide` in
 `settings.json` say which are done.
 
+While he is arranged, a card at the foot of his window says what can be done:
+*Drag to move · corner to resize · Esc to set him down*. It keeps still, he is
+dragged by it as by himself, and it follows *Text size*; at 200 px wide or less it
+says only the last. A screen reader is told the same as Arrange begins
+(plan 22, R35).
+
 The hotkeys are `hotkeys.arrange` (Ctrl+Alt+A), `hotkeys.park`
 (Ctrl+Alt+H), `hotkeys.prompt` (Ctrl+Alt+F) and push-to-talk's
 `hotkeys.ptt` (Ctrl+Alt+V), registered at start and set in Settings ›
@@ -122,7 +128,10 @@ the slowest answer it gave.
 Both windows wear `settings.theme`: the mood (`ink`, `dusk`, `midnight`),
 the accent (`brand`, `abyssal`, `ember`), dark or light, and the motion
 (0 to 1: functional, ambient, rich), set in Settings › Appearance or the
-tray's *Appearance* menu, and changed in both windows at once. He takes a
+tray's *Appearance* menu, and changed in both windows at once. *Same as
+Windows* (`theme.theme` is `system`) is dark or light as Windows has its
+apps, and changes when that does. It isn't the default: he is dark until you
+choose. He takes a
 tint from it, his outlines leaning toward the mood, and a rim light and his
 glyphs' glow in the accent. With no motion, or while Windows asks for less (its *Animation
 effects* switch) and *Keep his motion when Windows asks for less*
@@ -371,6 +380,15 @@ that can't be pressed yet keeps the keyboard's focus, and its row says what it
 waits for; a screen reader reads it, and the row's title, with the button
 ("Open, Fritz's logs"; plan 22, R23).
 
+A secret you paste (his brain's access code, his bot's token, your Guild Wars
+2 key, the Google client's secret) shows as dots, with an eye at the field's
+end that shows it, to check before you give it. One already saved is never
+shown: this window isn't told it. The field is dots again once it is emptied,
+and when Settings is closed. The access code and the Guild Wars 2 key are
+cleared whatever the answer; his bot's token and the Google client's secret
+stay, to be mended, until they are kept
+([`Secret.tsx`](src/control/Secret.tsx), plan 22, R35).
+
 Closing the window only hides it. The rest (`brain.clientId` and
 `brain.clientName`) is still set by editing `settings.json` with Fritz quit,
 until the sections for them land.
@@ -498,7 +516,10 @@ He connects to the brain's `/companion` WebSocket at `brain.url`
 (`ws://127.0.0.1:8001/companion`, the admin panel's port), with the brain's
 `COMPANION_TOKEN`: start the brain with `COMPANION_ENABLED=true` and a
 `COMPANION_TOKEN` of 32 characters or more in its `.env`, then paste that into
-Settings › Brain as *His brain's access code* and press *Connect*. For a brain
+Settings › Brain as *His brain's access code* and press *Connect*, or Enter.
+Leaving the field doesn't save it: it waits there, in Settings and in the first
+run alike. Moving on from the first run's step does; one that is refused keeps
+you there, with why. For a brain
 on another PC (over Tailscale), see the repository README's [Another PC, step
 by step](../README.md#another-pc-step-by-step). Until there is a token,
 Settings shows at every start with the first run in place of its sections:
@@ -823,7 +844,7 @@ open, the link online, and the brain's welcome offering `audio-in` (his
 hello offers to send it), which it does once faster-whisper is installed in
 the brain's environment (the root README's *Talking to him*), or fetched for
 the one he runs (below). Otherwise it stays closed and the bubble says why:
-"His brain can't hear yet: type to him instead.", where Settings › Voice has
+"My brain can't hear yet: type to me instead.", where Settings › Voice has
 what he needs, or that he isn't connected; over a reply still running, as
 that reply's notice, the reply kept. While it is open the bubble says
 *Listening…* over DivoraVoice's level meter, which shows how loud the
