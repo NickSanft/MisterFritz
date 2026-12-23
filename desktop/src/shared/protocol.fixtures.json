@@ -246,7 +246,8 @@
           "type": "error",
           "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
           "code": "busy",
-          "text": "Good evening, sir."
+          "text": "Good evening, sir.",
+          "silent": true
         }
       },
       {
@@ -255,7 +256,8 @@
           "type": "error",
           "turn_id": null,
           "code": "busy",
-          "text": "Good evening, sir."
+          "text": "Good evening, sir.",
+          "silent": true
         }
       },
       {
@@ -264,7 +266,8 @@
           "type": "error",
           "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
           "code": "bad_frame",
-          "text": "Good evening, sir."
+          "text": "Good evening, sir.",
+          "silent": true
         }
       },
       {
@@ -273,7 +276,8 @@
           "type": "error",
           "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
           "code": "turn_failed",
-          "text": "Good evening, sir."
+          "text": "Good evening, sir.",
+          "silent": true
         }
       },
       {
@@ -282,7 +286,8 @@
           "type": "error",
           "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
           "code": "stt_failed",
-          "text": "Good evening, sir."
+          "text": "Good evening, sir.",
+          "silent": true
         }
       },
       {
@@ -291,7 +296,8 @@
           "type": "error",
           "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
           "code": "not_allowed",
-          "text": "Good evening, sir."
+          "text": "Good evening, sir.",
+          "silent": true
         }
       },
       {
@@ -300,6 +306,16 @@
           "type": "error",
           "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
           "code": "internal",
+          "text": "Good evening, sir.",
+          "silent": true
+        }
+      },
+      {
+        "why": "error from a server older than some of its fields",
+        "frame": {
+          "type": "error",
+          "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
+          "code": "busy",
           "text": "Good evening, sir."
         }
       },
@@ -1460,7 +1476,8 @@
         "frame": {
           "type": "error",
           "code": "busy",
-          "text": "Good evening, sir."
+          "text": "Good evening, sir.",
+          "silent": true
         }
       },
       {
@@ -1469,7 +1486,8 @@
           "type": "error",
           "turn_id": 1,
           "code": "busy",
-          "text": "Good evening, sir."
+          "text": "Good evening, sir.",
+          "silent": true
         }
       },
       {
@@ -1477,7 +1495,8 @@
         "frame": {
           "type": "error",
           "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
-          "text": "Good evening, sir."
+          "text": "Good evening, sir.",
+          "silent": true
         }
       },
       {
@@ -1486,7 +1505,8 @@
           "type": "error",
           "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
           "code": null,
-          "text": "Good evening, sir."
+          "text": "Good evening, sir.",
+          "silent": true
         }
       },
       {
@@ -1495,7 +1515,8 @@
           "type": "error",
           "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
           "code": "nonsense",
-          "text": "Good evening, sir."
+          "text": "Good evening, sir.",
+          "silent": true
         }
       },
       {
@@ -1504,7 +1525,8 @@
           "type": "error",
           "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
           "code": 1,
-          "text": "Good evening, sir."
+          "text": "Good evening, sir.",
+          "silent": true
         }
       },
       {
@@ -1512,7 +1534,8 @@
         "frame": {
           "type": "error",
           "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
-          "code": "busy"
+          "code": "busy",
+          "silent": true
         }
       },
       {
@@ -1521,7 +1544,8 @@
           "type": "error",
           "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
           "code": "busy",
-          "text": null
+          "text": null,
+          "silent": true
         }
       },
       {
@@ -1530,7 +1554,38 @@
           "type": "error",
           "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
           "code": "busy",
-          "text": 1
+          "text": 1,
+          "silent": true
+        }
+      },
+      {
+        "why": "error.silent: null where null isn't allowed",
+        "frame": {
+          "type": "error",
+          "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
+          "code": "busy",
+          "text": "Good evening, sir.",
+          "silent": null
+        }
+      },
+      {
+        "why": "error.silent: a string for a bool",
+        "frame": {
+          "type": "error",
+          "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
+          "code": "busy",
+          "text": "Good evening, sir.",
+          "silent": "true"
+        }
+      },
+      {
+        "why": "error.silent: a number for a bool",
+        "frame": {
+          "type": "error",
+          "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
+          "code": "busy",
+          "text": "Good evening, sir.",
+          "silent": 1
         }
       },
       {

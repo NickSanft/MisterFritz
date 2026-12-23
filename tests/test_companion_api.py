@@ -1024,7 +1024,8 @@ class TestTheAudioTurn(CompanionTest):
             self.speak(ws, turn_id)
             frames = self.until_idle(ws, turn_id)
             self.assertEqual([f["type"] for f in frames], ["state", "error", "state"], heard)
-            self.assertEqual((frames[1]["code"], frames[1]["text"]), ("stt_failed", companion_api._COPY_SILENCE))
+            self.assertEqual((frames[1]["code"], frames[1]["text"], frames[1]["silent"]),
+                             ("stt_failed", companion_api._COPY_SILENCE, True))
             self.audit.assert_any_call("companion_audio", user_id="desktop-nick-pc", client="desktop-nick-pc",
                                        audio_seconds=1.0, chars=0, result="silent", seconds=ANY)
         self.hear(FakeTranscribe(None))
@@ -1032,7 +1033,7 @@ class TestTheAudioTurn(CompanionTest):
             self.speak(ws, "a1")
             frames = self.until_idle(ws, "a1")
         self.assertEqual([f["type"] for f in frames], ["state", "error", "state"])
-        self.assertEqual(frames[1]["code"], "stt_failed")
+        self.assertEqual((frames[1]["code"], frames[1]["silent"]), ("stt_failed", False), "not the microphone's doing")
         self.assertTrue(frames[1]["text"].startswith(companion_api._COPY_NOT_HEARD), frames[1]["text"])
         self.assertIn("(ref `", frames[1]["text"])
         self.audit.assert_any_call("companion_audio", user_id="desktop-nick-pc", client="desktop-nick-pc",

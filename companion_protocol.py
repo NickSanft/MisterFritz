@@ -54,6 +54,9 @@ Where this differs from the plan's sketch, and why:
 - A say may ask to be answered aloud (`speak`, plan 22's R32), as a clip is
   without asking: a field too, which a brain from before it lets be, and
   answers in writing alone.
+- An stt_failed says whether nothing was heard in the clip (`silent`, plan
+  22's R32) or the transcriber failed: only the first may be the
+  microphone's doing, and a desk that hardly heard the clip itself says so.
 
 Most models are declared ahead of the server code that sends or reads them,
 so the generated types are whole from the start. Which frames the server
@@ -270,11 +273,13 @@ class Done(BaseModel):
 
 
 class Error(BaseModel):
-    """`text` is Fritz's own words, fit to show; never a raw exception."""
+    """`text` is Fritz's own words, fit to show; never a raw exception.
+    `silent`: nothing was said in the clip, as far as the transcriber heard."""
     type: Literal["error"] = "error"
     turn_id: str | None = None
     code: ErrorCode
     text: str
+    silent: bool = False
 
 
 class Widget(BaseModel):

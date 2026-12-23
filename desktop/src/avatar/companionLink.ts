@@ -19,6 +19,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { CompanionClient, CompanionConfig, LinkStatus } from "../shared/companion";
 import { SETTINGS_EVENT, parseBrain } from "../shared/settings";
 import { oneAtATime as newestOnly } from "../shared/oneAtATime";
+import { HEARD, type Heard } from "./hearing";
 import { voiceReady } from "./voiceLink";
 
 export const CONFIG_CMD = "companion_config";
@@ -150,38 +151,46 @@ export async function answerSay(
 export const PTT_LISTENING_EVENT = "ptt:listening";
 /** `{why}`: push-to-talk couldn't be heard, and the microphone stayed shut. */
 export const PTT_REFUSED_EVENT = "ptt:refused";
-/** `{press, why}`: a clip came to nothing (too short, or the microphone failed). */
+/** `{press, thrown, why}`: a clip came to nothing (too short, the microphone
+ * failed, or the owner threw it away: `thrown`). */
 export const PTT_NOTHING_EVENT = "ptt:nothing";
-/** `{id, millis, press}`: a clip waits for the page, which takes it (`ptt_take`,
- * the raw PCM16 as an ArrayBuffer), sends it to the brain, and says whether
- * it went on (`ptt_sent`). */
+/** A `Clip`: one waits for the page, which takes it (`ptt_take`, the raw
+ * PCM16 as an ArrayBuffer), sends it to the brain, and says whether it went
+ * on (`ptt_sent`). */
 export const PTT_CLIP_EVENT = "ptt:clip";
 /** `{press, level}`, 20 times a second while he listens: the RMS of what
  * the microphone heard since the last, 0 to 1, for his bubble's meter. */
 export const PTT_LEVEL_EVENT = "ptt:level";
+/** `{press}`: Esc throws away what he hears of it. */
+export const PTT_ESC_EVENT = "ptt:esc";
 export const PTT_TAKE_CMD = "ptt_take";
 export const PTT_SENT_CMD = "ptt_sent";
 
-/** A clip waiting for the page: its number, how long it is, and its press. */
+/** A clip waiting for the page: its number, how long it is, its press,
+ * whether it was cut off at the longest he can take in, and how well he
+ * heard it. */
 export interface Clip {
   id: number;
   millis: number;
   press: number;
+  full: boolean;
+  heard: Heard;
 }
 
 const whole = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n);
 
-/** A `ptt:listening`'s press, or null when it isn't one. */
+/** A `ptt:listening`'s press, or a `ptt:esc`'s; null when it isn't one. */
 export function parseListening(v: unknown): number | null {
   const o = obj(v);
   return o && whole(o.press) && o.press > 0 ? o.press : null;
 }
 
 /** A `ptt:nothing`, or null when it isn't one. */
-export function parseNothing(v: unknown): { press: number; why: string } | null {
+export function parseNothing(v: unknown): { press: number; thrown: boolean; why: string } | null {
   const why = parseWhy(v);
   const press = parseListening(v);
-  return why === null || press === null ? null : { press, why };
+  const thrown = obj(v)?.thrown;
+  return why === null || press === null || typeof thrown !== "boolean" ? null : { press, thrown, why };
 }
 
 /** A `ptt:level`, or null when it isn't one. */
@@ -204,7 +213,8 @@ export function parseClip(v: unknown): Clip | null {
   if (!o) return null;
   const press = parseListening(v);
   if (!(whole(o.id) && o.id > 0 && whole(o.millis) && o.millis >= 0) || press === null) return null;
-  return { id: o.id, millis: o.millis, press };
+  if (typeof o.full !== "boolean" || !HEARD.includes(o.heard as Heard)) return null;
+  return { id: o.id, millis: o.millis, press, full: o.full, heard: o.heard as Heard };
 }
 
 export const pttTakeArgs = (id: number) => ({ id });
@@ -262,7 +272,7 @@ export const CLIP_GONE = "What you said was lost on its way to his brain: say it
 export async function onClip(
   payload: unknown,
   take: (id: number) => Promise<ArrayBuffer | null>,
-  send: (pcm: ArrayBuffer, press: number) => { turnId: string } | { why: string },
+  send: (pcm: ArrayBuffer, clip: Clip) => { turnId: string } | { why: string },
   answer: (id: number, sent: boolean, why: string | null) => Promise<void>,
 ): Promise<ClipOutcome> {
   const clip = parseClip(payload);
@@ -272,7 +282,7 @@ export async function onClip(
     void answer(clip.id, false, CLIP_GONE);
     return { kind: "unsent", why: CLIP_GONE, press: clip.press };
   }
-  const r = send(pcm, clip.press);
+  const r = send(pcm, clip);
   if ("turnId" in r) {
     void answer(clip.id, true, null);
     return { kind: "sent", turnId: r.turnId };

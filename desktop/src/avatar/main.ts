@@ -125,6 +125,7 @@ import {
   BRAIN_CANT_HEAR,
   NOT_CONNECTED,
   PTT_CLIP_EVENT,
+  PTT_ESC_EVENT,
   PTT_LEVEL_EVENT,
   PTT_LISTENING_EVENT,
   PTT_NOTHING_EVENT,
@@ -145,6 +146,7 @@ import {
   startCompanion,
   takeClip,
   takeSay,
+  type Clip,
 } from "./companionLink";
 import { GW2_EVENT, linkGw2 } from "./gw2Link";
 import { REFUSED_EVENT, refusalWords } from "./refused";
@@ -154,6 +156,7 @@ import { BubbleClock, anchorAbove, charCount, plainText } from "./bubble";
 import { createBubble } from "./BubbleView";
 import { mutedOf, readTypedOf, watchSetting } from "./watchSetting";
 import { Adrift } from "./adrift";
+import { Hearing } from "./hearing";
 import { LevelMeter } from "./meter";
 import { REMINDER_HOLD_MS, Reminders } from "./reminders";
 import { announce, Teller } from "./announce";
@@ -294,8 +297,10 @@ let readTyped = false;
 let spokenTurn: string | null = null;
 /** Whether he has been without his brain a while: the other sign. */
 const adrift = new Adrift(performance.now());
-/** The microphone's levels while he listens (`ptt:level`). */
+/** The microphone's levels while he listens (`ptt:level`), and what he can
+ * say of them. */
 const meter = new LevelMeter();
+const hearing = new Hearing();
 const bubble = createBubble(document);
 const bubbleClock = new BubbleClock();
 const reminders = new Reminders();
@@ -515,9 +520,9 @@ companion.onLink((s) => {
   adrift.heard(wasOnline, performance.now());
 });
 
-/** Send press `press`'s clip: the turn's id, or why not. A newer press
- * listening now has barged in on it: it isn't sent. */
-function sendClip(pcm: ArrayBuffer, press: number): { turnId: string } | { why: string } {
+/** Send a press's clip: the turn's id, or why not. A newer press listening
+ * now has barged in on it: it isn't sent. */
+function sendClip(pcm: ArrayBuffer, { press, full, heard }: Clip): { turnId: string } | { why: string } {
   const listening = pressOf(turn.turnId);
   if (!turn.ended && listening !== null && listening !== press) return { why: SUPERSEDED };
   // A barge-in, as asking is: a turn asked while he listened is cancelled.
@@ -525,7 +530,7 @@ function sendClip(pcm: ArrayBuffer, press: number): { turnId: string } | { why: 
   if (old !== null && companion.hears()) companion.cancel(old);
   const id = companion.sendAudio(pcm);
   if (id !== null) {
-    apply({ kind: "asked", turnId: id });
+    apply({ kind: "asked", turnId: id, clip: { full, heard } });
     return { turnId: id };
   }
   return { why: companion.status.link === "online" ? BRAIN_CANT_HEAR : NOT_CONNECTED };
@@ -547,17 +552,25 @@ void listen<unknown>(PTT_REFUSED_EVENT, (e) => {
 });
 void listen<unknown>(PTT_NOTHING_EVENT, (e) => {
   const n = parseNothing(e.payload);
-  if (n !== null) apply({ kind: "unheard", why: n.why, press: n.press });
+  if (n !== null) apply({ kind: "unheard", ...n });
 });
 void listen<unknown>(PTT_CLIP_EVENT, (e) => {
   void onClip(e.payload, (id) => takeClip(id), sendClip, (id, sent, why) => answerClip(id, sent, why)).then((r) => {
     if (r.kind === "unsent") apply({ kind: "unheard", why: r.why, press: r.press });
   });
 });
-// The microphone's level while he listens, for the meter in his bubble.
+// The microphone's level while he listens, for the meter in his bubble and
+// what he says of it.
 void listen<unknown>(PTT_LEVEL_EVENT, (e) => {
   const l = parseLevel(e.payload);
-  if (l !== null) meter.hear(l.press, l.level, performance.now());
+  if (l === null) return;
+  const at = performance.now();
+  meter.hear(l.press, l.level, at);
+  hearing.hear(l.press, l.level, at);
+});
+void listen<unknown>(PTT_ESC_EVENT, (e) => {
+  const press = parseListening(e.payload);
+  if (press !== null) hearing.esc(press);
 });
 
 /** The theme's accent (none heard yet: his own). */
@@ -642,7 +655,7 @@ function paintBubble(dt: number): void {
   // goes at its end; and it isn't quiet.
   const onTour = tour.active || tourLeaving;
   const signs = { muted, adrift: !onTour && adrift.at(now), quiet: !onTour && quiet };
-  bubble.paint(turn, env, anchor, view, signs, press === null ? null : meter.view(press, now), waitingSince === null ? null : now - waitingSince);
+  bubble.paint(turn, env, anchor, view, signs, press === null ? null : { ...meter.view(press, now), ...hearing.view(press, now) }, waitingSince === null ? null : now - waitingSince);
 }
 
 /** Whether push-to-talk is held. */

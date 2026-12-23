@@ -33,12 +33,16 @@
  *   plan 22 R28) is: the shell has looked, once the card has it.
  * - Push-to-talk (PR 8): listening is a turn of its own, under a local id
  *   (its press's number) no brain frame carries, until the clip is sent and
- *   the brain's turn (`asked`) takes its place. Unheard (the clip came to
+ *   the brain's turn (`asked`) takes its place, with what he has to say of
+ *   the clip (`clip`: that it was as much as he can take in, or too quiet;
+ *   plan 22, R32). Unheard (the clip came to
  *   nothing, or the brain couldn't hear) ends its own press's listening
  *   turn with why, never another press's (a refusal, which is always a
  *   newer press's, is the listening turn's notice); over a reply the brain
  *   is still giving it is that reply's notice, the reply kept; with
- *   nothing running it shows on its own.
+ *   nothing running it shows on its own. Thrown away by the owner, it ends
+ *   its own listening turn with a word of his, no apology, and is nothing
+ *   to any other.
  * - A reminder that has fired (reminders.ts, which says when it may show) is
  *   a turn of the page's own too, over as it begins: what he says is its
  *   reply, and he looks at his watch. Never over a turn that is still on.
@@ -56,10 +60,18 @@
  */
 import type { MoodName, ServerFrame, TurnState } from "../shared/protocol";
 import { workOf, type ActName } from "./acts";
+import type { Heard } from "./hearing";
 import { REMINDER_PREFIX, type Given } from "./reminders";
 import { TOUR_PREFIX } from "./tour";
 
 export type Phase = TurnState;
+
+/** What the clip a turn was asked with was like. */
+export interface ClipView {
+  /** It was cut off at the longest he can take in at once. */
+  full: boolean;
+  heard: Heard;
+}
 
 export interface TurnView {
   /** The turn shown; null before the first. */
@@ -77,6 +89,10 @@ export interface TurnView {
   heard: string | null;
   /** What was typed, for a turn asked so (What he said, R3). */
   asked: string | null;
+  /** The clip it was asked with, for a turn asked aloud. */
+  clip: ClipView | null;
+  /** The brain heard nothing in that clip. */
+  silent: boolean;
   /** What his tools said they were doing, each once, the first eight. */
   notices: readonly string[];
   /** His mood for the reply, the newest the brain told (its `mood`). */
@@ -100,11 +116,11 @@ export interface TurnView {
 }
 
 export type TurnEvent =
-  | { kind: "asked"; turnId: string; text?: string }
+  | { kind: "asked"; turnId: string; text?: string; clip?: ClipView }
   | { kind: "frame"; frame: ServerFrame }
   | { kind: "lost" }
   | { kind: "listening"; press: number }
-  | { kind: "unheard"; why: string; press?: number }
+  | { kind: "unheard"; why: string; press?: number; thrown?: boolean }
   | ({ kind: "reminder" } & Given)
   | { kind: "tour"; turnId: string; text: string }
   | { kind: "tip"; text: string }
@@ -138,6 +154,8 @@ export const INITIAL: TurnView = Object.freeze({
   interrupted: false,
   heard: null,
   asked: null,
+  clip: null,
+  silent: false,
   notices: Object.freeze([]) as readonly string[],
   mood: null,
   act: null,
@@ -189,13 +207,17 @@ export function cancelFirst(v: TurnView): string | null {
 export function reduce(v: TurnView, e: TurnEvent): TurnView {
   switch (e.kind) {
     case "asked":
-      return { ...INITIAL, turnId: e.turnId, asked: e.text ?? null, phase: "thinking", ended: false, revision: v.revision + 1 };
+      return { ...INITIAL, turnId: e.turnId, asked: e.text ?? null, clip: e.clip ?? null, phase: "thinking", ended: false, revision: v.revision + 1 };
     case "lost":
       if (v.turnId === null || v.ended || isLocal(v.turnId)) return v;
       return next(v, { apology: LOST_APOLOGY, progress: null, act: null, phase: "idle", ended: true });
     case "listening":
       return { ...INITIAL, turnId: `${PRESS_PREFIX}${e.press}`, phase: "listening", ended: false, revision: v.revision + 1 };
     case "unheard":
+      if (e.thrown) {
+        const its = !v.ended && e.press !== undefined && pressOf(v.turnId) === e.press;
+        return its ? next(v, { reply: e.why, progress: null, phase: "idle", ended: true }) : v;
+      }
       // A reply the brain is still giving is kept: why is its notice.
       if (!v.ended && !isLocal(v.turnId)) return next(v, { progress: e.why });
       if (!v.ended) {
@@ -275,7 +297,7 @@ function frame(v: TurnView, f: ServerFrame): TurnView {
         ended: true,
       });
     case "error":
-      return next(v, { apology: apologyText(f.text), progress: null, act: null, phase: "idle", ended: true });
+      return next(v, { apology: apologyText(f.text), silent: f.silent === true, progress: null, act: null, phase: "idle", ended: true });
     default:
       return v;
   }

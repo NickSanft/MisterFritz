@@ -206,7 +206,8 @@
   flex: none;
 }
 
-/* Interrupted, a reminder's time, or where his pictures were kept. */
+/* Interrupted, a reminder's time, where his pictures were kept, or how well
+   he hears. */
 .bubble-note {
   display: none;
   font: 500 calc(var(--t-xs) * var(--text-scale)) / 1.4 var(--font-ui);

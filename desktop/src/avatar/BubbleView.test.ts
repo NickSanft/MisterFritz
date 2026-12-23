@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EDGE, GAP, HIDDEN, type Envelope } from "./bubble";
 import {
   ASKED_MAX, askedShort,
-  COUNT_AFTER_S, LISTENING, NOTHING_TO_SAY, SIGN_GAP, SIGN_SIZE, THINKING, bubbleText, counting, createBubble, picturesNote, signAt, thinkingFor,
+  COUNT_AFTER_S, FULL, LISTENING, NOTHING_TO_SAY, TOO_QUIET, lasting, SIGN_GAP, SIGN_SIZE, THINKING, bubbleText, counting, createBubble, picturesNote, signAt, thinkingFor,
 } from "./BubbleView";
 import { INITIAL, type TurnView } from "./state";
 
@@ -235,6 +235,16 @@ describe("the bubble in the page", () => {
     // The thinking line's count changes the text with no new revision.
     b.paint(turn(), SHOWN, HEAD, { width: 200, height: 640 }, {}, null, 3000);
     expect(q(".bubble-clip").classList.contains("clipped")).toBe(false);
+    // So does each of the two things he says of what he hears.
+    const hearing = (more: object) =>
+      b.paint(turn({ turnId: "ptt-1", phase: "listening", revision: 2 }), SHOWN, HEAD, { width: 200, height: 640 }, {}, { level: 0.5, peak: 0.5, ...more });
+    hearing({});
+    contentHeight = 160;
+    hearing({ line: "I can hardly hear you" });
+    expect(q(".bubble-clip").classList.contains("clipped")).toBe(true);
+    contentHeight = 40;
+    hearing({ line: "I can hardly hear you", left: 5 });
+    expect(q(".bubble-clip").classList.contains("clipped")).toBe(false);
   });
 
   it("takes a larger text size, its width and what fits measured anew, and its widest with it", () => {
@@ -445,6 +455,52 @@ describe("the meter while he listens", () => {
     b.paint(listening(), SHOWN, HEAD, VIEW, {}, { level: Number.NaN, peak: 7 });
     expect(level(q)).toBe("0%");
     expect(q(".hmeter-peak").style.left).toBe("calc(100% - 1px)");
+  });
+
+  /** What he hears of the owner (plan 22, R32; hearing.ts says when). */
+  it("the seconds left beside it, and a line under it, written and measured only as they change", () => {
+    const { b, q } = mount();
+    const paint = (left: number | null, line: string | null, level_ = 0.5) =>
+      b.paint(listening(), SHOWN, HEAD, VIEW, {}, { level: level_, peak: 0.75, left, line });
+    paint(null, null);
+    expect([q(".bubble-text").textContent, q(".bubble-note").style.display]).toEqual([LISTENING, "none"]);
+    let reads = widthReads;
+    paint(null, "I can hardly hear you", 0.1);
+    expect(q(".bubble-note").textContent).toBe("I can hardly hear you");
+    expect(q(".bubble-note").style.display).toBe("block");
+    expect(widthReads).toBe(reads + 1);
+    paint(5, "Esc throws this away");
+    expect(q(".bubble-text").textContent).toBe("Listening… 5 s left");
+    expect(q(".bubble-note").textContent).toBe("Esc throws this away");
+    paint(4, "Esc throws this away");
+    expect(q(".bubble-text").textContent).toBe(lasting(4));
+    reads = widthReads;
+    paint(4, "Esc throws this away", 0.2);
+    expect(level(q)).toBe("20%");
+    expect(widthReads, "only the meter moved").toBe(reads);
+    paint(null, null);
+    expect([q(".bubble-text").textContent, q(".bubble-note").style.display]).toEqual([LISTENING, "none"]);
+    // Gone with the listening, whatever is still said of it.
+    b.paint(turn({ turnId: "t1", revision: 2 }), SHOWN, HEAD, VIEW, {}, { level: 0.5, peak: 0.5, left: 3, line: "Esc throws this away" });
+    expect([q(".bubble-text").textContent, q(".bubble-note").style.display]).toEqual([THINKING, "none"]);
+  });
+
+  it("a clip cut off says so with the answer, and a quiet one only when nothing was heard in it", () => {
+    const full = { full: true, heard: "well" as const };
+    expect(bubbleText(turn({ clip: full }))).toMatchObject({ body: THINKING, note: FULL });
+    expect(bubbleText(turn({ clip: full, reply: "Quite so.", ended: true, pictures: 1, kept: 1 })).note).toMatch(new RegExp(`^${FULL} · 1 picture`));
+    expect(bubbleText(turn({ clip: full, ended: true })), "it was still nothing").toMatchObject({ body: NOTHING_TO_SAY, note: FULL });
+    for (const heard of ["faint", "nothing"] as const) {
+      const clip = { full: false, heard };
+      expect(bubbleText(turn({ clip })).note).toBeNull();
+      expect(bubbleText(turn({ clip, reply: "Quite so.", ended: true })).note, "he heard after all").toBeNull();
+      const deaf = turn({ clip, silent: true, apology: "I heard nothing at all, sir.", ended: true });
+      expect(bubbleText(deaf)).toMatchObject({ body: "", apology: "I heard nothing at all, sir.", note: TOO_QUIET[heard] });
+      expect(bubbleText({ ...deaf, silent: false }).note, "his transcriber failed").toBeNull();
+      expect(bubbleText({ ...deaf, clip: { full: true, heard } }).note).toBe(`${FULL} · ${TOO_QUIET[heard]}`);
+    }
+    const deaf = turn({ clip: { full: false, heard: "well" }, silent: true, apology: "I could not make out a word of that, sir.", ended: true });
+    expect(bubbleText(deaf).note, "loud enough").toBeNull();
   });
 
   it("goes with the listening: hidden for any other turn, and once it ends", () => {

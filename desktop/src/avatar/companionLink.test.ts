@@ -29,6 +29,7 @@ import {
   NOT_CONNECTED,
   PTT_CLIP_EVENT,
   PTT_LEVEL_EVENT,
+  PTT_ESC_EVENT,
   PTT_LISTENING_EVENT,
   PTT_NOTHING_EVENT,
   PTT_REFUSED_EVENT,
@@ -54,6 +55,7 @@ import {
   parseShellConfig,
   reportArgs,
   startCompanion,
+  type Clip,
   type LinkDeps,
   type ShellConfig,
 } from "./companionLink";
@@ -362,6 +364,7 @@ describe("the companion link's wire", () => {
     expect(PTT_NOTHING_EVENT).toBe(fixture.events.pttNothing);
     expect(PTT_CLIP_EVENT).toBe(fixture.events.pttClip);
     expect(PTT_LEVEL_EVENT).toBe(fixture.events.pttLevel);
+    expect(PTT_ESC_EVENT).toBe(fixture.events.pttEsc);
     expect(PTT_TAKE_CMD).toBe(c.pttTake.name);
     expect(Object.keys(pttTakeArgs(3))).toEqual(c.pttTake.args);
     expect(PTT_SENT_CMD).toBe(c.pttSent.name);
@@ -376,27 +379,30 @@ describe("the companion link's wire", () => {
     for (const bad of [null, "why", {}, { why: "" }, { why: "   " }, { why: 3 }, ["why"]]) {
       expect(parseWhy(bad), JSON.stringify(bad)).toBeNull();
     }
-    const clip = { id: 4, millis: 2400, press: 2 };
+    const clip = { id: 4, millis: 2400, press: 2, full: false, heard: "well" };
     expect(Object.keys(clip).sort()).toEqual(fixture.pttClipKeys);
     expect(parseClip(clip)).toEqual(clip);
-    expect(parseClip({ id: 1, millis: 0, press: 1 })).toEqual({ id: 1, millis: 0, press: 1 });
-    for (const bad of [null, {}, { id: 0, millis: 1, press: 1 }, { id: -1, millis: 1, press: 1 }, { id: 1.5, millis: 1, press: 1 },
-                       { id: "1", millis: 1, press: 1 }, { id: 1, press: 1 }, { id: 1, millis: -1, press: 1 },
-                       { id: 1, millis: 2.5, press: 1 }, { id: 2 ** 60, millis: 1, press: 1 }, { id: 1, millis: 1 },
-                       { id: 1, millis: 1, press: 0 }]) {
-      expect(parseClip(bad), JSON.stringify(bad)).toBeNull();
+    for (const more of [{ millis: 0 }, { full: true }, { heard: "faint" }, { heard: "nothing" }]) {
+      expect(parseClip({ ...clip, ...more })).toEqual({ ...clip, ...more });
     }
+    for (const bad of [{ id: 0 }, { id: -1 }, { id: 1.5 }, { id: "1" }, { id: 2 ** 60 }, { millis: undefined }, { millis: -1 },
+                       { millis: 2.5 }, { press: undefined }, { press: 0 }, { full: undefined }, { full: 1 }, { heard: undefined },
+                       { heard: "loudly" }]) {
+      expect(parseClip({ ...clip, ...bad }), JSON.stringify(bad)).toBeNull();
+    }
+    for (const bad of [null, {}]) expect(parseClip(bad)).toBeNull();
     const listening = { press: 3 };
     expect(Object.keys(listening)).toEqual(fixture.pttListeningKeys);
     expect(parseListening(listening)).toBe(3);
     for (const bad of [null, {}, { press: 0 }, { press: -1 }, { press: 1.5 }, { press: "3" }]) {
       expect(parseListening(bad), JSON.stringify(bad)).toBeNull();
     }
-    const nothing = { press: 3, why: "That was too short for him to hear." };
+    const nothing = { press: 3, thrown: false, why: "That was too short for him to hear." };
     expect(Object.keys(nothing).sort()).toEqual(fixture.pttNothingKeys);
     expect(parseNothing(nothing)).toEqual(nothing);
-    for (const bad of [{ why: "x" }, { press: 3 }, { press: 3, why: "" }, { press: 0, why: "x" }]) {
-      expect(parseNothing(bad), JSON.stringify(bad)).toBeNull();
+    expect(parseNothing({ ...nothing, thrown: true })).toEqual({ ...nothing, thrown: true });
+    for (const bad of [{ press: undefined }, { why: undefined }, { why: "" }, { press: 0 }, { thrown: undefined }, { thrown: "true" }]) {
+      expect(parseNothing({ ...nothing, ...bad }), JSON.stringify(bad)).toBeNull();
     }
     const level = { press: 3, level: 0.0312 };
     expect(Object.keys(level).sort()).toEqual(fixture.pttLevelKeys);
@@ -416,21 +422,22 @@ describe("the companion link's wire", () => {
     const answer = async (id: number, sent: boolean, why: string | null) => void answers.push([id, sent, why]);
     const pcm = new ArrayBuffer(4);
     let given: ArrayBuffer | null = null;
-    let givenPress = 0;
-    const sent = await onClip({ id: 5, millis: 2400, press: 9 }, async (id) => (id === 5 ? pcm : null), (b, press) => {
+    let givenClip: Clip | null = null;
+    const of = (id: number, press: number): Clip => ({ id, millis: 2400, press, full: true, heard: "faint" });
+    const sent = await onClip(of(5, 9), async (id) => (id === 5 ? pcm : null), (b, clip) => {
       given = b;
-      givenPress = press;
+      givenClip = clip;
       return { turnId: "t-1" };
     }, answer);
     expect(sent).toEqual({ kind: "sent", turnId: "t-1" });
     expect(given).toBe(pcm);
-    expect(givenPress).toBe(9);
+    expect(givenClip).toEqual(of(5, 9));
     expect(answers).toEqual([[5, true, null]]);
-    const refused = await onClip({ id: 6, millis: 2400, press: 9 }, async () => pcm, () => ({ why: BRAIN_CANT_HEAR }), answer);
+    const refused = await onClip(of(6, 9), async () => pcm, () => ({ why: BRAIN_CANT_HEAR }), answer);
     expect(refused).toEqual({ kind: "unsent", why: BRAIN_CANT_HEAR, press: 9 });
     expect(answers[1]).toEqual([6, false, BRAIN_CANT_HEAR]);
     let asked = false;
-    const gone = await onClip({ id: 7, millis: 2400, press: 10 }, async () => null, () => {
+    const gone = await onClip(of(7, 10), async () => null, () => {
       asked = true;
       return { turnId: "never" };
     }, answer);

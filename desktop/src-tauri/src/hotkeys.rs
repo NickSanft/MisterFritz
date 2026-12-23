@@ -13,9 +13,16 @@
 //! thread under its own lock, and its register and unregister wait on the
 //! main thread. Rebinding runs on a command's worker thread, one at a time
 //! (`REBINDING`); the handler never rebinds.
+//!
+//! One key more is Fritz's now and then: Esc, with push-to-talk's own
+//! modifiers, for as long as he listens, and until it comes up again
+//! (`hold_esc`, plan 22's R32). Held with Windows like the rest, so the app
+//! in front never gets that Esc, nor its repeats while those modifiers are
+//! down.
 
 use std::collections::BTreeMap;
 use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use tauri::AppHandle;
@@ -33,6 +40,11 @@ pub const PROMPT: &str = "prompt:toggle";
 /// matters as much as its press).
 pub const PTT: &str = "ptt:hold";
 
+/// The id Esc is handled under while he listens: what is being said is
+/// thrown away. No action of its own: it can't be set, and Settings never
+/// hears of it.
+pub const THROW: &str = "ptt:throw";
+
 /// The actions a key may be set for: the setting's name, the id its press
 /// is handled under, and what it does (for a refusal naming it).
 pub const ACTIONS: [(&str, &str, &str); 4] = [
@@ -49,10 +61,10 @@ type Entry = (Shortcut, &'static str, String);
 /// The keys registered, for the handler to tell which fired.
 static BOUND: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
 
-/// Taken by `rebind` and `mute` alone, so two rebinds never interleave, and
-/// a mute never comes between a rebind's look at the keys and its swap.
-/// Both run on a worker thread, never the main one, where the plugin's
-/// calls inside them wait.
+/// Taken by `rebind`, `mute`, `hold_esc` and `release` alone, so two rebinds
+/// never interleave, and nothing comes between a rebind's look at the keys
+/// and its swap. Each runs on a worker thread, never the main one, where the
+/// plugin's calls inside them wait.
 static REBINDING: Mutex<()> = Mutex::new(());
 
 /// Refused: no Ctrl, Alt or Win at all, and not a key that may stand alone.
@@ -80,6 +92,9 @@ pub fn id_for(action: &str) -> Option<&'static str> {
 
 /// What the action an id belongs to does.
 fn does(id: &str) -> &'static str {
+    if id == THROW {
+        return "throw away what you are saying";
+    }
     ACTIONS.iter().find(|(_, i, _)| *i == id).map_or("do something else", |(_, _, d)| *d)
 }
 
@@ -368,6 +383,71 @@ fn release_with(keys: &impl Keys, store: &Mutex<Vec<Entry>>) {
     }
 }
 
+/// Whether Esc, while his, is down. A clip it throws away is over within
+/// tens of milliseconds; let go of then, a finger still on it would repeat it
+/// into the app in front.
+static ESC_DOWN: AtomicBool = AtomicBool::new(false);
+
+/// Esc, while his, has gone down or come up: said before anything comes of
+/// it. Windows tells of its coming up only for as long as he has it.
+pub fn esc_is(down: bool) {
+    ESC_DOWN.store(down, Ordering::SeqCst);
+}
+
+/// Esc, with push-to-talk's own modifiers (they are held as he listens), is
+/// Fritz's while `listening` says so, and other apps' again once it doesn't
+/// and it isn't down. Asked in a rebind's turn, so that of several calls the
+/// last to run sees it as it is; from a worker thread only (the plugin waits
+/// on the main thread). Whether it is his now.
+pub fn hold_esc(app: &AppHandle, listening: impl Fn() -> bool) -> bool {
+    let _one = REBINDING.lock().unwrap_or_else(|e| e.into_inner());
+    hold_esc_with(&Plugin(app), &BOUND, listening(), &ESC_DOWN)
+}
+
+/// `hold_esc`'s work. Not over a key another of Fritz's actions has, nor one
+/// another app does: that is only logged. `down` keeps one he has, and never
+/// takes one; let go of, it is forgotten, as nobody tells of its coming up
+/// then. One Windows won't let go of stays in `store`, to be let go of the
+/// next time.
+pub(crate) fn hold_esc_with(keys: &impl Keys, store: &Mutex<Vec<Entry>>, listening: bool, down: &AtomicBool) -> bool {
+    let bound = with_bound(store, |b| b.clone());
+    let of = |id: &str| bound.iter().find(|(_, i, _)| *i == id);
+    let held = of(THROW).map(|(s, _, _)| *s);
+    let on = listening || down.load(Ordering::SeqCst);
+    let wanted = of(PTT).filter(|_| on).map(|(s, _, accel)| {
+        let with = accel.rsplit_once('+').map_or(String::new(), |(mods, _)| format!("{mods}+"));
+        (Shortcut::new(Some(s.mods), Code::Escape), format!("{with}Esc"))
+    });
+    if held.is_some() && held == wanted.as_ref().map(|(s, _)| *s) {
+        return true;
+    }
+    if let Some(s) = held {
+        if let Err(e) = keys.unregister(s) {
+            tracing::warn!(error = %e, "couldn't let go of Esc");
+            return false;
+        }
+        with_bound(store, |b| b.retain(|(_, id, _)| *id != THROW));
+        down.store(false, Ordering::SeqCst);
+    }
+    let Some((s, accel)) = wanted.filter(|_| listening) else {
+        return false;
+    };
+    if bound.iter().any(|(b, id, _)| *id != THROW && *b == s) {
+        tracing::debug!(accel, "another of Fritz's keys: it won't throw away what is said");
+        return false;
+    }
+    match keys.register(s) {
+        Ok(()) => {
+            put(store, THROW, s, &accel);
+            true
+        }
+        Err(e) => {
+            tracing::info!(accel, error = %e, "couldn't have the key that throws away what is said");
+            false
+        }
+    }
+}
+
 /// `mute`'s work. Muting takes push-to-talk's entry out of `store` before
 /// letting go of its key, so a press or release still coming for it is no
 /// key of ours; one Windows won't let go of is only logged (muted, it
@@ -478,12 +558,13 @@ mod tests {
     }
 
     use std::cell::RefCell;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
 
     use super::{
-        bindings, bound_in, check, chord_problem, id_in, muted_refusal, mute_with, parse, rebind_with, refusal,
-        register_with, release_with, with_bound, Entry, Keys, ACTIONS, APPS_OWN_KEYS, NEEDS_A_MODIFIER, PARK,
-        PROMPT, PTT, PTT_MUTED,
+        bindings, bound_in, check, chord_problem, hold_esc_with, id_in, muted_refusal, mute_with, parse, rebind_with,
+        refusal, register_with, release_with, with_bound, Entry, Keys, ACTIONS, APPS_OWN_KEYS, NEEDS_A_MODIFIER, PARK,
+        PROMPT, PTT, PTT_MUTED, THROW,
     };
     use crate::overlay_machine::HOTKEY_ARRANGE;
     use crate::settings::{Hotkeys, Settings};
@@ -807,7 +888,7 @@ mod tests {
         }
 
         fn name(s: Shortcut) -> String {
-            for accel in ["Ctrl+Alt+A", "Ctrl+Alt+H", "Ctrl+Alt+F", "Ctrl+Alt+V", "Ctrl+Alt+Shift+F13", "Ctrl+Alt+Shift+F14"] {
+            for accel in ["Ctrl+Alt+A", "Ctrl+Alt+H", "Ctrl+Alt+F", "Ctrl+Alt+V", "Ctrl+Alt+Shift+F13", "Ctrl+Alt+Shift+F14", "Ctrl+Alt+Esc", "Esc"] {
                 if key(accel) == s {
                     return accel.to_owned();
                 }
@@ -860,6 +941,113 @@ mod tests {
 
     fn store() -> Mutex<Vec<Entry>> {
         Mutex::new(defaults_bound())
+    }
+
+    /// Esc is Fritz's while he listens and no longer, with push-to-talk's own
+    /// modifiers, as those are down already; and no action's, so nothing
+    /// that names his keys has it.
+    #[test]
+    fn esc_is_his_only_while_he_listens() {
+        let (keys, store, up) = (FakeKeys::default(), store(), AtomicBool::new(false));
+        assert!(!hold_esc_with(&keys, &store, false, &up));
+        assert!(keys.calls().is_empty(), "never his before");
+        let before = bound_in(&store);
+        assert!(hold_esc_with(&keys, &store, true, &up));
+        assert_eq!(id_in(&store, &key("Ctrl+Alt+Esc")), Some(THROW));
+        assert!(hold_esc_with(&keys, &store, true, &up), "asked again, it is his still");
+        assert_eq!(bound_in(&store), before);
+        assert!(ACTIONS.iter().all(|(_, id, _)| *id != THROW));
+        assert_eq!(
+            check(&Hotkeys::default(), "park", "Ctrl+Alt+Esc", &store.lock().unwrap()),
+            Err("Ctrl+Alt+Esc is already Fritz's key to throw away what you are saying.".to_owned())
+        );
+        assert!(!hold_esc_with(&keys, &store, false, &up));
+        assert_eq!(id_in(&store, &key("Ctrl+Alt+Esc")), None);
+        assert_eq!(keys.calls(), ["register Ctrl+Alt+Esc", "unregister Ctrl+Alt+Esc"]);
+        assert_eq!(*store.lock().unwrap(), defaults_bound());
+    }
+
+    /// Down as the clip it threw away ends, it is his until it comes up, or
+    /// its repeats would go to the app in front. That keeps one he has, and
+    /// never takes one.
+    #[test]
+    fn an_esc_that_is_down_is_kept_until_it_comes_up() {
+        let (keys, store, down) = (FakeKeys::default(), store(), AtomicBool::new(true));
+        assert!(!hold_esc_with(&keys, &store, false, &down), "none is taken for it");
+        assert!(keys.calls().is_empty());
+        assert!(hold_esc_with(&keys, &store, true, &down));
+        assert!(hold_esc_with(&keys, &store, false, &down), "over, and it is down still");
+        assert_eq!(id_in(&store, &key("Ctrl+Alt+Esc")), Some(THROW));
+        down.store(false, Ordering::SeqCst);
+        assert!(!hold_esc_with(&keys, &store, false, &down));
+        assert_eq!(keys.calls(), ["register Ctrl+Alt+Esc", "unregister Ctrl+Alt+Esc"]);
+    }
+
+    /// Let go of while down (push-to-talk moved, or muted), nobody tells of
+    /// it coming up: it is forgotten, or a later clip's Esc would be kept for
+    /// good. The new key's isn't taken for it.
+    #[test]
+    fn an_esc_let_go_of_while_down_is_forgotten() {
+        for muted in [false, true] {
+            let (keys, store, down) = (FakeKeys::default(), store(), AtomicBool::new(false));
+            assert!(hold_esc_with(&keys, &store, true, &down));
+            down.store(true, Ordering::SeqCst);
+            if muted {
+                mute_with(&keys, &store, &Hotkeys::default(), true);
+            } else {
+                super::put(&store, PTT, key("F13"), "F13");
+            }
+            assert!(!hold_esc_with(&keys, &store, false, &down));
+            assert_eq!(keys.calls().last().unwrap(), "unregister Ctrl+Alt+Esc");
+            assert!(!down.load(Ordering::SeqCst));
+        }
+    }
+
+    /// The modifiers are the key's now, whatever it was as Esc was last had;
+    /// a key that stands alone has Esc alone.
+    #[test]
+    fn esc_goes_with_push_to_talks_own_modifiers() {
+        let (keys, store, up) = (FakeKeys::default(), store(), AtomicBool::new(false));
+        assert!(hold_esc_with(&keys, &store, true, &up));
+        super::put(&store, PTT, key("F13"), "F13");
+        assert!(hold_esc_with(&keys, &store, true, &up));
+        assert_eq!(keys.calls(), ["register Ctrl+Alt+Esc", "unregister Ctrl+Alt+Esc", "register Esc"]);
+        assert_eq!((id_in(&store, &key("Esc")), id_in(&store, &key("Ctrl+Alt+Esc"))), (Some(THROW), None));
+        // Quitting lets go of it with the rest.
+        release_with(&keys, &store);
+        assert!(keys.calls().contains(&"unregister Esc".to_owned()));
+    }
+
+    /// Not Esc over another of his keys, nor one another app has, nor with
+    /// push-to-talk's key let go of (muted): nothing is thrown away then.
+    #[test]
+    fn esc_is_left_alone_where_it_cant_be_had() {
+        let h = Hotkeys { arrange: "Ctrl+Alt+Escape".into(), ..Hotkeys::default() };
+        let (keys, arranges, up) = (FakeKeys::default(), Mutex::new(bindings(&h)), AtomicBool::new(false));
+        assert!(!hold_esc_with(&keys, &arranges, true, &up));
+        assert_eq!(id_in(&arranges, &key("Ctrl+Alt+Esc")), Some(HOTKEY_ARRANGE));
+        assert!(!hold_esc_with(&keys, &arranges, false, &up));
+        let muted = store();
+        mute_with(&keys, &muted, &Hotkeys::default(), true);
+        assert!(!hold_esc_with(&keys, &muted, true, &up));
+        assert_eq!(keys.calls(), ["unregister Ctrl+Alt+V"]);
+        let (keys, store) = (FakeKeys::holding(&["Ctrl+Alt+Esc"]), store());
+        assert!(!hold_esc_with(&keys, &store, true, &up));
+        assert_eq!(*store.lock().unwrap(), defaults_bound());
+    }
+
+    /// One Windows won't let go of is still known for his, and tried again.
+    #[test]
+    fn an_esc_that_isnt_let_go_of_is_tried_again() {
+        let (store, up) = (store(), AtomicBool::new(false));
+        let stuck = FakeKeys { stuck: vec![key("Ctrl+Alt+Esc")], ..FakeKeys::default() };
+        assert!(hold_esc_with(&stuck, &store, true, &up));
+        assert!(!hold_esc_with(&stuck, &store, false, &up));
+        assert_eq!(id_in(&store, &key("Ctrl+Alt+Esc")), Some(THROW));
+        let keys = FakeKeys::default();
+        assert!(!hold_esc_with(&keys, &store, false, &up));
+        assert_eq!(keys.calls(), ["unregister Ctrl+Alt+Esc"]);
+        assert_eq!(*store.lock().unwrap(), defaults_bound());
     }
 
     /// The new key is taken, saved, swapped in, and only then the old one
@@ -1176,7 +1364,7 @@ mod tests {
         let def = src.find("fn with_bound<").unwrap();
         let body = &src[def..def + src[def..].find("\n}\n").unwrap()];
         let locks: Vec<usize> = src.match_indices(".lock()").map(|(i, _)| i).collect();
-        assert_eq!(locks.len(), 4, "one in with_bound, and REBINDING's for rebind, mute and release");
+        assert_eq!(locks.len(), 5, "one in with_bound, and REBINDING's for rebind, mute, hold_esc and release");
         for at in locks {
             let in_with_bound = at > def && at < def + body.len();
             assert!(in_with_bound || src[..at].ends_with("REBINDING"), "a lock outside with_bound: {}", &src[at - 40..at]);
@@ -1191,19 +1379,22 @@ mod tests {
         }
     }
 
-    /// One rebind at a time, and only `rebind`, `mute` and `release` take
-    /// that turn: neither of those can come between a rebind's look at the
-    /// keys and its swap.
+    /// One rebind at a time, and only `rebind`, `mute`, `hold_esc` and
+    /// `release` take that turn: none of those can come between a rebind's
+    /// look at the keys and its swap.
     #[test]
-    fn only_rebind_mute_and_release_take_the_rebinding_lock() {
+    fn only_what_changes_the_keys_takes_the_rebinding_lock() {
         let src = code(include_str!("hotkeys.rs"));
         let uses = src.lines().filter(|l| !l.trim_start().starts_with("//")).filter(|l| l.contains("REBINDING"));
-        assert_eq!(uses.count(), 4, "its static, rebind, mute and release");
-        for call in ["pub fn rebind(", "pub fn mute(", "pub fn release("] {
+        assert_eq!(uses.count(), 5, "its static, rebind, mute, hold_esc and release");
+        for call in ["pub fn rebind(", "pub fn mute(", "pub fn hold_esc(", "pub fn release("] {
             let at = src.find(call).unwrap();
             let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
             assert!(body.contains("let _one = REBINDING.lock()"), "{body}");
         }
+        // Whether he listens is asked once its turn has come, not before.
+        let esc = &src[src.find("pub fn hold_esc(").unwrap()..];
+        assert!(esc.find("REBINDING.lock()").unwrap() < esc.find("&BOUND, listening(), ").unwrap());
     }
 
     /// What the app binds, reads and rebinds is the one list the handler
@@ -1217,6 +1408,7 @@ mod tests {
             ("pub fn bound_now(", "bound_in(&BOUND)"),
             ("pub fn rebind(", "rebind_with(&Plugin(app), &BOUND, &s.hotkeys, action, accel,"),
             ("pub fn mute(", "mute_with(&Plugin(app), &BOUND, &h, on)"),
+            ("pub fn hold_esc(", "hold_esc_with(&Plugin(app), &BOUND, listening(), &ESC_DOWN)"),
             ("pub fn release(", "release_with(&Plugin(app), &BOUND);"),
         ] {
             let at = src.find(call).unwrap_or_else(|| panic!("{call}"));

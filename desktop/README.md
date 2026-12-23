@@ -808,8 +808,8 @@ Fritz and write the old id back into `brain.clientId`.
 Push-to-talk (`hotkeys.ptt`, Ctrl+Alt+V) is held while you speak:
 [`audio_in.rs`](src-tauri/src/audio_in.rs) opens the microphone when it is
 pressed and closes it when it is let go, after 30 seconds however long it is
-held, or when the microphone fails, so for push-to-talk Windows shows it in
-use only then. It listens through WASAPI in shared mode on a thread of its
+held, as Esc throws the clip away, or when the microphone fails, so for
+push-to-talk Windows shows it in use only then. It listens through WASAPI in shared mode on a thread of its
 own, and Windows itself converts the sound to 16 kHz mono PCM16, what the
 brain's speech to text reads; nothing in the app resamples, and no audio
 crate is used beyond `windows`. `audio.inputDevice` names a microphone as
@@ -839,11 +839,34 @@ and one it has taken is gone from the shell.
 
 The one exception to that is a debug build given `FRITZ_SAVE_CLIPS` (under
 *Test*), which opens the microphone whatever the brain says and keeps each
-clip in that folder as a WAV until you delete it, sending nothing; outside
-that switch, a clip is never kept.
+clip in that folder as a WAV until you delete it (but for one thrown away),
+sending nothing; outside that switch, a clip is never kept.
 
-One other thing opens it: *Try it*, in Settings › Voice, which keeps
-nothing. For ten seconds at most the row shows how loud he hears you
+While the microphone is open the bubble also says what can still be helped
+([`hearing.ts`](src/avatar/hearing.ts); not to a screen reader, which would
+speak into the microphone). From 25 seconds on it counts what is left:
+*Listening… 5 s left*. A clip cut off at 30 has "That's as much as I can take
+in at once" under its answer. If the loudest he has heard after three
+seconds is too quiet to be a voice, it says "I can hardly hear you", or, for
+no sound at all, asks whether the microphone is on, until he does hear one.
+The clip is sent all the same, and only if the brain hears nothing in it
+either (its `stt_failed` says `silent`) does the bubble point to your
+microphone, in Settings › Voice.
+
+Esc, with the key still held, throws the clip away: the microphone closes,
+nothing is sent, and he says "Forgotten, sir." Nothing more is heard until
+the key is let go of and pressed again. To hear Esc whatever app is in front,
+he takes it from Windows with push-to-talk's own modifiers (Ctrl+Alt+Esc, as
+the key comes), which are down already, from the press until he stops
+listening and that Esc has come up (`hold_esc`,
+[`hotkeys.rs`](src-tauri/src/hotkeys.rs)): that app never gets that one, nor
+its repeats while those modifiers are down, and has every other Esc as ever. If another of his keys or
+another app has that chord, he does without. Once it is his the bubble says
+so, from five seconds on, *Esc throws this away*, unless it is saying that he
+hardly hears you.
+
+One other thing opens the microphone: *Try it*, in Settings › Voice, which
+keeps nothing. For ten seconds at most the row shows how loud he hears you
 (`mic:level`, on the bubble's own meter), then says whether he heard you
 well, hardly, or not at all, by the loudest 50 ms of it (`audio_in::Heard`).
 It needs no brain. It is over sooner with *Stop* or *Hear him*, once

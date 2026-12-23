@@ -544,6 +544,24 @@ Windows' volume mixer sends one app elsewhere already. The second half is
 push-to-talk itself: the seconds left, a full clip said, too quiet a one
 warned of, and Esc.
 
+*As built (2026-12-23), the second half:* gentler push-to-talk. His page
+counts and warns by the levels it already gets (`hearing.ts`), by the same
+limits as *Try it*: too quiet is said after three seconds, and again after
+the clip only if the brain heard nothing in it either, as that may still
+hear what the meter says is faint (its `stt_failed` now says `silent`, so
+that a transcriber that failed isn't laid to the microphone). Esc is a
+hotkey of Windows' from the press until he stops listening and it is up
+again, or a finger left on it would repeat it into the app in front. It has
+push-to-talk's own modifiers, since those are down and Windows gives a chord
+only on exactly its modifiers; so with Ctrl or Alt let go of but V still
+down, Esc is the front app's, as are the repeats of one held on after them.
+It is worked out anew, one at a time, as he
+begins to listen, stops, and as Esc comes up, by how things are then, so no
+order of quick presses leaves Esc taken. The bubble says *Esc throws this
+away* from five seconds on, not at once, as most questions are over by then;
+that he hardly hears comes first. None of it is told to a screen reader until he has stopped
+listening.
+
 ### E. A courteous, private guest
 
 **R12 ✔ Per-card show and hide, privacy options, and a true inbox caption**

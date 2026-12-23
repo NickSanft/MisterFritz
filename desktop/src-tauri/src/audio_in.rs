@@ -19,6 +19,9 @@
 //! (`gather`) is generic over a `Source`, so its rules are tested with a
 //! fake; `Mic` is the real one, which only a live run reaches.
 //!
+//! Thrown away while it is gathered (`throw_away`: Esc, plan 22's R32), the
+//! microphone closes and nothing of the clip is handed on.
+//!
 //! Settings › Voice names the microphones (`microphones`, which opens none)
 //! and tries the one chosen (`try_out`, plan 22's R32): opened by its button
 //! alone, for `TRY_FOR` at most, for how loud it hears the owner and nothing
@@ -62,6 +65,8 @@ pub enum Ended {
     Released,
     /// It reached `MAX_SECONDS`.
     Full,
+    /// The owner threw it away: there is nothing of it.
+    ThrownAway,
 }
 
 /// A clip: PCM16 little-endian, 16 kHz, mono.
@@ -77,6 +82,11 @@ impl Captured {
     /// No clip: let go before the microphone started.
     pub fn nothing() -> Self {
         Self { pcm: Vec::new(), ended: Ended::NeverStarted, peak: 0.0 }
+    }
+
+    /// Thrown away by the owner: whatever was heard is gone.
+    fn thrown_away() -> Self {
+        Self { pcm: Vec::new(), ended: Ended::ThrownAway, peak: 0.0 }
     }
 
     pub fn millis(&self) -> u64 {
@@ -464,6 +474,10 @@ pub fn save_clip(dir: &Path, result: Result<Captured, String>) {
         tracing::info!("push-to-talk: let go before the microphone started; nothing to save");
         return;
     }
+    if clip.ended == Ended::ThrownAway {
+        tracing::info!("push-to-talk: thrown away; nothing to save");
+        return;
+    }
     if clip.pcm.is_empty() {
         tracing::info!("push-to-talk: the microphone started, but nothing came from it before it was let go; nothing to save");
         return;
@@ -483,6 +497,7 @@ pub fn describe(clip: &Captured) -> String {
         Ended::NeverStarted => "let go before the microphone started",
         Ended::Released => "let go",
         Ended::Full => "held to the 30-second limit",
+        Ended::ThrownAway => "thrown away",
     };
     let short = if clip.long_enough() { "" } else { ", too short to send" };
     format!(
@@ -522,12 +537,19 @@ pub enum Pressed {
     Muted,
 }
 
-/// Push-to-talk held: since when, and the stop flag of its clip while that
-/// is still being gathered (`None` once it ended by itself).
+/// How a clip being gathered is ended: stopped, and thrown away or not.
+#[derive(Debug, Default)]
+struct Gathering {
+    stop: AtomicBool,
+    thrown: AtomicBool,
+}
+
+/// Push-to-talk held: since when, and its clip while that is still being
+/// gathered (`None` once it ended by itself).
 struct Held {
     gen: u64,
     at: Instant,
-    stop: Option<Arc<AtomicBool>>,
+    clip: Option<Arc<Gathering>>,
 }
 
 /// Whether push-to-talk is held, and its clip. A held level, as plan 14's
@@ -561,7 +583,7 @@ impl Ears {
         L: FnMut(f32) + Send + 'static,
         D: FnOnce(Result<Captured, String>) + Send + 'static,
     {
-        let stop = Arc::new(AtomicBool::new(false));
+        let clip = Arc::new(Gathering::default());
         let gen = self.gen.fetch_add(1, Ordering::SeqCst) + 1;
         let after_lost = {
             let mut held = self.lock();
@@ -569,18 +591,19 @@ impl Ears {
                 return Pressed::Muted;
             }
             let lost = match held.as_ref() {
-                Some(h) if h.stop.is_some() || now.duration_since(h.at) < STALE => return Pressed::AlreadyHeld,
+                Some(h) if h.clip.is_some() || now.duration_since(h.at) < STALE => return Pressed::AlreadyHeld,
                 Some(_) => true,
                 None => false,
             };
-            *held = Some(Held { gen, at: now, stop: Some(stop.clone()) });
+            *held = Some(Held { gen, at: now, clip: Some(clip.clone()) });
             lost
         };
         let ears = self;
         let spawned = thread::Builder::new().name("fritz-ears".into()).spawn(move || {
-            let result = listen(&stop, open, &mut on_level);
+            let result = listen(&clip.stop, open, &mut on_level);
             ears.ended(gen);
-            on_done(result);
+            // Looked at last: from here on it can't be thrown away.
+            on_done(if clip.thrown.load(Ordering::SeqCst) { Ok(Captured::thrown_away()) } else { result });
         });
         match spawned {
             Ok(_) => {
@@ -598,12 +621,32 @@ impl Ears {
         }
     }
 
-    /// Its clip ended (let go, full, or failed): no stop flag is held for
-    /// it any longer. Push-to-talk itself stays held until it is let go.
+    /// Its clip ended (let go, full, failed or thrown away): nothing can
+    /// end it any longer. Push-to-talk itself stays held until it is let go.
     fn ended(&self, gen: u64) {
         if let Some(h) = self.lock().as_mut().filter(|h| h.gen == gen) {
-            h.stop = None;
+            h.clip = None;
         }
+    }
+
+    /// Throw away the clip being gathered: it ends, and nothing of it is
+    /// handed on. `false` if there is none (let go already, it is on its
+    /// way). Push-to-talk stays held, so nothing is heard until it is let go
+    /// and pressed again.
+    pub(crate) fn throw_away(&self) -> bool {
+        match self.lock().as_ref().and_then(|h| h.clip.as_ref()) {
+            Some(clip) => {
+                clip.thrown.store(true, Ordering::SeqCst);
+                clip.stop.store(true, Ordering::SeqCst);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Whether a clip is being gathered.
+    pub(crate) fn listening(&self) -> bool {
+        self.lock().as_ref().is_some_and(|h| h.clip.is_some())
     }
 
     /// Let go: its clip, if still being gathered, ends. `false` if it wasn't
@@ -615,8 +658,8 @@ impl Ears {
     fn let_go(held: Option<Held>) -> bool {
         match held {
             Some(h) => {
-                if let Some(stop) = h.stop {
-                    stop.store(true, Ordering::SeqCst);
+                if let Some(clip) = h.clip {
+                    clip.stop.store(true, Ordering::SeqCst);
                 }
                 true
             }
@@ -799,6 +842,17 @@ pub(crate) fn started_then<S>(
 /// Push-to-talk let go.
 pub fn release() -> bool {
     EARS.release()
+}
+
+/// What push-to-talk is hearing now, thrown away; `false` if it hears
+/// nothing.
+pub fn throw_away() -> bool {
+    EARS.throw_away()
+}
+
+/// Whether push-to-talk is hearing something now.
+pub fn listening() -> bool {
+    EARS.listening()
 }
 
 /// Push-to-talk muted (a press opens nothing, and one held is let go) or
@@ -1632,6 +1686,56 @@ mod tests {
         assert!(!e.release(), "let go twice is once");
     }
 
+    /// Thrown away, a clip ends at once with nothing of it handed on. The key
+    /// is still held, so a press while it is opens nothing; let go of first,
+    /// or ended by itself, there is nothing to throw away.
+    #[test]
+    fn what_is_thrown_away_is_never_handed_on() {
+        let e = ears();
+        assert!(!e.throw_away() && !e.listening(), "nothing is heard yet");
+        let (feed, fed) = mpsc::channel();
+        let (there_tx, there) = mpsc::channel();
+        let (done, clips) = done_channel();
+        feed.send(vec![1, 0, 2, 0]).unwrap();
+        assert_eq!(e.press(Instant::now(), move || Ok(Fed { fed, there: Some(there_tx) }), |_| {}, done), Pressed::Started);
+        there.recv_timeout(LONG).unwrap();
+        assert!(e.listening());
+        assert!(e.throw_away());
+        let clip = clips.recv_timeout(LONG).unwrap().unwrap();
+        assert_eq!((clip.ended, clip.pcm.len(), clip.peak), (Ended::ThrownAway, 0, 0.0));
+        assert_eq!(clip.pcm.capacity(), 0, "nor kept unseen");
+        assert!(e.held() && !e.listening());
+        let (again, none) = done_channel();
+        assert_eq!(e.press(Instant::now(), || -> Result<Fed, String> { panic!("opened") }, |_| {}, again), Pressed::AlreadyHeld);
+        assert!(none.recv_timeout(Duration::from_millis(50)).is_err());
+        assert!(!e.throw_away(), "it is gone already");
+        assert!(e.release());
+        // Let go of, it is on its way: Esc is too late.
+        let (feed, fed) = mpsc::channel();
+        let (there_tx, there) = mpsc::channel();
+        let (done, clips) = done_channel();
+        feed.send(vec![1, 0]).unwrap();
+        assert_eq!(e.press(Instant::now(), move || Ok(Fed { fed, there: Some(there_tx) }), |_| {}, done), Pressed::Started);
+        there.recv_timeout(LONG).unwrap();
+        assert!(e.release());
+        assert!(!e.throw_away() && !e.listening());
+        assert_eq!(clips.recv_timeout(LONG).unwrap().unwrap().ended, Ended::Released);
+    }
+
+    /// A microphone that fails as its clip is thrown away: the owner wanted
+    /// none of it, and isn't told.
+    #[test]
+    fn a_failure_of_what_was_thrown_away_is_no_matter() {
+        let e = ears();
+        let (done, clips) = done_channel();
+        let open = move || {
+            assert!(e.throw_away(), "it can be, from the press on");
+            Err::<Fed, _>("There's no microphone for him to listen with.".to_owned())
+        };
+        assert_eq!(e.press(Instant::now(), open, |_| {}, done), Pressed::Started);
+        assert_eq!(clips.recv_timeout(LONG).unwrap().unwrap().ended, Ended::ThrownAway);
+    }
+
     /// Muting lets go of a held press, its clip handed on as a release's
     /// would be; muted, a press opens nothing and nothing comes of it;
     /// unmuted, a press listens again.
@@ -1860,7 +1964,7 @@ mod tests {
         drop(gate1);
         clips1.recv_timeout(LONG).unwrap().unwrap();
         assert!(e.held(), "the first clip's end left the second hold alone");
-        let gen_stop = e.lock().as_ref().map(|h| h.stop.is_some());
+        let gen_stop = e.lock().as_ref().map(|h| h.clip.is_some());
         assert_eq!(gen_stop, Some(true), "and its stop flag");
         there2.recv_timeout(LONG).unwrap();
         assert!(e.release());
@@ -1922,6 +2026,8 @@ mod tests {
         assert!(!dir.exists() || std::fs::read_dir(&dir).unwrap().count() == 0);
         // Started, but let go before anything came: nothing either.
         save_clip(&dir, Ok(Captured { pcm: Vec::new(), ended: Ended::Released, peak: 0.0 }));
+        assert!(!dir.exists() || std::fs::read_dir(&dir).unwrap().count() == 0);
+        save_clip(&dir, Ok(Captured::thrown_away()));
         assert!(!dir.exists() || std::fs::read_dir(&dir).unwrap().count() == 0);
         assert_eq!(describe(&Captured::nothing()), "0.0 s at 16000 Hz (let go before the microphone started), loudest level 0.00, too short to send");
     }

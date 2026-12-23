@@ -26,7 +26,10 @@
  *   (plan 22, R7).
  * - While he listens, DivoraVoice's level meter shows under *Listening…*:
  *   shown or hidden with the turn (so the bubble is measured as ever), its
- *   level and cap moved at every paint (meter.ts).
+ *   level and cap moved at every paint (meter.ts). The seconds left are
+ *   counted beside it once they are few, and a line under it says when he
+ *   hardly hears, or that Esc throws it away (hearing.ts), each written only
+ *   as it changes.
  *
  * Lifted in part from DivoraVoiceMod (MIT, Copyright (c) 2026 Divora
  * Contributors) at 62ed6a5: the `muted` sigil's marks, in `mutedSigil`,
@@ -35,6 +38,7 @@
  * desktop/LICENSES/DivoraVoiceMod.txt. The rest is Fritz's own.
  */
 import { EDGE, GAP, layout, plainText, type Envelope } from "./bubble";
+import type { Heard, Hears } from "./hearing";
 import type { MeterView } from "./meter";
 import { PICTURES_PLACE } from "./pictures";
 import type { TurnView } from "./state";
@@ -85,6 +89,19 @@ export function picturesNote(pictures: number, kept: number | null): string {
 /** Shown while push-to-talk is held and he listens. */
 export const LISTENING = "Listening…";
 
+/** That, once the seconds he can go on for are few. */
+export const lasting = (s: number): string => `${LISTENING} ${s} s left`;
+
+/** His note on a clip cut off at the longest he can take in: what was said
+ * after isn't in it. */
+export const FULL = "That's as much as I can take in at once";
+
+/** His note on a clip the brain heard nothing in, when it was too quiet. */
+export const TOO_QUIET: Record<Exclude<Heard, "well">, string> = {
+  faint: "I could hardly hear you: try your microphone in Settings › Voice",
+  nothing: "No sound reached me: try your microphone in Settings › Voice",
+};
+
 /** A turn that ended with nothing at all to show (the model said nothing):
  * a line of his own rather than an empty bubble. */
 export const NOTHING_TO_SAY = "I find I have nothing whatsoever to say on the matter, sir. Do try again.";
@@ -104,8 +121,9 @@ export function askedShort(text: string): string {
   return `${cut.slice(0, word >= ASKED_MAX / 2 ? word : undefined).join("").trimEnd()}…`;
 }
 
-/** `count`: the seconds the thinking line counts (`thinkingFor`), if any. */
-export function bubbleText(v: TurnView, count: number | null = null): BubbleText {
+/** `count`: the seconds the thinking line counts (`thinkingFor`), if any.
+ * `hears`: what he can say of what he hears, while he listens. */
+export function bubbleText(v: TurnView, count: number | null = null, hears: Hears | null = null): BubbleText {
   const reply = plainText(v.reply);
   const notes: string[] = [];
   if (v.gathered > 1) notes.push(v.quieted ? "While I kept quiet" : "While you were away");
@@ -113,12 +131,17 @@ export function bubbleText(v: TurnView, count: number | null = null): BubbleText
   if (v.interrupted) notes.push("Interrupted");
   if (v.pictures > 0) notes.push(picturesNote(v.pictures, v.kept));
   if (v.behind) notes.push(BEHIND);
-  const note = notes.length ? notes.join(" · ") : null;
   let body = reply;
   if (reply.trim() === "") {
-    if (!v.ended) body = v.phase === "listening" ? LISTENING : count === null ? THINKING : counting(count);
-    else body = v.apology === null && note === null ? NOTHING_TO_SAY : "";
+    if (listens(v)) body = hears === null || hears.left === null ? LISTENING : lasting(hears.left);
+    else if (!v.ended) body = count === null ? THINKING : counting(count);
+    else body = v.apology === null && notes.length === 0 ? NOTHING_TO_SAY : "";
   }
+  // Of what was asked, not of his answer: it may still have been nothing.
+  if (v.silent && v.clip !== null && v.clip.heard !== "well") notes.unshift(TOO_QUIET[v.clip.heard]);
+  if (v.clip?.full) notes.unshift(FULL);
+  if (listens(v) && hears !== null && hears.line !== null) notes.push(hears.line);
+  const note = notes.length ? notes.join(" · ") : null;
   const asked = v.heard?.trim() || askedShort(v.asked ?? "");
   const heard = asked === "" ? null : `“${asked}”`;
   return { heard, progress: v.ended ? null : v.progress, body, apology: v.apology, note };
@@ -142,15 +165,16 @@ export interface Bubble {
   setText(scale: number): void;
   /** Draw `v` as `env` says, over his head at `anchor`, in a window `view`
    * big (CSS pixels), with the `signs` that show, `meter` on the
-   * meter while he listens (empty without it), and the thinking line
-   * counting from `waitedMs` (how long the turn has waited, if known). */
+   * meter while he listens (empty without it) and what he can say of it,
+   * and the thinking line counting from `waitedMs` (how long the turn has
+   * waited, if known). */
   paint(
     v: TurnView,
     env: Envelope,
     anchor: { x: number; y: number },
     view: { width: number; height: number },
     signs?: Signs,
-    meter?: MeterView | null,
+    meter?: (MeterView & Partial<Hears>) | null,
     waitedMs?: number | null,
   ): void;
 }
@@ -294,8 +318,10 @@ export function createBubble(doc: Document, parent: HTMLElement = doc.body): Bub
   };
 
   let revision = -1;
-  /** The seconds the thinking line last showed (null: none). */
+  /** The seconds the thinking line last showed (null: none), and what he
+   * last said of what he hears. */
   let counted: number | null = null;
+  let heardLast: Hears = { left: null, line: null };
   let measuredFor = -1;
   let width = 0;
   let clipFor = "";
@@ -342,11 +368,13 @@ export function createBubble(doc: Document, parent: HTMLElement = doc.body): Bub
       showSigns(corner, "corner", cornerRow, on);
       style(root, "root", "display", "flex");
       const count = thinkingFor(v, waitedMs);
-      const fresh = v.revision !== revision || count !== counted;
+      const hears: Hears = { left: meter_?.left ?? null, line: meter_?.line ?? null };
+      const fresh = v.revision !== revision || count !== counted || hears.left !== heardLast.left || hears.line !== heardLast.line;
       if (fresh) {
         revision = v.revision;
         counted = count;
-        const t = bubbleText(v, count);
+        heardLast = hears;
+        const t = bubbleText(v, count, hears);
         row(heard, "heard", "block", heard, t.heard);
         row(progress, "progress", "flex", progressText, t.progress);
         row(text, "text", "block", text, t.body);
@@ -371,9 +399,9 @@ export function createBubble(doc: Document, parent: HTMLElement = doc.body): Bub
       }
       const at = layout(anchor, view, width, textSize);
       // The oldest lines fade out at the top only when there are more than
-      // fit: looked at again when the text (a revision, or the thinking
-      // line's count), the room or the width changes.
-      const clipKey = `${revision}:${counted}:${round(at.maxHeight)}:${view.width}`;
+      // fit: looked at again when the text (a revision, the thinking line's
+      // count, or what he hears), the room or the width changes.
+      const clipKey = `${revision}:${counted}:${heardLast.left}:${heardLast.line}:${round(at.maxHeight)}:${view.width}`;
       if (clipKey !== clipFor) {
         clipFor = clipKey;
         toggle(clip, "clip", "clipped", content.offsetHeight > clip.clientHeight + 1);

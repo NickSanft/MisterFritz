@@ -133,8 +133,9 @@ static PRESSES: AtomicU64 = AtomicU64::new(0);
 /// (his brain can't hear yet, or isn't connected): the microphone stayed
 /// closed.
 pub const PTT_REFUSED_EVENT: &str = "ptt:refused";
-/// Sent to the avatar's page with `{press, why}` when a clip came to
-/// nothing: too short, or the microphone failed.
+/// Sent to the avatar's page with `{press, thrown, why}` when a clip came to
+/// nothing: too short, the microphone failed, or the owner threw it away
+/// (`thrown`).
 pub const PTT_NOTHING_EVENT: &str = "ptt:nothing";
 /// Sent to the avatar's page with `{press, level}` 20 times a second while
 /// he listens for the brain, from the ears' thread: the RMS of what came
@@ -143,10 +144,16 @@ pub const PTT_LEVEL_EVENT: &str = "ptt:level";
 /// `{level}`, 20 times a second while Settings tries the microphone: as
 /// `ptt:level` has it, to Settings alone.
 pub const MIC_LEVEL_EVENT: &str = "mic:level";
-/// Sent to the avatar's page with `{id, millis, press}`: a clip waits for it. The
-/// page takes it (`ptt_take`), sends it to the brain, and says whether it
-/// went on (`ptt_sent`).
+/// Sent to the avatar's page with `{press}` once Esc throws away what he
+/// hears (plan 22, R32): his bubble says so only then.
+pub const PTT_ESC_EVENT: &str = "ptt:esc";
+/// Sent to the avatar's page with `{id, millis, press, full, heard}`: a clip
+/// waits for it, held to the limit (`full`) or not, and heard so well
+/// (`audio_in::Heard`). The page takes it (`ptt_take`), sends it to the
+/// brain, and says whether it went on (`ptt_sent`).
 pub const PTT_CLIP_EVENT: &str = "ptt:clip";
+/// What he says of a clip the owner threw away.
+pub const THROWN_AWAY: &str = "Forgotten, sir.";
 /// A clip too short to be anything said.
 pub const TOO_SHORT: &str = "That was too short for him to hear: hold the key while you speak.";
 /// A debug build only: once the link is first online, ask the brain this,
@@ -325,6 +332,14 @@ fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
             }
         } else if id == hotkeys::PTT {
             push_to_talk(app, pressed);
+        } else if id == hotkeys::THROW {
+            hotkeys::esc_is(pressed);
+            if !pressed {
+                // Come up: the app in front's again, unless he listens.
+                mind_esc(app, None);
+            } else if audio_in::throw_away() {
+                tracing::info!("push-to-talk: Esc: what he heard is thrown away");
+            }
         } else if id == hotkeys::PARK {
             if pressed {
                 let status = overlay_windows::status(app);
@@ -360,6 +375,8 @@ fn push_to_talk(app: &AppHandle, pressed: bool) {
     let outcome = match audio_in::on_edge(pressed, save_to, heard) {
         audio_in::Edge::LetGo => {
             audio_in::release();
+            // Not left for the clip's end: the microphone may still be opening.
+            mind_esc(app, None);
             return;
         }
         audio_in::Edge::StayClosed(why) => {
@@ -371,7 +388,14 @@ fn push_to_talk(app: &AppHandle, pressed: bool) {
             }
             return;
         }
-        audio_in::Edge::Save(dir) => audio_in::press(device, || {}, |_| {}, move |clip| audio_in::save_clip(&dir, clip)),
+        audio_in::Edge::Save(dir) => {
+            let (b, d) = (app.clone(), app.clone());
+            let saved = move |clip| {
+                mind_esc(&d, None);
+                audio_in::save_clip(&dir, clip);
+            };
+            audio_in::press(device, move || mind_esc(&b, None), |_| {}, saved)
+        }
         audio_in::Edge::Send => {
             // He will answer aloud: his voice is loaded while the owner
             // talks, so the first sentence isn't kept waiting for it.
@@ -385,6 +409,7 @@ fn push_to_talk(app: &AppHandle, pressed: bool) {
             // his page hears it before whatever the clip comes to.
             let listening = move || {
                 let _ = h.emit_to(OVERLAY_LABEL, PTT_LISTENING_EVENT, ptt_listening_payload(press));
+                mind_esc(&h, Some(press));
             };
             // Each level as it is measured, on the same thread: after the
             // listening, and before the clip's outcome.
@@ -405,6 +430,22 @@ fn push_to_talk(app: &AppHandle, pressed: bool) {
     }
 }
 
+/// Esc made Fritz's while his ears are at it, and let go of once they
+/// aren't and it is up: asked as they begin, as push-to-talk is let go of
+/// (by its key, moved, or muted), as a clip ends, whatever it came to, and
+/// as Esc comes up. Each looks only as its turn comes, so the last one
+/// leaves it right, however quick the presses. `press`: his page is told that Esc throws that
+/// one away, if it does. On a worker: the plugin waits on the main thread.
+fn mind_esc(app: &AppHandle, press: Option<u64>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let his = hotkeys::hold_esc(&app, audio_in::listening);
+        if let Some(press) = press.filter(|_| his) {
+            let _ = app.emit_to(OVERLAY_LABEL, PTT_ESC_EVENT, ptt_listening_payload(press));
+        }
+    });
+}
+
 /// One mute or unmute at a time, so the ears, the setting and the key end
 /// as the last one asked.
 static MUTING: Mutex<()> = Mutex::new(());
@@ -422,6 +463,7 @@ pub(crate) fn set_muted(app: &AppHandle, on: bool) {
         let _one = MUTING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if audio_in::set_muted(on) {
             tracing::info!("push-to-talk muted while held: let go");
+            mind_esc(&app, None);
         }
         let (_, after) = settings::update(|s| s.audio.muted = on);
         let key = hotkeys::mute(&app, on);
@@ -449,7 +491,7 @@ fn ptt_why_payload(why: &str) -> serde_json::Value {
     serde_json::json!({ "why": why })
 }
 
-/// `{press}`, for `ptt:listening`.
+/// `{press}`, for `ptt:listening` and `ptt:esc`.
 fn ptt_listening_payload(press: u64) -> serde_json::Value {
     serde_json::json!({ "press": press })
 }
@@ -471,24 +513,26 @@ fn mic_level_payload(level: f32) -> serde_json::Value {
     serde_json::json!({ "level": level_on_the_wire(level) })
 }
 
-/// `{press, why}`, for `ptt:nothing`.
-fn ptt_nothing_payload(press: u64, why: &str) -> serde_json::Value {
-    serde_json::json!({ "press": press, "why": why })
+/// `{press, thrown, why}`, for `ptt:nothing`.
+fn ptt_nothing_payload(press: u64, why: &str, thrown: bool) -> serde_json::Value {
+    serde_json::json!({ "press": press, "thrown": thrown, "why": why })
 }
 
-/// `{id, millis, press}`, for `ptt:clip`.
-fn ptt_clip_payload(id: u64, millis: u64, press: u64) -> serde_json::Value {
-    serde_json::json!({ "id": id, "millis": millis, "press": press })
+/// `{id, millis, press, full, heard}`, for `ptt:clip`.
+fn ptt_clip_payload(id: u64, millis: u64, press: u64, full: bool, heard: audio_in::Heard) -> serde_json::Value {
+    serde_json::json!({ "id": id, "millis": millis, "press": press, "full": full, "heard": heard })
 }
 
 /// What press `press`'s clip came to (the ears' thread): one long enough
 /// waits for his page, which is told; anything else is told as nothing.
 fn clip_heard(app: &AppHandle, press: u64, result: Result<audio_in::Captured, String>) {
-    let nothing = |why: &str| {
-        if let Err(e) = app.emit_to(OVERLAY_LABEL, PTT_NOTHING_EVENT, ptt_nothing_payload(press, why)) {
+    mind_esc(app, None);
+    let came_to = |why: &str, thrown: bool| {
+        if let Err(e) = app.emit_to(OVERLAY_LABEL, PTT_NOTHING_EVENT, ptt_nothing_payload(press, why, thrown)) {
             tracing::warn!("push-to-talk: couldn't tell his window: {e}");
         }
     };
+    let nothing = |why: &str| came_to(why, false);
     let clip = match result {
         Ok(clip) => clip,
         Err(e) => {
@@ -497,18 +541,22 @@ fn clip_heard(app: &AppHandle, press: u64, result: Result<audio_in::Captured, St
             return;
         }
     };
+    if clip.ended == audio_in::Ended::ThrownAway {
+        came_to(THROWN_AWAY, true);
+        return;
+    }
     let what = audio_in::describe(&clip);
     if !clip.long_enough() {
         tracing::info!("push-to-talk: {what}; not sent");
         nothing(TOO_SHORT);
         return;
     }
-    let millis = clip.millis();
+    let (millis, full, heard) = (clip.millis(), clip.ended == audio_in::Ended::Full, audio_in::Heard::by(clip.peak));
     let (id, dropped) = audio_in::hold_for_page(clip.pcm);
     if dropped {
         tracing::warn!("push-to-talk: a clip his window never took was dropped");
     }
-    match app.emit_to(OVERLAY_LABEL, PTT_CLIP_EVENT, ptt_clip_payload(id, millis, press)) {
+    match app.emit_to(OVERLAY_LABEL, PTT_CLIP_EVENT, ptt_clip_payload(id, millis, press, full, heard)) {
         Ok(()) => tracing::info!(id, "push-to-talk: {what}; waiting for his window"),
         Err(e) => {
             let _ = audio_in::take_for_page(id);
@@ -1443,6 +1491,7 @@ async fn set_hotkey(
     // (the microphone closes). Kept on the same key, it still lets go itself.
     if ptt && moved {
         audio_in::release();
+        mind_esc(&app, None);
     }
     Ok(after)
 }
@@ -3363,6 +3412,7 @@ mod tests {
         assert_eq!(events["pttNothing"], super::PTT_NOTHING_EVENT);
         assert_eq!(events["pttClip"], super::PTT_CLIP_EVENT);
         assert_eq!(events["pttLevel"], super::PTT_LEVEL_EVENT);
+        assert_eq!(events["pttEsc"], super::PTT_ESC_EVENT);
         assert_eq!(events["micLevel"], super::MIC_LEVEL_EVENT);
         assert_eq!(events["wallpaperCovered"], crate::wallpaper::COVERED_EVENT);
         assert_eq!(events["wallpaperFritz"], crate::wallpaper::FRITZ_EVENT);
@@ -3386,7 +3436,7 @@ mod tests {
         assert_eq!(events["controlClosed"], super::CONTROL_CLOSED_EVENT);
         assert_eq!(events["saidKept"], crate::said::KEPT_EVENT);
         // The tour's ten: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 55, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 56, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -3394,14 +3444,24 @@ mod tests {
         };
         assert_eq!(sorted(&super::ptt_why_payload("x")), fixture["pttWhyKeys"]);
         assert_eq!(sorted(&super::ptt_listening_payload(2)), fixture["pttListeningKeys"]);
-        assert_eq!(sorted(&super::ptt_nothing_payload(2, "x")), fixture["pttNothingKeys"]);
-        assert_eq!(sorted(&super::ptt_clip_payload(3, 2400, 2)), fixture["pttClipKeys"]);
+        assert_eq!(sorted(&super::ptt_nothing_payload(2, "x", true)), fixture["pttNothingKeys"]);
+        assert_eq!(sorted(&super::ptt_clip_payload(3, 2400, 2, false, crate::audio_in::Heard::Well)), fixture["pttClipKeys"]);
         assert_eq!(sorted(&super::ptt_level_payload(2, 0.5)), fixture["pttLevelKeys"]);
         assert_eq!(super::ptt_level_payload(2, 0.123_456), serde_json::json!({ "press": 2, "level": 0.1235 }));
         assert_eq!(super::ptt_level_payload(2, 1.5), serde_json::json!({ "press": 2, "level": 1.0 }));
         assert_eq!(super::ptt_level_payload(2, f32::NAN)["level"], serde_json::json!(0.0), "never NaN on the wire");
-        assert_eq!(super::ptt_clip_payload(3, 2400, 2), serde_json::json!({ "id": 3, "millis": 2400, "press": 2 }));
-        assert_eq!(super::ptt_nothing_payload(2, "x"), serde_json::json!({ "press": 2, "why": "x" }));
+        assert_eq!(
+            super::ptt_clip_payload(3, 2400, 2, true, crate::audio_in::Heard::Faint),
+            serde_json::json!({ "id": 3, "millis": 2400, "press": 2, "full": true, "heard": "faint" })
+        );
+        assert_eq!(super::ptt_nothing_payload(2, "x", true), serde_json::json!({ "press": 2, "thrown": true, "why": "x" }));
+        // How long a clip may be, how often its level is told, and what is too
+        // quiet: his page counts down, and warns, by the same.
+        let limits = &fixture["pttLimits"];
+        assert_eq!(limits["clipSeconds"], crate::audio_in::MAX_SECONDS);
+        assert_eq!(limits["levelEveryMs"], crate::audio_in::LEVEL_EVERY.as_millis() as u64);
+        assert_eq!(limits["faint"].as_f64().unwrap() as f32, crate::audio_in::FAINT);
+        assert_eq!(limits["silent"].as_f64().unwrap() as f32, crate::audio_in::SILENT);
         assert_eq!(super::ptt_listening_payload(2), serde_json::json!({ "press": 2 }));
         // The page says why a clip went unheard in the shell's own words.
         assert_eq!(fixture["pttWords"]["brainCantHear"], crate::companion::BRAIN_CANT_HEAR);
@@ -4553,7 +4613,8 @@ mod tests {
         assert!(ptt.contains("audio_in::on_edge(pressed, save_to, heard)"), "{ptt}");
         assert!(ptt.contains("let heard = if pressed { ptt_heard(app) } else { Ok(()) };"));
         assert_eq!(src.matches("audio_in::press(").count(), 2, "two places open the microphone");
-        let save = ptt.find("audio_in::Edge::Save(dir) => audio_in::press(").expect("one to save");
+        let save = ptt.find("audio_in::Edge::Save(dir) => {").expect("one to save");
+        assert!(ptt[save..].contains("audio_in::press(device, move || mind_esc(&b, None), |_| {}, saved)"));
         let send = ptt.find("audio_in::Edge::Send => {").expect("one to send");
         assert!(ptt[send..].contains("audio_in::press(device, listening, level, move |clip| clip_heard(&k, press, clip))"));
         assert!(ptt[send..].contains("ptt_listening_payload(press)"), "listening says which press");
@@ -4601,13 +4662,19 @@ mod tests {
         assert!(heard[short..hold].contains("nothing(TOO_SHORT);") && heard[short..hold].contains("return;"));
         assert!(heard[..short].contains("nothing(&e);"), "a failed clip is told");
         assert!(
-            heard.contains("app.emit_to(OVERLAY_LABEL, PTT_NOTHING_EVENT, ptt_nothing_payload(press, why))"),
+            heard.contains("app.emit_to(OVERLAY_LABEL, PTT_NOTHING_EVENT, ptt_nothing_payload(press, why, thrown))"),
             "nothing says its own press"
         );
         assert!(
-            heard[hold..].contains("app.emit_to(OVERLAY_LABEL, PTT_CLIP_EVENT, ptt_clip_payload(id, millis, press))"),
+            heard[hold..].contains("app.emit_to(OVERLAY_LABEL, PTT_CLIP_EVENT, ptt_clip_payload(id, millis, press, full, heard))"),
             "a clip says its own press, and the id it is held under"
         );
+        // Thrown away, it is told so, before its length is looked at: it has
+        // none, and isn't too short.
+        let thrown = heard.find("if clip.ended == audio_in::Ended::ThrownAway {\n        came_to(THROWN_AWAY, true);\n        return;").expect("thrown away");
+        assert!(thrown < short);
+        assert!(heard.contains("let nothing = |why: &str| came_to(why, false);"));
+        assert!(heard.contains("(clip.millis(), clip.ended == audio_in::Ended::Full, audio_in::Heard::by(clip.peak))"));
         let gone = &all[all.find("fn companion_page_gone(").unwrap()..];
         let gone = &gone[..gone.find("\n}\n").unwrap()];
         assert!(gone.contains("audio_in::forget_for_page();"));
@@ -4661,6 +4728,42 @@ mod tests {
         assert!(!handler[..ptt].contains("if pressed"), "not only on a press");
     }
 
+    /// Esc is made his as the microphone opens and let go of as push-to-talk
+    /// is and as the clip ends, whether it is one for the brain or one to
+    /// save, by what his ears are at as each runs; and as Esc comes up. It
+    /// throws away what they hear, nothing else. His page is told of it only
+    /// once it is his.
+    #[test]
+    fn esc_is_minded_at_both_ends_of_a_clip() {
+        let all = include_str!("lib.rs").replace("\r\n", "\n");
+        let code = &all[..all.find("#[cfg(test)]").unwrap()];
+        let body = |sig: &str| {
+            let at = code.find(sig).unwrap_or_else(|| panic!("no {sig}"));
+            &code[at..at + code[at..].find("\n}\n").unwrap()]
+        };
+        assert_eq!(code.matches("mind_esc(").count(), 9, "its definition, both ends of both, the three ways to let go, and Esc up");
+        assert_eq!(code.matches("hotkeys::hold_esc(").count(), 1);
+        let ptt = body("fn push_to_talk(");
+        assert!(ptt.contains("let saved = move |clip| {\n                mind_esc(&d, None);\n"));
+        assert!(ptt.contains("audio_in::release();\n            // Not left for the clip's end: the microphone may still be opening.\n            mind_esc(app, None);\n"));
+        let muted = body("pub(crate) fn set_muted(");
+        let after = &muted[muted.find("if audio_in::set_muted(on) {").unwrap()..muted.find("settings::update(").unwrap()];
+        assert!(after.contains("mind_esc(&app, None);\n        }"), "{after}");
+        let told = ptt.find("PTT_LISTENING_EVENT, ptt_listening_payload(press));\n                mind_esc(&h, Some(press));\n            };");
+        assert!(told.is_some(), "after his page is told he listens: {ptt}");
+        let ended = body("fn clip_heard(");
+        assert!(ended.contains("result: Result<audio_in::Captured, String>) {\n    mind_esc(app, None);\n"), "whatever it came to");
+        let minds = body("fn mind_esc(");
+        assert!(minds.contains("spawn_blocking(move || {\n        let his = hotkeys::hold_esc(&app, audio_in::listening);"));
+        assert!(minds.contains("if let Some(press) = press.filter(|_| his) {"));
+        assert!(minds.contains("app.emit_to(OVERLAY_LABEL, PTT_ESC_EVENT, ptt_listening_payload(press))"));
+        let handler = body("fn on_shortcut(");
+        let esc = &handler[handler.find("} else if id == hotkeys::THROW {\n            hotkeys::esc_is(pressed);\n            if !pressed {").expect("said first")..];
+        let (up, throws) = (esc.find("mind_esc(app, None);").unwrap(), esc.find("} else if audio_in::throw_away() {").unwrap());
+        assert!(up < throws, "{esc}");
+        assert_eq!(code.matches("audio_in::throw_away()").count(), 1);
+    }
+
     /// Push-to-talk moved to a new key: its old key's release is no key of
     /// ours, so it is let go here, once the rebind has succeeded. Refused, or
     /// kept on the same key, the old key still lets go itself; whether it
@@ -4674,7 +4777,7 @@ mod tests {
         let ptt = cmd.find("let ptt = action == \"ptt\";").expect("which action");
         let rebind = cmd.find("let (after, moved) = ").expect("the rebind's answer");
         let failed = cmd.find(".map_err(|e| e.to_string())??;").expect("a failed rebind returns first");
-        let release = cmd.find("if ptt && moved {\n        audio_in::release();\n    }").expect("push-to-talk let go");
+        let release = cmd.find("if ptt && moved {\n        audio_in::release();\n        mind_esc(&app, None);\n    }").expect("push-to-talk let go");
         assert!(ptt < rebind && rebind < failed && failed < release, "{cmd}");
         assert_eq!(cmd.matches("audio_in::").count(), 1, "let go there alone: {cmd}");
     }

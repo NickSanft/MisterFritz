@@ -431,6 +431,32 @@ describe("push-to-talk's turns", () => {
     expect(isLocal(v.turnId)).toBe(true);
   });
 
+  /** Esc while he listens (plan 22, R32). */
+  it("thrown away, ends its own listening turn with a word and no apology, and is nothing to another turn", () => {
+    const thrown = (press?: number): TurnEvent => ({ kind: "unheard", why: "Forgotten, sir.", press, thrown: true });
+    const v = run(listening, thrown(1));
+    expect(v).toMatchObject({ turnId: `${PRESS_PREFIX}1`, reply: "Forgotten, sir.", apology: null, phase: "idle", ended: true });
+    expect(v.revision).toBeGreaterThan(run(listening).revision);
+    for (const other of [run(listening, { kind: "listening", press: 2 }), run(asked("t1"), token("t1", "Good")), run(asked("t1"), done("t1", "Quite.")), v, INITIAL]) {
+      expect(reduce(other, thrown(1))).toBe(other);
+    }
+    expect(reduce(run(listening), thrown()), "of no press").toEqual(run(listening));
+    const over = run(listening, { kind: "unheard", why: "The microphone went away while he was listening.", press: 1 });
+    expect(reduce(over, thrown(1)), "nothing to one that is over").toBe(over);
+  });
+
+  it("the turn a clip asks keeps what the clip was like, and whether the brain heard nothing in it", () => {
+    const clip = { full: true, heard: "faint" as const };
+    const v = run(listening, { kind: "asked", turnId: "t1", clip });
+    expect(v).toMatchObject({ clip, silent: false });
+    const error = (silent?: boolean) => f({ type: "error", turn_id: "t1", code: "stt_failed", text: "I heard nothing at all, sir.", silent });
+    expect(reduce(v, error(true))).toMatchObject({ clip, silent: true, ended: true });
+    expect(reduce(v, error(false)).silent, "its transcriber failed").toBe(false);
+    expect(reduce(v, error()).silent, "a brain from before it says").toBe(false);
+    expect(reduce(v, { kind: "lost" }).silent).toBe(false);
+    expect(run(listening, { kind: "asked", turnId: "t1", clip }, asked("t2")).clip, "a typed one has none").toBeNull();
+  });
+
   it("unheard with nothing showing shows why on its own", () => {
     const v = run(unheard("His brain can't hear yet: type to him instead."));
     expect(v).toMatchObject({ phase: "idle", apology: "His brain can't hear yet: type to him instead.", ended: true });

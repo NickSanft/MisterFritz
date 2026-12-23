@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { ANNOUNCE_CMD, announce, announceArgs, announcementFor, Teller, THE_REST, TOLD_MAX, type Announcement, type Told } from "./announce";
-import { BEHIND, NOTHING_TO_SAY } from "./BubbleView";
+import { BEHIND, FULL, NOTHING_TO_SAY, TOO_QUIET } from "./BubbleView";
 import { reportsFor } from "./said";
 import { INITIAL, LOST_APOLOGY, reduce, type TurnEvent, type TurnView } from "./state";
 import type { ServerFrame } from "../shared/protocol";
@@ -82,6 +82,15 @@ describe("what a screen reader is told", () => {
     expect(play([{ kind: "tip", text: "Double-click me, sir." }]).told).toEqual([{ words: "Fritz: Double-click me, sir.", logged: true }]);
     expect(play([{ kind: "listening", press: 3 }, { kind: "unheard", why: "I heard nothing.", press: 3 }]).told)
       .toEqual([{ words: "Fritz: I heard nothing.", logged: false }]);
+  });
+
+  it("is that a clip was thrown away, or was too quiet or too long, with his answer", () => {
+    expect(play([{ kind: "listening", press: 3 }, { kind: "unheard", why: "Forgotten, sir.", press: 3, thrown: true }]).told)
+      .toEqual([{ words: "Fritz: Forgotten, sir.", logged: false }]);
+    const clip = (full: boolean, heard: "well" | "faint"): TurnEvent => ({ kind: "asked", turnId: "t1", clip: { full, heard } });
+    expect(words([clip(true, "well"), done("t1", "Quite so.")])).toEqual([`Fritz: ${FULL}. Quite so.`]);
+    const silent = f({ type: "error", turn_id: "t1", code: "stt_failed", text: "I heard nothing at all, sir.", silent: true });
+    expect(words([clip(false, "faint"), silent])).toEqual([`Fritz: ${TOO_QUIET.faint}. I heard nothing at all, sir.`]);
   });
 
   it("is a reminder as it is shown; one given late, or with others, was in What he said before", () => {

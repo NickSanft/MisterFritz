@@ -26,6 +26,7 @@
     "pttNothing": "ptt:nothing",
     "pttClip": "ptt:clip",
     "pttLevel": "ptt:level",
+    "pttEsc": "ptt:esc",
     "micLevel": "mic:level",
     "wallpaperCovered": "wallpaper:covered",
     "wallpaperFritz": "wallpaper:fritz",
@@ -334,9 +335,10 @@
   "tips": ["click", "hide", "updated"],
   "tipSample": { "tip": "click", "key": "Ctrl+Alt+F" },
   "pttListeningKeys": ["press"],
-  "pttNothingKeys": ["press", "why"],
-  "pttClipKeys": ["id", "millis", "press"],
+  "pttNothingKeys": ["press", "thrown", "why"],
+  "pttClipKeys": ["full", "heard", "id", "millis", "press"],
   "pttLevelKeys": ["level", "press"],
+  "pttLimits": { "clipSeconds": 30, "levelEveryMs": 50, "faint": 0.01, "silent": 0.0005 },
   "pttWords": {
     "brainCantHear": "His brain can't hear yet: type to him instead.",
     "notConnected": "He isn't connected to his brain just now."

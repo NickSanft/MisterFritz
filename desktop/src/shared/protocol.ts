@@ -211,12 +211,14 @@ export interface Done {
 
 /**
  * `text` is Fritz's own words, fit to show; never a raw exception.
+ * `silent`: nothing was said in the clip, as far as the transcriber heard.
  */
 export interface ErrorFrame {
   type: "error";
   turn_id: string | null;
   code: ErrorCode;
   text: string;
+  silent?: boolean;
 }
 
 /**
@@ -463,7 +465,7 @@ const SERVER_CHECKS: ReadonlyMap<string, Check> = new Map<string, Check>([
   ["speech", shape({ type: oneOf(["speech"]), turn_id: str, seq: int, mime: oneOf(["audio/wav"]), b64: str, final: bool })],
   ["speak", shape({ type: oneOf(["speak"]), turn_id: str, seq: int, text: str, final: bool })],
   ["done", shape({ type: oneOf(["done"]), turn_id: str, text: str, images: listOf(str), interrupted: bool })],
-  ["error", shape({ type: oneOf(["error"]), turn_id: orNull(str), code: oneOf(ERROR_CODE_VALUES), text: str })],
+  ["error", shape({ type: oneOf(["error"]), turn_id: orNull(str), code: oneOf(ERROR_CODE_VALUES), text: str, silent: orMissing(bool) })],
   ["widget", shape({ type: oneOf(["widget"]), name: str, payload: isObj, ttl_s: int })],
   ["fed", shape({ type: oneOf(["fed"]), widgets: listOf(str) })],
   ["reminder", shape({ type: oneOf(["reminder"]), schedule_id: str, text: str, once: orMissing(bool) })],

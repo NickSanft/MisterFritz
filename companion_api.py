@@ -877,7 +877,7 @@ async def _transcribe(session: _Session, turn: _Turn, pcm: bytes) -> str | None:
                            text=fritz_error("companion_stt", note=_COPY_NOT_HEARD)))
     elif not said:
         result = "silent"
-        session.send(Error(turn_id=turn.turn_id, code="stt_failed", text=_COPY_SILENCE))
+        session.send(Error(turn_id=turn.turn_id, code="stt_failed", text=_COPY_SILENCE, silent=True))
     else:
         result = "ok"
         session.send(Stt(turn_id=turn.turn_id, text=said))

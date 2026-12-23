@@ -721,6 +721,7 @@ mod tests {
         assert_eq!(stop_for_hotkey(crate::hotkeys::PARK), Some(Stop::Park));
         assert_eq!(stop_for_hotkey(HOTKEY_ARRANGE), Some(Stop::Arrange));
         assert_eq!(stop_for_hotkey("something:else"), None);
+        assert_eq!(stop_for_hotkey(crate::hotkeys::THROW), None, "push-to-talk has stopped it already");
     }
 
     #[test]
