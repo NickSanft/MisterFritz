@@ -1135,7 +1135,7 @@ describe("what Settings › Hotkeys says", () => {
   /** The first run's words: its step line in --text-mid (not the
    * eyebrow's --text-lo) on the page, the rail in --text-mid on
    * --surface-1, and the numbers and ticks in the text's colours on
-   * --surface-3 (--success is far below 3:1 on the light surfaces). */
+   * --surface-3. */
   it("the first run's words are AA in every mood", () => {
     const css = readFileSync(fileURLToPath(new URL("./control.css", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
     const rule = (sel: string) => {

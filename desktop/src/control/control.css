@@ -253,7 +253,7 @@ input {
 }
 
 .section-sigil {
-  color: var(--indigo);
+  color: var(--accent-ink);
   flex: none;
 }
 
@@ -656,7 +656,7 @@ input {
 }
 
 .wizard-brand svg {
-  color: var(--indigo);
+  color: var(--accent-ink);
 }
 
 .wizard-steps {
@@ -718,11 +718,10 @@ input {
 .wizard-step.is-current .wizard-num {
   color: var(--text-hi);
   background: var(--accent-bg);
-  border-color: var(--indigo);
+  border-color: var(--accent-ink);
 }
 
-/* Done: the tick in the text's colour (--success is far below 3:1 on the
-   light surfaces), its ring in --success. */
+/* Done: the tick in the text's colour, its ring in --success. */
 .wizard-step.is-done .wizard-num {
   color: var(--text-hi);
   border-color: var(--success);

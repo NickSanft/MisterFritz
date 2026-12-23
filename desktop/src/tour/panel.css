@@ -87,8 +87,12 @@ body {
   border-color: var(--text-mid);
 }
 
+/* Longer too: beside the light theme's deeper accents the finished ones
+   are much the same colour. */
 .tour-dot.now {
-  background: var(--indigo);
+  width: 18px;
+  border-radius: 999px;
+  background: var(--accent-ink);
   border-color: var(--text-hi);
 }
 
@@ -110,7 +114,7 @@ body {
 }
 
 .tour-buttons .tour-next {
-  border-color: var(--indigo);
+  border-color: var(--accent-ink);
 }
 
 .tour-buttons button:disabled {

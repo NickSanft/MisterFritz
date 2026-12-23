@@ -19,6 +19,7 @@
  * ring's patch (repaint.ts), as drawing the whole monitor is what costs.
  */
 import "../divora/tokens.css";
+import "../shared/inks.css";
 import "../divora/fonts.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";

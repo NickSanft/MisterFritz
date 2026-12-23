@@ -108,8 +108,8 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--indigo);
-  box-shadow: 0 0 6px var(--indigo);
+  background: var(--accent-ink);
+  box-shadow: 0 0 6px var(--accent-ink);
   transform: translateY(-1px);
 }
 .orb.warn {

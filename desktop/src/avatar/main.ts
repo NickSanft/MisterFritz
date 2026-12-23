@@ -71,6 +71,7 @@
  * logs its renderer once a load, through the shell.
  */
 import "../divora/tokens.css";
+import "../shared/inks.css";
 import "../divora/fonts.css";
 import "./bubble.css";
 import * as THREE from "three";

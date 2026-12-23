@@ -276,6 +276,20 @@ The parchment grain (`theme.grain`) is on the control
 window, beneath its panels and never over its words, and on the study scene
 (below), never on him.
 
+Whatever the look, its words and marks can be read (`src/shared/inks.css`,
+his own layer right after the lifted tokens on every page; plan 22, R20).
+On a filled button and a switch that is on, the words and the knob are white
+on the house accent and dark on Abyssal and Ember, 4.5:1 or more all along
+the gradient. What the accent marks (a section's sigil, the box's caret, the
+tour's step, the orb by a tool's name) is 3:1 or more on what it is on: on
+the light theme Abyssal and Ember are deeper there, and so are the green,
+amber and red of the status dots, the listening meter, a row's warning and
+*Forget*. Where the accent only decorates (his rim light, the study's circle,
+the line under the box) it is as DivoraVoice has it. `inks.test.ts` measures
+all eighteen looks, and refuses the raw accent in any other style. The
+hotkey box no longer fades as it waits for a key: only the ring round it
+moves.
+
 The control window's look is DivoraVoice's lifted components
 (`src/divora/components.css`, left as lifted) with Fritz's own layer over
 them (`src/control/fritz.css`, plan 22's U1.6). Every control shows a focus

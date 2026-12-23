@@ -40,7 +40,7 @@ body {
   font-size: var(--t-h3);
   line-height: 1.35;
   color: var(--text-hi);
-  caret-color: var(--indigo);
+  caret-color: var(--accent-ink);
 }
 
 .prompt-field::placeholder {

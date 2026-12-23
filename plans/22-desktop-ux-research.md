@@ -535,6 +535,11 @@ accent axis (`testContrast.ts:42-51`). Add a Fritz-owned token layer
 (`--on-accent` per accent, a theme-aware `--accent-ink`, light-theme semantic
 inks), and add the accent axis to the tests. This restores decision 34's "AA
 binds every configuration".
+*As built (2026-12-22):* `src/shared/inks.css`, on every page after the lifted
+tokens. White on the house accent fell short too (4.45:1, 4.1:1 under the
+pointer), so its fill has a deeper middle and a filled button is no longer
+brightened. The raw accent stays where it only decorates (his rim light, the
+study's circle, the prompt's rule).
 
 **R34 ✔ Screen readers hear his replies; text can be made larger** (L,
 medium). A Narrator user who types a question hears nothing back: the avatar

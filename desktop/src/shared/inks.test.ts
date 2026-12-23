@@ -1,0 +1,123 @@
+/**
+ * His inks (inks.css, plan 22, R20): what is drawn in the accent, or in a
+ * colour that means something, reads in every mood, theme and accent; and
+ * every page has them, and uses them where the lifted colours don't read.
+ */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { COMBOS, LOOKS, along, contrast, over, token } from "./testContrast";
+// @ts-expect-error: plain ESM scripts, no types
+import { blankCss, filesUnder } from "../../scripts/check-css-vars.mjs";
+
+const SRC = fileURLToPath(new URL("..", import.meta.url));
+const read = (file: string) => readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+const rel = (file: string) => path.relative(SRC, file).replace(/\\/g, "/");
+const sheets = (filesUnder(SRC, [".css"]) as string[]).map((f) => ({ name: rel(f), css: blankCss(read(f)) as string }));
+const sheet = (name: string) => sheets.find((s) => s.name === name)!.css;
+/** Each rule's selectors and body. */
+const rules = (css: string) =>
+  [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sels: m[1].split(",").map((s) => s.trim()), body: m[2] }));
+const FRITZ = sheet("control/fritz.css").split("@media (forced-colors: active)")[0];
+const his = (sel: string) => rules(FRITZ).filter((r) => r.sels.includes(sel)).map((r) => r.body).join("\n");
+/** What a mark can be on; --surface-4 is a button's under the pointer, and
+ * the middle of the stage he is turned round on. */
+const MARKED = ["--bg", "--surface-0", "--surface-1", "--surface-2", "--surface-3"];
+/** What a button can stand on. */
+const PANELS = ["--bg", "--surface-0", "--surface-1", "--surface-2"];
+
+describe("his inks", () => {
+  it("know all eighteen looks, and each accent's own colours", () => {
+    expect(Object.keys(LOOKS)).toHaveLength(Object.keys(COMBOS).length * 3);
+    expect(token("--indigo", LOOKS["dusk dark, ember"])).toBe("#F2A857");
+    expect(token("--indigo", LOOKS["ink light, abyssal"])).toBe("#4ABDE0");
+    expect(token("--accent-ink", LOOKS["ink light, abyssal"])).toBe("#1B6A8B");
+    expect(token("--accent-ink", LOOKS["ink dark, abyssal"])).toBe("#4ABDE0");
+    expect(token("--warning", LOOKS["ink light, brand"]), "over the ink mood's own, which weighs the same").toBe("#855A08");
+  });
+
+  it("are on every page, right after the tokens they go over", () => {
+    const pages = (filesUnder(SRC, [".ts", ".tsx"]) as string[]).filter((f) => !f.includes(".test.") && read(f).includes('import "../divora/tokens.css"'));
+    expect(pages.map(rel).sort()).toEqual([
+      "avatar/main.ts", "control/main.tsx", "prompt/main.tsx", "said/main.tsx", "tour/main.tsx", "wallpaper/main.ts",
+    ]);
+    for (const f of pages) expect(read(f), rel(f)).toContain('import "../divora/tokens.css";\nimport "../shared/inks.css";\n');
+  });
+
+  it("give a filled button words that read all along it: 4.5:1 or more", () => {
+    let lifted = 0;
+    for (const [name, look] of Object.entries(LOOKS)) {
+      const fill = along(token("--accent-fill", look));
+      const worst = Math.min(...fill.map((c) => contrast(token("--on-accent", look), c)));
+      expect(worst, name).toBeGreaterThanOrEqual(4.5);
+      // Its own accent's: the house's alone is changed, in its middle.
+      const [from, , to] = token("--grad", look).match(/#[0-9A-F]{6}/g)!;
+      if (name.endsWith("brand")) expect([fill[0], fill[fill.length - 1]].map((c) => c.toUpperCase()), name).toEqual([from, to]);
+      else expect(token("--accent-fill", look), name).toBe(token("--grad", look));
+      if (Math.min(...along(token("--grad", look)).map((c) => contrast("#ffffff", c))) < 4.5) lifted += 1;
+    }
+    expect(lifted, "white on the lifted gradient fails in every one, which is why").toBe(18);
+    for (const sel of [".btn-primary", ".seg-btn.is-on.is-accent"]) {
+      expect(his(sel), sel).toContain("color: var(--on-accent);");
+      expect(his(sel), sel).toContain("background: var(--accent-fill);");
+    }
+    expect(his(".btn-primary:hover"), "no brighter under the pointer").toContain("filter: none;");
+    expect(his(".toggle.is-on")).toContain("background: var(--accent-fill);");
+    expect(his(".toggle.is-on .toggle-knob")).toContain("background: var(--on-accent);");
+  });
+
+  it("mark in the accent at 3:1 or more, on whatever is marked", () => {
+    for (const [name, look] of Object.entries(LOOKS)) {
+      for (const s of MARKED) {
+        expect(contrast(token("--accent-ink", look), token(s, look)), `${s}, ${name}`).toBeGreaterThanOrEqual(3);
+      }
+      // The accent as he wears it, where that reads: not one shade deeper.
+      if (!/light, (abyssal|ember)/.test(name)) expect(token("--accent-ink", look), name).toBe(token("--indigo", look));
+    }
+    for (const sel of [".toggle.is-on", ".btn-secondary:focus-visible", ".hotkey-capture.is-capturing"]) {
+      expect(his(sel), sel).toContain("border-color: var(--accent-ink);");
+    }
+    expect(his(".icon-btn.is-active")).toContain("color: var(--accent-ink);");
+    // Not faded as it listens: the ring round it is what moves.
+    expect(his(".hotkey-capture.is-capturing")).toContain("animation-name: listening;");
+    const moves = FRITZ.slice(FRITZ.indexOf("@keyframes listening {"), FRITZ.indexOf("\n}\n", FRITZ.indexOf("@keyframes listening {")));
+    expect(moves.match(/[\w-]+(?=:)/g)).toEqual(["box-shadow", "box-shadow"]);
+    // The step the tour is at is told by its shape, not its colour alone.
+    expect(sheet("tour/panel.css")).toMatch(/\.tour-dot\.now \{\s*width: 18px;/);
+  });
+
+  it("say well, take care and gone wrong at 3:1 or more, and in words at 4.5:1", () => {
+    for (const [name, look] of Object.entries(LOOKS)) {
+      for (const t of ["--success", "--warning", "--danger"]) {
+        for (const s of [...MARKED, "--surface-4"]) {
+          expect(contrast(token(t, look), token(s, look)), `${t} on ${s}, ${name}`).toBeGreaterThanOrEqual(3);
+        }
+      }
+      for (const s of PANELS) {
+        expect(contrast(token("--danger", look), over(token("--danger-bg", look), token(s, look))), `Forget on ${s}, ${name}`)
+          .toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    expect(his(".btn-danger:hover"), "no stronger under the pointer").toContain("background: var(--danger-bg);");
+  });
+
+  it("are what every sheet draws the accent in, but where it only decorates", () => {
+    const raw = /var\(--(?:indigo|indigo-deep|pink|pink-deep|grad)\)/;
+    const found = sheets.filter((s) => !s.name.startsWith("divora/") && s.name !== "shared/inks.css")
+      .flatMap((s) => rules(s.css).filter((r) => raw.test(r.body)).map((r) => `${s.name} ${r.sels.join(", ")}`));
+    expect(found).toEqual(["prompt/prompt.css .prompt-rule"]);
+    // The lifted components' own: each is gone over in fritz.css, or is
+    // of a kind nothing of his uses.
+    const lifted = rules(sheet("divora/components.css")).filter((r) => raw.test(r.body) || /#fff\b/.test(r.body)).flatMap((r) => r.sels);
+    expect(lifted).toEqual([
+      ".btn-primary", ".btn-secondary:focus-visible", ".btn-danger.btn-solid", ".icon-btn.is-active", ".toggle.is-on",
+      ".toggle.is-on .toggle-knob", ".seg-btn.is-on.is-accent", ".hotkey-capture.is-capturing",
+    ]);
+    for (const sel of lifted) if (sel !== ".btn-danger.btn-solid") expect(his(sel), sel).not.toBe("");
+    const code = (filesUnder(SRC, [".ts", ".tsx"]) as string[]).filter((f) => !f.includes(".test.") && !rel(f).startsWith("divora/")).map(read).join("\n");
+    expect(code).not.toContain("btn-solid");
+    expect(code, "a switch in a tone").not.toMatch(/\stone=/);
+    expect(code, "nor in a style written from code").not.toMatch(raw);
+  });
+});

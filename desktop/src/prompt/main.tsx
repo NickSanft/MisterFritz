@@ -8,6 +8,7 @@ import { render } from "solid-js/web";
 import { createSignal } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 import "../divora/tokens.css";
+import "../shared/inks.css";
 import "../divora/fonts.css";
 import "./prompt.css";
 import { watchTheme } from "../divora/theme";

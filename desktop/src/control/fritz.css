@@ -2,7 +2,8 @@
  * (src/divora/components.css), for the control window: what he changes of
  * their look is kept here, so the lifted file stays as it was lifted.
  * Imported after it, and before control.css (main.tsx). Plan 22, U1.6
- * (R19, R24). Nothing here moves. */
+ * (R19, R24). Nothing here moves but the hotkey box's ring, while it
+ * listens. */
 
 /* The edge a control is found by: --text-lo, 3:1 or more on the panel
    (--surface-1) and the segmented control's track (--surface-2) in every
@@ -27,6 +28,61 @@
 .goes:focus-visible {
   outline: 2px solid var(--text-hi);
   outline-offset: 2px;
+}
+
+/* ---------- The accent, and what is on it (R20) ---------- */
+/* In his inks (src/shared/inks.css), for the lifted white and --indigo. No
+   brighter under the pointer, which took white on the house accent to
+   4.1:1: its glow, which grows, says so. */
+.btn-primary,
+.seg-btn.is-on.is-accent {
+  color: var(--on-accent);
+  background: var(--accent-fill);
+}
+
+.btn-primary:hover {
+  filter: none;
+}
+
+/* An edge too: on the light panel the paler accents' fill is 1.5:1. */
+.toggle.is-on {
+  background: var(--accent-fill);
+  border-color: var(--accent-ink);
+}
+
+.toggle.is-on .toggle-knob {
+  background: var(--on-accent);
+}
+
+.icon-btn.is-active {
+  color: var(--accent-ink);
+}
+
+.btn-secondary:focus-visible,
+.hotkey-capture.is-capturing {
+  border-color: var(--accent-ink);
+}
+
+/* The lifted shimmer fades the whole box as it listens, its words with it,
+   to 1.5:1: its ring alone breathes. */
+.hotkey-capture.is-capturing {
+  animation-name: listening;
+}
+
+@keyframes listening {
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-ink) 10%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-ink) 45%, transparent);
+  }
+}
+
+/* Its words are 4:1 on the lifted hover's stronger tint (0.2): its edge,
+   which doubles, says it is under the pointer. */
+.btn-danger:hover {
+  background: var(--danger-bg);
 }
 
 /* ---------- Edges you can see (R24) ---------- */
