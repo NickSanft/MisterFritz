@@ -1125,6 +1125,22 @@ class NothingGoesOutAfterReading(_Loaded):
         tool.invoke({"query": "x"}, config=_config(mister_fritz._TurnFlags()))
         self.assertEqual(len(self.calls), 1)
 
+    def test_the_desks_reminder_after_the_web_but_not_after_reading(self):
+        """The desk's is no turn later: words, shown as they are. But it is
+        kept and listed, so none is made of what the owner's mail said."""
+        manager = MagicMock()
+        manager.remind.return_value = "s1"
+        tool = agent_tools.make_desk_reminder_tool(OWNER, manager)
+        flags = mister_fritz._TurnFlags()
+        flags.read_the_web = True
+        ask = {"delay_minutes": 1, "message": "m"}
+        self.assertTrue(tool.invoke(ask, config=_config(flags)).startswith("Set"))
+        manager.remind.reset_mock()
+        flags = mister_fritz._TurnFlags()
+        flags.untrusted = True
+        self.assertEqual(tool.invoke(ask, config=_config(flags)), google_mcp.NOT_AFTER_READING)
+        manager.remind.assert_not_called()
+
     def test_nor_a_reminder_for_the_owner_after_the_web(self):
         """A reminder's turn runs later as the owner, with Google, from what
         it says: a page could have written it. Anyone else's, as ever."""

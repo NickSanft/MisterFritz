@@ -41,6 +41,9 @@ function page(holds = 5) {
     counts: () => counts.splice(0),
     /** Each from a schedule of its own, unless told. */
     hear: (text: string, schedule = text) => reminders.hear(schedule, text),
+    /** One set at the desk; and those read since last asked. */
+    hearOnce: (text: string, quiet = false) => reminders.hear(text, text, quiet, true),
+    read: () => reminders.read(),
     /** One that fires while he is quiet and isn't drawn: no tick sees it. */
     hearsQuiet: (text: string) => reminders.hear(text, text, true),
     /** Whether each given since last asked waited for his quiet to end. */
@@ -480,6 +483,63 @@ describe("a reminder", () => {
     const later = clockTime(at, new Date(2026, 11, 17, 0, 1).getTime());
     expect(later).toContain(new Date(at).toLocaleString([], { weekday: "long" }));
     expect(today).not.toContain(new Date(at).toLocaleString([], { weekday: "long" }));
+  });
+});
+
+describe("one set at the desk, which his brain keeps until it was shown", () => {
+  it("is told of once it has been up long enough to read, and once", () => {
+    const { hear, hearOnce, run, read } = page();
+    expect(hearOnce("Tea.")).toBe(true);
+    expect(run(FRAME)).toEqual(["Tea."]);
+    run(SEEN_S - 1);
+    expect(read()).toEqual([]);
+    run(1.5);
+    expect(read()).toEqual(["Tea."]);
+    run(60);
+    expect(read()).toEqual([]);
+    hear("Discord's.");
+    run(60);
+    expect(read(), "one of a schedule's is not his to tell").toEqual([]);
+  });
+
+  it("isn't while he is quiet, or you are away, or you talked over it", () => {
+    const { hearOnce, run, read, asks } = page(30);
+    hearOnce("Tea.", true);
+    run(60, { quiet: true });
+    expect(read()).toEqual([]);
+    run(1);
+    asks("t1");
+    run(20, { ended: false });
+    expect(read(), "up a second").toEqual([]);
+    run(20, { away: true });
+    expect(read(), "up, and nobody there").toEqual([]);
+    run(4);
+    expect(read()).toEqual(["Tea."]);
+  });
+
+  it("tells of each it gathered", () => {
+    const { hearOnce, hear, run, read } = page(30);
+    hearOnce("Tea.", true);
+    hear("Discord's.");
+    hearOnce("Post.", true);
+    run(1, { quiet: true });
+    expect(run(10)).toHaveLength(1);
+    expect(read()).toEqual(["Tea.", "Post."]);
+  });
+
+  it("sent again, isn't given again: one that waits, one up, or one read", () => {
+    const { hearOnce, run, read } = page(30);
+    hearOnce("Tea.", true);
+    run(1, { quiet: true });
+    expect(hearOnce("Tea."), "waiting").toBe(false);
+    expect(run(1)).toHaveLength(1);
+    expect(hearOnce("Tea."), "up").toBe(false);
+    run(5);
+    expect(read()).toEqual(["Tea."]);
+    // His brain never heard it: told again.
+    expect(hearOnce("Tea."), "read").toBe(false);
+    expect(read()).toEqual(["Tea."]);
+    expect(run(60)).toEqual([]);
   });
 });
 

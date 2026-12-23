@@ -25,7 +25,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import discord
 import discord.http
@@ -115,6 +115,16 @@ class LoginCase(unittest.TestCase):
 
 
 class TestDiscordIsAway(LoginCase):
+    def test_the_desks_reminders_run_meanwhile_on_his_loop(self):
+        """Started before the first try, so they come however long it takes
+        (plan 22); a scheduler keeps the loop it was started on."""
+        manager, stop, loops = MagicMock(), main_discord._Stop(), []
+        manager.start.side_effect = lambda **kwargs: loops.append((self.waits[:], asyncio.get_running_loop()))
+        with patch.object(main_discord, "schedule_manager", manager), self.assertLogs("main_discord", "WARNING"):
+            self.run_discord(lambda tries: loops.append(asyncio.get_running_loop()) or stop.ask(), stop)
+        manager.start.assert_called_once_with(desk_only=True)
+        self.assertEqual(loops, [([], loops[1]), loops[1]])
+
     def test_he_logs_in_once_it_is_back(self):
         """No network at first, then a server that is not up to it, then
         Discord."""

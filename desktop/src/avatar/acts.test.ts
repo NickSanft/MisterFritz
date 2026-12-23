@@ -424,11 +424,12 @@ describe("his page", () => {
 
   it("shows a reminder only as its own turn, from the tick, for long enough, and says nothing of it", () => {
     // Heard, queued to show from the tick, and kept for What he said as it came.
-    expect(main).toContain('companion.on("reminder", (frame) => {\n  reminders.hear(frame.schedule_id, frame.text, quiet);\n  // Kept as it came, shown or not (R3).\n  void said.send(reminderReport(frame.text));\n});');
+    expect(main).toContain('companion.on("reminder", (frame) => {\n  // One his brain sends again, not having heard that it was shown.\n  if (!reminders.hear(frame.schedule_id, frame.text, quiet, frame.once)) return;\n  // Kept as it came, shown or not (R3).\n  void said.send(reminderReport(frame.text));\n});');
     const tick = of("const loop = new PacedLoop(", "}, FPS);");
     expect(tick).toContain(
       "  const due = reminders.tick(dt, { turnId: turn.turnId, ended: turn.ended, speaking: speech.busy && !tour.active, standing: bubbleClock.standing, away, quiet });\n" +
-      '  if (due) {\n    stopTour("reminder");\n    apply({ kind: "reminder", ...due });\n  }\n');
+      '  if (due) {\n    stopTour("reminder");\n    apply({ kind: "reminder", ...due });\n  }\n' +
+      "  for (const id of reminders.read()) companion.shown(id);\n");
     expect(tick.indexOf("reminders.tick")).toBeLessThan(tick.indexOf("direct(dt, actor)"));
     expect(of("function apply(", "\n}\n")).toContain("bubbleClock.end(chars, isReminder(turn.turnId) ? REMINDER_HOLD_MS : 0);");
   });

@@ -7,7 +7,7 @@ import random
 import re
 import threading
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import ollama as _ollama_client
@@ -18,6 +18,7 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool, BaseTool
 
 import document_engine
+import fritz_utils
 from file_tools import get_file_tools_description
 from fritz_utils import (
     DOC_STORAGE_DESCRIPTION,
@@ -25,6 +26,7 @@ from fritz_utils import (
     MEMORY_EXTRACT_MIN_REPLY_CHARS,
     MEMORY_EXTRACT_MIN_USER_CHARS,
     OLLAMA_KEEP_ALIVE,
+    SCHEDULE_MIN_DELAY_MIN,
     SCRAPE_MAX_CHARS,
     VISION_MODEL,
     secret_shaped,
@@ -539,19 +541,20 @@ def _load_skills() -> dict:
 # ── Tool registry ─────────────────────────────────────────────────────────────
 
 def make_list_schedules_tool(user_id: str, schedule_manager) -> BaseTool:
-    """Return a tool that lists the user's active recurring schedules."""
+    """Return a tool that lists the user's recurring schedules, and the
+    reminders waiting at their desk."""
 
     @tool
     def list_my_schedules() -> str:
-        """List all of your active recurring scheduled tasks.
+        """List the user's recurring scheduled tasks, and the reminders set at their desk.
         Use this when the user asks what they have scheduled or what reminders are active."""
         try:
             schedules = schedule_manager.list_schedules(user_id)
         except Exception as e:
             return f"Failed to retrieve schedules: {e}"
         if not schedules:
-            return "You have no active recurring scheduled tasks."
-        from scheduler import when   # a cron's hours, with the zone they are in
+            return "You have no recurring scheduled tasks, and no reminders set at your desk."
+        from scheduler import when   # with the zone its hours are in
         lines = []
         for s in schedules:
             label = f" — {s['description']}" if s["description"] else ""
@@ -600,26 +603,12 @@ def make_schedule_message_tool(user_id: str, channel_id: int, schedule_manager) 
         """Schedule a one-time message to be sent in the current Discord channel after a delay.
         Use this when the user asks you to remind them of something or say something in N minutes.
         delay_minutes must be a positive integer. message is what Fritz should say when the time arrives."""
-        # A whole turn later, as the owner, from what it says: not after the
-        # owner's mail was read this turn.
-        if google_mcp.read_this_turn(config):
-            return google_mcp.NOT_AFTER_READING
         # Nor after reading the web, when that turn would have the owner's
         # Google: a page could have written it to read theirs and say it here.
-        if google_mcp.read_the_web_this_turn(config) and google_mcp.on_for(user_id):
-            return google_mcp.NO_REMINDER_AFTER_THE_WEB
-        # Nor on a turn with Guild Wars 2 in it: the reminder's words run as a
-        # turn of their own, unmarked, so what they repeat would be kept in
-        # the history a guild @mention is shown, and remembered.
-        if gw2_tools.in_this_turn(config):
-            return GW2_NO_REMINDER
-        if not user_id:
-            # Refuse rather than book a turn that would write to an empty
-            # namespace. Every surface that reaches this tool resolves an
-            # identity first, so an empty one is a wiring fault, not
-            # something a user can ask for.
-            logger.warning("schedule_message called with no caller identity; refusing")
-            return "I can't schedule that: I don't know who is asking."
+        refused = _no_reminder(user_id, config, GW2_NO_REMINDER,
+                               after_the_web=google_mcp.NO_REMINDER_AFTER_THE_WEB)
+        if refused:
+            return refused
         try:
             sid = schedule_manager.schedule_once(channel_id, user_id, delay_minutes, message)
             return f"Scheduled (ID: {sid}). Will deliver in {delay_minutes} minute(s)."
@@ -630,12 +619,102 @@ def make_schedule_message_tool(user_id: str, channel_id: int, schedule_manager) 
     return schedule_message
 
 
+def _no_reminder(user_id: str, config, in_gw2: str, after_the_web: str | None = None) -> str | None:
+    """Why no reminder may be set on this turn, or None."""
+    # A whole turn later, as the owner, from what it says (on Discord), and
+    # kept and listed (at the desk): not after the owner's mail was read.
+    if google_mcp.read_this_turn(config):
+        return google_mcp.NOT_AFTER_READING
+    if after_the_web and google_mcp.read_the_web_this_turn(config) and google_mcp.on_for(user_id):
+        return after_the_web
+    # Nor on a turn with Guild Wars 2 in it: a Discord reminder's words run
+    # as a turn of their own, unmarked, so what they repeat would be kept in
+    # the history a guild @mention is shown, and remembered; the desk's are
+    # listed by list_my_schedules, in a guild channel too.
+    if gw2_tools.in_this_turn(config):
+        return in_gw2
+    if not user_id:
+        # Refuse rather than book a turn that would write to an empty
+        # namespace. Every surface that reaches this tool resolves an
+        # identity first, so an empty one is a wiring fault, not
+        # something a user can ask for.
+        logger.warning("schedule_message called with no caller identity; refusing")
+        return "I can't schedule that: I don't know who is asking."
+    return None
+
+
+# The bubble holds a few lines (desktop BubbleView.ts), and a reminder is one.
+DESK_REMINDER_MAX_CHARS = 300
+
+
+def make_desk_reminder_tool(user_id: str, schedule_manager) -> BaseTool:
+    """The desk's schedule_message (plan 22): a reminder that shows on
+    `user_id`'s desktop, with no Discord (scheduler.ScheduleManager.remind).
+
+    Its words are written now and shown as they are, not run as a turn when
+    it fires, so nothing of it can be steered later, nor go wrong. And it
+    takes a clock time as they said it: which moment that is, and in how
+    long, is worked out in code."""
+
+    @tool
+    def schedule_message(message: str, config: RunnableConfig, delay_minutes: int | None = None,
+                         at: str | None = None) -> str:
+        """Set a reminder that shows on the user's desktop, in your speech bubble, at a time.
+        Use this whenever they ask you to remind them of something or to say something later: without
+        it nothing will come, so never say you will remind them unless it has answered "Set".
+        message: what you will say to them then, whole and in your own words ("It is time to stretch
+        your legs."). It is shown just as you write it: nothing is looked up or worked out then.
+        Give one of these two:
+        delay_minutes: in how many minutes.
+        at: the time on their clock, "15:00" or "3:00 PM", for the next time it is that. For another day
+        put the day first: "tomorrow 09:00", "friday 09:00" or "2026-12-24 09:00".
+        It comes once. You can't set one that repeats here: say so if they ask for one. Tell them the
+        day and time the answer gives."""
+        refused = _no_reminder(user_id, config, GW2_NO_DESK_REMINDER)
+        if refused:
+            return refused
+        import scheduler
+        words = message.strip()
+        try:
+            if not words:
+                raise ValueError("there is nothing in it to say")
+            if len(words) > DESK_REMINDER_MAX_CHARS:
+                raise ValueError(f"it is too long: {DESK_REMINDER_MAX_CHARS} characters at most")
+            if at and at.strip():
+                if delay_minutes:
+                    raise ValueError("give delay_minutes or at, not both")
+                moment = scheduler.next_time(at)
+            elif delay_minutes is None or delay_minutes < SCHEDULE_MIN_DELAY_MIN:
+                raise ValueError(f"it needs a time: at, or delay_minutes of {SCHEDULE_MIN_DELAY_MIN} or more")
+            else:
+                moment = datetime.now(timezone.utc) + timedelta(minutes=delay_minutes)
+            sid = schedule_manager.remind(user_id, moment, words)
+            return (f"Set (ID: {sid}) for {scheduler.moment(moment, fritz_utils.SCHEDULE_TIMEZONE)}. "
+                    "It will show on their desktop then.")
+        except OverflowError:
+            return "FAILED, nothing is set: that is too far off."
+        except ValueError as e:
+            return f"FAILED, nothing is set: {e}."
+        except Exception as e:
+            # Its name alone: the words are theirs.
+            logger.warning("the desk's schedule_message failed: %s", type(e).__name__)
+            return "FAILED, nothing is set: the reminders can't be written to just now."
+
+    # Whose clock `at` is read by: the brain's, which may not be the desk's.
+    schedule_message.description += (f"\nA time given as at is read in {fritz_utils.SCHEDULE_TIMEZONE}: if they "
+                                     "are somewhere else, give theirs as it is there.")
+    return schedule_message
+
+
 GW2_NO_NOTE = ("Not while Guild Wars 2 is in our conversation: the note is shown where your "
                "account is not. No note is left; ask me again once two messages have passed without "
                "Guild Wars 2.")
 GW2_NO_REMINDER = ("Not while Guild Wars 2 is in our conversation: the reminder is a turn of its "
                    "own later, kept and remembered where your account is not. Nothing is "
                    "scheduled; ask me again once two messages have passed without Guild Wars 2.")
+GW2_NO_DESK_REMINDER = ("Not while Guild Wars 2 is in our conversation: a reminder is kept, and listed "
+                        "where your account is not. Nothing is set; ask me again once two messages have "
+                        "passed without Guild Wars 2.")
 GW2_NO_RELAY = ("FAILED: not while Guild Wars 2 is in our conversation: a message carried to "
                 "someone else could take your account's details with it. Nothing was sent; ask me "
                 "again once two messages have passed without Guild Wars 2.")

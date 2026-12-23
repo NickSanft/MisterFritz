@@ -886,7 +886,7 @@ The Python jobs add `python scripts/gen_protocol_ts.py --check` after `ruff`. No
 | Q5 cancel | Partial reply checkpointed with ` [interrupted]` | Drop the exchange in `executor` when interrupted |
 | Q6 hotkeys | `Ctrl+Alt+F` prompt · `Ctrl+Alt+Space` PTT · `Ctrl+Alt+A` arrange · `Ctrl+Alt+H` park. *As applied (PR 8):* PTT is `Ctrl+Alt+V`, the owner's call on 2026-11-21, when another app on their PC turned out to hold `Ctrl+Alt+Space` | Settings → Hotkeys |
 | Q7 thread | Own thread `…#desktop` | Pass `thread_id=identity` in `companion_api` |
-| Q8 scheduler in `main_local` | No (Phase 1) | After PR 14 |
+| Q8 scheduler in `main_local` | No (Phase 1). *As built (plan 22, 2026-12-22):* yes, with reminders set at the desk | After PR 14 |
 | Q9 default look | `ink` · brand · dark · motion 0.6 · grain on (control only; *as built, PR 12*: the study scene draws a faint grain of its own under the same switch) | Settings → Appearance |
 | Q10 VRM per theme | Tint only | Add `vrm_path_by_mood` to settings |
 | Q11 UI sounds | None | A `sounds/` set behind a toggle |

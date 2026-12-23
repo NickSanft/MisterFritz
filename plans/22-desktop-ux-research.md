@@ -584,6 +584,9 @@ Not in the 35, but worth knowing:
   and the tour promises "Shall I remind you of something? I'm never late."
   (`tour.json:59-60`). Either say it at the Discord step and in the tour, or let
   the desk-only brain run the scheduler with the desk as its only sink.
+  *As built (2026-12-22):* the second, and reminders are set at the desk itself,
+  on any brain: words he writes as he sets them, kept until a desk says
+  it has shown them (one may hold them for hours, and be closed with them).
 - **The tray icon starts hidden.** Windows 11 puts every new tray icon behind
   the ^ overflow (seen on your machine: the bow tie among a dozen others). Once
   the first run closes, the only doors to Settings are that hidden icon and a

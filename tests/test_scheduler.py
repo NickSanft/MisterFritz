@@ -1,9 +1,12 @@
+import asyncio
 import os
 import sqlite3
 import tempfile
 import sys
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
+from zoneinfo import ZoneInfo
 
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
@@ -811,6 +814,324 @@ class TestAReminderGoesWhereverItCan(RunTaskCase):
         manager = scheduler.ScheduleManager.__new__(scheduler.ScheduleManager)
         manager.bot = MagicMock()
         self.assertEqual([s.name for s in manager._sinks(4242)], ["discord", "desk"])
+
+
+NOON = datetime(2026, 12, 24, 17, 0, tzinfo=timezone.utc)   # a Thursday, 12:00 in New York
+
+
+class TestWhenAReminderAtTheDeskIsFor(unittest.TestCase):
+    """The clock time they named, made a moment in code (plan 22)."""
+
+    def setUp(self):
+        import fritz_utils
+        import scheduler
+        self.scheduler = scheduler
+        p = patch.object(fritz_utils, "SCHEDULE_TIMEZONE", "America/New_York")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_the_next_time_it_is_that(self):
+        for at, day, clock in (
+            ("15:00", 24, "15:00"), ("3:00 PM", 24, "15:00"), ("3pm", 24, "15:00"), (" At 3 pm ", 24, "15:00"),
+            ("15:00:30", 24, "15:00"),
+            ("09:00", 25, "09:00"),      # gone today: tomorrow's
+            ("12:00", 25, "12:00"),      # this very moment is not to come
+            ("today 15:00", 24, "15:00"), ("tonight 8:00 PM", 24, "20:00"),
+            ("tomorrow 15:00", 25, "15:00"), ("Tomorrow at 9 am", 25, "09:00"), ("tomorrow, 09:00", 25, "09:00"),
+            ("friday 09:00", 25, "09:00"), ("on wednesday 09:00", 30, "09:00"),
+            ("thursday 15:00", 24, "15:00"), ("thursday 09:00", 31, "09:00"),
+            ("2026-12-28 09:00", 28, "09:00"), ("2026-12-28T09:00", 28, "09:00"),
+            ("2027-02-28 09:00", 28, "09:00"),
+        ):
+            with self.subTest(at=at):
+                found = self.scheduler.next_time(at, NOON)
+                self.assertEqual(found.utcoffset(), timedelta(0))
+                self.assertEqual(f"{found.astimezone(ZoneInfo('America/New_York')):%d %H:%M}", f"{day} {clock}")
+
+    def test_one_that_has_passed_or_cant_be_read_is_said(self):
+        for at, said in (("today 09:00", self.scheduler.moment(NOON - timedelta(hours=3), "America/New_York") + " has passed"),
+                         ("2026-12-01 09:00", "has passed"), ("2026-13-01 09:00", "I don't know the day '2026-13-01'"),
+                         ("someday 09:00", "I don't know the day 'someday'"), ("3", "I can't read '3' as a time"),
+                         ("25:00", "I can't read '25:00'"), ("in an hour", "I can't read"), ("", "I can't read")):
+            with self.subTest(at=at), self.assertRaises(ValueError) as why:
+                self.scheduler.next_time(at, NOON)
+            self.assertIn(said, str(why.exception))
+
+    def test_a_year_that_isnt_this_one_is_said(self):
+        """A model that names the wrong one is told so, and so is the owner."""
+        now = datetime.now(ZoneInfo("America/New_York"))
+        this = now.replace(month=6, day=15, hour=9, minute=5)
+        self.assertEqual(self.scheduler.moment(this, "America/New_York"),
+                         f"{this:%A} 15 June at 09:05 (America/New_York)")
+        other = this.replace(year=now.year + 1)
+        self.assertIn(f" 15 June {now.year + 1} at 09:05", self.scheduler.moment(other, "America/New_York"))
+
+    def test_the_night_the_clocks_change(self):
+        """1:30 comes twice on 1 November 2026, and 2:30 not at all on 8
+        March 2026, when an hour later is meant."""
+        utc = lambda *a: datetime(*a, tzinfo=timezone.utc)   # noqa: E731
+        for now, at, found in ((utc(2026, 11, 1, 5, 0), "01:30", utc(2026, 11, 1, 5, 30)),
+                               (utc(2026, 11, 1, 6, 10), "01:30", utc(2026, 11, 1, 6, 30)),
+                               (utc(2026, 11, 1, 6, 10), "today 01:30", utc(2026, 11, 1, 6, 30)),
+                               (utc(2026, 11, 1, 6, 40), "01:30", utc(2026, 11, 2, 6, 30)),
+                               (utc(2026, 3, 8, 5, 0), "02:30", utc(2026, 3, 8, 7, 30))):
+            with self.subTest(now=now, at=at):
+                self.assertEqual(self.scheduler.next_time(at, now), found)
+
+    def test_from_now_unless_told(self):
+        found = self.scheduler.next_time("15:00")
+        self.assertTrue(timedelta(0) < found - datetime.now(timezone.utc) <= timedelta(days=1, hours=1))
+
+    def test_it_is_read_as_people_do_and_only_it(self):
+        once = {"schedule": "once 2006-12-24T20:05:00+00:00", "timezone": "America/New_York"}
+        said = "once, Sunday 24 December 2006 at 15:05 (America/New_York)"
+        self.assertEqual((self.scheduler.when(once), self.scheduler.as_kept(once)), (said, said))
+        self.assertIsNone(self.scheduler.zone_of(once))
+        self.assertEqual(self.scheduler.due(once["schedule"]), datetime(2006, 12, 24, 20, 5, tzinfo=timezone.utc))
+        self.assertIn("(the host's zone)", self.scheduler.when({**once, "timezone": "Mars/Olympus"}))
+        for other in ("30m", "0 9 * * *", "once soon", "once 2026-12-24T20:05:00", "once"):
+            with self.subTest(other=other):
+                self.assertIsNone(self.scheduler.due(other))
+                self.assertEqual(self.scheduler.as_kept({"schedule": other}), other)
+        self.assertEqual(self.scheduler.when({"schedule": "30m"}), "every `30m`")
+
+
+class TestAReminderSetAtTheDesk(unittest.IsolatedAsyncioTestCase):
+    """Kept until a desk has shown it, and then gone (plan 22). The desks are
+    a number here: companion_api.show_reminder's tests are its own."""
+
+    ME = "desktop-nick-pc"
+
+    def setUp(self):
+        fd, self.db_path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        self.manager, self.scheduler = _make_manager(self.db_path)
+        self.addCleanup(self._cleanup)
+        import companion_api
+        # What each says of a reminder it is sent: whether that is the end of it.
+        self.desks, self.shown, self.enough = 1, [], True
+
+        def show(identity, text, schedule_id):
+            if self.desks and schedule_id not in [s[2] for s in self.shown]:
+                self.shown.append((identity, text, schedule_id))
+                return self.enough
+            return False
+
+        for p in (patch.object(companion_api, "show_reminder", side_effect=show),
+                  patch.object(companion_api, "desks_of", side_effect=lambda identity: self.desks),
+                  patch.object(self.scheduler, "DESK_LOOK_S", 0.01)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _cleanup(self):
+        for suffix in ("", "-wal", "-shm"):
+            try:
+                os.unlink(self.db_path + suffix)
+            except OSError:
+                pass
+
+    def _in(self, **ago_or_ahead):
+        return datetime.now(timezone.utc) + timedelta(**ago_or_ahead)
+
+    def _set(self, at=None, words="Tea, sir.", who=ME):
+        return self.manager.remind(who, at or self._in(minutes=5), words)
+
+    def _rows(self):
+        return [s["id"] for s in self.manager.list_all_schedules()]
+
+    async def _fires(self, sid, words="Tea, sir.", who=ME):
+        await asyncio.wait_for(self.manager._remind(sid, who, 0, words), 5)
+
+    def test_it_is_kept_and_booked_however_late(self):
+        at = datetime(2030, 1, 5, 9, 0, tzinfo=ZoneInfo("Europe/Paris"))
+        sid = self._set(at)
+        with sqlite3.connect(self.db_path) as c:
+            row = c.execute("SELECT id, user_id, channel_id, prompt, schedule_expr, timezone FROM schedules").fetchone()
+        import fritz_utils
+        self.assertEqual(row, (sid, self.ME, 0, "Tea, sir.", "once 2030-01-05T08:00:00+00:00",
+                               fritz_utils.SCHEDULE_TIMEZONE))
+        call = self.manager.scheduler.add_job.call_args
+        self.assertEqual((call.args[0], call.kwargs["args"], call.kwargs["id"]),
+                         (self.manager._remind, [sid, self.ME, 0, "Tea, sir."], sid))
+        self.assertEqual(call.kwargs["trigger"].run_date, at)
+        self.assertIsNone(call.kwargs["misfire_grace_time"])
+
+    async def test_it_is_shown_as_written_and_then_gone(self):
+        sid = self._set(self._in(seconds=-1))
+        await self._fires(sid)
+        self.assertEqual(self.shown, [(self.ME, "Tea, sir.", sid)])
+        self.assertEqual(self._rows(), [])
+
+    async def test_it_goes_to_whom_its_desk_is_linked_to(self):
+        import fritz_utils
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {self.ME: "discord-1"}):
+            await self._fires(self._set())
+        self.assertEqual(self.shown[0][0], "discord-1")
+
+    async def test_with_no_desk_it_waits_for_one_and_says_so_once(self):
+        self.desks = 0
+        sid = self._set()
+        with self.assertLogs(self.scheduler.logger, "INFO") as logs:
+            task = asyncio.create_task(self._fires(sid))
+            await asyncio.sleep(0.1)
+            self.assertFalse(task.done())
+            self.assertEqual(self._rows(), [sid])
+            self.desks = 1
+            await task
+        self.assertEqual([s[2] for s in self.shown], [sid])
+        self.assertEqual(sum("it waits for one" in line for line in logs.output), 1)
+        self.assertNotIn("Tea", " ".join(logs.output))
+
+    async def test_a_late_one_says_when_it_was_for(self):
+        at = self._in(minutes=-3)
+        await self._fires(self._set(at))
+        import fritz_utils
+        self.assertEqual(self.shown[0][1],
+                         f"Tea, sir.\n\n(This was for {self.scheduler.moment(at, fritz_utils.SCHEDULE_TIMEZONE)}.)")
+        await self._fires(self._set(self._in(seconds=-100)))
+        self.assertEqual(self.shown[1][1], "Tea, sir.")
+
+    async def test_one_cancelled_or_forgotten_as_it_waits_never_comes(self):
+        for take_away in (lambda sid: self.manager.remove_schedule(sid, self.ME),
+                          lambda sid: self.manager.remove_all_for_user(self.ME)):
+            self.desks = 0
+            sid = self._set()
+            task = asyncio.create_task(self._fires(sid))
+            await asyncio.sleep(0.05)
+            self.manager.scheduler.remove_job.side_effect = LookupError("already run")
+            self.assertTrue(take_away(sid))
+            self.desks = 1
+            await task
+            self.assertEqual((self.shown, self._rows()), ([], []))
+
+    async def test_a_failure_is_tried_again(self):
+        import companion_api
+        real = companion_api.show_reminder.side_effect
+        tries = []
+
+        def once_broken(*a, **k):
+            tries.append(1)
+            if len(tries) == 1:
+                raise RuntimeError("a loop closing")
+            return real(*a, **k)
+
+        companion_api.show_reminder.side_effect = once_broken
+        with self.assertLogs(self.scheduler.logger, "ERROR"):
+            await self._fires(self._set())
+        self.assertEqual((len(tries), len(self.shown)), (2, 1))
+
+    async def test_one_sent_whose_row_wont_go_is_not_sent_again(self):
+        real, tries = self.manager.shown, []
+
+        def locked_once(sid):
+            tries.append(sid)
+            if len(tries) == 1:
+                raise sqlite3.OperationalError("database is locked")
+            real(sid)
+
+        with patch.object(self.manager, "shown", locked_once), self.assertLogs(self.scheduler.logger, "ERROR"):
+            sid = self._set()
+            await self._fires(sid)
+        import companion_api
+        self.assertEqual((tries, companion_api.show_reminder.call_count, self._rows()), ([sid, sid], 1, []))
+
+    async def test_a_desk_that_will_say_so_is_waited_for(self):
+        """Sent, and kept until it is shown: he may be keeping quiet."""
+        self.enough = False
+        sid = self._set()
+        with self.assertNoLogs(self.scheduler.logger, "INFO"):     # it doesn't wait for a desk: there is one
+            task = asyncio.create_task(self._fires(sid))
+            await asyncio.sleep(0.05)
+        self.assertFalse(task.done())
+        self.assertEqual((self._rows(), len(self.shown)), ([sid], 1))
+        self.manager.shown(sid)
+        await task
+        self.assertEqual((self._rows(), len(self.shown)), ([], 1))
+
+    def test_only_a_reminder_is_let_go_by_being_shown(self):
+        repeats = self.manager.add_schedule(self.ME, 111, 999, "ping", "30m")
+        self.manager.shown(repeats)
+        self.assertEqual(self._rows(), [repeats])
+
+    async def test_a_restart_keeps_them_and_what_fell_due_comes(self):
+        """The real scheduler: one due while he was off, one a moment away,
+        one for later; and a schedule that repeats, as ever."""
+        late, soon, later = (self._set(self._in(hours=-3), "late"), self._set(self._in(seconds=0.3), "soon"),
+                             self._set(self._in(hours=3), "later"))
+        repeats = self.manager.add_schedule("discord-1", 111, 999, "ping", "30m")
+        with patch.object(self.scheduler, "SCHEDULE_DB", self.db_path):
+            again = self.scheduler.ScheduleManager(None)
+            with self.assertNoLogs(self.scheduler.logger, "WARNING"):
+                again.start()
+            self.addCleanup(lambda: again.scheduler.running and again.stop())
+            for _ in range(100):
+                if len(self.shown) == 2:
+                    break
+                await asyncio.sleep(0.05)
+            self.assertEqual({job.id for job in again.scheduler.get_jobs()},
+                             {later, repeats, "_internal_wal_checkpoint"})
+            again.stop()
+        self.assertEqual([s[2] for s in self.shown], [late, soon])
+        self.assertIn("This was for", self.shown[0][1])
+        self.assertEqual(self.shown[1][1], "soon")
+        self.assertEqual(set(self._rows()), {later, repeats})
+
+    async def test_one_set_before_he_has_logged_in_is_booked_once(self):
+        """main_discord serves the desk before its login, which starts the
+        scheduler: the reminder is in the store by then, and in the queue."""
+        with patch.object(self.scheduler, "SCHEDULE_DB", self.db_path):
+            early = self.scheduler.ScheduleManager(None)
+            sid = early.remind(self.ME, self._in(hours=1), "Tea, sir.")
+            early.start()
+            self.addCleanup(lambda: early.scheduler.running and early.stop())
+            self.assertEqual([j.id for j in early.scheduler.get_jobs() if j.id == sid], [sid])
+            early.stop()
+
+    async def test_the_desks_alone_before_the_login_and_the_rest_after(self):
+        """main_discord's two starts: a reminder due comes with no Discord;
+        the schedules wait for a channel to post in; and none is booked twice."""
+        late, later = self._set(self._in(hours=-1), "late"), self._set(self._in(hours=1), "later")
+        repeats = self.manager.add_schedule("discord-1", 111, 999, "ping", "30m")
+        with patch.object(self.scheduler, "SCHEDULE_DB", self.db_path):
+            manager = self.scheduler.ScheduleManager(None)
+            self.addCleanup(lambda: manager.scheduler.running and manager.stop())
+            manager.start(desk_only=True)
+            ids = lambda: sorted(j.id for j in manager.scheduler.get_jobs())   # noqa: E731
+            await asyncio.sleep(0.1)
+            self.assertEqual([s[2] for s in self.shown], [late])
+            self.assertEqual(ids(), sorted([later, "_internal_wal_checkpoint"]))
+            with patch.object(manager, "_book_reminder") as booked:
+                manager.start()
+            booked.assert_not_called()
+            self.assertTrue(manager.scheduler.running)
+            self.assertEqual(ids(), sorted([later, repeats, "_internal_wal_checkpoint"]))
+            manager.stop()
+
+    def test_they_are_listed_and_dont_count_as_schedules(self):
+        import fritz_utils
+        for _ in range(fritz_utils.MAX_SCHEDULES_PER_USER + 1):
+            self._set()
+        self.manager.add_schedule(self.ME, 111, None, "ping", "30m")
+        listed = self.manager.list_schedules(self.ME)
+        self.assertEqual(len(listed), fritz_utils.MAX_SCHEDULES_PER_USER + 2)
+        self.assertTrue(self.scheduler.when(listed[0]).startswith("once, "))
+        with self.assertRaises(PermissionError):
+            self.manager.remove_schedule(listed[0]["id"], "discord-2")
+
+
+class TestTheClockIsLookedAt(unittest.TestCase):
+    """A PC's sleep isn't counted in a long wait, so none is long."""
+
+    def test_no_wait_is_longer_than_half_a_minute(self):
+        import scheduler
+        manager = scheduler.ScheduleManager(None)
+        loop = manager.scheduler._eventloop = MagicMock()
+        for asked, waited in ((3600, 30), (30, 30), (2.5, 2.5), (0, 0)):
+            manager.scheduler._start_timer(asked)
+            self.assertEqual(loop.call_later.call_args.args, (waited, manager.scheduler.wakeup))
+        loop.call_later.reset_mock()
+        manager.scheduler._start_timer(None)
+        loop.call_later.assert_not_called()
 
 
 class TestRemovalSurvivesAJobThatIsAlreadyGone(unittest.TestCase):

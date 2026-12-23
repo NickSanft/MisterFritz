@@ -92,6 +92,7 @@ class _MainHarness(unittest.TestCase):
             self.addCleanup(p.stop)
         for name, kwargs in (("_install_stop_handlers", {}),
                              ("_start_relay_retention", {}),
+                             ("_start_schedules", {}),
                              ("_serve_until_stopped", {"return_value": 0})):
             p = patch.object(main_local, name, **kwargs)
             setattr(self, name, p.start())
@@ -108,6 +109,7 @@ class _MainHarness(unittest.TestCase):
                 self.started[name].assert_not_called()
         self._install_stop_handlers.assert_not_called()
         self._start_relay_retention.assert_not_called()
+        self._start_schedules.assert_not_called()
 
 
 class TestWhenItRefusesToStart(_MainHarness):
@@ -201,14 +203,17 @@ class TestWhatItStarts(_MainHarness):
         order[0][1]()
         self.assertIsNotNone(flag.requested)
 
-    def test_the_panel_gets_a_schedule_store_that_never_fires(self):
+    def test_the_panel_and_the_scheduler_share_one_manager_without_a_bot(self):
         """With None, the panel's Forget reported "0 schedules" and left every
-        row for main_discord's next boot to replay. A real manager, never
-        started, reaches the rows without anything firing or posting."""
+        row to be replayed. And the desk sets its reminders in the panel's,
+        so it is the one that must run; once the panel is up, as one already
+        due looks for a desk."""
+        self._start_schedules.side_effect = lambda *a: self.started["start_admin_panel"].assert_called_once()
         main_local.main([])
         manager = self.started["start_admin_panel"].call_args.kwargs["schedule_manager"]
         self.assertIsInstance(manager, scheduler.ScheduleManager)
-        self.assertFalse(manager.scheduler.running)
+        self.assertIsNone(manager.bot)
+        self._start_schedules.assert_called_once_with(self._install_stop_handlers.call_args.args[0], manager)
 
     def test_it_warms_the_shared_model_set(self):
         """The same call main_discord makes (tests/test_discord_commands.py)."""
@@ -220,8 +225,34 @@ class TestWhatItStarts(_MainHarness):
         self.assertEqual(main_local.main([]), 1)
 
 
+class TestTheScheduler(unittest.TestCase):
+    """It runs on a loop of its own, and stops when he is asked to."""
+
+    def test_it_runs_until_he_is_asked_to_stop(self):
+        flag, manager = main_local._StopFlag(), scheduler.ScheduleManager(None)
+        with patch.object(main_local, "_STOP_POLL_S", 0.01):
+            thread = main_local._start_schedules(flag, manager)
+            self.assertTrue(thread.daemon)
+            deadline = time.monotonic() + 5
+            while not manager.scheduler.running and time.monotonic() < deadline:
+                time.sleep(0.01)
+            time.sleep(0.2)
+            self.assertTrue(manager.scheduler.running, "and still does, many looks later")
+            flag.requested = "the test is over"
+            thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertFalse(manager.scheduler.running)
+
+    def test_one_that_cannot_start_is_said_and_he_serves_on(self):
+        manager = MagicMock()
+        manager.start.side_effect = RuntimeError("no such table")
+        with self.assertLogs("main_local", level="ERROR") as logs:
+            main_local._start_schedules(main_local._StopFlag(), manager).join(5)
+        self.assertIn("no reminder comes", logs.output[0])
+
+
 class TestForgetReachesSchedulesUnderMainLocal(unittest.TestCase):
-    """The privacy half of the test above, against the real SQLite store."""
+    """The privacy half of the above, against the real SQLite store."""
 
     USER = "discord-919191"
 

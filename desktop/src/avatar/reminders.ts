@@ -27,6 +27,10 @@
  * - While he is to be quiet (the owner's word, or Windows': plan 22, R16),
  *   none is given; those that come are gathered as it ends, "While I kept
  *   quiet", with any the owner was away for. One already up keeps its time.
+ * - One set at the desk (`once`) is kept by his brain until it is told that
+ *   it was shown (plan 22): so one that waits here when he is quit comes
+ *   again. It is told once it has been up for SEEN_S (`read`). One it sends
+ *   meanwhile, to a new connection, is one he has already.
  * - Each time one is given is a turn of its own, so he looks at his watch
  *   each time (acts.ts).
  *
@@ -80,6 +84,8 @@ interface Heard {
   schedule: string;
   text: string;
   at: number;
+  /** Set at the desk: his brain is told once it has been read. */
+  once: boolean;
 }
 
 export const REMINDER_PREFIX = "reminder-";
@@ -115,17 +121,35 @@ export class Reminders {
    * that starts with him hidden doesn't tick until he is shown, and those
    * heard meanwhile came while he wasn't drawn. */
   private ticked: number;
+  /** Those of the desk's that have been read, and those his brain is to be
+   * told so of. */
+  private readonly seen = new Set<string>();
+  private untold: string[] = [];
 
   constructor(private readonly now: () => number = Date.now) {
     this.ticked = now();
   }
 
-  /** One fired; `quiet` if he is to be, whether he is drawn or not. */
-  hear(schedule: string, text: string, quiet = false): void {
-    if (text.trim() === "") return;
+  /** One fired; `quiet` if he is to be, whether he is drawn or not; `once`
+   * if it was set at the desk. False for one that is nothing new. */
+  hear(schedule: string, text: string, quiet = false, once = false): boolean {
+    if (text.trim() === "") return false;
+    if (once) {
+      if (this.seen.has(schedule)) {
+        this.untold.push(schedule);
+        return false;
+      }
+      if ([...this.waiting, ...(this.on?.items ?? [])].some((held) => held.schedule === schedule)) return false;
+    }
     this.waiting = this.waiting.filter((other) => other.schedule !== schedule);
-    this.waiting.push({ schedule, text, at: this.now() });
+    this.waiting.push({ schedule, text, at: this.now(), once });
     if (quiet) this.gather = "quiet";
+    return true;
+  }
+
+  /** The desk's that have been read since last asked, for his brain. */
+  read(): string[] {
+    return this.untold.splice(0);
   }
 
   /** The one to give now, if any. */
@@ -154,6 +178,13 @@ export class Reminders {
     }
     // Up only counts while there is someone to read it.
     if (mine && !shown.away) this.up += dt;
+    if (on && mine && this.up >= SEEN_S) {
+      for (const { schedule, once } of on.items) {
+        if (!once || this.seen.has(schedule)) continue;
+        this.seen.add(schedule);
+        this.untold.push(schedule);
+      }
+    }
     // Quiet: none until it is over, and then as if they had just come.
     if (shown.quiet) {
       this.waited = 0;

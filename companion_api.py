@@ -90,7 +90,12 @@ and every two); asked for by another desk, they are let be.
 Reminders (PR 14): a schedule that fires is sent, after its Discord channel,
 to every desk connected as its owner (scheduler.CompanionSink), as a
 `reminder` frame with its id and what Fritz said; from the scheduler's loop
-to each session's own.
+to each session's own. One can be set at the desk too (plan 22): a desk's
+turn is handed the brain's ScheduleManager (the app's), whatever runs it, and
+what is set there shows there, with no Discord. The desk may hold one back
+(he is quiet, or the owner away) and be closed with it, so such a one is sent
+as `once`, and is the brain's to send again to a new connection until the
+desk says `shown`.
 
 Settings › About you (plan 15 G8): a `gw2` registers a GW2 key, or sees or
 forgets the one held, for the desk's own id as typed, as Discord's /gw2
@@ -133,7 +138,7 @@ import widgets
 from companion_protocol import (CLOSE_BAD_FRAME, CLOSE_BAD_TOKEN, CLOSE_FULL, CLOSE_GONE_QUIET,
                                 CLOSE_NO_HELLO, CLOSE_UNSUPPORTED, PROTOCOL_VERSION, AudioEnd, BadFrame,
                                 Cancel, Done, Error, Fed, Gw2, Gw2Said, Hello, Mood, Ping, Pong, Progress,
-                                Say, Speak, Reminder, State, Stt, Subscribe, Token, Welcome, Widget,
+                                Say, Shown, Speak, Reminder, State, Stt, Subscribe, Token, Welcome, Widget,
                                 parse_client_frame)
 from fritz_utils import MessageSource, canonical_user_id, resolve_identity
 from observability import audit_log
@@ -256,6 +261,12 @@ class _Session:
         self.thread_id = f"{self.identity}#desktop"
         self.display_name = ""
         self.caps = set(hello.client.caps)
+        # Reminders set at the desk: whether it will say when one has been
+        # shown, those this connection has been sent, and whether it has had
+        # its welcome, before which a desk takes no frame.
+        self.tells_shown = hello.tells_shown
+        self.reminders: set[str] = set()
+        self.welcomed = False
         self.out: asyncio.Queue = asyncio.Queue()
         self.active: _Turn | None = None
         self.waiting: _Waiting | None = None
@@ -396,6 +407,7 @@ async def _handshake(ws: WebSocket) -> _Session | None:
     session.send(Welcome(protocol=PROTOCOL_VERSION, identity=session.identity,
                          display_name=session.display_name, server_caps=caps,
                          thread_id=session.thread_id))
+    session.welcomed = True
     logger.info("companion: %s", _connected_as(session.canonical_id, session.identity))
     audit_log("companion_connect", result="ok", user_id=session.identity,
               client=session.canonical_id, peer=peer)
@@ -509,6 +521,8 @@ def _dispatch(session: _Session, raw: str) -> None:
         session.unanswered_pings = 0
     elif isinstance(frame, AudioEnd):
         _end_clip(session, frame)
+    elif isinstance(frame, Shown):
+        _shown(session, frame)
     elif isinstance(frame, Subscribe):
         _subscribe(session, frame.widgets)
     elif isinstance(frame, Gw2):
@@ -694,6 +708,41 @@ def deliver_reminder(identity: str, text: str, schedule_id: str) -> int:
     if desks:
         logger.info("companion: reminder %s sent to %d desk(s)", schedule_id, len(desks))
     return len(desks)
+
+
+def show_reminder(identity: str, text: str, schedule_id: str) -> bool:
+    """A reminder set at the desk (scheduler.ScheduleManager._remind), to
+    every desk connected as `identity` that hasn't been sent it on this
+    connection. True once there is no more to wait for: a desk was sent it
+    that won't say when it has been shown (an older app). The others answer
+    with a `shown`."""
+    fresh = [s for s in _desks(identity) if s.welcomed and schedule_id not in s.reminders]
+    for s in fresh:
+        s.reminders.add(schedule_id)
+        s.send_from_thread(Reminder(schedule_id=schedule_id, text=text, once=s.tells_shown))
+    if fresh:
+        logger.info("companion: reminder %s sent to %d desk(s)", schedule_id, len(fresh))
+    return any(not s.tells_shown for s in fresh)
+
+
+def _shown(session: _Session, frame: Shown) -> None:
+    """Its reminder has been up: the brain keeps it no longer. Only one this
+    connection was sent, so only one of its own identity's."""
+    manager = getattr(session.ws.app.state, "schedule_manager", None)
+    if frame.schedule_id not in session.reminders or manager is None:
+        return
+    task = asyncio.create_task(_let_go(session, manager, frame.schedule_id))
+    _TURN_TASKS.add(task)
+    task.add_done_callback(_TURN_TASKS.discard)
+
+
+async def _let_go(session: _Session, manager, schedule_id: str) -> None:
+    try:
+        await run_blocking(manager.shown, schedule_id)
+    except Exception:
+        logger.exception("companion: reminder %s was shown and couldn't be let go", schedule_id)
+        # Sent again at the next look, and the desk, which has shown it, says so again.
+        session.reminders.discard(schedule_id)
 
 
 def _turn_id_near_an_end(raw: str) -> str | None:
@@ -935,6 +984,7 @@ def _ask(session: _Session, turn: _Turn, text: str, source: MessageSource) -> tu
         result = ask_stuff(text, source, session.canonical_id,
                            progress_callback=progress_callback,
                            streaming_callback=streaming_callback,
+                           schedule_manager=getattr(session.ws.app.state, "schedule_manager", None),
                            thread_id=session.thread_id,
                            cancel_event=turn.cancel,
                            mood_callback=mood_callback,

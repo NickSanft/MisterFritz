@@ -1170,6 +1170,17 @@ class TestThePlanBeneathHisReply(unittest.TestCase):
                                    said=parts)[1], parts)
 
 
+def _a_tool():
+    from langchain_core.tools import tool
+
+    @tool
+    def x() -> str:
+        """x"""
+        return "x"
+
+    return x
+
+
 class TestAgentCache(unittest.TestCase):
     """Discord passes channel_id AND schedule_manager on every message, so the
     tool-carrying branch always ran and the cached fast path was dead on the
@@ -1221,6 +1232,36 @@ class TestAgentCache(unittest.TestCase):
         self._run("discord-1", 200, manager, builds)
         self.assertEqual(len(builds), 2,
                          "schedule_message is bound to the channel it posts in")
+
+    def test_the_desk_sets_its_own_and_the_web_chat_none(self):
+        """The web chat hands a manager with no channel too, and has nowhere
+        to show a reminder; the two are the same person, asked one after the
+        other. Discord's is as ever, at the desk's side or not."""
+        manager, offered = MagicMock(), []
+
+        def _fake_create_agent(model, tools=None, **kwargs):
+            offered.append({t.name: t.description for t in tools})
+            return _RecordingAgent()
+
+        def ask(**metadata):
+            cfg = {"metadata": {"user_id": "discord-1", "schedule_manager": manager, **metadata}}
+            with patch.object(mister_fritz, "create_agent", _fake_create_agent), \
+                    patch.object(mister_fritz, "_per_user_tools", lambda *a, **k: ({"x": (_a_tool(), "x")}, ())), \
+                    patch.object(mister_fritz, "search_memories_internal", side_effect=lambda *a, **k: "{}"), \
+                    patch.object(mister_fritz, "get_user_profile", side_effect=lambda *a, **k: {}):
+                executor(self._state(), config=cfg)
+
+        three = {"schedule_message", "list_my_schedules", "cancel_reminder"}
+        ask(surface="desk", private=True)
+        self.assertLessEqual(three, set(offered[-1]))
+        self.assertIn("shows on the user's desktop", offered[-1]["schedule_message"])
+        ask(surface="web", private=True)
+        self.assertEqual(len(offered), 2, "built apart")
+        self.assertFalse(three & set(offered[-1]))
+        ask(surface="discord", channel_id=100)
+        self.assertIn("current Discord channel", offered[-1]["schedule_message"])
+        ask(surface="desk", private=True)
+        self.assertEqual(len(offered), 3, "the desk's is kept")
 
     def test_the_owners_tools_are_in_the_key(self):
         """A decision that changes the tools changes the key: the same

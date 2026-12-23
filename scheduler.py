@@ -22,6 +22,14 @@ take it, the Discord channel first (today's path, so nothing changes with no
 desk connected), then every desktop app connected as the schedule's owner
 (companion_api, a `reminder` frame), including one that connected while the
 turn ran. A reminder with nowhere to go when it fires is not run.
+
+A reminder set at the desk (plan 22) is another thing: words Fritz wrote as
+he set it, shown on the owner's desks as he wrote them, with no turn when it
+fires, so it is on time whatever the model is doing. It needs no Discord. It
+is kept in a row of its own until a desk has shown it: one that falls due
+while the brain is off, the PC asleep or no desk connected, or that a desk
+was closed with before it could show it, comes once it can, and says when it
+was for.
 """
 import asyncio
 import functools
@@ -29,7 +37,7 @@ import logging
 import re
 import sqlite3
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional, Protocol
 
 import discord
@@ -50,8 +58,24 @@ _INTERVAL_RE = re.compile(r'^(\d+)([mhd])$')
 _DISCORD_MAX_CHARS = 2000
 
 
+# The channel of a reminder set at the desk, which has none: no Discord id is 0.
+THE_DESK = 0
+# Its schedule: this, then the moment it is for (ISO 8601, UTC).
+_ONCE = "once "
+# How often it looks for a desk it hasn't been sent to, until one has shown it.
+DESK_LOOK_S = 15
+# Shown this long after its moment, it says when that was.
+LATE_AFTER = timedelta(minutes=2)
+
+# How long the scheduler waits, at most, before it looks at the clock.
+CLOCK_LOOK_S = 30
+
+
 def is_cron(schedule_expr: str) -> bool:
     return len(schedule_expr.strip().split()) == 5
+
+
+_HOSTS_ZONE = "the host's zone"
 
 
 @functools.lru_cache(maxsize=64)
@@ -73,12 +97,94 @@ def zone_of(schedule: dict) -> str | None:
     if not is_cron(schedule["schedule"]):
         return None
     zone = schedule.get("timezone")
-    return zone if zone and zone_loads(zone) else "the host's zone"
+    return zone if zone and zone_loads(zone) else _HOSTS_ZONE
+
+
+def due(schedule_expr: str) -> datetime | None:
+    """The moment a reminder set at the desk is for; None for a schedule that
+    repeats, or one that can't be read."""
+    if not schedule_expr.startswith(_ONCE):
+        return None
+    try:
+        at = datetime.fromisoformat(schedule_expr[len(_ONCE):])
+    except ValueError:
+        return None
+    return at if at.tzinfo else None
+
+
+def moment(at: datetime, zone: str | None) -> str:
+    """`at` as people read it: "Thursday 24 December at 09:00 (Europe/Paris)",
+    with its year when that isn't this one."""
+    known = zone if zone and zone_loads(zone) else None
+    there = _there(at, known)
+    year = "" if there.year == _there(datetime.now(timezone.utc), known).year else f" {there.year}"
+    return f"{there:%A} {there.day} {there:%B}{year} at {there:%H:%M} ({known or _HOSTS_ZONE})"
+
+
+def _there(at: datetime, zone: str | None) -> datetime:
+    """`at` by the clocks of `zone`, or of the host if it isn't known."""
+    from zoneinfo import ZoneInfo
+    return at.astimezone(ZoneInfo(zone) if zone and zone_loads(zone) else None)
+
+
+_DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_CLOCKS = ("%H:%M", "%H:%M:%S", "%I:%M %p", "%I:%M%p", "%I %p", "%I%p")
+_AT_RE = re.compile(r"(?:(?:on +)?(\d{4}-\d\d-\d\d|(?!at\b)[a-z]+)(?:t|,? +))?(?:at +)?(\d.*)")
+
+
+def next_time(at: str, now: datetime | None = None) -> datetime:
+    """The next time it is `at` in SCHEDULE_TIMEZONE: "15:00" or "3:00 PM",
+    after a day if it isn't the next one ("tomorrow", "friday",
+    "2026-12-24"). Worked out here, not by the model, which gets it wrong.
+
+    Raises ValueError for one that can't be read, or that has passed."""
+    now = _there(now or datetime.now(timezone.utc), fritz_utils.SCHEDULE_TIMEZONE)
+    read = _AT_RE.fullmatch(at.strip().lower())
+    day, clock = read.groups() if read else (None, "")
+    for shape in _CLOCKS:
+        try:
+            clock = datetime.strptime(clock, shape).time()
+            break
+        except ValueError:
+            continue
+    else:
+        raise ValueError(f"I can't read {at!r} as a time: \"15:00\", \"tomorrow 09:00\", \"friday 09:00\" or "
+                         "\"2026-12-24 09:00\"")
+    today = now.date()
+    if day in (None, "today", "tonight"):
+        days = [today] if day else [today, today + timedelta(days=1)]
+    elif day == "tomorrow":
+        days = [today + timedelta(days=1)]
+    elif day in _DAYS:
+        first = today + timedelta(days=(_DAYS.index(day) - today.weekday()) % 7)
+        days = [first, first + timedelta(days=7)]
+    else:
+        try:
+            days = [date.fromisoformat(day)]
+        except ValueError:
+            raise ValueError(f"I don't know the day {day!r}: \"tomorrow\", a day of the week, or \"2026-12-24\"") from None
+    for on in days:
+        # Twice on the night the clocks go back: the second may be to come.
+        for fold in (0, 1):
+            found = datetime.combine(on, clock.replace(fold=fold), tzinfo=now.tzinfo).astimezone(timezone.utc)
+            if found > now:
+                return found
+    raise ValueError(f"{moment(found, fritz_utils.SCHEDULE_TIMEZONE)} has passed")
+
+
+def as_kept(schedule: dict) -> str:
+    """A schedule's own words for when it runs, as it was typed: or, for a
+    reminder set at the desk, which was never typed, as `when` says it."""
+    return schedule["schedule"] if due(schedule["schedule"]) is None else when(schedule)
 
 
 def when(schedule: dict) -> str:
     """A schedule's "every …" as people read it: a cron with its zone (its
-    hours mean nothing without one), an interval as it is."""
+    hours mean nothing without one), an interval as it is. A reminder set at
+    the desk is "once, …"."""
+    at = due(schedule["schedule"])
+    if at is not None:
+        return f"once, {moment(at, schedule.get('timezone'))}"
     every = f"every `{schedule['schedule']}`"
     zone = zone_of(schedule)
     return every if zone is None else f"{every} ({zone})"
@@ -166,12 +272,25 @@ class CompanionSink:
         return companion_api.deliver_reminder(identity, text, schedule_id) > 0
 
 
-class ScheduleManager:
-    """Manages persistent scheduled tasks that invoke Fritz and post results to Discord."""
+class _Scheduler(AsyncIOScheduler):
+    """APScheduler's, which looks at the clock every CLOCK_LOOK_S at least.
+    It waits out the time to the next job in one go, and Windows doesn't
+    count the time a PC sleeps in such a wait: a job due in an hour, on a PC
+    that then slept for three, came three hours late."""
 
-    def __init__(self, bot: discord.Client):
+    def _start_timer(self, wait_seconds):
+        super()._start_timer(None if wait_seconds is None else min(wait_seconds, CLOCK_LOOK_S))
+
+
+class ScheduleManager:
+    """Manages persistent scheduled tasks that invoke Fritz and post results
+    to Discord, and the reminders set at the desk. `bot` is None without
+    Discord (main_local)."""
+
+    def __init__(self, bot: discord.Client | None):
         self.bot = bot
-        self.scheduler = AsyncIOScheduler()
+        self.scheduler = _Scheduler()
+        self._started = False
         self._init_db()
 
     def _init_db(self):
@@ -295,6 +414,72 @@ class ScheduleManager:
                 logger.exception("Schedule %s: the %s sink failed to deliver", schedule_id, sink.name)
         logger.info("Schedule %s delivered to %s", schedule_id, ", ".join(delivered) or "nowhere")
 
+    def remind(self, user_id: str, at: datetime, words: str) -> str:
+        """Keep `words` to show on `user_id`'s desks at `at`, as they are.
+        Returns the reminder's id."""
+        schedule_id = str(uuid.uuid4())[:8]
+        expr = _ONCE + at.astimezone(timezone.utc).isoformat(timespec="seconds")
+        with sqlite3.connect(SCHEDULE_DB) as conn:
+            conn.execute(
+                "INSERT INTO schedules (id, user_id, channel_id, guild_id, prompt, schedule_expr, "
+                "description, created_at, timezone) VALUES (?,?,?,NULL,?,?,NULL,?,?)",
+                (schedule_id, user_id, THE_DESK, words, expr,
+                 datetime.now(timezone.utc).isoformat(), fritz_utils.SCHEDULE_TIMEZONE),
+            )
+            conn.commit()
+        self._book_reminder(schedule_id, user_id, at, words)
+        logger.info("Reminder %s for %s at the desk: %s", schedule_id, user_id, expr)
+        return schedule_id
+
+    def _book_reminder(self, schedule_id: str, user_id: str, at: datetime, words: str) -> None:
+        """However late it is by when it can be run: a job is dropped a
+        second past its moment otherwise."""
+        self.scheduler.add_job(
+            self._remind,
+            trigger=DateTrigger(run_date=at),
+            args=[schedule_id, user_id, THE_DESK, words],
+            id=schedule_id,
+            misfire_grace_time=None,
+            replace_existing=True,
+        )
+
+    async def _remind(self, schedule_id: str, user_id: str, channel_id: int, words: str) -> None:
+        """See that a reminder set at the desk is shown: send it to each desk
+        there is, and to each that comes, until its row has gone. The desk
+        that shows it takes that away (`shown`), as cancelling or forgetting
+        it does; and this does, for a desk that never says."""
+        import companion_api
+        identity, waits, sent = resolve_identity(user_id), False, False
+        while True:
+            try:
+                with sqlite3.connect(SCHEDULE_DB) as conn:
+                    row = conn.execute("SELECT schedule_expr, timezone FROM schedules WHERE id = ?",
+                                       (schedule_id,)).fetchone()
+                if row is None:
+                    return
+                at, text = due(row[0]), words
+                if at is not None and datetime.now(timezone.utc) - at >= LATE_AFTER:
+                    text = f"{words}\n\n(This was for {moment(at, row[1])}.)"
+                # Kept over a try that fails after it: sent is sent.
+                sent = sent or companion_api.show_reminder(identity, text, schedule_id)
+                if sent:
+                    self.shown(schedule_id)
+                    return
+                if not waits and not companion_api.desks_of(identity):
+                    logger.info("Reminder %s is due and no desk of %s is connected: it waits for one",
+                                schedule_id, identity)
+                    waits = True
+            except Exception:
+                logger.exception("Reminder %s could not be shown; trying again", schedule_id)
+            await asyncio.sleep(DESK_LOOK_S)
+
+    def shown(self, schedule_id: str) -> None:
+        """A reminder set at the desk has been shown: it is kept no longer."""
+        with sqlite3.connect(SCHEDULE_DB) as conn:
+            conn.execute("DELETE FROM schedules WHERE id = ? AND channel_id = ?", (schedule_id, THE_DESK))
+            conn.commit()
+        logger.info("Reminder %s shown at the desk", schedule_id)
+
     def add_schedule(
         self,
         user_id: str,
@@ -314,7 +499,7 @@ class ScheduleManager:
 
         with sqlite3.connect(SCHEDULE_DB) as conn:
             (existing,) = conn.execute(
-                "SELECT COUNT(*) FROM schedules WHERE user_id = ?", (user_id,),
+                "SELECT COUNT(*) FROM schedules WHERE user_id = ? AND channel_id != ?", (user_id, THE_DESK),
             ).fetchone()
             if existing >= MAX_SCHEDULES_PER_USER:
                 raise ValueError(
@@ -342,7 +527,7 @@ class ScheduleManager:
         return schedule_id
 
     def remove_schedule(self, schedule_id: str, user_id: str) -> bool:
-        """Remove a schedule by ID. Returns False if not found."""
+        """Remove a schedule, or a reminder, by ID. Returns False if not found."""
         with sqlite3.connect(SCHEDULE_DB) as conn:
             row = conn.execute(
                 "SELECT user_id FROM schedules WHERE id = ?", (schedule_id,)
@@ -506,8 +691,12 @@ class ScheduleManager:
         logger.info("One-shot task %s for %s in %dm", schedule_id, user_id, delay_minutes)
         return schedule_id
 
-    def start(self):
-        """Start the scheduler and restore all persisted schedules from SQLite."""
+    def start(self, desk_only: bool = False):
+        """Start the scheduler and restore all persisted schedules from SQLite.
+
+        `desk_only` restores the reminders set at the desk alone, which need
+        no Discord: main_discord's, before it has logged in. Called again
+        without it, the rest."""
         with sqlite3.connect(SCHEDULE_DB) as conn:
             rows = conn.execute(
                 "SELECT id, user_id, channel_id, prompt, schedule_expr, timezone FROM schedules"
@@ -516,6 +705,15 @@ class ScheduleManager:
         restored = 0
         for schedule_id, user_id, channel_id, prompt, schedule_expr, zone in rows:
             try:
+                at = due(schedule_expr)
+                if at is not None:
+                    if not self._started:
+                        # One whose moment has passed runs at once.
+                        self._book_reminder(schedule_id, user_id, at, prompt)
+                        restored += 1
+                    continue
+                if desk_only:
+                    continue
                 # A cron made in a zone this host doesn't know (made on
                 # another host, say) fires in the host's, rather than never
                 # again. An interval has no zone to miss; a bad expression is
@@ -536,6 +734,10 @@ class ScheduleManager:
             except Exception as e:
                 logger.warning("Could not restore schedule %s: %s", schedule_id, e)
 
+        if self._started:
+            logger.info("Scheduler: %d job(s) restored", restored)
+            return
+
         # Internal daily job to keep the WAL file from growing unbounded.
         # Runs at 03:00 UTC. The job ID prefix `_internal_` is excluded from
         # any future user-facing schedule listings if we add filtering there.
@@ -550,6 +752,7 @@ class ScheduleManager:
             logger.warning("Could not register WAL checkpoint job: %s", e)
 
         self.scheduler.start()
+        self._started = True
         logger.info("Scheduler started, %d job(s) restored", restored)
 
     def _wal_checkpoint(self) -> None:

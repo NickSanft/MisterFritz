@@ -20,10 +20,11 @@ What runs, compared with main_discord:
 
 - The brain is loaded at startup, as main_discord loads it at import, so a
   configuration it cannot start with fails here and not on the first message.
-- The scheduler does NOT run (plan 14, Q8, left as it is when PR 14 gave
-  reminders a way to the desk). A ScheduleManager is still built, and never
-  started, because the admin panel's Forget, export, /users and /schedules
-  reach the stored schedules through it.
+- The scheduler runs (plan 22; it didn't before, plan 14's Q8), on a loop of
+  its own, as there is no bot's to run it on. A reminder set at the desk
+  shows there. A schedule made on Discord, on a brain that has since been run
+  without it, goes to the desks connected as its owner, and to nobody when
+  there is none: there is no channel to post it in.
 - The relay's retention purge does run, at startup and hourly. The relay is a
   Discord feature, but its retention is a privacy promise about message bodies
   stored in plaintext, and it must not lapse because Discord is not running.
@@ -151,6 +152,29 @@ def _start_relay_retention(flag: _StopFlag) -> threading.Thread:
     return t
 
 
+def _start_schedules(flag: _StopFlag, schedules) -> threading.Thread:
+    """Run `schedules` (a ScheduleManager) until asked to stop: APScheduler
+    needs an event loop, which main_discord's is the bot's. A daemon: what is
+    due as he stops is kept, and comes when he is started again."""
+    import asyncio
+
+    async def _run() -> None:
+        schedules.start()
+        while flag.requested is None:
+            await asyncio.sleep(_STOP_POLL_S)
+        schedules.stop()
+
+    def _thread() -> None:
+        try:
+            asyncio.run(_run())
+        except Exception:
+            logger.exception("The scheduler stopped: no reminder comes until this is started again")
+
+    t = threading.Thread(target=_thread, name="schedules", daemon=True)
+    t.start()
+    return t
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if args:
@@ -230,7 +254,8 @@ def main(argv: list[str] | None = None) -> int:
     gw2_items.start()
     gw2_achievements.start()
 
-    # Built for its store, never started: see the module docstring.
+    # The panel reads its store, and a desk sets its reminders in it. Started
+    # once the panel is up: one already due looks for a desk.
     from scheduler import ScheduleManager
     schedules = ScheduleManager(None)
 
@@ -243,6 +268,7 @@ def main(argv: list[str] | None = None) -> int:
 
     _install_stop_handlers(flag)
     _start_relay_retention(flag)
+    _start_schedules(flag, schedules)
     logger.info("Serving http://127.0.0.1:%d/ without Discord. Ctrl+C to stop.", port)
     return _serve_until_stopped(flag, admin_panel.panel_is_serving)
 

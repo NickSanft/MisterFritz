@@ -1821,7 +1821,8 @@ class TestReminders(CompanionTest):
         self.assertEqual(sent, [2])
         self.assertEqual(crossed, ["Reminder", "Reminder"])
         for ws in (a, b):
-            self.assertEqual(receive(ws), {"type": "reminder", "schedule_id": "3f9c2a1b", "text": "Time for tea, sir."})
+            self.assertEqual(receive(ws), {"type": "reminder", "schedule_id": "3f9c2a1b", "text": "Time for tea, sir.",
+                                           "once": False})
         other.send_json({"type": "ping", "t": 1})
         self.assertEqual(receive(other)["type"], "pong", "nothing came to another identity's desk first")
 
@@ -1831,8 +1832,95 @@ class TestReminders(CompanionTest):
         self.assertEqual(welcome["identity"], "discord-1")
         self.assertEqual(companion_api.desks_of("discord-1"), 1)
         self.assertEqual(companion_api.deliver_reminder("discord-1", "Tea, sir.", "3f9c2a1b"), 1)
-        self.assertEqual(receive(ws), {"type": "reminder", "schedule_id": "3f9c2a1b", "text": "Tea, sir."})
+        self.assertEqual(receive(ws), {"type": "reminder", "schedule_id": "3f9c2a1b", "text": "Tea, sir.", "once": False})
         self.assertEqual(companion_api.desks_of("desktop-nick-pc"), 0, "known by whom it is linked to")
+
+    def test_one_set_at_the_desk_comes_to_it_with_no_discord(self):
+        """Plan 22, whole: a turn at the desk is handed the brain's manager,
+        its tool sets one, and it comes over the same socket, from the
+        scheduler main_local runs. The desk closes before it could show it:
+        the next connection is sent it again, and says it was shown, and
+        nothing of it is left after."""
+        import main_local
+        import scheduler
+        manager = scheduler.ScheduleManager(None)
+        flag = main_local._StopFlag()
+        self.stack.enter_context(patch.object(scheduler, "DESK_LOOK_S", 0.05))
+        client = self.client()
+        client.app.state.schedule_manager = manager
+
+        class Sets(FakeAskStuff):
+            def __call__(self, *args, schedule_manager=None, **kwargs):
+                self.sid = schedule_manager.remind(
+                    args[2], scheduler.datetime.now(scheduler.timezone.utc) + scheduler.timedelta(seconds=0.5),
+                    "Stretch your legs, sir.")
+                return super().__call__(*args, schedule_manager=schedule_manager, **kwargs)
+
+        asked = self.use(Sets(deltas=("Very good, sir.",)))
+        thread = main_local._start_schedules(flag, manager)
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(setattr, flag, "requested", "the test is over")
+        ws, _ = self.desk(client, tells_shown=True)
+        ws.send_json({"type": "say", "turn_id": "r1", "text": "Remind me to stretch"})
+        frames = []
+        while not frames or frames[-1]["type"] != "reminder":
+            frames.append(receive(ws))
+        due = {"type": "reminder", "schedule_id": asked.sid, "text": "Stretch your legs, sir.", "once": True}
+        self.assertEqual(frames[-1], due)
+        ws.close()
+        again, _ = self.desk(client, tells_shown=True)
+        self.assertEqual(receive(again), due)
+        time.sleep(0.3)   # looked at several times more: kept, and not sent twice
+        self.assertEqual(len(manager.list_schedules("desktop-nick-pc")), 1)
+        again.send_json({"type": "ping", "t": 1})
+        self.assertEqual(receive(again)["type"], "pong")
+        again.send_json({"type": "shown", "schedule_id": asked.sid})
+        self.assertIs(asked.calls[0]["schedule_manager"], manager)
+        self.assertIsNone(asked.calls[0]["channel_id"])
+        self.assertTrue(wait_for(lambda: manager.list_schedules("desktop-nick-pc") == []))
+
+    def test_one_of_the_desks_goes_once_to_each_connection(self):
+        """To a desk that tells and to an older one, whose having been sent it
+        is all there is to go by."""
+        client = self.client(COMPANION_MAX_CLIENTS=3)
+        tells, _ = self.desk(client, tells_shown=True)
+        show = lambda: companion_api.show_reminder("desktop-nick-pc", "Tea.", "3f9c2a1b")   # noqa: E731
+        self.assertIs(show(), False)
+        self.assertIs(show(), False)
+        older, _ = self.desk(client)
+        other, _ = self.desk(client, client={"id": "other-pc", "name": "Other", "caps": ["text"]})
+        self.assertIs(show(), True)
+        for ws, once in ((tells, True), (older, False)):
+            self.assertEqual(receive(ws), {"type": "reminder", "schedule_id": "3f9c2a1b", "text": "Tea.", "once": once})
+        for ws in (tells, older, other):
+            ws.send_json({"type": "ping", "t": 1})
+            self.assertEqual(receive(ws)["type"], "pong", "one each, and none to another's desk")
+
+    def test_none_is_sent_before_the_welcome(self):
+        """A desk takes no frame before it, and would never be sent it again."""
+        ws, _ = self.desk(tells_shown=True)
+        session = next(iter(companion_api._SESSIONS))
+        self.assertTrue(session.welcomed)
+        session.welcomed = False
+        self.assertIs(companion_api.show_reminder("desktop-nick-pc", "Tea.", "3f9c2a1b"), False)
+        self.assertEqual(session.reminders, set())
+
+    def test_shown_lets_go_of_its_own_alone_and_a_failure_is_asked_again(self):
+        manager = MagicMock()
+        client = self.client()
+        client.app.state.schedule_manager = manager
+        ws, _ = self.desk(client, tells_shown=True)
+        ws.send_json({"type": "shown", "schedule_id": "another1"})
+        companion_api.show_reminder("desktop-nick-pc", "Tea.", "3f9c2a1b")
+        receive(ws)
+        manager.shown.side_effect = RuntimeError("database is locked")
+        with self.assertLogs(companion_api.logger, "ERROR"):
+            ws.send_json({"type": "shown", "schedule_id": "3f9c2a1b"})
+            session = next(iter(companion_api._SESSIONS))
+            self.assertTrue(wait_for(lambda: not session.reminders))
+        manager.shown.assert_called_once_with("3f9c2a1b")
+        companion_api.show_reminder("desktop-nick-pc", "Tea.", "3f9c2a1b")
+        self.assertEqual(receive(ws)["schedule_id"], "3f9c2a1b", "sent again, to be told again")
 
     def test_none_connected_none_sent(self):
         self.assertEqual(companion_api.deliver_reminder("desktop-nick-pc", "x", "3f9c2a1b"), 0)

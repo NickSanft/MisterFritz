@@ -53,6 +53,7 @@ export interface Hello {
   protocol?: number;
   token: string;
   client: ClientInfo;
+  tells_shown?: boolean;
 }
 
 export interface Say {
@@ -84,6 +85,15 @@ export interface Cancel {
 export interface Subscribe {
   type: "subscribe";
   widgets: string[];
+}
+
+/**
+ * A `once` reminder has been up in his bubble long enough to be read
+ * (plan 22), so the brain need keep it no longer.
+ */
+export interface Shown {
+  type: "shown";
+  schedule_id: string;
 }
 
 /**
@@ -236,12 +246,14 @@ export interface Fed {
  * A schedule of this desk's identity has fired (PR 14): its 8-character
  * id (the one /schedule list shows, or the one Fritz gave for a one-shot
  * reminder) and what Fritz said, also posted to its Discord channel when it
- * has one.
+ * has one. `once` is one set at the desk (plan 22), kept until the desk
+ * answers `shown`: until then it is sent again on each new connection.
  */
 export interface Reminder {
   type: "reminder";
   schedule_id: string;
   text: string;
+  once?: boolean;
 }
 
 /**
@@ -399,7 +411,7 @@ export const WIDGET_NAMES = [
   "inbox",
 ] as const satisfies readonly (keyof WidgetPayloads)[];
 
-export type ClientFrame = Hello | Say | AudioEnd | Cancel | Subscribe | Gw2 | Ping | Pong;
+export type ClientFrame = Hello | Say | AudioEnd | Cancel | Subscribe | Shown | Gw2 | Ping | Pong;
 export type ServerFrame = Welcome | State | Stt | Token | MoodFrame | Progress | Speech | Speak | Done | ErrorFrame | Widget | Fed | Reminder | Gw2Said | Ping | Pong;
 
 /** Every `type` the server sends. */
@@ -453,7 +465,7 @@ const SERVER_CHECKS: ReadonlyMap<string, Check> = new Map<string, Check>([
   ["error", shape({ type: oneOf(["error"]), turn_id: orNull(str), code: oneOf(ERROR_CODE_VALUES), text: str })],
   ["widget", shape({ type: oneOf(["widget"]), name: str, payload: isObj, ttl_s: int })],
   ["fed", shape({ type: oneOf(["fed"]), widgets: listOf(str) })],
-  ["reminder", shape({ type: oneOf(["reminder"]), schedule_id: str, text: str })],
+  ["reminder", shape({ type: oneOf(["reminder"]), schedule_id: str, text: str, once: orMissing(bool) })],
   ["gw2_said", shape({ type: oneOf(["gw2_said"]), ask_id: str, text: str, enabled: bool, held: orNull(bool) })],
   ["ping", shape({ type: oneOf(["ping"]), t: int })],
   ["pong", shape({ type: oneOf(["pong"]), t: int })],

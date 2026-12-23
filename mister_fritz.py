@@ -44,6 +44,7 @@ from agent_tools import (
     get_current_time_internal,
     get_user_profile,
     make_cancel_reminder_tool,
+    make_desk_reminder_tool,
     make_desk_note_tool,
     make_list_schedules_tool,
     make_relay_tool,
@@ -1463,14 +1464,23 @@ def executor(state: EnhancedState, config: RunnableConfig):
     cancel_event = metadata.get("cancel_event")
 
     extra_tools: dict = {}
-    if channel_id is not None and schedule_manager is not None:
-        extra_tools["schedule_message"] = (
-            make_schedule_message_tool(user_id, channel_id, schedule_manager),
-            "Schedule a one-time message to be sent in the current channel after N minutes.",
-        )
+    # A desk has no channel: a reminder set there shows there (plan 22). The
+    # web chat hands a schedule_manager too, and has nowhere to show one.
+    at_the_desk = metadata.get("surface") == "desk"
+    if schedule_manager is not None and (channel_id is not None or at_the_desk):
+        if at_the_desk:
+            extra_tools["schedule_message"] = (
+                make_desk_reminder_tool(user_id, schedule_manager),
+                "Set a one-time reminder that shows on the user's desktop, in N minutes or at a time they name.",
+            )
+        else:
+            extra_tools["schedule_message"] = (
+                make_schedule_message_tool(user_id, channel_id, schedule_manager),
+                "Schedule a one-time message to be sent in the current channel after N minutes.",
+            )
         extra_tools["list_my_schedules"] = (
             make_list_schedules_tool(user_id, schedule_manager),
-            "List the user's active recurring scheduled tasks.",
+            "List the user's recurring scheduled tasks, and the reminders set at their desk.",
         )
         extra_tools["cancel_reminder"] = (
             make_cancel_reminder_tool(user_id, schedule_manager),
@@ -1510,8 +1520,10 @@ def executor(state: EnhancedState, config: RunnableConfig):
         # (the owner, say) is never served a tool set built before it. And
         # the relay tool's account and server (plan 12): user_id is resolved,
         # so two accounts linked to one person share it, and a channel id
-        # says nothing of a DM's server.
-        cache_key = (include_file_tools, channel_id, user_id, id(schedule_manager), decided, relay_key)
+        # says nothing of a DM's server. And whether it is the desk: the web
+        # chat has no channel either, and none of these tools.
+        cache_key = (include_file_tools, channel_id, user_id, id(schedule_manager), decided, relay_key,
+                     at_the_desk)
         with _AGENT_CACHE_LOCK:
             cached = _AGENT_CACHE.get(cache_key)
         if cached is None:

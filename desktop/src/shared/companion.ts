@@ -49,6 +49,7 @@ import {
   type Ping,
   type Pong,
   type Say,
+  type Shown,
   type Subscribe,
   type ServerFrame,
 } from "./protocol";
@@ -161,6 +162,8 @@ export function closeReason(code: number): { reason: Exclude<Reason, null>; retr
 // the generated fixtures.
 export const helloFrame = (c: CompanionConfig): Hello => ({
   type: "hello",
+  // A reminder set here is his brain's to keep until it hears it was shown.
+  tells_shown: true,
   protocol: PROTOCOL_VERSION,
   token: c.token,
   client: { id: c.client.id, name: c.client.name, caps: c.speaks === true ? [...CAPS, SPEAKS] : [...CAPS] },
@@ -168,6 +171,8 @@ export const helloFrame = (c: CompanionConfig): Hello => ({
 export const sayFrame = (turnId: string, text: string): Say => ({ type: "say", turn_id: turnId, text });
 export const cancelFrame = (turnId: string): Cancel => ({ type: "cancel", turn_id: turnId });
 export const audioEndFrame = (turnId: string): AudioEnd => ({ type: "audio_end", turn_id: turnId, ...AUDIO_FORMAT });
+export const shownFrame = (scheduleId: string): Shown => ({ type: "shown", schedule_id: scheduleId });
+
 export const subscribeFrame = (widgets: readonly string[]): Subscribe => ({ type: "subscribe", widgets: [...widgets] });
 export const pingFrame = (t: number): Ping => ({ type: "ping", t });
 export const pongFrame = (t: number): Pong => ({ type: "pong", t });
@@ -358,6 +363,13 @@ export class CompanionClient {
   subscribe(widgets: readonly string[]): boolean {
     if (!this.online() || !this.current.serverCaps.includes("widgets")) return false;
     return this.send(subscribeFrame(widgets));
+  }
+
+  /** Tell the brain the reminder `scheduleId`, one it sent as `once`, has
+   * been read. Lost with the link, it is asked for again: the brain sends the
+   * reminder to the next connection. */
+  shown(scheduleId: string): void {
+    if (this.online()) this.send(shownFrame(scheduleId));
   }
 
   /** Settings › About you: ask the brain to register the GW2 `key` (register

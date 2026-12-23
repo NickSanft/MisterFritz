@@ -46,6 +46,11 @@ Where this differs from the plan's sketch, and why:
   the desk can tell which request it was; a brain older than G8 refuses
   it with no id, and a desk takes that, or no answer, as "no Guild Wars 2
   form here".
+- A reminder set at the desk is kept by the brain until it has been shown
+  (plan 22), and a desk may hold one back for hours, so it says `shown` once
+  one has been up. Each side tells the other it can by a field an older one
+  lets be, not a cap, which it would refuse: a hello's tells_shown, and a
+  reminder's once, without which a desk sends nothing.
 
 Most models are declared ahead of the server code that sends or reads them,
 so the generated types are whole from the start. Which frames the server
@@ -105,6 +110,7 @@ class Hello(BaseModel):
     protocol: int = PROTOCOL_VERSION
     token: str
     client: ClientInfo
+    tells_shown: bool = False             # it will answer a `once` reminder with `shown`
 
 
 class Say(BaseModel):
@@ -132,6 +138,13 @@ class Subscribe(BaseModel):
     none stops the feed. A name the server doesn't feed is let be."""
     type: Literal["subscribe"] = "subscribe"
     widgets: list[str] = Field(max_length=WIDGETS_MAX)
+
+
+class Shown(BaseModel):
+    """A `once` reminder has been up in his bubble long enough to be read
+    (plan 22), so the brain need keep it no longer."""
+    type: Literal["shown"] = "shown"
+    schedule_id: str = Field(max_length=64)
 
 
 class Gw2(BaseModel):
@@ -398,13 +411,15 @@ class Reminder(BaseModel):
     """A schedule of this desk's identity has fired (PR 14): its 8-character
     id (the one /schedule list shows, or the one Fritz gave for a one-shot
     reminder) and what Fritz said, also posted to its Discord channel when it
-    has one."""
+    has one. `once` is one set at the desk (plan 22), kept until the desk
+    answers `shown`: until then it is sent again on each new connection."""
     type: Literal["reminder"] = "reminder"
     schedule_id: str
     text: str
+    once: bool = False
 
 
-ClientFrame = Annotated[Union[Hello, Say, AudioEnd, Cancel, Subscribe, Gw2, Ping, Pong],
+ClientFrame = Annotated[Union[Hello, Say, AudioEnd, Cancel, Subscribe, Shown, Gw2, Ping, Pong],
                         Field(discriminator="type")]
 ServerFrame = Annotated[Union[Welcome, State, Stt, Token, Mood, Progress, Speech, Speak, Done,
                               Error, Widget, Fed, Reminder, Gw2Said, Ping, Pong],
@@ -428,7 +443,7 @@ class BadFrame(ValueError):
         self.turn_id = turn_id
 
 
-def parse_client_frame(raw: str | bytes) -> Hello | Say | AudioEnd | Cancel | Subscribe | Gw2 | Ping | Pong:
+def parse_client_frame(raw: str | bytes) -> Hello | Say | AudioEnd | Cancel | Subscribe | Shown | Gw2 | Ping | Pong:
     """One client frame from its JSON, or BadFrame."""
     try:
         return _CLIENT_FRAME.validate_json(raw)

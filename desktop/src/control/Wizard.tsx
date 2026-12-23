@@ -52,7 +52,7 @@ import {
 const INTROS: Record<WizardStep, string> = {
   brain: "Paste his brain's access code, and he connects. Then try him with a question.",
   models: "He thinks with models that Ollama runs, on this PC unless you have pointed him at another, and not with a company's. They are large: go on with the rest while they come.",
-  discord: "If you want him to be. With a bot of his own he answers on Discord too. Without one he is on your desktop alone, and his recurring schedules don't run.",
+  discord: "If you want him to be. With a bot of his own he answers on Discord too. Without one he is on your desktop alone, and can still remind you of things there.",
   you: "Each is kept as you choose it, and he starts again with it, which takes a few seconds. Settings › About you has these too.",
   gw2: "With a key you make, he looks at your account when you ask about it. You can also give him one later, in Settings › About you.",
   look: "He has a body of his own. These colours are his and this window's, and change as you pick. A model of yours can take his body's place.",

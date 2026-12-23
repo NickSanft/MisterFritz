@@ -826,6 +826,15 @@ class TestSchedulesPage(unittest.TestCase):
         self.assertIn("bob", r.text)
         self.assertIn("morning", r.text)
 
+    def test_a_reminder_set_at_the_desk_says_when_it_is(self):
+        manager = MagicMock()
+        manager.list_all_schedules.return_value = [
+            {"id": "s1", "user_id": "alice", "prompt": "Tea.", "schedule": "once 2006-12-24T08:00:00+00:00",
+             "description": "", "created": "now", "timezone": "Europe/Paris"}]
+        said = _build_client(schedule_manager=manager).get("/schedules", headers=_auth_header()).text
+        self.assertIn("<code>once, Sunday 24 December 2006 at 09:00 (Europe/Paris)</code>", said)
+        self.assertNotIn("T08:00", said)
+
     def test_a_crons_zone_is_shown_and_an_intervals_isnt(self):
         """Plan 14 PR 14: each schedule keeps the zone it was made in."""
         manager = MagicMock()

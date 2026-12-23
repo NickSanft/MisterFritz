@@ -88,7 +88,7 @@ export function HisDiscord(props: { setup: SetupStore; brain: BrainProps }): JSX
     <Section
       id="discord"
       line="Where else he answers"
-      desc="With a bot of his own he answers on Discord too. Without one he is on your desktop alone, and his recurring schedules don't run."
+      desc="With a bot of his own he answers on Discord too. Without one he is on your desktop alone, and can still remind you of things there."
       more={
         <Show when={open()}>
           <Discord setup={props.setup} brain={props.brain} />

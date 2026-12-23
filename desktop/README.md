@@ -192,8 +192,12 @@ class and process id, never its title. While his window moves to the card
 and back it is cloaked (Windows still composes it, but never shows it), so
 nothing of him flashes at the card before he is there.
 
-A reminder that fires while the desk is connected shows in his bubble too, as
-well as wherever else it goes, with a look at his watch. He never says it
+Ask him to remind you of something and it shows in his bubble when the time
+comes, with Discord or without; one that falls due while the PC sleeps or he is
+closed comes when he is back, and says when it was for (the root README's
+[Reminders at the desk](../README.md#reminders-at-the-desk)). A reminder made on
+Discord shows here too, as well as in its channel, while the desk is connected.
+Each comes with a look at his watch. He never says it
 aloud, so it stays up for half a minute (a minute and a half at *His words
 stay: Longer*, until you clear it at *Until I clear them*). It waits for the
 answer he is giving, and for that to have been up long enough to read, but
@@ -228,9 +232,10 @@ reminder already up as it begins goes in its own time. An hour goes by the
 PC's clock, whether he is running or not (put back to well before it began,
 the clock ends it); both are kept in `quiet` in `settings.json`, and only
 the tray and his menu set them. The reminders that wait are not: he writes
-none of them to disk, so those still waiting when he is quit, updated or the
-PC is shut down are gone from the desk, though each also came to the channel
-it was set in.
+none of them to disk. One you asked for here is his brain's to keep until his
+bubble has shown it, so if he is quit, updated or the PC is shut down with it
+still waiting, it comes when he is back. One made on Discord is gone from the
+desk then, though it also came to the channel it was set in.
 
 He keeps quiet by himself while Windows says you are busy: the app in front
 is fullscreen, on any monitor, you are presenting, a Windows 11 focus session
@@ -655,9 +660,8 @@ called by the PC's name. To be yourself at the desk, copy the identity from
 that row into the brain's `IDENTITY_LINKS` (`desktop-nick-pc=discord-<your
 id>`) and restart the brain: the row then names your identity. The root
 README's [Desktop companion](../README.md#desktop-companion) section says what
-a link carries and what it doesn't (his memories of you do, and your reminders
-come to the desk; the conversation and files don't, and no reminder can be set
-there), and what an unlinked desk leaves behind, so link the desk before you
+a link carries and what it doesn't (his memories of you do, and the reminders
+you make on Discord come to the desk; the conversation and files don't), and what an unlinked desk leaves behind, so link the desk before you
 talk to him there.
 
 Settings › About you gives the brain your Guild Wars 2 API key, shows the

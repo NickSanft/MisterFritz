@@ -502,6 +502,18 @@ class TestWhatNeedsNoDiscord(OnReadyCase):
         main_discord.start_what_needs_no_discord()
         self.scheduler.start.assert_not_called()
 
+    async def test_the_desks_reminders_start_with_no_login(self):
+        """They need no channel, and a login that can't be had is waited for
+        for as long as the network is down (plan 22)."""
+        main_discord.start_the_desks_reminders()                # nothing built: nothing to start
+        main_discord.start_what_needs_no_discord()
+        main_discord.start_the_desks_reminders()
+        self.scheduler.start.assert_called_once_with(desk_only=True)
+        self.assertFalse(main_discord._schedules_started, "on_ready still starts the rest")
+        self.scheduler.start.side_effect = RuntimeError("the database is locked")
+        with self.assertLogs("main_discord", level="ERROR"):
+            main_discord.start_the_desks_reminders()            # and he logs in all the same
+
     async def test_on_ready_then_starts_the_schedules_the_panel_already_holds(self):
         main_discord.start_what_needs_no_discord()
         with self._loading_tts({"return_value": MagicMock()}):

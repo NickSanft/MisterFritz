@@ -44,7 +44,7 @@ def _build_db(path):
         c.execute("CREATE TABLE relay_messages (id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, "
                   "recipient_id TEXT NOT NULL, sender_account TEXT, recipient_account TEXT, body TEXT)")
         c.execute("CREATE TABLE store (namespace TEXT, key TEXT, value TEXT, PRIMARY KEY (namespace, key))")
-        c.execute("CREATE TABLE schedules (id TEXT PRIMARY KEY, user_id TEXT, prompt TEXT)")
+        c.execute("CREATE TABLE schedules (id TEXT PRIMARY KEY, user_id TEXT, channel_id INTEGER NOT NULL, prompt TEXT)")
         c.execute("CREATE TABLE workspaces (user_id TEXT PRIMARY KEY, path TEXT)")
         c.executemany("INSERT INTO checkpoints VALUES (?, '', ?, 'x')",
                       [(ALIAS, "c1"), (ALIAS, "c2"), (ALIAS + "#55", "c3"),
@@ -60,7 +60,9 @@ def _build_db(path):
                        ("m3", ALIAS, "discord-7", None, None),
                        ("m4", "discord-8", "discord-7", "discord-8", "discord-7")])
         c.executemany("INSERT INTO store VALUES (?, ?, 'v')", [(ALIAS, "a"), (ALIAS, "b"), (ALIAS, "c"), (PRIMARY, "b")])
-        c.executemany("INSERT INTO schedules VALUES (?, ?, 'p')", [("s1", ALIAS), ("s2", "discord-7")])
+        c.executemany("INSERT INTO schedules VALUES (?, ?, ?, 'p')",
+                      [("s1", ALIAS, 55), ("s2", "discord-7", 55), ("s3", ALIAS, 0), ("s4", "discord-7", 0),
+                       ("s5", ALIAS, 0)])
         c.execute("INSERT INTO workspaces VALUES (?, '/tmp/ws')", (ALIAS,))
 
 
@@ -182,7 +184,7 @@ class TestReportOnly(MergeCase):
         # The key the primary has too stays: two rows of three move.
         self.assertEqual((plan.store, plan.memories, plan.profile), (2, 2, "rename"))
         self.assertEqual((plan.gw2_alias, plan.gw2_primary, plan.gw2_same_account), ("usable", "none", None))
-        self.assertEqual((plan.schedules_left, plan.workspace_left), (1, True))
+        self.assertEqual((plan.reminders, plan.schedules_left, plan.workspace_left), (2, 1, True))
 
     def test_without_apply_nothing_is_written(self):
         self.remember(ALIAS, "likes tea")
@@ -320,7 +322,9 @@ class TestTheRest(MergeCase):
         self.merge()
         self.assertEqual(self.rows("SELECT namespace, key FROM store"),
                          [(ALIAS, "b"), (PRIMARY, "a"), (PRIMARY, "b"), (PRIMARY, "c")])
-        self.assertEqual(self.rows("SELECT user_id FROM schedules"), [(ALIAS,), ("discord-7",)])
+        # The reminders set at the desk go with them; what /schedule add made stays.
+        self.assertEqual(self.rows("SELECT id, user_id FROM schedules ORDER BY id"),
+                         [("s1", ALIAS), ("s2", "discord-7"), ("s3", PRIMARY), ("s4", "discord-7"), ("s5", PRIMARY)])
         self.assertEqual(self.rows("SELECT user_id FROM workspaces"), [(ALIAS,)])
 
     def test_a_run_stopped_after_the_databases_says_so_and_again_finishes_it(self):

@@ -428,7 +428,8 @@ companion.on("done", (frame) => {
   void keepPictures(frame.images).then((kept) => apply({ kind: "kept", turnId: frame.turn_id, kept }));
 });
 companion.on("reminder", (frame) => {
-  reminders.hear(frame.schedule_id, frame.text, quiet);
+  // One his brain sends again, not having heard that it was shown.
+  if (!reminders.hear(frame.schedule_id, frame.text, quiet, frame.once)) return;
   // Kept as it came, shown or not (R3).
   void said.send(reminderReport(frame.text));
 });
@@ -672,6 +673,7 @@ const loop = new PacedLoop((dt) => {
     stopTour("reminder");
     apply({ kind: "reminder", ...due });
   }
+  for (const id of reminders.read()) companion.shown(id);
   // His resting face when there is none.
   face.set(tour.mood ?? mood());
   face.tick(dt * 1000);

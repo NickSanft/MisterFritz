@@ -30,7 +30,7 @@ Someone with a Windows PC downloads one file from the repository's Releases page
 - What it reads is found beside its own code: templates, `skills`, `gw2_data`.
 - **The `.env` is the exception.** `load_dotenv()` looks beside `fritz_utils.py` and then in every folder above it, so an installed brain would look in the program folder, and take a stray `.env` from the person's home folder. A variable already in the environment wins over the file.
 - **The desk's link waits for Discord.** Under `main_discord.py` the panel, and `/companion` with it, starts in `on_ready`. With no network at sign-in, Discord's login fails and the process ends: no brain for the desk either, though everything else is local.
-- `main_local.py` runs with no Discord at all, but its schedules don't fire.
+- `main_local.py` runs with no Discord at all, but its schedules don't fire. (*Since 2026-12-22 they do: plan 22.*)
 - A hidden child process on Windows gets no Ctrl+C, so there is no clean way to stop either entry point from another program today.
 - The one-brain lock is on the memory store. Two brains with two stores and one Discord token don't see each other, and both would answer.
 

@@ -121,7 +121,8 @@ class TestWhatIsGenerated(unittest.TestCase):
         """A newer desk must not refuse an older brain's notices: without
         this it would lose each of them whole."""
         self.assertEqual(gen.ADDED, {("Progress", "act"), ("Progress", "card"), ("WeatherPayload", "place"),
-                                     ("AgendaPayload", "read_at"), ("InboxPayload", "read_at")},
+                                     ("AgendaPayload", "read_at"), ("InboxPayload", "read_at"),
+                                     ("Reminder", "once")},
                          "only these: each weakens the desk's check of its frame or payload")
         self.assertIn("  act?: string | null;", self.ts)
         self.assertIn("  card?: string | null;", self.ts)

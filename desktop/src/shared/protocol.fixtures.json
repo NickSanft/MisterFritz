@@ -329,6 +329,15 @@
         "frame": {
           "type": "reminder",
           "schedule_id": "3f9c2a1b",
+          "text": "Good evening, sir.",
+          "once": true
+        }
+      },
+      {
+        "why": "reminder from a server older than some of its fields",
+        "frame": {
+          "type": "reminder",
+          "schedule_id": "3f9c2a1b",
           "text": "Good evening, sir."
         }
       },
@@ -1667,7 +1676,8 @@
         "why": "reminder without schedule_id",
         "frame": {
           "type": "reminder",
-          "text": "Good evening, sir."
+          "text": "Good evening, sir.",
+          "once": true
         }
       },
       {
@@ -1675,7 +1685,8 @@
         "frame": {
           "type": "reminder",
           "schedule_id": null,
-          "text": "Good evening, sir."
+          "text": "Good evening, sir.",
+          "once": true
         }
       },
       {
@@ -1683,14 +1694,16 @@
         "frame": {
           "type": "reminder",
           "schedule_id": 1,
-          "text": "Good evening, sir."
+          "text": "Good evening, sir.",
+          "once": true
         }
       },
       {
         "why": "reminder without text",
         "frame": {
           "type": "reminder",
-          "schedule_id": "3f9c2a1b"
+          "schedule_id": "3f9c2a1b",
+          "once": true
         }
       },
       {
@@ -1698,7 +1711,8 @@
         "frame": {
           "type": "reminder",
           "schedule_id": "3f9c2a1b",
-          "text": null
+          "text": null,
+          "once": true
         }
       },
       {
@@ -1706,7 +1720,35 @@
         "frame": {
           "type": "reminder",
           "schedule_id": "3f9c2a1b",
-          "text": 1
+          "text": 1,
+          "once": true
+        }
+      },
+      {
+        "why": "reminder.once: null where null isn't allowed",
+        "frame": {
+          "type": "reminder",
+          "schedule_id": "3f9c2a1b",
+          "text": "Good evening, sir.",
+          "once": null
+        }
+      },
+      {
+        "why": "reminder.once: a string for a bool",
+        "frame": {
+          "type": "reminder",
+          "schedule_id": "3f9c2a1b",
+          "text": "Good evening, sir.",
+          "once": "true"
+        }
+      },
+      {
+        "why": "reminder.once: a number for a bool",
+        "frame": {
+          "type": "reminder",
+          "schedule_id": "3f9c2a1b",
+          "text": "Good evening, sir.",
+          "once": 1
         }
       },
       {
@@ -1998,7 +2040,8 @@
           "caps": [
             "text"
           ]
-        }
+        },
+        "tells_shown": true
       },
       "say": {
         "type": "say",
@@ -2021,6 +2064,10 @@
         "widgets": [
           "weather"
         ]
+      },
+      "shown": {
+        "type": "shown",
+        "schedule_id": "schedule_id"
       },
       "gw2": {
         "type": "gw2",

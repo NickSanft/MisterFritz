@@ -352,7 +352,8 @@ def start_what_needs_no_discord() -> None:
     global schedule_manager, _models_prewarmed
     if schedule_manager is None:
         # Built for its store, which the panel's Forget, export and
-        # /schedules read, as under main_local. on_ready starts it.
+        # /schedules read, as under main_local. on_ready starts it, but for
+        # the desk's reminders (start_the_desks_reminders).
         schedule_manager = ScheduleManager(client)
     # No-op if ADMIN_PANEL_PASSWORD is unset.
     start_admin_panel(schedule_manager=schedule_manager)
@@ -880,6 +881,18 @@ class _Stop:
                 cancel()
 
 
+def start_the_desks_reminders() -> None:
+    """The reminders set at the desk need no Discord (plan 22): one is due
+    whether or not he can log in, which with no network is not for a while.
+    On his loop, which the scheduler keeps; on_ready adds the schedules."""
+    if schedule_manager is None:
+        return
+    try:
+        schedule_manager.start(desk_only=True)
+    except Exception:
+        logger.exception("The desk's reminders could not start before the login; they do once he is logged in")
+
+
 def run_discord(token: str, stop: _Stop) -> int:
     """client.run, but for its first login (_log_in) and how it ends: an exit
     status, and words rather than a traceback for what Discord refuses.
@@ -895,6 +908,7 @@ def run_discord(token: str, stop: _Stop) -> int:
         stop.reaches(lambda: loop.call_soon_threadsafe(task.cancel))
         try:
             async with client:
+                start_the_desks_reminders()
                 await _log_in(token)
                 await client.connect()
         finally:

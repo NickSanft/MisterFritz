@@ -117,8 +117,19 @@ describe("connecting", () => {
     expect(h.last().sent).toEqual([]);
     h.last().open();
     expect(h.last().sent).toEqual([
-      { type: "hello", protocol: 1, token: CONFIG.token, client: { id: "nick-pc", name: "Nick's PC", caps: ["text", "audio-in", "vrm"] } },
+      { type: "hello", tells_shown: true, protocol: 1, token: CONFIG.token, client: { id: "nick-pc", name: "Nick's PC", caps: ["text", "audio-in", "vrm"] } },
     ]);
+  });
+
+  it("says a reminder has been read, while there is a brain to hear it", () => {
+    const h = harness();
+    h.client.configure(CONFIG);
+    h.last().open();
+    h.client.shown("3f9c2a1b");
+    expect(h.last().sent, "not before the welcome").toHaveLength(1);
+    h.last().frame(WELCOME);
+    h.client.shown("3f9c2a1b");
+    expect(h.last().sent.slice(1)).toEqual([{ type: "shown", schedule_id: "3f9c2a1b" }]);
   });
 
   it("offers to voice what he says only with his voice installed", () => {

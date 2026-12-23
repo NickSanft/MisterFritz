@@ -11,6 +11,7 @@ import logging
 import pathlib
 import re
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 
@@ -452,6 +453,85 @@ class TestTheOneShotReminderBelongsToWhoeverAskedForIt(unittest.TestCase):
         self.assertEqual(len(calls), 1, "expected exactly one call site")
         self.assertEqual([getattr(arg, "id", None) for arg in calls[0].args],
                          ["user_id", "channel_id", "schedule_manager"])
+
+
+class TestAReminderSetAtTheDesk(unittest.TestCase):
+    """Plan 22: words shown as written, at a time worked out in code."""
+
+    ME = "desktop-nick-pc"
+
+    def setUp(self):
+        self.manager = MagicMock()
+        self.manager.remind.return_value = "ab12cd34"
+        p = patch.object(agent_tools.fritz_utils, "SCHEDULE_TIMEZONE", "Europe/Paris")
+        p.start()
+        self.addCleanup(p.stop)
+        self.tool = agent_tools.make_desk_reminder_tool(self.ME, self.manager)
+
+    def _set(self, **args):
+        return self.tool.invoke({"message": "  Stretch your legs, sir. ", **args})
+
+    def test_in_some_minutes(self):
+        before = datetime.now(timezone.utc)
+        said = self._set(delay_minutes=30)
+        who, at, words = self.manager.remind.call_args.args
+        self.assertEqual((who, words), (self.ME, "Stretch your legs, sir."))
+        self.assertTrue(timedelta(0) <= at - before - timedelta(minutes=30) < timedelta(seconds=20))
+        import scheduler
+        self.assertTrue(said.startswith(f"Set (ID: ab12cd34) for {scheduler.moment(at, 'Europe/Paris')}."), said)
+
+    def test_at_a_time(self):
+        # Some models give both, the one they don't mean as 0.
+        for minutes in (None, 0):
+            self._set(at="2036-12-24 09:00", delay_minutes=minutes)
+            self.assertEqual(self.manager.remind.call_args.args[1], datetime(2036, 12, 24, 8, 0, tzinfo=timezone.utc))
+
+    def test_what_cant_be_set_says_so_and_sets_nothing(self):
+        for args, why in (({}, "it needs a time"), ({"delay_minutes": 0}, "it needs a time"),
+                          ({"delay_minutes": -5}, "it needs a time"), ({"at": " "}, "it needs a time"),
+                          ({"at": "15:00", "delay_minutes": 5}, "not both"), ({"at": "teatime"}, "I can't read 'teatime'"),
+                          ({"at": "2020-01-01 09:00"}, "has passed"), ({"delay_minutes": 10 ** 15}, "too far off"),
+                          ({"delay_minutes": 5, "message": " "}, "nothing in it to say"),
+                          ({"delay_minutes": 5, "message": "x" * 301}, "300 characters at most")):
+            with self.subTest(args=args):
+                said = self._set(**args)
+                self.assertTrue(said.startswith("FAILED, nothing is set: "), said)
+                self.assertIn(why, said)
+        self.manager.remind.assert_not_called()
+        self.assertTrue(self._set(delay_minutes=5, message="x" * 300).startswith("Set"))
+
+    def test_a_store_that_fails_says_so_without_the_words(self):
+        self.manager.remind.side_effect = RuntimeError("no such row: Stretch your legs")
+        with self.assertLogs(agent_tools.logger, "WARNING") as logs:
+            said = self._set(delay_minutes=5)
+        self.assertTrue(said.startswith("FAILED, nothing is set"))
+        self.assertNotIn("Stretch", said + " ".join(logs.output))
+
+    def test_nobody_books_nothing(self):
+        said = agent_tools.make_desk_reminder_tool("", self.manager).invoke({"message": "x", "delay_minutes": 5})
+        self.assertIn("don't know who is asking", said)
+        self.manager.remind.assert_not_called()
+
+    def test_he_is_told_what_it_is(self):
+        """The model is told it goes to the desktop, comes once, and that
+        nothing comes without it; and not of its own config."""
+        self.assertEqual(self.tool.name, "schedule_message")
+        for said in ("desktop", "It comes once", "never say you will remind them", "tomorrow 09:00"):
+            self.assertIn(said, " ".join(self.tool.description.split()))
+        self.assertNotIn("Discord", self.tool.description)
+        # Whose clock it is: the brain's, which may be in another zone.
+        self.assertIn("is read in Europe/Paris", self.tool.description)
+        self.assertEqual(set(self.tool.args), {"message", "delay_minutes", "at"})
+
+    def test_the_list_says_when_each_is(self):
+        self.manager.list_schedules.return_value = [
+            {"id": "ab12cd34", "prompt": "Tea.", "schedule": "once 2006-12-24T08:00:00+00:00", "description": "",
+             "timezone": "Europe/Paris"}]
+        self.assertEqual(agent_tools.make_list_schedules_tool(self.ME, self.manager).invoke({}),
+                         "ID `ab12cd34`: once, Sunday 24 December 2006 at 09:00 (Europe/Paris) → Tea.")
+        self.manager.list_schedules.return_value = []
+        self.assertIn("no reminders set at your desk",
+                      agent_tools.make_list_schedules_tool(self.ME, self.manager).invoke({}))
 
 
 class TestHisDeskNote(unittest.TestCase):

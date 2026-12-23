@@ -11,7 +11,7 @@ import {
   CLIENT_ID_PATTERN, SERVER_FRAME_TYPES, TURN_ID_PATTERN, WIDGET_NAMES, isServerFrame, isWidgetPayload,
   type WidgetPayloads,
 } from "./protocol";
-import { CAPS, audioEndFrame, cancelFrame, gw2Frame, helloFrame, pingFrame, pongFrame, sayFrame } from "./companion";
+import { CAPS, audioEndFrame, cancelFrame, gw2Frame, helloFrame, pingFrame, pongFrame, sayFrame, shownFrame } from "./companion";
 
 /** Each key's JSON type, recursively: what a frame looks like on the wire. */
 function shapeOf(v: unknown): unknown {
@@ -75,11 +75,13 @@ describe("the frames the client sends", () => {
     expect(shapeOf(pingFrame(1))).toEqual(shapeOf(valid.ping));
     expect(shapeOf(pongFrame(1))).toEqual(shapeOf(valid.pong));
     expect(shapeOf(gw2Frame("gw2-1", "register", "k"))).toEqual(shapeOf(valid.gw2));
+    expect(shapeOf(shownFrame("3f9c2a1b"))).toEqual(shapeOf(valid.shown));
   });
 
   it("say what they are", () => {
     expect(helloFrame(config)).toEqual({
       type: "hello",
+      tells_shown: true,
       protocol: 1,
       token: "a-token",
       client: { id: "nick-pc", name: "Nick's PC", caps: ["text", "audio-in", "vrm"] },

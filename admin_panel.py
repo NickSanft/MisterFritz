@@ -80,7 +80,7 @@ from fritz_utils import (
 )
 import identity_store
 from observability import audit_log, get_health_snapshot
-from scheduler import zone_of as _schedule_zone
+from scheduler import as_kept as _schedule_as_kept, zone_of as _schedule_zone
 
 logger = logging.getLogger(__name__)
 
@@ -244,6 +244,8 @@ def _csp_nonce(request: Request) -> str:
 templates.env.globals["csp_nonce"] = _csp_nonce
 # A cron's zone, as the bot's /schedule list says it (plan 14 PR 14).
 templates.env.filters["cron_zone"] = _schedule_zone
+# A reminder set at the desk, whose row holds a moment in UTC.
+templates.env.filters["as_kept"] = _schedule_as_kept
 
 
 def _unauthorized() -> Response:

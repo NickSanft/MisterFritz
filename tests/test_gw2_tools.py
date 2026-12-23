@@ -2764,7 +2764,7 @@ class TestNothingCarriedOutOfIt(unittest.TestCase):
         GW2 turn itself, was one short."""
         self.assertEqual(mister_fritz.GW2_FOLLOW_UPS, 2)
         for said in (agent_tools.GW2_NO_MEMORY, agent_tools.GW2_NO_NOTE, agent_tools.GW2_NO_REMINDER,
-                     agent_tools.GW2_NO_WEB):
+                     agent_tools.GW2_NO_DESK_REMINDER, agent_tools.GW2_NO_WEB):
             self.assertTrue(said.endswith("; ask me again once two messages have passed without Guild Wars 2."), said)
 
     def test_no_reminder(self):
@@ -2780,6 +2780,17 @@ class TestNothingCarriedOutOfIt(unittest.TestCase):
         manager.schedule_once.return_value = "abcd1234"
         self.assertIn("Scheduled", tool.invoke({"delay_minutes": 60, "message": "Tea."},
                                                config={"metadata": {"turn_flags": mister_fritz._TurnFlags()}}))
+
+    def test_no_reminder_at_the_desk(self):
+        manager = MagicMock()
+        tool = agent_tools.make_desk_reminder_tool("discord-1", manager)
+        for name in ("gw2_ran", "gw2_in_view"):
+            flags = mister_fritz._TurnFlags()
+            setattr(flags, name, True)
+            self.assertEqual(tool.invoke({"delay_minutes": 60, "message": "You held 12 gems."},
+                                         config={"metadata": {"turn_flags": flags}}),
+                             agent_tools.GW2_NO_DESK_REMINDER)
+        manager.remind.assert_not_called()
 
     def test_no_desk_note(self):
         import widgets

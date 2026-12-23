@@ -46,6 +46,8 @@ What moves, and how:
                   One no secret here opens is left, and said; with no secret
                   loading at all, the run is refused. The goal saved beside
                   it goes with it (the kept key's, when both have one).
+    reminders     Those set at a desk and still waiting: they'd reach it all
+                  the same, but he could neither list nor cancel them there.
     store         The unused key-value table, as migrate_identity does.
 
 Left as they are: schedules made with /schedule add and the Discord
@@ -122,6 +124,7 @@ class Plan:
     gw2_alias: str = "none"             # none | usable | rejected | unopenable
     gw2_primary: str = "none"
     gw2_same_account: bool | None = None
+    reminders: int = 0
     schedules_left: int = 0
     workspace_left: bool = False
 
@@ -296,8 +299,9 @@ def _plan_rest(conn: sqlite3.Connection, plan: Plan) -> None:
             "(SELECT 1 FROM store AS b WHERE b.namespace = ? AND b.key = a.key)",
             (plan.alias, plan.primary)).fetchone()[0]
     if _has(conn, "schedules", "user_id"):
-        plan.schedules_left = conn.execute("SELECT COUNT(*) FROM schedules WHERE user_id = ?",
-                                           (plan.alias,)).fetchone()[0]
+        plan.reminders, plan.schedules_left = conn.execute(
+            "SELECT COALESCE(SUM(channel_id = 0), 0), COALESCE(SUM(channel_id != 0), 0) "
+            "FROM schedules WHERE user_id = ?", (plan.alias,)).fetchone()
     if _has(conn, "workspaces", "user_id"):
         plan.workspace_left = conn.execute("SELECT 1 FROM workspaces WHERE user_id = ?",
                                            (plan.alias,)).fetchone() is not None
@@ -308,6 +312,14 @@ def _move_store(conn: sqlite3.Connection, plan: Plan) -> int:
     if not _has(conn, "store", "namespace"):
         return 0
     return conn.execute("UPDATE OR IGNORE store SET namespace = ? WHERE namespace = ?",
+                        (plan.primary, plan.alias)).rowcount
+
+
+def _move_reminders(conn: sqlite3.Connection, plan: Plan) -> int:
+    """Those set at the desk (scheduler.THE_DESK, a channel no Discord id is)."""
+    if not _has(conn, "schedules", "user_id"):
+        return 0
+    return conn.execute("UPDATE schedules SET user_id = ? WHERE user_id = ? AND channel_id = 0",
                         (plan.primary, plan.alias)).rowcount
 
 
@@ -516,6 +528,7 @@ def apply(plan: Plan, db_path: str, chat_db_path: str, chroma_path: str, *,
                 _rename_thread(chat, source, target)
             _move_relay(conn, plan)
             done["store"] = _move_store(conn, plan)
+            done["reminders"] = _move_reminders(conn, plan)
         except BaseException:
             for c in dict.fromkeys((conn, chat)):
                 c.execute("ROLLBACK")
@@ -576,6 +589,8 @@ def _report(plan: Plan) -> None:
              "brings them up to date; run this again then)" if plan.relayed_left else "") + ".")
     if plan.store:
         print(f"Key-value store: {plan.store} rows move.")
+    if plan.reminders:
+        print(f"Reminders set at the desk: {plan.reminders} move.")
     gw2 = {"none": "none", "usable": "one in use", "rejected": "one ArenaNet refused",
            "unopenable": "one sealed under another secret, which nothing here opens",
            "unknown": "one I cannot check here",

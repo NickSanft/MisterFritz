@@ -57,7 +57,7 @@ describe("whether he is to be quiet", () => {
     expect(uses).toEqual([
       'import { QUIET_EVENT, fetchQuiet, parseQuiet } from "./quiet";',
       "let quiet = false;",
-      "reminders.hear(frame.schedule_id, frame.text, quiet);",
+      "if (!reminders.hear(frame.schedule_id, frame.text, quiet, frame.once)) return;",
       "const may = mayTip({ ended: turn.ended, speaking: speech.busy, standing: bubbleClock.standing, touring: tour.active || tourLeaving, quiet, hidden: status?.parked === true });",
       "const signs = { muted, adrift: !onTour && adrift.at(now), quiet: !onTour && quiet };",
       "alone: !busy && !quiet && !bubbleClock.standing && !arranging(),",

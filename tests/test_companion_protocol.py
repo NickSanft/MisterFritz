@@ -48,6 +48,7 @@ class TestTheClientFrames(unittest.TestCase):
             ({"type": "audio_end", "turn_id": UUID}, cp.AudioEnd),
             ({"type": "cancel", "turn_id": UUID}, cp.Cancel),
             ({"type": "subscribe", "widgets": ["clock", "weather"]}, cp.Subscribe),
+            ({"type": "shown", "schedule_id": "3f9c2a1b"}, cp.Shown),
             ({"type": "gw2", "ask_id": "gw2-1", "action": "status"}, cp.Gw2),
             ({"type": "ping", "t": 1731370000123}, cp.Ping),
             ({"type": "pong", "t": 1731370000123}, cp.Pong),
@@ -283,7 +284,7 @@ class TestTheUnions(unittest.TestCase):
     def test_every_frame_model_is_in_a_union(self):
         listed = union_members(cp.ClientFrame) | union_members(cp.ServerFrame)
         self.assertEqual(sorted(m.__name__ for m in self.FRAMES - listed), [])
-        self.assertEqual(len(self.FRAMES), 22)
+        self.assertEqual(len(self.FRAMES), 23)
 
     def test_ping_and_pong_go_both_ways(self):
         """The server pings and the client mirrors it (§ 2.2)."""
