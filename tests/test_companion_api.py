@@ -86,7 +86,7 @@ class FakeAskStuff:
                  user_image_paths=None, workspace_root=None, channel_id=None, schedule_manager=None, *,
                  thread_id=None, display_name=None, channel_key=None, may_wait=False, cancel_event=None,
                  mood_callback=None, surface=None, private=False, act_callback=None,
-                 relay=None, discord_id=None):
+                 relay=None, discord_id=None, about=None, quoted=None):
         self.calls.append({k: v for k, v in locals().items() if k != "self"})
         # The mood first: a reply may name one and then fail.
         if self.mood is not None and mood_callback:
@@ -1153,7 +1153,7 @@ class ScriptedAskStuff(FakeAskStuff):
                  user_image_paths=None, workspace_root=None, channel_id=None, schedule_manager=None, *,
                  thread_id=None, display_name=None, channel_key=None, may_wait=False, cancel_event=None,
                  mood_callback=None, surface=None, private=False, act_callback=None,
-                 relay=None, discord_id=None):
+                 relay=None, discord_id=None, about=None, quoted=None):
         self.calls.append({"base_prompt": base_prompt, "source": source})
         said = ""
         for delta, restart in self.script:
@@ -1307,7 +1307,7 @@ class TestSpokenReplies(CompanionTest):
                          user_image_paths=None, workspace_root=None, channel_id=None, schedule_manager=None, *,
                          thread_id=None, display_name=None, channel_key=None, may_wait=False, cancel_event=None,
                          mood_callback=None, surface=None, private=False, act_callback=None,
-                 relay=None, discord_id=None):
+                 relay=None, discord_id=None, about=None, quoted=None):
                 said = ""
                 for i, (delta, restart) in enumerate(self.script):
                     said = delta if restart else said + delta

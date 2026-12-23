@@ -77,9 +77,11 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | `/gw2 legendary` / `goal set` / `goal clear` | How far you are from a legendary, or a legendary armor set: what you hold toward it, what is still to make and to get, roughly its cost, and the collections on the way. `goal set` keeps one in mind, which `/gw2 legendary` with no name answers for |
 
 Direct messages or `@mentions` trigger the full agent with all tools. In a server, mentioning the role Discord gave him there does too, where that server lets you; `@everyone` and `@here` don't. Nothing he writes pings anyone, whoever it names, but a reminder, which mentions the person it is for ([Scheduling](#scheduling)).
-Attach images or Discord voice messages — Fritz can analyze both. Once he has [a voice](#voice-and-transcription), a voice message is answered in writing and then with one of his own.
+Attach images, recordings, Discord voice messages or small text files, and he takes them in with what you type. Once he has [a voice](#voice-and-transcription), a voice message is answered in writing and then with one of his own. Of a text file he reads up to 100 KB, and as much of its beginning as he can keep in mind (24,000 characters, all the files of one message together). Ask about it in the message it comes with: by the next he may not have a long one before him. A sticker he knows by its name. What he can't open, or is over his limits (`DISCORD_FILE_MAX_MB`, `DISCORD_RECORDING_MAX_MIN`), he says, beneath his answer or instead of one.
 
-While he works on an answer to a message, there is a **Stop** button beneath it, for whoever asked and for his admins. He stops at the next word and leaves what he had written; a model that is still being loaded, or a tool he is using, he finishes with first. Delete the message you asked with, and he stops as well and takes his answer away. Either way the conversation keeps what was asked and what he had said by then, unless he hadn't begun on it.
+In a direct message you can forward him something: he reads it, its pictures and its recordings, as somebody else's words and not yours. What you write in Discord's Forward window is answered with it. On such a turn he has no tool that carries a message to anyone, none for your workspace, and doesn't look into your mail, files or diary, since a message can be written to steer him. Nothing of that turn goes into what he remembers of you, and the message isn't kept with the conversation, only his answer: a question about it in a later message needs it forwarded again.
+
+While he works on an answer to a message, there is a **Stop** button beneath it, for whoever asked and for his admins. He stops at the next word and leaves what he had written; a model that is still being loaded, or a tool he is using, he finishes with first. Delete the message you asked with, or the one you forwarded with it, and he stops as well and takes his answer away. Either way the conversation keeps what was asked and what he had said by then, unless he hadn't begun on it.
 
 His status says whether he can answer: *At your service*, *Attending to a request* while he answers somebody on Discord, *Waking up* while his models load, and *Indisposed* when Ollama can't be reached. Everybody who shares a server with him sees the same one, and it names nobody.
 
@@ -427,6 +429,8 @@ What the brain feeds a desktop app that asks for widgets (plan 14, PR 14): the c
 | `SCRAPE_MAX_CHARS` | `8000` | Cap on what `scrape_web` returns to the agent, for the same reason as the memory blob. |
 | `STREAM_MIN_CHARS` | `1` | Characters buffered before the streaming callback fires. Raise to coalesce deltas. |
 | `DISCORD_STREAM_MIN_INTERVAL` | `1.5` | Minimum seconds between Discord message edits while a reply streams. |
+| `DISCORD_FILE_MAX_MB` | `25` | The largest file he takes with a message on Discord, in MB. A text file is read up to 100 KB, whatever this is. |
+| `DISCORD_RECORDING_MAX_MIN` | `10` | The longest recording he listens to on Discord, in minutes. He listens on the processor unless `WHISPER_DEVICE=cuda`, and others wait meanwhile. |
 | `BLOCKING_POOL_SIZE` | `8` | Workers in the shared pool that keeps LLM, STT and TTS work off the Discord event loop. One turn occupies one worker for its whole duration. |
 | `IMAGE_GEN_MAX_CONCURRENCY` | `1` | Concurrent SDXL renders. GPU-bound; keep at 1 unless you have VRAM to spare. |
 | `TTS_MAX_CONCURRENCY` | `1` | Replies made into speech for Discord at once, `/voice`'s and the voice notes' together. Each voice says one line at a time whatever this is. |
@@ -494,7 +498,7 @@ With `/voice` he comes to the voice channel you are in, and says it there. What 
 
 Where he is in no voice channel, or can't come to yours, he sends what he says as a Discord voice message, the kind with a play button and a waveform. In a server his role needs *Send Voice Messages* for that; without it, it comes as an Ogg Opus file, and as a WAV where Opus isn't installed (it comes with discord.py on Windows; elsewhere it is the system's `libopus0`).
 
-A voice note sent to him is answered in writing, and then with the same words as a voice message: in a direct message, and in a server where his role has *Send Voice Messages*. He is asked to keep such an answer to thirty words, and the voice comes some five seconds after the writing. What is typed is answered in writing alone, and so is a clip sent with typed words or a picture. Where he has no voice yet, or Opus isn't installed, a voice note is answered in writing alone too, at the usual length. `DISCORD_VOICE_REPLIES=false` turns it off.
+A voice note sent to him is answered in writing, and then with the same words as a voice message: in a direct message, and in a server where his role has *Send Voice Messages*. He is asked to keep such an answer to thirty words, and the voice comes some five seconds after the writing. What is typed is answered in writing alone, and so is a clip sent with typed words or a picture, and one you forward. Where he has no voice yet, or Opus isn't installed, a voice note is answered in writing alone too, at the usual length. `DISCORD_VOICE_REPLIES=false` turns it off.
 
 | Variable | Default | Description |
 |---|---|---|
@@ -518,7 +522,7 @@ A voice note sent to him is answered in writing, and then with the same words as
 |---|---|---|
 | `METRICS_HOST` | `127.0.0.1` | Interface the metrics/health server binds. Both endpoints are unauthenticated, so the default keeps them off the network. The Docker image sets `0.0.0.0` — Prometheus and the Kubernetes probes cannot reach a loopback listener inside a container. |
 | `METRICS_PORT` | `8000` | Port for `/metrics` and `/health`. |
-| `LOG_LEVEL` | `INFO` | Root log level. An unrecognised value falls back to `INFO`. Whatever it says, the `discord` and `httpcore` loggers never go below `INFO` (at `DEBUG` they write raw gateway payloads, interaction tokens and response headers), and `httpx` never below `WARNING` (at `INFO` it writes every URL it fetches, a Telegram bot token among them). |
+| `LOG_LEVEL` | `INFO` | Root log level. An unrecognised value falls back to `INFO`. Whatever it says, the `discord` and `httpcore` loggers never go below `INFO` (at `DEBUG` they write raw gateway payloads, interaction tokens and response headers), and `httpx`, `primp` and `ddgs` never below `WARNING` (at `INFO` they write every URL fetched, a Telegram bot token or the words of a web search among them). |
 | `LOG_FORMAT` | — | Set `json` for single-line JSON records, which is what the container runs on. |
 | `AUDIT_LOG_PATH` | `audit.log` | Append-only NDJSON audit log. Captures `/forget`, `/export`, admin-panel mutations, and every file-tool write, edit and shell exec. |
 | `AUDIT_LOG_MAX_BYTES` | `5242880` | Size-based rotation threshold. There is no "off": `0` or a non-number falls back to the default, because unbounded growth is what this prevents. |

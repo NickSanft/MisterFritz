@@ -788,6 +788,11 @@ class TestTheChattiestLoggersStayQuiet(unittest.TestCase):
             self.addCleanup(logger.setLevel, logger.level)
             # As if nothing had set them: importing the brain already has.
             logger.setLevel(logging.NOTSET)
+        # And as if the root were at DEBUG, which init_logging leaves alone
+        # once anyone has set logging up: pytest's own would hide them all.
+        root = logging.getLogger()
+        self.addCleanup(root.setLevel, root.level)
+        root.setLevel(logging.DEBUG)
 
     def test_debug_is_dropped_whatever_log_level_says(self):
         with patch.dict(os.environ, {"LOG_LEVEL": "DEBUG"}):
@@ -803,6 +808,15 @@ class TestTheChattiestLoggersStayQuiet(unittest.TestCase):
             observability.init_logging()
         self.assertFalse(logging.getLogger("httpx").isEnabledFor(logging.INFO))
         self.assertTrue(logging.getLogger("httpx").isEnabledFor(logging.WARNING))
+
+    def test_nor_what_he_searches_the_web_for(self):
+        """The search library writes each address it fetches, with the words."""
+        with patch.dict(os.environ, {"LOG_LEVEL": "DEBUG"}):
+            observability.init_logging()
+        for name in ("primp", "primp.utils", "ddgs.ddgs"):
+            with self.subTest(name=name):
+                self.assertFalse(logging.getLogger(name).isEnabledFor(logging.INFO))
+                self.assertTrue(logging.getLogger(name).isEnabledFor(logging.WARNING))
 
     def test_a_quieter_level_is_kept(self):
         observability._quiet(logging.ERROR)

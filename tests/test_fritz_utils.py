@@ -818,7 +818,8 @@ class TestDesktopCompanionKnobs(unittest.TestCase):
         repo = pathlib.Path(__file__).resolve().parents[1]
         probe = ("import fritz_utils as f, json\n"
                  "out = {'tts': f.COMPANION_TTS, 'bind': f.COMPANION_BIND,\n"
-                 "       'voice': [f.VOICE_ENGINE, f.KOKORO_VOICE, f.KOKORO_DIR], 'replies': f.DISCORD_VOICE_REPLIES}\n"
+                 "       'voice': [f.VOICE_ENGINE, f.KOKORO_VOICE, f.KOKORO_DIR], 'replies': f.DISCORD_VOICE_REPLIES,\n"
+                 "       'takes': [f.DISCORD_FILE_MAX_MB, f.DISCORD_RECORDING_MAX_MIN]}\n"
                  "try:\n    f.validate_config(); out['started'] = True\n"
                  "except RuntimeError as e:\n    out['started'] = str(e)\n"
                  "print(json.dumps(out))")
@@ -841,6 +842,9 @@ class TestDesktopCompanionKnobs(unittest.TestCase):
         out = parse(VOICE_ENGINE=" XTTS ", KOKORO_VOICE=" bf_emma ", KOKORO_DIR=" there ", DISCORD_VOICE_REPLIES=" False ")
         self.assertEqual((out["voice"], out["replies"]), (["xtts", "bf_emma", "there"], False))
         self.assertTrue(parse(DISCORD_VOICE_REPLIES=" Yes ")["replies"])
+        # What he takes with a message (R9).
+        self.assertEqual(parse(DISCORD_FILE_MAX_MB=" ", DISCORD_RECORDING_MAX_MIN="")["takes"], [25, 10])
+        self.assertEqual(parse(DISCORD_FILE_MAX_MB=" 8 ", DISCORD_RECORDING_MAX_MIN="3")["takes"], [8, 3])
         self.assertIn("VOICE_ENGINE='piper' is not one of kokoro, xtts", parse(VOICE_ENGINE="piper")["started"])
         out = parse(COMPANION_BIND=" 0.0.0.0 ")
         self.assertIn("every network interface", out["started"])

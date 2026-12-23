@@ -42,6 +42,7 @@ CORE = [
     "companion_bind",
     "companion_protocol",
     "companion_tts",
+    "discord_reading",
     "discord_status",
     "discord_turns",
     "document_engine",

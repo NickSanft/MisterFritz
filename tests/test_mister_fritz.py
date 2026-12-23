@@ -540,6 +540,14 @@ class TestExecutorTokenStreaming(unittest.TestCase):
         # A gw2 tool called beside one: that one refuses too.
         self.assertEqual(self._told(("gw2_account", "desk_note")),
                          [("read", None), said["gw2_account"]])
+        # So do these, with somebody else's words in the turn, and Google's.
+        flags = mister_fritz._TurnFlags()
+        flags.quoted, flags.read_the_web = "Six o'clock?", True
+        self.assertEqual(agent_tools.QUOTED_REFUSING, {"desk_note", "save_memory"})
+        with patch.object(mister_fritz.google_mcp, "is_tool", lambda name: name == "roll_dice"), \
+                patch.dict(mister_fritz.TOOL_NOTICES, roll_dice="Looking at your mail."):
+            self.assertEqual(self._told("desk_note", "save_memory", "roll_dice", "search_web", turn_flags=flags),
+                             [("read", None), said["search_web"]])
         # With no Guild Wars 2 in the turn, each as before.
         self.assertEqual(self._told("desk_note", "save_memory", turn_flags=mister_fritz._TurnFlags()),
                          [("place", "desk"), said["desk_note"], ("write", None), said["save_memory"]])
@@ -1855,6 +1863,9 @@ class TestAToolThatRaisesDoesNotEndTheTurn(unittest.TestCase):
             httpx.ConnectError("no route")))          # a TransportError
         self.assertFalse(mister_fritz._is_transient(ValueError("bad argument")))
         self.assertFalse(mister_fritz._is_transient(RuntimeError("upstream is down")))
+        # One that says its kind alone goes by the one it stands for.
+        self.assertTrue(mister_fritz._is_transient(agent_tools.KindAlone(_Ratelimit("429"))))
+        self.assertFalse(mister_fritz._is_transient(agent_tools.KindAlone(ValueError("bad argument"))))
 
     def test_a_stubbed_search_library_cannot_break_the_retry_check(self):
         """conftest puts a MagicMock in sys.modules for ddgs. isinstance()

@@ -150,6 +150,7 @@ for _name, _default in (("COMPANION_ENABLED", "false"), ("COMPANION_TOKEN", ""),
                         # test would load and speak with.
                         ("VOICE_ENGINE", "kokoro"), ("KOKORO_DIR", os.path.join(_SANDBOX, "no-voice")),
                         ("KOKORO_VOICE", "bm_george"), ("DISCORD_VOICE_REPLIES", "true"),
+                        ("DISCORD_FILE_MAX_MB", "25"), ("DISCORD_RECORDING_MAX_MIN", "10"),
                         ("COMPANION_BIND", "127.0.0.1"), ("COMPANION_MAX_CLIENTS", "2"),
                         ("COMPANION_TTS", "local"), ("GOOGLE_MCP_ENABLED", "false"),
                         # PR 14's: the zone fixed rather than the host's, and

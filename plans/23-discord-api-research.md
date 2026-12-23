@@ -579,6 +579,27 @@ his voice; read small `text/*` files (about 100 KB) as the person's words,
 through the same pasted-key check; give sticker names as text; and if nothing
 usable remains, say briefly what he can't read and run no turn.
 
+> **Built 2026-12-23** (`discord_reading.py`). Where it differs from the text:
+> - The limits are 25 MB and ten minutes (`DISCORD_FILE_MAX_MB`,
+>   `DISCORD_RECORDING_MAX_MIN`). Discord gives the length of its own voice
+>   messages alone; any other recording is fetched, and its length read from the
+>   file before he listens to it.
+> - *Of a text file up to 24,000 characters reach the model,* all the files of a
+>   message together: 100 KB of them wouldn't fit beside his instructions and
+>   the conversation. He says when he read only the beginning. A long one takes
+>   the conversation's whole budget (`HISTORY_TOKEN_BUDGET`), so the next message
+>   no longer has it before it.
+> - JSON, YAML and the like count as text, and so does a file of no type Discord
+>   knows, if it reads as text.
+> - *Where there is something to answer as well,* he answers it, and what he
+>   couldn't read is told in small print beneath. The model is told that there
+>   was something, so that it doesn't make up what it said.
+> - A clip sent with typed words was listened to and then forgotten. Its words go
+>   with them now, and one sent with only his mention is what was said.
+> - Discord's own lines ran a turn as well: a message pinned in a DM, a poll
+>   ended. They are passed over.
+> - Not tried on Discord.
+
 **R11 ✔ Read forwarded messages in DMs** (S). A forward arrives with empty
 content and the original's text, attachments and stickers in a message
 snapshot, without its author (`resources/message.mdx` § Forwards, § Message
@@ -592,10 +613,37 @@ the pasted-key check over it. In servers a forward can't also mention him, so
 this is a DM feature. *Decisions:* touches plan 12's rule about third-party
 text reaching the agent; answer 6 settles how.
 
+> **Built 2026-12-23** (`discord_reading.py`, and `ask_stuff`'s `quoted`, where
+> answer 6's rule is: R23 and R25 have only to pass it). Where it differs:
+> - *What is typed in Discord's Forward window comes as a message of its own,*
+>   right after (from memory, not from Discord's docs). So a forward waits a
+>   second and a half for one, and both are one turn.
+> - The quote doesn't go in the turn's context, which turned out to be kept with
+>   the message, nor in the config's metadata, whose strings LangGraph keeps
+>   with each checkpoint. It is only ever in memory.
+> - `save_memory` refuses on such a turn, as well as the extraction being
+>   skipped, and so does the note on his desk. His answer is marked, and the
+>   conversation's summary, which goes into his memory, leaves it out as it does
+>   Guild Wars 2's. A tool that fails is logged by its name. A reminder can still be set, but not by the owner with Google on,
+>   as after reading the web.
+> - A bot's embed is read too; the preview of a link isn't.
+> - Deleting the forwarded message stops the answer, as deleting the word about
+>   it does (R7).
+> - Known: his answer is kept, and may repeat some of it, as answer 6 says; what
+>   is asked about that answer afterwards is a turn like any other, and may be
+>   remembered. A
+>   forwarded message that tells him to look something up may still have him
+>   search the web, as a web page can.
+> - Not tried on Discord, nor with the real model.
+
 **R16 ✔ Tell the model where it is speaking** (XS). The per-turn context says
 only "User is texting from Discord" (`mister_fritz.py:168-169`). Adding whether
 it's a DM or a server channel, the channel or thread name, and that the words
 came from a voice note is a few lines and lets him be more discreet in public.
+
+> **Built 2026-12-23** (`discord_reading.place`, `ask_stuff`'s `about`), for
+> `/voice` too. Whether it makes him more discreet hasn't been tried with the
+> real model.
 
 **R25 ◐ Read the message being replied to** (M). A reply carries the referenced
 message, or null if it was deleted. The chat loop never looks
@@ -1054,8 +1102,7 @@ nothing is lost.
 > - *A clip with a picture* is answered in writing, as one with typed words is.
 > - Where he has no voice, no Opus, or may not send one, it is as it was: in
 >   writing, at its usual length. `DISCORD_VOICE_REPLIES=false` makes it so everywhere.
-> - A forwarded voice note isn't heard at all yet (R11), so it can't be answered
->   aloud. R11 must keep it so.
+> - A forwarded voice note is heard (R11), and never answered aloud.
 > - Not tried on Discord.
 
 **R39 `/gen` stays fit for everyone** (S). Discord has asked since 10 December

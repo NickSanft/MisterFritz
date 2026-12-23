@@ -1,4 +1,5 @@
 import base64
+import contextlib
 import importlib.util
 import json
 import logging
@@ -271,6 +272,27 @@ def get_current_time(timezone_name: str = "US/Central") -> str:
         return get_current_time_internal(timezone_name)
 
 
+class KindAlone(RuntimeError):
+    """An error, by its kind alone: `of` is the one it stands for."""
+
+    def __init__(self, of: Exception) -> None:
+        super().__init__(type(of).__name__)
+        self.of = of
+
+
+@contextlib.contextmanager
+def _kind_alone(config):
+    """An error on a turn with somebody else's words says what kind it is and
+    no more: the library's own words may hold the address or the search,
+    which are theirs, and the log and the metrics keep them."""
+    try:
+        yield
+    except Exception as e:
+        if google_mcp.quotes(((config or {}).get("metadata") or {}).get("turn_flags")):
+            raise KindAlone(e) from None
+        raise
+
+
 @tool(parse_docstring=True)
 def scrape_web(config: RunnableConfig, url: str):
     """
@@ -292,7 +314,7 @@ def scrape_web(config: RunnableConfig, url: str):
     if gw2_tools.in_this_turn(config):
         return GW2_NO_WEB
     try:
-        with time_tool("scrape_web"):
+        with time_tool("scrape_web"), _kind_alone(config):
             response = _HTTP_CLIENT.get(url)
             response.raise_for_status()
             soup = BeautifulSoup(response.text, 'html.parser')
@@ -329,7 +351,7 @@ def search_web(config: RunnableConfig, text_to_search: str):
         return google_mcp.NOT_AFTER_READING
     if gw2_tools.in_this_turn(config):
         return GW2_NO_WEB
-    with time_tool("search_web"):
+    with time_tool("search_web"), _kind_alone(config):
         results = DDGS().text(text_to_search, max_results=5)
         logger.debug("Search web results count: %s", len(results) if results else 0)
         return results
@@ -410,6 +432,8 @@ GW2_NO_WEB = ("Not while your Guild Wars 2 account is in our conversation: an ad
 GW2_NO_MEMORY = ("Not while Guild Wars 2 is in our conversation: what I remember reaches places "
                  "your account does not. Nothing is saved; ask me again once two messages have passed "
                  "without Guild Wars 2.")
+QUOTED_NO_MEMORY = ("Not in the same turn as a message somebody else wrote: it could be steering what I remember of "
+                    "you. Nothing is saved. Tell me in a message of its own, and I shall keep it.")
 
 
 @tool(parse_docstring=True)
@@ -434,6 +458,10 @@ def save_memory(config: RunnableConfig, fact: str):
     # chose that it refuse here (plans/15-guild-wars-2.md, question 7).
     if gw2_tools.in_this_turn(config):
         return GW2_NO_MEMORY
+    # Nor with somebody else's words before him (ask_stuff's `quoted`), from
+    # which nothing is remembered.
+    if google_mcp.quotes(config.get("metadata", {}).get("turn_flags")):
+        return QUOTED_NO_MEMORY
     with time_tool("save_memory"):
         user_id = config.get("metadata", {}).get("user_id", "unknown")
         key = f"fact_{fact[:50].replace(' ', '_').lower()}"
@@ -633,7 +661,8 @@ def _no_reminder(user_id: str, config, in_gw2: str, after_the_web: str | None = 
     if google_mcp.read_this_turn(config):
         return google_mcp.NOT_AFTER_READING
     if after_the_web and google_mcp.read_the_web_this_turn(config) and google_mcp.on_for(user_id):
-        return after_the_web
+        quoting = google_mcp.quotes((config.get("metadata") or {}).get("turn_flags"))
+        return google_mcp.NO_REMINDER_WITH_A_QUOTE if quoting else after_the_web
     # Nor on a turn with Guild Wars 2 in it: a Discord reminder's words run
     # as a turn of their own, unmarked, so what they repeat would be kept in
     # the history a guild @mention is shown, and remembered; the desk's are
@@ -716,6 +745,9 @@ def make_desk_reminder_tool(user_id: str, schedule_manager) -> BaseTool:
 GW2_NO_NOTE = ("Not while Guild Wars 2 is in our conversation: the note is shown where your "
                "account is not. No note is left; ask me again once two messages have passed without "
                "Guild Wars 2.")
+QUOTED_NO_NOTE = ("Not in the same turn as a message somebody else wrote: the note stays before me when that message "
+                  "is gone, and it could be steering what I write there. No note is left; ask me again in a message "
+                  "of its own.")
 GW2_NO_REMINDER = ("Not while Guild Wars 2 is in our conversation: the reminder is a turn of its "
                    "own later, kept and remembered where your account is not. Nothing is "
                    "scheduled; ask me again once two messages have passed without Guild Wars 2.")
@@ -730,6 +762,9 @@ GW2_NO_RELAY = ("FAILED: not while Guild Wars 2 is in our conversation: a messag
 # the desk his act for one (a hop to the card for a note never left).
 GW2_REFUSING = frozenset({"scrape_web", "search_web", "save_memory", "schedule_message", "desk_note",
                           "relay_message"})
+# And those that refuse on a turn with somebody else's words (google_mcp.quotes),
+# besides Google's.
+QUOTED_REFUSING = frozenset({"save_memory", "desk_note"})
 
 RELAY_NOT_NAMED = ("FAILED: {name} is not a name they wrote in this message, so I may not carry "
                    "anything to it. Nothing was sent. Ask them whom they mean, by name: a name from "
@@ -843,6 +878,9 @@ def make_desk_note_tool(user_id: str) -> BaseTool:
         # kept out of: none is written on a turn that had one.
         if gw2_tools.in_this_turn(config):
             return GW2_NO_NOTE
+        # Nor on one with somebody else's words, as nothing is remembered.
+        if google_mcp.quotes(((config or {}).get("metadata") or {}).get("turn_flags")):
+            return QUOTED_NO_NOTE
         since = ((config or {}).get("metadata") or {}).get("desk_since")
         with time_tool("desk_note"):
             try:

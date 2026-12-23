@@ -850,7 +850,8 @@ class TestAVoiceNoteThatCouldNotBeReadSaysSo(unittest.IsolatedAsyncioTestCase):
         ctx.channel.typing = MagicMock()
         ctx.guild = None
         ctx.mentions = [MagicMock(id=1)]
-        attachment = MagicMock()
+        ctx.type, ctx.poll = discord.MessageType.default, None
+        attachment = MagicMock(size=9000, duration=5.4)
         attachment.content_type = "audio/ogg"
         attachment.filename = "voice.ogg"
         attachment.id = 7
@@ -926,7 +927,7 @@ class TestAVoiceNoteThatCouldNotBeReadSaysSo(unittest.IsolatedAsyncioTestCase):
         """How much was heard at INFO, as stt logs it: the words are the
         speaker's, and may ask for his mail."""
         ctx = self._message()
-        with self.assertLogs(main_discord.logger, "DEBUG") as logs:
+        with self.assertLogs("discord_reading", "DEBUG") as logs:
             await self._on_message(ctx, heard="read me the mail from the clinic")
         info = [r.getMessage() for r in logs.records if r.levelname == "INFO" and "Voice text" in r.getMessage()]
         self.assertEqual(info, ["Voice text: 32 characters"])
@@ -1031,15 +1032,11 @@ class TestAVoiceNoteIsAnsweredAloudToo(unittest.IsolatedAsyncioTestCase):
         self.sent.assert_not_awaited()
 
     async def test_only_a_voice_note_by_itself(self):
-        picture = MagicMock(content_type="image/png", filename="cat.png", id=8, save=AsyncMock())
+        picture = MagicMock(content_type="image/png", filename="cat.png", id=8, size=9000, save=AsyncMock())
         with self.subTest("typed"):
             await self._only_written(self._message(content="when is dinner", audio=False))
         with self.subTest("a clip with typed words"):
             await self._only_written(self._message(content="what is she saying"))
-        with self.subTest("a file, and no word at all"):
-            ctx = self._message()
-            ctx.attachments[0].content_type = "application/pdf"
-            await self._only_written(ctx)
         with self.subTest("a clip and a picture"):
             ctx = self._message()
             ctx.attachments.append(picture)
@@ -1094,6 +1091,7 @@ class TestAGuildMessageHoldingAKey(unittest.IsolatedAsyncioTestCase):
     def _message(self, content, *, guild=True, may_delete=True, delete_fails=None):
         ctx = MagicMock()
         ctx.content = ctx.clean_content = content
+        ctx.type = discord.MessageType.default
         ctx.author = MagicMock()
         ctx.author.id = 4242
         ctx.author.display_name = "Nick"

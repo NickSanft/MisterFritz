@@ -80,10 +80,14 @@ class _JsonFormatter(logging.Formatter):
 #   interaction token (in the URL of each response to a slash command).
 # - httpcore: at DEBUG, every connection and every response's headers.
 # - httpx: at INFO, every URL it fetches; a Telegram bot token is in one.
+# - primp, which the web search (ddgs) fetches with: at INFO, every URL, and
+#   the words searched for are in it. ddgs: at INFO, an engine's error, with
+#   the same URL.
 # python-telegram-bot logs each Bot API call's parameters and answer at
 # DEBUG: the text of every message, a pasted key's and a GW2 answer's too.
 QUIET_LOGGERS = {"discord": logging.INFO, "httpcore": logging.INFO,
-                 "httpx": logging.WARNING, "telegram": logging.INFO}
+                 "httpx": logging.WARNING, "telegram": logging.INFO,
+                 "primp": logging.WARNING, "ddgs": logging.WARNING}
 
 
 def _mask_record(record: logging.LogRecord, mask) -> None:

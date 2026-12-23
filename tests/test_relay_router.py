@@ -42,6 +42,7 @@ def _dm(content="hello", author_id=4242, *, reference=None,
     ctx.content = content
     ctx.clean_content = content
     ctx.attachments = []
+    ctx.poll = None
     ctx.type = message_type
     ctx.reference = reference
     ctx.channel = MagicMock(spec=discord.DMChannel)

@@ -29,7 +29,7 @@ class Turn:
     """One message he is answering."""
 
     def __init__(self, asked: int, asker: int) -> None:
-        self.asked, self.asker = asked, asker       # the message, and the account it is from
+        self.asked, self.asker = {asked}, asker     # the messages it answers, and the account they are from
         self.cancel = threading.Event()             # ask_stuff's cancel_event
         self.withdrawn = False                      # they took their message back
         self.answered = False                       # his answer is whole, and stays
@@ -39,8 +39,15 @@ class Turn:
         self.shown = shown
         _turns[shown.message.id] = self
 
+    def takes_up(self, earlier: Turn) -> None:
+        """This one answers what `earlier` was to answer as well: a message
+        forwarded to him, and then a word about it (discord_reading.forwarded)."""
+        for asked in earlier.asked:
+            self.asked.add(asked)
+            _turns[asked] = self
 
-# By the message that asked, and by the one he answers in.
+
+# By the messages that asked, and by the one he answers in.
 _turns: dict[int, Turn] = {}
 
 
@@ -58,7 +65,7 @@ async def withdrawn(message_id: int) -> None:
     """A message is gone. If he is answering it, he stops, and what he had
     written goes with it."""
     turn = _turns.get(message_id)
-    if turn is None or turn.asked != message_id or turn.answered:
+    if turn is None or message_id not in turn.asked or turn.answered:
         return
     turn.withdrawn = True
     turn.cancel.set()

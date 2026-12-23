@@ -1,0 +1,380 @@
+"""What he reads of a message on Discord (plan 23): its words, the recordings,
+pictures and small text files with it, its stickers by their names (R9), and
+in a direct message what is forwarded in it (R11). And what he is told of
+where it was said (R16).
+
+What he can't read he says, and a message with nothing in it for him is no
+turn at all: he used to answer an empty prompt.
+"""
+from __future__ import annotations
+
+import asyncio
+import codecs
+import logging
+import math
+import os
+import re
+import uuid
+from zoneinfo import ZoneInfo
+
+import discord
+
+import fritz_utils
+import stt
+from bot_adapters import run_blocking
+from observability import METRICS
+
+logger = logging.getLogger(__name__)
+
+# The largest text file he reads, and how much text the files and forwarded
+# messages of one message may bring him between them: the model's context
+# holds his own instructions, and the conversation, as well.
+TEXT_FILE_MAX_BYTES = 100 * 1024
+TEXT_MAX_CHARS = 24_000
+# How long a forwarded message waits for what its sender says of it: words put
+# in Discord's Forward window come as a message of their own, right after.
+COMMENT_WAIT_S = 1.5
+
+# Text by another name. Discord goes by the file's extension, and gives one it
+# doesn't know no type at all: that is text if it reads as text.
+_TEXT_TYPES = ("text/", "application/json", "application/xml", "application/yaml", "application/x-yaml",
+               "application/toml", "application/javascript", "application/x-javascript", "application/x-sh",
+               "application/sql")
+
+# His words for what he couldn't read, each a sentence: said by themselves when
+# there was nothing else, and beneath his answer when there was.
+CANT_OPEN = "I can't open {name}."
+TOO_BIG = "{name} is {size} MB, and I take nothing over {most} MB."
+TOO_LONG = "{name} runs to {size} minutes, and I listen to {most} at most."
+TOO_MUCH_TEXT = "{name} is {size} KB of text, and I read {most} KB at most."
+NOT_FETCHED = "I could not fetch {name} from Discord: do send it again."
+NOT_HEARD = "I could not make out a word of {name}."
+SILENT = "There is no speech in {name}."
+NOTHING_WRITTEN = "There is nothing written in {name}."
+CUT_SHORT = "I read only the beginning of {name}: it is too long to keep in mind whole."
+NO_ROOM = "I had no room left for {name}: do send it by itself."
+NO_POLLS = "A poll I can't read."
+NOTHING_FORWARDED = "There is nothing in that forwarded message I can read."
+NOTHING = "I find nothing in that I can read."
+# Then, where he was sent a kind of thing he doesn't read.
+WHAT_HE_READS = "Pictures, recordings and text files I can manage, sir, and whatever you put in writing."
+# A recording that is the whole message.
+ONLY_NOT_HEARD = "I could not make out a word of that, sir. Do send it again, or put it in writing."
+ONLY_SILENT = "There is no speech in that recording, sir. Silence has its place, but I cannot answer it."
+
+# The turn's prompt when all they sent is somebody else's: it is kept with the
+# conversation, and the forwarded message isn't.
+FORWARD_ALONE = "[a forwarded message, with no word of mine]"
+
+# What he is told of the message besides, for its turn alone.
+WAS_HEARD = "It came as a recording, written down here by a speech recogniser: a word of it may be wrong."
+PARTLY_HEARD = "What is marked as heard was written down here by a speech recogniser: a word of it may be wrong."
+NOT_ALL_READ = ("Something they sent with it could not be read, or not to its end, and a line beneath your answer "
+                "tells them what and why. Never guess at what you were not given.")
+ONLY_THEM = "This is a direct message: nobody else has your answer."
+
+_MENTION = re.compile(r"<@[!&]?[0-9]+>")
+_CHANNEL = re.compile(r"<#[0-9]+>")
+
+
+class Reading:
+    """What there was to read in a message, and in what was forwarded in it."""
+
+    def __init__(self) -> None:
+        self.words = ""             # the turn's prompt: theirs, typed, said or in a text file
+        self.quoted = ""            # somebody else's, forwarded (ask_stuff's `quoted`)
+        self.images: list[str] = []         # where its pictures were saved
+        self.fetched: list[str] = []        # every file saved for it, to be deleted once he has answered
+        self.passed: list[tuple[str, str]] = []     # what he couldn't read: why (the sentence above), as he says it
+        self.heard = False          # a recording was heard, of theirs or forwarded
+        self.said = False           # their own words are recordings alone
+        self.spoken = False         # and there is nothing else
+        self.held = ""              # a text with a Guild Wars 2 key in it, whole: he may be given less of it
+        self.refusal = ""           # said instead of an answer: there is nothing here for him
+
+    def about(self) -> list[str]:
+        """What he is told of it, beside the words."""
+        heard = [WAS_HEARD] if self.said else [PARTLY_HEARD] if self.heard else []
+        return [*heard, *([NOT_ALL_READ] if self.passed else [])]
+
+    def passes(self, why: str, name: str = "", size=None, most=None) -> None:
+        said = why.format(name=name, size=size, most=most)
+        self.passed.append((why, said[:1].upper() + said[1:]))
+
+    def beneath(self) -> str:
+        """The line beneath his answer, or nothing."""
+        return f"\n\n-# {self._unread()}" if self.passed else ""
+
+    def refuses(self, forwarded: bool) -> str:
+        """What he says when there was nothing for him to answer."""
+        whys = {why for why, _ in self.passed}
+        if whys and whys <= {NOT_HEARD, SILENT} and not forwarded:
+            return ONLY_NOT_HEARD if NOT_HEARD in whys else ONLY_SILENT
+        said = self._unread() or NOTHING
+        return f"{said} {WHAT_HE_READS}" if not whys or whys & {CANT_OPEN, NO_POLLS, NOTHING_FORWARDED} else said
+
+    def _unread(self) -> str:
+        return " ".join(said for _, said in self.passed)
+
+
+class _Part:
+    """What was read of one message: theirs, or one forwarded in it."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.heard: list[tuple[str, str]] = []      # its recordings: what each is, its words
+        self.files: list[tuple[str, str]] = []      # its text files: name, text
+        self.images = 0
+        self.stickers: list[str] = []
+
+    def says(self) -> str:
+        """All of it, as he is given it."""
+        parts = [self.text] if self.text else []
+        parts += [f"[{what}, as it was heard:]\n{words}" for what, words in self.heard]
+        parts += [f"[The file {name}:]\n{text}" for name, text in self.files]
+        parts += [f"[A sticker: {name}]" for name in self.stickers]
+        return "\n\n".join(parts)
+
+
+class _Room:
+    """How many more characters of files and forwarded text fit."""
+
+    def __init__(self, got: Reading) -> None:
+        self.left, self._got = TEXT_MAX_CHARS, got
+
+    def take(self, text: str, shown: str) -> str:
+        """As much of `text` as fits. What doesn't is passed over, by the name
+        he is `shown` it by; but a key is looked for in all of it."""
+        if fritz_utils.secret_shaped(text):
+            self._got.held = text
+        fits = text[:self.left]
+        self.left -= len(fits)
+        if len(fits) < len(text):
+            self._got.passes(CUT_SHORT if fits else NO_ROOM, shown)
+        return fits
+
+
+def _name(given, most: int = 80) -> str:
+    """A name somebody gave a file, a sticker, a channel: on one line, with no
+    quotation mark to end the one it stands in, and not for ever."""
+    name = " ".join(str(given).replace('"', "'").split())
+    return name if len(name) <= most else name[:most - 1] + "…"
+
+
+def _shown(attachment) -> str:
+    """What an attachment is called, to whoever sent it."""
+    if attachment.is_voice_message():
+        return "that voice message"
+    return f"“{discord.utils.escape_markdown(_name(attachment.filename))}”"
+
+
+def _decoded(raw: bytes, declared: bool) -> str | None:
+    """A text file's text, or None if it isn't one. Windows' older editors
+    write UTF-16, and code pages: that last only where it is `declared` text,
+    as any bytes at all are some code page's."""
+    try:
+        text = raw.decode("utf-16" if raw.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)) else "utf-8-sig")
+    except UnicodeDecodeError:
+        if not declared:
+            return None
+        text = raw.decode("cp1252", errors="replace")
+    return None if "\x00" in text else text
+
+
+async def _fetch(attachment, folder: str, user_id: str, got: Reading) -> str:
+    """The attachment, saved. By its id, and the kind of file it is: its name
+    is whatever its sender made it. And by a name of its own each time: one
+    forwarded has the id it had where it was first sent, and another turn may
+    be done with it, and delete it, before this one is."""
+    os.makedirs(folder, exist_ok=True)
+    kind = re.sub(r"[^.\w]", "", os.path.splitext(attachment.filename)[1])[:12]
+    path = os.path.join(folder, f"{fritz_utils.safe_user_token(user_id)}_{uuid.uuid4().hex[:8]}_{attachment.id}{kind}")
+    got.fetched.append(path)
+    await attachment.save(path)
+    return path
+
+
+async def _read_attachments(message, part: _Part, got: Reading, room: _Room, user_id: str, listen) -> None:
+    """Each attachment of `message` into `part`, or into what he passes over."""
+    most_mb, most_min = fritz_utils.DISCORD_FILE_MAX_MB, fritz_utils.DISCORD_RECORDING_MAX_MIN
+    for attachment in message.attachments:
+        kind = (attachment.content_type or "").lower()
+        shown = _shown(attachment)
+        if fritz_utils.secret_shaped(attachment.filename):
+            got.held = attachment.filename          # he names what he can't read, too
+        if kind and not kind.startswith(("image/", "audio/", *_TEXT_TYPES)):
+            got.passes(CANT_OPEN, shown)
+        elif attachment.size > most_mb * 1024 * 1024:
+            got.passes(TOO_BIG, shown, math.ceil(attachment.size / (1024 * 1024)), most_mb)
+        elif kind.startswith("image/"):
+            try:
+                got.images.append(await _fetch(attachment, "temp_images", user_id, got))
+                part.images += 1
+            except Exception as e:
+                METRICS.record_error("attachment_save", e)
+                logger.warning("Error saving image attachment: %s", e)
+                got.passes(NOT_FETCHED, shown)
+        elif kind.startswith("audio/"):
+            # A voice message says how long it is; any other recording is
+            # looked at once it is here, before it is listened to.
+            length = attachment.duration
+            try:
+                if length is None or length <= most_min * 60:
+                    path = await _fetch(attachment, "temp_audio", user_id, got)
+                    length = await run_blocking(stt.length_s, path) if length is None else length
+                if length is not None and length > most_min * 60:
+                    got.passes(TOO_LONG, shown, math.ceil(length / 60), most_min)
+                    continue
+                heard = await listen(path)
+            except Exception as e:
+                METRICS.record_error("attachment_audio", e)
+                logger.warning("Error handling audio attachment: %s", e)
+                got.passes(NOT_FETCHED, shown)
+                continue
+            # How much at INFO, the words only at DEBUG (as stt's own): they
+            # are the speaker's, and may ask for his mail.
+            logger.info("Voice text: %s", "unreadable" if heard is None else f"{len(heard)} characters")
+            logger.debug("Voice text: %r", heard)
+            if heard:
+                part.heard.append(("A voice message" if attachment.is_voice_message() else
+                                   f"The recording {_name(attachment.filename)}", heard))
+                got.heard = True
+            else:
+                got.passes(NOT_HEARD if heard is None else SILENT, shown)
+        elif attachment.size > TEXT_FILE_MAX_BYTES:
+            # Of a type Discord doesn't know, it is as likely no text at all.
+            got.passes(TOO_MUCH_TEXT if kind else CANT_OPEN, shown, math.ceil(attachment.size / 1024),
+                       TEXT_FILE_MAX_BYTES // 1024)
+        else:
+            try:
+                text = _decoded(await attachment.read(), declared=bool(kind))
+            except Exception as e:
+                METRICS.record_error("attachment_text", e)
+                logger.warning("Error reading a text attachment: %s", e)
+                got.passes(NOT_FETCHED, shown)
+                continue
+            if text is None:
+                got.passes(CANT_OPEN, shown)
+            elif not text.strip():
+                got.passes(NOTHING_WRITTEN, shown)
+            else:
+                text = room.take(text.strip(), shown)
+                if text:
+                    part.files.append((_name(attachment.filename), text))
+
+
+async def _read_forwarded(snapshot, got: Reading, room: _Room, user_id: str, listen) -> str:
+    """A forwarded message as it is quoted to him, or nothing. Discord says
+    when it was written, and never by whom."""
+    # Whom and where it mentions comes as bare numbers.
+    said = [_CHANNEL.sub("#a-channel", _MENTION.sub("@someone", snapshot.content)).strip()]
+    for embed in snapshot.embeds:
+        if embed.type == "rich":            # a bot's own message, and not a link's preview
+            said += [embed.title, embed.description, *(f"{field.name}: {field.value}" for field in embed.fields)]
+    before = len(got.passed)
+    part = _Part(room.take("\n".join(filter(None, said)), "that forwarded message"))
+    part.stickers = [_name(sticker.name) for sticker in snapshot.stickers]
+    await _read_attachments(snapshot, part, got, room, user_id, listen)
+    says = part.says()
+    if part.images:
+        says = "\n\n".join(filter(None, (says, "[It has a picture, which your analyze_image tool can look at.]")))
+    if not says:
+        if len(got.passed) == before:
+            got.passes(NOTHING_FORWARDED)
+        return ""
+    # His day, as his clock has it, and not Greenwich's.
+    written = snapshot.created_at.astimezone(ZoneInfo(fritz_utils.SCHEDULE_TIMEZONE))
+    return f"[Forwarded, written on {written:%d %B %Y}:]\n{says}"
+
+
+async def read(got: Reading, ctx, forwarded: list, user_id: str, listen) -> None:
+    """`ctx`, and the messages `forwarded` with it, read into `got`: the
+    caller's, who deletes what was fetched even if this is cut short. `listen`
+    writes down what is said in a recording at a path: "" for one with no
+    speech, None for one it can't make out."""
+    room = _Room(got)
+    # His name alone is no word to him, where something came with it.
+    typed = ctx.clean_content if _MENTION.sub("", ctx.content).strip() else ""
+    part = _Part(typed)
+    part.stickers = [_name(sticker.name) for sticker in ctx.stickers]
+    await _read_attachments(ctx, part, got, room, user_id, listen)
+    if ctx.poll:
+        got.passes(NO_POLLS)
+    got.said = bool(part.heard) and not (typed or part.files or part.stickers)
+    got.spoken = got.said and not (part.images or forwarded)
+    # One recording is what they say, with nothing to tell it from.
+    got.words = part.heard[0][1] if got.said and len(part.heard) == 1 else part.says()
+    got.quoted = "\n\n".join(filter(None, [
+        await _read_forwarded(snapshot, got, room, user_id, listen) for snapshot in forwarded]))
+    if got.quoted and not got.words:
+        got.words = FORWARD_ALONE
+    if not got.words and (got.images or not got.passed):
+        got.words = ctx.clean_content.strip()       # his name, if that
+    if not (got.words or got.images):
+        got.refusal = got.refuses(bool(forwarded))
+
+
+# ── what is said of a forwarded message ────────────────────────────────────
+
+class _Waiting:
+    """Forwarded messages that wait for a word of their sender's."""
+
+    def __init__(self, forwards: list, turn) -> None:
+        self.forwards, self.turn = forwards, turn
+        self.taken_up = asyncio.Event()
+
+
+_waiting: dict[tuple[int, int], _Waiting] = {}          # by channel and sender
+
+
+async def forwarded(ctx, turn) -> list | None:
+    """The forwarded messages the answer to `ctx` is about, which is `turn`'s
+    (discord_turns.Turn): those in it, and those that came from the same
+    person just before it. None if whatever they sent next has taken this one
+    up, and is answered with it instead, or if it was taken back meanwhile.
+
+    In direct messages alone: in a server nothing forwarded can mention him."""
+    if not isinstance(ctx.channel, discord.DMChannel):
+        return []
+    key = (ctx.channel.id, ctx.author.id)
+    forwards = list(ctx.message_snapshots)
+    comment = not forwards or ctx.content.strip()
+    before = _waiting.pop(key, None)
+    if before is not None:
+        before.taken_up.set()
+        if not before.turn.withdrawn:
+            forwards = [*before.forwards, *forwards]
+            turn.takes_up(before.turn)
+    if comment:
+        return forwards
+    mine = _waiting[key] = _Waiting(forwards, turn)
+    try:
+        await asyncio.wait_for(mine.taken_up.wait(), COMMENT_WAIT_S)
+    except asyncio.TimeoutError:
+        pass
+    finally:
+        if _waiting.get(key) is mine:
+            del _waiting[key]
+    return None if mine.taken_up.is_set() or turn.withdrawn else forwards
+
+
+# ── where he is speaking ───────────────────────────────────────────────────
+
+def place(channel, guild) -> str:
+    """Where his answer goes, read or heard, and who has it there."""
+    if isinstance(channel, discord.DMChannel):
+        return ONLY_THEM
+    if guild is None:
+        return "This is a group conversation: others in it have your answer too."
+    if isinstance(channel, discord.Thread):
+        where = f"{_named('the thread', channel)} of {_named('the channel', channel.parent)}"
+    else:
+        where = _named("the channel", channel)
+    return f"This is {where} in {_named('the server', guild)}: others there have your answer too."
+
+
+def _named(what: str, it) -> str:
+    """With its name, if Discord has told him: a thread's channel may be hidden
+    from him, and of a server he isn't in there is only the number."""
+    name = _name(getattr(it, "name", None) or "")
+    return f'{what} "{name}"' if name else what

@@ -626,7 +626,7 @@ class TestWhatMainDiscordGivesIt(unittest.TestCase):
         self.assertIsNone(main_discord._relay_turn(self.ctx("tell Sam hi", guild=False), SENDER)["guild_id"])
 
     def test_text_turns_pass_it_and_the_send_is_installed(self):
-        answer = inspect.getsource(main_discord._answer)
+        answer = inspect.getsource(main_discord._answer_to)
         self.assertIn("relay=_relay_turn(ctx, user_id)", answer)
         on_ready = inspect.getsource(main_discord.on_ready)
         self.assertIn("relay_service.install(asyncio.get_running_loop(), partial(relay_agent.deliver, client))",

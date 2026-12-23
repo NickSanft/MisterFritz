@@ -143,7 +143,7 @@ class TestAnAnnouncementIsNoTurn(unittest.IsolatedAsyncioTestCase):
         message.raw_role_mentions = plain.raw_role_mentions
         message.mention_everyone, message.content, message.clean_content = True, "@everyone cake", "@everyone cake"
         message.channel = MagicMock(spec=discord.TextChannel)
-        message.author = MagicMock(id=OTHER, display_name="Sam")
+        message.author, message.type = MagicMock(id=OTHER, display_name="Sam"), discord.MessageType.default
         with patch.object(main_discord, "client", _bot()), \
                 patch.object(main_discord.identity_store, "record") as kept, \
                 patch.object(main_discord, "ask_stuff") as asked:
@@ -266,10 +266,7 @@ class TestHeIsSeenTyping(unittest.IsolatedAsyncioTestCase):
 
     def test_a_voice_note_is_fetched_and_heard_under_it(self):
         body = pathlib.Path(main_discord.__file__).read_text(encoding="utf-8").split("async def on_message(", 1)[1]
-        typing, loop, heard = (body.index(s) for s in (
-            "        async with _typing(ctx.channel):\n", "            for attachment in ctx.attachments:\n",
-            "                        heard = await speech_to_text("))
-        self.assertTrue(typing < loop < heard)
+        self.assertIn("            async with _typing(ctx.channel):\n                await discord_reading.read(", body)
 
 
 if __name__ == "__main__":

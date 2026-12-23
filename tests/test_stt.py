@@ -4,8 +4,10 @@ Tests for stt.py (faster-whisper speech-to-text).
 All heavy dependencies (faster_whisper, pydub) are mocked so no model
 download or audio file is required to run these tests.
 """
+import importlib.util
 import os
 import sys
+import tempfile
 import types
 import unittest
 from unittest.mock import MagicMock, patch
@@ -509,6 +511,45 @@ class TestTranscribe(unittest.TestCase):
                     self.assertIsNone(stt.transcribe("audio.ogg"))
                 self.assertEqual(mock_model.transcribe.call_count, 1)
                 self.assertFalse(stt._vad_unusable)
+
+
+
+class TestHowLongAClipIs(unittest.TestCase):
+    """Read from what the file says of itself (discord_reading asks before a
+    recording is listened to)."""
+
+    def _length(self, av):
+        import stt
+        with patch.dict(sys.modules, {"av": av}):
+            return stt.length_s("clip.mp3")
+
+    def test_as_its_file_says(self):
+        av = types.ModuleType("av")
+        av.time_base, av.open = 1_000_000, MagicMock()
+        clip = av.open.return_value.__enter__.return_value
+        clip.duration = 90_500_000
+        self.assertEqual(self._length(av), 90.5)
+        av.open.assert_called_once_with("clip.mp3")
+        clip.duration = None
+        self.assertIsNone(self._length(av), "one that doesn't say")
+        av.open.side_effect = ValueError("no clip")
+        self.assertIsNone(self._length(av))
+        self.assertIsNone(self._length(None), "nothing here to read it with")
+
+    @unittest.skipUnless(importlib.util.find_spec("av"), "needs the voice extra's PyAV")
+    def test_of_a_real_one(self):
+        import wave
+
+        import stt
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "clip.wav")
+            with wave.open(path, "wb") as clip:
+                clip.setnchannels(1)
+                clip.setsampwidth(2)
+                clip.setframerate(16000)
+                clip.writeframes(b"\0\0" * 24000)
+            self.assertEqual(stt.length_s(path), 1.5)
+            self.assertIsNone(stt.length_s(os.path.join(folder, "none.wav")))
 
 
 if __name__ == "__main__":

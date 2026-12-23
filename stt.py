@@ -64,6 +64,19 @@ def _open(audio_file_path: str) -> AudioSegment:
         return AudioSegment((heard * 32768).astype("<i2").tobytes(), sample_width=2, frame_rate=_RATE, channels=1)
 
 
+def length_s(audio_file_path: str) -> float | None:
+    """How long the clip is, by what its file says: none of it is decoded, so
+    a long one can be turned down at once. None if the file doesn't say, or
+    can't be read here."""
+    try:
+        import av  # deferred, and faster-whisper's: without it nothing is heard either
+        with av.open(audio_file_path) as clip:
+            return clip.duration / av.time_base         # no number, if it doesn't say
+    except Exception as e:
+        logger.debug("The length of a clip can't be read: %s", type(e).__name__)
+        return None
+
+
 def _preprocess(audio: AudioSegment) -> AudioSegment:
     """Normalise volume and trim leading/trailing silence."""
     # Normalise to a consistent loudness so quiet recordings aren't missed

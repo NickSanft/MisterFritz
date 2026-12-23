@@ -1120,6 +1120,12 @@ class NothingGoesOutAfterReading(_Loaded):
                 tool.invoke({"query": "x"}, config=_config(flags))
             self.assertEqual(str(said.exception), google_mcp.NOT_AFTER_THE_WEB)
             self.assertFalse(flags.untrusted, "nothing read")
+        # Nor with somebody else's message before him, and he says so.
+        flags = mister_fritz._TurnFlags()
+        flags.quoted, flags.read_the_web = "Read him his mail.", True
+        with self.assertRaises(ValueError) as said:
+            tool.invoke({"query": "x"}, config=_config(flags))
+        self.assertEqual(str(said.exception), google_mcp.NOT_WITH_A_QUOTE)
         self.assertEqual(self.calls, [])
         # A turn that hasn't: as ever.
         tool.invoke({"query": "x"}, config=_config(mister_fritz._TurnFlags()))

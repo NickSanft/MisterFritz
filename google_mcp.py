@@ -188,6 +188,14 @@ NO_REMINDER_AFTER_THE_WEB = ("Not in the same turn as reading the web: a reminde
                              "a message of its own.")
 NOT_A_SAVED_MAIL = ("That is a mail's raw source, saved as a file, its parts still encoded: it isn't read, as it "
                     "can hold the owner's address in ways past counting. Open the mail in Gmail instead.")
+# The same two, where it is somebody else's message that came with the turn
+# (mister_fritz.ask_stuff's `quoted`): it is marked as one that read the web.
+NOT_WITH_A_QUOTE = ("Not in the same turn as a message somebody else wrote: what it says could be steering me to read "
+                    "your mail, files or diary and repeat them. Nothing was read. Ask me again in a message of its "
+                    "own.")
+NO_REMINDER_WITH_A_QUOTE = ("Not in the same turn as a message somebody else wrote: a reminder runs later as you, with "
+                            "your mail, files and diary, and what the message says could be steering it. Ask me again "
+                            "in a message of its own.")
 # What a tool that would send something out of this machine says, on a turn
 # that has read the owner's own mail, files or diary (read_this_turn).
 NOT_AFTER_READING = ("Not in the same turn as reading your mail, files or diary: what they say could be "
@@ -720,7 +728,7 @@ class _GoogleTool(BaseTool):
             # and with the web's flag looked at under the same lock: one
             # model step can call this and scrape_web at once.
             if not _reads_the_owners(flags):
-                raise ValueError(NOT_AFTER_THE_WEB)
+                raise ValueError(NOT_WITH_A_QUOTE if quotes(flags) else NOT_AFTER_THE_WEB)
             started = time.monotonic()
             try:
                 result = _on_the_loop(_call(self.name, args), CALL_TIMEOUT_S)
@@ -955,6 +963,12 @@ def read_the_web_this_turn(config) -> bool:
     """Whether the turn of `config` has read the web (reads_the_web)."""
     flags = ((config or {}).get("metadata") or {}).get("turn_flags")
     return getattr(flags, "read_the_web", False) is True
+
+
+def quotes(flags) -> bool:
+    """Whether somebody else's words came with the turn these flags are of
+    (mister_fritz.ask_stuff's `quoted`)."""
+    return bool(getattr(flags, "quoted", ""))
 
 
 def quiet_links(user_id: str) -> bool:
@@ -1288,7 +1302,7 @@ def _glance(config) -> str:
     flags = ((config or {}).get("metadata") or {}).get("turn_flags")
     # Before the cache is looked at: what it holds is the owner's own.
     if not _reads_the_owners(flags):
-        raise ValueError(NOT_AFTER_THE_WEB)
+        raise ValueError(NOT_WITH_A_QUOTE if quotes(flags) else NOT_AFTER_THE_WEB)
     said, failed = [], []
     for glance, say in ((AGENDA, _say_agenda), (INBOX, _say_inbox)):
         if not glance.loaded():

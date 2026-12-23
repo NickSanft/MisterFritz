@@ -1426,6 +1426,15 @@ KOKORO_VOICE: str = os.environ.get("KOKORO_VOICE", "").strip() or "bm_george"
 DISCORD_VOICE_REPLIES: bool = (os.environ.get("DISCORD_VOICE_REPLIES", "").strip().lower() or "true") in ("1", "true", "yes")
 
 # ---------------------------------------------------------------------------
+# What he reads on Discord (discord_reading.py)
+# ---------------------------------------------------------------------------
+
+# The largest file he fetches from a message, in MB, and the longest recording
+# he listens to, in minutes: Whisper hears one at a time, on the processor.
+DISCORD_FILE_MAX_MB: int = int(os.environ.get("DISCORD_FILE_MAX_MB", "").strip() or "25")
+DISCORD_RECORDING_MAX_MIN: int = int(os.environ.get("DISCORD_RECORDING_MAX_MIN", "").strip() or "10")
+
+# ---------------------------------------------------------------------------
 # Whisper STT (faster-whisper)
 # ---------------------------------------------------------------------------
 

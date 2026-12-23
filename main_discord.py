@@ -17,6 +17,7 @@ from admin_panel import start_admin_panel
 from bot_adapters import fritz_error, run_blocking, split_into_chunks  # noqa: F401 — split_into_chunks re-exported for tests
 from bot_commands import FritzCommands, GW2Commands, handle_tree_error
 import brain_lock
+import discord_reading
 import discord_servers
 import discord_status
 import discord_turns
@@ -34,7 +35,6 @@ from fritz_utils import (
     MessageSource,
     with_gw2_pointer,
     canonical_user_id,
-    safe_user_token,
     secret_shaped,
     validate_config,
 )
@@ -299,8 +299,9 @@ KEY_MESSAGE_GONE = "Your message is gone from the channel already."
 KEY_MESSAGE_KEPT = "Do delete your message from the channel as well."
 
 
-async def _refuse_pasted_key(ctx) -> None:
-    """Answer a message holding a GW2 key (secret_shaped) instead of the turn.
+async def _refuse_pasted_key(ctx, held: str | None = None) -> None:
+    """Answer a message holding a GW2 key (secret_shaped) instead of the turn:
+    in its own words, or in `held`, a text file or a message forwarded with it.
 
     In a guild channel the message is deleted when Fritz may (Manage Messages)
     and it holds the key whole, with no white space in it: a key broken across
@@ -311,7 +312,7 @@ async def _refuse_pasted_key(ctx) -> None:
     reply = PASTED_KEY_REPLY
     if ctx.guild is not None:
         said = KEY_MESSAGE_KEPT
-        if secret_shaped(ctx.content, whole=True):
+        if secret_shaped(held or ctx.content, whole=True):
             me = ctx.guild.me
             if me is not None and ctx.channel.permissions_for(me).manage_messages:
                 try:
@@ -656,6 +657,10 @@ async def on_message(ctx):
     channel = ctx.channel
     if ctx.author == client.user:
         return
+    if ctx.type not in (discord.MessageType.default, discord.MessageType.reply):
+        # Discord's own line, from whoever it is about: a message pinned, a
+        # poll ended. Nobody said anything to him.
+        return
     if ctx.content.startswith(command_prefix):
         # Only when it really is one. process_commands swallowed anything
         # starting with "$" — and this bot registers no prefix commands at
@@ -720,99 +725,61 @@ STOPPED_UNSAID = "*Very well. I shall say no more of it.*"
 async def _answer(ctx, turn: discord_turns.Turn, user_id: str, author: str) -> None:
     """on_message's answer to a message that is for the agent, for as long as
     `turn` isn't stopped and its message is there."""
-    channel, message_clean = ctx.channel, ctx.clean_content
+    forwarded = await discord_reading.forwarded(ctx, turn)
+    if forwarded is None:
+        return                  # answered with what they said of it, which came just after
     request_id = str(uuid.uuid4())[:8]
     logger.info("Incoming message %s from %s", request_id, author)
 
+    read = discord_reading.Reading()
+    try:
+        if ctx.attachments or forwarded:
+            logger.info("Processing %d attachment(s) and %d forwarded message(s) for %s",
+                        len(ctx.attachments), len(forwarded), request_id)
+            # Fetched and listened to before anything is said: a long voice
+            # note was met with silence until then.
+            async with _typing(ctx.channel):
+                await discord_reading.read(read, ctx, forwarded, user_id, speech_to_text)
+        else:
+            await discord_reading.read(read, ctx, forwarded, user_id, speech_to_text)
+        aloud = await _answer_to(read, ctx, turn, user_id, author, request_id)
+    finally:
+        # However it went, Discord gone or he himself stopped: what somebody
+        # else sent them isn't to stay here. And before the voice, which takes
+        # a while.
+        _cleanup_temp_files(read.fetched, request_id)
+    if aloud:
+        await _say_it_too(*aloud)
+
+
+async def _answer_to(read: discord_reading.Reading, ctx, turn: discord_turns.Turn, user_id: str, author: str,
+                     request_id: str) -> tuple | None:
+    """The answer to what was `read`, written. What _say_it_too is to say
+    aloud besides, if he is to."""
+    if turn.withdrawn:
+        return None
+    channel = ctx.channel
     loop = asyncio.get_running_loop()
 
-    user_image_paths = []
-    temp_audio_paths = []          # tracked so they can be cleaned up
-    # Three separate facts about the audio attachments, because one value
-    # cannot carry them: whether there were any, the best transcript obtained,
-    # and whether any clip failed outright. transcribe returns "" for a clip
-    # with no speech and None only for a failure.
-    had_audio = False
-    voice_text = ""
-    voice_failed = False
-    source = MessageSource.DISCORD_TEXT
-    if ctx.attachments:
-        logger.info("Processing %d attachment(s) for %s", len(ctx.attachments), request_id)
-        # Fetched and listened to before anything is said: a long voice note
-        # was met with silence until then.
-        async with _typing(ctx.channel):
-            for attachment in ctx.attachments:
-                if attachment.content_type and attachment.content_type.startswith('image/'):
-                    source = MessageSource.DISCORD_TEXT_AND_IMAGE
-                    try:
-                        os.makedirs("temp_images", exist_ok=True)
-                        file_path = os.path.join("temp_images", f"{safe_user_token(user_id)}_{attachment.id}_{attachment.filename}")
-                        await attachment.save(file_path)
-                        user_image_paths.append(file_path)
-                        logger.info("Saved image %s for %s", file_path, request_id)
-                    except Exception as e:
-                        METRICS.record_error("attachment_save", e)
-                        logger.warning("Error saving image attachment: %s", e)
-                elif attachment.content_type and attachment.content_type.startswith('audio/'):
-                    # The image branch above already had this try/except; without
-                    # it a save or transcription failure escaped on_message
-                    # entirely and the user got no reply at all.
-                    try:
-                        os.makedirs("temp_audio", exist_ok=True)
-                        file_path = os.path.join("temp_audio", f"{safe_user_token(user_id)}_{attachment.id}_{attachment.filename}")
-                        await attachment.save(file_path)
-                        temp_audio_paths.append(file_path)
-                        logger.info("Saved audio %s for %s", file_path, request_id)
-                        had_audio = True
-                        heard = await speech_to_text(file_path)
-                        if heard is None:
-                            voice_failed = True
-                        elif heard:
-                            # Keep the first clip that actually said something, so
-                            # one unreadable attachment cannot mask a good one.
-                            voice_text = voice_text or heard
-                        if voice_text and not message_clean:
-                            message_clean = voice_text
-                        # How much at INFO, the words only at DEBUG (as stt's
-                        # own): they are the speaker's, and may ask for his mail.
-                        logger.info("Voice text: %s", "unreadable" if heard is None else f"{len(heard)} characters")
-                        logger.debug("Voice text: %r", heard)
-                    except Exception as e:
-                        METRICS.record_error("attachment_audio", e)
-                        logger.warning("Error handling audio attachment: %s", e)
-
-    if turn.withdrawn:
-        _cleanup_temp_files(user_image_paths + temp_audio_paths, request_id)
-        return
-
-    # A voice note that IS the message, and could not be read, is the only
-    # thing there is to answer. message_clean was left as None or "" here and
-    # went to the agent as the prompt, so Fritz replied to nothing at all with
-    # no hint that he had not heard anything.
-    #
-    # A clip that arrives alongside text is different: there is still a message
-    # to answer, and interrupting it to report the attachment would be worse
-    # than answering what was legible. That case keeps its log line.
-    if had_audio and not message_clean:
-        await ctx.channel.send(
-            "I could not make out a word of that, sir. Do send it again, or "
-            "put it in writing."
-            if voice_failed else
-            "There is no speech in that recording, sir. Silence has its place, "
-            "but I cannot answer it."
-        )
-        _cleanup_temp_files(user_image_paths + temp_audio_paths, request_id)
-        return
+    # A key in a text file, or in what was forwarded, as one they typed
+    # (on_message): it goes no further.
+    held = read.held or next((text for text in (read.words, read.quoted) if secret_shaped(text)), None)
+    if held or read.refusal:
+        if held:
+            await _refuse_pasted_key(ctx, held)
+        else:
+            METRICS.increment("discord_nothing_to_read")
+            await ctx.channel.send(read.refusal)
+        return None
 
     # Spoken to, he answers aloud as well: a voice note alone, not one that
-    # came with typed words or a picture.
-    speaker = None
-    if voice_text and not ctx.clean_content and source is MessageSource.DISCORD_TEXT:
-        speaker = _speaker_for(ctx)
-        if speaker:
-            source = MessageSource.DISCORD_VOICE_NOTE
+    # came with typed words or a picture, nor one of somebody else's.
+    source = MessageSource.DISCORD_TEXT_AND_IMAGE if read.images else MessageSource.DISCORD_TEXT
+    speaker = _speaker_for(ctx) if read.spoken else None
+    if speaker:
+        source = MessageSource.DISCORD_VOICE_NOTE
 
-    thinking = (f"✍️ *Analyzing {len(user_image_paths)} image(s)...*" if user_image_paths
+    thinking = (f"✍️ *Analyzing {len(read.images)} image(s)...*" if read.images
                 else "✍️ *Mister Fritz is thinking...*")
     status_msg = await ctx.channel.send(thinking, view=discord_turns.stop_button(turn))
 
@@ -820,8 +787,7 @@ async def _answer(ctx, turn: discord_turns.Turn, user_id: str, author: str) -> N
     turn.shows(streaming_handler)
     if turn.withdrawn:          # as that was being sent
         await streaming_handler.withdraw()
-        _cleanup_temp_files(user_image_paths + temp_audio_paths, request_id)
-        return
+        return None
     streaming_callback = make_streaming_callback(streaming_handler, loop)
 
     def progress_callback(message: str):
@@ -836,9 +802,9 @@ async def _answer(ctx, turn: discord_turns.Turn, user_id: str, author: str) -> N
         start_time = time.time()
         response_data = await run_blocking(
             ask_stuff,
-            message_clean, source, user_id,
+            read.words, source, user_id,
             progress_callback, streaming_callback,
-            user_image_paths,
+            read.images,
             workspace_store.get(user_id),
             ctx.channel.id,
             schedule_manager,
@@ -851,6 +817,8 @@ async def _answer(ctx, turn: discord_turns.Turn, user_id: str, author: str) -> N
             relay=_relay_turn(ctx, user_id),
             discord_id=ctx.author.id,
             cancel_event=turn.cancel,
+            about="\n".join([discord_reading.place(channel, ctx.guild), *read.about()]),
+            quoted=read.quoted,
         )
         METRICS.record_latency("ask_stuff", time.time() - start_time)
     except Exception as e:
@@ -863,8 +831,7 @@ async def _answer(ctx, turn: discord_turns.Turn, user_id: str, author: str) -> N
     if turn.withdrawn:
         # Again, in case Discord wasn't there as the message went.
         await streaming_handler.withdraw()
-        _cleanup_temp_files(user_image_paths + temp_audio_paths, request_id)
-        return
+        return None
     turn.answered = True
 
     if response_data and response_data.get("interrupted"):
@@ -882,6 +849,10 @@ async def _answer(ctx, turn: discord_turns.Turn, user_id: str, author: str) -> N
         original_response = response_data["text"]
         own_words = response_data.get("own_words", original_response)
         image_paths = response_data.get("image_paths", [])
+    if original_response != STOPPED_UNSAID:
+        # What he couldn't read of it, in small print: not for him to forget
+        # to mention, nor to be read out.
+        original_response += read.beneath()
 
     files = []
     for image_path in image_paths:
@@ -893,11 +864,7 @@ async def _answer(ctx, turn: discord_turns.Turn, user_id: str, author: str) -> N
 
     # final_update owns chunking now; this used to duplicate that logic.
     await streaming_handler.final_update(original_response, files)
-
-    _cleanup_temp_files(user_image_paths + temp_audio_paths, request_id)
-
-    if speaker:
-        await _say_it_too(speaker, own_words, streaming_handler.message)
+    return (speaker, own_words, streaming_handler.message) if speaker else None
 
 
 async def speech_to_text(file_path: str) -> str | None:

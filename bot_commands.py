@@ -19,6 +19,7 @@ from discord.ext import commands
 from bot_adapters import fritz_error, run_blocking, split_into_chunks
 from cards import draw_cards, get_remaining_card_number, reload_deck
 from document_engine import query_documents
+import discord_reading
 import discord_status
 import discord_voice
 import fritz_utils
@@ -1316,6 +1317,7 @@ class FritzCommands(commands.Cog):
                     # Never private: the reply is spoken, or posted to the
                     # channel (gw2_tools.gate).
                     surface="discord", private=False,
+                    about=discord_reading.place(interaction.channel, interaction.guild),
                 )
                 original_response = response_data["text"]
             # Outside the agent timer: aloud() has its own.
