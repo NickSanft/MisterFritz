@@ -330,7 +330,7 @@ pub fn rebind(app: &AppHandle, action: &str, accel: &str) -> Result<(Settings, b
 
 /// Setting push-to-talk's key while it is muted, refused: the owner's call,
 /// so nothing is saved or taken from Windows until it is unmuted.
-pub const PTT_MUTED: &str = "Push-to-talk is muted: unmute it from the tray first.";
+pub const PTT_MUTED: &str = "The microphone is off: turn it back on first, in Settings › Voice or from the tray.";
 
 /// Whether `action`'s key may be set now: push-to-talk's not while muted.
 pub fn muted_refusal(action: &str, muted: bool) -> Result<(), String> {

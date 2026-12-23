@@ -528,6 +528,22 @@ input is too quiet, and let Esc while holding throw the clip away.
 are UI only. A Speaker select needs new output plumbing. A *Read typed answers
 aloud* toggle, off by default, keeps PR 9's default.
 
+*As built (2026-12-23), the first half:* the Voice section. *How he sounds*
+(his seven voices, *Hear him* and *Stop*) and *Read typed answers aloud* are
+there once his voice is; *Your microphone* (Windows' own choice, then each
+one connected, and the one saved though it isn't) and *Microphone off*
+always. *Try it* is a microphone opening of its own, apart from
+push-to-talk's: ten seconds at most, no brain needed, nothing kept, and over
+as soon as push-to-talk is pressed or muted, Settings goes (closed, or for a
+tour) or he quits. It says how well he heard by the loudest 50 ms: well from
+-40 dBFS, hardly from -66, and nothing under that. Reading typed answers
+aloud is asked of the brain on each `say` (`speak`), so the brain needs
+updating with the desk; quiet leaves it out, and his bow tie doesn't beat
+for an answer he is to say. No Speaker select: it needs output plumbing, and
+Windows' volume mixer sends one app elsewhere already. The second half is
+push-to-talk itself: the seconds left, a full clip said, too quiet a one
+warned of, and Esc.
+
 ### E. A courteous, private guest
 
 **R12 ✔ Per-card show and hide, privacy options, and a true inbox caption**

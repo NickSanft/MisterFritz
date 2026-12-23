@@ -393,6 +393,80 @@ input {
   gap: var(--s2);
 }
 
+/* What came of what a row's button did (Row's `outcome`). There while it is
+   empty, so that what comes is read out, but taking no room. */
+.row-outcome {
+  max-width: 65ch;
+  color: var(--text-hi);
+  font-size: var(--t-sm);
+}
+
+.row-outcome:not(:empty) {
+  margin-top: 2px;
+}
+
+/* For a screen reader alone. Placed in its row, not on the page, which
+   would then scroll as far as that. */
+.row-text:has(> .unseen) {
+  position: relative;
+}
+
+.row-outcome.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Settings › Voice: how loudly he hears you while the microphone is tried,
+   as the meter in his bubble has it (avatar/bubble.css's .hmeter, after
+   DivoraVoice's), but that its colours are the track's, not the level's: a
+   faint voice has no red to it. Under the row's control, in the row's own
+   room, so the button isn't moved from under the pointer. */
+.mic {
+  position: relative;
+}
+
+.mic-meter {
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-3);
+}
+
+.mic-level {
+  height: 100%;
+  background: linear-gradient(90deg, var(--success) 0%, var(--success) 60%, var(--warning) 82%, var(--danger) 100%);
+}
+
+.mic-peak {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: var(--text-hi);
+}
+
+@media (forced-colors: active) {
+  .mic-meter {
+    border: 1px solid CanvasText;
+  }
+
+  .mic-level {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .mic-peak {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
+
 /* What went wrong on a row: the words carry it, the sigil only marks it. */
 .row-alert {
   display: flex;
@@ -857,14 +931,16 @@ input {
   width: 200px;
 }
 
-.zone {
+.zone,
+.pick {
   width: 250px;
   font-family: inherit;
 }
 
 /* The list is the browser's own, in the page's colours. */
 .zone option,
-.zone optgroup {
+.zone optgroup,
+.pick option {
   background: var(--surface-1);
   color: var(--text-hi);
 }

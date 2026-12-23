@@ -70,7 +70,7 @@ describe("the frames the client sends", () => {
 
   it("are shaped as the brain's models write them", () => {
     expect(shapeOf(helloFrame(config))).toEqual(shapeOf(valid.hello));
-    expect(shapeOf(sayFrame(id, "Good evening"))).toEqual(shapeOf(valid.say));
+    expect(shapeOf(sayFrame(id, "Good evening", true))).toEqual(shapeOf(valid.say));
     expect(shapeOf(cancelFrame(id))).toEqual(shapeOf(valid.cancel));
     expect(shapeOf(pingFrame(1))).toEqual(shapeOf(valid.ping));
     expect(shapeOf(pongFrame(1))).toEqual(shapeOf(valid.pong));

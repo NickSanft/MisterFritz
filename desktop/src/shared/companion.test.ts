@@ -364,6 +364,26 @@ describe("turns", () => {
     expect(h.client.say("again")).not.toBe(id);
   });
 
+  /** Settings' Read typed answers aloud (plan 22, R32): asked for only of a
+   * brain that sends what to say, by a desk with his voice; the frame is as
+   * it always was otherwise. */
+  it("say asks to be answered aloud where it can be", () => {
+    for (const [speaks, caps, aloud, asked] of [
+      [true, ["text", "speak-local"], true, true],
+      [true, ["text", "speak-local"], false, false],
+      [true, ["text"], true, false],
+      [false, ["text", "speak-local"], true, false],
+    ] as const) {
+      const h = harness();
+      h.client.configure({ ...CONFIG, speaks });
+      const s = h.last();
+      s.open();
+      s.frame({ ...WELCOME, server_caps: [...caps] });
+      const id = h.client.say("Good evening", aloud);
+      expect(s.sent.at(-1), `${speaks}, ${caps}, ${aloud}`).toEqual({ type: "say", turn_id: id, text: "Good evening", ...(asked ? { speak: true } : {}) });
+    }
+  });
+
   it("say refuses what the brain would", () => {
     const h = harness();
     const s = h.online();

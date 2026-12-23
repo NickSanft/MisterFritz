@@ -808,46 +808,59 @@ Fritz and write the old id back into `brain.clientId`.
 Push-to-talk (`hotkeys.ptt`, Ctrl+Alt+V) is held while you speak:
 [`audio_in.rs`](src-tauri/src/audio_in.rs) opens the microphone when it is
 pressed and closes it when it is let go, after 30 seconds however long it is
-held, or when the microphone fails, so Windows shows it in use only then. It
-listens through WASAPI in shared mode on a thread of its own, and Windows
-itself converts the sound to 16 kHz mono PCM16, what the brain's speech to
-text reads; nothing in the app resamples, and no audio crate is used beyond
-`windows`. `audio.inputDevice` names a microphone as Windows shows it (its
-row in Settings comes later); unset, or not connected, it is the default
-one. If Windows' privacy settings keep desktop apps from the microphone,
-the log says where to let them, whenever the microphone is opened.
+held, or when the microphone fails, so for push-to-talk Windows shows it in
+use only then. It listens through WASAPI in shared mode on a thread of its
+own, and Windows itself converts the sound to 16 kHz mono PCM16, what the
+brain's speech to text reads; nothing in the app resamples, and no audio
+crate is used beyond `windows`. `audio.inputDevice` names a microphone as
+Windows shows it (*Your microphone*, in Settings › Voice); unset, or not
+connected, it is the default one. If Windows' privacy settings keep desktop
+apps from the microphone, the log says where to let them, whenever the
+microphone is opened.
 
-The microphone opens only for a brain that can hear: his window open, the
-link online, and the brain's welcome offering `audio-in` (his hello offers
-to send it), which it does once faster-whisper is installed in the brain's
-environment (the root README's *Talking to him*), or fetched for the one he
-runs (below). Otherwise it stays closed
-and the bubble says why: "His brain can't hear yet: type to him instead.",
-where Settings › Voice has what he needs, or that he isn't connected; over a reply still running, as that
-reply's notice, the reply kept. While it is open the bubble says
+Push-to-talk opens the microphone only for a brain that can hear: his window
+open, the link online, and the brain's welcome offering `audio-in` (his
+hello offers to send it), which it does once faster-whisper is installed in
+the brain's environment (the root README's *Talking to him*), or fetched for
+the one he runs (below). Otherwise it stays closed and the bubble says why:
+"His brain can't hear yet: type to him instead.", where Settings › Voice has
+what he needs, or that he isn't connected; over a reply still running, as
+that reply's notice, the reply kept. While it is open the bubble says
 *Listening…* over DivoraVoice's level meter, which shows how loud the
 microphone hears you (the shell sends its level 20 times a second,
-`ptt:level`; the meter reads it in decibels, and its cap holds the
-loudest of the last second), and a reply still running is cancelled, as
-asking anew cancels one. Let go, a clip of at least 0.3 s waits in the shell for his
+`ptt:level`; the meter reads it in decibels, and its cap holds the loudest
+of the last second), and a reply still running is cancelled, as asking anew
+cancels one. Let go, a clip of at least 0.3 s waits in the shell for his
 page, which takes it (`ptt_take`, the raw bytes), sends it to the brain as
 one binary frame and its `audio_end`, and shows the brain's turn as a typed
 one is shown; a shorter one, or a microphone that failed, is said in the
 bubble instead. A clip his page hasn't taken within 10 seconds is dropped,
 and one it has taken is gone from the shell.
 
-The one exception is a debug build given `FRITZ_SAVE_CLIPS` (under *Test*),
-which opens the microphone whatever the brain says and keeps each clip in
-that folder as a WAV until you delete it, sending nothing; outside that
-switch, a clip is never kept.
+The one exception to that is a debug build given `FRITZ_SAVE_CLIPS` (under
+*Test*), which opens the microphone whatever the brain says and keeps each
+clip in that folder as a WAV until you delete it, sending nothing; outside
+that switch, a clip is never kept.
 
-The tray's *Microphone off* (in his menu too) mutes it: the microphone
-closes if it was open, its key is let go of, so other apps get the chord,
-and a small muted sign, DivoraVoice's struck-through circle, shows over his
-head the whole time (in the bubble's corner while one shows; beside the
-struck-through chain while he hasn't his brain, and the "zZ" of his quiet). It is kept in
-`audio.muted` across restarts, and only the tray sets it. Settings ›
-Hotkeys says so on push-to-talk's row, where a new key is refused until it
+One other thing opens it: *Try it*, in Settings › Voice, which keeps
+nothing. For ten seconds at most the row shows how loud he hears you
+(`mic:level`, on the bubble's own meter), then says whether he heard you
+well, hardly, or not at all, by the loudest 50 ms of it (`audio_in::Heard`).
+It needs no brain. It is over sooner with *Stop* or *Hear him*, once
+push-to-talk is pressed or muted, as another microphone is chosen, or as
+Settings goes (closed, or for a tour) or he is quit; and the log says it was
+Settings that opened it. The list beside it is Windows' own of what is
+connected now, read as Settings is opened or comes to the front, and naming
+them opens none.
+
+*Microphone off*, in the tray, his menu and Settings › Voice, mutes it: the
+microphone closes if it was open, its key is let go of, so other apps get
+the chord, and a small muted sign, DivoraVoice's struck-through circle,
+shows over his head the whole time (in the bubble's corner while one shows;
+beside the struck-through chain while he hasn't his brain, and the "zZ" of
+his quiet). It is kept in `audio.muted` across restarts, which `set_setting`
+can't change: each of the three goes by the shell's one way to it. Settings
+› Hotkeys says so on push-to-talk's row, where a new key is refused until it
 is unmuted. Unmuted, its key is taken from Windows again: the setting's, or
 its default when that one can't be used, as at start.
 
@@ -892,10 +905,10 @@ from a game. Nothing he says is logged, only how long it was and how long it
 took.
 
 His page plays it ([`speech.ts`](src/avatar/speech.ts)): his hello offers to
-voice what he says (`speak-local`) once his voice is there (looked at when he
-starts, and again after a fetch in Settings, a token saved or Reconnect), so
-the brain sends a spoken question's answer a sentence at a time, and each is
-spoken by the shell in turn and played as it comes, after the one before,
+voice what he says (`speak-local`) once his voice is there (looked at when
+he starts, and again after a fetch in Settings, a token saved or Reconnect),
+so the brain sends a spoken question's answer a sentence at a time, and each
+is spoken by the shell in turn and played as it comes, after the one before,
 while the rest is still being written. Push-to-talk pressed, a question
 typed, or the link lost stops him at once, mid-sentence. The bubble stays up
 while he speaks, with what the brain heard you say in quotes over his reply,
@@ -903,11 +916,18 @@ and he goes on speaking while he is parked. His mouth moves as he speaks
 ([`lipSync.ts`](src/avatar/lipSync.ts)): everything he says plays through
 one analyser, whose level each frame opens his model's `aa` (shut under a
 floor, wide at Kokoro's loudest), quick to open and a little slower to
-close, at any motion setting. A push-to-talk press to a brain
-that will answer aloud loads Kokoro while you talk, so his first sentence
-isn't kept waiting for it. The audio plays on Windows' default output, and
-is opened only when he first speaks and let go a few seconds after he
-stops. A typed question's answer is never spoken.
+close, at any motion setting. A push-to-talk press to a brain that will
+answer aloud loads Kokoro while you talk, so his first sentence isn't kept
+waiting for it. The audio plays on Windows' default output, and is opened
+only when he first speaks and let go a few seconds after he stops. A typed
+question's answer is in the bubble alone, unless Settings › Voice › *Read
+typed answers aloud* is on (`audio.readTyped`, off at first): then the `say`
+asks for it (`speak`), and the brain sends the answer to be spoken as it
+does a clip's. A brain from before that lets the field be, and answers in
+writing. While he is to be quiet he isn't asked to. *How he sounds*, there
+too, is `audio.ttsVoice`, one of the seven, from the next sentence he makes;
+*Hear him* says a line in it (`hear_voice`), which Settings plays itself,
+whatever he is doing.
 
 His window is never clicked, and Chromium lets a page's audio start only
 after a click unless told otherwise, so every window's WebView2 arguments
@@ -987,7 +1007,7 @@ a mood whole: pleased, the outer ring comes down to hang under his bow tie as
 a slight smile; weary, it hangs as a frown, his bow tie half shut; alarmed,
 it stretches to a tall oval. Its symbols go on turning along each. For a
 mouth he has his bow tie, which pulses with his voice. An answer with no
-voice (he answers aloud only what he was asked aloud) has a soft beat
+voice (one typed for, unless he is to read those aloud) has a soft beat
 instead while its words come in, unless there is to be no motion
 ([`lipSync.ts`](src/avatar/lipSync.ts)). It changes size and never
 brightness, since it is fast.

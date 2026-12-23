@@ -287,6 +287,7 @@ impl PanelDesk for Live<'_> {
     fn hide_settings(&self) {
         if let Some(w) = self.app.get_webview_window(crate::CONTROL_LABEL) {
             let _ = w.hide();
+            crate::settings_away(self.app, true);
         }
     }
 }

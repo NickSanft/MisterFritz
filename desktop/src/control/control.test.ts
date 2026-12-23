@@ -4,8 +4,9 @@ import {
   LOADED_CMD, RELOAD_EVENT, loadedArgs, parseStatus, vrmFetchError, type AvatarStatus,
 } from "../avatar/status";
 import {
-  AUTOSTART_STATES, BRAIN_HOST_EVENT, BRAIN_HOST_STATES, CMD, COMPANION_STATUS_EVENT, CONTROL_SECTION_EVENT, HEARING_STATUS_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
+  AUTOSTART_STATES, BRAIN_HOST_EVENT, BRAIN_HOST_STATES, CMD, COMPANION_STATUS_EVENT, CONTROL_CLOSED_EVENT, CONTROL_SECTION_EVENT, HEARING_STATUS_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
   SETTINGS_EVENT, UPDATE_STAGES, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, args, parseAutostart, parseBrainHost, parseCardStates, parseCardWords, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound, parseHotkeysTyped,
+  HEARD, MIC_LEVEL_EVENT, VOICES, VOICE_DEFAULT, parseMicLevel, parseMicrophones, parseTried,
   parseLayoutView, parseHearingStatus, parseModelInfo, parseOpening, parseSpot, ANCHORS, parseSettings, parseUpdateStatus, parseVoiceStatus, type HookStatus, type ModelInfo,
   type VoiceStatus, TOUR_LEFT_EVENT, parseTourLeft,
 } from "./api";
@@ -434,6 +435,38 @@ describe("the control window's wire", () => {
     }
   });
 
+  /** Placed on the page, it would make the page as tall as where it stands
+   * (jsdom lays nothing out): what is read out alone is in its row. */
+  it("places what is for a screen reader alone in its own row", () => {
+    const css = readFileSync("src/control/control.css", "utf8").replaceAll("\r\n", "\n");
+    expect(css).toContain(".row-text:has(> .unseen) {\n  position: relative;\n}");
+    expect(css).toMatch(/\.row-outcome\.unseen \{\n  position: absolute;/);
+  });
+
+  /** Settings › Voice (plan 22, R32): his voices, a line in one, and the
+   * microphone's list, try and mute, by the shell's names, strictly. */
+  it("has him heard, and the microphone tried and muted, by the shell's commands", () => {
+    const c = fixture.commands;
+    for (const [name, made] of [
+      ["hearVoice", args.hearVoice("bm_george")], ["microphones", {}], ["tryMicrophone", {}], ["stopTrying", {}], ["muteMicrophone", args.muteMicrophone(true)],
+    ] as const) {
+      expect(CMD[name]).toBe(c[name].name);
+      expect(Object.keys(made)).toEqual(c[name].args);
+    }
+    expect(MIC_LEVEL_EVENT).toBe(fixture.events.micLevel);
+    expect(VOICES).toEqual(fixture.voice.presets);
+    expect(VOICE_DEFAULT).toBe(fixture.voice.default);
+    expect(parseMicrophones(fixture.microphonesSample)).toEqual(fixture.microphonesSample);
+    expect(parseMicrophones({ default: null, names: [] })).toEqual({ default: null, names: [] });
+    for (const bad of [null, [], {}, { default: null }, { default: 3, names: [] }, { names: [] }, { default: null, names: "USB" }, { default: null, names: [3] }]) {
+      expect(parseMicrophones(bad), JSON.stringify(bad)).toBeNull();
+    }
+    expect(fixture.triedSamples.map(parseTried)).toEqual([...HEARD, null]);
+    for (const bad of [null, {}, { heard: "loudly" }, { heard: 1 }]) expect(parseTried(bad)).toBeNull();
+    expect(parseMicLevel(fixture.micLevelSample)).toBe(fixture.micLevelSample.level);
+    for (const bad of [null, {}, { level: "1" }, { level: -0.1 }, { level: 1.1 }, { level: Number.NaN }]) expect(parseMicLevel(bad), JSON.stringify(bad)).toBeNull();
+  });
+
   /** Settings › Voice: read with `voice_status`, fetched with
    * `fetch_voice`, and told by `voice:status`, strictly. */
   it("reads and fetches his voice by the shell's commands, strictly", () => {
@@ -480,6 +513,7 @@ describe("the control window's wire", () => {
     }
     expect(UPDATE_STATUS_EVENT).toBe(fixture.events.updateStatus);
     expect(CONTROL_SECTION_EVENT).toBe(fixture.events.controlSection);
+    expect(CONTROL_CLOSED_EVENT).toBe(fixture.events.controlClosed);
     expect([...UPDATE_STAGES]).toEqual(fixture.updateStages);
     const samples = fixture.updateSamples;
     for (const [name, s] of Object.entries(samples)) expect(parseUpdateStatus(s), name).toEqual(s);
@@ -607,7 +641,7 @@ describe("the control window's wire", () => {
     brain: { url: "ws://127.0.0.1:8001/companion", clientId: "nick-pc", clientName: "NICK-PC" },
     avatar: { rect: null, scale: 1, parked: false, vrmPath: null, lookatCursor: true, clicks: true, hiddenFromCapture: true },
     hotkeys: { prompt: "Ctrl+Alt+F", ptt: "Ctrl+Alt+V", arrange: "Ctrl+Alt+A", park: "Ctrl+Alt+H" },
-    audio: { inputDevice: null, outputDevice: null, muted: false, ttsVoice: "bm_george" },
+    audio: { inputDevice: null, outputDevice: null, muted: false, ttsVoice: "bm_george", readTyped: false },
     firstRun: { at: "discord", later: true },
     diagnostics: { foregroundLog: false },
     updates: { look: true, onQuit: true },
@@ -623,7 +657,7 @@ describe("the control window's wire", () => {
       brain: { url: "ws://127.0.0.1:8001/companion", clientId: "nick-pc", clientName: "NICK-PC" },
       avatar: { lookatCursor: true, clicks: true, hiddenFromCapture: true, vrmPath: null },
       hotkeys: { prompt: "Ctrl+Alt+F", arrange: "Ctrl+Alt+A", park: "Ctrl+Alt+H", ptt: "Ctrl+Alt+V" },
-      audio: { muted: false },
+      audio: { muted: false, inputDevice: null, ttsVoice: "bm_george", readTyped: false },
       firstRun: { at: "discord", later: true },
       diagnostics: { foregroundLog: false },
       updates: { look: true, onQuit: true },
@@ -677,6 +711,11 @@ describe("the control window's wire", () => {
     })?.widgetLayout).toEqual({ weather: { x: 5, y: 6, scale: 2 } });
     expect(parseSettings({ ...settings, audio: { ...settings.audio, muted: true } })?.audio.muted).toBe(true);
     expect(parseSettings({ ...settings, audio: { ...settings.audio, muted: "yes" } })).toBeNull();
+    const chosen = { muted: false, inputDevice: "Microphone (USB)", ttsVoice: "af_heart", readTyped: true };
+    expect(parseSettings({ ...settings, audio: { ...settings.audio, ...chosen } })?.audio).toEqual(chosen);
+    for (const bad of [{ inputDevice: 3 }, { inputDevice: undefined }, { ttsVoice: null }, { readTyped: 1 }, { readTyped: undefined }]) {
+      expect(parseSettings({ ...settings, audio: { ...settings.audio, ...bad } }), JSON.stringify(bad)).toBeNull();
+    }
     const { muted: _m, ...noMuted } = settings.audio;
     expect(parseSettings({ ...settings, audio: noMuted })).toBeNull();
     const { audio: _a, ...noAudio } = settings;

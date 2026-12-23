@@ -57,7 +57,8 @@ ends it with `stt_failed`; a clip that is no clip (empty, half a sample, not
 or above, only how long it was (stt.transcribe keeps the words to DEBUG).
 
 Speech (PR 9): a spoken turn's reply is spoken back, a typed one's is not (the
-owner's call). With COMPANION_TTS=local the welcome offers `speak-local`, and
+owner's call) unless its say asks to be (`speak`: a setting of the desk's,
+off at first; plan 22's R32). With COMPANION_TTS=local the welcome offers `speak-local`, and
 a desk whose hello says `speak-local` (it voices text itself) is sent the
 reply a sentence at a time as it streams: `state speaking`, then `speak`
 frames in order, the last marked final, all before `done`
@@ -160,7 +161,7 @@ AUDIO_MAX_BYTES = 30 * AUDIO_RATE * 2
 
 def server_caps() -> list[str]:
     """What this server does: text; audio-in once it can transcribe;
-    speak-local with COMPANION_TTS=local, a spoken turn's reply sent for the
+    speak-local with COMPANION_TTS=local, a reply to be spoken sent for the
     desk to voice itself; and widgets."""
     caps = ["text"]
     if _can_transcribe():
@@ -214,6 +215,8 @@ class _Turn:
     # The identity's desk forgettings as the turn began (widgets.generation):
     # one since, and its exchange is not recorded.
     desk_since: int = 0
+    # Its reply is to be spoken too (_speaks).
+    aloud: bool = False
 
 
 @dataclass(frozen=True)
@@ -224,6 +227,7 @@ class _Waiting:
     text: str
     source: MessageSource
     pcm: bytes | None = None
+    aloud: bool = False
 
 
 def _connected_as(canonical_id: str, identity: str) -> str:
@@ -503,7 +507,7 @@ def _dispatch(session: _Session, raw: str) -> None:
         return
 
     if isinstance(frame, Say):
-        _start_turn(session, frame.turn_id, frame.text, MessageSource.DESKTOP_TEXT)
+        _start_turn(session, frame.turn_id, frame.text, MessageSource.DESKTOP_TEXT, aloud=frame.speak)
     elif isinstance(frame, Cancel):
         waiting = session.waiting
         if session.active is not None and session.active.turn_id == frame.turn_id:
@@ -790,22 +794,24 @@ def _end_clip(session: _Session, frame: AudioEnd) -> None:
                        session.canonical_id, len(pcm), frame.sample_rate, frame.channels)
         session.send(Error(turn_id=frame.turn_id, code="bad_frame", text=_COPY_BAD_FRAME))
         return
-    _start_turn(session, frame.turn_id, "", MessageSource.DESKTOP_VOICE, pcm=pcm)
+    _start_turn(session, frame.turn_id, "", MessageSource.DESKTOP_VOICE, pcm=pcm, aloud=True)
 
 
 def _start_turn(session: _Session, turn_id: str, text: str, source: MessageSource,
-                pcm: bytes | None = None) -> None:
-    """Start a turn: of `text`, or of what clip `pcm` says once transcribed."""
+                pcm: bytes | None = None, aloud: bool = False) -> None:
+    """Start a turn: of `text`, or of what clip `pcm` says once transcribed.
+    `aloud`: its reply is to be spoken as well (a clip's; a typed one's, if
+    its say asked)."""
     active = session.active
     if active is not None:
         if active.cancel.is_set() and session.waiting is None:
             # Barge-in. The cancelled turn ends at the model's next token, or
             # when the tool in flight returns; this one starts then.
-            session.waiting = _Waiting(turn_id, text, source, pcm)
+            session.waiting = _Waiting(turn_id, text, source, pcm, aloud)
             return
         session.send(Error(turn_id=turn_id, code="busy", text=_COPY_BUSY))
         return
-    turn = _Turn(turn_id, desk_since=widgets.generation(session.identity))
+    turn = _Turn(turn_id, desk_since=widgets.generation(session.identity), aloud=aloud)
     session.active = turn
     session.send(State(turn_id=turn_id, state="transcribing" if pcm is not None else "thinking"))
     task = asyncio.create_task(_run_turn(session, turn, text, source, pcm))
@@ -848,7 +854,7 @@ async def _run_turn(session: _Session, turn: _Turn, text: str, source: MessageSo
         # stopping, and a task started now would be left behind.
         task = asyncio.current_task()
         if waiting is not None and not (task and task.cancelling()):
-            _start_turn(session, waiting.turn_id, waiting.text, waiting.source, waiting.pcm)
+            _start_turn(session, waiting.turn_id, waiting.text, waiting.source, waiting.pcm, waiting.aloud)
 
 
 async def _transcribe(session: _Session, turn: _Turn, pcm: bytes) -> str | None:
@@ -881,16 +887,16 @@ async def _transcribe(session: _Session, turn: _Turn, pcm: bytes) -> str | None:
     return said if result == "ok" else None
 
 
-def _speaks(session: _Session, source: MessageSource) -> bool:
+def _speaks(session: _Session, turn: _Turn) -> bool:
     """Whether a turn's reply is spoken: a spoken turn's (a typed one is
-    answered in the bubble alone), with COMPANION_TTS=local, to a desk that
-    voices text itself (its hello's speak-local)."""
-    return (source == MessageSource.DESKTOP_VOICE and fritz_utils.COMPANION_TTS == "local"
-            and "speak-local" in session.caps)
+    answered in the bubble alone, unless its say asked for more), with
+    COMPANION_TTS=local, to a desk that voices text itself (its hello's
+    speak-local)."""
+    return turn.aloud and fritz_utils.COMPANION_TTS == "local" and "speak-local" in session.caps
 
 
 class _Speaker:
-    """A spoken turn's reply as speak frames, a sentence at a time, from the
+    """A turn's reply as speak frames, a sentence at a time, from the
     turn's pool thread: `state speaking` before the first, and the last
     marked final, an empty one if the reply's end left nothing more to say.
     A cancel stops them at the next sentence; an interrupted reply ends with
@@ -956,7 +962,7 @@ def _ask(session: _Session, turn: _Turn, text: str, source: MessageSource) -> tu
 
     from mister_fritz import ask_stuff   # heavy; and imported late, as the web chat does
 
-    speaker = _Speaker(session, turn) if _speaks(session, source) else None
+    speaker = _Speaker(session, turn) if _speaks(session, turn) else None
 
     def streaming_callback(delta: str, accumulated: str, restart: bool = False) -> None:
         session.send_from_thread(Token(turn_id=turn.turn_id, delta=delta, restart=restart))

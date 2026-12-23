@@ -73,9 +73,11 @@ pub fn migrate(s: &mut Settings) -> Vec<String> {
 
 /// Paths a window may not set: the shell owns where Fritz stands and whether
 /// he is hidden (it saves them as they change), and whether push-to-talk is
-/// muted (the tray's Mute, which lets go of its key, or takes it again), or
-/// he was asked to be quiet (the tray's too, quiet.rs); the version is the file's, not a preference; and starting with Windows is
-/// the Startup folder's shortcut, set with `set_autostart` (autostart.rs).
+/// muted (Microphone off, which lets go of its key, or takes it again: the
+/// tray's, or `mute_microphone` for Settings), or he was asked to be quiet
+/// (the tray's too, quiet.rs); the version is the file's, not a preference;
+/// and starting with Windows is the Startup folder's shortcut, set with
+/// `set_autostart` (autostart.rs).
 /// `diagnostics.render` is written by hand, for measuring him.
 const READ_ONLY: [&str; 10] = [
     "version",
@@ -310,6 +312,9 @@ pub struct Audio {
     pub muted: bool,
     /// Plan 14 build § 7, Q2.
     pub tts_voice: String,
+    /// What is typed to him is answered aloud too, as what is said to him is
+    /// (plan 22, R32). Off by default (the owner's call, PR 9).
+    pub read_typed: bool,
 }
 
 impl Default for Audio {
@@ -319,6 +324,7 @@ impl Default for Audio {
             output_device: None,
             muted: false,
             tts_voice: "bm_george".to_owned(),
+            read_typed: false,
         }
     }
 }

@@ -13,7 +13,8 @@
  *   at any frame rate.
  * - Shut while nothing is playing; it moves at motion 0 too, as he speaks.
  *
- * Most answers at the desk have no voice: he speaks only to whoever spoke.
+ * Most answers at the desk have no voice: he speaks to whoever spoke, and to
+ * who typed only if he is to (Settings › Voice).
  * Murmur is for those, on his own body (VrmActor's setMurmur): a beat while
  * the words come in, at about the pace of syllables.
  */

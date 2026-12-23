@@ -168,7 +168,7 @@ export const helloFrame = (c: CompanionConfig): Hello => ({
   token: c.token,
   client: { id: c.client.id, name: c.client.name, caps: c.speaks === true ? [...CAPS, SPEAKS] : [...CAPS] },
 });
-export const sayFrame = (turnId: string, text: string): Say => ({ type: "say", turn_id: turnId, text });
+export const sayFrame = (turnId: string, text: string, aloud = false): Say => ({ type: "say", turn_id: turnId, text, ...(aloud ? { speak: true } : {}) });
 export const cancelFrame = (turnId: string): Cancel => ({ type: "cancel", turn_id: turnId });
 export const audioEndFrame = (turnId: string): AudioEnd => ({ type: "audio_end", turn_id: turnId, ...AUDIO_FORMAT });
 export const shownFrame = (scheduleId: string): Shown => ({ type: "shown", schedule_id: scheduleId });
@@ -293,8 +293,9 @@ export class CompanionClient {
     return this.online() && this.current.serverCaps.includes("audio-in");
   }
 
-  /** Online, and a spoken question is answered aloud: his voice is here, and
-   * the brain sends what to say (its welcome offered `speak-local`). */
+  /** Online, and a spoken question is answered aloud, or a typed one that
+   * asks to be: his voice is here, and the brain sends what to say (its
+   * welcome offered `speak-local`). */
   speaks(): boolean {
     return this.online() && this.config?.speaks === true && this.current.serverCaps.includes(SPEAKS);
   }
@@ -334,13 +335,14 @@ export class CompanionClient {
 
   /** Ask him something: the turn's id, or null when the link isn't online
    * or the text isn't something a `say` carries (empty once trimmed, or
-   * longer than SAY_MAX_CHARS). */
-  say(text: string): string | null {
+   * longer than SAY_MAX_CHARS). `aloud`: he says the answer too, where he
+   * can. */
+  say(text: string, aloud = false): string | null {
     const t = sayable(text);
     if (t === null || !this.online()) return null;
     const turnId = this.deps.uuid();
     if (!TURN_ID_PATTERN.test(turnId)) return null;
-    return this.send(sayFrame(turnId, t)) ? turnId : null;
+    return this.send(sayFrame(turnId, t, aloud && this.speaks())) ? turnId : null;
   }
 
   /** Send a clip of PCM16 (16 kHz, mono) as a turn: one binary frame,

@@ -33,7 +33,7 @@ export interface HotkeysProps {
   bound: HotkeysBound | null;
   /** What those would type; null until the shell has said. */
   typed: HotkeysTyped | null;
-  /** Push-to-talk muted from the tray: its row says so, and a key tried
+  /** Push-to-talk muted (Microphone off): its row says so, and a key tried
    * on it is refused by the shell until it is unmuted. */
   muted: boolean;
   /** Bind a key and save it: null once done, else the shell's refusal.

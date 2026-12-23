@@ -2023,7 +2023,8 @@
         "frame": {
           "type": "say",
           "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
-          "text": "Good evening, sir."
+          "text": "Good evening, sir.",
+          "speak": true
         }
       }
     ]
@@ -2046,7 +2047,8 @@
       "say": {
         "type": "say",
         "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
-        "text": "Good evening, sir."
+        "text": "Good evening, sir.",
+        "speak": true
       },
       "audio_end": {
         "type": "audio_end",

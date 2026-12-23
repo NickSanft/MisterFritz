@@ -159,7 +159,10 @@ describe("his beat to words with no voice", () => {
 
   it("is for an answer he isn't giving aloud, from the paced tick", () => {
     const main = readFileSync(fileURLToPath(new URL("./main.ts", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
-    expect(main).toContain("const aloud = turn.heard !== null && companion.speaks();");
+    expect(main).toContain("const asked = turn.heard !== null || (spokenTurn !== null && turn.turnId === spokenTurn);\n  const aloud = asked && companion.speaks();");
+    // A typed one he says aloud too (plan 22, R32) isn't mouthed first.
+    expect(main).toContain("  if (speak) spokenTurn = id;\n");
+    expect(main.match(/spokenTurn = /g)).toHaveLength(1);
     expect(main).toContain('const silent = !turn.ended && !aloud && turn.phase !== "speaking" && !speech.busy;');
     expect(main).toContain("const murmur = words.sample(dt * 1000, silent ? turn.reply.length : null);");
     expect(main.indexOf("    actor.setMurmur(murmur);\n")).toBeGreaterThan(main.indexOf("const murmur = "));

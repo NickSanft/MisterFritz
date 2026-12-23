@@ -117,6 +117,11 @@ export function Row(props: {
   failed?: string | null;
   /** The title says how something goes: a change of it is read out. */
   live?: boolean;
+  /** What came of what its button did, under its line: read out as it
+   * comes. Given (null before there is any) by a row that has one. */
+  outcome?: string | null;
+  /** It is there to be read out alone: the row shows it some other way. */
+  unseen?: boolean;
   /** Greyed: it waits for a row before it. */
   waiting?: boolean;
   /** A place to go to: its title takes the focus on arriving. */
@@ -146,6 +151,11 @@ export function Row(props: {
           }
         >
           {(said) => <Alert id={says.desc} text={said()} />}
+        </Show>
+        <Show when={props.outcome !== undefined}>
+          <div class="row-outcome" classList={{ unseen: props.unseen === true }} role="status">
+            {props.outcome}
+          </div>
         </Show>
         <Show when={failures?.said(props.act) ?? props.failed}>{(said) => <Alert text={said()} />}</Show>
       </div>

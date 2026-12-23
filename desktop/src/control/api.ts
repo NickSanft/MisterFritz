@@ -9,6 +9,7 @@ import type { LinkStatus } from "../shared/companion";
 import { parseCompanionStatus } from "../shared/link";
 import type { Gw2Action } from "../shared/protocol";
 import { TOUR, TOUR_STOPS, type TourStop } from "../shared/tour";
+import { spokenBy, type Spoken } from "../shared/spoken";
 import { SETTINGS_EVENT, parseBrain, parseTheme, type Brain, type Theme } from "../shared/settings";
 import { parseSeen } from "../wallpaper/feed";
 import { WIDGETS, savedLayout, type Place, type WidgetName } from "../wallpaper/widgets/layout";
@@ -43,6 +44,11 @@ export const CMD = {
   setAutostart: "set_autostart",
   voiceStatus: "voice_status",
   fetchVoice: "fetch_voice",
+  hearVoice: "hear_voice",
+  microphones: "microphones",
+  tryMicrophone: "try_microphone",
+  stopTrying: "stop_trying",
+  muteMicrophone: "mute_microphone",
   hearingStatus: "hearing_status",
   fetchHearing: "fetch_hearing",
   googlePartsStatus: "google_parts_status",
@@ -120,6 +126,9 @@ export const WIDGET_STATES_EVENT = "widget:states";
 /** A fetch of his voice moved on (each new file and each MB), or ended:
  * the voice's status, anew. */
 export const VOICE_STATUS_EVENT = "voice:status";
+/** How loud the microphone hears the owner, while it is tried: `{level}`,
+ * its RMS, 20 times a second. */
+export const MIC_LEVEL_EVENT = "mic:level";
 /** The same, of what his brain hears with. */
 export const HEARING_STATUS_EVENT = "hearing:status";
 /** The same, of what his brain reads Google with. */
@@ -133,6 +142,9 @@ export const BRAIN_HOST_EVENT = "brain:host";
 export const UPDATE_STATUS_EVENT = "update:status";
 /** Show a section, or a place in one, by its id (the tray's *Update to …*). */
 export const CONTROL_SECTION_EVENT = "control:section";
+/** The shell has put this window away: false for Alt+F4 or the taskbar's
+ * Close, true for a tour, which brings it back after. */
+export const CONTROL_CLOSED_EVENT = "control:closed";
 
 export type Folder = "logs" | "avatar" | "brain" | "documents";
 
@@ -166,8 +178,10 @@ export interface ControlSettings {
   brain: Brain;
   avatar: { lookatCursor: boolean; clicks: boolean; hiddenFromCapture: boolean; vrmPath: string | null };
   hotkeys: Record<HotkeyAction, string>;
-  /** Push-to-talk muted, from the tray's Microphone off only. */
-  audio: { muted: boolean };
+  /** Push-to-talk muted (Microphone off, here or in the tray); the
+   * microphone he hears with by its name, null for Windows' own choice; the
+   * voice he speaks in; and whether he reads typed answers aloud. */
+  audio: { muted: boolean; inputDevice: string | null; ttsVoice: string; readTyped: boolean };
   /** The step the first run was left at, null once it is done, or skipped;
    * `later`, the owner put the rest off. */
   firstRun: { at: string | null; later: boolean };
@@ -227,7 +241,9 @@ export function parseSettings(v: unknown): ControlSettings | null {
   if (typeof avatar.hiddenFromCapture !== "boolean") return null;
   if (avatar.vrmPath !== null && typeof avatar.vrmPath !== "string") return null;
   if (!HOTKEY_ACTIONS.every((a) => typeof hotkeys[a] === "string")) return null;
-  if (typeof audio.muted !== "boolean") return null;
+  if (typeof audio.muted !== "boolean" || typeof audio.readTyped !== "boolean") return null;
+  if (typeof audio.ttsVoice !== "string") return null;
+  if (audio.inputDevice !== null && typeof audio.inputDevice !== "string") return null;
   if (firstRun.at !== null && typeof firstRun.at !== "string") return null;
   if (typeof firstRun.later !== "boolean") return null;
   if (typeof diagnostics.foregroundLog !== "boolean") return null;
@@ -244,7 +260,7 @@ export function parseSettings(v: unknown): ControlSettings | null {
       vrmPath: avatar.vrmPath as string | null,
     },
     hotkeys: Object.fromEntries(HOTKEY_ACTIONS.map((a) => [a, hotkeys[a] as string])) as Record<HotkeyAction, string>,
-    audio: { muted: audio.muted },
+    audio: { muted: audio.muted, inputDevice: audio.inputDevice, ttsVoice: audio.ttsVoice, readTyped: audio.readTyped },
     firstRun: { at: firstRun.at, later: firstRun.later },
     diagnostics: { foregroundLog: diagnostics.foregroundLog },
     updates: { look: updates.look, onQuit: updates.onQuit },
@@ -693,6 +709,8 @@ export const args = {
   startTour: (carryOn: boolean) => ({ carryOn }),
   openFolder: (which: Folder) => ({ which }),
   setBrainHosted: (on: boolean) => ({ on }),
+  hearVoice: (voice: string) => ({ voice }),
+  muteMicrophone: (on: boolean) => ({ on }),
   mode: (mode: "arrange" | "locked") => ({ mode }),
   setToken: (token: string) => ({ token }),
   companionSay: (text: string) => ({ text }),
@@ -791,6 +809,74 @@ export async function voiceStatus(): Promise<VoiceStatus | null> {
  * shell, told by VOICE_STATUS_EVENT), or the shell's refusal. */
 export async function fetchVoice(): Promise<VoiceStatus | null> {
   return parseVoiceStatus(await invoke<unknown>(CMD.fetchVoice));
+}
+
+/** A line of his in `voice`, whichever he speaks in now: its samples, or
+ * why not. */
+export const hearVoice = (voice: string): Promise<Spoken> => spokenBy(() => invoke<unknown>(CMD.hearVoice, args.hearVoice(voice)));
+
+/** The microphones Windows has, by the names it shows, and the one it would
+ * choose itself, if there is any. */
+export interface Microphones {
+  default: string | null;
+  names: string[];
+}
+
+export function parseMicrophones(v: unknown): Microphones | null {
+  const o = obj(v);
+  if (!o || !Array.isArray(o.names) || !o.names.every((n): n is string => typeof n === "string")) return null;
+  if (o.default !== null && typeof o.default !== "string") return null;
+  return { default: o.default, names: [...o.names] };
+}
+
+export async function microphones(): Promise<Microphones | null> {
+  return parseMicrophones(await invoke<unknown>(CMD.microphones));
+}
+
+/** His voices, in the order they are offered (the shell's
+ * kokoro_tts::PRESET_VOICES; the fixture's voice.presets holds both). */
+export const VOICES: readonly { id: string; name: string }[] = [
+  { id: "af_heart", name: "Aria — warm (US)" },
+  { id: "af_bella", name: "Bella — bright (US)" },
+  { id: "af_aoede", name: "Aoede — clear (US)" },
+  { id: "am_michael", name: "Michael — deep (US)" },
+  { id: "am_puck", name: "Puck — lively (US)" },
+  { id: "bf_emma", name: "Emma — soft (UK)" },
+  { id: "bm_george", name: "George — crisp (UK)" },
+];
+/** The one he speaks in when his settings name none of them. */
+export const VOICE_DEFAULT = "bm_george";
+
+/** How well he heard the owner as the microphone was tried (the shell's
+ * audio_in::Heard; the fixture's triedSamples holds both). */
+export const HEARD = ["well", "faint", "nothing"] as const;
+export type Heard = (typeof HEARD)[number];
+
+/** What came of a try: null when it was stopped before that could be told. */
+export function parseTried(v: unknown): Heard | null {
+  const heard = obj(v)?.heard;
+  return (HEARD as readonly unknown[]).includes(heard) ? (heard as Heard) : null;
+}
+
+/** Try the microphone, for ten seconds at most, told of by MIC_LEVEL_EVENT
+ * as it goes: how well he heard, once it is over, or the shell's refusal. */
+export async function tryMicrophone(): Promise<Heard | null> {
+  return parseTried(await invoke<unknown>(CMD.tryMicrophone));
+}
+
+/** That's enough of it. */
+export async function stopTrying(): Promise<void> {
+  await invoke(CMD.stopTrying);
+}
+
+export function parseMicLevel(v: unknown): number | null {
+  const level = obj(v)?.level;
+  return typeof level === "number" && level >= 0 && level <= 1 ? level : null;
+}
+
+/** Microphone off, or on again: told by SETTINGS_EVENT once it is. */
+export async function muteMicrophone(on: boolean): Promise<void> {
+  await invoke(CMD.muteMicrophone, args.muteMicrophone(on));
 }
 
 /** Whether the brain Fritz runs can hear, and any fetch. */

@@ -140,6 +140,9 @@ pub const PTT_NOTHING_EVENT: &str = "ptt:nothing";
 /// he listens for the brain, from the ears' thread: the RMS of what came
 /// since the last, 0 to 1, for his bubble's meter.
 pub const PTT_LEVEL_EVENT: &str = "ptt:level";
+/// `{level}`, 20 times a second while Settings tries the microphone: as
+/// `ptt:level` has it, to Settings alone.
+pub const MIC_LEVEL_EVENT: &str = "mic:level";
 /// Sent to the avatar's page with `{id, millis, press}`: a clip waits for it. The
 /// page takes it (`ptt_take`), sends it to the brain, and says whether it
 /// went on (`ptt_sent`).
@@ -260,8 +263,10 @@ fn leave(app: &AppHandle, why: &str, last: Option<Last>) {
     // A tour leaves him as the person had him: the state below keeps it.
     tour_host::stop(app, Stop::Quit);
     hook::stop();
-    // The microphone closes with the key, and the key goes with Fritz.
+    // The microphone closes with the key, and the key goes with Fritz; so
+    // does Settings' try of it.
     audio_in::release();
+    settings_away(app, false);
     avatar_state::save_now(app);
     logs::startup(why);
     overlay_windows::before_exit(app);
@@ -359,6 +364,8 @@ fn push_to_talk(app: &AppHandle, pressed: bool) {
         }
         audio_in::Edge::StayClosed(why) => {
             tracing::info!("push-to-talk: {why} The microphone stays closed.");
+            // Settings' try too: the key is his ears', whatever comes of it.
+            audio_in::stop_trying();
             if let Err(e) = app.emit_to(OVERLAY_LABEL, PTT_REFUSED_EVENT, ptt_why_payload(why)) {
                 tracing::warn!("push-to-talk: couldn't tell his window: {e}");
             }
@@ -402,10 +409,10 @@ fn push_to_talk(app: &AppHandle, pressed: bool) {
 /// as the last one asked.
 static MUTING: Mutex<()> = Mutex::new(());
 
-/// Mute push-to-talk, or unmute it (the tray's Microphone off). His ears
-/// are told first (muting lets go of a held press, and a press opens
-/// nothing from then on), then it is saved, then its key let go of, so
-/// other apps get the chord, or taken from Windows again; only then is
+/// Mute push-to-talk, or unmute it (Microphone off, the tray's or Settings
+/// › Voice's). His ears are told first (muting lets go of a held press, and
+/// a press opens nothing from then on), then it is saved, then its key let
+/// go of, so other apps get the chord, or taken from Windows again; only then is
 /// every window told, so one that asks which keys are held hears it as it
 /// now is. On a worker: the plugin waits on the main thread, where the
 /// tray's click arrives.
@@ -447,12 +454,21 @@ fn ptt_listening_payload(press: u64) -> serde_json::Value {
     serde_json::json!({ "press": press })
 }
 
-/// `{press, level}`, for `ptt:level`: the level as measured, 0 to 1 (a
-/// level that is no number as 0), kept to four places.
-fn ptt_level_payload(press: u64, level: f32) -> serde_json::Value {
+/// A level as measured, 0 to 1 (one that is no number as 0), kept to four
+/// places.
+fn level_on_the_wire(level: f32) -> f64 {
     let level = if level.is_finite() { level.clamp(0.0, 1.0) } else { 0.0 };
-    let level = (f64::from(level) * 10_000.0).round() / 10_000.0;
-    serde_json::json!({ "press": press, "level": level })
+    (f64::from(level) * 10_000.0).round() / 10_000.0
+}
+
+/// `{press, level}`, for `ptt:level`.
+fn ptt_level_payload(press: u64, level: f32) -> serde_json::Value {
+    serde_json::json!({ "press": press, "level": level_on_the_wire(level) })
+}
+
+/// `{level}`, for `mic:level`.
+fn mic_level_payload(level: f32) -> serde_json::Value {
+    serde_json::json!({ "level": level_on_the_wire(level) })
 }
 
 /// `{press, why}`, for `ptt:nothing`.
@@ -807,6 +823,63 @@ async fn fetch_voice(app: AppHandle, webview: tauri::Webview) -> Result<voice_fe
     )?;
     tracing::info!("voice: fetching");
     Ok(status)
+}
+
+/// Settings › Voice's *Hear him*: a line of his in `voice`, one of his
+/// presets, whichever he speaks in now: the samples, as `tts_synthesize`
+/// gives them, for Settings to play. Only Fritz's Settings.
+#[tauri::command]
+async fn hear_voice(webview: tauri::Webview, voice: String) -> Result<tauri::ipc::Response, String> {
+    from_the_control(webview.label())?;
+    if !kokoro_tts::is_preset(&voice) {
+        return Err(format!("he has no voice called {:?}", printable(&voice, 40)));
+    }
+    spoken(kokoro_tts::AUDITION.to_owned(), voice).await
+}
+
+/// Settings › Voice: the microphones Windows has now, by name. None is
+/// opened. Only Fritz's Settings.
+#[tauri::command]
+async fn microphones(webview: tauri::Webview) -> Result<audio_in::Microphones, String> {
+    from_the_control(webview.label())?;
+    waiting(audio_in::microphones).await
+}
+
+/// Settings › Voice's *Try it*: the microphone push-to-talk would open,
+/// opened for ten seconds at most, or until `stop_trying`, push-to-talk
+/// pressed or muted, or Settings put away. Settings is told how loud it
+/// hears the owner as it goes, and the answer is how well: nothing it hears
+/// is kept, or sent. Only Fritz's Settings, and not as he quits.
+#[tauri::command]
+async fn try_microphone(app: AppHandle, webview: tauri::Webview) -> Result<audio_in::Tried, String> {
+    from_the_control(webview.label())?;
+    if quitting() {
+        return Err("He is on his way out.".to_owned());
+    }
+    let device = settings::get().audio.input_device;
+    let level = move |l: f32| {
+        let _ = app.emit_to(CONTROL_LABEL, MIC_LEVEL_EVENT, mic_level_payload(l));
+    };
+    let tried = waiting(move || audio_in::try_out(device, level)).await.inspect_err(|e| tracing::warn!("the microphone couldn't be tried: {e}"))?;
+    tracing::info!(heard = ?tried.heard, "the microphone was tried");
+    Ok(tried)
+}
+
+/// Settings › Voice's *Stop*, or Settings put away: the try is over.
+#[tauri::command]
+async fn stop_trying(webview: tauri::Webview) -> Result<(), String> {
+    from_the_control(webview.label())?;
+    audio_in::stop_trying();
+    Ok(())
+}
+
+/// Settings › Voice's *Microphone off*, the tray's own: every window hears
+/// it by the setting once it is done. Only Fritz's Settings.
+#[tauri::command]
+async fn mute_microphone(app: AppHandle, webview: tauri::Webview, on: bool) -> Result<(), String> {
+    from_the_control(webview.label())?;
+    set_muted(&app, on);
+    Ok(())
 }
 
 /// Settings › Voice: whether the brain Fritz runs can hear, and how a fetch
@@ -1711,6 +1784,17 @@ const SHOW_SETTINGS_ENV: &str = "FRITZ_SHOW_SETTINGS";
 /// Sent to the control window to show one of its sections, or a place in
 /// one, by its id.
 pub const CONTROL_SECTION_EVENT: &str = "control:section";
+/// Sent to Settings as the shell puts it away (Alt+F4, the taskbar's Close,
+/// a tour beginning, or as he quits): its own × says so by itself. With
+/// whether it comes back after, as after a tour.
+pub const CONTROL_CLOSED_EVENT: &str = "control:closed";
+
+/// Settings is put away: nobody is left to see how loud the microphone
+/// hears, or to stop a line of his it plays. `back`: it comes back after.
+pub(crate) fn settings_away(app: &AppHandle, back: bool) {
+    audio_in::stop_trying();
+    let _ = app.emit_to(CONTROL_LABEL, CONTROL_CLOSED_EVENT, back);
+}
 /// The control window's sections, by the ids its page gives them, in order.
 pub const CONTROL_SECTIONS: [&str; 13] = [
     "fritz", "hotkeys", "voice", "model", "brain", "you", "data", "appearance", "layout", "discord", "google", "diagnostics", "about",
@@ -2449,6 +2533,11 @@ async fn ask_the_brain(app: &AppHandle, text: &str, from: &str) -> Result<(), St
     if let Some(why) = companion::say_refusal(text, &companion::current(token_present()), open) {
         return Err(why.to_owned());
     }
+    // Answered aloud as well (R32): his voice is loaded while he thinks, as
+    // it is while the owner talks.
+    if settings::get().audio.read_typed && !quiet::on() && companion::current(true).speaks_back() && kokoro_tts::installed() {
+        kokoro_tts::warm_in_background();
+    }
     let (id, answer) = await_say();
     if let Err(e) = app.emit_to(OVERLAY_LABEL, COMPANION_SAY_EVENT, say_payload(text, id)) {
         stop_awaiting(id);
@@ -2682,11 +2771,15 @@ async fn tts_ready(webview: tauri::Webview) -> Result<bool, String> {
 #[tauri::command]
 async fn tts_synthesize(webview: tauri::Webview, text: String) -> Result<tauri::ipc::Response, String> {
     from_the_avatar(webview.label())?;
-    let voice = settings::get().audio.tts_voice;
-    let spoken = tauri::async_runtime::spawn_blocking(move || kokoro_tts::synthesize(&text, &voice))
+    spoken(text, settings::get().audio.tts_voice).await
+}
+
+/// `text` in `voice`, as a page takes it.
+async fn spoken(text: String, voice: String) -> Result<tauri::ipc::Response, String> {
+    let samples = tauri::async_runtime::spawn_blocking(move || kokoro_tts::synthesize(&text, &voice))
         .await
         .map_err(|e| format!("his voice stopped: {e}"))?;
-    spoken
+    samples
         .map(|samples| tauri::ipc::Response::new(kokoro_tts::le_bytes(&samples)))
         .map_err(|e| e.to_string())
 }
@@ -2942,6 +3035,11 @@ pub fn run() {
             tts_synthesize,
             voice_status,
             fetch_voice,
+            hear_voice,
+            microphones,
+            try_microphone,
+            stop_trying,
+            mute_microphone,
             hearing_status,
             fetch_hearing,
             google_parts_status,
@@ -3129,6 +3227,7 @@ pub fn run() {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let _ = window.hide();
+                    settings_away(window.app_handle(), false);
                 }
             }
         })
@@ -3264,6 +3363,7 @@ mod tests {
         assert_eq!(events["pttNothing"], super::PTT_NOTHING_EVENT);
         assert_eq!(events["pttClip"], super::PTT_CLIP_EVENT);
         assert_eq!(events["pttLevel"], super::PTT_LEVEL_EVENT);
+        assert_eq!(events["micLevel"], super::MIC_LEVEL_EVENT);
         assert_eq!(events["wallpaperCovered"], crate::wallpaper::COVERED_EVENT);
         assert_eq!(events["wallpaperFritz"], crate::wallpaper::FRITZ_EVENT);
         assert_eq!(events["wallpaperPortal"], crate::wallpaper::PORTAL_EVENT);
@@ -3283,9 +3383,10 @@ mod tests {
         assert_eq!(events["setupModels"], crate::setup::MODELS_EVENT);
         assert_eq!(events["updateStatus"], crate::updates::STATUS_EVENT);
         assert_eq!(events["controlSection"], super::CONTROL_SECTION_EVENT);
+        assert_eq!(events["controlClosed"], super::CONTROL_CLOSED_EVENT);
         assert_eq!(events["saidKept"], crate::said::KEPT_EVENT);
         // The tour's ten: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 53, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 55, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -3308,6 +3409,18 @@ mod tests {
         // His voice's samples, as the page reads them (PR 10).
         assert_eq!(fixture["voice"]["sampleRate"], crate::kokoro_tts::SAMPLE_RATE);
         assert_eq!(fixture["voice"]["maxChars"], crate::kokoro_tts::MAX_TEXT_CHARS);
+        // The voices Settings offers, and what it is told of a microphone
+        // (plan 22, R32).
+        let presets: Vec<_> = crate::kokoro_tts::PRESET_VOICES.iter().map(|(id, name, _)| serde_json::json!({ "id": id, "name": name })).collect();
+        assert_eq!(fixture["voice"]["presets"], serde_json::json!(presets));
+        assert_eq!(fixture["voice"]["default"], crate::kokoro_tts::DEFAULT_VOICE);
+        assert_eq!(super::mic_level_payload(0.123_456), fixture["micLevelSample"]);
+        assert_eq!(super::mic_level_payload(f32::INFINITY), serde_json::json!({ "level": 0.0 }));
+        use crate::audio_in::{Heard, Microphones, Tried};
+        let tried = [Some(Heard::Well), Some(Heard::Faint), Some(Heard::Nothing), None].map(|heard| Tried { heard });
+        assert_eq!(serde_json::json!(tried), fixture["triedSamples"]);
+        let mics = Microphones { default: Some("Headset (HyperX Cloud)".into()), names: vec!["Headset (HyperX Cloud)".into(), "Microphone (USB)".into()] };
+        assert_eq!(serde_json::json!(mics), fixture["microphonesSample"]);
         assert_eq!(fixture["debug"]["pretendSayEnv"], super::PRETEND_SAY_ENV);
         assert_eq!(fixture["debug"]["pretendPromptEnv"], crate::prompt::PRETEND_ENV);
         assert_eq!(fixture["debug"]["pretendPromptWait"], crate::prompt::PRETEND_WAIT);
@@ -4235,6 +4348,11 @@ mod tests {
             ("avatar_away", "from_the_avatar"),
             ("avatar_quiet", "from_the_avatar"),
             ("sharing_refused", "from_the_control"),
+            ("hear_voice", "from_the_control"),
+            ("microphones", "from_the_control"),
+            ("try_microphone", "from_the_control"),
+            ("stop_trying", "from_the_control"),
+            ("mute_microphone", "from_the_control"),
             ("hotkeys_typed", "from_the_control"),
             ("avatar_pictures", "from_the_avatar"),
             ("said_now", "from_the_said"),
@@ -4387,6 +4505,37 @@ mod tests {
         assert!(call.starts_with("companion::pretend_say_text(cfg!(debug_assertions), "), "{}", &call[..80]);
     }
 
+    /// Settings › Voice's commands (plan 22, R32), read from the source: they
+    /// need a window, a voice and a microphone.
+    #[test]
+    fn settings_hears_him_and_tries_the_microphone_only_as_it_says() {
+        let all = include_str!("lib.rs").replace("\r\n", "\n");
+        let src = &all[..all.find("#[cfg(test)]").unwrap()];
+        let body = |of: &str| {
+            let b = &src[src.find(of).unwrap_or_else(|| panic!("no {of}"))..];
+            b[..b.find("\n}\n").unwrap()].to_owned()
+        };
+        let hear = body("async fn hear_voice(");
+        assert!(hear.find("if !kokoro_tts::is_preset(&voice) {").unwrap() < hear.find("spoken(kokoro_tts::AUDITION.to_owned(), voice).await").unwrap());
+        let try_it = body("async fn try_microphone(");
+        assert!(try_it.find("if quitting() {").unwrap() < try_it.find("audio_in::try_out(device, level)").unwrap());
+        assert!(try_it.contains("let device = settings::get().audio.input_device;"), "the one push-to-talk would open");
+        assert!(try_it.contains("app.emit_to(CONTROL_LABEL, MIC_LEVEL_EVENT, mic_level_payload(l))"), "to Settings alone");
+        assert_eq!(src.matches("MIC_LEVEL_EVENT").count(), 2, "its const, and that");
+        assert_eq!(src.matches("audio_in::try_out(").count(), 1, "one way to it");
+        assert!(body("async fn stop_trying(").contains("audio_in::stop_trying();"));
+        assert!(body("async fn mute_microphone(").contains("set_muted(&app, on);"), "the tray's own way");
+        // Over as Settings is put away, and as he quits.
+        let away = &src[src.find("} else if hides_on_close(window.label()) {").unwrap()..];
+        assert!(away[..away.find("\n                }\n").unwrap()].contains("settings_away(window.app_handle(), false);"));
+        assert!(body("fn leave(").contains("settings_away(app, false);"));
+        let closed = body("fn settings_away(");
+        assert!(closed.contains("audio_in::stop_trying();") && closed.contains("app.emit_to(CONTROL_LABEL, CONTROL_CLOSED_EVENT, back)"));
+        // A tour puts it away too, and brings it back.
+        let tour = include_str!("tour_panel.rs").replace("\r\n", "\n");
+        assert!(tour.contains("            let _ = w.hide();\n            crate::settings_away(self.app, true);\n"));
+    }
+
     /// FRITZ_SAVE_CLIPS writes what the microphone heard to disk, so only a
     /// debug build reads it; and push-to-talk opens the microphone only in
     /// on_edge's Save and Send arms: Send only for a brain that can hear,
@@ -4413,7 +4562,15 @@ mod tests {
         let warm = ptt.find("kokoro_tts::warm_in_background();").expect("a warm");
         assert!(send < warm && warm < ptt.find("audio_in::press(device, listening").unwrap());
         assert!(ptt[send..warm].contains("if companion::current(true).speaks_back() && kokoro_tts::installed() {"));
-        assert_eq!(src.matches("kokoro_tts::warm_in_background()").count(), 1);
+        // And for what is typed, once he reads those answers aloud and may.
+        let asked = &src[src.find("async fn ask_the_brain(").unwrap()..];
+        let asked = &asked[..asked.find("\n}\n").unwrap()];
+        assert!(asked.contains(
+            "if settings::get().audio.read_typed && !quiet::on() && companion::current(true).speaks_back() && kokoro_tts::installed() {\n        kokoro_tts::warm_in_background();"
+        ), "{asked}");
+        let refused = asked.find("companion::say_refusal(").expect("a refusal");
+        assert!(refused < asked.find("kokoro_tts::warm_in_background();").unwrap(), "only for one he takes");
+        assert_eq!(src.matches("kokoro_tts::warm_in_background()").count(), 2);
         // Its levels go to his page, each with its press; a clip only saved
         // has no page to tell.
         assert!(ptt[send..].contains("m.emit_to(OVERLAY_LABEL, PTT_LEVEL_EVENT, ptt_level_payload(press, l))"));
@@ -4422,6 +4579,7 @@ mod tests {
         assert!(ptt[send..].contains("let press = PRESSES.fetch_add(1, Ordering::SeqCst) + 1;"), "each press its own number");
         let closed = ptt.find("audio_in::Edge::StayClosed(why) => {").unwrap();
         assert!(ptt[closed..save].contains("PTT_REFUSED_EVENT") && ptt[closed..save].contains("return;"));
+        assert!(ptt[closed..save].contains("audio_in::stop_trying();"), "a press ends Settings' try, whatever comes of it");
         let heard = &src[src.find("fn ptt_heard(").unwrap()..];
         let heard = &heard[..heard.find("\n}\n").unwrap()];
         assert!(heard.contains("companion::why_deaf(brain_host::hosting(), HEARS_NEXT.load("), "{heard}");

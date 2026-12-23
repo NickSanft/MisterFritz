@@ -4,7 +4,7 @@
  */
 import type { AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
-import type { AutostartStatus, BrainHost, CutShort, GooglePartsStatus, HookStatus, HearingStatus, HotkeyAction, HotkeyTyped, LeftOff, ModelInfo, UpdateStatus, VoiceProgress, VoiceStatus } from "./api";
+import type { AutostartStatus, BrainHost, CutShort, GooglePartsStatus, Heard, HookStatus, HearingStatus, HotkeyAction, HotkeyTyped, LeftOff, Microphones, ModelInfo, UpdateStatus, VoiceProgress, VoiceStatus } from "./api";
 import { winNamed } from "../shared/keys";
 import { TOUR } from "../shared/tour";
 import { HOST_TITLES, connectionLines, type ConnectionLines } from "../shared/link";
@@ -100,6 +100,46 @@ export function voiceLine(s: VoiceStatus | null): string {
   const which = s.missing.length === 1 ? ` (${a} is missing)` : s.missing.length === 2 ? ` (${a} and ${b} are missing)` : "";
   return `Not here yet${which}. Fetching it takes about ${bytesLine(s.size)} from GitHub and PyPI, once, and every file is checked before it is kept.`;
 }
+
+/** Settings › Voice, *How he sounds*: `saying`, a line of his being made or
+ * played to choose it by. */
+export function soundsLine(saying: "making" | "playing" | null): string {
+  if (saying === "making") return "A moment, while he finds his voice. The first line takes him a few seconds.";
+  return "The voice he speaks in. Press Hear him, and he says a line in it.";
+}
+
+/** Settings › Voice: reading typed answers aloud. `hosted`: Fritz runs his
+ * brain, which is as new as he is; an older one answers in writing alone. */
+export function readTypedLine(hosted: boolean): string {
+  const line = "He answers aloud what you say to him. With this on, he answers aloud what you type as well, unless he is keeping quiet.";
+  return hosted ? line : `${line} A brain you run yourself has to be as new as he is.`;
+}
+
+/** Settings › Voice: the microphone's row. `saved` is the one the settings
+ * name, null for Windows' own choice. */
+export function microphoneLine(list: Microphones | null, saved: string | null, muted: boolean, trying: boolean): string {
+  if (!list) return "Not known yet.";
+  if (trying) return "Say something to him: the bar is how loudly he hears you. None of it is kept.";
+  if (list.names.length === 0) return "There is no microphone for him to hear you with.";
+  const which = saved !== null && !list.names.includes(saved)
+    ? "It isn't connected, so he uses Windows' own choice until it is."
+    : "What he hears you with, while you hold push-to-talk.";
+  return muted ? `${which} It is off now.` : `${which} Press Try it to see whether he hears you.`;
+}
+
+/** Read out as it is tried: the line above is for who sees the bar. */
+export const TRYING_SAID = "He is listening: say something to him.";
+
+/** What came of trying it. */
+export const HEARD_LINES: Record<Heard, string> = {
+  well: "He heard you well.",
+  faint: "He could hardly hear you. Speak nearer to it, or turn it up in Windows' sound settings, and try it again.",
+  nothing: "He heard nothing. It may be off by a switch of its own, or not be the one you're speaking into.",
+};
+
+/** Settings › Voice: Microphone off. */
+export const MIC_OFF_DESC =
+  "Keeps the microphone shut, whatever you hold, and leaves push-to-talk's key to other apps. The tray and his menu have the same switch.";
 
 /** Settings › Voice: the same, of what his brain hears with. */
 export function hearingLine(s: HearingStatus | null): string {
@@ -221,6 +261,9 @@ export function clicksAlert(s: HookStatus | null): string | null {
  * change …". Each is by its path in his settings, which is also the name its
  * row goes by (failures.ts). */
 export const CHANGES = {
+  "audio.inputDevice": "which microphone he hears you with",
+  "audio.readTyped": "whether he reads typed answers aloud",
+  "audio.ttsVoice": "how he sounds",
   "avatar.clicks": "whether you can click him",
   "avatar.hiddenFromCapture": "whether screen shares show him",
   "avatar.lookatCursor": "whether his eyes follow the cursor",
@@ -440,7 +483,7 @@ export interface HotkeyLine {
 
 /** Push-to-talk's row while it is muted: its key is let go of. */
 export const PTT_MUTED_LINE =
-  "Muted from the tray: its key is left to other apps until you turn the microphone back on there (Microphone off).";
+  "The microphone is off: its key is left to other apps until you turn it back on, in Settings › Voice or from the tray (Microphone off).";
 
 /**
  * A hotkey row's line: the shell's refusal of the key just tried, as an

@@ -26,6 +26,7 @@
     "pttNothing": "ptt:nothing",
     "pttClip": "ptt:clip",
     "pttLevel": "ptt:level",
+    "micLevel": "mic:level",
     "wallpaperCovered": "wallpaper:covered",
     "wallpaperFritz": "wallpaper:fritz",
     "wallpaperPortal": "wallpaper:portal",
@@ -55,6 +56,7 @@
     "setupModels": "setup:models",
     "updateStatus": "update:status",
     "controlSection": "control:section",
+    "controlClosed": "control:closed",
     "saidKept": "said:kept"
   },
   "hotkeys": {
@@ -341,7 +343,23 @@
   },
   "voice": {
     "sampleRate": 24000,
-    "maxChars": 2000
+    "maxChars": 2000,
+    "default": "bm_george",
+    "presets": [
+      { "id": "af_heart", "name": "Aria — warm (US)" },
+      { "id": "af_bella", "name": "Bella — bright (US)" },
+      { "id": "af_aoede", "name": "Aoede — clear (US)" },
+      { "id": "am_michael", "name": "Michael — deep (US)" },
+      { "id": "am_puck", "name": "Puck — lively (US)" },
+      { "id": "bf_emma", "name": "Emma — soft (UK)" },
+      { "id": "bm_george", "name": "George — crisp (UK)" }
+    ]
+  },
+  "micLevelSample": { "level": 0.1235 },
+  "triedSamples": [{ "heard": "well" }, { "heard": "faint" }, { "heard": "nothing" }, { "heard": null }],
+  "microphonesSample": {
+    "default": "Headset (HyperX Cloud)",
+    "names": ["Headset (HyperX Cloud)", "Microphone (USB)"]
   },
   "hookStatusKeys": [
     "covered",
@@ -469,6 +487,26 @@
     "fetchVoice": {
       "name": "fetch_voice",
       "args": []
+    },
+    "hearVoice": {
+      "name": "hear_voice",
+      "args": ["voice"]
+    },
+    "microphones": {
+      "name": "microphones",
+      "args": []
+    },
+    "tryMicrophone": {
+      "name": "try_microphone",
+      "args": []
+    },
+    "stopTrying": {
+      "name": "stop_trying",
+      "args": []
+    },
+    "muteMicrophone": {
+      "name": "mute_microphone",
+      "args": ["on"]
     },
     "hearingStatus": {
       "name": "hearing_status",

@@ -42,9 +42,15 @@ class TestTheClientFrames(unittest.TestCase):
         self.assertEqual(frame.protocol, cp.PROTOCOL_VERSION)
         self.assertEqual(cp.PROTOCOL_VERSION, 1)
 
+    def test_a_say_is_answered_in_writing_alone_unless_it_asks_for_more(self):
+        said = {"type": "say", "turn_id": UUID, "text": "good evening"}
+        self.assertFalse(parse_client_frame(json.dumps(said)).speak)
+        self.assertTrue(parse_client_frame(json.dumps(said | {"speak": True})).speak)
+
     def test_every_client_frame(self):
         for raw, kind in (
             ({"type": "say", "turn_id": UUID, "text": "good evening"}, cp.Say),
+            ({"type": "say", "turn_id": UUID, "text": "good evening", "speak": True}, cp.Say),
             ({"type": "audio_end", "turn_id": UUID}, cp.AudioEnd),
             ({"type": "cancel", "turn_id": UUID}, cp.Cancel),
             ({"type": "subscribe", "widgets": ["clock", "weather"]}, cp.Subscribe),

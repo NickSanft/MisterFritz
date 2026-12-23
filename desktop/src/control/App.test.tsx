@@ -27,7 +27,7 @@ const SETTINGS = {
   brain: { url: "ws://127.0.0.1:8001/companion", clientId: "nick-pc", clientName: "NICK-PC" },
   avatar: { rect: null, scale: 1, parked: false, vrmPath: null, lookatCursor: true, clicks: true, hiddenFromCapture: false },
   hotkeys: { prompt: "Ctrl+Alt+F", ptt: "Ctrl+Alt+V", arrange: "Ctrl+Alt+A", park: "Ctrl+Alt+H" },
-  audio: { inputDevice: null, outputDevice: null, muted: false, ttsVoice: "bm_george" },
+  audio: { inputDevice: null, outputDevice: null, muted: false, ttsVoice: "bm_george", readTyped: false },
   firstRun: { at: null as string | null, later: false },
   diagnostics: { foregroundLog: false },
   updates: { look: true, onQuit: true },
@@ -82,6 +82,7 @@ beforeEach(() => {
     sharing_refused: () => false,
     autostart_status: () => AUTOSTART_OFF,
     voice_status: () => VOICE_NONE,
+    microphones: () => fixture.microphonesSample,
     hearing_status: () => fixture.hearingStatusSamples.deaf,
     google_parts_status: () => fixture.googlePartsSamples.none,
     google_client: () => fixture.googleClientSamples.none,
@@ -686,7 +687,7 @@ describe("the control window", () => {
     answers.hotkeys_bound = () => ({ prompt: "Ctrl+Alt+F", arrange: "Ctrl+Alt+A", park: "Ctrl+Alt+H", ptt: null });
     emit("settings:changed", { ...SETTINGS, audio: { ...SETTINGS.audio, muted: true } });
     await waitFor(() => expect(asked("hotkeys_bound").length).toBe(before + 1));
-    await waitFor(() => expect(view.getByText(PTT_MUTED_LINE)).toBeInTheDocument());
+    await waitFor(() => expect(rowOf(view, "Talk to him").querySelector(".row-desc")).toHaveTextContent(PTT_MUTED_LINE));
     expect(view.queryByText(/^Not working/)).toBeNull();
     emit("settings:changed", { ...SETTINGS, audio: { ...SETTINGS.audio, muted: true }, theme: { ...SETTINGS.theme, mood: "midnight" } });
     await new Promise((r) => setTimeout(r, 0));
@@ -2165,7 +2166,11 @@ describe("the first run in the control window", () => {
       answers.set_setting = no;
       answers.autostart_status = () => AUTOSTART_OFF;
       answers.update_status = () => fixture.updateSamples.newest;
+      answers.voice_status = () => VOICE_THERE;
       const rows: Record<Exclude<Change, "tour.spoken" | "brain.url">, [title: string, choice?: string]> = {
+        "audio.inputDevice": ["Your microphone", "Microphone (USB)"],
+        "audio.readTyped": ["Read typed answers aloud"],
+        "audio.ttsVoice": ["How he sounds", "af_heart"],
         "avatar.clicks": ["Clicks on him"],
         "avatar.hiddenFromCapture": ["Keep him out of screen shares and recordings"],
         "avatar.lookatCursor": ["His eyes follow the cursor"],
@@ -2188,8 +2193,10 @@ describe("the first run in the control window", () => {
       await waitFor(() => expect(rowOf(view, "Look for one once a day")).toBeTruthy());
       for (const [path, [title, choice]] of Object.entries(rows)) {
         const row = within(rowOf(view, title));
-        const radios = choice ? row.getAllByRole("radio") : [];
-        fireEvent.click(choice ? radios.find((r) => r.getAttribute("aria-checked") === "false")! : row.getByRole("switch"));
+        const select = row.queryByRole("combobox");
+        const radios = choice && !select ? row.getAllByRole("radio") : [];
+        if (select) fireEvent.change(select, { target: { value: choice } });
+        else fireEvent.click(choice ? radios.find((r) => r.getAttribute("aria-checked") === "false")! : row.getByRole("switch"));
         await waitFor(() => expect(saidOn(view, title), path).toBe(`Couldn't change ${CHANGES[path as Change]}: ${REFUSED}`));
         expect(asked("set_setting").at(-1)!.args.path, title).toBe(path);
       }
@@ -2228,6 +2235,82 @@ describe("the first run in the control window", () => {
       expect(view.container.querySelector(".problem")).toBeNull();
       // Its line is still there: what it is, then what went wrong.
       expect(rowOf(view, "Fritz's logs").querySelector(".row-desc")).toHaveTextContent(/^What he noted as he started/);
+    });
+
+    /** Plan 22, R32: Settings › Voice asks the shell for each. */
+    it("is said on the rows of his voice and the microphone", async () => {
+      answers.voice_status = () => VOICE_THERE;
+      for (const c of ["hear_voice", "try_microphone", "mute_microphone"]) answers[c] = no;
+      const view = render(() => <App />);
+      await waitFor(() => expect(rowOf(view, "How he sounds")).toBeTruthy());
+      press(view, "How he sounds", "Hear him");
+      await waitFor(() => expect(saidOn(view, "How he sounds")).toBe(`Couldn't have him heard: ${REFUSED}`));
+      expect(asked("hear_voice")[0]!.args).toEqual({ voice: "bm_george" });
+      await waitFor(() => expect(waits(within(rowOf(view, "Your microphone")).getByRole("button"))).toBe(false));
+      press(view, "Your microphone", "Try it");
+      await waitFor(() => expect(saidOn(view, "Your microphone")).toBe(`Couldn't try it: ${REFUSED}`));
+      const off = view.getByRole("switch", { name: "Microphone off" });
+      fireEvent.click(off);
+      await waitFor(() => expect(saidOn(view, "Microphone off")).toBe(`Couldn't turn the microphone off: ${REFUSED}`));
+      emit("settings:changed", { ...SETTINGS, audio: { ...SETTINGS.audio, muted: true } });
+      await waitFor(() => expect(off).toHaveAttribute("aria-checked", "true"));
+      fireEvent.click(off);
+      await waitFor(() => expect(saidOn(view, "Microphone off")).toBe(`Couldn't turn the microphone back on: ${REFUSED}`));
+      expect(asked("mute_microphone").map((c) => c.args)).toEqual([{ on: true }, { on: false }]);
+      expect(asked("set_setting")).toEqual([]);
+      expect(view.container.querySelector(".problem")).toBeNull();
+    });
+
+    /** Plan 22, R32: nobody is left to see it, or to hear him. */
+    it("a try of the microphone shows how loud, and ends as the window is put away", async () => {
+      let end!: (tried: unknown) => void;
+      answers.try_microphone = () => new Promise((r) => (end = r));
+      answers.stop_trying = () => end({ heard: null });
+      answers["plugin:window|hide"] = () => null;
+      const view = render(() => <App />);
+      await waitFor(() => expect(waits(within(rowOf(view, "Your microphone")).getByRole("button"))).toBe(false));
+      press(view, "Your microphone", "Try it");
+      await waitFor(() => expect(view.container.querySelector(".mic-level")).not.toBeNull());
+      const shown = () => view.container.querySelector<HTMLElement>(".mic-level")!.style.clipPath;
+      const quiet = shown();
+      emit("mic:level", fixture.micLevelSample);
+      expect(shown()).not.toBe(quiet);
+      fireEvent.click(view.getByRole("button", { name: "Close" }));
+      await waitFor(() => expect(asked("stop_trying")).toHaveLength(1));
+      await waitFor(() => expect(view.container.querySelector(".mic-level")).toBeNull());
+    });
+
+    it("what he said to be heard, and what came of a try, go as the shell puts the window away", async () => {
+      answers.voice_status = () => VOICE_THERE;
+      answers.try_microphone = () => ({ heard: "well" });
+      answers.hear_voice = no;
+      const view = render(() => <App />);
+      await waitFor(() => expect(rowOf(view, "How he sounds")).toBeTruthy());
+      await waitFor(() => expect(waits(within(rowOf(view, "Your microphone")).getByRole("button"))).toBe(false));
+      press(view, "Your microphone", "Try it");
+      const came = () => rowOf(view, "Your microphone").querySelector("[role=status]")!.textContent;
+      await waitFor(() => expect(came()).toBe("He heard you well."));
+      press(view, "How he sounds", "Hear him");
+      await waitFor(() => expect(saidOn(view, "How he sounds")).not.toBeNull());
+      // Alt+F4, or the taskbar's Close, which the page's own × isn't.
+      answers.open_folder = no;
+      press(view, "Fritz's logs", "Open");
+      await waitFor(() => expect(saidOn(view, "Fritz's logs")).not.toBeNull());
+      // For a tour it comes back, and what the other rows said with it.
+      emit("control:closed", true);
+      expect([came(), saidOn(view, "How he sounds")]).toEqual(["", null]);
+      expect(saidOn(view, "Fritz's logs")).not.toBeNull();
+      emit("control:closed", false);
+      expect(saidOn(view, "Fritz's logs")).toBeNull();
+      let late!: (samples: ArrayBuffer) => void;
+      answers.hear_voice = () => new Promise((r) => (late = r));
+      press(view, "How he sounds", "Hear him");
+      await waitFor(() => expect(within(rowOf(view, "How he sounds")).getByRole("button")).toHaveTextContent("Stop"));
+      emit("control:closed", false);
+      expect(within(rowOf(view, "How he sounds")).getByRole("button")).toHaveTextContent("Hear him");
+      late(new Float32Array(9).buffer);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(saidOn(view, "How he sounds"), "nothing was played, or tried").toBeNull();
     });
 
     it("goes once it is tried again, and stays while anything else is", async () => {

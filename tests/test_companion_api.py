@@ -1217,6 +1217,53 @@ class TestSpokenReplies(CompanionTest):
         self.assertEqual(self.spoken(frames), [])
         self.assertNotIn({"type": "state", "turn_id": "t1", "state": "speaking"}, frames)
 
+    def ask_aloud(self, ws, turn_id="t1", **more):
+        ws.send_json({"type": "say", "turn_id": turn_id, "text": "good evening", "speak": True, **more})
+        return self.until_idle(ws, turn_id)
+
+    def test_a_typed_turn_that_asks_to_be_is_spoken(self):
+        """Plan 22's R32: Settings' Read typed answers aloud."""
+        self.use(FakeAskStuff(deltas=self.REPLY))
+        ws, _ = self.desk(client=SPEAKS)
+        frames = self.ask_aloud(ws)
+        self.assertEqual(self.spoken(frames), [(0, "Good evening, sir.", False),
+                                               (1, "It is half past nine.", False),
+                                               (2, "Shall I draw the curtains?", True)])
+        self.assertIn({"type": "state", "turn_id": "t1", "state": "speaking"}, frames)
+        self.assertEqual(self.fake.calls[-1]["source"], MessageSource.DESKTOP_TEXT, "still typed")
+        # One that asks for writing alone, after it.
+        self.assertEqual(self.spoken(self.ask_aloud(ws, "t2", speak=False)), [])
+
+    def test_a_typed_turn_is_spoken_only_where_speech_is_sent(self):
+        self.use(FakeAskStuff(deltas=self.REPLY))
+        ws, _ = self.desk()          # its caps: text and vrm
+        self.assertEqual(self.spoken(self.ask_aloud(ws)), [])
+        ws.close()
+        self.assertTrue(wait_for(lambda: not companion_api._SESSIONS))
+        with patch.object(fritz_utils, "COMPANION_TTS", "off"):
+            ws, _ = self.desk(client=SPEAKS)
+            self.assertEqual(self.spoken(self.ask_aloud(ws)), [])
+
+    def test_a_typed_turn_that_waited_is_spoken_as_it_asked(self):
+        """A question typed over his answer waits for it to stop."""
+        for speak in (True, False):
+            with self.subTest(speak=speak):
+                gate = threading.Event()
+                self.use(FakeAskStuff(deltas=("Good evening, sir. ", "It is", " nine."), gate=gate, pause_after=2))
+                ws, _ = self.desk(client=SPEAKS)
+                ws.send_json({"type": "say", "turn_id": "t1", "text": "the first", "speak": not speak})
+                self.assertTrue(self.fake.in_flight.wait(10))
+                ws.send_json({"type": "cancel", "turn_id": "t1"})
+                ws.send_json({"type": "say", "turn_id": "t2", "text": "the second", "speak": speak})
+                self.assertTrue(wait_for(lambda: companion_api._SESSIONS
+                                         and next(iter(companion_api._SESSIONS)).waiting is not None))
+                gate.set()
+                frames = self.until_idle(ws, "t2")
+                second = [f for f in frames if f.get("turn_id") == "t2"]
+                self.assertEqual(bool(self.spoken(second)), speak)
+                ws.close()
+                self.assertTrue(wait_for(lambda: not companion_api._SESSIONS))
+
     def test_a_desk_that_does_not_voice_text_is_sent_no_speech(self):
         self.use(FakeAskStuff(deltas=self.REPLY))
         ws, _ = self.desk()          # its caps: text and vrm

@@ -152,7 +152,7 @@ import { TIP_EVENT, mayTip, parseTip, sendTipped, tipWords } from "./tips";
 import { linkWidgets } from "./widgetLink";
 import { BubbleClock, anchorAbove, charCount, plainText } from "./bubble";
 import { createBubble } from "./BubbleView";
-import { watchMuted } from "./muted";
+import { mutedOf, readTypedOf, watchSetting } from "./watchSetting";
 import { Adrift } from "./adrift";
 import { LevelMeter } from "./meter";
 import { REMINDER_HOLD_MS, Reminders } from "./reminders";
@@ -287,6 +287,11 @@ const companion = new CompanionClient();
 let turn: TurnView = INITIAL;
 /** Push-to-talk muted (`audio.muted`): the sign over his head. */
 let muted = false;
+/** What is typed to him is answered aloud too (`audio.readTyped`), unless
+ * he is to be quiet. */
+let readTyped = false;
+/** The last turn that was typed and asked to be answered aloud. */
+let spokenTurn: string | null = null;
 /** Whether he has been without his brain a while: the other sign. */
 const adrift = new Adrift(performance.now());
 /** The microphone's levels while he listens (`ptt:level`). */
@@ -426,11 +431,13 @@ function ask(text: string): boolean {
   stopTour("turn");
   const old = cancelFirst(turn);
   if (old !== null) companion.cancel(old);
-  const id = companion.say(text);
+  const speak = readTyped && !quiet && companion.speaks();
+  const id = companion.say(text, speak);
   if (id === null) {
     console.warn("avatar: couldn't ask the brain (not online, or nothing to ask)");
     return false;
   }
+  if (speak) spokenTurn = id;
   apply({ kind: "asked", turnId: id, text });
   return true;
 }
@@ -685,8 +692,10 @@ function vanish(dt: number): void {
 const loop = new PacedLoop((dt) => {
   const mouth = render.loop === "speak" ? speakingMouth(performance.now() / 1000) : lips.sample(dt * 1000, speech.analyser, speech.busy);
   // An answer with no voice, as its words come in: he answers aloud what he
-  // was asked aloud, where he has a voice.
-  const aloud = turn.heard !== null && companion.speaks();
+  // was asked aloud, or typed and asked to, where he has a voice. (A brain
+  // too old to read typed ones aloud doesn't say so: no beat then either.)
+  const asked = turn.heard !== null || (spokenTurn !== null && turn.turnId === spokenTurn);
+  const aloud = asked && companion.speaks();
   const silent = !turn.ended && !aloud && turn.phase !== "speaking" && !speech.busy;
   const murmur = words.sample(dt * 1000, silent ? turn.reply.length : null);
   // A reminder doesn't wait for the tour's lines: it ends the tour.
@@ -957,10 +966,14 @@ async function main(): Promise<void> {
     bubble.setText(textScale(t));
     if (actor) dress(actor);
   });
-  // Push-to-talk muted from the tray: the sign over his head, from the
+  // Push-to-talk muted (Microphone off): the sign over his head, from the
   // next tick.
-  await watchMuted((m) => {
+  await watchSetting(mutedOf, (m) => {
     muted = m;
+  });
+  // What is typed to him answered aloud too, from the next question.
+  await watchSetting(readTypedOf, (on) => {
+    readTyped = on;
   });
   // Where it is now: a cursor that hasn't moved since he opened sends
   // nothing, and an event before this page listened was lost.

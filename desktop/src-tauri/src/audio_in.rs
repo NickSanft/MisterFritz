@@ -4,8 +4,8 @@
 //!
 //! The microphone is opened through WASAPI, in shared mode, on a thread of
 //! its own when push-to-talk is pressed, and closed when it is released, at
-//! 30 seconds, or on an error: Windows shows it in use only while the key is
-//! held. Windows converts whatever the device gives to 16 kHz mono PCM16
+//! 30 seconds, or on an error: for push-to-talk, Windows shows it in use only
+//! while the key is held. Windows converts whatever the device gives to 16 kHz mono PCM16
 //! itself (`AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM`: the audio engine's own
 //! resampler and channel matrix), so nothing here resamples; the owner chose
 //! this over cpal and rubato on 2026-11-20, so that no crate beyond
@@ -18,6 +18,12 @@
 //! saver. The capture loop
 //! (`gather`) is generic over a `Source`, so its rules are tested with a
 //! fake; `Mic` is the real one, which only a live run reaches.
+//!
+//! Settings › Voice names the microphones (`microphones`, which opens none)
+//! and tries the one chosen (`try_out`, plan 22's R32): opened by its button
+//! alone, for `TRY_FOR` at most, for how loud it hears the owner and nothing
+//! more: `measure` keeps no sound at all. Push-to-talk comes first: pressed,
+//! or muted, it ends a try, and none begins meanwhile.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -120,19 +126,79 @@ impl Clip {
     }
 }
 
+/// How loud some sound is, as it comes, with none of it kept.
+#[derive(Debug, Default)]
+struct Loudness {
+    sum: f64,
+    frames: usize,
+}
+
+impl Loudness {
+    fn take(&mut self, p: Packet<'_>) {
+        match p {
+            Packet::Sound(data) => {
+                for s in data.as_chunks::<FRAME_BYTES>().0 {
+                    let v = f64::from(i16::from_le_bytes(*s)) / 32768.0;
+                    self.sum += v * v;
+                    self.frames += 1;
+                }
+            }
+            Packet::Silence(frames) => self.frames += frames,
+        }
+    }
+
+    /// Its RMS, 0 to 1; 0 for none.
+    fn rms(&self) -> f32 {
+        if self.frames == 0 {
+            return 0.0;
+        }
+        ((self.sum / self.frames as f64).sqrt() as f32).min(1.0)
+    }
+}
+
 /// The RMS of PCM16 little-endian samples, 0 to 1; 0 for none.
 pub fn rms(pcm: &[u8]) -> f32 {
-    let mut sum = 0f64;
-    let mut n = 0u32;
-    for s in pcm.as_chunks::<FRAME_BYTES>().0 {
-        let v = f64::from(i16::from_le_bytes(*s)) / 32768.0;
-        sum += v * v;
-        n += 1;
+    let mut l = Loudness::default();
+    l.take(Packet::Sound(pcm));
+    l.rms()
+}
+
+/// The loudest 50 ms of someone speaking at a microphone is well over this
+/// (-40 dBFS); under it, Whisper has little to go on.
+pub const FAINT: f32 = 0.01;
+/// Under this (-66 dBFS) there is only the microphone's own hiss, or
+/// nothing: muted by its own switch, or not the one being spoken into.
+pub const SILENT: f32 = 0.0005;
+
+/// How well he heard, by the loudest level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Heard {
+    Well,
+    Faint,
+    Nothing,
+}
+
+impl Heard {
+    pub fn by(peak: f32) -> Self {
+        if peak >= FAINT {
+            Self::Well
+        } else if peak >= SILENT {
+            Self::Faint
+        } else {
+            Self::Nothing
+        }
     }
-    if n == 0 {
-        return 0.0;
-    }
-    ((sum / f64::from(n)).sqrt() as f32).min(1.0)
+}
+
+/// How long the microphone is tried for, at most.
+pub const TRY_FOR: Duration = Duration::from_secs(10);
+
+/// What came of trying the microphone: how well it heard the owner; `None`
+/// when it was stopped before that could be told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct Tried {
+    pub heard: Option<Heard>,
 }
 
 /// Where the sound comes from: the microphone, or a test's fake.
@@ -190,6 +256,49 @@ pub(crate) fn gather(
     };
     peak = peak.max(rms(&clip.bytes()[since..]));
     Ok(Captured { pcm: clip.pcm, ended, peak })
+}
+
+/// Listen to `source` for how loud it is, until `stop` is set or `limit` has
+/// gone by, giving the level as `gather` does. Nothing it hears is kept.
+/// Stopped early, only a voice heard well is sure: a quiet one may not have
+/// spoken yet.
+pub(crate) fn measure(
+    source: &mut impl Source,
+    stop: &AtomicBool,
+    limit: Duration,
+    now: &dyn Fn() -> Instant,
+    level: &mut dyn FnMut(f32),
+) -> Result<Tried, String> {
+    if stop.load(Ordering::SeqCst) {
+        return Ok(Tried { heard: None });
+    }
+    source.start()?;
+    let began = now();
+    let mut last = began;
+    let mut peak = 0f32;
+    let mut loud = Loudness::default();
+    loop {
+        source.wait(WAIT)?;
+        source.drain(&mut |p| {
+            loud.take(p);
+            true
+        })?;
+        let at = now();
+        if at.duration_since(last) >= LEVEL_EVERY {
+            let l = loud.rms();
+            peak = peak.max(l);
+            level(l);
+            loud = Loudness::default();
+            last = at;
+        }
+        let heard = Heard::by(peak);
+        if at.duration_since(began) >= limit {
+            return Ok(Tried { heard: Some(heard) });
+        }
+        if stop.load(Ordering::SeqCst) {
+            return Ok(Tried { heard: Some(heard).filter(|h| *h == Heard::Well) });
+        }
+    }
 }
 
 /// The owner's words for a microphone that couldn't be used. `code` is the
@@ -409,7 +518,7 @@ pub enum Pressed {
     StartedAfterALostRelease,
     /// Couldn't start a thread to listen on.
     Failed(String),
-    /// Push-to-talk is muted (the tray's Microphone off): nothing opens.
+    /// Push-to-talk is muted (Microphone off): nothing opens.
     Muted,
 }
 
@@ -533,7 +642,6 @@ impl Ears {
     }
 
     /// Whether push-to-talk is held.
-    #[cfg(test)]
     pub(crate) fn held(&self) -> bool {
         self.lock().is_some()
     }
@@ -541,6 +649,124 @@ impl Ears {
 
 /// The app's one pair of ears.
 static EARS: Ears = Ears::new();
+
+/// Why the microphone can't be tried just now.
+pub const TRY_HELD: &str = "You're holding push-to-talk: he is listening already.";
+pub const TRY_MUTED: &str = "The microphone is off: turn it back on first.";
+pub const TRY_ALREADY: &str = "He is trying it already.";
+
+/// The one try of the microphone under way: its stop flag.
+pub(crate) struct Trial {
+    on: Mutex<Option<Arc<AtomicBool>>>,
+}
+
+impl Trial {
+    pub(crate) const fn new() -> Self {
+        Self { on: Mutex::new(None) }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Arc<AtomicBool>>> {
+        self.on.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Stop it, if one is on: the microphone closes within `WAIT`.
+    pub(crate) fn stop(&self) {
+        if let Some(stop) = self.lock().as_ref() {
+            stop.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Try the microphone `open` opens, for `limit` at most, on this
+    /// thread. Not while push-to-talk is held or muted: looked at once this
+    /// one can be stopped, and whoever holds or mutes it stops this one
+    /// after, so neither can miss the other.
+    pub(crate) fn run<S: Source>(
+        &self,
+        ears: &Ears,
+        open: impl FnOnce() -> Result<S, String>,
+        limit: Duration,
+        level: &mut dyn FnMut(f32),
+    ) -> Result<Tried, String> {
+        let stop = Arc::new(AtomicBool::new(false));
+        {
+            let mut on = self.lock();
+            if on.is_some() {
+                return Err(TRY_ALREADY.to_owned());
+            }
+            *on = Some(stop.clone());
+        }
+        /// Over, however it ends: another can begin.
+        struct Over<'a>(&'a Trial);
+        impl Drop for Over<'_> {
+            fn drop(&mut self) {
+                *self.0.lock() = None;
+            }
+        }
+        let _over = Over(self);
+        if ears.muted() {
+            return Err(TRY_MUTED.to_owned());
+        }
+        if ears.held() {
+            return Err(TRY_HELD.to_owned());
+        }
+        // Dropped, and so closed, before another can begin.
+        let mut source = open()?;
+        measure(&mut source, &stop, limit, &Instant::now, level)
+    }
+}
+
+static TRIAL: Trial = Trial::new();
+
+/// Run `f` on a thread of its own and wait for it: COM is begun there for a
+/// microphone, and a pool's thread may have it begun some other way.
+fn apart<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    thread::Builder::new()
+        .name("fritz-ears".into())
+        .spawn(f)
+        .map_err(|e| format!("couldn't start listening: {e}"))?
+        .join()
+        .map_err(|_| "listening stopped short".to_owned())
+}
+
+/// Who opens the microphone, for the log.
+const PTT: &str = "push-to-talk";
+const TRYING: &str = "Settings' try of the microphone";
+
+/// Settings › Voice's *Try it*: `device`, or the default microphone, open
+/// for `TRY_FOR` at most, for how loud it hears the owner. Waits for it.
+pub fn try_out(device: Option<String>, mut level: impl FnMut(f32) + Send + 'static) -> Result<Tried, String> {
+    apart(move || TRIAL.run(&EARS, || Mic::open(device.as_deref(), TRYING), TRY_FOR, &mut level))?
+}
+
+/// The try under way, if there is one, stopped.
+pub fn stop_trying() {
+    TRIAL.stop();
+}
+
+/// The microphones Windows has, by the names it shows, each once, and the
+/// one it would choose itself.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Microphones {
+    pub default: Option<String>,
+    pub names: Vec<String>,
+}
+
+/// What microphones there are now. None is opened.
+pub fn microphones() -> Result<Microphones, String> {
+    apart(wasapi::list)?
+}
+
+/// `names`, each once, in the order they came: two of one name can't be told
+/// apart by it, and `Mic::open` takes the first.
+pub(crate) fn each_once(names: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::with_capacity(names.len());
+    for n in names {
+        if !n.trim().is_empty() && !out.contains(&n) {
+            out.push(n);
+        }
+    }
+    out
+}
 
 /// Push-to-talk pressed: listen on `device` (`audio.inputDevice`'s name),
 /// or the default microphone. `on_start` is called on the ears' thread just
@@ -552,7 +778,10 @@ pub fn press(
     on_level: impl FnMut(f32) + Send + 'static,
     on_done: impl FnOnce(Result<Captured, String>) + Send + 'static,
 ) -> Pressed {
-    EARS.press(Instant::now(), started_then(on_start, move || Mic::open(device.as_deref())), on_level, on_done)
+    let pressed = EARS.press(Instant::now(), started_then(on_start, move || Mic::open(device.as_deref(), PTT)), on_level, on_done);
+    // He is listening for the owner now: Settings' try gives way.
+    TRIAL.stop();
+    pressed
 }
 
 /// `open`, told first: `on_start` is called, then the source opened, so
@@ -573,9 +802,14 @@ pub fn release() -> bool {
 }
 
 /// Push-to-talk muted (a press opens nothing, and one held is let go) or
-/// unmuted; `true` if muting let go of a held one.
+/// unmuted; `true` if muting let go of a held one. Settings' try of the
+/// microphone ends too: off is off.
 pub fn set_muted(on: bool) -> bool {
-    EARS.set_muted(on)
+    let held = EARS.set_muted(on);
+    if on {
+        TRIAL.stop();
+    }
+    held
 }
 
 /// Whether push-to-talk is muted.
@@ -602,7 +836,7 @@ mod wasapi {
     };
     use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 
-    use super::{trouble, Packet, Source, FRAME_BYTES, RATE};
+    use super::{each_once, trouble, Microphones, Packet, Source, FRAME_BYTES, RATE};
 
     /// The engine's buffer: 200 ms, in 100-ns units.
     const BUFFER: i64 = 2_000_000;
@@ -616,7 +850,7 @@ mod wasapi {
 
     impl Com {
         fn init() -> Result<Self, String> {
-            // SAFETY: called once on the ears' own thread, undone by Drop.
+            // SAFETY: called once on a thread of the ears' own, undone by Drop.
             let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
             if hr.is_err() {
                 return Err(trouble(hr.0, "starting COM"));
@@ -647,6 +881,8 @@ mod wasapi {
     /// are declared).
     pub(crate) struct Mic {
         name: String,
+        /// Who opened it.
+        by: &'static str,
         capture: IAudioCaptureClient,
         client: IAudioClient,
         event: Event,
@@ -684,6 +920,23 @@ mod wasapi {
         None
     }
 
+    /// What there is to hear with (`super::microphones`).
+    pub(crate) fn list() -> Result<Microphones, String> {
+        let _com = Com::init()?;
+        // SAFETY: COM is initialised on this thread, for longer than the
+        // interfaces are held (`_com` was declared first, and goes last).
+        unsafe {
+            let enumerator: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| words(&e, "listing devices"))?;
+            let all = enumerator.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE).map_err(|e| words(&e, "listing devices"))?;
+            let count = all.GetCount().map_err(|e| words(&e, "listing devices"))?;
+            let names = (0..count).filter_map(|i| all.Item(i).ok()).filter_map(|d| friendly_name(&d)).collect();
+            // None, and no error, on a PC without a microphone.
+            let default = enumerator.GetDefaultAudioEndpoint(eCapture, eConsole).ok().and_then(|d| friendly_name(&d));
+            Ok(Microphones { default, names: each_once(names) })
+        }
+    }
+
     /// 16 kHz mono PCM16: what Windows converts the device's sound to.
     pub(crate) fn format() -> WAVEFORMATEX {
         WAVEFORMATEX {
@@ -705,8 +958,9 @@ mod wasapi {
     impl Mic {
         /// Open the device named `wanted` (or, if it isn't connected, the
         /// default), ready to start: nothing is heard until `start`, which
-        /// `gather` calls only while the key is still held.
-        pub(crate) fn open(wanted: Option<&str>) -> Result<Self, String> {
+        /// `gather` calls only while the key is still held. `by`: who opens
+        /// it, for the log.
+        pub(crate) fn open(wanted: Option<&str>, by: &'static str) -> Result<Self, String> {
             let com = Com::init()?;
             // SAFETY: COM is initialised on this thread (`com`, which the
             // Mic keeps); every pointer passed lives across its call.
@@ -717,7 +971,7 @@ mod wasapi {
                     Some(d) => d,
                     None => {
                         if let Some(w) = wanted {
-                            tracing::warn!("push-to-talk: {w:?} (audio.inputDevice) isn't connected; using the default microphone");
+                            tracing::warn!("{by}: {w:?} (audio.inputDevice) isn't connected; using the default microphone");
                         }
                         enumerator.GetDefaultAudioEndpoint(eCapture, eConsole).map_err(|e| words(&e, "finding the microphone"))?
                     }
@@ -731,7 +985,7 @@ mod wasapi {
                 let event = Event(CreateEventW(None, false, false, PCWSTR::null()).map_err(|e| words(&e, "making an event"))?);
                 client.SetEventHandle(event.0).map_err(|e| words(&e, "opening the microphone"))?;
                 let capture: IAudioCaptureClient = client.GetService().map_err(|e| words(&e, "opening the microphone"))?;
-                Ok(Self { name, capture, client, event, _com: com })
+                Ok(Self { name, by, capture, client, event, _com: com })
             }
         }
     }
@@ -748,7 +1002,7 @@ mod wasapi {
         fn start(&mut self) -> Result<(), String> {
             // SAFETY: the client was initialised in `open`.
             unsafe { self.client.Start() }.map_err(|e| words(&e, "starting the microphone"))?;
-            tracing::info!("push-to-talk: listening on {}", self.name);
+            tracing::info!("{}: listening on {}", self.by, self.name);
             Ok(())
         }
 
@@ -889,6 +1143,115 @@ mod tests {
         }
         assert!((rms(&wave) - 0.5).abs() < 1e-6);
         assert_eq!(rms(&[7]), 0.0, "half a frame is none");
+    }
+
+    /// However it comes, sound is as loud as its samples are, and silence is
+    /// part of it.
+    #[test]
+    fn loudness_is_of_all_that_came() {
+        let mut l = Loudness::default();
+        assert_eq!(l.rms(), 0.0);
+        let half = 16384i16.to_le_bytes().repeat(10);
+        l.take(Packet::Sound(&half[..10]));
+        l.take(Packet::Sound(&half[10..]));
+        assert!((l.rms() - rms(&half)).abs() < 1e-6 && (l.rms() - 0.5).abs() < 1e-6, "{}", l.rms());
+        l.take(Packet::Silence(30));
+        assert!((l.rms() - 0.25).abs() < 1e-6, "a quarter of it at a half: {}", l.rms());
+    }
+
+    #[test]
+    fn he_heard_well_faintly_or_nothing_by_the_loudest() {
+        for (peak, heard) in [
+            (1.0, Heard::Well),
+            (0.01, Heard::Well),
+            (0.0099, Heard::Faint),
+            (0.0005, Heard::Faint),
+            (0.0004, Heard::Nothing),
+            (0.0, Heard::Nothing),
+            (f32::NAN, Heard::Nothing),
+        ] {
+            assert_eq!(Heard::by(peak), heard, "{peak}");
+        }
+    }
+
+    /// Tried to its end, he says how well by the loudest stretch, not the
+    /// last; and the levels come as push-to-talk's do.
+    #[test]
+    fn a_try_ends_at_its_limit_and_says_how_well_he_heard() {
+        let stop = AtomicBool::new(false);
+        // Each look at the clock moves it 50 ms: once at the start, then once
+        // a round, so every round gives a level, and the tenth is the last.
+        for (loudest, heard) in [(3277, Heard::Well), (100, Heard::Faint), (3, Heard::Nothing)] {
+            let mut batches = vec![vec![sound(80, 0)]; 20];
+            batches[4] = vec![sound(80, loudest)];
+            let mut fake = Fake::new(batches);
+            let mut levels = Vec::new();
+            let limit = Duration::from_millis(500);
+            let tried = measure(&mut fake, &stop, limit, &ticking(Duration::from_millis(50)), &mut |l| levels.push(l)).unwrap();
+            assert_eq!(tried, Tried { heard: Some(heard) });
+            assert_eq!((fake.drains, levels.len()), (10, 10));
+            assert!((levels[4] - f32::from(loudest) / 32768.0).abs() < 1e-6 && levels[5] == 0.0, "{levels:?}");
+        }
+        assert_eq!(TRY_FOR, Duration::from_secs(10));
+    }
+
+    /// Stopped before its end, a voice he had heard well is sure, and
+    /// anything less is not: the owner may not have spoken yet.
+    #[test]
+    fn a_try_stopped_early_says_only_what_is_sure() {
+        /// Stops the try at its third drain.
+        struct Stopping<'a>(Fake, &'a AtomicBool);
+        impl Source for Stopping<'_> {
+            fn wait(&mut self, t: Duration) -> Result<(), String> {
+                self.0.wait(t)
+            }
+            fn drain(&mut self, take: &mut dyn FnMut(Packet<'_>) -> bool) -> Result<(), String> {
+                if self.0.drains == 2 {
+                    self.1.store(true, Ordering::SeqCst);
+                }
+                self.0.drain(take)
+            }
+        }
+        for (level, heard) in [(3277, Some(Heard::Well)), (100, None), (0, None)] {
+            let stop = AtomicBool::new(false);
+            let mut src = Stopping(Fake::new(vec![vec![sound(80, level)]; 9]), &stop);
+            let tried = measure(&mut src, &stop, TRY_FOR, &ticking(Duration::from_millis(50)), &mut |_| {}).unwrap();
+            assert_eq!(tried, Tried { heard });
+            assert_eq!(src.0.drains, 3, "and it stops there");
+        }
+        // Before it began, nothing is started at all.
+        let mut w = Watched { calls: Vec::new() };
+        assert_eq!(measure(&mut w, &AtomicBool::new(true), TRY_FOR, &Instant::now, &mut |_| {}), Ok(Tried { heard: None }));
+        assert!(w.calls.is_empty(), "{:?}", w.calls);
+    }
+
+    #[test]
+    fn a_microphone_that_fails_fails_the_try() {
+        let mut fake = Fake::new(vec![vec![sound(80, 3277)]; 9]);
+        fake.fail_at = Some(3);
+        let got = measure(&mut fake, &AtomicBool::new(false), TRY_FOR, &ticking(Duration::from_millis(50)), &mut |_| {});
+        assert_eq!(got.unwrap_err(), "The microphone went away while he was listening.");
+    }
+
+    #[test]
+    fn microphones_are_named_once_each() {
+        let names = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(each_once(names(&["Headset", "USB", "Headset", " ", "", "Array"])), names(&["Headset", "USB", "Array"]));
+        assert!(each_once(Vec::new()).is_empty());
+    }
+
+    /// Asked of Windows itself, on whatever PC this runs: named, the one it
+    /// would choose among them, or why not in a sentence.
+    #[test]
+    fn windows_names_its_microphones() {
+        match microphones() {
+            Ok(m) => {
+                assert_eq!(each_once(m.names.clone()), m.names);
+                assert!(m.default.as_ref().is_none_or(|d| m.names.contains(d)));
+                eprintln!("{} microphones", m.names.len());
+            }
+            Err(e) => assert!(e.ends_with('.'), "{e}"),
+        }
     }
 
     #[test]
@@ -1305,6 +1668,78 @@ mod tests {
         clips.recv_timeout(LONG).unwrap().unwrap();
     }
 
+    /// A try opens nothing while push-to-talk is held or muted, and another
+    /// can begin after each that ended, however it did.
+    #[test]
+    fn a_try_gives_way_to_push_to_talk_and_to_muting() {
+        let (e, trial) = (ears(), Trial::new());
+        let never = || -> Result<Fed, String> { panic!("opened") };
+        let short = Duration::from_millis(1);
+        e.set_muted(true);
+        assert_eq!(trial.run(e, never, short, &mut |_| {}).unwrap_err(), TRY_MUTED);
+        e.set_muted(false);
+        let (_feed, fed) = mpsc::channel::<Vec<u8>>();
+        let (done, clips) = done_channel();
+        assert_eq!(e.press(Instant::now(), move || Ok(Fed::new(fed)), |_| {}, done), Pressed::Started);
+        assert_eq!(trial.run(e, never, short, &mut |_| {}).unwrap_err(), TRY_HELD);
+        assert!(e.release());
+        clips.recv_timeout(LONG).unwrap().unwrap();
+        let none = || Err::<Fed, _>("There's no microphone for him to listen with.".to_owned());
+        assert_eq!(trial.run(e, none, short, &mut |_| {}).unwrap_err(), "There's no microphone for him to listen with.");
+        let (_feed, fed) = mpsc::channel::<Vec<u8>>();
+        assert_eq!(trial.run(e, || Ok(Fed::new(fed)), short, &mut |_| {}), Ok(Tried { heard: Some(Heard::Nothing) }));
+        assert!(trial.lock().is_none(), "over");
+        trial.stop();
+        let (_feed, fed) = mpsc::channel::<Vec<u8>>();
+        let after = trial.run(e, || Ok(Fed::new(fed)), short, &mut |_| {});
+        assert_eq!(after, Ok(Tried { heard: Some(Heard::Nothing) }), "a stop with none on stops no later one");
+    }
+
+    #[test]
+    fn one_try_at_a_time_and_a_stop_ends_it() {
+        let e = ears();
+        let trial: &'static Trial = Box::leak(Box::new(Trial::new()));
+        let (_feed, fed) = mpsc::channel::<Vec<u8>>();
+        let (there_tx, there) = mpsc::channel();
+        let first = thread::spawn(move || trial.run(e, move || Ok(Fed { fed, there: Some(there_tx) }), LONG * 6, &mut |_| {}));
+        there.recv_timeout(LONG).unwrap();
+        let second = trial.run(e, || -> Result<Fed, String> { panic!("opened") }, LONG, &mut |_| {});
+        assert_eq!(second.unwrap_err(), TRY_ALREADY);
+        assert!(trial.lock().is_some(), "the refused one left the first on");
+        let asked = Instant::now();
+        trial.stop();
+        assert_eq!(first.join().unwrap(), Ok(Tried { heard: None }));
+        assert!(asked.elapsed() < LONG, "long before its limit");
+        assert!(trial.lock().is_none());
+    }
+
+    /// Read from the source: the ears here are the test's own, and the
+    /// microphone is Windows'. Whoever holds or mutes push-to-talk ends the
+    /// try after, and a try looks at both once it can be stopped, so that
+    /// neither misses the other.
+    #[test]
+    fn a_press_and_muting_end_a_try_after() {
+        let code = code();
+        let body = |of: &str| {
+            let b = &code[code.find(of).unwrap_or_else(|| panic!("no {of}"))..];
+            b[..b.find("\n}\n").unwrap()].to_owned()
+        };
+        let press = body("pub fn press(");
+        assert!(press.contains("Mic::open(device.as_deref(), PTT)"), "each in the log by its own name");
+        assert!(press.find("EARS.press(").unwrap() < press.find("TRIAL.stop();").expect("a press ends it"));
+        let mute = body("pub fn set_muted(on: bool)");
+        let ends = mute.find("if on {\n        TRIAL.stop();").expect("muting ends it");
+        assert!(mute.find("EARS.set_muted(on)").unwrap() < ends);
+        let run = &code[code.find("pub(crate) fn run<S: Source>(").unwrap()..];
+        let there = run.find("*on = Some(stop.clone());").unwrap();
+        assert!(there < run.find("ears.muted()").unwrap() && there < run.find("ears.held()").unwrap());
+        assert!(body("pub fn try_out(").contains("TRIAL.run(&EARS, || Mic::open(device.as_deref(), TRYING), TRY_FOR, &mut level)"));
+        // Naming them opens none: no stream is made.
+        let list = &code[code.find("pub(crate) fn list() ").unwrap()..];
+        let list = &list[..list.find("\n    }\n").unwrap()];
+        assert!(!list.contains("Activate") && !list.contains("Initialize") && !list.contains("Start"), "{list}");
+    }
+
     #[test]
     fn a_second_press_while_held_changes_nothing() {
         let e = ears();
@@ -1529,5 +1964,9 @@ mod tests {
             assert!(!line.contains("pcm"), "{line}");
         }
         assert!(!code.contains("static CLIPS"), "no clip is kept");
+        // Settings' try keeps none of it: it takes no clip.
+        let measure = &code[code.find("pub(crate) fn measure(").unwrap()..];
+        let measure = &measure[..measure.find("\n}\n").unwrap()];
+        assert!(!measure.contains("Clip") && !measure.contains("Vec") && !measure.contains("pcm"), "{measure}");
     }
 }

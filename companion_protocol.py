@@ -51,6 +51,9 @@ Where this differs from the plan's sketch, and why:
   one has been up. Each side tells the other it can by a field an older one
   lets be, not a cap, which it would refuse: a hello's tells_shown, and a
   reminder's once, without which a desk sends nothing.
+- A say may ask to be answered aloud (`speak`, plan 22's R32), as a clip is
+  without asking: a field too, which a brain from before it lets be, and
+  answers in writing alone.
 
 Most models are declared ahead of the server code that sends or reads them,
 so the generated types are whole from the start. Which frames the server
@@ -117,6 +120,7 @@ class Say(BaseModel):
     type: Literal["say"] = "say"
     turn_id: TurnId
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
+    speak: bool = False                   # answered aloud as well, as a clip is
 
 
 class AudioEnd(BaseModel):

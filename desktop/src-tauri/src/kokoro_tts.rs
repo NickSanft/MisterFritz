@@ -80,6 +80,15 @@ pub const PRESET_VOICES: &[(&str, &str, &str)] = &[
     ("bm_george", "George — crisp (UK)", "en-gb"),
 ];
 
+/// What he says to be heard in a voice (Settings › Voice's *Hear him*).
+pub const AUDITION: &str = "Good evening, sir. I trust this voice will do.";
+
+/// Whether `id` is one of the presets.
+#[must_use]
+pub fn is_preset(id: &str) -> bool {
+    PRESET_VOICES.iter().any(|&(p, _, _)| p == id)
+}
+
 /// Why he can't speak a line.
 #[derive(Debug)]
 pub enum TtsError {
@@ -935,6 +944,16 @@ mod tests {
         }
         assert_eq!(ort::MINOR_VERSION, 24, "the api-24 feature");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Settings › Voice's *Hear him* takes one of these, and nothing else.
+    #[test]
+    fn a_preset_is_known_by_its_id() {
+        assert!(PRESET_VOICES.iter().all(|(id, _, _)| is_preset(id)) && is_preset(DEFAULT_VOICE));
+        for no in ["", "George", "bm_george ", "bm_fable", "BM_GEORGE"] {
+            assert!(!is_preset(no), "{no:?}");
+        }
+        assert!(AUDITION.chars().count() < MAX_TEXT_CHARS);
     }
 
     /// Kokoro's session is built with four threads, none spinning (the

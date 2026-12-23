@@ -18,9 +18,9 @@ import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { STATUS_EVENT, parseStatus, type AvatarStatus } from "../avatar/status";
 import {
-  SECTIONS, BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_SECTION_EVENT, GOOGLE_PARTS_EVENT, HEARING_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
+  SECTIONS, BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_CLOSED_EVENT, CONTROL_SECTION_EVENT, GOOGLE_PARTS_EVENT, HEARING_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
   WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, arrange,
-  autostartStatus, avatarModel, avatarStatus, brainHostStatus, chooseModel, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, getSettings, hearingStatus, gw2Ask,
+  autostartStatus, avatarModel, avatarStatus, brainHostStatus, chooseModel, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, getSettings, hearingStatus, muteMicrophone, gw2Ask,
   getTokenPresent, hotkeysBound, hotkeysTyped, mouseHookStatus, sharingRefused, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseCardStates, parseLayoutView,
   lookForUpdate, parseSpot, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, startTour, tourLeft, parseTourLeft, TOUR_LEFT_EVENT, unplaceWidget,
   fetchUpdate, stopUpdate, updateFritz, updateStatus, voiceStatus, widgetLayoutView, widgetStates, widgetsNow, clockFormat, peekStudy, type AutostartStatus, type BrainHost, type CardStates, type CardWords, type ControlSettings, type HookStatus, type HotkeysTyped, type HotkeyAction, type HotkeysBound, type LayoutView,
@@ -51,7 +51,7 @@ import { Layout, THE } from "./sections/Layout";
 import type { ClockFormat } from "../wallpaper/widgets/text";
 import { ModelRows, type ModelRowsProps } from "./sections/Model";
 import { Unfinished } from "./sections/Unfinished";
-import { Voice, type FetchProps } from "./sections/Voice";
+import { Voice, type FetchProps, type SoundProps } from "./sections/Voice";
 import type { BrainProps } from "./sections/Brain";
 import { openPage } from "./setup";
 import { createSetup } from "./setupStore";
@@ -61,6 +61,8 @@ import { Wizard, type TourOffer, type WizardProps } from "./Wizard";
 import { wearTheme } from "./wear";
 import { ONLY_HIS } from "./places";
 import { createGoing, Sections } from "./Rail";
+import { createAudition } from "./audition";
+import { createMicrophone } from "./microphone";
 
 /** How long a tour asked for at the first run's end waits for him to be on
  * screen: his window may have had to open again. */
@@ -217,6 +219,24 @@ function Page(props: { failures: Failures }): JSX.Element {
       }),
     };
   };
+  /** A line of his to choose a voice by, and a try of the microphone. Both
+   * end as this window is put away: nobody is left to hear, or see. */
+  const audition = createAudition();
+  const mic = createMicrophone();
+  const hush = (): void => {
+    audition.forget();
+    mic.stop();
+    mic.forget();
+  };
+  createEffect(on(failures.closed, hush, { defer: true }));
+  onCleanup(hush);
+  const soundProps = (): SoundProps => ({
+    audio: settings()?.audio ?? null,
+    set,
+    mute: (on) => void attempt("audio.muted", on ? "turn the microphone off" : "turn the microphone back on", () => muteMicrophone(on)),
+    mic,
+    audition,
+  });
   const voice = follow("voice.fetch", "his voice", voiceStatus, fetchVoice);
   const hearing = follow("hearing.fetch", "his hearing", hearingStatus, fetchHearing);
   /** Only the brain Fritz runs is given it. A fetch begun for it goes on
@@ -445,6 +465,7 @@ function Page(props: { failures: Failures }): JSX.Element {
     readFormat();
     readAutostart();
     voice.read();
+    mic.read();
     hearing.read();
     google.read();
     readClient();
@@ -467,7 +488,7 @@ function Page(props: { failures: Failures }): JSX.Element {
       const s = parseSettings(e.payload);
       const was = settings()?.audio.muted;
       took(s);
-      // Muted or unmuted from the tray: push-to-talk's key was let go of,
+      // Muted or unmuted: push-to-talk's key was let go of,
       // or taken again, before this was said, so what is held is asked anew.
       if (s && was !== undefined && s.audio.muted !== was) {
         void readKeys();
@@ -540,6 +561,10 @@ function Page(props: { failures: Failures }): JSX.Element {
       void getTokenPresent().then(setTokenPresent, () => {});
     }));
     unlisten.push(setup.hear());
+    unlisten.push(mic.hear());
+    // As its own × does: read by now, and nobody is left to hear him. A tour
+    // brings it back after, with what it said still to be read.
+    unlisten.push(listen<unknown>(CONTROL_CLOSED_EVENT, (e) => (e.payload === true ? hush() : failures.clearAll())));
     // The avatar's page says where the brain's link stands, on every change.
     unlisten.push(listen<unknown>(COMPANION_STATUS_EVENT, (e) => {
       const s = parseCompanionStatus(e.payload);
@@ -995,7 +1020,7 @@ function Page(props: { failures: Failures }): JSX.Element {
 
             <Hotkeys {...hotkeysProps()} />
 
-            <Voice {...voice.props()} hearing={hearingProps()} />
+            <Voice {...voice.props()} {...soundProps()} hearing={hearingProps()} />
 
             <Section
               id="model"

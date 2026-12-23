@@ -60,6 +60,7 @@ export interface Say {
   type: "say";
   turn_id: string;
   text: string;
+  speak?: boolean;
 }
 
 /**
