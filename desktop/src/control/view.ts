@@ -123,12 +123,36 @@ export function googlePartsLine(s: GooglePartsStatus | null): string {
   return `Not here yet. What he reads Google with isn't in his installer. ${how}`;
 }
 
-/** Settings › About › Newer versions: whether there is one, and what
- * updating to it does, or how far it is. */
-export function updateLine(s: UpdateStatus | null): string {
+/** Settings › About › Newer versions: how it stands, in a word or two. */
+export function updateTitle(s: UpdateStatus | null): string {
+  switch (s?.stage) {
+    case "found":
+      return `${s!.version} is out`;
+    case "fetching":
+      return `Fetching ${s!.version}`;
+    case "ready":
+      return `${s!.version} is here`;
+    case "waiting":
+    case "updating":
+      return `Updating to ${s!.version}`;
+    default:
+      return "Newer versions";
+  }
+}
+
+/** How much of it is here while it is fetched, from 0 to 1. */
+export function updateShare(s: UpdateStatus | null): number | null {
+  return s?.stage === "fetching" && s.size ? Math.min(s.got / s.size, 1) : null;
+}
+
+/** And what updating to it does, or how far it is: `onQuit` is whether one
+ * that is here goes in as he is quit, `hosted` whether his brain goes with
+ * him. */
+export function updateLine(s: UpdateStatus | null, { onQuit, hosted }: { onQuit: boolean; hosted: boolean }): string {
   if (!s) return "Not known yet.";
   if (!s.available) return "His installer didn't put this copy here, so he can't update it. Each new version is on his releases page.";
   const when = s.looked === null ? "" : new Date(s.looked).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  if (s.stopping) return "Stopping…";
   switch (s.stage) {
     case "idle":
       return "He hasn't looked since he started.";
@@ -137,11 +161,16 @@ export function updateLine(s: UpdateStatus | null): string {
     case "newest":
       return `This is the newest. He last looked on ${when}.`;
     case "found":
-      return `${s.version} is out. Updating fetches it (${bytesLine(s.size)}, from GitHub) and checks it. Then Fritz closes, and starts again as the new one a few minutes later. What he knows and how he is set up stay as they are.`;
+      return `Updating fetches it (${bytesLine(s.size)}, from GitHub) and checks it, while he carries on. Then you choose when it goes in. What he knows and how he is set up stay as they are.`;
     case "fetching":
-      return `Fetching ${s.version}: ${bytesLine(s.got)} of ${bytesLine(s.size)}.`;
+      return `${bytesLine(s.got)} of ${bytesLine(s.size)}.`;
+    case "ready":
+      return [
+        onQuit ? "It goes in when you quit Fritz from his menu. Or restart him now: he is back in a few minutes." : "It goes in when you restart him here: he is back in a few minutes.",
+        hosted ? (onQuit ? "Either" : "That").concat(" cuts short what he is answering on Discord.") : "",
+      ].join(" ").trim();
     case "waiting":
-      return `${s.version} is here. He goes once he has finished what he is saying here.`;
+      return "He goes once he has finished what he is saying here.";
     case "updating":
       return `He closes now, and starts again as ${s.version} in a few minutes.`;
   }
@@ -208,6 +237,7 @@ export const CHANGES = {
   "theme.wordsStay": "how long his words stay",
   "tour.spoken": "whether he speaks his lines",
   "updates.look": "whether he looks for a newer version",
+  "updates.onQuit": "whether a newer version goes in as you quit",
   "wallpaper.on": "whether his study is behind your icons",
 } as const;
 export type Change = keyof typeof CHANGES;

@@ -11,7 +11,7 @@ import {
 } from "./api";
 import {
   AUTOSTART_DOES, CLICKS_DESC, HOOK_REFUSED, HOTKEY_DOES, PTT_MUTED_LINE, autostartLine, bytesLine, clicksAlert, connectionLines, hookLine, hostLines, hotkeyLine, identityLine, megabytes,
-  hearingLine, modelLines, onScreenForTour, onThisPc, orPress, SPOKEN_LABEL, standing, TOUR_ASK, TOUR_DESC, TOUR_LATER, TOUR_STOPPED, tourRow, updateLine, voiceLine,
+  hearingLine, modelLines, onScreenForTour, onThisPc, orPress, SPOKEN_LABEL, standing, TOUR_ASK, TOUR_DESC, TOUR_LATER, TOUR_STOPPED, tourRow, updateLine, updateShare, updateTitle, voiceLine,
   STUDY_ABOUT, STUDY_CHOICE, STUDY_DESC, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_OFF_DESC, STUDY_ON,
 } from "./view";
 import { winNamed } from "../shared/keys";
@@ -470,11 +470,11 @@ describe("the control window's wire", () => {
   });
 
   /** Settings › About: a newer version, read with `update_status`, looked
-   * for with `look_for_update`, put in with `update_fritz`, and told by
+   * for with `look_for_update`, fetched, stopped and put in, and told by
    * `update:status`, strictly. */
   it("looks for a newer version and updates by the shell's commands, strictly", () => {
     const c = fixture.commands;
-    for (const name of ["updateStatus", "lookForUpdate", "updateFritz"] as const) {
+    for (const name of ["updateStatus", "lookForUpdate", "fetchUpdate", "stopUpdate", "updateFritz"] as const) {
       expect(CMD[name]).toBe(c[name].name);
       expect(c[name].args).toEqual([]);
     }
@@ -490,7 +490,11 @@ describe("the control window's wire", () => {
       short,
       { ...samples.found, extra: 1 },
       { ...samples.found, available: 1 },
-      { ...samples.found, stage: "ready" },
+      { ...samples.found, stage: "here" },
+      { ...samples.found, notes: "He updates himself." },
+      { ...samples.found, notes: ["He updates himself.", 1] },
+      { ...samples.found, stopping: null },
+      { ...samples.ready, version: null },
       { ...samples.found, version: 8 },
       { ...samples.found, version: null },
       { ...samples.fetching, version: null },
@@ -506,18 +510,34 @@ describe("the control window's wire", () => {
   });
 
   it("says how it stands with a newer version", () => {
-    const at = (name: keyof typeof fixture.updateSamples, more = {}) =>
-      updateLine(parseUpdateStatus({ ...fixture.updateSamples[name], ...more }));
-    expect(updateLine(null)).toBe("Not known yet.");
+    const read = (name: keyof typeof fixture.updateSamples, more = {}) => parseUpdateStatus({ ...fixture.updateSamples[name], ...more })!;
+    const how = { onQuit: true, hosted: false };
+    const at = (name: keyof typeof fixture.updateSamples, more = {}) => updateLine(read(name, more), how);
+    expect(updateLine(null, how)).toBe("Not known yet.");
     expect(at("none")).toMatch(/can't update it.*releases page/);
     expect(at("newest", { stage: "idle", looked: null })).toBe("He hasn't looked since he started.");
     expect(at("newest", { stage: "looking" })).toBe("Looking…");
     const when = new Date(fixture.updateSamples.newest.looked).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
     expect(at("newest")).toBe(`This is the newest. He last looked on ${when}.`);
-    expect(at("found")).toMatch(/^0\.8\.0 is out\. Updating fetches it \(127\.6 MB, from GitHub\) and checks it\. Then Fritz closes/);
-    expect(at("fetching")).toBe("Fetching 0.8.0: 34.6 MB of 127.6 MB.");
-    expect(at("fetching", { stage: "waiting" })).toBe("0.8.0 is here. He goes once he has finished what he is saying here.");
+    expect(at("found")).toMatch(/^Updating fetches it \(127\.6 MB, from GitHub\) and checks it, while he carries on\. Then you choose/);
+    expect(at("fetching")).toBe("34.6 MB of 127.6 MB.");
+    for (const stage of ["fetching", "waiting"]) expect(at("fetching", { stage, stopping: true })).toBe("Stopping…");
+    // Here: whether quitting him puts it in, and what of his goes with him.
+    expect(at("ready")).toBe("It goes in when you quit Fritz from his menu. Or restart him now: he is back in a few minutes.");
+    expect(updateLine(read("ready"), { onQuit: false, hosted: false })).toBe("It goes in when you restart him here: he is back in a few minutes.");
+    expect(updateLine(read("ready"), { onQuit: true, hosted: true })).toMatch(/minutes\. Either cuts short what he is answering on Discord\.$/);
+    expect(updateLine(read("ready"), { onQuit: false, hosted: true })).toMatch(/minutes\. That cuts short what he is answering on Discord\.$/);
+    expect(at("fetching", { stage: "waiting" })).toBe("He goes once he has finished what he is saying here.");
     expect(at("fetching", { stage: "updating" })).toBe("He closes now, and starts again as 0.8.0 in a few minutes.");
+
+    // Its title, which is read out as it changes.
+    const titles = UPDATE_STAGES.map((stage) => updateTitle(read("fetching", { stage })));
+    expect(titles).toEqual(["Newer versions", "Newer versions", "Newer versions", "0.8.0 is out", "Fetching 0.8.0", "0.8.0 is here", "Updating to 0.8.0", "Updating to 0.8.0"]);
+    for (const s of [null, read("none"), read("newest")]) expect(updateTitle(s)).toBe("Newer versions");
+    // How far it is, while there is any far to be.
+    expect(updateShare(read("fetching"))).toBeCloseTo(34603008 / 127624618);
+    expect(updateShare(read("fetching", { got: 200000000 }))).toBe(1);
+    for (const s of [null, read("found"), read("ready"), read("fetching", { stage: "waiting" }), read("fetching", { size: 0 })]) expect(updateShare(s)).toBeNull();
   });
 
   /** Settings › Brain: the brain Fritz runs, read with
@@ -590,7 +610,7 @@ describe("the control window's wire", () => {
     audio: { inputDevice: null, outputDevice: null, muted: false, ttsVoice: "bm_george" },
     firstRun: { at: "discord", later: true },
     diagnostics: { foregroundLog: false },
-    updates: { look: true },
+    updates: { look: true, onQuit: true },
     wallpaper: { on: true },
     quiet: { asked: true, until: 1_700_000_000_000, withWindows: true },
     tour: { spoken: true, offered: false },
@@ -606,7 +626,7 @@ describe("the control window's wire", () => {
       audio: { muted: false },
       firstRun: { at: "discord", later: true },
       diagnostics: { foregroundLog: false },
-      updates: { look: true },
+      updates: { look: true, onQuit: true },
       theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false, wordsStay: "briefly", textSize: "100" },
       wallpaper: { on: true },
       quiet: { withWindows: true },
@@ -641,8 +661,8 @@ describe("the control window's wire", () => {
     expect(parseSettings({ ...settings, wallpaper: {} })).toBeNull();
     expect(parseSettings({ ...settings, quiet: { withWindows: false } })?.quiet).toEqual({ withWindows: false });
     for (const quiet of [undefined, {}, { withWindows: "yes" }]) expect(parseSettings({ ...settings, quiet })).toBeNull();
-    expect(parseSettings({ ...settings, updates: { look: false } })?.updates.look).toBe(false);
-    for (const updates of [undefined, {}, { look: "yes" }]) expect(parseSettings({ ...settings, updates })).toBeNull();
+    expect(parseSettings({ ...settings, updates: { look: false, onQuit: false } })?.updates).toEqual({ look: false, onQuit: false });
+    for (const updates of [undefined, {}, { look: true }, { onQuit: true }, { look: "yes", onQuit: true }, { look: true, onQuit: 1 }]) expect(parseSettings({ ...settings, updates })).toBeNull();
     expect(parseSettings({ ...settings, wallpaper: { on: "yes" } })).toBeNull();
     const { wallpaper: _w, ...noWallpaper } = settings;
     expect(parseSettings(noWallpaper)).toBeNull();

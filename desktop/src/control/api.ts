@@ -59,6 +59,8 @@ export const CMD = {
   forgetGoogle: "forget_google",
   updateStatus: "update_status",
   lookForUpdate: "look_for_update",
+  fetchUpdate: "fetch_update",
+  stopUpdate: "stop_update",
   updateFritz: "update_fritz",
   brainHostStatus: "brain_host_status",
   setBrainHosted: "set_brain_hosted",
@@ -171,7 +173,7 @@ export interface ControlSettings {
   firstRun: { at: string | null; later: boolean };
   diagnostics: { foregroundLog: boolean };
   /** Look for a newer version once a day. */
-  updates: { look: boolean };
+  updates: { look: boolean; onQuit: boolean };
   theme: Theme;
   /** The study scene behind the icons. */
   wallpaper: { on: boolean };
@@ -229,7 +231,7 @@ export function parseSettings(v: unknown): ControlSettings | null {
   if (firstRun.at !== null && typeof firstRun.at !== "string") return null;
   if (typeof firstRun.later !== "boolean") return null;
   if (typeof diagnostics.foregroundLog !== "boolean") return null;
-  if (typeof updates.look !== "boolean") return null;
+  if (typeof updates.look !== "boolean" || typeof updates.onQuit !== "boolean") return null;
   if (typeof wallpaper.on !== "boolean") return null;
   if (typeof quiet.withWindows !== "boolean") return null;
   if (typeof tour.spoken !== "boolean" || typeof tour.offered !== "boolean") return null;
@@ -245,7 +247,7 @@ export function parseSettings(v: unknown): ControlSettings | null {
     audio: { muted: audio.muted },
     firstRun: { at: firstRun.at, later: firstRun.later },
     diagnostics: { foregroundLog: diagnostics.foregroundLog },
-    updates: { look: updates.look },
+    updates: { look: updates.look, onQuit: updates.onQuit },
     theme,
     wallpaper: { on: wallpaper.on },
     quiet: { withWindows: quiet.withWindows },
@@ -424,7 +426,7 @@ export function parseGoogleAccount(v: unknown): GoogleAccount | null {
   return { signedIn: o.signedIn, enabled: o.enabled, signingIn: o.signingIn, linked: o.linked, failed, said: o.said };
 }
 
-export const UPDATE_STAGES = ["idle", "looking", "newest", "found", "fetching", "waiting", "updating"] as const;
+export const UPDATE_STAGES = ["idle", "looking", "newest", "found", "fetching", "ready", "waiting", "updating"] as const;
 export type UpdateStage = (typeof UPDATE_STAGES)[number];
 
 /** A newer version of him, as `update_status` reports it (the shell's
@@ -433,11 +435,14 @@ export interface UpdateStatus {
   /** His installer put this copy here, so it can put in another. */
   available: boolean;
   stage: UpdateStage;
-  /** The newer one, if one was found. */
+  /** The newer one, if one was found, and what is new in it, a line each. */
   version: string | null;
+  notes: string[];
   /** Its installer's bytes, and how many are here while it is fetched. */
   size: number;
   got: number;
+  /** Told to stop, which he is about to. */
+  stopping: boolean;
   /** When he last heard what the newest is, in milliseconds since 1970. */
   looked: number | null;
   /** Why the last thing asked of him came to nothing. */
@@ -446,14 +451,15 @@ export interface UpdateStatus {
 
 export function parseUpdateStatus(v: unknown): UpdateStatus | null {
   const o = obj(v);
-  if (!o || Object.keys(o).sort().join() !== "available,failed,got,looked,size,stage,version") return null;
-  const { available, stage, version, size, got, looked, failed } = o;
-  if (typeof available !== "boolean" || !UPDATE_STAGES.includes(stage as UpdateStage)) return null;
+  if (!o || Object.keys(o).sort().join() !== "available,failed,got,looked,notes,size,stage,stopping,version") return null;
+  const { available, stage, version, notes, size, got, stopping, looked, failed } = o;
+  if (typeof available !== "boolean" || typeof stopping !== "boolean" || !UPDATE_STAGES.includes(stage as UpdateStage)) return null;
+  if (!Array.isArray(notes) || !notes.every((n): n is string => typeof n === "string")) return null;
   if (!count(size) || !count(got) || (looked !== null && !count(looked))) return null;
   if ((version !== null && typeof version !== "string") || (failed !== null && typeof failed !== "string")) return null;
   // What it says from the moment one is found names it.
-  if (version === null && ["found", "fetching", "waiting", "updating"].includes(stage as string)) return null;
-  return { available, stage: stage as UpdateStage, version, size, got, looked, failed };
+  if (version === null && ["found", "fetching", "ready", "waiting", "updating"].includes(stage as string)) return null;
+  return { available, stage: stage as UpdateStage, version, notes, size, got, stopping, looked, failed };
 }
 
 export const BRAIN_HOST_STATES = ["off", "starting", "running", "waiting", "stopping", "failed"] as const;
@@ -877,8 +883,19 @@ export async function lookForUpdate(): Promise<UpdateStatus | null> {
   return parseUpdateStatus(await invoke<unknown>(CMD.lookForUpdate));
 }
 
-/** Update him to the one that was found: the status as it begins (it goes
- * on in the shell, told by UPDATE_STATUS_EVENT), or the shell's refusal. */
+/** Fetch the one that was found: the status as it begins (it goes on in the
+ * shell, told by UPDATE_STATUS_EVENT), or the shell's refusal. */
+export async function fetchUpdate(): Promise<UpdateStatus | null> {
+  return parseUpdateStatus(await invoke<unknown>(CMD.fetchUpdate));
+}
+
+/** No more of fetching it, or of waiting to restart for it. */
+export async function stopUpdate(): Promise<UpdateStatus | null> {
+  return parseUpdateStatus(await invoke<unknown>(CMD.stopUpdate));
+}
+
+/** Put in the one that is here: once he has finished speaking he goes, and
+ * starts again as it. As fetchUpdate. */
 export async function updateFritz(): Promise<UpdateStatus | null> {
   return parseUpdateStatus(await invoke<unknown>(CMD.updateFritz));
 }

@@ -1,13 +1,15 @@
-//! What he tells of the ways to reach him, once each (plan 22, R7). Two
-//! tips, each for something the person did: a lone click on him, which does
+//! What he tells once, in his bubble. The ways to reach him (plan 22, R7),
+//! each for something the person did: a lone click on him, which does
 //! nothing by the owner's own decision (PR 5), gets the ways that do; and
 //! Hide Fritz from his menu gets the way to have him back, said before he
-//! goes. Never unasked: nothing here runs by itself.
+//! goes. And that he is a newer version than he was (R31), the one thing
+//! here that comes by itself, a little after that version's first start.
 //!
 //! His page has the words, and says whether it showed them (tips.ts): not
 //! over a reply, on the tour, or while he is to be quiet, when the tip waits
 //! for the next time. Shown, or known already (a double-click on him, his key
-//! to hide him), it is never told again (`tips` in the settings).
+//! to hide him), it is never told again (`tips` in the settings, and
+//! `updates.told`).
 //!
 //! That first Hide takes a few seconds, for the words are in his window. A
 //! second Hide, or his key, hides him at once; Arrange has him stay.
@@ -18,7 +20,7 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-use crate::{hotkeys, overlay_windows, settings, OVERLAY_LABEL};
+use crate::{hotkeys, overlay_windows, settings, updates, OVERLAY_LABEL};
 
 /// Sent to the avatar's page with an [`Offer`]; it answers `avatar_tipped`.
 pub const TIP_EVENT: &str = "avatar:tip";
@@ -27,37 +29,47 @@ pub const TIP_EVENT: &str = "avatar:tip";
 const ANSWER: Duration = Duration::from_secs(1);
 /// How long the goodbye stays before he goes: to read it, and no more.
 const STAY: Duration = Duration::from_secs(6);
+/// How long after his start he says that he is a newer version, and then
+/// how long until he tries again, his page having had something else on or
+/// he being hidden or quiet.
+const SETTLED: Duration = Duration::from_secs(30);
+const AGAIN: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tip {
     Click,
     Hide,
+    Updated,
 }
 
 impl Tip {
-    pub const ALL: [Self; 2] = [Self::Click, Self::Hide];
+    pub const ALL: [Self; 3] = [Self::Click, Self::Hide, Self::Updated];
 
     /// Its name to his page, and the setting's.
     pub fn name(self) -> &'static str {
         match self {
             Self::Click => "click",
             Self::Hide => "hide",
+            Self::Updated => "updated",
         }
     }
 
-    /// The action whose key it names (hotkeys.rs's `ACTIONS`).
-    pub fn action(self) -> &'static str {
+    /// The action whose key it names (hotkeys.rs's `ACTIONS`), if any.
+    pub fn action(self) -> Option<&'static str> {
         match self {
-            Self::Click => "prompt",
-            Self::Hide => "park",
+            Self::Click => Some("prompt"),
+            Self::Hide => Some("park"),
+            Self::Updated => None,
         }
     }
 
     fn known(self) -> bool {
-        settings::peek(|s| match self {
-            Self::Click => s.tips.click,
-            Self::Hide => s.tips.hide,
-        })
+        match self {
+            Self::Click => settings::peek(|s| s.tips.click),
+            Self::Hide => settings::peek(|s| s.tips.hide),
+            // From the first offer on, he was here before.
+            Self::Updated => !updates::to_tell(true),
+        }
     }
 }
 
@@ -74,7 +86,7 @@ fn offer(app: &AppHandle, tip: Tip) -> bool {
     if !s.open || s.parked || overlay_windows::arranging(app) {
         return false;
     }
-    let key = hotkeys::bound_now().remove(tip.action()).flatten();
+    let key = tip.action().and_then(|action| hotkeys::bound_now().remove(action)).flatten();
     match app.emit_to(OVERLAY_LABEL, TIP_EVENT, Offer { tip: tip.name(), key }) {
         Ok(()) => true,
         Err(e) => {
@@ -92,10 +104,34 @@ pub fn learn(app: &AppHandle, tip: Tip) {
     }
     let app = app.clone();
     std::thread::spawn(move || {
+        if tip == Tip::Updated {
+            return updates::told();
+        }
         if let Err(e) = crate::change_setting(&app, &format!("tips.{}", tip.name()), serde_json::json!(true)) {
             tracing::warn!(error = %e, tip = tip.name(), "couldn't keep that a tip was told");
         }
     });
+}
+
+/// At start: if he is a newer version than he was, he says so once, when
+/// his page can show it. `before` is whether he was here already; one only
+/// just installed has nothing to tell.
+pub fn updated(app: &AppHandle, before: bool) {
+    let tells = updates::to_tell(before);
+    let app = app.clone();
+    let spawned = std::thread::Builder::new().name("updated".into()).spawn(move || {
+        if !tells {
+            return updates::told();
+        }
+        std::thread::sleep(SETTLED);
+        while !Tip::Updated.known() {
+            offer(&app, Tip::Updated);
+            std::thread::sleep(AGAIN);
+        }
+    });
+    if let Err(e) = spawned {
+        tracing::warn!(error = %e, "couldn't wait to say that he is a newer version");
+    }
 }
 
 /// A click on him, and no second (hook.rs). With the prompt open, they have
@@ -166,7 +202,7 @@ impl Goodbye {
     /// goodbye he went without, his page being slow, wasn't seen.
     fn told(&self, tip: Tip, shown: bool) -> bool {
         match tip {
-            Tip::Click => shown,
+            Tip::Click | Tip::Updated => shown,
             Tip::Hide => self.answered(shown) && shown,
         }
     }
@@ -308,8 +344,8 @@ mod tests {
     fn a_tip_is_told_when_it_was_seen() {
         let g = Goodbye::new();
         assert!(!g.is_on());
-        assert!(g.told(Tip::Click, true));
-        assert!(!g.told(Tip::Click, false));
+        assert!(g.told(Tip::Click, true) && g.told(Tip::Updated, true));
+        assert!(!g.told(Tip::Click, false) && !g.told(Tip::Updated, false));
         assert!(!g.told(Tip::Hide, true), "he had gone");
         let n = g.begin().unwrap();
         assert!(g.is_on());
@@ -323,11 +359,13 @@ mod tests {
 
     #[test]
     fn a_tip_names_a_key_and_a_setting_there_is() {
-        for tip in Tip::ALL {
-            assert!(hotkeys::id_for(tip.action()).is_some(), "{tip:?}");
+        for tip in [Tip::Click, Tip::Hide] {
+            assert!(hotkeys::id_for(tip.action().unwrap()).is_some(), "{tip:?}");
             let told = settings::with_value(&settings::Settings::default(), &format!("tips.{}", tip.name()), true.into()).unwrap();
             assert_eq!((told.tips.click, told.tips.hide), (tip == Tip::Click, tip == Tip::Hide));
         }
+        assert_eq!(Tip::Updated.action(), None);
+        assert!(Tip::Updated.known(), "this copy has nothing to tell of itself");
         let names = Tip::ALL.map(Tip::name);
         let fixture: serde_json::Value = serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
         assert_eq!(fixture["tips"], serde_json::json!(names));
@@ -360,6 +398,11 @@ mod tests {
         assert!(of(here, "pub fn going(").ends_with("{\n    GOODBYE.is_on()"));
         let menu = of(include_str!("tray.rs"), "fn on_menu_item(");
         assert!(menu.contains("crate::tips::hide(app);"));
+        // And that he is a newer version, at his start, unless this is the
+        // first of him here.
+        let start = of(include_str!("lib.rs"), "pub fn run(");
+        assert!(start.contains("tips::updated(&handle, has_token && !halfway);"), "{start}");
+        assert!(of(here, "pub fn updated(").contains("if !tells {\n            return updates::told();\n        }\n        std::thread::sleep(SETTLED);\n        while !Tip::Updated.known() {"));
         for (name, src) in crate::keyboard::tests::SOURCES {
             let code = src.split("#[cfg(test)]").next().unwrap();
             assert_eq!(code.contains("tips::hide("), name == "tray", "{name}");

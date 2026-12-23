@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, waitFor, within } from "@solidjs/testing-library";
 import fixture from "../avatar/wire.fixture.json";
+import whatsNew from "../shared/whats-new.json";
 import { App, CHANGING_MS, TOUR_LATE, TOUR_WAIT_MS } from "./App";
 import { STATUS_EVENT } from "../avatar/status";
 import { openFigure } from "../figure/figure";
@@ -29,7 +30,7 @@ const SETTINGS = {
   audio: { inputDevice: null, outputDevice: null, muted: false, ttsVoice: "bm_george" },
   firstRun: { at: null as string | null, later: false },
   diagnostics: { foregroundLog: false },
-  updates: { look: true },
+  updates: { look: true, onQuit: true },
   wallpaper: { on: true },
   quiet: { asked: false, until: null, withWindows: true },
   tour: { spoken: true, offered: false },
@@ -1872,8 +1873,8 @@ describe("the first run in the control window", () => {
   });
 
   /** Plan 19, I8: looked for, then fetched and put in on a click. */
-  it("About looks for a newer version, and updates him to it when told", async () => {
-    const { newest, found, fetching } = fixture.updateSamples;
+  it("About looks for a newer version, fetches it, and restarts him as it when told", async () => {
+    const { newest, found, fetching, ready } = fixture.updateSamples;
     const idle = { ...newest, stage: "idle", looked: null };
     answers.update_status = () => idle;
     const view = render(() => <App />);
@@ -1881,7 +1882,21 @@ describe("the first run in the control window", () => {
     const button = (name: string) => within(about()).getByRole("button", { name });
     await waitFor(() => expect(about()).toHaveTextContent("He hasn't looked since he started."));
     // Shown, and nothing asked for yet.
-    expect(asked("look_for_update").length + asked("update_fritz").length).toBe(0);
+    expect(asked("look_for_update").length + asked("fetch_update").length + asked("update_fritz").length).toBe(0);
+    const bar = () => within(about()).queryByRole("progressbar");
+    const title = () => about().querySelector("#about-updates .row-title")!;
+    const news = () => [...about().querySelectorAll("details")].find((d) => d.textContent!.startsWith("New in "));
+    // What is new in this one, folded away.
+    expect(news()!.open).toBe(false);
+    expect(news()).toHaveTextContent(`New in ${whatsNew.version}${whatsNew.notes.join("")}`);
+    // Unfolded, it stays so when they come back to this window.
+    news()!.open = true;
+    const reads = asked("update_status").length;
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(asked("update_status").length).toBeGreaterThan(reads));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(news()!.open).toBe(true);
+    news()!.open = false;
     let answer = (_: unknown) => {};
     answers.look_for_update = () => new Promise((r) => (answer = r));
     fireEvent.click(button("Look now"));
@@ -1898,36 +1913,109 @@ describe("the first run in the control window", () => {
     // The daily look found one.
     emit("update:status", found);
     await waitFor(() => expect(waits(button("Update to 0.8.0"))).toBe(false));
-    expect(about()).toHaveTextContent(/0\.8\.0 is out\. Updating fetches it \(127\.6 MB, from GitHub\)/);
+    expect(title()).toHaveTextContent("0.8.0 is out");
+    expect(title()).toHaveAttribute("aria-live", "polite");
+    expect(about()).toHaveTextContent(/Updating fetches it \(127\.6 MB, from GitHub\)/);
+    expect(news()!.open).toBe(true);
+    expect(news()).toHaveTextContent("New in 0.8.0He updates himself.His cards line up.");
     answers.open_page = () => null;
-    fireEvent.click(button("What's new"));
+    fireEvent.click(button("Releases"));
     await waitFor(() => expect(asked("open_page").map((c) => c.args)).toEqual([{ which: "releases" }]));
-    answers.update_fritz = () => {
+    answers.fetch_update = () => {
       throw "There is nothing to update to just now.";
     };
     fireEvent.click(button("Update to 0.8.0"));
-    await waitFor(() => expect(within(about()).getByRole("alert")).toHaveTextContent("Couldn't update him: There is nothing to update to just now."));
-    answers.update_fritz = () => fetching;
+    await waitFor(() => expect(within(about()).getByRole("alert")).toHaveTextContent("Couldn't fetch it: There is nothing to update to just now."));
+    expect(bar()).toBeNull();
+    answers.fetch_update = () => fetching;
     fireEvent.click(button("Update to 0.8.0"));
-    await waitFor(() => expect(about()).toHaveTextContent("Fetching 0.8.0: 34.6 MB of 127.6 MB."));
+    await waitFor(() => expect(title()).toHaveTextContent("Fetching 0.8.0"));
+    expect(about()).toHaveTextContent("34.6 MB of 127.6 MB.");
     expect(within(about()).queryByRole("alert")).toBeNull();
-    for (const stage of ["waiting", "updating"]) {
-      expect(waits(button("Update to 0.8.0"))).toBe(true);
-      emit("update:status", { ...fetching, stage });
-      await waitFor(() => expect(about()).toHaveTextContent(stage === "waiting" ? "once he has finished" : "He closes now"));
-    }
-    expect(asked("update_fritz")).toHaveLength(2);
-    emit("update:status", { ...found, failed: "Couldn't update him: the download stopped." });
-    await waitFor(() => expect(within(about()).getByRole("alert")).toHaveTextContent("Couldn't update him: the download stopped."));
+    expect(bar()).toHaveAttribute("aria-valuenow", "27");
+    expect(bar()).toHaveAccessibleName("Fetching 0.8.0");
+    expect(waits(button("Update to 0.8.0"))).toBe(true);
+
+    // Folded, it stays so while more of it comes.
+    news()!.open = false;
+    emit("update:status", { ...fetching, got: fetching.got + 2_097_152 });
+    await waitFor(() => expect(bar()).toHaveAttribute("aria-valuenow", "28"));
+    expect(news()!.open).toBe(false);
+    news()!.open = true;
+
+    // Stopped: the keyboard's place is on the title, where a second Enter
+    // begins nothing again.
+    answers.stop_update = () => ({ ...fetching, stopping: true });
+    button("Cancel").focus();
+    fireEvent.click(button("Cancel"));
+    expect(title()).toHaveFocus();
+    await waitFor(() => expect(about()).toHaveTextContent("Stopping…"));
+    expect(waits(button("Cancel"))).toBe(true);
+    emit("update:status", found);
+    await waitFor(() => expect(bar()).toBeNull());
+    // The second click of two on Cancel isn't for what took its place.
+    fireEvent.click(button("Releases"), { detail: 2 });
+    fireEvent.click(button("Update to 0.8.0"), { detail: 2 });
+    expect(asked("open_page")).toHaveLength(1);
+    expect(asked("fetch_update")).toHaveLength(2);
+
+    // Nor is what a held Enter would press; the first of it is.
+    expect(fireEvent.keyDown(button("Update to 0.8.0"), { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(button("Update to 0.8.0"), { key: "Enter" })).toBe(true);
+    expect(fireEvent.keyDown(button("Update to 0.8.0"), { key: "Tab", repeat: true })).toBe(true);
+
+    // Here, he waits for their word, or to be quit.
+    emit("update:status", ready);
+    await waitFor(() => expect(title()).toHaveTextContent("0.8.0 is here"));
+    expect(about()).toHaveTextContent("It goes in when you quit Fritz from his menu.");
+    expect(about()).not.toHaveTextContent("cuts short what he is answering");
+    expect(asked("update_fritz")).toHaveLength(0);
+    answers.update_fritz = () => ({ ...ready, stage: "waiting" });
+    fireEvent.click(button("Restart now"));
+    await waitFor(() => expect(about()).toHaveTextContent("once he has finished"));
+    expect(waits(button("Restart now"))).toBe(true);
+    expect(waits(button("Cancel"))).toBe(false);
+    emit("update:status", { ...ready, stage: "updating" });
+    await waitFor(() => expect(about()).toHaveTextContent("He closes now"));
+    expect(within(about()).queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(asked("update_fritz")).toHaveLength(1);
+    expect(asked("stop_update")).toHaveLength(1);
+
+    emit("update:status", { ...found, failed: "Couldn't fetch it: the connection to GitHub broke off." });
+    await waitFor(() => expect(within(about()).getByRole("alert")).toHaveTextContent("Couldn't fetch it: the connection to GitHub broke off."));
     expect(waits(button("Update to 0.8.0"))).toBe(false);
-    // Taken back, say, and another published since.
-    expect(within(about()).queryByRole("button", { name: "What's new" })).toBeNull();
+    // Taken back, say, and another published since, which says nothing of
+    // what is new in it.
+    expect(waits(button("Releases"))).toBe(false);
+    expect(waits(button("Look again"))).toBe(false);
     expect(asked("look_for_update")).toHaveLength(1);
-    answers.look_for_update = () => ({ ...found, version: "0.8.1" });
+    // So with one that is here, and that Windows won't start.
+    emit("update:status", { ...ready, failed: "Couldn't put it in: Windows wouldn't start its installer." });
+    await waitFor(() => expect(waits(button("Restart now"))).toBe(false));
+    answers.look_for_update = () => ({ ...found, version: "0.8.1", notes: [] });
+    button("Look again").focus();
     fireEvent.click(button("Look again"));
+    expect(title()).toHaveFocus();
     await waitFor(() => expect(waits(button("Update to 0.8.1"))).toBe(false));
     expect(waits(button("What's new"))).toBe(false);
     expect(asked("look_for_update")).toHaveLength(2);
+    expect(within(about()).queryByRole("button", { name: "Look again" })).toBeNull();
+    expect(news()).toBeUndefined();
+  });
+
+  it("About keeps a newer version out of his quitting, if told to", async () => {
+    answers.update_status = () => fixture.updateSamples.ready;
+    answers.brain_host_status = () => fixture.brainHostSamples.running;
+    const view = render(() => <App />);
+    const about = () => view.container.querySelector<HTMLElement>("section#about")!;
+    const quits = () => view.getByRole("switch", { name: "Put a newer version in when you quit" });
+    await waitFor(() => expect(quits()).toHaveAttribute("aria-checked", "true"));
+    await waitFor(() => expect(about()).toHaveTextContent("Either cuts short what he is answering on Discord."));
+    answers.set_setting = () => ({ ...SETTINGS, updates: { look: true, onQuit: false } });
+    fireEvent.click(quits());
+    await waitFor(() => expect(quits()).toHaveAttribute("aria-checked", "false"));
+    expect(asked("set_setting").map((c) => c.args)).toEqual([{ path: "updates.onQuit", value: false }]);
+    expect(about()).toHaveTextContent("It goes in when you restart him here");
   });
 
   it("About turns the daily look off, and says so when it can't", async () => {
@@ -1935,7 +2023,7 @@ describe("the first run in the control window", () => {
     const view = render(() => <App />);
     const daily = () => view.getByRole("switch", { name: "Look for a newer version once a day" });
     await waitFor(() => expect(daily()).toHaveAttribute("aria-checked", "true"));
-    answers.set_setting = () => ({ ...SETTINGS, updates: { look: false } });
+    answers.set_setting = () => ({ ...SETTINGS, updates: { look: false, onQuit: true } });
     fireEvent.click(daily());
     await waitFor(() => expect(daily()).toHaveAttribute("aria-checked", "false"));
     expect(asked("set_setting").map((c) => c.args)).toEqual([{ path: "updates.look", value: false }]);
@@ -1995,7 +2083,7 @@ describe("the first run in the control window", () => {
   it("credits the weather's and the towns' sources, with every licence, folded under About", async () => {
     const view = render(() => <App />);
     await waitFor(() => expect(view.container.querySelector("section#about")).not.toBeNull());
-    const fold = view.container.querySelector<HTMLDetailsElement>("section#about details")!;
+    const fold = view.container.querySelector<HTMLDetailsElement>("section#about details:last-of-type")!;
     expect(fold.open).toBe(false);
     expect(fold.querySelector("summary")).toHaveTextContent("Credits and licences");
     // What he speaks and reads Google with, which no row names.
@@ -2092,6 +2180,7 @@ describe("the first run in the control window", () => {
         "theme.theme": ["Theme", "Light"],
         "theme.wordsStay": ["His words stay", "Longer"],
         "updates.look": ["Look for one once a day"],
+        "updates.onQuit": ["Put it in when you quit"],
         "wallpaper.on": ["Study scene behind the icons"],
       };
       const view = render(() => <App />);

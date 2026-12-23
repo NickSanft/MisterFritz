@@ -238,17 +238,22 @@ pub(crate) fn quitting() -> bool {
     QUITTING.load(Ordering::SeqCst)
 }
 
-/// The tray's Quit.
-pub(crate) fn quit(app: &AppHandle) {
-    leave(app, "quit from the tray", || {});
+/// The tray's Quit; `updating` is what it said, that a newer version goes
+/// in as he does.
+pub(crate) fn quit(app: &AppHandle, updating: bool) {
+    let last = if updating { Some(Box::new(updates::quitting) as Last) } else { updates::standing_down().map(|last| Box::new(last) as Last) };
+    leave(app, "quit from the tray", last);
 }
+
+/// The last thing he does as he quits: an update's installer started.
+type Last = Box<dyn FnOnce() + Send>;
 
 /// Quit: the mouse hook out first, save, take the shell's mark off, and go.
 /// A brain he runs is seen out first, with nothing left on screen
 /// meanwhile; its job would end it, but in the middle of whatever it was
-/// doing. `last` is the last thing done, with that brain gone; it is
+/// doing. `last` is done with that brain gone, and takes a while too; it is
 /// dropped undone if he is quitting already. Main thread.
-fn leave(app: &AppHandle, why: &str, last: impl FnOnce() + Send + 'static) {
+fn leave(app: &AppHandle, why: &str, last: Option<Last>) {
     if QUITTING.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -262,7 +267,8 @@ fn leave(app: &AppHandle, why: &str, last: impl FnOnce() + Send + 'static) {
     overlay_windows::before_exit(app);
     // The owner's own wallpaper back before the app has gone.
     wallpaper::before_exit();
-    if brain_host::is_up() {
+    let up = brain_host::is_up();
+    if up || last.is_some() {
         for (label, window) in app.webview_windows() {
             // His own goes altogether: hidden, he'd still say what comes.
             let _ = if label == OVERLAY_LABEL { window.destroy() } else { window.hide() };
@@ -273,18 +279,21 @@ fn leave(app: &AppHandle, why: &str, last: impl FnOnce() + Send + 'static) {
             // Let go of at once: they are other apps' again while his brain
             // goes.
             hotkeys::release(&h);
-            brain_host::see_out();
-            last();
+            if up {
+                brain_host::see_out();
+            }
+            if let Some(last) = last {
+                last();
+            }
             h.exit(0);
         });
         // Without the thread, `last` went with it.
         if let Err(e) = spawned {
-            tracing::warn!(error = %e, "his brain isn't waited for");
+            tracing::warn!(error = %e, "neither his brain nor an update is waited for");
             app.exit(0);
         }
         return;
     }
-    last();
     app.exit(0);
 }
 
@@ -1000,17 +1009,33 @@ async fn look_for_update(webview: tauri::Webview) -> Result<updates::Status, Str
     .await
 }
 
-/// *Update*: the newer version fetched, and once he has finished what he is
-/// saying, Fritz gone as from the tray, with its installer let go on as the
-/// last thing he does.
+/// *Update to …*: the newer version fetched, and no more. He carries on.
+#[tauri::command]
+async fn fetch_update(webview: tauri::Webview) -> Result<updates::Status, String> {
+    from_the_control(webview.label())?;
+    updates::get()?.fetch()
+}
+
+/// *Cancel*: no more of fetching it, or of waiting to restart for it.
+#[tauri::command]
+async fn stop_update(webview: tauri::Webview) -> Result<updates::Status, String> {
+    from_the_control(webview.label())?;
+    updates::get()?.stop()
+}
+
+/// *Restart now*: once he has finished what he is saying, Fritz gone as from
+/// the tray, with the newer version's installer let go on as the last thing
+/// he does, which starts him again.
 #[tauri::command]
 async fn update_fritz(app: AppHandle, webview: tauri::Webview) -> Result<updates::Status, String> {
     from_the_control(webview.label())?;
-    updates::get()?.begin(
-        || !ANSWERING.load(Ordering::SeqCst),
+    updates::get()?.restart(
+        // Quit while he is waited for, with his page gone and silent, it is
+        // for `quit` to put in.
+        || !ANSWERING.load(Ordering::SeqCst) && !quitting(),
         move |installer| {
             let h = app.clone();
-            app.run_on_main_thread(move || leave(&h, "updating", move || installer.go())).map_err(|e| e.to_string())
+            app.run_on_main_thread(move || leave(&h, "updating", Some(Box::new(move || installer.go())))).map_err(|e| e.to_string())
         },
     )
 }
@@ -1263,6 +1288,9 @@ pub(crate) fn change_setting(
     }
     if path == text_size::PATH {
         text_size::changed(app);
+    }
+    if path == updates::ON_QUIT {
+        tray::refresh(app);
     }
     // Clicks on him turned off (or on) take the mouse hook out (or put it in).
     hook::poke();
@@ -2930,6 +2958,8 @@ pub fn run() {
             forget_google,
             update_status,
             look_for_update,
+            fetch_update,
+            stop_update,
             update_fritz,
             avatar_answering,
             avatar_stoppable,
@@ -3002,8 +3032,8 @@ pub fn run() {
                     let _ = h.emit_to(OVERLAY_LABEL, COMPANION_CONFIG_EVENT, ());
                 }
             });
-            // Whenever there is another version to offer, or none any more,
-            // the tray's menu says so.
+            // Whenever there is another version to offer, it is here, or there
+            // is none any more, the tray's menu says so.
             let h = handle.clone();
             let shown = Mutex::new(None);
             updates::init(&app.package_info().version.to_string(), move |s| {
@@ -3057,6 +3087,7 @@ pub fn run() {
                 }
                 show_control_when_clear(handle.clone());
             }
+            tips::updated(&handle, has_token && !halfway);
             let h = handle.clone();
             single::listen(move || started_again(&h));
             logs::startup("started");
@@ -4161,6 +4192,8 @@ mod tests {
             ("wallpaper_clock", "draws_the_cards"),
             ("update_status", "from_the_control"),
             ("look_for_update", "from_the_control"),
+            ("fetch_update", "from_the_control"),
+            ("stop_update", "from_the_control"),
             ("update_fritz", "from_the_control"),
             ("avatar_answering", "from_the_avatar"),
             ("model_bytes", "looks_at_him"),
@@ -4421,6 +4454,8 @@ mod tests {
         let gone = &gone[..gone.find("\n}\n").unwrap()];
         assert!(gone.contains("audio_in::forget_for_page();"));
         assert!(gone.contains("ANSWERING.store(false, Ordering::SeqCst);"), "an update doesn't wait for him");
+        // Unless he is quitting, when that has it put in.
+        assert!(all.contains("        || !ANSWERING.load(Ordering::SeqCst) && !quitting(),\n"));
         assert!(gone.contains("tray::stoppable(app, false);"), "nor has Never mind anything to stop");
     }
 
@@ -4556,13 +4591,13 @@ mod tests {
         let quit = body(&all, "fn leave(");
         assert_eq!(first(&quit), "if QUITTING.swap(true, Ordering::SeqCst) {");
         let at = |what: &str| quit.find(what).unwrap_or_else(|| panic!("no {what}"));
-        assert!(at("avatar_state::save_now(app);") < at("if brain_host::is_up() {"));
-        assert!(at("wallpaper::before_exit();") < at("if brain_host::is_up() {"));
+        assert!(at("avatar_state::save_now(app);") < at("if up || last.is_some() {"));
+        assert!(at("wallpaper::before_exit();") < at("if up || last.is_some() {"));
         assert!(at("label == OVERLAY_LABEL { window.destroy() } else { window.hide() }") < at("tray::hide(app);"));
         // On the worker: letting go of a key waits on the main thread.
         // An update's installer goes on with his brain gone, as its files do.
-        let order = [".spawn(move || {", "hotkeys::release(&h);", "brain_host::see_out();", "last();", "h.exit(0);", "    app.exit(0);"];
-        assert!(quit.ends_with("    last();\n    app.exit(0);"), "{quit}");
+        let order = [".spawn(move || {", "hotkeys::release(&h);", "if up {\n                brain_host::see_out();", "last();", "h.exit(0);", "    app.exit(0);"];
+        assert!(quit.ends_with("        return;\n    }\n    app.exit(0);"), "{quit}");
         assert!(order.windows(2).all(|w| at(w[0]) < at(w[1])), "{quit}");
         let keys = body(&all, "fn on_shortcut(");
         assert!(keys.contains("logs::guard(\"hotkey\", || {\n        if quitting() {\n            return;"), "{keys}");

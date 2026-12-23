@@ -762,6 +762,7 @@ class TestTheInstallerIsBuiltTriedAndOnlyThenDrafted(unittest.TestCase):
 
     PATH = REPO / ".github/workflows/installer.yml"
     DESKTOP = REPO / "desktop"
+    NEW = DESKTOP / "src/shared/whats-new.json"
 
     @classmethod
     def setUpClass(cls):
@@ -825,10 +826,25 @@ class TestTheInstallerIsBuiltTriedAndOnlyThenDrafted(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             installer = Path(folder) / "Mister-Fritz_0.8.0_x64-setup.exe"
             installer.write_bytes(b"his installer")
+            (Path(folder) / "built").mkdir()
+            shutil.copy(self.NEW, Path(folder) / "built")
             subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], cwd=folder, check=True, capture_output=True,
                            env={**os.environ, "GITHUB_REF_NAME": "desktop-v0.8.0"})
-            said = json.loads((Path(folder) / "update.json").read_text(encoding="utf-8"))
-        self.assertEqual(said, {"version": "0.8.0", "size": 13, "sha256": hashlib.sha256(b"his installer").hexdigest()})
+            word = (Path(folder) / "update.json").read_bytes()
+        said = json.loads(word)
+        new = json.loads(self.NEW.read_text(encoding="utf-8"))
+        self.assertEqual(said, {"version": "0.8.0", "size": 13, "sha256": hashlib.sha256(b"his installer").hexdigest(), "new": new})
+        self.assertEqual(new["version"], json.loads((self.DESKTOP / "src-tauri/tauri.conf.json").read_text(encoding="utf-8"))["version"])
+        # Copies of him that are out there read no more than this.
+        self.assertLess(len(word), 4096)
+
+    def test_what_is_new_goes_with_the_installer_to_the_release(self):
+        """And only the installer is tried, named and published."""
+        put = self._index(self.build, "whats-new.json")
+        self.assertEqual(self.build["steps"][put]["run"], "cp desktop/src/shared/whats-new.json out/")
+        self.assertTrue(self.NEW.is_file())
+        self.assertLess(self._index(self.build, "GITHUB_OUTPUT"), put)
+        self.assertLess(put, self._index(self.build, "actions/upload-artifact"))
 
     def test_the_job_that_may_write_runs_nothing_of_the_repositorys(self):
         uses = [str(step["uses"]).split("@")[0] for step in self.release["steps"] if "uses" in step]

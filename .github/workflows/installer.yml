@@ -94,6 +94,12 @@ jobs:
           echo "name=$(ls)" >> "$GITHUB_OUTPUT"
           sha256sum *
 
+      # For the release's word on itself, below. He has the same in him, so
+      # it is known to be JSON: his pages wouldn't have built otherwise.
+      - name: Put what is new in it beside it
+        shell: bash
+        run: cp desktop/src/shared/whats-new.json out/
+
       - name: Install it, run him, upgrade him, update him, uninstall him
         env:
           INSTALLER: ${{ steps.installer.outputs.name }}
@@ -143,13 +149,14 @@ jobs:
 
       # What an installed Fritz reads once a day, from the release GitHub
       # marks as the latest (desktop/src-tauri/src/updates.rs). So each must
-      # have it, and only his releases may be marked so.
+      # have it, and only his releases may be marked so. He refuses one of
+      # more than 4096 bytes, so what is new in it is a few short lines.
       - name: Say what is new, for those who have him
         run: |
           file=$(ls -- *.exe)
           hash=$(sha256sum -- "$file")
-          printf '{"version": "%s", "size": %s, "sha256": "%s"}\n' \
-            "${GITHUB_REF_NAME#desktop-v}" "$(stat -c %s -- "$file")" "${hash%% *}" | tee update.json
+          printf '{"version": "%s", "size": %s, "sha256": "%s", "new": %s}\n' \
+            "${GITHUB_REF_NAME#desktop-v}" "$(stat -c %s -- "$file")" "${hash%% *}" "$(tr -d '\r\n' < built/whats-new.json)" | tee update.json
 
       # GitHub's word that this workflow built this file from this commit,
       # which `gh attestation verify` checks.

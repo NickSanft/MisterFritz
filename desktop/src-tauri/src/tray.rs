@@ -8,7 +8,8 @@
 //! (`stoppable`); it leaves the tour, which has its own Stop, alone. The menu is rebuilt when Arrange starts or ends (the
 //! machine's `RefreshTray`) and when Fritz is parked or shown, since its
 //! items follow both. Show and Hide are separate ids, so a click does what
-//! the label it showed said, whatever the state is by the time it lands.
+//! the label it showed said, whatever the state is by the time it lands. So
+//! are Quit and *Quit, and update to …*, where one that is here goes in.
 //!
 //! Ask Fritz… opens the prompt with the keyboard in it: a click on Fritz's
 //! own menu is input his process received, so Windows lets the prompt take
@@ -78,6 +79,7 @@ const BRAIN_LABEL: &str = "Settings › Brain…";
 const SETTINGS: &str = "settings";
 const LOGS: &str = "logs";
 const QUIT: &str = "quit";
+const QUIT_UPDATING: &str = "quit-updating";
 
 /// The menu the tray holds now, as Win32 knows it, for his menu; 0 before
 /// the first. Set on the main thread with the menu.
@@ -732,14 +734,19 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     if let Some(look) = app.try_state::<Look>() {
         m = m.item(&look.submenu);
     }
-    if let Some(version) = crate::updates::offered() {
+    if let Some((version, _)) = crate::updates::offered() {
         m = m.text(UPDATE, format!("Update to {version}…"));
     }
-    m.text(SETTINGS, "Settings…")
-        .text(LOGS, "Open Fritz's logs")
-        .separator()
-        .text(QUIT, "Quit Mister Fritz")
-        .build()
+    let (id, label) = quit_item(crate::updates::at_quit().as_deref());
+    m.text(SETTINGS, "Settings…").text(LOGS, "Open Fritz's logs").separator().text(id, label).build()
+}
+
+/// Quit, and the newer version that goes in as he does, if one would.
+fn quit_item(update: Option<&str>) -> (&'static str, String) {
+    match update {
+        None => (QUIT, "Quit Mister Fritz".to_owned()),
+        Some(version) => (QUIT_UPDATING, format!("Quit, and update to {version}")),
+    }
 }
 
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
@@ -933,7 +940,8 @@ fn on_menu_item(app: &AppHandle, id: &str) {
                 .arg(crate::settings::app_dir())
                 .spawn();
         }
-        QUIT => crate::quit(app),
+        QUIT => crate::quit(app, false),
+        QUIT_UPDATING => crate::quit(app, true),
         _ => {
             if let Some((path, value)) = appearance_change(id, &settings::get().theme) {
                 if let Err(e) = crate::change_setting(app, path, value) {
@@ -954,7 +962,7 @@ mod tests {
     use super::{
         adrift, again, appearance, appearance_change, down, follows, host_title, items, link_title, marked, out_since,
         reach, restarts, tip, Reach, ACCENTS, ADRIFT_AFTER, ARRANGE, DOT, RING, ASK, ASK_LABEL, BRAIN, BRAIN_LABEL, CARDS, CARDS_LABEL, HIDE, LIGHT, LINK, LOGS, MOODS, MOTIONS, MUTE, MUTE_LABEL, QUIET_HOUR, QUIET_HOUR_LABEL, QUIET_SAID, QUIET_SAID_LABEL,
-        NEVER_MIND, NEVER_MIND_LABEL, PICTURE, PICTURE_LABEL, QUIT, RECONNECT, RECONNECT_LABEL, RESTART_LABEL, SAID,
+        NEVER_MIND, NEVER_MIND_LABEL, PICTURE, PICTURE_LABEL, QUIT, QUIT_UPDATING, RECONNECT, RECONNECT_LABEL, quit_item, RESTART_LABEL, SAID,
         SAID_LABEL, SETTINGS, SHOW, TRAY_ID, UPDATE,
     };
     use crate::companion::{CompanionStatus, Host, Link, Reason};
@@ -1087,7 +1095,7 @@ mod tests {
     /// another item, or another's for one of them.
     #[test]
     fn every_menu_id_is_unique() {
-        let mut ids: Vec<&str> = vec![ASK, SHOW, HIDE, ARRANGE, TRAY_LOCK_ID, CARDS, NEVER_MIND, SAID, PICTURE, MUTE, QUIET_HOUR, QUIET_SAID, UPDATE, SETTINGS, LOGS, QUIT, TRAY_ID];
+        let mut ids: Vec<&str> = vec![ASK, SHOW, HIDE, ARRANGE, TRAY_LOCK_ID, CARDS, NEVER_MIND, SAID, PICTURE, MUTE, QUIET_HOUR, QUIET_SAID, UPDATE, SETTINGS, LOGS, QUIT, QUIT_UPDATING, TRAY_ID];
         ids.extend(appearance(&Theme::default()).iter().flatten().map(|i| i.id));
         let n = ids.len();
         ids.sort_unstable();
@@ -1106,7 +1114,7 @@ mod tests {
     fn a_newer_version_is_offered_and_chosen_in_about() {
         let src = include_str!("tray.rs").replace("\r\n", "\n");
         let code = &src[..src.find("#[cfg(test)]").unwrap()];
-        assert!(code.contains("if let Some(version) = crate::updates::offered() {\n        m = m.text(UPDATE, format!(\"Update to {version}…\"));\n    }"));
+        assert!(code.contains("if let Some((version, _)) = crate::updates::offered() {\n        m = m.text(UPDATE, format!(\"Update to {version}…\"));\n    }"));
         assert!(code.contains("        UPDATE => crate::show_control_at(app, \"about-updates\"),\n"));
         // Wherever the tray goes is a place the window has.
         for at in code.split("show_control_at(app, \"").skip(1).map(|s| s.split('"').next().unwrap()) {
@@ -1114,6 +1122,22 @@ mod tests {
         }
         assert!(crate::CONTROL_SECTIONS.contains(&"about"));
         assert!(!code.contains("updates::get"));
+    }
+
+    /// Quit says so when it would put a newer version in, and does.
+    #[test]
+    fn quit_says_when_it_updates_him() {
+        assert_eq!(quit_item(None), (QUIT, "Quit Mister Fritz".to_owned()));
+        assert_eq!(quit_item(Some("0.11.0")), (QUIT_UPDATING, "Quit, and update to 0.11.0".to_owned()));
+        let src = include_str!("tray.rs").replace("\r\n", "\n");
+        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        assert!(code.contains("    let (id, label) = quit_item(crate::updates::at_quit().as_deref());\n"));
+        assert!(code.contains(".separator().text(id, label).build()"));
+        assert!(code.contains("        QUIT => crate::quit(app, false),\n        QUIT_UPDATING => crate::quit(app, true),\n"));
+        let lib = include_str!("lib.rs").replace("\r\n", "\n");
+        assert!(lib.contains("fn quit(app: &AppHandle, updating: bool) {\n    let last = if updating { Some(Box::new(updates::quitting) as Last) } else { updates::standing_down().map("));
+        assert!(lib.contains("    leave(app, \"quit from the tray\", last);\n}"));
+        assert!(lib.contains("    if path == updates::ON_QUIT {\n        tray::refresh(app);\n    }"), "the setting changes it at once");
     }
 
     /// A rebuild runs on the main thread, and checks for an open menu first.
@@ -1207,7 +1231,7 @@ mod tests {
             .expect("a choice closes a waiting prompt");
         assert!(close < f.find("    match id {").unwrap(), "before the choice runs");
         assert!(!super::closes_wait(ASK));
-        for other in [SHOW, HIDE, ARRANGE, TRAY_LOCK_ID, SETTINGS, LOGS, QUIT, LIGHT.0, MOODS[0].1] {
+        for other in [SHOW, HIDE, ARRANGE, TRAY_LOCK_ID, SETTINGS, LOGS, QUIT, QUIT_UPDATING, LIGHT.0, MOODS[0].1] {
             assert!(super::closes_wait(other), "{other}");
         }
     }

@@ -23,7 +23,7 @@ import {
   autostartStatus, avatarModel, avatarStatus, brainHostStatus, chooseModel, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, getSettings, hearingStatus, gw2Ask,
   getTokenPresent, hotkeysBound, hotkeysTyped, mouseHookStatus, sharingRefused, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseCardStates, parseLayoutView,
   lookForUpdate, parseSpot, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, startTour, tourLeft, parseTourLeft, TOUR_LEFT_EVENT, unplaceWidget,
-  updateFritz, updateStatus, voiceStatus, widgetLayoutView, widgetStates, widgetsNow, clockFormat, peekStudy, type AutostartStatus, type BrainHost, type CardStates, type CardWords, type ControlSettings, type HookStatus, type HotkeysTyped, type HotkeyAction, type HotkeysBound, type LayoutView,
+  fetchUpdate, stopUpdate, updateFritz, updateStatus, voiceStatus, widgetLayoutView, widgetStates, widgetsNow, clockFormat, peekStudy, type AutostartStatus, type BrainHost, type CardStates, type CardWords, type ControlSettings, type HookStatus, type HotkeysTyped, type HotkeyAction, type HotkeysBound, type LayoutView,
   type ModelInfo, type TourLeft, type UpdateStatus,
   fetchGoogleParts, googleClient, googlePartsStatus, parseGooglePartsStatus, removeGoogleParts, setGoogleClient, stopGoogleParts, type GoogleClient,
   GOOGLE_SIGN_IN_EVENT, forgetGoogle, googleAccount, openGoogleSignIn, parseGoogleAccount, setGoogleEnabled, signInToGoogle, stopGoogleSignIn,
@@ -254,8 +254,13 @@ function Page(props: { failures: Failures }): JSX.Element {
     unread: updateUnread(),
     daily: settings()?.updates.look ?? null,
     setDaily: (on) => void set("updates.look", on),
+    onQuit: settings()?.updates.onQuit ?? null,
+    setOnQuit: (on) => void set("updates.onQuit", on),
+    hosted: hostsHim(),
     look: () => void attempt("updates", "look for a newer version", () => readUpdate(lookForUpdate)),
-    update: () => void attempt("updates", "update him", () => readUpdate(updateFritz)),
+    fetch: () => void attempt("updates", "fetch it", () => readUpdate(fetchUpdate)),
+    stop: () => void attempt("updates", "stop it", () => readUpdate(stopUpdate)),
+    restart: () => void attempt("updates", "update him", () => readUpdate(updateFritz)),
     open: () => void attempt("updates", "open his releases page", () => openPage("releases")),
   });
   /** The brain Fritz runs, or could, for Settings › Brain: read with the

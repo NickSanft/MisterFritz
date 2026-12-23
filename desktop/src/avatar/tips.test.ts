@@ -1,11 +1,11 @@
 /**
- * The ways to reach him, told once each for what the person did (plan 22,
- * R7): the shell's offer read, his words for each, when one may show, and
- * the page showing it and saying so.
+ * What he tells once (plan 22, R7 and R31): the shell's offer read, his
+ * words for each, when one may show, and the page showing it and saying so.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
+import whatsNew from "../shared/whats-new.json";
 import fixture from "./wire.fixture.json";
 import { reportsFor } from "./said";
 import { INITIAL, NOTE_PREFIX, reduce, type TurnView } from "./state";
@@ -35,6 +35,17 @@ describe("a tip", () => {
     expect(tipWords({ tip: "click", key: null })).toBe("Double-click me, sir, to ask me something. A right-click brings my menu.");
     expect(tipWords({ tip: "hide", key: "Super+F9" })).toBe("Very good, sir. Win+F9 brings me back, as does my icon by the clock.");
     expect(tipWords({ tip: "hide", key: null })).toBe("Very good, sir. My icon by the clock brings me back.");
+  });
+
+  it("says what he has become, what is new first in it, and where the rest is", () => {
+    const told = { tip: "updated", key: null } as const;
+    const news = { version: "0.8.0", notes: ["He updates himself.", "His cards line up."] };
+    expect(tipWords(told, news)).toBe("I am 0.8.0 now, sir. New: He updates himself. The rest is in Settings, under About.");
+    expect(tipWords(told, { ...news, notes: ["He updates himself."] })).toBe("I am 0.8.0 now, sir. New: He updates himself. It is in Settings, under About.");
+    // This version's, which has to be read in his bubble.
+    const words = tipWords(told);
+    expect(words).toContain(`I am ${whatsNew.version} now, sir. New: ${whatsNew.notes[0]} `);
+    expect(words.length).toBeLessThan(260);
   });
 
   it("may show only with nothing else of his there, and never while he is quiet", () => {

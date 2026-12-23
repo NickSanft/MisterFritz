@@ -383,6 +383,16 @@ input {
   border-top: 1px solid var(--line);
 }
 
+/* What is new in a version of him, a line each. */
+.news {
+  max-width: 65ch;
+  margin: 0;
+  padding: 0 var(--s4) var(--s4) calc(var(--s4) + 1.6em);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
 /* What went wrong on a row: the words carry it, the sigil only marks it. */
 .row-alert {
   display: flex;

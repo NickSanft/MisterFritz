@@ -77,7 +77,7 @@ pub fn migrate(s: &mut Settings) -> Vec<String> {
 /// he was asked to be quiet (the tray's too, quiet.rs); the version is the file's, not a preference; and starting with Windows is
 /// the Startup folder's shortcut, set with `set_autostart` (autostart.rs).
 /// `diagnostics.render` is written by hand, for measuring him.
-const READ_ONLY: [&str; 9] = [
+const READ_ONLY: [&str; 10] = [
     "version",
     "brain.hosted",
     "avatar.rect",
@@ -86,6 +86,7 @@ const READ_ONLY: [&str; 9] = [
     "quiet.asked",
     "quiet.until",
     "autostart",
+    "updates.told",
     "diagnostics.render",
 ];
 
@@ -408,11 +409,15 @@ pub struct Updates {
     /// Ask GitHub once a day whether there is a newer version (updates.rs).
     /// Nothing is fetched by it.
     pub look: bool,
+    /// One that has been fetched goes in as he is quit from the tray.
+    pub on_quit: bool,
+    /// The version of himself he last told the owner of (tips.rs).
+    pub told: Option<String>,
 }
 
 impl Default for Updates {
     fn default() -> Self {
-        Self { look: true }
+        Self { look: true, on_quit: true, told: None }
     }
 }
 
@@ -1787,6 +1792,18 @@ mod tests {
         assert!(old.updates.look);
         assert!(!with_value(&s, "updates.look", json!(false)).unwrap().updates.look);
         assert!(with_value(&s, "updates.look", json!("no")).is_err());
+    }
+
+    /// One he has fetched goes in as he is quit, until they say not (plan
+    /// 22, R31). Which version he last told them of is his to keep.
+    #[test]
+    fn one_he_has_fetched_goes_in_as_he_is_quit_until_told_not_to() {
+        let s = Settings::default();
+        let old: Settings = serde_json::from_value(json!({ "version": 2, "updates": { "look": false } })).unwrap();
+        assert!(s.updates.on_quit && old.updates.on_quit && !old.updates.look);
+        assert_eq!((&s.updates.told, &old.updates.told), (&None, &None));
+        assert!(!with_value(&s, "updates.onQuit", json!(false)).unwrap().updates.on_quit);
+        assert!(with_value(&s, "updates.told", json!("0.1.0")).unwrap_err().contains("kept by Fritz himself"));
     }
 
     /// He says the tour's lines until told not to, a file from before the

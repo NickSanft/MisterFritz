@@ -431,18 +431,30 @@ nothing.
 **Updating**: a minute after he starts, and once a day, he asks GitHub
 whether there is a newer version (Settings › About › *Look for one once a
 day* turns that off; *Look now*, or *Look again* after an update that failed,
-asks at once). If there is, About and the
-tray's menu offer *Update*. Pressed in About, he fetches the new installer
-into `%LOCALAPPDATA%\com.divora.fritz\update\`, checks it against the size and
-SHA-256 the release gives, finishes what he is saying here, and quits (an
-answer on Discord is cut short, as when you quit him); the installer shows
-how far it is, asks nothing, and starts him again. It needs about 1 GB free
+asks at once). If there is, About and the tray's menu offer *Update to …*, and
+About lists what is new in it. Pressed in About, he fetches the new installer
+into `%LOCALAPPDATA%\com.divora.fritz\update\` and checks it against the size and
+SHA-256 the release gives. A bar shows how far he is, *Cancel* stops it, and he
+carries on meanwhile. Then it waits for you, even if he or the PC is started
+again first:
+
+- ***Restart now*** puts it in once he has finished what he is saying here
+  (*Cancel* works until then). He quits, and the installer starts him again.
+- **As you quit him**, from his menu or the tray's, which then says *Quit, and
+  update to …*. He stays closed after. *Put it in when you quit*, in About,
+  turns that off. Shutting Windows down doesn't count: it would end the
+  installer half way.
+
+Either way the installer shows how far it is and asks nothing, and an answer
+on Discord is cut short, as whenever you quit him. It needs about 1 GB free
 where he is installed and on the drive of your temporary folder. Your
 shortcuts, *Start with Windows* and everything he keeps stay as they are.
-Nothing is fetched or put in unasked. If Windows won't start the installer,
-he stays, and About says why; if something has his brain's files open, the
-installer says so and changes nothing, and he is in the Start menu as he
-was. [`updates.rs`](src-tauri/src/updates.rs) does it.
+Nothing is fetched unasked. If Windows won't start the installer, he stays,
+and About says why (as he quits, only his log does, and it is there to put in
+when he is started again); if something has his brain's files open, the installer says
+so and changes nothing, and he is in the Start menu as he was. A little after
+the new version's first start he says once, in his bubble, which he is and
+what is first among its news. [`updates.rs`](src-tauri/src/updates.rs) does it.
 
 What vouches for an update is what vouches for the first download: that it is
 on this repository's releases. He isn't signed, and Windows shows no warning
@@ -1303,7 +1315,10 @@ in ([`try_google_parts.py`](../scripts/try_google_parts.py)), and keeps the
 installer as that run's artifact for two weeks. On a tag, `desktop-v` and the version
 in `tauri.conf.json`, it then drafts a release with the installer, its
 SHA-256, GitHub's attestation of what built it, and `update.json`, which
-tells the copies people have about it. Nobody sees the draft until you press
+tells the copies people have about it, and what is new in it. That comes from
+[`whats-new.json`](src/shared/whats-new.json), which Settings and his bubble
+show too: write one to five short lines there with each new version (a test
+holds it to the version, and to what older copies will read). Nobody sees the draft until you press
 *Publish*. Leave *Set as the latest release* ticked there: the latest is the
 one they ask about.
 

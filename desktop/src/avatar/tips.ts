@@ -1,12 +1,14 @@
 /**
- * What he tells of the ways to reach him, once each, for something the
- * person did (tips.rs; plan 22, R7): a lone click on him, or Hide Fritz from
- * his menu. The shell offers a tip with the key it names, as bound; the page
- * shows it in his bubble, silently, unless something of his is there
- * already, and says whether it did.
+ * What he tells once (tips.rs): the ways to reach him, for something the
+ * person did (plan 22, R7), a lone click on him, or Hide Fritz from his
+ * menu; and that he is a newer version than he was (R31). The shell offers a
+ * tip with the key it names, as bound; the page shows it in his bubble,
+ * silently, unless something of his is there already, and says whether it
+ * did.
  */
 import { invoke } from "@tauri-apps/api/core";
 import { winNamed } from "../shared/keys";
+import whatsNew from "../shared/whats-new.json";
 
 /** The shell's event, its payload an `Offer`. */
 export const TIP_EVENT = "avatar:tip";
@@ -14,7 +16,7 @@ export const TIP_EVENT = "avatar:tip";
 export const TIPPED_CMD = "avatar_tipped";
 export const tippedArgs = (tip: TipName, shown: boolean) => ({ tip, shown });
 
-export const TIPS = ["click", "hide"] as const;
+export const TIPS = ["click", "hide", "updated"] as const;
 export type TipName = (typeof TIPS)[number];
 
 export interface Offer {
@@ -31,7 +33,10 @@ export function parseTip(payload: unknown): Offer | null {
 }
 
 /** His words for it. */
-export function tipWords({ tip, key }: Offer): string {
+export function tipWords({ tip, key }: Offer, news = whatsNew): string {
+  if (tip === "updated") {
+    return `I am ${news.version} now, sir. New: ${news.notes[0]} ${news.notes.length > 1 ? "The rest is" : "It is"} in Settings, under About.`;
+  }
   const k = key === null ? null : winNamed(key);
   if (tip === "click") {
     return `Double-click me, sir,${k === null ? "" : ` or press ${k},`} to ask me something. A right-click brings my menu.`;

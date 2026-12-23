@@ -414,6 +414,27 @@ quit*, and plain failure lines. Flag a found update in the tooltip (R4), never i
 a window that steals focus. *Support:* Sparkle's gentle reminders for background
 apps; HAX G18 (tell users about changes).
 
+*As built (23 December 2026):* the news is one file, `desktop/src/shared/whats-new.json`:
+the version and one to five short lines. His pages have it in them, and the
+installer's workflow puts it in `update.json` as `new`. Copies already out there
+refuse an `update.json` of more than 4,096 bytes and ignore what they don't know,
+so a test holds the file to three quarters of that, and to the version being built.
+About shows the newer version's news under its row, open, or this one's, closed.
+Fetching and putting in are two steps now: *Update to …* fetches and checks it
+with a progress bar and *Cancel*, and he carries on. Then *Restart now*, or as he is
+quit from his menu, whose last item says *Quit, and update to …*; that is a switch in
+About, *Put it in when you quit*, on by default, instead of a choice to make each
+time. He stays closed after that one. Never as Windows shuts down, which would
+end the installer half way. A stopped download is dropped whole; a finished one is
+kept with its `update.json` beside it, and known again when he is next started,
+without asking GitHub. A stalled connection takes up to a minute to notice
+*Cancel*, and the row says *Stopping…*. Failures come in plain words, with the
+technical ones in his log. "Now X" is one line in his bubble half a minute after
+the new version's first start, by R7's way of telling a thing once: it waits while he is
+busy, hidden or quiet, and somebody who has only just installed him isn't told. The
+tooltip already said there is one (R4). Left out: going on with a stopped download
+from where it was, and *skip this version*.
+
 ### D. Settings you can find your way through, and that can't bite
 
 **R10 ◐ A navigation rail, plain-name headings and deep links** (M, high).

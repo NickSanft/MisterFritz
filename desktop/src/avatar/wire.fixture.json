@@ -329,7 +329,7 @@
   "portalSample": { "x": 280, "y": 684, "size": 600 },
   "pttWhyKeys": ["why"],
   "refusedWhy": ["arranging", "not_given", "not_ready"],
-  "tips": ["click", "hide"],
+  "tips": ["click", "hide", "updated"],
   "tipSample": { "tip": "click", "key": "Ctrl+Alt+F" },
   "pttListeningKeys": ["press"],
   "pttNothingKeys": ["press", "why"],
@@ -536,6 +536,14 @@
     },
     "lookForUpdate": {
       "name": "look_for_update",
+      "args": []
+    },
+    "fetchUpdate": {
+      "name": "fetch_update",
+      "args": []
+    },
+    "stopUpdate": {
+      "name": "stop_update",
       "args": []
     },
     "updateFritz": {
@@ -1292,14 +1300,16 @@
     }
   },
   "brainHostStates": ["off", "starting", "running", "waiting", "stopping", "failed"],
-  "updateStages": ["idle", "looking", "newest", "found", "fetching", "waiting", "updating"],
+  "updateStages": ["idle", "looking", "newest", "found", "fetching", "ready", "waiting", "updating"],
   "updateSamples": {
     "none": {
       "available": false,
       "stage": "idle",
       "version": null,
+      "notes": [],
       "size": 0,
       "got": 0,
+      "stopping": false,
       "looked": null,
       "failed": null
     },
@@ -1307,8 +1317,10 @@
       "available": true,
       "stage": "newest",
       "version": null,
+      "notes": [],
       "size": 0,
       "got": 0,
+      "stopping": false,
       "looked": 1797350700000,
       "failed": null
     },
@@ -1316,8 +1328,10 @@
       "available": true,
       "stage": "found",
       "version": "0.8.0",
+      "notes": ["He updates himself.", "His cards line up."],
       "size": 127624618,
       "got": 0,
+      "stopping": false,
       "looked": 1797350700000,
       "failed": null
     },
@@ -1325,8 +1339,21 @@
       "available": true,
       "stage": "fetching",
       "version": "0.8.0",
+      "notes": ["He updates himself.", "His cards line up."],
       "size": 127624618,
       "got": 34603008,
+      "stopping": false,
+      "looked": 1797350700000,
+      "failed": null
+    },
+    "ready": {
+      "available": true,
+      "stage": "ready",
+      "version": "0.8.0",
+      "notes": ["He updates himself.", "His cards line up."],
+      "size": 127624618,
+      "got": 0,
+      "stopping": false,
       "looked": 1797350700000,
       "failed": null
     }
