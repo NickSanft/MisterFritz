@@ -353,7 +353,7 @@ mod tests {
         let arranges = of(include_str!("overlay_windows.rs"), "pub fn set_mode(");
         assert!(arranges.contains("    crate::tips::settled();\n    step(app, Input::Mode(req))"), "{arranges}");
         let tours = of(include_str!("tour_host.rs"), "pub fn start(");
-        assert!(tours.contains("    crate::tips::settled();\n    if !step(app, Input::Start {"), "{tours}");
+        assert!(tours.contains("    crate::tips::settled();\n    let input = if carry_on {"), "{tours}");
         let here = include_str!("tips.rs");
         assert!(of(here, "pub fn clicked(").contains("!Tip::Click.known() && !crate::prompt::is_open()"));
         assert!(of(here, "pub fn answered(").contains("if GOODBYE.told(tip, shown) {\n        learn(app, tip);"));

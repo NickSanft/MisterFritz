@@ -387,8 +387,10 @@ function leaveOff(cut: boolean): void {
  * and in the shell. */
 function stopTour(why: PageStop): void {
   // Vanishing at its end, the shell has him back whole for it.
-  if (!tour.active && !tourLeaving) return;
-  leaveOff(true);
+  if (tour.active || tourLeaving) leaveOff(true);
+  // Told even so: a tour may have been given whose first step has yet to
+  // come (a reminder that waited while he was hidden is due as he is shown
+  // for it). With none on, it is nothing to the shell.
   void sendTourStop(instance, why);
 }
 
@@ -1017,8 +1019,8 @@ async function main(): Promise<void> {
     tourLeaving = true;
     tourGoneTold = false;
   });
-  // Whole again: back on screen for his business, or, parked, for when he
-  // is next shown.
+  // Whole again: back on screen for his business or another tour, or,
+  // parked, for when he is next shown.
   await listen(TOUR_STAY_EVENT, () => {
     tourLeaving = false;
     if (status?.parked === true) dissolve?.jump(false);

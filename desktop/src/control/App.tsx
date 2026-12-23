@@ -22,9 +22,9 @@ import {
   WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, arrange,
   autostartStatus, avatarModel, avatarStatus, brainHostStatus, chooseModel, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, getSettings, hearingStatus, gw2Ask,
   getTokenPresent, hotkeysBound, hotkeysTyped, mouseHookStatus, sharingRefused, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseCardStates, parseLayoutView,
-  lookForUpdate, parseSpot, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, startTour, unplaceWidget,
+  lookForUpdate, parseSpot, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, startTour, tourLeft, parseTourLeft, TOUR_LEFT_EVENT, unplaceWidget,
   updateFritz, updateStatus, voiceStatus, widgetLayoutView, widgetStates, widgetsNow, clockFormat, peekStudy, type AutostartStatus, type BrainHost, type CardStates, type CardWords, type ControlSettings, type HookStatus, type HotkeysTyped, type HotkeyAction, type HotkeysBound, type LayoutView,
-  type ModelInfo, type UpdateStatus,
+  type ModelInfo, type TourLeft, type UpdateStatus,
   fetchGoogleParts, googleClient, googlePartsStatus, parseGooglePartsStatus, removeGoogleParts, setGoogleClient, stopGoogleParts, type GoogleClient,
   GOOGLE_SIGN_IN_EVENT, forgetGoogle, googleAccount, openGoogleSignIn, parseGoogleAccount, setGoogleEnabled, signInToGoogle, stopGoogleSignIn,
   type GoogleAccount,
@@ -55,7 +55,7 @@ import { Voice, type FetchProps } from "./sections/Voice";
 import type { BrainProps } from "./sections/Brain";
 import { openPage } from "./setup";
 import { createSetup } from "./setupStore";
-import { CHANGES, CLICKS_DESC, QUIET_DESC, SHARING_DESC, SHARING_REFUSED, TOUR_DESC, clicksAlert, hookLine, onScreenForTour, orPress, standing, type Change } from "./view";
+import { CHANGES, CLICKS_DESC, QUIET_DESC, SHARING_DESC, SHARING_REFUSED, clicksAlert, hookLine, onScreenForTour, orPress, standing, tourRow, type Change } from "./view";
 import { leftAt, stepIn, stepsWith, type WizardStep } from "./firstRun";
 import { Wizard, type TourOffer, type WizardProps } from "./Wizard";
 import { wearTheme } from "./wear";
@@ -110,6 +110,13 @@ function Page(props: { failures: Failures }): JSX.Element {
       if (h && heard === hookEvents) setHook(h);
     }, () => {});
   };
+  /** Where the last tour stopped, for its row: the newest of what the shell
+   * said and answered. */
+  const [left, setLeft] = createSignal<TourLeft | null>(null);
+  const tookLeft = (now: TourLeft | null): void => {
+    if (now) setLeft((have) => (have !== null && have.seq > now.seq ? have : now));
+  };
+  const readTourLeft = (): void => void tourLeft().then(tookLeft, () => {});
   /** Windows refused to keep one of his windows out of screen shares: asked
    * as the hook is, the newest answer kept. */
   const [shared, setShared] = createSignal(false);
@@ -424,6 +431,7 @@ function Page(props: { failures: Failures }): JSX.Element {
       failures.fail("asking", `Couldn't ask Fritz how he is: ${typeof e === "string" ? e : String(e)}`);
     }
     void readTyped();
+    readTourLeft();
     readHook();
     readShared();
     readLayout();
@@ -459,6 +467,13 @@ function Page(props: { failures: Failures }): JSX.Element {
       if (s && was !== undefined && s.audio.muted !== was) {
         void readKeys();
       }
+    }));
+    unlisten.push(listen<unknown>(TOUR_LEFT_EVENT, (e) => {
+      const l = parseTourLeft(e.payload);
+      if (!l) return;
+      // What refused one before (a tour was on, say) is no longer so.
+      failures.clear("tour");
+      tookLeft(l);
     }));
     // The mouse hook went in or out.
     unlisten.push(listen<unknown>(HOOK_STATUS_EVENT, (e) => {
@@ -738,10 +753,12 @@ function Page(props: { failures: Failures }): JSX.Element {
   /** What the tour that came too late is called: no row's to say, and gone
    * once one is given. */
   const LATE = "tour.late";
-  const giveTour = (): Promise<boolean> => {
+  const giveTour = (carryOn = false): Promise<boolean> => {
     failures.clear(LATE);
-    return attempt("tour", "give a tour", startTour);
+    return attempt("tour", carryOn ? "carry on the tour" : "give a tour", () => startTour(carryOn));
   };
+  const tour = () => tourRow(left()?.left ?? null, here().tourWaits);
+  let tourButton: HTMLButtonElement | undefined;
   /** The first run's Show me summoned him: a tour is due once he is on
    * screen, for TOUR_WAIT_MS at most (each by its number; null with none). */
   const [tourDue, setTourDue] = createSignal<number | null>(null);
@@ -894,11 +911,42 @@ function Page(props: { failures: Failures }): JSX.Element {
                   Arrange…
                 </Act>
               </Row>
-              <Row id="fritz-tour" title="Give a tour" desc={here().tourWaits ?? TOUR_DESC} act="tour">
-                {/* Named, so its row's title, the same words, isn't read out again. */}
-                <Act class="btn btn-secondary" aria-label="Give a tour" can={here().tourWaits === null} onClick={() => void giveTour()}>
-                  Give a tour
-                </Act>
+              <Row id="fritz-tour" title="Give a tour" desc={tour().desc} act="tour">
+                <div class="row-line">
+                  {/* One button for both, so the focus is on it as this
+                      window comes back after a stop, and why it stopped is
+                      read out with it. Named: its row's title, the same
+                      words, isn't read out again. */}
+                  <Act
+                    ref={tourButton}
+                    class="btn btn-secondary"
+                    aria-label={tour().carryOn === null ? "Give a tour" : `Carry on from ${tour().carryOn}`}
+                    can={here().tourWaits === null}
+                    reads={left()?.left != null}
+                    onClick={() => void giveTour(tour().carryOn !== null)}
+                  >
+                    {tour().carryOn === null ? "Give a tour" : "Carry on"}
+                  </Act>
+                  <Show when={tour().carryOn !== null}>
+                    <Act
+                      class="btn btn-ghost"
+                      can={here().tourWaits === null}
+                      onClick={(e) => {
+                        // It goes as the tour begins; the one that stays has
+                        // the focus by then. Refused, it stays, and has it
+                        // back: pressed again, it is this that is tried.
+                        const me = e.currentTarget;
+                        const had = document.activeElement === me;
+                        if (had) tourButton?.focus();
+                        void giveTour().then((given) => {
+                          if (had && !given && document.activeElement === tourButton) me.focus();
+                        });
+                      }}
+                    >
+                      Start again
+                    </Act>
+                  </Show>
+                </div>
               </Row>
               <Row title="His eyes follow the cursor" desc="His head turns a little toward it too." act="avatar.lookatCursor">
                 <Toggle

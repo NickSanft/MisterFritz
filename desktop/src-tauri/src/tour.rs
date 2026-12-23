@@ -10,6 +10,11 @@
 //! script. Nothing here touches a window, so every rule is tested on any
 //! machine.
 //!
+//! Where it was, and why it stopped, is kept ([`Left`]) until a tour is next
+//! given: Settings says both, and offers to carry on from there
+//! ([`Input::CarryOn`]; plan 22, R30). Only then: the business that stopped
+//! it comes first.
+//!
 //! The steps are `src/shared/tour.json`, which his page reads too.
 //!
 //! What a step shows as it goes (T4) is his page's to say ([`Input::Shows`]):
@@ -160,11 +165,23 @@ impl Stop {
     }
 }
 
+/// A tour that stopped before its last step: why, and the step it was on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Left {
+    pub why: Stop,
+    pub step: usize,
+}
+
 /// What happens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Input {
     /// Give a tour: whether he is hidden now, and whether Settings is open.
+    /// One given while he is still being hidden after the last has him back
+    /// for it, and hides him again after, as that one would have.
     Start { hidden: bool, settings_open: bool },
+    /// The same, from the step the last one stopped on (its first, if none
+    /// was left).
+    CarryOn { hidden: bool, settings_open: bool },
     /// He is on screen, after [`Effect::ShowHim`].
     Shown,
     /// His page has done the step it was handed as turn `turn`: its acts
@@ -197,8 +214,9 @@ pub enum Effect {
     ShowHim,
     /// Hide him again, as he was; the shell answers with [`Input::Hidden`].
     HideHim,
-    /// He is no longer to be hidden again: his page stops vanishing and he
-    /// comes back whole, for the person's business that needs him.
+    /// He isn't to be hidden now: his page stops vanishing him and he comes
+    /// back whole, for the person's business that needs him, or for a tour
+    /// given as he was going (which hides him again after).
     StayShown,
     /// Settings lies over his cards: out of the way, and back where it was.
     HideSettings,
@@ -256,6 +274,10 @@ pub struct TourCore {
     /// What the tour changed, to put back.
     showed_him: bool,
     hid_settings: bool,
+    /// The step the tour begins at, once he is on screen.
+    from: usize,
+    /// Where the last tour stopped, until the next.
+    left: Option<Left>,
     /// The last turn handed out.
     turns: u32,
     /// What the step in hand shows now.
@@ -277,6 +299,8 @@ impl TourCore {
             done_while_paused: false,
             showed_him: false,
             hid_settings: false,
+            from: 0,
+            left: None,
             turns: 0,
             shows: Shows::default(),
             cards: Vec::new(),
@@ -296,6 +320,23 @@ impl TourCore {
 
     pub fn phase(&self) -> Phase {
         self.phase
+    }
+
+    /// Whether a tour is on: not once it is over, though he is still going.
+    pub fn is_on(&self) -> bool {
+        matches!(self.phase, Phase::Starting | Phase::Step(_))
+    }
+
+    /// Where the last tour stopped, and why: none once one is given, nor of
+    /// one that ended by itself, on its last step, or as Fritz quit.
+    pub fn left(&self) -> Option<Left> {
+        self.left
+    }
+
+    /// Whether turn `turn` is the one in hand, and if so whether it is held:
+    /// none once another step, or none, is on.
+    pub fn in_hand(&self, turn: u32) -> Option<bool> {
+        (matches!(self.phase, Phase::Step(_)) && turn == self.turns).then_some(self.paused)
     }
 
     /// Whether he is shown only for the tour, and the person's Hide is still
@@ -322,24 +363,13 @@ impl TourCore {
     /// One input, and what the shell must do for it.
     pub fn step(&mut self, input: Input) -> Vec<Effect> {
         match (self.phase, input) {
-            (Phase::Idle, Input::Start { hidden, settings_open }) if self.steps > 0 => {
-                self.paused = false;
-                self.done_while_paused = false;
-                self.showed_him = hidden;
-                self.hid_settings = settings_open;
-                let mut out = vec![Effect::OpenPanel];
-                if settings_open {
-                    out.push(Effect::HideSettings);
-                }
-                if hidden {
-                    self.phase = Phase::Starting;
-                    out.push(Effect::ShowHim);
-                } else {
-                    out.extend(self.go_to(0));
-                }
-                out
+            (Phase::Idle | Phase::Ending, Input::Start { hidden, settings_open }) if self.steps > 0 => {
+                self.begin(0, hidden, settings_open)
             }
-            (Phase::Starting, Input::Shown) => self.go_to(0),
+            (Phase::Idle | Phase::Ending, Input::CarryOn { hidden, settings_open }) if self.steps > 0 => {
+                self.begin(self.left.map_or(0, |l| l.step), hidden, settings_open)
+            }
+            (Phase::Starting, Input::Shown) => self.go_to(self.from),
             (Phase::Starting | Phase::Step(_), Input::Stop(why)) => self.end(why),
             (Phase::Step(n), Input::StepDone { turn }) if turn == self.turns => {
                 if self.paused {
@@ -399,6 +429,33 @@ impl TourCore {
         }
     }
 
+    /// A tour begun, at step `from`, once he is on screen. Still going from
+    /// the last, he comes back for it, the person's Hide kept.
+    fn begin(&mut self, from: usize, hidden: bool, settings_open: bool) -> Vec<Effect> {
+        let going = self.phase == Phase::Ending;
+        self.paused = false;
+        self.done_while_paused = false;
+        self.showed_him = hidden || going;
+        self.hid_settings = settings_open;
+        self.from = from;
+        self.left = None;
+        let mut out = Vec::new();
+        if going && !hidden {
+            out.push(Effect::StayShown);
+        }
+        out.push(Effect::OpenPanel);
+        if settings_open {
+            out.push(Effect::HideSettings);
+        }
+        if hidden {
+            self.phase = Phase::Starting;
+            out.push(Effect::ShowHim);
+        } else {
+            out.extend(self.go_to(from));
+        }
+        out
+    }
+
     /// Step `n` handed to his page, as a new turn, held if the tour is
     /// paused; the panel grown for it first, if it is Up close, or back to
     /// its own size after one.
@@ -430,6 +487,13 @@ impl TourCore {
     /// what the tour changed is put back. Quitting puts nothing back: the
     /// windows go with Fritz, and the show of him was never kept.
     fn end(&mut self, why: Stop) -> Vec<Effect> {
+        let step = match self.phase {
+            Phase::Step(n) => n,
+            _ => self.from,
+        };
+        // On its last step it is as good as over: nothing to carry on.
+        let cut_short = !matches!(why, Stop::Finished | Stop::Quit) && step + 1 < self.steps;
+        self.left = cut_short.then_some(Left { why, step });
         self.paused = false;
         self.done_while_paused = false;
         self.shows = Shows::default();
@@ -621,8 +685,7 @@ mod tests {
         assert_eq!(t.step(done(1)), [perform(1, 2)]);
         assert_eq!(t.step(done(2)), [Effect::Halt(Stop::Finished), Effect::ClosePanel, Effect::HideHim]);
         assert_eq!(t.phase(), Phase::Ending);
-        // Nothing starts again until he is hidden.
-        assert_eq!(t.step(Input::Start { hidden: false, settings_open: false }), []);
+        // Nothing of the tour's goes on until he is hidden.
         assert_eq!(t.step(Input::Next), []);
         assert_eq!(t.phase(), Phase::Ending);
         assert_eq!(t.step(Input::Hidden), []);
@@ -751,6 +814,130 @@ mod tests {
         for why in [Stop::Finished, Stop::Panel, Stop::Fullscreen, Stop::Window] {
             assert!(why.hides_him_again(), "{why:?}");
         }
+    }
+
+    /// Where it was, and why it stopped, until a tour is next given: which
+    /// goes on from there if it is asked to, he being shown first or not.
+    #[test]
+    fn it_can_be_carried_on_from_where_it_stopped() {
+        for why in Stop::ALL {
+            let mut t = begun(4);
+            assert_eq!(t.left(), None);
+            t.step(Input::Next);
+            t.step(Input::Next);
+            assert_eq!(t.left(), None, "still on");
+            t.step(Input::Stop(why));
+            let cut_short = !matches!(why, Stop::Finished | Stop::Quit);
+            assert_eq!(t.left(), cut_short.then_some(Left { why, step: 2 }), "{why:?}");
+            if !cut_short {
+                continue;
+            }
+            // A stop after it, with none on, says nothing of it.
+            t.step(Input::Stop(Stop::Reminder));
+            assert_eq!(t.left(), Some(Left { why, step: 2 }), "{why:?}");
+            // On from there, and back from it as ever.
+            assert_eq!(t.step(Input::CarryOn { hidden: false, settings_open: true }), [Effect::OpenPanel, Effect::HideSettings, perform(2, 4)]);
+            assert_eq!(t.left(), None, "given again");
+            assert_eq!(t.step(Input::CarryOn { hidden: false, settings_open: false }), [], "one is on");
+            assert_eq!(t.step(Input::Back), [perform(1, 5)]);
+            // Or from its start.
+            t.step(Input::Stop(why));
+            assert_eq!(t.left(), Some(Left { why, step: 1 }));
+            assert_eq!(t.step(Input::Start { hidden: false, settings_open: false }), [Effect::OpenPanel, perform(0, 6)]);
+            assert_eq!(t.left(), None);
+        }
+        // Hidden, he is shown first; stopped before he is, it was on the
+        // step it was to begin at.
+        let mut t = TourCore::new(4);
+        t.step(Input::Start { hidden: false, settings_open: false });
+        t.step(Input::Next);
+        t.step(Input::Stop(Stop::Hide));
+        assert_eq!(t.step(Input::CarryOn { hidden: true, settings_open: false }), [Effect::OpenPanel, Effect::ShowHim]);
+        t.step(Input::Stop(Stop::Turn));
+        assert_eq!(t.left(), Some(Left { why: Stop::Turn, step: 1 }));
+        t.step(Input::CarryOn { hidden: true, settings_open: false });
+        assert_eq!(t.step(Input::Shown), [perform(1, 3)]);
+        // Hiding again: his real business stops the vanish, not the reason.
+        t.step(Input::Stop(Stop::Panel));
+        assert_eq!(t.phase(), Phase::Ending);
+        assert_eq!(t.step(Input::Stop(Stop::Reminder)), [Effect::StayShown]);
+        assert_eq!(t.left(), Some(Left { why: Stop::Panel, step: 1 }));
+        // A tour from its start is one from its start, hidden too.
+        t.step(Input::Start { hidden: true, settings_open: false });
+        assert_eq!(t.step(Input::Shown), [perform(0, 4)]);
+        t.step(Input::Stop(Stop::Arrange));
+        assert_eq!(t.left(), Some(Left { why: Stop::Arrange, step: 0 }));
+        // On its last step, it is as good as over.
+        let mut t = begun(3);
+        t.step(Input::Next);
+        t.step(Input::Next);
+        t.step(Input::Stop(Stop::Reminder));
+        assert_eq!(t.left(), None);
+        // None left: from its start. And no script, no tour.
+        assert_eq!(t.step(Input::CarryOn { hidden: false, settings_open: false }), [Effect::OpenPanel, perform(0, 4)]);
+        assert_eq!(TourCore::new(0).step(Input::CarryOn { hidden: false, settings_open: false }), []);
+    }
+
+    /// Settings offers it as he begins to go: he comes back for it, and is
+    /// hidden again after, as the person has him.
+    #[test]
+    fn a_tour_given_while_he_is_going_has_him_back() {
+        for carry_on in [false, true] {
+            let give = |hidden| match carry_on {
+                true => Input::CarryOn { hidden, settings_open: true },
+                false => Input::Start { hidden, settings_open: true },
+            };
+            let first = if carry_on { 1 } else { 0 };
+            let going = || {
+                let mut t = TourCore::new(4);
+                t.step(Input::Start { hidden: true, settings_open: true });
+                t.step(Input::Shown);
+                t.step(Input::Next);
+                t.step(Input::Stop(Stop::Panel));
+                assert_eq!(t.phase(), Phase::Ending);
+                t
+            };
+            let mut t = going();
+            assert_eq!(t.step(give(false)), [Effect::StayShown, Effect::OpenPanel, Effect::HideSettings, perform(first, 3)]);
+            assert!(t.keeps_hidden() && t.left().is_none());
+            // The last one's word that he has gone is late, and nothing.
+            assert_eq!(t.step(Input::Hidden), []);
+            assert_eq!(t.phase(), Phase::Step(first));
+            let out = t.step(Input::Stop(Stop::Panel));
+            assert_eq!(out, [Effect::Halt(Stop::Panel), Effect::ClosePanel, Effect::RestoreSettings, Effect::HideHim]);
+            // Out of sight already, he is shown as ever.
+            let mut t = going();
+            assert_eq!(t.step(give(true)), [Effect::OpenPanel, Effect::HideSettings, Effect::ShowHim]);
+            assert_eq!(t.step(Input::Shown), [perform(first, 3)]);
+            assert!(t.keeps_hidden());
+        }
+    }
+
+    /// A step handed over a moment after it began is handed over only while
+    /// it is still the one on, and held if it has been since.
+    #[test]
+    fn a_turn_is_in_hand_until_the_next() {
+        let mut t = TourCore::new(3);
+        assert_eq!(t.in_hand(0), None, "no tour");
+        t.step(Input::Start { hidden: true, settings_open: false });
+        assert_eq!(t.in_hand(0), None, "none handed out");
+        t.step(Input::Shown);
+        assert_eq!((t.in_hand(1), t.in_hand(0), t.in_hand(2)), (Some(false), None, None));
+        t.step(Input::Pause);
+        assert_eq!(t.in_hand(1), Some(true));
+        t.step(Input::Next);
+        assert_eq!((t.in_hand(1), t.in_hand(2)), (None, Some(true)));
+        t.step(Input::Stop(Stop::Turn));
+        assert_eq!(t.in_hand(2), None, "over");
+        // On from its start to its end, not while he goes after it.
+        let mut t = TourCore::new(1);
+        assert!(!t.is_on());
+        t.step(Input::Start { hidden: true, settings_open: false });
+        assert!(t.is_on(), "starting");
+        t.step(Input::Shown);
+        assert!(t.is_on(), "a step");
+        t.step(done(1));
+        assert!(!t.is_on() && t.phase() == Phase::Ending, "going");
     }
 
     #[test]
@@ -923,7 +1110,7 @@ mod tests {
             let mut showing = false;
             let mut last_turn: u32 = 0;
             for _ in 0..60 {
-                let input = match rand(9) {
+                let input = match rand(10) {
                     0 => Input::Start { hidden: rand(2) == 0, settings_open: rand(2) == 0 },
                     1 => Input::Shown,
                     2 => done(last_turn.saturating_sub(rand(2) as u32)),
@@ -932,10 +1119,17 @@ mod tests {
                     5 => Input::Pause,
                     6 => Input::Resume,
                     7 => Input::Stop(Stop::ALL[rand(12) as usize]),
+                    8 => Input::CarryOn { hidden: rand(2) == 0, settings_open: rand(2) == 0 },
                     _ => Input::Hidden,
                 };
-                let before = t.phase();
+                let (before, left) = (t.phase(), t.left());
                 let out = t.step(input);
+                // Kept only while no tour is on, and only a step there is
+                // more after; it changes only with what the shell does.
+                if let Some(l) = t.left() {
+                    assert!(matches!(t.phase(), Phase::Idle | Phase::Ending) && l.step + 1 < 5, "{l:?}");
+                }
+                assert!(t.left() == left || !out.is_empty(), "{input:?}");
                 for e in &out {
                     match e {
                         Effect::OpenPanel => {
@@ -969,6 +1163,10 @@ mod tests {
                 }
                 if before == Phase::Idle && t.phase() != Phase::Idle {
                     assert_eq!(out.first(), Some(&Effect::OpenPanel));
+                }
+                // Going, and wanted again: the person's Hide is still kept.
+                if before == Phase::Ending && matches!(t.phase(), Phase::Starting | Phase::Step(_)) {
+                    assert!(out.contains(&Effect::OpenPanel) && t.keeps_hidden(), "{out:?}");
                 }
             }
         }

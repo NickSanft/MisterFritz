@@ -291,6 +291,28 @@ describe("his hop to a card", () => {
     expect([page.hop.gesture, page.hop.gone]).toEqual([null, true]);
   });
 
+  /** The tour carried on from its hop, he hidden until then: the shell has
+   * his shape again only once he has been drawn. */
+  it("goes for the tour only once he has come into view", async () => {
+    page.show = true;
+    page.dissolve.jump(true);
+    page.turn = "tour-1";
+    page.place = "desk";
+    page.frame();
+    expect(page.dissolve.whole).toBe(false);
+    expect(page.sent, "not as he comes").toEqual([]);
+    page.until(() => page.dissolve.whole);
+    page.frames(3);
+    const asked = [VISIT_CMD, { instance: INSTANCE, card: "desk" }];
+    expect(page.sent, "once").toEqual([asked]);
+    // A tool's visit doesn't wait: nothing hid him for it.
+    const his = new Page();
+    his.dissolve.jump(true);
+    his.place = "desk";
+    his.frame();
+    expect(his.sent).toEqual([asked]);
+  });
+
   it("snaps over a card he only shows, with nothing placed, once he is whole", async () => {
     page.heard("desk", desk("12:00"));
     page.show = true;

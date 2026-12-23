@@ -291,7 +291,11 @@ export class Hop {
     this.goneFrames = f.vanished ? this.goneFrames + 1 : 0;
     if (this.asking !== null && (this.asking.since += f.dt) >= ASK_S) this.asking = null;
     if ((this.asking !== null || this.visit !== null) && f.turn !== this.turn) this.homeward = true;
-    if (this.asking === null && this.visit === null && f.live && f.place !== null && f.turn !== null && f.turn !== this.askedFor) {
+    // Shown for the tour, he is still coming into view as its hop begins,
+    // if it is carried on from there: asked before the shell has his shape
+    // again, it would refuse. He goes once he is whole.
+    const coming = f.show === true && !f.whole;
+    if (this.asking === null && this.visit === null && f.live && f.place !== null && f.turn !== null && f.turn !== this.askedFor && !coming) {
       this.askedFor = f.turn;
       if (f.motion > 0) {
         if (f.canVanish) this.ask(f.place, f.turn);

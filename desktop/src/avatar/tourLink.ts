@@ -19,7 +19,8 @@ export const TOUR_HALT_EVENT = "tour:halt";
 export const TOUR_APPEAR_EVENT = "tour:appear";
 /** Vanish, and say so: he is to be hidden again. */
 export const TOUR_LEAVE_EVENT = "tour:leave";
-/** Stop vanishing: his real business needs him whole. */
+/** Stop vanishing: he is wanted whole, for his real business or for a tour
+ * given as he was going. */
 export const TOUR_STAY_EVENT = "tour:stay";
 /** The panel's sound toggle (T3): off stops the line he is saying. */
 export const TOUR_SOUND_EVENT = "tour:sound";

@@ -8,6 +8,7 @@ import { WEARINGS, parseStatus, type AvatarStatus, type Wearing } from "../avata
 import type { LinkStatus } from "../shared/companion";
 import { parseCompanionStatus } from "../shared/link";
 import type { Gw2Action } from "../shared/protocol";
+import { TOUR, TOUR_STOPS, type TourStop } from "../shared/tour";
 import { SETTINGS_EVENT, parseBrain, parseTheme, type Brain, type Theme } from "../shared/settings";
 import { parseSeen } from "../wallpaper/feed";
 import { WIDGETS, savedLayout, type Place, type WidgetName } from "../wallpaper/widgets/layout";
@@ -19,6 +20,7 @@ export const CMD = {
   setSetting: "set_setting",
   setParked: "set_parked",
   tourStart: "tour_start",
+  tourLeft: "tour_left",
   avatarStatus: "avatar_status",
   avatarModel: "avatar_model",
   openFolder: "open_folder",
@@ -682,6 +684,7 @@ export function parseCardWords(v: unknown, now: number): CardWords | null {
 export const args = {
   setSetting: (path: string, value: unknown) => ({ path, value }),
   setParked: (on: boolean) => ({ on }),
+  startTour: (carryOn: boolean) => ({ carryOn }),
   openFolder: (which: Folder) => ({ which }),
   setBrainHosted: (on: boolean) => ({ on }),
   mode: (mode: "arrange" | "locked") => ({ mode }),
@@ -905,9 +908,45 @@ export async function setSetting(path: string, value: unknown): Promise<ControlS
   return parseSettings(await invoke<unknown>(CMD.setSetting, args.setSetting(path, value)));
 }
 
-/** Give a tour (plan 20): refused while he can't be shown, or one is on. */
-export async function startTour(): Promise<void> {
-  await invoke(CMD.tourStart, {});
+/** Give a tour (plan 20), from its start or from where the last one stopped:
+ * refused while he can't be shown, or one is on. */
+export async function startTour(carryOn = false): Promise<void> {
+  await invoke(CMD.tourStart, args.startTour(carryOn));
+}
+
+/** The shell says where the last tour stopped, as that changes and as each
+ * ends: this window's alone, and before it is brought back. */
+export const TOUR_LEFT_EVENT = "tour:left";
+
+/** A tour that stopped before its last step: why, and the step it was on. */
+export interface LeftOff {
+  why: CutShort;
+  step: number;
+}
+/** What stops a tour short: not its own end, nor Fritz quitting. */
+export type CutShort = Exclude<TourStop, "finished" | "quit">;
+
+/** `seq` grows with every change of the tour, so the newest is known. */
+export interface TourLeft {
+  seq: number;
+  left: LeftOff | null;
+}
+
+const isCutShort = (v: unknown): v is CutShort => (TOUR_STOPS as readonly unknown[]).includes(v) && v !== "finished" && v !== "quit";
+
+export function parseTourLeft(v: unknown): TourLeft | null {
+  const o = obj(v);
+  const n = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
+  if (!o || !n(o.seq)) return null;
+  if (o.left === null) return { seq: o.seq, left: null };
+  const l = obj(o.left);
+  if (!l || !isCutShort(l.why) || !n(l.step) || l.step >= TOUR.steps.length - 1) return null;
+  return { seq: o.seq, left: { why: l.why, step: l.step } };
+}
+
+/** Where the last tour stopped, if there is any of it to carry on. */
+export async function tourLeft(): Promise<TourLeft | null> {
+  return parseTourLeft(await invoke<unknown>(CMD.tourLeft));
 }
 
 export async function setParked(on: boolean): Promise<AvatarStatus | null> {

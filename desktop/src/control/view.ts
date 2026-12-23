@@ -4,8 +4,9 @@
  */
 import type { AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
-import type { AutostartStatus, BrainHost, GooglePartsStatus, HookStatus, HearingStatus, HotkeyAction, HotkeyTyped, ModelInfo, UpdateStatus, VoiceProgress, VoiceStatus } from "./api";
+import type { AutostartStatus, BrainHost, CutShort, GooglePartsStatus, HookStatus, HearingStatus, HotkeyAction, HotkeyTyped, LeftOff, ModelInfo, UpdateStatus, VoiceProgress, VoiceStatus } from "./api";
 import { winNamed } from "../shared/keys";
+import { TOUR } from "../shared/tour";
 import { HOST_TITLES, connectionLines, type ConnectionLines } from "../shared/link";
 
 /** Whether the brain's address is this PC (a loopback host): shared/companion's,
@@ -35,6 +36,36 @@ export const CLICKS_DESC =
 /** What *Give a tour* does (plan 20). */
 export const TOUR_DESC =
   "He shows you what he can do in about two minutes, then goes back as he was. Your keys, a question, Hide or Arrange stop it.";
+
+/** Why a tour stopped, as its row says it (plan 22, R30): only what is known
+ * of it. A key stops it as it is pressed, whatever comes of the press. */
+export const TOUR_STOPPED: Readonly<Record<CutShort, string>> = {
+  panel: "You stopped the tour.",
+  turn: "The tour stopped so he could answer you.",
+  reminder: "The tour stopped for a reminder.",
+  pushToTalk: "The tour stopped as you pressed push-to-talk.",
+  summon: "The tour stopped as you pressed Ask Fritz's key.",
+  park: "The tour stopped as you hid him.",
+  hide: "The tour stopped as you hid him.",
+  arrange: "The tour stopped so you could arrange him.",
+  fullscreen: "The tour stopped for a fullscreen app or the lock screen.",
+  window: "The tour stopped as his window closed.",
+};
+
+/** *Give a tour*'s row. `waits` is what it waits for, if anything; `left`,
+ * where the last one stopped. `carryOn`: the step it can go on from, by its
+ * name; none when it stopped on its first. */
+export interface TourRow {
+  desc: string;
+  carryOn: string | null;
+}
+
+export function tourRow(left: LeftOff | null, waits: string | null): TourRow {
+  if (left === null) return { desc: waits ?? TOUR_DESC, carryOn: null };
+  const carryOn = left.step > 0 ? (TOUR.steps[left.step]?.title ?? null) : null;
+  const next = waits ?? (carryOn === null ? TOUR_DESC : `Carry on from ${carryOn}?`);
+  return { desc: `${TOUR_STOPPED[left.why]} ${next}`, carryOn };
+}
 
 /** What *Start with Windows* does. */
 export const AUTOSTART_DOES = "When you sign in to Windows, he starts as he was left, shown or hidden.";

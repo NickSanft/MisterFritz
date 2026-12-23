@@ -1489,7 +1489,10 @@ and local: nothing goes to his brain or anywhere else, nothing of his
 memory, schedules or cards is touched, and it needs no brain at all. Your
 own business ends it at once (his keys, a question, a reminder, Hide,
 Arrange, a fullscreen app), and he goes back as he was, hidden again if he
-was hidden. At *functional* motion he doesn't move: each step shows its
+was hidden. The row then says why it stopped and offers to carry on from that
+step (*Carry on*), or to *Start again*; it does until a tour is next given, or
+Fritz quits. One stopped on its last step has nothing left to carry on, and one
+stopped on its first is given from its start. At *functional* motion he doesn't move: each step shows its
 caption, his bubble and his face. He says his lines aloud where his voice
 is installed, unless *He speaks his lines* is unticked (`tour.spoken` in
 `settings.json`, also the panel's sound toggle). The first run's last step

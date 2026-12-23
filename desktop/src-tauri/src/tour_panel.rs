@@ -138,6 +138,12 @@ pub fn queue<'a>(effects: impl IntoIterator<Item = &'a Effect>) -> bool {
 
 /// Carry out what is queued, on the main thread, posted.
 pub fn carry_later(app: &AppHandle) {
+    once_carried(app, || {});
+}
+
+/// `then`, on the main thread, posted, once all that is queued by then has
+/// been carried out: Settings, put away as a tour begins, is out of the way.
+pub fn once_carried(app: &AppHandle, then: impl FnOnce() + Send + 'static) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let h = app.clone();
@@ -147,6 +153,7 @@ pub fn carry_later(app: &AppHandle) {
                 if !effects.is_empty() {
                     carry_on(&effects, &keyboard::Desk::of(&h), &Live { app: &h }, &BACK_TO);
                 }
+                then();
             });
         });
     });
@@ -513,10 +520,11 @@ mod tests {
         let at = src.find("pub fn on_window_event(").unwrap();
         let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
         assert!(body.contains("WindowEvent::CloseRequested { api, .. } => {\n            api.prevent_close();\n            crate::tour_host::stop(app, Stop::Panel);"), "{body}");
-        let at = src.find("pub fn carry_later(").unwrap();
+        assert!(src.contains("pub fn carry_later(app: &AppHandle) {\n    once_carried(app, || {});\n}"));
+        let at = src.find("pub fn once_carried(").unwrap();
         let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
         assert!(body.contains("tauri::async_runtime::spawn(async move {"), "posted, never inline: {body}");
-        assert!(body.contains("carry_on(&effects, &keyboard::Desk::of(&h), &Live { app: &h }, &BACK_TO);"), "{body}");
+        assert!(body.contains("carry_on(&effects, &keyboard::Desk::of(&h), &Live { app: &h }, &BACK_TO);\n                }\n                then();"), "{body}");
     }
 
     #[test]

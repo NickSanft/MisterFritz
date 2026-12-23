@@ -379,6 +379,18 @@ Add a still-able progress line, a "Paused" tag, key hints on the buttons, and
 clickable dots. Give Moods a caption. Shorten Up close (24 s of silence).
 *Decision:* plan 20's "the person's business ends the tour at once" holds: the
 offer comes after.
+*As built, first half (2026-12-22):* the offer. The shell keeps the step the tour
+was on and why it stopped, and tells Settings before it is brought back; *Give a
+tour*'s row says both, its button becomes *Carry on* (the same button, so the
+focus it comes back with is on it, and the reason is read out with it), and
+*Start again* is beside it. It goes when a tour is next given, and isn't kept
+once he quits. There is none after the last step, nor from the first, which only
+says why. Settings isn't opened for it, nor scrolled to it. A tour can now begin
+in the middle, so the study looks which cards are on show only once Settings is
+out of the way, the hop waits until he has come into view, and one given while he
+is being hidden after the last has him back for it. The panel's half
+(why a step can't run, the progress line, *Paused*, the key hints, the dots,
+Moods' caption, Up close's length) is still to come.
 
 **R31 ✔ Updates: notes in the app, a real progress bar, "when I quit"** (M,
 medium). *What's new* opens the browser, progress is a sentence with no Cancel,

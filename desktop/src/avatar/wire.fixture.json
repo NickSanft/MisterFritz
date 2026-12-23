@@ -39,6 +39,7 @@
     "tourStay": "tour:stay",
     "tourStatus": "tour:status",
     "tourSound": "tour:sound",
+    "tourLeft": "tour:left",
     "widgetSeen": "widget:seen",
     "widgetGone": "widget:gone",
     "widgetStates": "widget:states",
@@ -271,6 +272,13 @@
       "clock",
       "desk"
     ]
+  },
+  "tourLeftSample": {
+    "seq": 9,
+    "left": {
+      "why": "pushToTalk",
+      "step": 7
+    }
   },
   "tourPanelSample": {
     "seq": 4,
@@ -820,6 +828,12 @@
     },
     "tourStart": {
       "name": "tour_start",
+      "args": [
+        "carryOn"
+      ]
+    },
+    "tourLeft": {
+      "name": "tour_left",
       "args": []
     },
     "tourStepDone": {

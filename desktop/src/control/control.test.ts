@@ -7,11 +7,11 @@ import {
   AUTOSTART_STATES, BRAIN_HOST_EVENT, BRAIN_HOST_STATES, CMD, COMPANION_STATUS_EVENT, CONTROL_SECTION_EVENT, HEARING_STATUS_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
   SETTINGS_EVENT, UPDATE_STAGES, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, args, parseAutostart, parseBrainHost, parseCardStates, parseCardWords, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound, parseHotkeysTyped,
   parseLayoutView, parseHearingStatus, parseModelInfo, parseOpening, parseSpot, ANCHORS, parseSettings, parseUpdateStatus, parseVoiceStatus, type HookStatus, type ModelInfo,
-  type VoiceStatus,
+  type VoiceStatus, TOUR_LEFT_EVENT, parseTourLeft,
 } from "./api";
 import {
   AUTOSTART_DOES, CLICKS_DESC, HOOK_REFUSED, HOTKEY_DOES, PTT_MUTED_LINE, autostartLine, bytesLine, clicksAlert, connectionLines, hookLine, hostLines, hotkeyLine, identityLine, megabytes,
-  hearingLine, modelLines, onScreenForTour, onThisPc, orPress, SPOKEN_LABEL, standing, TOUR_ASK, TOUR_LATER, updateLine, voiceLine,
+  hearingLine, modelLines, onScreenForTour, onThisPc, orPress, SPOKEN_LABEL, standing, TOUR_ASK, TOUR_DESC, TOUR_LATER, TOUR_STOPPED, tourRow, updateLine, voiceLine,
   STUDY_ABOUT, STUDY_CHOICE, STUDY_DESC, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_OFF_DESC, STUDY_ON,
 } from "./view";
 import { winNamed } from "../shared/keys";
@@ -59,7 +59,9 @@ describe("the control window's wire", () => {
     expect(Object.keys(args.setSetting("avatar.lookatCursor", false))).toEqual(c.setSetting.args);
     expect(CMD.setParked).toBe(c.setParked.name);
     expect(CMD.tourStart).toBe(c.tourStart.name);
-    expect(c.tourStart.args).toEqual([]);
+    expect(Object.keys(args.startTour(true))).toEqual(c.tourStart.args);
+    expect(CMD.tourLeft).toBe(c.tourLeft.name);
+    expect(c.tourLeft.args).toEqual([]);
     expect(Object.keys(args.setParked(true))).toEqual(c.setParked.args);
     expect(CMD.avatarStatus).toBe(c.status.name);
     expect(CMD.avatarModel).toBe(c.avatarModel.name);
@@ -78,6 +80,26 @@ describe("the control window's wire", () => {
     expect(SETTINGS_EVENT).toBe(fixture.events.settings);
     expect(RELOAD_EVENT).toBe(fixture.events.reload);
     expect(LOADED_EVENT).toBe(fixture.events.loaded);
+    expect(TOUR_LEFT_EVENT).toBe(fixture.events.tourLeft);
+  });
+
+  /** Where the last tour stopped (plan 22, R30): a step there is more
+   * after, and a reason that cuts a tour short. */
+  it("reads where a tour stopped strictly", () => {
+    const sample = fixture.tourLeftSample;
+    expect(parseTourLeft(sample)).toEqual(sample);
+    expect(parseTourLeft({ seq: 0, left: null })).toEqual({ seq: 0, left: null });
+    const last = fixture.tourPanelSample.steps - 1;
+    const at = (left: unknown) => parseTourLeft({ seq: 3, left });
+    expect(at({ why: "reminder", step: 0 })).not.toBeNull();
+    expect(at({ why: "reminder", step: last - 1 })).not.toBeNull();
+    for (const bad of [undefined, [], "reminder", {}, { why: "reminder" }, { step: 3 }, { why: "bored", step: 3 }, { why: "reminder", step: last },
+      { why: "reminder", step: -1 }, { why: "reminder", step: 1.5 }, { why: "reminder", step: "3" }, { why: "finished", step: 3 }, { why: "quit", step: 3 }]) {
+      expect(at(bad), JSON.stringify(bad)).toBeNull();
+    }
+    for (const bad of [null, [], "x", { left: null }, { seq: -1, left: null }, { seq: "1", left: null }, { seq: 1.5, left: null }]) expect(parseTourLeft(bad), JSON.stringify(bad)).toBeNull();
+    // Every reason that cuts one short has its words.
+    expect(Object.keys(TOUR_STOPPED).sort()).toEqual(fixture.tourStops.filter((s) => s !== "finished" && s !== "quit").sort());
   });
 
   /** The avatar's page says what it loaded, by the command the shell has. */
@@ -821,6 +843,47 @@ describe("what the control window says", () => {
     const big = modelLines({ ...info, bytes: 300 * 1024 * 1024, tooBig: true, changed: true });
     expect(big.title).toBe("Your model is too large to load");
     expect(big.detail).toBe(`${info.path} is 300.0 MB, more than he can load.`);
+  });
+});
+
+describe("what Give a tour's row says (plan 22, R30)", () => {
+  const study = fixture.tourLeftSample.left.step;
+
+  it("is what a tour is, or what one waits for", () => {
+    expect(tourRow(null, null)).toEqual({ desc: TOUR_DESC, carryOn: null });
+    expect(tourRow(null, "Show him first.")).toEqual({ desc: "Show him first.", carryOn: null });
+  });
+
+  it("says why the last one stopped, and offers to carry on from its step", () => {
+    expect(tourRow({ why: "reminder", step: study }, null)).toEqual({
+      desc: "The tour stopped for a reminder. Carry on from The study?",
+      carryOn: "The study",
+    });
+    // Stopped so he could be arranged: that comes first.
+    expect(tourRow({ why: "arrange", step: study }, "Press Esc first: you're arranging him.")).toEqual({
+      desc: "The tour stopped so you could arrange him. Press Esc first: you're arranging him.",
+      carryOn: "The study",
+    });
+    // On its first step there is nothing to carry on: it is given anew.
+    expect(tourRow({ why: "turn", step: 0 }, null)).toEqual({ desc: `The tour stopped so he could answer you. ${TOUR_DESC}`, carryOn: null });
+  });
+
+  /** Only what is known: a key stops it as it is pressed, whether or not he
+   * can listen or the prompt opens, and the lock screen stops it as a
+   * fullscreen app does. Only Stop is the person stopping it. */
+  it("says each reason as the shell has it", () => {
+    expect(TOUR_STOPPED).toEqual({
+      panel: "You stopped the tour.",
+      turn: "The tour stopped so he could answer you.",
+      reminder: "The tour stopped for a reminder.",
+      pushToTalk: "The tour stopped as you pressed push-to-talk.",
+      summon: "The tour stopped as you pressed Ask Fritz's key.",
+      park: "The tour stopped as you hid him.",
+      hide: "The tour stopped as you hid him.",
+      arrange: "The tour stopped so you could arrange him.",
+      fullscreen: "The tour stopped for a fullscreen app or the lock screen.",
+      window: "The tour stopped as his window closed.",
+    });
   });
 });
 

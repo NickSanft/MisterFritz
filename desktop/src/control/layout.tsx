@@ -72,13 +72,16 @@ const OnRow = createContext<{ title: string; desc(): string }>();
 export function Act(
   props: Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "type" | "disabled" | "aria-disabled" | "aria-describedby" | "onClick"> & {
     can?: boolean;
+    /** Its row's line says something new to whoever comes to it: read out
+     * with it though it can be pressed. */
+    reads?: boolean;
     onClick(e: MouseEvent & { currentTarget: HTMLButtonElement }): void;
   },
 ): JSX.Element {
-  const [own, rest] = splitProps(props, ["can", "onClick"]);
+  const [own, rest] = splitProps(props, ["can", "reads", "onClick"]);
   const row = useContext(OnRow);
   const waits = () => own.can === false;
-  const says = () => [rest["aria-label"] ? "" : row?.title, waits() && !rest.title ? row?.desc() : ""].filter(Boolean).join(" ");
+  const says = () => [rest["aria-label"] ? "" : row?.title, (waits() && !rest.title) || own.reads ? row?.desc() : ""].filter(Boolean).join(" ");
   return (
     <button
       {...rest}

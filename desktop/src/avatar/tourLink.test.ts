@@ -145,7 +145,10 @@ describe("his page, as main.ts carries the tour out", () => {
   });
 
   it("stops it for a question or a reminder, in the shell too, and cuts his line", () => {
-    expect(of("function stopTour(", "\n}\n")).toContain("if (!tour.active && !tourLeaving) return;\n  leaveOff(true);\n  void sendTourStop(instance, why);");
+    expect(of("function stopTour(", "\n}\n")).toContain("if (tour.active || tourLeaving) leaveOff(true);\n");
+    // In the shell though its first step has yet to come here.
+    expect(of("function stopTour(", "\n}\n")).toMatch(/\n  void sendTourStop\(instance, why\);$/);
+    expect(of("function stopTour(", "\n}\n")).not.toContain("return");
     expect(of("function leaveOff(", "\n}\n")).toContain("tour.halt();\n  if (cut && touring(turn.turnId)) speech.stop();");
     expect(of("function ask(", "\n}\n")).toContain("speech.stop();\n  stopTour(\"turn\");");
     expect(tick).toContain("if (due) {\n    stopTour(\"reminder\");\n    apply({ kind: \"reminder\", ...due });\n  }");

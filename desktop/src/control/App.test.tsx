@@ -348,7 +348,7 @@ describe("the control window", () => {
     await waitFor(() => expect(waits(button())).toBe(false));
     fireEvent.click(button());
     await waitFor(() => expect(asked("tour_start")).toHaveLength(1));
-    expect(asked("tour_start")[0].args).toEqual({});
+    expect(asked("tour_start")[0].args).toEqual({ carryOn: false });
     answers.tour_start = () => {
       throw "Fritz is being arranged: lock him in place first.";
     };
@@ -361,6 +361,153 @@ describe("the control window", () => {
       await waitFor(() => expect(waits(button()), s).toBe(!on));
       expect(rowOf(view, "Give a tour").querySelector(".row-desc"), s).toHaveTextContent(on ? TOUR_DESC : /^(Press Esc|Show him) first/);
     }
+  });
+
+  /** Plan 22, R30: a tour that stopped. */
+  describe("offering to carry on with a tour that stopped", () => {
+    const { seq, left: at } = fixture.tourLeftSample;
+    const OFFER = "Carry on from The study";
+    const desc = (view: ReturnType<typeof render>) => rowOf(view, "Give a tour").querySelector(".row-desc")!;
+    beforeEach(() => {
+      answers.tour_start = () => null;
+      answers.avatar_status = () => ON_SCREEN;
+    });
+
+    it("says why, and goes on from there with the button the focus is on", async () => {
+      const view = render(() => <App />);
+      const button = await waitFor(() => {
+        const b = view.getByRole("button", { name: "Give a tour" });
+        expect(waits(b)).toBe(false);
+        return b;
+      });
+      expect(view.queryByRole("button", { name: /^Start again/ })).toBeNull();
+      button.focus();
+      fireEvent.click(button);
+      emit("tour:left", { seq, left: { ...at, why: "reminder" } });
+      expect(desc(view)).toHaveTextContent("The tour stopped for a reminder. Carry on from The study?");
+      // The same button, still with the focus, says it all as it is come to.
+      const on = view.getByRole("button", { name: OFFER });
+      expect(on).toBe(button);
+      expect(on).toHaveTextContent("Carry on");
+      expect(document.activeElement).toBe(on);
+      expect(on).toHaveAccessibleDescription("The tour stopped for a reminder. Carry on from The study?");
+      fireEvent.click(on);
+      await waitFor(() => expect(asked("tour_start").map((c) => c.args)).toEqual([{ carryOn: false }, { carryOn: true }]));
+      // Given again: nothing is left of it.
+      emit("tour:left", { seq: seq + 1, left: null });
+      expect(view.getByRole("button", { name: "Give a tour" })).toBe(button);
+      expect(button).not.toHaveAttribute("aria-describedby");
+      expect(desc(view)).toHaveTextContent(TOUR_DESC);
+      expect(view.queryByRole("button", { name: /^Start again/ })).toBeNull();
+    });
+
+    it("starts again too, the focus left on the button that stays", async () => {
+      answers.tour_left = () => ({ seq, left: at });
+      const view = render(() => <App />);
+      const again = await waitFor(() => view.getByRole("button", { name: "Start again" }));
+      await waitFor(() => expect(waits(again)).toBe(false));
+      expect(again).toHaveAccessibleDescription("Give a tour");
+      again.focus();
+      fireEvent.click(again);
+      await waitFor(() => expect(asked("tour_start").map((c) => c.args)).toEqual([{ carryOn: false }]));
+      const stays = view.getByRole("button", { name: OFFER });
+      expect(document.activeElement).toBe(stays);
+      // Given, and the button that was pressed goes with the offer.
+      await new Promise((r) => setTimeout(r, 0));
+      emit("tour:left", { seq: seq + 1, left: null });
+      expect(view.queryByRole("button", { name: "Start again" })).toBeNull();
+      expect(document.activeElement).toBe(stays);
+      expect(stays).toHaveTextContent("Give a tour");
+    });
+
+    it("has the focus back on Start again when it is refused, so pressing it again starts again", async () => {
+      answers.tour_left = () => ({ seq, left: at });
+      answers.tour_start = () => {
+        throw "Fritz is at a card just now.";
+      };
+      const view = render(() => <App />);
+      const again = await waitFor(() => view.getByRole("button", { name: "Start again" }));
+      await waitFor(() => expect(waits(again)).toBe(false));
+      again.focus();
+      fireEvent.click(again);
+      await waitFor(() => expect(saidOn(view, "Give a tour")).toBe("Couldn't give a tour: Fritz is at a card just now."));
+      expect(document.activeElement).toBe(again);
+      // Gone elsewhere meanwhile, it is left there.
+      fireEvent.click(again);
+      const hide = view.getByRole("button", { name: "Hide" });
+      hide.focus();
+      await waitFor(() => expect(asked("tour_start")).toHaveLength(2));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(document.activeElement).toBe(hide);
+      expect(asked("tour_start").map((c) => c.args)).toEqual([{ carryOn: false }, { carryOn: false }]);
+    });
+
+    it("no longer says why one was refused, once the tour that was on has stopped", async () => {
+      answers.tour_start = () => {
+        throw "A tour is on already.";
+      };
+      const view = render(() => <App />);
+      const give = await waitFor(() => view.getByRole("button", { name: "Give a tour" }));
+      await waitFor(() => expect(waits(give)).toBe(false));
+      fireEvent.click(give);
+      await waitFor(() => expect(saidOn(view, "Give a tour")).toBe("Couldn't give a tour: A tour is on already."));
+      emit("tour:left", "nonsense");
+      expect(saidOn(view, "Give a tour")).not.toBeNull();
+      emit("tour:left", { seq, left: at });
+      expect(saidOn(view, "Give a tour")).toBeNull();
+      // One that ended by itself leaves nothing to carry on, but is over.
+      emit("tour:left", { seq: seq + 1, left: null });
+      fireEvent.click(view.getByRole("button", { name: "Give a tour" }));
+      await waitFor(() => expect(saidOn(view, "Give a tour")).not.toBeNull());
+      emit("tour:left", { seq: seq + 2, left: null });
+      expect(saidOn(view, "Give a tour")).toBeNull();
+    });
+
+    it("keeps the newest it has heard, whichever came last", async () => {
+      let answer!: (v: unknown) => void;
+      answers.tour_left = () => new Promise((r) => (answer = r));
+      const view = render(() => <App />);
+      await waitFor(() => expect(asked("tour_left").length).toBeGreaterThan(0));
+      emit("tour:left", { seq: 12, left: { why: "hide", step: 4 } });
+      answer({ seq: 11, left: null });
+      await new Promise((r) => setTimeout(r, 0));
+      expect(desc(view)).toHaveTextContent("The tour stopped as you hid him.");
+      emit("tour:left", { seq: 10, left: null });
+      emit("tour:left", { seq: 13, left: { why: "bored", step: 4 } });
+      expect(desc(view)).toHaveTextContent("The tour stopped as you hid him.");
+      emit("tour:left", { seq: 13, left: null });
+      expect(desc(view)).not.toHaveTextContent("The tour stopped");
+    });
+
+    it("waits while he is arranged, both buttons, saying why it stopped too", async () => {
+      answers.avatar_status = () => fixture.statusSamples.arranging;
+      answers.tour_left = () => ({ seq, left: { why: "arrange", step: 7 } });
+      const view = render(() => <App />);
+      await waitFor(() => expect(desc(view)).toHaveTextContent("The tour stopped so you could arrange him. Press Esc first: you're arranging him."));
+      for (const name of [OFFER, "Start again"]) {
+        const b = view.getByRole("button", { name });
+        expect(waits(b), name).toBe(true);
+        fireEvent.click(b);
+      }
+      expect(asked("tour_start")).toEqual([]);
+    });
+
+    it("gives it from its start when it stopped on its first step, and says what was refused", async () => {
+      answers.tour_left = () => ({ seq, left: { why: "fullscreen", step: 0 } });
+      const view = render(() => <App />);
+      await waitFor(() => expect(desc(view)).toHaveTextContent(`The tour stopped for a fullscreen app or the lock screen. ${TOUR_DESC}`));
+      expect(view.queryByRole("button", { name: "Start again" })).toBeNull();
+      const give = view.getByRole("button", { name: "Give a tour" });
+      await waitFor(() => expect(waits(give)).toBe(false));
+      fireEvent.click(give);
+      await waitFor(() => expect(asked("tour_start").map((c) => c.args)).toEqual([{ carryOn: false }]));
+      answers.tour_start = () => {
+        throw "Fritz has stepped aside for a fullscreen app.";
+      };
+      emit("tour:left", { seq: seq + 2, left: at });
+      fireEvent.click(view.getByRole("button", { name: OFFER }));
+      await waitFor(() => expect(saidOn(view, "Give a tour")).toBe("Couldn't carry on the tour: Fritz has stepped aside for a fullscreen app."));
+    });
   });
 
   it("says a refused Start with Windows on its row, the switch as it was", async () => {

@@ -28,6 +28,9 @@
 //!   wins), and its buttons and keys step it ([`press`]). Its sound toggle
 //!   keeps `tour.spoken`, which each step's [`StepPayload`] carries; off,
 //!   his page stops the line he is saying ([`SOUND_EVENT`]).
+//! - **Carried on** (plan 22, R30): where the last one stopped, and why, is
+//!   told Settings alone ([`LEFT_EVENT`], numbered as the panel's status
+//!   is), before it is brought back, so its row offers to carry on.
 //! - **The study** (T4; study.rs): each step is handed the cards it rings that are on
 //!   show on the primary monitor's scene, by the hop's own test, so none
 //!   another window covers (none with the scene off, so it falls back); his page says which it rings as it goes
@@ -50,7 +53,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::overlay_machine::{Mode, OverlayStatus, PhaseName, HOTKEY_ARRANGE, OVERLAY_LABEL};
-use crate::tour::{self, Effect, Input, Phase, Stop, TourCore};
+use crate::tour::{self, Effect, Input, Left, Phase, Stop, TourCore};
 
 /// His page performs a step. Payload: [`StepPayload`].
 pub const STEP_EVENT: &str = "tour:step";
@@ -70,6 +73,9 @@ pub const STAY_EVENT: &str = "tour:stay";
 pub const PANEL_EVENT: &str = "tour:status";
 /// To his page: the panel's sound toggle, on or off (off stops his line).
 pub const SOUND_EVENT: &str = "tour:sound";
+/// To Settings: where the last tour stopped, as that changes and as each
+/// ends. Payload: [`LeftStatus`].
+pub const LEFT_EVENT: &str = "tour:left";
 
 /// How long his page has to vanish him before he is parked anyway.
 pub const GONE_WITHIN: Duration = Duration::from_secs(3);
@@ -123,6 +129,19 @@ pub struct PanelStatus {
     /// Which of his other places are on, as the tour began; none when
     /// that isn't Fritz's to know.
     pub places_on: Option<Vec<&'static str>>,
+}
+
+/// Where the last tour stopped, and why, for Settings: none with nothing to
+/// carry on. `seq` is the tour's count as it stood, so the newest wins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct LeftStatus {
+    pub seq: u64,
+    pub left: Option<Left>,
+}
+
+/// As the tour `core` has it, its lock held.
+fn left_of(core: &TourCore) -> LeftStatus {
+    LeftStatus { seq: SEQ.load(Ordering::SeqCst), left: core.left() }
 }
 
 fn panel_of(s: tour::TourStatus, seq: u64, spoken: bool, places_on: Option<Vec<&'static str>>) -> PanelStatus {
@@ -238,6 +257,11 @@ fn core() -> &'static Mutex<TourCore> {
 static SHOWING: AtomicBool = AtomicBool::new(false);
 /// Which ending a deadline is for: each `HideHim` bumps it.
 static ENDING: AtomicU64 = AtomicU64::new(0);
+/// Held while a tour is given, from reading whether he is hidden to its
+/// first step, and while he is hidden after one: each finds the other done or
+/// not begun, so a tour given as he goes never runs with him out of sight.
+/// What is done under it posts to the main thread, and never waits for it.
+static GIVING: Mutex<()> = Mutex::new(());
 /// The panel's status count, grown under the tour's lock.
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -247,19 +271,22 @@ pub fn showing_him() -> bool {
     SHOWING.load(Ordering::SeqCst)
 }
 
-/// Give a tour, from Settings.
-pub fn start(app: &AppHandle) -> Result<(), String> {
-    let s = crate::overlay_windows::status(app);
-    let hidden = may_start(&s, crate::overlay_windows::stood_aside(app)).map_err(str::to_owned)?;
+/// Give a tour, from Settings: from its start, or from where the last one
+/// stopped.
+pub fn start(app: &AppHandle, carry_on: bool) -> Result<(), String> {
     let settings_open = app
         .get_webview_window(crate::CONTROL_LABEL)
         .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(true));
     // Read only for a tour about to begin, never under the tour's lock.
-    if lock().phase() == Phase::Idle {
+    if matches!(lock().phase(), Phase::Idle | Phase::Ending) {
         *places() = places_now();
     }
+    let _giving = GIVING.lock().unwrap_or_else(PoisonError::into_inner);
+    let s = crate::overlay_windows::status(app);
+    let hidden = may_start(&s, crate::overlay_windows::stood_aside(app)).map_err(str::to_owned)?;
     crate::tips::settled();
-    if !step(app, Input::Start { hidden, settings_open }) {
+    let input = if carry_on { Input::CarryOn { hidden, settings_open } } else { Input::Start { hidden, settings_open } };
+    if !step(app, input) {
         return Err(ON_ALREADY.to_owned());
     }
     Ok(())
@@ -273,6 +300,7 @@ pub fn stop(app: &AppHandle, why: Stop) {
 /// His page has vanished him at the tour's end (or `GONE_WITHIN` is up):
 /// parked as the person had him, then the tour is over.
 pub fn gone(app: &AppHandle) {
+    let _giving = GIVING.lock().unwrap_or_else(PoisonError::into_inner);
     if lock().phase() != Phase::Ending {
         return;
     }
@@ -294,9 +322,9 @@ fn lock() -> std::sync::MutexGuard<'static, TourCore> {
 /// Step the tour, and carry out what it says, the lock let go first (an
 /// effect may step it again). Whether anything was to be done.
 pub fn step(app: &AppHandle, input: Input) -> bool {
-    let (effects, panel, queued) = {
+    let (effects, panel, left, queued) = {
         let mut core = lock();
-        let before = core.status();
+        let (before, was, was_on) = (core.status(), core.left(), core.is_on());
         let out = core.step(input);
         // Quitting keeps what it was: the state file is saved after it, and
         // his window closing as he quits is no tour's business.
@@ -309,8 +337,18 @@ pub fn step(app: &AppHandle, input: Input) -> bool {
         let queued = crate::tour_panel::queue(&out);
         let changed = !out.is_empty() || core.status() != before;
         let panel = changed.then(|| numbered(core.status(), crate::settings::get().tour.spoken));
-        (out, panel, queued)
+        // Numbered as the panel's is: it changes only as that does. Told as a
+        // tour ends though there is nothing left of it, so Settings knows
+        // none is on now.
+        let left = (core.left() != was || (was_on && !core.is_on())).then(|| left_of(&core));
+        (out, panel, left, queued)
     };
+    // Before Settings is brought back: its row has it as it shows.
+    if let Some(l) = left {
+        if let Err(e) = app.emit_to(crate::CONTROL_LABEL, LEFT_EVENT, l) {
+            tracing::warn!(error = %e, "the tour couldn't tell Settings where it stopped");
+        }
+    }
     if queued {
         crate::tour_panel::carry_later(app);
     }
@@ -328,6 +366,11 @@ pub fn step(app: &AppHandle, input: Input) -> bool {
 pub fn panel_status() -> PanelStatus {
     let core = lock();
     panel_of(core.status(), SEQ.load(Ordering::SeqCst), crate::settings::get().tour.spoken, places().clone())
+}
+
+/// Where the last tour stopped, for Settings as it asks.
+pub fn left_status() -> LeftStatus {
+    left_of(&lock())
 }
 
 /// A press of the panel's: `what` is one of `press_input`'s names.
@@ -393,9 +436,24 @@ fn carry(app: &AppHandle, effect: Effect) {
         Effect::Perform { step, turn, paused } => {
             let id = tour::steps().get(step).map_or("?", |s| s.id.as_str());
             tracing::info!(step, id, "the tour: a step begins");
-            let s = crate::settings::get();
-            let cards = tour::steps().get(step).map(|s| crate::study::shown(app, &s.cards)).unwrap_or_default();
-            emit(app, STEP_EVENT, StepPayload { step, turn, paused, spoken: s.tour.spoken, keys: keys_of(&s.hotkeys), cards });
+            match tour::steps().get(step).filter(|s| !s.cards.is_empty()) {
+                None => perform(app, step, turn, paused, Vec::new()),
+                // Which of its cards are on show is looked at once the
+                // panel's part is done: a tour carried on from here has only
+                // just put Settings away, and it lies over them till then.
+                // The tour may have moved on, or been held, meanwhile. (On
+                // the main thread, so what it emits after goes out after.)
+                Some(spec) => {
+                    let h = app.clone();
+                    crate::tour_panel::once_carried(app, move || {
+                        let cards = crate::study::shown(&h, &spec.cards);
+                        let held = lock().in_hand(turn);
+                        if let Some(paused) = held {
+                            perform(&h, step, turn, paused, cards);
+                        }
+                    });
+                }
+            }
         }
         Effect::Spotlight(card) => crate::study::ring(app, card),
         Effect::Pause => emit(app, PAUSE_EVENT, ()),
@@ -407,6 +465,12 @@ fn carry(app: &AppHandle, effect: Effect) {
         // Queued for the panel as the tour stepped (`tour_panel::queue`).
         Effect::OpenPanel | Effect::ClosePanel | Effect::HideSettings | Effect::RestoreSettings | Effect::GrowPanel(_) => {}
     }
+}
+
+/// Step `step` handed to his page, with the cards it is to ring.
+fn perform(app: &AppHandle, step: usize, turn: u32, paused: bool, cards: Vec<String>) {
+    let s = crate::settings::get();
+    emit(app, STEP_EVENT, StepPayload { step, turn, paused, spoken: s.tour.spoken, keys: keys_of(&s.hotkeys), cards });
 }
 
 fn emit<P: Serialize + Clone>(app: &AppHandle, event: &str, payload: P) {
@@ -454,6 +518,7 @@ mod tests {
             ("tourStay", STAY_EVENT),
             ("tourStatus", PANEL_EVENT),
             ("tourSound", SOUND_EVENT),
+            ("tourLeft", LEFT_EVENT),
         ] {
             assert_eq!(e[key], name, "{key}");
         }
@@ -468,6 +533,9 @@ mod tests {
         let step = StepPayload { step: 7, turn: 5, paused: true, spoken: true, keys, cards: vec!["clock".into(), "desk".into()] };
         assert_eq!(serde_json::to_value(&step).unwrap(), f["tourStepSample"]);
         assert_eq!(serde_json::to_value(HaltPayload { why: Stop::PushToTalk }).unwrap(), json!({"why": "pushToTalk"}));
+        let left = |left| serde_json::to_value(LeftStatus { seq: 9, left }).unwrap();
+        assert_eq!(left(Some(Left { why: Stop::PushToTalk, step: 7 })), f["tourLeftSample"]);
+        assert_eq!(left(None), json!({"seq": 9, "left": null}));
     }
 
     #[test]
@@ -499,12 +567,18 @@ mod tests {
             &src[at..at + src[at..].find("\n}\n").unwrap()]
         };
         let step = body("pub fn step(");
-        let locked = &step[step.find("let mut core = lock();").unwrap()..step.find("(out, panel, queued)").unwrap()];
+        let locked = &step[step.find("let mut core = lock();").unwrap()..step.find("(out, panel, left, queued)").unwrap()];
         assert!(locked.contains("let queued = crate::tour_panel::queue(&out);"), "{step}");
         // Told whenever it changed: a step, or what the step shows.
-        assert!(locked.contains("let before = core.status();\n        let out = core.step(input);"), "{step}");
+        assert!(locked.contains("let (before, was, was_on) = (core.status(), core.left(), core.is_on());\n        let out = core.step(input);"), "{step}");
         assert!(locked.contains("let changed = !out.is_empty() || core.status() != before;\n        let panel = changed.then(|| numbered(core.status(), crate::settings::get().tour.spoken));"), "{step}");
-        let after = &step[step.find("(out, panel, queued)").unwrap()..];
+        // Where it stopped: numbered after the panel's, and told Settings
+        // alone, before it is brought back.
+        let numbered = locked.find("let panel = changed").unwrap();
+        assert!(locked.find("let left = (core.left() != was || (was_on && !core.is_on())).then(|| left_of(&core));").unwrap() > numbered, "{step}");
+        let after = &step[step.find("(out, panel, left, queued)").unwrap()..];
+        let told = after.find("if let Err(e) = app.emit_to(crate::CONTROL_LABEL, LEFT_EVENT, l) {").unwrap();
+        assert!(told < after.find("carry_later(app)").unwrap(), "{step}");
         assert!(after.contains("if queued {\n        crate::tour_panel::carry_later(app);\n    }"), "{step}");
         assert!(after.find("carry(app, e);").unwrap() < after.find("tell_panel(app, &p);").unwrap(), "told once carried");
         assert_eq!(step.matches("settings::get()").count(), 1, "the sound read once, under the lock: {step}");
@@ -512,7 +586,32 @@ mod tests {
         assert!(asked.contains("let core = lock();\n    panel_of(core.status(), SEQ.load(Ordering::SeqCst), crate::settings::get().tour.spoken, places().clone())"), "{asked}");
         assert!(body("fn numbered(").contains("panel_of(s, SEQ.fetch_add(1, Ordering::SeqCst) + 1, spoken, places().clone())"));
         let carry = body("fn carry(");
-        assert!(carry.contains("let cards = tour::steps().get(step).map(|s| crate::study::shown(app, &s.cards)).unwrap_or_default();\n            emit(app, STEP_EVENT, StepPayload { step, turn, paused, spoken: s.tour.spoken, keys: keys_of(&s.hotkeys), cards });"), "{carry}");
+        // A step with cards looks at them once Settings is out of the way,
+        // and is handed over only while it is still the one on.
+        assert!(carry.contains("match tour::steps().get(step).filter(|s| !s.cards.is_empty()) {\n                None => perform(app, step, turn, paused, Vec::new()),"), "{carry}");
+        assert!(carry.contains(concat!(
+            "crate::tour_panel::once_carried(app, move || {\n",
+            "                        let cards = crate::study::shown(&h, &spec.cards);\n",
+            "                        let held = lock().in_hand(turn);\n",
+            "                        if let Some(paused) = held {\n",
+            "                            perform(&h, step, turn, paused, cards);",
+        )), "{carry}");
+        assert_eq!(src.matches("study::shown(").count(), 1, "looked at nowhere sooner");
+        assert!(body("fn perform(").contains("let s = crate::settings::get();\n    emit(app, STEP_EVENT, StepPayload { step, turn, paused, spoken: s.tour.spoken, keys: keys_of(&s.hotkeys), cards });"));
+        // A tour given as he goes: whether he is hidden is read, and the
+        // tour begun, with his going over or not begun. What waits for the
+        // main thread or reads files comes before.
+        let held = "    let _giving = GIVING.lock().unwrap_or_else(PoisonError::into_inner);\n    ";
+        assert!(body("pub fn gone(").contains(&format!("{{\n{held}if lock().phase() != Phase::Ending {{")));
+        let given = body("pub fn start(");
+        let at = given.find(&format!("{held}let s = crate::overlay_windows::status(app);\n")).unwrap_or_else(|| panic!("{given}"));
+        for before in ["is_visible()", "is_minimized()", "places_now()"] {
+            assert!(given.find(before).unwrap() < at, "{before}: {given}");
+        }
+        assert!(given.find("if !step(app, input)").unwrap() > at, "{given}");
+        // Where it stopped, numbered as the tour stands.
+        assert!(body("fn left_of(").contains("LeftStatus { seq: SEQ.load(Ordering::SeqCst), left: core.left() }"));
+        assert!(body("pub fn left_status(").contains("left_of(&lock())"));
         // Each card rung where it is now, on the primary's scene.
         assert!(carry.contains("Effect::Spotlight(card) => crate::study::ring(app, card),"), "{carry}");
         let sound = body("pub fn sound_set(");
@@ -552,7 +651,7 @@ mod tests {
         assert!(now.contains("if !crate::settings::get().brain.hosted {\n        return None;\n    }"), "{now}");
         let start = &src[src.find("pub fn start(").unwrap()..];
         let start = &start[..start.find("\n}\n").unwrap()];
-        assert!(start.contains("if lock().phase() == Phase::Idle {\n        *places() = places_now();\n    }\n    crate::tips::settled();\n    if !step(app, Input::Start { hidden, settings_open }) {"), "{start}");
+        assert!(start.contains("if matches!(lock().phase(), Phase::Idle | Phase::Ending) {\n        *places() = places_now();\n    }\n    let _giving = GIVING.lock().unwrap_or_else(PoisonError::into_inner);\n    let s = crate::overlay_windows::status(app);\n    let hidden = may_start(&s, crate::overlay_windows::stood_aside(app)).map_err(str::to_owned)?;\n    crate::tips::settled();\n    let input = if carry_on { Input::CarryOn { hidden, settings_open } } else { Input::Start { hidden, settings_open } };\n    if !step(app, input) {"), "{start}");
     }
 
     /// The panel hears the card rung and the fallback as the tour has them.

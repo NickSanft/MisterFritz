@@ -582,11 +582,19 @@ async fn avatar_placed(app: AppHandle, webview: tauri::Webview, instance: u32, c
 }
 
 /// Give a tour (plan 20): Settings › Fritz's row, and the first run's
-/// *Show me* once he is on screen.
+/// *Show me* once he is on screen. `carry_on`, from where the last one
+/// stopped (plan 22, R30).
 #[tauri::command]
-async fn tour_start(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
+async fn tour_start(app: AppHandle, webview: tauri::Webview, carry_on: bool) -> Result<(), String> {
     from_the_control(webview.label())?;
-    tour_host::start(&app)
+    tour_host::start(&app, carry_on)
+}
+
+/// Where the last tour stopped, and why, for the row that offers it.
+#[tauri::command]
+async fn tour_left(webview: tauri::Webview) -> Result<tour_host::LeftStatus, String> {
+    from_the_control(webview.label())?;
+    Ok(tour_host::left_status())
 }
 
 /// His figure is shown in Settings › Model and in the tour's Up close.
@@ -2842,6 +2850,7 @@ pub fn run() {
             avatar_placed,
             avatar_renderer,
             tour_start,
+            tour_left,
             tour_status,
             tour_press,
             tour_sound,
@@ -3243,8 +3252,8 @@ mod tests {
         assert_eq!(events["updateStatus"], crate::updates::STATUS_EVENT);
         assert_eq!(events["controlSection"], super::CONTROL_SECTION_EVENT);
         assert_eq!(events["saidKept"], crate::said::KEPT_EVENT);
-        // The tour's nine: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 52, "an event with no Rust half: {events:?}");
+        // The tour's ten: `tour_host::tests::the_names_are_his_pages`.
+        assert_eq!(events.len(), 53, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -3352,7 +3361,7 @@ mod tests {
         let at = src.find("async fn tour_start(").unwrap();
         let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
         assert_eq!(body.lines().count(), 3, "{body}");
-        assert!(body.contains("    from_the_control(webview.label())?;\n    tour_host::start(&app)"), "{body}");
+        assert!(body.contains("    from_the_control(webview.label())?;\n    tour_host::start(&app, carry_on)"), "{body}");
     }
 
     /// The show at start goes through the wait, never straight to the
@@ -4178,6 +4187,7 @@ mod tests {
             ("avatar_placed", "from_the_avatar"),
             ("avatar_renderer", "from_the_avatar"),
             ("tour_start", "from_the_control"),
+            ("tour_left", "from_the_control"),
             ("tour_status", "from_the_tour"),
             ("tour_press", "from_the_tour"),
             ("tour_sound", "from_the_tour"),
