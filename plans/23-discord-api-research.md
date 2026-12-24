@@ -677,6 +677,34 @@ in a server only if R12's live check shows their text arrives, and otherwise
 through R23's menu, which needs no intent. *Decisions:* plan 12's rule on
 third-party text; answer 6 settles how.
 
+> **Built 2026-12-23** (`discord_reading._read_replied`, and `ask_stuff`'s
+> `answering`). Where it differs from the text:
+> - *Whether another's words come* isn't in Discord's docs: they say that a
+>   message's content is kept back unless it mentions the app, and nothing of
+>   one that is replied to. So it is built for both. With its words it is
+>   quoted, by answer 6's rule. Without them he says beneath his answer that
+>   Discord doesn't show him it, and points to R23's menu.
+> - *What is of their own conversation isn't quoted by that rule*, which is for
+>   other people's words: his messages in a direct message, his answers to them
+>   in a server, and what they wrote to him. It would have taken the relay, the
+>   workspace and his memory from "yes, tell Ann", said as a reply. He is given
+>   it as what they mean, and the turn is as any other. One with a link whose
+>   preview Discord makes as a bot's message is (a post on X, whole) is quoted
+>   by the rule all the same: that text is a stranger's.
+> - Whom an answer of his in a server was for is known from the last thousand,
+>   until he is started anew (`discord_turns.answered`). One he can't tell is
+>   quoted by the rule.
+> - *Guild Wars 2:* the message may be an old answer from their account. If it is
+>   found in the conversation as one (`mister_fritz._placed`), the turn is as
+>   if it were in view, and its reply is marked for one. If it isn't found at
+>   all, the reply isn't shown where that account is closed to him, and nothing
+>   is remembered from the turn, for whoever has a key: not by itself, nor in
+>   the summary, nor by *save_memory* or a desk note, which refuse. A reminder
+>   doesn't: "remind me of this tomorrow" is what one replies.
+> - One with a Guild Wars 2 key in it he leaves unread, and says so; what they
+>   say of it he answers.
+> - Not tried on Discord, nor with the real model.
+
 ### F. Less data, fewer setup steps
 
 **R12 ✔ Run with no privileged intent** (M, live check first). Without Message
@@ -715,7 +743,7 @@ mention-free threads (R35).
 > - **For R25:** what is replied to came with its words when it was his. A reply
 >   to somebody else's that didn't mention him brought neither. One that does
 >   mention him wasn't among what was sent: whether it brings the other's words
->   is still R25's to try.
+>   is still R25's to try (built for both; not tried).
 > - **Not tried:** a relay reply, and *Block this sender*, which need a second
 >   person. The first is a DM in reply to him, as tried; the second is an
 >   interaction, which no intent touches.

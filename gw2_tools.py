@@ -163,6 +163,13 @@ def in_this_turn(config) -> bool:
     return getattr(flags, "gw2_ran", False) is True or getattr(flags, "gw2_in_view", False) is True
 
 
+def perhaps_in_this_turn(config) -> bool:
+    """Whether what this turn is a reply to may be an answer of one, for all
+    that can be told (turn_flags.gw2_perhaps). Nothing is remembered of it
+    then, nor noted. The other tools are as ever: most such messages aren't."""
+    return getattr(_flags(config), "gw2_perhaps", False) is True
+
+
 def _capped(text: str, most: int | None = None) -> str:
     """`text` in `most` characters (MAX_CHARS): cut, when too long, after its
     last whole line or "; "-joined part that fits, never part way through

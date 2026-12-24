@@ -2270,6 +2270,94 @@ class TestHistoryFollowsTheGate(_ExecutorCase):
         _, _, out = self.offered(messages=[HumanMessage(content="are they?", id="h1")], turn_flags=flags, **_DM)
         self.assertEqual(out["messages"][0].additional_kwargs.keys(), {"ts", "quoted"})
 
+    HIS = "[Written by you on 20 December 2026:]\n"
+
+    def answered(self, answering, messages=None, **metadata):
+        """A turn that is a reply to that message: its flags, and its reply's marks."""
+        mister_fritz._AGENT_CACHE.clear()
+        flags = mister_fritz._TurnFlags()
+        flags.answering = answering
+        _, agent, out = self.offered(messages=messages or self.thread(), turn_flags=flags, **metadata)
+        for line in answering.splitlines():
+            self.assertIn(f"> {line}\n", self.shown(agent))
+        return flags, out["messages"][0].additional_kwargs.keys() - {"ts"}
+
+    def test_a_reply_to_an_answer_of_their_account(self):
+        """However old, it is in view again, and what he says after it is one."""
+        self.save()
+        long = "You hold 12 gems, 40 laurels and some 900 spirit shards, sir, by the last count of them."
+        for mark in ("gw2", "gw2_seen", "quoted_gw2"):
+            for text, quoted in (("You hold 12 gems, sir.", "You hold **12** gems, sir."), (long, long[:60] + "\n\n-# And a line beneath")):
+                with self.subTest(mark=mark, text=text):
+                    old = [HumanMessage(content="how many", id="h1"), _gw2_reply(text, mark=mark, id="a1"), *self.thread()[4:6] * 3,
+                           HumanMessage(content="is that enough?", id="h9")]
+                    flags, marks = self.answered(self.HIS + quoted, old, **_DM)
+                    self.assertEqual((flags.gw2_in_view, flags.gw2_perhaps, marks), (True, False, {"gw2"}))
+
+    def test_a_reply_to_another_of_the_conversation(self):
+        self.save()
+        old = [*self.thread()[:2], *self.thread()[4:]]
+        theirs = self.HIS.replace("you", "the user")
+        for quoted in (self.HIS + "Rain, sir.", self.HIS + "noon", theirs + "what's the weather",
+                       theirs + "Look!\n\n[It has a picture.]", theirs + "How many gems?"):      # which is no answer, wherever it is
+            flags, marks = self.answered(quoted, old, **_DM)
+            self.assertEqual((flags.gw2_in_view, flags.gw2_perhaps, marks), (False, False, set()), quoted)
+
+    def test_a_message_that_is_no_reply_places_none(self):
+        self.save()
+        old = [HumanMessage(content="well?", id="h1"), _gw2_reply("…", id="a1"), *self.thread()[4:6] * 3, HumanMessage(content="hello", id="h9")]
+        flags, marks = self.answered("", old, **_DM)
+        self.assertEqual((flags.gw2_in_view, flags.gw2_perhaps, marks), (False, False, set()))
+
+    def test_a_question_above_an_answer_does_not_place_it(self):
+        """/ask puts one there, and a question has no mark."""
+        self.save()
+        asked = "how many gems do I have left, and is that enough for two?"
+        old = [HumanMessage(content=asked, id="h1"), _gw2_reply("You hold 12 gems, sir.", id="a1"), *self.thread()[4:6] * 3,
+               HumanMessage(content="and for three?", id="h9")]
+        flags, marks = self.answered(f"{self.HIS}> {asked}\nYou hold 12 gems, sir.", old, **_DM)
+        self.assertEqual((flags.gw2_perhaps, marks), (True, {"quoted_gw2"}))
+
+    def test_a_reply_to_one_shown_to_a_channel(self):
+        """/gw2, shared: quoted to him, as he knows no more of it. What he says
+        of it is for that channel, and not for the next."""
+        def marks(quoted):
+            mister_fritz._AGENT_CACHE.clear()
+            flags = mister_fritz._TurnFlags()
+            flags.quoted = quoted
+            return self.offered(messages=[HumanMessage(content="is that enough?", id="h1")], turn_flags=flags,
+                                **_GUILD)[2]["messages"][0].additional_kwargs.keys() - {"ts"}
+
+        his, anns = self.HIS + "Your wallet: 1,234 gold", '[Written by "Ann" on 20 December 2026:]\nI hold 1,234 gold'
+        self.assertEqual(marks(his), {"quoted"}, "they have no key")
+        self.save()
+        self.assertEqual((marks(his), marks(anns)), ({"quoted", "quoted_gw2"}, {"quoted"}))
+        with patch.object(mister_fritz.fritz_utils, "GW2_ENABLED", False):
+            self.assertEqual(marks(his), {"quoted"})
+        with patch.object(mister_fritz.gw2_store, "status", side_effect=OSError), self.assertLogs("mister_fritz", "WARNING"):
+            self.assertEqual(marks(his), {"quoted", "quoted_gw2"}, "for all he can tell")
+
+    def test_the_summary_leaves_out_what_may_be_one(self):
+        """It goes into what he remembers of them, wherever they ask."""
+        said = [*self.thread()[:2], HumanMessage(content="is that enough?", id="h2"),
+                _gw2_reply("Your 12 gems will do.", mark="quoted_gw2", id="a2")]
+        with patch.object(mister_fritz, "_summarize_and_profile") as summed, patch.object(mister_fritz, "SUMMARIZE_ASYNC", False):
+            mister_fritz.summarize_conversation({"messages": said}, {"metadata": {"user_id": "discord-1"}})
+        self.assertEqual([m.id for m in summed.call_args.args[0]], [m.id for m in said[:2]])
+
+    def test_a_reply_to_one_he_cannot_place(self):
+        """A summary has taken it, or it was never in the conversation: it may
+        be of their account, wherever that is open."""
+        old = [*self.thread()[:2], *self.thread()[4:]]
+        for quoted in ("You hold 12 gems, sir.", "Rain", "hello", "It rains, sir, and will go on raining until six.", "..."):
+            with self.subTest(quoted=quoted):
+                self.assertEqual(self.answered(self.HIS + quoted, old, **_DM)[1], set(), "they have no key")
+        self.save()
+        for quoted in ("You hold 12 gems, sir.", "Rain", "hello", "It rains, sir, and will go on raining until six.", "..."):
+            with self.subTest(quoted=quoted):
+                flags, marks = self.answered(self.HIS + quoted, old, **_DM)
+                self.assertEqual((flags.gw2_in_view, flags.gw2_perhaps, marks), (False, True, {"quoted_gw2"}))
+
     def test_nor_is_one_without_a_key_any_more(self):
         _, agent, _ = self.offered(messages=self.thread(), **_DM)
         self.assertNotIn("gems", self.shown(agent))
@@ -2761,6 +2849,10 @@ class TestNothingCarriedOutOfIt(unittest.TestCase):
                 flags = mister_fritz._TurnFlags()
                 setattr(flags, name, True)
                 self.assertEqual(save("Has 12 gems.", flags), agent_tools.GW2_NO_MEMORY)
+            add.assert_not_called()
+            flags = mister_fritz._TurnFlags()
+            flags.gw2_perhaps = True
+            self.assertEqual(save("Has 12 gems.", flags), agent_tools.GW2_PERHAPS_NO_MEMORY)
             add.assert_not_called()
             self.assertEqual(save("Likes tea.", mister_fritz._TurnFlags()), "Memory saved.")
             add.assert_called_once_with("discord-1", "fact_likes_tea.", "Likes tea.")

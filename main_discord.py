@@ -120,6 +120,8 @@ class StreamingMessageHandler:
         # His answer is whole, or isn't wanted any more: nothing under way is
         # shown after that.
         self.closed = False
+        # The messages his whole answer is in.
+        self.sent: list[int] = []
 
     def _compose(self, body: str) -> str:
         """Render the status line plus the streamed body, tail-windowed to fit.
@@ -259,10 +261,11 @@ class StreamingMessageHandler:
                                "to the channel instead", type(e).__name__)
                 self.gave_up = True
                 self.message = await channel.send(chunks[0], **self.in_reply, **self.quiet_send)
+            self.sent.append(self.message.id)
             for chunk in chunks[1:]:
-                await channel.send(chunk, **self.quiet_send)
+                self.sent.append((await channel.send(chunk, **self.quiet_send)).id)
             if files:
-                await channel.send(files=files)
+                self.sent.append((await channel.send(files=files)).id)
         except _DISCORD_AWAY as e:
             logger.warning("Error in final update: %s: %s", type(e).__name__, e)
 
@@ -795,15 +798,16 @@ async def _answer(ctx, turn: discord_turns.Turn, user_id: str, author: str) -> N
 
     read = discord_reading.Reading()
     try:
-        if ctx.attachments or forwarded:
+        replied = discord_reading.replied_to(ctx)
+        if ctx.attachments or forwarded or getattr(replied, "attachments", None):
             logger.info("Processing %d attachment(s) and %d forwarded message(s) for %s",
                         len(ctx.attachments), len(forwarded), request_id)
             # Fetched and listened to before anything is said: a long voice
             # note was met with silence until then.
             async with _typing(ctx.channel):
-                await discord_reading.read(read, ctx, forwarded, user_id, speech_to_text)
+                await discord_reading.read(read, ctx, forwarded, client.user, user_id, speech_to_text)
         else:
-            await discord_reading.read(read, ctx, forwarded, user_id, speech_to_text)
+            await discord_reading.read(read, ctx, forwarded, client.user, user_id, speech_to_text)
         aloud = await _answer_to(read, ctx, turn, user_id, author, request_id)
     finally:
         # However it went, Discord gone or he himself stopped: what somebody
@@ -836,7 +840,7 @@ async def _answer_to(read: discord_reading.Reading, ctx, turn: discord_turns.Tur
 
     # Spoken to, he answers aloud as well: a voice note alone, not one that
     # came with typed words or a picture, nor one of somebody else's.
-    source = MessageSource.DISCORD_TEXT_AND_IMAGE if read.images else MessageSource.DISCORD_TEXT
+    source = MessageSource.DISCORD_TEXT_AND_IMAGE if len(read.images) > read.earlier else MessageSource.DISCORD_TEXT
     speaker = _speaker_for(ctx) if read.spoken else None
     if speaker:
         source = MessageSource.DISCORD_VOICE_NOTE
@@ -900,6 +904,8 @@ async def _write(streaming_handler: StreamingMessageHandler, read: discord_readi
             cancel_event=turn.cancel,
             about="\n".join([*about, *read.about()]),
             quoted=read.quoted,
+            answering=read.answering,
+            earlier_images=read.earlier,
         )
         METRICS.record_latency("ask_stuff", time.time() - start_time)
     except Exception as e:
@@ -948,6 +954,8 @@ async def _write(streaming_handler: StreamingMessageHandler, read: discord_readi
 
     # final_update owns chunking now; this used to duplicate that logic.
     await streaming_handler.final_update(original_response, files, ping)
+    for message_id in streaming_handler.sent:
+        discord_turns.answered(message_id, turn.asker)
     return own_words if aloud else None
 
 

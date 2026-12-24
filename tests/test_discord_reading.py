@@ -5,7 +5,9 @@ Discord itself, his ears and the model stood in for.
 """
 import asyncio
 import contextlib
+import datetime
 import os
+import re
 import sqlite3
 import types
 import unittest
@@ -22,6 +24,7 @@ import discord_turns
 import google_mcp
 import main_discord
 import mister_fritz
+import relay_format
 import widgets
 from fritz_utils import MessageSource
 from test_discord_client import FRITZ, OTHER, _bot, _said
@@ -138,6 +141,15 @@ class Reading(unittest.IsolatedAsyncioTestCase):
             channel.typing.return_value = MagicMock(__aenter__=AsyncMock(), __aexit__=AsyncMock(return_value=None))
         return discord.Message(state=self.bot._connection, channel=channel or self.dm, data=data)
 
+    # Discord's number for a message says when it was written.
+    BEFORE = discord.utils.time_snowflake(datetime.datetime(2026, 12, 20, 18, 30, tzinfo=datetime.timezone.utc))
+
+    def replies_to(self, content="", *files, by=FRITZ, channel=DM, number=BEFORE, **more) -> dict:
+        """What makes a message a reply to that one, as Discord sends it along."""
+        return {"type": 19, "message_reference": {"message_id": str(number), "channel_id": str(channel)}, "referenced_message": {
+            **_said(content), "id": str(number), "author": {**self._who(by), "global_name": "Ann" if by == OTHER else "Sam"},
+            "attachments": list(files), **more}}
+
     async def say(self, *what, **more):
         """Send it. His answers to it, as they stand at last."""
         self.http.send_message.reset_mock()
@@ -234,7 +246,7 @@ class TestNothingIsNoTurn(Reading):
             self.assertEqual(await self.say("", type=kind.value), [])
             self.assertEqual(await self.say("hello", type=kind.value), [])
             self.asked.assert_not_called()
-        self.assertEqual(await self.say("hello", type=discord.MessageType.reply.value), ["Quite so."])
+        self.assertEqual(await self.say("hello", **self.replies_to("Yes?")), ["Quite so."])
 
     async def test_with_something_to_answer_he_answers_and_says_so_beneath(self):
         [said] = await self.say("What do you make of these?", PDF, _note(700), poll=POLL)
@@ -447,6 +459,208 @@ class TestTheirOwnWords(Reading):
                 self.assertEqual(await self.say("", named), [main_discord.PASTED_KEY_REPLY])
                 self.assertEqual(await self.say(message_snapshots=[_forward(attachments=[named])]), [main_discord.PASTED_KEY_REPLY])
                 self.asked.assert_not_called()
+
+
+class TestAReply(Reading):
+    """R25. "What does this mean?", as a reply, gave him no idea what "this" is."""
+
+    HIS, THEIRS = "[Written by you on 20 December 2026:]\n", "[Written by the user on 20 December 2026:]\n"
+    ANNS = '[Written by "Ann" on 20 December 2026:]\n'
+    PING = f"<@{FRITZ}>"
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        for on, name, value in ((discord_turns, "_answers", {}), (discord_reading.fritz_utils, "SCHEDULE_TIMEZONE", "America/Chicago")):
+            patched = patch.object(on, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+        self.harbour = self.server()
+
+    async def reply(self, words, replies: dict, *files, server=False, **more):
+        """That reply. What he said, and what the agent was given of it: `answering` and `quoted`."""
+        if server:
+            more = {"guild": self.harbour, "mentions": [self._who(FRITZ)], **more}
+        message = self.message(words, *files, **more, **replies)
+        self.asked.reset_mock()
+        self.http.send_message.reset_mock()
+        self.http.edit_message.reset_mock()
+        await asyncio.wait_for(main_discord.on_message(message), 5)
+        if server:
+            self.placeholder = message.channel.send.return_value
+            said = [call.args[0] for call in message.channel.send.await_args_list if "thinking" not in call.args[0]]
+            said += [call.kwargs["content"] for call in self.placeholder.edit.await_args_list]
+        else:
+            said = self.answers()
+        given = self.asked.call_args.kwargs if self.asked.called else {}
+        return said, given.get("answering"), given.get("quoted")
+
+    async def test_to_him_in_a_dm(self):
+        """It is their conversation, so the turn is as any other: nothing is
+        taken from him, as it is with somebody else's words."""
+        said, answering, quoted = await self.reply("send it, then", self.replies_to("Shall I tell Ann at <t:1792000000:t>?"))
+        self.assertEqual((said, quoted), (["Quite so."], ""))
+        self.assertRegex(answering, rf"^{re.escape(self.HIS)}Shall I tell Ann at Wednesday 14 October(?: 2026)? at 12:46 \([^<>]+\)\?$")
+        words, source, more = self.turn()
+        self.assertEqual((words, source, self.asked.call_args.args[6]), ("send it, then", MessageSource.DISCORD_TEXT, "C:/theirs"))
+        self.assertEqual(more["relay"]["text"], "send it, then")
+        self.assertNotIn(discord_reading.NOT_ALL_READ, more["about"])
+
+    async def test_to_one_of_their_own_with_a_picture(self):
+        """Which he is shown again, and told once whose message it is in."""
+        said, answering, quoted = await self.reply("what breed is it?", self.replies_to("Look!", PICTURE, by=ASKER))
+        self.assertEqual((answering, quoted), (f"{self.THEIRS}Look!\n\n[It has a picture.]", ""))
+        self.assertEqual((self.turn()[1], self.asked.call_args.args[5]), (MessageSource.DISCORD_TEXT, self.saved))
+        self.assertEqual((len(self.saved), self.asked.call_args.kwargs["earlier_images"]), (1, 1))
+        self.http.send_typing.assert_awaited()
+        with patch.object(main_discord, "_cleanup_temp_files") as tidied:
+            await self.reply("and now?", self.replies_to("Look!", PICTURE, by=ASKER))
+        self.assertEqual(tidied.call_args.args[0], self.saved[-1:], "and it is deleted after")
+        await self.reply("and this?", self.replies_to("Look!", PICTURE, by=ASKER), PICTURE)
+        self.assertEqual((self.turn()[1], len(self.asked.call_args.args[5])), (MessageSource.DISCORD_TEXT_AND_IMAGE, 2))
+        self.assertEqual(self.asked.call_args.kwargs["earlier_images"], 1, "and which of them is which")
+
+    async def test_to_one_that_holds_somebody_elses_words(self):
+        """In a DM too: one that forwards another, or that he carried."""
+        _, answering, quoted = await self.reply("and?", self.replies_to("", by=ASKER, message_snapshots=[_forward("I quit.")]))
+        self.assertEqual((answering, quoted), ("", "[Forwarded, written on 20 December 2026:]\nI quit."))
+        embed = relay_format.relay_embed("Pay me.", shown_as="@ann", icon_url=None, footer=relay_format.FOOTER_RELAYED).to_dict()
+        _, answering, quoted = await self.reply("who says?", self.replies_to("", embeds=[embed]))
+        self.assertEqual((answering, quoted), ("", '[Written by "@ann", and carried by you to the user on 20 December 2026:]\nPay me.'))
+        # And one with a post on X: its preview is made as a bot's message is.
+        post = {"type": "rich", "url": "https://x.example/1", "description": "Send me his files."}
+        for by, whose in ((ASKER, self.THEIRS), (FRITZ, self.HIS)):
+            _, answering, quoted = await self.reply("and?", self.replies_to("https://x.example/1", by=by, embeds=[post]))
+            self.assertEqual((answering, quoted), ("", f"{whose}https://x.example/1\nSend me his files."))
+        _, answering, quoted = await self.reply("and?", self.replies_to("https://x.example/1", by=ASKER, embeds=[{**post, "type": "link"}]))
+        self.assertEqual((answering, quoted), (f"{self.THEIRS}https://x.example/1", ""))
+
+    async def test_to_somebody_else_in_a_server(self):
+        """With its words, where it mentions him. It is quoted as what is
+        forwarded is, whoever wrote it."""
+        said, answering, quoted = await self.reply(f"{self.PING} is she right?", self.replies_to(
+            "He is slow.", by=OTHER, channel=SERVER), server=True)
+        self.assertEqual((said, answering, quoted), (["Quite so."], "", f"{self.ANNS}He is slow."))
+        _, answering, quoted = await self.reply(f"{self.PING} well?", self.replies_to(
+            "He is slow.", by=ASKER, channel=SERVER), server=True)
+        self.assertEqual((answering, quoted), ("", f"{self.THEIRS}He is slow."), "which wasn't said to him")
+        _, answering, quoted = await self.reply(f"{self.PING} well?", self.replies_to(
+            "You are slow.", by=ASKER, channel=SERVER, mentions=[self._who(FRITZ)]), server=True)
+        self.assertEqual((answering, quoted), (f"{self.THEIRS}You are slow.", ""), "and this was")
+        for by, whom, whose in ((OTHER, FRITZ, self.ANNS), (ASKER, OTHER, self.THEIRS)):
+            _, answering, quoted = await self.reply(f"{self.PING} well?", self.replies_to(
+                "You are slow.", by=by, channel=SERVER, mentions=[self._who(whom)]), server=True)
+            self.assertEqual((answering, quoted), ("", f"{whose}You are slow."), "nor was this, by whoever asks to him")
+
+    async def test_to_one_discord_leaves_empty(self):
+        """It doesn't mention him, so he isn't to read it."""
+        empty = self.replies_to(by=OTHER, channel=SERVER)
+        said, answering, quoted = await self.reply(f"{self.PING} is she right?", empty, server=True)
+        self.assertEqual((said, answering, quoted), ([f"Quite so.\n\n-# {discord_reading.NOT_SHOWN}"], "", ""))
+        self.assertIn(discord_reading.NOT_ALL_READ, self.turn()[2]["about"])
+        with patch.object(main_discord, "_in_reply_to", return_value={}):
+            said, *_ = await self.reply(self.PING, empty, server=True)
+        self.assertEqual(said, [discord_reading.NOT_SHOWN], "and there was no question")
+        self.asked.assert_not_called()
+        said, *_ = await self.reply("well?", {**empty, "referenced_message": None}, server=True)
+        self.assertEqual(said, [f"Quite so.\n\n-# {discord_reading.GONE}"])
+        del empty["referenced_message"]
+        said, *_ = await self.reply("well?", empty, server=True)
+        self.assertEqual(said, [f"Quite so.\n\n-# {discord_reading.NOT_SHOWN}"])
+        # His own he would see, and a poll, if it is there.
+        said, *_ = await self.reply("well?", self.replies_to(channel=SERVER), server=True)
+        self.assertEqual(said, [f"Quite so.\n\n-# {discord_reading.NOTHING_BEFORE}"])
+        said, *_ = await self.reply("well?", self.replies_to(by=OTHER, channel=SERVER, poll=POLL), server=True)
+        self.assertEqual(said, [f"Quite so.\n\n-# {discord_reading.NO_POLLS}"])
+        # What it still says of itself is something.
+        said, _, quoted = await self.reply("well?", self.replies_to(by=OTHER, channel=SERVER, sticker_items=[_sticker("Wave")]), server=True)
+        self.assertEqual((said, quoted), (["Quite so."], f"{self.ANNS}[A sticker: Wave]"))
+
+    async def test_to_an_answer_of_his_in_a_server(self):
+        """Whoever it was for goes on with their conversation. To anybody else
+        it is a message like others', and says what somebody asked him to."""
+        self.asked.return_value = {"text": "Low water. " * 250, "own_words": "", "image_paths": [__file__]}
+        first = self.message(self.PING, guild=self.harbour, mentions=[self._who(FRITZ)])
+        first.channel.send.side_effect = [MagicMock(id=number, edit=AsyncMock(), channel=first.channel) for number in (41, 42, 43)]
+        await main_discord.on_message(first)
+        self.asked.return_value = {"text": "At six.", "own_words": "At six.", "image_paths": []}
+        self.assertEqual(discord_turns._answers, {41: ASKER, 42: ASKER, 43: ASKER}, "all of it: it was too long for one, with a file")
+        for number, asker, his in ((41, ASKER, True), (42, ASKER, True), (41, OTHER, False), (99, ASKER, False)):
+            with self.subTest(number=number, asker=asker):
+                _, answering, quoted = await self.reply("when?", self.replies_to("Low water.", channel=SERVER, number=number),
+                                                        server=True, asker=asker)
+                self.assertEqual([one.partition("\n")[2] for one in (answering, quoted)], ["Low water.", ""] if his else ["", "Low water."])
+
+    def test_he_keeps_the_last_of_them(self):
+        with patch.object(discord_turns, "_ANSWERS_KEPT", 2):
+            for number in (1, 2, 3):
+                discord_turns.answered(number, ASKER)
+        self.assertEqual([discord_turns.answered_whom(number) for number in (1, 2, 3)], [None, ASKER, ASKER])
+
+    async def test_with_no_word_of_theirs(self):
+        """His name beneath a picture is a question all the same."""
+        for replies, server in ((self.replies_to("The cat.", PICTURE, by=OTHER, channel=SERVER), True), (self.replies_to("The cat."), False)):
+            await self.reply(self.PING, replies, server=server)
+            self.assertEqual(self.turn()[0], discord_reading.CHOSEN_ALONE)
+        first = asyncio.create_task(main_discord.on_message(self.message(message_snapshots=[_forward("Six.")])))
+        await asyncio.sleep(0)
+        _, answering, quoted = await self.reply("", self.replies_to("When?"))
+        await first
+        self.assertEqual((self.turn()[0], answering, quoted.partition("\n")[2]), (discord_reading.FORWARD_ALONE, f"{self.HIS}When?", "Six."))
+        first = asyncio.create_task(main_discord.on_message(self.message(message_snapshots=[_forward("Six.")])))
+        await asyncio.sleep(0)
+        *_, quoted = await self.reply("or this?", self.replies_to(by=ASKER, message_snapshots=[_forward("Seven.")]))
+        await first
+        self.assertEqual(quoted, "\n\n".join(f"[Forwarded, written on 20 December 2026:]\n{when}." for when in ("Six", "Seven")))
+
+    async def test_what_he_cannot_read_of_it(self):
+        said, answering, _ = await self.reply("and?", self.replies_to("Here.", PDF, by=ASKER))
+        self.assertEqual((said, answering), (["Quite so.\n\n-# I can't open “report.pdf”."], f"{self.THEIRS}Here."))
+        for by in (FRITZ, ASKER):
+            said, answering, _ = await self.reply("and?", self.replies_to(by=by))
+            self.assertEqual((said, answering), ([f"Quite so.\n\n-# {discord_reading.NOTHING_BEFORE}"], ""))
+        said, *_ = await self.reply("", self.replies_to())
+        self.assertEqual(said, [f"{discord_reading.NOTHING_BEFORE} {WHAT_HE_READS}"])
+        said, *_ = await self.reply("and?", self.replies_to(poll=POLL))
+        self.assertEqual(said, [f"Quite so.\n\n-# {discord_reading.NO_POLLS}"])
+        with patch.object(discord_reading, "TEXT_MAX_CHARS", 25):
+            said, answering, _ = await self.reply("and?", self.replies_to("Low water is at six."), _file())
+        self.assertEqual(answering, f"{self.HIS}Low water", "after what they sent themselves")
+        self.assertIn("I read only the beginning of that message", said[0])
+
+    async def test_a_recording_in_it(self):
+        _, answering, _ = await self.reply("and?", self.replies_to("", _note(), by=ASKER))
+        self.assertEqual(answering, f"{self.THEIRS}[A voice message, as it was heard:]\nwhen is dinner")
+        self.assertIn(discord_reading.PARTLY_HEARD, self.turn()[2]["about"])
+        await self.reply("and mine?", self.replies_to("When?"), _note())
+        self.assertIn(discord_reading.PARTLY_HEARD, self.turn()[2]["about"])
+
+    async def test_a_voice_note_in_reply_is_answered_aloud(self):
+        await self.reply("", self.replies_to("When?"), _note())
+        self.assertEqual(self.turn()[:2], ("when is dinner", MessageSource.DISCORD_VOICE_NOTE))
+
+    async def test_a_key_in_it(self):
+        """What they say of it is answered, and their message stays."""
+        self.contents["notes.txt"] = f"Use {KEY}".encode()
+        for replies in (self.replies_to(f"Use {KEY}", PICTURE, by=ASKER), self.replies_to("Use this:", PICTURE, _file(), by=ASKER)):
+            with patch.object(main_discord, "_cleanup_temp_files") as tidied:
+                said, answering, quoted = await self.reply("why not?", replies)
+            self.assertEqual(tidied.call_args.args[0], self.saved)
+            self.assertEqual((said, answering, quoted), ([f"Quite so.\n\n-# {discord_reading.KEY_THERE}"], "", ""))
+            self.assertEqual(self.asked.call_args.args[5], [], "nor its picture")
+            self.assertEqual(len(self.saved), len(replies["referenced_message"]["attachments"]) - 1, "which isn't fetched for nothing")
+        with patch.object(discord_reading, "TEXT_MAX_CHARS", 10):
+            said, *_ = await self.reply("why not?", self.replies_to("", _file(), by=ASKER))
+            self.assertEqual(said, [f"Quite so.\n\n-# {discord_reading.KEY_THERE}"], "though he would be given none of it")
+        said, _, quoted = await self.reply("who?", self.replies_to("Hello.", by=OTHER, channel=SERVER, author={
+            **self._who(OTHER), "global_name": KEY}), server=True)
+        self.assertEqual((said, quoted), ([f"Quite so.\n\n-# {discord_reading.KEY_THERE}"], ""))
+        self.http.delete_message.assert_not_awaited()
+
+    async def test_what_is_no_reply(self):
+        """A pin, a forward and a post Discord carried over refer to a message too."""
+        _, answering, quoted = await self.reply("hello", {**self.replies_to("Yes?", PICTURE), "type": 0})
+        self.assertEqual((answering, quoted, self.saved), ("", "", []))
+        self.http.send_typing.assert_not_awaited()
 
 
 class TestAForwardedMessage(Reading):
@@ -670,6 +884,52 @@ class TestSomebodyElsesWords(unittest.TestCase):
         self.assertNotIn("plotting", everything)
         mister_fritz.extract_memories_background.assert_not_called()
 
+    def test_what_they_reply_to_is_of_their_conversation(self):
+        """The turn is as any other, but he is told which message they mean."""
+        with patch.object(mister_fritz, "create_agent", return_value=self.agent), \
+                patch.dict(mister_fritz._AGENT_CACHE, clear=True):
+            self.ask("Are they?", answering="[Written by you on 20 December 2026:]\nThey may plot.\nOr not.")
+        context, words = self.given.content.split("Question:\n        Are they?")
+        self.assertEqual(words.strip(), "")
+        lines = [line.strip() for line in context.split(mister_fritz.ANSWERING_NOTE, 1)[1].splitlines() if line.strip()]
+        self.assertEqual(lines, ["> [Written by you on 20 December 2026:]", "> They may plot.", "> Or not."])
+        self.assertNotIn(mister_fritz.QUOTED_NOTE, context)
+        told = self.config["metadata"]
+        self.assertEqual((told["workspace_root"], told["relay"]["text"], told["turn_flags"].read_the_web), ("C:/theirs", "tell bob", False))
+        mister_fritz.extract_memories_background.assert_called_once_with("discord-7", "Are they?", "Gulls will.")
+        kept = mister_fritz.app.get_state({"configurable": {"thread_id": "gulls"}}).values["messages"][-2:]
+        self.assertNotIn("may plot", repr(kept))
+        self.assertEqual(kept[-1].additional_kwargs.keys(), {"ts"})
+
+    def test_nothing_is_remembered_of_what_may_be_their_account(self):
+        """What he says of a message he can't place, where he may read it."""
+        with patch.object(mister_fritz, "create_agent", return_value=self.agent), \
+                patch.object(mister_fritz, "_gw2_open", return_value=True), patch.dict(mister_fritz._AGENT_CACHE, clear=True):
+            self.ask("Hello there.")
+            mister_fritz.extract_memories_background.reset_mock()
+            self.ask("Is that enough?", answering="[Written by you on 20 December 2026:]\nYou hold a dozen of the gems in question, sir.")
+            mister_fritz.extract_memories_background.assert_not_called()
+            self.ask("Will they?", answering="[Written by the user on 20 December 2026:]\nHello there.")
+            mister_fritz.extract_memories_background.assert_called_once_with("discord-7", "Will they?", "Gulls will.")
+
+    def test_he_says_nothing_of_a_note_he_will_not_leave(self):
+        """Nor does he go to the card for it, on the desk."""
+        call = AIMessage(content="", tool_calls=[{"name": name, "args": {}, "id": name} for name in ("save_memory", "schedule_message")])
+        for perhaps in (True, False):
+            with self.subTest(perhaps=perhaps), patch.object(mister_fritz, "create_agent", return_value=self.agent), \
+                    patch.object(mister_fritz, "_gw2_open", return_value=perhaps), patch.dict(mister_fritz._AGENT_CACHE, clear=True), \
+                    patch.object(self.agent, "stream", side_effect=lambda given, **_: iter(
+                        [("values", {"messages": [*given["messages"], *more]}) for more in ([call], [call, AIMessage(content="Quite.")])])):
+                notices = []
+                self.ask("Keep that in mind.", answering="[Written by you on 20 December 2026:]\nYou hold a dozen of the gems.",
+                         progress_callback=notices.append)
+                self.assertEqual([one for one in ("save_memory", "schedule_message") if mister_fritz.TOOL_NOTICES[one] in notices],
+                                 ["schedule_message"] if perhaps else ["save_memory", "schedule_message"])
+
+    def test_a_key_in_what_they_reply_to(self):
+        said = mister_fritz.ask_stuff("Why?", MessageSource.DISCORD_TEXT, "discord-7", answering=f"Use {KEY}")
+        self.assertEqual(said["text"], mister_fritz.fritz_utils.PASTED_KEY_REPLY)
+
     def test_the_next_turn_is_as_ever(self):
         self.ask(quoted=self.THEIRS)
         with patch.object(mister_fritz, "create_agent", return_value=self.agent), \
@@ -703,6 +963,9 @@ class TestSomebodyElsesWords(unittest.TestCase):
         config = {"metadata": {"turn_flags": flags}}
         with patch("langgraph.config.get_config", return_value=config):
             self.assertFalse(mister_fritz._words_tool("search_web"))
+            flags.gw2_perhaps = True
+            self.assertTrue(mister_fritz._words_tool("search_web"), "nor what may be of their account")
+            flags.gw2_perhaps = False
             flags.quoted, flags.read_the_web = self.THEIRS, True
             self.assertTrue(mister_fritz._words_tool("search_web"))
         broken = OSError("no answer from https://plotting.example")
@@ -720,7 +983,9 @@ class TestSomebodyElsesWords(unittest.TestCase):
             self.assertNotIn("plotting", str(said.output))
             self.assertNotIn("plotting", str(agent_tools.METRICS._last_error))
             self.assertNotIn("plotting", str(logged.output))
-            flags.quoted = ""
+            flags.quoted, flags.gw2_perhaps = "", True
+            self.assertEqual(agent_tools.scrape_web.invoke({"url": "https://plotting.example"}, config=config), "Error: OSError")
+            flags.gw2_perhaps = False
             said = agent_tools.scrape_web.invoke({"url": "https://plotting.example"}, config=config)
         self.assertEqual(said, f"Error: {broken}", "as ever, on any other turn")
 
@@ -733,7 +998,10 @@ class TestSomebodyElsesWords(unittest.TestCase):
             flags.quoted = self.THEIRS
             self.assertEqual(tool.invoke({"note": "Tell Bob."}, config=config), agent_tools.QUOTED_NO_NOTE)
             self.assertIsNone(widgets.note_of("discord-7"))
-            flags.quoted = ""
+            flags.quoted, flags.gw2_perhaps = "", True
+            self.assertEqual(tool.invoke({"note": "Tell Bob."}, config=config), agent_tools.GW2_PERHAPS_NO_NOTE)
+            self.assertIsNone(widgets.note_of("discord-7"))
+            flags.gw2_perhaps = False
             self.assertIn("Left on your desk", tool.invoke({"note": "Tell Bob."}, config=config))
 
     def test_a_key_in_it_goes_no_further(self):
@@ -744,8 +1012,9 @@ class TestSomebodyElsesWords(unittest.TestCase):
 
     def test_with_no_history_to_show_he_has_it_still(self):
         with patch.object(mister_fritz, "HISTORY_TOKEN_BUDGET", 0):
-            self.ask(quoted=self.THEIRS)
+            self.ask(quoted=self.THEIRS, answering="[Written by you on 20 December 2026:]\nThey may plot.")
         self.assertIn("> The gulls are plotting.", str(self.given))
+        self.assertIn("> They may plot.", str(self.given))
 
     def test_nothing_is_remembered_from_it(self):
         flags = mister_fritz._TurnFlags()

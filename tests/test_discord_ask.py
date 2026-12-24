@@ -286,6 +286,7 @@ class TestAFileWithIt(AskCase):
         self.assertIn("as it was heard:]\nwhen is high water", self.turns[0]["words"])
         self.assertIn(discord_reading.PARTLY_HEARD, self.turns[0]["about"])
         await self.ask(file=self.file("sea.png", "image/png"))
+        self.assertEqual(self.turns[0]["earlier_images"], 0, "it is no reply")
         self.assertEqual((self.turns[0]["source"], self.turns[0]["images"]),
                          (MessageSource.DISCORD_TEXT_AND_IMAGE, [self.saved[-1]]))
         self.assertEqual(self.tidied, [[self.saved[-1]]], "and it is deleted after")

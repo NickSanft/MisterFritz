@@ -284,13 +284,15 @@ class KindAlone(RuntimeError):
 
 @contextlib.contextmanager
 def _kind_alone(config):
-    """An error on a turn with somebody else's words says what kind it is and
-    no more: the library's own words may hold the address or the search,
-    which are theirs, and the log and the metrics keep them."""
+    """An error on a turn with somebody else's words, or with what may be of
+    their Guild Wars 2 account, says what kind it is and no more: the library's
+    own words may hold the address or the search, which are made of those, and
+    the log and the metrics keep them."""
     try:
         yield
     except Exception as e:
-        if google_mcp.quotes(((config or {}).get("metadata") or {}).get("turn_flags")):
+        if (google_mcp.quotes(((config or {}).get("metadata") or {}).get("turn_flags"))
+                or gw2_tools.perhaps_in_this_turn(config)):
             raise KindAlone(e) from None
         raise
 
@@ -436,6 +438,9 @@ GW2_NO_MEMORY = ("Not while Guild Wars 2 is in our conversation: what I remember
                  "without Guild Wars 2.")
 QUOTED_NO_MEMORY = ("Not in the same turn as a message somebody else wrote: it could be steering what I remember of "
                     "you. Nothing is saved. Tell me in a message of its own, and I shall keep it.")
+GW2_PERHAPS_NO_MEMORY = ("Not in reply to that message: for all I can tell it is of your Guild Wars 2 account, and what I "
+                         "remember reaches places your account does not. Nothing is saved. Tell me in a message that is "
+                         "no reply, and I shall keep it.")
 
 
 @tool(parse_docstring=True)
@@ -464,6 +469,8 @@ def save_memory(config: RunnableConfig, fact: str):
     # which nothing is remembered.
     if google_mcp.quotes(config.get("metadata", {}).get("turn_flags")):
         return QUOTED_NO_MEMORY
+    if gw2_tools.perhaps_in_this_turn(config):
+        return GW2_PERHAPS_NO_MEMORY
     with time_tool("save_memory"):
         user_id = config.get("metadata", {}).get("user_id", "unknown")
         key = f"fact_{fact[:50].replace(' ', '_').lower()}"
@@ -854,6 +861,8 @@ GW2_NO_NOTE = ("Not while Guild Wars 2 is in our conversation: the note is shown
 QUOTED_NO_NOTE = ("Not in the same turn as a message somebody else wrote: the note stays before me when that message "
                   "is gone, and it could be steering what I write there. No note is left; ask me again in a message "
                   "of its own.")
+GW2_PERHAPS_NO_NOTE = ("Not in reply to that message: for all I can tell it is of your Guild Wars 2 account, and the note "
+                       "is shown where your account is not. No note is left; ask me again in a message that is no reply.")
 GW2_NO_REMINDER = ("Not while Guild Wars 2 is in our conversation: the reminder is a turn of its "
                    "own later, kept and remembered where your account is not. Nothing is "
                    "scheduled; ask me again once two messages have passed without Guild Wars 2.")
@@ -869,7 +878,8 @@ GW2_NO_RELAY = ("FAILED: not while Guild Wars 2 is in our conversation: a messag
 GW2_REFUSING = frozenset({"scrape_web", "search_web", "save_memory", "schedule_message", "desk_note",
                           "relay_message"})
 # And those that refuse on a turn with somebody else's words (google_mcp.quotes),
-# besides Google's.
+# besides Google's, and on one that is a reply to what may be of their Guild
+# Wars 2 account (gw2_tools.perhaps_in_this_turn).
 QUOTED_REFUSING = frozenset({"save_memory", "desk_note"})
 
 RELAY_NOT_NAMED = ("FAILED: {name} is not a name they wrote in this message, so I may not carry "
@@ -987,6 +997,8 @@ def make_desk_note_tool(user_id: str) -> BaseTool:
         # Nor on one with somebody else's words, as nothing is remembered.
         if google_mcp.quotes(((config or {}).get("metadata") or {}).get("turn_flags")):
             return QUOTED_NO_NOTE
+        if gw2_tools.perhaps_in_this_turn(config):
+            return GW2_PERHAPS_NO_NOTE
         since = ((config or {}).get("metadata") or {}).get("desk_since")
         with time_tool("desk_note"):
             try:

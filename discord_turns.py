@@ -52,6 +52,21 @@ class Turn:
 # By the messages that asked, and by the one he answers in.
 _turns: dict[int, Turn] = {}
 
+# Whom his last answers were for, by message. In a channel nothing on a
+# message of his says so. Kept until he is started anew.
+_ANSWERS_KEPT = 1000
+_answers: dict[int, int] = {}
+
+
+def answered(message_id: int, asker: int) -> None:
+    _answers[message_id] = asker
+    if len(_answers) > _ANSWERS_KEPT:
+        del _answers[next(iter(_answers))]
+
+
+def answered_whom(message_id: int) -> int | None:
+    return _answers.get(message_id)
+
 
 @contextlib.contextmanager
 def taking(asked: int, asker: int):

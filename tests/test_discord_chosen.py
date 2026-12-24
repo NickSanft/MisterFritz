@@ -217,6 +217,7 @@ class TestTheTurn(ChosenCase):
         self.assertEqual(turn["quoted"].split("\n", 1)[1], "\n\n".join([
             f"{AS_READ}\nTides\nMind the rocks.\nHigh: Noon", "[The recording note.ogg, as it was heard:]\nwhen is high water",
             "[The file tides.txt:]\nLow water at six.", "[A sticker: Wave]", "[It has a picture.]"]))
+        self.assertEqual(turn["earlier_images"], 0)
         self.assertEqual((turn["words"], turn["source"], turn["images"]), ("and?", MessageSource.DISCORD_TEXT, [self.saved[-1]]),
                          "he is told that a picture came with it, and not that they sent one")
         self.assertIn(discord_reading.PARTLY_HEARD, turn["about"])

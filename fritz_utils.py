@@ -1341,6 +1341,10 @@ GW2_SCOPES = frozenset({
     "pvp", "tradingpost", "unlocks", "wallet", "wvw",
 })
 
+# How a message of his is headed where he is given it (discord_reading), which
+# mister_fritz tells it by.
+HIS_OWN = "Written by you"
+
 # What Fritz says, on every chat path, to a message holding one, instead of
 # answering it: nothing of the message is kept, answered or passed on.
 PASTED_KEY_REPLY = (

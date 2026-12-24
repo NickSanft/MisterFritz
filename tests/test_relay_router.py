@@ -103,7 +103,7 @@ class TestAPlainDmStillReachesTheAgent(OnMessageTestCase):
     async def test_a_dm_that_is_not_a_relay_reply_reaches_ask_stuff(self):
         """The router says False for anything it does not recognise."""
         reference = MagicMock()
-        reference.message_id = 123456789
+        reference.message_id, reference.resolved = 123456789, None
         ctx = _dm("sure, 8 works", reference=reference,
                   message_type=discord.MessageType.reply)
         await main_discord.on_message(ctx)
