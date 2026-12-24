@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import logging
 import os
+import secrets
 import sys
 import threading
 import time
@@ -59,12 +60,29 @@ init_logging()
 logger = logging.getLogger(__name__)
 
 
+async def _twice(what: str, do):
+    """What `do()` awaits to, asked once more where Discord wasn't there for it.
+    Its no is one. An error of its own isn't, and discord.py tries again after
+    only some of those (no 503)."""
+    try:
+        return await do()
+    except _DISCORD_AWAY as e:
+        if isinstance(e, discord.HTTPException) and not isinstance(e, discord.DiscordServerError):
+            raise
+        logger.warning("%s didn't get through (%s): once more", what, type(e).__name__)
+    await asyncio.sleep(2)
+    return await do()
+
+
 class StreamingMessageHandler:
     """Manages incremental Discord message updates with rate limiting."""
 
     def __init__(self, message: discord.Message, loop: asyncio.AbstractEventLoop,
-                 min_update_interval: float = DISCORD_STREAM_MIN_INTERVAL, quiet_links: bool = False):
+                 min_update_interval: float = DISCORD_STREAM_MIN_INTERVAL, quiet_links: bool = False,
+                 in_reply: dict | None = None):
         self.message = message
+        # What makes a send a reply to whoever asked (_in_reply_to).
+        self.in_reply = in_reply or {}
         # Sent and edited without link previews (google_mcp.quiet_links): a
         # preview is Discord fetching a URL the reply holds. Nothing passed
         # otherwise, as before.
@@ -201,8 +219,10 @@ class StreamingMessageHandler:
             else:
                 self.is_updating = False
 
-    async def final_update(self, final_text: str, files: list = None):
+    async def final_update(self, final_text: str, files: list = None, ping: bool = False):
         """Deliver the complete reply: the placeholder gets chunk 1, the rest follow.
+        To `ping` whoever asked, where he replies to them, chunk 1 is a reply of
+        its own and the placeholder goes: Discord tells nobody of an edit.
 
         Chunking lives here rather than in on_message, which used to re-chunk
         the same text a second time with its own copy of the logic.
@@ -216,7 +236,8 @@ class StreamingMessageHandler:
         channel = self.message.channel
         try:
             try:
-                await self._last_edit(chunks[0])
+                if not (ping and self.in_reply and await self._send_anew(chunks[0])):
+                    await self._last_edit(chunks[0])
             except (discord.NotFound, discord.Forbidden) as e:
                 # The placeholder is gone — usually because somebody deleted
                 # it mid-reply. The answer still exists and the channel is
@@ -225,7 +246,7 @@ class StreamingMessageHandler:
                 logger.warning("Placeholder unusable (%s); sending the reply "
                                "to the channel instead", type(e).__name__)
                 self.gave_up = True
-                self.message = await channel.send(chunks[0], **self.quiet_send)
+                self.message = await channel.send(chunks[0], **self.in_reply, **self.quiet_send)
             for chunk in chunks[1:]:
                 await channel.send(chunk, **self.quiet_send)
             if files:
@@ -233,20 +254,30 @@ class StreamingMessageHandler:
         except _DISCORD_AWAY as e:
             logger.warning("Error in final update: %s: %s", type(e).__name__, e)
 
+    async def _send_anew(self, text: str) -> bool:
+        """Whether `text` is a reply of its own now, which pings, in the place
+        of the placeholder, which goes only then."""
+        thinking = self.message
+        # By this Discord knows one it has had, where only its answer to it was
+        # lost: it is sent once more, and there once.
+        nonce = secrets.randbits(64)
+        try:
+            self.message = await _twice("A new reply", lambda: thinking.channel.send(
+                text, nonce=nonce, mention_author=True, **self.in_reply, **self.quiet_send))
+        except _DISCORD_AWAY as e:
+            logger.warning("No new reply, so the answer goes where he was thinking: %s: %s", type(e).__name__, e)
+            return False
+        try:
+            await _twice("Taking away where he was thinking", thinking.delete)
+        except discord.NotFound:
+            pass
+        except _DISCORD_AWAY as e:
+            logger.warning("Where he was thinking couldn't be taken away: %s: %s", type(e).__name__, e)
+        return True
+
     async def _last_edit(self, text: str):
-        for again in (True, False):
-            try:
-                # Without the button that stops him: he is done.
-                await self.message.edit(content=text, view=None, **self.quiet_edit)
-                return
-            except _DISCORD_AWAY as e:
-                # Discord's no is one. An error of its own isn't, and
-                # discord.py tries again after only some of those (no 503).
-                refused = isinstance(e, discord.HTTPException) and not isinstance(e, discord.DiscordServerError)
-                if refused or not again:
-                    raise
-                logger.warning("The last edit didn't get through (%s): once more", type(e).__name__)
-                await asyncio.sleep(2)
+        # Without the button that stops him: he is done.
+        await _twice("The last edit", lambda: self.message.edit(content=text, view=None, **self.quiet_edit))
 
     async def withdraw(self):
         """Take the placeholder away, with whatever is in it."""
@@ -621,6 +652,30 @@ async def _typing(channel):
         yield
 
 
+def _may(ctx, what: str) -> bool:
+    """Whether his role lets him do `what`, by the library's name for it,
+    where `ctx` was said in a server. Not where Discord hasn't told him."""
+    me = ctx.guild.me
+    try:
+        return me is not None and getattr(ctx.channel.permissions_for(me), what)
+    except discord.ClientException:
+        return False            # a thread whose channel he doesn't know
+
+
+def _in_reply_to(ctx) -> dict:
+    """What makes a send his reply to `ctx` in a server, where several may be
+    asking him at once (plan 23, R18). It pings nobody, as nothing of his does
+    (make_client). Nothing for a DM, nor where he may not read what was said
+    before: Discord takes no reply from him there."""
+    if ctx.guild is None or not _may(ctx, "read_message_history"):
+        return {}
+    return {"reference": ctx.to_reference(fail_if_not_exists=False)}
+
+
+# After this, whoever asked may have looked away.
+_LOOKED_AWAY_S = 30.0
+
+
 def _speaker_for(ctx) -> speech.Voice | None:
     """Who says his answer to a voice note once more, as a voice message
     (plan 23, R38): his voice, or None where he only writes. In a server his
@@ -628,12 +683,8 @@ def _speaker_for(ctx) -> speech.Voice | None:
     make it with."""
     if not fritz_utils.DISCORD_VOICE_REPLIES:
         return None
-    if ctx.guild is not None:
-        try:
-            if not ctx.channel.permissions_for(ctx.guild.me).send_voice_messages:
-                return None
-        except discord.ClientException:
-            return None         # a thread whose channel he doesn't know
+    if ctx.guild is not None and not _may(ctx, "send_voice_messages"):
+        return None
     speaker = speech.voice()
     return speaker if speaker and voice_message.possible() else None
 
@@ -694,7 +745,7 @@ async def on_message(ctx):
         return
     elif not ctx.content and not _named(ctx):
         # By his role, whose mention would be among the words, had he any.
-        await channel.send(NAME_ME.format(him=client.user.mention))
+        await channel.send(NAME_ME.format(him=client.user.mention), **_in_reply_to(ctx))
         return
 
     # Recorded AFTER the early returns, not before. Above the self-check this
@@ -767,7 +818,7 @@ async def _answer_to(read: discord_reading.Reading, ctx, turn: discord_turns.Tur
             await _refuse_pasted_key(ctx, held)
         else:
             METRICS.increment("discord_nothing_to_read")
-            await ctx.channel.send(read.refusal)
+            await ctx.channel.send(read.refusal, **_in_reply_to(ctx))
         return None
 
     # Spoken to, he answers aloud as well: a voice note alone, not one that
@@ -779,9 +830,11 @@ async def _answer_to(read: discord_reading.Reading, ctx, turn: discord_turns.Tur
 
     thinking = (f"✍️ *Analyzing {len(read.images)} image(s)...*" if read.images
                 else "✍️ *Mister Fritz is thinking...*")
-    status_msg = await ctx.channel.send(thinking, view=discord_turns.stop_button(turn))
+    in_reply = _in_reply_to(ctx)
+    status_msg = await ctx.channel.send(thinking, view=discord_turns.stop_button(turn), **in_reply)
 
-    streaming_handler = StreamingMessageHandler(status_msg, loop, quiet_links=google_mcp.quiet_links(user_id))
+    streaming_handler = StreamingMessageHandler(status_msg, loop, quiet_links=google_mcp.quiet_links(user_id),
+                                                in_reply=in_reply)
     turn.shows(streaming_handler)
     if turn.withdrawn:          # as that was being sent
         await streaming_handler.withdraw()
@@ -832,6 +885,9 @@ async def _answer_to(read: discord_reading.Reading, ctx, turn: discord_turns.Tur
         return None
     turn.answered = True
 
+    # One he was told to stop, by whoever may, is no news to call anyone for.
+    ping = time.monotonic() - turn.began > _LOOKED_AWAY_S and not turn.cancel.is_set()
+
     if response_data and response_data.get("interrupted"):
         said = response_data["text"].removesuffix(INTERRUPTED_MARK.strip()).rstrip()
         original_response = f"{said}\n\n{STOPPED}" if said else STOPPED_UNSAID
@@ -861,7 +917,7 @@ async def _answer_to(read: discord_reading.Reading, ctx, turn: discord_turns.Tur
             logger.warning("Error loading image file %s: %s", image_path, e)
 
     # final_update owns chunking now; this used to duplicate that logic.
-    await streaming_handler.final_update(original_response, files)
+    await streaming_handler.final_update(original_response, files, ping)
     return (speaker, own_words, streaming_handler.message) if speaker else None
 
 
@@ -874,8 +930,8 @@ async def speech_to_text(file_path: str) -> str | None:
 # that must be changed from a crash worth trying again.
 EXIT_TOKEN_REFUSED = 3
 
-# The waits between tries to log in while Discord can't be reached: doubled
-# from the first to the longest.
+# The waits between his tries while Discord can't be reached: doubled from
+# the first to the longest.
 _LOGIN_RETRY_FIRST_S = 5.0
 _LOGIN_RETRY_LONGEST_S = 60.0
 
@@ -885,22 +941,39 @@ _LOGIN_RETRY_LONGEST_S = 60.0
 # a proxy's. Not LoginFailure, which is Discord refusing the token.
 _DISCORD_AWAY = (OSError, aiohttp.ClientError, asyncio.TimeoutError, discord.HTTPException)
 
-# relay_housekeeping's hour, kept by _log_in while there is no login.
+# relay_housekeeping's hour, kept by _Waits until he is there.
 _RELAY_PURGE_EVERY_S = 3600.0
 
 # The gateway's close code for a token it doesn't know (any more).
 _GATEWAY_TOKEN_REFUSED = 4004
 
 
+class _Waits:
+    """The waits between his tries to reach Discord. Relayed messages past
+    their days are deleted in them, at once and hourly: relay_housekeeping
+    does both only once he is there."""
+
+    def __init__(self) -> None:
+        self.next_s, self._purged = _LOGIN_RETRY_FIRST_S, None
+
+    async def next(self) -> None:
+        if self._purged is None or time.monotonic() - self._purged >= _RELAY_PURGE_EVERY_S:
+            self._purged = time.monotonic()
+            try:
+                await run_blocking(relay_store.purge_expired)
+            except Exception as e:
+                logger.error("relay: could not purge expired messages: %s", e)
+        await asyncio.sleep(self.next_s)
+        self.next_s = min(self.next_s * 2, _LOGIN_RETRY_LONGEST_S)
+
+
 async def _log_in(token: str) -> None:
     """client.login, tried until Discord answers it.
 
-    client.run gives up at the first failure here, though once logged in it
-    reconnects for ever. The desk and the web chat are served meanwhile, and
-    relayed messages past their days are deleted, at once and hourly:
-    relay_housekeeping does both only once he is logged in.
+    client.run gives up at the first failure here, though once connected it
+    reconnects for ever. The desk and the web chat are served meanwhile.
     """
-    wait, purged = _LOGIN_RETRY_FIRST_S, None
+    waits = _Waits()
     while True:
         try:
             await client.login(token)
@@ -908,19 +981,34 @@ async def _log_in(token: str) -> None:
             return
         except _DISCORD_AWAY as e:
             logger.warning("Discord can't be reached (%s: %s). Everything else is up; trying again in %d s.",
-                           type(e).__name__, str(e)[:200], wait)
+                           type(e).__name__, str(e)[:200], waits.next_s)
         # login opens a session each time and leaves the last one open.
         # Closing it closes the connector they share, so that is made anew.
         await client.http.close()
         client.http.connector = discord.utils.MISSING
-        if purged is None or time.monotonic() - purged >= _RELAY_PURGE_EVERY_S:
-            purged = time.monotonic()
-            try:
-                await run_blocking(relay_store.purge_expired)
-            except Exception as e:
-                logger.error("relay: could not purge expired messages: %s", e)
-        await asyncio.sleep(wait)
-        wait = min(wait * 2, _LOGIN_RETRY_LONGEST_S)
+        await waits.next()
+
+
+async def _connect() -> None:
+    """client.connect, begun again until he has had a connection (plan 23,
+    R15). After that it makes every next one itself, for ever; but it makes
+    each from the last, so where the first fails, as with Discord's gateway
+    down just after the login, it ends in an AttributeError of its own
+    (discord.py's issue 10520).
+    """
+    waits = _Waits()
+    while True:
+        try:
+            return await client.connect()
+        except AttributeError as e:
+            lost = e.__context__        # what it was dealing with
+            if client.ws is not None or lost is None:
+                raise
+            why = f"{type(lost).__name__}: {str(lost)[:200]}"
+            del lost                    # it holds on to that try's socket
+        logger.warning("Discord let him log in and then not connect (%s). Everything else is up; trying again in %d s.",
+                       why, waits.next_s)
+        await waits.next()
 
 
 class _Stop:
@@ -960,8 +1048,8 @@ def start_the_desks_reminders() -> None:
 
 
 def run_discord(token: str, stop: _Stop) -> int:
-    """client.run, but for its first login (_log_in) and how it ends: an exit
-    status, and words rather than a traceback for what Discord refuses.
+    """client.run, but for how it begins (_log_in, _connect) and how it ends:
+    an exit status, and words rather than a traceback for what Discord refuses.
 
     No log handler is set up for discord.py, as client.run would by default:
     its loggers would then write each record a second time, in their own
@@ -976,7 +1064,7 @@ def run_discord(token: str, stop: _Stop) -> int:
             async with client:
                 start_the_desks_reminders()
                 await _log_in(token)
-                await client.connect()
+                await _connect()
         finally:
             stop.reaches(None)
 

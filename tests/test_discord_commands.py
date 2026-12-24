@@ -1012,7 +1012,7 @@ class TestAVoiceNoteIsAnsweredAloudToo(unittest.IsolatedAsyncioTestCase):
                 self.packed.assert_called_once_with(self.samples)
                 self.sent.assert_awaited_once_with(ctx.channel, b"OggS", self.samples, self.placeholder)
                 if server:
-                    ctx.channel.permissions_for.assert_called_once_with(ctx.guild.me)
+                    ctx.channel.permissions_for.assert_called_with(ctx.guild.me)
 
     async def test_it_stands_under_the_answer_wherever_that_went(self):
         """Somebody deleted the placeholder, so the answer is a message of its

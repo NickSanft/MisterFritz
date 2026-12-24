@@ -565,6 +565,21 @@ When a turn ran longer than about 30 seconds, send the final answer as a new
 reply that pings the asker and delete the placeholder. DMs stay as they are.
 Needs R2 and the same live check as R4.
 
+> **Built 2026-12-23** (`main_discord.py`). Where it differs from the text:
+> - The half minute counts from when the message came, his looking at pictures
+>   and listening to recordings with it.
+> - The new reply goes first and the placeholder after it, each tried once more
+>   where Discord isn't there for it (the reply with the nonce it had, so that
+>   it is there once). Where Discord won't take the reply, the answer goes where
+>   he was thinking, as before. One he was told to stop stays there too, and
+>   pings nobody, whether they or an admin told him.
+> - Where his role may not *Read Message History* Discord refuses a reply, so
+>   there he sends as before.
+> - What he says instead of an answer (that he can't read it, that his own name
+>   is needed) is a reply too. What he says to a pasted key isn't: that message
+>   is mostly gone.
+> - Not tried on Discord, nor what a phone shows of it.
+
 ### E. Reading what people send
 
 **R9 ✔ Never run a turn on nothing** (S). Only `image/*` and `audio/*`
@@ -740,6 +755,15 @@ or a timeout on the websocket handshake) right after a successful login. That
 is rare, so this is low value and can wait. discord.py's master has an
 unreleased related fix (1 September 2026, reconnecting with the default URL
 during 500s), but #10520 is still open.
+
+> **Built 2026-12-23** (`main_discord.py`, `_connect`). It tries again for as
+> long as it takes, with the login's own waits (five seconds, doubled up to a
+> minute), and no bound: the desk and the web chat are served meanwhile. What
+> counts is the `AttributeError` that comes of another failure while there was
+> no connection yet, so a fault of the library's own still ends him with its
+> traceback. Tested on discord.py 2.7.1 against a gateway on this PC that
+> answers 503, and one that closes at once. The library writes a traceback of
+> its own for most such failures.
 
 ### G. Commands and forms
 

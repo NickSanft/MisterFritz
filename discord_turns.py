@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import threading
+import time
 
 import discord
 
@@ -30,6 +31,7 @@ class Turn:
 
     def __init__(self, asked: int, asker: int) -> None:
         self.asked, self.asker = {asked}, asker     # the messages it answers, and the account they are from
+        self.began = time.monotonic()
         self.cancel = threading.Event()             # ask_stuff's cancel_event
         self.withdrawn = False                      # they took their message back
         self.answered = False                       # his answer is whole, and stays

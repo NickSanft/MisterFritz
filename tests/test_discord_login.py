@@ -6,8 +6,10 @@ to a Discord of the test's own on loopback: whether discord.py can be asked
 twice is the question, and a mock would answer yes.
 """
 import asyncio
+import base64
 import contextlib
 import gc
+import hashlib
 import http.server
 import json
 import logging
@@ -23,12 +25,14 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+import weakref
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import discord
 import discord.http
+import yarl
 
 import main_discord
 
@@ -64,9 +68,35 @@ class _Api(http.server.BaseHTTPRequestHandler):
         pass
 
 
+class _Gateway(_Api):
+    """And its gateway, on the same port. Each of `server.gateway` is what a
+    try to connect there meets: an answer that lets nobody in, or the close
+    code of a connection that is made."""
+
+    protocol_version = "HTTP/1.1"
+
+    def do_GET(self):
+        if "Upgrade" not in self.headers:
+            super().do_GET()
+            return
+        what = self.server.gateway.pop(0)
+        if what < 1000:
+            self.send_error(what)
+            return
+        accept = self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+        self.send_response(101)
+        for name, value in (("Upgrade", "websocket"), ("Connection", "Upgrade"),
+                            ("Sec-WebSocket-Accept", base64.b64encode(hashlib.sha1(accept.encode()).digest()).decode())):
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(b"\x88\x02" + what.to_bytes(2, "big"))
+        self.close_connection = True
+
+
 @contextlib.contextmanager
-def _discord_on(port: int, *statuses: int):
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), _Api)
+def _discord_on(port: int, *statuses: int, gateway=()):
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), _Gateway)
+    server.gateway = list(gateway)
     server.asked, server.statuses = [], list(statuses)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -105,6 +135,7 @@ class LoginCase(unittest.TestCase):
         async def sleep(seconds, *args):
             if seconds >= main_discord._LOGIN_RETRY_FIRST_S:
                 self.waits.append(seconds)
+                self.assertLess(len(self.waits), 20, "he would try for ever")
                 if between:
                     between(len(self.waits))
                 seconds = 0
@@ -161,6 +192,81 @@ class TestDiscordIsAway(LoginCase):
         with _discord_on(self.port, *[503] * 7), self.assertLogs("main_discord", "WARNING"):
             self.run_discord(lambda tries: tries == 7 and stop.ask(), stop)
         self.assertEqual(self.waits, [5, 10, 20, 40, 60, 60, 60])
+
+
+class TestItsGatewayIsAway(LoginCase):
+    """R15 of plan 23: he is logged in, and then can't connect. The library
+    makes each connection from the last, and the first has none."""
+
+    def setUp(self):
+        super().setUp()
+        del self.client.connect             # discord.py's own, to the gateway of the test's
+        for on, name, value in ((discord.gateway.DiscordWebSocket, "DEFAULT_GATEWAY", yarl.URL(f"ws://127.0.0.1:{self.port}/")),
+                                (discord.client.ExponentialBackoff, "delay", lambda _: 0.0)):
+            p = patch.object(on, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_he_connects_once_it_is_back(self):
+        """Refused, then closed as he says hello; and then it is there, to say
+        his token was reset, which ends it as ever."""
+        with _discord_on(self.port, gateway=(503, 1001, 4004)) as api, \
+                self.assertLogs("main_discord", "WARNING") as said, self.assertLogs("discord.client", "ERROR"):
+            self.assertEqual(self.run_discord(), main_discord.EXIT_TOKEN_REFUSED)
+        self.assertEqual((self.waits, api.gateway), ([5, 10], []))
+        self.assertEqual([record.levelname for record in said.records], ["WARNING", "WARNING", "ERROR"])
+        self.assertIn("(WSServerHandshakeError: 503", said.output[0])
+        self.assertIn("(ReconnectWebSocket: ", said.output[1])
+        for line in said.output[:2]:
+            self.assertIn("let him log in and then not connect", line)
+            self.assertNotIn(TOKEN, line)
+        self.assertEqual(len([path for path, _ in api.asked if path.endswith("/users/@me")]), 1, "logged in once")
+        self.purge.assert_called_once_with()        # RELAY_RETENTION_DAYS holds here too
+        self.assertTrue(self.client.is_closed())
+
+    def test_the_tries_go_on_until_he_is_stopped(self):
+        stop = main_discord._Stop()
+        with _discord_on(self.port, gateway=[503] * 7), self.assertLogs("main_discord", "WARNING"), \
+                self.assertLogs("discord.client", "ERROR"):
+            self.assertEqual(self.run_discord(lambda tries: tries == 7 and stop.ask(), stop), 0)
+        self.assertEqual(self.waits, [5, 10, 20, 40, 60, 60, 60])
+
+    def test_a_try_that_failed_is_let_go_of(self):
+        """It holds its socket, by way of its traceback; and the next one can
+        be the last for months."""
+        class Lost(OSError):
+            pass
+        tries = []
+
+        async def connect():
+            if tries:
+                self.assertIsNone(tries[0](), "still held")
+                return
+            try:
+                lost = Lost("timed out")
+                tries.append(weakref.ref(lost))
+                raise lost
+            except OSError:
+                del lost
+                raise AttributeError("sequence")
+        self.client.connect = connect
+        with _discord_on(self.port), self.assertLogs("main_discord", "WARNING") as said:
+            self.assertEqual(self.run_discord(), 0)
+        self.assertEqual((len(tries), self.waits), (1, [5]))
+        self.assertIn("(Lost: timed out)", said.output[0])
+
+    def test_after_a_connection_it_is_a_fault(self):
+        """By then the library makes the next one itself, so this is not that."""
+        async def connect():
+            self.client.ws = MagicMock(open=False)
+            try:
+                raise OSError("connection reset")
+            except OSError:
+                raise AttributeError("sequence")
+        self.client.connect = connect
+        with _discord_on(self.port), self.assertRaises(AttributeError):
+            self.run_discord()
+        self.assertEqual(self.waits, [])
 
 
 class TestRelaysWhileDiscordIsAway(LoginCase):
@@ -223,7 +329,8 @@ class TestHowItEnds(LoginCase):
             self.assertEqual(self.run_discord(), 0)
 
     def test_anything_else_is_not_swallowed(self):
-        for error in (RuntimeError("a fault of his own"), asyncio.CancelledError(), _gateway_closed(4011)):
+        for error in (RuntimeError("a fault of his own"), AttributeError("another"), asyncio.CancelledError(),
+                      _gateway_closed(4011)):
             with self.subTest(error=type(error).__name__):
                 self.new_client()
                 self.client.connect.side_effect = error

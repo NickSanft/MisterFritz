@@ -100,7 +100,7 @@ def _message(*mentions, roles=(), guild=True, everyone=False):
     return types.SimpleNamespace(
         mentions=[types.SimpleNamespace(id=i) for i in mentions], mention_everyone=everyone,
         role_mentions=[types.SimpleNamespace(id=i) for i in roles],
-        guild=types.SimpleNamespace(self_role=his) if guild else None)
+        guild=types.SimpleNamespace(me=None, self_role=his) if guild else None)
 
 
 class TestWhoSummonsHim(unittest.TestCase):
