@@ -788,6 +788,15 @@ class TestWhereHeIs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(place(None, object()), "This is the channel in the server: others there have your answer too.")
         self.assertIn("others in it have your answer too", place(MagicMock(spec=discord.GroupChannel), None))
 
+    def test_the_place_of_an_answer_for_one(self):
+        """/ask's (R24)."""
+        guild, thread, dm = (MagicMock(spec=of) for of in (discord.Guild, discord.Thread, discord.DMChannel))
+        guild.name, thread.name, thread.parent = "The Harbour", "tides", None
+        self.assertEqual(discord_reading.place(thread, guild, alone=True),
+                         'This is the thread "tides" of the channel in the server "The Harbour", but only they see your answer: '
+                         "nobody else there has it, nor what they asked.")
+        self.assertEqual(discord_reading.place(dm, None, alone=True), discord_reading.ONLY_THEM)
+
     async def test_voice_is_told_it_too(self):
         interaction = MagicMock(channel=MagicMock(spec=discord.DMChannel), guild=None)
         cog = types.SimpleNamespace(_come=AsyncMock(), aloud=AsyncMock(side_effect=RuntimeError("enough")))

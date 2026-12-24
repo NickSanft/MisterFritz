@@ -418,6 +418,7 @@ class TestTheGuildWars2Cog(OnReadyCase):
         self.assertEqual([call.args[0] for call in self.client.add_cog.await_args_list],
                          [self.cog, self.gw2_cog])
         self.assertEqual((main_discord.FritzCommands.call_count, main_discord.GW2Commands.call_count), (1, 1))
+        self.assertIs(main_discord.FritzCommands.call_args.args[2], main_discord._answer_command, "/ask's")
         main_discord.GW2Commands.assert_called_once_with(self.client)
         self.assertIs(self.cogs["GW2Commands"], self.gw2_cog)
         self.assertEqual(self.client.tree.sync.await_count, 3)

@@ -872,6 +872,30 @@ at today's interval, overflow as followups with the same visibility.
 `channel.send`, which would be public). The 15-minute token is a hard wall for
 long tool turns. It is also the pipeline R23 and any user install reuse.
 
+> **Built 2026-12-23** (`bot_commands.py`, `main_discord._answer_command`, and
+> `_write`, the turn it shares with a message). Where it differs from the text:
+> - There is no defer: the first answer is where he is thinking, with *Stop*
+>   beneath it. Sent without link previews it stays so, which an edit can't be
+>   told. Each thing sent after it says for itself who sees it: only after a
+>   defer does the first take the defer's.
+> - What they asked stands above the answer, in one line of up to 200
+>   characters: Discord says above it only that they used the command.
+> - `[image]` is `file`: a recording or a text file as well, as with a message.
+> - In a DM nothing is for one alone: an answer that is goes when Discord is
+>   started again.
+> - An answer that isn't there after fourteen of the fifteen minutes comes as a
+>   direct message, whoever was to see it, and the message in the channel says
+>   so, without *Stop* from then on: it couldn't be taken away later.
+> - A reminder goes to the channel of the turn that sets it, so one set on a
+>   private one is posted in their direct messages, and so is one from a channel
+>   where he may answer a command but not write.
+> - If their direct messages are shut to him, both are lost. Discord says so only
+>   once he writes there, so he and the README say what it takes.
+> - With `THREADS_PER_CHANNEL` a private one is a conversation of its own. What
+>   he remembers from it is kept with the rest, as from a direct message.
+> - He has no relay tool there, as with `/voice`, nor does a slow answer ping.
+> - Not tried on Discord.
+
 **R30 ✔ A character picker for `/gw2 equip`** (S). Its autocomplete has to ask
 ArenaNet inside Discord's three seconds and comes up empty on a cold cache
 (`bot_commands.py:2050-2092`; the comment records you hitting it). Make the

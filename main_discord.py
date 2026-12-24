@@ -45,10 +45,11 @@ from mister_fritz import INTERRUPTED_MARK, ask_stuff
 from observability import METRICS, init_logging, start_metrics_server
 from prewarm import configured_models, prewarm_models
 import relay_agent
+import relay_format
 import relay_router
 import relay_service
 import relay_store
-from scheduler import ScheduleManager
+from scheduler import ScheduleManager, may_write_in
 import speech
 # stt is safe at module level: it imports pydub (core) and defers the Whisper
 # model itself. tts is NOT — see speech.Xtts, which imports it.
@@ -74,13 +75,24 @@ async def _twice(what: str, do):
     return await do()
 
 
+class _Late(Exception):
+    """The command can't be answered any more (_CommandAnswer)."""
+
+
+# What says that a message can't be written in, now or later.
+_BEYOND_EDITING = (discord.NotFound, discord.Forbidden, _Late)
+
+
 class StreamingMessageHandler:
     """Manages incremental Discord message updates with rate limiting."""
 
     def __init__(self, message: discord.Message, loop: asyncio.AbstractEventLoop,
                  min_update_interval: float = DISCORD_STREAM_MIN_INTERVAL, quiet_links: bool = False,
-                 in_reply: dict | None = None):
+                 in_reply: dict | None = None, head: str = ""):
         self.message = message
+        # What stands above his words from first to last: the question, where
+        # it isn't there to be seen (_answer_command).
+        self.head = head
         # What makes a send a reply to whoever asked (_in_reply_to).
         self.in_reply = in_reply or {}
         # Sent and edited without link previews (google_mcp.quiet_links): a
@@ -117,7 +129,7 @@ class StreamingMessageHandler:
         tokens kept arriving. A tail window keeps the newest text on screen;
         the complete reply is delivered by final_update's chunking.
         """
-        head = f"{self.status_text}\n\n" if self.status_text else ""
+        head = self.head + (f"{self.status_text}\n\n" if self.status_text else "")
         room = 2000 - len(head)
         if len(body) > room:
             body = "…" + body[-(room - 1):]
@@ -187,8 +199,8 @@ class StreamingMessageHandler:
                     self.current_rendered = rendered
                     self.last_update_time = time.time()
                     self.pending_text = None
-                except (discord.NotFound, discord.Forbidden) as e:
-                    # Both are HTTPException subclasses, so the handler below
+                except _BEYOND_EDITING as e:
+                    # Discord's are HTTPException subclasses, so the handler below
                     # used to retry them — forever. The message has been
                     # deleted, or this channel is no longer writable: no number
                     # of attempts changes either, and pending_text was never
@@ -232,13 +244,13 @@ class StreamingMessageHandler:
             await asyncio.sleep(0.1)
         # The progress line disappears along with the reply it described.
         self.status_text = None
-        chunks = split_into_chunks(final_text) or [final_text]
+        chunks = split_into_chunks(self.head + final_text) or [final_text]
         channel = self.message.channel
         try:
             try:
                 if not (ping and self.in_reply and await self._send_anew(chunks[0])):
                     await self._last_edit(chunks[0])
-            except (discord.NotFound, discord.Forbidden) as e:
+            except _BEYOND_EDITING as e:
                 # The placeholder is gone — usually because somebody deleted
                 # it mid-reply. The answer still exists and the channel is
                 # usually still writable, so send it rather than dropping the
@@ -489,7 +501,7 @@ async def on_ready():
     # scheduler it is handed — which is now always the surviving one.
     await relay_housekeeping(schedule_manager)
     if client.get_cog("FritzCommands") is None:
-        await client.add_cog(FritzCommands(client, schedule_manager))
+        await client.add_cog(FritzCommands(client, schedule_manager, _answer_command))
         logger.info("Voice channels: %s", discord_voice.readiness(speech.voice() is not None))
     if fritz_utils.GW2_ENABLED and client.get_cog("GW2Commands") is None:
         # /gw2 (plan 15, G4) is there only while Guild Wars 2 is on, and the
@@ -828,8 +840,7 @@ async def _answer_to(read: discord_reading.Reading, ctx, turn: discord_turns.Tur
     if speaker:
         source = MessageSource.DISCORD_VOICE_NOTE
 
-    thinking = (f"✍️ *Analyzing {len(read.images)} image(s)...*" if read.images
-                else "✍️ *Mister Fritz is thinking...*")
+    thinking = f"✍️ *Analyzing {len(read.images)} image(s)...*" if read.images else THINKING
     in_reply = _in_reply_to(ctx)
     status_msg = await ctx.channel.send(thinking, view=discord_turns.stop_button(turn), **in_reply)
 
@@ -839,7 +850,27 @@ async def _answer_to(read: discord_reading.Reading, ctx, turn: discord_turns.Tur
     if turn.withdrawn:          # as that was being sent
         await streaming_handler.withdraw()
         return None
+    own_words = await _write(
+        streaming_handler, read, turn, user_id, author, request_id,
+        source=source, channel_id=channel.id, channel_key=str(channel.id),
+        # Only the person asking reads a DM's reply; everyone in the
+        # channel reads a guild one's (gw2_tools.gate).
+        private=isinstance(channel, discord.DMChannel),
+        about=[discord_reading.place(channel, ctx.guild)],
+        relay=_relay_turn(ctx, user_id),
+    )
+    return (speaker, own_words, streaming_handler.message) if speaker and own_words is not None else None
+
+
+async def _write(streaming_handler: StreamingMessageHandler, read: discord_reading.Reading, turn: discord_turns.Turn,
+                 user_id: str, author: str, request_id: str, *, source: MessageSource, channel_id: int | None,
+                 channel_key: str, private: bool, about: list[str], relay: dict | None = None) -> str | None:
+    """His answer to what was `read`, written where `streaming_handler` has
+    him thinking. His own words in it, for _say_it_too, or None where there is
+    nothing to say aloud: he was stopped, or it went wrong."""
+    loop = asyncio.get_running_loop()
     streaming_callback = make_streaming_callback(streaming_handler, loop)
+    aloud = True
 
     def progress_callback(message: str):
         # Was ctx.channel.send: a permanent, un-deleteable message per tool
@@ -857,25 +888,23 @@ async def _answer_to(read: discord_reading.Reading, ctx, turn: discord_turns.Tur
             progress_callback, streaming_callback,
             read.images,
             workspace_store.get(user_id),
-            ctx.channel.id,
+            channel_id,
             schedule_manager,
             display_name=author,
-            channel_key=str(ctx.channel.id),
-            # Only the person asking reads a DM's reply; everyone in the
-            # channel reads a guild one's (gw2_tools.gate).
+            channel_key=channel_key,
             surface="discord",
-            private=isinstance(channel, discord.DMChannel),
-            relay=_relay_turn(ctx, user_id),
-            discord_id=ctx.author.id,
+            private=private,
+            relay=relay,
+            discord_id=turn.asker,
             cancel_event=turn.cancel,
-            about="\n".join([discord_reading.place(channel, ctx.guild), *read.about()]),
+            about="\n".join([*about, *read.about()]),
             quoted=read.quoted,
         )
         METRICS.record_latency("ask_stuff", time.time() - start_time)
     except Exception as e:
         discord_status.LINE.doubt()
         response_data = {"text": fritz_error("ask_stuff", e)}
-        speaker = None
+        aloud = False
 
     logger.debug("Response data for %s: %s", request_id, response_data)
 
@@ -891,7 +920,7 @@ async def _answer_to(read: discord_reading.Reading, ctx, turn: discord_turns.Tur
     if response_data and response_data.get("interrupted"):
         said = response_data["text"].removesuffix(INTERRUPTED_MARK.strip()).rstrip()
         original_response = f"{said}\n\n{STOPPED}" if said else STOPPED_UNSAID
-        own_words, image_paths, speaker = original_response, [], None
+        own_words, image_paths, aloud = original_response, [], False
     elif not response_data or not response_data.get("text"):
         original_response = (
             "I find I have nothing whatsoever to say on the matter. "
@@ -918,7 +947,129 @@ async def _answer_to(read: discord_reading.Reading, ctx, turn: discord_turns.Tur
 
     # final_update owns chunking now; this used to duplicate that logic.
     await streaming_handler.final_update(original_response, files, ping)
-    return (speaker, own_words, streaming_handler.message) if speaker else None
+    return own_words if aloud else None
+
+
+THINKING = "✍️ *Mister Fritz is thinking...*"
+# Discord takes answers to a command for fifteen minutes from its use. The
+# last of them is to say where the answer will come instead.
+_COMMAND_OPEN_S = 14 * 60.0
+TOO_SLOW = ("✍️ *This is taking longer than Discord gives me to answer a command, sir. "
+            "The answer will come to you as a direct message.*")
+# How much of what they asked stands above the answer.
+_ASKED_CHARS = 200
+
+
+class _CommandAnswer:
+    """The message a command is answered in, for StreamingMessageHandler to
+    write in as in any other. What he sends after it, "in its channel", those
+    see who see it: whoever used the command alone, where it is `ephemeral`.
+
+    Discord doesn't take a change of either for ever, so an answer that isn't
+    there by then goes to them as a direct message (runs_out)."""
+
+    def __init__(self, interaction: discord.Interaction, message_id: int | None, ephemeral: bool) -> None:
+        self.id, self.channel = message_id, self
+        self._interaction, self._ephemeral = interaction, ephemeral
+        self.late = False
+
+    async def edit(self, *, suppress: bool = False, **what) -> None:
+        """`suppress` is a message's own: the library has none for this. It is
+        sent without link previews to begin with, and stays so."""
+        if self.late:
+            raise _Late
+        await self._interaction.edit_original_response(**what)
+
+    async def send(self, *text, **what):
+        if self.late:
+            return await self._interaction.user.send(*text, **what)
+        return await self._interaction.followup.send(*text, ephemeral=self._ephemeral, wait=True, **what)
+
+    async def runs_out(self, handler: StreamingMessageHandler) -> None:
+        """While he writes: say so before it is too late to. The button that
+        stops him goes, since it couldn't be taken away later."""
+        await asyncio.sleep(_COMMAND_OPEN_S)
+        if handler.closed:
+            return              # the answer is on its way
+        self.late = True
+        while handler.is_updating:
+            await asyncio.sleep(0.1)
+        try:
+            await self._interaction.edit_original_response(content=handler.head + TOO_SLOW, view=None)
+        except _DISCORD_AWAY as e:
+            logger.warning("It couldn't be said that an answer comes later: %s: %s", type(e).__name__, e)
+
+
+async def _answer_command(interaction: discord.Interaction, words: str, alone: bool,
+                          file: discord.Attachment | None, user_id: str, author: str) -> None:
+    """The answer to /ask (plan 23, R24): a turn like that of a message to
+    him, but seen by whoever asked alone if that is how they asked (`alone`).
+    What they asked stands above it: Discord says only that they used /ask."""
+    in_a_dm = isinstance(interaction.channel, discord.DMChannel)
+    # What one person sees goes when they next start Discord. In a DM nobody
+    # else is there to see it, and it can stay with the rest.
+    ephemeral = alone and not in_a_dm
+    quiet = google_mcp.quiet_links(user_id)
+    head = "> " + relay_format.inert(words[:_ASKED_CHARS]) + ("…" if len(words) > _ASKED_CHARS else "") + "\n"
+    request_id = str(uuid.uuid4())[:8]
+    logger.info("Incoming /ask %s from %s", request_id, author)
+    with discord_turns.taking(interaction.id, interaction.user.id) as turn, discord_status.LINE.attending():
+        # At once, and not put off: it has the button that stops him, and what
+        # is sent now without link previews stays without.
+        shown = await interaction.response.send_message(
+            head + THINKING, view=discord_turns.stop_button(turn), ephemeral=ephemeral, suppress_embeds=quiet)
+        answer = _CommandAnswer(interaction, shown.message_id, ephemeral)
+        handler = StreamingMessageHandler(answer, asyncio.get_running_loop(), quiet_links=quiet, head=head)
+        turn.shows(handler)
+        running_out = asyncio.create_task(answer.runs_out(handler))
+        read = discord_reading.Reading()
+        try:
+            await discord_reading.read_command(read, words, [file] if file else [], user_id, speech_to_text)
+            if read.held or secret_shaped(read.words):
+                METRICS.increment("pasted_key_refused")
+                await handler.final_update(discord_answers.linked(with_gw2_pointer(PASTED_KEY_REPLY)))
+            elif read.refusal:
+                await handler.final_update(read.refusal)
+            else:
+                about = [discord_reading.place(interaction.channel, interaction.guild, alone=ephemeral)]
+                channel_id, channel_key = interaction.channel_id, str(interaction.channel_id)
+                if ephemeral:
+                    # Where each channel has its own conversation, that of what
+                    # he says to all there isn't this one.
+                    channel_key += "-private"
+                if ephemeral or not (in_a_dm or _may_write_there(interaction)):
+                    # A reminder he sets is posted in the turn's channel: not
+                    # where all would see it, nor where he can only answer.
+                    channel_id = await _dm_of(interaction.user)
+                    about += [discord_reading.REMINDS_BY_DM] if channel_id else []
+                await _write(handler, read, turn, user_id, author, request_id,
+                             source=MessageSource.DISCORD_TEXT_AND_IMAGE if read.images else MessageSource.DISCORD_TEXT,
+                             channel_id=channel_id, channel_key=channel_key, private=ephemeral or in_a_dm, about=about)
+        finally:
+            _cleanup_temp_files(read.fetched, request_id)
+            if answer.late:
+                await running_out
+            else:
+                running_out.cancel()
+
+
+def _may_write_there(interaction: discord.Interaction) -> bool:
+    """Whether he may write where the command was used: an answer to it takes
+    no leave of his, but a message does."""
+    channel, may = interaction.channel, interaction.app_permissions
+    if isinstance(channel, discord.Thread) and channel.is_private() and channel.me is None and not may.manage_threads:
+        return False            # nobody has added him to it
+    return may_write_in(channel, may)
+
+
+async def _dm_of(user) -> int | None:
+    """The direct messages with `user`, by number, or None if Discord won't
+    say: he can set no reminder then."""
+    try:
+        return (await user.create_dm()).id
+    except _DISCORD_AWAY as e:
+        logger.warning("Their direct messages couldn't be had: %s: %s", type(e).__name__, e)
+        return None
 
 
 async def speech_to_text(file_path: str) -> str | None:

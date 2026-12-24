@@ -292,6 +292,15 @@ class DeliverySink(Protocol):
     async def deliver(self, identity: str, text: str, *, schedule_id: str) -> bool: ...
 
 
+def may_write_in(channel, may: discord.Permissions) -> bool:
+    """Whether he may send messages in `channel`, by what he `may` there."""
+    if not may.view_channel:
+        return False
+    if isinstance(channel, discord.Thread):
+        return may.send_messages_in_threads and (not channel.locked or may.manage_threads)
+    return may.send_messages
+
+
 class DiscordChannelSink:
     """The schedule's Discord channel: he is seen typing there while the turn
     runs, then the answer comes as a new message, in chunks Discord takes.
@@ -337,12 +346,9 @@ class DiscordChannelSink:
         if me is None:
             return True     # a DM, or a server he knows too little of to say
         try:
-            may = channel.permissions_for(me)
+            return may_write_in(channel, channel.permissions_for(me))
         except discord.ClientException:
             return True     # a thread whose channel the cache doesn't have
-        if isinstance(channel, discord.Thread):
-            return may.send_messages_in_threads and (not channel.locked or may.manage_threads)
-        return may.send_messages
 
     def at_work(self):
         return self.channel.typing()

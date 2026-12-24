@@ -57,13 +57,13 @@ class DiscordCase(unittest.IsolatedAsyncioTestCase):
                 self.screen.append({"says": data.get("content"), "alone": bool(data.get("flags", 0) & _FLAG_ALONE),
                                     "files": named})
             return {"interaction": {"id": "1", "type": 2, "response_message_loading": sent["type"] == 5,
-                                    "response_message_ephemeral": False}}
+                                    "response_message_ephemeral": False, "response_message_id": self.original}}
         if asked.startswith("PATCH ") and "content" not in sent:
             pass            # what is under it alone
         elif asked == "PATCH @original":
             self.screen[0].update(says=sent["content"], files=named)
         elif asked == "POST t":
-            self.screen.append({"says": sent["content"], "alone": bool(sent.get("flags", 0) & _FLAG_ALONE),
+            self.screen.append({"says": sent.get("content"), "alone": bool(sent.get("flags", 0) & _FLAG_ALONE),
                                 "files": named})
         else:
             raise AssertionError(asked)
@@ -77,7 +77,7 @@ class DiscordCase(unittest.IsolatedAsyncioTestCase):
     def message(number: str, says: str = "") -> dict:
         return {"id": number, "channel_id": "444", "content": says, "type": 0, "tts": False, "author": _FRITZ,
                 "timestamp": "2026-12-23T12:00:00+00:00", "edited_timestamp": None, "mention_everyone": False,
-                "mentions": [], "mention_roles": [], "attachments": [], "embeds": [], "pinned": False}
+                "mentions": [], "mention_roles": [], "attachments": [], "embeds": [], "components": [], "pinned": False}
 
     def interaction(self, kind=COMMAND, server=False, who="7", **pressed):
         user = {"id": who, "username": "sam", "discriminator": "0", "avatar": None}
@@ -530,21 +530,22 @@ class TestHelp(DiscordCase):
         names = self.names(await self.help(admin=True, key=True))
         self.assertEqual(set(names), self.his() - {"help"})
         names.remove("gw2 legendary")            # in the goal's line as well
+        names.remove("ask")                      # and in how to talk to him
         self.assertEqual(len(names), len(set(names)))
-        self.assertEqual(names[:4], ["voice", "gen", "lore", "schedule add"])
+        self.assertEqual(names[:5], ["ask", "voice", "gen", "lore", "schedule add"])
 
     async def test_a_new_one_is_there_by_itself(self):
-        @discord.app_commands.command(name="ask", description="Ask him, between the two of you")
-        async def ask(interaction):
+        @discord.app_commands.command(name="sing", description="Hear him sing")
+        async def sing(interaction):
             pass
 
         @discord.app_commands.command(name="dungeons", description="d")
         async def dungeons(interaction):
             pass
-        self.bot.tree.add_command(ask)
+        self.bot.tree.add_command(sing)
         self.bot.tree.get_command("gw2").add_command(dungeons)
         embed = await self.help(key=True)
-        self.assertIn("\u2022 `/ask` \u2014 Ask him, between the two of you", "\n".join(f.value for f in embed.fields))
+        self.assertIn("\u2022 `/sing` \u2014 Hear him sing", "\n".join(f.value for f in embed.fields))
         [line] = [line for f in embed.fields for line in f.value.split("\n") if "/gw2 dungeons" in line]
         self.assertIn(bot_commands._GW2_HELP_DATA, line)
 

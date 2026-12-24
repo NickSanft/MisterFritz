@@ -2927,7 +2927,7 @@ class TestTheRejectedArgument(unittest.TestCase):
 class TestEveryCallerSaysWhereItIs(unittest.TestCase):
     """ask_stuff's surface and private, from every caller (gw2_tools.gate)."""
 
-    EXPECTED = {"main_discord.py": [("'discord'", "isinstance(channel, discord.DMChannel)")],
+    EXPECTED = {"main_discord.py": [("'discord'", "private")],
                 "bot_commands.py": [("'discord'", "False")],
                 "main_telegram.py": [("'telegram'", "_private(update)")] * 2,
                 "admin_panel.py": [("'web'", "True")],
@@ -2947,6 +2947,13 @@ class TestEveryCallerSaysWhereItIs(unittest.TestCase):
                     said = {k.arg: ast.unparse(k.value) for k in node.keywords}
                     found.setdefault(path.name, []).append((said.get("surface"), said.get("private")))
         self.assertEqual(found, self.EXPECTED)
+
+    def test_a_message_s_turn_on_discord_and_ask_s(self):
+        """main_discord._write asks for both: who says what is private."""
+        tree = ast.parse((REPO / "main_discord.py").read_text(encoding="utf-8"))
+        said = [ast.unparse(k.value) for node in ast.walk(tree) if isinstance(node, ast.Call)
+                and getattr(node.func, "id", None) == "_write" for k in node.keywords if k.arg == "private"]
+        self.assertEqual(said, ["isinstance(channel, discord.DMChannel)", "ephemeral or in_a_dm"])
 
     def test_telegram_s_private_chats(self):
         """Run from the source alone: CI has no telegram extra to import it

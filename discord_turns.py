@@ -27,7 +27,7 @@ NOTHING_TO_STOP = "There is nothing left to stop. If that answer looks unfinishe
 
 
 class Turn:
-    """One message he is answering."""
+    """One message he is answering, or one use of /ask."""
 
     def __init__(self, asked: int, asker: int) -> None:
         self.asked, self.asker = {asked}, asker     # the messages it answers, and the account they are from

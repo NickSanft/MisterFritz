@@ -623,7 +623,7 @@ def _gw2_gate(interaction: discord.Interaction) -> tuple:
 
 
 # What /help lists first of his commands. The others follow as they come.
-_HELP_FIRST = ("voice", "gen", "lore", "schedule", "tell", "relay")
+_HELP_FIRST = ("ask", "voice", "gen", "lore", "schedule", "tell", "relay")
 
 
 def _runs(command) -> list[app_commands.Command]:
@@ -958,9 +958,12 @@ def _next_line(manager, schedule: dict) -> str | None:
 class FritzCommands(commands.Cog):
     """All MisterFritz slash commands."""
 
-    def __init__(self, bot: commands.Bot, schedule_manager=None):
+    def __init__(self, bot: commands.Bot, schedule_manager=None, answer=None):
         self.bot = bot
         self.schedule_manager = schedule_manager
+        # /ask's turn (main_discord._answer_command): it is that of a message
+        # to him, and main_discord imports this module.
+        self._answer = answer
         # Admission control for the slow commands. Waiters park on the
         # event loop, NOT on a pool thread, so a queue of /gen requests can
         # never starve the shared blocking pool of workers.
@@ -1371,6 +1374,7 @@ class FritzCommands(commands.Cog):
         )
         embed.add_field(name="How to talk to me", value=(
             "• DM or `@mention` — the full agent\n"
+            + linked("• `/ask` — the same, and in a channel only you see it\n") +
             "• Attach an image and I shall analyse it\n"
             "• Send a voice message and I shall transcribe it"
         ), inline=False)
@@ -1416,6 +1420,22 @@ class FritzCommands(commands.Cog):
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     # ── AI / content ──────────────────────────────────────────────────────────
+
+    @app_commands.command(name="ask", description="Ask me anything: only you see the answer, unless you say otherwise")
+    @app_commands.describe(
+        prompt="What you ask me",
+        private="Whether only you see the answer. On, unless you turn it off",
+        file="A picture, a recording or a small text file to go with it")
+    async def ask_slash(self, interaction: discord.Interaction, prompt: app_commands.Range[str, 1, 2000],
+                        private: bool = True, file: Optional[discord.Attachment] = None):
+        METRICS.increment("discord_commands.ask")
+        if fritz_utils.secret_shaped(prompt) or (file and fritz_utils.secret_shaped(file.filename)):
+            # Before anything is shown, which may be to everybody.
+            METRICS.increment("pasted_key_refused")
+            await interaction.response.send_message(
+                linked(fritz_utils.with_gw2_pointer(fritz_utils.PASTED_KEY_REPLY)), ephemeral=True)
+            return
+        await self._answer(interaction, prompt, private, file, _identity(interaction), _display(interaction))
 
     async def aloud(self, speaker: speech.Voice, text: str):
         """`text` as `speaker` says it (speech.say: samples, or None when

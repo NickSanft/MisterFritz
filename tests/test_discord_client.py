@@ -272,7 +272,8 @@ class TestWhereHisCommandsAre(unittest.IsolatedAsyncioTestCase):
         for name, option in found.items():
             with self.subTest(name):
                 self.assertGreaterEqual(option.get("min_length", 0), 1)
-                self.assertLessEqual(option.get("max_length", 6000), 1500)
+                # /ask's isn't said back whole: it can be as long as a message.
+                self.assertLessEqual(option.get("max_length", 6000), 2000 if name == "ask prompt" else 1500)
         self.assertTrue(found["schedule add every"]["autocomplete"])
         self.assertTrue(found["schedule remove schedule_id"]["autocomplete"])
         self.assertEqual({n: found[n]["max_length"] for n in (
@@ -281,6 +282,24 @@ class TestWhereHisCommandsAre(unittest.IsolatedAsyncioTestCase):
             {"schedule add every": 100, "schedule add prompt": 1500, "schedule add description": 100,
              "schedule remove schedule_id": 32, "voice message": 1500, "gen prompt": 1000, "lore query": 1000,
              "workspace set path": 260, "relay block who": 100, "relay unblock who": 100})
+
+
+class TestWhereHeMayWrite(unittest.TestCase):
+    """scheduler.may_write_in: asked of a reminder as it is due, and by /ask."""
+
+    def test_by_what_he_may_there(self):
+        channel = MagicMock(spec=discord.TextChannel)
+        thread, locked = (MagicMock(spec=discord.Thread, locked=locked) for locked in (False, True))
+        for where, may, writes in (
+                (channel, {"view_channel": True, "send_messages": True}, True), (channel, {"send_messages": True}, False),
+                (channel, {"view_channel": True, "send_messages_in_threads": True}, False),
+                (thread, {"view_channel": True, "send_messages_in_threads": True}, True),
+                (thread, {"view_channel": True, "send_messages": True}, False),
+                (thread, {"send_messages_in_threads": True}, False),
+                (locked, {"view_channel": True, "send_messages_in_threads": True}, False),
+                (locked, {"view_channel": True, "send_messages_in_threads": True, "manage_threads": True}, True)):
+            with self.subTest(where=type(where).__name__, may=may):
+                self.assertIs(scheduler.may_write_in(where, discord.Permissions(**may)), writes)
 
 
 class TestHeIsSeenTyping(unittest.IsolatedAsyncioTestCase):

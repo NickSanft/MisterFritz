@@ -72,6 +72,8 @@ PARTLY_HEARD = "What is marked as heard was written down here by a speech recogn
 NOT_ALL_READ = ("Something they sent with it could not be read, or not to its end, and a line beneath your answer "
                 "tells them what and why. Never guess at what you were not given.")
 ONLY_THEM = "This is a direct message: nobody else has your answer."
+REMINDS_BY_DM = ("A reminder you set for them now comes to them as a direct message, not in the channel, and only if their "
+                 "direct messages are open to you: tell them so.")
 
 _MENTION = re.compile(r"<@[!&]?[0-9]+>")
 _CHANNEL = re.compile(r"<#[0-9]+>")
@@ -194,10 +196,10 @@ async def _fetch(attachment, folder: str, user_id: str, got: Reading) -> str:
     return path
 
 
-async def _read_attachments(message, part: _Part, got: Reading, room: _Room, user_id: str, listen) -> None:
-    """Each attachment of `message` into `part`, or into what he passes over."""
+async def _read_attachments(attachments, part: _Part, got: Reading, room: _Room, user_id: str, listen) -> None:
+    """Each of a message's `attachments` into `part`, or into what he passes over."""
     most_mb, most_min = fritz_utils.DISCORD_FILE_MAX_MB, fritz_utils.DISCORD_RECORDING_MAX_MIN
-    for attachment in message.attachments:
+    for attachment in attachments:
         kind = (attachment.content_type or "").lower()
         shown = _shown(attachment)
         if fritz_utils.secret_shaped(attachment.filename):
@@ -274,7 +276,7 @@ async def _read_forwarded(snapshot, got: Reading, room: _Room, user_id: str, lis
     before = len(got.passed)
     part = _Part(room.take("\n".join(filter(None, said)), "that forwarded message"))
     part.stickers = [_name(sticker.name) for sticker in snapshot.stickers]
-    await _read_attachments(snapshot, part, got, room, user_id, listen)
+    await _read_attachments(snapshot.attachments, part, got, room, user_id, listen)
     says = part.says()
     if part.images:
         says = "\n\n".join(filter(None, (says, "[It has a picture.]")))
@@ -297,7 +299,7 @@ async def read(got: Reading, ctx, forwarded: list, user_id: str, listen) -> None
     typed = ctx.clean_content if _MENTION.sub("", ctx.content).strip() else ""
     part = _Part(typed)
     part.stickers = [_name(sticker.name) for sticker in ctx.stickers]
-    await _read_attachments(ctx, part, got, room, user_id, listen)
+    await _read_attachments(ctx.attachments, part, got, room, user_id, listen)
     if ctx.poll:
         got.passes(NO_POLLS)
     got.said = bool(part.heard) and not (typed or part.files or part.stickers)
@@ -312,6 +314,16 @@ async def read(got: Reading, ctx, forwarded: list, user_id: str, listen) -> None
         got.words = ctx.clean_content.strip()       # his name, if that
     if not (got.words or got.images):
         got.refusal = got.refuses(bool(forwarded))
+
+
+async def read_command(got: Reading, typed: str, attachments: list, user_id: str, listen) -> None:
+    """What was `typed` for a command, and the files given with it, as read()
+    does a message's."""
+    part = _Part(typed.strip())
+    await _read_attachments(attachments, part, got, _Room(got), user_id, listen)
+    got.words = part.says()
+    if not (got.words or got.images):
+        got.refusal = got.refuses(False)
 
 
 # ── what is said of a forwarded message ────────────────────────────────────
@@ -360,8 +372,9 @@ async def forwarded(ctx, turn) -> list | None:
 
 # ── where he is speaking ───────────────────────────────────────────────────
 
-def place(channel, guild) -> str:
-    """Where his answer goes, read or heard, and who has it there."""
+def place(channel, guild, *, alone: bool = False) -> str:
+    """Where his answer goes, read or heard, and who has it there: whoever
+    asked `alone`, or everybody."""
     if isinstance(channel, discord.DMChannel):
         return ONLY_THEM
     if guild is None:
@@ -370,7 +383,10 @@ def place(channel, guild) -> str:
         where = f"{_named('the thread', channel)} of {_named('the channel', channel.parent)}"
     else:
         where = _named("the channel", channel)
-    return f"This is {where} in {_named('the server', guild)}: others there have your answer too."
+    where = f"This is {where} in {_named('the server', guild)}"
+    if alone:
+        return f"{where}, but only they see your answer: nobody else there has it, nor what they asked."
+    return f"{where}: others there have your answer too."
 
 
 def _named(what: str, it) -> str:
