@@ -362,7 +362,9 @@ class TestTranscribe(unittest.TestCase):
                 begun.wait(5)
                 yield types.SimpleNamespace(text="stop")
                 said.set()
-        self.assertEqual(self._together(model, stub, words, ["long", "short"])[-1], ("long", "once"))
+        # Which of them ends last is chance: `said` is set before the short one is back.
+        self.assertEqual(sorted(self._together(model, stub, words, ["long", "short"])),
+                         [("long", "once"), ("short", "stop")])
 
     def test_never_let_go_while_a_clip_is_heard(self):
         """One longer than a quiet spell; and the spell begins as it ends."""
