@@ -505,8 +505,8 @@ def setup(tree: Path, host: str, model: str | None):
     mister_fritz._answered_untooled, gw2_tools.unsourced_coin = answered_untooled, unsourced
     made_up_excuses = mister_fritz._made_up_excuses
 
-    def unsaid(final_state):
-        words = made_up_excuses(final_state)
+    def unsaid(final_state, saw=""):
+        words = made_up_excuses(final_state, saw)
         if words:
             DROPPED.append({"why": "excuse", "reply": mister_fritz._chunk_text(final_state["messages"][-1])[:600],
                             "words": words})
