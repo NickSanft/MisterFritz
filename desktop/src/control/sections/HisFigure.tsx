@@ -4,7 +4,9 @@
  * each of his animations over and over. Under Advanced, poses that bend what
  * is hard to make. The first run's Choose his look has him smaller, only to
  * turn round (`brief`).
- * src/figure/figure.ts draws him, loaded only once he is in view.
+ * src/figure/figure.ts draws him, loaded only once he is in view, and let go
+ * a minute after Settings is closed, which only hides it: its page would hold
+ * him until Fritz quits (plan 26, E5).
  */
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { effectiveMotion } from "../../divora/theme";
@@ -13,12 +15,14 @@ import { Sigil } from "../../divora/sigils/Sigil";
 import type { WornTheme } from "../../shared/settings";
 import type { Figure } from "../../figure/figure";
 import { ANIMATIONS, DOES, HIS_OWN, POSES } from "../../figure/poses";
-import { seenFrom } from "../../figure/turntable";
+import { seenFrom, type Turntable } from "../../figure/turntable";
 import { Act, Advanced, Row } from "../layout";
 
 /** Degrees an arrow key turns him, and the share of him Up and Down move by. */
 const KEY_TURN = 15;
 const KEY_LOOK = 0.15;
+/** How long after Settings is closed he is let go. */
+export const LET_GO_MS = 60_000;
 
 const SIDES: readonly { label: string; deg: number }[] = [
   { label: "Front", deg: 0 },
@@ -42,17 +46,19 @@ export interface HisFigureProps {
   /** The file there isn't the one he loaded: what is put on here is what
    * loading it again would put him in. */
   changed: boolean;
+  /** Settings is closed, which only hides it. */
+  away: boolean;
   /** Smaller, with only the ways to turn him: the first run's. */
   brief?: boolean;
-  /** Tests open one of their own. */
-  open?: (canvas: HTMLCanvasElement) => Promise<Opened>;
+  /** Tests open one of their own. `turned`: where the last one was left. */
+  open?: (canvas: HTMLCanvasElement, turned?: Turntable) => Promise<Opened>;
 }
 
-const lazily = async (canvas: HTMLCanvasElement): Promise<Opened> => (await import("../../figure/figure")).openFigure(canvas);
+const lazily = async (canvas: HTMLCanvasElement, turned?: Turntable): Promise<Opened> =>
+  (await import("../../figure/figure")).openFigure(canvas, turned);
 
 export function HisFigure(props: HisFigureProps): JSX.Element {
   let stage!: HTMLDivElement;
-  let canvas!: HTMLCanvasElement;
   const [figure, setFigure] = createSignal<Opened | null>(null);
   const [shown, setShown] = createSignal(false);
   const [problem, setProblem] = createSignal<string | null>(null);
@@ -68,25 +74,37 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
   let gone = false;
   let seen = false;
 
+  let turned: Turntable | undefined;
+  let leaving: ReturnType<typeof setTimeout> | undefined;
+
   const load = (f: Opened): Promise<void> =>
     f.load().then(
       (why) => {
+        // Let go of meanwhile.
+        if (figure() !== f) return;
         setShown(true);
         setStiff(why);
         if (why !== null && ANIMATIONS.some((d) => d.id === pose() && d.act)) setPose(STANDING.id);
         setProblem(null);
         setAhead(props.changed);
       },
-      (e: unknown) => void setProblem(e instanceof Error ? e.message : String(e)),
+      (e: unknown) => {
+        if (figure() === f) setProblem(e instanceof Error ? e.message : String(e));
+      },
     );
 
   const size = (f: Opened): void => f.resize(stage.clientWidth, stage.clientHeight);
 
   const begin = async (): Promise<void> => {
-    if (opening || figure()) return;
+    if (opening || figure() || props.away) return;
     opening = true;
+    // A canvas of his own each time: closing him ends its graphics context
+    // for good.
+    const canvas = document.createElement("canvas");
+    canvas.className = "figure-canvas";
+    stage.append(canvas);
     try {
-      const f = await (props.open ?? lazily)(canvas);
+      const f = await (props.open ?? lazily)(canvas, turned);
       if (gone) return f.close();
       setFigure(f);
       size(f);
@@ -94,11 +112,30 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
       f.see(seen);
       await load(f);
     } catch (e) {
+      if (!figure()) canvas.remove();
       setProblem(e instanceof Error ? e.message : String(e));
     } finally {
       opening = false;
     }
   };
+
+  /** Let go of him, for the next to be as he was left. */
+  const letGoOfHim = (): void => {
+    // Not half way through: another minute, and he is there to let go of.
+    leaving = opening ? setTimeout(letGoOfHim, LET_GO_MS) : undefined;
+    const f = figure();
+    if (opening || !f) return;
+    turned = f.turntable;
+    setFigure(null);
+    setShown(false);
+    f.close();
+    stage.replaceChildren();
+  };
+  createEffect(on(() => props.away, (away) => {
+    clearTimeout(leaving);
+    if (away) leaving = setTimeout(letGoOfHim, LET_GO_MS);
+    else if (seen) void begin();
+  }, { defer: true }));
 
   // Every change to any setting brings a theme of its own, mostly the same:
   // that is no reason for him to stir.
@@ -188,6 +225,7 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
   });
   onCleanup(() => {
     gone = true;
+    clearTimeout(leaving);
     figure()?.close();
   });
 
@@ -215,9 +253,7 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
             onPointerEnter={() => figure()?.attend(true)}
             onPointerLeave={() => figure()?.attend(document.hasFocus())}
             onKeyDown={onKeyDown}
-          >
-            <canvas ref={canvas} class="figure-canvas" />
-          </div>
+          />
           <Show when={!shown() && !problem()}>
             <div class="figure-word">He's getting dressed…</div>
           </Show>

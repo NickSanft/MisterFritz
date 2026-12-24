@@ -7,7 +7,7 @@ import fixture from "../../avatar/wire.fixture.json";
 import type { WornTheme } from "../../shared/settings";
 import { ANIMATIONS, DOES, HIS_OWN, POSES } from "../../figure/poses";
 import { CLOSER, CLOSEST, Turntable } from "../../figure/turntable";
-import { HisFigure, type HisFigureProps, type Opened } from "./HisFigure";
+import { HisFigure, LET_GO_MS, type HisFigureProps, type Opened } from "./HisFigure";
 import { waits } from "../waits";
 
 const THEME = { ...fixture.themeDefaults, motion: 1, motionUser: false } as WornTheme;
@@ -58,11 +58,12 @@ function figure() {
 }
 
 function shown(f: Opened = figure(), more: Partial<HisFigureProps> = {}) {
-  const open = vi.fn(async (_: HTMLCanvasElement) => f);
+  const open = vi.fn(async (_: HTMLCanvasElement, _turned?: Turntable) => f);
   const [loads, setLoads] = createSignal(0);
   const [theme, setTheme] = createSignal<WornTheme | null>(THEME);
   const [changed, setChanged] = createSignal(false);
-  const view = render(() => <HisFigure theme={theme()} lessMotion={false} loads={loads()} changed={changed()} open={open} {...more} />);
+  const [away, setAway] = createSignal(false);
+  const view = render(() => <HisFigure theme={theme()} lessMotion={false} loads={loads()} changed={changed()} away={away()} open={open} {...more} />);
   const stage = view.getByRole("slider", { name: "Turn him round" });
   Object.defineProperty(stage, "clientWidth", { value: 640 });
   Object.defineProperty(stage, "clientHeight", { value: 400 });
@@ -71,7 +72,7 @@ function shown(f: Opened = figure(), more: Partial<HisFigureProps> = {}) {
     sight(true);
     await waitFor(() => expect(waits(button("Front"))).toBe(false));
   };
-  return { view, open, stage, button, ready, setLoads, setTheme, setChanged };
+  return { view, open, stage, button, ready, setLoads, setTheme, setChanged, setAway };
 }
 
 describe("Settings › Model's turntable", () => {
@@ -84,7 +85,8 @@ describe("Settings › Model's turntable", () => {
     for (const name of ["Front", "Closer", "Further away"]) expect(waits(button(name))).toBe(true);
     expect(view.getByRole("radio", { name: "Bow" })).toBeDisabled();
     await ready();
-    expect(open).toHaveBeenCalledWith(stage.querySelector("canvas"));
+    expect(open).toHaveBeenCalledWith(stage.querySelector("canvas"), undefined);
+    expect(stage.querySelector("canvas")).toHaveClass("figure-canvas");
     expect(view.queryByText("He's getting dressed…")).toBeNull();
     expect(f.resize).toHaveBeenCalledWith(640, 400);
     expect(f.see).toHaveBeenLastCalledWith(true);
@@ -343,6 +345,7 @@ describe("Settings › Model's turntable", () => {
     expect(await view.findByRole("alert")).toHaveTextContent("He can't be shown here: Error creating WebGL context.");
     expect(view.getByRole("alert").closest("[role=slider]"), "which would keep it from being read out").toBeNull();
     expect(waits(button("Front"))).toBe(true);
+    expect(view.container.querySelector("canvas")).toBeNull();
     why = null;
     setLoads(1);
     await waitFor(() => expect(waits(button("Front"))).toBe(false));
@@ -393,6 +396,138 @@ describe("Settings › Model's turntable", () => {
     f.resize.mockClear();
     resized();
     expect(f.resize).toHaveBeenCalledWith(640, 400);
+  });
+
+  /** Plan 26, E5. */
+  describe("Settings closed, which only hides it", () => {
+    beforeEach(() => void vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }));
+    afterEach(() => void vi.useRealTimers());
+    /** Whatever is on its way arrives. */
+    const settle = async () => {
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    };
+    const opened = async (f = figure()) => {
+      const one = shown(f);
+      sight(true);
+      await settle();
+      expect(waits(one.button("Front"))).toBe(false);
+      return one;
+    };
+
+    it("lets go of him a minute after, and no sooner", async () => {
+      const f = figure();
+      const { view, stage, button, setAway } = await opened(f);
+      setAway(true);
+      vi.advanceTimersByTime(LET_GO_MS - 1);
+      expect(f.close).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(f.close).toHaveBeenCalledOnce();
+      expect(stage.querySelector("canvas")).toBeNull();
+      expect(waits(button("Front"))).toBe(true);
+      expect(view.getByText("He's getting dressed…")).toBeInTheDocument();
+      // As the section goes, there is nothing more to close.
+      view.unmount();
+      expect(f.close).toHaveBeenCalledOnce();
+    });
+
+    it("keeps him if it is open again within the minute", async () => {
+      const f = figure();
+      const { open, setAway } = await opened(f);
+      for (let i = 0; i < 3; i++) {
+        setAway(true);
+        vi.advanceTimersByTime(LET_GO_MS - 1);
+        setAway(false);
+      }
+      vi.advanceTimersByTime(2 * LET_GO_MS);
+      await settle();
+      expect(f.close).not.toHaveBeenCalled();
+      expect(open).toHaveBeenCalledOnce();
+    });
+
+    it("has him back as he was left, on a canvas of his own, when it is open again", async () => {
+      const [first, next] = [figure(), figure()];
+      const { view, open, stage, button, setAway, setTheme, setLoads } = await opened(first);
+      fireEvent.click(button("Side"));
+      fireEvent.click(button("Closer"));
+      fireEvent.click(view.getByRole("radio", { name: "Bow" }));
+      const canvas = stage.querySelector("canvas");
+      setAway(true);
+      vi.advanceTimersByTime(LET_GO_MS);
+      // What goes on meanwhile is for nobody.
+      open.mockImplementation(async () => next);
+      const worn = { ...THEME, accent: "ember" } as WornTheme;
+      setTheme(worn);
+      setLoads(1);
+      sight(true);
+      await settle();
+      expect(open).toHaveBeenCalledOnce();
+      setAway(false);
+      await settle();
+      expect(open).toHaveBeenCalledTimes(2);
+      expect(open).toHaveBeenLastCalledWith(stage.querySelector("canvas"), first.turntable);
+      expect(stage.querySelectorAll("canvas")).toHaveLength(1);
+      expect(stage.querySelector("canvas")).not.toBe(canvas);
+      expect(next.load).toHaveBeenCalledOnce();
+      expect(next.wear).toHaveBeenLastCalledWith(worn, expect.anything());
+      expect(next.strike).toHaveBeenLastCalledWith(ANIMATIONS.find((d) => d.label === "Bow"));
+      expect(next.see).toHaveBeenLastCalledWith(true);
+      expect(next.resize).toHaveBeenCalledWith(640, 400);
+      expect(stage).toHaveAttribute("aria-valuenow", "90");
+      expect([waits(button("Front")), waits(button("Further away"))]).toEqual([false, false]);
+    });
+
+    it("waits for his section to be in view again, if it was scrolled away", async () => {
+      const { open, setAway } = await opened();
+      sight(false);
+      setAway(true);
+      vi.advanceTimersByTime(LET_GO_MS);
+      setAway(false);
+      await settle();
+      expect(open).toHaveBeenCalledOnce();
+      sight(true);
+      await settle();
+      expect(open).toHaveBeenCalledTimes(2);
+    });
+
+    it("lets go of one that was still opening, once he is there", async () => {
+      const f = figure();
+      let there!: (why: string | null) => void;
+      f.load.mockImplementation(() => new Promise((r) => (there = r)));
+      const { setAway } = shown(f);
+      sight(true);
+      await settle();
+      setAway(true);
+      vi.advanceTimersByTime(LET_GO_MS);
+      expect(f.close).not.toHaveBeenCalled();
+      there(null);
+      await settle();
+      vi.advanceTimersByTime(LET_GO_MS);
+      expect(f.close).toHaveBeenCalledOnce();
+    });
+
+    it.each(["ended", "failed"])("isn't told of a load that %s after he was let go", async (how) => {
+      const f = figure();
+      const { view, button, setAway, setLoads } = await opened(f);
+      let ends!: () => void;
+      f.load.mockImplementation(() => new Promise((yes, no) => (ends = () => (how === "ended" ? yes(null) : no("closed")))));
+      setLoads(1);
+      setAway(true);
+      vi.advanceTimersByTime(LET_GO_MS);
+      expect(f.close).toHaveBeenCalledOnce();
+      ends();
+      await settle();
+      expect(view.queryByRole("alert")).toBeNull();
+      expect(waits(button("Front"))).toBe(true);
+    });
+
+    it("doesn't let go twice, if the section went first", async () => {
+      const f = figure();
+      const { view, setAway } = await opened(f);
+      setAway(true);
+      view.unmount();
+      vi.advanceTimersByTime(LET_GO_MS);
+      expect(f.close).toHaveBeenCalledOnce();
+    });
   });
 
   it("lets go of him as the section goes, even one still opening", async () => {

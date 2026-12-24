@@ -4,7 +4,7 @@ import {
   LOADED_CMD, RELOAD_EVENT, loadedArgs, parseStatus, vrmFetchError, type AvatarStatus,
 } from "../avatar/status";
 import {
-  AUTOSTART_STATES, BRAIN_HOST_EVENT, BRAIN_HOST_STATES, CMD, COMPANION_STATUS_EVENT, CONTROL_CLOSED_EVENT, CONTROL_SECTION_EVENT, HEARING_STATUS_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
+  AUTOSTART_STATES, BRAIN_HOST_EVENT, BRAIN_HOST_STATES, CMD, COMPANION_STATUS_EVENT, CONTROL_CLOSED_EVENT, CONTROL_SECTION_EVENT, CONTROL_SHOWN_EVENT, HEARING_STATUS_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
   SETTINGS_EVENT, UPDATE_STAGES, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, args, parseAutostart, parseBrainHost, parseCardStates, parseCardWords, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound, parseHotkeysTyped,
   HEARD, MIC_LEVEL_EVENT, VOICES, VOICE_DEFAULT, parseMicLevel, parseMicrophones, parseTried,
   parseLayoutView, parseHearingStatus, parseModelInfo, parseOpening, parseSpot, ANCHORS, parseSettings, parseUpdateStatus, parseVoiceStatus, type HookStatus, type ModelInfo,
@@ -514,6 +514,7 @@ describe("the control window's wire", () => {
     expect(UPDATE_STATUS_EVENT).toBe(fixture.events.updateStatus);
     expect(CONTROL_SECTION_EVENT).toBe(fixture.events.controlSection);
     expect(CONTROL_CLOSED_EVENT).toBe(fixture.events.controlClosed);
+    expect(CONTROL_SHOWN_EVENT).toBe(fixture.events.controlShown);
     expect([...UPDATE_STAGES]).toEqual(fixture.updateStages);
     const samples = fixture.updateSamples;
     for (const [name, s] of Object.entries(samples)) expect(parseUpdateStatus(s), name).toEqual(s);

@@ -29,7 +29,7 @@ function mount(more: Partial<WizardProps> = {}) {
     },
     setup: fakeSetup().store,
     model: { model: null, changing: false, choose: vi.fn(async () => {}), takeOff: vi.fn(), openFolder: vi.fn(), reload: vi.fn() },
-    look: { theme: { ...fixture.themeDefaults } as WornTheme, lessMotion: false, loads: 0, changed: false },
+    look: { theme: { ...fixture.themeDefaults } as WornTheme, lessMotion: false, loads: 0, changed: false, away: false },
     colours: { theme: { ...fixture.themeDefaults } as Theme, windowsLight: false, set: vi.fn() },
     hotkeys: { keys: { ...HOTKEY_DEFAULTS }, bound: { ...HOTKEY_DEFAULTS }, typed: null, muted: false, set: vi.fn(async () => null) },
     gw2: {

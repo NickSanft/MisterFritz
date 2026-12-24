@@ -21,7 +21,7 @@ import { loadAs, type Sources } from "../avatar/wear";
 import type { WornTheme } from "../shared/settings";
 import { FakeClock } from "../shared/testClock";
 import { Figure, HIS_MODEL, MODEL_BYTES, REEL_S, REST_S, STIRS_S, VANISH, type ReadClips, type Renderer } from "./figure";
-import { DEG_PER_PX } from "./turntable";
+import { DEG_PER_PX, Turntable } from "./turntable";
 import { ANIMATIONS, POSES } from "./poses";
 
 standInForImages();
@@ -811,6 +811,16 @@ describe("him on the turntable", () => {
     const lengths = await clips(worn[1].vrm);
     seconds(lengths[at].duration + 0.3);
     expect(struck.mock.calls.length, "on after one round of the new one").toBe(4);
+  });
+
+  it("is opened as the last one was left turned (plan 26, E5)", () => {
+    const turned = new Turntable();
+    turned.turn(90);
+    expect(new Figure(new Pen(), HIS_MODEL, undefined, undefined, turned).turntable).toBe(turned);
+    expect(new Figure(new Pen(), HIS_MODEL).turntable.facing).toBe(0);
+    // Its renderer needs WebGL, which there is none of here.
+    const text = readFileSync(fileURLToPath(new URL("./figure.ts", import.meta.url)), "utf8");
+    expect(text).toContain("const figure = new Figure(renderer, HIS_MODEL, undefined, undefined, turned);");
   });
 
   it("is loaded, three.js and all, only when asked for: by Settings and by the tour's panel", () => {

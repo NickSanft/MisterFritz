@@ -24,7 +24,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent};
 
 use crate::keyboard::{self, Keyboard};
 use crate::text_size::Text;
@@ -281,6 +281,7 @@ impl PanelDesk for Live<'_> {
             if quietly {
                 let _ = w.set_focusable(true);
             }
+            let _ = self.app.emit_to(crate::CONTROL_LABEL, crate::CONTROL_SHOWN_EVENT, ());
         }
     }
 
@@ -508,7 +509,7 @@ mod tests {
         let at = src.find("    fn show_settings(&self, quietly: bool) {\n        if let Some(w)").unwrap();
         let body = &src[at..at + src[at..].find("\n    }\n").unwrap()];
         assert!(
-            body.contains("if quietly {\n                let _ = w.set_focusable(false);\n            }\n            let _ = w.show();\n            let _ = w.unminimize();\n            if quietly {\n                let _ = w.set_focusable(true);\n            }"),
+            body.contains("if quietly {\n                let _ = w.set_focusable(false);\n            }\n            let _ = w.show();\n            let _ = w.unminimize();\n            if quietly {\n                let _ = w.set_focusable(true);\n            }\n            let _ = self.app.emit_to(crate::CONTROL_LABEL, crate::CONTROL_SHOWN_EVENT, ());"),
             "{body}"
         );
     }

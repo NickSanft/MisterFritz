@@ -8,9 +8,10 @@
  * spun and his back is in the light. He moves only for STIRS_S after he was
  * last touched, and only while this window is the one in use: then he holds
  * still and nothing is drawn, at an animation's next round if he is at one,
- * so never half way through a page, nor with any of him gone. Closing Settings only hides its window, and
- * Chromium is told never to slow a hidden one here, so nothing else would
- * stop him.
+ * so never half way through a page, nor with any of him gone. Closing
+ * Settings only hides its window, and Chromium is told never to slow a
+ * hidden one here, so nothing else would stop him. The section closes him a
+ * minute after that, and opens another when Settings is back.
  *
  * three.js is large and few who open Settings look at this, so the section
  * (src/control/sections/HisFigure.tsx) loads this module only once he is in
@@ -57,7 +58,6 @@ export type Renderer = Pick<THREE.WebGLRenderer, "setSize" | "setPixelRatio" | "
 export type ReadClips = (vrm: VrmActor["vrm"]) => Promise<Record<ActName, THREE.AnimationClip>>;
 
 export class Figure {
-  readonly turntable = new Turntable();
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 20);
   private readonly stand = new THREE.Group();
@@ -106,6 +106,7 @@ export class Figure {
     private readonly from: Sources<VrmActor>,
     clock: Clock = browserClock,
     private readonly read: ReadClips = (vrm) => clipsFor(vrm, ACT_NAMES),
+    readonly turntable = new Turntable(),
   ) {
     this.scene.add(...lights(), this.stand, this.wisps.group, this.burst.group);
     this.loop = new PacedLoop((dt) => this.tick(dt), FPS, clock);
@@ -360,11 +361,12 @@ export const HIS_MODEL: Sources<VrmActor> = {
   load: loadAs,
 };
 
-/** Him, on `canvas`. Throws where there is no WebGL. */
-export function openFigure(canvas: HTMLCanvasElement): Figure {
+/** Him, on `canvas`, turned as `turned` has him if there is one. Throws where
+ * there is no WebGL. */
+export function openFigure(canvas: HTMLCanvasElement, turned?: Turntable): Figure {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "low-power" });
   renderer.setClearColor(0x000000, 0);
-  const figure = new Figure(renderer, HIS_MODEL);
+  const figure = new Figure(renderer, HIS_MODEL, undefined, undefined, turned);
   // A GPU reset takes the picture with it.
   canvas.addEventListener("webglcontextrestored", () => figure.stir());
   return figure;

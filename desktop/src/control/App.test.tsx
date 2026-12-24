@@ -3,6 +3,7 @@
  * for, and where the answers go. The sections' own tests cover each
  * section; this covers the window's wiring of them.
  */
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, waitFor, within } from "@solidjs/testing-library";
 import fixture from "../avatar/wire.fixture.json";
@@ -10,6 +11,7 @@ import whatsNew from "../shared/whats-new.json";
 import { App, CHANGING_MS, TOUR_LATE, TOUR_WAIT_MS } from "./App";
 import { STATUS_EVENT } from "../avatar/status";
 import { openFigure } from "../figure/figure";
+import { LET_GO_MS } from "./sections/HisFigure";
 import { Turntable } from "../figure/turntable";
 import { AUTOSTART_DOES, CHANGES, HOTKEY_DOES, PTT_MUTED_LINE, QUIET_DESC, SHARING_DESC, SHARING_REFUSED, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_ON, TOUR_DESC, type Change } from "./view";
 import { OWN_BRAIN } from "./sections/Google";
@@ -648,7 +650,7 @@ describe("the control window", () => {
     Object.assign(window, { matchMedia: (media: string) => ({ matches: true, media, addEventListener() {}, removeEventListener() {} }) });
     answers.avatar_model = () => ({ ...MODEL, found: true, bytes: 5, changed: true });
     try {
-      const { findByRole, findByText, unmount } = render(() => <App />);
+      const { findByRole, findByText, getByRole, unmount } = render(() => <App />);
       const stage = await findByRole("slider", { name: "Turn him round" });
       expect(stage.closest("section")?.id).toBe("model");
       seen();
@@ -657,8 +659,31 @@ describe("the control window", () => {
       expect(await findByText(/load it again and he wears it/)).toBeInTheDocument();
       emit(fixture.events.loaded, null);
       await waitFor(() => expect(figure.load).toHaveBeenCalledTimes(2));
+      answers["plugin:window|hide"] = () => null;
+      // Closed, by its × or by Windows, he is let go of in a minute; and he
+      // is back however it is shown.
+      const opened = () => vi.mocked(openFigure).mock.calls.length;
+      const before = opened();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const settle = async () => {
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+      };
+      let n = 0;
+      for (const [closes, shows] of [
+        [() => fireEvent.click(getByRole("button", { name: "Close" })), () => emit(fixture.events.controlShown, null)],
+        [() => emit(fixture.events.controlClosed, false), () => window.dispatchEvent(new Event("focus"))],
+        [() => emit(fixture.events.controlClosed, true), () => emit(fixture.events.controlShown, null)],
+      ] as const) {
+        closes();
+        vi.advanceTimersByTime(LET_GO_MS);
+        expect(figure.close).toHaveBeenCalledTimes((n += 1));
+        shows();
+        await settle();
+        expect(opened()).toBe(before + n);
+      }
+      vi.useRealTimers();
       unmount();
-      expect(figure.close).toHaveBeenCalledOnce();
+      expect(figure.close).toHaveBeenCalledTimes(n + 1);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -843,6 +868,14 @@ describe("the first run in the control window", () => {
     expect(order).toEqual(["set_parked", "plugin:window|hide"]);
     expect(asked("set_parked")[0].args).toEqual({ on: false });
     expect(asked("plugin:window|hide")[0].args).toEqual({ label: "control" });
+    // Both ways it puts itself away know that it is.
+    const page = readFileSync("src/control/App.tsx", "utf8");
+    expect(page.match(/getCurrentWindow\(\)\.hide\(\)/g)).toHaveLength(1);
+    expect(page.match(/shut\(\)/g)).toHaveLength(2);
+    // And that it isn't, where it shows itself again to say why not.
+    expect(page.match(/getCurrentWindow\(\)\.show\(\)/g)).toHaveLength(1);
+    expect(page.match(/reveal\(\)/g)).toHaveLength(2);
+    expect(page).toContain("const reveal = (): void => {\n    setAway(false);\n    void getCurrentWindow().show();\n");
     expect(wizard(view)).toBeNull();
   });
 

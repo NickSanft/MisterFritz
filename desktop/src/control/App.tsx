@@ -18,7 +18,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { STATUS_EVENT, parseStatus, type AvatarStatus } from "../avatar/status";
 import {
-  SECTIONS, BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_CLOSED_EVENT, CONTROL_SECTION_EVENT, GOOGLE_PARTS_EVENT, HEARING_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
+  SECTIONS, BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_CLOSED_EVENT, CONTROL_SECTION_EVENT, CONTROL_SHOWN_EVENT, GOOGLE_PARTS_EVENT, HEARING_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
   WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, arrange,
   autostartStatus, avatarModel, avatarStatus, brainHostStatus, chooseModel, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, getSettings, hearingStatus, muteMicrophone, gw2Ask,
   getTokenPresent, hotkeysBound, hotkeysTyped, mouseHookStatus, sharingRefused, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseCardStates, parseLayoutView,
@@ -232,6 +232,17 @@ function Page(props: { failures: Failures }): JSX.Element {
     hideSecrets();
   };
   createEffect(on(failures.closed, hush, { defer: true }));
+  /** This window is put away: closing it only hides it. */
+  const [away, setAway] = createSignal(false);
+  const shut = (): Promise<void> => {
+    setAway(true);
+    return getCurrentWindow().hide();
+  };
+  /** It shows itself again, to say why he can't do what was asked. */
+  const reveal = (): void => {
+    setAway(false);
+    void getCurrentWindow().show();
+  };
   onCleanup(hush);
   const soundProps = (): SoundProps => ({
     audio: settings()?.audio ?? null,
@@ -483,7 +494,10 @@ function Page(props: { failures: Failures }): JSX.Element {
   };
 
   const unlisten: Promise<UnlistenFn>[] = [];
-  const onFocus = () => void refresh();
+  const onFocus = () => {
+    setAway(false);
+    void refresh();
+  };
   let offAsked = () => {};
   onMount(() => {
     unlisten.push(listen<unknown>(STATUS_EVENT, (e) => {
@@ -570,7 +584,12 @@ function Page(props: { failures: Failures }): JSX.Element {
     unlisten.push(mic.hear());
     // As its own × does: read by now, and nobody is left to hear him. A tour
     // brings it back after, with what it said still to be read.
-    unlisten.push(listen<unknown>(CONTROL_CLOSED_EVENT, (e) => (e.payload === true ? hush() : failures.clearAll())));
+    unlisten.push(listen<unknown>(CONTROL_CLOSED_EVENT, (e) => {
+      setAway(true);
+      if (e.payload === true) hush();
+      else failures.clearAll();
+    }));
+    unlisten.push(listen<unknown>(CONTROL_SHOWN_EVENT, () => setAway(false)));
     // The avatar's page says where the brain's link stands, on every change.
     unlisten.push(listen<unknown>(COMPANION_STATUS_EVENT, (e) => {
       const s = parseCompanionStatus(e.payload);
@@ -727,6 +746,9 @@ function Page(props: { failures: Failures }): JSX.Element {
     get loads() {
       return loads();
     },
+    get away() {
+      return away();
+    },
     get changed() {
       return model()?.changed ?? false;
     },
@@ -792,7 +814,7 @@ function Page(props: { failures: Failures }): JSX.Element {
     // Done, by a replay too: nothing is left to go on with.
     if (unfinished()) void keepPlace(null).catch(() => {});
     showSections("#fritz h2");
-    await getCurrentWindow().hide();
+    await shut();
     return true;
   };
   /** What the tour that came too late is called: no row's to say, and gone
@@ -818,7 +840,7 @@ function Page(props: { failures: Failures }): JSX.Element {
       if (tourDue() !== due) return;
       setTourDue(null);
       failures.fail(LATE, TOUR_LATE, true);
-      void getCurrentWindow().show();
+      reveal();
     }, TOUR_WAIT_MS);
   };
   onCleanup(() => clearTimeout(tourWait));
@@ -830,7 +852,7 @@ function Page(props: { failures: Failures }): JSX.Element {
     void giveTour().then((given) => {
       if (given) return;
       going.go("fritz-tour");
-      void getCurrentWindow().show();
+      reveal();
     });
   });
   const tourOffer = (): TourOffer => ({
@@ -878,7 +900,7 @@ function Page(props: { failures: Failures }): JSX.Element {
             onClick={() => {
               // Read by now: opened again later, it would be old news.
               failures.clearAll();
-              void getCurrentWindow().hide();
+              void shut();
             }}
           >
             ×

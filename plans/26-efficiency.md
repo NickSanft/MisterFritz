@@ -2,7 +2,7 @@
 
 [← back to index](README.md) · [plan 08 — the latency tax](08-latency-tax.md) · [plan 14 — the desktop companion](14-desktop-companion.md) · [plan 18 — Fritz's own body](18-fritz-model.md) · [decisions](DECISIONS.md)
 
-_Written 22 December 2026, from the tree at `afc2206`. The owner asked for research into the brain's and the app's efficiency: memory leaks, and whether Fritz's CPU, GPU and memory use can come down, with a new phase for the high and medium items. Brought up to the tree at `726c0f0` on 24 December, 53 commits later. Of the slices, E0–E7, two are done and a third is begun: E4's second half was built on 23 December, and on the 24th E0 and E1. Plan 14's build conventions hold (build plan § 0): one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
+_Written 22 December 2026, from the tree at `afc2206`. The owner asked for research into the brain's and the app's efficiency: memory leaks, and whether Fritz's CPU, GPU and memory use can come down, with a new phase for the high and medium items. Brought up to the tree at `726c0f0` on 24 December, 53 commits later. Of the slices, E0–E7, five are done and a sixth is begun: E4's second half was built on 23 December, and on the 24th E0, E1, E2, E3 and E5. E6 and E7 are left, and E3's and E5's measuring in the app. Plan 14's build conventions hold (build plan § 0): one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
 
 _How it was checked: Ollama's own logs from 18 to 22 December, the brain's real code run against a stand-in for Ollama, the desk's built pages in a headless Edge on this PC's Intel GPU, three audits of the code, whose 20 high and medium findings another reader then tried to refute (none fell, 12 were corrected), and one of the web, which nobody tried to refute. **Neither the brain nor the desk was run live**, so the desk's figures are for its pages one at a time, not for the app. The desk was, for E0, on 24 December._
 
@@ -257,7 +257,8 @@ _The trial, 23 December 2026, on the owner's say: nine pictures made for it, 26 
    - _PyAV doesn't leak here: 1 MB over 200 clips of 7 s. Whisper is still handed a file._
 3. **The second Fritz** goes a minute after Settings is closed, and comes back when the section is next seen.
    - His canvas must be a new one each time: closing him ends its graphics context for good, so reusing the old one would show "He can't be shown here".
-   - The pose and the turn he was left at are kept.
+   - The pose and the turn he was left at are kept. ✔
+   - _As built: the shell says when Settings is shown (`control:shown`), as it says when it is put away: a tour shows it again without giving it the keyboard, so focus alone wouldn't tell. In Edge, let go and brought back seven times: the graphics process 276 MB to some 190 to 220 each time, the page's own back once Chromium cleans up (6.4 MB of its heap after the fourth and the seventh), and he is there again in 0.24 s._
 
 ### E6. Quieter on battery, and when nobody is there (S)
 
@@ -286,7 +287,7 @@ Each commit has the owner's review, and each slice ends with `ollama_costs.py`, 
 | **E2** ✔ | The changing words last; a real warm-up | high | M | E1's settings; the owner's say for the model probe |
 | **E3** ✔ | The scene in small canvases over a slow one; still under a maximised window. To be measured in the app | high | M | the owner's eye |
 | **E4** | Gemma's eyes (done); llava out of the start, for other models | low now | S | — |
-| **E5** | Voice, hearing and the second Fritz let go | medium | M | — |
+| **E5** ✔ | Voice, hearing and the second Fritz let go | medium | M | — |
 | **E6** | Energy saver, and nobody there | medium | S | E3 |
 | **E7** | Small caps in the brain | medium | S | — |
 

@@ -145,6 +145,8 @@ export const CONTROL_SECTION_EVENT = "control:section";
 /** The shell has put this window away: false for Alt+F4 or the taskbar's
  * Close, true for a tour, which brings it back after. */
 export const CONTROL_CLOSED_EVENT = "control:closed";
+/** The shell has shown this window, whichever way it was asked to. */
+export const CONTROL_SHOWN_EVENT = "control:shown";
 
 export type Folder = "logs" | "avatar" | "brain" | "documents";
 

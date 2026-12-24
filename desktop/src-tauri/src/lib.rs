@@ -1850,6 +1850,10 @@ pub const CONTROL_SECTION_EVENT: &str = "control:section";
 /// whether it comes back after, as after a tour.
 pub const CONTROL_CLOSED_EVENT: &str = "control:closed";
 
+/// Sent to Settings as it is shown, by whichever way: what its page let go
+/// of while it was put away (the Fritz to turn round) comes back.
+pub const CONTROL_SHOWN_EVENT: &str = "control:shown";
+
 /// Settings is put away: nobody is left to see how loud the microphone
 /// hears, or to stop a line of his it plays. `back`: it comes back after.
 pub(crate) fn settings_away(app: &AppHandle, back: bool) {
@@ -1979,6 +1983,7 @@ pub(crate) fn show_control(app: &AppHandle) {
     };
     let _ = w.show();
     let _ = w.unminimize();
+    let _ = app.emit_to(CONTROL_LABEL, CONTROL_SHOWN_EVENT, ());
     if let Ok(h) = w.hwnd() {
         peek::end(h.0 as isize);
         windows_ext::try_foreground(h.0 as isize);
@@ -2827,7 +2832,7 @@ async fn tts_ready(webview: tauri::Webview) -> Result<bool, String> {
 /// One of his sentences, spoken in the voice Settings names (George if it
 /// names none he has): 24 kHz mono samples, f32 little-endian, raw (an
 /// ArrayBuffer on the page's side, a Float32Array over it), or why not.
-/// Kokoro is loaded by the first, and kept; one sentence is spoken at a
+/// Kokoro is loaded by the first, and kept until a quiet spell; one sentence is spoken at a
 /// time, on a blocking thread.
 #[tauri::command]
 async fn tts_synthesize(webview: tauri::Webview, text: String) -> Result<tauri::ipc::Response, String> {
@@ -3447,9 +3452,10 @@ mod tests {
         assert_eq!(events["updateStatus"], crate::updates::STATUS_EVENT);
         assert_eq!(events["controlSection"], super::CONTROL_SECTION_EVENT);
         assert_eq!(events["controlClosed"], super::CONTROL_CLOSED_EVENT);
+        assert_eq!(events["controlShown"], super::CONTROL_SHOWN_EVENT);
         assert_eq!(events["saidKept"], crate::said::KEPT_EVENT);
         // The tour's ten: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 56, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 57, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -3618,6 +3624,8 @@ mod tests {
         let at = src.find("pub(crate) fn show_control(").unwrap();
         let first = src[at..].lines().nth(1).unwrap().trim();
         assert_eq!(first, "CONTROL_SHOWN.store(true, Ordering::SeqCst);", "every show marks it");
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(body.contains("    let _ = w.show();\n    let _ = w.unminimize();\n    let _ = app.emit_to(CONTROL_LABEL, CONTROL_SHOWN_EVENT, ());\n"), "and tells its page");
         let at = src.find("fn in_front_now(").unwrap();
         let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
         for gate in [

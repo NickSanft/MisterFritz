@@ -1561,7 +1561,9 @@ He is drawn with the desk's own lights, tint, motion and wisps
 all, only once that section is in view. He holds still, and nothing is drawn,
 20 seconds after you last touched him, or once another window is in use and
 the pointer isn't over him (an animation goes to the end of its round first),
-and as soon as the section is out of view.
+and as soon as the section is out of view. A minute after Settings is closed,
+which only hides its window, he is let go of altogether; open there again, he
+is back in about a quarter of a second, turned and posed as you left him.
 
 ## His body
 

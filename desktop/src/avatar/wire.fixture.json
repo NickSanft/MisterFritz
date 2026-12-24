@@ -58,6 +58,7 @@
     "updateStatus": "update:status",
     "controlSection": "control:section",
     "controlClosed": "control:closed",
+    "controlShown": "control:shown",
     "saidKept": "said:kept"
   },
   "hotkeys": {
