@@ -28,6 +28,8 @@ def _install_fake_ollama() -> types.ModuleType:
     fake = types.ModuleType("ollama")
     fake.chat = MagicMock()
     fake.embed = MagicMock()
+    fake.show = MagicMock()
+    fake.generate = MagicMock()
     sys.modules["ollama"] = fake
     return fake
 
@@ -138,7 +140,7 @@ class TestPrewarmModels(unittest.TestCase):
         self.assertIn("self._client.embed(", inspect.getsource(OllamaEmbeddings.embed_documents))
 
     def test_empty_model_names_are_filtered_out(self):
-        # Passing None or "" for a model (e.g. unset VISION_MODEL) must not crash.
+        # Passing None or "" for a model (e.g. a blank FAST_OLLAMA_MODEL) must not crash.
         t = self.prewarm.prewarm_models(
             chat_models=("alpha", "", None),
             embedding_models=("",),
@@ -268,17 +270,49 @@ class TestWarmingOrder(unittest.TestCase):
         with patch.multiple(fritz_utils, THINKING_OLLAMA_MODEL="gpt-oss", FAST_OLLAMA_MODEL="llama3.2",
                             VISION_MODEL="llava", EMBEDDING_MODEL="mxbai-embed-large"):
             models = self.prewarm.configured_models()
-        self.assertEqual(models["chat_models"][-1], "gpt-oss")
-        self.assertEqual(set(models["chat_models"]), {"gpt-oss", "llama3.2", "llava"})
-        self.assertEqual(self._warmed(**models), ["llava", "llama3.2", "gpt-oss"])
+        self.assertEqual(self._warmed(**models), ["llama3.2", "gpt-oss"])
+
+    def test_the_one_that_looks_at_pictures_is_looked_for_not_loaded(self):
+        """Plan 26, E4: the first picture loads it. It took 8 GB of the card
+        at every start, or was thrown out again at once."""
+        self._warmed(**self._with_llava())
+        self.fake.show.assert_called_once_with("llava")
+        self.fake.generate.assert_not_called()      # which loads one as well as a chat does
+        self.assertEqual([c.kwargs["model"] for c in self.fake.embed.call_args_list], ["mxbai-embed-large"])
+
+    def _with_llava(self) -> dict:
+        import fritz_utils
+        with patch.multiple(fritz_utils, THINKING_OLLAMA_MODEL="gpt-oss", FAST_OLLAMA_MODEL="gpt-oss",
+                            VISION_MODEL="llava", EMBEDDING_MODEL="mxbai-embed-large"):
+            return self.prewarm.configured_models()
+
+    def test_one_that_isnt_there_is_said_at_the_start(self):
+        """And not only once somebody sends a picture. His prompt is read all the same."""
+        class Missing(Exception):
+            status_code = 404
+        self.fake.show.side_effect = Missing("model 'llava' not found")
+        read = MagicMock()
+        with self.assertLogs(self.prewarm.logger, "WARNING") as said:
+            self.assertEqual(self._warmed(**self._with_llava(), read_prompt=read), ["gpt-oss"])
+        self.assertEqual(len(said.output), 1)
+        self.assertIn("Ollama has no model 'llava': make it", said.output[0])
+        read.assert_called_once_with()
+
+    def test_an_ollama_that_cant_say_alarms_nobody(self):
+        self.fake.show.side_effect = ConnectionError("refused")
+        read = MagicMock()
+        with self.assertNoLogs(self.prewarm.logger, "WARNING"):
+            self._warmed(**self._with_llava(), read_prompt=read)
+        read.assert_called_once_with()
 
     def test_gemma_4_doing_it_all_is_warmed_alone(self):
-        """No llava is loaded beside it, or in its place."""
+        """No llava is loaded beside it, or in its place, or asked after."""
         import fritz_utils
         with patch.multiple(fritz_utils, THINKING_OLLAMA_MODEL="gemma4-fritz", FAST_OLLAMA_MODEL="gemma4-fritz",
                             VISION_MODEL=fritz_utils.eyes_for("gemma4-fritz"), EMBEDDING_MODEL="mxbai-embed-large"):
             models = self.prewarm.configured_models()
         self.assertEqual(self._warmed(**models), ["gemma4-fritz"])
+        self.fake.show.assert_not_called()
 
     def test_a_model_in_two_roles_is_warmed_once_at_its_last_place(self):
         self.assertEqual(self._warmed(chat_models=("gpt-oss", "llava", "gpt-oss"), keep_alive="5m"),

@@ -470,7 +470,7 @@ def start_what_needs_no_discord() -> None:
     if not _models_prewarmed:
         # Pre-warm Ollama in a daemon thread so the first message doesn't pay
         # model-load lag. Once per process: a reconnect does not cool the
-        # models, and re-warming three of them costs real GPU time.
+        # models, and re-warming them costs real GPU time.
         _warming = prewarm_models(**configured_models(), read_prompt=partial(
             read_his_prompt, schedule_manager, ("discord", "desk", "web")))
         _models_prewarmed = True

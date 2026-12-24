@@ -2,7 +2,7 @@
 
 [← back to index](README.md) · [plan 08 — the latency tax](08-latency-tax.md) · [plan 14 — the desktop companion](14-desktop-companion.md) · [plan 18 — Fritz's own body](18-fritz-model.md) · [decisions](DECISIONS.md)
 
-_Written 22 December 2026, from the tree at `afc2206`. The owner asked for research into the brain's and the app's efficiency: memory leaks, and whether Fritz's CPU, GPU and memory use can come down, with a new phase for the high and medium items. Brought up to the tree at `726c0f0` on 24 December, 53 commits later. Of the slices, E0–E7, seven are done and the eighth is begun: E4's second half was built on 23 December, and on the 24th E0, E1, E2, E3, E5, E6 and E7. E4's first half is left, which is for other models than the owner's, and the measuring of E3, E5 and E6 in the app. Plan 14's build conventions hold (build plan § 0): one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
+_Written 22 December 2026, from the tree at `afc2206`. The owner asked for research into the brain's and the app's efficiency: memory leaks, and whether Fritz's CPU, GPU and memory use can come down, with a new phase for the high and medium items. Brought up to the tree at `726c0f0` on 24 December, 53 commits later. Of the slices, E0–E7, all are built: E4's second half on 23 December, and on the 24th E0, E1, E2, E3, E5, E6, E7 and E4's first half. The measuring of E3, E5 and E6 in the app is left. Plan 14's build conventions hold (build plan § 0): one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
 
 _How it was checked: Ollama's own logs from 18 to 22 December, the brain's real code run against a stand-in for Ollama, the desk's built pages in a headless Edge on this PC's Intel GPU, three audits of the code, whose 20 high and medium findings another reader then tried to refute (none fell, 12 were corrected), and one of the web, which nobody tried to refute. **Neither the brain nor the desk was run live**, so the desk's figures are for its pages one at a time, not for the app. The desk was, for E0, on 24 December._
 
@@ -74,7 +74,7 @@ Some runs were benches and probes, so the worst isn't typical. The owner's `OLLA
 
 On 22 December every start loaded `llava`, threw it out and loaded Gemma, and every picture threw Gemma out. Since `f346f21` Gemma 4 looks at them itself: one model is loaded at a start, and a picture throws nothing out. Its look is a short prompt of its own, so the conversation's goes into the prompt cache. It comes back only where nothing before the last message has changed: it did in the trial, but after each of the three pictures looked at since, the whole prompt was read again. That is E2's, not the picture's.
 
-What is left is for whoever thinks with `gpt-oss` or `llama3.2`: `llava` is still in the warm-up there, with 32,768 tokens of context, which takes 4 GiB of VRAM beyond its 3.8 GiB of weights.
+What was left was for whoever thinks with `gpt-oss` or `llama3.2`: `llava` was still in the warm-up there, with 32,768 tokens of context, which takes 4 GiB of VRAM beyond its 3.8 GiB of weights. It is out of it since E4's first half.
 
 ### The study scene
 
@@ -237,9 +237,11 @@ None was read from the start, the first one included. Run again after the fix be
    - The scene can be seen through a see-through taskbar: it holds still there, and doesn't vanish.
    - _As built: the walk over windows that his hop to a card uses (`visit::work_hidden`), at the shell's 600 ms ticks alone; 0.02 ms a monitor on the owner's PC. Overlays, tools' windows and anything Windows calls see-through are passed over. An invisible maximised window made for the test had just the work area for its frame. Under a cover his circle is put in place once he has stood still for 0.3 s. And a canvas cleared under a cover (a new screen size, a graphics reset) is now drawn again there, or the study would have been blank for a moment as the window went._
 
-### E4. One model for words and pictures (S; done for Gemma 4)
+### E4. One model for words and pictures (S; done)
 
-1. **llava leaves the warm-up**, for whoever thinks with a model that can't see. The start loads what every message needs, and the first picture waits for llava, as it does today in truth. A few lines in `prewarm.configured_models`, and it touches nobody on the defaults.
+1. **llava leaves the warm-up**, for whoever thinks with a model that can't see. The start loads what every message needs, and the first picture waits for llava, as it does today in truth. A few lines in `prewarm.configured_models`, and it touches nobody on the defaults. ✔
+   - _As built: his models are told apart as those a message needs and those `as_needed`, which are only looked for (`/api/show`, which loads nothing), so a `llava` that was never made is still said at the start. What he lets go of as he stops goes by both, or one that a picture had loaded would have stayed pinned._
+   - _In Ollama's logs of 19 to 23 December `llava` was loaded 39 times, in 3.8 s (median; 29.1 s at the slowest). So that is what a start is spared, and what the first picture waits where `llava` and the other models fit on the card together; where they don't, it waited already._
 2. **Gemma's eyes** ✔ `f346f21`, after the trial below.
 
 _The trial, 23 December 2026, on the owner's say: nine pictures made for it, 26 questions with known answers, each picture sent as he sends it. Gemma 4 had 26 right, `llava` 5. A look took 5.8 s with Gemma 4 and 4.2 s with `llava` (medians), but a whole turn about a picture, in a conversation of 12,500 tokens, 8 to 12 s against 69 to 71 s: nothing is thrown out, and the prompt needn't be read again. So `VISION_MODEL` follows what he thinks with where that is a Gemma 4 (`setup_steps.eyes_for`), and setup fetches `llava` for the others alone._
@@ -295,12 +297,12 @@ Each commit has the owner's review, and each slice ends with `ollama_costs.py`, 
 | **E1** ✔ | The model server capped (the README, the setup script, and a tick in the setup and Settings); the models let go when he stops | high | M | — |
 | **E2** ✔ | The changing words last; a real warm-up | high | M | E1's settings; the owner's say for the model probe |
 | **E3** ✔ | The scene in small canvases over a slow one; still under a maximised window. To be measured in the app | high | M | the owner's eye |
-| **E4** | Gemma's eyes (done); llava out of the start, for other models | low now | S | — |
+| **E4** ✔ | Gemma's eyes; llava out of the start, for other models | low now | S | — |
 | **E5** ✔ | Voice, hearing and the second Fritz let go | medium | M | — |
 | **E6** ✔ | Energy saver, and nobody there | medium | S | E3 |
 | **E7** ✔ | Small caps in the brain | medium | S | — |
 
-E4's rest depends on nothing, so it can fill any gap. The desk slices (E3, E5, E6) touch `lib.rs` and pages that plan 24 would change too (plan 22 is built), so each starts from a tree with none of that half done.
+The desk slices (E3, E5, E6) touch `lib.rs` and pages that plan 24 would change too (plan 22 is built), so each starts from a tree with none of that half done.
 
 ## What this plan doesn't do
 
@@ -334,7 +336,7 @@ Looked at and left, with why:
 
 ## Found along the way
 
-- The README said llava is "only loaded when an image is analysed". The warm-up loads it at every start. The sentence went with E4's second half; with `gpt-oss` or `llama3.2` the warm-up still loads it.
+- The README said llava is "only loaded when an image is analysed". The warm-up loaded it at every start. The sentence went with E4's second half, and since its first half it is true.
 - With a context of the same size, two models in Ollama's log can't be told apart by it. `llava` and Gemma were loaded together for a while on 19 and 20 December, so they can share the card when enough of it is free. `ollama_costs.py` goes by what each still held.
 - `relay_store.py`'s comment calls an unclosed database connection "harmless on CPython". In Python 3.12 they wait for the garbage collector: 400 in a row went from 142 handles to 304, and all came back. No growth, so only the comment is wrong.
 - Chroma 1.5.9's search now and then doesn't find what was written after a new store's first search, until the brain is started again, though it is stored: 7 times in some 470. In a store opened again, as at every start but the first, it didn't happen in 235. Not Fritz's, and not chased further.

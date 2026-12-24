@@ -110,16 +110,16 @@ Mister Fritz runs the LLMs locally via Ollama, so hardware is the dominant cost.
 | `gemma4-fritz` (Gemma 4 12B: thinking and fast model) | ~9.5 GB | ~12 GB | His model by default, for reasoning and for planning, summarisation and memory extraction both, with its thinking off. |
 | `gpt-oss` (thinking model, the other choice) | ~12 GB | ~20 GB | Slower than Gemma 4, and chose the right tool less often when the two were compared. CPU inference is usable but slow (~10 s/token range). |
 | `llama3.2` (small model) | ~5.5 GB | ~6 GB | For a PC without a large graphics card, in both roles. CPU mode is comfortable. |
-| `llava` (vision, for a thinking model that can't see) | ~5 GB | ~8 GB | Only with `gpt-oss` or `llama3.2`: Gemma 4 looks at images itself, and read far more of them right when the two were compared. |
+| `llava` (vision, for a thinking model that can't see) | ~8 GB | ~8 GB | Only with `gpt-oss` or `llama3.2`: Gemma 4 looks at images itself, and read far more of them right when the two were compared. Loaded at the first picture, not as he starts. |
 | `mxbai-embed-large` (embeddings) | ~1 GB | ~2 GB | Always loaded for RAG and memory. |
 | Stable Diffusion XL (image gen) | ~8 GB | not viable on CPU | First run downloads ~7 GB of weights. |
 | Kokoro (his voice) | none | ~0.2 GB | Runs on four of the processor's cores, and takes about half as long as the speech lasts. Let go after ten quiet minutes, as Whisper (his hearing) is. |
 | Coqui XTTS v2 (his voice, the other choice) | ~2 GB | ~4 GB | First run downloads ~2 GB of weights. |
 
-The `gemma4-fritz`, `gpt-oss` and `llama3.2` figures are as loaded at the
-modelfiles' 32k context (`num_ctx 32768`), measured with Ollama 0.40.16. Ollama
-sets aside more than that when it decides whether a model fits: about 14 GB
-for `gpt-oss`.
+The `gemma4-fritz`, `gpt-oss`, `llama3.2` and `llava` figures are as loaded at the
+modelfiles' 32k context (`num_ctx 32768`), measured with Ollama 0.40.16
+(`llava` with 0.40.25). Ollama sets aside more than that when it decides
+whether a model fits: about 14 GB for `gpt-oss`.
 
 **Recommended baseline for the full feature set:**
 - GPU with ≥ 12 GB VRAM, or 16 GB for `gpt-oss` (RTX 4080/4090, or two smaller GPUs)
@@ -1178,7 +1178,7 @@ Symptoms: Ollama logs show `model requires more memory than available` or your m
 An Ollama bug on some GPUs, not Fritz's: seen with Ollama 0.40.16 on an RTX 5080 Laptop GPU, where loading `gpt-oss` while any other model is loaded crashed its runner about half the time (`exit status 0xc0000409`, and `CUDA error: shared object initialization failed` in `%LOCALAPPDATA%\Ollama\server.log`). Loaded alone, it never failed. Fritz now recovers by itself: when a model's runner dies before the first word, it unloads the other models and asks once more, logging `Ollama's runner for gpt-oss crashed as it loaded` (and counting it as `ollama_runner_crash` in the counters of `:8000/health` and the admin panel's overview). If a reply still fails, it failed twice: send it again. Fewer reloads mean fewer crashes, so on a 16 GB GPU also follow the advice under System Requirements.
 
 **Very slow first response, fast subsequent responses**
-The bot now pre-warms every configured model in a background thread at startup, so the first DM shouldn't pay the cold-load tax anymore. The thinking model reads his own prompt then, as it is where he is asked in most, so the first message there finds it read; the log says `His prompt is read` once it is. (Where that fails it is warmed over a long text of no meaning, and the embedder over a few sentences, because a runner's first large batch is slow once: Gemma 4 took 17 s over its first 1,024 tokens on an RTX 5080 Laptop GPU.) If you still see latency on the first response, Ollama is unloading models between requests — increase `OLLAMA_KEEP_ALIVE` in `.env` (default `5m`, set to `-1` to pin his models for as long as he runs, at the cost of their VRAM). For very large models on CPU, also raise `OLLAMA_TIMEOUT=300`.
+The bot now pre-warms the models every message needs in a background thread at startup, so the first DM shouldn't pay the cold-load tax anymore. (Where `llava` looks at his pictures, the first picture loads it, which took some four seconds on an RTX 5080 Laptop GPU.) The thinking model reads his own prompt then, as it is where he is asked in most, so the first message there finds it read; the log says `His prompt is read` once it is. (Where that fails it is warmed over a long text of no meaning, and the embedder over a few sentences, because a runner's first large batch is slow once: Gemma 4 took 17 s over its first 1,024 tokens on an RTX 5080 Laptop GPU.) If you still see latency on the first response, Ollama is unloading models between requests — increase `OLLAMA_KEEP_ALIVE` in `.env` (default `5m`, set to `-1` to pin his models for as long as he runs, at the cost of their VRAM). For very large models on CPU, also raise `OLLAMA_TIMEOUT=300`.
 
 **Hung requests / bot stops responding**
 Phase 1 added an Ollama request timeout (default 120s of silence). If it trips, you'll see the agent return an error instead of hanging. A model that goes on and on is ended by `ANSWER_MAX_TOKENS` instead; the log says `An answer of …'s ended at its limit`. Lower it (`OLLAMA_TIMEOUT=30`) to fail faster while you debug, or raise it for slow CPU inference. Check `:8000/health` for the bot's error rate and p99 latency snapshot.

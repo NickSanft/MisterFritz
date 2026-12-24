@@ -1,11 +1,12 @@
 """Pre-warm Ollama models so the first user request doesn't pay the cold-load tax,
 and let go of the ones he pinned as he stops (let_go).
 
-Asks each configured model for one token in a background thread: the model
+Asks each model a message needs for one token in a background thread: the one
 left loaded over his own prompt, which the first message then finds read
 (mister_fritz.read_his_prompt), or else over a long one that says nothing
 (WARM_CHAT), and the embedder over a few sentences, so that its runner has
-done its first large batch too.
+done its first large batch too. A model that only looks at pictures isn't
+loaded: the first picture does that.
 Silent on failure — if Ollama is unreachable we'll find out at first real
 request, no need to alarm anyone at startup — but for a model Ollama hasn't
 got, which is said, with how to make it.
@@ -62,15 +63,31 @@ def _prewarm_one(client, model: str, keep_alive: Union[str, int], prompt: str = 
         logger.info("Pre-warmed Ollama model: %s", model)
         return True
     except Exception as e:
-        if getattr(e, "status_code", None) == 404:
-            # Named but never made: since Gemma 4 became his default (plan 18,
-            # M9), settings that name no models ask for gemma4-fritz.
-            logger.warning("Ollama has no model %r: make it, as README > Prerequisites says, or name one it "
-                           "has (THINKING_OLLAMA_MODEL, FAST_OLLAMA_MODEL, VISION_MODEL)", model)
-            return False
-        # Don't alarm on startup — the first real request will surface the issue.
-        logger.debug("Pre-warm of %s failed (non-fatal): %s", model, e)
+        if not _said_missing(model, e):
+            # Don't alarm on startup — the first real request will surface the issue.
+            logger.debug("Pre-warm of %s failed (non-fatal): %s", model, e)
         return False
+
+
+def _said_missing(model: str, e: Exception) -> bool:
+    """Whether `e` is Ollama's that it hasn't got `model`, which is then said.
+    Named but never made: since Gemma 4 became his default (plan 18, M9),
+    settings that name no models ask for gemma4-fritz."""
+    if getattr(e, "status_code", None) != 404:
+        return False
+    logger.warning("Ollama has no model %r: make it, as README > Prerequisites says, or name one it "
+                   "has (THINKING_OLLAMA_MODEL, FAST_OLLAMA_MODEL, VISION_MODEL)", model)
+    return True
+
+
+def _look_for(client, model: str) -> None:
+    """Ask Ollama about `model`, which loads nothing, to say so at the start
+    if it hasn't got it, and not only once somebody sends a picture."""
+    try:
+        client.show(model)
+    except Exception as e:
+        if not _said_missing(model, e):
+            logger.debug("Could not ask after %s (non-fatal): %s", model, e)
 
 
 def _prewarm_embedding(model: str, keep_alive: Union[str, int]) -> None:
@@ -85,27 +102,29 @@ def _prewarm_embedding(model: str, keep_alive: Union[str, int]) -> None:
 
 
 def configured_models() -> dict:
-    """The models every entry point warms, as keyword arguments for prewarm_models.
+    """His models, as every entry point has them warmed: keyword arguments for
+    prewarm_models. let_go goes by them too, so each of his is among them.
 
-    The three chat models (one alone where Gemma 4 does it all, as it does by
-    default) and the embedder. The vision model is not optional: Discord and
-    the web chat both accept images. One definition, so that
-    main_discord and main_local cannot drift apart. fritz_utils is imported
-    here, not at module scope, to keep this module cheap to import.
+    What a message needs is loaded: the thinking model and the fast one (one
+    alone where Gemma 4 does it all, as it does by default) and the embedder.
+    The vision model, where it is another, is only looked for: the first
+    picture loads it (llava, in some four seconds). Loaded at every start, it
+    took 8 GB of the graphics card from the others for a picture that might
+    never come, or was thrown out again by the thinking model at once
+    (plan 26, E4). One definition, so that main_discord and main_local cannot
+    drift apart. fritz_utils is imported here, not at module scope, to keep
+    this module cheap to import.
 
     The thinking model is warmed LAST of the chat models. On a GPU too small
-    for all of them at once (16 GB holds gpt-oss or llava, not both), each
-    load evicts the one before, so the last one warmed is the one left loaded,
-    and that should be the model every turn needs. Warmed first, it was
-    evicted by the vision model before the first message, which then waited
-    for it to load again. The embedder comes after it: it is small and loads
-    beside it.
+    for both, each load evicts the one before, so the last one warmed is the
+    one left loaded, and that should be the model every turn needs. The
+    embedder comes after it: it is small and loads beside it.
     """
     import fritz_utils
     return {
-        "chat_models": (fritz_utils.VISION_MODEL, fritz_utils.FAST_OLLAMA_MODEL,
-                        fritz_utils.THINKING_OLLAMA_MODEL),
+        "chat_models": (fritz_utils.FAST_OLLAMA_MODEL, fritz_utils.THINKING_OLLAMA_MODEL),
         "embedding_models": (fritz_utils.EMBEDDING_MODEL,),
+        "as_needed": (fritz_utils.VISION_MODEL,),
         "keep_alive": fritz_utils.OLLAMA_KEEP_ALIVE,
     }
 
@@ -123,9 +142,11 @@ def prewarm_models(
     embedding_models: Iterable[str] = (),
     keep_alive: Union[str, int, None] = None,
     read_prompt: Optional[Callable[[], object]] = None,
+    as_needed: Iterable[Optional[str]] = (),
 ) -> threading.Thread:
     """Pre-warm a set of Ollama models in a background daemon thread, in the
-    order given.
+    order given. Those `as_needed` are not loaded, only looked for, and not
+    one that is warmed as well.
 
     `read_prompt` has the last chat model, the one left loaded, read his own
     prompt (mister_fritz.read_his_prompt). It comes after the embedder, as it
@@ -137,6 +158,7 @@ def prewarm_models(
     """
     chat_models = _once_each(chat_models)
     embedding_models = _once_each(embedding_models)
+    as_needed = [m for m in _once_each(as_needed) if m not in chat_models]
     # Not `keep_alive or "5m"`: 0 (unload at once) is a setting, not a gap.
     ka = "5m" if keep_alive is None else keep_alive
 
@@ -152,6 +174,8 @@ def prewarm_models(
                 ready = _prewarm_one(client, m, ka, WARM_CHAT if m == left and read_prompt is None else ".")
             for m in embedding_models:
                 _prewarm_embedding(m, ka)
+            for m in as_needed:
+                _look_for(client, m)
             if ready and read_prompt is not None:
                 try:
                     read_prompt()
@@ -189,7 +213,7 @@ def let_go(client=None) -> list[str]:
         return []
     from ollama_recovery import _base_name
     embedders = {_base_name(m) for m in his["embedding_models"]}
-    names = embedders | {_base_name(m) for m in his["chat_models"]}
+    names = embedders | {_base_name(m) for m in (*his["chat_models"], *his["as_needed"])}
     gone: list[str] = []
     until = time.monotonic() + LET_GO_ALL_S
 
