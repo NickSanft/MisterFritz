@@ -917,8 +917,8 @@ extraction off. *Decisions:* plan 12's rule on third-party text.
 >   account is closed to him (`_QUOTED_OPEN_MARK`), for whoever has a key.
 > - Above the answer stands a link to the message, and their question.
 > - One with a Guild Wars 2 key in it opens no form, nor does one there is
->   nothing in (a poll, a welcome of Discord's own): he says so instead. The
->   message with the key he leaves where it is.
+>   nothing in (a welcome of Discord's own): he says so instead. The message with
+>   the key he leaves where it is.
 > - A form that is sent after fifteen minutes, or after he was started anew, is
 >   lost, with Discord's own "Something went wrong", as the key's form is.
 > - *Read aloud* and *Transcribe* aren't built. What a recording says he tells
@@ -1023,6 +1023,32 @@ answers, hours)`, server turns only, one open poll per channel, refused after a
 turn that read the owner's mail, as the reminder tool is (`agent_tools.py:605`),
 and after the web. Send Polls is not in the invite. A confirm press or an admin
 limit is your call.
+
+> **Built 2026-12-24** (`discord_polls.py`; `create_poll` and `channel_poll` in
+> `agent_tools.py`).
+> - *No press to confirm it, and no setting.* The limit is the server's own: his
+>   role needs *Create Polls* (as Discord's settings call Send Polls), and so
+>   does whoever asks, or he would be a way round it. The desktop app's
+>   invitation asks for it now.
+> - *A second tool sees to the one there is,* and is offered only where there is
+>   one: how it stands, close it, take it away. Without it a poll with a mistake
+>   in it would stay, and keep the next one out, for as long as it runs. The last
+>   two are for whoever asked for it, those who may manage messages there and his
+>   admins.
+> - He keeps where a poll is and when it closes, in `fritz.db`, and not who asked
+>   for it: it is a reply to their message, so Discord says. Once that message is
+>   deleted, only the others can have it closed.
+> - *After the web, but not after a quote:* a message somebody replies to counts
+>   as the web for the rest of his tools, but "make a poll of this" is what a
+>   reply is for, and most who write there can ask him for a poll themselves. To
+>   take one away is another matter, as its votes go too: not where he has read
+>   the message of somebody else that they reply to, nor after the web or the
+>   owner's mail.
+> - A poll he is sent, asked about or that is replied to, he reads, with its votes
+>   where Discord gives them. He said of any that he couldn't.
+> - A poll that a schedule puts up each week was not asked for here, and isn't
+>   built.
+> - Not tried on Discord, nor with the model.
 
 **R34 ✔ A server event for group plans** (M). A bot with Create Events can make
 a scheduled event members can mark and see in their own zone

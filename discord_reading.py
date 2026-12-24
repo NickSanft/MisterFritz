@@ -1,6 +1,6 @@
 """What he reads of a message on Discord (plan 23): its words, the recordings,
-pictures and small text files with it, its stickers by their names (R9), and
-in a direct message what is forwarded in it (R11). The message it is a reply to
+pictures and small text files with it, its stickers by their names, a poll (R9),
+and in a direct message what is forwarded in it (R11). The message it is a reply to
 (R25), and any that somebody chose to ask him about (R23). And what he is told
 of where it was said (R16).
 
@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 
 import discord
 
+import discord_polls
 import discord_turns
 import fritz_utils
 import relay_format
@@ -57,7 +58,6 @@ SILENT = "There is no speech in {name}."
 NOTHING_WRITTEN = "There is nothing written in {name}."
 CUT_SHORT = "I read only the beginning of {name}: it is too long to keep in mind whole."
 NO_ROOM = "I had no room left for {name}: do send it by itself."
-NO_POLLS = "A poll I can't read."
 NOTHING_FORWARDED = "There is nothing in that forwarded message I can read."
 NOTHING_THERE = "There is nothing in that message I can read."
 # Of the message that theirs is a reply to.
@@ -142,7 +142,7 @@ class Reading:
         if whys and whys <= {NOT_HEARD, SILENT} and not forwarded:
             return ONLY_NOT_HEARD if NOT_HEARD in whys else ONLY_SILENT
         said = self._unread() or NOTHING
-        return (f"{said} {WHAT_HE_READS}" if not whys or whys & {CANT_OPEN, NO_POLLS, NOTHING_FORWARDED, NOTHING_THERE, NOTHING_BEFORE}
+        return (f"{said} {WHAT_HE_READS}" if not whys or whys & {CANT_OPEN, NOTHING_FORWARDED, NOTHING_THERE, NOTHING_BEFORE}
                 else said)
 
     def _unread(self) -> str:
@@ -305,6 +305,8 @@ def _written(message) -> str:
     for embed in message.embeds:
         if embed.type == "rich":            # a bot's own message, and not a link's preview
             said += [embed.title, embed.description, *(f"{field.name}: {field.value}" for field in embed.fields)]
+    if getattr(message, "poll", None):      # which none that is forwarded has
+        said.append(discord_polls.in_words(message.poll))
     return unstamped("\n".join(filter(None, said)))
 
 
@@ -331,9 +333,6 @@ async def _read_quoted(message, whose: str, nothing: str, got: Reading, room: _R
 async def _read_whole(message, whose: str, nothing: str, got: Reading, room: _Room, user_id: str, listen) -> str:
     """The same, with what it forwards itself."""
     snapshots = message.message_snapshots
-    if message.poll:
-        got.passes(NO_POLLS)
-        nothing = ""
     return "\n\n".join(filter(None, [
         await _read_quoted(message, whose, "" if snapshots else nothing, got, room, user_id, listen),
         *[await _read_quoted(one, FORWARDED, NOTHING_FORWARDED, got, room, user_id, listen) for one in snapshots]]))
@@ -348,12 +347,10 @@ async def read(got: Reading, ctx, forwarded: list, me, user_id: str, listen) -> 
     room = _Room(got)
     # His name alone is no word to him, where something came with it.
     typed = ctx.clean_content if _MENTION.sub("", ctx.content).strip() else ""
-    part = _Part(typed)
+    part = _Part("\n\n".join(filter(None, (typed, discord_polls.in_words(ctx.poll) if ctx.poll else ""))))
     part.stickers = [_name(sticker.name) for sticker in ctx.stickers]
     await _read_attachments(ctx.attachments, part, got, room, user_id, listen)
-    if ctx.poll:
-        got.passes(NO_POLLS)
-    got.said = bool(part.heard) and not (typed or part.files or part.stickers)
+    got.said = bool(part.heard) and not (part.text or part.files or part.stickers)
     got.spoken = got.said and not (part.images or forwarded)
     # One recording is what they say, with nothing to tell it from.
     got.words = part.heard[0][1] if got.said and len(part.heard) == 1 else part.says()
@@ -387,7 +384,7 @@ async def _read_replied(got: Reading, ctx, me, room: _Room, user_id: str, listen
         got.passes(GONE)
         return
     seen = "" if message is None else glance(message)
-    if message is None or not (seen or message.poll or ctx.guild is None or message.author.id == me.id):
+    if message is None or not (seen or ctx.guild is None or message.author.id == me.id):
         # In a server Discord sends him another's words where they mention him,
         # and leaves them out where they don't.
         got.passes(NOT_SHOWN)
@@ -462,13 +459,6 @@ def refuses_key(message, asker) -> str:
     if message.author.id == asker.id:
         return fritz_utils.with_gw2_pointer(fritz_utils.PASTED_KEY_REPLY)
     return KEY_IN_THAT
-
-
-def nothing_in(message) -> str:
-    """What he says of a message there is no more to than that."""
-    got = Reading()
-    got.passes(NO_POLLS if message.poll else NOTHING_THERE)
-    return got.refuses(True)
 
 
 async def read_chosen(got: Reading, message, typed: str, whose: str, user_id: str, listen) -> None:

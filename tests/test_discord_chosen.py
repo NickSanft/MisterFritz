@@ -118,11 +118,9 @@ class TestTheMenu(ChosenCase):
                 self.assertEqual(form["components"][0]["content"], begins)
 
     async def test_nothing_in_it(self):
-        """A welcome of Discord's own, a poll: he says so, and opens nothing."""
-        for more, said in (({}, discord_reading.NOTHING_THERE), ({"poll": POLL}, discord_reading.NO_POLLS)):
-            with self.subTest(said=said):
-                self.assertIsNone(await self.choose(says="", **more))
-                self.assertEqual(self.screen, [self.shown(f"{said} {WHAT_HE_READS}", alone=True)])
+        """A welcome of Discord's own: he says so, and opens nothing."""
+        self.assertIsNone(await self.choose(says=""))
+        self.assertEqual(self.screen, [self.shown(f"{discord_reading.NOTHING_THERE} {WHAT_HE_READS}", alone=True)])
 
     async def test_a_form_that_is_not_sent_is_let_go(self):
         await self.choose()
@@ -142,6 +140,7 @@ class TestTheTurn(ChosenCase):
         self.assertEqual(await self.about("is she right?"), [self.shown(head + ANSWER, alone=True)])
         self.assertEqual(self.requests, ["POST callback", "PATCH @original"])
         [turn] = self.turns
+        self.assertIsNone(turn["polls"], "one would be there for everybody")
         self.assertEqual((turn["words"], turn["quoted"]),
                          ("is she right?", f'[Written by "Ann" on 23 December 2026:]\n{AS_READ}'))
         self.assertEqual((turn["user"], turn["discord_id"], turn["private"], turn["relay"], turn["source"]),
@@ -244,9 +243,12 @@ class TestTheTurn(ChosenCase):
         [seen] = await self.about(says="", attachments=[self.file("note.ogg", "audio/ogg")])
         self.assertTrue(seen["says"].endswith("\nI could not make out a word of “note.ogg”."), "it isn't theirs to send again")
 
-    async def test_a_poll_with_words(self):
-        [seen] = await self.about(poll=POLL)
-        self.assertTrue(seen["says"].endswith(f"\n\n-# {discord_reading.NO_POLLS}"), seen)
+    async def test_a_poll(self):
+        form = await self.choose(says="", poll=POLL)
+        self.assertEqual(form["components"][0]["content"], "**Ann** wrote:\n> \\[A poll:] When?")
+        [seen] = await self.about(says="", poll=POLL)
+        self.assertTrue(seen["says"].endswith(ANSWER), "with nothing he couldn't read")
+        self.assertEqual(self.turns[0]["quoted"], '[Written by "Ann" on 23 December 2026:]\n[A poll:]\nWhen?')
 
     async def test_a_long_one(self):
         with patch.object(discord_reading, "TEXT_MAX_CHARS", 10):

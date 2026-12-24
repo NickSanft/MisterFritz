@@ -46,7 +46,8 @@ def _note(seconds=4.0) -> dict:
 
 PICTURE = _file("cat.png", "image/png")
 PDF = _file("report.pdf", "application/pdf")
-POLL = {"question": {"text": "Tea?"}, "answers": [], "allow_multiselect": False, "layout_type": 1,
+POLL = {"question": {"text": "Tea?"}, "allow_multiselect": False, "layout_type": 1,
+        "answers": [{"answer_id": i, "poll_media": {"text": text}} for i, text in enumerate(("Yes", "No"), 1)],
         "expiry": "2026-12-24T12:00:00+00:00"}
 
 
@@ -171,14 +172,13 @@ class Reading(unittest.IsolatedAsyncioTestCase):
 
 
 class TestNothingIsNoTurn(Reading):
-    """R9. A sticker, a PDF or a poll by itself was an empty prompt to him."""
+    """R9. A sticker or a PDF by itself was an empty prompt to him."""
 
     async def test_what_he_cant_read_he_says(self):
         cases = {
             "a PDF": ([PDF], {}, f"I can't open “report.pdf”. {WHAT_HE_READS}"),
             "a film and a PDF": ([_file("sea_side.mp4", "video/mp4"), PDF], {},
                                  f"I can't open “sea\\_side.mp4”. I can't open “report.pdf”. {WHAT_HE_READS}"),
-            "a poll": ([], {"poll": POLL}, f"A poll I can't read. {WHAT_HE_READS}"),
             "nothing at all": ([], {}, f"I find nothing in that I can read. {WHAT_HE_READS}"),
             "a file too large": ([_file("cat.png", "image/png", 25 * MB + 1)], {},
                                  "“cat.png” is 26 MB, and I take nothing over 25 MB."),
@@ -230,6 +230,17 @@ class TestNothingIsNoTurn(Reading):
                 self.assertEqual(await self.say("", file), [f"I could not fetch {name} from Discord: do send it again."])
                 self.asked.assert_not_called()
 
+    async def test_a_poll(self):
+        """Theirs, so its words are theirs too."""
+        for typed, words in (("", ""), ("Well?", "Well?\n\n")):
+            self.assertEqual(await self.say(typed, poll=POLL), ["Quite so."])
+            self.assertEqual(self.turn()[0], f"{words}[A poll:]\nTea?\n- Yes\n- No")
+        await self.say("", _note(), poll=POLL)
+        words, source, _ = self.turn()
+        self.assertEqual((words, source), ("[A poll:]\nTea?\n- Yes\n- No\n\n[A voice message, as it was heard:]\nwhen is dinner",
+                                           MessageSource.DISCORD_TEXT), "which isn't a recording alone")
+        self.assertEqual(await self.say("", poll={**POLL, "question": {"text": KEY}}), [main_discord.PASTED_KEY_REPLY])
+
     async def test_a_recording_with_no_word_in_it_among_others(self):
         """By itself it is answered as ever (test_discord_commands)."""
         self.heard = {".ogg": None, ".mp3": ""}
@@ -249,9 +260,9 @@ class TestNothingIsNoTurn(Reading):
         self.assertEqual(await self.say("hello", **self.replies_to("Yes?")), ["Quite so."])
 
     async def test_with_something_to_answer_he_answers_and_says_so_beneath(self):
-        [said] = await self.say("What do you make of these?", PDF, _note(700), poll=POLL)
+        [said] = await self.say("What do you make of these?", PDF, _note(700))
         self.assertEqual(said, "Quite so.\n\n-# I can't open “report.pdf”. That voice message runs to 12 minutes, and "
-                               "I listen to 10 at most. A poll I can't read.")
+                               "I listen to 10 at most.")
         words, source, more = self.turn()
         self.assertEqual((words, source), ("What do you make of these?", MessageSource.DISCORD_TEXT))
         self.assertIn(discord_reading.NOT_ALL_READ, more["about"])
@@ -569,8 +580,8 @@ class TestAReply(Reading):
         # His own he would see, and a poll, if it is there.
         said, *_ = await self.reply("well?", self.replies_to(channel=SERVER), server=True)
         self.assertEqual(said, [f"Quite so.\n\n-# {discord_reading.NOTHING_BEFORE}"])
-        said, *_ = await self.reply("well?", self.replies_to(by=OTHER, channel=SERVER, poll=POLL), server=True)
-        self.assertEqual(said, [f"Quite so.\n\n-# {discord_reading.NO_POLLS}"])
+        said, _, quoted = await self.reply("well?", self.replies_to(by=OTHER, channel=SERVER, poll=POLL), server=True)
+        self.assertEqual((said, quoted), (["Quite so."], f"{self.ANNS}[A poll:]\nTea?\n- Yes\n- No"))
         # What it still says of itself is something.
         said, _, quoted = await self.reply("well?", self.replies_to(by=OTHER, channel=SERVER, sticker_items=[_sticker("Wave")]), server=True)
         self.assertEqual((said, quoted), (["Quite so."], f"{self.ANNS}[A sticker: Wave]"))
@@ -620,8 +631,6 @@ class TestAReply(Reading):
             self.assertEqual((said, answering), ([f"Quite so.\n\n-# {discord_reading.NOTHING_BEFORE}"], ""))
         said, *_ = await self.reply("", self.replies_to())
         self.assertEqual(said, [f"{discord_reading.NOTHING_BEFORE} {WHAT_HE_READS}"])
-        said, *_ = await self.reply("and?", self.replies_to(poll=POLL))
-        self.assertEqual(said, [f"Quite so.\n\n-# {discord_reading.NO_POLLS}"])
         with patch.object(discord_reading, "TEXT_MAX_CHARS", 25):
             said, answering, _ = await self.reply("and?", self.replies_to("Low water is at six."), _file())
         self.assertEqual(answering, f"{self.HIS}Low water", "after what they sent themselves")

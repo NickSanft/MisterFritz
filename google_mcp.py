@@ -914,8 +914,8 @@ def is_tool(name: str) -> bool:
 
 def read_this_turn(config) -> bool:
     """Whether the turn `config` is of has read the owner's Google (a Google
-    tool marked its turn_flags): the web's tools, a Discord reminder and a
-    command then refuse, with NOT_AFTER_READING."""
+    tool marked its turn_flags): the web's tools, a Discord reminder, a poll
+    and a command then refuse, with NOT_AFTER_READING."""
     flags = ((config or {}).get("metadata") or {}).get("turn_flags")
     return getattr(flags, "untrusted", False) is True
 
@@ -935,7 +935,7 @@ def reads_the_web(config) -> bool:
     with _FLAGS_LOCK:
         if getattr(flags, "untrusted", False) is True:
             return False
-        flags.read_the_web = True
+        flags.read_the_web = flags.looked_up = True
         return True
 
 
@@ -963,6 +963,13 @@ def read_the_web_this_turn(config) -> bool:
     """Whether the turn of `config` has read the web (reads_the_web)."""
     flags = ((config or {}).get("metadata") or {}).get("turn_flags")
     return getattr(flags, "read_the_web", False) is True
+
+
+def looked_up_this_turn(config) -> bool:
+    """Whether a tool of this turn's read the web. A turn with a quote counts
+    as having read it (read_the_web_this_turn), whether or not one did."""
+    flags = ((config or {}).get("metadata") or {}).get("turn_flags")
+    return getattr(flags, "looked_up", False) is True
 
 
 def quotes(flags) -> bool:

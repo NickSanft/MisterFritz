@@ -1637,7 +1637,7 @@ class FritzCommands(commands.Cog):
         if fritz_utils.secret_shaped(seen):
             await _refuse_key(interaction, discord_reading.refuses_key(message, interaction.user))
         elif not seen:
-            await interaction.response.send_message(discord_reading.nothing_in(message), ephemeral=True)
+            await interaction.response.send_message(f"{discord_reading.NOTHING_THERE} {discord_reading.WHAT_HE_READS}", ephemeral=True)
         else:
             begins = discord_reading.begins(message, self.bot.user, interaction.user)
             await interaction.response.send_modal(_ChosenForm(message, begins, self._answer))

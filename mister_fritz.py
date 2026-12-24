@@ -38,9 +38,12 @@ from langgraph.graph import StateGraph, add_messages
 
 from agent_tools import (
     GW2_REFUSING,
+    POLL_LINES,
     QUOTED_REFUSING,
     KindAlone,
     add_memory,
+    channel_poll,
+    create_poll,
     extract_memories_background,
     get_conversation_tools_description,
     get_current_time_internal,
@@ -625,6 +628,8 @@ TOOL_NOTICES = {
     "cancel_reminder": "✂️ Striking that from the diary.",
     "desk_note": "📌 Seeing to the note on my desk.",
     "relay_message": "✉️ Conveying that to the party in question.",
+    "create_poll": "🗳️ Putting it to a vote.",
+    "channel_poll": "🗳️ Seeing to the poll.",
     "gw2_account": "🗺️ Looking over your Guild Wars 2 account.",
     "gw2_wallet": "💰 Counting your Guild Wars 2 purse.",
     "gw2_prices": "⚖️ Enquiring at the Trading Post.",
@@ -659,6 +664,8 @@ TOOL_ACTS: dict[str, str] = {
     "cancel_reminder": "write",
     "desk_note": "place",
     "relay_message": "write",
+    "create_poll": "write",
+    "channel_poll": "read",
     "gw2_account": "read",
     "gw2_wallet": "read",
     "gw2_prices": "read",
@@ -1264,6 +1271,8 @@ class _TurnFlags:
         # A tool read the web (google_mcp.reads_the_web): the owner's own
         # isn't read for the rest of the turn.
         self.read_the_web = False
+        # The same, and not for a quote's sake (google_mcp.looked_up_this_turn).
+        self.looked_up = False
         # What somebody else wrote, that came with the turn (ask_stuff's
         # `quoted`). Here rather than in the config's metadata, whose strings
         # LangGraph keeps with each checkpoint: it is to be kept nowhere.
@@ -1646,6 +1655,10 @@ def executor(state: EnhancedState, config: RunnableConfig):
     if _relay_offered(metadata):
         relay_key = (metadata["relay"]["sender"], metadata["relay"].get("guild_id"))
         extra_tools["relay_message"] = (make_relay_tool(*relay_key), RELAY_LINE)
+    # The second where there is a poll to see to: most channels have none.
+    polls = metadata.get("polls")
+    poll_tools = () if polls is None else (create_poll, channel_poll) if polls.one() else (create_poll,)
+    extra_tools.update({offered.name: (offered, POLL_LINES[offered.name]) for offered in poll_tools})
     per_user, decided = _per_user_tools(user_id, surface=metadata.get("surface"),
                                         private=metadata.get("private") is True)
     extra_tools.update(per_user)
@@ -1675,9 +1688,10 @@ def executor(state: EnhancedState, config: RunnableConfig):
         # the relay tool's account and server (plan 12): user_id is resolved,
         # so two accounts linked to one person share it, and a channel id
         # says nothing of a DM's server. And whether it is the desk: the web
-        # chat has no channel either, and none of these tools.
+        # chat has no channel either, and none of these tools. And how many of
+        # the polls' tools there are, which are bound to nothing.
         cache_key = (include_file_tools, channel_id, user_id, id(schedule_manager), decided, relay_key,
-                     at_the_desk)
+                     at_the_desk, len(poll_tools))
         with _AGENT_CACHE_LOCK:
             cached = _AGENT_CACHE.get(cache_key)
         if cached is None:
@@ -2330,6 +2344,7 @@ def ask_stuff(
     quoted: str | None = None,
     answering: str | None = None,
     earlier_images: int = 0,
+    polls=None,
 ) -> dict:
     """Process user input and return structured output with text and attachments.
 
@@ -2378,6 +2393,10 @@ def ask_stuff(
     the message as they wrote it ("text") and the members it named
     ("mentions"). Given, and the relay and its tool switched on, the turn is
     offered relay_message (agent_tools.make_relay_tool).
+
+    `polls` is what the turn may do with polls in the server channel it is in
+    (discord_polls.Here). Given, it is offered create_poll, and channel_poll
+    where there is one.
 
     `discord_id` is the Discord account that asked, which a reminder set on
     the turn mentions. `user_id` may not say: linked, it is another's.
@@ -2483,6 +2502,7 @@ def ask_stuff(
             "surface": surface,
             "private": private is True,
             "relay": relay,
+            "polls": polls,
             "discord_id": discord_id,
             # Its desk's forgettings as it begins (set inside the gate below).
             "desk_since": None,
@@ -2637,7 +2657,7 @@ _MENTIONS_A_PATH = re.compile(r"[A-Za-z]:[\\/]|/[^\s]*/|\\\\")
 # tool's counted as Google's or GW2's, by no name of its own), never with its
 # error's content, which for a bad call is LangGraph's "Error invoking tool
 # ... with kwargs {...}".
-_WORDS_TOOLS = frozenset({"desk_note", "relay_message"})
+_WORDS_TOOLS = frozenset({"desk_note", "relay_message", "create_poll"})
 
 
 def _words_tool(name: str) -> bool:

@@ -862,9 +862,9 @@ impl Setup {
 
 /// What he asks to be let do in a server: see its channels, write in them
 /// and in their threads, with links' previews and files, read what was
-/// written before, join its voice channels and speak there, and send voice
-/// messages.
-const PERMISSIONS: u64 = 1 << 10 | 1 << 11 | 1 << 38 | 1 << 14 | 1 << 15 | 1 << 16 | 1 << 20 | 1 << 21 | 1 << 46;
+/// written before, join its voice channels and speak there, send voice
+/// messages, and put up polls.
+const PERMISSIONS: u64 = 1 << 10 | 1 << 11 | 1 << 38 | 1 << 14 | 1 << 15 | 1 << 16 | 1 << 20 | 1 << 21 | 1 << 46 | 1 << 49;
 
 /// The address of a page a window asks for, with or without a brain beside
 /// him: an invitation alone needs one.
@@ -1637,7 +1637,7 @@ mod tests {
             assert!(url.starts_with("https://ollama.com/") || url.starts_with("https://discord.com/"), "{url}");
         }
         let invite = page("discordInvite", Some(APP)).unwrap();
-        assert!(invite.ends_with(&format!("?client_id={APP}&scope=bot+applications.commands&integration_type=0&permissions=70643625348096")), "{invite}");
+        assert!(invite.ends_with(&format!("?client_id={APP}&scope=bot+applications.commands&integration_type=0&permissions=633593578769408")), "{invite}");
         assert!(page("discordInvite", None).is_err());
         assert!(page("discordInvite", Some("1&scope=admin")).is_err());
         assert!(page("https://example.com", Some(APP)).is_err());

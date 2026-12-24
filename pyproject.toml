@@ -216,6 +216,7 @@ py-modules = [
     "companion_bind",
     "companion_protocol",
     "companion_tts",
+    "discord_polls",
     "discord_reading",
     "discord_servers",
     "discord_status",

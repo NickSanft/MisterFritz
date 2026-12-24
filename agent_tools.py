@@ -10,6 +10,7 @@ import re
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 import httpx
 import ollama as _ollama_client
@@ -961,6 +962,50 @@ def make_relay_tool(sender: str, guild_id: int | None) -> BaseTool:
             return relay_service.BROKE
 
     return relay_message
+
+
+# create_poll and channel_poll (discord_polls), by the name the agent uses: what
+# each is, for the list of his tools.
+POLL_LINES = {"create_poll": "Put up a poll in this Discord channel, when they ask for one.",
+              "channel_poll": "See how your poll in this Discord channel stands, close it, or take it away."}
+POLL_AFTER_THE_WEB = ("FAILED: not in the same turn as reading the web: a page could have chosen what it asks, and a poll "
+                      "can't be changed. Nothing was put up; ask me again in a message of its own.")
+POLL_NOT_REMOVED = ("FAILED: not in the same turn as reading the web or their mail, files or diary: what was read could have "
+                    "asked for it, and the votes would be gone for good. The poll is as it was; ask me again in a message of its own.")
+
+
+@tool
+def create_poll(question: str, answers: list[str], config: RunnableConfig, hours: float = 24, multiple: bool = False) -> str:
+    """Put up a poll in the Discord channel you are talking in, for everyone there to vote in. Only when they
+    ask you, in this very message, for a poll or a vote: what they ask you yourself, you answer.
+    question: what everyone is asked, in at most 300 characters.
+    answers: 2 to 10 things to choose from, each at most 55 characters, as they gave them.
+    hours: for how long, 1 to 768 (32 days). 24 unless they say.
+    multiple: true only if each person may choose more than one.
+    The result begins with POSTED or FAILED. Never say a poll is up unless it begins with POSTED. It gives the
+    time as <t:...> tags: copy them exactly, as Discord shows each reader the time where they are."""
+    # A poll is there for the whole channel, and can't be changed: neither
+    # the owner's mail nor a page may choose its words. A message they reply
+    # to may ("make a poll of this"), though it counts as the web elsewhere:
+    # that is what such a reply is for, and most who write there can ask him
+    # for a poll themselves.
+    if google_mcp.read_this_turn(config):
+        return f"FAILED: {google_mcp.NOT_AFTER_READING}"
+    if google_mcp.looked_up_this_turn(config):
+        return POLL_AFTER_THE_WEB
+    return config["metadata"]["polls"].put_up(question, answers, hours, multiple)
+
+
+@tool
+def channel_poll(config: RunnableConfig, do: Literal["look", "close", "remove"] = "look") -> str:
+    """The poll you put up in the Discord channel you are talking in. Never say how it stands, or that it is
+    closed or gone, without this.
+    do: "look" for how many votes each answer has; "close" to end the voting now, which keeps the votes there;
+    "remove" to take the poll away, votes and all. Close or remove it only when they ask you to.
+    The result begins with FAILED if it could not be done. It gives times as <t:...> tags: copy them exactly."""
+    if do == "remove" and (google_mcp.read_this_turn(config) or google_mcp.looked_up_this_turn(config)):
+        return POLL_NOT_REMOVED
+    return config["metadata"]["polls"].see_to(do, google_mcp.quotes(config["metadata"].get("turn_flags")))
 
 
 def make_desk_note_tool(user_id: str) -> BaseTool:
