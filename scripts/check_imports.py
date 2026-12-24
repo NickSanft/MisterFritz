@@ -71,6 +71,7 @@ CORE = [
     "preflight",
     "prewarm",
     "privacy",
+    "quiet_spell",
     "scheduler",
     "secret_box",
     "setup_steps",

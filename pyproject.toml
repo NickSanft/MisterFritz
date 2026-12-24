@@ -256,6 +256,7 @@ py-modules = [
     "preflight",
     "prewarm",
     "privacy",
+    "quiet_spell",
     "relay_agent",
     "relay_format",
     "relay_router",

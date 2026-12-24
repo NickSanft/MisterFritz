@@ -8,6 +8,8 @@ import importlib.util
 import os
 import sys
 import tempfile
+import threading
+import time
 import types
 import unittest
 from unittest.mock import MagicMock, patch
@@ -65,11 +67,13 @@ class TestTranscribe(unittest.TestCase):
         import stt
         stt._whisper_model = None
         stt._vad_unusable = False
+        stt._clips = 0
 
     def tearDown(self):
         import stt
         stt._whisper_model = None
         stt._vad_unusable = False
+        stt._clips = 0
 
     # ------------------------------------------------------------------
     # Happy path
@@ -270,6 +274,122 @@ class TestTranscribe(unittest.TestCase):
             stt.transcribe("c.ogg")
 
         MockWhisperModel.assert_called_once()
+
+    def _heard_each(self, stub, *paths):
+        import stt
+        with patch.dict(sys.modules, {"faster_whisper": stub}), \
+             patch("stt.AudioSegment.from_file", return_value=_make_audio_mock()), \
+             patch("stt.detect_nonsilent", return_value=[[0, 1000]]):
+            return [stt.transcribe(path) for path in paths]
+
+    def test_its_weights_are_let_go_after_a_quiet_spell_and_read_again(self):
+        import stt
+        stub, model, made = _make_faster_whisper_stub("hi")
+        weights = model.model
+        weights.model_is_loaded = True
+        weights.unload_model.side_effect = lambda: setattr(weights, "model_is_loaded", False)
+        weights.load_model.side_effect = lambda: setattr(weights, "model_is_loaded", True)
+        with patch.object(stt, "_quiet", stt.QuietSpell(stt._hearing, stt._let_go, 0.1)):
+            self._heard_each(stub, "a.ogg")
+            weights.unload_model.assert_not_called()
+            end = time.monotonic() + 5
+            while weights.model_is_loaded and time.monotonic() < end:
+                time.sleep(0.01)
+        weights.unload_model.assert_called_once_with()
+        model.transcribe.side_effect = lambda *a, **k: (
+            self.assertTrue(weights.model_is_loaded), ([types.SimpleNamespace(text="hi")], MagicMock(language_probability=1.0)))[1]
+        self.assertEqual(self._heard_each(stub, "b.ogg", "c.ogg"), ["hi", "hi"])
+        weights.load_model.assert_called_once_with()
+        made.assert_called_once()       # which asks Hugging Face for its files
+
+    def test_its_files_gone_meanwhile_it_starts_over(self):
+        import stt
+        stub, model, made = _make_faster_whisper_stub("hi")
+        model.model.model_is_loaded = False
+        model.model.load_model.side_effect = RuntimeError("Unable to open file 'model.bin'")
+        stt._whisper_model = model
+        with self.assertLogs(stt.logger, "WARNING"):
+            self.assertEqual(self._heard_each(stub, "a.ogg"), ["hi"])
+        made.assert_called_once()
+
+    def test_nothing_to_let_go_of(self):
+        import stt
+        stt._let_go()
+
+    def test_a_clip_that_fails_begins_the_spell_too(self):
+        import stt
+        stub, model, _ = _make_faster_whisper_stub()
+        model.transcribe.side_effect = RuntimeError("no memory")
+        with patch.object(stt._quiet, "used") as used:
+            self.assertEqual(self._heard_each(stub, "a.ogg"), [None])
+        used.assert_called_once_with()
+
+    def _together(self, model, stub, words, paths):
+        """`paths` heard at once, each by `words`, which has the clip's name;
+        returns what each heard, in the order they ended."""
+        import stt
+        model.transcribe.side_effect = lambda path, **k: (
+            words(threading.current_thread().name), MagicMock(language_probability=1.0))
+        heard = []
+        with patch.dict(sys.modules, {"faster_whisper": stub}), \
+             patch("stt.AudioSegment.from_file", return_value=_make_audio_mock()), \
+             patch("stt.detect_nonsilent", return_value=[[0, 1000]]):
+            clips = [threading.Thread(target=lambda p=p: heard.append((p, stt.transcribe(p))), name=p) for p in paths]
+            for clip in clips:
+                clip.start()
+            for clip in clips:
+                clip.join(10)
+        self.assertEqual(stt._clips, 0)
+        return heard
+
+    def test_first_clips_together_load_it_once(self):
+        """The desk and Discord ask from a pool of threads."""
+        stub, model, made = _make_faster_whisper_stub()
+        made.side_effect = lambda *a, **k: (time.sleep(0.05), model)[1]
+        heard = self._together(model, stub, lambda _: [types.SimpleNamespace(text="hi")], ["a", "b", "c", "d"])
+        self.assertEqual(sorted(heard), [(name, "hi") for name in "abcd"])
+        made.assert_called_once()
+
+    def test_a_word_doesnt_wait_for_the_end_of_a_long_recording(self):
+        stub, model, _ = _make_faster_whisper_stub()
+        said, begun = threading.Event(), threading.Event()
+
+        def words(clip):
+            if clip == "long":
+                begun.set()
+                yield types.SimpleNamespace(text="once" if said.wait(5) else "nobody else was heard")
+            else:
+                begun.wait(5)
+                yield types.SimpleNamespace(text="stop")
+                said.set()
+        self.assertEqual(self._together(model, stub, words, ["long", "short"])[-1], ("long", "once"))
+
+    def test_never_let_go_while_a_clip_is_heard(self):
+        """One longer than a quiet spell; and the spell begins as it ends."""
+        import stt
+        stub, model, _ = _make_faster_whisper_stub()
+        weights = model.model
+
+        def words(_):
+            time.sleep(0.3)
+            weights.unload_model.assert_not_called()
+            yield types.SimpleNamespace(text="hi")
+        with patch.object(stt, "_quiet", stt.QuietSpell(stt._hearing, stt._let_go, 0.1)):
+            with stt._hearing:
+                stt._quiet.used()       # by a clip before
+            self.assertEqual(self._together(model, stub, words, ["a"]), [("a", "hi")])
+            end = time.monotonic() + 5
+            while not weights.unload_model.called and time.monotonic() < end:
+                time.sleep(0.01)
+        weights.unload_model.assert_called_once_with()
+
+    def test_one_that_wont_load_isnt_counted(self):
+        import stt
+        stub, model, made = _make_faster_whisper_stub("hi")
+        made.side_effect = [RuntimeError("no memory"), model]
+        self.assertEqual(self._heard_each(stub, "a.ogg"), [None])
+        self.assertEqual(stt._clips, 0)
+        self.assertEqual(self._heard_each(stub, "a.ogg"), ["hi"])
 
     # ------------------------------------------------------------------
     # Audio preprocessing

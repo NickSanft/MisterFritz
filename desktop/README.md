@@ -961,9 +961,11 @@ espeak-ng reads the text as phonemes, Kokoro's model says them in the voice
 voice he doesn't have), and his page is handed 24 kHz mono samples
 (`tts_synthesize`). A sentence is said whole (one Kokoro can't take whole,
 past its 510 phonemes, is halved at a word), and Kokoro is loaded by the
-first, which takes a second or so more than the rest, and kept until he
-quits. The memory he works in is given back after each line: kept, it would
-be some 465 MB more after one long one. One sentence is spoken at a time, on
+first, which takes a second or so more than the rest, and kept for the ones
+after it until he has been quiet for ten minutes. Then it is let go, some
+140 MB, and the next line loads it again, in about half a second. The memory
+he works in is given back after each line: kept, it would be some 465 MB
+more after one long one. One sentence is spoken at a time, on
 four threads, so a reply never takes the whole CPU from a game. Nothing he says is logged, only how long it was and how long it
 took.
 

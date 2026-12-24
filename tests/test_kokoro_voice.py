@@ -255,6 +255,24 @@ class TestTheModel(Speaking):
         self.voice.say("Three.")
         self.made.assert_called_once()
 
+    def test_let_go_after_a_quiet_spell_and_loaded_again(self):
+        self.voice._quiet._quiet_s = 0.1
+        self.voice.say("Hi")
+        self.assertIsNotNone(self.voice._session)
+        end = time.monotonic() + 5
+        while self.voice._session is not None and time.monotonic() < end:
+            time.sleep(0.01)
+        self.assertEqual((self.voice._session, self.voice._styles, self.voice._vocab, self.voice._giving_back),
+                         (None,) * 4)
+        self.assertEqual(len(self.voice.say("Hi")), 7)
+        self.assertEqual(self.made.call_count, 2)
+
+    def test_a_line_that_fails_begins_the_spell_too(self):
+        self.session.run.side_effect = RuntimeError("no memory")
+        with patch.object(self.voice._quiet, "used") as used, self.assertRaises(RuntimeError):
+            self.voice.say("Hi")
+        used.assert_called_once_with()
+
     def test_four_threads_none_spinning_and_its_memory_given_back(self):
         self.voice.say("Hi")
         (model, options), how = self.made.call_args

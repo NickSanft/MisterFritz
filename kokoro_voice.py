@@ -16,6 +16,8 @@ tests of each read. What isn't the desk's here:
 - Its memory is given back after each line. Kept, as it is by default, it
   grows to the longest line he has ever said (575 MB after fifteen seconds of
   speech, against 210); it takes no longer this way.
+- All of it is let go after ten quiet minutes (quiet_spell.py), as the desk
+  does too, and loaded again at the next line, in about half a second.
 - Off Windows, espeak-ng is the system's, if there is one.
 
 espeak-ng is GPL-3.0: it is only ever run, as a program of its own, and never
@@ -34,6 +36,8 @@ import threading
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+from quiet_spell import QuietSpell
 
 if TYPE_CHECKING:
     import numpy as np
@@ -200,13 +204,14 @@ def style_for(styles: np.ndarray, ids: list[int]) -> np.ndarray:
 # ── the engine ───────────────────────────────────────────────────────────────
 
 class KokoroVoice:
-    """Kokoro, from the files in `folder`: loaded at the first line and kept.
-    One line at a time; a second waits."""
+    """Kokoro, from the files in `folder`: loaded at the first line, and kept
+    until a quiet spell. One line at a time; a second waits."""
 
     def __init__(self, folder: str | Path, voice: str = DEFAULT_VOICE):
         self.folder = Path(folder)
         self.voice, self._lang = voice_and_language(voice)
         self._speaking = threading.Lock()
+        self._quiet = QuietSpell(self._speaking, self._let_go)
         self._session = None
 
     def missing(self) -> list[str]:
@@ -234,9 +239,12 @@ class KokoroVoice:
         began = time.perf_counter()
         with self._speaking:
             said = []
-            for chunk in chunks(text):
-                self._load()
-                said += map(self._render, self._pieces(chunk))
+            try:
+                for chunk in chunks(text):
+                    self._load()
+                    said += map(self._render, self._pieces(chunk))
+            finally:
+                self._quiet.used()
         if not said:
             raise NothingToSay("nothing to say")
         samples = np.concatenate(said)
@@ -293,6 +301,11 @@ class KokoroVoice:
         self._giving_back.add_run_config_entry("memory.enable_memory_arena_shrinkage", "cpu:0")
         self._session = ort.InferenceSession(str(self.folder / MODEL_FILE), options, providers=["CPUExecutionProvider"])
         logger.info("Kokoro loaded in %.1f s (%s)", time.perf_counter() - began, self.voice)
+
+    def _let_go(self) -> None:
+        if self._session is not None:
+            self._session = self._styles = self._vocab = self._giving_back = None
+            logger.info("Kokoro let go, after a quiet spell")
 
     def _render(self, ids: list[int]) -> np.ndarray:
         import numpy as np

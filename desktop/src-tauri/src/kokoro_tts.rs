@@ -9,10 +9,11 @@
 //! f32 samples at 24 kHz. DivoraVoice's `StylePack` and `PRESET_VOICES` are
 //! lifted as they are, and `infer` without ndarray; the rest is Fritz's own:
 //!
-//! - **Loaded once, then kept.** DivoraVoice loads the model (92 MB, an
-//!   optimised graph) for every line; Fritz speaks a sentence at a time, so
-//!   the session, the vocab and the voice pack stay loaded after the first
-//!   (`ENGINE`, one sentence at a time).
+//! - **Loaded once, then kept until a quiet spell.** DivoraVoice loads the
+//!   model (92 MB, an optimised graph) for every line; Fritz speaks a
+//!   sentence at a time, so the session, the vocab and the voice pack stay
+//!   loaded after the first (`ENGINE`, one sentence at a time), and are let
+//!   go `QUIET` after the last. ONNX Runtime itself stays.
 //! - **ONNX Runtime from the data folder only**, by its full path
 //!   (`ort::init_from`), never by name: Windows has an older copy of its own
 //!   in System32 that `ort` refuses, and `ort` panics when a load by name
@@ -34,8 +35,8 @@ use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock};
-use std::time::Instant;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use ort::session::{builder::GraphOptimizationLevel, RunOptions, Session};
 use ort::value::Tensor;
@@ -54,6 +55,10 @@ pub const MAX_TEXT_CHARS: usize = 2_000;
 /// Kokoro's threads: four of the owner's 24 cores, so a reply never takes
 /// the whole CPU from a game.
 const THREADS: usize = 4;
+/// How long after he last spoke, or was got ready to, his voice is let go.
+/// The brain's own waits as long (quiet_spell.py). Loading it again takes
+/// about half a second, and push-to-talk does that while the owner talks.
+const QUIET: Duration = Duration::from_secs(600);
 /// The most a piece of text given to Kokoro holds, in characters, so its
 /// phonemes stay under Kokoro's 510 as a rule (`render` halves one that
 /// doesn't). A sentence from the brain is shorter, and is said whole.
@@ -271,7 +276,7 @@ fn infer(session: &mut Session, run: &RunOptions, tokens: &[i64], style: &[f32],
     Ok(samples.to_vec())
 }
 
-/// Kokoro, loaded: kept from the first line he speaks.
+/// Kokoro, loaded: kept from the first line he speaks until a quiet spell.
 struct Engine {
     session: Session,
     /// What each line is run with (`giving_back`).
@@ -279,10 +284,14 @@ struct Engine {
     vocab: HashMap<char, i64>,
     pack: StylePack,
     phonemizer: Phonemizer,
+    /// When he last spoke with it, or it was got ready.
+    used: Instant,
 }
 
 /// The one engine, and the one sentence being spoken: a second waits.
 static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
+/// Whether a thread waits to let the engine go. Changed with `ENGINE` locked.
+static WAITED_ON: AtomicBool = AtomicBool::new(false);
 /// ONNX Runtime, opened once a run from the data folder (or why it
 /// couldn't be). Never opened while its file is missing.
 static RUNTIME: OnceLock<Result<(), String>> = OnceLock::new();
@@ -461,17 +470,61 @@ fn load(dir: &Path) -> Result<Engine, TtsError> {
         vocab,
         pack,
         phonemizer: Phonemizer::from_dir(dir),
+        used: Instant::now(),
     })
 }
 
-/// The engine, loaded from `dir` if it isn't yet.
+/// Wait until what `kept` holds hasn't been used for `quiet`, then let it go
+/// and say whether there was any. A sentence being spoken holds the lock, so
+/// it is never let go in the middle of one.
+fn let_go_when_quiet<T>(
+    kept: &Mutex<Option<T>>,
+    waited_on: &AtomicBool,
+    used: impl Fn(&T) -> Instant,
+    quiet: Duration,
+) -> bool {
+    loop {
+        let left = {
+            let mut g = kept.lock().unwrap_or_else(PoisonError::into_inner);
+            let left = g.as_ref().map_or(Duration::ZERO, |t| quiet.saturating_sub(used(t).elapsed()));
+            if left.is_zero() {
+                waited_on.store(false, Ordering::SeqCst);
+                return g.take().is_some();
+            }
+            left
+        };
+        std::thread::sleep(left);
+    }
+}
+
+/// A thread to let the engine go, unless there is one. Called with `ENGINE`
+/// locked, as an engine is loaded.
+fn wait_on_it() {
+    if WAITED_ON.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let started = std::thread::Builder::new().name("voice-quiet".into()).spawn(|| {
+        if let_go_when_quiet(&ENGINE, &WAITED_ON, |e| e.used, QUIET) {
+            tracing::info!("voice: Kokoro let go, after a quiet spell");
+        }
+    });
+    if let Err(e) = started {
+        WAITED_ON.store(false, Ordering::SeqCst);
+        tracing::warn!("voice: Kokoro stays loaded: {e}");
+    }
+}
+
+/// The engine, loaded from `dir` if it isn't yet, and in use from now.
 fn loaded<'a>(g: &'a mut MutexGuard<'static, Option<Engine>>, dir: &Path) -> Result<&'a mut Engine, TtsError> {
     if g.is_none() {
         let t = Instant::now();
         **g = Some(load(dir)?);
         tracing::info!(ms = t.elapsed().as_millis() as u64, "voice: Kokoro loaded");
+        wait_on_it();
     }
-    Ok(g.as_mut().expect("just loaded"))
+    let engine = g.as_mut().expect("just loaded");
+    engine.used = Instant::now();
+    Ok(engine)
 }
 
 /// A warm on its way, so a run of presses starts one.
@@ -533,9 +586,9 @@ fn synthesize_in(dir: &Path, text: &str, voice_id: &str) -> Result<Vec<f32>, Tts
     // The pack is DivoraVoice's seven; one it lacks is George's too.
     let id = if engine.pack.has_voice(id) { id } else { DEFAULT_VOICE };
     let mut samples: Vec<f32> = Vec::new();
-    for chunk in chunks {
-        render(engine, &chunk, lang, id, &mut samples)?;
-    }
+    let made = chunks.iter().try_for_each(|chunk| render(engine, chunk, lang, id, &mut samples));
+    engine.used = Instant::now();
+    made?;
     if samples.is_empty() {
         return Err(TtsError::EmptyText);
     }
@@ -1082,6 +1135,55 @@ mod tests {
         assert!(!ENGINE.is_poisoned(), "cleared, so it isn't reloaded at every sentence");
     }
 
+    #[test]
+    fn let_go_after_a_quiet_spell_and_not_before() {
+        const SPELL: Duration = Duration::from_millis(200);
+        assert_eq!(QUIET, Duration::from_secs(600));
+        let kept = Mutex::new(Some(Instant::now()));
+        let waited_on = AtomicBool::new(true);
+        let gone = |quiet| let_go_when_quiet(&kept, &waited_on, |used| *used, quiet);
+        std::thread::scope(|s| {
+            let gone = s.spawn(|| (gone(SPELL), Instant::now()));
+            let mut last = Instant::now();
+            for _ in 0..5 {
+                std::thread::sleep(SPELL / 4);
+                last = Instant::now();
+                *kept.lock().unwrap().as_mut().expect("used all along") = last;
+            }
+            let (gone, at) = gone.join().unwrap();
+            assert!(gone && at - last >= SPELL, "{:?} after it was last used", at - last);
+        });
+        assert!(kept.lock().unwrap().is_none());
+        assert!(!waited_on.load(Ordering::SeqCst), "the next one loaded is waited on anew");
+        assert!(!gone(SPELL), "nothing to let go of");
+        // In the middle of a sentence it waits, and then sees it was used.
+        let mut speaking = kept.lock().unwrap();
+        *speaking = Some(Instant::now());
+        std::thread::scope(|s| {
+            let gone = s.spawn(|| (gone(SPELL), Instant::now()));
+            std::thread::sleep(SPELL * 2);
+            assert!(!gone.is_finished());
+            let last = Instant::now();
+            *speaking = Some(last);
+            drop(speaking);
+            let (gone, at) = gone.join().unwrap();
+            assert!(gone && at - last >= SPELL);
+        });
+    }
+
+    /// Every load is waited on, and a sentence is a use of it as it ends,
+    /// said or not. In the source, since only the real model can be loaded.
+    #[test]
+    fn a_load_is_waited_on_and_a_sentence_is_a_use() {
+        let all = include_str!("kokoro_tts.rs").replace('\r', "");
+        let src = &all[..all.find(concat!("#[cfg(test)]\nmod ", "tests {")).unwrap()];
+        let load = &src[src.find("        **g = Some(load(dir)?);").unwrap()..];
+        assert!(load[..load.find("    }\n").unwrap()].contains("        wait_on_it();\n"));
+        assert!(load[..load.find("\n}\n").unwrap()].contains("    engine.used = Instant::now();\n    Ok(engine)"));
+        assert!(src.contains("    engine.used = Instant::now();\n    made?;\n"));
+        assert!(src.contains("let_go_when_quiet(&ENGINE, &WAITED_ON, |e| e.used, QUIET)"));
+    }
+
     /// The real thing: the fetched files, ONNX Runtime and Kokoro, a sentence
     /// spoken. Needs the files (`scripts/fetch_voice.py`), so it's
     /// `#[ignore]`d: run with `FRITZ_TTS_TEST_DIR` set to that folder and
@@ -1142,6 +1244,21 @@ mod tests {
         let (took, after) = (t.elapsed(), private_mb());
         eprintln!("{:.1} s of speech in {took:?}; {before} MB before it, {after} after", said.len() as f32 / SAMPLE_RATE as f32);
         assert!(after < before + 100, "{before} MB before one long line, {after} after");
+        // After a quiet spell all of it goes, and round after round no more
+        // is left behind.
+        let mut left = Vec::new();
+        for _ in 0..4 {
+            let held = private_mb();
+            assert!(WAITED_ON.load(Ordering::SeqCst), "the one loaded is waited on");
+            assert!(let_go_when_quiet(&ENGINE, &AtomicBool::new(true), |e| e.used, Duration::from_millis(1)));
+            left.push(private_mb());
+            let t = Instant::now();
+            loaded(&mut engine(), &dir).unwrap();
+            let took = t.elapsed();
+            synthesize_in(&dir, "Very good, sir.", DEFAULT_VOICE).unwrap();
+            eprintln!("{held} MB, {} once let go, loaded again in {took:?}", left[left.len() - 1]);
+        }
+        assert!(left[0] + 80 < after && left[3] < left[0] + 30, "{after} MB, {left:?} once let go");
     }
 
     /// What this process holds that is its own, in MB.

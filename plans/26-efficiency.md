@@ -250,7 +250,11 @@ _The trial, 23 December 2026, on the owner's say: nine pictures made for it, 26 
    - _As built: `RunOptions` with that entry, made as the engine is loaded. With the real voice, one line of 13.4 s added 10 MB where it had added 465, in the same 7.0 s (a debug build)._
 2. **His voice, there and in the brain, and his hearing** are dropped after ten quiet minutes. None waits on a sentence being spoken or heard, and push-to-talk warms the desk's as now. This changes plan 14's "then kept" and the tests that count the loads.
    - A reminder after a quiet spell is spoken about half a second later.
-   - `stt.py` has no lock around it today, and Discord and the desk both use it from a pool of threads, so it gets one: it holds from the load until the last word is read. That also stops two first clips loading it twice. `kokoro_voice.py` has its own already.
+   - `stt.py` has no lock around it today, and Discord and the desk both use it from a pool of threads, so it gets one: it holds from the load until the last word is read. That also stops two first clips loading it twice. `kokoro_voice.py` has its own already. ✔
+   - _As built: `quiet_spell.py` in the brain, `let_go_when_quiet` in the desk. With the real files, let go and loaded again round after round: the desk's voice 168 MB to 31, back in 0.53 s; the brain's 947 to 807 of private memory, most of what stays being OpenBLAS's; his hearing 1,208 to 962, back in 0.8 s. Nothing more stays behind at each round._
+   - _Whisper's weights are unloaded (`unload_model`), and the model is not dropped, as first thought: a new `WhisperModel` left some 26 MB behind at each round, and asks Hugging Face for its files each time._
+   - _The lock is held to load Whisper and to let it go, not while a clip is heard, as first planned. Held to the last word, a short clip beside an 86 s recording took 60 s; CTranslate2 takes turns between them, and it is 6, as it was. Clips being heard are counted, and it isn't let go while there is one._
+   - _PyAV doesn't leak here: 1 MB over 200 clips of 7 s. Whisper is still handed a file._
 3. **The second Fritz** goes a minute after Settings is closed, and comes back when the section is next seen.
    - His canvas must be a new one each time: closing him ends its graphics context for good, so reusing the old one would show "He can't be shown here".
    - The pose and the turn he was left at are kept.
@@ -298,7 +302,7 @@ Looked at and left, with why:
 - **Fewer calls to pick out memories.** They follow about 40% of messages and take about 0.55 s. A queue would need clearing on `/forget` and writing out on a stop. Worth another look after E2, when these calls become the main reason old prompts are saved.
 - **Trimming `fritz.db`.** 13 MB, about 27 KB more a turn.
 - **The Google cards' process, about 41 starts an hour**; closing database connections by hand; the cover watch's and the mouse hook's few wakes a second. All small, all level.
-- **Python's audio decoder.** PyAV 17 is reported to leak about 2.7 MB a clip. It wasn't tried here. E5's hearing commit runs 200 clips, and if it shows, hands Whisper the sound itself in place of a file.
+- **Python's audio decoder.** PyAV 17 is reported to leak about 2.7 MB a clip. Tried in E5 with 200 clips: it doesn't show with this one, so nothing is done.
 
 ## Risks, ranked
 

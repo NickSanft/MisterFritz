@@ -3,6 +3,8 @@
 import logging
 import os
 import tempfile
+import threading
+from contextlib import contextmanager
 
 from pydub import AudioSegment
 from pydub.silence import detect_nonsilent
@@ -19,6 +21,7 @@ from fritz_utils import (
     WHISPER_VAD_FILTER,
 )
 from observability import METRICS
+from quiet_spell import QuietSpell
 
 AudioSegment.converter = FFMPEG_PATH
 AudioSegment.ffmpeg = FFMPEG_PATH
@@ -27,6 +30,12 @@ AudioSegment.ffprobe = FFPROBE_PATH
 logger = logging.getLogger(__name__)
 
 _whisper_model = None  # lazy-loaded singleton
+# Held while it is loaded or let go: Discord and the desk both ask from a pool
+# of threads, and two first clips would load it twice. Not while a clip is
+# heard: CTranslate2 takes turns between them, half a minute of sound at a
+# time, so a word at the desk needn't wait for the end of a long recording.
+_hearing = threading.Lock()
+_clips = 0  # being heard now
 _vad_unusable = False  # set once Whisper's voice activity filter fails to load
 
 _RATE = 16000             # what Whisper listens to, in samples a second
@@ -35,8 +44,30 @@ _SILENCE_THRESH_OFFSET = -16  # dB below clip dBFS → silence threshold
 _MIN_SILENCE_MS = 100     # runs of silence shorter than this are kept
 
 
+def _let_go() -> None:
+    """Whisper's weights, some 250 MB, after a quiet spell. CTranslate2 reads
+    them again from where it had them, in under a second. A new WhisperModel
+    would ask Hugging Face for its files each time, and it left some 25 MB
+    behind at each round (plan 26, E5). Not while a clip is being heard: as
+    that ends, the spell begins again."""
+    if _whisper_model is not None and not _clips:
+        _whisper_model.model.unload_model()
+        logger.info("faster-whisper model let go, after a quiet spell")
+
+
+_quiet = QuietSpell(_hearing, _let_go)
+
+
 def _get_model():
+    """Whisper, loaded. Called with `_hearing` held."""
     global _whisper_model
+    if _whisper_model is not None and not _whisper_model.model.model_is_loaded:
+        try:
+            _whisper_model.model.load_model()
+            logger.info("faster-whisper model loaded again")
+        except RuntimeError as e:
+            logger.warning("Whisper's files can't be read again (%s): starting over", e)
+            _whisper_model = None
     if _whisper_model is None:
         from faster_whisper import WhisperModel  # deferred — heavy import
         logger.info(
@@ -50,6 +81,21 @@ def _get_model():
         )
         logger.info("faster-whisper model loaded")
     return _whisper_model
+
+
+@contextmanager
+def _whisper():
+    """Whisper, loaded, for as long as a clip is heard with it."""
+    global _clips
+    with _hearing:
+        model = _get_model()
+        _clips += 1
+    try:
+        yield model
+    finally:
+        with _hearing:
+            _clips -= 1
+            _quiet.used()
 
 
 def _open(audio_file_path: str) -> AudioSegment:
@@ -133,7 +179,6 @@ def transcribe(audio_file_path: str) -> str | None:
         audio.export(wav_path, format="wav")
         logger.info("Preprocessed '%s' → '%s' for Whisper", audio_file_path, wav_path)
 
-        model = _get_model()
         kwargs = dict(
             beam_size=WHISPER_BEAM_SIZE,
             initial_prompt=WHISPER_INITIAL_PROMPT,
@@ -144,8 +189,10 @@ def transcribe(audio_file_path: str) -> str | None:
         if WHISPER_LANGUAGE:
             kwargs["language"] = WHISPER_LANGUAGE
 
-        segments, info = _transcribe_with(model, wav_path, kwargs)
-        text = " ".join(seg.text for seg in segments).strip()
+        with _whisper() as model:
+            segments, info = _transcribe_with(model, wav_path, kwargs)
+            # They come as they are heard, so they are all read in here.
+            text = " ".join(seg.text for seg in segments).strip()
         # How much was heard at INFO, and the words only at DEBUG: they are
         # the speaker's. (main_discord logs a Discord voice note's so too.)
         logger.info(
