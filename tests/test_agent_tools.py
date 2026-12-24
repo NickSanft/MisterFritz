@@ -335,6 +335,19 @@ class TestMemoryExtractionStructuredOutput(unittest.TestCase):
         return add_memory
 
 
+class TestWhatAProfileKeepsOfAList(unittest.TestCase):
+    def test_the_order_it_was_last_learned_in(self):
+        """Only the newest of a long list go with a message (plan 26, E2)."""
+        kept = {}
+        store = MagicMock()
+        store.put.side_effect = lambda _space, _key, value: kept.update(json.loads(value["profile_data"]))
+        with patch.object(agent_tools, "_get_chroma_store", return_value=store), \
+                patch.object(agent_tools, "get_user_profile", side_effect=lambda _: dict(kept)):
+            for learned in (["tea", "clocks", "", "gulls"], ["maps", "tea"], []):
+                agent_tools.update_user_profile("discord-1", {"interests": learned})
+        self.assertEqual(kept["interests"], ["clocks", "gulls", "maps", "tea"])
+
+
 class TestProfileUpdateIsSerialised(unittest.TestCase):
     """update_user_profile is a read-modify-write against a shared store, and
     summarisation now runs on a daemon thread. Without a lock two overlapping

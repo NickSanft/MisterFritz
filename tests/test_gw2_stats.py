@@ -87,6 +87,22 @@ class TestTheNames(unittest.TestCase):
         self.assertGreater(len(gw2_stats.note()), 2500)
 
 
+    def test_one_that_asks_for_others_has_the_whole_list(self):
+        """He can look one up by its name alone, not by what it gives."""
+        for said, wanted in (
+                ("What does Viper's give?", ["Viper's"]),
+                ("I'd like to know what Viper's stats are", ["Viper's"]),
+                ("Any with givers in the list?", ["Giver's"]),
+                ("Is there something like Viper's stats but with toughness?", []),
+                ("Which stats are like Viper's?", []),
+                ("Is there an alternative to Viper's stats?", []),
+                ("Which stats give condition damage, other than Trailblazer's stats?", []),
+                ("Does Viper's give any vitality?", []),
+                ("What gives toughness?", []), ("the stats, please", []), (None, [])):
+            with self.subTest(said=said):
+                self.assertEqual(gw2_stats.asked_about(said), wanted)
+
+
 class TestTheirWords(unittest.TestCase):
 
     def topics(self, text, in_talk=True):
@@ -387,6 +403,10 @@ class TestTheTurn(_ExecutorCase):
         runs, said, counted = self.turn(_ends(AIMessage(content=reply)), said="What does Viper's give?")
         self.assertEqual(_notes(runs.given[0]), gw2_stats.note(["Viper's"]).split("\n"))
         self.assertEqual((said, counted), (reply, []))
+
+    def test_one_like_it_has_them_all(self):
+        runs, *_ = self.turn(_ends(AIMessage(content="Trailblazer's, sir.")), said="Is there something like Viper's but with toughness?")
+        self.assertEqual(_notes(runs.given[0])[:43], gw2_stats.note().split("\n"))
 
     def test_no_names_where_stats_arent_the_talk(self):
         for said, talk in (("How are you today, Fritz?", True), (_ANY, False)):

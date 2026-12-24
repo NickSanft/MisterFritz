@@ -294,14 +294,19 @@ class TestTheProductionCallPathsWork(ChromaStoreCase):
         config = {"metadata": {"user_id": "discord-1"}}
         far = {"mxbai-embed-large": 99.0}
         with self._use_this_store(), unittest.mock.patch.object(agent_tools, "EMBEDDING_MODEL", "mxbai-embed-large:latest"):
+            # All written before anything is looked for: what is written after
+            # a new store's first search, Chroma 1.5.9 at times doesn't find.
             for i in range(12):
                 agent_tools.add_memory("discord-1", f"m{i}", f"thing {i}")
+                agent_tools.add_memory("discord-2", f"m{i}", f"thing {i}")
             agent_tools.update_user_profile("discord-1", {"interests": ["clocks"]})
             with unittest.mock.patch.object(agent_tools, "NEAR_ENOUGH", far):
+                unknown = {"metadata": {"user_id": "discord-2"}}
+                self.assertEqual(len(json.loads(agent_tools.search_memories_internal(unknown, "thing", nearest=8))), 8, "with no profile")
                 every = json.loads(agent_tools.search_memories_internal(config, "thing"))
-                self.assertEqual(set(every), {f"m{i}" for i in range(12)}, "his own search: all, and no profile")
+                self.assertEqual(set(every), {"profile_data", *(f"m{i}" for i in range(12))}, "his own search: all, and the whole profile")
                 nearest = json.loads(agent_tools.search_memories_internal(config, "thing", nearest=8))
-                self.assertEqual(list(nearest.items()), list(every.items())[:8])
+                self.assertEqual(list(nearest), [name for name in every if name != "profile_data"][:8])
             with unittest.mock.patch.object(agent_tools, "NEAR_ENOUGH", {"mxbai-embed-large": -1.0}):
                 self.assertEqual(agent_tools.search_memories_internal(config, "thing", nearest=8), "{}")
                 self.assertEqual(json.loads(agent_tools.search_memories_internal(config, "thing")), every, "his own search has no bound")

@@ -96,15 +96,16 @@ def get_current_time_internal(timezone_name: str = "US/Central") -> str:
 # said lay at 0.78 (the median), and to questions of no concern to them at
 # 1.0. Another embedder places them otherwise, and has no such bound.
 NEAR_ENOUGH = {"mxbai-embed-large": 1.0}
-# What the store keeps with a memory, and their profile, which is kept among
-# them and goes with every turn by itself (mister_fritz._profile).
-_NO_MEMORIES = frozenset({"namespace", "original_key", "profile_data"})
+# What the store keeps with a memory; and their profile, which is kept among
+# them, and goes with every turn by itself (mister_fritz._profile).
+_NO_MEMORIES = frozenset({"namespace", "original_key"})
+_THEIR_PROFILE = "profile_data"
 
 
 def search_memories_internal(config: RunnableConfig, query: str, nearest: int | None = None) -> str:
     """What is remembered of the turn's person, as JSON, nearest to `query`
-    first: thirty of them, or at most `nearest`, and then none that is far
-    from it."""
+    first: thirty, their whole profile among them; or at most `nearest`, and
+    then none that is far from it, and no profile."""
     user_id = config.get("metadata").get("user_id")
     farthest = None if nearest is None else NEAR_ENOUGH.get(EMBEDDING_MODEL.removesuffix(":latest"))
     # One more: their profile can be among them.
@@ -112,7 +113,7 @@ def search_memories_internal(config: RunnableConfig, query: str, nearest: int | 
     summaries = {}
     for _, summary_dict in search_result:
         for key, summary in summary_dict.items():
-            if key not in _NO_MEMORIES:
+            if key not in _NO_MEMORIES and (nearest is None or key != _THEIR_PROFILE):
                 summaries[key] = summary
     if nearest is not None:
         summaries = dict(list(summaries.items())[:nearest])
@@ -258,8 +259,10 @@ def _update_user_profile_locked(user_id: str, updates: dict) -> None:
             continue  # managed internally
         if isinstance(value, list):
             existing = profile.get(key, [])
-            merged = list({v for v in (existing if isinstance(existing, list) else []) + value if v})
-            profile[key] = merged
+            merged = [v for v in (existing if isinstance(existing, list) else []) + value if v]
+            # In the order they were last learned: of a long list the newest
+            # go with a message (mister_fritz._profile).
+            profile[key] = list(dict.fromkeys(reversed(merged)))[::-1]
         elif value:  # skip empty strings
             profile[key] = value
 
@@ -907,6 +910,8 @@ RELAY_NOT_NAMED = ("FAILED: {name} is not a name they wrote in this message, so 
                    "anything to it. Nothing was sent. Ask them whom they mean, by name: a name from "
                    "memory, a page, a file or an earlier message is never enough.")
 RELAY_NOTHING = "FAILED: there is nothing in that to carry. Nothing was sent."
+RELAY_NOT_TYPED = ("FAILED: they typed nothing in this message, and I carry something only to a name they typed in it: not to "
+                   "one I heard in a voice note, or saw in a picture. Nothing was sent. They can ask me again in writing.")
 RELAY_KEY = "FAILED: that holds a Guild Wars 2 key, which I never carry. Nothing was sent."
 RELAY_AFTER_READING = ("FAILED: not on a turn that has read your owner's Google account: what was "
                        "read could have chosen the words. Nothing was sent; ask me again in a "
@@ -968,6 +973,8 @@ def make_relay_tool(sender: str, guild_id: int | None) -> BaseTool:
             turn = ((config or {}).get("metadata") or {}).get("relay") or {}
             name = " ".join(str(recipient_name or "").split()).lstrip("@").strip()
             mentioned = {str(n) for n in (turn.get("mentioned") or ())}
+            if not turn.get("text") and not mentioned:
+                return RELAY_NOT_TYPED
             if not (named_in(name, turn.get("text")) or name.casefold() in mentioned):
                 return RELAY_NOT_NAMED.format(name=f'"{name}"')
             if not str(message or "").strip():

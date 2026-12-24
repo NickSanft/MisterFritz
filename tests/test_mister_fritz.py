@@ -334,7 +334,7 @@ class TestWhatHeKnowsGoesWithTheMessage(unittest.TestCase):
             Relationship with this user: trusted
             Timezone: Europe/Oslo \u2014 always pass this as timezone_name when calling get_current_time, and use it for all time/scheduling references
             Communication style: dry
-            Known interests: tea, clocks
+            Known interests: clocks, tea
             Known dislikes: haste
             Notes: Works nights.
         What you remember of them (search_memories finds more, and the whole of one cut short):
@@ -387,10 +387,12 @@ class TestWhatHeKnowsGoesWithTheMessage(unittest.TestCase):
             self.assertEqual(len(logs.output), 2 if broken else 1)
 
     def test_a_long_profile_is_cut(self):
+        """To the newest of it, and he is told where the rest is."""
         with patch.object(mister_fritz, "get_user_profile", return_value={"interests": [f"interest {i}" for i in range(200)]}):
-            *_, line = mister_fritz._profile("a").split("\n")
+            head, _, line = mister_fritz._profile("a").split("\n")
+        self.assertEqual(head, "User profile (search_memories finds the whole of what is cut short):")
         self.assertLess(len(line), mister_fritz.PROFILE_LINE_CHARS + 30)
-        self.assertRegex(line, r"interest 9, interest \d+,? .*\u2026$")
+        self.assertRegex(line, r"^    Known interests: interest 199, interest 198, .*\u2026$")
 
 
 class TestTheMemoriesThatComeUnasked(unittest.TestCase):

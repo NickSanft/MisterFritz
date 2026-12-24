@@ -451,17 +451,23 @@ class TestTheTool(unittest.TestCase):
         for name, text in (("Alex", "tell Sam I'll be late"),
                            ("Al", "Always late, tell Sam"),        # part of a word
                            ("S", "tell S hi"),                     # one letter names no one
-                           ("", "tell Sam hi"),
-                           ("Sam", "")):
+                           ("", "tell Sam hi")):
             with self.subTest(name=name, text=text):
                 said, sent = self.call(name=name, text=text)
                 self.assertEqual(said, agent_tools.RELAY_NOT_NAMED.format(
                     name=f'"{" ".join(name.split()).lstrip("@")}"'))
                 sent.assert_not_called()
 
+    def test_a_voice_note_or_a_picture_alone_names_nobody(self):
+        for message in ("She will be late.", ""):
+            said, sent = self.call(name="Sam", message=message, text="")
+            self.assertEqual(said, agent_tools.RELAY_NOT_TYPED)
+            self.assertTrue(said.startswith("FAILED: ") and "Nothing was sent." in said)
+            sent.assert_not_called()
+
     def test_someone_they_mentioned_passes_by_what_they_answer_to(self):
         tool = agent_tools.make_relay_tool(SENDER, GUILD_ID)
-        cfg = {"metadata": {"relay": {"text": "tell hi", "mentions": (5,), "mentioned": ("sam", "sammy")}}}
+        cfg = {"metadata": {"relay": {"text": "", "mentions": (5,), "mentioned": ("sam", "sammy")}}}
         with patch.object(relay_service, "relay", return_value="DELIVERED: yes") as sent:
             said = tool.invoke({"recipient_name": "Sammy", "message": "hi"}, config=cfg)
             refused = tool.invoke({"recipient_name": "Alex", "message": "hi"}, config=cfg)
@@ -618,9 +624,12 @@ class TestWhatMainDiscordGivesIt(unittest.TestCase):
             self.ctx("<@999> tell Sam hi", mentions=[self.fritz, mallory], raw=[999]), SENDER)
         self.assertEqual((turn["mentions"], turn["mentioned"]), ((), ()))
 
-    def test_a_voice_note_alone_is_offered_nothing(self):
-        self.assertIsNone(main_discord._relay_turn(self.ctx(""), SENDER))
-        self.assertIsNone(main_discord._relay_turn(self.ctx("<@999>"), SENDER))
+    def test_a_voice_note_or_a_picture_alone_has_nothing_typed(self):
+        """But who wrote it and where, by which the tool is offered: one that
+        came and went would have his whole prompt read anew (plan 26, E2)."""
+        for said in ("", "<@999>"):
+            turn = main_discord._relay_turn(self.ctx(said), SENDER)
+            self.assertEqual(turn, {"sender": SENDER, "guild_id": GUILD_ID, "text": "", "mentions": (), "mentioned": ()})
 
     def test_a_dm_has_no_server(self):
         self.assertIsNone(main_discord._relay_turn(self.ctx("tell Sam hi", guild=False), SENDER)["guild_id"])

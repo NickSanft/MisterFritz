@@ -788,8 +788,9 @@ def _memories(config: RunnableConfig, said: str) -> str:
 
 def _profile(user_id: str) -> str:
     """Who they are to him (agent_tools.get_user_profile), a line for each
-    thing, for a tone that knows them. Nothing where there is none, or it
-    can't be read."""
+    thing, for a tone that knows them: of a long list the newest, as it
+    grows with all he learns. Nothing where there is none, or it can't be
+    read."""
     if not user_id:
         return ""
     try:
@@ -800,12 +801,16 @@ def _profile(user_id: str) -> str:
         if profile.get("timezone"):
             lines.append(f"Timezone: {profile['timezone']} — always pass this as timezone_name when calling "
                          "get_current_time, and use it for all time/scheduling references")
+        more = ""
         for name, key in (("Communication style", "communication_style"), ("Known interests", "interests"),
                           ("Known dislikes", "dislikes"), ("Notes", "notes")):
             what = profile.get(key)
             if what:
-                lines.append(f"{name}: " + _cut_to(", ".join(map(str, what)) if isinstance(what, list) else what, PROFILE_LINE_CHARS))
-        return "\n".join(["User profile:", *(f"    {line}" for line in lines)])
+                whole = " ".join((", ".join(map(str, reversed(what))) if isinstance(what, list) else str(what)).split())
+                lines.append(f"{name}: {_cut_to(whole, PROFILE_LINE_CHARS)}")
+                if len(whole) > PROFILE_LINE_CHARS:
+                    more = " (search_memories finds the whole of what is cut short)"
+        return "\n".join([f"User profile{more}:", *(f"    {line}" for line in lines)])
     except Exception as e:
         logger.warning("Profile injection failed (non-fatal): %s", e)
         return ""
@@ -1925,7 +1930,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
         # What each combination gives, on a turn that speaks of stats.
         if gw2_stats.speaks_of_stats(_chunk_text(messages[-1]),
                                      turn_flags.gw2_in_view or gw2_by_name or bool(asked or just_asked)):
-            known.append(gw2_stats.note(gw2_stats.names_in(_chunk_text(messages[-1]))))
+            known.append(gw2_stats.note(gw2_stats.asked_about(_chunk_text(messages[-1]))))
         if gw2_topics:
             turn_flags.gw2_topic = True
             known.append(GW2_TOPIC_NOTE.format(parts=_gw2_parts(gw2_topics)))

@@ -309,14 +309,16 @@ class StreamingMessageHandler:
             logger.warning("The answer to a message that is gone couldn't be taken away: %s", type(e).__name__)
 
 
-def _relay_turn(ctx, user_id: str) -> dict | None:
+def _relay_turn(ctx, user_id: str) -> dict:
     """The relay tool's part of this turn (ask_stuff's `relay`): who wrote
     it, in which server, the words they typed (relay_agent.typed_words:
     without Discord's markup or Fritz's names), and the members they
     mentioned by typing them (raw_mentions: not a reply's ping), with what
     those answer to. The tool sends only to a name in those
-    (agent_tools.named_in). None for a turn with neither, a voice note
-    alone: its transcript is no one's typing, so the tool is not offered."""
+    (agent_tools.named_in), so on a turn with neither to nobody: a voice
+    note alone, whose transcript is no one's typing, or a picture. It is
+    offered there all the same, as a tool that came and went would have his
+    whole prompt read anew (mister_fritz.KNOWN_NOTE)."""
     me = client.user
     my_id = getattr(me, "id", None)
     raw = set(ctx.raw_mentions)
@@ -324,8 +326,6 @@ def _relay_turn(ctx, user_id: str) -> dict | None:
     guild = ctx.guild
     text = relay_agent.typed_words(
         ctx.content, relay_agent.own_names(me, guild.me if guild is not None else None))
-    if not text and not typed:
-        return None
     return {"sender": user_id, "guild_id": guild.id if guild is not None else None, "text": text,
             "mentions": tuple(m.id for m in typed),
             "mentioned": tuple(sorted(set().union(*(relay_agent.names_of(m) for m in typed))))}

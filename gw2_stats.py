@@ -214,6 +214,22 @@ def names_in(text) -> list[str]:
     return list(dict.fromkeys(name for _, said in hits if (name := named(said, COMBINATIONS))))
 
 
+# What asks for another combination than the one it names, or for one with some
+# attribute: gw2_stats finds them by name alone.
+_OF_OTHERS = re.compile(
+    r"\b(?:(?:something|anything|ones?|sets?|stats?|gear|combinations?|prefix(?:es)?|is|are|most|more|just) like|others?|another|else|instead|"
+    r"similar|alternatives?|besides|except|apart from|rather than|closest|nearest|without|but (?:with|no|not)|"
+    r"power|precision|toughness|vitality|ferocity|healing|concentration|expertise|condi(?:tion)? (?:damage|duration)|"
+    r"boon duration|crit(?:ical)?)\b", re.IGNORECASE)
+
+
+def asked_about(text) -> list[str]:
+    """The combinations to have beside a message about stats (note): those it
+    names, or none, for all of them, where it names none or asks for others
+    as well."""
+    return [] if isinstance(text, str) and _OF_OTHERS.search(text) else names_in(text)
+
+
 def speaks_of_stats(text, in_talk: bool) -> bool:
     """Whether `text` speaks of the game's stats: `in_talk`, or as "viper
     stats", which nothing else has."""
@@ -244,7 +260,7 @@ def unread(asked: str, said: str, answers) -> list[str]:
 
 def note(named=()) -> str:
     """What each combination gives, said on a turn that speaks of stats, for
-    that turn alone: those it `named` (names_in), or where it names none, all
+    that turn alone: those it `named` (asked_about), or where there are none, all
     that a level 80 piece can have. That list is most of the room there is
     beside a message (mister_fritz.KNOWN_NOTE)."""
     which, rest = ((named, "The others are not here: gw2_stats knows them.") if named
