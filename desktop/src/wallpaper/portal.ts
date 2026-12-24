@@ -34,6 +34,11 @@ export const OPEN: readonly [number, number] = [0.22, 0.3];
 export const PEAK = 0.85;
 /** Ticks round it, which turn a little as it opens. */
 const TICKS = 12;
+/** How far its drawing reaches past its radius, in CSS pixels: its line,
+ * and its glow, `shadowBlur` 12, which blurs about 18 device pixels out
+ * whatever the page's scale (so 18 CSS pixels at most, as the page's scale
+ * is never under 1 on Windows), with room to spare. */
+export const RING_REACH = 26;
 
 /** Where he will be, as the shell says it. */
 export interface PortalAt {
@@ -47,6 +52,8 @@ export interface Ring {
   x: number;
   y: number;
   r: number;
+  /** Its radius once it has opened: its canvas is made for that at once. */
+  open: number;
   /** How much of it shows, 0 to PEAK. */
   alpha: number;
   /** How far it has turned, in radians. */
@@ -75,6 +82,7 @@ export function ringAt(at: PortalAt, t: number, dpr: number): Ring | null {
     x: at.x / dpr,
     y: at.y / dpr,
     r: size * (OPEN[0] + (OPEN[1] - OPEN[0]) * opened),
+    open: size * OPEN[1],
     alpha,
     turn: opened * (Math.PI / TICKS),
   };
@@ -108,7 +116,7 @@ export class Portal {
 }
 
 /** Draw `ring`: a bright ring, a fainter one inside it, and its ticks. */
-export function drawPortal(c: CanvasRenderingContext2D, ring: Ring, ink: Ink): void {
+export function drawPortal(c: CanvasRenderingContext2D, ring: Omit<Ring, "open">, ink: Ink): void {
   if (ring.alpha <= 0 || ring.r <= 0) return;
   c.save();
   c.globalAlpha = ring.alpha;

@@ -1165,12 +1165,17 @@ on by default (`wallpaper.on`), and the first run's *Choose his look* says
 so ("His study sits behind your icons, in place of your wallpaper"), with
 *Keep his study* and *Keep my wallpaper* (plan 22, R1). Keep my wallpaper,
 or Settings › Appearance › *Study scene behind the icons*, turns it off, and
-your own wallpaper is back at once, as it is when Fritz quits. It draws 10 frames a second, at your motion level (slower
-at Ambient than Rich, one still frame at Functional), and not at all while
-the display is off, while the PC is locked, or on a monitor another app's
-fullscreen window covers (a game, a video): there it stops without hiding
-anything, so nothing flashes when it comes back. A maximised window doesn't
-stop it. It takes no clicks or keys: the icons above it get them all, and
+your own wallpaper is back at once, as it is when Fritz quits. The light is
+drawn again every five seconds of its slow way, in which no pixel changes by
+more than one shade of 255
+([`repaint.ts`](src/wallpaper/repaint.ts)), and what does move, below, ten
+times a second on a small canvas of its own over it
+([`overlay.ts`](src/wallpaper/overlay.ts)). All of it goes at your motion
+level (slower at Ambient than Rich, one still frame at Functional), and
+nothing is drawn while the display is off, while the PC is locked, or on a
+monitor another app's fullscreen window covers (a game, a video): there it
+stops without hiding anything, so nothing flashes when it comes back. A
+maximised window doesn't stop it. It takes no clicks or keys: the icons above it get them all, and
 `scripts/check-no-input.mjs` keeps input handlers out of its page.
 
 On the monitor Fritz stands on, his study circle is drawn around him
@@ -1701,14 +1706,16 @@ Plan 18's limit for these is 8.4%, one and a half times what Spike 0
 measured. It also hoped to keep the trip's busiest second under 15%: it is
 32%, about as high as conjuring's. The
 trip to a card cost 12.1% until the study scene stopped redrawing the whole
-screen 30 times a second for it: it now draws the whole of it 10 times a
-second, and between those only the patch round the ring that marks the card
-([`repaint.ts`](src/wallpaper/repaint.ts)). Most of what that GPU does is
+screen 30 times a second for it. In all of these it still drew the whole of
+it 10 times a second. Most of what that GPU does is
 the study scene and the rest of the desktop, 10 to 15% of it with him
 parked. On 24 December, in a build of 0.10.0's code, it was 11 to 15% with
 the scene on, whether he was idle or parked and even with a maximised window
 over all of it. With the scene off it was 5% with him idle, and nothing with
-him parked. [Plan 26](../plans/26-efficiency.md) (E3) is to bring that down.
+him parked. Since then the scene draws the whole screen only every five seconds
+([plan 26](../plans/26-efficiency.md), E3): its page by itself, in Edge on
+the same GPU, went from 11.9% to 3.3%, and to 0.3% on a monitor he isn't on.
+It hasn't been measured in the app yet.
 
 What he holds of the PC's memory, `scripts/memory.ps1` says: the desktop app
 and each of its WebView2 processes, the brain, and Ollama, at the moment you

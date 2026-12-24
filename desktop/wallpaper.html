@@ -25,10 +25,22 @@
         height: 100%;
         visibility: hidden;
       }
+      /* Small clear ones over it, put where they are drawn, and hidden while
+         nothing is on them (overlay.ts). */
+      #circle,
+      #ring {
+        position: fixed;
+        left: 0;
+        top: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
     </style>
   </head>
   <body>
     <canvas id="backdrop"></canvas>
+    <canvas id="circle" width="0" height="0"></canvas>
+    <canvas id="ring" width="0" height="0"></canvas>
     <div id="widgets"></div>
     <script type="module" src="/src/wallpaper/main.ts"></script>
   </body>

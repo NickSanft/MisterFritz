@@ -227,9 +227,9 @@ None was read from the start, the first one included. Run again after the fix be
 1. **Two canvases.** The backdrop and grain on one, drawn again every 5 s and whenever something real changes (size, colours, the display back). The circle, his nodes and the summoning ring on a small clear one over it, at today's rate.
    - In 5 s the light changes a pixel by about half a shade, so no step should show. The owner looks at it before it is pushed.
    - The grain is laid *over* the circle today, by blending. On its own canvas the circle is over the grain. It is faint enough that this may not show; if it does, the small canvas gets its own patch of grain.
-   - `PacedLoop` counts at most 0.1 s a frame, so a timer of 5 s would nearly stop the drift: the backdrop's time comes from the clock.
    - Losing the graphics context, and `__fritzScene`, cover both canvases. `repaint.test.ts` and `portal.test.ts` hold today's way and change.
    - The bans stay: no `requestAnimationFrame`, no CSS animation.
+   - _As built: the ring has a canvas of its own, so that the circle needn't be drawn at the ring's 30 frames a second. The loop still runs at the scene's rate, so the light goes by the scene's own time and no clock is needed. Measured in all six looks: in 5 s no pixel changes by more than one shade of 255, in 10 s some by two, so 5 s is about the most there is. Against the old page, pixel by pixel: the same outside the circle; within it 0.03% of the pixels (0.2% in the light looks) are more than three shades off, and at most 13, all grain on its lines. In Edge on the Intel GPU 11.9% became 3.3%, and 0.3% on a monitor he isn't on._
 2. **Hidden means still.** A test of the scene's own: another app's window that covers the monitor's whole work area, isn't see-through, minimised or cloaked, stops the scene as a fullscreen one does. Two looks (1.2 s) to stop, one to start.
    - Fritz's own rule doesn't change: a maximised window never sends him away.
    - Two half-screen windows side by side don't count, to begin with.

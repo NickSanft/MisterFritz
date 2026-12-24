@@ -226,6 +226,12 @@ const GLYPH_SCALE = 0.62;
 export const TICKS = 72;
 const LONG_EVERY = 6;
 
+/** How far from the core anything of a circle of radius `r` is drawn, in
+ * CSS pixels: its nodes' far edges, and a little for their lines. Pure. */
+export function circleReach(r: number): number {
+  return r + NODE_R + 2;
+}
+
 /** Where a node at `angle` sits. Pure. */
 export function nodeAt(f: Pick<CircleFrame, "x" | "y" | "r">, angle: number): { x: number; y: number } {
   return { x: f.x + f.r * Math.cos(angle), y: f.y + f.r * Math.sin(angle) };

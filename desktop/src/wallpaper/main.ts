@@ -1,10 +1,10 @@
 /**
  * The study scene (plan 14, PR 12): one of these pages per monitor, drawn
  * behind the desktop's icons (the shell's wallpaper.rs puts it there). It
- * paints the owner's mood as a slow radial light and, on the monitor Fritz
- * stands on, the study circle around him (circle.ts), its threads lit
- * while the brain's widgets are fresh (feed.ts), and the parchment grain
- * while the owner's switch has it (grain.ts); and where he is going to a
+ * paints the owner's mood as a slow radial light, with the parchment grain
+ * while the owner's switch has it (grain.ts), and over that, on the monitor
+ * Fritz stands on, the study circle around him (circle.ts), its threads lit
+ * while the brain's widgets are fresh (feed.ts); and where he is going to a
  * card, a summoning ring (portal.ts). All of it inside the paced
  * loop, never with requestAnimationFrame or CSS animation
  * (scripts/check-paced.mjs), and it takes no input
@@ -14,9 +14,10 @@
  * is covered (a fullscreen app, the lock screen), and rests as one still
  * frame at motion's functional level. While the circle eases after Fritz,
  * or the summoning ring flares, the loop runs faster, and slows again once
- * it has; the circle's fades keep the scene's own rate. The scene is drawn
- * whole at that rate, and a faster frame in between draws again only the
- * ring's patch (repaint.ts), as drawing the whole monitor is what costs.
+ * it has; the circle's fades keep the scene's own rate. Drawing the whole
+ * monitor is what costs, so the light is drawn again only every few seconds
+ * (repaint.ts), and the circle and the ring each on a small canvas of its
+ * own over it (overlay.ts).
  */
 import "../divora/tokens.css";
 import "../shared/inks.css";
@@ -32,12 +33,13 @@ import { HOTKEYS_BOUND_CMD, HOTKEYS_BOUND_EVENT, promptKeyOf } from "../shared/k
 import { COMPANION_STATUS_EVENT, parseCompanionStatus } from "../shared/link";
 import { GET_SETTINGS_CMD, SETTINGS_EVENT, textScale } from "../shared/settings";
 import { glowAt, paint, rampOf, type Ramp } from "./backdrop";
-import { NODES, drawCircle, inkOf, makeGlyphs, nodeAngles, nodeArc, nodesShown, radiusFor, type Ink } from "./circle";
+import { NODES, circleReach, drawCircle, inkOf, makeGlyphs, nodeAngles, nodeArc, nodesShown, radiusFor, type Ink } from "./circle";
 import { Freshness, GONE_EVENT, NOW_CMD, SEEN_EVENT, STATUS_CMD, delayOf, parseGone, parseSeen } from "./feed";
 import { FRITZ_CMD, FRITZ_EVENT, Follow, parsePlace } from "./follow";
 import { TILE, grainOf, noiseTile, type Grain } from "./grain";
-import { PORTAL_EVENT, Portal, SPOTLIGHT_EVENT, drawPortal, parsePortal } from "./portal";
-import { Repaint, ringBox } from "./repaint";
+import { Overlay } from "./overlay";
+import { PORTAL_EVENT, Portal, RING_REACH, SPOTLIGHT_EVENT, drawPortal, parsePortal } from "./portal";
+import { Repaint } from "./repaint";
 import { COVERED_CMD, COVERED_EVENT, SCENE_FPS, SceneRun } from "./scene";
 import { SCREEN_CMD, SCREEN_EVENT, parseScreen } from "./screen";
 import { WIDGETS, savedLayout, type WidgetName } from "./widgets/layout";
@@ -58,6 +60,11 @@ const SOON_MS = 33;
 
 const canvas = document.getElementById("backdrop") as HTMLCanvasElement;
 const ctx = canvas.getContext("2d", { alpha: false });
+/** The circle's and the ring's own small canvases, over the backdrop's. */
+const circleCanvas = document.getElementById("circle") as HTMLCanvasElement;
+const ringCanvas = document.getElementById("ring") as HTMLCanvasElement;
+const circle = new Overlay(circleCanvas, circleCanvas.getContext("2d"));
+const flare = new Overlay(ringCanvas, ringCanvas.getContext("2d"));
 
 let ramp: Ramp | null = null;
 let ink: Ink | null = null;
@@ -66,9 +73,11 @@ let grainOn = false;
 let pattern: CanvasPattern | null = null;
 let size = { width: 0, height: 0 };
 let dpr = 1;
+/** Frames, and how many of them drew the backdrop, for the live checks. */
 let frames = 0;
+let backdrops = 0;
 let shown = false;
-/** A GPU reset has the canvas's context: nothing drawn shows until it is
+/** A GPU reset has the backdrop's context: nothing drawn shows until it is
  * restored. */
 let lost = false;
 let covered = false;
@@ -86,20 +95,6 @@ const glyphs = makeGlyphs();
 const follow = new Follow();
 const portal = new Portal();
 const repaint = new Repaint();
-/** What the last whole frame drew: its scene time, the page's clock (for
- * what is lit), and the circle as it stood. A frame drawn only round the
- * ring draws the rest as this, so its patch matches what is around it. */
-interface Drawn {
-  t: number;
-  now: number;
-  x: number;
-  y: number;
-  size: number;
-  presence: number;
-}
-let drawn: Drawn = { t: 0, now: 0, x: 0, y: 0, size: 0, presence: 0 };
-/** Frames drawn only round the ring, for the live checks. */
-let patches = 0;
 const fresh = new Freshness();
 // On the primary monitor, the cards' sizes go to Settings › Layout, and
 // the circle's nodes keep clear of the cards as they come and move.
@@ -114,33 +109,19 @@ const run = new SceneRun((t, dt) => {
   snapNext = false;
   // Where he is going: only while the loop runs, never in a kept frame.
   const ring = looping ? portal.ring(performance.now()) : null;
-  const flaring = ring !== null;
-  // Whole at the scene's own rate; in between, only the ring's patch.
-  const clip = repaint.next(dt, ring && ringBox(ring), size, dpr, follow.travelling);
-  if (clip === null) {
-    drawn = { t, now: performance.now(), x: follow.x, y: follow.y, size: follow.size, presence: follow.presence };
+  const again = repaint.next(t, dt, follow.travelling);
+  if (again.backdrop) drawBackdrop(ctx, ramp, t);
+  if (again.circle) {
+    if (ink && follow.presence > 0) drawStudyCircle(ink, t, looping);
+    else circle.clear();
+  }
+  if (ink && ring) {
+    const k = ink;
+    flare.draw(ring.x, ring.y, ring.open + RING_REACH, dpr, (c) => drawPortal(c, ring, k));
   } else {
-    patches += 1;
+    flare.clear();
   }
-  if (clip === null || clip.length > 0) {
-    ctx.save();
-    if (clip !== null) {
-      ctx.beginPath();
-      for (const p of clip) ctx.rect(p.left, p.top, p.right - p.left, p.bottom - p.top);
-      ctx.clip();
-    }
-    paint(ctx, size.width, size.height, ramp, glowAt(drawn.t));
-    if (ink && drawn.presence > 0) drawStudyCircle(ctx, ink, drawn, looping);
-    if (ink && ring) drawPortal(ctx, ring, ink);
-    if (grainOn && grain && pattern) {
-      ctx.globalCompositeOperation = grain.blend;
-      ctx.globalAlpha = grain.opacity;
-      ctx.fillStyle = pattern;
-      ctx.fillRect(0, 0, size.width, size.height);
-    }
-    ctx.restore();
-  }
-  loop.setFps(follow.travelling || flaring ? MOVING_FPS : SCENE_FPS);
+  loop.setFps(follow.travelling || ring ? MOVING_FPS : SCENE_FPS);
   // Hidden until it has a frame in the owner's mood (wallpaper.html), and
   // again while a GPU reset has left it blank.
   if (!shown) {
@@ -151,31 +132,45 @@ const run = new SceneRun((t, dt) => {
   if (!looping) watchStale();
 }, loop);
 
-/** The circle around Fritz as the whole frame `at` has it. */
-function drawStudyCircle(c: CanvasRenderingContext2D, k: Ink, at: Drawn, looping: boolean): void {
-  const r = radiusFor(at.size);
+/** The light over the whole page as it is at scene time `t`, and the grain
+ * over it. */
+function drawBackdrop(c: CanvasRenderingContext2D, colours: Ramp, t: number): void {
+  backdrops += 1;
+  c.save();
+  paint(c, size.width, size.height, colours, glowAt(t));
+  if (grainOn && grain && pattern) {
+    c.globalCompositeOperation = grain.blend;
+    c.globalAlpha = grain.opacity;
+    c.fillStyle = pattern;
+    c.fillRect(0, 0, size.width, size.height);
+  }
+  c.restore();
+}
+
+/** The circle where it is round Fritz, at scene time `t`, on its canvas. */
+function drawStudyCircle(k: Ink, t: number, looping: boolean): void {
+  const { x, y, presence } = follow;
+  const r = radiusFor(follow.size);
   const shown = nodesShown((n) => fresh.known(n));
-  const arc = nodeArc(at.x, at.y, r, size.width, size.height, widgets.boxes(), shown.length)
+  const arc = nodeArc(x, y, r, size.width, size.height, widgets.boxes(), shown.length)
     ?? [-Math.PI, Math.PI];
   const angles = nodeAngles(shown.length, arc);
-  drawCircle(c, {
-    x: at.x,
-    y: at.y,
+  const now = performance.now();
+  circle.draw(x, y, circleReach(r), dpr, (c) => drawCircle(c, {
+    x,
+    y,
     r,
-    presence: at.presence,
-    spin: (at.t / SPIN_S) * Math.PI * 2,
-    spark: looping ? at.t / SPARK_S : null,
-    nodes: shown.map((name, i) => ({ name, angle: angles[i]!, lit: fresh.lit(name, at.now, online) })),
-  }, k, glyphs);
+    presence,
+    spin: (t / SPIN_S) * Math.PI * 2,
+    spark: looping ? t / SPARK_S : null,
+    nodes: shown.map((name, i) => ({ name, angle: angles[i]!, lit: fresh.lit(name, now, online) })),
+  }, k, glyphs));
 }
 
 /** Draw a still scene again soon: at most once per SOON_MS however often
  * it is asked. A running loop draws it at its next frame anyway. */
 let soon: ReturnType<typeof setTimeout> | null = null;
 function redrawSoon(): void {
-  // Drawn whole, or a frame drawn only round the ring would show the circle
-  // as it was.
-  repaint.reset();
   if (run.now === "loop" || soon !== null) return;
   soon = setTimeout(() => {
     soon = null;
@@ -201,13 +196,14 @@ function watchStale(): void {
   rate: loop.rate,
   time: run.time,
   frames,
-  patches,
+  backdrops,
   covered,
   displayOn,
   online,
   away: adrift.at(performance.now()),
   width: canvas.width,
   height: canvas.height,
+  small: { circle: circle.side, ring: flare.side },
   circle: { x: follow.x, y: follow.y, size: follow.size, presence: follow.presence },
   portal: portal.ring(performance.now()),
   lit: NODES.filter((n) => fresh.lit(n, performance.now(), online)),
@@ -292,8 +288,8 @@ function fit(): void {
   portal.setScale(window.devicePixelRatio || 1);
   widgets.setView(window.devicePixelRatio || 1, height);
   pattern = makePattern(ctx, dpr);
-  // A canvas given a size is cleared: drawn whole, now or when it is next
-  // drawn at all.
+  // A canvas given a size is cleared: drawn again now, or when anything is
+  // next drawn at all.
   repaint.reset();
   run.redraw();
 }
@@ -340,6 +336,14 @@ async function boot(): Promise<void> {
     lost = false;
     fit();
   });
+  // The small ones, each by itself: drawn again once it has its own back.
+  for (const [small, on] of [[circleCanvas, circle], [ringCanvas, flare]] as const) {
+    small.addEventListener("contextlost", () => on.setLost(true));
+    small.addEventListener("contextrestored", () => {
+      on.setLost(false);
+      run.redraw();
+    });
+  }
 
   await watchTheme(document.documentElement, (t, motion) => {
     const style = getComputedStyle(document.documentElement);
