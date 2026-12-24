@@ -140,7 +140,7 @@ class TestTheTurn(ChosenCase):
         self.assertEqual(await self.about("is she right?"), [self.shown(head + ANSWER, alone=True)])
         self.assertEqual(self.requests, ["POST callback", "PATCH @original"])
         [turn] = self.turns
-        self.assertIsNone(turn["polls"], "one would be there for everybody")
+        self.assertEqual((turn["polls"], turn["events"]), (None, None), "either would be there for everybody")
         self.assertEqual((turn["words"], turn["quoted"]),
                          ("is she right?", f'[Written by "Ann" on 23 December 2026:]\n{AS_READ}'))
         self.assertEqual((turn["user"], turn["discord_id"], turn["private"], turn["relay"], turn["source"]),

@@ -10,7 +10,6 @@ which Discord says.
 """
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import logging
 import math
@@ -20,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 
 import discord
 
+import discord_here
 import fritz_utils
 from observability import METRICS
 from scheduler import stamp
@@ -32,8 +32,6 @@ FEWEST_ANSWERS, MOST_ANSWERS = 2, 10
 FEWEST_HOURS, MOST_HOURS = 1, 32 * 24
 # How long after one has closed he can still be asked how it went.
 ASKED_ABOUT_S = 7 * 24 * 3600
-# How long a tool waits for Discord. What it asked for goes on without it.
-TIMEOUT_S = 15.0
 
 # What his tools answer (agent_tools.create_poll, channel_poll).
 NOT_UP = "Nothing was put up."
@@ -59,10 +57,6 @@ CLOSED = "CLOSED, and Discord says in the channel how it went. How it stood: "
 CLOSED_BEFORE = "It was closed already. "
 REMOVED = "REMOVED: the poll is gone, with its votes."
 NO_VOTES = "Discord gives no votes for it."
-REFUSED = "FAILED: Discord wouldn't have it ({why})."
-NO_WORD = ("FAILED: Discord hasn't answered yet, so I can't say whether it is done. Tell them to look at the channel, and "
-           "don't try again.")
-BROKE = "FAILED: something went wrong on my side, so I can't say whether it is done. Tell them to look at the channel."
 
 
 @contextlib.contextmanager
@@ -115,13 +109,9 @@ _EXPIRED = 520001
 _going_up: set[int] = set()
 
 
-class Here:
-    """What a turn may do with polls in the server channel that `asked`, a
-    message to him, was written in (ask_stuff's `polls`). Its public methods
-    are for the thread the turn runs on: they wait for `loop`, his own."""
-
-    def __init__(self, asked: discord.Message, loop: asyncio.AbstractEventLoop) -> None:
-        self._asked, self._channel, self._loop = asked, asked.channel, loop
+class Here(discord_here.Here):
+    """What a turn may do with polls in the server channel that `asked` was
+    written in (ask_stuff's `polls`)."""
 
     def one(self) -> bool:
         """Whether there is one here that he can be asked about."""
@@ -157,35 +147,13 @@ class Here:
         it. `quoting`: whether he read another message with theirs."""
         return self._wait_for(self._see_to(do, quoting))
 
-    def _wait_for(self, doing) -> str:
-        try:
-            return asyncio.run_coroutine_threadsafe(doing, self._loop).result(TIMEOUT_S)
-        except TimeoutError:
-            # It isn't cancelled: one that comes up late is kept like any other.
-            logger.warning("Discord hasn't answered about a poll in %g s", TIMEOUT_S)
-            return NO_WORD
-        except discord.HTTPException as e:
-            logger.warning("Discord wouldn't have it, about a poll: %s %s", e.status, e.code)
-            return REFUSED.format(why=e.text or e.status)
-        except Exception as e:
-            logger.warning("A poll wasn't seen to: %s", type(e).__name__)
-            return BROKE
-
-    def _may(self, who) -> discord.Permissions:
-        """What a member may do here: nothing, for all he knows, in a thread
-        whose channel he doesn't. A webhook, which can write to him, is none."""
-        try:
-            return self._channel.permissions_for(who) if isinstance(who, discord.Member) else discord.Permissions.none()
-        except discord.ClientException:
-            return discord.Permissions.none()
-
     async def _put_up(self, poll: discord.Poll, bound: str) -> str:
-        his = self._may(self._asked.guild.me)
+        his = discord_here.may(self._asked.guild.me, self._channel)
         # The second to find it by later: to count, to close, to take away.
         lacks = [name for name, may in (("Create Polls", his.send_polls), ("Read Message History", his.read_message_history)) if not may]
         if lacks:
             return HE_MAY_NOT.format(lacks=" and ".join(lacks))
-        if not self._may(self._asked.author).send_polls:
+        if not discord_here.may(self._asked.author, self._channel).send_polls:
             return THEY_MAY_NOT         # he is no way round what the server lets them do
         channel_id = self._channel.id
         if channel_id in _going_up:
@@ -252,7 +220,7 @@ class Here:
         it is a reply to them, or may delete it themself."""
         who = self._asked.author
         for_whom = getattr(getattr(message.reference, "resolved", None), "author", None)
-        return (for_whom is not None and for_whom.id == who.id or self._may(who).manage_messages
+        return (for_whom is not None and for_whom.id == who.id or discord_here.may(who, self._channel).manage_messages
                 or fritz_utils.is_admin(fritz_utils.canonical_user_id("discord", who.id), display_name=who.name))
 
     def _replies_to_another(self) -> bool:

@@ -1057,6 +1057,31 @@ A server-only tool that proposes the event and creates it after the asker
 presses Confirm. Personal reminders stay on the scheduler. Create Events is not
 in the invite. Modest value for a few small servers.
 
+> **Built 2026-12-24** (`discord_events.py`; `propose_event` in `agent_tools.py`;
+> `discord_here.py` has what it shares with the polls).
+> - *The proposal is a message with all there is to the event, and what is made is
+>   what it shows,* marks and addresses as plain text, so that nothing is hidden
+>   in it. Its button's id has whose it is, when and in which voice channel, so
+>   nothing is kept of it, and it can be pressed once he is started anew.
+> - Whoever asks needs *Create Events* there as well as his role, looked at when he
+>   proposes and again at the press. The desktop app's invitation asks for it now.
+> - *Call it off,* beneath the event, which this item doesn't have: an event of his
+>   can otherwise be changed only by those who may manage everybody's. It asks
+>   once more, as the marks people gave it don't come back. And *Start it*, for one
+>   in a voice channel: Discord starts only the others at their time, and cancels
+>   one that never began.
+> - It may be asked for after the web or on a reply to somebody's message, as they
+>   read it before they press. Not after the owner's mail, by the rule for all
+>   that goes elsewhere.
+> - Discord wants a place and an end of one that is in no voice channel: *Here on
+>   Discord* and two hours, unless they say.
+> - Where Discord makes one and its answer is lost, the library asks again and
+>   there are two, of which one has no button. Whoever may manage events can take
+>   it away; he deletes none that only looks like his.
+> - Not built: events that repeat, a picture, stage channels (they want three more
+>   permissions), telling what is on the calendar.
+> - Not tried on Discord, nor with the model.
+
 **R35 ✔ Conversation threads** (M; not being built, by answer 3). On "thread
 this" or a button under a long answer, start a thread from the asker's message;
 in a thread he opened for someone, treat that person's messages as addressed to

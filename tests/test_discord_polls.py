@@ -16,6 +16,7 @@ import discord
 from langchain_core.messages import AIMessage, HumanMessage
 
 import agent_tools
+import discord_here
 import discord_polls
 import fritz_utils
 import google_mcp
@@ -221,9 +222,9 @@ class TestOneIsPutUp(PollCase):
                          discord_polls.HE_MAY_NOT.format(lacks="Create Polls and Read Message History"))
 
     async def test_what_goes_wrong(self):
-        for wrong, says in ((REFUSES, "FAILED: Discord wouldn't have it (Invalid channel type)."), (RuntimeError("Which day?"), discord_polls.BROKE)):
+        for wrong, says in ((REFUSES, "FAILED: Discord wouldn't have it (Invalid channel type)."), (RuntimeError("Which day?"), discord_here.BROKE)):
             self.http.send_message.side_effect = wrong
-            with self.subTest(says=says), self.assertLogs("discord_polls", "WARNING") as logged:
+            with self.subTest(says=says), self.assertLogs("discord_here", "WARNING") as logged:
                 self.assertEqual(await self.put_up(), says)
                 self.assertNotIn("Which day?", "".join(logged.output))
         self.http.send_message.side_effect = self.send_message
@@ -296,8 +297,8 @@ class TestDiscordIsSlow(PollCase):
             await answers.wait()
             return await self.send_message(*how, **more)
         self.http.send_message.side_effect = slowly
-        with patch.object(discord_polls, "TIMEOUT_S", 0.05), self.assertLogs("discord_polls", "WARNING"):
-            self.assertEqual(await self.put_up(), discord_polls.NO_WORD)
+        with patch.object(discord_here, "TIMEOUT_S", 0.05), self.assertLogs("discord_here", "WARNING"):
+            self.assertEqual(await self.put_up(), discord_here.NO_WORD)
         self.assertEqual(await self.put_up("Which hour?"), discord_polls.GOING_UP, "nor is there a second")
         self.assertFalse(self.here().one())
         answers.set()
@@ -445,11 +446,11 @@ class TestSeeingToOne(PollCase):
 
     async def test_discord_will_not(self):
         self.http.end_poll.side_effect = REFUSES
-        with self.assertLogs("discord_polls", "WARNING"):
+        with self.assertLogs("discord_here", "WARNING"):
             self.assertEqual(await self.see_to("close"), "FAILED: Discord wouldn't have it (Invalid channel type).")
         self.assertIn("It closes", await self.see_to(), "it is as it was")
         self.http.delete_message.side_effect = discord.HTTPException(MagicMock(status=503, reason="Unavailable"), None)
-        with self.assertLogs("discord_polls", "WARNING"):
+        with self.assertLogs("discord_here", "WARNING"):
             self.assertEqual(await self.see_to("remove"), "FAILED: Discord wouldn't have it (503).")
         self.assertTrue(self.here().one())
 

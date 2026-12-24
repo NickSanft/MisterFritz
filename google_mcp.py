@@ -914,8 +914,8 @@ def is_tool(name: str) -> bool:
 
 def read_this_turn(config) -> bool:
     """Whether the turn `config` is of has read the owner's Google (a Google
-    tool marked its turn_flags): the web's tools, a Discord reminder, a poll
-    and a command then refuse, with NOT_AFTER_READING."""
+    tool marked its turn_flags): the web's tools, a Discord reminder, a
+    poll, an event and a command then refuse, with NOT_AFTER_READING."""
     flags = ((config or {}).get("metadata") or {}).get("turn_flags")
     return getattr(flags, "untrusted", False) is True
 

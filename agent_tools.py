@@ -1008,6 +1008,37 @@ def channel_poll(config: RunnableConfig, do: Literal["look", "close", "remove"] 
     return config["metadata"]["polls"].see_to(do, google_mcp.quotes(config["metadata"].get("turn_flags")))
 
 
+# propose_event (discord_events), for the list of his tools.
+EVENT_LINE = "Propose an event for this Discord server's calendar, when they ask for one."
+
+
+@tool
+def propose_event(name: str, start: str, config: RunnableConfig, where: str = "", hours: float | None = None, about: str = "") -> str:
+    """Propose an event for the calendar of the Discord server you are talking in: something people there do together
+    at a set time, which each of them can mark. Only when they ask you for an event, or for a plan to go on the
+    calendar; to remind one person of something is not for this. This makes nothing yet: they are shown it, with a
+    button, and it is made once they press that.
+    name: what it is, in at most 100 characters.
+    start: the day and time as they said it: "friday 20:00", "tomorrow 8:30 PM", "2026-12-31 22:00" or "in 90 minutes".
+    where: a voice channel of the server by its name, or a place in at most 100 characters. Leave it out if they don't say.
+    hours: for how long. Leave it out if they don't say.
+    about: more about it, in at most 1000 characters: only what they told you.
+    The result begins with PROPOSED or FAILED. Never say that an event is made or set. It gives the time as <t:...>
+    tags: copy them exactly, as Discord shows each reader the time where they are. You can't change or cancel an
+    event: the button beneath it calls it off, and to change one is to propose it anew."""
+    # Not after the owner's mail, whose words don't go anywhere else. After
+    # the web, or a message they reply to, it may: they read it before it is
+    # made, and nobody else can press.
+    if google_mcp.read_this_turn(config):
+        return f"FAILED: {google_mcp.NOT_AFTER_READING}"
+    return config["metadata"]["events"].propose(name, start, where, hours, about)
+
+
+# Whose clock `start` is read by: his own, as the desk's reminders are.
+propose_event.description += (f"\nThe time you give as start is read in {fritz_utils.SCHEDULE_TIMEZONE}: if they are somewhere "
+                              "else, give theirs as it is there.")
+
+
 def make_desk_note_tool(user_id: str) -> BaseTool:
     """Return a tool that leaves Fritz's note to himself on `user_id`'s desk
     (widgets.leave_note): a line on the desk widget's card, in memory only,

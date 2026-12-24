@@ -38,6 +38,7 @@ from langgraph.graph import StateGraph, add_messages
 
 from agent_tools import (
     GW2_REFUSING,
+    EVENT_LINE,
     POLL_LINES,
     QUOTED_REFUSING,
     KindAlone,
@@ -55,6 +56,7 @@ from agent_tools import (
     make_list_schedules_tool,
     make_relay_tool,
     make_schedule_message_tool,
+    propose_event,
     search_memories_internal,
     update_user_profile,
 )
@@ -630,6 +632,7 @@ TOOL_NOTICES = {
     "relay_message": "✉️ Conveying that to the party in question.",
     "create_poll": "🗳️ Putting it to a vote.",
     "channel_poll": "🗳️ Seeing to the poll.",
+    "propose_event": "📅 Drawing up an event.",
     "gw2_account": "🗺️ Looking over your Guild Wars 2 account.",
     "gw2_wallet": "💰 Counting your Guild Wars 2 purse.",
     "gw2_prices": "⚖️ Enquiring at the Trading Post.",
@@ -666,6 +669,7 @@ TOOL_ACTS: dict[str, str] = {
     "relay_message": "write",
     "create_poll": "write",
     "channel_poll": "read",
+    "propose_event": "write",
     "gw2_account": "read",
     "gw2_wallet": "read",
     "gw2_prices": "read",
@@ -1659,6 +1663,9 @@ def executor(state: EnhancedState, config: RunnableConfig):
     polls = metadata.get("polls")
     poll_tools = () if polls is None else (create_poll, channel_poll) if polls.one() else (create_poll,)
     extra_tools.update({offered.name: (offered, POLL_LINES[offered.name]) for offered in poll_tools})
+    has_events = metadata.get("events") is not None
+    if has_events:
+        extra_tools["propose_event"] = (propose_event, EVENT_LINE)
     per_user, decided = _per_user_tools(user_id, surface=metadata.get("surface"),
                                         private=metadata.get("private") is True)
     extra_tools.update(per_user)
@@ -1689,9 +1696,10 @@ def executor(state: EnhancedState, config: RunnableConfig):
         # so two accounts linked to one person share it, and a channel id
         # says nothing of a DM's server. And whether it is the desk: the web
         # chat has no channel either, and none of these tools. And how many of
-        # the polls' tools there are, which are bound to nothing.
+        # the polls' tools there are, and whether the events' is, which are
+        # bound to nothing.
         cache_key = (include_file_tools, channel_id, user_id, id(schedule_manager), decided, relay_key,
-                     at_the_desk, len(poll_tools))
+                     at_the_desk, len(poll_tools), has_events)
         with _AGENT_CACHE_LOCK:
             cached = _AGENT_CACHE.get(cache_key)
         if cached is None:
@@ -2345,6 +2353,7 @@ def ask_stuff(
     answering: str | None = None,
     earlier_images: int = 0,
     polls=None,
+    events=None,
 ) -> dict:
     """Process user input and return structured output with text and attachments.
 
@@ -2396,7 +2405,8 @@ def ask_stuff(
 
     `polls` is what the turn may do with polls in the server channel it is in
     (discord_polls.Here). Given, it is offered create_poll, and channel_poll
-    where there is one.
+    where there is one. `events`, likewise, is what it may do about the
+    server's events (discord_events.Here): it is offered propose_event.
 
     `discord_id` is the Discord account that asked, which a reminder set on
     the turn mentions. `user_id` may not say: linked, it is another's.
@@ -2503,6 +2513,7 @@ def ask_stuff(
             "private": private is True,
             "relay": relay,
             "polls": polls,
+            "events": events,
             "discord_id": discord_id,
             # Its desk's forgettings as it begins (set inside the gate below).
             "desk_since": None,
@@ -2657,7 +2668,7 @@ _MENTIONS_A_PATH = re.compile(r"[A-Za-z]:[\\/]|/[^\s]*/|\\\\")
 # tool's counted as Google's or GW2's, by no name of its own), never with its
 # error's content, which for a bad call is LangGraph's "Error invoking tool
 # ... with kwargs {...}".
-_WORDS_TOOLS = frozenset({"desk_note", "relay_message", "create_poll"})
+_WORDS_TOOLS = frozenset({"desk_note", "relay_message", "create_poll", "propose_event"})
 
 
 def _words_tool(name: str) -> bool:

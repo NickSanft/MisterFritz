@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 
 import discord
 
+import discord_events
 import discord_polls
 import discord_turns
 import fritz_utils
@@ -304,7 +305,8 @@ def _written(message) -> str:
     said = [_CHANNEL.sub("#a-channel", _MENTION.sub(lambda m: "@" + known.get(m[1], "someone"), message.content)).strip()]
     for embed in message.embeds:
         if embed.type == "rich":            # a bot's own message, and not a link's preview
-            said += [embed.title, embed.description, *(f"{field.name}: {field.value}" for field in embed.fields)]
+            shown = "\n".join(filter(None, [embed.title, embed.description, *(f"{field.name}: {field.value}" for field in embed.fields)]))
+            said.append(discord_events.unmarked(shown) if discord_events.is_one(embed) else shown)
     if getattr(message, "poll", None):      # which none that is forwarded has
         said.append(discord_polls.in_words(message.poll))
     return unstamped("\n".join(filter(None, said)))

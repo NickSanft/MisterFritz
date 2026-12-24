@@ -138,7 +138,7 @@ class TestWhoSeesIt(AskCase):
         self.assertEqual((turn["words"], turn["source"], turn["user"]), (ASKED, MessageSource.DISCORD_TEXT, "discord-7"))
         self.assertEqual((turn["surface"], turn["private"], turn["relay"], turn["discord_id"], turn["quoted"]),
                          ("discord", True, None, ASKER, ""))
-        self.assertIsNone(turn["polls"], "one would be there for everybody")
+        self.assertEqual((turn["polls"], turn["events"]), (None, None), "either would be there for everybody")
         self.assertEqual((turn["workspace"], turn["schedules"]), ("C:/theirs", self.cog.schedule_manager))
         self.assertEqual(turn["about"], 'This is the channel "general" in the server "The Harbour", but only they see your '
                                         "answer: nobody else there has it, nor what they asked.\n"
@@ -148,7 +148,8 @@ class TestWhoSeesIt(AskCase):
     async def test_everybody_if_they_say_so(self):
         self.assertEqual(await self.ask(private=False), [self.shown(ABOVE + ANSWER)])
         [turn] = self.turns
-        self.assertEqual((turn["private"], turn["channel"], turn["channel_key"], turn["polls"]), (False, CHANNEL, str(CHANNEL), None))
+        self.assertEqual((turn["private"], turn["channel"], turn["channel_key"], turn["polls"], turn["events"]),
+                         (False, CHANNEL, str(CHANNEL), None, None))
         self.assertEqual(turn["about"], 'This is the channel "general" in the server "The Harbour": others there have your '
                                         "answer too.")
         self.http.start_private_message.assert_not_awaited()

@@ -20,6 +20,7 @@ import bot_commands
 from bot_commands import FritzCommands, GW2Commands, handle_tree_error
 import brain_lock
 import discord_answers
+import discord_events
 import discord_polls
 import discord_reading
 import discord_servers
@@ -430,10 +431,11 @@ client = make_client()
 # this module and checks it too. Also adds the listener that handles [Reply]
 # form submissions.
 relay_router.install(client)
-# The one for *Tell through Fritz*'s form, and the one that stops him, for the
-# same reason.
+# The one for *Tell through Fritz*'s form, the one that stops him and those
+# beneath an event, for the same reason.
 bot_commands.install(client)
 discord_turns.install(client)
+discord_events.install(client)
 
 schedule_manager = None
 _schedules_started = False
@@ -868,6 +870,7 @@ async def _answer_to(read: discord_reading.Reading, ctx, turn: discord_turns.Tur
         about=[discord_reading.place(channel, ctx.guild)],
         relay=_relay_turn(ctx, user_id),
         polls=discord_polls.Here(ctx, loop) if ctx.guild is not None else None,
+        events=discord_events.Here(ctx, loop) if ctx.guild is not None else None,
     )
     return (speaker, own_words, streaming_handler.message) if speaker and own_words is not None else None
 
@@ -875,7 +878,7 @@ async def _answer_to(read: discord_reading.Reading, ctx, turn: discord_turns.Tur
 async def _write(streaming_handler: StreamingMessageHandler, read: discord_reading.Reading, turn: discord_turns.Turn,
                  user_id: str, author: str, request_id: str, *, source: MessageSource, channel_id: int | None,
                  channel_key: str, private: bool, about: list[str], relay: dict | None = None,
-                 polls: discord_polls.Here | None = None) -> str | None:
+                 polls: discord_polls.Here | None = None, events: discord_events.Here | None = None) -> str | None:
     """His answer to what was `read`, written where `streaming_handler` has
     him thinking. His own words in it, for _say_it_too, or None where there is
     nothing to say aloud: he was stopped, or it went wrong."""
@@ -907,6 +910,7 @@ async def _write(streaming_handler: StreamingMessageHandler, read: discord_readi
             private=private,
             relay=relay,
             polls=polls,
+            events=events,
             discord_id=turn.asker,
             cancel_event=turn.cancel,
             about="\n".join([*about, *read.about()]),
