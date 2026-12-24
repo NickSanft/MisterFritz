@@ -549,6 +549,34 @@ _INSERT_RESERVATION = """INSERT INTO relay_messages
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
 
 
+def denied_at_sight(sender_id: str, recipient_id: str, *, recipient_is_bot: bool,
+                    recipient_is_fritz: bool) -> Denial | None:
+    """What stands in the way for anyone to see, before a word is written: the
+    relay is off, or it is a bot, or themselves. It writes and counts nothing,
+    and says nothing of the recipient's CHOICES; see reserve_send."""
+    if not fritz_utils.RELAY_ENABLED:
+        return Denial("disabled", "The message relay is switched off.")
+
+    # Fritz is checked before the generic bot branch, which inverts the two as
+    # the plan writes them. Deliberate, and please don't put it back: Fritz IS
+    # a bot, so the generic branch would shadow his own reply every time and
+    # leave it permanently dead. Ordering them this way also means a caller
+    # that sets both flags — the honest thing to do — still gets the better
+    # copy. The order matters for nothing else here: all three are refusals
+    # with no side effects, so the only thing at stake is which sentence the
+    # sender reads.
+    if recipient_is_fritz:
+        return Denial(
+            "recipient_is_fritz",
+            "I am already here, and reading. Just say it to me directly.",
+        )
+    if recipient_is_bot:
+        return Denial("recipient_is_bot", "Bots don't read their messages.")
+    if resolve_identity(recipient_id) == resolve_identity(sender_id):
+        return Denial("recipient_is_sender", "You are already talking to yourself.")
+    return None
+
+
 def reserve_send(
     sender_id: str,
     recipient_id: str,
@@ -579,7 +607,7 @@ def reserve_send(
 
     `recipient_is_bot` and `recipient_is_fritz` come from the caller, because
     only the Discord layer knows them. Setting both for Fritz is correct and
-    expected; see the ordering note below.
+    expected; see the ordering note in denied_at_sight.
     """
     if not sender_id or not recipient_id:
         raise ValueError("sender_id and recipient_id are required")
@@ -599,30 +627,13 @@ def reserve_send(
     sender_id = resolve_identity(sender_id)
     recipient_id = resolve_identity(recipient_id)
 
-    if not fritz_utils.RELAY_ENABLED:
-        return Denial("disabled", "The message relay is switched off.")
-
-    # These three are facts about the recipient that anyone can see — it is a
-    # bot, it is you — so they leak nothing and can go first. Everything that
+    # These are facts about the recipient that anyone can see — it is a bot,
+    # it is you — so they leak nothing and can go first. Everything that
     # depends on the recipient's CHOICES goes last; see _gate.
-    #
-    # Fritz is checked before the generic bot branch, which inverts the two as
-    # the plan writes them. Deliberate, and please don't put it back: Fritz IS
-    # a bot, so the generic branch would shadow his own reply every time and
-    # leave it permanently dead. Ordering them this way also means a caller
-    # that sets both flags — the honest thing to do — still gets the better
-    # copy. The order matters for nothing else here: all three are refusals
-    # with no side effects, so the only thing at stake is which sentence the
-    # sender reads.
-    if recipient_is_fritz:
-        return Denial(
-            "recipient_is_fritz",
-            "I am already here, and reading. Just say it to me directly.",
-        )
-    if recipient_is_bot:
-        return Denial("recipient_is_bot", "Bots don't read their messages.")
-    if recipient_id == sender_id:
-        return Denial("recipient_is_sender", "You are already talking to yourself.")
+    denial = denied_at_sight(sender_account, recipient_account, recipient_is_bot=recipient_is_bot,
+                             recipient_is_fritz=recipient_is_fritz)
+    if denial is not None:
+        return denial
 
     now = _now()
     window_start = _iso(now - timedelta(hours=1))

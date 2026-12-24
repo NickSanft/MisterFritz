@@ -983,6 +983,22 @@ from the payload so a restart doesn't drop it. Every `/tell` rule holds
 (member-only target, the guild check, key refusal, refusal timing).
 *Decisions:* 26 (verbatim only) is untouched.
 
+> **Built 2026-12-23** (`bot_commands.py`, `tell_person` and
+> `tell_form_sent`; `/tell message` and the form go the same way from
+> `_tell` on).
+> - The form's id has whom it is for, and comes back from the sender's client,
+>   which can put any there. So he asks Discord for the member again as it is
+>   sent, which is `/tell`'s rule of members alone.
+> - The refusal's time is counted from after that wait. Before it, the wait
+>   would be hidden in a block's answer and not in that of closed DMs.
+> - What anyone can see is said before the form opens: the relay is off, a bot,
+>   Fritz himself, themselves, somebody who has left. A block is not, there or
+>   anywhere.
+> - What the form brings is listened for from the start, as the relay's own
+>   form is, and not once his commands are there, seconds later.
+> - The menu is there with the relay switched off, as `/tell` is, and says so.
+> - Not tried on Discord.
+
 ### H. New things he could do
 
 **R29 ✔ A native poll when asked** (M). A message can carry a poll (question up

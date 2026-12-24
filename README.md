@@ -35,7 +35,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | Vision Analysis | Looks at the images you attach, with Gemma 4 itself (LLaVA where he thinks with another model) |
 | File Operations | Sandboxed file read/write/edit/search in a workspace of your own (`/workspace enable`); running programs is for admins only |
 | Scheduled tasks | Recurring prompts and one-shot reminders via `/schedule`, delivered in the channel they were set in (one set on a private `/ask`, in your direct messages), and to your desktop app when it is connected; and reminders asked for at the desktop app, which show there and need no Discord |
-| Direct-message relay | `/tell @user` carries your exact words to another member by DM, attributed to you; they can reply through Fritz, or refuse with `/relay block`. Off by default — see [Direct-message relay](#direct-message-relay) |
+| Direct-message relay | `/tell @user` carries your exact words to another member by DM, attributed to you; they can reply through Fritz, or refuse with `/relay block`. On by default — see [Direct-message relay](#direct-message-relay) |
 | Guild Wars 2 | Opt in with your own API key, in a private form (`/gw2 register`, or the desk's Settings › About you) or on the host. Off by default — see [Guild Wars 2 accounts](#guild-wars-2-accounts) |
 | Desktop companion | Fritz as a figure on your Windows desktop, asked from a prompt and answering in a bubble, talking to this brain over `/companion` — see [Desktop companion](#desktop-companion) |
 | Card Game | Built-in deck system with success/failure mechanics for tabletop-style play |
@@ -69,7 +69,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | `/schedule add <when> <prompt>` | Schedule a recurring prompt in this channel: choose when from a few offered (every morning at 9, weekdays at 8…), or type an interval or a cron. `ping` has it mention you each time ([Scheduling](#scheduling)) |
 | `/schedule list` / `remove` | See your schedules, and when each next runs where you are; or choose one to cancel |
 | `/schedule list_all` | (Admin only) Schedules across all users |
-| `/tell <member> <message>` | Carry your exact words to that member by DM, attributed to you. On unless `RELAY_ENABLED=false` |
+| `/tell <member> <message>` | Carry your exact words to that member by DM, attributed to you. On unless `RELAY_ENABLED=false`. Or right-click the person, and choose **Apps → Tell through Fritz** |
 | `/relay block <member>` / `block-everyone` | Refuse messages relayed to you, from one person or from everyone |
 | `/relay unblock <member>` / `status` / `forget-blocks` | Manage whom you are refusing |
 | `/gw2 register` / `status` / `forget` | Give Fritz your Guild Wars 2 API key in a form only you see, see what he holds, or delete it. Only while `GW2_ENABLED` is on |
@@ -622,6 +622,8 @@ Off by default, because **turning it on branches every existing conversation**: 
 ## Direct-message relay
 
 `/tell @user <message>` has Fritz carry your exact words to another member of the server by DM, attributed to you. It is the one feature that makes Fritz message somebody who has not spoken to him, which is why it has a master switch. It is **on by default**; set `RELAY_ENABLED=false` if you do not want it on your server.
+
+**Apps → Tell through Fritz**, on a person's name or picture in a server (right-click it, or tap it on a phone), does the same without their name to type: a form takes your words, and he carries them as `/tell` does, by the same rules. What anyone can see is in the way, as that they are a bot, he says before you write; that they refuse you, neither says.
 
 A recipient gets a DM naming you, your message verbatim, and three buttons: `[Reply]`, `[Not now]` and `[Block sender]`. Replying opens a form, and the answer is carried back to you the same way, so neither of you needs the other's DMs open. **Apps → Block this sender** on the message does the same as the button, and `/relay block` does it by name.
 

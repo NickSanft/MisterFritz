@@ -125,9 +125,7 @@ async def handle_app_command_error(interaction: discord.Interaction,
         # a shared server": Discord only resolves a Member for someone who is
         # in this guild, and the library refuses anything else. The generic
         # "permitted range" copy below is meaningless for that.
-        await _reply_error(interaction, f"app_command.{name}", None,
-                           note="I can only carry word to members of this server, "
-                                "and that person is not one. Nothing was sent.")
+        await _reply_error(interaction, f"app_command.{name}", None, note=NOT_A_MEMBER)
         return
     if isinstance(error, app_commands.TransformerError):
         await _reply_error(interaction, f"app_command.{name}", None,
@@ -767,6 +765,24 @@ async def _answer(interaction: discord.Interaction, text: str, **kwargs) -> None
         logger.warning("could not deliver a /tell reply: %s", type(e).__name__)
 
 
+_OUTSIDE_A_SERVER = ("I carry messages between members of a server I have been "
+                     "invited to. Do ask me from inside one. " + _NOTHING_SENT)
+NOT_A_MEMBER = ("I can only carry word to members of this server, and that person is not one. " + _NOTHING_SENT)
+# The form *Tell through Fritz* opens. Whom to tell is in its id, which is all
+# that is left of it once he has been started anew: like the relay's [Reply],
+# what comes back is read from what Discord sends (on_interaction).
+_TELL_FORM = "fritz:tell:"
+_TELL_FORM_RE = re.compile(re.escape(_TELL_FORM) + r"(\d{1,20})")
+
+
+def _tell_form(person: discord.Member) -> discord.ui.Modal:
+    form = discord.ui.Modal(title="Tell through Fritz", custom_id=f"{_TELL_FORM}{person.id}",
+                            timeout=relay_router.FORM_TIMEOUT_SEC)
+    form.add_item(discord.ui.TextDisplay(f"To **{relay_format.inert(_relay_author_line(person))}**, as a direct message from me."))
+    form.add_item(relay_router.words_field("It goes under your name, and they can answer or refuse you."))
+    return form
+
+
 # ── Relay opt-out helpers ─────────────────────────────────────────────────────
 #
 # One rule runs through all of these: a person is only ever shown what they
@@ -997,6 +1013,28 @@ class _ChosenForm(discord.ui.Modal, title="Ask Fritz about this"):
         await _reply_error(interaction, "discord_commands.ask_about", error)
 
 
+async def on_interaction(interaction: discord.Interaction) -> None:
+    """For *Tell through Fritz*'s form alone (see _TELL_FORM)."""
+    if interaction.type is not discord.InteractionType.modal_submit:
+        return
+    data = interaction.data or {}
+    form = _TELL_FORM_RE.fullmatch(data.get("custom_id") or "")
+    if form is None:
+        return
+    # Until his commands are there, which is some time after he is, one of its
+    # own does: /tell keeps nothing in them.
+    commands_ = interaction.client.get_cog("FritzCommands") or FritzCommands(interaction.client)
+    await commands_.tell_form_sent(interaction, int(form[1]), relay_router.submitted_words(data))
+
+
+def install(client: commands.Bot) -> None:
+    """As relay_router.install, and beside it: with his commands (on_ready)
+    it would come seconds after Discord sends him what was pressed, and a form
+    sent then would be answered by nobody."""
+    if on_interaction not in client.extra_events.get("on_interaction", []):
+        client.add_listener(on_interaction, "on_interaction")
+
+
 class FritzCommands(commands.Cog):
     """All MisterFritz slash commands."""
 
@@ -1032,13 +1070,21 @@ class FritzCommands(commands.Cog):
         # On any message, wherever his commands are. Discord gives him the one
         # they chose, words and all, where it sends him no others.
         self._ask_menu = app_commands.ContextMenu(name="Ask Fritz about this", callback=self.ask_about_message)
+        # On a person, where /tell is.
+        self._tell_menu = app_commands.ContextMenu(
+            name="Tell through Fritz",
+            callback=self.tell_person,
+            allowed_contexts=app_commands.AppCommandContext(guild=True, dm_channel=False),
+            allowed_installs=app_commands.AppInstallationType(guild=True),
+        )
+        self._menus = (self._ask_menu, self._block_sender_menu, self._tell_menu)
 
     async def cog_load(self) -> None:
-        for menu in (self._ask_menu, self._block_sender_menu):
+        for menu in self._menus:
             self.bot.tree.add_command(menu)
 
     async def cog_unload(self) -> None:
-        for menu in (self._ask_menu, self._block_sender_menu):
+        for menu in self._menus:
             self.bot.tree.remove_command(menu.name, type=menu.type)
 
     async def cog_app_command_error(self, interaction: discord.Interaction,
@@ -1423,6 +1469,8 @@ class FritzCommands(commands.Cog):
             "• DM or `@mention` — the full agent\n"
             + linked("• `/ask` — the same, and in a channel only you see it\n") +
             "• **Apps → Ask Fritz about this**, on any message — I read it, and only you see what I say\n"
+            + ("• **Apps → Tell through Fritz**, on a person in a server — I carry them your exact words\n"
+               if fritz_utils.RELAY_ENABLED else "") +
             "• Attach an image and I shall analyse it\n"
             "• Send a voice message and I shall transcribe it"
         ), inline=False)
@@ -1839,24 +1887,76 @@ class FritzCommands(commands.Cog):
         # Drawn now, before anything is decided, so that a block and a 403 are
         # measured from the same start. See _REFUSAL_WINDOW_SEC.
         deadline = _refusal_deadline()
+        if not await self._nothing_to_carry(interaction, message):
+            await self._tell(interaction, recipient, message, deadline)
 
+    async def tell_person(self, interaction: discord.Interaction, person: discord.Member):
+        """Apps -> "Tell through Fritz", on a person (plan 23, R32): /tell
+        message with a form for the words. What anyone can see is in the way is
+        said before they write a word. That they are blocked is not, nor that it
+        might be: /tell's answer is the first they have of either."""
+        METRICS.increment("discord_commands.tell.menu")
+        fritz = getattr(self.bot, "user", None)
+        # Before the rest: outside a server there are no members.
+        if not interaction.is_guild_integration():
+            said = _OUTSIDE_A_SERVER
+        # Discord offers it on whoever has written there, and gives him one who
+        # has left as a User: nothing in the library compares the two.
+        elif not isinstance(person, discord.Member):
+            said = NOT_A_MEMBER
+        else:
+            denial = relay_store.denied_at_sight(
+                _identity(interaction), canonical_user_id("discord", person.id), recipient_is_bot=bool(person.bot),
+                recipient_is_fritz=fritz is not None and person.id == fritz.id)
+            said = denial and denial.message
+        if said:
+            await interaction.response.send_message(said, ephemeral=True)
+        else:
+            await interaction.response.send_modal(_tell_form(person))
+
+    async def tell_form_sent(self, interaction: discord.Interaction, person_id: int, message: str) -> None:
+        """That form came back. From here on it is a /tell message."""
+        METRICS.increment("discord_commands.tell.form")
+        try:
+            await interaction.response.defer(ephemeral=True, thinking=True)
+            if await self._nothing_to_carry(interaction, message):
+                return
+            # The id comes back from their client, which can put any in: a
+            # member of this server is who Discord says is one, now.
+            try:
+                recipient = await interaction.guild.fetch_member(person_id)
+            except discord.NotFound:
+                await _answer(interaction, NOT_A_MEMBER)
+                return
+            except Exception as e:
+                await _reply_error(interaction, "discord_commands.tell_form", e,
+                                   note="I could not find out who that is. " + _NOTHING_SENT)
+                return
+            # Drawn after that wait, which would show in one refusal and not in
+            # the other if it were counted in (_refuse).
+            await self._tell(interaction, recipient, message, _refusal_deadline())
+        except Exception as e:
+            await _reply_error(interaction, "discord_commands.tell_form", e)
+
+    async def _nothing_to_carry(self, interaction: discord.Interaction, message: str) -> bool:
+        """Whether `message` can't be carried, whomever it is for. They are told."""
         if fritz_utils.secret_shaped(message):
             # Before anything is reserved or sent: a key is never carried.
             METRICS.increment("pasted_key_refused")
             await _answer(interaction, linked(fritz_utils.with_gw2_pointer(
                 fritz_utils.PASTED_KEY_REPLY + " " + _NOTHING_SENT)))
-            return
+            return True
         if interaction.guild_id is None or not interaction.is_guild_integration():
-            await _answer(interaction,
-                          "I carry messages between members of a server I have been "
-                          "invited to. Do ask me from inside one. " + _NOTHING_SENT)
-            return
+            await _answer(interaction, _OUTSIDE_A_SERVER)
+            return True
         if not message.strip():
             # An embed with a blank description does not error; it simply
             # arrives empty. Discord's min_length does not stop whitespace.
             await _answer(interaction, "There is nothing there to carry. " + _NOTHING_SENT)
-            return
+            return True
+        return False
 
+    async def _tell(self, interaction: discord.Interaction, recipient: discord.Member, message: str, deadline: float) -> None:
         sender_id = _identity(interaction)
         recipient_id = canonical_user_id("discord", recipient.id)
         fritz = getattr(self.bot, "user", None)

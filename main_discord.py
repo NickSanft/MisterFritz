@@ -16,6 +16,7 @@ from discord.ext import commands
 
 from admin_panel import start_admin_panel
 from bot_adapters import fritz_error, run_blocking, split_into_chunks  # noqa: F401 — split_into_chunks re-exported for tests
+import bot_commands
 from bot_commands import FritzCommands, GW2Commands, handle_tree_error
 import brain_lock
 import discord_answers
@@ -428,7 +429,9 @@ client = make_client()
 # this module and checks it too. Also adds the listener that handles [Reply]
 # form submissions.
 relay_router.install(client)
-# And the one that stops him, for the same reason.
+# The one for *Tell through Fritz*'s form, and the one that stops him, for the
+# same reason.
+bot_commands.install(client)
 discord_turns.install(client)
 
 schedule_manager = None

@@ -754,6 +754,21 @@ FORM_TIMEOUT_SEC = 15 * 60
 _TEXT_INPUT_MAX = 4000
 
 
+def words_field(description: str) -> discord.ui.Label:
+    """Where a form takes the words he carries: a relayed message's reply, and
+    *Tell through Fritz* (bot_commands). Read back by submitted_words."""
+    return discord.ui.Label(
+        text="Carried in exactly these words",
+        # Here and not in the field, where it goes at the first key pressed.
+        description=description,
+        component=discord.ui.TextInput(
+            custom_id=_WORDS_ID,
+            style=discord.TextStyle.paragraph,
+            required=True,
+            max_length=min(relay_format.max_body_chars(fritz_utils.RELAY_MAX_BODY_CHARS),
+                           _TEXT_INPUT_MAX)))
+
+
 def reply_form(relay_id: str, body: str, shown_as: str | None, *, composed: bool) -> discord.ui.Modal:
     """The form [Reply] opens, with the beginning of `body`, the message that
     is being answered, and who it is from: it covers the message itself.
@@ -763,20 +778,11 @@ def reply_form(relay_id: str, body: str, shown_as: str | None, *, composed: bool
     form = discord.ui.Modal(title="Your reply", custom_id=f"fritz:relay:form:{relay_id}",
                             timeout=FORM_TIMEOUT_SEC)
     form.add_item(discord.ui.TextDisplay(relay_format.beginning(body, shown_as, composed=composed)))
-    form.add_item(discord.ui.Label(
-        text="Carried in exactly these words",
-        # Here and not in the field, where it goes at the first key pressed.
-        description="They will see exactly what you write here, and nothing else.",
-        component=discord.ui.TextInput(
-            custom_id=_WORDS_ID,
-            style=discord.TextStyle.paragraph,
-            required=True,
-            max_length=min(relay_format.max_body_chars(fritz_utils.RELAY_MAX_BODY_CHARS),
-                           _TEXT_INPUT_MAX))))
+    form.add_item(words_field("They will see exactly what you write here, and nothing else."))
     return form
 
 
-def _submitted_words(data: dict) -> str:
+def submitted_words(data: dict) -> str:
     """The text a form came back with, whichever component shape carries it:
     a Label, or the action row of one opened before he was started anew with
     this version."""
@@ -845,7 +851,7 @@ async def on_interaction(interaction) -> None:
         if interaction.type is discord.InteractionType.modal_submit:
             match = _FORM_RE.fullmatch(custom_id)
             if match:
-                await _submit_reply(interaction, match["rid"], _submitted_words(data))
+                await _submit_reply(interaction, match["rid"], submitted_words(data))
             return
         if interaction.type is discord.InteractionType.component:
             store = getattr(getattr(interaction.client, "_connection", None),
