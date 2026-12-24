@@ -1705,11 +1705,16 @@ screen 30 times a second for it: it now draws the whole of it 10 times a
 second, and between those only the patch round the ring that marks the card
 ([`repaint.ts`](src/wallpaper/repaint.ts)). Most of what that GPU does is
 the study scene and the rest of the desktop, 10 to 15% of it with him
-parked.
+parked. On 24 December, in a build of 0.10.0's code, it was 11 to 15% with
+the scene on, whether he was idle or parked and even with a maximised window
+over all of it. With the scene off it was 5% with him idle, and nothing with
+him parked. [Plan 26](../plans/26-efficiency.md) (E3) is to bring that down.
 
 What he holds of the PC's memory, `scripts/memory.ps1` says: the desktop app
 and each of its WebView2 processes, the brain, and Ollama, at the moment you
-run it.
+run it. The desktop app held 594 MB of RAM soon after its start, 839 once he
+had spoken, and 963 once Settings › Model had been seen, and keeps it until he
+quits (plan 26, E5).
 
 For measuring, a dev build can be made to do any of these over and over,
 at a frame rate and pixel ratio of your choosing: `diagnostics.render`, in

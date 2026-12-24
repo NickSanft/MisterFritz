@@ -2,9 +2,9 @@
 
 [← back to index](README.md) · [plan 08 — the latency tax](08-latency-tax.md) · [plan 14 — the desktop companion](14-desktop-companion.md) · [plan 18 — Fritz's own body](18-fritz-model.md) · [decisions](DECISIONS.md)
 
-_Written 22 December 2026, from the tree at `afc2206`. The owner asked for research into the brain's and the app's efficiency: memory leaks, and whether Fritz's CPU, GPU and memory use can come down, with a new phase for the high and medium items. Brought up to the tree at `726c0f0` on 24 December, 53 commits later. Of the slices, E0–E7, three are begun: E4's second half was built on 23 December, and on the 24th E0's two scripts, with the model's half of its baseline, and E1's two settings on the owner's PC. Plan 14's build conventions hold (build plan § 0): one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
+_Written 22 December 2026, from the tree at `afc2206`. The owner asked for research into the brain's and the app's efficiency: memory leaks, and whether Fritz's CPU, GPU and memory use can come down, with a new phase for the high and medium items. Brought up to the tree at `726c0f0` on 24 December, 53 commits later. Of the slices, E0–E7, two are done and a third is begun: E4's second half was built on 23 December, and on the 24th E0 and E1. Plan 14's build conventions hold (build plan § 0): one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
 
-_How it was checked: Ollama's own logs from 18 to 22 December, the brain's real code run against a stand-in for Ollama, the desk's built pages in a headless Edge on this PC's Intel GPU, three audits of the code, whose 20 high and medium findings another reader then tried to refute (none fell, 12 were corrected), and one of the web, which nobody tried to refute. **Neither the brain nor the desk was run live**, so the desk's figures are for its pages one at a time, not for the app. E0 measures the whole._
+_How it was checked: Ollama's own logs from 18 to 22 December, the brain's real code run against a stand-in for Ollama, the desk's built pages in a headless Edge on this PC's Intel GPU, three audits of the code, whose 20 high and medium findings another reader then tried to refute (none fell, 12 were corrected), and one of the web, which nobody tried to refute. **Neither the brain nor the desk was run live**, so the desk's figures are for its pages one at a time, not for the app. The desk was, for E0, on 24 December._
 
 _What 24 December changed: everything here still stands but the pictures, which Gemma 4 now looks at itself (E4). The brain has a voice of its own since, for Discord, and keeps it (E5). More now goes with a message, so E2 has a tighter fit. Ollama's RAM was read as Windows counts it, with the brain running and nobody using it. No growing store was found in what was added._
 
@@ -15,7 +15,7 @@ _What 24 December changed: everything here still stands but the pictures, which 
 - **No growing leak was found**, in the brain, the shell or the pages. 2,600 turns left the brain's objects, handles and threads level.
 - **The biggest cost isn't in Fritz's code.** Ollama's model server keeps copies of past prompts in system RAM. The logs show it holding **17.6 GiB of this PC's 31 at one moment**, and 9 to 10 GiB in ordinary use. Two settings cap it at about 6.5, and have since 24 December.
 - **Each new message makes the model read its whole prompt again**: about 11,000 tokens and 3.8 s before the first word. Text that changes every turn sits at the front of the prompt. Moved to the end, that wait should be about half a second.
-- **The study scene redraws the whole screen ten times a second**, for a light nobody can see move, even under a maximised window. It took 8.5% of the Intel GPU in the test. Drawn another way it takes about 1.3%, and nothing while it is hidden.
+- **The study scene redraws the whole screen ten times a second**, for a light nobody can see move, even under a maximised window. It took 8.5% of the Intel GPU in the test, and 11 to 15% in the app itself (E0). Drawn another way it takes about 1.3% in the test, and nothing while it is hidden.
 - **Several things are loaded once and never let go**: his voice (in the desk and in the brain), his hearing, a second Fritz in Settings, and the models themselves after he stops.
 
 | | Now | After | How sure |
@@ -23,7 +23,7 @@ _What 24 December changed: everything here still stands but the pictures, which 
 | System RAM the model server may hold | 17.6 GiB at worst, 9 to 10 in use | 6.5 GiB at most | now: its logs; after: set on 24 December, 4.5 at most in ten messages |
 | Wait for the prompt to be read, each new message | 3.8 s | about 0.5 s | now: logs; after: estimate |
 | Models still loaded once he has stopped | 10.1 GiB of VRAM and 7.7 of RAM, until Ollama quits | five minutes | now: measured; after: built, and tried on the real Ollama |
-| Study scene, Intel GPU | 8.5% | about 1.3%; 0 when hidden | measured on test pages |
+| Study scene, Intel GPU | 11 to 15% in the app, 8.5% on a test page | about 1.3% on a test page; 0 when hidden | now: measured in the app; after: test pages |
 | His voice, after one long sentence | about 630 MB, for good | about 150, and gone after ten quiet minutes | measured apart from the desk |
 | The brain's own voice, after the first `/voice` | about 150 MB, for good | gone after ten quiet minutes | measured apart from the brain |
 | The second Fritz, once Settings › Model is seen | about 170 MB, for good | gone soon after Settings closes | measured |
@@ -91,7 +91,7 @@ Copies of the scene's drawing, in Edge on the Intel GPU at 3772×2206:
 | The same, the backdrop at half size | 1.0% | 196 MB |
 | An empty page | 0.03% | 191 MB |
 
-The page stops only for a fullscreen window, the lock screen or the display off. The [desk's README](../desktop/README.md) says so: "A maximised window doesn't stop it." The recorded reason for passing over maximised windows is about not sending *Fritz* away, not about the scene. Commit `2489f29`'s own measurement puts the scene nearer 5.4% live than 8.5%. E0 settles it.
+The page stops only for a fullscreen window, the lock screen or the display off. The [desk's README](../desktop/README.md) says so: "A maximised window doesn't stop it." The recorded reason for passing over maximised windows is about not sending *Fritz* away, not about the scene. Commit `2489f29`'s own measurement puts the scene nearer 5.4% live than 8.5%. In the app itself, on 24 December, it was 11 to 15% (E0).
 
 ### What is loaded and never let go
 
@@ -107,7 +107,7 @@ The page stops only for a fullscreen window, the lock screen or the display off.
 
 ## Design
 
-### E0. Know the number (S; the scripts are built)
+### E0. Know the number (S) ✔
 
 - **`scripts/ollama_costs.py`** ✔ reads Ollama's logs and prints, for each model: the loads, the prompts, what of them was still held and what was read, how many were read again from the start, the time spent on that and on the prompt cache, and the most RAM each store held beside the most it may. `--since` counts only what came after a moment, and `--loads` lists each load. Read-only, and it shows no line of the log. Given the logs of 19 to 22 December, it finds what this plan says of them: 61 long prompts, 59 read from the start, 232 s, 17.6 GiB.
   - What it calls slow (under a third of the model's usual speed in all of its logs) is left out of its medians, so a slow spell of the graphics card can't pass for a change of Fritz's.
@@ -126,7 +126,30 @@ The page stops only for a fullscreen window, the lock screen or the display off.
 
   - It was a copy of the brain, with memories made up for it and a store of its own, asked as in a direct message. Its prompts were 4,600 to 6,700 tokens, about half of the owner's, so the waits here are shorter than theirs.
   - The old Ollama had run for days and the new one for a minute, but the new one's prompt cache came within 150 MiB of its 4 GiB, so that limit was at work. No more than four checkpoints were held, so the limit of eight was not.
-- **The live baseline, the desk's half, on the owner's say**, about 15 minutes with the desk running: `spike0-gpu.ps1` with the scene on, off, and on under a maximised window; `memory.ps1` at start, after a spoken reply, after a `/voice`, and after Settings › Model. The figures go in this plan and the desk's *What he costs*.
+- **The live baseline, the desk's half** ✔ 24 December: a release build of the app beside the owner's own Fritz, with a copy of their settings, a brain of its own and no models. On mains power, at 3840×2400, with nobody at the PC.
+
+  | How busy the Intel GPU was | He is idle | He is parked |
+  |---|---|---|
+  | Study scene off | 5.0% | 0.0% |
+  | Study scene on | 14.6 and 11.2% | 14.5 and 14.7% |
+  | Study scene on, under a maximised window | 13.5% | 14.2% |
+  | The app not running | | 0.0% |
+
+  - **The scene is most of what the desk costs**, and a window over all of it saves nothing. E3 is worth more than the test pages said.
+  - Each figure is one run of 15 or 20 seconds, from the counters `spike0-gpu.ps1` reads. They don't add up: he and the scene took no more than the scene alone. The GPU likely runs slower when it has less to do, so read them as the size of a thing and not to the point.
+  - The processor: 1 to 10% of one core in all.
+
+  | The desk and its WebView2 processes | RAM | Committed |
+  |---|---|---|
+  | 40 seconds after its start | 594 MB | 708 MB |
+  | A few minutes on | 630 MB | 746 MB |
+  | After one spoken line of four seconds | 839 MB | 1,000 MB |
+  | Settings open | 920 MB | 1,081 MB |
+  | Settings › Model seen | 944 MB | 1,106 MB |
+  | Settings closed again, 15 seconds on | 963 MB | 1,126 MB |
+
+  - His voice took 208 MB of RAM for one short line, and none of it came back. A long one takes more (*What is loaded and never let go*). The second Fritz took 86 MB of the graphics process, and that stayed too. Both are E5's.
+  - Not measured: a `/voice`, which is the brain's and needs Discord, and a long spoken reply.
 
 ### E1. Cap the model server, and let go when he stops (M; three commits, and a setting on the owner's PC)
 
@@ -223,7 +246,7 @@ Each commit has the owner's review, and each slice ends with `ollama_costs.py`, 
 
 | | What | Priority | Size | Needs |
 |---|---|---|---|---|
-| **E0** | The two scripts and the model's half of the baseline (done); the desk's half | — | S | the owner's say for the desk's half |
+| **E0** ✔ | The two scripts, and the baseline of the models and the desk | — | S | — |
 | **E1** ✔ | The model server capped (the README, the setup script, and a tick in the setup and Settings); the models let go when he stops | high | M | — |
 | **E2** | The changing words last; a real warm-up | high | M | E1's settings; the owner's say for the model probe |
 | **E3** | The scene in two canvases; still under a maximised window | high | M | the owner's eye |
@@ -254,11 +277,11 @@ Looked at and left, with why:
 4. **The backdrop's step shows,** on a wide smooth light. Every 2 s is the way back, for a few tenths of a point more.
 5. **A see-through window is taken for a solid one**, and the scene stands still behind it. It is a still picture, not a hole.
 6. **Something is dropped while in use** (E5). Each has a lock or a "try, else later", and a test that unloads mid-sentence, mid-clip and mid-load.
-7. **The test pages aren't the desk.** Edge's figures may not carry over to WebView2 with four windows and the desktop. That is what E0 is for, and why E3 is judged by it.
+7. **The test pages aren't the desk.** Edge's figures may not carry over to WebView2 with four windows and the desktop. They didn't: the scene took 11 to 15% in the app and 8.5% in Edge. So E3 is judged by E0's figures.
 
 ## Questions only you can answer, with the defaults I'd take
 
-1. **May I run the desk for the rest of E0**, about 15 minutes? The model's half is done. **Default: not run until you say so**, at a time of your choosing, as the mouse has to be left alone for part of it.
+1. **May I run the desk for the rest of E0**, about 15 minutes? Yes, and done on 24 December.
 2. **The two Ollama settings:** set by the owner on 24 December, after the model's half of the baseline. They apply to anything else that uses Ollama.
 3. **May the scene stop under a maximised window?** It widens what you settled for plan 14's PR 12 (fullscreen only). **Default: yes.** Nobody can see it there.
 4. **On battery without energy saver**, should he draw less? **Default: no.** Energy saver is Windows asking for less; the battery alone isn't.
