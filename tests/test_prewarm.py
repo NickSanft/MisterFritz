@@ -5,12 +5,17 @@ We mock the `ollama` module so the tests don't require a live Ollama
 instance — what we care about is that prewarm_models passes the right
 arguments and silently swallows failures.
 """
+import pathlib
+import subprocess
 import sys
 import threading
 import time
 import types
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
 
 
 def _install_fake_ollama() -> types.ModuleType:
@@ -267,6 +272,121 @@ class TestWarmingOrder(unittest.TestCase):
             self.assertEqual(self._warmed(chat_models=("gpt-oss",), keep_alive="5m"),
                              ["gpt-oss", "gpt-oss"])
         room.assert_called_once()
+
+
+class _Ollama:
+    """What it has loaded, as (name, how much longer it is kept), and what was asked of it."""
+
+    def __init__(self, *loaded, fails=None):
+        now = datetime.now(timezone.utc)
+        self.loaded = [types.SimpleNamespace(model=name, expires_at=now + kept if kept else None) for name, kept in loaded]
+        self.asked, self.fails = [], fails or {}
+
+    def ps(self):
+        if "ps" in self.fails:
+            raise self.fails["ps"]
+        return types.SimpleNamespace(models=self.loaded)
+
+    def _ask(self, how, model, **more):
+        self.asked.append((how, model, more))
+        if model in self.fails:
+            raise self.fails[model]
+
+    def generate(self, model, **more):
+        self._ask("generate", model, **more)
+
+    def embed(self, model, **more):
+        self._ask("embed", model, **more)
+
+
+FOR_GOOD = timedelta(days=292 * 365)
+
+
+class TestLettingGo(unittest.TestCase):
+    """Plan 26, E1: what he pins is pinned while he runs."""
+
+    def setUp(self):
+        import fritz_utils
+        import prewarm
+        self.prewarm = prewarm
+        for name, value in (("THINKING_OLLAMA_MODEL", "gemma4-fritz"), ("FAST_OLLAMA_MODEL", "llama3.2:3b"), ("VISION_MODEL", "llava"),
+                            ("EMBEDDING_MODEL", "mxbai-embed-large"), ("OLLAMA_KEEP_ALIVE", -1)):
+            p = patch.object(fritz_utils, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_his_pinned_ones_are_kept_five_minutes_more(self):
+        ollama = _Ollama(("gemma4-fritz:latest", FOR_GOOD), ("llama3.2:3b", FOR_GOOD), ("mxbai-embed-large:latest", FOR_GOOD))
+        with self.assertLogs(self.prewarm.logger, "INFO") as said:
+            self.assertEqual(self.prewarm.let_go(ollama), ["gemma4-fritz", "llama3.2:3b", "mxbai-embed-large"])
+        # No prompt and nothing to embed: neither asks anything of a model.
+        self.assertEqual(ollama.asked, [("generate", "gemma4-fritz:latest", {"keep_alive": "5m"}), ("generate", "llama3.2:3b", {"keep_alive": "5m"}),
+                                        ("embed", "mxbai-embed-large:latest", {"input": "", "keep_alive": "5m"})])
+        self.assertIn("lets go of gemma4-fritz, llama3.2:3b, mxbai-embed-large in 5m", said.output[0])
+
+    def test_what_is_not_his_or_not_pinned_is_left_alone(self):
+        ollama = _Ollama(("somebody-elses:latest", FOR_GOOD), ("gemma4-fritz:other", FOR_GOOD), ("gemma4-fritz:latest", timedelta(minutes=30)),
+                         ("llava:latest", None), ("mxbai-embed-large:latest", timedelta(days=364)))
+        with self.assertNoLogs(self.prewarm.logger, "INFO"):
+            self.assertEqual(self.prewarm.let_go(ollama), [])
+        self.assertEqual(ollama.asked, [])
+
+    def test_where_he_pins_none_ollama_is_not_asked(self):
+        import fritz_utils
+        for kept in ("5m", 300, 0, "1h"):
+            with self.subTest(kept=kept), patch.object(fritz_utils, "OLLAMA_KEEP_ALIVE", kept):
+                ollama = MagicMock()
+                self.assertEqual(self.prewarm.let_go(ollama), [])
+                self.assertEqual(ollama.mock_calls, [])
+
+    def test_a_length_below_nothing_pins_too(self):
+        import fritz_utils
+        with patch.object(fritz_utils, "OLLAMA_KEEP_ALIVE", "-1m"):
+            self.assertEqual(self.prewarm.let_go(_Ollama(("llava:latest", FOR_GOOD))), ["llava"])
+
+    def test_no_ollama_holds_nothing_up(self):
+        with self.assertLogs(self.prewarm.logger, "INFO") as said:
+            self.assertEqual(self.prewarm.let_go(_Ollama(fails={"ps": ConnectionError("http://a-secret-host")})), [])
+        self.assertIn("ConnectionError", said.output[0])
+        self.assertNotIn("secret", said.output[0])
+
+    def test_what_it_let_go_of_before_it_failed_is_said(self):
+        ollama = _Ollama(("gemma4-fritz:latest", FOR_GOOD), ("llava:latest", FOR_GOOD), fails={"llava:latest": TimeoutError()})
+        self.assertEqual(self.prewarm.let_go(ollama), ["gemma4-fritz"])
+
+    def test_it_stops_asking_a_slow_one(self):
+        ollama = _Ollama(("gemma4-fritz:latest", FOR_GOOD), ("llama3.2:3b", FOR_GOOD), ("llava:latest", FOR_GOOD))
+        with patch.object(self.prewarm.time, "monotonic", side_effect=[0, 1, 4.9, 5.1]):
+            self.assertEqual(self.prewarm.let_go(ollama), ["gemma4-fritz", "llama3.2:3b"])
+        # And all of it fits in the ten seconds the desktop app gives him.
+        self.assertLess(self.prewarm.LET_GO_ALL_S + self.prewarm.LET_GO_EACH_S, 8)
+
+    def test_the_ollama_it_asks_is_his_with_a_short_wait(self):
+        import fritz_utils
+        import ollama
+        with patch.object(fritz_utils, "OLLAMA_HOST", "http://127.0.0.1:9"), patch.object(ollama, "Client") as made:
+            made.return_value = _Ollama(("llava", FOR_GOOD))
+            self.assertEqual(self.prewarm.let_go(), ["llava"])
+        made.assert_called_once_with(host="http://127.0.0.1:9", timeout=2.0)
+
+    def test_it_comes_after_a_turn_that_was_under_way(self):
+        """In a process of its own, as it is what Python does as it ends."""
+        code = ("import time, prewarm\n"
+                "from concurrent.futures import ThreadPoolExecutor\n"
+                "prewarm.let_go = lambda: print('let go', flush=True)\n"
+                "prewarm.let_go_at_the_end()\n"
+                "ThreadPoolExecutor().submit(lambda: (time.sleep(0.5), print('the turn is done', flush=True)))\n"
+                "raise SystemExit(3)\n")
+        ran = subprocess.run([sys.executable, "-c", code], cwd=REPO, capture_output=True, text=True, timeout=60)
+        self.assertEqual((ran.returncode, ran.stdout.split("\n")), (3, ["the turn is done", "let go", ""]), ran.stderr)
+
+    def test_discords_brain_has_it_too(self):
+        """Its last block runs only as a script. Before what can fail (a login
+        refused), and only for a brain that holds the store."""
+        source = (REPO / "main_discord.py").read_text(encoding="utf-8")
+        source = source[source.index("if __name__ == '__main__':"):]
+        self.assertLess(source.index("brain_lock.hold("), source.index("let_go_at_the_end()"))
+        self.assertLess(source.index("let_go_at_the_end()"), source.index("run_discord(DISCORD_BOT_TOKEN"))
 
 
 if __name__ == "__main__":

@@ -134,7 +134,8 @@ Measured on an RTX 5080 Laptop GPU (16 GB), four turns each: 14.2 s on average
 to the first word with `llama3.2` as the fast model, 4.7 s with `gpt-oss` in
 both roles, which pulled memories out of the turns as well. Add
 `OLLAMA_KEEP_ALIVE=-1` if nothing else needs the GPU while Fritz runs: then
-`gpt-oss` never unloads, and replies start within about a second.
+`gpt-oss` never unloads, and replies start within about a second. Five minutes
+after he stops, Ollama lets go of it.
 
 **Minimum for text-only operation (no image gen, no GPU):**
 - 16 GB RAM
@@ -424,7 +425,7 @@ What the brain feeds a desktop app that asks for widgets (plan 14, PR 14): the c
 | `EMBEDDING_MODEL` | `mxbai-embed-large` | Embedding model for ChromaDB |
 | `VISION_MODEL` | — | What looks at the images he is sent. Blank is what he thinks with, if that is a Gemma 4 (a model named `gemma4…`, as `gemma4-fritz` is), and `llava` if not. Name a model to have that one look, whatever he thinks with. Setup used to write `llava` here for everybody: blank it, or run `python scripts/setup.py` again, to have Gemma 4 look. |
 | `OLLAMA_TIMEOUT` | `120` | Hard cap in seconds on a single Ollama request. Hung-model protection; it bounds one request, not a whole turn. |
-| `OLLAMA_KEEP_ALIVE` | `5m` | How long Ollama keeps a model resident after the last request. `-1` pins models forever — fastest, but the VRAM stays consumed — and `0` unloads after each request. Accepts a duration (`30s`, `5m`, `1h`) or a whole number of seconds (`-1`, `0`, `300`). |
+| `OLLAMA_KEEP_ALIVE` | `5m` | How long Ollama keeps a model resident after the last request. `-1` pins his models while he runs — fastest, but the VRAM stays consumed; as he stops he has Ollama keep them five minutes more and then let go (one that is killed can't, and Ollama holds them until it is quit) — and `0` unloads after each request. Accepts a duration (`30s`, `5m`, `1h`) or a whole number of seconds (`-1`, `0`, `300`). |
 | `OLLAMA_THINK` | — | Whether the thinking, fast and vision models think before they answer, on every call. Blank turns it off for a Gemma 4 (a model named `gemma4…`, as `gemma4-fritz` is), which then took 2.4 s a turn rather than 7.8 s, with the right tool every time, and leaves any other to its own way: gpt-oss thinks. `false` turns it off for any model that can stop. gpt-oss takes a level instead, so leave this blank for it. Anything else stops the brain at start, saying so. |
 
 ### Conversation, memory and streaming
@@ -1136,7 +1137,7 @@ Symptoms: Ollama logs show `model requires more memory than available` or your m
 An Ollama bug on some GPUs, not Fritz's: seen with Ollama 0.40.16 on an RTX 5080 Laptop GPU, where loading `gpt-oss` while any other model is loaded crashed its runner about half the time (`exit status 0xc0000409`, and `CUDA error: shared object initialization failed` in `%LOCALAPPDATA%\Ollama\server.log`). Loaded alone, it never failed. Fritz now recovers by itself: when a model's runner dies before the first word, it unloads the other models and asks once more, logging `Ollama's runner for gpt-oss crashed as it loaded` (and counting it as `ollama_runner_crash` in the counters of `:8000/health` and the admin panel's overview). If a reply still fails, it failed twice: send it again. Fewer reloads mean fewer crashes, so on a 16 GB GPU also follow the advice under System Requirements.
 
 **Very slow first response, fast subsequent responses**
-The bot now pre-warms every configured model in a background thread at startup, so the first DM shouldn't pay the cold-load tax anymore. The thinking model is warmed over a long prompt, and the embedder over a few sentences, because a runner's first large batch is slow once (Gemma 4 took 17 s over its first 1,024 tokens on an RTX 5080 Laptop GPU). If you still see latency on the first response, Ollama is unloading models between requests — increase `OLLAMA_KEEP_ALIVE` in `.env` (default `5m`, set to `-1` to pin models forever at the cost of permanent VRAM use). For very large models on CPU, also raise `OLLAMA_TIMEOUT=300`.
+The bot now pre-warms every configured model in a background thread at startup, so the first DM shouldn't pay the cold-load tax anymore. The thinking model is warmed over a long prompt, and the embedder over a few sentences, because a runner's first large batch is slow once (Gemma 4 took 17 s over its first 1,024 tokens on an RTX 5080 Laptop GPU). If you still see latency on the first response, Ollama is unloading models between requests — increase `OLLAMA_KEEP_ALIVE` in `.env` (default `5m`, set to `-1` to pin his models for as long as he runs, at the cost of their VRAM). For very large models on CPU, also raise `OLLAMA_TIMEOUT=300`.
 
 **Hung requests / bot stops responding**
 Phase 1 added an Ollama request timeout (default 120s). If it trips, you'll see the agent return an error instead of hanging. Lower it (`OLLAMA_TIMEOUT=30`) to fail faster while you debug, or raise it for slow CPU inference. Check `:8000/health` for the bot's error rate and p99 latency snapshot.

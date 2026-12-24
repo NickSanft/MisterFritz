@@ -187,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
     # importing this module (as the tests do) starts nothing and loads nothing.
     import fritz_utils
     from observability import init_logging, start_metrics_server
-    from prewarm import configured_models, prewarm_models
+    from prewarm import configured_models, let_go_at_the_end, prewarm_models
 
     init_logging()
 
@@ -212,6 +212,9 @@ def main(argv: list[str] | None = None) -> int:
     except brain_lock.BrainBusy as e:
         logger.error("%s", e)
         return 1
+
+    # The models he pins are pinned while he runs, and no longer.
+    let_go_at_the_end()
 
     # Before anything starts a child of its own, and before the slow imports:
     # a parent gone meanwhile is noticed as soon as they are done.

@@ -29,6 +29,7 @@ from fritz_utils import (
 import identity_store
 from mister_fritz import ask_stuff
 from observability import init_logging, start_metrics_server
+from prewarm import let_go_at_the_end
 from stt import transcribe
 
 init_logging()
@@ -149,6 +150,8 @@ def main():
     except brain_lock.BrainBusy as e:
         logger.error("%s", e)
         sys.exit(1)
+    # He warms no model here, but his turns pin the ones they use.
+    let_go_at_the_end()
     # The owner's Google (read-only), loaded on a thread of its own: nothing
     # unless GOOGLE_MCP_ENABLED.
     google_mcp.start()

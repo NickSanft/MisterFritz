@@ -85,6 +85,7 @@ class _MainHarness(unittest.TestCase):
             ("init_logging", observability, {}),
             ("start_metrics_server", observability, {"return_value": 8000}),
             ("prewarm_models", prewarm, {}),
+            ("let_go_at_the_end", prewarm, {}),
             ("start_admin_panel", admin_panel, {"return_value": 8001}),
         ):
             p = patch.object(target, name, **kwargs)
@@ -104,7 +105,7 @@ class _MainHarness(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def assert_nothing_started(self):
-        for name in ("start_metrics_server", "prewarm_models", "start_admin_panel"):
+        for name in ("start_metrics_server", "prewarm_models", "let_go_at_the_end", "start_admin_panel"):
             with self.subTest(name=name):
                 self.started[name].assert_not_called()
         self._install_stop_handlers.assert_not_called()
@@ -219,6 +220,7 @@ class TestWhatItStarts(_MainHarness):
         """The same call main_discord makes (tests/test_discord_commands.py)."""
         main_local.main([])
         self.started["prewarm_models"].assert_called_once_with(**prewarm.configured_models())
+        self.started["let_go_at_the_end"].assert_called_once_with()
 
     def test_its_exit_code_is_the_serve_loops(self):
         self._serve_until_stopped.return_value = 1

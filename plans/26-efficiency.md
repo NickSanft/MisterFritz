@@ -142,8 +142,10 @@ The page stops only for a fullscreen window, the lock screen or the display off.
    - **A value that is there already is left as it is**, and the row shows it: the owner's own two, say.
    - **Unticked or uninstalled**, only what Fritz wrote is taken away, and only where it still has the value he gave it. An update runs the uninstaller too, so there it stays.
    - Not offered where Ollama runs on another PC, which this one's variables don't reach.
-3. **Let go when he stops.** As the brain is asked to stop, it tells Ollama, for each of its own models that is loaded *and* pinned, to keep it five minutes more (a request with no prompt). All three entry points do it: `main_discord`, `main_local` and `main_telegram`, which warms no model but pins the one it uses. A restart finds them warm; otherwise the VRAM and the RAM come back.
-   - `/api/ps` is asked first, since such a request for a model that isn't loaded would load it. Two seconds for each at most, inside the ten the desk gives him to stop.
+3. **Let go when he stops** ✔ (`prewarm.let_go`). As the brain's process ends, it tells Ollama, for each of its own models that is loaded *and* pinned, to keep it five minutes more (a request with no prompt). All three entry points do it: `main_discord`, `main_local` and `main_telegram`, which warms no model but pins the one it uses. A restart finds them warm; otherwise the VRAM and the RAM come back.
+   - `/api/ps` is asked first, since such a request for a model that isn't loaded would load it. Two seconds for each at most and seven for all, inside the ten the desk gives him to stop.
+   - As the process ends, not as it is asked to: a turn still under way then has finished, and would otherwise pin the model again.
+   - Tried on the real Ollama: 17 ms, and the model stayed as it was loaded.
    - Another brain using the same model pins it again with its next message.
    - A brain that is killed says nothing, and the model stays as it does today.
 

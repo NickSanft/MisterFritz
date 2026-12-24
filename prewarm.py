@@ -1,4 +1,5 @@
-"""Pre-warm Ollama models so the first user request doesn't pay the cold-load tax.
+"""Pre-warm Ollama models so the first user request doesn't pay the cold-load tax,
+and let go of the ones he pinned as he stops (let_go).
 
 Asks each configured model for one token in a background thread: the model
 left loaded over a long prompt, and the embedder over a few sentences, so
@@ -9,8 +10,11 @@ got, which is said, with how to make it.
 """
 from __future__ import annotations
 
+import atexit
 import logging
 import threading
+import time
+from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional, Union
 
 logger = logging.getLogger(__name__)
@@ -26,6 +30,17 @@ logger = logging.getLogger(__name__)
 _SENTENCE = "The study is quiet, the fire is low, and the clock keeps its own time. "
 WARM_CHAT = _SENTENCE * 100
 WARM_EMBED = _SENTENCE * 10
+
+# How much longer Ollama keeps a model he pinned, once he has stopped: long
+# enough that a restart finds it loaded.
+KEPT_AFTER_HIM = "5m"
+# For each thing asked of Ollama as he stops, and for all of them: the desktop
+# app ends his brain ten seconds after it asked it to stop.
+LET_GO_EACH_S = 2.0
+LET_GO_ALL_S = 5.0
+# Pinned, to Ollama, is "gone in 292 years"; nobody keeps a model a whole year
+# by asking for it.
+_PINNED = timedelta(days=365)
 
 
 def _prewarm_one(client, model: str, keep_alive: Union[str, int], prompt: str = ".") -> None:
@@ -131,3 +146,63 @@ def prewarm_models(
     t = threading.Thread(target=_run, name="ollama-prewarm", daemon=True)
     t.start()
     return t
+
+
+def _pins(keep_alive: Union[str, int]) -> bool:
+    """Whether OLLAMA_KEEP_ALIVE keeps a model for good: to Ollama, any
+    length of time below nothing does (-1, "-1m")."""
+    return keep_alive < 0 if isinstance(keep_alive, int) else keep_alive.startswith("-")
+
+
+def let_go(client=None) -> list[str]:
+    """Have Ollama keep the models he pinned KEPT_AFTER_HIM longer and no
+    more, and return their names. Pinned means "while he runs": they are 10 GB
+    of a graphics card and more of the PC's RAM, which stayed taken until
+    Ollama itself was quit.
+
+    Only his own (configured_models), only where he pins them, and only one
+    that is loaded and still pinned: asking for one that isn't would load it,
+    and one that somebody else has given a time keeps it. Another program
+    that uses the same model pins it again as it next asks for something.
+    Never raises, and gives up on an Ollama that is slow to answer.
+    """
+    his = configured_models()
+    if not _pins(his["keep_alive"]):
+        return []
+    from ollama_recovery import _base_name
+    embedders = {_base_name(m) for m in his["embedding_models"]}
+    names = embedders | {_base_name(m) for m in his["chat_models"]}
+    gone: list[str] = []
+    until = time.monotonic() + LET_GO_ALL_S
+    try:
+        if client is None:
+            import fritz_utils
+            import ollama
+            client = ollama.Client(host=fritz_utils.OLLAMA_HOST, timeout=LET_GO_EACH_S)
+        for loaded in client.ps().models:
+            name = _base_name(loaded.model)
+            if name not in names or not loaded.expires_at \
+                    or loaded.expires_at - datetime.now(timezone.utc) < _PINNED:
+                continue
+            if time.monotonic() > until:
+                break
+            # Neither has anything to read, so neither model does any work.
+            if name in embedders:
+                client.embed(model=loaded.model, input="", keep_alive=KEPT_AFTER_HIM)
+            else:
+                client.generate(model=loaded.model, keep_alive=KEPT_AFTER_HIM)
+            gone.append(name)
+    except Exception as e:
+        logger.info("Ollama could not be asked to let go of his models (%s): it keeps those he pinned until it is quit.",
+                    type(e).__name__)
+    if gone:
+        logger.info("Ollama lets go of %s in %s, unless something asks for it first.", ", ".join(gone), KEPT_AFTER_HIM)
+    return gone
+
+
+def let_go_at_the_end() -> None:
+    """Have let_go run as the process ends, however it stops but for being
+    killed. As it ends, and not as it is asked to: by then a turn that was
+    under way has finished (Python waits for its worker threads first), and
+    would otherwise have pinned the model again."""
+    atexit.register(let_go)

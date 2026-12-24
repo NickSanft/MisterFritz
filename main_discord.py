@@ -46,7 +46,7 @@ from fritz_utils import (
 import identity_store
 from mister_fritz import INTERRUPTED_MARK, ask_stuff
 from observability import METRICS, init_logging, start_metrics_server
-from prewarm import configured_models, prewarm_models
+from prewarm import configured_models, let_go_at_the_end, prewarm_models
 import relay_agent
 import relay_format
 import relay_router
@@ -1320,6 +1320,8 @@ if __name__ == '__main__':
     except brain_lock.BrainBusy as e:
         logger.error("%s", e)
         sys.exit(1)
+    # The models he pins are pinned while he runs, and no longer.
+    let_go_at_the_end()
     # Before anything starts a child of its own (lifeline.py says why).
     stopping = _Stop()
     lifeline.watch(stopping.ask)
