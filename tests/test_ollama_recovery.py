@@ -410,7 +410,7 @@ class TheBrainUsesIt(unittest.TestCase):
 
         import agent_tools
         source = inspect.getsource(agent_tools)
-        self.assertIn("call_with_recovery(\n                VISION_MODEL,\n                _ollama_client.chat,",
+        self.assertIn("call_with_recovery(\n        VISION_MODEL,\n        eyes.chat,",
                       source.replace("\r\n", "\n"))
 
 

@@ -212,9 +212,9 @@ def parse_think(raw: str | None) -> bool | None:
     raise ValueError(f"OLLAMA_THINK={text!r}: set it to false, to turn the models' thinking off, or leave it blank")
 
 
-# Whether the thinking and fast models think before they answer (Ollama's
-# `think`), on every call they make; the vision model is left as it is.
-# false turns it off for both; blank leaves it to think_for. Set it only
+# Whether the thinking, fast and vision models think before they answer
+# (Ollama's `think`), on every call they make.
+# false turns it off for all; blank leaves it to think_for. Set it only
 # with models that can stop: gpt-oss takes a level instead.
 OLLAMA_THINK: bool | None = parse_think(os.environ.get("OLLAMA_THINK"))
 

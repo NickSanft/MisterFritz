@@ -277,7 +277,7 @@ async def _read_forwarded(snapshot, got: Reading, room: _Room, user_id: str, lis
     await _read_attachments(snapshot, part, got, room, user_id, listen)
     says = part.says()
     if part.images:
-        says = "\n\n".join(filter(None, (says, "[It has a picture, which your analyze_image tool can look at.]")))
+        says = "\n\n".join(filter(None, (says, "[It has a picture.]")))
     if not says:
         if len(got.passed) == before:
             got.passes(NOTHING_FORWARDED)

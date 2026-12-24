@@ -14,6 +14,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, Sys
 
 import gw2_tools
 import mister_fritz
+from agent_tools import Sight
 
 from test_gw2_tools import _ALL, _ExecutorCase  # noqa: E402
 
@@ -132,12 +133,17 @@ class TestTheTurn(_ExecutorCase):
         super().setUp()
         self.save(permissions=_TP)
 
-    def turn(self, *scripts, said="Can you see what is in my delivery box?", before=(), **metadata):
+    def turn(self, *scripts, said="Can you see what is in my delivery box?", before=(), saw=None, **metadata):
         runs = _Runs(*scripts)
         mister_fritz._AGENT_CACHE.clear()          # each turn its own scripted agent
         state = {"messages": [*before, HumanMessage(content=said, id="h1")], "image_paths": [],
                  "user_image_paths": []}
+        if saw is not None:             # what is in the picture that came with it, "" being that he couldn't see
+            sight = Sight(1)
+            sight.seen, sight.unseen = ({1: saw}, []) if saw else ({}, [1])
+            metadata["user_image_paths"] = ["shot.png"]
         with patch.object(mister_fritz, "create_agent", lambda *a, **k: runs), \
+                patch.object(mister_fritz, "look_over", lambda *a, **k: sight), \
                 patch.object(mister_fritz.METRICS, "increment") as counted:
             out = mister_fritz.executor(state, config={"metadata": {"user_id": "discord-1", **{**_DM, **metadata}}})
         return runs, out, [c.args[0] for c in counted.call_args_list]
@@ -171,6 +177,25 @@ class TestTheTurn(_ExecutorCase):
                 runs, out, counted = self.turn(_ends(*called, AIMessage(content=_READ)))
                 self.assertEqual(len(runs.given), 1)
                 self.assertNotIn("agent.gw2_untooled", counted)
+
+    def test_what_a_picture_shows_is_answer_enough(self):
+        """A figure of a screenshot that came with it is where he read it; but
+        not one it doesn't show, nor a reply of none, which may be made up."""
+        def answers(text, given):
+            return [("values", {"messages": [*(HumanMessage(content=m[1]) if isinstance(m, tuple) else m
+                                               for m in given), AIMessage(content=text)]})]
+
+        shot, said = "A window holding 12 gold and 30 coins.", "Are there 5 of these in my delivery box?"
+        for saw, says, kept in ((shot, "It holds 12 gold, sir.", True), (shot, "There are 30, sir, and not 5.", True),
+                                (shot, "It holds 77 gold, sir.", False), (shot, "There are 30, sir, and 9 more.", False),
+                                (shot, "None of them, sir.", False), (shot, "All 5, sir.", False),
+                                ("", "It is empty, sir.", False), (None, "It is empty, sir.", False)):
+            with self.subTest(saw=saw, says=says):
+                shown = [HumanMessage(content=f"> {saw}\n{said}")]
+                scripts = [answers(says, shown)] + ([] if kept else [_ends(*_TOOL, AIMessage(content=_READ))])
+                runs, out, counted = self.turn(*scripts, said=said, saw=saw)
+                self.assertEqual(len(runs.given), 1 if kept else 2)
+                self.assertEqual("agent.gw2_untooled" in counted, not kept)
 
     def test_a_gw2_tool_run_is_enough(self):
         flags = mister_fritz._TurnFlags()

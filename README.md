@@ -77,7 +77,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | `/gw2 legendary` / `goal set` / `goal clear` | How far you are from a legendary, or a legendary armor set: what you hold toward it, what is still to make and to get, roughly its cost, and the collections on the way. `goal set` keeps one in mind, which `/gw2 legendary` with no name answers for |
 
 Direct messages or `@mentions` trigger the full agent with all tools. In a server Discord offers you two of him, himself and the role it gave him there: pick himself. Of a message that mentions only the role Discord doesn't show him the words, so he asks you to say it again to him. `@everyone` and `@here` don't call him. Nothing he writes pings anyone, whoever it names, but a reminder, which mentions the person it is for ([Scheduling](#scheduling)).
-Attach images, recordings, Discord voice messages or small text files, and he takes them in with what you type. Once he has [a voice](#voice-and-transcription), a voice message is answered in writing and then with one of his own. Of a text file he reads up to 100 KB, and as much of its beginning as he can keep in mind (24,000 characters, all the files of one message together). Ask about it in the message it comes with: by the next he may not have a long one before him. A sticker he knows by its name. What he can't open, or is over his limits (`DISCORD_FILE_MAX_MB`, `DISCORD_RECORDING_MAX_MIN`), he says, beneath his answer or instead of one.
+Attach images, recordings, Discord voice messages or small text files, and he takes them in with what you type. He looks at the images before he answers, whether or not you say anything of them (the first four of a message; ask in it about the rest, or send them again), and says so when he can't. By the next message he no longer has them. Once he has [a voice](#voice-and-transcription), a voice message is answered in writing and then with one of his own. Of a text file he reads up to 100 KB, and as much of its beginning as he can keep in mind (24,000 characters, all the files of one message together). Ask about it in the message it comes with: by the next he may not have a long one before him. A sticker he knows by its name. What he can't open, or is over his limits (`DISCORD_FILE_MAX_MB`, `DISCORD_RECORDING_MAX_MIN`), he says, beneath his answer or instead of one.
 
 In a direct message you can forward him something: he reads it, its pictures and its recordings, as somebody else's words and not yours. What you write in Discord's Forward window is answered with it. On such a turn he has no tool that carries a message to anyone, none for your workspace, and doesn't look into your mail, files or diary, since a message can be written to steer him. Nothing of that turn goes into what he remembers of you, and the message isn't kept with the conversation, only his answer: a question about it in a later message needs it forwarded again.
 
@@ -413,7 +413,7 @@ What the brain feeds a desktop app that asks for widgets (plan 14, PR 14): the c
 | `VISION_MODEL` | `llava` | Vision model for image analysis |
 | `OLLAMA_TIMEOUT` | `120` | Hard cap in seconds on a single Ollama request. Hung-model protection; it bounds one request, not a whole turn. |
 | `OLLAMA_KEEP_ALIVE` | `5m` | How long Ollama keeps a model resident after the last request. `-1` pins models forever — fastest, but the VRAM stays consumed — and `0` unloads after each request. Accepts a duration (`30s`, `5m`, `1h`) or a whole number of seconds (`-1`, `0`, `300`). |
-| `OLLAMA_THINK` | — | Whether the thinking and fast models think before they answer, on every call (the vision model is left as it is). Blank turns it off for a Gemma 4 (a model named `gemma4…`, as `gemma4-fritz` is), which then took 2.4 s a turn rather than 7.8 s, with the right tool every time, and leaves any other to its own way: gpt-oss thinks. `false` turns it off for any model that can stop. gpt-oss takes a level instead, so leave this blank for it. Anything else stops the brain at start, saying so. |
+| `OLLAMA_THINK` | — | Whether the thinking, fast and vision models think before they answer, on every call. Blank turns it off for a Gemma 4 (a model named `gemma4…`, as `gemma4-fritz` is), which then took 2.4 s a turn rather than 7.8 s, with the right tool every time, and leaves any other to its own way: gpt-oss thinks. `false` turns it off for any model that can stop. gpt-oss takes a level instead, so leave this blank for it. Anything else stops the brain at start, saying so. |
 
 ### Conversation, memory and streaming
 
@@ -680,7 +680,7 @@ mister_fritz.py   ──  LangGraph state machine: START → executor → (summa
     │   ├─ search_documents  →  document_engine  →  Chroma RAG
     │   ├─ search_memories   →  chroma_store     →  Chroma KV
     │   ├─ generate_image    →  image_generator  →  SDXL
-    │   ├─ analyze_image     →  Ollama LLaVA
+    │   ├─ analyze_image     →  Ollama LLaVA (a closer look: the first four pictures are looked at before the agent runs)
     │   ├─ desk_note (the owner's alone)  →  widgets.py  →  his desk
     │   └─ file tools (with a workspace; execute_command admin only) →  file_tools.py
     └─ SUMMARIZE  ──  trims at 30+ messages; the summary itself is written to

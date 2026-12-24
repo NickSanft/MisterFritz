@@ -1,6 +1,7 @@
 import base64
 import contextlib
 import importlib.util
+import io
 import json
 import logging
 import os
@@ -17,6 +18,7 @@ from bs4 import BeautifulSoup
 from ddgs import DDGS
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool, BaseTool
+from PIL import Image, ImageOps
 
 import document_engine
 import fritz_utils
@@ -468,10 +470,129 @@ def save_memory(config: RunnableConfig, fact: str):
         return add_memory(user_id, key, fact)
 
 
+# The longest side of a picture as the vision model is given it: it looks at
+# fewer dots than this anyway, and a phone's picture has thousands.
+PICTURE_SIDE = 1600
+# The most dots opened at all: each takes many bytes of memory meanwhile, and
+# a file of a few hundred bytes can hold a hundred million.
+PICTURE_DOTS = 40_000_000
+# What is opened, so that no file is given to Pillow's rarer readers.
+PICTURE_KINDS = ("JPEG", "PNG", "WEBP", "GIF", "BMP", "TIFF", "AVIF")
+# As many as he looks at unasked, how long he may be about each (in the model's
+# tokens, and in characters), and how much of their words go with it.
+PICTURES_LOOKED_AT = 4
+SIGHT_TOKENS, SIGHT_CHARS = 800, 1500
+ASKED_CHARS = 500
+LOOK = "Describe this picture: what it shows, and any words written in it."
+
+
+def _picture(path: str) -> str:
+    """The picture at `path` as the vision model is given it: upright, on
+    white, its first frame if it moves, and a JPEG whatever it was, as not
+    every model's runner may read the WebP that is mostly sent."""
+    with Image.open(path, formats=PICTURE_KINDS) as opened:
+        opened.draft("RGB", (PICTURE_SIDE, PICTURE_SIDE))       # a large JPEG is read at a part of its size
+        if opened.width * opened.height > PICTURE_DOTS:
+            raise ValueError("a picture of too many dots")
+        picture = opened
+        if picture.mode.startswith("I;16"):
+            # Of 65,536 greys. Pillow makes white of all past the 255th.
+            picture = picture.convert("I").point(lambda grey: grey / 256).convert("L")
+        elif picture.mode not in ("L", "RGB", "RGBA"):
+            picture = picture.convert("RGBA")
+        # Made small before it is copied, to take the less room.
+        picture.thumbnail((PICTURE_SIDE, PICTURE_SIDE))
+        picture.load()          # a damaged one is found out here, and not forgiven below, half of it blank
+        try:
+            picture = ImageOps.exif_transpose(picture)
+        except Exception:
+            logger.debug("A picture's note of how it lies can't be read: it is left as it is")
+        picture = picture.convert("RGBA")
+    flat = Image.new("RGB", picture.size, "white")
+    flat.paste(picture, mask=picture.getchannel("A"))
+    packed = io.BytesIO()
+    flat.save(packed, "JPEG", quality=90)
+    return base64.b64encode(packed.getvalue()).decode("ascii")
+
+
+def _ask_of_pictures(encoded: list[str], question: str, **how) -> str:
+    """What the vision model says to `question`, shown these. Within
+    OLLAMA_TIMEOUT, as the thinking model answers: a turn waits for it."""
+    logger.info("Analyzing %d image(s) with %s", len(encoded), VISION_MODEL)
+    eyes = _ollama_client.Client(host=fritz_utils.OLLAMA_HOST, timeout=fritz_utils.OLLAMA_TIMEOUT)
+    think = fritz_utils.think_for(VISION_MODEL)
+    if think is not None:
+        how["think"] = think
+    response = call_with_recovery(
+        VISION_MODEL,
+        eyes.chat,
+        model=VISION_MODEL,
+        messages=[{
+            'role': 'user',
+            'content': question,
+            'images': encoded,
+        }],
+        keep_alive=OLLAMA_KEEP_ALIVE,
+        **how,
+    )
+    analysis = response['message']['content']
+    logger.info("Vision analysis complete: %d chars", len(analysis))
+    return analysis
+
+
+class Sight:
+    """What came of looking over the `count` pictures a turn brought, each by
+    its place among them, from 1."""
+
+    def __init__(self, count: int = 0) -> None:
+        self.count = count
+        self.seen: dict[int, str] = {}  # what is in each, as the model has it
+        self.unseen: list[int] = []     # those it couldn't be shown, or was silent on
+        self.no_eyes = False            # the vision model isn't there
+        self.left = max(0, count - PICTURES_LOOKED_AT)      # those past the first few, not looked at
+
+
+def look_over(pictures: list[str], words: str = "", stopped=lambda: False) -> Sight:
+    """Look at each of `pictures`, for a turn that came with them: asked what
+    is in it, and what `words` ask, if they do. Never raises. Between two,
+    `stopped` ends it. A model that isn't there or doesn't answer isn't asked
+    of the rest: it would keep them waiting for each."""
+    question = f"{LOOK} Then answer what was asked with it: {words[:ASKED_CHARS]}" if "?" in words else LOOK
+    sight = Sight(len(pictures))
+    blind = False
+    for place, path in enumerate(pictures[:PICTURES_LOOKED_AT], 1):
+        if stopped():
+            break
+        said = ""
+        try:
+            shown = None if blind else _picture(path)
+        except Exception as e:
+            METRICS.record_error("analyze_image.read", e)
+            logger.warning("A picture couldn't be opened: %s", type(e).__name__)
+            shown = None
+        if shown:
+            try:
+                with time_tool("analyze_image"):
+                    said = _ask_of_pictures([shown], question, options={"num_predict": SIGHT_TOKENS}).strip()
+                    if not said:
+                        # One that thinks first may have spent them all on that.
+                        said = _ask_of_pictures([shown], question).strip()
+            except Exception as e:
+                logger.warning("A picture couldn't be looked at: %s", type(e).__name__)
+                # A status is an answer, of this one picture; 404, that there is no such model.
+                sight.no_eyes = getattr(e, "status_code", None) == 404
+                blind = sight.no_eyes or not isinstance(e, _ollama_client.ResponseError)
+        if said:
+            sight.seen[place] = said[:SIGHT_CHARS]
+        else:
+            sight.unseen.append(place)
+    return sight
+
+
 @tool(parse_docstring=True)
 def analyze_image(config: RunnableConfig, question: str = "What is in this image?"):
     """
-    Analyzes images using a vision model which has already been downloaded.
+    Looks once more at the images that came with this message, with a question of your own about them.
 
     Args:
         config: The RunnableConfig containing user_image_paths in metadata.
@@ -492,8 +613,7 @@ def analyze_image(config: RunnableConfig, question: str = "What is in this image
             encoded_images = []
             for img_path in user_images:
                 try:
-                    with open(img_path, "rb") as image_file:
-                        encoded_images.append(base64.b64encode(image_file.read()).decode("utf-8"))
+                    encoded_images.append(_picture(img_path))
                 except Exception as e:
                     METRICS.record_error("analyze_image.read", e)
                     logger.warning("Error reading image %s: %s", img_path, e)
@@ -501,21 +621,7 @@ def analyze_image(config: RunnableConfig, question: str = "What is in this image
             if not encoded_images:
                 return "Could not read the attached images. Please try again."
 
-            logger.info("Analyzing %d image(s) with %s", len(encoded_images), VISION_MODEL)
-            response = call_with_recovery(
-                VISION_MODEL,
-                _ollama_client.chat,
-                model=VISION_MODEL,
-                messages=[{
-                    'role': 'user',
-                    'content': question,
-                    'images': encoded_images,
-                }],
-                keep_alive=OLLAMA_KEEP_ALIVE,
-            )
-            analysis = response['message']['content']
-            logger.info("Vision analysis complete: %d chars", len(analysis))
-            return analysis
+            return _ask_of_pictures(encoded_images, question)
         except Exception as e:
             # time_tool already recorded the error; squash it into a user-facing string.
             error_msg = f"Error analyzing image: {str(e)}"
@@ -912,7 +1018,8 @@ def get_conversation_tools_description(
         "save_memory": (save_memory, "Proactively save a fact, preference, or personal detail about the user for future conversations."),
         "search_documents": (search_documents, f"Search local documents. Use this for questions about: {DOC_STORAGE_DESCRIPTION}"),
         "generate_image": (generate_image, "Generates an image based on a given prompt."),
-        "analyze_image": (analyze_image, "Analyzes an image. If the user asks about an image, assume that the tool knows its location."),
+        "analyze_image": (analyze_image, "Looks once more at the images that came with this message. You are told what is in them with it: "
+                                         "use this for a question that doesn't answer. It knows where they are."),
     }
     if extra_tools:
         tools.update(extra_tools)

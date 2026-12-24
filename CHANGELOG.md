@@ -86,6 +86,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
   - `chat_upload_image` returns `width`, `height` and `format` alongside the URL, read off the sniffed bytes rather than anything the client asserted, and sent images render as the framed card with a `1440×900 · PNG` caption.
 
 ### Fixed
+- **He sees the pictures you send him.** Looking at one was left to his thinking model, which often didn't: a picture sent with his name and nothing else was answered as if none had come. Now he looks at each before he answers (the first four of a message), on Discord and in the web chat, and says so when he can't. A phone's picture is turned upright for him first, and one in a format his vision model may not read, as most on Discord are, is given to it in one it does.
 - **What he searches the web for isn't in the log any more.** The library he searches with wrote the address of every search there, and the words are in the address.
 - **A cron's days of the week are the days you meant.** `0 9 * * 1-5` ran from Tuesday to Saturday, since the scheduler counts from Monday where a cron counts from Sunday. Numbers are read as a cron's now, and kept as names (`mon-fri`). A schedule you already have runs on the days it always has: `/schedule list` says when it next does, and making it again puts it right.
 - **A schedule with an interval keeps its times over a restart.** It counted from when he was last started, so `1d` never ran on a PC started every day. It counts from when it was made now, those you already have too.

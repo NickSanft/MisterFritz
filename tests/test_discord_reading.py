@@ -472,7 +472,7 @@ class TestAForwardedMessage(Reading):
         self.assertEqual(more["quoted"], (
             f"{self.HEAD}Look:\nTide table\nHigh at six.\nLow: noon\nAt the pier.\n\n[A voice message, as it was heard:]\nwhen is dinner"
             "\n\n[The file notes.txt:]\nBring tea.\n\n[A sticker: Wave]"
-            "\n\n[It has a picture, which your analyze_image tool can look at.]"))
+            "\n\n[It has a picture.]"))
         self.assertEqual((words, source), (discord_reading.FORWARD_ALONE, MessageSource.DISCORD_TEXT_AND_IMAGE))
         self.assertEqual(self.asked.call_args.args[5], [path for path in self.saved if "temp_images" in path])
         self.assertEqual(more["about"].splitlines()[1:], [discord_reading.PARTLY_HEARD, discord_reading.NOT_ALL_READ])

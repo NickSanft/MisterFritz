@@ -17,6 +17,7 @@ import gw2_client
 import gw2_store
 import gw2_tools
 import mister_fritz
+from agent_tools import Sight
 
 from test_gw2_tools import _ALL, _KEY, AccountCase, _character, _ExecutorCase, _Flags, _ok  # noqa: E402
 from test_gw2_untooled import _DM, _OFFERED, _Runs, _ends  # noqa: E402
@@ -332,6 +333,17 @@ class TestTheTurn(_ExecutorCase):
                 "user_id": "discord-1", "turn_flags": flags, **_DM, **metadata}})
         self.flags = flags
         return runs, out, [c.args[0] for c in counted.call_args_list if c.args[0].startswith("agent.gw2_")]
+
+    def test_a_failure_their_picture_shows_is_no_excuse_of_his(self):
+        """They send the message they got, and he says what it says."""
+        for saw, asked in (("A window that reads: the results are not available", []), ("Red words: Network error", []),
+                           ("A cat on a rug.", ["agent.gw2_excuse"])):
+            sight = Sight(1)
+            sight.seen[1] = saw
+            with self.subTest(saw=saw), patch.object(mister_fritz, "look_over", lambda *a, **k: sight):
+                runs, out, counted = self.turn(_ends(AIMessage(content=_NULL)), _ends(AIMessage(content="Quite, sir.")),
+                                               user_image_paths=["shot.png"])
+                self.assertEqual((counted, len(runs.given)), (asked, 1 + len(asked)))
 
     def test_a_null_no_tool_gave_is_asked_again(self):
         with self.assertLogs(mister_fritz.logger, "WARNING") as logs:
