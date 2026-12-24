@@ -567,7 +567,8 @@ describe("his coat's tails", () => {
     for (const [back, aside] of [[35, 0], [25, -15]] as const) {
       expect(await swung(back, aside, false), `${back}° back, ${aside}° out, without his legs to meet`).toBeGreaterThan(10);
     }
-  });
+    // Two to four seconds on GitHub's machines, which can be slower still.
+  }, 30_000);
 
   it("trail behind him as he steps, flare as he steps aside, and settle", async () => {
     const step = async (axis: "x" | "z") => {
