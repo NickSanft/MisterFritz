@@ -246,7 +246,8 @@ _The trial, 23 December 2026, on the owner's say: nine pictures made for it, 26 
 
 ### E5. Give back what isn't used (M; three commits, each on its own)
 
-1. **His voice in the desk gives its working store back after each line**, as the brain's does: one option of ONNX Runtime's on each run (`memory.enable_memory_arena_shrinkage`), which `ort` can set. In the brain it cost no time and took 575 MB down to 210. That is most of the 630 MB, for a line or two, so it goes first.
+1. **His voice in the desk gives its working store back after each line**, as the brain's does: one option of ONNX Runtime's on each run (`memory.enable_memory_arena_shrinkage`), which `ort` can set. In the brain it cost no time and took 575 MB down to 210. That is most of the 630 MB, for a line or two, so it goes first. ✔
+   - _As built: `RunOptions` with that entry, made as the engine is loaded. With the real voice, one line of 13.4 s added 10 MB where it had added 465, in the same 7.0 s (a debug build)._
 2. **His voice, there and in the brain, and his hearing** are dropped after ten quiet minutes. None waits on a sentence being spoken or heard, and push-to-talk warms the desk's as now. This changes plan 14's "then kept" and the tests that count the loads.
    - A reminder after a quiet spell is spoken about half a second later.
    - `stt.py` has no lock around it today, and Discord and the desk both use it from a pool of threads, so it gets one: it holds from the load until the last word is read. That also stops two first clips loading it twice. `kokoro_voice.py` has its own already.

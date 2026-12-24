@@ -21,6 +21,9 @@
 //!   load or won't take. No `ort` call is made before that load has
 //!   succeeded.
 //! - **Four threads, none spinning** (the owner games on this PC).
+//! - **The store it works in is given back after each line** (`giving_back`),
+//!   as the brain's is. Kept, it grows to the longest line he has said, some
+//!   500 MB after one long sentence.
 //! - **A voice it doesn't know is George** (`bm_george`, the default), so a
 //!   setting from elsewhere can't leave him silent.
 //!
@@ -34,7 +37,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 
-use ort::session::{builder::GraphOptimizationLevel, Session};
+use ort::session::{builder::GraphOptimizationLevel, RunOptions, Session};
 use ort::value::Tensor;
 
 use crate::tts_phonemize::{PhonemizeError, Phonemizer};
@@ -253,7 +256,7 @@ impl StylePack {
 /// `tokens` is the padded `[0, …ids, 0]` sequence; `style` is a
 /// [`STYLE_DIM`]-length vector; `speed` is `1.0` for normal rate. Tensors are
 /// a shape and a vector each (DivoraVoice builds them with ndarray).
-fn infer(session: &mut Session, tokens: &[i64], style: &[f32], speed: f32) -> Result<Vec<f32>, String> {
+fn infer(session: &mut Session, run: &RunOptions, tokens: &[i64], style: &[f32], speed: f32) -> Result<Vec<f32>, String> {
     if style.len() != STYLE_DIM {
         return Err(format!("a style of {} values, not {STYLE_DIM}", style.len()));
     }
@@ -262,7 +265,7 @@ fn infer(session: &mut Session, tokens: &[i64], style: &[f32], speed: f32) -> Re
     let sty = Tensor::from_array(([1usize, style.len()], style.to_vec())).map_err(e)?;
     let spd = Tensor::from_array(([1usize], vec![speed])).map_err(e)?;
     let inputs = ort::inputs!["tokens" => tok, "style" => sty, "speed" => spd];
-    let outputs = session.run(inputs).map_err(e)?;
+    let outputs = session.run_with_options(inputs, run).map_err(e)?;
     let (_, value) = outputs.iter().next().ok_or("the model gave no output")?;
     let (_, samples) = value.try_extract_tensor::<f32>().map_err(e)?;
     Ok(samples.to_vec())
@@ -271,6 +274,8 @@ fn infer(session: &mut Session, tokens: &[i64], style: &[f32], speed: f32) -> Re
 /// Kokoro, loaded: kept from the first line he speaks.
 struct Engine {
     session: Session,
+    /// What each line is run with (`giving_back`).
+    run: RunOptions,
     vocab: HashMap<char, i64>,
     pack: StylePack,
     phonemizer: Phonemizer,
@@ -410,6 +415,14 @@ fn style_for<'a>(pack: &'a StylePack, voice: &str, ids: &[i64]) -> Option<&'a [f
     pack.style(voice, ids.len().saturating_sub(2))
 }
 
+/// A run that gives ONNX Runtime's working store back as it ends. Once
+/// ONNX Runtime is loaded, and not before.
+fn giving_back() -> ort::Result<RunOptions> {
+    let mut run = RunOptions::new()?;
+    run.add_config_entry("memory.enable_memory_arena_shrinkage", "cpu:0")?;
+    Ok(run)
+}
+
 /// Load Kokoro from `dir`: its files checked first, then ONNX Runtime, the
 /// vocab, the voice pack and the model.
 fn load(dir: &Path) -> Result<Engine, TtsError> {
@@ -444,6 +457,7 @@ fn load(dir: &Path) -> Result<Engine, TtsError> {
     LOADS.fetch_add(1, Ordering::SeqCst);
     Ok(Engine {
         session,
+        run: giving_back().map_err(|e| TtsError::Runtime(e.to_string()))?,
         vocab,
         pack,
         phonemizer: Phonemizer::from_dir(dir),
@@ -570,7 +584,7 @@ fn render(engine: &mut Engine, chunk: &str, lang: &str, voice: &str, out: &mut V
         return Ok(());
     }
     let style = style_for(&engine.pack, voice, &ids).ok_or_else(|| TtsError::Inference("style lookup failed".into()))?;
-    out.extend(infer(&mut engine.session, &ids, style, 1.0).map_err(TtsError::Inference)?);
+    out.extend(infer(&mut engine.session, &engine.run, &ids, style, 1.0).map_err(TtsError::Inference)?);
     Ok(())
 }
 
@@ -1044,6 +1058,17 @@ mod tests {
         }
     }
 
+    /// Its store is given back after each line. Checked in the source, as
+    /// above; `he_speaks` sees what it saves.
+    #[test]
+    fn each_line_gives_its_store_back() {
+        let all = include_str!("kokoro_tts.rs").replace('\r', "");
+        let src = &all[..all.find(concat!("#[cfg(test)]\nmod ", "tests {")).unwrap()];
+        assert!(src.contains("run.add_config_entry(\"memory.enable_memory_arena_shrinkage\", \"cpu:0\")?;"));
+        assert_eq!(src.matches("session.run_with_options(inputs, run)").count(), 1);
+        assert!(!src.contains(concat!("session.", "run(")), "none runs without it");
+    }
+
     /// A sentence that panicked leaves the engine unloaded and the lock
     /// whole, so the next sentence loads it anew rather than failing.
     #[test]
@@ -1107,5 +1132,44 @@ mod tests {
         let rest = synthesize_in(&dir, &numbers[6..].join(" "), DEFAULT_VOICE).unwrap();
         let (all, apart) = (all.len() as f32, (first.len() + rest.len()) as f32);
         assert!((all / apart - 1.0).abs() < 0.25, "{all} samples whole, {apart} apart");
+        // What a long line works in is given back: kept, it is 500 MB.
+        *engine() = None;
+        synthesize_in(&dir, "Very good, sir.", DEFAULT_VOICE).unwrap();
+        let before = private_mb();
+        let long = "The rain has not let up since four, sir, and the lamps along the drive are lit, though I should be surprised if anybody came by that way tonight, what with the river where it is and the post road under water";
+        let t = Instant::now();
+        let said = synthesize_in(&dir, long, DEFAULT_VOICE).unwrap();
+        let (took, after) = (t.elapsed(), private_mb());
+        eprintln!("{:.1} s of speech in {took:?}; {before} MB before it, {after} after", said.len() as f32 / SAMPLE_RATE as f32);
+        assert!(after < before + 100, "{before} MB before one long line, {after} after");
+    }
+
+    /// What this process holds that is its own, in MB.
+    #[cfg(windows)]
+    fn private_mb() -> usize {
+        // PROCESS_MEMORY_COUNTERS_EX, for K32GetProcessMemoryInfo (the
+        // windows crate has them behind a feature of their own).
+        #[repr(C)]
+        #[derive(Default)]
+        struct Counters {
+            size: u32,
+            faults: u32,
+            sizes: [usize; 8],
+            private: usize,
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn K32GetProcessMemoryInfo(process: isize, counters: *mut Counters, size: u32) -> i32;
+        }
+        let size = std::mem::size_of::<Counters>() as u32;
+        let mut held = Counters { size, ..Default::default() };
+        // SAFETY: -1 is this process, and the struct is as large as it says.
+        assert_ne!(unsafe { K32GetProcessMemoryInfo(-1, &mut held, size) }, 0);
+        held.private >> 20
+    }
+
+    #[cfg(not(windows))]
+    fn private_mb() -> usize {
+        0
     }
 }
