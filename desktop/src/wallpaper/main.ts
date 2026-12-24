@@ -5,19 +5,19 @@
  * while the owner's switch has it (grain.ts), and over that, on the monitor
  * Fritz stands on, the study circle around him (circle.ts), its threads lit
  * while the brain's widgets are fresh (feed.ts); and where he is going to a
- * card, a summoning ring (portal.ts). All of it inside the paced
- * loop, never with requestAnimationFrame or CSS animation
- * (scripts/check-paced.mjs), and it takes no input
- * (scripts/check-no-input.mjs): the icons above it get every click.
+ * card, a summoning ring (portal.ts). All of it inside the paced loop, never
+ * with requestAnimationFrame or CSS animation (scripts/check-paced.mjs), and
+ * it takes no input (scripts/check-no-input.mjs): the icons above it get
+ * every click.
  *
  * It stops while the display is off and while the shell says its monitor
- * is covered (a fullscreen app, the lock screen), and rests as one still
- * frame at motion's functional level. While the circle eases after Fritz,
- * or the summoning ring flares, the loop runs faster, and slows again once
- * it has; the circle's fades keep the scene's own rate. Drawing the whole
- * monitor is what costs, so the light is drawn again only every few seconds
- * (repaint.ts), and the circle and the ring each on a small canvas of its
- * own over it (overlay.ts).
+ * is covered (a fullscreen app, a window over all of its work area, the
+ * lock screen), and rests as one still frame at motion's functional level.
+ * While the circle eases after Fritz, or the summoning ring flares, the loop
+ * runs faster, and slows again once it has; the circle's fades keep the
+ * scene's own rate. Drawing the whole monitor is what costs, so the light is
+ * drawn again only every few seconds (repaint.ts), and the circle and the
+ * ring each on a small canvas of its own over it (overlay.ts).
  */
 import "../divora/tokens.css";
 import "../shared/inks.css";
@@ -57,6 +57,10 @@ const SPARK_S = 7;
 /** The least time between two frames drawn out of turn in a still scene
  * (his place, as he is dragged, comes as often as the mouse moves). */
 const SOON_MS = 33;
+/** How long he must have stayed put before a covered page puts its circle
+ * round him: he can be dragged about on a maximised window, and nobody
+ * sees the scene behind it. */
+const SETTLED_MS = 300;
 
 const canvas = document.getElementById("backdrop") as HTMLCanvasElement;
 const ctx = canvas.getContext("2d", { alpha: false });
@@ -89,7 +93,7 @@ let online = false;
 const adrift = new Adrift(performance.now());
 /** The scene was covered, uncovered, or out of sight (the display off):
  * its next frame puts the circle where it now is, rather than fading from
- * what it was, so a fullscreen app's coming or going never blinks it. */
+ * what it was, so a cover's coming or going never blinks it. */
 let snapNext = false;
 const glyphs = makeGlyphs();
 const follow = new Follow();
@@ -168,14 +172,42 @@ function drawStudyCircle(k: Ink, t: number, looping: boolean): void {
 }
 
 /** Draw a still scene again soon: at most once per SOON_MS however often
- * it is asked. A running loop draws it at its next frame anyway. */
+ * it is asked. A running loop draws it at its next frame anyway, and a
+ * covered page the frame it keeps, or a thread or a card would be seen as
+ * it was, for a moment, when the cover goes. */
 let soon: ReturnType<typeof setTimeout> | null = null;
 function redrawSoon(): void {
+  if (covered) {
+    keepSoon();
+    return;
+  }
   if (run.now === "loop" || soon !== null) return;
   soon = setTimeout(() => {
     soon = null;
     run.redraw();
   }, SOON_MS);
+}
+
+/** Drawn again now, under a cover too: what was on a canvas is gone (a
+ * resize, a GPU reset), or what is there was only now asked for, as the
+ * page starts. Else that would be seen from the moment the cover goes until
+ * the shell has seen that it has. */
+function drawAgain(): void {
+  if (run.placed() !== "covered") run.redraw();
+}
+
+/** Under a cover: draw the frame this page keeps, and shows the moment the
+ * cover goes, as things are now (SceneRun.placed), once nothing has changed
+ * for SETTLED_MS. Uncovered before that, its first frame does it. */
+let settling: ReturnType<typeof setTimeout> | null = null;
+function keepSoon(): void {
+  if (settling !== null) clearTimeout(settling);
+  settling = setTimeout(() => {
+    settling = null;
+    if (!covered) return;
+    snapNext = true;
+    run.placed();
+  }, SETTLED_MS);
 }
 
 /** A still scene draws again when a lit thread's widget goes stale, which
@@ -185,7 +217,7 @@ function watchStale(): void {
   if (staleTimer !== null) clearTimeout(staleTimer);
   staleTimer = null;
   const left = fresh.untilStale(performance.now());
-  if (left !== null) staleTimer = setTimeout(() => run.redraw(), delayOf(left + 50));
+  if (left !== null) staleTimer = setTimeout(redrawSoon, delayOf(left + 50));
 }
 
 // For the live checks, as the avatar's page has its own: what the scene is
@@ -291,7 +323,7 @@ function fit(): void {
   // A canvas given a size is cleared: drawn again now, or when anything is
   // next drawn at all.
   repaint.reset();
-  run.redraw();
+  drawAgain();
 }
 
 /** A move to a monitor with another scale changes devicePixelRatio without
@@ -341,7 +373,7 @@ async function boot(): Promise<void> {
     small.addEventListener("contextlost", () => on.setLost(true));
     small.addEventListener("contextrestored", () => {
       on.setLost(false);
-      run.redraw();
+      drawAgain();
     });
   }
 
@@ -397,13 +429,12 @@ async function boot(): Promise<void> {
     if (place === undefined) return;
     placeEvents += 1;
     follow.set(place);
-    // Under a fullscreen app (or the lock screen) he is hidden: the frame
-    // this page keeps, and shows the moment the cover goes, is put where
-    // things are now (SceneRun.placed), at once, so no circle is left there
-    // around an empty spot.
-    if (covered) snapNext = true;
+    if (covered) {
+      keepSoon();
+      return;
+    }
     const now = run.placed();
-    // Else the loop takes it from its next frame, faster while it catches
+    // The loop takes it from its next frame, faster while it catches
     // up, or a still scene is drawn again soon.
     if (now === "loop") loop.setFps(MOVING_FPS);
     else if (now === "still") redrawSoon();
@@ -411,7 +442,7 @@ async function boot(): Promise<void> {
   const place = await asked(FRITZ_CMD, () => placeEvents, parsePlace);
   if (place !== undefined) {
     follow.set(place);
-    run.redraw();
+    drawAgain();
   }
   // Where he is going, to a card this page draws.
   await me.listen<unknown>(PORTAL_EVENT, (e) => {
@@ -514,7 +545,7 @@ async function boot(): Promise<void> {
   });
   const screen = await asked(SCREEN_CMD, () => screenEvents, parseScreen);
   if (screen !== undefined) widgets.setScreen(screen);
-  run.redraw();
+  drawAgain();
 }
 
 void boot();

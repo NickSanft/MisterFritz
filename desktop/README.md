@@ -1173,10 +1173,16 @@ times a second on a small canvas of its own over it
 ([`overlay.ts`](src/wallpaper/overlay.ts)). All of it goes at your motion
 level (slower at Ambient than Rich, one still frame at Functional), and
 nothing is drawn while the display is off, while the PC is locked, or on a
-monitor another app's fullscreen window covers (a game, a video): there it
-stops without hiding anything, so nothing flashes when it comes back. A
-maximised window doesn't stop it. It takes no clicks or keys: the icons above it get them all, and
-`scripts/check-no-input.mjs` keeps input handlers out of its page.
+monitor where nobody could see it: under another app's fullscreen window (a
+game, a video), or behind one window that covers all of the screen but the
+taskbar, as a maximised one does. There it stops without hiding anything, so
+nothing flashes when it comes back. A window has to have been there for a
+second or so; once it goes, the scene moves again within 0.6 s. Two windows
+side by side don't stop it, nor does one Windows says can be seen through.
+Fritz himself doesn't mind a maximised window: he steps aside for a
+fullscreen one and the lock screen alone. The scene takes no clicks or keys:
+the icons above it get them all, and `scripts/check-no-input.mjs` keeps input
+handlers out of its page.
 
 On the monitor Fritz stands on, his study circle is drawn around him
 ([`circle.ts`](src/wallpaper/circle.ts)), faint, like a watermark: a thin
@@ -1715,7 +1721,8 @@ over all of it. With the scene off it was 5% with him idle, and nothing with
 him parked. Since then the scene draws the whole screen only every five seconds
 ([plan 26](../plans/26-efficiency.md), E3): its page by itself, in Edge on
 the same GPU, went from 11.9% to 3.3%, and to 0.3% on a monitor he isn't on.
-It hasn't been measured in the app yet.
+It also stops behind a maximised window. Neither has been measured in the app
+yet.
 
 What he holds of the PC's memory, `scripts/memory.ps1` says: the desktop app
 and each of its WebView2 processes, the brain, and Ollama, at the moment you

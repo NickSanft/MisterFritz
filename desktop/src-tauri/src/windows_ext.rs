@@ -52,7 +52,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsWindow, IsWindowVisible, IsZoomed, SetForegroundWindow, SetLayeredWindowAttributes,
     SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, WindowFromPoint, GA_ROOT, GA_ROOTOWNER, GUITHREADINFO,
     GUI_INMENUMODE, GUI_INMOVESIZE, GUI_POPUPMENUMODE, GWL_EXSTYLE, GW_HWNDNEXT, GW_HWNDPREV, HWND_TOPMOST,
-    GW_OWNER, LWA_ALPHA, SM_CXDOUBLECLK, SM_CYDOUBLECLK, STYLESTRUCT, SWP_FRAMECHANGED,
+    GW_OWNER, LWA_ALPHA, LWA_COLORKEY, SM_CXDOUBLECLK, SM_CYDOUBLECLK, STYLESTRUCT, SWP_FRAMECHANGED,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, WA_INACTIVE,
     WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_ACTIVATE, WM_NCDESTROY, WM_STYLECHANGING, GWL_STYLE, WS_DLGFRAME, WS_EX_APPWINDOW,
     WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_THICKFRAME, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
@@ -994,6 +994,18 @@ pub fn covered_at(window: isize, at: (i32, i32), cap: usize) -> bool {
 /// read lazily.
 struct Top(HWND);
 
+impl Top {
+    /// A layered window's alpha and which of its attributes are set
+    /// (`LWA_*`); none for one drawn with UpdateLayeredWindow, which has
+    /// none to tell.
+    fn layer(&self) -> Option<(u8, u32)> {
+        let (mut alpha, mut flags) = (0u8, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
+        // SAFETY: a window handle and out-pointers to locals.
+        unsafe { GetLayeredWindowAttributes(self.0, None, Some(&raw mut alpha), Some(&raw mut flags)) }.ok()?;
+        Some((alpha, flags.0))
+    }
+}
+
 impl crate::visit::Laid for Top {
     fn id(&self) -> isize {
         self.0 .0 as isize
@@ -1016,11 +1028,10 @@ impl crate::visit::Laid for Top {
         Win(self.0).ex()
     }
     fn alpha(&self) -> Option<u8> {
-        let (mut alpha, mut flags) = (0u8, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
-        // SAFETY: a window handle and out-pointers to locals. It fails for
-        // a window drawn with UpdateLayeredWindow, which then counts.
-        unsafe { GetLayeredWindowAttributes(self.0, None, Some(&raw mut alpha), Some(&raw mut flags)) }.ok()?;
-        (flags.0 & LWA_ALPHA.0 != 0).then_some(alpha)
+        self.layer().and_then(|(alpha, flags)| (flags & LWA_ALPHA.0 != 0).then_some(alpha))
+    }
+    fn keyed(&self) -> bool {
+        self.layer().is_some_and(|(_, flags)| flags & LWA_COLORKEY.0 != 0)
     }
     fn frame(&self) -> Option<Bounds> {
         let mut r = RECT::default();
@@ -1074,6 +1085,13 @@ fn windows_from_top() -> impl Iterator<Item = Option<Top>> {
             }
         }
     })
+}
+
+/// Whether one of another app's windows hides all of `work`, a monitor's
+/// work area (`visit::work_hidden`); none when the windows changed under the
+/// look.
+pub fn work_hidden(work: Bounds) -> Option<bool> {
+    crate::visit::work_hidden(windows_from_top(), work, std::process::id(), crate::visit::WALK_CAP)
 }
 
 /// Whether a window covers `card`, for his hop to it: the window in front
@@ -2074,6 +2092,11 @@ mod under_the_mouse {
             }
         });
         let fg = super::foreground_window();
+        for m in crate::workerw::monitors() {
+            time("work_hidden, a monitor", 200, &mut || {
+                std::hint::black_box(super::work_hidden(m.work));
+            });
+        }
         time("the cloak alone", 1_000, &mut || {
             std::hint::black_box(super::Win(super::hwnd(fg)).cloaked());
         });

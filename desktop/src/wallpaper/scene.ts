@@ -6,7 +6,8 @@
  */
 
 /** The shell's word to one study scene: `true` while its monitor is
- * covered (another app's fullscreen window, or the lock screen). */
+ * covered (another app's fullscreen window, a window over all of its work
+ * area, or the lock screen). */
 export const COVERED_EVENT = "wallpaper:covered";
 /** Whether it is covered now, for a page that starts after the last word. */
 export const COVERED_CMD = "wallpaper_covered";
@@ -106,14 +107,14 @@ export class SceneRun {
     if (this.now !== "none") this.paint(this.t, 0);
   }
 
-  /** Something drawn changed out of turn (where Fritz is). While the
-   * monitor is covered, nothing is drawn, but the frame its page keeps is
-   * the one the owner sees the moment the cover goes, so it must be how
-   * things are now (Fritz hidden by the fullscreen app, say): it is drawn
-   * at the cover's coming and at each change under it, or, with the
-   * display off (or no theme yet), once that is back. Otherwise what it
-   * means: the loop will draw it, a still scene is to be drawn again, or
-   * nothing is drawn. */
+  /** Something drawn changed out of turn (where Fritz is, a canvas
+   * cleared). While the monitor is covered, nothing is drawn, but the frame
+   * its page keeps is the one the owner sees the moment the cover goes, so
+   * it must be how things are now (Fritz hidden by the fullscreen app, say):
+   * it is drawn at the cover's coming and at each change the page tells it
+   * of, or, with the display off (or no theme yet), once that is back.
+   * Otherwise what it means: the loop will draw it, a still scene is to be
+   * drawn again, or nothing is drawn. */
   placed(): "covered" | Drawing {
     if (!this.covered) return this.now;
     this.keep();

@@ -235,6 +235,7 @@ None was read from the start, the first one included. Run again after the fix be
    - Two half-screen windows side by side don't count, to begin with.
    - While it is hidden, dragging him no longer draws the scene (today each move draws all of it).
    - The scene can be seen through a see-through taskbar: it holds still there, and doesn't vanish.
+   - _As built: the walk over windows that his hop to a card uses (`visit::work_hidden`), at the shell's 600 ms ticks alone; 0.02 ms a monitor on the owner's PC. Overlays, tools' windows and anything Windows calls see-through are passed over. An invisible maximised window made for the test had just the work area for its frame. Under a cover his circle is put in place once he has stood still for 0.3 s. And a canvas cleared under a cover (a new screen size, a graphics reset) is now drawn again there, or the study would have been blank for a moment as the window went._
 
 ### E4. One model for words and pictures (S; done for Gemma 4)
 
@@ -278,7 +279,7 @@ Each commit has the owner's review, and each slice ends with `ollama_costs.py`, 
 | **E0** ✔ | The two scripts, and the baseline of the models and the desk | — | S | — |
 | **E1** ✔ | The model server capped (the README, the setup script, and a tick in the setup and Settings); the models let go when he stops | high | M | — |
 | **E2** ✔ | The changing words last; a real warm-up | high | M | E1's settings; the owner's say for the model probe |
-| **E3** | The scene in two canvases; still under a maximised window | high | M | the owner's eye |
+| **E3** ✔ | The scene in small canvases over a slow one; still under a maximised window. To be measured in the app | high | M | the owner's eye |
 | **E4** | Gemma's eyes (done); llava out of the start, for other models | low now | S | — |
 | **E5** | Voice, hearing and the second Fritz let go | medium | M | — |
 | **E6** | Energy saver, and nobody there | medium | S | E3 |

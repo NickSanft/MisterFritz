@@ -33,9 +33,10 @@
 //! tauri.conf.json: a declared window would be made at every start, wanted
 //! or not. Lorraine's fullscreen pause, off by default there because hiding
 //! the controller flashes, is a page pause here: a monitor covered by
-//! another app's fullscreen window, or every monitor while the session is
-//! locked, is told so (`wallpaper:covered`) and its page stops drawing;
-//! nothing is hidden, so nothing flashes. The slots take the first four
+//! another app's fullscreen window or, for 1.2 s and more, by a window over
+//! all of its work area (a maximised one), or every monitor while the
+//! session is locked, is told so (`wallpaper:covered`) and its page stops
+//! drawing; nothing is hidden, so nothing flashes. The slots take the first four
 //! monitors in Windows' order, as Lorraine's did, but for the primary,
 //! which always has one ([`slotted`]): the widgets are drawn on it alone.
 //! No gift, buddy, casting or hit-rect code.
@@ -342,6 +343,8 @@ struct Slot {
     failures: u32,
     /// What its page was last told.
     covered: bool,
+    /// Ticks in a row that found its monitor behind a window ([`behind`]).
+    behind: u32,
     /// Where its page was last told Fritz is.
     fritz: Option<Fritz>,
     /// What its page was last told of its monitor.
@@ -362,6 +365,7 @@ impl Slot {
         cooldown: 0,
         failures: 0,
         covered: false,
+        behind: 0,
         fritz: None,
         screen: None,
         waiting_said: false,
@@ -482,7 +486,7 @@ pub fn start(app: AppHandle) {
                 }
                 last_look = Some(now);
                 crate::logs::guard("wallpaper watch", || look(&app, ticked));
-                match rx.recv_timeout(TICK) {
+                match rx.recv_timeout(until_tick(last_tick.map_or(TICK, |at| at.elapsed()))) {
                     Ok(()) | Err(mpsc::RecvTimeoutError::Timeout) => {}
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 }
@@ -491,6 +495,13 @@ pub fn start(app: AppHandle) {
     if let Err(e) = spawned {
         tracing::warn!(error = %e, "couldn't start the study scene's watch; no wallpaper this run");
     }
+}
+
+/// How long to wait for the next tick, `since` the last: the rest of its
+/// 600 ms, however often the watch was poked meanwhile, or a poke just
+/// before a tick would put it off by another. Pure.
+fn until_tick(since: Duration) -> Duration {
+    TICK.saturating_sub(since)
 }
 
 /// Look again now, not at the next tick; once for any number of pokes
@@ -586,7 +597,7 @@ fn look(app: &AppHandle, ticked: bool) {
                 break;
             }
         }
-        tell_covered(app, i, want, locked);
+        tell_covered(app, i, monitors.get(i), locked, ticked);
         tell_fritz(app, i, want.and_then(|g| fritz_on(g.bounds, standing, shown)));
         tell_screen(app, i, monitors.get(i).map(|m| screen_of(m, icons)));
     }
@@ -880,17 +891,41 @@ fn heard(i: usize, gen: u64, moved: bool) {
     }
 }
 
-/// Whether a monitor is covered: every one while the session is locked
-/// (`fullscreen` isn't asked then), else when another app's fullscreen
-/// window is over it.
-pub fn covered_now(locked: bool, fullscreen: impl FnOnce() -> bool) -> bool {
-    locked || fullscreen()
+/// Whether a monitor is covered: every one while the session is locked,
+/// else when another app's fullscreen window is over it, or when all of its
+/// work area is `behind` a window. Each is asked only when those before it
+/// say no.
+pub fn covered_now(locked: bool, fullscreen: impl FnOnce() -> bool, behind: impl FnOnce() -> bool) -> bool {
+    locked || fullscreen() || behind()
+}
+
+/// Ticks in a row that must find a window over all of a monitor's work area
+/// before its scene stops: 1.2 s, so one opened and closed again, or on its
+/// way somewhere, stops nothing. One look that finds none is enough to draw
+/// again.
+const BEHIND: u32 = 2;
+
+/// Whether a scene is behind a window, `ticks` in a row having found one
+/// there and `now` being this look's word: none between two ticks, and where
+/// the windows changed under it, which leaves things as they were. Pure but
+/// for the count.
+fn behind(ticks: &mut u32, now: Option<bool>) -> bool {
+    match now {
+        Some(true) => *ticks = ticks.saturating_add(1).min(BEHIND),
+        Some(false) => *ticks = 0,
+        None => {}
+    }
+    *ticks >= BEHIND
 }
 
 /// Whether a homed slot's monitor is covered now, told to its page when
 /// that changes: every monitor while the session is locked, else one with
-/// another app's fullscreen window at its centre.
-fn tell_covered(app: &AppHandle, i: usize, want: Option<Geometry>, locked: bool) {
+/// another app's fullscreen window at its centre, or a window over all of
+/// its work area. That last stops only the scene, which nobody can see
+/// there: Fritz himself steps aside for a fullscreen window and the lock
+/// alone (cover.rs), so he may well stand on the window. It is looked for at
+/// the ticks only: he may be dragged about over it meanwhile.
+fn tell_covered(app: &AppHandle, i: usize, on: Option<&workerw::Monitor>, locked: bool, ticked: bool) {
     let (label, was) = {
         let all = slots();
         let s = &all[i];
@@ -899,7 +934,14 @@ fn tell_covered(app: &AppHandle, i: usize, want: Option<Geometry>, locked: bool)
             _ => return,
         }
     };
-    let now = covered_now(locked, || want.is_some_and(|g| crate::windows_ext::fullscreen_over(g.bounds)));
+    let now = covered_now(
+        locked,
+        || on.is_some_and(|m| crate::windows_ext::fullscreen_over(m.bounds)),
+        || {
+            let found = on.filter(|_| ticked).and_then(|m| crate::windows_ext::work_hidden(m.work));
+            behind(&mut slots()[i].behind, found)
+        },
+    );
     if now == was {
         return;
     }
@@ -979,15 +1021,37 @@ pub fn primary_scene() -> Option<(String, (i32, i32))> {
     Some((label, (at.left, at.top)))
 }
 
+/// A card on the page `label` has just been seen with no window over it: so
+/// what covered its monitor at the watch's last look has gone since, and its
+/// page is told now. At the next tick would be too late for the ring about to
+/// be sent: a covered page passes one over, as nobody could see it.
+fn in_sight(app: &AppHandle, label: &str) {
+    let was = uncover(&mut *slots(), label);
+    if was {
+        let _ = app.emit_to(label, COVERED_EVENT, false);
+    }
+}
+
+/// Note that the monitor of the window `label` isn't covered; whether its
+/// page was told it is. Pure but for the slot.
+fn uncover(slots: &mut [Slot], label: &str) -> bool {
+    slots.iter_mut().find(|s| s.label.as_deref() == Some(label)).is_some_and(|s| {
+        s.behind = 0;
+        std::mem::take(&mut s.covered)
+    })
+}
+
 /// Flare the ring on the page `label`, the one the card was found on, for
 /// his window at `at` on `monitor`, the primary. A page since gone hears
 /// nothing.
 pub fn portal(app: &AppHandle, label: &str, monitor: Bounds, at: Bounds) {
+    in_sight(app, label);
     let _ = app.emit_to(label, PORTAL_EVENT, portal_on(monitor, at));
 }
 
 /// Ring the card at `card` on the page `label`, the primary monitor's.
 pub fn spotlight(app: &AppHandle, label: &str, primary: crate::workerw::Monitor, card: Bounds) {
+    in_sight(app, label);
     let scale = f64::from(primary.dpi.max(1)) / 96.0;
     let _ = app.emit_to(label, SPOTLIGHT_EVENT, spotlight_on(primary.bounds, card, scale));
 }
@@ -1346,9 +1410,77 @@ mod tests {
 
     #[test]
     fn the_lock_screen_covers_every_monitor() {
-        assert!(covered_now(true, || panic!("not asked while locked")));
-        assert!(covered_now(false, || true));
-        assert!(!covered_now(false, || false));
+        assert!(covered_now(true, || panic!("not asked while locked"), || panic!("nor this")));
+        assert!(covered_now(false, || true, || panic!("not asked under a fullscreen window")));
+        assert!(covered_now(false, || false, || true));
+        assert!(!covered_now(false, || false, || false));
+    }
+
+    #[test]
+    fn a_window_over_the_work_area_stops_the_scene_at_the_second_tick_and_one_look_without_starts_it() {
+        let mut n = 0;
+        assert!(!behind(&mut n, None), "nothing said yet");
+        assert!(!behind(&mut n, Some(true)));
+        // Any number of looks between two ticks count for nothing.
+        for _ in 0..20 {
+            assert!(!behind(&mut n, None));
+        }
+        assert!(behind(&mut n, Some(true)));
+        assert!(behind(&mut n, None), "and it stays so");
+        for _ in 0..50 {
+            assert!(behind(&mut n, Some(true)));
+        }
+        assert!(!behind(&mut n, Some(false)), "at once");
+        assert!(!behind(&mut n, Some(true)), "and two again");
+        assert!(!behind(&mut n, Some(false)));
+        assert!(!behind(&mut n, Some(true)), "in a row");
+        assert!(behind(&mut n, Some(true)));
+    }
+
+    /// The card's own test has just found no window over it, so the page
+    /// is told before the ring is sent, not at the next tick.
+    #[test]
+    fn a_ring_finds_its_page_uncovered() {
+        let page = |n: u64, covered| Slot { label: Some(label(0, n)), homed: true, covered, behind: BEHIND, ..Slot::EMPTY };
+        let mut all = [page(1, true), page(2, true), page(3, false)];
+        assert!(uncover(&mut all, &label(0, 2)), "it was told so");
+        assert!(!all[1].covered && all[1].behind == 0, "and two ticks are needed again");
+        assert!(all[0].covered && all[0].behind == BEHIND, "no other page's");
+        assert!(!uncover(&mut all, &label(0, 2)), "told once");
+        assert!(!uncover(&mut all, &label(0, 3)));
+        assert!(!uncover(&mut all, "wallpaper-9-9"));
+        let src = include_str!("wallpaper.rs").replace("\r\n", "\n");
+        assert!(src.contains("    if was {\n        let _ = app.emit_to(label, COVERED_EVENT, false);\n    }\n}\n"), "and it is told");
+        for (name, event) in [("pub fn portal(", "PORTAL_EVENT"), ("pub fn spotlight(", "SPOTLIGHT_EVENT")] {
+            let at = src.find(name).unwrap();
+            let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+            assert!(body.find("in_sight(app, label);").unwrap() < body.find(event).unwrap(), "{body}");
+        }
+    }
+
+    #[test]
+    fn the_ticks_keep_their_time_however_often_the_watch_is_poked() {
+        assert_eq!(until_tick(Duration::ZERO), TICK);
+        assert_eq!(until_tick(Duration::from_millis(590)), Duration::from_millis(10));
+        assert_eq!(until_tick(TICK), Duration::ZERO);
+        assert_eq!(until_tick(Duration::from_secs(9)), Duration::ZERO);
+        let all = include_str!("wallpaper.rs").replace("\r\n", "\n");
+        let src = &all[..all.find("#[cfg(test)]").unwrap()];
+        assert!(src.contains("rx.recv_timeout(until_tick(last_tick.map_or(TICK, |at| at.elapsed())))"));
+    }
+
+    #[test]
+    fn a_window_over_the_work_area_is_looked_for_at_the_ticks_by_the_scene_alone() {
+        let all = include_str!("wallpaper.rs").replace("\r\n", "\n");
+        let src = &all[..all.find("#[cfg(test)]").unwrap()];
+        let at = src.find("fn tell_covered(").unwrap();
+        let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+        assert!(body.contains("on.filter(|_| ticked).and_then(|m| crate::windows_ext::work_hidden(m.work))"), "{body}");
+        assert!(body.contains("fullscreen_over(m.bounds)"));
+        // Fritz never steps aside for one.
+        for file in [include_str!("cover.rs"), include_str!("overlay_windows.rs")] {
+            assert!(!file.contains("work_hidden"));
+        }
     }
 
     #[test]
@@ -1405,7 +1537,7 @@ mod tests {
     #[test]
     fn a_slot_taken_down_moves_its_count_on() {
         let mut s =
-            Slot { gen: 4, label: Some("x".into()), host: 9, homed: true, covered: true, failures: 2, ..Slot::EMPTY };
+            Slot { gen: 4, label: Some("x".into()), host: 9, homed: true, covered: true, behind: 2, failures: 2, ..Slot::EMPTY };
         s.fritz = Some(Fritz { x: 0, y: 0, size: 1, shown: true });
         s.screen = Some(Screen { primary: true, work: Area { x: 0, y: 0, width: 1, height: 1 }, icons: 0 });
         s.clear();
@@ -1413,7 +1545,7 @@ mod tests {
         assert_eq!(s.gen, 5, "a homing for what was taken down is ignored");
         assert_eq!(s.fritz, None, "a new page is told afresh");
         assert_eq!(s.failures, 2, "how its builds have gone is kept");
-        assert!(s.label.is_none() && s.host == 0 && !s.homed && !s.covered);
+        assert!(s.label.is_none() && s.host == 0 && !s.homed && !s.covered && s.behind == 0);
     }
 
     #[test]

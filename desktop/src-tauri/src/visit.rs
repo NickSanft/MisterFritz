@@ -3,12 +3,13 @@
 //! and `plan`, which asks them in turn. The shell plans before it steps
 //! the ask (`avatar_visit`); the walk over the real windows is
 //! `windows_ext::card_cover`. The tour's panel is placed clear of him and
-//! of the cards by `panel_spot` (plan 20, T3).
+//! of the cards by `panel_spot` (plan 20, T3). The same walk says whether a
+//! window hides a monitor's desktop, for the study scene (`work_hidden`).
 
 use serde::{Deserialize, Serialize};
 
 use crate::overlay_machine::Side;
-use crate::windows_ext::{intersects, passes_clicks, Bounds};
+use crate::windows_ext::{covers, intersects, is_shell_class, passes_clicks, Bounds};
 use crate::workerw::Monitor;
 
 /// How far he stands from the card, in pixels at 100%.
@@ -133,6 +134,8 @@ pub trait Laid {
     fn ex(&self) -> u32;
     /// Its alpha, for a layered window with one set; none for any other.
     fn alpha(&self) -> Option<u8>;
+    /// Whether one of its colours is see-through (a layered window's key).
+    fn keyed(&self) -> bool;
     /// Its frame as drawn (DWM's extended frame bounds, without the
     /// invisible border `GetWindowRect` adds), in physical pixels.
     fn frame(&self) -> Option<Bounds>;
@@ -250,6 +253,55 @@ pub fn front_covers<W: Laid>(front: Option<W>, card: Bounds, ours: isize, work: 
     }
 }
 
+/// Click-through to a layered window's owner, a tool's window, and one that
+/// never takes the keyboard: the marks of an overlay.
+const OVERLAY: u32 = 0x0000_0020 | 0x0000_0080 | 0x0800_0000;
+
+/// Whether one window hides all of `work`, a monitor's work area, from
+/// whoever looks: the study scene behind it needn't move then (plan 26, E3).
+/// `from_top` is the top-level windows from the top of the z-order down, as
+/// for `card_covered`, and `ours` this app's process.
+///
+/// The walk ends at the desktop, as his hop's does. Passed over are this
+/// app's own windows, those not visible, minimised or cloaked, the shell's,
+/// an overlay's, and a layered one unless it says it is solid all over; what
+/// else can be seen through can't be told from here, and the scene behind
+/// one stands still, no more. Two windows side by side hide it as well and
+/// don't count. None where the walk lost its place: no news. Pure.
+pub fn work_hidden<W: Laid>(from_top: impl Iterator<Item = Option<W>>, work: Bounds, ours: u32, cap: usize) -> Option<bool> {
+    if work.width() <= 0 || work.height() <= 0 {
+        return Some(false);
+    }
+    for w in from_top.take(cap) {
+        let w = w?;
+        // Most windows there are aren't shown: asked first.
+        if !w.visible() || w.minimised() {
+            continue;
+        }
+        let class = w.class();
+        if is_desktop(&w, &class) {
+            return Some(false);
+        }
+        let ex = w.ex();
+        let solid = ex & OVERLAY == 0 && (ex & LAYERED == 0 || (w.alpha() == Some(u8::MAX) && !w.keyed()));
+        if solid
+            && !is_shell_class(&class)
+            && w.pid() != ours
+            && !w.cloaked()
+            && w.frame().is_some_and(|f| covers(f, work))
+        {
+            return Some(true);
+        }
+    }
+    Some(false)
+}
+
+/// Whether `w`, of `class`, is the desktop: all below it is wallpaper, or
+/// hidden behind it.
+fn is_desktop<W: Laid>(w: &W, class: &str) -> bool {
+    class == "Progman" || (class == "WorkerW" && w.holds_icons())
+}
+
 /// The card clipped to `work` and drawn `INSET` in from its edges: what a
 /// window's frame must meet to cover it.
 fn inner(card: Bounds, work: Bounds, scale: f64) -> Bounds {
@@ -281,7 +333,7 @@ fn look<W: Laid>(w: &W, inner: Bounds, ours: isize) -> Seen {
         return Seen::Passes;
     }
     let class = w.class();
-    if class == "Progman" || (class == "WorkerW" && w.holds_icons()) {
+    if is_desktop(w, &class) {
         return Seen::Desktop;
     }
     if desktop_layer(&class) || !w.visible() || w.minimised() || w.cloaked() {
@@ -664,6 +716,7 @@ mod tests {
         cloaked: bool,
         ex: u32,
         alpha: Option<u8>,
+        keyed: bool,
         frame: Option<Bounds>,
         pid: u32,
         icons: bool,
@@ -680,6 +733,7 @@ mod tests {
                 cloaked: false,
                 ex: 0,
                 alpha: None,
+                keyed: false,
                 frame: Some(frame),
                 pid: 4242,
                 icons: false,
@@ -709,6 +763,9 @@ mod tests {
         }
         fn alpha(&self) -> Option<u8> {
             self.alpha
+        }
+        fn keyed(&self) -> bool {
+            self.keyed
         }
         fn frame(&self) -> Option<Bounds> {
             self.reads.set(self.reads.get() + 1);
@@ -846,6 +903,90 @@ mod tests {
         let reads = hidden.reads.clone();
         assert_eq!(covered(&[hidden, Fake::new("WorkerW", b(0, 0, 1, 1)), Fake { cloaked: true, ..over() }]), Ok(()));
         assert_eq!(reads.get(), 0);
+    }
+
+    const US: u32 = 77;
+
+    /// `windows` from the top, then the desktop, over WORK.
+    fn hidden(windows: &[Fake]) -> Option<bool> {
+        work_hidden(windows.iter().cloned().chain([desktop()]).map(Some), WORK, US, WALK_CAP)
+    }
+
+    fn maximised() -> Fake {
+        Fake::new("Notepad", WORK)
+    }
+
+    #[test]
+    fn one_solid_window_over_the_work_area_hides_the_desktop() {
+        assert_eq!(hidden(&[]), Some(false), "no windows but the desktop");
+        assert_eq!(hidden(&[maximised()]), Some(true));
+        // Past its edges too, as a maximised window's own rectangle is.
+        assert_eq!(hidden(&[Fake::new("Notepad", b(-8, -8, 1928, 1040))]), Some(true));
+        // A pixel short at any side, it can be seen past.
+        for short in [b(1, 0, 1920, 1032), b(0, 1, 1920, 1032), b(0, 0, 1919, 1032), b(0, 0, 1920, 1031)] {
+            assert_eq!(hidden(&[Fake::new("Notepad", short)]), Some(false), "{short:?}");
+        }
+        // Side by side they hide it as well, and don't count.
+        let halves = [Fake::new("Notepad", b(0, 0, 960, 1032)), Fake::new("Notepad", b(960, 0, 1920, 1032))];
+        assert_eq!(hidden(&halves), Some(false));
+        // Smaller ones over it change nothing, nor do any that don't count.
+        assert_eq!(hidden(&[over(), Fake { visible: false, ..maximised() }, maximised()]), Some(true));
+        // Under the desktop (Show desktop raises it), it hides nothing.
+        assert_eq!(hidden(&[desktop(), maximised()]), Some(false));
+        let icons = Fake { icons: true, ..Fake::new("WorkerW", b(0, 0, 1920, 1080)) };
+        assert_eq!(hidden(&[icons, maximised()]), Some(false));
+        assert_eq!(hidden(&[Fake::new("WorkerW", b(0, 0, 1920, 1080)), maximised()]), Some(true), "not the icons'");
+        // A layered one that is solid all the same.
+        assert_eq!(hidden(&[Fake { ex: LAYERED, alpha: Some(255), ..maximised() }]), Some(true));
+        assert_eq!(hidden(&[Fake { ex: 0x8, ..maximised() }]), Some(true), "one kept on top");
+    }
+
+    #[test]
+    fn nothing_that_can_be_seen_through_hides_the_desktop() {
+        for w in [
+            Fake { pid: US, ..maximised() },
+            Fake { visible: false, ..maximised() },
+            Fake { minimised: true, ..maximised() },
+            Fake { cloaked: true, ..maximised() },
+            Fake { ex: 0x20 | LAYERED, alpha: Some(255), ..maximised() },
+            Fake { ex: 0x20, ..maximised() },
+            Fake { ex: 0x80, ..maximised() },
+            Fake { ex: 0x0800_0000, ..maximised() },
+            Fake { ex: LAYERED, alpha: Some(254), ..maximised() },
+            Fake { ex: LAYERED, alpha: Some(0), ..maximised() },
+            Fake { ex: LAYERED, alpha: None, ..maximised() },
+            Fake { ex: LAYERED, alpha: Some(255), keyed: true, ..maximised() },
+            Fake { frame: None, ..maximised() },
+            Fake::new("SHELLDLL_DefView", b(0, 0, 1920, 1080)),
+            Fake::new("Shell_TrayWnd", b(0, 0, 1920, 1080)),
+            Fake::new("Windows.UI.Core.CoreWindow", b(0, 0, 1920, 1080)),
+        ] {
+            assert_eq!(hidden(std::slice::from_ref(&w)), Some(false), "{} {:x} {:?}", w.class, w.ex, w.alpha);
+            // Nor does it keep the walk from a solid one under it.
+            assert_eq!(hidden(&[w.clone(), maximised()]), Some(true), "{} {:x} {:?}", w.class, w.ex, w.alpha);
+        }
+    }
+
+    #[test]
+    fn a_walk_that_loses_its_place_says_nothing_of_the_desktop() {
+        let at = |w: Vec<Option<Fake>>, cap| work_hidden(w.into_iter(), WORK, US, cap);
+        assert_eq!(at(vec![Some(over()), None], WALK_CAP), None);
+        // Found before that, it is news.
+        assert_eq!(at(vec![Some(maximised()), None], WALK_CAP), Some(true));
+        // More windows than it reads, or no desktop at the end: drawn.
+        assert_eq!(at(vec![Some(over()), Some(maximised())], 1), Some(false));
+        assert_eq!(at(vec![Some(over())], WALK_CAP), Some(false));
+        // No work area to speak of.
+        let none = work_hidden([Some(maximised())].into_iter(), b(5, 5, 5, 5), US, WALK_CAP);
+        assert_eq!(none, Some(false));
+    }
+
+    #[test]
+    fn windows_not_shown_are_asked_nothing_more() {
+        let w = Fake { visible: false, ..maximised() };
+        let reads = w.reads.clone();
+        assert_eq!(hidden(&[w, Fake { ex: 0x80, reads: reads.clone(), ..maximised() }]), Some(false));
+        assert_eq!(reads.get(), 0, "its frame is DWM's to say");
     }
 
     /// The screen as a test lays it out, noting what `plan` reads of it.

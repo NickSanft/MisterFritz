@@ -240,11 +240,28 @@ describe("when the study scene draws", () => {
   });
 
   it("is told by the page whenever his place comes", () => {
-    const main = readFileSync(path.join(here, "main.ts"), "utf8");
+    const main = readFileSync(path.join(here, "main.ts"), "utf8").replace(/\r\n/g, "\n");
     const at = main.indexOf("me.listen<unknown>(FRITZ_EVENT");
     const body = main.slice(at, main.indexOf("});", at));
-    expect(body).toContain("const now = run.placed();");
-    expect(body).toContain("if (covered) snapNext = true;");
+    // Under a cover, only once he has stayed put: he can be dragged about on
+    // a maximised window, and each move would draw what nobody sees.
+    expect(body).toContain("if (covered) {\n      keepSoon();\n      return;\n    }\n    const now = run.placed();");
+    expect(body.indexOf("follow.set(place);")).toBeLessThan(body.indexOf("keepSoon();"));
+    const soon = main.slice(main.indexOf("function keepSoon(): void {"), main.indexOf("}, SETTLED_MS);"));
+    for (const step of ["if (settling !== null) clearTimeout(settling);", "settling = null;", "if (!covered) return;", "snapNext = true;", "run.placed();"]) {
+      expect(soon, step).toContain(step);
+    }
+    expect(soon.indexOf("if (!covered) return;")).toBeLessThan(soon.indexOf("run.placed();"));
+    expect(main).toContain("const SETTLED_MS = 300;");
+    // A thread gone stale, a card moved or a node gone, likewise: he stands
+    // in the open on a maximised window, so his circle is there to be seen
+    // the moment it goes.
+    expect(main).toContain("function redrawSoon(): void {\n  if (covered) {\n    keepSoon();\n    return;\n  }\n");
+    expect(main).toContain("staleTimer = setTimeout(redrawSoon, delayOf(left + 50));");
+    // And what a page that starts under one asks for.
+    expect(main).toContain("  if (place !== undefined) {\n    follow.set(place);\n    drawAgain();\n  }");
+    expect(main).toContain("  if (screen !== undefined) widgets.setScreen(screen);\n  drawAgain();");
+    expect(main.match(/run\.redraw\(\)/g), "only where nothing is covered").toHaveLength(2);
     const cover = main.slice(main.indexOf("me.listen<unknown>(COVERED_EVENT"));
     expect(cover.slice(0, cover.indexOf("});"))).toContain("if (covered !== e.payload) snapNext = true;");
   });

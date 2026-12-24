@@ -185,7 +185,7 @@ describe("the scene's frame", () => {
   it("draws the light again after anything that clears it or changes its colours", () => {
     const fit = part("function fit(): void {", "/** A move to a monitor");
     expect(fit.indexOf("repaint.reset();")).toBeGreaterThan(fit.indexOf("canvas.height = "));
-    expect(fit.indexOf("repaint.reset();")).toBeLessThan(fit.indexOf("run.redraw();"));
+    expect(fit.indexOf("repaint.reset();")).toBeLessThan(fit.indexOf("drawAgain();"));
     const theme = part("await watchTheme(", "let displayEvents");
     expect(theme.indexOf("repaint.reset();")).toBeGreaterThan(theme.indexOf("grainOn = "));
     expect(theme.indexOf("repaint.reset();")).toBeLessThan(theme.indexOf("run.setTheme("));
@@ -198,6 +198,9 @@ describe("the scene's frame", () => {
     expect(main).toContain('  canvas.addEventListener("contextrestored", () => {\n    lost = false;\n    fit();\n  });');
     expect(main).toContain("for (const [small, on] of [[circleCanvas, circle], [ringCanvas, flare]] as const) {");
     expect(main).toContain('small.addEventListener("contextlost", () => on.setLost(true));');
-    expect(main).toContain('small.addEventListener("contextrestored", () => {\n      on.setLost(false);\n      run.redraw();\n    });');
+    expect(main).toContain('small.addEventListener("contextrestored", () => {\n      on.setLost(false);\n      drawAgain();\n    });');
+    // Under a cover as well (a maximised window, mostly): the page keeps
+    // that frame for the moment the cover goes.
+    expect(main).toContain('function drawAgain(): void {\n  if (run.placed() !== "covered") run.redraw();\n}');
   });
 });
