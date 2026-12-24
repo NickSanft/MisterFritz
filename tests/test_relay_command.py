@@ -37,10 +37,7 @@ class RelayTestCase(TellTestCase):
     """The recipient (555…) acting on relays from the sender (111…)."""
 
     def recipient(self, user_id=RECIPIENT_SNOWFLAKE):
-        interaction = _fake_interaction("bob", user_id=user_id)
-        # Post-defer state, as the real InteractionResponse reports it.
-        interaction.response.is_done = MagicMock(return_value=True)
-        return interaction
+        return _fake_interaction("bob", user_id=user_id)
 
     async def run_cmd(self, name, interaction=None, **kw):
         interaction = interaction or self.recipient()
@@ -48,11 +45,11 @@ class RelayTestCase(TellTestCase):
         return interaction
 
     def answer(self, interaction) -> str:
-        """Deferred ephemerally first, then exactly one ephemeral followup."""
+        """Deferred ephemerally first, then exactly one ephemeral answer."""
         interaction.response.defer.assert_awaited_once_with(ephemeral=True, thinking=True)
         interaction.response.send_message.assert_not_awaited()
-        interaction.followup.send.assert_awaited_once()
-        call = interaction.followup.send.await_args
+        interaction.said.assert_awaited_once()
+        call = interaction.said.await_args
         self.assertIs(call.kwargs.get("ephemeral"), True, "a /relay reply was not ephemeral")
         return call.args[0] if call.args else call.kwargs["content"]
 
@@ -82,7 +79,7 @@ class TestBlock(RelayTestCase):
         text = self.answer(interaction)
         self.assertIn("will not be told", text)
         self.assertIn("Mal", text)                          # as they were shown
-        self.assert_no_mentions(interaction.followup.send.await_args.kwargs["allowed_mentions"])
+        self.assert_no_mentions(interaction.said.await_args.kwargs["allowed_mentions"])
 
     async def test_block_by_a_pasted_mention_or_id(self):
         for text in (f"<@{STRANGER_SNOWFLAKE}>", f"<@!{STRANGER_SNOWFLAKE}>",
@@ -309,7 +306,7 @@ class TestStatus(RelayTestCase):
         text = self.answer(interaction)
         self.assertIn("**everyone**", text)
         self.assertIn(f"<@{STRANGER_SNOWFLAKE}>", text)
-        self.assert_no_mentions(interaction.followup.send.await_args.kwargs["allowed_mentions"])
+        self.assert_no_mentions(interaction.said.await_args.kwargs["allowed_mentions"])
 
     async def test_blocking_an_id_never_reveals_the_name_fritz_knows_it_by(self):
         """/relay block takes any ID. Answering with the recorded display name
@@ -345,8 +342,8 @@ class TestForgetBlocks(RelayTestCase):
 
     async def open_view(self):
         interaction = await self.run_cmd("relay_forget_blocks")
-        interaction.followup.send.assert_awaited_once()
-        kwargs = interaction.followup.send.await_args.kwargs
+        interaction.said.assert_awaited_once()
+        kwargs = interaction.said.await_args.kwargs
         self.assertIs(kwargs.get("ephemeral"), True)
         return interaction, kwargs["view"]
 
@@ -405,7 +402,7 @@ class TestForgetBlocks(RelayTestCase):
     async def test_it_warns_that_it_re_arms_people(self):
         await self.run_cmd("relay_block", who=STRANGER)
         interaction, _ = await self.open_view()
-        self.assertIn("bothering you", interaction.followup.send.await_args.args[0])
+        self.assertIn("bothering you", interaction.said.await_args.args[0])
 
     async def test_keep_them_removes_nothing(self):
         await self.run_cmd("relay_block", who=STRANGER)
@@ -425,7 +422,6 @@ class TestForgetBlocks(RelayTestCase):
         stopped working, with nothing on screen to say so."""
         await self.run_cmd("relay_block", who=STRANGER)
         interaction, view = await self.open_view()
-        interaction.edit_original_response = AsyncMock()
         await view.on_timeout()
         kwargs = interaction.edit_original_response.await_args.kwargs
         self.assertIsNone(kwargs["view"])
@@ -650,19 +646,13 @@ class TestContextMenuErrors(RelayTestCase):
         menu = bot.tree.get_command("Block this sender", type=discord.AppCommandType.message)
         interaction = _fake_interaction("bob", user_id=RECIPIENT_SNOWFLAKE)
         interaction.command = menu
-        answered = {"done": False}
-
-        async def answer(*a, **kw):
-            answered["done"] = True
-        interaction.response.is_done = MagicMock(side_effect=lambda: answered["done"])
-        interaction.response.send_message = AsyncMock(side_effect=answer)
         err = discord.app_commands.CommandInvokeError(menu, RuntimeError("x"))
         # app_commands/tree.py, the context-menu branch of _call, in order:
         if menu.on_error is not None:
             await menu.on_error(interaction, err)
         await bot.tree.on_error(interaction, err)
         self.assertEqual(interaction.response.send_message.await_count
-                         + interaction.followup.send.await_count, 1)
+                         + interaction.said.await_count, 1)
 
 
 class TestShape(RelayTestCase):

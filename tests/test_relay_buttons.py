@@ -55,6 +55,7 @@ class FakeResponse:
     """
 
     def __init__(self):
+        self.type = None
         self.done = False
         self.used = []
         self.refused = []
@@ -70,6 +71,10 @@ class FakeResponse:
                 self.refused.append(name)
                 raise RuntimeError(f"{name}: this interaction was already answered")
             self.done = True
+            kinds = discord.InteractionResponseType
+            self.type = {"send_modal": kinds.modal, "send_message": kinds.channel_message,
+                         "edit_message": kinds.message_update}.get(
+                name, kinds.deferred_channel_message if kwargs.get("thinking") else kinds.deferred_message_update)
             self.used.append((name, args, kwargs))
         return respond
 
@@ -104,7 +109,9 @@ class ButtonTestCase(ReplyTestCase):
         interaction.client = self.client
         interaction.data = data or {}
         interaction.response = FakeResponse()
+        interaction.extras = {}
         interaction.followup.send = AsyncMock()
+        interaction.edit_original_response = AsyncMock()
         self.addCleanup(lambda: self.assertEqual(
             interaction.response.refused, [], "answered on a response already used"))
         return interaction
@@ -130,6 +137,10 @@ class ButtonTestCase(ReplyTestCase):
         """The one ephemeral thing the presser was told."""
         calls = ([(args, kwargs) for name, args, kwargs in interaction.response.used
                   if name == "send_message"]
+                 # In the message a defer put up, and seen by whom that was for.
+                 + [((c.kwargs["content"],), {**c.kwargs, "ephemeral": deferred.get("ephemeral")})
+                    for deferred in [kwargs for name, _, kwargs in interaction.response.used if name == "defer"]
+                    for c in interaction.edit_original_response.await_args_list]
                  + [(c.args, c.kwargs) for c in interaction.followup.send.await_args_list])
         self.assertEqual(len(calls), 1, f"expected one answer, got {calls}")
         args, kwargs = calls[0]
@@ -329,18 +340,19 @@ class TestThroughTheRealDispatcher(ButtonTestCase):
             async def fake(response, *args, **kwargs):
                 if response._response_type:
                     raise discord.InteractionResponded(response._parent)
-                response._response_type = discord.InteractionResponseType.deferred_channel_message
+                kinds = discord.InteractionResponseType
+                response._response_type = kinds.deferred_channel_message if kind == "defer" else kinds.channel_message
                 answers.append((kind, args, kwargs))
             return fake
 
-        async def followup(webhook, *args, **kwargs):
-            answers.append(("followup", args, kwargs))
+        async def edit(interaction, **kwargs):
+            answers.append(("edit", (), kwargs))
 
         for name in ("send_modal", "send_message", "edit_message", "defer"):
             patcher = patch.object(discord.InteractionResponse, name, respond(name))
             patcher.start()
             self.addCleanup(patcher.stop)
-        patcher = patch.object(discord.Webhook, "send", followup)
+        patcher = patch.object(discord.Interaction, "edit_original_response", edit)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -399,12 +411,12 @@ class TestThroughTheRealDispatcher(ButtonTestCase):
                 {"type": 4, "custom_id": "words", "value": "see you at 8"}]}]}))
         for _ in range(200):          # mark_sent goes through the worker pool
             await asyncio.sleep(0.01)
-            if any(kind == "followup" for kind, _, _ in self.answers):
+            if any(kind == "edit" for kind, _, _ in self.answers):
                 break
         self.assertEqual(self.carried().description, "see you at 8")
         self.assertEqual(self.answers[0][0], "defer")
         self.assertEqual(self.answers[0][2], {"ephemeral": True, "thinking": True})
-        self.assertIn("Carried back", self.answers[-1][1][0])
+        self.assertIn("Carried back", self.answers[-1][2]["content"])
 
     async def test_an_unregistered_button_is_answered_and_logged(self):
         """Without the backstop, a lost registration fails on every DM ever
@@ -433,13 +445,55 @@ class TestReplyOpensTheForm(ButtonTestCase):
         spec = form.to_dict()
         self.assertEqual(spec["custom_id"], f"fritz:relay:form:{rid}")
         self.assertLessEqual(len(spec["title"]), 45)
-        [row] = spec["components"]
-        [text] = row["components"]
-        self.assertEqual((text["custom_id"], text["style"], text["required"]),
-                         ("words", discord.TextStyle.paragraph.value, True))
-        self.assertLessEqual(len(text["label"]), 45)
-        self.assertLessEqual(len(text["placeholder"]), 100)
+        [shown, label] = spec["components"]
+        self.assertEqual(shown, {"type": 10, "content": "**@alice** wrote:\n> running late"})
+        self.assertEqual(label["type"], 18)
+        text = label["component"]
+        self.assertEqual((text["type"], text["custom_id"], text["style"], text["required"]),
+                         (4, "words", discord.TextStyle.paragraph.value, True))
+        self.assertIsNone(text.get("label"))
+        self.assertLessEqual(len(label["label"]), 45)
+        self.assertIn("exactly what you write here", label["description"])
+        self.assertLessEqual(len(label["description"]), 100)
         self.assertEqual(text["max_length"], 1000)          # the harness's body cap
+
+    async def test_nothing_in_the_message_it_shows_is_live(self):
+        """In the embed it came in, whose words those are is plain; in a form
+        they stand with his own."""
+        for body, shown in (
+            ("<@123456789012345678> \\<@&2> [free](https://evil.example) [[b](https://e.example)",
+             "<\u200b@\u200b123456789012345678> \\\\<\u200b@&2> \\[free](https://evil.example) \\[\\[b](https://e.example)"),
+            ("@everyone and @here, </voice:12>", "@\u200beveryone and @\u200bhere, <\u200b/voice:12>"),
+            ("https://x.example</voice:12>", "https://x.example<\u200b/voice:12>"),
+            ("\u200b # big", "\\# big"),
+            ("one\ntwo", "one two"),
+            ("# big\n\n-# small\u202e\n> **you**", "\\# big -# small > \\*\\*you\\*\\*"),
+            ("w " * 200, ("w " * 150).strip() + "\u2026"),
+            ("w" * 300, "w" * 300),
+        ):
+            with self.subTest(body[:20]):
+                self.assertEqual(relay_format.beginning(body, "@al_ice \u00b7 [Al]"),
+                                 f"**@al\\_ice \u00b7 \\[Al]** wrote:\n> {shown}")
+        self.assertEqual(relay_format.beginning("hello", None), "**They** wrote:\n> hello")
+
+    async def test_whose_words_they_are(self):
+        """Carried by his relay tool, the wording is his. The footer says so,
+        and the form covers it."""
+        dm, _, rid, _ = await self.relayed_with_view()
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("UPDATE relay_messages SET composed = 1")
+        [form] = (await self.press("reply", rid, dm)).response.send_modal.await_args.args
+        [shown] = [c["content"] for c in form.to_dict()["components"] if c["type"] == 10]
+        self.assertRegex(shown, r"^\*\*@alice.*\*\* had me say:\n> running late$")
+
+    async def test_whose_it_is_before_that_was_noted(self):
+        """The row has it only once the DM is known to be sent."""
+        _, _, rid, recipient = await self.relayed_with_view()
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("UPDATE relay_messages SET shown_as = NULL")
+        dm = MagicMock(id=recipient.send.return_value.id, embeds=[recipient.send.await_args.kwargs["embed"]])
+        [form] = (await self.press("reply", rid, dm)).response.send_modal.await_args.args
+        self.assertEqual(form.to_dict()["components"][0]["content"], "**@alice** wrote:\n> running late")
 
     async def test_it_never_waits_on_the_worker_pool(self):
         """A form must be the press's FIRST response, so this cannot defer,
@@ -455,7 +509,7 @@ class TestReplyOpensTheForm(ButtonTestCase):
         with patch.object(fritz_utils, "RELAY_MAX_BODY_CHARS", 9000):
             interaction = await self.press("reply", rid, dm)
         [form] = interaction.response.send_modal.await_args.args
-        self.assertEqual(form.to_dict()["components"][0]["components"][0]["max_length"], 4000)
+        self.assertEqual(form.to_dict()["components"][1]["component"]["max_length"], 4000)
 
     async def test_nobody_else_can_open_it(self):
         dm, _, rid, _ = await self.relayed_with_view()
@@ -738,6 +792,7 @@ class TestTheFormComesBack(ButtonTestCase):
                 await relay_router.on_interaction(interaction)
                 self.assertEqual(interaction.response.used, [])
                 interaction.followup.send.assert_not_awaited()
+                interaction.edit_original_response.assert_not_awaited()
 
 
 # ─── [Not now] ───────────────────────────────────────────────────────────────
@@ -789,7 +844,7 @@ class TestBlockSender(ButtonTestCase):
         relay_store.unblock(RECIPIENT, SENDER)
         menu = self.interaction(user_id=RECIPIENT_SNOWFLAKE, name="bob")
         await self.cog.block_sender_from_message(menu, dm)
-        self.assertEqual(menu.followup.send.await_args.args[0], button)
+        self.assertEqual(menu.said.await_args.args[0], button)
 
     async def test_it_blocks_the_account_that_wrote_not_its_main(self):
         alt, main = 777777777777777777, "discord-888888888888888888"

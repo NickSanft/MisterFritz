@@ -17,6 +17,7 @@ from admin_panel import start_admin_panel
 from bot_adapters import fritz_error, run_blocking, split_into_chunks  # noqa: F401 — split_into_chunks re-exported for tests
 from bot_commands import FritzCommands, GW2Commands, handle_tree_error
 import brain_lock
+import discord_answers
 import discord_reading
 import discord_servers
 import discord_status
@@ -329,7 +330,7 @@ async def _refuse_pasted_key(ctx, held: str | None = None) -> None:
                     logger.warning("Could not delete a message holding a GW2 key: %s", type(e).__name__)
         reply += " " + said
     # channel.send, not reply: a reply to a deleted message is refused.
-    await ctx.channel.send(with_gw2_pointer(reply))
+    await ctx.channel.send(discord_answers.linked(with_gw2_pointer(reply)))
 
 
 def make_client() -> commands.Bot:
@@ -483,6 +484,7 @@ async def on_ready():
     try:
         synced = await client.tree.sync()
         print(f"Synced {len(synced)} command(s)")
+        discord_answers.learn(synced)
     except Exception as e:
         print(f"Failed to sync commands: {e}")
 

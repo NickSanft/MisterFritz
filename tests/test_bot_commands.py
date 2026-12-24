@@ -33,6 +33,7 @@ import numpy as np  # noqa: E402
 import privacy  # noqa: E402  - for PrivacyOperationFailed
 import bot_commands  # noqa: E402
 from bot_commands import FritzCommands, _require_admin  # noqa: E402
+from stand_ins import answers_as_discord, with_his_commands  # noqa: E402
 from test_gw2_store import ArenaNetCase, _KEY, _account, _refused, _tokeninfo  # noqa: E402
 
 
@@ -57,15 +58,7 @@ def _fake_interaction(username: str, user_id: int = FAKE_USER_ID) -> MagicMock:
     interaction.user.display_name = username
     interaction.channel_id = 12345
     interaction.guild_id = 67890
-    interaction.response = MagicMock()
-    interaction.response.send_message = AsyncMock()
-    # /voice, /gen and /lore defer first and answer via followup. Without these
-    # AsyncMocks `await interaction.response.defer(...)` raises TypeError against
-    # a bare MagicMock — which is precisely why those three commands had never
-    # been covered by a test.
-    interaction.response.defer = AsyncMock()
-    interaction.followup = MagicMock()
-    interaction.followup.send = AsyncMock()
+    answers_as_discord(interaction)
     interaction.channel = MagicMock()
     interaction.channel.send = AsyncMock()
     # Force the "not connected to a voice channel" branch of voice_slash.
@@ -207,7 +200,7 @@ class TestAPastedKeyIsRefused(unittest.IsolatedAsyncioTestCase):
         call = interaction.response.send_message.await_args
         self.assertIs(call.kwargs.get("ephemeral"), True)
         interaction.response.defer.assert_not_awaited()
-        interaction.followup.send.assert_not_awaited()
+        interaction.said.assert_not_awaited()
         interaction.channel.send.assert_not_awaited()
         return call.args[0]
 
@@ -280,8 +273,7 @@ class TestWhatIsTypedArrivesWhole(unittest.IsolatedAsyncioTestCase):
         with unittest.mock.patch("bot_commands.query_documents", return_value="found") as asked:
             await cog.lore_slash.callback(cog, _fake_interaction("someone"), query=self.LINES)
         asked.assert_called_once_with(self.LINES)
-        with unittest.mock.patch("bot_commands._render_image", return_value="out.png") as drawn, \
-                unittest.mock.patch("bot_commands.discord.File", MagicMock()):
+        with unittest.mock.patch("bot_commands._render_image", return_value=__file__) as drawn:
             await cog.gen_slash.callback(cog, _fake_interaction("someone"), prompt=self.LINES)
         drawn.assert_called_once_with(self.LINES)
 
@@ -291,12 +283,15 @@ class TestWhatIsTypedArrivesWhole(unittest.IsolatedAsyncioTestCase):
         begun = asyncio.get_running_loop().create_future()
         begun.set_result(True)
         interaction.guild.voice_client.say.return_value = (0, begun)
+        guild = interaction.guild
         for said, back in ((self.LINES, self.LINES), ("y" * 4000, "y" * 1499 + "…")):
             with unittest.mock.patch("bot_commands.ask_stuff", return_value={"text": "spoken"}) as asked, _voice(), \
                     unittest.mock.patch("bot_commands.discord_voice.come", AsyncMock()):
+                interaction = _fake_interaction("someone")
+                interaction.guild = guild
                 await cog.voice_slash.callback(cog, interaction, message=said)
             self.assertEqual(asked.call_args.args[0], said)
-            self.assertEqual(interaction.followup.send.await_args.args[0], f"Playing voice for: '{back}'")
+            self.assertEqual(interaction.said.await_args.args[0], f"Playing voice for: '{back}'")
 
 
 class TestScheduleRemoveOpenToAll(unittest.IsolatedAsyncioTestCase):
@@ -579,14 +574,15 @@ class TestBlockingWorkIsOffloaded(unittest.IsolatedAsyncioTestCase):
 
         def fake_generate(prompt):
             seen["thread"] = threading.get_ident()
-            return "out.png"
+            return __file__
 
         cog = _make_cog()
         interaction = _fake_interaction("someone")
-        with unittest.mock.patch("image_generator.generate_image", fake_generate), \
-             unittest.mock.patch("bot_commands.discord.File", MagicMock()):
+        with unittest.mock.patch("image_generator.generate_image", fake_generate):
             await cog.gen_slash.callback(cog, interaction, prompt="a cat")
         self.assertNotEqual(seen["thread"], loop_thread)
+        [sent] = interaction.said.await_args_list
+        self.assertEqual((sent.args, sent.kwargs["file"].filename), (("Here is your file!",), "test_bot_commands.py"))
 
     async def test_lore_runs_query_documents_off_the_loop(self):
         loop_thread = threading.get_ident()
@@ -601,7 +597,7 @@ class TestBlockingWorkIsOffloaded(unittest.IsolatedAsyncioTestCase):
         with unittest.mock.patch("bot_commands.query_documents", fake_query):
             await cog.lore_slash.callback(cog, interaction, query="what?")
         self.assertNotEqual(seen["thread"], loop_thread)
-        interaction.followup.send.assert_awaited_once_with("the answer")
+        interaction.said.assert_awaited_once_with("the answer", ephemeral=False)
 
     async def test_voice_runs_agent_and_tts_off_the_loop(self):
         loop_thread = threading.get_ident()
@@ -620,7 +616,7 @@ class TestBlockingWorkIsOffloaded(unittest.IsolatedAsyncioTestCase):
 
         cog = _make_cog()
         interaction = _fake_interaction("someone")
-        interaction.followup.send.return_value = MagicMock(edit=AsyncMock())
+        interaction.said.return_value = MagicMock(edit=AsyncMock())
         with unittest.mock.patch("bot_commands.ask_stuff", fake_ask), _voice(fake_speech), \
                 unittest.mock.patch("bot_commands.voice_message.ogg_opus", fake_opus):
             await cog.voice_slash.callback(cog, interaction, message="say this")
@@ -636,11 +632,10 @@ class TestBlockingWorkIsOffloaded(unittest.IsolatedAsyncioTestCase):
         def boom(*a, **k):
             raise RuntimeError("ollama down")
 
-        interaction.response.is_done = MagicMock(return_value=True)
         with unittest.mock.patch("bot_commands.ask_stuff", boom), _voice():
             await cog.voice_slash.callback(cog, interaction, message="say this")
-        interaction.followup.send.assert_awaited_once()
-        sent = interaction.followup.send.await_args.args[0]
+        interaction.said.assert_awaited_once()
+        sent = interaction.said.await_args.args[0]
         # Butler copy plus a log ref — the exception itself stays in the log.
         self.assertNotIn("ollama down", sent)
         self.assertIn("did not go to plan", sent)
@@ -651,7 +646,6 @@ class TestVoice(unittest.IsolatedAsyncioTestCase):
 
     async def ask(self, interaction, reply="Good evening, sir.", says=None):
         cog = _make_cog()
-        interaction.response.is_done = MagicMock(side_effect=lambda: interaction.response.defer.await_count > 0)
         with unittest.mock.patch("bot_commands.ask_stuff", return_value={"text": reply}) as self.asked, \
                 _voice(says) as self.speaker:
             await cog.voice_slash.callback(cog, interaction, message="say this")
@@ -696,7 +690,7 @@ class TestVoice(unittest.IsolatedAsyncioTestCase):
         """In reply to his answer, so that it shows whose it is: two people
         may ask at once."""
         interaction = _fake_interaction("someone")
-        answer = interaction.followup.send.return_value = MagicMock(edit=AsyncMock())
+        answer = interaction.said.return_value = MagicMock(edit=AsyncMock())
         with self._sending() as (made, sent):
             await self.ask(interaction)
         self.speaker.say.assert_called_once_with("Good evening, sir.")
@@ -705,7 +699,8 @@ class TestVoice(unittest.IsolatedAsyncioTestCase):
         self.assertIs(under, answer)
         self.assertEqual((sound, len(said)), (b"OggS", 480))
         self.assertIs(made.call_args.args[0], said)
-        interaction.followup.send.assert_awaited_once_with("I am in no voice channel here, sir. I send it instead.")
+        interaction.said.assert_awaited_once_with("I am in no voice channel here, sir. I send it instead.",
+                                                           ephemeral=False)
         answer.edit.assert_not_awaited()
 
     async def test_or_a_file_where_he_may_not_send_one(self):
@@ -713,10 +708,10 @@ class TestVoice(unittest.IsolatedAsyncioTestCase):
             with self.subTest(how):
                 interaction = _fake_interaction("someone")
                 interaction.channel = how.pop("channel", interaction.channel)
-                answer = interaction.followup.send.return_value = MagicMock(edit=AsyncMock())
+                answer = interaction.said.return_value = MagicMock(edit=AsyncMock())
                 with self._sending(**how) as (_, sent):
                     await self.ask(interaction)
-                interaction.followup.send.assert_awaited_once()
+                interaction.said.assert_awaited_once()
                 [file] = answer.edit.await_args.kwargs["attachments"]
                 self.assertEqual(file.filename, name)
                 self.assertEqual(sent.await_count, "takes" in how)
@@ -743,14 +738,14 @@ class TestVoice(unittest.IsolatedAsyncioTestCase):
             def nothing(text):
                 raise bot_commands.speech.NothingToSay
             await self.ask(interaction, reply, nothing)
-            self.assertEqual([call.args[0] for call in interaction.followup.send.await_args_list], written)
+            self.assertEqual([call.args[0] for call in interaction.said.await_args_list], written)
 
     async def test_an_answer_discord_wont_take_is_said_to_have_failed(self):
         interaction = _fake_interaction("someone")
-        interaction.followup.send.side_effect = [discord.ClientException("no"), None]
+        interaction.said.side_effect = [discord.ClientException("no"), None]
         with self._sending(), self.assertLogs("bot_adapters", "ERROR"):
             await self.ask(interaction)
-        self.assertIn("did not go to plan", interaction.followup.send.await_args.args[0])
+        self.assertIn("did not go to plan", interaction.said.await_args.args[0])
 
 
 class TestGpuSerialisation(unittest.IsolatedAsyncioTestCase):
@@ -768,11 +763,10 @@ class TestGpuSerialisation(unittest.IsolatedAsyncioTestCase):
             time.sleep(0.05)
             with lock:
                 peak["now"] -= 1
-            return "out.png"
+            return __file__
 
         cog = _make_cog()
-        with unittest.mock.patch("image_generator.generate_image", fake_generate), \
-             unittest.mock.patch("bot_commands.discord.File", MagicMock()):
+        with unittest.mock.patch("image_generator.generate_image", fake_generate):
             await asyncio.gather(
                 cog.gen_slash.callback(cog, _fake_interaction("a"), prompt="one"),
                 cog.gen_slash.callback(cog, _fake_interaction("b"), prompt="two"),
@@ -784,13 +778,12 @@ class TestGpuSerialisation(unittest.IsolatedAsyncioTestCase):
 
         def slow_generate(prompt):
             time.sleep(0.1)
-            return "out.png"
+            return __file__
 
         cog = _make_cog()
         first = _fake_interaction("a")
         second = _fake_interaction("b")
-        with unittest.mock.patch("image_generator.generate_image", slow_generate), \
-             unittest.mock.patch("bot_commands.discord.File", MagicMock()):
+        with unittest.mock.patch("image_generator.generate_image", slow_generate):
             task = asyncio.create_task(
                 cog.gen_slash.callback(cog, first, prompt="one"))
             # Let the first take the semaphore before the second checks it.
@@ -798,7 +791,7 @@ class TestGpuSerialisation(unittest.IsolatedAsyncioTestCase):
             started.set()
             await cog.gen_slash.callback(cog, second, prompt="two")
             await task
-        notices = [c.args[0] for c in second.followup.send.await_args_list if c.args]
+        notices = [c.args[0] for c in second.said.await_args_list if c.args]
         self.assertTrue(any("Queued" in n for n in notices), notices)
 
     async def test_semaphores_live_on_the_cog_instance(self):
@@ -826,6 +819,8 @@ class TestAppCommandErrorHandler(unittest.IsolatedAsyncioTestCase):
     def _interaction(self, *, done=False):
         interaction = _fake_interaction("someone")
         interaction.response.is_done = MagicMock(return_value=done)
+        if done:
+            interaction.response.type = discord.InteractionResponseType.deferred_channel_message
         interaction.command = MagicMock()
         interaction.command.qualified_name = "gen"
         return interaction
@@ -848,14 +843,13 @@ class TestAppCommandErrorHandler(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(
             interaction.response.send_message.await_args.kwargs.get("ephemeral"))
 
-    async def test_uses_followup_when_already_deferred(self):
-        # A command that has deferred must answer via followup; using response
-        # would raise and compound the original failure.
+    async def test_answers_in_the_message_that_waits_once_deferred(self):
+        # Using response again would raise and compound the original failure.
         interaction = self._interaction(done=True)
         err = discord.app_commands.CommandInvokeError(
             interaction.command, RuntimeError("x"))
         await bot_commands.handle_app_command_error(interaction, err)
-        interaction.followup.send.assert_awaited_once()
+        interaction.said.assert_awaited_once()
         interaction.response.send_message.assert_not_awaited()
 
     async def test_check_failure_gets_its_own_copy(self):
@@ -894,13 +888,6 @@ class TestErrorsAreAnsweredOnce(unittest.IsolatedAsyncioTestCase):
     def _interaction(self, command):
         interaction = _fake_interaction("someone")
         interaction.command = command
-        answered = {"done": False}
-
-        async def _answer(*a, **kw):
-            answered["done"] = True
-        interaction.response.is_done = MagicMock(side_effect=lambda: answered["done"])
-        interaction.response.send_message = AsyncMock(side_effect=_answer)
-        interaction.followup.send = AsyncMock()
         return interaction
 
     async def _dispatch_like_the_tree(self, bot, interaction, error):
@@ -913,7 +900,7 @@ class TestErrorsAreAnsweredOnce(unittest.IsolatedAsyncioTestCase):
 
     def replies(self, interaction):
         return (interaction.response.send_message.await_count
-                + interaction.followup.send.await_count)
+                + interaction.said.await_count)
 
     async def test_a_cog_command_failure_is_answered_once(self):
         bot = await self._bot_with_real_cog()
@@ -994,7 +981,7 @@ class TestEmbedsAndBounds(unittest.IsolatedAsyncioTestCase):
         self.assertIn("1h", uptime)
 
     async def test_help_is_an_embed(self):
-        cog = _make_cog()
+        cog = (await with_his_commands()).get_cog("FritzCommands")
         interaction = _fake_interaction("someone")
         await cog.help_slash.callback(cog, interaction)
         self.assertIsInstance(
@@ -1089,20 +1076,20 @@ class TestEmbedsAndBounds(unittest.IsolatedAsyncioTestCase):
         with unittest.mock.patch.object(
                 bot_commands, "draw_cards", return_value=long_output):
             await cog.draw_slash.callback(cog, interaction, num_cards=40)
-        self.assertGreater(interaction.followup.send.await_count, 1)
-        for call in interaction.followup.send.await_args_list:
+        self.assertGreater(interaction.said.await_count, 1)
+        for call in interaction.said.await_args_list:
             with self.subTest():
-                self.assertLessEqual(len(call.kwargs["content"]), 2000)
+                self.assertLessEqual(len(call.args[0]), 2000)
 
-    async def test_lore_continuations_use_followup_not_channel_send(self):
+    async def test_lore_continuations_do_not_go_to_the_channel(self):
         # channel.send posts detached messages that interleave with other
-        # traffic; followup keeps them attached to the interaction.
+        # traffic; a follow-up keeps them attached to the interaction.
         cog = _make_cog()
         interaction = _fake_interaction("someone")
         with unittest.mock.patch(
                 "bot_commands.query_documents", return_value="word " * 900):
             await cog.lore_slash.callback(cog, interaction, query="q")
-        self.assertGreater(interaction.followup.send.await_count, 1)
+        self.assertGreater(interaction.said.await_count, 1)
         interaction.channel.send.assert_not_awaited()
 
     async def test_lore_drops_the_over_2000_header(self):
@@ -1111,7 +1098,7 @@ class TestEmbedsAndBounds(unittest.IsolatedAsyncioTestCase):
         with unittest.mock.patch(
                 "bot_commands.query_documents", return_value="word " * 900):
             await cog.lore_slash.callback(cog, interaction, query="q")
-        first = interaction.followup.send.await_args_list[0].args[0]
+        first = interaction.said.await_args_list[0].args[0]
         self.assertNotIn("The answer was over", first)
 
 
@@ -1163,13 +1150,13 @@ class TestIdentityFromSnowflake(unittest.IsolatedAsyncioTestCase):
 
 
 class TestDeferredCommandsAlwaysAnswer(unittest.IsolatedAsyncioTestCase):
-    """A deferred interaction that never receives a followup leaves the user
+    """A deferred interaction that is never answered leaves the user
     staring at "thinking…" until Discord expires it.
 
     split_into_chunks returns [] for empty input, so iterating it was a silent
     no-op on an empty result — and empty is a REAL outcome for /lore, whose
     corpus may simply hold nothing on the subject. Note the obvious fix of
-    `... or [text]` does not work either: `followup.send(content="")` raises.
+    `... or [text]` does not work either: Discord takes no empty message.
     """
 
     async def test_lore_with_an_empty_result_still_sends_something(self):
@@ -1177,8 +1164,8 @@ class TestDeferredCommandsAlwaysAnswer(unittest.IsolatedAsyncioTestCase):
         interaction = _fake_interaction("someone")
         with unittest.mock.patch("bot_commands.query_documents", lambda q: ""):
             await cog.lore_slash.callback(cog, interaction, query="anything")
-        interaction.followup.send.assert_awaited_once()
-        sent = interaction.followup.send.await_args.args[0]
+        interaction.said.assert_awaited_once()
+        sent = interaction.said.await_args.args[0]
         self.assertTrue(sent.strip(), "a deferred command sent empty content")
 
     async def test_draw_with_an_empty_result_still_sends_something(self):
@@ -1186,8 +1173,8 @@ class TestDeferredCommandsAlwaysAnswer(unittest.IsolatedAsyncioTestCase):
         interaction = _fake_interaction("someone")
         with unittest.mock.patch("bot_commands.draw_cards", lambda *a, **k: ""):
             await cog.draw_slash.callback(cog, interaction, num_cards=1)
-        interaction.followup.send.assert_awaited_once()
-        sent = interaction.followup.send.await_args.kwargs.get("content")
+        interaction.said.assert_awaited_once()
+        sent = interaction.said.await_args.args[0]
         self.assertTrue((sent or "").strip(), "a deferred command sent empty content")
 
     async def test_draw_records_a_metric_like_every_other_command(self):
@@ -1231,15 +1218,17 @@ class TestGuildWars2Registration(ArenaNetCase, unittest.IsolatedAsyncioTestCase)
 
     async def submit(self, typed: str) -> MagicMock:
         form = bot_commands._GW2KeyForm()
-        form.key = MagicMock(value=typed)
         interaction = _fake_interaction("someone")
+        [asked] = form.to_dict()["components"]
+        form._refresh(interaction, [{"type": 18, "id": 1, "component": {     # as Discord sends it
+            "type": 4, "id": 2, "custom_id": asked["component"]["custom_id"], "value": typed}}], {})
         await form.on_submit(interaction)
         return interaction
 
     @staticmethod
     def sent(interaction) -> list[str]:
         return ([c.args[0] for c in interaction.response.send_message.await_args_list]
-                + [c.args[0] for c in interaction.followup.send.await_args_list])
+                + [c.args[0] for c in interaction.said.await_args_list])
 
     async def test_the_group_and_its_form(self):
         # async: discord.py builds a form only inside a running loop.
@@ -1255,8 +1244,13 @@ class TestGuildWars2Registration(ArenaNetCase, unittest.IsolatedAsyncioTestCase)
         for command in (cog.gw2, *cog.gw2.commands):
             self.assertLessEqual(len(command.description), 100)
         form = bot_commands._GW2KeyForm()
-        self.assertEqual((form.key.min_length, form.key.max_length), (72, 100))
-        self.assertLessEqual(len(form.key.label), 45)
+        [asked] = form.to_dict()["components"]
+        self.assertEqual((asked["type"], asked["component"]["type"]), (18, 4), "a text field in a Label")
+        self.assertIsNone(asked["component"].get("label"))
+        self.assertIn("only its last four characters", asked["description"])
+        self.assertEqual((asked["component"]["min_length"], asked["component"]["max_length"]), (72, 100))
+        self.assertLessEqual(len(asked["label"]), 45)
+        self.assertLessEqual(len(asked["description"]), 100)
         self.assertLessEqual(len(form.title), 45)
 
     async def test_the_form_does_not_wait_forever(self):
@@ -1267,7 +1261,6 @@ class TestGuildWars2Registration(ArenaNetCase, unittest.IsolatedAsyncioTestCase)
         self.assertEqual(form.timeout, bot_commands._GW2_FORM_TIMEOUT_S)
         self.assertLessEqual(form.timeout, 15 * 60)
         interaction = _fake_interaction("someone")
-        interaction.response.is_done = MagicMock(return_value=False)
         self.assertFalse(form.is_finished())
         with self.assertLogs("bot_commands", "WARNING") as logs:
             await form.on_error(interaction, OSError("C:\\fritz.db"))
@@ -1278,7 +1271,6 @@ class TestGuildWars2Registration(ArenaNetCase, unittest.IsolatedAsyncioTestCase)
     async def test_register_opens_the_form_as_its_first_response(self):
         cog = self.gw2_cog()
         interaction = _fake_interaction("someone")
-        interaction.response.send_modal = AsyncMock()
         await cog.gw2_register.callback(cog, interaction)
         [call] = interaction.response.send_modal.await_args_list
         self.assertIsInstance(call.args[0], bot_commands._GW2KeyForm)
@@ -1299,7 +1291,7 @@ class TestGuildWars2Registration(ArenaNetCase, unittest.IsolatedAsyncioTestCase)
         interaction = await self.submit(f"  {_KEY.replace('-', ' -')} \n")
         interaction.response.defer.assert_awaited_once_with(ephemeral=True, thinking=True)
         [said] = self.sent(interaction)
-        self.assertIs(interaction.followup.send.await_args.kwargs["ephemeral"], True)
+        self.assertIs(interaction.said.await_args.kwargs["ephemeral"], True)
         self.assertIn("I have your key for Zo\\_jja.1234, ending in E8F9.", said)
         self.assertIn("It lacks characters (your characters), inventories", said)
         self.assertIn("register it with /gw2 register.", said)
@@ -1431,7 +1423,7 @@ class TestGuildWars2Registration(ArenaNetCase, unittest.IsolatedAsyncioTestCase)
         self.assertEqual((row, said), (None, ["I could not look for your key just now. Try again shortly."]))
 
     async def help_fields(self) -> list[str]:
-        cog = _make_cog()
+        cog = (await with_his_commands()).get_cog("FritzCommands")
         interaction = _fake_interaction("someone")
         await cog.help_slash.callback(cog, interaction)
         embed = interaction.response.send_message.await_args.kwargs["embed"]
@@ -1511,8 +1503,7 @@ class TestMetricsMeasureTheRightThing(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.15)
             cog._image_semaphore.release()
 
-        with unittest.mock.patch("image_generator.generate_image", lambda p: "out.png"), \
-             unittest.mock.patch("bot_commands.discord.File", MagicMock()), \
+        with unittest.mock.patch("image_generator.generate_image", lambda p: __file__), \
              unittest.mock.patch.object(bot_commands.METRICS, "record_latency",
                                         fake_latency):
             await asyncio.gather(
@@ -1558,25 +1549,23 @@ class TestTheDestructiveCommandsAreAcknowledgedFirst(unittest.IsolatedAsyncioTes
                 interaction.response.defer.assert_awaited_once()
                 self.assertTrue(store.called, "the store was never called")
 
-    async def test_the_outcome_is_reported_through_followup(self):
-        """A deferred interaction can only be answered with a followup;
-        response.send_message raises InteractionResponded against it."""
+    async def test_the_outcome_is_reported_in_the_message_that_waits(self):
+        """response.send_message raises InteractionResponded once deferred."""
         for command, target, _args in self.SLASH:
             with self.subTest(command=command):
                 interaction, _store = await self._run(command, target)
-                interaction.followup.send.assert_awaited_once()
+                interaction.said.assert_awaited_once()
                 interaction.response.send_message.assert_not_awaited()
-                said = interaction.followup.send.await_args.args[0]
+                said = interaction.said.await_args.args[0]
                 self.assertIn("3", said)
 
     async def test_the_reply_stays_ephemeral(self):
-        """It names what Fritz has stored about the person. The old call said
-        so explicitly and a followup does not default to it."""
+        """It names what Fritz has stored about the person."""
         for command, target, _args in self.SLASH:
             with self.subTest(command=command):
                 interaction, _store = await self._run(command, target)
                 self.assertIs(interaction.response.defer.await_args.kwargs["ephemeral"], True)
-                self.assertIs(interaction.followup.send.await_args.kwargs["ephemeral"], True)
+                self.assertIs(interaction.said.await_args.kwargs["ephemeral"], True)
 
 
 class TestForgetAllAndGuildWars2(unittest.IsolatedAsyncioTestCase):
@@ -1673,9 +1662,7 @@ class TestForgetAllAnswersThePressItWasGiven(unittest.IsolatedAsyncioTestCase):
 
     def _view(self):
         view = bot_commands._ForgetConfirmView(FAKE_IDENTITY, MagicMock())
-        interaction = _fake_interaction("someone")
-        interaction.edit_original_response = AsyncMock()
-        return view, interaction
+        return view, _fake_interaction("someone")
 
     async def _press(self, result=None, raises=None):
         view, interaction = self._view()
@@ -1768,7 +1755,7 @@ class TestARefusedForgetIsNotRecordedAsADeletion(unittest.IsolatedAsyncioTestCas
         for command, target, _scope in self.SLASH:
             with self.subTest(command=command):
                 interaction, _audit = await self._refuse(command, target)
-                said = interaction.followup.send.await_args.args[0]
+                said = interaction.said.await_args.args[0]
                 self.assertIn("could not complete", said)
                 for success in ("Removed", "Cleared", "Cancelled"):
                     self.assertNotIn(success, said)
@@ -1784,7 +1771,7 @@ class TestARefusedForgetIsNotRecordedAsADeletion(unittest.IsolatedAsyncioTestCas
             with self.subTest(command=command):
                 interaction, _audit = await self._refuse(command, target)
                 self.assertIs(
-                    interaction.followup.send.await_args.kwargs["ephemeral"], True)
+                    interaction.said.await_args.kwargs["ephemeral"], True)
 
     async def test_a_successful_run_still_records_one(self):
         """The other side of it: the audit line must not have been lost."""
@@ -1815,7 +1802,7 @@ class TestAnIncompleteExportSaysSo(unittest.IsolatedAsyncioTestCase):
                                         MagicMock(return_value=data)):
             with unittest.mock.patch.object(bot_commands, "audit_log"):
                 await cog.export_slash.callback(cog, interaction)
-        return interaction.followup.send.await_args
+        return interaction.said.await_args
 
     async def test_a_section_that_could_not_be_read_is_named(self):
         sent = await self._export(dict(self.COMPLETE, failed=["export_memories"]))

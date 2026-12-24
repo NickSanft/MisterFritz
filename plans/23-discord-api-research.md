@@ -770,6 +770,19 @@ public defer. `/gw2`'s shared answers rely on `suppress_embeds`, which
 `edit_original_response` lacks, so they move last, after a test. No retirement
 date is published; this is insurance plus a truthful "only you can see this".
 
+> **Built 2026-12-23** (`discord_answers.py`). Where it differs from the text:
+> - *The failure of a public command stays public,* in the place of "is
+>   thinking…": Discord settles who sees that at the defer. Only what comes
+>   after it can be for one person. `/voice`'s notice was moved with R26.
+> - `/gen`'s *Queued* line goes in that place too, and the picture, or why there
+>   is none, then takes it.
+> - *`/gw2`'s data answers still go as a follow-up,* the old way. They hold what
+>   somebody typed and must show no preview of an address in it, for which
+>   discord.py's edit has no setting. Its other answers have moved.
+> - Where somebody deleted the message that waits, an edit has nothing to edit,
+>   and the answer goes as a follow-up.
+> - Not tried on Discord.
+
 **R21 ✔ Clickable command mentions, and a `/help` that cannot drift** (S).
 `</name:id>` renders as a command that fills the input when tapped;
 `tree.sync()` already returns the ids and discord.py builds the mention
@@ -782,6 +795,20 @@ name-to-id map from the sync and a helper that falls back to plain text; build
 `/help`" as framed; answer 11 lets a generated `/help` list `/tell` and
 `/relay`.
 
+> **Built 2026-12-23** (`discord_answers.py`, `bot_commands.py`). Where it differs
+> from the text:
+> - His own words name a command as before, and one function makes each that
+>   Discord has into one that can be pressed. It is used on what he answers a
+>   command, a press or a form with, and a pasted key. What the model writes
+>   stays plain, as does what a `/gw2` data command brings, which can hold what
+>   somebody typed, and an embed's footer and a form, which can't show one.
+> - `/help` tells admins of the two commands for admins alone, says in a DM which
+>   ones a DM hasn't got, and leaves `/tell` out while the relay is off. Guild
+>   Wars 2's are still told only to somebody with a key.
+> - `/voice` and `/lore` say better what they do: `/voice` was "Generate audio
+>   from text", and answers what you say to it.
+> - Not tried on Discord.
+
 **R22 ✔ Forms in Label, and the reply form shows the message** (S). Since 25
 August 2025 a modal's text input belongs inside a Label (45-character label,
 100-character description); the Action Row shape and the input's own `label`
@@ -792,6 +819,12 @@ privacy promise in the placeholder, which vanishes at the first keystroke.
 Wrap each in `ui.Label` (2.6.4 has it) with the promise as the description,
 and add a `TextDisplay` above the relay reply input showing the author and the
 first few hundred characters of what is being answered, escaped and capped.
+
+> **Built 2026-12-23** (`relay_router.py`, `relay_format.py`, `bot_commands.py`).
+> The first 300 characters are shown, in one line. Where the relay tool carried
+> it the wording is Fritz's, so the form says "had me say", not "wrote". A form
+> opened before he is started with this is still read as it comes back. Not
+> tried on Discord.
 
 **R23 ✔ "Ask Fritz about this" on any message** (M, after R24). A message
 context menu appears under Apps on right-click or long-press and delivers the

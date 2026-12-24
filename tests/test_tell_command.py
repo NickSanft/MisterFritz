@@ -95,9 +95,6 @@ class TellTestCase(unittest.IsolatedAsyncioTestCase):
         interaction.user.send = AsyncMock()
         interaction.guild_id = guild_id
         interaction.is_guild_integration = MagicMock(return_value=True)
-        # Post-defer state, so _reply_error takes the followup path — the
-        # same thing the real InteractionResponse reports after defer().
-        interaction.response.is_done = MagicMock(return_value=True)
         return interaction
 
     async def tell(self, interaction=None, recipient=None, message="running late"):
@@ -109,11 +106,11 @@ class TellTestCase(unittest.IsolatedAsyncioTestCase):
 
     def reply(self, interaction) -> str:
         """The one answer the sender got: deferred ephemerally first, then
-        exactly one ephemeral followup, never a second response."""
+        exactly one ephemeral answer, never a second response."""
         interaction.response.defer.assert_awaited_once_with(ephemeral=True, thinking=True)
         interaction.response.send_message.assert_not_awaited()
-        interaction.followup.send.assert_awaited_once()
-        call = interaction.followup.send.await_args
+        interaction.said.assert_awaited_once()
+        call = interaction.said.await_args
         self.assertIs(call.kwargs.get("ephemeral"), True, "a /tell reply was not ephemeral")
         text = call.args[0] if call.args else call.kwargs.get("content")
         self.assertTrue((text or "").strip(), "a deferred /tell answered with nothing")
@@ -184,13 +181,13 @@ class TestDelivery(TellTestCase):
     async def test_the_confirmation_can_ping_nobody(self):
         interaction, _ = await self.tell()
         self.reply(interaction)
-        self.assert_no_mentions(interaction.followup.send.await_args.kwargs["allowed_mentions"])
+        self.assert_no_mentions(interaction.said.await_args.kwargs["allowed_mentions"])
 
     async def test_a_failure_to_report_a_delivery_never_reaches_the_error_handler(self):
         """Its copy ("Discord declined to carry that message") would tell a
         sender whose message WAS delivered that it was not — and they resend."""
         interaction = self.interaction()
-        interaction.followup.send = AsyncMock(side_effect=_http_error(discord.DiscordServerError, 503))
+        interaction.said.side_effect = (_http_error(discord.DiscordServerError, 503))
         await self.tell(interaction)                         # must not raise
         self.assertEqual(self.rows()[0]["status"], "delivered")
 
@@ -527,7 +524,7 @@ class TestFailures(TellTestCase):
         recipient = _member()
         recipient.send.side_effect = RuntimeError("x")
         interaction = self.interaction()
-        interaction.followup.send = AsyncMock(side_effect=TimeoutError())
+        interaction.said.side_effect = (TimeoutError())
         await self.tell(interaction, recipient=recipient)    # must not raise
 
     async def test_cancellation_is_not_swallowed(self):
@@ -602,7 +599,6 @@ class TestCommandShape(unittest.IsolatedAsyncioTestCase):
 class TestNonMemberRecipient(unittest.IsolatedAsyncioTestCase):
     def _interaction(self, qualified_name):
         interaction = _fake_interaction("someone")
-        interaction.response.is_done = MagicMock(return_value=False)
         interaction.command = MagicMock()
         interaction.command.qualified_name = qualified_name
         return interaction

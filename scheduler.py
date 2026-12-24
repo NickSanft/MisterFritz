@@ -274,6 +274,10 @@ def when(schedule: dict) -> str:
     return every if zone is None else f"{every} ({zone})"
 
 
+class TooManySchedules(ValueError):
+    """Somebody has as many as they may. Says how to make room."""
+
+
 class DeliverySink(Protocol):
     """Somewhere a reminder can go (plan 14 PR 14). `ready` says whether it
     can take this one now; `deliver` hands it the answer, and says whether it
@@ -644,7 +648,7 @@ class ScheduleManager:
                 "SELECT COUNT(*) FROM schedules WHERE user_id = ? AND channel_id != ?", (user_id, THE_DESK),
             ).fetchone()
             if existing >= MAX_SCHEDULES_PER_USER:
-                raise ValueError(
+                raise TooManySchedules(
                     f"You already have {existing} schedules (max {MAX_SCHEDULES_PER_USER}). "
                     "Remove one with /schedule remove before adding another."
                 )

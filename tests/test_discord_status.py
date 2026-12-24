@@ -174,8 +174,7 @@ class TestWhoHeAttendsTo(StatusCase):
                 patch("bot_commands.ask_stuff", slowly({"text": "Good evening, sir."})), \
                 patch("bot_commands.voice_message.ogg_opus", return_value=None), \
                 patch("bot_commands.query_documents", slowly("found")), \
-                patch("bot_commands._render_image", slowly("out.png")), \
-                patch("bot_commands.discord.File", MagicMock()):
+                patch("bot_commands._render_image", slowly(__file__)):
             for command, asked in ((cog.voice_slash, {"message": "say this"}), (cog.lore_slash, {"query": "what"}),
                                    (cog.gen_slash, {"prompt": "a cat"})):
                 interaction = _fake_interaction("someone")

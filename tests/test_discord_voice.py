@@ -1095,7 +1095,6 @@ class TestHeSpeaksInTurn(LibraryCase):
 class TestTheCommands(unittest.IsolatedAsyncioTestCase):
     def asked_in(self, channel):
         interaction = _fake_interaction("someone")
-        interaction.response.is_done = MagicMock(side_effect=lambda: interaction.response.defer.await_count > 0)
         interaction.guild = channel.guild if channel else None
         interaction.user.voice = types.SimpleNamespace(channel=channel) if channel else None
         return interaction
@@ -1117,7 +1116,7 @@ class TestTheCommands(unittest.IsolatedAsyncioTestCase):
             return await connect(**how)
         channel.connect = late
         await self.join(interaction)
-        interaction.followup.send.assert_awaited_once_with("Joined The Lounge!")
+        interaction.said.assert_awaited_once_with("Joined The Lounge!", ephemeral=False)
         interaction.response.send_message.assert_not_called()
 
     async def test_join_says_what_it_can_at_once_and_to_them_alone(self):
@@ -1147,9 +1146,9 @@ class TestTheCommands(unittest.IsolatedAsyncioTestCase):
         interaction = self.asked_in(channel)
         with self.assertLogs("bot_adapters", "ERROR") as log:
             await self.join(interaction)
-        (said,), how = interaction.followup.send.await_args
+        (said,), how = interaction.said.await_args
         self.assertIn("within 20 seconds", said)
-        self.assertEqual(how, {"ephemeral": True})
+        self.assertEqual(how, {"ephemeral": False})     # where "is thinking…" was, for all to see
         self.assertIs(log.records[0].exc_info[0], asyncio.TimeoutError, "what the library raised, not what he says of it")
 
     async def test_leave(self):
@@ -1163,14 +1162,13 @@ class TestTheCommands(unittest.IsolatedAsyncioTestCase):
         interaction = self.asked_in(channel)
         await cog.leave_slash.callback(cog, interaction)
         interaction.response.defer.assert_awaited_once()
-        interaction.followup.send.assert_awaited_once_with("Disconnected.")
+        interaction.said.assert_awaited_once_with("Disconnected.", ephemeral=False)
         self.assertIsNone(channel.guild.voice_client)
 
     async def voice(self, interaction, reply="Good evening, sir.", meanwhile=None, edit=None):
         """/voice; `meanwhile` happens while he thinks of his answer."""
         fritz = _make_cog()
-        interaction.followup.send = AsyncMock(return_value=MagicMock(edit=AsyncMock(side_effect=edit)))
-        self.answer = interaction.followup.send.return_value
+        self.answer = interaction.said.return_value = MagicMock(edit=AsyncMock(side_effect=edit))
 
         def thinks(*_, **__):
             if meanwhile:
@@ -1183,7 +1181,7 @@ class TestTheCommands(unittest.IsolatedAsyncioTestCase):
                 patch("bot_commands.voice_message.ogg_opus", return_value=b"OggS"), \
                 patch("bot_commands.voice_message.send", AsyncMock()) as self.sent:
             await fritz.voice_slash.callback(fritz, interaction, message="say this")
-        return [call.args[0] for call in interaction.followup.send.await_args_list]
+        return [call.args[0] for call in interaction.said.await_args_list]
 
     def slowly(self, connect):
         async def connects(**how):
@@ -1245,6 +1243,8 @@ class TestTheCommands(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.voice(interaction), ["Playing voice for: 'say this'"])
         self.assertEqual(len(channel.guild.voice_client.given), 1)
         # But he isn't had back into one he is just leaving.
+        interaction = self.asked_in(channel)
+        interaction.user.voice = None
         channel.guild.voice_client.over = True
         self.assertEqual(await self.voice(interaction), ["I am in no voice channel here, sir. I send it instead."])
         self.assertEqual(len(channel.asked), 1)

@@ -44,6 +44,7 @@ CORE = [
     "companion_tts",
     "discord_reading",
     "discord_status",
+    "discord_answers",
     "discord_turns",
     "document_engine",
     "file_tools",

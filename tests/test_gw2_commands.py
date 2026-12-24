@@ -70,11 +70,13 @@ class CommandsCase(ItemToolsCase, unittest.IsolatedAsyncioTestCase):
 
     @staticmethod
     def said(interaction) -> list[str]:
-        return [c.args[0] for c in interaction.followup.send.await_args_list]
+        return [c.args[0] for told in (interaction.response.send_message, interaction.said)
+                for c in told.await_args_list]
 
     @staticmethod
     def flags(interaction) -> list[bool]:
-        return [c.kwargs.get("ephemeral") for c in interaction.followup.send.await_args_list]
+        return [c.kwargs.get("ephemeral") for told in (interaction.response.send_message, interaction.said)
+                for c in told.await_args_list]
 
 
 class TestTheGroup(CommandsCase):
@@ -128,12 +130,14 @@ class TestTheGroup(CommandsCase):
                          (False, 200))
 
     def test_help_names_every_command_within_a_field(self):
-        self.assertLessEqual(len(bot_commands._GW2_HELP), 1024)
-        for name in (*_COMMANDS, "status", "register", "forget", "share"):
-            self.assertIn(f"`{name}`" if name not in ("status", "register", "forget") else f"/gw2 {name}",
-                          bot_commands._GW2_HELP.replace("`/gw2 account`", "`account`"))
-        for name in ("goal set", "goal clear"):
-            self.assertIn(f"`/gw2 {name}`", bot_commands._GW2_HELP)
+        lines = bot_commands._gw2_help(self.cog.gw2)
+        self.assertLessEqual(len("\n".join(lines)), 1024)
+        self.assertIn("unless you `share`", lines[0])
+        for name in _COMMANDS:
+            self.assertIn(f"`/gw2 {name}`", lines[0])
+        for name in ("status", "register", "forget", "goal set", "goal clear"):
+            self.assertNotIn(f"`/gw2 {name}`", lines[0])
+            self.assertIn(f"`/gw2 {name}`", "\n".join(lines[1:]))
 
 
 class TestWithoutAKey(CommandsCase):
@@ -374,7 +378,7 @@ class TestHowItIsSaid(CommandsCase):
         [said] = self.said(interaction)
         self.assertIn("\\[free gems]", said)
         self.assertIn("\\*\\*now\\*\\*", said)
-        sent = interaction.followup.send.await_args.kwargs
+        sent = interaction.said.await_args.kwargs
         allowed = sent["allowed_mentions"]
         self.assertEqual((allowed.everyone, allowed.users, allowed.roles), (False, False, False))
         self.assertIs(sent["suppress_embeds"], True)          # a typed address unfurls nothing
@@ -411,7 +415,7 @@ class TestHowItIsSaid(CommandsCase):
 
     async def test_a_failure_to_send_is_logged_not_raised(self):
         interaction = _fake_interaction("someone")
-        interaction.followup.send = AsyncMock(side_effect=discord.HTTPException(MagicMock(status=400), "no"))
+        interaction.said.side_effect = (discord.HTTPException(MagicMock(status=400), "no"))
         with self.assertLogs("bot_commands", "WARNING") as logs:
             await self.run_command("exchange", interaction=interaction, gold=None)
         self.assertEqual([r.getMessage() for r in logs.records], ["could not deliver a /gw2 answer: HTTPException"])
@@ -679,17 +683,17 @@ class TestTheGoalCommands(CommandsCase):
         def fake(*given, called, **more):
             calls.append((given[0], given[1:], called, more))
             return "kept"
-        interaction = _fake_interaction("someone")
+        interactions = [_fake_interaction("someone") for _ in range(2)]
         with patch.object(gw2_tools, "goal", fake):
-            await self.cog.gw2_goal_set.callback(self.cog, interaction, item="perfected envoy",
+            await self.cog.gw2_goal_set.callback(self.cog, interactions[0], item="perfected envoy",
                                                  weight=discord.app_commands.Choice(name="Heavy", value="heavy"))
-            await self.cog.gw2_goal_set.callback(self.cog, interaction, item="twilight")
+            await self.cog.gw2_goal_set.callback(self.cog, interactions[1], item="twilight")
         resolved = fritz_utils.resolve_identity(FAKE_IDENTITY)
         self.assertEqual(calls, [(resolved, (None, "perfected envoy", "heavy"), "/gw2 goal set", {}),
                                  (resolved, (None, "twilight", None), "/gw2 goal set", {})])
-        self.assertEqual(self.said(interaction), ["kept", "kept"])
-        self.assertEqual(self.flags(interaction), [True, True])
-        interaction.response.defer.assert_awaited_with(ephemeral=True, thinking=True)
+        for interaction in interactions:
+            self.assertEqual((self.said(interaction), self.flags(interaction)), (["kept"], [True]))
+            interaction.response.defer.assert_awaited_with(ephemeral=True, thinking=True)
 
     async def test_set_saves_it_for_real(self):
         self.key()
@@ -714,15 +718,15 @@ class TestTheGoalCommands(CommandsCase):
         self.assertIsNone(gw2_store.goal(fritz_utils.resolve_identity(FAKE_IDENTITY)))
 
     async def test_clear(self):
-        interaction = _fake_interaction("someone")
-        await self.cog.gw2_goal_clear.callback(self.cog, interaction)
+        interactions = [_fake_interaction("someone") for _ in range(3)]
+        await self.cog.gw2_goal_clear.callback(self.cog, interactions[0])
         self.key()
         gw2_store.set_goal(fritz_utils.resolve_identity(FAKE_IDENTITY), "Twilight")
-        await self.cog.gw2_goal_clear.callback(self.cog, interaction)
-        await self.cog.gw2_goal_clear.callback(self.cog, interaction)
-        self.assertEqual(self.said(interaction), [gw2_tools.NO_GOAL_SAVED, gw2_tools.GOAL_CLEARED,
-                                                  gw2_tools.NO_GOAL_SAVED])
-        self.assertEqual(self.flags(interaction), [True, True, True])
+        for interaction in interactions[1:]:
+            await self.cog.gw2_goal_clear.callback(self.cog, interaction)
+        self.assertEqual([self.said(interaction) for interaction in interactions],
+                         [[gw2_tools.NO_GOAL_SAVED], [gw2_tools.GOAL_CLEARED], [gw2_tools.NO_GOAL_SAVED]])
+        self.assertEqual([self.flags(interaction) for interaction in interactions], [[True]] * 3)
         self.assertIsNone(gw2_store.goal(fritz_utils.resolve_identity(FAKE_IDENTITY)))
         self.assertEqual(self.requests, [])
 

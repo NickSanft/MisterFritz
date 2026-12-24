@@ -19,9 +19,11 @@ from discord.ext import commands
 from bot_adapters import fritz_error, run_blocking, split_into_chunks
 from cards import draw_cards, get_remaining_card_number, reload_deck
 from document_engine import query_documents
+import discord_answers
 import discord_reading
 import discord_status
 import discord_voice
+from discord_answers import linked, say
 import fritz_utils
 from fritz_utils import (
     FAST_OLLAMA_MODEL,
@@ -89,19 +91,12 @@ def _display(interaction: discord.Interaction) -> str:
 async def _reply_error(interaction: discord.Interaction, operation: str,
                        exc: BaseException | None = None, *,
                        note: str | None = None, record: bool = True) -> None:
-    """Send butler-voiced failure copy ephemerally, whichever response stage
-    the interaction is in.
-
-    A command that has already deferred must answer via followup; one that has
-    not must answer via response. Getting it wrong raises, which is how a
-    failure handler ends up compounding the failure.
-    """
+    """Send butler-voiced failure copy, whichever response stage the
+    interaction is in: to the person alone, unless the command had put off an
+    answer for everybody (discord_answers.say)."""
     text = fritz_error(operation, exc, note=note, record=record)
     try:
-        if interaction.response.is_done():
-            await interaction.followup.send(text, ephemeral=True)
-        else:
-            await interaction.response.send_message(text, ephemeral=True)
+        await say(interaction, text, ephemeral=True)
     except Exception as e:
         # Exception, not just HTTPException: a transport error here (aiohttp,
         # a timeout) escaped to the cog error handler, which then answered a
@@ -359,7 +354,7 @@ def _forget_all_report(result: dict) -> str:
     header = ("\u2705 Removed:\n" if not refused else
               "\u26a0\ufe0f Partly removed. One or more stores refused, and I "
               "will not pretend otherwise:\n")
-    return header + "".join(lines) + "\n" + _BLOCKS_KEPT + "\n" + _RELAY_KEPT
+    return header + "".join(lines) + "\n" + linked(_BLOCKS_KEPT) + "\n" + _RELAY_KEPT
 
 
 _EXPORT_MAX_BYTES = 8 * 1024 * 1024
@@ -408,7 +403,7 @@ async def _require_admin(interaction: discord.Interaction) -> bool:
 
 # ── Guild Wars 2 (plans/15-guild-wars-2.md, G4) ───────────────────────────────
 
-_GW2_REGISTER = "/gw2 register"
+_GW2_REGISTER = "/gw2 register"         # to be linked() where it is said
 _GW2_NOT_A_KEY = ("That is not a Guild Wars 2 API key. Make one at account.arena.net/applications "
                   "and paste it whole.")
 _GW2_FAILED = "I could not do that just now. Try again shortly."
@@ -422,17 +417,17 @@ _GW2_ANSWERED_ALONE = "I could not tell which character you meant, so I have ans
 # /gw2 data commands running at once, everybody's: each holds a pool thread
 # through many ArenaNet requests, and the same pool runs every model turn.
 _GW2_DATA_AT_ONCE = max(1, fritz_utils.BLOCKING_POOL_SIZE // 4)
-# /help's field, for somebody who has registered a key, and only for them.
+# /help's Guild Wars 2, for somebody who has registered a key, and only for
+# them: what these are for, and what every other of its commands is.
 _GW2_HELP = (
-    "\u2022 `/gw2 account`, `characters`, `equip`, `masteries`, `vault`, `today`, `unlocks`, `wallet`, `achievements`, "
-    "`find`, `price`, `exchange`, `tradingpost`, `legendary` \u2014 your account and achievements, the Trading Post "
-    "and how far you are from a legendary, shown only to you unless you `share` (your own trading post never is)\n"
-    "\u2022 `/gw2 goal set`, `/gw2 goal clear` \u2014 the legendary I keep in mind for you, which "
-    "`/gw2 legendary` answers for when you name none\n"
-    "\u2022 `/gw2 status` \u2014 the key I hold for you, and what it allows\n"
-    "\u2022 `/gw2 register` \u2014 replace it, with one that allows more\n"
-    "\u2022 `/gw2 forget` \u2014 delete it, and your goal"
+    (("goal set", "goal clear"), "the legendary I keep in mind for you, which `/gw2 legendary` answers for when you "
+                                 "name none"),
+    (("status",), "the key I hold for you, and what it allows"),
+    (("register",), "replace it, with one that allows more"),
+    (("forget",), "delete it, and your goal"),
 )
+_GW2_HELP_DATA = ("your account and achievements, the Trading Post and how far you are from a legendary, shown only to "
+                  "you unless you `share` (your own trading post never is)")
 # An armor set's weights, for /gw2 legendary and /gw2 goal set.
 _GW2_WEIGHTS = [app_commands.Choice(name=w, value=w.lower()) for w in ("Light", "Medium", "Heavy")]
 
@@ -453,10 +448,7 @@ async def _gw2_say(interaction: discord.Interaction, text: str) -> None:
     """An ephemeral answer at whichever stage the interaction is in, never
     letting a failure to send it escape."""
     try:
-        if interaction.response.is_done():
-            await interaction.followup.send(text, ephemeral=True)
-        else:
-            await interaction.response.send_message(text, ephemeral=True)
+        await say(interaction, text, ephemeral=True)
     except Exception as e:
         logger.warning("could not deliver a /gw2 answer: %s", type(e).__name__)
 
@@ -474,7 +466,9 @@ def _gw2_made_safe(text: str) -> str:
 async def _gw2_send(interaction: discord.Interaction, text: str, share: bool) -> None:
     """A /gw2 data command's answer, made safe, in pieces Discord takes, to
     the person alone unless they chose to share it, never letting a failure
-    to send it escape. No mentions, and no previews of a typed address."""
+    to send it escape. No mentions, and no previews of a typed address: for
+    those it is a follow-up from the first, and not say()'s edit, for which
+    the library has no such thing."""
     try:
         for chunk in split_into_chunks(_gw2_made_safe(text)) or [_GW2_FAILED]:
             await interaction.followup.send(chunk, ephemeral=not share, suppress_embeds=True,
@@ -515,12 +509,61 @@ def _gw2_gate(interaction: discord.Interaction) -> tuple:
     except Exception as e:
         logger.warning("could not look for a GW2 key: %s", type(e).__name__)
         return None, "I could not look for your key just now. Try again shortly."
-    return None, (f"I can no longer use your key. Register it again, or a new one, with {_GW2_REGISTER}."
-                  if held else f"Register your key first with {_GW2_REGISTER}.")
+    return None, linked(f"I can no longer use your key. Register it again, or a new one, with {_GW2_REGISTER}."
+                        if held else f"Register your key first with {_GW2_REGISTER}.")
+
+
+# What /help lists first of his commands. The others follow as they come.
+_HELP_FIRST = ("voice", "gen", "lore", "schedule", "tell", "relay")
+
+
+def _runs(command) -> list[app_commands.Command]:
+    """What can be run of it: itself, or a group's, however deep."""
+    if not isinstance(command, app_commands.Group):
+        return [command]
+    return [one for one in command.walk_commands() if isinstance(one, app_commands.Command)]
+
+
+def _help_line(names, what: str) -> str:
+    return "\u2022 " + " \u00b7 ".join(linked(f"`/{name}`") for name in names) + f" \u2014 {what}"
+
+
+def _help_commands(tree: app_commands.CommandTree, *, admin: bool, in_dm: bool) -> list[str]:
+    """A line for each command he has, made from them, so that none is
+    missing. Not Guild Wars 2's, which is for some alone (_gw2_registered)."""
+    left_out = {"help", "gw2"} | (set() if fritz_utils.RELAY_ENABLED else {"tell"})
+    commands_ = [c for c in tree.get_commands(type=discord.AppCommandType.chat_input) if c.name not in left_out]
+    commands_.sort(key=lambda c: _HELP_FIRST.index(c.name) if c.name in _HELP_FIRST else len(_HELP_FIRST))
+    lines = []
+    for command in commands_:
+        names = [one.qualified_name for one in _runs(command) if admin or not one.description.startswith("(Admin)")]
+        elsewhere = in_dm and command.allowed_contexts is not None and not command.allowed_contexts.dm_channel
+        if names:
+            lines.append(_help_line(names, command.description + (" (not in a private message)" if elsewhere else "")))
+    return lines
+
+
+def _gw2_help(group: app_commands.Group) -> list[str]:
+    told = [name for names, _ in _GW2_HELP for name in names]
+    data = [one.qualified_name for one in _runs(group) if one.qualified_name.removeprefix("gw2 ") not in told]
+    return [_help_line(data, _GW2_HELP_DATA)] + [
+        _help_line([f"gw2 {name}" for name in names], linked(what)) for names, what in _GW2_HELP]
+
+
+def _add_lines(embed: discord.Embed, name: str, lines: list[str]) -> None:
+    """`lines` under `name`, in as many fields as they need: one takes 1,024
+    characters, and a command that can be pressed is forty."""
+    value = ""
+    for line in lines:
+        if value and len(value) + len(line) + 1 > 1024:
+            embed.add_field(name=name, value=value, inline=False)
+            name, value = "\u200b", ""
+        value += ("\n" if value else "") + line
+    embed.add_field(name=name, value=value, inline=False)
 
 
 async def _gw2_registered(interaction: discord.Interaction) -> bool:
-    """Whether /help should show its Guild Wars 2 field: only to somebody with
+    """Whether /help should show its Guild Wars 2 commands: only to somebody with
     a key, and only while that can be read in time, /help being the first
     response. Not knowing shows /help as everybody else sees it."""
     if not fritz_utils.GW2_ENABLED:
@@ -539,11 +582,12 @@ class _GW2KeyForm(discord.ui.Modal, title="Your Guild Wars 2 API key"):
     """The one place on Discord a key is typed: a form only its sender sees.
     Never said back, never logged: on submit it is checked and kept, or not."""
 
-    key = discord.ui.TextInput(
-        label="API key, from account.arena.net/applications",
-        placeholder="Paste it whole. I show only its last four characters.",
+    key = discord.ui.Label(
+        text="API key, from account.arena.net/applications",
+        # Here and not in the field, where it goes at the first key pressed.
+        description="Paste it whole. I show only its last four characters, and only to you.",
         # A key is 72 characters; a paste can bring a space with it.
-        min_length=72, max_length=100)
+        component=discord.ui.TextInput(min_length=72, max_length=100))
 
     def __init__(self) -> None:
         # Not discord.py's default of never: a form closed unsent would stay
@@ -552,7 +596,7 @@ class _GW2KeyForm(discord.ui.Modal, title="Your Guild Wars 2 API key"):
         super().__init__(timeout=_GW2_FORM_TIMEOUT_S)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
-        key = "".join(self.key.value.split())
+        key = "".join(self.key.component.value.split())
         if not fritz_utils.GW2_KEY_WHOLE.fullmatch(key):
             await interaction.response.send_message(_GW2_NOT_A_KEY, ephemeral=True)
             return
@@ -567,7 +611,7 @@ class _GW2KeyForm(discord.ui.Modal, title="Your Guild Wars 2 API key"):
             logger.warning("a GW2 registration failed: %s", type(e).__name__)
             said = _GW2_FAILED
         else:
-            said = gw2_store.describe(done, again=_GW2_REGISTER, shown=discord.utils.escape_markdown)
+            said = gw2_store.describe(done, again=linked(_GW2_REGISTER), shown=discord.utils.escape_markdown)
         await _gw2_say(interaction, said)
 
     async def on_error(self, interaction: discord.Interaction, error: Exception) -> None:
@@ -609,7 +653,7 @@ async def _answer(interaction: discord.Interaction, text: str, **kwargs) -> None
     cancellation still propagates.
     """
     try:
-        await interaction.followup.send(text, ephemeral=True, **kwargs)
+        await say(interaction, text, ephemeral=True, **kwargs)
     except Exception as e:
         logger.warning("could not deliver a /tell reply: %s", type(e).__name__)
 
@@ -868,7 +912,7 @@ class FritzCommands(commands.Cog):
             # to Fritz on every run.
             METRICS.increment("pasted_key_refused")
             await interaction.response.send_message(
-                fritz_utils.with_gw2_pointer(fritz_utils.PASTED_KEY_REPLY + " No schedule was made."),
+                linked(fritz_utils.with_gw2_pointer(fritz_utils.PASTED_KEY_REPLY + " No schedule was made.")),
                 ephemeral=True)
             return
         if self.schedule_manager is None:
@@ -895,7 +939,9 @@ class FritzCommands(commands.Cog):
                 + f"**Prompt:** {_echo(prompt)}",
                 ephemeral=True,
             )
-        except ValueError as e:
+        except scheduler.TooManySchedules as e:
+            await interaction.response.send_message(f"❌ {linked(str(e))}", ephemeral=True)
+        except ValueError as e:             # says back what they typed
             await interaction.response.send_message(f"❌ {e}", ephemeral=True)
         except Exception as e:
             await _reply_error(interaction, "discord_commands.schedule_add", e)
@@ -926,7 +972,7 @@ class FritzCommands(commands.Cog):
         schedules = self.schedule_manager.list_schedules(_identity(interaction))
         if not schedules:
             await interaction.response.send_message(
-                "You have no scheduled tasks. Use `/schedule add` to create one.", ephemeral=True
+                linked("You have no scheduled tasks. Use `/schedule add` to create one."), ephemeral=True
             )
             return
         embed = discord.Embed(title="Your scheduled tasks", colour=FRITZ_COLOUR)
@@ -1024,8 +1070,7 @@ class FritzCommands(commands.Cog):
         fill, so the work can outlast Discord's three-second deadline — and
         once the token has expired the reply fails, telling someone their
         deletion did not happen when it already has. The error path copes
-        either way: _reply_error answers via followup once the interaction is
-        done.
+        either way (_reply_error).
 
         One body rather than three, because the three used to differ only in
         the wording and that is precisely where "a failure reads as a success"
@@ -1039,10 +1084,10 @@ class FritzCommands(commands.Cog):
             # No audit line: there is no outcome to record, and writing one
             # would put a deletion in the log that never happened.
             logger.error("/forget %s failed for %s: %s", scope, user_id, e)
-            await interaction.followup.send(_FORGET_FAILED, ephemeral=True)
+            await say(interaction, _FORGET_FAILED, ephemeral=True)
             return
         audit_log("forget", user_id=user_id, scope=scope, removed=count)
-        await interaction.followup.send(report(count), ephemeral=True)
+        await say(interaction, report(count), ephemeral=True)
 
     @forget.command(name="memories", description="Delete every memory and profile entry Fritz has saved about you")
     async def forget_memories_slash(self, interaction: discord.Interaction):
@@ -1102,7 +1147,7 @@ class FritzCommands(commands.Cog):
             "delivered stays in the Discord DMs it went to: I cannot unsend it\n"
             + gw2 +
             "\n" + _RELAY_KEPT + "\n"
-            "\n" + _BLOCKS_KEPT + "\n"
+            "\n" + linked(_BLOCKS_KEPT) + "\n"
             "\nClick **Confirm** within 30 seconds to proceed.",
             view=view, ephemeral=True,
         )
@@ -1122,8 +1167,7 @@ class FritzCommands(commands.Cog):
         # Discord's free-tier per-message attachment cap is 25 MB; we cap at 8 MB
         # as a comfortable safety margin since exports should be tiny.
         if len(payload) > _EXPORT_MAX_BYTES:
-            await interaction.followup.send(_export_too_large(data, len(payload)),
-                                            ephemeral=True)
+            await say(interaction, linked(_export_too_large(data, len(payload))), ephemeral=True)
             return
         audit_log("export", user_id=user_id, bytes=len(payload))
         attachment = discord.File(
@@ -1138,7 +1182,7 @@ class FritzCommands(commands.Cog):
             note += ("\n\n⚠️ Incomplete: I could not read "
                      f"{', '.join(sorted(data['failed']))}. What is there is "
                      "complete; that part is missing, not empty.")
-        await interaction.followup.send(note, file=attachment, ephemeral=True)
+        await say(interaction, note, file=attachment, ephemeral=True)
 
     # ── Card game ─────────────────────────────────────────────────────────────
 
@@ -1147,7 +1191,7 @@ class FritzCommands(commands.Cog):
     async def draw_slash(self, interaction: discord.Interaction,
                          num_cards: app_commands.Range[int, 1, 40]):
         # Unbounded before: ~48 cards crosses Discord's 2000-char cap and
-        # followup.send raised an uncaught HTTPException, so the user saw only
+        # the answer raised an uncaught HTTPException, so the user saw only
         # a spinner. Range rejects it up front; the chunking below is belt and
         # braces, and keeps the trailing ``` summary block intact when it does
         # need to split.
@@ -1155,27 +1199,24 @@ class FritzCommands(commands.Cog):
         await interaction.response.defer(thinking=True)
         drawn = draw_cards(num_cards, _identity(interaction), _display(interaction))
         # split_into_chunks returns [] for empty input, which would make the
-        # loop below a no-op — and a deferred interaction that never receives a
-        # followup leaves the user staring at "thinking…" until it expires.
+        # loop below a no-op — and a deferred interaction that is never
+        # answered leaves the user staring at "thinking…" until it expires.
         # Something must always be sent.
         for chunk in split_into_chunks(drawn) or [
             "The deck yielded nothing, which I did not think possible."
         ]:
-            await interaction.followup.send(content=chunk)
+            await say(interaction, chunk, ephemeral=False)
 
     @app_commands.command(name="cards_remaining", description="Check cards remaining in the deck")
     async def cards_remaining_slash(self, interaction: discord.Interaction):
         await interaction.response.defer(thinking=True)
-        await interaction.followup.send(
-            content=get_remaining_card_number(_identity(interaction), _display(interaction))
-        )
+        await say(interaction, get_remaining_card_number(_identity(interaction), _display(interaction)),
+                  ephemeral=False)
 
     @app_commands.command(name="reload_deck", description="Reloads the deck (use if you goof up)")
     async def reload_deck_slash(self, interaction: discord.Interaction):
         await interaction.response.defer(thinking=True)
-        await interaction.followup.send(
-            content=reload_deck(_identity(interaction), _display(interaction))
-        )
+        await say(interaction, reload_deck(_identity(interaction), _display(interaction)), ephemeral=False)
 
     # ── General ───────────────────────────────────────────────────────────────
 
@@ -1231,18 +1272,13 @@ class FritzCommands(commands.Cog):
             "• Image generation and analysis\n"
             "• Dice, the time, and scheduled reminders"
         ), inline=False)
-        embed.add_field(name="Slash commands", value=(
-            "• `/lore <query>` — search local documents\n"
-            "• `/gen <prompt>` — generate an image\n"
-            "• `/voice <message>` — synthesise speech\n"
-            "• `/join` · `/leave` — voice channel\n"
-            "• `/draw <n>` · `/cards_remaining` · `/reload_deck`\n"
-            "• `/schedule add|list|remove`\n"
-            "• `/health` · `/about`\n"
-            "• `/workspace <path>` — admin only"
-        ), inline=False)
-        if await _gw2_registered(interaction):
-            embed.add_field(name="Guild Wars 2", value=_GW2_HELP, inline=False)
+        admin = fritz_utils.is_admin(canonical_user_id("discord", interaction.user.id),
+                                     display_name=interaction.user.name)
+        _add_lines(embed, "Slash commands",
+                   _help_commands(self.bot.tree, admin=admin, in_dm=interaction.guild_id is None))
+        gw2 = self.bot.tree.get_command("gw2")
+        if gw2 is not None and await _gw2_registered(interaction):
+            _add_lines(embed, "Guild Wars 2", _gw2_help(gw2))
         embed.set_footer(text="Run /about for version and storage details.")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
@@ -1286,8 +1322,8 @@ class FritzCommands(commands.Cog):
             with METRICS.time_block("discord_commands.voice.tts"):
                 return await run_blocking(speech.say, speaker, text)
 
-    @app_commands.command(name="voice", description="Generate audio from text")
-    @app_commands.describe(message="The text you want the bot to say")
+    @app_commands.command(name="voice", description="Say something to me, and hear my answer")
+    @app_commands.describe(message="What you say to me")
     async def voice_slash(self, interaction: discord.Interaction,
                           message: app_commands.Range[str, 1, 1500]):
         if fritz_utils.secret_shaped(message):
@@ -1295,7 +1331,7 @@ class FritzCommands(commands.Cog):
             # private: /voice says its text back to the channel.
             METRICS.increment("pasted_key_refused")
             await interaction.response.send_message(
-                fritz_utils.with_gw2_pointer(fritz_utils.PASTED_KEY_REPLY), ephemeral=True)
+                linked(fritz_utils.with_gw2_pointer(fritz_utils.PASTED_KEY_REPLY)), ephemeral=True)
             return
         if why := speech.lacking():
             # Before it too, for the same reason.
@@ -1335,7 +1371,7 @@ class FritzCommands(commands.Cog):
             if said is None:
                 # No word in it: an emoji, a rule of dashes.
                 for chunk in split_into_chunks(original_response) or ["I have nothing to say to that, sir."]:
-                    await interaction.followup.send(chunk)
+                    await say(interaction, chunk, ephemeral=False)
                 await coming
                 return
             why_not = await coming
@@ -1346,13 +1382,13 @@ class FritzCommands(commands.Cog):
             if why_not is None:
                 before, begun = interaction.guild.voice_client.say(sound)
                 in_turn = f", after the {'one' if before == 1 else before} before it" if before else ""
-                answer = await interaction.followup.send(f"Playing voice for: '{_echo(message)}'{in_turn}")
+                answer = await say(interaction, f"Playing voice for: '{_echo(message)}'{in_turn}", ephemeral=False)
                 if await begun:
                     return
                 with contextlib.suppress(discord.HTTPException):
                     await answer.edit(content="I could not say it in the channel after all, so I send it instead, sir.")
             else:
-                answer = await interaction.followup.send(f"{why_not} I send it instead.")
+                answer = await say(interaction, f"{why_not} I send it instead.", ephemeral=False)
             sound = await run_blocking(voice_message.ogg_opus, said)
             # In reply to that, and not as it: this command was put off.
             if not (sound and interaction.channel
@@ -1396,9 +1432,7 @@ class FritzCommands(commands.Cog):
         logger.info("Image generation request: %s", prompt)
         try:
             if self._image_semaphore.locked():
-                await interaction.followup.send(
-                    "\U0001f5bc️ Queued — another image is rendering."
-                )
+                await discord_answers.meanwhile(interaction, "\U0001f5bc️ Queued — another image is rendering.")
             # The semaphore is acquired OUTSIDE the timer. Enclosing it meant
             # a queued /gen reported another user's render as its own latency:
             # with IMAGE_GEN_MAX_CONCURRENCY=1 the recorded time was mostly
@@ -1419,14 +1453,16 @@ class FritzCommands(commands.Cog):
                     # remove. Only the first /gen per process pays it; after
                     # that it is a sys.modules hit inside the worker thread.
                     output_file = await run_blocking(_render_image, prompt)
-            await interaction.followup.send(content="Here is your file!", file=discord.File(output_file))
+            with open(output_file, "rb") as made:
+                picture = discord.File(io.BytesIO(made.read()), os.path.basename(output_file))
+            await say(interaction, "Here is your file!", file=picture, ephemeral=False)
         except Exception as e:
             # record=False: time_block already recorded this failure and
             # re-raised it, so recording again double-counts the error.
             await _reply_error(interaction, "discord_commands.gen", e, record=False)
 
-    @app_commands.command(name="lore", description="Query the document engine for lore")
-    @app_commands.describe(query="The question about the lore")
+    @app_commands.command(name="lore", description="Search the documents kept on this host")
+    @app_commands.describe(query="What to look for in them")
     async def lore_slash(self, interaction: discord.Interaction, query: app_commands.Range[str, 1, 1000]):
         await interaction.response.defer(thinking=True)
         logger.info("Lore request: %s", query)
@@ -1435,18 +1471,18 @@ class FritzCommands(commands.Cog):
         # first-call latency, previously on the event loop.
         with discord_status.LINE.attending(), METRICS.time_block("discord_commands.lore"):
             original_response = await run_blocking(query_documents, query)
-        # Continuations go through followup, not channel.send: the latter posts
+        # Continuations go through say(), not channel.send: the latter posts
         # detached messages that can interleave with other traffic. The old
         # "The answer was over 2000 …" header announced an implementation
         # detail nobody asked about.
         # Empty is a real outcome here — the corpus may hold nothing on the
         # subject — and split_into_chunks returns [] for it, so without a
-        # fallback the deferred interaction never gets a followup and the user
+        # fallback the deferred interaction is never answered and the user
         # watches "thinking…" until it expires.
         for chunk in split_into_chunks(original_response) or [
             "The library holds nothing on that, sir."
         ]:
-            await interaction.followup.send(chunk)
+            await say(interaction, chunk, ephemeral=False)
 
     # ── Voice channel ─────────────────────────────────────────────────────────
 
@@ -1467,7 +1503,7 @@ class FritzCommands(commands.Cog):
             # Before the call, which takes longer than the three seconds
             # Discord waits for an answer.
             await interaction.response.defer(thinking=True)
-            await interaction.followup.send(await discord_voice.join(channel))
+            await say(interaction, await discord_voice.join(channel), ephemeral=False)
         except discord_voice.CannotJoin as e:
             await _reply_error(interaction, "discord_commands.join", e.__cause__ or e, note=str(e))
         except Exception as e:
@@ -1488,7 +1524,7 @@ class FritzCommands(commands.Cog):
             # He waits for Discord to say he has gone.
             await interaction.response.defer(thinking=True)
             await discord_voice.leave(interaction.guild)
-            await interaction.followup.send("Disconnected.")
+            await say(interaction, "Disconnected.", ephemeral=False)
         except Exception as e:
             await _reply_error(interaction, "discord_commands.leave", e,
                                note="I appear to be stuck. How undignified.")
@@ -1514,7 +1550,7 @@ class FritzCommands(commands.Cog):
             )
         else:
             await interaction.response.send_message(
-                "You have no workspace. Run `/workspace enable` to create a sandboxed one.",
+                linked("You have no workspace. Run `/workspace enable` to create a sandboxed one."),
                 ephemeral=True,
             )
 
@@ -1621,8 +1657,8 @@ class FritzCommands(commands.Cog):
         if fritz_utils.secret_shaped(message):
             # Before anything is reserved or sent: a key is never carried.
             METRICS.increment("pasted_key_refused")
-            await _answer(interaction, fritz_utils.with_gw2_pointer(
-                fritz_utils.PASTED_KEY_REPLY + " " + _NOTHING_SENT))
+            await _answer(interaction, linked(fritz_utils.with_gw2_pointer(
+                fritz_utils.PASTED_KEY_REPLY + " " + _NOTHING_SENT)))
             return
         if interaction.guild_id is None or not interaction.is_guild_integration():
             await _answer(interaction,
@@ -1871,9 +1907,9 @@ class FritzCommands(commands.Cog):
         me = _identity(interaction)
         target = await run_blocking(_block_target, who, me)
         if target is None:
-            await _answer(interaction,
+            await _answer(interaction, linked(
                           "I could not tell who that is. Choose someone from the list, or "
-                          "paste their user ID. To refuse everyone, use /relay block-everyone.")
+                          "paste their user ID. To refuse everyone, use /relay block-everyone."))
             return
         await self._block(interaction, me, *target)
 
@@ -1905,8 +1941,8 @@ class FritzCommands(commands.Cog):
         me = _identity(interaction)
         await run_blocking(relay_store.block, me, relay_store.BLOCK_EVERYONE)
         audit_log("relay_block", user_id=me, kind="everyone")
-        await _answer(interaction, "Done. I shall carry nothing to you from anyone. "
-                                   "Nobody will be told. /relay unblock lifts it.")
+        await _answer(interaction, linked("Done. I shall carry nothing to you from anyone. "
+                                          "Nobody will be told. /relay unblock lifts it."))
 
     @relay.command(name="unblock", description="Let someone send you messages through me again")
     @app_commands.describe(who="One of the people you have blocked, or Everyone")
@@ -1938,9 +1974,9 @@ class FritzCommands(commands.Cog):
                 label = _mention_label(target)
                 removed = await run_blocking(relay_store.unblock, me, target)
         if target is None:
-            await _answer(interaction,
+            await _answer(interaction, linked(
                           "I could not tell who that is. Choose from the list of people you "
-                          "have blocked; /relay status shows it.")
+                          "have blocked; /relay status shows it."))
             return
         audit_log("relay_unblock", user_id=me, kind="person")
         await _answer(interaction,
@@ -1990,12 +2026,12 @@ class FritzCommands(commands.Cog):
                 shown.append(name)
             more = len(people) - len(shown)
             lines.append("Blocked by name: " + ", ".join(shown) + (
-                f", and {more} more \u2014 start typing in /relay unblock to find them."
+                linked(f", and {more} more \u2014 start typing in /relay unblock to find them.")
                 if more else ""))
         if not entries:
             lines.append("You are not blocking anyone. Anyone who shares a server with "
                          "you and me can send you a message through me.")
-        lines.append(_RELAY_HELP)
+        lines.append(linked(_RELAY_HELP))
         await _answer(interaction, "\n".join(lines),
                       allowed_mentions=discord.AllowedMentions.none())
 
@@ -2036,12 +2072,12 @@ class FritzCommands(commands.Cog):
         if row is None and relay_format.relay_kind(message, self.bot.user) == "relay":
             # One of ours whose row has gone: past retention, or forgotten by
             # this recipient. "Not a message I carried" would be untrue.
-            await _answer(interaction, _BLOCK_GONE)
+            await _answer(interaction, linked(_BLOCK_GONE))
             return
         if row is None or not relay_router.delivered_to(row, me):
-            await _answer(interaction,
+            await _answer(interaction, linked(
                           "That is not a message I carried to you, so there is no one to "
-                          "block from it. /relay block works from anywhere.")
+                          "block from it. /relay block works from anywhere."))
             return
         await self._block(interaction, me, _relay_sender(row),
                           row["shown_as"] or "the sender of that message")
@@ -2103,7 +2139,7 @@ class GW2Commands(commands.Cog):
             logger.warning("/gw2 status could not read the store: %s", type(e).__name__)
             await _gw2_say(interaction, _GW2_FAILED)
             return
-        said = gw2_store.describe_row(row, user_id=resolved, again=_GW2_REGISTER,
+        said = gw2_store.describe_row(row, user_id=resolved, again=linked(_GW2_REGISTER),
                                       shown=discord.utils.escape_markdown)
         await _gw2_say(interaction, f"{gw2_store.TAKEN_BACK}\n{said}" if taken_back else said)
 
@@ -2122,7 +2158,7 @@ class GW2Commands(commands.Cog):
             return
         gw2_tools.forget_characters(fritz_utils.resolve_identity(typed))
         gw2_tools.forget_asked(fritz_utils.resolve_identity(typed))
-        await _gw2_say(interaction, gw2_store.describe_forget(done))
+        await _gw2_say(interaction, linked(gw2_store.describe_forget(done)))
 
     # ── The data commands (G7): what the GW2 tools tell the model ───────────
 
@@ -2139,7 +2175,7 @@ class GW2Commands(commands.Cog):
         enters the conversation."""
         METRICS.increment(f"discord_commands.gw2.{called}")
         if any(fritz_utils.secret_shaped(text) for text in typed if text):
-            await _gw2_say(interaction, fritz_utils.with_gw2_pointer(fritz_utils.PASTED_KEY_REPLY))
+            await _gw2_say(interaction, linked(fritz_utils.with_gw2_pointer(fritz_utils.PASTED_KEY_REPLY)))
             return
         row, refusal = _gw2_gate(interaction)
         if row is None:

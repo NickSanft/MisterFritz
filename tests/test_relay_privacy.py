@@ -76,8 +76,6 @@ class RelayPrivacyTestCase(TellTestCase):
     def menu(self):
         """The recipient, invoking Apps -> Block this sender."""
         interaction = self.interaction(user_id=RECIPIENT_SNOWFLAKE, name="bob")
-        interaction.response.defer = AsyncMock()
-        interaction.response.is_done = MagicMock(return_value=True)
         return interaction
 
     def execute(self, sql, *params):
@@ -379,7 +377,7 @@ class TestASenderCannotDisarmTheBlock(RelayPrivacyTestCase):
         menu = self.menu()
         await self.cog.block_sender_from_message(menu, dm)
         self.assertEqual(relay_store.list_blocks(RECIPIENT), [SENDER])
-        self.assertIn("@alice", menu.followup.send.await_args.args[0])
+        self.assertIn("@alice", menu.said.await_args.args[0])
         again = relay_store.reserve_send(SENDER, RECIPIENT, "and again")
         self.assertEqual(again.reason, "blocked_sender")
 
@@ -480,7 +478,7 @@ class TestBlockingFromAMessageWhoseRowIsGone(RelayPrivacyTestCase):
         privacy.forget_relay(RECIPIENT)
         menu = self.menu()
         await self.cog.block_sender_from_message(menu, self.as_discord_has_it(recipient))
-        self.assertEqual(menu.followup.send.await_args.args[0], bot_commands._BLOCK_GONE)
+        self.assertEqual(menu.said.await_args.args[0], bot_commands._BLOCK_GONE)
         self.assertEqual(relay_store.list_blocks(RECIPIENT), [])
 
     async def test_a_lookalike_from_anyone_else_is_not_ours(self):
@@ -490,7 +488,7 @@ class TestBlockingFromAMessageWhoseRowIsGone(RelayPrivacyTestCase):
         menu = self.menu()
         forged = self.as_discord_has_it(recipient, author_id=SENDER_SNOWFLAKE)
         await self.cog.block_sender_from_message(menu, forged)
-        self.assertIn("not a message I carried", menu.followup.send.await_args.args[0])
+        self.assertIn("not a message I carried", menu.said.await_args.args[0])
 
 
 class TestAForgetDuringASend(RelayPrivacyTestCase):
@@ -623,7 +621,7 @@ class TestTheExportFile(RelayPrivacyTestCase):
         interaction = self.interaction()
         with patch.object(privacy, "export_user_data", return_value=data):
             await self.cog.export_slash.callback(self.cog, interaction)
-        return interaction.followup.send.await_args
+        return interaction.said.await_args
 
     async def test_what_people_typed_is_written_as_they_typed_it(self):
         """An emoji escaped as a surrogate pair is three times its UTF-8 size."""

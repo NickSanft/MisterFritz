@@ -330,7 +330,7 @@ class TestTheCommand(CommandsCase):
         self.assertEqual([c.value for c in params["what"].choices], ["buying", "selling", "bought", "sold", "delivery"])
         self.assertEqual((params["days"].required, params["days"].min_value, params["days"].max_value),
                          (False, 1, gw2_tools.TRADES_DAYS))
-        self.assertIn("`tradingpost`", bot_commands._GW2_HELP)
+        self.assertIn("`/gw2 tradingpost`", bot_commands._gw2_help(self.cog.gw2)[0])
 
     async def test_a_key_without_tradingpost(self):
         self.key()

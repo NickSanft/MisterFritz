@@ -422,6 +422,17 @@ class TestTheGuildWars2Cog(OnReadyCase):
         self.assertIs(self.cogs["GW2Commands"], self.gw2_cog)
         self.assertEqual(self.client.tree.sync.await_count, 3)
 
+    async def test_what_discord_has_of_his_commands_is_kept(self):
+        """Plan 23, R21. A sync that fails leaves what is known."""
+        self.addCleanup(main_discord.discord_answers.learn, [])
+        synced = [MagicMock(type=discord.AppCommandType.chat_input, options=[], mention="</voice:12>")]
+        synced[0].name = synced[0].qualified_name = "voice"
+        self.client.tree.sync = AsyncMock(side_effect=[synced, OSError("no network")])
+        for _ in range(2):
+            with self._loading_tts({"return_value": MagicMock()}):
+                await main_discord.on_ready()
+            self.assertEqual(main_discord.discord_answers.linked("Try /voice."), "Try </voice:12>.")
+
     async def test_off_it_is_never_made(self):
         with self._loading_tts({"return_value": MagicMock()}):
             for _ in range(2):

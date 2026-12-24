@@ -58,7 +58,8 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | `/cards_remaining` | Check how many cards remain |
 | `/reload_deck` | Reset your deck |
 | `/health` | Show system health and metrics, and whether he would be heard in a voice channel *(ephemeral — only you see it)* |
-| `/help`, `/about` | Discover bot capabilities and version info |
+| `/help` | What he can do, with the commands that are yours to use (Guild Wars 2's once you have registered a key). Press one to have it put in your message box |
+| `/about` | His version, his models and where your data is |
 | `/workspace enable` | Create a sandboxed workspace and turn on file tools for yourself |
 | `/workspace disable` / `status` | Manage your workspace |
 | `/workspace set <path>` | (Admin only) Register an arbitrary host path as your workspace |

@@ -52,6 +52,7 @@ from functools import partial
 
 import discord
 
+from discord_answers import linked, say as _answer
 import fritz_utils
 import relay_format
 import relay_store
@@ -167,7 +168,7 @@ async def _refused_key(body, say) -> bool:
     if not fritz_utils.secret_shaped(body):
         return False
     METRICS.increment("pasted_key_refused")
-    await say(fritz_utils.with_gw2_pointer(PASTED_KEY))
+    await say(linked(fritz_utils.with_gw2_pointer(PASTED_KEY)))
     return True
 
 
@@ -515,12 +516,7 @@ async def _tell(interaction, text: str) -> None:
     """Answer a press or a form ephemerally, whichever way is still open, and
     never let the failure to do so escape."""
     try:
-        if interaction.response.is_done():
-            await interaction.followup.send(text, ephemeral=True,
-                                            allowed_mentions=discord.AllowedMentions.none())
-        else:
-            await interaction.response.send_message(
-                text, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+        await _answer(interaction, text, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
     except Exception as e:
         logger.warning("could not answer a relay button: %s", type(e).__name__)
 
@@ -572,7 +568,7 @@ class _RelayButton:
         except Exception as e:
             logger.error("relay %s: %s press failed: %s", self.relay_id, self.KIND, e,
                          exc_info=True)
-            await _tell(interaction, self.FAILED)
+            await _tell(interaction, linked(self.FAILED))
 
     async def pressed(self, interaction) -> None:   # pragma: no cover - abstract
         raise NotImplementedError
@@ -619,7 +615,9 @@ class ReplyButton(_RelayButton, discord.ui.DynamicItem[discord.ui.Button],
         if _reply_target(row) is None:
             await _tell(interaction, UNREACHABLE)
             return
-        await interaction.response.send_modal(reply_form(row["id"]))
+        await interaction.response.send_modal(
+            reply_form(row["id"], row["body"], row["shown_as"] or _shown_on(interaction.message),
+                       composed=bool(row["composed"])))
 
 
 class NotNowButton(_RelayButton, discord.ui.DynamicItem[discord.ui.Button],
@@ -670,7 +668,7 @@ class BlockButton(_RelayButton, discord.ui.DynamicItem[discord.ui.Button],
         me = canonical_user_id("discord", interaction.user.id)
         row = await run_blocking(_row_for_press, interaction.message.id, self.relay_id)
         if row is None and _ours(interaction):
-            await _tell(interaction, BLOCK_GONE)
+            await _tell(interaction, linked(BLOCK_GONE))
             return
         if not _is_theirs(row, self.relay_id, me):
             await _tell(interaction, NOT_YOURS)
@@ -756,26 +754,32 @@ FORM_TIMEOUT_SEC = 15 * 60
 _TEXT_INPUT_MAX = 4000
 
 
-def reply_form(relay_id: str) -> discord.ui.Modal:
-    """The form [Reply] opens. Titles and labels stay within Discord's 45
-    characters and the length within its 4000, neither of which the library
-    checks: an oversized one fails only when Discord rejects it."""
+def reply_form(relay_id: str, body: str, shown_as: str | None, *, composed: bool) -> discord.ui.Modal:
+    """The form [Reply] opens, with the beginning of `body`, the message that
+    is being answered, and who it is from: it covers the message itself.
+    Titles and labels stay within Discord's 45 characters, a label's
+    description within 100 and the length within 4000, none of which the
+    library checks: an oversized one fails only when Discord rejects it."""
     form = discord.ui.Modal(title="Your reply", custom_id=f"fritz:relay:form:{relay_id}",
                             timeout=FORM_TIMEOUT_SEC)
-    form.add_item(discord.ui.TextInput(
-        label="Carried in exactly these words",
-        custom_id=_WORDS_ID,
-        style=discord.TextStyle.paragraph,
-        placeholder="They will see exactly what you write here, and nothing else.",
-        required=True,
-        max_length=min(relay_format.max_body_chars(fritz_utils.RELAY_MAX_BODY_CHARS),
-                       _TEXT_INPUT_MAX)))
+    form.add_item(discord.ui.TextDisplay(relay_format.beginning(body, shown_as, composed=composed)))
+    form.add_item(discord.ui.Label(
+        text="Carried in exactly these words",
+        # Here and not in the field, where it goes at the first key pressed.
+        description="They will see exactly what you write here, and nothing else.",
+        component=discord.ui.TextInput(
+            custom_id=_WORDS_ID,
+            style=discord.TextStyle.paragraph,
+            required=True,
+            max_length=min(relay_format.max_body_chars(fritz_utils.RELAY_MAX_BODY_CHARS),
+                           _TEXT_INPUT_MAX))))
     return form
 
 
 def _submitted_words(data: dict) -> str:
     """The text a form came back with, whichever component shape carries it:
-    an action row (the classic shape) or a Label (discord.py 2.6's)."""
+    a Label, or the action row of one opened before he was started anew with
+    this version."""
     stack = list(data.get("components") or [])
     while stack:
         component = stack.pop(0)
@@ -850,7 +854,7 @@ async def on_interaction(interaction) -> None:
             if patterns is not None and not any(p.fullmatch(custom_id) for p in patterns):
                 logger.error("relay button %r pressed, but no handler is registered for it",
                              custom_id)
-                await _tell(interaction, UNHANDLED)
+                await _tell(interaction, linked(UNHANDLED))
     except Exception as e:
         logger.error("relay interaction failed: %s", e, exc_info=True)
         await _tell(interaction, SUBMIT_FAILED)

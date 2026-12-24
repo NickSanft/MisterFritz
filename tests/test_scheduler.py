@@ -100,8 +100,9 @@ class TestScheduleManagerDB(unittest.TestCase):
         mgr = self._manager_with_cap(2)
         mgr.add_schedule("user1", 111, 999, "p1", "1h")
         mgr.add_schedule("user1", 111, 999, "p2", "1h")
-        with self.assertRaises(ValueError) as ctx:
+        with self.assertRaises(self.sched_mod.TooManySchedules) as ctx:
             mgr.add_schedule("user1", 111, 999, "p3", "1h")
+        self.assertIsInstance(ctx.exception, ValueError)
         self.assertIn("max", str(ctx.exception).lower())
 
     def test_per_user_cap_is_per_user_not_global(self):
