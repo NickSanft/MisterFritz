@@ -9,6 +9,7 @@ import os
 import re
 import time
 from datetime import datetime, timezone
+from functools import partial
 from typing import Optional
 
 import discord
@@ -750,7 +751,7 @@ _refusal_audit = relay_format.refusal_audit
 _settle = relay_format.settle
 
 
-async def _answer(interaction: discord.Interaction, text: str, **kwargs) -> None:
+async def _answer(interaction: discord.Interaction, text: str | None, **kwargs) -> None:
     """Send a /tell reply, and never let a failure to send it escape.
 
     Once the relay's outcome is decided, a failure to REPORT it must not reach
@@ -880,9 +881,13 @@ _BLOCK_GONE = relay_router.BLOCK_GONE
 _RELAY_HELP = ("/relay block \u00b7 /relay block-everyone \u00b7 /relay unblock \u00b7 "
                "/relay status \u00b7 /relay forget-blocks")
 
-# /relay status stays inside Discord's 2000-character message limit however
-# many people someone has blocked; the rest are a keystroke away in unblock.
-_STATUS_BUDGET = 1500
+_EVERYONE_LIFTED = "Your block on everyone is lifted. Anyone you blocked by name is still blocked."
+
+
+async def _unblock(me: str, blocked_id: str) -> bool:
+    removed = await run_blocking(relay_store.unblock, me, blocked_id)
+    audit_log("relay_unblock", user_id=me, kind="everyone" if blocked_id == relay_store.BLOCK_EVERYONE else "person")
+    return removed
 
 
 class _ForgetBlocksView(discord.ui.View):
@@ -943,6 +948,95 @@ class _ForgetBlocksView(discord.ui.View):
                 view=None)
         except Exception as e:
             logger.info("could not withdraw forget-blocks buttons: %s", type(e).__name__)
+
+
+# What a list with a button beside each row can hold. Discord takes 40 components
+# in a message: a row is three (itself, its words, its button), and around them
+# there are four (_Rows). And 4,000 characters in all, of which the rows and
+# what is said under them have the most.
+_ROWS = 12
+_ROWS_CHARS = 3600
+_REST_CHARS = 700
+
+
+def _the_rest(names: list[str], find: str) -> str:
+    """Those past _ROWS, named as far as there is room; `find` is the command
+    that offers them all."""
+    if not names:
+        return ""
+    named = []
+    for name in names:
+        if len(", ".join([*named, name])) > _REST_CHARS:
+            break
+        named.append(name)
+    return (linked(f"And {len(names)} more, which have no button here; start typing in {find} to find them: ")
+            + ", ".join(named) + (" …" if len(named) < len(names) else ""))
+
+
+class _Rows(discord.ui.LayoutView):
+    """A list that only its asker sees, with a button beside each row (plan
+    23, R33). `rows` has for each what it stands for, its words, and its words
+    once the button was pressed. `act` is given what it stands for, and does
+    it; that it was done already, elsewhere, is no failure.
+
+    A row that was pressed keeps its place. If the others moved up, a second
+    press would land on the next one's button. What a row stands for isn't in
+    its button, whose id Discord sees: see _block_token.
+    """
+
+    def __init__(self, origin: discord.Interaction, operation: str, heading: str, rows: list[tuple[str, str, str]],
+                 foot: str, label: str, done: str, act):
+        # Discord lets him change it for fifteen minutes after each press.
+        super().__init__(timeout=600.0)
+        self.requester, self.origin = canonical_user_id("discord", origin.user.id), origin
+        self.operation, self.done, self.act = operation, done, act
+        self.buttons, self._one_by_one = [], asyncio.Lock()
+        self.box = discord.ui.Container(discord.ui.TextDisplay(heading), accent_colour=FRITZ_COLOUR)
+        for key, says, then in rows:
+            words, button = discord.ui.TextDisplay(says), discord.ui.Button(label=label)
+            button.callback = partial(self._pressed, button, words, key, then)
+            self.buttons.append(button)
+            self.box.add_item(discord.ui.Section(words, accessory=button))
+        if foot:
+            self.box.add_item(discord.ui.TextDisplay(foot))
+        self.add_item(self.box)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if canonical_user_id("discord", interaction.user.id) != self.requester:
+            await interaction.response.send_message("This list isn't yours.", ephemeral=True)
+            return False
+        return True
+
+    async def _pressed(self, button: discord.ui.Button, words: discord.ui.TextDisplay, key: str, then: str,
+                       interaction: discord.Interaction) -> None:
+        # First: what it does can wait on a full pool for longer than Discord does.
+        await interaction.response.defer()
+        self.origin = interaction
+        async with self._one_by_one:
+            if not button.disabled:
+                try:
+                    await self.act(key)
+                except Exception as e:
+                    await _reply_error(interaction, self.operation, e)
+                    return
+                button.disabled, button.label, words.content = True, self.done, then
+            # Where that isn't shown, the button is still there to be pressed.
+            if await self._show() and all(one.disabled for one in self.buttons):
+                self.stop()
+
+    async def on_timeout(self) -> None:
+        for button in self.buttons:
+            button.disabled = True
+        self.box.add_item(discord.ui.TextDisplay("The buttons have stopped working. Ask for the list again to have them back."))
+        await self._show()
+
+    async def _show(self) -> bool:
+        try:
+            await self.origin.edit_original_response(view=self)
+            return True
+        except Exception as e:
+            logger.info("could not change a list: %s", type(e).__name__)
+            return False
 
 
 def _echo(text: str, most: int = 1500) -> str:
@@ -1174,28 +1268,34 @@ class FritzCommands(commands.Cog):
         if self.schedule_manager is None:
             await interaction.response.send_message("Scheduler is not available.", ephemeral=True)
             return
-        schedules = self.schedule_manager.list_schedules(_identity(interaction))
+        me = _identity(interaction)
+        schedules = self.schedule_manager.list_schedules(me)
         if not schedules:
             await interaction.response.send_message(
                 linked("You have no scheduled tasks. Use `/schedule add` to create one."), ephemeral=True
             )
             return
-        embed = discord.Embed(title="Your scheduled tasks", colour=FRITZ_COLOUR)
-        shown = schedules[:25]            # Discord caps an embed at 25 fields
-        # And at 6,000 characters in all, which a few long prompts pass; a
-        # field's name at 256, of which the label goes first, and its value
-        # at 1,024.
-        names = []
-        for s in shown:
-            label = f" — {s['description']}" if s["description"] else ""
-            names.append(f"`{s['id']}` · {schedule_when(s)}{label}"[:min(256, 4000 // len(shown))])
-        most = min(1024, (5900 - sum(map(len, names))) // len(shown))
-        for s, name in zip(shown, names):
-            about = [_next_line(self.schedule_manager, s), "Mentions you each time." if s.get("ping") else None, s["prompt"]]
-            embed.add_field(name=name, value=_echo("\n".join(filter(None, about)), most), inline=False)
-        if len(schedules) > 25:
-            embed.set_footer(text=f"Showing 25 of {len(schedules)}.")
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        names = [f"`{s['id']}` · {schedule_when(s)}" + (f" — {s['description']}" if s["description"] else "") for s in schedules]
+        # Of those with no row, one without a label is told by how it begins.
+        foot = _the_rest([_echo(name if s["description"] else f"{name} — {' '.join(s['prompt'].split())}", 100)
+                          for s, name in zip(schedules[_ROWS:], names[_ROWS:])], "/schedule remove")
+        # A few long prompts pass what Discord takes. The label goes first.
+        most = (_ROWS_CHARS - len(foot)) // min(len(schedules), _ROWS)
+        rows = []
+        for s, name in zip(schedules[:_ROWS], names):
+            name = _echo(name, min(256, most // 2))
+            about = ["Mentions you each time."] * bool(s.get("ping")) + [s["prompt"]]
+            says = [name, *filter(None, [_next_line(self.schedule_manager, s)]), *about]
+            # What it was, so that one pressed by mistake can be set again, but
+            # for the end of a long prompt.
+            rows.append((s["id"], _echo("\n".join(says), most), _echo("\n".join([f"Removed: {name}", *about]), most)))
+
+        async def remove(schedule_id: str) -> None:
+            self.schedule_manager.remove_schedule(schedule_id, me)
+
+        await interaction.response.send_message(
+            view=_Rows(interaction, "discord_commands.schedule_remove", "### Your scheduled tasks", rows, foot, "Remove", "Removed", remove),
+            ephemeral=True)
 
     @schedule.command(name="remove", description="Remove a scheduled task by its ID")
     @app_commands.describe(schedule_id="Choose one, or give the ID /schedule list shows")
@@ -2239,11 +2339,8 @@ class FritzCommands(commands.Cog):
         text = (who or "").strip()
 
         if text == relay_store.BLOCK_EVERYONE:
-            removed = await run_blocking(relay_store.unblock, me, relay_store.BLOCK_EVERYONE)
-            audit_log("relay_unblock", user_id=me, kind="everyone")
-            await _answer(interaction,
-                          "Your block on everyone is lifted. Anyone you blocked by name is "
-                          "still blocked." if removed else "You were not blocking everyone.")
+            removed = await _unblock(me, relay_store.BLOCK_EVERYONE)
+            await _answer(interaction, _EVERYONE_LIFTED if removed else "You were not blocking everyone.")
             return
 
         if _ENTRY_TOKEN_RE.fullmatch(text):
@@ -2253,18 +2350,16 @@ class FritzCommands(commands.Cog):
                 target = None
             else:
                 target, label = match["blocked_id"], match["label"]
-                removed = await run_blocking(relay_store.unblock, me, target)
         else:
             target = _typed_discord_id(text)
             if target is not None:
                 label = _mention_label(target)
-                removed = await run_blocking(relay_store.unblock, me, target)
         if target is None:
             await _answer(interaction, linked(
                           "I could not tell who that is. Choose from the list of people you "
                           "have blocked; /relay status shows it."))
             return
-        audit_log("relay_unblock", user_id=me, kind="person")
+        removed = await _unblock(me, target)
         await _answer(interaction,
                       (f"{_say(label, target)} may send you messages through me again."
                        if removed else f"You had no block on {_say(label, target)}."),
@@ -2300,26 +2395,22 @@ class FritzCommands(commands.Cog):
             lines.append("The relay is switched off here at present, so nobody can send "
                          "you anything through me. Your blocks are kept for when it is "
                          "switched on.")
-        if any(e["blocked_id"] == relay_store.BLOCK_EVERYONE for e in entries):
-            lines.append("You are refusing messages from **everyone**.")
-        people = [_say(e["label"], e["blocked_id"]) for e in entries
-                  if e["blocked_id"] != relay_store.BLOCK_EVERYONE]
-        if people:
-            shown = []
-            for name in people:
-                if len(", ".join(shown + [name])) > _STATUS_BUDGET:
-                    break
-                shown.append(name)
-            more = len(people) - len(shown)
-            lines.append("Blocked by name: " + ", ".join(shown) + (
-                linked(f", and {more} more \u2014 start typing in /relay unblock to find them.")
-                if more else ""))
         if not entries:
             lines.append("You are not blocking anyone. Anyone who shares a server with "
                          "you and me can send you a message through me.")
-        lines.append(linked(_RELAY_HELP))
-        await _answer(interaction, "\n".join(lines),
-                      allowed_mentions=discord.AllowedMentions.none())
+            await _answer(interaction, "\n".join([*lines, linked(_RELAY_HELP)]))
+            return
+        rows = []
+        for e in sorted(entries, key=lambda e: e["blocked_id"] != relay_store.BLOCK_EVERYONE):
+            who = _say(e["label"], e["blocked_id"])
+            rows.append((e["blocked_id"], who, f"{who} may send you messages through me again.")
+                        if e["blocked_id"] != relay_store.BLOCK_EVERYONE else
+                        (e["blocked_id"], "**Everyone**, whether by name or not", _EVERYONE_LIFTED))
+        lines.append("You are refusing messages from:")
+        foot = filter(None, [_the_rest([who for _, who, _ in rows[_ROWS:]], "/relay unblock"), linked(_RELAY_HELP)])
+        await _answer(interaction, None, allowed_mentions=discord.AllowedMentions.none(), view=_Rows(
+            interaction, "discord_commands.relay.unblock", "\n".join(lines), rows[:_ROWS], "\n".join(foot),
+            "Unblock", "Unblocked", partial(_unblock, me)))
 
     @relay.command(name="forget-blocks", description="Remove every block you have placed")
     async def relay_forget_blocks(self, interaction: discord.Interaction):

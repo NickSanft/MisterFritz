@@ -36,8 +36,10 @@ def answers_as_discord(interaction: MagicMock) -> MagicMock:
     response.send_modal = first(kinds.modal)
     response.is_done = MagicMock(side_effect=lambda: response.type is not None)
 
-    async def edit_original_response(*, content, attachments=(), **more):
+    async def edit_original_response(*, content=None, attachments=(), **more):
         _EDIT.bind(interaction, content=content, attachments=attachments, **more)
+        if (content is None) != isinstance(more.get("view"), discord.ui.LayoutView):
+            raise AssertionError("words, or a layout that has them, and not both")
         if waiting:
             more["ephemeral"] = waiting[0]
         return await said(content, **({"file": attachments[0]} if attachments else {}), **more)
@@ -53,6 +55,15 @@ def answers_as_discord(interaction: MagicMock) -> MagicMock:
     interaction.edit_original_response = AsyncMock(side_effect=edit_original_response)
     interaction.followup.send = AsyncMock(side_effect=follow_up)
     return interaction
+
+
+def written(components) -> list[str]:
+    """Each piece of text in a layout, as sent (LayoutView.to_components) or
+    as one of discord.py's, from the top."""
+    out = []
+    for one in components if isinstance(components, list) else components.to_components():
+        out += [one["content"]] if "content" in one else written(one.get("components", []))
+    return out
 
 
 async def with_his_commands():

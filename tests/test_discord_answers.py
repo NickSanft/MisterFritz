@@ -24,6 +24,13 @@ _FRITZ = {"id": "9", "username": "fritz", "discriminator": "0", "avatar": None}
 _FLAG_ALONE = discord.MessageFlags(ephemeral=True).value
 
 
+def _within(components):
+    """Those, and all that are in them."""
+    for one in components:
+        yield one
+        yield from _within([*one.get("components", ()), *([one["accessory"]] if "accessory" in one else ())])
+
+
 class DiscordCase(unittest.IsolatedAsyncioTestCase):
     """Discord's end of an interaction: `self.screen` has the messages it
     shows, and who for."""
@@ -69,8 +76,9 @@ class DiscordCase(unittest.IsolatedAsyncioTestCase):
             raise AssertionError(asked)
         number = (str(100 + len(self.requests)) if asked == "POST t" else self.original if asked == "PATCH @original"
                   else asked.split()[1])
-        for row in sent.get("components") or ():
-            self.on.update((one["custom_id"], number) for one in row["components"])
+        for one in _within(sent.get("components") or ()):
+            if "custom_id" in one:
+                self.on[one["custom_id"]] = number
         return self.message(number, sent.get("content", ""))
 
     @staticmethod

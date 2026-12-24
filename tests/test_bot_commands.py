@@ -33,7 +33,7 @@ import numpy as np  # noqa: E402
 import privacy  # noqa: E402  - for PrivacyOperationFailed
 import bot_commands  # noqa: E402
 from bot_commands import FritzCommands, _require_admin  # noqa: E402
-from stand_ins import answers_as_discord, with_his_commands  # noqa: E402
+from stand_ins import answers_as_discord, with_his_commands, written  # noqa: E402
 from test_gw2_store import ArenaNetCase, _KEY, _account, _refused, _tokeninfo  # noqa: E402
 
 
@@ -355,11 +355,15 @@ class TestSchedulesOnDiscord(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(call.kwargs["ephemeral"])
         return call.args[0]
 
-    async def fields(self):
+    async def rows(self):
+        """What the list says of each: its first line, and the others."""
         interaction = _fake_interaction("someone")
         await self.cog.schedule_list.callback(self.cog, interaction)
-        embed = interaction.response.send_message.await_args.kwargs["embed"]
-        return embed, embed.fields
+        call = interaction.response.send_message.await_args
+        self.assertTrue(call.kwargs["ephemeral"])
+        title, *rows = written(call.kwargs["view"])
+        self.assertEqual(title, "### Your scheduled tasks")
+        return [tuple(row.split("\n", 1)) for row in rows]
 
     def mine(self):
         return self.manager.list_schedules(FAKE_IDENTITY)
@@ -372,22 +376,21 @@ class TestSchedulesOnDiscord(unittest.IsolatedAsyncioTestCase):
         tags = f"Next: <t:{int(at.timestamp())}:F> (<t:{int(at.timestamp())}:R>)"
         self.assertEqual(said, f"✅ Schedule `{made['id']}` created.\n**When:** every `0 9 * * mon-fri` (America/Chicago)\n"
                                f"{tags}\n**Prompt:** the weather")
-        _, [field] = await self.fields()
-        self.assertEqual(field.value, f"{tags}\nthe weather")
+        self.assertEqual(await self.rows(), [
+            (f"`{made['id']}` · every `0 9 * * mon-fri` (America/Chicago)", f"{tags}\nthe weather")])
 
     async def test_one_that_wont_run_again_says_no_time(self):
         await self.add("1h")
         self.manager.scheduler.remove_all_jobs()
-        _, [field] = await self.fields()
-        self.assertEqual(field.value, "the weather")
+        [(_, about)] = await self.rows()
+        self.assertEqual(about, "the weather")
 
     async def test_a_reminder_at_the_desk_says_its_moment_or_that_it_waits(self):
         soon = datetime.fromtimestamp(self.NOW, timezone.utc) + timedelta(days=36500)
         self.manager.remind(FAKE_IDENTITY, soon, "Tea.")
         with patch.object(self.manager, "_book_reminder"):
             self.manager.remind(FAKE_IDENTITY, datetime.fromtimestamp(1_000_000_000, timezone.utc), "Cake.")
-        _, fields = await self.fields()
-        self.assertEqual([f.value for f in fields], [
+        self.assertEqual([about for _, about in await self.rows()], [
             f"Next: <t:{int(soon.timestamp())}:F> (<t:{int(soon.timestamp())}:R>)\nTea.",
             "It was for <t:1000000000:F> (<t:1000000000:R>), and waits for your desktop.\nCake."])
 
@@ -396,33 +399,14 @@ class TestSchedulesOnDiscord(unittest.IsolatedAsyncioTestCase):
         await self.add("2h")
         self.assertEqual([j.args[4] for j in sorted(self.manager.scheduler.get_jobs(), key=lambda j: j.next_run_time)
                           if not j.id.startswith("_")], [FAKE_USER_ID, None])
-        _, (first, second) = await self.fields()
-        self.assertIn("\nMentions you each time.\n", first.value)
-        self.assertNotIn("Mentions", second.value)
+        (_, first), (_, second) = await self.rows()
+        self.assertIn("\nMentions you each time.\n", first)
+        self.assertNotIn("Mentions", second)
 
     async def test_what_cant_be_kept_says_why(self):
         for every, why in (("teatime", "Invalid schedule 'teatime'"), ("0m", "The shortest interval is '1m'")):
             self.assertIn(why, await self.add(every))
         self.assertEqual(self.mine(), [])
-
-    async def test_a_long_list_fits_in_one_message(self):
-        """Discord refuses an embed over 6,000 characters in all: six long
-        prompts were enough for the list never to be shown."""
-        with patch.object(sys.modules["scheduler"], "MAX_SCHEDULES_PER_USER", 40):
-            for i in range(30):
-                await self.add("*/5,*/7 9 * * mon,wed,fri", prompt=f"{i} " + "p" * 1400, description="d" * 100, ping=True)
-        for count in (30, 10, 6, 1):
-            for s in self.mine()[count:]:
-                self.manager.remove_schedule(s["id"], FAKE_IDENTITY)
-            with self.subTest(count=count):
-                embed, fields = await self.fields()
-                self.assertLessEqual(len(embed), 6000)
-                self.assertEqual(len(fields), min(count, 25))
-                for i, f in enumerate(fields):
-                    self.assertLessEqual(len(f.name), 256)
-                    self.assertLessEqual(len(f.value), 1024)
-                    self.assertRegex(f.value, rf"^Next: <t:\d+:F> \(<t:\d+:R>\)\nMentions you each time\.\n{i} p")
-                    self.assertTrue(f.value.endswith("…"))
 
     async def test_the_presets_are_offered_and_each_can_be_kept(self):
         offered = await self.cog._schedule_add_every(_fake_interaction("someone"), "")
@@ -732,13 +716,13 @@ class TestVoice(unittest.IsolatedAsyncioTestCase):
         interaction.response.defer.assert_not_awaited()
 
     async def test_what_has_no_words_in_it_is_written(self):
-        for reply, written in (("\U0001f642", ["\U0001f642"]), ("", ["I have nothing to say to that, sir."])):
+        for reply, shown in (("\U0001f642", ["\U0001f642"]), ("", ["I have nothing to say to that, sir."])):
             interaction = _fake_interaction("someone")
 
             def nothing(text):
                 raise bot_commands.speech.NothingToSay
             await self.ask(interaction, reply, nothing)
-            self.assertEqual([call.args[0] for call in interaction.said.await_args_list], written)
+            self.assertEqual([call.args[0] for call in interaction.said.await_args_list], shown)
 
     async def test_an_answer_discord_wont_take_is_said_to_have_failed(self):
         interaction = _fake_interaction("someone")
@@ -988,18 +972,6 @@ class TestEmbedsAndBounds(unittest.IsolatedAsyncioTestCase):
             interaction.response.send_message.await_args.kwargs.get("embed"),
             discord.Embed)
 
-    async def test_schedule_list_is_an_embed(self):
-        manager = MagicMock()
-        manager.list_schedules.return_value = [
-            {"id": "abc", "schedule": "1h", "description": "d", "prompt": "p"},
-        ]
-        cog = _make_cog(schedule_manager=manager)
-        interaction = _fake_interaction("someone")
-        await cog.schedule_list.callback(cog, interaction)
-        embed = interaction.response.send_message.await_args.kwargs["embed"]
-        self.assertIsInstance(embed, discord.Embed)
-        self.assertEqual(len(embed.fields), 1)
-
     async def test_schedule_add_and_list_say_a_crons_zone(self):
         """Plan 14 PR 14: a cron's hours mean nothing without the zone they
         were made in."""
@@ -1017,10 +989,10 @@ class TestEmbedsAndBounds(unittest.IsolatedAsyncioTestCase):
         ]
         interaction = _fake_interaction("someone")
         await cog.schedule_list.callback(cog, interaction)
-        names = [f.name for f in interaction.response.send_message.await_args.kwargs["embed"].fields]
+        names = [row.split("\n")[0] for row in written(interaction.response.send_message.await_args.kwargs["view"])[1:]]
         self.assertEqual(names, ["`abc` · every `0 9 * * *` (America/Chicago)", "`def` · every `1h`"])
 
-    async def test_a_list_field_name_stays_within_discords_256(self):
+    async def test_a_long_label_leaves_room_for_when_it_runs(self):
         manager = MagicMock()
         manager.list_schedules.return_value = [
             {"id": "abc", "schedule": "0 9 * * *", "description": "d" * 300, "prompt": "p",
@@ -1028,7 +1000,7 @@ class TestEmbedsAndBounds(unittest.IsolatedAsyncioTestCase):
         cog = _make_cog(schedule_manager=manager)
         interaction = _fake_interaction("someone")
         await cog.schedule_list.callback(cog, interaction)
-        name = interaction.response.send_message.await_args.kwargs["embed"].fields[0].name
+        name = written(interaction.response.send_message.await_args.kwargs["view"])[1].split("\n")[0]
         self.assertEqual(len(name), 256)
         self.assertTrue(name.startswith("`abc` · every `0 9 * * *` (America/Argentina/ComodRivadavia)"))
 
@@ -1043,20 +1015,6 @@ class TestEmbedsAndBounds(unittest.IsolatedAsyncioTestCase):
             await cog.schedule_list_all.callback(cog, interaction)
         said = interaction.response.send_message.call_args.args[0]
         self.assertIn("every `0 9 * * *` (America/Chicago)", said)
-
-    async def test_schedule_list_caps_at_25_fields(self):
-        # Discord rejects an embed with more than 25 fields outright.
-        manager = MagicMock()
-        manager.list_schedules.return_value = [
-            {"id": str(i), "schedule": "1h", "description": "", "prompt": "p"}
-            for i in range(40)
-        ]
-        cog = _make_cog(schedule_manager=manager)
-        interaction = _fake_interaction("someone")
-        await cog.schedule_list.callback(cog, interaction)
-        embed = interaction.response.send_message.await_args.kwargs["embed"]
-        self.assertEqual(len(embed.fields), 25)
-        self.assertIn("Showing 25 of 40", embed.footer.text)
 
     async def test_draw_is_range_bounded(self):
         # /draw 500 previously raised an uncaught HTTPException and the user

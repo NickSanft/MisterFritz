@@ -16,7 +16,7 @@ from discord import app_commands
 _ANSWERED = "fritz_answered"
 
 
-async def say(interaction, text: str, *, ephemeral: bool, file: discord.File | None = None, **more):
+async def say(interaction, text: str | None, *, ephemeral: bool, file: discord.File | None = None, **more):
     """Say `text` to whoever used a command, a button or a form, at whichever
     stage that is. The message, or None where it was Discord's first answer.
 
@@ -27,16 +27,19 @@ async def say(interaction, text: str, *, ephemeral: bool, file: discord.File | N
     after. So a failure is told to everybody where the answer was to be
     everybody's.
 
-    `file` is one over bytes in memory: it can be needed twice.
+    `text` is None where the words are in a `view`: Discord takes no others
+    beside a layout's. `file` is one over bytes in memory: it can be needed
+    twice.
     """
+    words = () if text is None else (text,)
     if not interaction.response.is_done():
-        await interaction.response.send_message(text, ephemeral=ephemeral, **({"file": file} if file else {}), **more)
+        await interaction.response.send_message(*words, ephemeral=ephemeral, **({"file": file} if file else {}), **more)
         return None
     if (interaction.response.type is discord.InteractionResponseType.deferred_channel_message
             and not interaction.extras.get(_ANSWERED)):
         try:
             sent = await interaction.edit_original_response(
-                content=text, **({"attachments": [file]} if file else {}), **more)
+                **({"content": text} if words else {}), **({"attachments": [file]} if file else {}), **more)
         except discord.NotFound:
             sent = None                 # deleted while he worked: he says it in a new one
             if file:
@@ -44,7 +47,7 @@ async def say(interaction, text: str, *, ephemeral: bool, file: discord.File | N
         interaction.extras[_ANSWERED] = True
         if sent is not None:
             return sent
-    return await interaction.followup.send(text, ephemeral=ephemeral, **({"file": file} if file else {}), **more)
+    return await interaction.followup.send(*words, ephemeral=ephemeral, **({"file": file} if file else {}), **more)
 
 
 async def meanwhile(interaction, text: str) -> None:

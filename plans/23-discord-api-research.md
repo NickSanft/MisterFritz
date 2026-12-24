@@ -422,7 +422,7 @@ off by default. No new intent or permission.
 ### C. Reminders that reach people
 
 > **D3 built 2026-12-23:** R4, R10 and R20 (`scheduler.DiscordChannelSink`,
-> `scheduler.stamp`, the autocompletes in `bot_commands.py`). R33 is for later.
+> `scheduler.stamp`, the autocompletes in `bot_commands.py`). R33 came later, with D8.
 > Not tried on Discord, nor with the real model, which has to copy the time's
 > tags as they are. Where it differs from the text:
 > - **R4.** He is seen typing, with no placeholder. Whether he may write in a
@@ -493,6 +493,20 @@ at about 12 rows and say how many more. This is the only place a V2 layout
 earns its keep; much of the value is already in R20, so do it second or not at
 all. `/relay status` defers first, so its answer must go through
 `edit_original_response`, and Unblock keeps the opaque-token rule.
+
+> **Built 2026-12-23** (`bot_commands._Rows`, for both).
+> - Not edited away: a pressed row stays in its place and says what it was.
+>   If the rows under it moved up, a second press would remove the next one.
+> - Twelve rows is all there is room for: Discord takes 40 components in a
+>   message, and each row is three. Those past them are named underneath,
+>   as far as 700 characters go: `/schedule list` had room for 25 before, with
+>   the prompt and the next time of each.
+> - The buttons' ids are made up anew for each list, so they say nothing of
+>   whom a row stands for. They don't outlive a restart, nor ten minutes
+>   without a press, when they are greyed out and the list says so: Discord
+>   lets him change it for fifteen after the last.
+> - `discord_answers.say` takes None for its words where a layout has them.
+> - Not tried on Discord.
 
 ### D. While he thinks
 

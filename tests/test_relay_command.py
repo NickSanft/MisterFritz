@@ -18,6 +18,7 @@ import bot_commands
 import fritz_utils
 import identity_store
 import relay_store
+from stand_ins import written
 from test_bot_commands import _fake_interaction, _make_cog
 from test_tell_command import (
     RECIPIENT,
@@ -51,7 +52,7 @@ class RelayTestCase(TellTestCase):
         interaction.said.assert_awaited_once()
         call = interaction.said.await_args
         self.assertIs(call.kwargs.get("ephemeral"), True, "a /relay reply was not ephemeral")
-        return call.args[0] if call.args else call.kwargs["content"]
+        return call.args[0] if call.args[0] is not None else "\n".join(written(call.kwargs["view"]))
 
     def blocks(self, user=RECIPIENT):
         return relay_store.list_blocks(user)
@@ -304,7 +305,7 @@ class TestStatus(RelayTestCase):
         await self.run_cmd("relay_block_everyone")
         interaction = await self.run_cmd("relay_status")
         text = self.answer(interaction)
-        self.assertIn("**everyone**", text)
+        self.assertIn("**Everyone**", text)
         self.assertIn(f"<@{STRANGER_SNOWFLAKE}>", text)
         self.assert_no_mentions(interaction.said.await_args.kwargs["allowed_mentions"])
 
@@ -320,16 +321,6 @@ class TestStatus(RelayTestCase):
         replies.append(self.answer(await self.run_cmd("relay_unblock", who=STRANGER)))
         for text in replies:
             self.assertNotIn("Secret Nickname", text)
-
-    async def test_a_long_list_still_fits_in_one_message(self):
-        """Discord refuses content over 2000 characters, and /relay status
-        failed outright once someone had blocked about eighty people."""
-        for n in range(300):
-            relay_store.block(RECIPIENT, f"discord-{STRANGER_SNOWFLAKE + n}",
-                              label=f"<@{STRANGER_SNOWFLAKE + n}>")
-        text = self.answer(await self.run_cmd("relay_status"))
-        self.assertLessEqual(len(text), 2000)
-        self.assertIn("more", text)
 
     async def test_says_when_the_relay_is_switched_off(self):
         with patch.object(fritz_utils, "RELAY_ENABLED", False):

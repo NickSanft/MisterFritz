@@ -67,11 +67,11 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | `/forget memories` / `conversation` / `schedules` / `all` | Delete stored data Fritz has about you |
 | `/export` | Download a JSON snapshot of everything Fritz has stored about you |
 | `/schedule add <when> <prompt>` | Schedule a recurring prompt in this channel: choose when from a few offered (every morning at 9, weekdays at 8…), or type an interval or a cron. `ping` has it mention you each time ([Scheduling](#scheduling)) |
-| `/schedule list` / `remove` | See your schedules, and when each next runs where you are; or choose one to cancel |
+| `/schedule list` / `remove` | See your schedules, and when each next runs where you are, with a button beside each that cancels it; or choose one to cancel |
 | `/schedule list_all` | (Admin only) Schedules across all users |
 | `/tell <member> <message>` | Carry your exact words to that member by DM, attributed to you. On unless `RELAY_ENABLED=false`. Or right-click the person, and choose **Apps → Tell through Fritz** |
 | `/relay block <member>` / `block-everyone` | Refuse messages relayed to you, from one person or from everyone |
-| `/relay unblock <member>` / `status` / `forget-blocks` | Manage whom you are refusing |
+| `/relay unblock <member>` / `status` / `forget-blocks` | Manage whom you are refusing: `status` lists them, with an *Unblock* button beside each |
 | `/gw2 register` / `status` / `forget` | Give Fritz your Guild Wars 2 API key in a form only you see, see what he holds, or delete it. Only while `GW2_ENABLED` is on |
 | `/gw2 account` / `characters` / `equip` / `masteries` / `vault` / `today` / `unlocks` / `wallet` / `find` / `price` / `exchange` | Look up your own Guild Wars 2 account, or the Trading Post, once you have registered a key. Only you see the answer unless you choose `share`, or press *Show everyone* beneath it within ten minutes. `equip` with no name offers your characters beneath the list, to look at one |
 | `/gw2 tradingpost` | Your own Trading Post: open buy orders or sell listings, what you bought or sold in the last 90 days (or fewer `days`), or the delivery box. Only ever shown to you, `share` or not |
