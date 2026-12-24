@@ -78,6 +78,7 @@ const EYES: &str = "llava";
 const MEMORY: &str = "mxbai-embed-large";
 const THINKING: &str = "THINKING_OLLAMA_MODEL";
 const FAST: &str = "FAST_OLLAMA_MODEL";
+const VISION: &str = "VISION_MODEL";
 
 const GIB: u64 = 1 << 30;
 
@@ -110,13 +111,19 @@ impl Mind {
         [Self::Gemma, Self::Large, Self::Both, Self::Small].into_iter().find(|m| m.models() == (thinking.as_str(), fast.as_str()))
     }
 
+    /// Whether he looks at pictures with what he thinks with, as the brain
+    /// has him do where `VISION` names nothing (setup_steps.py's eyes_for).
+    fn sees(self) -> bool {
+        self == Self::Gemma
+    }
+
     /// What has to be there for it, the smallest first, so that he can talk
-    /// as soon as may be; his eyes come last.
+    /// as soon as may be; his eyes come last, where he needs any.
     fn needs(self, pictures: bool) -> Vec<&'static str> {
         let (thinking, fast) = self.models();
         let mut names = vec![MEMORY, fast, thinking];
         names.dedup();
-        names.extend(pictures.then_some(EYES));
+        names.extend((pictures && !self.sees()).then_some(EYES));
         names
     }
 }
@@ -378,6 +385,9 @@ pub struct Status {
     /// What he is set to think with; null until it is chosen, and for
     /// models of the owner's own.
     pub mind: Option<Mind>,
+    /// What his settings name to look at his pictures. Null when that goes
+    /// with what he thinks with.
+    pub eyes: Option<String>,
     pub models: Models,
     /// Whether there is a token for his bot.
     pub token: Kept,
@@ -623,6 +633,7 @@ impl Setup {
             advised: Mind::for_card(card.as_ref().map_or(0, |c| c.memory)),
             card,
             mind: Mind::of(&env),
+            eyes: env_file::get(&env, VISION).filter(|name| !name.is_empty()),
             models: self.models(),
             token: match token {
                 Discord::No => Kept::No,
@@ -731,7 +742,14 @@ impl Setup {
                 });
                 let came_to = got.and_then(|_| {
                     let (thinking, fast) = mind.models();
-                    write(&home, &client_id(), |_| Ok(vec![(THINKING, thinking.to_owned()), (FAST, fast.to_owned())]))?;
+                    write(&home, &client_id(), |env| {
+                        let mut his = vec![(THINKING, thinking.to_owned()), (FAST, fast.to_owned())];
+                        // Setup once wrote it down for everybody: it would look in place of what sees here.
+                        if mind.sees() && env_file::get(env, VISION).as_deref() == Some(EYES) {
+                            his.push((VISION, String::new()));
+                        }
+                        Ok(his)
+                    })?;
                     restart();
                     Ok(())
                 });
@@ -1053,7 +1071,7 @@ mod tests {
             assert_eq!(Mind::for_card((gb * GIB as f64) as u64), want, "{gb}");
         }
         assert_eq!(Mind::Gemma.needs(false), [MEMORY, GEMMA]);
-        assert_eq!(Mind::Gemma.needs(true), [MEMORY, GEMMA, EYES]);
+        assert_eq!(Mind::Gemma.needs(true), [MEMORY, GEMMA], "it sees for itself");
         assert_eq!(Mind::Large.needs(false), [MEMORY, LARGE]);
         assert_eq!(Mind::Both.needs(true), [MEMORY, SMALL, LARGE, EYES]);
         assert_eq!(Mind::Small.needs(true), [MEMORY, SMALL, EYES]);
@@ -1071,7 +1089,7 @@ mod tests {
             assert!(steps.contains(&format!("    \"{step}\": lambda asked, say: ")), "{step}");
         }
         let utils = include_str!("../../../fritz_utils.py");
-        for name in [THINKING, FAST, LINKS, ROOT_USER, ZONE, GW2, "DOC_FOLDER"] {
+        for name in [THINKING, FAST, VISION, LINKS, ROOT_USER, ZONE, GW2, "DOC_FOLDER"] {
             assert!(utils.contains(&format!("\"{name}\"")), "{name}");
         }
         for (name, default) in [(LATITUDE, UNSAID.0), (LONGITUDE, UNSAID.1), (UNIT, "fahrenheit")] {
@@ -1079,9 +1097,10 @@ mod tests {
         }
         // What he thinks with when his settings don't say is the first choice.
         let (thinking, fast) = Mind::Gemma.models();
-        for (name, default) in [(THINKING, thinking), (FAST, fast), ("VISION_MODEL", EYES), ("EMBEDDING_MODEL", MEMORY)] {
+        for (name, default) in [(THINKING, thinking), (FAST, fast), ("EMBEDDING_MODEL", MEMORY)] {
             assert!(utils.contains(&format!("{name} = os.environ.get(\"{name}\", \"{default}\")")), "{name}");
         }
+        assert!(steps.lines().any(|l| l == format!("EYES = \"{EYES}\"")));
         assert!(include_str!("../../../admin_panel.py").contains(&format!("Basic realm=\"{REALM}\"")));
     }
 
@@ -1148,6 +1167,31 @@ mod tests {
         let end = told.recv().unwrap();
         assert!(!end.finished && end.failed.unwrap().say.contains("settings file"));
         assert_eq!(s.restarted(), 1, "the second time's alone");
+    }
+
+    /// llava by name, as it was once written down for everybody, gives way
+    /// to what sees for itself, and to nothing else; another stays.
+    #[test]
+    fn what_he_sees_with_goes_with_what_he_thinks_with() {
+        for (had, mind, want) in [
+            (None, Mind::Gemma, None),
+            (Some(EYES), Mind::Gemma, Some("")),
+            (Some(EYES), Mind::Small, Some(EYES)),
+            (Some("qwen3-vl"), Mind::Gemma, Some("qwen3-vl")),
+            (Some(GEMMA), Mind::Large, Some(GEMMA)),
+        ] {
+            let s = Set::new("eyes", Told::default());
+            if let Some(had) = had {
+                write(&s.setup.home, "nick-pc", |_| Ok(vec![(VISION, had.to_owned())])).unwrap();
+            }
+            s.answer(Ok(json!({ "event": "done" })));
+            let (tell, told) = mpsc::channel();
+            s.setup.get_models(mind, true, move |m| tell.send(m.clone()).unwrap()).unwrap();
+            assert!(told.recv().unwrap().finished);
+            assert_eq!(s.env(VISION).as_deref(), want, "{had:?}, {mind:?}");
+            let status = s.setup.status();
+            assert_eq!((status.mind, status.eyes.as_deref()), (Some(mind), want.filter(|w| !w.is_empty())), "{had:?}, {mind:?}");
+        }
     }
 
     /// Asked where he will ask it.
@@ -1668,6 +1712,7 @@ mod tests {
             card: None,
             advised: Mind::Small,
             mind: None,
+            eyes: None,
             models: Models::default(),
             token: Kept::No,
             bot: None,
@@ -1679,6 +1724,7 @@ mod tests {
             card: Some(Card { name: "A card".into(), memory: 16 * GIB }),
             advised: Mind::Large,
             mind: Some(Mind::Large),
+            eyes: Some(EYES.into()),
             models: Models { names: vec![MEMORY.into(), LARGE.into()], finished: true, ..Models::default() },
             token: Kept::Yes,
             bot: Some(fritz.clone()),
@@ -1729,7 +1775,9 @@ mod tests {
         for mind in [Mind::Gemma, Mind::Large, Mind::Both, Mind::Small] {
             let mut its = fixture["setupNeeds"][of(&mind).as_str().unwrap()].as_array().unwrap().clone();
             assert_eq!(json!(mind.needs(false)), json!(its));
-            its.push(fixture["setupEyes"].clone());
+            if !fixture["setupSees"].as_array().unwrap().contains(&of(&mind)) {
+                its.push(fixture["setupEyes"].clone());
+            }
             assert_eq!(json!(mind.needs(true)), json!(its));
         }
         assert_eq!(json!([Kept::No, Kept::Yes, Kept::Unreadable]), fixture["setupTokens"]);

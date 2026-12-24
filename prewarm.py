@@ -68,8 +68,9 @@ def _prewarm_embedding(model: str, keep_alive: Union[str, int]) -> None:
 def configured_models() -> dict:
     """The models every entry point warms, as keyword arguments for prewarm_models.
 
-    The three chat models and the embedder. The vision model is not optional:
-    Discord and the web chat both accept images. One definition, so that
+    The three chat models (one alone where Gemma 4 does it all, as it does by
+    default) and the embedder. The vision model is not optional: Discord and
+    the web chat both accept images. One definition, so that
     main_discord and main_local cannot drift apart. fritz_utils is imported
     here, not at module scope, to keep this module cheap to import.
 

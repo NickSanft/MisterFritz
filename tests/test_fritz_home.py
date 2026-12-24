@@ -44,7 +44,8 @@ class HomeCase(unittest.TestCase):
         self.code, self.home, self.elsewhere = (self.tmp / n for n in ("above/code", "home", "elsewhere"))
         for folder in (self.code, self.home, self.elsewhere):
             folder.mkdir(parents=True)
-        shutil.copy(REPO / "fritz_utils.py", self.code)
+        for name in ("fritz_utils.py", "setup_steps.py"):
+            shutil.copy(REPO / name, self.code)
 
     def run_python(self, *args, home=None, **env) -> subprocess.CompletedProcess:
         keep = {k: v for k, v in os.environ.items()

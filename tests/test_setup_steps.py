@@ -158,7 +158,7 @@ class TestHisModels(unittest.TestCase):
     def test_they_are_the_ones_he_uses_unless_told_otherwise(self):
         source = (REPO / "fritz_utils.py").read_text(encoding="utf-8")
         used = re.findall(r'^\w+_MODEL = os\.environ\.get\("\w+_MODEL", "([^"]+)"\)', source, re.M)
-        self.assertEqual(used, ["gemma4-fritz", "gemma4-fritz", "mxbai-embed-large", "llava"])
+        self.assertEqual(used, ["gemma4-fritz", "gemma4-fritz", "mxbai-embed-large"])
 
     def test_each_is_one_he_can_be_given(self):
         """By default, or by a choice in the desktop app's setup (setup.rs's
@@ -167,7 +167,23 @@ class TestHisModels(unittest.TestCase):
         used = re.findall(r'^\w+_MODEL = os\.environ\.get\("\w+_MODEL", "([^"]+)"\)', source, re.M)
         fixture = json.loads((REPO / "desktop/src/avatar/wire.fixture.json").read_text(encoding="utf-8"))
         chosen = {name for names in fixture["setupNeeds"].values() for name in names}
-        self.assertEqual({*used, *chosen, "llava"}, set(setup_steps.MODELS))
+        self.assertEqual({*used, *chosen, setup_steps.EYES}, set(setup_steps.MODELS))
+
+    def test_he_sees_with_what_he_thinks_with_where_that_can(self):
+        for thinking, eyes in (("gemma4-fritz", "gemma4-fritz"), ("gemma4:12b", "gemma4:12b"),
+                               ("someone/Gemma4-coder:latest", "someone/Gemma4-coder:latest"),
+                               ("gpt-oss", "llava"), ("llama3.2", "llava"), ("gemma3:12b", "llava"),
+                               ("gemma4/other", "llava"), ("not-gemma4", "llava"), ("", "llava")):
+            with self.subTest(thinking=thinking):
+                self.assertEqual(setup_steps.eyes_for(thinking), eyes)
+
+    def test_the_desktop_app_has_the_same_ones_see(self):
+        """setup.rs's Mind::sees and setup.ts's MIND_SEES, as the fixture
+        holds them. The last a choice takes is what he thinks with."""
+        fixture = json.loads((REPO / "desktop/src/avatar/wire.fixture.json").read_text(encoding="utf-8"))
+        see = [mind for mind, names in fixture["setupNeeds"].items() if setup_steps.eyes_for(names[-1]) == names[-1]]
+        self.assertEqual(see, fixture["setupSees"])
+        self.assertEqual(fixture["setupEyes"], setup_steps.EYES)
 
 
 class TestLookingForOllama(StepCase):

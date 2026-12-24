@@ -47,6 +47,7 @@ describe("the step his models are got at", () => {
     expect(first.radio("gpt-oss")).toHaveAttribute("aria-checked", "false");
     fireEvent.click(first.button("Download"));
     expect(first.store.get).toHaveBeenCalledWith("gemma", false);
+    expect(first.view.getByText("2.0 GB to download.")).toBeInTheDocument();
     first.view.unmount();
     const { store, button, radio, view } = mount({ status: { ...FRESH, advised: "gemma" } });
     fireEvent.click(radio("gpt-oss"));
@@ -69,10 +70,65 @@ describe("the step his models are got at", () => {
     const { store, button, view } = mount({ ollama: OLLAMA.models.some((m) => m.name === "llava" && m.ready) ? OLLAMA : {
       ...NONE, models: NONE.models.map((m) => (m.name === "llava" ? { ...m, ready: true, download: 0 } : m)),
     } });
-    expect(view.getByText("He can look at pictures")).toBeInTheDocument();
+    const row = view.getByText("He can look at pictures").closest(".row")!;
+    expect(row).toHaveTextContent("With llava, which is here already.");
+    expect(row.querySelector(".dot")).toHaveClass("tone-ok");
     expect(view.queryByRole("switch")).toBeNull();
     fireEvent.click(button("Download"));
     expect(store.get).toHaveBeenCalledWith("large", true);
+  });
+
+  it("asks nothing of pictures with Gemma 4, which sees them itself", () => {
+    const { store, setOllama, button, radio, eyes, view } = mount({ status: { ...FRESH, advised: "gemma" }, ollama: {
+      ...NONE, models: NONE.models.map((m) => (m.name === "mxbai-embed-large" ? { ...m, ready: true, download: 0 } : m)),
+    } });
+    const row = () => view.getByText("He can look at pictures").closest(".row")!;
+    expect(row()).toHaveTextContent("Gemma 4 does that as well, with nothing more to download.");
+    expect(view.queryByRole("switch")).toBeNull();
+    // Not before Gemma 4 is there.
+    expect(row().querySelector(".dot")).toHaveClass("tone-quiet");
+    fireEvent.click(radio("gpt-oss"));
+    fireEvent.click(eyes());
+    expect(view.queryByText("He can look at pictures")).toBeNull();
+    fireEvent.click(radio("Gemma 4"));
+    expect(view.getByText("1.0 GB to download.")).toBeInTheDocument();
+    setOllama({ ...NONE, models: NONE.models.map((m) => ({ ...m, ready: m.name !== "llava", download: 0 })) });
+    expect(row()).toHaveTextContent("Gemma 4 does that as well");
+    expect(row().querySelector(".dot")).toHaveClass("tone-ok");
+    fireEvent.click(button("Use these"));
+    expect(store.get).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks nothing where his settings name another to look", () => {
+    const { view } = mount({ status: { ...FRESH, eyes: "qwen3-vl" } });
+    const row = view.getByText("He can look at pictures").closest(".row")!;
+    expect(row).toHaveTextContent("With qwen3-vl, as his settings say.");
+    expect(row.querySelector(".dot")).toHaveClass("tone-quiet");
+    expect(view.queryByRole("switch")).toBeNull();
+  });
+
+  it("has Gemma 4 look where his settings still say llava, though all is here", () => {
+    const { store, setStatus, setModels, button, radio, view } = mount({ status: { ...FRESH, mind: "gemma", eyes: "llava" }, ollama: {
+      ...NONE, models: NONE.models.map((m) => ({ ...m, ready: true, download: 0 })),
+    } });
+    const row = () => view.getByText("He can look at pictures").closest(".row")!;
+    expect(row()).toHaveTextContent(/still have llava do it.*The button below has Gemma 4 do it/);
+    expect(row().querySelector(".dot")).toHaveClass("tone-quiet");
+    expect(row().querySelector(".dot")).not.toHaveClass("tone-ok");
+    // Of another choice it says nothing.
+    fireEvent.click(radio("gpt-oss"));
+    expect(row()).toHaveTextContent("With llava, which is here already.");
+    expect(row().querySelector(".dot")).toHaveClass("tone-ok");
+    fireEvent.click(radio("Gemma 4"));
+    fireEvent.click(button("Use these"));
+    expect(store.get).toHaveBeenCalledWith("gemma", true);
+    setModels({ ...RUNNING, names: needs("gemma", false), model: "gemma4-fritz" });
+    expect(row()).toHaveTextContent("Gemma 4 will, once these are ready.");
+    setModels({ ...STATUS.models, names: needs("gemma", false), finished: true });
+    setStatus({ ...FRESH, mind: "gemma" });
+    expect(row()).toHaveTextContent("Gemma 4 does that as well");
+    expect(row().querySelector(".dot")).toHaveClass("tone-ok");
+    expect(button("Ready")).toHaveAttribute("aria-disabled", "true");
   });
 
   it("shows how far it is, lets nothing be changed meanwhile, and stops on a click", async () => {

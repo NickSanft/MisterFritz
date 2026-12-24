@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import MagicMock, mock_open, patch
 
@@ -179,6 +180,27 @@ class TestConstantDefaults(unittest.TestCase):
                      "EMBEDDING_MODEL", "VISION_MODEL"):
             with self.subTest(attr=attr):
                 self.assertTrue(getattr(fu, attr))
+
+    def test_what_he_sees_with_goes_with_what_he_thinks_with_unless_it_is_named(self):
+        for named, thinking, eyes in (
+                (None, None, "gemma4-fritz"), (None, "gemma4-fritz", "gemma4-fritz"), ("", "gpt-oss", "llava"),
+                ("  ", "llama3.2", "llava"), ("llava", "gemma4-fritz", "llava"), (" qwen3-vl ", "gemma4-fritz", "qwen3-vl"),
+                ("gemma4-fritz", "gpt-oss", "gemma4-fritz")):
+            with self.subTest(named=named, thinking=thinking):
+                said = {name: value for name, value in (("VISION_MODEL", named), ("THINKING_OLLAMA_MODEL", thinking))
+                        if value is not None}
+                self.assertEqual(self._afresh(said), eyes)
+
+    @staticmethod
+    def _afresh(settings: dict[str, str]) -> str:
+        """VISION_MODEL as a brain begun with `settings` has it."""
+        with tempfile.TemporaryDirectory() as home:
+            env = {name: value for name, value in os.environ.items() if name not in ("VISION_MODEL", "THINKING_OLLAMA_MODEL")}
+            done = subprocess.run(
+                [sys.executable, "-X", "utf8", "-c", "import fritz_utils; print('eyes:' + fritz_utils.VISION_MODEL)"],
+                cwd=pathlib.Path(__file__).resolve().parent.parent, env={**env, "FRITZ_HOME": os.path.realpath(home), **settings},
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        return done.stdout.strip().rpartition("eyes:")[2] if done.returncode == 0 else done.stderr
 
     def test_path_constants_are_non_empty(self):
         for attr in ("DOC_FOLDER", "CHROMA_DB_PATH", "CHAT_DB_NAME"):

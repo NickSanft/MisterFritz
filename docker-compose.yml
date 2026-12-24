@@ -5,8 +5,9 @@
 #
 # Required models (run once after installing Ollama):
 #   ollama create -f modelfiles/gemma4-12b-modelfile.txt gemma4-fritz
-#   ollama create -f modelfiles/llava-modelfile.txt llava
 #   ollama pull mxbai-embed-large
+# With gpt-oss or llama3.2 to think with, llava too, to look at pictures:
+#   ollama create -f modelfiles/llava-modelfile.txt llava
 #
 # Copy .env.example → .env and fill in DISCORD_BOT_TOKEN and ROOT_USER
 # before starting.

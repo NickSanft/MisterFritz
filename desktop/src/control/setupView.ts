@@ -5,7 +5,7 @@
  * HisSetup.tsx draw it): pure, so it is tested without a window.
  */
 import {
-  EYES, MINDS, MIND_NEEDS, needs, type Bot, type BringStatus, type Found, type Mind, type Place, type SetupModels, type SetupOllama,
+  EYES, MINDS, MIND_NEEDS, MIND_SEES, needs, type Bot, type BringStatus, type Found, type Mind, type Place, type SetupModels, type SetupOllama,
   type SetupStatus,
 } from "./setup";
 import type { ConnectionLines } from "./view";
@@ -53,6 +53,35 @@ export function mindOf(names: readonly string[]): Mind | null {
   return MINDS.find((m) => MIND_NEEDS[m].join() === thinking) ?? null;
 }
 
+/** Whether his settings have llava look for a mind that sees for itself, as
+ * setup once wrote down for everybody. Getting that mind ready anew has it
+ * look (the shell's get_models). */
+const oldEyes = (status: SetupStatus, mind: Mind): boolean => status.eyes === EYES && MIND_SEES.includes(mind);
+
+/** The row on what looks at his pictures; null where llava is to be fetched
+ * for that, or not, as his owner likes. */
+export function sightRow(
+  status: SetupStatus, ollama: SetupOllama | null, mind: Mind, running: boolean,
+): { title: string; detail: string; ok: boolean } | null {
+  const here = (name: string) => ollama?.models.find((m) => m.name === name)?.ready === true;
+  const title = "He can look at pictures";
+  const its = MIND_LABEL[mind];
+  if (status.eyes !== null && status.eyes !== EYES) {
+    return { title, detail: `With ${status.eyes}, as his settings say.`, ok: here(status.eyes) };
+  }
+  if (oldEyes(status, mind)) {
+    const soon = running ? `${its} will, once these are ready.` : `The button below has ${its} do it, which reads them far better.`;
+    // Without llava there, he sees nothing.
+    return ollama && !here(EYES)
+      ? { title: "He can't look at pictures", detail: `His settings have llava do it, which isn't here. ${soon}`, ok: false }
+      : { title, detail: `His settings still have llava do it. ${soon}`, ok: false };
+  }
+  if (MIND_SEES.includes(mind)) {
+    return { title, detail: `${its} does that as well, with nothing more to download.`, ok: MIND_NEEDS[mind].every(here) };
+  }
+  return here(EYES) ? { title, detail: "With llava, which is here already.", ok: true } : null;
+}
+
 /** What there is to get for a choice: the bytes, and whether each is ready;
  * null before Ollama has said. */
 export function toGet(ollama: SetupOllama | null, names: readonly string[]): { bytes: number; ready: boolean } | null {
@@ -92,7 +121,7 @@ export function fetchRow(status: SetupStatus, models: SetupModels, ollama: Setup
   const get = toGet(ollama, names);
   // What was last asked for says something of this choice only.
   const same = models.names.join() === names.join();
-  if (status.mind === mind && (get?.ready || (same && models.finished))) {
+  if (status.mind === mind && !oldEyes(status, mind) && (get?.ready || (same && models.finished))) {
     return row("He has his models", "They are all here, and he thinks with them.", "ok", null, "Ready");
   }
   const size = get && get.bytes > 0 ? `${bytesSaid(get.bytes)} to download.` : "";
@@ -188,7 +217,8 @@ export function modelsLine(status: SetupStatus, models: SetupModels | null): str
     both: "He thinks with gpt-oss, and llama3.2 does what is quick.",
     small: "He thinks with llama3.2.",
   };
-  const his = status.mind ? now[status.mind] : "None were fetched for him here. Without any, he can't answer.";
+  const mind = status.mind ? now[status.mind] : "None were fetched for him here. Without any, he can't answer.";
+  const his = status.mind && oldEyes(status, status.mind) ? `${mind} llava still looks at his pictures: Change has ${MIND_LABEL[status.mind]} do it.` : mind;
   return models?.running ? `${his} ${status.mind ? "More" : "Some"} are coming.` : his;
 }
 

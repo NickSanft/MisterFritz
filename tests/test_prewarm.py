@@ -240,6 +240,14 @@ class TestWarmingOrder(unittest.TestCase):
         self.assertEqual(set(models["chat_models"]), {"gpt-oss", "llama3.2", "llava"})
         self.assertEqual(self._warmed(**models), ["llava", "llama3.2", "gpt-oss"])
 
+    def test_gemma_4_doing_it_all_is_warmed_alone(self):
+        """No llava is loaded beside it, or in its place."""
+        import fritz_utils
+        with patch.multiple(fritz_utils, THINKING_OLLAMA_MODEL="gemma4-fritz", FAST_OLLAMA_MODEL="gemma4-fritz",
+                            VISION_MODEL=fritz_utils.eyes_for("gemma4-fritz"), EMBEDDING_MODEL="mxbai-embed-large"):
+            models = self.prewarm.configured_models()
+        self.assertEqual(self._warmed(**models), ["gemma4-fritz"])
+
     def test_a_model_in_two_roles_is_warmed_once_at_its_last_place(self):
         self.assertEqual(self._warmed(chat_models=("gpt-oss", "llava", "gpt-oss"), keep_alive="5m"),
                          ["llava", "gpt-oss"])

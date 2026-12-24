@@ -32,7 +32,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | Web Integration | Live web search (DuckDuckGo) and website scraping |
 | Image Generation | Text-to-image via Stable Diffusion XL (GPU-accelerated, long-prompt capable) |
 | Voice Synthesis | Speaks on Discord as he can at your desk (Kokoro, on the processor), or with Coqui XTTS v2: in a voice channel, or as a voice message, with which he answers a voice note too |
-| Vision Analysis | Analyze user-attached images via LLaVA |
+| Vision Analysis | Looks at the images you attach, with Gemma 4 itself (LLaVA where he thinks with another model) |
 | File Operations | Sandboxed file read/write/edit/search in a workspace of your own (`/workspace enable`); running programs is for admins only |
 | Scheduled tasks | Recurring prompts and one-shot reminders via `/schedule`, delivered in the channel they were set in, and to your desktop app when it is connected; and reminders asked for at the desktop app, which show there and need no Discord |
 | Direct-message relay | `/tell @user` carries your exact words to another member by DM, attributed to you; they can reply through Fritz, or refuse with `/relay block`. Off by default — see [Direct-message relay](#direct-message-relay) |
@@ -98,7 +98,7 @@ Mister Fritz runs the LLMs locally via Ollama, so hardware is the dominant cost.
 | `gemma4-fritz` (Gemma 4 12B: thinking and fast model) | ~9.5 GB | ~12 GB | His model by default, for reasoning and for planning, summarisation and memory extraction both, with its thinking off. |
 | `gpt-oss` (thinking model, the other choice) | ~12 GB | ~20 GB | Slower than Gemma 4, and chose the right tool less often when the two were compared. CPU inference is usable but slow (~10 s/token range). |
 | `llama3.2` (small model) | ~5.5 GB | ~6 GB | For a PC without a large graphics card, in both roles. CPU mode is comfortable. |
-| `llava` (vision) | ~5 GB | ~8 GB | Only loaded when an image is analysed. |
+| `llava` (vision, for a thinking model that can't see) | ~5 GB | ~8 GB | Only with `gpt-oss` or `llama3.2`: Gemma 4 looks at images itself, and read far more of them right when the two were compared. |
 | `mxbai-embed-large` (embeddings) | ~1 GB | ~2 GB | Always loaded for RAG and memory. |
 | Stable Diffusion XL (image gen) | ~8 GB | not viable on CPU | First run downloads ~7 GB of weights. |
 | Kokoro (his voice) | none | ~0.2 GB | Runs on four of the processor's cores, and takes about half as long as the speech lasts. |
@@ -150,18 +150,18 @@ Ollama is **not** included in Docker Compose. Install it directly:
 After installing, pull the required models:
 ```bash
 ollama create -f modelfiles/gemma4-12b-modelfile.txt gemma4-fritz
-ollama create -f modelfiles/llava-modelfile.txt llava
-
 ollama run gemma4-fritz /bye
-ollama run llava /bye
 
 ollama pull mxbai-embed-large
 ```
 For `gpt-oss` instead of Gemma 4, about 14 GB more, make it too, and set
-`THINKING_OLLAMA_MODEL` and `FAST_OLLAMA_MODEL` to `gpt-oss`:
+`THINKING_OLLAMA_MODEL` and `FAST_OLLAMA_MODEL` to `gpt-oss`. It can't look at
+images, so `llava`, about 5 GB more, does that for him:
 ```bash
 ollama create -f modelfiles/gpt-oss-20b-modelfile.txt gpt-oss
+ollama create -f modelfiles/llava-modelfile.txt llava
 ollama run gpt-oss /bye
+ollama run llava /bye
 ```
 
 ### 3. FFmpeg (optional, for hearing voice notes)
@@ -232,7 +232,7 @@ OCR is skipped. `/voice` needs none: it speaks with
 
 **Configure the bot.** The fastest path is the interactive setup wizard, which
 finds Ollama, asks whether he thinks with Gemma 4 or `gpt-oss` and gets that
-ready with the models he always needs, has Discord check your bot's
+ready with the other models he needs, has Discord check your bot's
 token, takes you as the owner if the bot is yours, and writes a complete
 `.env` for you:
 
@@ -410,7 +410,7 @@ What the brain feeds a desktop app that asks for widgets (plan 14, PR 14): the c
 | `THINKING_OLLAMA_MODEL` | `gemma4-fritz` | Primary reasoning model: Gemma 4, or `gpt-oss` |
 | `FAST_OLLAMA_MODEL` | `gemma4-fritz` | Fast model for quick tasks |
 | `EMBEDDING_MODEL` | `mxbai-embed-large` | Embedding model for ChromaDB |
-| `VISION_MODEL` | `llava` | Vision model for image analysis |
+| `VISION_MODEL` | — | What looks at the images he is sent. Blank is what he thinks with, if that is a Gemma 4 (a model named `gemma4…`, as `gemma4-fritz` is), and `llava` if not. Name a model to have that one look, whatever he thinks with. Setup used to write `llava` here for everybody: blank it, or run `python scripts/setup.py` again, to have Gemma 4 look. |
 | `OLLAMA_TIMEOUT` | `120` | Hard cap in seconds on a single Ollama request. Hung-model protection; it bounds one request, not a whole turn. |
 | `OLLAMA_KEEP_ALIVE` | `5m` | How long Ollama keeps a model resident after the last request. `-1` pins models forever — fastest, but the VRAM stays consumed — and `0` unloads after each request. Accepts a duration (`30s`, `5m`, `1h`) or a whole number of seconds (`-1`, `0`, `300`). |
 | `OLLAMA_THINK` | — | Whether the thinking, fast and vision models think before they answer, on every call. Blank turns it off for a Gemma 4 (a model named `gemma4…`, as `gemma4-fritz` is), which then took 2.4 s a turn rather than 7.8 s, with the right tool every time, and leaves any other to its own way: gpt-oss thinks. `false` turns it off for any model that can stop. gpt-oss takes a level instead, so leave this blank for it. Anything else stops the brain at start, saying so. |
@@ -680,7 +680,7 @@ mister_fritz.py   ──  LangGraph state machine: START → executor → (summa
     │   ├─ search_documents  →  document_engine  →  Chroma RAG
     │   ├─ search_memories   →  chroma_store     →  Chroma KV
     │   ├─ generate_image    →  image_generator  →  SDXL
-    │   ├─ analyze_image     →  Ollama LLaVA (a closer look: the first four pictures are looked at before the agent runs)
+    │   ├─ analyze_image     →  Ollama, VISION_MODEL (a closer look: the first four pictures are looked at before the agent runs)
     │   ├─ desk_note (the owner's alone)  →  widgets.py  →  his desk
     │   └─ file tools (with a workspace; execute_command admin only) →  file_tools.py
     └─ SUMMARIZE  ──  trims at 30+ messages; the summary itself is written to

@@ -1195,6 +1195,7 @@
     "both": ["mxbai-embed-large", "llama3.2", "gpt-oss"],
     "small": ["mxbai-embed-large", "llama3.2"]
   },
+  "setupSees": ["gemma"],
   "setupEyes": "llava",
   "setupTokens": ["no", "yes", "unreadable"],
   "setupPages": [
@@ -1235,6 +1236,7 @@
       "card": null,
       "advised": "small",
       "mind": null,
+      "eyes": null,
       "models": {
         "running": false,
         "names": [],
@@ -1257,6 +1259,7 @@
       },
       "advised": "large",
       "mind": "large",
+      "eyes": "llava",
       "models": {
         "running": false,
         "names": [

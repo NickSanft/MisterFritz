@@ -14,6 +14,8 @@ from enum import Enum
 
 from dotenv import dotenv_values, load_dotenv
 
+from setup_steps import eyes_for, is_gemma4
+
 _CODE_FOLDER = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -161,7 +163,8 @@ OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")
 THINKING_OLLAMA_MODEL = os.environ.get("THINKING_OLLAMA_MODEL", "gemma4-fritz")
 FAST_OLLAMA_MODEL = os.environ.get("FAST_OLLAMA_MODEL", "gemma4-fritz")
 EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "mxbai-embed-large")
-VISION_MODEL = os.environ.get("VISION_MODEL", "llava")
+# Unset or blank, what he thinks with if that is a Gemma 4, else llava.
+VISION_MODEL = os.environ.get("VISION_MODEL", "").strip() or eyes_for(THINKING_OLLAMA_MODEL)
 # Hard cap on a single Ollama request. Prevents a hung model from wedging the bot.
 OLLAMA_TIMEOUT: float = float(os.environ.get("OLLAMA_TIMEOUT", "120"))
 
@@ -228,7 +231,7 @@ def think_for(model: str) -> bool | None:
     as it does by default: gpt-oss thinks."""
     if OLLAMA_THINK is not None:
         return OLLAMA_THINK
-    return False if model.rsplit("/", 1)[-1].casefold().startswith("gemma4") else None
+    return False if is_gemma4(model) else None
 
 # ---------------------------------------------------------------------------
 # Tunables (formerly magic numbers in module bodies)
@@ -1056,7 +1059,8 @@ def _read_identity_links(raw: str) -> tuple[dict[str, str], list[str]]:
     return links, misread
 
 # The protocol's ClientId (companion_protocol.py), restated: fritz_utils sits
-# beneath every module and imports none of them. tests/test_identity.py holds
+# beneath every module and imports none of them but setup_steps, which
+# imports nothing of Fritz's. tests/test_identity.py holds
 # the two equal.
 _DESK_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 # Platforms whose people are numbers: every identity a surface makes for them

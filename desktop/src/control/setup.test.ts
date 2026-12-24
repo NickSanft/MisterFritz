@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
 import {
-  BRING_STATUS_EVENT, EYES, GW2_PERMISSIONS, MINDS, MIND_NEEDS, PAGES, SETUP_CMD, SETUP_MODELS_EVENT, TOKENS, UNITS, failure, parseBot,
+  BRING_STATUS_EVENT, EYES, GW2_PERMISSIONS, MINDS, MIND_NEEDS, MIND_SEES, PAGES, SETUP_CMD, SETUP_MODELS_EVENT, TOKENS, UNITS, failure, parseBot,
   parseBringStatus, parsePlaces, parseSetupModels, parseSetupOllama, parseSetupStatus, setupArgs, type Choice,
 } from "./setup";
 
@@ -27,6 +27,7 @@ describe("setting him up, by the shell's contract", () => {
     expect([...MINDS]).toEqual(fixture.setupMinds);
     expect(MIND_NEEDS).toEqual(fixture.setupNeeds);
     expect(EYES).toBe(fixture.setupEyes);
+    expect(MIND_SEES).toEqual(fixture.setupSees);
     expect([...TOKENS]).toEqual(fixture.setupTokens);
     expect([...PAGES]).toEqual(fixture.setupPages);
     expect([...UNITS]).toEqual(fixture.setupUnits);

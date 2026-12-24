@@ -293,14 +293,63 @@ class TestTheWholeWizard(WizardCase):
         self.ollama.assert_called_once_with("http://a-pc:11434")
         self.assertEqual([c.args[:2] for c in self.models.call_args_list],
                          [([name], "http://a-pc:11434") for name in ("gpt-oss", "llama3.2", "llava", "mxbai-embed-large")])
+        self.assertEqual(written["VISION_MODEL"], "")
 
     def test_only_what_he_thinks_with_is_got_and_written_down(self):
-        for gpt_oss, his in ((False, "gemma4-fritz"), (True, "gpt-oss")):
+        for gpt_oss, his, eyes in ((False, "gemma4-fritz", []), (True, "gpt-oss", [["llava"]])):
             with self.subTest(gpt_oss=gpt_oss):
                 written = self.wizard(prompts=["new"], confirms=[gpt_oss, True])
                 self.assertEqual([c.args[0] for c in self.models.call_args_list],
-                                 [[his], ["llava"], ["mxbai-embed-large"]])
+                                 [[his], *eyes, ["mxbai-embed-large"]])
                 self.assertEqual((written["THINKING_OLLAMA_MODEL"], written["FAST_OLLAMA_MODEL"]), (his, his))
+                self.assertEqual(written["VISION_MODEL"], "", "what goes with it, whichever it comes to be")
+
+    def test_the_llava_an_older_setup_wrote_down_gives_way_if_they_say_so(self):
+        older = "DISCORD_BOT_TOKEN=old\nROOT_USER=discord-5\nVISION_MODEL=llava\n"
+        for gemma, eyes, got in ((True, "", []), (False, "llava", [["llava"]])):
+            with self.subTest(gemma=gemma):
+                written = self.wizard(older, confirms=[False, gemma, True, True])
+                self.assertEqual(written["VISION_MODEL"], eyes)
+                self.assertEqual([c.args[0] for c in self.models.call_args_list],
+                                 [["gemma4-fritz"], *got, ["mxbai-embed-large"]])
+
+    def test_names_in_quotes_are_his_models_too(self):
+        """dotenv reads them without: he thinks with Gemma 4, and it sees."""
+        quoted = ("DISCORD_BOT_TOKEN=old\nROOT_USER=discord-5\nTHINKING_OLLAMA_MODEL=\"gemma4-fritz\"\n"
+                  "FAST_OLLAMA_MODEL='gemma4-fritz:latest'\nVISION_MODEL=\"llava\"\n")
+        written = self.wizard(quoted, confirms=[False, True, True, True])
+        self.assertEqual([written[k] for k in ("THINKING_OLLAMA_MODEL", "FAST_OLLAMA_MODEL", "VISION_MODEL")],
+                         ["gemma4-fritz", "gemma4-fritz", ""])
+        self.assertEqual([c.args[0] for c in self.models.call_args_list], [["gemma4-fritz"], ["mxbai-embed-large"]])
+
+    def test_what_he_sees_with_is_got_when_env_names_one_of_his(self):
+        written = self.wizard("DISCORD_BOT_TOKEN=old\nROOT_USER=discord-5\nVISION_MODEL=gemma4-fritz\n",
+                              confirms=[True, True, True])
+        self.assertEqual((written["THINKING_OLLAMA_MODEL"], written["VISION_MODEL"]), ("gpt-oss", "gemma4-fritz"))
+        self.assertEqual([c.args[0] for c in self.models.call_args_list],
+                         [["gemma4-fritz"], ["gpt-oss"], ["mxbai-embed-large"]])
+
+
+class TestWhatHeSeesWith(WizardCase):
+    def eyes(self, thinking, named=None, **questions):
+        return self.asked(fritz_setup.choose_eyes, {} if named is None else {"VISION_MODEL": named}, thinking, **questions)
+
+    def test_only_llava_is_asked_about_and_only_where_gemma_4_can(self):
+        for thinking, named in (("gemma4-fritz", None), ("gemma4-fritz", ""), ("gemma4-fritz", "qwen3-vl"),
+                                ("gpt-oss", "llava"), ("llama3.2", None)):
+            with self.subTest(thinking=thinking, named=named):
+                self.assertEqual(self.eyes(thinking, named), named or "")
+                self.confirm.assert_not_called()
+        self.assertEqual(self.eyes("gemma4:12b", "llava", confirms=[True]), "")
+        self.assertEqual(self.eyes("gemma4-fritz", "llava", confirms=[False]), "llava")
+
+    def test_a_name_as_people_write_it_is_that_model(self):
+        """Or it would be neither asked about nor got."""
+        for named in ("llava:latest", '"llava"', "'llava:latest'"):
+            with self.subTest(named=named):
+                self.assertEqual(self.eyes("gemma4-fritz", named, confirms=[True]), "")
+                self.assertEqual(self.eyes("gpt-oss", named), "llava")
+        self.assertEqual(self.eyes("gpt-oss", "gemma4:12b"), "gemma4:12b")
 
 
 class TestWhatHeThinksWith(WizardCase):
@@ -339,7 +388,7 @@ class TestWhatHeThinksWith(WizardCase):
         self.assertEqual(self.choose(own, confirms=[False, False]), ("gemma4-fritz", "gemma4-fritz"))
 
     def test_they_are_his_models(self):
-        for name in (fritz_setup.GEMMA, fritz_setup.GPT_OSS, *fritz_setup.ALWAYS):
+        for name in (fritz_setup.GEMMA, fritz_setup.GPT_OSS, fritz_setup.MEMORY):
             self.assertIn(name, fritz_setup.setup_steps.MODELS)
         source = (_SETUP_PATH.parents[1] / "fritz_utils.py").read_text(encoding="utf-8")
         self.assertIn(f'"THINKING_OLLAMA_MODEL", "{fritz_setup.GEMMA}")', source)

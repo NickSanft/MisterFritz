@@ -621,8 +621,9 @@ runs his brain, as one you run has those in its `.env` and its own folder;
   from 12 GB, and `llama3.2` below that. `gpt-oss` is yours to choose
   instead, alone from 16 GB or with `llama3.2` beside it from 24 GB (the
   choice called *gpt-oss + llama3.2*); it was
-  slower, and less sure of his tools, when the two were compared. `llava`,
-  to look at pictures with, is yours to add. In Settings › Brain the same
+  slower, and less sure of his tools, when the two were compared. Gemma 4
+  looks at the pictures you send him too. The others can't, so with them
+  `llava`, to do that for him, is yours to add. In Settings › Brain the same
   choice changes what he thinks with afterwards. The
   download starts on a click, goes on whichever step shows, and can be
   stopped; leaving his brain to you stops it too. `THINKING_OLLAMA_MODEL` and `FAST_OLLAMA_MODEL` are written once
@@ -706,7 +707,10 @@ otherwise here. *Bring him over* then copies it
   Telegram, and Whisper on the graphics card or with another model than
   `small`. Those last are said before you press, and so are his settings in
   Windows itself, by name: an installed brain isn't told those. What he hears
-  with is fetched as ever (*His ears*). A brain run in Docker can't be brought
+  with is fetched as ever (*His ears*). A `VISION_MODEL=llava` stays behind too,
+  as setup once wrote that for everybody: with Gemma 4 he looks at pictures
+  with that. To have `llava` look, name it again in his settings file, and
+  restart him. A brain run in Docker can't be brought
   over, as it keeps its things elsewhere.
 - **This desk** is linked to whoever his owner was there, if it was nobody
   yet.

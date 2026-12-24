@@ -501,6 +501,11 @@ def _his_settings(brain: Brain, desk: str) -> str:
     _, documents = _documents(brain)
     databases = _databases(brain)
     its = {name: value for name, value in brain.settings.items() if name in BROUGHT}
+    # Setup long wrote llava down for everybody, unasked, and one chosen can't
+    # be told from that: he has it by himself where he needs it
+    # (setup_steps.eyes_for), and Gemma 4 sees without.
+    if its.get("VISION_MODEL") == setup_steps.EYES:
+        del its["VISION_MODEL"]
     its |= {name: value for name, value in {**_thinks_with(brain), "ROOT_USER": desk}.items() if not its.get(name)}
     if folder := its.get("GOOGLE_MCP_CREDENTIALS_DIR"):
         its["GOOGLE_MCP_CREDENTIALS_DIR"] = _from_there(brain, folder)

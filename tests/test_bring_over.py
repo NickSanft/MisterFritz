@@ -393,6 +393,15 @@ class TestHisSettings(BrainCase):
         self.bring()
         self.assertEqual((self.env()["THINKING_OLLAMA_MODEL"], self.env()["FAST_OLLAMA_MODEL"]), ("llama3.2", "llama3.2"))
 
+    def test_the_llava_setup_wrote_down_stays_behind_and_another_doesnt(self):
+        """Named, it would be asked in place of a Gemma 4 that sees."""
+        for named, came in (("llava", None), ("qwen3-vl", "qwen3-vl"), ("gemma4-fritz", "gemma4-fritz")):
+            with self.subTest(named=named):
+                shutil.rmtree(self.into, ignore_errors=True)
+                self.furnish(env=(f"VISION_MODEL={named}",))
+                self.bring()
+                self.assertEqual(self.env().get("VISION_MODEL"), came)
+
     def test_the_older_config_file_is_read_where_the_settings_dont_say(self):
         self.furnish(env=("DOC_STORAGE_DESCRIPTION=mine",))
         older = {"root_user": OWNER, "doc_storage_description": "older", "discord_bot_token": "the-token",

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MINDS, needs, type Mind, type SetupModels, type SetupOllama, type SetupStatus } from "./setup";
 import { BRING, DONE, OLLAMA, PARIS, STATUS } from "./setupFake";
 import {
-  MIND_LABEL, bringLine, bringingLine, bytesSaid, cardLine, discordLine, fetchRow, foundLine, isDiscordId, learnedLine, mindLine, mindOf, modelsLine, ownerLine, placeName, toGet, zonesByRegion,
+  MIND_LABEL, bringLine, bringingLine, bytesSaid, cardLine, discordLine, fetchRow, foundLine, isDiscordId, learnedLine, mindLine, mindOf, modelsLine, ownerLine, placeName, sightRow, toGet, zonesByRegion,
 } from "./setupView";
 
 const IDLE: SetupModels = { running: false, names: [], model: null, doing: null, done: null, total: null, failed: null, finished: false };
@@ -50,6 +50,11 @@ describe("what Settings says of how he is set up", () => {
     expect(said(null)).toMatch(/^None were fetched.*can't answer\.$/);
     expect(said(null, true)).toMatch(/can't answer\. Some are coming\.$/);
     expect(modelsLine({ ...STATUS, mind: "large" }, null)).toBe("He thinks with gpt-oss.");
+    // Named once for everybody, llava looks where Gemma 4 could.
+    expect(modelsLine({ ...STATUS, mind: "gemma", eyes: "llava" }, null))
+      .toBe("He thinks with Gemma 4. llava still looks at his pictures: Change has Gemma 4 do it.");
+    expect(modelsLine({ ...STATUS, mind: "large", eyes: "llava" }, null)).toBe("He thinks with gpt-oss.");
+    expect(modelsLine({ ...STATUS, mind: "gemma", eyes: "qwen3-vl" }, null)).toBe("He thinks with Gemma 4.");
   });
 
   it("says whether he is on Discord", () => {
@@ -158,6 +163,50 @@ describe("what setup says of this PC", () => {
   });
 });
 
+describe("the row on what looks at his pictures", () => {
+  const said = (eyes: string | null, mind: Mind, ollama: SetupOllama | null = EMPTY, running = false) =>
+    sightRow({ ...FRESH, eyes }, ollama, mind, running);
+
+  it("is what he thinks with where that sees, once it is there", () => {
+    expect(said(null, "gemma")).toEqual({
+      title: "He can look at pictures", detail: "Gemma 4 does that as well, with nothing more to download.", ok: false,
+    });
+    expect(said(null, "gemma", ready("mxbai-embed-large"))!.ok).toBe(false);
+    expect(said(null, "gemma", ready("mxbai-embed-large", "gemma4-fritz"))!.ok).toBe(true);
+  });
+
+  it("is llava with the others: there, or his owner's to fetch", () => {
+    for (const mind of ["large", "both", "small"] as const) for (const eyes of [null, "llava"]) {
+      expect(said(eyes, mind)).toBeNull();
+      expect(said(eyes, mind, ready("llava"))).toEqual({
+        title: "He can look at pictures", detail: "With llava, which is here already.", ok: true,
+      });
+    }
+  });
+
+  it("is llava still where an older setup named it, until Gemma 4 is got ready anew", () => {
+    expect(said("llava", "gemma", ready("llava"))).toEqual({
+      title: "He can look at pictures",
+      detail: "His settings still have llava do it. The button below has Gemma 4 do it, which reads them far better.", ok: false,
+    });
+    expect(said("llava", "gemma", ready("gemma4-fritz", "mxbai-embed-large"))).toEqual({
+      title: "He can't look at pictures",
+      detail: "His settings have llava do it, which isn't here. The button below has Gemma 4 do it, which reads them far better.", ok: false,
+    });
+    // The button below is Stop then.
+    expect(said("llava", "gemma", ready("llava"), true)!.detail).toBe("His settings still have llava do it. Gemma 4 will, once these are ready.");
+    // Not yet known whether llava is there.
+    expect(said("llava", "gemma", null, true)!.title).toBe("He can look at pictures");
+  });
+
+  it("is another his settings name, whatever he thinks with", () => {
+    for (const mind of MINDS) {
+      expect(said("qwen3-vl", mind)).toEqual({ title: "He can look at pictures", detail: "With qwen3-vl, as his settings say.", ok: false });
+      expect(said("gemma4-fritz", mind, ready("gemma4-fritz"))!.ok).toBe(true);
+    }
+  });
+});
+
 describe("the row his models are got by", () => {
   const row = (models: Partial<SetupModels> = {}, ollama: SetupOllama | null = EMPTY, status = FRESH, mind: Mind = "large", pictures = false) =>
     fetchRow(status, { ...IDLE, ...models }, ollama, mind, pictures);
@@ -166,7 +215,19 @@ describe("the row his models are got by", () => {
   it("offers the download, with its size", () => {
     expect(row()).toMatchObject({ title: "Fetch them", detail: "14.5 GB to download.", act: "get", label: "Download", share: null, alert: null });
     expect(row({}, EMPTY, FRESH, "small", true).detail).toBe("7.4 GB to download.");
+    // Gemma 4 sees for itself: llava isn't among what it takes.
+    expect(row({}, EMPTY, FRESH, "gemma", true).detail).toBe("8.7 GB to download.");
     expect(row({}, null).detail).toBe("");
+  });
+
+  it("isn't done while llava is left to look for a mind that sees", () => {
+    const his = needs("gemma", false);
+    const old = { ...FRESH, mind: "gemma" as const, eyes: "llava" };
+    for (const models of [{}, { names: his, finished: true }]) {
+      expect(row(models, ready(...his), old, "gemma")).toMatchObject({ act: "get", label: "Use these" });
+      expect(row(models, ready(...his), { ...old, eyes: null }, "gemma")).toMatchObject({ act: null, label: "Ready" });
+      expect(row(models, ready(...his), { ...old, eyes: "qwen3-vl" }, "gemma")).toMatchObject({ act: null, label: "Ready" });
+    }
   });
 
   it("offers those that are here already without a download", () => {

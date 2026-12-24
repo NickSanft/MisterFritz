@@ -2,7 +2,7 @@
 
 [← back to index](README.md) · [plan 08 — the latency tax](08-latency-tax.md) · [plan 14 — the desktop companion](14-desktop-companion.md) · [plan 18 — Fritz's own body](18-fritz-model.md) · [decisions](DECISIONS.md)
 
-_Written 22 December 2026, from the tree at `afc2206`. The owner asked for research into the brain's and the app's efficiency: memory leaks, and whether Fritz's CPU, GPU and memory use can come down, with a new phase for the high and medium items. Nothing is built yet. The slices are E0–E7. Plan 14's build conventions hold (build plan § 0): one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
+_Written 22 December 2026, from the tree at `afc2206`. The owner asked for research into the brain's and the app's efficiency: memory leaks, and whether Fritz's CPU, GPU and memory use can come down, with a new phase for the high and medium items. Of the slices, E0–E7, only E4 is begun: its second half was built on 23 December 2026. Plan 14's build conventions hold (build plan § 0): one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
 
 _How it was checked: Ollama's own logs from 18 to 22 December, the brain's real code run against a stand-in for Ollama, the desk's built pages in a headless Edge on this PC's Intel GPU, three audits of the code, whose 20 high and medium findings another reader then tried to refute (none fell, 12 were corrected), and one of the web, which nobody tried to refute. **Neither the brain nor the desk was run live**, so the desk's figures are for its pages one at a time, not for the app. E0 measures the whole._
 
@@ -64,7 +64,7 @@ These are the server's own figures, not the process's memory as Windows counts i
 - every start loads llava, throws it out, then loads Gemma: 5 to 43 s lost before Gemma can begin;
 - every picture throws Gemma out, and the reply waits for it to load again.
 
-Gemma 4 can see pictures itself. Nobody has compared its answers with llava's.
+Gemma 4 can see pictures itself. Nobody had compared its answers with llava's when this was written: E4 has what came of it.
 
 ### The study scene
 
@@ -154,6 +154,8 @@ E1's settings go in **before E2**. Today each turn's re-read throws the old chec
    - **If Gemma does as well,** `VISION_MODEL` follows the thinking model wherever that model can see. No swap for a picture, one download of 4.7 GB fewer, and `llava` is no longer ticked in the setup when Gemma is.
    - **If not,** llava gets 8,192 tokens of context: 1 GiB in place of 4. All three models would then need about 14.3 GB of the 16, so whether they stay loaded together has to be tried. Several pictures in one message may not fit in 8,192, so they would be looked at one at a time.
 
+_The trial, 23 December 2026, on the owner's say: nine pictures made for it, 26 questions with known answers, each picture sent as he sends it. Gemma 4 had 26 right, `llava` 5. A look took 5.8 s with Gemma 4 and 4.2 s with `llava` (medians), but a whole turn about a picture, in a conversation of 12,500 tokens, 8 to 12 s against 69 to 71 s: nothing is thrown out, and the prompt needn't be read again. So `VISION_MODEL` follows what he thinks with where that is a Gemma 4 (`setup_steps.eyes_for`), and setup fetches `llava` for the others alone. Left: with those, `llava` is still in the warm-up (point 1)._
+
 ### E5. Give back what isn't used (M; three commits, each on its own)
 
 1. **His voice** is dropped after ten quiet minutes. It never waits on a sentence being spoken, and push-to-talk warms it as now. This changes plan 14's "then kept" and the tests that count the loads.
@@ -188,7 +190,7 @@ Each commit has the owner's review, and each slice ends with `ollama_costs.py`, 
 | **E1** | The model server capped; the models let go when he stops | high | S | the owner sets two variables and restarts Ollama |
 | **E2** | The changing words last; a real warm-up | high | M | E1's settings; the owner's say for the model probe |
 | **E3** | The scene in two canvases; still under a maximised window | high | M | the owner's eye |
-| **E4** | llava out of the start; Gemma's eyes tried | medium | S | the owner's say for the trial |
+| **E4** | llava out of the start; Gemma's eyes tried (done for Gemma 4) | medium | S | the owner's say for the trial |
 | **E5** | Voice, hearing and the second Fritz let go | medium | M | — |
 | **E6** | Energy saver, and nobody there | medium | S | E3 |
 | **E7** | Small caps in the brain | medium | S | — |
@@ -227,7 +229,7 @@ Looked at and left, with why:
 
 ## Found along the way
 
-- The README says llava is "only loaded when an image is analysed". The warm-up loads it at every start. E4 makes the sentence true.
+- The README said llava is "only loaded when an image is analysed". The warm-up loads it at every start. The sentence went with E4's second half; with `gpt-oss` or `llama3.2` the warm-up still loads it.
 - `relay_store.py`'s comment calls an unclosed database connection "harmless on CPython". In Python 3.12 they wait for the garbage collector: 400 in a row went from 142 handles to 304, and all came back. No growth, so only the comment is wrong.
 - Two clips arriving first, together, could load Whisper twice. E5's lock ends that.
 

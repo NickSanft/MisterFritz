@@ -13,7 +13,7 @@ import { Toggle } from "../../divora/components/Toggle";
 import { Act, createRefusals, Row } from "../layout";
 import { EYES, MINDS, type Mind } from "../setup";
 import type { SetupStore } from "../setupStore";
-import { MIND_LABEL, bytesSaid, fetchRow, mindLine, mindOf } from "../setupView";
+import { MIND_LABEL, bytesSaid, fetchRow, mindLine, mindOf, sightRow } from "../setupView";
 
 const OPTIONS: SegmentedOption<Mind>[] = MINDS.map((m) => ({ value: m, label: MIND_LABEL[m] }));
 /** Why the choice waits, once a download has begun. */
@@ -140,19 +140,21 @@ export function Models(props: { setup: SetupStore }): JSX.Element {
                 <Segmented ariaLabel="What he thinks with" options={OPTIONS} value={mind()} disabled={running()} onChange={pickMind} />
               </Row>
               <Show
-                when={!eyesHere()}
+                when={sightRow(status(), setup.ollama(), mind(), running())}
                 fallback={
-                  <Row title="He can look at pictures" desc="With llava, which is here already.">
-                    <span class="dot tone-ok" />
+                  <Row
+                    title="Let him look at pictures"
+                    desc={`With llava${eyesBytes() > 0 ? `, ${bytesSaid(eyesBytes())} more` : ""}. Without it, he can't see the ones you send him.`}
+                  >
+                    <Toggle ariaLabel="Let him look at pictures" on={eyes()} disabled={running()} onChange={pickEyes} />
                   </Row>
                 }
               >
-                <Row
-                  title="Let him look at pictures"
-                  desc={`With llava${eyesBytes() > 0 ? `, ${bytesSaid(eyesBytes())} more` : ""}. Without it, he can't see the ones you send him.`}
-                >
-                  <Toggle ariaLabel="Let him look at pictures" on={eyes()} disabled={running()} onChange={pickEyes} />
-                </Row>
+                {(sight) => (
+                  <Row title={sight().title} desc={sight().detail}>
+                    <span classList={{ dot: true, "tone-ok": sight().ok, "tone-quiet": !sight().ok }} />
+                  </Row>
+                )}
               </Show>
               <Show when={row()}>
                 {(r) => (

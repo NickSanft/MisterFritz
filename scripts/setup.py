@@ -14,7 +14,8 @@ What it does:
   1. Verifies Python >= 3.12.
   2. Checks Ollama is reachable; prints install instructions if not.
   3. Asks what he thinks with, Gemma 4 or gpt-oss, and gets that ready
-     with his memory's model and his eyes (skips ones that are already).
+     with his memory's model, and llava to look at pictures with where he
+     can't do that with what he thinks with (skips ones that are already).
   4. Prompts for a Discord bot token, and has Discord check it.
   5. Asks whether the bot's owner is you, or for your Discord user ID.
   6. Writes a complete .env file (backing up any existing one).
@@ -183,10 +184,10 @@ def _hearing_ctrl_c(step, *args) -> None:
         raise failed[0]
 
 
-THINKING, FAST = "THINKING_OLLAMA_MODEL", "FAST_OLLAMA_MODEL"
+THINKING, FAST, VISION = "THINKING_OLLAMA_MODEL", "FAST_OLLAMA_MODEL", "VISION_MODEL"
 GEMMA, GPT_OSS = "gemma4-fritz", "gpt-oss"
-# What he needs whatever he thinks with: his memory's model, and his eyes.
-ALWAYS = ("mxbai-embed-large", "llava")
+# What his memories are found by: he needs it whatever he thinks with.
+MEMORY = "mxbai-embed-large"
 
 
 def _to_fetch(models: list[dict], name: str) -> str:
@@ -194,12 +195,18 @@ def _to_fetch(models: list[dict], name: str) -> str:
     return f"{size / 1e9:.0f} GB to download" if size else "here already"
 
 
+def _named(existing: dict[str, str], setting: str) -> str:
+    """The model .env has for `setting`, by its plain name: people write it
+    in quotes, or as `ollama list` does, with :latest."""
+    return existing.get(setting, "").strip("\"'").removesuffix(":latest")
+
+
 def choose_models(existing: dict[str, str], models: list[dict]) -> tuple[str, str]:
     """What he thinks with, and is quick with: Gemma 4 for both, or
     gpt-oss for both if they would rather. A choice .env has already is
     kept as it is, a fast model of its own with it."""
     section("What he thinks with")
-    thinking, fast = existing.get(THINKING, ""), existing.get(FAST, "")
+    thinking, fast = _named(existing, THINKING), _named(existing, FAST)
     if thinking not in ("", GEMMA, GPT_OSS) and confirm(f"Keep thinking with {thinking}, as .env says?"):
         return thinking, fast or thinking
     info(f"He thinks with Gemma 4 ({_to_fetch(models, GEMMA)}): it answered sooner than gpt-oss, "
@@ -207,6 +214,17 @@ def choose_models(existing: dict[str, str], models: list[dict]) -> tuple[str, st
     chosen = GPT_OSS if confirm(f"Use gpt-oss instead ({_to_fetch(models, GPT_OSS)})?",
                                 default=(thinking or fast) == GPT_OSS) else GEMMA
     return (chosen, fast) if chosen == thinking and fast else (chosen, chosen)
+
+
+def choose_eyes(existing: dict[str, str], thinking: str) -> str:
+    """VISION_MODEL: what .env has, or blank, for what goes with what he
+    thinks with (setup_steps.eyes_for). The llava this wrote down for
+    everybody before Gemma 4 did it is asked about, where Gemma 4 can."""
+    named = _named(existing, VISION)
+    if named == setup_steps.EYES and setup_steps.is_gemma4(thinking) and confirm(
+            "Look at pictures with Gemma 4 too, not llava? It read far more of them right when the two were compared."):
+        return ""
+    return named
 
 
 def ensure_models(host: str, models: list[dict]) -> None:
@@ -439,7 +457,9 @@ def main() -> None:
     check_python()
     models = check_ollama(host)
     thinking, fast = choose_models(existing, models)
-    ensure_models(host, [m for m in models if m["name"] in {thinking, fast, *ALWAYS}])
+    eyes = choose_eyes(existing, thinking)
+    needed = {thinking, fast, MEMORY, eyes or setup_steps.eyes_for(thinking)}
+    ensure_models(host, [m for m in models if m["name"] in needed])
 
     token, bot = gather_discord(existing.get("DISCORD_BOT_TOKEN") or None)
     root_user = gather_root_user(existing.get("ROOT_USER") or None, bot and bot["owner"])
@@ -453,6 +473,7 @@ def main() -> None:
         "OLLAMA_HOST": host,
         THINKING: thinking,
         FAST: fast,
+        VISION: eyes,
     })
 
     section("All set")

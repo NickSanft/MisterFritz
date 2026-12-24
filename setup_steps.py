@@ -1,9 +1,11 @@
 """What setting Fritz up takes, as steps: find Ollama, get his models ready,
 check a Discord bot's token, find the town his weather is for.
 
-Standard library only, and nothing of Fritz's own. Two things use it: the
-terminal wizard (scripts/setup.py), run before anything is installed, which
-calls the functions; and the desktop app's setup (plan 19), which runs
+Standard library only, and nothing of Fritz's own, ever: fritz_utils, beneath
+every other module, takes from it what he sees with (eyes_for). For setting
+him up, two things use it: the terminal wizard (scripts/setup.py), run before
+anything is installed, which calls the functions; and the desktop app's setup
+(plan 19), which runs
 
     python setup_steps.py <step>
 
@@ -69,6 +71,25 @@ MODELS = {m.name: m for m in (
     Model("llava", "llava", CONTEXT, 4_733_000_000),
     Model("mxbai-embed-large", "mxbai-embed-large", None, 670_000_000),
 )}
+
+# What looks at his pictures where what he thinks with can't.
+EYES = "llava"
+
+
+def is_gemma4(model: str) -> bool:
+    """Whether `model` is a Gemma 4, by its name: gemma4... as his own
+    gemma4-fritz is. One can look at a picture, and stop its thinking."""
+    return model.rsplit("/", 1)[-1].casefold().startswith("gemma4")
+
+
+def eyes_for(thinking: str) -> str:
+    """What looks at the pictures he is sent, where VISION_MODEL names
+    nothing: `thinking`, what he thinks with, if that is a Gemma 4, and
+    llava if not. Of 26 questions about nine pictures, Gemma 4 12B had 26
+    right and llava 5; and a picture turn takes some ten seconds with it,
+    not a minute, as nothing has to make room for it on the card."""
+    return thinking if is_gemma4(thinking) else EYES
+
 
 # Ollama says nothing while it checks a large file it has downloaded.
 _OLLAMA_QUIET_S = 600

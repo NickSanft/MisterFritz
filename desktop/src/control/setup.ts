@@ -43,9 +43,12 @@ export const MIND_NEEDS: Record<Mind, readonly string[]> = {
   both: ["mxbai-embed-large", "llama3.2", "gpt-oss"],
   small: ["mxbai-embed-large", "llama3.2"],
 };
-/** What he looks at pictures with, if he may. */
+/** Those that look at pictures themselves, with nothing more to get. */
+export const MIND_SEES: readonly Mind[] = ["gemma"];
+/** What he looks at pictures with otherwise, if he may. */
 export const EYES = "llava";
-export const needs = (mind: Mind, pictures: boolean): string[] => [...MIND_NEEDS[mind], ...(pictures ? [EYES] : [])];
+export const needs = (mind: Mind, pictures: boolean): string[] =>
+  [...MIND_NEEDS[mind], ...(pictures && !MIND_SEES.includes(mind) ? [EYES] : [])];
 
 /** Whether he has a bot's token; "unreadable" is one Windows can't open,
  * to be pasted again. */
@@ -134,6 +137,9 @@ export interface SetupStatus {
   /** What he is set to think with; null until it is chosen, and for models
    * of the owner's own. */
   mind: Mind | null;
+  /** What his settings name to look at his pictures; null when that goes
+   * with what he thinks with. */
+  eyes: string | null;
   models: SetupModels;
   token: TokenKept;
   /** The bot he has, if Discord was last asked about that one. */
@@ -207,7 +213,7 @@ const place = only<Place>({ name: text, latitude: within(90), longitude: within(
 const choices = only<Choices>({ timeZone: orNull(text), place: orNull(place), unit: orNull(oneOf(UNITS)), gw2: flag });
 const status = only<SetupStatus>({
   card: orNull(only<{ name: string; memory: number }>({ name: text, memory: count })),
-  advised: oneOf(MINDS), mind: orNull(oneOf(MINDS)), models, token: oneOf(TOKENS), bot: orNull(bot), owner: orNull(text),
+  advised: oneOf(MINDS), mind: orNull(oneOf(MINDS)), eyes: orNull(text), models, token: oneOf(TOKENS), bot: orNull(bot), owner: orNull(text),
   choices,
 });
 
