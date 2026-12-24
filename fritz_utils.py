@@ -1895,3 +1895,5 @@ class MessageSource(Enum):
     DESKTOP_VOICE = 7,
     # Answered in writing, and aloud after it; DISCORD_VOICE is /voice's.
     DISCORD_VOICE_NOTE = 8,
+    # So is one typed in the chat of the voice channel he is in.
+    DISCORD_VOICE_CHAT = 9,

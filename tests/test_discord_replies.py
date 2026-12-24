@@ -153,7 +153,7 @@ class TestARepliedAnswer(Asked):
         self.takes = 31
         with patch.object(main_discord.discord_reading, "read", AsyncMock(side_effect=heard)):
             await self.ask()
-        [(_, _, under)] = [call.args for call in main_discord._say_it_too.await_args_list]
+        [(_, _, under, _)] = [call.args for call in main_discord._say_it_too.await_args_list]
         self.assertEqual((under.id, self.did[-1][:2]), (802, ("delete", 801)))
 
     async def test_the_while_begins_with_the_question(self):

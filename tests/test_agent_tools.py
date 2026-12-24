@@ -69,6 +69,10 @@ class TestFormatPromptAndSource(unittest.TestCase):
             result = get_source_info(source, "bob")
             self.assertIn("speaking from Discord", result)
             self.assertIn("30 words", result)
+        # What is typed in a voice channel's chat isn't spoken: the answer is.
+        result = get_source_info(MessageSource.DISCORD_VOICE_CHAT, "bob", "discord-1")
+        self.assertIn("texting from Discord (name: bob, User ID: discord-1)", result)
+        self.assertIn("said aloud there too. Please answer in 30 words", result)
 
     def test_get_source_info_discord_image(self):
         result = get_source_info(MessageSource.DISCORD_TEXT_AND_IMAGE, "charlie")

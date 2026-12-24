@@ -21,6 +21,7 @@ import admin_panel  # noqa: E402
 import main_discord  # noqa: E402
 import speech  # noqa: E402
 from main_discord import split_into_chunks, StreamingMessageHandler  # noqa: E402
+from tests.test_discord_voice import Call  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -976,12 +977,12 @@ class TestAVoiceNoteIsAnsweredAloudToo(unittest.IsolatedAsyncioTestCase):
             ctx.channel.permissions_for = MagicMock(return_value=discord.Permissions(send_voice_messages=server))
         return ctx
 
-    async def _on_message(self, ctx, heard="when is dinner", aloud=None, sent=None, opus=True):
+    async def _on_message(self, ctx, heard="when is dinner", aloud=None, sent=None, opus=True, listen=None):
         client = self.client = TestAVoiceNoteThatCouldNotBeReadSaysSo._client()
         self.aloud = client.get_cog.return_value.aloud = AsyncMock(
             side_effect=aloud or (lambda *_: self.did.append("made") or self.samples))
         with patch.object(main_discord, "client", client), \
-                patch.object(main_discord, "speech_to_text", AsyncMock(return_value=heard)), \
+                patch.object(main_discord, "speech_to_text", AsyncMock(return_value=heard, side_effect=listen)), \
                 patch.object(main_discord, "ask_stuff", MagicMock(return_value=self.answer)) as asked, \
                 patch.object(main_discord, "_cleanup_temp_files", lambda *_: self.did.append("tidied")), \
                 patch.object(main_discord.os, "makedirs", MagicMock()), \
@@ -1000,7 +1001,8 @@ class TestAVoiceNoteIsAnsweredAloudToo(unittest.IsolatedAsyncioTestCase):
             with self.subTest(server=server):
                 self.did.clear()
                 ctx = self._message(server=server)
-                source = await self._on_message(ctx)
+                with patch.object(main_discord.speech, "for_a_channel", MagicMock(side_effect=AssertionError("he is in none"))):
+                    source = await self._on_message(ctx)
                 # Asked to keep it short, as what is said is.
                 self.assertIs(source, main_discord.MessageSource.DISCORD_VOICE_NOTE)
                 # The whole answer is there first, and the clip is gone before
@@ -1068,6 +1070,115 @@ class TestAVoiceNoteIsAnsweredAloudToo(unittest.IsolatedAsyncioTestCase):
         with self.subTest("he has no voice"):
             self.speaker = None
             await self._only_written(self._message())
+
+    def _in_its_chat(self, stays=True, **kw):
+        """A message in the chat of the voice channel he is in."""
+        ctx = self._message(server=False, **kw)
+        ctx.channel = self.placeholder.channel = MagicMock(spec=discord.VoiceChannel, id=99, guild=ctx.guild, typing=ctx.channel.typing,
+                                                           send=ctx.channel.send, permissions_for=ctx.channel.permissions_for)
+        self.call = ctx.guild.voice_client = Call(ctx.channel)
+        self.call.asked_to_stay = stays
+        return ctx
+
+    async def _is_said_there(self, ctx, source, **how):
+        self.did.clear()
+        with patch.object(main_discord.speech, "for_a_channel", MagicMock(return_value="the sound")) as made:
+            self.assertIs(await self._on_message(ctx, **how), main_discord.MessageSource[source])
+            made.assert_called_once_with(self.samples)
+        self.assertEqual(self.did[-5:], [self.answer["text"], "tidied", "typing", "made", "typed"], "in writing first")
+        self.aloud.assert_awaited_once_with(self.speaker, "An hour ago, sir.")
+        self.assertEqual((self.call.given, self.call.stays), (["the sound"], 2), "and he stays on for it, from when he is asked")
+
+    async def test_in_the_chat_of_the_voice_channel_he_stays_in(self):
+        """Plan 23, R36: whatever is asked there, he says there, whether or
+        not he may send voice messages."""
+        picture = MagicMock(content_type="image/png", filename="cat.png", id=8, size=9000, save=AsyncMock())
+        with patch.object(main_discord.fritz_utils, "DISCORD_VOICE_REPLIES", False):
+            await self._is_said_there(self._in_its_chat(content="when is dinner", audio=False), "DISCORD_VOICE_CHAT")
+            ctx = self._in_its_chat(content="what is this", audio=False)
+            ctx.attachments.append(picture)
+            await self._is_said_there(ctx, "DISCORD_VOICE_CHAT")
+            await self._is_said_there(self._in_its_chat(), "DISCORD_VOICE_NOTE")
+        self.sent.assert_not_awaited()
+        # Though he may send them a voice message.
+        ctx = self._in_its_chat()
+        ctx.channel.permissions_for.return_value = discord.Permissions(send_voice_messages=True)
+        await self._is_said_there(ctx, "DISCORD_VOICE_NOTE")
+        self.sent.assert_not_awaited()
+
+    async def test_and_in_no_other(self):
+        await self._only_written(self._in_its_chat(content="when is dinner", audio=False, stays=False))
+        self.assertEqual((self.call.given, self.call.stays), ([], 0))
+        # Nor is it kept short where nothing would be heard: without an Opus
+        # the library plays nothing, and is none the wiser as he comes in.
+        for note in ({}, {"content": "when is dinner", "audio": False}):
+            await self._only_written(self._in_its_chat(**note), opus=False)
+            self.assertEqual(self.call.given, [])
+        self.speaker = None
+        await self._only_written(self._in_its_chat(content="when is dinner", audio=False))
+
+    async def test_he_stays_as_he_listens(self):
+        """To a long recording, say."""
+        def listens(*_):
+            self.assertEqual(self.call.stays, 1)
+            return "when is dinner"
+        ctx = self._in_its_chat()
+        with patch.object(main_discord.speech, "for_a_channel", MagicMock()):
+            await self._on_message(ctx, listen=listens)
+        self.assertEqual(self.call.stays, 2)
+
+    async def test_what_he_cant_say_there_any_more(self):
+        """A voice note is answered with a voice message then, and what was
+        typed is answered already."""
+        def moves(*_):
+            self.did.append("made")
+            self.call.channel = MagicMock(id=100)
+            return self.samples
+
+        def moves_meanwhile(*_):
+            self.call.channel = MagicMock(id=100)
+            return "the sound"
+        for note in (True, False):
+            for how, given in (("by then", 0), ("as it is made", 0), ("before he began", 1)):
+                with self.subTest(how, note=note):
+                    self.did.clear()
+                    ctx = self._in_its_chat(**({} if note else {"content": "when is dinner", "audio": False}))
+                    ctx.channel.permissions_for.return_value = discord.Permissions(send_voice_messages=True)
+                    self.call.begins = False
+                    made = moves_meanwhile if how == "as it is made" else (lambda *_: "the sound")
+                    with patch.object(main_discord.speech, "for_a_channel", made):
+                        await self._on_message(ctx, aloud=moves if how == "by then" else None)
+                    self.assertEqual(len(self.call.given), given)
+                    self.assertEqual(self.sent.await_count, int(note))
+                    if note:
+                        self.sent.assert_awaited_once_with(ctx.channel, b"OggS", self.samples, self.placeholder)
+
+    async def test_nor_with_a_voice_message_where_he_may_send_none(self):
+        for setting, may in ((False, True), (True, False)):
+            with self.subTest(setting=setting, may=may), \
+                    patch.object(main_discord.fritz_utils, "DISCORD_VOICE_REPLIES", setting), \
+                    patch.object(main_discord.speech, "for_a_channel", MagicMock()):
+                ctx = self._in_its_chat()
+                ctx.channel.permissions_for.return_value = discord.Permissions(send_voice_messages=may)
+                self.call.begins = False
+                await self._on_message(ctx)
+                self.assertEqual(len(self.call.given), 1)
+                self.sent.assert_not_awaited()
+
+    async def test_he_isnt_seen_typing_as_it_waits_its_turn(self):
+        ctx = self._in_its_chat()
+        ctx.channel.permissions_for.return_value = discord.Permissions(send_voice_messages=True)
+        begun = asyncio.get_running_loop().create_future()
+        self.call.say = lambda sound: (1, begun)
+        with patch.object(main_discord.speech, "for_a_channel", MagicMock()):
+            turn = asyncio.create_task(self._on_message(ctx))
+            async with asyncio.timeout(5):
+                while self.did[-2:] != ["made", "typed"]:
+                    await asyncio.sleep(0.005)
+            self.assertFalse(turn.done())
+            begun.set_result(True)
+            await turn
+        self.sent.assert_not_awaited()
 
     async def test_one_he_couldnt_make_out_is_answered_in_writing(self):
         for heard in (None, ""):

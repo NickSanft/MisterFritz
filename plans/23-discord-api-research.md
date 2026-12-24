@@ -345,6 +345,26 @@ text chat *of the voice channel he is in* runs as a spoken turn, answered in
 text and aloud through R26's queue. Holding the record button becomes
 push-to-talk without anyone listening to the room. Opt in per `/join`.
 
+> **Built 2026-12-24** (`main_discord._say_it_too`, `discord_voice.staying_in`).
+> - *Where `/join` has him, and not where he came for `/voice` alone:* nobody asked
+>   for more of him there. `/join` says what may be asked of him in the chat.
+> - *A voice message there has to be a reply to one of his,* pinging him as replies
+>   do: it can't mention anybody, and without the Message Content Intent (R12)
+>   Discord keeps from him what came with any other.
+> - Typed or spoken, he is asked for thirty words. A typed question is a source of
+>   its own (`DISCORD_VOICE_CHAT`), so that he isn't told they spoke.
+> - Whoever may write in the chat may have him speak, in the channel or not, as
+>   with `/voice`.
+> - *What he can't say there any more,* moved before it is in line, or shown out
+>   before he begins it: a voice message is answered with one, where he may send
+>   one, and what was typed has its answer in writing. What is in line already goes
+>   with him, as it does with `/voice` (R26).
+> - He begins once the whole answer is made into speech, some five seconds after
+>   the writing for one of thirty words (R38). Sentence by sentence would be sooner,
+>   but another's answer could come between two of them.
+> - Not tried on Discord, nor whether its voice messages can be sent in the chat of
+>   a voice channel.
+
 ### B. Nobody summoned or pinged by accident
 
 > **D2 built 2026-12-22:** R2, R3, R5, R6, R8, R13, R17 and R39

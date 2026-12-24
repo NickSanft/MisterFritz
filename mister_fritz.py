@@ -245,6 +245,9 @@ def get_source_info(source: MessageSource, display_name: str,
         return f"User is texting, and has sent an image with it ({who})"
     elif source in (MessageSource.DISCORD_VOICE, MessageSource.DISCORD_VOICE_NOTE):
         return f"User is speaking from Discord ({who}). Please answer in 30 words or less."
+    elif source == MessageSource.DISCORD_VOICE_CHAT:
+        return (f"User is texting from Discord ({who}), in the chat of the voice channel you are in: your answer is said "
+                "aloud there too. Please answer in 30 words or less.")
     elif source == MessageSource.TELEGRAM_TEXT:
         return f"User is texting from Telegram ({who})"
     elif source == MessageSource.TELEGRAM_VOICE:

@@ -1,5 +1,5 @@
 """Into a server's voice channel, what he says there, out of it again, and
-whether he would be heard (plan 23, R1 and R26).
+whether he would be heard (plan 23, R1, R26 and R36).
 
 Since 1 March 2026 Discord takes only voice calls that are encrypted from end
 to end (its DAVE protocol). discord.py does that from 2.7 on, with davey; the
@@ -44,6 +44,8 @@ LINGER_SEC = 10.0
 # is silence, with no error anywhere.
 DAVEY_BELOW = (0, 2)
 
+# /join's, besides what it did.
+IN_ITS_CHAT = "Mention me in that channel's own chat, or answer me there with a voice message, and I say my answer in the channel too."
 NOT_THERE = "You are not in a voice channel, sir. I cannot join you somewhere you are not."
 
 # What he needs in a channel, by discord.py's name and Discord's. Each is
@@ -346,6 +348,16 @@ def wanted(guild):
         _wanted[guild.id] -= 1
         if not _wanted[guild.id]:
             del _wanted[guild.id]
+
+
+def staying_in(channel) -> Call | None:
+    """His call, if `channel` is the voice channel that /join has him in.
+    What is asked of him in its own chat he answers there aloud (R36): not
+    where he came for /voice alone, as nobody asked for more of him then."""
+    here = channel.guild.voice_client if isinstance(channel, discord.VoiceChannel) else None
+    if here is None or here.over or not here.asked_to_stay or getattr(here.channel, "id", None) != channel.id:
+        return None
+    return here
 
 
 async def leave_if_alone(guild) -> None:

@@ -1644,8 +1644,9 @@ class FritzCommands(commands.Cog):
 
     async def aloud(self, speaker: speech.Voice, text: str):
         """`text` as `speaker` says it (speech.say: samples, or None when
-        there is no word in it), once whoever asked before has theirs: /voice
-        and the voice notes (main_discord) wait in one line."""
+        there is no word in it), once whoever asked before has theirs: /voice,
+        the voice notes and what is asked in the chat of the voice channel he
+        stays in (main_discord) wait in one line."""
         # The wait is timed apart: a /voice that waits on another user's
         # synthesis should not report that wait as its own work. See the note
         # in gen_slash.
@@ -1837,7 +1838,7 @@ class FritzCommands(commands.Cog):
             # Before the call, which takes longer than the three seconds
             # Discord waits for an answer.
             await interaction.response.defer(thinking=True)
-            await say(interaction, await discord_voice.join(channel), ephemeral=False)
+            await say(interaction, f"{await discord_voice.join(channel)} {discord_voice.IN_ITS_CHAT}", ephemeral=False)
         except discord_voice.CannotJoin as e:
             await _reply_error(interaction, "discord_commands.join", e.__cause__ or e, note=str(e))
         except Exception as e:

@@ -1177,7 +1177,8 @@ class TestThePlanBeneathHisReply(unittest.TestCase):
                 self.assertEqual(self._ask(text, surface)[0], [])
         self.assertEqual(mister_fritz.BENEATH_SURFACES, {"discord", "telegram", "web"})
         # The answer to a voice note is said aloud as well, without the plan.
-        self.assertEqual(self._ask(mister_fritz.MessageSource.DISCORD_VOICE_NOTE, "discord")[0], [])
+        for source in (mister_fritz.MessageSource.DISCORD_VOICE_NOTE, mister_fritz.MessageSource.DISCORD_VOICE_CHAT):
+            self.assertEqual(self._ask(source, "discord")[0], [])
         # /voice speaks it, the desk's bubble drops all but its last lines,
         # a reminder's post is cut at 2,000 characters.
         for source, surface in ((mister_fritz.MessageSource.DISCORD_VOICE, "discord"),

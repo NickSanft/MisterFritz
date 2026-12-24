@@ -966,6 +966,28 @@ class TestHeSpeaksInTurn(LibraryCase):
                 await self.later(290)
                 self.assertFalse(self.call.over)
 
+    async def test_whose_chat_he_answers_aloud(self):
+        """R36: of the one channel that /join has him in."""
+        one, two = self.server.channels.values()
+
+        def answers():
+            return [discord_voice.staying_in(channel) for channel in (one, two)]
+        self.assertEqual(answers(), [None, None], "a room of ours, and no voice channel")
+        with patch.object(discord, "VoiceChannel", Room):
+            self.assertEqual(answers(), [self.call, None])
+            self.call._connection.state = LOST
+            self.assertEqual(answers(), [self.call, None], "he is being called again")
+            self.call._connection.state = THROUGH
+            await discord_voice.come(self.server, two)
+            self.assertEqual(answers(), [None, None], "he came for /voice alone")
+            await discord_voice.join(two)
+            self.assertEqual(answers(), [None, self.call])
+            self.call.over = True
+            self.assertEqual(answers(), [None, None], "he is on his way out")
+            self.call.over = False
+            await discord_voice.leave(self.server)
+            self.assertEqual(answers(), [None, None])
+
     async def test_but_not_in_another_channel_he_came_to_for_a_voice(self):
         await self.comes(2)
         self.assertEqual(self.call.channel.name, "The Den")
@@ -1116,7 +1138,8 @@ class TestTheCommands(unittest.IsolatedAsyncioTestCase):
             return await connect(**how)
         channel.connect = late
         await self.join(interaction)
-        interaction.said.assert_awaited_once_with("Joined The Lounge!", ephemeral=False)
+        # And what they may ask of him there, which nothing else would tell them.
+        interaction.said.assert_awaited_once_with(f"Joined The Lounge! {discord_voice.IN_ITS_CHAT}", ephemeral=False)
         interaction.response.send_message.assert_not_called()
 
     async def test_join_says_what_it_can_at_once_and_to_them_alone(self):

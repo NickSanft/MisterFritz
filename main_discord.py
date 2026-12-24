@@ -711,23 +711,39 @@ def _speaker_for(ctx) -> speech.Voice | None:
     return speaker if speaker and voice_message.possible() else None
 
 
-async def _say_it_too(speaker: speech.Voice, text: str, under: discord.Message) -> None:
-    """`text`, which `under` has in writing, once more as a voice message in
-    reply to it. The written answer is there by then and stays, so whatever
-    goes wrong with this one is for the log alone."""
+async def _say_it_too(speaker: speech.Voice, text: str, under: discord.Message, note: bool) -> None:
+    """`text`, which `under` has in writing, once more aloud: in the voice
+    channel he stays in, where `under` is in its chat (plan 23, R36), or else,
+    in answer to a voice `note`, as a voice message in reply to it. The
+    written answer is there by then and stays, so whatever goes wrong with
+    this one is for the log alone."""
     try:
+        begun = None
         async with _typing(under.channel):
             # aloud() counts its own failures. One that Discord won't have is
             # only in the log, as it is of /voice (voice_message.send).
             said = await client.get_cog("FritzCommands").aloud(speaker, text)
             if said is None:
-                logger.info("No voice message: there is no word in the answer.")
+                logger.info("Nothing said aloud: there is no word in the answer.")
                 return
             with METRICS.time_block("voice_reply"):
-                sound = await run_blocking(voice_message.ogg_opus, said)
-                await voice_message.send(under.channel, sound, said, under)
+                if discord_voice.staying_in(under.channel):
+                    sound = await run_blocking(speech.for_a_channel, said)
+                    # He may be somewhere else by now, with others to hear it.
+                    if call := discord_voice.staying_in(under.channel):
+                        begun = call.say(sound)[1]
+                if begun is None and note:
+                    await _send_voice_message(said, under)
+        # It waits for what he was given before it.
+        if begun is not None and not await begun and note:
+            await _send_voice_message(said, under)
     except Exception:
         logger.warning("An answer wasn't said aloud", exc_info=True)
+
+
+async def _send_voice_message(said, under: discord.Message) -> None:
+    sound = await run_blocking(voice_message.ogg_opus, said)
+    await voice_message.send(under.channel, sound, said, under)
 
 
 @client.event
@@ -802,6 +818,9 @@ async def _answer(ctx, turn: discord_turns.Turn, user_id: str, author: str) -> N
     request_id = str(uuid.uuid4())[:8]
     logger.info("Incoming message %s from %s", request_id, author)
 
+    # He would leave for want of anything to say, as he listens to a recording.
+    if call := discord_voice.staying_in(ctx.channel):
+        call.stay()
     read = discord_reading.Reading()
     try:
         replied = discord_reading.replied_to(ctx)
@@ -845,11 +864,16 @@ async def _answer_to(read: discord_reading.Reading, ctx, turn: discord_turns.Tur
         return None
 
     # Spoken to, he answers aloud as well: a voice note alone, not one that
-    # came with typed words or a picture, nor one of somebody else's.
+    # came with typed words or a picture, nor one of somebody else's. And
+    # whatever is asked in the chat of the voice channel he stays in.
     source = MessageSource.DISCORD_TEXT_AND_IMAGE if len(read.images) > read.earlier else MessageSource.DISCORD_TEXT
-    speaker = _speaker_for(ctx) if read.spoken else None
+    note = _speaker_for(ctx) if read.spoken else None
+    call = discord_voice.staying_in(channel)
+    speaker = note or (speech.voice() if call and voice_message.possible() else None)
     if speaker:
-        source = MessageSource.DISCORD_VOICE_NOTE
+        source = MessageSource.DISCORD_VOICE_NOTE if read.spoken else MessageSource.DISCORD_VOICE_CHAT
+    if call:
+        call.stay()
 
     thinking = f"✍️ *Analyzing {len(read.images)} image(s)...*" if read.images else THINKING
     in_reply = _in_reply_to(ctx)
@@ -872,7 +896,7 @@ async def _answer_to(read: discord_reading.Reading, ctx, turn: discord_turns.Tur
         polls=discord_polls.Here(ctx, loop) if ctx.guild is not None else None,
         events=discord_events.Here(ctx, loop) if ctx.guild is not None else None,
     )
-    return (speaker, own_words, streaming_handler.message) if speaker and own_words is not None else None
+    return (speaker, own_words, streaming_handler.message, note is not None) if speaker and own_words is not None else None
 
 
 async def _write(streaming_handler: StreamingMessageHandler, read: discord_reading.Reading, turn: discord_turns.Turn,
