@@ -2388,7 +2388,7 @@ class TestAWordlessReplyIsAskedAgain(unittest.TestCase):
                 patch.object(mister_fritz, "search_memories_internal", return_value="{}"), \
                 patch.object(mister_fritz, "get_user_profile", return_value={}):
             executor({"messages": [HumanMessage(content="q", id="h1")], "image_paths": [], "user_image_paths": []},
-                     config={"metadata": {"user_id": "tester"}})
+                     config={"metadata": {"user_id": "tester", "cancel_event": threading.Event()}})
         self.assertEqual(len(agent.given), 2)                              # asked again once, not a third time
         self.assertIn("err=again", str(caught.exception))                  # the second try's error, as it was
         for other in (ollama.ResponseError("model 'gpt-oss' not found", 404), RuntimeError("down")):
@@ -2411,14 +2411,26 @@ class TestAWordlessReplyIsAskedAgain(unittest.TestCase):
             yield from self._ran()
             stop.set()
             raise ollama.ResponseError(self._UNREAD, 500)
-        agent = self._Runs(stopped_then_unread())
-        with self.assertRaises(ollama.ResponseError), \
-                patch.object(mister_fritz, "_get_conversation_agent", return_value=agent), \
-                patch.object(mister_fritz, "search_memories_internal", return_value="{}"), \
-                patch.object(mister_fritz, "get_user_profile", return_value={}):
-            executor({"messages": [HumanMessage(content="q", id="h1")], "image_paths": [], "user_image_paths": []},
-                     config={"metadata": {"user_id": "tester", "cancel_event": stop}})
+        agent, out, counted = self._turn(stopped_then_unread(), cancel_event=stop)
         self.assertEqual(len(agent.given), 1)
+        # They stopped him: that is what it says, and not that he failed.
+        self.assertEqual(out["messages"][-1].content, mister_fritz.INTERRUPTED_MARK.strip())
+        self.assertIn("turn_cancelled", counted)
+
+    def test_nor_as_an_error_when_stopped_while_asked_again(self):
+        stop = threading.Event()
+
+        def stopped_then_unread():
+            stop.set()
+            raise ollama.ResponseError(self._UNREAD, 500)
+            yield
+        for first in (self._unread(*self._ran()), self._ran(AIMessage(content=""))):
+            stop.clear()
+            with self.assertLogs(mister_fritz.logger, "WARNING"):
+                agent, out, counted = self._turn(first, stopped_then_unread(), cancel_event=stop)
+            self.assertEqual(len(agent.given), 2)
+            self.assertEqual(out["messages"][-1].content, mister_fritz.INTERRUPTED_MARK.strip())
+            self.assertIn("turn_cancelled", counted)
 
     def test_a_drawing_is_kept_once(self):
         drawn = ToolMessage(content="output/cat.png", name="generate_image", tool_call_id="c9")

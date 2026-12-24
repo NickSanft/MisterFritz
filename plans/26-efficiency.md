@@ -2,7 +2,7 @@
 
 [← back to index](README.md) · [plan 08 — the latency tax](08-latency-tax.md) · [plan 14 — the desktop companion](14-desktop-companion.md) · [plan 18 — Fritz's own body](18-fritz-model.md) · [decisions](DECISIONS.md)
 
-_Written 22 December 2026, from the tree at `afc2206`. The owner asked for research into the brain's and the app's efficiency: memory leaks, and whether Fritz's CPU, GPU and memory use can come down, with a new phase for the high and medium items. Brought up to the tree at `726c0f0` on 24 December, 53 commits later. Of the slices, E0–E7, six are done and a seventh is begun: E4's second half was built on 23 December, and on the 24th E0, E1, E2, E3, E5 and E6. E7 is left, and the measuring of E3, E5 and E6 in the app. Plan 14's build conventions hold (build plan § 0): one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
+_Written 22 December 2026, from the tree at `afc2206`. The owner asked for research into the brain's and the app's efficiency: memory leaks, and whether Fritz's CPU, GPU and memory use can come down, with a new phase for the high and medium items. Brought up to the tree at `726c0f0` on 24 December, 53 commits later. Of the slices, E0–E7, seven are done and the eighth is begun: E4's second half was built on 23 December, and on the 24th E0, E1, E2, E3, E5, E6 and E7. E4's first half is left, which is for other models than the owner's, and the measuring of E3, E5 and E6 in the app. Plan 14's build conventions hold (build plan § 0): one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
 
 _How it was checked: Ollama's own logs from 18 to 22 December, the brain's real code run against a stand-in for Ollama, the desk's built pages in a headless Edge on this PC's Intel GPU, three audits of the code, whose 20 high and medium findings another reader then tried to refute (none fell, 12 were corrected), and one of the web, which nobody tried to refute. **Neither the brain nor the desk was run live**, so the desk's figures are for its pages one at a time, not for the app. The desk was, for E0, on 24 December._
 
@@ -272,13 +272,18 @@ _The trial, 23 December 2026, on the owner's say: nine pictures made for it, 26 
 
 After E3 this saves 1 to 2 points of the Intel GPU, so it comes after it. What the owner reads of it must not say *quiet*: Quiet mode is a setting of its own since plan 22 (R16), and means reminders that wait.
 
-### E7. Small caps in the brain (S; one commit)
+### E7. Small caps in the brain ✔ (S; one commit)
 
-- `OPENBLAS_NUM_THREADS=1`, unless it is set already, as the first line of each entry point: 780 MB of commit less, and as much again for each document reader.
-- **At most four document readers at once**, not one for each of 24 threads. Today's folder is empty, so it costs nothing now; it would on the day someone fills it.
-- **A time limit** on the call that picks memories out of a turn: it has none.
-- **The embedder** is asked for with the owner's keep-alive. If a picture throws it out, it comes back for five minutes only.
-- **A bound on one answer's length.** Nothing stops the model but the call's 120 s. On 24 December one answer of some 1,600 ran on to 13,150 tokens, in a trial of E2's: whoever asked would have waited two minutes, for nothing. `num_predict` ends it; how many is to be set from the longest true answers in the logs.
+- `OPENBLAS_NUM_THREADS=1`, unless it is set already, as the first line of each entry point: 780 MB of commit less, and as much again for each document reader. ✔
+  - _As built, on the owner's PC: 961 MB set aside at his start became 186, with 8 threads for 31. Making 30 s of speech ready for Whisper and sorting a memory search take as long as they did._
+- **At most four document readers at once**, not one for each of 24 threads. Today's folder is empty, so it costs nothing now; it would on the day someone fills it. ✔
+  - _As built: twelve notes, 0.6 GB set aside by four readers in 4.6 s, where eight as they were had 7.4 GB and took 5.8 s._
+- **A time limit** on the call that picks memories out of a turn: it has none. ✔ _And at most 1,024 tokens._
+- **The embedder** is asked for with the owner's keep-alive. If a picture throws it out, it comes back for five minutes only. ✔ _langchain-ollama takes a number of seconds alone there, not "5m", so the brain has a class of its own (`ollama_recovery.embedder`)._
+- **A bound on one answer's length.** Nothing stops the model but the call's 120 s. On 24 December one answer of some 1,600 ran on to 13,150 tokens, in a trial of E2's: whoever asked would have waited two minutes, for nothing. `num_predict` ends it; how many is to be set from the longest true answers in the logs. ✔
+  - _The 120 s isn't a limit on an answer: it is the longest silence, and each piece of a streamed answer starts it anew. That one ended there because it was a tool call, which Ollama holds back until it is whole. In words, his model would have gone on until its context was full: 16,000 to 28,000 tokens, two and a half to four minutes. (Ollama has a model that can make room there go on for up to ten times the context. Its log says that his can't.)_
+  - _In the owner's logs, four answers of some 2,600 of Gemma 4's ran on, all inside a tool call. The longest true one with its thinking off was a page of code of some 1,300 tokens. So the limit is 4,096 (`ANSWER_MAX_TOKENS`), some 35 s of Gemma 4._
+  - _**A plain limit would have written half a file over a whole one.** Where a Gemma 4's call is cut, Ollama closes the string and the brace it left open, and hands it on as a whole call (`gemma4.go`). So a call that came with an answer cut at its limit is never run: he is told so, and asked once more. An answer cut among its words is kept, and he says that he ran on. Tried on Gemma that day with a limit of 250: Ollama did hand half a file on as a whole call, the file that was there stayed as it was, and cut a second time he says so, where the turn had ended in an error. The price: a file of over some 12,000 characters can't be written in one go any more, unless the limit is raised._
 
 ## Slices
 
@@ -293,9 +298,9 @@ Each commit has the owner's review, and each slice ends with `ollama_costs.py`, 
 | **E4** | Gemma's eyes (done); llava out of the start, for other models | low now | S | — |
 | **E5** ✔ | Voice, hearing and the second Fritz let go | medium | M | — |
 | **E6** ✔ | Energy saver, and nobody there | medium | S | E3 |
-| **E7** | Small caps in the brain | medium | S | — |
+| **E7** ✔ | Small caps in the brain | medium | S | — |
 
-E4's rest, E5 and E7 depend on nothing, so they can fill any gap. The desk slices (E3, E5, E6) touch `lib.rs` and pages that plan 24 would change too (plan 22 is built), so each starts from a tree with none of that half done.
+E4's rest depends on nothing, so it can fill any gap. The desk slices (E3, E5, E6) touch `lib.rs` and pages that plan 24 would change too (plan 22 is built), so each starts from a tree with none of that half done.
 
 ## What this plan doesn't do
 

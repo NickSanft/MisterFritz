@@ -25,11 +25,12 @@ again, the error is the caller's, as before.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from typing import Any, Callable, TypeVar
 
 import ollama
-from langchain_ollama import ChatOllama
+from langchain_ollama import ChatOllama, OllamaEmbeddings
 
 import fritz_utils
 from observability import METRICS
@@ -66,8 +67,8 @@ def _base_name(model: str | None) -> str:
 
 
 def _client() -> ollama.Client:
-    # A timeout of its own: the client the brain's other direct calls use has
-    # none, and recovery must not hold a turn longer than it saves.
+    # A timeout of its own: recovery must not hold a turn longer than it
+    # saves, as OLLAMA_TIMEOUT would let it.
     return ollama.Client(host=fritz_utils.OLLAMA_HOST, timeout=REQUEST_TIMEOUT_S)
 
 
@@ -127,21 +128,42 @@ def call_with_recovery(model: str, fn: Callable[..., T], /, *args: Any, **kwargs
 # arguments, which are the person's words (a desk note, a memory), and which
 # every surface would log and audit with the error.
 TOOL_CALL_UNREAD = "error parsing tool call"
+# ...and of a Gemma 4's (Ollama's model/parsers/gemma4.go), or where it leaves
+# the call to llama-server.
+CALL_UNREAD_TOO = ("invalid arguments in call to tool", "expected '{' in tool call", "expected 'call:' prefix",
+                   "llama-server returned invalid tool call arguments")
+# Those have the tool's name in quotes, which for a Gemma 4 is all it wrote
+# before the first brace. A name is kept.
+_NAMED = re.compile(r'(call to tool |arguments for )"((?:[^"\\]|\\.)*)"')
+_NAME = re.compile(r"[\w.-]{1,64}")
 _RAW = "raw="
 _ERR = ", err="
+
+
+class CutToolCall(ollama.ResponseError):
+    """An answer reached its limit inside a tool call. The call isn't to be
+    run: of a Gemma 4's, Ollama closes the string and the brace left open and
+    hands on what there is as a whole one (gemma4.go's repairs), so half a
+    file would have been written over a whole one."""
 
 
 def is_unread_tool_call(error: BaseException) -> bool:
     """Whether `error` is Ollama saying it couldn't read a tool call the
     model wrote: the model's slip (gpt-oss wrote arguments that weren't
-    JSON), which another try may well not repeat."""
-    return isinstance(error, ollama.ResponseError) and TOOL_CALL_UNREAD in str(getattr(error, "error", "") or "")
+    JSON), which another try may well not repeat. A CutToolCall is one."""
+    if isinstance(error, CutToolCall):
+        return True
+    text = str(getattr(error, "error", "") or "")
+    return isinstance(error, ollama.ResponseError) and any(said in text for said in (TOOL_CALL_UNREAD, *CALL_UNREAD_TOO))
 
 
 def without_the_call(error: ollama.ResponseError) -> ollama.ResponseError:
     """`error` with the tool call Ollama couldn't read taken out of it (its
     length kept), or `error` itself when it holds none."""
     text = str(getattr(error, "error", "") or "")
+    if any(said in text for said in CALL_UNREAD_TOO):
+        kept = _NAMED.sub(lambda m: m[0] if _NAME.fullmatch(m[2]) else f"{m[1]}<{len(m[2])} characters, not kept>", text)
+        return error if kept == text else ollama.ResponseError(kept, getattr(error, "status_code", -1))
     if TOOL_CALL_UNREAD not in text or _RAW not in text:
         return error
     start = text.index(_RAW) + len(_RAW)
@@ -169,14 +191,30 @@ class RecoveringChatOllama(ChatOllama):
     calls included, goes through _create_chat_stream (or its async twin). The
     retry is made only if the crash came before the first chunk: a stream that
     had started would have given its caller words it can't take back.
+
+    An answer that ended at its limit (num_predict) is logged, and raises
+    CutToolCall where that was inside a tool call. Where it was among his
+    words, the reply's response_metadata has the done_reason "length".
     """
+
+    def _looked_at(self, part):
+        """`part` of an answer, unless it ends one inside a tool call."""
+        if isinstance(part, str) or part.get("done_reason") != "length":
+            return part
+        if self.num_predict != 1:       # one token is a model warmed up, or shown a prompt
+            METRICS.increment("ollama_answer_cut")
+            logger.warning("An answer of %s's ended at its limit, %s tokens", self.model, part.get("eval_count"))
+        # A call Ollama had whole came in a part before this one.
+        if (part.get("message") or {}).get("tool_calls"):
+            raise CutToolCall("the answer reached its limit inside a tool call")
+        return part
 
     def _create_chat_stream(self, messages, stop=None, **kwargs):
         started = False
         try:
             for part in super()._create_chat_stream(messages, stop, **kwargs):
                 started = True
-                yield part
+                yield self._looked_at(part)
             return
         except ollama.ResponseError as e:
             if started or not is_runner_crash(e):
@@ -184,7 +222,8 @@ class RecoveringChatOllama(ChatOllama):
             recover(self.model, e)
         # The one retry: its error is the caller's, without the call too.
         try:
-            yield from super()._create_chat_stream(messages, stop, **kwargs)
+            for part in super()._create_chat_stream(messages, stop, **kwargs):
+                yield self._looked_at(part)
         except ollama.ResponseError as e:
             _raise_without_the_call(e)
 
@@ -195,7 +234,7 @@ class RecoveringChatOllama(ChatOllama):
         try:
             async for part in super()._acreate_chat_stream(messages, stop, **kwargs):
                 started = True
-                yield part
+                yield self._looked_at(part)
             return
         except ollama.ResponseError as e:
             if started or not is_runner_crash(e):
@@ -203,16 +242,30 @@ class RecoveringChatOllama(ChatOllama):
             await asyncio.to_thread(recover, self.model, e)
         try:
             async for part in super()._acreate_chat_stream(messages, stop, **kwargs):
-                yield part
+                yield self._looked_at(part)
         except ollama.ResponseError as e:
             _raise_without_the_call(e)
 
 
 def chat_model(model: str, **more) -> RecoveringChatOllama:
     """The brain's chat model `model`, as every one is made: RecoveringChatOllama
-    with Ollama's keep-alive, the request timeout and the thinking set
-    (fritz_utils.OLLAMA_KEEP_ALIVE, OLLAMA_TIMEOUT, think_for), and
-    `more` (temperature, say)."""
+    with Ollama's keep-alive, the request timeout, the thinking and the most
+    an answer may hold set (fritz_utils.OLLAMA_KEEP_ALIVE, OLLAMA_TIMEOUT,
+    think_for, ANSWER_MAX_TOKENS), and `more` (temperature, say)."""
     return RecoveringChatOllama(model=model, keep_alive=fritz_utils.OLLAMA_KEEP_ALIVE,
                                 reasoning=fritz_utils.think_for(model),
+                                num_predict=fritz_utils.ANSWER_MAX_TOKENS if fritz_utils.ANSWER_MAX_TOKENS > 0 else None,
                                 client_kwargs={"timeout": fritz_utils.OLLAMA_TIMEOUT}, **more)
+
+
+class _Embedder(OllamaEmbeddings):
+    # langchain-ollama has it a number of seconds alone, but only hands it on,
+    # and "5m" is one of Ollama's own.
+    keep_alive: int | str | None = None
+
+
+def embedder() -> OllamaEmbeddings:
+    """The brain's embedder, as every one is made: fritz_utils.EMBEDDING_MODEL
+    with Ollama's keep-alive. Without it, one a picture had put out of the
+    graphics card came back for Ollama's own five minutes, whatever was set."""
+    return _Embedder(model=fritz_utils.EMBEDDING_MODEL, keep_alive=fritz_utils.OLLAMA_KEEP_ALIVE)

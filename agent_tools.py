@@ -154,6 +154,9 @@ _EXTRACTION_SCHEMA = {
     },
     "required": ["facts"],
 }
+# The most the model may write of them, in tokens. A handful of facts takes
+# under 100, and gpt-oss, which thinks first, has taken some 500.
+_EXTRACTION_TOKENS = 1024
 
 
 def _extract_and_store_memories(user_id: str, user_message: str, assistant_response: str) -> None:
@@ -177,14 +180,18 @@ def _extract_and_store_memories(user_id: str, user_message: str, assistant_respo
         assistant_msg=assistant_response[:600],
     )
     try:
+        # With a time limit, as every other: Ollama has one answer written at a
+        # time, so a call that hung would have kept the next message waiting.
+        client = _ollama_client.Client(host=fritz_utils.OLLAMA_HOST, timeout=fritz_utils.OLLAMA_TIMEOUT)
         response = call_with_recovery(
             FAST_OLLAMA_MODEL,
-            _ollama_client.chat,
+            client.chat,
             model=FAST_OLLAMA_MODEL,
             messages=[{"role": "user", "content": prompt}],
             keep_alive=OLLAMA_KEEP_ALIVE,
             think=think_for(FAST_OLLAMA_MODEL),
             format=_EXTRACTION_SCHEMA,
+            options={"num_predict": _EXTRACTION_TOKENS},
         )
         facts = json.loads(response.message.content).get("facts", [])
         if not isinstance(facts, list):

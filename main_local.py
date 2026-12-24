@@ -42,6 +42,13 @@ FRITZ_STOP_WITH_STDIN, its standard input closing asks it too (lifeline.py).
 """
 from __future__ import annotations
 
+import os
+
+# Before anything loads numpy, whose OpenBLAS sets aside some 30 MB for each
+# of the PC's threads as it loads, 780 MB on one with 24, and he does no sums
+# large enough to share out. What reads his documents starts with it too.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
 import logging
 import signal
 import sys

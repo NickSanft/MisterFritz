@@ -25,7 +25,7 @@ from langchain_core.messages import (
 from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
-from ollama_recovery import chat_model, is_unread_tool_call
+from ollama_recovery import CutToolCall, chat_model, is_unread_tool_call
 from langchain.agents import create_agent
 from langchain.agents.middleware import (
     AgentMiddleware,
@@ -1087,12 +1087,16 @@ class _DeltaEmitter:
         self._read(None)
         self.flush()
 
-    def end_with(self, text: str) -> None:
+    def end_with(self, text: str, after: str | None = None) -> None:
         """`text` as a paragraph after what the current segment said (all of
         it, if nothing was said), emitted at once: words the reply gains
         after the model's stream, which a consumer that reads only the
-        stream (the web chat, the desk's voice) would otherwise never get."""
+        stream (the web chat, the desk's voice) would otherwise never get.
+        `after`: the reply it follows, where that may not be what was last
+        said here (it was asked again, and the reply before stands)."""
         self._read(None)
+        if after is not None:
+            self._accumulated = after
         if self._segment is _SEGMENT_UNSET:
             self.feed(text)
         else:
@@ -1151,6 +1155,19 @@ SAY_SOMETHING = ("(A note from the system, not the person: you ended without ans
 CALL_UNREAD = ("(A note from the system, not the person: your last tool call could not be read, as its "
                "arguments were not valid JSON. Call the tool again with valid arguments, or answer from what "
                "you have above.)")
+# ...and to one whose call was cut at an answer's limit (ANSWER_MAX_TOKENS).
+CALL_CUT = ("(A note from the system, not the person: your last tool call ran past the longest an answer may be, so "
+            "it was cut short and not run. Call the tool again with less in it, or answer from what you have "
+            "above. Never put a part of a file in the place of a whole one: change a file that is there a piece "
+            "at a time, and if a new one is too long to write in one go, tell them so.)")
+# Said where the call he was asked for again was cut too: it may be that what
+# they want is longer than an answer may be, and that they can help.
+CUT_TWICE = ("What I was writing ran past the longest I can manage in one go, twice over, so I gave it up and used "
+             "none of it. Do ask me for less at a time.")
+# Said after a reply that reached that limit among its words.
+# He may not see that reply again, as it can be all his history holds, so
+# "go on" would mean nothing to him.
+RAN_ON = "I have run on quite long enough, so I stopped there. If a part is missing, do ask for it by name."
 
 
 def _said_nothing(final_state) -> bool:
@@ -1160,6 +1177,13 @@ def _said_nothing(final_state) -> bool:
     last = messages[-1] if messages else None
     return (isinstance(last, AIMessage) and not last.tool_calls
             and not mood_tags.strip_leading(_chunk_text(last))[1].strip())
+
+
+def _ran_on(final_state) -> bool:
+    """Whether the agent's run ended on a reply cut at an answer's limit."""
+    messages = (final_state or {}).get("messages") or []
+    last = messages[-1] if messages else None
+    return isinstance(last, AIMessage) and last.response_metadata.get("done_reason") == "length"
 
 
 def _without_the_silence(messages: list) -> list:
@@ -1439,7 +1463,8 @@ class _TurnFlags:
         # (gw2_tools.topics): whatever the reply says of it, no memory is
         # extracted from the turn.
         self.gw2_topic = False
-        # The turn hit its super-step bound: the reply is an apology.
+        # The turn hit its super-step bound, or an answer's limit: the reply
+        # ends on an apology, and may lack what it was asked for.
         self.bound_hit = False
         # The reply as Discord is to show it, with its times as `<t:...>`,
         # where what is kept has them in words; else None. A schedule's too,
@@ -2165,7 +2190,8 @@ def executor(state: EnhancedState, config: RunnableConfig):
             stream.close()
 
     # A tool call Ollama couldn't read (gpt-oss wrote arguments that weren't
-    # JSON, and Ollama answered 500): the model's slip, not a broken turn.
+    # JSON, and Ollama answered 500), or one that ran on until it was cut
+    # (CutToolCall): the model's slip, not a broken turn.
     unread = None
     try:
         run(inputs, agent_config)
@@ -2181,26 +2207,39 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # own input, never kept with the turn. Should that fail, a turn without
     # a word ends as it had (it did finish); one that broke, as it broke.
     stopped = cancel_event is not None and cancel_event.is_set()
-    if unread is not None and (interrupted or stopped or bound_hit):
+    # Stopped as he wrote that call, of which nothing shows until it is
+    # whole, so that nothing stopped him sooner: a turn like any other stopped.
+    if unread is not None and (interrupted or stopped):
+        interrupted, unread = True, None
+    if unread is not None and bound_hit:
         raise unread
-    asked_again = False
+    asked_again = cut_twice = False
     if not interrupted and not stopped and not bound_hit and (unread is not None or _said_nothing(final_state)):
         asked_again = True
-        METRICS.increment("agent.tool_call_unread" if unread is not None else "agent.empty_reply")
-        logger.warning("the model %s; asked once more", "wrote a tool call Ollama could not read"
-                       if unread is not None else "ended its turn without a word")
+        cut = isinstance(unread, CutToolCall)
+        METRICS.increment("agent.tool_call_cut" if cut else
+                          "agent.tool_call_unread" if unread is not None else "agent.empty_reply")
+        logger.warning("the model %s; asked once more", "ran on inside a tool call, which was cut and not run" if cut
+                       else "wrote a tool call Ollama could not read" if unread is not None
+                       else "ended its turn without a word")
         before = final_state
         so_far = (final_state or inputs)["messages"]
         try:
-            run({"messages": [*_without_the_silence(so_far), ("user", CALL_UNREAD if unread is not None
-                                                                else SAY_SOMETHING)]},
+            run({"messages": [*_without_the_silence(so_far), ("user", CALL_CUT if cut else CALL_UNREAD
+                                                                if unread is not None else SAY_SOMETHING)]},
                 {**agent_config, "recursion_limit": min(AGENT_RECURSION_LIMIT, ASKED_AGAIN_STEPS)})
         except Exception as e:
-            if unread is not None:
+            if cancel_event is not None and cancel_event.is_set() and is_unread_tool_call(e):
+                interrupted = True
+                final_state = before
+            elif isinstance(e, CutToolCall):
+                cut_twice = True            # what ran before it, a drawing say, is kept
+            elif unread is not None:
                 raise
-            METRICS.increment("agent.empty_reply_failed")
-            logger.warning("asking again failed (%s); the turn ends without a word", type(e).__name__)
-            final_state = before
+            else:
+                METRICS.increment("agent.empty_reply_failed")
+                logger.warning("asking again failed (%s); the turn ends without a word", type(e).__name__)
+                final_state = before
 
     # A turn about their own Guild Wars 2 account (gw2_tools.topics) that
     # ended on a reply, with no tool called: what it says of the account is
@@ -2382,12 +2421,17 @@ def executor(state: EnhancedState, config: RunnableConfig):
         # desk's done all read: never the tag, as the stream never showed it.
         if isinstance(resp, str):
             resp = mood_tags.strip_leading(resp)[1]
-    if bound_hit and not interrupted:
+    if (bound_hit or cut_twice) and not interrupted:
         turn_flags.bound_hit = True
-        METRICS.increment("agent.recursion_limit")
-        logger.warning("a turn hit the %d-super-step bound", AGENT_RECURSION_LIMIT)
-        stopped = ("I found myself going round in circles with my own tools, so I "
-                   "stopped. Do ask again, more narrowly if you can.")
+        if cut_twice:
+            METRICS.increment("agent.tool_call_cut_twice")
+            logger.warning("asked again, the model ran on inside a tool call again; the turn ends there")
+            stopped = CUT_TWICE
+        else:
+            METRICS.increment("agent.recursion_limit")
+            logger.warning("a turn hit the %d-super-step bound", AGENT_RECURSION_LIMIT)
+            stopped = ("I found myself going round in circles with my own tools, so I "
+                       "stopped. Do ask again, more narrowly if you can.")
         # The turn ends on a tool's output or a call for one, not an answer:
         # the reply is what the model last said, as the stream showed it
         # (its ends trimmed).
@@ -2396,6 +2440,11 @@ def executor(state: EnhancedState, config: RunnableConfig):
         # Streamed as well, or a spoken turn's voice stops on the last
         # preamble ("Let me try that again") and never says why.
         emitter.end_with(stopped)
+    elif not interrupted and isinstance(resp, str) and resp.strip() and _ran_on(final_state):
+        turn_flags.bound_hit = True
+        METRICS.increment("agent.ran_on")
+        emitter.end_with(RAN_ON, after=resp.rstrip())
+        resp = f"{resp.rstrip()}\n\n{RAN_ON}"
     # A reply cut short, by a stop or the bound, has no plan beneath it
     # (ask_stuff puts them there).
     if (interrupted or bound_hit) and turn_flags.gw2_beneath:

@@ -6,18 +6,18 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple, Union
 from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from langchain_core.stores import BaseStore
-from langchain_ollama import OllamaEmbeddings
 from typing_extensions import Literal
 
-from fritz_utils import CHROMA_DB_PATH, EMBEDDING_MODEL, refuse_stored_embedders
+from fritz_utils import CHROMA_DB_PATH, refuse_stored_embedders
+from ollama_recovery import embedder
 
 _embeddings = None
 
 
-def _get_embeddings() -> OllamaEmbeddings:
+def _get_embeddings():
     global _embeddings
     if _embeddings is None:
-        _embeddings = OllamaEmbeddings(model=EMBEDDING_MODEL)
+        _embeddings = embedder()
     return _embeddings
 
 

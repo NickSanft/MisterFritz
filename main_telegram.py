@@ -1,8 +1,14 @@
 """main_telegram.py — Telegram adapter for MisterFritz."""
 
+import os
+
+# Before anything loads numpy, whose OpenBLAS sets aside some 30 MB for each
+# of the PC's threads as it loads, 780 MB on one with 24, and he does no sums
+# large enough to share out. What reads his documents starts with it too.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
 import asyncio
 import logging
-import os
 import sys
 import tempfile
 

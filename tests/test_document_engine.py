@@ -381,7 +381,7 @@ class TestAFileThatWasntReadIsTriedAgain(unittest.TestCase):
         stubs = {
             "DOC_FOLDER": str(self.tmp / "input"), "INDEXED_FILES_PATH": str(self.manifest),
             "CHROMA_DB_PATH": str(self.tmp / "store"), "Chroma": MagicMock(return_value=self.store),
-            "OllamaEmbeddings": MagicMock(), "refuse_stored_embedders": MagicMock(), "Observer": MagicMock(),
+            "embedder": MagicMock(), "refuse_stored_embedders": MagicMock(), "Observer": MagicMock(),
             "ingestion_worker": lambda: None, "GLOBAL_VECTORSTORE": None, "_OBSERVER": None, "_WORKER_THREAD": None,
             "load_document_by_extension": self.load,
         }
@@ -391,8 +391,8 @@ class TestAFileThatWasntReadIsTriedAgain(unittest.TestCase):
             self.addCleanup(patcher.stop)
         # In this process, where the stubs are.
         patcher = patch.object(document_engine.concurrent.futures, "ProcessPoolExecutor",
-                               document_engine.concurrent.futures.ThreadPoolExecutor)
-        patcher.start()
+                               side_effect=document_engine.concurrent.futures.ThreadPoolExecutor)
+        self.readers = patcher.start()
         self.addCleanup(patcher.stop)
         self.unreadable = {"sums.xlsx": []}
 
@@ -413,6 +413,11 @@ class TestAFileThatWasntReadIsTriedAgain(unittest.TestCase):
     def added(self):
         return {os.path.basename(doc.metadata["source"])
                 for call in self.store.add_documents.call_args_list for doc in call.args[0]}
+
+    def test_a_few_are_read_at_once_however_many_there_are(self):
+        self.start(*(f"{n}.txt" for n in range(9)))
+        self.readers.assert_called_once_with(max_workers=document_engine.READERS_AT_ONCE)
+        self.assertIn(document_engine.READERS_AT_ONCE, range(1, 5))
 
     def test_one_that_failed_is_read_at_a_later_start(self):
         self.assertEqual(self.start("notes.txt", "sums.xlsx"), {"notes.txt"})

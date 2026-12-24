@@ -21,8 +21,7 @@ import concurrent.futures
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
 
-from langchain_ollama import OllamaEmbeddings
-from ollama_recovery import chat_model
+from ollama_recovery import chat_model, embedder
 from pydantic import BaseModel, Field
 from typing_extensions import TypedDict
 
@@ -42,7 +41,7 @@ from langchain_core.output_parsers import StrOutputParser
 from langgraph.graph import END, StateGraph, START
 
 from fritz_utils import CHROMA_DB_PATH, INDEXED_FILES_PATH, CHROMA_COLLECTION_NAME, DOC_FOLDER, FAST_OLLAMA_MODEL, \
-    THINKING_OLLAMA_MODEL, EMBEDDING_MODEL, refuse_stored_embedders, \
+    THINKING_OLLAMA_MODEL, refuse_stored_embedders, \
     DOC_MAX_FILE_MB
 from observability import init_logging, METRICS
 
@@ -55,6 +54,10 @@ if sys.platform == "win32":
 
 # Define supported file extensions
 SUPPORTED_EXTENSIONS = ('.docx', '.pdf', '.xlsx', '.csv', '.txt', '.md')
+
+# How many documents are read at once at his start, each in a Python of its own
+# that loads all this module does. It was one for each of the PC's threads.
+READERS_AT_ONCE = min(4, os.cpu_count() or 1)
 
 # --- GLOBAL VARS ---
 # Changed from GLOBAL_RETRIEVER to GLOBAL_VECTORSTORE to allow add/delete operations
@@ -412,7 +415,7 @@ def initialize_vectorstore():
     """
     global GLOBAL_VECTORSTORE, _OBSERVER, _WORKER_THREAD
 
-    embeddings = OllamaEmbeddings(model=EMBEDDING_MODEL)
+    embeddings = embedder()
 
     # Ensure directories exist
     if not os.path.exists(DOC_FOLDER):
@@ -486,7 +489,7 @@ def initialize_vectorstore():
         loaded = []
 
         # Optimization: Multiprocessing
-        with concurrent.futures.ProcessPoolExecutor() as executor:
+        with concurrent.futures.ProcessPoolExecutor(max_workers=READERS_AT_ONCE) as executor:
             future_to_file = {executor.submit(load_document_by_extension, fp): fp for fp in files_to_ingest}
 
             for i, future in enumerate(concurrent.futures.as_completed(future_to_file)):

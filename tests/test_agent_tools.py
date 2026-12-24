@@ -245,7 +245,7 @@ class TestMemoryExtractionSkipGuard(unittest.TestCase):
                 user_message="hi",
                 assistant_response="Hello there, how can I help you today?",
             )
-        mock_client.chat.assert_not_called()
+        mock_client.Client.return_value.chat.assert_not_called()
 
     def test_short_reply_skips_extraction(self):
         with patch("agent_tools._ollama_client") as mock_client:
@@ -254,7 +254,7 @@ class TestMemoryExtractionSkipGuard(unittest.TestCase):
                 user_message="What is the meaning of life, the universe, and everything?",
                 assistant_response="42.",
             )
-        mock_client.chat.assert_not_called()
+        mock_client.Client.return_value.chat.assert_not_called()
 
     def test_substantial_turn_still_calls_llm(self):
         with patch("agent_tools._ollama_client") as mock_client:
@@ -265,7 +265,7 @@ class TestMemoryExtractionSkipGuard(unittest.TestCase):
             # swallows it, and this test passes while proving only that chat()
             # was reached — never that the reply is parsed.
             mock_resp.message.content = '{"facts": []}'
-            mock_client.chat.return_value = mock_resp
+            mock_client.Client.return_value.chat.return_value = mock_resp
             agent_tools._extract_and_store_memories(
                 user_id="alice",
                 user_message="I work as a backend engineer at a fintech startup in Berlin.",
@@ -274,9 +274,9 @@ class TestMemoryExtractionSkipGuard(unittest.TestCase):
                     "Berlin is a fine city for the trade."
                 ),
             )
-        mock_client.chat.assert_called_once()
+        mock_client.Client.return_value.chat.assert_called_once()
         # Native structured output, not a "respond ONLY with JSON" instruction.
-        self.assertEqual(mock_client.chat.call_args.kwargs["format"],
+        self.assertEqual(mock_client.Client.return_value.chat.call_args.kwargs["format"],
                          agent_tools._EXTRACTION_SCHEMA)
 
 
@@ -294,7 +294,7 @@ class TestMemoryExtractionStructuredOutput(unittest.TestCase):
              patch.object(agent_tools, "add_memory") as add_memory:
             mock_resp = MagicMock()
             mock_resp.message.content = json.dumps({"facts": facts})
-            mock_client.chat.return_value = mock_resp
+            mock_client.Client.return_value.chat.return_value = mock_resp
             agent_tools._extract_and_store_memories(
                 user_id="alice",
                 user_message=self._LONG_USER,
@@ -326,7 +326,7 @@ class TestMemoryExtractionStructuredOutput(unittest.TestCase):
              patch.object(agent_tools, "add_memory") as add_memory:
             mock_resp = MagicMock()
             mock_resp.message.content = content
-            mock_client.chat.return_value = mock_resp
+            mock_client.Client.return_value.chat.return_value = mock_resp
             agent_tools._extract_and_store_memories(
                 user_id="alice",
                 user_message=self._LONG_USER,

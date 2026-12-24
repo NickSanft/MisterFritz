@@ -165,7 +165,9 @@ FAST_OLLAMA_MODEL = os.environ.get("FAST_OLLAMA_MODEL", "gemma4-fritz")
 EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "mxbai-embed-large")
 # Unset or blank, what he thinks with if that is a Gemma 4, else llava.
 VISION_MODEL = os.environ.get("VISION_MODEL", "").strip() or eyes_for(THINKING_OLLAMA_MODEL)
-# Hard cap on a single Ollama request. Prevents a hung model from wedging the bot.
+# The longest Ollama may be silent, in seconds, while he waits on a request.
+# Prevents a hung model from wedging the bot. An answer that comes as it is
+# written starts it anew at each piece; ANSWER_MAX_TOKENS ends one of those.
 OLLAMA_TIMEOUT: float = float(os.environ.get("OLLAMA_TIMEOUT", "120"))
 
 def parse_keep_alive(raw: str | None) -> str | int:
@@ -187,6 +189,15 @@ def parse_keep_alive(raw: str | None) -> str | int:
         return int(text)
     return text
 
+
+# The most one answer of a chat model may hold, in tokens (Ollama's
+# num_predict), its thinking and any tool call it writes included. Nothing
+# else ends a model that can't stop, short of a full context, minutes away.
+# Four of some 2,600 answers in the owner's logs did so, inside a tool call,
+# 13,150 to 15,961 tokens on a card at its usual speed, until OLLAMA_TIMEOUT.
+# The longest true one was of some 1,300, a page of code; with its thinking on,
+# which it no longer is, Gemma 4 wrote up to 8,235. 0 is no limit.
+ANSWER_MAX_TOKENS: int = int(os.environ.get("ANSWER_MAX_TOKENS", "4096"))
 
 # How long Ollama keeps a model resident in memory after the last request.
 # Conservative default matches Ollama's own ("5m"). Set to -1 to pin models

@@ -383,11 +383,11 @@ class TheBrainUsesIt(unittest.TestCase):
         with patch.object(agent_tools, "_ollama_client") as client, \
                 patch.object(ollama_recovery, "_client", return_value=FakeOllama()), \
                 self.assertLogs("ollama_recovery", "WARNING"):
-            client.chat.side_effect = [crash(), reply]
+            client.Client.return_value.chat.side_effect = [crash(), reply]
             agent_tools._extract_and_store_memories(
                 "web-owner", "I live in a small flat with a cold kitchen, as it happens.",
                 "Then your dough will want a longer rise; give it the warmest shelf you have.")
-        self.assertEqual(client.chat.call_count, 2)
+        self.assertEqual(client.Client.return_value.chat.call_count, 2)
 
     def test_memory_extraction_thinks_as_set(self):
         import agent_tools
@@ -398,12 +398,13 @@ class TheBrainUsesIt(unittest.TestCase):
             with self.subTest(set_to=set_to, fast=fast), patch.object(agent_tools, "_ollama_client") as client, \
                     patch.object(fritz_utils, "OLLAMA_THINK", set_to), \
                     patch.object(agent_tools, "FAST_OLLAMA_MODEL", fast):
-                client.chat.return_value = reply
+                chat = client.Client.return_value.chat
+                chat.return_value = reply
                 agent_tools._extract_and_store_memories(
                     "web-owner", "I live in a small flat with a cold kitchen, as it happens.",
                     "Then your dough will want a longer rise; give it the warmest shelf you have.")
-                self.assertEqual(client.chat.call_args.kwargs["model"], fast)
-                self.assertIs(client.chat.call_args.kwargs["think"], think)
+                self.assertEqual(chat.call_args.kwargs["model"], fast)
+                self.assertIs(chat.call_args.kwargs["think"], think)
 
     def test_image_analysis(self):
         import inspect
