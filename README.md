@@ -76,7 +76,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | `/gw2 achievements` | Your Guild Wars 2 achievements: one by name, and a collection's steps still to do; a category or group of the achievement panel; the nearest to done; or, with nothing given, your achievement points |
 | `/gw2 legendary` / `goal set` / `goal clear` | How far you are from a legendary, or a legendary armor set: what you hold toward it, what is still to make and to get, roughly its cost, and the collections on the way. `goal set` keeps one in mind, which `/gw2 legendary` with no name answers for |
 
-Direct messages or `@mentions` trigger the full agent with all tools. In a server, mentioning the role Discord gave him there does too, where that server lets you; `@everyone` and `@here` don't. Nothing he writes pings anyone, whoever it names, but a reminder, which mentions the person it is for ([Scheduling](#scheduling)).
+Direct messages or `@mentions` trigger the full agent with all tools. In a server Discord offers you two of him, himself and the role it gave him there: pick himself. Of a message that mentions only the role Discord doesn't show him the words, so he asks you to say it again to him. `@everyone` and `@here` don't call him. Nothing he writes pings anyone, whoever it names, but a reminder, which mentions the person it is for ([Scheduling](#scheduling)).
 Attach images, recordings, Discord voice messages or small text files, and he takes them in with what you type. Once he has [a voice](#voice-and-transcription), a voice message is answered in writing and then with one of his own. Of a text file he reads up to 100 KB, and as much of its beginning as he can keep in mind (24,000 characters, all the files of one message together). Ask about it in the message it comes with: by the next he may not have a long one before him. A sticker he knows by its name. What he can't open, or is over his limits (`DISCORD_FILE_MAX_MB`, `DISCORD_RECORDING_MAX_MIN`), he says, beneath his answer or instead of one.
 
 In a direct message you can forward him something: he reads it, its pictures and its recordings, as somebody else's words and not yours. What you write in Discord's Forward window is answered with it. On such a turn he has no tool that carries a message to anyone, none for your workspace, and doesn't look into your mail, files or diary, since a message can be written to steer him. Nothing of that turn goes into what he remembers of you, and the message isn't kept with the conversation, only his answer: a question about it in a later message needs it forwarded again.
@@ -233,8 +233,8 @@ OCR is skipped. `/voice` needs none: it speaks with
 **Configure the bot.** The fastest path is the interactive setup wizard, which
 finds Ollama, asks whether he thinks with Gemma 4 or `gpt-oss` and gets that
 ready with the models he always needs, has Discord check your bot's
-token and its *Message Content Intent*, takes you as the owner if the bot is
-yours, and writes a complete `.env` for you:
+token, takes you as the owner if the bot is yours, and writes a complete
+`.env` for you:
 
 ```bash
 python scripts/setup.py
@@ -269,8 +269,8 @@ python main_discord.py
 The admin panel, the web chat and the desktop companion are served before he
 logs in to Discord. While Discord can't be reached he keeps trying, every
 minute at the longest, and they work meanwhile; schedules start once he is
-logged in. A token Discord refuses ends him with exit status 3, and a *Message
-Content Intent* that is off with 4, each with a line saying what to change.
+logged in. A token Discord refuses ends him with exit status 3, and a line
+saying what to change.
 
 **Or run the web surfaces without Discord.** `main_local.py` serves the admin
 panel and the web chat (and, with `COMPANION_ENABLED`, the [desktop
@@ -1117,7 +1117,7 @@ Chroma keeps an embedding function inside the collection itself, and calls it on
 chromadb builds its own settings from the environment and from any `.env` in the working directory — the same `.env` you wrote for the bot. `CHROMA_API_IMPL` overrides `CHROMA_DB_PATH` completely: pointed at Chroma's HTTP client, with a host beside it, every memory the assistant holds goes to that server instead of the folder on disk, and `persist_directory` is simply ignored. This bot has no remote mode, so it refuses to start. Unset it — check `.env` as well as your shell. (It is also why the open chromadb CVEs don't apply to this bot: all four need the Chroma server, which nothing here starts.)
 
 **Bot not responding in Discord**
-Ensure "Message Content Intent" is enabled in the [Discord Developer Portal](https://discord.com/developers/applications) under your bot's settings.
+In a server he answers what mentions him, and nothing else: he is never sent the words of the rest. Mention himself rather than the role of the same name, of which Discord doesn't show him the words either. His role needs *View Channel* and *Send Messages* in that channel, and *Send Messages in Threads* for a thread or a forum post. In a direct message he answers everything. If the dot by his name is grey, he isn't connected, and his log says why. None of the *Privileged Gateway Intents* on his page in the [Discord Developer Portal](https://discord.com/developers/applications) is needed: *Message Content Intent* was, before, and can be turned off.
 
 **Someone added him to a server that isn't yours**
 While *Public Bot* is on, under *Bot* on his page in the [Discord Developer Portal](https://discord.com/developers/applications), anyone who has his id can add him to a server they manage, and use him there on your PC. His log says so at each start, setup and the desktop app's Settings › Discord do too, and `ROOT_USER` gets a private message naming any server he is added to while he is running. Turn it off, and only you can add him; if Discord refuses, set *Installation* › *Install Link* to *None* first. To have him out of the servers that aren't yours, put the ids of those that are in `DISCORD_ALLOWED_GUILDS` (his log lists them all with their ids at each start) and start him again.

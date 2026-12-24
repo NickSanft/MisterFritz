@@ -105,7 +105,7 @@ The first run grows from four steps to eight. It can be left and taken up again,
 3. **Discord.** Optional: *Skip* gives a Fritz on the desktop alone, whose recurring schedules don't run.
    - The steps in Discord's developer page, with a button that opens it.
    - One field for the token. *Check* asks Discord, then shows the bot's name and *You are \<owner\>?*, which sets `ROOT_USER` and links the desk to the same person, so his memory is one.
-   - *Message Content Intent* off: it says where to turn it on, and checks again.
+   - *Message Content Intent* off: it says where to turn it on, and checks again. (Until 2026-12-23: he no longer needs it, plan 23's R12.)
    - A button opens the invitation to add him to a server.
 4. **His settings.** Few, with working defaults: the time zone (Windows' own), where the weather is for (none until given: the code's own default is the owner's town, so setup always writes this one), units, and whether they play Guild Wars 2.
 5. **Guild Wars 2**, only if they said so. The brain starts here, and the key goes through the form that exists. ArenaNet's page for making a key is a button, with the permissions to tick listed.
@@ -157,7 +157,7 @@ Each is one commit or two, with the owner's review.
     - **Left to the later slices:** *Open his panel* (I5's rows), the offer to connect to a brain already on port 8001 (I4's first step), and the installer waiting for him at an upgrade (I6).
 - **I4. Setup: Ollama, models and Discord (L).** Steps 1 to 3, and the sealed secrets. *Checked live with a Discord token the owner pastes; Claude never enters one.*
   - *The desk's side, as built* (the pages come after it): `setup.rs` runs `setup_steps.py` with the pack's Python, `secrets.rs` seals the token, `env_file.rs` changes one line of his `.env` and leaves the rest.
-    - **Keeping a token needs *Message Content Intent* on**, as he can't connect without it.
+    - **Keeping a token needs *Message Content Intent* on**, as he can't connect without it. (Until 2026-12-23, as above.)
     - **What he learned at the desk before Discord comes along.** Linking the desk to the owner's account would have left it behind, so his next start runs `merge_identity.py` first, which copies his database and memories before it moves anything. Forgetting the token leaves the link, so nothing has to move back.
     - **His models' names are written once they are there**, so a download that is stopped leaves him what he had.
     - **An `OLLAMA_HOST` of `0.0.0.0`**, which many set so that other PCs can reach Ollama, can't be called by Windows: he is given `127.0.0.1` with the same port.

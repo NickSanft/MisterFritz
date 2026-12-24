@@ -12,7 +12,7 @@ import { waits } from "../waits";
 
 const NICK = "223456789012345678";
 const OTHER = "323456789012345678";
-const BOT: Bot = { bot: "Fritz", applicationId: "123456789012345678", owner: { id: NICK, name: "Nick" }, messageContent: true, public: false };
+const BOT: Bot = { bot: "Fritz", applicationId: "123456789012345678", owner: { id: NICK, name: "Nick" }, public: false };
 const NO: SetupStatus = { ...STATUS, token: "no", bot: null, owner: null };
 const YES: SetupStatus = { ...STATUS, token: "yes", bot: BOT, owner: NICK };
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -50,7 +50,7 @@ describe("the step his bot is made at", () => {
     await settle();
     expect(store.read).toHaveBeenCalledTimes(1);
     expect(store.check).not.toHaveBeenCalled();
-    expect(view.getByRole("list", { name: "What to do there" }).children).toHaveLength(3);
+    expect(view.getByRole("list", { name: "What to do there" }).children).toHaveLength(2);
     fireEvent.click(button("Open"));
     expect(store.open).toHaveBeenCalledWith("discordApplications");
     await settle();
@@ -135,21 +135,17 @@ describe("the step his bot is made at", () => {
     expect(view.queryByRole("button", { name: "Yes, that's me" })).toBeNull();
   });
 
-  it("won't keep a bot that can't connect, and checks it again with the same token", async () => {
-    const { store, button, paste, view } = mount();
-    await paste("a-token", { ...BOT, messageContent: false });
-    expect(view.getByRole("alert")).toHaveTextContent(/Message Content Intent is off.*Save Changes/);
-    expect(view.queryByRole("button", { name: "Yes, that's me" })).toBeNull();
-    expect(document.activeElement).toBe(button("Check again"));
+  it("says that it is asking, and is on the answer once it has one", async () => {
+    const { store, button, token, view } = mount();
     store.check.mockResolvedValueOnce({ bot: BOT });
-    fireEvent.click(button("Check again"));
-    // Still there, and the focus on it, while Discord is asked.
-    expect(document.activeElement).toBe(button("Check again"));
+    fireEvent.input(token(), { target: { value: "a-token" } });
+    button("Check").focus();
+    fireEvent.click(button("Check"));
+    expect(document.activeElement).toBe(button("Check"));
     expect(view.getByText("Asking Discord about it…")).toBeInTheDocument();
     await settle();
     expect(view.queryByText("Asking Discord about it…")).toBeNull();
-    expect(store.check.mock.calls).toEqual([["a-token"], ["a-token"]]);
-    expect(button("Yes, that's me")).toBeInTheDocument();
+    expect(document.activeElement).toBe(button("No"));
   });
 
   it("says why a token is no good, and forgets that with another", async () => {
@@ -220,11 +216,12 @@ describe("the step his bot is made at", () => {
 
   it("takes back what it said of a bot that Discord doesn't know any more", async () => {
     const { button, token, paste, view } = mount();
-    await paste("a-token", { ...BOT, messageContent: false });
-    fireEvent.click(button("Check again"));
+    await paste("a-token", BOT);
+    expect(button("Yes, that's me")).toBeInTheDocument();
+    fireEvent.click(button("Check"));
     await settle();
     expect(view.getByRole("alert")).toHaveTextContent("No.");
-    expect(view.queryByRole("button", { name: "Check again" })).toBeNull();
+    expect(view.queryByRole("button", { name: "Yes, that's me" })).toBeNull();
     expect(document.activeElement).toBe(token());
   });
 
@@ -323,7 +320,7 @@ describe("the step, once he has a bot", () => {
     expect(store.check).not.toHaveBeenCalled();
   });
 
-  it("says when Discord refuses it since, or won't let him in, and checks again", async () => {
+  it("says when Discord refuses it since, and checks again", async () => {
     const { store, setStatus, button, view } = mount({ ...YES, bot: null });
     await settle();
     expect(view.getByRole("alert")).toHaveTextContent("No.");
@@ -337,20 +334,26 @@ describe("the step, once he has a bot", () => {
     fireEvent.click(button("Keep his bot"));
     await settle();
     store.check.mockClear();
-    setStatus({ ...YES, bot: { ...BOT, messageContent: false } });
+    // Refused again: it stays, and so does the focus.
+    button("Check again").focus();
     fireEvent.click(button("Check again"));
     await settle();
     expect(store.check).toHaveBeenCalledTimes(1);
+    expect(view.getByRole("alert")).toHaveTextContent("No.");
+    expect(document.activeElement).toBe(button("Check again"));
+    // And once more, his bot known by now: it isn't lost with the button.
     setStatus(YES);
+    fireEvent.click(button("Check again"));
+    await settle();
+    expect(view.getByRole("alert")).toHaveTextContent("No.");
+    expect(button("Check again")).toBeInTheDocument();
+    expect(document.activeElement).toBe(button("Invite him"));
     store.check.mockResolvedValueOnce({ bot: BOT });
     fireEvent.click(button("Check again"));
     await settle();
     expect(view.queryByRole("alert")).toBeNull();
     expect(view.queryByRole("button", { name: "Check again" })).toBeNull();
     expect(document.activeElement).toBe(button("Invite him"));
-    setStatus({ ...YES, bot: { ...BOT, messageContent: false } });
-    expect(view.getByRole("alert")).toHaveTextContent(/Message Content Intent is off/);
-    expect(button("Check again")).toBeInTheDocument();
   });
 
   it("says that anyone can add him while his bot is public, and stops once it isn't", async () => {
@@ -373,10 +376,6 @@ describe("the step, once he has a bot", () => {
     await settle();
     expect(row()).toBeNull();
     expect(document.activeElement).toBe(button("Invite him"));
-    // What keeps him off Discord is said first, and by itself.
-    setStatus({ ...YES, bot: { ...BOT, public: true, messageContent: false } });
-    expect(row()).toBeNull();
-    expect(view.getAllByRole("button", { name: "Check again" })).toHaveLength(1);
   });
 
   it("gives way to what Discord says when it is asked again", async () => {

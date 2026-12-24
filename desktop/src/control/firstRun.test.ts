@@ -98,7 +98,6 @@ describe("the first run's steps, when Fritz runs his brain", () => {
     expect(said({ mind: "large" }, true)[0]).toEqual({ text: "He has his models, and more are coming.", tone: "ok" });
     expect(said({ token: "yes" })[1]).toEqual({ text: "He has a bot on Discord.", tone: "ok" });
     expect(said({ token: "yes", bot: DONE.bot })[1]).toEqual({ text: `His bot on Discord is ${DONE.bot!.bot}.`, tone: "ok" });
-    expect(said({ token: "yes", bot: { ...DONE.bot!, messageContent: false } })[1]).toEqual({ text: expect.stringMatching(/can't connect/), tone: "warn", step: "discord" });
     expect(said({ token: "unreadable" })[1]).toEqual({ text: expect.stringMatching(/pasted again/), tone: "warn", step: "discord" });
   });
 });

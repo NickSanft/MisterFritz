@@ -213,15 +213,9 @@ class TestHowItEnds(LoginCase):
             self.assertEqual(self.run_discord(), main_discord.EXIT_TOKEN_REFUSED)
         self.assertIn("Discord refused DISCORD_BOT_TOKEN", said.output[0])
 
-    def test_the_intent_being_off_is_said(self):
-        self.client.connect.side_effect = discord.PrivilegedIntentsRequired(None)
-        with _discord_on(self.port), self.assertLogs("main_discord", "ERROR") as said:
-            self.assertEqual(self.run_discord(), main_discord.EXIT_INTENT_OFF)
-        self.assertIn("Message Content Intent is off", said.output[0])
-
-    def test_the_statuses_are_told_apart(self):
+    def test_the_status_is_told_apart(self):
         """1 is any crash, and 2 is Python's own for a command it can't read."""
-        self.assertEqual(len({0, 1, 2, main_discord.EXIT_TOKEN_REFUSED, main_discord.EXIT_INTENT_OFF}), 5)
+        self.assertNotIn(main_discord.EXIT_TOKEN_REFUSED, (0, 1, 2))
 
     def test_ctrl_c_is_an_ordinary_end(self):
         self.client.connect.side_effect = KeyboardInterrupt

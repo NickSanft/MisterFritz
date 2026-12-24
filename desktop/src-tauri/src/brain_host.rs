@@ -113,10 +113,9 @@ enum Do {
     Kill,
 }
 
-/// main_discord.py's own exit statuses: a setting to change, which starting
+/// main_discord.py's own exit status: a setting to change, which starting
 /// him again can't mend.
 const EXIT_TOKEN_REFUSED: i32 = 3;
-const EXIT_INTENT_OFF: i32 = 4;
 
 const NEVER_ANSWERED: &str = "It started, but never answered.";
 
@@ -124,7 +123,6 @@ const NEVER_ANSWERED: &str = "It started, but never answered.";
 fn ended(status: Option<i32>) -> (String, bool) {
     match status {
         Some(EXIT_TOKEN_REFUSED) => ("Discord refused his bot's token.".to_owned(), false),
-        Some(EXIT_INTENT_OFF) => ("Discord says his bot's Message Content Intent is off.".to_owned(), false),
         Some(n) => (format!("It stopped by itself (status {n})."), true),
         None => ("It stopped by itself.".to_owned(), true),
     }
@@ -1423,24 +1421,16 @@ mod tests {
         assert_eq!(t.m.state, State::Starting { until: None }, "one that was ended stays so");
     }
 
-    /// Discord's refusals are a setting to change (main_discord.py's own
-    /// exit statuses): starting him again can't mend them.
+    /// Discord's refusal of his token is a setting to change (main_discord.py's
+    /// own exit status): starting him again can't mend it.
     #[test]
     fn a_refusal_of_discords_isnt_tried_again() {
-        for (status, says) in [
-            (EXIT_TOKEN_REFUSED, "Discord refused his bot's token."),
-            (EXIT_INTENT_OFF, "Discord says his bot's Message Content Intent is off."),
-        ] {
-            let mut t = Told::up();
-            t.on(Event::Exited(Some(status)));
-            assert_eq!(t.m.state, State::Failed);
-            assert_eq!(t.m.why.as_deref(), Some(says));
-        }
+        let mut t = Told::up();
+        t.on(Event::Exited(Some(EXIT_TOKEN_REFUSED)));
+        assert_eq!(t.m.state, State::Failed);
+        assert_eq!(t.m.why.as_deref(), Some("Discord refused his bot's token."));
         let main = include_str!("../../../main_discord.py");
-        for said in ["EXIT_TOKEN_REFUSED = 3", "EXIT_INTENT_OFF = 4"] {
-            assert!(main.lines().any(|l| l == said), "{said}");
-        }
-        assert_eq!((EXIT_TOKEN_REFUSED, EXIT_INTENT_OFF), (3, 4));
+        assert!(main.lines().any(|l| l == format!("EXIT_TOKEN_REFUSED = {EXIT_TOKEN_REFUSED}")));
     }
 
     #[test]

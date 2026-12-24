@@ -332,19 +332,21 @@ async def _refuse_pasted_key(ctx, held: str | None = None) -> None:
     await ctx.channel.send(with_gw2_pointer(reply))
 
 
-command_prefix = "$"
-
-
 def make_client() -> commands.Bot:
     """The bot, with what holds for all he says and every command he has
     (plan 23, D2)."""
     return commands.Bot(
-        command_prefix=command_prefix,
+        # He has no prefix commands. The library wants a prefix all the same,
+        # and warns of one that would need the words of every message.
+        command_prefix=commands.when_mentioned,
         # The events he uses, and no others. One that is missing fails without
         # a word, so a feature that needs another adds it here, and to
-        # tests/test_discord_client.py, which says what each is for.
-        intents=discord.Intents(guilds=True, guild_messages=True, dm_messages=True, message_content=True,
-                                voice_states=True),
+        # tests/test_discord_client.py, which says what each is for. None of
+        # them is privileged. Without message_content Discord sends him the
+        # words of a DM and of what mentions him in a server, and of nothing
+        # else said there, not even of what mentions his role alone (NAME_ME):
+        # nothing here may count on those.
+        intents=discord.Intents(guilds=True, guild_messages=True, dm_messages=True, voice_states=True),
         # He looks nothing up in the last thousand messages of every channel
         # he can read, so they aren't kept in memory.
         max_messages=None,
@@ -583,19 +585,26 @@ def make_streaming_callback(handler, loop, min_interval=None):
     return streaming_callback
 
 
+# To somebody who mentioned his role alone: of that Discord tells him, but not
+# what it says nor what came with it (tried 2026-12-23; its docs don't say).
+NAME_ME = "Discord keeps your words from me, sir, when it is my role you mention. Do say it again to {him}."
+
+
+def _named(ctx) -> bool:
+    """Whether a message mentions him by his own name."""
+    return any(user.id == client.user.id for user in ctx.mentions)
+
+
 def _addressed(ctx) -> bool:
     """Whether a message in a server is to him: it mentions him (a reply that
     pings him does), or the role Discord gave him there, which it offers
     beside his name. Not discord.py's mentioned_in, which says so of every
     @everyone and @here as well: each announcement was then a turn, and its
     author in the identity roster."""
-    if any(user.id == client.user.id for user in ctx.mentions):
+    if _named(ctx):
         return True
     his = ctx.guild.self_role if ctx.guild is not None else None
-    # Its words as well: whether Discord counts it as mentioned, for someone
-    # who may not ping that role, its docs don't say.
-    return his is not None and (any(role.id == his.id for role in ctx.role_mentions)
-                                or his.id in ctx.raw_role_mentions)
+    return his is not None and any(role.id == his.id for role in ctx.role_mentions)
 
 
 @contextlib.asynccontextmanager
@@ -661,27 +670,10 @@ async def on_message(ctx):
         # Discord's own line, from whoever it is about: a message pinned, a
         # poll ended. Nobody said anything to him.
         return
-    if ctx.content.startswith(command_prefix):
-        # Only when it really is one. process_commands swallowed anything
-        # starting with "$" — and this bot registers no prefix commands at
-        # all, so `$20 plus tip` was dispatched to nothing, logged as
-        # CommandNotFound, and dropped. As a reply to a relayed DM that meant
-        # the answer was never carried, never given to the agent, and never
-        # mentioned to anyone: the one path where someone could be left
-        # believing they had answered.
-        invoked = ctx.content[len(command_prefix):].split(" ", 1)[0]
-        if client.get_command(invoked):
-            if secret_shaped(ctx.content):
-                # Before any command runs: one could say its text back.
-                await _refuse_pasted_key(ctx)
-                return
-            await client.process_commands(ctx)
-            return
 
     # A reply to a message Fritz carried for someone goes back to them, and
     # never becomes a conversation turn. This sits where it does deliberately:
-    # AFTER the self-check, so Fritz's own relay DM cannot route itself, and
-    # after the $ prefix check, so a command in a DM stays a command — but
+    # AFTER the self-check, so Fritz's own relay DM cannot route itself, but
     # BEFORE the guard below, which is the collision. Because the DM case
     # short-circuits that guard, every DM otherwise falls through to a full
     # agent turn, and that turn binds the file tools whenever the user has a
@@ -697,6 +689,10 @@ async def on_message(ctx):
             METRICS.increment("relay.replies_routed")
             return
     elif not _addressed(ctx):
+        return
+    elif not ctx.content and not _named(ctx):
+        # By his role, whose mention would be among the words, had he any.
+        await channel.send(NAME_ME.format(him=client.user.mention))
         return
 
     # Recorded AFTER the early returns, not before. Above the self-check this
@@ -872,10 +868,9 @@ async def speech_to_text(file_path: str) -> str | None:
     return await run_blocking(_whisper_transcribe, file_path)
 
 
-# Exit statuses of their own, so that whatever started him can tell a setting
+# An exit status of its own, so that whatever started him can tell a setting
 # that must be changed from a crash worth trying again.
 EXIT_TOKEN_REFUSED = 3
-EXIT_INTENT_OFF = 4
 
 # The waits between tries to log in while Discord can't be reached: doubled
 # from the first to the longest.
@@ -998,10 +993,6 @@ def run_discord(token: str, stop: _Stop) -> int:
         logger.error("Discord refused DISCORD_BOT_TOKEN. Copy it again from your application's Bot page in the "
                      "Developer Portal (Reset Token makes a new one), and start him again.")
         return EXIT_TOKEN_REFUSED
-    except discord.PrivilegedIntentsRequired:
-        logger.error("Discord refused the connection: the bot's Message Content Intent is off. Turn it on on your "
-                     "application's Bot page in the Developer Portal, and start him again.")
-        return EXIT_INTENT_OFF
     return 0
 
 

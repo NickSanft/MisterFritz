@@ -93,27 +93,12 @@ class TestAPlainDmStillReachesTheAgent(OnMessageTestCase):
         ctx.channel.send.assert_awaited()               # the thinking placeholder
         main_discord.identity_store.record.assert_called_once()
 
-    async def test_a_dm_that_merely_starts_with_the_prefix_reaches_ask_stuff(self):
-        """process_commands swallowed anything starting with "$", and this bot
-        has no prefix commands at all, so "$20 plus tip" went nowhere."""
+    async def test_a_dm_that_starts_with_a_dollar_reaches_ask_stuff(self):
+        """ "$" was his prefix, though he has no prefix commands at all, and
+        "$20 plus tip" went nowhere."""
         ctx = _dm("$20 plus tip")
         await main_discord.on_message(ctx)
         self.assertTrue(self.reached_the_agent(), "a $-leading DM was swallowed")
-
-    async def test_a_real_prefix_command_still_runs(self):
-        """A command in a DM stays a command — the reason the hook sits below
-        this check at all."""
-        @main_discord.client.command(name="ping")
-        async def _ping(context):       # pragma: no cover - dispatched by discord.py
-            pass
-        dispatch = AsyncMock()
-        try:
-            with patch.object(main_discord.client, "process_commands", dispatch):
-                await main_discord.on_message(_dm("$ping and more"))
-        finally:
-            main_discord.client.remove_command("ping")
-        dispatch.assert_awaited_once()
-        self.assertFalse(self.reached_the_agent(), "a command reached the agent too")
 
     async def test_a_dm_that_is_not_a_relay_reply_reaches_ask_stuff(self):
         """The router says False for anything it does not recognise."""
@@ -172,7 +157,6 @@ class TestTheHookSitsWhereItMust(unittest.TestCase):
     def test_the_router_runs_after_the_early_returns_and_before_everything_else(self):
         body = self.body()
         self_guard = body.index("ctx.author == client.user")
-        prefix_guard = body.index("ctx.content.startswith(command_prefix)")
         hook = body.index("relay_router.try_route_reply")
         mention_guard = body.index("not _addressed(ctx)")
         record = body.index("identity_store.record(")
@@ -180,10 +164,8 @@ class TestTheHookSitsWhereItMust(unittest.TestCase):
         placeholder = body.index("thinking...")
         agent = body.index("ask_stuff")
 
-        # After: Fritz's own relay DM must not route itself, and a $command in
-        # a DM stays a command.
+        # After: Fritz's own relay DM must not route itself.
         self.assertGreater(hook, self_guard, "the router runs before the self-check")
-        self.assertGreater(hook, prefix_guard, "the router runs before the $ prefix check")
         # Before: that guard is the collision this hook exists to resolve, and
         # everything below it belongs to a conversation turn that is not one.
         for later, what in ((mention_guard, "the mention guard"),
@@ -697,13 +679,10 @@ class TestTheAgentNeverSeesARoutedReply(ReplyTestCase):
         record.assert_not_called()
         self.assertEqual(self.carried().description, "meet me at the old mill")
 
-    async def test_a_reply_that_starts_with_the_prefix_is_still_carried(self):
+    async def test_a_reply_that_starts_with_a_dollar_is_still_carried(self):
         """The one path that left someone believing they had answered."""
         dm = await self.relayed()
         ctx = self.reply_to(dm, "$20 plus tip")
-        # The real client for the prefix lookup (it registers no prefix
-        # commands), the stand-in for create_dm.
-        self.client.get_command = main_discord.client.get_command
         with patch.object(main_discord, "run_blocking", AsyncMock()), \
              patch.object(main_discord, "client", self.client):
             await main_discord.on_message(ctx)

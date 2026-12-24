@@ -686,6 +686,27 @@ to someone else (R25). If all behave, drop it, switch the prefix to
 `when_mentioned`, and remove the setup step, error and exit code. It rules out
 mention-free threads (R35).
 
+> **Built 2026-12-23** (`main_discord.make_client`, `_named`, `NAME_ME`). The
+> live check: a second connection with the intent off, beside his own, that
+> noted only how long the owner's messages were and what came with them.
+> - **The words came**, and the picture or the recording with them, of all that
+>   mentions him in a server (a voice message in reply to him mentions him by
+>   its ping), and of everything in a DM: words, a reply, a forward with what it
+>   holds, a voice message.
+> - **They didn't** of a message that mentions his *role* alone: Discord lists
+>   the role as mentioned, and sends the message empty. So he asks to be named.
+>   He isn't noted in the identity roster as spoken to, as nothing reached him.
+> - **They didn't**, as they shouldn't, of what mentions nobody.
+> - **For R25:** what is replied to came with its words when it was his. A reply
+>   to somebody else's that didn't mention him brought neither. One that does
+>   mention him wasn't among what was sent: whether it brings the other's words
+>   is still R25's to try.
+> - **Not tried:** a relay reply, and *Block this sender*, which need a second
+>   person. The first is a DM in reply to him, as tried; the second is an
+>   interaction, which no intent touches.
+> - The `$` prefix, the setup step in both setups, exit status 4 and the
+>   `message_content` the step answered with are gone.
+
 **R28 ◐ Or: let the installer switch the intent on itself** (S; the fallback,
 only if R12's live check fails). `PATCH /applications/@me` with the bot token
 may change the three limited intent flags, and apps under 10,000 users need no
@@ -1033,10 +1054,10 @@ twelfth added an item.
 3. **Message Content intent.** **Answer: the default,** dropped if the live check
    passes. So nothing here may count on reading messages that aren't addressed
    to him: R35 is out, R25 is narrower, and R28 is only the fallback. Leave the
-   intent on in the portal until R12 ships.
+   intent on in the portal until R12 ships. *It passed on 2026-12-23.*
 4. **Who summons him.** **Answer: the default.** `@everyone` and `@here` never do;
    his own role does. With answer 3, a role mention may arrive without its text,
-   so R12's check now looks.
+   so R12's check now looks. *It does: he asks to be named.*
 5. **Reminder pings.** **Answer: the default.** A one-off reminder pings its
    owner; a recurring one doesn't, unless its own switch is on.
 6. **Other people's words.** **Answer: the default:** quoted, labelled, without the
@@ -1174,9 +1195,10 @@ ways:
 - **70.** Nothing he writes on Discord pings anyone unless that send names who.
   Three do: a one-off reminder and a slow answer, to the person who asked, and a
   recurring schedule whose own switch is on.
-- **71.** On Discord he is summoned by a DM, his name or his role, never by
-  `@everyone` or `@here`. Once R12's check passes he asks for no privileged
-  intent, so no feature may count on messages that aren't addressed to him.
+- **71.** On Discord he is summoned by a DM or his name, never by `@everyone` or
+  `@here`; to his role, whose message Discord sends him empty, he answers that
+  he must be named. He asks for no privileged intent, so no feature may count on
+  messages that aren't addressed to him.
 - **72.** Someone else's words in a turn are quoted and labelled. That turn has no
   relay, file or Google tools, and no memory is made from it.
 - **73.** He is his owner's to add: not a public bot, no user install, and every

@@ -135,8 +135,7 @@ def _failed(why: str) -> Exception:
 
 
 OWNER = {"id": "42", "name": "Some One"}
-BOT = {"bot": "fritz", "application_id": "7", "owner": OWNER, "message_content": True}
-INTENT_OFF = {**BOT, "message_content": False}
+BOT = {"bot": "fritz", "application_id": "7", "owner": OWNER}
 
 
 class WizardCase(unittest.TestCase):
@@ -186,25 +185,11 @@ class TestTheDiscordBot(WizardCase):
                          ("b", BOT))
         self.assertFalse(self.confirm.call_args.kwargs["default"])
 
-    def test_the_intent_is_waited_for(self):
-        answers = [INTENT_OFF, INTENT_OFF, _failed("no_discord"), BOT]
-        self.gather(None, answers, prompts=["new"], confirms=[True, True, True])
-        self.assertEqual([c.args for c in self.discord.call_args_list], [("new",)] * 4)
-
     def test_a_bot_anyone_can_add_is_said_so(self):
         self.gather(None, [{**BOT, "public": True}], prompts=["new"])
         self.assertIn("Public Bot", self.warn.call_args.args[0])
         self.gather(None, [{**BOT, "public": False}], prompts=["new"])
         self.warn.assert_not_called()
-
-    def test_a_token_reset_while_they_turn_it_on_is_asked_for_again(self):
-        """Both are on the same page, and the dead one was kept."""
-        self.assertEqual(self.gather(None, [INTENT_OFF, _failed("refused"), BOT], confirms=[True], prompts=["a", "b"]),
-                         ("b", BOT))
-
-    def test_or_left_off_with_a_warning(self):
-        self.assertEqual(self.gather(None, [INTENT_OFF], prompts=["new"], confirms=[False])[0], "new")
-        self.assertIn("won't connect", self.warn.call_args.args[0])
 
 
 class TestTheOwner(WizardCase):

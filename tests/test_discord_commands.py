@@ -865,7 +865,6 @@ class TestAVoiceNoteThatCouldNotBeReadSaysSo(unittest.IsolatedAsyncioTestCase):
         is None outside a live gateway connection."""
         client = MagicMock()
         client.user = MagicMock(id=1)
-        client.get_command = MagicMock(return_value=None)
         return client
 
     async def _on_message(self, ctx, heard):
@@ -1158,21 +1157,6 @@ class TestAGuildMessageHoldingAKey(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(said.endswith(main_discord.KEY_MESSAGE_KEPT))
                 self.assertEqual([r.getMessage() for r in logs.records],
                                  [f"Could not delete a message holding a GW2 key: {type(failure).__name__}"])
-
-    async def test_a_dollar_command_holding_a_key_never_runs(self):
-        ctx = self._message(f"$ping {self.KEY}")
-        client = TestAVoiceNoteThatCouldNotBeReadSaysSo._client()
-        client.get_command = MagicMock(return_value=object())
-        client.process_commands = AsyncMock()
-        with patch.object(main_discord, "client", client), \
-                patch.object(main_discord.identity_store, "record", MagicMock()):
-            await main_discord.on_message(ctx)
-        client.process_commands.assert_not_awaited()
-        self.assertTrue(ctx.channel.send.await_args.args[0].startswith(main_discord.PASTED_KEY_REPLY))
-        ctx = self._message("$ping")
-        with patch.object(main_discord, "client", client):
-            await main_discord.on_message(ctx)
-        client.process_commands.assert_awaited_once_with(ctx)
 
     def test_no_help_command_to_say_a_key_back(self):
         self.assertIsNone(main_discord.client.help_command)

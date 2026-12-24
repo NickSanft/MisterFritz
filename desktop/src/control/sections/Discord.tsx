@@ -14,13 +14,12 @@ import { Act, Confirm, createRefusals, Row } from "../layout";
 import { Secret } from "../Secret";
 import type { Bot, Failed } from "../setup";
 import type { SetupStore } from "../setupStore";
-import { INTENT_OFF, isDiscordId, learnedLine, ownerLine } from "../setupView";
+import { isDiscordId, learnedLine, ownerLine } from "../setupView";
 import { HowHeStands, type BrainProps } from "./Brain";
 
 const STEPS = [
   "Press New Application, and give it the name he should have there.",
-  "Under Bot, turn on Message Content Intent, and save.",
-  "There too, press Reset Token, and copy what it shows.",
+  "Under Bot, press Reset Token, and copy what it shows.",
 ];
 
 export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.Element {
@@ -73,7 +72,6 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
   const question = () => {
     const b = bot();
     if (!b) return "";
-    if (!b.messageContent) return `${b.bot} can't connect yet`;
     if (sure()) return `Are you ${id().trim()}?`;
     return b.owner && !notThem() ? `${b.bot} is ${b.owner.name}'s. Is that you?` : "Your number on Discord";
   };
@@ -228,13 +226,6 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
               {(b) => (
                 <div class="panel">
                   <Switch>
-                    <Match when={!b().messageContent}>
-                      <Row title={question()} alert={INTENT_OFF}>
-                        <Act class="btn btn-primary" aria-busy={busy() || undefined} onClick={() => void check()}>
-                          Check again
-                        </Act>
-                      </Row>
-                    </Match>
                     <Match when={b().owner && !notThem()}>
                       <Row
                         title={question()}
@@ -334,7 +325,7 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
           </Act>
         </Row>
         {/* Once nothing worse is said of his bot. */}
-        <Show when={his()?.messageContent && his()!.public && !failed()}>
+        <Show when={his()?.public && !failed()}>
           <Row
             title="Anyone can add him to a server"
             desc="And use him there, on this PC. To keep that to yourself, turn off Public Bot on Discord's page: it's under Bot. You can still add him."
@@ -362,15 +353,16 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
               ? "Asking Discord which…"
               : "Its token is sealed on this PC."
           }
-          alert={failed()?.say ?? (his() && !his()!.messageContent ? INTENT_OFF : null)}
+          alert={failed()?.say ?? null}
         >
           <div class="row-line">
-            <Show when={failed() || !his()?.messageContent}>
+            <Show when={failed() || !his()}>
               <Act
                 class="btn btn-secondary"
                 aria-busy={busy() || undefined}
-                // All well, it goes, and takes the focus with it.
-                onClick={() => void ask().then(() => his()?.messageContent && on(kept))}
+                // Once his bot is known it goes while Discord is asked, and
+                // takes the focus with it.
+                onClick={() => void ask().then(() => his() && on(kept))}
               >
                 Check again
               </Act>

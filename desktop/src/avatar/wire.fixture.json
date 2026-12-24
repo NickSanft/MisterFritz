@@ -1278,7 +1278,6 @@
           "id": "223456789012345678",
           "name": "Nick"
         },
-        "messageContent": true,
         "public": false
       },
       "owner": "223456789012345678",
@@ -1336,7 +1335,6 @@
         "id": "223456789012345678",
         "name": "Nick"
       },
-      "messageContent": true,
       "public": false
     }
   },

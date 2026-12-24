@@ -15,8 +15,7 @@ What it does:
   2. Checks Ollama is reachable; prints install instructions if not.
   3. Asks what he thinks with, Gemma 4 or gpt-oss, and gets that ready
      with his memory's model and his eyes (skips ones that are already).
-  4. Prompts for a Discord bot token, has Discord check it, and checks that
-     the bot's Message Content Intent is on.
+  4. Prompts for a Discord bot token, and has Discord check it.
   5. Asks whether the bot's owner is you, or for your Discord user ID.
   6. Writes a complete .env file (backing up any existing one).
 
@@ -233,32 +232,12 @@ def ensure_models(host: str, models: list[dict]) -> None:
 
 # ── Step 4: the Discord bot ──────────────────────────────────────────────────
 
-def _see_to_the_intent(token: str, bot: dict) -> None:
-    """Message Content Intent, the setting most often missed: without it
-    Discord refuses his connection. A token refused meanwhile is the caller's:
-    Reset Token is on the same page, and the old one is dead once it is
-    pressed."""
-    while not bot["message_content"]:
-        warn("The bot's Message Content Intent is off, and Discord refuses him without it.")
-        print("  On the bot's page: Bot > Privileged Gateway Intents > Message Content Intent, then Save.")
-        if not confirm("Turned on? Check again", default=True):
-            warn("Left off. He won't connect to Discord until it is on.")
-            return
-        try:
-            bot = setup_steps.discord(token)
-        except setup_steps.Failed as e:
-            if e.why != "no_discord":
-                raise
-            err(e.say)
-    success("Its Message Content Intent is on")
-
-
 def gather_discord(existing: str | None) -> tuple[str, dict | None]:
     """The bot's token, and what Discord says of the bot: None for a token
     kept without Discord having been reached."""
     section("Discord bot token")
     print("  Create a bot at https://discord.com/developers/applications")
-    print("  Bot → Reset Token → copy. Turn 'Message Content Intent' on there too.")
+    print("  Bot → Reset Token → copy.")
     print()
 
     token = None
@@ -270,7 +249,6 @@ def gather_discord(existing: str | None) -> tuple[str, dict | None]:
         try:
             bot = setup_steps.discord(token)
             success(f"The token is good: the bot is {bot['bot']}")
-            _see_to_the_intent(token, bot)
             if bot.get("public"):
                 warn("Anyone can add this bot to a server of theirs, and use him there: its Public Bot is on.")
                 print("  To keep that to yourself, turn it off on the bot's page: Bot > Public Bot, then Save.")

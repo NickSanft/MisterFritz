@@ -110,10 +110,6 @@ export function fetchRow(status: SetupStatus, models: SetupModels, ollama: Setup
  * setup::is_discord_id. */
 export const isDiscordId = (id: string): boolean => /^[0-9]{15,20}$/.test(id);
 
-/** What to do about a bot that may not read what is written to it. */
-export const INTENT_OFF =
-  "Its Message Content Intent is off, and Discord won't let him in without it. On its page: Bot, then Message Content Intent, then Save Changes.";
-
 /** What becomes of all he learned at this desk once the account `id` is his
  * owner's, as `before` was: it goes along the first time, and only then. */
 export function learnedLine(before: string | null, id: string): string {

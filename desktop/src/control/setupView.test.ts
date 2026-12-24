@@ -150,7 +150,7 @@ describe("what setup says of this PC", () => {
   });
 
   it("says who his owner is there", () => {
-    const bot = { bot: "Fritz", applicationId: "1", owner: { id: "223456789012345678", name: "Nick" }, messageContent: true, public: false };
+    const bot = { bot: "Fritz", applicationId: "1", owner: { id: "223456789012345678", name: "Nick" }, public: false };
     expect(ownerLine("223456789012345678", bot)).toMatch(/^Nick\. He knows you/);
     expect(ownerLine("323456789012345678", bot)).toMatch(/^The account 323456789012345678\. He knows you/);
     expect(ownerLine("323456789012345678", null)).toMatch(/^The account 323456789012345678\./);

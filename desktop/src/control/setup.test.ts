@@ -83,7 +83,7 @@ describe("setting him up, by the shell's contract", () => {
     for (const bad of [{ version: 1, models: [] }, { version: "1", models: [{ name: "a", ready: "yes", download: 0 }] }, { version: "1" }]) {
       expect(parseSetupOllama(bad)).toBeNull();
     }
-    for (const more of [{ messageContent: "on" }, { owner: "Nick" }, { owner: { id: 1, name: "Nick" } }, { applicationId: 1 }]) {
+    for (const more of [{ public: "on" }, { owner: "Nick" }, { owner: { id: 1, name: "Nick" } }, { applicationId: 1 }]) {
       expect(parseBot({ ...samples.bot, ...more }), JSON.stringify(more)).toBeNull();
     }
   });

@@ -95,11 +95,11 @@ class TestNobodyIsPinged(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(adapter.execute_webhook.await_args.kwargs["payload"]["allowed_mentions"], NOBODY)
 
 
-def _message(*mentions, roles=(), written=(), guild=True, everyone=False):
+def _message(*mentions, roles=(), guild=True, everyone=False):
     his = types.SimpleNamespace(id=HIS_ROLE)
     return types.SimpleNamespace(
         mentions=[types.SimpleNamespace(id=i) for i in mentions], mention_everyone=everyone,
-        role_mentions=[types.SimpleNamespace(id=i) for i in roles], raw_role_mentions=list(written),
+        role_mentions=[types.SimpleNamespace(id=i) for i in roles],
         guild=types.SimpleNamespace(self_role=his) if guild else None)
 
 
@@ -114,11 +114,10 @@ class TestWhoSummonsHim(unittest.TestCase):
         self.assertTrue(self.addressed(_message(FRITZ)))
         self.assertTrue(self.addressed(_message(OTHER, FRITZ, everyone=True)))
         self.assertTrue(self.addressed(_message(roles=[HIS_ROLE])))
-        self.assertTrue(self.addressed(_message(written=[HIS_ROLE])))
 
     def test_an_announcement_and_anyone_elses_do_not(self):
         self.assertFalse(self.addressed(_message(everyone=True)))
-        self.assertFalse(self.addressed(_message(OTHER, roles=[OTHER], written=[OTHER])))
+        self.assertFalse(self.addressed(_message(OTHER, roles=[OTHER])))
         self.assertFalse(self.addressed(_message()))
 
     def test_a_server_that_gave_him_no_role(self):
@@ -140,7 +139,6 @@ class TestAnAnnouncementIsNoTurn(unittest.IsolatedAsyncioTestCase):
         message = MagicMock(spec=discord.Message)
         plain = _message(everyone=True)
         message.mentions, message.role_mentions, message.guild = plain.mentions, plain.role_mentions, plain.guild
-        message.raw_role_mentions = plain.raw_role_mentions
         message.mention_everyone, message.content, message.clean_content = True, "@everyone cake", "@everyone cake"
         message.channel = MagicMock(spec=discord.TextChannel)
         message.author, message.type = MagicMock(id=OTHER, display_name="Sam"), discord.MessageType.default
@@ -153,6 +151,50 @@ class TestAnAnnouncementIsNoTurn(unittest.IsolatedAsyncioTestCase):
         message.channel.send.assert_not_called()
 
 
+class TestHisRoleAlone(unittest.IsolatedAsyncioTestCase):
+    """R12: its mention doesn't bring the words along, nor a picture. He said
+    there was nothing in it he could read, to somebody who had put it in
+    writing."""
+
+    async def said_to(self, content, *mentions, roles=(HIS_ROLE,)):
+        message = MagicMock(spec=discord.Message)
+        plain = _message(*mentions, roles=roles)
+        message.mentions, message.role_mentions, message.guild = plain.mentions, plain.role_mentions, plain.guild
+        message.mention_everyone = False
+        message.content, message.clean_content, message.attachments = content, content, []
+        message.channel = MagicMock(spec=discord.TextChannel)
+        message.author, message.type = MagicMock(id=OTHER, display_name="Sam"), discord.MessageType.default
+        bot = _bot()
+        bot._connection.user.mention = f"<@{FRITZ}>"
+        with patch.object(main_discord, "client", bot), \
+                patch.object(main_discord.discord_status, "LINE"), \
+                patch.object(main_discord.identity_store, "record") as self.kept, \
+                patch.object(main_discord, "_answer", AsyncMock()) as self.answered:
+            await main_discord.on_message(message)
+        return [call.args[0] for call in message.channel.send.await_args_list]
+
+    async def test_without_the_words_he_asks_to_be_named(self):
+        said = await self.said_to("")
+        self.assertEqual(said, [main_discord.NAME_ME.format(him=f"<@{FRITZ}>")])
+        self.assertIn(f"<@{FRITZ}>", said[0])
+        self.answered.assert_not_awaited()
+        self.kept.assert_not_called()
+
+    async def test_with_them_he_answers(self):
+        self.assertEqual(await self.said_to(f"<@&{HIS_ROLE}> when is dinner?"), [])
+        self.answered.assert_awaited_once()
+
+    async def test_named_as_well_he_reads_it_whatever_it_holds(self):
+        for roles in ((HIS_ROLE,), ()):
+            with self.subTest(roles=roles):
+                self.assertEqual(await self.said_to("", FRITZ, roles=roles), [])
+                self.answered.assert_awaited_once()
+
+    async def test_he_asks_it_of_nobody_who_spoke_to_somebody_else(self):
+        self.assertEqual(await self.said_to("", OTHER, roles=[OTHER]), [])
+        self.answered.assert_not_awaited()
+
+
 class TestWhatDiscordTellsHim(unittest.TestCase):
     """R13: an event he doesn't ask for never comes, and nothing says so."""
 
@@ -160,12 +202,23 @@ class TestWhatDiscordTellsHim(unittest.TestCase):
         "guilds": "servers, their channels and roles, and being added to one (discord_servers)",
         "guild_messages": "what is said to him in a server, and taken back (discord_turns)",
         "dm_messages": "what is said to him in private, and the replies the relay carries",
-        "message_content": "the words of both",
         "voice_states": "who is in which voice channel (/join, /voice), when nobody is left, and his own call",
     }
 
     def test_he_asks_for_what_he_uses_and_no_more(self):
         self.assertEqual({name for name, on in _bot().intents if on}, set(self.FOR))
+
+    def test_none_of_it_is_privileged(self):
+        """One that is has to be turned on on the bot's page first, or Discord
+        refuses him (R12). The words of what is said to him come without."""
+        privileged = {"members", "presences", "message_content"}
+        self.assertLessEqual(privileged, {name for name, _ in discord.Intents.all()})
+        self.assertEqual({name for name in privileged if getattr(_bot().intents, name)}, set())
+
+    def test_nor_does_the_library_want_it_for_his_commands(self):
+        """It warns at each start of a prefix it would need the words for."""
+        self.assertIs(_bot().command_prefix, discord.ext.commands.when_mentioned)
+        self.assertEqual(set(main_discord.client.commands), set())
 
     def test_he_keeps_no_messages_he_is_told_of(self):
         self.assertIsNone(_bot()._connection._messages)

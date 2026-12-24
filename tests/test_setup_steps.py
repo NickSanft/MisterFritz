@@ -391,24 +391,14 @@ class TestAskingDiscord(StepCase):
     def test_whose_bot_it_is(self):
         with self.answering(200, APPLICATION) as server:
             said = setup_steps.discord(f"  {TOKEN}\r\n")
-        self.assertEqual(said, {"bot": "fritz", "application_id": "7", "message_content": True, "public": False,
+        self.assertEqual(said, {"bot": "fritz", "application_id": "7", "public": False,
                                 "owner": {"id": "42", "name": "Some One"}})
         self.assertEqual(server.asked, [("/api/v10/applications/@me", f"Bot {TOKEN}")])
-
-    def test_the_intent_is_on_for_a_small_bot_and_a_large_one(self):
-        for flags, on in ((1 << 18, True), (1 << 19, True), (0, False), (1 << 17 | 1 << 20, False), (None, False)):
-            with self.subTest(flags=flags):
-                self.assertIs(self.ask(flags=flags)["message_content"], on)
 
     def test_whether_anyone_can_add_it(self):
         for said, public in ((True, True), (False, False), (None, False)):
             with self.subTest(said=said):
                 self.assertIs(self.ask(bot_public=said)["public"], public)
-
-    def test_discord_py_has_the_same_flags(self):
-        from discord import ApplicationFlags
-        flags = ApplicationFlags(gateway_message_content=True, gateway_message_content_limited=True)
-        self.assertEqual(flags.value, setup_steps._MESSAGE_CONTENT)
 
     def test_a_teams_bot_is_its_owners(self):
         """Its `owner` is the team itself, whose id is nobody's."""

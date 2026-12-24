@@ -628,8 +628,8 @@ runs his brain, as one you run has those in its `.env` and its own folder;
   stopped; leaving his brain to you stops it too. `THINKING_OLLAMA_MODEL` and `FAST_OLLAMA_MODEL` are written once
   the models are there.
 - **Put him on Discord**, or continue without it. The token you paste is
-  checked with Discord, with *Message Content Intent* on, before it is kept,
-  and is only given to the brain, in its environment. Discord says whose the
+  checked with Discord before it is kept, and is only given to the brain, in
+  its environment. Discord says whose the
   bot is, so the step asks *Is that you?*, and for your account's number only
   if it isn't. While the bot's *Public Bot* setting is on, Settings › Discord
   says that anyone can add him to a server. With a bot, the brain runs

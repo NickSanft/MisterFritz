@@ -133,9 +133,7 @@ export function hereLines(status: SetupStatus | null, models: SetupModels | null
       : { text: "No models were fetched for him here. Without any, he can't answer.", tone: "warn", step: "models" };
   const discord: ReadyLine =
     status.token === "yes"
-      ? status.bot && !status.bot.messageContent
-        ? { text: "His bot can't connect: its Message Content Intent is off.", tone: "warn", step: "discord" }
-        : { text: status.bot ? `His bot on Discord is ${status.bot.bot}.` : "He has a bot on Discord.", tone: "ok" }
+      ? { text: status.bot ? `His bot on Discord is ${status.bot.bot}.` : "He has a bot on Discord.", tone: "ok" }
       : status.token === "unreadable"
         ? { text: "His bot's token can't be read any more: it has to be pasted again.", tone: "warn", step: "discord" }
         : { text: "He isn't on Discord. He can be, if you want him to.", tone: "quiet", step: "discord" };

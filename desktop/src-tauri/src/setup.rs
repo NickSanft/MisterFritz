@@ -187,15 +187,14 @@ pub struct Owner {
     pub name: String,
 }
 
-/// What Discord says of a token: the bot, whose it is, whether it may read
-/// what is written to it, and whether anyone can add it to a server. Read in the step's names, told in the page's.
+/// What Discord says of a token: the bot, whose it is, and whether anyone can
+/// add it to a server. Read in the step's names, told in the page's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all(serialize = "camelCase"))]
 pub struct Bot {
     pub bot: String,
     pub application_id: String,
     pub owner: Option<Owner>,
-    pub message_content: bool,
     /// Anyone can add it to a server: its Public Bot setting is on. Not said
     /// by a brain from before it was asked.
     #[serde(default)]
@@ -796,9 +795,6 @@ impl Setup {
         let (token, id) = {
             let asked = lock(&self.asked);
             let c = asked.knew.as_ref().ok_or("Check his bot's token first.")?;
-            if !c.bot.message_content {
-                return Err("His bot's Message Content Intent is off: he can't connect without it.".to_owned());
-            }
             let id = owner.map(str::trim).or(c.bot.owner.as_ref().map(|o| o.id.as_str())).unwrap_or_default().to_owned();
             (c.token.clone(), id)
         };
@@ -1025,9 +1021,8 @@ mod tests {
         }
     }
 
-    fn bot(message_content: bool) -> Value {
-        json!({ "event": "done", "bot": "Fritz", "application_id": APP, "owner": { "id": ME, "name": "Nick" },
-                "message_content": message_content })
+    fn bot() -> Value {
+        json!({ "event": "done", "bot": "Fritz", "application_id": APP, "owner": { "id": ME, "name": "Nick" } })
     }
 
     /// Until what was brought over is in its place, what is set would only
@@ -1035,7 +1030,7 @@ mod tests {
     #[test]
     fn nothing_is_set_while_he_is_being_put_in_his_place() {
         let s = Set::new("unsettled", Told::default());
-        s.answer(Ok(bot(true)));
+        s.answer(Ok(bot()));
         s.setup.check(Some(TOKEN.to_owned())).unwrap();
         secrets::keep_discord(&s.setup.home, TOKEN).unwrap();
         std::fs::create_dir(s.setup.home.join("bring.ready")).unwrap();
@@ -1297,15 +1292,11 @@ mod tests {
         let s = Set::new("discord", Told::default());
         assert_eq!(s.setup.check(None).unwrap_err().why, "no_token");
         assert!(s.setup.keep(None).is_err(), "nothing was checked");
-        s.answer(Ok(bot(false)));
+        s.answer(Ok(bot()));
         let seen = s.setup.check(Some(format!(" {TOKEN}\n"))).unwrap();
-        assert_eq!((seen.bot.as_str(), seen.message_content), ("Fritz", false));
-        assert!(s.setup.keep(None).unwrap_err().contains("Message Content Intent"));
+        assert_eq!(seen.bot, "Fritz");
         assert_eq!(s.setup.status().token, Kept::No);
-        // Turned on, and checked again.
-        s.answer(Ok(bot(true)));
-        assert!(s.setup.check(Some(format!(" {TOKEN}\n"))).unwrap().message_content);
-        assert_eq!(lock(&s.steps.asked)[1], ("discord".to_owned(), json!({ "token": format!(" {TOKEN}\n") }), true));
+        assert_eq!(lock(&s.steps.asked)[0], ("discord".to_owned(), json!({ "token": format!(" {TOKEN}\n") }), true));
         assert_eq!(s.setup.status().bot, None, "his only once it is kept");
         assert_eq!(s.restarted(), 0);
         s.setup.keep(None).unwrap();
@@ -1314,7 +1305,7 @@ mod tests {
         assert_eq!(s.env(LINKS).as_deref(), Some("desktop-nick-pc=discord-223456789012345678"));
         assert!(secrets::discord(&s.setup.home) == Discord::Token(TOKEN.into()));
         let status = s.setup.status();
-        assert_eq!((status.token, status.owner.as_deref(), status.bot), (Kept::Yes, Some(ME), Some(seen_on(seen))));
+        assert_eq!((status.token, status.owner.as_deref(), status.bot), (Kept::Yes, Some(ME), Some(seen)));
         assert!(!s.setup.home.join("move-from.txt").exists(), "he knew nothing yet");
         assert!(!s.setup.env().contains(TOKEN), "not in the file that is the owner's to read");
         s.setup.forget().unwrap();
@@ -1323,14 +1314,10 @@ mod tests {
         assert!(s.setup.keep(None).is_err(), "nor is it there to be kept again");
     }
 
-    fn seen_on(bot: Bot) -> Bot {
-        Bot { message_content: true, ..bot }
-    }
-
     #[test]
     fn one_discord_doesnt_know_is_never_kept() {
         let s = Set::new("refused", Told::default());
-        s.answer(Ok(bot(true)));
+        s.answer(Ok(bot()));
         s.setup.check(Some(TOKEN.into())).unwrap();
         let refused = Failed::new("refused", "Discord refused the token.");
         s.answer(Err(refused.clone()));
@@ -1341,7 +1328,7 @@ mod tests {
         // The one he has is asked about when none is given, whichever was
         // tried since.
         secrets::keep_discord(&s.setup.home, "kept").unwrap();
-        s.answer(Ok(bot(true))).answer(Ok(bot(true)));
+        s.answer(Ok(bot())).answer(Ok(bot()));
         s.setup.check(Some(TOKEN.into())).unwrap();
         assert_eq!(s.setup.status().bot, None, "that one isn't his");
         assert!(s.setup.page("discordInvite").is_err(), "nor is he invited as it");
@@ -1355,10 +1342,10 @@ mod tests {
     /// by then is the one asked about last, and so is what is kept.
     #[test]
     fn a_late_answer_about_another_is_never_the_one_kept() {
-        for late in [Ok(bot(true)), Err(Failed::new("no_discord", "Discord can't be reached."))] {
+        for late in [Ok(bot()), Err(Failed::new("no_discord", "Discord can't be reached."))] {
             let (go, going) = mpsc::channel();
             let s = Set::new("late", Told { going: Mutex::new(Some(going)), ..Told::default() });
-            let mut theirs = bot(true);
+            let mut theirs = bot();
             theirs["owner"]["id"] = json!("323456789012345678");
             s.answer(Ok(theirs)).answer(late.clone());
             std::thread::scope(|on| {
@@ -1380,7 +1367,7 @@ mod tests {
         let (go, going) = mpsc::channel();
         let s = Set::new("forgotten", Told { going: Mutex::new(Some(going)), ..Told::default() });
         secrets::keep_discord(&s.setup.home, "kept").unwrap();
-        s.answer(Ok(bot(true)));
+        s.answer(Ok(bot()));
         std::thread::scope(|on| {
             let slow = on.spawn(|| s.setup.check(None));
             s.until_asked();
@@ -1394,7 +1381,7 @@ mod tests {
     #[test]
     fn its_owner_may_be_somebody_else() {
         let s = Set::new("owner", Told::default());
-        let nobodys = json!({ "event": "done", "bot": "Fritz", "application_id": APP, "owner": null, "message_content": true });
+        let nobodys = json!({ "event": "done", "bot": "Fritz", "application_id": APP, "owner": null });
         s.answer(Ok(nobodys));
         s.setup.check(Some(TOKEN.into())).unwrap();
         for who in [None, Some(""), Some("nick"), Some("1234"), Some("22345678901234567a"), Some("discord-223456789012345678")] {
@@ -1412,7 +1399,7 @@ mod tests {
         let s = Set::new("move", Told::default());
         let marker = s.setup.home.join("move-from.txt");
         std::fs::write(s.setup.home.join(brain_host::DATABASE), "x").unwrap();
-        s.answer(Ok(bot(true)));
+        s.answer(Ok(bot()));
         s.setup.check(Some(TOKEN.into())).unwrap();
         s.setup.keep(None).unwrap();
         assert_eq!(std::fs::read_to_string(&marker).unwrap(), "desktop-nick-pc 0\n");
@@ -1430,7 +1417,7 @@ mod tests {
         let marker = s.setup.home.join("move-from.txt");
         std::fs::write(s.setup.home.join(brain_host::DATABASE), "x").unwrap();
         std::fs::create_dir(&marker).unwrap();
-        s.answer(Ok(bot(true)));
+        s.answer(Ok(bot()));
         s.setup.check(Some(TOKEN.into())).unwrap();
         assert!(s.setup.keep(None).is_err());
         assert_eq!((s.env(LINKS), s.setup.status().token, s.restarted()), (None, Kept::No, 0));
@@ -1457,7 +1444,7 @@ mod tests {
         {
             let s = Set::new(&format!("alias{n}"), Told::default());
             std::fs::write(s.setup.home.join(env_file::FILE), format!("IDENTITY_LINKS={links}\r\n")).unwrap();
-            s.answer(Ok(bot(true)));
+            s.answer(Ok(bot()));
             s.setup.check(Some(TOKEN.into())).unwrap();
             s.setup.keep(None).unwrap();
             assert_eq!((s.env(ROOT_USER).as_deref(), s.env(LINKS).as_deref()), (Some(who), Some(after)));
@@ -1471,7 +1458,7 @@ mod tests {
         let s = Set::new("quoted", Told::default());
         let his = "IDENTITY_LINKS=\"web-al=discord-2,\r\nweb-bo=discord-3\"\r\n";
         std::fs::write(s.setup.home.join(env_file::FILE), his).unwrap();
-        s.answer(Ok(bot(true)));
+        s.answer(Ok(bot()));
         s.setup.check(Some(TOKEN.into())).unwrap();
         assert!(s.setup.keep(None).unwrap_err().contains("one line"));
         assert_eq!((s.setup.env().as_str(), s.setup.status().token), (his, Kept::No));
@@ -1672,9 +1659,9 @@ mod tests {
         fn of(v: &impl Serialize) -> Value {
             serde_json::to_value(v).unwrap()
         }
-        let fritz: Bot = read(bot(true)).unwrap();
+        let fritz: Bot = read(bot()).unwrap();
         assert!(!fritz.public, "a brain from before it was asked");
-        let mut anyones = bot(true);
+        let mut anyones = bot();
         anyones["public"] = json!(true);
         assert!(read::<Bot>(anyones).unwrap().public);
         let fresh = Status {

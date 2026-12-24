@@ -122,8 +122,6 @@ export interface Bot {
   applicationId: string;
   /** Whose it is, a team's owner too; null when Discord doesn't say. */
   owner: { id: string; name: string } | null;
-  /** Its Message Content Intent is on. */
-  messageContent: boolean;
   /** Anyone can add it to a server of theirs: its Public Bot is on. */
   public: boolean;
 }
@@ -203,7 +201,7 @@ const ollama = only<SetupOllama>({
 });
 const bot = only<Bot>({
   bot: text, applicationId: text,
-  owner: orNull(only<{ id: string; name: string }>({ id: text, name: text })), messageContent: flag, public: flag,
+  owner: orNull(only<{ id: string; name: string }>({ id: text, name: text })), public: flag,
 });
 const place = only<Place>({ name: text, latitude: within(90), longitude: within(180) });
 const choices = only<Choices>({ timeZone: orNull(text), place: orNull(place), unit: orNull(oneOf(UNITS)), gw2: flag });
