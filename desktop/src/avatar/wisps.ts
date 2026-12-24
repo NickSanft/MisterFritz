@@ -9,7 +9,8 @@
  * small picture that always faces the camera, standing on where it rose
  * from. None of them moves by more than DRIFT_PX physical pixels a second,
  * its edges included, worked out where each one is, nearer the camera or
- * further: so at the calm pace a wisp steps by a pixel at most. And together
+ * further: so at the calm pace a wisp steps by a pixel at most, and by two
+ * while he goes easy on the PC (pace.ts). And together
  * they cover AREA of the window at the most.
  *
  * Kept apart from the page: it says where they rise from, the camera, and the

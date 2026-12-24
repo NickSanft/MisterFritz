@@ -20,11 +20,12 @@ export const SCENE_FPS = 10;
 export type Drawing = "loop" | "still" | "none";
 
 /** The decision: nothing while the display is off or the monitor is
- * covered; a still frame at motion's functional level (`factor` 0); the
- * loop otherwise. Pure. */
-export function drawing(displayOn: boolean, covered: boolean, factor: number): Drawing {
+ * covered; a still frame at motion's functional level (`factor` 0), and
+ * while the scene is `held` still (SceneRun.setEasy); the loop otherwise.
+ * Pure. */
+export function drawing(displayOn: boolean, covered: boolean, factor: number, held = false): Drawing {
   if (!displayOn || covered) return "none";
-  return factor > 0 ? "loop" : "still";
+  return factor > 0 && !held ? "loop" : "still";
 }
 
 /** What the scene needs of its loop; tests pass a fake. */
@@ -37,11 +38,16 @@ export interface Loop {
 /** The scene's clock and its loop. Scene time moves only while the loop
  * runs, at the owner's motion factor, so the backdrop picks up where it
  * stopped, and rests where it is at functional. Nothing is drawn before
- * the first theme (the page has no colours until then). */
+ * the first theme (the page has no colours until then).
+ *
+ * While he is to go easy on the PC (avatar/easy.ts) it rests too, but not
+ * from what the owner should see: with his circle on its way after him, or
+ * the ring flaring, the loop runs until that has done. */
 export class SceneRun {
   private displayOn = true;
   private covered = false;
   private factor = 0;
+  private easy = false;
   private themed = false;
   private t = 0;
   /** What the covered page keeps is out of date (his place changed while
@@ -50,10 +56,13 @@ export class SceneRun {
 
   /** `paint(t, dt)`: draw the scene at scene time `t`, `dt` seconds of
    * real time after the last frame (0 for a frame drawn out of turn: a
-   * resize, new colours, a still frame), for what eases in real time. */
+   * resize, new colours, a still frame), for what eases in real time.
+   * `stirring()`: whether something on the scene is on its way somewhere
+   * now, and isn't to be left there. */
   constructor(
     private readonly paint: (t: number, dt: number) => void,
     private readonly loop: Loop,
+    private readonly stirring: () => boolean = () => false,
   ) {}
 
   /** Scene time now, in seconds. */
@@ -62,7 +71,13 @@ export class SceneRun {
   }
 
   get now(): Drawing {
-    return this.themed ? drawing(this.displayOn, this.covered, this.factor) : "none";
+    return this.themed ? drawing(this.displayOn, this.covered, this.factor, this.easy && !this.stirring()) : "none";
+  }
+
+  /** Whether what is to move on it may: it is seen, and its motion isn't
+   * functional's none. */
+  get lively(): boolean {
+    return drawing(this.displayOn, this.covered, this.factor) === "loop";
   }
 
   /** One of the loop's frames, `dt` seconds after the last. */
@@ -70,6 +85,22 @@ export class SceneRun {
     const real = Number.isFinite(dt) && dt > 0 ? dt : 0;
     this.t += real * this.factor;
     this.paint(this.t, real);
+    // Going easy, what it ran for has done: it rests again.
+    if (this.now !== "loop") this.apply();
+  }
+
+  /** He is to go easy on the PC, or needn't any more: the scene rests where
+   * it is, or goes on from there. */
+  setEasy(easy: boolean): void {
+    if (easy === this.easy) return;
+    this.easy = easy;
+    this.apply();
+  }
+
+  /** Something on it has set out (`stirring()`): the loop runs, if it was
+   * resting. */
+  stir(): void {
+    if (this.now === "loop") this.loop.start();
   }
 
   setDisplay(on: boolean): void {
@@ -116,7 +147,10 @@ export class SceneRun {
    * Otherwise what it means: the loop will draw it, a still scene is to be
    * drawn again, or nothing is drawn. */
   placed(): "covered" | Drawing {
-    if (!this.covered) return this.now;
+    if (!this.covered) {
+      this.stir();
+      return this.now;
+    }
     this.keep();
     return "covered";
   }

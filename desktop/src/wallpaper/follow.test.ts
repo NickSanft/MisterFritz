@@ -61,6 +61,30 @@ describe("the circle following him", () => {
     expect(f.presence).toBeLessThan(1);
   });
 
+  it("is moving from the moment he is said to be elsewhere, until it is there and whole", () => {
+    const f = new Follow();
+    expect(f.moving, "nobody to follow").toBe(false);
+    f.set({ x: 100, y: 100, size: 600, shown: true });
+    expect(f.moving, "to come in").toBe(true);
+    f.step(0, true);
+    expect(f.moving).toBe(false);
+    f.set({ x: 101, y: 100, size: 600, shown: true });
+    expect([f.moving, f.travelling]).toEqual([true, true]);
+    f.step(0, true);
+    // To fade, where he is or gone from this monitor.
+    for (const place of [{ x: 101, y: 100, size: 600, shown: false }, null]) {
+      f.set({ x: 101, y: 100, size: 600, shown: true });
+      f.step(0, true);
+      f.set(place);
+      expect([f.moving, f.travelling]).toEqual([true, false]);
+      let steps = 0;
+      while (f.step(0.1, false)) steps++;
+      expect(f.moving).toBe(false);
+      expect(f.presence).toBe(0);
+      expect(steps).toBeLessThan(40);
+    }
+  });
+
   it("fades out where he was when he is hidden, or goes to another monitor", () => {
     const f = new Follow();
     f.set({ x: 100, y: 200, size: 600, shown: true });

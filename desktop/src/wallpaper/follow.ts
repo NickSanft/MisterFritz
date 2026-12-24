@@ -44,7 +44,6 @@ export class Follow {
   private place: Place | null = null;
   private dpr = 1;
   private placed = false;
-  private onWay = false;
 
   /** Where the shell says he is now. */
   set(place: Place | null): void {
@@ -80,20 +79,24 @@ export class Follow {
     }
     this.presence = snap ? want : this.presence + (want - this.presence) * ease(dt, FADE_S);
     if (Math.abs(want - this.presence) < 0.002) this.presence = want;
-    const away = p ? Math.hypot(p.x / this.dpr - this.x, p.y / this.dpr - this.y) : 0;
-    if (away < 0.25 && p) {
+    if (p && !this.travelling) {
       this.x = p.x / this.dpr;
       this.y = p.y / this.dpr;
       this.size = p.size / this.dpr;
     }
-    this.onWay = away >= 0.25;
-    return this.presence !== want || this.onWay;
+    return this.moving;
   }
 
-  /** At the last step it was still on its way after him, not only fading:
-   * what wants the faster rate (repaint.ts). */
+  /** On its way after him, not only fading: what wants the faster rate
+   * (repaint.ts). */
   get travelling(): boolean {
-    return this.onWay;
+    const p = this.place;
+    return p !== null && Math.hypot(p.x / this.dpr - this.x, p.y / this.dpr - this.y) >= 0.25;
+  }
+
+  /** Not yet as the shell says he is: on its way, or fading. */
+  get moving(): boolean {
+    return this.presence !== (this.place?.shown ? 1 : 0) || this.travelling;
   }
 }
 

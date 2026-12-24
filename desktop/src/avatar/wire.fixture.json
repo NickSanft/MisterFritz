@@ -6,6 +6,7 @@
     "status": "avatar:status",
     "settings": "settings:changed",
     "power": "power:display",
+    "easy": "power:easy",
     "cursor": "cursor",
     "reload": "avatar:reload",
     "neverMind": "avatar:never-mind",
@@ -696,6 +697,10 @@
     },
     "powerDisplay": {
       "name": "power_display",
+      "args": []
+    },
+    "powerEasy": {
+      "name": "power_easy",
       "args": []
     },
     "wallpaperCovered": {

@@ -9,7 +9,9 @@ import type { VRMHumanBoneName } from "@pixiv/three-vrm";
 import { describe, expect, it } from "vitest";
 import { Face, IN_MS, OUT_MS } from "./face";
 import { AHEAD, HEAD_SHARE_PITCH, HEAD_SHARE_YAW } from "./look";
-import { CALM_FPS, FPS, Pace, SWING_S, type Moving } from "./pace";
+import { MAX_DT, PacedLoop } from "./PacedLoop";
+import { CALM_FPS, EASY_FPS, FPS, Pace, SWING_S, blinkNear, calmFps, type Moving } from "./pace";
+import { FakeClock } from "../shared/testClock";
 import { asVrm0, placeholderBytes } from "./testModels";
 import { GLANCE_S, SETTLED_DEG, VrmActor } from "./VrmActor";
 
@@ -59,11 +61,26 @@ describe("how often he is drawn", () => {
     expect(new Pace().tick(1 / FPS, STILL)).toBe(FPS);
   });
 
-  /** The measure the rest is for: how many frames an idle minute takes. */
-  it("comes to hardly more than the calm rate over an idle minute, blinks and all", async () => {
-    const actor = await VrmActor.load(placeholderBytes(), () => 0.5);
+  it("is half that again while he is to go easy on the PC, and only with nothing else moving", () => {
+    expect(EASY_FPS).toBe(CALM_FPS / 2);
+    expect([calmFps(false), calmFps(true)]).toEqual([CALM_FPS, EASY_FPS]);
+    expect(calm().tick(1 / EASY_FPS, STILL, true)).toBe(EASY_FPS);
+    for (const why of REASONS) expect(calm().tick(1 / EASY_FPS, { ...STILL, [why]: true }, true), why).toBe(FPS);
+    // His coat swings on as long as ever.
     const pace = calm();
-    let [t, fps, frames] = [0, CALM_FPS, 0];
+    pace.tick(1 / FPS, { ...STILL, body: true }, true);
+    expect(pace.tick(SWING_S - 0.1, STILL, true)).toBe(FPS);
+    expect(pace.tick(0.2, STILL, true)).toBe(EASY_FPS);
+    expect(pace.tick(1 / EASY_FPS, STILL, false), "and no longer").toBe(CALM_FPS);
+  });
+
+  /** The measure the rest is for: how many frames an idle minute takes. */
+  it.each([[false, CALM_FPS, 1], [true, EASY_FPS, 2]] as const)("comes to hardly more than that over an idle minute, blinks and all (going easy: %s)", async (easy, least, more) => {
+    // Blinks at uneven times, so that they begin anywhere in a frame.
+    let n = 0;
+    const actor = await VrmActor.load(placeholderBytes(), () => (n = (n + 0.6180339887) % 1));
+    const pace = calm();
+    let [t, fps, frames] = [0, least as number, 0];
     const blinks: number[][] = [];
     while (t < 60) {
       const was = actor.blinking;
@@ -72,13 +89,30 @@ describe("how often he is drawn", () => {
       frames++;
       if (actor.blinking && !was) blinks.push([]);
       if (actor.blinking) blinks.at(-1)!.push(actor.expressionValue("blink"));
-      fps = pace.tick(1 / fps, { ...STILL, blink: actor.blinksWithin(2 / CALM_FPS), body: actor.stirring });
+      fps = pace.tick(1 / fps, { ...STILL, blink: actor.blinksWithin(blinkNear(easy)), body: actor.stirring }, easy);
     }
     expect(blinks.length).toBeGreaterThan(10);
     // Half shut, shut, and open again: each as it is at the full rate.
     for (const b of blinks) expect(b.map((w) => Math.round(w * 10))).toEqual([6, 9, 6, 3]);
-    expect(frames / 60).toBeGreaterThan(CALM_FPS);
-    expect(frames / 60).toBeLessThan(CALM_FPS + 1);
+    expect(frames / 60).toBeGreaterThan(least);
+    expect(frames / 60).toBeLessThan(least + more);
+  });
+
+  /** A frame at the slowest rate is longer than any used to be told of: cut
+   * short, he would breathe and sway a quarter slower. */
+  it.each([FPS, CALM_FPS, EASY_FPS])("moves him as far in a minute at %s frames a second", (fps) => {
+    const clock = new FakeClock();
+    let moved = 0;
+    const loop = new PacedLoop((dt) => void (moved += dt), fps, clock);
+    loop.start();
+    clock.advance(60_000);
+    expect(Math.abs(moved - 60)).toBeLessThan(2 / fps);
+    // After a stall he moves on by a frame and a half of it at the most.
+    const before = moved;
+    clock.t += 5000;
+    clock.advance(1);
+    expect(moved - before).toBeCloseTo(Math.max(MAX_DT, 1.5 / fps), 9);
+    expect(1.5 / CALM_FPS, "as ever at the calm rate").toBeCloseTo(MAX_DT, 9);
   });
 });
 
@@ -217,12 +251,12 @@ describe("his page", () => {
     bubble: bubbleClock.moving,
     mouth: speech.busy || mouth > 0 || murmur > 0,
     mood: face.easing,
-    blink: actor?.blinksWithin(2 / CALM_FPS) ?? false,
+    blink: actor?.blinksWithin(blinkNear(easy)) ?? false,
     body: actor?.stirring ?? false,
     arranging: status?.mode === "arrange",
     arriving: paintIn > 0,
     hop: hop.busy || !(dissolve?.whole ?? true),
-  }));`)).toBe(true);
+  }, easy));`)).toBe(true);
     expect(main.split("setFps(").length - 1).toBe(1);
   });
 });

@@ -18,7 +18,9 @@ import { browserClock, type Clock } from "../shared/clock";
 export type { Clock };
 
 /** The longest step a frame is told about, in seconds: after a stall the
- * scene (and three-vrm's spring bones) move on by this much, not by the gap. */
+ * scene (and three-vrm's spring bones) move on by this much, not by the gap.
+ * At a rate slow enough for a frame to take about as long, it is one and a
+ * half of its frames: else all that moves there would be slowed. */
 export const MAX_DT = 0.1;
 
 const MIN_FPS = 1;
@@ -59,7 +61,7 @@ export class PacedLoop {
     const step = (): void => {
       if (gen !== this.gen) return;
       const now = this.clock.now();
-      const dt = last < 0 ? 1 / this.fps : Math.min(MAX_DT, Math.max(0, (now - last) / 1000));
+      const dt = last < 0 ? 1 / this.fps : Math.min(Math.max(MAX_DT, 1.5 / this.fps), Math.max(0, (now - last) / 1000));
       last = now;
       try {
         this.tick(dt);

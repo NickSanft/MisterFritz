@@ -145,7 +145,7 @@ describe("the small canvases are large enough", () => {
 describe("the scene's frame", () => {
   const main = readFileSync(path.join(here, "main.ts"), "utf8").replace(/\r\n/g, "\n");
   const html = readFileSync(path.join(here, "../../wallpaper.html"), "utf8");
-  const frame = main.slice(main.indexOf("const run = new SceneRun("), main.indexOf("}, loop);"));
+  const frame = main.slice(main.indexOf("const run = new SceneRun("), main.indexOf("}, loop, stirring);"));
   const part = (from: string, to: string): string => {
     const at = main.indexOf(from);
     expect(at, from).toBeGreaterThan(-1);

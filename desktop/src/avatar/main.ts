@@ -90,7 +90,7 @@ import type { MoodName } from "../shared/protocol";
 import { VrmActor, isGlyph } from "./VrmActor";
 import { watchTheme } from "../divora/theme";
 import { textScale, type WornTheme } from "../shared/settings";
-import { CALM_FPS, FPS, Pace } from "./pace";
+import { FPS, Pace, blinkNear } from "./pace";
 import { FOV, MAX_PIXEL_RATIO, dress as dressAs, lights, pixelRatio } from "./stage";
 import { HEADROOM, MARGIN, frameSpan, roomBeside } from "./framing";
 import { keyAction } from "./keys";
@@ -161,6 +161,7 @@ import { LevelMeter } from "./meter";
 import { REMINDER_HOLD_MS, Reminders } from "./reminders";
 import { announce, ARRANGE_TOLD, Teller } from "./announce";
 import { AWAY_EVENT, fetchAway, parseAway } from "./away";
+import { EASY_EVENT, fetchEasy, parseEasy } from "./easy";
 import { QUIET_EVENT, fetchQuiet, parseQuiet } from "./quiet";
 import { keepPictures } from "./pictures";
 import { SaidSender, reminderReport, reportsFor } from "./said";
@@ -271,6 +272,10 @@ let awayEvents = 0;
  * so. */
 let quiet = false;
 let quietEvents = 0;
+/** He is to go easy on the PC (the shell says; plan 26, E6), and how many
+ * times it has said so. */
+let easy = false;
+let easyEvents = 0;
 /** The last cursor the shell sent (or answered with), and how many it has
  * sent: the gaze is worked out from it every frame, so it holds before the
  * model has loaded, and follows his head when Arrange resizes him. */
@@ -795,12 +800,12 @@ const loop = new PacedLoop((dt) => {
     bubble: bubbleClock.moving,
     mouth: speech.busy || mouth > 0 || murmur > 0,
     mood: face.easing,
-    blink: actor?.blinksWithin(2 / CALM_FPS) ?? false,
+    blink: actor?.blinksWithin(blinkNear(easy)) ?? false,
     body: actor?.stirring ?? false,
     arranging: status?.mode === "arrange",
     arriving: paintIn > 0,
     hop: hop.busy || !(dissolve?.whole ?? true),
-  }));
+  }, easy));
 }, FPS);
 // Which GPU draws him, and with what: once a load, for the desk's log.
 void sendRenderer(rendererLine(renderer.getContext(), pixelRatio(ratioCap), render, told.wrong));
@@ -960,6 +965,14 @@ async function main(): Promise<void> {
     quietEvents += 1;
     quiet = q;
   });
+  // He is to go easy on the PC, or needn't any more (plan 26, E6): from his
+  // next frame.
+  await listen<unknown>(EASY_EVENT, (e) => {
+    const on = parseEasy(e.payload);
+    if (on === null) return;
+    easyEvents += 1;
+    easy = on;
+  });
   // His eyes follow the cursor (the shell sends it only on a move, while he
   // is seen and the owner wants it; `active: false` when that stops). Kept,
   // and looked at from the next frame on.
@@ -1009,6 +1022,11 @@ async function main(): Promise<void> {
   const quietHeard = quietEvents;
   void fetchQuiet().then((q) => {
     quiet = afterAsking(q, quietHeard, quietEvents, quiet);
+  });
+  // And whether he is to go easy.
+  const easyHeard = easyEvents;
+  void fetchEasy().then((on) => {
+    easy = afterAsking(on, easyHeard, easyEvents, easy);
   });
   draw();
   // Listening: tell the shell, which shows the window. The model may still be

@@ -139,7 +139,10 @@ effects* switch) and *Keep his motion when Windows asks for less*
 and to show his mood: no sway, no glance or tilt, his rings of glyphs don't turn, and his eyes stay ahead.
 He is drawn 30 times a second while he answers, looks round, blinks or is
 arranged, and 15 while he only stands there, a finished answer over his
-head or not (`src/avatar/pace.ts`). He bows as he first appears and as
+head or not (`src/avatar/pace.ts`). That is halved again while Windows'
+energy saver is on, or once nobody has touched the PC for five minutes
+([`easy.rs`](src-tauri/src/easy.rs)); on battery alone nothing changes. He
+bows as he first appears and as
 you open his prompt, and leans in with a hand to his ear while you hold
 push-to-talk (`src/avatar/acts.ts`). While he looks something up
 he reads from a tome, and while he writes something down, a line of glyphs in
@@ -169,7 +172,8 @@ wanders a few degrees over half a minute or so, so that they seem to breathe.
 The wisps are drawn beside him, not on him, so his window, his hit shape and
 his bubble take no notice of them. No edge of one moves faster than 15 of
 your screen's pixels a second, wherever it is, so he is still drawn 15 times
-a second while he only stands there; and together they cover at most 15% of
+a second while he only stands there (at half that, as energy saver has it, a
+wisp goes two pixels at a time); and together they cover at most 15% of
 his window, in *Settings › Model* too. A burst of them as he vanishes (below)
 covers at most the rest, for half a second. A model
 of yours has neither: they need his tails.
@@ -232,8 +236,9 @@ waited for a bubble while you were away, or fired while he wasn't drawn
 (hidden, the lock screen, the display off), are gathered too. If Windows
 won't give the last-input time, you count as there. The desktop app
 reads only whether a key or the mouse has been used, from Windows' last-input
-time, once a second, and tells only his window; nothing of it is kept or
-logged (`src-tauri/src/cover.rs`, plan 22, R13).
+time, once a second, and tells only his window; after five minutes the
+study's pages hear that they are to hold still, and not why. Nothing of it is
+kept or logged (`src-tauri/src/cover.rs`, plan 22, R13).
 
 **His quiet.** The tray's *Quiet for an hour* and *Quiet until I say* (in
 his menu too) have him keep out of your way: his reminders wait, his habits
@@ -1183,7 +1188,10 @@ nothing flashes when it comes back. A window has to have been there for a
 second or so; once it goes, the scene moves again within 0.6 s. Two windows
 side by side don't stop it, nor does one Windows says can be seen through.
 Fritz himself doesn't mind a maximised window: he steps aside for a
-fullscreen one and the lock screen alone. The scene takes no clicks or keys:
+fullscreen one and the lock screen alone. The scene holds still as well while
+Windows' energy saver is on, and once nobody has touched the PC for five
+minutes, until the next key or move of the mouse. His circle still follows
+him then, and a ring still flares. The scene takes no clicks or keys:
 the icons above it get them all, and `scripts/check-no-input.mjs` keeps input
 handlers out of its page.
 

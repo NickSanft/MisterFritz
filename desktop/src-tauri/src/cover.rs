@@ -8,6 +8,8 @@
 //! It also tells his page whether the owner is away (plan 22, R13): no key
 //! or mouse for [`AWAY_AFTER`], read from the session's last input as it
 //! changes. Only that is told, to his window alone, and nothing is logged.
+//! After five minutes of it nobody is there, and he goes easy on the PC
+//! (easy.rs; plan 26, E6): the study's pages are told that too, but not why.
 //!
 //! And whether Windows says the owner is busy, for his quiet (quiet.rs, plan
 //! 22, R16).
@@ -56,15 +58,15 @@ impl Idle {
         Self { stamp: None, since: now, unsaid: 0 }
     }
 
-    /// The stamp read at `now`: whether the owner has been away
-    /// [`AWAY_AFTER`] or more. A new stamp is the owner there now. One look
-    /// Windows won't give counts as no change; [`UNSAID_LIMIT`] in a row,
-    /// as the owner there, as his page counts them when it can't ask.
-    pub(crate) fn away(&mut self, stamp: Option<u32>, now: Instant) -> bool {
+    /// The stamp read at `now`: how long nobody has touched the PC. A new
+    /// stamp is the owner there now. One look Windows won't give counts as no
+    /// change; [`UNSAID_LIMIT`] in a row, as the owner there, as his page
+    /// counts them when it can't ask.
+    pub(crate) fn untouched(&mut self, stamp: Option<u32>, now: Instant) -> Duration {
         if stamp.is_none() {
             self.unsaid = self.unsaid.saturating_add(1);
             if self.unsaid >= UNSAID_LIMIT {
-                return false;
+                return Duration::ZERO;
             }
         } else {
             self.unsaid = 0;
@@ -73,7 +75,7 @@ impl Idle {
                 self.since = now;
             }
         }
-        now.saturating_duration_since(self.since) >= AWAY_AFTER
+        now.saturating_duration_since(self.since)
     }
 }
 
@@ -211,9 +213,12 @@ pub fn start(app: AppHandle) {
                 }
                 crate::quiet::heard(&app, settled.look(crate::quiet::there(locked, state), asks_quiet(state, front)));
                 // Away or back: his page holds a reminder up meanwhile.
-                if remember_away(idle.away(windows_ext::last_input(), Instant::now())) {
+                let untouched = idle.untouched(windows_ext::last_input(), Instant::now());
+                if remember_away(untouched >= AWAY_AFTER) {
                     crate::tell_away(&app, away());
                 }
+                // Nobody there at all: he goes easy.
+                crate::easy::nobody(&app, untouched >= crate::easy::NOBODY_AFTER);
                 let status = crate::overlay_windows::status(&app);
                 if !status.open {
                     continue;
@@ -261,33 +266,59 @@ mod tests {
     fn the_owner_is_away_once_no_input_has_come_for_a_minute() {
         let t0 = Instant::now();
         let at = |s: u64| t0 + Duration::from_secs(s);
+        let away_at = |idle: &mut Idle, stamp, now| idle.untouched(stamp, now) >= AWAY_AFTER;
         let mut idle = Idle::new(t0);
-        assert!(!idle.away(Some(500), at(0)));
-        assert!(!idle.away(Some(500), at(59)));
-        assert!(idle.away(Some(500), at(60)), "a minute with no input");
-        assert!(idle.away(None, at(61)), "Windows not saying once is no input");
-        assert!(idle.away(None, at(62)));
-        assert!(!idle.away(None, at(63)), "three looks in a row: counted there");
-        assert!(!idle.away(None, at(64)));
-        assert!(idle.away(Some(500), at(65)), "the same stamp again: away still");
-        assert!(!idle.away(Some(3), at(66)), "a new stamp, even a smaller one: back");
-        assert!(!idle.away(None, at(100)));
-        assert!(idle.away(None, at(126)), "a run of no answers starts again after a stamp");
+        assert!(!away_at(&mut idle, Some(500), at(0)));
+        assert!(!away_at(&mut idle, Some(500), at(59)));
+        assert!(away_at(&mut idle, Some(500), at(60)), "a minute with no input");
+        assert!(away_at(&mut idle, None, at(61)), "Windows not saying once is no input");
+        assert!(away_at(&mut idle, None, at(62)));
+        assert!(!away_at(&mut idle, None, at(63)), "three looks in a row: counted there");
+        assert!(!away_at(&mut idle, None, at(64)));
+        assert!(away_at(&mut idle, Some(500), at(65)), "the same stamp again: away still");
+        assert!(!away_at(&mut idle, Some(3), at(66)), "a new stamp, even a smaller one: back");
+        assert!(!away_at(&mut idle, None, at(100)));
+        assert!(away_at(&mut idle, None, at(126)), "a run of no answers starts again after a stamp");
         // Begun with no stamp: the owner counts as there at the start.
         let mut idle = Idle::new(t0);
-        assert!(!idle.away(Some(9), at(30)), "the first stamp: there now");
-        assert!(!idle.away(Some(9), at(60)));
-        assert!(idle.away(Some(9), at(90)));
+        assert!(!away_at(&mut idle, Some(9), at(30)), "the first stamp: there now");
+        assert!(!away_at(&mut idle, Some(9), at(60)));
+        assert!(away_at(&mut idle, Some(9), at(90)));
         let mut idle = Idle::new(t0);
-        assert!(!idle.away(None, at(30)));
-        assert!(!idle.away(None, at(31)));
-        assert!(!idle.away(None, at(600)), "Windows never saying: never away");
+        assert!(!away_at(&mut idle, None, at(30)));
+        assert!(!away_at(&mut idle, None, at(31)));
+        assert!(!away_at(&mut idle, None, at(600)), "Windows never saying: never away");
         assert_eq!(AWAY_AFTER, Duration::from_secs(60));
         // Told only when it changes.
         remember_away(false);
         assert!(remember_away(true) && away());
         assert!(!remember_away(true));
         assert!(remember_away(false) && !away());
+    }
+
+    /// Nobody there: told by the same look, at five minutes, and no longer at
+    /// the first key.
+    #[test]
+    fn nobody_is_there_once_no_input_has_come_for_five_minutes() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut idle = Idle::new(t0);
+        let nobody = |idle: &mut Idle, stamp, now| idle.untouched(stamp, now) >= crate::easy::NOBODY_AFTER;
+        assert!(!nobody(&mut idle, Some(500), at(0)));
+        assert!(!nobody(&mut idle, Some(500), at(299)));
+        assert!(nobody(&mut idle, Some(500), at(300)));
+        assert!(!nobody(&mut idle, Some(501), at(301)), "a key");
+        assert_eq!(idle.untouched(Some(501), at(311)), Duration::from_secs(10));
+        for s in 700..702 {
+            assert!(nobody(&mut idle, None, at(s)), "Windows not saying, once or twice, is no key");
+        }
+        assert_eq!(idle.untouched(None, at(702)), Duration::ZERO, "never saying: the owner counts as there");
+        let src = include_str!("cover.rs").replace("\r\n", "\n");
+        let look = "let untouched = idle.untouched(windows_ext::last_input(), Instant::now());";
+        let at = src.find(look).unwrap();
+        let rest = &src[at..at + src[at..].find("let status =").unwrap()];
+        assert!(rest.contains("if remember_away(untouched >= AWAY_AFTER) {\n                    crate::tell_away(&app, away());"));
+        assert!(rest.contains("crate::easy::nobody(&app, untouched >= crate::easy::NOBODY_AFTER);"));
     }
 
     /// Not busy in the cache is trusted; busy is checked with the shell, and

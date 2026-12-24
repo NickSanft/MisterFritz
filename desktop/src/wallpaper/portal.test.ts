@@ -97,15 +97,18 @@ describe("the summoning ring", () => {
     expect(arc.mock.calls[0]).toEqual([10, 20, 30, 0, Math.PI * 2]);
   });
 
-  it("flares on the page only while it runs its loop, and keeps it running till it has gone", () => {
+  it("flares on the page only while its scene may move, and keeps it running till it has gone", () => {
     const main = readFileSync(path.join(here, "main.ts"), "utf8").replace(/\r\n/g, "\n");
     // His hop's ring, and the tour's round a card (plan 20, T4), alike.
     for (const event of ["PORTAL_EVENT", "SPOTLIGHT_EVENT"]) {
       const at = main.indexOf(`me.listen<unknown>(${event}`);
       expect(at, event).toBeGreaterThan(0);
       const body = main.slice(at, main.indexOf("});", at));
-      expect(body).toContain('const at = parsePortal(e.payload);\n    if (at === undefined || run.now !== "loop") return;\n    portal.flare(at, performance.now());\n    loop.setFps(MOVING_FPS);');
+      expect(body).toContain('const at = parsePortal(e.payload);\n    if (at === undefined || !run.lively) return;\n    portal.flare(at, performance.now());\n    run.stir();\n    loop.setFps(MOVING_FPS);');
     }
+    // The scene resting, as he goes easy on the PC: it runs for the ring.
+    expect(main).toContain("const stirring = (): boolean => follow.moving || portal.ring(performance.now()) !== null;\n");
+    expect(main).toContain("}, loop, stirring);\n");
     expect(main).toContain("  const ring = looping ? portal.ring(performance.now()) : null;\n");
     expect(main).toContain("  if (ink && ring) {\n    const k = ink;\n    flare.draw(");
     expect(main).toContain("loop.setFps(follow.travelling || ring ? MOVING_FPS : SCENE_FPS);");

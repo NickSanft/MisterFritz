@@ -2,7 +2,7 @@
 
 [← back to index](README.md) · [plan 08 — the latency tax](08-latency-tax.md) · [plan 14 — the desktop companion](14-desktop-companion.md) · [plan 18 — Fritz's own body](18-fritz-model.md) · [decisions](DECISIONS.md)
 
-_Written 22 December 2026, from the tree at `afc2206`. The owner asked for research into the brain's and the app's efficiency: memory leaks, and whether Fritz's CPU, GPU and memory use can come down, with a new phase for the high and medium items. Brought up to the tree at `726c0f0` on 24 December, 53 commits later. Of the slices, E0–E7, five are done and a sixth is begun: E4's second half was built on 23 December, and on the 24th E0, E1, E2, E3 and E5. E6 and E7 are left, and E3's and E5's measuring in the app. Plan 14's build conventions hold (build plan § 0): one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
+_Written 22 December 2026, from the tree at `afc2206`. The owner asked for research into the brain's and the app's efficiency: memory leaks, and whether Fritz's CPU, GPU and memory use can come down, with a new phase for the high and medium items. Brought up to the tree at `726c0f0` on 24 December, 53 commits later. Of the slices, E0–E7, six are done and a seventh is begun: E4's second half was built on 23 December, and on the 24th E0, E1, E2, E3, E5 and E6. E7 is left, and the measuring of E3, E5 and E6 in the app. Plan 14's build conventions hold (build plan § 0): one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
 
 _How it was checked: Ollama's own logs from 18 to 22 December, the brain's real code run against a stand-in for Ollama, the desk's built pages in a headless Edge on this PC's Intel GPU, three audits of the code, whose 20 high and medium findings another reader then tried to refute (none fell, 12 were corrected), and one of the web, which nobody tried to refute. **Neither the brain nor the desk was run live**, so the desk's figures are for its pages one at a time, not for the app. The desk was, for E0, on 24 December._
 
@@ -103,7 +103,7 @@ The page stops only for a fullscreen window, the lock screen or the display off.
 ### Smaller things, still worth the few lines
 
 - **numpy sets aside 780 MB** of commit as the brain starts, one buffer for each of 24 threads he never uses. It isn't RAM in use, but it counts against Windows' limit. With one thread: 47 MB.
-- **On battery nothing changes.** The desk already has the window Windows would tell, and doesn't ask it. It also knows after a minute that nobody is there, and keeps both loops at full pace.
+- **On battery nothing changes** (written before E6). The desk already has the window Windows would tell, and doesn't ask it. It also knows after a minute that nobody is there, and keeps both loops at full pace.
 
 ## Design
 
@@ -262,9 +262,13 @@ _The trial, 23 December 2026, on the owner's say: nine pictures made for it, 26 
 
 ### E6. Quieter on battery, and when nobody is there (S)
 
-- **Energy saver on:** the scene holds still, and Fritz draws at half his calm rate unless he is speaking or doing something. `power.rs` asks Windows for the two notices it doesn't ask for today.
+- **Energy saver on:** the scene holds still, and Fritz draws at half his calm rate unless he is speaking or doing something. `power.rs` asks Windows for the two notices it doesn't ask for today. ✔
 - **On battery without energy saver:** nothing changes unless the owner wants it to (question 4).
-- **Nobody there for five minutes:** the same quiet. Five and not the one that reminders use, as someone watching a film touches nothing. `cover.rs` tells his window alone that the owner is away, by choice, so telling the scene's own page too is written down as a change.
+- **Nobody there for five minutes:** the same quiet. Five and not the one that reminders use, as someone watching a film touches nothing. `cover.rs` tells his window alone that the owner is away, by choice, so telling the scene's own page too is written down as a change. ✔
+- _As built: one word for both, `power:easy` (`easy.rs`), to his page and the study's alone, and without the reason: `avatar:away`, at one minute, is still for his window alone. Windows has an older notice (battery saver) and one that took its place in Windows 11 24H2 (energy saver). A Windows before that has the older alone, so either counts. Both answered at once on the owner's PC, with "off"._
+- _The study isn't left halfway: while his circle is on its way after him, or a ring flares, it runs, and then it rests again. Otherwise the tour, and a card he has put something on, would have had no ring on energy saver._
+- _At 7.5 frames a second one takes 133 ms, and the loop told him of 100 at the most: he would have breathed and swayed a quarter slower. It is now one and a half frames, where that is more: at the study's ten a second too, where a frame a little late was cut short._
+- _In Edge on the Intel GPU: the study 3.6% to 0.0, and he 2.6% to 1.4, at 8.5 frames a second with his blinks. In all 6.2 points became 1.4, more than the 1 to 2 expected below. Still to be seen in the app._
 
 After E3 this saves 1 to 2 points of the Intel GPU, so it comes after it. What the owner reads of it must not say *quiet*: Quiet mode is a setting of its own since plan 22 (R16), and means reminders that wait.
 
@@ -288,7 +292,7 @@ Each commit has the owner's review, and each slice ends with `ollama_costs.py`, 
 | **E3** ✔ | The scene in small canvases over a slow one; still under a maximised window. To be measured in the app | high | M | the owner's eye |
 | **E4** | Gemma's eyes (done); llava out of the start, for other models | low now | S | — |
 | **E5** ✔ | Voice, hearing and the second Fritz let go | medium | M | — |
-| **E6** | Energy saver, and nobody there | medium | S | E3 |
+| **E6** ✔ | Energy saver, and nobody there | medium | S | E3 |
 | **E7** | Small caps in the brain | medium | S | — |
 
 E4's rest, E5 and E7 depend on nothing, so they can fill any gap. The desk slices (E3, E5, E6) touch `lib.rs` and pages that plan 24 would change too (plan 22 is built), so each starts from a tree with none of that half done.

@@ -13,6 +13,8 @@
  * It stops while the display is off and while the shell says its monitor
  * is covered (a fullscreen app, a window over all of its work area, the
  * lock screen), and rests as one still frame at motion's functional level.
+ * It rests as well while he is to go easy on the PC (avatar/easy.ts: energy
+ * saver on, or nobody there), but for a ring and the circle's way after him.
  * While the circle eases after Fritz, or the summoning ring flares, the loop
  * runs faster, and slows again once it has; the circle's fades keep the
  * scene's own rate. Drawing the whole monitor is what costs, so the light is
@@ -26,6 +28,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Adrift } from "../avatar/adrift";
+import { EASY_EVENT, fetchEasy, parseEasy } from "../avatar/easy";
 import { PacedLoop } from "../avatar/PacedLoop";
 import { POWER_EVENT, afterAsking, fetchDisplayOn, parseDisplay } from "../avatar/run";
 import { watchTheme } from "../divora/theme";
@@ -86,6 +89,8 @@ let shown = false;
 let lost = false;
 let covered = false;
 let displayOn = true;
+/** He is to go easy on the PC. */
+let easy = false;
 let online = false;
 /** Ten seconds without his brain: the cards say so then, not at once, so a
  * link that drops and mends in a moment changes none of them (the threads
@@ -105,6 +110,8 @@ const fresh = new Freshness();
 const widgets = mountWidgets(document.getElementById("widgets") as HTMLElement, (sizes, rects, on) =>
   invoke(SIZES_CMD, sizesArgs(sizes, rects, on)), () => redrawSoon());
 
+/** What isn't left halfway when the scene is to rest. */
+const stirring = (): boolean => follow.moving || portal.ring(performance.now()) !== null;
 const loop = new PacedLoop((dt) => run.tick(dt), SCENE_FPS);
 const run = new SceneRun((t, dt) => {
   if (!ctx || !ramp || size.width <= 0 || lost) return;
@@ -134,7 +141,7 @@ const run = new SceneRun((t, dt) => {
   }
   frames += 1;
   if (!looping) watchStale();
-}, loop);
+}, loop, stirring);
 
 /** The light over the whole page as it is at scene time `t`, and the grain
  * over it. */
@@ -166,7 +173,8 @@ function drawStudyCircle(k: Ink, t: number, looping: boolean): void {
     r,
     presence,
     spin: (t / SPIN_S) * Math.PI * 2,
-    spark: looping ? t / SPARK_S : null,
+    // None while it runs for a ring alone: they would come and go with it.
+    spark: looping && !easy ? t / SPARK_S : null,
     nodes: shown.map((name, i) => ({ name, angle: angles[i]!, lit: fresh.lit(name, now, online) })),
   }, k, glyphs));
 }
@@ -231,6 +239,7 @@ function watchStale(): void {
   backdrops,
   covered,
   displayOn,
+  easy,
   online,
   away: adrift.at(performance.now()),
   width: canvas.width,
@@ -404,6 +413,21 @@ async function boot(): Promise<void> {
   displayOn = afterAsking(await fetchDisplayOn(), heardDisplay, displayEvents, displayOn);
   run.setDisplay(displayOn);
 
+  // Whether he is to go easy on the PC.
+  let easyEvents = 0;
+  const goEasy = (on: boolean): void => {
+    easy = on;
+    run.setEasy(on);
+  };
+  await listen<unknown>(EASY_EVENT, (e) => {
+    const on = parseEasy(e.payload);
+    if (on === null) return;
+    easyEvents += 1;
+    goEasy(on);
+  });
+  const heardEasy = easyEvents;
+  goEasy(afterAsking(await fetchEasy(), heardEasy, easyEvents, easy));
+
   // This window's own word: a plain listen would hear every study scene's.
   const me = getCurrentWebviewWindow();
   let coveredEvents = 0;
@@ -447,16 +471,18 @@ async function boot(): Promise<void> {
   // Where he is going, to a card this page draws.
   await me.listen<unknown>(PORTAL_EVENT, (e) => {
     const at = parsePortal(e.payload);
-    if (at === undefined || run.now !== "loop") return;
+    if (at === undefined || !run.lively) return;
     portal.flare(at, performance.now());
+    run.stir();
     loop.setFps(MOVING_FPS);
   });
   // A card rung, by the tour (plan 20, T4) or as he has put something on it
   // (plan 22, R28): the same ring, round it.
   await me.listen<unknown>(SPOTLIGHT_EVENT, (e) => {
     const at = parsePortal(e.payload);
-    if (at === undefined || run.now !== "loop") return;
+    if (at === undefined || !run.lively) return;
     portal.flare(at, performance.now());
+    run.stir();
     loop.setFps(MOVING_FPS);
   });
 

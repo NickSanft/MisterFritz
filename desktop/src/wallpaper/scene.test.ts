@@ -47,6 +47,11 @@ describe("when the study scene draws", () => {
     expect(drawing(false, false, 1)).toBe("none");
     expect(drawing(true, true, 1)).toBe("none");
     expect(drawing(false, true, 0)).toBe("none");
+    // Held still, it rests at any motion, where it can be seen.
+    expect(drawing(true, false, 1, true)).toBe("still");
+    expect(drawing(true, false, 0, true)).toBe("still");
+    expect(drawing(true, true, 1, true)).toBe("none");
+    expect(drawing(false, false, 1, true)).toBe("none");
   });
 
   it("draws nothing before the first theme", () => {
@@ -237,6 +242,89 @@ describe("when the study scene draws", () => {
     expect(dark.painted.length).toBe(m);
     dark.run.setDisplay(true);
     expect(dark.painted.length).toBe(m + 1);
+  });
+
+  it("rests while he is to go easy on the PC, where it is, and goes on from there", () => {
+    const { loop, painted, run } = scene();
+    run.setTheme(1);
+    run.tick(0.1);
+    const n = painted.length;
+    run.setEasy(true);
+    expect([loop.running, run.now, run.lively]).toEqual([false, "still", true]);
+    expect(painted.length, "at rest, as things are").toBe(n + 1);
+    run.setEasy(true);
+    expect(painted.length, "said again").toBe(n + 1);
+    run.redraw();
+    expect(painted.length, "and drawn as something changes").toBe(n + 2);
+    // A cover, the display and a theme leave it resting.
+    run.setCovered(true);
+    expect([run.now, run.lively]).toEqual(["none", false]);
+    run.setCovered(false);
+    run.setDisplay(false);
+    expect([run.now, run.lively]).toEqual(["none", false]);
+    run.setDisplay(true);
+    run.setTheme(0.6);
+    expect([loop.running, run.now]).toEqual([false, "still"]);
+    run.setEasy(false);
+    expect([loop.running, run.now]).toEqual([true, "loop"]);
+    expect(run.time).toBeCloseTo(0.1, 9);
+    // It may begin so, before there is a theme.
+    const late = scene();
+    late.run.setEasy(true);
+    expect([late.painted.length, late.run.now, late.run.lively]).toEqual([0, "none", false]);
+    late.run.setTheme(1);
+    expect([late.loop.running, late.painted.length]).toEqual([false, 1]);
+    // At functional nothing moves, easy or not.
+    late.run.setTheme(0);
+    late.run.setEasy(false);
+    expect([late.run.now, late.run.lively]).toEqual(["still", false]);
+  });
+
+  it("runs, resting so, until what set out has got there", () => {
+    const loop = new FakeLoop();
+    const painted: number[] = [];
+    let stirring = false;
+    const run = new SceneRun((_, dt) => void painted.push(dt), loop, () => stirring);
+    run.setTheme(1);
+    run.setEasy(true);
+    // The ring flares, or he has moved.
+    for (const begin of [() => run.stir(), () => expect(run.placed()).toBe("loop")]) {
+      run.stir();
+      expect(loop.running, "nothing has set out").toBe(false);
+      expect(run.placed()).toBe("still");
+      stirring = true;
+      begin();
+      expect(loop.running).toBe(true);
+      painted.length = 0;
+      run.tick(0.1);
+      run.tick(0.1);
+      expect(loop.running).toBe(true);
+      stirring = false;
+      run.tick(0.1);
+      expect(loop.running, "it has got there").toBe(false);
+      expect(painted, "and one more, at rest").toEqual([0.1, 0.1, 0.1, 0]);
+    }
+    // Under way as he is told to go easy: not left there.
+    run.setEasy(false);
+    stirring = true;
+    run.setEasy(true);
+    expect(loop.running).toBe(true);
+    // Never where nobody can see it.
+    run.setCovered(true);
+    run.stir();
+    expect(loop.running).toBe(false);
+    expect(run.placed()).toBe("covered");
+    expect(loop.running).toBe(false);
+    run.setCovered(false);
+    expect(loop.running, "seen again, it goes on").toBe(true);
+    stirring = false;
+    run.tick(0.1);
+    expect(loop.running).toBe(false);
+  });
+
+  it("has no spark run along a thread for as long as a ring alone", () => {
+    const main = readFileSync(path.join(here, "main.ts"), "utf8").replace(/\r\n/g, "\n");
+    expect(main).toContain("spark: looping && !easy ? t / SPARK_S : null,");
   });
 
   it("is told by the page whenever his place comes", () => {

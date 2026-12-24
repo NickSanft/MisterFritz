@@ -203,7 +203,7 @@ export function Appearance(props: AppearanceProps): JSX.Element {
       </Row>
       <Row
         title="Study scene behind the icons"
-        desc="His study, in your colour mood, drawn on every monitor in place of your wallpaper. Off gives your wallpaper back."
+        desc="His study, in your colour mood, drawn on every monitor in place of your wallpaper. It holds still while Windows' energy saver is on. Off gives your wallpaper back."
         act="wallpaper.on"
       >
         <Toggle

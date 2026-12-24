@@ -30,6 +30,7 @@ mod companion;
 mod cover;
 mod cursor;
 mod desktop_icons;
+mod easy;
 mod env_file;
 mod foreground_log;
 mod google;
@@ -1576,6 +1577,16 @@ async fn power_display() -> bool {
     power::display_on()
 }
 
+/// Whether he is to go easy on the PC (easy.rs): for his page or a study
+/// scene's as it starts, after the last `power:easy`. Theirs alone.
+#[tauri::command]
+async fn power_easy(webview: tauri::Webview) -> Result<bool, String> {
+    if !easy::may_ask(webview.label()) {
+        return Err("only Fritz's page and the study scene ask that".to_owned());
+    }
+    Ok(easy::on())
+}
+
 /// Whether the calling study scene's monitor is covered (another app's
 /// fullscreen window, or the lock screen): for a page that starts after the
 /// last `wallpaper:covered`. Only a wallpaper window is answered.
@@ -3057,6 +3068,7 @@ pub fn run() {
             mouse_hook_status,
             sharing_refused,
             power_display,
+            power_easy,
             avatar_away,
             avatar_quiet,
             avatar_pictures,
@@ -3405,6 +3417,7 @@ mod tests {
         let events = fixture["events"].as_object().unwrap();
         assert_eq!(events["settings"], super::SETTINGS_EVENT);
         assert_eq!(events["power"], crate::power::DISPLAY_EVENT);
+        assert_eq!(events["easy"], crate::easy::EASY_EVENT);
         assert_eq!(events["status"], crate::overlay_machine::OVERLAY_STATUS_EVENT);
         assert_eq!(events["cursor"], crate::cursor::CURSOR_EVENT);
         assert_eq!(events["reload"], super::RELOAD_EVENT);
@@ -3455,7 +3468,7 @@ mod tests {
         assert_eq!(events["controlShown"], super::CONTROL_SHOWN_EVENT);
         assert_eq!(events["saidKept"], crate::said::KEPT_EVENT);
         // The tour's ten: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 57, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 58, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
