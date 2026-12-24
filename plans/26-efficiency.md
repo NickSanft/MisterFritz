@@ -2,27 +2,30 @@
 
 [← back to index](README.md) · [plan 08 — the latency tax](08-latency-tax.md) · [plan 14 — the desktop companion](14-desktop-companion.md) · [plan 18 — Fritz's own body](18-fritz-model.md) · [decisions](DECISIONS.md)
 
-_Written 22 December 2026, from the tree at `afc2206`. The owner asked for research into the brain's and the app's efficiency: memory leaks, and whether Fritz's CPU, GPU and memory use can come down, with a new phase for the high and medium items. Of the slices, E0–E7, only E4 is begun: its second half was built on 23 December 2026. Plan 14's build conventions hold (build plan § 0): one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
+_Written 22 December 2026, from the tree at `afc2206`. The owner asked for research into the brain's and the app's efficiency: memory leaks, and whether Fritz's CPU, GPU and memory use can come down, with a new phase for the high and medium items. Brought up to the tree at `726c0f0` on 24 December, 53 commits later. Of the slices, E0–E7, three are begun: E4's second half was built on 23 December, and on the 24th E0's two scripts, with the model's half of its baseline, and E1's two settings on the owner's PC. Plan 14's build conventions hold (build plan § 0): one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
 
 _How it was checked: Ollama's own logs from 18 to 22 December, the brain's real code run against a stand-in for Ollama, the desk's built pages in a headless Edge on this PC's Intel GPU, three audits of the code, whose 20 high and medium findings another reader then tried to refute (none fell, 12 were corrected), and one of the web, which nobody tried to refute. **Neither the brain nor the desk was run live**, so the desk's figures are for its pages one at a time, not for the app. E0 measures the whole._
+
+_What 24 December changed: everything here still stands but the pictures, which Gemma 4 now looks at itself (E4). The brain has a voice of its own since, for Discord, and keeps it (E5). More now goes with a message, so E2 has a tighter fit. Ollama's RAM was read as Windows counts it, with the brain running and nobody using it. No growing store was found in what was added._
 
 ---
 
 ## The short answer
 
 - **No growing leak was found**, in the brain, the shell or the pages. 2,600 turns left the brain's objects, handles and threads level.
-- **The biggest cost isn't in Fritz's code.** Ollama's model server keeps copies of past prompts in system RAM. The logs show it holding **17.6 GiB of this PC's 31 at one moment**, and about 10 GiB in ordinary use. Two settings cap it at about 6.5.
+- **The biggest cost isn't in Fritz's code.** Ollama's model server keeps copies of past prompts in system RAM. The logs show it holding **17.6 GiB of this PC's 31 at one moment**, and 9 to 10 GiB in ordinary use. Two settings cap it at about 6.5, and have since 24 December.
 - **Each new message makes the model read its whole prompt again**: about 11,000 tokens and 3.8 s before the first word. Text that changes every turn sits at the front of the prompt. Moved to the end, that wait should be about half a second.
 - **The study scene redraws the whole screen ten times a second**, for a light nobody can see move, even under a maximised window. It took 8.5% of the Intel GPU in the test. Drawn another way it takes about 1.3%, and nothing while it is hidden.
-- **Several things are loaded once and never let go**: his voice, his hearing, a second Fritz in Settings, and the models themselves after he stops.
+- **Several things are loaded once and never let go**: his voice (in the desk and in the brain), his hearing, a second Fritz in Settings, and the models themselves after he stops.
 
 | | Now | After | How sure |
 |---|---|---|---|
-| System RAM the model server may hold | 17.6 GiB at worst, about 10 in use | 6.5 GiB at most | now: its logs; after: its source, not yet tried |
+| System RAM the model server may hold | 17.6 GiB at worst, 9 to 10 in use | 6.5 GiB at most | now: its logs; after: set on 24 December, 4.5 at most in ten messages |
 | Wait for the prompt to be read, each new message | 3.8 s | about 0.5 s | now: logs; after: estimate |
-| Models still loaded once he has stopped | 8.5 GB of VRAM, until Ollama quits | five minutes | read in code |
+| Models still loaded once he has stopped | 10.1 GiB of VRAM and 7.7 of RAM, until Ollama quits | five minutes | now: measured; after: read in code |
 | Study scene, Intel GPU | 8.5% | about 1.3%; 0 when hidden | measured on test pages |
-| His voice, after one long sentence | about 630 MB, for good | gone after ten quiet minutes | measured apart from the desk |
+| His voice, after one long sentence | about 630 MB, for good | about 150, and gone after ten quiet minutes | measured apart from the desk |
+| The brain's own voice, after the first `/voice` | about 150 MB, for good | gone after ten quiet minutes | measured apart from the brain |
 | The second Fritz, once Settings › Model is seen | about 170 MB, for good | gone soon after Settings closes | measured |
 | His hearing, after the first clip | about 260 MB, for good | gone after ten quiet minutes | measured apart from the brain |
 
@@ -41,30 +44,37 @@ Ollama 0.40 runs llama.cpp's `llama-server`. It keeps two stores in system RAM, 
 | the next worst | 6.6 | 6.9 | 13.5 |
 | the others that filled | 1.9–2.5 | 7.6–8.0 | 9.6–10.2 |
 | 21 December, ordinary use | 1.9 | 7.9 | 9.8 |
+| 23 December, ordinary use | 1.3 | 7.9 | 9.1 |
 
-These are the server's own figures, not the process's memory as Windows counts it. Some runs were benches and probes, so the worst isn't typical. The owner's `OLLAMA_KEEP_ALIVE=-1` keeps the model loaded for good, so nothing gives this back.
+These are the server's own figures. **As Windows counts it**, on 24 December at 09:34, with nobody using him and the cache at 4.7 GiB: Gemma's process had 7.2 GiB of RAM to itself, and 9.3 GiB on the graphics card. Windows counts both as committed, 17.3 GiB for that one process, of the 48.5 this PC can commit. 8.7 were left, with the desk not running.
 
-**Nothing releases the models when Fritz stops**, either. The only code that unloads a model is `ollama_recovery.make_room`, after a crash. With `-1`, about 8.5 GB of VRAM and all of the above stay until Ollama itself quits, with no Fritz running.
+Keeping an old prompt takes time as well as RAM, and the person waits for it: 26 s over 166 prompts from 22 to 24 December, and more than a second for each of the slowest.
+
+Some runs were benches and probes, so the worst isn't typical. The owner's `OLLAMA_KEEP_ALIVE=-1` keeps the model loaded for good, so nothing gives this back.
+
+**Nothing releases the models when Fritz stops**, either. The only code that unloads a model is `ollama_recovery.make_room`, after a crash. With `-1`, about 10 GiB of VRAM and all of the above stay until Ollama itself quits, with no Fritz running.
 
 ### The prompt, read again every message
 
-`mister_fritz.executor` adds to the **system message**, for each message: what he remembers that bears on it (up to 4,000 characters), the person's profile, his desk note, and the Guild Wars 2 notes. Gemma's template writes the system message, then the tools, then the conversation, so everything after the first changed word has to be read again.
+`mister_fritz.executor` adds to the **system message**, for each message: what he remembers that bears on it (up to 4,000 characters), the person's profile, his desk note, and the Guild Wars 2 notes. Since 22 December those hold what every stat combination gives, 2,665 characters, on any turn that speaks of stats. Gemma's template writes the system message, then the tools, then the conversation, so everything after the first changed word has to be read again.
 
 - 61 first calls of a turn in the logs: median 11,172 tokens, **every one of them read again**, 3.82 s. 59 were logged as a full re-read.
 - They are 232 s of the 531 s the model spent reading prompts.
 - They also fill the prompt cache: each time, the old prompt is saved first.
+- From 22 to 24 December, the same: 73 of 78 long ones were read from the start. Fifteen of the 78 fell in slow spells of the graphics card, at a ninth of its speed, and those took 530 of the 697 s. A re-read of 4 s is 40 s then, so E2 matters most on the worst days.
 - Plan 01 saw this and put it off "measured, not bundled here". Plan 18 says the cache "already spares him the long prompt" (M9, *The live trial*). It doesn't.
 
 **One rule decides whether the fix works.** The server can go back only to a checkpoint made *before* the first change, and the useful one sits 1,028 tokens from the prompt's end. So all that changes, the person's own message included, must fit in that. Memories alone can take about 1,000 tokens today: 30 are fetched, with no cut for relevance, and the profile can be among them as well as in its own block.
 
+**Three things that came since are at the end already, in the person's own message, and use up that room:** where he is speaking; the message theirs is a reply to, or one sent along; and what he saw in up to four pictures, 1,500 characters each. A small text file can be 24,000. A turn with one of the large ones reads back past the useful checkpoint whatever E2 does, and that is right: it is new text.
+
+**The tools can change within a conversation too.** They come before it in the prompt, and `channel_poll` is offered only while the channel has a poll of his, so a poll put up or closed costs one re-read.
+
 ### Pictures
 
-`llava` is loaded with 32,768 tokens of context, which takes 4 GiB of VRAM beyond its 3.8 GiB of weights. It can't sit beside Gemma on a 16 GB card. So:
+On 22 December every start loaded `llava`, threw it out and loaded Gemma, and every picture threw Gemma out. Since `f346f21` Gemma 4 looks at them itself: one model is loaded at a start, and a picture throws nothing out. Its look is a short prompt of its own, so the conversation's goes into the prompt cache. It comes back only where nothing before the last message has changed: it did in the trial, but after each of the three pictures looked at since, the whole prompt was read again. That is E2's, not the picture's.
 
-- every start loads llava, throws it out, then loads Gemma: 5 to 43 s lost before Gemma can begin;
-- every picture throws Gemma out, and the reply waits for it to load again.
-
-Gemma 4 can see pictures itself. Nobody had compared its answers with llava's when this was written: E4 has what came of it.
+What is left is for whoever thinks with `gpt-oss` or `llama3.2`: `llava` is still in the warm-up there, with 32,768 tokens of context, which takes 4 GiB of VRAM beyond its 3.8 GiB of weights.
 
 ### The study scene
 
@@ -86,6 +96,7 @@ The page stops only for a fullscreen window, the lock screen or the display off.
 ### What is loaded and never let go
 
 - **His voice** (Kokoro, in the desk). 92 MB of weights, and a working store that grows to fit the longest sentence and stays there: 799 MB of private memory before loading, 939 loaded, 1,437 after one long sentence, 808 once dropped. Loading again took 0.56 s, and the desk already warms it as push-to-talk is pressed. (Measured in Python's onnxruntime 1.23.2, not the desk's 1.26.)
+- **The brain's own voice** (Kokoro again, for `/voice`, voice notes and voice channels since 23 December): about 150 MB from the first line on. It is loaded at the first line he speaks there. It gives its working store back after each line, which costs no time, so it doesn't grow as the desk's does.
 - **His hearing** (Whisper, in the brain): about 260 MB from the first clip on. Loading again took 0.7 s.
 - **The second Fritz** in Settings › Model: 46 MB in the pages and 124 MB in the graphics process, from the first time that section is seen until the desk quits, since closing Settings only hides it. It isn't drawn after 20 s, so it costs no GPU.
 
@@ -96,21 +107,42 @@ The page stops only for a fullscreen window, the lock screen or the display off.
 
 ## Design
 
-### E0. Know the number (S)
+### E0. Know the number (S; the scripts are built)
 
-- **`scripts/ollama_costs.py`**: reads Ollama's logs and prints, for each time the model was loaded: messages, tokens read and spared, full re-reads, seconds reading, the most RAM each store held, and the loads. Read-only, no text of any prompt (the logs hold none). It turns this plan's scratch work into something each slice can be judged by.
-- **`desktop/scripts/memory.ps1`**: the private memory of the desk and of each of its WebView2 processes, named by what it is for.
-- **A live baseline, on the owner's say**, about 20 minutes with the desk and the brain running: `spike0-gpu.ps1` with the scene on, off, and on under a maximised window; `memory.ps1` at start, after a spoken reply, and after Settings › Model; ten ordinary messages, then `ollama_costs.py`. The figures go in this plan and the desk's *What he costs*.
+- **`scripts/ollama_costs.py`** ✔ reads Ollama's logs and prints, for each model: the loads, the prompts, what of them was still held and what was read, how many were read again from the start, the time spent on that and on the prompt cache, and the most RAM each store held beside the most it may. `--since` counts only what came after a moment, and `--loads` lists each load. Read-only, and it shows no line of the log. Given the logs of 19 to 22 December, it finds what this plan says of them: 61 long prompts, 59 read from the start, 232 s, 17.6 GiB.
+  - What it calls slow (under a third of the model's usual speed in all of its logs) is left out of its medians, so a slow spell of the graphics card can't pass for a change of Fritz's.
+- **`desktop/scripts/memory.ps1`** ✔ the RAM, committed memory and graphics memory of the desk and of each of its WebView2 processes, named by what it is for, and **of the brain and Ollama's processes too**, which the first draft of this plan left out: E1 and E7 can't be judged without them. WebView2 doesn't say which page a process draws, so the pages are told apart by size.
+- **The live baseline, the model's half** ✔ 24 December: ten ordinary messages on the real models, once with Ollama as it was and once with E1's two settings.
 
-### E1. Cap the model server, and let go when he stops (S; two commits, and a setting on the owner's PC)
+  | Ten messages | As it was | With E1's settings |
+  |---|---|---|
+  | Gemma's process, RAM at most | 9.2 GiB | 5.6 GiB |
+  | The same, after the last message | 8.6 GiB | 5.0 GiB |
+  | Its two stores at most, by its own count | 8.5 GiB | 4.5 GiB |
+  | His first word (median) | 1.9 s | 2.0 s |
+  | His whole reply (median) | 3.5 s | 3.7 s |
+  | Long prompts read again from the start | 10 of 10, 18 s | 10 of 10, 18 s |
+  | Spent on the prompt cache | 1.7 s | 2.0 s |
 
-1. **Two settings for Ollama**: `LLAMA_ARG_CTX_CHECKPOINTS=8` and `LLAMA_ARG_CACHE_RAM=4096`. At most 8 × 320 MiB and 4 GiB: 6.5 GiB, not 17.6.
+  - It was a copy of the brain, with memories made up for it and a store of its own, asked as in a direct message. Its prompts were 4,600 to 6,700 tokens, about half of the owner's, so the waits here are shorter than theirs.
+  - The old Ollama had run for days and the new one for a minute, but the new one's prompt cache came within 150 MiB of its 4 GiB, so that limit was at work. No more than four checkpoints were held, so the limit of eight was not.
+- **The live baseline, the desk's half, on the owner's say**, about 15 minutes with the desk running: `spike0-gpu.ps1` with the scene on, off, and on under a maximised window; `memory.ps1` at start, after a spoken reply, after a `/voice`, and after Settings › Model. The figures go in this plan and the desk's *What he costs*.
+
+### E1. Cap the model server, and let go when he stops (M; three commits, and a setting on the owner's PC)
+
+1. **Two settings for Ollama** (set on the owner's PC on 24 December; what Fritz says of them is not written yet): `LLAMA_ARG_CTX_CHECKPOINTS=8` and `LLAMA_ARG_CACHE_RAM=4096`. At most 8 × 320 MiB and 4 GiB: 6.5 GiB, not 17.6.
    - They go in Windows' own user variables, then Ollama is quit and started again. The brain's `.env` can't carry them, as Ollama is a program of its own.
-   - Ollama hands its whole environment to `llama-server`, which reads both. That is in the source of the versions here (0.40.25 and its llama.cpp), and Ollama's maintainers advise the second one in their issues. Its docs list neither, so an update could change it: `ollama_costs.py` says what the server reports.
-   - **Not lower.** One saved prompt with eight checkpoints is about 2.9 GiB, and one larger than the cache is never saved. Fewer than eight checkpoints could lose the one E2 needs during a turn with several tool calls.
+   - Ollama hands its whole environment to `llama-server`, which reads both. That is in the source of the versions here (0.40.25 and its llama.cpp), and Ollama's maintainers advise the second one in their issues. The server's log has said *of 8* and *4096 MiB* since they were set. Ollama's docs list neither, so an update could change it: `ollama_costs.py` says what the server reports.
+   - **Not lower.** One saved prompt with eight checkpoints is about 3 GiB (Gemma's largest with eight, in the logs, is 3,082 MiB), and one larger than the cache is never saved. Fewer than eight checkpoints could lose the one E2 needs during a turn with several tool calls.
    - In the logs, eight and 4 GiB would have kept about 95% and 89% of the times an old prompt was picked up again. The rest cost one re-read each, about 1.2 s.
-   - They cover everything Ollama runs, not only Fritz. So Fritz doesn't set them himself: the README says what they do and how, and `scripts/setup.py` prints the two lines for a brain whose models are pinned.
-2. **Let go when he stops.** As the brain is asked to stop, it tells Ollama, for each of its own models that is loaded *and* pinned, to keep it five minutes more (a request with no prompt). A restart finds them warm; otherwise the VRAM and the RAM come back.
+   - They cover everything Ollama runs, not only Fritz. So Fritz sets them only where the person ticks it (point 2). For a brain run from the repository, the README says what they do and how, and `scripts/setup.py` prints the two lines.
+2. **A tick for them in the setup** (asked for by the owner on 24 December): *Keep Ollama's memory use down*, under the models in the first run, and the same row in Settings › Brain afterwards. Unticked, as it changes something other programs use too, and the row says so.
+   - **In the setup, not on the installer's own pages.** Tauri's installer has no page of its own to add to without taking over its whole template; it runs again at every update; and Ollama is often not there yet. The setup's second step is where Ollama is found and his models are chosen.
+   - **Ticked**, the desk writes the two to the person's own variables (`HKCU\Environment`) and tells Windows, so that no sign-out is needed. No administrator, no new crate. It works once Ollama is quit and started again, so the row says that and Fritz doesn't quit it himself.
+   - **A value that is there already is left as it is**, and the row shows it: the owner's own two, say.
+   - **Unticked or uninstalled**, only what Fritz wrote is taken away, and only where it still has the value he gave it. An update runs the uninstaller too, so there it stays.
+   - Not offered where Ollama runs on another PC, which this one's variables don't reach.
+3. **Let go when he stops.** As the brain is asked to stop, it tells Ollama, for each of its own models that is loaded *and* pinned, to keep it five minutes more (a request with no prompt). All three entry points do it: `main_discord`, `main_local` and `main_telegram`, which warms no model but pins the one it uses. A restart finds them warm; otherwise the VRAM and the RAM come back.
    - `/api/ps` is asked first, since such a request for a model that isn't loaded would load it. Two seconds for each at most, inside the ten the desk gives him to stop.
    - Another brain using the same model pins it again with its next message.
    - A brain that is killed says nothing, and the model stays as it does today.
@@ -119,16 +151,18 @@ E1's settings go in **before E2**. Today each turn's re-read throws the old chec
 
 ### E2. The changing words last (M; two or three commits)
 
-1. **The system message is his character and tools alone**, the same for every message in a conversation. Memories, profile, desk note, the `/gw2` command just run and the Guild Wars 2 notes move into the framing of the person's last message (`_framed_for_model`), marked as what Fritz knows and not as what they said.
+1. **The system message is his character and tools alone**, the same for every message in a conversation. Memories, profile, desk note, the `/gw2` command just run and the Guild Wars 2 notes (which gear, where from, what went wrong, stats) move into the framing of the person's last message (`_framed_for_model`), marked as what Fritz knows and not as what they said.
 2. **They fit.** Eight memories at most, about 1,500 characters, and none that is too far from what was said; the cut-off is set from the distances in the owner's store, without reading what is in it. The profile goes in once. The `search_memories` tool keeps its thirty.
+   - The stat combinations are 2,665 characters, most of the room there is. A turn that names some gets those alone; the whole list is given only where none is named.
+   - `channel_poll` is offered wherever `create_poll` is, so the tools stay the same: it says itself when there is no poll.
 3. **The conversation is cut in steps.** Once past 4,096 tokens, `_history_window` drops the oldest messages one turn at a time, so the front changes every turn. It drops to about 3,000 instead, then stays put for several turns.
-4. **The warm-up reads his real prompt.** Today it reads filler that no message can use and that then holds 916 MiB in the cache. The start does the first message's reading instead. The filler stays as the way back when his prompt can't be built.
+4. **The warm-up reads his real prompt.** Today it reads filler that no message can use and that then holds 916 MiB in the cache. The start does the first message's reading instead, for the place he is asked in most: the tools differ between the desk, a direct message and a server's channel. The filler stays as the way back when his prompt can't be built.
 5. Plan 18's sentence is corrected.
 
 **What must not change is what he says**, so this slice is judged on that first:
 
 - `scripts/probe_tools.py` before and after, on the real model, on the owner's say. The rules a note carries ("nothing known but what a tool says") may weigh differently in the person's message than in the system message.
-- `_unsourced_sources` reads the person's messages as things he was shown. What moves there must stay out of it, or a source named in a note would pass as one a tool gave.
+- `_unsourced_sources` reads the person's messages as things he was shown. What moves there must stay out of it, or a source named in a note would pass as one a tool gave. So must what the newer checks read: the made-up excuses, the unread stats, and figures read off a picture.
 - Tests that read the system message change with it: `test_mister_fritz.py` (memories, profile) and `test_gw2_untooled.py`.
 
 **The measure:** ten ordinary messages. Before: about 11,000 tokens and 3.8 s for each first call. Goal: under 2,000 tokens and under 0.7 s, with almost no full re-reads.
@@ -147,20 +181,19 @@ E1's settings go in **before E2**. Today each turn's re-read throws the old chec
    - While it is hidden, dragging him no longer draws the scene (today each move draws all of it).
    - The scene can be seen through a see-through taskbar: it holds still there, and doesn't vanish.
 
-### E4. One model for words and pictures (S, and a trial)
+### E4. One model for words and pictures (S; done for Gemma 4)
 
-1. **llava leaves the warm-up.** The start loads what every message needs. The first picture then waits for llava, as it does today in truth.
-2. **A trial of Gemma's eyes**, on the owner's say: about a dozen pictures of the owner's choosing or free ones, llava's answers beside Gemma's.
-   - **If Gemma does as well,** `VISION_MODEL` follows the thinking model wherever that model can see. No swap for a picture, one download of 4.7 GB fewer, and `llava` is no longer ticked in the setup when Gemma is.
-   - **If not,** llava gets 8,192 tokens of context: 1 GiB in place of 4. All three models would then need about 14.3 GB of the 16, so whether they stay loaded together has to be tried. Several pictures in one message may not fit in 8,192, so they would be looked at one at a time.
+1. **llava leaves the warm-up**, for whoever thinks with a model that can't see. The start loads what every message needs, and the first picture waits for llava, as it does today in truth. A few lines in `prewarm.configured_models`, and it touches nobody on the defaults.
+2. **Gemma's eyes** ✔ `f346f21`, after the trial below.
 
-_The trial, 23 December 2026, on the owner's say: nine pictures made for it, 26 questions with known answers, each picture sent as he sends it. Gemma 4 had 26 right, `llava` 5. A look took 5.8 s with Gemma 4 and 4.2 s with `llava` (medians), but a whole turn about a picture, in a conversation of 12,500 tokens, 8 to 12 s against 69 to 71 s: nothing is thrown out, and the prompt needn't be read again. So `VISION_MODEL` follows what he thinks with where that is a Gemma 4 (`setup_steps.eyes_for`), and setup fetches `llava` for the others alone. Left: with those, `llava` is still in the warm-up (point 1)._
+_The trial, 23 December 2026, on the owner's say: nine pictures made for it, 26 questions with known answers, each picture sent as he sends it. Gemma 4 had 26 right, `llava` 5. A look took 5.8 s with Gemma 4 and 4.2 s with `llava` (medians), but a whole turn about a picture, in a conversation of 12,500 tokens, 8 to 12 s against 69 to 71 s: nothing is thrown out, and the prompt needn't be read again. So `VISION_MODEL` follows what he thinks with where that is a Gemma 4 (`setup_steps.eyes_for`), and setup fetches `llava` for the others alone._
 
 ### E5. Give back what isn't used (M; three commits, each on its own)
 
-1. **His voice** is dropped after ten quiet minutes. It never waits on a sentence being spoken, and push-to-talk warms it as now. This changes plan 14's "then kept" and the tests that count the loads.
+1. **His voice in the desk gives its working store back after each line**, as the brain's does: one option of ONNX Runtime's on each run (`memory.enable_memory_arena_shrinkage`), which `ort` can set. In the brain it cost no time and took 575 MB down to 210. That is most of the 630 MB, for a line or two, so it goes first.
+2. **His voice, there and in the brain, and his hearing** are dropped after ten quiet minutes. None waits on a sentence being spoken or heard, and push-to-talk warms the desk's as now. This changes plan 14's "then kept" and the tests that count the loads.
    - A reminder after a quiet spell is spoken about half a second later.
-2. **His hearing** the same, in `stt.py`. There is no lock around it today, and Discord and the desk both use it from a pool of threads, so it gets one: it holds from the load until the last word is read. That also stops two first clips loading it twice.
+   - `stt.py` has no lock around it today, and Discord and the desk both use it from a pool of threads, so it gets one: it holds from the load until the last word is read. That also stops two first clips loading it twice. `kokoro_voice.py` has its own already.
 3. **The second Fritz** goes a minute after Settings is closed, and comes back when the section is next seen.
    - His canvas must be a new one each time: closing him ends its graphics context for good, so reusing the old one would show "He can't be shown here".
    - The pose and the turn he was left at are kept.
@@ -171,7 +204,7 @@ _The trial, 23 December 2026, on the owner's say: nine pictures made for it, 26 
 - **On battery without energy saver:** nothing changes unless the owner wants it to (question 4).
 - **Nobody there for five minutes:** the same quiet. Five and not the one that reminders use, as someone watching a film touches nothing. `cover.rs` tells his window alone that the owner is away, by choice, so telling the scene's own page too is written down as a change.
 
-After E3 this saves 1 to 2 points of the Intel GPU, so it comes after it.
+After E3 this saves 1 to 2 points of the Intel GPU, so it comes after it. What the owner reads of it must not say *quiet*: Quiet mode is a setting of its own since plan 22 (R16), and means reminders that wait.
 
 ### E7. Small caps in the brain (S; one commit)
 
@@ -186,16 +219,16 @@ Each commit has the owner's review, and each slice ends with `ollama_costs.py`, 
 
 | | What | Priority | Size | Needs |
 |---|---|---|---|---|
-| **E0** | The two scripts, and the live baseline | — | S | the owner's say for the live part |
-| **E1** | The model server capped; the models let go when he stops | high | S | the owner sets two variables and restarts Ollama |
+| **E0** | The two scripts and the model's half of the baseline (done); the desk's half | — | S | the owner's say for the desk's half |
+| **E1** | The model server capped (set on the owner's PC; the tick in the setup and the README to come); the models let go when he stops | high | M | — |
 | **E2** | The changing words last; a real warm-up | high | M | E1's settings; the owner's say for the model probe |
 | **E3** | The scene in two canvases; still under a maximised window | high | M | the owner's eye |
-| **E4** | llava out of the start; Gemma's eyes tried (done for Gemma 4) | medium | S | the owner's say for the trial |
+| **E4** | Gemma's eyes (done); llava out of the start, for other models | low now | S | — |
 | **E5** | Voice, hearing and the second Fritz let go | medium | M | — |
 | **E6** | Energy saver, and nobody there | medium | S | E3 |
 | **E7** | Small caps in the brain | medium | S | — |
 
-E0's scripts, E5 and E7 depend on nothing, so they can fill any gap. The desk slices (E3, E5, E6) touch `lib.rs` and the pages that plans 22 and 24 are changing, so each starts from a tree with none of that half done.
+E4's rest, E5 and E7 depend on nothing, so they can fill any gap. The desk slices (E3, E5, E6) touch `lib.rs` and pages that plan 24 would change too (plan 22 is built), so each starts from a tree with none of that half done.
 
 ## What this plan doesn't do
 
@@ -221,8 +254,8 @@ Looked at and left, with why:
 
 ## Questions only you can answer, with the defaults I'd take
 
-1. **May I run the desk and the brain for E0**, about 20 minutes, with ten test messages to your real model? **Default: asked again when the scripts are ready.** The scripts themselves need no say.
-2. **The two Ollama settings:** will you set them, and quit and start Ollama? **Default: yes, right after the baseline.** They apply to anything else you use Ollama for.
+1. **May I run the desk for the rest of E0**, about 15 minutes? The model's half is done. **Default: not run until you say so**, at a time of your choosing, as the mouse has to be left alone for part of it.
+2. **The two Ollama settings:** set by the owner on 24 December, after the model's half of the baseline. They apply to anything else that uses Ollama.
 3. **May the scene stop under a maximised window?** It widens what you settled for plan 14's PR 12 (fullscreen only). **Default: yes.** Nobody can see it there.
 4. **On battery without energy saver**, should he draw less? **Default: no.** Energy saver is Windows asking for less; the battery alone isn't.
 5. **After Fritz stops, how long should the models stay?** **Default: five minutes**, so a restart is quick. The other way is at once.
@@ -230,6 +263,7 @@ Looked at and left, with why:
 ## Found along the way
 
 - The README said llava is "only loaded when an image is analysed". The warm-up loads it at every start. The sentence went with E4's second half; with `gpt-oss` or `llama3.2` the warm-up still loads it.
+- With a context of the same size, two models in Ollama's log can't be told apart by it. `llava` and Gemma were loaded together for a while on 19 and 20 December, so they can share the card when enough of it is free. `ollama_costs.py` goes by what each still held.
 - `relay_store.py`'s comment calls an unclosed database connection "harmless on CPython". In Python 3.12 they wait for the garbage collector: 400 in a row went from 142 handles to 304, and all came back. No growth, so only the comment is wrong.
 - Two clips arriving first, together, could load Whisper twice. E5's lock ends that.
 
@@ -237,7 +271,7 @@ Looked at and left, with why:
 
 - **74.** What changes from message to message goes last in the prompt, in the person's own turn, and within about 1,000 tokens. The system message is the same for a whole conversation.
 - **75.** Fritz lets go of the models when he stops, however they are pinned. Pinned means "while he runs".
-- **76.** Fritz never sets an option of Ollama's for the whole PC. He says which help, and what they do.
+- **76.** Fritz sets an option of Ollama's for the whole PC only where the person ticks it. He says what it does and what else it touches, never writes over a value that is there, and takes away only his own.
 - **77.** What nobody can see isn't drawn: the study scene is still under a fullscreen window, a maximised one, a lock or a dark display. Fritz himself steps aside only for fullscreen and the lock.
 - **78.** A model or engine loaded for one job (voice, hearing, the second Fritz) is let go after a quiet spell. Only what every message needs stays.
 

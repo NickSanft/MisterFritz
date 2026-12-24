@@ -756,6 +756,27 @@ It runs on a temporary copy of the tracked files (no `.env`, no databases) and
 sends nothing anywhere but to Ollama. It needs the model, so CI runs it only on
 a scripted one (`--fake`, tests/test_probe_tools.py).
 
+### What does he cost this PC?
+
+Mostly what Ollama keeps. `scripts/ollama_costs.py` reads the logs Ollama
+writes and says, for each model, how many tokens of your prompts it had to read
+and how long that took, how many it read again from the start, and the most RAM
+it held for old prompts at one moment, beside the most it may:
+
+```bash
+python scripts/ollama_costs.py
+python scripts/ollama_costs.py --since 2026-12-24T09:30
+```
+
+It asks Ollama nothing, needs nothing installed, and prints counts, times and
+the models' names, never a line of the log. On Windows,
+`desktop\scripts\memory.ps1` says what the desktop app, the brain and Ollama
+hold of the PC's memory now, process by process:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File desktop\scripts\memory.ps1
+```
+
 `.github/workflows/ci.yml` runs on pushes to `master` (or `main`, which it also
 lists), on every pull request,
 on a nightly `schedule`, and on `workflow_dispatch` — not on every push to

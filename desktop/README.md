@@ -1693,6 +1693,10 @@ second, and between those only the patch round the ring that marks the card
 the study scene and the rest of the desktop, 10 to 15% of it with him
 parked.
 
+What he holds of the PC's memory, `scripts/memory.ps1` says: the desktop app
+and each of its WebView2 processes, the brain, and Ollama, at the moment you
+run it.
+
 For measuring, a dev build can be made to do any of these over and over,
 at a frame rate and pixel ratio of your choosing: `diagnostics.render`, in
 [docs/SPIKE0.md](docs/SPIKE0.md).
