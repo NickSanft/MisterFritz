@@ -431,6 +431,14 @@ class TestOllamasMemory(unittest.TestCase):
         self.assertEqual(self.said(LLAMA_ARG_CTX_CHECKPOINTS="16", LLAMA_ARG_CACHE_RAM="1").splitlines()[-1],
                          "✓ The two settings that keep it down are there already.")
 
+    def test_elsewhere_what_this_script_sees_is_not_what_ollama_has(self):
+        """There it is the service's, or launchd's."""
+        for system in ("Linux", "Darwin"):
+            with self.subTest(system=system):
+                self.assertEqual(self.said(system, LLAMA_ARG_CTX_CHECKPOINTS="16", LLAMA_ARG_CACHE_RAM="1"), self.said(system))
+        self.assertIn("forgets them as it restarts", self.said("Darwin"))
+        self.assertNotIn("forgets", self.said("Linux") + self.said())
+
     def test_an_ollama_elsewhere_is_not_this_pcs_to_set(self):
         self.assertEqual(self.said(host="http://a-pc:11434"), "")
 

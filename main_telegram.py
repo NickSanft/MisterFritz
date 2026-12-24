@@ -150,8 +150,6 @@ def main():
     except brain_lock.BrainBusy as e:
         logger.error("%s", e)
         sys.exit(1)
-    # He warms no model here, but his turns pin the ones they use.
-    let_go_at_the_end()
     # The owner's Google (read-only), loaded on a thread of its own: nothing
     # unless GOOGLE_MCP_ENABLED.
     google_mcp.start()
@@ -161,6 +159,8 @@ def main():
     gw2_items.start()
     gw2_achievements.start()
     start_metrics_server()
+    # He warms no model here, but his turns pin the ones they use.
+    let_go_at_the_end()
     app = Application.builder().token(TELEGRAM_BOT_TOKEN).build()
     # New messages only: from v20 these filters also match an edit and a
     # channel post, which carry no update.message (nor, a post, any user),

@@ -8,6 +8,7 @@ twice is the question, and a mock would answer yes.
 import asyncio
 import base64
 import contextlib
+import faulthandler
 import gc
 import hashlib
 import http.server
@@ -15,6 +16,7 @@ import json
 import logging
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -373,6 +375,37 @@ class TestAskedToStop(LoginCase):
             self.run_discord(stop=stop)
         stop.ask()                      # the loop is closed: calling into it would raise
         self.assertTrue(stop.asked)
+
+    def test_by_sigterm(self):
+        """`docker compose stop`, systemd and kill: he leaves as on Ctrl+C,
+        so that he closes Discord and lets go of his models."""
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        stop = main_discord._Stop()
+        main_discord.stop_when_told(stop)
+
+        async def connect():
+            signal.raise_signal(signal.SIGTERM)
+            await asyncio.wait_for(asyncio.Event().wait(), 20)
+
+        self.client.connect.side_effect = connect
+        with _discord_on(self.port):
+            self.assertEqual(self.run_discord(stop=stop), 0)
+        self.assertTrue(stop.asked)
+        self.assertTrue(self.client.is_closed())
+
+    def test_sigterm_as_the_stop_is_being_handed_over(self):
+        """Its handler breaks into whatever the main thread does, which may
+        hold the very lock that ask() waits for."""
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        stop, heard = main_discord._Stop(), threading.Event()
+        main_discord.stop_when_told(stop)
+        stop._cancel = heard.set
+        faulthandler.dump_traceback_later(30, exit=True)    # a deadlock would never fail
+        self.addCleanup(faulthandler.cancel_dump_traceback_later)
+        with stop._lock:
+            signal.raise_signal(signal.SIGTERM)
+            self.assertFalse(stop.asked)
+        self.assertTrue(heard.wait(10))
 
 
 class TestTheRealProcess(unittest.TestCase):

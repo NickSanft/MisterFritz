@@ -174,27 +174,38 @@ def let_go(client=None) -> list[str]:
     names = embedders | {_base_name(m) for m in his["chat_models"]}
     gone: list[str] = []
     until = time.monotonic() + LET_GO_ALL_S
+
+    def failed(what: str, e: Exception) -> None:
+        logger.info("Ollama could not be asked to let go of %s (%s): it keeps what he pinned until it is quit.",
+                    what, type(e).__name__)
+
     try:
         if client is None:
             import fritz_utils
             import ollama
             client = ollama.Client(host=fritz_utils.OLLAMA_HOST, timeout=LET_GO_EACH_S)
-        for loaded in client.ps().models:
-            name = _base_name(loaded.model)
-            if name not in names or not loaded.expires_at \
-                    or loaded.expires_at - datetime.now(timezone.utc) < _PINNED:
-                continue
-            if time.monotonic() > until:
-                break
+        pinned = [(m.model, _base_name(m.model)) for m in client.ps().models
+                  if m.model and m.expires_at and m.expires_at - datetime.now(timezone.utc) >= _PINNED]
+    except Exception as e:
+        failed("his models", e)
+        return gone
+    for model, name in pinned:
+        if name not in names:
+            continue
+        if time.monotonic() > until:
+            break
+        try:
             # Neither has anything to read, so neither model does any work.
             if name in embedders:
-                client.embed(model=loaded.model, input="", keep_alive=KEPT_AFTER_HIM)
+                client.embed(model=model, input="", keep_alive=KEPT_AFTER_HIM)
             else:
-                client.generate(model=loaded.model, keep_alive=KEPT_AFTER_HIM)
-            gone.append(name)
-    except Exception as e:
-        logger.info("Ollama could not be asked to let go of his models (%s): it keeps those he pinned until it is quit.",
-                    type(e).__name__)
+                client.generate(model=model, keep_alive=KEPT_AFTER_HIM)
+        except Exception as e:
+            # One he is still loading answers once it is loaded, which is too
+            # late here. The others don't wait for it.
+            failed(name, e)
+            continue
+        gone.append(name)
     if gone:
         logger.info("Ollama lets go of %s in %s, unless something asks for it first.", ", ".join(gone), KEPT_AFTER_HIM)
     return gone

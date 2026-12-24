@@ -350,9 +350,15 @@ class TestLettingGo(unittest.TestCase):
         self.assertIn("ConnectionError", said.output[0])
         self.assertNotIn("secret", said.output[0])
 
-    def test_what_it_let_go_of_before_it_failed_is_said(self):
-        ollama = _Ollama(("gemma4-fritz:latest", FOR_GOOD), ("llava:latest", FOR_GOOD), fails={"llava:latest": TimeoutError()})
-        self.assertEqual(self.prewarm.let_go(ollama), ["gemma4-fritz"])
+    def test_one_that_fails_leaves_none_of_the_others_pinned(self):
+        """As one that is still loading does: it answers once it is loaded."""
+        ollama = _Ollama(("gemma4-fritz:latest", FOR_GOOD), ("llava:latest", FOR_GOOD), ("mxbai-embed-large:latest", FOR_GOOD),
+                         fails={"gemma4-fritz:latest": TimeoutError("http://a-secret-host")})
+        with self.assertLogs(self.prewarm.logger, "INFO") as said:
+            self.assertEqual(self.prewarm.let_go(ollama), ["llava", "mxbai-embed-large"])
+        self.assertIn("let go of gemma4-fritz (TimeoutError)", said.output[0])
+        self.assertIn("lets go of llava, mxbai-embed-large in 5m", said.output[1])
+        self.assertNotIn("secret", "".join(said.output))
 
     def test_it_stops_asking_a_slow_one(self):
         ollama = _Ollama(("gemma4-fritz:latest", FOR_GOOD), ("llama3.2:3b", FOR_GOOD), ("llava:latest", FOR_GOOD))
@@ -381,12 +387,14 @@ class TestLettingGo(unittest.TestCase):
         self.assertEqual((ran.returncode, ran.stdout.split("\n")), (3, ["the turn is done", "let go", ""]), ran.stderr)
 
     def test_discords_brain_has_it_too(self):
-        """Its last block runs only as a script. Before what can fail (a login
-        refused), and only for a brain that holds the store."""
+        """Its last block runs only as a script. Before he pins any (the
+        warm-up), and only for a brain that holds the store and its port: one
+        that can't start has pinned none, and would let go of another's."""
         source = (REPO / "main_discord.py").read_text(encoding="utf-8")
         source = source[source.index("if __name__ == '__main__':"):]
-        self.assertLess(source.index("brain_lock.hold("), source.index("let_go_at_the_end()"))
-        self.assertLess(source.index("let_go_at_the_end()"), source.index("run_discord(DISCORD_BOT_TOKEN"))
+        steps = [source.index(step) for step in ("brain_lock.hold(", "    stop_when_told(stopping)", "    start_metrics_server()",
+                                                 "    let_go_at_the_end()", "    start_what_needs_no_discord()", "run_discord(DISCORD_BOT_TOKEN")]
+        self.assertEqual(steps, sorted(steps))
 
 
 if __name__ == "__main__":

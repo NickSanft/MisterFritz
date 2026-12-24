@@ -222,6 +222,19 @@ class TestWhatItStarts(_MainHarness):
         self.started["prewarm_models"].assert_called_once_with(**prewarm.configured_models())
         self.started["let_go_at_the_end"].assert_called_once_with()
 
+    def test_he_lets_go_of_what_he_pinned_and_of_nobody_elses(self):
+        """Before the warm-up, which pins; and not where he could not start:
+        what is pinned then is another brain's."""
+        self.started["let_go_at_the_end"].side_effect = lambda: self.started["prewarm_models"].assert_not_called()
+        self.assertEqual(main_local.main([]), 0)
+        self.started["prewarm_models"].assert_called_once()
+        self.started["let_go_at_the_end"].reset_mock()
+        self.started["start_admin_panel"].return_value = None
+        self.assertEqual(main_local.main([]), 2)
+        self.started["start_metrics_server"].side_effect = OSError(10048, "address in use")
+        self.assertEqual(main_local.main([]), 1)
+        self.started["let_go_at_the_end"].assert_not_called()
+
     def test_its_exit_code_is_the_serve_loops(self):
         self._serve_until_stopped.return_value = 1
         self.assertEqual(main_local.main([]), 1)

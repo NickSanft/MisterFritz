@@ -37,8 +37,8 @@ class TestOnlyNewMessages(unittest.TestCase):
                 patch.object(main_telegram.brain_lock, "hold"), \
                 patch.object(main_telegram.google_mcp, "start"), \
                 patch.object(main_telegram.gw2_items, "start"), \
-                patch.object(main_telegram, "start_metrics_server"), \
-                patch.object(main_telegram, "let_go_at_the_end") as lets_go, \
+                patch.object(main_telegram, "start_metrics_server") as metrics, \
+                patch.object(main_telegram, "let_go_at_the_end", side_effect=lambda: metrics.assert_called_once_with()) as lets_go, \
                 patch.object(main_telegram, "Application") as application:
             application.builder.return_value.token.return_value.build.return_value = app
             main_telegram.main()

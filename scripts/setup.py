@@ -385,7 +385,11 @@ def memory_hint(host: str) -> None:
     if not setup_steps.on_this_pc(host):
         return  # What is set here wouldn't reach it.
     section("Ollama's memory (optional)")
-    wanted = {name: value for name, value in setup_steps.OLLAMA_MEMORY.items() if not os.environ.get(name)}
+    system = platform.system()
+    # Only on Windows does this script see what Ollama is given: elsewhere it
+    # is in the service's own settings, or launchd's.
+    wanted = {name: value for name, value in setup_steps.OLLAMA_MEMORY.items()
+              if system != "Windows" or not os.environ.get(name)}
     if not wanted:
         success("The two settings that keep it down are there already.")
         return
@@ -393,7 +397,6 @@ def memory_hint(host: str) -> None:
     print("  up to 9.2 GiB of it, and 5.6 with these set, and was as quick. They are for")
     print("  everything you run with Ollama, not only Fritz:")
     print()
-    system = platform.system()
     if system == "Linux":
         print("    sudo systemctl edit ollama       and in it, under [Service]:")
         for name, value in wanted.items():
@@ -404,6 +407,8 @@ def memory_hint(host: str) -> None:
         print(f"    setx {name} {value}" if system == "Windows" else f"    launchctl setenv {name} {value}")
     print()
     print("  Then quit Ollama, by its icon near the clock, and start it again.")
+    if system == "Darwin":
+        print("  A Mac forgets them as it restarts.")
 
 
 # ── Main flow ────────────────────────────────────────────────────────────────

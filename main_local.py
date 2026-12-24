@@ -213,9 +213,6 @@ def main(argv: list[str] | None = None) -> int:
         logger.error("%s", e)
         return 1
 
-    # The models he pins are pinned while he runs, and no longer.
-    let_go_at_the_end()
-
     # Before anything starts a child of its own, and before the slow imports:
     # a parent gone meanwhile is noticed as soon as they are done.
     import lifeline
@@ -267,6 +264,10 @@ def main(argv: list[str] | None = None) -> int:
     if port is None:
         return 2
 
+    # The models he pins are pinned while he runs, and no longer. Not sooner:
+    # a brain that could not start has pinned none, and those it found pinned
+    # are another's.
+    let_go_at_the_end()
     prewarm_models(**configured_models())
 
     _install_stop_handlers(flag)

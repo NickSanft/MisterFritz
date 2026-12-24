@@ -158,7 +158,7 @@ which takes about a second. They are for everything Ollama runs, not only Fritz.
 - **Linux:** `sudo systemctl edit ollama`, with an `Environment="…"` line for
   each under `[Service]`, then `sudo systemctl restart ollama`.
 - **macOS:** `launchctl setenv` with each name and value, then quit Ollama and
-  start it again.
+  start it again. A Mac forgets them as it restarts, so do it again then.
 
 They go to Ollama, so in Fritz's `.env` they do nothing. Ollama hands them on to
 the server it runs, but its documents list neither, so an update could stop

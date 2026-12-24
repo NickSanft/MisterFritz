@@ -3,6 +3,7 @@ import contextlib
 import logging
 import os
 import secrets
+import signal
 import sys
 import threading
 import time
@@ -1242,6 +1243,17 @@ class _Stop:
                 cancel()
 
 
+def stop_when_told(stop: _Stop) -> None:
+    """Stop on SIGTERM (`docker compose stop`, systemd, kill) as on Ctrl+C.
+    Left as it was, it ended him on the spot, or in a container did nothing
+    until Docker killed him ten seconds later: either way he left Discord
+    without a word, and his models pinned (prewarm.let_go).
+
+    On a thread, as ask() takes a lock that what the signal broke into may be
+    holding."""
+    signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=stop.ask, name="stop", daemon=True).start())
+
+
 def start_the_desks_reminders() -> None:
     """The reminders set at the desk need no Discord (plan 22): one is due
     whether or not he can log in, which with no network is not for a while.
@@ -1320,11 +1332,10 @@ if __name__ == '__main__':
     except brain_lock.BrainBusy as e:
         logger.error("%s", e)
         sys.exit(1)
-    # The models he pins are pinned while he runs, and no longer.
-    let_go_at_the_end()
     # Before anything starts a child of its own (lifeline.py says why).
     stopping = _Stop()
     lifeline.watch(stopping.ask)
+    stop_when_told(stopping)
     # The owner's Google (read-only), loaded on a thread of its own: nothing
     # unless GOOGLE_MCP_ENABLED.
     google_mcp.start()
@@ -1334,5 +1345,8 @@ if __name__ == '__main__':
     gw2_items.start()
     gw2_achievements.start()
     start_metrics_server()
+    # The models he pins are pinned while he runs, and no longer. Not sooner:
+    # a brain that could not start has pinned none.
+    let_go_at_the_end()
     start_what_needs_no_discord()
     sys.exit(run_discord(DISCORD_BOT_TOKEN, stopping))
