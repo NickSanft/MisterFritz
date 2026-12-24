@@ -17,7 +17,7 @@ import mister_fritz
 from agent_tools import Sight
 
 from test_gw2_tools import _ALL, _ExecutorCase  # noqa: E402
-from test_mister_fritz import _notes  # noqa: E402
+from test_mister_fritz import _rules  # noqa: E402
 
 _TP = (*_ALL, "tradingpost")
 _OFFERED = {"gw2_account", "gw2_wallet", "gw2_prices", "gw2_find_item", "gw2_legendary", "gw2_goal",
@@ -151,14 +151,14 @@ class TestTheTurn(_ExecutorCase):
 
     @staticmethod
     def told(given) -> str:
-        return "\n".join(_notes(given))
+        return "\n".join(_rules(given))
 
     def test_told_the_tool_and_asked_once_more(self):
         with self.assertLogs(mister_fritz.logger, "WARNING") as logs:
             runs, out, counted = self.turn(_ends(AIMessage(content=_MADE_UP)), _ends(*_TOOL, AIMessage(content=_READ)))
         note = mister_fritz.GW2_TOPIC_NOTE.format(
             parts="Trading Post orders, sales or delivery box (gw2_trading_post)")
-        self.assertEqual(_notes(runs.given[0]), [note])
+        self.assertEqual(_rules(runs.given[0]), [note])
         again = runs.given[1]["messages"]
         self.assertEqual(again[:-1], _ends()[0][1]["messages"])            # the made-up reply left out
         self.assertEqual(again[-1], ("user", mister_fritz.GW2_UNTOOLED.format(

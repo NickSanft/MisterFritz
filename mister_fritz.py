@@ -269,9 +269,9 @@ def get_source_info(source: MessageSource, display_name: str,
 
 
 # What stands before what he knows for the turn: their profile, the memories
-# near what they said, his note on their desk, and what Guild Wars 2 asks of
-# the answer. It goes with their message, last of all, and never in the system
-# prompt. A model reads anew everything after the first word that changed, and
+# near what they said, his note on their desk, and what Guild Wars 2's stat
+# combinations give. It goes with their message, last of all, and never in the
+# system prompt. A model reads anew everything after the first word that changed, and
 # the tools, 7,000 tokens and more, stand after the system prompt: with a
 # memory in it, every message of every conversation cost him the whole of it
 # (plans/26-efficiency.md, E2). A local one that attends to a sliding window,
@@ -281,7 +281,7 @@ KNOWN_NOTE = ("Your own notes for this turn. The person neither wrote them nor s
               "and never say that you were given any.")
 
 
-def format_turn(prompt: str, context_line: str, known: str = "") -> str:
+def format_turn(prompt: str, context_line: str, known: str = "", rules: str = "") -> str:
     """Wrap a user's words in the per-turn framing sent to the model.
 
     Split out from format_prompt so the framing can be applied at the moment
@@ -300,13 +300,16 @@ def format_turn(prompt: str, context_line: str, known: str = "") -> str:
         pressuring later text replies to be terse.
 
     `known`, a line for each thing, is what he knows for the turn, beneath
-    KNOWN_NOTE.
+    KNOWN_NOTE. `rules` is what the answer must keep to, and comes after their
+    words: among the notes above them, Gemma 4 let "call that tool" go by.
     """
     parts = [("Question", prompt)]
     if context_line:
         parts.insert(0, ("Context", context_line))
     if known:
         parts.insert(0, ("Notes", "\n        ".join([KNOWN_NOTE, *known.splitlines()])))
+    if rules:
+        parts.append(("Before you answer", "\n        ".join(rules.splitlines())))
     return "\n" + "".join(f"    {name}:\n        {what}\n" for name, what in parts) + "    "
 
 
@@ -714,7 +717,8 @@ TOOL_CARDS: dict[str, str] = {"desk_note": "desk"}
 _SAID = "said"
 
 
-def _framed_for_model(msg, just_asked: str = "", quoted: str = "", seen: str = "", answering: str = "", known: str = ""):
+def _framed_for_model(msg, just_asked: str = "", quoted: str = "", seen: str = "", answering: str = "", known: str = "",
+                      rules: str = ""):
     """Re-apply a turn's framing on its way to the model.
 
     ask_stuff stores what the user actually said and parks the framing in
@@ -722,9 +726,9 @@ def _framed_for_model(msg, just_asked: str = "", quoted: str = "", seen: str = "
     turn being answered, with what they had `just_asked` (_just_asked) if it
     is shown no other way, the message it is a reply to (`answering`), and
     what somebody else wrote that came with it (`quoted`) or was in its
-    pictures (`seen`), which are kept nowhere; and above it all, his own
-    notes for the turn (`known`, beneath KNOWN_NOTE). It carries itself
-    without those too, for _said_to_him.
+    pictures (`seen`), which are kept nowhere; and, above and beneath it all,
+    his own notes for the turn (format_turn's `known` and `rules`). It carries
+    itself without those too, for _said_to_him.
     Returns the message unchanged when there is none — Fritz's own replies,
     and any turn checkpointed before this landed.
     """
@@ -733,14 +737,14 @@ def _framed_for_model(msg, just_asked: str = "", quoted: str = "", seen: str = "
     ctx = (getattr(msg, "additional_kwargs", None) or {}).get("ctx")
     about = "\n        ".join(filter(None, (
         ctx, just_asked, answering and quoted_block(answering, ANSWERING_NOTE), quoted and quoted_block(quoted), seen)))
-    if not (about or known) or not isinstance(getattr(msg, "content", None), str):
+    if not (about or known or rules) or not isinstance(getattr(msg, "content", None), str):
         return msg
     said = format_turn(msg.content, about) if about else msg.content
-    return HumanMessage(content=format_turn(msg.content, about, known), additional_kwargs={_SAID: said})
+    return HumanMessage(content=format_turn(msg.content, about, known, rules), additional_kwargs={_SAID: said})
 
 
 def _said_to_him(msg) -> str:
-    """A message with its framing but without his own notes above it: what
+    """A message with its framing but without his own notes about it: what
     those name (a mode or a seller, in a rule or a memory) no tool said."""
     return (getattr(msg, "additional_kwargs", None) or {}).get(_SAID) or _chunk_text(msg)
 
@@ -1164,7 +1168,7 @@ def _without_the_silence(messages: list) -> list:
 
 
 # Said on a turn whose words ask about a part of their own Guild Wars 2
-# account (gw2_tools.topics), in his notes with it (KNOWN_NOTE): {parts} names
+# account (gw2_tools.topics), after it (format_turn's `rules`): {parts} names
 # each part and its tool.
 GW2_TOPIC_NOTE = ("Guild Wars 2: nothing of their account is known to you but what a gw2 tool says, in this "
                   "turn or in an answer of one shown above. If their message asks about their own {parts}, "
@@ -1933,6 +1937,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
 
     # What he knows that this turn may need, a block each: it goes with their
     # message, never in the system prompt (KNOWN_NOTE).
+    rules: list[str] = []
     known = [_profile(user_id), _memories(config, _chunk_text(messages[-1]) if messages else "")]
 
     # His note on the desk, on the turns that may change it (desk_note's), so
@@ -2012,25 +2017,28 @@ def executor(state: EnhancedState, config: RunnableConfig):
         # character has them?" after, both made up (22 December).
         gw2_by_name = (bool(gw2_tools.topics(_chunk_text(messages[-1]), per_user, False, weak=False))
                        or any(name == "gw2_stats" for name, _ in gw2_topics))
-        # What each combination gives, on a turn that speaks of stats.
-        if gw2_stats.speaks_of_stats(_chunk_text(messages[-1]),
-                                     turn_flags.gw2_in_view or gw2_by_name or bool(asked or just_asked)):
+        # What each combination gives, on a turn that speaks of stats. Not
+        # where a tool is to be called, whose answer has them: with the list of
+        # them all beside it, "a complete list of all equipment templates" was
+        # answered from that and with no tool, 3 times of 3 (24 December).
+        if (not gw2_topics or gw2_stats.asks_for_others(_chunk_text(messages[-1]))) and gw2_stats.speaks_of_stats(
+                _chunk_text(messages[-1]), turn_flags.gw2_in_view or gw2_by_name or bool(asked or just_asked)):
             known.append(gw2_stats.note(gw2_stats.asked_about(_chunk_text(messages[-1]))))
         if gw2_topics:
             turn_flags.gw2_topic = True
-            known.append(GW2_TOPIC_NOTE.format(parts=_gw2_parts(gw2_topics)))
+            rules.append(GW2_TOPIC_NOTE.format(parts=_gw2_parts(gw2_topics)))
         # Or where something in the game comes from (gw2_tools.asks_where_from).
         gw2_where = gw2_tools.asks_where_from(_chunk_text(messages[-1]),
                                               turn_flags.gw2_in_view or bool(asked or just_asked))
         if gw2_where:
-            known.append(GW2_WHERE_NOTE)
+            rules.append(GW2_WHERE_NOTE)
         # Or what went wrong with it, or whether he is done.
         gw2_stuck = gw2_tools.asks_if_stuck(_chunk_text(messages[-1]),
                                             turn_flags.gw2_in_view or bool(asked or just_asked))
         # A reply that saw a tool fail is no excuse, nor what is said of it.
         gw2_failed = any(isinstance(m, AIMessage) and _marked(m, ("gw2_failed",)) for m in history)
         if gw2_stuck:
-            known.append(GW2_STUCK_FAILED if gw2_failed else GW2_STUCK_NOTE)
+            rules.append(GW2_STUCK_FAILED if gw2_failed else GW2_STUCK_NOTE)
     # The pictures that came with it, looked at before he answers and not only
     # if he thinks of it.
     seen, saw = "", ""
@@ -2050,7 +2058,8 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # context on repeated boilerplate and carry stale per-turn instructions
     # forward. With no history (budget disabled, empty state, or a single
     # oversized message) it goes alone: never a system-prompt-only input.
-    latest = (_framed_for_model(messages[-1], just_asked, turn_flags.quoted, seen, turn_flags.answering, "\n".join(filter(None, known)))
+    latest = (_framed_for_model(messages[-1], just_asked, turn_flags.quoted, seen, turn_flags.answering, "\n".join(filter(None, known)),
+                                "\n".join(rules))
               if messages else ("user", ""))
     inputs = {"messages": [("system", system_prompt), *history[:-1], latest]}
 

@@ -19,7 +19,7 @@ import mister_fritz
 from test_gw2_templates import _piece
 from test_gw2_tools import _ALL, _KEY, AccountCase, _character, _ExecutorCase, _Flags, _ok  # noqa: E402
 from test_gw2_untooled import _DM, _OFFERED, _Runs, _ends  # noqa: E402
-from test_mister_fritz import _notes  # noqa: E402
+from test_mister_fritz import _notes, _rules  # noqa: E402
 
 # What was asked, in order, and what he answered the third time.
 _ANY = "Any with givers in the list?"
@@ -342,9 +342,10 @@ class TestTheTurn(_ExecutorCase):
                 runs, reply, counted = self.turn(
                     _ends(AIMessage(content="There are none, sir.")),
                     _ends(*_called("gw2_stats", _NONE, name="Giver's"), AIMessage(content=_READ)), said=said)
-                named = [] if said == _THIS else ["Giver's"]
-                self.assertEqual(_notes(runs.given[0]), [*gw2_stats.note(named).split("\n"), mister_fritz.GW2_TOPIC_NOTE.format(
+                self.assertEqual(_rules(runs.given[0]), [mister_fritz.GW2_TOPIC_NOTE.format(
                     parts="gear with a stat combination (gw2_stats)")])
+                # What each gives is in the tool's answer: beside the question it is answered from, with no tool.
+                self.assertEqual(_notes(runs.given[0]), [])
                 self.assertEqual((reply, counted), (_READ, ["agent.gw2_untooled"]))
 
     _LISTS = "- Ana\n  4 (worn now): trinkets 3 Ascended Marauder"
@@ -406,17 +407,23 @@ class TestTheTurn(_ExecutorCase):
 
     def test_one_like_it_has_them_all(self):
         runs, *_ = self.turn(_ends(AIMessage(content="Trailblazer's, sir.")), said="Is there something like Viper's but with toughness?")
-        self.assertEqual(_notes(runs.given[0])[:43], gw2_stats.note().split("\n"))
+        self.assertEqual(_notes(runs.given[0]), gw2_stats.note().split("\n"))
+        # Of theirs too: which are like it, no tool tells him.
+        runs, *_ = self.turn(_ends(*_called("gw2_stats", _NONE, name="Trailblazer's"), AIMessage(content="None, sir.")), ran=True,
+                             said="Do I have anything like Viper's but with toughness?")
+        self.assertEqual((_notes(runs.given[0]), len(_rules(runs.given[0]))), (gw2_stats.note().split("\n"), 1))
 
     def test_no_names_where_stats_arent_the_talk(self):
         for said, talk in (("How are you today, Fritz?", True), (_ANY, False)):
             runs, *_ = self.turn(_ends(AIMessage(content="Well, sir.")), said=said, talk=talk)
             self.assertNotIn("stat combinations", str(runs.given[0]))
-        # The list itself, asked for with the stats: he knows them then too.
+        # Nor where their own gear is asked for with its stats: "a complete
+        # list" was taken to be the one in his notes (24 December).
         runs, *_ = self.turn(_ends(*_called("gw2_account", "armor 6 Ascended Viper's", what="equipment"),
                                    AIMessage(content="There, sir.")), ran=True, talk=False,
                              said="A list of all my equipment templates, with the stat distribution?")
-        self.assertEqual(_notes(runs.given[0])[:-1], gw2_stats.note().split("\n"))
+        self.assertEqual(_notes(runs.given[0]), [])
+        self.assertIn("(gw2_account)", _rules(runs.given[0])[0])
 
 
 if __name__ == "__main__":

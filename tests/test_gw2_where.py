@@ -18,7 +18,7 @@ import mister_fritz
 
 from test_gw2_tools import _ExecutorCase  # noqa: E402
 from test_gw2_untooled import _DM, _TP, _Runs, _ends  # noqa: E402
-from test_mister_fritz import _notes  # noqa: E402
+from test_mister_fritz import _rules  # noqa: E402
 
 _ASKED = "How do I get Stabilized Dark Energy in Guild Wars 2?"
 _MADE_UP = ("[mood:dry] Stabilized Dark Energy is obtained by defeating the final bosses in Fractals of the "
@@ -90,7 +90,7 @@ class TestTheTurn(_ExecutorCase):
     def test_told_and_asked_once_more(self):
         with self.assertLogs(mister_fritz.logger, "WARNING") as logs:
             runs, out, counted = self.turn(_ends(AIMessage(content=_MADE_UP)), _ends(AIMessage(content=_KNOWN)))
-        self.assertEqual(_notes(runs.given[0]), [mister_fritz.GW2_WHERE_NOTE])
+        self.assertEqual(_rules(runs.given[0]), [mister_fritz.GW2_WHERE_NOTE])
         again = runs.given[1]["messages"]
         self.assertEqual(again[:-1], _ends()[0][1]["messages"])                # the made-up reply left out
         self.assertEqual(again[-1], ("user", mister_fritz.GW2_WHERE_FROM.format(
@@ -113,7 +113,7 @@ class TestTheTurn(_ExecutorCase):
             with self.subTest(said=said):
                 runs, out, counted = self.turn(_ends(AIMessage(content=_MADE_UP)), said=said)
                 self.assertEqual(len(runs.given), 1)
-                self.assertEqual(_notes(runs.given[0]), [])
+                self.assertEqual(_rules(runs.given[0]), [])
                 self.assertNotIn("agent.gw2_where", counted)
 
     def test_held_from_the_first_word(self):

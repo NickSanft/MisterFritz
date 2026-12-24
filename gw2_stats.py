@@ -223,11 +223,17 @@ _OF_OTHERS = re.compile(
     r"boon duration|crit(?:ical)?)\b", re.IGNORECASE)
 
 
+def asks_for_others(text) -> bool:
+    """Whether `text`, which speaks of stats, asks which combination is like
+    another or has some attribute."""
+    return isinstance(text, str) and bool(_OF_OTHERS.search(text))
+
+
 def asked_about(text) -> list[str]:
     """The combinations to have beside a message about stats (note): those it
     names, or none, for all of them, where it names none or asks for others
     as well."""
-    return [] if isinstance(text, str) and _OF_OTHERS.search(text) else names_in(text)
+    return [] if asks_for_others(text) else names_in(text)
 
 
 def speaks_of_stats(text, in_talk: bool) -> bool:

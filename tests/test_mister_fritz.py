@@ -71,6 +71,12 @@ def _notes(given: dict) -> list[str]:
     return [line[8:] for line in re.split(r"\n    (?:Context|Question):\n", rest)[0].split("\n")] if rest and not head else []
 
 
+def _rules(given: dict) -> list[str]:
+    """What his answer was to keep to, told after their words (format_turn's `rules`), a line each."""
+    _, found, rest = given["messages"][-1].content.partition("\n    Before you answer:\n")
+    return [line[8:] for line in rest.removesuffix("\n    ").split("\n")] if found else []
+
+
 class _RecordingAgent:
     """Stands in for the compiled ReAct agent; captures inputs and stream_mode.
 
@@ -357,6 +363,24 @@ class TestWhatHeKnowsGoesWithTheMessage(unittest.TestCase):
                                          "- They take it black."])
         self.assertTrue(given["messages"][-1].content.endswith("\n    Question:\n        hello\n    "))
         self.assertNotIn("Context:", given["messages"][-1].content)
+
+    def test_what_the_answer_must_keep_to_comes_after_their_words(self):
+        self.assertEqual(mister_fritz.format_turn("hello", "At their desk", "They like pie.", "Call it.\nThen say so."), f"""
+    Notes:
+        {mister_fritz.KNOWN_NOTE}
+        They like pie.
+    Context:
+        At their desk
+    Question:
+        hello
+    Before you answer:
+        Call it.
+        Then say so.
+    """)
+        # With nothing else to say of the turn, and never as something said.
+        framed = mister_fritz._framed_for_model(HumanMessage(content="hello"), rules="Call it.")
+        self.assertEqual(framed.content, "\n    Question:\n        hello\n    Before you answer:\n        Call it.\n    ")
+        self.assertEqual(mister_fritz._said_to_him(framed), "hello")
 
     def test_with_no_window_it_goes_all_the_same(self):
         given = self._turn(budget=0, tea="They take it black.")

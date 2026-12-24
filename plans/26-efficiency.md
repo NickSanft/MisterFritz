@@ -178,14 +178,14 @@ E1's settings go in **before E2**. Today each turn's re-read throws the old chec
 
 ### E2. The changing words last (M; two or three commits)
 
-_Built on 24 December, in four commits; the model probe and the ten messages below are still to run, on the owner's say._
+_Built on 24 December, in five commits, and checked on the real model that day, on the owner's say (the measure, below)._
 
-1. **The system message is his character and tools alone** ✔, the same for every message in a conversation. Memories, profile, desk note, the `/gw2` command just run and the Guild Wars 2 notes (which gear, where from, what went wrong, stats) move into the framing of the person's last message (`_framed_for_model`), marked as what Fritz knows and not as what they said (`KNOWN_NOTE`).
+1. **The system message is his character and tools alone** ✔, the same for every message in a conversation. Memories, profile, desk note, the `/gw2` command just run and the Guild Wars 2 notes (which gear, where from, what went wrong, stats) move into the framing of the person's last message (`_framed_for_model`), marked as what Fritz knows and not as what they said (`KNOWN_NOTE`). What an answer must *keep to* (which Guild Wars 2 tool to call, where from, what went wrong) comes after their words, not before (`format_turn`'s `rules`).
 2. **They fit** ✔. Eight memories at most, about 1,500 characters (`MEMORY_INJECT_MAX_CHARS`, 4,000 before), and none that is too far from what was said. The profile goes in once. The `search_memories` tool keeps its thirty.
    - How far is too far was set from the distances in the owner's store, on a copy, without reading what is in it: of 53 memories, the one nearest to each thing they had said lay 0.78 from it (the median; 95% within 1.04), and the one nearest to questions of no concern to them 1.0. So 1.0 is the bound, for `mxbai-embed-large`; another embedder has none.
    - A long memory, a conversation's summary of 1,700 characters say, is cut to 600, or one alone would take the room of all. His own search still finds the whole.
    - The last message with everything in it, at 4.3 characters a token: 730 tokens at the desk and 570 on Discord, 960 with two stat combinations named, 1,500 with the whole list of them. Only that last goes over.
-   - The stat combinations are 2,665 characters, most of the room there is. A turn that names some gets those alone; the whole list is given only where none is named.
+   - The stat combinations are 2,665 characters, most of the room there is. A turn that names some gets those alone; the whole list is given only where none is named, and no tool is to be called.
    - `channel_poll` is offered wherever `create_poll` is, so the tools stay the same: it says itself when there is no poll. So is the relay tool on a voice note or a picture alone, where it refuses, as nobody typed a name.
    - **One case is left as it is:** a turn that shows him somebody else's words (a forward, or a reply to another's message) has no relay tool and no files, by the owner's rule in plan 23. It and the message after it are read whole.
    - One that asks for *other* combinations than the one it names ("like Viper's, but with toughness") still gets the whole list: `gw2_stats` finds them by name alone.
@@ -204,6 +204,23 @@ _Built on 24 December, in four commits; the model probe and the ten messages bel
 - Tests that read the system message change with it: `test_mister_fritz.py` (memories, profile) and `test_gw2_untooled.py`.
 
 **The measure:** ten ordinary messages. Before: about 11,000 tokens and 3.8 s for each first call. Goal: under 2,000 tokens and under 0.7 s, with almost no full re-reads.
+
+**What it came to** (24 December, Gemma 4, a direct message with Google's and Guild Wars 2's tools; medians):
+
+| Ten messages | Before | After |
+|---|---|---|
+| Read for the first call | 11,954 tokens, 3.85 s | 620 tokens, 0.40 s |
+| The most read for one | 12,343 tokens | 1,037 tokens |
+| His first word | 3.99 s | 0.58 s |
+
+None was read from the start, the first one included. Run again after the fix below, the first word came after 0.57 s.
+
+**What he says:** the probe's 18 questions, before and after by turns.
+
+- **The first three rounds were worse**, 49 of 54 against 53. "A complete list of all equipment templates… as well as the stat distribution" was answered with no tool, three times of three. The list of all 42 stat combinations now stood beside the question, and he took "a complete list" for that one.
+- **So that list stays out where a tool is to be called**, and the rules come after the person's words. Either alone was not enough: with the rules last and the list still there, 0 of 5; with the list gone and the rules above, "Any with givers in the list?" had its tool called 7 times of 13. Giving the one combination that was named made him skip the tool more often too (19 of 25 right against 28 of 30).
+- **Four more rounds: 68 of 72, against 69 before.** What fails is what failed before: "Any with givers in the list?", which he at times answers from the list above it, and "Why is the data unavailable?". The templates question passed all four.
+- He never spoke of his notes, in any of the 72.
 
 ### E3. The study scene draws what changes (M; two commits)
 
@@ -250,6 +267,7 @@ After E3 this saves 1 to 2 points of the Intel GPU, so it comes after it. What t
 - **At most four document readers at once**, not one for each of 24 threads. Today's folder is empty, so it costs nothing now; it would on the day someone fills it.
 - **A time limit** on the call that picks memories out of a turn: it has none.
 - **The embedder** is asked for with the owner's keep-alive. If a picture throws it out, it comes back for five minutes only.
+- **A bound on one answer's length.** Nothing stops the model but the call's 120 s. On 24 December one answer of some 1,600 ran on to 13,150 tokens, in a trial of E2's: whoever asked would have waited two minutes, for nothing. `num_predict` ends it; how many is to be set from the longest true answers in the logs.
 
 ## Slices
 
@@ -259,7 +277,7 @@ Each commit has the owner's review, and each slice ends with `ollama_costs.py`, 
 |---|---|---|---|---|
 | **E0** ✔ | The two scripts, and the baseline of the models and the desk | — | S | — |
 | **E1** ✔ | The model server capped (the README, the setup script, and a tick in the setup and Settings); the models let go when he stops | high | M | — |
-| **E2** | The changing words last; a real warm-up | high | M | E1's settings; the owner's say for the model probe |
+| **E2** ✔ | The changing words last; a real warm-up | high | M | E1's settings; the owner's say for the model probe |
 | **E3** | The scene in two canvases; still under a maximised window | high | M | the owner's eye |
 | **E4** | Gemma's eyes (done); llava out of the start, for other models | low now | S | — |
 | **E5** | Voice, hearing and the second Fritz let go | medium | M | — |
