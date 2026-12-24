@@ -128,6 +128,14 @@ REJECTED_NOW = ("ArenaNet has refused your key for a day now, so I have stopped 
                 "account.arena.net/applications and register that.")
 
 
+def no_answer(said: str) -> bool:
+    """Whether all `said` tells is why there is none: the key can't be used,
+    a list it needs isn't there, or no legendary was named."""
+    return (not said or said.endswith(gw2_client.NEEDS_NEW_KEY)
+            or said in (NO_KEY, NOT_TAKEN, REJECTED_NOW, NO_GOAL, INDEX_BUILDING, FORGE_BROKEN, ACHIEVEMENTS_BUILDING,
+                        ACHIEVEMENTS_UNREAD))
+
+
 def gate(surface: str | None, private: bool) -> bool:
     """Whether a turn from `surface`, private or not, may be offered Guild
     Wars 2 at all. Fails closed: an unknown surface, or none, never is."""
@@ -761,11 +769,12 @@ def _sab_lines(key: str, name: str) -> list[str]:
 
 
 def _characters(key: str, taken, granted: frozenset = frozenset(), character: str = "",
-                shared: bool = False) -> str:
+                shared: bool = False, to_show: list[str] | None = None) -> str:
     """Every character, most played first, with its crafting and the hero
     points it has spent; with `character`, that one, and its Super
     Adventure Box progress. `shared`: a name that matches not one character
-    is answered to the person alone (PrivateAnswer), as equip's is."""
+    is answered to the person alone (PrivateAnswer), as equip's is.
+    `to_show`: see account()."""
     data = gw2_client.get("/v2/characters", key=key, params={"ids": "all"}).data
     taken()
     found = [c for c in data if isinstance(c, dict) and _tidy(c.get("name"))] if isinstance(data, list) else []
@@ -799,7 +808,10 @@ def _characters(key: str, taken, granted: frozenset = frozenset(), character: st
             lines.append(f"…and {len(found) - CHARACTERS_SHOWN} more.")
     if "builds" not in granted:
         lines.append("Hero points spent need the builds permission, which your key lacks.")
-    return "\n".join(lines)
+    said = "\n".join(lines)
+    if to_show is not None:
+        to_show.append(said)
+    return said
 
 
 # What a character wears now, as against what waits in another equipment tab.
@@ -1014,11 +1026,12 @@ def _wearing(worn: list[dict]) -> list[str]:
 
 def _equipment(key: str, character: str, taken, shared: bool = False,
                wanted: tuple[str, tuple[str, ...]] | None = None, beneath: list[str] | None = None,
-               most: int = EVERY_CHARACTER_MAX_CHARS) -> str:
+               most: int = EVERY_CHARACTER_MAX_CHARS, to_show: list[str] | None = None) -> str:
     """What one character wears, and what its other equipment templates
     hold, or `wanted` (_slots_asked) of what it wears. With no character,
     that on every character, or else every equipment template of each
-    (`beneath`, `most`: _every_character_s_templates)."""
+    (`beneath`, `most`: _every_character_s_templates). `to_show`: see
+    account()."""
     slots, group = wanted or (None, None)
     if not _tidy(character, 40):
         if group is None:
@@ -1033,11 +1046,14 @@ def _equipment(key: str, character: str, taken, shared: bool = False,
     shown = _tidy(name, 40)
     # Shared, what it wears is all that was asked to be shown.
     others = _other_templates(key, name) if group is None and not shared else []
-    if not worn:
-        return "\n".join([f"{shown} wears nothing ArenaNet lists" + (
-            f" in its {slots} slot{'s' if len(group) > 1 else ''}." if group else "."), *others])
-    head = f"What {shown} wears now" + (f", of its {slots}:" if group else ":")
-    return "\n".join([head, *_wearing(worn), *others])
+    if worn:
+        lines = [f"What {shown} wears now" + (f", of its {slots}:" if group else ":"), *_wearing(worn)]
+    else:
+        lines = [f"{shown} wears nothing ArenaNet lists" + (
+            f" in its {slots} slot{'s' if len(group) > 1 else ''}." if group else ".")]
+    if to_show is not None:
+        to_show.append("\n".join(lines))
+    return "\n".join([*lines, *others])
 
 
 # ── Equipment templates ──────────────────────────────────────────────────────
@@ -1874,12 +1890,15 @@ class PrivateAnswer(Exception):
 
 
 def account(user_id: str, config, what: str, character: str = "", kind: str | None = None, *,
-            called: str = "gw2_account", shared: bool = False, slots: str | list[str] | None = None) -> str:
+            called: str = "gw2_account", shared: bool = False, slots: str | list[str] | None = None,
+            to_show: list[str] | None = None) -> str:
     """One part of the account (_SECTIONS), for gw2_account and /gw2's
     commands. `shared`: for others to see too, so equipment and bags raise
     PrivateAnswer rather than list the characters. `slots`: for equipment,
     which slots (_slots_asked), and with no `character`, them on every
-    character; with neither, every character's equipment templates."""
+    character; with neither, every character's equipment templates.
+    `to_show`: for characters and equipment not `shared`, gets the answer
+    as it would be if they were; left empty where there would be none."""
     needs = _SECTIONS[what]
     wanted = _slots_asked(slots) if what == "equipment" else None
     every = what in ("equipment", "bags") and not _tidy(character, 40)
@@ -1900,13 +1919,13 @@ def account(user_id: str, config, what: str, character: str = "", kind: str | No
         if what == "summary":
             return _summary(key, taken, granted)
         if what == "characters":
-            return _characters(key, taken, granted, character, shared)
+            return _characters(key, taken, granted, character, shared, to_show)
         if what == "equipment":
             # Where his reply is read, the list goes beneath it. The command
             # shows it itself.
             kept = getattr(_flags(config), "gw2_beneath", None) if called == "gw2_account" else None
             return _equipment(key, character, taken, shared, wanted, kept if isinstance(kept, list) else None,
-                              most or EVERY_CHARACTER_MAX_CHARS)
+                              most or EVERY_CHARACTER_MAX_CHARS, to_show)
         if what == "vault":
             return _vault(key, taken)
         if what == "today":
@@ -1917,8 +1936,11 @@ def account(user_id: str, config, what: str, character: str = "", kind: str | No
             return _bags(key, character, taken, shared)
         return _unlocks(key, kind, granted, taken)
 
-    return _answer(user_id, config, called, needs, work, public=_public_dailies if what == "vault" else None,
+    said = _answer(user_id, config, called, needs, work, public=_public_dailies if what == "vault" else None,
                    most=most)
+    if to_show:
+        to_show[:] = [_capped(text, most) for text in to_show]
+    return said
 
 
 def _make_account(user_id: str) -> BaseTool:

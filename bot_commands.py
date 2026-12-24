@@ -414,6 +414,14 @@ _GW2_SHARE = "Show the answer to everyone here, not only to you"
 _GW2_NAMES_WAIT_S = 2.0
 _GW2_ONE_AT_A_TIME = "Your last Guild Wars 2 command is still running. Ask again once it has answered."
 _GW2_ANSWERED_ALONE = "I could not tell which character you meant, so I have answered you alone."
+_GW2_NOT_SHOWN = "I could not show them that, or not all of it. Run the command again with `share`."
+# How long what stands under an answer works: less than the fifteen minutes
+# for which Discord lets him change the message.
+_GW2_UNDER_S = 10 * 60
+# The most names Discord takes in a menu, and how long an answer that is ready
+# waits for them.
+_GW2_MENU_NAMES = 25
+_GW2_MENU_WAIT_S = 5.0
 # /gw2 data commands running at once, everybody's: each holds a pool thread
 # through many ArenaNet requests, and the same pool runs every model turn.
 _GW2_DATA_AT_ONCE = max(1, fritz_utils.BLOCKING_POOL_SIZE // 4)
@@ -427,7 +435,7 @@ _GW2_HELP = (
     (("forget",), "delete it, and your goal"),
 )
 _GW2_HELP_DATA = ("your account and achievements, the Trading Post and how far you are from a legendary, shown only to "
-                  "you unless you `share` (your own trading post never is)")
+                  "you unless you `share`, or press *Show everyone* beneath (your own trading post never is)")
 # An armor set's weights, for /gw2 legendary and /gw2 goal set.
 _GW2_WEIGHTS = [app_commands.Choice(name=w, value=w.lower()) for w in ("Light", "Medium", "Heavy")]
 
@@ -463,18 +471,119 @@ def _gw2_made_safe(text: str) -> str:
                      for line in text.split("\n"))
 
 
-async def _gw2_send(interaction: discord.Interaction, text: str, share: bool) -> None:
+class _GW2Under(discord.ui.View):
+    """What stands under a /gw2 answer that only its caller sees, for them to
+    press. It is taken away _GW2_UNDER_S after it was put there, or last
+    pressed."""
+
+    def __init__(self, caller: int):
+        super().__init__(timeout=_GW2_UNDER_S)
+        self.caller = caller
+        # How the message it is under is changed: from its sending, and then
+        # from the last press he answered, whose fifteen minutes are newer.
+        self.edit = None
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id == self.caller:
+            return True
+        await interaction.response.send_message("Only the person whose answer it is can use that.", ephemeral=True)
+        return False
+
+    async def put(self, view: discord.ui.View | None) -> None:
+        """Have `view` under the message, or nothing."""
+        try:
+            await self.edit(view=view)
+        except Exception as e:
+            logger.info("could not change what is under a /gw2 answer: %s", type(e).__name__)
+
+    async def answer(self, interaction: discord.Interaction, view: discord.ui.View | None) -> bool:
+        """Answer a press by having `view` under the message, or nothing:
+        whether Discord took it. If not, what is there is taken away at once:
+        the press put its end off, to when the message can't be changed."""
+        try:
+            await interaction.response.edit_message(view=view)
+        except Exception as e:
+            logger.warning("could not answer a press under a /gw2 answer: %s", type(e).__name__)
+            self.stop()
+            await self.put(None)
+            return False
+        self.edit = interaction.edit_original_response
+        return True
+
+    async def on_timeout(self) -> None:
+        await self.put(None)
+
+
+class _GW2Show(_GW2Under):
+    """*Show everyone* (plan 23, R31): `to_show`, the answer as it would have
+    been shared, for the whole channel, once, and whose it is."""
+
+    def __init__(self, caller: int, called: str, to_show: str):
+        super().__init__(caller)
+        self.called, self.to_show = called, to_show
+
+    @discord.ui.button(label="Show everyone", style=discord.ButtonStyle.secondary)
+    async def show(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if self.is_finished():          # pressed twice at once: it is shown once
+            await interaction.response.defer()
+            return
+        METRICS.increment("discord_commands.gw2.shown")
+        self.stop()
+        if not await self.answer(interaction, None):
+            return
+        whose = f"**{relay_format.inert(interaction.user.display_name)}** shows this, from {linked(f'`{self.called}`')}:\n"
+        if not await _gw2_send(interaction, self.to_show, True, head=whose):
+            await _gw2_say(interaction, _GW2_NOT_SHOWN)
+
+
+class _GW2Pick(_GW2Under):
+    """One of the caller's characters to look at (plan 23, R30): `look`, with
+    the press, by then answered, and the name."""
+
+    def __init__(self, caller: int, names: tuple[str, ...], look):
+        super().__init__(caller)
+        self.look = look
+        self.asks = "What one of them wears" + (
+            f" ({_GW2_MENU_NAMES} of your {len(names)}: type another's name)" if len(names) > _GW2_MENU_NAMES else "")
+        self.menu = discord.ui.Select(placeholder=self.asks, options=[
+            discord.SelectOption(label=name) for name in names[:_GW2_MENU_NAMES]])
+        self.menu.callback = self.picked
+        self.add_item(self.menu)
+
+    async def picked(self, interaction: discord.Interaction) -> None:
+        name = self.menu.values[0]
+        self.menu.disabled, self.menu.placeholder = True, f"Looking at {name}…"
+        if not await self.answer(interaction, self):
+            return
+        try:
+            await self.look(interaction, name)
+        finally:
+            # With none chosen, so that the same one can be again.
+            self.menu.disabled, self.menu.placeholder = False, self.asks
+            await self.put(None if self.is_finished() else self)
+
+
+async def _gw2_send(interaction: discord.Interaction, text: str, share: bool, under: _GW2Under | None = None,
+                    head: str = "") -> bool:
     """A /gw2 data command's answer, made safe, in pieces Discord takes, to
     the person alone unless they chose to share it, never letting a failure
-    to send it escape. No mentions, and no previews of a typed address: for
-    those it is a follow-up from the first, and not say()'s edit, for which
-    the library has no such thing."""
+    to send it escape: whether all of it was sent. `under` goes beneath the
+    last piece, and `head`, his own words, before the first. No mentions, and
+    no previews of a typed address: for those it is a follow-up from the
+    first, and not say()'s edit, for which the library has no such thing."""
+    pieces = split_into_chunks(head + _gw2_made_safe(text)) or [_GW2_FAILED]
     try:
-        for chunk in split_into_chunks(_gw2_made_safe(text)) or [_GW2_FAILED]:
-            await interaction.followup.send(chunk, ephemeral=not share, suppress_embeds=True,
-                                            allowed_mentions=discord.AllowedMentions.none())
+        for i, piece in enumerate(pieces, start=1):
+            last = under if i == len(pieces) else None
+            sent = await interaction.followup.send(piece, ephemeral=not share, suppress_embeds=True,
+                                                   allowed_mentions=discord.AllowedMentions.none(),
+                                                   **({"view": last} if last else {}))
+            if last:
+                last.edit = sent.edit
     except Exception as e:
         logger.warning("could not deliver a /gw2 answer: %s", type(e).__name__)
+        return False
+    return True
 
 
 async def _gw2_learn_characters(user_id: str) -> None:
@@ -2091,8 +2200,8 @@ class GW2Commands(commands.Cog):
     description is how somebody finds out how to opt in. register, status and
     forget work for anyone; the data commands (G7) only for somebody with a
     usable key. Every answer is ephemeral, but a data command's when its
-    caller chooses `share`, and none says the key: only its last four
-    characters.
+    caller chooses `share` or then presses *Show everyone*, and none says the
+    key: only its last four characters.
     """
 
     def __init__(self, bot: commands.Bot):
@@ -2163,7 +2272,8 @@ class GW2Commands(commands.Cog):
     # ── The data commands (G7): what the GW2 tools tell the model ───────────
 
     async def _data(self, interaction: discord.Interaction, share: bool, called: str, run, *typed: str,
-                    about: str | None = None, weight: str | None = None, goal: bool = False) -> None:
+                    about: str | None = None, weight: str | None = None, goal: bool = False,
+                    look=None) -> None:
         """One data command: what was `typed` refused if it holds a key (the
         answer can say it back, and shared, to the channel); the key checked
         (_gw2_gate); then deferred, to the person alone unless `share`, and
@@ -2172,7 +2282,13 @@ class GW2Commands(commands.Cog):
         fixed words. What they ran is kept for their next chat turn
         (gw2_tools.note_asked), with the legendary or item it was `about`
         and a set's `weight`, or their saved `goal`: the answer never
-        enters the conversation."""
+        enters the conversation.
+
+        An answer for the person alone has *Show everyone* beneath it in a
+        server, where there is something to show: all of it, or the second
+        of the two `run` returns. Where there isn't, `look` puts their
+        characters there, to look at one: the press for that is answered
+        before it comes here, so nothing is deferred for it."""
         METRICS.increment(f"discord_commands.gw2.{called}")
         if any(fritz_utils.secret_shaped(text) for text in typed if text):
             await _gw2_say(interaction, linked(fritz_utils.with_gw2_pointer(fritz_utils.PASTED_KEY_REPLY)))
@@ -2187,26 +2303,57 @@ class GW2Commands(commands.Cog):
         self._gw2_running.add(row.user_id)
         gw2_tools.note_asked(row.user_id, f"/gw2 {called.replace('_', ' ')}", about, weight, goal=goal)
         try:
-            await interaction.response.defer(ephemeral=not share, thinking=True)
+            if not interaction.response.is_done():
+                await interaction.response.defer(ephemeral=not share, thinking=True)
+            to_show = ""
             async with self._gw2_slots:      # waits on the event loop, not on a pool thread
                 try:
                     said = await run_blocking(run, row.user_id)
+                    said, to_show = said if isinstance(said, tuple) else (said, said)
+                    if gw2_tools.no_answer(said):
+                        to_show, look = "", None
                 except gw2_tools.PrivateAnswer as e:
-                    if share:
-                        # The defer made the first answer the channel's.
-                        await _gw2_send(interaction, _GW2_ANSWERED_ALONE, True)
-                    await _gw2_send(interaction, str(e), False)
-                    return
+                    # The defer made the first answer the channel's, whatever
+                    # that asks for: unless one was sent, this would be it.
+                    if share and not await _gw2_send(interaction, _GW2_ANSWERED_ALONE, True):
+                        said = _GW2_FAILED
+                    else:
+                        said, share = str(e), False
                 except gw2_client.GW2Error as e:
-                    said = str(e)
+                    said, look = str(e), None
                 except httpx.HTTPError:
-                    said = _GW2_SLOW
+                    said, look = _GW2_SLOW, None
                 except Exception as e:
                     logger.warning("/gw2 %s failed: %s", called, type(e).__name__)
-                    said = _GW2_FAILED
-            await _gw2_send(interaction, said, share)
+                    said, look = _GW2_FAILED, None
+            under = None
+            if to_show and not share and interaction.guild_id is not None:
+                under = _GW2Show(interaction.user.id, f"/gw2 {called}", to_show)
+            elif look is not None and not to_show and not share:
+                names = await self._character_names(row.user_id, row.rev, _GW2_MENU_WAIT_S)
+                under = _GW2Pick(interaction.user.id, names, look) if names else None
+            await _gw2_send(interaction, said, share, under)
         finally:
             self._gw2_running.discard(row.user_id)
+
+    async def _character_names(self, user_id: str, rev: int, wait: float) -> tuple[str, ...]:
+        """The names kept of their characters, for their key at `rev`. With
+        none kept, they are asked for on the pool and waited for up to `wait`
+        seconds. None came: ()."""
+        names = gw2_tools.known_characters(user_id, rev)
+        if names is None:
+            task = self._learning.get(user_id)
+            if task is None:
+                task = asyncio.get_running_loop().create_task(_gw2_learn_characters(user_id))
+                self._learning[user_id] = task
+                task.add_done_callback(lambda done: self._learning.pop(user_id, None))
+            try:
+                # Shielded: whoever stops waiting leaves the ask be.
+                await asyncio.wait_for(asyncio.shield(task), wait)
+            except asyncio.TimeoutError:
+                return ()
+            names = gw2_tools.known_characters(user_id, rev) or ()    # None: the ask failed
+        return names
 
     @gw2.command(name="account", description="Your Guild Wars 2 account: expansions, hours played, fractals, WvW, daily AP")
     @app_commands.describe(share=_GW2_SHARE)
@@ -2219,10 +2366,11 @@ class GW2Commands(commands.Cog):
                            share=_GW2_SHARE)
     async def gw2_characters(self, interaction: discord.Interaction,
                              character: Optional[app_commands.Range[str, 1, 40]] = None, share: bool = False):
-        await self._data(interaction, share, "characters",
-                         lambda user: gw2_tools.account(user, None, "characters", character or "",
-                                                        called="/gw2 characters", shared=share),
-                         *([character] if character else []))
+        def run(user):
+            to_show: list[str] = []
+            return gw2_tools.account(user, None, "characters", character or "", called="/gw2 characters",
+                                     shared=share, to_show=to_show), "".join(to_show)
+        await self._data(interaction, share, "characters", run, *([character] if character else []))
 
     @gw2_characters.autocomplete("character")
     async def _gw2_characters_character(self, interaction: discord.Interaction,
@@ -2234,21 +2382,26 @@ class GW2Commands(commands.Cog):
                            share=_GW2_SHARE)
     async def gw2_equip(self, interaction: discord.Interaction,
                         character: Optional[app_commands.Range[str, 1, 40]] = None, share: bool = False):
-        await self._data(interaction, share, "equip",
-                         lambda user: gw2_tools.account(user, None, "equipment", character or "", called="/gw2 equip",
-                                                        shared=share), *([character] if character else []))
+        await self._equip(interaction, character or "", share=share)
+
+    async def _equip(self, interaction: discord.Interaction, character: str, *, share: bool = False):
+        """/gw2 equip, and one picked from the menu under its answer."""
+        def run(user):
+            to_show: list[str] = []
+            return gw2_tools.account(user, None, "equipment", character, called="/gw2 equip", shared=share,
+                                     to_show=to_show), "".join(to_show)
+        await self._data(interaction, share, "equip", run, *([character] if character else []), look=self._equip)
 
     @gw2_equip.autocomplete("character")
     async def _gw2_equip_character(self, interaction: discord.Interaction,
                                    current: str) -> list[app_commands.Choice[str]]:
         # Kept names, read on the event loop as relay's are: autocomplete
         # cannot defer and has three seconds, and the pool can be full of
-        # model turns for minutes. With none kept, they are asked for on the
-        # pool and waited for up to _GW2_NAMES_WAIT_S: Discord asks once as
-        # the option is reached, and a list empty then stayed empty until
-        # the person typed (the owner's check). Slower, a later keystroke
-        # has them. canonical_user_id, not _identity, which writes to the
-        # alias table.
+        # model turns for minutes. With none kept, they are waited for up to
+        # _GW2_NAMES_WAIT_S: Discord asks once as the option is reached, and
+        # a list empty then stayed empty until the person typed (the owner's
+        # check). Slower, a later keystroke has them. canonical_user_id, not
+        # _identity, which writes to the alias table.
         user_id = fritz_utils.resolve_identity(canonical_user_id("discord", interaction.user.id))
         try:
             row = gw2_store.status(user_id)
@@ -2256,21 +2409,10 @@ class GW2Commands(commands.Cog):
         except Exception as e:
             logger.info("could not look for a GW2 key to offer characters: %s", type(e).__name__)
             return []
-        names = gw2_tools.known_characters(user_id, row.rev if ready else None)
-        if names is None:
-            if not ready:
-                return []
-            task = self._learning.get(user_id)
-            if task is None:
-                task = asyncio.get_running_loop().create_task(_gw2_learn_characters(user_id))
-                self._learning[user_id] = task
-                task.add_done_callback(lambda done: self._learning.pop(user_id, None))
-            try:
-                # Shielded: a keystroke that stops waiting leaves the ask be.
-                await asyncio.wait_for(asyncio.shield(task), _GW2_NAMES_WAIT_S)
-            except asyncio.TimeoutError:
-                return []
-            names = gw2_tools.known_characters(user_id, row.rev) or ()    # None: the ask failed
+        if not ready:
+            gw2_tools.known_characters(user_id, None)       # drops what was kept
+            return []
+        names = await self._character_names(user_id, row.rev, _GW2_NAMES_WAIT_S)
         needle = (current or "").casefold()
         return [app_commands.Choice(name=name, value=name) for name in names if needle in name.casefold()][:25]
 
@@ -2319,9 +2461,9 @@ class GW2Commands(commands.Cog):
         ("sold", "Sold, last 90 days"), ("delivery", "Delivery box"))])
     async def gw2_tradingpost(self, interaction: discord.Interaction, what: app_commands.Choice[str],
                               days: Optional[app_commands.Range[int, 1, 90]] = None, share: bool = False):
-        def run(user: str) -> str:
+        def run(user: str) -> tuple[str, str]:
             said = gw2_tools.trading_post(user, None, what.value, days, called="/gw2 tradingpost")
-            return f"{gw2_tools.SHOWN_ALONE}\n{said}" if share else said
+            return f"{gw2_tools.SHOWN_ALONE}\n{said}" if share else said, ""
         # Spending is private (plans/21, A5): never deferred to the channel,
         # and the answer says so when share was ticked.
         await self._data(interaction, False, "tradingpost", run)
@@ -2348,7 +2490,7 @@ class GW2Commands(commands.Cog):
                            share: bool = False):
         def run(user):
             if not gold and not gems:
-                return "Give an amount of gold, or of gems, to exchange."
+                return "Give an amount of gold, or of gems, to exchange.", ""
             return gw2_tools.prices(user, None, "", gold or 0, gems or 0, called="/gw2 exchange")
         await self._data(interaction, share, "exchange", run)
 
@@ -2397,7 +2539,7 @@ class GW2Commands(commands.Cog):
                            weight: Optional[app_commands.Choice[str]] = None):
         chosen = weight.value if weight is not None else None
         await self._data(interaction, False, "goal_set",
-                         lambda user: gw2_tools.goal(user, None, item, chosen, called="/gw2 goal set"), item,
+                         lambda user: (gw2_tools.goal(user, None, item, chosen, called="/gw2 goal set"), ""), item,
                          about=item, weight=chosen)
 
     @gw2_goal_set.autocomplete("item")

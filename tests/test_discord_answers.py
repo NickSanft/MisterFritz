@@ -20,6 +20,7 @@ from discord_answers import linked, meanwhile, say
 from stand_ins import as_synced, with_his_commands
 
 COMMAND, PRESS = 2, 3
+_FRITZ = {"id": "9", "username": "fritz", "discriminator": "0", "avatar": None}
 _FLAG_ALONE = discord.MessageFlags(ephemeral=True).value
 
 
@@ -29,9 +30,11 @@ class DiscordCase(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
         self.bot = await with_his_commands()
+        self.bot._connection.user = discord.ClientUser(state=self.bot._connection, data=_FRITZ)
         self.cog = self.bot.get_cog("FritzCommands")
         self.screen, self.requests, self.refuses = [], [], []
-        self.sent, self.carried = None, []
+        self.sent, self.carried, self.under = None, [], []
+        self.pressed, self.original, self.on = None, None, {}       # messages, by number; `on`, by what is on it
         patcher = patch("discord.webhook.async_.AsyncWebhookAdapter.request", self.request)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -42,36 +45,52 @@ class DiscordCase(unittest.IsolatedAsyncioTestCase):
         asked = f"{route.method} {route.url.rsplit('/', 1)[1].split('?')[0]}"
         self.requests.append(asked)
         self.sent, self.carried = sent, [file.fp.read() for file in files or []]
-        if self.refuses:
-            raise self.refuses.pop()
+        self.under.append((sent.get("data") or sent).get("components"))
+        refusal = self.refuses.pop(0) if self.refuses else None
+        if refusal is not None:
+            raise refusal
         named = [file.filename for file in files or []]
         if asked == "POST callback":
             data = sent.get("data") or {}
+            self.original = "99" if sent["type"] in (4, 5) else self.pressed
             if sent["type"] in (4, 5):
                 self.screen.append({"says": data.get("content"), "alone": bool(data.get("flags", 0) & _FLAG_ALONE),
                                     "files": named})
             return {"interaction": {"id": "1", "type": 2, "response_message_loading": sent["type"] == 5,
                                     "response_message_ephemeral": False}}
-        if asked == "PATCH @original":
+        if asked.startswith("PATCH ") and "content" not in sent:
+            pass            # what is under it alone
+        elif asked == "PATCH @original":
             self.screen[0].update(says=sent["content"], files=named)
         elif asked == "POST t":
             self.screen.append({"says": sent["content"], "alone": bool(sent.get("flags", 0) & _FLAG_ALONE),
                                 "files": named})
         else:
             raise AssertionError(asked)
-        user = {"id": "9", "username": "fritz", "discriminator": "0", "avatar": None}
-        return {"id": str(100 + len(self.requests)), "channel_id": "444", "content": sent["content"], "type": 0,
-                "tts": False, "author": user, "timestamp": "2026-12-23T12:00:00+00:00", "edited_timestamp": None,
-                "mention_everyone": False, "mentions": [], "mention_roles": [], "attachments": [], "embeds": [],
-                "pinned": False}
+        number = (str(100 + len(self.requests)) if asked == "POST t" else self.original if asked == "PATCH @original"
+                  else asked.split()[1])
+        for row in sent.get("components") or ():
+            self.on.update((one["custom_id"], number) for one in row["components"])
+        return self.message(number, sent.get("content", ""))
 
-    def interaction(self, kind=COMMAND):
-        user = {"id": "7", "username": "sam", "discriminator": "0", "avatar": None}
+    @staticmethod
+    def message(number: str, says: str = "") -> dict:
+        return {"id": number, "channel_id": "444", "content": says, "type": 0, "tts": False, "author": _FRITZ,
+                "timestamp": "2026-12-23T12:00:00+00:00", "edited_timestamp": None, "mention_everyone": False,
+                "mentions": [], "mention_roles": [], "attachments": [], "embeds": [], "pinned": False}
+
+    def interaction(self, kind=COMMAND, server=False, who="7", **pressed):
+        user = {"id": who, "username": "sam", "discriminator": "0", "avatar": None}
+        member = {"user": user, "nick": "Sam *[the](x)* <@123456789012345678>", "roles": [], "joined_at": None, "deaf": False,
+                  "mute": False, "flags": 0, "permissions": "0"}
         return discord.Interaction(state=self.bot._connection, data={
-            "id": "1", "application_id": "2", "type": kind, "token": "t", "version": 1, "user": user,
+            "id": "1", "application_id": "2", "type": kind, "token": "t", "version": 1,
+            **({"member": member, "guild_id": "55"} if server else {"user": user}),
             "entitlements": [], "authorizing_integration_owners": {}, "context": 1, "app_permissions": "0",
             "attachment_size_limit": 1, "locale": "en-US", "channel": {"id": "444", "type": 1}, "channel_id": "444",
-            "data": {"id": "3", "name": "gen", "type": 1} if kind == COMMAND else {"custom_id": "x", "component_type": 2}})
+            **({"message": self.message(self.pressed)} if self.pressed else {}),
+            "data": {"id": "3", "name": "gen", "type": 1} if kind == COMMAND else
+            {"custom_id": "x", "component_type": 2, **pressed}})
 
     @staticmethod
     def shown(says, alone=False, files=()):
@@ -220,6 +239,171 @@ class TestHisFirstWordsGoWhereHeWasThinking(DiscordCase):
         await meanwhile(interaction, "wait")
         await say(interaction, "one", ephemeral=False)
         self.assertEqual(self.screen, [self.shown("one")])
+
+
+class TestWhatIsUnderAGuildWars2Answer(DiscordCase):
+    """R30 and R31, pressed as Discord has it pressed."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.gw2 = self.bot.get_cog("GW2Commands")
+        self.asked = []
+        for target, name, value in (
+                (bot_commands, "_gw2_gate", lambda _: (MagicMock(user_id="discord-7", rev=1), None)),
+                (bot_commands.gw2_tools, "note_asked", MagicMock()),
+                (bot_commands.gw2_tools, "known_characters", lambda *_: ("Ana", "Bo")),
+                (bot_commands.gw2_tools, "account", self.account)):
+            patcher = patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def account(self, user, config, what, character="", *, called, shared, to_show):
+        self.asked.append((what, character))
+        if shared:
+            raise bot_commands.gw2_tools.PrivateAnswer("You have no character called 'Zed'. Yours are: Ana, Bo.")
+        if not character:
+            return "Every template."
+        to_show.append(f"{character} wears a hat.")
+        return f"{character} wears a hat.\nIts other templates."
+
+    async def wallet(self, text="12 gold, 3 silver", server=True):
+        with patch.object(bot_commands.gw2_tools, "wallet", return_value=text):
+            await self.gw2.gw2_wallet.callback(self.gw2, self.interaction(server=server))
+
+    def what_is_under(self) -> dict:
+        """The one thing that is under what was sent or changed last."""
+        [row] = self.under[-1]
+        [one] = row["components"]
+        return one
+
+    async def press(self, one, *values, who="7", server=True, times=1):
+        self.pressed = self.on[one["custom_id"]]
+        before = asyncio.all_tasks()
+        for _ in range(times):
+            interaction = self.interaction(PRESS, server=server, who=who, custom_id=one["custom_id"],
+                                           component_type=one["type"], values=list(values))
+            self.bot._connection._view_store.dispatch_view(one["type"], one["custom_id"], interaction)
+        await asyncio.gather(*(asyncio.all_tasks() - before))
+
+    async def test_show_everyone(self):
+        discord_answers.learn(as_synced(self.bot))
+        await self.wallet("12 gold, *3* silver")
+        button = self.what_is_under()
+        self.assertEqual((button["label"], button["type"]), ("Show everyone", 2))
+        await self.press(button)
+        self.assertEqual(self.requests[2:], ["POST callback", "POST t"])
+        self.assertEqual(self.under[2], [], "the button goes as it is pressed")
+        shown = self.screen[-1]
+        self.assertIs(shown["alone"], False)
+        head, said = shown["says"].split("\n")
+        self.assertRegex(head, r"^\*\*Sam \\\*\\\[the\]\(x\)\\\* <\u200b@\u200b123456789012345678>\*\* shows this, from "
+                               r"</gw2 wallet:\d+>:$")
+        self.assertEqual(said, "12 gold, \\*3\\* silver")
+        self.assertEqual(self.sent["flags"], discord.MessageFlags(suppress_embeds=True).value)
+        self.assertEqual(self.sent["allowed_mentions"], {"parse": []})
+        self.assertIsNone(self.under[-1], "and there is none under what was shown")
+        await self.press(button)
+        self.assertEqual(len(self.requests), 4, "once")
+
+    async def test_pressed_twice_at_once(self):
+        """Both were on their way before he saw the first."""
+        await self.wallet()
+        await self.press(self.what_is_under(), times=2)
+        self.assertEqual(sorted(self.requests[2:]), ["POST callback", "POST callback", "POST t"])
+        self.assertEqual([seen["alone"] for seen in self.screen[1:]], [True, False], "shown once")
+
+    async def test_a_press_discord_had_given_up_on(self):
+        """What was pressed is taken away: the press stops it, or puts its end
+        off to when the message can't be changed."""
+        async def equip():
+            await self.gw2.gw2_equip.callback(self.gw2, self.interaction(server=True))
+        for answer, picked in ((self.wallet, ()), (equip, ("Bo",))):
+            with self.subTest(picked=picked):
+                await answer()
+                one, seen, shown = self.what_is_under(), len(self.requests), list(self.screen)
+                on = self.on[one["custom_id"]]
+                self.refuses.append(discord.NotFound(MagicMock(status=404, reason="no"), "no"))
+                with self.assertLogs("bot_commands", "WARNING"):
+                    await self.press(one, *picked)
+                self.assertEqual((self.requests[seen:], self.under[-1]), (["POST callback", f"PATCH {on}"], []))
+                await self.press(one, *picked)
+                self.assertEqual((len(self.requests), self.screen), (seen + 2, shown), "and nothing was said")
+        self.assertEqual(self.asked, [("equipment", "")])
+
+    async def test_their_characters_never_in_the_channel(self):
+        """What follows a defer for all to see is for all to see until
+        something was sent, whatever it asks for."""
+        self.refuses += [None, discord.HTTPException(MagicMock(status=500, reason="no"), "no")]
+        with self.assertLogs("bot_commands", "WARNING"):
+            await self.gw2.gw2_equip.callback(self.gw2, self.interaction(server=True), character="Zed", share=True)
+        self.assertEqual(self.requests, ["POST callback", "POST t", "POST t"])
+        self.assertEqual((self.screen[-1], self.under[-1]), (self.shown(bot_commands._GW2_FAILED), None))
+        self.assertNotIn("Ana", str(self.screen) + str(self.under[2:]))
+
+    async def test_only_by_whose_it_is(self):
+        await self.wallet()
+        await self.press(self.what_is_under(), who="8")
+        self.assertEqual(self.requests[2:], ["POST callback"])
+        self.assertEqual((self.screen[-1]["alone"], "12 gold" in self.screen[-1]["says"]), (True, False))
+
+    async def test_what_discord_wouldnt_take(self):
+        await self.wallet()
+        self.refuses += [None, discord.HTTPException(MagicMock(status=403, reason="no"), "no")]
+        with self.assertLogs("bot_commands", "WARNING"):
+            await self.press(self.what_is_under())
+        self.assertEqual(self.requests[2:], ["POST callback", "POST t", "POST t"])
+        self.assertEqual(self.screen[-1], self.shown(bot_commands._GW2_NOT_SHOWN, alone=True))
+
+    async def test_its_time_is_up(self):
+        await self.wallet()
+        [under] = self.bot._connection._view_store._synced_message_views.values()
+        await under.on_timeout()
+        self.assertEqual((self.requests[-1], self.under[-1]), ("PATCH 102", []))
+
+    async def test_one_of_their_characters(self):
+        await self.gw2.gw2_equip.callback(self.gw2, self.interaction(server=True))
+        menu = self.what_is_under()
+        self.assertEqual(([o["value"] for o in menu["options"]], menu["type"]), (["Ana", "Bo"], 3))
+        for name in ("Bo", "Ana"):
+            seen = len(self.requests)
+            await self.press(menu, name)
+            self.assertEqual(self.requests[seen:], ["POST callback", "POST t", "PATCH @original"])
+            [[row], [under], [again]] = self.under[seen:]
+            [busy], [menu] = row["components"], again["components"]
+            self.assertEqual((busy["disabled"], busy["placeholder"]), (True, f"Looking at {name}\u2026"))
+            self.assertEqual((menu["disabled"], menu["placeholder"]), (False, "What one of them wears"))
+            self.assertEqual(self.screen[-1], self.shown(f"{name} wears a hat.\nIts other templates.", alone=True))
+            self.assertEqual(under["components"][0]["label"], "Show everyone")
+        self.assertEqual(self.asked, [("equipment", ""), ("equipment", "Bo"), ("equipment", "Ana")])
+        await self.press(under["components"][0])
+        self.assertTrue(self.screen[-1]["says"].endswith("from `/gw2 equip`:\nAna wears a hat."), self.screen[-1])
+
+    async def test_in_a_private_message(self):
+        await self.gw2.gw2_equip.callback(self.gw2, self.interaction())
+        await self.press(self.what_is_under(), "Bo", server=False)
+        self.assertEqual(self.requests[2:], ["POST callback", "POST t", "PATCH @original"])
+        self.assertIsNone(self.under[-2], "nobody else to show it to")
+
+    async def test_picked_while_another_runs(self):
+        await self.gw2.gw2_equip.callback(self.gw2, self.interaction(server=True))
+        menu = self.what_is_under()
+        self.gw2._gw2_running.add("discord-7")
+        await self.press(menu, "Bo")
+        self.assertEqual(self.screen[-1], self.shown(bot_commands._GW2_ONE_AT_A_TIME, alone=True))
+        self.assertEqual(self.requests[2:], ["POST callback", "POST t", "PATCH @original"],
+                         "by the newer press's time, for the menu lasts from then")
+        self.assertIs(self.what_is_under()["disabled"], False)
+        self.gw2._gw2_running.clear()
+        await self.press(menu, "Bo")
+        self.assertIn("Bo wears a hat.", self.screen[-1]["says"])
+
+    async def test_the_menus_time_is_up_after_a_pick(self):
+        """By the pick's own fifteen minutes: the command's can be over."""
+        await self.gw2.gw2_equip.callback(self.gw2, self.interaction())
+        [under] = self.bot._connection._view_store._synced_message_views.values()
+        await self.press(self.what_is_under(), "Bo", server=False)
+        await under.on_timeout()
+        self.assertEqual((self.requests[-1], self.under[-1]), ("PATCH @original", []))
 
 
 class TestACommandHeNamesCanBePressed(DiscordCase):

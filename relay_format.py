@@ -182,22 +182,24 @@ def relay_embed(body: str, *, shown_as: str, icon_url: str | None, footer: str) 
 _BEGINNING_CHARS = 300
 
 
+def inert(text: str) -> str:
+    """`text` in one line and as text alone, to stand among Fritz's own words:
+    nothing in it is a mention, a heading or a link with a name of its own."""
+    # What plain() drops can leave a space at the front, where a heading's # is
+    # no longer the first. Twice, as it drops the ends of lines too.
+    line = " ".join(plain(" ".join(text.split())).split())
+    # What begins with a <, a mention or a command, is broken by a space of no
+    # width, as escape_mentions breaks an @: a link just before it would take a
+    # backslash for its own. escape_markdown has only the first [.
+    line = discord.utils.escape_mentions(line).replace("<", "<\u200b")
+    return "\\[".join(discord.utils.escape_markdown(part) for part in line.split("["))
+
+
 def beginning(body: str, shown_as: str | None, *, composed: bool = False) -> str:
     """How a relayed message begins, and who it is from, for the form that
     answers it, which covers the footer too: so it says here whether the words
-    are Fritz's (`composed`). In one line, and as text alone: unlike the embed
-    it came in, a form shows his words and theirs alike, so nothing in it may
-    be a mention, a heading or a link with a name of its own."""
-    def inert(text: str) -> str:
-        # What plain() drops can leave a space at the front, where a heading's
-        # # is no longer the first. Twice, as it drops the ends of lines too.
-        line = " ".join(plain(" ".join(text.split())).split())
-        # What begins with a <, a mention or a command, is broken by a space of
-        # no width, as escape_mentions breaks an @: a link just before it would
-        # take a backslash for its own. escape_markdown has only the first [.
-        line = discord.utils.escape_mentions(line).replace("<", "<\u200b")
-        return "\\[".join(discord.utils.escape_markdown(part) for part in line.split("["))
-
+    are Fritz's (`composed`). As text alone (inert): unlike the embed it came
+    in, a form shows his words and theirs alike."""
     said = inert(body[:_BEGINNING_CHARS]) + ("…" if len(body) > _BEGINNING_CHARS else "")
     return f"**{inert(shown_as or 'They')}** {'had me say' if composed else 'wrote'}:\n> {said}"
 

@@ -117,7 +117,7 @@ A name is matched the way `gw2_find_item` matches an item: exact, then folded, t
 - **`nearest`:** the achievements started and not done, closest first by `current / max`. Dailies, weeklies, repeatables and those with no `max` are left out unless asked for.
 - **Nothing:** the total of points. It is worked out as the sites do, and said to be "as the API counts it, which leaves out some old festival achievements".
 
-`/gw2 achievements` does the same on Discord. Answers are private, under plan 15's gate: `gw2_ran` is set, the reply is flagged out of memory and summaries, and nothing is shown in a public channel without `share:`.
+`/gw2 achievements` does the same on Discord. Answers are private, under plan 15's gate: `gw2_ran` is set, the reply is flagged out of memory and summaries, and nothing is shown in a public channel without `share:`, or the person's pressing *Show everyone* (plan 23, R31).
 
 ### Today and this week (A3)
 

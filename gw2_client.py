@@ -102,6 +102,10 @@ class AccountFailing(GW2Error):
     words = "ArenaNet's API is failing for this account just now. A new key may help later."
 
 
+# How ScopeMissing ends, whichever permission it is.
+NEEDS_NEW_KEY = "Permissions are fixed when a key is made, so this needs a new key."
+
+
 class ScopeMissing(GW2Error):
     """403 "requires scope ...": the key was made without a permission this
     needs. Permissions are fixed when a key is made."""
@@ -110,11 +114,9 @@ class ScopeMissing(GW2Error):
         self.scopes = scopes
         if scopes:
             named = " and ".join(scopes)
-            words = (f"Your key does not have the {named} permission{'s' if len(scopes) > 1 else ''}. "
-                     "Permissions are fixed when a key is made, so this needs a new key.")
+            words = f"Your key does not have the {named} permission{'s' if len(scopes) > 1 else ''}. {NEEDS_NEW_KEY}"
         else:
-            words = ("Your key lacks a permission this needs. Permissions are fixed when a key "
-                     "is made, so this needs a new key.")
+            words = f"Your key lacks a permission this needs. {NEEDS_NEW_KEY}"
         super().__init__(words)
 
 

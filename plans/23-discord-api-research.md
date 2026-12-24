@@ -854,11 +854,29 @@ ArenaNet inside Discord's three seconds and comes up empty on a cold cache
 character optional; with none, defer, fetch with no deadline and answer with a
 select of up to 25 names. Keep autocomplete for typers.
 
+> **Built 2026-12-23** (`bot_commands.py`). Where it differs from the text:
+> - `/gw2 equip` with no name had since come to list every character's equipment
+>   templates. It still does, and the menu is beneath that, and beneath the
+>   answer to a name that matches none or several, shared or not.
+> - The names are waited for at most five seconds once the answer is ready:
+>   without them it goes with no menu.
+> - Not tried on Discord.
+
 **R31 ✔ "Show everyone" on private `/gw2` answers** (S). The `share` option must
 be chosen before the answer is seen. Answer privately by default with a
 ten-minute button only the caller may press that posts the shared rendering
 publicly, mentions off and embeds suppressed. None on trading-post or goal
 commands, none in a DM. Keep the option.
+
+> **Built 2026-12-23** (`bot_commands.py`, `gw2_tools.py`). What is posted is
+> the answer they saw, kept for the ten minutes and not asked for again, under a
+> line with their name and the command. Of `equip` it is what the character
+> wears, as with `share`. There is no button under why there is no answer (a
+> refused key, a missing permission, a list still being made, ArenaNet not
+> answering), nor under a list of their characters that `share` would keep from
+> the channel. `/gw2 legendary` with no name, which answers for a goal, has one:
+> setting the goal has none. Pressed after he
+> was started anew, it fails. Not tried on Discord.
 
 **R32 ✔ "Tell through Fritz" on a person** (S). A user context menu opens a form
 whose submit runs the same `reserve_send` and delivery as `/tell message`, read

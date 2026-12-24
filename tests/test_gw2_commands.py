@@ -31,8 +31,8 @@ _ALL = ("account", "builds", "characters", "inventories", "progression", "unlock
 # (the gw2_tools function, its arguments after user_id and config).
 _COMMANDS = {
     "account": ({}, ("account", ("summary",), {})),
-    "characters": ({}, ("account", ("characters", ""), {"shared": False})),
-    "equip": ({"character": "Ana"}, ("account", ("equipment", "Ana"), {"shared": False})),
+    "characters": ({}, ("account", ("characters", ""), {"shared": False, "to_show": []})),
+    "equip": ({"character": "Ana"}, ("account", ("equipment", "Ana"), {"shared": False, "to_show": []})),
     "masteries": ({}, ("account", ("progress",), {})),
     "vault": ({}, ("account", ("vault",), {})),
     "today": ({}, ("account", ("today",), {})),                                                 # plans/21, A3
@@ -207,6 +207,9 @@ class TestBeforeAnythingRuns(CommandsCase):
         self.assertEqual(self.said(interaction), [bot_commands._GW2_ANSWERED_ALONE,
                                                   "You have no character called 'Zed'. Yours are: Ana."])
         self.assertEqual(self.flags(interaction), [False, True])
+        with patch.object(gw2_tools, "account", side_effect=gw2_tools.PrivateAnswer("Yours are: Ana.")):
+            interaction = await self.run_command("equip", character="Zed")
+        self.assertEqual(self.said(interaction), ["Yours are: Ana."], "alone already")
 
     async def test_equip_with_no_name_is_every_character_and_never_the_channel_s(self):
         self.key()
@@ -214,7 +217,7 @@ class TestBeforeAnythingRuns(CommandsCase):
             alone = await self.run_command("equip", character=None)
         self.assertEqual(self.said(alone), ["Every template."])
         self.assertEqual((run.call_args.args[2:], run.call_args.kwargs),
-                         (("equipment", ""), {"called": "/gw2 equip", "shared": False}))
+                         (("equipment", ""), {"called": "/gw2 equip", "shared": False, "to_show": []}))
         interaction = await self.run_command("equip", share=True, character=None)   # the real one: it says no name to share
         self.assertEqual(self.said(interaction)[0], bot_commands._GW2_ANSWERED_ALONE)
         self.assertEqual(self.flags(interaction), [False, True])
@@ -419,6 +422,139 @@ class TestHowItIsSaid(CommandsCase):
         with self.assertLogs("bot_commands", "WARNING") as logs:
             await self.run_command("exchange", interaction=interaction, gold=None)
         self.assertEqual([r.getMessage() for r in logs.records], ["could not deliver a /gw2 answer: HTTPException"])
+
+
+class TestWhatIsUnderAnAnswer(CommandsCase):
+    """*Show everyone* (plan 23, R31), or their characters to look at one of
+    (R30). Pressed for real in test_discord_answers."""
+
+    def setUp(self):
+        super().setUp()
+        self.key(permissions=(*_ALL, "tradingpost"))
+        self.answer("/v2/characters", _ok(["Zojja Two", "Ana", "Anabel"]))
+
+    def under(self, interaction):
+        """What is under the last of it; the rest has nothing."""
+        *before, last = [call.kwargs.get("view") for call in interaction.said.await_args_list]
+        self.assertEqual(before, [None] * len(before))
+        return last
+
+    async def given(self, answer, which="wallet", share=False, dm=False, function="wallet", **args):
+        interaction = _fake_interaction("someone")
+        if dm:
+            interaction.guild_id = None
+        with patch.object(gw2_tools, function, answer if callable(answer) else lambda *_, **__: answer):
+            return self.under(await self.run_command(which, share=share, interaction=interaction, **args))
+
+    async def test_a_private_answer_can_be_shown(self):
+        under = await self.given("12 gold")
+        self.assertIsInstance(under, bot_commands._GW2Show)
+        self.assertEqual((under.to_show, under.called, under.timeout), ("12 gold", "/gw2 wallet", 600))
+        self.assertLess(under.timeout, 15 * 60)
+        under = await self.given("\n".join(f"- {i} gold" for i in range(600)))       # in pieces: under the last
+        self.assertIn("599 gold", under.to_show)
+
+    async def test_nothing_under_what_is_shown_already_or_can_not_be(self):
+        self.assertIsNone(await self.given("12 gold", share=True))
+        self.assertIsNone(await self.given("12 gold", dm=True))
+        interaction = _fake_interaction("someone")
+        with patch.object(gw2_tools, "goal", return_value="kept"):
+            await self.cog.gw2_goal_set.callback(self.cog, interaction, item="twilight")
+        self.assertIsNone(self.under(interaction))
+
+        async def tradingpost(share):
+            interaction = _fake_interaction("someone")
+            with patch.object(gw2_tools, "trading_post", return_value="Sold: nothing."):
+                await self.cog.gw2_tradingpost.callback(
+                    self.cog, interaction, share=share, what=discord.app_commands.Choice(name="Sold", value="sold"))
+            return self.under(interaction)
+        for share in (False, True):
+            self.assertIsNone(await tradingpost(share), "spending is private")
+
+    async def test_nothing_under_why_there_is_no_answer(self):
+        for said in (gw2_tools.NO_KEY, gw2_tools.NOT_TAKEN, gw2_tools.REJECTED_NOW, gw2_tools.NO_GOAL, "",
+                     gw2_tools.INDEX_BUILDING, gw2_tools.FORGE_BROKEN, gw2_tools.ACHIEVEMENTS_BUILDING,
+                     gw2_tools.ACHIEVEMENTS_UNREAD,
+                     str(gw2_client.ScopeMissing(("wallet",))), str(gw2_client.ScopeMissing(()))):
+            with self.subTest(said):
+                self.assertIsNone(await self.given(said))
+                self.assertIsNone(await self.given(said, "equip", function="account"), "nor a menu")
+        for raised in (gw2_client.Unavailable(), httpx.ReadTimeout("slow"), OSError("disk")):
+            for which, function in (("wallet", "wallet"), ("equip", "account")):
+                with self.subTest(raised=raised, which=which), self.assertLogs(level="INFO"):
+                    logging.getLogger().info("one of them logs nothing")
+                    self.assertIsNone(await self.given(MagicMock(side_effect=raised), which, function=function))
+        interaction = await self.run_command("exchange", gold=None, gems=None)
+        self.assertIsNone(self.under(interaction))
+
+    async def test_what_a_character_wears_is_shown_and_not_its_other_templates(self):
+        self.answer("/v2/characters/Ana/equipment", _ok({"equipment": []}))
+        with patch.object(gw2_tools, "_other_templates", return_value=["Ana's other templates: secret."]):
+            interaction = await self.run_command("equip", character="ana")
+        self.assertIn("secret", self.said(interaction)[0])
+        self.assertEqual(self.under(interaction).to_show, "Ana wears nothing ArenaNet lists.")
+
+    async def test_what_is_shown_is_no_longer_than_an_answer(self):
+        self.answer("/v2/characters/Ana/equipment", _ok({"equipment": []}))
+        with patch.object(gw2_tools, "EVERY_CHARACTER_MAX_CHARS", 20):
+            interaction = await self.run_command("equip", character="ana")
+        self.assertEqual(self.under(interaction).to_show, gw2_tools._capped("Ana wears nothing ArenaNet lists.", 20))
+
+    async def test_an_answer_in_part_can_be_shown(self):
+        """Of the vault, without its permission: what everybody's dailies are
+        follows what the key can't show."""
+        part = f"{gw2_client.ScopeMissing(('progression',))}\nToday's dailies: three."
+        self.assertEqual((await self.given(part, "vault", function="account")).to_show, part)
+
+    async def test_the_characters_and_one_by_name(self):
+        self.answer("/v2/characters", _ok([_character("Ana Ward", 1), _character("Bo", 2)]))
+        interaction = await self.run_command("characters")
+        self.assertEqual(bot_commands._gw2_made_safe(self.under(interaction).to_show), self.said(interaction)[0])
+        interaction = await self.run_command("characters", character="Zed")
+        self.assertIn("no character called", self.said(interaction)[0])
+        self.assertIsNone(self.under(interaction), "it lists them all")
+
+    async def test_equip_that_met_no_one_character_offers_them(self):
+        for share, dm, character in ((False, False, None), (False, True, None), (False, False, "Zed"),
+                                     (False, False, "an"), (True, False, None), (True, False, "Zed")):
+            with self.subTest(share=share, dm=dm, character=character), \
+                    patch.object(gw2_tools, "_every_character_s_templates", return_value="Every template."):
+                interaction = _fake_interaction("someone")
+                if dm:
+                    interaction.guild_id = None
+                under = self.under(await self.run_command("equip", share=share, interaction=interaction,
+                                                          character=character))
+                self.assertIsInstance(under, bot_commands._GW2Pick)
+                self.assertEqual([option.value for option in under.menu.options], ["Zojja Two", "Ana", "Anabel"])
+                self.assertEqual(under.menu.placeholder, "What one of them wears")
+                self.assertIs(self.flags(interaction)[-1], True, "their names are not the channel's")
+        self.assertEqual(len([r for r in self.sent_to("/v2/characters") if not r.url.params.get("ids")]), 1 + 3,
+                         "asked for once, and kept, beside each name that had to be found")
+
+    async def test_more_than_a_menu_takes(self):
+        names = [f"Alt {i:02d}" for i in range(40)]
+        self.answer("/v2/characters", _ok(names))
+        under = await self.given("Every template.", "equip", function="account", character=None)
+        self.assertEqual([option.label for option in under.menu.options], names[:25])
+        self.assertIn("25 of your 40", under.menu.placeholder)
+        self.assertLessEqual(len(under.menu.placeholder), 150)
+
+    async def test_an_answer_doesnt_wait_long_for_the_names(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        real = gw2_tools.learn_characters
+
+        def slow(user_id):
+            release.wait(3)
+            real(user_id)       # so whoever waited has a menu
+        with patch.object(gw2_tools, "learn_characters", slow), patch.object(bot_commands, "_GW2_MENU_WAIT_S", 0.05):
+            self.assertIsNone(await self.given("Every template.", "equip", function="account", character=None))
+        release.set()
+        await asyncio.gather(*self.cog._learning.values())
+
+    async def test_no_characters_no_menu(self):
+        self.answer("/v2/characters", _ok([]))
+        self.assertIsNone(self.under(await self.run_command("equip", character=None)))
 
 
 class TestLegendaryAutocomplete(CommandsCase):

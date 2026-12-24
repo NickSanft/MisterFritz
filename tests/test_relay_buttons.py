@@ -475,6 +475,7 @@ class TestReplyOpensTheForm(ButtonTestCase):
                 self.assertEqual(relay_format.beginning(body, "@al_ice \u00b7 [Al]"),
                                  f"**@al\\_ice \u00b7 \\[Al]** wrote:\n> {shown}")
         self.assertEqual(relay_format.beginning("hello", None), "**They** wrote:\n> hello")
+        self.assertEqual(relay_format.inert("a\n# [b](x) @here"), "a # \\[b](x) @\u200bhere")
 
     async def test_whose_words_they_are(self):
         """Carried by his relay tool, the wording is his. The footer says so,
