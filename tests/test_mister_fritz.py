@@ -137,8 +137,8 @@ class TestHistoryWindow(unittest.TestCase):
         self.assertIs(window[-1], msgs[-1])
 
     def test_returns_empty_when_newest_message_alone_exceeds_budget(self):
-        # Verified real trim_messages behaviour, and the reason callers must
-        # have a fallback rather than trusting the window to be non-empty.
+        # The reason callers must have a fallback rather than trusting the
+        # window to be non-empty.
         msgs = [HumanMessage(content="x" * 100000, id="h")]
         self.assertEqual(_history_window(msgs), [])
 
@@ -157,9 +157,51 @@ class TestHistoryWindow(unittest.TestCase):
         self.assertEqual(window[0].type, "human")
 
     def test_trim_failure_is_non_fatal(self):
-        with patch.object(mister_fritz, "trim_messages",
-                          side_effect=RuntimeError("boom")):
+        with patch.object(mister_fritz, "count_tokens_approximately", side_effect=RuntimeError("boom")), \
+                self.assertLogs(mister_fritz.logger, "WARNING"):
             self.assertEqual(_history_window(_thread(2)), [])
+
+    def _begins(self, conversation: list, budget: int) -> list:
+        """On each turn of it, the message its window begins with, and how
+        much that holds, having checked that it ends with the turn's own."""
+        found = []
+        with patch.object(mister_fritz, "HISTORY_TOKEN_BUDGET", budget):
+            for i, message in enumerate(conversation, 1):
+                if isinstance(message, HumanMessage):
+                    window = _history_window(conversation[:i])
+                    self.assertEqual(window, conversation[i - len(window):i])
+                    if window:
+                        self.assertIsInstance(window[0], HumanMessage)
+                    size = mister_fritz.count_tokens_approximately(window)
+                    self.assertLessEqual(size, budget)
+                    found.append((window[0].id if window else None, size))
+        return found
+
+    def test_it_is_cut_in_steps(self):
+        """Its front is what the model reads anew from: it used to change on
+        every turn once the conversation had outgrown the budget."""
+        turns = self._begins(_thread(60, "y" * 200), 1000)
+        starts = [start for start, _ in turns]
+        held = [starts.count(start) for start in dict.fromkeys(starts)]
+        self.assertGreater(held[0], 5, "all of it, until it is over")
+        self.assertGreater(len(held), 10, "and it is cut again and again")
+        self.assertTrue(all(n >= 2 for n in held[:-1]), held)
+        for (before, _), (start, size) in zip(turns, turns[1:]):
+            if start != before:
+                self.assertTrue(600 < size <= 750, size)
+
+    def test_a_long_message_leaves_less_of_what_was_before(self):
+        # Three quarters wouldn't hold it, so it has what the budget does.
+        long = [*_thread(4, "y" * 200), HumanMessage(content="z" * 3300, id="long"), AIMessage(content="Quite.", id="a"),
+                HumanMessage(content="and now?", id="now")]
+        *_, (at_it, size), (after, _) = self._begins(long, 1000)
+        self.assertEqual((at_it, after), ("h3", "h3"))
+        self.assertGreater(size, 900)
+
+    def test_one_that_fits_no_window_ends_what_was_before_it(self):
+        long = [*_thread(2), HumanMessage(content="z" * 9000, id="long"), AIMessage(content="Quite.", id="a"),
+                HumanMessage(content="and now?", id="now"), AIMessage(content="As before.", id="b"), HumanMessage(content="So.", id="so")]
+        self.assertEqual([start for start, _ in self._begins(long, 1000)], ["h0", "h0", None, "now", "now"])
 
 
 class TestExecutorInputs(unittest.TestCase):

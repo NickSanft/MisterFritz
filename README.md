@@ -735,7 +735,8 @@ mister_fritz.py   ──  LangGraph state machine: START → executor → (summa
 
 Conversation state is checkpointed per-user in `chat_history.db` (SQLite). Each
 turn the executor replays the newest slice of that transcript that fits
-`HISTORY_TOKEN_BUDGET` (default 4096 tokens) into the ReAct agent — that is the
+`HISTORY_TOKEN_BUDGET` (default 4096 tokens; once past it, it is cut to three
+quarters and then grows again) into the ReAct agent — that is the
 short-term memory, and it is the only one the sub-agent has, since it is
 compiled without a checkpointer of its own. Anything older is reachable only
 through the Chroma memory store, which the summariser writes to: the few

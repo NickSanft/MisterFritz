@@ -5,6 +5,7 @@ import os
 import re
 import threading
 from contextlib import ExitStack, contextmanager
+from itertools import accumulate
 from typing import Annotated, Literal, TypedDict
 
 import httpx
@@ -16,7 +17,6 @@ from langchain_core.messages import (
     HumanMessage,
     RemoveMessage,
     ToolMessage,
-    trim_messages,
 )
 # NOT re-exported from langchain_core.messages — importing it from there raises
 # ImportError on the pinned version (verified). It lives in .messages.utils.
@@ -821,39 +821,54 @@ def _now_iso() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 
 
+# How much of HISTORY_TOKEN_BUDGET a conversation that has outgrown it is cut to.
+_HISTORY_KEPT = 0.75
+
+
 def _history_window(messages: list) -> list:
-    """Newest slice of the conversation that fits HISTORY_TOKEN_BUDGET.
+    """The newest of the conversation, in no more than HISTORY_TOKEN_BUDGET.
 
     The executor's ReAct sub-agent is compiled WITHOUT a checkpointer, so
     whatever this returns is the model's entire short-term memory for the turn.
-    Chroma memory injection covers long-range recall across threads; this covers
-    continuity inside one.
+    His memories (_memories) cover long-range recall across threads; this
+    covers continuity inside one.
 
-    Returns [] when there is nothing usable — callers MUST handle that and fall
-    back to sending the single latest message, because trim_messages returns []
-    when the newest message alone busts the budget (verified, not assumed).
+    Cut in steps. A window that always held as much as it could began with
+    another message on every turn past the budget, and the model reads anew
+    all that follows the first word that changed (KNOWN_NOTE). So one that
+    has grown over the budget is cut to _HISTORY_KEPT of it, and then begins
+    where it did for as long as it fits. Where that is follows from the
+    messages alone, gone through a turn at a time: nothing is kept of it.
+
+    Returns [] when there is nothing usable: the window is off, or the newest
+    message alone is over the budget. Callers MUST handle that and send the
+    latest message by itself.
     """
     if not messages or HISTORY_TOKEN_BUDGET <= 0:
         return []
     try:
-        window = trim_messages(
-            messages,
-            max_tokens=HISTORY_TOKEN_BUDGET,
-            # chars/4 heuristic. There is no tokenizer for gpt-oss, and the
-            # string literal avoids importing one.
-            token_counter="approximate",
-            strategy="last",
-            # Never open the window on a dangling AI turn — a transcript that
-            # starts mid-exchange reads as though the user said nothing.
-            start_on="human",
-            include_system=False,
-            # Never split a message mid-content.
-            allow_partial=False,
-        )
+        # chars/4, with no tokenizer for his model to be had. The sums, so
+        # that any stretch of the conversation is one subtraction.
+        upto = list(accumulate((count_tokens_approximately([m]) for m in messages), initial=0))
     except Exception as e:
         # Non-fatal: a bad window is not worth failing the turn over.
         logger.warning("History trim failed (non-fatal): %s", e)
         return []
+    # It never opens on one of his replies: a transcript that starts
+    # mid-exchange reads as though the person said nothing.
+    turns = [i for i, m in enumerate(messages) if isinstance(m, HumanMessage)]
+
+    def begins(end: int, most: float) -> int | None:
+        """Where the longest stretch begins that ends with message `end` and holds at most so much."""
+        return next((i for i in turns if i <= end and upto[end + 1] - upto[i] <= most), None)
+
+    start = turns[0] if turns else None
+    for end in sorted({*turns, len(messages) - 1}):
+        if start is None or upto[end + 1] - upto[start] > HISTORY_TOKEN_BUDGET:
+            start = begins(end, HISTORY_TOKEN_BUDGET * _HISTORY_KEPT)
+            if start is None:            # the newest message leaves no such room
+                start = begins(end, HISTORY_TOKEN_BUDGET)
+    window = [] if start is None else messages[start:]
     if not window:
         METRICS.increment("history_window_overflow")
         return []
