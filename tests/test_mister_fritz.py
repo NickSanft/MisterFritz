@@ -12,6 +12,7 @@ import inspect
 import json
 import os
 import pathlib
+import re
 import shutil
 import sys
 import tempfile
@@ -62,6 +63,12 @@ def _thread(n_pairs: int, body: str = "x" * 40) -> list:
         msgs.append(HumanMessage(content=f"q{i} {body}", id=f"h{i}"))
         msgs.append(AIMessage(content=f"a{i} {body}", id=f"a{i}"))
     return msgs
+
+
+def _notes(given: dict) -> list[str]:
+    """What he was told to know for the turn (KNOWN_NOTE), a line each."""
+    head, _, rest = given["messages"][-1].content.partition(f"\n    Notes:\n        {mister_fritz.KNOWN_NOTE}\n")
+    return [line[8:] for line in re.split(r"\n    (?:Context|Question):\n", rest)[0].split("\n")] if rest and not head else []
 
 
 class _RecordingAgent:
@@ -236,7 +243,7 @@ class TestExecutorInputs(unittest.TestCase):
         sent = agent.seen["messages"]
         self.assertEqual(len(sent), 2)
         self.assertEqual(sent[0][0], "system")
-        self.assertEqual(sent[1], ("user", "latest turn"))
+        self.assertIs(sent[1], msgs[-1])
 
     def test_oversized_latest_message_still_reaches_the_model(self):
         # The window is [] here; the executor must fall back rather than send
@@ -246,78 +253,158 @@ class TestExecutorInputs(unittest.TestCase):
         _run_executor(self._state(msgs), agent)
         sent = agent.seen["messages"]
         self.assertEqual(len(sent), 2)
-        self.assertEqual(sent[1][0], "user")
-        self.assertEqual(len(sent[1][1]), 100000)
+        self.assertIs(sent[1], msgs[0])
 
-class TestMemoryInjectionCap(unittest.TestCase):
-    """Uncapped, the Chroma blob can evict the window and the persona itself."""
-
-    def _state(self):
-        return {
-            "messages": [HumanMessage(content="hello", id="h1")],
-            "image_paths": [], "user_image_paths": [], "original_request": "",
-            "plan": [], "current_step": 0, "step_results": [],
-        }
-
-    def test_oversized_memory_blob_is_truncated(self):
-        blob = json.dumps({f"memory_{i}": "v" * 2000 for i in range(30)})
+    def test_no_message_at_all_is_not_a_system_prompt_alone(self):
         agent = _RecordingAgent()
-        with patch.object(mister_fritz, "MEMORY_INJECT_MAX_CHARS", 4000):
-            _run_executor(self._state(), agent,
-                          search_memories_internal=lambda *a, **k: blob)
-        system_prompt = agent.seen["messages"][0][1]
-        injected = system_prompt.split("What I know about this user:\n")[1]
-        self.assertLess(len(injected), len(blob))
-        # Chroma returns most-similar-first, so the best match must survive.
-        self.assertIn("memory_0", injected)
+        _run_executor(self._state([]), agent)
+        self.assertEqual(agent.seen["messages"][1:], [("user", "")])
 
-    def test_single_memory_larger_than_the_budget_is_cut_not_dropped(self):
-        """Regression: the cap deleted the memory instead of shortening it.
 
-        The keep-loop breaks on the first entry that crosses the budget, so a
-        lone oversized memory left `kept` empty and json.dumps({}) == "{}" —
-        the prompt then carried the literal text "What I know about this
-        user:\n{}" and the user's most relevant memory was gone entirely.
-        This is the common case, not a corner one: summarize_conversation
-        writes one large value per memory and a summary of a long thread
-        routinely runs past the budget.
-        """
-        blob = json.dumps({"summary_of_everything": "v" * 10000})
+class TestWhatHeKnowsGoesWithTheMessage(unittest.TestCase):
+    """A model reads anew all that follows the first word that changed, and
+    the tools follow the system prompt: a memory in it cost him all of his
+    11,000 tokens on every message (plan 26, E2)."""
+
+    def _turn(self, said="hello", ctx="User is typing to you at their desk", budget=4096, profile=None, **memories) -> dict:
         agent = _RecordingAgent()
-        with patch.object(mister_fritz, "MEMORY_INJECT_MAX_CHARS", 4000):
-            _run_executor(self._state(), agent,
-                          search_memories_internal=lambda *a, **k: blob)
-        system_prompt = agent.seen["messages"][0][1]
-        injected = system_prompt.split("What I know about this user:\n")[1]
-        self.assertNotEqual(injected.strip(), "{}")
-        self.assertEqual(len(injected), 4000)
-        self.assertIn("summary_of_everything", injected)
+        state = {"messages": [*_thread(1), HumanMessage(content=said, id="h9", additional_kwargs={"ctx": ctx} if ctx else {})],
+                 "image_paths": [], "user_image_paths": []}
+        with patch.object(mister_fritz, "HISTORY_TOKEN_BUDGET", budget):
+            _run_executor(state, agent, search_memories_internal=lambda *a, **k: json.dumps(memories),
+                          get_user_profile=lambda *a, **k: profile or {})
+        return agent.seen
 
-    def test_empty_memory_result_injects_no_header(self):
-        """An empty blob must not leave a dangling 'What I know about this
-        user:' header with nothing under it."""
-        agent = _RecordingAgent()
-        _run_executor(self._state(), agent,
-                      search_memories_internal=lambda *a, **k: "{}")
-        system_prompt = agent.seen["messages"][0][1]
-        self.assertNotIn("What I know about this user:", system_prompt)
+    PROFILE = {"relationship_level": "trusted", "timezone": "Europe/Oslo", "communication_style": "dry",
+               "interests": ["tea", "clocks"], "dislikes": ["haste"], "notes": "Works nights.", "interaction_count": 30}
 
-    def test_small_memory_blob_passes_through_unmodified(self):
-        blob = json.dumps({"memory_of_pie": "the user likes pie"})
-        agent = _RecordingAgent()
-        _run_executor(self._state(), agent,
-                      search_memories_internal=lambda *a, **k: blob)
-        system_prompt = agent.seen["messages"][0][1]
-        self.assertIn("the user likes pie", system_prompt)
+    def test_the_system_prompt_is_the_same_whoever_asks_and_whatever(self):
+        given = self._turn("What do I like?", memory_of_pie="They like pie.", profile=self.PROFILE)
+        self.assertEqual(given["messages"][0], ("system", mister_fritz.CACHED_SYSTEM_PROMPT))
+        self.assertEqual(self._turn("Good night.")["messages"][0], given["messages"][0])
 
-    def test_non_json_blob_falls_back_to_a_hard_cut(self):
-        agent = _RecordingAgent()
-        with patch.object(mister_fritz, "MEMORY_INJECT_MAX_CHARS", 100):
-            _run_executor(self._state(), agent,
-                          search_memories_internal=lambda *a, **k: "not json " * 500)
-        system_prompt = agent.seen["messages"][0][1]
-        injected = system_prompt.split("What I know about this user:\n")[1]
-        self.assertEqual(len(injected), 100)
+    def test_all_of_it_stands_above_their_words(self):
+        given = self._turn("What do I like?", memory_of_pie="They like pie.", profile=self.PROFILE)
+        self.assertEqual(given["messages"][-1].content, f"""
+    Notes:
+        {mister_fritz.KNOWN_NOTE}
+        User profile:
+            Relationship with this user: trusted
+            Timezone: Europe/Oslo \u2014 always pass this as timezone_name when calling get_current_time, and use it for all time/scheduling references
+            Communication style: dry
+            Known interests: tea, clocks
+            Known dislikes: haste
+            Notes: Works nights.
+        What you remember of them (search_memories finds more, and the whole of one cut short):
+        - They like pie.
+    Context:
+        User is typing to you at their desk
+    Question:
+        What do I like?
+    """)
+        # Nor is any of it on a message before.
+        self.assertEqual([m.content for m in given["messages"][1:-1]], [m.content for m in _thread(1)])
+
+    def test_a_turn_with_nothing_known_is_told_of_no_notes(self):
+        given = self._turn()["messages"][-1].content
+        self.assertEqual(given, "\n    Context:\n        User is typing to you at their desk\n    Question:\n        hello\n    ")
+
+    def test_nor_need_it_say_where_they_are(self):
+        given = self._turn(ctx="", tea="They take it black.")
+        self.assertEqual(_notes(given), ["What you remember of them (search_memories finds more, and the whole of one cut short):",
+                                         "- They take it black."])
+        self.assertTrue(given["messages"][-1].content.endswith("\n    Question:\n        hello\n    "))
+        self.assertNotIn("Context:", given["messages"][-1].content)
+
+    def test_with_no_window_it_goes_all_the_same(self):
+        given = self._turn(budget=0, tea="They take it black.")
+        self.assertEqual([len(given["messages"]), _notes(given)[-1]], [2, "- They take it black."])
+
+    def test_what_was_said_is_told_from_what_he_knew(self):
+        """For the checks of what a reply names: a source in his notes is
+        none that a tool gave, nor one the person named."""
+        given = self._turn("And then?", memory="They do fractals of an evening.")
+        [last] = given["messages"][-1:]
+        self.assertIn("fractals", last.content)
+        self.assertEqual(mister_fritz._said_to_him(last), self._turn("And then?")["messages"][-1].content)
+        self.assertEqual(mister_fritz._said_to_him(self._turn("And then?", ctx="", memory="Fractals.")["messages"][-1]), "And then?")
+        reply = AIMessage(content="It comes from fractals, sir.")
+        with patch.object(mister_fritz.gw2_tools, "unsourced_sources", lambda said, sources: sources):
+            self.assertEqual(mister_fritz._unsourced_sources({"messages": [last, reply]}), [mister_fritz._said_to_him(last)])
+        # A figure he knew of them is one he was shown, as it ever was.
+        self.assertIn(last.content, mister_fritz._what_it_was_shown({"messages": [last, reply]})[1])
+
+    def test_a_profile_that_can_t_be_read_costs_the_turn_nothing(self):
+        for broken in (RuntimeError("locked"), None):
+            with patch.object(mister_fritz, "get_user_profile", side_effect=broken, return_value={"interests": 3}), \
+                    patch.object(mister_fritz, "search_memories_internal", side_effect=RuntimeError("no Ollama")), \
+                    self.assertLogs(mister_fritz.logger, "WARNING") as logs:
+                self.assertEqual(mister_fritz._memories({"metadata": {"user_id": "a"}}, "tea"), "")
+                self.assertEqual(mister_fritz._profile("a"), "" if broken else "User profile:\n    Relationship with this user: "
+                                                                             "stranger\n    Known interests: 3")
+            self.assertEqual(len(logs.output), 2 if broken else 1)
+
+    def test_a_long_profile_is_cut(self):
+        with patch.object(mister_fritz, "get_user_profile", return_value={"interests": [f"interest {i}" for i in range(200)]}):
+            *_, line = mister_fritz._profile("a").split("\n")
+        self.assertLess(len(line), mister_fritz.PROFILE_LINE_CHARS + 30)
+        self.assertRegex(line, r"interest 9, interest \d+,? .*\u2026$")
+
+
+class TestTheMemoriesThatComeUnasked(unittest.TestCase):
+    """They fit the room there is beside a message, nearest first."""
+
+    HEAD = "What you remember of them (search_memories finds more, and the whole of one cut short):"
+
+    def _lines(self, *memories, room=1500) -> list[str]:
+        self.asked = []
+
+        def search(config, query, **how):
+            self.asked.append((config["metadata"]["user_id"], query, how))
+            return json.dumps({f"m{i}": what for i, what in enumerate(memories)})
+        with patch.object(mister_fritz, "search_memories_internal", search), \
+                patch.object(mister_fritz, "MEMORY_INJECT_MAX_CHARS", room), \
+                patch.object(mister_fritz.METRICS, "increment") as counted:
+            said = mister_fritz._memories({"metadata": {"user_id": "discord-1"}}, "a word")
+        self.cut = [c.args[0] for c in counted.call_args_list] == ["memory_inject_truncated"]
+        head, *lines = said.split("\n")
+        self.assertEqual(head, self.HEAD if lines else "")
+        self.assertLessEqual(len("\n".join(lines)), room)
+        return lines
+
+    def test_so_many_and_no_more_are_asked_for(self):
+        self.assertEqual(self._lines("They like pie."), ["- They like pie."])
+        self.assertEqual((self.asked, self.cut), ([("discord-1", "a word", {"nearest": mister_fritz.MEMORIES_A_TURN})], False))
+        self.assertEqual((self._lines(), self.cut), ([], False), "no line that says there are some")
+
+    def test_one_said_twice_is_told_once(self):
+        self.assertEqual(self._lines("They like pie.", "They like  pie."), ["- They like pie."])
+
+    def test_a_long_one_is_cut_at_a_word_and_leaves_room_for_the_rest(self):
+        """A conversation's summary is longer than all the room there is, and
+        was once dropped for it, and once left no room for the others."""
+        long, short = self._lines("Summary made at noon \r\n " + "a word of it " * 300, "They like pie.")
+        self.assertEqual(short, "- They like pie.")
+        self.assertTrue(long.startswith("- Summary made at noon a word of it "))
+        self.assertRegex(long, r" (?:a|word|of|it)\u2026$")
+        self.assertTrue(560 < len(long) <= 602, len(long))
+        self.assertTrue(self.cut)
+        self.assertEqual(self._lines("v" * 9000), ["- " + "v" * 599 + "\u2026"], "one word is cut where it must be")
+
+    def test_what_doesn_t_fit_gives_way_to_the_shorter_behind_it(self):
+        lines = self._lines("a" * 550, "b" * 550, "c" * 550, "They like pie.")
+        self.assertEqual([line[2] for line in lines], ["a", "b", "T"])
+        self.assertTrue(self.cut)
+
+    def test_the_room_is_never_passed(self):
+        for room in (0, 1, 40, 500, 1500, 4000):
+            with self.subTest(room=room):
+                self._lines(*("v" * n for n in (3, 30, 300, 3000)), room=room)
+
+    def test_no_words_of_theirs_or_nobody_known_asks_nothing(self):
+        with patch.object(mister_fritz, "search_memories_internal", side_effect=AssertionError("asked")):
+            self.assertEqual(mister_fritz._memories({"metadata": {"user_id": "discord-1"}}, ""), "")
+            self.assertEqual(mister_fritz._memories({"metadata": {}}, "a word"), "")
 
 
 class TestChunkText(unittest.TestCase):
@@ -1409,8 +1496,9 @@ class TestTheOwnersDeskNote(unittest.TestCase):
         prompt, which the next note, or a forget, would leave stale."""
         def prompt():
             built, _ = self._turn("discord-1")
-            agent = built[0][1] if built else mister_fritz._AGENT_CACHE[next(iter(mister_fritz._AGENT_CACHE))][1]
-            return agent.seen["messages"][0][1]
+            [(cached, agent)] = mister_fritz._AGENT_CACHE.values()
+            self.assertEqual(agent.seen["messages"][0], ("system", cached))
+            return "\n".join(_notes(agent.seen))
 
         # Left before the owner's agent is built: shown, and not cached.
         note = self.widgets.leave_note("discord-1", "Mind the kettle at four.")
@@ -1428,7 +1516,8 @@ class TestTheOwnersDeskNote(unittest.TestCase):
         # Nobody else's turn is told of theirs.
         self.widgets.leave_note("discord-2", "theirs")
         _, shared = self._turn("discord-2")
-        self.assertNotIn("Your note on your desk", shared.seen["messages"][0][1])
+        self.assertEqual(_notes(shared.seen), [])
+        self.assertNotIn("Your note on your desk", str(shared.seen))
 
     def test_a_bad_call_s_words_never_reach_the_log(self):
         """LangGraph writes a call's arguments into the error a bad call gets
@@ -1509,52 +1598,6 @@ class TestTheOwnersDeskNote(unittest.TestCase):
             mister_fritz.ask_stuff("hello", mister_fritz.MessageSource.LOCAL, "desktop-pc")
         # The resolved identity's, counted after the forget it waited behind.
         self.assertEqual(captured["since"], 2)
-
-
-class TestMemoryCapFillsTheBudget(unittest.TestCase):
-    """The cap is a budget, not a tripwire.
-
-    Breaking on the first entry that did not fit let one long summary block
-    every shorter memory behind it, so a 4000-char budget routinely carried
-    ~2000 chars of the available context.
-    """
-
-    def _state(self, msgs=None):
-        return {"messages": msgs or [HumanMessage(content="q", id="h1")],
-                "image_paths": [], "user_image_paths": []}
-
-    def _inject(self, blob, cap):
-        agent = _RecordingAgent()
-        with patch.object(mister_fritz, "MEMORY_INJECT_MAX_CHARS", cap):
-            _run_executor(self._state(), agent,
-                          search_memories_internal=lambda *a, **k: blob)
-        prompt = agent.seen["messages"][0][1]
-        if "What I know about this user:" not in prompt:
-            return ""
-        return prompt.split("What I know about this user:")[1].lstrip()
-
-    def test_a_long_entry_does_not_block_the_shorter_ones_behind_it(self):
-        blob = json.dumps({
-            "huge": "v" * 3000,      # fits alone, but not with others
-            "small_a": "a" * 100,
-            "small_b": "b" * 100,
-        })
-        injected = self._inject(blob, 1000)
-        # The oversized head is skipped; the ones that fit are kept.
-        self.assertIn("small_a", injected)
-        self.assertIn("small_b", injected)
-
-    def test_injected_block_never_exceeds_the_cap(self):
-        blob = json.dumps({f"k{i}": "v" * 300 for i in range(30)})
-        for cap in (500, 1500, 4000):
-            with self.subTest(cap=cap):
-                self.assertLessEqual(len(self._inject(blob, cap)), cap)
-
-    def test_a_single_oversized_memory_is_cut_not_dropped(self):
-        blob = json.dumps({"only_one": "v" * 10000})
-        injected = self._inject(blob, 4000)
-        self.assertNotEqual(injected.strip(), "{}")
-        self.assertEqual(len(injected), 4000)
 
 
 class TestMemoryKeyIsMadeOfContentWords(unittest.TestCase):

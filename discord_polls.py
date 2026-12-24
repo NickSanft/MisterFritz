@@ -11,7 +11,6 @@ which Discord says.
 from __future__ import annotations
 
 import contextlib
-import logging
 import math
 import sqlite3
 import time
@@ -24,7 +23,6 @@ import fritz_utils
 from observability import METRICS
 from scheduler import stamp
 
-logger = logging.getLogger(__name__)
 
 # What Discord takes (resources/poll in its docs).
 QUESTION_CHARS, ANSWER_CHARS = 300, 55
@@ -112,14 +110,6 @@ _going_up: set[int] = set()
 class Here(discord_here.Here):
     """What a turn may do with polls in the server channel that `asked` was
     written in (ask_stuff's `polls`)."""
-
-    def one(self) -> bool:
-        """Whether there is one here that he can be asked about."""
-        try:
-            return _kept(self._channel.id) is not None
-        except sqlite3.Error as e:
-            logger.warning("It can't be told whether a poll is here: %s", type(e).__name__)
-            return False
 
     def put_up(self, question: str, answers: list[str], hours: float, multiple: bool) -> str:
         question = " ".join(question.split())

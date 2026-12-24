@@ -252,16 +252,18 @@ SUMMARIZE_THRESHOLD: int = int(os.environ.get("SUMMARIZE_THRESHOLD", "30"))
 # ReAct sub-agent each turn. The sub-agent is compiled WITHOUT a checkpointer,
 # so this window is the only short-term memory the model gets; Chroma memory
 # injection covers long-range recall. Sized against num_ctx=32768 (see
-# modelfiles/): ~900 system prompt + ~1900 tool schemas + ~1000 injected
-# memories + 4096 history still leaves ~24k for tool output and the reply.
+# modelfiles/): his character and tools are up to ~9000 of it (the owner's,
+# with Google and Guild Wars 2), what goes with the turn ~1000, and 4096 of
+# history still leaves ~18k for tool output and the reply.
 # Set to 0 to disable the window entirely and restore pre-window behaviour.
 HISTORY_TOKEN_BUDGET: int = int(os.environ.get("HISTORY_TOKEN_BUDGET", "4096"))
 
-# Hard cap (characters) on the Chroma memory blob auto-injected into the
-# system prompt. search_memories_internal pulls up to 30 stored summaries with
-# no size limit; uncapped, that block alone can evict the history window — and
-# the system prompt itself — from the model's context.
-MEMORY_INJECT_MAX_CHARS: int = int(os.environ.get("MEMORY_INJECT_MAX_CHARS", "4000"))
+# Hard cap (characters) on the memories that go with a person's message
+# unasked (mister_fritz._memories). All that goes with it is read anew each
+# turn, and so is everything before it once it is more than about 1,000
+# tokens: a local model can only go back so far (plans/26-efficiency.md, E2).
+# So 1500, a third of that room. He can always look for more himself.
+MEMORY_INJECT_MAX_CHARS: int = int(os.environ.get("MEMORY_INJECT_MAX_CHARS", "1500"))
 
 # Hard cap (characters) on what scrape_web returns to the agent. Same reasoning
 # as the memory blob above: one long article, returned whole, lands in the

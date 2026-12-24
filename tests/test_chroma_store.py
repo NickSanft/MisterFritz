@@ -16,6 +16,7 @@ delete nothing once already (see privacy.py's module docstring).
 Everything here runs against a real PersistentClient over a temp directory with
 FakeEmbeddings, so no Ollama and no network: seconds, not minutes.
 """
+import json
 import sys
 import tempfile
 import unittest
@@ -237,6 +238,19 @@ class TestSearchStaysInsideTheNamespace(ChromaStoreCase):
         self.assertLessEqual(len(self.store.search("tea", ("discord-1",), limit=2)), 2)
 
 
+    def test_one_too_far_away_is_left_out(self):
+        """By the distance the store itself gives, whose nearest is first."""
+        self.store.mset([("discord-1", f"other-{i}", {"text": said}) for i, said in enumerate(("a clock", "the sea", "bread"))])
+        near = [(doc.metadata["original_key"], far) for doc, far in self.store.vectorstore.similarity_search_with_score(
+            "tea", k=9, filter={"namespace": "discord-1"})]
+        self.assertEqual(len(near), 4)
+        self.assertEqual([key for key, _ in self.store.search("tea", ("discord-1",), limit=9)], [key for key, _ in near])
+        within = self.store.search("tea", ("discord-1",), limit=9, farthest=near[1][1])
+        self.assertEqual([key for key, _ in within], [key for key, far in near if far <= near[1][1]])
+        self.assertLess(len(within), 4)
+        self.assertEqual(self.store.search("tea", ("discord-1",), limit=9, farthest=near[0][1] - 0.001), [])
+
+
 class TestTheProductionCallPathsWork(ChromaStoreCase):
     """The two real entry points, driven as the app drives them, because the
     namespace is built differently in each: agent_tools.add_memory wraps the id
@@ -271,7 +285,29 @@ class TestTheProductionCallPathsWork(ChromaStoreCase):
             self.assertEqual(len(list(self.store.yield_keys())), 1)
             found = agent_tools.search_memories_internal(
                 {"metadata": {"user_id": "discord-1"}}, "tea")
-        self.assertIn("strong, no sugar", found)
+        self.assertEqual(json.loads(found), {"tea": "strong, no sugar"}, "and nothing of how it is kept")
+
+    def test_those_that_come_unasked(self):
+        """At most so many, none far from what was said, and not the profile,
+        which goes with every turn by itself."""
+        import agent_tools
+        config = {"metadata": {"user_id": "discord-1"}}
+        far = {"mxbai-embed-large": 99.0}
+        with self._use_this_store(), unittest.mock.patch.object(agent_tools, "EMBEDDING_MODEL", "mxbai-embed-large:latest"):
+            for i in range(12):
+                agent_tools.add_memory("discord-1", f"m{i}", f"thing {i}")
+            agent_tools.update_user_profile("discord-1", {"interests": ["clocks"]})
+            with unittest.mock.patch.object(agent_tools, "NEAR_ENOUGH", far):
+                every = json.loads(agent_tools.search_memories_internal(config, "thing"))
+                self.assertEqual(set(every), {f"m{i}" for i in range(12)}, "his own search: all, and no profile")
+                nearest = json.loads(agent_tools.search_memories_internal(config, "thing", nearest=8))
+                self.assertEqual(list(nearest.items()), list(every.items())[:8])
+            with unittest.mock.patch.object(agent_tools, "NEAR_ENOUGH", {"mxbai-embed-large": -1.0}):
+                self.assertEqual(agent_tools.search_memories_internal(config, "thing", nearest=8), "{}")
+                self.assertEqual(json.loads(agent_tools.search_memories_internal(config, "thing")), every, "his own search has no bound")
+                # Nor has another embedder, which places them otherwise.
+                with unittest.mock.patch.object(agent_tools, "EMBEDDING_MODEL", "nomic-embed-text"):
+                    self.assertEqual(json.loads(agent_tools.search_memories_internal(config, "thing", nearest=8)), nearest)
 
     def test_forget_memories_removes_what_add_memory_wrote(self):
         """The write path and the delete path agreeing, end to end. They did

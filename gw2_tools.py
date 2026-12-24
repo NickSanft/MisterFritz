@@ -4044,8 +4044,8 @@ GAME_RULE = ("Guild Wars 2: what you say of the game comes from these gw2 tools,
 # PvP armor set in their profile, from another chat, and he planned that.
 # So a /gw2 data command (bot_commands._data) is kept, in this process, for
 # the person's next chat turn in the next ASKED_KEPT_S whose Guild Wars 2
-# gate is open, not a reminder's (mister_fritz's executor): its system
-# prompt says what they ran, and the note is gone. Only what they typed of the game is kept
+# gate is open, not a reminder's (mister_fritz's executor): it is told
+# what they ran, and the note is gone. Only what they typed of the game is kept
 # (a legendary's, an item's name), never what their key would tell; it is
 # never stored with the conversation; and /forget conversation, /gw2 forget
 # and /gw2 goal clear drop it.
@@ -4072,8 +4072,8 @@ def note_asked(user_id: str, command: str, about: str | None = None, weight: str
 
 
 def take_asked(user_id: str, flags=None) -> str | None:
-    """What `user_id` ran with /gw2 in the last ASKED_KEPT_S, for the system
-    prompt of their turn now, and no other: once taken, it is gone. None
+    """What `user_id` ran with /gw2 in the last ASKED_KEPT_S, for the notes
+    of their turn now, and no other: once taken, it is gone. None
     when they ran none. Anyone's older is dropped. With the turn's `flags`,
     also the command, what it was about and the weight, in
     flags.gw2_asked, for gw2_legendary given no name (_noted_legendary)."""

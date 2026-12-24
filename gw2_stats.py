@@ -167,7 +167,7 @@ def gives(sets) -> str:
 ALONE = ("Apothecary's", "Cavalier's", "Celestial", "Demolisher's", "Diviner's", "Giver's", "Harrier's", "Marauder",
          "Marshal's", "Minstrel's", "Nomad's", "Plaguedoctor's", "Rampager's", "Ritualist's", "Settler's",
          "Trailblazer's", "Viper's", "Zealot's")
-# Below level 80 gear's, one or two attributes each: left out of NOTE.
+# Below level 80 gear's, one or two attributes each: left out of note's whole list.
 _FULL = tuple(name for name, sets in COMBINATIONS.items() if sets[0].count(",") + sets[0].count(";") >= 2)
 _STAT_WORD = r"stats?|stat (?:distributions?|combinations?|combos?|spreads?|sets?)"
 _GEAR_WORD = (r"gear|equipment|armou?r|weapons?|trinkets?|pieces?|items?|prefix|sets?|stuff|builds?|rings?|amulets?|"
@@ -242,10 +242,16 @@ def unread(asked: str, said: str, answers) -> list[str]:
     return [name for name in names if not any(_names(answer, name) for answer in answers)]
 
 
-# Said on a turn that speaks of stats, for that turn alone.
-NOTE = ("Guild Wars 2: these are the game's stat combinations, each with the attributes it gives most of, then after "
-        "a \";\" those it gives less of. Each is its own: a piece has the one its tool's line names and no other, so "
-        "Marauder gear is never Giver's. Never give one attributes, or percentages, that are not here. (Ferocity is "
-        "critical damage, Concentration boon duration, Expertise condition duration. Players say zerk for "
-        "Berserker's. Low-level gear has simpler ones, which gw2_stats knows.)\n"
-        + "\n".join(f"{name}: {' | or, on some pieces: '.join(COMBINATIONS[name])}" for name in _FULL))
+def note(named=()) -> str:
+    """What each combination gives, said on a turn that speaks of stats, for
+    that turn alone: those it `named` (names_in), or where it names none, all
+    that a level 80 piece can have. That list is most of the room there is
+    beside a message (mister_fritz.KNOWN_NOTE)."""
+    which, rest = ((named, "The others are not here: gw2_stats knows them.") if named
+                   else (_FULL, "Low-level gear has simpler ones, which gw2_stats knows."))
+    return ("Guild Wars 2: the game's stat combinations, each with the attributes it gives most of, then after "
+            "a \";\" those it gives less of. Each is its own: a piece has the one its tool's line names and no other, so "
+            "Marauder gear is never Giver's. Never give one attributes, or percentages, that are neither here nor in a "
+            "tool's answer. (Ferocity is critical damage, Concentration boon duration, Expertise condition duration. "
+            f"Players say zerk for Berserker's. {rest})\n"
+            + "\n".join(f"{name}: {' | or, on some pieces: '.join(COMBINATIONS[name])}" for name in which))

@@ -17,6 +17,7 @@ import mister_fritz
 from agent_tools import Sight
 
 from test_gw2_tools import _ALL, _ExecutorCase  # noqa: E402
+from test_mister_fritz import _notes  # noqa: E402
 
 _TP = (*_ALL, "tradingpost")
 _OFFERED = {"gw2_account", "gw2_wallet", "gw2_prices", "gw2_find_item", "gw2_legendary", "gw2_goal",
@@ -149,15 +150,15 @@ class TestTheTurn(_ExecutorCase):
         return runs, out, [c.args[0] for c in counted.call_args_list]
 
     @staticmethod
-    def system(given) -> str:
-        return given["messages"][0][1]
+    def told(given) -> str:
+        return "\n".join(_notes(given))
 
     def test_told_the_tool_and_asked_once_more(self):
         with self.assertLogs(mister_fritz.logger, "WARNING") as logs:
             runs, out, counted = self.turn(_ends(AIMessage(content=_MADE_UP)), _ends(*_TOOL, AIMessage(content=_READ)))
         note = mister_fritz.GW2_TOPIC_NOTE.format(
             parts="Trading Post orders, sales or delivery box (gw2_trading_post)")
-        self.assertTrue(self.system(runs.given[0]).endswith(note))
+        self.assertEqual(_notes(runs.given[0]), [note])
         again = runs.given[1]["messages"]
         self.assertEqual(again[:-1], _ends()[0][1]["messages"])            # the made-up reply left out
         self.assertEqual(again[-1], ("user", mister_fritz.GW2_UNTOOLED.format(
@@ -284,24 +285,24 @@ class TestTheTurn(_ExecutorCase):
     def test_words_asking_nothing_of_the_account(self):
         runs, out, counted = self.turn(_ends(AIMessage(content="Good evening, sir.")), said="Good evening!")
         self.assertEqual(len(runs.given), 1)
-        self.assertNotIn("Guild Wars 2: nothing of their account", self.system(runs.given[0]))
+        self.assertNotIn("Guild Wars 2: nothing of their account", self.told(runs.given[0]))
 
     def test_weak_words_in_the_talk(self):
         said = "Could you tell me what my open items are to sell?"
         runs, _, _ = self.turn(_ends(AIMessage(content=_READ)), said=said)
-        self.assertNotIn("Guild Wars 2: nothing of their account", self.system(runs.given[0]))
+        self.assertNotIn("Guild Wars 2: nothing of their account", self.told(runs.given[0]))
         before = [HumanMessage(content="my wallet?", id="h0"),
                   AIMessage(content="12 gold, sir.", additional_kwargs={"ts": mister_fritz._now_iso(), "gw2": True})]
         runs, _, _ = self.turn(_ends(AIMessage(content=_READ)), said=said, before=before)
-        self.assertIn("Guild Wars 2: nothing of their account", self.system(runs.given[0]))
+        self.assertIn("Guild Wars 2: nothing of their account", self.told(runs.given[0]))
         # A reply that only saw one is the talk too, though not shown
         # (_just_asked), and a /gw2 command just run.
         before[-1] = AIMessage(content="As I said.", additional_kwargs={"ts": mister_fritz._now_iso(), "gw2_seen": True})
         runs, _, _ = self.turn(_ends(AIMessage(content=_READ)), said=said, before=before)
-        self.assertIn("Guild Wars 2: nothing of their account", self.system(runs.given[0]))
+        self.assertIn("Guild Wars 2: nothing of their account", self.told(runs.given[0]))
         gw2_tools.note_asked("discord-1", "/gw2 wallet")
         runs, _, _ = self.turn(_ends(AIMessage(content=_READ)), said=said)
-        self.assertIn("Guild Wars 2: nothing of their account", self.system(runs.given[0]))
+        self.assertIn("Guild Wars 2: nothing of their account", self.told(runs.given[0]))
 
     def test_a_follow_up_answered_from_the_answer_in_view(self):
         """Of a part not asked by name, with a Guild Wars 2 answer in view: a

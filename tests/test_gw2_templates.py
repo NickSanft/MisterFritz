@@ -21,6 +21,7 @@ from agent_tools import Sight
 
 from test_gw2_tools import _ALL, _KEY, AccountCase, _character, _ExecutorCase, _Flags, _ok  # noqa: E402
 from test_gw2_untooled import _DM, _OFFERED, _Runs, _ends  # noqa: E402
+from test_mister_fritz import _notes  # noqa: E402
 
 _ASKED = ("Can you give me a complete list of all equipment templates for all characters, including the tier of "
           "each piece of equipment (exotic, ascended, etc.) as well as the stat distribution?")
@@ -349,7 +350,7 @@ class TestTheTurn(_ExecutorCase):
         with self.assertLogs(mister_fritz.logger, "WARNING") as logs:
             runs, out, counted = self.turn(_ends(AIMessage(content=_NULL)),
                                            _ends(*_answered(_ZOJJA), AIMessage(content="There they are, sir.")))
-        self.assertTrue(runs.given[0]["messages"][0][1].endswith(mister_fritz.GW2_STUCK_NOTE))
+        self.assertEqual(_notes(runs.given[0])[-1], mister_fritz.GW2_STUCK_NOTE)
         again = runs.given[1]["messages"]
         self.assertEqual(again[:-1], _ends()[0][1]["messages"])                       # the excuse left out
         self.assertEqual(again[-1], ("user", mister_fritz.GW2_EXCUSED.format(words='"null" and "re-query"')))
@@ -392,7 +393,7 @@ class TestTheTurn(_ExecutorCase):
         true = "ArenaNet wasn't answering when I asked, so the data was unavailable, sir."
         runs, out, counted = self.turn(_ends(AIMessage(content=true)), failed=True)
         self.assertEqual((len(runs.given), counted), (1, []))
-        self.assertTrue(runs.given[0]["messages"][0][1].endswith(mister_fritz.GW2_STUCK_FAILED))
+        self.assertEqual(_notes(runs.given[0])[-1], mister_fritz.GW2_STUCK_FAILED)
         for answers, marked in ((_answered("ArenaNet's API isn't answering just now. Try again shortly."), True),
                                 (_answered("what: bad", status="error"), True), (_answered(_ZOJJA), None)):
             runs, out, counted = self.turn(_ends(*answers, AIMessage(content="There, sir.")), ran=True)
@@ -404,7 +405,7 @@ class TestTheTurn(_ExecutorCase):
             with self.subTest(said=said):
                 runs, out, counted = self.turn(_ends(AIMessage(content=_NULL)), said=said, talk=talk)
                 self.assertEqual((len(runs.given), counted), (1, []))
-                self.assertNotIn(mister_fritz.GW2_STUCK_NOTE, runs.given[0]["messages"][0][1])
+                self.assertNotIn(mister_fritz.GW2_STUCK_NOTE, str(runs.given[0]))
         runs, out, counted = self.turn(_ends(AIMessage(content="I hadn't looked, sir. Which one do you mean?")))
         self.assertEqual((len(runs.given), counted), (1, []))
 

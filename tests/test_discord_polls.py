@@ -117,6 +117,11 @@ class PollCase(unittest.IsolatedAsyncioTestCase):
             **_said("a poll, please"), "id": str(who), "author": _who(who), **({} if webhook else {"member": self.member(who)})})
         return discord_polls.Here(asked, asyncio.get_running_loop())
 
+    @staticmethod
+    def one() -> bool:
+        """Whether there is one in the channel he can be asked about."""
+        return discord_polls._kept(CHANNEL) is not None
+
     async def put_up(self, question="Which day?", answers=("Friday", "Saturday"), hours=24.0, multiple=False, **where) -> str:
         return await asyncio.to_thread(self.here(**where).put_up, question, list(answers), hours, multiple)
 
@@ -266,26 +271,25 @@ class TestOneAtATime(PollCase):
 
     async def test_he_knows_of_it_once_he_is_started_anew(self):
         """It is in fritz.db: where it is, and when it closes, and no more."""
-        self.assertFalse(self.here().one())
+        self.assertFalse(self.one())
         await self.put_up()
         with contextlib.closing(sqlite3.connect(self.db)) as conn:
             [(channel, message, closes_at)] = conn.execute("SELECT * FROM polls")
         self.assertEqual((channel, [message]), (CHANNEL, list(self.there)))
         self.assertAlmostEqual(closes_at, time.time() + 24 * 3600, delta=30)
-        self.assertTrue(self.here(BOB).one())
-        self.assertFalse(self.here(channel=self.channel.guild.get_channel(HARBOUR)).one())
+        self.assertIsNone(discord_polls._kept(HARBOUR))
 
     async def test_he_can_be_asked_for_a_week_how_one_went(self):
         await self.put_up()
         for days, still in ((1.5, True), (7.9, True), (8.1, False)):
             with self.later(days * 24):
-                self.assertIs(self.here().one(), still)
+                self.assertIs(self.one(), still)
                 self.assertIs(await self.see_to() == discord_polls.NONE_HERE, not still)
 
     async def test_no_poll_is_told_of_where_that_cannot_be_read(self):
         with patch.object(discord_polls.sqlite3, "connect", side_effect=sqlite3.OperationalError("locked")), \
-                self.assertLogs("discord_polls", "WARNING"):
-            self.assertIs(self.here().one(), False)
+                self.assertLogs("discord_here", "WARNING"):
+            self.assertEqual(await self.see_to(), discord_here.BROKE)
 
 
 class TestDiscordIsSlow(PollCase):
@@ -300,13 +304,13 @@ class TestDiscordIsSlow(PollCase):
         with patch.object(discord_here, "TIMEOUT_S", 0.05), self.assertLogs("discord_here", "WARNING"):
             self.assertEqual(await self.put_up(), discord_here.NO_WORD)
         self.assertEqual(await self.put_up("Which hour?"), discord_polls.GOING_UP, "nor is there a second")
-        self.assertFalse(self.here().one())
+        self.assertFalse(self.one())
         answers.set()
         for _ in range(100):
-            if self.here().one():
+            if self.one():
                 break
             await asyncio.sleep(0.01)
-        self.assertEqual((self.here().one(), len(self.did)), (True, 1))
+        self.assertEqual((self.one(), len(self.did)), (True, 1))
 
 
 class TestSeeingToOne(PollCase):
@@ -429,7 +433,7 @@ class TestSeeingToOne(PollCase):
     async def test_taken_away(self):
         self.assertEqual(await self.see_to("remove"), discord_polls.REMOVED)
         self.assertEqual(self.did, [("delete", self.number)])
-        self.assertFalse(self.here().one())
+        self.assertFalse(self.one())
         self.assertEqual(await self.see_to(), discord_polls.NONE_HERE)
         self.assertIn("POSTED", await self.put_up())
 
@@ -437,12 +441,12 @@ class TestSeeingToOne(PollCase):
         """The library's second try finds nothing there."""
         self.http.delete_message.side_effect = NOT_FOUND
         self.assertEqual(await self.see_to("remove"), discord_polls.REMOVED)
-        self.assertFalse(self.here().one())
+        self.assertFalse(self.one())
 
     async def test_somebody_else_took_it_away(self):
         self.there.clear()
         self.assertEqual(await self.see_to(), discord_polls.NONE_HERE)
-        self.assertFalse(self.here().one())
+        self.assertFalse(self.one())
 
     async def test_discord_will_not(self):
         self.http.end_poll.side_effect = REFUSES
@@ -452,7 +456,7 @@ class TestSeeingToOne(PollCase):
         self.http.delete_message.side_effect = discord.HTTPException(MagicMock(status=503, reason="Unavailable"), None)
         with self.assertLogs("discord_here", "WARNING"):
             self.assertEqual(await self.see_to("remove"), "FAILED: Discord wouldn't have it (503).")
-        self.assertTrue(self.here().one())
+        self.assertTrue(self.one())
 
 
 class TestWhichTurnsHaveThem(Asked):
@@ -486,9 +490,8 @@ class TestHisTools(unittest.TestCase):
         self.polls = MagicMock(spec=discord_polls.Here)
         self.polls.put_up.return_value, self.polls.see_to.return_value = "POSTED: so", "It stands."
 
-    def offered(self, one=False, **metadata) -> list[dict]:
+    def offered(self, **metadata) -> list[dict]:
         """What each agent that was built for these turns is offered."""
-        self.polls.one.return_value = one
         built = []
 
         def create(model, tools=None, **_):
@@ -507,12 +510,11 @@ class TestHisTools(unittest.TestCase):
     def test_offered_where_there_are_polls(self):
         [none] = self.offered()
         self.assertFalse({"create_poll", "channel_poll"} & set(none))
-        [first] = self.offered(polls=self.polls)
-        self.assertIn("create_poll", first)
-        self.assertNotIn("channel_poll", first)
-        [with_one] = self.offered(polls=self.polls, one=True)
-        self.assertLessEqual({"create_poll", "channel_poll"}, set(with_one))
-        self.assertEqual(self.offered(polls=self.polls) + self.offered(polls=self.polls, one=True) + self.offered(), [], "each is kept")
+        [both] = self.offered(polls=self.polls)
+        self.assertLessEqual({"create_poll", "channel_poll"}, set(both))
+        self.assertEqual(self.offered(polls=self.polls) + self.offered(), [], "each is kept")
+        # Nor does he look whether there is one: the tools stay the same.
+        self.assertEqual(self.polls.method_calls, [])
 
     def test_through_a_real_agent(self):
         """The turn's polls reach the tool, in the config that the agent hands it."""
@@ -521,7 +523,6 @@ class TestHisTools(unittest.TestCase):
                 "question": "Which day?", "answers": ["Friday", "Saturday"], "hours": 48}}]),
             AIMessage(content="It is up, sir.")]))
         told = []
-        self.polls.one.return_value = False
         with patch.object(mister_fritz, "ollama_instance", model), \
                 patch.object(mister_fritz, "search_memories_internal", return_value="{}"), \
                 patch.object(mister_fritz, "get_user_profile", return_value={}):

@@ -186,14 +186,18 @@ class ChromaStore(BaseStore[str, Union[str, bytes]]):
             if prefix is None or doc_id.startswith(prefix):
                 yield doc_id
 
-    def search(self, query: str, namespace: Tuple[str, ...], limit: int = 4) -> List[Tuple[str, Dict[str, Any]]]:
+    def search(self, query: str, namespace: Tuple[str, ...], limit: int = 4,
+               farthest: Optional[float] = None) -> List[Tuple[str, Dict[str, Any]]]:
+        """The entries nearest to `query`, nearest first: those no farther
+        than `farthest` (as the embedder places them), if it is given."""
         namespace_str = "/".join(namespace)
-        results = self.vectorstore.similarity_search(
+        results = self.vectorstore.similarity_search_with_score(
             query,
             k=limit,
             filter={"namespace": namespace_str},
         )
-        return [(doc.metadata.get("original_key"), doc.metadata) for doc in results]
+        return [(doc.metadata.get("original_key"), doc.metadata) for doc, distance in results
+                if farthest is None or distance <= farthest]
 
     def delete_namespace(self, namespace: Tuple[str, ...]) -> int:
         """Delete every entry in a namespace. Returns the count removed."""

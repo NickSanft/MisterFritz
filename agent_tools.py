@@ -26,6 +26,7 @@ import fritz_utils
 from file_tools import get_file_tools_description
 from fritz_utils import (
     DOC_STORAGE_DESCRIPTION,
+    EMBEDDING_MODEL,
     FAST_OLLAMA_MODEL,
     MEMORY_EXTRACT_MIN_REPLY_CHARS,
     MEMORY_EXTRACT_MIN_USER_CHARS,
@@ -89,13 +90,32 @@ def get_current_time_internal(timezone_name: str = "US/Central") -> str:
     return timestamp
 
 
-def search_memories_internal(config: RunnableConfig, query: str) -> str:
+# How far a memory may be from what was said and still come unasked, by the
+# embedder that places them: 0 is the same, 2 has nothing in common. Measured
+# on a store of 53 (24 December 2026): the nearest to what its person had
+# said lay at 0.78 (the median), and to questions of no concern to them at
+# 1.0. Another embedder places them otherwise, and has no such bound.
+NEAR_ENOUGH = {"mxbai-embed-large": 1.0}
+# What the store keeps with a memory, and their profile, which is kept among
+# them and goes with every turn by itself (mister_fritz._profile).
+_NO_MEMORIES = frozenset({"namespace", "original_key", "profile_data"})
+
+
+def search_memories_internal(config: RunnableConfig, query: str, nearest: int | None = None) -> str:
+    """What is remembered of the turn's person, as JSON, nearest to `query`
+    first: thirty of them, or at most `nearest`, and then none that is far
+    from it."""
     user_id = config.get("metadata").get("user_id")
-    search_result = _get_chroma_store().search(query, (str(user_id),), limit=30)
+    farthest = None if nearest is None else NEAR_ENOUGH.get(EMBEDDING_MODEL.removesuffix(":latest"))
+    # One more: their profile can be among them.
+    search_result = _get_chroma_store().search(query, (str(user_id),), limit=(nearest or 29) + 1, farthest=farthest)
     summaries = {}
     for _, summary_dict in search_result:
         for key, summary in summary_dict.items():
-            summaries[key] = summary
+            if key not in _NO_MEMORIES:
+                summaries[key] = summary
+    if nearest is not None:
+        summaries = dict(list(summaries.items())[:nearest])
     json_summaries = json.dumps(summaries)
     logger.debug("Memory search returned %d items for %s", len(summaries), user_id)
     return json_summaries

@@ -26,7 +26,7 @@ import secret_box
 from observability import METRICS, get_health_snapshot
 
 from test_gw2_store import ArenaNetCase, _KEY, _KEY2, _refused  # noqa: E402
-from test_mister_fritz import _RecordingAgent, _ScriptedModel  # noqa: E402
+from test_mister_fritz import _notes, _RecordingAgent, _ScriptedModel  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 
@@ -2014,44 +2014,43 @@ class TestTheGameRule(unittest.TestCase):
 
 
 class TestWhatTheyJustAskedInTheExecutor(_ExecutorCase):
-    """gw2_tools.note_asked, in the system prompt of the person's next turn
-    the gate is open to, and of no other turn; never kept with the
-    conversation."""
+    """gw2_tools.note_asked, in his notes with the person's next turn the
+    gate is open to, and with no other; never kept with the conversation."""
 
     def setUp(self):
         super().setUp()
         gw2_tools._LAST_ASKED.clear()
         self.addCleanup(gw2_tools._LAST_ASKED.clear)
 
-    def system(self, **metadata) -> str:
+    def told(self, **metadata) -> str:
+        """All he was given."""
         _, agent, out = self.offered(**metadata)
-        self.out = out
-        [(role, prompt)] = [m for m in agent.seen["messages"] if isinstance(m, tuple) and m[0] == "system"]
-        return prompt
+        self.out, self.notes = out, _notes(agent.seen)
+        return str(agent.seen)
 
     def test_the_turn_is_told_what_it_was_about(self):
         self.save()
         flags = mister_fritz._TurnFlags()
         self.assertIsNone(flags.gw2_asked)
-        self.system(**_DM, turn_flags=flags)
+        self.told(**_DM, turn_flags=flags)
         self.assertIsNone(flags.gw2_asked)                              # none ran
         gw2_tools.note_asked("discord-1", "/gw2 legendary", "Wages of Stars", "light")
-        self.system(**_DM, turn_flags=flags)
+        self.told(**_DM, turn_flags=flags)
         self.assertEqual(flags.gw2_asked, ("/gw2 legendary", "Wages of Stars", "light"))
 
     def test_on_the_next_turn_the_gate_is_open_to_and_no_other(self):
         gw2_tools.note_asked("discord-1", "/gw2 legendary", "Wages of Stars")
-        self.assertNotIn("Wages of Stars", self.system(**_DM))          # no key: closed, and kept
+        self.assertNotIn("Wages of Stars", self.told(**_DM))          # no key: closed, and kept
         self.save()
-        self.assertNotIn("Wages of Stars", self.system(**_GUILD))       # a guild channel: closed, and kept
-        self.assertNotIn("Wages of Stars", self.system(surface="scheduler", private=True))   # a reminder: kept
-        prompt = self.system(**_DM)
-        self.assertIn("\n\nGuild Wars 2: less than a minute ago, just before this, they ran /gw2 legendary for "
-                      "“Wages of Stars”. You weren't shown its answer.", prompt)
+        self.assertNotIn("Wages of Stars", self.told(**_GUILD))       # a guild channel: closed, and kept
+        self.assertNotIn("Wages of Stars", self.told(surface="scheduler", private=True))   # a reminder: kept
+        self.told(**_DM)
+        self.assertTrue(self.notes[-1].startswith("Guild Wars 2: less than a minute ago, just before this, they ran /gw2 "
+                                                  "legendary for “Wages of Stars”. You weren't shown its answer."), self.notes)
         self.assertNotIn("Wages of Stars", repr(self.out))              # nothing of it kept with the turn
-        self.assertNotIn("Wages of Stars", self.system(**_DM))          # once
+        self.assertNotIn("Wages of Stars", self.told(**_DM))          # once
         gw2_tools.note_asked("discord-2", "/gw2 legendary", "Twilight")
-        self.assertNotIn("Twilight", self.system(**_DM))                # another's
+        self.assertNotIn("Twilight", self.told(**_DM))                # another's
         self.assertNotIn("Wages of Stars", mister_fritz.CACHED_SYSTEM_PROMPT)
 
 

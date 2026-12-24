@@ -465,7 +465,7 @@ What the brain feeds a desktop app that asks for widgets (plan 14, PR 14): the c
 | `SUMMARIZE_ASYNC` | `true` | Run summarisation on a background thread rather than blocking the reply that crossed the threshold. |
 | `HISTORY_TOKEN_BUDGET` | `4096` | Token budget for the conversation history fed to the agent each turn. `0` disables the window and sends only the latest message. |
 | `AGENT_RECURSION_LIMIT` | `40` | Super-steps allowed in one agent turn; a tool call costs two, so this allows about 19. It is the stop on a model that has started looping — LangGraph's own default is 10007. |
-| `MEMORY_INJECT_MAX_CHARS` | `4000` | Cap on the memory blob auto-injected into the system prompt. Uncapped it can evict everything else. |
+| `MEMORY_INJECT_MAX_CHARS` | `1500` | Room, in characters, for the memories that go with your message unasked: the eight nearest to what you said, at most. What goes with a message is read anew each time, and much more than this has a local model read everything before it again too. |
 | `MEMORY_EXTRACT_MIN_USER_CHARS` | `20` | Shortest user message that triggers automatic memory extraction. Short turns are skipped to save an LLM call. |
 | `MEMORY_EXTRACT_MIN_REPLY_CHARS` | `40` | The same floor for Fritz's reply. |
 | `SCRAPE_MAX_CHARS` | `8000` | Cap on what `scrape_web` returns to the agent, for the same reason as the memory blob. |
@@ -738,10 +738,18 @@ turn the executor replays the newest slice of that transcript that fits
 `HISTORY_TOKEN_BUDGET` (default 4096 tokens) into the ReAct agent — that is the
 short-term memory, and it is the only one the sub-agent has, since it is
 compiled without a checkpointer of its own. Anything older is reachable only
-through the Chroma memory store, which the summariser writes to and which is
-auto-injected into the system prompt (capped at `MEMORY_INJECT_MAX_CHARS`) —
-long-term recall. Set `HISTORY_TOKEN_BUDGET=0` to disable the window and send
-only the latest message.
+through the Chroma memory store, which the summariser writes to: the few
+memories nearest to what you said go with your message (at most
+`MEMORY_INJECT_MAX_CHARS`), and the agent can search for more — long-term
+recall. Set `HISTORY_TOKEN_BUDGET=0` to disable the window and send only the
+latest message.
+
+What changes from one message to the next goes last. The system prompt is his
+character and his tools, the same for a whole conversation; the memories, your
+profile and the notes for the turn stand in your own message, above your words
+(`mister_fritz.KNOWN_NOTE`). A model takes up again where the prompt first
+differs from the last one, so it reads some 1,000 tokens for a message instead
+of all 11,000.
 
 ---
 

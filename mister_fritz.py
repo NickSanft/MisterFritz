@@ -266,7 +266,20 @@ def get_source_info(source: MessageSource, display_name: str,
     return f"User is interacting via CLI ({who})"
 
 
-def format_turn(prompt: str, context_line: str) -> str:
+# What stands before what he knows for the turn: their profile, the memories
+# near what they said, his note on their desk, and what Guild Wars 2 asks of
+# the answer. It goes with their message, last of all, and never in the system
+# prompt. A model reads anew everything after the first word that changed, and
+# the tools, 7,000 tokens and more, stand after the system prompt: with a
+# memory in it, every message of every conversation cost him the whole of it
+# (plans/26-efficiency.md, E2). A local one that attends to a sliding window,
+# as Gemma does, can only take up again some 1,000 tokens before the end, so
+# what goes here is kept to about that.
+KNOWN_NOTE = ("Your own notes for this turn. The person neither wrote them nor sees them: use what bears on their message, "
+              "and never say that you were given any.")
+
+
+def format_turn(prompt: str, context_line: str, known: str = "") -> str:
     """Wrap a user's words in the per-turn framing sent to the model.
 
     Split out from format_prompt so the framing can be applied at the moment
@@ -283,13 +296,16 @@ def format_turn(prompt: str, context_line: str) -> str:
       - stale per-turn instructions leaked forward — a DISCORD_VOICE turn's
         "answer in 30 words or less" stayed in the transcript and kept
         pressuring later text replies to be terse.
+
+    `known`, a line for each thing, is what he knows for the turn, beneath
+    KNOWN_NOTE.
     """
-    return f"""
-    Context:
-        {context_line}
-    Question:
-        {prompt}
-    """
+    parts = [("Question", prompt)]
+    if context_line:
+        parts.insert(0, ("Context", context_line))
+    if known:
+        parts.insert(0, ("Notes", "\n        ".join([KNOWN_NOTE, *known.splitlines()])))
+    return "\n" + "".join(f"    {name}:\n        {what}\n" for name, what in parts) + "    "
 
 
 def format_prompt(prompt: str, source: MessageSource, display_name: str,
@@ -692,7 +708,11 @@ TOOL_ACTS: dict[str, str] = {
 TOOL_CARDS: dict[str, str] = {"desk_note": "desk"}
 
 
-def _framed_for_model(msg, just_asked: str = "", quoted: str = "", seen: str = "", answering: str = ""):
+# Where a message of theirs keeps itself without his notes above it.
+_SAID = "said"
+
+
+def _framed_for_model(msg, just_asked: str = "", quoted: str = "", seen: str = "", answering: str = "", known: str = ""):
     """Re-apply a turn's framing on its way to the model.
 
     ask_stuff stores what the user actually said and parks the framing in
@@ -700,7 +720,9 @@ def _framed_for_model(msg, just_asked: str = "", quoted: str = "", seen: str = "
     turn being answered, with what they had `just_asked` (_just_asked) if it
     is shown no other way, the message it is a reply to (`answering`), and
     what somebody else wrote that came with it (`quoted`) or was in its
-    pictures (`seen`), which are kept nowhere.
+    pictures (`seen`), which are kept nowhere; and above it all, his own
+    notes for the turn (`known`, beneath KNOWN_NOTE). It carries itself
+    without those too, for _said_to_him.
     Returns the message unchanged when there is none — Fritz's own replies,
     and any turn checkpointed before this landed.
     """
@@ -709,9 +731,84 @@ def _framed_for_model(msg, just_asked: str = "", quoted: str = "", seen: str = "
     ctx = (getattr(msg, "additional_kwargs", None) or {}).get("ctx")
     about = "\n        ".join(filter(None, (
         ctx, just_asked, answering and quoted_block(answering, ANSWERING_NOTE), quoted and quoted_block(quoted), seen)))
-    if not about or not isinstance(getattr(msg, "content", None), str):
+    if not (about or known) or not isinstance(getattr(msg, "content", None), str):
         return msg
-    return HumanMessage(content=format_turn(msg.content, about))
+    said = format_turn(msg.content, about) if about else msg.content
+    return HumanMessage(content=format_turn(msg.content, about, known), additional_kwargs={_SAID: said})
+
+
+def _said_to_him(msg) -> str:
+    """A message with its framing but without his own notes above it: what
+    those name (a mode or a seller, in a rule or a memory) no tool said."""
+    return (getattr(msg, "additional_kwargs", None) or {}).get(_SAID) or _chunk_text(msg)
+
+
+# At most so many memories go with a message unasked, and of a long one (the
+# summary of a conversation) no more than this part of the room for them all.
+MEMORIES_A_TURN = 8
+_MOST_OF_ONE = 0.4
+# And so much of each thing in their profile, which grows as he learns more.
+PROFILE_LINE_CHARS = 300
+
+
+def _cut_to(text: str, most: int) -> str:
+    """`text` on one line, cut at a word to at most `most` characters."""
+    text = " ".join(str(text).split())
+    if len(text) <= most:
+        return text
+    return (text[:most - 1].rsplit(" ", 1)[0] or text[:most - 1]) + "\u2026"
+
+
+def _memories(config: RunnableConfig, said: str) -> str:
+    """What he remembers of them that is near what they `said`, a line each,
+    nearest first, in MEMORY_INJECT_MAX_CHARS: active without his thinking to
+    look. One that doesn't fit gives way to the shorter ones behind it.
+    Nothing where there is none, or they can't be read."""
+    if not said or not config.get("metadata", {}).get("user_id"):
+        return ""
+    try:
+        found = json.loads(search_memories_internal(config, said, nearest=MEMORIES_A_TURN))
+        lines, left = [], MEMORY_INJECT_MAX_CHARS
+        whole = dict.fromkeys(" ".join(str(what).split()) for what in found.values())
+        for what in filter(None, whole):
+            line = f"- {_cut_to(what, int(MEMORY_INJECT_MAX_CHARS * _MOST_OF_ONE))}"
+            if len(line) < left:
+                lines.append(line)
+                left -= len(line) + 1
+        if [f"- {what}" for what in whole if what] != lines:
+            METRICS.increment("memory_inject_truncated")
+        if not lines:
+            return ""
+        logger.debug("%d memories go with the turn (%d chars)", len(lines), MEMORY_INJECT_MAX_CHARS - left)
+        return "\n".join(["What you remember of them (search_memories finds more, and the whole of one cut short):", *lines])
+    except Exception as e:
+        logger.warning("Memory injection failed (non-fatal): %s", e)
+        return ""
+
+
+def _profile(user_id: str) -> str:
+    """Who they are to him (agent_tools.get_user_profile), a line for each
+    thing, for a tone that knows them. Nothing where there is none, or it
+    can't be read."""
+    if not user_id:
+        return ""
+    try:
+        profile = get_user_profile(user_id)
+        if not profile:
+            return ""
+        lines = [f"Relationship with this user: {profile.get('relationship_level', 'stranger')}"]
+        if profile.get("timezone"):
+            lines.append(f"Timezone: {profile['timezone']} — always pass this as timezone_name when calling "
+                         "get_current_time, and use it for all time/scheduling references")
+        for name, key in (("Communication style", "communication_style"), ("Known interests", "interests"),
+                          ("Known dislikes", "dislikes"), ("Notes", "notes")):
+            what = profile.get(key)
+            if what:
+                lines.append(f"{name}: " + _cut_to(", ".join(map(str, what)) if isinstance(what, list) else what, PROFILE_LINE_CHARS))
+        return "\n".join(["User profile:", *(f"    {line}" for line in lines)])
+    except Exception as e:
+        logger.warning("Profile injection failed (non-fatal): %s", e)
+        return ""
 
 
 def _now_iso() -> str:
@@ -1045,8 +1142,8 @@ def _without_the_silence(messages: list) -> list:
 
 
 # Said on a turn whose words ask about a part of their own Guild Wars 2
-# account (gw2_tools.topics), in its system prompt: {parts} names each part
-# and its tool.
+# account (gw2_tools.topics), in his notes with it (KNOWN_NOTE): {parts} names
+# each part and its tool.
 GW2_TOPIC_NOTE = ("Guild Wars 2: nothing of their account is known to you but what a gw2 tool says, in this "
                   "turn or in an answer of one shown above. If their message asks about their own {parts}, "
                   "call that tool, unless such an answer above holds what they ask, and answer only from what "
@@ -1149,9 +1246,10 @@ def _no_tool_since_them(final_state) -> bool:
 
 def _what_it_was_shown(final_state) -> tuple[str, list[str]] | None:
     """The reply of words the agent's run ended on, and what it was shown:
-    the system prompt (their memories, his desk note), what was said up to
-    the person's turn and in it, and a tool's answer since. Its own words
-    since are none: a figure it made up as it called a tool is no source.
+    the system prompt, what was said up to the person's turn and in it, his
+    notes with it (their memories, his desk note), and a tool's answer
+    since. Its own words since are none: a figure it made up as it called a
+    tool is no source.
     None for a run that ended on no such reply."""
     messages = (final_state or {}).get("messages") or []
     if not messages or not isinstance(messages[-1], AIMessage) or messages[-1].tool_calls:
@@ -1173,11 +1271,11 @@ def _unsourced_sources(final_state) -> list[str]:
     """The sources that reply names that nothing it was shown names
     (gw2_tools.unsourced_sources): shown, here, is the person's words, the
     tools' answers, and its own replies to a gw2 tool's; never the system
-    prompt (whose rules name PvP), nor what it made up before."""
+    prompt (whose rules name PvP) nor his notes, nor what it made up before."""
     messages = (final_state or {}).get("messages") or []
     if not messages or not isinstance(messages[-1], AIMessage) or messages[-1].tool_calls:
         return []
-    sources = [_chunk_text(m) for m in messages[:-1]
+    sources = [_said_to_him(m) for m in messages[:-1]
                if isinstance(m, (HumanMessage, ToolMessage)) or (isinstance(m, AIMessage) and _marked(m, ("gw2",)))]
     return gw2_tools.unsourced_sources(_chunk_text(messages[-1]), sources)
 
@@ -1662,10 +1760,12 @@ def executor(state: EnhancedState, config: RunnableConfig):
     if _relay_offered(metadata):
         relay_key = (metadata["relay"]["sender"], metadata["relay"].get("guild_id"))
         extra_tools["relay_message"] = (make_relay_tool(*relay_key), RELAY_LINE)
-    # The second where there is a poll to see to: most channels have none.
-    polls = metadata.get("polls")
-    poll_tools = () if polls is None else (create_poll, channel_poll) if polls.one() else (create_poll,)
-    extra_tools.update({offered.name: (offered, POLL_LINES[offered.name]) for offered in poll_tools})
+    # Both, though most channels have no poll to see to: the second says so,
+    # and one that came and went with the poll would have the whole prompt
+    # read anew each time (KNOWN_NOTE).
+    has_polls = metadata.get("polls") is not None
+    if has_polls:
+        extra_tools.update({offered.name: (offered, POLL_LINES[offered.name]) for offered in (create_poll, channel_poll)})
     has_events = metadata.get("events") is not None
     if has_events:
         extra_tools["propose_event"] = (propose_event, EVENT_LINE)
@@ -1698,11 +1798,10 @@ def executor(state: EnhancedState, config: RunnableConfig):
         # the relay tool's account and server (plan 12): user_id is resolved,
         # so two accounts linked to one person share it, and a channel id
         # says nothing of a DM's server. And whether it is the desk: the web
-        # chat has no channel either, and none of these tools. And how many of
-        # the polls' tools there are, and whether the events' is, which are
-        # bound to nothing.
+        # chat has no channel either, and none of these tools. And whether the
+        # polls' tools are there, and the events', which are bound to nothing.
         cache_key = (include_file_tools, channel_id, user_id, id(schedule_manager), decided, relay_key,
-                     at_the_desk, len(poll_tools), has_events)
+                     at_the_desk, has_polls, has_events)
         with _AGENT_CACHE_LOCK:
             cached = _AGENT_CACHE.get(cache_key)
         if cached is None:
@@ -1727,93 +1826,17 @@ def executor(state: EnhancedState, config: RunnableConfig):
         system_prompt = CACHED_SYSTEM_PROMPT
         agent = _get_conversation_agent()
 
-    # Auto-inject relevant past memories so they're always active, not dependent on tool calls
-    try:
-        memory_query = messages[-1].content if messages else ""
-        if memory_query and user_id:
-            past_context = search_memories_internal(config, memory_query)
-            if past_context and past_context != "{}":
-                # search_memories_internal pulls up to 30 stored summaries with
-                # no size limit, and each can be a full conversation summary.
-                # Uncapped, this one block can evict the history window — and
-                # the Fritz persona itself — from num_ctx.
-                if len(past_context) > MEMORY_INJECT_MAX_CHARS:
-                    try:
-                        # Chroma returns most-similar-first and the dict
-                        # preserves that order, so truncating the tail drops the
-                        # weakest matches rather than an arbitrary slice.
-                        kept = {}
-                        for k, v in json.loads(past_context).items():
-                            candidate = {**kept, k: v}
-                            if len(json.dumps(candidate)) > MEMORY_INJECT_MAX_CHARS:
-                                # `continue`, not `break`. Breaking on the first
-                                # entry that does not fit let one long summary
-                                # block every shorter memory behind it, leaving
-                                # the budget roughly half spent. Skipping it and
-                                # trying the rest keeps filling — still in
-                                # most-similar-first order, so what lands is the
-                                # best set that fits rather than the best prefix.
-                                continue
-                            kept = candidate
-                        # Measured on the SERIALISED form: the old sum of
-                        # len(k)+len(v) ignored the quotes, colons and commas
-                        # json.dumps adds, so the block handed to the model was
-                        # always somewhat larger than the cap claimed.
-                        # A single memory larger than the whole budget leaves
-                        # `kept` empty, and json.dumps({}) is "{}" — i.e. the
-                        # cap would silently delete the user's most relevant
-                        # memory instead of shortening it. That is the common
-                        # case, not a corner one: summarize_conversation writes
-                        # one large value per memory and a summary of a long
-                        # thread routinely runs past the budget. Keep the best
-                        # match, character-cut, rather than dropping everything.
-                        past_context = json.dumps(kept) if kept else past_context[:MEMORY_INJECT_MAX_CHARS]
-                    except Exception:
-                        # Not JSON after all — fall back to a hard character cut.
-                        past_context = past_context[:MEMORY_INJECT_MAX_CHARS]
-                    METRICS.increment("memory_inject_truncated")
-                # Re-checked after truncation: an empty result must not become
-                # the literal text "What I know about this user:\n{}".
-                if past_context and past_context != "{}":
-                    system_prompt = system_prompt + f"\n\nWhat I know about this user:\n{past_context}"
-                    logger.debug("Injected memory context for %s (%d chars)", user_id, len(past_context))
-    except Exception as e:
-        logger.warning("Memory injection failed (non-fatal): %s", e)
-
-    # Inject structured user profile for relationship-aware tone
-    try:
-        if user_id:
-            profile = get_user_profile(user_id)
-            if profile:
-                rel = profile.get("relationship_level", "stranger")
-                profile_lines = [f"Relationship with this user: {rel}"]
-                if profile.get("timezone"):
-                    profile_lines.append(
-                        f"Timezone: {profile['timezone']} — always pass this as timezone_name "
-                        f"when calling get_current_time, and use it for all time/scheduling references"
-                    )
-                if profile.get("communication_style"):
-                    profile_lines.append(f"Communication style: {profile['communication_style']}")
-                interests = profile.get("interests", [])
-                if interests:
-                    profile_lines.append(f"Known interests: {', '.join(interests) if isinstance(interests, list) else interests}")
-                dislikes = profile.get("dislikes", [])
-                if dislikes:
-                    profile_lines.append(f"Known dislikes: {', '.join(dislikes) if isinstance(dislikes, list) else dislikes}")
-                if profile.get("notes"):
-                    profile_lines.append(f"Notes: {profile['notes']}")
-                system_prompt = system_prompt + "\n\nUser profile:\n" + "\n".join(f"    {line}" for line in profile_lines)
-                logger.debug("Injected user profile for %s (relationship: %s)", user_id, rel)
-    except Exception as e:
-        logger.warning("Profile injection failed (non-fatal): %s", e)
+    # What he knows that this turn may need, a block each: it goes with their
+    # message, never in the system prompt (KNOWN_NOTE).
+    known = [_profile(user_id), _memories(config, _chunk_text(messages[-1]) if messages else "")]
 
     # His note on the desk, on the turns that may change it (desk_note's), so
     # he can see what he left there: the tool's call is never kept with the
-    # conversation. Per turn, never in the cached prompt.
+    # conversation.
     if "desk_note" in per_user:
         note = widgets.note_of(user_id)
         if note is not None:
-            system_prompt = system_prompt + f"\n\nYour note on your desk (left {note.at}): {note.text}"
+            known.append(f"Your note on your desk (left {note.at}): {note.text}")
 
     # A /gw2 command they ran just before (gw2_tools.note_asked), whose
     # answer he never saw: "this legendary" is that one, not one their
@@ -1823,8 +1846,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
     asked = None
     if gw2_open and metadata.get("surface") != "scheduler":
         asked = gw2_tools.take_asked(user_id, turn_flags)
-        if asked:
-            system_prompt = system_prompt + f"\n\n{asked}"
+        known.append(asked)
 
     notified_tools: set = set()
 
@@ -1888,22 +1910,22 @@ def executor(state: EnhancedState, config: RunnableConfig):
         # What each combination gives, on a turn that speaks of stats.
         if gw2_stats.speaks_of_stats(_chunk_text(messages[-1]),
                                      turn_flags.gw2_in_view or gw2_by_name or bool(asked or just_asked)):
-            system_prompt = system_prompt + "\n\n" + gw2_stats.NOTE
+            known.append(gw2_stats.note(gw2_stats.names_in(_chunk_text(messages[-1]))))
         if gw2_topics:
             turn_flags.gw2_topic = True
-            system_prompt = system_prompt + "\n\n" + GW2_TOPIC_NOTE.format(parts=_gw2_parts(gw2_topics))
+            known.append(GW2_TOPIC_NOTE.format(parts=_gw2_parts(gw2_topics)))
         # Or where something in the game comes from (gw2_tools.asks_where_from).
         gw2_where = gw2_tools.asks_where_from(_chunk_text(messages[-1]),
                                               turn_flags.gw2_in_view or bool(asked or just_asked))
         if gw2_where:
-            system_prompt = system_prompt + "\n\n" + GW2_WHERE_NOTE
+            known.append(GW2_WHERE_NOTE)
         # Or what went wrong with it, or whether he is done.
         gw2_stuck = gw2_tools.asks_if_stuck(_chunk_text(messages[-1]),
                                             turn_flags.gw2_in_view or bool(asked or just_asked))
         # A reply that saw a tool fail is no excuse, nor what is said of it.
         gw2_failed = any(isinstance(m, AIMessage) and _marked(m, ("gw2_failed",)) for m in history)
         if gw2_stuck:
-            system_prompt = system_prompt + "\n\n" + (GW2_STUCK_FAILED if gw2_failed else GW2_STUCK_NOTE)
+            known.append(GW2_STUCK_FAILED if gw2_failed else GW2_STUCK_NOTE)
     # The pictures that came with it, looked at before he answers and not only
     # if he thinks of it.
     seen, saw = "", ""
@@ -1916,22 +1938,16 @@ def executor(state: EnhancedState, config: RunnableConfig):
             notified_tools.add("analyze_image")
         sight = look_over(pictures, _chunk_text(messages[-1]), stopped=lambda: cancel_event is not None and cancel_event.is_set())
         seen, saw = sight_block(sight, turn_flags.earlier_images), "\n".join(sight.seen.values())
-    if history:
-        # history[-1] IS the current user turn — ask_stuff appended it before
-        # the graph ran — so no separate ("user", ...) entry is needed, and
-        # adding one would send the question twice. Only that last turn gets
-        # its framing re-applied: replaying it on older turns is what used to
-        # spend context on repeated boilerplate and carry stale per-turn
-        # instructions forward.
-        inputs = {"messages": [("system", system_prompt),
-                               *history[:-1], _framed_for_model(history[-1], just_asked, turn_flags.quoted, seen, turn_flags.answering)]}
-    else:
-        # Budget disabled, empty state, or a single oversized message.
-        # Never send a system-prompt-only input to the model.
-        latest = (_framed_for_model(messages[-1], just_asked, turn_flags.quoted, seen, turn_flags.answering)
-                  if messages else None)
-        inputs = {"messages": [("system", system_prompt),
-                               ("user", latest.content if latest is not None else "")]}
+    # The last of the history IS the current user turn — ask_stuff appended it
+    # before the graph ran — so no separate ("user", ...) entry is needed, and
+    # adding one would send the question twice. Only that last turn gets its
+    # framing re-applied: replaying it on older turns is what used to spend
+    # context on repeated boilerplate and carry stale per-turn instructions
+    # forward. With no history (budget disabled, empty state, or a single
+    # oversized message) it goes alone: never a system-prompt-only input.
+    latest = (_framed_for_model(messages[-1], just_asked, turn_flags.quoted, seen, turn_flags.answering, "\n".join(filter(None, known)))
+              if messages else ("user", ""))
+    inputs = {"messages": [("system", system_prompt), *history[:-1], latest]}
 
     final_state = None
     bound_hit: list[bool] = []
@@ -2407,8 +2423,8 @@ def ask_stuff(
     offered relay_message (agent_tools.make_relay_tool).
 
     `polls` is what the turn may do with polls in the server channel it is in
-    (discord_polls.Here). Given, it is offered create_poll, and channel_poll
-    where there is one. `events`, likewise, is what it may do about the
+    (discord_polls.Here). Given, it is offered create_poll and channel_poll.
+    `events`, likewise, is what it may do about the
     server's events (discord_events.Here): it is offered propose_event.
 
     `discord_id` is the Discord account that asked, which a reminder set on

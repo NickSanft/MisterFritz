@@ -19,6 +19,7 @@ import mister_fritz
 from test_gw2_templates import _piece
 from test_gw2_tools import _ALL, _KEY, AccountCase, _character, _ExecutorCase, _Flags, _ok  # noqa: E402
 from test_gw2_untooled import _DM, _OFFERED, _Runs, _ends  # noqa: E402
+from test_mister_fritz import _notes  # noqa: E402
 
 # What was asked, in order, and what he answered the third time.
 _ANY = "Any with givers in the list?"
@@ -68,13 +69,22 @@ class TestTheNames(unittest.TestCase):
         self.assertEqual(gw2_stats.nearest("vipr", names), ["Viper's"])
 
     def test_the_note_has_every_full_one_and_no_other(self):
-        lines = gw2_stats.NOTE.split("\n")[1:]
+        lines = gw2_stats.note().split("\n")[1:]
         self.assertIn("Giver's: Toughness; Healing Power, Concentration | or, on some pieces: Expertise; Vitality", lines)
         self.assertIn("Marauder: Power, Precision; Vitality, Ferocity", lines)
         self.assertEqual([line.split(":")[0] for line in lines],
                          [name for name, sets in gw2_stats.COMBINATIONS.items()
                           if len(sets[0].replace(";", ",").split(",")) >= 3])
-        self.assertNotIn("Mighty:", gw2_stats.NOTE)
+        self.assertNotIn("Mighty:", gw2_stats.note())
+
+    def test_of_a_turn_that_names_some_it_has_those_alone(self):
+        """The whole list is most of the room there is beside a message."""
+        head, *lines = gw2_stats.note(["Giver's", "Mighty"]).split("\n")
+        self.assertEqual(lines, ["Giver's: Toughness; Healing Power, Concentration | or, on some pieces: Expertise; Vitality",
+                                 "Mighty: Power"])
+        self.assertTrue(head.endswith("The others are not here: gw2_stats knows them.)"))
+        self.assertLess(len(gw2_stats.note(["Giver's"])), 800)
+        self.assertGreater(len(gw2_stats.note()), 2500)
 
 
 class TestTheirWords(unittest.TestCase):
@@ -316,10 +326,9 @@ class TestTheTurn(_ExecutorCase):
                 runs, reply, counted = self.turn(
                     _ends(AIMessage(content="There are none, sir.")),
                     _ends(*_called("gw2_stats", _NONE, name="Giver's"), AIMessage(content=_READ)), said=said)
-                system = runs.given[0]["messages"][0][1]
-                self.assertIn(gw2_stats.NOTE, system)
-                self.assertTrue(system.endswith(mister_fritz.GW2_TOPIC_NOTE.format(
-                    parts="gear with a stat combination (gw2_stats)")))
+                named = [] if said == _THIS else ["Giver's"]
+                self.assertEqual(_notes(runs.given[0]), [*gw2_stats.note(named).split("\n"), mister_fritz.GW2_TOPIC_NOTE.format(
+                    parts="gear with a stat combination (gw2_stats)")])
                 self.assertEqual((reply, counted), (_READ, ["agent.gw2_untooled"]))
 
     _LISTS = "- Ana\n  4 (worn now): trinkets 3 Ascended Marauder"
@@ -376,18 +385,18 @@ class TestTheTurn(_ExecutorCase):
     def test_what_one_gives_needs_no_tool(self):
         reply = "Power and Condition Damage most, sir, then Precision and Expertise."
         runs, said, counted = self.turn(_ends(AIMessage(content=reply)), said="What does Viper's give?")
-        self.assertIn(gw2_stats.NOTE, runs.given[0]["messages"][0][1])
+        self.assertEqual(_notes(runs.given[0]), gw2_stats.note(["Viper's"]).split("\n"))
         self.assertEqual((said, counted), (reply, []))
 
     def test_no_names_where_stats_arent_the_talk(self):
         for said, talk in (("How are you today, Fritz?", True), (_ANY, False)):
             runs, *_ = self.turn(_ends(AIMessage(content="Well, sir.")), said=said, talk=talk)
-            self.assertNotIn(gw2_stats.NOTE, runs.given[0]["messages"][0][1])
+            self.assertNotIn("stat combinations", str(runs.given[0]))
         # The list itself, asked for with the stats: he knows them then too.
         runs, *_ = self.turn(_ends(*_called("gw2_account", "armor 6 Ascended Viper's", what="equipment"),
                                    AIMessage(content="There, sir.")), ran=True, talk=False,
                              said="A list of all my equipment templates, with the stat distribution?")
-        self.assertIn(gw2_stats.NOTE, runs.given[0]["messages"][0][1])
+        self.assertEqual(_notes(runs.given[0])[:-1], gw2_stats.note().split("\n"))
 
 
 if __name__ == "__main__":
