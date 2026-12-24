@@ -890,7 +890,7 @@ def _load_chat_history(user_id: str, limit: int = 40) -> list[dict]:
     try:
         # Lazy import — same reasoning as in chat_send.
         import gw2_tools
-        from mister_fritz import _without_gw2, app as agent_app, get_config_values
+        from mister_fritz import GATE_CLOSED_MARKS, _without_gw2, app as agent_app, get_config_values
         thread_id = _chat_thread_id(user_id)
         if not thread_id:
             return []
@@ -902,7 +902,7 @@ def _load_chat_history(user_id: str, limit: int = 40) -> list[dict]:
         # proven: unless GW2_WEB_ENABLED, its page shows none of them, as its
         # turns are shown none (plans/15-guild-wars-2.md, G5).
         if not gw2_tools.gate("web", True):
-            messages = _without_gw2(list(messages))
+            messages = _without_gw2(list(messages), marks=GATE_CLOSED_MARKS)
     except Exception as e:
         logger.debug("Could not load chat history for %s: %s", user_id, e)
         return []

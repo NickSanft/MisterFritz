@@ -2245,6 +2245,31 @@ class TestHistoryFollowsTheGate(_ExecutorCase):
                 self.assertIn("Noon.", shown)
                 self.assertEqual(out["messages"][0].additional_kwargs.keys(), {"ts"})
 
+    def test_nor_what_he_said_of_a_quoted_message_in_private(self):
+        """It may have been an answer of his from their account, which no tool
+        read on that turn (Ask Fritz about this)."""
+        self.save()
+        flags = mister_fritz._TurnFlags()
+        flags.quoted = "You hold 12 gems, sir."
+        asked = [HumanMessage(content="is that enough?", id="h1")]
+        _, _, out = self.offered(messages=asked, turn_flags=flags, **_DM)
+        [reply] = out["messages"]
+        self.assertEqual(reply.additional_kwargs.keys(), {"ts", "quoted", "quoted_gw2"})
+        told = AIMessage(content="Your 12 gems will do.", additional_kwargs=reply.additional_kwargs, id="a1")
+        thread = [*self.thread()[:2], *asked, told, HumanMessage(content="hello", id="h3")]
+        for metadata, shown in ((_GUILD, False), (_DM, True)):
+            mister_fritz._AGENT_CACHE.clear()
+            with self.subTest(metadata=metadata):
+                _, agent, _ = self.offered(messages=thread, **metadata)
+                self.assertEqual(("12 gems" in self.shown(agent), "is that enough?" in self.shown(agent)), (shown, shown))
+                self.assertIn("Rain, sir.", self.shown(agent))
+
+    def test_with_the_gate_closed_what_he_said_of_one_stays(self):
+        flags = mister_fritz._TurnFlags()
+        flags.quoted = "The gulls are plotting."
+        _, _, out = self.offered(messages=[HumanMessage(content="are they?", id="h1")], turn_flags=flags, **_DM)
+        self.assertEqual(out["messages"][0].additional_kwargs.keys(), {"ts", "quoted"})
+
     def test_nor_is_one_without_a_key_any_more(self):
         _, agent, _ = self.offered(messages=self.thread(), **_DM)
         self.assertNotIn("gems", self.shown(agent))
@@ -2699,6 +2724,7 @@ class TestTheWebChatPage(unittest.TestCase):
     def page(self):
         import admin_panel
         thread = [HumanMessage(content="how many gems", id="h1"), _gw2_reply(id="a1"),
+                  HumanMessage(content="will that do?", id="h3"), _gw2_reply("Your dozen will do.", mark="quoted_gw2", id="a3"),
                   HumanMessage(content="and the time?", id="h2"), AIMessage(content="Noon, sir.", id="a2")]
         snapshot = MagicMock(values={"messages": thread})
         with patch.object(mister_fritz.app, "get_state", return_value=snapshot):
@@ -2709,9 +2735,12 @@ class TestTheWebChatPage(unittest.TestCase):
             shown = self.page()
         self.assertNotIn("12 gems", shown)
         self.assertNotIn("how many gems", shown)
+        self.assertNotIn("will do", shown, "nor what he said of such an answer, quoted to him")
         self.assertIn("Noon, sir.", shown)
         with patch.object(fritz_utils, "GW2_WEB_ENABLED", True):
-            self.assertIn("You hold 12 gems, sir.", self.page())
+            shown = self.page()
+        self.assertIn("You hold 12 gems, sir.", shown)
+        self.assertIn("Your dozen will do.", shown)
 
 
 class TestNothingCarriedOutOfIt(unittest.TestCase):

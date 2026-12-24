@@ -955,14 +955,57 @@ def _next_line(manager, schedule: dict) -> str | None:
     return None if at is None else f"Next: {scheduler.stamp(at)}"
 
 
+async def _refuse_key(interaction: discord.Interaction, said: str | None = None) -> None:
+    """What was asked holds a Guild Wars 2 key: said to them alone, before
+    anything is shown, which may be to everybody."""
+    METRICS.increment("pasted_key_refused")
+    await interaction.response.send_message(
+        linked(said or fritz_utils.with_gw2_pointer(fritz_utils.PASTED_KEY_REPLY)), ephemeral=True)
+
+
+# How long the form can still be sent, and is kept, with the message in it, if
+# somebody closes it.
+_CHOSEN_FORM_TIMEOUT_S = 15 * 60
+
+
+class _ChosenForm(discord.ui.Modal, title="Ask Fritz about this"):
+    """What *Ask Fritz about this* opens (plan 23, R23): how the message begins,
+    which the form covers, and room for a question. Like the key's form, one
+    that is sent after that time, or after he was started anew, gets Discord's
+    own "Something went wrong"."""
+
+    def __init__(self, message: discord.Message, begins: str, answer) -> None:
+        super().__init__(timeout=_CHOSEN_FORM_TIMEOUT_S)
+        self._message, self._answer = message, answer
+        self.question = discord.ui.Label(
+            text="Your question",
+            description="Leave it empty, and I shall say what the message is. Only you see the answer.",
+            component=discord.ui.TextInput(style=discord.TextStyle.paragraph, required=False, max_length=2000))
+        self.add_item(discord.ui.TextDisplay(begins))
+        self.add_item(self.question)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        self.stop()             # now, and not once he has answered
+        question = self.question.component.value.strip()
+        if fritz_utils.secret_shaped(question):
+            await _refuse_key(interaction)
+            return
+        await self._answer(interaction, question, True, None, _identity(interaction), _display(interaction),
+                           chosen=self._message)
+
+    async def on_error(self, interaction: discord.Interaction, error: Exception) -> None:
+        await _reply_error(interaction, "discord_commands.ask_about", error)
+
+
 class FritzCommands(commands.Cog):
     """All MisterFritz slash commands."""
 
     def __init__(self, bot: commands.Bot, schedule_manager=None, answer=None):
         self.bot = bot
         self.schedule_manager = schedule_manager
-        # /ask's turn (main_discord._answer_command): it is that of a message
-        # to him, and main_discord imports this module.
+        # /ask's turn, and that of a message they ask about
+        # (main_discord._answer_command): it is that of a message to him, and
+        # main_discord imports this module.
         self._answer = answer
         # Admission control for the slow commands. Waiters park on the
         # event loop, NOT on a pool thread, so a queue of /gen requests can
@@ -986,13 +1029,17 @@ class FritzCommands(commands.Cog):
             allowed_contexts=app_commands.AppCommandContext(guild=False, dm_channel=True),
             allowed_installs=app_commands.AppInstallationType(guild=True),
         )
+        # On any message, wherever his commands are. Discord gives him the one
+        # they chose, words and all, where it sends him no others.
+        self._ask_menu = app_commands.ContextMenu(name="Ask Fritz about this", callback=self.ask_about_message)
 
     async def cog_load(self) -> None:
-        self.bot.tree.add_command(self._block_sender_menu)
+        for menu in (self._ask_menu, self._block_sender_menu):
+            self.bot.tree.add_command(menu)
 
     async def cog_unload(self) -> None:
-        self.bot.tree.remove_command(self._block_sender_menu.name,
-                                     type=self._block_sender_menu.type)
+        for menu in (self._ask_menu, self._block_sender_menu):
+            self.bot.tree.remove_command(menu.name, type=menu.type)
 
     async def cog_app_command_error(self, interaction: discord.Interaction,
                                     error: app_commands.AppCommandError) -> None:
@@ -1375,6 +1422,7 @@ class FritzCommands(commands.Cog):
         embed.add_field(name="How to talk to me", value=(
             "• DM or `@mention` — the full agent\n"
             + linked("• `/ask` — the same, and in a channel only you see it\n") +
+            "• **Apps → Ask Fritz about this**, on any message — I read it, and only you see what I say\n"
             "• Attach an image and I shall analyse it\n"
             "• Send a voice message and I shall transcribe it"
         ), inline=False)
@@ -1430,12 +1478,21 @@ class FritzCommands(commands.Cog):
                         private: bool = True, file: Optional[discord.Attachment] = None):
         METRICS.increment("discord_commands.ask")
         if fritz_utils.secret_shaped(prompt) or (file and fritz_utils.secret_shaped(file.filename)):
-            # Before anything is shown, which may be to everybody.
-            METRICS.increment("pasted_key_refused")
-            await interaction.response.send_message(
-                linked(fritz_utils.with_gw2_pointer(fritz_utils.PASTED_KEY_REPLY)), ephemeral=True)
+            await _refuse_key(interaction)
             return
         await self._answer(interaction, prompt, private, file, _identity(interaction), _display(interaction))
+
+    async def ask_about_message(self, interaction: discord.Interaction, message: discord.Message):
+        """Apps -> "Ask Fritz about this" (plan 23, R23), on any message."""
+        METRICS.increment("discord_commands.ask_about")
+        seen = discord_reading.glance(message)
+        if fritz_utils.secret_shaped(seen):
+            await _refuse_key(interaction, discord_reading.refuses_key(message, interaction.user))
+        elif not seen:
+            await interaction.response.send_message(discord_reading.nothing_in(message), ephemeral=True)
+        else:
+            begins = discord_reading.begins(message, self.bot.user, interaction.user)
+            await interaction.response.send_modal(_ChosenForm(message, begins, self._answer))
 
     async def aloud(self, speaker: speech.Voice, text: str):
         """`text` as `speaker` says it (speech.say: samples, or None when

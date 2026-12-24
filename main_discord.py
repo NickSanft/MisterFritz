@@ -389,7 +389,8 @@ def make_client() -> commands.Bot:
         # them is privileged. Without message_content Discord sends him the
         # words of a DM and of what mentions him in a server, and of nothing
         # else said there, not even of what mentions his role alone (NAME_ME):
-        # nothing here may count on those.
+        # nothing here may count on those. A message somebody asks him about
+        # comes with the menu's press, whatever stands here.
         intents=discord.Intents(guilds=True, guild_messages=True, dm_messages=True, voice_states=True),
         # He looks nothing up in the last thousand messages of every channel
         # he can read, so they aren't kept in memory.
@@ -1001,18 +1002,23 @@ class _CommandAnswer:
 
 
 async def _answer_command(interaction: discord.Interaction, words: str, alone: bool,
-                          file: discord.Attachment | None, user_id: str, author: str) -> None:
+                          file: discord.Attachment | None, user_id: str, author: str, *,
+                          chosen: discord.Message | None = None) -> None:
     """The answer to /ask (plan 23, R24): a turn like that of a message to
     him, but seen by whoever asked alone if that is how they asked (`alone`).
-    What they asked stands above it: Discord says only that they used /ask."""
+    What they asked stands above it: Discord says only that they used /ask.
+    Or to *Ask Fritz about this* (R23), on the message they have `chosen`."""
     in_a_dm = isinstance(interaction.channel, discord.DMChannel)
     # What one person sees goes when they next start Discord. In a DM nobody
     # else is there to see it, and it can stay with the rest.
     ephemeral = alone and not in_a_dm
     quiet = google_mcp.quiet_links(user_id)
-    head = "> " + relay_format.inert(words[:_ASKED_CHARS]) + ("…" if len(words) > _ASKED_CHARS else "") + "\n"
+    asked = relay_format.inert(words[:_ASKED_CHARS]) + ("…" if len(words) > _ASKED_CHARS else "")
+    if chosen is not None:
+        asked = f"[About this message]({chosen.jump_url})" + (f": {asked}" if asked else "")
+    head = f"> {asked}\n"
     request_id = str(uuid.uuid4())[:8]
-    logger.info("Incoming /ask %s from %s", request_id, author)
+    logger.info("Incoming %s %s from %s", "/ask" if chosen is None else "question about a message", request_id, author)
     with discord_turns.taking(interaction.id, interaction.user.id) as turn, discord_status.LINE.attending():
         # At once, and not put off: it has the button that stops him, and what
         # is sent now without link previews stays without.
@@ -1024,10 +1030,15 @@ async def _answer_command(interaction: discord.Interaction, words: str, alone: b
         running_out = asyncio.create_task(answer.runs_out(handler))
         read = discord_reading.Reading()
         try:
-            await discord_reading.read_command(read, words, [file] if file else [], user_id, speech_to_text)
-            if read.held or secret_shaped(read.words):
+            if chosen is None:
+                await discord_reading.read_command(read, words, [file] if file else [], user_id, speech_to_text)
+            else:
+                await discord_reading.read_chosen(
+                    read, chosen, words, discord_reading.whose(chosen, client.user, interaction.user), user_id, speech_to_text)
+            if read.held or secret_shaped(read.words) or secret_shaped(read.quoted):
                 METRICS.increment("pasted_key_refused")
-                await handler.final_update(discord_answers.linked(with_gw2_pointer(PASTED_KEY_REPLY)))
+                said = with_gw2_pointer(PASTED_KEY_REPLY) if chosen is None else discord_reading.refuses_key(chosen, interaction.user)
+                await handler.final_update(discord_answers.linked(said))
             elif read.refusal:
                 await handler.final_update(read.refusal)
             else:
@@ -1042,8 +1053,10 @@ async def _answer_command(interaction: discord.Interaction, words: str, alone: b
                     # where all would see it, nor where he can only answer.
                     channel_id = await _dm_of(interaction.user)
                     about += [discord_reading.REMINDS_BY_DM] if channel_id else []
+                # A picture in the message they chose isn't one they sent.
+                sent = bool(read.images) and chosen is None
                 await _write(handler, read, turn, user_id, author, request_id,
-                             source=MessageSource.DISCORD_TEXT_AND_IMAGE if read.images else MessageSource.DISCORD_TEXT,
+                             source=MessageSource.DISCORD_TEXT_AND_IMAGE if sent else MessageSource.DISCORD_TEXT,
                              channel_id=channel_id, channel_key=channel_key, private=ephemeral or in_a_dm, about=about)
         finally:
             _cleanup_temp_files(read.fetched, request_id)

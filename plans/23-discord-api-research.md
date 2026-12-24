@@ -862,6 +862,29 @@ and `stt.py` with no model call. Third-party text enters a tool-using agent,
 so run these turns with the relay and workspace tools unbound and memory
 extraction off. *Decisions:* plan 12's rule on third-party text.
 
+> **Built 2026-12-23** (`bot_commands._ChosenForm`, `discord_reading.read_chosen`,
+> and `/ask`'s `_answer_command`). Where it differs from the text:
+> - The answer is always for whoever asked alone, in a channel: whoever wrote the
+>   message hasn't asked for one.
+> - The message goes to `ask_stuff` as `quoted`, with who wrote it, so answer
+>   6's rule holds as it does for a forwarded one (R11). That goes for their own
+>   messages and his too. Of one he carried (`/tell`, a reply, the relay tool)
+>   he is told whose words it has and to whom they went.
+> - He may be asked about his own answer from their Guild Wars 2 account. What he
+>   says of a quoted message is therefore not shown to him again where that
+>   account is closed to him (`_QUOTED_OPEN_MARK`), for whoever has a key.
+> - Above the answer stands a link to the message, and their question.
+> - One with a Guild Wars 2 key in it opens no form, nor does one there is
+>   nothing in (a poll, a welcome of Discord's own): he says so instead. The
+>   message with the key he leaves where it is.
+> - A form that is sent after fifteen minutes, or after he was started anew, is
+>   lost, with Discord's own "Something went wrong", as the key's form is.
+> - *Read aloud* and *Transcribe* aren't built. What a recording says he tells
+>   when asked about it.
+> - A message made of Discord's newer components (as some bots' are) has no
+>   words he reads: he says that there is nothing in it.
+> - Not tried on Discord, nor with the real model.
+
 **R24 ✔ `/ask`, whose answer can be private in a shared channel** (M). The agent
 is reachable only by DM or mention, and a server answer is always public. An
 ephemeral defer can be edited for 15 minutes, so only the caller sees the

@@ -1,7 +1,7 @@
 """What he reads of a message on Discord (plan 23): its words, the recordings,
 pictures and small text files with it, its stickers by their names (R9), and
-in a direct message what is forwarded in it (R11). And what he is told of
-where it was said (R16).
+in a direct message what is forwarded in it (R11). Any message somebody chose to
+ask him about (R23). And what he is told of where it was said (R16).
 
 What he can't read he says, and a message with nothing in it for him is no
 turn at all: he used to answer an empty prompt.
@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 import discord
 
 import fritz_utils
+import relay_format
 import stt
 from bot_adapters import run_blocking
 from observability import METRICS
@@ -55,6 +56,7 @@ CUT_SHORT = "I read only the beginning of {name}: it is too long to keep in mind
 NO_ROOM = "I had no room left for {name}: do send it by itself."
 NO_POLLS = "A poll I can't read."
 NOTHING_FORWARDED = "There is nothing in that forwarded message I can read."
+NOTHING_THERE = "There is nothing in that message I can read."
 NOTHING = "I find nothing in that I can read."
 # Then, where he was sent a kind of thing he doesn't read.
 WHAT_HE_READS = "Pictures, recordings and text files I can manage, sir, and whatever you put in writing."
@@ -65,17 +67,33 @@ ONLY_SILENT = "There is no speech in that recording, sir. Silence has its place,
 # The turn's prompt when all they sent is somebody else's: it is kept with the
 # conversation, and the forwarded message isn't.
 FORWARD_ALONE = "[a forwarded message, with no word of mine]"
+CHOSEN_ALONE = "[about a message, with no word of mine]"
 
 # What he is told of the message besides, for its turn alone.
 WAS_HEARD = "It came as a recording, written down here by a speech recogniser: a word of it may be wrong."
 PARTLY_HEARD = "What is marked as heard was written down here by a speech recogniser: a word of it may be wrong."
 NOT_ALL_READ = ("Something they sent with it could not be read, or not to its end, and a line beneath your answer "
                 "tells them what and why. Never guess at what you were not given.")
+# Whose a message is that he is quoted. Of a forwarded one Discord never says.
+FORWARDED = "Forwarded, written"
+HIS_OWN = "Written by you"
+THEIR_OWN = "Written by the user"
+SOMEBODYS = 'Written by "{name}"'
+# Of one he carried himself (relay_format), whose words are seldom his.
+CARRIED = "Written by {by}, and carried by you to {to}"
+CARRIED_WORDED = "Worded by you at the asking of {by}, and carried to {to}"
+# How the line above a quoted message begins. In the message itself nothing
+# may pass for one: he would take what follows for somebody else's.
+# (No more than a few signs before the word: any number would take seconds.)
+_WHOSE = re.compile(r"^([\W_]*)\[(?=(?:[^\w\]]|_){0,16}(?:written|worded|forwarded)\b)", re.IGNORECASE)
+# Where a message somebody asks about holds a Guild Wars 2 key not their own.
+KEY_IN_THAT = ("There is a Guild Wars 2 API key in that message, sir, and I have not kept it. Whoever wrote it should "
+               "delete the message, and the key at account.arena.net/applications.")
 ONLY_THEM = "This is a direct message: nobody else has your answer."
 REMINDS_BY_DM = ("A reminder you set for them now comes to them as a direct message, not in the channel, and only if their "
                  "direct messages are open to you: tell them so.")
 
-_MENTION = re.compile(r"<@[!&]?[0-9]+>")
+_MENTION = re.compile(r"<@[!&]?([0-9]+)>")
 _CHANNEL = re.compile(r"<#[0-9]+>")
 
 
@@ -84,7 +102,7 @@ class Reading:
 
     def __init__(self) -> None:
         self.words = ""             # the turn's prompt: theirs, typed, said or in a text file
-        self.quoted = ""            # somebody else's, forwarded (ask_stuff's `quoted`)
+        self.quoted = ""            # somebody else's, forwarded or asked about (ask_stuff's `quoted`)
         self.images: list[str] = []         # where its pictures were saved
         self.fetched: list[str] = []        # every file saved for it, to be deleted once he has answered
         self.passed: list[tuple[str, str]] = []     # what he couldn't read: why (the sentence above), as he says it
@@ -113,7 +131,8 @@ class Reading:
         if whys and whys <= {NOT_HEARD, SILENT} and not forwarded:
             return ONLY_NOT_HEARD if NOT_HEARD in whys else ONLY_SILENT
         said = self._unread() or NOTHING
-        return f"{said} {WHAT_HE_READS}" if not whys or whys & {CANT_OPEN, NO_POLLS, NOTHING_FORWARDED} else said
+        return (f"{said} {WHAT_HE_READS}" if not whys or whys & {CANT_OPEN, NO_POLLS, NOTHING_FORWARDED, NOTHING_THERE}
+                else said)
 
     def _unread(self) -> str:
         return " ".join(said for _, said in self.passed)
@@ -265,28 +284,37 @@ async def _read_attachments(attachments, part: _Part, got: Reading, room: _Room,
                     part.files.append((_name(attachment.filename), text))
 
 
-async def _read_forwarded(snapshot, got: Reading, room: _Room, user_id: str, listen) -> str:
-    """A forwarded message as it is quoted to him, or nothing. Discord says
-    when it was written, and never by whom."""
-    # Whom and where it mentions comes as bare numbers.
-    said = [_CHANNEL.sub("#a-channel", _MENTION.sub("@someone", snapshot.content)).strip()]
-    for embed in snapshot.embeds:
+def _written(message) -> str:
+    """What is written in a message that isn't said to him, or in one that was
+    forwarded."""
+    # Whom and where it mentions comes as bare numbers. Discord says who they
+    # are, but not of a forwarded one; and whoever asks may not see the channel.
+    known = {str(user.id): _name(user.display_name) for user in getattr(message, "mentions", ())}
+    said = [_CHANNEL.sub("#a-channel", _MENTION.sub(lambda m: "@" + known.get(m[1], "someone"), message.content)).strip()]
+    for embed in message.embeds:
         if embed.type == "rich":            # a bot's own message, and not a link's preview
             said += [embed.title, embed.description, *(f"{field.name}: {field.value}" for field in embed.fields)]
+    return "\n".join(filter(None, said))
+
+
+async def _read_quoted(message, whose: str, nothing: str, got: Reading, room: _Room, user_id: str, listen) -> str:
+    """A message as it is quoted to him, with `whose` it is, or nothing: then
+    he passes it over with the word `nothing`, if there is no other."""
     before = len(got.passed)
-    part = _Part(room.take("\n".join(filter(None, said)), "that forwarded message"))
-    part.stickers = [_name(sticker.name) for sticker in snapshot.stickers]
-    await _read_attachments(snapshot.attachments, part, got, room, user_id, listen)
+    part = _Part(room.take(_written(message), "that forwarded message" if whose == FORWARDED else "that message"))
+    part.stickers = [_name(sticker.name) for sticker in message.stickers]
+    await _read_attachments(message.attachments, part, got, room, user_id, listen)
     says = part.says()
     if part.images:
         says = "\n\n".join(filter(None, (says, "[It has a picture.]")))
     if not says:
-        if len(got.passed) == before:
-            got.passes(NOTHING_FORWARDED)
+        if nothing and len(got.passed) == before:
+            got.passes(nothing)
         return ""
+    says = "\n".join(_WHOSE.sub(r"\1(", line) for line in says.splitlines())
     # His day, as his clock has it, and not Greenwich's.
-    written = snapshot.created_at.astimezone(ZoneInfo(fritz_utils.SCHEDULE_TIMEZONE))
-    return f"[Forwarded, written on {written:%d %B %Y}:]\n{says}"
+    written = message.created_at.astimezone(ZoneInfo(fritz_utils.SCHEDULE_TIMEZONE))
+    return f"[{whose} on {written:%d %B %Y}:]\n{says}"
 
 
 async def read(got: Reading, ctx, forwarded: list, user_id: str, listen) -> None:
@@ -307,7 +335,7 @@ async def read(got: Reading, ctx, forwarded: list, user_id: str, listen) -> None
     # One recording is what they say, with nothing to tell it from.
     got.words = part.heard[0][1] if got.said and len(part.heard) == 1 else part.says()
     got.quoted = "\n\n".join(filter(None, [
-        await _read_forwarded(snapshot, got, room, user_id, listen) for snapshot in forwarded]))
+        await _read_quoted(snapshot, FORWARDED, NOTHING_FORWARDED, got, room, user_id, listen) for snapshot in forwarded]))
     if got.quoted and not got.words:
         got.words = FORWARD_ALONE
     if not got.words and (got.images or not got.passed):
@@ -324,6 +352,70 @@ async def read_command(got: Reading, typed: str, attachments: list, user_id: str
     got.words = part.says()
     if not (got.words or got.images):
         got.refusal = got.refuses(False)
+
+
+# ── a message somebody asks about ──────────────────────────────────────────
+
+def glance(message) -> str:
+    """All there is to read in `message` with nothing fetched: its words, and
+    what its files and stickers are called."""
+    said = []
+    for one in (message, *message.message_snapshots):
+        said += [_written(one), *(f"[{file.filename}]" for file in one.attachments), *(f"[{it.name}]" for it in one.stickers)]
+    return " ".join(filter(None, said))
+
+
+def begins(message, me, asker) -> str:
+    """How `message` begins and whose it is, for the form that covers it."""
+    carried = relay_format.carried(message, me)
+    if carried is not None:
+        return relay_format.beginning(glance(message), asker.display_name if carried.copy else carried.name,
+                                      composed=carried.worded)
+    return relay_format.beginning(glance(message), message.author.display_name,
+                                  forwarded=bool(message.message_snapshots) and not _written(message))
+
+
+def refuses_key(message, asker) -> str:
+    """What he says of a `message` with a key in it to whoever asks about it."""
+    if message.author.id == asker.id:
+        return fritz_utils.with_gw2_pointer(fritz_utils.PASTED_KEY_REPLY)
+    return KEY_IN_THAT
+
+
+def nothing_in(message) -> str:
+    """What he says of a message there is no more to than that."""
+    got = Reading()
+    got.passes(NO_POLLS if message.poll else NOTHING_THERE)
+    return got.refuses(True)
+
+
+async def read_chosen(got: Reading, message, typed: str, whose: str, user_id: str, listen) -> None:
+    """The `message` somebody chose to ask him about, and what they `typed` of
+    it, as read() does a forwarded one. All of it is quoted, their own as
+    well: they may have written it to somebody else."""
+    room = _Room(got)
+    snapshots = message.message_snapshots
+    if message.poll:
+        got.passes(NO_POLLS)
+    got.quoted = "\n\n".join(filter(None, [
+        await _read_quoted(message, whose, "" if snapshots else NOTHING_THERE, got, room, user_id, listen),
+        *[await _read_quoted(one, FORWARDED, NOTHING_FORWARDED, got, room, user_id, listen) for one in snapshots]]))
+    got.words = typed or CHOSEN_ALONE
+    if not got.quoted:
+        got.refusal = got.refuses(True)         # a question about nothing
+
+
+def whose(message, me, asker) -> str:
+    """Who wrote `message`: he himself (`me`), whoever asks, or somebody else,
+    whose words he may have carried."""
+    carried = relay_format.carried(message, me)
+    if carried is not None:
+        ends = ["the user", f'"{_name(carried.name)}"']
+        by, to = ends if carried.copy else reversed(ends)
+        return (CARRIED_WORDED if carried.worded else CARRIED).format(by=by, to=to)
+    if me is not None and message.author.id == me.id:
+        return HIS_OWN
+    return THEIR_OWN if message.author.id == asker.id else SOMEBODYS.format(name=_name(message.author.display_name))
 
 
 # ── what is said of a forwarded message ────────────────────────────────────

@@ -22,6 +22,7 @@ import logging
 import random
 import re
 import unicodedata
+from typing import NamedTuple
 
 import discord
 
@@ -90,6 +91,24 @@ def relay_kind(message, bot_user) -> str | None:
     if footer.startswith((FOOTER_RELAYED, FOOTER_REPLY, FOOTER_ASKED)):
         return "relay"
     return None
+
+
+class Carried(NamedTuple):
+    """What a message Fritz carried says of itself, or the sender's copy of it."""
+    name: str           # whom it is from, or in the copy whom it went to
+    copy: bool
+    worded: bool        # the words are his, at the sender's asking
+
+
+def carried(message, bot_user) -> Carried | None:
+    """That, or None for any other message (relay_kind)."""
+    kind = relay_kind(message, bot_user)
+    if kind is None:
+        return None
+    embed = message.embeds[0]
+    # author_line's, which begins with an @: "To " stands before it in a copy.
+    return Carried(embed.author.name.removeprefix("To "), kind == "receipt",
+                   embed.footer.text.startswith((FOOTER_ASKED, FOOTER_ASKED_RECEIPT)))
 
 
 # [0-9], never \d: \d also matches non-ASCII digits ("١٢٣…"), which then
@@ -195,13 +214,15 @@ def inert(text: str) -> str:
     return "\\[".join(discord.utils.escape_markdown(part) for part in line.split("["))
 
 
-def beginning(body: str, shown_as: str | None, *, composed: bool = False) -> str:
-    """How a relayed message begins, and who it is from, for the form that
-    answers it, which covers the footer too: so it says here whether the words
-    are Fritz's (`composed`). As text alone (inert): unlike the embed it came
-    in, a form shows his words and theirs alike."""
+def beginning(body: str, shown_as: str | None, *, composed: bool = False, forwarded: bool = False) -> str:
+    """How a message begins, and who it is from, for a form about it, which
+    covers it. A relayed one's footer too: so it says here whether the words
+    are Fritz's (`composed`), or somebody else's again (`forwarded`). As text
+    alone (inert): unlike the embed it came in, a form shows his words and
+    theirs alike."""
     said = inert(body[:_BEGINNING_CHARS]) + ("…" if len(body) > _BEGINNING_CHARS else "")
-    return f"**{inert(shown_as or 'They')}** {'had me say' if composed else 'wrote'}:\n> {said}"
+    did = "had me say" if composed else "forwarded" if forwarded else "wrote"
+    return f"**{inert(shown_as or 'They')}** {did}:\n> {said}"
 
 
 def audit_digest(body: str) -> str:

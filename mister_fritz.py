@@ -1433,6 +1433,12 @@ BY_REMINDER = "reminder"
 # On a reply to a turn that came with a quote (ask_stuff's `quoted`): kept
 # with the conversation, and left out of its summary.
 _QUOTED_MARK = "quoted"
+# On such a reply when the Guild Wars 2 gate was open besides. What was quoted
+# can be an answer of his from their account, which no tool of this turn's
+# read: where the gate is closed, neither is shown.
+_QUOTED_OPEN_MARK = "quoted_gw2"
+# All that is left out where it is closed: on a turn, and on the web chat's page.
+GATE_CLOSED_MARKS = (*_GW2_MARKS, _QUOTED_OPEN_MARK)
 
 
 def _marked(msg, marks=_GW2_MARKS) -> bool:
@@ -1743,7 +1749,9 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # that is shown none, though the gate is open, is told what they had just
     # asked (_just_asked), unless they ran a /gw2 command since: that is what
     # they mean then.
-    if not gw2_open or not _gw2_recent(messages):
+    if not gw2_open:
+        history = _history_window(_without_gw2(messages, marks=GATE_CLOSED_MARKS))
+    elif not _gw2_recent(messages):
         history = _history_window(_without_gw2(messages))
     else:
         history = _history_window(_without_gw2(messages, GW2_SHOWN_S))
@@ -2189,6 +2197,8 @@ def executor(state: EnhancedState, config: RunnableConfig):
         said["gw2_seen"] = True
     if turn_flags.quoted:
         said[_QUOTED_MARK] = True
+        if gw2_open:
+            said[_QUOTED_OPEN_MARK] = True
     return {
         "messages": [AIMessage(content=resp, additional_kwargs=said)],
         "image_paths": image_paths,
