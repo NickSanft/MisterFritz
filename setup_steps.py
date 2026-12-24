@@ -21,7 +21,8 @@ and then exactly one of
 
 `why` is for a program, `say` for a person. The steps:
 
-    ollama   {"host"?}            done: version, models (name, ready, download)
+    ollama   {"host"?}            done: version, models (name, ready, download),
+                                  here (it is this PC's own)
     models   {"host"?, "models"}  progress: model, doing, done?, total?
                                   done: models
     discord  {"token"}            done: bot, application_id, owner (id, name),
@@ -51,8 +52,9 @@ OLLAMA_HOST = "http://127.0.0.1:11434"
 # Two settings of Ollama's own server that keep down the RAM it holds for old
 # prompts: at most this many checkpoints of each (32 without it), and this many
 # MiB of prompts put by (8192). They cover all that Ollama runs, so they are
-# offered and never set unasked: scripts/setup.py prints them, and the README
-# says what they do.
+# offered and never set unasked: scripts/setup.py prints them, the desktop
+# app has a tick for them (its ollama_memory.rs holds the same two), and the
+# README says what they do.
 OLLAMA_MEMORY = {"LLAMA_ARG_CTX_CHECKPOINTS": "8", "LLAMA_ARG_CACHE_RAM": "4096"}
 # His whole context: the persona, the tools and the memories are past what
 # Ollama gives a model by default, and what doesn't fit it drops unasked.
@@ -208,13 +210,13 @@ def _to_download(model: Model, state: str, listed: set[str]) -> bool:
 
 
 def ollama(host: str | None = None) -> dict:
-    """Ollama's version, and each of his models: is it ready, and about how
-    many bytes there are to download for it."""
+    """Ollama's version, whether it is this PC's own, and each of his models:
+    is it ready, and about how many bytes there are to download for it."""
     url = _base_url(host)
     version = str(_ollama_json(url, "/api/version").get("version", "?"))
     listed = _listed(url)
     states = [(m, _state(url, m, listed)) for m in MODELS.values()]
-    return {"version": version,
+    return {"version": version, "here": on_this_pc(url),
             "models": [{"name": m.name, "ready": state == "ready",
                         "download": m.bytes if _to_download(m, state, listed) else 0} for m, state in states]}
 

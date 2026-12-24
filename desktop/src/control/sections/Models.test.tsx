@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render } from "@solidjs/testing-library";
-import { needs, type SetupModels, type SetupOllama, type SetupStatus } from "../setup";
+import fixture from "../../avatar/wire.fixture.json";
+import { needs, type OllamaMemory, type SetupModels, type SetupOllama, type SetupStatus } from "../setup";
 import { fakeSetup, OLLAMA, STATUS } from "../setupFake";
+import { SPARING } from "../setupView";
 import { LOOK_AGAIN_MS, LOOKS, Models, WHILE_FETCHING } from "./Models";
 
 const NONE: SetupOllama = {
   version: "0.40.22",
   models: ["gemma4-fritz", "gpt-oss", "llama3.2", "llava", "mxbai-embed-large"].map((name) => ({ name, ready: false, download: 1e9 })),
+  memory: null,
 };
 const FRESH: SetupStatus = { ...STATUS, advised: "large", mind: null };
 const GONE = { why: "no_ollama", say: "Ollama isn't answering at http://127.0.0.1:11434 (refused)." };
@@ -304,6 +307,54 @@ describe("the step his models are got at", () => {
       expect(store.look).not.toHaveBeenCalled();
       expect(view.getByText("Ollama is running")).toBeInTheDocument();
       expect(view.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    });
+  });
+
+  describe("what Ollama may hold of this PC's memory", () => {
+    const [none, theirs, his] = fixture.ollamaMemorySamples;
+    const at = (memory: OllamaMemory | null, more: Parameters<typeof mount>[0] = {}) => {
+      const it = mount({ ollama: { ...NONE, memory }, ...more });
+      const spare = () => it.view.queryByRole("switch", { name: SPARING }) as HTMLButtonElement | null;
+      return { ...it, spare };
+    };
+
+    it("is off until the owner turns it on, and follows the shell's word", async () => {
+      const { store, setOllama, spare, view } = at(none);
+      expect(spare()).toHaveAttribute("aria-checked", "false");
+      expect(store.sparing).not.toHaveBeenCalled();
+      let answer: (why: string | null) => void = () => {};
+      store.sparing.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+      fireEvent.click(spare()!);
+      // Pressed again before it is so, it asks once.
+      fireEvent.click(spare()!);
+      expect(store.sparing.mock.calls).toEqual([[true]]);
+      expect(spare()).toHaveAttribute("aria-checked", "false");
+      setOllama({ ...NONE, memory: his });
+      answer(null);
+      await settle();
+      expect(spare()).toHaveAttribute("aria-checked", "true");
+      store.sparing.mockResolvedValueOnce("Windows didn't let Fritz take that away.");
+      fireEvent.click(spare()!);
+      await settle();
+      expect(store.sparing).toHaveBeenLastCalledWith(false);
+      expect(view.getByRole("alert")).toHaveTextContent("Windows didn't let Fritz take that away.");
+      // Said until it is tried again.
+      fireEvent.click(spare()!);
+      expect(view.queryByRole("alert")).toBeNull();
+    });
+
+    it("has no switch where somebody else set both, and no row for an Ollama elsewhere", () => {
+      const { setOllama, spare, view } = at(theirs);
+      const row = view.getByText("Ollama's memory use is set already").closest(".row")!;
+      expect(row).toHaveTextContent("LLAMA_ARG_CACHE_RAM is 4096");
+      expect(row.querySelector(".dot")).toHaveClass("tone-ok");
+      expect(spare()).toBeNull();
+      setOllama({ ...NONE, memory: null });
+      expect(view.queryByText(/memory use/)).toBeNull();
+      setOllama({ ...NONE, memory: none });
+      expect(spare()).not.toBeNull();
+      setOllama(null);
+      expect(spare()).toBeNull();
     });
   });
 

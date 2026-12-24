@@ -190,7 +190,9 @@ class TestLookingForOllama(StepCase):
     def test_what_is_ready_and_what_is_to_download(self):
         with _ollama({"gpt-oss:20b": "", "llama3.2:latest": OURS, "mxbai-embed-large:latest": ""}) as server:
             said = setup_steps.ollama(server.url)
-        self.assertEqual(said["version"], "0.40.22")
+            with patch.object(setup_steps, "on_this_pc", return_value=False):
+                self.assertIs(setup_steps.ollama(server.url)["here"], False)
+        self.assertEqual((said["version"], said["here"]), ("0.40.22", True))
         models = {m["name"]: (m["ready"], m["download"]) for m in said["models"]}
         self.assertEqual(models["gpt-oss"], (False, 0), "its base is there: only his context is to set")
         self.assertEqual(models["llama3.2"], (True, 0))

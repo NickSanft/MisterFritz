@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
 import {
   BRING_STATUS_EVENT, EYES, GW2_PERMISSIONS, MINDS, MIND_NEEDS, MIND_SEES, PAGES, SETUP_CMD, SETUP_MODELS_EVENT, TOKENS, UNITS, failure, parseBot,
-  parseBringStatus, parsePlaces, parseSetupModels, parseSetupOllama, parseSetupStatus, setupArgs, type Choice,
+  parseBringStatus, parseOllamaMemory, parsePlaces, parseSetupModels, parseSetupOllama, parseSetupStatus, setupArgs, type Choice,
 } from "./setup";
 
 describe("setting him up, by the shell's contract", () => {
@@ -19,6 +19,7 @@ describe("setting him up, by the shell's contract", () => {
         openPage: setupArgs.openPage("ollama"),
         setupChoose: setupArgs.setupChoose({ gw2: true }),
         findPlace: setupArgs.findPlace("Paris"),
+        setupOllamaMemory: setupArgs.setupOllamaMemory(true),
       };
       expect(Object.keys(its[key] ?? {}), key).toEqual(c.args);
     }
@@ -87,6 +88,18 @@ describe("setting him up, by the shell's contract", () => {
     for (const more of [{ public: "on" }, { owner: "Nick" }, { owner: { id: 1, name: "Nick" } }, { applicationId: 1 }]) {
       expect(parseBot({ ...samples.bot, ...more }), JSON.stringify(more)).toBeNull();
     }
+  });
+
+  it("reads what Ollama may hold, and takes nothing else for it", () => {
+    const [none, theirs, his] = fixture.ollamaMemorySamples;
+    for (const m of [none, theirs, his]) expect(parseOllamaMemory(m)).toEqual(m);
+    for (const memory of [his, null]) expect(parseSetupOllama({ ...samples.ollama, memory })?.memory).toEqual(memory);
+    for (const bad of [null, {}, { ...none, on: 1 }, { ...none, his: null }, { ...none, theirs: ["A"] }, { ...none, theirs: [{ name: "A", value: 8 }] }, { ...none, more: 1 }]) {
+      expect(parseOllamaMemory(bad), JSON.stringify(bad)).toBeNull();
+      if (bad) expect(parseSetupOllama({ ...samples.ollama, memory: bad })).toBeNull();
+    }
+    const { memory: _, ...without } = samples.ollama;
+    expect(parseSetupOllama(without)).toBeNull();
   });
 
   it("reads how bringing him over stands, and takes nothing else for it", () => {

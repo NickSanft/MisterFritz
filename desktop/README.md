@@ -490,8 +490,10 @@ stays. Let the installer start him at the end, or start him once yourself:
 before.
 
 **Uninstalling** (Installed apps, or `uninstall.exe` in his folder)
-removes the program, his brain's with it, its shortcuts, and the Startup
-folder's shortcut if it starts this install. Everything in
+removes the program, his brain's with it, its shortcuts, the Startup
+folder's shortcut if it starts this install, and what he set for Ollama
+(*Keep Ollama's memory use down*). Uninstalled from the installer's own page,
+and not from there, he leaves that last one: turn it off first. Everything in
 `%APPDATA%\com.divora.fritz` stays
 (settings, the token, his voice, his logs, your model in `avatar\`), and
 everything in `%LOCALAPPDATA%\com.divora.fritz` (all that a brain he runs
@@ -628,6 +630,18 @@ runs his brain, as one you run has those in its `.env` and its own folder;
   download starts on a click, goes on whichever step shows, and can be
   stopped; leaving his brain to you stops it too. `THINKING_OLLAMA_MODEL` and `FAST_OLLAMA_MODEL` are written once
   the models are there.
+
+  Beneath them, *Keep Ollama's memory use down* is off until you turn it on
+  (plan 26, E1). It gives Ollama two settings of its own, so that it holds less
+  of the PC's RAM for old prompts: what they do is in
+  [the repository README](../README.md#system-requirements). They are for every
+  program that uses Ollama, so they go in your own Windows variables
+  ([`ollama_memory.rs`](src-tauri/src/ollama_memory.rs)), and Ollama reads them
+  as it starts: quit it and start it again. A value that is there already is
+  shown and left alone. Turning it off, or uninstalling Fritz, takes away what
+  he wrote (he notes it down in `HKCU\Software\com.divora.fritz`), unless it has
+  been changed since; upgrading him leaves it. For an Ollama on another PC there
+  is no such row.
 - **Put him on Discord**, or continue without it. The token you paste is
   checked with Discord before it is kept, and is only given to the brain, in
   its environment. Discord says whose the

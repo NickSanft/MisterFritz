@@ -5,6 +5,9 @@
  * for this PC's graphics card, and gets them on a click. The download is the
  * shell's, and goes on whichever step shows (setupStore.ts).
  *
+ * Last comes a switch for what Ollama may hold of this PC's memory (plan 26,
+ * E1), off until the owner turns it on, as it is for all that Ollama runs.
+ *
  * What it says comes from setupView.ts.
  */
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, type JSX } from "solid-js";
@@ -13,7 +16,7 @@ import { Toggle } from "../../divora/components/Toggle";
 import { Act, createRefusals, Row } from "../layout";
 import { EYES, MINDS, type Mind } from "../setup";
 import type { SetupStore } from "../setupStore";
-import { MIND_LABEL, bytesSaid, fetchRow, mindLine, mindOf, sightRow } from "../setupView";
+import { MIND_LABEL, SPARING, bytesSaid, fetchRow, mindLine, mindOf, sightRow, sparingRow } from "../setupView";
 
 const OPTIONS: SegmentedOption<Mind>[] = MINDS.map((m) => ({ value: m, label: MIND_LABEL[m] }));
 /** Why the choice waits, once a download has begun. */
@@ -28,7 +31,7 @@ export function Models(props: { setup: SetupStore }): JSX.Element {
   const [pickedMind, pickMind] = createSignal<Mind | null>(null);
   const [pickedEyes, pickEyes] = createSignal<boolean | null>(null);
   /** Why a press came to nothing. */
-  const refused = createRefusals<"ollama" | "models">();
+  const refused = createRefusals<"ollama" | "models" | "memory">();
   let panel: HTMLDivElement | undefined;
 
   const asked = () => setup.models()?.names ?? [];
@@ -81,6 +84,14 @@ export function Models(props: { setup: SetupStore }): JSX.Element {
     refused.say("models", null);
     refused.say("models", act === "stop" ? await setup.stop() : await setup.get(mind(), eyes()));
     pressing = false;
+  };
+  let sparing = false;
+  const spare = async (on: boolean): Promise<void> => {
+    if (sparing) return;
+    sparing = true;
+    refused.say("memory", null);
+    refused.say("memory", await setup.sparing(on));
+    sparing = false;
   };
   const openOllama = async (): Promise<void> => {
     const why = await setup.open("ollama");
@@ -184,6 +195,18 @@ export function Models(props: { setup: SetupStore }): JSX.Element {
               </Show>
             </>
           )}
+        </Show>
+        <Show when={setup.ollama()?.memory}>
+          {(memory) => {
+            const its = () => sparingRow(memory());
+            return (
+              <Row title={its().title} desc={its().detail} failed={refused.said("memory")}>
+                <Show when={its().can} fallback={<span class="dot tone-ok" />}>
+                  <Toggle ariaLabel={SPARING} on={its().on} onChange={(on) => void spare(on)} />
+                </Show>
+              </Row>
+            );
+          }}
         </Show>
       </Show>
     </div>

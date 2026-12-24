@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::brain_host::{self, Job};
+use crate::ollama_memory::{self, Memory};
 use crate::secrets::{self, Discord};
 use crate::{env_file, settings};
 
@@ -157,6 +158,24 @@ fn card() -> Option<Card> {
 pub struct Ollama {
     pub version: String,
     pub models: Vec<Model>,
+    /// It is this PC's own. Not said by a brain from before it was asked,
+    /// nor to the page.
+    #[serde(default, skip_serializing)]
+    here: bool,
+    /// How much of this PC's RAM it may hold for old prompts, as this PC has
+    /// it: none for one elsewhere, which nothing set here reaches.
+    #[serde(skip_deserializing)]
+    pub memory: Option<Memory>,
+}
+
+impl Ollama {
+    /// With what this PC has it keep to (`memory`), where it is this PC's.
+    fn kept_to(mut self, memory: impl FnOnce() -> Result<Memory, String>) -> Self {
+        if self.here {
+            self.memory = memory().map_err(|e| tracing::warn!(error = %e, "how much Ollama may hold isn't known")).ok();
+        }
+        self
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -686,7 +705,8 @@ impl Setup {
 
     /// Whether Ollama is there, and which of his models it has ready. Waits.
     pub fn ollama(&self) -> Result<Ollama, Failed> {
-        read(self.steps.take("ollama", &json!({ "host": self.ollama_host() }), Some(ASKING), &|_| {}, &mut |_| {})?)
+        let found = self.steps.take("ollama", &json!({ "host": self.ollama_host() }), Some(ASKING), &|_| {}, &mut |_| {})?;
+        Ok(read::<Ollama>(found)?.kept_to(ollama_memory::status))
     }
 
     pub fn models(&self) -> Models {
@@ -1203,6 +1223,22 @@ mod tests {
         assert_eq!(ollama_host([], his).as_deref(), Some("http://192.168.1.5:11434"));
         for (pc, his) in [(pc(" "), his), (vec![], ""), (vec![], "OLLAMA_HOST=")] {
             assert_eq!(ollama_host(pc, his), None);
+        }
+    }
+
+    /// What this PC has set is Ollama's here, and no other's.
+    #[test]
+    fn what_ollama_may_hold_is_said_of_this_pcs_alone() {
+        let said = |more: Value| {
+            let mut done = json!({ "event": "done", "version": "0.40.25", "models": [] });
+            done.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            read::<Ollama>(done).unwrap()
+        };
+        let memory = Memory { on: true, his: true, theirs: vec![] };
+        assert_eq!(said(json!({ "here": true })).kept_to(|| Ok(memory.clone())).memory, Some(memory));
+        assert_eq!(said(json!({ "here": true })).kept_to(|| Err("no".into())).memory, None);
+        for elsewhere in [json!({ "here": false }), json!({}), json!({ "memory": { "on": true } })] {
+            assert_eq!(said(elsewhere).kept_to(|| panic!("asked")).memory, None);
         }
     }
 
@@ -1756,6 +1792,8 @@ mod tests {
         let ollama = Ollama {
             version: "0.30.0".into(),
             models: vec![Model { name: LARGE.into(), ready: false, download: 13_793_000_000 }],
+            here: true,
+            memory: Some(Memory { on: false, his: false, theirs: vec![] }),
         };
         assert_eq!(of(&ollama), samples["ollama"]);
         assert_eq!(of(&fritz), samples["bot"]);

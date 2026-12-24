@@ -5,8 +5,8 @@
  * HisSetup.tsx draw it): pure, so it is tested without a window.
  */
 import {
-  EYES, MINDS, MIND_NEEDS, MIND_SEES, needs, type Bot, type BringStatus, type Found, type Mind, type Place, type SetupModels, type SetupOllama,
-  type SetupStatus,
+  EYES, MINDS, MIND_NEEDS, MIND_SEES, needs, type Bot, type BringStatus, type Found, type Mind, type OllamaMemory, type Place, type SetupModels,
+  type SetupOllama, type SetupStatus,
 } from "./setup";
 import type { ConnectionLines } from "./view";
 
@@ -133,6 +133,23 @@ export function fetchRow(status: SetupStatus, models: SetupModels, ollama: Setup
   }
   if (get && get.bytes === 0) return row("They are here already", "Nothing to download: he only has to be told.", "quiet", "get", "Use these");
   return row("Fetch them", size, "quiet", "get", "Download");
+}
+
+/** What Ollama may hold of this PC's memory (plan 26, E1). The figures are
+ * plan 26's: ten messages to Gemma 4, before and after. */
+export const SPARING = "Keep Ollama's memory use down";
+const SPARING_SAYS =
+  "Ollama keeps old prompts in this PC's memory. With Gemma 4 that came to 9 GB, or 6 with this on, and he was as quick. It is for every program that uses Ollama, not only him.";
+const SPARING_WHEN = "Ollama reads it as it starts: after a change, quit it by its icon near the clock and start it again.";
+
+/** The row on it: `can` where there is something for Fritz to change, and
+ * `on` while he has one set, as turning it off is what takes that away. */
+export function sparingRow(m: OllamaMemory): { title: string; detail: string; can: boolean; on: boolean } {
+  const set = m.theirs.map((v) => `${v.name} is ${v.value}`).join(", and ");
+  if (m.on && !m.his) return { title: "Ollama's memory use is set already", detail: `${set}. Fritz didn't set that, so he leaves it alone.`, can: false, on: true };
+  const gone = m.his && !m.on && "One of its two settings has been taken away since: turn this off and on to have both.";
+  const detail = [SPARING_SAYS, set && `${set} already, and stays so.`, gone, SPARING_WHEN].filter(Boolean).join(" ");
+  return { title: SPARING, detail, can: true, on: m.on || m.his };
 }
 
 /** A Discord account's number, as Copy User ID gives it: the shell's

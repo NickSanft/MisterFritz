@@ -121,6 +121,36 @@
   Delete "$INSTDIR\LICENSES.txt"
 !macroend
 
+; -- What Ollama may hold (plan 26, E1) --
+;
+; The two variables the setup's tick gives Ollama (src/ollama_memory.rs). An
+; uninstall takes away those Fritz wrote, by his own note of what he wrote,
+; and leaves one that has been changed since, or was somebody else's.
+!define FRITZ_OLLAMA_WROTE "Software\com.divora.fritz\OllamaMemory"
+
+!macro FRITZ_TAKE_AWAY NAME
+  ReadRegStr $0 HKCU "${FRITZ_OLLAMA_WROTE}" "${NAME}"
+  ReadRegStr $1 HKCU "Environment" "${NAME}"
+  ${If} $0 != ""
+  ${AndIf} $0 == $1
+    DeleteRegValue HKCU "Environment" "${NAME}"
+    StrCpy $2 1
+  ${EndIf}
+!macroend
+
+!macro FRITZ_LET_OLLAMA_BE
+  StrCpy $2 0
+  !insertmacro FRITZ_TAKE_AWAY "LLAMA_ARG_CTX_CHECKPOINTS"
+  !insertmacro FRITZ_TAKE_AWAY "LLAMA_ARG_CACHE_RAM"
+  DeleteRegKey HKCU "${FRITZ_OLLAMA_WROTE}"
+  DeleteRegKey /ifempty HKCU "Software\com.divora.fritz"
+  ${If} $2 = 1
+    ; As setx tells Windows: what is started from now on is without them.
+    SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=1000
+  ${EndIf}
+  ClearErrors
+!macroend
+
 ; -- Starting with Windows (plan 17, PR 18) --
 ;
 ; Uninstalling deletes the Startup-folder shortcut that Settings > Fritz >
@@ -136,5 +166,11 @@
   Pop $0
   ${If} $0 = 1
     Delete "$SMSTARTUP\Mister Fritz.lnk"
+  ${EndIf}
+  ; Not as a new version is put in over this one. The installer runs the
+  ; uninstaller where it lies then, under its own name; uninstalling, it runs
+  ; from a copy of itself in the temporary folder, under another.
+  ${If} $EXEFILE != "uninstall.exe"
+    !insertmacro FRITZ_LET_OLLAMA_BE
   ${EndIf}
 !macroend

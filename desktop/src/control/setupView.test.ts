@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import fixture from "../avatar/wire.fixture.json";
 import { MINDS, needs, type Mind, type SetupModels, type SetupOllama, type SetupStatus } from "./setup";
 import { BRING, DONE, OLLAMA, PARIS, STATUS } from "./setupFake";
 import {
-  MIND_LABEL, bringLine, bringingLine, bytesSaid, cardLine, discordLine, fetchRow, foundLine, isDiscordId, learnedLine, mindLine, mindOf, modelsLine, ownerLine, placeName, sightRow, toGet, zonesByRegion,
+  MIND_LABEL, bringLine, bringingLine, bytesSaid, cardLine, discordLine, fetchRow, foundLine, isDiscordId, learnedLine, mindLine, mindOf, modelsLine, ownerLine, placeName, sightRow, sparingRow, SPARING, toGet, zonesByRegion,
 } from "./setupView";
 
 const IDLE: SetupModels = { running: false, names: [], model: null, doing: null, done: null, total: null, failed: null, finished: false };
@@ -11,6 +12,7 @@ const EMPTY: SetupOllama = {
   models: [["gemma4-fritz", 8_022e6], ["gpt-oss", 13_793e6], ["llama3.2", 2_019e6], ["llava", 4_733e6], ["mxbai-embed-large", 670e6]].map(
     ([name, download]) => ({ name: name as string, ready: false, download: download as number }),
   ),
+  memory: null,
 };
 const ready = (...names: string[]): SetupOllama => ({
   ...EMPTY, models: EMPTY.models.map((m) => (names.includes(m.name) ? { ...m, ready: true, download: 0 } : m)),
@@ -160,6 +162,39 @@ describe("what setup says of this PC", () => {
     expect(ownerLine("323456789012345678", bot)).toMatch(/^The account 323456789012345678\. He knows you/);
     expect(ownerLine("323456789012345678", null)).toMatch(/^The account 323456789012345678\./);
     expect(ownerLine(null, bot)).toMatch(/isn't a Discord account/);
+  });
+});
+
+/** Plan 26, E1. */
+describe("the row on what Ollama may hold", () => {
+  const [none, theirs, his] = fixture.ollamaMemorySamples;
+
+  it("says what it does, whom it is for and when it works, on or off", () => {
+    const off = sparingRow(none);
+    expect([off.title, off.can]).toEqual([SPARING, true]);
+    expect(off.detail).toMatch(/for every program that uses Ollama, not only him.*quit it by its icon near the clock and start it again\.$/);
+    expect(off.on).toBe(false);
+    expect(sparingRow({ ...none, on: true, his: true })).toEqual({ ...off, on: true });
+  });
+
+  it("shows what somebody else set, and leaves it", () => {
+    expect(sparingRow(theirs)).toEqual({
+      title: "Ollama's memory use is set already", can: false, on: true,
+      detail: "LLAMA_ARG_CTX_CHECKPOINTS is 8, and LLAMA_ARG_CACHE_RAM is 4096. Fritz didn't set that, so he leaves it alone.",
+    });
+    // One of them only: the other is still his to set, or to take away.
+    for (const m of [his, { ...his, on: false, his: false }]) {
+      expect([sparingRow(m).title, sparingRow(m).can]).toEqual([SPARING, true]);
+      expect(sparingRow(m).detail).toContain(" LLAMA_ARG_CACHE_RAM is 2048 already, and stays so. ");
+      expect(sparingRow(m).detail).not.toContain("taken away");
+      expect(sparingRow(m).on).toBe(m.on);
+    }
+  });
+
+  it("is on while one of his is left, so that it can be taken away", () => {
+    const row = sparingRow({ ...none, his: true });
+    expect([row.can, row.on]).toEqual([true, true]);
+    expect(row.detail).toContain(" One of its two settings has been taken away since: turn this off and on to have both. ");
   });
 });
 

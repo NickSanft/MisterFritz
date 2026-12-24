@@ -58,6 +58,27 @@ describe("the setup store", () => {
     expect(s.unread()).toBeNull();
   });
 
+  it("has Ollama hold less, and says how that stands or why it can't", async () => {
+    const [none, theirs, his] = fixture.ollamaMemorySamples;
+    const s = createSetup();
+    await s.look();
+    expect(s.ollama()?.memory).toEqual(none);
+    shell.answers.setup_ollama_memory = () => his;
+    expect(await s.sparing(true)).toBeNull();
+    expect(asked("setup_ollama_memory").map((c) => c.args)).toEqual([{ on: true }]);
+    expect(s.ollama()).toEqual({ ...ollama, memory: his });
+    shell.answers.setup_ollama_memory = () => {
+      throw "Windows didn't let Fritz take away LLAMA_ARG_CACHE_RAM: Access is denied.";
+    };
+    expect(await s.sparing(false)).toMatch(/Access is denied/);
+    expect(s.ollama()?.memory).toEqual(his);
+    // An answer that is none has it looked at again.
+    shell.answers.setup_ollama_memory = () => "odd";
+    shell.answers.setup_ollama = () => ({ ...ollama, memory: theirs });
+    expect(await s.sparing(false)).toBeNull();
+    expect(s.ollama()?.memory).toEqual(theirs);
+  });
+
   it("keeps the newest read, whichever answers last", async () => {
     const s = createSetup();
     const old = later();

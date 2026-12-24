@@ -147,8 +147,9 @@ ten messages Gemma 4's process then held at most 5.6 GiB of RAM, not 9.2, and
 answered as soon. Now and then a conversation picked up again is read afresh,
 which takes about a second. They are for everything Ollama runs, not only Fritz.
 
-- **Windows:** as below, then quit Ollama by its icon near the clock, and start
-  it again.
+- **Windows:** where the desktop app runs his brain, turn on *Keep Ollama's
+  memory use down*, beneath his models in setup or in Settings › Brain; or do as
+  below. Then quit Ollama by its icon near the clock, and start it again.
 
   ```powershell
   setx LLAMA_ARG_CTX_CHECKPOINTS 8

@@ -10,7 +10,7 @@ import { createSignal, type Accessor } from "solid-js";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   BRING_STATUS_EVENT, SETUP_MODELS_EVENT, brainAlreadyHere, bringOver, bringStatus, checkDiscord, chooseSetting, failure, findPlace, forgetDiscord, getModels, keepDiscord,
-  lookToBring, openHisPanel, openHisSettings, openPage, parseBringStatus, parseSetupModels, setupOllama, setupStatus, stopModels, type Bot,
+  lookToBring, openHisPanel, openHisSettings, openPage, parseBringStatus, parseSetupModels, setOllamaMemory, setupOllama, setupStatus, stopModels, type Bot,
   type BringStatus, type Choice, type Failed, type Mind, type Page, type Place, type SetupModels, type SetupOllama, type SetupStatus,
 } from "./setup";
 
@@ -27,6 +27,9 @@ export interface SetupStore {
   noOllama: Accessor<Failed | null>;
   /** Look for it, unless somebody is looking. */
   look(): Promise<void>;
+  /** Have it hold less of this PC's memory for old prompts, or no longer;
+   * null once that is so, else why it isn't. */
+  sparing(on: boolean): Promise<string | null>;
   /** How far his models are, anew as they go. */
   models: Accessor<SetupModels | null>;
   /** Get those for `mind`; null once it has begun, else why it didn't. */
@@ -155,6 +158,12 @@ export function createSetup(): SetupStore {
     ollama,
     noOllama,
     look,
+    sparing: (on) =>
+      done(async () => {
+        const memory = await setOllamaMemory(on);
+        if (memory) setOllama((o) => o && { ...o, memory });
+        else await look();
+      }),
     models,
     get: (mind, pictures) =>
       done(async () => {

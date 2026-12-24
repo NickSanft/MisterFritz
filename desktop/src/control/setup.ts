@@ -8,6 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 export const SETUP_CMD = {
   setupStatus: "setup_status",
   setupOllama: "setup_ollama",
+  setupOllamaMemory: "setup_ollama_memory",
   setupModels: "setup_models",
   stopSetupModels: "stop_setup_models",
   checkDiscord: "check_discord",
@@ -114,10 +115,23 @@ export interface SetupModels {
   finished: boolean;
 }
 
+/** Whether this PC has Ollama hold less of its memory for old prompts (the
+ * shell's ollama_memory.rs): two settings of Ollama's own. */
+export interface OllamaMemory {
+  /** Both are set, by whomever. */
+  on: boolean;
+  /** Fritz set one or both, and can take away what he set. */
+  his: boolean;
+  /** Those somebody else set, which he leaves alone. */
+  theirs: { name: string; value: string }[];
+}
+
 export interface SetupOllama {
   version: string;
   /** Each of his models: whether it is ready, and the bytes to get. */
   models: { name: string; ready: boolean; download: number }[];
+  /** Null for an Ollama on another PC, and where Windows wouldn't say. */
+  memory: OllamaMemory | null;
 }
 
 export interface Bot {
@@ -201,9 +215,11 @@ const models = only<SetupModels>({
   running: flag, names: listOf(text), model: orNull(text), doing: orNull(text),
   done: orNull(count), total: orNull(count), failed: orNull(failed), finished: flag,
 });
+const memory = only<OllamaMemory>({ on: flag, his: flag, theirs: listOf(only<OllamaMemory["theirs"][number]>({ name: text, value: text })) });
 const ollama = only<SetupOllama>({
   version: text,
   models: listOf(only<SetupOllama["models"][number]>({ name: text, ready: flag, download: count })),
+  memory: orNull(memory),
 });
 const bot = only<Bot>({
   bot: text, applicationId: text,
@@ -230,6 +246,7 @@ const parsed = <T>(is: Read<T>) => (v: unknown): T | null => (is(v) ? v : null);
 export const parseSetupStatus = parsed(status);
 export const parseSetupModels = parsed(models);
 export const parseSetupOllama = parsed(ollama);
+export const parseOllamaMemory = parsed(memory);
 export const parseBot = parsed(bot);
 export const parsePlaces = parsed(listOf(place));
 export const parseBringStatus = parsed(bring);
@@ -243,6 +260,7 @@ export function failure(e: unknown): Failed {
 
 /** The argument objects, by the keys the shell's commands take. */
 export const setupArgs = {
+  setupOllamaMemory: (on: boolean) => ({ on }),
   setupModels: (mind: Mind, pictures: boolean) => ({ mind, pictures }),
   checkDiscord: (token: string | null) => ({ token }),
   keepDiscord: (owner: string | null) => ({ owner }),
@@ -258,6 +276,12 @@ export async function setupStatus(): Promise<SetupStatus | null> {
 /** Whether Ollama is on this PC and what it has ready, or a `failure`. */
 export async function setupOllama(): Promise<SetupOllama | null> {
   return parseSetupOllama(await invoke<unknown>(SETUP_CMD.setupOllama));
+}
+
+/** Have this PC's Ollama hold less for old prompts, or no longer: how that
+ * stands then. */
+export async function setOllamaMemory(on: boolean): Promise<OllamaMemory | null> {
+  return parseOllamaMemory(await invoke<unknown>(SETUP_CMD.setupOllamaMemory, setupArgs.setupOllamaMemory(on)));
 }
 
 /** Get the models for `mind`, with his eyes (`pictures`) or not, and have

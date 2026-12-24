@@ -44,6 +44,7 @@ mod keyboard;
 mod kokoro_tts;
 mod logs;
 mod non_rude;
+mod ollama_memory;
 mod overlay_machine;
 mod overlay_windows;
 mod popup;
@@ -1285,6 +1286,17 @@ async fn setup_status(webview: tauri::Webview) -> Result<setup::Status, String> 
 async fn setup_ollama(webview: tauri::Webview) -> Result<setup::Ollama, setup::Failed> {
     from_the_control(webview.label())?;
     waiting(|| setup::get()?.ollama()).await
+}
+
+/// Have this PC's Ollama hold less of its RAM for old prompts, or no longer
+/// (ollama_memory.rs): how that stands then. It is for all that Ollama runs,
+/// so only the owner's tick has it.
+#[tauri::command]
+async fn setup_ollama_memory(webview: tauri::Webview, on: bool) -> Result<ollama_memory::Memory, String> {
+    from_the_control(webview.label())?;
+    let now = waiting(move || ollama_memory::set(on)).await?;
+    tracing::info!(on, now = ?now, "how much Ollama may hold");
+    Ok(now)
 }
 
 /// Get the models for `mind` ready, with his eyes or not, and have him think
@@ -3118,6 +3130,7 @@ pub fn run() {
             bring_over,
             setup_status,
             setup_ollama,
+            setup_ollama_memory,
             setup_models,
             stop_setup_models,
             check_discord,
@@ -4395,6 +4408,7 @@ mod tests {
             ("bring_over", "from_the_control"),
             ("setup_status", "from_the_control"),
             ("setup_ollama", "from_the_control"),
+            ("setup_ollama_memory", "from_the_control"),
             ("setup_models", "from_the_control"),
             ("stop_setup_models", "from_the_control"),
             ("check_discord", "from_the_control"),

@@ -34,6 +34,7 @@ export function fakeSetup(more: { status?: SetupStatus | null; ollama?: SetupOll
     bringHim: vi.fn(async (): Promise<string | null> => null),
     read: vi.fn(async () => {}),
     look: vi.fn(async () => {}),
+    sparing: vi.fn(async (): Promise<string | null> => null),
     get: vi.fn(async (): Promise<string | null> => null),
     stop: vi.fn(async (): Promise<string | null> => null),
     check: vi.fn(async (): Promise<{ bot: Bot } | { failed: Failed }> => ({ failed: { why: "refused", say: "No." } })),

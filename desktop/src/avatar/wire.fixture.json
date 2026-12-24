@@ -618,6 +618,10 @@
       "name": "setup_ollama",
       "args": []
     },
+    "setupOllamaMemory": {
+      "name": "setup_ollama_memory",
+      "args": ["on"]
+    },
     "setupModels": {
       "name": "setup_models",
       "args": ["mind", "pictures"]
@@ -1202,6 +1206,15 @@
     "ollama", "discordApplications", "discordInvite", "gw2Keys", "releases",
     "googleGuards", "googleOwnBrain", "googlePersonal", "googleStart", "googleAudience", "googleClients", "gmailApi", "calendarApi", "driveApi"
   ],
+  "ollamaMemorySamples": [
+    { "on": false, "his": false, "theirs": [] },
+    {
+      "on": true,
+      "his": false,
+      "theirs": [{ "name": "LLAMA_ARG_CTX_CHECKPOINTS", "value": "8" }, { "name": "LLAMA_ARG_CACHE_RAM", "value": "4096" }]
+    },
+    { "on": true, "his": true, "theirs": [{ "name": "LLAMA_ARG_CACHE_RAM", "value": "2048" }] }
+  ],
   "setupUnits": ["fahrenheit", "celsius"],
   "setupChoices": [
     { "timeZone": "Europe/Paris" },
@@ -1329,7 +1342,8 @@
           "ready": false,
           "download": 13793000000
         }
-      ]
+      ],
+      "memory": { "on": false, "his": false, "theirs": [] }
     },
     "bot": {
       "bot": "Fritz",

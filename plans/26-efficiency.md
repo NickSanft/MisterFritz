@@ -22,7 +22,7 @@ _What 24 December changed: everything here still stands but the pictures, which 
 |---|---|---|---|
 | System RAM the model server may hold | 17.6 GiB at worst, 9 to 10 in use | 6.5 GiB at most | now: its logs; after: set on 24 December, 4.5 at most in ten messages |
 | Wait for the prompt to be read, each new message | 3.8 s | about 0.5 s | now: logs; after: estimate |
-| Models still loaded once he has stopped | 10.1 GiB of VRAM and 7.7 of RAM, until Ollama quits | five minutes | now: measured; after: read in code |
+| Models still loaded once he has stopped | 10.1 GiB of VRAM and 7.7 of RAM, until Ollama quits | five minutes | now: measured; after: built, and tried on the real Ollama |
 | Study scene, Intel GPU | 8.5% | about 1.3%; 0 when hidden | measured on test pages |
 | His voice, after one long sentence | about 630 MB, for good | about 150, and gone after ten quiet minutes | measured apart from the desk |
 | The brain's own voice, after the first `/voice` | about 150 MB, for good | gone after ten quiet minutes | measured apart from the brain |
@@ -136,11 +136,11 @@ The page stops only for a fullscreen window, the lock screen or the display off.
    - **Not lower.** One saved prompt with eight checkpoints is about 3 GiB (Gemma's largest with eight, in the logs, is 3,082 MiB), and one larger than the cache is never saved. Fewer than eight checkpoints could lose the one E2 needs during a turn with several tool calls.
    - In the logs, eight and 4 GiB would have kept about 95% and 89% of the times an old prompt was picked up again. The rest cost one re-read each, about 1.2 s.
    - They cover everything Ollama runs, not only Fritz. So Fritz sets them only where the person ticks it (point 2). For a brain run from the repository, the README says what they do and how, and `scripts/setup.py` prints the two lines.
-2. **A tick for them in the setup** (asked for by the owner on 24 December): *Keep Ollama's memory use down*, under the models in the first run, and the same row in Settings › Brain afterwards. Unticked, as it changes something other programs use too, and the row says so.
+2. **A tick for them in the setup** ✔ (`ollama_memory.rs`; asked for by the owner on 24 December): *Keep Ollama's memory use down*, under the models in the first run, and the same row in Settings › Brain, under *Change his models*, afterwards. Unticked, as it changes something other programs use too, and the row says so.
    - **In the setup, not on the installer's own pages.** Tauri's installer has no page of its own to add to without taking over its whole template; it runs again at every update; and Ollama is often not there yet. The setup's second step is where Ollama is found and his models are chosen.
    - **Ticked**, the desk writes the two to the person's own variables (`HKCU\Environment`) and tells Windows, so that no sign-out is needed. No administrator, no new crate. It works once Ollama is quit and started again, so the row says that and Fritz doesn't quit it himself.
    - **A value that is there already is left as it is**, and the row shows it: the owner's own two, say.
-   - **Unticked or uninstalled**, only what Fritz wrote is taken away, and only where it still has the value he gave it. An update runs the uninstaller too, so there it stays.
+   - **Unticked or uninstalled**, only what Fritz wrote is taken away, and only where it still has the value he gave it. An update runs the uninstaller too, so there it stays: the installer runs it where it lies, as `uninstall.exe`, and an uninstall from a copy in the temporary folder with another name. Tried with a real NSIS uninstaller on made-up keys. The one uninstall it can't tell from an update is that chosen on the installer's own page.
    - Not offered where Ollama runs on another PC, which this one's variables don't reach.
 3. **Let go when he stops** ✔ (`prewarm.let_go`). As the brain's process ends, it tells Ollama, for each of its own models that is loaded *and* pinned, to keep it five minutes more (a request with no prompt). All three entry points do it: `main_discord`, `main_local` and `main_telegram`, which warms no model but pins the one it uses. A restart finds them warm; otherwise the VRAM and the RAM come back.
    - `/api/ps` is asked first, since such a request for a model that isn't loaded would load it. About two seconds for each and seven for all, inside the ten the desk gives him to stop. One that fails, as one still loading does, doesn't keep the others.
@@ -224,7 +224,7 @@ Each commit has the owner's review, and each slice ends with `ollama_costs.py`, 
 | | What | Priority | Size | Needs |
 |---|---|---|---|---|
 | **E0** | The two scripts and the model's half of the baseline (done); the desk's half | — | S | the owner's say for the desk's half |
-| **E1** | The model server capped (set on the owner's PC; the tick in the setup and the README to come); the models let go when he stops | high | M | — |
+| **E1** ✔ | The model server capped (the README, the setup script, and a tick in the setup and Settings); the models let go when he stops | high | M | — |
 | **E2** | The changing words last; a real warm-up | high | M | E1's settings; the owner's say for the model probe |
 | **E3** | The scene in two canvases; still under a maximised window | high | M | the owner's eye |
 | **E4** | Gemma's eyes (done); llava out of the start, for other models | low now | S | — |
